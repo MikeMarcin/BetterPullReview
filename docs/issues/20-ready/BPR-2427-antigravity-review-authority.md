@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2427"
 title: "Antigravity review scope, MCP Off and tool authority"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0131"]
 depends_on: ["BPR-2424"]
 priority: "P2"
