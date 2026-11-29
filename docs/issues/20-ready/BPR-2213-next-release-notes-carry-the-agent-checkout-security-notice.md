@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2213"
 title: "The next release's notes carry the agent checkout settings security notice"
-status: "Backlog"
+status: "Ready"
 rfcs: []
 depends_on: []
 priority: "P0"
