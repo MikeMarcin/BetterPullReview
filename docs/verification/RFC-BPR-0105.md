@@ -203,3 +203,39 @@ exports), `qt_composed_github_scale_100`,
 `application_refresh_feedback_public_path` and every other
 `application_review_tour_publication_*` course. Not run: Windows and Linux,
 the whole dev suite, a live course.
+
+## BPR-2090: Home over the Tour page (2026-11-29)
+
+The live course's "Home does not show while the Tour page is open", checked
+on current main. Not reproduced; no product change. No criterion changes;
+RFC-BPR-0105 stays Auto-Verified.
+
+**Course.** `application_review_tour_page_home_public_path`
+(`test_review_tour_composition_public_path --tour-page-home`, fixture
+`profile_window_restoration_v1` with its published three-stop tour): #17,
+the tour imported, the second stop selected, Expand; then Home asked twice,
+once by the strip's Home button and once by Ctrl+Shift+H through the window
+system with the keyboard in the Tour page.
+
+| Build | Result |
+|---|---|
+| `3e8613233` (main) | Home shows both ways; the page's stop is kept. The page itself stays open under Home |
+| `740b07d07` (the course) | Passes: Home shows both ways, Return brings back the Tour page at the same stop, Back to the code then returns to the route on the Tour tab at that stop |
+
+**Finding.** `choose_home` and Home's place in `update_home_landing` are
+unchanged since the 2026-11-11 round (`f51063b5b`): a Home request shows
+Home whatever the review surface shows, the Tour page included. The live
+observation is therefore taken as the course's, not the product's; its
+driving was not recorded, so the exact cause is not known. The card's
+"the tour page closes" was its proposed remedy, not an observed defect;
+Home covering a review moves nothing in it ([[BPR-0775]]), so Return lands
+on the Tour page the reviewer left. The window has no Home menu item; the
+strip button and its key are Home's two ways.
+
+Also run, passing: `application_review_tour_cold_import_public_path`,
+`application_review_tour_link_public_path`,
+`qualification_case_inventory_contract`. `test_network_isolation_manifest`
+fails only on `gh_cli_git_smart_transport` ("must run only its own
+executable … None"), as on main in this tree; the new course's pin and the
+missing `application_review_tour_publication_home-open` pin are added. Not
+run: Windows and Linux, the whole dev suite, a live course.
