@@ -1,0 +1,331 @@
+---
+id: "RFC-BPR-0131"
+title: "Antigravity CLI for Gemini-powered pull request review"
+status: "Proposed"
+metadata: {"origin":"Owner request to add Gemini CLI and Gemini model support, revised on 2026-11-29 to target Antigravity CLI","inspected_revision":"3d47bd343","runtime_probe":"Antigravity CLI 1.5.20, macOS arm64, isolated and signed out, 2026-11-29"}
+depends_on: ["RFC-BPR-0011", "RFC-BPR-0012", "RFC-BPR-0023", "RFC-BPR-0092", "RFC-BPR-0096", "RFC-BPR-0101", "RFC-BPR-0103", "RFC-BPR-0104", "RFC-BPR-0107", "RFC-BPR-0126"]
+---
+
+# Antigravity CLI for Gemini-powered pull request review
+
+Add **Antigravity CLI** as a built-in agent for private review chats, with
+Gemini models selected through the reviewer's Antigravity account. The owner
+chose Antigravity CLI on 2026-11-29 after learning that Gemini CLI stopped
+serving free individual, Google AI Pro and Ultra accounts on June 18, 2026.
+Google continues to support Gemini CLI for eligible enterprise and API-key
+users. This proposal targets `agy acp`, with model access, credentials and
+billing handled by Antigravity. [Google's transition announcement](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/)
+and [Antigravity's ACP guide](https://antigravity.google/docs/ide/extensions/acp).
+
+## Problem and grounded current behavior
+
+BetterPullReview supports Claude Code, two Codex protocols and a plain-text
+harness. A reviewer can supply their own executable, but the structured agent
+entries still require one of the application's known protocols. BPR needs an
+ACP driver to offer Antigravity's chat, model choice and native resume in the
+Agent tab. [Current agent boundary](../architecture/ai-agent-boundary.md)
+and [protocol registry](../../src/core/include/bpr/core/agent_profile.hpp).
+
+The application builds launches and decodes structured output. The shared
+supervisor handles process lifetime and existing provider handshakes, including
+Codex App Server. ACP adds requests initiated by the agent while a prompt is
+running and a way to cancel a turn over the wire. Core owns admission,
+settings validation, session identity and grant decisions. The host owns
+discovery, workspace setup, protocol effects and lifecycle. Qt presents those
+results. [Agent launch](../../src/application/src/agent_launch.cpp),
+[shared protocol loop](../../src/adapters/agent/src/agent_protocol_loop.cpp)
+and [system architecture](../architecture/system-architecture.md).
+
+### Antigravity capability evidence
+
+| Evidence | Implication for BPR |
+|---|---|
+| The official macOS arm64 `agy` 1.5.20 binary answered an isolated `initialize` with ACP v1 and advertised load, resume and close. A signed-out `session/new` returned `-32000` with `Authentication required`. The probe used a temporary home and empty working directory, allowed loopback for the CLI's language server, blocked external networking and sent zero prompts. [Official release manifest](https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/darwin_arm64.json) | This establishes the signed-out handshake on one build. Cached sign-in, authenticated session options, tool policy, language-server process-tree cleanup and live turns still need qualification. |
+| Google documents cached sign-in, model and thinking-level options, native session load and resume, and streamed replies, diffs and permission requests. ACP mode was introduced in CLI 1.5.0. [ACP guide](https://antigravity.google/docs/ide/extensions/acp) and [CLI changelog](https://antigravity.google/docs/changelog?tab=cli) | Use advertised ACP capabilities and tie acceptance to the installed version and platform. |
+| Antigravity applies its own rules before asking the client. User rules can approve operations without a request. It can discover rules, skills, agents, plugins, hooks and MCP servers in its configuration and workspace. The documented sandbox covers terminal commands. [ACP permissions](https://antigravity.google/docs/ide/extensions/acp#permissions), [customization discovery](https://antigravity.google/docs/customization-discovery?tab=cli) and [terminal sandbox](https://antigravity.google/docs/sandbox/?tab=cli) | Client permission rejections, an empty ACP MCP list and the terminal sandbox are insufficient by themselves to qualify a BPR review launch. |
+
+## Proposed behavior and boundaries
+
+### Agent setup and storage
+
+Offer **Antigravity CLI** in first-run Agent setup, **Settings › Agents &
+context**, the Agent menu and the footer picker. In discovery, keep Claude
+Code and Codex ahead of Antigravity. Search by file metadata, with the saved
+absolute path first, then `PATH`, then the installer's default location.
+On macOS and Linux, look for `~/.local/bin/agy`. On Windows, look for
+`%LOCALAPPDATA%\agy\bin\agy.exe`, extending `usual_*_folders` and
+`locate_agent_program` to accept `LOCALAPPDATA` (falling back to
+`%USERPROFILE%\AppData\Local` when unset, since existing discovery passes only
+`HOME`/`%USERPROFILE%`). Launch the checked absolute executable directly under
+the existing process supervisor and Windows `.exe` rule.
+**Install Antigravity CLI** opens the official installation instructions.
+[Google's install guide](https://antigravity.google/docs/getting-started?tab=cli)
+and [Windows installer source](https://antigravity.google/cli/install.ps1).
+
+**Check** runs the selected executable's version command and a bounded ACP
+`initialize` / `session/new` exchange in an empty BPR-owned directory under
+the same startup restrictions as review, calling `session/close` when
+advertised before shutting down so repeated checks and catalog probes do not
+accumulate empty Antigravity sessions. It sends no `session/prompt`.
+Use the existing 15-second setup check bound (verified against cold `agy acp`
+plus language-server startup during qualification). A successful session means
+Antigravity opened a session. A known authentication error directs the
+reviewer to sign in outside BPR with `agy` or `agy acp --login`. Report
+unsupported versions, failed startup and other protocol errors separately,
+with redacted diagnostics. An authenticated session that returns model
+options can populate the catalog. [Existing setup contract](../architecture/ai-agent-boundary.md)
+and [Antigravity authentication](https://antigravity.google/docs/ide/extensions/acp#authentication).
+
+The built-in profile uses the existing environment allowlist design. Qualify
+cached sign-in under that environment per platform. Any required addition
+must be a specific non-secret name. Keep API keys, credential file paths and
+the ACP `authenticate` exchange outside BPR. GitHub account credentials
+remain independent of Antigravity sign-in. A custom executable may use the
+Antigravity protocol through the existing entry and check mechanism once it
+can satisfy the same launch restrictions as the built-in profile. A successful
+custom check command alone cannot qualify it. [Agent profile contract](RFC-BPR-0011-ai-agent-profiles-context-supplements.md).
+
+The proposed driver is `agent_protocol::antigravity_acp` (append as value
+`4`, `stable_name` `"antigravity_acp"`, built-in profile ID `5`,
+`harness_name` `"Antigravity"`). Append `agent_program::antigravity` as
+`2` and `setup_agent::antigravity_cli` as `3` (`stable_name`
+`"antigravity_cli"`, plain name `"Antigravity CLI"`), preserving the
+plain-text setup choice at `2`. The SQLite migration updates `chosen` to
+accept `-1..3`, `protocol` to accept `0..4`, `preset` to accept
+`(-1, 0, 1, 3)`—and `agent_entry_checks.failure` if a new persisted
+`unsupported_version` failure code is added to `agent_setup_failure`—in one
+transaction. Update the corresponding load and validation paths, entry profile
+IDs, native session admission and private-run provenance. Map the new preset
+to this protocol. Separate per-protocol capability checks in
+[agent_entry_dialog.cpp](../../src/adapters/qt/src/agent_entry_dialog.cpp),
+[agent_grant.cpp](../../src/core/src/agent_grant.cpp),
+[window_agent_setup.cpp](../../src/app/src/github_application/window_agent_setup.cpp)
+and [agent_launch.cpp](../../src/application/src/agent_launch.cpp) so
+enabling model/effort pickers through `entry_settings_program` does not enable
+or apply deferred scratch, build, personal MCP or system-prompt settings
+(`agent_entry::ScratchStarts` defaults to `true`, so grant resolution must
+keep `Applies = false` for `antigravity_acp`). Preserve stored identities for
+existing entries and sessions. Profile Settings exports omit discovered
+program paths and credentials under the existing sharing rules. An older
+BPR version importing such a file skips the unknown entry and imports known
+entries according to its current behavior. Explicit GitHub.com and GHES host
+policies determine availability as for other built-in profiles.
+[SQLite setup store](../../src/adapters/sqlite/src/agent_setup_store.cpp),
+[entry validation](../../src/core/src/agent_entry.cpp),
+[host profile policy](../../src/core/src/agent_profile.cpp) and
+[Profile Settings sharing](RFC-BPR-0107-agent-and-prompt-sharing.md).
+
+### Chat, model choice and continuation
+
+Launch one supervised `agy acp` connection for a qualified native conversation
+and negotiate ACP v1 with no BPR filesystem or terminal capabilities.
+Initialize a session in its admitted workspace, persist the opaque
+`sessionId` through the existing native-handle write before sending the first
+prompt, and reuse the session across turns when its BPR identity and launch
+restrictions still match. On reconnect, prefer advertised `session/resume`
+with the exact saved handle and context. Where advertised, `session/load`
+can serve as the compatibility path. Bound load replay separately and keep
+it out of the current transcript, findings and usage. A missing or
+incompatible handle follows BPR's existing explicit recovery flow. Opening
+history sends no inference, and a stopped prompt is never resubmitted on
+reconnect. [Native session contract](RFC-BPR-0096-native-agent-sessions-and-tour-context.md)
+and [ACP session setup](https://agentclientprotocol.com/protocol/v1/session-setup).
+
+Deliver BPR instructions and bounded review supplements as message context,
+including JSON framing in the existing 8 MiB input limit. Stream text,
+reported thinking and tool activity using the existing chat presentation.
+Read `bpr-findings` blocks in the answer through the existing findings
+decoder. Match completion to the active `session/prompt` request.
+`end_turn` completes, `cancelled` stops, and token/request limits and
+refusals settle with their stated reason. Persist only bounded protocol
+reports for runtime version, session and selected model. Keep configured
+model, runtime-selected model and actual model used distinct when the
+server reports them separately. Show **Not reported** for monetary cost
+when the runtime supplies no amount. [Findings](RFC-BPR-0012-ai-review-chat-findings-mcp.md),
+[provenance](RFC-BPR-0023-private-review-threads-provenance-comment-composition.md),
+[chat conventions](RFC-BPR-0101-agent-chat-conventions.md) and
+[ACP prompt lifecycle](https://agentclientprotocol.com/protocol/v1/prompt-turn).
+
+The model and effort pickers use bounded Antigravity session `configOptions`
+from the signed-in account. Allow `native_agent_connection::matches()` to keep
+an `antigravity_acp` connection across `Metadata.Requested` model and effort
+changes so the host applies them with `session/set_config_option` between
+turns rather than restarting the process. Apply the model option first, read
+the refreshed `configOptions`, and validate the requested effort against the
+new model before sending `session/prompt`; if an explicit model or effort is
+unavailable (including an effort invalidated by a model change), name it,
+update the picker options, and require a new selection before sending. Apply a
+configured selection before the first prompt and revalidate it after resume.
+If `agy acp` returns thinking-level option IDs outside `valid_agent_effort`'s
+current `a-z` / 16-byte rule (and `agent_entries.effort`'s 16-byte column
+check), widen effort validation and storage for bounded ACP option tokens in
+the same migration rather than mangling opaque IDs. Allow the agent default
+when no override is selected. Disable a control when its option is absent. The
+existing `/model` and `/effort` commands manipulate these choices in BPR.
+Model availability comes from the runtime catalog, including eligible Gemini
+models. The launch does not supply ordinary terminal-mode model flags or
+assume a particular Gemini alias. [Google's ACP model options](https://antigravity.google/docs/ide/extensions/acp#models-and-thinking-level),
+[ACP session configuration](https://agentclientprotocol.com/protocol/v1/session-config-options)
+and [native connection](../../src/adapters/agent/src/native_agent_connection.hpp).
+
+During Stop, cancel pending permission requests per ACP and send one
+`session/cancel` notification for the active session. Allow up to two seconds
+for the prompt to settle cooperatively. If it does not settle as cancelled,
+retire the connection and terminate the owned process tree through the
+existing supervisor. Stop before prompt dispatch prevents the send. Queue
+follow-ups under the existing queue and Stop all rules. Steering is unavailable
+for this driver. [BPR queue and Stop all](RFC-BPR-0126-queue-follow-ups-and-steer-native-agent-chats.md)
+and [ACP cancellation](https://agentclientprotocol.com/protocol/v1/prompt-turn#cancellation).
+
+### Workspace and tool authority
+
+The first release covers private review chats with **MCP Off**. Prefer a
+qualified read-only, BPR-owned workspace bound to the selected review and
+revision. Allow file reads within that workspace and block access to other
+source roots. The reviewer's existing checkout is outside the first release.
+
+When a platform and version have no qualified checkout launch, offer
+**Review context only** if that scope qualifies independently. Show the scope
+before the first send and explain that Antigravity can answer from the
+attached review context. Start the process and session in an empty BPR-owned
+directory without materializing a Git checkout (`agent_invocation_host.cpp`)
+and with no additional workspace roots. Add a distinct `core::brief_workspace`
+value for this scope, pass the admitted review brief, any selected lines and
+bounded pull-request diff hunks as text within BPR's existing supplement and
+input limits, and admit no repository file tools in this scope. Both scopes
+retain the review and revision binding and the existing input and finding
+admission rules. If neither scope qualifies, Antigravity is unavailable for
+review on that platform and version.
+
+Bind the scope to the conversation across queued turns and exact-ID resume.
+If the chosen scope becomes unavailable, explain the refusal and preserve
+the history. Starting in a different scope requires a new conversation.
+
+The launch contract applies from process startup and to `session/new`, load
+and resume. Both scopes suppress automatic discovery or execution of
+repository-controlled rules, instructions, skills, agents, plugins, hooks,
+environment configuration and MCP servers. Block source writes, commands,
+tool network access and additional workspaces. The agent's own service
+connection and state remain available for the run.
+[First-run workspace and read-only contracts](RFC-BPR-0092-agent-first-run-setup.md),
+[BPR context supplements](RFC-BPR-0011-ai-agent-profiles-context-supplements.md)
+and [Antigravity's customization sources](https://antigravity.google/docs/customization-discovery?tab=cli).
+
+Pass `mcpServers: []` on each session operation and qualify **MCP Off** by
+observing that user, workspace and plugin-configured servers neither start
+nor connect. Rejection of their tool calls happens too late to meet Off.
+An imported entry configured to **Use the agent's own configuration**
+requires the reviewer to select **Off** before running. BPR preserves the
+user's Antigravity settings and trust decisions. The macOS probe found
+`--app-data-dir`, `--gemini-dir` and `--include-default-customizations` in
+`acp --help`.
+They are candidates to investigate. The probe did not establish which
+configuration sources they affect or whether cached sign-in survives.
+[Antigravity MCP configuration](https://antigravity.google/docs/cli/mcp/)
+and [BPR grant and MCP contract](RFC-BPR-0104-agent-scratch-folder-and-opt-in-builds.md).
+
+The host correlates each server request to the active session and turn.
+In both review scopes, policy denies malformed, stale and
+out-of-scope requests. Use the agent's offered opaque option ID of kind
+`reject_once` for a policy rejection. If the agent offers no suitable
+rejection, cancel the request and retire the incompatible connection.
+Refusals appear in the turn's tool activity. The launch must enforce the
+boundary before an effect occurs, including when provider defaults or user
+rules would automatically approve it. Mode changes, session restoration and
+model changes must keep the same authority. If a launch cannot enforce the
+boundary on a platform or version, refuse it before sending review material.
+[ACP permission requests](https://agentclientprotocol.com/protocol/v1/tool-calls#requesting-permission)
+and [Antigravity permission precedence](https://antigravity.google/docs/permissions?tab=cli).
+
+Scratch writes, builds, local PR draft check execution, personal MCP,
+`ReadOnlyTools` drafting and `WritingOnly` are deferred. Follow-up work
+must qualify each capability against the applicable workspace, grant, MCP
+and run-mode contracts. Remote agents, headless print mode, direct model
+APIs and legacy Gemini CLI are outside this draft.
+
+### Fixtures and runtime-owned data
+
+Extend the test fixture agent to answer ACP and install it as `agy` or
+`agy.exe` for tests. Extend the test-build executable admission (including
+`AdmitCatalogProgram` in [agent_setup_host.cpp](../../src/application/src/agent_setup_host.cpp))
+and attended freeze preflight to refuse real Antigravity binaries, including
+saved paths and custom entries. Use the fixture to exercise malformed or
+unexpected messages, cancellation races, config changes, resume and output
+bounds. Fixture results establish BPR behavior. Installed-agent courses
+establish runtime behavior. [Fixture source](../../tests/support/fixture_agent_main.cpp)
+and [attended freeze](../../scripts/freeze_attended_build.py).
+
+Extend Clear local data and session-deletion copy to name Antigravity's own
+session files. BPR deletes its own conversation records and owned workspace
+under the existing lifecycle. Antigravity manages its own history, logs and
+sign-in. If adding Antigravity skill roots to BPR's explicit catalog, use
+the documented user roots and existing repository base-commit
+`.agents/skills` lookup. Keep that catalog independent of runtime
+auto-discovery. [Antigravity's customization paths](https://antigravity.google/docs/customization-discovery?tab=cli)
+and [BPR's native session retention contract](RFC-BPR-0096-native-agent-sessions-and-tour-context.md).
+
+### Qualification
+
+Start with the official binary and an isolated course. Record exact version,
+platform, launch restrictions and auth outcome. Exercise process startup
+before sending any prompt with harmless customization fixtures planted in the
+workspace (`.agents/rules/`, `.agents/skills/`, `.agents/hooks/`,
+`.agents/mcp_config.json`, `AGENTS.md`, `GEMINI.md`) and user configuration
+(`~/.gemini/config/mcp_config.json`, `~/.gemini/antigravity-cli/settings.json`
+with permissive `Allow`/`Turbo` permission rules). In a controlled
+authenticated course with non-private fixture content, demonstrate blocked
+operations under permissive user settings. For checkout access, include an
+already-trusted workspace. Cover cold startup and reconnect. Verify cached
+sign-in, exact wire `configOptions` model and thinking-level IDs,
+`session/close` cleanup, cold startup within the 15-second Check bound,
+supervisor process-tree teardown of any child language server on Stop/quit,
+cancel and exact-ID continuation. Qualify the offered scope for each supported
+platform and record which scope passed. A working checkout launch qualifies
+that scope alone. Evidence for Review context only must show that the prompt
+contains the admitted review material and that the session cannot access a
+checkout.
+
+## Acceptance criteria
+
+- **AC01** · On macOS and Linux, setup discovers a supported Antigravity
+  install without an interactive shell's PATH. Check starts no model turn,
+  closes its probe session when supported, and distinguishes session-ready,
+  signed-out and incompatible responses.
+- **AC02** · An authenticated review using an available Gemini model streams
+  text, reported thinking and tool activity, decodes findings and settles on
+  the matching prompt response. Stop handles a pending permission request,
+  cooperative cancellation and stalled-server process-tree termination
+  (including any child language server).
+- **AC03** · The same chat continues on a second message and after restart
+  using its stored Antigravity handle. Load replay is absent from the new
+  turn, a missing handle does not attach an unrelated session, and a
+  mid-turn follow-up queues.
+- **AC04** · Startup and reconnect keep repository customization and MCP
+  startup outside the admitted profile even with a previously trusted folder
+  and permissive user settings. A platform/version without a qualified
+  checkout launch offers Review context only when separately qualified and
+  shows its scope before sending. A previously bound checkout chat refuses
+  resume if that scope becomes unavailable. With neither scope qualified,
+  BPR sends no review content.
+- **AC05** · Disallowed file writes, external reads, commands and tool network
+  operations are blocked before they run, including actions Antigravity would
+  ordinarily auto-approve. Review context only answers from admitted prompt
+  context with repository tools unavailable. A rejected ACP request appears
+  in activity, and the deferred run modes and grants cannot launch or apply on
+  Antigravity.
+- **AC06** · Model and thinking-level choices follow account-reported options
+  on the kept connection via `session/set_config_option`. A chosen Gemini
+  model and compatible effort reach the next turn, and an effort that becomes
+  invalid after a model change cannot silently apply.
+- **AC07** · Pre-change SQLite data, entry identities, settings and native
+  sessions survive the migration. A mixed Profile Settings export imports in
+  the new build, and the older importer skips only the unknown agent.
+- **AC08** · A tests-on image offers fixture-backed Antigravity. The
+  executable admission (including catalog probes) and frozen launcher checks
+  refuse a real binary reached through discovery or a saved or custom path.
+- **AC09** · Windows discovers the official `agy.exe` under `%LOCALAPPDATA%\agy\bin`
+  with a minimal PATH. Check and review start the validated executable under
+  the existing Windows supervisor.
+- **AC10** · The published capability row, security overview, Settings guide
+  and removal notices reflect the qualified controls, auth requirements and
+  Antigravity-owned data. The documentation gate passes.
