@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2425"
 title: "ACP continuation and model and thinking-level options on the kept connection"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0131"]
 depends_on: ["BPR-2424"]
 priority: "P2"
