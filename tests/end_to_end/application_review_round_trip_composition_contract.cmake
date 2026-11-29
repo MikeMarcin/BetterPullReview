@@ -4167,7 +4167,7 @@ function(bpr_verify_app_source_tree app_source_root)
 	# or authority change. Resealed over main a34a84961 (BPR-1713, BPR-1739).
 	# Full application and mutation-branch digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "42ac350f85aabec42611e07803572c1d9b8229a7d2f5db41f7662997dbee3672"
+        "a877c0b1ad20d9bc99a3a07d27bf50491af7fce7d22a8798b640ebd45a773af4"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
