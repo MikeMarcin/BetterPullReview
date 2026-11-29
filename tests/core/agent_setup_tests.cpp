@@ -70,7 +70,7 @@ namespace {
 		expect(core::setup_profile(setup_agent::codex, codex_protocol_choice::jsonl) == core::codex_jsonl_profile_id, "JSONL when chosen in Settings");
 		expect(core::setup_profile(setup_agent::claude_code, codex_protocol_choice::jsonl) == core::claude_stream_json_profile_id, "the Codex choice leaves Claude alone");
 		auto names = std::set<std::string_view>{ };
-		for (const auto agent : { setup_agent::claude_code, setup_agent::codex, setup_agent::plain_text_harness }) {
+		for (const auto agent : { setup_agent::claude_code, setup_agent::codex, setup_agent::plain_text_harness, setup_agent::antigravity_cli }) {
 			names.insert(core::stable_name(agent));
 		}
 		expect(names.size() == core::setup_agent_count, "each setup agent has its own stable name");

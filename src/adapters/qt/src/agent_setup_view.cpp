@@ -152,6 +152,7 @@ namespace bpr::qt {
 		switch (aAgent) {
 		case core::setup_agent::claude_code:        return QStringLiteral("claude auth login");
 		case core::setup_agent::codex:              return QStringLiteral("codex login");
+		case core::setup_agent::antigravity_cli:    return QStringLiteral("agy acp --login");
 		case core::setup_agent::plain_text_harness: break;
 		}
 		return { };
@@ -163,6 +164,8 @@ namespace bpr::qt {
 		case core::setup_agent::claude_code:        return QStringLiteral("claude auth status");
 		case core::setup_agent::codex:              return QStringLiteral("codex login status");
 		case core::setup_agent::plain_text_harness: return QStringLiteral("--version");
+		// [[BPR-2422]]. Its check is an ACP session, not a status command.
+		case core::setup_agent::antigravity_cli: break;
 		}
 		return { };
 	}
@@ -223,6 +226,9 @@ namespace bpr::qt {
 		case failure::output_unreadable:
 			return QObject::tr("%1 answered, but not as Codex's JSON lines. If its program is a launcher that runs Codex in a terminal, update the launcher to a version that passes Codex's output through.").arg(aAgent)
 				+ (aDetail.startsWith(QStringLiteral("version: ")) ? QStringLiteral(" ") + QObject::tr("Its check says it is %1.").arg(aDetail.section(QLatin1Char{ '\n' }, 0, 0).mid(9).left(120)) : QString{ });
+		// RFC-BPR-0131 ([[BPR-2422]]).
+		case failure::unsupported_version:
+			return QObject::tr("%1 is a version BetterPullReview doesn't support. Update it, then check again.").arg(aAgent) + (aDetail.isEmpty() ? QString{ } : QStringLiteral(" ") + aDetail);
 		}
 		return { };
 	}

@@ -386,11 +386,15 @@ namespace bpr::qt {
 			if (aPreset == core::setup_agent::codex) {
 				return QObject::tr("Codex");
 			}
+			if (aPreset == core::setup_agent::antigravity_cli) {
+				return QObject::tr("Antigravity CLI");
+			}
 			switch (aProtocol) {
 			case core::agent_protocol::claude_stream_json: return QObject::tr("Custom agent that speaks Claude Code");
 			case core::agent_protocol::codex_app_server:
 			case core::agent_protocol::codex_jsonl_exec:   return QObject::tr("Custom agent that speaks Codex");
 			case core::agent_protocol::external_terminal:  return QObject::tr("Plain-text harness");
+			case core::agent_protocol::antigravity_acp:    return QObject::tr("Custom agent that speaks Antigravity's ACP");
 			}
 			return QObject::tr("Custom agent");
 		}

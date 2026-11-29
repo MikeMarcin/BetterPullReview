@@ -1,0 +1,167 @@
+/// \file
+/// \brief RFC-BPR-0131 ([[BPR-2422]]). Antigravity CLI in the core
+/// vocabulary: its protocol, program, setup agent and built-in profile, the
+/// identities that stay as they were, what an Antigravity entry may hold, and
+/// the deferred settings that never apply to it.
+
+#include "bpr/core/agent_entry.hpp"
+#include "bpr/core/agent_grant.hpp"
+#include "bpr/core/agent_profile.hpp"
+#include "bpr/core/agent_setup.hpp"
+#include "bpr/core/agent_steering.hpp"
+#include "bpr/core/agent_wrapper.hpp"
+
+#include <algorithm>
+#include <cstdlib>
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+	using namespace bpr;
+
+	void expect(const bool aCondition, const std::string_view aMessage)
+	{
+		if (!aCondition) {
+			std::cerr << "FAILED: " << aMessage << '\n';
+			std::exit(EXIT_FAILURE);
+		}
+	}
+
+	void test_names_and_values()
+	{
+		expect(static_cast<int>(core::agent_protocol::antigravity_acp) == 4 && core::agent_protocol_count == 5U && core::stable_name(core::agent_protocol::antigravity_acp) == "antigravity_acp",
+			   "the protocol is appended as 4 under its stable name");
+		expect(static_cast<int>(core::agent_program::antigravity) == 2, "the program is appended as 2");
+		expect(static_cast<int>(core::setup_agent::antigravity_cli) == 3 && static_cast<int>(core::setup_agent::plain_text_harness) == 2 && core::setup_agent_count == 4U,
+			   "the setup agent is appended as 3, the plain-text harness keeps 2");
+		expect(core::stable_name(core::setup_agent::antigravity_cli) == "antigravity_cli" && core::plain_name(core::setup_agent::antigravity_cli) == "Antigravity CLI",
+			   "its stable and plain names");
+		expect(core::setup_agent_of(core::agent_protocol::antigravity_acp) == core::setup_agent::antigravity_cli, "the protocol belongs to the setup agent");
+		expect(core::setup_profile(core::setup_agent::antigravity_cli, core::codex_protocol_choice::jsonl) == core::antigravity_acp_profile_id && core::antigravity_acp_profile_id.value() == 5U,
+			   "the setup agent launches built-in profile 5");
+		expect(static_cast<int>(core::agent_setup_failure::unsupported_version) == 12 && core::stable_name(core::agent_setup_failure::unsupported_version) == "unsupported_version",
+			   "the unsupported version failure is appended");
+
+		// What was there keeps its meaning.
+		expect(core::codex_app_server_profile_id.value() == 1U && core::codex_jsonl_profile_id.value() == 2U && core::claude_stream_json_profile_id.value() == 3U
+				   && core::external_terminal_profile_id.value() == 4U,
+			   "the earlier built-in profiles keep their IDs");
+		expect(core::entry_profile_id(core::agent_protocol::claude_stream_json, 7U).value() == 1207U && core::entry_profile_id(core::agent_protocol::external_terminal, 1U).value() == 1301U,
+			   "earlier entries keep their profile slots");
+		const auto slot = core::entry_profile_id(core::agent_protocol::antigravity_acp, 64U);
+		expect(slot.value() == 1464U && core::is_agent_entry_profile(slot) && !core::is_agent_entry_profile(core::agent_profile_id{ 1465U }), "an Antigravity entry has a slot of its own");
+	}
+
+	void test_built_in_profile()
+	{
+		const auto profiles = core::built_in_agent_profiles();
+		const auto found    = std::ranges::find(profiles, core::antigravity_acp_profile_id, &core::agent_profile::Id);
+		expect(found != profiles.end() && core::valid(*found), "the built-in profile is valid");
+		expect(found->Executable == "agy" && found->Protocol == core::agent_protocol::antigravity_acp && found->Workspace == core::agent_workspace_policy::disposable_review_workspace,
+			   "it runs agy in a disposable review workspace");
+		expect(core::harness_name(*found) == "Antigravity", "a person calls the harness Antigravity");
+		expect(std::ranges::all_of(found->AllowedEnvironment, core::permitted_agent_environment_name), "its environment names are each permitted");
+		for (const auto kind : { core::built_in_agent_host_kind::github_com, core::built_in_agent_host_kind::explicit_ghes }) {
+			const auto policy = core::built_in_agent_policy(core::git_host_id{ 1U }, kind);
+			expect(std::ranges::contains(policy.Allowed, core::antigravity_acp_profile_id) && std::ranges::contains(policy.Allowed, core::entry_profile_id(core::agent_protocol::antigravity_acp, 1U)),
+				   "an explicit host policy allows it and its entries as it does the other built-in profiles");
+		}
+		auto narrowed    = core::built_in_agent_policy(core::git_host_id{ 1U }, core::built_in_agent_host_kind::explicit_ghes);
+		narrowed.Allowed = { core::claude_stream_json_profile_id };
+		expect(!core::decide_agent_invocation(*found, narrowed).Permitted, "a host policy that leaves it out refuses it");
+	}
+
+	void test_program_and_efforts()
+	{
+		const auto posix = core::agent_search_candidates(core::agent_program::antigravity, "/usr/bin", std::vector<std::string>{ "/Users/a/.local/bin" }, core::agent_wrapper_platform::posix);
+		expect(posix.size() == 2U && posix[0].Path == "/usr/bin/agy" && posix[1].Path == "/Users/a/.local/bin/agy", "agy is searched for on PATH, then the usual folders");
+		const auto windows = core::agent_search_candidates(core::agent_program::antigravity, "C:\\Tools", { }, core::agent_wrapper_platform::windows);
+		expect(windows.size() == 1U && windows[0].Path == "C:\\Tools\\agy.exe", "agy.exe on Windows");
+		const auto codex = core::agent_search_candidates(core::agent_program::codex, "/usr/bin", { }, core::agent_wrapper_platform::posix);
+		expect(codex.size() == 1U && codex[0].Path == "/usr/bin/codex", "Codex still searches for codex");
+
+		// An ACP option value is an opaque token, kept as reported.
+		for (const auto* const token : { "high", "THINKING_HIGH", "level-2", "gemini.thinking:medium", "a" }) {
+			expect(core::valid_agent_effort(core::agent_program::antigravity, token), "an ACP thinking-level token is an Antigravity effort");
+		}
+		const auto longest = std::string(core::maximum_acp_option_token_bytes, 'x');
+		expect(core::valid_agent_effort(core::agent_program::antigravity, longest) && !core::valid_agent_effort(core::agent_program::antigravity, longest + "x"), "bounded at 64 bytes");
+		for (const auto* const token : { "", "-high", "high level", "high\n", "high/low", "_x" }) {
+			expect(!core::valid_agent_effort(core::agent_program::antigravity, token), "a token is a letter or digit, then letters, digits, dots, dashes, underscores or colons");
+		}
+		expect(!core::valid_agent_effort(core::agent_program::claude, "THINKING_HIGH") && !core::valid_agent_effort(core::agent_program::codex, longest),
+			   "Claude's and Codex's efforts keep their one-word form");
+		expect(core::known_agent_efforts(core::agent_program::antigravity).empty() && !core::known_agent_efforts(core::agent_program::claude).empty(),
+			   "Antigravity's levels are known only from its session");
+	}
+
+	[[nodiscard]] auto antigravity_entry() -> core::agent_entry
+	{
+		auto entry = core::preset_agent_entry(core::setup_agent::antigravity_cli, core::codex_protocol_choice::app_server, { });
+		entry.Id   = 1U;
+		return entry;
+	}
+
+	void test_entries()
+	{
+		auto entry = antigravity_entry();
+		expect(entry.Protocol == core::agent_protocol::antigravity_acp && entry.Preset == core::setup_agent::antigravity_cli && entry.Name == "Antigravity CLI" && entry.Program.empty(),
+			   "Antigravity CLI added as itself looks for its own program");
+		expect(!core::inspect_agent_entry(entry), "and is a valid entry");
+		entry.Model  = "gemini-3-pro-preview";
+		entry.Effort = "THINKING_HIGH";
+		expect(!core::inspect_agent_entry(entry), "a model and an ACP thinking level are kept");
+		entry.Effort = "high level";
+		expect(core::inspect_agent_entry(entry) == core::agent_entry_refusal::invalid_effort, "an effort that is not a token is refused");
+		entry          = antigravity_entry();
+		entry.Protocol = core::agent_protocol::claude_stream_json;
+		expect(core::inspect_agent_entry(entry).has_value(), "Antigravity CLI added as itself speaks only its ACP");
+		entry                       = antigravity_entry();
+		entry.RelyOnLauncherSandbox = true;
+		expect(core::inspect_agent_entry(entry) == core::agent_entry_refusal::launcher_sandbox_not_custom_codex, "it cannot rely on a launcher's sandbox");
+		auto custom = core::agent_entry{ .Id = 2U, .Name = "Work Antigravity", .Protocol = core::agent_protocol::antigravity_acp, .Program = "/opt/work/bin/agy-wrapper" };
+		expect(!core::inspect_agent_entry(custom), "a custom program may speak the protocol");
+		custom.RelyOnLauncherSandbox = true;
+		expect(core::inspect_agent_entry(custom) == core::agent_entry_refusal::launcher_sandbox_not_custom_codex, "nor may a custom one rely on a launcher's sandbox");
+		const auto profile = core::entry_profile(antigravity_entry());
+		expect(profile.Protocol == core::agent_protocol::antigravity_acp && profile.Executable == "agy" && profile.DisplayName == "Antigravity CLI", "its slot is the built-in profile's under its name");
+	}
+
+	void test_deferred_settings_never_apply()
+	{
+		const auto capabilities = core::protocol_capabilities(core::agent_protocol::antigravity_acp);
+		expect(capabilities.Settings == core::agent_program::antigravity && core::entry_settings_program(core::agent_protocol::antigravity_acp) == core::agent_program::antigravity,
+			   "the model and effort pickers are enabled");
+		expect(!capabilities.Grants && !capabilities.PersonalMcp && !capabilities.SystemPrompt, "no grant, personal MCP or system prompt is enabled with them");
+		for (const auto protocol : { core::agent_protocol::claude_stream_json, core::agent_protocol::codex_app_server, core::agent_protocol::codex_jsonl_exec }) {
+			const auto other = core::protocol_capabilities(protocol);
+			expect(other.Settings && other.Grants == other.Settings && other.PersonalMcp && other.SystemPrompt, "Claude and Codex keep every setting");
+		}
+		expect(core::protocol_capabilities(core::agent_protocol::external_terminal) == core::agent_protocol_capabilities{ }, "the plain-text harness takes none");
+
+		// `ScratchStarts` defaults to on and an entry may carry Build and run
+		// tests from an import: neither applies.
+		auto entry           = antigravity_entry();
+		entry.BuildsAndTests = true;
+		entry.McpServers     = core::agent_mcp_servers::own;
+		expect(entry.ScratchStarts && !core::inspect_agent_entry(entry), "the stored settings are kept as they are");
+		const auto grant = core::resolve_agent_grant({ .Program = capabilities.Grants, .ScratchStarts = entry.ScratchStarts, .ScratchChoice = true, .Builds = entry.BuildsAndTests, .BuildAnswer = true });
+		expect(!grant.Applies && !core::scratch_granted(grant) && !core::builds_granted(grant) && core::grant_level(grant) == core::agent_grant_level::reads_only,
+			   "grant resolution keeps Applies false, so no scratch or build is granted");
+		expect(core::agent_scratch_tooltip(grant, capabilities.Grants, 512U) == "This agent takes no allowance from BetterPullReview.", "and says so");
+		expect(core::agent_steer_support_of(core::agent_protocol::antigravity_acp, true, "1.5.20") == core::agent_steer_support::protocol, "steering is unavailable; a follow-up queues");
+	}
+} // namespace
+
+auto main() -> int
+{
+	test_names_and_values();
+	test_built_in_profile();
+	test_program_and_efforts();
+	test_entries();
+	test_deferred_settings_never_apply();
+	std::cout << "antigravity-agent-tests:pass\n";
+	return EXIT_SUCCESS;
+}

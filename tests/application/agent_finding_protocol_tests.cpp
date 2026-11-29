@@ -323,6 +323,7 @@ namespace {
 				   "\"session_id\":\"session-7\""
 				+ member + "}\n";
 		case core::agent_protocol::external_terminal:
+		case core::agent_protocol::antigravity_acp:
 			break;
 		}
 		return "BPR-FINDINGS/1 " + aPayload + "\n";

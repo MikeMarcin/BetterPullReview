@@ -119,8 +119,42 @@ namespace bpr::core {
 	[[nodiscard]] auto describe(agent_entry_refusal aRefusal) noexcept -> std::string_view;
 
 	/// \brief Which program's model and effort names a protocol takes:
-	/// Claude's, Codex's, or none (the plain-text harness takes neither).
+	/// Claude's, Codex's, Antigravity's, or none (the plain-text harness
+	/// takes neither).
+	///
+	/// \details Only the model and effort pickers follow this. Whether a
+	/// protocol takes BetterPullReview's other per-agent settings is
+	/// `protocol_capabilities`' to say ([[BPR-2422]]).
 	[[nodiscard]] auto entry_settings_program(agent_protocol aProtocol) noexcept -> std::optional<agent_program>;
+
+	/// \brief RFC-BPR-0131 ([[BPR-2422]]). The per-agent settings a
+	/// protocol's launches carry, each decided apart, so enabling one never
+	/// enables another.
+	///
+	/// \details Claude's stream JSON and both Codex protocols take all four;
+	/// the plain-text harness takes none. Antigravity's ACP takes a model and
+	/// effort and nothing else yet: scratch writes, builds, the agent's own MCP
+	/// servers and system-prompt delivery are deferred until each qualifies
+	/// against its workspace, grant, MCP and run-mode contracts, so a stored
+	/// setting for one of them never applies. Its instructions go in the
+	/// message.
+	struct agent_protocol_capabilities
+	{
+		/// Whose model and effort names it takes (`entry_settings_program`).
+		std::optional<agent_program> Settings;
+		/// The scratch folder and Build and run tests grants (RFC-BPR-0104),
+		/// for this program; none when no grant applies.
+		std::optional<agent_program> Grants;
+		/// The agent's own MCP servers when its setting says so.
+		bool PersonalMcp = false;
+		/// A built-in prompt's instructions as a system prompt or developer
+		/// instructions, when the setting says so.
+		bool SystemPrompt = false;
+
+		auto operator<=>(const agent_protocol_capabilities&) const = default;
+	};
+
+	[[nodiscard]] auto protocol_capabilities(agent_protocol aProtocol) noexcept -> agent_protocol_capabilities;
 
 	/// \brief Why one entry may not be kept, or nothing.
 	[[nodiscard]] auto inspect_agent_entry(const agent_entry& aEntry) -> std::optional<agent_entry_refusal>;

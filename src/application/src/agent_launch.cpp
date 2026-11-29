@@ -203,6 +203,8 @@ namespace bpr::application {
 			case core::agent_protocol::external_terminal:
 				return "BPR-CONTEXT/2 EXTERNAL-TERMINAL\n"
 					+ std::string{ aPayload };
+			// [[BPR-2422]]. No Antigravity launch is built yet.
+			case core::agent_protocol::antigravity_acp: break;
 			}
 			return { };
 		}
@@ -2469,7 +2471,8 @@ namespace bpr::application {
 				events = decode_claude_frame(
 					*parsed, aFrame, aPhase, aSawAssistant, aSession, aWritingOnly, aReadOnly, aHeld, aChecks, aFrameTurns, aTurnResponse, aConnectedNative, aIdentifiedResult, aHelpers);
 				break;
-			case core::agent_protocol::external_terminal: break;
+			case core::agent_protocol::external_terminal:
+			case core::agent_protocol::antigravity_acp:   break;
 			}
 			if (events) {
 				const auto metadata = capture_runtime_metadata(*parsed, aProtocol, aMetadata);
@@ -3727,6 +3730,11 @@ namespace bpr::application {
 		if (aOptions.WritingOnly && aProfile.Protocol != core::agent_protocol::claude_stream_json) {
 			return std::unexpected(agent_launch_failure::invalid_profile);
 		}
+		// RFC-BPR-0131 ([[BPR-2422]]). The Antigravity protocol is known to
+		// settings and storage before its driver exists: nothing launches it.
+		if (aProfile.Protocol == core::agent_protocol::antigravity_acp) {
+			return std::unexpected(agent_launch_failure::invalid_profile);
+		}
 		// [[BPR-1900]]. Read-only drafting has a recorded allowlist for
 		// Claude's stream JSON and Codex's `exec --json`, and for nothing else.
 		if (aOptions.ReadOnlyTools && (aOptions.WritingOnly || (aProfile.Protocol != core::agent_protocol::claude_stream_json && aProfile.Protocol != core::agent_protocol::codex_jsonl_exec && aProfile.Protocol != core::agent_protocol::codex_app_server))) {
@@ -3892,6 +3900,7 @@ namespace bpr::application {
 			}
 			break;
 		case core::agent_protocol::external_terminal:
+		case core::agent_protocol::antigravity_acp:
 			break;
 		}
 		// [[BPR-2304]]. The rules the owner's harness audits established hold
@@ -5069,7 +5078,9 @@ namespace bpr::application {
 	auto build_agent_status_launches(const core::setup_agent aAgent, const core::agent_profile& aProfile, std::string aProgram, const environment_reader& aParent)
 		-> std::optional<agent_status_launches>
 	{
-		if (aAgent == core::setup_agent::plain_text_harness || aProgram.empty() || core::setup_agent_of(aProfile.Protocol) != aAgent) {
+		// [[BPR-2422]]. Antigravity has no status command: its check is an
+		// ACP exchange of its own.
+		if (aAgent == core::setup_agent::plain_text_harness || aAgent == core::setup_agent::antigravity_cli || aProgram.empty() || core::setup_agent_of(aProfile.Protocol) != aAgent) {
 			return std::nullopt;
 		}
 		auto status       = agent_launch_request{ };

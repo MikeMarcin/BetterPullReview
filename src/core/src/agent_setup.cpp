@@ -20,6 +20,7 @@ namespace bpr::core {
 		case setup_agent::claude_code:        return "claude_code";
 		case setup_agent::codex:              return "codex";
 		case setup_agent::plain_text_harness: return "plain_text_harness";
+		case setup_agent::antigravity_cli:    return "antigravity_cli";
 		}
 		return "claude_code";
 	}
@@ -30,6 +31,7 @@ namespace bpr::core {
 		case setup_agent::claude_code:        return "Claude Code";
 		case setup_agent::codex:              return "Codex";
 		case setup_agent::plain_text_harness: return "A harness that reads plain text";
+		case setup_agent::antigravity_cli:    return "Antigravity CLI";
 		}
 		return "Claude Code";
 	}
@@ -41,6 +43,7 @@ namespace bpr::core {
 		case agent_protocol::codex_app_server:
 		case agent_protocol::codex_jsonl_exec:   return setup_agent::codex;
 		case agent_protocol::external_terminal:  return setup_agent::plain_text_harness;
+		case agent_protocol::antigravity_acp:    return setup_agent::antigravity_cli;
 		}
 		return setup_agent::plain_text_harness;
 	}
@@ -51,6 +54,7 @@ namespace bpr::core {
 		case setup_agent::claude_code:        return claude_stream_json_profile_id;
 		case setup_agent::codex:              return aCodex == codex_protocol_choice::jsonl ? codex_jsonl_profile_id : codex_app_server_profile_id;
 		case setup_agent::plain_text_harness: return external_terminal_profile_id;
+		case setup_agent::antigravity_cli:    return antigravity_acp_profile_id;
 		}
 		return claude_stream_json_profile_id;
 	}
@@ -155,6 +159,7 @@ namespace bpr::core {
 		case agent_setup_failure::instructions_dropped:      return "instructions_dropped";
 		case agent_setup_failure::instructions_not_followed: return "instructions_not_followed";
 		case agent_setup_failure::output_unreadable:         return "output_unreadable";
+		case agent_setup_failure::unsupported_version:       return "unsupported_version";
 		}
 		return "failed_to_start";
 	}

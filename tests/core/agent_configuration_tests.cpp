@@ -15,6 +15,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -473,6 +474,51 @@ namespace {
 			   "a saved repository names its host");
 	}
 
+	/// RFC-BPR-0131 AC07 ([[BPR-2422]]). A mixed export with Antigravity CLI
+	/// imports here without a program path, and an importer that does not
+	/// know the protocol skips only that agent.
+	void test_antigravity_shares()
+	{
+		const auto local       = prompts();
+		auto       antigravity = core::preset_agent_entry(core::setup_agent::antigravity_cli, core::codex_protocol_choice::app_server, "/Users/someone/.local/bin/agy");
+		antigravity.Id         = 2U;
+		antigravity.Model      = "gemini-3-pro";
+		antigravity.Effort     = "high";
+		antigravity.Identity   = "fedcba9876543210fedcba9876543210";
+		const auto bytes       = exported({ custom(1U, "Work Claude"), antigravity }, local, false);
+		expect(bytes.find("\"protocol\": \"antigravity_acp\"") != std::string::npos && bytes.find("\"preset\": \"antigravity_cli\"") != std::string::npos,
+			   "the agent is written under its stable protocol and preset names");
+		expect(bytes.find(".local/bin/agy") == std::string::npos && bytes.find("\"program_name\": \"agy\"") == std::string::npos && bytes.find("fedcba9876543210") == std::string::npos,
+			   "its discovered program and identity are not exported");
+		const auto decoded = core::decode_agent_configuration(bytes, local);
+		expect(decoded && decoded->Agents.size() == 2U && !decoded->Agents[0].Problem && !decoded->Agents[1].Problem, "the new build reads both agents");
+		const auto& agent = decoded->Agents[1].Agent;
+		expect(agent.Protocol == core::agent_protocol::antigravity_acp && agent.Preset == core::setup_agent::antigravity_cli && agent.Model == "gemini-3-pro" && agent.Effort == "high"
+				   && agent.ProgramName.empty(),
+			   "the Antigravity agent reads back as itself, its program looked for on the recipient's computer");
+		const auto applied = core::apply_agent_configuration({ }, local, *decoded,
+															 std::array{ core::agent_import_choice{ .Item = 0U, .Action = core::agent_import_action::add, .Program = "/usr/local/bin/work-claude" },
+																		 core::agent_import_choice{ .Item = 1U, .Action = core::agent_import_action::add } },
+															 { });
+		expect(applied && applied->Agents.size() == 2U && applied->Agents[1].Protocol == core::agent_protocol::antigravity_acp && applied->Agents[1].Program.empty()
+				   && !core::inspect_agent_entries(applied->Agents),
+			   "both import into a valid list, Antigravity with no program of its own");
+
+		// An importer from before RFC-BPR-0131 knows neither name: its own
+		// `protocol_of` finds no match, as here for a name no build knows.
+		auto older = bytes;
+		for (const auto& [from, to] : { std::pair{ std::string_view{ "\"antigravity_acp\"" }, std::string_view{ "\"later_acp\"" } },
+										std::pair{ std::string_view{ "\"antigravity_cli\"" }, std::string_view{ "\"later_cli\"" } } }) {
+			older.replace(older.find(from), from.size(), to);
+		}
+		const auto skipped = core::decode_agent_configuration(older, local);
+		expect(skipped && skipped->Agents.size() == 2U && !skipped->Agents[0].Problem && skipped->Agents[1].Problem == core::configuration_item_problem::unsupported_protocol,
+			   "an importer that does not know the agent skips only it");
+		const auto rest = core::apply_agent_configuration({ }, local, *skipped,
+														  std::array{ core::agent_import_choice{ .Item = 0U, .Action = core::agent_import_action::add, .Program = "/usr/local/bin/work-claude" } }, { });
+		expect(rest && rest->Agents.size() == 1U && rest->Agents[0].Name == "Work Claude", "and imports the known agent as before");
+	}
+
 	void test_portable_ids()
 	{
 		const auto names = std::vector<std::string>{ "Work Claude", "work  claude!", "", "Ünïcode" };
@@ -629,6 +675,7 @@ auto main() -> int
 	test_identity_and_repositories();
 	test_theme_section();
 	test_review_section();
+	test_antigravity_shares();
 	std::cout << "agent-configuration-tests:pass\n";
 	return EXIT_SUCCESS;
 }

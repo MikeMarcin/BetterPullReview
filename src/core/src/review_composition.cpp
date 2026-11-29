@@ -611,7 +611,7 @@ namespace bpr::core {
 	auto valid_run_provenance(const agent_run_provenance& aRun) -> bool
 	{
 		if (!valid_private_id(aRun.Run) || !valid_private_id(aRun.Session) || !valid_private_id(aRun.Order) || !valid_private_id(aRun.Profile)
-			|| !valid_scalar(aRun.ProfileDisplayName, maximum_runtime_fact_bytes) || aRun.Protocol > agent_protocol::external_terminal
+			|| !valid_scalar(aRun.ProfileDisplayName, maximum_runtime_fact_bytes) || static_cast<std::size_t>(aRun.Protocol) >= agent_protocol_count
 			|| !declared(aRun.EntryPoint) || aRun.Purpose > private_run_purpose::findings || !valid_private_binding(aRun.Binding)
 			|| !run_terminal_valid(aRun) || (aRun.OutputDigest && !aRun.OutputDigest->valid()) || !inspect_runtime_metadata(aRun.Metadata)) {
 			return false;

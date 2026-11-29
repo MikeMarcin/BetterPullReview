@@ -618,6 +618,8 @@ namespace bpr::application {
 				case core::setup_agent::claude_code:        snapshot.Wrapper = entry->Program; break;
 				case core::setup_agent::codex:              snapshot.Codex = entry->Program; break;
 				case core::setup_agent::plain_text_harness: snapshot.Harness = entry->Program; break;
+				// [[BPR-2422]]. Antigravity's discovery joins with its setup.
+				case core::setup_agent::antigravity_cli: break;
 				}
 			}
 			host.off_lane(
@@ -726,7 +728,9 @@ namespace bpr::application {
 			}
 			const auto program = core::entry_settings_program(entry->Protocol);
 			const auto profile = std::ranges::find(Dependencies.Profiles, entry->Protocol, &core::agent_profile::Protocol);
-			if (!program || profile == Dependencies.Profiles.end() || (aCodexOnly && *program != core::agent_program::codex)) {
+			// [[BPR-2422]]. Antigravity's catalog is its ACP session's options,
+			// not a help text: nothing is run for it here.
+			if (!program || *program == core::agent_program::antigravity || profile == Dependencies.Profiles.end() || (aCodexOnly && *program != core::agent_program::codex)) {
 				return false;
 			}
 			const auto failure = Projection.CatalogFailures.find(aEntry);
@@ -1622,6 +1626,8 @@ namespace bpr::application {
 			next.CodexEffort = std::move(aEffort);
 			break;
 		case core::setup_agent::plain_text_harness:
+		// [[BPR-2422]]. Antigravity's model and effort live on its entry.
+		case core::setup_agent::antigravity_cli:
 			return false;
 		}
 		if (!valid(next)) {

@@ -40,6 +40,7 @@ namespace bpr::qt {
 			case core::agent_protocol::codex_app_server:   return QObject::tr("Codex (App Server)");
 			case core::agent_protocol::codex_jsonl_exec:   return QObject::tr("Codex (JSONL)");
 			case core::agent_protocol::external_terminal:  return QObject::tr("Plain text");
+			case core::agent_protocol::antigravity_acp:    return QObject::tr("Antigravity (ACP)");
 			}
 			return { };
 		}
@@ -85,6 +86,11 @@ namespace bpr::qt {
 		Protocol->setObjectName(QStringLiteral("agentEntryProtocol"));
 		for (const auto protocol : { core::agent_protocol::claude_stream_json, core::agent_protocol::codex_app_server, core::agent_protocol::codex_jsonl_exec, core::agent_protocol::external_terminal }) {
 			Protocol->addItem(protocol_words(protocol), static_cast<int>(protocol));
+		}
+		// [[BPR-2422]]. An entry of a protocol not yet offered for a new agent
+		// (Antigravity's, from an import) keeps it when edited.
+		if (Protocol->findData(static_cast<int>(aEntry.Protocol)) < 0) {
+			Protocol->addItem(protocol_words(aEntry.Protocol), static_cast<int>(aEntry.Protocol));
 		}
 		Protocol->setCurrentIndex(Protocol->findData(static_cast<int>(aEntry.Protocol)));
 		Protocol->setToolTip(tr("What the program speaks: Claude Code's stream JSON, one of Codex's two protocols, or plain text in and out"));
@@ -218,6 +224,11 @@ namespace bpr::qt {
 		connect(Buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 		column->addWidget(Buttons);
 		offer_efforts();
+		// [[BPR-2422]]. An effort the agent reported itself (Antigravity's
+		// thinking levels come only from its session) is kept as it is.
+		if (!aEntry.Effort.empty() && Effort->findData(text_of(aEntry.Effort)) < 0) {
+			Effort->addItem(text_of(aEntry.Effort), text_of(aEntry.Effort));
+		}
 		Effort->setCurrentIndex(std::max(0, Effort->findData(text_of(aEntry.Effort))));
 		connect(Name, &QLineEdit::textChanged, this, [this] { settle(); });
 		connect(Program, &QLineEdit::textChanged, this, [this] {
@@ -272,7 +283,8 @@ namespace bpr::qt {
 		Effort->clear();
 		Effort->addItem(tr("The agent's own default"), QString{ });
 		const auto protocol = static_cast<core::agent_protocol>(Protocol->currentData().toInt());
-		if (const auto program = core::entry_settings_program(protocol)) {
+		// [[BPR-2422]]. Antigravity's levels come from its session's options.
+		if (const auto program = core::entry_settings_program(protocol); program && *program != core::agent_program::antigravity) {
 			const auto levels = *program == core::agent_program::claude ? std::array<const char*, 5>{ "low", "medium", "high", "xhigh", "max" }
 																		: std::array<const char*, 5>{ "minimal", "low", "medium", "high", "xhigh" };
 			for (const auto* const level : levels) {
@@ -281,12 +293,14 @@ namespace bpr::qt {
 		}
 		Effort->setCurrentIndex(std::max(0, Effort->findData(kept)));
 		Model->setEnabled(core::entry_settings_program(protocol).has_value());
-		// A plain-text harness is given no allowance at all.
-		const auto grants = core::entry_settings_program(protocol).has_value();
-		ScratchStarts->setEnabled(grants);
-		Builds->setEnabled(grants);
-		McpServers->setEnabled(grants);
-		Instructions->setEnabled(grants);
+		// A plain-text harness is given no allowance at all. [[BPR-2422]]:
+		// each setting is enabled by its own capability, so a protocol that
+		// takes a model and effort takes nothing else by that alone.
+		const auto capabilities = core::protocol_capabilities(protocol);
+		ScratchStarts->setEnabled(capabilities.Grants.has_value());
+		Builds->setEnabled(capabilities.Grants.has_value());
+		McpServers->setEnabled(capabilities.PersonalMcp);
+		Instructions->setEnabled(capabilities.SystemPrompt);
 		// [[BPR-2305]]. Codex names the two places by its own words: its
 		// developer instructions, or the start of the prompt it reads.
 		const auto codex = protocol == core::agent_protocol::codex_jsonl_exec || protocol == core::agent_protocol::codex_app_server;

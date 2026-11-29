@@ -14,6 +14,7 @@
 #include "bpr/core/review_preparation.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
@@ -72,6 +73,44 @@ namespace bpr::adapters::sqlite {
 		static_assert(longest_conditions <= conditions_column_bytes, "the conditions column holds a tree at core's limits");
 		static_assert(core::maximum_prompt_condition_depth == 3U && core::maximum_prompt_condition_leaves == 12U && core::maximum_prompt_patterns == 8U && core::maximum_prompt_pattern_bytes == 128U,
 					  "the bound above counts these limits");
+
+		/// RFC-BPR-0131 ([[BPR-2422]]). The agent choice, the agent list and
+		/// the kept checks, in the form that holds Antigravity CLI: the chosen
+		/// setup agent -1 to 3, an entry's protocol 0 to 4, its preset none, Claude
+		/// Code, Codex or Antigravity CLI (the plain-text harness, 2, is never a
+		/// preset), an effort up to an ACP option token, and every check failure
+		/// a check keeps. A file an earlier build made is widened in place by
+		/// `widen_agent_tables`.
+		constexpr auto agent_setup_columns = std::string_view{
+			"singleton INTEGER PRIMARY KEY CHECK(singleton=1),"
+			"version INTEGER NOT NULL CHECK(version=1),"
+			"chosen INTEGER NOT NULL CHECK(chosen BETWEEN -1 AND 3),"
+			"codex_protocol INTEGER NOT NULL CHECK(codex_protocol BETWEEN 0 AND 1),"
+			"codex_program TEXT NOT NULL CHECK(length(CAST(codex_program AS BLOB)) <= 1024),"
+			"harness_program TEXT NOT NULL CHECK(length(CAST(harness_program AS BLOB)) <= 1024)"
+		};
+		constexpr auto agent_entries_columns = std::string_view{
+			"position INTEGER PRIMARY KEY CHECK(position BETWEEN 0 AND 15),"
+			"id INTEGER NOT NULL UNIQUE CHECK(id BETWEEN 1 AND 64),"
+			"name TEXT NOT NULL CHECK(length(CAST(name AS BLOB)) BETWEEN 1 AND 64),"
+			"protocol INTEGER NOT NULL CHECK(protocol BETWEEN 0 AND 4),"
+			"program TEXT NOT NULL CHECK(length(CAST(program AS BLOB)) <= 1024),"
+			"arguments TEXT NOT NULL CHECK(length(CAST(arguments AS BLOB)) <= 4200),"
+			"model TEXT NOT NULL CHECK(length(CAST(model AS BLOB)) <= 128),"
+			"effort TEXT NOT NULL CHECK(length(CAST(effort AS BLOB)) <= 64),"
+			"preset INTEGER NOT NULL CHECK(preset IN (-1,0,1,3)),"
+			"check_arguments TEXT NOT NULL CHECK(length(CAST(check_arguments AS BLOB)) <= 4200)"
+		};
+		constexpr auto agent_entry_checks_columns = std::string_view{
+			"id INTEGER PRIMARY KEY CHECK(id BETWEEN 1 AND 64),"
+			"state INTEGER NOT NULL CHECK(state IN (2,3)),"
+			"failure INTEGER NOT NULL CHECK(failure BETWEEN -1 AND 12),"
+			"version TEXT NOT NULL CHECK(length(CAST(version AS BLOB)) <= 128)"
+		};
+		static_assert(core::setup_agent_count == 4U && static_cast<int>(core::setup_agent::antigravity_cli) == 3, "agent_setup's chosen and agent_entries' preset CHECKs name the last setup agent");
+		static_assert(core::agent_protocol_count == 5U, "agent_entries' protocol CHECK names the last protocol");
+		static_assert(core::maximum_acp_option_token_bytes == 64U, "agent_entries' effort CHECK holds an ACP option token");
+		static_assert(static_cast<int>(core::agent_setup_failure::unsupported_version) == 12, "agent_entry_checks' failure CHECK names the last failure");
 
 		constexpr auto prompt_macro_packs_columns = std::string_view{
 			"id TEXT PRIMARY KEY CHECK(length(CAST(id AS BLOB)) BETWEEN 1 AND 128),"
@@ -247,6 +286,71 @@ namespace bpr::adapters::sqlite {
 			return *current != 0 || rebuild_table(aDatabase, "agent_conversation_outcomes", agent_conversation_outcomes_columns, "host,owner,name,number,agent,position,outcome");
 		}
 
+		/// RFC-BPR-0131 ([[BPR-2422]]). Widens `agent_setup`, `agent_entries`
+		/// and `agent_entry_checks` to the form that holds Antigravity CLI, all
+		/// three in one transaction, keeping every row, identity and setting:
+		/// each is rebuilt with the same columns in the same order and its rows
+		/// copied whole. A table already in that form is left alone. On any
+		/// failure everything is rolled back and the file is as it was.
+		[[nodiscard]] auto widen_agent_tables(sqlite3* const aDatabase) -> bool
+		{
+			constexpr auto tables = std::array{
+				std::tuple{ std::string_view{ "agent_setup" }, agent_setup_columns, std::string_view{ "%chosen BETWEEN -1 AND 3)%" } },
+				std::tuple{ std::string_view{ "agent_entries" }, agent_entries_columns, std::string_view{ "%preset IN (-1,0,1,3))%" } },
+				std::tuple{ std::string_view{ "agent_entry_checks" }, agent_entry_checks_columns, std::string_view{ "%failure BETWEEN -1 AND 12)%" } },
+			};
+			const auto narrow = [aDatabase](const std::string_view aTable, const std::string_view aCurrent) -> std::optional<bool> {
+				auto query = std::string{ "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='" };
+				query.append(aTable).append("' AND sql NOT LIKE '").append(aCurrent).append("'");
+				const auto count = detail::scalar_integer(aDatabase, query);
+				return count ? std::optional{ *count != 0 } : std::nullopt;
+			};
+			auto any = false;
+			for (const auto& [table, columns, current] : tables) {
+				const auto old = narrow(table, current);
+				if (!old) {
+					return false;
+				}
+				any = any || *old;
+			}
+			if (!any) {
+				return true;
+			}
+			const auto rollback = [aDatabase] {
+				static_cast<void>(detail::execute(aDatabase, "ROLLBACK"));
+				return false;
+			};
+			if (!detail::execute(aDatabase, "BEGIN IMMEDIATE")) {
+				return false;
+			}
+			for (const auto& [table, columns, current] : tables) {
+				// Asked again inside the transaction: another process may
+				// have widened it first.
+				const auto old = narrow(table, current);
+				if (!old) {
+					return rollback();
+				}
+				if (!*old) {
+					continue;
+				}
+				const auto statement = [table](const std::initializer_list<std::string_view> aParts) {
+					auto text = std::string{ };
+					for (const auto part : aParts) {
+						text.append(part.empty() ? table : part);
+					}
+					return text;
+				};
+				// An empty part is the table's name.
+				for (const auto& step : { statement({ "CREATE TABLE widened_", { }, "(", columns, ") STRICT" }), statement({ "INSERT INTO widened_", { }, " SELECT * FROM ", { } }),
+										  statement({ "DROP TABLE ", { } }), statement({ "ALTER TABLE widened_", { }, " RENAME TO ", { } }) }) {
+					if (!detail::execute(aDatabase, step)) {
+						return rollback();
+					}
+				}
+			}
+			return detail::execute(aDatabase, "COMMIT") || rollback();
+		}
+
 		void bind_seconds(sqlite3_stmt* const aRow, const int aColumn, const std::optional<std::uint32_t> aSeconds)
 		{
 			if (aSeconds) {
@@ -288,14 +392,7 @@ namespace bpr::adapters::sqlite {
 				return { };
 			}
 			if (!detail::execute(db, "PRAGMA application_id=" + std::to_string(agent_setup_application_id))
-				|| !detail::execute(db,
-									"CREATE TABLE IF NOT EXISTS agent_setup("
-									"singleton INTEGER PRIMARY KEY CHECK(singleton=1),"
-									"version INTEGER NOT NULL CHECK(version=1),"
-									"chosen INTEGER NOT NULL CHECK(chosen BETWEEN -1 AND 2),"
-									"codex_protocol INTEGER NOT NULL CHECK(codex_protocol BETWEEN 0 AND 1),"
-									"codex_program TEXT NOT NULL CHECK(length(CAST(codex_program AS BLOB)) <= 1024),"
-									"harness_program TEXT NOT NULL CHECK(length(CAST(harness_program AS BLOB)) <= 1024)) STRICT")
+				|| !detail::execute(db, std::string{ "CREATE TABLE IF NOT EXISTS agent_setup(" } + std::string{ agent_setup_columns } + ") STRICT")
 				// [[BPR-1750]]. The listed clone folders, in order, and each
 				// repository's remembered clone or private copy.
 				|| !detail::execute(db,
@@ -330,18 +427,7 @@ namespace bpr::adapters::sqlite {
 				// [[BPR-1753]], owner amendment 2026-10-23. The agents the
 				// reviewer added, in order, and whether the single settings above
 				// were moved into them.
-				|| !detail::execute(db,
-									"CREATE TABLE IF NOT EXISTS agent_entries("
-									"position INTEGER PRIMARY KEY CHECK(position BETWEEN 0 AND 15),"
-									"id INTEGER NOT NULL UNIQUE CHECK(id BETWEEN 1 AND 64),"
-									"name TEXT NOT NULL CHECK(length(CAST(name AS BLOB)) BETWEEN 1 AND 64),"
-									"protocol INTEGER NOT NULL CHECK(protocol BETWEEN 0 AND 3),"
-									"program TEXT NOT NULL CHECK(length(CAST(program AS BLOB)) <= 1024),"
-									"arguments TEXT NOT NULL CHECK(length(CAST(arguments AS BLOB)) <= 4200),"
-									"model TEXT NOT NULL CHECK(length(CAST(model AS BLOB)) <= 128),"
-									"effort TEXT NOT NULL CHECK(length(CAST(effort AS BLOB)) <= 16),"
-									"preset INTEGER NOT NULL CHECK(preset BETWEEN -1 AND 1),"
-									"check_arguments TEXT NOT NULL CHECK(length(CAST(check_arguments AS BLOB)) <= 4200)) STRICT")
+				|| !detail::execute(db, std::string{ "CREATE TABLE IF NOT EXISTS agent_entries(" } + std::string{ agent_entries_columns } + ") STRICT")
 				// [[BPR-1918]]. The custom agents whose strict run checks are
 				// off, by entry id; an entry with no row keeps them on.
 				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS agent_entry_identity(id INTEGER PRIMARY KEY, identity TEXT NOT NULL CHECK(length(identity)=32)) STRICT")
@@ -401,12 +487,10 @@ namespace bpr::adapters::sqlite {
 									"PRIMARY KEY(host, owner, name, number)) STRICT")
 				// [[BPR-2051]]. Each added agent's last check: passed (2) with
 				// the version it read, or failed (3) with why.
-				|| !detail::execute(db,
-									"CREATE TABLE IF NOT EXISTS agent_entry_checks("
-									"id INTEGER PRIMARY KEY CHECK(id BETWEEN 1 AND 64),"
-									"state INTEGER NOT NULL CHECK(state IN (2,3)),"
-									"failure INTEGER NOT NULL CHECK(failure BETWEEN -1 AND 7),"
-									"version TEXT NOT NULL CHECK(length(CAST(version AS BLOB)) <= 128)) STRICT")
+				|| !detail::execute(db, std::string{ "CREATE TABLE IF NOT EXISTS agent_entry_checks(" } + std::string{ agent_entry_checks_columns } + ") STRICT")
+				// RFC-BPR-0131 ([[BPR-2422]]). An earlier build's three tables
+				// are widened together.
+				|| !widen_agent_tables(db)
 				// [[BPR-2261]]. The pull request workspaces whose check passed,
 				// by the key their retained workspace is kept under, latest last.
 				|| !detail::execute(db,
@@ -1506,7 +1590,7 @@ namespace bpr::adapters::sqlite {
 					auto       codex    = column_text(row->Value, 2);
 					auto       harness  = column_text(row->Value, 3);
 					auto       loaded   = application::agent_setup_preferences{ };
-					if (chosen < no_agent || chosen > 2 || protocol < 0 || protocol > 1 || !codex || !harness) {
+					if (chosen < no_agent || chosen >= static_cast<std::int64_t>(core::setup_agent_count) || protocol < 0 || protocol > 1 || !codex || !harness) {
 						return loaded;
 					}
 					if (chosen != no_agent) {
@@ -1533,7 +1617,7 @@ namespace bpr::adapters::sqlite {
 							auto entry      = core::agent_entry{ };
 							entry.Id        = static_cast<std::uint32_t>(std::clamp<std::int64_t>(sqlite3_column_int64(rows->Value, 0), 0, 64));
 							entry.Name      = column_text(rows->Value, 1).value_or(std::string{ });
-							entry.Protocol  = static_cast<core::agent_protocol>(std::clamp<std::int64_t>(sqlite3_column_int64(rows->Value, 2), 0, 3));
+							entry.Protocol  = static_cast<core::agent_protocol>(std::clamp<std::int64_t>(sqlite3_column_int64(rows->Value, 2), 0, static_cast<std::int64_t>(core::agent_protocol_count) - 1));
 							entry.Program   = column_text(rows->Value, 3).value_or(std::string{ });
 							entry.Arguments = split_arguments(column_text(rows->Value, 4).value_or(std::string{ }));
 							entry.Model     = column_text(rows->Value, 5).value_or(std::string{ });
@@ -1607,8 +1691,9 @@ namespace bpr::adapters::sqlite {
 							record.Check.State = sqlite3_column_int64(checks->Value, 1) == 2 ? core::setup_check_state::passed : core::setup_check_state::failed;
 							if (const auto failure = sqlite3_column_int64(checks->Value, 2); failure >= 0 && record.Check.State == core::setup_check_state::failed) {
 								// [[BPR-2305]]. 9 to 11 are the Codex instruction and
-								// output checks; 8 (unreadable settings) is never kept.
-								record.Check.Failure = failure >= 9 && failure <= 11 ? static_cast<core::agent_setup_failure>(failure)
+								// output checks, [[BPR-2422]] 12 an unsupported
+								// version; 8 (unreadable settings) is never kept.
+								record.Check.Failure = failure >= 9 && failure <= 12 ? static_cast<core::agent_setup_failure>(failure)
 																					 : static_cast<core::agent_setup_failure>(std::clamp<std::int64_t>(failure, 0, 7));
 							} else if (record.Check.State == core::setup_check_state::failed) {
 								record.Check.Failure = core::agent_setup_failure::status_unreadable;

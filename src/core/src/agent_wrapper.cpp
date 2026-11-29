@@ -7,6 +7,18 @@ namespace bpr::core {
 	static_assert(maximum_agent_wrapper_bytes == 1024U, "describe(too_long) names the bound");
 
 	namespace {
+		/// The file a searched-for program is: its own name, with `.exe` on
+		/// Windows.
+		[[nodiscard]] constexpr auto agent_program_file_name(const agent_program aProgram, const bool aWindows) noexcept -> std::string_view
+		{
+			switch (aProgram) {
+			case agent_program::claude:      return aWindows ? "claude.exe" : "claude";
+			case agent_program::codex:       return aWindows ? "codex.exe" : "codex";
+			case agent_program::antigravity: return aWindows ? "agy.exe" : "agy";
+			}
+			return aWindows ? "claude.exe" : "claude";
+		}
+
 		[[nodiscard]] auto control(const char aCharacter) noexcept -> bool
 		{
 			const auto byte = static_cast<unsigned char>(aCharacter);
@@ -96,13 +108,21 @@ namespace bpr::core {
 		return aModel.empty() || valid_claude_model(aModel);
 	}
 
-	auto valid_agent_effort(const agent_program /*aProgram*/, const std::string_view aEffort) noexcept -> bool
+	auto valid_agent_effort(const agent_program aProgram, const std::string_view aEffort) noexcept -> bool
 	{
+		if (aProgram == agent_program::antigravity) {
+			const auto alphanumeric = [](const char aByte) { return (aByte >= 'a' && aByte <= 'z') || (aByte >= 'A' && aByte <= 'Z') || (aByte >= '0' && aByte <= '9'); };
+			return !aEffort.empty() && aEffort.size() <= maximum_acp_option_token_bytes && alphanumeric(aEffort.front())
+				&& std::ranges::all_of(aEffort, [&](const char aByte) { return alphanumeric(aByte) || std::string_view{ "._-:" }.find(aByte) != std::string_view::npos; });
+		}
 		return !aEffort.empty() && aEffort.size() <= 16U && std::ranges::all_of(aEffort, [](const char aByte) { return aByte >= 'a' && aByte <= 'z'; });
 	}
 
-	auto known_agent_efforts(const agent_program /*aProgram*/) -> std::vector<std::string>
+	auto known_agent_efforts(const agent_program aProgram) -> std::vector<std::string>
 	{
+		if (aProgram == agent_program::antigravity) {
+			return { };
+		}
 		// Claude Code 2.1 and Codex 0.163 share these five; each harness's own
 		// list replaces them once it has said it.
 		return { "low", "medium", "high", "xhigh", "max" };
@@ -205,8 +225,7 @@ namespace bpr::core {
 								 const agent_wrapper_platform aPlatform) -> std::vector<agent_search_candidate>
 	{
 		const auto windows = aPlatform == agent_wrapper_platform::windows;
-		const auto claude  = aProgram == agent_program::claude;
-		const auto name    = std::string_view{ windows ? (claude ? "claude.exe" : "codex.exe") : (claude ? "claude" : "codex") };
+		const auto name    = agent_program_file_name(aProgram, windows);
 		auto       found   = std::vector<claude_search_candidate>{ };
 		const auto add     = [&](const std::string_view aFolder, const claude_found_in aOrigin) {
 			if (!absolute_folder(aFolder, windows)) {

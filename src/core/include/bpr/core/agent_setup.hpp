@@ -20,17 +20,22 @@ namespace bpr::core {
 	/// the two protocols it speaks is `codex_protocol_choice`, a setting. The
 	/// plain-text harness (the external terminal protocol) is the third, and
 	/// is offered only once the reviewer has chosen its program.
+	///
+	/// RFC-BPR-0131 ([[BPR-2422]]): Antigravity CLI is appended after the
+	/// plain-text harness, so every stored choice keeps its value.
 	enum class setup_agent : std::uint8_t {
 		claude_code,
 		codex,
 		plain_text_harness,
+		antigravity_cli,
 	};
 
-	inline constexpr std::size_t setup_agent_count = 3U;
+	inline constexpr std::size_t setup_agent_count = 4U;
 
 	[[nodiscard]] auto stable_name(setup_agent aAgent) noexcept -> std::string_view;
 
-	/// \brief "Claude Code", "Codex", or "A harness that reads plain text".
+	/// \brief "Claude Code", "Codex", "Antigravity CLI", or "A harness that
+	/// reads plain text".
 	[[nodiscard]] auto plain_name(setup_agent aAgent) noexcept -> std::string_view;
 
 	/// \brief The setup agent a protocol belongs to.
@@ -163,6 +168,9 @@ namespace bpr::core {
 		/// [[BPR-2305]]. A custom Codex answered, but not as Codex's JSON
 		/// lines: a launcher that runs it under a terminal, for one.
 		output_unreadable,
+		/// RFC-BPR-0131 ([[BPR-2422]]). The agent ran but is a version, or
+		/// speaks a protocol version, this build does not support.
+		unsupported_version,
 	};
 
 	[[nodiscard]] auto stable_name(agent_setup_failure aFailure) noexcept -> std::string_view;

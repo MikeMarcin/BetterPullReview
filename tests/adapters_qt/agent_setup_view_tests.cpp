@@ -867,6 +867,24 @@ namespace {
 		dialog.launcher_sandbox()->setChecked(false);
 		auto popularCodex = qt::agent_entry_dialog{ core::preset_agent_entry(core::setup_agent::codex, core::codex_protocol_choice::app_server, { }) };
 		expect(popularCodex.launcher_sandbox() == nullptr && !popularCodex.entry().RelyOnLauncherSandbox, "the popular Codex shows no switch");
+		// RFC-BPR-0131 ([[BPR-2422]]). Antigravity CLI from an import: its
+		// model and effort are offered; scratch, builds, its own MCP servers and
+		// system-prompt delivery are not, and editing keeps its protocol.
+		{
+			auto entry                    = core::preset_agent_entry(core::setup_agent::antigravity_cli, core::codex_protocol_choice::app_server, { });
+			entry.Effort                  = "THINKING_HIGH";
+			entry.BuildsAndTests          = true;
+			auto              antigravity = qt::agent_entry_dialog{ entry };
+			const auto* const model       = antigravity.findChild<QWidget*>(QStringLiteral("agentEntryModel"));
+			expect(model != nullptr && model->isEnabled(), "Antigravity's model is offered");
+			expect(!antigravity.scratch_starts()->isEnabled() && !antigravity.builds()->isEnabled() && !antigravity.findChild<QWidget*>(QStringLiteral("agentEntryMcpServers"))->isEnabled()
+					   && !antigravity.findChild<QWidget*>(QStringLiteral("agentEntryInstructions"))->isEnabled(),
+				   "its deferred settings are not");
+			expect(antigravity.launcher_sandbox() == nullptr, "nor is the launcher's sandbox");
+			const auto kept = antigravity.entry();
+			expect(kept.Protocol == core::agent_protocol::antigravity_acp && kept.Preset == core::setup_agent::antigravity_cli && kept.Effort == "THINKING_HIGH",
+				   "editing keeps its protocol and its reported thinking level");
+		}
 		// [[BPR-2007]], [[BPR-2008]]. Scratch folder starts On and Build and
 		// run tests off, beside the model and effort, and both are kept.
 		expect(popular.scratch_starts()->currentText() == QStringLiteral("On") && !popular.builds()->isChecked() && popular.entry().ScratchStarts && !popular.entry().BuildsAndTests,

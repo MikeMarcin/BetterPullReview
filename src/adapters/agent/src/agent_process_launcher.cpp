@@ -776,7 +776,10 @@ namespace bpr::adapters::agent {
 	auto locate_agent_program(const core::agent_program aProgram, const std::string_view aPathVariable, const std::string_view aHome)
 		-> std::optional<core::agent_search_candidate>
 	{
-		const auto folders = aProgram == core::agent_program::claude ? core::usual_claude_folders(aHome, wrapper_platform) : core::usual_codex_folders(aHome, wrapper_platform);
+		// [[BPR-2422]]. Antigravity's usual folder joins with its discovery.
+		const auto folders = aProgram == core::agent_program::claude ? core::usual_claude_folders(aHome, wrapper_platform)
+			: aProgram == core::agent_program::codex                 ? core::usual_codex_folders(aHome, wrapper_platform)
+																	 : std::vector<std::string>{ };
 		return locate_agent_program(aProgram, aPathVariable, std::span<const std::string>{ folders });
 	}
 

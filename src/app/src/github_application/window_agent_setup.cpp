@@ -108,7 +108,8 @@ namespace bpr::app {
 		if (!AttendedAgentSearch && (CodexSearch || ClaudeSearch || Fixture)) {
 			return [codex = CodexSearch, claude = ClaudeSearch](const core::agent_program aProgram) -> std::optional<core::agent_search_candidate> {
 				const auto& search = aProgram == core::agent_program::codex ? codex : claude;
-				if (!search) {
+				// [[BPR-2422]]. A fixture course has no Antigravity search yet.
+				if (!search || aProgram == core::agent_program::antigravity) {
 					return std::nullopt;
 				}
 				return adapters::agent::locate_agent_program(aProgram, search->PathVariable, std::span<const std::string>{ search->UsualFolders });
@@ -956,7 +957,10 @@ namespace bpr::app {
 		}
 		if (BuiltInProfilesOffered) {
 			for (const auto& profile : HostOfferedProfiles) {
-				if (!core::is_agent_entry_profile(profile.Id)) {
+				// [[BPR-2422]]. Antigravity's built-in profile names `agy`, which
+				// nothing composes yet: it is offered once a fixture agent stands
+				// for it ([[BPR-2423]]).
+				if (!core::is_agent_entry_profile(profile.Id) && profile.Id != core::antigravity_acp_profile_id) {
 					offered.push_back(profile);
 				}
 			}
@@ -2440,10 +2444,14 @@ namespace bpr::app {
 				settings.Models  = claude_models();
 				settings.Efforts = catalog != nullptr && !catalog->Efforts.empty() ? catalog->Efforts : core::known_agent_efforts(core::agent_program::claude);
 				break;
-			case core::agent_program::codex: {
-				settings.Efforts = core::known_agent_efforts(core::agent_program::codex);
+			// [[BPR-2422]]. Antigravity's models and thinking levels come only
+			// from its session's options: none are known before it says them.
+			case core::agent_program::antigravity:
+			case core::agent_program::codex:       {
+				settings.Efforts = core::known_agent_efforts(*core::entry_settings_program(entry.Protocol));
 				if (catalog == nullptr) {
-					settings.Listing = setup.CatalogFailures.contains(entry.Id) && !std::ranges::contains(setup.Cataloguing, entry.Id)
+					settings.Listing = entry.Protocol == core::agent_protocol::antigravity_acp ? qt::agent_model_listing::not_offered
+						: setup.CatalogFailures.contains(entry.Id) && !std::ranges::contains(setup.Cataloguing, entry.Id)
 						? qt::agent_model_listing::failed
 						: qt::agent_model_listing::asking;
 					break;
@@ -2467,11 +2475,12 @@ namespace bpr::app {
 			}
 			}
 			// [[BPR-2139]]. Said in the tooltip when the agent's MCP servers load.
-			settings.McpOn = entry.McpServers == core::agent_mcp_servers::own && core::entry_settings_program(entry.Protocol).has_value();
+			// [[BPR-2422]]. Only where the protocol takes the agent's own servers.
+			settings.McpOn = entry.McpServers == core::agent_mcp_servers::own && core::protocol_capabilities(entry.Protocol).PersonalMcp;
 			// [[BPR-2007]], [[BPR-2008]], RFC-BPR-0104 as amended 2026-11-11
 			// (owner look e97c6a3d, review findings 4 to 6). The two toggles,
 			// decided from the facts the launch is decided from.
-			if (const auto grantProgram = core::entry_settings_program(entry.Protocol); grantProgram && AgentReview) {
+			if (const auto grantProgram = core::protocol_capabilities(entry.Protocol).Grants; grantProgram && AgentReview) {
 				const auto* const own    = Window->agent_panel()->existing_checkout_action();
 				const auto        grant  = agent_grant_for(entry, own != nullptr && own->isChecked());
 				settings.GrantApplies    = grant.Applies;
@@ -2493,7 +2502,9 @@ namespace bpr::app {
 			// whose own arguments do not set the model or effort already.
 			if (const auto runtime = core::entry_settings_program(entry.Protocol); runtime) {
 				const auto name       = std::filesystem::path{ entry.Program }.filename().string();
-				const auto runsItself = entry.Program.empty() || name == (*runtime == core::agent_program::codex ? "codex" : "claude");
+				const auto ownName    = *runtime == core::agent_program::codex ? "codex" : *runtime == core::agent_program::antigravity ? "agy"
+																																		: "claude";
+				const auto runsItself = entry.Program.empty() || name == ownName;
 				const auto sets       = [&entry](const std::initializer_list<std::string_view> aKeys) {
 					return std::ranges::any_of(entry.Arguments, [&aKeys](const std::string& aArgument) {
 						return std::ranges::any_of(aKeys, [&aArgument](const std::string_view aKey) { return aArgument == aKey || aArgument.starts_with(std::string{ aKey } + "=") || aArgument.find(aKey) != std::string::npos; });
@@ -2717,8 +2728,9 @@ namespace bpr::app {
 
 	auto github_application::implementation::agent_grant_for(const core::agent_entry& aEntry, const bool aOwnCheckout) const -> core::agent_grant
 	{
-		auto facts          = core::agent_grant_facts{ };
-		facts.Program       = core::entry_settings_program(aEntry.Protocol);
+		auto facts = core::agent_grant_facts{ };
+		// [[BPR-2422]]. None where the protocol takes no grant, so it never applies.
+		facts.Program       = core::protocol_capabilities(aEntry.Protocol).Grants;
 		facts.ScratchStarts = aEntry.ScratchStarts;
 		facts.Builds        = aEntry.BuildsAndTests;
 		facts.OwnCheckout   = aOwnCheckout;

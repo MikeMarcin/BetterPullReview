@@ -332,6 +332,73 @@ namespace {
 			expect_profile(root.path(), seeded, "a store with earlier queue entries opens");
 			expect(count_directly(file, "SELECT count(*) FROM sqlite_schema WHERE name='agent_queue_entries' AND sql LIKE '%prompt TEXT%' AND sql LIKE '%claim TEXT%'") == 1, "and its entries have both columns");
 		}
+		// RFC-BPR-0131 AC07 ([[BPR-2422]]). A store from before Antigravity
+		// CLI: the agent choice, the agent list and the kept checks in their
+		// narrow form, holding a choice, both agents and a check.
+		{
+			tests::sqlite_contract::scratch_root root{ "agent-setup-before-antigravity" };
+			const auto                           file   = root.path() / "state/v1/agent-setup.sqlite3";
+			auto                                 seeded = seed_profile(root.path(), true);
+			seeded.Preferences.Chosen                   = core::setup_agent::codex;
+			seeded.Preferences.EntryChecks              = { { .Id = seeded.Preferences.Agents[0].Id, .Check = core::fail_check(core::agent_setup_failure::timed_out) },
+															{ .Id = seeded.Preferences.Agents[1].Id, .Check = { .State = core::setup_check_state::passed, .Version = "codex-cli 0.167.0" } } };
+			expect(adapters::sqlite::make_agent_setup_store(root.path())->store(seeded.Preferences), "a choice and kept checks are stored");
+			run_directly(file,
+						 "BEGIN;"
+						 "CREATE TABLE narrow_setup(singleton INTEGER PRIMARY KEY CHECK(singleton=1),version INTEGER NOT NULL CHECK(version=1),chosen INTEGER NOT NULL CHECK(chosen BETWEEN -1 AND 2),"
+						 "codex_protocol INTEGER NOT NULL CHECK(codex_protocol BETWEEN 0 AND 1),codex_program TEXT NOT NULL CHECK(length(CAST(codex_program AS BLOB)) <= 1024),"
+						 "harness_program TEXT NOT NULL CHECK(length(CAST(harness_program AS BLOB)) <= 1024)) STRICT;"
+						 "INSERT INTO narrow_setup SELECT * FROM agent_setup; DROP TABLE agent_setup; ALTER TABLE narrow_setup RENAME TO agent_setup;"
+						 "CREATE TABLE narrow_entries(position INTEGER PRIMARY KEY CHECK(position BETWEEN 0 AND 15),id INTEGER NOT NULL UNIQUE CHECK(id BETWEEN 1 AND 64),"
+						 "name TEXT NOT NULL CHECK(length(CAST(name AS BLOB)) BETWEEN 1 AND 64),protocol INTEGER NOT NULL CHECK(protocol BETWEEN 0 AND 3),"
+						 "program TEXT NOT NULL CHECK(length(CAST(program AS BLOB)) <= 1024),arguments TEXT NOT NULL CHECK(length(CAST(arguments AS BLOB)) <= 4200),"
+						 "model TEXT NOT NULL CHECK(length(CAST(model AS BLOB)) <= 128),effort TEXT NOT NULL CHECK(length(CAST(effort AS BLOB)) <= 16),"
+						 "preset INTEGER NOT NULL CHECK(preset BETWEEN -1 AND 1),check_arguments TEXT NOT NULL CHECK(length(CAST(check_arguments AS BLOB)) <= 4200)) STRICT;"
+						 "INSERT INTO narrow_entries SELECT * FROM agent_entries; DROP TABLE agent_entries; ALTER TABLE narrow_entries RENAME TO agent_entries;"
+						 "CREATE TABLE narrow_checks(id INTEGER PRIMARY KEY CHECK(id BETWEEN 1 AND 64),state INTEGER NOT NULL CHECK(state IN (2,3)),"
+						 "failure INTEGER NOT NULL CHECK(failure BETWEEN -1 AND 7),version TEXT NOT NULL CHECK(length(CAST(version AS BLOB)) <= 128)) STRICT;"
+						 "INSERT INTO narrow_checks SELECT * FROM agent_entry_checks; DROP TABLE agent_entry_checks; ALTER TABLE narrow_checks RENAME TO agent_entry_checks;"
+						 "COMMIT;",
+						 "the tables as builds before RFC-BPR-0131 made them are put back");
+			expect(count_directly(file, "SELECT count(*) FROM sqlite_schema WHERE sql LIKE '%protocol BETWEEN 0 AND 3)%' OR sql LIKE '%chosen BETWEEN -1 AND 2)%' OR sql LIKE '%failure BETWEEN -1 AND 7)%'") == 3
+					   && count_directly(file, "SELECT count(*) FROM agent_entries") == 2 && count_directly(file, "SELECT count(*) FROM agent_entry_checks") == 2,
+				   "the three tables are narrow and keep their rows");
+			expect_profile(root.path(), seeded, "a store from before Antigravity CLI opens");
+			const auto loaded = adapters::sqlite::make_agent_setup_store(root.path())->load();
+			expect(loaded && loaded->Chosen == core::setup_agent::codex && loaded->EntryChecks == seeded.Preferences.EntryChecks
+					   && loaded->Agents[0].Identity == std::string(32U, 'c') && loaded->Agents[1].Preset == core::setup_agent::codex,
+				   "the choice, the kept checks and each entry's identity read back unchanged");
+			expect(count_directly(file, "SELECT count(*) FROM sqlite_schema WHERE name='agent_setup' AND sql LIKE '%chosen BETWEEN -1 AND 3)%'") == 1
+					   && count_directly(file, "SELECT count(*) FROM sqlite_schema WHERE name='agent_entries' AND sql LIKE '%protocol BETWEEN 0 AND 4)%' AND sql LIKE '%preset IN (-1,0,1,3))%' AND sql LIKE '%effort AS BLOB)) <= 64)%'") == 1
+					   && count_directly(file, "SELECT count(*) FROM sqlite_schema WHERE name='agent_entry_checks' AND sql LIKE '%failure BETWEEN -1 AND 12)%'") == 1
+					   && count_directly(file, "SELECT count(*) FROM sqlite_schema WHERE name LIKE 'widened_%'") == 0,
+				   "all three are widened, and nothing is left over");
+
+			// The widened tables hold Antigravity CLI: chosen, added as itself
+			// with a model and an ACP thinking level, and checked.
+			auto next   = *loaded;
+			next.Chosen = core::setup_agent::antigravity_cli;
+			auto agy    = core::preset_agent_entry(core::setup_agent::antigravity_cli, core::codex_protocol_choice::app_server, { });
+			agy.Model   = "gemini-3-pro-preview";
+			agy.Effort  = std::string(core::maximum_acp_option_token_bytes - 6U, 'T') + "_HIGH:";
+			next.Agents = *core::add_agent_entry(next.Agents, agy);
+			next.EntryChecks.push_back({ .Id = next.Agents[2].Id, .Check = core::fail_check(core::agent_setup_failure::unsupported_version) });
+			// [[BPR-2305]]'s kept Codex failures, refused by the narrow check.
+			next.EntryChecks[1].Check = core::fail_check(core::agent_setup_failure::instructions_dropped);
+			expect(adapters::sqlite::make_agent_setup_store(root.path())->store(next), "an Antigravity entry, its choice and its check are stored");
+			const auto again = adapters::sqlite::make_agent_setup_store(root.path())->load();
+			expect(again == std::optional{ next } && again->Agents[2].Protocol == core::agent_protocol::antigravity_acp && again->Agents[2].Effort.size() == 64U
+					   && again->EntryChecks[2].Check.Failure == core::agent_setup_failure::unsupported_version,
+				   "and read back whole after a restart");
+			expect(count_directly(file, "SELECT count(*) FROM agent_entries WHERE protocol=4 AND preset=3") == 1 && count_directly(file, "SELECT chosen FROM agent_setup") == 3,
+				   "stored as protocol 4, preset 3 and choice 3");
+			sqlite3* database = nullptr;
+			expect(sqlite3_open_v2(file.string().c_str(), &database, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK, "the file opens directly");
+			const auto harnessPreset = sqlite3_exec(database, "UPDATE agent_entries SET preset=2 WHERE protocol=4", nullptr, nullptr, nullptr);
+			const auto laterProtocol = sqlite3_exec(database, "UPDATE agent_entries SET protocol=5 WHERE protocol=4", nullptr, nullptr, nullptr);
+			sqlite3_close_v2(database);
+			expect(harnessPreset != SQLITE_OK && laterProtocol != SQLITE_OK, "the plain-text harness is never a preset, and no protocol past Antigravity's is kept");
+		}
 		// A rebuild that fails part-way is rolled back: the file is as it was.
 		{
 			tests::sqlite_contract::scratch_root root{ "agent-queue-rollback" };

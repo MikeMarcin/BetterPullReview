@@ -263,7 +263,7 @@ namespace {
 	void test_built_in_profiles_are_safe_immutable_data()
 	{
 		const auto profiles = core::built_in_agent_profiles();
-		expect(profiles.size() == 4U, "all four shipped protocols have profiles");
+		expect(profiles.size() == 5U, "all five shipped protocols have profiles");
 		expect(
 			profiles[0].Id == core::codex_app_server_profile_id
 				&& profiles[0].Protocol == core::agent_protocol::codex_app_server
@@ -272,7 +272,9 @@ namespace {
 				&& profiles[2].Id == core::claude_stream_json_profile_id
 				&& profiles[2].Protocol == core::agent_protocol::claude_stream_json
 				&& profiles[3].Id == core::external_terminal_profile_id
-				&& profiles[3].Protocol == core::agent_protocol::external_terminal,
+				&& profiles[3].Protocol == core::agent_protocol::external_terminal
+				&& profiles[4].Id == core::antigravity_acp_profile_id
+				&& profiles[4].Protocol == core::agent_protocol::antigravity_acp,
 			"the stable IDs select the documented protocol rather than a label");
 		for (const auto& candidate : profiles) {
 			expect(core::valid(candidate), "every shipped profile is valid");

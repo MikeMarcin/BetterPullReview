@@ -38,6 +38,7 @@ namespace bpr::core {
 			agent_protocol::codex_jsonl_exec,
 			agent_protocol::claude_stream_json,
 			agent_protocol::external_terminal,
+			agent_protocol::antigravity_acp,
 		};
 
 		[[nodiscard]] auto built_in_for(const agent_protocol aProtocol) -> agent_profile
@@ -104,9 +105,23 @@ namespace bpr::core {
 		case agent_protocol::claude_stream_json: return agent_program::claude;
 		case agent_protocol::codex_app_server:
 		case agent_protocol::codex_jsonl_exec:   return agent_program::codex;
+		case agent_protocol::antigravity_acp:    return agent_program::antigravity;
 		case agent_protocol::external_terminal:  break;
 		}
 		return std::nullopt;
+	}
+
+	auto protocol_capabilities(const agent_protocol aProtocol) noexcept -> agent_protocol_capabilities
+	{
+		switch (aProtocol) {
+		case agent_protocol::claude_stream_json:
+		case agent_protocol::codex_app_server:
+		case agent_protocol::codex_jsonl_exec:
+			return { .Settings = entry_settings_program(aProtocol), .Grants = entry_settings_program(aProtocol), .PersonalMcp = true, .SystemPrompt = true };
+		case agent_protocol::antigravity_acp:   return { .Settings = agent_program::antigravity };
+		case agent_protocol::external_terminal: break;
+		}
+		return { };
 	}
 
 	auto inspect_agent_entry(const agent_entry& aEntry) -> std::optional<agent_entry_refusal>
@@ -116,6 +131,10 @@ namespace bpr::core {
 			return agent_entry_refusal::invalid_name;
 		}
 		if (static_cast<std::size_t>(aEntry.Protocol) >= agent_protocol_count) {
+			return agent_entry_refusal::invalid_name;
+		}
+		// [[BPR-2422]]. Antigravity CLI added as itself speaks only its ACP.
+		if (aEntry.Preset == setup_agent::antigravity_cli && aEntry.Protocol != agent_protocol::antigravity_acp) {
 			return agent_entry_refusal::invalid_name;
 		}
 		if (aEntry.Program.empty()) {
@@ -291,6 +310,7 @@ namespace bpr::core {
 		entry.Preset   = aPreset;
 		entry.Protocol = aPreset == setup_agent::claude_code ? agent_protocol::claude_stream_json
 			: aPreset == setup_agent::codex                  ? (aCodex == codex_protocol_choice::jsonl ? agent_protocol::codex_jsonl_exec : agent_protocol::codex_app_server)
+			: aPreset == setup_agent::antigravity_cli        ? agent_protocol::antigravity_acp
 															 : agent_protocol::external_terminal;
 		if (aPreset == setup_agent::plain_text_harness) {
 			entry.Preset.reset();
