@@ -179,6 +179,30 @@ namespace bpr::adapters::update {
 			}
 			return lock;
 		}
+		/// \brief [[BPR-2044]]. Whether an admission lock that could not be taken
+		/// failed because this user cannot write it, with nobody holding it.
+		/// \details A control folder sealed after its first launch (`chmod -R a-w`)
+		/// is still owned and private, so `initialize_control` admits it; the
+		/// lock's write open then fails. That is a read-only install, not a busy
+		/// one. A lock another process holds stays busy, even in a sealed folder:
+		/// a read-only descriptor can still test the exclusive lock.
+		auto sealed_admission(const fs::path& aControl) -> bool
+		{
+			const auto path = aControl / "admission.lock";
+			fd_owner   writable{ open(path.c_str(), O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600) };
+			if (writable.Value >= 0 || (errno != EACCES && errno != EROFS)) {
+				return false;
+			}
+			fd_owner readable{ open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC) };
+			if (readable.Value < 0) {
+				// No lock file, and none can be made: nobody can hold it.
+				return errno == ENOENT;
+			}
+			struct stat info{ };
+			return fstat(readable.Value, &info) == 0 && S_ISREG(info.st_mode) && info.st_nlink == 1
+				&& info.st_uid == getuid() && (info.st_mode & 0077U) == 0
+				&& flock(readable.Value, LOCK_EX | LOCK_NB) == 0;
+		}
 		auto number(const QJsonObject& aRecord, const char* aKey) -> std::optional<std::uint64_t>
 		{
 			const auto    value  = aRecord.value(aKey).toString().toStdString();
@@ -827,7 +851,7 @@ namespace bpr::adapters::update {
 		state->Control   = control_for(state->Installed);
 		auto gate        = admission_lock(state->Control);
 		if (gate.Value < 0) {
-			return std::unexpected(reason::busy);
+			return std::unexpected(sealed_admission(state->Control) ? reason::read_only : reason::busy);
 		}
 		struct stat activeInfo{ };
 		if (lstat((state->Control / "active.json").c_str(), &activeInfo) == 0) {

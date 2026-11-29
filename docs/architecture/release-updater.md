@@ -246,7 +246,10 @@ participant has a uniquely named, locked inode; reusable process numbers grant n
 authority. Native running and participant descriptors remain held until kernel
 process exit, including after desktop teardown. New starts are refused while an
 active transaction exists, except the exact target executable/version carrying
-its matching startup transaction. Uncooperative older releases cannot be assumed
+its matching startup transaction. A control directory the process owns but
+cannot write (one sealed after its first launch) is a read-only installation:
+an ordinary start proceeds without an installer, and only an admission lock
+another process holds is reported busy ([[BPR-2044]]). Uncooperative older releases cannot be assumed
 to participate; their upgrade eligibility remains a native qualification concern.
 
 Preparation copies the opaque verified staging capability to a uniquely owned

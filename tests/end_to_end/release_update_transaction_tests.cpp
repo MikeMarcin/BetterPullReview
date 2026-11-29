@@ -7,6 +7,10 @@
 #include <QProcess>
 #include <QTemporaryDir>
 
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -191,6 +195,70 @@ namespace {
 		expect(abandoned.replace() == reason::busy && crashed.Effects.Launches == 0, "process disappearance is not durable shutdown");
 		crashed.old_intact();
 	}
+	/// [[BPR-2044]]. The control folder the first join made beside the bundle.
+	auto control_folder(const fs::path& aRoot) -> fs::path
+	{
+		for (const auto& entry : fs::directory_iterator{ aRoot }) {
+			if (entry.path().filename().string().starts_with(".bpr-update-")) {
+				return entry.path();
+			}
+		}
+		return { };
+	}
+	/// Seals or unseals the fixture's own control folder, as `chmod -R a-w`
+	/// would after a first launch. Only this disposable temporary root.
+	void seal(const fs::path& aControl, bool aSealed)
+	{
+		const auto file = aSealed ? fs::perms::owner_read : fs::perms::owner_read | fs::perms::owner_write;
+		for (const auto& entry : fs::directory_iterator{ aControl }) {
+			if (entry.is_regular_file()) {
+				fs::permissions(entry.path(), file, fs::perm_options::replace);
+			}
+		}
+		fs::permissions(aControl, aSealed ? fs::perms::owner_read | fs::perms::owner_exec : fs::perms::owner_all, fs::perm_options::replace);
+	}
+	/// [[BPR-2044]]. A sealed control folder is a read-only install; a lock
+	/// another process holds is busy, sealed or not.
+	void sealed_control_and_held_lock()
+	{
+		fixture course;
+		expect(lease::join(course.Installed).has_value(), "first launch makes the control folder");
+		const auto control = control_folder(course.Root);
+		expect(!control.empty() && fs::exists(control / "admission.lock"), "first launch left its admission lock");
+		const auto hold = [&](QProcess& aPeer) {
+			aPeer.start(QCoreApplication::applicationFilePath(), { "--hold-admission", QString::fromStdString((control / "admission.lock").string()) });
+			expect(aPeer.waitForStarted(5000) && aPeer.waitForReadyRead(5000) && aPeer.readAllStandardOutput().contains("held"), "separate process holds the admission lock");
+		};
+		const auto release = [](QProcess& aPeer) {
+			aPeer.write("exit\n");
+			aPeer.closeWriteChannel();
+			expect(aPeer.waitForFinished(5000) && aPeer.exitCode() == 0, "lock holder exits cooperatively");
+		};
+		{
+			QProcess peer;
+			hold(peer);
+			const auto joined = lease::join(course.Installed);
+			expect(!joined && joined.error() == reason::busy, "a lock another process holds in a writable folder is busy");
+			release(peer);
+		}
+		{
+			QProcess peer;
+			hold(peer);
+			seal(control, true);
+			const auto joined = lease::join(course.Installed);
+			expect(!joined && joined.error() == reason::busy, "a lock another process holds stays busy after the folder is sealed");
+			release(peer);
+		}
+		const auto sealed = lease::join(course.Installed);
+		expect(!sealed && sealed.error() == reason::read_only, "a sealed control folder nobody holds is a read-only install");
+		seal(control, false);
+		fs::remove(control / "admission.lock");
+		seal(control, true);
+		const auto absent = lease::join(course.Installed);
+		expect(!absent && absent.error() == reason::read_only, "a sealed control folder that cannot make its lock is read-only");
+		seal(control, false);
+		expect(lease::join(course.Installed).has_value(), "unsealed, the same folder admits again");
+	}
 	void completed_boundaries()
 	{
 		for (const auto stop : { boundary::healthy, boundary::before_cleanup, boundary::cleanup_entry, boundary::complete }) {
@@ -368,6 +436,18 @@ try {
 	if (argc == 4 && std::string_view{ argv[1] } == "--native-signed-recovery") {
 		return native_signed_recovery(fs::path{ argv[2] }, fs::path{ argv[3] });
 	}
+	if (argc == 3 && std::string_view{ argv[1] } == "--hold-admission") {
+		const int lock = open(argv[2], O_RDWR | O_NOFOLLOW | O_CLOEXEC);
+		if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB) != 0) {
+			return 1;
+		}
+		std::cout << "held\n"
+				  << std::flush;
+		std::string command;
+		std::cin >> command;
+		close(lock);
+		return command == "exit" ? 0 : 1;
+	}
 	if (argc == 3 && std::string_view{ argv[1] } == "--peer") {
 		auto owner = lease::join(fs::path{ argv[2] });
 		if (!owner) {
@@ -396,6 +476,7 @@ try {
 	interrupted_boundaries();
 	retained_startup_root();
 	refusal_and_failed_launch();
+	sealed_control_and_held_lock();
 	completed_boundaries();
 	cleanup_preserves_foreign_entries();
 	separate_process_quiescence();
