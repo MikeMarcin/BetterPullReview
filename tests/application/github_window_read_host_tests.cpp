@@ -898,6 +898,30 @@ namespace {
 			expect(started() == "refresh_cause=" + std::string{ core::name(cause) } && core::parse_refresh_cause_detail(started()) == cause,
 				   "a refresh's started line names its cause");
 		}
+		// [[BPR-2088]]. An open asked while the pull request is refreshed
+		// takes: the refresh is stopped and logged as superseded, then the
+		// open is read as an ordinary opening.
+		{
+			const auto superseded = [&log] {
+				return std::ranges::count_if(log.Events, [](const auto& aEvent) {
+					return aEvent.Outcome == application::diagnostic_outcome::cancelled
+						&& application::parse_pull_request_cancel_detail(aEvent.Summary.text()) == application::pull_request_cancel_cause::superseded;
+				});
+			};
+			host->dispatch(core::refresh_pull_request_intent{ }, core::refresh_cause::publication);
+			lane.drain();
+			const auto cancellations = provider.Cancellations;
+			const auto calls         = provider.Calls.size();
+			const auto before        = superseded();
+			const auto taken         = open();
+			expect(provider.Cancellations == cancellations + 1U && superseded() == before + 1, "the refresh an open supersedes is stopped and logged as superseded");
+			expect(provider.Calls.size() == calls + 1U && !taken.Request.Context.ExpectedPullRequest && taken.Request.Context.Number == core::pull_request_number{ number }
+					   && host->state().PendingPullRequest == taken.Request.Context,
+				   "the open is read as an ordinary opening");
+			taken.Complete(application::github_pull_request_success{ taken.Request, snapshot(taken.Request) });
+			lane.drain();
+			expect(host->accepted_snapshot().has_value() && host->accepted_snapshot()->PullRequest.Number == core::pull_request_number{ number }, "the opened pull request is accepted");
+		}
 		static_cast<void>(open());
 		host->cancel(application::pull_request_cancel_cause::reviewer);
 		expect(named(application::pull_request_cancel_cause::reviewer), "Home's Cancel is named as the reviewer's");

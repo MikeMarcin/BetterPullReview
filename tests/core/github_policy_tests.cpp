@@ -649,6 +649,32 @@ namespace {
 			"old snapshot is not presented as current for a new target");
 	}
 
+	/// [[BPR-2088]]. An open asked during a refresh of the shown pull request
+	/// is offered and supersedes it: the host ends the refresh, as cancelled,
+	/// then opens. An opening in flight does not give way.
+	auto test_an_open_supersedes_a_refresh() -> void
+	{
+		auto state = loaded_state();
+		expect(!github_open_supersedes_read(state), "nothing in flight, nothing to supersede");
+		const auto refresh = fetch_context(transition(state, refresh_pull_request_intent{ }));
+		expect(github_open_supersedes_read(state), "a refresh in flight gives way to an open");
+		expect(command_projection(github_commands(state), github_command_id::open_pull_request).Enabled, "open is offered during a refresh");
+		const auto other = open_pull_request_intent{ .Repository = locator("other-owner", "other-repository"), .Number = pull_request_number{ 18 } };
+		auto       held  = state;
+		const auto early = transition(held, other);
+		expect(early.Requests.empty() && early.Diagnostics.front().Code == github_reason_code::pull_request_load_in_progress && held == state,
+			   "the transition itself still refuses an open over a read it was not told ended");
+		const auto ended = transition(state, pull_request_load_cancelled_event{ .Context = refresh });
+		expect(ended.Read && ended.Read->Refresh && ended.Read->Stage == pull_request_read_stage::cancelled, "the superseded refresh ends cancelled");
+		const auto opened = fetch_context(transition(state, other));
+		expect(opened.Number == pull_request_number{ 18 } && !opened.ExpectedPullRequest && state.PendingPullRequest == opened,
+			   "the open then starts as an ordinary opening");
+		expect(!github_open_supersedes_read(state), "an opening in flight does not give way");
+		expect(!command_projection(github_commands(state), github_command_id::open_pull_request).Enabled, "open is not offered over an opening");
+		auto late = state;
+		expect_stale(load(late, refresh));
+	}
+
 	auto state_with_pending_open(
 		pull_request_request_context& aContext) -> github_state
 	{
@@ -1210,6 +1236,7 @@ auto main() -> int
 	test_malformed_capability_value_fails_closed();
 	test_open_legality_and_context();
 	test_opening_a_new_target_clears_the_previous_snapshot();
+	test_an_open_supersedes_a_refresh();
 	test_every_fetch_context_dimension_is_checked();
 	test_exact_snapshot_acceptance_and_duplicate_rejection();
 	test_invalid_loaded_identity_never_authorizes_snapshot();

@@ -39,6 +39,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QStatusBar>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTemporaryDir>
@@ -146,10 +147,13 @@ auto main(int argc, char** argv) -> int
 		return EXIT_FAILURE;
 	}
 	QTemporaryDir coldData;
-	auto          currentDataRoot      = dataRoot;
-	auto          server               = std::make_shared<app::detail::review_submission_fixture_state>();
-	server->CliStrictCourse            = cliMode;
-	auto              make             = [&] {std::unique_ptr<app::github_application> started;bool terminal=false;auto options=app::detail::github_public_path_fixture_options{.ApplicationDataRoot=currentDataRoot,.ReviewSubmissionServer=server,.RepeatReadSessions=true};options.ViewerAuthors=mode=="compat";options.TourDestinationRepairsCourse=mode=="repairs" || mode=="mixed" || mode=="file" || mode=="compat";options.TourPushCourse=mode=="push";if(mode=="push"){options.EpochPhase=app::detail::github_epoch_fixture_phase::seed;options.RepeatReadSessions=false;}cli.configure(options);auto startup=access::start(app::detail::github_public_path_fixture::profile_window_restoration_v1,options,[&](auto aResult){terminal=true;if(aResult){started=std::move(*aResult);
+	auto          currentDataRoot = dataRoot;
+	auto          server          = std::make_shared<app::detail::review_submission_fixture_state>();
+	server->CliStrictCourse       = cliMode;
+	// [[BPR-2088]]. The home-open course holds the refresh that follows the
+	// publication, so Home's open is asked while it is still under way.
+	auto              delay            = std::make_shared<app::detail::github_read_delay_fixture>();
+	auto              make             = [&] {std::unique_ptr<app::github_application> started;bool terminal=false;auto options=app::detail::github_public_path_fixture_options{.ApplicationDataRoot=currentDataRoot,.ReviewSubmissionServer=server,.RepeatReadSessions=true};if(mode=="home-open"){options.ReadDelay=delay;options.IndependentWindowReads=true;}options.ViewerAuthors=mode=="compat";options.TourDestinationRepairsCourse=mode=="repairs" || mode=="mixed" || mode=="file" || mode=="compat";options.TourPushCourse=mode=="push";if(mode=="push"){options.EpochPhase=app::detail::github_epoch_fixture_phase::seed;options.RepeatReadSessions=false;}cli.configure(options);auto startup=access::start(app::detail::github_public_path_fixture::profile_window_restoration_v1,options,[&](auto aResult){terminal=true;if(aResult){started=std::move(*aResult);
 }});wait([&]{return terminal && startup && startup->is_quiescent();},"publication app starts");expect(started!=nullptr,"publication startup accepted");return started; };
 	const std::string originalTemplate = "# Existing template\r\n\r\nKeep [the ticket](https://example.invalid/123) and this checklist.\r\n- [ ] Original check\r\n";
 	if (mode != "description") {
@@ -822,6 +826,9 @@ auto main(int argc, char** argv) -> int
 			server->StagedMalformedBaseline = true;
 			server->StagedFaultAtRead       = server->StagedBaselineReads + 2U;
 		}
+		if (mode == "home-open") {
+			delay->RefreshMilliseconds = 4'000U;
+		}
 		button(mode == "compat" && !cliMode ? "tourResume" : "tourPublish")->click();
 		// [[BPR-1782]]. From the press until GitHub answers, Publish reads as
 		// working, names the captured plan's stages, and Stop stays.
@@ -968,6 +975,39 @@ auto main(int argc, char** argv) -> int
 			const auto& tourBody = mode == "compat" ? server->CompatibilityComments.back().Body : server->StagedReview->Body;
 			expect(server->StagedDescription == originalTemplate, "[[BPR-2274]] the description is never written");
 			expect(tourBody.starts_with(std::string{ core::tour_comment_lead } + "\n\n## Review tour") && !tourBody.contains("## Problem") && !tourBody.contains("## Solution"), "the tour comment is one line and the route");
+		}
+
+		// [[BPR-2088]], RFC-BPR-0105. An open asked from Home while the window
+		// still refreshes the pull request after the tour's publication takes:
+		// the refresh gives way to it, and the log says so. Before the fix the
+		// core refused the open as a load in progress and nothing said it.
+		if (mode == "home-open") {
+			wait([&] { return window.github_status_text() == "Refreshing the pull request."; }, "the publication's refresh is under way");
+			const auto refreshesBefore = delay->RefreshesSeen.load();
+			window.choose_home(true);
+			wait([&] { return window.showing_home(); }, "Home shows over the review");
+			expect(window.github_status_text() == "Refreshing the pull request.", "the refresh is still under way on Home");
+			window.home_open_bar()->setText(QStringLiteral("octo-org/review-repository#18"));
+			expect(window.home_open_action()->isEnabled(), "Home's Open is offered while the window refreshes");
+			window.home_open_action()->trigger();
+			const auto opened = [&] {
+				const auto& projection = window.overview_page()->projection();
+				return window.github_status_text() == "Pull request ready." && projection.has_value() && projection->Number.value() == 18U;
+			};
+			if (!e2e::wait_until_plain(opened, e2e::default_queue_budget)) {
+				const auto& projection = window.overview_page()->projection();
+				std::cerr << "home-open: status=" << window.github_status_text() << " shown=" << (projection ? std::to_string(projection->Number.value()) : std::string{ "none" })
+						  << " home=" << (window.showing_home() ? "yes" : "no") << " statusbar=" << window.statusBar()->currentMessage().toStdString()
+						  << " notice=" << window.home_open_notice()->text().toStdString() << '\n';
+				throw std::runtime_error{ "the open asked from Home during the refresh takes" };
+			}
+			expect(!window.showing_home(), "the opened pull request is shown");
+			const auto logs = tests::read_diagnostic_logs(*dataRoot);
+			expect(logs.contains("cancel_cause=superseded"), "the log names the refresh the open superseded");
+			std::cout << "home-open: refreshes seen " << refreshesBefore << " -> " << delay->RefreshesSeen.load() << '\n';
+			shutdown(*application);
+			std::cout << "review-tour-publication:home-open:pass\n";
+			return EXIT_SUCCESS;
 		}
 
 		// [[BPR-2275]]. A website edit to a published stop, reconciled with a

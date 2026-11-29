@@ -1791,6 +1791,17 @@ namespace bpr::application {
 			} catch (...) { }
 			dispatch_core(core::pull_request_load_cancelled_event{ request.Context });
 		}
+		/// \brief [[BPR-2088]]. Ends the refresh an open supersedes, as a
+		/// cancelled read named `superseded`, so the open is not refused.
+		void supersede_read()
+		{
+			cancel(pull_request_cancel_cause::superseded);
+			// No provider read under way yet: the core still ends its own.
+			if (const auto pending = State.PendingPullRequest; pending.has_value()) {
+				record_cancelled(pending->Request, pull_request_cancel_cause::superseded);
+				dispatch_core(core::pull_request_load_cancelled_event{ *pending });
+			}
+		}
 		/// \brief [[BPR-1573]]. Close review: the core forgets the pull request,
 		/// then the host lets go of what it held for it.
 		///
@@ -2290,6 +2301,12 @@ namespace bpr::application {
 		if (!Implementation->Closing
 			&& (std::holds_alternative<core::open_pull_request_intent>(aEvent)
 				|| std::holds_alternative<core::refresh_pull_request_intent>(aEvent))) {
+			// [[BPR-2088]]. An open asked while the shown pull request is
+			// refreshed takes: the core says the refresh gives way, and it is
+			// ended (and logged) before the open starts.
+			if (std::holds_alternative<core::open_pull_request_intent>(aEvent) && core::github_open_supersedes_read(Implementation->State)) {
+				Implementation->supersede_read();
+			}
 			const auto outer = std::exchange(Implementation->ReadCause, aCause);
 			Implementation->dispatch_core(aEvent);
 			Implementation->ReadCause = outer;

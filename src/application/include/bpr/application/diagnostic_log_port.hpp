@@ -209,9 +209,11 @@ namespace bpr::application {
 		/// The transport answered cancelled though nothing asked the read to
 		/// stop.
 		transport,
+		/// [[BPR-2088]]. A refresh gave way to an open asked meanwhile.
+		superseded,
 	};
-	inline constexpr std::array<std::string_view, 8> pull_request_cancel_cause_names{
-		"reviewer", "restoration", "review_closed", "session_retired", "window_closed", "provider_stopped", "provider_closing", "transport"
+	inline constexpr std::array<std::string_view, 9> pull_request_cancel_cause_names{
+		"reviewer", "restoration", "review_closed", "session_retired", "window_closed", "provider_stopped", "provider_closing", "transport", "superseded"
 	};
 	inline constexpr std::string_view pull_request_cancel_detail_prefix = "cancel_cause=";
 	[[nodiscard]] constexpr auto      name(const pull_request_cancel_cause aCause) noexcept -> std::string_view

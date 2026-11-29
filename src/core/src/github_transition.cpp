@@ -581,6 +581,12 @@ namespace bpr::core {
 		return !aState.PendingSession.has_value();
 	}
 
+	auto github_open_supersedes_read(const github_state& aState) noexcept -> bool
+	{
+		return !aState.PendingSession.has_value() && aState.PendingPullRequest.has_value()
+			&& aState.PendingPullRequest->ExpectedPullRequest.has_value();
+	}
+
 	auto github_commands(const github_state& aState)
 		-> std::vector<github_command_projection>
 	{
@@ -599,7 +605,7 @@ namespace bpr::core {
 				github_command_id::open_pull_request,
 				false,
 				github_reason_code::session_required));
-		} else if (aState.PendingPullRequest.has_value()) {
+		} else if (aState.PendingPullRequest.has_value() && !github_open_supersedes_read(aState)) {
 			commands.push_back(command(
 				github_command_id::open_pull_request,
 				false,

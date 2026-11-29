@@ -160,3 +160,46 @@ question was answered).
 ## Closeout (2026-11-11)
 
 [[BPR-2012]] judged every criterion against the evidence above; all pass. AC06 was exercised from Home; a notification's open was not. BPR-2088 and BPR-2090 (Backlog) are later observations outside the criteria. Evidence reused unchanged; no product change in the closeout round. Not run: Windows and Linux, the whole dev suite. RFC-BPR-0105 is Auto-Verified.
+
+## BPR-2088: an open from Home during a refresh takes (2026-11-29)
+
+The live course's dropped open, reproduced and fixed after closeout. No
+criterion changes; RFC-BPR-0105 stays Auto-Verified.
+
+**Cause.** `core::start_pull_request` refused any open while a read was
+pending (`pull_request_load_in_progress`), a refresh included. The window
+had already cleared its review surface for the open, the refusal reached
+only the session panel's diagnostic, and the refresh then finished and put
+the earlier pull request back: nothing said the open had been refused.
+
+**Fix.** `core::github_open_supersedes_read` decides that a refresh of the
+shown pull request gives way to an open (an opening in flight does not), and
+the core offers Open during a refresh. `github_window_read_host::dispatch`
+performs it: the refresh is stopped as a cancelled read logged
+`cancel_cause=superseded`, then the open is read as an ordinary opening.
+No words on screen change.
+
+**Course.** `application_review_tour_publication_home-open`
+(`test_review_tour_publication_public_path home-open`, fixture
+`profile_window_restoration_v1` with independent window reads, the
+refresh's first answers held 4 s): #17, a two-stop tour accepted and
+published, then, while the window reads "Refreshing the pull request.",
+Home, `octo-org/review-repository#18` in the bar, Open.
+
+| Build | Result |
+|---|---|
+| `417ed9344` (main's product code) | Fails: window back on #17, "Pull request ready.", status bar and Home notice empty |
+| Fix, host supersede withheld | Fails the same way |
+| Fix | Passes: #18 shown and ready; log has `cancel_cause=superseded` |
+
+Also run, all passing: `core_github_policy` (an open supersedes a refresh,
+not an opening; the late refresh answer is stale),
+`application_github_window_read_host` (the provider read is cancelled once,
+logged superseded, the open accepted), `core_github_window_read`,
+`core_refresh_feedback`, `application_release_maintenance` (the new cause
+exports), `qt_composed_github_scale_100`,
+`application_setup_destination_public_path`,
+`application_home_open_feedback_public_path`, `application_close_review`,
+`application_refresh_feedback_public_path` and every other
+`application_review_tour_publication_*` course. Not run: Windows and Linux,
+the whole dev suite, a live course.
