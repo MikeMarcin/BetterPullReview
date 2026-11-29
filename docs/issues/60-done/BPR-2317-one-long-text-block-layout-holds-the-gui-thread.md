@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2317"
 title: "One long text block's layout holds the GUI thread past the input target while a large review loads"
-status: "In Progress"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P2"
@@ -115,6 +115,67 @@ target and passed the exact-source, provisional and accepted rendering,
 and shutdown checks. The ordinary first-tab comparison also passed.
 These results cover the release load-phase stall. The separate historical
 single-native-block case in AC2 still needs its dedicated test and fix.
+
+## Validity check on current main (2026-11-29)
+
+Nothing between the card's filing and `409267164` changed
+`measured_alignment_axis.cpp` or `rebuild_geometry`, and the large-review
+fixture has no long line (its longest file is 20,000 lines of about 22
+bytes). The new course `qt_diff_long_block_measurement` reproduced the
+historical case on macOS (Apple silicon, optimized `qualification-release`,
+offscreen) at `409267164`: one 2,000,000-character line took 541 ms to lay
+out whole, and its measurement ran as one 1,123 ms turn (longest GUI gap
+1,113 ms; 500,000 characters: 133 ms whole, 278 ms gap). The cause was the
+one in the finding: the block was shaped once in the transient layout and
+again natively for the widest-line rule, in a single turn.
+
+## Fix
+
+`pane_block_measurer` now measures a block of more than 8,192 UTF-16 units
+that the pane has not laid out in pieces, one piece per `advance` call. Each
+piece ends between two ASCII letters, so no script run, cluster or format
+run crosses it, and every character is drawn in the font the whole line
+uses. The line's height is its pieces' tallest ascent, descent and
+ascent-plus-leading, rounded up as `QTextLayout::boundingRect` rounds, which
+is exactly the whole line's. A long block is no longer laid out natively for
+the widest-line rule. A long block the pane has already laid out answers
+from its own layout. A block with document formatting, a line separator, an
+inline object or a vertically aligned run, or with no letter pair to split
+at, is still measured whole as before. `diff_workbench_statistics` gains
+`MeasurementBlockPieces` and `LongestMeasurementBatchNanoseconds`.
+
+Visible consequence: until the pane paints a long line, that line's width is
+not part of the horizontal scroll range. A stock `QPlainTextEdit` behaves
+the same way. Before this change, measuring added it. Painting the line
+still shapes it natively in one paint event. For a 2,000,000-character
+line, revealing it took 1,181 ms before this change, when the measurement
+had already shaped it, and 2,436 ms after. Bounding the paint of very long
+lines is outside this card.
+
+## Evidence (macOS, optimized, offscreen)
+
+- AC2. `qt_diff_long_block_measurement`, 2,000,000 characters: whole layout
+  548 to 581 ms. Longest geometry-measurement turn 5.97 to 6.27 ms (1,123 ms
+  before). Longest GUI gap while loading and measuring 8.4 to 9.2 ms (1,113
+  ms before). 488 pieces, no measurement restarts. At 500,000 characters
+  under `QT_SCALE_FACTOR` 1.25 and 2: turn 5.7 ms, gap 8.2 and 9.1 ms. The
+  course asserts that the whole layout exceeds 100 ms and that the turn stays
+  under 100 ms in optimized builds; Debug timings are nongating.
+- AC3. The same course measures seven panes in pieces: ASCII in the fixed and
+  default fonts; mixed Latin, CJK, Greek, Arabic, emoji and combining marks;
+  a 1.5x font; leading spaces, tabs and trailing spaces; bold, italic and
+  1.75x runs that cross piece boundaries, with the taller run only in a later
+  piece. It compares every boundary for exact equality with an identical
+  pane's native `blockBoundingRect` answer, at scales 1, 1.25 and 2. A
+  mutation that kept only the first piece's metrics failed the formatted
+  case. `qt_diff_axis_scale_100/125/150/200` and
+  `qt_diff_workbench_scale_100/125/200` pass.
+- AC1 (WSL2 only). Met at `7685825ec`, recorded above (30/30, maximum
+  99.344 ms). This change engages only for blocks longer than 8,192 units,
+  and the large-review fixture has none. On macOS,
+  `application_large_review_responsiveness` `paged_review_and_git_load` was
+  25.9 to 29.2 ms in 10 runs before and 22.0 to 29.9 ms in 10 runs after. The
+  WSL2 station was not rerun for this change.
 
 ## Direction (not decided)
 
