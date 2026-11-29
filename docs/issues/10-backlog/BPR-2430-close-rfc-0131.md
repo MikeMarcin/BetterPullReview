@@ -35,3 +35,10 @@ RFC base: `d9aefa9401c49d86216c22dee7e3a59ef4d67b70`.
 ## Checkpoint
 
 Kept by the implementer as work proceeds; see the latest dated entry below.
+### 2026-11-29: milestone 1 (antigravity-vocabulary-and-storage) in progress
+
+- Lane `claude/antigravity-cli-agent-afec81` (worktree `release-0-5-0-process-f30b44`), RFC base `d9aefa940`; plan and cards committed on main at `5c688998f`, BPR-2422 claimed at `ce269f6ea`.
+- Candidate `72c1b34f7` (BPR-2422): core `agent_protocol::antigravity_acp` (4), `agent_program::antigravity` (2), `setup_agent::antigravity_cli` (3), built-in profile 5 (`agy`), `agent_setup_failure::unsupported_version` (12), ACP option tokens as efforts, `core::protocol_capabilities` (model/effort apart from grants, personal MCP and system prompt); `widen_agent_tables` in `agent_setup_store.cpp` (one transaction); launch, catalog and status probes refuse the protocol until milestone 2.
+- Tests: `core_antigravity_agent` (new), `core_agent_configuration` (`test_antigravity_shares`), `sqlite_agent_setup_storage` (store from before RFC-BPR-0131), `core_agent_profile`, `core_agent_setup`.
+- Verified on `72c1b34f7`: full dev build; 168/168 `agent|architecture_boundar|configuration|setup|profile_settings|qt_composed`; core-only 53/53; format and tidy; documentation gate. BPR-2422 finished; milestone 1 exits met (AC07 evidence on BPR-2422; AC05 keeps its remaining share on BPR-2427).
+- Next: milestone 2 `antigravity-acp-driver` (BPR-2423 fixture agy and admission refusal, then BPR-2424, BPR-2425).
