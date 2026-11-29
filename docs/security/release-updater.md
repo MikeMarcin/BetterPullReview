@@ -111,6 +111,8 @@ unreported media failure and power-loss durability beyond the tested journal
 boundaries are not established by cooperative locking or disposable fault tests.
 The ledger's native upgrade/recovery proof is Apple Silicon with fixture release
 authority and synthetic state. Owner amendment r3 defers Intel updater execution
-to [[BPR-0950]], outside M4 and RFC-BPR-0035 closeout. Live private-service/vault
-qualification remains required on [[BPR-0911]]/[[BPR-0912]], as does the separate
-RFC-BPR-0014 release matrix. The deferral is not evidence of Intel behavior.
+to [[BPR-0950]], outside M4 and RFC-BPR-0035 closeout. Releases are public, so
+the owner amendment of 2026-11-16 drops the live vault-backed private route from
+AC-03. If releases become private again, that route needs its own qualification.
+RFC-BPR-0035 closed on 2026-11-29 ([[BPR-0912]]). The deferral is not evidence
+of Intel behavior.

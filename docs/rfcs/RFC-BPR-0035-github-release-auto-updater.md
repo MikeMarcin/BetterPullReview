@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0035"
 title: "GitHub Release Auto-Updater"
-status: "Proposed"
+status: "Auto-Verified"
 area: "BPR"
 milestone: "Post-Pack v2"
 depends_on: ["RFC-BPR-0002","RFC-BPR-0014"]
@@ -65,6 +65,17 @@ evidence is [[BPR-0911]]'s: the fixture transport and revocation courses, the
 public-lease contract test, and a live anonymous read of the pinned routes on
 2026-11-16. If the releases become private again, AC-03's private route
 returns with them.
+
+## Closed 2026-11-29
+
+Auto-Verified by [[BPR-0912]]. Its closeout checklist maps each of AC-01 to
+AC-08 to a check re-run on `main` at `048a92207` or to unchanged signed native
+evidence. The re-run covered 12 updater, boundary and look rows and a live
+anonymous read of the pinned routes. The unchanged native evidence is the
+signed Apple Silicon M3 course, the M4 Cocoa menu row and the owner's in-app
+update of 2026-11-23. Intel execution is not claimed and stays with the
+nonblocking [[BPR-0950]]. [[BPR-2043]] and [[BPR-2044]] remain open as
+follow-up defects. The historical status notes below are kept as written.
 
 ## Status and scope
 

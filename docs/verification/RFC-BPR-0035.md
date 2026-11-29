@@ -10,9 +10,10 @@ Accepted bounded milestones are
 `rfc0035-auto-updater/m1-core-contract` (child `/root/rfc0035_m1`) and
 `rfc0035-auto-updater/m2-download-staging` (child `/root/rfc0035_m2`), followed by
 `m3-install-recovery` (child `/root/rfc0035_m3_resume`). M4 available-target
-engineering is committed at `518c384a`; its live-service/dependency exit is pending.
-The [live closeout](../issues/20-ready/BPR-0912-close-rfc-0035.md) retains all
-full RFC acceptance; this ledger describes bounded component evidence only.
+engineering is committed at `518c384a`. The RFC closed on 2026-11-29: the
+[closeout](../issues/60-done/BPR-0912-close-rfc-0035.md) holds the full RFC
+acceptance, and this ledger describes bounded component evidence. See
+"Closeout re-run on main, 2026-11-29" at the end.
 
 ## Milestone 4 owner acceptance amendment and reassessment (mandate r3)
 
@@ -701,7 +702,7 @@ does not claim an unbuilt wizard, attended usability verdict or Intel behavior.
 No required human or independent review is being silently marked accepted.
 
 BPR-0949 is Blocked on `intel-and-private-service-qualification`; BPR-0911/0912
-remain Backlog. The [closeout](../issues/20-ready/BPR-0912-close-rfc-0035.md)
+remain Backlog. The [closeout](../issues/60-done/BPR-0912-close-rfc-0035.md)
 reconciles all eight criteria. RFC-0035/index stay Proposed: RFC-0014 is Proposed
 and depends on Proposed RFC-0013; canonical closure begins at RFC-0008/BPR-0242.
 M4's exit and all its whole-card obligations remain pending. No plan criterion,
@@ -780,3 +781,37 @@ Raw logs are outside Git at
 `/var/folders/k7/43dlvy3n3v969dd3_xqz8w4m0000gn/T/bpr-release-https-fix-20261018-1yfz980j`.
 This is macOS loopback fixture evidence; existing installed-updater,
 private-service, signing and other-platform qualification limits remain.
+
+## Closeout re-run on main, 2026-11-29
+
+[[BPR-0912]] re-ran the updater rows on `main` at `048a92207`, Apple Silicon
+macOS, `dev` build, offscreen Qt, serial. Twelve rows passed in 55.39 s:
+`core_boundary_contract`, `architecture_boundaries`, `core_release_update`,
+`application_release_update`, `release_update_transport_contract`,
+`release_update_native_https`, `release_update_https_fixture_contract`,
+`release_update_transaction`, `release_update_native_staging`,
+`release_update_recovery`, `application_release_update_public_path` and
+`application_release_update_look`. The documentation gate returned
+DOCUMENTATION_OK, and the 88 documentation tests passed.
+
+Live check, 2026-11-29, anonymous `curl` with no credential:
+`GET /repos/MikeMarcin/BetterPullReview/releases/latest` returned 200 with
+release `460083354`, tag `0.5.4`, `draft: false`, `prerelease: false`. The
+binary-Accept route of asset `798559442`
+(`BetterPullReview-0.5.4-build.111-macos-universal.zip`, 82,113,891 bytes,
+`sha256:8574c44a53518fcb2a73607cd19ce82afa09205aefb8f4e35f0fd65cf0d6ec10`)
+returned 302 to `https://release-assets.githubusercontent.com/…`. The signed
+query was not recorded and nothing was downloaded.
+
+Since M3, the install transaction has changed only in candidate parsing and in
+deriving the receipt's bundle version from the release tag (`48e54178b`,
+`4bb93bfd6`, `cbd335abc`, `8926d7b38`). `release_update_transaction` and
+`application_release_update_public_path` cover both changes. The signed course
+was not re-run, because a signed application and its helper relaunch open
+windows on the shared desktop. The M3 signed packages and receipts above stand.
+So does the owner's in-app update of 2026-11-23, build 92 on macOS
+([[BPR-2366]]), which saved a draft before replacement and showed it after
+relaunch. For the same reason the Cocoa `application_profile_empty_desktop_native_menu_bar`
+row was not re-run. Its M4 pass stands; the menu source has changed since only
+by placing the item below About ([[BPR-1720]]). Intel stays unobserved on
+[[BPR-0950]].

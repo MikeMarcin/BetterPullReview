@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-0912"
 title: "Verify and close RFC-BPR-0035"
-status: "Ready"
+status: "Done"
 rfcs: ["RFC-BPR-0035"]
 depends_on: ["BPR-0911"]
 milestone: "Post-Pack v2"
@@ -13,6 +13,9 @@ metadata: {"milestone_plan":{"id":"rfc0035-auto-updater","path":"docs/rfcs/plans
 # Verify and close RFC-BPR-0035
 
 ## Scope and continuation
+
+Done 2026-11-29: RFC-BPR-0035 is Auto-Verified. See "Closed 2026-11-29" at
+the end and the closeout checklist. The September records below are history.
 
 [RFC-BPR-0035](../../rfcs/RFC-BPR-0035-github-release-auto-updater.md) implementation
 was requested on 2026-09-20. Milestones 1, 2 and 3 are accepted under [[BPR-0946]],
@@ -72,7 +75,7 @@ Retain unsupported platform and unavailable native evidence explicitly.
 
 ## Verification and execution record
 
-### Current engineering checkpoint
+### M4 engineering checkpoint (mandate r3, superseded by the closeout below)
 
 Run `rfc0035-20260920`, segment `m4-post-block-intel-deferral`, mandate revision
 `r3`; sole engineering/bookkeeping/product owner `/root/rfc0035_m4_resume` on
@@ -503,22 +506,21 @@ Milestone 1 requires no attended or independent acceptance; it enables no update
 
 ## Closeout checklist
 
-| Criterion | Planned direct check | Result | Producing commit |
+| Criterion | Check run on current main | Result | Producing commit |
 |---|---|---|---|
-| AC-01: Manual and daily automatic checks, Later, Skip This Version and persisted preferences work through the shipped UI; managed and disabled installations make no automatic requests. | Composed menu/Settings, manual-clock scheduling, restart and managed-policy fixtures | Pass for composed UI/persistence/policy and signed Apple Silicon workflow. M4 native menu count/invocation covers two windows, Settings and empty desktop; no Intel or live automatic private-service observation | `54535c1e`, `b7e2df46`, `518c384a` |
-| AC-02: Only a strictly newer stable release with one exact compatible asset is offered; malformed versions, drafts, prereleases, duplicate assets and stale completions are refused. | Core version/selection tables and out-of-order host completions | Core, host, adapter and menu-to-offer fixture composition pass | `42a85cf7`, `54535c1e` |
-| AC-03: Release access uses the credential-free public lease to the fixed release repository unless a GitHub.com account is explicitly selected, and never borrows a review-profile, GHES or GitHub CLI credential; revocation cancels work, credentials never cross redirect origins, and inaccessible releases are not reported as up to date. Vault-backed access to a private release is not required while the repository's releases are public (owner amendment, 2026-11-16). | Private-release fixture, sign-out/account replacement, redirect and secret-canary tests; public-lease contract; live anonymous read of the pinned routes | **Pass under the owner amendment of 2026-11-16, recorded on [[BPR-0911]].** Native release-only factory, Qt choice/revocation and 24 TLS scenarios pass (fixture transport); `release_update_transport_contract` covers the public lease ([[BPR-1669]]); live 2026-11-16, anonymous: `releases/latest` 200 (release `443822880`, `0.4.2`, not draft or prerelease) and the ZIP asset `742299551` 302 to `release-assets.githubusercontent.com`, the allowlisted origin. No vault-backed private route exists to observe. To re-run at closeout on current `main` | `54535c1e`, `518c384a`, `bc856835c` |
-| AC-04: Downloads and staging enforce declared bounds and reject wrong identity, version, architecture, signer, digest, unsafe archive entries and changed staged candidates before replacement. | Adapter failure fixtures plus native signed-bundle validation on disposable artifacts | Pass for actual streaming, 17 refusals, signed universal trust/changed-tree revalidation and pre-rename revalidation on Apple Silicon; exact signed 0.0.350→0.0.352 package upgrade passes. No Intel execution inference | `54535c1e`, `b7e2df46`; package `5db1d104` |
-| AC-05: Installation quiesces every window and process using the target, preserves drafts and pending publication reconciliation, and refuses timeout without forced termination. | Composed multi-window shutdown, flush failure, active publication, competing-process and timeout course | Pass for public two-window/save-refusal and cooperating peer fixtures plus actual signed shutdown and 30-second helper timeout. Synthetic possibly-transmitted publication and both drafts retained; no live remote publication was attempted or replayed | `d1e0f46c`, `5cf310c4`, `b7e2df46` |
-| AC-06: Interrupted replacement and failed relaunch retain a recoverable old application; success requires a matching new-process receipt, and cleanup touches only transaction-owned resources. | Native disposable-install fault injection at each journal boundary, restart, rollback and cleanup course | Pass for boundary/foreign-cleanup fixtures, matching signed new-process receipt, actual 60-second missing-receipt rollback, and signed backup-helper interrupted-rename recovery on Apple Silicon. Operator procedure documented; no recovery wizard or attended approval | `d1e0f46c`, `5cf310c4`, `b7e2df46`, `518c384a` |
-| AC-07: The packaged macOS update path on Apple Silicon upgrades an older signed version to the offered signed version, relaunches with retained user state, and reports truthful progress and terminal status. | Target-native packaged upgrade on Apple Silicon, with exact artifact digests and observed UI | **Pass under owner amendment r3.** Apple Silicon 0.0.350→0.0.351→0.0.352 succeeds with exact receipt/state/UI/digests in the ledger. Intel execution is deferred to BPR-0950 outside M4/RFC closeout and is not claimed passed. M4 native-menu correction has separate Cocoa test evidence and is not in that signed package | `b7e2df46`; package `5db1d104`; menu developer candidate `518c384a`; owner amendment r3 |
-| AC-08: Core, host, Qt and platform boundaries hold; unsupported platforms and managed packages expose truthful manual fallback; release and security documentation describe the shipped authority and network paths. | Architecture/composition cuts, unsupported capability fixtures, package inspection and documentation gates | Pass for exact-source boundaries, fallback/eligibility fixtures, M3 package/helper inspection and M4 operator/recovery/security documentation. Wider cross-platform package/uninstall matrix remains RFC-0014's unclosed scope | `54535c1e`, `b7e2df46`, `518c384a` |
+| AC-01: Manual and daily automatic checks, Later, Skip This Version and persisted preferences work through the shipped UI; managed and disabled installations make no automatic requests. | `core_release_update`, `application_release_update` and `application_release_update_public_path` (menu and Settings check, daily schedule on a manual clock, Later, Skip This Version, restart persistence, update channel, managed and disabled policy); field use of the shipped Check for Updates by the owner (BPR-2366) | Pass. All three rows pass on `048a92207` (offscreen). The owner updated the installed app in-app on 2026-11-23 (build 92, macOS). The Cocoa native-menu row (`application_profile_empty_desktop_native_menu_bar`) was not re-run because it shows windows on the desktop: its M4 pass at `518c384a` stands, and since then the menu source has changed only by moving the item below About (BPR-1720) | `048a92207`; menu `518c384a` |
+| AC-02: Only a strictly newer stable release with one exact compatible asset is offered; malformed versions, drafts, prereleases, duplicate assets and stale completions are refused. | `core_release_update` and `application_release_update` version, selection, numbered-build and channel tables plus stale completions | Pass on `048a92207`. The tables cover strictly newer stable versions, numbered builds of the same version (BPR-2395) and opt-in prereleases (BPR-2401). They refuse malformed, draft, prerelease-on-stable, duplicate or ambiguous assets and stale completions | `048a92207` |
+| AC-03: Release access uses the credential-free public lease to the fixed release repository unless a GitHub.com account is explicitly selected, and never borrows a review-profile, GHES or GitHub CLI credential; revocation cancels work, credentials never cross redirect origins, and inaccessible releases are not reported as up to date. Vault-backed access to a private release is not required while the repository's releases are public (owner amendment, 2026-11-16). | `release_update_transport_contract`, `release_update_native_https` (26 TLS scenarios), `release_update_https_fixture_contract`; live anonymous read of the pinned routes | Pass under the owner amendment of 2026-11-16. The three rows pass on `048a92207`; the public lease, revocation, redirect-origin credential containment and the inaccessible-is-not-current result are covered. Live check, 2026-11-29, anonymous with no credential: `releases/latest` returned 200 with release `460083354`, tag `0.5.4`, not a draft or prerelease. Its ZIP asset `798559442` (`BetterPullReview-0.5.4-build.111-macos-universal.zip`, 82,113,891 bytes, `sha256:8574c44a…`) returned 302 to `release-assets.githubusercontent.com`, the allowlisted origin. No private route exists to observe | `048a92207`; live 2026-11-29 |
+| AC-04: Downloads and staging enforce declared bounds and reject wrong identity, version, architecture, signer, digest, unsafe archive entries and changed staged candidates before replacement. | `release_update_native_staging`, `release_update_transport_contract` bounds, archive refusals; exact signed packages | Pass. `release_update_native_staging` and the transport bounds pass on `048a92207`. The signed universal trust check, changed-tree revalidation and 17 archive refusals pass, as recorded at M2/M3, and native staging of a published numbered ZIP passes (BPR-2395 AC3, BPR-2401 AC3). Not observed on Intel | `048a92207`; `54535c1e`, `b7e2df46`; package `5db1d104` |
+| AC-05: Installation quiesces every window and process using the target, preserves drafts and pending publication reconciliation, and refuses timeout without forced termination. | `application_release_update_public_path` two-window drain and refusal, `release_update_transaction` peer and timeout; signed native timeout course | Pass. Both rows pass on `048a92207`. The signed 30-second helper timeout without termination and the retention of both drafts and the possibly-transmitted publication passed at M3. In the field, the owner's 2026-11-23 in-app update saved a draft before replacement and presented it at the next launch (BPR-2366, whose follow-up fix made that window dismissible) | `048a92207`; `b7e2df46` |
+| AC-06: Interrupted replacement and failed relaunch retain a recoverable old application; success requires a matching new-process receipt, and cleanup touches only transaction-owned resources. | `release_update_transaction` journal boundaries, `release_update_recovery`; signed missing-receipt and interrupted-rename courses | Pass. Both rows pass on `048a92207`. Since M3 the transaction has changed only in candidate parsing and in deriving the receipt's bundle version from the tag (BPR-1799, BPR-2395, BPR-2401, `8926d7b38`). Those rows cover the change, including the numbered-build and prerelease receipt match. The signed 60-second missing-receipt rollback and the backup-helper recovery passed at M3 | `048a92207`; `b7e2df46` |
+| AC-07: The packaged macOS update path on Apple Silicon upgrades an older signed version to the offered signed version, relaunches with retained user state, and reports truthful progress and terminal status. | Packaged signed Apple Silicon upgrade with exact digests and observed UI; field update | Pass under owner amendment r3. The signed 0.0.350→0.0.351→0.0.352 course passed with exact receipt, state, UI and digests (ledger, M3). The shipped updater has since upgraded the owner's installed app in the field (2026-11-23, build 92) and relaunched it with the saved draft. No signed course was re-run in this round, because the signed app and its relaunch draw on the shared desktop. Intel is the nonblocking BPR-0950 and is not claimed | `b7e2df46`; package `5db1d104`; field build 92 |
+| AC-08: Core, host, Qt and platform boundaries hold; unsupported platforms and managed packages expose truthful manual fallback; release and security documentation describe the shipped authority and network paths. | `architecture_boundaries`, `core_boundary_contract`, `application_release_update_look`; documentation gate | Pass on `048a92207`: both boundary rows, the offscreen update-panel look row and `verify_documentation.py` (DOCUMENTATION_OK) with 88 documentation tests. Windows/Linux and managed packages show manual guidance. The operator guide, release gate and security boundary describe public-lease access and the network paths; their pending-closeout wording is updated in this round | `048a92207` |
 
-No table row substitutes fixtures for live authority or reports Intel hardware
-success. Intel qualification is expressly deferred by r3 to nonblocking BPR-0950.
-BPR-0949:AC-01 passes within its amended scope. Full BPR-0911 acceptance and this
-closeout remain pending for live AC-03 evidence; M4's exit additionally retains
-RFC-0014 and canonical-order gates.
+Every criterion has evidence on current `main`, or unchanged evidence with its
+original candidate. No fixture stands in for a live observation: AC-03's live
+row is an anonymous read, and AC-07 rests on the signed M3 course and the
+field update. Intel is not claimed.
 
 ## Triage, 2026-10-26
 
@@ -545,3 +547,35 @@ round: most rows above were recorded in September at `42a85cf7` to
 `518c384a`, and the updater has changed since ([[BPR-1669]], [[BPR-1671]],
 [[BPR-1672]], [[BPR-1799]]). The closeout re-runs the updater rows on current
 `main`, then records each criterion's command, result and revision.
+
+## Closed 2026-11-29
+
+This round checked what still gated the closeout. Linked cards: [[BPR-0911]]
+and [[BPR-0946]] to [[BPR-0949]] are Done. RFC dependencies: RFC-BPR-0002 and
+RFC-BPR-0014 are Auto-Verified. Two earlier gates no longer apply: the
+canonical-order gate was removed on 2026-09-27, and the live vault-backed
+private route was dropped by the AC-03 amendment of 2026-11-16. [[BPR-0950]]
+(Intel) is nonblocking under r3. The open RFC-BPR-0035 cards [[BPR-2043]] and
+[[BPR-2044]] are Backlog defects found after the RFC shipped: one reports a
+refused update-lifetime start, the other reads an unwritable control folder as
+read-only. Neither is a criterion, and both stay open as follow-ups.
+
+The updater rows were re-run on `main` at `048a92207` in this worktree's `dev`
+build, with offscreen Qt:
+
+```sh
+ctest --preset dev --parallel 1 --output-on-failure -R '^(core_boundary_contract|architecture_boundaries|core_release_update|application_release_update|release_update_transport_contract|release_update_native_https|release_update_https_fixture_contract|release_update_transaction|release_update_native_staging|release_update_recovery|application_release_update_public_path|application_release_update_look)$'
+```
+
+All 12 passed in 55.39 s. `python3 scripts/verify_documentation.py --root .`
+returned DOCUMENTATION_OK, and `python3 tests/scripts/verify_documentation_tests.py`
+ran 88 tests, all OK. Both ran with the MASK `implement-rfc` scripts on
+`PYTHONPATH`, because this worktree has no gitignored
+`.agents/skills/implement-rfc`. The live AC-03 read used anonymous `curl` with
+no credential and left 58 of the anonymous hourly limit.
+
+Two checks were not re-run because both draw on the owner's shared desktop.
+The Cocoa native-menu row is one; its M4 pass stands. The signed packaged
+upgrade course is the other; its M3 pass stands, along with the owner's field
+update of 2026-11-23 ([[BPR-2366]]). No build was signed, published or
+installed, and no review state was touched. RFC-BPR-0035 is Auto-Verified.

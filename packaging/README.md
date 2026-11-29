@@ -40,8 +40,8 @@ upgrade, timeout and recovery on Apple Silicon; native composition now selects
 the installer for eligible trusted macOS installations. These unpublished,
 qualification-only packages do not authorize release publication or replace the
 developer application. Owner amendment r3 defers Intel updater execution to
-nonblocking [[BPR-0950]]; live private-service acceptance and dependency-ordered
-RFC closeout remain on [[BPR-0911]] and [[BPR-0912]]. Windows/Linux and managed
+nonblocking [[BPR-0950]]. RFC-BPR-0035 closed on 2026-11-29 ([[BPR-0912]]),
+with public-lease release access under its 2026-11-16 AC-03 amendment. Windows/Linux and managed
 packages retain manual distribution. See [Application updates and recovery](../docs/development/application-updates.md)
 for bootstrap, operator qualification, retained data and exact helper-recovery
 commands, and the [security boundary](../docs/security/release-updater.md) for

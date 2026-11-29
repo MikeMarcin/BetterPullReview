@@ -3,8 +3,8 @@
 This page is for maintainers preparing a macOS release that carries the
 self-updater. The user guide is [Application updates and recovery](application-updates.md).
 The [verification ledger](../verification/RFC-BPR-0035.md) records the
-qualified Apple Silicon packages, the Intel follow-up and the outstanding live
-private-service evidence; implementation does not mean final release acceptance.
+qualified Apple Silicon packages, the Intel follow-up and the 2026-11-29
+closeout re-run. Closing the RFC does not replace this gate for each release.
 
 ## Build and sign
 
@@ -42,8 +42,11 @@ an upgrade.
 The current recorded package course is Apple Silicon only. Owner amendment r3
 defers Intel updater validation to [[BPR-0950]], outside M4 and RFC-BPR-0035
 closeout; it does not report Intel success or amend RFC-BPR-0014's wider matrix.
-Authorized live private-service/vault evidence remains on [[BPR-0911]], with
-the explicit RFC-BPR-0014 dependency on [[BPR-0912]]. The backup-helper
+RFC-BPR-0035 closed on 2026-11-29 ([[BPR-0912]]). Releases are public and are
+read through the credential-free public lease, so the owner amendment of
+2026-11-16 drops the live private-release/vault check from AC-03. The
+private-release check described above applies only if releases become private
+again. The backup-helper
 recovery course has been exercised on Apple Silicon; the recovery steps in the
 user guide are operator guidance, not an attended usability or Intel
 qualification claim. RFC-BPR-0014 still owns the complete uninstall/purge
