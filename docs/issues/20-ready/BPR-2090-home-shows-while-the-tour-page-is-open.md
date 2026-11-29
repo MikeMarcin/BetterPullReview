@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2090"
 title: "Home shows when asked while the Tour page is open"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0105"]
 metadata: {"reservation":"docs/issues/_reservations/BPR-2088--BPR-2090--e27a6d8aee2e.json","origin":"agent-run live course of 2026-11-11 (handoff, Observed, not changed); layout round of 2026-11-11"}
 depends_on: []
