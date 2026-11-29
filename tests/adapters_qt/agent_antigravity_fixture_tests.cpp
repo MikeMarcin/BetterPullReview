@@ -14,12 +14,20 @@
 /// that answered, on the kept connection; an effort the model change made
 /// unavailable is refused by name and no prompt is sent; a configured choice
 /// applies before the first prompt and is checked again after a resume. No
-/// network, no inference, no cost.
+/// network, no inference, no cost. RFC-BPR-0131 AC01 ([[BPR-2426]]): the real
+/// setup host finds the fixture `agy` in the installer's `~/.local/bin` with
+/// launchd's minimal `PATH`, and its Check runs `agy --version` and one ACP
+/// `initialize` / `session/new` / `session/close`, never a prompt, within 15
+/// seconds, telling a ready session (its options the catalog), a sign-in,
+/// a version before ACP, another ACP version and a program that does not start
+/// apart.
 ///
 ///     agent_antigravity_fixture_tests FIXTURE_AGENT_FOLDER
 
 #include "../support/plain_agent_launch.hpp"
 #include "bpr/adapters/agent/agent_process_launcher.hpp"
+#include "bpr/application/agent_setup_host.hpp"
+#include "bpr/application/manual_executor.hpp"
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -498,6 +506,142 @@ namespace {
 			   "a configured choice is revalidated after resume: " + describe(revalidated));
 		restarted.cancel();
 	}
+
+	/// RFC-BPR-0131 AC01 ([[BPR-2426]]). Setup's discovery and Check, on the
+	/// real setup host and launcher, against the fixture `agy` copied into a
+	/// home's `.local/bin` as Google's installer puts it.
+	void test_setup_discovery_and_check(const std::filesystem::path& aAgy)
+	{
+		auto folder = QTemporaryDir{ };
+		expect(folder.isValid(), "a scratch home");
+		const auto home = std::filesystem::path{ folder.path().toStdString() } / "home";
+		const auto bin  = home / ".local" / "bin";
+		std::filesystem::create_directories(bin);
+		const auto agy = bin / aAgy.filename();
+		std::filesystem::copy_file(aAgy, agy);
+		std::ofstream{ bin / "acp-record" } << "record\n";
+		const auto script = [&bin](const std::string_view aWords) { std::ofstream{ bin / "acp-script", std::ios::trunc } << aWords << '\n'; };
+		const auto log    = [&bin] { return read_file(bin / "acp-received.log"); };
+
+		auto launcher = adapters::agent::agent_process_launcher{ };
+		auto effects  = application::manual_executor{ };
+		auto checks   = application::manual_executor{ };
+		auto decision = application::manual_executor{ };
+		auto store    = std::optional<application::agent_setup_preferences>{ application::agent_setup_preferences{ } };
+		struct kept final : application::agent_setup_store_port
+		{
+			std::optional<application::agent_setup_preferences>* Kept = nullptr;
+			[[nodiscard]] auto                                   load() -> std::optional<application::agent_setup_preferences> override { return *Kept; }
+			[[nodiscard]] auto                                   store(const application::agent_setup_preferences& aPreferences) -> bool override
+			{
+				*Kept = aPreferences;
+				return true;
+			}
+		} saved;
+		saved.Kept = &store;
+		// launchd's PATH: no shell, nothing of the reviewer's. Only agy is
+		// looked for, so the developer's own claude or codex is never found.
+		constexpr auto minimal = std::string_view{ "/usr/bin:/bin:/usr/sbin:/sbin" };
+		auto           host    = application::agent_setup_host{ application::agent_setup_dependencies{
+			.Store   = &saved,
+			.Process = &launcher,
+			.Locate =
+				[&home, minimal](const core::agent_program aProgram) -> std::optional<core::agent_search_candidate> {
+				if (aProgram != core::agent_program::antigravity) {
+					return std::nullopt;
+				}
+				return adapters::agent::locate_agent_program(aProgram, minimal, home.string());
+			},
+			.Inspect = &adapters::agent::inspect_claude_process_wrapper,
+			.Parent =
+				[&home, minimal](const std::string& aName) -> std::optional<std::string> {
+				if (aName == "HOME") {
+					return home.string();
+				}
+				return aName == "PATH" ? std::optional{ std::string{ minimal } } : std::nullopt;
+			},
+			.Profiles = core::built_in_agent_profiles(),
+			.Effects  = &effects,
+			.Checks   = &checks,
+			.Decision = &decision,
+		} };
+		host.observe_policy(core::built_in_agent_policy(core::git_host_id{ 1U }, core::built_in_agent_host_kind::github_com));
+		const auto settle = [&] {
+			for (auto turns = 0; turns < 64 && (effects.pending() != 0U || checks.pending() != 0U || decision.pending() != 0U); ++turns) {
+				effects.drain();
+				checks.drain();
+				decision.drain();
+			}
+		};
+		host.load();
+		host.detect();
+		settle();
+		const auto found = host.projection();
+		expect(found.State.Rows.size() == 1U && found.State.Rows.front().Agent == core::setup_agent::antigravity_cli && found.State.Rows.front().How == core::agent_found_how::usual_folder
+				   && std::filesystem::path{ found.State.Rows.front().Path } == agy,
+			   "agy is found in ~/.local/bin with a minimal PATH and no interactive shell");
+		host.choose(core::setup_agent::antigravity_cli);
+		settle();
+		const auto entry = host.projection().Preferences.PreferredAgent;
+		const auto check = [&](const std::string_view aWhat) {
+			auto timer = QElapsedTimer{ };
+			timer.start();
+			host.check();
+			settle();
+			const auto took = timer.elapsed();
+			expect(took < application::agent_status_timeout_milliseconds, std::string{ aWhat } + ": the check ends within 15 seconds, took " + std::to_string(took) + " ms");
+			return host.projection();
+		};
+		const auto ready = check("a ready session");
+		expect(ready.State.AgentCheck.State == core::setup_check_state::passed && ready.State.AgentCheck.Version == "1.5.20-fixture",
+			   "a session that opens passes, with the version agy --version said: " + ready.CheckDetail);
+		const auto catalog = ready.Catalogs.find(entry);
+		expect(catalog != ready.Catalogs.end() && catalog->second.Models.size() == 2U && catalog->second.Models[0].Model == "gemini-fixture-pro" && catalog->second.Models[0].DisplayName == "Gemini Fixture Pro"
+				   && catalog->second.Models[0].IsDefault && catalog->second.Models[1].Model == "gemini-fixture-flash" && catalog->second.Efforts == std::vector<std::string>{ "low", "high" },
+			   "the session's configOptions are the model and effort pickers' catalog");
+		const auto first = log();
+		expect(count(first, R"("method":"initialize")") == 1U && count(first, R"("method":"session/new")") == 1U && count(first, R"("method":"session/close")") == 1U,
+			   "it initialized, opened one session and closed it: " + first);
+		expect(first.find("session/prompt") == std::string::npos && first.find("session/set_config_option") == std::string::npos, "and sent no prompt and changed nothing");
+		expect(first.find(R"("mcpServers":[])") != std::string::npos && first.find(home.string() + "/") == std::string::npos, "in an empty folder of its own, naming no MCP server");
+#if !defined(_WIN32)
+		// The check may end its tree before the child "language server" has
+		// written its pid; one that never wrote it was ended first.
+		auto wait = QElapsedTimer{ };
+		wait.start();
+		while (!std::filesystem::exists(bin / "language-server.pid") && wait.elapsed() < 3000) {
+			QThread::msleep(20);
+		}
+		const auto pids = read_file(bin / "language-server.pid");
+		auto       pid  = 0;
+		static_cast<void>(std::from_chars(pids.data(), pids.data() + pids.size(), pid));
+		auto gone = pid <= 0;
+		while (!gone && wait.elapsed() < 10000) {
+			gone = ::kill(pid, 0) != 0 && errno == ESRCH;
+			QThread::msleep(20);
+		}
+		expect(gone, "the check's process tree, its language server too, is ended");
+#endif
+		script("no-close");
+		const auto unclosed = check("an agent that cannot close a session");
+		expect(unclosed.State.AgentCheck.State == core::setup_check_state::passed && count(log(), R"("method":"session/close")") == 1U, "passes, closing nothing it did not advertise");
+
+		const auto failed = [&](const std::string_view aScript, const core::agent_setup_failure aFailure) {
+			script(aScript);
+			const auto state = check(aScript);
+			expect(state.State.AgentCheck.State == core::setup_check_state::failed && state.State.AgentCheck.Failure == aFailure,
+				   std::string{ aScript } + ": " + std::string{ core::stable_name(state.State.AgentCheck.Failure.value_or(core::agent_setup_failure::agent_not_found)) } + " " + state.CheckDetail);
+			return state;
+		};
+		failed("signed-out", core::agent_setup_failure::not_signed_in);
+		const auto old = failed("old-version", core::agent_setup_failure::unsupported_version);
+		expect(old.CheckDetail.find("1.4.9-fixture") != std::string::npos, "a version before ACP is named");
+		failed("acp-v2", core::agent_setup_failure::unsupported_version);
+		const auto broken = failed("no-start", core::agent_setup_failure::failed_to_start);
+		expect(broken.CheckDetail.find("language server") == std::string::npos, "what it wrote to stderr is not shown");
+		expect(log().find("session/prompt") == std::string::npos, "no check sent a prompt");
+		host.shutdown();
+	}
 } // namespace
 
 auto main(int argc, char** argv) -> int
@@ -521,6 +665,7 @@ auto main(int argc, char** argv) -> int
 	test_continuation(agy);
 	test_a_follow_up_queues(agy);
 	test_session_options(agy);
+	test_setup_discovery_and_check(agy);
 	std::cout << "agent-antigravity-fixture-tests:pass\n";
 	return EXIT_SUCCESS;
 }

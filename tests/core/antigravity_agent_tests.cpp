@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <iostream>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -200,6 +201,88 @@ namespace {
 				   && !core::current_agent_session_option({ }, core::agent_session_option_kind::model),
 			   "the current value, when reported");
 	}
+
+	/// [[BPR-2426]], AC01 and AC09. Where `agy` is looked for after `PATH`.
+	void test_usual_folders()
+	{
+		using platform = core::agent_wrapper_platform;
+		expect(core::usual_antigravity_folders("/Users/a", "", platform::posix) == std::vector<std::string>{ "/Users/a/.local/bin" }, "macOS and Linux: the installer's ~/.local/bin");
+		expect(core::usual_antigravity_folders("/Users/a/", R"(C:\Users\a\AppData\Local)", platform::posix) == std::vector<std::string>{ "/Users/a/.local/bin" },
+			   "POSIX ignores LOCALAPPDATA and joins a home ending in / once");
+		expect(core::usual_antigravity_folders("relative", "", platform::posix).empty() && core::usual_antigravity_folders("~", "", platform::posix).empty(), "no folder under a home that is not absolute");
+		expect(core::usual_antigravity_folders(R"(C:\Users\a)", R"(D:\Local)", platform::windows) == std::vector<std::string>{ R"(D:\Local\agy\bin)" },
+			   "Windows: %LOCALAPPDATA%\\agy\\bin, as the official install.ps1 puts it");
+		for (const auto* const unset : { "", "Local", "~\\Local" }) {
+			expect(core::usual_antigravity_folders(R"(C:\Users\a)", unset, platform::windows) == std::vector<std::string>{ R"(C:\Users\a\AppData\Local\agy\bin)" },
+				   "an unset or relative LOCALAPPDATA falls back to %USERPROFILE%\\AppData\\Local");
+		}
+		expect(core::usual_antigravity_folders("", "", platform::windows).empty(), "neither absolute: no folder");
+		// With a minimal PATH (the system folders only), the usual folder is
+		// where agy.exe is found.
+		const auto windows = core::agent_search_candidates(core::agent_program::antigravity, R"(C:\Windows\system32;C:\Windows)",
+														   core::usual_antigravity_folders(R"(C:\Users\a)", R"(C:\Users\a\AppData\Local)", platform::windows), platform::windows);
+		expect(windows.size() == 3U && windows[2].Path == R"(C:\Users\a\AppData\Local\agy\bin\agy.exe)" && windows[2].Origin == core::agent_found_in::usual_folder,
+			   "agy.exe under LOCALAPPDATA comes after a minimal PATH");
+		const auto posix = core::agent_search_candidates(core::agent_program::antigravity, "/usr/bin:/bin", core::usual_antigravity_folders("/Users/a", "", platform::posix), platform::posix);
+		expect(posix.size() == 3U && posix[2].Path == "/Users/a/.local/bin/agy", "~/.local/bin/agy comes after launchd's PATH");
+	}
+
+	/// [[BPR-2426]]. Antigravity CLI is offered after Claude Code and Codex.
+	void test_setup_order()
+	{
+		const auto profiles = core::built_in_agent_profiles();
+		const auto policy   = core::built_in_agent_policy(core::git_host_id{ 1U }, core::built_in_agent_host_kind::github_com);
+		const auto found    = std::vector<core::agent_detection>{
+			{ .Agent = core::setup_agent::antigravity_cli, .Path = "/Users/a/.local/bin/agy", .How = core::agent_found_how::usual_folder },
+			{ .Agent = core::setup_agent::plain_text_harness, .Path = "/opt/h", .How = core::agent_found_how::saved_program },
+			{ .Agent = core::setup_agent::codex, .Path = "/usr/local/bin/codex" },
+			{ .Agent = core::setup_agent::claude_code, .Path = "/usr/local/bin/claude" },
+		};
+		const auto rows = core::agent_setup_rows(found, profiles, policy, core::codex_protocol_choice::app_server);
+		expect(rows.size() == 4U && rows[0].Agent == core::setup_agent::claude_code && rows[1].Agent == core::setup_agent::codex && rows[2].Agent == core::setup_agent::antigravity_cli
+				   && rows[3].Agent == core::setup_agent::plain_text_harness,
+			   "rows: Claude Code, Codex, Antigravity CLI, then the harness");
+		expect(rows[2].Profile == core::antigravity_acp_profile_id && rows[2].Verdict.Permitted, "its row runs profile 5, allowed on an explicit host");
+		expect(!core::choose_setup_agent(rows, std::nullopt), "several found: the reviewer picks");
+		const auto alone = core::agent_setup_rows(std::span{ found }.first(1U), profiles, policy, core::codex_protocol_choice::app_server);
+		expect(core::choose_setup_agent(alone, std::nullopt) == core::setup_agent::antigravity_cli, "found alone, it is chosen");
+		expect(core::searched_setup_agents(profiles, policy, core::codex_protocol_choice::app_server)
+				   == std::vector{ core::setup_agent::claude_code, core::setup_agent::codex, core::setup_agent::antigravity_cli },
+			   "the none-found state names all three, in order");
+		auto narrowed    = policy;
+		narrowed.Allowed = { core::claude_stream_json_profile_id };
+		expect(core::searched_setup_agents(profiles, narrowed, core::codex_protocol_choice::app_server) == std::vector{ core::setup_agent::claude_code }, "a host that forbids it does not name it");
+
+		const auto choices = core::agent_setup_choices({ .Located = found, .Profiles = profiles, .Policy = policy });
+		auto       names   = std::vector<std::string>{ };
+		for (const auto& choice : choices) {
+			names.push_back(choice.Name);
+		}
+		expect(names == std::vector<std::string>{ "Claude Code", "Codex", "Antigravity CLI" }, "the Agent step's found cards, in order");
+		expect(choices[2].Path == "/Users/a/.local/bin/agy" && choices[2].How == core::agent_found_how::usual_folder && choices[2].Verdict.Permitted, "its card says where it was found");
+		auto entries       = std::vector{ core::preset_agent_entry(core::setup_agent::antigravity_cli, core::codex_protocol_choice::app_server, { }) };
+		entries.front().Id = 1U;
+		const auto added   = core::agent_setup_choices({ .Entries = entries, .Located = found, .Profiles = profiles, .Policy = policy });
+		expect(added.size() == 3U && added[0].Entry == 1U && added[0].Agent == core::setup_agent::antigravity_cli && added[0].Path == "/Users/a/.local/bin/agy",
+			   "once added it is an entry, shown where it was found, and not offered again");
+	}
+
+	/// [[BPR-2426]]. The version its check reads, and whether it speaks ACP.
+	void test_version()
+	{
+		expect(core::antigravity_version_of("1.5.20\n") == "1.5.20" && core::antigravity_version_of("agy v1.5.20 (darwin arm64)") == "1.5.20"
+				   && core::antigravity_version_of("Antigravity CLI 1.5.20-fixture") == "1.5.20-fixture",
+			   "the first dotted number, without its v");
+		expect(!core::antigravity_version_of("") && !core::antigravity_version_of("agy version unknown") && !core::antigravity_version_of("15 v. 2") && !core::antigravity_version_of("1."),
+			   "no dotted number: no version");
+		expect(!core::antigravity_version_of("1." + std::string(80U, '1')), "an over-long word is not a version");
+		for (const auto* const supported : { "1.5.0", "1.5.20", "1.5.20-fixture", "1.10", "2.0.0", "1.6" }) {
+			expect(core::antigravity_version_supported(supported), std::string{ "supported: " } + supported);
+		}
+		for (const auto* const unsupported : { "1.4.99", "1.4", "0.9.9", "1.4.9-fixture", "", "v1.5.0", "abc" }) {
+			expect(!core::antigravity_version_supported(unsupported), std::string{ "not supported: " } + unsupported);
+		}
+	}
 } // namespace
 
 auto main() -> int
@@ -210,6 +293,9 @@ auto main() -> int
 	test_entries();
 	test_deferred_settings_never_apply();
 	test_session_options();
+	test_usual_folders();
+	test_setup_order();
+	test_version();
 	std::cout << "antigravity-agent-tests:pass\n";
 	return EXIT_SUCCESS;
 }

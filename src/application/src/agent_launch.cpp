@@ -4809,7 +4809,7 @@ namespace bpr::application {
 		if (Failed) {
 			return std::unexpected(agent_protocol_failure::malformed_frame);
 		}
-		if (Protocol == core::agent_protocol::antigravity_acp && Purpose == agent_launch_purpose::conversation) {
+		if (Protocol == core::agent_protocol::antigravity_acp && (Purpose == agent_launch_purpose::conversation || Purpose == agent_launch_purpose::session_check)) {
 			return push_acp(aBytes);
 		}
 		if (Purpose == agent_launch_purpose::model_catalog) {
@@ -5086,7 +5086,9 @@ namespace bpr::application {
 	// connection, by phase: 0 `initialize` was sent; 1 the session operation
 	// (`session/new`, `session/resume` or `session/load`); 2 a
 	// `session/set_config_option`; 3 the prompt; 4 the prompt settled, and the
-	// connection may take another turn.
+	// connection may take another turn. [[BPR-2426]]: a session check goes
+	// from 1 to 5, its `session/close`, when the agent advertised one, and
+	// settles at 4 without a prompt.
 	void agent_protocol_decoder::plan_acp_turn(agent_acp_turn aTurn) { AcpTurn = std::move(aTurn); }
 
 	auto agent_protocol_decoder::acp_fail(const agent_protocol_failure aFailure, std::string aWhy) -> std::unexpected<agent_protocol_failure>
@@ -5369,7 +5371,7 @@ namespace bpr::application {
 			return std::unexpected(agent_protocol_failure::malformed_frame);
 		}
 		const auto  expected = Phase == 0U ? std::string{ acp_initialize_id } : Phase == 1U ? std::string{ acp_session_id }
-			: Phase == 2U                                                                   ? std::to_string(AcpRequest)
+			: Phase == 2U || Phase == 5U                                                    ? std::to_string(AcpRequest)
 			: Phase == 3U                                                                   ? std::to_string(NativeTurn)
 																							: std::string{ };
 		const auto* error    = object_member(*parsed, "error");
@@ -5386,13 +5388,15 @@ namespace bpr::application {
 			}
 			const auto* version = member(*result, "protocolVersion");
 			if (version == nullptr || version->Kind != json_kind::number_value || version->Text != "1") {
-				return acp_fail(agent_protocol_failure::remote_failed, "This Antigravity CLI speaks another version of ACP than 1, the one BetterPullReview speaks.");
+				// [[BPR-2426]]. Said as a version this build does not support.
+				return acp_fail(agent_protocol_failure::unsupported_version, "This Antigravity CLI speaks another version of ACP than 1, the one BetterPullReview speaks.");
 			}
 			const auto* capabilities = object_member(*result, "agentCapabilities");
 			const auto* load         = capabilities == nullptr ? nullptr : member(*capabilities, "loadSession");
 			const auto* session      = capabilities == nullptr ? nullptr : object_member(*capabilities, "sessionCapabilities");
 			AcpCanLoad               = load != nullptr && load->Kind == json_kind::boolean_value && load->Boolean;
 			AcpCanResume             = session != nullptr && object_member(*session, "resume") != nullptr;
+			AcpCanClose              = session != nullptr && object_member(*session, "close") != nullptr;
 			const auto* agent        = object_member(*result, "agentInfo");
 			if (const auto* reported = agent == nullptr ? nullptr : string_member(*agent, "version"); reported != nullptr && !reported->empty() && reported->size() <= 64U) {
 				auto fact        = core::agent_reported_facts{ .Basis = "antigravity_acp.initialize.result.agentInfo.version" };
@@ -5439,6 +5443,19 @@ namespace bpr::application {
 			if (*options) {
 				AcpOptions = std::move(**options);
 			}
+			// [[BPR-2426]]. A session check keeps what the session offers,
+			// closes the session when it can, and sends no prompt.
+			if (Purpose == agent_launch_purpose::session_check) {
+				events.push_back({ .Kind = agent_protocol_event_kind::model_catalog, .Text = std::string{ aFrame.substr(result->Begin, result->End - result->Begin) } });
+				if (!AcpCanClose) {
+					Phase = 4U;
+					return events;
+				}
+				AcpRequest = AcpNextRequest++;
+				events.push_back({ .Kind = agent_protocol_event_kind::protocol_write, .Text = acp_request(std::to_string(AcpRequest), "session/close", "{\"sessionId\":\"" + json_escape(RemoteThread) + "\"}") });
+				Phase = 5U;
+				return events;
+			}
 			auto fact         = core::agent_reported_facts{ .Basis = "antigravity_acp.session.sessionId" };
 			fact.RemoteThread = RemoteThread;
 			if (auto appended = core::append_runtime_report(Metadata, fact)) {
@@ -5449,6 +5466,15 @@ namespace bpr::application {
 			if (const auto continued = continue_acp_options(events); !continued) {
 				return std::unexpected(continued.error());
 			}
+			return events;
+		}
+		// [[BPR-2426]]. The check's session closed, or could not be: either
+		// way the check has its answer, and its process is ended.
+		if (Phase == 5U) {
+			if (error != nullptr) {
+				note_read_past(Helpers, "acp:session/close:error");
+			}
+			Phase = 4U;
 			return events;
 		}
 		if (Phase == 2U) {
@@ -5632,6 +5658,7 @@ namespace bpr::application {
 		case agent_protocol_failure::helpers_unfinished:            return "helpers_unfinished";
 		case agent_protocol_failure::usage_limit:                   return "usage_limit";
 		case agent_protocol_failure::option_unavailable:            return "option_unavailable";
+		case agent_protocol_failure::unsupported_version:           return "unsupported_version";
 		}
 		return "unknown";
 	}
@@ -5745,6 +5772,68 @@ namespace bpr::application {
 		request.Input       = frame_agent_input(core::agent_protocol::codex_app_server, { });
 		request.Profile     = aProfile.Id;
 		return request;
+	}
+
+	auto build_antigravity_session_check_launch(const core::agent_profile& aProfile, std::string aProgram, std::vector<std::string> aFixed, const environment_reader& aParent)
+		-> agent_launch_request
+	{
+		auto request       = agent_launch_request{ };
+		request.Protocol   = core::agent_protocol::antigravity_acp;
+		request.Purpose    = agent_launch_purpose::session_check;
+		request.Session    = core::agent_session_id{ 1U };
+		request.Executable = std::move(aProgram);
+		request.Arguments  = std::move(aFixed);
+		request.Arguments.emplace_back("acp");
+		// Not a review: no workspace, no context, an empty folder of its own,
+		// made and removed by the launcher.
+		request.WritingOnly = true;
+		request.Path        = core::agent_run_path::agent_check;
+		request.Environment = materialize_agent_environment(aProfile, aParent);
+		request.Input       = frame_agent_input(core::agent_protocol::antigravity_acp, { });
+		request.Profile     = aProfile.Id;
+		return request;
+	}
+
+	auto decode_antigravity_session_catalog(const agent_run_result& aResult) -> agent_harness_catalog
+	{
+		auto catalog = agent_harness_catalog{ };
+		if (aResult.Outcome != agent_run_outcome::success || !aResult.ModelCatalog) {
+			return catalog;
+		}
+		const auto parsed = bounded_json_parser{ *aResult.ModelCatalog }.parse();
+		if (!parsed || parsed->Kind != json_kind::object_value) {
+			return catalog;
+		}
+		const auto options = acp_config_options(*parsed);
+		if (!options || !*options) {
+			return catalog;
+		}
+		const auto& listed = **options;
+		const auto  option = [&listed](const core::agent_session_option_kind aKind) -> const core::agent_session_option* {
+			const auto found = std::ranges::find(listed, aKind, &core::agent_session_option::Kind);
+			return found == listed.end() ? nullptr : &*found;
+		};
+		if (const auto* const levels = option(core::agent_session_option_kind::thinking_level); levels != nullptr) {
+			for (const auto& level : levels->Values) {
+				if (core::valid_agent_effort(core::agent_program::antigravity, level.Value) && catalog.Efforts.size() < maximum_catalog_efforts && !std::ranges::contains(catalog.Efforts, level.Value)) {
+					catalog.Efforts.push_back(level.Value);
+				}
+			}
+		}
+		if (const auto* const models = option(core::agent_session_option_kind::model); models != nullptr) {
+			for (const auto& model : models->Values) {
+				if (catalog.Models.size() >= maximum_catalog_models || !core::valid_claude_model(model.Value) || std::ranges::contains(catalog.Models, model.Value, &agent_model_option::Model)) {
+					continue;
+				}
+				auto offered      = agent_model_option{ .Model = model.Value, .DisplayName = model.Name.empty() || model.Name.size() > 80U ? model.Value : model.Name };
+				offered.IsDefault = model.Value == models->Current;
+				if (offered.IsDefault) {
+					offered.Efforts = catalog.Efforts;
+				}
+				catalog.Models.push_back(std::move(offered));
+			}
+		}
+		return catalog;
 	}
 
 	namespace {

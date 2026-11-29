@@ -230,13 +230,25 @@ namespace {
 		expect(test.text().contains(QStringLiteral("No agent found on this computer")) && test.text().contains(QStringLiteral("Claude Code and Codex")), "it says none was found and what it looked for");
 		test.button(QStringLiteral("agentSetupInstallClaude"))->click();
 		test.button(QStringLiteral("agentSetupInstallCodex"))->click();
+		// RFC-BPR-0131 ([[BPR-2426]]). Antigravity CLI is looked for and
+		// offered after them, its Install opening Google's instructions.
+		const auto installs = test.View.findChildren<QPushButton*>();
+		const auto at       = [&installs](const QString& aName) { return std::ranges::find_if(installs, [&aName](const QPushButton* aButton) { return aButton->objectName() == aName; }) - installs.begin(); };
+		expect(at(QStringLiteral("agentSetupInstallClaude")) < at(QStringLiteral("agentSetupInstallCodex")) && at(QStringLiteral("agentSetupInstallCodex")) < at(QStringLiteral("agentSetupInstallAntigravity"))
+				   && test.button(QStringLiteral("agentSetupInstallAntigravity"))->text() == QStringLiteral("Install Antigravity CLI"),
+			   "Install Antigravity CLI follows Install Claude Code and Install Codex");
+		test.button(QStringLiteral("agentSetupInstallAntigravity"))->click();
 		// Owner amendment 2026-10-23: Custom agent… in setup describes a
 		// wrapper of the reviewer's own and adds it.
 		test.View.set_entry_editor([](const core::agent_entry&, QWidget*) -> std::optional<core::agent_entry> {
 			return core::agent_entry{ .Name = "Work Codex", .Protocol = core::agent_protocol::codex_jsonl_exec, .Program = "/opt/work/bin/wrapper", .Arguments = { "--codex" } };
 		});
 		test.button(QStringLiteral("agentSetupCustomAgent"))->click();
-		expect(test.Intents == std::vector<std::string>{ "find-agents", "install:claude_code", "install:codex", "custom:Work Codex:/opt/work/bin/wrapper:--codex" }, "Install and Custom agent… are intents");
+		expect(test.Intents == std::vector<std::string>{ "find-agents", "install:claude_code", "install:codex", "install:antigravity_cli", "custom:Work Codex:/opt/work/bin/wrapper:--codex" },
+			   "Install and Custom agent… are intents");
+		test.Setup.Searched = { core::setup_agent::claude_code, core::setup_agent::codex, core::setup_agent::antigravity_cli };
+		test.show();
+		expect(test.text().contains(QStringLiteral("Looked for Claude Code, Codex and Antigravity CLI on PATH")), "the three it looked for, named in order");
 		render(test.View, QStringLiteral("none"));
 	}
 

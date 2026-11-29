@@ -719,9 +719,13 @@ namespace bpr::adapters::agent::detail {
 						}
 					} else if (message.Kind == application::agent_protocol_event_kind::model_catalog) {
 						// Owner look v006: a catalog run ends once its list is in.
+						// [[BPR-2426]]. An ACP session check still writes its
+						// `session/close`, and ends when that settles.
 						Result.ModelCatalog = message.Text;
-						Transport.close_input();
-						InputClosed = true;
+						if (!IsAcp) {
+							Transport.close_input();
+							InputClosed = true;
+						}
 					} else {
 						process_control(message);
 						if (has_cause()) {

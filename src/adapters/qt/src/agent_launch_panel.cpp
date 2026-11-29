@@ -92,6 +92,7 @@ namespace bpr::qt {
 			case failure::helpers_unfinished:            return QStringLiteral("It stopped before the helpers it started finished.");
 			case failure::usage_limit:                   return QStringLiteral("Its account has reached its usage limit.");
 			case failure::option_unavailable:            return QStringLiteral("The model or thinking level chosen isn't one it offers now, so nothing was sent.");
+			case failure::unsupported_version:           return QStringLiteral("It speaks a protocol version this app doesn't. Update it, then resend.");
 			}
 			return QStringLiteral("Its output couldn't be read.");
 		}

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -95,7 +96,8 @@ namespace {
 		auto version = decoder();
 		auto later   = version.push(R"({"jsonrpc":"2.0","id":0,"result":{"protocolVersion":2}})"
 									"\n");
-		expect(!later && later.error() == application::agent_protocol_failure::remote_failed && version.refusal_reason().find("version of ACP") != std::string::npos, "another ACP version is refused, said");
+		expect(!later && later.error() == application::agent_protocol_failure::unsupported_version && version.refusal_reason().find("version of ACP") != std::string::npos,
+			   "another ACP version is refused as an unsupported version, said ([[BPR-2426]])");
 	}
 
 	void test_reopening()
@@ -163,6 +165,70 @@ namespace {
 									"\n");
 		expect(settled && stopped.acp_cancel_settled() && stopped.turn_complete() && !stopped.answered(), "the prompt settles as cancelled, cooperatively");
 	}
+
+	/// [[BPR-2426]], AC01. Check's session: `initialize`, `session/new`,
+	/// `session/close` when advertised, and never a prompt; the options it
+	/// reports are its catalog.
+	void test_session_check()
+	{
+		const auto check = [] {
+			auto decoded = application::agent_protocol_decoder{ core::agent_protocol::antigravity_acp, true, application::agent_launch_purpose::session_check };
+			decoded.plan_acp_turn({ .WorkingDirectory = "/tmp/bpr-writing-1" });
+			return decoded;
+		};
+		constexpr auto closing = std::string_view{ R"({"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"resume":{},"close":{}}},"agentInfo":{"version":"1.5.20"}}})"
+												   "\n" };
+		auto           decoded = check();
+		auto           first   = decoded.push(closing);
+		expect(first && writes(*first).size() == 1U && writes(*first).front().find(R"("method":"session/new","params":{"cwd":"/tmp/bpr-writing-1","mcpServers":[]})") != std::string::npos,
+			   "a check opens a new session in its own empty folder, naming no MCP server");
+		auto offered = decoded.push(R"({"jsonrpc":"2.0","id":1,"result":{"sessionId":"s-7","configOptions":[{"id":"model","category":"model","currentValue":"gemini-pro","options":[{"value":"gemini-pro","name":"Gemini Pro"},{"value":"gemini-flash","name":"Gemini Flash"}]},{"id":"thought_level","category":"thought_level","currentValue":"high","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}]}})"
+									"\n");
+		expect(offered && offered->size() == 2U && offered->front().Kind == agent_protocol_event_kind::model_catalog && offered->front().Text.find("configOptions") != std::string::npos,
+			   "the session's options are the catalog, and no handle is kept");
+		const auto closed = writes(*offered);
+		expect(closed.size() == 1U && closed.front().find(R"("method":"session/close","params":{"sessionId":"s-7"})") != std::string::npos && closed.front().find("session/prompt") == std::string::npos,
+			   "then the session is closed; no prompt is written");
+		expect(!decoded.turn_complete(), "the check waits for the close to answer");
+		const auto id     = closed.front().substr(closed.front().find("\"id\":") + 5U, closed.front().find(",\"method\"") - closed.front().find("\"id\":") - 5U);
+		auto       answer = decoded.push(R"({"jsonrpc":"2.0","id":)" + id + R"(,"result":{}})" + "\n");
+		expect(answer && answer->empty() && decoded.turn_complete(), "and settles once it has");
+
+		auto open = check();
+		static_cast<void>(open.push(R"({"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{}}}})"
+									"\n"));
+		auto kept = open.push(R"({"jsonrpc":"2.0","id":1,"result":{"sessionId":"s-8"}})"
+							  "\n");
+		expect(kept && writes(*kept).empty() && open.turn_complete(), "an agent that cannot close a session is left to the process's end, and nothing else is written");
+
+		auto refused = check();
+		static_cast<void>(refused.push(closing));
+		auto signedOut = refused.push(R"({"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"Authentication required"}})"
+									  "\n");
+		expect(!signedOut && signedOut.error() == application::agent_protocol_failure::not_signed_in, "a signed-out check is a sign-in failure");
+		auto other = check();
+		static_cast<void>(other.push(closing));
+		auto failing = other.push(R"({"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"Internal error"}})"
+								  "\n");
+		expect(!failing && failing.error() == application::agent_protocol_failure::remote_failed, "any other refusal is a protocol error");
+
+		// What the catalog holds.
+		auto run         = application::agent_run_result{ .Outcome = application::agent_run_outcome::success };
+		run.ModelCatalog = offered->front().Text;
+		const auto said  = application::decode_antigravity_session_catalog(run);
+		expect(said.Models.size() == 2U && said.Models[0].Model == "gemini-pro" && said.Models[0].DisplayName == "Gemini Pro" && said.Models[0].IsDefault
+				   && said.Models[0].Efforts == std::vector<std::string>{ "low", "high" } && !said.Models[1].IsDefault && said.Models[1].Efforts.empty(),
+			   "each model by value and name; the current one is the default and carries the levels its session offers");
+		expect(said.Efforts == std::vector<std::string>{ "low", "high" }, "and those levels are the catalog's");
+		run.Outcome = application::agent_run_outcome::protocol_failure;
+		expect(application::decode_antigravity_session_catalog(run) == application::agent_harness_catalog{ }, "a check that failed offers nothing");
+		const auto profiles = core::built_in_agent_profiles();
+		const auto launch   = application::build_antigravity_session_check_launch(*std::ranges::find(profiles, core::antigravity_acp_profile_id, &core::agent_profile::Id), "/opt/agy", { "--flag" }, [](const std::string&) { return std::optional<std::string>{ }; });
+		expect(launch.Protocol == core::agent_protocol::antigravity_acp && launch.Purpose == application::agent_launch_purpose::session_check && launch.WritingOnly
+				   && launch.Arguments == std::vector<std::string>{ "--flag", "acp" } && launch.Input.find(R"("method":"initialize")") != std::string::npos
+				   && launch.Input.find(R"("terminal":false)") != std::string::npos && launch.DeferredContext.empty(),
+			   "the launch: agy acp after its fixed arguments, offering no filesystem or terminal, with no context");
+	}
 } // namespace
 
 auto main() -> int
@@ -171,6 +237,7 @@ auto main() -> int
 	test_settling_and_staleness();
 	test_reopening();
 	test_sign_in_and_stop();
+	test_session_check();
 	std::cout << "antigravity-acp-decoder-tests:pass\n";
 	return EXIT_SUCCESS;
 }

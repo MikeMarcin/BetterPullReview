@@ -35,6 +35,9 @@ namespace bpr::application {
 		instructions_probe,
 		/// A custom Claude agent's one short stream JSON turn.
 		protocol_probe,
+		/// RFC-BPR-0131 ([[BPR-2426]]). Antigravity CLI's version command and
+		/// its bounded ACP `initialize` and `session/new`; no prompt.
+		acp_session,
 	};
 
 	/// \brief What the presentation is given, as values.
@@ -159,6 +162,11 @@ namespace bpr::application {
 		/// Optional process admission for review-free catalog probes. Applies
 		/// the host's configured executable boundary on the check lane.
 		std::function<std::optional<std::string>(const std::string&)> AdmitCatalogProgram;
+		/// RFC-BPR-0131 ([[BPR-2426]]). Optional admission for every program
+		/// Antigravity CLI's Check and catalog probe start (its version
+		/// command and `agy acp`): the program to run, or none, and nothing
+		/// starts. A tests-on build admits only its fixture `agy`.
+		std::function<std::optional<std::string>(const std::string&)> AdmitAntigravityProgram;
 	};
 
 	/// \brief [[BPR-1749]], RFC-BPR-0092 M2. The host half of agent
@@ -171,7 +179,12 @@ namespace bpr::application {
 	/// (Q3 A) runs the chosen agent's own status command and `--version` on
 	/// the check lane through the host's own process port, each bounded by
 	/// `agent_status_timeout_milliseconds`, with no review context; Stop
-	/// cancels it. The plain-text harness has no status command: its check
+	/// cancels it. RFC-BPR-0131 ([[BPR-2426]]): Antigravity CLI is found at
+	/// its saved program, else on `PATH`, else in its installer's folder, and
+	/// its check runs `agy --version` and a bounded ACP `initialize` and
+	/// `session/new` (closed when advertised) in an empty folder of its own,
+	/// all within that one bound and never a prompt; the session's options
+	/// are its catalog. The plain-text harness has no status command: its check
 	/// passes when its program can be run. The core decides rows, the choice
 	/// and the step; this host never rewrites a verdict.
 	///

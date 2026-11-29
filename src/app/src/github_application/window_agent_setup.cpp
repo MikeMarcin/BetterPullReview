@@ -95,6 +95,19 @@ namespace bpr::app {
 		};
 	}
 
+	#if defined(Q_OS_WIN)
+	namespace {
+		/// RFC-BPR-0131 ([[BPR-2426]]). An absolute directory the session
+		/// names, in native separators, or empty. Discovery only: nothing
+		/// here builds a child's environment.
+		[[nodiscard]] auto environment_directory(const char* aName) -> QString
+		{
+			const auto value = qEnvironmentVariable(aName);
+			return QDir::isAbsolutePath(value) ? QDir::toNativeSeparators(QDir::cleanPath(value)) : QString{ };
+		}
+	}
+	#endif
+
 	/// [[BPR-1748]], RFC-BPR-0092 Q5 (owner, 2026-10-22). Finds the
 	/// `codex` a Codex launch with no saved program runs, exactly as
 	/// `locate_claude` finds `claude`: this application's own `PATH` and
@@ -105,11 +118,12 @@ namespace bpr::app {
 		// A fixture course finds only what it put on its own search PATH,
 		// never the developer's own `codex`; an attended look is a person's
 		// session and finds theirs ([[BPR-1755]]).
-		if (!AttendedAgentSearch && (CodexSearch || ClaudeSearch || Fixture)) {
-			return [codex = CodexSearch, claude = ClaudeSearch](const core::agent_program aProgram) -> std::optional<core::agent_search_candidate> {
-				const auto& search = aProgram == core::agent_program::codex ? codex : claude;
-				// [[BPR-2422]]. A fixture course has no Antigravity search yet.
-				if (!search || aProgram == core::agent_program::antigravity) {
+		if (!AttendedAgentSearch && (CodexSearch || ClaudeSearch || AntigravitySearch || Fixture)) {
+			return [codex = CodexSearch, claude = ClaudeSearch, antigravity = AntigravitySearch](const core::agent_program aProgram) -> std::optional<core::agent_search_candidate> {
+				// [[BPR-2426]]. A course finds `agy` only on its own search.
+				const auto& search = aProgram == core::agent_program::codex ? codex : aProgram == core::agent_program::antigravity ? antigravity
+																																   : claude;
+				if (!search) {
 					return std::nullopt;
 				}
 				return adapters::agent::locate_agent_program(aProgram, search->PathVariable, std::span<const std::string>{ search->UsualFolders });
@@ -119,7 +133,14 @@ namespace bpr::app {
 		return [](const core::agent_program aProgram) {
 			const auto path = qEnvironmentVariable(std::string{ core::agent_search_path_variable() }.c_str()).toStdString();
 			const auto home = QDir::toNativeSeparators(QDir::homePath()).toStdString();
-			return adapters::agent::locate_agent_program(aProgram, path, std::string_view{ home });
+			// RFC-BPR-0131 ([[BPR-2426]]). Antigravity's Windows installer puts
+			// `agy.exe` under %LOCALAPPDATA%; elsewhere it is not read.
+	#if defined(Q_OS_WIN)
+			const auto local = environment_directory("LOCALAPPDATA").toStdString();
+	#else
+			const auto local = std::string{ };
+	#endif
+			return adapters::agent::locate_agent_program(aProgram, path, std::string_view{ home }, std::string_view{ local });
 		};
 	}
 
@@ -143,7 +164,7 @@ namespace bpr::app {
 				folders.push_back(executable->parent_path());
 			}
 		}
-		for (const auto& search : { ClaudeSearch, CodexSearch }) {
+		for (const auto& search : { ClaudeSearch, CodexSearch, AntigravitySearch }) {
 			if (!search) {
 				continue;
 			}
@@ -967,7 +988,7 @@ namespace bpr::app {
 			for (const auto& profile : HostOfferedProfiles) {
 				// [[BPR-2422]]. Antigravity's built-in profile names `agy`: it is
 				// offered where a fixture `agy` stands for it ([[BPR-2423]]);
-				// setup offers the real one (BPR-2426).
+				// setup offers the real one as an added agent ([[BPR-2426]]).
 				if (!core::is_agent_entry_profile(profile.Id) && (profile.Id != core::antigravity_acp_profile_id || standIn)) {
 					offered.push_back(profile);
 				}
@@ -2128,7 +2149,10 @@ namespace bpr::app {
 					if (Profile->WindowBrowser == nullptr) {
 						return;
 					}
-					const auto* const address = aAgent == core::setup_agent::codex ? "https://github.com/openai/codex" : "https://docs.anthropic.com/en/docs/claude-code/setup";
+					// RFC-BPR-0131 ([[BPR-2426]]). Google's own install guide.
+					const auto* const address = aAgent == core::setup_agent::codex ? "https://github.com/openai/codex"
+						: aAgent == core::setup_agent::antigravity_cli             ? "https://antigravity.google/docs/getting-started?tab=cli"
+																				   : "https://docs.anthropic.com/en/docs/claude-code/setup";
 					try {
 						static_cast<void>(Profile->WindowBrowser->open(address));
 					} catch (...) { }
@@ -2458,10 +2482,12 @@ namespace bpr::app {
 			case core::agent_program::codex:       {
 				settings.Efforts = core::known_agent_efforts(*core::entry_settings_program(entry.Protocol));
 				if (catalog == nullptr) {
-					settings.Listing = entry.Protocol == core::agent_protocol::antigravity_acp ? qt::agent_model_listing::not_offered
-						: setup.CatalogFailures.contains(entry.Id) && !std::ranges::contains(setup.Cataloguing, entry.Id)
-						? qt::agent_model_listing::failed
-						: qt::agent_model_listing::asking;
+					// [[BPR-2426]]. Antigravity's session is asked when its
+					// picker opens (`not_offered` asks), or by Check.
+					const auto asking = std::ranges::contains(setup.Cataloguing, entry.Id);
+					settings.Listing  = setup.CatalogFailures.contains(entry.Id) && !asking  ? qt::agent_model_listing::failed
+						: entry.Protocol == core::agent_protocol::antigravity_acp && !asking ? qt::agent_model_listing::not_offered
+																							 : qt::agent_model_listing::asking;
 					break;
 				}
 				settings.Listing = qt::agent_model_listing::ready;

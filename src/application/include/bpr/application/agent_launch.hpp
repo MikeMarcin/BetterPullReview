@@ -409,6 +409,11 @@ namespace bpr::application {
 	enum class agent_launch_purpose : std::uint8_t {
 		conversation,
 		model_catalog,
+		/// RFC-BPR-0131 ([[BPR-2426]]). An Antigravity ACP session check:
+		/// `initialize`, `session/new`, then `session/close` when the agent
+		/// advertises it, and nothing else; never a prompt. The session's
+		/// options are the run's `ModelCatalog`.
+		session_check,
 	};
 
 	class agent_native_connection_port;
@@ -841,17 +846,21 @@ namespace bpr::application {
 		/// level a model change invalidated, say): named in the result's
 		/// `RefusalReason`, and the prompt was never sent.
 		option_unavailable,
+		/// RFC-BPR-0131 ([[BPR-2426]]). The agent speaks a protocol version
+		/// this build does not (Antigravity's `initialize` answered another ACP
+		/// version than 1). Said as an unsupported version, not as a failure.
+		unsupported_version,
 	};
 
 	/// \brief The number of declared protocol failures.
 	///
 	/// \details Exists so a sweep over the causes can be exhaustive rather than
 	/// a sample: a new failure that nothing distinguishes fails the count.
-	inline constexpr std::size_t agent_protocol_failure_count = 19U;
+	inline constexpr std::size_t agent_protocol_failure_count = 20U;
 
 	static_assert(
 		static_cast<std::size_t>(
-			agent_protocol_failure::option_unavailable)
+			agent_protocol_failure::unsupported_version)
 				+ 1U
 			== agent_protocol_failure_count,
 		"agent_protocol_failure_count must cover every declared failure");
@@ -1328,17 +1337,19 @@ namespace bpr::application {
 		std::vector<std::string>                AcpSet;
 		std::vector<std::string>                AcpOpen;
 		std::string                             Refusal;
-		std::size_t                             AcpReplayBytes   = 0U;
-		std::uint64_t                           AcpNextRequest   = std::uint64_t{ 1U } << 40U;
-		std::uint64_t                           AcpRequest       = 0U;
-		std::uint32_t                           AcpMessageItem   = 0U;
-		bool                                    AcpCanResume     = false;
-		bool                                    AcpCanLoad       = false;
-		bool                                    AcpLoading       = false;
-		bool                                    AcpThinking      = false;
-		bool                                    AcpCancelling    = false;
-		bool                                    AcpCancelSettled = false;
-		bool                                    AcpPromptWritten = false;
+		std::size_t                             AcpReplayBytes = 0U;
+		std::uint64_t                           AcpNextRequest = std::uint64_t{ 1U } << 40U;
+		std::uint64_t                           AcpRequest     = 0U;
+		std::uint32_t                           AcpMessageItem = 0U;
+		bool                                    AcpCanResume   = false;
+		bool                                    AcpCanLoad     = false;
+		/// [[BPR-2426]]. `initialize` advertised `session/close`.
+		bool AcpCanClose      = false;
+		bool AcpLoading       = false;
+		bool AcpThinking      = false;
+		bool AcpCancelling    = false;
+		bool AcpCancelSettled = false;
+		bool AcpPromptWritten = false;
 	};
 
 	/// \brief Every terminal condition the host exposes distinctly.
@@ -1822,6 +1833,21 @@ namespace bpr::application {
 	/// name, display name, efforts and default, bounded; none when the run
 	/// did not answer.
 	[[nodiscard]] auto decode_agent_model_catalog(const agent_run_result& aResult) -> std::vector<agent_model_option>;
+	/// \brief RFC-BPR-0131 ([[BPR-2426]]). Antigravity CLI's Check and
+	/// catalog probe of `aProgram`, after `aFixed`: `acp`, then `initialize`,
+	/// `session/new` and, when advertised, `session/close`. No prompt, no
+	/// workspace and no context: an empty folder of its own, the profile's
+	/// environment allowlist.
+	[[nodiscard]] auto build_antigravity_session_check_launch(const core::agent_profile& aProfile, std::string aProgram, std::vector<std::string> aFixed,
+															  const environment_reader& aParent) -> agent_launch_request;
+	/// \brief [[BPR-2426]]. What an Antigravity session check's session
+	/// offered: each value of its model option, by value and name, the
+	/// current one the default, carrying the levels its thinking-level option
+	/// offers (for the current model only: the levels of another are known
+	/// once it is chosen), and those levels as the catalog's own. A model or
+	/// level `valid_claude_model` or `valid_agent_effort` would not take is
+	/// left out. None when the run did not succeed or reported no options.
+	[[nodiscard]] auto decode_antigravity_session_catalog(const agent_run_result& aResult) -> agent_harness_catalog;
 	/// \brief Claude Code's `--help` run of `aProgram`, after `aFixed`.
 	[[nodiscard]] auto build_agent_help_launch(const core::agent_profile& aProfile, std::string aProgram, std::vector<std::string> aFixed, const environment_reader& aParent)
 		-> agent_launch_request;

@@ -706,6 +706,7 @@ namespace {
 				 failure::helpers_unfinished,
 				 failure::usage_limit,
 				 failure::option_unavailable,
+				 failure::unsupported_version,
 			 }) {
 			values.push_back(static_cast<std::uint8_t>(existing));
 		}

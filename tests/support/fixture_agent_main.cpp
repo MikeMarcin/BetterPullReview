@@ -1091,9 +1091,14 @@ namespace {
 	// update of a kind nobody declared and an `fs/read_text_file` request;
 	// `FIXTURE_FLOOD` writes more answer than a turn may hold;
 	// `FIXTURE_MAX_TOKENS` and `FIXTURE_REFUSAL` end with those stop
-	// reasons. By its environment, `BPR_FIXTURE_AGENT_ACP`: `signed-out`
-	// (session/new answers -32000 Authentication required, as 1.5.20 did),
-	// `load-only` (no resume advertised), `no-reopen` (neither).
+	// reasons. By its environment, `BPR_FIXTURE_AGENT_ACP`, or ([[BPR-2426]])
+	// by an `acp-script` file beside a course's copy, which a setup Check
+	// reaches though its environment carries only allowlisted names:
+	// `signed-out` (session/new answers -32000 Authentication required, as
+	// 1.5.20 did), `load-only` (no resume advertised), `no-reopen` (neither),
+	// `no-close` (no session/close advertised), `acp-v2` (initialize answers
+	// protocol version 2), `old-version` (`--version` says 1.4.9, before ACP)
+	// and `no-start` (`agy acp` exits at once, writing only to stderr).
 	//
 	// A course that copies the fixture into a folder of its own may stand
 	// beside it an `acp-sessions` folder, where sessions outlive the process
@@ -1141,7 +1146,18 @@ namespace {
 			return !aPath.empty() && std::filesystem::exists(aPath, error);
 		}
 
-		auto scripted(const std::string_view aWord) -> bool { return holds(environment("BPR_FIXTURE_AGENT_ACP"), aWord); }
+		auto scripted(const std::string_view aWord) -> bool
+		{
+			if (holds(environment("BPR_FIXTURE_AGENT_ACP"), aWord)) {
+				return true;
+			}
+			const auto file = beside("acp-script");
+			if (!present(file)) {
+				return false;
+			}
+			auto in = std::ifstream{ file };
+			return holds(std::string{ std::istreambuf_iterator<char>{ in }, std::istreambuf_iterator<char>{ } }, aWord);
+		}
 
 		/// Every line read, appended to `acp-received.log` when the course asked.
 		auto received(std::optional<std::string> aLine) -> std::optional<std::string>
@@ -1365,6 +1381,10 @@ namespace {
 
 		auto serve(const char* aSelf) -> int
 		{
+			if (scripted("no-start")) {
+				std::cerr << "agy: fixture could not start its language server\n";
+				return 3;
+			}
 			start_language_server(aSelf);
 			auto input    = input_lines{ };
 			auto sessions = std::vector<session>{ };
@@ -1387,8 +1407,9 @@ namespace {
 				if (method == "initialize") {
 					const auto reopen = scripted("no-reopen") ? std::string{ R"("loadSession":false,"sessionCapabilities":{})" }
 						: scripted("load-only")               ? std::string{ R"("loadSession":true,"sessionCapabilities":{"close":{}})" }
+						: scripted("no-close")                ? std::string{ R"("loadSession":true,"sessionCapabilities":{"resume":{}})" }
 															  : std::string{ R"("loadSession":true,"sessionCapabilities":{"resume":{},"close":{}})" };
-					reply(id, R"({"protocolVersion":1,"agentCapabilities":{)" + reopen + R"(,"promptCapabilities":{"image":false,"audio":false,"embeddedContext":true}},"agentInfo":{"name":"antigravity","title":"Fixture agent","version":"1.5.20-fixture"},"authMethods":[]})");
+					reply(id, R"({"protocolVersion":)" + std::string{ scripted("acp-v2") ? "2" : "1" } + R"(,"agentCapabilities":{)" + reopen + R"(,"promptCapabilities":{"image":false,"audio":false,"embeddedContext":true}},"agentInfo":{"name":"antigravity","title":"Fixture agent","version":"1.5.20-fixture"},"authMethods":[]})");
 				} else if (method == "session/new") {
 					if (scripted("signed-out")) {
 						fail(id, -32000, "Authentication required");
@@ -1469,7 +1490,7 @@ auto main(int argc, char** argv) -> int
 	// [[BPR-2423]]. As `agy`, Antigravity CLI: its version, and ACP.
 	if (name == "agy") {
 		if (has("--version")) {
-			std::cout << "1.5.20-fixture\n";
+			std::cout << (acp::scripted("old-version") ? "1.4.9-fixture\n" : "1.5.20-fixture\n");
 			return EXIT_SUCCESS;
 		}
 		if (has("language-server")) {

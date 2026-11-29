@@ -238,7 +238,8 @@ namespace bpr::core {
 	/// is what the step shows. An entry with a program of its own shows that
 	/// program; a popular agent's entry shows where `Located` found its
 	/// program, or none. After the entries come the popular agents in
-	/// `Located` that have no entry yet (picking one adds it), then a saved
+	/// `Located` that have no entry yet (picking one adds it), Claude Code,
+	/// Codex then Antigravity CLI ([[BPR-2426]]), then a saved
 	/// plain-text harness in `Found` that no entry runs. Each card carries the
 	/// verdict for its protocol's built-in profile; one with no such profile is
 	/// refused as unknown. The chosen card is the `Preferred` entry when it is

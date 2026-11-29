@@ -613,6 +613,8 @@ namespace bpr::app {
 		std::optional<std::filesystem::path>             PersonalSkillHome;
 		std::optional<detail::claude_search_environment> ClaudeSearch;
 		std::optional<detail::claude_search_environment> CodexSearch;
+		/// [[BPR-2426]]. Where a course's `agy` is looked for.
+		std::optional<detail::claude_search_environment> AntigravitySearch;
 #endif
 #if defined(BPR_BUILD_TESTING)
 		bool UseGrantedNotificationSink = false;

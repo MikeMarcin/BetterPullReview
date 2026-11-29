@@ -279,6 +279,7 @@ namespace bpr::app {
 			PersonalSkillHome          = aFixtureOptions.PersonalSkillHome;
 			ClaudeSearch               = aFixtureOptions.ClaudeSearch;
 			CodexSearch                = aFixtureOptions.CodexSearch;
+			AntigravitySearch          = aFixtureOptions.AntigravitySearch;
 			RegisteredDeviceCourse     = aFixtureOptions.RegisteredDeviceCourse;
 			DeviceRefreshCourse        = aFixtureOptions.DeviceRefreshCourse;
 			RememberDeviceSignIn       = aFixtureOptions.PersistDeviceBindings;

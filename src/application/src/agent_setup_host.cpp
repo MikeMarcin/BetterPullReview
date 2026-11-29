@@ -231,6 +231,106 @@ namespace bpr::application {
 			detail += "wrote: " + (wrote.empty() ? std::string{ "nothing" } : wrote) + "\n";
 			return { .Check = core::fail_check(core::agent_setup_failure::output_unreadable), .Detail = detail + detail_of(answer), .Run = ran };
 		}
+
+		/// RFC-BPR-0131 ([[BPR-2426]]). What an Antigravity check answered,
+		/// and the catalog its session offered when it opened one.
+		struct antigravity_answer
+		{
+			probe_answer          Answer;
+			agent_harness_catalog Catalog;
+		};
+
+		/// [[BPR-2426]]. Redacted: what the check learned, in its own words,
+		/// never the agent's output or standard error, which can hold paths
+		/// and account details.
+		[[nodiscard]] auto antigravity_detail(const std::string& aVersion, const agent_run_result& aRun) -> std::string
+		{
+			auto detail = aVersion.empty() ? std::string{ } : "version: " + aVersion + "\n";
+			detail += "outcome: " + std::string{ name(aRun.Outcome) };
+			if (aRun.ExitCode) {
+				detail += " (exit " + std::to_string(*aRun.ExitCode) + ")";
+			}
+			if (aRun.ProtocolFailure) {
+				detail += "\nprotocol: " + std::string{ name(*aRun.ProtocolFailure) };
+			}
+			if (!aRun.RefusalReason.empty()) {
+				detail += "\n" + aRun.RefusalReason;
+			}
+			if (!aRun.StandardError.empty()) {
+				detail += "\nstderr: " + std::to_string(aRun.StandardError.size()) + " bytes, not shown";
+			}
+			return bounded(std::move(detail));
+		}
+
+		/// [[BPR-2426]]. Antigravity CLI's Check, all within
+		/// `agent_status_timeout_milliseconds`: its version command (when
+		/// `aVersion`), then a bounded ACP `initialize` and `session/new` in
+		/// an empty folder of its own, closed when the agent advertises
+		/// `session/close`. It never sends a prompt. A session is ready; a
+		/// sign-in the agent asks for, a version older than ACP or another ACP
+		/// version, a program that does not start and any other protocol error
+		/// are each said apart.
+		[[nodiscard]] auto check_antigravity(agent_process_port& aProcess, const core::agent_profile& aProfile, const std::string& aProgram, const std::vector<std::string>& aLeading,
+											 const environment_reader& aParent, const bool aVersion, const std::stop_token& aStop) -> antigravity_answer
+		{
+			const auto started = std::chrono::steady_clock::now();
+			auto       version = std::string{ };
+			auto       runs    = std::uint32_t{ 0U };
+			if (aVersion) {
+				auto asked        = agent_launch_request{ };
+				asked.Protocol    = core::agent_protocol::external_terminal;
+				asked.Session     = core::agent_session_id{ 1U };
+				asked.Executable  = aProgram;
+				asked.Arguments   = aLeading;
+				asked.WritingOnly = true;
+				asked.Path        = core::agent_run_path::agent_check;
+				asked.Environment = materialize_agent_environment(aProfile, aParent);
+				asked.Arguments.emplace_back("--version");
+				const auto said = aProcess.run(asked, agent_status_timeout_milliseconds, { }, aStop);
+				runs            = 1U;
+				if (said.Outcome != agent_run_outcome::success) {
+					const auto failure = unanswered(said.Outcome).value_or(core::agent_setup_failure::failed_to_start);
+					return { .Answer = { .Check = core::fail_check(failure), .Detail = "agy --version\n" + antigravity_detail({ }, said), .Run = run_of(said, runs) } };
+				}
+				version = core::antigravity_version_of(first_line_of(said)).value_or(std::string{ });
+				if (!version.empty() && !core::antigravity_version_supported(version)) {
+					return { .Answer = { .Check  = core::fail_check(core::agent_setup_failure::unsupported_version),
+										 .Detail = "version: " + version + "\nAntigravity CLI " + std::string{ core::minimum_antigravity_version } + " or later speaks ACP.",
+										 .Run    = run_of(said, runs) } };
+				}
+			}
+			const auto spent = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
+			const auto left  = agent_status_timeout_milliseconds - static_cast<int>(std::min<std::int64_t>(spent, agent_status_timeout_milliseconds));
+			if (left <= 0 || aStop.stop_requested()) {
+				return { .Answer = { .Check = core::fail_check(aStop.stop_requested() ? core::agent_setup_failure::failed_to_start : core::agent_setup_failure::timed_out), .Run = { .Runs = runs } } };
+			}
+			const auto session = aProcess.run(build_antigravity_session_check_launch(aProfile, aProgram, aLeading, aParent), left, { }, aStop);
+			++runs;
+			auto answer       = antigravity_answer{ };
+			answer.Answer.Run = run_of(session, runs);
+			if (version.empty()) {
+				// The version the agent itself reported, when its command named none.
+				for (const auto& reported : session.Metadata.ProtocolReported) {
+					if (reported.ToolVersion) {
+						version = *reported.ToolVersion;
+					}
+				}
+			}
+			if (session.Outcome == agent_run_outcome::success) {
+				answer.Answer.Check = core::setup_check{ .State = core::setup_check_state::passed, .Version = version.size() <= core::maximum_agent_version_bytes ? version : std::string{ } };
+				answer.Catalog      = decode_antigravity_session_catalog(session);
+				return answer;
+			}
+			auto failure = unanswered(session.Outcome).value_or(core::agent_setup_failure::failed_to_start);
+			if (session.Outcome == agent_run_outcome::protocol_failure) {
+				failure = session.ProtocolFailure == agent_protocol_failure::not_signed_in   ? core::agent_setup_failure::not_signed_in
+					: session.ProtocolFailure == agent_protocol_failure::unsupported_version ? core::agent_setup_failure::unsupported_version
+																							 : core::agent_setup_failure::status_unreadable;
+			}
+			answer.Answer.Check  = core::fail_check(failure);
+			answer.Answer.Detail = antigravity_detail(version, session);
+			return answer;
+		}
 	} // namespace
 
 	namespace {
@@ -596,6 +696,7 @@ namespace bpr::application {
 				std::string             Wrapper;
 				std::string             Codex;
 				std::string             Harness;
+				std::string             Antigravity;
 				agent_wrapper_inspector Inspect;
 				agent_program_locator   Locate;
 			};
@@ -607,10 +708,13 @@ namespace bpr::application {
 			// whether a saved wrapper exists.
 			const auto* const claude = core::find_preset_entry(host.Projection.Preferences.Agents, core::setup_agent::claude_code);
 			snapshot.Wrapper         = claude != nullptr ? claude->Program : std::string{ };
-			snapshot.Codex           = host.Projection.Preferences.CodexProgram;
-			snapshot.Harness         = host.Projection.Preferences.HarnessProgram;
-			snapshot.Inspect         = host.Dependencies.Inspect;
-			snapshot.Locate          = host.Dependencies.Locate;
+			// [[BPR-2426]]. Antigravity's saved program is its entry's own.
+			const auto* const antigravity = core::find_preset_entry(host.Projection.Preferences.Agents, core::setup_agent::antigravity_cli);
+			snapshot.Antigravity          = antigravity != nullptr ? antigravity->Program : std::string{ };
+			snapshot.Codex                = host.Projection.Preferences.CodexProgram;
+			snapshot.Harness              = host.Projection.Preferences.HarnessProgram;
+			snapshot.Inspect              = host.Dependencies.Inspect;
+			snapshot.Locate               = host.Dependencies.Locate;
 			// [[BPR-1753]]. A chosen entry with its own program is the
 			// program setup checks for its kind, as a saved wrapper was.
 			if (const auto* const entry = host.preferred_entry(); entry != nullptr && !entry->Program.empty()) {
@@ -618,8 +722,7 @@ namespace bpr::application {
 				case core::setup_agent::claude_code:        snapshot.Wrapper = entry->Program; break;
 				case core::setup_agent::codex:              snapshot.Codex = entry->Program; break;
 				case core::setup_agent::plain_text_harness: snapshot.Harness = entry->Program; break;
-				// [[BPR-2422]]. Antigravity's discovery joins with its setup.
-				case core::setup_agent::antigravity_cli: break;
+				case core::setup_agent::antigravity_cli:    snapshot.Antigravity = entry->Program; break;
 				}
 			}
 			host.off_lane(
@@ -652,12 +755,22 @@ namespace bpr::application {
 					} else {
 						searched(core::setup_agent::codex, core::agent_program::codex);
 					}
+					// RFC-BPR-0131 ([[BPR-2426]]). The saved `agy` first, then
+					// `PATH`, then the installer's folder.
+					if (!given.Antigravity.empty()) {
+						if (runnable(given.Antigravity)) {
+							found.push_back({ .Agent = core::setup_agent::antigravity_cli, .Path = given.Antigravity, .How = core::agent_found_how::saved_program });
+						}
+					} else {
+						searched(core::setup_agent::antigravity_cli, core::agent_program::antigravity);
+					}
 					if (!given.Harness.empty() && runnable(given.Harness)) {
 						found.push_back({ .Agent = core::setup_agent::plain_text_harness, .Path = given.Harness, .How = core::agent_found_how::saved_program });
 					}
 					// Where each popular agent's own program is, for the Agent
 					// step's cards, whatever program its kind is checked with.
-					for (const auto& [agent, program] : { std::pair{ core::setup_agent::claude_code, core::agent_program::claude }, std::pair{ core::setup_agent::codex, core::agent_program::codex } }) {
+					for (const auto& [agent, program] : { std::pair{ core::setup_agent::claude_code, core::agent_program::claude }, std::pair{ core::setup_agent::codex, core::agent_program::codex },
+														  std::pair{ core::setup_agent::antigravity_cli, core::agent_program::antigravity } }) {
 						const auto searchedAlready = std::ranges::find_if(found, [agent](const core::agent_detection& aFound) {
 							return aFound.Agent == agent && aFound.How != core::agent_found_how::saved_program;
 						});
@@ -703,13 +816,16 @@ namespace bpr::application {
 			}
 		}
 
-		void settle_catalog(const std::uint32_t aEntry, const std::stop_token& aStop, const bool aCodex, agent_harness_catalog aCatalog)
+		/// \p aProbed: the catalog came from the harness itself (Codex's
+		/// `model/list`, Antigravity's session options), so an empty one is a
+		/// failed probe, retried after a while.
+		void settle_catalog(const std::uint32_t aEntry, const std::stop_token& aStop, const bool aProbed, agent_harness_catalog aCatalog)
 		{
 			CatalogStops.erase(aEntry);
 			std::erase(Projection.Cataloguing, aEntry);
 			if (aStop.stop_requested()) {
 				static_cast<void>(start_catalog(aEntry, true));
-			} else if (aCodex && aCatalog.Models.empty()) {
+			} else if (aProbed && aCatalog.Models.empty()) {
 				Projection.CatalogFailures[aEntry] = steady_milliseconds();
 			} else {
 				Projection.Catalogs[aEntry] = std::move(aCatalog);
@@ -728,14 +844,18 @@ namespace bpr::application {
 			}
 			const auto program = core::entry_settings_program(entry->Protocol);
 			const auto profile = std::ranges::find(Dependencies.Profiles, entry->Protocol, &core::agent_profile::Protocol);
-			// [[BPR-2422]]. Antigravity's catalog is its ACP session's options,
-			// not a help text: nothing is run for it here.
-			if (!program || *program == core::agent_program::antigravity || profile == Dependencies.Profiles.end() || (aCodexOnly && *program != core::agent_program::codex)) {
+			if (!program || profile == Dependencies.Profiles.end() || (aCodexOnly && *program != core::agent_program::codex)) {
 				return false;
 			}
 			const auto failure = Projection.CatalogFailures.find(aEntry);
 			if (failure != Projection.CatalogFailures.end() && steady_milliseconds() - failure->second < catalog_retry_interval_milliseconds) {
 				return false;
+			}
+			// RFC-BPR-0131 ([[BPR-2426]]). Antigravity's catalog is its ACP
+			// session's options: asked for when its picker opens, never as the
+			// app starts, by the same bounded session Check opens.
+			if (*program == core::agent_program::antigravity) {
+				return start_antigravity_catalog(*entry, *profile);
 			}
 
 			const auto codex = *program == core::agent_program::codex;
@@ -787,6 +907,42 @@ namespace bpr::application {
 				[this, aEntry, stop, codex](agent_harness_catalog aCatalog) {
 					settle_catalog(aEntry, stop, codex, std::move(aCatalog));
 				});
+			return true;
+		}
+
+		[[nodiscard]] auto start_antigravity_catalog(const core::agent_entry& aEntry, const core::agent_profile& aProfile) -> bool
+		{
+			auto path = aEntry.Program;
+			if (path.empty()) {
+				const auto row = std::ranges::find(Found, core::setup_agent::antigravity_cli, &core::agent_detection::Agent);
+				if (row == Found.end() || row->Path.empty()) {
+					return false;
+				}
+				path = row->Path;
+			}
+			const auto id   = aEntry.Id;
+			const auto stop = CatalogStops.try_emplace(id).first->second.get_token();
+			Projection.Cataloguing.push_back(id);
+			off_lane(
+				Dependencies.Checks,
+				[process = Dependencies.Process, inspect = Dependencies.Inspect, admit = Dependencies.AdmitAntigravityProgram, parent = Dependencies.Parent, settings = aProfile,
+				 executable = std::move(path), leading = aEntry.Arguments, stop]() mutable {
+					try {
+						if ((inspect && inspect(executable)) || stop.stop_requested()) {
+							return agent_harness_catalog{ };
+						}
+						if (admit) {
+							auto admitted = admit(executable);
+							if (!admitted) {
+								return agent_harness_catalog{ };
+							}
+							executable = std::move(*admitted);
+						}
+						return check_antigravity(*process, settings, executable, leading, parent, false, stop).Catalog;
+					} catch (...) { }
+					return agent_harness_catalog{ };
+				},
+				[this, id, stop](agent_harness_catalog aCatalog) { settle_catalog(id, stop, true, std::move(aCatalog)); });
 			return true;
 		}
 
@@ -1377,6 +1533,45 @@ namespace bpr::application {
 		host.Projection.CheckDetail.clear();
 		host.Projection.InstructionsSwitch.reset();
 		host.publish();
+		// RFC-BPR-0131 ([[BPR-2426]]). Antigravity CLI, popular or custom: its
+		// version command and a bounded ACP session, never a prompt. What the
+		// session offers is the entry's catalog.
+		if (agent == core::setup_agent::antigravity_cli) {
+			const auto* const entry   = host.preferred_entry();
+			const auto        profile = std::ranges::find(host.Dependencies.Profiles, core::antigravity_acp_profile_id, &core::agent_profile::Id);
+			auto              fixed   = entry != nullptr && core::setup_agent_of(entry->Protocol) == agent ? entry->Arguments : std::vector<std::string>{ };
+			const auto        checked = entry != nullptr ? std::optional{ entry->Id } : std::nullopt;
+			host.begin_check(core::operation_action::agent_status_check);
+			if (profile == host.Dependencies.Profiles.end() || host.Dependencies.Process == nullptr) {
+				host.settle_check(generation, agent, core::fail_check(core::agent_setup_failure::failed_to_start), std::string{ "status_launch_unavailable" }, { }, agent_check_step::acp_session);
+				return;
+			}
+			host.off_lane(
+				host.Dependencies.Checks,
+				[process = host.Dependencies.Process, inspect = host.Dependencies.Inspect, admit = host.Dependencies.AdmitAntigravityProgram, parent = host.Dependencies.Parent, settings = *profile,
+				 path, leading = std::move(fixed), stop = host.CheckStop.get_token()] {
+					if (const auto refusal = inspect ? inspect(path) : std::optional{ core::agent_wrapper_refusal::missing }) {
+						return antigravity_answer{ .Answer = { .Check = core::fail_check(core::agent_setup_failure::program_refused), .Detail = path + ": " + std::string{ core::describe(*refusal) } } };
+					}
+					auto program = path;
+					if (admit) {
+						auto admitted = admit(path);
+						if (!admitted) {
+							return antigravity_answer{ .Answer = { .Check = core::fail_check(core::agent_setup_failure::failed_to_start), .Detail = "A tests-on build runs only the fixture agent; this program was not started." } };
+						}
+						program = std::move(*admitted);
+					}
+					return check_antigravity(*process, settings, program, leading, parent, true, stop);
+				},
+				[self = shared_from_this(), generation, agent, checked](antigravity_answer aAnswer) {
+					if (generation == self->CheckGeneration && checked && (!aAnswer.Catalog.Models.empty() || !aAnswer.Catalog.Efforts.empty())) {
+						self->Projection.Catalogs[*checked] = std::move(aAnswer.Catalog);
+						self->Projection.CatalogFailures.erase(*checked);
+					}
+					self->settle_check(generation, agent, std::move(aAnswer.Answer.Check), std::move(aAnswer.Answer.Detail), aAnswer.Answer.Run, agent_check_step::acp_session);
+				});
+			return;
+		}
 		// Owner decision 2026-10-23. A custom agent's check is that its
 		// program can be launched and, when it names one, that its own check
 		// exits 0; a popular agent keeps its sign-in status check.

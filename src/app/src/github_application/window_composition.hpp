@@ -2540,6 +2540,7 @@ namespace bpr::app {
 		decltype(github_profile_runtime::AntigravityAgentExecutable)&             AntigravityAgentExecutable             = Profile->AntigravityAgentExecutable;
 		decltype(github_profile_runtime::ClaudeSearch)&                           ClaudeSearch                           = Profile->ClaudeSearch;
 		decltype(github_profile_runtime::CodexSearch)&                            CodexSearch                            = Profile->CodexSearch;
+		decltype(github_profile_runtime::AntigravitySearch)&                      AntigravitySearch                      = Profile->AntigravitySearch;
 		const bool&                                                               AttendedAgentSearch                    = Profile->AttendedAgentSearch;
 		const bool&                                                               FixtureAgentSession                    = Profile->FixtureAgentSession;
 		/// [[BPR-2177]]. Which agent programs a fixture build may start.

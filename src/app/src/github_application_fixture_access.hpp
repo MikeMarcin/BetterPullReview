@@ -669,6 +669,10 @@ namespace bpr::app::detail {
 		/// as `ClaudeSearch` is for `claude`. Absent, the application's
 		/// environment and Codex's usual folders are searched, as shipped.
 		std::optional<claude_search_environment> CodexSearch;
+		/// RFC-BPR-0131 ([[BPR-2426]]). Where `agy` is looked for, as
+		/// `CodexSearch` is for `codex`. Absent, a fixture course finds no
+		/// Antigravity CLI.
+		std::optional<claude_search_environment> AntigravitySearch;
 		std::optional<std::filesystem::path>     GitExecutable;
 		// RFC-BPR-0016. Composes a registered device capability against the
 		// recorded BPR-0276 grant so the enrollment reaches the real vault.

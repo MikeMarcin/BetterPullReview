@@ -1541,6 +1541,9 @@ namespace bpr::app {
 	#if defined(BPR_BUILD_TESTING)
 			if (Fixture) {
 				dependencies.AdmitCatalogProgram = fixture_agent_admission();
+				// [[BPR-2426]], AC08. Antigravity's Check and catalog start
+				// only the fixture `agy`, as its review does.
+				dependencies.AdmitAntigravityProgram = fixture_agent_admission(true);
 			}
 			// [[BPR-2177]], look ask-v003 (owner, 2026-11-14: "The footer does
 			// not say fixture agent"): the setup, Check and Settings name it.

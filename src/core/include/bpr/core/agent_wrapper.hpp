@@ -189,6 +189,17 @@ namespace bpr::core {
 	/// runs. A `HOME` folder is left out when `aHome` is not absolute.
 	[[nodiscard]] auto usual_codex_folders(std::string_view aHome, agent_wrapper_platform aPlatform) -> std::vector<std::string>;
 
+	/// \brief RFC-BPR-0131 ([[BPR-2426]]). The usual install folder an
+	/// Antigravity CLI launch searches after `PATH`: where Google's installer
+	/// puts `agy`.
+	///
+	/// \details On POSIX `HOME/.local/bin`. On Windows
+	/// `LOCALAPPDATA\agy\bin`, the official `install.ps1`'s folder, or
+	/// `HOME\AppData\Local\agy\bin` when `aLocalAppData` is empty or not
+	/// absolute (existing discovery is given only the home folder). A folder
+	/// whose base is not absolute is left out.
+	[[nodiscard]] auto usual_antigravity_folders(std::string_view aHome, std::string_view aLocalAppData, agent_wrapper_platform aPlatform) -> std::vector<std::string>;
+
 	/// \brief [[BPR-1748]]. The ordered places a launch of `aProgram`
 	/// with no saved path looks for it: `aPathVariable`'s entries, then
 	/// `aUsualFolders`, under exactly the rules `claude_search_candidates`

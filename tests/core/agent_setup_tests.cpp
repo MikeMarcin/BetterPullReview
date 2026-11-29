@@ -136,10 +136,11 @@ namespace {
 		const auto onGhes = core::agent_setup_rows(std::vector{ claude, codex }, profiles, ghes(), codex_protocol_choice::app_server);
 		expect(core::choose_setup_agent(onGhes, setup_agent::codex) == setup_agent::codex, "a saved Codex choice is taken on explicit GHES");
 
-		expect(core::searched_setup_agents(profiles, github_com(), codex_protocol_choice::app_server) == std::vector{ setup_agent::claude_code, setup_agent::codex },
-			   "github.com looks for Claude and Codex");
-		expect(core::searched_setup_agents(profiles, ghes(), codex_protocol_choice::app_server) == std::vector{ setup_agent::claude_code, setup_agent::codex },
-			   "explicit GHES looks for Claude and Codex too");
+		// [[BPR-2426]]. Antigravity CLI is looked for after them.
+		expect(core::searched_setup_agents(profiles, github_com(), codex_protocol_choice::app_server) == std::vector{ setup_agent::claude_code, setup_agent::codex, setup_agent::antigravity_cli },
+			   "github.com looks for Claude, Codex and Antigravity");
+		expect(core::searched_setup_agents(profiles, ghes(), codex_protocol_choice::app_server) == std::vector{ setup_agent::claude_code, setup_agent::codex, setup_agent::antigravity_cli },
+			   "explicit GHES looks for all three too");
 		expect(core::searched_setup_agents(profiles, without_codex(), codex_protocol_choice::app_server) == std::vector{ setup_agent::claude_code },
 			   "a host looks only for what it permits");
 	}

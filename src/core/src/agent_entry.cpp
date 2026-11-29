@@ -384,7 +384,7 @@ namespace bpr::core {
 		auto choices = std::vector<agent_setup_choice>{ };
 		std::ranges::transform(aFacts.Entries, std::back_inserter(choices), [&aFacts](const agent_entry& aEntry) { return entry_choice(aFacts, aEntry); });
 		// Popular agents found and not added: picking one adds it.
-		for (const auto agent : { setup_agent::claude_code, setup_agent::codex }) {
+		for (const auto agent : { setup_agent::claude_code, setup_agent::codex, setup_agent::antigravity_cli }) {
 			const auto* const located = found_of(aFacts.Located, agent);
 			if (located == nullptr || find_preset_entry(aFacts.Entries, agent) != nullptr) {
 				continue;

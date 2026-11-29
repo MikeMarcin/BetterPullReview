@@ -215,6 +215,24 @@ namespace bpr::core {
 		return folders;
 	}
 
+	auto usual_antigravity_folders(const std::string_view aHome, const std::string_view aLocalAppData, const agent_wrapper_platform aPlatform) -> std::vector<std::string>
+	{
+		const auto windows = aPlatform == agent_wrapper_platform::windows;
+		auto       folders = std::vector<std::string>{ };
+		if (!windows) {
+			if (absolute_folder(aHome, false)) {
+				folders.push_back(below(std::string{ aHome }, ".local/bin", false));
+			}
+			return folders;
+		}
+		if (absolute_folder(aLocalAppData, true)) {
+			folders.push_back(below(std::string{ aLocalAppData }, "agy\\bin", true));
+		} else if (absolute_folder(aHome, true)) {
+			folders.push_back(below(std::string{ aHome }, "AppData\\Local\\agy\\bin", true));
+		}
+		return folders;
+	}
+
 	auto claude_search_candidates(const std::string_view aPathVariable, const std::span<const std::string> aUsualFolders, const agent_wrapper_platform aPlatform)
 		-> std::vector<claude_search_candidate>
 	{
