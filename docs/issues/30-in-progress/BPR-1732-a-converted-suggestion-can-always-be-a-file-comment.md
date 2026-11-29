@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1732"
 title: "A converted suggestion can always become a file comment"
-status: "Ready"
+status: "In Progress"
 rfcs: []
 depends_on: ["BPR-1716"]
 priority: "P3"
@@ -45,3 +45,12 @@ It still needs frontend-design for any visible Convert wording.
 
 Verdict: **STILL-VALID**. No fix commit since it was filed.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Validity check, 2026-11-28
+
+Still valid on main `910ed8636`. `workbench_window::suggestion_hold` offers
+"Convert to a comment on `<commit>`" for `changed_after_commit`, and
+`convert_suggestion_to_text` only rewrites the body: `review_comment_draft`
+has no subject field, so the mutation host places the converted text by
+`place_filtered_comment` on the diff's earlier commit, where GitHub shows it
+outdated. Only `file_comment` placements (BPR-1706) become file comments.
