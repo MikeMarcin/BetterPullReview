@@ -194,3 +194,19 @@ sign-in token. Sign in again in a terminal, or try again later."
 (`agent_protocol_loop`), which the Agent tab and the tour show instead of
 "answered in a form this app can't read". Round record:
 [RFC-BPR-0101](RFC-BPR-0101.md#agent-launch-policy-owner-2026-11-12-bpr-2138-bpr-2141).
+
+## The Agent tab before its first question ([[BPR-2089]], 2026-11-29)
+
+The 2026-11-11 live course waited 120 seconds for the Agent tab to read idle
+and sent anyway. Rerun on main `3fdf617c1`, offscreen, on BPR-Test#151 with
+the fixture agent as the program: the tab read `setting_up` throughout (a
+fresh profile's setup: repository and Check unfinished), which was true, and
+the course's `send_prompt` of free words sent nothing. The courses now walk
+the setup as a reviewer does and require `idle` with Send enabled before
+typing the question (`ready_to_ask`, `ask_typed` in
+`tests/end_to_end/live_second_account_course.cpp`); no fallback wait. The
+agent-helpers course then passed (fresh profile: states before send
+`1/2/ask`; kept profile and conversation: `1/2/ask`), turn answered, and on
+the committed candidate `3b3cd72dc` agent-helpers and agent-review passed on
+fresh profiles with `1/2/ask`. No
+product change; the footer ([[BPR-2051]]) and the tab agree.
