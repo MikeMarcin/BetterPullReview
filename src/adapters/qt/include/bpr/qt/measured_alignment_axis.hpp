@@ -126,6 +126,9 @@ namespace bpr::qt {
 	/// Measures a bounded number of native blocks per GUI-thread call. The
 	/// caller owns scheduling and comparison/presentation-generation checks.
 	/// No partial measurements are exposed as a usable pane geometry.
+	/// [[BPR-2317]]. A call that reaches a long unwrapped block lays out one
+	/// piece of it and returns pending; the block's line is counted once its
+	/// last piece is measured.
 	class plain_text_pane_measurement final
 	{
 	public:
@@ -150,6 +153,8 @@ namespace bpr::qt {
 		[[nodiscard]] auto measured_lines() const noexcept -> std::uint32_t;
 		/// \brief How many of the measured lines took a recorded height.
 		[[nodiscard]] auto reused_lines() const noexcept -> std::uint32_t;
+		/// \brief How many pieces of long blocks this has laid out ([[BPR-2317]]).
+		[[nodiscard]] auto measured_pieces() const noexcept -> std::uint32_t;
 		[[nodiscard]] auto result() const -> const pane_line_measurements*;
 
 	private:

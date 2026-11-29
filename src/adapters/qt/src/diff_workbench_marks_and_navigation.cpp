@@ -34,6 +34,7 @@
 #include <QRectF>
 #include <QRegion>
 #include <QResizeEvent>
+#include <QScopeGuard>
 #include <QScopedValueRollback>
 #include <QScrollBar>
 #include <QSinglePointEvent>
@@ -1416,6 +1417,11 @@ namespace bpr::qt {
 
 	void diff_workbench::rebuild_geometry()
 	{
+		auto turn = QElapsedTimer{ };
+		turn.start();
+		const auto recordTurn = qScopeGuard([&] {
+			Statistics.LongestMeasurementBatchNanoseconds = std::max(Statistics.LongestMeasurementBatchNanoseconds, turn.nsecsElapsed());
+		});
 		if (!CurrentResult) {
 			PendingGeometryTriggers = diff_geometry_rebuild_trigger::none;
 			return;
@@ -1460,7 +1466,8 @@ namespace bpr::qt {
 			} else {
 				right = progress;
 			}
-			// An individual native block is indivisible; check time between groups.
+			// A group of short blocks, or one piece of a long block
+			// ([[BPR-2317]]), is indivisible; check time between them.
 			if (timer.nsecsElapsed() >= 4'000'000) {
 				break;
 			}
@@ -1495,6 +1502,7 @@ namespace bpr::qt {
 			return;
 		}
 		Statistics.MeasurementLinesReused += measurement->Left.reused_lines() + measurement->Right.reused_lines();
+		Statistics.MeasurementBlockPieces += measurement->Left.measured_pieces() + measurement->Right.measured_pieces();
 		auto leftMeasurements            = *leftResult;
 		auto rightMeasurements           = *rightResult;
 		leftMeasurements.ViewportExtent  = pane(Left)->viewport_extent();

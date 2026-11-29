@@ -274,6 +274,14 @@ namespace bpr::qt {
 		/// still goes through the widest-line rule, so a relayout that emptied
 		/// the pane's own layouts gets its horizontal range back exactly as a
 		/// fresh measurement would.
+		///
+		/// [[BPR-2317]]. Shaping one block is indivisible, so a block of
+		/// hundreds of thousands of characters held the GUI thread for its
+		/// whole layout, twice when it was the widest. A long block the pane
+		/// has not laid out is measured in pieces, one a call, with the exact
+		/// whole-line height (`long_block`), and is not laid out natively for
+		/// the widest-line rule. A long block the pane has laid out answers
+		/// from its own layout.
 		class pane_block_measurer final
 		{
 		public:
@@ -301,8 +309,55 @@ namespace bpr::qt {
 				return Reused;
 			}
 
+			[[nodiscard]] auto pieces() const noexcept -> std::uint32_t
+			{
+				return Pieces;
+			}
+
 			/// \param aIndex The block's number, which is also its line.
 			[[nodiscard]] auto height(const QTextBlock& aBlock, const std::size_t aIndex) -> qreal
+			{
+				return *measure(aBlock, aIndex, false);
+			}
+
+			/// \brief Measures the block, or one more piece of a long one.
+			///
+			/// \returns The block's height, or none while a long block has
+			/// pieces left; the next call with the same block goes on with it.
+			[[nodiscard]] auto height_in_pieces(const QTextBlock& aBlock, const std::size_t aIndex) -> std::optional<qreal>
+			{
+				return measure(aBlock, aIndex, true);
+			}
+
+		private:
+			/// \brief A long block measured so far, one piece at a time.
+			///
+			/// \details [[BPR-2317]]. An unwrapped block is one line, and a
+			/// line's height is its tallest ascent, descent and leading over
+			/// the fonts its characters are drawn in. Each character takes its
+			/// font from its own format and its own glyph lookup, so a piece
+			/// that starts and ends between two ASCII letters draws every one
+			/// of its characters in the font the whole line does: no script
+			/// run, cluster or format run reads across that boundary. The
+			/// pieces' tallest metrics are therefore the line's, exactly, and
+			/// the height they give is the one laying the line out whole gives.
+			/// The width is the pieces' sum, which kerning or shaping across a
+			/// boundary can move; a long block's width only ever stands in its
+			/// record, never in the pane's horizontal range (`settled`).
+			struct long_block
+			{
+				std::size_t                     Index = 0U;
+				QString                         Text;
+				QList<QTextLayout::FormatRange> Formats;
+				std::uint64_t                   Key              = not_reusable;
+				qsizetype                       Offset           = 0;
+				qreal                           Ascent           = 0.0;
+				qreal                           Descent          = 0.0;
+				qreal                           AscentAndLeading = 0.0;
+				qreal                           Width            = 0.0;
+			};
+
+			[[nodiscard]] auto measure(const QTextBlock& aBlock, const std::size_t aIndex, const bool aInPieces) -> std::optional<qreal>
 			{
 				if (Plain == nullptr) {
 					return Native->blockBoundingRect(aBlock).height();
@@ -312,6 +367,13 @@ namespace bpr::qt {
 					record(aIndex, recorded_block{ });
 					return Native->blockBoundingRect(aBlock).height();
 				}
+				if (long_text(aBlock) && laid_out(aBlock)) {
+					return laid_out_height(aBlock, aIndex);
+				}
+				if (Long && Long->Index == aIndex) {
+					return next_piece(aBlock);
+				}
+				Long.reset();
 				// A block's layout exists whenever a highlighter has styled it,
 				// and asking for it shapes nothing.
 				const auto formats = aBlock.layout()->formats();
@@ -324,21 +386,168 @@ namespace bpr::qt {
 					extent = *peer;
 					record(aIndex, compact(key, extent));
 					++Reused;
+				} else if (aInPieces && piece_measurable(aBlock, formats)) {
+					Long = long_block{ .Index = aIndex, .Text = aBlock.text(), .Formats = formats, .Key = key };
+					return next_piece(aBlock);
 				} else {
 					extent = transient_extent(aBlock, formats);
 					record(aIndex, compact(key, extent));
 				}
+				return settled(aBlock, extent);
+			}
+
+			/// The block's height from its extent, keeping the pane's widest line.
+			[[nodiscard]] auto settled(const QTextBlock& aBlock, const block_extent& aExtent) -> qreal
+			{
 				// The margins are added as `QPlainTextDocumentLayout` adds them.
 				const auto margin = aBlock.document()->documentMargin();
-				const auto width  = std::max(qreal{ 0.0 }, extent.NaturalWidth + 2.0 * margin);
-				if (width > Widest) {
+				const auto width  = std::max(qreal{ 0.0 }, aExtent.NaturalWidth + 2.0 * margin);
+				// [[BPR-2317]]. Laying a long block out natively would shape it
+				// whole in one turn. Its width reaches the pane's horizontal
+				// range when the pane lays it out to paint it, as an unmeasured
+				// pane's would; the native widest-line visit is left to the
+				// blocks that are not long.
+				if (width > Widest && !long_text(aBlock)) {
 					Widest = width;
 					return Native->blockBoundingRect(aBlock).height();
 				}
-				return aBlock.next().isValid() ? extent.Bottom : extent.Bottom + margin;
+				return aBlock.next().isValid() ? aExtent.Bottom : aExtent.Bottom + margin;
 			}
 
-		private:
+			/// [[BPR-2317]]. More UTF-16 units than this make a block long.
+			static constexpr qsizetype long_block_units = 8'192;
+
+			[[nodiscard]] static auto long_text(const QTextBlock& aBlock) noexcept -> bool
+			{
+				return aBlock.length() - 1 > long_block_units;
+			}
+
+			[[nodiscard]] static auto laid_out(const QTextBlock& aBlock) -> bool
+			{
+				return aBlock.layout() != nullptr && aBlock.layout()->lineCount() > 0;
+			}
+
+			/// \brief A long block the pane has already laid out itself.
+			///
+			/// \details Its own layout answers at once, and its width is
+			/// already in the pane's range; the record is left alone.
+			[[nodiscard]] auto laid_out_height(const QTextBlock& aBlock, const std::size_t aIndex) -> qreal
+			{
+				record(aIndex, recorded_block{ });
+				const auto* const layout  = aBlock.layout();
+				auto              natural = qreal{ 0.0 };
+				for (auto line = 0; line < layout->lineCount(); ++line) {
+					natural = std::max(natural, layout->lineAt(line).naturalTextWidth());
+				}
+				Widest = std::max(Widest, natural + 2.0 * aBlock.document()->documentMargin());
+				return Native->blockBoundingRect(aBlock).height();
+			}
+
+			[[nodiscard]] static auto ascii_letter(const QChar aCharacter) noexcept -> bool
+			{
+				const auto unit = aCharacter.unicode();
+				return (unit >= u'a' && unit <= u'z') || (unit >= u'A' && unit <= u'Z');
+			}
+
+			/// \brief Whether a long block's pieces give its whole-line height.
+			///
+			/// \details Pieces are laid out from the block's text in the
+			/// document's font, as plain rows are, so the block must carry no
+			/// document formatting of its own. A line separator would make it
+			/// more than one line, an inline object sizes itself against the
+			/// line, and a vertically aligned run is placed against it, so
+			/// each of those keeps the whole-block layout.
+			[[nodiscard]] static auto piece_measurable(const QTextBlock& aBlock, const QList<QTextLayout::FormatRange>& aFormats) -> bool
+			{
+				const auto option = aBlock.document()->defaultTextOption();
+				if (!long_text(aBlock) || option.flags() != QTextOption::Flags{ } || option.useDesignMetrics()
+					|| !aBlock.charFormat().isEmpty() || !aBlock.blockFormat().isEmpty()) {
+					return false;
+				}
+				auto fragment = aBlock.begin();
+				if (fragment.atEnd() || !fragment.fragment().charFormat().isEmpty()) {
+					return false;
+				}
+				++fragment;
+				if (!fragment.atEnd()) {
+					return false;
+				}
+				const auto placed = [](const QTextLayout::FormatRange& aRange) {
+					return aRange.format.hasProperty(QTextFormat::TextVerticalAlignment) || aRange.format.hasProperty(QTextFormat::ObjectType)
+						|| aRange.format.hasProperty(QTextFormat::ObjectIndex);
+				};
+				const auto text = aBlock.text();
+				return std::ranges::none_of(aFormats, placed)
+					&& !text.contains(QChar::LineSeparator) && !text.contains(QChar::ObjectReplacementCharacter);
+			}
+
+			/// \brief Lays out the long block's next piece.
+			///
+			/// \returns The block's height once its last piece is measured.
+			[[nodiscard]] auto next_piece(const QTextBlock& aBlock) -> std::optional<qreal>
+			{
+				auto&      block  = *Long;
+				const auto length = block.Text.size();
+				auto       end    = std::min(length, block.Offset + long_block_units);
+				while (end < length && !(ascii_letter(block.Text[end - 1]) && ascii_letter(block.Text[end]))) {
+					++end;
+				}
+				const auto* const document = aBlock.document();
+				const auto        margin   = document->documentMargin();
+				auto              layout   = QTextLayout{ block.Text.mid(block.Offset, end - block.Offset), document->defaultFont(), Native->paintDevice() };
+				layout.setTextOption(document->defaultTextOption());
+				if (const auto formats = clipped(block.Formats, block.Offset, end); !formats.empty()) {
+					layout.setFormats(formats);
+				}
+				layout.beginLayout();
+				auto line = layout.createLine();
+				if (line.isValid()) {
+					line.setLeadingIncluded(true);
+					line.setLineWidth(static_cast<qreal>(INT_MAX) - 2.0 * margin);
+					line.setPosition(QPointF{ margin, 0.0 });
+				}
+				const auto single = line.isValid() && !layout.createLine().isValid();
+				layout.endLayout();
+				if (!single) {
+					// Not one line after all: measure the block whole.
+					const auto extent = transient_extent(aBlock, block.Formats);
+					record(block.Index, compact(block.Key, extent));
+					Long.reset();
+					return settled(aBlock, extent);
+				}
+				++Pieces;
+				const auto first       = block.Offset == 0;
+				block.Ascent           = first ? line.ascent() : std::max(block.Ascent, line.ascent());
+				block.Descent          = first ? line.descent() : std::max(block.Descent, line.descent());
+				block.AscentAndLeading = first ? line.ascent() + line.leading() : std::max(block.AscentAndLeading, line.ascent() + line.leading());
+				block.Width += line.naturalTextWidth();
+				block.Offset = end;
+				if (end < length) {
+					return std::nullopt;
+				}
+				// `QTextLayout::boundingRect` rounds the line's height up to a
+				// whole pixel, as the line metrics are combined here.
+				const auto leading = block.AscentAndLeading - block.Ascent;
+				const auto extent  = block_extent{ .Bottom = std::ceil(block.Ascent + block.Descent + std::max(qreal{ 0.0 }, leading)), .NaturalWidth = block.Width };
+				record(block.Index, compact(block.Key, extent));
+				Long.reset();
+				return settled(aBlock, extent);
+			}
+
+			/// The ranges that overlap `[aBegin, aEnd)`, relative to `aBegin`.
+			[[nodiscard]] static auto clipped(const QList<QTextLayout::FormatRange>& aFormats, const qsizetype aBegin, const qsizetype aEnd) -> QList<QTextLayout::FormatRange>
+			{
+				auto result = QList<QTextLayout::FormatRange>{ };
+				for (const auto& range : aFormats) {
+					const auto begin = std::max<qsizetype>(range.start, aBegin);
+					const auto end   = std::min<qsizetype>(qsizetype{ range.start } + range.length, aEnd);
+					if (begin < end) {
+						result.push_back(QTextLayout::FormatRange{ .start = static_cast<int>(begin - aBegin), .length = static_cast<int>(end - begin), .format = range.format });
+					}
+				}
+				return result;
+			}
+
 			/// The recorded block, if it was measured with formats of this key.
 			[[nodiscard]] auto recorded(const std::size_t aIndex, const std::uint64_t aKey) const noexcept -> const recorded_block*
 			{
@@ -473,6 +682,8 @@ namespace bpr::qt {
 			qreal                        Widest   = 0.0;
 			std::vector<recorded_block>* Recorded = nullptr;
 			std::uint32_t                Reused   = 0U;
+			std::optional<long_block>    Long;
+			std::uint32_t                Pieces = 0U;
 		};
 
 		[[nodiscard]] auto finite_nonnegative(const qreal aValue) noexcept -> bool
@@ -728,8 +939,12 @@ namespace bpr::qt {
 				value.Progress = pane_measurement_progress::invalidated;
 				return value.Progress;
 			}
-			value.Measurements.Boundaries.push_back(value.Measurements.Boundaries.back()
-													+ value.Measurer.height(value.Block, value.NextLine));
+			// [[BPR-2317]]. A long block with pieces left ends this call.
+			const auto height = value.Measurer.height_in_pieces(value.Block, value.NextLine);
+			if (!height) {
+				break;
+			}
+			value.Measurements.Boundaries.push_back(value.Measurements.Boundaries.back() + *height);
 			value.Block = value.Block.next();
 			++value.NextLine;
 		}
@@ -755,6 +970,11 @@ namespace bpr::qt {
 	auto plain_text_pane_measurement::reused_lines() const noexcept -> std::uint32_t
 	{
 		return State ? State->Measurer.reused() : 0U;
+	}
+
+	auto plain_text_pane_measurement::measured_pieces() const noexcept -> std::uint32_t
+	{
+		return State ? State->Measurer.pieces() : 0U;
 	}
 
 	auto plain_text_pane_measurement::result() const -> const pane_line_measurements*

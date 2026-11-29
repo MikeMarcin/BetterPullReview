@@ -1866,6 +1866,31 @@ foreach(bpr_diff_axis_scale IN ITEMS 100 125 150 200)
     )
 endforeach()
 
+# [[BPR-2317]]. One block too long to lay out whole within the input target.
+bpr_add_executable(
+    test_better_pull_review_qt_diff_long_block_measurement_tests
+    diff_long_block_measurement_tests.cpp
+)
+target_link_libraries(
+    test_better_pull_review_qt_diff_long_block_measurement_tests
+    PRIVATE
+        BetterPullReview::AdapterQt
+)
+bpr_enable_hardening(test_better_pull_review_qt_diff_long_block_measurement_tests)
+bpr_enable_warnings(test_better_pull_review_qt_diff_long_block_measurement_tests)
+bpr_add_network_isolated_test(
+    NAME qt_diff_long_block_measurement
+    COMMAND test_better_pull_review_qt_diff_long_block_measurement_tests
+)
+set_tests_properties(
+    qt_diff_long_block_measurement
+    PROPERTIES
+        ENVIRONMENT "${bpr_qt_github_common_environment}"
+        PASS_REGULAR_EXPRESSION "diff-long-block-measurement:pass"
+        RUN_SERIAL TRUE
+        TIMEOUT 240
+)
+
 bpr_add_executable(
     test_better_pull_review_qt_review_queue_tests
     review_queue_tests.cpp

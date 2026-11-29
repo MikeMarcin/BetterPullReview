@@ -121,6 +121,11 @@ namespace bpr::qt {
 		std::uint64_t MeasurementBatches           = 0U;
 		std::uint64_t MeasurementRestarts          = 0U;
 		std::uint32_t MaximumMeasurementBatchLines = 0U;
+		/// [[BPR-2317]]. Pieces of long blocks completed measurements laid
+		/// out, and the longest single measurement turn, in nanoseconds of
+		/// the GUI thread's steady clock.
+		std::uint64_t MeasurementBlockPieces             = 0U;
+		std::int64_t  LongestMeasurementBatchNanoseconds = 0;
 		/// [[BPR-1123]]. Lines a completed measurement took from the pane's
 		/// recorded block heights instead of shaping them again.
 		std::uint64_t MeasurementLinesReused = 0U;
