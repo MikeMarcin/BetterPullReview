@@ -849,6 +849,8 @@ namespace bpr::app {
 		// [[BPR-1736]]. GitHub's answer may have taught the learned fact:
 		// the notice says what is known now.
 		present_filtered_comment();
+		// [[BPR-1739]]. And the server card's Details.
+		present_off_hunk_server_facts();
 	}
 
 	void github_application::implementation::retire_review_ledger(const bool aKeepPrivateReview)

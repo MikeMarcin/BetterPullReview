@@ -159,6 +159,10 @@ namespace bpr::app {
 		Window->publish(placed ? *placed : aUpdate);
 		if (aUpdate.PullRequest) {
 			present_conversation_state();
+			// [[BPR-1739]]. A read after a Publish is when GitHub's answer has
+			// been learned and its thread is read.
+			present_accepted_outside_diff();
+			present_off_hunk_server_facts();
 			present_reviewer_offer();
 			present_description_offer();
 			present_comment_edit_offer();
@@ -296,6 +300,33 @@ namespace bpr::app {
 															now));
 		present_review_comment_holds();
 		present_filtered_comment();
+		present_off_hunk_server_facts();
+	}
+
+	/// \brief [[BPR-1739]]. What each profile learned about a comment
+	/// outside the diff, for its server card's Details: the newest entry on
+	/// its host that the core finds current, in any repository. The card
+	/// names the server the entry was kept under, never its own host's.
+	void github_application::implementation::present_off_hunk_server_facts()
+	{
+		if (Closing || Window == nullptr) {
+			return;
+		}
+		if (!ServerOffHunkFacts || ServerOffHunkFactsRoot != ApplicationDataRoot) {
+			auto opened            = adapters::sqlite::make_profile_off_hunk_fact_store(ApplicationDataRoot);
+			ServerOffHunkFacts     = opened ? std::move(*opened) : nullptr;
+			ServerOffHunkFactsRoot = ApplicationDataRoot;
+		}
+		const auto now   = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+		auto       facts = std::map<core::host_profile_id, qt::server_card_off_hunk_fact>{ };
+		for (const auto& option : ProfileOptions) {
+			const auto entry = application::presented_server_off_hunk_fact(ServerOffHunkFacts.get(), option.Profile.value(), option.Hostname, now);
+			if (!entry) {
+				continue;
+			}
+			facts.insert_or_assign(option.Profile, qt::server_card_off_hunk_fact{ .Accepted = entry->Fact.Observation.State == core::off_hunk_creation_capability::supported, .LearnedUtcMs = entry->Fact.Observation.ObservedUtcMs, .Repository = entry->Fact.Repository, .Product = entry->Key.Product, .ServerVersion = entry->Key.ServerVersion });
+		}
+		Window->present_off_hunk_facts(std::move(facts));
 	}
 
 	void github_application::implementation::retire_review_mutation_host(const core::conversation_mutation_retirement aConversation)

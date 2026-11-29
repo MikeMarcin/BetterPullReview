@@ -1020,6 +1020,13 @@ namespace bpr::qt {
 		ConversationPanel->present_thread_resolutions(std::move(resolved));
 	}
 
+	void workbench_window::present_accepted_outside_diff(std::set<std::string> aThreads)
+	{
+		if (ConversationPanel != nullptr && ConversationPanel->cards() != nullptr) {
+			ConversationPanel->cards()->present_accepted_outside_diff(std::move(aThreads));
+		}
+	}
+
 	void workbench_window::set_thread_resolution_provider(const bool aResolves)
 	{
 		set_thread_resolution_connection(core::thread_resolution_refusal::none, aResolves);

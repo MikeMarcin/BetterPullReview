@@ -23,11 +23,13 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDate>
 #include <QDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
 #include <QListWidget>
+#include <QLocale>
 #include <QMainWindow>
 #include <QMenu>
 #include <QPlainTextEdit>
@@ -1387,6 +1389,82 @@ auto main(int argc, char** argv) -> int
 				expect(std::ranges::none_of(server->PreviousComments, [&carriedBody](const application::staged_review_comment& aComment) { return aComment.Body == carriedBody; }),
 					   "and nothing was published; nothing is resent");
 			}
+
+			// [[BPR-1739]]. The server card's Details say what was learned,
+			// where and when, from the core's current fact; the published
+			// native thread outside the diff says GitHub accepted it there.
+			const auto offHunkCard = [&course]() -> QString {
+				for (auto* const card : course.server_cards()) {
+					if (card->presentation().Current) {
+						const auto* const label = card->details()->findChild<QLabel*>(QStringLiteral("serverCardOffHunkFact"));
+						return label != nullptr ? label->text() : QString{ };
+					}
+				}
+				return { };
+			};
+			const auto today = QLocale{ }.toString(QDate::currentDate(), QStringLiteral("d MMM"));
+			wait([&] { return offHunkCard() == QStringLiteral("Comments outside the diff: not accepted (learned %1 from octo-org/review-repository, GitHub.com)").arg(today); },
+				 "the server card says the refusal was learned today from the repository, on GitHub.com");
+			// No host has accepted such a comment (BPR-Test #125): the fixture
+			// server does, once nothing is learned.
+			static_cast<void>(facts("DELETE FROM off_hunk_fact"));
+			{
+				std::scoped_lock lock{ server->Mutex };
+				server->OffHunkNative = app::detail::review_submission_fixture_state::off_hunk_answer::accept;
+			}
+			course.close_review_sheet();
+			course.choose_modality(qt::review_modality::review);
+			wait([&] { return access::reveal_fixture_file(*application, "review.cpp") == app::detail::fixture_file_reveal_result::shown; }, "review.cpp is shown again");
+			// Head line 91 (zero-based 90), outside every hunk.
+			wait([&] { return course.comparison_surface()->select_conversation_line(core::diff_side::right, 90U); }, "head line 91, outside every hunk, is selected");
+			wait([&] { return drawer->target_notice_text().startsWith(QStringLiteral("GitHub may not place a comment on this line.")); }, "with nothing learned the editor says GitHub may refuse");
+			wait([&] { return course.comment_action()->isEnabled(); }, "Comment is offered at line 91");
+			course.comment_action()->trigger();
+			const auto acceptedBody = std::string{ "note: Accepted outside the diff." };
+			drawer->body_editor()->setPlainText(QString::fromStdString(acceptedBody));
+			wait([&] { return drawer->shown_draft() && drawer->shown_draft()->Body == acceptedBody && !drawer->rejected_candidate(); }, "the accepted comment is kept locally");
+			const auto  beforeAccept = access::review_mutation_evidence(*application);
+			std::size_t attempts     = 0U;
+			{
+				std::scoped_lock lock{ server->Mutex };
+				attempts = server->OffHunkNativePosts;
+			}
+			drawer->publish_action()->trigger();
+			wait([&] { return access::review_mutation_evidence(*application).NativePosts == beforeAccept.NativePosts + 1U; }, "Publish posts it natively");
+			{
+				std::scoped_lock lock{ server->Mutex };
+				expect(server->OffHunkNativePosts == attempts + 1U && access::review_mutation_evidence(*application).FilePosts == beforeAccept.FilePosts, "GitHub created it at the line, and no file comment followed");
+			}
+			wait([&] { return facts("SELECT operation,state,source FROM off_hunk_fact") == std::vector<std::string>{ "0,1,1" }; }, "the acceptance taught supported for a single comment");
+			wait([&] { return offHunkCard() == QStringLiteral("Comments outside the diff: accepted (learned %1 from octo-org/review-repository, GitHub.com)").arg(today); },
+				 "the server card says GitHub accepted it, where and when");
+			// The fixture's reads do not return a comment this course
+			// publishes, but they hold native line threads: PRRT_fixture_1 at
+			// head line 42, four lines before the hunk at 46, which the core
+			// places outside the diff, and PRRT_fixture_3 at line 60 and the
+			// review's threads at 30 to 38, inside hunks.
+			auto* const cards  = course.conversation_panel()->cards();
+			const auto  noteOf = [cards]() -> QString {
+				auto* const label = cards->open_card() != nullptr ? cards->open_card()->findChild<QLabel*>(QStringLiteral("threadSupportNote")) : nullptr;
+				return label != nullptr ? label->text() : QString{ };
+			};
+			const auto marked = [cards] {
+				auto ids = std::vector<std::string>{ };
+				for (const auto& card : cards->cards()) {
+					if (card.AcceptedOutsideDiff) {
+						ids.push_back(card.Id);
+					}
+				}
+				return ids;
+			};
+			wait([&] { return marked() == std::vector<std::string>{ "review-thread:PRRT_fixture_1" }; },
+				 "exactly the native thread the core places outside the diff is marked accepted; the threads inside it and the file thread are not");
+			cards->open_thread("review-thread:PRRT_fixture_1");
+			wait([&] { return noteOf() == QStringLiteral("GitHub accepted a comment outside the diff on this server."); },
+				 "its support note says GitHub accepted it on this server");
+			cards->open_thread("review-thread:PRRT_fixture_3");
+			wait([&] { return cards->open_card() != nullptr && cards->current_thread() == "review-thread:PRRT_fixture_3"; }, "the thread inside a hunk opens");
+			expect(noteOf().isEmpty(), "and says nothing about the diff");
 		}
 		shutdown(*application);
 		application.reset();

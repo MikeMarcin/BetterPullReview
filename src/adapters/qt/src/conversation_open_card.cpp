@@ -3155,13 +3155,16 @@ namespace bpr::qt {
 			badgeRow->addStretch(1);
 			column->addLayout(badgeRow);
 		}
-		if (aCard.FileLevel) {
+		// [[BPR-1739]]. A native thread the core places outside the diff
+		// says, in the same quiet note, that GitHub took it there.
+		if (aCard.FileLevel || aCard.AcceptedOutsideDiff) {
 			auto* const support = new QLabel{ this };
 			support->setObjectName(QStringLiteral("threadSupportNote"));
 			support->setTextFormat(Qt::PlainText);
 			support->setWordWrap(true);
 			support->setFont(scaled(font(), 0.9));
-			support->setText(QStringLiteral("GitHub stores this as a file review comment. The code link in its first post places the thread at this line."));
+			support->setText(aCard.FileLevel ? QStringLiteral("GitHub stores this as a file review comment. The code link in its first post places the thread at this line.")
+											 : QStringLiteral("GitHub accepted a comment outside the diff on this server."));
 			support->setContentsMargins(text_left, 6, text_right, 0);
 			column->addWidget(support);
 		}

@@ -4144,8 +4144,14 @@ function(bpr_verify_app_source_tree app_source_root)
 	# narrowly scoped NOLINT). No grant, provider, transport, mutation or
 	# publication path changes; full application and mutation-branch digests
 	# are unchanged.
+	# [[BPR-1739]] the server card's Details line and the published thread's
+	# Support details line about comments outside the diff: the composition
+	# reads the profile's learned off-hunk facts on their own connection
+	# (make_profile_off_hunk_fact_store, a read only) and places native
+	# threads by core::accepted_outside_diff. No grant, provider, transport,
+	# mutation or publication path changes.
 	set(bpr_expected_production_app_manifest_digest
-        "ea5706b4d7a86ba9dbf6699ce6d61bbff741ca45646b3e65acd25a017959936a"
+        "325bec3c8392a69f3f6efc252028faa373d7b1a155d62f7c620b17d4ba59e5e2"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

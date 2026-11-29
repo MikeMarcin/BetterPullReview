@@ -1529,6 +1529,13 @@ namespace bpr::qt {
 				shown.Capabilities = SessionPanel->capabilities();
 				shown.RateLimits   = SessionPanel->rate_limits();
 			}
+			// [[BPR-1739]]. Each of this host's profiles' learned fact; the card
+			// says the one for the profile it speaks for.
+			for (const auto& [profile, fact] : OffHunkFactsByProfile) {
+				if (card->holds(profile)) {
+					shown.OffHunkFacts.emplace(profile, fact);
+				}
+			}
 			const auto holdsSignIn = DevicePanel != nullptr && card->device_sign_in() == DevicePanel;
 			// A running flow's row stays with its card; a finished one is said
 			// only on the host it was asked for, so choosing another host does not

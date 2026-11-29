@@ -1231,6 +1231,15 @@ namespace bpr::qt {
 		update_server_cards();
 	}
 
+	void workbench_window::present_off_hunk_facts(std::map<core::host_profile_id, server_card_off_hunk_fact> aFacts)
+	{
+		if (OffHunkFactsByProfile == aFacts) {
+			return;
+		}
+		OffHunkFactsByProfile = std::move(aFacts);
+		update_server_cards();
+	}
+
 	void workbench_window::present_github_cli_discovery(
 		const github_cli_discovery_state aState, const std::size_t aAccounts)
 	{

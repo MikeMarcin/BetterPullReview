@@ -3731,7 +3731,15 @@ diff, before Publish, the editor says "GitHub can't place a comment on this
 line. It will be posted as a file comment that links to the line." once GitHub
 refused such a comment there, and "GitHub may not place a comment on this line.
 If it refuses, the comment is posted as a file comment that links to the line."
-while nothing is learned; a line GitHub accepted carries no mark. GitHub.com's
+while nothing is learned; a line GitHub accepted carries no mark. A published
+native thread at a line the core places outside the diff says in its Support
+details "GitHub accepted a comment outside the diff on this server." The server
+card's Details say, for the profile the card speaks for, the newest entry on its
+host that the core finds current, in any repository: "Comments outside the
+diff: accepted (learned 22 Oct from owner/repo, GitHub Enterprise Server
+3.23.1)", "not accepted (learned …)" or "not known yet". The server named is the
+one whose answer taught the fact, never the card's host, and the line never says
+what a version supports ([[BPR-1739]]). GitHub.com's
 refusal posts the file comment at once; a refusal BetterPullReview could not
 classify says "GitHub refused a line comment here. Publish as file comment?",
 keeps the draft, and the next Publish posts the file comment. Start a review

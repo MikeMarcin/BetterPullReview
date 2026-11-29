@@ -1392,6 +1392,10 @@ namespace bpr::app {
 
 		void demote_off_hunk_fact(const application::review_submission_request& aRefused);
 
+		void present_off_hunk_server_facts();
+
+		void present_accepted_outside_diff();
+
 		void retire_review_mutation_host(const core::conversation_mutation_retirement aConversation);
 
 		[[nodiscard]] auto thread_resolution_connection_refusal() const -> core::thread_resolution_refusal;
@@ -1726,6 +1730,11 @@ namespace bpr::app {
 		mutable std::unique_ptr<application::off_hunk_fact_port> OffHunkFacts;
 		mutable std::filesystem::path                            OffHunkFactsRoot;
 		mutable bool                                             OffHunkFactsOpened = false;
+		/// [[BPR-1739]]. The same facts for the server cards, read across the
+		/// profile's repositories on a connection of their own; opened once a
+		/// journal exists under the data root.
+		std::unique_ptr<application::off_hunk_fact_port> ServerOffHunkFacts;
+		std::filesystem::path                            ServerOffHunkFactsRoot;
 		/// [[BPR-1735]]. The comments pending in the review on this head, as
 		/// last published to it, which the core holds back when it places one
 		/// outside GitHub's diff.

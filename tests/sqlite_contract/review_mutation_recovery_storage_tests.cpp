@@ -718,6 +718,39 @@ namespace {
 		expect(demoted && demoted->Key.ServerVersion.empty() && demoted->Fact.Observation.ObservedUtcMs == 301 * day, "under the supported entry's key, now");
 		expect(!application::demote_off_hunk_fact(facts, dotcom.Scope, taught(state::supported, 0), 302 * day), "and nothing is demoted twice");
 
+		// [[BPR-1739]]. A server card's read: the profile's entries on one
+		// host in every repository, newest first, opened with no pull request
+		// and decided current by the core.
+		{
+			auto empty = temporary_directory{ };
+			expect(!adapters::sqlite::make_profile_off_hunk_fact_store(empty.Path).has_value() && !std::filesystem::exists(empty.Path / "state"),
+				   "with no journal there is nothing to read, and reading creates none");
+		}
+		auto profile = adapters::sqlite::make_profile_off_hunk_fact_store(directory.Path);
+		expect(profile.has_value(), "the profile's facts open with no pull request");
+		auto other3                       = dotcom;
+		other3.Scope.RepositoryDatabaseId = 9U;
+		auto accepted                     = taught(state::supported, 305 * day);
+		accepted.Repository               = "octo-org/other";
+		expect(facts->record(other3, accepted).has_value(), "another repository on GitHub.com accepts later");
+		auto foreign          = dotcom;
+		foreign.Scope.Profile = 3U;
+		expect(facts->record(foreign, taught(state::unsupported, 306 * day)).has_value(), "another profile refuses later still");
+		const auto server = (*profile)->load_server(dotcom.Scope.Profile, "github.com");
+		expect(server && server->size() == 3U && server->front().Key == other3 && server->front().Fact == accepted
+				   && std::ranges::all_of(*server, [](const application::off_hunk_fact_entry& aEntry) { return aEntry.Key.Scope.Profile == 2U && aEntry.Key.Scope.Host == "github.com"; }),
+			   "the read is this profile's on this host, newest first, across repositories and operations");
+		const auto shown = application::presented_server_off_hunk_fact(profile->get(), 2U, "github.com", 305 * day + 1);
+		expect(shown && shown->Key == other3 && shown->Fact == accepted, "the card shows the newest current entry, from the repository that taught it");
+		const auto later = application::presented_server_off_hunk_fact(profile->get(), 2U, "github.com", 305 * day + 14 * day);
+		expect(!later, "once the core finds every entry expired, nothing is known");
+		expect(!application::presented_server_off_hunk_fact(profile->get(), 2U, "ghe.example.com", 305 * day + 1), "and another host has learned nothing");
+		const auto future = application::presented_server_off_hunk_fact(profile->get(), 2U, "github.com", 302 * day);
+		expect(future && future->Fact.Observation.State == state::unsupported && future->Fact.Observation.ObservedUtcMs == 301 * day,
+			   "an entry observed after now is not current: the newest one that is, is shown");
+		expect(!(*profile)->load_server(0U, "github.com").has_value() && !(*profile)->load_server(2U, "").has_value(), "a read names a profile and a host");
+		profile->reset();
+
 		// Version 8 had no facts: it migrates with nothing learned.
 		other->reset();
 		store->reset();

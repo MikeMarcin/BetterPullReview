@@ -4,6 +4,7 @@
 #include "bpr/application/github_projection.hpp"
 #include "bpr/application/public_preview_projection.hpp"
 #include "bpr/application/review_queue_enrollment.hpp"
+#include "bpr/core/off_hunk_fact.hpp"
 
 #include <QString>
 #include <QWidget>
@@ -12,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -88,6 +90,33 @@ namespace bpr::qt {
 		auto operator==(const server_card_cli_account&) const -> bool = default;
 	};
 
+	/// \brief [[BPR-1739]]. What GitHub's answer to a reviewer's comment
+	/// outside its diff taught on a server, as the core found it current.
+	///
+	/// \details The product and version are those of the server that answered,
+	/// kept with the fact, never the card's host: the card's Details say them
+	/// as where the lesson was learned, not as what a version supports.
+	struct server_card_off_hunk_fact
+	{
+		/// GitHub created the comment; otherwise it refused it, naming the line.
+		bool Accepted = false;
+		/// When GitHub answered, in UTC milliseconds since the Unix epoch.
+		std::int64_t LearnedUtcMs = 0;
+		/// The repository that taught it, as `owner/name`.
+		std::string                 Repository;
+		core::github_server_product Product = core::github_server_product::github_com;
+		/// GitHub Enterprise Server's `installed_version`; empty on GitHub.com.
+		std::string ServerVersion;
+
+		auto operator==(const server_card_off_hunk_fact&) const -> bool = default;
+	};
+
+	/// \brief [[BPR-1739]]. The Details line about comments outside the diff:
+	/// "Comments outside the diff: accepted (learned 22 Oct from owner/repo,
+	/// GitHub Enterprise Server 3.23.1)", "not accepted (learned ...)", or "not
+	/// known yet" with none.
+	[[nodiscard]] auto off_hunk_fact_text(const std::optional<server_card_off_hunk_fact>& aFact) -> QString;
+
 	/// \brief The window's decision about one host, as its card presents it.
 	///
 	/// \details Everything here is decided outside the card, from the session
@@ -135,6 +164,10 @@ namespace bpr::qt {
 		std::vector<server_card_cli_account> CliAccounts;
 		/// Whether Check gh again can be asked for now.
 		bool CliCheckAdmitted = false;
+		/// [[BPR-1739]]. What each of this host's profiles learned about a
+		/// comment outside the diff; a profile absent has learned nothing
+		/// current. The card says the one for the profile it speaks for.
+		std::map<core::host_profile_id, server_card_off_hunk_fact> OffHunkFacts;
 
 		auto operator==(const server_card_presentation&) const -> bool = default;
 	};
@@ -180,7 +213,8 @@ namespace bpr::qt {
 	/// on what terms, or the ways in: Sign in, Connect, and RFC-BPR-0015's
 	/// GitHub CLI offer with its trust warning when the host has a GitHub CLI
 	/// profile. The rows are Access, Rate limit and a Details disclosure
-	/// holding the capabilities, the rate limits and the last problem with
+	/// holding the capabilities, what GitHub taught about comments outside
+	/// the diff ([[BPR-1739]]), the rate limits and the last problem with
 	/// Copy details.
 	///
 	/// Presentation only. The card reaches no store, vault, provider or
@@ -340,6 +374,7 @@ namespace bpr::qt {
 		QLabel*                     DetailsSummary = nullptr;
 		QWidget*                    Details        = nullptr;
 		std::array<QLabel*, 4>      CapabilityValues{ };
+		QLabel*                     OffHunkFactLabel = nullptr;
 		std::array<QLabel*, 3>      RateLimitNames{ };
 		std::array<QLabel*, 3>      RateLimitValues{ };
 		QLabel*                     RateLimitsUnreported = nullptr;

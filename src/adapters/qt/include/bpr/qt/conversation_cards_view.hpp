@@ -446,6 +446,9 @@ namespace bpr::qt {
 		/// [[BPR-1290]]. GitHub stores the thread as a file comment that its
 		/// code link places at a line (RFC-BPR-0022).
 		bool FileLevel = false;
+		/// [[BPR-1739]]. A native line thread the core places outside
+		/// GitHub's diff: its support note says GitHub accepted it there.
+		bool AcceptedOutsideDiff = false;
 		/// [[BPR-1374]]. My unsent reply: on a thread's note, the reply I have
 		/// written in it and not sent; on my kept reply's own note, where its
 		/// thread stands. None when there is no unsent reply.
@@ -1031,6 +1034,9 @@ namespace bpr::qt {
 		/// \brief [[BPR-1741]]. Each thread's resolution as the viewer
 		/// should see it and GitHub's permission for it, by thread identity.
 		void present_thread_resolutions(std::map<std::string, thread_resolution_presentation> aByThread);
+		/// \brief [[BPR-1739]]. The native line threads, by thread identity,
+		/// that the core places outside GitHub's diff.
+		void present_accepted_outside_diff(std::set<std::string> aThreads);
 		/// \brief [[BPR-0657]]. Offers Resolve and Unresolve on the threads when the
 		/// provider and the server both resolve threads.
 		void               set_resolution_offered(bool aOffered);
@@ -1431,6 +1437,7 @@ namespace bpr::qt {
 		card_thread_dispatch                                                                 ThreadDispatch;
 		card_action_dispatch                                                                 ActionDispatch;
 		defect_badges                                                                        DefectBadges;
+		std::set<std::string>                                                                AcceptedOutsideDiff;
 		std::function<void(QMenu&, const std::string&)>                                      ContextMenuBuilder;
 		std::function<void(const std::string&)>                                              AuthorReadDispatch;
 		std::function<void()>                                                                MarksObserver;

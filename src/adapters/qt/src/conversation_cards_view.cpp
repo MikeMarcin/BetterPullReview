@@ -845,6 +845,15 @@ namespace bpr::qt {
 		ContextMenuBuilder = std::move(aBuilder);
 	}
 
+	void conversation_cards_view::present_accepted_outside_diff(std::set<std::string> aThreads)
+	{
+		if (AcceptedOutsideDiff == aThreads) {
+			return;
+		}
+		AcceptedOutsideDiff = std::move(aThreads);
+		relayout();
+	}
+
 	void conversation_cards_view::set_defect_badges(defect_badges aBadges)
 	{
 		if (DefectBadges == aBadges) {
@@ -3474,6 +3483,7 @@ namespace bpr::qt {
 			card.ReplyOnThread       = replyDecision.Route == core::thread_reply_route::on_thread;
 			card.ReplyRefusal        = isThread && !thread_reply_refusal_text(replyDecision.Refusal).isEmpty() ? replyDecision.Refusal : core::thread_reply_refusal::none;
 			card.FileLevel           = node.SemanticAnchor.has_value() && node.RemoteSubject == application::github_conversation_remote_subject::file;
+			card.AcceptedOutsideDiff = isThread && !card.FileLevel && node.RemoteSubject == application::github_conversation_remote_subject::line && AcceptedOutsideDiff.contains(node.Id);
 			card.Suggestion          = suggestion_placement_of(node);
 			if (!isThread) {
 				const auto state = ReadStateByThread.find(node.Id);
@@ -3862,7 +3872,7 @@ namespace bpr::qt {
 		// keeps its widgets, its focus and the reply being typed.
 		auto key = QString::fromStdString(card.Id) + QChar{ 0x1f } + card.DefectBadge + QChar{ 0x1f }
 			+ QString::number(static_cast<int>(card.Resolved)) + QString::number(static_cast<int>(card.Outdated)) + QString::number(static_cast<int>(card.ReplyOnThread)) + QString::number(static_cast<int>(card.ReplyRefusal))
-			+ QString::number(static_cast<int>(card.ResolutionPending)) + QString::number(static_cast<int>(card.ResolutionPermitted))
+			+ QString::number(static_cast<int>(card.ResolutionPending)) + QString::number(static_cast<int>(card.ResolutionPermitted)) + QString::number(static_cast<int>(card.AcceptedOutsideDiff))
 
 			+ QString::number(static_cast<int>(ResolutionOffered)) + QString::number(static_cast<int>(Feed))
 			+ card.Excerpt + card.Verdict + Viewer + QChar{ 0x1f } + QString::fromStdString(Picked) + QString::number(static_cast<int>(card.Writing))

@@ -957,6 +957,10 @@ namespace bpr::qt {
 		/// \brief [[BPR-1741]]. The posts' reactions, by GitHub node,
 		/// and each thread's resolution as the viewer should see them.
 		void present_conversation_state(std::map<std::string, core::reaction_summary> aReactions, std::map<std::string, thread_resolution_presentation> aResolutions);
+		/// \brief [[BPR-1739]]. The native line threads, by thread identity,
+		/// that the core places outside GitHub's diff: their support notes say
+		/// GitHub accepted them there.
+		void present_accepted_outside_diff(std::set<std::string> aThreads);
 		/// \brief [[BPR-0657]]. Whether the composed provider resolves threads; with
 		/// the server's capability this is what offers Resolve on the cards.
 		void set_thread_resolution_provider(bool aResolves);
@@ -1051,6 +1055,10 @@ namespace bpr::qt {
 		void set_github_cli_check_dispatch(github_cli_discovery_dispatch aDispatch);
 		/// \brief [[BPR-1373]]. Every gh account by hostname, from the last check.
 		void present_cli_accounts(std::map<std::string, std::vector<server_card_cli_account>, std::less<>> aAccounts);
+		/// \brief [[BPR-1739]]. What each profile learned about a comment
+		/// outside the diff, as the core found it current; a profile absent
+		/// has learned nothing. Said in its server card's Details.
+		void present_off_hunk_facts(std::map<core::host_profile_id, server_card_off_hunk_fact> aFacts);
 		/// \brief Presents the bounded result of an explicitly requested CLI inventory.
 		void present_github_cli_discovery(github_cli_discovery_state aState, std::size_t aAccounts = 0U);
 		/// \brief RFC-BPR-0032 amendment r1. Settings' Add account: Home's account setup.
@@ -4022,6 +4030,7 @@ namespace bpr::qt {
 		github_cli_discovery_dispatch                                            GithubCliDiscoveryDispatch;
 		github_cli_discovery_dispatch                                            GithubCliCheckDispatch;
 		std::map<std::string, std::vector<server_card_cli_account>, std::less<>> CliAccountsByHost;
+		std::map<core::host_profile_id, server_card_off_hunk_fact>               OffHunkFactsByProfile;
 		github_cli_discovery_state                                               GithubCliDiscoveryState = github_cli_discovery_state::idle;
 		QPointer<QMessageBox>                                                    ForgetServerConfirmation;
 		/// [[BPR-0773]]. The hostname a device flow was last asked for; its

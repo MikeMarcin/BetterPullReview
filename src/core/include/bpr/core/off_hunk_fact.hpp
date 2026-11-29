@@ -148,5 +148,13 @@ namespace bpr::core {
 	/// a review never probes, so a line outside the diff is carried only when
 	/// GitHub has accepted such a comment (D3).
 	[[nodiscard]] auto holds_review_comment(github_diff_placement aPlacement, off_hunk_creation_capability aFact) noexcept -> bool;
+
+	/// \brief [[BPR-1739]]. Whether a published native line thread is
+	/// evidence that GitHub accepted a comment outside its diff: the core
+	/// places its line outside every hunk.
+	///
+	/// \details The thread's existence is GitHub's answer; nothing here reads
+	/// the host's name, product or version, or the learned fact.
+	[[nodiscard]] auto accepted_outside_diff(github_diff_placement aPlacement) noexcept -> bool;
 }
 #endif

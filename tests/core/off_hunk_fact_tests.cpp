@@ -107,6 +107,16 @@ namespace {
 		expect(!core::newer_off_hunk_fact(std::nullopt, std::nullopt), "none of either is none");
 	}
 
+	/// [[BPR-1739]]. A native thread the core places outside the diff is
+	/// GitHub's acceptance; one inside it, or with nothing read, is not.
+	void accepted_threads()
+	{
+		expect(core::accepted_outside_diff(github_diff_placement::outside_diff) && core::accepted_outside_diff(github_diff_placement::range_outside_diff),
+			   "a native thread outside every hunk was accepted there");
+		expect(!core::accepted_outside_diff(github_diff_placement::in_diff) && !core::accepted_outside_diff(github_diff_placement::unknown),
+			   "inside a hunk, or with no merge base read, nothing is said");
+	}
+
 	void versions()
 	{
 		expect(core::valid_github_server_version(product::github_com, ""), "GitHub.com has no version");
@@ -127,6 +137,7 @@ auto main() -> int
 	equal_inputs_equal_routes();
 	lifetime();
 	newest_wins();
+	accepted_threads();
 	versions();
 	std::cout << "core_off_hunk_fact:pass\n";
 	return 0;

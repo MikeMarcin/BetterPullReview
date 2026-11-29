@@ -525,6 +525,7 @@ namespace bpr::app {
 					found->second.Answer = aObservation;
 					present_filtered_comment();
 					present_review_comment_holds();
+					present_accepted_outside_diff();
 				})) {
 				GitHubDiffLines.insert_or_assign(path, github_diff_lines_entry{ .Head = commits->first, .MergeBase = commits->second, .Answer = application::github_diff_lines_observation{ .Request = request, .Status = application::github_diff_lines_status::unauthorized, .BaseToHead = std::nullopt } });
 			}
@@ -562,6 +563,39 @@ namespace bpr::app {
 		}
 		const auto hex = core::canonical_hex(target->Commit);
 		return qt::filtered_comment_presentation{ .Selection = line, .Target = *target, .Commit = QString::fromUtf8(hex.view().substr(0U, 7U)), .Learned = learned };
+	}
+
+	/// \brief [[BPR-1739]]. The native line threads of the accepted read
+	/// whose line the core places outside GitHub's diff: GitHub accepted each
+	/// there, and its support note says so. Only paths whose diff is already
+	/// read are placed, and the file shown is asked for; nothing reads the
+	/// host's name, product or version.
+	void github_application::implementation::present_accepted_outside_diff()
+	{
+		if (Closing || Window == nullptr || !WindowRead || !WindowRead->accepted_snapshot()) {
+			return;
+		}
+		if (SelectedDiffPublication && !SelectedDiffPublication->Key.Filter) {
+			const auto bytes = SelectedDiffPublication->Request.File.CurrentPath.generic_u8string();
+			request_github_diff_lines({ std::string{ bytes.begin(), bytes.end() } });
+		}
+		auto accepted = std::set<std::string>{ };
+		for (const auto& thread : WindowRead->accepted_snapshot()->ReviewThreads) {
+			if (thread.Subject != application::github_review_thread_subject::line || thread.Outdated || !thread.Line || *thread.Line == 0U
+				|| thread.DiffSide == application::github_diff_side::uninitialized) {
+				continue;
+			}
+			const auto source = whole_diff_source(thread.Path);
+			if (!source || !source->BaseToHead) {
+				continue;
+			}
+			// GitHub's line is one-based; a left line is the merge base's.
+			const auto side = thread.DiffSide == application::github_diff_side::left ? core::diff_side::left : core::diff_side::right;
+			if (core::accepted_outside_diff(core::place_on_github_diff(source->BaseToHead, side, *thread.Line - 1U, std::nullopt))) {
+				accepted.insert(thread_identity(thread));
+			}
+		}
+		Window->present_accepted_outside_diff(std::move(accepted));
 	}
 
 	/// \brief [[BPR-1735]]. Holds every comment pending in the review that

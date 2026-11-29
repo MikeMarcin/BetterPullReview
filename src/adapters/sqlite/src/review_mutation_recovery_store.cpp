@@ -17,6 +17,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -529,6 +530,43 @@ namespace bpr::adapters::sqlite {
 				return load_locked(aScope, aOperation);
 			}
 
+			auto load_server(const std::uint64_t aProfile, const std::string& aHost) -> std::expected<std::vector<application::off_hunk_fact_entry>, failure> override
+			{
+				if (aProfile == 0U || aProfile > maximum_stored || aHost.empty() || aHost.size() > 253U) {
+					return std::unexpected(failure::conflict);
+				}
+				std::scoped_lock lock{ Mutex };
+				// Newest first; equal observations in one fixed order, so the
+				// same journal always answers the same way.
+				auto query = detail::prepare(Database,
+											 "SELECT account,repository_id,operation,profile_revision,product,server_version,api_version,classifier,state,source,observed_utc_ms,repository,"
+											 "pull_request,path,line FROM off_hunk_fact WHERE profile=?1 AND host=?2 "
+											 "ORDER BY observed_utc_ms DESC, repository_id, account, operation LIMIT ?3");
+				if (!query || ::sqlite3_bind_int64(query->Value, 1, static_cast<std::int64_t>(aProfile)) != SQLITE_OK || !bind_text(query->Value, 2, aHost)
+					|| ::sqlite3_bind_int64(query->Value, 3, static_cast<std::int64_t>(maximum_server_entries)) != SQLITE_OK) {
+					return std::unexpected(failure::unavailable);
+				}
+				auto entries = std::vector<application::off_hunk_fact_entry>{ };
+				for (auto row = ::sqlite3_step(query->Value); row != SQLITE_DONE; row = ::sqlite3_step(query->Value)) {
+					if (row != SQLITE_ROW) {
+						return std::unexpected(failure::unavailable);
+					}
+					const auto account   = ::sqlite3_column_int64(query->Value, 0);
+					const auto repoId    = ::sqlite3_column_int64(query->Value, 1);
+					const auto operation = ::sqlite3_column_int64(query->Value, 2);
+					if (account <= 0 || repoId <= 0 || operation < 0 || operation > 1) {
+						return std::unexpected(failure::integrity_failure);
+					}
+					const auto scope = application::off_hunk_fact_scope{ .Profile = aProfile, .Host = aHost, .Account = static_cast<std::uint64_t>(account), .RepositoryDatabaseId = static_cast<std::uint64_t>(repoId) };
+					auto       entry = entry_at(query->Value, 3, scope, static_cast<core::off_hunk_fact_operation>(operation));
+					if (!entry) {
+						return std::unexpected(failure::integrity_failure);
+					}
+					entries.push_back(std::move(*entry));
+				}
+				return entries;
+			}
+
 			auto record(const application::off_hunk_fact_key& aKey, const application::off_hunk_fact& aFact) -> std::expected<void, failure> override
 			{
 				if (!application::valid(aKey) || !application::valid(aFact) || !storable(aKey.Scope) || aKey.ProfileRevision > maximum_stored || aFact.PullRequest > maximum_stored) {
@@ -622,15 +660,28 @@ namespace bpr::adapters::sqlite {
 				if (row != SQLITE_ROW) {
 					return std::unexpected(failure::unavailable);
 				}
-				const auto integer = [&query](const int aColumn) { return ::sqlite3_column_int64(query->Value, aColumn); };
-				const auto version = text_at(query->Value, 2);
-				const auto repo    = text_at(query->Value, 8);
-				const auto path    = text_at(query->Value, 10);
+				auto entry = entry_at(query->Value, 0, aScope, aOperation);
+				if (!entry || ::sqlite3_step(query->Value) != SQLITE_DONE) {
+					return std::unexpected(failure::integrity_failure);
+				}
+				return entry;
+			}
+
+			/// \brief The entry a row holds from `aFirst`: the key's rest, the
+			/// observation and the comment that taught it, under `aScope` and
+			/// `aOperation`; none when a column is outside the table's checks.
+			[[nodiscard]] static auto entry_at(::sqlite3_stmt* const aStatement, const int aFirst, const application::off_hunk_fact_scope& aScope, const core::off_hunk_fact_operation aOperation)
+				-> std::optional<application::off_hunk_fact_entry>
+			{
+				const auto integer = [aStatement, aFirst](const int aColumn) { return ::sqlite3_column_int64(aStatement, aFirst + aColumn); };
+				const auto version = text_at(aStatement, aFirst + 2);
+				const auto repo    = text_at(aStatement, aFirst + 8);
+				const auto path    = text_at(aStatement, aFirst + 10);
 				// The table's checks bound every column; a row outside them is not ours.
 				if (!version || !repo || !path || integer(0) <= 0 || integer(1) < 1 || integer(1) > 2 || integer(3) <= 0 || integer(3) > std::numeric_limits<std::uint32_t>::max()
 					|| integer(4) <= 0 || integer(4) > std::numeric_limits<std::uint32_t>::max() || integer(5) < 1 || integer(5) > 2 || integer(6) < 1 || integer(6) > 2
 					|| integer(9) <= 0 || integer(11) < 0 || integer(11) > std::numeric_limits<std::uint32_t>::max()) {
-					return std::unexpected(failure::integrity_failure);
+					return std::nullopt;
 				}
 				auto entry = application::off_hunk_fact_entry{
 					.Key  = { .Scope              = aScope,
@@ -648,10 +699,10 @@ namespace bpr::adapters::sqlite {
 							  .Path        = *path,
 							  .Line        = static_cast<std::uint32_t>(integer(11)) },
 				};
-				if (!application::valid(entry.Key) || !application::valid(entry.Fact) || ::sqlite3_step(query->Value) != SQLITE_DONE) {
-					return std::unexpected(failure::integrity_failure);
+				if (!application::valid(entry.Key) || !application::valid(entry.Fact)) {
+					return std::nullopt;
 				}
-				return std::optional{ std::move(entry) };
+				return entry;
 			}
 
 			::sqlite3*& Database;
@@ -1205,6 +1256,10 @@ namespace bpr::adapters::sqlite {
 				-> std::expected<std::optional<application::off_hunk_fact_entry>, application::review_mutation_recovery_failure> override
 			{
 				return Facts.load_scope(aScope, aOperation);
+			}
+			auto load_server(const std::uint64_t aProfile, const std::string& aHost) -> std::expected<std::vector<application::off_hunk_fact_entry>, application::review_mutation_recovery_failure> override
+			{
+				return Facts.load_server(aProfile, aHost);
 			}
 			auto record(const application::off_hunk_fact_key& aKey, const application::off_hunk_fact& aFact) -> std::expected<void, application::review_mutation_recovery_failure> override
 			{
@@ -2389,14 +2444,19 @@ namespace bpr::adapters::sqlite {
 		/// and, on Windows, bound to the handle SQLite holds. A narrow
 		/// `path.string()` is the ANSI code page on Windows, which cannot spell
 		/// a profile root outside it.
+		///
+		/// [[BPR-1739]]. Unscoped, it names no pull request and keeps no scope
+		/// row: what the profile's learned off-hunk facts are read through.
 		[[nodiscard]] auto open_recovery_journal(
-			const review_mutation_recovery_configuration& aConfiguration)
+			const review_mutation_recovery_configuration& aConfiguration,
+			const bool                                    aScoped = true)
 			-> std::expected<recovery_journal, application::review_mutation_recovery_failure>
 		{
 			using failure = application::review_mutation_recovery_failure;
-			if (aConfiguration.StorageRoot.empty() || aConfiguration.Host.empty()
-				|| aConfiguration.Account.empty() || aConfiguration.Repository.empty()
-				|| aConfiguration.PullRequest <= 0) {
+			if (aConfiguration.StorageRoot.empty()
+				|| (aScoped
+					&& (aConfiguration.Host.empty() || aConfiguration.Account.empty()
+						|| aConfiguration.Repository.empty() || aConfiguration.PullRequest <= 0))) {
 				return std::unexpected(failure::unavailable);
 			}
 			// [[BPR-2215]]. A review opens the mutation, off-hunk and submission
@@ -2430,7 +2490,7 @@ namespace bpr::adapters::sqlite {
 				close();
 				return std::unexpected(translate(schema.error()));
 			}
-			auto scope = scope_id(database, aConfiguration);
+			auto scope = aScoped ? scope_id(database, aConfiguration) : std::expected<std::int64_t, detail::failure>{ 0 };
 			if (!scope) {
 				close();
 				return std::unexpected(translate(scope.error()));
@@ -2469,6 +2529,25 @@ namespace bpr::adapters::sqlite {
 		}
 		return std::unique_ptr<application::off_hunk_fact_port>{
 			new off_hunk_fact_store{ std::move(*journal) }
+		};
+	}
+	auto make_profile_off_hunk_fact_store(const std::filesystem::path& aStorageRoot)
+		-> std::expected<
+			std::unique_ptr<application::off_hunk_fact_port>,
+			application::review_mutation_recovery_failure>
+	{
+		// Reading creates nothing: with no journal there is nothing learned.
+		auto       status  = std::error_code{ };
+		const auto journal = std::filesystem::symlink_status(aStorageRoot / "state" / "v1" / RecoveryName, status);
+		if (aStorageRoot.empty() || status || !std::filesystem::is_regular_file(journal)) {
+			return std::unexpected(application::review_mutation_recovery_failure::unavailable);
+		}
+		auto opened = open_recovery_journal({ .StorageRoot = aStorageRoot }, false);
+		if (!opened) {
+			return std::unexpected(opened.error());
+		}
+		return std::unique_ptr<application::off_hunk_fact_port>{
+			new off_hunk_fact_store{ std::move(*opened) }
 		};
 	}
 	auto make_review_submission_recovery_store(

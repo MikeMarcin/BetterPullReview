@@ -36,6 +36,8 @@
 #include <QColor>
 #include <QComboBox>
 #include <QCursor>
+#include <QDate>
+#include <QDateTime>
 #include <QDeadlineTimer>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -74,6 +76,8 @@
 #include <QTextDocument>
 #include <QTextEdit>
 #include <QTextTable>
+#include <QTime>
+#include <QTimeZone>
 #include <QToolButton>
 #include <QTreeView>
 #include <QTreeWidget>
@@ -2061,6 +2065,28 @@ namespace {
 				&& rateTexts[1].isEmpty()
 				&& rateTexts[2].startsWith(QLocale{ }.toString(qulonglong{ 4'998U })),
 			"capability tri-state and numeric rate observations remain distinct");
+		// [[BPR-1739]]. What GitHub's answer taught about a comment outside the
+		// diff is one line of Details, in the card's words, for the profile the
+		// card speaks for; the server it names is the one kept with the fact,
+		// never the card's host, product or version (AC3).
+		const auto offHunkText = [&enterpriseCard] {
+			const auto* const label = enterpriseCard->details()->findChild<QLabel*>(QStringLiteral("serverCardOffHunkFact"));
+			return label != nullptr ? label->text() : QString{ };
+		};
+		expect(offHunkText() == QStringLiteral("Comments outside the diff: not known yet"), "with nothing learned the card says it is not known yet");
+		const auto year    = QDate::currentDate().year();
+		const auto learned = QDateTime{ QDate{ year, 10, 22 }, QTime{ 12, 0 }, QTimeZone::UTC }.toMSecsSinceEpoch();
+		const auto day     = QLocale{ }.toString(QDate{ year, 10, 22 }, QStringLiteral("d MMM"));
+		window.present_off_hunk_facts({ { core::host_profile_id{ 12U }, qt::server_card_off_hunk_fact{ .Accepted = true, .LearnedUtcMs = learned, .Repository = "owner/repo", .Product = core::github_server_product::github_enterprise_server, .ServerVersion = "3.23.1" } },
+										{ core::host_profile_id{ 11U }, qt::server_card_off_hunk_fact{ .Accepted = false, .LearnedUtcMs = learned, .Repository = "other/repo", .Product = core::github_server_product::github_com } } });
+		expect(offHunkText() == QStringLiteral("Comments outside the diff: accepted (learned %1 from owner/repo, GitHub Enterprise Server 3.23.1)").arg(day),
+			   "an acceptance names when, where and on which server it was learned");
+		window.present_off_hunk_facts({ { core::host_profile_id{ 12U }, qt::server_card_off_hunk_fact{ .Accepted = false, .LearnedUtcMs = learned, .Repository = "owner/repo", .Product = core::github_server_product::github_com } } });
+		expect(offHunkText() == QStringLiteral("Comments outside the diff: not accepted (learned %1 from owner/repo, GitHub.com)").arg(day) && !offHunkText().contains(QStringLiteral("ghe.example.invalid"))
+				   && !offHunkText().contains(QStringLiteral("supported")),
+			   "a refusal says not accepted, naming the server the fact was kept under rather than the card's host, and never what a version supports");
+		window.present_off_hunk_facts({ });
+		expect(offHunkText() == QStringLiteral("Comments outside the diff: not known yet"), "and once nothing current is kept, not known yet again");
 
 		window.show();
 		QApplication::processEvents();

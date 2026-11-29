@@ -33,6 +33,18 @@ namespace bpr::adapters::sqlite {
 		-> std::expected<
 			std::unique_ptr<application::off_hunk_fact_port>,
 			application::review_mutation_recovery_failure>;
+
+	/// \brief [[BPR-1739]]. The learned off-hunk facts of the profile's
+	/// recovery journal under `aStorageRoot`, for its server cards: on a
+	/// connection of their own and in no pull request's scope.
+	///
+	/// \details Unavailable while no journal exists there, so reading creates
+	/// none; a later call opens the one a publication made.
+	[[nodiscard]] auto make_profile_off_hunk_fact_store(
+		const std::filesystem::path& aStorageRoot)
+		-> std::expected<
+			std::unique_ptr<application::off_hunk_fact_port>,
+			application::review_mutation_recovery_failure>;
 } // namespace bpr::adapters::sqlite
 
 #endif

@@ -15,6 +15,7 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QColor>
+#include <QDate>
 #include <QDateTime>
 #include <QEvent>
 #include <QFont>
@@ -31,6 +32,7 @@
 #include <QRectF>
 #include <QSignalBlocker>
 #include <QStringList>
+#include <QTimeZone>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <QVariant>
@@ -582,6 +584,13 @@ namespace bpr::qt {
 			CapabilityValues[index]->setAccessibleName(capabilityNames[index]);
 			detailsLayout->addWidget(CapabilityValues[index], detailRow, 1);
 		}
+		// [[BPR-1739]]. What GitHub's own answer taught about a comment
+		// outside the diff, one sentence across the grid beside the
+		// capabilities it qualifies.
+		OffHunkFactLabel = make_label(Details, QStringLiteral("serverCardOffHunkFact"), off_hunk_fact_text(std::nullopt));
+		OffHunkFactLabel->setAccessibleName(QStringLiteral("Comments outside the diff"));
+		OffHunkFactLabel->setWordWrap(true);
+		detailsLayout->addWidget(OffHunkFactLabel, detailRow++, 0, 1, 2);
 		const std::array rateNames{
 			QStringLiteral("API requests"),
 			QStringLiteral("Search requests"),
@@ -737,6 +746,22 @@ namespace bpr::qt {
 		RowsSeparator->setVisible(!aSetup);
 		apply_account_row();
 		apply_cli_accounts();
+	}
+
+	auto off_hunk_fact_text(const std::optional<server_card_off_hunk_fact>& aFact) -> QString
+	{
+		if (!aFact) {
+			return QStringLiteral("Comments outside the diff: not known yet");
+		}
+		// The day as the reviewer's clock has it, with the year only when it
+		// is not this one, as the conversation cards say a date.
+		const auto when   = QDateTime::fromMSecsSinceEpoch(aFact->LearnedUtcMs, QTimeZone::UTC).toLocalTime();
+		const auto day    = QLocale{ }.toString(when.date(), when.date().year() == QDate::currentDate().year() ? QStringLiteral("d MMM") : QStringLiteral("d MMM yyyy"));
+		const auto server = aFact->Product == core::github_server_product::github_enterprise_server
+			? QStringLiteral("GitHub Enterprise Server %1").arg(QString::fromStdString(aFact->ServerVersion))
+			: QStringLiteral("GitHub.com");
+		return QStringLiteral("Comments outside the diff: %1 (learned %2 from %3, %4)")
+			.arg(aFact->Accepted ? QStringLiteral("accepted") : QStringLiteral("not accepted"), day, QString::fromStdString(aFact->Repository), server);
 	}
 
 	void server_card::apply(const server_card_presentation& aPresentation)
@@ -1036,6 +1061,8 @@ namespace bpr::qt {
 		for (std::size_t index = 0U; index < capabilities.size(); ++index) {
 			CapabilityValues[index]->setText(capability_text(capabilities[index]));
 		}
+		const auto learned = shown.OffHunkFacts.find(profile());
+		OffHunkFactLabel->setText(off_hunk_fact_text(learned == shown.OffHunkFacts.end() ? std::nullopt : std::optional{ learned->second }));
 		const std::array limits{
 			&shown.RateLimits.Core,
 			&shown.RateLimits.Search,

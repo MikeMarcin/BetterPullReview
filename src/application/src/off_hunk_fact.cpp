@@ -61,6 +61,30 @@ namespace bpr::application {
 		return entry ? entry->Fact.Observation.State : core::off_hunk_creation_capability::unknown;
 	}
 
+	auto presented_server_off_hunk_fact(off_hunk_fact_port* const aFacts, const std::uint64_t aProfile, const std::string& aHost, const std::int64_t aNowUtcMs)
+		-> std::optional<off_hunk_fact_entry>
+	{
+		if (aFacts == nullptr || aProfile == 0U || aHost.empty()) {
+			return std::nullopt;
+		}
+		const auto loaded = aFacts->load_server(aProfile, aHost);
+		if (!loaded) {
+			return std::nullopt;
+		}
+		auto newest = std::optional<off_hunk_fact_entry>{ };
+		for (const auto& entry : *loaded) {
+			if (!valid(entry.Key) || !valid(entry.Fact) || entry.Key.Scope.Profile != aProfile || entry.Key.Scope.Host != aHost
+				|| core::current_off_hunk_fact(entry.Key.Product, entry.Fact.Observation, aNowUtcMs) == core::off_hunk_creation_capability::unknown) {
+				continue;
+			}
+			// The first of equal observations stays: the store's order decides.
+			if (!newest || (entry.Fact.Observation != newest->Fact.Observation && core::newer_off_hunk_fact(newest->Fact.Observation, entry.Fact.Observation) == entry.Fact.Observation)) {
+				newest = entry;
+			}
+		}
+		return newest;
+	}
+
 	auto presented_review_off_hunk_fact(off_hunk_fact_port* const aFacts, const off_hunk_fact_scope& aScope, const std::int64_t aNowUtcMs) -> core::off_hunk_creation_capability
 	{
 		if (aFacts == nullptr || !valid(aScope)) {

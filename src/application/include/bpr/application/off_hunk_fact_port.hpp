@@ -8,6 +8,7 @@
 #include <expected>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace bpr::application {
 	enum class review_mutation_recovery_failure : std::uint8_t;
@@ -83,6 +84,8 @@ namespace bpr::application {
 	{
 	public:
 		static constexpr std::size_t maximum_entries = 1'024U;
+		/// [[BPR-1739]]. The most entries one server read returns.
+		static constexpr std::size_t maximum_server_entries = 32U;
 
 		off_hunk_fact_port()                                             = default;
 		off_hunk_fact_port(const off_hunk_fact_port&)                    = delete;
@@ -99,6 +102,11 @@ namespace bpr::application {
 		/// shows. Publication decides by the exact key.
 		[[nodiscard]] virtual auto load_scope(const off_hunk_fact_scope& aScope, core::off_hunk_fact_operation aOperation)
 			-> std::expected<std::optional<off_hunk_fact_entry>, review_mutation_recovery_failure> = 0;
+		/// \brief [[BPR-1739]]. The profile's entries on `aHost` in every
+		/// repository, account and operation, newest observation first, at most
+		/// `maximum_server_entries`: what a server card shows. The caller asks
+		/// the core which is current.
+		[[nodiscard]] virtual auto load_server(std::uint64_t aProfile, const std::string& aHost) -> std::expected<std::vector<off_hunk_fact_entry>, review_mutation_recovery_failure> = 0;
 		/// \brief Replaces the scope's entry for the key's operation.
 		[[nodiscard]] virtual auto record(const off_hunk_fact_key& aKey, const off_hunk_fact& aFact) -> std::expected<void, review_mutation_recovery_failure> = 0;
 		/// \brief Forgets every entry of the key's profile, host and account
@@ -112,6 +120,14 @@ namespace bpr::application {
 	/// Publish, as a presentation sees it at `aNowUtcMs`: unknown when nothing
 	/// is kept, the store fails or the kept fact expired.
 	[[nodiscard]] auto presented_off_hunk_fact(off_hunk_fact_port* aFacts, const off_hunk_fact_scope& aScope, std::int64_t aNowUtcMs) -> core::off_hunk_creation_capability;
+
+	/// \brief [[BPR-1739]]. What a server card says GitHub taught about a
+	/// comment outside the diff on `aHost` for profile `aProfile`: the newest
+	/// entry the core finds current at `aNowUtcMs` (`core::newer_off_hunk_fact`,
+	/// a tie the refusal), in any repository; none when nothing current is
+	/// kept or the store fails.
+	[[nodiscard]] auto presented_server_off_hunk_fact(off_hunk_fact_port* aFacts, std::uint64_t aProfile, const std::string& aHost, std::int64_t aNowUtcMs)
+		-> std::optional<off_hunk_fact_entry>;
 
 	/// \brief [[BPR-1736]]. The scope's current fact for a review (decision
 	/// D3): the newer of the single comment's and the review's, each current.

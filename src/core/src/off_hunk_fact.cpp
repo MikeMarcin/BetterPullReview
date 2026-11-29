@@ -97,4 +97,9 @@ namespace bpr::core {
 		const auto route = route_github_comment(aPlacement, aFact);
 		return route != github_comment_route::native && route != github_comment_route::native_off_hunk;
 	}
+
+	auto accepted_outside_diff(const github_diff_placement aPlacement) noexcept -> bool
+	{
+		return aPlacement == github_diff_placement::outside_diff || aPlacement == github_diff_placement::range_outside_diff;
+	}
 }

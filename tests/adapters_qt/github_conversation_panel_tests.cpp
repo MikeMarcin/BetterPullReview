@@ -714,6 +714,46 @@ namespace {
 			   "the replacement path scopes both the model and cards exactly");
 	}
 
+	/// [[BPR-1739]]. A native line thread the core places outside GitHub's
+	/// diff says in its support note that GitHub accepted it on this server;
+	/// any other native thread has no such note.
+	void test_a_thread_accepted_outside_the_diff_says_so()
+	{
+		qt::github_conversation_panel panel;
+		panel.resize(1000, 700);
+		const auto thread = root("native-thread", "src/file.cpp");
+		const auto post   = reply("native-comment", "native-thread");
+		panel.adopt({ thread, post }, QStringLiteral("available"));
+		panel.set_anchor_file(core::file_identity_of("src/file.cpp"));
+		panel.show();
+		process_events();
+		panel.cards()->open_thread("native-thread");
+		process_events();
+		const auto note = [&panel]() -> QString {
+			auto* const card  = panel.cards()->open_card();
+			auto* const label = card != nullptr ? card->findChild<QLabel*>(QStringLiteral("threadSupportNote")) : nullptr;
+			return label != nullptr && label->isVisible() ? label->text() : QString{ };
+		};
+		expect(panel.cards()->open_card() != nullptr && note().isEmpty(), "a native thread inside the diff has no support note");
+		panel.cards()->present_accepted_outside_diff({ "native-thread" });
+		process_events();
+		if (panel.cards()->open_card() == nullptr) {
+			panel.cards()->open_thread("native-thread");
+			process_events();
+		}
+		expect(note() == QStringLiteral("GitHub accepted a comment outside the diff on this server."), "one the core places outside the diff says GitHub accepted it there");
+		if (const auto path = qEnvironmentVariable("BPR_QT_RENDER_PATH"); !path.isEmpty()) {
+			expect(panel.grab().save(path + QStringLiteral("-accepted-outside-diff.png")), "the accepted thread's support note rendered for inspection");
+		}
+		panel.cards()->present_accepted_outside_diff({ });
+		process_events();
+		if (panel.cards()->open_card() == nullptr) {
+			panel.cards()->open_thread("native-thread");
+			process_events();
+		}
+		expect(note().isEmpty(), "and the note goes once the core no longer places it outside");
+	}
+
 	void test_compatibility_anchor_refresh()
 	{
 		qt::github_conversation_panel panel;
@@ -1606,6 +1646,7 @@ auto main(int argc, char** argv) -> int
 		QStringLiteral("BetterPullReviewConversationPanelTests"));
 	test_repeated_paths_preserve_exact_file_scope_on_refresh();
 	test_compatibility_anchor_refresh();
+	test_a_thread_accepted_outside_the_diff_says_so();
 	test_discuss_lists_the_notes_with_its_controls();
 	test_anchoring_keeps_one_file();
 	test_replies_have_no_anchor_of_their_own();
