@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2429"
 title: "Qualify the installed official Antigravity CLI per platform"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0131"]
 depends_on: ["BPR-2425","BPR-2426","BPR-2427"]
 priority: "P2"
