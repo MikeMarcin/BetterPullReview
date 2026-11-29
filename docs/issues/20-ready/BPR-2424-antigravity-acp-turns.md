@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2424"
 title: "ACP driver: one supervised agy acp connection runs a review turn and stops it"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0131"]
 depends_on: ["BPR-2423"]
 priority: "P2"
