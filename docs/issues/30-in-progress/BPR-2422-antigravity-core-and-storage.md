@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2422"
 title: "Antigravity CLI in the core vocabulary, entry storage and Profile Settings"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0131"]
 depends_on: []
 priority: "P2"
