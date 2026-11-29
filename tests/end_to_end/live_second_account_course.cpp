@@ -79,6 +79,12 @@
 //       report and the finding cards showed (DIR/agent-review.json) and
 //       renders of the window and of the whole report page. It spends the
 //       installed agent's account; nothing is written to GitHub.
+//
+//   Every agent course gets the Agent tab ready as a reviewer does
+//   ([[BPR-2089]]): it walks the setup the tab shows (the agent, Keep a clone
+//   for me, Check), requires the tab to read idle with Send enabled, and only
+//   then types its question and presses Send. A PROGRAM of the build's
+//   `fixture-agent/claude` runs the course without spending an agent account.
 //   --course live-session --root DIR --pull N --path FILE --second FILE
 //            --first-stop L --second-stop L --reads A,B,C [--approve M] [--agent PROGRAM]
 //       RFC-BPR-0099 AC08, RFC-BPR-0105 AC08. The one course that writes:
@@ -338,6 +344,127 @@ namespace {
 		say("dump:home=" + text(aWindow.home_open_bar()->text()));
 	}
 
+	/// [[BPR-2089]]. As a reviewer gets the Agent tab ready to ask: the
+	/// setup, where the tab shows it (the agent, the repository, Check it
+	/// works), then the conversation. A fresh profile's tab shows the setup
+	/// (`setting_up`) and a question sent then waits for the setup rather
+	/// than starting a turn, so a course that sends must finish the setup
+	/// first. The tab is then idle: no fallback wait, no send while it is not.
+	void ready_to_ask(const options& aOptions, qt::workbench_window& aWindow, const QVariant& aProfile, const QString& aAgent, const std::string& aTag)
+	{
+		auto* const panel = aWindow.agent_panel();
+		auto* const tab   = aWindow.agent_tab();
+		aWindow.open_agent_question();
+		wait_for([&] { return tab->setup_readiness() != qt::agent_setup_readiness::checking; }, "the agent setup looks for agents", std::chrono::seconds{ 120 });
+		say(aTag + ":readiness=" + std::to_string(static_cast<int>(tab->setup_readiness())) + " state=" + std::to_string(static_cast<int>(tab->state())));
+		if (tab->setup_readiness() != qt::agent_setup_readiness::ready) {
+			aWindow.open_agent_setup();
+			auto* const setup  = aWindow.agent_setup();
+			const auto  button = [setup](const char* aName) {
+				auto* const found = setup->findChild<QAbstractButton*>(QString::fromLatin1(aName));
+				return found != nullptr && found->isVisible() && found->isEnabled() ? found : nullptr;
+			};
+			// The repository step's card: BetterPullReview's own clone where
+			// it is offered (callers and history, as a linked clone gives),
+			// else this pull request only.
+			const auto card = [setup](const char* aName) {
+				auto* const box   = setup->findChild<QWidget*>(QString::fromLatin1(aName));
+				auto* const radio = box != nullptr ? box->findChild<QRadioButton*>() : nullptr;
+				return radio != nullptr && radio->isVisible() && radio->isEnabled() && !radio->isChecked() ? box : nullptr;
+			};
+			// A card is chosen as the keyboard chooses it: Space on the card.
+			const auto choose = [](QWidget& aCard) {
+				QKeyEvent press{ QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier };
+				QApplication::sendEvent(&aCard, &press);
+			};
+			auto       said       = QString{ };
+			auto       checked    = std::chrono::steady_clock::time_point{ };
+			auto       kept       = false;
+			auto       triedAgent = qsizetype{ 0 };
+			const auto walked     = wait_for(
+				[&] {
+					if (tab->setup_readiness() == qt::agent_setup_readiness::ready) {
+						return true;
+					}
+					if (const auto step = setup->step_text(); step != said) {
+						said = step;
+						say(aTag + ":setup-step=" + text(step));
+					}
+					const auto now = std::chrono::steady_clock::now();
+					if (auto* const check = button("agentSetupCheck"); check != nullptr && now - checked > std::chrono::seconds{ 240 }) {
+						checked = now;
+						say(aTag + ":pressed " + text(check->text()));
+						check->click();
+					} else if (auto* const next = button("agentSetupContinue"); next != nullptr && next->text().contains(aAgent)) {
+						say(aTag + ":pressed " + text(next->text()));
+						next->click();
+					} else if (auto* const keep = button("agentSetupKeepClone"); keep != nullptr && !kept) {
+						kept = true;
+						say(aTag + ":pressed " + text(keep->text()));
+						keep->click();
+					} else if (auto* const only = button("agentSetupPullRequestOnly"); only != nullptr) {
+						say(aTag + ":pressed " + text(only->text()));
+						only->click();
+					} else if (auto* const clone = card("agentSetupKeepCard"); clone != nullptr && !kept) {
+						say(aTag + ":chose Keep a clone for me");
+						choose(*clone);
+					} else if (auto* const sparse = card("agentSetupPullRequestOnlyCard"); sparse != nullptr && setup->findChild<QWidget*>(QStringLiteral("agentSetupKeepCard")) == nullptr) {
+						say(aTag + ":chose This pull request only");
+						choose(*sparse);
+					} else if (triedAgent == 0) {
+						// The agent step: the added agent's row.
+						for (auto* const row : setup->findChildren<QWidget*>(QStringLiteral("agentSetupAgentRow"))) {
+							if (row->isVisible() && row->accessibleName().contains(aAgent)) {
+								triedAgent = 1;
+								say(aTag + ":chose " + text(row->accessibleName()));
+								choose(*row);
+								break;
+							}
+						}
+					}
+					return false;
+				},
+				"the agent setup finishes", std::chrono::seconds{ 420 });
+			if (!walked) {
+				for (auto* const each : setup->findChildren<QAbstractButton*>()) {
+					if (each->isVisible()) {
+						say(aTag + ":setup-control " + text(each->objectName()) + " \"" + text(each->text()) + "\" enabled=" + (each->isEnabled() ? "yes" : "no") + " checked=" + (each->isChecked() ? "yes" : "no"));
+					}
+				}
+				aWindow.grab().save(QString::fromStdString((aOptions.Root / "agent-setup-stalled.png").string()));
+				fail("the agent setup did not finish at step \"" + text(setup->step_text()) + "\"");
+			}
+			aWindow.open_agent_question();
+			if (const auto index = panel->profile_selector()->findData(aProfile); index >= 0) {
+				panel->profile_selector()->setCurrentIndex(index);
+			}
+		}
+		auto       states = std::string{ };
+		const auto idle   = wait_for(
+			[&] {
+				if (const auto state = std::to_string(static_cast<int>(tab->state())) + "/" + std::to_string(static_cast<int>(tab->setup_readiness())) + (tab->ask_button()->isEnabled() ? "/ask" : "/no-ask");
+					!states.ends_with(state)) {
+					states += (states.empty() ? "" : "|") + state;
+				}
+				return tab->state() == qt::agent_tab_state::idle;
+			},
+			"the Agent tab is ready to ask", std::chrono::seconds{ 30 });
+		say(aTag + ":tab-states-before-send=" + states + " agent=" + text(panel->profile_selector()->currentText()));
+		if (!idle) {
+			fail("the Agent tab never read idle before the first question (state/readiness " + states + ", setup step \"" + text(aWindow.agent_setup()->step_text()) + "\")");
+		}
+	}
+
+	/// [[BPR-2089]]. A question as a reviewer asks one: typed into the
+	/// Agent tab's field and sent with its Send. (`send_prompt` presses an
+	/// offered prompt by its key or label; other words it does not send.)
+	void ask_typed(qt::agent_tab_view& aTab, const QString& aQuestion)
+	{
+		require([&] { return aTab.ask_button()->isEnabled(); }, "the Agent tab's Send", std::chrono::seconds{ 30 });
+		aTab.question_editor()->setPlainText(aQuestion);
+		aTab.ask_button()->click();
+	}
+
 	/// Opens the pull request and its published tour as a reader would, and
 	/// leaves them open for a while; nothing here asks for a write.
 	void reader_course(const options& aOptions, qt::workbench_window& aWindow)
@@ -382,10 +509,9 @@ namespace {
 		auto* const tab    = aWindow.agent_tab();
 		const auto  before = tab->turn_count();
 		// As a person sends: once the setup has given way to the conversation.
-		wait_for([&] { return tab->state() == qt::agent_tab_state::idle; }, "the Agent tab is ready to ask", std::chrono::seconds{ 120 });
-		say("agent-tab-state-before-send:" + std::to_string(static_cast<int>(tab->state())));
-		tab->send_prompt(QStringLiteral("Review this pull request. Start three sub-agents in the background, one for each of three different areas of the change, and do not wait for them: "
-										"tell me you started three reviewers and end your message. When their results arrive, combine them into a short review."));
+		ready_to_ask(aOptions, aWindow, id, codex ? QStringLiteral("Codex") : QStringLiteral("Claude"), "agent-helpers");
+		ask_typed(*tab, QStringLiteral("Review this pull request. Start three sub-agents in the background, one for each of three different areas of the change, and do not wait for them: "
+									   "tell me you started three reviewers and end your message. When their results arrive, combine them into a short review."));
 		require([&] { return tab->turn_count() == before + 1U; }, "the turn starts", std::chrono::seconds{ 120 });
 		auto       most     = 0;
 		auto       rows     = QStringList{ };
@@ -477,95 +603,7 @@ namespace {
 		aWindow.choose_modality(qt::review_modality::review);
 		aWindow.tray_tabs()->setCurrentIndex(2);
 		auto* const tab = aWindow.agent_tab();
-		// As a reviewer sets an agent up: the Agent tab's setup, and Check it
-		// works where it asks for it.
-		aWindow.open_agent_question();
-		wait_for([&] { return tab->setup_readiness() != qt::agent_setup_readiness::checking; }, "the agent setup looks for agents", std::chrono::seconds{ 120 });
-		say("agent-review:readiness=" + std::to_string(static_cast<int>(tab->setup_readiness())) + " state=" + std::to_string(static_cast<int>(tab->state())));
-		if (tab->setup_readiness() != qt::agent_setup_readiness::ready) {
-			aWindow.open_agent_setup();
-			auto* const setup  = aWindow.agent_setup();
-			const auto  button = [setup](const char* aName) {
-				auto* const found = setup->findChild<QAbstractButton*>(QString::fromLatin1(aName));
-				return found != nullptr && found->isVisible() && found->isEnabled() ? found : nullptr;
-			};
-			// The repository step's card: BetterPullReview's own clone where
-			// it is offered (callers and history, as a linked clone gives),
-			// else this pull request only.
-			const auto card = [setup](const char* aName) {
-				auto* const box   = setup->findChild<QWidget*>(QString::fromLatin1(aName));
-				auto* const radio = box != nullptr ? box->findChild<QRadioButton*>() : nullptr;
-				return radio != nullptr && radio->isVisible() && radio->isEnabled() && !radio->isChecked() ? box : nullptr;
-			};
-			// A card is chosen as the keyboard chooses it: Space on the card.
-			const auto choose = [](QWidget& aCard) {
-				QKeyEvent press{ QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier };
-				QApplication::sendEvent(&aCard, &press);
-			};
-			auto       said       = QString{ };
-			auto       checked    = std::chrono::steady_clock::time_point{ };
-			auto       kept       = false;
-			auto       triedAgent = qsizetype{ 0 };
-			const auto walked     = wait_for(
-				[&] {
-					if (tab->setup_readiness() == qt::agent_setup_readiness::ready) {
-						return true;
-					}
-					if (const auto step = setup->step_text(); step != said) {
-						said = step;
-						say("agent-review:setup-step=" + text(step));
-					}
-					const auto now = std::chrono::steady_clock::now();
-					if (auto* const check = button("agentSetupCheck"); check != nullptr && now - checked > std::chrono::seconds{ 240 }) {
-						checked = now;
-						say("agent-review:pressed " + text(check->text()));
-						check->click();
-					} else if (auto* const next = button("agentSetupContinue"); next != nullptr && next->text().contains(QStringLiteral("Claude"))) {
-						say("agent-review:pressed " + text(next->text()));
-						next->click();
-					} else if (auto* const keep = button("agentSetupKeepClone"); keep != nullptr && !kept) {
-						kept = true;
-						say("agent-review:pressed " + text(keep->text()));
-						keep->click();
-					} else if (auto* const only = button("agentSetupPullRequestOnly"); only != nullptr) {
-						say("agent-review:pressed " + text(only->text()));
-						only->click();
-					} else if (auto* const clone = card("agentSetupKeepCard"); clone != nullptr && !kept) {
-						say("agent-review:chose Keep a clone for me");
-						choose(*clone);
-					} else if (auto* const sparse = card("agentSetupPullRequestOnlyCard"); sparse != nullptr && setup->findChild<QWidget*>(QStringLiteral("agentSetupKeepCard")) == nullptr) {
-						say("agent-review:chose This pull request only");
-						choose(*sparse);
-					} else if (triedAgent == 0) {
-						// The agent step: the installed Claude Code's row.
-						for (auto* const row : setup->findChildren<QWidget*>(QStringLiteral("agentSetupAgentRow"))) {
-							if (row->isVisible() && row->accessibleName().contains(QStringLiteral("Claude"))) {
-								triedAgent = 1;
-								say("agent-review:chose " + text(row->accessibleName()));
-								choose(*row);
-								break;
-							}
-						}
-					}
-					return false;
-				},
-				"the agent setup finishes", std::chrono::seconds{ 420 });
-			if (!walked) {
-				for (auto* const each : setup->findChildren<QAbstractButton*>()) {
-					if (each->isVisible()) {
-						say("agent-review:setup-control " + text(each->objectName()) + " \"" + text(each->text()) + "\" enabled=" + (each->isEnabled() ? "yes" : "no") + " checked=" + (each->isChecked() ? "yes" : "no"));
-					}
-				}
-				aWindow.grab().save(QString::fromStdString((aOptions.Root / "agent-setup-stalled.png").string()));
-				fail("the agent setup did not finish at step \"" + text(setup->step_text()) + "\"");
-			}
-			aWindow.open_agent_question();
-			if (const auto index = panel->profile_selector()->findData(id); index >= 0) {
-				panel->profile_selector()->setCurrentIndex(index);
-			}
-		}
-		wait_for([&] { return tab->state() == qt::agent_tab_state::idle; }, "the Agent tab is ready to ask", std::chrono::seconds{ 120 });
-		say("agent-review:readiness=" + std::to_string(static_cast<int>(tab->setup_readiness())) + " state=" + std::to_string(static_cast<int>(tab->state())) + " agent=" + text(panel->profile_selector()->currentText()));
+		ready_to_ask(aOptions, aWindow, id, QStringLiteral("Claude"), "agent-review");
 		const auto  before = tab->turn_count();
 		auto* const ask    = aWindow.review_ask_button();
 		auto*       review = static_cast<QAction*>(nullptr);
@@ -655,7 +693,7 @@ namespace {
 		aWindow.choose_modality(qt::review_modality::review);
 		aWindow.tray_tabs()->setCurrentIndex(2);
 		auto* const tab = aWindow.agent_tab();
-		wait_for([&] { return tab->state() == qt::agent_tab_state::idle; }, "the Agent tab is ready to ask", std::chrono::seconds{ 120 });
+		ready_to_ask(aOptions, aWindow, id, codex ? QStringLiteral("Codex") : QStringLiteral("Claude"), "agent-scratch");
 		const auto quote = [](const QString& aText) {
 			auto out = std::string{ };
 			for (const auto character : aText.toStdString()) {
@@ -713,7 +751,7 @@ namespace {
 		};
 		const auto turn = [&](const QString& aPrompt) {
 			const auto before = tab->turn_count();
-			tab->send_prompt(aPrompt);
+			ask_typed(*tab, aPrompt);
 			require([&] { return tab->turn_count() == before + 1U; }, "the turn starts", std::chrono::seconds{ 120 });
 			require([&] { return tab->state() != qt::agent_tab_state::working && tab->turn_outcome(before).has_value(); }, "the turn ends", std::chrono::seconds{ 900 });
 			auto* const block = tab->turn_activity(before);
@@ -1694,8 +1732,8 @@ namespace {
 				showTray(QStringLiteral("Agent"));
 				auto* const tab    = aWindow.agent_tab();
 				const auto  before = tab->turn_count();
-				wait_for([&] { return tab->state() == qt::agent_tab_state::idle; }, "the Agent tab is ready to ask", std::chrono::seconds{ 120 });
-				tab->send_prompt(QStringLiteral("In one sentence, what does this pull request change? Do not use any tools."));
+				ready_to_ask(aOptions, aWindow, QVariant::fromValue<qulonglong>(core::entry_profile_id(core::agent_protocol::claude_stream_json, 1U).value()), QStringLiteral("Claude"), "live-session");
+				ask_typed(*tab, QStringLiteral("In one sentence, what does this pull request change? Do not use any tools."));
 				require([&] { return tab->turn_count() == before + 1U; }, "the turn starts", std::chrono::seconds{ 120 });
 				require([&] { return tab->state() != qt::agent_tab_state::working && tab->turn_outcome(before).has_value(); }, "the agent answers", std::chrono::seconds{ 300 });
 				record("agent", "\"pull\":" + std::to_string(pull) + ",\"outcome\":" + json_text(core::stable_name(*tab->turn_outcome(before))) + ",\"footer\":" + json_text(text(tab->turn_footer(before))) + ",\"answer_head\":" + json_text(text(tab->turn_answer(before).left(300))));

@@ -523,8 +523,11 @@ namespace bpr::qt {
 		void               set_suggestions_shown(bool aShown);
 		void               set_suggestions_observer(std::function<void(bool aShown)> aObserver);
 		[[nodiscard]] auto suggestions_shown() const -> bool;
-		/// \brief Sends `aPrompt` as a chat turn, as if typed and asked; words
-		/// the reviewer had in the field stay there ([[BPR-1872]]).
+		/// \brief A press on the offered prompt whose key or label is
+		/// `aPrompt`, as `choose_prompt` without edit-first: words the
+		/// reviewer had in the field stay there ([[BPR-1872]]). Words no
+		/// offered prompt has send nothing ([[BPR-2089]]); a typed question
+		/// goes through the field and Send.
 		void send_prompt(const QString& aPrompt);
 		/// \brief [[BPR-1872]]. A press on a suggested prompt: sent, or with
 		/// `aEditFirst` (a Shift-click or Shift-Return) put in the field to
