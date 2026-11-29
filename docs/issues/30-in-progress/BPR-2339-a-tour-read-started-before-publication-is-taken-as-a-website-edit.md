@@ -40,3 +40,66 @@ publication: the publication's generation bounds which reads may reconcile.
 - AC2. A course that holds such a read across the publication shows both.
 - AC3. `application_review_tour_publication_reconciliation` passes 20 of 20
   beside the same load on the Ubuntu guest.
+
+## Validity check (2026-11-29)
+
+Still open on main at `51d8a7898`: no commit since 2026-11-20 touches the
+tour's read generation or reconciliation (the BPR-2343 commits `808827d43`
+and `f1da03f48` recheck tour material, a different gap). Reproduced
+deterministically, without timing: the new course `held-read` has the
+fixture answer a Refresh's review threads before the cold-profile edit and
+hold that answer across the publication and an injected push, then release
+it. On unchanged product code it failed at "a read that began before the
+publication does not move the tour's observed head back" with
+`observed=3b60c832… pushed=2de36395… body=[Website overlapping stop.]
+verdict=not_accepted/text_changed`. Both symptoms of the finding showed up
+in a single run.
+
+## Fix (`5f8dc8c17`)
+
+- Core: `core::fence_tour_publication` records the last read generation
+  issued for the tour's owner when the app's own publication is received.
+  It never moves the fence lower for that owner, and another owner's
+  publication replaces it. `core::decide_tour_read` calls a read at or below
+  the fence `stale` (`src/core/.../review_tour_reconciliation.{hpp,cpp}`).
+- Host: the publication receipt sets the fence
+  (`window_construction.cpp`). `compose_review_tour` asks the core first: a
+  stale read changes neither `TourHead`, the observed head nor the
+  reconciliation. The reread the publication already owes is newer than the
+  fence and observes both. The tour is reconciled only from the snapshot its
+  handoff names, never from an older snapshot the window still holds
+  (`window_tours.cpp`).
+- Fixture: `ThreadAnswersToHold/Held/Released` holds a read's review-thread
+  answer. The injected push handoff now follows every issued read, as the
+  read that saw the push would.
+- Course: the shared reconciliation path waits for the publication's own
+  reread before the website edits. Under load `held-read` had shown a
+  Refresh absorbed by that read, which began before the edits.
+
+## Evidence
+
+- `core_review_tour_update`: covers the fence (no publication, at the fence,
+  after it, another owner, monotonic, replacement) and shows that a stale
+  observation would revert the published stop.
+- `application_review_tour_publication_held-read`: failed before the fix
+  (above). With `decide_tour_read` forced to `current` it fails again, and
+  `core_review_tour_update` fails with it. With the fix it passes:
+  `observed=2de36395… pushed=2de36395… body=[Cold-profile deliberate
+  revision.] verdict=changed/unchecked`, five writes.
+- Focused pass at `5f8dc8c17`, 28 of 28: `core_review_tour*`, every
+  `application_review_tour_publication_*`, `application_review_tour_host`,
+  `_cold_import_public_path`, `_link_public_path`, `_cli_ordinary_*`,
+  `application_review_round_trip_composition_contract` (manifest resealed),
+  `architecture_boundaries`, `test_network_isolation_manifest`.
+- Load on macOS: `reconciliation` 20 of 20 and `held-read` 20 of 20 beside
+  eight `yes` burners (`ctest --repeat until-fail:20`).
+- Not run: the Ubuntu guest. AC3 asks for 20 of 20 there. The macOS run
+  under load is the stand-in. The mechanism this card names is now closed by
+  identity rather than timing.
+
+## Next
+
+AC1 and AC2 pass at `5f8dc8c17`. AC3 is still open. On the Intel Mac's
+Ubuntu 26.04 Lima guest, at `5f8dc8c17` or later, run
+`ctest -R '^application_review_tour_publication_(reconciliation|held-read)$' --repeat until-fail:20`
+beside five CPU burners. Then finish the card to Done.
