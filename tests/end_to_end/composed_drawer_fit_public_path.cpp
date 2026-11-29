@@ -162,6 +162,7 @@
 #include <QAbstractScrollArea>
 #include <QAction>
 #include <QApplication>
+#include <QByteArrayView>
 #include <QComboBox>
 #include <QDir>
 #include <QElapsedTimer>
@@ -1720,7 +1721,7 @@ auto main(int argc, char** argv) -> int
 			// Reopening the native session can keep the new head but still
 			// require a choice because the comparison epochs changed.
 			const auto head = core::canonical_hex(projection->Session.Binding.HeadOid);
-			continueHead    = QString::fromLatin1(head.view().data(), 7);
+			continueHead    = QString::fromLatin1(QByteArrayView(head.view().substr(0, 7)));
 		}
 		expect(tab->banner_first_button()->text() == QStringLiteral("Continue at ") + continueHead && tab->banner_second_button()->isEnabled(),
 			   "the saved session can continue at the head it read or open a new session: " + tab->banner_first_button()->text().toStdString());
