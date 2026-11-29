@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2089"
 title: "The Agent tab reports idle before its first question"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0103"]
 metadata: {"reservation":"docs/issues/_reservations/BPR-2088--BPR-2090--e27a6d8aee2e.json","origin":"agent-run live course of 2026-11-11 (RFC-BPR-0105 AC08 record, Observed, not changed); layout round of 2026-11-11"}
 depends_on: []
