@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2343"
 title: "After a push a tour stop can stay \"not compared yet\" with nothing to ask again"
-status: "Backlog"
+status: "Ready"
 rfcs: []
 depends_on: []
 priority: "P2"
