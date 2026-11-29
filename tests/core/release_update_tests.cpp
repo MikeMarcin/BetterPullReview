@@ -339,6 +339,27 @@ namespace {
 			expect(failed.Phase == phase::failed && failed.Reason == failure && !failed.Preferences.LastSuccess, "typed failures never report current");
 		}
 	}
+
+	/// [[BPR-2043]]. A refused update-lifetime start is never a profile failure;
+	/// a read-only installation still starts when it has no update to finish.
+	void test_update_lifetime_start_decision()
+	{
+		using start = release_update_lifetime_start;
+		expect(release_update_lifetime_decision(reason::none, false, false) == start::proceed, "accepted ordinary start proceeds");
+		expect(release_update_lifetime_decision(reason::none, true, true) == start::proceed, "accepted update start with its root proceeds");
+		expect(release_update_lifetime_decision(reason::none, true, false) == start::interrupted, "accepted update start without its root is interrupted");
+		expect(release_update_lifetime_decision(reason::read_only, false, false) == start::proceed, "read-only ordinary start proceeds without installer");
+		expect(release_update_lifetime_decision(reason::read_only, true, false) == start::read_only, "read-only update start cannot finish its update");
+		expect(release_update_lifetime_decision(reason::busy, false, false) == start::busy, "held control folder is busy");
+		expect(release_update_lifetime_decision(reason::busy, true, false) == start::busy, "held control folder is busy for an update start too");
+		expect(release_update_lifetime_decision(reason::recovery_required, false, false) == start::interrupted, "unfinished journal is interrupted");
+		expect(release_update_lifetime_decision(reason::unavailable, false, false) == start::unrecorded, "participant record failure is unrecorded");
+		for (const auto refused : { start::busy, start::read_only, start::interrupted, start::unrecorded }) {
+			expect(release_update_lifetime_names_folder(refused), "a control-folder refusal names the folder");
+		}
+		expect(!release_update_lifetime_names_folder(start::invalid_instruction) && !release_update_lifetime_names_folder(start::proceed), "an instruction refusal names no folder");
+		expect(release_update_lifetime_start_name(start::busy) == "busy" && release_update_lifetime_start_name(start::invalid_instruction) == "invalid_instruction", "stable refusal names");
+	}
 }
 
 auto main() -> int
@@ -375,5 +396,6 @@ auto main() -> int
 	test_scheduling_preferences_and_failures();
 	test_capability_gates_and_identity();
 	test_exact_download_verification_course();
+	test_update_lifetime_start_decision();
 	std::cout << "release-update-core-tests:pass\n";
 }

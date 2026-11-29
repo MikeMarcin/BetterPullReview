@@ -683,3 +683,44 @@ namespace bpr::core {
 		return output;
 	}
 }
+
+namespace bpr::core {
+	auto release_update_lifetime_decision(const release_update_reason aJoin, const bool aStartupTransaction, const bool aStartupRoot) noexcept
+		-> release_update_lifetime_start
+	{
+		switch (aJoin) {
+		case release_update_reason::none:
+			return !aStartupTransaction || aStartupRoot ? release_update_lifetime_start::proceed : release_update_lifetime_start::interrupted;
+		case release_update_reason::read_only:
+			return aStartupTransaction ? release_update_lifetime_start::read_only : release_update_lifetime_start::proceed;
+		case release_update_reason::busy:
+			return release_update_lifetime_start::busy;
+		case release_update_reason::recovery_required:
+			return release_update_lifetime_start::interrupted;
+		default:
+			return release_update_lifetime_start::unrecorded;
+		}
+	}
+	auto release_update_lifetime_names_folder(const release_update_lifetime_start aStart) noexcept -> bool
+	{
+		return aStart != release_update_lifetime_start::proceed && aStart != release_update_lifetime_start::invalid_instruction;
+	}
+	auto release_update_lifetime_start_name(const release_update_lifetime_start aStart) noexcept -> std::string_view
+	{
+		switch (aStart) {
+		case release_update_lifetime_start::proceed:
+			return "proceed";
+		case release_update_lifetime_start::busy:
+			return "busy";
+		case release_update_lifetime_start::read_only:
+			return "read_only";
+		case release_update_lifetime_start::interrupted:
+			return "interrupted";
+		case release_update_lifetime_start::unrecorded:
+			return "unrecorded";
+		case release_update_lifetime_start::invalid_instruction:
+			return "invalid_instruction";
+		}
+		return "unknown";
+	}
+}

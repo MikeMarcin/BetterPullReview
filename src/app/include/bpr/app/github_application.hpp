@@ -569,7 +569,11 @@ namespace bpr::app {
 													registry,
 													root,
 													unavailable,
-													cancelled };
+													cancelled,
+													/// [[BPR-2043]]. The installation's update lifetime refused the
+													/// start before any profile opened; `profile_desktop::update_refusal`
+													/// says why. Never a profile failure, so no reset is offered.
+													update_lifetime };
 	using github_application_startup_result     = std::expected<std::unique_ptr<github_application>, github_application_startup_failure>;
 	using github_application_startup_completion = std::function<void(github_application_startup_result)>;
 	class github_application_startup final

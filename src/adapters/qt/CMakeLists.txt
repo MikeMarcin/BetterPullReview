@@ -53,6 +53,7 @@ add_library(
         src/profile_data_reset_views.cpp
         src/release_update_panel.cpp
         src/release_update_recovery_dialog.cpp
+        src/update_lifetime_refusal_dialog.cpp
         src/agent_launch_panel.cpp
         src/appearance_profile.cpp
         src/bundled_code_font.cpp

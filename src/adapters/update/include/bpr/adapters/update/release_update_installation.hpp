@@ -22,6 +22,10 @@ namespace bpr::adapters::update {
 		auto                      operator=(const release_update_installation&) -> release_update_installation& = delete;
 		[[nodiscard]] static auto join(std::filesystem::path aInstalled,
 									   std::string aStartupTransaction = { }, std::string_view aRunningVersion = { }) -> std::expected<std::unique_ptr<release_update_installation>, core::release_update_reason>;
+		/// \brief [[BPR-2043]]. The installation's update control folder beside the bundle.
+		/// \details Lexical only: names the folder a refused join concerns, so the
+		/// start can say which one; it reads and creates nothing.
+		[[nodiscard]] static auto control_folder(const std::filesystem::path& aInstalled) -> std::filesystem::path;
 		[[nodiscard]] auto        shutdown_requested() -> std::optional<std::string>;
 		[[nodiscard]] auto        last_result() -> std::optional<release_update_installation_result>;
 		/// \brief Exact retained application-data root bound by the installation journal.

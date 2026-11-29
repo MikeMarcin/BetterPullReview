@@ -28,7 +28,11 @@ namespace bpr::app {
 		if (!aOptions.HiddenAttendedWindow) {
 			aOptions.StatusItem = native_menu_bar_status_item();
 		}
-		auto statusItem   = aOptions.StatusItem;
+		auto statusItem = aOptions.StatusItem;
+		// [[BPR-2043]]. The update lifetime is taken as the shipped desktop
+		// takes it, under the same gates: never inside the automated-test
+		// boundary, and only from a bundle named BetterPullReview.app, which a
+		// tests-enabled build is not unless a course clones it under that name.
 		auto initialReset = std::make_shared<std::optional<core::profile_data_reset_request>>(std::exchange(aOptions.DataReset, std::nullopt));
 		return profile_desktop::start_with_factory(profile, [aFixture, options = std::move(aOptions), initialReset](core::bpr_profile_id aProfile, const std::filesystem::path& aRoot, core::profile_launch_intent aIntent, std::optional<core::profile_data_reset_request> aReset, github_application_startup_completion aDone) {
             auto next = aProfile == options.Profile || options.DistinctProfileAccounts ? options : detail::github_public_path_fixture_options{};
@@ -42,7 +46,7 @@ namespace bpr::app {
             if (!aRoot.empty()) { next.ApplicationDataRoot = aRoot; next.GitExecutable = options.GitExecutable; }
             next.Profile = aProfile;
             next.ProfileLaunchIntent = aIntent;
-            return detail::github_application_fixture_access::start_profile(aFixture, std::move(next), std::move(aDone)); }, std::move(aCompletion), intent, std::move(policy), false, std::move(statusItem));
+            return detail::github_application_fixture_access::start_profile(aFixture, std::move(next), std::move(aDone)); }, std::move(aCompletion), intent, std::move(policy), true, std::move(statusItem));
 	}
 
 	auto detail::github_application_fixture_access::start_desktop_public_preview_selection_available(github_application_config aConfig, profile_desktop_startup_completion aCompletion) -> std::unique_ptr<profile_desktop>

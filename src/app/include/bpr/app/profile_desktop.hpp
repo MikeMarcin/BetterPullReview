@@ -1,6 +1,10 @@
 #ifndef BPR_SRC_APP_INCLUDE_BPR_APP_PROFILE_DESKTOP_HPP
 #define BPR_SRC_APP_INCLUDE_BPR_APP_PROFILE_DESKTOP_HPP
 #include "bpr/app/github_application.hpp"
+#include "bpr/core/release_update.hpp"
+
+#include <filesystem>
+#include <optional>
 namespace bpr::qt {
 	class desktop_menu_bar;
 	class profiles_settings_panel;
@@ -9,6 +13,13 @@ namespace bpr::qt {
 namespace bpr::app {
 	using profile_desktop_startup_result     = std::expected<github_application*, github_application_startup_failure>;
 	using profile_desktop_startup_completion = std::function<void(profile_desktop_startup_result)>;
+	/// \brief [[BPR-2043]]. Why the installation's update lifetime refused this start.
+	struct profile_desktop_update_refusal
+	{
+		core::release_update_lifetime_start Reason = core::release_update_lifetime_start::unrecorded;
+		/// The installation's update control folder, when the refusal concerns it.
+		std::optional<std::filesystem::path> Folder;
+	};
 	/// \brief What the desktop does once no profile runtime remains.
 	enum class empty_desktop_outcome : std::uint8_t {
 		stay_resident,
@@ -69,6 +80,9 @@ namespace bpr::app {
 		/// \details Empty until the last runtime retires, so what the composition
 		/// decided is readable rather than inferred from the process staying alive.
 		[[nodiscard]] auto last_empty_desktop_outcome() const noexcept -> std::optional<empty_desktop_outcome>;
+		/// \brief [[BPR-2043]]. The refusal behind a start that finished as
+		/// `github_application_startup_failure::update_lifetime`, or empty.
+		[[nodiscard]] auto update_refusal() const -> std::optional<profile_desktop_update_refusal>;
 		/// \brief Requests durable orderly Quit.
 		///
 		/// \details A refused Quit with exit code 0 leaves the windows usable. A

@@ -31,6 +31,7 @@
 #include "bpr/qt/suggestion_mark.hpp"
 #include "bpr/qt/tour_agent_panel.hpp"
 #include "bpr/qt/tour_side_chat.hpp"
+#include "bpr/qt/update_lifetime_refusal_dialog.hpp"
 #include "bpr/qt/workbench_drawer.hpp"
 #include "src/attended_source_identity.hpp"
 #include "src/installed_resources.hpp"
@@ -1561,6 +1562,36 @@ namespace {
 		return request;
 	}
 
+	/// \brief [[BPR-2043]]. Says why the installation's update lifetime refused
+	/// the start. It offers Quit alone: no profile opened, so no reset could help.
+	/// `aAnswered` (tests-enabled courses) prints what the dialog shows and
+	/// presses Quit instead of waiting for a person.
+	void tell_update_lifetime_refusal(const bpr::app::profile_desktop_update_refusal& aRefusal, const bool aAnswered)
+	{
+		const auto folder = aRefusal.Folder ? QString::fromStdString(aRefusal.Folder->string()) : QString{ };
+		auto       dialog = bpr::qt::update_lifetime_refusal_dialog{ aRefusal.Reason, folder };
+		if (!aAnswered) {
+			static_cast<void>(dialog.exec());
+			return;
+		}
+		QTextStream out{ stdout };
+		const auto  name = bpr::core::release_update_lifetime_start_name(aRefusal.Reason);
+		out << "UPDATE_LIFETIME_REFUSAL_OFFERED:" << QString::fromUtf8(name.data(), static_cast<qsizetype>(name.size())) << '\n';
+		for (const auto* const line : dialog.findChildren<QLabel*>(QStringLiteral("updateLifetimeRefusalText"))) {
+			out << "UPDATE_LIFETIME_REFUSAL_TEXT:" << line->text() << '\n';
+		}
+		if (const auto* const shown = dialog.folder_label()) {
+			out << "UPDATE_LIFETIME_REFUSAL_FOLDER:" << shown->text() << '\n';
+		}
+		auto choices = QStringList{ };
+		for (const auto* const button : dialog.findChildren<QPushButton*>()) {
+			choices.push_back(button->text());
+		}
+		out << "UPDATE_LIFETIME_REFUSAL_CHOICES:" << choices.join(QLatin1Char('|')) << '\n';
+		dialog.quit_button()->click();
+		out << "UPDATE_LIFETIME_REFUSAL_CHOICE:quit\n";
+	}
+
 #if defined(BPR_BUILD_TESTING)
 	[[nodiscard]] auto color_scheme_name(
 		const Qt::ColorScheme aScheme) noexcept -> const char*
@@ -1653,6 +1684,8 @@ namespace {
 			return "unavailable";
 		case cancelled:
 			return "cancelled";
+		case update_lifetime:
+			return "update_lifetime";
 		}
 		return "unknown";
 	}
@@ -13581,6 +13614,8 @@ auto main(int argc, char** argv) -> int
 		}
 		auto recoveryCause  = std::optional<QString>{ };
 		auto recoveryOffers = 0;
+		// [[BPR-2043]]. Told once the refused desktop has gone, as recovery is.
+		auto updateRefused = false;
 
 		bpr::app::github_application*              application = nullptr;
 		std::unique_ptr<bpr::app::profile_desktop> desktop;
@@ -13626,6 +13661,7 @@ auto main(int argc, char** argv) -> int
 				// [[BPR-1602]]. Offered once the failed desktop has gone, so the
 				// profile's lease and every store are released first. Two offers
 				// at most: clearing caches, then resetting everything.
+				updateRefused = offersRecovery && aResult.error() == bpr::app::github_application_startup_failure::update_lifetime;
 				if (offersRecovery && recoverable_startup_failure(aResult.error()) && recoveryOffers < 2) {
 					++recoveryOffers;
 					recoveryCause = aResult.error() == bpr::app::github_application_startup_failure::root
@@ -13964,6 +14000,9 @@ auto main(int argc, char** argv) -> int
 		QObject::connect(&desktopPoll, &QTimer::timeout, &qtApplication, [&desktop] { if (desktop && desktop->is_quiescent()) { QCoreApplication::exit(desktop->exit_code()); } });
 		desktopPoll.start(10);
 		auto exitCode = QApplication::exec();
+		if (const auto refusal = updateRefused && desktop ? desktop->update_refusal() : std::nullopt) {
+			tell_update_lifetime_refusal(*refusal, recoveryAnswer.has_value());
+		}
 		// [[BPR-1602]]. A profile that could not open is offered the recovery
 		// dialog after its desktop has gone; a confirmed reset starts it again
 		// in this process, with the reset run before its stores open.

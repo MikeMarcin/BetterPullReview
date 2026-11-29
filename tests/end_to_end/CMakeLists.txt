@@ -4107,6 +4107,16 @@ bpr_add_network_isolated_test(NAME application_profile_recovery_public_path WIND
         $<TARGET_FILE:app_better_pull_review> "${PROJECT_SOURCE_DIR}")
 set_tests_properties(application_profile_recovery_public_path PROPERTIES
     RUN_SERIAL TRUE TIMEOUT 300 PASS_REGULAR_EXPRESSION "PROFILE_RECOVERY_COURSE_OK")
+# [[BPR-2043]], [[BPR-2044]]. A start the update lifetime refuses says why and
+# offers no profile reset; a sealed control folder starts read-only. A clone of
+# the bundle named BetterPullReview.app, run outside the automated-test boundary.
+if(APPLE)
+    bpr_add_network_isolated_test(NAME application_update_lifetime_refusal_public_path
+        COMMAND Python3::Interpreter -I -S "${CMAKE_CURRENT_SOURCE_DIR}/update_lifetime_refusal_course.py"
+            $<TARGET_FILE:app_better_pull_review>)
+    set_tests_properties(application_update_lifetime_refusal_public_path PROPERTIES
+        RUN_SERIAL TRUE TIMEOUT 600 PASS_REGULAR_EXPRESSION "UPDATE_LIFETIME_REFUSAL_COURSE_OK")
+endif()
 bpr_add_executable(test_release_update_recovery release_update_recovery_tests.cpp)
 target_link_libraries(test_release_update_recovery PRIVATE BetterPullReview::AdapterSQLite BetterPullReview::SQLite3 Qt6::Core)
 bpr_enable_hardening(test_release_update_recovery)

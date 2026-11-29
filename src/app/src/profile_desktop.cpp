@@ -233,6 +233,7 @@ namespace bpr::app {
 		auto desktop_menu() const noexcept -> qt::desktop_menu_bar* { return DesktopMenu.get(); }
 		auto status_item() const noexcept -> QSystemTrayIcon* { return StatusItem.get(); }
 		auto last_empty_desktop_outcome() const noexcept -> std::optional<empty_desktop_outcome> { return LastEmptyOutcome; }
+		auto update_refusal() const -> std::optional<profile_desktop_update_refusal> { return UpdateRefusal; }
 		void quit(int aExitCode)
 		{
 			if (aExitCode != 0) {
@@ -582,9 +583,15 @@ namespace bpr::app {
 				return false;
 			}
 			if ((index >= 0 && (arguments.count(flag) != 1 || index + 1 >= arguments.size())) || installed.filename() != "BetterPullReview.app") {
-				note_initial_refusal("update-transaction-argument");
-				finish_initial(std::unexpected(github_application_startup_failure::unavailable));
-				force_shutdown(1);
+				// [[BPR-2043]]. On the decision lane, as the join's refusal is:
+				// refused here, inside `start`, the completion ran before the
+				// composition held the desktop it reports to.
+				Decisions.post([self = shared_from_this(), installed] {
+					if (!self->Quitting) {
+						self->note_initial_refusal("update-transaction-argument");
+						self->refuse_update_lifetime(core::release_update_lifetime_start::invalid_instruction, installed);
+					}
+				});
 				return true;
 			}
 			UpdateStartupTransaction = index >= 0 ? arguments[index + 1].toStdString() : std::string{ };
@@ -597,7 +604,7 @@ namespace bpr::app {
 					lease = std::move(*joined);
 					lease->keep_until_process_exit();
 				}
-				self->Decisions.post([self, failure, accepted = std::move(lease)] {
+				self->Decisions.post([self, failure, installed, accepted = std::move(lease)] {
 					self->NativeBusy     = false;
 					self->UpdateLifetime = accepted;
 					if (accepted && accepted->startup_root()) {
@@ -608,17 +615,30 @@ namespace bpr::app {
 					}
 					// Read-only and managed installations retain their manual startup.
 					// They never receive an installer capability in native composition.
-					if ((!accepted && (failure != core::release_update_reason::read_only || !self->UpdateStartupTransaction.empty()))
-						|| (!self->UpdateStartupTransaction.empty() && (!accepted || !accepted->startup_root()))) {
+					const auto decision = core::release_update_lifetime_decision(failure, !self->UpdateStartupTransaction.empty(), accepted && accepted->startup_root());
+					if (decision != core::release_update_lifetime_start::proceed) {
 						self->note_initial_refusal("update-lifetime-join");
-						self->finish_initial(std::unexpected(github_application_startup_failure::unavailable));
-						self->force_shutdown(1);
+						self->refuse_update_lifetime(decision, installed);
 					} else {
 						self->start_runtime(self->Initial);
 					}
 				});
 			});
 			return true;
+		}
+		/// [[BPR-2043]]. A refused update lifetime is not a profile that could not
+		/// open: it finishes as its own failure and keeps what the composition
+		/// says, the refusal and the control folder it concerns.
+		void refuse_update_lifetime(core::release_update_lifetime_start aRefusal, const std::filesystem::path& aInstalled)
+		{
+			auto refusal   = profile_desktop_update_refusal{ };
+			refusal.Reason = aRefusal;
+			if (core::release_update_lifetime_names_folder(aRefusal)) {
+				refusal.Folder = adapters::update::release_update_installation::control_folder(aInstalled);
+			}
+			UpdateRefusal = std::move(refusal);
+			finish_initial(std::unexpected(github_application_startup_failure::update_lifetime));
+			force_shutdown(1);
 		}
 		void poll_update_lifetime()
 		{
@@ -1741,7 +1761,8 @@ namespace bpr::app {
 		std::optional<profile_desktop_startup_result>                  PendingHealthyStart;
 		QElapsedTimer                                                  HealthyStartWait;
 #endif
-		int ExitCode = 0;
+		std::optional<profile_desktop_update_refusal> UpdateRefusal;
+		int                                           ExitCode = 0;
 	};
 
 	auto native_empty_desktop_policy() -> empty_desktop_policy
@@ -1823,6 +1844,7 @@ namespace bpr::app {
 	auto profile_desktop::desktop_menu() const noexcept -> qt::desktop_menu_bar* { return Implementation->desktop_menu(); }
 	auto profile_desktop::status_item() const noexcept -> QSystemTrayIcon* { return Implementation->status_item(); }
 	auto profile_desktop::last_empty_desktop_outcome() const noexcept -> std::optional<empty_desktop_outcome> { return Implementation->last_empty_desktop_outcome(); }
+	auto profile_desktop::update_refusal() const -> std::optional<profile_desktop_update_refusal> { return Implementation->update_refusal(); }
 	void profile_desktop::quit(int aExitCode) { Implementation->quit(aExitCode); }
 	void profile_desktop::quit_for_update(std::function<void(bool)> aPrepared) { Implementation->quit_for_update(std::move(aPrepared)); }
 	auto profile_desktop::is_quiescent() const noexcept -> bool { return Implementation->is_quiescent(); }

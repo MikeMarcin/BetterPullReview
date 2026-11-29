@@ -29,6 +29,17 @@ copy. **Close** keeps the copies. Open them again from **Help › Saved update
 drafts** or **Settings › Storage & privacy › Troubleshooting**. Draft comments
 already saved in the review are available there when you return to it.
 
+## If BetterPullReview says its update folder stopped it starting
+
+At startup the app joins its update control folder (below). When that
+fails, it says **BetterPullReview couldn’t start**, why, and which folder,
+and offers only **Quit**: no profile has opened yet, so there is nothing to
+reset. Quit any other copy, or wait for an update to finish, then open the
+app again. A copy whose folder was made read-only still opens, without
+self-update, unless an update is waiting to finish there; make the folder
+writable for your account in that case. An update that did not finish is
+recovered as below.
+
 ## If an installation is interrupted
 
 The old version is kept as a backup until the new one starts cleanly, so it

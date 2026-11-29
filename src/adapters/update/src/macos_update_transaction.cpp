@@ -840,6 +840,7 @@ namespace bpr::adapters::update {
 	}
 	void release_update_installation::keep_until_process_exit() noexcept { Impl->ProcessLifetime = true; }
 	auto release_update_installation::startup_root() const -> std::optional<fs::path> { return Impl->StartupRoot; }
+	auto release_update_installation::control_folder(const fs::path& aInstalled) -> fs::path { return control_for(aInstalled); }
 	auto release_update_installation::join(fs::path aInstalled, std::string aStartupTransaction, std::string_view aRunningVersion)
 		-> std::expected<std::unique_ptr<release_update_installation>, reason>
 	{

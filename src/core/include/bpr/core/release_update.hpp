@@ -358,6 +358,35 @@ namespace bpr::core {
 	/// \brief Applies policy without clocks, credentials, I/O or platform dependencies.
 	[[nodiscard]] auto transition(release_update_state&       aState,
 								  const release_update_event& aEvent, release_update_time aTime) -> release_update_output;
+
+	/// \brief [[BPR-2043]]. What the installation's update lifetime says about this start.
+	/// \details Every value but `proceed` refuses the start before any profile opens,
+	/// so none of them is a profile failure and a profile reset answers none.
+	enum class release_update_lifetime_start : std::uint8_t {
+		proceed,
+		/// Another process holds the update control folder: a second copy, or the helper.
+		busy,
+		/// The control folder cannot be written, and an update is waiting to finish.
+		read_only,
+		/// An update journal this start cannot continue, or a missing state root.
+		interrupted,
+		/// The join could not record this process as a participant.
+		unrecorded,
+		/// The start carried an update instruction it cannot use.
+		invalid_instruction,
+	};
+	/// \brief Decides a native start from its update-lifetime join.
+	/// \param aJoin `none` when the join was accepted, otherwise the refusal it reported.
+	/// \param aStartupTransaction Whether the start carried an update transaction.
+	/// \param aStartupRoot Whether an accepted join named the transaction's state root.
+	/// \details A read-only installation starts normally with no installer; only a
+	/// start that must finish an update needs the folder to be writable.
+	[[nodiscard]] auto release_update_lifetime_decision(release_update_reason aJoin, bool aStartupTransaction, bool aStartupRoot) noexcept
+		-> release_update_lifetime_start;
+	/// \brief Whether the refusal concerns the installation's update control folder.
+	[[nodiscard]] auto release_update_lifetime_names_folder(release_update_lifetime_start aStart) noexcept -> bool;
+	/// \brief The refusal's stable diagnostic name.
+	[[nodiscard]] auto release_update_lifetime_start_name(release_update_lifetime_start aStart) noexcept -> std::string_view;
 }
 
 #endif

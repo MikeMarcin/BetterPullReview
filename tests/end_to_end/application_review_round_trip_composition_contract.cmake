@@ -4137,6 +4137,24 @@ function(bpr_verify_app_source_tree app_source_root)
 	# (agent_chat_session_host::awaits_continuation). Local session state only;
 	# no grant, provider, transport, mutation or publication path changes;
 	# full application and mutation-branch digests are unchanged.
+	# [[BPR-2043]] reseal over matching 7dd924d2b (BPR-2044): a refused
+	# update-lifetime start finishes as the new
+	# github_application_startup_failure::update_lifetime instead of
+	# `unavailable`. profile_desktop.cpp asks core's
+	# release_update_lifetime_decision (the same refusal conditions as before)
+	# and keeps the refusal and the control folder it concerns for
+	# profile_desktop::update_refusal; main.cpp shows the Qt refusal dialog,
+	# Quit only, instead of the profile recovery dialog. github_application.hpp
+	# gains the enum value and profile_desktop.hpp the refusal type and
+	# accessor. The update-instruction refusal is posted to the decision lane
+	# (refused inside `start`, its completion ran before main.cpp held the
+	# desktop). fixture_startup.cpp's tests-only desktop takes the update
+	# lifetime under the shipped gates (outside the automated-test boundary,
+	# from a bundle named BetterPullReview.app), which only the
+	# update-lifetime course's clone meets. Startup only: no grant, provider,
+	# transport, mutation or
+	# publication path changes; full application and mutation-branch digests
+	# are unchanged.
 	# [[BPR-2419]] coordinator reseal at the merge: behaviour-preserving
 	# clang-tidy fixes in main.cpp, review_agent_stack.cpp,
 	# window_explain_file.cpp, profile_desktop.cpp and
@@ -4167,7 +4185,7 @@ function(bpr_verify_app_source_tree app_source_root)
 	# or authority change. Resealed over main a34a84961 (BPR-1713, BPR-1739).
 	# Full application and mutation-branch digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "a877c0b1ad20d9bc99a3a07d27bf50491af7fce7d22a8798b640ebd45a773af4"
+        "0eb1e80cd2c7b3a668e60c6364ed024ef88b9ab6d430aade53107b02a91a5151"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

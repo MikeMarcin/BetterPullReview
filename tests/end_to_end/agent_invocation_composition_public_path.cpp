@@ -269,6 +269,8 @@ namespace {
 			return "unavailable";
 		case cancelled:
 			return "cancelled";
+		case update_lifetime:
+			return "update_lifetime";
 		}
 		return "unnamed";
 	}
