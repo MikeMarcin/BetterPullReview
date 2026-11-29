@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2339"
 title: "A pull request read that started before the app's own tour publication lands after it and is taken as a website edit"
-status: "Backlog"
+status: "Ready"
 rfcs: []
 depends_on: []
 priority: "P2"
