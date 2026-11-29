@@ -606,6 +606,8 @@ namespace bpr::app {
 		bool                                 PromptExamplesLook = false;
 		std::optional<std::filesystem::path> CodexAgentExecutable;
 		std::optional<std::filesystem::path> ClaudeAgentExecutable;
+		/// [[BPR-2423]]. Antigravity CLI's fixture `agy`.
+		std::optional<std::filesystem::path> AntigravityAgentExecutable;
 		/// [[BPR-1916]]. A fixture home whose skill folders are read instead
 		/// of none: a fixture never reads the person's own skills.
 		std::optional<std::filesystem::path>             PersonalSkillHome;

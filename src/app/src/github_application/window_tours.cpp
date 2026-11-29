@@ -961,7 +961,7 @@ namespace bpr::app {
 		TourProcessProbe = std::make_unique<composition_agent_process_launcher_probe>(*TourProcess);
 		// [[BPR-2177]]. The tour's runs keep to the fixture agent too.
 		if (Fixture) {
-			TourProcessProbe->set_admission(fixture_agent_admission());
+			TourProcessProbe->set_admission(fixture_agent_admission(), fixture_agent_admission(true));
 		}
 		auto& launcher = static_cast<application::agent_process_port&>(*TourProcessProbe);
 	#else

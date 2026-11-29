@@ -141,6 +141,9 @@ namespace {
 		std::vector<application::agent_setup_projection>   Published;
 		std::unique_ptr<application::agent_setup_host>     Host;
 		std::int64_t                                       Now = 40'000;
+		/// [[BPR-2423]]. The catalog programs admitted; none set admits all.
+		std::optional<std::vector<std::string>> Admitted;
+		std::vector<std::string>                AdmissionAsked;
 
 		explicit fixture(const bool aObservePolicy = true)
 		{
@@ -165,6 +168,11 @@ namespace {
 				.Publish            = [this](const application::agent_setup_projection& aProjection) { Published.push_back(aProjection); },
 				.Log                = Log,
 				.SteadyMilliseconds = [this] { return Now; },
+				.AdmitCatalogProgram =
+					[this](const std::string& aProgram) -> std::optional<std::string> {
+					AdmissionAsked.push_back(aProgram);
+					return !Admitted || std::ranges::contains(*Admitted, aProgram) ? std::optional{ aProgram } : std::nullopt;
+				},
 			});
 			if (aObservePolicy) {
 				Host->observe_policy(core::built_in_agent_policy(core::git_host_id{ 1U }, core::built_in_agent_host_kind::github_com));
@@ -992,6 +1000,33 @@ namespace {
 			   "Reset agents clears every agent and setting, keeps the list from moving back in, and setup starts at Agent");
 	}
 
+	/// [[BPR-2423]], RFC-BPR-0131 AC08. A tests-on build's admission is asked
+	/// for every catalog program, not only Codex's: a refused one (a real
+	/// agent's) starts nothing. Antigravity's catalog is its ACP session's
+	/// options, so no catalog program is run for it at all.
+	void test_catalog_programs_pass_the_admission()
+	{
+		auto f                 = fixture{ };
+		f.Codex                = core::agent_search_candidate{ .Path = "/opt/bin/codex" };
+		f.Admitted             = std::vector<std::string>{ };
+		f.Store.Stored->Agents = { };
+		f.Host->load();
+		f.settle();
+		f.Host->add_agent({ .Name = "Claude Code", .Protocol = core::agent_protocol::claude_stream_json, .Program = "/opt/homebrew/bin/claude" });
+		f.Host->add_agent({ .Name = "Work Codex", .Protocol = core::agent_protocol::codex_jsonl_exec, .Program = "/opt/work/bin/codex" });
+		f.Host->add_agent({ .Name = "Antigravity", .Protocol = core::agent_protocol::antigravity_acp, .Program = "/opt/homebrew/bin/agy" });
+		f.settle();
+		const auto agents = f.state().Preferences.Agents;
+		expect(agents.size() == 3U, "three agents are added");
+		for (const auto& agent : agents) {
+			f.Host->load_catalog(agent.Id);
+		}
+		f.settle();
+		expect(f.AdmissionAsked == std::vector<std::string>{ "/opt/work/bin/codex", "/opt/homebrew/bin/claude" } || f.AdmissionAsked == std::vector<std::string>{ "/opt/homebrew/bin/claude", "/opt/work/bin/codex" },
+			   "Claude's catalog program is admitted as Codex's is, and Antigravity's is never run");
+		expect(f.Process.CatalogRequests.empty() && f.Process.Requests.empty(), "a refused catalog program starts nothing");
+	}
+
 	void test_catalog_failures_retry_on_request()
 	{
 		auto f                   = fixture{ };
@@ -1298,6 +1333,7 @@ auto main() -> int
 	test_unreadable_settings();
 	test_catalog_at_load_and_add();
 	test_catalog_failures_retry_on_request();
+	test_catalog_programs_pass_the_admission();
 	test_catalog_command_changes();
 	test_detection_starts_nothing();
 	test_saved_programs_win();

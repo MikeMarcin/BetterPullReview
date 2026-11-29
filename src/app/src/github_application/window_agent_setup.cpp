@@ -128,13 +128,17 @@ namespace bpr::app {
 	/// agents: the fixture agent's, each executable a course set, and each
 	/// search path. A program named `claude` or `codex` elsewhere (the person's
 	/// own) is refused; in a person's session, so is any program elsewhere.
-	auto github_application::implementation::fixture_agent_admission() const -> std::function<std::optional<std::string>(const std::string&)>
+	/// [[BPR-2423]], RFC-BPR-0131 AC08. So is a program named `agy` (or
+	/// `agy.exe`): a real Antigravity CLI found by a search, a saved path or a
+	/// custom entry. \p aStrict (an Antigravity launch's) refuses any program
+	/// elsewhere, whatever its name, as a person's session does.
+	auto github_application::implementation::fixture_agent_admission(const bool aStrict) const -> std::function<std::optional<std::string>(const std::string&)>
 	{
 		auto folders = std::vector<std::filesystem::path>{ };
 		#if defined(BPR_FIXTURE_AGENT_DIRECTORY)
 		folders.emplace_back(BPR_FIXTURE_AGENT_DIRECTORY);
 		#endif
-		for (const auto& executable : { ClaudeAgentExecutable, CodexAgentExecutable, ExternalAgentExecutable }) {
+		for (const auto& executable : { ClaudeAgentExecutable, CodexAgentExecutable, ExternalAgentExecutable, AntigravityAgentExecutable }) {
 			if (executable) {
 				folders.push_back(executable->parent_path());
 			}
@@ -162,10 +166,10 @@ namespace bpr::app {
 				folder = std::move(canonical);
 			}
 		}
-		return [allowed = std::move(folders), person = FixtureAgentSession](const std::string& aExecutable) -> std::optional<std::string> {
+		return [allowed = std::move(folders), person = FixtureAgentSession || aStrict](const std::string& aExecutable) -> std::optional<std::string> {
 			const auto program = std::filesystem::path{ aExecutable };
 			const auto stem    = program.stem().string();
-			const auto agent   = stem == "claude" || stem == "codex";
+			const auto agent   = stem == "claude" || stem == "codex" || stem == "agy";
 			if (!agent && !person) {
 				return aExecutable;
 			}
@@ -956,11 +960,15 @@ namespace bpr::app {
 			}
 		}
 		if (BuiltInProfilesOffered) {
+			auto standIn = false;
+	#if defined(BPR_BUILD_TESTING)
+			standIn = AntigravityAgentExecutable.has_value();
+	#endif
 			for (const auto& profile : HostOfferedProfiles) {
-				// [[BPR-2422]]. Antigravity's built-in profile names `agy`, which
-				// nothing composes yet: it is offered once a fixture agent stands
-				// for it ([[BPR-2423]]).
-				if (!core::is_agent_entry_profile(profile.Id) && profile.Id != core::antigravity_acp_profile_id) {
+				// [[BPR-2422]]. Antigravity's built-in profile names `agy`: it is
+				// offered where a fixture `agy` stands for it ([[BPR-2423]]);
+				// setup offers the real one (BPR-2426).
+				if (!core::is_agent_entry_profile(profile.Id) && (profile.Id != core::antigravity_acp_profile_id || standIn)) {
 					offered.push_back(profile);
 				}
 			}

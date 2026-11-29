@@ -59,7 +59,7 @@ def main() -> int:
         real = data / "real-agents"
         real.mkdir()
         marked = data / "real-agent-started"
-        for name in ("claude", "codex"):
+        for name in ("claude", "codex", "agy"):
             program = real / name
             program.write_text(f"#!/bin/sh\necho \"$0 $*\" >> '{marked}'\nexit 1\n")
             program.chmod(0o755)

@@ -3,7 +3,8 @@
 
 Runs the built fixture agent as `claude` and as `codex` on a request of each
 kind the window sends and checks it answers in kind, in more than one step,
-and fails or hits a usage limit when asked to. No network, no cost.
+and fails or hits a usage limit when asked to; and ([[BPR-2423]]) as `agy acp`
+through an ACP v1 exchange. No network, no cost.
 
     fixture_agent_tests.py FIXTURE_AGENT_FOLDER
 """
@@ -145,13 +146,128 @@ def check_held_turn(claude: Path) -> None:
         expect(free.returncode == 0 and time.monotonic() - started < 20.0, "an agent with no hold-turns beside it answers at once")
 
 
+def check_acp(agy: Path) -> None:
+    """[[BPR-2423]], RFC-BPR-0131 AC08. As `agy acp`, the fixture answers ACP
+    v1: initialize advertises load, resume and close; a session's options
+    are a model and a thinking level whose values follow the model; a prompt
+    streams a thought, a tool call and its answer in chunks, then settles on
+    its own response; a permission request waits for the client's answer;
+    a cancel ends a slow turn as cancelled; a restarted process resumes or
+    loads (replaying) a session kept in its folder."""
+    with contained_temporary_directory(prefix="bpr-fixture-acp-") as scratch:
+        copy = Path(scratch) / agy.name
+        shutil.copy2(agy, copy)
+        (Path(scratch) / "acp-sessions").mkdir()
+        env = dict(os.environ)
+        env.update({"BPR_FIXTURE_AGENT_PAUSE_MS": "1", "BPR_FIXTURE_AGENT_SLOW_STEP_MS": "40"})
+
+        def connect(extra=None):
+            merged = dict(env)
+            merged.update(extra or {})
+            return subprocess.Popen([str(copy), "acp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=merged)
+
+        def call(process, frame):
+            process.stdin.write(json.dumps(frame, separators=(",", ":")) + "\n")
+            process.stdin.flush()
+
+        def until(process, wanted_id):
+            seen = []
+            while True:
+                line = process.stdout.readline()
+                expect(line != "", f"the ACP fixture answers {wanted_id}: {seen}")
+                frame = json.loads(line)
+                seen.append(frame)
+                if frame.get("id") == wanted_id and "method" not in frame:
+                    return frame, seen
+
+        process = connect()
+        watchdog = threading.Timer(60, process.kill)
+        watchdog.start()
+        try:
+            call(process, {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}}})
+            initialized, _ = until(process, 0)
+            capabilities = initialized["result"]["agentCapabilities"]
+            expect(initialized["result"]["protocolVersion"] == 1 and capabilities["loadSession"] and "resume" in capabilities["sessionCapabilities"] and "close" in capabilities["sessionCapabilities"],
+                   f"initialize advertises ACP v1 with load, resume and close: {initialized}")
+            call(process, {"jsonrpc": "2.0", "id": 1, "method": "session/new", "params": {"cwd": scratch, "mcpServers": []}})
+            made, _ = until(process, 1)
+            session = made["result"]["sessionId"]
+            options = {option["category"]: option for option in made["result"]["configOptions"]}
+            expect(options["model"]["currentValue"] == "gemini-fixture-pro" and [value["value"] for value in options["thought_level"]["options"]] == ["low", "high"], f"a model and its levels: {options}")
+            prompt = lambda request, text: {"jsonrpc": "2.0", "id": request, "method": "session/prompt", "params": {"sessionId": session, "prompt": [{"type": "text", "text": text}]}}
+            call(process, prompt(2, "What does this change do?"))
+            answered, streamed = until(process, 2)
+            kinds = [frame["params"]["update"]["sessionUpdate"] for frame in streamed if frame.get("method") == "session/update"]
+            expect(answered["result"]["stopReason"] == "end_turn" and kinds[0] == "agent_thought_chunk" and "tool_call" in kinds and kinds.count("agent_message_chunk") >= 2,
+                   f"a prompt streams a thought, a tool call and its answer in chunks: {kinds}")
+            text = "".join(frame["params"]["update"]["content"]["text"] for frame in streamed if frame.get("method") == "session/update" and frame["params"]["update"]["sessionUpdate"] == "agent_message_chunk")
+            expect("Fixture answer" in text and "model gemini-fixture-pro, thinking high, 0 earlier turns" in text, f"the answer says its session's settings: {text!r}")
+            call(process, {"jsonrpc": "2.0", "id": 3, "method": "session/set_config_option", "params": {"sessionId": session, "configId": "model", "value": "gemini-fixture-flash"}})
+            changed, _ = until(process, 3)
+            levels = {option["category"]: option for option in changed["result"]["configOptions"]}["thought_level"]
+            expect([value["value"] for value in levels["options"]] == ["minimal", "low"] and levels["currentValue"] == "minimal", f"the model change replaces the levels: {levels}")
+            call(process, prompt(4, "FIXTURE_PERMISSION What does this change do?"))
+            while True:
+                frame = json.loads(process.stdout.readline())
+                if frame.get("method") == "session/request_permission":
+                    break
+            kinds = [option["kind"] for option in frame["params"]["options"]]
+            expect(kinds == ["allow_once", "reject_once"], f"the permission request offers a rejection: {frame}")
+            call(process, {"jsonrpc": "2.0", "id": frame["id"], "result": {"outcome": {"outcome": "selected", "optionId": "deny"}}})
+            answered, streamed = until(process, 4)
+            text = "".join(frame["params"]["update"]["content"]["text"] for frame in streamed if frame.get("method") == "session/update" and frame["params"]["update"]["sessionUpdate"] == "agent_message_chunk")
+            expect(answered["result"]["stopReason"] == "end_turn" and "Permission for the edit: deny." in text, f"the turn goes on once answered: {text!r}")
+            call(process, prompt(5, "Take your time"))
+            while True:
+                frame = json.loads(process.stdout.readline())
+                if frame.get("method") == "session/update" and frame["params"]["update"]["sessionUpdate"] == "tool_call":
+                    break
+            call(process, {"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": session}})
+            cancelled, _ = until(process, 5)
+            expect(cancelled["result"]["stopReason"] == "cancelled", f"a cancel ends a slow turn as cancelled: {cancelled}")
+            process.stdin.close()
+            expect(process.wait(timeout=20) == 0, "it ends when its input does")
+        finally:
+            watchdog.cancel()
+            if process.poll() is None:
+                process.kill()
+        for reopen, replayed in (("session/resume", False), ("session/load", True)):
+            process = connect()
+            try:
+                call(process, {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": 1}})
+                until(process, 0)
+                call(process, {"jsonrpc": "2.0", "id": 1, "method": reopen, "params": {"sessionId": session, "cwd": scratch, "mcpServers": []}})
+                reopened, streamed = until(process, 1)
+                replays = [frame for frame in streamed if frame.get("method") == "session/update"]
+                expect("result" in reopened and bool(replays) == replayed and all("REPLAYED:" in frame["params"]["update"]["content"]["text"] for frame in replays),
+                       f"{reopen} after a restart finds the kept session, replaying only on load: {streamed}")
+                call(process, {"jsonrpc": "2.0", "id": 2, "method": reopen, "params": {"sessionId": "fixture-session-missing", "cwd": scratch, "mcpServers": []}})
+                missing, _ = until(process, 2)
+                expect("error" in missing, f"a session it never had is not found: {missing}")
+            finally:
+                process.stdin.close()
+                process.wait(timeout=20)
+        signed_out = connect({"BPR_FIXTURE_AGENT_ACP": "signed-out"})
+        try:
+            call(signed_out, {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": 1}})
+            until(signed_out, 0)
+            call(signed_out, {"jsonrpc": "2.0", "id": 1, "method": "session/new", "params": {"cwd": scratch, "mcpServers": []}})
+            refused, _ = until(signed_out, 1)
+            expect(refused.get("error", {}).get("code") == -32000 and "Authentication required" in refused["error"]["message"], f"signed out, session/new is refused as 1.5.20 refused it: {refused}")
+        finally:
+            signed_out.stdin.close()
+            signed_out.wait(timeout=20)
+
+
 def main() -> int:
     folder = Path(sys.argv[1])
-    # The build copies the agent as claude.exe and codex.exe on Windows.
+    # The build copies the agent as claude.exe, codex.exe and agy.exe on Windows.
     suffix = ".exe" if sys.platform == "win32" else ""
     claude = folder / f"claude{suffix}"
     codex = folder / f"codex{suffix}"
-    expect(claude.is_file() and codex.is_file(), "the fixture agent is built as claude and codex")
+    agy = folder / f"agy{suffix}"
+    expect(claude.is_file() and codex.is_file() and agy.is_file(), "the fixture agent is built as claude, codex and agy")
+    expect("fixture" in run(agy, ["--version"], "").stdout, "agy --version")
     expect("Claude Code" in run(claude, ["--version"], "").stdout, "claude --version")
     expect(json.loads(run(claude, ["auth", "status", "--json"], "").stdout)["loggedIn"], "claude auth status")
     expect("fixture" in run(codex, ["--version"], "").stdout, "codex --version")
@@ -229,6 +345,7 @@ def main() -> int:
     check_steerable(claude)
     check_tour_revision(claude)
     check_held_turn(claude)
+    check_acp(agy)
     print("fixture-agent-answers:pass")
     return 0
 

@@ -92,7 +92,7 @@ namespace bpr::app {
 		FollowUpProcessProbe = std::make_unique<composition_agent_process_launcher_probe>(*FollowUpProcess);
 		// [[BPR-2177]]. A tests-on build's rounds keep to the fixture agent.
 		if (Fixture) {
-			FollowUpProcessProbe->set_admission(fixture_agent_admission());
+			FollowUpProcessProbe->set_admission(fixture_agent_admission(), fixture_agent_admission(true));
 		}
 		auto& launcher = static_cast<application::agent_process_port&>(*FollowUpProcessProbe);
 	#else

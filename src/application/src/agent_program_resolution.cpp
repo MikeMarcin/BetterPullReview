@@ -90,16 +90,18 @@ namespace bpr::application {
 		if (agent == core::setup_agent::plain_text_harness) {
 			return refused(aRequest, std::string{ plain_text_harness_unset_message });
 		}
-		// Looked for again at every launch: a `codex` removed or replaced since
-		// setup found it is not the one that runs.
-		auto found = std::optional<core::agent_search_candidate>{ };
+		// Looked for again at every launch: a `codex` (or [[BPR-2423]]
+		// Antigravity's `agy`) removed or replaced since setup found it is not
+		// the one that runs.
+		const auto antigravity = agent == core::setup_agent::antigravity_cli;
+		auto       found       = std::optional<core::agent_search_candidate>{ };
 		try {
 			if (Locate) {
-				found = Locate(core::agent_program::codex);
+				found = Locate(antigravity ? core::agent_program::antigravity : core::agent_program::codex);
 			}
 		} catch (...) { }
 		if (!found) {
-			return refused(aRequest, std::string{ codex_not_found_message });
+			return refused(aRequest, std::string{ antigravity ? antigravity_not_found_message : codex_not_found_message });
 		}
 		auto located       = aRequest;
 		located.Executable = std::move(found->Path);
@@ -153,10 +155,16 @@ namespace bpr::application {
 					if (auto found = Locate(core::agent_program::codex)) {
 						program = std::move(found->Path);
 					}
+				} else if (entry->Preset == core::setup_agent::antigravity_cli && Locate) {
+					// [[BPR-2423]]. Antigravity's own `agy`, never Codex's.
+					if (auto found = Locate(core::agent_program::antigravity)) {
+						program = std::move(found->Path);
+					}
 				}
 			} catch (...) { }
 			if (program.empty()) {
-				return refused(aRequest, entry->Preset == core::setup_agent::claude_code ? std::string{ claude_not_found_message } : std::string{ codex_not_found_message });
+				return refused(aRequest, entry->Preset == core::setup_agent::claude_code ? std::string{ claude_not_found_message } : entry->Preset == core::setup_agent::antigravity_cli ? std::string{ antigravity_not_found_message }
+																																														 : std::string{ codex_not_found_message });
 			}
 		} else {
 			auto refusal = std::optional{ core::agent_wrapper_refusal::missing };

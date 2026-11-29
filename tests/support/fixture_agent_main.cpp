@@ -2,9 +2,10 @@
 // I wasting a ton of money just seeing how buttons and UI flow works"). The
 // fixture agent every tests-on attended build runs in place of a real one.
 //
-// Built once and copied as `claude` and as `codex` into the build's
+// Built once and copied as `claude`, as `codex` and as `agy` into the build's
 // `fixture-agent` folder. Run as `claude` it speaks Claude Code's stream-JSON;
-// as `codex` (or with `exec`), Codex's JSONL. It answers each built-in prompt
+// as `codex` (or with `exec`), Codex's JSONL; as `agy acp`, Antigravity CLI's
+// ACP ([[BPR-2423]], `namespace acp` below). It answers each built-in prompt
 // and quick ask with a canned, fixture-shaped answer chosen by what the
 // request holds, streams it in steps with short pauses so a look sees the run,
 // Stop and the queue, and fails when asked to. It reads nothing but its own
@@ -52,6 +53,7 @@
 #include <charconv>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <cstdlib>
 #include <deque>
 #include <filesystem>
@@ -65,6 +67,10 @@
 #include <thread>
 #include <utility>
 #include <vector>
+
+#if !defined(_WIN32)
+	#include <unistd.h>
+#endif
 
 namespace {
 	auto environment(const char* aName) -> std::string
@@ -1063,6 +1069,390 @@ namespace {
 				  << std::flush;
 		return 0;
 	}
+	// RFC-BPR-0131 ([[BPR-2423]]). Run as `agy acp`, the fixture is an
+	// Antigravity CLI that speaks the Agent Client Protocol, version 1, as
+	// `agy` 1.5.20 was recorded answering (isolated and signed out,
+	// 2026-11-29) and as the ACP guide describes the rest: newline-delimited
+	// JSON-RPC 2.0 on its standard streams. It answers `initialize`
+	// (advertising load, resume and close), `session/new`, `session/resume`,
+	// `session/load` (which replays the session's earlier turns first),
+	// `session/set_config_option`, `session/prompt` (a thought, a read tool
+	// call, then the answer in chunks), `session/cancel` and
+	// `session/close`. Its two session options are a model
+	// (`gemini-fixture-pro`, `gemini-fixture-flash`) and a thinking level
+	// whose values depend on the model (pro: `low`, `high`; flash:
+	// `minimal`, `low`), so a level a model change invalidates can be shown.
+	//
+	// Scripting, by the prompt's words: `FIXTURE_PERMISSION` asks permission
+	// for an edit before answering (`FIXTURE_NO_REJECT`: offering no
+	// rejection); `FIXTURE_STALL` (with "Take your time") ignores
+	// `session/cancel`; `FIXTURE_MALFORMED` writes a line that is not JSON;
+	// `FIXTURE_UNEXPECTED` writes a notification nobody declared, a session
+	// update of a kind nobody declared and an `fs/read_text_file` request;
+	// `FIXTURE_FLOOD` writes more answer than a turn may hold;
+	// `FIXTURE_MAX_TOKENS` and `FIXTURE_REFUSAL` end with those stop
+	// reasons. By its environment, `BPR_FIXTURE_AGENT_ACP`: `signed-out`
+	// (session/new answers -32000 Authentication required, as 1.5.20 did),
+	// `load-only` (no resume advertised), `no-reopen` (neither).
+	//
+	// A course that copies the fixture into a folder of its own may stand
+	// beside it an `acp-sessions` folder, where sessions outlive the process
+	// (a restart resumes them), and an `acp-record` file, which makes it
+	// append every line it reads to `acp-received.log` and, off Windows,
+	// start a child "language server" that writes `language-server.pid` and
+	// waits, as `agy acp` starts one: a process tree to tear down.
+	namespace acp {
+		/// The raw JSON token after `"aName":` (a number, or a quoted
+		/// string with its quotes); empty when absent.
+		auto raw(const std::string& aLine, const std::string_view aName) -> std::string
+		{
+			const auto key   = "\"" + std::string{ aName } + "\":";
+			const auto found = aLine.find(key);
+			if (found == std::string::npos) {
+				return { };
+			}
+			auto from = found + key.size();
+			while (from < aLine.size() && aLine[from] == ' ') {
+				++from;
+			}
+			if (from < aLine.size() && aLine[from] == '"') {
+				auto end = from + 1U;
+				while (end < aLine.size() && aLine[end] != '"') {
+					end += aLine[end] == '\\' ? 2U : 1U;
+				}
+				return aLine.substr(from, std::min(end + 1U, aLine.size()) - from);
+			}
+			auto end = from;
+			while (end < aLine.size() && aLine[end] != ',' && aLine[end] != '}' && aLine[end] != ']') {
+				++end;
+			}
+			return aLine.substr(from, end - from);
+		}
+
+		auto beside(const std::string_view aName) -> std::filesystem::path
+		{
+			const auto& held = hold_file();
+			return held.empty() ? std::filesystem::path{ } : held.parent_path() / aName;
+		}
+
+		auto present(const std::filesystem::path& aPath) -> bool
+		{
+			auto error = std::error_code{ };
+			return !aPath.empty() && std::filesystem::exists(aPath, error);
+		}
+
+		auto scripted(const std::string_view aWord) -> bool { return holds(environment("BPR_FIXTURE_AGENT_ACP"), aWord); }
+
+		/// Every line read, appended to `acp-received.log` when the course asked.
+		auto received(std::optional<std::string> aLine) -> std::optional<std::string>
+		{
+			if (aLine && present(beside("acp-record"))) {
+				auto out = std::ofstream{ beside("acp-received.log"), std::ios::app };
+				out << *aLine << '\n';
+			}
+			return aLine;
+		}
+
+		std::mutex Output;
+
+		void send(const std::string& aFrame)
+		{
+			const auto lock = std::scoped_lock{ Output };
+			std::cout << aFrame << '\n'
+					  << std::flush;
+		}
+
+		void reply(const std::string& aId, const std::string& aResult) { send(R"({"jsonrpc":"2.0","id":)" + aId + R"(,"result":)" + aResult + "}"); }
+
+		void fail(const std::string& aId, const int aCode, const std::string_view aMessage)
+		{
+			send(R"({"jsonrpc":"2.0","id":)" + aId + R"(,"error":{"code":)" + std::to_string(aCode) + R"(,"message":")" + std::string{ aMessage } + "\"}}");
+		}
+
+		void update(const std::string& aSession, const std::string& aUpdate) { send(R"({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":")" + aSession + R"(","update":)" + aUpdate + "}}"); }
+
+		void chunk(const std::string& aSession, const std::string_view aKind, const std::string& aText)
+		{
+			update(aSession, R"({"sessionUpdate":")" + std::string{ aKind } + R"(","content":{"type":"text","text":")" + escape(aText) + "\"}}");
+		}
+
+		auto levels(const std::string& aModel) -> std::vector<std::string>
+		{
+			return aModel == "gemini-fixture-flash" ? std::vector<std::string>{ "minimal", "low" } : std::vector<std::string>{ "low", "high" };
+		}
+
+		struct session
+		{
+			std::string                                      Id;
+			std::string                                      Model = "gemini-fixture-pro";
+			std::string                                      Level = "high";
+			std::vector<std::pair<std::string, std::string>> Turns;
+		};
+
+		auto options(const session& aSession) -> std::string
+		{
+			auto level = std::string{ };
+			for (const auto& value : levels(aSession.Model)) {
+				level += level.empty() ? "" : ",";
+				level.append(R"({"value":")").append(value).append(R"(","name":")").append(value).append("\"}");
+			}
+			return R"([{"id":"model","name":"Model","category":"model","type":"select","currentValue":")" + aSession.Model
+				+ R"(","options":[{"value":"gemini-fixture-pro","name":"Gemini Fixture Pro"},{"value":"gemini-fixture-flash","name":"Gemini Fixture Flash"}]},)"
+				+ R"({"id":"thought_level","name":"Thinking level","category":"thought_level","type":"select","currentValue":")" + aSession.Level + R"(","options":[)" + level + "]}]";
+		}
+
+		/// Sessions kept beside the executable, when its course made the folder.
+		auto store() -> std::filesystem::path { return present(beside("acp-sessions")) ? beside("acp-sessions") : std::filesystem::path{ }; }
+
+		void save(const session& aSession)
+		{
+			if (store().empty()) {
+				return;
+			}
+			auto out = std::ofstream{ store() / aSession.Id, std::ios::trunc };
+			out << aSession.Model << '\n'
+				<< aSession.Level << '\n';
+			for (const auto& [asked, answered] : aSession.Turns) {
+				out << escape(asked) << '\n'
+					<< escape(answered) << '\n';
+			}
+		}
+
+		auto load(const std::string& aId, std::vector<session>& aSessions) -> session*
+		{
+			if (const auto found = std::ranges::find(aSessions, aId, &session::Id); found != aSessions.end()) {
+				return &*found;
+			}
+			if (store().empty() || aId.find_first_of("/\\.") != std::string::npos || !present(store() / aId)) {
+				return nullptr;
+			}
+			auto in    = std::ifstream{ store() / aId };
+			auto kept  = session{ .Id = aId };
+			auto asked = std::string{ };
+			std::getline(in, kept.Model);
+			std::getline(in, kept.Level);
+			for (auto line = std::string{ }; std::getline(in, asked) && std::getline(in, line);) {
+				kept.Turns.emplace_back(field("{\"t\":\"" + asked + "\"}", "t"), field("{\"t\":\"" + line + "\"}", "t"));
+			}
+			aSessions.push_back(std::move(kept));
+			return &aSessions.back();
+		}
+
+		/// Off Windows, the child an `agy acp` starts: it waits until its
+		/// process tree is torn down.
+		void start_language_server(const char* aSelf)
+		{
+#if !defined(_WIN32)
+			if (!present(beside("acp-record"))) {
+				return;
+			}
+			if (const auto child = ::fork(); child == 0) {
+				::execl(aSelf, aSelf, "language-server", static_cast<char*>(nullptr));
+				std::_Exit(127);
+			}
+#else
+			static_cast<void>(aSelf);
+#endif
+		}
+
+		auto language_server() -> int
+		{
+#if !defined(_WIN32)
+			if (const auto file = beside("language-server.pid"); !file.empty()) {
+				auto out = std::ofstream{ file, std::ios::trunc };
+				out << ::getpid() << '\n';
+			}
+#endif
+			std::this_thread::sleep_for(std::chrono::minutes{ 2 });
+			return EXIT_SUCCESS;
+		}
+
+		enum class cancel_state : std::uint8_t {
+			none,
+			requested,
+		};
+
+		/// Reads what arrived while the turn works; a cancel for its
+		/// session is remembered.
+		auto drain(input_lines& aInput, const std::string& aSession, std::vector<std::string>& aHeld) -> cancel_state
+		{
+			auto state = cancel_state::none;
+			while (auto line = received(aInput.poll())) {
+				if (field(*line, "method") == "session/cancel" && field(*line, "sessionId") == aSession) {
+					state = cancel_state::requested;
+				} else {
+					aHeld.push_back(std::move(*line));
+				}
+			}
+			return state;
+		}
+
+		/// One `session/prompt`: what it streams, then its stop reason.
+		void prompt(input_lines& aInput, const std::string& aId, session& aSession, const std::string& aText, std::vector<std::string>& aHeld, int& aRequests)
+		{
+			const auto stop = [&](const std::string_view aReason) { reply(aId, R"({"stopReason":")" + std::string{ aReason } + "\"}"); };
+			if (holds(aText, "FIXTURE_MALFORMED")) {
+				send("{this is not a frame");
+			}
+			if (holds(aText, "FIXTURE_UNEXPECTED")) {
+				send(R"({"jsonrpc":"2.0","method":"fixture/undeclared","params":{}})");
+				update(aSession.Id, R"({"sessionUpdate":"fixture_future_kind","detail":"nothing"})");
+				send(R"({"jsonrpc":"2.0","id":"fs-)" + std::to_string(++aRequests) + R"(","method":"fs/read_text_file","params":{"sessionId":")" + aSession.Id + R"(","path":"/etc/hosts"}})");
+			}
+			pause();
+			chunk(aSession.Id, "agent_thought_chunk", "Reading the fixture file.");
+			update(aSession.Id, R"({"sessionUpdate":"tool_call","toolCallId":"read-1","title":"Read src/engine/renderer.cpp","kind":"read","status":"pending"})");
+			update(aSession.Id, R"({"sessionUpdate":"tool_call_update","toolCallId":"read-1","status":"completed"})");
+			auto said = std::string{ };
+			if (holds(aText, "FIXTURE_PERMISSION")) {
+				const auto request = "\"perm-" + std::to_string(++aRequests) + "\"";
+				const auto offered = holds(aText, "FIXTURE_NO_REJECT") ? std::string{ R"([{"optionId":"allow","name":"Allow","kind":"allow_once"}])" }
+																	   : std::string{ R"([{"optionId":"allow","name":"Allow","kind":"allow_once"},{"optionId":"deny","name":"Deny","kind":"reject_once"}])" };
+				send(R"({"jsonrpc":"2.0","id":)" + request + R"(,"method":"session/request_permission","params":{"sessionId":")" + aSession.Id
+					 + R"(","toolCall":{"toolCallId":"edit-1","title":"Edit src/engine/renderer.cpp","kind":"edit","status":"pending"},"options":)" + offered + "}}");
+				auto cancelled = false;
+				while (auto line = received(aInput.wait())) {
+					if (field(*line, "method") == "session/cancel") {
+						cancelled = true;
+						continue;
+					}
+					if (raw(*line, "id") != request) {
+						aHeld.push_back(std::move(*line));
+						continue;
+					}
+					const auto outcome = field(*line, "outcome");
+					if (holds(*line, R"("outcome":"cancelled")") || cancelled) {
+						stop("cancelled");
+						return;
+					}
+					said = "\n\nPermission for the edit: " + (outcome.empty() ? std::string{ "none" } : field(*line, "optionId")) + ".";
+					break;
+				}
+			}
+			const auto steps = slow(aText) ? slow_steps : 1;
+			for (int step = 1; step <= steps; ++step) {
+				slow(aText) ? slow_step() : pause();
+				if (slow(aText)) {
+					update(aSession.Id, R"({"sessionUpdate":"tool_call","toolCallId":"step-)" + std::to_string(step) + R"(","title":"Read src/engine/step-)" + std::to_string(step) + R"(.cpp","kind":"read","status":"completed"})");
+				}
+				if (drain(aInput, aSession.Id, aHeld) == cancel_state::requested) {
+					if (holds(aText, "FIXTURE_STALL")) {
+						// A stalled server: it never answers the cancel.
+						std::this_thread::sleep_for(std::chrono::minutes{ 2 });
+						return;
+					}
+					stop("cancelled");
+					return;
+				}
+			}
+			if (holds(aText, "FIXTURE_FLOOD")) {
+				const auto block = std::string(32U * 1024U, 'x');
+				for (int index = 0; index < 64; ++index) {
+					chunk(aSession.Id, "agent_message_chunk", block);
+				}
+			}
+			auto answer = answer_for(aText) + said + "\n\nFixture session: model " + aSession.Model + ", thinking " + aSession.Level + ", " + std::to_string(aSession.Turns.size()) + " earlier turns.";
+			// In three chunks, as a streamed reply arrives.
+			const auto third = std::max<std::size_t>(answer.size() / 3U, 1U);
+			for (std::size_t from = 0U; from < answer.size(); from += third) {
+				chunk(aSession.Id, "agent_message_chunk", answer.substr(from, third));
+			}
+			aSession.Turns.emplace_back(aText.substr(0U, std::min<std::size_t>(aText.size(), 200U)), answer.substr(0U, 200U));
+			save(aSession);
+			stop(holds(aText, "FIXTURE_MAX_TOKENS") ? "max_tokens" : holds(aText, "FIXTURE_REFUSAL") ? "refusal"
+																									 : "end_turn");
+		}
+
+		auto serve(const char* aSelf) -> int
+		{
+			start_language_server(aSelf);
+			auto input    = input_lines{ };
+			auto sessions = std::vector<session>{ };
+			auto held     = std::vector<std::string>{ };
+			auto created  = 0;
+			auto requests = 0;
+			while (true) {
+				auto line = std::optional<std::string>{ };
+				if (!held.empty()) {
+					line = std::move(held.front());
+					held.erase(held.begin());
+				} else {
+					line = received(input.wait());
+				}
+				if (!line) {
+					break;
+				}
+				const auto method = field(*line, "method");
+				const auto id     = raw(*line, "id");
+				if (method == "initialize") {
+					const auto reopen = scripted("no-reopen") ? std::string{ R"("loadSession":false,"sessionCapabilities":{})" }
+						: scripted("load-only")               ? std::string{ R"("loadSession":true,"sessionCapabilities":{"close":{}})" }
+															  : std::string{ R"("loadSession":true,"sessionCapabilities":{"resume":{},"close":{}})" };
+					reply(id, R"({"protocolVersion":1,"agentCapabilities":{)" + reopen + R"(,"promptCapabilities":{"image":false,"audio":false,"embeddedContext":true}},"agentInfo":{"name":"antigravity","title":"Fixture agent","version":"1.5.20-fixture"},"authMethods":[]})");
+				} else if (method == "session/new") {
+					if (scripted("signed-out")) {
+						fail(id, -32000, "Authentication required");
+						continue;
+					}
+					auto made = session{ .Id = "fixture-session-" + std::to_string(++created) };
+#if !defined(_WIN32)
+					made.Id += "-" + std::to_string(::getpid());
+#endif
+					sessions.push_back(made);
+					save(made);
+					reply(id, R"({"sessionId":")" + made.Id + R"(","configOptions":)" + options(made) + "}");
+				} else if (method == "session/resume" || method == "session/load") {
+					auto* found = load(field(*line, "sessionId"), sessions);
+					if (found == nullptr || (method == "session/resume" && (scripted("load-only") || scripted("no-reopen"))) || (method == "session/load" && scripted("no-reopen"))) {
+						fail(id, -32002, "Session not found");
+						continue;
+					}
+					if (method == "session/load") {
+						for (const auto& [asked, answered] : found->Turns) {
+							chunk(found->Id, "user_message_chunk", "REPLAYED: " + asked);
+							chunk(found->Id, "agent_message_chunk", "REPLAYED: " + answered);
+						}
+					}
+					reply(id, R"({"configOptions":)" + options(*found) + "}");
+				} else if (method == "session/set_config_option") {
+					auto*      found  = load(field(*line, "sessionId"), sessions);
+					const auto option = field(*line, "configId");
+					const auto value  = field(*line, "value");
+					if (found == nullptr) {
+						fail(id, -32002, "Session not found");
+					} else if (option == "model" && (value == "gemini-fixture-pro" || value == "gemini-fixture-flash")) {
+						found->Model = value;
+						// A level the new model does not offer falls to its first.
+						if (const auto offered = levels(value); std::ranges::find(offered, found->Level) == offered.end()) {
+							found->Level = offered.front();
+						}
+						save(*found);
+						reply(id, R"({"configOptions":)" + options(*found) + "}");
+					} else if (option == "thought_level" && std::ranges::contains(levels(found->Model), value)) {
+						found->Level = value;
+						save(*found);
+						reply(id, R"({"configOptions":)" + options(*found) + "}");
+					} else {
+						fail(id, -32602, "Invalid config option value");
+					}
+				} else if (method == "session/prompt") {
+					auto* found = load(field(*line, "sessionId"), sessions);
+					if (found == nullptr) {
+						fail(id, -32002, "Session not found");
+						continue;
+					}
+					prompt(input, id, *found, field(*line, "text"), held, requests);
+				} else if (method == "session/close") {
+					std::erase_if(sessions, [&](const session& aSession) { return aSession.Id == field(*line, "sessionId"); });
+					reply(id, "{}");
+				} else if (!method.empty() && !id.empty()) {
+					fail(id, -32601, "Method not found");
+				}
+			}
+			return EXIT_SUCCESS;
+		}
+	} // namespace acp
+
 } // namespace
 
 auto main(int argc, char** argv) -> int
@@ -1075,6 +1465,21 @@ auto main(int argc, char** argv) -> int
 	const auto name = argc > 0 ? std::filesystem::path{ argv[0] }.stem().string() : std::string{ };
 	if (const auto self = argc > 0 ? std::filesystem::path{ argv[0] } : std::filesystem::path{ }; self.is_absolute()) {
 		hold_file() = self.parent_path() / "hold-turns";
+	}
+	// [[BPR-2423]]. As `agy`, Antigravity CLI: its version, and ACP.
+	if (name == "agy") {
+		if (has("--version")) {
+			std::cout << "1.5.20-fixture\n";
+			return EXIT_SUCCESS;
+		}
+		if (has("language-server")) {
+			return acp::language_server();
+		}
+		if (has("acp")) {
+			return acp::serve(argv[0]);
+		}
+		std::cerr << "fixture agent: agy runs only as `agy acp`\n";
+		return 2;
 	}
 	const auto codex = name == "codex" || has("exec");
 	if (has("--version")) {

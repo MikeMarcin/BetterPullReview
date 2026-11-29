@@ -647,6 +647,10 @@ namespace bpr::app::detail {
 		/// on; the external terminal has none and refuses one by design.
 		std::optional<std::filesystem::path> CodexAgentExecutable;
 		std::optional<std::filesystem::path> ClaudeAgentExecutable;
+		/// [[BPR-2423]]. Points Antigravity CLI's built-in profile at a
+		/// fixture `agy`; a person's session on a tests-on build sets the
+		/// fixture agent's own.
+		std::optional<std::filesystem::path> AntigravityAgentExecutable;
 		/// [[BPR-1916]]. The home folder whose `.claude/skills`,
 		/// `.agents/skills` and `.codex/skills` stand in for the person's.
 		std::optional<std::filesystem::path> PersonalSkillHome;
@@ -2720,7 +2724,7 @@ namespace bpr::app::detail {
 			-> application::mcp_helper_refusal;
 		/// \brief [[BPR-2177]]. Whether this run's launch guard admits a program.
 		/// The program it would start, or none when it refuses.
-		[[nodiscard]] static auto fixture_agent_admits(const github_application& aApplication, const std::string& aExecutable) -> std::optional<std::string>;
+		[[nodiscard]] static auto fixture_agent_admits(const github_application& aApplication, const std::string& aExecutable, bool aStrict = false) -> std::optional<std::string>;
 		[[nodiscard]] static auto agent_host_policies(const github_application& aApplication) -> agent_host_policy_evidence;
 		[[nodiscard]] static auto agent_invocation_evidence(
 			const github_application& aApplication) noexcept

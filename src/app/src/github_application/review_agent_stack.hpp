@@ -60,6 +60,9 @@ namespace bpr::app {
 	#if defined(BPR_BUILD_TESTING)
 		/// A fixture run's program admission ([[BPR-2177]]); empty for none.
 		std::function<std::optional<std::string>(const std::string&)> Admission;
+		/// [[BPR-2423]]. Its admission for an Antigravity launch, which
+		/// refuses any program outside the folders the run named.
+		std::function<std::optional<std::string>(const std::string&)> StrictAdmission;
 	#endif
 	};
 

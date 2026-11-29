@@ -2537,12 +2537,13 @@ namespace bpr::app {
 		bool                                                                      PromptExamplesSeeded                   = false;
 		decltype(github_profile_runtime::CodexAgentExecutable)&                   CodexAgentExecutable                   = Profile->CodexAgentExecutable;
 		decltype(github_profile_runtime::ClaudeAgentExecutable)&                  ClaudeAgentExecutable                  = Profile->ClaudeAgentExecutable;
+		decltype(github_profile_runtime::AntigravityAgentExecutable)&             AntigravityAgentExecutable             = Profile->AntigravityAgentExecutable;
 		decltype(github_profile_runtime::ClaudeSearch)&                           ClaudeSearch                           = Profile->ClaudeSearch;
 		decltype(github_profile_runtime::CodexSearch)&                            CodexSearch                            = Profile->CodexSearch;
 		const bool&                                                               AttendedAgentSearch                    = Profile->AttendedAgentSearch;
 		const bool&                                                               FixtureAgentSession                    = Profile->FixtureAgentSession;
 		/// [[BPR-2177]]. Which agent programs a fixture build may start.
-		[[nodiscard]] auto fixture_agent_admission() const -> std::function<std::optional<std::string>(const std::string&)>;
+		[[nodiscard]] auto fixture_agent_admission(bool aStrict = false) const -> std::function<std::optional<std::string>(const std::string&)>;
 		/// [[BPR-2177]], look ask-v002. The fixture agent's Check ran once.
 		bool FixtureSetupChecked = false;
 		/// [[BPR-2153]]. Adding the fixture agent's entry is under way.

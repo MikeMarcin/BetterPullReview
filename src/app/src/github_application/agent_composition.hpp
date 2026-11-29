@@ -85,8 +85,15 @@ namespace bpr::app {
 
 		/// \brief [[BPR-2177]]. Which programs a fixture build may start; a
 		/// program it refuses is never run, and the run says why.
-		/// A bare `claude` or `codex` is started from the folder the run named.
-		void               set_admission(std::function<std::optional<std::string>(const std::string&)> aAdmit) { Admit = std::move(aAdmit); }
+		/// A bare `claude`, `codex` or `agy` is started from the folder the run
+		/// named. [[BPR-2423]]: an Antigravity launch is admitted by
+		/// \p aStrict when given, whatever its program is called, so a real
+		/// `agy` under another name (a saved or custom path) is refused too.
+		void set_admission(std::function<std::optional<std::string>(const std::string&)> aAdmit, std::function<std::optional<std::string>(const std::string&)> aStrict = { })
+		{
+			Admit  = std::move(aAdmit);
+			Strict = std::move(aStrict);
+		}
 		[[nodiscard]] auto refusals() const noexcept -> std::size_t { return Refusals.load(); }
 
 		[[nodiscard]] auto native_connections_quiescent() const noexcept -> bool override { return Launcher.native_connections_quiescent(); }
@@ -101,6 +108,7 @@ namespace bpr::app {
 		adapters::agent::agent_process_launcher&                      Launcher;
 		std::atomic_size_t                                            Invocations = 0U;
 		std::function<std::optional<std::string>(const std::string&)> Admit;
+		std::function<std::optional<std::string>(const std::string&)> Strict;
 		std::atomic_size_t                                            Refusals = 0U;
 	};
 #endif

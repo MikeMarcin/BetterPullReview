@@ -759,7 +759,9 @@ namespace bpr::application {
 								executable = std::move(found->Path);
 							}
 						}
-						if (codex && !executable.empty() && Dependencies.AdmitCatalogProgram) {
+						// [[BPR-2423]]. Every catalog program passes the host's
+						// admission, whichever agent it is for.
+						if (!executable.empty() && Dependencies.AdmitCatalogProgram) {
 							executable = Dependencies.AdmitCatalogProgram(executable).value_or(std::string{ });
 						}
 						if (executable.empty() || stop.stop_requested()) {

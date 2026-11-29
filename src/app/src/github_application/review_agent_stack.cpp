@@ -51,7 +51,7 @@ namespace bpr::app {
 	#if defined(BPR_BUILD_TESTING)
 		self.Probe = std::make_unique<composition_agent_process_launcher_probe>(*self.Launcher);
 		if (self.Seed.Admission) {
-			self.Probe->set_admission(self.Seed.Admission);
+			self.Probe->set_admission(self.Seed.Admission, self.Seed.StrictAdmission);
 		}
 		base = self.Probe.get();
 	#endif

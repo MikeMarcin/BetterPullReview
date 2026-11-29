@@ -757,7 +757,8 @@ namespace bpr::app {
 		}
 	#if defined(BPR_BUILD_TESTING)
 		if (Fixture) {
-			seed.Admission = fixture_agent_admission();
+			seed.Admission       = fixture_agent_admission();
+			seed.StrictAdmission = fixture_agent_admission(true);
 		}
 	#endif
 		return seed;

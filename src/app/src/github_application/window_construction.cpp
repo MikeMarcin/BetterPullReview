@@ -934,6 +934,18 @@ namespace bpr::app {
 			}
 			BuiltInProfilesOffered = true;
 		}
+		// [[BPR-2423]]. A fixture `agy` stands for Antigravity CLI, so its
+		// built-in profile is offered (`offered_agent_profiles`).
+		if (AntigravityAgentExecutable.has_value()) {
+			const auto antigravity = std::ranges::find(agentProfiles, core::antigravity_acp_profile_id, &core::agent_profile::Id);
+			if (antigravity != agentProfiles.end()) {
+				antigravity->Executable = AntigravityAgentExecutable->string();
+				if (FixtureAgentSession) {
+					antigravity->DisplayName = "Fixture agent (Antigravity)";
+				}
+			}
+			BuiltInProfilesOffered = true;
+		}
 	#endif
 	#if defined(BPR_BUILD_TESTING)
 		if (!DisableAgentProcessLauncherComposition) {
@@ -951,7 +963,7 @@ namespace bpr::app {
 			// fixture agent's, a course's stub, a search path it set); in a
 			// person's session every program must be one of those.
 			if (Fixture) {
-				AgentProcessProbe->set_admission(fixture_agent_admission());
+				AgentProcessProbe->set_admission(fixture_agent_admission(), fixture_agent_admission(true));
 			}
 		}
 		if (AgentProcessProbe != nullptr) {
