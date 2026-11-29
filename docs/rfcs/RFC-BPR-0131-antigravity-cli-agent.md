@@ -1,8 +1,8 @@
 ---
 id: "RFC-BPR-0131"
 title: "Antigravity CLI for Gemini-powered pull request review"
-status: "Proposed"
-metadata: {"origin":"Owner request to add Gemini CLI and Gemini model support, revised on 2026-11-29 to target Antigravity CLI","inspected_revision":"3d47bd343","runtime_probe":"Antigravity CLI 1.5.20, macOS arm64, isolated and signed out, 2026-11-29"}
+status: "In Progress"
+metadata: {"origin":"Owner request to add Gemini CLI and Gemini model support, revised on 2026-11-29 to target Antigravity CLI","inspected_revision":"3d47bd343","runtime_probe":"Antigravity CLI 1.5.20, macOS arm64, isolated and signed out, 2026-11-29","milestone_plan":{"id":"antigravity-cli-v1","path":"docs/rfcs/plans/antigravity-cli-v1/milestone-plan.json"},"baseline":"d9aefa9401c49d86216c22dee7e3a59ef4d67b70","mandate":"owner, 2026-11-29: \"/implement-rfc RFC-DRAFT-0001-antigravity-cli-agent.md\"; no amendments"}
 depends_on: ["RFC-BPR-0011", "RFC-BPR-0012", "RFC-BPR-0023", "RFC-BPR-0092", "RFC-BPR-0096", "RFC-BPR-0101", "RFC-BPR-0103", "RFC-BPR-0104", "RFC-BPR-0107", "RFC-BPR-0126"]
 ---
 

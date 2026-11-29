@@ -1,0 +1,18 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2422",
+    "BPR-2423",
+    "BPR-2424",
+    "BPR-2425",
+    "BPR-2426",
+    "BPR-2427",
+    "BPR-2428",
+    "BPR-2429",
+    "BPR-2430"
+  ],
+  "reserve_for": "antigravity-cli-v1",
+  "purpose": "RFC-BPR-0131 Antigravity CLI agent: import cards",
+  "created": "2026-11-29T17:13:29.587873+00:00",
+  "base": "d9aefa9401c49d86216c22dee7e3a59ef4d67b70"
+}

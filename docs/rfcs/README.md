@@ -877,6 +877,6 @@ Written 2026-11-24 from the owner's request to clean up the top controls of the 
 
 | RFC | Title | Status | Depends on |
 |---|---|---|---|
-| [RFC-BPR-0131](RFC-BPR-0131-antigravity-cli-agent.md) | Antigravity CLI for Gemini-powered pull request review | Proposed | RFC-BPR-0011, RFC-BPR-0012, RFC-BPR-0023, RFC-BPR-0092, RFC-BPR-0096, RFC-BPR-0101, RFC-BPR-0103, RFC-BPR-0104, RFC-BPR-0107, RFC-BPR-0126 |
+| [RFC-BPR-0131](RFC-BPR-0131-antigravity-cli-agent.md) | Antigravity CLI for Gemini-powered pull request review | In Progress | RFC-BPR-0011, RFC-BPR-0012, RFC-BPR-0023, RFC-BPR-0092, RFC-BPR-0096, RFC-BPR-0101, RFC-BPR-0103, RFC-BPR-0104, RFC-BPR-0107, RFC-BPR-0126 |
 
 Written 2026-11-29 from the owner's request to add Gemini models, retargeted the same day to Antigravity CLI after Gemini CLI stopped serving individual accounts. Adds an ACP driver (`agy acp`) for private review chats with MCP Off, a read-only workspace or Review context only, model and thinking-level choice from the account's options, native resume and cooperative Stop. No card is allocated yet; the implementer plans the milestones.
