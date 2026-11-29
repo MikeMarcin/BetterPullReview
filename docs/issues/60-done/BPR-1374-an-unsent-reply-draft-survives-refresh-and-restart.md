@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1374"
 title: "An unsent reply draft survives Refresh and restart, and a vanished thread reports it rather than dropping it"
-status: "In Progress"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P2"
 platforms: []
 metadata: {"found_by":"BPR-0143's live mixed-client course on BPR-Test#47, shipped (tests-off) composition, 2026-10-09","reservation":"docs/issues/_reservations/BPR-1374--BPR-1374--0119abb53d8c.json","related_cards":["BPR-0143","BPR-0138","BPR-1290","BPR-1212","BPR-1133"],"triage_20261026":{"date":"2026-10-26","disposition":"updated","reason":"AC4 is a live BPR-Test course an agent can run; nothing waits on the owner."}}
+acceptance: [{"criterion":"AC1","outcome":"pass","revision":"071fd2d66","evidence":{"kind":"command","detail":"application_reply_draft_contract refresh course REPLY_DRAFT_EVIDENCE:1111111 (fails 1110000 with the old rule), recorded on the card 2026-10-09; confirmed live 2026-11-28 on main 910ed8636: after Refresh the editor still holds draft 1 on PRRT_kwDOTyvof869J7Gt"}},{"criterion":"AC2","outcome":"pass","revision":"071fd2d66","evidence":{"kind":"command","detail":"application_reply_draft_contract write+restart REPLY_DRAFT_EVIDENCE:1111111 (fails 1100000 with the old rule); confirmed live 2026-11-28: after restart, with and without a Refresh first, the thread's note carries the saved reply and Reply reopens it"}},{"criterion":"AC3","outcome":"pass","revision":"071fd2d66","evidence":{"kind":"command","detail":"application_reply_draft_contract deleted/kept courses pass, nothing sent to the fixture server; owner accepted the presentation 2026-10-09; confirmed live 2026-11-28: root deleted by MikeMarcinTest, kept note thread_deleted with its notice, Publish disabled, GitHub holds 0 threads/reviews/review comments, Discard asks then removes it durably"}},{"criterion":"AC4","outcome":"pass","revision":"910ed8636","evidence":{"kind":"observation","detail":"Probe claude/bpr-1374-live-probe 6397fd2df, shipped tests-off Release, offscreen, GitHub CLI as MikeMarcin, BPR-Test#191 (closed unmerged, branch deleted); all rows pass; recorded on BPR-1374 and BPR-0143"}}]
 ---
 
 # BPR-1374: an unsent reply draft survives Refresh and restart
@@ -211,3 +212,60 @@ requires.
 
 Verdict: **STILL-VALID**. AC1-AC3 and the owner look pass; AC4 (the live BPR-0143 re-run) is owed. Needs refreshing: the probe branch `claude/bpr-0143-live-probe` predates RFC-BPR-0127's comment model (Local, Draft, Published), so rebuild it before running.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## AC4: live re-run on BPR-Test, 2026-11-28
+
+Before running the course, the card was checked for staleness on current
+`main` (`910ed8636`, 0.5.5 development). The fix is still wired in:
+`resume_reply_after_refresh` in
+`src/app/src/github_application/window_review_drafts.cpp`, and
+`reopen_draft_at` in `review_composition_application_host` and the
+composition. The course below is the reproduction check against that
+`main`. None of the three defects reproduces.
+
+**Probe.** BPR-0143's probe was rebuilt over current `main` as
+`tests/end_to_end/bpr1374_live_reply_draft_probe.cpp` on the local,
+unmerged branch `claude/bpr-1374-live-probe` (`6397fd2df`, one source and
+a CMake hook over `910ed8636`). It is tests-off only: `app-release` preset,
+Release, the shipped composition with the live review-mutation provider and
+local drafts. It runs offscreen. It signs in through the account setup's
+GitHub CLI way as `MikeMarcin` (RFC-BPR-0032 replaced the old Use GitHub CLI
+button), and it reads only the window: each `thread_card` (`UnsentReply`,
+`UnsentReplyDraft`, `Notice`, `KeepableAsComment`, posts), the review
+editor's `shown_draft()` and the reply in place. The desktop was never
+driven or captured. Every `gh` call for the second identity was pinned with
+`GH_TOKEN="$(gh auth token --user MikeMarcinTest)"`, and `gh auth switch`
+was never run.
+
+**Target.** BPR-Test had no workflows. The course made branch
+`bpr-1374/live-reply-draft-20261128` from main `e2a44aa8` through GraphQL
+`createRef`, with no push. It added one file, `bpr-1374-reply-draft.txt`,
+in commit `d79a016bb189306b77c87d94d9e21cd016841297`. On that branch it
+opened BPR-Test#191 (`PR_kwDOTyvof88AAAABSplTXA`). `MikeMarcinTest` posted
+the thread root on RIGHT line 1: comment **4729608008**, thread
+`PRRT_kwDOTyvof869J7Gt`. At the end #191 was closed unmerged
+(2026-11-29T02:06:54Z) and the branch deleted. #191 then held 0 review
+threads, 0 reviews and one issue comment, the closing note by `MikeMarcin`.
+Rate limits stayed high from `X-RateLimit-Remaining` headers: `MikeMarcin`
+core 4999 to 4800 and GraphQL 4998 to 4980, `MikeMarcinTest` core 4999 to
+4997.
+
+All four probe runs shared one data root and exited `BPR1374_PROBE_OK`.
+
+| Row (BPR-0143) | Action | What the shipped window shows | Result |
+|---|---|---|---|
+| Refresh, no server change | Run 1: the thread's Reply (`threadReplyField`), type `BPR-1374 live unsent reply draft, never sent.`, then the public Refresh (12.1 s) | Before and after: `editor_draft: id=1 reply_to=PRRT_kwDOTyvof869J7Gt state=drafting` with the typed body. The thread's note has `unsent_reply=answerable unsent_reply_draft=1` and the same body. The 2026-10-09 run showed `editor_draft: none` here | pass |
+| Restart after a Refresh | Run 1 quits. Run 2 starts on the same root and selects the file | The thread's note: `unsent_reply=answerable unsent_reply_draft=1`, same body. Its Reply opens the reply in place with the saved words, and the editor holds draft 1 on the thread | pass |
+| Restart with no Refresh | Run 2 quits without a Refresh. Run 3 starts on the same root | The same mark and body on the thread's note | pass |
+| Thread deleted elsewhere | `MikeMarcinTest` DELETE 4729608008 (204, then 404), then Refresh in run 3 (11.3 s) | `threads=0`: the thread left, as server truth requires. Note `draft:unpublished:reply:1` stays at line 1 (placed) with `unsent_reply=thread_deleted` and `keepable_as_comment=1`. Its notice reads "The thread this replies to was deleted on GitHub." and its post holds the reply's words. Publish is disabled | pass |
+| Nothing sent | GraphQL and REST reads of #191 after the deletion | 0 review threads, 0 reviews, 0 review comments: `MikeMarcin` published nothing and had no pending review | pass |
+| Discardable | Run 3: open the kept note, Copy text, Discard | The clipboard held exactly the reply's words. Discard asked first (`discardReplyConfirmation`), and the note stayed while it asked. Confirming removed the note. Run 4, a restart on the same root, shows no note and no draft | pass |
+
+State dumps are in the session scratchpad and were not committed.
+
+**Result.** AC4 passes. With AC1 to AC3 and the owner's 2026-10-09 look
+already passed, every criterion of this card is met.
+
+Still open, and out of this card's scope (see Left open): the narrow
+Keep-as-comment race during the post-Refresh ledger restore, drafts on an
+older head, and Windows and Linux runs.

@@ -284,3 +284,28 @@ re-run.
 
 Verdict: **STILL-VALID**. Only the live re-run of the draft rows is left (see BPR-1374 AC4).
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## BPR-1374's draft rows re-run live, 2026-11-28
+
+[[BPR-1374]] AC4 re-ran this card's draft rows on current `main`
+(`910ed8636`) through the rebuilt probe (local branch
+`claude/bpr-1374-live-probe`, `6397fd2df`; shipped tests-off Release
+composition, offscreen, signed in through the GitHub CLI as `MikeMarcin`).
+It used a new disposable pull request, BPR-Test#191: thread
+`PRRT_kwDOTyvof869J7Gt`, root comment 4729608008 by `MikeMarcinTest`.
+#191 was closed unmerged and its branch deleted.
+
+- **Refresh, no change:** the review editor still holds the reply draft
+  (`ReplyToThread=PRRT_kwDOTyvof869J7Gt` and its body), and the thread's
+  note is marked. Pass. It was `editor_draft: none` on 2026-10-09.
+- **Restart, with or without a Refresh first:** the thread's note carries
+  the saved reply, and Reply opens it with its words. Pass.
+- **Editable-local conflict (root deleted by `MikeMarcinTest`):** the
+  thread leaves, so server truth is taken. The reply stays as its own draft note
+  at line 1 (`thread_deleted`, "The thread this replies to
+  was deleted on GitHub."). It can be kept as a comment, copied or
+  discarded, and Discard asks first. Nothing was published: 0 threads, 0
+  reviews and 0 review comments. Local words now pass too.
+
+Item 1 of "Remaining" is done. The exact identities and states are on
+BPR-1374. Items 2 and 3 are unchanged, so this card stays Parked.
