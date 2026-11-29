@@ -184,7 +184,7 @@ namespace bpr::app {
 			return;
 		}
 		if (AgentReview.has_value()) {
-			AgentSetup->observe_policy(core::policy_for_host(AgentPolicies, AgentReview->Host));
+			AgentSetup->observe_policy(AgentPolicies ? AgentPolicies->policy_for(AgentReview->Host) : std::nullopt);
 		} else {
 			AgentSetup->forget_policy();
 		}

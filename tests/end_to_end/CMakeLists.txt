@@ -5556,6 +5556,20 @@ if(APPLE OR UNIX)
     set_tests_properties(application_agent_setup_host_policy_public_path PROPERTIES
         ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 240 PASS_REGULAR_EXPRESSION "agent-setup-host-policy:pass")
 endif()
+# [[BPR-2257]]. A second Enterprise server, at host 3, is decided by the
+# Enterprise policy, and the fixture agent answers there.
+bpr_add_executable(test_agent_policy_second_enterprise_public_path agent_policy_second_enterprise_public_path.cpp)
+target_link_libraries(test_agent_policy_second_enterprise_public_path PRIVATE BetterPullReview::Composition)
+target_compile_definitions(test_agent_policy_second_enterprise_public_path PRIVATE BPR_BUILD_TESTING=1)
+bpr_enable_hardening(test_agent_policy_second_enterprise_public_path)
+bpr_enable_warnings(test_agent_policy_second_enterprise_public_path)
+add_dependencies(test_agent_policy_second_enterprise_public_path bpr_fixture_agent)
+if(APPLE OR UNIX)
+    bpr_add_network_isolated_test(NAME application_agent_policy_second_enterprise_public_path
+        COMMAND test_agent_policy_second_enterprise_public_path "${CMAKE_BINARY_DIR}/fixture-agent")
+    set_tests_properties(application_agent_policy_second_enterprise_public_path PROPERTIES
+        ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 240 PASS_REGULAR_EXPRESSION "agent-policy-second-enterprise:pass")
+endif()
 bpr_add_executable(test_fixture_agent_guard_public_path fixture_agent_guard_public_path.cpp)
 target_link_libraries(test_fixture_agent_guard_public_path PRIVATE BetterPullReview::Composition)
 target_compile_definitions(test_fixture_agent_guard_public_path PRIVATE BPR_BUILD_TESTING=1)

@@ -84,7 +84,7 @@ namespace bpr::app {
 	/// tour session is: its rounds are fresh, read-only runs in the pull
 	/// request's workspace, and nothing of them reaches the Agent tab or the
 	/// tour.
-	void github_application::implementation::compose_follow_up_session(const std::vector<core::agent_profile>& aProfiles, const std::vector<core::agent_host_policy>& aPolicies)
+	void github_application::implementation::compose_follow_up_session(const std::vector<core::agent_profile>& aProfiles, const std::shared_ptr<const application::agent_host_policy_source>& aPolicies)
 	{
 		FollowUpEffects = std::make_unique<worker_executor>();
 		FollowUpProcess = std::make_unique<adapters::agent::agent_process_launcher>();

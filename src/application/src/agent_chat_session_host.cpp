@@ -57,8 +57,19 @@ namespace bpr::application {
 		turn_dispatcher                      aDispatcher,
 		private_prose_supplier               aProse,
 		agent_chat_projection_port&          aProjection)
+		: agent_chat_session_host{ std::move(aProfiles), fixed_agent_host_policies(std::move(aPolicies)), aDefaultProfile, std::move(aDispatcher), std::move(aProse), aProjection }
+	{
+	}
+
+	agent_chat_session_host::agent_chat_session_host(
+		std::vector<core::agent_profile>                aProfiles,
+		std::shared_ptr<const agent_host_policy_source> aPolicies,
+		const core::agent_profile_id                    aDefaultProfile,
+		turn_dispatcher                                 aDispatcher,
+		private_prose_supplier                          aProse,
+		agent_chat_projection_port&                     aProjection)
 		: Profiles{ std::move(aProfiles) }
-		, Policies{ std::move(aPolicies) }
+		, Policies{ aPolicies ? std::move(aPolicies) : fixed_agent_host_policies({ }) }
 		, DefaultProfile{ aDefaultProfile }
 		, Dispatcher{ std::move(aDispatcher) }
 		, Prose{ std::move(aProse) }
@@ -327,7 +338,7 @@ namespace bpr::application {
 		const auto aboutLines = !aSend.Question || aSend.Question->Subject == core::agent_question_subject::lines;
 		const auto verdict    = core::decide_agent_action(
 			profile.has_value() ? *profile : core::agent_profile{ },
-			core::policy_for_host(Policies, Session->Binding.Host),
+			Policies->policy_for(Session->Binding.Host),
 			aboutLines ? Selection : std::nullopt,
 			*Session,
 			aSend.Action);

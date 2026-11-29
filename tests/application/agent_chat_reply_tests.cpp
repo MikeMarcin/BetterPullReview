@@ -26,7 +26,7 @@ int main()
 {
 	using namespace bpr;
 	projection                           shown;
-	application::agent_chat_session_host host{ { }, { }, core::agent_profile_id{ 1 }, { }, { }, shown };
+	application::agent_chat_session_host host{ { }, std::vector<core::agent_host_policy>{ }, core::agent_profile_id{ 1 }, { }, { }, shown };
 	auto                                 binding = core::agent_revision_binding{ .Host = core::git_host_id{ 1 }, .Repository = core::repository_id{ 2 }, .PullRequest = core::pull_request_id{ 3 }, .BaseOid = *core::parse_git_commit_oid("1111111111111111111111111111111111111111"), .HeadOid = *core::parse_git_commit_oid("2222222222222222222222222222222222222222"), .LeftEpoch = core::epoch_ordinal{ 1 }, .RightEpoch = core::epoch_ordinal{ 2 } };
 	host.observe(binding);
 	expect(host.session().has_value(), "session observed");

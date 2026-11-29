@@ -4,6 +4,8 @@
 #include "bpr/core/agent_entry.hpp"
 #include "bpr/core/agent_profile.hpp"
 
+#include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <optional>
@@ -312,6 +314,56 @@ namespace {
 		expect(github.Allowed == ghes.Allowed && ghes.Host == core::git_host_id{ 2U },
 			   "the two host kinds allow the same profiles, in the same order");
 	}
+
+	/// [[BPR-2257]]. Each host's policy is its kind's built-in policy,
+	/// whatever number the host was given: a second Enterprise server at
+	/// host 3 (or 7) is decided as the first at host 2 is. Nothing new is
+	/// permitted anywhere: an unnamed host, the zero host and a host named
+	/// with both kinds stay unmapped and permit nothing.
+	void test_each_host_takes_the_policy_of_its_kind_whatever_its_number()
+	{
+		const auto hosts = std::vector<core::agent_host_class>{
+			{ .Host = core::git_host_id{ 7U }, .Kind = core::built_in_agent_host_kind::explicit_ghes },
+			{ .Host = core::git_host_id{ 1U }, .Kind = core::built_in_agent_host_kind::github_com },
+			{ .Host = core::git_host_id{ 3U }, .Kind = core::built_in_agent_host_kind::explicit_ghes },
+			{ .Host = core::git_host_id{ 2U }, .Kind = core::built_in_agent_host_kind::explicit_ghes },
+			// A second profile on the same server, as a CLI and a native
+			// sign-in to one host are.
+			{ .Host = core::git_host_id{ 3U }, .Kind = core::built_in_agent_host_kind::explicit_ghes },
+			// No server is both.
+			{ .Host = core::git_host_id{ 5U }, .Kind = core::built_in_agent_host_kind::github_com },
+			{ .Host = core::git_host_id{ 5U }, .Kind = core::built_in_agent_host_kind::explicit_ghes },
+			{ .Host = core::git_host_id{ 0U }, .Kind = core::built_in_agent_host_kind::github_com },
+		};
+		const auto policies = core::built_in_agent_policies(hosts);
+		auto       mapped   = std::vector<std::uint64_t>{ };
+		for (const auto& policy : policies) {
+			mapped.push_back(policy.Host.value());
+		}
+		expect(mapped == std::vector<std::uint64_t>{ 1U, 2U, 3U, 7U }, "one policy per named host, in host order");
+		for (const auto host : { 2U, 3U, 7U }) {
+			expect(core::policy_for_host(policies, core::git_host_id{ host })
+					   == core::built_in_agent_policy(core::git_host_id{ host }, core::built_in_agent_host_kind::explicit_ghes),
+				   "every Enterprise host, whatever its number, has exactly the Enterprise policy");
+		}
+		expect(core::policy_for_host(policies, core::git_host_id{ 1U })
+				   == core::built_in_agent_policy(core::git_host_id{ 1U }, core::built_in_agent_host_kind::github_com),
+			   "github.com has exactly the github.com policy");
+		const auto ghes = core::policy_for_host(policies, core::git_host_id{ 3U });
+		for (const auto& candidate : core::built_in_agent_profiles()) {
+			expect(core::decide_agent_invocation(candidate, ghes).Permitted, "the second Enterprise server, at host 3, allows what the first allows");
+		}
+		for (const auto host : { 0U, 4U, 5U, 8U }) {
+			const auto policy = core::policy_for_host(policies, core::git_host_id{ host });
+			expect(!policy.has_value(), "an unnamed, zero or two-kind host is not mapped");
+			const auto verdict = core::decide_agent_invocation(core::built_in_agent_profiles().front(), policy);
+			expect(!verdict.Permitted && verdict.Refusal == core::agent_invocation_refusal::host_not_mapped, "and permits nothing");
+		}
+		expect(core::built_in_agent_policies({ }).empty(), "no host named, no host mapped");
+		auto reversed = hosts;
+		std::ranges::reverse(reversed);
+		expect(core::built_in_agent_policies(reversed) == policies, "the order hosts are named in does not change the answer");
+	}
 } // namespace
 
 auto main() -> int
@@ -324,6 +376,7 @@ auto main() -> int
 	test_secret_bearing_environment_names_are_structurally_refused();
 	test_built_in_profiles_are_safe_immutable_data();
 	test_built_in_host_policy_permits_codex_on_explicit_ghes();
+	test_each_host_takes_the_policy_of_its_kind_whatever_its_number();
 	std::cout << "agent-profile-tests:pass\n";
 	return EXIT_SUCCESS;
 }

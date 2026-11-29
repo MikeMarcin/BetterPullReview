@@ -47,16 +47,16 @@ namespace bpr::app {
 	/// and where the review's stores are. None of it refers to the window.
 	struct review_agent_stack_seed
 	{
-		std::vector<core::agent_profile>                            Profiles;
-		std::vector<core::agent_host_policy>                        Policies;
-		std::shared_ptr<application::claude_process_wrapper_source> ClaudeWrapper;
-		std::shared_ptr<application::agent_program_source>          Programs;
-		std::shared_ptr<application::agent_entry_source>            Entries;
-		application::claude_locator                                 LocateClaude;
-		application::agent_program_locator                          LocateProgram;
-		adapters::sqlite::review_ledger_configuration               Ledger;
-		adapters::sqlite::private_review_configuration              Private;
-		std::filesystem::path                                       ScratchRoot;
+		std::vector<core::agent_profile>                             Profiles;
+		std::shared_ptr<const application::agent_host_policy_source> Policies;
+		std::shared_ptr<application::claude_process_wrapper_source>  ClaudeWrapper;
+		std::shared_ptr<application::agent_program_source>           Programs;
+		std::shared_ptr<application::agent_entry_source>             Entries;
+		application::claude_locator                                  LocateClaude;
+		application::agent_program_locator                           LocateProgram;
+		adapters::sqlite::review_ledger_configuration                Ledger;
+		adapters::sqlite::private_review_configuration               Private;
+		std::filesystem::path                                        ScratchRoot;
 	#if defined(BPR_BUILD_TESTING)
 		/// A fixture run's program admission ([[BPR-2177]]); empty for none.
 		std::function<std::optional<std::string>(const std::string&)> Admission;

@@ -258,6 +258,25 @@ namespace bpr::app {
 		aProfiles.push_back(*profile);
 		aOptions.push_back(profile_option(*profile, std::move(aLabel)));
 	}
+
+	auto agent_host_classes(
+		const std::deque<adapters::github::validated_github_host_profile>& aProfiles)
+		-> std::vector<core::agent_host_class>
+	{
+		auto classes = std::vector<core::agent_host_class>{ };
+		classes.reserve(aProfiles.size());
+		for (const auto& profile : aProfiles) {
+			switch (profile.server_contract()) {
+			case application::github_server_contract::github_com_2022_11_28:
+				classes.push_back({ .Host = profile.host(), .Kind = core::built_in_agent_host_kind::github_com });
+				break;
+			case application::github_server_contract::ghes_3_18_2022_11_28:
+				classes.push_back({ .Host = profile.host(), .Kind = core::built_in_agent_host_kind::explicit_ghes });
+				break;
+			}
+		}
+		return classes;
+	}
 #if defined(BPR_BUILD_TESTING)
 	auto denied_loopback_network() noexcept
 		-> adapters::github::detail::native_https_test_configuration

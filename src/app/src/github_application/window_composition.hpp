@@ -1198,10 +1198,10 @@ namespace bpr::app {
 		auto writing_sources(core::writing_hook aHook, const core::writing_request& aRequest) const -> std::vector<application::writing_source>;
 		void request_writing(core::writing_hook aHook, qt::prose_capture aCapture);
 #if defined(BPR_AGENT_INTEGRATIONS)
-		void compose_tour_session(const std::vector<core::agent_profile>& aProfiles, const std::vector<core::agent_host_policy>& aPolicies);
+		void compose_tour_session(const std::vector<core::agent_profile>& aProfiles, const std::shared_ptr<const application::agent_host_policy_source>& aPolicies);
 		/// \brief [[BPR-2370]]. The item side chat's session (see
 		/// `FollowUpSession`).
-		void compose_follow_up_session(const std::vector<core::agent_profile>& aProfiles, const std::vector<core::agent_host_policy>& aPolicies);
+		void compose_follow_up_session(const std::vector<core::agent_profile>& aProfiles, const std::shared_ptr<const application::agent_host_policy_source>& aPolicies);
 		/// \brief [[BPR-2370]]. Starts one side chat round in the pull
 		/// request's workspace; `aAnswer` hears how it ended, once.
 		void launch_follow_up_round(const application::follow_up_agent& aAgent, const std::string& aMessage, std::stop_token aStop, application::follow_up_answer aAnswer);
@@ -2861,8 +2861,11 @@ namespace bpr::app {
 		/// absolute program.
 		std::shared_ptr<application::agent_program_source> AgentProgramSource = std::make_shared<application::agent_program_source>();
 		/// [[BPR-1749]]. The host policies the agent host decides by,
-		/// kept so setup's rows carry the same verdicts.
-		std::vector<core::agent_host_policy>                AgentPolicies;
+		/// kept so setup's rows carry the same verdicts. [[BPR-2257]]: the
+		/// profile's, which follows every host it adds.
+		std::shared_ptr<const application::agent_host_policy_source> AgentPolicies;
+		/// [[BPR-2257]]. Whether `AgentPolicies` is the profile's own source.
+		[[nodiscard]] auto                                  agent_policies_follow_profile() const noexcept -> bool { return AgentPolicies != nullptr && AgentPolicies == Profile->AgentHostPolicies; }
 		std::unique_ptr<application::located_agent_process> LocatedProcess;
 		std::unique_ptr<application::claude_wrapper_editor> ClaudeWrapperEditor;
 		/// [[BPR-1749]]. The profile's agent setup: its store, the

@@ -890,15 +890,10 @@ namespace bpr::app {
 		// Stated once and given to both hosts. The chat host asks
 		// `core::decide_agent_action` the same host-policy question the
 		// launch host already asks, and two lists written apart are two
-		// answers waiting to differ.
-		const auto agentPolicies = std::vector<core::agent_host_policy>{
-			core::built_in_agent_policy(
-				core::git_host_id{ 1U },
-				core::built_in_agent_host_kind::github_com),
-			core::built_in_agent_policy(
-				core::git_host_id{ 2U },
-				core::built_in_agent_host_kind::explicit_ghes),
-		};
+		// answers waiting to differ. [[BPR-2257]]: the profile's policies,
+		// one per host by what its server is, restated as hosts are added,
+		// rather than two fixed host IDs.
+		const auto agentPolicies = std::shared_ptr<const application::agent_host_policy_source>{ Profile->AgentHostPolicies };
 		// [[BPR-1749]]. Setup's rows carry the same policy.
 		AgentPolicies = agentPolicies;
 	#if defined(BPR_BUILD_TESTING)

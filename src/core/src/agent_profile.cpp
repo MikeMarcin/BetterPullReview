@@ -364,4 +364,25 @@ namespace bpr::core {
 		}
 		return *found;
 	}
+
+	auto built_in_agent_policies(const std::span<const agent_host_class> aHosts)
+		-> std::vector<agent_host_policy>
+	{
+		auto hosts = std::vector<agent_host_class>{ aHosts.begin(), aHosts.end() };
+		std::ranges::sort(hosts);
+		const auto [first, last] = std::ranges::unique(hosts);
+		hosts.erase(first, last);
+		auto policies = std::vector<agent_host_policy>{ };
+		policies.reserve(hosts.size());
+		for (auto at = hosts.begin(); at != hosts.end();) {
+			const auto next = std::ranges::find_if(at, hosts.end(), [host = at->Host](const agent_host_class& aClass) { return aClass.Host != host; });
+			// Distinct and sorted, so a host with two entries was named with
+			// both kinds.
+			if (at->Host.value() != 0U && std::ranges::distance(at, next) == 1) {
+				policies.push_back(built_in_agent_policy(at->Host, at->Kind));
+			}
+			at = next;
+		}
+		return policies;
+	}
 } // namespace bpr::core

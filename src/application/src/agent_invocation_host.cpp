@@ -313,16 +313,16 @@ namespace bpr::application {
 		};
 
 		implementation(
-			std::vector<core::agent_profile>     aProfiles,
-			std::vector<core::agent_host_policy> aPolicies,
-			std::filesystem::path                aWorkspaceParent,
-			agent_session_catalog_port&          aSessions,
-			agent_workspace_port&                aWorkspaces,
-			agent_process_port&                  aProcesses,
-			environment_reader                   aEnvironment,
-			effect_executor&                     aEffects,
-			decision_executor&                   aDecisionLane,
-			agent_invocation_projection_port&    aProjection,
+			std::vector<core::agent_profile>                aProfiles,
+			std::shared_ptr<const agent_host_policy_source> aPolicies,
+			std::filesystem::path                           aWorkspaceParent,
+			agent_session_catalog_port&                     aSessions,
+			agent_workspace_port&                           aWorkspaces,
+			agent_process_port&                             aProcesses,
+			environment_reader                              aEnvironment,
+			effect_executor&                                aEffects,
+			decision_executor&                              aDecisionLane,
+			agent_invocation_projection_port&               aProjection,
 			private_agent_run_port* aPrivateRuns, native_agent_session_store_port* aNativeSessions, diagnostic_log_port* aLog)
 			: Profiles{ std::move(aProfiles) }
 			, Policies{ std::move(aPolicies) }
@@ -496,7 +496,7 @@ namespace bpr::application {
 			}
 			auto offered = std::vector<core::agent_profile>{ };
 			if (authority.has_value()) {
-				const auto policy = core::policy_for_host(Policies, authority->Host);
+				const auto policy = Policies->policy_for(authority->Host);
 				for (const auto& profile : Profiles) {
 					if (core::decide_agent_invocation(profile, policy).Permitted) {
 						offered.push_back(profile);
@@ -620,7 +620,7 @@ namespace bpr::application {
 					return;
 				}
 			}
-			const auto policy = core::policy_for_host(Policies, aRequest.Authority.Host);
+			const auto policy = Policies->policy_for(aRequest.Authority.Host);
 			++CoreDecisions;
 			const auto verdict = core::decide_agent_invocation(*profile, policy);
 			if (!verdict.Permitted) {
@@ -2103,19 +2103,19 @@ namespace bpr::application {
 			}
 		}
 
-		std::vector<core::agent_profile>     Profiles;
-		std::vector<core::agent_host_policy> Policies;
-		std::filesystem::path                WorkspaceParent;
-		std::filesystem::path                ScratchRoot;
-		agent_session_catalog_port&          Sessions;
-		agent_workspace_port&                Workspaces;
-		agent_process_port&                  Processes;
-		environment_reader                   Environment;
-		effect_executor&                     Effects;
-		decision_executor&                   DecisionLane;
-		agent_invocation_projection_port&    Projection;
-		private_agent_run_port*              PrivateRuns;
-		void                                 restore_native(const core::agent_profile_id aProfile, std::string aAgentIdentity, std::string aScope, std::optional<std::string> aChoice)
+		std::vector<core::agent_profile>                Profiles;
+		std::shared_ptr<const agent_host_policy_source> Policies;
+		std::filesystem::path                           WorkspaceParent;
+		std::filesystem::path                           ScratchRoot;
+		agent_session_catalog_port&                     Sessions;
+		agent_workspace_port&                           Workspaces;
+		agent_process_port&                             Processes;
+		environment_reader                              Environment;
+		effect_executor&                                Effects;
+		decision_executor&                              DecisionLane;
+		agent_invocation_projection_port&               Projection;
+		private_agent_run_port*                         PrivateRuns;
+		void                                            restore_native(const core::agent_profile_id aProfile, std::string aAgentIdentity, std::string aScope, std::optional<std::string> aChoice)
 		{
 			const auto self = shared_from_this();
 			if (self->Closing || !self->NativeSessions || aAgentIdentity.empty() || !self->Authority || !self->Binding || !self->ApplicationSession) {
@@ -2422,9 +2422,25 @@ namespace bpr::application {
 		decision_executor&                   aDecisionLane,
 		agent_invocation_projection_port&    aProjection,
 		private_agent_run_port* aPrivateRuns, native_agent_session_store_port* aNativeSessions, diagnostic_log_port* aLog)
+		: agent_invocation_host{ std::move(aProfiles), fixed_agent_host_policies(std::move(aPolicies)), std::move(aWorkspaceParent), aSessions, aWorkspaces, aProcesses, std::move(aEnvironment), aEffects, aDecisionLane, aProjection, aPrivateRuns, aNativeSessions, aLog }
+	{
+	}
+
+	agent_invocation_host::agent_invocation_host(
+		std::vector<core::agent_profile>                aProfiles,
+		std::shared_ptr<const agent_host_policy_source> aPolicies,
+		std::filesystem::path                           aWorkspaceParent,
+		agent_session_catalog_port&                     aSessions,
+		agent_workspace_port&                           aWorkspaces,
+		agent_process_port&                             aProcesses,
+		environment_reader                              aEnvironment,
+		effect_executor&                                aEffects,
+		decision_executor&                              aDecisionLane,
+		agent_invocation_projection_port&               aProjection,
+		private_agent_run_port* aPrivateRuns, native_agent_session_store_port* aNativeSessions, diagnostic_log_port* aLog)
 		: Implementation{ std::make_shared<implementation>(
 			  std::move(aProfiles),
-			  std::move(aPolicies),
+			  aPolicies ? std::move(aPolicies) : fixed_agent_host_policies({ }),
 			  std::move(aWorkspaceParent),
 			  aSessions,
 			  aWorkspaces,

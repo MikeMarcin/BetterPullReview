@@ -6,6 +6,7 @@
 #include "bpr/application/github_host_authority.hpp"
 #include "bpr/application/github_projection.hpp"
 #include "bpr/application/port.hpp"
+#include "bpr/core/agent_profile.hpp"
 #include "bpr/core/github_model.hpp"
 #include "github_host_profile.hpp"
 
@@ -311,6 +312,13 @@ namespace bpr::app {
 		std::vector<application::github_profile_option>&             aOptions,
 		const adapters::github::github_host_profile_candidate&       aCandidate,
 		std::string                                                  aLabel);
+
+	/// \brief [[BPR-2257]]. Each host profile's Git host and the built-in
+	/// agent-host kind of its server: github.com for the github.com contract,
+	/// explicit GHES for an Enterprise one. The core states the policies.
+	[[nodiscard]] auto agent_host_classes(
+		const std::deque<adapters::github::validated_github_host_profile>& aProfiles)
+		-> std::vector<core::agent_host_class>;
 #if defined(BPR_BUILD_TESTING)
 	// [[BPR-0515]]. The one local denial the dev-tree gate composes.
 	//

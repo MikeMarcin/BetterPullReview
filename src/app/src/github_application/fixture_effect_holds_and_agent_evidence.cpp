@@ -1009,6 +1009,23 @@ namespace bpr::app {
 	#endif
 	}
 
+	auto detail::github_application_fixture_access::agent_host_policies(const github_application& aApplication) -> agent_host_policy_evidence
+	{
+		auto evidence = agent_host_policy_evidence{ };
+		if (const auto* const implementation = aApplication.Implementation.get(); implementation != nullptr) {
+			if (implementation->AgentReview.has_value()) {
+				evidence.ReviewHost = implementation->AgentReview->Host;
+			}
+	#if defined(BPR_AGENT_INTEGRATIONS)
+			if (implementation->AgentPolicies != nullptr) {
+				evidence.Policies      = implementation->AgentPolicies->policies();
+				evidence.ProfileSource = implementation->agent_policies_follow_profile();
+			}
+	#endif
+		}
+		return evidence;
+	}
+
 	auto detail::github_application_fixture_access::agent_session_key(const github_application& aApplication) -> std::string
 	{
 	#if defined(BPR_AGENT_INTEGRATIONS)

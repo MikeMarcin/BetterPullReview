@@ -933,7 +933,7 @@ namespace bpr::app {
 	/// [[BPR-1900]]. The tour session's process chain and host: its own
 	/// launcher and lane, the Claude wrapper, program and added-agent
 	/// ports the Agent tab's launches use, and its own projection.
-	void github_application::implementation::compose_tour_session(const std::vector<core::agent_profile>& aProfiles, const std::vector<core::agent_host_policy>& aPolicies)
+	void github_application::implementation::compose_tour_session(const std::vector<core::agent_profile>& aProfiles, const std::shared_ptr<const application::agent_host_policy_source>& aPolicies)
 	{
 		// Invalidate even a same-address replacement before any owned port dies.
 		++TourIdleObservationGeneration;

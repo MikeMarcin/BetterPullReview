@@ -232,6 +232,30 @@ namespace bpr::core {
 		std::span<const agent_host_policy> aPolicies,
 		git_host_id                        aHost) noexcept
 		-> std::optional<agent_host_policy>;
+
+	/// \brief [[BPR-2257]]. One Git host a window can review, and the
+	/// built-in kind its server is.
+	struct agent_host_class
+	{
+		git_host_id              Host;
+		built_in_agent_host_kind Kind = built_in_agent_host_kind::github_com;
+
+		auto operator<=>(const agent_host_class&) const = default;
+	};
+
+	/// \brief [[BPR-2257]]. The built-in policy of every host named, chosen by
+	/// what its server is rather than by the number it was allocated.
+	///
+	/// \details One policy per distinct host, ordered by host. Each is exactly
+	/// `built_in_agent_policy` of its kind, so no host permits more than the
+	/// built-in policy of its kind. A host named nowhere gets no policy and so
+	/// permits nothing. The zero host is no host and is never mapped. A host
+	/// named once as github.com and once as an explicit GHES server is not a
+	/// server anyone can say what it is, so it is not mapped either: it
+	/// permits nothing, as an unknown host does.
+	[[nodiscard]] auto built_in_agent_policies(
+		std::span<const agent_host_class> aHosts)
+		-> std::vector<agent_host_policy>;
 } // namespace bpr::core
 
 #endif // BPR_SRC_CORE_INCLUDE_BPR_CORE_AGENT_PROFILE_HPP

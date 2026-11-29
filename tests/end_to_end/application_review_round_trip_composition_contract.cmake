@@ -4184,8 +4184,20 @@ function(bpr_verify_app_source_tree app_source_root)
 	# the existing BPR-1706 direct file comment; no grant, provider, transport
 	# or authority change. Resealed over main a34a84961 (BPR-1713, BPR-1739).
 	# Full application and mutation-branch digests are unchanged.
+	# [[BPR-2257]] reseal over main 0525c4172: agent host policies follow each
+	# host profile's server kind instead of host IDs 1 and 2. The profile
+	# runtime holds one application::agent_host_policy_source, restated from
+	# core::built_in_agent_policies when a host profile is added
+	# (profile_hosts.cpp, profile_runtime*.cpp, window_sign_in.cpp); the
+	# window's agent, chat, tour, follow-up and review-runtime hosts and setup
+	# read it (window_construction.cpp, window_composition.hpp,
+	# window_agent_chat.cpp, window_tours.cpp, window_follow_up.cpp,
+	# review_agent_stack.hpp). Tests-only: EarlierEnterpriseServer and the
+	# agent_host_policies evidence. Agent policy only; no grant, provider,
+	# transport, mutation or publication change. Full application and
+	# mutation-branch digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "0eb1e80cd2c7b3a668e60c6364ed024ef88b9ab6d430aade53107b02a91a5151"
+        "98f2531d5d420aabd86f7c9a834c3a789122893336cd222168bad425ec5e04ea"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

@@ -2,6 +2,7 @@
 #define BPR_SRC_APPLICATION_INCLUDE_BPR_APPLICATION_AGENT_CHAT_SESSION_HOST_HPP
 
 #include "bpr/application/agent_finding_delivery.hpp"
+#include "bpr/application/agent_host_policy_source.hpp"
 #include "bpr/core/agent_chat_scope.hpp"
 #include "bpr/core/agent_context_supplement.hpp"
 #include "bpr/core/agent_profile.hpp"
@@ -12,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -346,6 +348,16 @@ namespace bpr::application {
 			private_prose_supplier               aProse,
 			agent_chat_projection_port&          aProjection);
 
+		/// \brief [[BPR-2257]]. Decides each session's host by the policy
+		/// \p aPolicies holds when a turn is sent. A null source maps no host.
+		agent_chat_session_host(
+			std::vector<core::agent_profile>                aProfiles,
+			std::shared_ptr<const agent_host_policy_source> aPolicies,
+			core::agent_profile_id                          aDefaultProfile,
+			turn_dispatcher                                 aDispatcher,
+			private_prose_supplier                          aProse,
+			agent_chat_projection_port&                     aProjection);
+
 		agent_chat_session_host(const agent_chat_session_host&) = delete;
 		auto operator=(const agent_chat_session_host&)
 			-> agent_chat_session_host&                    = delete;
@@ -468,8 +480,8 @@ namespace bpr::application {
 		[[nodiscard]] static auto initial_chat_state() noexcept
 			-> core::agent_chat_state;
 
-		std::vector<core::agent_profile>     Profiles;
-		std::vector<core::agent_host_policy> Policies;
+		std::vector<core::agent_profile>                Profiles;
+		std::shared_ptr<const agent_host_policy_source> Policies;
 		/// The profile the chat's own first session is started with, chosen by
 		/// the composition rather than named here: which harness a review opens
 		/// against is a composition decision, and a default written into this

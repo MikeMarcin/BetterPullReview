@@ -10,6 +10,7 @@
 #include "bpr/app/release_update_desktop.hpp"
 #include "bpr/app/worker_executor.hpp"
 #include "bpr/application/agent_conversation.hpp"
+#include "bpr/application/agent_host_policy_source.hpp"
 #include "bpr/application/agent_queue_host.hpp"
 #include "bpr/application/agent_session_runner.hpp"
 #include "bpr/application/agent_workspace.hpp"
@@ -449,6 +450,12 @@ namespace bpr::app {
 		std::unique_ptr<adapters::sqlite::storage_diagnostics_scope> StorageDiagnostics;
 		std::deque<adapters::github::validated_github_host_profile>  Profiles;
 		std::vector<application::github_profile_option>              ProfileOptions;
+		/// [[BPR-2257]]. The agent policy of every host in `Profiles`, by
+		/// what its server is. Every window's agent hosts and setup read it;
+		/// `refresh_agent_host_policies` restates it whenever a profile is
+		/// added. A host it does not hold permits no agent.
+		std::shared_ptr<application::agent_host_policy_source> AgentHostPolicies = std::make_shared<application::agent_host_policy_source>();
+		void                                                   refresh_agent_host_policies();
 #if defined(BPR_BUILD_TESTING)
 		std::unique_ptr<detail::github_public_path_fixture_components> Fixture;
 #endif

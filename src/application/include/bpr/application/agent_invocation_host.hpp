@@ -2,6 +2,7 @@
 #define BPR_SRC_APPLICATION_INCLUDE_BPR_APPLICATION_AGENT_INVOCATION_HOST_HPP
 
 #include "bpr/application/agent_finding_delivery.hpp"
+#include "bpr/application/agent_host_policy_source.hpp"
 #include "bpr/application/agent_launch.hpp"
 #include "bpr/application/agent_session_edit.hpp"
 #include "bpr/application/agent_workspace.hpp"
@@ -264,6 +265,21 @@ namespace bpr::application {
 			effect_executor&                     aEffects,
 			decision_executor&                   aDecisionLane,
 			agent_invocation_projection_port&    aProjection,
+			private_agent_run_port* aPrivateRuns = nullptr, native_agent_session_store_port* aNativeSessions = nullptr, diagnostic_log_port* aLog = nullptr);
+		/// \brief [[BPR-2257]]. Decides each host by the policy \p aPolicies
+		/// holds when it is asked, so a host allocated after composition is
+		/// decided by its own policy. A null source maps no host.
+		agent_invocation_host(
+			std::vector<core::agent_profile>                aProfiles,
+			std::shared_ptr<const agent_host_policy_source> aPolicies,
+			std::filesystem::path                           aWorkspaceParent,
+			agent_session_catalog_port&                     aSessions,
+			agent_workspace_port&                           aWorkspaces,
+			agent_process_port&                             aProcesses,
+			environment_reader                              aEnvironment,
+			effect_executor&                                aEffects,
+			decision_executor&                              aDecisionLane,
+			agent_invocation_projection_port&               aProjection,
 			private_agent_run_port* aPrivateRuns = nullptr, native_agent_session_store_port* aNativeSessions = nullptr, diagnostic_log_port* aLog = nullptr);
 		~agent_invocation_host();
 

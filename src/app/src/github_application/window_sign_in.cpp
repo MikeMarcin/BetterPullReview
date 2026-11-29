@@ -345,6 +345,7 @@ namespace bpr::app {
 			Profile->DeviceCapabilityProfile = candidate->profile();
 		}
 		Profiles.push_back(*candidate);
+		Profile->refresh_agent_host_policies();
 		auto option = profile_option(*candidate, std::string{ candidate->hostname() } + " — Native HTTPS");
 		ProfileOptions.push_back(option);
 		Profile->for_each_window([&](const auto& aObserver) { if (aObserver.SetupProfile) { aObserver.SetupProfile(option); } });
@@ -456,6 +457,7 @@ namespace bpr::app {
 		}
 
 		Profiles.push_back(*validated);
+		Profile->refresh_agent_host_policies();
 		auto option = profile_option(
 			*validated,
 			(githubCom ? std::string{ "GitHub.com" }
@@ -782,6 +784,7 @@ namespace bpr::app {
 				continue;
 			}
 			Profiles.push_back(*candidate);
+			Profile->refresh_agent_host_policies();
 			auto option = profile_option(*candidate, "GHES 3.18 — " + server.Hostname);
 			ProfileOptions.push_back(std::move(option));
 		}

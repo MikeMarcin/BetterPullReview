@@ -218,6 +218,16 @@ launcher starts as it is; with no wrapper saved the launch searches for it
 
 Git hosts map to allowed or required agent profiles. A host policy can require one profile and forbid another; the built-in explicit-GHES policy permits Codex since 2026-11-19 ([[BPR-2305]]). Unknown hosts have AI disabled until explicitly mapped.
 
+Each host the profile can review has the built-in policy of its server's
+kind, whatever host ID it was allocated ([[BPR-2257]]): a github.com
+contract gets the github.com policy and an Enterprise contract the explicit
+GHES one. `core::built_in_agent_policies` states them from the profile's
+hosts; the profile runtime restates them in its
+`application::agent_host_policy_source` whenever it adds a host profile, and
+every window's launch, chat, tour, follow-up and review-runtime hosts and its
+setup read that one source. A host no profile names, the zero host and a host
+named as both kinds have no policy and permit nothing.
+
 **Codex through a sandbox launcher ([[BPR-2305]]).** On a corporate Mac Codex
 can reach a GHES pull request through a launcher whose Codex mode runs the
 real Codex CLI, set up as a custom Codex (JSONL) agent: the launcher is the
@@ -1046,6 +1056,7 @@ so rather than pick the reassuring answer.
 | No profile type can carry a credential | `core_agent_profile` |
 | Credential-bearing environment names and case aliases are invalid | `core_agent_profile`, `application_agent_launch` |
 | An unmapped host permits nothing | `core_agent_profile` |
+| Each host has its kind's policy whatever its ID; a second Enterprise server at host 3 runs the fixture agent | `core_agent_profile`, `application_agent_policy_second_enterprise_public_path` |
 | A required profile excludes the merely allowed | `core_agent_profile` |
 | Head movement makes a session stale, never retargets | `core_agent_session` |
 | The epoch pair is part of session identity | `core_agent_session` |

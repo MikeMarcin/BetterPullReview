@@ -325,7 +325,11 @@ namespace bpr::app {
 			PublicPreviewEnabledCourse
 				= aFixtureOptions.PublicPreviewEnabledCourse;
 			PublicPreviewGhesCourse = aFixtureOptions.PublicPreviewGhesCourse;
-			const auto host         = fixture_host(*aFixture);
+			auto       host         = fixture_host(*aFixture);
+			const auto earlier      = aFixtureOptions.EarlierEnterpriseServer.has_value() && host.Server == application::github_server_contract::ghes_3_18_2022_11_28;
+			if (earlier) {
+				host.Host = core::git_host_id{ host.Host.value() + 1U };
+			}
 			append_profile(
 				Profiles,
 				ProfileOptions,
@@ -339,6 +343,12 @@ namespace bpr::app {
 					aFixtureOptions.SetupUnconfiguredEnterprise ? adapters::github::github_profile_provenance::explicit_user : adapters::github::github_profile_provenance::builtin),
 				std::string{ host.Label });
 			const auto recordedProfile = Profiles.front();
+			if (earlier) {
+				append_profile(Profiles, ProfileOptions,
+							   native_profile_candidate(core::host_profile_id{ host.Profile.value() + 1U }, core::git_host_id{ host.Host.value() - 1U }, application::github_profile_revision{ 1U }, application::github_server_contract::ghes_3_18_2022_11_28,
+														application::github_authentication_transport::native_https, *aFixtureOptions.EarlierEnterpriseServer, adapters::github::github_profile_provenance::explicit_user),
+							   "GHES 3.18 — " + *aFixtureOptions.EarlierEnterpriseServer);
+			}
 			if (aFixtureOptions.SetupUnconfiguredEnterprise) {
 				Profiles.clear();
 				ProfileOptions.clear();
@@ -527,6 +537,7 @@ namespace bpr::app {
 				throw std::runtime_error{ "GitHub profile catalog initialization failed" };
 			}
 		}
+		refresh_agent_host_policies();
 
 		auto provider = adapters::github::detail::make_github_provider(
 			ProfileCatalog,

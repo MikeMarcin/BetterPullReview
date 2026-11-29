@@ -107,6 +107,7 @@ namespace bpr::app {
 				return std::nullopt;
 			}
 			Profiles.push_back(*candidate);
+			refresh_agent_host_policies();
 			earlier     = &Profiles.back();
 			auto option = profile_option(*candidate, std::string{ candidate->hostname() } + " — Native HTTPS");
 			ProfileOptions.push_back(option);
@@ -353,6 +354,11 @@ namespace bpr::app {
 			}
 		}
 		cli_account_users().set(this, std::move(use));
+	}
+
+	void github_profile_runtime::refresh_agent_host_policies()
+	{
+		AgentHostPolicies->replace(core::built_in_agent_policies(agent_host_classes(Profiles)));
 	}
 
 	auto github_profile_runtime::cli_read_offered_here() const noexcept -> bool

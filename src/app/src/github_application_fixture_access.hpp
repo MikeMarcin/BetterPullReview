@@ -19,6 +19,7 @@
 #include "bpr/application/review_ledger_application_host.hpp"
 #include "bpr/application/review_queue_enrollment.hpp"
 #include "bpr/application/workbench_application_host.hpp"
+#include "bpr/core/agent_profile.hpp"
 #include "bpr/core/agent_queue.hpp"
 #include "bpr/core/document_tabs.hpp"
 #include "bpr/qt/workbench_strip.hpp"
@@ -664,6 +665,11 @@ namespace bpr::app::detail {
 		// register and this option does not exist there.
 		/// Starts the GHES fixture behind real server onboarding instead of a configured profile.
 		bool SetupUnconfiguredEnterprise = false;
+		/// [[BPR-2257]]. Serves the GHES fixture as a second Enterprise
+		/// server: another Enterprise server of this hostname, never served,
+		/// holds the recorded server's host ID, and the recorded server takes
+		/// the next one, as a second server added at sign-in does.
+		std::optional<std::string> EarlierEnterpriseServer;
 
 		bool RegisteredDeviceCourse = false;
 		/// RFC-0027: fail the recorded capability probe with a useful unfamiliar error.
@@ -1750,6 +1756,17 @@ namespace bpr::app::detail {
 			= default;
 	};
 
+	/// \brief [[BPR-2257]]. The host the first window's Agent tab is for,
+	/// and the policies its agent hosts and setup decide by.
+	struct agent_host_policy_evidence
+	{
+		std::optional<core::git_host_id>     ReviewHost;
+		std::vector<core::agent_host_policy> Policies;
+		/// The window decides by the profile's own source, which follows
+		/// every host the profile adds, not a copy of it.
+		bool ProfileSource = false;
+	};
+
 	/// \brief [[BPR-2181]]. One session's queue and runtime as the profile
 	/// holds them, read with no window showing the session.
 	struct agent_session_evidence
@@ -2693,6 +2710,7 @@ namespace bpr::app::detail {
 		/// \brief [[BPR-2177]]. Whether this run's launch guard admits a program.
 		/// The program it would start, or none when it refuses.
 		[[nodiscard]] static auto fixture_agent_admits(const github_application& aApplication, const std::string& aExecutable) -> std::optional<std::string>;
+		[[nodiscard]] static auto agent_host_policies(const github_application& aApplication) -> agent_host_policy_evidence;
 		[[nodiscard]] static auto agent_invocation_evidence(
 			const github_application& aApplication) noexcept
 			-> agent_invocation_composition_evidence;
