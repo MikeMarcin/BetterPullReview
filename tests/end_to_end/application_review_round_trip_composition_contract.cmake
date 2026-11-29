@@ -4150,8 +4150,15 @@ function(bpr_verify_app_source_tree app_source_root)
 	# (make_profile_off_hunk_fact_store, a read only) and places native
 	# threads by core::accepted_outside_diff. No grant, provider, transport,
 	# mutation or publication path changes.
+	# [[BPR-1713]] + [[BPR-1739]] reseal at the merge: BPR-1713's kept-tab
+	# reading adoption (window_navigation.cpp, window_composition.hpp,
+	# window_construction.cpp, fixture_start_and_evidence.cpp,
+	# fixture_label_authoring_course.cpp, github_application_fixture_access.hpp)
+	# combined with BPR-1739's off-hunk lines above. Local reading state and
+	# read-only presentation; no grant, provider, transport, mutation or
+	# publication path changes.
 	set(bpr_expected_production_app_manifest_digest
-        "325bec3c8392a69f3f6efc252028faa373d7b1a155d62f7c620b17d4ba59e5e2"
+        "42ac350f85aabec42611e07803572c1d9b8229a7d2f5db41f7662997dbee3672"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
