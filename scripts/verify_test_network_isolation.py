@@ -954,6 +954,10 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     "application_review_tour_cold_import_public_path": "dos-volume-name",
     # The cold course's sibling: the description's tour link opens the tour.
     "application_review_tour_link_public_path": "private-test-root-refused",
+    # [[BPR-2090]]. Its sibling: Home shows over the Tour page.
+    "application_review_tour_page_home_public_path": "unmeasured (registered on macOS)",
+    # [[BPR-2088]]. Registered without its pin; added with BPR-2090's.
+    "application_review_tour_publication_home-open": "unmeasured (registered on macOS)",
     "application_review_tour_composition_public_path": "dos-volume-name",
     "application_review_tour_composition_scale_125": "dos-volume-name",
     "application_review_tour_composition_scale_200": "dos-volume-name",
