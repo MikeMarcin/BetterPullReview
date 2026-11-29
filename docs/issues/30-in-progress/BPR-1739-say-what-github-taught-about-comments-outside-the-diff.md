@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1739"
 title: "Say on the server card and in Support details what GitHub taught about comments outside the diff"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0022"]
 depends_on: ["BPR-1736"]
 priority: "P3"
