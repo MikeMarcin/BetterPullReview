@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2423"
 title: "Fixture ACP agent installed as agy, and refusal of a real Antigravity binary"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0131"]
 depends_on: ["BPR-2422"]
 priority: "P2"
