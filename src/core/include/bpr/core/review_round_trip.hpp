@@ -131,6 +131,13 @@ namespace bpr::core {
 		std::optional<review_pending_mark> InReview = { };
 		/// [[BPR-2092]]. Where the draft was written, or none when not recorded.
 		std::optional<review_draft_place> Place = { };
+		/// [[BPR-1732]]. The reviewer converted it to RFC-BPR-0022's file
+		/// comment: wherever GitHub would place a line comment on its line, it
+		/// is published on the file at the head with a permalink to the line.
+		/// Set only by Convert (`revisioned_review_draft_command::ToFileSubject`)
+		/// and never cleared. Such a draft is one line, a new comment and never
+		/// pending in a review, whose comments are line comments.
+		bool FileSubject = false;
 
 		[[nodiscard]] auto shared() const noexcept -> bool
 		{
@@ -360,6 +367,9 @@ namespace bpr::core {
 		/// [[BPR-1212]]. Carried from the draft: the range's first line, or
 		/// none for one line. `Anchor` is the range's last line.
 		std::optional<std::uint32_t> StartLine = { };
+		/// [[BPR-1732]]. Carried from the draft: published as a file comment
+		/// wherever its line is placed.
+		bool FileSubject = false;
 
 		auto operator<=>(const review_publication_proposal&) const = default;
 	};

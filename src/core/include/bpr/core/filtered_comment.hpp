@@ -209,6 +209,9 @@ namespace bpr::core {
 		/// merge base to the head: GitHub refuses it, and a range has no file
 		/// comment.
 		range_outside_github_diff,
+		/// [[BPR-1732]]. Not a refusal: the reviewer converted the comment to
+		/// a file comment, so it is one wherever its line is placed.
+		file_subject,
 	};
 
 	/// \brief Where a comment on a filtered diff goes (owner decision Q1).
@@ -284,6 +287,19 @@ namespace bpr::core {
 	/// host asks only then.
 	[[nodiscard]] auto place_whole_diff_comment(const whole_diff_comment_source& aSource, diff_side aSide, std::uint32_t aLine,
 												std::optional<std::uint32_t> aStartLine) -> std::optional<filtered_comment_target>;
+
+	/// \brief [[BPR-1732]]. Where a draft the reviewer converted to a file
+	/// comment goes (`review_comment_draft::FileSubject`).
+	///
+	/// \details Wherever a line comment on its line would go (`aPlaced`: the
+	/// head, an earlier commit, a file comment, or none while the diff's lines
+	/// are unread), it is a `file_comment` (`file_subject`) whose permalink
+	/// names `aLine` on `aSide` at `aSideCommit`, the diff's own commit on
+	/// that side. A diff outside the pull request keeps its refusal, and an
+	/// invalid commit, an unknown side or a range is refused: a file comment
+	/// links to one line.
+	[[nodiscard]] auto place_file_subject_comment(const std::optional<filtered_comment_target>& aPlaced, const git_commit_oid& aSideCommit, diff_side aSide,
+												  std::uint32_t aLine, std::optional<std::uint32_t> aStartLine) -> filtered_comment_target;
 
 	/// \brief One review thread's line facts, as GitHub reported them.
 	struct filtered_thread_anchor

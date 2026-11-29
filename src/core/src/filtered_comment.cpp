@@ -228,6 +228,21 @@ namespace bpr::core {
 		return own_side(aSource.BaseToHead, aSource.Head, aSide == diff_side::left ? aSource.MergeBase : aSource.Head, aSide, aLine, aStartLine);
 	}
 
+	auto place_file_subject_comment(const std::optional<filtered_comment_target>& aPlaced, const git_commit_oid& aSideCommit, const diff_side aSide,
+									const std::uint32_t aLine, const std::optional<std::uint32_t> aStartLine) -> filtered_comment_target
+	{
+		if (aPlaced && aPlaced->Placement == filtered_comment_placement::refused && aPlaced->Refusal == filtered_comment_refusal::outside_pull_request) {
+			return *aPlaced;
+		}
+		if (aStartLine) {
+			return refused(filtered_comment_refusal::range);
+		}
+		if (!aSideCommit.valid() || (aSide != diff_side::left && aSide != diff_side::right)) {
+			return refused(filtered_comment_refusal::outside_pull_request);
+		}
+		return file_comment(filtered_comment_refusal::file_subject, aSideCommit, aSide, aLine);
+	}
+
 	auto place_filtered_comment(const filtered_comment_source& aSource, const diff_side aSide, const std::uint32_t aLine,
 								const std::optional<std::uint32_t> aStartLine) -> filtered_comment_target
 	{

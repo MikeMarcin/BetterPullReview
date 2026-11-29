@@ -1213,8 +1213,9 @@ namespace bpr::qt {
 		const auto commit = FilteredPlacement.has_value() ? FilteredPlacement->Commit : QString{ };
 		switch (aPlan.Reason) {
 		case core::suggestion_placement_reason::changed_after_commit:
+			// [[BPR-1732]]. Converted, it is a file comment, not an outdated one.
 			return { tr("Line %1 changed after commit %2. GitHub shows a comment here as outdated, so it cannot apply a suggestion.").arg(line).arg(commit),
-					 tr("Convert to a comment on %1").arg(commit) };
+					 tr("Convert to file comment") };
 		case core::suggestion_placement_reason::unresolvable_line:
 			return { tr("GitHub can't attach a comment to line %1 on any commit, so it cannot apply a suggestion here.").arg(line), tr("Convert to file comment") };
 		case core::suggestion_placement_reason::not_placed: {
@@ -1249,10 +1250,16 @@ namespace bpr::qt {
 		// The draft is text from now on: the link to the code ends with it.
 		release_pane_suggestion();
 		HeldSuggestions.erase(id);
-		ReviewEditor->body_editor()->setPlainText(QString::fromStdString(text));
+		// [[BPR-1732]]. And a file comment, in the same edit as its words,
+		// wherever its line is placed. A range keeps its lines.
+		const auto file = first == last && ReviewEditor->convert_to_file_comment(QString::fromStdString(text));
+		if (!file) {
+			ReviewEditor->body_editor()->setPlainText(QString::fromStdString(text));
+		}
 		present_held_suggestions();
-		statusBar()->showMessage(first == last ? tr("Your words and the change are now a comment on line %1.").arg(last + 1U)
-											   : tr("Your words and the change are now a comment on lines %1–%2.").arg(first + 1U).arg(last + 1U),
+		statusBar()->showMessage(file                ? tr("Your words and the change are now a file comment linking to line %1.").arg(last + 1U)
+									 : first == last ? tr("Your words and the change are now a comment on line %1.").arg(last + 1U)
+													 : tr("Your words and the change are now a comment on lines %1–%2.").arg(first + 1U).arg(last + 1U),
 								 6000);
 		present_inline_draft();
 	}

@@ -340,10 +340,42 @@ namespace {
 		expect(!core::filtered_thread_line(core::filtered_thread_anchor{ .Side = diff_side::right, .Line = 0U, .OriginalLine = std::nullopt, .Commit = c1, .OriginalCommit = std::nullopt }, hidden, base),
 			   "a line GitHub never numbers marks nothing");
 	}
+
+	/// [[BPR-1732]]. A comment the reviewer converted is a file comment on
+	/// every placement, its permalink naming the line at the diff's commit.
+	void test_file_subject()
+	{
+		auto hidden     = source({ .Left = base, .Right = c1 });
+		hidden.Lines    = core::filtered_comment_lines{ .RightToHead = c1_to_head(), .BaseToRight = base_to_c1(), .LeftToBase = std::nullopt, .BaseToHead = base_to_head() };
+		const auto file = [](const core::filtered_comment_target& aTarget, const core::git_commit_oid& aCommit, const diff_side aSide, const std::uint32_t aLine) {
+			return aTarget.Placement == placement::file_comment && aTarget.Refusal == refusal::file_subject && aTarget.Commit == aCommit && aTarget.Side == aSide && aTarget.Line == aLine;
+		};
+		// Line 5 changed after C1: a line comment would be outdated there.
+		const auto earlier = core::place_filtered_comment(hidden, diff_side::right, 4U, std::nullopt);
+		expect(earlier.Placement == placement::earlier_commit, "the line comment would go outdated on C1");
+		expect(file(core::place_file_subject_comment(earlier, c1, diff_side::right, 4U, std::nullopt), c1, diff_side::right, 4U), "converted, it is a file comment linking to C1's line");
+		const auto head = core::place_filtered_comment(hidden, diff_side::right, 14U, std::nullopt);
+		expect(head.Placement == placement::head, "a line unchanged at the head would go there");
+		expect(file(core::place_file_subject_comment(head, c1, diff_side::right, 14U, std::nullopt), c1, diff_side::right, 14U), "converted, it links to the line it was written on, not the head's");
+		const auto nowhere = core::place_filtered_comment(hidden, diff_side::right, 9U, std::nullopt);
+		expect(file(core::place_file_subject_comment(nowhere, c1, diff_side::right, 9U, std::nullopt), c1, diff_side::right, 9U), "a line GitHub resolves nowhere is one too");
+		expect(file(core::place_file_subject_comment(std::nullopt, c2, diff_side::right, 3U, std::nullopt), c2, diff_side::right, 3U), "so is a Whole PR line whose diff is unread");
+		expect(file(core::place_file_subject_comment(core::place_filtered_comment(source({ .Left = base, .Right = c1 }), diff_side::right, 4U, std::nullopt), c1, diff_side::right, 4U, std::nullopt), c1,
+					diff_side::right, 4U),
+			   "and a line whose lines are not read yet");
+		expect(file(core::place_file_subject_comment(std::nullopt, base, diff_side::left, 4U, std::nullopt), base, diff_side::left, 4U), "a base line links to the base's line");
+
+		auto       outside = source({ .Left = base, .Right = oid(0x77) });
+		const auto no      = core::place_file_subject_comment(core::place_filtered_comment(outside, diff_side::right, 4U, std::nullopt), oid(0x77), diff_side::right, 4U, std::nullopt);
+		expect(no.Placement == placement::refused && no.Refusal == refusal::outside_pull_request, "a diff outside the pull request stays refused");
+		expect(core::place_file_subject_comment(head, c1, diff_side::right, 14U, 12U).Refusal == refusal::range, "a range is no file comment");
+		expect(core::place_file_subject_comment(head, core::git_commit_oid{ }, diff_side::right, 14U, std::nullopt).Placement == placement::refused, "nor is a line without a commit");
+	}
 } // namespace
 
 auto main() -> int
 {
+	test_file_subject();
 	test_correspondence();
 	test_alignment();
 	test_right_side();

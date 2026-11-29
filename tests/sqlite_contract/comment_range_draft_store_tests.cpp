@@ -376,6 +376,60 @@ namespace {
 			expect(first.Draft.Place == place && first.Draft.InReview == mark && first.Draft.Body == "question: Where does 0.01 come from?", "after a restart the place, mark and text are back");
 		}
 	}
+
+	/// [[BPR-1732]]. Convert makes a pending draft a file comment, version 5,
+	/// out of the review in the same revision; it comes back after a restart
+	/// with its place, and its proposal carries the subject. A draft written
+	/// before keeps its earlier version and reads as a line comment.
+	void a_converted_file_comment_survives_a_restart()
+	{
+		fixture    f;
+		const auto place     = review_draft_place{ .Path = "src/engine/renderer.cpp", .ReviewHead = f.Binding.Revision.HeadOid };
+		const auto mark      = review_pending_mark{ .Path = place.Path, .Head = f.Binding.Revision.HeadOid };
+		const auto converted = std::string{ "Use the named constant.\n\nSuggested change to line 2:\n```diff\n-a\n+b\n```" };
+		auto       one       = review_draft_id{ };
+		auto       other     = review_draft_id{ };
+		{
+			desktop app(f, *f.Store);
+			auto    first = app.Drafts.allocate_draft(f.line(1), f.Index, "Use the named constant.");
+			expect(first && app.Shared.adopt(app.Authority, *first), "a draft");
+			one                 = first->records().front().Draft.Draft.Id;
+			auto stamp          = pending(*app.Shared.read(app.Window, one).Accepted, review_draft_command_kind::edit, std::nullopt);
+			stamp.ChangePending = false;
+			stamp.ChangePlace   = true;
+			stamp.Place         = place;
+			const auto placed   = app.commit(stamp);
+			const auto started  = placed ? app.commit(pending(*placed, review_draft_command_kind::edit, mark)) : std::nullopt;
+			expect(started && started->Draft.InReview == mark && !started->Draft.FileSubject && record_version(f.ledger(), one) == 4U, "a pending, placed line comment is version 4");
+
+			auto convert          = pending(*started, review_draft_command_kind::edit, std::nullopt);
+			convert.ChangePending = false;
+			convert.Command.Body  = converted;
+			convert.ToFileSubject = true;
+			const auto file       = app.commit(convert);
+			expect(file && file->Draft.FileSubject && !file->Draft.InReview && file->Draft.Place == place && file->Draft.Body == converted && file->Revision == started->Revision + 1U,
+				   "Convert makes it a file comment out of the review, in one revision with its words");
+			expect(record_version(f.ledger(), one) == 5U, "a file comment is version 5");
+			const auto again = app.commit(pending(*file, review_draft_command_kind::edit, mark));
+			expect(!again && f.Store->load_draft(one)->Draft.Draft.FileSubject && !f.Store->load_draft(one)->Draft.Draft.InReview, "a file comment cannot be started in a review");
+
+			auto second = app.Drafts.allocate_draft(f.line(2), f.Index, "nit: a line comment");
+			expect(second && app.Shared.adopt(app.Authority, *second), "a second draft");
+			other = second->records().front().Draft.Draft.Id;
+			expect(record_version(f.ledger(), other) == 1U, "a line comment beside it keeps version 1");
+		}
+		auto reopened = std::move(*make_private_review_store(f.Config));
+		{
+			desktop    app(f, *reopened);
+			const auto first = app.restore(one);
+			expect(first.Draft.FileSubject && !first.Draft.InReview && first.Draft.Place == place && first.Draft.Body == converted, "after a restart it is still a file comment");
+			expect(!app.restore(other).Draft.FileSubject, "the line comment reads as one");
+			auto publishing     = first.Draft;
+			publishing.State    = review_draft_state::publishing;
+			const auto proposal = propose_publication(publishing, review_disposition::comment);
+			expect(proposal && proposal->FileSubject && !proposal->StartLine, "its proposal is a file comment's");
+		}
+	}
 } // namespace
 
 int main()
@@ -384,6 +438,7 @@ int main()
 	a_label_edit_keeps_the_range_and_its_record_version();
 	a_pending_mark_survives_a_restart_and_a_review_holds_its_drafts();
 	a_draft_place_survives_a_restart();
+	a_converted_file_comment_survives_a_restart();
 	std::cout << "COMMENT_RANGE_DRAFT_STORE_OK\n";
 	return EXIT_SUCCESS;
 }

@@ -1030,15 +1030,36 @@ namespace {
 				   && fileOnC1.LastPath == "src/notes.txt" && fileOnC1.LastBody == link(comment_c1, 10U) + "BPR-1706 course: unchanged and outside GitHub's diff." && fileOnC1.StoredComments == 2U,
 			   "it is one file comment at the head whose permalink names C1's line 10, with no line comment tried first (AC2, AC3)");
 
+		// [[BPR-1732]] AC1. C1's line 5, which C3 changed: a line comment goes
+		// on C1, outdated. Converted (the window's Convert edit), the draft is
+		// a file comment at the head whose permalink names C1's line 5.
+		auto& converted = write_on(window, core::diff_side::right, 4U, "BPR-1732 course: converted on C1.");
+		expect(converted.target_notice_text().startsWith(QStringLiteral("Goes on commit 4613350")), "as a line comment it would go on C1, outdated");
+		const auto convertedBody = std::string{ "BPR-1732 course: converted on C1.\n\nSuggested change to line 5:\n\n```diff\n-five\n+five!\n```" };
+		expect(converted.convert_to_file_comment(QString::fromStdString(convertedBody)), "the shown draft is converted");
+		wait_for([&] { return converted.shown_draft() && converted.shown_draft()->FileSubject && converted.shown_draft()->Body == convertedBody && !converted.rejected_candidate(); },
+				 "the core accepts it as a file comment with its new words");
+		wait_for([&] { return converted.target_notice_text() == QStringLiteral("This is a file comment now. Publish adds it on the file, linking to line 5 of commit 4613350."); },
+				 "before Publish the editor says it goes on the file, linking to C1's line 5");
+		expect(!converted.target_notice_blocks(), "and Publish stays offered");
+		publish_and_wait(run, converted, 3U);
+		const auto fileForC1 = access::review_mutation_evidence(*run.Application);
+		std::cout << "commit-filter-comment:converted commit=" << fileForC1.LastCommit << " body=" << fileForC1.LastBody.substr(0U, fileForC1.LastBody.find('\n')) << '\n';
+		expect(fileForC1.LastFile && fileForC1.FilePosts == 2U && fileForC1.LastCommit == comment_c3 && !fileForC1.LastLine && fileForC1.LastSide.empty()
+				   && fileForC1.LastBody == link(comment_c1, 5U) + convertedBody && fileForC1.EarlierCommitPosts == 0U && fileForC1.StoredComments == 3U,
+			   "it is one file comment at the head whose permalink names C1's line 5, never a line comment on C1 (AC1)");
+
+		choose_again(window);
+
 		// C1's line 5 is changed by C3: it goes on C1, after the warning.
 		auto& changed = write_on(window, core::diff_side::right, 4U, "M4 course: changed at the head.");
 		expect(changed.target_notice_text().startsWith(QStringLiteral("Goes on commit 4613350, where this line was written."))
 				   && changed.target_notice_text().contains(QStringLiteral("outdated")) && !changed.target_notice_blocks(),
 			   "before Publish the editor warns that the comment goes on C1 and GitHub shows it outdated");
-		publish_and_wait(run, changed, 3U);
+		publish_and_wait(run, changed, 4U);
 		const auto onC1 = access::review_mutation_evidence(*run.Application);
 		std::cout << "commit-filter-comment:earlier commit=" << onC1.LastCommit << " line=" << (onC1.LastLine ? *onC1.LastLine : 0U) << " earlier=" << onC1.EarlierCommitPosts << '\n';
-		expect(onC1.LastCommit == comment_c1 && onC1.LastLine == std::optional<std::uint32_t>{ 5U } && onC1.EarlierCommitPosts == 1U && onC1.StoredComments == 3U,
+		expect(onC1.LastCommit == comment_c1 && onC1.LastLine == std::optional<std::uint32_t>{ 5U } && onC1.EarlierCommitPosts == 1U && onC1.StoredComments == 4U,
 			   "it is published with commit_id = C1 at line 5, and each comment was written once");
 		// The window reads the pull request again: the comment GitHub keeps on
 		// C1, outdated, is marked on C1's diff where it was written.
@@ -1059,10 +1080,10 @@ namespace {
 					   == QStringLiteral("This line changed after the merge base, where GitHub counts base lines, so GitHub can't attach a comment to it. Publish adds a comment on the file instead, linking to line 15 of commit 3a82b6d.")
 				   && !based.target_notice_blocks(),
 			   "before Publish the editor says the base line goes as a file comment linking to C2's line 15");
-		publish_and_wait(run, based, 4U);
+		publish_and_wait(run, based, 5U);
 		const auto fileOnC2 = access::review_mutation_evidence(*run.Application);
-		expect(fileOnC2.LastFile && fileOnC2.FilePosts == 2U && fileOnC2.NativePosts == 2U && fileOnC2.LastCommit == comment_c3 && !fileOnC2.LastLine
-				   && fileOnC2.LastBody == link(comment_c2, 15U) + "BPR-1706 course: a base line C1 changed." && fileOnC2.StoredComments == 4U,
+		expect(fileOnC2.LastFile && fileOnC2.FilePosts == 3U && fileOnC2.NativePosts == 2U && fileOnC2.LastCommit == comment_c3 && !fileOnC2.LastLine
+				   && fileOnC2.LastBody == link(comment_c2, 15U) + "BPR-1706 course: a base line C1 changed." && fileOnC2.StoredComments == 5U,
 			   "it is one file comment at the head whose permalink names C2's line 15, with no line comment tried first (AC1, AC3)");
 		auto& far = write_on(window, core::diff_side::left, 9U, "M4 course: a base line no change shows.");
 		expect(!far.target_notice_blocks() && far.target_notice_text().startsWith(QStringLiteral("GitHub shows no change near this line at the head"))
@@ -1070,7 +1091,7 @@ namespace {
 			   "a base line outside every hunk of GitHub's diff would go as a file comment too");
 		auto& kept = write_on(window, core::diff_side::left, 12U, "M4 course: a base line the merge base has.");
 		expect(kept.target_notice_text().isEmpty(), "a base line the merge base has unchanged, near a change, needs no notice");
-		publish_and_wait(run, kept, 5U);
+		publish_and_wait(run, kept, 6U);
 		const auto onBase = access::review_mutation_evidence(*run.Application);
 		expect(onBase.LastCommit == comment_c3 && onBase.LastLine == std::optional<std::uint32_t>{ 13U } && onBase.LastSide == "LEFT",
 			   "it is published as GitHub's LEFT line 13 at the head");
@@ -1088,7 +1109,7 @@ namespace {
 		auto& wholeDraft = write_on(window, core::diff_side::right, 14U, "BPR-1707 course: on Whole PR.");
 		expect(wholeDraft.target_notice_text().isEmpty(), "Whole PR's own diff needs no placement notice");
 		// [[BPR-1713]] AC1 on Whole PR.
-		publish_and_select_during_revalidation(run, wholeDraft, 6U, line_during_revalidation{ .Side = core::diff_side::right, .Line = 4U });
+		publish_and_select_during_revalidation(run, wholeDraft, 7U, line_during_revalidation{ .Side = core::diff_side::right, .Line = 4U });
 		choose_again(window);
 
 		// [[BPR-1707]] AC2. A commit-filter gesture made while a refresh of the
@@ -1115,7 +1136,7 @@ namespace {
 		expect(window.comparison_surface()->current_context()->Key.Filter == std::optional{ core::filtered_diff_endpoints{ .Left = commit(comment_merge_base), .Right = commit(comment_c1) } },
 			   "and the file's diff is the merge base to C1 again");
 		const auto final = access::review_mutation_evidence(*run.Application);
-		expect(final.NativePosts == 4U && final.FilePosts == 2U && final.StoredComments == 6U, "four line comments, two file comments, and nothing written twice");
+		expect(final.NativePosts == 4U && final.FilePosts == 3U && final.StoredComments == 7U, "four line comments, three file comments, and nothing written twice");
 		finish(run);
 		std::cout << "commit-filter-comment:pass\n";
 	}

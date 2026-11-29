@@ -4157,6 +4157,15 @@ function(bpr_verify_app_source_tree app_source_root)
 	# combined with BPR-1739's off-hunk lines above. Local reading state and
 	# read-only presentation; no grant, provider, transport, mutation or
 	# publication path changes.
+	# [[BPR-1732]] reseal: a draft Convert made a file comment
+	# (review_comment_draft::FileSubject) is presented by
+	# window_commit_filter.cpp's file_subject_presentation as the core's
+	# place_file_subject_comment decides, carried into Start a review's and
+	# shown_draft_place's proposals, and refused by Start a review with its own
+	# words (window_review_drafts.cpp). The mutation host, not the app, makes it
+	# the existing BPR-1706 direct file comment; no grant, provider, transport
+	# or authority change. Resealed over main a34a84961 (BPR-1713, BPR-1739).
+	# Full application and mutation-branch digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
         "42ac350f85aabec42611e07803572c1d9b8229a7d2f5db41f7662997dbee3672"
 	)

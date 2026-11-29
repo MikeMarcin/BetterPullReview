@@ -245,6 +245,7 @@ namespace bpr::core {
 			.Disposition   = aDisposition,
 			.ReplyToThread = aDraft.ReplyToThread,
 			.StartLine     = aDraft.StartLine,
+			.FileSubject   = aDraft.FileSubject,
 		};
 	}
 } // namespace bpr::core

@@ -127,7 +127,10 @@ namespace bpr::qt {
 				const auto text = QString::fromStdString(found->second.Body);
 				HeldSuggestions.erase(found);
 				present_held_suggestions();
-				ReviewEditor->body_editor()->setPlainText(text);
+				// [[BPR-1732]]. A file comment, in the same edit as its words.
+				if (draft->StartLine.has_value() || !ReviewEditor->convert_to_file_comment(text)) {
+					ReviewEditor->body_editor()->setPlainText(text);
+				}
 				return;
 			}
 		}

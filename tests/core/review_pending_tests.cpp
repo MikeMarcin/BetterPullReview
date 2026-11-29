@@ -326,8 +326,55 @@ namespace {
 	}
 }
 
+namespace {
+	/// [[BPR-1732]]. Convert makes a draft a file comment, which no review
+	/// carries: it leaves the review in the same revision as its words, and
+	/// stays a file comment on one line.
+	void test_convert_makes_a_file_comment()
+	{
+		const auto draft   = line_draft();
+		const auto pending = accepted(draft, command(draft, kind::edit, std::optional{ mark() }), "a pending draft");
+		auto       convert = command(pending, kind::edit);
+		convert.Command.Body += "\n\nSuggested change to line 431:";
+		convert.ToFileSubject = true;
+		const auto file       = accepted(pending, convert, "Convert makes the pending draft a file comment");
+		expect(file.Draft.FileSubject && !file.Draft.InReview && file.Draft.Body == convert.Command.Body && file.Revision == pending.Revision + 1U && valid_file_subject(file.Draft),
+			   "out of the review, with its new words, in one revision");
+		const auto proposal = propose_publication(accepted(file, command(file, kind::begin_publish), "it is published on its own").Draft, review_disposition::comment);
+		expect(proposal && proposal->FileSubject, "its proposal is a file comment's");
+
+		refused(file, command(file, kind::edit, std::optional{ mark() }), review_draft_rejection::invalid_review_mark, "a file comment cannot be started in a review");
+		auto range        = command(file, kind::edit);
+		range.ChangeRange = true;
+		range.StartLine   = 420U;
+		refused(file, range, review_draft_rejection::invalid_range, "nor take a range");
+		auto again = command(file, kind::edit);
+		again.Command.Body += " More.";
+		expect(accepted(file, again, "a file comment keeps its words editable").Draft.FileSubject, "and stays one");
+
+		auto ranged            = line_draft();
+		ranged.Draft.StartLine = 425U;
+		auto onRange           = command(ranged, kind::edit);
+		onRange.ToFileSubject  = true;
+		refused(ranged, onRange, review_draft_rejection::invalid_range, "a range is not converted to a file comment");
+		auto reply                = line_draft();
+		reply.Draft.ReplyToThread = "PRRT_1";
+		auto onReply              = command(reply, kind::edit);
+		onReply.ToFileSubject     = true;
+		refused(reply, onReply, review_draft_rejection::invalid_range, "nor is a reply");
+
+		auto both          = command(draft, kind::edit, std::optional{ mark() });
+		both.ToFileSubject = true;
+		expect(apply(draft, both).Refusal == revisioned_draft_refusal::invalid_command, "Convert sets no pending mark of its own");
+		auto publish          = command(draft, kind::begin_publish);
+		publish.ToFileSubject = true;
+		expect(apply(draft, publish).Refusal == revisioned_draft_refusal::invalid_command, "and goes only with an edit");
+	}
+}
+
 int main()
 {
+	test_convert_makes_a_file_comment();
 	test_start_a_review_marks_a_draft();
 	test_discard_review_and_add_single_comment();
 	test_a_submitted_review_holds_its_drafts();

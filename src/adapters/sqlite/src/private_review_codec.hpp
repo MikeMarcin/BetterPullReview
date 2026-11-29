@@ -217,9 +217,12 @@ namespace bpr::adapters::sqlite::detail {
 			// [[BPR-2092]]. A draft that records where it was written is
 			// version 4: version 3's optional first line and optional pending
 			// mark, then its place. Every other draft keeps its earlier bytes.
-			version = aValue.Draft.Draft.Place ? 4 : aValue.Draft.Draft.InReview ? 3
-				: aValue.Draft.Draft.StartLine                                   ? 2
-																				 : 1;
+			// [[BPR-1732]]. A draft converted to a file comment is version 5:
+			// version 4's optional fields, its optional place, then the subject.
+			version = aValue.Draft.Draft.FileSubject ? 5 : aValue.Draft.Draft.Place ? 4
+				: aValue.Draft.Draft.InReview                                       ? 3
+				: aValue.Draft.Draft.StartLine                                      ? 2
+																					: 1;
 		}
 		codec.value(version);
 		codec.value(aValue);
@@ -238,6 +241,12 @@ namespace bpr::adapters::sqlite::detail {
 				codec.value(aValue.Draft.Draft.StartLine);
 				codec.value(aValue.Draft.Draft.InReview);
 				codec.value(*aValue.Draft.Draft.Place);
+			}
+			if (version == 5) {
+				codec.value(aValue.Draft.Draft.StartLine);
+				codec.value(aValue.Draft.Draft.InReview);
+				codec.value(aValue.Draft.Draft.Place);
+				codec.value(aValue.Draft.Draft.FileSubject);
 			}
 		}
 		if constexpr (std::is_same_v<T, application::private_publication_record>) {
@@ -260,7 +269,7 @@ namespace bpr::adapters::sqlite::detail {
 		std::uint64_t version = 0;
 		codec.value(version);
 		if (version != 1 && !((std::is_same_v<T, core::agent_run_provenance> || std::is_same_v<T, application::private_publication_record> || std::is_same_v<T, application::private_draft_record>) && version == 2)
-			&& !(std::is_same_v<T, application::private_draft_record> && (version == 3 || version == 4))) {
+			&& !(std::is_same_v<T, application::private_draft_record> && (version == 3 || version == 4 || version == 5))) {
 			return { };
 		}
 		T result{ };
@@ -293,6 +302,16 @@ namespace bpr::adapters::sqlite::detail {
 				auto place = core::review_draft_place{ };
 				codec.value(place);
 				result.Draft.Draft.Place = std::move(place);
+			}
+			if (version == 5) {
+				codec.value(result.Draft.Draft.StartLine);
+				codec.value(result.Draft.Draft.InReview);
+				codec.value(result.Draft.Draft.Place);
+				codec.value(result.Draft.Draft.FileSubject);
+				// Only a file comment is written as version 5, and only a valid one is read.
+				if (!result.Draft.Draft.FileSubject || !core::valid_file_subject(result.Draft.Draft)) {
+					return { };
+				}
 			}
 		}
 		if (!codec.Good || !codec.Input.empty()) {

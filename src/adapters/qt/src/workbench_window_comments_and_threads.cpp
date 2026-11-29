@@ -214,6 +214,10 @@ namespace bpr::qt {
 			if (shown.Learned == core::off_hunk_creation_capability::unknown) {
 				return { tr("GitHub may not place a comment on this line. If it refuses, the comment is posted as a file comment that links to the line."), false };
 			}
+			// [[BPR-1732]]. The reviewer converted it: no reason to give.
+			if (target.Refusal == refusal::file_subject) {
+				return { tr("This is a file comment now. Publish adds it on the file, linking to line %1 of commit %2.").arg(line).arg(shown.Commit), false };
+			}
 			// [[BPR-1706]]. Why GitHub takes no line comment here, then what
 			// Publish does instead.
 			const auto why = target.Refusal == refusal::base_line_changed ? tr("This line changed after the merge base, where GitHub counts base lines, so GitHub can't attach a comment to it.")
@@ -244,6 +248,7 @@ namespace bpr::qt {
 			return { tr("GitHub shows no change near some of these lines, so it can't attach a comment to them, and a comment on several lines can't go on the file. Comment on one line."), true };
 		case refusal::outside_pull_request:
 			return { tr("This diff's commits are not the pull request's own, so nothing can be published on it."), true };
+		case refusal::file_subject:
 		case refusal::lines_unavailable:
 		case refusal::none:
 			break;

@@ -159,6 +159,11 @@ namespace bpr::core {
 			result.Refusal = revisioned_draft_refusal::invalid_command;
 			return result;
 		}
+		if (aCommand.ToFileSubject
+			&& (aCommand.Command.Kind != review_draft_command_kind::edit || aCommand.ChangeReplyTarget || aCommand.ChangeRange || aCommand.ChangePending)) {
+			result.Refusal = revisioned_draft_refusal::invalid_command;
+			return result;
+		}
 		// [[BPR-1745]]. A reply bound to its thread has no line, so it
 		// cannot become a new comment, answer another thread, take a range or
 		// go pending in a review: each would put it on a line it does not have.
@@ -219,6 +224,24 @@ namespace bpr::core {
 		if (const auto refusal = pending_mark_change(aDraft.Draft, aCommand, next); refusal != review_draft_rejection::none) {
 			result.Refusal = revisioned_draft_refusal::policy;
 			result.Policy  = refusal;
+			return result;
+		}
+		// [[BPR-1732]]. Convert makes a file comment of a new comment on one
+		// line, which no review carries: it leaves the review unless a
+		// submission holds it. A file comment stays one, on one line, out of
+		// every review and answering no thread.
+		if (aCommand.ToFileSubject) {
+			if (held_by_review(aDraft.Draft)) {
+				result.Refusal = revisioned_draft_refusal::policy;
+				result.Policy  = review_draft_rejection::invalid_review_mark;
+				return result;
+			}
+			next.FileSubject = true;
+			next.InReview.reset();
+		}
+		if (!valid_file_subject(next)) {
+			result.Refusal = revisioned_draft_refusal::policy;
+			result.Policy  = next.InReview ? review_draft_rejection::invalid_review_mark : review_draft_rejection::invalid_range;
 			return result;
 		}
 		const auto composition = aCommand.Composition ? aCommand.Composition : aDraft.Composition;

@@ -583,6 +583,10 @@ namespace bpr::qt {
 					command.Pending       = revisioned.PendingMark->second;
 				}
 				revisioned.PendingMark.reset();
+			} else if (aKind == core::review_draft_command_kind::edit && revisioned.PendingFileSubject.has_value()) {
+				// [[BPR-1732]]. So does Convert's file comment, in an edit of its own.
+				command.ToFileSubject = *revisioned.PendingFileSubject == command.Command.Id;
+				revisioned.PendingFileSubject.reset();
 			}
 			if (aKind == core::review_draft_command_kind::edit) {
 				revisioned.Candidate = command;
@@ -748,6 +752,29 @@ namespace bpr::qt {
 		return true;
 	}
 
+	auto review_draft_editor::convert_to_file_comment(const QString& aBody) -> bool
+	{
+		auto& state = Members.Revisioned;
+		if (!state.Dispatch || !state.Selected || !state.Accepted || state.Conflict || !Members.ShownDraft
+			|| Members.ShownDraft->Id != state.Accepted->Draft.Id || Members.ShownDraft->ReplyToThread.has_value() || Members.ShownDraft->StartLine.has_value()
+			|| Members.Body->isReadOnly()) {
+			return false;
+		}
+		Members.ShownDraft->FileSubject = true;
+		Members.ShownDraft->InReview.reset();
+		if (Members.ShownDraft->FileSubject == state.Accepted->Draft.FileSubject && body_text() == aBody.toStdString()) {
+			return true;
+		}
+		state.PendingFileSubject = Members.ShownDraft->Id;
+		// The typed-edit path sends the words; unchanged words still need the edit.
+		if (Members.Body->toPlainText() != aBody) {
+			Members.Body->setPlainText(aBody);
+		} else {
+			emit_draft(core::review_draft_command_kind::edit);
+		}
+		return true;
+	}
+
 	void review_draft_editor::describe_reply_placement(std::optional<core::suggestion_placement_observation> aPlacement)
 	{
 		if (Members.ReplyPlacement == aPlacement) {
@@ -866,6 +893,7 @@ namespace bpr::qt {
 			|| candidate.ChangeReplyTarget != aCommand.ChangeReplyTarget || candidate.ReplyToThread != aCommand.ReplyToThread
 			|| candidate.ChangeRange != aCommand.ChangeRange || candidate.StartLine != aCommand.StartLine
 			|| candidate.ChangePending != aCommand.ChangePending || candidate.Pending != aCommand.Pending
+			|| candidate.ToFileSubject != aCommand.ToFileSubject || (aCommand.ToFileSubject && !aAccepted.Draft.FileSubject)
 			|| aCommand.Command.Kind != core::review_draft_command_kind::edit || aCommand.ChangeReplyTarget
 			|| aAccepted.Scope != aCommand.Scope || aAccepted.Draft.Id != aCommand.Command.Id || aAccepted.Draft.Body != aCommand.Command.Body
 			|| aAccepted.Draft.Anchor != state.Accepted->Draft.Anchor
@@ -882,7 +910,7 @@ namespace bpr::qt {
 			state.Candidate->ExpectedRevision = aAccepted.Revision;
 			state.Candidate->Command.Body     = body_text();
 			settle_in_flight();
-			if (body_text() != aAccepted.Draft.Body || state.PendingRange || state.PendingMark) {
+			if (body_text() != aAccepted.Draft.Body || state.PendingRange || state.PendingMark || state.PendingFileSubject) {
 				state.Conflict = true;
 				refresh_enablement();
 				return;
@@ -907,13 +935,17 @@ namespace bpr::qt {
 		// revision just accepted; showing the accepted body would undo it.
 		// [[BPR-1212]]. So does a range set meanwhile.
 		// [[BPR-1345]]. A pending mark waiting behind a range goes next too.
-		if ((deferred && (body_text() != aAccepted.Draft.Body || state.PendingRange.has_value())) || state.PendingMark.has_value()) {
+		if ((deferred && (body_text() != aAccepted.Draft.Body || state.PendingRange.has_value())) || state.PendingMark.has_value() || state.PendingFileSubject.has_value()) {
 			Members.ShownDraft = aAccepted.Draft;
 			if (state.PendingRange.has_value() && state.PendingRange->first == aAccepted.Draft.Id) {
 				Members.ShownDraft->StartLine = state.PendingRange->second;
 			}
 			if (state.PendingMark.has_value() && state.PendingMark->first == aAccepted.Draft.Id) {
 				Members.ShownDraft->InReview = state.PendingMark->second;
+			}
+			if (state.PendingFileSubject == std::optional{ aAccepted.Draft.Id }) {
+				Members.ShownDraft->FileSubject = true;
+				Members.ShownDraft->InReview.reset();
 			}
 			emit_draft(core::review_draft_command_kind::edit);
 			refresh_enablement();
@@ -941,12 +973,15 @@ namespace bpr::qt {
 		if (state.PendingMark && state.PendingMark->first == old) {
 			state.PendingMark->first = aAccepted.Draft.Id;
 		}
+		if (state.PendingFileSubject == std::optional{ old }) {
+			state.PendingFileSubject = aAccepted.Draft.Id;
+		}
 		if (!state.Selected || state.Replacement) {
 			state.Accepted                    = aAccepted;
 			state.Candidate->ExpectedRevision = aAccepted.Revision;
 			state.Candidate->Command.Body     = body_text();
 			settle_in_flight();
-			if (body_text() == aAccepted.Draft.Body && !state.PendingRange && !state.PendingMark) {
+			if (body_text() == aAccepted.Draft.Body && !state.PendingRange && !state.PendingMark && !state.PendingFileSubject) {
 				state.Candidate.reset();
 				state.Conflict = false;
 				if (state.Replacement) {
@@ -1206,6 +1241,7 @@ namespace bpr::qt {
 		Members.PublicationStatus.clear();
 		Members.Revisioned.PendingRange.reset();
 		Members.Revisioned.PendingMark.reset();
+		Members.Revisioned.PendingFileSubject.reset();
 		Members.ApplyingPresentation = true;
 		if (!Members.Revisioned.Candidate) {
 			Members.Body->clear();

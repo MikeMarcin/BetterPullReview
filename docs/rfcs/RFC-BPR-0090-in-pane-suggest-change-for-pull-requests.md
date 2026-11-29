@@ -262,16 +262,21 @@ The header says "Suggested change, lines a–b". While the code is edited:
   (`core::convert_suggestion_to_text`): the prose exactly, then "Suggested
   change to lines a–b:" and the change as a ```` ```diff ```` block of its
   removed and added lines. The draft keeps its lines; it is never moved to
-  another line. Where a text comment there goes is the existing rule: a
-  filtered line GitHub resolves on no commit is BPR-1706's file comment with
-  a permalink to the line. A line GitHub resolves on the filtered commit is
-  published there as a text comment that GitHub shows outdated, as RFC-BPR-0089
-  Q1 decided for comments; making that one a file comment needs a durable
-  file-comment subject for a draft, which is [[BPR-1716]]'s AC2 and is
-  recorded as follow-up BPR-1732. The button's words name the
-  destination the core decides: "Convert to file comment" or "Convert to a
-  comment on `<short commit>`". Converted, the draft is an ordinary text
-  comment: its whole text shows in the drawer, and it is sent as one.
+  another line. [[BPR-1732]] (2026-11-28): in the same edit the draft takes a
+  durable file-comment subject (`review_comment_draft::FileSubject`, set only
+  by Convert, stored as private draft record version 5) and leaves the review
+  it was pending in. Wherever its line is placed, on the filtered commit where
+  GitHub would show it outdated, at the head, or on no commit,
+  `core::place_file_subject_comment` makes it RFC-BPR-0022's file comment at
+  the head whose permalink names the line at the diff's own commit on its
+  side, published by BPR-1706's direct file-comment path. Before, a line GitHub
+  resolves on the filtered commit was published there as a text comment that
+  GitHub showed outdated. The button reads "Convert to file comment" on every
+  placement, and the editor then says "This is a file comment now. Publish adds
+  it on the file, linking to line n of commit `<short commit>`." A held
+  suggestion is one line (a range is refused on a diff whose right side is not
+  the head), so the subject is one line's; the core refuses it on a range or a
+  reply.
 
 ### Lifecycle
 
@@ -415,4 +420,4 @@ before a restart, is not offered here; Saved comments keeps it, read-only.
 Follow-ups recorded in the backlog: BPR-1731 (a stacked two-pane
 layout, Q4's note) and BPR-1732 (a durable file-comment subject, so a
 converted suggestion on a line GitHub resolves on a filtered commit can be a
-file comment too).
+file comment too; done 2026-11-28).

@@ -13811,7 +13811,8 @@ namespace {
 		auto* const review  = card->findChild<QAbstractButton*>(QStringLiteral("threadReviewDraft"));
 		const auto  id      = course.Accepted->Draft.Id;
 		const auto& held    = window.review_submission_editor_view()->held_comments();
-		expect(convert != nullptr && convert->isVisible() && convert->text() == QStringLiteral("Convert to a comment on 9b2e41c") && publish != nullptr && !publish->isVisible()
+		// [[BPR-1732]]. Converted, it is a file comment, not one outdated on 9b2e41c.
+		expect(convert != nullptr && convert->isVisible() && convert->text() == QStringLiteral("Convert to file comment") && publish != nullptr && !publish->isVisible()
 				   && review != nullptr && !review->isVisible() && held.contains(id) && held.at(id).Reason.startsWith(QStringLiteral("Line 6 changed after commit 9b2e41c")),
 			   "a suggestion on a line changed after the filtered commit is held: Convert takes the sending buttons' place and Finish your review holds it");
 		save_render(window, QStringLiteral("held-suggestion"));
@@ -13841,6 +13842,21 @@ namespace {
 				   && start->isVisible() && !formerConvert->isVisible() && single->isEnabled()
 				   && (single->isVisible() != more->isVisible()),
 			   "Convert writes the change as text on the same line, ends the edit, releases the hold and restores the sending actions");
+		// [[BPR-1732]]. In the same edit as its words, the core makes it a file
+		// comment, which the window then says.
+		expect(course.Accepted->Draft.FileSubject && !course.Accepted->Draft.InReview
+				   && std::ranges::any_of(course.Commands, [id](const core::revisioned_review_draft_command& aCommand) {
+						  return aCommand.Command.Id == id && aCommand.ToFileSubject && aCommand.Command.Body.starts_with("Suggested change to line 6:");
+					  })
+				   && window.statusBar()->currentMessage() == QStringLiteral("Your words and the change are now a file comment linking to line 6."),
+			   "Convert makes the draft a file comment in the edit that carries its new words");
+		window.present_filtered_comment(true, qt::filtered_comment_presentation{
+												  .Selection = { .Comparison = course.Diff.Alignment.Digest, .Side = core::diff_side::right, .Line = 5U },
+												  .Target    = core::place_file_subject_comment(std::nullopt, core::git_commit_oid{ core::git_hash_algorithm::sha1, std::array<std::uint8_t, 32>{ 0x9BU, 0x2EU, 0x41U, 0xC0U } }, core::diff_side::right, 5U, std::nullopt),
+												  .Commit    = QStringLiteral("9b2e41c"),
+											  });
+		expect(window.filtered_comment_notice() == std::pair{ QStringLiteral("This is a file comment now. Publish adds it on the file, linking to line 6 of commit 9b2e41c."), false },
+			   "the editor says Publish adds it on the file, linking to the line, and Publish stays enabled");
 		if (more->isVisible()) {
 			more->click();
 			process_events();

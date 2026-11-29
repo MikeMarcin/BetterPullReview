@@ -551,6 +551,9 @@ namespace bpr::app {
 		const auto source = whole_diff_source(path);
 		const auto start  = ReviewDraft && ReviewDraft->Anchor == line ? ReviewDraft->StartLine : std::nullopt;
 		const auto target = source ? core::place_whole_diff_comment(*source, line.Side, line.Line, start) : std::nullopt;
+		if (auto converted = file_subject_presentation(target)) {
+			return converted;
+		}
 		if (!target || target->Placement == core::filtered_comment_placement::head) {
 			return std::nullopt;
 		}
@@ -596,6 +599,33 @@ namespace bpr::app {
 			}
 		}
 		Window->present_accepted_outside_diff(std::move(accepted));
+	}
+
+	/// \brief [[BPR-1732]]. The shown draft at the selected line, when the
+	/// reviewer converted it to a file comment: where the core puts it
+	/// whatever a line comment's placement `aPlaced` is, as Publish decides it.
+	auto github_application::implementation::file_subject_presentation(const std::optional<core::filtered_comment_target>& aPlaced) const
+		-> std::optional<qt::filtered_comment_presentation>
+	{
+		if (!ReviewDraft || !ReviewDraft->FileSubject || !SelectedDiffPublication || !SelectedSemanticSelection
+			|| ReviewDraft->Anchor != SelectedSemanticSelection->PreferredLine
+			|| SelectedSemanticSelection->PreferredLine.Comparison != core::comparison_digest(SelectedDiffPublication->Key)) {
+			return std::nullopt;
+		}
+		const auto& line       = SelectedSemanticSelection->PreferredLine;
+		const auto& key        = SelectedDiffPublication->Key;
+		const auto& comparison = SelectedDiffPublication->Request.Diff.Comparison;
+		const auto  left       = line.Side == core::diff_side::left;
+		// The permalink names the line at the diff's own commit on its side.
+		const auto& commit = key.Filter ? (left ? key.Filter->Left : key.Filter->Right) : left ? comparison.Left.Commit
+																							   : comparison.Right.Commit;
+		const auto  target = core::place_file_subject_comment(aPlaced, commit, line.Side, line.Line, ReviewDraft->StartLine);
+		auto        shown  = QString{ };
+		if (target.Placement == core::filtered_comment_placement::file_comment) {
+			const auto hex = core::canonical_hex(target.Commit);
+			shown          = QString::fromUtf8(hex.view().substr(0U, 7U));
+		}
+		return qt::filtered_comment_presentation{ .Selection = line, .Target = target, .Commit = std::move(shown) };
 	}
 
 	/// \brief [[BPR-1735]]. Holds every comment pending in the review that
@@ -871,6 +901,11 @@ namespace bpr::app {
 					.Target    = target,
 					.Commit    = QString::fromUtf8(hex.view().substr(0U, 7U)),
 				};
+			}
+			// [[BPR-1732]]. A draft converted to a file comment is one here,
+			// even before the diff's lines are read.
+			if (auto converted = file_subject_presentation(placement ? std::optional{ placement->Target } : std::nullopt)) {
+				placement = std::move(converted);
 			}
 		}
 		Window->present_filtered_comment(true, std::move(placement));

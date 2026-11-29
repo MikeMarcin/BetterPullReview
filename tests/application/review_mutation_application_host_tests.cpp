@@ -946,6 +946,40 @@ namespace {
 		auto reply                   = at(12U, 87U);
 		reply.Proposal.ReplyToThread = "PRRT_fixture_2";
 		refused(reply, "a reply from a diff whose right side is not the head is refused");
+
+		// [[BPR-1732]]. Converted to a file comment, the line the head changed,
+		// which would go outdated on C1, and the line unchanged at the head go
+		// as file comments at the head, their permalinks naming C1's lines.
+		const auto converted = [&at](const std::uint32_t aLine, const std::uint64_t aDraft) {
+			auto file                 = at(aLine, aDraft);
+			file.Proposal.FileSubject = true;
+			return file;
+		};
+		expect(host.comment_destination(converted(10U, 88U)).error() == application::review_mutation_failure::unsupported, "a file comment is no review comment");
+		for (const auto line : { 10U, 12U }) {
+			static_cast<void>(host.publish(converted(line, 89U + line)));
+			expect(effects.pending() == 1U, "a converted comment is admitted");
+			effects.run_next();
+			decisions.drain();
+			const auto& file = observed->Submitted.back();
+			expect(file.LiveBinding && file.LiveBinding->Anchor.Commit == head && !file.LiveBinding->Anchor.RemoteLine && file.LiveBinding->Anchor.Semantic.Line == line
+					   && file.Source && file.Source->Placement == core::review_placement::unresolvable_line && file.Source->Endpoint == request.SelectedDiff.RightEndpoint
+					   && file.Source->Comparison.Filter && file.Source->Comparison.Filter->Right == c1 && file.Proposal.FileSubject,
+				   "it is bound at the head for the provider's direct file comment, its line C1's, never moved");
+		}
+		projection.Source->Filtered->Lines.reset();
+		static_cast<void>(host.publish(converted(10U, 95U)));
+		expect(effects.pending() == 1U, "a converted comment needs no read lines: its permalink names the line as written");
+		effects.run_next();
+		decisions.drain();
+		expect(observed->Submitted.back().Source->Placement == core::review_placement::unresolvable_line, "and is the file comment");
+		projection.Source->Filtered->Lines = lines;
+		projection.Source->Filtered->Chain = { head };
+		refused(converted(10U, 96U), "a converted comment on a commit outside the chain is refused");
+		projection.Source->Filtered->Chain = { c1, head };
+		auto convertedRange                = converted(12U, 97U);
+		convertedRange.Proposal.StartLine  = 11U;
+		refused(convertedRange, "a converted range is refused: a file comment links to one line");
 		host.shutdown();
 	}
 
@@ -1109,6 +1143,14 @@ namespace {
 		projection.Source->WholeDiff->BaseToHead.reset();
 		const auto& unread = sent(at(core::diff_side::right, 59U, 69U), "with the lines unread a far line is admitted");
 		expect(unread.Source && unread.Source->Placement == core::review_placement::unknown, "and published natively, as before");
+		// [[BPR-1732]]. Converted to a file comment, a line inside the hunk is
+		// one too, with no native attempt, read lines or not.
+		auto converted                 = at(core::diff_side::right, 12U, 71U);
+		converted.Proposal.FileSubject = true;
+		const auto& file               = sent(converted, "a converted line inside the hunk is admitted");
+		expect(file.Source && file.Source->Placement == core::review_placement::unresolvable_line && !file.Source->CorePlacedOffHunk && file.LiveBinding->Anchor.Commit == head
+				   && !file.LiveBinding->Anchor.RemoteLine && file.LiveBinding->Anchor.Semantic.Line == 12U,
+			   "as the direct file comment at the head");
 		projection.Source->WholeDiff = core::whole_diff_comment_source{ .Head = base, .MergeBase = base, .BaseToHead = lines };
 		refused(at(core::diff_side::right, 59U, 70U), application::review_mutation_failure::stale_head, "a placement for another head is refused");
 		host.shutdown();

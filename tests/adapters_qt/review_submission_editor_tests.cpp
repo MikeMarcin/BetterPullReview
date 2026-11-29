@@ -837,12 +837,12 @@ auto main(int argc, char** argv) -> int
 		QApplication::processEvents();
 		auto* const verdict = held.disposition_button(core::review_disposition::comment);
 		const auto  free    = verdict->isEnabled();
-		held.set_held_comments({ { suggestion.Draft, { .Reason = QStringLiteral("Line 433 changed after commit 9b2e41c. GitHub shows a comment here as outdated, so it cannot apply a suggestion."), .Convert = QStringLiteral("Convert to a comment on 9b2e41c") } } });
+		held.set_held_comments({ { suggestion.Draft, { .Reason = QStringLiteral("Line 433 changed after commit 9b2e41c. GitHub shows a comment here as outdated, so it cannot apply a suggestion."), .Convert = QStringLiteral("Convert to file comment") } } });
 		QApplication::processEvents();
 		const auto reasons  = held.pending_list()->findChildren<QLabel*>(QStringLiteral("wholeReviewPendingHeld"));
 		const auto converts = held.pending_list()->findChildren<QToolButton*>(QStringLiteral("wholeReviewPendingConvert"));
 		expect(reasons.size() == 1 && reasons.front()->text().startsWith(QStringLiteral("Line 433 changed after commit 9b2e41c")) && reasons.front()->isVisible() && converts.size() == 1
-				   && converts.front()->text() == QStringLiteral("Convert to a comment on 9b2e41c") && converts.front()->isVisible(),
+				   && converts.front()->text() == QStringLiteral("Convert to file comment") && converts.front()->isVisible(),
 			   "the held suggestion's row says why and offers Convert; the other comment's row does not");
 		expect(!verdict->isEnabled() && verdict->toolTip() == QStringLiteral("1 suggestion GitHub cannot apply is held. Convert it or delete it first."),
 			   "every verdict waits while a suggestion is held, and says why");

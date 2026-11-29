@@ -1144,6 +1144,10 @@ namespace bpr::application {
 			// a commit of the accepted pull request's first-parent chain. A
 			// refusal is decided here, before anything is written.
 			auto placement = std::optional<core::filtered_comment_target>{ };
+			// [[BPR-1732]]. A draft the reviewer converted to a file comment is
+			// one wherever its line is placed: never a native attempt, so no
+			// off-hunk route either, and the diff's lines are not needed.
+			const auto fileSubject = aRequest.Proposal.FileSubject;
 			if (filteredRoot) {
 				const auto& filtered = source->Filtered;
 				if (!filtered || filtered->Diff != *key.Filter || filtered->Head != Coordinator.designated().ExpectedHead
@@ -1151,7 +1155,7 @@ namespace bpr::application {
 					return std::unexpected(review_mutation_failure::unsupported);
 				}
 				placement = core::place_filtered_comment(*filtered, selected.PreferredLine.Side, selected.PreferredLine.Line, aRequest.Proposal.StartLine);
-				if (placement->Placement == core::filtered_comment_placement::refused) {
+				if (placement->Placement == core::filtered_comment_placement::refused && !fileSubject) {
 					return std::unexpected(review_mutation_failure::unsupported);
 				}
 			}
@@ -1169,7 +1173,7 @@ namespace bpr::application {
 			const auto wholeBase  = !newOnBase || (source->Material.BaseNumberedAsGitHub && publication.LeftPath.has_value() && key.LeftBlob.has_value());
 			auto       offHunk    = false;
 			auto       reviewHeld = false;
-			if (!key.Filter.has_value() && !aRequest.Proposal.ReplyToThread.has_value() && source->WholeDiff && wholeBase) {
+			if (!fileSubject && !key.Filter.has_value() && !aRequest.Proposal.ReplyToThread.has_value() && source->WholeDiff && wholeBase) {
 				if (source->WholeDiff->Head != Coordinator.designated().ExpectedHead) {
 					return std::unexpected(review_mutation_failure::stale_head);
 				}
@@ -1186,6 +1190,20 @@ namespace bpr::application {
 						return std::unexpected(review_mutation_failure::unsupported);
 					}
 					placement = std::move(*whole);
+				}
+			}
+			const auto sideCommit = key.Filter                         ? (selected.PreferredLine.Side == core::diff_side::left ? key.Filter->Left : key.Filter->Right)
+				: selected.PreferredLine.Side == core::diff_side::left ? comparison.Left.Commit
+																	   : comparison.Right.Commit;
+			if (fileSubject) {
+				// On the Whole PR diff a base line's permalink names the merge
+				// base's line, so its document must be the merge base's.
+				if (aRequest.Proposal.ReplyToThread.has_value() || (!key.Filter.has_value() && !wholeBase)) {
+					return std::unexpected(review_mutation_failure::unsupported);
+				}
+				placement = core::place_file_subject_comment(placement, sideCommit, selected.PreferredLine.Side, selected.PreferredLine.Line, aRequest.Proposal.StartLine);
+				if (placement->Placement != core::filtered_comment_placement::file_comment) {
+					return std::unexpected(review_mutation_failure::unsupported);
 				}
 			}
 			// [[BPR-1212]]. GitHub counts a `LEFT` line in the merge base's
@@ -1211,9 +1229,6 @@ namespace bpr::application {
 			// [[BPR-1735]]. On the Whole PR diff that commit is the comparison's
 			// own side: the head, or the merge base on the left.
 			const auto fileComment = placement && placement->Placement == core::filtered_comment_placement::file_comment;
-			const auto sideCommit  = key.Filter                        ? (selected.PreferredLine.Side == core::diff_side::left ? key.Filter->Left : key.Filter->Right)
-				: selected.PreferredLine.Side == core::diff_side::left ? comparison.Left.Commit
-																	   : comparison.Right.Commit;
 			if (fileComment
 				&& (placement->Side != selected.PreferredLine.Side || placement->Line != selected.PreferredLine.Line || placement->Commit != sideCommit
 					|| (newOnBase && !publication.LeftEndpoint.has_value()))) {

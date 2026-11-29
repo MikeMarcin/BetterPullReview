@@ -1808,6 +1808,8 @@ namespace bpr::app {
 
 		[[nodiscard]] auto whole_diff_presentation() -> std::optional<qt::filtered_comment_presentation>;
 
+		[[nodiscard]] auto file_subject_presentation(const std::optional<core::filtered_comment_target>& aPlaced) const -> std::optional<qt::filtered_comment_presentation>;
+
 		void present_review_comment_holds();
 
 		void request_filtered_comment_lines();

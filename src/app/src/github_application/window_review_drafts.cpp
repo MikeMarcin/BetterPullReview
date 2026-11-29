@@ -747,6 +747,7 @@ namespace bpr::app {
 		proposal.Anchor      = ReviewDraft->Anchor;
 		proposal.Body        = editor->body_text();
 		proposal.StartLine   = ReviewDraft->StartLine;
+		proposal.FileSubject = ReviewDraft->FileSubject;
 		auto request         = application::review_mutation_publication_request{ };
 		request.Proposal     = std::move(proposal);
 		request.Selection    = *SelectedSemanticSelection;
@@ -755,7 +756,9 @@ namespace bpr::app {
 		// refuses a filtered line GitHub cannot take as one, and this says why.
 		if (const auto& filtered = Window->filtered_comment_placement();
 			filtered && filtered->Selection == request.Selection.PreferredLine && filtered->Target.Placement == core::filtered_comment_placement::file_comment) {
-			editor->present_publication_refusal(QStringLiteral("GitHub can't attach a comment to this line, so it goes on the file and is published on its own, not in a review. Use Publish."));
+			// [[BPR-1732]]. Or the reviewer converted it to a file comment.
+			editor->present_publication_refusal(ReviewDraft->FileSubject ? QStringLiteral("This is a file comment now, so it is published on its own, not in a review. Use Publish.")
+																		 : QStringLiteral("GitHub can't attach a comment to this line, so it goes on the file and is published on its own, not in a review. Use Publish."));
 			return false;
 		}
 		const auto destination = ReviewMutationHost->comment_destination(request);
@@ -795,15 +798,16 @@ namespace bpr::app {
 		auto       place   = core::review_draft_place{ .Path = shown_right_path(), .ReviewHead = std::nullopt };
 		const auto written = std::ranges::any_of(aBody, [](const char aValue) { return aValue != ' ' && aValue != '\t' && aValue != '\r' && aValue != '\n' && aValue != '\v' && aValue != '\f'; });
 		if (written && !ReviewDraft->ReplyToThread && SelectedSemanticSelection && SelectedSemanticSelection->PreferredLine == ReviewDraft->Anchor && ReviewMutationHost != nullptr) {
-			auto request               = application::review_mutation_publication_request{ };
-			request.Proposal.Draft     = ReviewDraft->Id;
-			request.Proposal.Anchor    = ReviewDraft->Anchor;
-			request.Proposal.Body      = aBody;
-			request.Proposal.StartLine = ReviewDraft->StartLine;
-			request.Selection          = *SelectedSemanticSelection;
-			request.SelectedDiff       = *SelectedDiffPublication;
-			const auto& filtered       = Window->filtered_comment_placement();
-			const auto  fileComment    = filtered && filtered->Selection == request.Selection.PreferredLine && filtered->Target.Placement == core::filtered_comment_placement::file_comment;
+			auto request                 = application::review_mutation_publication_request{ };
+			request.Proposal.Draft       = ReviewDraft->Id;
+			request.Proposal.Anchor      = ReviewDraft->Anchor;
+			request.Proposal.Body        = aBody;
+			request.Proposal.StartLine   = ReviewDraft->StartLine;
+			request.Proposal.FileSubject = ReviewDraft->FileSubject;
+			request.Selection            = *SelectedSemanticSelection;
+			request.SelectedDiff         = *SelectedDiffPublication;
+			const auto& filtered         = Window->filtered_comment_placement();
+			const auto  fileComment      = filtered && filtered->Selection == request.Selection.PreferredLine && filtered->Target.Placement == core::filtered_comment_placement::file_comment;
 			if (const auto destination = fileComment ? std::nullopt : std::optional{ ReviewMutationHost->comment_destination(request) };
 				destination && *destination && !(*destination)->RemoteLine && (*destination)->Commit == SharedDrafts->authority().Target.ExpectedHead) {
 				place.Path       = (*destination)->Path;
@@ -1047,11 +1051,16 @@ namespace bpr::app {
 			return;
 		}
 		present_saved_drafts();
-		ReviewDraft         = aAccepted.Draft;
-		ReviewDraftRevision = aAccepted.Revision;
+		const auto wasFileSubject = ReviewDraft && ReviewDraft->FileSubject;
+		ReviewDraft               = aAccepted.Draft;
+		ReviewDraftRevision       = aAccepted.Revision;
 		if (Window && Window->review_editor()) {
 			Window->review_editor()->present(aAccepted);
 			Window->review_editor()->allow_publication_retry(PrivateReview && !PendingReviewMutation && aAccepted.Draft.State == core::review_draft_state::publishing && !core::held_by_review(aAccepted.Draft));
+		}
+		// [[BPR-1732]]. Converted to a file comment: the editor says where it goes now.
+		if (aAccepted.Draft.FileSubject != wasFileSubject) {
+			present_filtered_comment();
 		}
 		refresh_agent_private_context_choices();
 		publish_preflight_selection();
