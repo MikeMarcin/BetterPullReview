@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2044"
 title: "Treat an update control folder the user owns but cannot write as a read-only install"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0035"]
 metadata: {"reservation":"docs/issues/_reservations/BPR-2043--BPR-2044--459846f19aa3.json","origin":"live-freeze diagnosis, 2026-11-10, attended session 243efdc0c300f68944464fc350c097ed; evidence in docs/verification/RFC-BPR-0099.md and the v0-5-0-prerelease-targets-v1 handoff (Live-freeze correction)"}
 depends_on: []
