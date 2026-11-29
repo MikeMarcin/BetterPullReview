@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2317"
 title: "One long text block's layout holds the GUI thread past the input target while a large review loads"
-status: "Backlog"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P2"
