@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1713"
 title: "A line chosen while a kept tab revalidates after a reread stays chosen"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0089"]
 depends_on: ["BPR-1707"]
 priority: "P3"
