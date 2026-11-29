@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2178"
 title: "Claude runs and Check work through the sandbox wrapper"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0104"]
 depends_on: []
 priority: "P1"
