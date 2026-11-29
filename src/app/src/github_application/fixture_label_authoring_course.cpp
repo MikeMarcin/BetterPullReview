@@ -1175,8 +1175,8 @@ namespace bpr::app {
 				return result::pending;
 			}
 			// The range's publication refreshes the conversations first, and the
-			// kept tab revalidates; a line chosen before that lands is replaced
-			// by the tab's remembered one ([[BPR-1713]]).
+			// kept tab revalidates. The course drags once both settle; a line
+			// chosen during the revalidation is kept ([[BPR-1713]]).
 			if (!window->github_refresh_action()->isEnabled() || window->github_status_text() != "Pull request ready."
 				|| implementation->WorkbenchHost->outstanding_requests() != 0U || implementation->RereadOwed || implementation->RereadQueued
 				|| implementation->WindowRead->state().PendingPullRequest.has_value() || implementation->TabAdvanceQueued || implementation->TabLoad.has_value()

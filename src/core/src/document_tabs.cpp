@@ -466,6 +466,32 @@ namespace bpr::core {
 		return { .Changed = true, .Load = std::nullopt, .Reason = none };
 	}
 
+	auto observe_reading_position_for_load(
+		document_tabs_state&                     aState,
+		const request_id                         aRequest,
+		const std::optional<semantic_selection>& aSelection) -> document_tabs_output
+	{
+		if (!aState.Pending || aState.Pending->Request != aRequest) {
+			return refused(stale_view);
+		}
+		const auto index = index_of(aState, aState.Pending->Tab);
+		if (!index) {
+			return refused(stale_view);
+		}
+		auto& tab = aState.Tabs[*index];
+		if (tab.View.Selection == aSelection && aState.Pending->View.Selection == aSelection) {
+			return { };
+		}
+		auto view      = aState.Pending->View;
+		view.Selection = aSelection;
+		if (!valid(view)) {
+			return refused(invalid_position);
+		}
+		tab.View             = view;
+		aState.Pending->View = std::move(view);
+		return { .Changed = true, .Load = std::nullopt, .Reason = none };
+	}
+
 	auto complete_view_with_reading_position(
 		document_tabs_state& aState, const request_id aRequest,
 		const std::optional<semantic_selection>& aSelection) -> document_tabs_output

@@ -182,6 +182,10 @@ namespace bpr::core {
 		explicit window_reading_restoration(window_review_position aPosition);
 		[[nodiscard]] auto advance(const epoch_state& aEpoch, const window_reading_observation& aObservation) -> window_reading_restore_action;
 		[[nodiscard]] auto position() const noexcept -> const window_review_position& { return Position; }
+		/// \brief [[BPR-1713]]. The reviewer chose this reading on the exact
+		/// view being restored. It replaces the one the restoration began
+		/// with, at the stage reached, so the restoration presents it.
+		void adopt_selection(std::optional<semantic_selection> aSelection) noexcept { Position.Selection = std::move(aSelection); }
 
 	private:
 		window_review_position        Position;

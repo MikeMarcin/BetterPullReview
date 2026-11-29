@@ -417,6 +417,7 @@ namespace bpr::app {
 					finish_tab_load(core::document_tab_view_outcome::ready, true);
 				}
 			}
+			adopt_reading_during_revalidation();
 			retain_reading_position();
 			observe_tab_reading();
 			schedule_tab_presentation();

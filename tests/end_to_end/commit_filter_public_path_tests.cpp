@@ -849,6 +849,23 @@ namespace {
 		return evidence.NativePosts + evidence.FilePosts;
 	}
 
+	/// [[BPR-1713]]. A line the reviewer selects while the kept tab
+	/// revalidates after the reread.
+	struct line_during_revalidation
+	{
+		core::diff_side Side = core::diff_side::right;
+		std::uint32_t   Line = 0U;
+	};
+
+	[[nodiscard]] auto selected_line(const qt::workbench_window& aWindow) -> std::optional<std::pair<core::diff_side, std::uint32_t>>
+	{
+		const auto& selection = aWindow.comparison_surface()->selection();
+		if (!selection) {
+			return std::nullopt;
+		}
+		return std::pair{ selection->PreferredLine.Side, selection->PreferredLine.Line };
+	}
+
 	void publish_and_wait(course& aRun, qt::review_draft_editor& aEditor, const std::size_t aPosts)
 	{
 		const auto before = access::window_read_progress(*aRun.Application).Snapshot;
@@ -885,9 +902,9 @@ namespace {
 		// it current. Before, the reread left no selected file while the diff
 		// stayed on screen, and a filtered diff's placement waited on the
 		// previous request until another file was chosen and this one again.
-		// The window's own revalidation of the kept tab settles first: a line
-		// chosen during it is replaced by the tab's remembered line
-		// ([[BPR-1713]]).
+		// The window's own revalidation of the kept tab settles first; a line
+		// chosen during it stays chosen ([[BPR-1713]],
+		// publish_and_select_during_revalidation).
 		const auto chosen = core::file_identity_of("src/notes.txt");
 		wait_for([&] {
 			const auto identity = access::epoch_refresh_identity(*aRun.Application);
@@ -896,6 +913,52 @@ namespace {
 				&& current == std::optional{ chosen } && shown(window, "src/notes.txt") && !access::diff_work_evidence(*aRun.Application).TabPresentationPending;
 		},
 				 "after the reread the file the reviewer chose is still chosen");
+	}
+
+	/// [[BPR-1713]]. As publish_and_wait, with the reviewer selecting a line
+	/// while the kept tab revalidates after the reread: once the revalidation
+	/// lands that line is still selected, and a draft is offered on it. With
+	/// no line given the tab's remembered line is restored (AC2).
+	void publish_and_select_during_revalidation(course& aRun, qt::review_draft_editor& aEditor, const std::size_t aPosts, const std::optional<line_during_revalidation> aDuring)
+	{
+		auto&      window     = aRun.Application->window();
+		const auto before     = access::window_read_progress(*aRun.Application).Snapshot;
+		const auto remembered = selected_line(window);
+		expect(remembered.has_value(), "a line is selected before the publication");
+		expect(aEditor.publish_action()->isEnabled(), "Publish is offered");
+		aEditor.publish_action()->trigger();
+		const auto chosen      = core::file_identity_of("src/notes.txt");
+		auto       revalidated = false;
+		auto       selected    = false;
+		const auto settled     = [&] {
+			const auto progress = access::window_read_progress(*aRun.Application);
+			const auto evidence = access::diff_work_evidence(*aRun.Application);
+			if (progress.Snapshot != before && evidence.KeptTabRevalidating && shown(window, "src/notes.txt")) {
+				revalidated = true;
+				if (aDuring && !selected) {
+					expect(window.comparison_surface()->select_conversation_line(aDuring->Side, aDuring->Line), "a line can be selected while the kept tab revalidates");
+					selected = true;
+				}
+			}
+			const auto identity = access::epoch_refresh_identity(*aRun.Application);
+			const auto current  = window.files_drawer()->contents()->file_at(window.files_drawer()->contents_view()->currentIndex());
+			return posts(aRun) == aPosts && progress.Snapshot != before && !progress.Reading && revalidated
+				&& identity.SelectedFile == std::optional{ chosen } && identity.PublishedFile == std::optional{ chosen } && identity.PublicationDisplayed
+				&& current == std::optional{ chosen } && shown(window, "src/notes.txt") && !evidence.TabPresentationPending;
+		};
+		wait_for(settled, "the publication's reread revalidates the kept tab and lands");
+		if (aDuring) {
+			expect(selected_line(window) == std::optional{ std::pair{ aDuring->Side, aDuring->Line } },
+				   "the line selected while the kept tab revalidated is the line selected once it lands (BPR-1713 AC1)");
+			auto* const editor = window.review_editor();
+			wait_for([&] {
+				const auto& draft = editor->shown_draft();
+				return draft && draft->Anchor.Line == aDuring->Line && draft->Anchor.Side == aDuring->Side && draft->State == core::review_draft_state::drafting;
+			},
+					 "a draft is offered on the line selected during the revalidation");
+		} else {
+			expect(selected_line(window) == remembered, "with nothing selected meanwhile the kept tab's remembered line is restored (BPR-1713 AC2)");
+		}
 	}
 
 	/// [[BPR-1707]] AC1. Choosing another file and then the chosen one again
@@ -938,7 +1001,9 @@ namespace {
 		auto& editor = write_on(window, core::diff_side::right, 14U, "M4 course: unchanged at the head.");
 		expect(editor.target_notice_text() == QStringLiteral("Goes on the head at line 17, where this line is now.") && !editor.target_notice_blocks(),
 			   "before Publish the editor says the comment goes on the head's line 17");
-		publish_and_wait(run, editor, 1U);
+		// [[BPR-1713]] AC2: with nothing selected during the reread's
+		// revalidation of the kept tab, its remembered line is restored.
+		publish_and_select_during_revalidation(run, editor, 1U, std::nullopt);
 		const auto atHead = access::review_mutation_evidence(*run.Application);
 		std::cout << "commit-filter-comment:head commit=" << atHead.LastCommit << " line=" << (atHead.LastLine ? *atHead.LastLine : 0U) << " side=" << atHead.LastSide << '\n';
 		expect(atHead.LastCommit == comment_c3 && atHead.LastLine == std::optional<std::uint32_t>{ 17U } && atHead.LastSide == "RIGHT" && atHead.EarlierCommitPosts == 0U,
@@ -953,7 +1018,9 @@ namespace {
 					   == QStringLiteral("GitHub shows no change near this line at the head, so GitHub can't attach a comment to it. Publish adds a comment on the file instead, linking to line 10 of commit 4613350.")
 				   && !outside.target_notice_blocks(),
 			   "before Publish the editor says the line goes as a file comment linking to C1's line 10");
-		publish_and_wait(run, outside, 2U);
+		// [[BPR-1713]] AC1 under the filter: right line 5, selected while the
+		// kept tab revalidates, is still selected once the revalidation lands.
+		publish_and_select_during_revalidation(run, outside, 2U, line_during_revalidation{ .Side = core::diff_side::right, .Line = 4U });
 		const auto fileOnC1 = access::review_mutation_evidence(*run.Application);
 		const auto link     = [](const std::string_view aCommit, const unsigned aLine) {
 			return "https://github.com/bpr-fixtures/commit-filter-comment/blob/" + std::string{ aCommit } + "/src/notes.txt#L" + std::to_string(aLine) + "\n\n";
@@ -1020,7 +1087,8 @@ namespace {
 		// the chosen file there too, and choosing it again shows it.
 		auto& wholeDraft = write_on(window, core::diff_side::right, 14U, "BPR-1707 course: on Whole PR.");
 		expect(wholeDraft.target_notice_text().isEmpty(), "Whole PR's own diff needs no placement notice");
-		publish_and_wait(run, wholeDraft, 6U);
+		// [[BPR-1713]] AC1 on Whole PR.
+		publish_and_select_during_revalidation(run, wholeDraft, 6U, line_during_revalidation{ .Side = core::diff_side::right, .Line = 4U });
 		choose_again(window);
 
 		// [[BPR-1707]] AC2. A commit-filter gesture made while a refresh of the

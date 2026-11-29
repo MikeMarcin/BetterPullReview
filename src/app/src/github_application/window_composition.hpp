@@ -312,6 +312,8 @@ namespace bpr::app {
 		/// diff, so Review owes the active tab's view once its files return.
 		bool RefreshKeptTabView      = false;
 		bool RevalidatingKeptTabView = false;
+		/// [[BPR-1713]]. The reviewer chose a line while the kept tab revalidated.
+		bool ReadingChosenDuringRevalidation = false;
 		/// \brief [[BPR-2324]]. The tabs the pull request just opened
 		/// remembered, held until its files are known and they come back.
 		/// While held, the empty set the window starts with is not saved over
@@ -364,6 +366,7 @@ namespace bpr::app {
 		void               drive_tab();
 		void               observe_tab_changes();
 		auto               represent_refreshed_tab() -> bool;
+		void               adopt_reading_during_revalidation();
 		auto               reopen_remembered_tabs() -> bool;
 		void               observe_tab_reading();
 		void               retain_tabs(const core::window_review_tabs& aTabs);

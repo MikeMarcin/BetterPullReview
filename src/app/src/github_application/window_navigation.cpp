@@ -751,6 +751,7 @@ namespace bpr::app {
 		const auto request = std::exchange(TabLoad, std::nullopt);
 		TabDriver.reset();
 		RevalidatingKeptTabView = false;
+		const auto chosen       = std::exchange(ReadingChosenDuringRevalidation, false);
 		if (!request || TabHost == nullptr) {
 			return;
 		}
@@ -776,6 +777,13 @@ namespace bpr::app {
 			if (SelectedDiffPublication && ReviewLedgerHost) {
 				mark_presented_file_seen(*SelectedDiffPublication, ReviewLedgerHost->retained());
 			}
+			// [[BPR-1713]]. A line chosen while the kept tab revalidated drew
+			// no draft: the refreshed diff was not yet the selected file's
+			// current one. It is now, so the line takes its draft.
+			if (chosen && !PendingReviewMutation && !PrivateDraftCommandPending && !PrivateDraftSelectionPending && !ReviewDraft
+				&& SelectedSemanticSelection && Window->comparison_surface()->selection() == SelectedSemanticSelection) {
+				present_review_draft(*SelectedSemanticSelection);
+			}
 		}
 		continue_review_navigation();
 	}
@@ -786,7 +794,8 @@ namespace bpr::app {
 	{
 		TabDriver.reset();
 		TabLoad.reset();
-		RevalidatingKeptTabView = false;
+		RevalidatingKeptTabView         = false;
+		ReadingChosenDuringRevalidation = false;
 	}
 
 	void github_application::implementation::schedule_tab_presentation()
@@ -983,6 +992,35 @@ namespace bpr::app {
 		RevalidatingKeptTabView = true;
 		TabHost->refresh();
 		return true;
+	}
+
+	/// \brief [[BPR-1713]]. A line the reviewer chose while the kept tab
+	/// revalidates after a reread is the tab's reading once the revalidation
+	/// lands.
+	///
+	/// \details The revalidation is a fresh load of the same view, so the
+	/// core no longer has the earlier load presented and refuses a reading
+	/// reported against it, and the load would restore the line the tab
+	/// remembered when it began. While the kept diff is the load's own file
+	/// and pair, the core adopts the reviewer's line for that load, and the
+	/// load presents it.
+	void github_application::implementation::adopt_reading_during_revalidation()
+	{
+		if (Closing || TabHost == nullptr || !RevalidatingKeptTabView || !TabLoad || !TabDriver || !SelectedDiffPublication) {
+			return;
+		}
+		const auto* surface = Window->comparison_surface();
+		if (SelectedDiffPublication->Request.File.File != TabLoad->View.File
+			|| SelectedDiffPublication->Request.Diff.Comparison != TabLoad->View.Comparison
+			|| !surface->current_result() || !surface->current_context() || surface->current_context()->Key != SelectedDiffPublication->Key) {
+			return;
+		}
+		const auto selection = surface->selection();
+		if (TabHost->observe_reading_position_for_load_on_lane(TabLoad->Request, selection)) {
+			TabLoad->View.Selection         = selection;
+			ReadingChosenDuringRevalidation = true;
+			TabDriver->adopt_selection(selection);
+		}
 	}
 
 	// The reading position of the view on screen, for the load that

@@ -268,6 +268,20 @@ namespace bpr::core {
 		request_id                               aRequest,
 		const std::optional<semantic_selection>& aSelection) -> document_tabs_output;
 
+	/// \brief [[BPR-1713]]. Adopts a reading the reviewer chose, before the
+	/// load in force completes, on the exact view that load asks for.
+	///
+	/// \details The host reports it only while the view on screen is the
+	/// pending load's own file and pair, as when a kept tab revalidates after
+	/// a reread. The reviewer's line is the later reading, so it becomes both
+	/// the tab's and the load's: the load presents it rather than the line the
+	/// tab remembered when the load began. Any other request is `stale_view`
+	/// and changes nothing.
+	[[nodiscard]] auto observe_reading_position_for_load(
+		document_tabs_state&                     aState,
+		request_id                               aRequest,
+		const std::optional<semantic_selection>& aSelection) -> document_tabs_output;
+
 	/// \brief Completes the current load with its already-chosen reading atomically.
 	/// \details Neither transition is adopted if the request or reading is refused.
 	[[nodiscard]] auto complete_view_with_reading_position(

@@ -2049,7 +2049,10 @@ namespace bpr::app::detail {
 		bool          Pending                      = false;
 		bool          NavigationReady              = false;
 		bool          TabPresentationPending       = false;
-		bool          Quiescent                    = false;
+		/// [[BPR-1713]]. The window is revalidating the kept tab after a
+		/// reread: its load is in force while the kept diff stays on screen.
+		bool KeptTabRevalidating = false;
+		bool Quiescent           = false;
 		/// [[BPR-1327]]. The part of the cache above held by comparisons
 		/// prepared ahead of the reviewer, the preparation still queued or
 		/// running in the diff host and in the window, and what preparation

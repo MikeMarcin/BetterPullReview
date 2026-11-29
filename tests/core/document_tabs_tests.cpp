@@ -633,6 +633,43 @@ namespace {
 		expect(refreshed.Load && refreshed.Load->View.Selection == line(1, 1), "a following refresh inherits the chosen reading");
 	}
 
+	/// [[BPR-1713]]. A reread revalidates the kept tab under a fresh load. A
+	/// line the reviewer chooses on the kept diff before it lands is the
+	/// load's and the tab's reading; with no such line the tab's remembered
+	/// line is the one the load presents.
+	void test_a_reading_chosen_while_the_tab_revalidates_is_the_loads()
+	{
+		auto state = document_tabs_state{ };
+		static_cast<void>(transition(state, set_window_comparison_intent{ pair(1, 2) }));
+		const auto opened = transition(state, open_in_active_tab_intent{ file(1) });
+		present(state, opened);
+		static_cast<void>(observe_reading_position(state, opened.Load->Request, line(1, 10)));
+		const auto kept = reload_active(state);
+		expect(kept.Load && kept.Load->View.Selection == line(1, 10) && !state.Presented, "the revalidation loads the remembered line, and no load is presented");
+		expect(observe_reading_position(state, opened.Load->Request, line(1, 5)).Reason == document_tab_reason::stale_view && active(state).View.Selection == line(1, 10),
+			   "a reading reported against the earlier load is refused");
+		const auto before = state;
+		expect(observe_reading_position_for_load(state, opened.Load->Request, line(1, 5)).Reason == document_tab_reason::stale_view && state == before,
+			   "a reading for a load that is no longer in force changes nothing");
+		auto invalid                     = line(1, 5);
+		invalid.PreferredLine.Comparison = { };
+		expect(observe_reading_position_for_load(state, kept.Load->Request, invalid).Reason == document_tab_reason::invalid_position && state == before,
+			   "an invalid reading changes nothing");
+		const auto chosen = observe_reading_position_for_load(state, kept.Load->Request, line(1, 5));
+		expect(chosen.Changed && !chosen.Load && chosen.Reason == document_tab_reason::none && state.Pending && state.Pending->Request == kept.Load->Request
+				   && state.Pending->View.Selection == line(1, 5) && active(state).View.Selection == line(1, 5) && active(state).View.File == file(1)
+				   && active(state).View.Comparison == pair(1, 2),
+			   "the reviewer's line is the load's and the tab's, on the same file and pair, and nothing loads again");
+		expect(observe_reading_position_for_load(state, kept.Load->Request, line(1, 5)) == document_tabs_output{ }, "the same line again changes nothing");
+		expect(complete_view(state, kept.Load->Request, document_tab_view_outcome::ready).Changed && state.Presented && state.Presented->View.Selection == line(1, 5)
+				   && active(state).View.Selection == line(1, 5),
+			   "the revalidation lands with the reviewer's line");
+		const auto again = reload_active(state);
+		expect(again.Load && again.Load->View.Selection == line(1, 5), "with nothing chosen meanwhile the next revalidation presents the tab's line");
+		expect(complete_view(state, again.Load->Request, document_tab_view_outcome::ready).Changed && active(state).View.Selection == line(1, 5),
+			   "and lands with it");
+	}
+
 } // namespace
 
 /// RFC-BPR-0128 ([[BPR-2166]]). A report opens as a tab in the strip, after
@@ -705,6 +742,7 @@ void test_the_later_of_a_file_choice_and_a_report_keeps_the_front()
 auto main() -> int
 {
 	test_completion_and_reading_are_one_transition();
+	test_a_reading_chosen_while_the_tab_revalidates_is_the_loads();
 	test_nothing_opens_before_the_window_has_a_comparison();
 	test_clicking_a_file_reuses_the_active_tab();
 	test_open_in_new_tab_is_a_background_tab_on_the_window_comparison();

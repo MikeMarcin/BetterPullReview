@@ -96,6 +96,34 @@ namespace {
 		epoch.Catalog->Incarnation = identity<epoch_catalog_incarnation_id>(8);
 		expect(wrongCatalog.advance(epoch, { }) == unavailable, "recreated catalog does not reuse epoch ordinal");
 	}
+	/// [[BPR-1713]]. The reviewer's reading on the view being restored
+	/// replaces the one it began with, at the stage reached.
+	void test_reading_course_adopts_the_reviewers_selection()
+	{
+		using enum window_reading_restore_action;
+		auto       remembered = position();
+		const auto digest     = identity<file_comparison_digest>(4);
+		remembered.Selection  = semantic_selection{ .Comparison = digest, .Kind = semantic_selection_kind::line, .PreferredLine = { .Comparison = digest, .Side = diff_side::right, .Line = 9U }, .Segment = std::nullopt, .Group = std::nullopt };
+		expect(valid(remembered), "fixture: a remembered line is a valid position");
+		auto epoch               = epoch_state{ };
+		epoch.Authority          = pull_request_authority{ };
+		epoch.Authority->Scope   = remembered.Comparison.Left.Identity.Authority;
+		epoch.Catalog            = epoch_catalog_identity{ remembered.Comparison.Left.Identity.Incarnation, epoch_catalog_revision{ 1 } };
+		epoch.Status             = epoch_status::ready;
+		epoch.AcceptedComparison = remembered.Comparison;
+		window_reading_restoration course{ remembered };
+		expect(course.advance(epoch, { }) == select_comparison && course.advance(epoch, { .FilesReady = true, .FileAvailable = true }) == select_file,
+			   "the restoration reaches its location stage");
+		course.adopt_selection(std::nullopt);
+		expect(!course.position().Selection && course.position().File == remembered.File && course.position().Comparison == remembered.Comparison,
+			   "the reviewer's reading replaces the remembered line on the same file and pair");
+		expect(course.advance(epoch, { .DiffReady = true }) == complete, "it continues from the stage reached and restores no remembered line");
+		window_reading_restoration kept{ remembered };
+		static_cast<void>(kept.advance(epoch, { }));
+		static_cast<void>(kept.advance(epoch, { .FilesReady = true, .FileAvailable = true }));
+		expect(kept.position() == remembered && kept.advance(epoch, { .DiffReady = true }) == unavailable,
+			   "with nothing adopted the remembered line is still the one restored, and needs its semantic index");
+	}
 	void test_exact_comparison_cancellation()
 	{
 		auto epoch               = epoch_state{ };
@@ -351,6 +379,7 @@ int main()
 	test_user_authority_and_persistence_scope();
 	test_reading_identity_and_replacement();
 	test_reading_course_refuses_substitution();
+	test_reading_course_adopts_the_reviewers_selection();
 	test_exact_comparison_cancellation();
 	test_document_tabs_follow_the_reading();
 	std::cout << "window-review-restoration-tests:pass\n";

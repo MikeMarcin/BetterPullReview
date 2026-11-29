@@ -201,6 +201,17 @@ namespace bpr::application {
 		}
 	}
 
+	auto document_tab_host::observe_reading_position_for_load_on_lane(const core::request_id aRequest, const std::optional<core::semantic_selection>& aSelection) -> bool
+	{
+		auto& host = *Implementation;
+		if (host.Closed) {
+			return false;
+		}
+		const auto output = core::observe_reading_position_for_load(host.State, aRequest, aSelection);
+		host.perform(output);
+		return output.Reason == core::document_tab_reason::none;
+	}
+
 	void document_tab_host::complete_with_reading_position_on_lane(const core::request_id aRequest, const std::optional<core::semantic_selection>& aSelection)
 	{
 		auto& host = *Implementation;
