@@ -501,6 +501,9 @@ namespace bpr::app {
 				present_filtered_comment();
 				present_review_comment_holds();
 				observe_head_moves();
+#if defined(BPR_BUILD_TESTING)
+				trace_tour_material("publication (kept): " + aPublication.Request.File.PresentationPath + " at " + std::string{ core::canonical_hex(aPublication.Request.Diff.Comparison.Right.Commit).view() }.substr(0U, 8U));
+#endif
 				check_tour_material();
 #if defined(BPR_BUILD_TESTING)
 				++SelectedDiffPublications;
@@ -534,6 +537,9 @@ namespace bpr::app {
 		// asked nothing and nothing asked again: the stops stayed "not
 		// compared yet" (application_review_tour_publication_push under
 		// suite load). It is asked again here.
+#if defined(BPR_BUILD_TESTING)
+		trace_tour_material("publication: " + aPublication.Request.File.PresentationPath + " at " + std::string{ core::canonical_hex(aPublication.Request.Diff.Comparison.Right.Commit).view() }.substr(0U, 8U));
+#endif
 		check_tour_material();
 		request_diff(
 			aPublication.Key,

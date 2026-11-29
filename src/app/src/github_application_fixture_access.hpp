@@ -2304,6 +2304,10 @@ namespace bpr::app::detail {
 		/// \brief Observes the exact host, tab and displayed-publication identities.
 		[[nodiscard]] static auto epoch_refresh_identity(
 			const github_application& aApplication, std::optional<core::bpr_window_context> aContext = std::nullopt) -> epoch_refresh_identity_evidence;
+		/// \brief [[BPR-2343]]. The window's tour-material checks and the
+		/// selected-diff publications between them, oldest first.
+		[[nodiscard]] static auto tour_material_trace(
+			const github_application& aApplication) -> std::vector<std::string>;
 		/// \brief [[BPR-1573]]. The review the window's composition holds.
 		[[nodiscard]] static auto close_review(
 			const github_application& aApplication) -> close_review_evidence;

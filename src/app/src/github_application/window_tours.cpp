@@ -31,6 +31,7 @@
 #include <chrono>
 #include <iterator>
 #include <mutex>
+#include <string>
 #include <string_view>
 #include <variant>
 #include <vector>
@@ -3191,19 +3192,49 @@ namespace bpr::app {
 		(*side)(core::diff_side::left);
 	}
 
+#if defined(BPR_BUILD_TESTING)
+	void github_application::implementation::trace_tour_material(std::string aLine)
+	{
+		// The same line again (one file's materials, one check after
+		// another) is counted on the line it repeats.
+		if (!TourMaterialTrace.empty() && TourMaterialTrace.back().first == aLine) {
+			++TourMaterialTrace.back().second;
+			return;
+		}
+		TourMaterialTrace.emplace_back(std::move(aLine), 1U);
+		if (TourMaterialTrace.size() > 256U) {
+			TourMaterialTrace.pop_front();
+		}
+	}
+#endif
+
 	void github_application::implementation::check_tour_material()
 	{
+#if defined(BPR_BUILD_TESTING)
+		const auto hex = [](const core::git_commit_oid& aCommit) { return std::string{ core::canonical_hex(aCommit).view() }.substr(0U, 8U); };
+#endif
 		const auto draft = TourHost ? TourHost->presentation().Draft : nullptr;
 		if (Closing || !draft || draft->ReadOnly || TourMaterialReading || !EpochHost || !LastAcceptedHandoff || !WindowRead->accepted_snapshot() || !TourRepairRequests.empty()) {
+#if defined(BPR_BUILD_TESTING)
+			if (draft && !draft->ReadOnly) {
+				trace_tour_material(std::string{ "check: not now" } + (TourMaterialReading ? " reading" : "") + (TourRepairRequests.empty() ? "" : " repairing") + (EpochHost && LastAcceptedHandoff && WindowRead->accepted_snapshot() ? "" : " unaccepted"));
+			}
+#endif
 			return;
 		}
 		const auto head = core::tour_current_head(*draft);
 		if (TourHead != head) {
+#if defined(BPR_BUILD_TESTING)
+			trace_tour_material("check: tour head " + hex(head) + " is not the window's " + hex(TourHead));
+#endif
 			return;
 		}
 		const auto authority = workbench_authority(*LastAcceptedHandoff);
 		const auto current   = EpochHost->context(authority);
 		if (!current || current->Comparison.Right.Commit != head) {
+#if defined(BPR_BUILD_TESTING)
+			trace_tour_material("check: head " + hex(head) + " epoch " + (current ? hex(current->Comparison.Right.Commit) : std::string{ "none" }));
+#endif
 			return;
 		}
 		auto requests = std::vector<application::workbench_selected_diff_request>{ };
@@ -3221,14 +3252,23 @@ namespace bpr::app {
 				// again on a later presentation, a bounded number of times.
 				auto key = application::tour_material_key{ range.Commit, head, range.Path };
 				if (!TourMaterial.may_ask(key)) {
+#if defined(BPR_BUILD_TESTING)
+					trace_tour_material("check: " + range.Path + " " + hex(range.Commit) + ".." + hex(head) + " not asked (asking, or attempts spent)");
+#endif
 					continue;
 				}
 				const auto binding = core::agent_revision_binding{ .Host = authority.Host, .Repository = authority.Repository, .PullRequest = authority.PullRequest, .BaseOid = range.Commit, .HeadOid = head, .LeftEpoch = current->Comparison.Left.Identity.Epoch, .RightEpoch = current->Comparison.Right.Identity.Epoch };
 				const auto context = EpochHost->realignment_context(authority, binding);
 				if (!context) {
+#if defined(BPR_BUILD_TESTING)
+					trace_tour_material("check: " + range.Path + " " + hex(range.Commit) + ".." + hex(head) + " not readable yet");
+#endif
 					// Not readable yet: nothing was asked, so it is asked again.
 					continue;
 				}
+#if defined(BPR_BUILD_TESTING)
+				trace_tour_material("check: " + range.Path + " " + hex(range.Commit) + ".." + hex(head) + " asked");
+#endif
 				TourMaterial.asked(std::move(key));
 				application::workbench_selected_diff_request request;
 				request.Context               = { core::request_id{ requests.size() + 1U }, authority.ApplicationSession, core::request_generation{ draft->Revision } };
@@ -3269,6 +3309,9 @@ namespace bpr::app {
 		const auto context = EpochHost->realignment_context(request.WorkbenchAuthority,
 															{ .Host = request.WorkbenchAuthority.Host, .Repository = request.WorkbenchAuthority.Repository, .PullRequest = request.WorkbenchAuthority.PullRequest, .BaseOid = request.Diff.Comparison.Left.Commit, .HeadOid = request.Diff.Comparison.Right.Commit, .LeftEpoch = request.Diff.Comparison.Left.Identity.Epoch, .RightEpoch = request.Diff.Comparison.Right.Identity.Epoch });
 		if (!context) {
+#if defined(BPR_BUILD_TESTING)
+			trace_tour_material("read: " + request.File.PresentationPath + " not granted");
+#endif
 			TourMaterial.answered(tour_material_key_of(request), false);
 			read_next_tour_material();
 			return;
@@ -3283,9 +3326,16 @@ namespace bpr::app {
 			const auto key = tour_material_key_of(request);
 			if (aProduced && TourHost && aProduced->Left.Commit != aProduced->Right.Commit) {
 				TourHost->observe_comparison(aProduced->Index, aProduced->Left, aProduced->Right);
-				const auto draft = TourHost->presentation().Draft;
-				TourMaterial.answered(key, draft && application::tour_material_compared(*draft, key));
+				const auto draft    = TourHost->presentation().Draft;
+				const auto compared = draft && application::tour_material_compared(*draft, key);
+#if defined(BPR_BUILD_TESTING)
+				trace_tour_material("read: " + request.File.PresentationPath + (compared ? " compared" : " read, left uncompared"));
+#endif
+				TourMaterial.answered(key, compared);
 			} else {
+#if defined(BPR_BUILD_TESTING)
+				trace_tour_material("read: " + request.File.PresentationPath + " failed");
+#endif
 				TourMaterial.answered(key, false);
 			}
 			read_next_tour_material();

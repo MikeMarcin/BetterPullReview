@@ -58,6 +58,7 @@
 	#include <map>
 	#include <span>
 	#include <stop_token>
+	#include <string>
 	#include <string_view>
 	#include <utility>
 	#include <vector>
@@ -356,6 +357,20 @@ namespace bpr::app {
 		}
 		owner->invalidate(exact);
 		return !tabs.Active && !tabs.Pending && !tabs.Chosen;
+	}
+
+	auto detail::github_application_fixture_access::tour_material_trace(
+		const github_application& aApplication) -> std::vector<std::string>
+	{
+		const auto* implementation = aApplication.Implementation.get();
+		if (implementation == nullptr) {
+			return { };
+		}
+		auto lines = std::vector<std::string>{ };
+		for (const auto& [line, count] : implementation->TourMaterialTrace) {
+			lines.push_back(count == 1U ? line : line + " (x" + std::to_string(count) + ")");
+		}
+		return lines;
 	}
 
 	auto detail::github_application_fixture_access::epoch_refresh_identity(

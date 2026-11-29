@@ -269,7 +269,16 @@ auto main(int argc, char** argv) -> int
 			};
 			show(2U, "secondary.cpp");
 			show(0U, "review.cpp");
-			wait([&] { return decided(0).Reason != core::tour_acceptance_reason::unchecked && decided(1).Reason != core::tour_acceptance_reason::unchecked && decided(2).Reason != core::tour_acceptance_reason::unchecked; }, "every stop is compared with the pushed head");
+			try {
+				wait([&] { return decided(0).Reason != core::tour_acceptance_reason::unchecked && decided(1).Reason != core::tour_acceptance_reason::unchecked && decided(2).Reason != core::tour_acceptance_reason::unchecked; }, "every stop is compared with the pushed head");
+			} catch (...) {
+				// [[BPR-2343]]. A miss names the checks and publications the
+				// stops saw, so it shows which one they never did.
+				for (const auto& line : access::tour_material_trace(*application)) {
+					std::cerr << "tour-material: " << line << '\n';
+				}
+				throw;
+			}
 			for (int row = 0; row < 3; ++row) {
 				std::cout << "tour-push-after: " << spoken(row).toStdString() << " reason=" << static_cast<int>(decided(static_cast<std::size_t>(row)).Reason) << " reference=" << decided(static_cast<std::size_t>(row)).Reference << '\n';
 			}

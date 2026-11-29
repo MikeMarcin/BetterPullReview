@@ -635,6 +635,14 @@ namespace bpr::app {
 		[[nodiscard]] auto tour_changed_files() const -> std::vector<std::string>;
 		std::uint64_t      TourMaterialGeneration = 0U;
 		bool               TourMaterialReading    = false;
+#if defined(BPR_BUILD_TESTING)
+		/// [[BPR-2343]]. Each tour-material check (stop file, head, outcome)
+		/// and each selected-diff publication (file, head), oldest first and
+		/// bounded, so a course that misses a comparison names what the stops
+		/// saw and what they never did.
+		std::deque<std::pair<std::string, std::size_t>> TourMaterialTrace;
+		void                                            trace_tour_material(std::string aLine);
+#endif
 
 		void finish_tour_navigation();
 		void navigate_tour_source(const std::optional<core::tour_code_destination>& aSource);

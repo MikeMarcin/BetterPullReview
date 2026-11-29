@@ -4201,8 +4201,13 @@ function(bpr_verify_app_source_tree app_source_root)
 	# AgentPoliciesChanged observer), which re-decides its setup rows and its
 	# launch host's offered profiles (window_navigation.cpp). Agent policy
 	# only; full application and mutation-branch digests unchanged.
+	# [[BPR-2343]]. A testing-build trace of each tour-material check and
+	# each selected-diff publication (window_tours.cpp, window_workbench.cpp,
+	# window_composition.hpp, fixture access), printed by the push course on
+	# a miss. Every line is inside BPR_BUILD_TESTING; a distribution build
+	# compiles nothing new and no decision changes.
 	set(bpr_expected_production_app_manifest_digest
-        "3d316702cf0ef17f5d36557d452cf74b71b255dcd5c410825af1e334a31447f6"
+        "f0fea73ba84abb7942541a48d546518fa5f3d6e2c0435d2f5894abd3f086611c"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
