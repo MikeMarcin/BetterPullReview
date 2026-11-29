@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2257"
 title: "Agent host policies exist only for host IDs 1 and 2, so an Enterprise server given another host ID refuses every agent for good"
-status: "Ready"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P2"
