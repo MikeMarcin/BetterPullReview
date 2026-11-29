@@ -65,6 +65,21 @@ environment allowlist, no review context and a 15-second bound, and then makes
 and removes the workspace an Ask would make (below). It sends no question, no
 code and no model request.
 
+[[BPR-2178]] (the owner's sandbox-launcher audit, 2026-11-13). A launcher
+that always runs Claude with `-p` fails `--version` and `--help` with
+Claude's "Input must be provided either through stdin or as a prompt argument
+when using --print" (`refused_as_print_run`). When Claude's `--version` fails
+that way, Check asks the one short tool-free stream JSON turn a custom Claude
+agent's check asks, and the version is the `claude_code_version` its init
+frame names (`claude_init_version`); when that turn fails too, Check still
+passes and shows no version. When `auth status` fails that way as well, that
+turn decides: an answer is signed in, a failed sign-in is `not_signed_in`.
+An added Claude agent whose check command is refused that way goes on to its
+test turn, which names the version. A `--help` refused that way lists no
+effort, as before; it never fails Check. A test turn that fails its sign-in
+fails Check as `not_signed_in`, not as a turn that did not start. Only this
+fallback spends a model turn, and only through such a launcher.
+
 [[BPR-1769]] keeps the effective saved entry's program and fixed arguments
 for both check commands, even when detection chose a migrated preset before
 its preferred entry was saved. Claude's third-party Bedrock status JSON is
@@ -178,6 +193,9 @@ launcher starts as it is; with no wrapper saved the launch searches for it
   that it is not signed in (`error: "authentication_failed"`), the request ends
   as `not_signed_in` and the tour editor says "Claude isn't signed in. Run
   claude auth login in a terminal, then try again. Your text is unchanged."
+  So does a Claude run that exits nonzero having named a failed sign-in only
+  on standard error, as a launcher's "API Error: 401 … Session exited with
+  code 1" ([[BPR-2178]]).
 - **Model.** [[BPR-1375]], owner 2026-10-09. The row's **Model** is one name
   saved for the profile and passed as `--model NAME` after Claude's print-mode
   arguments, for tour writing and Ask agent requests whose request names no

@@ -53,18 +53,6 @@ namespace bpr::application {
 			return !aName.empty() && aName.size() <= 128U && alphanumeric(aName.front())
 				&& std::ranges::all_of(aName, [&](const char aSymbol) { return alphanumeric(aSymbol) || aSymbol == '.' || aSymbol == '_' || aSymbol == '-'; });
 		}
-
-#if defined(BPR_AGENT_INTEGRATIONS)
-		/// [[BPR-2142]], RFC-BPR-0103. Whether text a run wrote names a failed
-		/// sign-in: a 401, `authentication_failed`, Claude's "Not logged in"
-		/// or "Invalid API key", or a wrapper's missing token.
-		[[nodiscard]] auto names_sign_in_failure(const std::string_view aText) noexcept -> bool
-		{
-			const auto has = [aText](const std::string_view aWords) { return aText.find(aWords) != std::string_view::npos; };
-			return has("authentication_failed") || has("Not logged in") || has("Invalid API key") || has("Please run /login")
-				|| (has("401") && (has("token") || has("auth") || has("Unauthorized") || has("unauthorized")));
-		}
-#endif
 		template <typename TSink>
 		void append_field(
 			TSink&                 aOutput,
@@ -1933,7 +1921,7 @@ namespace bpr::application {
 					// [[BPR-2142]]. A result that says the agent is not
 					// signed in, or that its wrapper had no token, is a
 					// sign-in failure.
-					if (const auto* said = string_member(aRoot, "result"); said != nullptr && names_sign_in_failure(*said)) {
+					if (const auto* said = string_member(aRoot, "result"); said != nullptr && names_agent_sign_in_failure(*said)) {
 						return std::unexpected(agent_protocol_failure::not_signed_in);
 					}
 					return std::unexpected(agent_protocol_failure::remote_failed);
@@ -2457,7 +2445,7 @@ namespace bpr::application {
 				if (start == std::string_view::npos || aFrame[start] != '{') {
 					// [[BPR-2142]]. A wrapper that fails its sign-in may say
 					// so in plain text rather than stream JSON.
-					if (names_sign_in_failure(aFrame)) {
+					if (names_agent_sign_in_failure(aFrame)) {
 						return std::unexpected(agent_protocol_failure::not_signed_in);
 					}
 					return no_protocol_events();
@@ -5255,6 +5243,35 @@ namespace bpr::application {
 			check.Version = version_word(status_output(aVersion));
 		}
 		return check;
+	}
+
+	auto names_agent_sign_in_failure(const std::string_view aText) noexcept -> bool
+	{
+		const auto has = [aText](const std::string_view aWords) { return aText.find(aWords) != std::string_view::npos; };
+		return has("authentication_failed") || has("Not logged in") || has("Invalid API key") || has("Please run /login")
+			|| (has("401") && (has("token") || has("auth") || has("Unauthorized") || has("unauthorized")));
+	}
+
+	auto refused_as_print_run(const agent_run_result& aResult) -> bool
+	{
+		if (aResult.Outcome != agent_run_outcome::nonzero_exit) {
+			return false;
+		}
+		const auto said   = [](const std::string_view aText) { return aText.find(claude_print_without_input_words) != std::string_view::npos; };
+		const auto errors = std::string_view{ aResult.StandardError };
+		return said(errors.substr(0U, std::min(errors.size(), maximum_status_output_bytes))) || said(status_output(aResult));
+	}
+
+	auto claude_init_version(const agent_run_result& aResult) -> std::string
+	{
+		const auto& reported = aResult.Metadata.ProtocolReported;
+		const auto  init     = std::ranges::find_if(reported, [](const core::agent_reported_facts& aFacts) { return aFacts.Basis.starts_with("claude_stream_json.system/init"); });
+		if (init == reported.end() || !init->ToolVersion) {
+			return { };
+		}
+		// The whole value must read as one version word, nothing around it.
+		auto word = version_word(*init->ToolVersion);
+		return word == *init->ToolVersion ? word : std::string{ };
 	}
 #endif
 } // namespace bpr::application

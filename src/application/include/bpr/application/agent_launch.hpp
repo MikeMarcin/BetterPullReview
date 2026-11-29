@@ -1661,6 +1661,30 @@ namespace bpr::application {
 	/// word that reads as a version, bounded, or none.
 	[[nodiscard]] auto decode_agent_status(core::setup_agent aAgent, const agent_run_result& aStatus, const agent_run_result& aVersion) -> core::agent_status_check;
 
+	/// \brief [[BPR-2178]]. What Claude Code says when it runs in print mode
+	/// with no prompt: a launcher that always adds `-p` says it to
+	/// `--version` and `--help`.
+	inline constexpr std::string_view claude_print_without_input_words = "Input must be provided either through stdin or as a prompt argument when using --print";
+
+	/// \brief [[BPR-2178]]. Whether a check run failed because its program
+	/// ran it as a Claude `-p` run: it exited nonzero and said
+	/// `claude_print_without_input_words`. The sandbox launcher of the
+	/// owner's 2026-11-13 audit always adds `-p`, so `--version` and
+	/// `--help` fail through it this way.
+	[[nodiscard]] auto refused_as_print_run(const agent_run_result& aResult) -> bool;
+
+	/// \brief [[BPR-2178]]. The Claude Code version a stream JSON run's
+	/// `init` frame reported (`claude_code_version`) when it reads as a
+	/// version, or empty. Check takes it when `--version` was refused as a
+	/// `-p` run.
+	[[nodiscard]] auto claude_init_version(const agent_run_result& aResult) -> std::string;
+
+	/// \brief [[BPR-2142]], [[BPR-2178]]. Whether text a run wrote names a
+	/// failed sign-in: `authentication_failed`, Claude's "Not logged in",
+	/// "Invalid API key" or "Please run /login", or a 401 with a token, auth
+	/// or Unauthorized.
+	[[nodiscard]] auto names_agent_sign_in_failure(std::string_view aText) noexcept -> bool;
+
 	/// \brief Owner look v006 ("Codex is totally missing its model settings.
 	/// And its effort is missing max"). One model a harness offers, as it
 	/// names it, with the reasoning efforts it takes.

@@ -1234,6 +1234,30 @@ set_tests_properties(qt_custom_agent_check PROPERTIES
     PASS_REGULAR_EXPRESSION "custom-agent-check-tests:pass"
     TIMEOUT 120)
 
+# [[BPR-2178]]. Claude runs and Check through a stand-in for the owner's
+# sandbox launcher: it refuses any order but -p first and fails --version and
+# --help as a launcher that always adds -p does. No product code, no model.
+bpr_add_executable(
+    test_better_pull_review_sandbox_wrapper_stub
+    "${PROJECT_SOURCE_DIR}/tests/fixtures/agent/sandbox_wrapper_stub_main.cpp"
+)
+set_property(TARGET test_better_pull_review_sandbox_wrapper_stub PROPERTY LINK_LIBRARIES "")
+target_compile_features(test_better_pull_review_sandbox_wrapper_stub PRIVATE cxx_std_23)
+bpr_enable_hardening(test_better_pull_review_sandbox_wrapper_stub)
+bpr_enable_warnings(test_better_pull_review_sandbox_wrapper_stub)
+bpr_add_executable(test_better_pull_review_qt_sandbox_wrapper_tests sandbox_wrapper_tests.cpp)
+target_link_libraries(test_better_pull_review_qt_sandbox_wrapper_tests PRIVATE BetterPullReview::AdapterAgent BetterPullReview::Platform Qt6::Core $<$<PLATFORM_ID:Windows>:Advapi32>)
+target_compile_definitions(test_better_pull_review_qt_sandbox_wrapper_tests PRIVATE
+    "BPR_SANDBOX_WRAPPER_STUB_EXECUTABLE=\"$<TARGET_FILE:test_better_pull_review_sandbox_wrapper_stub>\"")
+add_dependencies(test_better_pull_review_qt_sandbox_wrapper_tests test_better_pull_review_sandbox_wrapper_stub)
+bpr_enable_hardening(test_better_pull_review_qt_sandbox_wrapper_tests)
+bpr_enable_warnings(test_better_pull_review_qt_sandbox_wrapper_tests)
+bpr_add_network_isolated_test(NAME qt_sandbox_wrapper COMMAND test_better_pull_review_qt_sandbox_wrapper_tests)
+set_tests_properties(qt_sandbox_wrapper PROPERTIES
+    ENVIRONMENT "${bpr_qt_github_common_environment}"
+    PASS_REGULAR_EXPRESSION "sandbox-wrapper-tests:pass"
+    TIMEOUT 120)
+
 # [[BPR-1229]]. The durable private-input course, split from the canary on
 # every platform: it opens a private SQLite store under a scratch root, which
 # the Windows AppContainer refuses, while the launch courses above stay

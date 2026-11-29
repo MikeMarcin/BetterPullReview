@@ -210,7 +210,14 @@ namespace bpr::application {
 			const auto answer = aProcess.run(build_claude_stream_probe(aProbe.Profile, aProbe.Program, aProbe.Leading, aProbe.Parent, aProbe.Checks), codex_probe_timeout_milliseconds, { }, aStop);
 			const auto ran    = run_of(answer, 1U);
 			if (claude_stream_answered(answer)) {
-				return { .Check = core::setup_check{ .State = core::setup_check_state::passed, .Version = aVersion }, .Run = ran };
+				// [[BPR-2178]]. With no check command, or one refused as a `-p`
+				// run, the version is the one Claude's init frame named.
+				return { .Check = core::setup_check{ .State = core::setup_check_state::passed, .Version = aVersion.empty() ? claude_init_version(answer) : aVersion }, .Run = ran };
+			}
+			// [[BPR-2178]]. A failed sign-in is said as one, not as a turn
+			// that did not start.
+			if (answer.Outcome == agent_run_outcome::protocol_failure && answer.ProtocolFailure == agent_protocol_failure::not_signed_in) {
+				return { .Check = core::fail_check(core::agent_setup_failure::not_signed_in), .Detail = detail_of(answer), .Run = ran };
 			}
 			const auto unreadable = answer.Outcome == agent_run_outcome::success
 				|| (answer.Outcome == agent_run_outcome::protocol_failure
@@ -1421,10 +1428,15 @@ namespace bpr::application {
 						const auto ran = process->run(*check, agent_status_timeout_milliseconds, { }, stop);
 						runs           = 1U;
 						last           = run_of(ran, runs);
-						if (ran.Outcome != agent_run_outcome::success) {
+						// [[BPR-2178]]. A check command a launcher ran as a Claude
+						// `-p` run (`--version` through one that always adds `-p`)
+						// leaves the answer to the stream JSON turn, whose init
+						// frame names the version.
+						const auto printRun = probe && probe->Profile.Protocol == core::agent_protocol::claude_stream_json && refused_as_print_run(ran);
+						if (ran.Outcome != agent_run_outcome::success && !printRun) {
 							return custom{ .Check = core::fail_check(unanswered(ran.Outcome).value_or(core::agent_setup_failure::status_unreadable)), .Detail = ran_with(ran_words(check->Executable, check->Arguments, false), detail_of(ran)), .Run = last, .Step = agent_check_step::check_command };
 						}
-						said = first_line_of(ran);
+						said = printRun ? std::string{ } : first_line_of(ran);
 					}
 					if (!probe || stop.stop_requested()) {
 						return custom{ .Check = core::setup_check{ .State = core::setup_check_state::passed }, .Run = last, .Step = check ? agent_check_step::check_command : agent_check_step::program };
@@ -1455,11 +1467,21 @@ namespace bpr::application {
 		}
 		const auto profile = std::ranges::find(host.Dependencies.Profiles, core::setup_profile(agent, host.Projection.Preferences.CodexProtocol), &core::agent_profile::Id);
 		auto       built   = profile == host.Dependencies.Profiles.end() ? std::nullopt : build_agent_status_launches(agent, *profile, path, host.Dependencies.Parent);
+		auto       leading = std::vector<std::string>{ };
 		// [[BPR-1753]]. The chosen entry's fixed arguments come first,
 		// as they do at every launch.
 		if (const auto* const entry = host.preferred_entry(); built && entry != nullptr && core::setup_agent_of(entry->Protocol) == agent && !entry->Arguments.empty()) {
+			leading = entry->Arguments;
 			built->Status.Arguments.insert(built->Status.Arguments.begin(), entry->Arguments.begin(), entry->Arguments.end());
 			built->Version.Arguments.insert(built->Version.Arguments.begin(), entry->Arguments.begin(), entry->Arguments.end());
+		}
+		// [[BPR-2178]]. Through a launcher that always runs Claude with `-p`,
+		// `--version` (and `auth status`) fail for want of a prompt: one
+		// short stream JSON turn stands in, its init frame naming the
+		// version and its answer, or its failed sign-in, the status.
+		auto printProbe = std::optional<agent_launch_request>{ };
+		if (built && agent == core::setup_agent::claude_code && profile->Protocol == core::agent_protocol::claude_stream_json) {
+			printProbe = build_claude_stream_probe(*profile, path, leading, host.Dependencies.Parent, agent_run_checks::strict);
 		}
 		host.begin_check(core::operation_action::agent_status_check);
 		if (!built || host.Dependencies.Process == nullptr) {
@@ -1474,7 +1496,7 @@ namespace bpr::application {
 		};
 		host.off_lane(
 			host.Dependencies.Checks,
-			[process = host.Dependencies.Process, launches = std::move(*built), agent, stop = host.CheckStop.get_token()]() mutable {
+			[process = host.Dependencies.Process, launches = std::move(*built), agent, probe = std::move(printProbe), stop = host.CheckStop.get_token()]() mutable {
 				const auto status = process->run(launches.Status, agent_status_timeout_milliseconds, { }, stop);
 				if (const auto failure = unanswered(status.Outcome)) {
 					return answer{ .Check = core::fail_check(*failure), .Detail = detail_of(status), .Run = run_of(status, 1U) };
@@ -1482,10 +1504,25 @@ namespace bpr::application {
 				// The version is asked only of a signed-in agent.
 				auto decoded = decode_agent_status(agent, status, agent_run_result{ });
 				auto run     = run_of(status, 1U);
+				if (probe && decoded.Status == core::agent_status::unreadable && refused_as_print_run(status) && !stop.stop_requested()) {
+					const auto turn = process->run(*probe, codex_probe_timeout_milliseconds, { }, stop);
+					run             = run_of(turn, 2U);
+					if (claude_stream_answered(turn)) {
+						return answer{ .Check = core::apply_status_check({ .Status = core::agent_status::signed_in, .Version = claude_init_version(turn) }), .Detail = detail_of(status), .Run = run };
+					}
+					const auto signedOut = turn.ProtocolFailure == agent_protocol_failure::not_signed_in;
+					return answer{ .Check = core::fail_check(signedOut ? core::agent_setup_failure::not_signed_in : core::agent_setup_failure::status_unreadable), .Detail = detail_of(turn), .Run = run };
+				}
 				if (decoded.Status == core::agent_status::signed_in && !stop.stop_requested()) {
 					const auto version = process->run(launches.Version, agent_status_timeout_milliseconds, { }, stop);
 					decoded            = decode_agent_status(agent, status, version);
 					run                = run_of(version, 2U);
+					if (probe && decoded.Version.empty() && refused_as_print_run(version) && !stop.stop_requested()) {
+						// Version unknown when this fails too; Check still passes.
+						const auto turn = process->run(*probe, codex_probe_timeout_milliseconds, { }, stop);
+						decoded.Version = claude_init_version(turn);
+						run             = run_of(turn, 3U);
+					}
 				}
 				return answer{ .Check = core::apply_status_check(decoded), .Detail = detail_of(status), .Run = run };
 			},

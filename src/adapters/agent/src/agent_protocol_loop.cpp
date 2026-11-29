@@ -95,6 +95,13 @@ namespace bpr::adapters::agent::detail {
 								&& ProcessExit->ExitCode == 0
 							? application::agent_run_outcome::success
 							: application::agent_run_outcome::nonzero_exit;
+						// [[BPR-2178]]. A Claude launcher that failed its sign-in
+						// and said so only on standard error ("API Error: 401
+						// ... Session exited with code 1") failed a sign-in.
+						if (ClassifiedOutcome == application::agent_run_outcome::nonzero_exit && Request.Protocol == core::agent_protocol::claude_stream_json
+							&& application::names_agent_sign_in_failure(Result.StandardError)) {
+							record_protocol_failure(application::agent_protocol_failure::not_signed_in);
+						}
 					}
 				}
 

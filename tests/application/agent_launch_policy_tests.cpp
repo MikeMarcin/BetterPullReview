@@ -217,6 +217,83 @@ namespace {
 		static_cast<void>(checked(application::build_agent_launch(claude, supplement(), reader(), { .McpServers = core::agent_mcp_servers::own }), { }, "an Agent tab run with the agent's own MCP servers"));
 	}
 
+	/// [[BPR-2178]]. The sandbox launcher of the owner's 2026-11-13 audit
+	/// needs `-p` first: every kind of Claude launch gives it first (after a
+	/// launcher's own fixed arguments for Check's turn), and each option that
+	/// takes several values is followed by another option.
+	void test_every_claude_launch_kind_gives_p_first()
+	{
+		const auto claude   = profile(core::agent_protocol::claude_stream_json);
+		const auto checkout = std::vector<std::string>{ "/tmp/bpr-checkout" };
+		const auto grant    = application::agent_launch_grant{ .ScratchFolder = "/tmp/bpr-scratch/run-1", .BuildWorkspace = "/tmp/bpr-checkout" };
+		struct kind
+		{
+			std::string_view                  Name;
+			application::agent_launch_options Options;
+		};
+		const auto kinds = std::vector<kind>{
+			{ "an Agent tab chat in the reviewer's own checkout", { .Path = core::agent_run_path::agent_tab } },
+			{ "an Agent tab chat in the pull request's checkout", { .PullRequestCheckout = checkout, .Path = core::agent_run_path::agent_tab } },
+			{ "a granted Agent tab chat", { .Grant = grant, .PullRequestCheckout = checkout, .SystemInstructions = "Answer in one sentence." } },
+			{ "a writing-only run", { .WritingOnly = true, .Path = core::agent_run_path::enhance_writing, .SystemInstructions = "Write plainly." } },
+			{ "a read-only run", { .ReadOnlyTools = true, .PullRequestCheckout = checkout, .Path = core::agent_run_path::tour_side_chat } },
+			{ "a tool-free discussion that resumes", { .WritingOnly = true, .Path = core::agent_run_path::local_draft_discussion } },
+		};
+		const auto keeps = [](const std::vector<std::string>& aArguments, const std::size_t aFirst, const std::string& aWhat) {
+			expect(aArguments.size() > aFirst && aArguments[aFirst] == "-p", aWhat + ": -p first");
+			for (auto at = std::size_t{ 0U }; at < aArguments.size(); ++at) {
+				if (std::ranges::find(core::claude_variadic_options, aArguments[at]) == core::claude_variadic_options.end()) {
+					continue;
+				}
+				auto next = at + 2U;
+				while (next < aArguments.size() && !aArguments[next].starts_with("-")) {
+					++next;
+				}
+				expect(next < aArguments.size(), aWhat + ": " + aArguments[at] + " is followed by another option");
+			}
+		};
+		for (const auto& each : kinds) {
+			const auto launch = application::build_agent_launch(claude, supplement(), reader(), each.Options);
+			expect(launch.has_value(), std::string{ each.Name } + " builds");
+			keeps(launch->Arguments, 0U, std::string{ each.Name });
+			auto next         = *launch;
+			next.NativeHandle = "0f8e7c1a-2b3d-4e5f-8a9b-0c1d2e3f4a5b";
+			if (const auto resumed = application::prepare_native_agent_turn(next, false); resumed && has(resumed->Arguments, "--resume")) {
+				keeps(resumed->Arguments, 0U, std::string{ each.Name } + ", resumed");
+			}
+		}
+		const auto leading = std::vector<std::string>{ "--no-extra-output" };
+		keeps(application::build_claude_stream_probe(claude, "/opt/tools/launcher", leading, reader(), application::agent_run_checks::strict).Arguments, leading.size(), "Check's test turn");
+	}
+
+	/// [[BPR-2178]]. `--version` refused as a `-p` run is told from any
+	/// other failure, and the version is read from the init frame instead.
+	void test_a_version_refused_as_a_print_run_comes_from_init()
+	{
+		auto refused          = application::agent_run_result{ };
+		refused.Outcome       = application::agent_run_outcome::nonzero_exit;
+		refused.ExitCode      = 1;
+		refused.StandardError = "Error: " + std::string{ application::claude_print_without_input_words } + "\n";
+		expect(application::refused_as_print_run(refused), "Claude's no-input refusal on standard error is a -p run");
+		auto other          = refused;
+		other.StandardError = "error: unknown option '--version'\n";
+		expect(!application::refused_as_print_run(other), "another failure is not");
+		auto passed    = refused;
+		passed.Outcome = application::agent_run_outcome::success;
+		expect(!application::refused_as_print_run(passed), "nor is a run that succeeded");
+
+		auto turn = application::agent_run_result{ };
+		expect(application::claude_init_version(turn).empty(), "no init frame names no version");
+		turn.Metadata.ProtocolReported.push_back({ .Basis = "claude_stream_json.assistant.message.model", .ToolVersion = "9.9.9" });
+		expect(application::claude_init_version(turn).empty(), "only the init frame names the version");
+		turn.Metadata.ProtocolReported.push_back({ .Basis = "claude_stream_json.system/init: session_id,model,claude_code_version", .ToolVersion = "2.1.314" });
+		expect(application::claude_init_version(turn) == "2.1.314", "the init frame's claude_code_version is the version");
+		turn.Metadata.ProtocolReported.back().ToolVersion = "2.1.314 (and more)";
+		expect(application::claude_init_version(turn).empty(), "a value that is not one version word is not taken");
+		expect(application::names_agent_sign_in_failure("API Error: 401 {\"error\":{\"message\":\"OAuth token has expired\"}}\nSession exited with code 1"),
+			   "the launcher's plain-text 401 names a failed sign-in");
+	}
+
 	/// RFC-BPR-0107 AC09. The instructions go in Claude's inline system
 	/// prompt and Codex exec's developer instructions; pasted where the agent
 	/// says so, on the App Server, and past the Windows bound.
@@ -790,6 +867,8 @@ auto main(const int aCount, char** aArguments) -> int
 	test_mcp_servers_follow_the_agents_setting();
 	test_options_with_several_values_are_followed_by_another_option();
 	test_every_claude_launch_keeps_the_audited_rules();
+	test_every_claude_launch_kind_gives_p_first();
+	test_a_version_refused_as_a_print_run_comes_from_init();
 	test_built_in_instructions_reach_the_system_prompt();
 	test_the_writing_prompt_splits_into_instructions_and_material();
 	test_a_local_draft_discussion_resumes_its_native_session();
