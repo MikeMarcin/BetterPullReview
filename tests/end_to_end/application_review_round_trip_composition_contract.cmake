@@ -4196,8 +4196,13 @@ function(bpr_verify_app_source_tree app_source_root)
 	# agent_host_policies evidence. Agent policy only; no grant, provider,
 	# transport, mutation or publication change. Full application and
 	# mutation-branch digests are unchanged.
+	# [[BPR-2257]] review-round reseal: refresh_agent_host_policies restates
+	# only on change and tells each window (profile_runtime.hpp's
+	# AgentPoliciesChanged observer), which re-decides its setup rows and its
+	# launch host's offered profiles (window_navigation.cpp). Agent policy
+	# only; full application and mutation-branch digests unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "98f2531d5d420aabd86f7c9a834c3a789122893336cd222168bad425ec5e04ea"
+        "3d316702cf0ef17f5d36557d452cf74b71b255dcd5c410825af1e334a31447f6"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

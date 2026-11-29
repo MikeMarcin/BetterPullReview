@@ -10,11 +10,13 @@
 /// no profile names still has none. No real agent is started.
 
 #include "../../src/app/src/github_application_fixture_access.hpp"
+#include "bpr/qt/account_setup_view.hpp"
 #include "bpr/qt/agent_launch_panel.hpp"
 #include "bpr/qt/agent_setup_view.hpp"
 #include "bpr/qt/agent_tab_view.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/github_session_panel.hpp"
+#include "bpr/qt/server_card.hpp"
 #include "bpr/qt/workbench_drawer.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "private_data_root.hpp"
@@ -76,6 +78,95 @@ namespace {
 			text += " " + std::to_string(policy.Host.value());
 		}
 		return text;
+	}
+
+	/// [[BPR-2257]], the coordinator's review. The owner's [[BPR-2256]] case:
+	/// the first Enterprise server, added at run time through the account
+	/// setup, is mapped because adding it restates the profile's policies
+	/// (`synchronize_setup_servers`); nothing at start knew of it.
+	void run_added_enterprise_course(const std::filesystem::path& aMarked)
+	{
+		QTemporaryDir data;
+		auto          dataRoot = e2e::private_data_root(data);
+		expect(dataRoot.has_value(), "a private data root for the added-server course");
+		std::unique_ptr<app::github_application> application;
+		try {
+			auto options                        = app::detail::github_public_path_fixture_options{ .ApplicationDataRoot = dataRoot };
+			options.FixtureAgentSession         = true;
+			options.SetupUnconfiguredEnterprise = true;
+			options.RepeatReadSessions          = true;
+			auto terminal                       = false;
+			auto startup                        = access::start(app::detail::github_public_path_fixture::ghes_3_18, std::move(options), [&](auto aResult) {
+				terminal = true;
+				if (aResult) {
+					application = std::move(*aResult);
+				}
+			});
+			wait([&] { return terminal && startup && startup->is_quiescent(); }, "added-server startup terminal");
+			expect(application != nullptr, "added-server startup succeeds");
+			application->show();
+			auto& window = application->window();
+			window.resize(1440, 960);
+			const auto before = access::agent_host_policies(*application);
+			expect(before.Policies.size() == 1U && before.Policies.front().Host == core::git_host_id{ 1U }, "at start only github.com is mapped: " + hosts_text(before));
+
+			// Paste the Enterprise link; the account setup adds its server.
+			const auto url    = QStringLiteral("https://ghe.example.invalid/octo-org/review-repository/pull/17");
+			const auto submit = [&] {
+				if (!window.showing_home()) {
+					window.home_action()->trigger();
+				}
+				window.home_open_bar()->setText(url);
+				window.home_open_action()->trigger();
+				QApplication::processEvents();
+			};
+			submit();
+			wait([&] { return window.account_setup()->isVisible() && window.account_setup()->projection().State.Phase == core::account_setup_phase::choosing_server; }, "the account setup asks for the server");
+			auto pressed = false;
+			for (auto* const control : window.account_setup()->findChildren<QPushButton*>(QStringLiteral("accountSetupServerContinue"))) {
+				if (!pressed && control->isVisibleTo(window.account_setup()) && control->isEnabled()) {
+					control->click();
+					pressed = true;
+				}
+			}
+			expect(pressed, "the account setup offers Continue for the server");
+			wait([&] { return std::ranges::any_of(window.server_cards(), [](const auto* aCard) { return aCard->hostname() == "ghe.example.invalid"; }); }, "the Enterprise server is added at run time");
+			const auto added = access::agent_host_policies(*application);
+			expect(core::policy_for_host(added.Policies, core::git_host_id{ 2U }) == core::built_in_agent_policy(core::git_host_id{ 2U }, core::built_in_agent_host_kind::explicit_ghes),
+				   "adding the server maps its host with the Enterprise policy: " + hosts_text(added));
+			for (auto* const card : window.server_cards()) {
+				if (card->hostname() == "ghe.example.invalid") {
+					expect(card->native_option() != nullptr, "the added server offers its native profile");
+					window.connect_github_profile(card->native_option()->Profile);
+				}
+			}
+			if (!e2e::wait_until_plain([&] { return window.session_panel()->status() == core::github_status::pull_request_ready; }, std::chrono::milliseconds{ 15'000 })) {
+				submit();
+				wait([&] { return window.session_panel()->status() == core::github_status::pull_request_ready; }, "the added server's pull request opens");
+			}
+			wait([&] { return !window.agent_setup()->projection().PolicyPending; }, "the added server's policy is observed");
+			const auto opened = access::agent_host_policies(*application);
+			expect(opened.ReviewHost == core::git_host_id{ 2U }, "the pull request is on the added server's host: " + hosts_text(opened));
+
+			window.open_agent_question();
+			auto* const tab = window.agent_tab();
+			wait([tab] { return tab->setup_readiness() != qt::agent_setup_readiness::checking; }, "the agent setup looks for agents");
+			const auto& setup = window.agent_setup()->projection();
+			expect(!setup.Choices.empty() && std::ranges::all_of(setup.Choices, [](const core::agent_setup_choice& aChoice) { return aChoice.Verdict.Permitted; }),
+				   "every agent is allowed on the server added at run time: " + rows_text(setup));
+			expect(!window.agent_setup()->step_text().contains(QStringLiteral("aren't allowed")) && !window.agent_setup()->step_text().contains(QStringLiteral("Not allowed")),
+				   "setup does not say agents aren't allowed: " + window.agent_setup()->step_text().toStdString());
+			application->begin_shutdown();
+			wait([&] { return application->status().ShutdownComplete; }, "added-server shutdown");
+		} catch (...) {
+			if (application) {
+				std::cerr << "added-server setup: " << rows_text(application->window().agent_setup()->projection()) << "\nstep: " << application->window().agent_setup()->step_text().toStdString() << '\n';
+				application->begin_shutdown();
+				static_cast<void>(e2e::wait_until_plain([&] { return application->status().ShutdownComplete; }, e2e::extended_agent_budget));
+			}
+			throw;
+		}
+		expect(!std::filesystem::exists(aMarked), "no real agent program was started by the added-server course");
 	}
 } // namespace
 
@@ -177,6 +268,8 @@ auto main(int argc, char** argv) -> int
 		expect(!std::filesystem::exists(marked), "no real agent program was started");
 		application->begin_shutdown();
 		wait([&] { return application->status().ShutdownComplete; }, "shutdown");
+		application.reset();
+		run_added_enterprise_course(marked);
 		std::cout << "agent-policy-second-enterprise:pass\n";
 		return EXIT_SUCCESS;
 	} catch (const std::exception& aError) {

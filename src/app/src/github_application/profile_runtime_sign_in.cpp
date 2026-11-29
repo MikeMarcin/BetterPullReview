@@ -358,7 +358,18 @@ namespace bpr::app {
 
 	void github_profile_runtime::refresh_agent_host_policies()
 	{
-		AgentHostPolicies->replace(core::built_in_agent_policies(agent_host_classes(Profiles)));
+		auto policies = core::built_in_agent_policies(agent_host_classes(Profiles));
+		if (policies == AgentHostPolicies->policies()) {
+			return;
+		}
+		AgentHostPolicies->replace(std::move(policies));
+		// A host added can also unmap one (named as both kinds), so every
+		// window's setup rows and offered profiles are decided again.
+		for_each_window([](const window_observer& aObserver) {
+			if (aObserver.AgentPoliciesChanged) {
+				aObserver.AgentPoliciesChanged();
+			}
+		});
 	}
 
 	auto github_profile_runtime::cli_read_offered_here() const noexcept -> bool

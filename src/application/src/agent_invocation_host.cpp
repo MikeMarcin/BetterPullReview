@@ -2503,6 +2503,11 @@ namespace bpr::application {
 		Implementation->RetainedFiles = aFiles;
 	}
 
+	void agent_invocation_host::refresh_offerings()
+	{
+		Implementation->publish_offerings();
+	}
+
 	void agent_invocation_host::clear()
 	{
 		const auto implementation = Implementation;

@@ -322,6 +322,9 @@ namespace bpr::application {
 		/// workspace. Set once at composition; without one such a deletion is
 		/// refused and the session kept.
 		void set_retained_workspace_files(retained_workspace_files_port* aFiles);
+		/// \brief [[BPR-2257]]. Decides the offered profiles again, for a
+		/// policy source that changed while a review is observed.
+		void refresh_offerings();
 		void clear();
 		void dispatch(agent_invocation_request aRequest);
 		void cancel();

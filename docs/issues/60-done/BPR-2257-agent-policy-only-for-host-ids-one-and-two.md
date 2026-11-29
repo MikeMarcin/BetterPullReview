@@ -106,8 +106,19 @@ setup shows `Fixture agent-host_not_mapped` on step "Set up an agent".
   refuses them `host_not_mapped`.
 - Host 1 and 2 are no longer mapped by number: a host 2 that no profile
   holds now has no policy, which is narrower than before.
-- Profiles are only appended, so a missed restatement can only leave a new
-  host unmapped (refused), never give one a policy it should not have.
+- Profiles are only appended. Appending one can map its host, or unmap a
+  host it names with the other kind (both kinds, so not mapped). Either way a
+  host mapped afterwards still has exactly its kind's built-in policy. A
+  missed restatement keeps the previous list, so it can leave a new host
+  unmapped (refused) or leave a host mapped that the new list unmaps; the
+  latter needs a github.com profile and an Enterprise profile on one host ID,
+  which no allocator produces (a host ID is reused only for the same
+  hostname). It cannot give any host more than its kind's policy.
+- (Review round, 2026-11-29.) Each restatement now also tells every window,
+  which decides its setup rows (`observe_setup_policy`) and its launch host's
+  offered profiles (`agent_invocation_host::refresh_offerings`) again, so
+  those snapshots follow a change. The launch, chat and review-runtime hosts
+  read the source at each decision.
 
 ## Evidence (2026-11-29, macOS, Debug dev tree)
 
@@ -149,7 +160,36 @@ setup shows `Fixture agent-host_not_mapped` on step "Set up an agent".
   `qualification_case_inventory_contract`; the full dev tree builds;
   clang-format 22 check on every touched C++ file; clang-tidy 22 clean on
   every touched translation unit; the documentation gate.
+- Review round (2026-11-29). The course gains the owner's [[BPR-2256]]
+  case: a first Enterprise server added at run time through the account
+  setup (`SetupUnconfiguredEnterprise`). At start only host 1 is mapped;
+  Continue adds the server and maps host 2 with exactly the Enterprise
+  policy; its pull request opens on host 2, every setup choice is permitted
+  and no refusal is shown. With `synchronize_setup_servers`' restatement
+  removed the course fails: "adding the server maps its host with the
+  Enterprise policy: review host none, mapped 1", and with that check also
+  skipped, "every agent is allowed on the server added at run time: decided:
+  Fixture agent-host_not_mapped". The other three run-time
+  restatements (native device adoption, a `gh` account, a copied profile)
+  share `refresh_agent_host_policies` but have no course of their own.
 - `application_review_round_trip_composition_contract`: the production app
   manifest digest moved (`0eb1e80c…` to `98f2531d…`) and is resealed with a
   BPR-2257 note; the full application and mutation-branch digests are
-  unchanged. The case inventories did not move.
+  unchanged. The case inventories did not move. The review round moved it
+  again (`98f2531d…` to `3d316702…`), resealed with its own note.
+- Review round reruns passed: the course above, `core_agent_profile`,
+  `application_agent_invocation_host`, `application_agent_setup_host`,
+  `application_private_review_host`, `application_follow_up_host`,
+  `application_tour_agent_conversation`,
+  `application_agent_setup_host_policy_public_path`,
+  `application_fixture_agent_guard_public_path`,
+  `application_agent_queue_windows_public_path`,
+  `application_agent_chat_helpers_public_path`,
+  `application_agent_chat_composition_contract`,
+  `application_agent_invocation_composition_contract`,
+  `application_review_round_trip_composition_contract`,
+  `application_setup_destination_public_path`,
+  `application_remembered_connection_public_path`,
+  `architecture_boundaries`, `test_network_isolation_manifest`,
+  `qualification_case_inventory_contract`; full dev build; clang-format 22
+  and clang-tidy 22 on the files this round touched; the documentation gate.

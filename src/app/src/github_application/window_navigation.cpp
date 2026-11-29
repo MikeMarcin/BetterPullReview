@@ -1561,6 +1561,17 @@ DefectThreadNames.reset();
 				reread_for_news(core::refresh_cause::activity);
 			}
 		};
+#if defined(BPR_AGENT_INTEGRATIONS)
+		Profile->Observers.at(DraftWindow).AgentPoliciesChanged = [this, weak] {
+			if (weak.expired() || Closing) {
+				return;
+			}
+			observe_setup_policy();
+			if (AgentHost != nullptr) {
+				AgentHost->refresh_offerings();
+			}
+		};
+#endif
 		Window->set_pull_request_return_dispatch([this, weak](const std::int64_t aNow) {
 			if (!weak.expired() && !Closing && Window && core::refresh_due_on_return(Window->pull_request_refresh(), aNow)) {
 				reread_for_news(core::refresh_cause::return_to_window);

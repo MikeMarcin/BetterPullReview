@@ -263,6 +263,9 @@ namespace bpr::app {
 			/// [[BPR-1867]]. Pull requests a poll found new activity on: a
 			/// window showing one reads it again by itself.
 			std::function<void(const std::vector<core::pull_request_ref>&)> ActivityArrived;
+			/// [[BPR-2257]]. `AgentHostPolicies` changed: the window decides
+			/// its setup rows and offered profiles again.
+			std::function<void()> AgentPoliciesChanged;
 		};
 		// [[BPR-0733]]. The recently viewed list is profile state; every window
 		// projects its own view of it for the session it has.
