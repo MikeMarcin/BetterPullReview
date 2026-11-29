@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2178"
 title: "Claude runs and Check work through the sandbox wrapper"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0104"]
 depends_on: []
 priority: "P1"
@@ -60,3 +60,21 @@ several values is followed by another option, wherever it stands.
 agent's fixed arguments, and relaxed the core check to match. The first
 finding above is done. The `--version`/`--help` fallback, the stub wrapper
 course and the owner's rerun remain open here.
+
+## Validity check, 2026-11-29 (main `896b945cf`)
+
+- Finding 1 (`-p` first) is done: [[BPR-2306]] gives `-p` first in
+  `build_agent_launch`, `build_round_launch` and `build_claude_stream_probe`,
+  right after an added agent's fixed arguments.
+- Finding 2 is still open. A Claude Code row's Check runs `auth status
+  --json`, then `--version`; a `--version` refused as a `-p` run leaves the
+  version empty (Check passes, "Signed in."), and no `init` fallback exists.
+  An added Claude agent whose check command is `--version` fails Check at
+  that command and never reaches its stream-JSON probe. `--help` failing
+  leaves the effort list empty; it does not fail Check.
+- Finding 3 is mostly done by [[BPR-2142]]: the first `authentication_failed`
+  or 401 `api_retry` ends a run as `not_signed_in`, as does a 401 or
+  "Not logged in" result, or a plain-text 401 on standard output. Still open:
+  a 401 said only on standard error with a nonzero exit ends as
+  `nonzero_exit`, and an added Claude agent's Check probe that ends
+  `not_signed_in` is reported as "didn't start".
