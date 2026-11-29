@@ -203,8 +203,12 @@ namespace bpr::application {
 			case core::agent_protocol::external_terminal:
 				return "BPR-CONTEXT/2 EXTERNAL-TERMINAL\n"
 					+ std::string{ aPayload };
-			// [[BPR-2422]]. No Antigravity launch is built yet.
-			case core::agent_protocol::antigravity_acp: break;
+			// RFC-BPR-0131 ([[BPR-2424]]). ACP v1, with no filesystem and no
+			// terminal offered: the message follows once a session is open.
+			case core::agent_protocol::antigravity_acp:
+				return "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,"
+					   "\"clientCapabilities\":{\"fs\":{\"readTextFile\":false,\"writeTextFile\":false},\"terminal\":false},"
+					   "\"clientInfo\":{\"name\":\"betterpullreview\",\"title\":\"BetterPullReview\",\"version\":\"1\"}}}\n";
 			}
 			return { };
 		}
@@ -1306,6 +1310,160 @@ namespace bpr::application {
 			}
 			aPhase = 6U;
 			return std::vector<agent_protocol_event>{ { .Kind = agent_protocol_event_kind::model_catalog, .Text = std::string{ aFrame.substr(result->Begin, result->End - result->Begin) } } };
+		}
+
+		// RFC-BPR-0131 ([[BPR-2424]], [[BPR-2425]]). Antigravity CLI's `agy
+		// acp`: the Agent Client Protocol, version 1, as newline-delimited
+		// JSON-RPC 2.0. BetterPullReview offers it no filesystem and no
+		// terminal, and every session operation names no MCP server.
+		// https://agentclientprotocol.com/protocol/v1/overview
+
+		/// The request identity of `initialize` and of the session operation.
+		constexpr auto acp_initialize_id = std::string_view{ "0" };
+		constexpr auto acp_session_id    = std::string_view{ "1" };
+
+		[[nodiscard]] auto acp_request(const std::string_view aId, const std::string_view aMethod, const std::string& aParams) -> std::string
+		{
+			return "{\"jsonrpc\":\"2.0\",\"id\":" + std::string{ aId } + ",\"method\":\"" + std::string{ aMethod } + "\",\"params\":" + aParams + "}\n";
+		}
+
+		[[nodiscard]] auto acp_session_operation(const std::string_view aMethod, const std::string& aHandle, const std::string& aWorkingDirectory) -> std::string
+		{
+			auto params = std::string{ "{" };
+			if (!aHandle.empty()) {
+				params += "\"sessionId\":\"" + json_escape(aHandle) + "\",";
+			}
+			params += "\"cwd\":\"" + json_escape(aWorkingDirectory) + "\",\"mcpServers\":[]}";
+			return acp_request(acp_session_id, aMethod, params);
+		}
+
+		[[nodiscard]] auto acp_prompt(const std::uint64_t aId, const std::string& aSession, const std::string_view aText) -> std::string
+		{
+			return acp_request(std::to_string(aId), "session/prompt", "{\"sessionId\":\"" + json_escape(aSession) + "\",\"prompt\":[{\"type\":\"text\",\"text\":\"" + json_escape(aText) + "\"}]}");
+		}
+
+		/// The identity a server request was sent with, as JSON, to answer it.
+		[[nodiscard]] auto acp_identity(const json_value& aId) -> std::optional<std::string>
+		{
+			if (aId.Kind == json_kind::number_value && !aId.Text.empty() && aId.Text.size() <= 32U) {
+				return aId.Text;
+			}
+			if (aId.Kind == json_kind::string_value && aId.Text.size() <= core::maximum_remote_run_id_bytes) {
+				return "\"" + json_escape(aId.Text) + "\"";
+			}
+			return std::nullopt;
+		}
+
+		[[nodiscard]] auto acp_answer(const std::string& aIdentity, const std::string& aResult) -> agent_protocol_event
+		{
+			return { .Kind = agent_protocol_event_kind::protocol_write, .Text = "{\"jsonrpc\":\"2.0\",\"id\":" + aIdentity + ",\"result\":" + aResult + "}\n", .Item = "answer:" + aIdentity };
+		}
+
+		[[nodiscard]] auto acp_refusal_answer(const std::string& aIdentity) -> agent_protocol_event
+		{
+			return { .Kind = agent_protocol_event_kind::protocol_write, .Text = "{\"jsonrpc\":\"2.0\",\"id\":" + aIdentity + ",\"error\":{\"code\":-32601,\"message\":\"BetterPullReview does not offer this to the agent\"}}\n", .Item = "answer:" + aIdentity };
+		}
+
+		[[nodiscard]] auto acp_cancelled_permission(const std::string& aIdentity) -> agent_protocol_event
+		{
+			return acp_answer(aIdentity, "{\"outcome\":{\"outcome\":\"cancelled\"}}");
+		}
+
+		/// What a refused request was, for the turn's activity: bounded, one line.
+		[[nodiscard]] auto acp_refused(const std::string_view aWhat) -> std::vector<agent_protocol_event>
+		{
+			auto subject = "Refused: " + first_line(aWhat);
+			if (subject.size() > maximum_agent_harness_warning_bytes) {
+				subject.resize(maximum_agent_harness_warning_bytes);
+			}
+			auto events = std::vector<agent_protocol_event>{ { .Kind = agent_protocol_event_kind::harness_warning, .Text = subject } };
+			events.push_back(doing_event(core::agent_doing::using_tool, std::move(subject)));
+			return events;
+		}
+
+		[[nodiscard]] auto acp_option_kind(const json_value& aOption) -> core::agent_session_option_kind
+		{
+			const auto* category = string_member(aOption, "category");
+			const auto* id       = string_member(aOption, "id");
+			const auto  named    = [&](const std::string_view aName) { return (category != nullptr && *category == aName) || (category == nullptr && id != nullptr && *id == aName); };
+			return named("model") ? core::agent_session_option_kind::model : named("thought_level") ? core::agent_session_option_kind::thinking_level
+																									: core::agent_session_option_kind::other;
+		}
+
+		/// The values one option offers, its groups flattened.
+		[[nodiscard]] auto acp_option_values(const json_value& aOffered, core::agent_session_option& aOption, const bool aGrouped) -> bool
+		{
+			if (aOffered.Kind != json_kind::array_value) {
+				return false;
+			}
+			for (const auto& offered : aOffered.Elements) {
+				if (const auto* group = member(offered, "options"); group != nullptr && !aGrouped) {
+					if (!acp_option_values(*group, aOption, true)) {
+						return false;
+					}
+					continue;
+				}
+				const auto* value = string_member(offered, "value");
+				const auto* name  = string_member(offered, "name");
+				if (value == nullptr || aOption.Values.size() >= core::maximum_agent_session_option_values) {
+					return false;
+				}
+				aOption.Values.push_back({ .Value = *value, .Name = name == nullptr ? *value : *name });
+			}
+			return true;
+		}
+
+		/// [[BPR-2425]]. A result's `configOptions`, bounded, or none when it
+		/// reports none.
+		[[nodiscard]] auto acp_config_options(const json_value& aResult) -> std::expected<std::optional<std::vector<core::agent_session_option>>, agent_protocol_failure>
+		{
+			const auto* listed = member(aResult, "configOptions");
+			if (listed == nullptr || listed->Kind == json_kind::null_value) {
+				return std::nullopt;
+			}
+			if (listed->Kind != json_kind::array_value || listed->Elements.size() > core::maximum_agent_session_options) {
+				return std::unexpected(agent_protocol_failure::malformed_frame);
+			}
+			auto options = std::vector<core::agent_session_option>{ };
+			for (const auto& reported : listed->Elements) {
+				const auto* id      = string_member(reported, "id");
+				const auto* current = string_member(reported, "currentValue");
+				const auto* offered = member(reported, "options");
+				auto        option  = core::agent_session_option{ };
+				if (id == nullptr || (offered != nullptr && !acp_option_values(*offered, option, false))) {
+					return std::unexpected(agent_protocol_failure::malformed_frame);
+				}
+				option.Id      = *id;
+				option.Kind    = acp_option_kind(reported);
+				option.Current = current == nullptr ? std::string{ } : *current;
+				options.push_back(std::move(option));
+			}
+			if (!core::valid_agent_session_options(options)) {
+				return std::unexpected(agent_protocol_failure::malformed_frame);
+			}
+			return options;
+		}
+
+		/// [[BPR-2424]]. A failed sign-in, as `agy acp` 1.5.20 answered a
+		/// signed-out `session/new`: -32000, "Authentication required".
+		[[nodiscard]] auto acp_names_sign_in(const json_value& aError) -> bool
+		{
+			const auto* code    = member(aError, "code");
+			const auto* message = string_member(aError, "message");
+			return (code != nullptr && code->Kind == json_kind::number_value && code->Text == "-32000")
+				|| (message != nullptr && (message->find("Authentication required") != std::string::npos || message->find("auth_required") != std::string::npos));
+		}
+
+		[[nodiscard]] auto acp_tool_doing(const std::string* aKind) -> core::agent_doing
+		{
+			if (aKind == nullptr) {
+				return core::agent_doing::using_tool;
+			}
+			return *aKind == "read" ? core::agent_doing::reading : *aKind == "search" ? core::agent_doing::searching
+				: *aKind == "execute"                                                 ? core::agent_doing::running
+				: *aKind == "edit" || *aKind == "delete" || *aKind == "move"          ? core::agent_doing::editing
+				: *aKind == "think"                                                   ? core::agent_doing::thinking
+																					  : core::agent_doing::using_tool;
 		}
 
 		/// [[BPR-2305]]. A Codex `error` item: a warning (a configuration
@@ -3537,6 +3695,12 @@ namespace bpr::application {
 				return (!aSettings.Effort || core::valid_agent_effort(core::agent_program::codex, *aSettings.Effort))
 					&& (!aSettings.Model || core::valid_claude_model(*aSettings.Model));
 			}
+			// RFC-BPR-0131 ([[BPR-2425]]). Antigravity takes both as session
+			// option values in JSON, never on its command line.
+			if (aProtocol == core::agent_protocol::antigravity_acp) {
+				return (!aSettings.Effort || core::valid_agent_effort(core::agent_program::antigravity, *aSettings.Effort))
+					&& (!aSettings.Model || core::valid_claude_model(*aSettings.Model));
+			}
 			return !aSettings.Model && !aSettings.Effort;
 		}
 		void append_claude_model(std::vector<std::string>& aArguments, const core::agent_setting_facts& aSettings)
@@ -3682,6 +3846,12 @@ namespace bpr::application {
 				bytes += app_server_thread_start(aMetadata).size() + app_server_turn_input("", "", aMetadata).size()
 					+ 6U * core::maximum_remote_run_id_bytes;
 			}
+			// [[BPR-2424]]. The session operation (its folder at the most a
+			// path may be), the option requests and the prompt's framing.
+			if (aProtocol == core::agent_protocol::antigravity_acp) {
+				bytes += acp_session_operation("session/resume", { }, { }).size() + acp_prompt(0U, { }, "").size() + 4096U
+					+ 8U * core::maximum_remote_run_id_bytes + 4U * core::maximum_agent_session_option_bytes;
+			}
 			return bytes;
 		}
 
@@ -3730,9 +3900,10 @@ namespace bpr::application {
 		if (aOptions.WritingOnly && aProfile.Protocol != core::agent_protocol::claude_stream_json) {
 			return std::unexpected(agent_launch_failure::invalid_profile);
 		}
-		// RFC-BPR-0131 ([[BPR-2422]]). The Antigravity protocol is known to
-		// settings and storage before its driver exists: nothing launches it.
-		if (aProfile.Protocol == core::agent_protocol::antigravity_acp) {
+		// RFC-BPR-0131 ([[BPR-2424]]). Antigravity's first release reviews
+		// only: no scratch folder, build, launcher sandbox, tool-free writing or
+		// read-only drafting applies to it (RFC-BPR-0131, deferred).
+		if (aProfile.Protocol == core::agent_protocol::antigravity_acp && (aOptions.Grant || aOptions.ReadOnlyTools || aOptions.WritingOnly || aOptions.RelyOnLauncherSandbox)) {
 			return std::unexpected(agent_launch_failure::invalid_profile);
 		}
 		// [[BPR-1900]]. Read-only drafting has a recorded allowlist for
@@ -3777,7 +3948,7 @@ namespace bpr::application {
 			return std::unexpected(agent_launch_failure::invalid_run_snapshot);
 		}
 		try {
-			auto counter = input_counter{ .Json = aProfile.Protocol == core::agent_protocol::codex_app_server || aProfile.Protocol == core::agent_protocol::claude_stream_json };
+			auto counter = input_counter{ .Json = aProfile.Protocol == core::agent_protocol::codex_app_server || aProfile.Protocol == core::agent_protocol::claude_stream_json || aProfile.Protocol == core::agent_protocol::antigravity_acp };
 			encode_supplement_into(counter, aSupplement);
 			encode_private_into(counter, aOptions);
 			if (!aSupplement.TourPrompt.empty() && aSupplement.Replay && counter.Bytes > core::maximum_tour_prompt_bytes) {
@@ -3899,8 +4070,12 @@ namespace bpr::application {
 				arguments.emplace_back(claude_user_setting_source);
 			}
 			break;
-		case core::agent_protocol::external_terminal:
+		// [[BPR-2424]]. `agy acp`, nothing else: its model and level are
+		// session options, and its sessions name no MCP server (Off).
 		case core::agent_protocol::antigravity_acp:
+			arguments.emplace_back("acp");
+			break;
+		case core::agent_protocol::external_terminal:
 			break;
 		}
 		// [[BPR-2304]]. The rules the owner's harness audits established hold
@@ -3986,7 +4161,7 @@ namespace bpr::application {
 		request.RunChecks         = aOptions.RunChecks;
 		request.Grant             = aOptions.Grant;
 		request.Profile           = aProfile.Id;
-		if (aProfile.Protocol == core::agent_protocol::codex_app_server) {
+		if (aProfile.Protocol == core::agent_protocol::codex_app_server || aProfile.Protocol == core::agent_protocol::antigravity_acp) {
 			request.DeferredContext = payload;
 		}
 		request.Metadata     = metadata;
@@ -4201,6 +4376,17 @@ namespace bpr::application {
 				counter.Bytes += 6U * core::maximum_remote_run_id_bytes;
 				counter.Json = true;
 				counter += aRequest.DeferredContext;
+			} else if (aRequest.Protocol == core::agent_protocol::antigravity_acp) {
+				// [[BPR-2424]]. The session operation, the option requests and
+				// the prompt's framing, with the message as JSON text.
+				counter += acp_session_operation("session/resume", { }, aRequest.WorkingDirectory);
+				counter += acp_prompt(0U, { }, "");
+				if (8U * core::maximum_remote_run_id_bytes + 4U * core::maximum_agent_session_option_bytes > maximum_agent_input_bytes - counter.Bytes) {
+					throw input_limit{ };
+				}
+				counter.Bytes += 8U * core::maximum_remote_run_id_bytes + 4U * core::maximum_agent_session_option_bytes;
+				counter.Json = true;
+				counter += aRequest.DeferredContext;
 			} else if (!aRequest.DeferredContext.empty()) {
 				return std::unexpected(agent_launch_failure::invalid_run_snapshot);
 			}
@@ -4262,7 +4448,8 @@ namespace bpr::application {
 		case agent_protocol_event_kind::check_relaxed:
 		case agent_protocol_event_kind::activity:
 		case agent_protocol_event_kind::harness_warning:
-		case agent_protocol_event_kind::file_change_result:   break;
+		case agent_protocol_event_kind::file_change_result:
+		case agent_protocol_event_kind::protocol_write:       break;
 		}
 		return std::unexpected(agent_protocol_failure::malformed_frame);
 	}
@@ -4292,6 +4479,11 @@ namespace bpr::application {
 				}
 				aRequest.Input = std::move(*input);
 			}
+			// [[BPR-2425]]. A kept ACP connection is initialized: its turn's
+			// writes come from the session's options (`start_acp_turn`).
+			if (aRequest.Protocol == core::agent_protocol::antigravity_acp) {
+				aRequest.Input.clear();
+			}
 		} else if (!aRequest.NativeHandle.empty()) {
 			if (aRequest.Protocol == core::agent_protocol::claude_stream_json) {
 				aRequest.Arguments.insert(aRequest.Arguments.end(), { "--resume", aRequest.NativeHandle });
@@ -4310,19 +4502,31 @@ namespace bpr::application {
 		auto       identities = std::move(NativeFrameTurns);
 		const auto reporting  = ReportActivity;
 		auto       version    = observed_tool_version();
-		*this                 = agent_protocol_decoder{ Protocol, WritingOnly, Purpose, ReadOnlyTools, Checks };
-		NativeFrameTurns      = std::move(identities);
-		ReportActivity        = reporting;
-		ToolVersion           = std::move(version);
-		ExpectedNativeHandle  = aHandle;
-		NativeTurn            = aTurn;
-		ConnectedNative       = true;
-		Answered              = false;
-		HeldOut               = false;
+		// [[BPR-2425]]. An ACP connection keeps its session's options, what
+		// reopening offered and its request identities.
+		auto       options   = std::move(AcpOptions);
+		const auto resume    = AcpCanResume;
+		const auto load      = AcpCanLoad;
+		const auto request   = AcpNextRequest;
+		*this                = agent_protocol_decoder{ Protocol, WritingOnly, Purpose, ReadOnlyTools, Checks };
+		NativeFrameTurns     = std::move(identities);
+		ReportActivity       = reporting;
+		ToolVersion          = std::move(version);
+		AcpOptions           = std::move(options);
+		AcpCanResume         = resume;
+		AcpCanLoad           = load;
+		AcpNextRequest       = request;
+		ExpectedNativeHandle = aHandle;
+		NativeTurn           = aTurn;
+		ConnectedNative      = true;
+		Answered             = false;
+		HeldOut              = false;
 		if (Protocol == core::agent_protocol::claude_stream_json) {
 			RemoteSession = std::move(aHandle);
 			Phase         = 1U;
-		} else if (Protocol == core::agent_protocol::codex_app_server) {
+		} else if (Protocol == core::agent_protocol::codex_app_server || Protocol == core::agent_protocol::antigravity_acp) {
+			// [[BPR-2424]]. An ACP connection resumes in its settled phase:
+			// `start_acp_turn` writes the turn.
 			RemoteThread = std::move(aHandle);
 			Phase        = 4U;
 		}
@@ -4332,7 +4536,9 @@ namespace bpr::application {
 	{
 		// [[BPR-2153]]. An App Server turn is not over while a `turn/steer`
 		// it was sent is unanswered: the answer says whether it was taken.
-		return !Failed && Pending.empty() && !awaiting_steer_reply() && ((Protocol == core::agent_protocol::claude_stream_json && Phase == 2U) || (Protocol == core::agent_protocol::codex_app_server && Phase == 6U) || (Protocol == core::agent_protocol::codex_jsonl_exec && Phase == 3U));
+		return !Failed && Pending.empty() && !awaiting_steer_reply()
+			&& ((Protocol == core::agent_protocol::claude_stream_json && Phase == 2U) || (Protocol == core::agent_protocol::codex_app_server && Phase == 6U) || (Protocol == core::agent_protocol::codex_jsonl_exec && Phase == 3U)
+				|| (Protocol == core::agent_protocol::antigravity_acp && Phase == 4U));
 	}
 
 	auto agent_protocol_decoder::observed_tool_version() const -> std::string
@@ -4603,6 +4809,9 @@ namespace bpr::application {
 		if (Failed) {
 			return std::unexpected(agent_protocol_failure::malformed_frame);
 		}
+		if (Protocol == core::agent_protocol::antigravity_acp && Purpose == agent_launch_purpose::conversation) {
+			return push_acp(aBytes);
+		}
 		if (Purpose == agent_launch_purpose::model_catalog) {
 			// Owner look v006. A catalog run carries no conversation, so the
 			// causal order its two follow-ups protect does not apply; the
@@ -4739,12 +4948,16 @@ namespace bpr::application {
 
 	auto agent_protocol_decoder::frame_limit() const noexcept -> std::size_t
 	{
-		return Protocol == core::agent_protocol::claude_stream_json ? maximum_claude_frame_bytes : maximum_agent_frame_bytes;
+		return Protocol == core::agent_protocol::claude_stream_json ? maximum_claude_frame_bytes
+			: Protocol == core::agent_protocol::antigravity_acp     ? maximum_acp_frame_bytes
+																	: maximum_agent_frame_bytes;
 	}
 
 	auto agent_protocol_decoder::stream_limit() const noexcept -> std::size_t
 	{
-		return Protocol == core::agent_protocol::claude_stream_json ? maximum_claude_stdout_bytes : maximum_agent_stdout_bytes;
+		return Protocol == core::agent_protocol::claude_stream_json ? maximum_claude_stdout_bytes
+			: Protocol == core::agent_protocol::antigravity_acp     ? maximum_acp_stdout_bytes
+																	: maximum_agent_stdout_bytes;
 	}
 
 	void agent_protocol_decoder::reject_line(const std::string_view aLine)
@@ -4836,6 +5049,7 @@ namespace bpr::application {
 		const auto complete
 			= (Protocol == core::agent_protocol::codex_app_server && Phase == 6U)
 			|| (Protocol == core::agent_protocol::codex_jsonl_exec && Phase == 3U)
+			|| (Protocol == core::agent_protocol::antigravity_acp && Phase == 4U)
 			|| (Protocol == core::agent_protocol::claude_stream_json && (Phase == 2U || (Phase == 3U && Helpers.Running.empty())));
 		if (!complete) {
 			Failed = true;
@@ -4867,6 +5081,420 @@ namespace bpr::application {
 		}
 		Phase = followsInitialization ? 2U : 4U;
 		return { };
+	}
+	// RFC-BPR-0131 ([[BPR-2424]], [[BPR-2425]]). An Antigravity ACP
+	// connection, by phase: 0 `initialize` was sent; 1 the session operation
+	// (`session/new`, `session/resume` or `session/load`); 2 a
+	// `session/set_config_option`; 3 the prompt; 4 the prompt settled, and the
+	// connection may take another turn.
+	void agent_protocol_decoder::plan_acp_turn(agent_acp_turn aTurn) { AcpTurn = std::move(aTurn); }
+
+	auto agent_protocol_decoder::acp_fail(const agent_protocol_failure aFailure, std::string aWhy) -> std::unexpected<agent_protocol_failure>
+	{
+		Failed = true;
+		if (Refusal.empty()) {
+			Refusal = std::move(aWhy);
+		}
+		return std::unexpected(aFailure);
+	}
+
+	auto agent_protocol_decoder::acp_prompt_open() const noexcept -> bool { return Protocol == core::agent_protocol::antigravity_acp && Phase == 3U && AcpPromptWritten && !Failed; }
+
+	void agent_protocol_decoder::acp_written(const std::string_view aItem)
+	{
+		if (aItem == "prompt") {
+			AcpPromptWritten = true;
+		} else if (aItem.starts_with("answer:")) {
+			std::erase(AcpOpen, std::string{ aItem.substr(7U) });
+		}
+	}
+
+	auto agent_protocol_decoder::begin_acp_cancel() -> std::vector<agent_protocol_event>
+	{
+		auto events = std::vector<agent_protocol_event>{ };
+		if (!acp_prompt_open() || AcpCancelling) {
+			return events;
+		}
+		AcpCancelling = true;
+		// ACP: every pending permission request is answered cancelled.
+		for (const auto& identity : AcpOpen) {
+			events.push_back(acp_cancelled_permission(identity));
+		}
+		events.push_back({ .Kind = agent_protocol_event_kind::protocol_write, .Text = "{\"jsonrpc\":\"2.0\",\"method\":\"session/cancel\",\"params\":{\"sessionId\":\"" + json_escape(RemoteThread) + "\"}}\n" });
+		return events;
+	}
+
+	auto agent_protocol_decoder::continue_acp_options(std::vector<agent_protocol_event>& aEvents) -> std::expected<void, agent_protocol_failure>
+	{
+		const auto step = core::plan_agent_session_options(AcpOptions, AcpTurn.Wanted, AcpSet);
+		if (step.Kind == core::agent_session_option_step_kind::refused) {
+			return acp_fail(agent_protocol_failure::option_unavailable, step.Refusal);
+		}
+		if (step.Kind == core::agent_session_option_step_kind::set) {
+			AcpSet.push_back(step.Option);
+			AcpRequest = AcpNextRequest++;
+			aEvents.push_back({ .Kind = agent_protocol_event_kind::protocol_write,
+								.Text = acp_request(std::to_string(AcpRequest), "session/set_config_option",
+													"{\"sessionId\":\"" + json_escape(RemoteThread) + "\",\"configId\":\"" + json_escape(step.Option) + "\",\"value\":\"" + json_escape(step.Value) + "\"}") });
+			Phase = 2U;
+			return { };
+		}
+		// The model and level the session runs the turn with, as it reports
+		// them: kept apart from the configured and the requested ones. Only a
+		// fact the provenance bounds admit is kept.
+		auto report = core::agent_reported_facts{ .Basis = "antigravity_acp.configOptions.currentValue: model,thought_level" };
+		if (auto model = core::current_agent_session_option(AcpOptions, core::agent_session_option_kind::model); model && core::valid_claude_model(*model)) {
+			report.Settings.Model = std::move(model);
+		}
+		if (auto level = core::current_agent_session_option(AcpOptions, core::agent_session_option_kind::thinking_level); level && core::valid_agent_effort(core::agent_program::antigravity, *level)) {
+			report.Settings.Effort = std::move(level);
+		}
+		if (report.Settings != core::agent_setting_facts{ }) {
+			if (auto appended = core::append_runtime_report(Metadata, report)) {
+				Metadata = std::move(*appended);
+			}
+		}
+		aEvents.push_back({ .Kind = agent_protocol_event_kind::protocol_write, .Text = acp_prompt(NativeTurn, RemoteThread, AcpTurn.Prompt), .Item = "prompt" });
+		Phase = 3U;
+		return { };
+	}
+
+	auto agent_protocol_decoder::start_acp_turn() -> std::expected<std::vector<agent_protocol_event>, agent_protocol_failure>
+	{
+		if (Failed || Protocol != core::agent_protocol::antigravity_acp || !ConnectedNative || Phase != 4U || RemoteThread.empty()) {
+			Failed = true;
+			return std::unexpected(agent_protocol_failure::causal_violation);
+		}
+		auto events = std::vector<agent_protocol_event>{ };
+		if (const auto continued = continue_acp_options(events); !continued) {
+			return std::unexpected(continued.error());
+		}
+		return events;
+	}
+
+	auto agent_protocol_decoder::push_acp(const std::string_view aBytes) -> std::expected<std::vector<agent_protocol_event>, agent_protocol_failure>
+	{
+		// A replayed frame counts toward the replay bound, any other toward
+		// the stream's; both are known only once a whole frame is read.
+		if (aBytes.size() > stream_limit() + maximum_acp_replay_bytes - TotalBytes - AcpReplayBytes) {
+			Failed = true;
+			return std::unexpected(agent_protocol_failure::output_too_large);
+		}
+		auto scanFrom = Pending.size();
+		Pending.append(aBytes);
+		auto messages = std::vector<agent_protocol_event>{ };
+		while (true) {
+			const auto newline = Pending.find('\n', scanFrom);
+			scanFrom           = 0U;
+			if (newline == std::string::npos) {
+				break;
+			}
+			if (newline > frame_limit()) {
+				reject_line(Pending);
+				Failed = true;
+				return std::unexpected(agent_protocol_failure::frame_too_large);
+			}
+			auto frame = Pending.substr(0U, newline);
+			Pending.erase(0U, newline + 1U);
+			auto  replay  = false;
+			auto  decoded = decode_acp_frame(frame, replay);
+			auto& total   = replay ? AcpReplayBytes : TotalBytes;
+			if (frame.size() + 1U > (replay ? maximum_acp_replay_bytes : stream_limit()) - total) {
+				reject_line(frame);
+				Failed = true;
+				return std::unexpected(agent_protocol_failure::output_too_large);
+			}
+			total += frame.size() + 1U;
+			if (!decoded) {
+				reject_line(frame);
+				Failed = true;
+				return std::unexpected(decoded.error());
+			}
+			if (!ReportActivity) {
+				std::erase_if(*decoded, [](const agent_protocol_event& aEvent) { return aEvent.Kind == agent_protocol_event_kind::activity; });
+			}
+			if (!retain_output(*decoded)) {
+				reject_line(frame);
+				Failed = true;
+				return std::unexpected(agent_protocol_failure::output_too_large);
+			}
+			for (auto& event : *decoded) {
+				if (event.Kind == agent_protocol_event_kind::output) {
+					event.Item.clear();
+					event.CompleteItem = true;
+				}
+			}
+			messages.insert(messages.end(), std::make_move_iterator(decoded->begin()), std::make_move_iterator(decoded->end()));
+		}
+		if (Pending.size() > frame_limit()) {
+			reject_line(Pending);
+			Failed = true;
+			return std::unexpected(agent_protocol_failure::frame_too_large);
+		}
+		Answered = Answered || (Phase == 4U && !AcpCancelSettled);
+		return messages;
+	}
+
+	auto agent_protocol_decoder::decode_acp_frame(const std::string_view aFrame, bool& aReplay) -> std::expected<std::vector<agent_protocol_event>, agent_protocol_failure>
+	{
+		auto parsed = bounded_json_parser{ aFrame }.parse();
+		if (!parsed || parsed->Kind != json_kind::object_value) {
+			return std::unexpected(agent_protocol_failure::malformed_frame);
+		}
+		const auto* id     = member(*parsed, "id");
+		const auto* method = string_member(*parsed, "method");
+		const auto* params = member(*parsed, "params");
+		auto        events = std::vector<agent_protocol_event>{ };
+		// A notification: what the session is doing.
+		if (method != nullptr && id == nullptr) {
+			if (*method != "session/update") {
+				note_read_past(Helpers, "acp:" + *method);
+				return events;
+			}
+			const auto* session = params == nullptr ? nullptr : string_member(*params, "sessionId");
+			const auto* update  = params == nullptr ? nullptr : object_member(*params, "update");
+			const auto* kind    = update == nullptr ? nullptr : string_member(*update, "sessionUpdate");
+			if (session == nullptr || update == nullptr || kind == nullptr) {
+				return std::unexpected(agent_protocol_failure::malformed_frame);
+			}
+			// Replay while `session/load` reopens the session: read past,
+			// never the turn's, and bounded apart.
+			if (Phase == 1U) {
+				aReplay = AcpLoading;
+				note_read_past(Helpers, AcpLoading ? "acp:replay" : "acp:" + *kind);
+				return events;
+			}
+			if (*session != RemoteThread) {
+				return std::unexpected(agent_protocol_failure::malformed_frame);
+			}
+			if (*kind == "config_option_update") {
+				if (auto options = acp_config_options(*update); !options) {
+					return std::unexpected(options.error());
+				} else if (*options) {
+					AcpOptions = std::move(**options);
+				}
+				return events;
+			}
+			// Between turns, or before the prompt: nothing is the turn's.
+			if (Phase != 3U) {
+				note_read_past(Helpers, "acp:" + *kind);
+				return events;
+			}
+			if (*kind == "agent_message_chunk") {
+				const auto* content = object_member(*update, "content");
+				const auto* type    = content == nullptr ? nullptr : string_member(*content, "type");
+				const auto* text    = content == nullptr ? nullptr : string_member(*content, "text");
+				if (type == nullptr || *type != "text" || text == nullptr) {
+					note_read_past(Helpers, "acp:agent_message_chunk:other");
+					return events;
+				}
+				if (AcpThinking) {
+					AcpThinking = false;
+					events.push_back(doing_event(core::agent_doing::writing));
+				}
+				events.push_back({ .Kind = agent_protocol_event_kind::output, .Text = *text, .Item = "acp-" + std::to_string(NativeTurn) + "-" + std::to_string(AcpMessageItem), .CompleteItem = false });
+				return events;
+			}
+			if (*kind == "agent_thought_chunk") {
+				// The thought itself is never kept: that one was written.
+				if (!AcpThinking) {
+					AcpThinking = true;
+					events.push_back({ .Kind = agent_protocol_event_kind::thinking_reported });
+					events.push_back(doing_event(core::agent_doing::thinking));
+				}
+				return events;
+			}
+			if (*kind == "tool_call") {
+				const auto* call  = string_member(*update, "toolCallId");
+				const auto* title = string_member(*update, "title");
+				if (call == nullptr || call->empty() || call->size() > core::maximum_remote_run_id_bytes) {
+					return std::unexpected(agent_protocol_failure::malformed_frame);
+				}
+				// Words after a tool call open a paragraph of their own.
+				++AcpMessageItem;
+				AcpThinking  = false;
+				auto subject = title == nullptr ? std::string{ } : first_line(*title);
+				events.push_back(doing_event(acp_tool_doing(string_member(*update, "kind")), subject));
+				events.push_back({ .Kind = agent_protocol_event_kind::tool_activity, .Text = subject.substr(0U, maximum_agent_tool_activity_bytes), .Item = *call });
+				return events;
+			}
+			// A tool call's progress, the agent's plan, its commands, mode,
+			// session title and usage, the reviewer's own echoed message, and
+			// any update a later version declares: read past.
+			note_read_past(Helpers, "acp:" + *kind);
+			return events;
+		}
+		// A request from the agent: answered at once, by policy.
+		if (method != nullptr) {
+			const auto identity = acp_identity(*id);
+			if (!identity) {
+				return std::unexpected(agent_protocol_failure::malformed_frame);
+			}
+			if (*method != "session/request_permission") {
+				// BPR offered no filesystem and no terminal: such a request,
+				// and any other, is out of scope.
+				events = acp_refused(*method);
+				events.push_back(acp_refusal_answer(*identity));
+				return events;
+			}
+			const auto* session = params == nullptr ? nullptr : string_member(*params, "sessionId");
+			const auto* call    = params == nullptr ? nullptr : object_member(*params, "toolCall");
+			const auto* offered = params == nullptr ? nullptr : member(*params, "options");
+			const auto* title   = call == nullptr ? nullptr : string_member(*call, "title");
+			if (session == nullptr || offered == nullptr || offered->Kind != json_kind::array_value) {
+				return std::unexpected(agent_protocol_failure::malformed_frame);
+			}
+			const auto asked = title == nullptr ? std::string{ "a permission request" } : *title;
+			events           = acp_refused(asked);
+			if (AcpCancelling) {
+				events.push_back(acp_cancelled_permission(*identity));
+				AcpOpen.push_back(*identity);
+				return events;
+			}
+			const auto reject = std::ranges::find_if(offered->Elements, [](const json_value& aOption) {
+				const auto* kind = string_member(aOption, "kind");
+				return kind != nullptr && *kind == "reject_once" && string_member(aOption, "optionId") != nullptr;
+			});
+			// A request with no way to refuse it, the policy cannot answer:
+			// the turn ends and its connection is retired.
+			if (reject == offered->Elements.end()) {
+				return acp_fail(agent_protocol_failure::tool_refused, "Antigravity asked to " + first_line(asked) + " and offered no way to refuse it, so the turn was stopped.");
+			}
+			events.push_back(acp_answer(*identity, "{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"" + json_escape(*string_member(*reject, "optionId")) + "\"}}"));
+			AcpOpen.push_back(*identity);
+			return events;
+		}
+		// A response, to the one request outstanding.
+		if (id == nullptr || id->Kind != json_kind::number_value) {
+			return std::unexpected(agent_protocol_failure::malformed_frame);
+		}
+		const auto  expected = Phase == 0U ? std::string{ acp_initialize_id } : Phase == 1U ? std::string{ acp_session_id }
+			: Phase == 2U                                                                   ? std::to_string(AcpRequest)
+			: Phase == 3U                                                                   ? std::to_string(NativeTurn)
+																							: std::string{ };
+		const auto* error    = object_member(*parsed, "error");
+		const auto* result   = object_member(*parsed, "result");
+		if (expected.empty() || id->Text != expected) {
+			return std::unexpected(agent_protocol_failure::causal_violation);
+		}
+		if (error == nullptr && result == nullptr) {
+			return std::unexpected(agent_protocol_failure::malformed_frame);
+		}
+		if (Phase == 0U) {
+			if (error != nullptr) {
+				return acp_fail(agent_protocol_failure::remote_failed, "Antigravity did not start its ACP connection.");
+			}
+			const auto* version = member(*result, "protocolVersion");
+			if (version == nullptr || version->Kind != json_kind::number_value || version->Text != "1") {
+				return acp_fail(agent_protocol_failure::remote_failed, "This Antigravity CLI speaks another version of ACP than 1, the one BetterPullReview speaks.");
+			}
+			const auto* capabilities = object_member(*result, "agentCapabilities");
+			const auto* load         = capabilities == nullptr ? nullptr : member(*capabilities, "loadSession");
+			const auto* session      = capabilities == nullptr ? nullptr : object_member(*capabilities, "sessionCapabilities");
+			AcpCanLoad               = load != nullptr && load->Kind == json_kind::boolean_value && load->Boolean;
+			AcpCanResume             = session != nullptr && object_member(*session, "resume") != nullptr;
+			const auto* agent        = object_member(*result, "agentInfo");
+			if (const auto* reported = agent == nullptr ? nullptr : string_member(*agent, "version"); reported != nullptr && !reported->empty() && reported->size() <= 64U) {
+				auto fact        = core::agent_reported_facts{ .Basis = "antigravity_acp.initialize.result.agentInfo.version" };
+				fact.ToolVersion = *reported;
+				if (auto appended = core::append_runtime_report(Metadata, fact)) {
+					Metadata = std::move(*appended);
+				}
+			}
+			Phase = 1U;
+			if (ExpectedNativeHandle.empty()) {
+				events.push_back({ .Kind = agent_protocol_event_kind::protocol_write, .Text = acp_session_operation("session/new", { }, AcpTurn.WorkingDirectory) });
+				return events;
+			}
+			// A kept conversation reopens its own session, by its handle, or
+			// not at all: never a new or a most-recent one.
+			if (!AcpCanResume && !AcpCanLoad) {
+				return acp_fail(agent_protocol_failure::remote_failed, "This Antigravity CLI cannot reopen a conversation, so this one was not continued. Start a new session; nothing was sent.");
+			}
+			AcpLoading   = !AcpCanResume;
+			RemoteThread = ExpectedNativeHandle;
+			events.push_back({ .Kind = agent_protocol_event_kind::protocol_write, .Text = acp_session_operation(AcpCanResume ? "session/resume" : "session/load", ExpectedNativeHandle, AcpTurn.WorkingDirectory) });
+			return events;
+		}
+		if (Phase == 1U) {
+			AcpLoading = false;
+			if (error != nullptr) {
+				if (!ExpectedNativeHandle.empty()) {
+					return acp_fail(agent_protocol_failure::remote_failed, "Antigravity no longer has this conversation's session, so it was not continued. Start a new session; nothing was sent.");
+				}
+				return acp_names_sign_in(*error) ? acp_fail(agent_protocol_failure::not_signed_in, std::string{ agent_sign_in_failure_words })
+												 : acp_fail(agent_protocol_failure::remote_failed, "Antigravity did not open a session.");
+			}
+			if (ExpectedNativeHandle.empty()) {
+				const auto* session = string_member(*result, "sessionId");
+				if (session == nullptr || !native_session_name(*session)) {
+					return std::unexpected(agent_protocol_failure::malformed_frame);
+				}
+				RemoteThread = *session;
+			}
+			auto options = acp_config_options(*result);
+			if (!options) {
+				return std::unexpected(options.error());
+			}
+			if (*options) {
+				AcpOptions = std::move(**options);
+			}
+			auto fact         = core::agent_reported_facts{ .Basis = "antigravity_acp.session.sessionId" };
+			fact.RemoteThread = RemoteThread;
+			if (auto appended = core::append_runtime_report(Metadata, fact)) {
+				Metadata = std::move(*appended);
+			}
+			// The handle is stored before anything else is written.
+			events.push_back({ .Kind = agent_protocol_event_kind::context_channel_ready, .Text = RemoteThread });
+			if (const auto continued = continue_acp_options(events); !continued) {
+				return std::unexpected(continued.error());
+			}
+			return events;
+		}
+		if (Phase == 2U) {
+			if (error != nullptr) {
+				return acp_fail(agent_protocol_failure::option_unavailable, "Antigravity refused the model or thinking level this turn asked for. Choose another, or the agent's default; nothing was sent.");
+			}
+			auto options = acp_config_options(*result);
+			if (!options) {
+				return std::unexpected(options.error());
+			}
+			if (*options) {
+				AcpOptions = std::move(**options);
+			}
+			if (const auto continued = continue_acp_options(events); !continued) {
+				return std::unexpected(continued.error());
+			}
+			return events;
+		}
+		// Phase 3: the prompt settles on its own response, by its stop reason.
+		if (error != nullptr) {
+			if (names_usage_limit(error)) {
+				return std::unexpected(agent_protocol_failure::usage_limit);
+			}
+			return acp_names_sign_in(*error) ? acp_fail(agent_protocol_failure::not_signed_in, std::string{ agent_sign_in_failure_words })
+											 : std::unexpected(agent_protocol_failure::remote_failed);
+		}
+		const auto* reason = string_member(*result, "stopReason");
+		if (reason == nullptr) {
+			return std::unexpected(agent_protocol_failure::malformed_frame);
+		}
+		if (*reason == "cancelled") {
+			if (!AcpCancelling) {
+				return std::unexpected(agent_protocol_failure::remote_interrupted);
+			}
+			AcpCancelSettled = true;
+		} else if (*reason == "max_tokens" || *reason == "max_turn_requests") {
+			events.push_back({ .Kind = agent_protocol_event_kind::harness_warning,
+							   .Text = *reason == "max_tokens" ? "Antigravity ended the turn at its token limit (max_tokens)." : "Antigravity ended the turn at its limit of model requests (max_turn_requests)." });
+		} else if (*reason == "refusal") {
+			return acp_fail(agent_protocol_failure::remote_failed, "Antigravity refused to answer this request.");
+		} else if (*reason != "end_turn") {
+			return std::unexpected(agent_protocol_failure::malformed_frame);
+		}
+		Phase = 4U;
+		AcpOpen.clear();
+		return events;
 	}
 #endif
 
@@ -5003,6 +5631,7 @@ namespace bpr::application {
 		case agent_protocol_failure::tool_refused:                  return "tool_refused";
 		case agent_protocol_failure::helpers_unfinished:            return "helpers_unfinished";
 		case agent_protocol_failure::usage_limit:                   return "usage_limit";
+		case agent_protocol_failure::option_unavailable:            return "option_unavailable";
 		}
 		return "unknown";
 	}

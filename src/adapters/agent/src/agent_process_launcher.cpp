@@ -264,7 +264,7 @@ namespace bpr::adapters::agent {
 			[[nodiscard]] auto write(const std::string_view aBytes)
 				-> detail::agent_protocol_write_status override
 			{
-				if (Cancelled()) {
+				if (cancelled_now()) {
 					return detail::agent_protocol_write_status::cancelled;
 				}
 				const auto bytes = QByteArray{
@@ -277,7 +277,7 @@ namespace bpr::adapters::agent {
 				// QProcess::write only queues bytes. Keep the source claim until Qt
 				// has drained its buffer into the child pipe or the child is stopped.
 				while (State.Process.bytesToWrite() > 0) {
-					if (Cancelled()) {
+					if (cancelled_now()) {
 						static_cast<void>(end_process_tree(State));
 						return detail::agent_protocol_write_status::cancelled;
 					}
@@ -337,7 +337,7 @@ namespace bpr::adapters::agent {
 							== QProcess::NormalExit,
 					};
 				}
-				if (Cancelled()) {
+				if (cancelled_now()) {
 					return { .Status = detail::agent_protocol_wait_status::cancelled };
 				}
 				if (Elapsed.elapsed() >= TimeoutMilliseconds) {
@@ -353,7 +353,21 @@ namespace bpr::adapters::agent {
 				return end_process_tree(State);
 			}
 
+			/// [[BPR-2424]]. Stop's cooperative grace for an ACP prompt.
+			[[nodiscard]] auto begin_grace(const int aMilliseconds) -> bool override
+			{
+				Grace.start();
+				GraceMilliseconds = aMilliseconds;
+				return true;
+			}
+			void end_grace() noexcept override { GraceMilliseconds.reset(); }
+
 		private:
+			[[nodiscard]] auto cancelled_now() const -> bool
+			{
+				return Cancelled() && !(GraceMilliseconds && Grace.elapsed() < *GraceMilliseconds);
+			}
+
 			[[nodiscard]] auto read_available(
 				const QProcess::ProcessChannel aChannel,
 				qint64&                        aBatchRemaining,
@@ -390,6 +404,8 @@ namespace bpr::adapters::agent {
 			QElapsedTimer&               Elapsed;
 			int                          TimeoutMilliseconds;
 			const std::function<bool()>& Cancelled;
+			QElapsedTimer                Grace;
+			std::optional<int>           GraceMilliseconds;
 			qint64                       StandardOutputBatchRemaining = 0;
 			qint64                       StandardErrorBatchRemaining  = 0;
 		};
@@ -417,6 +433,16 @@ namespace bpr::adapters::agent {
 		const std::stop_token                    aStop)
 		-> application::agent_run_result
 	{
+#if !defined(BPR_BUILD_TESTING)
+		// RFC-BPR-0131 ([[BPR-2424]]). Until a review scope is qualified for
+		// Antigravity CLI (BPR-2427, BPR-2429), a shipped build starts no
+		// `agy`: only a tests-on build's fixture answers its protocol.
+		if (aGiven.Protocol == core::agent_protocol::antigravity_acp) {
+			auto refused          = application::agent_run_result{ .Session = aGiven.Session, .Outcome = application::agent_run_outcome::failed_to_start, .Run = aGiven.Run };
+			refused.RefusalReason = "Antigravity CLI is not yet qualified for review in this build, so it was not started.";
+			return refused;
+		}
+#endif
 		if (!aGiven.NativeConversation.empty() && aGiven.NativeConnection == nullptr
 			&& aGiven.Protocol != core::agent_protocol::codex_jsonl_exec) {
 			return Implementation->native_run(aGiven, aTimeoutMilliseconds, aSink, aStop);

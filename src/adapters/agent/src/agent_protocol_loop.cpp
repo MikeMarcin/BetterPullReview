@@ -33,6 +33,7 @@ namespace bpr::adapters::agent::detail {
 				, IsAppServer{
 					aRequest.Protocol == core::agent_protocol::codex_app_server
 				}
+				, IsAcp{ aRequest.Protocol == core::agent_protocol::antigravity_acp }
 			{
 				Decoder.expect_native_handle(Request.NativeHandle);
 				Decoder.expect_response(Request.NativeTurn);
@@ -40,6 +41,16 @@ namespace bpr::adapters::agent::detail {
 				if (Request.NativeConnected) {
 					Decoder.continue_native(Request.NativeHandle, Request.NativeTurn);
 					AppServerPhase = IsAppServer ? 2U : 0U;
+				}
+				// RFC-BPR-0131 ([[BPR-2424]]). What the ACP turn writes once
+				// its session is open: the folder, the message and the model
+				// and effort it asks for (requested over configured).
+				if (IsAcp) {
+					const auto& settings = Request.Metadata;
+					Decoder.plan_acp_turn({ .WorkingDirectory = Request.WorkingDirectory,
+											.Prompt           = Request.DeferredContext,
+											.Wanted           = { settings.Requested.Model ? settings.Requested.Model : settings.Configured.Model,
+																  settings.Requested.Effort ? settings.Requested.Effort : settings.Configured.Effort } });
 				}
 			}
 
@@ -49,9 +60,20 @@ namespace bpr::adapters::agent::detail {
 					record_protocol_failure(admitted.error() == application::agent_launch_failure::input_too_large ? application::agent_protocol_failure::input_too_large : application::agent_protocol_failure::invalid_runtime_metadata);
 				} else {
 					Result.Metadata = Request.Metadata;
-					write_input(Request.Input, !IsAppServer || Request.NativeConnected);
+					// [[BPR-2424]]. An ACP run's review material is its prompt,
+					// written once its session is open; a kept connection's
+					// turn starts from the session's options.
+					if (!IsAcp) {
+						write_input(Request.Input, !IsAppServer || Request.NativeConnected);
+					} else if (!Request.NativeConnected) {
+						write_input(Request.Input);
+					} else if (auto started = Decoder.start_acp_turn(); !started) {
+						record_protocol_failure(started.error());
+					} else {
+						process_messages(*started);
+					}
 				}
-				if (!IsAppServer && !has_cause() && !native()) {
+				if (!IsAppServer && !IsAcp && !has_cause() && !native()) {
 					Transport.close_input();
 				}
 
@@ -68,7 +90,9 @@ namespace bpr::adapters::agent::detail {
 						Transport.close_input();
 						InputClosed = true;
 					}
-					if (native() && !has_cause() && Decoder.turn_complete()) {
+					// An ACP turn settles on its prompt's response, kept
+					// connection or not: `agy acp` serves until it is ended.
+					if ((native() || IsAcp) && !has_cause() && Decoder.turn_complete()) {
 						finish_protocol();
 						ClassifiedOutcome = application::agent_run_outcome::success;
 						break;
@@ -76,6 +100,9 @@ namespace bpr::adapters::agent::detail {
 					if (!has_cause()) {
 						record_wait(Transport.wait());
 					}
+				}
+				if (IsAcp && ForcedOutcome == application::agent_run_outcome::cancelled && !ProcessExit && Decoder.acp_prompt_open()) {
+					cancel_cooperatively();
 				}
 
 				if (ProcessExit && !has_cause()) {
@@ -105,7 +132,7 @@ namespace bpr::adapters::agent::detail {
 					}
 				}
 
-				const auto terminated = native() && !has_cause() && ClassifiedOutcome == application::agent_run_outcome::success ? true : Transport.terminate();
+				const auto terminated = native() && ((!has_cause() && ClassifiedOutcome == application::agent_run_outcome::success) || CooperativelySettled) ? true : Transport.terminate();
 				if (
 					!terminated && !has_cause()
 					&& ClassifiedOutcome
@@ -151,12 +178,45 @@ namespace bpr::adapters::agent::detail {
 
 			[[nodiscard]] auto reusable() const noexcept -> bool { return Decoder.native_connection_reusable(); }
 
+			/// \brief [[BPR-2424]]. Stop settled the ACP prompt as cancelled
+			/// within its grace: the connection may take another turn.
+			[[nodiscard]] auto settled_cooperatively() const noexcept -> bool { return CooperativelySettled; }
+
 			[[nodiscard]] auto accepts_next_turn() const noexcept -> bool { return Decoder.turn_complete(); }
 
 			[[nodiscard]] auto release_decoder() -> application::agent_protocol_decoder { return std::move(Decoder); }
 
 		private:
 			[[nodiscard]] auto native() const noexcept -> bool { return !Request.NativeConversation.empty() || Request.NativeConnection != nullptr; }
+
+			/// \brief RFC-BPR-0131 ([[BPR-2424]]). Stop on an ACP prompt that
+			/// was written: every permission request not yet answered is
+			/// answered cancelled, one `session/cancel` goes, and the prompt
+			/// has `acp_cancel_grace_milliseconds` to settle. Settled as
+			/// cancelled, the connection is kept; otherwise (a stalled
+			/// server, a transport that grants no grace) the run ends here and
+			/// its process tree is terminated. Either way the run is
+			/// cancelled, unless it answered first. Nothing is resent.
+			void cancel_cooperatively()
+			{
+				if (!Transport.begin_grace(application::acp_cancel_grace_milliseconds)) {
+					return;
+				}
+				ForcedOutcome.reset();
+				auto cancelling = Decoder.begin_acp_cancel();
+				process_messages(cancelling);
+				while (!has_cause() && !ProcessExit) {
+					drain_available();
+					if (has_cause() || Decoder.turn_complete()) {
+						break;
+					}
+					record_wait(Transport.wait());
+				}
+				Transport.end_grace();
+				CooperativelySettled = !has_cause() && !ProcessExit && Decoder.acp_cancel_settled() && Decoder.turn_complete();
+				ProtocolFailure.reset();
+				ForcedOutcome = application::agent_run_outcome::cancelled;
+			}
 			[[nodiscard]] auto has_cause() const noexcept -> bool
 			{
 				return ForcedOutcome.has_value() || ProtocolFailure.has_value();
@@ -640,6 +700,23 @@ namespace bpr::adapters::agent::detail {
 								Result.FailedWrites.push_back(message.Text);
 							}
 						}
+					} else if (message.Kind == application::agent_protocol_event_kind::protocol_write) {
+						// [[BPR-2424]]. The prompt carries the review material
+						// and its input claim; an answer settles its request.
+						write_input(message.Text, message.Item == "prompt");
+						if (has_cause()) {
+							return;
+						}
+						Decoder.acp_written(message.Item);
+					} else if (IsAcp && message.Kind == application::agent_protocol_event_kind::context_channel_ready) {
+						// The session's handle is stored before its first prompt.
+						if (native() && Request.SaveNativeHandle && SavedNativeHandle != message.Text) {
+							if (!(*Request.SaveNativeHandle)(message.Text)) {
+								record_forced_outcome(application::agent_run_outcome::private_storage_failure);
+								return;
+							}
+							SavedNativeHandle = message.Text;
+						}
 					} else if (message.Kind == application::agent_protocol_event_kind::model_catalog) {
 						// Owner look v006: a catalog run ends once its list is in.
 						Result.ModelCatalog = message.Text;
@@ -766,6 +843,12 @@ namespace bpr::adapters::agent::detail {
 				}
 				Result.AssistantItems      = Decoder.assistant_items();
 				Result.StandardOutputBytes = Decoder.pushed_bytes();
+				// [[BPR-2424]]. What the decoder said about its refusal (an
+				// option the session does not offer, a session it no longer
+				// has) is the reviewer's to read.
+				if (ProtocolFailure && Result.RefusalReason.empty()) {
+					Result.RefusalReason = Decoder.refusal_reason();
+				}
 				if (ProtocolFailure) {
 					// [[BPR-2320]]. A run that refused no line names the
 					// first it read past: a program's plain text.
@@ -855,14 +938,16 @@ namespace bpr::adapters::agent::detail {
 			std::uint32_t                                        Steps = 0U;
 			std::string                                          ReportedToolVersion;
 			std::array<char, protocol_buffer_bytes>              Buffer{ };
-			bool                                                 InputClosed    = false;
-			std::size_t                                          IdleBytes      = 0U;
-			std::size_t                                          InputBytes     = 0;
-			std::uint64_t                                        Sequence       = 0U;
-			std::uint8_t                                         AppServerPhase = 0U;
-			bool                                                 Signalled      = false;
-			std::chrono::steady_clock::time_point                LastFrame      = std::chrono::steady_clock::now();
-			bool                                                 IsAppServer    = false;
+			bool                                                 InputClosed          = false;
+			std::size_t                                          IdleBytes            = 0U;
+			std::size_t                                          InputBytes           = 0;
+			std::uint64_t                                        Sequence             = 0U;
+			std::uint8_t                                         AppServerPhase       = 0U;
+			bool                                                 Signalled            = false;
+			std::chrono::steady_clock::time_point                LastFrame            = std::chrono::steady_clock::now();
+			bool                                                 IsAppServer          = false;
+			bool                                                 IsAcp                = false;
+			bool                                                 CooperativelySettled = false;
 			std::optional<application::agent_protocol_failure>   ProtocolFailure;
 			std::optional<application::agent_run_outcome>        ForcedOutcome;
 			std::optional<application::agent_run_outcome>        ClassifiedOutcome;
@@ -884,9 +969,11 @@ namespace bpr::adapters::agent::detail {
 		auto        last       = application::agent_run_result{ };
 		auto        decoder    = std::optional<application::agent_protocol_decoder>{ };
 		while (true) {
-			auto loop           = protocol_loop{ request, aSink, aTransport, std::move(decoder) };
-			last                = loop.run();
-			const auto success  = last.Outcome == application::agent_run_outcome::success;
+			auto loop = protocol_loop{ request, aSink, aTransport, std::move(decoder) };
+			last      = loop.run();
+			// [[BPR-2424]]. An ACP turn Stop settled cooperatively keeps its
+			// connection, as an answered one does.
+			const auto success  = last.Outcome == application::agent_run_outcome::success || (last.Outcome == application::agent_run_outcome::cancelled && loop.settled_cooperatively());
 			const auto handle   = last.NativeHandle;
 			const auto reusable = loop.reusable();
 			if (!success || !reusable) {

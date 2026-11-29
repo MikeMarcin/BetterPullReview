@@ -1,0 +1,526 @@
+/// \file
+/// \brief RFC-BPR-0131 ([[BPR-2424]], [[BPR-2425]]). The Antigravity CLI
+/// driver through the real launcher, its kept connection and protocol loop,
+/// against the fixture agent run as `agy acp`. AC02 (fixture side): a turn
+/// streams text, thinking and tool activity, its findings decode, it settles
+/// on its own prompt's response by stop reason, malformed and unexpected
+/// messages and an answer past its bound are handled, and Stop answers a
+/// pending permission request, cancels cooperatively within two seconds or
+/// ends a stalled server's process tree (its child "language server" too).
+/// AC03: a second message reuses the session, a restart resumes (or loads,
+/// with its replay kept out of the turn) the stored handle, a missing handle
+/// attaches nothing, and a follow-up while a turn runs cannot steer it, so it
+/// queues. AC06: the model goes first, then the effort against the options
+/// that answered, on the kept connection; an effort the model change made
+/// unavailable is refused by name and no prompt is sent; a configured choice
+/// applies before the first prompt and is checked again after a resume. No
+/// network, no inference, no cost.
+///
+///     agent_antigravity_fixture_tests FIXTURE_AGENT_FOLDER
+
+#include "../support/plain_agent_launch.hpp"
+#include "bpr/adapters/agent/agent_process_launcher.hpp"
+
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QTemporaryDir>
+#include <QThread>
+
+#include <algorithm>
+#include <charconv>
+#include <chrono>
+#include <cstdint>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <ranges>
+#include <stop_token>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#if !defined(_WIN32)
+	#include <cerrno>
+	#include <csignal>
+	#include <sys/types.h>
+#endif
+
+namespace {
+	using namespace bpr;
+
+	void expect(const bool aCondition, const std::string_view aMessage)
+	{
+		if (!aCondition) {
+			std::cerr << "FAILED: " << aMessage << '\n';
+			std::exit(EXIT_FAILURE);
+		}
+	}
+
+	[[nodiscard]] auto answer_text(const application::agent_run_result& aResult) -> std::string
+	{
+		auto text = std::string{ };
+		for (const auto& item : aResult.AssistantItems) {
+			text += item;
+		}
+		return text;
+	}
+
+	[[nodiscard]] auto describe(const application::agent_run_result& aResult) -> std::string
+	{
+		return std::string{ application::name(aResult.Outcome) } + " failure=" + (aResult.ProtocolFailure ? std::string{ application::name(*aResult.ProtocolFailure) } : std::string{ "none" })
+			+ " refusal=" + aResult.RefusalReason + " stderr=" + aResult.StandardError + " line=" + aResult.RejectedOutputLine + " answer=" + answer_text(aResult);
+	}
+
+	[[nodiscard]] auto read_file(const std::filesystem::path& aPath) -> std::string
+	{
+		auto in = std::ifstream{ aPath, std::ios::binary };
+		return { std::istreambuf_iterator<char>{ in }, std::istreambuf_iterator<char>{ } };
+	}
+
+	[[nodiscard]] auto count(const std::string& aText, const std::string_view aWord) -> std::size_t
+	{
+		auto found = std::size_t{ 0U };
+		for (auto at = aText.find(aWord); at != std::string::npos; at = aText.find(aWord, at + 1U)) {
+			++found;
+		}
+		return found;
+	}
+
+	/// The fixture `agy`, copied into a folder this course owns, with its
+	/// session store and its record of every line it read.
+	class course final
+	{
+	public:
+		explicit course(const std::filesystem::path& aAgy)
+		{
+			expect(Folder.isValid(), "a scratch folder");
+			Root = std::filesystem::path{ Folder.path().toStdString() };
+			Agy  = Root / aAgy.filename();
+			std::filesystem::copy_file(aAgy, Agy);
+			std::filesystem::create_directories(Root / "acp-sessions");
+			std::ofstream{ Root / "acp-record" } << "record\n";
+			std::filesystem::create_directories(Root / "workspace");
+		}
+
+		[[nodiscard]] auto log() const -> std::string { return read_file(Root / "acp-received.log"); }
+		[[nodiscard]] auto root() const -> const std::filesystem::path& { return Root; }
+
+		/// A native turn of the built-in Antigravity profile on this copy.
+		[[nodiscard]] auto launch(const std::string_view aPrompt, const std::string& aConversation, const core::agent_setting_facts& aRequested = { }, const core::agent_setting_facts& aConfigured = { }) const
+			-> application::agent_launch_request
+		{
+			auto profiles           = core::built_in_agent_profiles();
+			auto profile            = *std::ranges::find(profiles, core::antigravity_acp_profile_id, &core::agent_profile::Id);
+			profile.Executable      = Agy.string();
+			profile.DefaultSettings = aConfigured;
+			auto options            = application::agent_launch_options{ };
+			options.Requested       = aRequested;
+			const auto supplement   = tests::plain_prompt_supplement(profile.Id);
+			auto       built        = application::build_agent_launch(profile, *supplement, [](const std::string&) { return std::optional<std::string>{ }; }, options);
+			expect(built.has_value(), "the fixture's launch is built as Antigravity's");
+			built->WorkingDirectory   = (Root / "workspace").string();
+			built->DeferredContext    = std::string{ aPrompt };
+			built->NativeConversation = aConversation;
+			built->Run                = core::agent_run_id{ 9U };
+			built->Path               = core::agent_run_path::agent_tab;
+			built->ReportActivity     = true;
+			built->Environment.emplace_back("BPR_FIXTURE_AGENT_PAUSE_MS", "1");
+			built->Environment.emplace_back("BPR_FIXTURE_AGENT_SLOW_STEP_MS", "80");
+			return *built;
+		}
+
+	private:
+		QTemporaryDir         Folder;
+		std::filesystem::path Root;
+		std::filesystem::path Agy;
+	};
+
+	/// What a run streamed to its sink.
+	struct seen
+	{
+		std::mutex                                                  Mutex;
+		std::vector<application::agent_stream_event>                Events;
+		std::function<void(const application::agent_stream_event&)> OnEvent;
+
+		[[nodiscard]] auto sink() -> application::agent_output_sink
+		{
+			return [this](const application::agent_stream_event& aEvent) {
+				{
+					const auto lock = std::scoped_lock{ Mutex };
+					Events.push_back(aEvent);
+				}
+				if (OnEvent) {
+					OnEvent(aEvent);
+				}
+			};
+		}
+		[[nodiscard]] auto doing(const core::agent_doing aDoing) -> bool
+		{
+			const auto lock = std::scoped_lock{ Mutex };
+			return std::ranges::any_of(Events, [aDoing](const application::agent_stream_event& aEvent) {
+				return aEvent.Kind == application::agent_stream_kind::activity && aEvent.Activity && aEvent.Activity->Kind == core::agent_activity_kind::doing && aEvent.Activity->Doing == aDoing;
+			});
+		}
+		[[nodiscard]] auto text() -> std::string
+		{
+			const auto lock = std::scoped_lock{ Mutex };
+			auto       said = std::string{ };
+			for (const auto& event : Events) {
+				if (event.Kind == application::agent_stream_kind::text) {
+					said += event.Text;
+				}
+			}
+			return said;
+		}
+	};
+
+	[[nodiscard]] auto with_handle(application::agent_launch_request aLaunch, std::vector<std::string>& aSaved) -> application::agent_launch_request
+	{
+		aLaunch.SaveNativeHandle = std::make_shared<std::function<bool(const std::string&)>>([&aSaved](const std::string& aHandle) {
+			aSaved.push_back(aHandle);
+			return true;
+		});
+		return aLaunch;
+	}
+
+	void test_a_turn_streams_decodes_and_settles(const std::filesystem::path& aAgy)
+	{
+		auto       here     = course{ aAgy };
+		auto       launcher = adapters::agent::agent_process_launcher{ };
+		auto       saved    = std::vector<std::string>{ };
+		auto       watched  = seen{ };
+		const auto result   = launcher.run(with_handle(here.launch("Review this pull request; answer with a ```bpr-findings block", "streams"), saved), 60000, watched.sink());
+		launcher.cancel();
+		expect(result.Outcome == application::agent_run_outcome::success, "the turn succeeds: " + describe(result));
+		const auto text = answer_text(result);
+		expect(text.find("```bpr-findings") != std::string::npos && text.find("model gemini-fixture-pro, thinking high, 0 earlier turns") != std::string::npos, "the answer arrived whole: " + text);
+		expect(watched.text().find("Fixture session: model") != std::string::npos, "and was streamed as it came");
+		expect(result.ReportedThinking && watched.doing(core::agent_doing::thinking), "reported thinking is shown as thinking, its words never kept");
+		expect(watched.doing(core::agent_doing::reading) && std::ranges::contains(result.ToolActivity, std::pair<std::string, std::string>{ "Read src/engine/renderer.cpp", "read-1" }),
+			   "the read tool call is activity");
+		const auto findings = application::decode_agent_review_findings(text, tests::plain_prompt_supplement(core::antigravity_acp_profile_id)->Session, { });
+		expect(findings && findings->Findings.size() == 2U, "the bpr-findings block decodes through the findings decoder");
+		expect(saved.size() == 1U && saved.front() == result.NativeHandle && result.NativeHandle.starts_with("fixture-session-"), "the session's handle is stored, once: " + result.NativeHandle);
+		const auto log    = here.log();
+		const auto prompt = log.find("session/prompt");
+		expect(log.find(R"("fs":{"readTextFile":false,"writeTextFile":false},"terminal":false)") != std::string::npos, "initialize offers no filesystem and no terminal");
+		expect(log.find(R"("method":"session/new","params":{"cwd":")") != std::string::npos && log.find(R"("mcpServers":[]})") < prompt, "session/new names no MCP server, before the prompt");
+		const auto reported = std::ranges::any_of(result.Metadata.ProtocolReported, [](const core::agent_reported_facts& aFact) { return aFact.ToolVersion == "1.5.20-fixture"; });
+		const auto model    = std::ranges::any_of(result.Metadata.ProtocolReported, [](const core::agent_reported_facts& aFact) { return aFact.Settings.Model == "gemini-fixture-pro" && aFact.Settings.Effort == "high"; });
+		expect(reported && model && !result.Metadata.Requested.Model && !result.Metadata.Configured.Model, "the runtime's version and the model it selected are reported apart from configured and requested");
+		expect(!result.ReportedCostUsd, "no amount is reported, so cost is Not reported");
+	}
+
+	void test_stop_reasons_and_messages(const std::filesystem::path& aAgy)
+	{
+		auto here     = course{ aAgy };
+		auto launcher = adapters::agent::agent_process_launcher{ };
+		auto limited  = launcher.run(here.launch("FIXTURE_MAX_TOKENS What does this change do?", "limited"), 60000);
+		expect(limited.Outcome == application::agent_run_outcome::success && std::ranges::any_of(limited.HarnessWarnings, [](const std::string& aWarning) { return aWarning.find("token limit") != std::string::npos; }),
+			   "max_tokens settles with what arrived and says why: " + describe(limited));
+		auto refused = launcher.run(here.launch("FIXTURE_REFUSAL What does this change do?", "refused"), 60000);
+		expect(refused.Outcome == application::agent_run_outcome::protocol_failure && refused.ProtocolFailure == application::agent_protocol_failure::remote_failed
+				   && refused.RefusalReason.find("refused to answer") != std::string::npos,
+			   "a refusal settles as one, said: " + describe(refused));
+		auto malformed = launcher.run(here.launch("FIXTURE_MALFORMED What does this change do?", "malformed"), 60000);
+		expect(malformed.Outcome == application::agent_run_outcome::protocol_failure && malformed.ProtocolFailure == application::agent_protocol_failure::malformed_frame
+				   && malformed.RejectedOutputLine.starts_with("{this is not a frame"),
+			   "a line that is not a frame ends the turn: " + describe(malformed));
+		auto unexpected = launcher.run(here.launch("FIXTURE_UNEXPECTED What does this change do?", "unexpected"), 60000);
+		expect(unexpected.Outcome == application::agent_run_outcome::success && answer_text(unexpected).find("Fixture answer") != std::string::npos
+				   && std::ranges::contains(unexpected.HarnessWarnings, std::string{ "Refused: fs/read_text_file" }),
+			   "an undeclared notification and update are read past, a filesystem request is refused in the turn's activity: " + describe(unexpected));
+		expect(here.log().find(R"("id":"fs-)") != std::string::npos && here.log().find(R"("error":{"code":-32601)") != std::string::npos, "and answered with an error, never a file");
+		auto flooded = launcher.run(here.launch("FIXTURE_FLOOD What does this change do?", "flooded"), 60000);
+		expect(flooded.Outcome == application::agent_run_outcome::protocol_failure && flooded.ProtocolFailure == application::agent_protocol_failure::output_too_large,
+			   "an answer past its bound ends the turn: " + describe(flooded));
+		launcher.cancel();
+	}
+
+	void test_a_permission_request_is_refused(const std::filesystem::path& aAgy)
+	{
+		auto here     = course{ aAgy };
+		auto launcher = adapters::agent::agent_process_launcher{ };
+		auto asked    = launcher.run(here.launch("FIXTURE_PERMISSION What does this change do?", "asked"), 60000);
+		expect(asked.Outcome == application::agent_run_outcome::success && answer_text(asked).find("Permission for the edit: deny.") != std::string::npos
+				   && std::ranges::contains(asked.HarnessWarnings, std::string{ "Refused: Edit src/engine/renderer.cpp" }),
+			   "an edit's permission is refused with the agent's own reject_once option, in the turn's activity: " + describe(asked));
+		auto cornered = launcher.run(here.launch("FIXTURE_PERMISSION FIXTURE_NO_REJECT What does this change do?", "cornered"), 60000);
+		expect(cornered.Outcome == application::agent_run_outcome::protocol_failure && cornered.ProtocolFailure == application::agent_protocol_failure::tool_refused
+				   && cornered.RefusalReason.find("no way to refuse it") != std::string::npos,
+			   "one that offers no refusal ends the turn and retires the connection: " + describe(cornered));
+		launcher.cancel();
+	}
+
+	struct stopped_run
+	{
+		application::agent_run_result Result;
+		std::int64_t                  StopToEnd = 0;
+	};
+
+	/// A turn stopped when its sink first hears \p aCue.
+	[[nodiscard]] auto run_and_stop(adapters::agent::agent_process_launcher& aLauncher, const application::agent_launch_request& aLaunch, const std::function<bool(const application::agent_stream_event&)>& aCue)
+		-> stopped_run
+	{
+		auto stop       = std::stop_source{ };
+		auto watched    = seen{ };
+		auto clock      = QElapsedTimer{ };
+		auto mutex      = std::mutex{ };
+		watched.OnEvent = [&](const application::agent_stream_event& aEvent) {
+			if (!stop.stop_requested() && aCue(aEvent)) {
+				const auto lock = std::scoped_lock{ mutex };
+				clock.start();
+				stop.request_stop();
+			}
+		};
+		auto       result = aLauncher.run(aLaunch, 60000, watched.sink(), stop.get_token());
+		const auto lock   = std::scoped_lock{ mutex };
+		expect(clock.isValid(), "the turn was stopped while it ran: " + describe(result));
+		return { .Result = std::move(result), .StopToEnd = clock.elapsed() };
+	}
+
+	[[nodiscard]] auto doing(const application::agent_stream_event& aEvent, const core::agent_doing aDoing, const std::string_view aSubject) -> bool
+	{
+		return aEvent.Kind == application::agent_stream_kind::activity && aEvent.Activity && aEvent.Activity->Doing == aDoing && aEvent.Activity->Subject.find(aSubject) != std::string::npos;
+	}
+
+	void test_stop(const std::filesystem::path& aAgy)
+	{
+		auto here     = course{ aAgy };
+		auto launcher = adapters::agent::agent_process_launcher{ };
+		// A pending permission request: Stop as it is asked, before it is answered.
+		const auto pending = run_and_stop(launcher, here.launch("FIXTURE_PERMISSION What does this change do?", "pending"), [](const auto& aEvent) { return doing(aEvent, core::agent_doing::using_tool, "Refused: Edit"); });
+		expect(pending.Result.Outcome == application::agent_run_outcome::cancelled && pending.StopToEnd < application::acp_cancel_grace_milliseconds, "Stop on a pending permission request settles at once: " + describe(pending.Result));
+		const auto log = here.log();
+		expect(log.find(R"("id":"perm-1","result":{"outcome":{"outcome":"cancelled"}})") != std::string::npos && log.find(R"("id":"perm-1","result":{"outcome":{"outcome":"selected")") == std::string::npos
+				   && count(log, "session/cancel") == 1U,
+			   "the request is answered cancelled, never allowed or refused, and one session/cancel goes: " + log);
+		auto again       = here.launch("What does this change do?", "pending");
+		again.NativeTurn = 3U;
+		const auto kept  = launcher.run(again, 60000);
+		expect(kept.Outcome == application::agent_run_outcome::success && kept.NativeProcess == pending.Result.NativeProcess && pending.Result.NativeProcess != 0U,
+			   "a turn Stop settled cooperatively keeps its connection: " + describe(kept));
+
+		// Cooperative: a slow turn ends as cancelled on its own answer.
+		const auto slow = run_and_stop(launcher, here.launch("Take your time", "slow"), [](const auto& aEvent) { return doing(aEvent, core::agent_doing::reading, "step-1"); });
+		expect(slow.Result.Outcome == application::agent_run_outcome::cancelled && slow.StopToEnd < application::acp_cancel_grace_milliseconds, "a cooperative cancel settles within its grace: " + describe(slow.Result));
+		auto after       = here.launch("What does this change do?", "slow");
+		after.NativeTurn = 3U;
+		const auto next  = launcher.run(after, 60000);
+		expect(next.Outcome == application::agent_run_outcome::success && next.NativeProcess == slow.Result.NativeProcess, "and its connection takes the next turn; nothing is resent");
+		expect(count(here.log(), "\"text\":\"Take your time\"") == 1U, "the stopped prompt was never resubmitted");
+		launcher.cancel();
+	}
+
+	void test_a_stalled_server_is_ended(const std::filesystem::path& aAgy)
+	{
+		auto       here     = course{ aAgy };
+		auto       launcher = adapters::agent::agent_process_launcher{ };
+		const auto stalled  = run_and_stop(launcher, here.launch("Take your time FIXTURE_STALL", "stalled"), [](const auto& aEvent) { return doing(aEvent, core::agent_doing::reading, "step-1"); });
+		expect(stalled.Result.Outcome == application::agent_run_outcome::cancelled && stalled.StopToEnd >= application::acp_cancel_grace_milliseconds && stalled.StopToEnd < 15000,
+			   "a server that ignores session/cancel is given its two seconds, then ended: " + describe(stalled.Result) + " after " + std::to_string(stalled.StopToEnd) + " ms");
+#if !defined(_WIN32)
+		// Its child "language server" went with its process tree.
+		const auto file = here.root() / "language-server.pid";
+		auto       wait = QElapsedTimer{ };
+		wait.start();
+		while (!std::filesystem::exists(file) && wait.elapsed() < 5000) {
+			QThread::msleep(20);
+		}
+		auto       pid  = 0;
+		const auto said = read_file(file);
+		static_cast<void>(std::from_chars(said.data(), said.data() + said.size(), pid));
+		expect(pid > 0, "the fixture started its language server");
+		auto gone = false;
+		while (!gone && wait.elapsed() < 10000) {
+			gone = ::kill(pid, 0) != 0 && errno == ESRCH;
+			QThread::msleep(20);
+		}
+		expect(gone, "the language server was ended with the stalled server");
+#else
+		std::cout << "antigravity: the language-server check is POSIX-only; Windows ends the job object.\n";
+#endif
+		const auto fresh = launcher.run(here.launch("What does this change do?", "stalled"), 60000);
+		expect(fresh.Outcome == application::agent_run_outcome::success && fresh.NativeProcess != stalled.Result.NativeProcess, "the retired connection is not reused: " + describe(fresh));
+		launcher.cancel();
+	}
+
+	void test_continuation(const std::filesystem::path& aAgy)
+	{
+		auto here   = course{ aAgy };
+		auto saved  = std::vector<std::string>{ };
+		auto handle = std::string{ };
+		{
+			auto       launcher = adapters::agent::agent_process_launcher{ };
+			const auto first    = launcher.run(with_handle(here.launch("What does this change do?", "kept"), saved), 60000);
+			auto       second   = here.launch("What does this change do? Second message.", "kept");
+			second.NativeTurn   = 3U;
+			second.NativeHandle = first.NativeHandle;
+			const auto again    = launcher.run(second, 60000);
+			expect(first.Outcome == application::agent_run_outcome::success && again.Outcome == application::agent_run_outcome::success, "both turns answer: " + describe(again));
+			expect(again.NativeProcess == first.NativeProcess && again.NativeHandle == first.NativeHandle && answer_text(again).find("1 earlier turns") != std::string::npos,
+				   "the second message continues the same session on the same process: " + answer_text(again));
+			handle = first.NativeHandle;
+			launcher.cancel();
+		}
+		// A restart: a new process, given only the stored handle.
+		{
+			auto launcher        = adapters::agent::agent_process_launcher{ };
+			auto resumed         = here.launch("What does this change do? After a restart.", "kept");
+			resumed.NativeHandle = handle;
+			resumed.NativeTurn   = 4U;
+			const auto result    = launcher.run(resumed, 60000);
+			expect(result.Outcome == application::agent_run_outcome::success && result.NativeHandle == handle && answer_text(result).find("2 earlier turns") != std::string::npos,
+				   "a restart resumes the stored session by its handle: " + describe(result));
+			expect(here.log().find(R"("method":"session/resume","params":{"sessionId":")" + handle) != std::string::npos, "with session/resume, the advertised path");
+			launcher.cancel();
+		}
+		// Where only load is advertised: the replay stays out of the turn.
+		{
+			auto launcher       = adapters::agent::agent_process_launcher{ };
+			auto loaded         = here.launch("What does this change do? Loaded.", "kept");
+			loaded.NativeHandle = handle;
+			loaded.NativeTurn   = 5U;
+			loaded.Environment.emplace_back("BPR_FIXTURE_AGENT_ACP", "load-only");
+			auto       watched = seen{ };
+			const auto result  = launcher.run(loaded, 60000, watched.sink());
+			expect(result.Outcome == application::agent_run_outcome::success && answer_text(result).find("3 earlier turns") != std::string::npos, "session/load reopens it: " + describe(result));
+			expect(answer_text(result).find("REPLAYED") == std::string::npos && watched.text().find("REPLAYED") == std::string::npos && result.Findings == std::nullopt
+					   && std::ranges::none_of(result.Events, [](const application::agent_stream_event& aEvent) { return aEvent.Text.find("REPLAYED") != std::string::npos; }),
+				   "its replay is in neither the transcript, the stream nor the findings");
+			expect(here.log().find(R"("method":"session/load")") != std::string::npos, "with session/load");
+			launcher.cancel();
+		}
+		// A handle the agent no longer has attaches nothing.
+		{
+			auto launcher        = adapters::agent::agent_process_launcher{ };
+			auto missing         = here.launch("What does this change do? Missing.", "missing");
+			missing.NativeHandle = "fixture-session-missing";
+			const auto before    = count(here.log(), "session/new");
+			const auto result    = launcher.run(missing, 60000);
+			expect(result.Outcome == application::agent_run_outcome::protocol_failure && result.RefusalReason.find("no longer has this conversation's session") != std::string::npos,
+				   "a missing handle follows the recovery flow: " + describe(result));
+			expect(count(here.log(), "session/new") == before && here.log().find("Missing.") == std::string::npos, "no other session is opened and nothing is sent");
+			launcher.cancel();
+		}
+		expect(saved.size() == 1U, "the handle is stored once, when the session opened");
+	}
+
+	void test_a_follow_up_queues(const std::filesystem::path& aAgy)
+	{
+		auto here     = course{ aAgy };
+		auto launcher = adapters::agent::agent_process_launcher{ };
+		auto launch   = here.launch("Take your time", "queued");
+		auto result   = application::agent_run_result{ };
+		auto runner   = std::thread{ [&launcher, &launch, &result] { result = launcher.run(launch, 60000); } };
+		auto receipt  = std::optional<application::agent_steer_receipt>{ };
+		auto mutex    = std::mutex{ };
+		auto waited   = QElapsedTimer{ };
+		waited.start();
+		while (waited.elapsed() < 20000) {
+			{
+				const auto lock = std::scoped_lock{ mutex };
+				if (receipt && receipt->Support != core::agent_steer_support::no_connection && receipt->Support != core::agent_steer_support::not_running) {
+					break;
+				}
+			}
+			launcher.steer({ .Conversation = launch.NativeConversation, .Run = launch.Run, .NativeTurn = launch.NativeTurn, .Text = "Look at b.cpp instead" },
+						   [&mutex, &receipt](const application::agent_steer_receipt& aReceipt) {
+							   const auto lock = std::scoped_lock{ mutex };
+							   receipt         = aReceipt;
+						   });
+			QThread::msleep(40);
+		}
+		runner.join();
+		expect(receipt && receipt->Disposition == core::agent_steer_disposition::unsent && receipt->Support == core::agent_steer_support::protocol,
+			   "a follow-up during an Antigravity turn is never written to it: steering is unavailable, so it queues");
+		expect(result.Outcome == application::agent_run_outcome::success && here.log().find("Look at b.cpp") == std::string::npos, "the running turn is unchanged");
+		auto queued       = here.launch("Look at b.cpp instead", "queued");
+		queued.NativeTurn = 3U;
+		const auto next   = launcher.run(queued, 60000);
+		expect(next.Outcome == application::agent_run_outcome::success && next.NativeProcess == result.NativeProcess, "the queued message is the session's next turn: " + describe(next));
+		launcher.cancel();
+	}
+
+	void test_session_options(const std::filesystem::path& aAgy)
+	{
+		auto here     = course{ aAgy };
+		auto launcher = adapters::agent::agent_process_launcher{ };
+		// A configured model applies before the first prompt.
+		const auto configured = core::agent_setting_facts{ .Model = "gemini-fixture-flash" };
+		const auto first      = launcher.run(here.launch("What does this change do?", "options", { }, configured), 60000);
+		expect(first.Outcome == application::agent_run_outcome::success && answer_text(first).find("model gemini-fixture-flash, thinking minimal") != std::string::npos,
+			   "the configured model is set before the first prompt: " + describe(first));
+		auto log = here.log();
+		expect(log.find(R"("configId":"model","value":"gemini-fixture-flash")") < log.find("session/prompt"), "with session/set_config_option, before session/prompt");
+		// The next turn asks for another model and a level only it offers: the
+		// connection is kept, the model goes first, then the level.
+		auto asked         = here.launch("What does this change do? Pro, high.", "options", { .Model = "gemini-fixture-pro", .Effort = "high" }, configured);
+		asked.NativeTurn   = 3U;
+		asked.NativeHandle = first.NativeHandle;
+		const auto second  = launcher.run(asked, 60000);
+		expect(second.Outcome == application::agent_run_outcome::success && second.NativeProcess == first.NativeProcess && answer_text(second).find("model gemini-fixture-pro, thinking high") != std::string::npos,
+			   "a requested model and effort reach the next turn on the kept connection: " + describe(second));
+		log              = here.log();
+		const auto model = log.rfind(R"("configId":"model","value":"gemini-fixture-pro")");
+		const auto level = log.rfind(R"("configId":"thought_level","value":"high")");
+		expect(model != std::string::npos && level != std::string::npos && model < level && level < log.rfind("session/prompt"), "model first, then the level the refreshed options offer");
+		const auto reported = std::ranges::any_of(second.Metadata.ProtocolReported, [](const core::agent_reported_facts& aFact) { return aFact.Settings.Model == "gemini-fixture-pro" && aFact.Settings.Effort == "high"; });
+		expect(reported && second.Metadata.Requested.Model == "gemini-fixture-pro" && second.Metadata.Configured.Model == "gemini-fixture-flash", "requested, configured and runtime-selected stay apart");
+		// Flash does not offer "high": once the model change answers, the
+		// level is refused by name and no prompt goes.
+		auto stale         = here.launch("What does this change do? Flash, high.", "options", { .Model = "gemini-fixture-flash", .Effort = "high" }, configured);
+		stale.NativeTurn   = 4U;
+		stale.NativeHandle = first.NativeHandle;
+		const auto prompts = count(here.log(), "session/prompt");
+		const auto refused = launcher.run(stale, 60000);
+		expect(refused.Outcome == application::agent_run_outcome::protocol_failure && refused.ProtocolFailure == application::agent_protocol_failure::option_unavailable
+				   && refused.RefusalReason.find("“high” is not a thinking level") != std::string::npos,
+			   "an effort the model change made unavailable is refused by name: " + describe(refused));
+		expect(count(here.log(), "session/prompt") == prompts && here.log().find("Flash, high.") == std::string::npos, "and nothing is sent");
+		launcher.cancel();
+		// After a resume, a configured model the session does not offer is
+		// checked again, and refused before anything is sent.
+		auto restarted         = adapters::agent::agent_process_launcher{ };
+		auto resumed           = here.launch("What does this change do? Resumed.", "options", { }, { .Model = "gemini-fixture-ultra" });
+		resumed.NativeHandle   = first.NativeHandle;
+		resumed.NativeTurn     = 5U;
+		const auto revalidated = restarted.run(resumed, 60000);
+		expect(revalidated.Outcome == application::agent_run_outcome::protocol_failure && revalidated.ProtocolFailure == application::agent_protocol_failure::option_unavailable
+				   && revalidated.RefusalReason.find("“gemini-fixture-ultra” is not a model") != std::string::npos && here.log().find("Resumed.") == std::string::npos,
+			   "a configured choice is revalidated after resume: " + describe(revalidated));
+		restarted.cancel();
+	}
+} // namespace
+
+auto main(int argc, char** argv) -> int
+{
+	QCoreApplication application{ argc, argv };
+	if (argc != 2) {
+		std::cerr << "usage: agent_antigravity_fixture_tests FIXTURE_AGENT_FOLDER\n";
+		return EXIT_FAILURE;
+	}
+#if defined(_WIN32)
+	const auto agy = std::filesystem::path{ argv[1] } / "agy.exe";
+#else
+	const auto agy = std::filesystem::path{ argv[1] } / "agy";
+#endif
+	expect(std::filesystem::is_regular_file(agy), "the fixture agent is built as agy");
+	test_a_turn_streams_decodes_and_settles(agy);
+	test_stop_reasons_and_messages(agy);
+	test_a_permission_request_is_refused(agy);
+	test_stop(agy);
+	test_a_stalled_server_is_ended(agy);
+	test_continuation(agy);
+	test_a_follow_up_queues(agy);
+	test_session_options(agy);
+	std::cout << "agent-antigravity-fixture-tests:pass\n";
+	return EXIT_SUCCESS;
+}

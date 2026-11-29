@@ -7,6 +7,7 @@
 #include "bpr/core/agent_entry.hpp"
 #include "bpr/core/agent_grant.hpp"
 #include "bpr/core/agent_profile.hpp"
+#include "bpr/core/agent_session_options.hpp"
 #include "bpr/core/agent_setup.hpp"
 #include "bpr/core/agent_steering.hpp"
 #include "bpr/core/agent_wrapper.hpp"
@@ -153,6 +154,52 @@ namespace {
 		expect(core::agent_scratch_tooltip(grant, capabilities.Grants, 512U) == "This agent takes no allowance from BetterPullReview.", "and says so");
 		expect(core::agent_steer_support_of(core::agent_protocol::antigravity_acp, true, "1.5.20") == core::agent_steer_support::protocol, "steering is unavailable; a follow-up queues");
 	}
+
+	[[nodiscard]] auto fixture_options(const std::string& aModel, const std::string& aLevel) -> std::vector<core::agent_session_option>
+	{
+		auto model   = core::agent_session_option{ .Id = "model", .Kind = core::agent_session_option_kind::model, .Current = aModel };
+		model.Values = { { .Value = "gemini-pro", .Name = "Gemini Pro" }, { .Value = "gemini-flash", .Name = "Gemini Flash" } };
+		auto level   = core::agent_session_option{ .Id = "thought_level", .Kind = core::agent_session_option_kind::thinking_level, .Current = aLevel };
+		level.Values = aModel == "gemini-flash" ? std::vector<core::agent_session_option_value>{ { .Value = "minimal", .Name = "minimal" }, { .Value = "low", .Name = "low" } }
+												: std::vector<core::agent_session_option_value>{ { .Value = "low", .Name = "low" }, { .Value = "high", .Name = "high" } };
+		auto mode    = core::agent_session_option{ .Id = "mode", .Current = "review" };
+		return { model, level, mode };
+	}
+
+	/// [[BPR-2425]], RFC-BPR-0131 AC06. The model goes first; the effort is
+	/// checked against what the model change answered with; a choice the
+	/// session does not offer is refused by name; nothing asked keeps the
+	/// agent's default; a value set that did not take is never set again.
+	void test_session_options()
+	{
+		const auto none = std::vector<std::string>{ };
+		expect(core::valid_agent_session_options(fixture_options("gemini-pro", "high")), "the reported options are within their bounds");
+		auto twice = fixture_options("gemini-pro", "high");
+		twice.push_back(twice.front());
+		expect(!core::valid_agent_session_options(twice), "an option reported twice is refused");
+		auto longValue = fixture_options("gemini-pro", "high");
+		longValue[0].Values.push_back({ .Value = std::string(core::maximum_agent_session_option_bytes + 1U, 'm'), .Name = "long" });
+		expect(!core::valid_agent_session_options(longValue), "an option value past its bound is refused");
+
+		expect(core::plan_agent_session_options(fixture_options("gemini-pro", "high"), { }, none).Kind == core::agent_session_option_step_kind::ready, "nothing asked: the agent's default, no step");
+		const auto model = core::plan_agent_session_options(fixture_options("gemini-pro", "high"), { .Model = "gemini-flash", .Effort = "low" }, none);
+		expect(model.Kind == core::agent_session_option_step_kind::set && model.Option == "model" && model.Value == "gemini-flash", "the model is set first, before the effort");
+		const auto set   = std::vector<std::string>{ "model" };
+		const auto level = core::plan_agent_session_options(fixture_options("gemini-flash", "minimal"), { .Model = "gemini-flash", .Effort = "low" }, set);
+		expect(level.Kind == core::agent_session_option_step_kind::set && level.Option == "thought_level" && level.Value == "low", "then the effort, against the options the model change answered with");
+		const auto stale = core::plan_agent_session_options(fixture_options("gemini-flash", "minimal"), { .Model = "gemini-flash", .Effort = "high" }, set);
+		expect(stale.Kind == core::agent_session_option_step_kind::refused && stale.Refusal.find("\u201Chigh\u201D is not a thinking level") != std::string::npos,
+			   "an effort the model change made unavailable is refused by name: " + stale.Refusal);
+		const auto unknown = core::plan_agent_session_options(fixture_options("gemini-pro", "high"), { .Model = "gemini-ultra" }, none);
+		expect(unknown.Kind == core::agent_session_option_step_kind::refused && unknown.Refusal.find("\u201Cgemini-ultra\u201D is not a model") != std::string::npos, "a model the session does not offer is refused by name");
+		const auto absent = core::plan_agent_session_options({ }, { .Effort = "high" }, none);
+		expect(absent.Kind == core::agent_session_option_step_kind::refused && absent.Refusal.find("offers no thinking level") != std::string::npos, "a choice with no option to carry it is refused");
+		const auto ignored = core::plan_agent_session_options(fixture_options("gemini-pro", "low"), { .Effort = "high" }, std::vector<std::string>{ "thought_level" });
+		expect(ignored.Kind == core::agent_session_option_step_kind::refused && ignored.Refusal.find("did not take") != std::string::npos, "a value set that did not take is refused, never set again");
+		expect(core::current_agent_session_option(fixture_options("gemini-pro", "high"), core::agent_session_option_kind::model) == "gemini-pro"
+				   && !core::current_agent_session_option({ }, core::agent_session_option_kind::model),
+			   "the current value, when reported");
+	}
 } // namespace
 
 auto main() -> int
@@ -162,6 +209,7 @@ auto main() -> int
 	test_program_and_efforts();
 	test_entries();
 	test_deferred_settings_never_apply();
+	test_session_options();
 	std::cout << "antigravity-agent-tests:pass\n";
 	return EXIT_SUCCESS;
 }

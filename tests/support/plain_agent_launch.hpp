@@ -87,10 +87,9 @@ namespace bpr::tests {
 			built->Input = std::string{ aPrompt };
 			break;
 		case core::agent_protocol::codex_app_server:
+		case core::agent_protocol::antigravity_acp:
 			built->DeferredContext = std::string{ aPrompt };
 			break;
-		case core::agent_protocol::antigravity_acp:
-			return std::unexpected(application::agent_launch_failure::invalid_profile);
 		}
 		return built;
 	}

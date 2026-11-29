@@ -1199,6 +1199,19 @@ if(TARGET bpr_fixture_agent)
         ENVIRONMENT "${bpr_qt_github_common_environment}"
         PASS_REGULAR_EXPRESSION "agent-steering-fixture-tests:pass"
         TIMEOUT 120)
+    # RFC-BPR-0131 ([[BPR-2424]], [[BPR-2425]]). The Antigravity ACP driver
+    # through the real launcher against the fixture agent run as `agy acp`.
+    bpr_add_executable(test_better_pull_review_qt_agent_antigravity_fixture_tests agent_antigravity_fixture_tests.cpp)
+    target_link_libraries(test_better_pull_review_qt_agent_antigravity_fixture_tests PRIVATE BetterPullReview::AdapterAgent BetterPullReview::Platform Qt6::Core $<$<PLATFORM_ID:Windows>:Advapi32>)
+    add_dependencies(test_better_pull_review_qt_agent_antigravity_fixture_tests bpr_fixture_agent)
+    bpr_enable_hardening(test_better_pull_review_qt_agent_antigravity_fixture_tests)
+    bpr_enable_warnings(test_better_pull_review_qt_agent_antigravity_fixture_tests)
+    bpr_add_network_isolated_test(NAME qt_agent_antigravity_fixture
+        COMMAND test_better_pull_review_qt_agent_antigravity_fixture_tests "${CMAKE_BINARY_DIR}/fixture-agent")
+    set_tests_properties(qt_agent_antigravity_fixture PROPERTIES
+        ENVIRONMENT "${bpr_qt_github_common_environment}"
+        PASS_REGULAR_EXPRESSION "agent-antigravity-fixture-tests:pass"
+        TIMEOUT 180)
 endif()
 
 # [[BPR-1301]]. The Claude process wrapper through the real launcher: path

@@ -91,6 +91,15 @@ namespace bpr::adapters::agent::detail {
 			= 0;
 		[[nodiscard]] virtual auto wait() -> agent_protocol_wait_result = 0;
 		[[nodiscard]] virtual auto terminate() noexcept -> bool         = 0;
+		/// \brief RFC-BPR-0131 ([[BPR-2424]]). Stop's cooperative grace: for
+		/// \p aMilliseconds the run's cancellation no longer refuses a write
+		/// or ends a wait, so a `session/cancel` can be written and the
+		/// prompt's answer read; once it has passed, a wait says cancelled.
+		/// The turn deadline still holds. False where a transport cannot
+		/// grant one, and the run then ends at once, as without it.
+		[[nodiscard]] virtual auto begin_grace(int /*aMilliseconds*/) -> bool { return false; }
+		/// \brief Ends the grace: cancellation counts again at once.
+		virtual void end_grace() noexcept { }
 	};
 
 	/// \brief Drives one complete, already-started agent protocol exchange.

@@ -13,6 +13,7 @@
 #include "bpr/core/agent_profile.hpp"
 #include "bpr/core/agent_run_policy.hpp"
 #include "bpr/core/agent_session.hpp"
+#include "bpr/core/agent_session_options.hpp"
 #include "bpr/core/agent_setup.hpp"
 #include "bpr/core/agent_steering.hpp"
 #include "bpr/core/agent_turn.hpp"
@@ -835,17 +836,22 @@ namespace bpr::application {
 		/// usage-limit error); no answer comes until it resets. The queue
 		/// pauses as usage limit rather than as failed.
 		usage_limit,
+		/// RFC-BPR-0131 AC06 ([[BPR-2425]]). The model or thinking level the
+		/// turn asks for is not one the Antigravity session offers now (a
+		/// level a model change invalidated, say): named in the result's
+		/// `RefusalReason`, and the prompt was never sent.
+		option_unavailable,
 	};
 
 	/// \brief The number of declared protocol failures.
 	///
 	/// \details Exists so a sweep over the causes can be exhaustive rather than
 	/// a sample: a new failure that nothing distinguishes fails the count.
-	inline constexpr std::size_t agent_protocol_failure_count = 18U;
+	inline constexpr std::size_t agent_protocol_failure_count = 19U;
 
 	static_assert(
 		static_cast<std::size_t>(
-			agent_protocol_failure::usage_limit)
+			agent_protocol_failure::option_unavailable)
 				+ 1U
 			== agent_protocol_failure_count,
 		"agent_protocol_failure_count must cover every declared failure");
@@ -905,6 +911,13 @@ namespace bpr::application {
 		/// [[BPR-2305]]. A Codex file change ended: `Text` is one path it
 		/// named and `Item` is `completed` or `failed`.
 		file_change_result,
+		/// RFC-BPR-0131 ([[BPR-2424]]). Bytes the loop writes to an
+		/// Antigravity ACP connection, exactly once and in order: a request
+		/// (`Item` is `prompt` for the turn's own `session/prompt`, which
+		/// carries the review material and its input claim) or the answer to
+		/// one of the agent's requests (`Item` is `answer:` and the request's
+		/// JSON identity, settled by `agent_protocol_decoder::acp_written`).
+		protocol_write,
 	};
 
 	struct agent_protocol_event
@@ -1082,6 +1095,36 @@ namespace bpr::application {
 		std::string Frame;
 	};
 
+	/// \brief RFC-BPR-0131 ([[BPR-2424]]). What one Antigravity ACP turn
+	/// writes besides its `initialize`: the session's folder (`cwd`, with no
+	/// MCP server), the message, and the model and effort it asks for.
+	struct agent_acp_turn
+	{
+		std::string               WorkingDirectory;
+		std::string               Prompt;
+		core::agent_setting_facts Wanted;
+
+		auto operator<=>(const agent_acp_turn&) const = default;
+	};
+
+	/// \brief [[BPR-2424]]. An ACP connection streams its answer in many small
+	/// `session/update` frames, so its stream is bounded as Claude's is
+	/// rather than as a one-shot run's, and a frame (an option list, a tool
+	/// call's content) at `maximum_acp_frame_bytes`. The answer it keeps is
+	/// still `maximum_agent_stdout_bytes`.
+	inline constexpr std::size_t maximum_acp_frame_bytes  = 1U * 1024U * 1024U;
+	inline constexpr std::size_t maximum_acp_stdout_bytes = 64U * 1024U * 1024U;
+
+	/// \brief [[BPR-2424]]. The most bytes `session/load` may replay before
+	/// its answer. Replay is read past, never part of the turn, and bounded
+	/// apart from the turn's own output.
+	inline constexpr std::size_t maximum_acp_replay_bytes = 16U * 1024U * 1024U;
+
+	/// \brief [[BPR-2424]], RFC-BPR-0131. How long Stop waits for an ACP
+	/// prompt to settle after `session/cancel` before the connection is
+	/// retired and its process tree ended.
+	inline constexpr int acp_cancel_grace_milliseconds = 2'000;
+
 	class agent_protocol_decoder final
 	{
 	public:
@@ -1089,6 +1132,35 @@ namespace bpr::application {
 
 		/// \brief Starts a turn on an already initialized native connection.
 		void continue_native(std::string aHandle, std::uint64_t aTurn);
+
+		/// \brief RFC-BPR-0131 ([[BPR-2424]]). What an Antigravity ACP turn
+		/// writes: its session's folder, the message it sends and the model
+		/// and effort it asks for. Set before the first push.
+		void plan_acp_turn(agent_acp_turn aTurn);
+		/// \brief [[BPR-2425]]. On a kept ACP connection whose last turn
+		/// settled: the turn's first writes, a session option to set or its
+		/// prompt, from the options the session reported last.
+		[[nodiscard]] auto start_acp_turn() -> std::expected<std::vector<agent_protocol_event>, agent_protocol_failure>;
+		/// \brief [[BPR-2424]]. The prompt was written (`acp_written`) and has
+		/// not settled.
+		[[nodiscard]] auto acp_prompt_open() const noexcept -> bool;
+		/// \brief [[BPR-2424]]. Stop: from now on a permission request is
+		/// answered `cancelled`. Returns what cancels the turn, in order: the
+		/// cancelled answer of every permission request not yet answered,
+		/// then one `session/cancel` for the turn's session.
+		[[nodiscard]] auto begin_acp_cancel() -> std::vector<agent_protocol_event>;
+		/// \brief [[BPR-2424]]. Whether the prompt settled as `cancelled`
+		/// after `begin_acp_cancel`: a cooperative stop.
+		[[nodiscard]] auto acp_cancel_settled() const noexcept -> bool { return AcpCancelSettled; }
+		/// \brief [[BPR-2424]]. The `protocol_write` answering \p aItem
+		/// reached the agent: that request is no longer open.
+		void acp_written(std::string_view aItem);
+		/// \brief [[BPR-2424]]. The ACP session's options as last reported.
+		[[nodiscard]] auto acp_options() const noexcept -> const std::vector<core::agent_session_option>& { return AcpOptions; }
+		/// \brief [[BPR-2424]]. Why the decoder refused, in words for the
+		/// reviewer, when its failure has more to say than its kind; empty
+		/// otherwise.
+		[[nodiscard]] auto refusal_reason() const noexcept -> const std::string& { return Refusal; }
 		/// \brief Complete result frame received, independently of process exit.
 		[[nodiscard]] auto turn_complete() const noexcept -> bool;
 		/// A UUID-less Claude terminal cannot fence another turn on this stream.
@@ -1242,6 +1314,31 @@ namespace bpr::application {
 		std::string                                      RemoteTurn;
 		std::string                                      ExpectedNativeHandle;
 		std::uint64_t                                    NativeTurn = 2U;
+
+		// RFC-BPR-0131 ([[BPR-2424]], [[BPR-2425]]). An ACP connection's
+		// state. Connection-scoped (kept by `continue_native`): the options,
+		// what reopening it offers and the next option request's identity.
+		// Turn-scoped: the rest.
+		[[nodiscard]] auto                      push_acp(std::string_view aBytes) -> std::expected<std::vector<agent_protocol_event>, agent_protocol_failure>;
+		[[nodiscard]] auto                      decode_acp_frame(std::string_view aFrame, bool& aReplay) -> std::expected<std::vector<agent_protocol_event>, agent_protocol_failure>;
+		[[nodiscard]] auto                      continue_acp_options(std::vector<agent_protocol_event>& aEvents) -> std::expected<void, agent_protocol_failure>;
+		[[nodiscard]] auto                      acp_fail(agent_protocol_failure aFailure, std::string aWhy) -> std::unexpected<agent_protocol_failure>;
+		agent_acp_turn                          AcpTurn;
+		std::vector<core::agent_session_option> AcpOptions;
+		std::vector<std::string>                AcpSet;
+		std::vector<std::string>                AcpOpen;
+		std::string                             Refusal;
+		std::size_t                             AcpReplayBytes   = 0U;
+		std::uint64_t                           AcpNextRequest   = std::uint64_t{ 1U } << 40U;
+		std::uint64_t                           AcpRequest       = 0U;
+		std::uint32_t                           AcpMessageItem   = 0U;
+		bool                                    AcpCanResume     = false;
+		bool                                    AcpCanLoad       = false;
+		bool                                    AcpLoading       = false;
+		bool                                    AcpThinking      = false;
+		bool                                    AcpCancelling    = false;
+		bool                                    AcpCancelSettled = false;
+		bool                                    AcpPromptWritten = false;
 	};
 
 	/// \brief Every terminal condition the host exposes distinctly.
