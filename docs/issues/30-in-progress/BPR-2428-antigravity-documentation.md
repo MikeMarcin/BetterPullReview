@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2428"
 title: "Document Antigravity CLI's qualified controls and owned data"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0131"]
 depends_on: ["BPR-2425","BPR-2426","BPR-2427"]
 priority: "P2"
