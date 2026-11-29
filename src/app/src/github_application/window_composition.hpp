@@ -105,6 +105,7 @@
 #include "bpr/core/review_submission.hpp"
 #include "bpr/core/review_tour.hpp"
 #include "bpr/core/review_tour_markdown.hpp"
+#include "bpr/core/review_tour_reconciliation.hpp"
 #include "bpr/core/reviewer_request.hpp"
 #include "bpr/core/revisioned_review_draft.hpp"
 #include "bpr/core/setup_destination.hpp"
@@ -589,6 +590,9 @@ namespace bpr::app {
 		};
 		std::vector<retained_tour_host> RetiredTourHosts;
 		std::optional<core::tour_owner> TourOwner;
+		/// [[BPR-2339]]. The reads requested before this window's own last
+		/// publication of the tour: the core decides each one stale.
+		std::optional<core::tour_publication_fence> TourPublicationFence;
 		/// [[BPR-1781]]. Start tour waits for the published tour's import.
 		bool PendingTourStart = false;
 		/// [[BPR-1806]]. The published stop Open in tour asked for, while

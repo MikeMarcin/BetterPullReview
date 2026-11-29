@@ -3396,6 +3396,23 @@ namespace bpr::app::detail {
 					}
 				}
 				auto result = perform_impl(aRequest, aStop);
+				// [[BPR-2339]]. A held read: its review threads are answered as
+				// they are now and the answer waits for its release, so the
+				// read is still under way over what it saw.
+				if (State->ReadDelay && loading && aRequest.Wire.Operation == read_operation::list_review_threads) {
+					auto& delay = *State->ReadDelay;
+					auto  owed  = delay.ThreadAnswersToHold.load();
+					while (owed != 0U && !delay.ThreadAnswersToHold.compare_exchange_weak(owed, owed - 1U)) { }
+					if (owed != 0U) {
+						const auto held = ++delay.ThreadAnswersHeld;
+						while (delay.ThreadAnswersReleased.load() < held && !aStop.stop_requested()) {
+							std::this_thread::sleep_for(std::chrono::milliseconds{ 5 });
+						}
+						if (aStop.stop_requested()) {
+							return github_wire_cancelled{ .Correlation = aRequest.Correlation };
+						}
+					}
+				}
 				if (State->InsightsBudget) {
 					if (auto* success = std::get_if<github_wire_success>(&result)) {
 						insights_fixture_headers(success->Response, aRequest.Wire.Operation, State->InsightsReset);

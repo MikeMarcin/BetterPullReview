@@ -4206,8 +4206,16 @@ function(bpr_verify_app_source_tree app_source_root)
 	# window_composition.hpp, fixture access), printed by the push course on
 	# a miss. Every line is inside BPR_BUILD_TESTING; a distribution build
 	# compiles nothing new and no decision changes.
+	# [[BPR-2339]] reseal over 51d8a7898. The tour publication's receipt
+	# fences the reads requested before it (window_construction.cpp,
+	# window_composition.hpp) and compose_review_tour asks the core
+	# (core::decide_tour_read) before a read moves the tour's head or
+	# reconciles it, reconciling only the snapshot its handoff names
+	# (window_tours.cpp). The fixture's injected handoff follows every
+	# issued read (fixture access). No provider, grant, write or mutation
+	# branch changes; full application and mutation digests unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "f0fea73ba84abb7942541a48d546518fa5f3d6e2c0435d2f5894abd3f086611c"
+        "2e15de73604ae8389186af4e7c1789e1e2f35e8b6a38669409c951cc82196eba"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

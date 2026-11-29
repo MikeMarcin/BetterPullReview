@@ -575,8 +575,13 @@ namespace bpr::app {
 		handoff.Snapshot = core::provider_snapshot_id{
 			handoff.Snapshot.value() + 1U
 		};
+		// [[BPR-2339]]. As the read that saw it would be: requested after
+		// every read issued so far, a read still under way included.
+		const auto issued             = implementation->WindowRead
+			? implementation->WindowRead->state().PullRequestGeneration.value()
+			: 0U;
 		handoff.PullRequestGeneration = core::request_generation{
-			handoff.PullRequestGeneration.value() + 1U
+			std::max(handoff.PullRequestGeneration.value(), issued) + 1U
 		};
 		if (aChangeHead) {
 			const auto head = core::parse_git_commit_oid(

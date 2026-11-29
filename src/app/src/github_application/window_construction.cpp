@@ -273,6 +273,9 @@ namespace bpr::app {
 		ConversationReply = std::make_unique<conversation_reply_workflow>(ReviewSubmissionEffects, reviewDecisions, *Window, issueTourGrant, [this](const auto& aBinding) { return admit_cli_publication(aBinding.Target, aBinding.ActingIdentity); }, [this] { reread_after_publication(); });
 		Window->set_conversation_reply_dispatch([this](const core::conversation_reply_action aAction, core::conversation_reply_draft aDraft) {if(!Closing && ConversationReply){ConversationReply->dispatch(aAction,std::move(aDraft));} });
 		TourPublication = std::make_unique<review_tour_publication_workflow>(ReviewSubmissionEffects, reviewDecisions, *Window->tour_editor(), issueTourGrant, [this](const auto& aBinding) { return admit_cli_publication(aBinding.Target, aBinding.ActingIdentity); }, [this](const application::staged_publication_record& aRecord) {
+                // [[BPR-2339]]. Every read requested so far began before this
+                // publication; the reread it owes is the first after it.
+                if(TourOwner && WindowRead){TourPublicationFence=core::fence_tour_publication(TourPublicationFence,*TourOwner,WindowRead->state().PullRequestGeneration);}
                 // [[BPR-1475]]. A published tour is a review on GitHub: read it.
                 reread_after_publication();
                 if(!TourHost){return;}const auto draft=TourHost->presentation().Draft;

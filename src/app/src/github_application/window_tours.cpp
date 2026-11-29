@@ -430,13 +430,24 @@ namespace bpr::app {
 		if (!core::valid(owner)) {
 			return;
 		}
-		TourHead = aHandoff.Head;
 		if (TourOwner == owner && TourHost) {
+			// [[BPR-2339]]. A read requested before the app's own publication
+			// saw the head and the tour as they were; the reread the
+			// publication owes observes both.
+			if (core::decide_tour_read(TourPublicationFence, owner, aHandoff.PullRequestGeneration) == core::tour_read_standing::stale) {
+				return;
+			}
+			TourHead = aHandoff.Head;
 			observe_tour_head();
-			refresh_tour_imports();
+			// The tour is observed in the read this handoff names, never in
+			// an earlier snapshot the window still holds.
+			if (WindowRead->accepted_snapshot() && WindowRead->accepted_snapshot()->Snapshot == aHandoff.Snapshot) {
+				refresh_tour_imports();
+			}
 			return;
 		}
 		// [[BPR-2051]]. Another pull request: the footer's total is this one's.
+		TourHead        = aHandoff.Head;
 		TourFooterCosts = { };
 		if (Window != nullptr && Window->agent_footer_widget() != nullptr) {
 			for (const auto place : { qt::agent_footer_place::tour_chat, qt::agent_footer_place::enhance, qt::agent_footer_place::draft_tour, qt::agent_footer_place::tour_tab }) {

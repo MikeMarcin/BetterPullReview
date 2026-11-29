@@ -302,5 +302,36 @@ int main()
 		expect(plan->StopBodies[i] == draft.Stops[i].Baseline->Raw + std::string{ tour_navigation_note } + "\n", "only the note is added");
 	}
 
+	// [[BPR-2339]]. The app's own publication fences the reads that began
+	// before it: what such a read saw of the tour predates the publication,
+	// and reconciling it would take the older website text as an edit.
+	{
+		const auto owner     = published().Owner;
+		auto       other     = owner;
+		other.PullRequest    = pull_request_id{ owner.PullRequest.value() + 1U };
+		const auto fence     = fence_tour_publication(std::nullopt, owner, request_generation{ 7 });
+		const auto fenceSpan = std::optional{ fence };
+		expect(decide_tour_read(std::nullopt, owner, request_generation{ 3 }) == tour_read_standing::current, "with no publication every read is current");
+		expect(decide_tour_read(fenceSpan, owner, request_generation{ 6 }) == tour_read_standing::stale && decide_tour_read(fenceSpan, owner, request_generation{ 7 }) == tour_read_standing::stale,
+			   "a read requested at or before the publication's fence is stale");
+		expect(decide_tour_read(fenceSpan, owner, request_generation{ 8 }) == tour_read_standing::current, "the reread the publication owes is current");
+		expect(decide_tour_read(fenceSpan, other, request_generation{ 2 }) == tour_read_standing::current, "another pull request's read is not fenced by this tour's publication");
+		expect(fence_tour_publication(fenceSpan, owner, request_generation{ 5 }) == fence && fence_tour_publication(fenceSpan, owner, request_generation{ 9 }).Through == request_generation{ 9 },
+			   "a later publication never lowers the fence");
+		expect(fence_tour_publication(fenceSpan, other, request_generation{ 2 }) == tour_publication_fence{ other, request_generation{ 2 } }, "another owner's publication replaces the fence");
+		// What the fence keeps out: the published stop as the app recorded
+		// it, and a read from before the publication that still has the old
+		// words. Reconciled, the old words come back as a website edit.
+		auto local                   = published();
+		local.Stops[1].Body          = "Published revision.";
+		local.Stops[1].Baseline->Raw = "Published revision.";
+		auto older                   = published();
+		older.Stops[1].Body          = "Website words before the publication.";
+		older.Stops[1].Baseline->Raw = "Website words before the publication.";
+		const auto taken             = reconcile_tour(local, older);
+		expect(taken.Stops[1].Body != local.Stops[1].Body && decide_tour_read(fenceSpan, owner, request_generation{ 7 }) == tour_read_standing::stale,
+			   "a stale read would revert the published stop, so it is decided stale before any reconciliation");
+	}
+
 	std::cout << "TOUR_UPDATE_OK\n";
 }

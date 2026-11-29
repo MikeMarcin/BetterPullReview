@@ -958,6 +958,9 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     "application_review_tour_page_home_public_path": "unmeasured (registered on macOS)",
     # [[BPR-2088]]. Registered without its pin; added with BPR-2090's.
     "application_review_tour_publication_home-open": "unmeasured (registered on macOS)",
+    # [[BPR-2339]]. The reconciliation course's held-read variant, registered
+    # on macOS without a Windows measurement.
+    "application_review_tour_publication_held-read": "unmeasured (registered on macOS)",
     "application_review_tour_composition_public_path": "dos-volume-name",
     "application_review_tour_composition_scale_125": "dos-volume-name",
     "application_review_tour_composition_scale_200": "dos-volume-name",

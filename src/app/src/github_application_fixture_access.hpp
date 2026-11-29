@@ -428,6 +428,13 @@ namespace bpr::app::detail {
 		std::atomic<bool>          ForeignReplies{ false };
 		std::atomic<std::uint32_t> RepliesAdded{ 0U };
 		std::atomic<std::uint32_t> RefreshesSeen{ 0U };
+		/// [[BPR-2339]]. The next this many pull request reads answer their
+		/// review threads as they stand and then hold that answer, the read
+		/// still under way, until `ThreadAnswersReleased` reaches its place
+		/// in `ThreadAnswersHeld`; a cancelled read stops waiting at once.
+		std::atomic<std::uint32_t> ThreadAnswersToHold{ 0U };
+		std::atomic<std::uint32_t> ThreadAnswersHeld{ 0U };
+		std::atomic<std::uint32_t> ThreadAnswersReleased{ 0U };
 		/// [[BPR-1842]]. Holds every read a pull request's load makes this
 		/// long, before anything else answers it, as `gh`'s own launch and
 		/// round trip do (about 330 ms each on the owner's Mac), so a course

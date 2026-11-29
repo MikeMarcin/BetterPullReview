@@ -4623,7 +4623,10 @@ bpr_enable_hardening(test_review_tour_publication_public_path)
 bpr_enable_warnings(test_review_tour_publication_public_path)
 # BPR-2088: home-open asks Home for another pull request during the refresh
 # that follows the publication; the open takes.
-foreach(course native compat stop conflict unsupported maintenance reconciliation manual repairs mixed file push home-open)
+# BPR-2339: held-read holds a refresh over the website's text across the
+# cold-profile publication and a push; landing, it moves neither the tour's
+# head nor its words.
+foreach(course native compat stop conflict unsupported maintenance reconciliation held-read manual repairs mixed file push home-open)
     bpr_add_network_isolated_test(NAME application_review_tour_publication_${course} WINDOWS_UNCONTAINED COMMAND test_review_tour_publication_public_path ${course} "${CMAKE_CURRENT_BINARY_DIR}/review-tour-publication-${course}.png")
     set_tests_properties(application_review_tour_publication_${course} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
 endforeach()

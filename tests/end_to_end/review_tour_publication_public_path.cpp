@@ -153,7 +153,7 @@ auto main(int argc, char** argv) -> int
 	// [[BPR-2088]]. The home-open course holds the refresh that follows the
 	// publication, so Home's open is asked while it is still under way.
 	auto              delay            = std::make_shared<app::detail::github_read_delay_fixture>();
-	auto              make             = [&] {std::unique_ptr<app::github_application> started;bool terminal=false;auto options=app::detail::github_public_path_fixture_options{.ApplicationDataRoot=currentDataRoot,.ReviewSubmissionServer=server,.RepeatReadSessions=true};if(mode=="home-open"){options.ReadDelay=delay;options.IndependentWindowReads=true;}options.ViewerAuthors=mode=="compat";options.TourDestinationRepairsCourse=mode=="repairs" || mode=="mixed" || mode=="file" || mode=="compat";options.TourPushCourse=mode=="push";if(mode=="push"){options.EpochPhase=app::detail::github_epoch_fixture_phase::seed;options.RepeatReadSessions=false;}cli.configure(options);auto startup=access::start(app::detail::github_public_path_fixture::profile_window_restoration_v1,options,[&](auto aResult){terminal=true;if(aResult){started=std::move(*aResult);
+	auto              make             = [&] {std::unique_ptr<app::github_application> started;bool terminal=false;auto options=app::detail::github_public_path_fixture_options{.ApplicationDataRoot=currentDataRoot,.ReviewSubmissionServer=server,.RepeatReadSessions=true};if(mode=="home-open"){options.ReadDelay=delay;options.IndependentWindowReads=true;}if(mode=="held-read"){options.ReadDelay=delay;}options.ViewerAuthors=mode=="compat";options.TourDestinationRepairsCourse=mode=="repairs" || mode=="mixed" || mode=="file" || mode=="compat";options.TourPushCourse=mode=="push";if(mode=="push"){options.EpochPhase=app::detail::github_epoch_fixture_phase::seed;options.RepeatReadSessions=false;}cli.configure(options);auto startup=access::start(app::detail::github_public_path_fixture::profile_window_restoration_v1,options,[&](auto aResult){terminal=true;if(aResult){started=std::move(*aResult);
 }});wait([&]{return terminal && startup && startup->is_quiescent();},"publication app starts");expect(started!=nullptr,"publication startup accepted");return started; };
 	const std::string originalTemplate = "# Existing template\r\n\r\nKeep [the ticket](https://example.invalid/123) and this checklist.\r\n- [ ] Original check\r\n";
 	if (mode != "description") {
@@ -1022,8 +1022,12 @@ auto main(int argc, char** argv) -> int
 		// [[BPR-2275]]. A website edit to a published stop, reconciled with a
 		// local edit to the same stop. Before [[BPR-2274]] this course ran on
 		// the Problem and Solution in the description.
-		if (mode == "reconciliation") {
+		if (mode == "reconciliation" || mode == "held-read") {
 			saved(editor);
+			// [[BPR-2339]]. The publication's own reread settles before the
+			// website's edits: a Refresh asked while it is under way is that
+			// read, which began before them.
+			wait([&] { return !access::window_read_progress(*application).Reading; }, "the publication's reread settles before the website's edits");
 			const auto rootEntity = editor.shown().Draft->Remote->Entity;
 			const auto stopOf     = [](const core::review_tour& aTour, const std::uint64_t aComment) -> const core::tour_stop* {
 				const auto found = std::ranges::find_if(aTour.Stops, [aComment](const core::tour_stop& aStop) { return aStop.Remote && aStop.Remote->DatabaseId == aComment; });
@@ -1152,6 +1156,48 @@ auto main(int argc, char** argv) -> int
 			cold.findChild<QPushButton*>(QStringLiteral("tourPreparePublication"))->click();
 			expect(cold.publication_preview()->original_body().contains("The PR description will not be edited."), "the update preview says the description is left alone");
 			expect(cold.findChild<QPushButton*>(QStringLiteral("tourPublish"))->isEnabled(), "cold-profile author can explicitly edit the existing tour");
+			// [[BPR-2339]]. A read that began before the app's own publication
+			// and lands after it: the fixture answers its review threads as
+			// they stand, before the edit, and holds the read open across the
+			// publication and a push. When it lands it is no observation of the
+			// tour: the stop keeps its published words and the pushed head stays.
+			if (mode == "held-read") {
+				const auto pre             = cold.shown().Draft->ObservedHead.value_or(cold.shown().Draft->Head);
+				delay->ThreadAnswersToHold = 1U;
+				application->window().github_refresh_action()->trigger();
+				wait([&] { return delay->ThreadAnswersHeld.load() == 1U; }, "a refresh is held over the website's text before the publication");
+				cold.findChild<QPushButton*>(QStringLiteral("tourPublish"))->click();
+				wait([&] { return cold.findChild<QLabel*>(QStringLiteral("tourPublicationStatus"))->text().startsWith("Published:"); }, "the cold-profile edit publishes while the older read is held");
+				saved(cold);
+				expect(stopOf(*cold.shown().Draft, 602) != nullptr && stopOf(*cold.shown().Draft, 602)->Body.contains("Cold-profile deliberate revision."), "the published stop holds its published words");
+				// The reread the publication owes is held too, so what the
+				// older read did is seen before anything newer lands.
+				delay->ThreadAnswersToHold = 1U;
+				expect(access::reaccept_fixture_revision(*application, true), "a push is accepted while the older read is held");
+				wait([&] { return cold.shown().Draft && cold.shown().Draft->ObservedHead && *cold.shown().Draft->ObservedHead != pre; }, "the tour observes the pushed head");
+				const auto pushedHead        = *cold.shown().Draft->ObservedHead;
+				const auto heldFrom          = access::window_read_progress(*application).Snapshot;
+				delay->ThreadAnswersReleased = 1U;
+				wait([&] { return delay->ThreadAnswersHeld.load() == 2U && access::window_read_progress(*application).Snapshot != heldFrom; }, "the older read lands and the publication's reread starts after it");
+				QApplication::processEvents();
+				saved(cold);
+				const auto* const kept     = stopOf(*cold.shown().Draft, 602);
+				const auto        verdict  = kept ? core::decide_tour_stop_acceptance(*cold.shown().Draft, *kept) : core::tour_acceptance_decision{ };
+				const auto        observed = cold.shown().Draft->ObservedHead;
+				std::cout << "held read landed: observed=" << (observed ? std::string{ core::canonical_hex(*observed).view() } : std::string{ "none" }) << " pushed=" << core::canonical_hex(pushedHead).view()
+						  << " body=[" << (kept ? kept->Body : std::string{ "-" }) << "] verdict=" << core::stable_name(verdict.State) << "/" << core::stable_name(verdict.Reason) << '\n';
+				expect(observed == std::optional{ pushedHead }, "a read that began before the publication does not move the tour's observed head back");
+				expect(kept != nullptr && kept->Body.contains("Cold-profile deliberate revision.") && !kept->Body.contains("Website overlapping stop.") && verdict.Reason != core::tour_acceptance_reason::text_changed,
+					   "a read that began before the publication is no website edit of the stop");
+				{
+					std::scoped_lock lock{ server->Mutex };
+					expect(server->StagedWrites == 5, "the held read and the push write nothing");
+				}
+				// The publication's own reread stays held; shutdown cancels it.
+				shutdown(*application);
+				std::cout << "review-tour-publication:held-read:pass\n";
+				return EXIT_SUCCESS;
+			}
 			const auto beforePublicationSnapshot = access::window_read_progress(*application).Snapshot;
 			cold.findChild<QPushButton*>(QStringLiteral("tourPublish"))->click();
 			wait([&] { return cold.findChild<QLabel*>(QStringLiteral("tourPublicationStatus"))->text().startsWith("Published:"); }, "cold-profile stop update preserves imported actor and source binding");

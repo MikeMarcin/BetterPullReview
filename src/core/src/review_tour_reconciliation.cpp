@@ -218,4 +218,15 @@ namespace bpr::core {
 		}
 		return result;
 	}
+	auto fence_tour_publication(const std::optional<tour_publication_fence>& aPrior, const tour_owner& aOwner, const request_generation aIssued) -> tour_publication_fence
+	{
+		if (aPrior && aPrior->Owner == aOwner && aPrior->Through.value() > aIssued.value()) {
+			return *aPrior;
+		}
+		return { aOwner, aIssued };
+	}
+	auto decide_tour_read(const std::optional<tour_publication_fence>& aFence, const tour_owner& aOwner, const request_generation aRead) noexcept -> tour_read_standing
+	{
+		return aFence && aFence->Owner == aOwner && aRead.value() <= aFence->Through.value() ? tour_read_standing::stale : tour_read_standing::current;
+	}
 }
