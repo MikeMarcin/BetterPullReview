@@ -78,3 +78,74 @@ course and the owner's rerun remain open here.
   a 401 said only on standard error with a nonzero exit ends as
   `nonzero_exit`, and an added Claude agent's Check probe that ends
   `not_signed_in` is reported as "didn't start".
+
+## Delivered, 2026-11-29 (`7b9adf78a`)
+
+- `refused_as_print_run` tells a check run Claude refused as a `-p` run with
+  no prompt ("Input must be provided either through stdin or as a prompt
+  argument when using --print", nonzero exit) from any other failure.
+- The Claude Code row's Check: when `--version` is refused that way, the
+  short tool-free stream JSON turn an added Claude agent's check asks
+  (`build_claude_stream_probe`) stands in, and the version is the
+  `claude_code_version` its init frame named (`claude_init_version`); when
+  that turn fails too, Check passes with no version ("Signed in."). When
+  `auth status` is refused that way as well, the turn decides: answered is
+  signed in, a failed sign-in is `not_signed_in`.
+- An added Claude agent whose check command is refused that way goes on to
+  its test turn, which names the version.
+- `--help` refused that way still lists no effort and never fails Check; no
+  extra call is made for it (`init` names no effort levels).
+- A Check test turn that fails its sign-in fails Check as `not_signed_in`
+  ("… isn't signed in. Sign in from a terminal, then check again."), not
+  "didn't start".
+- A Claude run that exits nonzero having named a 401 only on standard error
+  ("API Error: 401 … Session exited with code 1") ends `not_signed_in`.
+- No new user-visible words; the existing sign-in and version strings are
+  reused. `t-env`: nothing was moved to flags, so the recheck the card asks
+  for before that is still not needed.
+
+## Evidence (`7b9adf78a`, dev Debug tree, macOS)
+
+- **Argument order (Qt-free).** `application_agent_launch_policy`:
+  `test_every_claude_launch_kind_gives_p_first` (Agent tab in the reviewer's
+  and the pull request's checkout, granted, writing-only, read-only, the
+  tool-free discussion, each resumed where it resumes, and Check's turn
+  after a launcher's fixed argument): `-p` first and each several-valued
+  option followed by another option. `test_a_version_refused_as_a_print_run_comes_from_init`
+  covers the two decoders and the plain-text 401.
+- **Stub launcher.** `tests/fixtures/agent/sandbox_wrapper_stub_main.cpp`
+  (no product code, no model, no network) refuses any order but `-p` first
+  with a 401 on standard error and fails `--version`/`--help` with Claude's
+  no-input words. `qt_sandbox_wrapper`, through the real process launcher:
+  a chat run and its resumed run answer (`--resume` kept, `-p` first); `-p`
+  moved last (the order before [[BPR-2306]]) ends `not_signed_in`; Check of
+  the Claude Code row passes with version `2.1.314` from `init` (auth status
+  answering, and refused too) and with the version unknown when the turn
+  writes nothing; an added Claude agent with `--version` as its check passes
+  on its test turn with `2.1.314`.
+- **401 within one retry.** `qt_sandbox_wrapper`: the signed-out stub writes
+  init and its first `authentication_failed` retry and waits 45 s before the
+  second; the run ends `not_signed_in` with the sign-in words in under 20 s
+  (the whole course took about 3 s), and an added agent's Check fails
+  `not_signed_in`.
+- **Red controls.** With `agent_protocol_loop.cpp` and `agent_setup_host.cpp`
+  at `7cd4ee559`, `qt_sandbox_wrapper` fails "the launcher's 401 for -p
+  late, said only on standard error, is a failed sign-in"; with only the
+  loop restored it fails "auth status answers, --version refused: the
+  version is 2.1.314, got " (empty).
+- Also passing: `core_claude_launch_arguments`, `application_agent_launch`,
+  `application_agent_protocol_loop`, `application_agent_setup_host`,
+  `application_agent_program_resolution`, `application_claude_process_wrapper`,
+  `qt_agent_launch_panel`, `qt_agent_setup_view`, `qt_agent_launch_canary`,
+  `qt_claude_process_wrapper`, `qt_custom_agent_check`. clang-format 22
+  leaves the changed files unchanged; clang-tidy 22 on the changed
+  translation units passes. `verify_documentation.py` passes.
+- Not resealed: the composition contract's digest covers `src/app/` only and
+  no case inventory's source changed.
+
+## Pending
+
+- **Owner rerun.** The owner reruns the harness audit (or Test E) through
+  the real sandbox launcher on a build holding `7b9adf78a`: a chat answers,
+  and Check passes with a version (or none) instead of failing. Only the real
+  launcher and the owner's account can answer this.
