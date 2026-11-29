@@ -504,6 +504,11 @@ namespace bpr::qt {
 		/// the question field with the other notices, and is hidden and
 		/// empty for every other session.
 		[[nodiscard]] auto session_notice() const noexcept -> QLabel* { return SessionNotice; }
+		/// \brief RFC-BPR-0131 ([[BPR-2427]]). The quiet line that says,
+		/// before anything is sent, what an Antigravity agent may see: this
+		/// pull request's read-only checkout, Review context only, or why it
+		/// will not be sent anything. Hidden and empty for every other agent.
+		[[nodiscard]] auto review_scope_notice() const noexcept -> QLabel* { return ReviewScope; }
 		[[nodiscard]] auto banner_text() const -> QString;
 		/// \brief [[BPR-1753]], owner decision (a) 2026-10-23
 		/// ("Suggested prompts described that way sound great"). Where the
@@ -896,6 +901,7 @@ namespace bpr::qt {
 		chat_history_menu*    HistoryItems = nullptr;
 		void                  refresh_history();
 		void                  present_session_notice();
+		void                  present_review_scope();
 		QString               DefaultSessionTitle;
 		void                  show_session_title();
 		void                  copy_chat() const;
@@ -907,6 +913,7 @@ namespace bpr::qt {
 		QLabel*                                      SessionNotice     = nullptr;
 		chat_notice_view*                            SessionLine       = nullptr;
 		QLabel*                                      ConversationMoved = nullptr;
+		QLabel*                                      ReviewScope       = nullptr;
 		/// Paints each glyph again in the current palette's ink.
 		void repaint_glyphs();
 		void rebuild_findings();

@@ -963,6 +963,10 @@ namespace bpr::adapters::sqlite {
 				// 2026-11-24: "a session in the same PR? yes single checkout").
 				// A conversation whose checkout another conversation's turn
 				// moved, and the head it was at: its own next turn is told.
+				// RFC-BPR-0131 ([[BPR-2427]]). The review scope an Antigravity
+				// conversation's first turn bound it to (0 checkout, 1 Review
+				// context only); a conversation with no row has none.
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS native_agent_review_scopes(conversation TEXT PRIMARY KEY REFERENCES native_agent_sessions(id), scope INTEGER NOT NULL CHECK(scope IN (0,1))) STRICT")
 				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS native_agent_moved_conversations(conversation TEXT PRIMARY KEY REFERENCES native_agent_sessions(id), previous TEXT NOT NULL CHECK(length(previous) IN (40,64))) STRICT")
 				// [[BPR-2293]]. When each retained workspace was last used by a
 				// turn, by its path, in seconds since the epoch.
@@ -1821,6 +1825,49 @@ namespace bpr::adapters::sqlite {
 			return sqlite3_step(row->Value) == SQLITE_ROW;
 		}
 
+		/// [[BPR-2427]]. The review scope a conversation is bound to: none
+		/// when it has no row, or no value when the row cannot be read.
+		[[nodiscard]] auto read_review_scope(sqlite3* aDatabase, const std::string& aId) -> std::optional<std::optional<core::agent_review_scope>>
+		{
+			auto row = detail::prepare(aDatabase, "SELECT scope FROM native_agent_review_scopes WHERE conversation=?1");
+			if (!row) {
+				return std::nullopt;
+			}
+			bind_text(row->Value, 1, aId);
+			const auto status = sqlite3_step(row->Value);
+			if (status == SQLITE_DONE) {
+				return std::optional<core::agent_review_scope>{ };
+			}
+			if (status != SQLITE_ROW) {
+				return std::nullopt;
+			}
+			const auto scope = core::agent_review_scope_of(static_cast<std::uint8_t>(sqlite3_column_int(row->Value, 0)));
+			if (!scope) {
+				return std::nullopt;
+			}
+			return std::optional<std::optional<core::agent_review_scope>>{ scope };
+		}
+
+		/// [[BPR-2427]]. Binds a conversation to its scope, once: a row is
+		/// never changed to another scope.
+		[[nodiscard]] auto write_review_scope(sqlite3* aDatabase, const std::string& aId, const std::optional<core::agent_review_scope> aScope) -> bool
+		{
+			if (!aScope) {
+				return true;
+			}
+			auto row = detail::prepare(aDatabase, "INSERT INTO native_agent_review_scopes(conversation,scope) VALUES(?1,?2) ON CONFLICT(conversation) DO NOTHING");
+			if (!row) {
+				return false;
+			}
+			bind_text(row->Value, 1, aId);
+			sqlite3_bind_int(row->Value, 2, static_cast<int>(*aScope));
+			if (sqlite3_step(row->Value) != SQLITE_DONE) {
+				return false;
+			}
+			const auto kept = read_review_scope(aDatabase, aId);
+			return kept && *kept == aScope;
+		}
+
 		/// RFC-BPR-0096, owner continue-at-latest amendment. The head a
 		/// conversation was at before another conversation's turn moved their
 		/// shared checkout, until its own next turn is told; none otherwise.
@@ -2180,8 +2227,13 @@ namespace bpr::adapters::sqlite {
 					if (!movedFrom) {
 						return std::unexpected(failure::unavailable);
 					}
-					value.MovedFrom = *movedFrom;
-					const auto cost = read_native_cost(db, value.Id);
+					value.MovedFrom   = *movedFrom;
+					const auto scoped = read_review_scope(db, value.Id);
+					if (!scoped) {
+						return std::unexpected(failure::unavailable);
+					}
+					value.ReviewScope = *scoped;
+					const auto cost   = read_native_cost(db, value.Id);
 					if (!cost) {
 						return std::unexpected(failure::unavailable);
 					}
@@ -2367,6 +2419,11 @@ namespace bpr::adapters::sqlite {
 						if (*movedFrom) {
 							view.SelectedMove = std::pair{ **movedFrom, entry.Binding.HeadOid };
 						}
+						const auto scoped = read_review_scope(db, entry.Id);
+						if (!scoped) {
+							return std::unexpected(failure::unavailable);
+						}
+						view.SelectedScope = *scoped;
 					}
 					view.Entries.push_back(std::move(entry));
 				}
@@ -2526,7 +2583,7 @@ namespace bpr::adapters::sqlite {
 				if (workspace.SparseMissingObjects && workspace.SparseMissingObjects->size() > 64U * 1024U * 1024U) {
 					return false;
 				}
-				if (!write_native_cost(connection->Database.get(), aSession.Id, aSession.Cost)) {
+				if (!write_native_cost(connection->Database.get(), aSession.Id, aSession.Cost) || !write_review_scope(connection->Database.get(), aSession.Id, aSession.ReviewScope)) {
 					return false;
 				}
 				auto sparse = detail::prepare(connection->Database.get(), "INSERT INTO native_agent_sparse_objects(conversation,missing) VALUES(?1,?2) ON CONFLICT(conversation) DO UPDATE SET missing=excluded.missing");
@@ -3080,6 +3137,7 @@ namespace bpr::adapters::sqlite {
 						 "DELETE FROM native_agent_sparse_objects WHERE conversation=?1",
 						 "DELETE FROM native_agent_session_names WHERE conversation=?1",
 						 "DELETE FROM native_agent_moved_conversations WHERE conversation=?1",
+						 "DELETE FROM native_agent_review_scopes WHERE conversation=?1",
 						 unused,
 						 "DELETE FROM native_agent_sessions WHERE id=?1",
 					 }) {
@@ -3104,7 +3162,7 @@ namespace bpr::adapters::sqlite {
 				for (const auto* const statement : {
 						 "DELETE FROM native_agent_workspaces", "DELETE FROM native_agent_selection", "DELETE FROM native_agent_turn_steers", "DELETE FROM native_agent_turns",
 						 "DELETE FROM native_agent_replays", "DELETE FROM native_agent_costs", "DELETE FROM native_agent_sparse_objects", "DELETE FROM native_agent_session_names",
-						 "DELETE FROM native_agent_moved_conversations",
+						 "DELETE FROM native_agent_moved_conversations", "DELETE FROM native_agent_review_scopes",
 						 "DELETE FROM native_agent_workspace_use", "DELETE FROM native_agent_kept_workspaces", "DELETE FROM native_agent_sessions",
 						 // The conversations kept before native sessions, and what
 						 // they recorded beside their turns.

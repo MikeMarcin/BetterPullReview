@@ -1051,6 +1051,14 @@ namespace bpr::qt {
 		ConversationMoved->setTextFormat(Qt::PlainText);
 		ConversationMoved->hide();
 		askCol->addWidget(ConversationMoved);
+		// RFC-BPR-0131 ([[BPR-2427]]). What an Antigravity agent may see,
+		// said before the first send.
+		ReviewScope = side_chat::quiet(side_chat::small(new QLabel{ ask }));
+		ReviewScope->setObjectName(QStringLiteral("agentReviewScope"));
+		ReviewScope->setWordWrap(true);
+		ReviewScope->setTextFormat(Qt::PlainText);
+		ReviewScope->hide();
+		askCol->addWidget(ReviewScope);
 		askCol->addWidget(Refusal);
 		askCol->addWidget(field);
 		// [[BPR-2002]]. What is true about what the agent reads, said once:
@@ -1305,8 +1313,10 @@ namespace bpr::qt {
 		for (const auto& entry : CardEntries) {
 			show_card_keep(entry);
 		}
-		// The agent the tab asks may have changed: the notice names it.
+		// The agent the tab asks may have changed: the notice names it, and
+		// ([[BPR-2427]]) the scope line says what it may see.
 		present_session_notice();
+		present_review_scope();
 		const auto setUp      = Run.Offered > 0U;
 		const auto running    = Run.Stoppable;
 		const auto status     = Run.Status;
@@ -2561,6 +2571,42 @@ namespace bpr::qt {
 		SessionLine->present(core::plan_session_notice(core::chat_continuation_of(view.Replay, view.NativeSupported), agent_name().toStdString(), tip.toStdString()));
 	}
 
+	void agent_tab_view::present_review_scope()
+	{
+		if (ReviewScope == nullptr) {
+			return;
+		}
+		const auto* const settings = RunSettingsSource->current();
+		if (settings == nullptr || !settings->ReviewScoped) {
+			ReviewScope->clear();
+			ReviewScope->hide();
+			return;
+		}
+		// The core decides, from the same facts a turn's launch is decided
+		// from; the line only says it.
+		const auto bound    = NativeHistoryView.Loading ? std::nullopt : NativeHistoryView.SelectedScope;
+		const auto decision = core::decide_antigravity_scope({ .Platform = settings->ScopePlatform, .Qualified = settings->ScopeQualified, .Bound = bound, .OwnMcpConfiguration = settings->OwnMcp });
+		const auto agent    = settings->Agent.isEmpty() ? agent_name() : settings->Agent;
+		const auto scope    = [](const core::agent_review_scope aScope) { return aScope == core::agent_review_scope::checkout ? tr("this pull request's read-only checkout") : tr("Review context only"); };
+		auto       words    = QString{ };
+		if (decision.Record && decision.Record->Scope == core::agent_review_scope::checkout) {
+			words = tr("%1 reads this pull request's checkout, read-only. It can't change files, run commands or reach the network.").arg(agent);
+		} else if (decision.Record) {
+			words = tr("Review context only: %1 answers from the description, the changed files' diffs, the review threads and the lines you select. It can't open files or run anything.").arg(agent);
+		} else if (decision.Refusal == core::antigravity_scope_refusal::own_mcp_configuration) {
+			words = tr("%1 runs with MCP Off. Set this agent's MCP servers to Off in Settings › Agents & context before you ask.").arg(agent);
+		} else if (decision.Refusal == core::antigravity_scope_refusal::bound_unavailable) {
+			words = tr("This conversation runs in %1, which %2 isn't qualified for on this computer now. Its history is kept.").arg(scope(bound.value_or(core::agent_review_scope::checkout)), agent)
+				+ (decision.Available ? QStringLiteral(" ") + tr("Start a new session to ask in %1.").arg(scope(*decision.Available)) : QString{ });
+		} else {
+			words = tr("%1 isn't qualified for review on this computer yet, so nothing is sent to it.").arg(agent);
+		}
+		ReviewScope->setProperty("reviewScope", decision.Record ? QString::fromUtf8(core::stable_name(decision.Record->Scope).data()) : QString{ });
+		ReviewScope->setProperty("scopeRefusal", QString::fromUtf8(core::stable_name(decision.Refusal).data()));
+		ReviewScope->setText(words);
+		ReviewScope->show();
+	}
+
 	void agent_tab_view::present_native_history(const application::native_agent_history_projection& aView)
 	{
 		NativeHistoryView = aView;
@@ -2576,6 +2622,7 @@ namespace bpr::qt {
 		}
 		ConversationMoved->setVisible(aView.SelectedMove.has_value());
 		present_session_notice();
+		present_review_scope();
 		// [[BPR-2377]], RFC-BPR-0130. The sessions, in the one History menu.
 		HistoryItems->present(aView);
 		refresh_history();
@@ -5406,7 +5453,11 @@ namespace bpr::qt {
 
 	auto agent_tab_view::send_refusal_text() const -> QString { return Refusal != nullptr && !Refusal->isHidden() ? RefusalText->text() : QString{ }; }
 
-	void agent_tab_view::present_run_settings(std::vector<agent_run_settings> aSettings) { RunSettingsSource->present(std::move(aSettings)); }
+	void agent_tab_view::present_run_settings(std::vector<agent_run_settings> aSettings)
+	{
+		RunSettingsSource->present(std::move(aSettings));
+		present_review_scope();
+	}
 
 	void agent_tab_view::set_run_settings_dispatch(agent_run_settings_dispatch aDispatch) { RunSettingsDispatch = std::move(aDispatch); }
 

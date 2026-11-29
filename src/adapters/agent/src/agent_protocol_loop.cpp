@@ -50,7 +50,8 @@ namespace bpr::adapters::agent::detail {
 					Decoder.plan_acp_turn({ .WorkingDirectory = Request.WorkingDirectory,
 											.Prompt           = Request.DeferredContext,
 											.Wanted           = { settings.Requested.Model ? settings.Requested.Model : settings.Configured.Model,
-																  settings.Requested.Effort ? settings.Requested.Effort : settings.Configured.Effort } });
+																  settings.Requested.Effort ? settings.Requested.Effort : settings.Configured.Effort },
+											.Qualification    = Request.Qualification });
 				}
 			}
 

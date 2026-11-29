@@ -6,7 +6,8 @@
 /// one: a `claude` and a `codex` first on `PATH` that would leave a mark, an
 /// absolute and a bare `claude` are refused by the launch guard; the agent
 /// picker says "Fixture agent"; a question is answered by the fixture agent.
-/// [[BPR-2423]], RFC-BPR-0131 AC08: so with Antigravity CLI. The fixture `agy`
+/// [[BPR-2427]], RFC-BPR-0131 AC04: the tab shows Antigravity's scope before
+/// the first send. [[BPR-2423]], RFC-BPR-0131 AC08: so with Antigravity CLI. The fixture `agy`
 /// is admitted and offered as "Fixture agent (Antigravity)"; a real `agy`
 /// first on `PATH`, at a saved path or under another name (an Antigravity
 /// launch's strict admission) is refused.
@@ -209,6 +210,12 @@ auto main(int argc, char** argv) -> int
 		expect(antigravity >= 0, "the picker offers Antigravity");
 		selector->setCurrentIndex(antigravity);
 		QApplication::processEvents();
+		// [[BPR-2427]]. Before the first send the tab says the scope the
+		// fixture's records qualify here: the read-only checkout.
+		const auto scopeShown = e2e::wait_until_plain([&] { return tab->review_scope_notice()->isVisible() && tab->review_scope_notice()->property("reviewScope").toString() == QStringLiteral("checkout"); },
+													  std::chrono::milliseconds{ 10000 });
+		expect(scopeShown, "the scope is shown before the first send: visible=" + std::to_string(tab->review_scope_notice()->isVisible()) + " scope=" + tab->review_scope_notice()->property("reviewScope").toString().toStdString() + " refusal=" + tab->review_scope_notice()->property("scopeRefusal").toString().toStdString() + " text=" + tab->review_scope_notice()->text().toStdString());
+		expect(tab->review_scope_notice()->text().contains(QStringLiteral("reads this pull request's checkout, read-only")), "in words: " + tab->review_scope_notice()->text().toStdString());
 		const auto before = tab->turn_count();
 		asking.restart();
 		while (tab->turn_count() == before && tab->state() != qt::agent_tab_state::working && asking.elapsed() < 30000) {

@@ -109,6 +109,7 @@ add_library(
         src/agent_activity.cpp
         src/agent_cost.cpp
         src/agent_session_options.cpp
+        src/antigravity_review_scope.cpp
         src/agent_steering.cpp
         src/agent_context_supplement.cpp
         src/agent_finding.cpp

@@ -311,8 +311,12 @@ namespace {
 		static_assert(std::is_same_v<decltype(conversation), const std::optional<core::supplement_conversation>>);
 		[[maybe_unused]] const auto& [conversationSubject, conversationPath, conversationStart, conversationLine, conversationResolved, conversationOutdated,
 									  conversationComments, conversationOmitted, conversationExcerpt]                                 = core::supplement_conversation{ };
-		[[maybe_unused]] const auto& [briefTitle, briefDescription, briefCut, briefBase, briefFiles, briefFilesOmitted, briefThreads, briefThreadsOmitted, briefWorkspace,
+		[[maybe_unused]] const auto& [briefTitle, briefDescription, briefCut, briefBase, briefFiles, briefFilesOmitted, briefPatchesOmitted, briefThreads, briefThreadsOmitted, briefWorkspace,
 									  briefSkill, briefCommentFormat, briefReportFormat, briefConversation, briefConversationOmitted] = core::supplement_brief{ };
+		// [[BPR-2427]]. A changed file: its paths, how it changed and its
+		// patch text (GitHub's diff hunks); no argv, environment or token.
+		[[maybe_unused]] const auto& [filePath, filePrevious, fileStatus, filePatch] = core::brief_changed_file{ };
+		static_assert(std::is_same_v<decltype(filePatch), const std::optional<std::string>>);
 		// [[BPR-2059]]. The suggested-comment format: the guidance text the input gave.
 		static_assert(std::is_same_v<decltype(briefCommentFormat), const std::optional<core::supplement_feedback_guidance>>);
 		// RFC-BPR-0128. The report shape: guidance text only.

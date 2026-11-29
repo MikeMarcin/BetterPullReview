@@ -2,7 +2,9 @@
 /// \brief RFC-BPR-0131 ([[BPR-2422]]). Antigravity CLI in the core
 /// vocabulary: its protocol, program, setup agent and built-in profile, the
 /// identities that stay as they were, what an Antigravity entry may hold, and
-/// the deferred settings that never apply to it.
+/// the deferred settings that never apply to it. [[BPR-2427]]: the review
+/// scope a recorded qualification admits, its binding to a conversation, and
+/// the refusal every agent permission request gets.
 
 #include "bpr/core/agent_entry.hpp"
 #include "bpr/core/agent_grant.hpp"
@@ -11,6 +13,7 @@
 #include "bpr/core/agent_setup.hpp"
 #include "bpr/core/agent_steering.hpp"
 #include "bpr/core/agent_wrapper.hpp"
+#include "bpr/core/antigravity_review_scope.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -283,6 +286,92 @@ namespace {
 			expect(!core::antigravity_version_supported(unsupported), std::string{ "not supported: " } + unsupported);
 		}
 	}
+
+	[[nodiscard]] auto record(const core::agent_host_platform aPlatform, const core::agent_review_scope aScope, std::vector<std::string> aVersions = { "1.5.20" }, std::vector<std::string> aArguments = { })
+		-> core::antigravity_qualification
+	{
+		return { .Platform = aPlatform, .Scope = aScope, .Versions = std::move(aVersions), .LaunchArguments = std::move(aArguments) };
+	}
+
+	void test_review_scope()
+	{
+		using core::agent_review_scope;
+		using refusal          = core::antigravity_scope_refusal;
+		constexpr auto mac     = core::agent_host_platform::macos_arm64;
+		const auto     nothing = std::vector<core::antigravity_qualification>{ };
+		expect(core::shipped_antigravity_qualifications().empty(), "a shipped build qualifies nothing until BPR-2429 records a course");
+		expect(core::decide_antigravity_scope({ .Platform = mac, .Qualified = core::shipped_antigravity_qualifications() }).Refusal == refusal::not_qualified,
+			   "with the shipped table no scope is qualified, so nothing is sent");
+		expect(core::stable_name(agent_review_scope::checkout) == "checkout" && core::stable_name(agent_review_scope::review_context) == "review_context"
+				   && core::agent_review_scope_of(1U) == agent_review_scope::review_context && !core::agent_review_scope_of(2U),
+			   "the scopes' names and stored ordinals");
+
+		const auto both      = std::vector{ record(mac, agent_review_scope::review_context), record(mac, agent_review_scope::checkout) };
+		const auto context   = std::vector{ record(mac, agent_review_scope::review_context) };
+		const auto elsewhere = std::vector{ record(core::agent_host_platform::linux_x86_64, agent_review_scope::checkout) };
+		expect(core::decide_antigravity_scope({ .Platform = mac, .Qualified = both }).Record->Scope == agent_review_scope::checkout, "the checkout is preferred where it is qualified");
+		expect(core::decide_antigravity_scope({ .Platform = mac, .Qualified = context }).Record->Scope == agent_review_scope::review_context,
+			   "with no qualified checkout, Review context only when it is qualified on its own");
+		expect(core::decide_antigravity_scope({ .Platform = mac, .Qualified = elsewhere }).Refusal == refusal::not_qualified, "another platform's record qualifies nothing here");
+		expect(core::decide_antigravity_scope({ .Platform = core::agent_host_platform::other, .Qualified = both }).Refusal == refusal::not_qualified, "an unknown platform is never qualified");
+
+		// A conversation keeps its scope or is refused; it never moves.
+		auto bound = core::decide_antigravity_scope({ .Platform = mac, .Qualified = context, .Bound = agent_review_scope::checkout });
+		expect(bound.Refusal == refusal::bound_unavailable && !bound.Record && bound.Available == agent_review_scope::review_context,
+			   "a checkout conversation whose checkout is no longer qualified is refused, naming what is");
+		bound = core::decide_antigravity_scope({ .Platform = mac, .Qualified = nothing, .Bound = agent_review_scope::review_context });
+		expect(bound.Refusal == refusal::bound_unavailable && !bound.Available, "with nothing qualified the bound conversation is refused");
+		expect(core::decide_antigravity_scope({ .Platform = mac, .Qualified = both, .Bound = agent_review_scope::review_context }).Record->Scope == agent_review_scope::review_context,
+			   "a bound Review context only conversation stays there even where the checkout is qualified");
+
+		expect(core::decide_antigravity_scope({ .Platform = mac, .Qualified = both, .OwnMcpConfiguration = true }).Refusal == refusal::own_mcp_configuration,
+			   "an entry using the agent's own MCP configuration must choose Off first");
+		expect(core::decide_antigravity_scope({ .Platform = mac, .Qualified = both, .OwnMcpConfiguration = true, .DeferredCapability = true }).Refusal == refusal::deferred_capability,
+			   "a deferred run mode or grant is refused before anything else");
+
+		// A record is bounded, and its arguments are option tokens, never paths.
+		expect(!core::valid_antigravity_qualification(record(mac, agent_review_scope::checkout, { })), "a record names a version");
+		expect(!core::valid_antigravity_qualification(record(mac, agent_review_scope::checkout, { "1.5.20" }, { "--gemini-dir=/tmp/x" })), "an argument is never a path");
+		expect(!core::valid_antigravity_qualification(record(mac, agent_review_scope::checkout, { "1.5.20" }, { "acp" })), "an argument is an option");
+		expect(!core::valid_antigravity_qualification(record(mac, agent_review_scope::checkout, { "1.5 .20" })), "a version is one printable token");
+		expect(core::valid_antigravity_qualification(record(mac, agent_review_scope::checkout, { "1.5.20" }, { "--include-default-customizations=false" })), "a bounded record");
+		const auto invalid = std::vector{ record(mac, agent_review_scope::checkout, { }), record(mac, agent_review_scope::review_context) };
+		expect(core::decide_antigravity_scope({ .Platform = mac, .Qualified = invalid }).Record->Scope == agent_review_scope::review_context, "an invalid record qualifies nothing");
+
+		// The runtime that answered is the one recorded, exactly.
+		expect(core::admit_antigravity_runtime(both.front(), "1.5.20") && !core::admit_antigravity_runtime(both.front(), "1.5.21") && !core::admit_antigravity_runtime(both.front(), "1.5.20-fixture"),
+			   "only a recorded version is admitted");
+		expect(core::antigravity_check_qualification(both, mac)->Scope == core::agent_review_scope::review_context && !core::antigravity_check_qualification(elsewhere, mac)
+				   && core::antigravity_check_qualification(elsewhere, core::agent_host_platform::linux_x86_64)->Scope == core::agent_review_scope::checkout,
+			   "a Check starts under Review context only's record where there is one, else the checkout's, else none");
+	}
+
+	void test_permission_requests()
+	{
+		using verdict     = core::acp_request_verdict;
+		using reason      = core::acp_request_reason;
+		const auto inTurn = core::acp_request_facts{ .WellFormed = true, .SessionMatches = true, .TurnOpen = true, .RejectOffered = true };
+		expect(core::decide_acp_request(inTurn) == core::acp_request_decision{ verdict::reject_once, reason::out_of_scope }, "an in-turn request is refused: nothing is granted");
+		auto facts           = inTurn;
+		facts.SessionMatches = false;
+		expect(core::decide_acp_request(facts) == core::acp_request_decision{ verdict::reject_once, reason::stale }, "another session's request is stale");
+		facts          = inTurn;
+		facts.TurnOpen = false;
+		expect(core::decide_acp_request(facts) == core::acp_request_decision{ verdict::reject_once, reason::stale }, "a request with no prompt open is stale");
+		facts            = inTurn;
+		facts.WellFormed = false;
+		expect(core::decide_acp_request(facts) == core::acp_request_decision{ verdict::reject_once, reason::malformed }, "a malformed request is refused");
+		facts               = inTurn;
+		facts.RejectOffered = false;
+		expect(core::decide_acp_request(facts) == core::acp_request_decision{ verdict::cancel_and_retire, reason::out_of_scope }, "no way to refuse: cancelled and the connection retired");
+		facts.WellFormed = false;
+		expect(core::decide_acp_request(facts).Verdict == verdict::cancel_and_retire, "malformed with no refusal offered retires the connection");
+		facts            = inTurn;
+		facts.Cancelling = true;
+		expect(core::decide_acp_request(facts) == core::acp_request_decision{ verdict::cancelled, reason::stopping }, "while Stop cancels, a request is answered cancelled");
+		facts.RejectOffered = false;
+		expect(core::decide_acp_request(facts).Verdict == verdict::cancelled, "cancelled needs no offered option");
+	}
 } // namespace
 
 auto main() -> int
@@ -296,6 +385,8 @@ auto main() -> int
 	test_usual_folders();
 	test_setup_order();
 	test_version();
+	test_review_scope();
+	test_permission_requests();
 	std::cout << "antigravity-agent-tests:pass\n";
 	return EXIT_SUCCESS;
 }

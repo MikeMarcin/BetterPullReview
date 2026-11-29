@@ -5,7 +5,11 @@
 /// handle and never a new session for one), the responses it correlates,
 /// load replay kept out of the turn under a bound of its own, a stale
 /// session's update, a sign-in failure, and what Stop writes for a pending
-/// permission request.
+/// permission request. [[BPR-2427]]: a runtime the launch's qualification
+/// does not name opens no session; permission requests are correlated with
+/// the session and the open prompt and refused, stale, malformed or in the
+/// turn, with the agent's reject_once, else the turn ends; a qualification's
+/// launch arguments follow `acp`.
 
 #include "bpr/application/agent_launch.hpp"
 
@@ -29,12 +33,18 @@ namespace {
 		}
 	}
 
+	/// The record a test launch runs under: the version the frames report.
+	[[nodiscard]] auto qualified(const core::agent_review_scope aScope = core::agent_review_scope::review_context) -> core::antigravity_qualification
+	{
+		return { .Platform = core::agent_host_platform::macos_arm64, .Scope = aScope, .Versions = { "1.5.20" }, .LaunchArguments = { "--fixture-no-customizations" } };
+	}
+
 	[[nodiscard]] auto decoder(const std::string& aHandle = { }) -> application::agent_protocol_decoder
 	{
 		auto decoded = application::agent_protocol_decoder{ core::agent_protocol::antigravity_acp };
 		decoded.expect_native_handle(aHandle);
 		decoded.expect_response(2U);
-		decoded.plan_acp_turn({ .WorkingDirectory = "/work/space", .Prompt = "Review this.", .Wanted = { } });
+		decoded.plan_acp_turn({ .WorkingDirectory = "/work/space", .Prompt = "Review this.", .Wanted = { }, .Qualification = qualified() });
 		return decoded;
 	}
 
@@ -51,7 +61,7 @@ namespace {
 
 	constexpr auto initialized = std::string_view{ R"({"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"resume":{}}},"agentInfo":{"name":"antigravity","version":"1.5.20"}}})"
 												   "\n" };
-	constexpr auto loadOnly    = std::string_view{ R"({"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}})"
+	constexpr auto loadOnly    = std::string_view{ R"({"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true},"agentInfo":{"version":"1.5.20"}}})"
 												   "\n" };
 	constexpr auto opened      = std::string_view{ R"({"jsonrpc":"2.0","id":1,"result":{"sessionId":"s-1","configOptions":[{"id":"model","category":"model","currentValue":"gemini-pro","options":[{"value":"gemini-pro","name":"Pro"}]}]}})"
 												   "\n" };
@@ -133,7 +143,7 @@ namespace {
 		expect(failed, "a replay past its own bound ends the run");
 
 		auto none = decoder("s-9");
-		auto cant = none.push(R"({"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{}}})"
+		auto cant = none.push(R"({"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{},"agentInfo":{"version":"1.5.20"}}})"
 							  "\n");
 		expect(!cant && cant.error() == application::agent_protocol_failure::remote_failed && none.refusal_reason().find("cannot reopen") != std::string::npos,
 			   "an agent that can neither resume nor load never gets a new session for a kept conversation");
@@ -173,7 +183,7 @@ namespace {
 	{
 		const auto check = [] {
 			auto decoded = application::agent_protocol_decoder{ core::agent_protocol::antigravity_acp, true, application::agent_launch_purpose::session_check };
-			decoded.plan_acp_turn({ .WorkingDirectory = "/tmp/bpr-writing-1" });
+			decoded.plan_acp_turn({ .WorkingDirectory = "/tmp/bpr-writing-1", .Qualification = qualified() });
 			return decoded;
 		};
 		constexpr auto closing = std::string_view{ R"({"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"resume":{},"close":{}}},"agentInfo":{"version":"1.5.20"}}})"
@@ -195,7 +205,7 @@ namespace {
 		expect(answer && answer->empty() && decoded.turn_complete(), "and settles once it has");
 
 		auto open = check();
-		static_cast<void>(open.push(R"({"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{}}}})"
+		static_cast<void>(open.push(R"({"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{}},"agentInfo":{"version":"1.5.20"}}})"
 									"\n"));
 		auto kept = open.push(R"({"jsonrpc":"2.0","id":1,"result":{"sessionId":"s-8"}})"
 							  "\n");
@@ -229,6 +239,94 @@ namespace {
 				   && launch.Input.find(R"("terminal":false)") != std::string::npos && launch.DeferredContext.empty(),
 			   "the launch: agy acp after its fixed arguments, offering no filesystem or terminal, with no context");
 	}
+
+	/// [[BPR-2427]]. Only a qualified runtime gets a session.
+	void test_qualification()
+	{
+		auto unrecorded = decoder();
+		auto refused    = unrecorded.push(R"({"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true},"agentInfo":{"version":"1.5.21"}}})"
+										  "\n");
+		expect(!refused && refused.error() == application::agent_protocol_failure::unsupported_version && unrecorded.refusal_reason().find("Antigravity CLI 1.5.21 is not a version") != std::string::npos
+				   && unrecorded.refusal_reason().find("nothing was sent") != std::string::npos,
+			   "a version the record does not name opens no session, said by its version");
+		auto unnamed = decoder();
+		auto silent  = unnamed.push(R"({"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{}}})"
+									"\n");
+		expect(!silent && silent.error() == application::agent_protocol_failure::unsupported_version, "a runtime that reports no version is not one a record names");
+		auto bare = application::agent_protocol_decoder{ core::agent_protocol::antigravity_acp };
+		bare.plan_acp_turn({ .WorkingDirectory = "/work/space", .Prompt = "Review this." });
+		auto none = bare.push(initialized);
+		expect(!none && none.error() == application::agent_protocol_failure::unsupported_version, "a launch under no record opens no session");
+
+		const auto profiles = core::built_in_agent_profiles();
+		auto       launch   = application::build_antigravity_session_check_launch(*std::ranges::find(profiles, core::antigravity_acp_profile_id, &core::agent_profile::Id), "/opt/agy", { "--flag" }, [](const std::string&) { return std::optional<std::string>{ }; });
+		expect(application::apply_antigravity_qualification(launch, qualified()) && launch.Arguments == std::vector<std::string>{ "--flag", "acp", "--fixture-no-customizations" } && launch.Qualification == qualified(),
+			   "a record's launch arguments follow acp, and the launch carries the record");
+		auto invalid     = qualified();
+		invalid.Versions = { };
+		auto other       = launch;
+		expect(!application::apply_antigravity_qualification(other, invalid) && other == launch, "an invalid record is not applied");
+		auto claude     = application::agent_launch_request{ };
+		claude.Protocol = core::agent_protocol::claude_stream_json;
+		expect(!application::apply_antigravity_qualification(claude, qualified()) && !claude.Qualification, "nor to another agent's launch");
+	}
+
+	/// [[BPR-2427]]. Every permission request is refused, after correlating it.
+	void test_permission_correlation()
+	{
+		const auto turn = [] {
+			auto decoded = decoder();
+			static_cast<void>(decoded.push(initialized));
+			static_cast<void>(decoded.push(opened));
+			decoded.acp_written("prompt");
+			return decoded;
+		};
+		const auto activity = [](const std::vector<application::agent_protocol_event>& aEvents) {
+			auto said = std::string{ };
+			for (const auto& event : aEvents) {
+				if (event.Kind == agent_protocol_event_kind::harness_warning) {
+					said += event.Text;
+				}
+			}
+			return said;
+		};
+		constexpr auto reject = std::string_view{ R"([{"optionId":"ok","kind":"allow_always"},{"optionId":"no","kind":"reject_once"}])" };
+
+		auto other = turn();
+		auto stale = other.push(R"({"jsonrpc":"2.0","id":5,"method":"session/request_permission","params":{"sessionId":"s-0","toolCall":{"toolCallId":"e-1","title":"Edit a.cpp"},"options":)" + std::string{ reject } + "}}\n");
+		expect(stale && writes(*stale).size() == 1U && writes(*stale).front().find(R"("id":5,"result":{"outcome":{"outcome":"selected","optionId":"no"}})") != std::string::npos
+				   && activity(*stale).find("Refused: Edit a.cpp (not this turn's)") != std::string::npos,
+			   "another session's request is refused with reject_once, and the activity says so");
+		auto later = turn();
+		static_cast<void>(later.push(R"({"jsonrpc":"2.0","id":2,"result":{"stopReason":"end_turn"}})"
+									 "\n"));
+		auto settled = later.push(R"({"jsonrpc":"2.0","id":6,"method":"session/request_permission","params":{"sessionId":"s-1","toolCall":{"toolCallId":"e-2","title":"Run make"},"options":)" + std::string{ reject } + "}}\n");
+		expect(settled && writes(*settled).front().find(R"("optionId":"no")") != std::string::npos && activity(*settled).find("(not this turn's)") != std::string::npos,
+			   "one after the prompt settled is stale, and refused");
+		auto shapeless = turn();
+		auto malformed = shapeless.push(R"({"jsonrpc":"2.0","id":7,"method":"session/request_permission","params":{"sessionId":"s-1","options":)" + std::string{ reject } + "}}\n");
+		expect(malformed && writes(*malformed).front().find(R"("optionId":"no")") != std::string::npos && activity(*malformed).find("a malformed permission request") != std::string::npos,
+			   "one with no tool call is malformed, and refused with the offered reject_once");
+		auto inTurn = turn();
+		auto asked  = inTurn.push(R"({"jsonrpc":"2.0","id":8,"method":"session/request_permission","params":{"sessionId":"s-1","toolCall":{"toolCallId":"e-3","title":"Fetch https://example.com/","kind":"fetch"},"options":)" + std::string{ reject } + "}}\n");
+		expect(asked && writes(*asked).front().find(R"("optionId":"no")") != std::string::npos && writes(*asked).front().find(R"("optionId":"ok")") == std::string::npos
+				   && activity(*asked) == "Refused: Fetch https://example.com/",
+			   "the turn's own request is refused too, though the agent offered allow_always: nothing is granted");
+		auto unrefusable = turn();
+		auto retired     = unrefusable.push(R"({"jsonrpc":"2.0","id":9,"method":"session/request_permission","params":{"sessionId":"s-0","toolCall":{"toolCallId":"e-4","title":"Write b.cpp"},"options":[{"optionId":"ok","kind":"allow_once"}]}})"
+											"\n");
+		expect(!retired && retired.error() == application::agent_protocol_failure::tool_refused && unrefusable.refusal_reason().find("offered no way to refuse it") != std::string::npos,
+			   "with no way to refuse, even a stale request ends the turn and retires the connection");
+		auto unanswerable = turn();
+		auto noIdentity   = unanswerable.push(R"({"jsonrpc":"2.0","id":{"x":1},"method":"session/request_permission","params":{}})"
+											  "\n");
+		expect(!noIdentity && noIdentity.error() == application::agent_protocol_failure::malformed_frame, "a request that cannot be answered retires the connection");
+		auto tooling = turn();
+		auto fs      = tooling.push(R"({"jsonrpc":"2.0","id":10,"method":"fs/write_text_file","params":{"sessionId":"s-1","path":"/etc/x","content":"y"}})"
+									"\n");
+		expect(fs && writes(*fs).front().find(R"("id":10,"error":{"code":-32601)") != std::string::npos && activity(*fs) == "Refused: fs/write_text_file",
+			   "a filesystem or terminal request, never offered, is refused in the activity");
+	}
 } // namespace
 
 auto main() -> int
@@ -238,6 +336,8 @@ auto main() -> int
 	test_reopening();
 	test_sign_in_and_stop();
 	test_session_check();
+	test_qualification();
+	test_permission_correlation();
 	std::cout << "antigravity-acp-decoder-tests:pass\n";
 	return EXIT_SUCCESS;
 }

@@ -45,7 +45,7 @@ namespace bpr::application {
 		};
 		input.Files.reserve(aSnapshot.Files.size());
 		for (const auto& file : aSnapshot.Files) {
-			input.Files.push_back({ .Path = file.Path, .PreviousPath = file.PreviousPath, .Status = status_of(file.Change) });
+			input.Files.push_back({ .Path = file.Path, .PreviousPath = file.PreviousPath, .Status = status_of(file.Change), .Patch = file.Patch });
 		}
 		if (aSnapshot.ReviewThreadsAvailability == github_collection_availability::available) {
 			for (const auto& thread : aSnapshot.ReviewThreads) {

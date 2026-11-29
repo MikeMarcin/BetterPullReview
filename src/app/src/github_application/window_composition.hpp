@@ -2553,6 +2553,10 @@ namespace bpr::app {
 		bool ReviewLedgerRoundTripPassed       = false;
 		bool FixtureReviewMutationHostComposed = false;
 #endif
+		/// RFC-BPR-0131 ([[BPR-2427]]). The recorded qualifications this run's
+		/// Antigravity reviews and Checks start under: the shipped table, or in
+		/// a tests-on fixture run the fixture `agy`'s own records.
+		[[nodiscard]] auto                                  antigravity_qualified() const -> std::vector<core::antigravity_qualification>;
 		decltype(github_profile_runtime::OwnedVault)&       OwnedVault       = Profile->OwnedVault;
 		decltype(github_profile_runtime::TransportFactory)& TransportFactory = Profile->TransportFactory;
 		// [[BPR-0316]]. What the anonymous provider was constructed with, kept

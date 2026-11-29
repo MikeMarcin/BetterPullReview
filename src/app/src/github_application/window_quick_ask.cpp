@@ -744,6 +744,7 @@ namespace bpr::app {
 			.Private       = { },
 			.ScratchRoot   = AgentScratchRoot,
 		};
+		seed.AntigravityQualified = antigravity_qualified();
 		if (LastAcceptedHandoff) {
 			const auto& handoff = *LastAcceptedHandoff;
 			seed.Ledger         = adapters::sqlite::review_ledger_configuration{

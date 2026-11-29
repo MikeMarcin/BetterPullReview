@@ -49,7 +49,7 @@ namespace bpr::adapters::agent::detail {
 			return !Stopping.load() && Template.Protocol == aRequest.Protocol && Template.Executable == aRequest.Executable
 				&& Template.Arguments == aRequest.Arguments && Template.Environment == aRequest.Environment
 				&& Template.WorkingDirectory == aRequest.WorkingDirectory && Template.ReadOnlyTools == aRequest.ReadOnlyTools
-				&& Template.RunChecks == aRequest.RunChecks && settingsKept
+				&& Template.RunChecks == aRequest.RunChecks && Template.Qualification == aRequest.Qualification && settingsKept
 				&& Template.Metadata.Configured == aRequest.Metadata.Configured;
 		}
 		[[nodiscard]] auto done() const noexcept -> bool { return Done.load(); }

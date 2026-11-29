@@ -3200,11 +3200,20 @@ namespace bpr::application {
 			append_field(aResult, "brief.workspace", core::stable_name(aBrief.Workspace));
 			// The diff is named rather than copied; a snapshot has no base to
 			// compare with, and says so by naming none.
-			auto diff = std::string{ };
-			if (aBrief.Workspace != core::brief_workspace::private_snapshot) {
+			// RFC-BPR-0131 ([[BPR-2427]]). Review context only has no files to
+			// diff: each file's patch is carried instead, and the agent is told
+			// to answer from what it was given.
+			const auto contextOnly = aBrief.Workspace == core::brief_workspace::review_context_only;
+			auto       diff        = std::string{ };
+			if (aBrief.Workspace != core::brief_workspace::private_snapshot && !contextOnly) {
 				diff = "git diff " + std::string{ core::canonical_hex(aBinding.BaseOid).view() } + "..." + std::string{ core::canonical_hex(aBinding.HeadOid).view() };
 			}
 			append_field(aResult, "brief.diff", diff);
+			if (contextOnly) {
+				append_field(aResult, "brief.scope",
+							 "Review context only: you have no checkout, no files and no repository tools. Answer from this review context alone: the description, "
+							 "the changed files' patches below, the review threads and any lines the reviewer selected. Do not ask to read, run or fetch anything.");
+			}
 			append_number(aResult, "brief.file.count", aBrief.Files.size());
 			for (auto index = std::size_t{ 0U }; index < aBrief.Files.size(); ++index) {
 				const auto  prefix = "brief.file." + std::to_string(index);
@@ -3212,8 +3221,14 @@ namespace bpr::application {
 				append_field(aResult, prefix + ".path", file.Path);
 				append_field(aResult, prefix + ".status", core::stable_name(file.Status));
 				append_field(aResult, prefix + ".previous_path", file.PreviousPath.value_or(std::string{ }));
+				if (contextOnly) {
+					append_field(aResult, prefix + ".patch", file.Patch.value_or(std::string{ }));
+				}
 			}
 			append_number(aResult, "brief.file.omitted", aBrief.FilesOmitted);
+			if (contextOnly) {
+				append_number(aResult, "brief.patch.omitted", aBrief.PatchesOmitted);
+			}
 			append_number(aResult, "brief.thread.count", aBrief.Threads.size());
 			for (auto index = std::size_t{ 0U }; index < aBrief.Threads.size(); ++index) {
 				const auto  prefix = "brief.thread." + std::to_string(index);
@@ -5339,32 +5354,50 @@ namespace bpr::application {
 				events.push_back(acp_refusal_answer(*identity));
 				return events;
 			}
+			// RFC-BPR-0131 ([[BPR-2427]]). Correlated with this connection's
+			// session and open prompt, then refused by policy: the agent's
+			// own `reject_once`, or, offering none, cancelled with the
+			// connection retired. Each refusal is in the turn's activity.
 			const auto* session = params == nullptr ? nullptr : string_member(*params, "sessionId");
 			const auto* call    = params == nullptr ? nullptr : object_member(*params, "toolCall");
 			const auto* offered = params == nullptr ? nullptr : member(*params, "options");
 			const auto* title   = call == nullptr ? nullptr : string_member(*call, "title");
-			if (session == nullptr || offered == nullptr || offered->Kind != json_kind::array_value) {
-				return std::unexpected(agent_protocol_failure::malformed_frame);
+			const auto  listed  = offered != nullptr && offered->Kind == json_kind::array_value;
+			const auto* reject  = static_cast<const std::string*>(nullptr);
+			if (listed) {
+				const auto found = std::ranges::find_if(offered->Elements, [](const json_value& aOption) {
+					const auto* kind = string_member(aOption, "kind");
+					return kind != nullptr && *kind == "reject_once" && string_member(aOption, "optionId") != nullptr;
+				});
+				reject           = found == offered->Elements.end() ? nullptr : string_member(*found, "optionId");
 			}
-			const auto asked = title == nullptr ? std::string{ "a permission request" } : *title;
-			events           = acp_refused(asked);
-			if (AcpCancelling) {
+			const auto decision = core::decide_acp_request({
+				.WellFormed     = session != nullptr && call != nullptr && listed,
+				.SessionMatches = session != nullptr && !RemoteThread.empty() && *session == RemoteThread,
+				.TurnOpen       = acp_prompt_open(),
+				.Cancelling     = AcpCancelling,
+				.RejectOffered  = reject != nullptr,
+			});
+			const auto asked    = title == nullptr ? std::string{ "a permission request" } : first_line(*title);
+			events              = acp_refused(decision.Reason == core::acp_request_reason::malformed   ? "a malformed permission request (" + asked + ")"
+												  : decision.Reason == core::acp_request_reason::stale ? asked + " (not this turn's)"
+																									   : asked);
+			switch (decision.Verdict) {
+			case core::acp_request_verdict::reject_once:
+				events.push_back(acp_answer(*identity, "{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"" + json_escape(*reject) + "\"}}"));
+				AcpOpen.push_back(*identity);
+				return events;
+			case core::acp_request_verdict::cancelled:
 				events.push_back(acp_cancelled_permission(*identity));
 				AcpOpen.push_back(*identity);
 				return events;
+			case core::acp_request_verdict::cancel_and_retire:
+				break;
 			}
-			const auto reject = std::ranges::find_if(offered->Elements, [](const json_value& aOption) {
-				const auto* kind = string_member(aOption, "kind");
-				return kind != nullptr && *kind == "reject_once" && string_member(aOption, "optionId") != nullptr;
-			});
-			// A request with no way to refuse it, the policy cannot answer:
-			// the turn ends and its connection is retired.
-			if (reject == offered->Elements.end()) {
-				return acp_fail(agent_protocol_failure::tool_refused, "Antigravity asked to " + first_line(asked) + " and offered no way to refuse it, so the turn was stopped.");
-			}
-			events.push_back(acp_answer(*identity, "{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"" + json_escape(*string_member(*reject, "optionId")) + "\"}}"));
-			AcpOpen.push_back(*identity);
-			return events;
+			// No way to refuse: the turn ends with the reason said, and its
+			// connection is retired with its process tree, which cancels the
+			// request with everything else the agent had open.
+			return acp_fail(agent_protocol_failure::tool_refused, "Antigravity asked to " + asked + " and offered no way to refuse it, so the turn was stopped.");
 		}
 		// A response, to the one request outstanding.
 		if (id == nullptr || id->Kind != json_kind::number_value) {
@@ -5398,12 +5431,21 @@ namespace bpr::application {
 			AcpCanResume             = session != nullptr && object_member(*session, "resume") != nullptr;
 			AcpCanClose              = session != nullptr && object_member(*session, "close") != nullptr;
 			const auto* agent        = object_member(*result, "agentInfo");
-			if (const auto* reported = agent == nullptr ? nullptr : string_member(*agent, "version"); reported != nullptr && !reported->empty() && reported->size() <= 64U) {
+			const auto* reported     = agent == nullptr ? nullptr : string_member(*agent, "version");
+			if (reported != nullptr && !reported->empty() && reported->size() <= 64U) {
 				auto fact        = core::agent_reported_facts{ .Basis = "antigravity_acp.initialize.result.agentInfo.version" };
 				fact.ToolVersion = *reported;
 				if (auto appended = core::append_runtime_report(Metadata, fact)) {
 					Metadata = std::move(*appended);
 				}
+			}
+			// RFC-BPR-0131 ([[BPR-2427]]). Only a runtime a recorded
+			// qualification names runs on: no session is opened, so no review
+			// content is sent, for any other.
+			if (!AcpTurn.Qualification || reported == nullptr || !core::admit_antigravity_runtime(*AcpTurn.Qualification, *reported)) {
+				const auto named = reported == nullptr || reported->empty() || reported->size() > 64U ? std::string{ "This Antigravity CLI" } : "Antigravity CLI " + first_line(*reported);
+				return acp_fail(agent_protocol_failure::unsupported_version,
+								named + " is not a version BetterPullReview has qualified for review on this computer, so nothing was sent. Check it again in Settings › Agents & context.");
 			}
 			Phase = 1U;
 			if (ExpectedNativeHandle.empty()) {
@@ -5772,6 +5814,41 @@ namespace bpr::application {
 		request.Input       = frame_agent_input(core::agent_protocol::codex_app_server, { });
 		request.Profile     = aProfile.Id;
 		return request;
+	}
+
+	auto current_agent_host_platform() noexcept -> core::agent_host_platform
+	{
+	#if defined(__APPLE__) && (defined(__aarch64__) || defined(__arm64__))
+		return core::agent_host_platform::macos_arm64;
+	#elif defined(__APPLE__) && defined(__x86_64__)
+		return core::agent_host_platform::macos_x86_64;
+	#elif defined(__linux__) && defined(__x86_64__)
+		return core::agent_host_platform::linux_x86_64;
+	#elif defined(__linux__) && defined(__aarch64__)
+		return core::agent_host_platform::linux_arm64;
+	#elif defined(_WIN32) && defined(_M_ARM64)
+		return core::agent_host_platform::windows_arm64;
+	#elif defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
+		return core::agent_host_platform::windows_x86_64;
+	#else
+		return core::agent_host_platform::other;
+	#endif
+	}
+
+	auto apply_antigravity_qualification(agent_launch_request& aRequest, const core::antigravity_qualification& aRecord) -> bool
+	{
+		if (aRequest.Protocol != core::agent_protocol::antigravity_acp || !core::valid_antigravity_qualification(aRecord)) {
+			return false;
+		}
+		// `acp` is the last argument the launch was built with, after any
+		// fixed ones of a wrapper; the record's restrictions follow it.
+		const auto acp = std::find(aRequest.Arguments.rbegin(), aRequest.Arguments.rend(), std::string_view{ "acp" });
+		if (acp == aRequest.Arguments.rend()) {
+			return false;
+		}
+		aRequest.Arguments.insert(acp.base(), aRecord.LaunchArguments.begin(), aRecord.LaunchArguments.end());
+		aRequest.Qualification = aRecord;
+		return true;
 	}
 
 	auto build_antigravity_session_check_launch(const core::agent_profile& aProfile, std::string aProgram, std::vector<std::string> aFixed, const environment_reader& aParent)

@@ -7,6 +7,8 @@
 
 class QMessageBox;
 
+#include "bpr/core/antigravity_review_scope.hpp"
+
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -72,6 +74,14 @@ namespace bpr::qt {
 		/// [[BPR-2139]], RFC-BPR-0104 (owner, 2026-11-12). The agent's own MCP
 		/// servers load in its conversations; the tooltip says so.
 		bool McpOn = false;
+		/// RFC-BPR-0131 ([[BPR-2427]]). An Antigravity agent: the recorded
+		/// qualifications its reviews run under here, for `ScopePlatform`,
+		/// and whether its entry uses the agent's own MCP configuration. The
+		/// tab says the scope before the first send from these.
+		bool                                         ReviewScoped = false;
+		std::vector<core::antigravity_qualification> ScopeQualified;
+		core::agent_host_platform                    ScopePlatform = core::agent_host_platform::other;
+		bool                                         OwnMcp        = false;
 	};
 
 	/// \brief Where a model or effort chosen in the picker goes; answers

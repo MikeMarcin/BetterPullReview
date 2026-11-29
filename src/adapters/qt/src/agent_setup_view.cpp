@@ -228,6 +228,14 @@ namespace bpr::qt {
 				+ (aDetail.startsWith(QStringLiteral("version: ")) ? QStringLiteral(" ") + QObject::tr("Its check says it is %1.").arg(aDetail.section(QLatin1Char{ '\n' }, 0, 0).mid(9).left(120)) : QString{ });
 		// RFC-BPR-0131 ([[BPR-2422]]).
 		case failure::unsupported_version:
+			// RFC-BPR-0131 ([[BPR-2427]]). Installed, but not qualified for
+			// review here: the Check started no `agy acp`.
+			if (aDetail.startsWith(QStringLiteral("qualification: "))) {
+				const auto version = aDetail.mid(15).left(64);
+				return (version == QStringLiteral("unknown") ? QObject::tr("This version of %1 hasn't been qualified for review on this computer yet.").arg(aAgent)
+															 : QObject::tr("%1 %2 hasn't been qualified for review on this computer yet.").arg(aAgent, version))
+					+ QStringLiteral(" ") + QObject::tr("BetterPullReview doesn't start it, and sends it nothing, until a release qualifies it.");
+			}
 			return QObject::tr("%1 is a version BetterPullReview doesn't support. Update it, then check again.").arg(aAgent) + (aDetail.isEmpty() ? QString{ } : QStringLiteral(" ") + aDetail);
 		}
 		return { };

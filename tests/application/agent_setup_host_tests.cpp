@@ -148,7 +148,18 @@ namespace {
 		std::optional<std::vector<std::string>> Admitted;
 		std::vector<std::string>                AdmissionAsked;
 
-		explicit fixture(const bool aObservePolicy = true)
+		/// [[BPR-2427]]. What Antigravity's Check runs under: a record of
+		/// this platform naming the version the scripted command says.
+		[[nodiscard]] static auto qualified() -> std::vector<core::antigravity_qualification>
+		{
+			auto record     = core::antigravity_qualification{ };
+			record.Platform = application::current_agent_host_platform();
+			record.Scope    = core::agent_review_scope::review_context;
+			record.Versions = { "1.5.20" };
+			return { record };
+		}
+
+		explicit fixture(const bool aObservePolicy = true, std::vector<core::antigravity_qualification> aQualified = qualified())
 		{
 			Host = std::make_unique<application::agent_setup_host>(application::agent_setup_dependencies{
 				.Store     = &Store,
@@ -182,6 +193,8 @@ namespace {
 					AdmissionAsked.push_back(aProgram);
 					return !AntigravityAdmitted || std::ranges::contains(*AntigravityAdmitted, aProgram) ? std::optional{ aProgram } : std::nullopt;
 				},
+				.AntigravityQualifications = std::move(aQualified),
+				.Platform                  = application::current_agent_host_platform(),
 			});
 			if (aObservePolicy) {
 				Host->observe_policy(core::built_in_agent_policy(core::git_host_id{ 1U }, core::built_in_agent_host_kind::github_com));
@@ -1382,8 +1395,8 @@ namespace {
 				   "the version command first, in a folder of its own");
 			const auto& probe = f.Process.Requests[1];
 			expect(probe.Protocol == core::agent_protocol::antigravity_acp && probe.Purpose == application::agent_launch_purpose::session_check && probe.Arguments == std::vector<std::string>{ "acp" }
-					   && probe.WritingOnly && probe.DeferredContext.empty() && probe.Path == core::agent_run_path::agent_check,
-				   "then one ACP session check: no context, no prompt, an empty folder");
+					   && probe.WritingOnly && probe.DeferredContext.empty() && probe.Path == core::agent_run_path::agent_check && probe.Qualification == fixture::qualified().front(),
+				   "then one ACP session check: no context, no prompt, an empty folder, under the platform's record ([[BPR-2427]])");
 			expect(f.Process.Timeouts.size() == 2U && f.Process.Timeouts[0] <= application::agent_status_timeout_milliseconds && f.Process.Timeouts[1] <= application::agent_status_timeout_milliseconds,
 				   "both within the 15-second bound");
 			expect(f.AdmissionAsked == std::vector<std::string>{ "/home/me/.local/bin/agy" }, "the program passes the host's admission first");
@@ -1446,6 +1459,32 @@ namespace {
 			f.Host->check();
 			f.settle();
 			expect(f.Process.Requests.empty() && f.state().State.AgentCheck.Failure == core::agent_setup_failure::failed_to_start, "a program the admission refuses never starts");
+		}
+		{
+			// [[BPR-2427]]. Nothing qualified here: the version is said, and
+			// no `agy acp` starts.
+			auto f = fixture{ true, { } };
+			chosen(f);
+			f.Host->choose(setup_agent::antigravity_cli);
+			f.settle();
+			f.Process.Answers = { version };
+			f.Host->check();
+			f.settle();
+			const auto state = f.state();
+			expect(f.Process.Requests.size() == 1U && f.Process.Requests.front().Arguments == std::vector<std::string>{ "--version" }
+					   && state.State.AgentCheck.Failure == core::agent_setup_failure::unsupported_version && state.CheckDetail == "qualification: 1.5.20",
+				   "with no record for this platform the Check starts no agy acp: " + state.CheckDetail);
+		}
+		{
+			// A version the record does not name starts none either.
+			auto f = fixture{ };
+			chosen(f);
+			f.Host->choose(setup_agent::antigravity_cli);
+			f.settle();
+			f.Process.Answers = { said(application::agent_run_outcome::success, "1.6.0\n") };
+			f.Host->check();
+			f.settle();
+			expect(f.Process.Requests.size() == 1U && f.state().CheckDetail == "qualification: 1.6.0", "an unrecorded version starts no agy acp: " + f.state().CheckDetail);
 		}
 		{
 			// The saved program comes first: no search.

@@ -411,6 +411,8 @@ namespace bpr::core {
 			return "private_copy";
 		case brief_workspace::private_snapshot:
 			return "private_snapshot";
+		case brief_workspace::review_context_only:
+			return "review_context_only";
 		}
 		return { };
 	}
@@ -462,7 +464,7 @@ namespace bpr::core {
 
 	auto bound_review_brief(review_brief_input aInput) -> std::optional<supplement_brief>
 	{
-		if (!enumerator_at_most(aInput.Workspace, brief_workspace::private_snapshot) || (aInput.Skill && !valid_skill(*aInput.Skill))
+		if (!enumerator_at_most(aInput.Workspace, brief_workspace::review_context_only) || (aInput.Skill && !valid_skill(*aInput.Skill))
 			|| (aInput.CommentFormat && !valid_comment_format(*aInput.CommentFormat)) || (aInput.ReportFormat && !valid_comment_format(*aInput.ReportFormat))) {
 			return std::nullopt;
 		}
@@ -483,12 +485,19 @@ namespace bpr::core {
 																	   : std::string{ window.substr(0U, line + 1U) };
 			brief.DescriptionCutBytes = aInput.Description.size() - brief.Description.size();
 		}
+		auto patchRoom = maximum_brief_patch_bytes;
 		for (auto& file : aInput.Files) {
 			if (brief.Files.size() == maximum_brief_files || file.Path.empty() || file.Path.size() > maximum_brief_path_bytes
 				|| (file.PreviousPath && file.PreviousPath->size() > maximum_brief_path_bytes) || !enumerator_at_most(file.Status, brief_file_status::other)) {
 				++brief.FilesOmitted;
 				continue;
 			}
+			// [[BPR-2427]]. A patch is kept whole while the patches fit.
+			if (file.Patch && (file.Patch->size() > patchRoom || !valid_writing_utf8(*file.Patch))) {
+				file.Patch.reset();
+				++brief.PatchesOmitted;
+			}
+			patchRoom -= file.Patch ? file.Patch->size() : 0U;
 			brief.Files.push_back(std::move(file));
 		}
 		std::ranges::stable_partition(aInput.Threads, [](const brief_thread& aThread) { return !aThread.Resolved; });
@@ -531,14 +540,21 @@ namespace bpr::core {
 	{
 		if (aBrief.Title.size() > maximum_brief_title_bytes || aBrief.Description.size() > maximum_brief_description_bytes
 			|| aBrief.BaseBranch.size() > maximum_brief_branch_bytes || aBrief.Files.size() > maximum_brief_files
-			|| !enumerator_at_most(aBrief.Workspace, brief_workspace::private_snapshot) || (aBrief.Skill && !valid_skill(*aBrief.Skill))
+			|| !enumerator_at_most(aBrief.Workspace, brief_workspace::review_context_only) || (aBrief.Skill && !valid_skill(*aBrief.Skill))
 			|| (aBrief.CommentFormat && !valid_comment_format(*aBrief.CommentFormat)) || (aBrief.ReportFormat && !valid_comment_format(*aBrief.ReportFormat))) {
 			return false;
 		}
 		if (std::ranges::any_of(aBrief.Files, [](const brief_changed_file& aFile) {
 				return aFile.Path.empty() || aFile.Path.size() > maximum_brief_path_bytes || (aFile.PreviousPath && aFile.PreviousPath->size() > maximum_brief_path_bytes)
-					|| !enumerator_at_most(aFile.Status, brief_file_status::other);
+					|| !enumerator_at_most(aFile.Status, brief_file_status::other) || (aFile.Patch && !valid_writing_utf8(*aFile.Patch));
 			})) {
+			return false;
+		}
+		auto patches = std::size_t{ 0U };
+		for (const auto& file : aBrief.Files) {
+			patches += file.Patch ? file.Patch->size() : 0U;
+		}
+		if (patches > maximum_brief_patch_bytes) {
 			return false;
 		}
 		auto bytes = std::size_t{ 0U };

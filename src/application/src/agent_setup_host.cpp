@@ -270,8 +270,14 @@ namespace bpr::application {
 		/// sign-in the agent asks for, a version older than ACP or another ACP
 		/// version, a program that does not start and any other protocol error
 		/// are each said apart.
+		/// [[BPR-2427]]. Why a Check of Antigravity started no `agy acp`: no
+		/// recorded qualification here, or one that does not name the version
+		/// its command reported. `agent_setup_view` says it from this prefix.
+		constexpr auto antigravity_unqualified_detail = std::string_view{ "qualification: " };
+
 		[[nodiscard]] auto check_antigravity(agent_process_port& aProcess, const core::agent_profile& aProfile, const std::string& aProgram, const std::vector<std::string>& aLeading,
-											 const environment_reader& aParent, const bool aVersion, const std::stop_token& aStop) -> antigravity_answer
+											 const environment_reader& aParent, const bool aVersion, const std::optional<core::antigravity_qualification>& aRecord, const std::stop_token& aStop)
+			-> antigravity_answer
 		{
 			const auto started = std::chrono::steady_clock::now();
 			auto       version = std::string{ };
@@ -299,12 +305,25 @@ namespace bpr::application {
 										 .Run    = run_of(said, runs) } };
 				}
 			}
+			// RFC-BPR-0131 ([[BPR-2427]]). `agy acp` starts only under a
+			// recorded qualification of this platform, and of the version its
+			// command reported when it reported one; `initialize` is checked
+			// against the record again.
+			if (!aRecord || (!version.empty() && !core::admit_antigravity_runtime(*aRecord, version))) {
+				return { .Answer = { .Check  = core::fail_check(core::agent_setup_failure::unsupported_version),
+									 .Detail = std::string{ antigravity_unqualified_detail } + (version.empty() ? std::string{ "unknown" } : version),
+									 .Run    = { .Runs = runs } } };
+			}
 			const auto spent = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
 			const auto left  = agent_status_timeout_milliseconds - static_cast<int>(std::min<std::int64_t>(spent, agent_status_timeout_milliseconds));
 			if (left <= 0 || aStop.stop_requested()) {
 				return { .Answer = { .Check = core::fail_check(aStop.stop_requested() ? core::agent_setup_failure::failed_to_start : core::agent_setup_failure::timed_out), .Run = { .Runs = runs } } };
 			}
-			const auto session = aProcess.run(build_antigravity_session_check_launch(aProfile, aProgram, aLeading, aParent), left, { }, aStop);
+			auto probe = build_antigravity_session_check_launch(aProfile, aProgram, aLeading, aParent);
+			if (!apply_antigravity_qualification(probe, *aRecord)) {
+				return { .Answer = { .Check = core::fail_check(core::agent_setup_failure::failed_to_start), .Run = { .Runs = runs } } };
+			}
+			const auto session = aProcess.run(probe, left, { }, aStop);
 			++runs;
 			auto answer       = antigravity_answer{ };
 			answer.Answer.Run = run_of(session, runs);
@@ -926,7 +945,7 @@ namespace bpr::application {
 			off_lane(
 				Dependencies.Checks,
 				[process = Dependencies.Process, inspect = Dependencies.Inspect, admit = Dependencies.AdmitAntigravityProgram, parent = Dependencies.Parent, settings = aProfile,
-				 executable = std::move(path), leading = aEntry.Arguments, stop]() mutable {
+				 executable = std::move(path), leading = aEntry.Arguments, record = core::antigravity_check_qualification(Dependencies.AntigravityQualifications, Dependencies.Platform), stop]() mutable {
 					try {
 						if ((inspect && inspect(executable)) || stop.stop_requested()) {
 							return agent_harness_catalog{ };
@@ -938,7 +957,7 @@ namespace bpr::application {
 							}
 							executable = std::move(*admitted);
 						}
-						return check_antigravity(*process, settings, executable, leading, parent, false, stop).Catalog;
+						return check_antigravity(*process, settings, executable, leading, parent, false, record, stop).Catalog;
 					} catch (...) { }
 					return agent_harness_catalog{ };
 				},
@@ -1549,7 +1568,7 @@ namespace bpr::application {
 			host.off_lane(
 				host.Dependencies.Checks,
 				[process = host.Dependencies.Process, inspect = host.Dependencies.Inspect, admit = host.Dependencies.AdmitAntigravityProgram, parent = host.Dependencies.Parent, settings = *profile,
-				 path, leading = std::move(fixed), stop = host.CheckStop.get_token()] {
+				 path, leading = std::move(fixed), record = core::antigravity_check_qualification(host.Dependencies.AntigravityQualifications, host.Dependencies.Platform), stop = host.CheckStop.get_token()] {
 					if (const auto refusal = inspect ? inspect(path) : std::optional{ core::agent_wrapper_refusal::missing }) {
 						return antigravity_answer{ .Answer = { .Check = core::fail_check(core::agent_setup_failure::program_refused), .Detail = path + ": " + std::string{ core::describe(*refusal) } } };
 					}
@@ -1561,7 +1580,7 @@ namespace bpr::application {
 						}
 						program = std::move(*admitted);
 					}
-					return check_antigravity(*process, settings, program, leading, parent, true, stop);
+					return check_antigravity(*process, settings, program, leading, parent, true, record, stop);
 				},
 				[self = shared_from_this(), generation, agent, checked](antigravity_answer aAnswer) {
 					if (generation == self->CheckGeneration && checked && (!aAnswer.Catalog.Models.empty() || !aAnswer.Catalog.Efforts.empty())) {

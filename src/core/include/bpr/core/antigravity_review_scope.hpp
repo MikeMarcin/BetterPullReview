@@ -1,0 +1,219 @@
+#ifndef BPR_SRC_CORE_INCLUDE_BPR_CORE_ANTIGRAVITY_REVIEW_SCOPE_HPP
+#define BPR_SRC_CORE_INCLUDE_BPR_CORE_ANTIGRAVITY_REVIEW_SCOPE_HPP
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+/// \file
+/// \brief RFC-BPR-0131 ([[BPR-2427]]). Where an Antigravity CLI review may
+/// run, and what BetterPullReview answers the agent's requests with.
+///
+/// \details Antigravity applies its own rules before it asks the client, can
+/// discover rules, skills, hooks and MCP servers in its configuration and in
+/// the folder it starts in, and user rules can approve an operation without
+/// asking. A client rejection therefore cannot by itself hold the review
+/// boundary. So a review launches only under a scope that a recorded
+/// qualification of that platform and exact runtime version established,
+/// with the launch restrictions that qualification used; with none, nothing
+/// of the review is sent.
+
+namespace bpr::core {
+	/// \brief The two scopes an Antigravity review may run in.
+	enum class agent_review_scope : std::uint8_t {
+		/// A read-only checkout BetterPullReview made, bound to the review and
+		/// its revision.
+		checkout,
+		/// Review context only: an empty folder BetterPullReview owns, no
+		/// checkout and no repository tools; the brief, the selected lines and
+		/// bounded diff hunks go as text.
+		review_context,
+	};
+	[[nodiscard]] auto stable_name(agent_review_scope aScope) noexcept -> std::string_view;
+	/// \brief The scope a stored ordinal names, or none.
+	[[nodiscard]] auto agent_review_scope_of(std::uint8_t aOrdinal) noexcept -> std::optional<agent_review_scope>;
+
+	/// \brief The platform a build runs on, as a qualification names it.
+	enum class agent_host_platform : std::uint8_t {
+		macos_arm64,
+		macos_x86_64,
+		linux_x86_64,
+		linux_arm64,
+		windows_x86_64,
+		windows_arm64,
+		/// Any other: nothing is qualified for it.
+		other,
+	};
+	[[nodiscard]] auto stable_name(agent_host_platform aPlatform) noexcept -> std::string_view;
+
+	/// \brief The most runtime versions, and launch arguments, one record holds.
+	inline constexpr std::size_t maximum_qualified_versions              = 32U;
+	inline constexpr std::size_t maximum_qualified_launch_arguments      = 8U;
+	inline constexpr std::size_t maximum_qualified_version_bytes         = 64U;
+	inline constexpr std::size_t maximum_qualified_launch_argument_bytes = 256U;
+
+	/// \brief One recorded qualification: on this platform, these exact
+	/// runtime versions (as `initialize` reports `agentInfo.version`) held
+	/// this scope's boundary when started with these launch arguments after
+	/// `acp`.
+	///
+	/// \details A qualification course (BPR-2429) observes the installed
+	/// runtime: planted repository and user customization (rules, skills,
+	/// hooks, `mcp_config.json`, `AGENTS.md`, `GEMINI.md`, permissive
+	/// `Allow`/`Turbo` user settings) never loads, no MCP server starts, and a
+	/// disallowed write, external read, command or network use never runs.
+	/// The arguments are the restrictions it used (for example a candidate
+	/// such as `--include-default-customizations` once its effect is known);
+	/// they are tokens, never paths.
+	struct antigravity_qualification
+	{
+		agent_host_platform      Platform = agent_host_platform::other;
+		agent_review_scope       Scope    = agent_review_scope::review_context;
+		std::vector<std::string> Versions;
+		std::vector<std::string> LaunchArguments;
+
+		auto operator<=>(const antigravity_qualification&) const = default;
+	};
+
+	/// \brief Whether a record is within its bounds: at least one version,
+	/// every version and argument bounded and printable, every argument an
+	/// option (`--name` or `--name=value`) with no path separator.
+	[[nodiscard]] auto valid_antigravity_qualification(const antigravity_qualification& aRecord) -> bool;
+
+	/// \brief The qualifications a shipped build carries.
+	///
+	/// \details Empty until BPR-2429 records a passing course for a platform
+	/// and version with the owner. Until then a shipped build qualifies no
+	/// scope anywhere: Antigravity CLI is offered and checked, but a review
+	/// with it is refused before the process starts, and no review content is
+	/// sent. A tests-on build's composition supplies the fixture's own records.
+	[[nodiscard]] auto shipped_antigravity_qualifications() noexcept -> std::span<const antigravity_qualification>;
+
+	/// \brief Why a review with Antigravity may not run.
+	enum class antigravity_scope_refusal : std::uint8_t {
+		/// It may.
+		none,
+		/// No scope is qualified on this platform.
+		not_qualified,
+		/// The conversation is bound to a scope that is not qualified here now.
+		bound_unavailable,
+		/// The entry uses the agent's own MCP configuration; Off is required.
+		own_mcp_configuration,
+		/// A deferred run mode or grant was asked for: scratch, builds,
+		/// local draft checks, personal MCP, read-only drafting, tool-free
+		/// writing, or the reviewer's own checkout.
+		deferred_capability,
+	};
+	[[nodiscard]] auto stable_name(antigravity_scope_refusal aRefusal) noexcept -> std::string_view;
+
+	/// \brief What a review scope is decided from.
+	struct antigravity_scope_facts
+	{
+		agent_host_platform                        Platform = agent_host_platform::other;
+		std::span<const antigravity_qualification> Qualified;
+		/// The scope the conversation's first turn bound it to; none for a
+		/// conversation that has not run.
+		std::optional<agent_review_scope> Bound;
+		bool                              OwnMcpConfiguration = false;
+		bool                              DeferredCapability  = false;
+	};
+
+	/// \brief The scope a review runs in, with the record that qualified it,
+	/// or why it may not run.
+	struct antigravity_scope_decision
+	{
+		std::optional<antigravity_qualification> Record;
+		antigravity_scope_refusal                Refusal = antigravity_scope_refusal::none;
+		/// With `bound_unavailable`, the scope that is qualified here now.
+		std::optional<agent_review_scope> Available;
+
+		auto operator<=>(const antigravity_scope_decision&) const = default;
+	};
+
+	/// \brief Decides the scope of one Antigravity review turn.
+	///
+	/// \details A deferred capability, then the agent's own MCP configuration,
+	/// refuse first. A bound conversation keeps its scope or is refused: it
+	/// never moves to another. An unbound one takes the checkout when that is
+	/// qualified on the platform, else Review context only, else nothing.
+	/// Only valid records for the platform count; the first for a scope wins.
+	[[nodiscard]] auto decide_antigravity_scope(const antigravity_scope_facts& aFacts) -> antigravity_scope_decision;
+
+	/// \brief Whether the runtime that answered `initialize` is one the record
+	/// qualified: its reported version, exactly.
+	[[nodiscard]] auto admit_antigravity_runtime(const antigravity_qualification& aRecord, std::string_view aReportedVersion) -> bool;
+
+	/// \brief The record a setup Check or catalog probe on this platform
+	/// starts under: Review context only's where it is qualified (a Check
+	/// runs in an empty folder too), else the checkout's; none when nothing is
+	/// qualified here, and then no probe starts. A Check sends no review
+	/// content; the runtime that answers must still be one the record names.
+	[[nodiscard]] auto antigravity_check_qualification(std::span<const antigravity_qualification> aQualified, agent_host_platform aPlatform)
+		-> std::optional<antigravity_qualification>;
+
+	/// \brief What one agent-initiated ACP request is, as the host correlated
+	/// it with the connection's session and turn.
+	struct acp_request_facts
+	{
+		/// The request names a session, a tool call and an options list as
+		/// `session/request_permission` defines them.
+		bool WellFormed = false;
+		/// It names the session this connection's turn runs in.
+		bool SessionMatches = false;
+		/// A prompt of this connection is open and has not settled.
+		bool TurnOpen = false;
+		/// Stop has sent `session/cancel` for that prompt.
+		bool Cancelling = false;
+		/// The agent offered an option of kind `reject_once`.
+		bool RejectOffered = false;
+	};
+
+	/// \brief How BetterPullReview answers it.
+	enum class acp_request_verdict : std::uint8_t {
+		/// Select the agent's own `reject_once` option.
+		reject_once,
+		/// Answer `cancelled`, as ACP asks of a cancelled prompt's requests.
+		cancelled,
+		/// Answer `cancelled` and retire the connection: the agent offered no
+		/// way to refuse, so it is not one BetterPullReview can hold.
+		cancel_and_retire,
+	};
+	[[nodiscard]] auto stable_name(acp_request_verdict aVerdict) noexcept -> std::string_view;
+
+	/// \brief Why the request was refused.
+	enum class acp_request_reason : std::uint8_t {
+		/// Not shaped as a permission request.
+		malformed,
+		/// For another session, or with no prompt open.
+		stale,
+		/// Inside the turn: BetterPullReview grants nothing through a
+		/// permission request in either scope. What a qualified launch lets
+		/// the agent read is its own, never a client approval.
+		out_of_scope,
+		/// Stop is cancelling the turn.
+		stopping,
+	};
+	[[nodiscard]] auto stable_name(acp_request_reason aReason) noexcept -> std::string_view;
+
+	struct acp_request_decision
+	{
+		acp_request_verdict Verdict = acp_request_verdict::cancel_and_retire;
+		acp_request_reason  Reason  = acp_request_reason::malformed;
+
+		auto operator<=>(const acp_request_decision&) const = default;
+	};
+
+	/// \brief [[BPR-2427]]. Decides one permission request: always a refusal.
+	///
+	/// \details Malformed, stale and out-of-scope requests are refused with the
+	/// agent's `reject_once` when it offered one, else cancelled with the
+	/// connection retired. While Stop cancels the turn, a request is answered
+	/// `cancelled`.
+	[[nodiscard]] auto decide_acp_request(const acp_request_facts& aFacts) noexcept -> acp_request_decision;
+} // namespace bpr::core
+
+#endif

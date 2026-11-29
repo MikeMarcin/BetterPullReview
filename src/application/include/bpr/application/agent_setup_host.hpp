@@ -167,6 +167,14 @@ namespace bpr::application {
 		/// command and `agy acp`): the program to run, or none, and nothing
 		/// starts. A tests-on build admits only its fixture `agy`.
 		std::function<std::optional<std::string>(const std::string&)> AdmitAntigravityProgram;
+		/// RFC-BPR-0131 ([[BPR-2427]]). The recorded qualifications Antigravity
+		/// CLI's Check and catalog probe start under, read for `Platform`
+		/// (`core::antigravity_check_qualification`). With none for the
+		/// platform no `agy acp` starts: the Check says it is not qualified
+		/// here. A shipped build carries the shipped table, empty until
+		/// BPR-2429; a tests-on composition, its fixture's.
+		std::vector<core::antigravity_qualification> AntigravityQualifications{ core::shipped_antigravity_qualifications().begin(), core::shipped_antigravity_qualifications().end() };
+		core::agent_host_platform                    Platform = current_agent_host_platform();
 	};
 
 	/// \brief [[BPR-1749]], RFC-BPR-0092 M2. The host half of agent

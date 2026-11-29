@@ -17,6 +17,7 @@
 #include "bpr/core/agent_setup.hpp"
 #include "bpr/core/agent_steering.hpp"
 #include "bpr/core/agent_turn.hpp"
+#include "bpr/core/antigravity_review_scope.hpp"
 #include "bpr/core/review_composition.hpp"
 #include "bpr/core/review_round_trip.hpp"
 
@@ -455,6 +456,11 @@ namespace bpr::application {
 		agent_instructions_route InstructionsRoute = agent_instructions_route::none;
 		/// [[BPR-1918]]. How the decoder treats what a wrapper can trip.
 		agent_run_checks RunChecks = agent_run_checks::strict;
+		/// RFC-BPR-0131 ([[BPR-2427]]). The recorded qualification an
+		/// Antigravity launch runs under: its scope, the runtime versions it
+		/// admits and the launch arguments it used. An Antigravity launch with
+		/// none is never started (`agent_process_launcher::run`).
+		std::optional<core::antigravity_qualification> Qualification;
 		/// [[BPR-2004]], RFC-BPR-0103. The sink is told what the agent is
 		/// doing and that frames arrive (`agent_stream_kind::activity` and
 		/// `heartbeat`), for a running block. Off, it hears answer text
@@ -1112,6 +1118,10 @@ namespace bpr::application {
 		std::string               WorkingDirectory;
 		std::string               Prompt;
 		core::agent_setting_facts Wanted;
+		/// [[BPR-2427]]. The record the launch was admitted under; the
+		/// runtime that answers `initialize` must be one of its versions, or
+		/// nothing more is written.
+		std::optional<core::antigravity_qualification> Qualification;
 
 		auto operator<=>(const agent_acp_turn&) const = default;
 	};
@@ -1840,6 +1850,15 @@ namespace bpr::application {
 	/// environment allowlist.
 	[[nodiscard]] auto build_antigravity_session_check_launch(const core::agent_profile& aProfile, std::string aProgram, std::vector<std::string> aFixed,
 															  const environment_reader& aParent) -> agent_launch_request;
+	/// \brief RFC-BPR-0131 ([[BPR-2427]]). The platform this build runs on,
+	/// as a recorded qualification names it.
+	[[nodiscard]] auto current_agent_host_platform() noexcept -> core::agent_host_platform;
+	/// \brief [[BPR-2427]]. Puts an Antigravity launch under a recorded
+	/// qualification: the launcher and the decoder hold it to the record, and
+	/// the record's launch arguments follow `acp`. False, and the request
+	/// unchanged, for a launch that is not Antigravity's or a record that is
+	/// not valid.
+	[[nodiscard]] auto apply_antigravity_qualification(agent_launch_request& aRequest, const core::antigravity_qualification& aRecord) -> bool;
 	/// \brief [[BPR-2426]]. What an Antigravity session check's session
 	/// offered: each value of its model option, by value and name, the
 	/// current one the default, carrying the levels its thinking-level option

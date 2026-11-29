@@ -144,6 +144,30 @@ namespace bpr::app {
 		};
 	}
 
+	auto github_application::implementation::antigravity_qualified() const -> std::vector<core::antigravity_qualification>
+	{
+	#if defined(BPR_BUILD_TESTING)
+		// The fixture `agy` reports `1.5.20-fixture`, which no Antigravity
+		// release does; `--fixture-no-customizations` stands in for whatever
+		// launch restrictions BPR-2429 qualifies, and the fixture honours it.
+		if (Fixture) {
+			const auto platform = application::current_agent_host_platform();
+			auto       records  = std::vector<core::antigravity_qualification>{ };
+			for (const auto scope : { core::agent_review_scope::checkout, core::agent_review_scope::review_context }) {
+				auto record            = core::antigravity_qualification{ };
+				record.Platform        = platform;
+				record.Scope           = scope;
+				record.Versions        = { "1.5.20-fixture" };
+				record.LaunchArguments = { "--fixture-no-customizations" };
+				records.push_back(std::move(record));
+			}
+			return records;
+		}
+	#endif
+		const auto shipped = core::shipped_antigravity_qualifications();
+		return { shipped.begin(), shipped.end() };
+	}
+
 	#if defined(BPR_BUILD_TESTING)
 	/// [[BPR-2177]] (owner, 2026-11-14). The folders this run named for its
 	/// agents: the fixture agent's, each executable a course set, and each
@@ -2511,6 +2535,14 @@ namespace bpr::app {
 			// [[BPR-2139]]. Said in the tooltip when the agent's MCP servers load.
 			// [[BPR-2422]]. Only where the protocol takes the agent's own servers.
 			settings.McpOn = entry.McpServers == core::agent_mcp_servers::own && core::protocol_capabilities(entry.Protocol).PersonalMcp;
+			// RFC-BPR-0131 ([[BPR-2427]]). The scope the tab says before the
+			// first send, from the records its reviews run under.
+			if (entry.Protocol == core::agent_protocol::antigravity_acp) {
+				settings.ReviewScoped   = true;
+				settings.ScopeQualified = antigravity_qualified();
+				settings.ScopePlatform  = application::current_agent_host_platform();
+				settings.OwnMcp         = entry.McpServers == core::agent_mcp_servers::own;
+			}
 			// [[BPR-2007]], [[BPR-2008]], RFC-BPR-0104 as amended 2026-11-11
 			// (owner look e97c6a3d, review findings 4 to 6). The two toggles,
 			// decided from the facts the launch is decided from.
@@ -2602,7 +2634,19 @@ namespace bpr::app {
 		harness.Agent          = QStringLiteral("The plain-text harness");
 		harness.Program        = QString::fromStdString(setup.Preferences.HarnessProgram);
 		harness.Note           = QStringLiteral("A plain-text harness chooses its own model and effort.");
-		for (auto& builtIn : { claude, appServer, jsonl, harness }) {
+		// RFC-BPR-0131 ([[BPR-2427]]). A built-in Antigravity CLI (a tests-on
+		// run's fixture `agy`) says its scope before the first send, as an
+		// added one does; its models come from its session's options.
+		auto antigravity           = qt::agent_run_settings{ };
+		antigravity.Profile        = core::antigravity_acp_profile_id.value();
+		antigravity.Agent          = named(core::setup_agent::antigravity_cli, QStringLiteral("Antigravity CLI"));
+		antigravity.Program        = program(core::setup_agent::antigravity_cli);
+		antigravity.Listing        = qt::agent_model_listing::ready;
+		antigravity.Note           = QStringLiteral("Antigravity CLI's models are listed once it is added in Settings › Agents & context.");
+		antigravity.ReviewScoped   = true;
+		antigravity.ScopeQualified = antigravity_qualified();
+		antigravity.ScopePlatform  = application::current_agent_host_platform();
+		for (auto& builtIn : { claude, appServer, jsonl, harness, antigravity }) {
 			shown.push_back(builtIn);
 		}
 		Window->agent_tab()->present_run_settings(std::move(shown));

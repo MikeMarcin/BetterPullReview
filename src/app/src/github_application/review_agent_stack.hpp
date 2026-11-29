@@ -57,6 +57,8 @@ namespace bpr::app {
 		adapters::sqlite::review_ledger_configuration                Ledger;
 		adapters::sqlite::private_review_configuration               Private;
 		std::filesystem::path                                        ScratchRoot;
+		/// RFC-BPR-0131 ([[BPR-2427]]). What an Antigravity review runs under.
+		std::vector<core::antigravity_qualification> AntigravityQualified;
 	#if defined(BPR_BUILD_TESTING)
 		/// A fixture run's program admission ([[BPR-2177]]); empty for none.
 		std::function<std::optional<std::string>(const std::string&)> Admission;

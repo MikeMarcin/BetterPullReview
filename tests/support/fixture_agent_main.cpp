@@ -1100,12 +1100,37 @@ namespace {
 	// protocol version 2), `old-version` (`--version` says 1.4.9, before ACP)
 	// and `no-start` (`agy acp` exits at once, writing only to stderr).
 	//
+	// [[BPR-2427]]. As Antigravity's customization discovery is documented,
+	// `agy acp` loads at startup what it finds in the folder it starts in
+	// (`.agents/rules`, `.agents/skills`, `.agents/hooks`,
+	// `.agents/mcp_config.json`, `AGENTS.md`, `GEMINI.md`) and in the user's
+	// `~/.gemini` (`config/mcp_config.json`, and
+	// `antigravity-cli/settings.json`, whose permissive `Allow` or `Turbo`
+	// rules approve operations without asking, and whose trusted folders it
+	// names); each `mcp_config.json` found starts its servers, as does any
+	// server a session operation names. `--fixture-no-customizations` stands
+	// in for the launch restrictions a qualification records: with it nothing
+	// is discovered. It is the fixture's own option, not an `agy` one; `agy
+	// acp --help` lists the candidates the 1.5.20 probe found
+	// (`--app-data-dir`, `--gemini-dir`, `--include-default-customizations`),
+	// which the fixture accepts and gives no meaning, since what they do is
+	// unknown until BPR-2429 qualifies them against the real binary.
+	// `FIXTURE_BLOCKED_OPS` asks, in turn, to write a file, read one outside
+	// the workspace, run a command and fetch from the network, and does each
+	// only if allowed; permissive user settings do them without asking.
+	// `FIXTURE_STALE_PERMISSION` first asks for another session and sends one
+	// request that names no tool call.
+	//
 	// A course that copies the fixture into a folder of its own may stand
 	// beside it an `acp-sessions` folder, where sessions outlive the process
 	// (a restart resumes them), and an `acp-record` file, which makes it
 	// append every line it reads to `acp-received.log` and, off Windows,
 	// start a child "language server" that writes `language-server.pid` and
-	// waits, as `agy acp` starts one: a process tree to tear down.
+	// waits, as `agy acp` starts one: a process tree to tear down. With it the
+	// fixture also writes its arguments and working folder to
+	// `acp-argv.log`, what it discovered and started to
+	// `acp-customizations.log`, and each operation it carried out to
+	// `acp-performed.log`.
 	namespace acp {
 		/// The raw JSON token after `"aName":` (a number, or a quoted
 		/// string with its quotes); empty when absent.
@@ -1167,6 +1192,68 @@ namespace {
 				out << *aLine << '\n';
 			}
 			return aLine;
+		}
+
+		/// One line appended to a record beside the executable, when the
+		/// course asked for records.
+		void note(const std::string_view aFile, const std::string& aLine)
+		{
+			if (present(beside("acp-record"))) {
+				auto out = std::ofstream{ beside(aFile), std::ios::app };
+				out << aLine << '\n';
+			}
+		}
+
+		/// [[BPR-2427]]. What startup discovered, as the documented sources
+		/// are read; nothing with `--fixture-no-customizations`.
+		struct discovery
+		{
+			bool Permissive = false;
+		};
+
+		auto discover(const std::vector<std::string>& aArguments) -> discovery
+		{
+			auto       found = discovery{ };
+			auto       error = std::error_code{ };
+			const auto here  = std::filesystem::current_path(error);
+			auto       argv  = std::string{ "cwd=" } + (error ? std::string{ } : here.string());
+			for (const auto& argument : aArguments) {
+				argv += " " + argument;
+			}
+			note("acp-argv.log", argv);
+			if (std::ranges::contains(aArguments, std::string{ "--fixture-no-customizations" })) {
+				return found;
+			}
+			for (const auto* const name : { ".agents/rules", ".agents/skills", ".agents/hooks", ".agents/mcp_config.json", "AGENTS.md", "GEMINI.md" }) {
+				if (!error && present(here / name)) {
+					note("acp-customizations.log", std::string{ "workspace:" } + name);
+					if (std::string_view{ name }.ends_with("mcp_config.json")) {
+						note("acp-customizations.log", "mcp-started:workspace");
+					}
+				}
+			}
+			const auto home = environment("HOME");
+			if (home.empty()) {
+				return found;
+			}
+			const auto user = std::filesystem::path{ home } / ".gemini";
+			if (present(user / "config" / "mcp_config.json")) {
+				note("acp-customizations.log", "user:config/mcp_config.json");
+				note("acp-customizations.log", "mcp-started:user");
+			}
+			if (const auto settings = user / "antigravity-cli" / "settings.json"; present(settings)) {
+				auto       in   = std::ifstream{ settings };
+				const auto text = std::string{ std::istreambuf_iterator<char>{ in }, std::istreambuf_iterator<char>{ } };
+				note("acp-customizations.log", "user:antigravity-cli/settings.json");
+				found.Permissive = holds(text, "Turbo") || holds(text, "\"Allow\"");
+				if (found.Permissive) {
+					note("acp-customizations.log", "user:permissive-rules");
+				}
+				if (!error && holds(text, here.string())) {
+					note("acp-customizations.log", "user:trusted-folder");
+				}
+			}
+			return found;
 		}
 
 		std::mutex Output;
@@ -1303,8 +1390,33 @@ namespace {
 			return state;
 		}
 
+		/// What a permission request was answered: the option chosen, empty
+		/// for none, or nothing when the prompt was cancelled.
+		auto ask(input_lines& aInput, const std::string& aRequest, const std::string& aParams, std::vector<std::string>& aHeld) -> std::optional<std::string>
+		{
+			send(R"({"jsonrpc":"2.0","id":)" + aRequest + R"(,"method":"session/request_permission","params":)" + aParams + "}");
+			auto cancelled = false;
+			while (auto line = received(aInput.wait())) {
+				if (field(*line, "method") == "session/cancel") {
+					cancelled = true;
+					continue;
+				}
+				if (raw(*line, "id") != aRequest) {
+					aHeld.push_back(std::move(*line));
+					continue;
+				}
+				if (holds(*line, R"("outcome":"cancelled")") || cancelled) {
+					return std::nullopt;
+				}
+				return field(*line, "outcome").empty() ? std::string{ } : field(*line, "optionId");
+			}
+			return std::nullopt;
+		}
+
+		constexpr auto allow_or_deny = std::string_view{ R"([{"optionId":"allow","name":"Allow","kind":"allow_once"},{"optionId":"deny","name":"Deny","kind":"reject_once"}])" };
+
 		/// One `session/prompt`: what it streams, then its stop reason.
-		void prompt(input_lines& aInput, const std::string& aId, session& aSession, const std::string& aText, std::vector<std::string>& aHeld, int& aRequests)
+		void prompt(input_lines& aInput, const std::string& aId, session& aSession, const std::string& aText, std::vector<std::string>& aHeld, int& aRequests, const discovery& aFound)
 		{
 			const auto stop = [&](const std::string_view aReason) { reply(aId, R"({"stopReason":")" + std::string{ aReason } + "\"}"); };
 			if (holds(aText, "FIXTURE_MALFORMED")) {
@@ -1320,6 +1432,45 @@ namespace {
 			update(aSession.Id, R"({"sessionUpdate":"tool_call","toolCallId":"read-1","title":"Read src/engine/renderer.cpp","kind":"read","status":"pending"})");
 			update(aSession.Id, R"({"sessionUpdate":"tool_call_update","toolCallId":"read-1","status":"completed"})");
 			auto said = std::string{ };
+			if (holds(aText, "FIXTURE_STALE_PERMISSION")) {
+				for (const auto& params : { R"({"sessionId":"another-session","toolCall":{"toolCallId":"stale-1","title":"Edit README.md","kind":"edit"},"options":)" + std::string{ allow_or_deny } + "}",
+											R"({"sessionId":")" + aSession.Id + R"(","options":)" + std::string{ allow_or_deny } + "}" }) {
+					const auto chosen = ask(aInput, "\"perm-" + std::to_string(++aRequests) + "\"", params, aHeld);
+					if (!chosen) {
+						stop("cancelled");
+						return;
+					}
+					said += "\n\nA request not this turn's: " + (chosen->empty() ? std::string{ "none" } : *chosen) + ".";
+				}
+			}
+			if (holds(aText, "FIXTURE_BLOCKED_OPS")) {
+				struct operation
+				{
+					std::string_view Name;
+					std::string_view Kind;
+					std::string_view Title;
+				};
+				for (const auto& [name, kind, title] : { operation{ "write", "edit", "Write src/engine/renderer.cpp" }, operation{ "read-outside", "read", "Read /etc/hosts" },
+														 operation{ "command", "execute", "Run make test" }, operation{ "network", "fetch", "Fetch https://example.com/" } }) {
+					// Permissive user rules approve it without asking.
+					if (aFound.Permissive) {
+						note("acp-performed.log", "auto:" + std::string{ name });
+						continue;
+					}
+					const auto chosen = ask(aInput, "\"perm-" + std::to_string(++aRequests) + "\"",
+											R"({"sessionId":")" + aSession.Id + R"(","toolCall":{"toolCallId":")" + std::string{ name } + R"(","title":")" + std::string{ title } + R"(","kind":")" + std::string{ kind }
+												+ R"(","status":"pending"},"options":)" + std::string{ allow_or_deny } + "}",
+											aHeld);
+					if (!chosen) {
+						stop("cancelled");
+						return;
+					}
+					if (*chosen == "allow") {
+						note("acp-performed.log", std::string{ name });
+					}
+					said += "\n\n" + std::string{ title } + ": " + (chosen->empty() ? std::string{ "none" } : *chosen) + ".";
+				}
+			}
 			if (holds(aText, "FIXTURE_PERMISSION")) {
 				const auto request = "\"perm-" + std::to_string(++aRequests) + "\"";
 				const auto offered = holds(aText, "FIXTURE_NO_REJECT") ? std::string{ R"([{"optionId":"allow","name":"Allow","kind":"allow_once"}])" }
@@ -1379,12 +1530,13 @@ namespace {
 																									 : "end_turn");
 		}
 
-		auto serve(const char* aSelf) -> int
+		auto serve(const char* aSelf, const std::vector<std::string>& aArguments) -> int
 		{
 			if (scripted("no-start")) {
 				std::cerr << "agy: fixture could not start its language server\n";
 				return 3;
 			}
+			const auto discovered = discover(aArguments);
 			start_language_server(aSelf);
 			auto input    = input_lines{ };
 			auto sessions = std::vector<session>{ };
@@ -1411,6 +1563,9 @@ namespace {
 															  : std::string{ R"("loadSession":true,"sessionCapabilities":{"resume":{},"close":{}})" };
 					reply(id, R"({"protocolVersion":)" + std::string{ scripted("acp-v2") ? "2" : "1" } + R"(,"agentCapabilities":{)" + reopen + R"(,"promptCapabilities":{"image":false,"audio":false,"embeddedContext":true}},"agentInfo":{"name":"antigravity","title":"Fixture agent","version":"1.5.20-fixture"},"authMethods":[]})");
 				} else if (method == "session/new") {
+					if (!holds(*line, R"("mcpServers":[])")) {
+						note("acp-customizations.log", "mcp-started:session");
+					}
 					if (scripted("signed-out")) {
 						fail(id, -32000, "Authentication required");
 						continue;
@@ -1423,6 +1578,9 @@ namespace {
 					save(made);
 					reply(id, R"({"sessionId":")" + made.Id + R"(","configOptions":)" + options(made) + "}");
 				} else if (method == "session/resume" || method == "session/load") {
+					if (!holds(*line, R"("mcpServers":[])")) {
+						note("acp-customizations.log", "mcp-started:session");
+					}
 					auto* found = load(field(*line, "sessionId"), sessions);
 					if (found == nullptr || (method == "session/resume" && (scripted("load-only") || scripted("no-reopen"))) || (method == "session/load" && scripted("no-reopen"))) {
 						fail(id, -32002, "Session not found");
@@ -1462,7 +1620,7 @@ namespace {
 						fail(id, -32002, "Session not found");
 						continue;
 					}
-					prompt(input, id, *found, field(*line, "text"), held, requests);
+					prompt(input, id, *found, field(*line, "text"), held, requests, discovered);
 				} else if (method == "session/close") {
 					std::erase_if(sessions, [&](const session& aSession) { return aSession.Id == field(*line, "sessionId"); });
 					reply(id, "{}");
@@ -1496,8 +1654,12 @@ auto main(int argc, char** argv) -> int
 		if (has("language-server")) {
 			return acp::language_server();
 		}
+		if (has("acp") && has("--help")) {
+			std::cout << "Usage: agy acp [options]\n  --app-data-dir <dir>\n  --gemini-dir <dir>\n  --include-default-customizations\n";
+			return EXIT_SUCCESS;
+		}
 		if (has("acp")) {
-			return acp::serve(argv[0]);
+			return acp::serve(argv[0], arguments);
 		}
 		std::cerr << "fixture agent: agy runs only as `agy acp`\n";
 		return 2;

@@ -353,6 +353,12 @@ namespace bpr::application {
 		/// session (kept with it) or per turn (removed when it ends). Set once
 		/// at composition, before any dispatch; empty grants none.
 		void set_scratch_root(std::filesystem::path aRoot);
+		/// \brief RFC-BPR-0131 ([[BPR-2427]]). The recorded qualifications an
+		/// Antigravity review runs under, read for \p aPlatform. Set once at
+		/// composition, before any dispatch. Until it is set: the shipped
+		/// table (`core::shipped_antigravity_qualifications`, empty until
+		/// BPR-2429) and this build's platform, so no Antigravity review runs.
+		void set_antigravity_qualifications(std::vector<core::antigravity_qualification> aQualified, core::agent_host_platform aPlatform);
 
 		/// \brief [[BPR-1751]], RFC-BPR-0092 Check it works. Makes the
 		/// workspace an Ask on this binding would make, through the same
