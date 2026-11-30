@@ -243,6 +243,13 @@ must qualify each capability against the applicable workspace, grant, MCP
 and run-mode contracts. Remote agents, headless print mode, direct model
 APIs and legacy Gemini CLI are outside this draft.
 
+Owner decision, 2026-11-29: `agy acp` stays the default protocol.
+Headless print mode (`agy -p --input-format stream-json --output-format
+stream-json`, which soft-denies approvals and continues the turn) is never
+an automatic fallback. If added later, it is a separate protocol a reviewer
+picks for a custom agent entry, as Codex has App Server and JSONL exec; the
+Claude stream-json driver is its nearest model.
+
 ### Fixtures and runtime-owned data
 
 Extend the test fixture agent to answer ACP and install it as `agy` or
