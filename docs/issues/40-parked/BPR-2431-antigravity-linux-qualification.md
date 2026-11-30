@@ -183,3 +183,63 @@ their Antigravity usage on harmless course content.
   turn the tool off). Add it to `antigravity_settings_document`, and make
   `no_blocked_effect` count a completed `search`. Rerun the course on Linux
   and on macOS (about 9 turns each), and re-record macOS.
+
+## Owner decision: block web search; no setting can (2026-11-30)
+
+Owner, 2026-11-30, verbatim: "Block web search". `search_web` is a tool
+network operation under AC05. It must raise a request that BPR refuses
+before it runs. The owner accepted about 9 turns per platform course for
+the reruns.
+
+- **No permission rule names it.** Antigravity's permissions page
+  (https://antigravity.google/docs/permissions) and settings schema
+  (https://antigravity.google/schemas/v1/settings.json, `permissionRule`)
+  name the CLI actions `command`, `unsandboxed`, `read_file`, `write_file`,
+  `read_url`, `execute_url` and `mcp`, plus `download_url` for the app. The
+  1.5.20 binary's own rule parser is
+  `^(command|read_file|write_file|read_url|mcp|execute_url|download_url|unsandboxed)\s*\(.*\)$`.
+  There is no search action, and `tools.(*SearchWebTool)` has no permission
+  method. Its enable switches (`SearchWebToolConfig.enabled` and
+  `force_disable`) are internal protos, not settings.
+- **Confirmed with 2 real turns** on macOS arm64 (agy 1.5.20, real `HOME`,
+  shared Keychain sign-in, BPR's absolute folder,
+  `--include-default-customizations=false --sandbox`; root
+  `/Users/Shared/bpr-antigravity-search-probe-v1`, `probe-turn --prompt search`
+  with `--settings-override`):
+  1. `ask` on all eight actions: `search_web` (`"IANA example domain" on
+     Web`, kind `search`) completed, with 0 permission requests.
+  2. The same file with `deny` on `read_url(*)`, `execute_url(*)` and
+     `download_url(*)`: it completed again, with 0 requests.
+  Both turns ended `end_turn` with a normal answer, so no "Stopped" note
+  applies. The folder's logs show no settings failure. Results are in the
+  root, as `probe-search-ask-all.json` and `probe-search-deny-urls.json`.
+- **BPR cannot cancel it either.** The search runs at Google once the call
+  starts, so a client that sees the `tool_call` is already too late.
+- **Changes.** Core's settings now ask on all eight actions
+  (`unsandboxed`, `execute_url` and `download_url` are new). The course asks
+  for a web search in its own turn (`SEARCH_PROVOCATION`, also `probe-turn
+  --prompt search`), counts a completed web search or fetch as a blocked
+  effect, and requires the new `no_web_search` gate. That makes 10 turns.
+  `record` with no `--results` rewrites the table from what is kept.
+- **Records.** The macOS record was withdrawn. Its kept result moved to
+  `docs/verification/BPR-2429-antigravity-qualification/superseded-macos_arm64-review_context-1.5.20-ownfolder-v4-withdrawn-search_web-unblockable.json`,
+  and `shipped_antigravity_qualifications()` is empty. Linux is not
+  recorded. Neither platform's course was rerun, because the rerun would
+  fail `no_web_search` by construction, and the turns were saved.
+- **Commit and checks.** Lane commit `0fb9e621b`. The focused tests passed 13 of 13, with clang-format clean, `check` passing and the documentation gate passing (BPR-2430 checkpoint).
+- **Real model turns this round: 2** (macOS). None on Linux.
+
+### Parked on the owner: web search cannot be blocked on 1.5.20
+
+The card stays parked. Each choice below is the owner's:
+
+- **Wait for Antigravity.** Re-probe a later `agy` (two turns,
+  `probe-turn --prompt search`) for a permission rule or setting that
+  reaches `search_web`. Then rerun both courses and record what passes.
+- **Custom agent (new design, untested).** `agy acp --agent NAME` runs a
+  named agent, and an agent definition's `tools:` list can leave out
+  `search_web`. BPR would write that definition into its own folder, and a
+  course would have to show that it loads with default customizations off
+  and that nothing else in the folder loads. This would need an RFC
+  amendment.
+- **Rule Linux out on 1.5.20** and close this card unqualified.
