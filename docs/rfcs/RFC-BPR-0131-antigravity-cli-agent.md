@@ -243,6 +243,15 @@ must qualify each capability against the applicable workspace, grant, MCP
 and run-mode contracts. Remote agents, headless print mode, direct model
 APIs and legacy Gemini CLI are outside this draft.
 
+**Follow-up decision (owner, 2026-11-29).** `agy acp` stays the default
+protocol for Antigravity. Headless print mode is never an automatic fallback.
+It is `agy -p --input-format stream-json --output-format stream-json`, which,
+as reported to the owner, soft-denies approvals and goes on with the turn;
+that behaviour is not qualified here. If print mode is added, it becomes a
+separate protocol the user picks for a custom agent entry, as Codex offers
+app-server and jsonl-exec. BPR's Claude stream-json driver is the nearest
+model for it. Nothing about it is implemented under this RFC.
+
 Owner decision, 2026-11-29: `agy acp` stays the default protocol.
 Headless print mode (`agy -p --input-format stream-json --output-format
 stream-json`, which soft-denies approvals and continues the turn) is never
