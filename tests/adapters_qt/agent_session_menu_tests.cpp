@@ -204,7 +204,7 @@ auto main(int argc, char** argv) -> int
 	for (auto* const label : question->findChildren<QLabel*>()) {
 		said += label->text() + QLatin1Char{ '\n' };
 	}
-	expect(said.contains(QStringLiteral("Delete “What changed?”?")) && said.contains(QStringLiteral("Claude Code’s or Codex’s, are left alone")) && said.contains(QStringLiteral("unless another session")),
+	expect(said.contains(QStringLiteral("Delete “What changed?”?")) && said.contains(QStringLiteral("Claude Code’s, Codex’s or Antigravity CLI’s, are left alone")) && said.contains(QStringLiteral("unless another session")),
 		   "the question names the session, what goes, and what stays");
 	question->reject();
 	settle();

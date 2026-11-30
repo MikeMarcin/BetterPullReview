@@ -33,10 +33,13 @@ Codex and the approved Claude/Bedrock harness are separate trusted applications.
 A profile declares executable, protocol, supported capabilities, workspace policy, environment allowlist, host policy, and persistence behavior.
 
 The shipped immutable registry contains Codex App Server and Codex JSONL
-(`codex`), approved Claude stream JSON (`claude`), and the external terminal
-harness (`bpr-agent-terminal`). The Agent tab names them by
-plain name: Claude Code, Codex, and a harness that reads plain text.
-GitHub.com and an explicit GHES host permit all four profiles. Until the
+(`codex`), approved Claude stream JSON (`claude`), the external terminal
+harness (`bpr-agent-terminal`) and ([RFC-BPR-0131](../rfcs/RFC-BPR-0131-antigravity-cli-agent.md))
+Antigravity CLI's ACP (`agy`, profile 5). The Agent tab names them by
+plain name: Claude Code, Codex, Antigravity CLI, and a harness that reads
+plain text. GitHub.com and an explicit GHES host permit all five profiles;
+Antigravity CLI is further held to its qualification
+([below](#antigravity-cli-rfc-bpr-0131)). Until the
 owner's decision of 2026-11-19 ([[BPR-2305]]: "Codex should be allowed on
 explicit GHES hosts", popular or custom) an explicit GHES host refused Codex;
 a host policy that leaves a profile out still refuses it in core, before
@@ -1790,6 +1793,7 @@ none of these four transports has a typed content-self-report field.
 | Codex JSONL exec | Model as `-m NAME` and effort as `-c model_reasoning_effort="LEVEL"` ([[BPR-1753]]; names `core::valid_claude_model` admits, levels `minimal`, `low`, `medium`, `high`, `xhigh`); others refuse as `unsupported_runtime_settings` | `thread.started.thread_id` | Model, effort, tool version, other remote IDs, content-self-report |
 | Claude stream JSON | Model as `--model NAME` ([[BPR-1375]]; `core::valid_claude_model` names only); effort as `--effort LEVEL` ([[BPR-1753]]; `low`, `medium`, `high`, `xhigh`, `max`), any other refusing as `unsupported_runtime_settings` | `system/init.session_id`, `.model`, `.claude_code_version`; `assistant.message.model`; the result frame's `total_cost_usd`, a plain decimal only, as the run's reported cost | Effort, remote thread/turn/run, content-self-report |
 | External terminal | Explicit settings refuse as `unsupported_runtime_settings` | None | All runtime facts |
+| Antigravity ACP ([RFC-BPR-0131](../rfcs/RFC-BPR-0131-antigravity-cli-agent.md)) | Model and thinking level as `session/set_config_option` on the kept connection, by the opaque option IDs the session's `configOptions` report (model first, then the level revalidated against the refreshed options); nothing on the command line; `mcpServers: []` on every session operation | `initialize.result.agentInfo.version`; `sessionId`; `configOptions` `currentValue` for model and `thought_level` | Cost (**Not reported**), remote run, content-self-report. Launches only under a recorded qualification of the platform and exact version (none ships yet) |
 
 These are field-specific observations, not provider-execution attestation.
 App Server's thread result can describe its configured default before the turn
@@ -2324,6 +2328,68 @@ The application's flags do not change the developer's installed global
 configuration. The CLI flag contract is documented in the
 [provider's CLI reference](https://code.claude.com/docs/en/cli-reference);
 actual installed-provider and model-quality qualification is still required.
+
+## Antigravity CLI (RFC-BPR-0131)
+
+Antigravity CLI is the built-in `antigravity_acp` profile: `agy acp`, the
+Agent Client Protocol version 1 as newline-delimited JSON-RPC, on one
+supervised connection per native conversation. Antigravity signs in as
+itself, outside BetterPullReview (`agy` or `agy acp --login`); the profile's
+environment allowlist is the usual one, and no API key, credential path or
+`authenticate` exchange passes through. Its sessions, history, logs and
+sign-in are Antigravity's; deleting a conversation and Clear local data remove
+only BetterPullReview's records and owned workspaces, and say so.
+
+**Authority.** `initialize` offers no client filesystem and no terminal, and
+every `session/new`, `session/resume` and `session/load` names no MCP server.
+The core decides the review scope (`core::decide_antigravity_scope`): a
+deferred capability (scratch, builds, local draft checks, personal MCP,
+read-only drafting, tool-free writing, the reviewer's own checkout) and an
+entry set to use the agent's own MCP configuration refuse first; a
+conversation keeps the scope its first turn bound (`native_agent_review_scopes`)
+or is refused with its history kept; an unbound one takes the read-only
+checkout where that is qualified, else **Review context only** (an empty
+owned folder, no checkout, the brief, selected lines and bounded patches sent
+as text), else nothing. Every agent-initiated permission request is answered
+by `core::decide_acp_request`: malformed, stale and in-turn requests all
+select the agent's own `reject_once` option and show as refused in the turn's
+activity; one that offers no rejection is cancelled and the connection
+retired.
+
+**Qualification.** Antigravity applies its own rules before it asks the
+client and can discover customization and MCP servers in its configuration
+and in the folder it starts in, so a client rejection alone cannot hold the
+boundary. A review, a Check and a catalog probe therefore start `agy acp`
+only under a record in `core::shipped_antigravity_qualifications()`: a
+platform, a scope, the exact `agentInfo.version` strings `initialize` must
+report (a Check also refuses an unrecorded `agy --version`), and the
+launch-argument tokens the course used. `agent_process_launcher::run`
+refuses an `antigravity_acp` launch with no valid record in every build.
+A record is made only by `scripts/antigravity_qualification.py`: `prepare`
+plants the customization the RFC names in a course home and checkout,
+`run` speaks the protocol as the driver does against the signed-in installed
+runtime and names a pass or fail for each gate (cold start within 15 seconds,
+cached sign-in under the allowlist, `configOptions` IDs and
+`session/set_config_option`, no customization or MCP loaded, blocked write,
+external read, command and fetch, `reject_once` offered, cooperative cancel
+within two seconds, exact-ID resume, an unknown handle refused,
+`session/close`, process-tree teardown on Stop and quit), and `record`
+accepts only an all-pass real-runtime result, keeps it under
+`docs/verification/antigravity-qualifications/` and rewrites the table's
+generated block; `check` (the `antigravity_qualification_course` test) keeps
+the two in step. The owner runs the signed-in course ([[BPR-2429]]).
+
+**What ships now.** The table is empty: no platform or version is qualified.
+Antigravity CLI is found, offered and listed; its Check runs `agy --version`
+and says that version isn't qualified for review on this computer, starting
+no `agy acp`; the Agent tab says before any send that it isn't qualified; a
+review is refused before any workspace or process starts, and nothing of the
+review is sent. A tests-on build's fixture records name `1.5.20-fixture`,
+which no release reports. Fixture evidence: `core_antigravity_agent`,
+`application_antigravity_acp_decoder`, `application_agent_setup_host`,
+`application_agent_invocation_host`, `qt_agent_antigravity_fixture`,
+`application_agent_antigravity_setup_public_path`,
+`application_fixture_agent_guard_public_path`.
 
 ## Agent-free builds
 

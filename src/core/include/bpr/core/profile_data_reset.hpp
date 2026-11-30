@@ -38,15 +38,16 @@
 /// confirmation; Reset everything is every category. The category Agent
 /// sessions and workspaces clears BetterPullReview's own agent conversations
 /// (transcripts, names, costs) and removes the retained agent workspaces they
-/// own. The agents' own native session files (Claude Code's or Codex's
-/// transcripts under their home folders) are not BetterPullReview's and no
-/// category touches them. The owner's decisions of the same day ("split
-/// sessions from settings"; fold Reset agents and the workspace Remove into the
-/// list): the conversations live in their own store (`agent-sessions`), so
-/// Settings and Agent sessions clear independently; Agent setup is the former
-/// Reset agents and Agent workspaces the former Remove. A selection implies
-/// only what it cannot leave behind: Agent sessions takes the workspaces they
-/// own, and Settings, which removes the agent setup store, takes Agent setup.
+/// own. The agents' own native session files (Claude Code's, Codex's or
+/// Antigravity CLI's transcripts under their home folders) are not
+/// BetterPullReview's and no category touches them. The owner's decisions of
+/// the same day ("split sessions from settings"; fold Reset agents and the
+/// workspace Remove into the list): the conversations live in their own store
+/// (`agent-sessions`), so Settings and Agent sessions clear independently;
+/// Agent setup is the former Reset agents and Agent workspaces the former
+/// Remove. A selection implies only what it cannot leave behind: Agent
+/// sessions takes the workspaces they own, and Settings, which removes the
+/// agent setup store, takes Agent setup.
 namespace bpr::core {
 	/// \brief The resets a person can ask for.
 	/// \details Each value but `everything` is one category of the Clear

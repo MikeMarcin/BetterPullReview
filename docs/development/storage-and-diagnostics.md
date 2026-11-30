@@ -103,8 +103,9 @@ finishes at the next start. Agent workspaces are removed first, through their
 exact ownership records, while the conversations that name them still exist.
 One another app holds, or whose ownership cannot be verified, stays, and so
 do the conversations that record it; the notice says so. No category touches
-Claude Code's or Codex's own session files under their home folders: they
-belong to those tools.
+Claude Code's, Codex's or Antigravity CLI's own sessions, history, logs or
+sign-in under their home folders: they belong to those tools, and the notice
+lists them among what stays.
 
 **Connections** signs this profile out and opens at **Sign in to GitHub**; the
 app connects through gh again only when you choose **Use GitHub CLI**. It

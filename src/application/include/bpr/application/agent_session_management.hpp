@@ -17,8 +17,8 @@
 /// \details Core decides (`bpr/core/agent_session_management.hpp`); these
 /// observe, take the turn leases and perform. Only BetterPullReview's own
 /// records and the retained workspaces it made are touched: the agent's own
-/// native session files (Claude Code's or Codex's transcripts under their
-/// home folders) are never read, moved or deleted.
+/// native session files (Claude Code's, Codex's or Antigravity CLI's
+/// transcripts under their home folders) are never read, moved or deleted.
 namespace bpr::application {
 
 	/// \brief Names the session \p aId in \p aScope with what was typed, tidied

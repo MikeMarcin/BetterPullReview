@@ -17,8 +17,9 @@
 /// agent sees it. Deleting a session removes BetterPullReview's record of it
 /// (its transcript, name, cost and selection) and its retained workspace when
 /// no other session of the pull request uses that workspace. The agent's own
-/// native session files (Claude Code's or Codex's transcripts under their
-/// home folders) are not BetterPullReview's and are never touched.
+/// native session files (Claude Code's, Codex's or Antigravity CLI's
+/// transcripts under their home folders) are not BetterPullReview's and are
+/// never touched.
 namespace bpr::core {
 	/// \brief The longest session name, in UTF-8 bytes, after it is tidied.
 	inline constexpr std::size_t maximum_agent_session_name_bytes = 120U;

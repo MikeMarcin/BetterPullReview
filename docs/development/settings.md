@@ -152,8 +152,8 @@ Under **Agents**:
 - **Agents** is the list the agent picker in a pull request's footer offers,
   in its order; an agent you
   have not added is never offered (owner amendment, 2026-10-23). **Add
-  agent…** offers Claude Code and Codex when they are found on this computer
-  and not yet added, and **Custom agent…**: a name, what the program speaks
+  agent…** offers Claude Code, Codex and Antigravity CLI when they are found
+  on this computer and not yet added, and **Custom agent…**: a name, what the program speaks
   (Claude Code's stream JSON, Codex App Server or JSONL, or plain text), the
   program's full path, fixed arguments one per row (such as `--codex`), and
   a default model and effort. Two agents may run the same program: a work
@@ -164,7 +164,7 @@ Under **Agents**:
   opens it to edit. Each row has a grip at its left to drag it to another
   place (Alt+Up and Alt+Down move the selected one) and a trash at its right
   that removes it after asking (Delete asks too). Every agent can be removed;
-  Add agent… offers Claude Code or Codex again while it is found
+  Add agent… offers Claude Code, Codex or Antigravity CLI again while it is found
   ([[BPR-2318]]). The row's menu also has Edit…, Move up, Move down and
   Remove. The first time, a profile's earlier Claude process wrapper and
   Codex program settings move into the list (the chosen agent first) and are not
@@ -188,7 +188,8 @@ Add agent… and Edit… also set, for each agent:
 
 - **Check** (a custom agent only): optional fixed arguments setup runs the
   program with, which must exit 0. Empty, setup checks only that the program
-  can be launched. Claude Code and Codex keep their sign-in status check.
+  can be launched. Claude Code, Codex and Antigravity CLI keep their own
+  checks (Antigravity CLI's is below).
 - **Scratch folder starts** (on by default): whether a pull request starts
   with the agent's scratch folder, a folder of its own outside your repository
   where it may write and run scripts. A pull request remembers a change made
@@ -208,6 +209,50 @@ Add agent… and Edit… also set, for each agent:
 - **Strict run checks** (on; only a custom agent may turn it off): stops a
   tour run when the agent loads or uses a tool it was not given. Off, the app
   reports what the agent did instead of stopping it.
+
+### Antigravity CLI
+
+Antigravity CLI ([RFC-BPR-0131](../rfcs/RFC-BPR-0131-antigravity-cli-agent.md))
+reviews with the Gemini models your Antigravity account offers. What this
+release ships:
+
+- **Finding it.** A saved program path, then `PATH`, then `~/.local/bin/agy`
+  (`%LOCALAPPDATA%\agy\bin\agy.exe` on Windows). **Install Antigravity
+  CLI** opens Google's installation instructions. A custom agent cannot be
+  made to speak Antigravity's protocol; an imported Antigravity agent keeps
+  it.
+- **Signing in** happens outside BetterPullReview: run `agy` or `agy acp
+  --login` in a terminal. BetterPullReview passes no API key or credential
+  file and never takes part in the sign-in; the agent gets only the usual
+  environment names (`HOME`, `PATH`, the language and temporary-folder
+  names).
+- **Qualified versions only.** BetterPullReview starts `agy acp` for a
+  review, or for Check, only for an Antigravity CLI version that a recorded
+  qualification on this kind of computer covers, and only in the scope that
+  qualification passed: a read-only checkout of the pull request, or
+  **Review context only** (an empty folder; the agent answers from the
+  description, the changed files' diffs, the review threads and the lines you
+  select, and cannot open files or run anything). The Agent tab names the
+  scope before your first message. **No version is qualified on any platform
+  in this release.** Antigravity CLI is still found, offered and listed;
+  **Check** runs `agy --version` and then says that version hasn't been
+  qualified for review on this computer; the Agent tab says it isn't
+  qualified, and a question sent to it is refused before anything of the
+  review is sent.
+- **Check**, once a version is qualified, runs `agy --version`, then opens one
+  Antigravity session in an empty folder and closes it. It sends no question
+  and no code; it tells a ready session from a sign-in Antigravity asks for
+  and from a version BetterPullReview can't use.
+- **Model and thinking level** come from the options the signed-in account
+  reports for a session, and change between turns without restarting the
+  agent; a level the new model doesn't offer is not applied silently.
+- **MCP servers must be Off.** An Antigravity agent set to **Use the agent's
+  own configuration** is refused until it is set to Off. **Scratch folder
+  starts**, **Build and run tests**, local PR draft checks and writing
+  assistance do not apply to it.
+- **What Antigravity keeps.** Its own sessions, history, logs and sign-in are
+  Antigravity's, under its own folders; deleting a conversation or **Clear
+  local data** removes BetterPullReview's records and workspaces only.
 
 The rest of the page applies to every agent:
 

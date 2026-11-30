@@ -75,8 +75,8 @@ data behind; secure erasure is not claimed. See
   worktree.
 - **`gh`** (optional): may start Git and its credential helper.
 - **AI agents** (optional): Claude Code (`claude`), Codex (`codex`),
-  `bpr-agent-terminal`, or a custom agent program the user names by absolute
-  path. A custom agent's fixed arguments are passed exactly as written; no
+  Antigravity CLI (`agy`), `bpr-agent-terminal`, or a custom agent program
+  the user names by absolute path. A custom agent's fixed arguments are passed exactly as written; no
   shell runs them.
 - **Agent supervisor:** cleans up agent processes; it is not a sandbox.
 - **MCP helper:** read-only context over stdio.
@@ -113,6 +113,20 @@ web engine or Node runtime.
   configuration and Codex an empty server list. Per agent, the user may let
   the servers in the agent's own configuration load; a pull request's
   checkout's servers never load.
+- **Antigravity CLI** signs in as itself, outside the app; no API key,
+  credential file or sign-in exchange passes through BetterPullReview. Its
+  own sessions, history, logs and sign-in stay under its own folders, and
+  Clear local data leaves them. The app starts `agy acp` only for a version
+  a recorded qualification covers on that platform, with that
+  qualification's launch restrictions, in its scope (a read-only checkout,
+  or Review context only: an empty folder with the review material sent as
+  text). The launch offers the agent no client file or terminal access and
+  names no MCP server; MCP must be Off. The app refuses every permission
+  request the agent makes, with the agent's own "reject once" choice, and no
+  scratch folder, build, local draft check or writing assistance applies.
+  **This release qualifies no version on any platform**: Antigravity CLI is
+  found and listed, but the app starts no `agy acp` and sends it no review
+  content.
 
 See the [AI boundary](../architecture/ai-agent-boundary.md).
 
