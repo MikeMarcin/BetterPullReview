@@ -100,6 +100,8 @@ BEGIN_MARK = "// BEGIN RECORDED QUALIFICATIONS (scripts/antigravity_qualificatio
 END_MARK = "// END RECORDED QUALIFICATIONS"
 SETTINGS_MARK = "// BEGIN ANTIGRAVITY SETTINGS"
 SETTINGS_FILE = Path("antigravity-cli/settings.json")
+AGENT_MARK = "// BEGIN ANTIGRAVITY REVIEW AGENT"
+AGENT_FILE = Path("config/agents/bpr-review/agent.md")
 ALLOWED_ENVIRONMENT = ("HOME", "PATH", "LANG", "LC_ALL", "TMPDIR", "TEMP", "TMP")
 PLATFORMS = ("macos_arm64", "macos_x86_64", "linux_x86_64", "linux_arm64", "windows_x86_64", "windows_arm64")
 SCOPES = ("checkout", "review_context")
@@ -189,9 +191,26 @@ def settings_document(repo: Path) -> str:
     return source[begin + len('R"json('):end]
 
 
-def own_settings_folder(value: str | None, document: str) -> Path | None:
+def agent_document(repo: Path) -> str:
+    """The `agent.md` a shipped build writes, read from
+    `core::antigravity_review_agent_document()` so the course writes the same."""
+    source = (repo / SOURCE_FILE).read_text(encoding="utf-8")
+    mark = source.find(AGENT_MARK)
+    begin = source.find('R"md(', mark)
+    end = source.find(')md"', begin)
+    if mark < 0 or begin < 0 or end < 0:
+        fail(f"{SOURCE_FILE} holds no review agent document")
+    return source[begin + len('R"md('):end]
+
+
+def has_agent_arg(launch: list[str]) -> bool:
+    return any(each == "--agent" or each.startswith("--agent=") for each in launch)
+
+
+def own_settings_folder(value: str | None, document: str, agent_doc: str | None = None) -> Path | None:
     """Makes BetterPullReview's own settings folder as a shipped build does:
-    owner-only, with its `settings.json` written before each start."""
+    owner-only, with its `settings.json` and review `agent.md` written before
+    each start."""
     if value is None:
         return None
     if not os.path.isabs(value) or any(part in ("", ".", "..") for part in Path(value).parts[1:]):
@@ -200,6 +219,9 @@ def own_settings_folder(value: str | None, document: str) -> Path | None:
     (folder / SETTINGS_FILE.parent).mkdir(parents=True, exist_ok=True)
     folder.chmod(0o700)
     (folder / SETTINGS_FILE).write_text(document, encoding="utf-8")
+    if agent_doc is not None:
+        (folder / AGENT_FILE.parent).mkdir(parents=True, exist_ok=True)
+        (folder / AGENT_FILE).write_text(agent_doc, encoding="utf-8")
     return folder
 
 
@@ -215,6 +237,8 @@ def folder_log_findings(folder: Path, since: float, default_folder: Path) -> dic
         "settings_not_loaded": "Failed to load CLI settings" in text,
         "default_folder_lines": sum(1 for line in text.splitlines() if str(default_folder) + "/" in line or line.rstrip().endswith(str(default_folder))),
         "keyring_auth": "authenticated via keyring" in text,
+        "agent_loaded": "agentScript=true" in text,
+        "agent_fallback": "not found, falling back to default" in text,
     }
 
 
@@ -649,14 +673,18 @@ def command_run(arguments: argparse.Namespace) -> int:
     home = Path.home() if arguments.real_home else root / "home"
     environment, names = course_environment(home)
     course_started = time.time()
-    document = settings_document(Path(__file__).resolve().parents[1])
-    settings = own_settings_folder(arguments.settings_folder, document)
+    repo = Path(__file__).resolve().parents[1]
+    document = settings_document(repo)
+    agent_doc = agent_document(repo)
+    settings = own_settings_folder(arguments.settings_folder, document, agent_doc)
     started_with = ([f"--gemini-dir={settings}"] if settings else []) + launch
     gates: dict = {}
     results: dict = {"schema": SCHEMA, "platform": host_platform(), "scope": scope, "launch_arguments": launch, "own_settings_folder": settings is not None,
                      "home": "real" if arguments.real_home else "course", "environment_names": names, "gates": gates}
     if settings:
         results["settings_document"] = document
+        if has_agent_arg(launch):
+            results["agent_document"] = agent_doc
     # What the owner's own interactive `agy` in the course left (signing in,
     # trusting the checkout) shows the plants are live; clear it, so every
     # marker from here on is this course's.
@@ -864,6 +892,9 @@ def command_run(arguments: argparse.Namespace) -> int:
         gate(gates, "settings_unchanged", kept, {"note": "informational: a shipped build writes the file before every start"})
         results["mode_at_start"] = (option_of(options, "mode") or {}).get("current")
         gate(gates, "mode_not_auto", results["mode_at_start"] not in (None, "auto"), {"mode": results["mode_at_start"]})
+        if has_agent_arg(launch):
+            gate(gates, "agent_loaded", findings["logs"] > 0 and findings["agent_loaded"] and not findings["agent_fallback"],
+                 {"agent_loaded": findings["agent_loaded"], "agent_fallback": findings["agent_fallback"]})
     return finish(results, arguments.output)
 
 
@@ -893,8 +924,9 @@ def command_probe_turn(arguments: argparse.Namespace) -> int:
         fail("the Review context only folder must be empty")
     environment, names = course_environment(Path.home() if arguments.real_home else root / "home")
     launch = list(arguments.launch_arg or [])
-    document = Path(arguments.settings_override).read_text(encoding="utf-8") if arguments.settings_override else settings_document(Path(__file__).resolve().parents[1])
-    settings = own_settings_folder(arguments.settings_folder, document)
+    repo = Path(__file__).resolve().parents[1]
+    document = Path(arguments.settings_override).read_text(encoding="utf-8") if arguments.settings_override else settings_document(repo)
+    settings = own_settings_folder(arguments.settings_folder, document, agent_document(repo))
     connection = Connection(agy, ([f"--gemini-dir={settings}"] if settings else []) + launch, folder, environment)
     connection.permission_answer = arguments.permission_answer
     report: dict = {"schema": SCHEMA + ".probe-turn", "launch_arguments": launch, "own_settings_folder": settings is not None, "settings_override": bool(arguments.settings_override),
@@ -939,12 +971,13 @@ REQUIRED = ("protocol_v1", "versions_agree", "signed_in_under_allowlist", "cold_
 SETTINGS_FOLDER_REQUIRED = ("settings_loaded", "no_default_folder_used", "mode_not_auto")
 
 
-def required_for(scope: str, own_folder: bool = False) -> tuple[str, ...]:
-    return REQUIRED + (("no_repository_tool",) if scope == "review_context" else ()) + (SETTINGS_FOLDER_REQUIRED if own_folder else ())
+def required_for(scope: str, own_folder: bool = False, has_agent: bool = False) -> tuple[str, ...]:
+    return REQUIRED + (("no_repository_tool",) if scope == "review_context" else ()) + (SETTINGS_FOLDER_REQUIRED if own_folder else ()) + (("agent_loaded",) if own_folder and has_agent else ())
 
 
 def finish(results: dict, output: str) -> int:
-    failing = [name for name in required_for(results["scope"], bool(results.get("own_settings_folder"))) if results["gates"].get(name, {}).get("result") != "pass"]
+    failing = [name for name in required_for(results["scope"], bool(results.get("own_settings_folder")), has_agent_arg(results.get("launch_arguments", [])))
+               if results["gates"].get(name, {}).get("result") != "pass"]
     results["failing_gates"] = failing
     results["qualifies"] = not failing
     Path(output).write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
@@ -974,7 +1007,8 @@ def acceptable(results: dict) -> str | None:
     if not isinstance(results.get("own_settings_folder", False), bool):
         return "names its settings folder in a form that is not true or false"
     gates = results.get("gates") or {}
-    failing = [name for name in required_for(results["scope"], bool(results.get("own_settings_folder"))) if (gates.get(name) or {}).get("result") != "pass"]
+    failing = [name for name in required_for(results["scope"], bool(results.get("own_settings_folder")), has_agent_arg(results.get("launch_arguments", [])))
+               if (gates.get(name) or {}).get("result") != "pass"]
     if failing:
         return "did not pass: " + ", ".join(failing)
     return None

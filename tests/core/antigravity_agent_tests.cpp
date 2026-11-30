@@ -304,15 +304,21 @@ namespace {
 		using refusal          = core::antigravity_scope_refusal;
 		constexpr auto mac     = core::agent_host_platform::macos_arm64;
 		const auto     nothing = std::vector<core::antigravity_qualification>{ };
-		// BPR-2431, 2026-11-30: the macOS arm64 Review context only record of
-		// BPR-2429 was withdrawn. On 1.5.20 Antigravity's built-in web search
-		// runs with no permission request under every rule BetterPullReview
-		// can write, so no platform, scope or version is qualified.
+		// BPR-2429, BPR-2431 (2026-11-30): macOS arm64 and Linux x86_64
+		// qualify Review context only on 1.5.20 in BetterPullReview's own
+		// settings folder with `--agent=bpr-review` (which drops `search_web`
+		// and other disallowed tools). Every other platform stays unqualified.
 		const auto shipped = core::shipped_antigravity_qualifications();
-		expect(shipped.empty(), "the shipped table is empty: nothing is qualified anywhere");
-		expect(core::decide_antigravity_scope({ .Platform = mac, .Qualified = shipped }).Refusal == refusal::not_qualified, "on macOS arm64 nothing is sent either");
-		for (const auto other : { core::agent_host_platform::macos_x86_64, core::agent_host_platform::linux_x86_64, core::agent_host_platform::linux_arm64,
-								  core::agent_host_platform::windows_x86_64, core::agent_host_platform::windows_arm64, core::agent_host_platform::other }) {
+		expect(shipped.size() == 2U, "two shipped qualifications: macOS arm64 and Linux x86_64");
+		for (const auto qualifiedPlatform : { mac, core::agent_host_platform::linux_x86_64 }) {
+			const auto decided = core::decide_antigravity_scope({ .Platform = qualifiedPlatform, .Qualified = shipped });
+			expect(decided.Refusal == refusal::none && decided.Record && decided.Record->Scope == agent_review_scope::review_context && decided.Record->OwnSettingsFolder
+					   && core::admit_antigravity_runtime(*decided.Record, "1.5.20") && !core::admit_antigravity_runtime(*decided.Record, "1.5.21")
+					   && decided.Record->LaunchArguments == std::vector<std::string>{ "--include-default-customizations=false", "--sandbox", "--agent=bpr-review" },
+				   std::string{ "Review context only on 1.5.20 with bpr-review is qualified on " } + std::string{ core::stable_name(qualifiedPlatform) });
+		}
+		for (const auto other : { core::agent_host_platform::macos_x86_64, core::agent_host_platform::linux_arm64, core::agent_host_platform::windows_x86_64,
+								  core::agent_host_platform::windows_arm64, core::agent_host_platform::other }) {
 			expect(core::decide_antigravity_scope({ .Platform = other, .Qualified = shipped }).Refusal == refusal::not_qualified,
 				   std::string{ "nothing is qualified, so nothing is sent, on " } + std::string{ core::stable_name(other) });
 		}
@@ -389,6 +395,12 @@ namespace {
 				   && document.contains("\"execute_url(*)\"") && document.contains("\"download_url(*)\""),
 			   "the settings BetterPullReview writes: every tool asks, nothing outside the workspace, Default mode, no default customizations");
 		expect(core::antigravity_settings_file == "antigravity-cli/settings.json" && core::antigravity_settings_folder_name == "antigravity-v1", "where the settings go");
+		const auto agent = core::antigravity_review_agent_document();
+		expect(core::antigravity_review_agent_name == "bpr-review" && core::antigravity_review_agent_file == "config/agents/bpr-review/agent.md",
+			   "where BetterPullReview's review agent goes");
+		expect(agent.contains("name: bpr-review") && agent.contains("inheritCustomizations: false") && agent.contains("  - read_file\n") && !agent.contains("search_web")
+				   && !agent.contains("read_url_content") && !agent.contains("run_command") && !agent.contains("write_file"),
+			   "the review agent drops web search, URL fetch, shell and write tools and inherits no customizations");
 
 		expect(core::antigravity_sign_in_command("/Users/someone/.local/bin/agy", here, mac) == "/Users/someone/.local/bin/agy acp --login",
 			   "on macOS the sign-in is the shared Keychain entry: the plain login");

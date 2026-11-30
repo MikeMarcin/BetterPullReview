@@ -118,9 +118,12 @@ web engine or Node runtime.
   macOS that sign-in is Antigravity's own Keychain entry, shared with the
   user's Antigravity CLI; the app never reads it. A review runs with a
   settings folder of the app's own, in the profile folder, whose
-  `settings.json` the app writes before every start: every tool action
-  Antigravity's permission rules name asks, no access outside the review
-  folder, no default customizations. The user's
+  `settings.json` and review agent (`config/agents/bpr-review/agent.md`,
+  loaded with `--agent=bpr-review`) the app writes before every start: every
+  tool action Antigravity's permission rules name asks, built-in web search,
+  URL fetch, shell and write tools are removed from the agent's toolset,
+  customization inheritance is off, and there is no access outside the
+  review folder and no default customizations. The user's
   own Antigravity settings, sessions, history, logs and sign-in are not used
   for a review and stay; Clear local data's Agent sessions removes the app's
   folder. The app starts `agy acp` only for a version
@@ -131,11 +134,11 @@ web engine or Node runtime.
   names no MCP server; MCP must be Off. The app refuses every permission
   request the agent makes, with the agent's own "reject once" choice, and no
   scratch folder, build, local draft check or writing assistance applies.
-  **This release qualifies no version on any platform.** Antigravity CLI
-  1.5.20's built-in web search runs without a permission request, and no
-  permission rule, ask or deny, reaches it, so the app cannot block it
-  before it runs. Antigravity CLI is found and listed, but the app starts no
-  `agy acp` and sends it no review content.
+  **This release qualifies Antigravity CLI 1.5.20 on macOS (Apple silicon)
+  and Linux (x86_64) for Review context only**, and nothing for a checkout
+  or on any other platform yet. Where nothing is qualified, Antigravity CLI
+  is found and listed, but the app starts no `agy acp` and sends it no
+  review content.
 
 See the [AI boundary](../architecture/ai-agent-boundary.md).
 

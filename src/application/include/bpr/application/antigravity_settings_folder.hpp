@@ -14,11 +14,13 @@ namespace bpr::application {
 
 	/// \brief Makes the folder owner-only and writes
 	/// `core::antigravity_settings_document()` to its
-	/// `core::antigravity_settings_file`, replacing whatever is there, before a
-	/// launch names it. False, and nothing should start, when the folder is
-	/// not one `core::valid_antigravity_settings_folder` accepts, when it or
-	/// the settings file's folder is a link or not a folder, or when the file
-	/// cannot be written whole.
+	/// `core::antigravity_settings_file` and
+	/// `core::antigravity_review_agent_document()` to its
+	/// `core::antigravity_review_agent_file`, replacing whatever is there,
+	/// before a launch names it. False, and nothing should start, when the
+	/// folder is not one `core::valid_antigravity_settings_folder` accepts,
+	/// when it or any parent folder of those files is a link or not a folder,
+	/// or when either file cannot be written whole.
 	[[nodiscard]] auto prepare_antigravity_settings_folder(const std::filesystem::path& aFolder) -> bool;
 } // namespace bpr::application
 

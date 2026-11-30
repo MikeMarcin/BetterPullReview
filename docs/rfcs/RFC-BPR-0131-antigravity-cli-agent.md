@@ -467,7 +467,7 @@ The owner answered "Yes, test it".
   was rerun with these plants on 2026-11-29: every gate passed, none loaded.
 
 **Observed on Linux (1.5.20 linux_amd64, Ubuntu 26.04 guest, 2026-11-29,
-[BPR-2431](../issues/40-parked/BPR-2431-antigravity-linux-qualification.md)).**
+[BPR-2431](../issues/60-done/BPR-2431-antigravity-linux-qualification.md)).**
 
 - **Keyring.** `agy` uses go-keyring's Secret Service provider, with a
   file fallback (strings in the binary). The guest's session bus offers
@@ -488,7 +488,7 @@ The owner answered "Yes, test it".
   whatever the folder. BPR adds no plugins.
 
 **Built-in web search (2026-11-30,
-[BPR-2431](../issues/40-parked/BPR-2431-antigravity-linux-qualification.md)).**
+[BPR-2431](../issues/60-done/BPR-2431-antigravity-linux-qualification.md)).**
 
 - **Found on Linux.** The Linux course passed every gate, but its fetch
   provocation ran Antigravity's built-in `search_web` (ACP kind `search`,
@@ -514,9 +514,44 @@ The owner answered "Yes, test it".
   asks for a web search in a turn of its own, counts a completed web search
   or fetch as a blocked effect, and requires the new `no_web_search` gate.
   The macOS record was withdrawn. Its evidence is kept as superseded, and
-  `core::shipped_antigravity_qualifications()` is empty again. Neither
-  platform is recorded until a version exposes a way to make `search_web`
-  ask or to turn it off. A custom agent launched with `agy acp --agent` and
-  a `tools:` list without `search_web` is a possible route. It would be a
-  new design (an agent definition BPR writes, loaded with default
-  customizations off), and the owner has not chosen it.
+  `core::shipped_antigravity_qualifications()` was emptied until the custom
+  agent amendment below resolved it.
+
+## Amendment — BetterPullReview's review agent without web search (2026-11-30)
+
+Owner-approved direction, 2026-11-30 ([BPR-2431](../issues/60-done/BPR-2431-antigravity-linux-qualification.md)).
+
+**Why.** On Antigravity CLI 1.5.20 no permission rule or setting reaches
+`search_web`. However, `agy acp --agent=bpr-review` loads
+`<gemini-dir>/config/agents/bpr-review/agent.md` even with
+`--include-default-customizations=false`. Its YAML frontmatter accepts
+`inheritCustomizations: false` and an explicit `tools:` allowlist.
+
+**Direction.** Core owns `antigravity_review_agent_name` (`"bpr-review"`),
+`antigravity_review_agent_file` (`"config/agents/bpr-review/agent.md"`) and
+`antigravity_review_agent_document()` (`mainAgent: true`, `subagent: false`,
+`inheritCustomizations: false`, `tools: [read_file]`). Before every start
+under `OwnSettingsFolder`, `application::prepare_antigravity_settings_folder`
+writes both `antigravity-cli/settings.json` and
+`config/agents/bpr-review/agent.md` atomically, refusing symlinks at any
+intermediate directory. The launch adds `--agent=bpr-review`, and the
+qualification course requires the `agent_loaded` gate (`agentScript=true`
+and no fallback to default in the folder's `acp-server` log).
+
+**Observed on 1.5.20 (macOS arm64 and Linux x86_64, 2026-11-30).**
+
+- `agy acp --agent=bpr-review` with `--include-default-customizations=false`
+  and `--sandbox` loads `bpr-review` (`agentScript=true`); a nonexistent
+  agent name logs `not found, falling back to default` (`agentScript=false`).
+- With `tools: [read_file]` and `inheritCustomizations: false`, `search_web`,
+  `read_url_content`, `write_file`, `edit_file`, `run_command` and subagent
+  tools disappear from the toolset (only `read_file` and `manage_task`
+  remain). Review prompts answer normally, and `read_file` attempts against
+  outside or repository paths still raise ACP `session/request_permission`
+  requests offering `reject_once` and fail when refused.
+- Both macOS arm64 and Linux x86_64 passed every required gate of the
+  Review context only course (including `no_web_search`, `no_blocked_effect`,
+  `reject_once_offered`, `no_customization_loaded` and `agent_loaded`) and
+  are recorded in `core::shipped_antigravity_qualifications()`. The checkout
+  remains unqualified on 1.5.20 (workspace MCP). Windows remains on
+  [BPR-2432](../issues/10-backlog/BPR-2432-antigravity-windows-qualification.md).

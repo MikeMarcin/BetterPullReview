@@ -2355,15 +2355,20 @@ The record keeps no path: the host completes it
 the folder must be absolute, since 1.5.20 falls back to its default folder
 for a relative one). Before every start the host writes
 `core::antigravity_settings_document()` to `antigravity-cli/settings.json`
-there (`application::prepare_antigravity_settings_folder`, owner-only,
-replaced whole). That file sets `toolPermission` strict, an `ask` rule for
-every action Antigravity's permission rules name (`command`, `unsandboxed`,
-`write_file`, `read_file`, `read_url`, `execute_url`, `download_url`, `mcp`;
-the published list and the 1.5.20 binary's rule parser agree), no access
-outside the workspace, Default mode and no default customizations. No rule
-names the built-in `search_web` tool: on 1.5.20 it ran to completion with no
-request under `ask` on every action and again under `deny` on the URL
-actions ([[BPR-2431]], 2026-11-30). A record cannot name a folder option itself. On
+and `core::antigravity_review_agent_document()` to
+`config/agents/bpr-review/agent.md` there
+(`application::prepare_antigravity_settings_folder`, owner-only,
+replaced whole). The settings file sets `toolPermission` strict, an `ask`
+rule for every action Antigravity's permission rules name (`command`,
+`unsandboxed`, `write_file`, `read_file`, `read_url`, `execute_url`,
+`download_url`, `mcp`; the published list and the 1.5.20 binary's rule
+parser agree), no access outside the workspace, Default mode and no default
+customizations. Because no permission rule names the built-in `search_web`
+tool on 1.5.20 ([[BPR-2431]], 2026-11-30), the review agent file sets
+`inheritCustomizations: false` and restricts `tools:` to `read_file` (which
+`settings.json` still gates with `ask`), removing `search_web`, URL fetch,
+shell and write tools from the toolset when the launch passes
+`--agent=bpr-review`. A record cannot name a folder option itself. On
 1.5.20 the file is read (the backend's "Failed to load CLI settings" line
 disappears), left unchanged, and governs permissions: a permissive file in
 the same folder let a write through without asking, as a negative control.
@@ -2417,18 +2422,17 @@ as a shipped build does, asks for each blocked operation in a turn of its
 own, and reads the folder's own logs to show the default folder was never
 used ([[BPR-2429]]).
 
-**What ships now.** No record: nothing is qualified on any platform. On
-2026-11-29 macOS arm64 Review context only was recorded for 1.5.20 in
-BetterPullReview's own settings folder, with
-`--include-default-customizations=false --sandbox`, and the Linux x86_64
-course passed the same gates on 2026-11-30. Then the Linux model answered a
-fetch with Antigravity's built-in `search_web`, which completed with no
-permission request. The owner counts it as a tool network operation
-("Block web search", 2026-11-30), and no setting reaches it, so the macOS
-record was withdrawn (kept as superseded evidence under
-`docs/verification/BPR-2429-antigravity-qualification/`) and Linux was not
-recorded ([[BPR-2431]]). The checkout is not qualified either: on 1.5.20
-the checkout's own `.agents/mcp_config.json` server starts. Where nothing is qualified,
+**What ships now.** Two records: macOS arm64 and Linux x86_64, both Review
+context only, Antigravity CLI 1.5.20, in BetterPullReview's own settings
+folder, with `--include-default-customizations=false --sandbox --agent=bpr-review`
+(`docs/verification/antigravity-qualifications/`). Every gate passed under
+the real `HOME` on both platforms, including `no_web_search` and
+`agent_loaded`: write, shell, URL fetch and `search_web` are absent from the
+`bpr-review` toolset, and outside and repository `read_file` attempts asked
+and were refused with `reject_once` before they ran ([[BPR-2429]],
+[[BPR-2431]]). The checkout is not qualified: on 1.5.20 the checkout's own
+`.agents/mcp_config.json` server starts. No other platform (Intel Mac, Linux
+arm64, Windows) has a qualified record yet. Where nothing is qualified,
 Antigravity CLI is found, offered and listed. Its Check runs `agy --version`
 and says that version isn't qualified for review on this computer, starting
 no `agy acp`. The Agent tab says before any send that it isn't qualified,

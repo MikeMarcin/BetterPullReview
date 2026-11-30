@@ -22,6 +22,47 @@ namespace bpr::application {
 			std::filesystem::permissions(aFolder, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace, error);
 			return !error;
 		}
+
+		[[nodiscard]] auto private_path_under(const std::filesystem::path& aRoot, const std::filesystem::path& aRelativeDirectory) -> bool
+		{
+			auto current = aRoot;
+			for (const auto& component : aRelativeDirectory) {
+				current /= component;
+				if (!private_folder(current)) {
+					return false;
+				}
+			}
+			return true;
+		}
+
+		[[nodiscard]] auto write_private_file(const std::filesystem::path& aRoot, const std::string_view aRelativeFile, const std::string_view aDocument, const std::string_view aPartialName) -> bool
+		{
+			const auto relative = std::filesystem::path{ std::string{ aRelativeFile } };
+			if (!private_path_under(aRoot, relative.parent_path())) {
+				return false;
+			}
+			const auto file = aRoot / relative;
+			// Written beside it, then moved over it: Antigravity never reads half.
+			auto       error   = std::error_code{ };
+			const auto partial = file.parent_path() / std::string{ aPartialName };
+			std::filesystem::remove(partial, error);
+			{
+				auto out = std::ofstream{ partial, std::ios::binary | std::ios::trunc };
+				out.write(aDocument.data(), static_cast<std::streamsize>(aDocument.size()));
+				out.close();
+				if (!out) {
+					std::filesystem::remove(partial, error);
+					return false;
+				}
+			}
+			std::filesystem::permissions(partial, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write, std::filesystem::perm_options::replace, error);
+			std::filesystem::rename(partial, file, error);
+			if (error) {
+				std::filesystem::remove(partial, error);
+				return false;
+			}
+			return true;
+		}
 	} // namespace
 
 	auto antigravity_settings_folder_of(const std::filesystem::path& aProfileDataRoot) -> std::filesystem::path
@@ -34,30 +75,7 @@ namespace bpr::application {
 		if (!core::valid_antigravity_settings_folder(aFolder.string()) || !private_folder(aFolder)) {
 			return false;
 		}
-		const auto file = aFolder / std::filesystem::path{ std::string{ core::antigravity_settings_file } };
-		if (!private_folder(file.parent_path())) {
-			return false;
-		}
-		// Written beside it, then moved over it: Antigravity never reads half.
-		auto       error   = std::error_code{ };
-		const auto partial = file.parent_path() / "settings.json.bpr-partial";
-		std::filesystem::remove(partial, error);
-		{
-			auto       out      = std::ofstream{ partial, std::ios::binary | std::ios::trunc };
-			const auto document = core::antigravity_settings_document();
-			out.write(document.data(), static_cast<std::streamsize>(document.size()));
-			out.close();
-			if (!out) {
-				std::filesystem::remove(partial, error);
-				return false;
-			}
-		}
-		std::filesystem::permissions(partial, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write, std::filesystem::perm_options::replace, error);
-		std::filesystem::rename(partial, file, error);
-		if (error) {
-			std::filesystem::remove(partial, error);
-			return false;
-		}
-		return true;
+		return write_private_file(aFolder, core::antigravity_settings_file, core::antigravity_settings_document(), "settings.json.bpr-partial")
+			&& write_private_file(aFolder, core::antigravity_review_agent_file, core::antigravity_review_agent_document(), "agent.md.bpr-partial");
 	}
 } // namespace bpr::application

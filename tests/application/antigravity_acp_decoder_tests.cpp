@@ -294,27 +294,38 @@ namespace {
 		std::filesystem::remove_all(root);
 		const auto folder = application::antigravity_settings_folder_of(root / "Profile Data");
 		expect(folder == root / "Profile Data" / "antigravity-v1" && application::antigravity_settings_folder_of({ }).empty(), "the folder is in the profile folder");
-		const auto file = folder / "antigravity-cli" / "settings.json";
-		const auto read = [&file] {
-			auto in = std::ifstream{ file, std::ios::binary };
+		const auto file      = folder / "antigravity-cli" / "settings.json";
+		const auto agentFile = folder / "config" / "agents" / "bpr-review" / "agent.md";
+		const auto read      = [](const std::filesystem::path& aPath) {
+			auto in = std::ifstream{ aPath, std::ios::binary };
 			return std::string{ std::istreambuf_iterator<char>{ in }, std::istreambuf_iterator<char>{ } };
 		};
-		expect(application::prepare_antigravity_settings_folder(folder) && read() == core::antigravity_settings_document(), "the folder is made and the settings written");
+		expect(application::prepare_antigravity_settings_folder(folder) && read(file) == core::antigravity_settings_document() && read(agentFile) == core::antigravity_review_agent_document(),
+			   "the folder is made and the settings and review agent are written");
 		{
 			auto out = std::ofstream{ file, std::ios::binary | std::ios::trunc };
 			out << R"({"toolPermission": "always-proceed"})";
 		}
-		expect(application::prepare_antigravity_settings_folder(folder) && read() == core::antigravity_settings_document(), "whatever was there is replaced before the next start");
+		{
+			auto out = std::ofstream{ agentFile, std::ios::binary | std::ios::trunc };
+			out << "---\nname: bpr-review\ntools:\n  - search_web\n---\n";
+		}
+		expect(application::prepare_antigravity_settings_folder(folder) && read(file) == core::antigravity_settings_document() && read(agentFile) == core::antigravity_review_agent_document(),
+			   "whatever was there is replaced before the next start");
 #if !defined(_WIN32)
 		const auto perms = std::filesystem::status(folder).permissions();
 		expect((perms & (std::filesystem::perms::group_all | std::filesystem::perms::others_all)) == std::filesystem::perms::none, "the folder is the owner's only");
 #endif
-		expect(!std::filesystem::exists(file.parent_path() / "settings.json.bpr-partial"), "no partial file is left");
+		expect(!std::filesystem::exists(file.parent_path() / "settings.json.bpr-partial") && !std::filesystem::exists(agentFile.parent_path() / "agent.md.bpr-partial"), "no partial file is left");
 		expect(!application::prepare_antigravity_settings_folder("relative/antigravity-v1"), "a relative folder is refused");
 #if !defined(_WIN32)
 		std::filesystem::create_directories(root / "elsewhere");
 		std::filesystem::create_directory_symlink(root / "elsewhere", root / "linked");
 		expect(!application::prepare_antigravity_settings_folder(root / "linked"), "a linked folder is refused");
+		const auto linkedAgent = root / "linked-agent-parent";
+		std::filesystem::create_directories(linkedAgent);
+		std::filesystem::create_directory_symlink(root / "elsewhere", linkedAgent / "config");
+		expect(!application::prepare_antigravity_settings_folder(linkedAgent), "a linked config folder inside it is refused");
 #endif
 		std::filesystem::remove_all(root);
 	}

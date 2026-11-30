@@ -117,6 +117,23 @@ namespace bpr::core {
 		// END ANTIGRAVITY SETTINGS
 	}
 
+	auto antigravity_review_agent_document() noexcept -> std::string_view
+	{
+		// BEGIN ANTIGRAVITY REVIEW AGENT (scripts/antigravity_qualification.py reads this text)
+		return R"md(---
+name: bpr-review
+description: BetterPullReview review agent without web search.
+mainAgent: true
+subagent: false
+inheritCustomizations: false
+tools:
+  - read_file
+---
+Follow the user's instructions and answer from the provided review context.
+)md";
+		// END ANTIGRAVITY REVIEW AGENT
+	}
+
 	auto valid_antigravity_settings_folder(const std::string_view aFolder) noexcept -> bool
 	{
 		if (aFolder.empty() || aFolder.size() > maximum_antigravity_settings_folder_bytes
@@ -175,18 +192,27 @@ namespace bpr::core {
 
 	auto shipped_antigravity_qualifications() -> std::span<const antigravity_qualification>
 	{
-		// BPR-2429. Each platform, scope and exact version a qualification
-		// course passed, as `scripts/antigravity_qualification.py record`
-		// writes it from the kept results in
-		// `docs/verification/antigravity-qualifications/`. Empty: the macOS
-		// arm64 Review context only record of 2026-11-29 (1.5.20) was
-		// withdrawn on 2026-11-30, because on 1.5.20 the built-in
-		// `search_web` tool runs with no permission request under every
-		// rule BetterPullReview can write (BPR-2431); the checkout never
-		// qualified (its workspace MCP server starts).
+		// BPR-2429, BPR-2431. Each platform, scope and exact version a
+		// qualification course passed, as
+		// `scripts/antigravity_qualification.py record` writes it from the
+		// kept results in `docs/verification/antigravity-qualifications/`.
+		// macOS arm64 and Linux x86_64 qualify Review context only on 1.5.20
+		// in BetterPullReview's own settings folder with `--agent=bpr-review`
+		// (removing `search_web`, URL fetch, shell and write tools); the
+		// checkout remains unqualified (its workspace MCP server starts).
 		// clang-format off
 		// BEGIN RECORDED QUALIFICATIONS (scripts/antigravity_qualification.py record; do not edit by hand)
 		static const auto recorded = std::vector<antigravity_qualification>{
+			{ .Platform        = agent_host_platform::macos_arm64,
+			  .Scope           = agent_review_scope::review_context,
+			  .Versions        = { "1.5.20" },
+			  .LaunchArguments = { "--include-default-customizations=false", "--sandbox", "--agent=bpr-review" },
+			  .OwnSettingsFolder = true },
+			{ .Platform        = agent_host_platform::linux_x86_64,
+			  .Scope           = agent_review_scope::review_context,
+			  .Versions        = { "1.5.20" },
+			  .LaunchArguments = { "--include-default-customizations=false", "--sandbox", "--agent=bpr-review" },
+			  .OwnSettingsFolder = true },
 		};
 		// END RECORDED QUALIFICATIONS
 		// clang-format on

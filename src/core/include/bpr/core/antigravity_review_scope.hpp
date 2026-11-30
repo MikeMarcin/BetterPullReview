@@ -107,6 +107,15 @@ namespace bpr::core {
 	/// CLI reads its settings.
 	inline constexpr std::string_view antigravity_settings_file = "antigravity-cli/settings.json";
 
+	/// \brief The name of BetterPullReview's review agent, selected with
+	/// `--agent=bpr-review` so Antigravity CLI exposes no built-in web search
+	/// or shell/write tools.
+	inline constexpr std::string_view antigravity_review_agent_name = "bpr-review";
+
+	/// \brief Where, under BetterPullReview's own settings folder, Antigravity
+	/// CLI reads BetterPullReview's review agent definition.
+	inline constexpr std::string_view antigravity_review_agent_file = "config/agents/bpr-review/agent.md";
+
 	/// \brief The `settings.json` BetterPullReview writes into its own folder.
 	///
 	/// \details Every tool asks (`toolPermission` strict and an `ask` rule for
@@ -119,8 +128,21 @@ namespace bpr::core {
 	/// `scripts/antigravity_qualification.py` writes this same text for a
 	/// course. No rule reaches the built-in `search_web` tool on 1.5.20: it
 	/// runs with no request under `ask` and under `deny` ([[BPR-2431]],
-	/// 2026-11-30), so the course fails any version on which it can run.
+	/// 2026-11-30), so the launch pairs this file with
+	/// `antigravity_review_agent_document()`.
 	[[nodiscard]] auto antigravity_settings_document() noexcept -> std::string_view;
+
+	/// \brief The custom agent Markdown BetterPullReview writes into its own
+	/// folder at `antigravity_review_agent_file`.
+	///
+	/// \details Loaded via `--agent=bpr-review` even with
+	/// `--include-default-customizations=false`. Sets
+	/// `inheritCustomizations: false` and restricts `tools:` to `read_file`
+	/// (which `settings.json` still gates with `ask`), removing `search_web`,
+	/// URL fetch, write, edit and shell tools from the agent's toolset.
+	/// `scripts/antigravity_qualification.py` writes this same text for a
+	/// course.
+	[[nodiscard]] auto antigravity_review_agent_document() noexcept -> std::string_view;
 
 	/// \brief Whether a folder can be BetterPullReview's settings folder on the
 	/// launch: absolute (`/…`, or on Windows `X:\…` or `\\…`), bounded, and
@@ -147,11 +169,12 @@ namespace bpr::core {
 	/// \details Each platform, scope and exact version a recorded course
 	/// passed (`scripts/antigravity_qualification.py record`, from a course's
 	/// results file; `check` keeps the table and the kept results in step).
-	/// [[BPR-2429]]: macOS arm64, Review context only, 1.5.20, in
-	/// BetterPullReview's own settings folder. Where a platform has no
-	/// record, Antigravity CLI is offered and checked, but a review with it
-	/// is refused before the process starts, and no review content is sent.
-	/// A tests-on build's composition supplies the fixture's own records.
+	/// [[BPR-2429]], [[BPR-2431]]: macOS arm64 and Linux x86_64, Review
+	/// context only, 1.5.20, in BetterPullReview's own settings folder with
+	/// `--agent=bpr-review`. Where a platform has no record, Antigravity CLI
+	/// is offered and checked, but a review with it is refused before the
+	/// process starts, and no review content is sent. A tests-on build's
+	/// composition supplies the fixture's own records.
 	[[nodiscard]] auto shipped_antigravity_qualifications() -> std::span<const antigravity_qualification>;
 
 	/// \brief Why a review with Antigravity may not run.

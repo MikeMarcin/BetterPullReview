@@ -55,6 +55,8 @@ def check_recorder(scratch: Path) -> None:
            "the course writes core's settings document")
     expect(all(f'"{action}(*)"' in course.settings_document(REPO) for action in ("command", "unsandboxed", "write_file", "read_file", "read_url", "execute_url", "download_url", "mcp")),
            "core's settings ask on every action Antigravity's permission rules name")
+    expect("name: bpr-review" in course.agent_document(REPO) and "inheritCustomizations: false" in course.agent_document(REPO) and "search_web" not in course.agent_document(REPO),
+           "the course writes core's review agent document without web search")
 
     # BPR-2431: Antigravity's built-in web search asks for nothing, so the
     # course counts a completed one as a blocked effect.
@@ -79,8 +81,12 @@ def check_recorder(scratch: Path) -> None:
     foldered = passing_result(launch=["--gemini-dir=bpr"])
     unproven = passing_result()
     unproven["own_settings_folder"] = True
+    unloaded_agent = passing_result(launch=["--sandbox", "--agent=bpr-review"])
+    unloaded_agent["own_settings_folder"] = True
+    unloaded_agent["gates"].update({name: {"result": "pass", "evidence": {}} for name in course.SETTINGS_FOLDER_REQUIRED})
     for name, value, why in (("fixture.json", fixture, "fixture"), ("failing.json", failing, "no_mcp_started"), ("pathed.json", pathed, "option token"),
-                             ("foldered.json", foldered, "only the host names"), ("unproven.json", unproven, "settings_loaded")):
+                             ("foldered.json", foldered, "only the host names"), ("unproven.json", unproven, "settings_loaded"),
+                             ("unloaded_agent.json", unloaded_agent, "agent_loaded")):
         done = run("record", "--repo-root", str(repo), "--results", str(write(name, value)))
         expect(done.returncode != 0 and why in done.stderr, f"record refuses a result that {why}: {done.stderr.strip()}")
     expect(not (repo / course.EVIDENCE_DIRECTORY).exists() or not any((repo / course.EVIDENCE_DIRECTORY).iterdir()), "a refused result keeps nothing")
