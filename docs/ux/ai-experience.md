@@ -265,7 +265,12 @@ Finding actions:
   the pull request's workspace with read-only tools, as a tour part's chat
   does ([[BPR-2370]])
 - Draft comment, or Keep local where no line takes a draft (RFC-BPR-0127:
-  one of the two, `core::decide_keep`'s choice)
+  one of the two, `core::decide_keep`'s choice). The draft is made behind
+  the report. While a report is in front in Review, the Comments drawer
+  holds no file's comments and says where they are
+  (`core::decide_comments_drawer_content`; the owner: "we need to not draw
+  comments drawer for another file when on the review tab"): Go to draft
+  brings the file's tab in front with the draft open in Comments
 - Convert to local draft defect
 - Dismiss
 

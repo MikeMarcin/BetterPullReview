@@ -3,6 +3,7 @@
 #include "bpr/core/review_publication_policy.hpp"
 #include "bpr/core/suggestion_draft.hpp"
 #include "bpr/core/thread_reply.hpp"
+#include "bpr/core/workbench_interaction.hpp"
 #include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/agent_footer.hpp"
 #include "bpr/qt/agent_launch_panel.hpp"
@@ -1626,6 +1627,7 @@ namespace bpr::qt {
 		ReportShown = shown;
 		ComparisonSurface->setVisible(!shown);
 		ReportView->setVisible(shown);
+		apply_comments_drawer_content();
 		if (shown) {
 			if (ExplainCard != nullptr) {
 				ExplainCard->hide();
@@ -1655,6 +1657,33 @@ namespace bpr::qt {
 		}
 		ReportDisabled.clear();
 		refresh_explain_file();
+	}
+
+	void workbench_window::apply_comments_drawer_content()
+	{
+		if (ConversationPanel == nullptr) {
+			return;
+		}
+		// The owner: "Scrolling comments drawer for another file while on the
+		// review tab feels broken because it doesn't always move from your
+		// gesture with the draft open." Beside a report the drawer held the
+		// comments of the file behind it, hung from a code no one saw, and a
+		// scroll over them moved that hidden code. Only Review hangs them
+		// beside the code; Discuss and Threads list the pull request's.
+		auto modality = core::workbench_modality::overview;
+		if (Modality != nullptr && CompositionPage == nullptr) {
+			switch (Modality->current()) {
+			case review_modality::review:   modality = core::workbench_modality::review; break;
+			case review_modality::discuss:  modality = core::workbench_modality::discuss; break;
+			case review_modality::threads:  modality = core::workbench_modality::threads; break;
+			case review_modality::overview:
+			case review_modality::author:   break;
+			}
+		} else if (CompositionPage != nullptr) {
+			modality = core::workbench_modality::discuss;
+		}
+		const auto content = core::decide_comments_drawer_content(modality, ReportShown);
+		ConversationPanel->set_beside_report(content == core::comments_drawer_content::none_beside_report);
 	}
 
 	void workbench_window::set_explain_file_dispatch(std::function<void(const QString&)> aDispatch)

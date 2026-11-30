@@ -448,10 +448,40 @@ namespace {
 		judge("the report in front, the tray on Agent", far, longPath);
 		show(longPath, 1U);
 		comments();
+		go(far);
+		static_cast<void>(e2e::wait_until_plain([&] { return cards->writing_draft(); }, std::chrono::seconds{ 10 }));
+		settle(1'500);
 		aReportRow.click();
 		wait([&] { return aWindow.report_shown() && aReport.isVisible(); }, "the report is in front");
+		settle(300);
+		render(aWindow, QStringLiteral("comments-beside-report"));
+		{
+			// The draft open in the file behind: beside the report the drawer
+			// still holds none of that file's comments.
+			auto* const panel = aWindow.conversation_panel();
+			const auto  none  = tray_on(aWindow, QStringLiteral("Comments")) && panel->isVisible() && panel->beside_report() && panel->beside_report_label()->isVisible() && !cards->isVisible();
+			std::cout << "report-draft-reveal: the report in front of the long file with its draft open: the Comments drawer " << (none ? "holds no file's comments" : "holds the comments of the file behind the report") << '\n';
+			if (!none) {
+				failures += "\n  the report in front of the draft's file: the Comments drawer holds that file's comments";
+			}
+		}
 		go(far);
 		judge("the report in front, its file behind", far, longPath);
+		{
+			// Shown again, the drawer moves under the reader's scroll: down,
+			// then back up.
+			const auto top0 = cards->open_card() != nullptr ? cards->open_card()->geometry().top() : 0;
+			wheel_drawer(*cards, 120, 3);
+			settle(300);
+			const auto top1 = cards->open_card() != nullptr ? cards->open_card()->geometry().top() : 0;
+			wheel_drawer(*cards, -120, 3);
+			settle(300);
+			const auto top2 = cards->open_card() != nullptr ? cards->open_card()->geometry().top() : 0;
+			std::cout << "report-draft-reveal: the reader's scroll over the drawer moves the draft " << top0 << " -> " << top1 << " down, " << top1 << " -> " << top2 << " up\n";
+			if (cards->open_card() == nullptr || top1 > top0 - 100 || top2 < top1 + 100) {
+				failures += "\n  the reader's scroll over the drawer: " + std::to_string(top0) + " -> " + std::to_string(top1) + " -> " + std::to_string(top2);
+			}
+		}
 		// From the report: Draft comment on another finding, whose draft the
 		// drawer then writes, and at once Go to draft on the first finding,
 		// whose draft is on another line.
@@ -468,6 +498,9 @@ namespace {
 			click_link(aReport, QStringLiteral("Draft comment"), "Draft comment on another finding");
 			wait([&] { return aReport.keep_state(outline).Phase == qt::report_keep_phase::kept; }, "the other finding is drafted");
 			settle(1'000);
+			if (auto* const panel = aWindow.conversation_panel(); !(tray_on(aWindow, QStringLiteral("Comments")) && panel->beside_report() && !cards->isVisible())) {
+				failures += "\n  Draft comment on another finding: beside the report the Comments drawer holds the comments of the file behind it";
+			}
 			click_link(aReport, QStringLiteral("Go to draft"), "Go to draft on the first finding");
 			const auto renderer = QStringLiteral("src/engine/renderer.cpp");
 			judge("from the report, after Draft comment on another finding", aFirst, renderer);
@@ -631,21 +664,28 @@ auto main(int argc, char** argv) -> int
 		},
 			 "Draft comment is answered");
 		expect(report->keep_state(issue.Outline).Phase == qt::report_keep_phase::kept, "the finding is drafted: " + report->keep_state(issue.Outline).Why.toStdString());
-		// The owner's screen: the report in front, and beside it the draft
-		// written in the Comments drawer, hanging at its line in the file
-		// behind the report.
-		auto* const cards = window.conversation_panel()->cards();
+		// The report in front. The owner: "Scrolling comments drawer for
+		// another file while on the review tab feels broken because it doesn't
+		// always move from your gesture with the draft open. [...] we need to
+		// not draw comments drawer for another file when on the review tab."
+		// The Comments drawer beside the report holds none of the file behind
+		// it: it says where a file's comments are. The draft is made and kept.
+		auto* const cards        = window.conversation_panel()->cards();
+		const auto  onNotes      = [&window] { return window.tray_tabs()->tabText(window.tray_tabs()->currentIndex()).startsWith(QStringLiteral("Comments")); };
+		const auto  besideReport = [&window, &cards, &onNotes](const std::string& aWhen) {
+			auto* const panel = window.conversation_panel();
+			const auto  shown = onNotes() && panel->isVisible() && panel->beside_report() && panel->beside_report_label()->isVisible() && !cards->isVisible();
+			std::cout << "report-draft-reveal: " << aWhen << ", the report in front: the Comments drawer " << (shown ? "holds no file's comments" : cards->isVisible() ? "holds the comments of the file behind the report"
+																																									   : "is not shown")
+					  << '\n';
+			expect(shown, aWhen + ": beside the report the Comments drawer holds no file's comments and says where they are");
+		};
 		settle(1'000);
 		render(window, QStringLiteral("report-draft-drafted"));
-		std::cout << "report-draft-reveal: drafted, " << said(*cards) << '\n';
-		expect(window.report_shown() && cards->isVisible() && cards->writing_draft() && cards->open_card() != nullptr && cards->draft_editor() != nullptr, "the draft is written in the Comments drawer beside the report: " + said(*cards));
-		const auto* const open   = cards->open_card();
-		const auto        height = cards->viewport()->height();
-		expect(open->geometry().top() >= 0 && open->geometry().bottom() < height, "the whole draft, its editor and its controls, is in the drawer's view: " + said(*cards));
-		expect(cards->draft_editor()->toPlainText().startsWith(QStringLiteral("issue: ")) && cards->draft_editor()->visibleRegion().boundingRect() == cards->draft_editor()->rect(), "its editor holds the finding's words, all of it in view");
-		const auto words   = cards->draft_editor()->toPlainText();
-		const auto first   = window.review_editor()->shown_draft()->Id;
-		const auto onNotes = [&window] { return window.tray_tabs()->tabText(window.tray_tabs()->currentIndex()).startsWith(QStringLiteral("Comments")); };
+		expect(window.report_shown() && window.review_editor()->shown_draft().has_value() && window.review_editor()->shown_draft()->Body.starts_with("issue: "), "the draft is made behind the report with the finding's words");
+		besideReport("drafted");
+		const auto words = QString::fromStdString(window.review_editor()->shown_draft()->Body);
+		const auto first = window.review_editor()->shown_draft()->Id;
 		// The owner's two clicks. Go to draft stands where Draft comment was
 		// with nothing on the page selected, and one click on it goes: the
 		// file comes in front with the draft still open in Comments.

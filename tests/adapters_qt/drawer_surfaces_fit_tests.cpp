@@ -5,7 +5,8 @@
 /// \details The milestone courses each proved their own surface's behaviour,
 /// mostly in Light and Dark at one size. This course is the closeout's sweep:
 /// the Overview's Status drawer at 260 and 560 pixels; the Comments drawer
-/// with the pull request's comments open from their edge chip, its Local comment chips, the
+/// with the pull request's comments open from their edge chip, its Local comment chips,
+/// what it says beside a report in front, the
 /// Tour route and the Agent tab at 280 and 760 pixels; and the Compose review
 /// sheet, its expanded page and the tour page in the narrowest window the
 /// workbench allows and a wide one. Each runs in Light, Dark and both
@@ -585,6 +586,15 @@ namespace {
 				expect(cards->local_file_chip()->isVisible() && cards->local_elsewhere_chip()->isVisible(), "the Local comment chips show" + at);
 				require_drawer(*drawer, "Comments with the Local comment chips" + at);
 				save(window, QStringLiteral("local-chips-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+
+				// Beside a report in front: no file's comments, and where they are.
+				window.conversation_panel()->set_beside_report(true);
+				settle();
+				expect(window.conversation_panel()->beside_report_label()->isVisible() && !cards->isVisible(), "beside a report Comments says where a file's comments are" + at);
+				require_drawer(*drawer, "Comments beside a report" + at);
+				save(window, QStringLiteral("comments-beside-report-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+				window.conversation_panel()->set_beside_report(false);
+				settle();
 				const auto principles = qt::drawer_principles{ };
 
 				// The Tour route.
