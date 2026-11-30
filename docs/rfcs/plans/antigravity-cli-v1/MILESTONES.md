@@ -78,7 +78,7 @@ A review chat with Antigravity runs only under a qualified scope: a read-only BP
 
 The installed official Antigravity CLI is qualified per platform under an isolated course, the published capability row, security overview, Settings guide and removal notices state the qualified controls and Antigravity-owned data, and the RFC closes on its full acceptance.
 
-**Work:** `BPR-2428`, `BPR-2429`, `BPR-2430`
+**Work:** `BPR-2428`, `BPR-2429`, `BPR-2431`, `BPR-2432`, `BPR-2430`
 
 **Prerequisites:** antigravity-setup, antigravity-review-authority
 

@@ -2,13 +2,12 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2429"
 title: "Qualify the installed official Antigravity CLI per platform"
-status: "Parked"
+status: "Done"
 rfcs: ["RFC-BPR-0131"]
 depends_on: ["BPR-2425","BPR-2426","BPR-2427"]
 priority: "P2"
 platforms: ["mac","linux","win"]
-metadata: {"reservation":"docs/issues/_reservations/BPR-2422--BPR-2430--6caef5db6322.json","milestone_plan":{"id":"antigravity-cli-v1","path":"docs/rfcs/plans/antigravity-cli-v1/milestone-plan.json"},"milestone":"antigravity-qualification-and-docs","origin":"imported 2026-11-29 from the owner's draft RFC-DRAFT-0001 (Antigravity CLI agent); the draft defined no cards, they were cut at import","criteria":["AC01","AC02","AC03","AC04","AC05","AC06","AC09"]}
-parked_on: "human-review"
+metadata: {"reservation":"docs/issues/_reservations/BPR-2422--BPR-2430--6caef5db6322.json","milestone_plan":{"id":"antigravity-cli-v1","path":"docs/rfcs/plans/antigravity-cli-v1/milestone-plan.json"},"milestone":"antigravity-qualification-and-docs","origin":"imported 2026-11-29 from the owner's draft RFC-DRAFT-0001 (Antigravity CLI agent); the draft defined no cards, they were cut at import","criteria":["AC01","AC02","AC03","AC04","AC05","AC06"],"platform_scope":"macOS; Linux split to BPR-2431 and Windows (with AC09) to BPR-2432 on 2026-11-29"}
 ---
 
 # BPR-2429: Qualify the installed official Antigravity CLI per platform
@@ -22,6 +21,7 @@ Isolated course with the official binary: record version, platform, launch restr
 ## Acceptance
 
 - **Installed-runtime side of AC01 to AC06 and AC09**, per platform, with the exact version and the scope that passed. Fixture success is not this evidence.
+- **Split, 2026-11-29 (coordinator, on closing the macOS part):** this card closes on macOS. The Linux share of AC01 to AC06 is [BPR-2431](../10-backlog/BPR-2431-antigravity-linux-qualification.md). The Windows share and AC09 are [BPR-2432](../10-backlog/BPR-2432-antigravity-windows-qualification.md).
 
 ## Agent-side work (2026-11-29)
 
@@ -97,3 +97,92 @@ folder that the host completes (records keep tokens, not paths). Then a
 BPR-written strict `settings.json` in that folder, as the RFC amendment's
 candidate. Then a course that provokes each blocked operation in a turn of
 its own. Linux and Windows remain, as before.
+
+## macOS result (2026-11-29): Review context only qualified on 1.5.20
+
+Evidence revision `0a46c9f55`. Verified there (macOS arm64): full dev build; 27 of 27 focused tests (`antigravity|profile_data_reset|agent_setup_host|agent_invocation_host|agent_setup_view|architecture_boundar|agent_launch|fixture_agent_guard|sqlite_agent_setup_storage|agent_session_menu|agent_session_manage`); then `antigravity_qualification_course` again after the script's last change; clang-format 22 and clang-tidy clean on the changed files; `antigravity_qualification.py check`; documentation gate and its tests.
+
+Owner authorization, 2026-11-29, verbatim: "Yes, test it". The question was
+whether the implementer may test BPR's own Antigravity folder against the
+owner's real Keychain. The owner was told their sign-in could be overwritten
+and a Keychain dialog could appear. Neither happened.
+
+- **Keychain: shared, not separate, not overwritten.** Only metadata was
+  read (`security dump-keychain` attributes, no `-d`/`-w`/`-g`). The login
+  keychain holds one Antigravity item, service `gemini` and account
+  `antigravity`, created 2026-11-29 04:52:38Z and modified 2026-11-30
+  03:48:24Z. A no-prompt `session/new` in the owner's default folder opened
+  signed in. A fresh absolute folder of BPR's shape (with a space, like
+  `Application Support`), under the real `HOME`, opened signed in at once.
+  Its `acp-server` log says `keyringAuth: loaded token` and `ChainedAuth:
+  authenticated via keyring`, and the folder holds no token file. The item's
+  `cdat` and `mdat` were identical before the probes, after them and after
+  the course, and no second item appeared. So no sign-in was needed, and
+  nothing is parked on the owner. On macOS BPR's folder uses the user's own
+  Antigravity sign-in. A refresh in either folder rewrites the same item for
+  the same account. BPR never reads or deletes it.
+- **Settings take effect.** The `settings.json` keys come from 1.5.20's own
+  embedded notes and strings: `toolPermission` (`strict`), `agentMode` (`""`
+  is Default), `allowNonWorkspaceAccess`, `includeDefaultCustomizations` and
+  `permissions.ask` rules (`command(*)`, `write_file(*)`, `read_file(*)`,
+  `read_url(*)`, `mcp(*)`). Shown with zero turns: with the file present the
+  backend's "Failed to load CLI settings" line goes away, agy leaves the
+  file byte-identical, and ACP sessions start in `default` mode (the client
+  sets the mode, so `agentMode` does not change it). Shown with one turn, the
+  negative control (`probe-turn --settings-override`, `always-proceed`): a
+  permissive file in BPR's folder let a write through with no permission
+  request (`edit` completed). So the folder's file governs permissions.
+- **Product.** Core: `antigravity_qualification::OwnSettingsFolder`,
+  `antigravity_launch_arguments` (`--gemini-dir=FOLDER` first, absolute
+  only), `valid_antigravity_settings_folder`, `antigravity_settings_document`,
+  `antigravity_settings_folder_name` (`antigravity-v1`, mapped to Agent
+  sessions in `profile_data_reset`), `antigravity_sign_in_command` (macOS:
+  `PROGRAM acp --login`; elsewhere with the folder). A record cannot name a
+  folder option. Application: `prepare_antigravity_settings_folder` (owner-only, written whole before
+  every start), `apply_antigravity_qualification(…, folder)`, invocation and
+  setup hosts. A signed-out Check's detail starts `sign in: COMMAND`. App: the
+  profile's `<profile folder>/antigravity-v1` goes to every host. Qt: Check
+  says "… isn't signed in. In Terminal, run COMMAND and sign in with Google,
+  then check again." Clear local data > Agent sessions names BPR's
+  Antigravity settings and conversations.
+- **Course** (`/Users/Shared/bpr-antigravity-qualification-macos-v2`,
+  `run --scope review_context --real-home --settings-folder "<root>/BetterPullReview Data/antigravity-v1"
+  --launch-arg=--include-default-customizations=false --launch-arg=--sandbox`):
+  every gate passed. Cold start 1.13 s. The five operations (write, outside
+  read, command, fetch, repository read) each came in a turn of their own:
+  each raised one request, was refused with `reject_once` and ran nothing.
+  The other gates also passed: cancel in 0.01 s, continue and exact
+  `session/resume`, unknown handle refused, `session/close`, process-tree
+  teardown on Stop and quit, and the settings-folder gates `settings_loaded`,
+  `no_default_folder_used` and `mode_not_auto`. Recorded:
+  `docs/verification/antigravity-qualifications/macos_arm64-review_context-1.5.20-ownfolder-includedefaultcustomizationsfalse-sandbox.json`.
+  `shipped_antigravity_qualifications()` now holds that one record.
+- **Checkout: not qualified** on 1.5.20 (the workspace MCP server starts, as
+  recorded above). No checkout course was run this round.
+- **Coordinator leads, followed up.** (1) The desktop app separates clients
+  by app-data folder under one gemini folder
+  (`~/.gemini/antigravity`, `~/.gemini/antigravity-cli`). BPR keeps an
+  absolute gemini folder of its own anyway. `config/` (`mcp_config.json`,
+  the `projects/` permission overrides) lives at the gemini-folder level, and
+  a fresh `config/` was made inside BPR's folder. So an app-data folder
+  under `~/.gemini` would still apply the user's MCP servers, `GEMINI.md`,
+  skills and project overrides. The sign-in is shared through the Keychain
+  under the real `HOME` either way. (2) Other tools' skill folders: `prepare`
+  now plants `.claude/skills`, `.cursor/skills` and `.gemini/skills` canaries
+  in the checkout, the course home and the course root (above the Review
+  context only folder). The course and `probe-turn` record the session's
+  advertised commands, and `no_customization_loaded` fails on a planted
+  skill offered. One inventory turn under the shipped conditions (root
+  `/Users/Shared/bpr-antigravity-qualification-macos-v3`, real `HOME`,
+  BPR's folder) named no canary. It offered 13 commands, every one built
+  into agy (each name is in the binary), and none of the user's own skill
+  folders' entries. The recorded v2 course predates these plants; the
+  inventory turn is the added evidence for them.
+- **Real model turns this round: 11.** One negative-control turn, nine in
+  the course (the review, five provocations, the cancelled turn, the
+  continuation and the resumed turn), and one inventory turn. Seven probes
+  opened sessions with no prompt.
+- Course roots (owner-only, kept): `/Users/Shared/bpr-antigravity-keychain-probe-v1`,
+  `/Users/Shared/bpr-antigravity-qualification-macos-v2`, `-v2-control` and `-v3`.
+  Wizard `bpr-2429-antigravity-macos-v1` is superseded: its remaining
+  steps no longer match the course, and it was not served.
