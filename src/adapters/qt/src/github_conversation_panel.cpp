@@ -487,6 +487,18 @@ namespace bpr::qt {
 		NoticeRow->hide();
 		column->addWidget(NoticeRow);
 		Stack->addWidget(loaded);
+		// Beside a report, in Review: no file's comments, and why.
+		auto* const beside = new QWidget{ Stack };
+		beside->setObjectName(QStringLiteral("githubConversationBesideReport"));
+		auto* const besideColumn = new QVBoxLayout{ beside };
+		besideColumn->setContentsMargins(12, 12, 12, 12);
+		BesideReportLabel = new QLabel{ tr("A report is in front. A file's comments show here when its tab is."), beside };
+		BesideReportLabel->setObjectName(QStringLiteral("commentsBesideReport"));
+		BesideReportLabel->setWordWrap(true);
+		detail::set_plain_text_label(BesideReportLabel);
+		besideColumn->addWidget(BesideReportLabel);
+		besideColumn->addStretch(1);
+		Stack->addWidget(beside);
 		layout->addWidget(Stack, 1);
 
 		// [[BPR-1781]]. Under the pull request's conversation on Overview, a
@@ -1190,7 +1202,7 @@ namespace bpr::qt {
 		Model->clear();
 		Cards->clear();
 		HasThreads = false;
-		Stack->setCurrentIndex(0);
+		Stack->setCurrentIndex(BesideReport ? 2 : 0);
 		AvailabilityLabel->show();
 	}
 
@@ -1202,8 +1214,18 @@ namespace bpr::qt {
 		// no conversation the "+" and Return began a draft on this hidden
 		// page: no composer opened, and the line offered no "+" while the
 		// draft's mark stayed on it.
-		Stack->setCurrentIndex(Retained.empty() && Cards->cards().empty() ? 0 : 1);
+		Stack->setCurrentIndex(BesideReport ? 2 : Retained.empty() && Cards->cards().empty() ? 0
+																							 : 1);
 		refresh_summary();
+	}
+
+	void github_conversation_panel::set_beside_report(const bool aBeside)
+	{
+		if (BesideReport == aBeside) {
+			return;
+		}
+		BesideReport = aBeside;
+		show_loaded_page();
 	}
 
 	void github_conversation_panel::refresh_summary()
