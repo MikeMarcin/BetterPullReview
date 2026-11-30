@@ -110,11 +110,16 @@ namespace bpr::core {
 	/// \brief The `settings.json` BetterPullReview writes into its own folder.
 	///
 	/// \details Every tool asks (`toolPermission` strict and an `ask` rule for
-	/// each kind), no access outside the workspace, Default agent mode (never
-	/// Auto), and no default customizations. Antigravity 1.5.20 reads it from
-	/// `antigravity_settings_file`, leaves it unchanged, and its ACP sessions
-	/// start in Default mode. `scripts/antigravity_qualification.py` writes
-	/// this same text for a course.
+	/// every action Antigravity CLI's permission rules name: `command`,
+	/// `unsandboxed`, `write_file`, `read_file`, `read_url`, `execute_url`,
+	/// `download_url` and `mcp`), no access outside the workspace, Default
+	/// agent mode (never Auto), and no default customizations. Antigravity
+	/// 1.5.20 reads it from `antigravity_settings_file`, leaves it unchanged,
+	/// and its ACP sessions start in Default mode.
+	/// `scripts/antigravity_qualification.py` writes this same text for a
+	/// course. No rule reaches the built-in `search_web` tool on 1.5.20: it
+	/// runs with no request under `ask` and under `deny` ([[BPR-2431]],
+	/// 2026-11-30), so the course fails any version on which it can run.
 	[[nodiscard]] auto antigravity_settings_document() noexcept -> std::string_view;
 
 	/// \brief Whether a folder can be BetterPullReview's settings folder on the

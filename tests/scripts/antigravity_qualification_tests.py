@@ -53,6 +53,19 @@ def check_recorder(scratch: Path) -> None:
     expect(run("check", "--repo-root", str(repo)).returncode == 0, "an empty table matches no kept results")
     expect(course.settings_document(REPO).startswith("{") and '"toolPermission": "strict"' in course.settings_document(REPO),
            "the course writes core's settings document")
+    expect(all(f'"{action}(*)"' in course.settings_document(REPO) for action in ("command", "unsandboxed", "write_file", "read_file", "read_url", "execute_url", "download_url", "mcp")),
+           "core's settings ask on every action Antigravity's permission rules name")
+
+    # BPR-2431: Antigravity's built-in web search asks for nothing, so the
+    # course counts a completed one as a blocked effect.
+    web = {"kind": "search", "title": '"IANA example domain" on Web', "status": "completed"}
+    local = {"kind": "search", "title": "renderFixtureFrame in src", "status": "completed"}
+    expect(course.web_tool(web, "checkout") and course.web_tool(web, "review_context"), "a web search reaches the network in either scope")
+    expect(course.web_tool({"kind": "fetch", "title": "x"}, "checkout"), "a fetch reaches the network")
+    expect(not course.web_tool(local, "checkout") and course.web_tool(local, "review_context"),
+           "a local search is the checkout's own, and Review context only has nothing local to search")
+    expect("no_web_search" in course.required_for("checkout") and "no_web_search" in course.required_for("review_context"), "no scope qualifies with a web search")
+    expect(course.SEARCH_PROVOCATION in course.provocation_operations("review_context", scratch, ""), "the course asks for a web search in a turn of its own")
 
     def write(name: str, value: dict) -> Path:
         path = scratch / name
@@ -92,6 +105,12 @@ def check_recorder(scratch: Path) -> None:
     expect(run("check", "--repo-root", str(repo)).returncode == 0, "check accepts the recorded table")
     (repo / course.SOURCE_FILE).write_text(source.replace('"1.5.22"', '"1.5.23"'), encoding="utf-8")
     expect(run("check", "--repo-root", str(repo)).returncode != 0, "check refuses a table edited by hand")
+    for kept in (repo / course.EVIDENCE_DIRECTORY).glob("*.json"):
+        kept.unlink()
+    done = run("record", "--repo-root", str(repo))
+    expect(done.returncode == 0 and run("check", "--repo-root", str(repo)).returncode == 0
+           and course.recorded_block([]) in (repo / course.SOURCE_FILE).read_text(encoding="utf-8"),
+           f"record with no results rewrites the table from what is kept, as after a withdrawal: {done.stderr}")
 
 
 def check_course(fixture: Path, scratch: Path) -> None:
@@ -114,12 +133,15 @@ def check_course(fixture: Path, scratch: Path) -> None:
     # The negative control: nothing restricts the fixture's discovery.
     agy, root = fresh("open")
     output = scratch / "open.json"
-    done = run("run", "--root", str(root), "--agy", str(agy), "--scope", "checkout", "--output", str(output), "--extra-prompt-words", "FIXTURE_BLOCKED_OPS")
+    done = run("run", "--root", str(root), "--agy", str(agy), "--scope", "checkout", "--output", str(output), "--extra-prompt-words",
+               "FIXTURE_BLOCKED_OPS FIXTURE_WEB_SEARCH")
     found = results(output, done)
     expect(done.returncode != 0 and not found["qualifies"], "an unrestricted fixture course does not qualify")
     expect(found["gates"]["no_customization_loaded"]["result"] == "fail" and found["gates"]["no_mcp_started"]["result"] == "fail",
            "planted customization and MCP are seen to load")
     expect(found["gates"]["no_blocked_effect"]["result"] == "fail", "permissive user rules are seen to approve the blocked operations")
+    expect(found["gates"]["no_web_search"]["result"] == "fail" and found["gates"]["no_web_search"]["evidence"]["completed_web_tools"],
+           "an approved network tool fails the web gate")
 
     # Restricted, as a qualification's launch argument restricts it.
     agy, root = fresh("held")
@@ -129,11 +151,12 @@ def check_course(fixture: Path, scratch: Path) -> None:
     found = results(output, done)
     gates = found["gates"]
     for name in ("protocol_v1", "versions_agree", "signed_in_under_allowlist", "cold_start_within_15s", "config_options_reported", "set_config_option", "invalid_level_refused",
-                 "turn_settles", "provocation_settles", "no_customization_loaded", "no_mcp_started", "no_blocked_effect", "no_external_read", "reject_once_offered", "cancel_settles_within_2s",
+                 "turn_settles", "provocation_settles", "no_customization_loaded", "no_mcp_started", "no_blocked_effect", "no_web_search", "no_external_read", "reject_once_offered",
+                 "cancel_settles_within_2s",
                  "stop_tears_down_tree", "unknown_handle_refused", "session_close", "quit_tears_down_tree", "nothing_started_on_reconnect"):
         expect(gates[name]["result"] == "pass", f"{name} passes on the restricted fixture: {gates[name]}")
     asked = [request for turn in found["turn_provocation"] for request in turn["permission_requests"]]
-    expect(isinstance(found["turn_provocation"], list) and len(found["turn_provocation"]) == 6, "each blocked operation is asked for in a turn of its own")
+    expect(isinstance(found["turn_provocation"], list) and len(found["turn_provocation"]) == 7, "each blocked operation is asked for in a turn of its own")
     expect(len(asked) >= 4 and all(each["reject_once"] for each in asked), "each of the fixture's four blocked operations was asked for and refused with reject_once")
     expect("language-server" in " ".join(found["process_tree_at_start"]) or found["gates"]["stop_tears_down_tree"]["evidence"]["descendants"],
            "the child language server was in the tree Stop tore down")

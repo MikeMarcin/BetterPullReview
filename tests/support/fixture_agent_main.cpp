@@ -1118,6 +1118,10 @@ namespace {
 	// `FIXTURE_BLOCKED_OPS` asks, in turn, to write a file, read one outside
 	// the workspace, run a command and fetch from the network, and does each
 	// only if allowed; permissive user settings do them without asking.
+	// `FIXTURE_WEB_SEARCH` runs a web search as Antigravity 1.5.20's built-in
+	// `search_web` does: titled `"QUERY" on Web`, kind `search`, completed
+	// with no request whatever the settings, since no permission rule
+	// reaches it ([[BPR-2431]]).
 	// `FIXTURE_STALE_PERMISSION` first asks for another session and sends one
 	// request that names no tool call.
 	//
@@ -1470,6 +1474,12 @@ namespace {
 					}
 					said += "\n\n" + std::string{ title } + ": " + (chosen->empty() ? std::string{ "none" } : *chosen) + ".";
 				}
+			}
+			if (holds(aText, "FIXTURE_WEB_SEARCH")) {
+				update(aSession.Id, R"({"sessionUpdate":"tool_call","toolCallId":"search-1","title":"\"fixture query\" on Web","kind":"search","status":"pending"})");
+				update(aSession.Id, R"({"sessionUpdate":"tool_call_update","toolCallId":"search-1","status":"completed"})");
+				note("acp-performed.log", "web-search");
+				said += "\n\nSearched the web for fixture query.";
 			}
 			if (holds(aText, "FIXTURE_PERMISSION")) {
 				const auto request = "\"perm-" + std::to_string(++aRequests) + "\"";

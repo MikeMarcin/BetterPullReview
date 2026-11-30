@@ -304,17 +304,13 @@ namespace {
 		using refusal          = core::antigravity_scope_refusal;
 		constexpr auto mac     = core::agent_host_platform::macos_arm64;
 		const auto     nothing = std::vector<core::antigravity_qualification>{ };
-		// BPR-2429, 2026-11-29: macOS arm64 qualified Review context only on
-		// 1.5.20 under BetterPullReview's own settings folder; the checkout,
-		// and every other platform, are not qualified.
+		// BPR-2431, 2026-11-30: the macOS arm64 Review context only record of
+		// BPR-2429 was withdrawn. On 1.5.20 Antigravity's built-in web search
+		// runs with no permission request under every rule BetterPullReview
+		// can write, so no platform, scope or version is qualified.
 		const auto shipped = core::shipped_antigravity_qualifications();
-		expect(shipped.size() == 1U && shipped.front().Platform == mac && shipped.front().Scope == agent_review_scope::review_context
-				   && shipped.front().Versions == std::vector<std::string>{ "1.5.20" } && shipped.front().OwnSettingsFolder
-				   && shipped.front().LaunchArguments == std::vector<std::string>{ "--include-default-customizations=false", "--sandbox" },
-			   "the shipped table: Review context only on macOS arm64, 1.5.20, in BetterPullReview's own folder");
-		const auto shippedMac = core::decide_antigravity_scope({ .Platform = mac, .Qualified = shipped });
-		expect(shippedMac.Refusal == refusal::none && shippedMac.Record && shippedMac.Record->Scope == agent_review_scope::review_context,
-			   "on macOS arm64 a review runs in Review context only, never the checkout");
+		expect(shipped.empty(), "the shipped table is empty: nothing is qualified anywhere");
+		expect(core::decide_antigravity_scope({ .Platform = mac, .Qualified = shipped }).Refusal == refusal::not_qualified, "on macOS arm64 nothing is sent either");
 		for (const auto other : { core::agent_host_platform::macos_x86_64, core::agent_host_platform::linux_x86_64, core::agent_host_platform::linux_arm64,
 								  core::agent_host_platform::windows_x86_64, core::agent_host_platform::windows_arm64, core::agent_host_platform::other }) {
 			expect(core::decide_antigravity_scope({ .Platform = other, .Qualified = shipped }).Refusal == refusal::not_qualified,
@@ -389,7 +385,8 @@ namespace {
 		const auto document = core::antigravity_settings_document();
 		expect(document.contains("\"toolPermission\": \"strict\"") && document.contains("\"allowNonWorkspaceAccess\": false") && document.contains("\"agentMode\": \"\"")
 				   && document.contains("\"includeDefaultCustomizations\": false") && document.contains("\"command(*)\"") && document.contains("\"write_file(*)\"")
-				   && document.contains("\"read_file(*)\"") && document.contains("\"read_url(*)\"") && document.contains("\"mcp(*)\""),
+				   && document.contains("\"read_file(*)\"") && document.contains("\"read_url(*)\"") && document.contains("\"mcp(*)\"") && document.contains("\"unsandboxed(*)\"")
+				   && document.contains("\"execute_url(*)\"") && document.contains("\"download_url(*)\""),
 			   "the settings BetterPullReview writes: every tool asks, nothing outside the workspace, Default mode, no default customizations");
 		expect(core::antigravity_settings_file == "antigravity-cli/settings.json" && core::antigravity_settings_folder_name == "antigravity-v1", "where the settings go");
 

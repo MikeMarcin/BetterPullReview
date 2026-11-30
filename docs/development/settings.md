@@ -237,7 +237,8 @@ release ships:
   settings before it asks BetterPullReview, so a review runs with a settings
   folder of BetterPullReview's own: `antigravity-v1` in the profile folder,
   named to `agy acp` as `--gemini-dir`. Before every start BetterPullReview
-  writes its `antigravity-cli/settings.json` there: every tool asks first,
+  writes its `antigravity-cli/settings.json` there: every tool asks first
+  (commands, files, web pages, the browser, downloads and MCP tools),
   nothing outside the review's folder, Default mode, and no default
   customizations. Your own `~/.gemini` settings, rules, MCP servers and trust
   decisions are not read for a review and are never changed. `--gemini-dir`
@@ -250,11 +251,12 @@ release ships:
   **Review context only** (an empty folder; the agent answers from the
   description, the changed files' diffs, the review threads and the lines you
   select, and cannot open files or run anything). The Agent tab names the
-  scope before your first message. **In this release, Antigravity CLI 1.5.20
-  on a Mac with Apple silicon is qualified for Review context only.** No
-  version is qualified for a checkout, and none on Linux, Windows or an Intel
-  Mac. Where nothing is qualified, Antigravity CLI is still found, offered and
-  listed. **Check** runs `agy --version` and then says that version hasn't
+  scope before your first message. **In this release no version of
+  Antigravity CLI is qualified on any computer.** Antigravity CLI 1.5.20 has
+  a built-in web search that runs without asking, and no setting
+  BetterPullReview can write makes it ask or blocks it, so BetterPullReview
+  does not send it a review. Where nothing is qualified, Antigravity CLI is
+  still found, offered and listed. **Check** runs `agy --version` and then says that version hasn't
   been qualified for review on this computer. The Agent tab says it isn't
   qualified, and a question sent to it is refused before anything of the
   review is sent.

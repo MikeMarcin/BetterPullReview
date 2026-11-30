@@ -438,8 +438,9 @@ namespace bpr::adapters::agent {
 		// build: the review host and the setup Check put each launch under
 		// one (`apply_antigravity_qualification`), and a shipped build's table
 		// (`core::shipped_antigravity_qualifications`) holds only what a
-		// recorded course passed (BPR-2429: macOS arm64, Review context only).
-		// A tests-on build's records name only its fixture's version.
+		// recorded course passed (empty since BPR-2431 withdrew the macOS
+		// record: 1.5.20's web search runs unasked). A tests-on build's
+		// records name only its fixture's version.
 		if (aGiven.Protocol == core::agent_protocol::antigravity_acp && (!aGiven.Qualification || !core::valid_antigravity_qualification(*aGiven.Qualification))) {
 			auto refused          = application::agent_run_result{ .Session = aGiven.Session, .Outcome = application::agent_run_outcome::failed_to_start, .Run = aGiven.Run };
 			refused.RefusalReason = "Antigravity CLI is not qualified for review on this computer, so it was not started and nothing was sent.";

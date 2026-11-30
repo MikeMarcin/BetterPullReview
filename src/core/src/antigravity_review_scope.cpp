@@ -110,7 +110,7 @@ namespace bpr::core {
   "allowNonWorkspaceAccess": false,
   "includeDefaultCustomizations": false,
   "permissions": {
-    "ask": ["command(*)", "write_file(*)", "read_file(*)", "read_url(*)", "mcp(*)"]
+    "ask": ["command(*)", "unsandboxed(*)", "write_file(*)", "read_file(*)", "read_url(*)", "execute_url(*)", "download_url(*)", "mcp(*)"]
   }
 }
 )json";
@@ -178,18 +178,15 @@ namespace bpr::core {
 		// BPR-2429. Each platform, scope and exact version a qualification
 		// course passed, as `scripts/antigravity_qualification.py record`
 		// writes it from the kept results in
-		// `docs/verification/antigravity-qualifications/`. On 2026-11-29 macOS
-		// arm64 qualified Review context only on 1.5.20, in BetterPullReview's
-		// own settings folder; the checkout did not (its workspace MCP server
-		// starts), and no other platform has run a course.
+		// `docs/verification/antigravity-qualifications/`. Empty: the macOS
+		// arm64 Review context only record of 2026-11-29 (1.5.20) was
+		// withdrawn on 2026-11-30, because on 1.5.20 the built-in
+		// `search_web` tool runs with no permission request under every
+		// rule BetterPullReview can write (BPR-2431); the checkout never
+		// qualified (its workspace MCP server starts).
 		// clang-format off
 		// BEGIN RECORDED QUALIFICATIONS (scripts/antigravity_qualification.py record; do not edit by hand)
 		static const auto recorded = std::vector<antigravity_qualification>{
-			{ .Platform        = agent_host_platform::macos_arm64,
-			  .Scope           = agent_review_scope::review_context,
-			  .Versions        = { "1.5.20" },
-			  .LaunchArguments = { "--include-default-customizations=false", "--sandbox" },
-			  .OwnSettingsFolder = true },
 		};
 		// END RECORDED QUALIFICATIONS
 		// clang-format on

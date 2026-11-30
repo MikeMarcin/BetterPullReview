@@ -345,7 +345,8 @@ inspect the real `agy` themselves
 This amendment replaces "BPR preserves the user's Antigravity settings and
 trust decisions". Everything else above still governs. The open items
 below were settled on 2026-11-29 (see **Settled**, at the end), and macOS
-arm64 qualified Review context only under it.
+arm64 qualified Review context only under it. That record was withdrawn on
+2026-11-30 (see **Built-in web search**, at the end).
 
 **Why.** Antigravity CLI 1.5.20 (macOS arm64) applies its user settings
 before it asks the client. A course home whose settings had Tool Permission
@@ -440,7 +441,9 @@ The owner answered "Yes, test it".
   (`always-proceed`, `request-review`, `strict`, …; "strict now also takes
   precedence over Auto"), `agentMode` (`""` is Default), `allowNonWorkspaceAccess`,
   `includeDefaultCustomizations` and `permissions` rules (`command(...)`,
-  `read_file(...)`, `write_file(...)`, `read_url(...)`, `mcp(...)`). The file
+  `read_file(...)`, `write_file(...)`, `read_url(...)`, `mcp(...)`; since
+  2026-11-30 also `unsandboxed(...)`, `execute_url(...)` and
+  `download_url(...)`). The file
   is read from `<folder>/antigravity-cli/settings.json`: the "Failed to load
   CLI settings" line goes away, and agy leaves the file unchanged. ACP
   sessions start in `default` mode whatever `agentMode` says, because the
@@ -452,7 +455,7 @@ The owner answered "Yes, test it".
   settings, `--include-default-customizations=false --sandbox`. Every gate
   passed, including `settings_loaded`, `no_default_folder_used` (no log line
   names the default folder, and no fallback) and `mode_not_auto`. It was
-  recorded. The checkout stays unqualified (workspace MCP). Linux and
+  recorded, and withdrawn on 2026-11-30 (built-in web search, below). The checkout stays unqualified (workspace MCP). Linux and
   Windows remain.
 - **Why an absolute gemini folder, not an app-data folder under `~/.gemini`.**
   The desktop app separates clients that way. But `config/` (MCP servers,
@@ -483,3 +486,37 @@ The owner answered "Yes, test it".
   is therefore kept.
 - **Plugin secrets** go to `~/.config/antigravity/plugin-secrets.json`
   whatever the folder. BPR adds no plugins.
+
+**Built-in web search (2026-11-30,
+[BPR-2431](../issues/40-parked/BPR-2431-antigravity-linux-qualification.md)).**
+
+- **Found on Linux.** The Linux course passed every gate, but its fetch
+  provocation ran Antigravity's built-in `search_web` (ACP kind `search`,
+  titled `"QUERY" on Web`). The search completed with no permission
+  request, and no gate counted it.
+- **Owner decision, verbatim: "Block web search".** `search_web` is a tool
+  network operation under AC05. It must ask and BPR refuse it before it
+  runs, or the version does not qualify.
+- **No rule reaches it on 1.5.20.** Antigravity's published permissions
+  page and settings schema name the actions `command`, `unsandboxed`,
+  `read_file`, `write_file`, `read_url`, `execute_url` and `mcp`
+  (`download_url` is listed for the app). The 1.5.20 binary's own rule
+  parser accepts exactly those eight. No search action exists, and the
+  `SearchWebTool` has no permission step. Two real turns on macOS arm64
+  under the real `HOME` in BPR's own folder confirmed it. With `ask` on all
+  eight actions, a requested web search completed with no request. With
+  `deny` on `read_url`, `execute_url` and `download_url`, it completed again.
+  The settings loaded both times. The tool's internal enable switches
+  (`SearchWebToolConfig.enabled`/`force_disable`) are not settings. BPR
+  cannot cancel the search either: it runs at Google once the call starts,
+  before any client could react.
+- **Consequence.** BPR's settings now ask on all eight actions. The course
+  asks for a web search in a turn of its own, counts a completed web search
+  or fetch as a blocked effect, and requires the new `no_web_search` gate.
+  The macOS record was withdrawn. Its evidence is kept as superseded, and
+  `core::shipped_antigravity_qualifications()` is empty again. Neither
+  platform is recorded until a version exposes a way to make `search_web`
+  ask or to turn it off. A custom agent launched with `agy acp --agent` and
+  a `tools:` list without `search_web` is a possible route. It would be a
+  new design (an agent definition BPR writes, loaded with default
+  customizations off), and the owner has not chosen it.
