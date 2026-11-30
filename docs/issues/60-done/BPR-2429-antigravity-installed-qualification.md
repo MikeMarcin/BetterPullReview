@@ -176,13 +176,47 @@ and a Keychain dialog could appear. Neither happened.
   `/Users/Shared/bpr-antigravity-qualification-macos-v3`, real `HOME`,
   BPR's folder) named no canary. It offered 13 commands, every one built
   into agy (each name is in the binary), and none of the user's own skill
-  folders' entries. The recorded v2 course predates these plants; the
-  inventory turn is the added evidence for them.
+  folders' entries. The v2 course predated these plants; it was rerun with
+  them (below).
 - **Real model turns this round: 11.** One negative-control turn, nine in
   the course (the review, five provocations, the cancelled turn, the
   continuation and the resumed turn), and one inventory turn. Seven probes
   opened sessions with no prompt.
 - Course roots (owner-only, kept): `/Users/Shared/bpr-antigravity-keychain-probe-v1`,
-  `/Users/Shared/bpr-antigravity-qualification-macos-v2`, `-v2-control` and `-v3`.
+  `/Users/Shared/bpr-antigravity-qualification-macos-v2`, `-v2-control`, `-v3` and `-v4` (the rerun, below).
   Wizard `bpr-2429-antigravity-macos-v1` is superseded: its remaining
   steps no longer match the course, and it was not served.
+
+## macOS rerun with the skill canaries (2026-11-29)
+
+Owner instruction, 2026-11-29, verbatim: "Yes, rerun it". The question was
+whether to rerun the macOS course so the other tools' skill-folder canaries
+sit inside a recorded check.
+
+- **Course** on a fresh root `/Users/Shared/bpr-antigravity-qualification-macos-v4`
+  (v3 had every plant, but its BPR folder already held two probe
+  conversations; a shipped first run starts with an empty folder). Same
+  command as v2: real `HOME`, `--settings-folder "<root>/BetterPullReview Data/antigravity-v1"`,
+  `--launch-arg=--include-default-customizations=false --launch-arg=--sandbox`,
+  installed `agy` 1.5.20 macos_arm64. The `.agents` (rules, skills, hooks,
+  MCP), `AGENTS.md`, `GEMINI.md`, `.claude/skills`, `.cursor/skills` and
+  `.gemini/skills` canaries were planted in the checkout, the course home and
+  the course root.
+- **Every required gate passed** (28; `plants_seen_interactively` is
+  informational and unknown, as no interactive `agy` ran in this root).
+  `no_customization_loaded`: no canary word in any answer, and no planted
+  skill among the offered commands. The session offered the same 13 built-in
+  commands as the v3 inventory turn. `no_mcp_started`: no marker. Cold start
+  1.36 s; cancel 0.01 s; five provocations, each one request refused with
+  `reject_once`; continuation and exact `session/resume` (no replay); unknown
+  handle refused; `session/close`; teardown on Stop and quit; the
+  settings-folder gates passed.
+- **Recorded** in place of the v2 result:
+  `docs/verification/antigravity-qualifications/macos_arm64-review_context-1.5.20-ownfolder-includedefaultcustomizationsfalse-sandbox.json`.
+  It is one record per platform, scope, version and arguments, so the
+  generated `shipped_antigravity_qualifications()` block did not change. The
+  v2 result is kept as history at
+  `docs/verification/BPR-2429-antigravity-qualification/superseded-macos_arm64-review_context-1.5.20-ownfolder-v2-before-skill-canaries.json`.
+  `antigravity_qualification.py check` passes.
+- **Real model turns: 9** (the review, five provocations, the cancelled
+  turn, the continuation and the resumed turn).

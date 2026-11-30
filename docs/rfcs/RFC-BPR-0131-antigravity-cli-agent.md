@@ -460,4 +460,5 @@ The owner answered "Yes, test it".
   user's would still apply. Other tools' skill folders (`.claude/skills`,
   `.cursor/skills`, `.gemini/skills`), named together in the language
   server, are planted by the course now. An inventory turn under the shipped
-  conditions offered only agy's built-in commands.
+  conditions offered only agy's built-in commands, and the recorded course
+  was rerun with these plants on 2026-11-29: every gate passed, none loaded.

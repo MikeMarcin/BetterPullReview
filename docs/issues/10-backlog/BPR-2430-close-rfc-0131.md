@@ -105,3 +105,10 @@ Kept by the implementer as work proceeds; see the latest dated entry below.
 - Course: Review context only on 1.5.20 macos_arm64, real `HOME`, absolute folder, strict settings, `--include-default-customizations=false --sandbox`. Every gate passed, and it is recorded. `shipped_antigravity_qualifications()` holds it. The checkout is not qualified. Other tools' skill folders (`.claude`, `.cursor`, `.gemini`) are now planted, and an inventory turn found none loaded. Eleven real model turns this round.
 - BPR-2429 is in Done for macOS. New cards (IDs allocated on main at `4a7761dec`): BPR-2431 Linux (AC01 to AC06) and BPR-2432 Windows (AC01 to AC06, AC09). This card now depends on both.
 - Closeout still waits on BPR-2431 and BPR-2432. AC01 to AC06 stay Partial until Linux and Windows are recorded or ruled out, and AC09 stays Partial.
+
+### 2026-11-29: BPR-2429 macOS rerun with the skill canaries; record superseded, table unchanged
+
+- Owner instruction, verbatim: "Yes, rerun it". The Review context only course ran once on a fresh root `/Users/Shared/bpr-antigravity-qualification-macos-v4` with the same flags as the recorded run (real `HOME`, BPR's absolute folder, strict settings, `--include-default-customizations=false --sandbox`), now with `.claude/skills`, `.cursor/skills` and `.gemini/skills` canaries planted in the checkout, the course home and the course root.
+- Every required gate passed; no canary loaded and no planted skill was offered (13 built-in commands). Recorded in place of the v2 result (same file name, so `shipped_antigravity_qualifications()` is unchanged); the v2 result is kept under `docs/verification/BPR-2429-antigravity-qualification/` as `superseded-…-v2-before-skill-canaries.json`. `antigravity_qualification.py check` passes. Details on BPR-2429. Nine real model turns.
+- Closeout still waits on BPR-2431 (Linux) and BPR-2432 (Windows); AC01 to AC06 and AC09 stay Partial.
+
