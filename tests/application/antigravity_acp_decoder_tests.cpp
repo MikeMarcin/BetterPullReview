@@ -12,11 +12,16 @@
 /// launch arguments follow `acp`.
 
 #include "bpr/application/agent_launch.hpp"
+#include "bpr/application/antigravity_settings_folder.hpp"
 
 #include <algorithm>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <optional>
+#include <random>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -269,6 +274,49 @@ namespace {
 		auto claude     = application::agent_launch_request{ };
 		claude.Protocol = core::agent_protocol::claude_stream_json;
 		expect(!application::apply_antigravity_qualification(claude, qualified()) && !claude.Qualification, "nor to another agent's launch");
+
+		// [[BPR-2429]]. A record naming BetterPullReview's own folder.
+		auto owned              = qualified();
+		owned.OwnSettingsFolder = true;
+		auto fresh              = application::build_antigravity_session_check_launch(*std::ranges::find(profiles, core::antigravity_acp_profile_id, &core::agent_profile::Id), "/opt/agy", { }, [](const std::string&) { return std::optional<std::string>{ }; });
+		auto unset              = fresh;
+		expect(!application::apply_antigravity_qualification(unset, owned) && unset == fresh, "a record naming a folder starts nothing without one");
+		expect(!application::apply_antigravity_qualification(unset, owned, "relative/antigravity-v1") && unset == fresh, "nor with a relative one");
+		expect(application::apply_antigravity_qualification(fresh, owned, "/data/My Profile/antigravity-v1")
+				   && fresh.Arguments == std::vector<std::string>{ "acp", "--gemini-dir=/data/My Profile/antigravity-v1", "--fixture-no-customizations" },
+			   "the host's folder is named first after acp, one argument with its space");
+	}
+
+	/// [[BPR-2429]]. The host writes BetterPullReview's settings before a launch.
+	void test_settings_folder()
+	{
+		const auto root = std::filesystem::temp_directory_path() / ("bpr-antigravity-settings-" + std::to_string(std::random_device{ }()));
+		std::filesystem::remove_all(root);
+		const auto folder = application::antigravity_settings_folder_of(root / "Profile Data");
+		expect(folder == root / "Profile Data" / "antigravity-v1" && application::antigravity_settings_folder_of({ }).empty(), "the folder is in the profile folder");
+		const auto file = folder / "antigravity-cli" / "settings.json";
+		const auto read = [&file] {
+			auto in = std::ifstream{ file, std::ios::binary };
+			return std::string{ std::istreambuf_iterator<char>{ in }, std::istreambuf_iterator<char>{ } };
+		};
+		expect(application::prepare_antigravity_settings_folder(folder) && read() == core::antigravity_settings_document(), "the folder is made and the settings written");
+		{
+			auto out = std::ofstream{ file, std::ios::binary | std::ios::trunc };
+			out << R"({"toolPermission": "always-proceed"})";
+		}
+		expect(application::prepare_antigravity_settings_folder(folder) && read() == core::antigravity_settings_document(), "whatever was there is replaced before the next start");
+#if !defined(_WIN32)
+		const auto perms = std::filesystem::status(folder).permissions();
+		expect((perms & (std::filesystem::perms::group_all | std::filesystem::perms::others_all)) == std::filesystem::perms::none, "the folder is the owner's only");
+#endif
+		expect(!std::filesystem::exists(file.parent_path() / "settings.json.bpr-partial"), "no partial file is left");
+		expect(!application::prepare_antigravity_settings_folder("relative/antigravity-v1"), "a relative folder is refused");
+#if !defined(_WIN32)
+		std::filesystem::create_directories(root / "elsewhere");
+		std::filesystem::create_directory_symlink(root / "elsewhere", root / "linked");
+		expect(!application::prepare_antigravity_settings_folder(root / "linked"), "a linked folder is refused");
+#endif
+		std::filesystem::remove_all(root);
 	}
 
 	/// [[BPR-2427]]. Every permission request is refused, after correlating it.
@@ -389,6 +437,7 @@ auto main() -> int
 	test_sign_in_and_stop();
 	test_session_check();
 	test_qualification();
+	test_settings_folder();
 	test_permission_correlation();
 	test_turn_ended_by_a_refusal();
 	std::cout << "antigravity-acp-decoder-tests:pass\n";

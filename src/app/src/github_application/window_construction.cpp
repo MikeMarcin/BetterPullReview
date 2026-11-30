@@ -1014,7 +1014,7 @@ namespace bpr::app {
 			// [[BPR-2377]]. A deleted session's own workspace is removed the
 			// way the expiry sweep removes one.
 			AgentHost->set_retained_workspace_files(RetainedWorkspaceFiles.get());
-			AgentHost->set_antigravity_qualifications(antigravity_qualified(), application::current_agent_host_platform());
+			AgentHost->set_antigravity_qualifications(antigravity_qualified(), application::current_agent_host_platform(), antigravity_settings_folder());
 			// [[BPR-2007]], RFC-BPR-0104. Scratch folders sit beside the
 			// profile's data. Claude cannot match a rule to a quoted path, so a
 			// root whose path has a space (macOS's "Application Support") moves
@@ -1554,6 +1554,7 @@ namespace bpr::app {
 	#endif
 			// RFC-BPR-0131 ([[BPR-2427]]).
 			dependencies.AntigravityQualifications = antigravity_qualified();
+			dependencies.AntigravitySettingsFolder = antigravity_settings_folder();
 			AgentSetup                             = std::make_unique<application::agent_setup_host>(std::move(dependencies));
 		}
 		AgentSetup->load();

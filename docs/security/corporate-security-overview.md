@@ -114,9 +114,15 @@ web engine or Node runtime.
   the servers in the agent's own configuration load; a pull request's
   checkout's servers never load.
 - **Antigravity CLI** signs in as itself, outside the app; no API key,
-  credential file or sign-in exchange passes through BetterPullReview. Its
-  own sessions, history, logs and sign-in stay under its own folders, and
-  Clear local data leaves them. The app starts `agy acp` only for a version
+  credential file or sign-in exchange passes through BetterPullReview. On
+  macOS that sign-in is Antigravity's own Keychain entry, shared with the
+  user's Antigravity CLI; the app never reads it. A review runs with a
+  settings folder of the app's own, in the profile folder, whose
+  `settings.json` the app writes before every start: every tool asks, no
+  access outside the review folder, no default customizations. The user's
+  own Antigravity settings, sessions, history, logs and sign-in are not used
+  for a review and stay; Clear local data's Agent sessions removes the app's
+  folder. The app starts `agy acp` only for a version
   a recorded qualification covers on that platform, with that
   qualification's launch restrictions, in its scope (a read-only checkout,
   or Review context only: an empty folder with the review material sent as
@@ -124,9 +130,10 @@ web engine or Node runtime.
   names no MCP server; MCP must be Off. The app refuses every permission
   request the agent makes, with the agent's own "reject once" choice, and no
   scratch folder, build, local draft check or writing assistance applies.
-  **This release qualifies no version on any platform**: Antigravity CLI is
-  found and listed, but the app starts no `agy acp` and sends it no review
-  content.
+  **This release qualifies Antigravity CLI 1.5.20 on macOS (Apple silicon)
+  for Review context only**, and nothing for a checkout or on any other
+  platform. Where nothing is qualified, Antigravity CLI is found and listed,
+  but the app starts no `agy acp` and sends it no review content.
 
 See the [AI boundary](../architecture/ai-agent-boundary.md).
 

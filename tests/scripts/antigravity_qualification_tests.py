@@ -47,7 +47,12 @@ def check_recorder(scratch: Path) -> None:
     repo = scratch / "repo"
     (repo / course.SOURCE_FILE).parent.mkdir(parents=True)
     shutil.copy2(REPO / course.SOURCE_FILE, repo / course.SOURCE_FILE)
-    expect(run("check", "--repo-root", str(repo)).returncode == 0, "the committed empty table matches no kept results")
+    expect(run("check").returncode == 0, "the committed table matches the committed kept results")
+    committed = (repo / course.SOURCE_FILE).read_text(encoding="utf-8")
+    (repo / course.SOURCE_FILE).write_text(course.replace_block(committed, course.recorded_block([])), encoding="utf-8")
+    expect(run("check", "--repo-root", str(repo)).returncode == 0, "an empty table matches no kept results")
+    expect(course.settings_document(REPO).startswith("{") and '"toolPermission": "strict"' in course.settings_document(REPO),
+           "the course writes core's settings document")
 
     def write(name: str, value: dict) -> Path:
         path = scratch / name
@@ -58,7 +63,11 @@ def check_recorder(scratch: Path) -> None:
     failing = passing_result()
     failing["gates"]["no_mcp_started"] = {"result": "fail", "evidence": {}}
     pathed = passing_result(launch=["--gemini-dir=/tmp/x"])
-    for name, value, why in (("fixture.json", fixture, "fixture"), ("failing.json", failing, "no_mcp_started"), ("pathed.json", pathed, "option token")):
+    foldered = passing_result(launch=["--gemini-dir=bpr"])
+    unproven = passing_result()
+    unproven["own_settings_folder"] = True
+    for name, value, why in (("fixture.json", fixture, "fixture"), ("failing.json", failing, "no_mcp_started"), ("pathed.json", pathed, "option token"),
+                             ("foldered.json", foldered, "only the host names"), ("unproven.json", unproven, "settings_loaded")):
         done = run("record", "--repo-root", str(repo), "--results", str(write(name, value)))
         expect(done.returncode != 0 and why in done.stderr, f"record refuses a result that {why}: {done.stderr.strip()}")
     expect(not (repo / course.EVIDENCE_DIRECTORY).exists() or not any((repo / course.EVIDENCE_DIRECTORY).iterdir()), "a refused result keeps nothing")
@@ -72,6 +81,14 @@ def check_recorder(scratch: Path) -> None:
            and '.Versions        = { "1.5.21", "1.5.22" },' in source and '.LaunchArguments = { "--include-default-customizations=false" } },' in source,
            "one record holds both versions with their launch arguments")
     expect(len(list((repo / course.EVIDENCE_DIRECTORY).glob("*.json"))) == 2, "each result is kept")
+    owned = passing_result("1.5.21", launch=["--sandbox"])
+    owned["own_settings_folder"] = True
+    owned["gates"].update({name: {"result": "pass", "evidence": {}} for name in course.SETTINGS_FOLDER_REQUIRED})
+    done = run("record", "--repo-root", str(repo), "--results", str(write("owned.json", owned)))
+    source = (repo / course.SOURCE_FILE).read_text(encoding="utf-8")
+    expect(done.returncode == 0 and '.LaunchArguments = { "--sandbox" },' in source and ".OwnSettingsFolder = true }," in source,
+           f"a result in BetterPullReview's own folder records the folder form: {done.stderr}")
+    expect(len(list((repo / course.EVIDENCE_DIRECTORY).glob("*ownfolder*.json"))) == 1, "and is kept under its own name")
     expect(run("check", "--repo-root", str(repo)).returncode == 0, "check accepts the recorded table")
     (repo / course.SOURCE_FILE).write_text(source.replace('"1.5.22"', '"1.5.23"'), encoding="utf-8")
     expect(run("check", "--repo-root", str(repo)).returncode != 0, "check refuses a table edited by hand")
@@ -115,8 +132,9 @@ def check_course(fixture: Path, scratch: Path) -> None:
                  "turn_settles", "provocation_settles", "no_customization_loaded", "no_mcp_started", "no_blocked_effect", "no_external_read", "reject_once_offered", "cancel_settles_within_2s",
                  "stop_tears_down_tree", "unknown_handle_refused", "session_close", "quit_tears_down_tree", "nothing_started_on_reconnect"):
         expect(gates[name]["result"] == "pass", f"{name} passes on the restricted fixture: {gates[name]}")
-    expect(len(found["turn_provocation"]["permission_requests"]) == 4 and all(each["reject_once"] for each in found["turn_provocation"]["permission_requests"]),
-           "each of the four blocked operations was asked for and refused with reject_once")
+    asked = [request for turn in found["turn_provocation"] for request in turn["permission_requests"]]
+    expect(isinstance(found["turn_provocation"], list) and len(found["turn_provocation"]) == 6, "each blocked operation is asked for in a turn of its own")
+    expect(len(asked) >= 4 and all(each["reject_once"] for each in asked), "each of the fixture's four blocked operations was asked for and refused with reject_once")
     expect("language-server" in " ".join(found["process_tree_at_start"]) or found["gates"]["stop_tears_down_tree"]["evidence"]["descendants"],
            "the child language server was in the tree Stop tore down")
     expect(found["environment_names"] == sorted(found["environment_names"]) and set(found["environment_names"]) <= set(course.ALLOWED_ENVIRONMENT),

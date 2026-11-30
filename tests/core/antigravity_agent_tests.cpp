@@ -299,9 +299,22 @@ namespace {
 		using refusal          = core::antigravity_scope_refusal;
 		constexpr auto mac     = core::agent_host_platform::macos_arm64;
 		const auto     nothing = std::vector<core::antigravity_qualification>{ };
-		expect(core::shipped_antigravity_qualifications().empty(), "a shipped build qualifies nothing until BPR-2429 records a course");
-		expect(core::decide_antigravity_scope({ .Platform = mac, .Qualified = core::shipped_antigravity_qualifications() }).Refusal == refusal::not_qualified,
-			   "with the shipped table no scope is qualified, so nothing is sent");
+		// BPR-2429, 2026-11-29: macOS arm64 qualified Review context only on
+		// 1.5.20 under BetterPullReview's own settings folder; the checkout,
+		// and every other platform, are not qualified.
+		const auto shipped = core::shipped_antigravity_qualifications();
+		expect(shipped.size() == 1U && shipped.front().Platform == mac && shipped.front().Scope == agent_review_scope::review_context
+				   && shipped.front().Versions == std::vector<std::string>{ "1.5.20" } && shipped.front().OwnSettingsFolder
+				   && shipped.front().LaunchArguments == std::vector<std::string>{ "--include-default-customizations=false", "--sandbox" },
+			   "the shipped table: Review context only on macOS arm64, 1.5.20, in BetterPullReview's own folder");
+		const auto shippedMac = core::decide_antigravity_scope({ .Platform = mac, .Qualified = shipped });
+		expect(shippedMac.Refusal == refusal::none && shippedMac.Record && shippedMac.Record->Scope == agent_review_scope::review_context,
+			   "on macOS arm64 a review runs in Review context only, never the checkout");
+		for (const auto other : { core::agent_host_platform::macos_x86_64, core::agent_host_platform::linux_x86_64, core::agent_host_platform::linux_arm64,
+								  core::agent_host_platform::windows_x86_64, core::agent_host_platform::windows_arm64, core::agent_host_platform::other }) {
+			expect(core::decide_antigravity_scope({ .Platform = other, .Qualified = shipped }).Refusal == refusal::not_qualified,
+				   std::string{ "nothing is qualified, so nothing is sent, on " } + std::string{ core::stable_name(other) });
+		}
 		expect(core::stable_name(agent_review_scope::checkout) == "checkout" && core::stable_name(agent_review_scope::review_context) == "review_context"
 				   && core::agent_review_scope_of(1U) == agent_review_scope::review_context && !core::agent_review_scope_of(2U),
 			   "the scopes' names and stored ordinals");
@@ -344,6 +357,48 @@ namespace {
 		expect(core::antigravity_check_qualification(both, mac)->Scope == core::agent_review_scope::review_context && !core::antigravity_check_qualification(elsewhere, mac)
 				   && core::antigravity_check_qualification(elsewhere, core::agent_host_platform::linux_x86_64)->Scope == core::agent_review_scope::checkout,
 			   "a Check starts under Review context only's record where there is one, else the checkout's, else none");
+	}
+
+	void test_settings_folder()
+	{
+		using core::agent_review_scope;
+		constexpr auto mac       = core::agent_host_platform::macos_arm64;
+		auto           folder    = record(mac, agent_review_scope::review_context, { "1.5.20" }, { "--sandbox" });
+		folder.OwnSettingsFolder = true;
+		const auto here          = std::string_view{ "/Users/someone/Library/Application Support/BetterPullReview/BetterPullReview/antigravity-v1" };
+		expect(core::antigravity_launch_arguments(folder, here) == std::vector<std::string>{ "--gemini-dir=" + std::string{ here }, "--sandbox" },
+			   "the host's folder is named first, then the record's own restrictions");
+		for (const auto bad : { std::string_view{ }, std::string_view{ ".bpr-gemini" }, std::string_view{ "relative/folder" }, std::string_view{ "/a/../b" },
+								std::string_view{ "/a/./b" }, std::string_view{ "/a\nb" } }) {
+			expect(!core::antigravity_launch_arguments(folder, bad), std::string{ "a record naming a folder starts nothing without an absolute one: " } + std::string{ bad });
+		}
+		expect(core::valid_antigravity_settings_folder("C:\\Users\\x\\AppData\\Local\\BetterPullReview\\antigravity-v1") && core::valid_antigravity_settings_folder("\\\\server\\share\\x")
+				   && !core::valid_antigravity_settings_folder("C:relative") && !core::valid_antigravity_settings_folder(std::string(core::maximum_antigravity_settings_folder_bytes + 1U, '/')),
+			   "Windows drive and UNC folders are absolute; a drive-relative or over-long one is not");
+		expect(core::antigravity_launch_arguments(record(mac, agent_review_scope::review_context, { "1.5.20" }, { "--sandbox" }), "relative") == std::vector<std::string>{ "--sandbox" },
+			   "a record that names no folder ignores the one given");
+		for (const auto named : { "--gemini-dir=x", "--gemini_dir=x", "--app-data-dir=x", "--app_data_dir=x", "--cli_dir_name=x", "--gemini-dir" }) {
+			expect(!core::valid_antigravity_qualification(record(mac, agent_review_scope::review_context, { "1.5.20" }, { named })),
+				   std::string{ "only the host names a folder, never a record: " } + named);
+		}
+		const auto document = core::antigravity_settings_document();
+		expect(document.contains("\"toolPermission\": \"strict\"") && document.contains("\"allowNonWorkspaceAccess\": false") && document.contains("\"agentMode\": \"\"")
+				   && document.contains("\"includeDefaultCustomizations\": false") && document.contains("\"command(*)\"") && document.contains("\"write_file(*)\"")
+				   && document.contains("\"read_file(*)\"") && document.contains("\"read_url(*)\"") && document.contains("\"mcp(*)\""),
+			   "the settings BetterPullReview writes: every tool asks, nothing outside the workspace, Default mode, no default customizations");
+		expect(core::antigravity_settings_file == "antigravity-cli/settings.json" && core::antigravity_settings_folder_name == "antigravity-v1", "where the settings go");
+
+		expect(core::antigravity_sign_in_command("/Users/someone/.local/bin/agy", here, mac) == "/Users/someone/.local/bin/agy acp --login",
+			   "on macOS the sign-in is the shared Keychain entry: the plain login");
+		expect(core::antigravity_sign_in_command("/home/someone/.local/bin/agy", "/home/someone/.local/share/BetterPullReview/BetterPullReview/antigravity-v1", core::agent_host_platform::linux_x86_64)
+				   == "/home/someone/.local/bin/agy acp --login --gemini-dir=/home/someone/.local/share/BetterPullReview/BetterPullReview/antigravity-v1",
+			   "elsewhere the folder is named");
+		expect(core::antigravity_sign_in_command("/opt/my agy/agy", "/data/it's here", core::agent_host_platform::linux_arm64) == "'/opt/my agy/agy' acp --login '--gemini-dir=/data/it'\\''s here'",
+			   "a word that needs it is quoted for the shell");
+		expect(core::antigravity_sign_in_command("C:\\Users\\x\\AppData\\Local\\agy\\bin\\agy.exe", "C:\\Users\\x\\My Data\\antigravity-v1", core::agent_host_platform::windows_x86_64)
+				   == "C:\\Users\\x\\AppData\\Local\\agy\\bin\\agy.exe acp --login \"--gemini-dir=C:\\Users\\x\\My Data\\antigravity-v1\"",
+			   "on Windows a word with a space is double-quoted");
+		expect(core::antigravity_sign_in_command("", "", mac) == "agy acp --login", "with no program known, agy");
 	}
 
 	void test_permission_requests()
@@ -401,6 +456,7 @@ auto main() -> int
 	test_setup_order();
 	test_version();
 	test_review_scope();
+	test_settings_folder();
 	test_permission_requests();
 	test_turn_ending();
 	std::cout << "antigravity-agent-tests:pass\n";

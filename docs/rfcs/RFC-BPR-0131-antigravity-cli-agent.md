@@ -341,11 +341,11 @@ checkout.
 
 Owner-approved direction, 2026-11-29. The owner had the agents run and
 inspect the real `agy` themselves
-([BPR-2429](../issues/40-parked/BPR-2429-antigravity-installed-qualification.md)).
+([BPR-2429](../issues/60-done/BPR-2429-antigravity-installed-qualification.md)).
 This amendment replaces "BPR preserves the user's Antigravity settings and
-trust decisions". Everything else above still governs. Nothing is qualified
-under it yet. The open items below must be settled before a course can be
-recorded.
+trust decisions". Everything else above still governs. The open items
+below were settled on 2026-11-29 (see **Settled**, at the end), and macOS
+arm64 qualified Review context only under it.
 
 **Why.** Antigravity CLI 1.5.20 (macOS arm64) applies its user settings
 before it asks the client. A course home whose settings had Tool Permission
@@ -418,3 +418,46 @@ BPR-written `antigravity-cli/settings.json` that asks for every tool
 auto), plus `--include-default-customizations=false` and `--sandbox`. Each
 blocked operation is provoked in its own turn. The `settings.json` keys come
 from third-party research and are unverified until a course observes them.
+
+**Settled (2026-11-29, owner-authorized test under the real `HOME`,
+[BPR-2429](../issues/60-done/BPR-2429-antigravity-installed-qualification.md)).**
+The owner answered "Yes, test it".
+
+- **Keychain: shared, not separate, not overwritten.** The login keychain
+  holds one Antigravity item (service `gemini`, account `antigravity`). A
+  fresh absolute BPR-shaped folder (with a space, like `Application
+  Support`) opened a signed-in session at once. Its backend log says
+  `keyringAuth: loaded token` and `authenticated via keyring`, and the folder
+  holds no token file. The item's creation and modification times were the
+  same before and after every probe and the course, and no second item
+  appeared. The owner's default profile stayed signed in. So no separate
+  sign-in is needed on macOS. A sign-in or token refresh in BPR's folder
+  writes the same item, for the same account. BPR never deletes it.
+- **Record form.** `antigravity_qualification::OwnSettingsFolder`. The host
+  completes the record with `<profile folder>/antigravity-v1`, and core puts
+  `--gemini-dir=FOLDER` first. A record never names a folder option itself.
+- **Settings keys.** In 1.5.20's own embedded notes: `toolPermission`
+  (`always-proceed`, `request-review`, `strict`, …; "strict now also takes
+  precedence over Auto"), `agentMode` (`""` is Default), `allowNonWorkspaceAccess`,
+  `includeDefaultCustomizations` and `permissions` rules (`command(...)`,
+  `read_file(...)`, `write_file(...)`, `read_url(...)`, `mcp(...)`). The file
+  is read from `<folder>/antigravity-cli/settings.json`: the "Failed to load
+  CLI settings" line goes away, and agy leaves the file unchanged. ACP
+  sessions start in `default` mode whatever `agentMode` says, because the
+  client sets the mode and BPR never does. A permissive file
+  (`always-proceed`) in the same kind of folder let a write through with no
+  permission request (negative control, one turn). Under BPR's strict file,
+  each of five operations raised a request and was refused before it ran.
+- **Course.** Review context only, real `HOME`, absolute folder, strict
+  settings, `--include-default-customizations=false --sandbox`. Every gate
+  passed, including `settings_loaded`, `no_default_folder_used` (no log line
+  names the default folder, and no fallback) and `mode_not_auto`. It was
+  recorded. The checkout stays unqualified (workspace MCP). Linux and
+  Windows remain.
+- **Why an absolute gemini folder, not an app-data folder under `~/.gemini`.**
+  The desktop app separates clients that way. But `config/` (MCP servers,
+  per-project permission overrides) belongs to the gemini folder, so the
+  user's would still apply. Other tools' skill folders (`.claude/skills`,
+  `.cursor/skills`, `.gemini/skills`), named together in the language
+  server, are planted by the course now. An inventory turn under the shipped
+  conditions offered only agy's built-in commands.

@@ -359,6 +359,12 @@ namespace bpr::application {
 		/// table (`core::shipped_antigravity_qualifications`, empty until
 		/// BPR-2429) and this build's platform, so no Antigravity review runs.
 		void set_antigravity_qualifications(std::vector<core::antigravity_qualification> aQualified, core::agent_host_platform aPlatform);
+		/// \brief RFC-BPR-0131 amendment of 2026-11-29 ([[BPR-2429]]). The
+		/// same, with BetterPullReview's own Antigravity settings folder for a
+		/// record that names one: prepared before each such launch
+		/// (`prepare_antigravity_settings_folder`). With none, or one that
+		/// cannot be prepared, such a record starts nothing.
+		void set_antigravity_qualifications(std::vector<core::antigravity_qualification> aQualified, core::agent_host_platform aPlatform, std::filesystem::path aSettingsFolder);
 
 		/// \brief [[BPR-1751]], RFC-BPR-0092 Check it works. Makes the
 		/// workspace an Ask on this binding would make, through the same

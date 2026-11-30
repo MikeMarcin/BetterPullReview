@@ -1863,6 +1863,13 @@ namespace bpr::application {
 	/// unchanged, for a launch that is not Antigravity's or a record that is
 	/// not valid.
 	[[nodiscard]] auto apply_antigravity_qualification(agent_launch_request& aRequest, const core::antigravity_qualification& aRecord) -> bool;
+	/// \brief RFC-BPR-0131 amendment of 2026-11-29 ([[BPR-2429]]). The same,
+	/// for a record that names BetterPullReview's own settings folder: the
+	/// folder the host prepared (`prepare_antigravity_settings_folder`) is
+	/// named first (`core::antigravity_launch_arguments`). False, and the
+	/// request unchanged, when the record names a folder and `aSettingsFolder`
+	/// is not a valid one.
+	[[nodiscard]] auto apply_antigravity_qualification(agent_launch_request& aRequest, const core::antigravity_qualification& aRecord, std::string_view aSettingsFolder) -> bool;
 	/// \brief [[BPR-2426]]. What an Antigravity session check's session
 	/// offered: each value of its model option, by value and name, the
 	/// current one the default, carrying the levels its thinking-level option

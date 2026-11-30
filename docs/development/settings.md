@@ -221,11 +221,24 @@ release ships:
   CLI** opens Google's installation instructions. A custom agent cannot be
   made to speak Antigravity's protocol; an imported Antigravity agent keeps
   it.
-- **Signing in** happens outside BetterPullReview: run `agy` or `agy acp
-  --login` in a terminal. BetterPullReview passes no API key or credential
-  file and never takes part in the sign-in; the agent gets only the usual
-  environment names (`HOME`, `PATH`, the language and temporary-folder
+- **Signing in** happens outside BetterPullReview: run `agy acp --login` in
+  Terminal. On a Mac, Antigravity CLI keeps its sign-in in your Keychain and
+  shares it between folders, so BetterPullReview's reviews use the same
+  sign-in as your own Antigravity CLI. When Check finds no sign-in it names
+  the exact command. BetterPullReview passes no API key or credential file,
+  never reads the sign-in and never takes part in it; the agent gets only the
+  usual environment names (`HOME`, `PATH`, the language and temporary-folder
   names).
+- **BetterPullReview's own Antigravity folder.** Antigravity applies its own
+  settings before it asks BetterPullReview, so a review runs with a settings
+  folder of BetterPullReview's own: `antigravity-v1` in the profile folder,
+  named to `agy acp` as `--gemini-dir`. Before every start BetterPullReview
+  writes its `antigravity-cli/settings.json` there: every tool asks first,
+  nothing outside the review's folder, Default mode, and no default
+  customizations. Your own `~/.gemini` settings, rules, MCP servers and trust
+  decisions are not read for a review and are never changed. `--gemini-dir`
+  appears in `agy acp --help` but not in Antigravity's published
+  documentation.
 - **Qualified versions only.** BetterPullReview starts `agy acp` for a
   review, or for Check, only for an Antigravity CLI version that a recorded
   qualification on this kind of computer covers, and only in the scope that
@@ -233,18 +246,21 @@ release ships:
   **Review context only** (an empty folder; the agent answers from the
   description, the changed files' diffs, the review threads and the lines you
   select, and cannot open files or run anything). The Agent tab names the
-  scope before your first message. **No version is qualified on any platform
-  in this release.** Antigravity CLI is still found, offered and listed;
-  **Check** runs `agy --version` and then says that version hasn't been
-  qualified for review on this computer; the Agent tab says it isn't
+  scope before your first message. **In this release, Antigravity CLI 1.5.20
+  on a Mac with Apple silicon is qualified for Review context only.** No
+  version is qualified for a checkout, and none on Linux, Windows or an Intel
+  Mac. Where nothing is qualified, Antigravity CLI is still found, offered and
+  listed. **Check** runs `agy --version` and then says that version hasn't
+  been qualified for review on this computer. The Agent tab says it isn't
   qualified, and a question sent to it is refused before anything of the
   review is sent.
 - **When Antigravity tries an action a review doesn't allow,** it ends its
-  turn there. Once a version is qualified, the Agent tab then says
-  "Stopped: Antigravity tried an action this review doesn't allow…" instead
-  of showing an empty answer, and nothing it asked for runs.
-- **Check**, once a version is qualified, runs `agy --version`, then opens one
-  Antigravity session in an empty folder and closes it. It sends no question
+  turn there. The Agent tab then says "Stopped: Antigravity tried an action
+  this review doesn't allow…" instead of showing an empty answer, and nothing
+  it asked for runs.
+- **Check**, where a version is qualified, runs `agy --version`, then opens
+  one Antigravity session in an empty folder, under BetterPullReview's own
+  Antigravity folder, and closes it. It sends no question
   and no code; it tells a ready session from a sign-in Antigravity asks for
   and from a version BetterPullReview can't use.
 - **Model and thinking level** come from the options the signed-in account
@@ -254,9 +270,12 @@ release ships:
   own configuration** is refused until it is set to Off. **Scratch folder
   starts**, **Build and run tests**, local PR draft checks and writing
   assistance do not apply to it.
-- **What Antigravity keeps.** Its own sessions, history, logs and sign-in are
-  Antigravity's, under its own folders; deleting a conversation or **Clear
-  local data** removes BetterPullReview's records and workspaces only.
+- **What Antigravity keeps.** The sessions of reviews BetterPullReview
+  started, and their logs, are in BetterPullReview's own Antigravity folder.
+  **Clear local data** > **Agent sessions** removes that folder with
+  BetterPullReview's records and workspaces. Deleting one conversation keeps
+  Antigravity's copy there until then. Your own Antigravity sessions,
+  history, logs and sign-in stay where Antigravity keeps them.
 
 The rest of the page applies to every agent:
 

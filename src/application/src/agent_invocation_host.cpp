@@ -2,6 +2,7 @@
 #include "bpr/application/agent_conversation_host.hpp"
 #include "bpr/application/agent_scratch_folder.hpp"
 #include "bpr/application/agent_session_management.hpp"
+#include "bpr/application/antigravity_settings_folder.hpp"
 #include "bpr/application/operation_diagnostics.hpp"
 #include "bpr/application/tour_agent_conversation.hpp"
 
@@ -1542,7 +1543,12 @@ namespace bpr::application {
 				if (aInvocation->PrivateAdmission) {
 					aInvocation->PrivateAdmission->Launch.PrivateSources.clear();
 				}
-				if (!launch.has_value() || !workspace.has_value() || (qualification && !apply_antigravity_qualification(*launch, *qualification))) {
+				// RFC-BPR-0131 amendment of 2026-11-29 ([[BPR-2429]]). A record
+				// that names BetterPullReview's own settings folder starts only
+				// once that folder holds the settings BetterPullReview wrote.
+				const auto settingsReady = !qualification || !qualification->OwnSettingsFolder || prepare_antigravity_settings_folder(AntigravitySettingsFolder);
+				if (!launch.has_value() || !workspace.has_value() || !settingsReady
+					|| (qualification && !apply_antigravity_qualification(*launch, *qualification, AntigravitySettingsFolder.string()))) {
 					finish_run(
 						{ .Session = aInvocation->Identity.Session.Id,
 						  .Outcome = agent_run_outcome::failed_to_start },
@@ -2219,6 +2225,7 @@ namespace bpr::application {
 		/// under here (`set_antigravity_qualifications`).
 		std::vector<core::antigravity_qualification> AntigravityQualifications{ core::shipped_antigravity_qualifications().begin(), core::shipped_antigravity_qualifications().end() };
 		core::agent_host_platform                    Platform = current_agent_host_platform();
+		std::filesystem::path                        AntigravitySettingsFolder;
 		agent_session_catalog_port&                  Sessions;
 		agent_workspace_port&                        Workspaces;
 		agent_process_port&                          Processes;
@@ -2666,6 +2673,13 @@ namespace bpr::application {
 	{
 		Implementation->AntigravityQualifications = std::move(aQualified);
 		Implementation->Platform                  = aPlatform;
+	}
+
+	void agent_invocation_host::set_antigravity_qualifications(std::vector<core::antigravity_qualification> aQualified, const core::agent_host_platform aPlatform,
+															   std::filesystem::path aSettingsFolder)
+	{
+		set_antigravity_qualifications(std::move(aQualified), aPlatform);
+		Implementation->AntigravitySettingsFolder = std::move(aSettingsFolder);
 	}
 
 	void agent_invocation_host::retry_cleanup()

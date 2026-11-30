@@ -5857,7 +5857,16 @@ namespace bpr::application {
 
 	auto apply_antigravity_qualification(agent_launch_request& aRequest, const core::antigravity_qualification& aRecord) -> bool
 	{
-		if (aRequest.Protocol != core::agent_protocol::antigravity_acp || !core::valid_antigravity_qualification(aRecord)) {
+		return apply_antigravity_qualification(aRequest, aRecord, std::string_view{ });
+	}
+
+	auto apply_antigravity_qualification(agent_launch_request& aRequest, const core::antigravity_qualification& aRecord, const std::string_view aSettingsFolder) -> bool
+	{
+		if (aRequest.Protocol != core::agent_protocol::antigravity_acp) {
+			return false;
+		}
+		const auto arguments = core::antigravity_launch_arguments(aRecord, aSettingsFolder);
+		if (!arguments) {
 			return false;
 		}
 		// `acp` is the last argument the launch was built with, after any
@@ -5866,7 +5875,7 @@ namespace bpr::application {
 		if (acp == aRequest.Arguments.rend()) {
 			return false;
 		}
-		aRequest.Arguments.insert(acp.base(), aRecord.LaunchArguments.begin(), aRecord.LaunchArguments.end());
+		aRequest.Arguments.insert(acp.base(), arguments->begin(), arguments->end());
 		aRequest.Qualification = aRecord;
 		return true;
 	}

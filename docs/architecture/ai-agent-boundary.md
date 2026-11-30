@@ -2334,11 +2334,35 @@ actual installed-provider and model-quality qualification is still required.
 Antigravity CLI is the built-in `antigravity_acp` profile: `agy acp`, the
 Agent Client Protocol version 1 as newline-delimited JSON-RPC, on one
 supervised connection per native conversation. Antigravity signs in as
-itself, outside BetterPullReview (`agy` or `agy acp --login`); the profile's
+itself, outside BetterPullReview (`agy acp --login`); the profile's
 environment allowlist is the usual one, and no API key, credential path or
-`authenticate` exchange passes through. Its sessions, history, logs and
-sign-in are Antigravity's; deleting a conversation and Clear local data remove
-only BetterPullReview's records and owned workspaces, and say so.
+`authenticate` exchange passes through. On macOS its sign-in is the login
+Keychain item it shares between settings folders (service `gemini`, account
+`antigravity`, observed on 1.5.20, [[BPR-2429]]), so a review uses the user's
+own sign-in. BetterPullReview never reads it, and a signed-out Check names
+the command (`core::antigravity_sign_in_command`; elsewhere it also names the
+folder). The user's own sessions, history, logs and sign-in are Antigravity's
+and stay. Clear local data's Agent sessions removes BetterPullReview's own
+settings folder (`core::antigravity_settings_folder_name`, in the profile
+folder) with the Antigravity sessions BetterPullReview started there.
+
+**BetterPullReview's own settings folder** (RFC-BPR-0131 amendment of
+2026-11-29). Antigravity applies its user settings before it asks the client,
+and user settings override client permissions. A record may therefore name
+BetterPullReview's own folder (`antigravity_qualification::OwnSettingsFolder`).
+The record keeps no path: the host completes it
+(`core::antigravity_launch_arguments` puts `--gemini-dir=FOLDER` first, and
+the folder must be absolute, since 1.5.20 falls back to its default folder
+for a relative one). Before every start the host writes
+`core::antigravity_settings_document()` to `antigravity-cli/settings.json`
+there (`application::prepare_antigravity_settings_folder`, owner-only,
+replaced whole). That file sets `toolPermission` strict, an `ask` rule for
+every tool kind, no access outside the workspace, Default mode and no
+default customizations. A record cannot name a folder option itself. On
+1.5.20 the file is read (the backend's "Failed to load CLI settings" line
+disappears), left unchanged, and governs permissions: a permissive file in
+the same folder let a write through without asking, as a negative control.
+The flag rests on behaviour Antigravity does not document.
 
 **Authority.** `initialize` offers no client filesystem and no terminal, and
 every `session/new`, `session/resume` and `session/load` names no MCP server.
@@ -2382,14 +2406,24 @@ within two seconds, exact-ID resume, an unknown handle refused,
 accepts only an all-pass real-runtime result, keeps it under
 `docs/verification/antigravity-qualifications/` and rewrites the table's
 generated block; `check` (the `antigravity_qualification_course` test) keeps
-the two in step. The owner runs the signed-in course ([[BPR-2429]]).
+the two in step. With `--settings-folder` and `--real-home` the course runs
+as a shipped build does, asks for each blocked operation in a turn of its
+own, and reads the folder's own logs to show the default folder was never
+used ([[BPR-2429]]).
 
-**What ships now.** The table is empty: no platform or version is qualified.
-Antigravity CLI is found, offered and listed; its Check runs `agy --version`
+**What ships now.** One record: macOS arm64, Review context only,
+Antigravity CLI 1.5.20, in BetterPullReview's own settings folder, with
+`--include-default-customizations=false --sandbox`
+(`docs/verification/antigravity-qualifications/`). Every gate passed under
+the real `HOME`, and each of the write, outside read, command, fetch and
+repository read asked and was refused before it ran. The checkout is not
+qualified: on 1.5.20 the checkout's own `.agents/mcp_config.json` server
+starts. No other platform has run a course. Where nothing is qualified,
+Antigravity CLI is found, offered and listed. Its Check runs `agy --version`
 and says that version isn't qualified for review on this computer, starting
-no `agy acp`; the Agent tab says before any send that it isn't qualified; a
-review is refused before any workspace or process starts, and nothing of the
-review is sent. A tests-on build's fixture records name `1.5.20-fixture`,
+no `agy acp`. The Agent tab says before any send that it isn't qualified,
+and a review is refused before any workspace or process starts, so nothing
+of the review is sent. A tests-on build's fixture records name `1.5.20-fixture`,
 which no release reports. Fixture evidence: `core_antigravity_agent`,
 `application_antigravity_acp_decoder`, `application_agent_setup_host`,
 `application_agent_invocation_host`, `qt_agent_antigravity_fixture`,

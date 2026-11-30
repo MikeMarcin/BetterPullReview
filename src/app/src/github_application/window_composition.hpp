@@ -2556,7 +2556,9 @@ namespace bpr::app {
 		/// RFC-BPR-0131 ([[BPR-2427]]). The recorded qualifications this run's
 		/// Antigravity reviews and Checks start under: the shipped table, or in
 		/// a tests-on fixture run the fixture `agy`'s own records.
-		[[nodiscard]] auto                                  antigravity_qualified() const -> std::vector<core::antigravity_qualification>;
+		[[nodiscard]] auto antigravity_qualified() const -> std::vector<core::antigravity_qualification>;
+		/// [[BPR-2429]]. This profile's own Antigravity settings folder.
+		[[nodiscard]] auto                                  antigravity_settings_folder() const -> std::filesystem::path;
 		decltype(github_profile_runtime::OwnedVault)&       OwnedVault       = Profile->OwnedVault;
 		decltype(github_profile_runtime::TransportFactory)& TransportFactory = Profile->TransportFactory;
 		// [[BPR-0316]]. What the anonymous provider was constructed with, kept

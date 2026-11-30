@@ -1,5 +1,6 @@
 #include "bpr/application/agent_setup_host.hpp"
 #include "bpr/application/agent_run_diagnosis.hpp"
+#include "bpr/application/antigravity_settings_folder.hpp"
 #include "bpr/application/operation_diagnostics.hpp"
 
 #include <algorithm>
@@ -274,9 +275,12 @@ namespace bpr::application {
 		/// recorded qualification here, or one that does not name the version
 		/// its command reported. `agent_setup_view` says it from this prefix.
 		constexpr auto antigravity_unqualified_detail = std::string_view{ "qualification: " };
+		/// The first line of a signed-out Check's detail: the sign-in command.
+		constexpr auto antigravity_sign_in_detail = std::string_view{ "sign in: " };
 
 		[[nodiscard]] auto check_antigravity(agent_process_port& aProcess, const core::agent_profile& aProfile, const std::string& aProgram, const std::vector<std::string>& aLeading,
-											 const environment_reader& aParent, const bool aVersion, const std::optional<core::antigravity_qualification>& aRecord, const std::stop_token& aStop)
+											 const environment_reader& aParent, const bool aVersion, const std::optional<core::antigravity_qualification>& aRecord,
+											 const std::filesystem::path& aSettingsFolder, const core::agent_host_platform aPlatform, const std::stop_token& aStop)
 			-> antigravity_answer
 		{
 			const auto started = std::chrono::steady_clock::now();
@@ -320,7 +324,11 @@ namespace bpr::application {
 				return { .Answer = { .Check = core::fail_check(aStop.stop_requested() ? core::agent_setup_failure::failed_to_start : core::agent_setup_failure::timed_out), .Run = { .Runs = runs } } };
 			}
 			auto probe = build_antigravity_session_check_launch(aProfile, aProgram, aLeading, aParent);
-			if (!apply_antigravity_qualification(probe, *aRecord)) {
+			// RFC-BPR-0131 amendment of 2026-11-29 ([[BPR-2429]]). A record
+			// naming BetterPullReview's own settings folder checks under it, as
+			// a review would start.
+			if ((aRecord->OwnSettingsFolder && !prepare_antigravity_settings_folder(aSettingsFolder))
+				|| !apply_antigravity_qualification(probe, *aRecord, aSettingsFolder.string())) {
 				return { .Answer = { .Check = core::fail_check(core::agent_setup_failure::failed_to_start), .Run = { .Runs = runs } } };
 			}
 			const auto session = aProcess.run(probe, left, { }, aStop);
@@ -348,6 +356,12 @@ namespace bpr::application {
 			}
 			answer.Answer.Check  = core::fail_check(failure);
 			answer.Answer.Detail = antigravity_detail(version, session);
+			if (failure == core::agent_setup_failure::not_signed_in) {
+				// The exact command that signs in for the folder the review
+				// names (on macOS, the user's own shared Keychain sign-in).
+				answer.Answer.Detail = std::string{ antigravity_sign_in_detail }
+					+ core::antigravity_sign_in_command(aProgram, aRecord->OwnSettingsFolder ? aSettingsFolder.string() : std::string{ }, aPlatform) + "\n" + answer.Answer.Detail;
+			}
 			return answer;
 		}
 	} // namespace
@@ -945,7 +959,8 @@ namespace bpr::application {
 			off_lane(
 				Dependencies.Checks,
 				[process = Dependencies.Process, inspect = Dependencies.Inspect, admit = Dependencies.AdmitAntigravityProgram, parent = Dependencies.Parent, settings = aProfile,
-				 executable = std::move(path), leading = aEntry.Arguments, record = core::antigravity_check_qualification(Dependencies.AntigravityQualifications, Dependencies.Platform), stop]() mutable {
+				 executable = std::move(path), leading = aEntry.Arguments, record = core::antigravity_check_qualification(Dependencies.AntigravityQualifications, Dependencies.Platform),
+				 folder = Dependencies.AntigravitySettingsFolder, platform = Dependencies.Platform, stop]() mutable {
 					try {
 						if ((inspect && inspect(executable)) || stop.stop_requested()) {
 							return agent_harness_catalog{ };
@@ -957,7 +972,7 @@ namespace bpr::application {
 							}
 							executable = std::move(*admitted);
 						}
-						return check_antigravity(*process, settings, executable, leading, parent, false, record, stop).Catalog;
+						return check_antigravity(*process, settings, executable, leading, parent, false, record, folder, platform, stop).Catalog;
 					} catch (...) { }
 					return agent_harness_catalog{ };
 				},
@@ -1568,7 +1583,8 @@ namespace bpr::application {
 			host.off_lane(
 				host.Dependencies.Checks,
 				[process = host.Dependencies.Process, inspect = host.Dependencies.Inspect, admit = host.Dependencies.AdmitAntigravityProgram, parent = host.Dependencies.Parent, settings = *profile,
-				 path, leading = std::move(fixed), record = core::antigravity_check_qualification(host.Dependencies.AntigravityQualifications, host.Dependencies.Platform), stop = host.CheckStop.get_token()] {
+				 path, leading = std::move(fixed), record = core::antigravity_check_qualification(host.Dependencies.AntigravityQualifications, host.Dependencies.Platform),
+				 folder = host.Dependencies.AntigravitySettingsFolder, platform = host.Dependencies.Platform, stop = host.CheckStop.get_token()] {
 					if (const auto refusal = inspect ? inspect(path) : std::optional{ core::agent_wrapper_refusal::missing }) {
 						return antigravity_answer{ .Answer = { .Check = core::fail_check(core::agent_setup_failure::program_refused), .Detail = path + ": " + std::string{ core::describe(*refusal) } } };
 					}
@@ -1580,7 +1596,7 @@ namespace bpr::application {
 						}
 						program = std::move(*admitted);
 					}
-					return check_antigravity(*process, settings, program, leading, parent, true, record, stop);
+					return check_antigravity(*process, settings, program, leading, parent, true, record, folder, platform, stop);
 				},
 				[self = shared_from_this(), generation, agent, checked](antigravity_answer aAnswer) {
 					if (generation == self->CheckGeneration && checked && (!aAnswer.Catalog.Models.empty() || !aAnswer.Catalog.Efforts.empty())) {

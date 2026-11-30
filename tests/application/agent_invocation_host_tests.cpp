@@ -20,6 +20,7 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -3299,15 +3300,47 @@ namespace {
 				&& aTest.Projection.Finished.back().RefusalReason.find(aWords) != std::string::npos && aTest.Projection.Finished.back().RefusalReason.find("Nothing was sent.") != std::string::npos;
 		};
 
-		// The shipped table qualifies nothing: nothing is made or started.
+		// No qualified scope: nothing is made or started.
 		{
 			std::filesystem::create_directories(root / "shipped");
 			auto test = harness{ root / "shipped" };
+			test.Host.set_antigravity_qualifications({ }, platform);
 			test.Host.observe(core::application_session_id{ 1U }, authority(core::git_host_id{ 1U }), binding(core::git_host_id{ 1U }));
 			test.Host.dispatch(turn());
 			test.settle();
 			expect(test.Processes.Starts == 0U && test.Workspaces.Starts == 0U && refused(test, "hasn't been qualified for review on this computer"),
 				   "with no qualified scope nothing is made or started, and no review content is sent");
+		}
+
+		// [[BPR-2429]]. A record naming BetterPullReview's own settings folder:
+		// with no folder nothing starts; with one, the settings are written
+		// first and the folder is named first after `acp`.
+		{
+			auto owned              = record(core::agent_review_scope::review_context);
+			owned.OwnSettingsFolder = true;
+			std::filesystem::create_directories(root / "unowned");
+			auto bare = harness{ root / "unowned" };
+			bare.Host.set_antigravity_qualifications({ owned }, platform);
+			bare.Host.observe(core::application_session_id{ 1U }, authority(core::git_host_id{ 1U }), binding(core::git_host_id{ 1U }));
+			bare.Host.dispatch(turn());
+			bare.settle();
+			expect(bare.Processes.Starts == 0U, "a record naming a folder starts nothing when the host has none");
+
+			std::filesystem::create_directories(root / "owned");
+			const auto folder = root / "owned" / "Profile Data" / "antigravity-v1";
+			auto       test   = harness{ root / "owned" };
+			test.Host.set_antigravity_qualifications({ owned }, platform, folder);
+			test.Host.observe(core::application_session_id{ 1U }, authority(core::git_host_id{ 1U }), binding(core::git_host_id{ 1U }));
+			test.Host.dispatch(turn());
+			test.settle();
+			expect(test.Processes.Starts == 1U, "under its own folder the review starts");
+			const auto& launched = *test.Processes.LastRequest;
+			const auto  acp      = std::ranges::find(launched.Arguments, std::string{ "acp" });
+			expect(acp != launched.Arguments.end() && std::next(acp) != launched.Arguments.end() && *std::next(acp) == "--gemini-dir=" + folder.string(),
+				   "the folder is named first after acp");
+			auto in = std::ifstream{ folder / "antigravity-cli" / "settings.json", std::ios::binary };
+			expect(std::string{ std::istreambuf_iterator<char>{ in }, std::istreambuf_iterator<char>{ } } == core::antigravity_settings_document(),
+				   "BetterPullReview's settings are in the folder before the start");
 		}
 
 		// Review context only: no checkout, an empty folder, the patches as text.

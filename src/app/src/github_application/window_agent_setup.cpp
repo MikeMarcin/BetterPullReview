@@ -2,6 +2,7 @@
 
 #include "bpr/adapters/workspace/app_bundle_read.hpp"
 #include "bpr/application/agent_scratch_folder.hpp"
+#include "bpr/application/antigravity_settings_folder.hpp"
 #include "bpr/application/device_authorization_application_host.hpp"
 #include "bpr/application/git_smart_transport_port.hpp"
 #include "bpr/core/diff_compute.hpp"
@@ -166,6 +167,14 @@ namespace bpr::app {
 	#endif
 		const auto shipped = core::shipped_antigravity_qualifications();
 		return { shipped.begin(), shipped.end() };
+	}
+
+	auto github_application::implementation::antigravity_settings_folder() const -> std::filesystem::path
+	{
+		// RFC-BPR-0131 amendment of 2026-11-29 ([[BPR-2429]]). Inside the
+		// profile folder: Clear local data and profile removal take it, and
+		// Antigravity's own conversations for this profile stay with it.
+		return application::antigravity_settings_folder_of(ApplicationDataRoot);
 	}
 
 	#if defined(BPR_BUILD_TESTING)

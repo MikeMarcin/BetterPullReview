@@ -12,6 +12,7 @@
 #include "bpr/core/agent_setup.hpp"
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
@@ -175,6 +176,10 @@ namespace bpr::application {
 		/// BPR-2429; a tests-on composition, its fixture's.
 		std::vector<core::antigravity_qualification> AntigravityQualifications{ core::shipped_antigravity_qualifications().begin(), core::shipped_antigravity_qualifications().end() };
 		core::agent_host_platform                    Platform = current_agent_host_platform();
+		/// RFC-BPR-0131 amendment of 2026-11-29 ([[BPR-2429]]). The profile's
+		/// own Antigravity settings folder, for a record that names one. A
+		/// signed-out Check's detail starts `sign in: ` and the command.
+		std::filesystem::path AntigravitySettingsFolder;
 	};
 
 	/// \brief [[BPR-1749]], RFC-BPR-0092 M2. The host half of agent

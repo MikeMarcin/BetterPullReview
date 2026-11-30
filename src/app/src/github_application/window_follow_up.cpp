@@ -120,7 +120,7 @@ namespace bpr::app {
 				return qEnvironmentVariable(aName.c_str()).toStdString();
 			},
 			*FollowUpEffects, DecisionLane, *FollowUpProjection, nullptr, NativeAgentSessions.get(), DiagnosticLog.get());
-		FollowUpSession->set_antigravity_qualifications(antigravity_qualified(), application::current_agent_host_platform());
+		FollowUpSession->set_antigravity_qualifications(antigravity_qualified(), application::current_agent_host_platform(), antigravity_settings_folder());
 		// A round asked while the last one retired starts once it has.
 		FollowUpSession->set_retired_observer([this] {
 			if (!Closing) {

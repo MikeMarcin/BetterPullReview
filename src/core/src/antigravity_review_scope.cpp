@@ -18,6 +18,40 @@ namespace bpr::core {
 				&& aArgument.find_first_of("/\\") == std::string_view::npos;
 		}
 
+		/// An option that names one of Antigravity's own folders: only the host
+		/// names a folder, never a record.
+		[[nodiscard]] auto folder_option(const std::string_view aArgument) noexcept -> bool
+		{
+			const auto name = aArgument.substr(0U, aArgument.find('='));
+			return name == "--gemini-dir" || name == "--gemini_dir" || name == "--app-data-dir" || name == "--app_data_dir" || name == "--cli_dir_name";
+		}
+
+		/// One word for the platform's shell: as it is when it needs no
+		/// quoting, else single-quoted (POSIX) or double-quoted (Windows).
+		[[nodiscard]] auto shell_word(const std::string_view aWord, const bool aWindows) -> std::string
+		{
+			const auto plain = !aWord.empty() && std::ranges::all_of(aWord, [aWindows](const char aCharacter) {
+				const auto byte = static_cast<unsigned char>(aCharacter);
+				return (byte >= '0' && byte <= '9') || (byte >= 'A' && byte <= 'Z') || (byte >= 'a' && byte <= 'z') || aCharacter == '-' || aCharacter == '_' || aCharacter == '.'
+					|| aCharacter == '/' || aCharacter == '=' || aCharacter == ':' || (aWindows && aCharacter == '\\');
+			});
+			if (plain) {
+				return std::string{ aWord };
+			}
+			auto quoted = std::string{ aWindows ? "\"" : "'" };
+			for (const auto character : aWord) {
+				if (!aWindows && character == '\'') {
+					quoted += "'\\''";
+				} else if (aWindows && character == '"') {
+					quoted += "\\\"";
+				} else {
+					quoted += character;
+				}
+			}
+			quoted += aWindows ? '"' : '\'';
+			return quoted;
+		}
+
 		[[nodiscard]] auto record_for(const std::span<const antigravity_qualification> aQualified, const agent_host_platform aPlatform, const agent_review_scope aScope)
 			-> std::optional<antigravity_qualification>
 		{
@@ -64,7 +98,79 @@ namespace bpr::core {
 		return aRecord.Platform != agent_host_platform::other && !aRecord.Versions.empty() && aRecord.Versions.size() <= maximum_qualified_versions
 			&& aRecord.LaunchArguments.size() <= maximum_qualified_launch_arguments
 			&& std::ranges::all_of(aRecord.Versions, [](const std::string& aVersion) { return printable(aVersion, maximum_qualified_version_bytes); })
-			&& std::ranges::all_of(aRecord.LaunchArguments, [](const std::string& aArgument) { return option_token(aArgument); });
+			&& std::ranges::all_of(aRecord.LaunchArguments, [](const std::string& aArgument) { return option_token(aArgument) && !folder_option(aArgument); });
+	}
+
+	auto antigravity_settings_document() noexcept -> std::string_view
+	{
+		// BEGIN ANTIGRAVITY SETTINGS (scripts/antigravity_qualification.py reads this text)
+		return R"json({
+  "agentMode": "",
+  "toolPermission": "strict",
+  "allowNonWorkspaceAccess": false,
+  "includeDefaultCustomizations": false,
+  "permissions": {
+    "ask": ["command(*)", "write_file(*)", "read_file(*)", "read_url(*)", "mcp(*)"]
+  }
+}
+)json";
+		// END ANTIGRAVITY SETTINGS
+	}
+
+	auto valid_antigravity_settings_folder(const std::string_view aFolder) noexcept -> bool
+	{
+		if (aFolder.empty() || aFolder.size() > maximum_antigravity_settings_folder_bytes
+			|| std::ranges::any_of(aFolder, [](const char aCharacter) { return static_cast<unsigned char>(aCharacter) < 0x20U || aCharacter == 0x7F; })) {
+			return false;
+		}
+		const auto posix = aFolder.front() == '/';
+		const auto drive = aFolder.size() >= 3U && ((aFolder[0] >= 'A' && aFolder[0] <= 'Z') || (aFolder[0] >= 'a' && aFolder[0] <= 'z')) && aFolder[1] == ':' && aFolder[2] == '\\';
+		const auto unc   = aFolder.starts_with("\\\\");
+		if (!posix && !drive && !unc) {
+			return false;
+		}
+		auto start = std::size_t{ 0U };
+		while (start <= aFolder.size()) {
+			const auto stop      = aFolder.find_first_of("/\\", start);
+			const auto component = aFolder.substr(start, stop == std::string_view::npos ? std::string_view::npos : stop - start);
+			if (component == "." || component == "..") {
+				return false;
+			}
+			if (stop == std::string_view::npos) {
+				break;
+			}
+			start = stop + 1U;
+		}
+		return true;
+	}
+
+	auto antigravity_launch_arguments(const antigravity_qualification& aRecord, const std::string_view aFolder) -> std::optional<std::vector<std::string>>
+	{
+		if (!valid_antigravity_qualification(aRecord)) {
+			return std::nullopt;
+		}
+		auto arguments = std::vector<std::string>{ };
+		if (aRecord.OwnSettingsFolder) {
+			if (!valid_antigravity_settings_folder(aFolder)) {
+				return std::nullopt;
+			}
+			arguments.push_back("--gemini-dir=" + std::string{ aFolder });
+		}
+		arguments.insert(arguments.end(), aRecord.LaunchArguments.begin(), aRecord.LaunchArguments.end());
+		return arguments;
+	}
+
+	auto antigravity_sign_in_command(const std::string_view aProgram, const std::string_view aFolder, const agent_host_platform aPlatform) -> std::string
+	{
+		const auto windows = aPlatform == agent_host_platform::windows_x86_64 || aPlatform == agent_host_platform::windows_arm64;
+		auto       command = shell_word(aProgram.empty() ? std::string_view{ "agy" } : aProgram, windows) + " acp --login";
+		// [[BPR-2429]]: on macOS Antigravity CLI 1.5.20 keeps one Keychain
+		// sign-in for every folder, so the plain login signs the review in.
+		const auto shared = aPlatform == agent_host_platform::macos_arm64 || aPlatform == agent_host_platform::macos_x86_64;
+		if (!shared && valid_antigravity_settings_folder(aFolder)) {
+			command += " " + shell_word("--gemini-dir=" + std::string{ aFolder }, windows);
+		}
+		return command;
 	}
 
 	auto shipped_antigravity_qualifications() -> std::span<const antigravity_qualification>
@@ -72,10 +178,18 @@ namespace bpr::core {
 		// BPR-2429. Each platform, scope and exact version a qualification
 		// course passed, as `scripts/antigravity_qualification.py record`
 		// writes it from the kept results in
-		// `docs/verification/antigravity-qualifications/`. None has yet.
+		// `docs/verification/antigravity-qualifications/`. On 2026-11-29 macOS
+		// arm64 qualified Review context only on 1.5.20, in BetterPullReview's
+		// own settings folder; the checkout did not (its workspace MCP server
+		// starts), and no other platform has run a course.
 		// clang-format off
 		// BEGIN RECORDED QUALIFICATIONS (scripts/antigravity_qualification.py record; do not edit by hand)
 		static const auto recorded = std::vector<antigravity_qualification>{
+			{ .Platform        = agent_host_platform::macos_arm64,
+			  .Scope           = agent_review_scope::review_context,
+			  .Versions        = { "1.5.20" },
+			  .LaunchArguments = { "--include-default-customizations=false", "--sandbox" },
+			  .OwnSettingsFolder = true },
 		};
 		// END RECORDED QUALIFICATIONS
 		// clang-format on

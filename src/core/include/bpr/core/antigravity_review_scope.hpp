@@ -69,30 +69,84 @@ namespace bpr::core {
 	/// The arguments are the restrictions it used (for example a candidate
 	/// such as `--include-default-customizations` once its effect is known);
 	/// they are tokens, never paths.
+	///
+	/// RFC-BPR-0131 amendment of 2026-11-29 ([[BPR-2429]]): Antigravity applies
+	/// its user settings before it asks the client, so a record may name
+	/// BetterPullReview's own settings folder (`OwnSettingsFolder`). The record
+	/// keeps no path: the host supplies the absolute folder, writes
+	/// `antigravity_settings_document()` into it before every start, and the
+	/// launch names it first (`antigravity_launch_arguments`).
 	struct antigravity_qualification
 	{
 		agent_host_platform      Platform = agent_host_platform::other;
 		agent_review_scope       Scope    = agent_review_scope::review_context;
 		std::vector<std::string> Versions;
 		std::vector<std::string> LaunchArguments;
+		/// The launch names BetterPullReview's own settings folder.
+		bool OwnSettingsFolder = false;
 
 		auto operator<=>(const antigravity_qualification&) const = default;
 	};
 
 	/// \brief Whether a record is within its bounds: at least one version,
 	/// every version and argument bounded and printable, every argument an
-	/// option (`--name` or `--name=value`) with no path separator.
+	/// option (`--name` or `--name=value`) with no path separator, and none
+	/// naming a folder of Antigravity's (`--gemini-dir`, `--app-data-dir`,
+	/// `--cli_dir_name`, in either spelling): only the host names a folder.
 	[[nodiscard]] auto valid_antigravity_qualification(const antigravity_qualification& aRecord) -> bool;
+
+	/// \brief The longest settings folder a launch names.
+	inline constexpr std::size_t maximum_antigravity_settings_folder_bytes = 1024U;
+
+	/// \brief The name of a profile's own Antigravity settings folder, inside
+	/// the profile folder. Clear local data's Agent sessions removes it with
+	/// the conversations it holds.
+	inline constexpr std::string_view antigravity_settings_folder_name = "antigravity-v1";
+
+	/// \brief Where, under BetterPullReview's own settings folder, Antigravity
+	/// CLI reads its settings.
+	inline constexpr std::string_view antigravity_settings_file = "antigravity-cli/settings.json";
+
+	/// \brief The `settings.json` BetterPullReview writes into its own folder.
+	///
+	/// \details Every tool asks (`toolPermission` strict and an `ask` rule for
+	/// each kind), no access outside the workspace, Default agent mode (never
+	/// Auto), and no default customizations. Antigravity 1.5.20 reads it from
+	/// `antigravity_settings_file`, leaves it unchanged, and its ACP sessions
+	/// start in Default mode. `scripts/antigravity_qualification.py` writes
+	/// this same text for a course.
+	[[nodiscard]] auto antigravity_settings_document() noexcept -> std::string_view;
+
+	/// \brief Whether a folder can be BetterPullReview's settings folder on the
+	/// launch: absolute (`/…`, or on Windows `X:\…` or `\\…`), bounded, and
+	/// with no control character or `.` or `..` component. Antigravity 1.5.20
+	/// falls back to its default folder for part of its backend when the
+	/// folder is relative.
+	[[nodiscard]] auto valid_antigravity_settings_folder(std::string_view aFolder) noexcept -> bool;
+
+	/// \brief The arguments that follow `acp` under a record: the settings
+	/// folder option first when the record names one, then the record's own.
+	/// None when the record is not valid, or names a folder and `aFolder` is
+	/// not a valid one; `aFolder` is ignored otherwise.
+	[[nodiscard]] auto antigravity_launch_arguments(const antigravity_qualification& aRecord, std::string_view aFolder) -> std::optional<std::vector<std::string>>;
+
+	/// \brief The command that signs Antigravity CLI in for the folder a
+	/// launch names: `PROGRAM acp --login`, with the folder option when there
+	/// is one, each word quoted for the platform's shell where it needs it.
+	/// On macOS the sign-in is the Keychain entry Antigravity CLI shares
+	/// between folders, so it is also the user's own.
+	[[nodiscard]] auto antigravity_sign_in_command(std::string_view aProgram, std::string_view aFolder, agent_host_platform aPlatform) -> std::string;
 
 	/// \brief The qualifications a shipped build carries.
 	///
-	/// \details Empty until BPR-2429 records a passing course for a platform
-	/// and version with the owner (`scripts/antigravity_qualification.py
-	/// record`, from a course's results file; `check` keeps the table and the
-	/// kept results in step). Until then a shipped build qualifies no
-	/// scope anywhere: Antigravity CLI is offered and checked, but a review
-	/// with it is refused before the process starts, and no review content is
-	/// sent. A tests-on build's composition supplies the fixture's own records.
+	/// \details Each platform, scope and exact version a recorded course
+	/// passed (`scripts/antigravity_qualification.py record`, from a course's
+	/// results file; `check` keeps the table and the kept results in step).
+	/// [[BPR-2429]]: macOS arm64, Review context only, 1.5.20, in
+	/// BetterPullReview's own settings folder. Where a platform has no
+	/// record, Antigravity CLI is offered and checked, but a review with it
+	/// is refused before the process starts, and no review content is sent.
+	/// A tests-on build's composition supplies the fixture's own records.
 	[[nodiscard]] auto shipped_antigravity_qualifications() -> std::span<const antigravity_qualification>;
 
 	/// \brief Why a review with Antigravity may not run.

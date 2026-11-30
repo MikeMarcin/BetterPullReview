@@ -336,7 +336,13 @@ namespace bpr::qt {
 		// outside BetterPullReview; an answer it cannot use is a protocol error.
 		if ((entry != nullptr && entry->Protocol == core::agent_protocol::antigravity_acp) || aSetup.CheckStep == step::acp_session) {
 			switch (*at.Failure) {
-			case failure::not_signed_in:     return QObject::tr("%1 isn't signed in. In a terminal, run agy or agy acp --login to sign in, then check again.").arg(name);
+			case failure::not_signed_in:
+				// [[BPR-2429]]. The host names the exact command for the folder
+				// the review uses.
+				if (detail.startsWith(QStringLiteral("sign in: "))) {
+					return QObject::tr("%1 isn't signed in. In Terminal, run %2 and sign in with Google, then check again.").arg(name, detail.section(QLatin1Char{ '\n' }, 0, 0).mid(9));
+				}
+				return QObject::tr("%1 isn't signed in. In a terminal, run agy or agy acp --login to sign in, then check again.").arg(name);
 			case failure::status_unreadable: return QObject::tr("%1 started, but its session answered in a way BetterPullReview can't use. Show the details, update Antigravity CLI, then check again.").arg(name);
 			default:                         break;
 			}
