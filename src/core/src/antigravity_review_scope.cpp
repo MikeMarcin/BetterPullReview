@@ -67,11 +67,19 @@ namespace bpr::core {
 			&& std::ranges::all_of(aRecord.LaunchArguments, [](const std::string& aArgument) { return option_token(aArgument); });
 	}
 
-	auto shipped_antigravity_qualifications() noexcept -> std::span<const antigravity_qualification>
+	auto shipped_antigravity_qualifications() -> std::span<const antigravity_qualification>
 	{
-		// BPR-2429 records each platform and version a qualification course
-		// passed, with the owner. None has yet.
-		return { };
+		// BPR-2429. Each platform, scope and exact version a qualification
+		// course passed, as `scripts/antigravity_qualification.py record`
+		// writes it from the kept results in
+		// `docs/verification/antigravity-qualifications/`. None has yet.
+		// clang-format off
+		// BEGIN RECORDED QUALIFICATIONS (scripts/antigravity_qualification.py record; do not edit by hand)
+		static const auto recorded = std::vector<antigravity_qualification>{
+		};
+		// END RECORDED QUALIFICATIONS
+		// clang-format on
+		return recorded;
 	}
 
 	auto stable_name(const antigravity_scope_refusal aRefusal) noexcept -> std::string_view

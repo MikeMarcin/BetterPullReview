@@ -87,11 +87,13 @@ namespace bpr::core {
 	/// \brief The qualifications a shipped build carries.
 	///
 	/// \details Empty until BPR-2429 records a passing course for a platform
-	/// and version with the owner. Until then a shipped build qualifies no
+	/// and version with the owner (`scripts/antigravity_qualification.py
+	/// record`, from a course's results file; `check` keeps the table and the
+	/// kept results in step). Until then a shipped build qualifies no
 	/// scope anywhere: Antigravity CLI is offered and checked, but a review
 	/// with it is refused before the process starts, and no review content is
 	/// sent. A tests-on build's composition supplies the fixture's own records.
-	[[nodiscard]] auto shipped_antigravity_qualifications() noexcept -> std::span<const antigravity_qualification>;
+	[[nodiscard]] auto shipped_antigravity_qualifications() -> std::span<const antigravity_qualification>;
 
 	/// \brief Why a review with Antigravity may not run.
 	enum class antigravity_scope_refusal : std::uint8_t {

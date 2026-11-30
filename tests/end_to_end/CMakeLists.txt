@@ -5615,6 +5615,15 @@ endif()
 bpr_add_network_isolated_test(NAME fixture_agent_answers
     COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tests/scripts/fixture_agent_tests.py" "${CMAKE_BINARY_DIR}/fixture-agent")
 set_tests_properties(fixture_agent_answers PROPERTIES PASS_REGULAR_EXPRESSION "fixture-agent-answers:pass" ENVIRONMENT "BPR_FIXTURE_AGENT_PAUSE_MS=1")
+# RFC-BPR-0131 ([[BPR-2429]]). The installed-Antigravity qualification course
+# run against the fixture `agy` (its protocol steps, refusals, Stop's teardown
+# and a planted-customization negative control; a fixture run never qualifies)
+# and its recorder, which writes the shipped table only from a passing
+# real-runtime result and refuses a table that does not match the kept ones.
+bpr_add_network_isolated_test(NAME antigravity_qualification_course
+    WINDOWS_UNCONTAINED
+    COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tests/scripts/antigravity_qualification_tests.py" "${CMAKE_BINARY_DIR}/fixture-agent")
+set_tests_properties(antigravity_qualification_course PROPERTIES PASS_REGULAR_EXPRESSION "antigravity-qualification:pass" TIMEOUT 300)
 # RFC-BPR-0125 milestone 3 ([[BPR-2146]] AC11 to AC13), through the window.
 bpr_add_network_isolated_test(NAME application_prompt_macros_public_path
     WINDOWS_UNCONTAINED

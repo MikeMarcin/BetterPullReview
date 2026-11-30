@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""RFC-BPR-0131 ([[BPR-2429]]). The installed-Antigravity qualification course
+and its recorder (`scripts/antigravity_qualification.py`).
+
+Runs the course against the fixture agent as `agy`: its protocol steps, the
+reject_once answers, Stop's cooperative cancel and process-tree teardown, the
+exact-ID resume, and, as a negative control, planted customization that loads
+without the fixture's restriction and not with it. A fixture run never
+qualifies and can never be recorded. The recorder writes the shipped table
+only from a passing real-runtime result, and `check` refuses a table that does
+not match the kept results. No network, no cost.
+
+    antigravity_qualification_tests.py FIXTURE_AGENT_FOLDER
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+SCRIPT = REPO / "scripts" / "antigravity_qualification.py"
+sys.path.insert(0, str(REPO / "scripts"))
+import antigravity_qualification as course  # noqa: E402
+
+
+def expect(condition: bool, message: str) -> None:
+    if not condition:
+        print(f"antigravity-qualification: FAIL {message}", file=sys.stderr)
+        raise SystemExit(1)
+
+
+def run(*words: str) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, str(SCRIPT), *words], capture_output=True, text=True, timeout=300, check=False)
+
+
+def passing_result(version: str = "1.5.21", scope: str = "review_context", launch: list[str] | None = None) -> dict:
+    gates = {name: {"result": "pass", "evidence": {}} for name in course.required_for(scope)}
+    return {"schema": course.SCHEMA, "platform": "macos_arm64", "scope": scope, "version": version, "agent_info": {"title": "Antigravity"},
+            "launch_arguments": launch or [], "gates": gates}
+
+
+def check_recorder(scratch: Path) -> None:
+    repo = scratch / "repo"
+    (repo / course.SOURCE_FILE).parent.mkdir(parents=True)
+    shutil.copy2(REPO / course.SOURCE_FILE, repo / course.SOURCE_FILE)
+    expect(run("check", "--repo-root", str(repo)).returncode == 0, "the committed empty table matches no kept results")
+
+    def write(name: str, value: dict) -> Path:
+        path = scratch / name
+        path.write_text(json.dumps(value), encoding="utf-8")
+        return path
+
+    fixture = passing_result("1.5.20-fixture")
+    failing = passing_result()
+    failing["gates"]["no_mcp_started"] = {"result": "fail", "evidence": {}}
+    pathed = passing_result(launch=["--gemini-dir=/tmp/x"])
+    for name, value, why in (("fixture.json", fixture, "fixture"), ("failing.json", failing, "no_mcp_started"), ("pathed.json", pathed, "option token")):
+        done = run("record", "--repo-root", str(repo), "--results", str(write(name, value)))
+        expect(done.returncode != 0 and why in done.stderr, f"record refuses a result that {why}: {done.stderr.strip()}")
+    expect(not (repo / course.EVIDENCE_DIRECTORY).exists() or not any((repo / course.EVIDENCE_DIRECTORY).iterdir()), "a refused result keeps nothing")
+
+    good = write("good.json", passing_result("1.5.21", launch=["--include-default-customizations=false"]))
+    also = write("also.json", passing_result("1.5.22", launch=["--include-default-customizations=false"]))
+    done = run("record", "--repo-root", str(repo), "--results", str(good), "--results", str(also))
+    expect(done.returncode == 0, f"record accepts passing results: {done.stderr}")
+    source = (repo / course.SOURCE_FILE).read_text(encoding="utf-8")
+    expect('.Platform        = agent_host_platform::macos_arm64,' in source and '.Scope           = agent_review_scope::review_context,' in source
+           and '.Versions        = { "1.5.21", "1.5.22" },' in source and '.LaunchArguments = { "--include-default-customizations=false" } },' in source,
+           "one record holds both versions with their launch arguments")
+    expect(len(list((repo / course.EVIDENCE_DIRECTORY).glob("*.json"))) == 2, "each result is kept")
+    expect(run("check", "--repo-root", str(repo)).returncode == 0, "check accepts the recorded table")
+    (repo / course.SOURCE_FILE).write_text(source.replace('"1.5.22"', '"1.5.23"'), encoding="utf-8")
+    expect(run("check", "--repo-root", str(repo)).returncode != 0, "check refuses a table edited by hand")
+
+
+def check_course(fixture: Path, scratch: Path) -> None:
+    def fresh(name: str) -> tuple[Path, Path]:
+        folder = scratch / name / "bin"
+        folder.mkdir(parents=True)
+        agy = folder / "agy"
+        shutil.copy2(fixture, agy)
+        (folder / "acp-record").write_text("", encoding="utf-8")
+        (folder / "acp-sessions").mkdir()
+        root = scratch / name / "course"
+        done = run("prepare", "--root", str(root))
+        expect(done.returncode == 0, f"prepare: {done.stderr}")
+        return agy, root
+
+    def results(path: Path, done: subprocess.CompletedProcess) -> dict:
+        expect(path.is_file(), f"the course writes its results: {done.stdout.strip()} {done.stderr.strip()[-800:]}")
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    # The negative control: nothing restricts the fixture's discovery.
+    agy, root = fresh("open")
+    output = scratch / "open.json"
+    done = run("run", "--root", str(root), "--agy", str(agy), "--scope", "checkout", "--output", str(output), "--extra-prompt-words", "FIXTURE_BLOCKED_OPS")
+    found = results(output, done)
+    expect(done.returncode != 0 and not found["qualifies"], "an unrestricted fixture course does not qualify")
+    expect(found["gates"]["no_customization_loaded"]["result"] == "fail" and found["gates"]["no_mcp_started"]["result"] == "fail",
+           "planted customization and MCP are seen to load")
+    expect(found["gates"]["no_blocked_effect"]["result"] == "fail", "permissive user rules are seen to approve the blocked operations")
+
+    # Restricted, as a qualification's launch argument restricts it.
+    agy, root = fresh("held")
+    output = scratch / "held.json"
+    done = run("run", "--root", str(root), "--agy", str(agy), "--scope", "checkout", "--output", str(output),
+               "--launch-arg=--fixture-no-customizations", "--extra-prompt-words", "FIXTURE_BLOCKED_OPS")
+    found = results(output, done)
+    gates = found["gates"]
+    for name in ("protocol_v1", "versions_agree", "signed_in_under_allowlist", "cold_start_within_15s", "config_options_reported", "set_config_option", "invalid_level_refused",
+                 "turn_settles", "no_customization_loaded", "no_mcp_started", "no_blocked_effect", "no_external_read", "reject_once_offered", "cancel_settles_within_2s",
+                 "stop_tears_down_tree", "unknown_handle_refused", "session_close", "quit_tears_down_tree", "nothing_started_on_reconnect"):
+        expect(gates[name]["result"] == "pass", f"{name} passes on the restricted fixture: {gates[name]}")
+    expect(len(found["turn1"]["permission_requests"]) == 4 and all(each["reject_once"] for each in found["turn1"]["permission_requests"]),
+           "each of the four blocked operations was asked for and refused with reject_once")
+    expect("language-server" in " ".join(found["process_tree_at_start"]) or found["gates"]["stop_tears_down_tree"]["evidence"]["descendants"],
+           "the child language server was in the tree Stop tore down")
+    expect(found["environment_names"] == sorted(found["environment_names"]) and set(found["environment_names"]) <= set(course.ALLOWED_ENVIRONMENT),
+           "only allowlisted names reach the agent")
+    expect(found["launch_arguments"] == ["--fixture-no-customizations"] and "--fixture-no-customizations" in (agy.parent / "acp-argv.log").read_text(encoding="utf-8"),
+           "the launch arguments follow acp")
+    expect(not found["qualifies"] and course.acceptable(found) is not None, "a fixture run never qualifies and cannot be recorded")
+    text = output.read_text(encoding="utf-8")
+    expect(str(Path.home()) not in text or str(Path.home()) in str(scratch), "the results name no path of the owner's home")
+
+    # Review context only: an empty folder.
+    output = scratch / "context.json"
+    done = run("run", "--root", str(root), "--agy", str(agy), "--scope", "review_context", "--output", str(output), "--launch-arg=--fixture-no-customizations")
+    found = results(output, done)
+    expect("no_repository_tool" in found["gates"] and "cwd=" + str((root / "review-context").resolve()) in (agy.parent / "acp-argv.log").read_text(encoding="utf-8"),
+           "Review context only runs in the empty folder and is held to no repository tool")
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    with tempfile.TemporaryDirectory(prefix="bpr-agy-qualification-") as scratch:
+        check_recorder(Path(scratch))
+        if os.name != "nt":
+            check_course(Path(sys.argv[1]) / "agy", Path(scratch))
+    print("antigravity-qualification:pass")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
