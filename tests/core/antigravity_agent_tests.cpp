@@ -164,9 +164,14 @@ namespace {
 		auto model   = core::agent_session_option{ .Id = "model", .Kind = core::agent_session_option_kind::model, .Current = aModel };
 		model.Values = { { .Value = "gemini-pro", .Name = "Gemini Pro" }, { .Value = "gemini-flash", .Name = "Gemini Flash" } };
 		auto level   = core::agent_session_option{ .Id = "thought_level", .Kind = core::agent_session_option_kind::thinking_level, .Current = aLevel };
-		level.Values = aModel == "gemini-flash" ? std::vector<core::agent_session_option_value>{ { .Value = "minimal", .Name = "minimal" }, { .Value = "low", .Name = "low" } }
-												: std::vector<core::agent_session_option_value>{ { .Value = "low", .Name = "low" }, { .Value = "high", .Name = "high" } };
-		auto mode    = core::agent_session_option{ .Id = "mode", .Current = "review" };
+		// Assigned per branch: GCC 15 reports a dangling pointer for a
+		// conditional between two vector temporaries.
+		if (aModel == "gemini-flash") {
+			level.Values = { { .Value = "minimal", .Name = "minimal" }, { .Value = "low", .Name = "low" } };
+		} else {
+			level.Values = { { .Value = "low", .Name = "low" }, { .Value = "high", .Name = "high" } };
+		}
+		auto mode = core::agent_session_option{ .Id = "mode", .Current = "review" };
 		return { model, level, mode };
 	}
 
