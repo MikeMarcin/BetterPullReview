@@ -224,8 +224,12 @@ release ships:
 - **Signing in** happens outside BetterPullReview: run `agy acp --login` in
   Terminal. On a Mac, Antigravity CLI keeps its sign-in in your Keychain and
   shares it between folders, so BetterPullReview's reviews use the same
-  sign-in as your own Antigravity CLI. When Check finds no sign-in it names
-  the exact command. BetterPullReview passes no API key or credential file,
+  sign-in as your own Antigravity CLI. On Linux it tries the desktop keyring
+  (Secret Service) first. Without an unlocked one, as in a headless
+  session or a fresh virtual machine, the sign-in stays in the folder, so
+  BetterPullReview's folder needs a sign-in of its own:
+  `agy acp --login '--gemini-dir=FOLDER'`. When Check finds no sign-in it
+  names the exact command, with the folder everywhere but on a Mac. BetterPullReview passes no API key or credential file,
   never reads the sign-in and never takes part in it; the agent gets only the
   usual environment names (`HOME`, `PATH`, the language and temporary-folder
   names).

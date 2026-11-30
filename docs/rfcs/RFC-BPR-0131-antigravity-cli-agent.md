@@ -462,3 +462,24 @@ The owner answered "Yes, test it".
   server, are planted by the course now. An inventory turn under the shipped
   conditions offered only agy's built-in commands, and the recorded course
   was rerun with these plants on 2026-11-29: every gate passed, none loaded.
+
+**Observed on Linux (1.5.20 linux_amd64, Ubuntu 26.04 guest, 2026-11-29,
+[BPR-2431](../issues/40-parked/BPR-2431-antigravity-linux-qualification.md)).**
+
+- **Keyring.** `agy` uses go-keyring's Secret Service provider, with a
+  file fallback (strings in the binary). The guest's session bus offers
+  `org.freedesktop.secrets` (gnome-keyring 50, D-Bus activated), but it has
+  no unlocked default collection. A signed-out `session/new` in BPR's
+  absolute folder logs `Failed to load stored token from keyring, falling
+  back to file: failed to unlock correct collection
+  '/org/freedesktop/secrets/aliases/default'` and answers "Authentication
+  required". So without an unlocked keyring the sign-in belongs to the
+  folder, and BPR's folder needs its own. Sharing through an unlocked desktop
+  keyring, as on macOS, has not been observed on Linux.
+- **Sign-in command.** `agy acp --login --gemini-dir=FOLDER` prints a Google
+  link (redirect `https://antigravity.google/oauth-callback`) and asks for
+  the authorization code or the landing page's URL, so it works without a
+  browser on the machine. Check's command, which names the folder off macOS,
+  is therefore kept.
+- **Plugin secrets** go to `~/.config/antigravity/plugin-secrets.json`
+  whatever the folder. BPR adds no plugins.

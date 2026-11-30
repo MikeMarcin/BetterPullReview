@@ -112,3 +112,11 @@ Kept by the implementer as work proceeds; see the latest dated entry below.
 - Every required gate passed; no canary loaded and no planted skill was offered (13 built-in commands). Recorded in place of the v2 result (same file name, so `shipped_antigravity_qualifications()` is unchanged); the v2 result is kept under `docs/verification/BPR-2429-antigravity-qualification/` as `superseded-…-v2-before-skill-canaries.json`. `antigravity_qualification.py check` passes. Details on BPR-2429. Nine real model turns.
 - Closeout still waits on BPR-2431 (Linux) and BPR-2432 (Windows); AC01 to AC06 and AC09 stay Partial.
 
+
+### 2026-11-29: BPR-2431 Linux prepared, parked on the owner's sign-in
+
+- Owner instruction, verbatim: "Start Linux". Environment: the existing Intel Mac Ubuntu 26.04 Lima guest (`ssh intel-mbp`, `ubuntu26`, already running); nothing created. Lane worktree in the guest `/home/bpr/src/bpr-2431`, build tree `/home/bpr/src/BetterPullReview/build/bpr-2431-dev`.
+- Lane commits: `e8d354b47` claim (main mirror `58e0c72ae`); `621fdd6e4` and `2870d0006`, two GCC-only compile fixes; the park commit follows, mirrored to main.
+- Linux compile, the M2 to M4 gap: every first-party object compiles under GCC 15.2. 87 links then failed when the guest's disk filled. The test binaries the focused rows don't use were removed from this lane's tree (18 GiB free after). Focused tests: 27 of 27 passed, `antigravity_qualification_course` (`/proc` teardown) included.
+- `agy` 1.5.20 linux_amd64, installed with Google's installer. The guest has no unlocked keyring, so the sign-in falls back to a file in the folder and BPR's folder needs its own. Check's folder-naming command is kept, and settings.md and the RFC say so. Real model turns: 0.
+- Pending: the owner's sign-in (command on BPR-2431), then the Linux course and `record`. AC01 to AC06 stay Partial until Linux and Windows are recorded or ruled out.
