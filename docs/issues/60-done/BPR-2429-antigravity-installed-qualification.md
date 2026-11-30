@@ -21,7 +21,7 @@ Isolated course with the official binary: record version, platform, launch restr
 ## Acceptance
 
 - **Installed-runtime side of AC01 to AC06 and AC09**, per platform, with the exact version and the scope that passed. Fixture success is not this evidence.
-- **Split, 2026-11-29 (coordinator, on closing the macOS part):** this card closes on macOS. The Linux share of AC01 to AC06 is [BPR-2431](../10-backlog/BPR-2431-antigravity-linux-qualification.md). The Windows share and AC09 are [BPR-2432](../10-backlog/BPR-2432-antigravity-windows-qualification.md).
+- **Split, 2026-11-29 (coordinator, on closing the macOS part):** this card closes on macOS. The Linux share of AC01 to AC06 is [BPR-2431](../30-in-progress/BPR-2431-antigravity-linux-qualification.md). The Windows share and AC09 are [BPR-2432](../10-backlog/BPR-2432-antigravity-windows-qualification.md).
 
 ## Agent-side work (2026-11-29)
 
