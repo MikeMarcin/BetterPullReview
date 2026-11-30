@@ -216,6 +216,42 @@ namespace bpr::core {
 	/// connection retired. While Stop cancels the turn, a request is answered
 	/// `cancelled`.
 	[[nodiscard]] auto decide_acp_request(const acp_request_facts& aFacts) noexcept -> acp_request_decision;
+	/// \brief What a settled Antigravity turn's end is decided from.
+	struct acp_turn_end_facts
+	{
+		/// The turn wrote answer text that is not only white space.
+		bool Answered = false;
+		/// BetterPullReview refused at least one of the turn's own permission
+		/// requests.
+		bool Refused = false;
+	};
+
+	/// \brief How a turn that ended (`end_turn`) is shown.
+	enum class acp_turn_ending : std::uint8_t {
+		/// As the agent answered.
+		answered,
+		/// With no answer after a refusal: stopped, with the reason said,
+		/// never an empty answer.
+		stopped_after_refusal,
+		/// With an answer cut short by a refusal: kept, with a note that it
+		/// may be incomplete.
+		cut_short_after_refusal,
+	};
+	[[nodiscard]] auto stable_name(acp_turn_ending aEnding) noexcept -> std::string_view;
+
+	/// \brief RFC-BPR-0131 amendment of 2026-11-29 ([[BPR-2429]]). Decides how
+	/// a turn that ended is shown.
+	///
+	/// \details Antigravity 1.5.20 ends its own turn when a permission request
+	/// is answered with anything but approval (`reject_once` or an error
+	/// alike), and reports `end_turn` with no answer. A turn that answered and
+	/// had no refusal is shown as answered; otherwise as stopped, or cut
+	/// short, after the refusal.
+	[[nodiscard]] auto decide_acp_turn_end(const acp_turn_end_facts& aFacts) noexcept -> acp_turn_ending;
+
+	/// \brief The words the Agent tab shows for a turn that did not end as
+	/// answered; empty for `answered`.
+	[[nodiscard]] auto acp_turn_ending_words(acp_turn_ending aEnding) noexcept -> std::string_view;
 } // namespace bpr::core
 
 #endif

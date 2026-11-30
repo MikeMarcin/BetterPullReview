@@ -1360,6 +1360,10 @@ namespace bpr::application {
 		bool AcpCancelling    = false;
 		bool AcpCancelSettled = false;
 		bool AcpPromptWritten = false;
+		/// This turn wrote answer text, and refused one of its own permission
+		/// requests: what `core::decide_acp_turn_end` reads at `end_turn`.
+		bool AcpAnswered      = false;
+		bool AcpRefusedInTurn = false;
 	};
 
 	/// \brief Every terminal condition the host exposes distinctly.

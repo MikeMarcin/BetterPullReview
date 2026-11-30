@@ -173,4 +173,35 @@ namespace bpr::core {
 		}
 		return { .Verdict = aFacts.RejectOffered ? acp_request_verdict::reject_once : acp_request_verdict::cancel_and_retire, .Reason = reason };
 	}
+
+	auto stable_name(const acp_turn_ending aEnding) noexcept -> std::string_view
+	{
+		switch (aEnding) {
+		case acp_turn_ending::answered:                return "answered";
+		case acp_turn_ending::stopped_after_refusal:   return "stopped_after_refusal";
+		case acp_turn_ending::cut_short_after_refusal: return "cut_short_after_refusal";
+		}
+		return "answered";
+	}
+
+	auto decide_acp_turn_end(const acp_turn_end_facts& aFacts) noexcept -> acp_turn_ending
+	{
+		if (!aFacts.Refused) {
+			return acp_turn_ending::answered;
+		}
+		return aFacts.Answered ? acp_turn_ending::cut_short_after_refusal : acp_turn_ending::stopped_after_refusal;
+	}
+
+	auto acp_turn_ending_words(const acp_turn_ending aEnding) noexcept -> std::string_view
+	{
+		switch (aEnding) {
+		case acp_turn_ending::answered: return { };
+		case acp_turn_ending::stopped_after_refusal:
+			return "Stopped: Antigravity tried an action this review doesn't allow, and ended its turn without answering. Nothing it asked for ran. "
+				   "Send your question again; it can answer from the review without changing files, running commands or fetching anything.";
+		case acp_turn_ending::cut_short_after_refusal:
+			return "Antigravity tried an action this review doesn't allow and ended its turn there, so this answer may be incomplete. Nothing it asked for ran.";
+		}
+		return { };
+	}
 } // namespace bpr::core

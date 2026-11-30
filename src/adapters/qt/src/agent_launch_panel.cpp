@@ -88,7 +88,7 @@ namespace bpr::qt {
 			case failure::invalid_runtime_metadata:      return QStringLiteral("What it reported about its model or session isn't readable.");
 			case failure::input_too_large:               return QStringLiteral("The question and its context are larger than an agent may be sent.");
 			case failure::not_signed_in:                 return QStringLiteral("It isn't signed in.");
-			case failure::tool_refused:                  return QStringLiteral("It tried a tool a drafting run may not use, so the run was stopped.");
+			case failure::tool_refused:                  return QStringLiteral("It tried a tool or action this run may not use, so the run was stopped.");
 			case failure::helpers_unfinished:            return QStringLiteral("It stopped before the helpers it started finished.");
 			case failure::usage_limit:                   return QStringLiteral("Its account has reached its usage limit.");
 			case failure::option_unavailable:            return QStringLiteral("The model or thinking level chosen isn't one it offers now, so nothing was sent.");

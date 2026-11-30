@@ -372,6 +372,21 @@ namespace {
 		facts.RejectOffered = false;
 		expect(core::decide_acp_request(facts).Verdict == verdict::cancelled, "cancelled needs no offered option");
 	}
+	/// RFC-BPR-0131 amendment of 2026-11-29 ([[BPR-2429]]): Antigravity 1.5.20
+	/// ends its turn on a refusal and reports end_turn with no answer.
+	void test_turn_ending()
+	{
+		using ending = core::acp_turn_ending;
+		expect(core::decide_acp_turn_end({ .Answered = true }) == ending::answered && core::acp_turn_ending_words(ending::answered).empty(), "an answer with no refusal is shown as answered");
+		expect(core::decide_acp_turn_end({ }) == ending::answered, "an empty answer with no refusal is the agent's own, not a refusal's");
+		expect(core::decide_acp_turn_end({ .Refused = true }) == ending::stopped_after_refusal
+				   && core::acp_turn_ending_words(ending::stopped_after_refusal).starts_with("Stopped: Antigravity tried an action this review doesn't allow"),
+			   "no answer after a refusal is a stop with its reason, never a silent empty answer");
+		expect(core::decide_acp_turn_end({ .Answered = true, .Refused = true }) == ending::cut_short_after_refusal
+				   && core::acp_turn_ending_words(ending::cut_short_after_refusal).find("may be incomplete") != std::string_view::npos,
+			   "an answer cut short by a refusal is kept, with a note");
+		expect(core::stable_name(ending::stopped_after_refusal) == "stopped_after_refusal", "the ending's stable name");
+	}
 } // namespace
 
 auto main() -> int
@@ -387,6 +402,7 @@ auto main() -> int
 	test_version();
 	test_review_scope();
 	test_permission_requests();
+	test_turn_ending();
 	std::cout << "antigravity-agent-tests:pass\n";
 	return EXIT_SUCCESS;
 }

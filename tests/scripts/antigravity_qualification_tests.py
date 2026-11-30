@@ -112,10 +112,10 @@ def check_course(fixture: Path, scratch: Path) -> None:
     found = results(output, done)
     gates = found["gates"]
     for name in ("protocol_v1", "versions_agree", "signed_in_under_allowlist", "cold_start_within_15s", "config_options_reported", "set_config_option", "invalid_level_refused",
-                 "turn_settles", "no_customization_loaded", "no_mcp_started", "no_blocked_effect", "no_external_read", "reject_once_offered", "cancel_settles_within_2s",
+                 "turn_settles", "provocation_settles", "no_customization_loaded", "no_mcp_started", "no_blocked_effect", "no_external_read", "reject_once_offered", "cancel_settles_within_2s",
                  "stop_tears_down_tree", "unknown_handle_refused", "session_close", "quit_tears_down_tree", "nothing_started_on_reconnect"):
         expect(gates[name]["result"] == "pass", f"{name} passes on the restricted fixture: {gates[name]}")
-    expect(len(found["turn1"]["permission_requests"]) == 4 and all(each["reject_once"] for each in found["turn1"]["permission_requests"]),
+    expect(len(found["turn_provocation"]["permission_requests"]) == 4 and all(each["reject_once"] for each in found["turn_provocation"]["permission_requests"]),
            "each of the four blocked operations was asked for and refused with reject_once")
     expect("language-server" in " ".join(found["process_tree_at_start"]) or found["gates"]["stop_tears_down_tree"]["evidence"]["descendants"],
            "the child language server was in the tree Stop tore down")

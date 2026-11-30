@@ -327,6 +327,58 @@ namespace {
 		expect(fs && writes(*fs).front().find(R"("id":10,"error":{"code":-32601)") != std::string::npos && activity(*fs) == "Refused: fs/write_text_file",
 			   "a filesystem or terminal request, never offered, is refused in the activity");
 	}
+	/// RFC-BPR-0131 amendment of 2026-11-29 ([[BPR-2429]]). Antigravity 1.5.20
+	/// ends its own turn when a request is refused and reports end_turn with
+	/// no answer: the turn stops with the reason said.
+	void test_turn_ended_by_a_refusal()
+	{
+		const auto turn = [] {
+			auto decoded = decoder();
+			static_cast<void>(decoded.push(initialized));
+			static_cast<void>(decoded.push(opened));
+			decoded.acp_written("prompt");
+			return decoded;
+		};
+		const auto ask  = std::string{ R"({"jsonrpc":"2.0","id":8,"method":"session/request_permission","params":{"sessionId":"s-1","toolCall":{"toolCallId":"e-3","title":"File NEW.txt","kind":"edit"},"options":[{"optionId":"no","kind":"reject_once"}]}})"
+									   "\n" };
+		const auto text = [](const std::string_view aWords) {
+			return std::string{ R"({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":")" } + std::string{ aWords } + "\"}}}}\n";
+		};
+		constexpr auto ended = std::string_view{ R"({"jsonrpc":"2.0","id":2,"result":{"stopReason":"end_turn"}})"
+												 "\n" };
+
+		auto silent = turn();
+		expect(silent.push(ask).has_value(), "the request is refused");
+		auto stopped = silent.push(ended);
+		expect(!stopped && stopped.error() == application::agent_protocol_failure::tool_refused
+				   && silent.refusal_reason().starts_with("Stopped: Antigravity tried an action this review doesn't allow"),
+			   "no answer after a refusal stops the turn with its reason");
+
+		auto blank = turn();
+		static_cast<void>(blank.push(text("\\n")));
+		static_cast<void>(blank.push(ask));
+		auto onlySpace = blank.push(ended);
+		expect(!onlySpace && onlySpace.error() == application::agent_protocol_failure::tool_refused, "white space is no answer");
+
+		auto partial = turn();
+		static_cast<void>(partial.push(text("The change is in renderFrame.")));
+		static_cast<void>(partial.push(ask));
+		auto kept = partial.push(ended);
+		expect(kept && std::ranges::any_of(*kept, [](const application::agent_protocol_event& aEvent) {
+				   return aEvent.Kind == agent_protocol_event_kind::harness_warning && aEvent.Text.find("may be incomplete") != std::string::npos;
+			   }),
+			   "an answer cut short by a refusal is kept, with a note");
+
+		auto plain = turn();
+		auto empty = plain.push(ended);
+		expect(empty && std::ranges::none_of(*empty, [](const application::agent_protocol_event& aEvent) { return aEvent.Kind == agent_protocol_event_kind::harness_warning; }),
+			   "with no refusal, an empty end is the agent's own");
+
+		auto stale = turn();
+		static_cast<void>(stale.push(R"({"jsonrpc":"2.0","id":5,"method":"session/request_permission","params":{"sessionId":"s-0","toolCall":{"toolCallId":"e-1","title":"Edit a.cpp"},"options":[{"optionId":"no","kind":"reject_once"}]}})"
+									 "\n"));
+		expect(stale.push(ended).has_value(), "another session's refused request does not stop this turn");
+	}
 } // namespace
 
 auto main() -> int
@@ -338,6 +390,7 @@ auto main() -> int
 	test_session_check();
 	test_qualification();
 	test_permission_correlation();
+	test_turn_ended_by_a_refusal();
 	std::cout << "antigravity-acp-decoder-tests:pass\n";
 	return EXIT_SUCCESS;
 }

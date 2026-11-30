@@ -2,7 +2,7 @@
 id: "RFC-BPR-0131"
 title: "Antigravity CLI for Gemini-powered pull request review"
 status: "In Progress"
-metadata: {"origin":"Owner request to add Gemini CLI and Gemini model support, revised on 2026-11-29 to target Antigravity CLI","inspected_revision":"3d47bd343","runtime_probe":"Antigravity CLI 1.5.20, macOS arm64, isolated and signed out, 2026-11-29","milestone_plan":{"id":"antigravity-cli-v1","path":"docs/rfcs/plans/antigravity-cli-v1/milestone-plan.json"},"baseline":"d9aefa9401c49d86216c22dee7e3a59ef4d67b70","mandate":"owner, 2026-11-29: \"/implement-rfc RFC-DRAFT-0001-antigravity-cli-agent.md\"; no amendments"}
+metadata: {"origin":"Owner request to add Gemini CLI and Gemini model support, revised on 2026-11-29 to target Antigravity CLI","inspected_revision":"3d47bd343","runtime_probe":"Antigravity CLI 1.5.20, macOS arm64, isolated and signed out, 2026-11-29","milestone_plan":{"id":"antigravity-cli-v1","path":"docs/rfcs/plans/antigravity-cli-v1/milestone-plan.json"},"baseline":"d9aefa9401c49d86216c22dee7e3a59ef4d67b70","mandate":"owner, 2026-11-29: \"/implement-rfc RFC-DRAFT-0001-antigravity-cli-agent.md\"; amended 2026-11-29 (owner-approved): BetterPullReview's own Antigravity settings folder"}
 depends_on: ["RFC-BPR-0011", "RFC-BPR-0012", "RFC-BPR-0023", "RFC-BPR-0092", "RFC-BPR-0096", "RFC-BPR-0101", "RFC-BPR-0103", "RFC-BPR-0104", "RFC-BPR-0107", "RFC-BPR-0126"]
 ---
 
@@ -329,3 +329,85 @@ checkout.
 - **AC10** · The published capability row, security overview, Settings guide
   and removal notices reflect the qualified controls, auth requirements and
   Antigravity-owned data. The documentation gate passes.
+
+## Amendment — BetterPullReview's own Antigravity settings folder (2026-11-29)
+
+Owner-approved direction, 2026-11-29. The owner had the agents run and
+inspect the real `agy` themselves
+([BPR-2429](../issues/40-parked/BPR-2429-antigravity-installed-qualification.md)).
+This amendment replaces "BPR preserves the user's Antigravity settings and
+trust decisions". Everything else above still governs. Nothing is qualified
+under it yet. The open items below must be settled before a course can be
+recorded.
+
+**Why.** Antigravity CLI 1.5.20 (macOS arm64) applies its user settings
+before it asks the client. A course home whose settings had Tool Permission
+always-proceed, Sandbox off and Non-Workspace Access off loaded every user
+and workspace customization and started the user and workspace MCP servers.
+It ran `touch` and `curl` and read a file outside the review, and the client
+got no permission request. That held with no restriction and with
+`--include-default-customizations=false --sandbox --disable-telemetry`. User
+settings override client permissions, so BPR cannot hold the boundary while
+the user's settings apply.
+
+**Direction.** A qualified launch names a settings folder of BPR's own
+(`--gemini-dir`), with settings BPR writes and nothing else of the user's.
+The user's `~/.gemini`, its settings, trust decisions and sign-in are not
+changed. `--gemini-dir` and `--app-data-dir` appear in `agy acp --help` but
+not in Antigravity's public ACP documentation. A per-client settings folder
+therefore rests on undocumented behaviour, and each qualification record must
+say so.
+
+**Observed on 1.5.20 (macOS arm64, course home, 2026-11-29).**
+
+- **The folder must be absolute.** With a relative `--gemini-dir=.bpr-gemini`,
+  app data and settings resolve under `$HOME/.bpr-gemini`. But the backend
+  logs `Failed to resolve GeminiDir ".bpr-gemini": ... must be an absolute
+  path ... falling back to default` (`launcher.go`). With no flag, it logs the
+  same line for its own default `.gemini`. So part of the backend falls back
+  to the default folder, and the relative-token runs mixed the two folders.
+  With an absolute value the line is gone. The Review context only course
+  that passed every gate under the relative token is therefore void and was
+  not recorded
+  (`docs/verification/BPR-2429-antigravity-qualification/void-macos_arm64-review_context-1.5.20-relative-gemini-dir.json`).
+  A record keeps option tokens, never paths. An absolute folder therefore
+  needs a record form that the host completes with BPR's own folder, decided
+  in core. That form is not written yet.
+- **Sign-in belongs to the folder, under a `HOME` without a keychain.** A
+  fresh folder answers `session/new` with "Authentication required". Under
+  the real `HOME`, Antigravity keeps its sign-in in the OS keyring (macOS
+  Keychain service `antigravity`) and falls back to a token file only when
+  the keyring is unavailable. That comes from third-party research. It fits
+  the logged `Keyring SaveToken` attempt and its fallback to the file. Nobody has observed whether keychain entries
+  are kept apart per `--gemini-dir`. If they are not, a BPR folder under the
+  real `HOME` could share or overwrite the user's own entry. Settling that
+  means touching the owner's real Keychain, so it waits for the owner.
+- **Keychain dialog.** When `agy` saves a token under a `HOME` with no
+  keychain, at sign-in or at the hourly refresh, it tries the keychain first.
+  macOS then shows "Keychain Not Found" for about 5 s, and `agy` falls back to
+  the token file. This was seen from the owner's own interactive `agy` in the
+  course home. A course must therefore finish inside one token lifetime, or
+  it will raise the dialog on the owner's desktop.
+- **A refused action ends the turn.** 1.5.20 cancels its own turn
+  (`CancelCascadeInvocation`) when a permission request is answered with
+  anything but approval. `reject_once` and a JSON-RPC error both do this. It
+  then reports `end_turn` with no answer. No setting is known to change this.
+  BPR still answers `reject_once`. A turn that ends with no answer after a
+  refusal shows "Stopped: Antigravity tried an action this review doesn't
+  allow…" instead of an empty answer. An answer cut short by a refusal is
+  kept, with a note that it may be incomplete (`core::decide_acp_turn_end`).
+  A review prompt that invites no action is answered normally. Because the
+  turn ends at the first refusal, a course must provoke each blocked
+  operation in a turn of its own: one refusal otherwise hides the rest.
+  `initialize` advertises `_meta.antigravity.systemPrompt.append`, whose
+  schema is undocumented.
+- **The checkout stays unqualified on 1.5.20.** Its own
+  `.agents/mcp_config.json` server started even under
+  `--include-default-customizations=false`.
+
+**Candidate for the next course.** An absolute BPR-owned folder, with a
+BPR-written `antigravity-cli/settings.json` that asks for every tool
+(`toolPermission` strict, `allowNonWorkspaceAccess` false, agent mode not
+auto), plus `--include-default-customizations=false` and `--sandbox`. Each
+blocked operation is provoked in its own turn. The `settings.json` keys come
+from third-party research and are unverified until a course observes them.

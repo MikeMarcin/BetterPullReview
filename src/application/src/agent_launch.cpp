@@ -5172,7 +5172,9 @@ namespace bpr::application {
 			}
 		}
 		aEvents.push_back({ .Kind = agent_protocol_event_kind::protocol_write, .Text = acp_prompt(NativeTurn, RemoteThread, AcpTurn.Prompt), .Item = "prompt" });
-		Phase = 3U;
+		AcpAnswered      = false;
+		AcpRefusedInTurn = false;
+		Phase            = 3U;
 		return { };
 	}
 
@@ -5309,6 +5311,9 @@ namespace bpr::application {
 					AcpThinking = false;
 					events.push_back(doing_event(core::agent_doing::writing));
 				}
+				if (std::ranges::any_of(*text, [](const char aCharacter) { return aCharacter != ' ' && aCharacter != '\n' && aCharacter != '\r' && aCharacter != '\t'; })) {
+					AcpAnswered = true;
+				}
 				events.push_back({ .Kind = agent_protocol_event_kind::output, .Text = *text, .Item = "acp-" + std::to_string(NativeTurn) + "-" + std::to_string(AcpMessageItem), .CompleteItem = false });
 				return events;
 			}
@@ -5384,6 +5389,11 @@ namespace bpr::application {
 																									   : asked);
 			switch (decision.Verdict) {
 			case core::acp_request_verdict::reject_once:
+				// Antigravity 1.5.20 ends its turn on a refusal of its own
+				// request (RFC-BPR-0131 amendment of 2026-11-29).
+				if (decision.Reason == core::acp_request_reason::out_of_scope) {
+					AcpRefusedInTurn = true;
+				}
 				events.push_back(acp_answer(*identity, "{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"" + json_escape(*reject) + "\"}}"));
 				AcpOpen.push_back(*identity);
 				return events;
@@ -5559,6 +5569,16 @@ namespace bpr::application {
 			return acp_fail(agent_protocol_failure::remote_failed, "Antigravity refused to answer this request.");
 		} else if (*reason != "end_turn") {
 			return std::unexpected(agent_protocol_failure::malformed_frame);
+		} else {
+			// A turn that ended after a refusal says so: never a silent
+			// empty answer (RFC-BPR-0131 amendment of 2026-11-29).
+			const auto ending = core::decide_acp_turn_end({ .Answered = AcpAnswered, .Refused = AcpRefusedInTurn });
+			if (ending == core::acp_turn_ending::stopped_after_refusal) {
+				return acp_fail(agent_protocol_failure::tool_refused, std::string{ core::acp_turn_ending_words(ending) });
+			}
+			if (ending == core::acp_turn_ending::cut_short_after_refusal) {
+				events.push_back({ .Kind = agent_protocol_event_kind::harness_warning, .Text = std::string{ core::acp_turn_ending_words(ending) } });
+			}
 		}
 		Phase = 4U;
 		AcpOpen.clear();

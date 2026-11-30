@@ -239,6 +239,10 @@ release ships:
   qualified for review on this computer; the Agent tab says it isn't
   qualified, and a question sent to it is refused before anything of the
   review is sent.
+- **When Antigravity tries an action a review doesn't allow,** it ends its
+  turn there. Once a version is qualified, the Agent tab then says
+  "Stopped: Antigravity tried an action this review doesn't allow…" instead
+  of showing an empty answer, and nothing it asked for runs.
 - **Check**, once a version is qualified, runs `agy --version`, then opens one
   Antigravity session in an empty folder and closes it. It sends no question
   and no code; it tells a ready session from a sign-in Antigravity asks for

@@ -2354,7 +2354,12 @@ as text), else nothing. Every agent-initiated permission request is answered
 by `core::decide_acp_request`: malformed, stale and in-turn requests all
 select the agent's own `reject_once` option and show as refused in the turn's
 activity; one that offers no rejection is cancelled and the connection
-retired.
+retired. Antigravity 1.5.20 ends its own turn at a refused request, whether
+answered `reject_once` or with an error, and reports `end_turn` with no answer
+([[BPR-2429]]). `core::decide_acp_turn_end` therefore stops such a turn with
+"Stopped: Antigravity tried an action this review doesn't allow…" (the run's
+refusal reason, `tool_refused`), never an empty answer. An answer a refusal
+cut short is kept, with a note that it may be incomplete.
 
 **Qualification.** Antigravity applies its own rules before it asks the
 client and can discover customization and MCP servers in its configuration
