@@ -659,9 +659,15 @@ namespace {
 		if (holds(aRequest, "bpr.tour-draft.v2")) {
 			// Two stops on the fixture's renderer change, so each stop has a
 			// chat of its own ([[BPR-2154]]).
+			// [[BPR-2462]]. On the two-file reading pull request (github.com
+			// and GHES alike), two stops on its changed files, for the course
+			// that drafts a tour and publishes it.
 			const auto stops = holds(aRequest, "src/engine/renderer.cpp")
 				? std::string{ R"({"path":"src/engine/renderer.cpp","first_line":3,"last_line":8,"title":"Where the change starts","explanation":"draw() now draws the scene between clear() and present()."},)"
 							   R"({"path":"src/engine/renderer.cpp","first_line":10,"last_line":14,"title":"The new resize","explanation":"resize() keeps the new size for the next frame."})" }
+				: holds(aRequest, "secondary.cpp") && holds(aRequest, "review.cpp")
+				? std::string{ R"({"path":"review.cpp","first_line":3,"last_line":5,"title":"Where the review starts","explanation":"These lines set up the review."},)"
+							   R"({"path":"secondary.cpp","first_line":2,"last_line":4,"title":"What it calls","explanation":"The review reads these lines next."})" }
 				: std::string{ };
 			return R"({"schema":"bpr.tour-draft.v2","stops":[)" + stops + "]}";
 		}
