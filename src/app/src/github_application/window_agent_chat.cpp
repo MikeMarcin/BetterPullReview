@@ -62,8 +62,12 @@ namespace bpr::app {
 		// The same public gesture prepares the exact selected-thread reply,
 		// or opens the current-line draft. It cannot publish.
 		Window->comment_action()->trigger();
+		// [[BPR-2454]]. A placement warning can block publication while the
+		// selected private draft remains editable.
+		const auto* const editor = Window->review_editor();
 		if (!ReviewDraft || DraftScope != scope || ReviewDraft->Anchor != anchor
-			|| !Window->comment_action()->isEnabled() || !Window->review_editor()->publish_action()->isEnabled()) {
+			|| !Window->comment_action()->isEnabled() || !core::supported_comment_target(ReviewDraft->Anchor.Side)
+			|| editor->body_editor()->isReadOnly() || editor->rejected_candidate()) {
 			aRefused();
 			return;
 		}

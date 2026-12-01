@@ -4251,8 +4251,11 @@ function(bpr_verify_app_source_tree app_source_root)
 	# right drawer's tabs follow the document tab in front (core decides,
 	# Qt presents). No grant, provider, transport or publication change; full
 	# application and mutation-branch digests are unchanged.
+	# [[BPR-1862]] release qualification: window_agent_chat.cpp checks
+	# private draft editability after Comment opens the selected line.
+	# Anchor, scope, revision and conflict checks still guard the edit.
 	set(bpr_expected_production_app_manifest_digest
-        "9fad1d5ea841c8c2d762826380790ee6fdec4d93485f8496164edb99bc093e65"
+        "2b7bc565daeee7abbc3b855f9105c1c7edda7fc5d29d16aef41335eb35ad592b"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
