@@ -96,10 +96,32 @@ namespace bpr::qt {
 		/// text. [[BPR-2278]]: the card starts at the route's left, the
 		/// drawer's content edge (its border a pixel in), with the grip
 		/// inside it before the circle.
-		constexpr int card_left = 1;
-		constexpr int ring_left = 16;
-		constexpr int ring_size = 22;
-		constexpr int text_left = ring_left + ring_size + 10;
+		constexpr int card_left      = 1;
+		constexpr int ring_left      = 16;
+		constexpr int base_ring_size = 22;
+
+		/// [[BPR-2459]]. The ring a stop's number is drawn in, at \p aPart's
+		/// text zoom: the number grows with the text, and the ring with it.
+		[[nodiscard]] auto ring_size_of(const QWidget* const aPart) -> int
+		{
+			return aPart == nullptr ? base_ring_size : static_cast<int>(std::lround(base_ring_size * text_zoom_factor(*aPart)));
+		}
+
+		/// Where a stop's words start, right of its ring.
+		[[nodiscard]] auto text_left_of(const QWidget* const aPart) -> int { return ring_left + ring_size_of(aPart) + 10; }
+
+		/// A card's words start right of the ring at the zoom it is drawn at.
+		void fit_card_text_left(QWidget& aCard)
+		{
+			if (auto* const column = aCard.layout(); column != nullptr) {
+				auto       margins = column->contentsMargins();
+				const auto left    = text_left_of(&aCard) - 6;
+				if (margins.left() != left) {
+					margins.setLeft(left);
+					column->setContentsMargins(margins);
+				}
+			}
+		}
 		/// [[BPR-1925]] v002. How far a stop's text box reaches round the
 		/// words, into the card's margin: sideways, and up and down (the
 		/// fields are six pixels apart).
@@ -363,11 +385,18 @@ namespace bpr::qt {
 			{
 				setObjectName(QStringLiteral("tourProposedStop"));
 				auto* const column = new QVBoxLayout{ this };
-				column->setContentsMargins(text_left - 6, 10, 12, 10);
+				column->setContentsMargins(text_left_of(this) - 6, 10, 12, 10);
 			}
 			int Number = 0;
 
 		protected:
+			void changeEvent(QEvent* aEvent) override
+			{
+				QWidget::changeEvent(aEvent);
+				if (aEvent->type() == QEvent::FontChange || aEvent->type() == QEvent::ParentChange) {
+					fit_card_text_left(*this);
+				}
+			}
 			void paintEvent(QPaintEvent* /*aEvent*/) override
 			{
 				auto painter = QPainter{ this };
@@ -387,13 +416,14 @@ namespace bpr::qt {
 					return;
 				}
 				// The rail from the stop before, and the ring.
-				const auto centre = QPointF{ ring_left + ring_size / 2.0, 10.0 + ring_size / 2.0 };
-				auto       rail   = grey;
+				const auto ringSize = ring_size_of(this);
+				const auto centre   = QPointF{ ring_left + ringSize / 2.0, 10.0 + ringSize / 2.0 };
+				auto       rail     = grey;
 				rail.setAlphaF(0.55F);
 				painter.setPen(QPen{ rail, 2.0, Qt::DashLine });
-				painter.drawLine(QPointF{ centre.x(), 0.0 }, QPointF{ centre.x(), centre.y() - ring_size / 2.0 });
-				painter.drawLine(QPointF{ centre.x(), centre.y() + ring_size / 2.0 }, QPointF{ centre.x(), static_cast<qreal>(height()) });
-				const auto ring = QRectF{ centre.x() - ring_size / 2.0, centre.y() - ring_size / 2.0, static_cast<qreal>(ring_size), static_cast<qreal>(ring_size) };
+				painter.drawLine(QPointF{ centre.x(), 0.0 }, QPointF{ centre.x(), centre.y() - ringSize / 2.0 });
+				painter.drawLine(QPointF{ centre.x(), centre.y() + ringSize / 2.0 }, QPointF{ centre.x(), static_cast<qreal>(height()) });
+				const auto ring = QRectF{ centre.x() - ringSize / 2.0, centre.y() - ringSize / 2.0, static_cast<qreal>(ringSize), static_cast<qreal>(ringSize) };
 				painter.setPen(QPen{ grey, 1.6 });
 				painter.setBrush(base);
 				painter.drawEllipse(ring.adjusted(1.0, 1.0, -1.0, -1.0));
@@ -630,7 +660,7 @@ namespace bpr::qt {
 				setAccessibleName(tr("Collapse stop"));
 				setToolTip(tr("Collapse this stop (Space)"));
 			}
-			[[nodiscard]] auto sizeHint() const -> QSize override { return { ring_size + 4, ring_size + 4 }; }
+			[[nodiscard]] auto sizeHint() const -> QSize override { return { ring_size_of(this) + 4, ring_size_of(this) + 4 }; }
 
 		protected:
 			void keyPressEvent(QKeyEvent* aEvent) override
@@ -679,7 +709,7 @@ namespace bpr::qt {
 		protected:
 			void mousePressEvent(QMouseEvent* aEvent) override
 			{
-				const auto bottom = std::max(8 + ring_size + 4, HeaderBottom ? HeaderBottom() : 0);
+				const auto bottom = std::max(8 + ring_size_of(this) + 4, HeaderBottom ? HeaderBottom() : 0);
 				if (aEvent->button() == Qt::LeftButton && aEvent->position().y() <= bottom && Toggle) {
 					aEvent->accept();
 					Toggle();
@@ -691,6 +721,14 @@ namespace bpr::qt {
 			{
 				QWidget::resizeEvent(aEvent);
 				place_ring();
+			}
+			void changeEvent(QEvent* aEvent) override
+			{
+				QWidget::changeEvent(aEvent);
+				if (aEvent->type() == QEvent::FontChange || aEvent->type() == QEvent::ParentChange) {
+					fit_card_text_left(*this);
+					place_ring();
+				}
 			}
 			void contextMenuEvent(QContextMenuEvent* aEvent) override
 			{
@@ -709,7 +747,8 @@ namespace bpr::qt {
 		private:
 			void place_ring()
 			{
-				Ring->setGeometry(ring_left - 2, 8 - 2, ring_size + 4, ring_size + 4);
+				const auto ringSize = ring_size_of(this);
+				Ring->setGeometry(ring_left - 2, 8 - 2, ringSize + 4, ringSize + 4);
 				Ring->raise();
 			}
 			std::function<void()> Toggle;
@@ -729,7 +768,7 @@ namespace bpr::qt {
 				setObjectName(QStringLiteral("tourStopReadCard"));
 				setAutoFillBackground(false);
 				auto* const column = new QVBoxLayout{ this };
-				column->setContentsMargins(text_left - 6, 10, 12, 10 + document_card_gap);
+				column->setContentsMargins(text_left_of(this) - 6, 10, 12, 10 + document_card_gap);
 				column->setSpacing(6);
 				auto* const titleRow = new QHBoxLayout{ };
 				titleRow->setSpacing(6);
@@ -814,6 +853,13 @@ namespace bpr::qt {
 			std::function<void(const QPoint&)> Menu;
 
 		protected:
+			void changeEvent(QEvent* aEvent) override
+			{
+				QWidget::changeEvent(aEvent);
+				if (aEvent->type() == QEvent::FontChange || aEvent->type() == QEvent::ParentChange) {
+					fit_card_text_left(*this);
+				}
+			}
 			void mousePressEvent(QMouseEvent* aEvent) override
 			{
 				if (aEvent->button() == Qt::LeftButton && Open) {
@@ -856,10 +902,10 @@ namespace bpr::qt {
 
 		/// \brief [[BPR-1925]] v002. Where a stop's chat toggle sits in its
 		/// route row: at the right, level with its ring.
-		[[nodiscard]] auto route_chat_box(const QRect& aRow, const QFont& aFont, const std::size_t aTurns) -> QRectF
+		[[nodiscard]] auto route_chat_box(const QRect& aRow, const QFont& aFont, const std::size_t aTurns, const int aRingSize) -> QRectF
 		{
 			const auto size = chat_toggle_size(aFont, aTurns);
-			const auto top  = aRow.top() + 8 + (ring_size - size.height()) / 2;
+			const auto top  = aRow.top() + 8 + (aRingSize - size.height()) / 2;
 			// The open card's own toggle sits 12 in from the right; the rows'
 			// share its edge, so no toggle shifts when a stop opens.
 			return QRectF{ static_cast<qreal>(aRow.right() + 1 - 12 - size.width()), static_cast<qreal>(top), static_cast<qreal>(size.width()), static_cast<qreal>(size.height()) };
@@ -898,14 +944,14 @@ namespace bpr::qt {
 				const auto* const view    = qobject_cast<const QAbstractScrollArea*>(aOption.widget);
 				const auto        laidOut = view != nullptr && view->viewport()->width() > 0 ? view->viewport()->width() : 300;
 				const auto        width   = std::max(120, aOption.rect.width() > 0 ? aOption.rect.width() : laidOut);
-				auto              height  = 8 + std::max(ring_size, metrics.height()) + 4 + code.height() + 6;
+				auto              height  = 8 + std::max(ring_size_of(aOption.widget), metrics.height()) + 4 + code.height() + 6;
 				const auto        excerpt = aIndex.data(excerpt_role).toString();
 				if (!excerpt.isEmpty()) {
 					// The lines `paint` draws it on: the same words, cut to two
 					// lines' length, wrapped at the same width by whole words.
 					// Its length over the width counts a line too few whenever
 					// a word does not fit the end of the first.
-					const auto room  = std::max(1, width - text_left - 11);
+					const auto room  = std::max(1, width - text_left_of(aOption.widget) - 11);
 					const auto drawn = metrics.boundingRect(QRect{ 0, 0, room, 16'384 }, Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, metrics.elidedText(excerpt, Qt::ElideRight, room * 2 - 20));
 					const auto lines = std::clamp(static_cast<int>(std::ceil(static_cast<double>(drawn.height()) / std::max(1, metrics.lineSpacing()))), 1, 2);
 					height += lines * metrics.lineSpacing() + 2;
@@ -931,7 +977,8 @@ namespace bpr::qt {
 				const auto  last       = aIndex.row() + 1 == model->rowCount();
 				const auto  first      = aIndex.row() == 0;
 				const auto  top        = rect.top();
-				const auto  ringCentre = QPointF{ rect.left() + ring_left + ring_size / 2.0, top + 8.0 + ring_size / 2.0 };
+				const auto  ringSize   = ring_size_of(aOption.widget);
+				const auto  ringCentre = QPointF{ rect.left() + ring_left + ringSize / 2.0, top + 8.0 + ringSize / 2.0 };
 				// A card's ground: in the route it hugs its row; in the tour's
 				// tab the cards stand apart.
 				const auto ground = QRectF{ rect.adjusted(card_left, 2, -2, Document ? -document_card_gap : -2) };
@@ -940,10 +987,10 @@ namespace bpr::qt {
 				line.setAlphaF(0.55F);
 				aPainter->setPen(QPen{ line, 2.0 });
 				if (!first) {
-					aPainter->drawLine(QPointF{ ringCentre.x(), static_cast<qreal>(rect.top()) }, QPointF{ ringCentre.x(), ringCentre.y() - ring_size / 2.0 });
+					aPainter->drawLine(QPointF{ ringCentre.x(), static_cast<qreal>(rect.top()) }, QPointF{ ringCentre.x(), ringCentre.y() - ringSize / 2.0 });
 				}
 				if (!last) {
-					aPainter->drawLine(QPointF{ ringCentre.x(), ringCentre.y() + ring_size / 2.0 }, QPointF{ ringCentre.x(), static_cast<qreal>(rect.bottom() + 1) });
+					aPainter->drawLine(QPointF{ ringCentre.x(), ringCentre.y() + ringSize / 2.0 }, QPointF{ ringCentre.x(), static_cast<qreal>(rect.bottom() + 1) });
 				}
 				// [[BPR-1925]]. The stop whose chat is beside the tour: the agent's
 				// rule and a faint wash of its accent, under everything else.
@@ -995,7 +1042,7 @@ namespace bpr::qt {
 				}
 				// The ring: its acceptance.
 				const auto acceptance = static_cast<core::tour_acceptance_state>(aIndex.data(acceptance_role).toInt());
-				const auto ring       = QRectF{ ringCentre.x() - ring_size / 2.0, ringCentre.y() - ring_size / 2.0, static_cast<qreal>(ring_size), static_cast<qreal>(ring_size) };
+				const auto ring       = QRectF{ ringCentre.x() - ringSize / 2.0, ringCentre.y() - ringSize / 2.0, static_cast<qreal>(ringSize), static_cast<qreal>(ringSize) };
 				const auto number     = aIndex.data(number_role).toString();
 				auto       small      = aOption.font;
 				small.setWeight(QFont::DemiBold);
@@ -1014,10 +1061,11 @@ namespace bpr::qt {
 					aPainter->setPen(QPen{ green, 1.6 });
 					aPainter->setBrush(base);
 					aPainter->drawEllipse(ring.adjusted(1.0, 1.0, -1.0, -1.0));
-					auto tick = QPainterPath{ };
-					tick.moveTo(ring.left() + 6.5, ring.center().y() + 0.5);
-					tick.lineTo(ring.left() + 9.5, ring.center().y() + 3.5);
-					tick.lineTo(ring.right() - 6.0, ring.center().y() - 3.0);
+					auto       tick  = QPainterPath{ };
+					const auto scale = ring.width() / base_ring_size;
+					tick.moveTo(ring.left() + 6.5 * scale, ring.center().y() + 0.5 * scale);
+					tick.lineTo(ring.left() + 9.5 * scale, ring.center().y() + 3.5 * scale);
+					tick.lineTo(ring.right() - 6.0 * scale, ring.center().y() - 3.0 * scale);
 					aPainter->setBrush(Qt::NoBrush);
 					aPainter->drawPath(tick);
 				} else if (revision == 0) {
@@ -1053,7 +1101,7 @@ namespace bpr::qt {
 				title.setWeight(QFont::DemiBold);
 				// [[BPR-1930]]. A stop proposed for removal reads struck through.
 				title.setStrikeOut(revision == 1);
-				const auto left = rect.left() + text_left;
+				const auto left = rect.left() + text_left_of(aOption.widget);
 				int        right;
 				// [[BPR-1925]] v002. Every stop's chat toggle at the right of its
 				// title: pressed while its chat is in the column. A click on
@@ -1062,7 +1110,7 @@ namespace bpr::qt {
 					right = rect.right() - 10;
 				} else {
 					const auto turns = static_cast<std::size_t>(std::max(0, aIndex.data(chat_role).toInt()));
-					const auto box   = route_chat_box(rect, aOption.font, turns);
+					const auto box   = route_chat_box(rect, aOption.font, turns, ringSize);
 					aPainter->setFont(aOption.font);
 					paint_chat_toggle(*aPainter, box, palette, turns, discussed, hovered && box.contains(aOption.widget != nullptr ? QPointF{ aOption.widget->mapFromGlobal(QCursor::pos()) } : QPointF{ }));
 					right = static_cast<int>(box.left()) - 8;
@@ -1087,7 +1135,7 @@ namespace bpr::qt {
 					const auto w            = smallMetrics.horizontalAdvance(words);
 					aPainter->setFont(small);
 					aPainter->setPen(amber);
-					aPainter->drawText(QRect{ right - w, static_cast<int>(ring.top()), w + 1, ring_size }, Qt::AlignRight | Qt::AlignVCenter, words);
+					aPainter->drawText(QRect{ right - w, static_cast<int>(ring.top()), w + 1, ringSize }, Qt::AlignRight | Qt::AlignVCenter, words);
 					auto       warn = QPainterPath{ };
 					const auto wx   = right - w - 14.0;
 					warn.moveTo(wx + 5.0, ring.center().y() - 5.0);
@@ -1102,7 +1150,7 @@ namespace bpr::qt {
 				aPainter->setFont(title);
 				aPainter->setPen(revision == 1 ? faint : ink);
 				const auto words = QFontMetrics{ title }.elidedText(aIndex.data(Qt::DisplayRole).toString(), Qt::ElideRight, std::max(10, right - left));
-				aPainter->drawText(QRect{ left, static_cast<int>(ring.top()), std::max(10, right - left), ring_size }, Qt::AlignLeft | Qt::AlignVCenter, words);
+				aPainter->drawText(QRect{ left, static_cast<int>(ring.top()), std::max(10, right - left), ringSize }, Qt::AlignLeft | Qt::AlignVCenter, words);
 				// Its source, in the code's figures.
 				auto       y      = static_cast<int>(ring.bottom()) + 4;
 				const auto source = aIndex.data(source_role).toString();
@@ -1330,7 +1378,7 @@ namespace bpr::qt {
 				if (Follow || item == nullptr || item->data(card_role).toBool()) {
 					return -1;
 				}
-				const auto box = route_chat_box(visualItemRect(item), font(), static_cast<std::size_t>(std::max(0, item->data(chat_role).toInt())));
+				const auto box = route_chat_box(visualItemRect(item), font(), static_cast<std::size_t>(std::max(0, item->data(chat_role).toInt())), ring_size_of(this));
 				return box.contains(QPointF{ aPosition }) ? row(item) : -1;
 			}
 			bool on_handle(const QPoint& aPosition) const
@@ -1528,6 +1576,10 @@ namespace bpr::qt {
 	{
 		setObjectName(QStringLiteral("reviewTourEditor"));
 		setAccessibleName(tr("Prepare review tour"));
+		// [[BPR-2459]]. Zoomed in the tour's tab, a native button would take
+		// the platform's square bezel and stand cut against its card's edge:
+		// each keeps the interface's size and look, as a drawer's do.
+		keep_native_buttons_at_interface_size(*this);
 		connect(qApp, &QGuiApplication::focusWindowChanged, this, [this](QWindow* aWindow) {
 			// [[BPR-1900]]. A drafting run goes on in the background.
 			if (aWindow != window()->windowHandle() && WritingCancel && !RunningHook && !RunningDraft) {
@@ -5169,14 +5221,14 @@ namespace bpr::qt {
 		// [[BPR-1805]]. The read explanation is as tall as it renders at the
 		// stop's width: it reads in place, as a comment does, and never scrolls.
 		if (StopLines != nullptr && StopLines->isVisibleTo(StopFields)) {
-			const auto available = std::max(200, Outline->viewport()->width()) - (text_left - 6) - 12;
+			const auto available = std::max(200, Outline->viewport()->width()) - (text_left_of(this) - 6) - 12;
 			const auto height    = StopLines->heightForWidth(available);
 			if (StopLines->height() != height || StopLines->minimumHeight() != height) {
 				StopLines->setFixedHeight(height);
 			}
 		}
 		if (StopReader->isVisibleTo(StopFields)) {
-			const auto available = std::max(200, Outline->viewport()->width()) - (text_left - 6) - 12;
+			const auto available = std::max(200, Outline->viewport()->width()) - (text_left_of(this) - 6) - 12;
 			if (available > 0) {
 				const auto height = StopReader->heightForWidth(available);
 				if (StopReader->height() != height || StopReader->minimumHeight() != height) {
@@ -5228,7 +5280,7 @@ namespace bpr::qt {
 																 [this] { return StopTitleRow != nullptr && StopFields->parentWidget() != nullptr ? StopFields->mapToParent(QPoint{ 0, StopTitleRow->geometry().bottom() }).y() : 0; } };
 			static_cast<stop_card*>(card)->Menu = [this](const QPoint& aAt) { popup_stop_menu(aAt); };
 			auto* const column                  = new QVBoxLayout{ card };
-			column->setContentsMargins(text_left - 6, 10, 12, 10);
+			column->setContentsMargins(text_left_of(Outline) - 6, 10, 12, 10);
 			// Owner on the live build, 2026-11-11: "Things are moving around
 			// as I click them". Top-aligned, so the fields never ride on the
 			// card's spare height when Edit opens them.
@@ -5373,7 +5425,7 @@ namespace bpr::qt {
 		card->Chat->present(SideChat != nullptr ? SideChat->turns_about(thread) : 0U, SideChat != nullptr && SideChat->discussed() == thread);
 		card->Chat->setVisible(editable);
 		// As tall as it reads at the document's width.
-		const auto available = aWidth - (text_left - 6) - 12;
+		const auto available = aWidth - (text_left_of(this) - 6) - 12;
 		if (available > 0) {
 			const auto height = card->Reader->heightForWidth(available);
 			if (card->Reader->height() != height || card->Reader->minimumHeight() != height) {

@@ -10803,7 +10803,7 @@ namespace {
 		const auto  readerAt100 = readerFont();
 		editor->outline()->setFocus(Qt::OtherFocusReason);
 		process_events();
-		expect(editor->outline()->hasFocus() && window.zoom_target() == core::zoom_target::text && window.zoom_in_action()->statusTip() == QStringLiteral("Show conversations and reports larger: 110%."),
+		expect(editor->outline()->hasFocus() && window.zoom_target() == core::zoom_target::text && window.zoom_in_action()->statusTip() == QStringLiteral("Show the tour and conversations larger: 110%."),
 			   "with the keyboard in the tour's tab the commands scale the text");
 		const auto textBefore = textSteps.size();
 		const auto codeSteps0 = codeSteps.size();
@@ -10822,6 +10822,8 @@ namespace {
 		}
 		process_events();
 		expect(window.zoom_target() == core::zoom_target::text, "the tour's tab in front with the keyboard nowhere scales the text");
+		expect(!window.zoom_in_action()->isEnabled() && window.zoom_in_action()->statusTip() == QStringLiteral("The tour and conversations are as large as they go: 200%."),
+			   "Zoom In says it scales the tour: " + window.zoom_in_action()->statusTip().toStdString());
 		// Closed, the tour is the drawer's route again, at the interface's size.
 		window.publish(application::document_tabs_projection{ });
 		process_events();

@@ -41,7 +41,17 @@ keyboard in the tab, the same.
   the zoom from Code size, as in comments and reports.
 - `workbench_window`: the tour's tab is text for the zoom commands, from the
   keyboard (`zoom_place_of`) and as the page in front (`zoom_target`); the
-  text pill shows over the tab.
+  text pill shows over the tab, and the commands' tooltips say they scale
+  "the tour and conversations" while the tab is what they scale
+  (`text_zoom_scales_the_tour`).
+- The stop's number ring and the words beside it grow with the text
+  (`ring_size_of`, `text_left_of`; the cards' margins follow each zoom).
+- `keep_native_buttons_at_interface_size`: in the tour's tab a native push
+  button (Publish…, Apply all, Add to tour, Cancel, Accept, Add stop) keeps
+  the interface's size and the platform's bezel. Zoomed, macOS drew it as a
+  square bezel standing cut against its card's edge. A `quiet_push_button`
+  (Draft Tour) paints its own face and zooms with the text. A part kept at
+  the interface's size while a zoom is under way is no longer rescaled.
 - Docs: `docs/ux/appearance-and-accessibility.md` "Text zoom",
   `src/adapters/qt/AGENTS.md`.
 
@@ -50,8 +60,10 @@ keyboard in the tab, the same.
 - AC1. With the keyboard in the tour's tab, ⌘=, ⌘− and ⌘0 step Text zoom and
   leave the comparison's code at its size; with the tab in front and the
   keyboard nowhere, the same.
-- AC2. The tab's title, state, stops, explanations, the stop's fields and the
-  agent's proposed parts follow every step; Actual Size returns them.
+- AC2. The tab's title, state, stops and their number rings, explanations,
+  the stop's fields and the agent's proposed parts follow every step;
+  Actual Size returns them. Native push buttons keep the interface's size
+  and look at every zoom; the commands' tooltips name the tour.
 - AC3. The drawer's route (the follower) keeps the interface's size at any
   text zoom, and the editor returns to it when the tab closes.
 - AC4. The tour's tab fits at 200% in the composed course, with nothing left
@@ -71,6 +83,7 @@ macOS arm64, dev preset (Debug), Fixture agent only.
 | AC3 | `qt_text_zoom` > `test_a_part_stops_and_starts_being_a_surface` (`end_text_zoom_root`: back to the interface's size, inherits again, no zoom or show reaches it; made a surface again: the zoom in effect, one follower) and `test_the_tour_tab_reads_at_the_zoom` (route: no surface, interface size); the window case: closing the tab returns the route to the interface's size | pass |
 | AC4 | `application_composed_drawer_fit_scale_100`, `_scale_200`, `_cocoa`: new states `tour-tab-proposal-text-200` (tab in front, keyboard nowhere, the title checked at twice its size), `tour-tab-text-200` (keyboard in the route) and `tour-tab-stop-editing-text-200` (Cancel and Accept checked to hold their words), each judged as a page (no sideways range, nothing cut, nothing left under 70% of the zoomed size) | pass |
 | AC4 | Found in the Cocoa render before the fix: Cancel under a written stop cut to "Cance" at 200% (its width was set once, at the interface's size); now taken again after each font change (`even_stop_foot`) | fixed |
+| AC2 | Coordinator's review of the first 200% renders: stop-number circles kept their size under a larger digit; "Add to tour" took macOS's square bezel and stood cut against its card's edge; the tooltips still said "conversations and reports". `qt_text_zoom` (every native push button in the tab, and one made after the zoom, at the interface's size), `qt_workbench_window_scale_100` (keyboard in the tab: "Show the tour and conversations larger: 110%."; tab in front at 200%: "The tour and conversations are as large as they go: 200%."), and the composed course (the open stop's ring 48 px at 200%) | fixed |
 | AC5 | `_coding-standard/scripts/format.py` (clang-format 22) on every changed C++ file; `_coding-standard/scripts/tidy.py` on `text_zoom.cpp`, `review_tour_editor.cpp`, `workbench_window_home_landing.cpp`, `text_zoom_tests.cpp`, `workbench_window_tests.cpp`, `composed_drawer_fit_public_path.cpp` | pass (one pre-existing naming warning on an unchanged line of `workbench_window_tests.cpp`, 10986) |
 
 Renders (Cocoa, `BPR_NATIVE_LOOK=1`, light, the display's 200%): the three
@@ -78,10 +91,10 @@ new states, in the coordinator's scratch `tour-zoom-renders/` folder.
 
 ## Limits
 
-- The zoom commands' tooltips still say "conversations and reports".
+- Native push buttons in the tour's tab do not grow with the text (their
+  words are the interface's size at 200%).
 - The run transcript of the tour's agent opens in its own window and keeps
   the interface's size.
 - The documentation gate was not run in this worktree (its board model lives in the main checkout).
-- RFC-BPR-0133's amendment "Text zoom scales the tour's chats ... and not the
-  tab's own document" is superseded by this card; the RFC text is the
-  integrator's to amend.
+- RFC-BPR-0133's amendment on Text zoom is corrected to say the tab's
+  document scales.

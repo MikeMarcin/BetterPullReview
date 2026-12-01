@@ -225,7 +225,9 @@ conversation does not lose the code's width.
   about an item, a local draft's discussion), the comment cards in Comments
   and in Discuss with the open thread and its reply field, a report's
   page with its menu, and the tour's tab: its title, stops, explanations,
-  fields and the agent's proposed parts ([[BPR-2459]]). Code inside them
+  fields, number rings and the agent's proposed parts ([[BPR-2459]]); a
+  native push button there keeps the interface's size and the platform's
+  bezel, which on macOS turns square when its font grows. Code inside them
   (fenced blocks, inline code, a report's code boxes, a stop's lines)
   scales with them from Code size. The drawer's tabs, headers, chips and
   tools stand outside and keep the interface's size, so a 280 pixel drawer

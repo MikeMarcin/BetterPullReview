@@ -55,6 +55,16 @@ namespace bpr::qt {
 	/// would only cut to an ellipsis in a narrow drawer.
 	void keep_interface_size(QWidget& aPart);
 
+	/// \brief Keeps every native push button inside \p aHolder, made now or
+	/// later, at the interface's size.
+	///
+	/// \details The platform draws a native button's bezel at its own
+	/// heights: on macOS a push button set in a larger font becomes a square
+	/// bezel, unlike its neighbours. Inside a zoomed document (the tour's
+	/// tab) such a button keeps its own look and size, as a drawer's chips
+	/// do. A `quiet_push_button` paints its own face and zooms with the text.
+	void keep_native_buttons_at_interface_size(QWidget& aHolder);
+
 	/// \brief Sets \p aWindow's text zoom and draws every reading surface in
 	/// it at that zoom.
 	///

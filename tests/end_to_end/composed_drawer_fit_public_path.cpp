@@ -1753,6 +1753,10 @@ auto main(int argc, char** argv) -> int
 		// drawer is the drawer's and keeps the interface's size.
 		run.zoom_text(editor->outline(), 200U);
 		expect(qt::text_zoom_root_of(*editor->stop_card_reader(0)) == editor, "the tour's tab is a reading surface");
+		// The stop's number grows with the text, and its ring with it.
+		if (const auto* const ring = shown_button(*page, QStringLiteral("tourStopCollapse")); ring != nullptr) {
+			expect(ring->width() == 2 * 22 + 4, "the open stop's ring is twice its size at twice the text: " + std::to_string(ring->width()));
+		}
 		leave_no_keyboard_behind();
 		run.judge_tab("tour-tab-text-200");
 		editor->begin_stop_edit();

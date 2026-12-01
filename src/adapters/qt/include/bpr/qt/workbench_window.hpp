@@ -3654,6 +3654,10 @@ namespace bpr::qt {
 		/// What \p aWidget reads as, for zooming: in a conversation or
 		/// report, in the comparison, or neither.
 		[[nodiscard]] auto zoom_place_of(const QWidget* aWidget) const -> core::zoom_place;
+		/// [[BPR-2459]]. Whether the text zoom the commands step is the tour's
+		/// tab's: the keyboard in it, or the tab in front with the keyboard
+		/// nowhere that decides.
+		[[nodiscard]] auto text_zoom_scales_the_tour() const -> bool;
 		/// The text the zoom commands scale now, to show the indicator over.
 		[[nodiscard]] auto text_zoom_anchor() const -> QWidget*;
 		void               show_text_zoom(std::uint32_t aPercent);

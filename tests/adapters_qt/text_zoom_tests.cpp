@@ -20,6 +20,7 @@
 /// surface and starts again, and the tour's tab reads at the zoom.
 
 #include "bpr/qt/agent_tab_view.hpp"
+#include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
 #include "bpr/qt/text_zoom.hpp"
 #include "bpr/qt/workbench_window.hpp"
@@ -28,6 +29,7 @@
 #include <QFont>
 #include <QLabel>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QScrollArea>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -243,6 +245,20 @@ namespace {
 		settle();
 		expect(qt::text_zoom_root_of(*title) == editor && near(title->font().pointSizeF(), native * 2.0), "the tour's tab reads at the window's zoom, its title included");
 		expect(near(qt::text_zoom_factor(*editor->head_card()), 2.0), "the head card reads at it too");
+		// A native push button keeps the platform's bezel and the interface's
+		// size; a quiet one paints its own face and zooms.
+		for (auto* const button : editor->findChildren<QPushButton*>()) {
+			if (!button->isFlat() && dynamic_cast<qt::quiet_push_button*>(button) == nullptr && !button->text().isEmpty()) {
+				expect(near(button->font().pointSizeF(), QApplication::font(button).pointSizeF()) && qt::text_zoom_root_of(*button) == nullptr,
+					   "a native button keeps the interface's size: " + button->text().toStdString());
+			}
+		}
+		auto* const later = new QPushButton{ QStringLiteral("Made later"), editor->head_card() };
+		editor->head_card()->layout()->addWidget(later);
+		later->show();
+		settle();
+		expect(near(later->font().pointSizeF(), QApplication::font(later).pointSizeF()) && qt::text_zoom_root_of(*later) == nullptr,
+			   "a native button made after the zoom keeps the interface's size too");
 		qt::set_text_zoom(window, 150U);
 		settle();
 		expect(near(title->font().pointSizeF(), native * 1.5), "it follows each step");
