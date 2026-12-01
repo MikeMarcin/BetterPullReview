@@ -442,6 +442,59 @@ namespace bpr::core {
 	inline constexpr std::size_t   maximum_proposed_tour_stops = 24U;
 	inline constexpr std::uint32_t maximum_proposed_stop_lines = 400U;
 
+	/// \brief [[BPR-2461]], owner 2026-12-01: "11 stops on 4 changed files
+	/// with basic changes to each is just too much." How big a pull request's
+	/// change is, as Draft Tour sizes its stop budget: its files, its hunks
+	/// (deletion-only hunks included) and its added or removed lines.
+	struct tour_change_size
+	{
+		std::size_t Files        = 0U;
+		std::size_t Hunks        = 0U;
+		std::size_t ChangedLines = 0U;
+		auto        operator==(const tour_change_size&) const -> bool = default;
+	};
+	/// \brief [[BPR-2461]]. One changed file, measured from its GitHub patch:
+	/// a hunk per `@@` header, a changed line per line starting `+` or `-`.
+	/// Without a patch (binary, or too large for GitHub to show) the file
+	/// counts as one hunk and no changed lines.
+	[[nodiscard]] auto measure_tour_change_file(const std::optional<std::string_view>& aPatch) noexcept -> tour_change_size;
+	/// \brief [[BPR-2461]]. Adds `aFile` into `aTotal`.
+	void add_tour_change(tour_change_size& aTotal, const tour_change_size& aFile) noexcept;
+
+	/// \brief [[BPR-2461]]. The stops Draft Tour asks for: about `Target`,
+	/// never more than `Cap`.
+	struct tour_stop_budget
+	{
+		std::size_t Target = 1U;
+		std::size_t Cap    = 2U;
+		auto        operator==(const tour_stop_budget&) const -> bool = default;
+	};
+	/// The most stops Draft Tour aims for, however large the change.
+	inline constexpr std::size_t maximum_tour_stop_target = 10U;
+	/// The most stops Draft Tour asks for, however large the change.
+	inline constexpr std::size_t maximum_tour_stop_cap = 12U;
+	/// \brief [[BPR-2461]]. The budget for a change, deterministic and
+	/// sublinear, so fewer, richer stops as a change grows:
+	/// - weight = files + hunks / 2 + changed lines / 50 (integer division);
+	/// - Target = the smallest n with n * n >= weight, at least 1 and at
+	///   most `maximum_tour_stop_target`;
+	/// - Cap = Target + max(1, Target / 2), at most `maximum_tour_stop_cap`.
+	///
+	/// So one file with one small hunk gets 1 (cap 2); four files with a hunk
+	/// or two each and under 100 changed lines get 3 (cap 4); ten files, 25
+	/// hunks and 400 lines get 6 (cap 9); a change past 100 weight gets 10
+	/// (cap 12).
+	[[nodiscard]] auto tour_stop_budget_for(const tour_change_size& aChange) noexcept -> tour_stop_budget;
+	/// \brief [[BPR-2461]]. What Draft Tour's request says about how many
+	/// stops to make, for `aBudget`: about Target, at most Cap, one stop per
+	/// idea, related edits merged, trivial changes skipped.
+	[[nodiscard]] auto tour_stop_budget_guidance(const tour_stop_budget& aBudget) -> std::string;
+	/// \brief [[BPR-2461]]. The author's note when a draft proposes more
+	/// stops than its budget's Cap ("11 stops for 4 files: Draft Tour aims
+	/// for about 3. …"); empty within the cap. Nothing is dropped: the
+	/// proposal keeps every stop and the author decides.
+	[[nodiscard]] auto tour_stop_budget_note(std::size_t aProposedStops, const tour_change_size& aChange) -> std::string;
+
 	/// \brief One-based head lines, first to last.
 	struct tour_line_span
 	{
@@ -605,6 +658,10 @@ namespace bpr::core {
 		/// text of the tour, so the host applies it at once
 		/// (`apply_tour_focus`), with Undo in the chat.
 		std::string Focus;
+		/// [[BPR-2461]]. Draft Tour proposed more stops than its budget's cap:
+		/// one quiet line for the author (`tour_stop_budget_note`). Every stop
+		/// is still proposed; empty otherwise.
+		std::string BudgetNote;
 		auto        operator==(const tour_proposal&) const -> bool = default;
 	};
 	/// \brief Records decisions and supersession before replacing the pending proposal.
@@ -616,6 +673,10 @@ namespace bpr::core {
 	/// Empty fields of the answer are left out. Every part carries
 	/// `aReadHead`, the head the run read, or else the draft's observed head.
 	[[nodiscard]] auto propose_tour(tour_agent_run_id aRun, const tour_draft_answer& aAnswer, const std::vector<tour_anchor_file>& aFiles, const review_tour& aDraft, const std::optional<git_commit_oid>& aReadHead = std::nullopt) -> tour_proposal;
+	/// \brief [[BPR-2461]]. Sets `BudgetNote` from the proposal's proposed
+	/// stops against the change Draft Tour was asked about. Conservative: it
+	/// trims nothing, the author discards or asks for a merge.
+	void note_tour_stop_budget(tour_proposal& aProposal, const tour_change_size& aChange);
 	/// \brief Whether an item may still be accepted: pending, with text, and
 	/// for a stop, anchored.
 	[[nodiscard]] auto acceptable(const tour_proposal_item& aItem) noexcept -> bool;

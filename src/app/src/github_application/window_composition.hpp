@@ -3161,6 +3161,9 @@ namespace bpr::app {
 		std::optional<core::review_tour>    TourSubmittedDraft;
 		[[nodiscard]] auto                  capture_tour_agent_context(const core::tour_thread& aThread = { }) const -> application::tour_agent_context;
 		bool                                TourDraftPending = false;
+		/// [[BPR-2461]]. The change Draft Tour was asked about, for its stop
+		/// budget's note on the answer.
+		core::tour_change_size TourDraftChange;
 		/// [[BPR-1914]]. An ask turn is in flight, and the tour its
 		/// conversation belongs to.
 		bool                                                TourAskPending = false;

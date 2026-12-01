@@ -2588,6 +2588,7 @@ namespace bpr::app {
 		core::remember_tour_proposal(TourAgent, TourProposal, std::nullopt);
 		TourProposal.reset();
 		TourDraftPending = true;
+		TourDraftChange  = application::tour_change_size_of(files);
 		Window->tour_editor()->show_writing_notice(tour_context_notice(route, bytes));
 		// [[BPR-2140]]. Its instructions are the system prompt; the message
 		// is the pull request and the tour so far.
@@ -2622,7 +2623,9 @@ namespace bpr::app {
 		// [[BPR-1900]], owner 2026-11-06: stops strongly prefer the change;
 		// where it is comes from each file's patch.
 		auto       files    = tour_anchor_files(aResult);
-		const auto proposed = core::propose_tour(*aRun, *answer, files, *draft, TourWorkspaceHead);
+		auto proposed = core::propose_tour(*aRun, *answer, files, *draft, TourWorkspaceHead);
+		// [[BPR-2461]]. More stops than the change's budget: kept, with a note.
+		core::note_tour_stop_budget(proposed, TourDraftChange);
 		core::remember_tour_proposal(TourAgent, TourProposal, proposed);
 		// [[BPR-2138]]. What the fresh first draft said, for the whole
 		// tour's next question.

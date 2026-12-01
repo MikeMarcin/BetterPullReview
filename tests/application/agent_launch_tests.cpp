@@ -1821,6 +1821,17 @@ namespace {
 		const auto hunked = application::build_tour_draft_prompt("Title", "Body", std::vector<application::tour_draft_file>{ { "src/a.cpp", "modified", std::vector<std::pair<std::uint32_t, std::uint32_t>>{ { 3U, 14U } } } }, core::review_tour{ });
 		expect(hunked && hunked->find("\"changed_lines\":[[3,14]]") != std::string::npos && hunked->find("Strongly prefer stops on the change") != std::string::npos, "the request gives each file's hunks and asks for stops on them");
 		expect(prompt && prompt->find("bpr.tour-draft.v2") != std::string::npos && prompt->find("src/a.cpp") != std::string::npos && prompt->find("\"title\":\"Mine\"") != std::string::npos, "the request carries the schema, the files and the tour so far");
+		// [[BPR-2461]]. The stop budget is sized from the change: one file
+		// asks for about one stop, four files of basic edits for about three.
+		expect(prompt && prompt->find("At most 2 stops") != std::string::npos && prompt->find(core::tour_stop_budget_guidance({ .Target = 1U, .Cap = 2U })) != std::string::npos, "one file: about one stop, at most two");
+		auto four = std::vector<application::tour_draft_file>{ };
+		for (const auto* path : { "src/a.cpp", "src/b.cpp", "src/c.cpp", "src/d.cpp" }) {
+			four.push_back({ .Path = path, .Change = "modified", .Hunks = std::nullopt, .Patch = std::string{ "@@ -1,3 +1,3 @@\n a\n-b\n+c\n d\n@@ -10,2 +10,2 @@\n-e\n+f\n" } });
+		}
+		expect(application::tour_change_size_of(four) == core::tour_change_size{ .Files = 4U, .Hunks = 8U, .ChangedLines = 16U }, "the change is measured from every file's patch");
+		const auto small = application::build_tour_draft_prompt("Title", "Body", four, core::review_tour{ });
+		expect(small && small->find("At most 4 stops") != std::string::npos && small->find("about 3 stops, and never more than 4") != std::string::npos && small->find("At most 12") == std::string::npos,
+			   "four files of basic edits: about three stops, at most four");
 	}
 
 	/// [[BPR-1900]]. The head lines a proposed stop is checked against.
