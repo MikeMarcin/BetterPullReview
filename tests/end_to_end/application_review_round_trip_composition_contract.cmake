@@ -4246,8 +4246,13 @@ function(bpr_verify_app_source_tree app_source_root)
 	# fixture: Post on file adds a comment to the review in progress as a file
 	# comment, which the review submission session sends through GitHub's
 	# pending review. Grants and transports are unchanged.
+	# [[BPR-2458]] coordinator reseal at the merge: main.cpp gains the tests-on
+	# --attended-drawer-context-look and --attended-tour-follower-look; the
+	# right drawer's tabs follow the document tab in front (core decides,
+	# Qt presents). No grant, provider, transport or publication change; full
+	# application and mutation-branch digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "919deaab95e6f652152cbb163f9ba458e16c6cf38ac960ce7bf3a3ba5f20576b"
+        "9fad1d5ea841c8c2d762826380790ee6fdec4d93485f8496164edb99bc093e65"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
