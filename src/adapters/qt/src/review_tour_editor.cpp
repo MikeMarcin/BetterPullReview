@@ -4226,11 +4226,7 @@ namespace bpr::qt {
 		SaveStop->setAccessibleDescription(tr("Keeps your edit in your private tour draft and accepts the stop. Nothing is sent to GitHub."));
 		SaveStop->setToolTip(tr("Keep this edit and accept the stop (%1)").arg(QKeySequence{ Qt::CTRL | Qt::Key_Return }.toString(QKeySequence::NativeText)));
 		nav->addWidget(SaveStop);
-		{
-			const auto width = std::max(CancelStop->sizeHint().width(), SaveStop->sizeHint().width());
-			CancelStop->setMinimumWidth(width);
-			SaveStop->setMinimumWidth(width);
-		}
+		even_stop_foot();
 		connect(SaveStop, &QPushButton::clicked, this, [this] { save_stop_edit(); });
 		// [[BPR-2014]], RFC-BPR-0106. Accept, the files' word: it accepts
 		// this stop as it is now (its text, its lines and the code at every
@@ -5130,7 +5126,7 @@ namespace bpr::qt {
 			// The column grows with the text zoom, so a line keeps its words.
 			const auto widest = static_cast<int>(std::lround(document_max_width * text_zoom_factor(*this)));
 			side              = std::max(room > 520 ? document_margin : 10, (room - widest) / 2);
-			foot            = document_margin;
+			foot              = document_margin;
 		}
 		if (const auto margins = body->contentsMargins(); margins.left() != side || margins.right() != side || margins.bottom() != foot) {
 			body->setContentsMargins(side, 0, side, foot);
@@ -5575,6 +5571,21 @@ namespace bpr::qt {
 		place_stop_card();
 	}
 
+	void review_tour_editor::even_stop_foot()
+	{
+		// Cancel and Accept, one width: the wider's words at the size they are
+		// drawn at now. [[BPR-2459]]: a width taken once, at the interface's
+		// size, cut Cancel to "Cance" at twice the text size.
+		if (CancelStop == nullptr || SaveStop == nullptr) {
+			return;
+		}
+		CancelStop->setMinimumWidth(0);
+		SaveStop->setMinimumWidth(0);
+		const auto width = std::max(CancelStop->sizeHint().width(), SaveStop->sizeHint().width());
+		CancelStop->setMinimumWidth(width);
+		SaveStop->setMinimumWidth(width);
+	}
+
 	void review_tour_editor::set_code_font(const QFont& aFont)
 	{
 		if (ReaderCodeFont == aFont) {
@@ -5659,6 +5670,9 @@ namespace bpr::qt {
 				paint_source_link();
 			}
 			apply_reader_code_font();
+			// Once every part has its new font: a zoom reaches the buttons
+			// after the editor.
+			QTimer::singleShot(0, this, [this] { even_stop_foot(); });
 			fit_document();
 			place_stop_card();
 		}

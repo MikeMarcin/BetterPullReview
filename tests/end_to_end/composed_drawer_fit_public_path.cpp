@@ -1759,6 +1759,11 @@ auto main(int argc, char** argv) -> int
 		wait([&] { return editor->stop_view().Mode == core::tour_stop_view_mode::edit && shows(editor->stop_body()); }, "the pencil opens the stop's fields at twice the size");
 		run.Shown = editor->stop_body();
 		run.judge_tab("tour-tab-stop-editing-text-200");
+		for (const auto* const name : { "tourStopCancel", "tourStopSave" }) {
+			const auto* const button = shown_button(*page, QString::fromLatin1(name));
+			expect(button != nullptr && button->width() >= button->sizeHint().width() && button->width() > button->fontMetrics().horizontalAdvance(button->text()),
+				   std::string{ name } + " holds its words at twice the size: " + (button != nullptr ? std::to_string(button->width()) + " for " + std::to_string(button->sizeHint().width()) : std::string{ "not shown" }));
+		}
 		run.Shown = nullptr;
 		editor->cancel_stop_edit();
 		wait([&] { return editor->stop_view().Mode != core::tour_stop_view_mode::edit; }, "the stop is read again");

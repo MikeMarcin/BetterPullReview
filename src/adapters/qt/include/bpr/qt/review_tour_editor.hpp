@@ -674,8 +674,10 @@ namespace bpr::qt {
 		bool               StopPlacePending = false;
 		/// [[BPR-1805]] repair. The readers' code font, once the window
 		/// hands the profile's; and applying it to every reader.
-		std::optional<QFont>                         ReaderCodeFont;
-		void                                         apply_reader_code_font();
+		std::optional<QFont> ReaderCodeFont;
+		void                 apply_reader_code_font();
+		/// Cancel and Accept under a written stop at one width, the wider's.
+		void                                         even_stop_foot();
 		QWidget*                                     StopFields     = nullptr;
 		QAction*                                     MergeStops     = nullptr;
 		QAction*                                     DuplicateStops = nullptr;

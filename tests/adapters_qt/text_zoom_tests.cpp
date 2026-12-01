@@ -231,6 +231,8 @@ namespace {
 		window.resize(900, 700);
 		window.show();
 		settle();
+		// A window stands the editor in its drawer: the route.
+		editor->set_mode(qt::tour_editor_mode::route);
 		expect(qt::set_text_zoom(window, 200U), "the window is at twice the size");
 		settle();
 		auto* const title  = editor->document_title();
