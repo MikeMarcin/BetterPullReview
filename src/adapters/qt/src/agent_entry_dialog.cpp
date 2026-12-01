@@ -329,6 +329,9 @@ namespace bpr::qt {
 		const auto able    = core::decide_skill_delivery(core::skill_delivery::native, protocol, core::skill_run_tools::read_only, false).Route == core::skill_delivery::native;
 		const auto decided = core::decide_skill_delivery(setting, protocol, core::skill_run_tools::read_only, false);
 		Skills->setEnabled(able);
+		// Greyed, the choice still says what happens: an agent that cannot
+		// load a skill never reads "Load natively" beside "gets a copy".
+		Skills->setItemText(0, able ? tr("Load natively") : tr("Copied into the request"));
 		// The dialog is as tall as a small screen allows, so the line under
 		// the choice is one short sentence; the whole account is the
 		// choice's description and tooltip.

@@ -893,7 +893,7 @@ namespace {
 		expect(popular.entry().Skills == core::skill_delivery::copy && popular.skills_meaning()->text() == QStringLiteral("Every run gets a copy. Only for a launcher that doesn't pass a skills folder on.")
 				   && popular.skills()->accessibleDescription().contains(QStringLiteral("a run then says the skills weren't loaded")),
 			   "set to copy, the entry keeps it and the line says when to choose it");
-		expect(!popularCodex.skills()->isEnabled() && popularCodex.entry().Skills == core::skill_delivery::native
+		expect(!popularCodex.skills()->isEnabled() && popularCodex.skills()->currentText() == QStringLiteral("Copied into the request") && popularCodex.entry().Skills == core::skill_delivery::native
 				   && popularCodex.skills_meaning()->text() == QStringLiteral("Every run gets a copy: this agent can't load only the skills a prompt names.")
 				   && popularCodex.skills()->accessibleDescription()
 					   == QStringLiteral("Copied into every request: the skill's SKILL.md and the supporting files it names. This agent has no way to load only the skills a prompt names."),
@@ -912,7 +912,9 @@ namespace {
 			popular.skills()->setCurrentIndex(1);
 		}
 		dialog.protocol()->setCurrentIndex(dialog.protocol()->findData(static_cast<int>(core::agent_protocol::claude_stream_json)));
-		expect(dialog.skills()->isEnabled() && dialog.skills_meaning()->text().startsWith(QStringLiteral("Runs with tools load a named skill themselves")), "a custom agent changed to Claude's protocol is offered the choice");
+		expect(dialog.skills()->isEnabled() && dialog.skills()->currentText() == QStringLiteral("Load natively")
+				   && dialog.skills_meaning()->text().startsWith(QStringLiteral("Runs with tools load a named skill themselves")),
+			   "a custom agent changed to Claude's protocol is offered the choice");
 		dialog.protocol()->setCurrentIndex(dialog.protocol()->findData(static_cast<int>(core::agent_protocol::codex_jsonl_exec)));
 		expect(!dialog.skills()->isEnabled() && dialog.skills_meaning()->text().startsWith(QStringLiteral("Every run gets a copy: this agent")), "and changed back to Codex's it says it copies");
 
