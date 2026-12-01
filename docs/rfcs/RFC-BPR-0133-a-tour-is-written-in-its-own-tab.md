@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0133"
 title: "A tour is written in its own tab, in Author, with its chats in the drawer; following a tour stays in the drawer"
-status: "In Progress"
+status: "Auto-Verified"
 metadata: {"origin":"owner request 2026-12-01 (verbatim below)","inspected_revision":"fc88a7aa3","inspected_lane":"worktree-agent-abc4b2a2f005bc9c2, main at fc88a7aa3","design":"design/ inside the attended review's state directory: the draft, renders of the window before this RFC and the candidate mockups","attended_review":{"session":"017a037d3aeb753a0c549dc1aecc3ea0","state":"~/.mask/attended-review-sessions/bpr-tour-authoring-tab-20261201","status":"handed back 2026-12-01; seven verdicts recorded","design_copy":"design/ inside the state directory: the draft, the renders and the mockups"},"accepted":"owner, 2026-12-01 (question 1: Accept); the status field says In Progress because the documentation gate has no Accepted status","mandate":"owner, 2026-12-01, attended review 017a037d3aeb753a0c549dc1aecc3ea0: 1 Accept; 2 A, opened when asked; 3 A, the drawer only; 4 Accept; 5 Accept; 6 B, the tab at the new stop, with the note \"And option should only exist for authors.\"; 7 A, kept on disk, shown nowhere","cards":["BPR-2445","BPR-2446","BPR-2447","BPR-2448","BPR-2449","BPR-2450","BPR-2451","BPR-2452","BPR-2453"],"reservation":"docs/issues/_reservations/BPR-2445--BPR-2453--2decdf27c515.json"}
 depends_on: ["RFC-BPR-0085", "RFC-BPR-0100", "RFC-BPR-0106", "RFC-BPR-0112", "RFC-BPR-0128", "RFC-BPR-0130"]
 ---

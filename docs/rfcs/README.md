@@ -893,6 +893,6 @@ Imported 2026-11-30 from the owner's draft after RFC-BPR-0131 blocked Antigravit
 
 | RFC | Title | Status | Depends on |
 |---|---|---|---|
-| [RFC-BPR-0133](RFC-BPR-0133-a-tour-is-written-in-its-own-tab.md) | A tour is written in its own tab, in Author, with its chats in the drawer; following a tour stays in the drawer | In Progress | RFC-BPR-0085, RFC-BPR-0100, RFC-BPR-0106, RFC-BPR-0112, RFC-BPR-0128, RFC-BPR-0130 |
+| [RFC-BPR-0133](RFC-BPR-0133-a-tour-is-written-in-its-own-tab.md) | A tour is written in its own tab, in Author, with its chats in the drawer; following a tour stays in the drawer | Auto-Verified | RFC-BPR-0085, RFC-BPR-0100, RFC-BPR-0106, RFC-BPR-0112, RFC-BPR-0128, RFC-BPR-0130 |
 
 Written 2026-12-01 from the owner's request to move tour authoring from a drawer tab to a main-pane tab. The owner answered its seven questions in attended review session `017a037d3aeb753a0c549dc1aecc3ea0` the same day: the direction accepted; the tab opens when asked; following stays in the drawer only; tour writing is the author's and enters Author; the tour's chats sit in the drawer's Tour tab beside the tour's tab as a report's do ([[BPR-2443]]); Add tour stop goes to the tab at the new stop and exists only for authors (the answer that differs from the draft's recommendation); a private draft on a pull request the account did not open is kept on disk and shown nowhere. Cards [[BPR-2445]] to [[BPR-2453]]; amendments recorded on RFC-BPR-0039, 0085, 0100, 0106, 0112, 0128 and 0130.
