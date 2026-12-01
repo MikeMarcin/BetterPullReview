@@ -5,6 +5,9 @@
 
 #include <filesystem>
 #include <functional>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace bpr::adapters::update::detail {
 
@@ -31,8 +34,25 @@ namespace bpr::adapters::update::detail {
 		virtual ~install_effects()                                                                                                               = default;
 		[[nodiscard]] virtual auto validate(const std::filesystem::path& aBundle,
 											const std::filesystem::path& aTrustSource, const core::release_update_candidate& aCandidate) -> bool = 0;
-		[[nodiscard]] virtual auto launch(const std::filesystem::path& aExecutable, std::string_view aTransaction) -> bool                       = 0;
+		/// \brief Starts the replaced application bundle at `aBundle` for `aTransaction`.
+		[[nodiscard]] virtual auto launch(const std::filesystem::path& aBundle, std::string_view aTransaction) -> bool = 0;
 	};
+
+	/// \brief The exact process the helper runs to start a replaced application.
+	/// \details LaunchServices starts the installed bundle at its own path, as a
+	/// Dock or Finder launch does: launchd is its parent and it receives the login
+	/// session's environment (`HOME`, `PATH`, `TMPDIR`), so it finds the same
+	/// `gh` configuration and Git as any other launch. `open` merges its own
+	/// environment into the launched one, so it runs with none. `-n` starts a new
+	/// instance even when another copy with this bundle identifier is running,
+	/// so the transaction argument always reaches the replacement.
+	struct relaunch_process
+	{
+		std::filesystem::path    Program;
+		std::vector<std::string> Arguments;
+		std::vector<std::string> Environment;
+	};
+	[[nodiscard]] auto relaunch_process_for(const std::filesystem::path& aBundle, std::string_view aTransaction) -> relaunch_process;
 
 	enum class install_boundary : std::uint8_t {
 		prepared,

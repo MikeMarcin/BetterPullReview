@@ -743,11 +743,12 @@ namespace bpr::adapters::update {
 			|| !state.boundary(install_boundary::before_launch)) {
 			return reason::recovery_required;
 		}
-		// The active journal admits only the exact new executable and transaction.
+		// The active journal admits only the exact new executable and transaction;
+		// the launch starts the installed bundle, whose executable that is.
 		// Release shared-process exclusion for that startup; admission remains locked
 		// until launch returns, so unrelated starts cannot enter the gap.
 		running = fd_owner{ };
-		if (!state.Effects.launch(state.Installed / executable_name, identity())) {
+		if (!state.Effects.launch(state.Installed, identity())) {
 			return reason::recovery_required;
 		}
 		return state.boundary(install_boundary::after_launch) ? reason::none : reason::recovery_required;

@@ -14,6 +14,8 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <string>
+#include <vector>
 
 namespace {
 	namespace fs = std::filesystem;
@@ -37,7 +39,8 @@ namespace {
 	}
 	struct effects final : adapters::update::detail::install_effects
 	{
-		unsigned                                      Launches     = 0;
+		unsigned                                      Launches = 0;
+		fs::path                                      Launched;
 		bool                                          Refuse       = false;
 		bool                                          LaunchResult = true;
 		std::optional<core::release_update_candidate> ExpectedCandidate;
@@ -46,10 +49,11 @@ namespace {
 			return !Refuse && (!ExpectedCandidate || aCandidate == *ExpectedCandidate)
 				&& read(aBundle / "Contents/MacOS/BetterPullReview") == "new-executable";
 		}
-		auto launch(const fs::path& aExecutable, std::string_view) -> bool override
+		auto launch(const fs::path& aBundle, std::string_view) -> bool override
 		{
 			++Launches;
-			expect(read(aExecutable) == "new-executable", "exact replacement executable launched");
+			Launched = aBundle;
+			expect(read(aBundle / "Contents/MacOS/BetterPullReview") == "new-executable", "exact replacement bundle launched");
 			return LaunchResult;
 		}
 	};
@@ -89,6 +93,7 @@ namespace {
 		expect(update.replace() == reason::busy, "one remaining owner blocks replacement");
 		second->reset();
 		expect(update.replace() == reason::none && course.Effects.Launches == 1, "replace only after both owners exit");
+		expect(course.Effects.Launched == course.Installed, "the replacement starts from the installed bundle path, not its transaction copy");
 		expect(update.finish() == reason::recovery_required && fs::exists(update.transaction_path() / "backup.app"), "launch is not healthy startup");
 		expect(!lease::join(course.Installed, "00000000-0000-0000-0000-000000000000"), "foreign transaction cannot open stores");
 		expect(!lease::join(course.Installed, id, "1.2.2"), "old executable version cannot open new state");
@@ -399,6 +404,20 @@ namespace {
 		std::cout << "native-signed-recovery:pass; upgrade-and-new-helper-receipt:not-qualified\n";
 		return 0;
 	}
+	/// The helper starts the replacement as a Dock launch would: LaunchServices
+	/// opens the installed bundle, launchd parents it and gives it the login
+	/// session's environment. A direct exec from the helper inherited the
+	/// helper's empty environment: no `HOME`, so no `gh` accounts, and no `PATH`.
+	void relaunch_goes_through_launch_services()
+	{
+		const fs::path installed{ "/Applications/Better Pull Review Folder/BetterPullReview.app" };
+		const auto     id      = std::string{ "01234567-89ab-cdef-0123-456789abcdef" };
+		const auto     process = adapters::update::detail::relaunch_process_for(installed, id);
+		expect(process.Program == fs::path{ "/usr/bin/open" }, "relaunch goes through LaunchServices, not a direct exec of the bundle executable");
+		expect(process.Arguments == std::vector<std::string>{ "-n", installed.string(), "--args", "--bpr-update-transaction", id },
+			   "relaunch opens a new instance of the exact installed bundle and passes only the transaction");
+		expect(process.Environment.empty(), "open passes none of the helper's environment; the app gets the login session's");
+	}
 	auto native_prepare(char** aArguments) -> int
 	{
 		const fs::path root{ aArguments[2] }, archive{ aArguments[3] }, stateRoot{ aArguments[5] };
@@ -471,6 +490,7 @@ try {
 		}
 		return command == "ack" && request && (*owner)->acknowledge_shutdown(*request, true) ? 0 : 1;
 	}
+	relaunch_goes_through_launch_services();
 	cooperative_and_receipt();
 	numbered_candidate_restarts_from_journal();
 	interrupted_boundaries();
