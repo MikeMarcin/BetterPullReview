@@ -1041,6 +1041,10 @@ namespace bpr::qt {
 			if (comment.Side == core::diff_side::left) {
 				header += QStringLiteral(" (LEFT)");
 			}
+			// [[BPR-2457]]. Posted on the file, linking that line.
+			if (comment.FileSubject) {
+				header += QStringLiteral(" (file)");
+			}
 			auto body = text_of(comment.Body);
 			while (body.endsWith(QLatin1Char{ '\n' }) || body.endsWith(QLatin1Char{ '\r' })) {
 				body.chop(1);
