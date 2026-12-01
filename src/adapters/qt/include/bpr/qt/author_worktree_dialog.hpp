@@ -83,7 +83,7 @@ namespace bpr::qt {
 		[[nodiscard]] auto clone_state() const noexcept -> QLabel* { return CloneState; }
 		[[nodiscard]] auto destination() const noexcept -> QLabel* { return Destination; }
 		[[nodiscard]] auto commands() const noexcept -> QPlainTextEdit* { return Commands; }
-		[[nodiscard]] auto result() const noexcept -> QLabel* { return Result; }
+		[[nodiscard]] auto result_label() const noexcept -> QLabel* { return Result; }
 		[[nodiscard]] auto set_up_button() const noexcept -> QPushButton* { return SetUp; }
 		[[nodiscard]] auto cancel_button() const noexcept -> QPushButton* { return Cancel; }
 		/// \brief Everything the dialog says, as one block for a course.
@@ -114,6 +114,9 @@ namespace bpr::qt {
 		/// The folders the last plan was asked for.
 		QString AskedClone;
 		QString AskedParent;
+		/// The folder the Set Up last pressed was to make: its outcome is
+		/// this dialog's to show, whatever the host's plan has become since.
+		QString RunningPath;
 		bool    Began = false;
 	};
 } // namespace bpr::qt

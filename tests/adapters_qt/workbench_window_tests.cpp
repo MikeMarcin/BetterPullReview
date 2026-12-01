@@ -2008,7 +2008,7 @@ namespace {
 		aWindow.present_author_worktree(worktree);
 		process_events();
 		expect(!dialog->set_up_button()->isEnabled() && dialog->set_up_button()->text() == QStringLiteral("Setting Up…") && dialog->cancel_button()->text() == QStringLiteral("Stop")
-				   && !dialog->clone_field()->isEnabled() && dialog->result()->isVisible() && workflow->text().contains(QStringLiteral("Setting up the worktree…")),
+				   && !dialog->clone_field()->isEnabled() && dialog->result_label()->isVisible() && workflow->text().contains(QStringLiteral("Setting up the worktree…")),
 			   "while it runs the dialog and the row both say so");
 		dialog->cancel_button()->click();
 		expect(stops == 1 && dialog->isVisible(), "Stop stops the run and keeps the dialog for what happened");
@@ -2021,15 +2021,15 @@ namespace {
 		worktree.Outcome  = failed;
 		aWindow.present_author_worktree(worktree);
 		process_events();
-		expect(dialog->isVisible() && dialog->result()->isVisible()
-				   && plain(dialog->result()->text()) == QStringLiteral("Git could not create the worktree at /work/engine-pr-7.\nfatal: '/work/engine-pr-7' already exists")
+		expect(dialog->isVisible() && dialog->result_label()->isVisible()
+				   && plain(dialog->result_label()->text()) == QStringLiteral("Git could not create the worktree at /work/engine-pr-7.\nfatal: '/work/engine-pr-7' already exists")
 				   && dialog->set_up_button()->isEnabled()
 				   && dialog->cancel_button()->text() == QStringLiteral("Cancel"),
-			   "a refused set-up says so in the dialog, with Git's own words, and can be tried again: " + dialog->result()->text().toStdString());
+			   "a refused set-up says so in the dialog, with Git's own words, and can be tried again: " + dialog->result_label()->text().toStdString());
 		// Another folder to put it in asks for another plan.
 		dialog->parent_field()->setText(QStringLiteral("/trees"));
 		emit dialog->parent_field()->editingFinished();
-		expect(planned.size() == 2U && planned.back() == std::pair<std::string, std::string>{ "/work/engine", "/trees" } && !dialog->result()->isVisible(),
+		expect(planned.size() == 2U && planned.back() == std::pair<std::string, std::string>{ "/work/engine", "/trees" } && !dialog->result_label()->isVisible(),
 			   "a destination typed asks for the plan again and clears the old result");
 		expect(!dialog->set_up_button()->isEnabled() && dialog->commands()->toPlainText().isEmpty(), "the plan for the old destination cannot be run as the new one's");
 		planning.Parent   = "/trees";
@@ -2045,6 +2045,8 @@ namespace {
 		worktree.Outcome    = accepted;
 		worktree.Associated = accepted.Draft;
 		worktree.Offer      = core::decide_worktree_offer({ .PullRequest = true, .Associated = true, .GitAvailable = true });
+		// As the host answers an accepted set-up: with its plan gone.
+		worktree.Planning.reset();
 		aWindow.present_author_worktree(worktree);
 		process_events();
 		expect(setUps == 2 && aWindow.author_worktree_setup() == nullptr && dismissed == 0, "an accepted set-up closes the dialog, and that is not a dismissal");

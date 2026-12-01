@@ -263,7 +263,9 @@ namespace bpr::qt {
 		connect(SetUp, &QPushButton::clicked, this, [this] {
 			// The host answers at once with "setting up", which is what
 			// disables the button: a press is never left without an answer.
-			if (Dispatch.SetUp) {
+			const auto* const planning = Projection.Planning ? &*Projection.Planning : nullptr;
+			if (Dispatch.SetUp && planning != nullptr && planning->Plan) {
+				RunningPath = text_of(planning->Plan->Path);
 				Dispatch.SetUp();
 			}
 		});
@@ -302,6 +304,7 @@ namespace bpr::qt {
 		}
 		AskedClone  = clone;
 		AskedParent = parent;
+		RunningPath.clear();
 		Result->hide();
 		if (Dispatch.Plan) {
 			Dispatch.Plan(clone.toStdString(), parent.toStdString());
@@ -316,6 +319,7 @@ namespace bpr::qt {
 		Parent->clear();
 		AskedClone.clear();
 		AskedParent.clear();
+		RunningPath.clear();
 		Result->hide();
 		present(aProjection);
 		Clone->setFocus();
@@ -366,7 +370,7 @@ namespace bpr::qt {
 		wear(*RunsNote, false);
 
 		// What the last Set Up came to, when it was this dialog's.
-		const auto* const outcome = Began && Projection.Outcome && plan != nullptr && Projection.Outcome->Location == plan->Path ? &*Projection.Outcome : nullptr;
+		const auto* const outcome = Began && Projection.Outcome && !RunningPath.isEmpty() && text_of(Projection.Outcome->Location) == RunningPath ? &*Projection.Outcome : nullptr;
 		if (outcome != nullptr && !busy && outcome->Refusal != core::worktree_refusal::none) {
 			Result->setText(author_worktree_wrappable(author_worktree_refusal_text(*outcome, pullRequest)));
 			wear(*Result, true);

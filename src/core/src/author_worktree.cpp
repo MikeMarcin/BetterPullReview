@@ -248,7 +248,13 @@ namespace bpr::core {
 		for (const auto& branch : aBranches) {
 			// The remote's own tracking ref, as an ordinary fetch writes it;
 			// the + follows a branch its author rewrote.
-			command.Arguments.push_back("+refs/heads/" + branch + ":refs/remotes/" + std::string{ aRemote } + "/" + branch);
+			auto refspec = std::string{ "+refs/heads/" };
+			refspec += branch;
+			refspec += ":refs/remotes/";
+			refspec += aRemote;
+			refspec += '/';
+			refspec += branch;
+			command.Arguments.push_back(std::move(refspec));
 		}
 		command.Text = command_text(command.Arguments);
 		return command;
