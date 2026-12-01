@@ -173,7 +173,7 @@ namespace bpr::qt {
 		SkillsMeaning->setObjectName(QStringLiteral("agentEntrySkillsMeaning"));
 		SkillsMeaning->setWordWrap(true);
 		SkillsMeaning->setForegroundRole(QPalette::PlaceholderText);
-		form->addRow(QString{ }, SkillsMeaning);
+		form->addRow(SkillsMeaning);
 		column->addLayout(form);
 		// [[BPR-2008]]. Off until turned on; what it means right under it.
 		Builds = new QCheckBox{ tr("Build and run tests"), this };
@@ -329,17 +329,25 @@ namespace bpr::qt {
 		const auto able    = core::decide_skill_delivery(core::skill_delivery::native, protocol, core::skill_run_tools::read_only, false).Route == core::skill_delivery::native;
 		const auto decided = core::decide_skill_delivery(setting, protocol, core::skill_run_tools::read_only, false);
 		Skills->setEnabled(able);
+		// The dialog is as tall as a small screen allows, so the line under
+		// the choice is one short sentence; the whole account is the
+		// choice's description and tooltip.
+		auto line  = QString{ };
 		auto words = QString{ };
 		if (decided.Route == core::skill_delivery::native) {
+			line  = tr("Runs with tools load a named skill themselves; runs without tools get a copy.");
 			words = tr("A skill a prompt names (/name) is loaded by the agent itself in runs that have tools, with its supporting files. Runs without tools, such as Enhance, get a copy of its "
 					   "SKILL.md and the files it names. Only skills a prompt names reach a run.");
 		} else if (!able) {
+			line  = tr("Every run gets a copy: this agent can't load only the skills a prompt names.");
 			words = tr("Copied into every request: the skill's SKILL.md and the supporting files it names. %1").arg(text_of(core::describe(*decided.Reason)));
 		} else {
+			line  = tr("Every run gets a copy. Only for a launcher that doesn't pass a skills folder on.");
 			words = tr("Copied into every request: the skill's SKILL.md and the supporting files it names. Choose this only if the agent's launcher doesn't pass a skills folder on; a run "
 					   "then says the skills weren't loaded.");
 		}
-		SkillsMeaning->setText(words);
+		SkillsMeaning->setText(line);
+		SkillsMeaning->setToolTip(words);
 		Skills->setAccessibleDescription(words);
 		Skills->setToolTip(words);
 	}

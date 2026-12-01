@@ -632,6 +632,26 @@ try {
 				   && store->load()->Agents[0].Instructions == core::agent_instruction_delivery::message,
 			   "and read back per agent after a restart");
 	}
+	// [[BPR-2463]] (owner, 2026-12-01). Skills are loaded natively unless an
+	// agent is set to the deprecated copy: a profile written before the
+	// setting (no such table) reads back native for every agent.
+	{
+		sqlite3* database = nullptr;
+		expect(sqlite3_open_v2(path.string().c_str(), &database, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK, "the file opens directly");
+		expect(sqlite3_exec(database, "DROP TABLE agent_entry_copied_skills", nullptr, nullptr, nullptr) == SQLITE_OK, "a profile from before the setting");
+		sqlite3_close_v2(database);
+		store              = adapters::sqlite::make_agent_setup_store(scratch.path());
+		const auto carried = store->load();
+		expect(carried && carried->Agents.size() == 2U && std::ranges::all_of(carried->Agents, [](const core::agent_entry& aEntry) { return aEntry.Skills == core::skill_delivery::native; }),
+			   "agents carried over load their skills natively");
+		listed.Agents[1].Skills = core::skill_delivery::copy;
+		expect(store->store(listed), "the setting is stored");
+		store = adapters::sqlite::make_agent_setup_store(scratch.path());
+		expect(store->load() == listed && store->load()->Agents[0].Skills == core::skill_delivery::native && store->load()->Agents[1].Skills == core::skill_delivery::copy,
+			   "and read back per agent after a restart");
+		listed.Agents[1].Skills = core::skill_delivery::native;
+		expect(store->store(listed) && adapters::sqlite::make_agent_setup_store(scratch.path())->load() == listed, "and set back to native");
+	}
 	// AC09. The choice made in one pull request is that pull request's and
 	// that agent's alone; the build answer is the pull request's.
 	{

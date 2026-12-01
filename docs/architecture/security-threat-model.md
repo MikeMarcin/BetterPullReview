@@ -1679,7 +1679,8 @@ rule is not started.
 
 ## Skills a prompt names (BPR-1916)
 
-A `/skill-name` in a prompt brings that skill's `SKILL.md` into the request
+A `/skill-name` in a prompt brings that skill into the run: loaded by the
+agent from a folder staged for the run, or copied into the request
 ([AI agent boundary](ai-agent-boundary.md#skills-a-prompt-names-bpr-1916)).
 
 - **Trust rule (owner, 2026-11-06).** A repository skill is content a pull
@@ -1693,11 +1694,29 @@ A `/skill-name` in a prompt brings that skill's `SKILL.md` into the request
   run receives (contract test `repository_skill_reader`), and shows each
   repository skill's source. A personal skill wins over a repository skill
   of the same name unless the person writes `/repo:name`.
-- **Mechanism (owner, 2026-11-06).** Inline only: the text rides in the
-  request's supplement, in escaped fields. Native loading through Claude's
-  settings, plugins or permission rules was rejected because a person's
-  wrapper can replace the settings this application passes (owner: "my
-  custom wrapper right now seems to throw away all my settings"; BPR-1896).
+- **Mechanism (owner, 2026-12-01, [[BPR-2463]], superseding 2026-11-06).**
+  "Lets make native skill loading the default and keep copying as a
+  deprecated fallback setting in case the agent doesn't support it." A
+  Claude Code run with tools loads the named skills itself from a folder
+  staged for that run, by a command this application writes as the
+  request's first word; every other run, and an agent set to copy, gets the
+  text in the request's supplement, in escaped fields, with the supporting
+  files its `SKILL.md` names. The staged folder holds only the named skills
+  and depends on no setting or permission rule, which a person's wrapper can
+  replace (BPR-1896).
+- **What native loading could have widened, and does not.** Claude Code
+  2.1.319 loads a skill that needs no permission through its `Skill` tool
+  without asking, whatever allow rule names another, and lists every
+  installed skill to the model; so no run is given that tool, and
+  `core::inspect_claude_arguments` refuses a launch that gives or allows it,
+  names a plugin other than the staged folder, or fetches one. A natively
+  loaded skill's front matter can grant itself tools and its text can run a
+  command before the model is asked anything (observed writing a file in a
+  read-only run); so the core makes every staged skill's front matter (name
+  and description only) and a skill that holds a command line is copied as
+  text, never staged. A supporting file's path is checked by the core and
+  again by the adapter, so nothing is written outside the staged folder. A
+  repository skill is staged from the base commit's objects, as it was read.
   No run gains a tool. A wrapper that turns skills on anyway is caught by
   the decoder: a `Skill` tool in a writing or read-only run's init frame, or
   a `Skill` tool use, ends the run (`tool_refused`) with the refused line,
@@ -1706,7 +1725,15 @@ A `/skill-name` in a prompt brings that skill's `SKILL.md` into the request
   `skill` check instead, and the run goes on.
 - **Residual.** A named skill's text is instruction data the person chose;
   a repository skill they name is the base side's text and may still steer
-  the agent's prose. It grants no tool, publication or review authority.
+  the agent's prose. It grants no tool, publication or review authority. A
+  loaded skill's supporting files (the person's own, or the repository's at
+  the base) are readable by the run from the staged folder, where a copied
+  skill gave only those its `SKILL.md` names. A run that stages its skills
+  leaves Claude's slash commands on; only the request's first word can call
+  one, and the pull request's own commands and skills do not load with only
+  the user's settings source. Claude Code's handling of a leading command is
+  its own and was checked on 2.1.319 only; a launcher that drops the staged
+  folder ends the run (`skills_not_loaded`) rather than answer without them.
   The Agent tab's chat runs with the person's own Claude settings, so Claude
   may load skills natively there, including the workspace's (the head's).
 

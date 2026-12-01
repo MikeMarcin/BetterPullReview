@@ -9592,13 +9592,13 @@ namespace bpr::adapters::git {
 							continue;
 						}
 						--reads;
-						auto bytes = blob(object, std::min(core::maximum_skill_file_bytes, core::maximum_skill_files_bytes - total));
-						if (!bytes) {
-							return std::unexpected{ bytes.error() };
+						auto read = blob(object, std::min(core::maximum_skill_file_bytes, core::maximum_skill_files_bytes - total));
+						if (!read) {
+							return std::unexpected{ read.error() };
 						}
-						if (*bytes) {
-							total += (*bytes)->size();
-							files.push_back({ .Path = entry.Supporting[index], .Bytes = std::move(**bytes) });
+						if (*read) {
+							total += (*read)->size();
+							files.push_back({ .Path = entry.Supporting[index], .Bytes = std::move(**read) });
 						}
 					}
 					skills.push_back({ .Root = std::move(entry.Root), .Folder = std::move(entry.Name), .Text = std::move(*text), .Supporting = std::move(entry.Supporting), .Files = std::move(files) });
