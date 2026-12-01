@@ -102,6 +102,7 @@ namespace bpr::app::detail {
 		/// until then; each request's body; and which comments are on a file.
 		std::optional<application::staged_review_entity> SubmissionPending;
 		std::vector<application::staged_review_comment>  SubmissionPendingComments;
+		std::size_t                                      SubmissionPendingLines = 0U;
 		std::vector<std::uint64_t>                       FileSubjectCommentIds;
 		std::vector<std::string>                         PendingReviewPosts;
 		std::vector<std::string>                         FileThreadPosts;
