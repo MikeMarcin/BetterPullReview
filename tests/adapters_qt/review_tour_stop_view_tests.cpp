@@ -371,11 +371,14 @@ auto main(int argc, char** argv) -> int
 	editor.resize(420, 760);
 	editor.show_stops();
 	QApplication::processEvents();
-	expect(editor.stop_view().Stop == core::tour_stop_id{ 1 } && reading() && !pencil->isVisible(), "in the follower a stop reads, with no pencil");
+	expect(editor.stop_view().Stop == core::tour_stop_id{ 1 }, "the follower is at the stop chosen: " + std::to_string(editor.stop_view().Stop.value()));
+	expect(editor.stop_view().Mode == mode::read && reader->isVisible() && readTitle->isVisible() && !title->isVisible() && !body->isVisible() && !done->isVisible() && !cancel->isVisible() && !useLines->isVisible(),
+		   "in the follower a stop reads");
+	expect(!pencil->isVisible(), "with no pencil");
 	render(editor, prefix, "follower-read");
 	editor.begin_stop_edit();
 	QApplication::processEvents();
-	expect(reading(), "and nothing writes it there");
+	expect(editor.stop_view().Mode == mode::read && reader->isVisible() && !body->isVisible() && !pencil->isVisible(), "and nothing writes it there");
 	editor.set_mode(qt::tour_editor_mode::document);
 	editor.resize(420, 820);
 	QApplication::processEvents();
@@ -457,7 +460,7 @@ auto main(int argc, char** argv) -> int
 	editor.resize(420, 1000);
 	editor.show_stops();
 	QApplication::processEvents();
-	expect(editor.stop_view().Stop == core::tour_stop_id{ 4 } && reading(), "in the follower the rich stop reads too");
+	expect(editor.stop_view().Stop == core::tour_stop_id{ 4 } && editor.stop_view().Mode == mode::read && reader->isVisible() && !body->isVisible() && !pencil->isVisible(), "in the follower the rich stop reads too");
 	syntax.deliver(editor);
 	render_themed(editor, prefix, "follower-read-rich");
 	editor.set_code_syntax_dispatch({ });

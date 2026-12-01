@@ -785,9 +785,13 @@ namespace bpr::qt {
 				State->setWordWrap(true);
 				State->setForegroundRole(QPalette::PlaceholderText);
 				State->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-				foot->addWidget(State, 1);
+				State->hide();
+				foot->addWidget(State, 100);
+				foot->addStretch(1);
+				// The stop's Accept, as the open stop's is: the default look.
 				Accept = new QPushButton{ tr("Accept"), this };
 				Accept->setObjectName(QStringLiteral("tourStopCardAccept"));
+				Accept->setDefault(true);
 				foot->addWidget(Accept, 0, Qt::AlignTop);
 				column->addLayout(foot);
 			}
@@ -1723,6 +1727,9 @@ namespace bpr::qt {
 		Roadmap->setAccessibleName(tr("Review tour sections"));
 		Roadmap->tabBar()->hide();
 		Roadmap->setDocumentMode(true);
+		// Nothing shows the stack itself: the route and the tour's tab draw
+		// the stops, and what GitHub will show takes the preview.
+		Roadmap->hide();
 
 		// [[BPR-2274]]. A tour is its stops: the route is the tab's one body,
 		// with no steps before it.
@@ -1921,9 +1928,10 @@ namespace bpr::qt {
 		repairPreviewLayout->addLayout(repairButtons);
 		RepairPreview->hide();
 		publication->insertWidget(publication->indexOf(RepairList) + 1, RepairPreview);
-		auto* const sendRow = new QHBoxLayout{ };
-		sendRow->setSpacing(6);
-		const auto button = [&](const QString& aLabel, const QString& aName, tour_editor_action aAction) {
+		// Rows that wrap: in a narrow tab each button keeps its words on a
+		// row of its own rather than being squeezed.
+		auto* const sendRow = new detail::wrapping_row{ nullptr, 6, 6 };
+		const auto  button  = [&](const QString& aLabel, const QString& aName, tour_editor_action aAction) {
 			QPushButton* value = aAction == tour_editor_action::preview_publication
 				? static_cast<QPushButton*>(new quiet_push_button{ aLabel, PublicationPanel })
 				: new QPushButton{ aLabel, PublicationPanel };
@@ -1935,11 +1943,9 @@ namespace bpr::qt {
 		PreparePublication = button(tr("Preview"), QStringLiteral("tourPreparePublication"), tour_editor_action::preview_publication);
 		PublishTour        = button(tr("Publish tour"), QStringLiteral("tourPublish"), tour_editor_action::publish_publication);
 		PublishTour->setDefault(true);
-		sendRow->addStretch(1);
 		publication->addLayout(sendRow);
-		auto* const recoverRow = new QHBoxLayout{ };
-		recoverRow->setSpacing(6);
-		const auto recover = [&](const QString& aLabel, const QString& aName, tour_editor_action aAction) {
+		auto* const recoverRow = new detail::wrapping_row{ nullptr, 6, 6 };
+		const auto  recover    = [&](const QString& aLabel, const QString& aName, tour_editor_action aAction) {
 			QPushButton* value = aAction == tour_editor_action::resume_publication ? new QPushButton{ aLabel, PublicationPanel } : static_cast<QPushButton*>(new quiet_push_button{ aLabel, PublicationPanel });
 			value->setObjectName(aName);
 			value->setFlat(true);
@@ -1953,7 +1959,6 @@ namespace bpr::qt {
 		ResumeTour->setToolTip(tr("Resume captured publication"));
 		ReconcileTour->setToolTip(tr("Check publication status"));
 		StopTour->setToolTip(tr("Stop publication"));
-		recoverRow->addStretch(1);
 		publication->addLayout(recoverRow);
 		present_publication({ });
 
@@ -2885,7 +2890,10 @@ namespace bpr::qt {
 		case core::tour_thread_kind::stop:
 			show_stops();
 			go_to_stop(aThread.Stop);
+			// Show in code says where it goes: from the tour's tab too.
+			PlacePressed = true;
 			trigger(tour_editor_action::navigate_stop);
+			PlacePressed = false;
 			return;
 		}
 	}
@@ -3365,14 +3373,6 @@ namespace bpr::qt {
 			Complete->setAccessibleDescription(reason.isEmpty() ? tr("Accepts this stop as it is now.") : reason);
 		}
 		Complete->setToolTip(tr("Accept this stop as it is now (%1)").arg(Complete->shortcut().toString(QKeySequence::NativeText)));
-		// RFC-BPR-0133. In the tour's tab every card's row says where its stop
-		// stands, in the ring's words; the open stop's says why when it can.
-		if (writer() && stop != nullptr && !writing && !ShowsStopProposal && !AcceptReason->isVisibleTo(StopFields)) {
-			AcceptReason->setText(decision.State == core::tour_acceptance_state::accepted ? tr("Accepted") : decision.State == core::tour_acceptance_state::changed ? tr("Changed since accepted")
-																																								   : tr("Not accepted yet"));
-			AcceptReason->setForegroundRole(QPalette::PlaceholderText);
-			AcceptReason->setVisible(true);
-		}
 	}
 	void review_tour_editor::set_local_words(std::optional<tour_local_words> aWords)
 	{
@@ -5063,7 +5063,7 @@ namespace bpr::qt {
 			return;
 		}
 		// The one line of state: where the tour stands, in the head's words.
-		auto words = tour_head_text(Head->shown());
+		auto words = tour_head_text(DecidedHead);
 		if (words.isEmpty()) {
 			words = Shown.Loading ? tr("Loading private tour…") : Shown.Draft && Shown.Draft->ReadOnly ? tr("A published tour, read only") : tr("No tour yet");
 		} else if (Shown.Draft && !Shown.Draft->Remote) {
@@ -5315,13 +5315,19 @@ namespace bpr::qt {
 			}
 			card->Lines->setVisible(lines.has_value());
 		}
-		// Its row: the ring's words, and Accept while the stop is yellow.
+		// Its row, as the open stop's ([[BPR-2014]]): Accept while the stop is
+		// yellow, with the one line that says why; an accepted stop asks for
+		// nothing, and its ring says it is accepted.
 		const auto editable = !Shown.Loading && !Shown.Draft->ReadOnly;
 		const auto decision = core::decide_tour_stop_acceptance(*Shown.Draft, stop);
 		const auto accepted = decision.State == core::tour_acceptance_state::accepted;
 		const auto need     = core::tour_stop_accept_need(*Shown.Draft, stop, Shown.ChangedFiles);
-		card->State->setText(accepted ? tr("Accepted") : decision.State == core::tour_acceptance_state::changed ? tr("Changed since accepted")
-																												: tr("Not accepted yet"));
+		auto       reason   = accepted ? QString{ } : LocalWords && LocalWords->Reason ? LocalWords->Reason(stop.Id) : QString{ };
+		if (!accepted && reason.isEmpty()) {
+			reason = acceptance_reason(decision);
+		}
+		card->State->setText(reason);
+		card->State->setVisible(!reason.isEmpty());
 		card->Accept->setVisible(editable && !accepted);
 		card->Accept->setEnabled(need == core::tour_accept_need::nothing);
 		card->Accept->setToolTip(need == core::tour_accept_need::nothing ? tr("Accept this stop as it is now") : tr("Open the stop to see what it needs before it can be accepted."));
@@ -5458,6 +5464,8 @@ namespace bpr::qt {
 			head.Actions.clear();
 			head.PublishDisabled = false;
 		}
+		const auto changed = head != DecidedHead;
+		DecidedHead        = head;
 		// RFC-BPR-0133. The follower says where the tour stands and offers
 		// nothing of its publication: Publish… is the tour's tab's.
 		if (!writer()) {
@@ -5465,19 +5473,17 @@ namespace bpr::qt {
 			head.PublishDisabled = false;
 		}
 		EditTour->setVisible(!writer() && WritingOffered && Shown.Draft && !Shown.Loading && !Shown.Draft->ReadOnly);
-		if (head == Head->shown()) {
-			refresh_document_head();
-			return;
+		if (head != Head->shown()) {
+			Head->present(head);
 		}
-		Head->present(head);
 		refresh_document_head();
-		if (HeadObserver) {
+		if (changed && HeadObserver) {
 			HeadObserver();
 		}
 	}
 	auto review_tour_editor::head() const -> const core::tour_head&
 	{
-		return Head->shown();
+		return DecidedHead;
 	}
 	void review_tour_editor::set_head_observer(std::function<void()> aObserver)
 	{

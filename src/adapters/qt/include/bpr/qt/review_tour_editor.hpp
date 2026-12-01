@@ -174,7 +174,10 @@ namespace bpr::qt {
 		/// one publication action; the route's scroll area; the agent bar.
 		[[nodiscard]] auto head_bar() const noexcept -> tour_head_bar* { return Head; }
 		[[nodiscard]] auto route_scroll() const noexcept -> QScrollArea* { return RouteScroll; }
-		/// \brief [[BPR-1991]]. The head as last decided, which Overview shows too.
+		/// \brief [[BPR-1991]]. The head as last decided, which Overview shows
+		/// too: the tour's own, with its publication's actions, whichever of
+		/// the tour's faces this editor draws (RFC-BPR-0133: the follower's
+		/// head bar draws it without them).
 		[[nodiscard]] auto head() const -> const core::tour_head&;
 		/// \brief [[BPR-1991]]. Told when the head's decision changes.
 		void set_head_observer(std::function<void()> aObserver);
@@ -590,6 +593,7 @@ namespace bpr::qt {
 		tour_step_list*                            StepList          = nullptr;
 		application::tour_publication_presentation ShownPublication;
 		core::tour_head_progress                   HeadProgress;
+		core::tour_head                            DecidedHead;
 		std::function<void()>                      HeadObserver;
 		void                                       follow_remedy(application::tour_publication_remedy aRemedy, core::tour_stop_id aStop);
 		QLabel*                                    PublicationStatus  = nullptr;
