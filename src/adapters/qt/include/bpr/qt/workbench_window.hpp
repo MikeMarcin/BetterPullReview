@@ -2798,6 +2798,11 @@ namespace bpr::qt {
 		/// new posts, and opens Threads with Only new for its Go to them.
 		void present_new_threads();
 		void show_new_threads();
+		/// \brief Tells the Status drawer the replies to me that still wait,
+		/// as the conversation counts them, and opens Discuss with Replies to
+		/// you on for its row.
+		void present_replies_to_me();
+		void show_replies_to_me();
 		/// \brief [[BPR-1293]]. Back to the modality Threads was entered from.
 		void leave_threads();
 		/// \brief [[BPR-1293]]. Opens a waiting pick once its file's

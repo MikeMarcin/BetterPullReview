@@ -63,6 +63,7 @@
 #include <QPushButton>
 #include <QRect>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QStackedWidget>
@@ -1044,6 +1045,8 @@ namespace bpr::qt {
 		static_cast<void>(ConversationPanel->cards()->set_thread_read_state(aThread, std::move(aUnreadPosts)));
 		apply_thread_marks();
 		present_new_threads();
+		// A thread read while its note is not shown lays nothing out again.
+		ConversationPanel->present_replies_to_me();
 	}
 
 	void workbench_window::present_read_state(std::vector<thread_read_state> aState)
@@ -1075,6 +1078,35 @@ namespace bpr::qt {
 		if (OverviewPage != nullptr && ConversationPanel != nullptr && ConversationPanel->cards() != nullptr) {
 			OverviewPage->set_new_threads(ConversationPanel->cards()->unread_threads_in_file_order().size());
 		}
+	}
+
+	void workbench_window::present_replies_to_me()
+	{
+		// The Status drawer counts what Discuss's Replies to you lists: one
+		// decision of the core's, over the same conversation.
+		if (OverviewPage != nullptr && ConversationPanel != nullptr && ConversationPanel->cards() != nullptr) {
+			OverviewPage->set_replies_to_me(ConversationPanel->cards()->replies_to_me());
+		}
+	}
+
+	void workbench_window::show_replies_to_me()
+	{
+		if (Modality == nullptr || !HasGithubPullRequest || ConversationPanel == nullptr || ConversationPanel->cards() == nullptr) {
+			return;
+		}
+		choose_home(false);
+		choose_modality(review_modality::discuss);
+		ConversationPanel->show_replies_to_me();
+		auto* const cards = ConversationPanel->cards();
+		cards->verticalScrollBar()->setValue(0);
+		cards->setFocus(Qt::OtherFocusReason);
+		const auto&                  waiting = cards->replies_to_me();
+		const auto                   text    = waiting.Conversations == 0U ? tr("Discuss shows no new replies to you.")
+			: waiting.Conversations == 1U                                  ? tr("Discuss shows the thread with new replies to you.")
+																		   : tr("Discuss shows the %1 threads with new replies to you.").arg(waiting.Conversations);
+		QAccessibleAnnouncementEvent event{ ConversationPanel, text };
+		event.setPoliteness(QAccessible::AnnouncementPoliteness::Polite);
+		QAccessible::updateAccessibility(&event);
 	}
 
 	void workbench_window::show_new_threads()

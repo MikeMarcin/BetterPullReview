@@ -410,8 +410,7 @@ namespace {
 												   { .Kind = core::review_role_kind::mentioned, .Mention = core::mention_place::comment } } };
 		status.Attention      = { { .Kind = core::status_attention_kind::conflicts, .Count = 1U },
 								  { .Kind = core::status_attention_kind::failed_checks, .Count = 2U, .Names = { "build-linux-with-a-long-matrix-name", "lint" } },
-								  { .Kind = core::status_attention_kind::waiting_on, .Count = 2U, .Names = { "EpicGames/render", "tbutler" } },
-								  { .Kind = core::status_attention_kind::replies_to_me, .Count = 1U } };
+								  { .Kind = core::status_attention_kind::waiting_on, .Count = 2U, .Names = { "EpicGames/render", "tbutler" } } };
 		status.OpenConditions = { "Review required" };
 		return projected;
 	}
@@ -429,6 +428,8 @@ namespace {
 					page.present(status_projection());
 					page.set_new_threads(3U);
 					page.set_new_conversation_comments(2U);
+					// The replies that wait, a link row with its second line.
+					page.set_replies_to_me({ .Replies = 12U, .Conversations = 5U, .From = { "reviewer-with-a-long-login", "observer-three", "jiayin" } });
 					page.show();
 					page.status_drawer()->adopt({ .Width = width, .State = core::workbench_drawer_state::expanded });
 					for (std::size_t index = 0U; index < qt::overview_status_section_count; ++index) {

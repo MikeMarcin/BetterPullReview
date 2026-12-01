@@ -147,6 +147,24 @@ namespace {
 		items[2].Kept   = false;
 		const auto none = arrange_conversation_timeline(items, { .UnreadOnly = true });
 		expect(none.Rows.empty() && none.Comments == 0U, "with nothing unread, no review line is left standing alone");
+
+		// Replies to you: only the comments holding a reply to me that waits.
+		auto waiting           = owner_186();
+		waiting[2].RepliesToMe = true;
+		waiting[2].Unread      = true;
+		waiting.push_back(review("r-body", "jiayin", "2026-10-24T00:00:00Z", timeline_verdict::approved, true));
+		const auto replies = arrange_conversation_timeline(waiting, { .RepliesToMe = true });
+		expect(ids(replies) == std::vector<std::string>{ "bundle:r-dos", "t-h" } && replies.Comments == 1U && replies.Verdicts == 0U,
+			   "Replies to you lists the thread holding one under its review's line, and no verdict line");
+		expect(ids(arrange_conversation_timeline(waiting, { .UnreadOnly = true, .UnresolvedOnly = true, .RepliesToMe = true })) == ids(replies),
+			   "Only new and Hide resolved cannot hide a reply that waits: it is unread and its thread is not resolved");
+		waiting[1].Kept = true;
+		expect(ids(arrange_conversation_timeline(waiting, { .RepliesToMe = true })) == std::vector<std::string>{ "bundle:r-dos", "t-h", "t-cpp" },
+			   "the open thread is kept beside them");
+		expect(arrange_conversation_timeline(owner_186(), { .RepliesToMe = true }).Rows.empty(), "with no reply waiting nothing is listed");
+		expect(summarize_conversation_timeline(owner_186(), { .RepliesToMe = true }).Empty == timeline_empty::no_replies_to_me
+				   && summarize_conversation_timeline(waiting, { .RepliesToMe = true }).Empty == timeline_empty::none,
+			   "and the summary says why: no reply to me waits");
 	}
 
 	/// [[BPR-1808]]. Overview's Comments counts the whole conversation and
@@ -273,6 +291,13 @@ namespace {
 		kept[8].Kept = true;
 		expect(rows_of(arrange_conversation_timeline(kept, { .FoldBots = true })) == std::vector<std::string>{ "c-1", "bundle:r-j", "r-j", "t-a1", "t-a5", "t-b2", "t-lone-c3", "t-lone-c9", "bots:1", "c-cov", "c-2" },
 			   "a kept bot comment never folds and ends the run");
+		// A bot's comment that holds a reply to me is listed by Replies to
+		// you, never folded with the run: the count is what the list shows.
+		auto asked           = items;
+		asked[8].RepliesToMe = true;
+		expect(rows_of(arrange_conversation_timeline(asked, { .RepliesToMe = true, .FoldBots = true })) == std::vector<std::string>{ "c-cov" }, "Replies to you lists a waiting reply a bots row would hold");
+		expect(rows_of(arrange_conversation_timeline(asked, { .FoldBots = true })).size() == rows_of(arrange_conversation_timeline(items, { .FoldBots = true })).size(),
+			   "with the filter off it folds as before");
 		const auto onlyNew = arrange_conversation_timeline(items, { .UnreadOnly = true, .Files = true, .FoldResolved = true, .FoldBots = true });
 		expect(onlyNew.Rows.empty(), "folding acts after the filters");
 		expect(arrange_conversation_timeline(items, { .Files = true, .FoldResolved = true, .FoldBots = true }) == arrange_conversation_timeline(items, { .Files = true, .FoldResolved = true, .FoldBots = true }),

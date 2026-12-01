@@ -90,6 +90,7 @@ add_library(
         src/review_ledger.cpp
         src/file_progress_mark.cpp
         src/review_role.cpp
+        src/replies_to_me.cpp
         src/review_queue.cpp
         src/release_update.cpp
         src/release_maintenance.cpp

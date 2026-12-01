@@ -127,12 +127,11 @@ namespace {
 			.Conflicts    = true,
 			.FailedChecks = { "build-linux", "lint" },
 			.WaitingOn    = { "acme/render", "MONA", "octo" },
-			.RepliesToMe  = 2U,
 		});
-		expect(all.size() == 4U && all[0].Kind == conflicts && all[1].Kind == failed_checks && all[1].Count == 2U
+		expect(all.size() == 3U && all[0].Kind == conflicts && all[1].Kind == failed_checks && all[1].Count == 2U
 				   && all[1].Names == std::vector<std::string>{ "build-linux", "lint" } && all[2].Kind == waiting_on
-				   && all[2].Names == std::vector<std::string>{ "acme/render", "octo" } && all[3].Kind == replies_to_me && all[3].Count == 2U,
-			   "conflicts, failed checks named once, who is waited on without me, replies to me");
+				   && all[2].Names == std::vector<std::string>{ "acme/render", "octo" },
+			   "conflicts, failed checks named once, who is waited on without me; replies to me wait for what I have read (replies_to_me_tests)");
 
 		const auto onlyMe = core::decide_status_attention({ .Viewer = "mona", .WaitingOn = { "mona" } });
 		expect(onlyMe.empty(), "a request of mine is my role, not something I wait on");

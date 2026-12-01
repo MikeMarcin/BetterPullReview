@@ -8,6 +8,7 @@
 #include "bpr/core/discuss_preferences.hpp"
 #include "bpr/core/pull_request_suggestion.hpp"
 #include "bpr/core/reference_page.hpp"
+#include "bpr/core/replies_to_me.hpp"
 #include "bpr/core/reply_draft_standing.hpp"
 #include "bpr/core/returning_review.hpp"
 #include "bpr/core/review_round_trip.hpp"
@@ -277,6 +278,9 @@ namespace bpr::qt {
 		std::optional<std::set<std::string>> Listed;
 		/// [[BPR-2171]]. Fold bots: runs of bot comments fold to one row.
 		bool FoldBots = false;
+		/// Discuss's Replies to you: only threads holding a reply to me that
+		/// still waits (`core::decide_replies_to_me`).
+		bool RepliesToMe = false;
 
 		auto operator<=>(const discuss_filters&) const = default;
 	};
@@ -480,6 +484,9 @@ namespace bpr::qt {
 		/// thread new.
 		std::size_t UnreadCount = 0U;
 		bool        RootUnread  = false;
+		/// How many of the posts are replies to me that still wait: unread,
+		/// not answered by me, in a thread that is not resolved.
+		std::size_t RepliesToMe = 0U;
 		/// The code at the thread's line, when Discuss can read it
 		/// ([[BPR-0649]]); empty otherwise.
 		QString Excerpt;
@@ -1063,6 +1070,20 @@ namespace bpr::qt {
 		[[nodiscard]] auto unread_threads_in_file_order() const -> const std::vector<std::string>&;
 		/// \brief [[BPR-1601]]. File threads, then PR comments and summaries in Discuss order.
 		[[nodiscard]] auto unread_conversations_in_navigation_order() const -> const std::vector<std::string>&;
+		/// \brief The replies to me that still wait, over the whole pull
+		/// request whatever the scope and filters show: how many, in how many
+		/// conversations, and who wrote them.
+		/// \details The core decides each conversation
+		/// (`core::decide_replies_to_me`) from its posts, the read state, the
+		/// resolution shown and the viewer. Decided once for those and
+		/// retained, as the unread threads are.
+		[[nodiscard]] auto replies_to_me() const -> const core::replies_to_me_tally&;
+		/// \brief How many replies to me wait in one conversation, by its
+		/// root's identity.
+		[[nodiscard]] auto replies_to_me_in(const std::string& aConversation) const -> std::size_t;
+		/// \brief The conversations holding them, as next new comment walks:
+		/// file threads in file order, then what is not on a file.
+		[[nodiscard]] auto replies_to_me_in_navigation_order() const -> const std::vector<std::string>&;
 		/// \brief The zero-based lines of the threads whose first post is unread.
 		[[nodiscard]] auto unread_marked_lines(core::diff_side aSide) const -> std::vector<std::uint32_t>;
 		[[nodiscard]] auto unread_post_count() const noexcept -> std::size_t;
@@ -1425,7 +1446,16 @@ namespace bpr::qt {
 		std::vector<core::published_tour_stop_links> RetainedTourLinks;
 		feedback_mark_theme                          MarkTheme;
 		/// [[BPR-0972]]. The first read state of each thread.
-		std::unordered_map<std::string, std::size_t>                                         ReadStateByThread;
+		std::unordered_map<std::string, std::size_t> ReadStateByThread;
+		/// The replies to me that wait, for the whole retained forest.
+		struct replies_to_me_index
+		{
+			core::replies_to_me_tally                    Tally;
+			std::unordered_map<std::string, std::size_t> ByConversation;
+			std::vector<std::string>                     Order;
+		};
+		mutable std::optional<replies_to_me_index>                                           RepliesIndex;
+		[[nodiscard]] auto                                                                   replies_index() const -> const replies_to_me_index&;
 		mutable std::optional<std::vector<std::string>>                                      UnreadThreads;
 		mutable std::optional<std::vector<std::string>>                                      UnreadConversations;
 		mutable std::map<core::file_identity, std::size_t>                                   UnreadThreadsByFile;

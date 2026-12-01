@@ -31,7 +31,20 @@ namespace bpr::core {
 			if (aFilters.Listed.has_value() && !aFilters.Listed->contains(aItem.Id)) {
 				return false;
 			}
-			return !(aFilters.UnreadOnly && !aItem.Unread) && !(aFilters.UnresolvedOnly && aItem.Resolved);
+			return !(aFilters.UnreadOnly && !aItem.Unread) && !(aFilters.UnresolvedOnly && aItem.Resolved) && !(aFilters.RepliesToMe && !aItem.RepliesToMe);
+		}
+
+		/// \brief Whether any filter narrows the comments.
+		[[nodiscard]] auto narrows(const timeline_filters& aFilters) noexcept -> bool
+		{
+			return aFilters.UnreadOnly || aFilters.UnresolvedOnly || aFilters.RepliesToMe || aFilters.Listed.has_value();
+		}
+
+		/// \brief Whether no fold may hold the item: it is kept, or Replies to
+		/// you lists it for a reply that waits.
+		[[nodiscard]] auto never_folds(const timeline_item& aItem, const timeline_filters& aFilters) noexcept -> bool
+		{
+			return aItem.Kept || (aFilters.RepliesToMe && aItem.RepliesToMe);
 		}
 	}
 
@@ -72,7 +85,7 @@ namespace bpr::core {
 		std::ranges::stable_sort(units, [](const unit& aLeft, const unit& aRight) {
 			return std::tuple{ aLeft.CreatedAt, aLeft.Path, aLeft.Line, aLeft.Order } < std::tuple{ aRight.CreatedAt, aRight.Path, aRight.Line, aRight.Order };
 		});
-		const auto filtering = aFilters.UnreadOnly || aFilters.UnresolvedOnly || aFilters.Listed.has_value();
+		const auto filtering = narrows(aFilters);
 		auto       result    = conversation_timeline{ };
 		const auto comment   = [&result](const timeline_item& aItem, const std::string& aReview) {
 			result.Rows.push_back(timeline_row{ .Kind = timeline_row_kind::comment, .Id = aItem.Id, .Review = aReview, .Item = aItem.Kind });
@@ -111,7 +124,7 @@ namespace bpr::core {
 				}
 				unit.Pieces.push_back(piece{ .Item = &item, .Context = item.Kind == timeline_item_kind::thread ? std::string{ "lone" } : std::string{ } });
 				unit.Comments.push_back(&item);
-				unit.Bot    = item.Bot && !item.Kept;
+				unit.Bot    = item.Bot && !never_folds(item, aFilters);
 				unit.Author = item.Author;
 				shownUnits.push_back(std::move(unit));
 				continue;
@@ -149,7 +162,7 @@ namespace bpr::core {
 				}
 				unit.Pieces.push_back(piece{ .Item = member, .Review = review.Id, .Context = member->Kind == timeline_item_kind::thread ? "bundle:" + review.Id : std::string{ } });
 				unit.Comments.push_back(member);
-				kept = kept || member->Kept;
+				kept = kept || never_folds(*member, aFilters);
 			}
 			if (!unit.Pieces.empty()) {
 				unit.Bot    = review.Bot && !kept;
@@ -256,13 +269,15 @@ namespace bpr::core {
 			summary.Unread += item.Unread ? 1U : 0U;
 			summary.Resolved += resolved->second ? 1U : 0U;
 		}
-		const auto filtering = aFilters.UnreadOnly || aFilters.UnresolvedOnly || aFilters.Listed.has_value();
+		const auto filtering = narrows(aFilters);
 		summary.Shown        = filtering ? arrange_conversation_timeline(aItems, aFilters).Comments : summary.Comments;
 		if (summary.Shown > 0U || summary.Comments == 0U || !filtering) {
 			return summary;
 		}
 		if (aFilters.Listed.has_value()) {
 			summary.Empty = timeline_empty::no_match;
+		} else if (aFilters.RepliesToMe) {
+			summary.Empty = timeline_empty::no_replies_to_me;
 		} else if (aFilters.UnreadOnly && aFilters.UnresolvedOnly) {
 			summary.Empty = summary.Unread == 0U ? timeline_empty::no_new : timeline_empty::no_new_unresolved;
 		} else if (aFilters.UnreadOnly) {
