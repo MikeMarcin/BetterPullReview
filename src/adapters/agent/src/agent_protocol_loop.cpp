@@ -36,6 +36,9 @@ namespace bpr::adapters::agent::detail {
 			{
 				Decoder.expect_native_handle(Request.NativeHandle);
 				Decoder.expect_response(Request.NativeTurn);
+				if (!Request.ExpectedWorkingDirectories.empty()) {
+					Decoder.expect_working_directories(Request.ExpectedWorkingDirectories);
+				}
 				Decoder.report_activity(Request.ReportActivity);
 				if (Request.NativeConnected) {
 					Decoder.continue_native(Request.NativeHandle, Request.NativeTurn);
@@ -782,6 +785,7 @@ namespace bpr::adapters::agent::detail {
 				if (const auto conflicts = core::inspect_runtime_metadata(Result.Metadata)) {
 					Result.ProvenanceConflicts = *conflicts;
 				}
+				Result.ReportedWorkingDirectory = Decoder.reported_working_directory();
 
 				// [[BPR-2004]], RFC-BPR-0103. The helpers, and how the turn
 				// left those still out.
@@ -820,6 +824,9 @@ namespace bpr::adapters::agent::detail {
 					}
 					if (*ProtocolFailure == application::agent_protocol_failure::usage_limit && Result.RefusalReason.empty()) {
 						Result.RefusalReason = std::string{ application::agent_usage_limit_words };
+					}
+					if (*ProtocolFailure == application::agent_protocol_failure::working_directory_mismatch && Result.RefusalReason.empty()) {
+						Result.RefusalReason = application::agent_working_directory_mismatch_reason(Result.ReportedWorkingDirectory);
 					}
 				} else {
 					Result.Outcome = ClassifiedOutcome.value_or(

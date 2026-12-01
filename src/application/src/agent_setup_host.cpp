@@ -214,6 +214,13 @@ namespace bpr::application {
 				// run, the version is the one Claude's init frame named.
 				return { .Check = core::setup_check{ .State = core::setup_check_state::passed, .Version = aVersion.empty() ? claude_init_version(answer) : aVersion }, .Run = ran };
 			}
+			// [[BPR-2440]]. A launcher that started Claude in another folder
+			// (such as a fixed repository) cannot read a pull request's
+			// checkout; fail Check rather than appearing set up.
+			if (answer.Outcome == agent_run_outcome::protocol_failure && answer.ProtocolFailure == agent_protocol_failure::working_directory_mismatch) {
+				auto detail = answer.ReportedWorkingDirectory.empty() ? std::string{ } : "reported_cwd: " + answer.ReportedWorkingDirectory + "\n";
+				return { .Check = core::fail_check(core::agent_setup_failure::working_directory_mismatch), .Detail = detail + detail_of(answer), .Run = ran };
+			}
 			// [[BPR-2178]]. A failed sign-in is said as one, not as a turn
 			// that did not start.
 			if (answer.Outcome == agent_run_outcome::protocol_failure && answer.ProtocolFailure == agent_protocol_failure::not_signed_in) {
@@ -1510,6 +1517,10 @@ namespace bpr::application {
 					if (claude_stream_answered(turn)) {
 						return answer{ .Check = core::apply_status_check({ .Status = core::agent_status::signed_in, .Version = claude_init_version(turn) }), .Detail = detail_of(status), .Run = run };
 					}
+					if (turn.Outcome == agent_run_outcome::protocol_failure && turn.ProtocolFailure == agent_protocol_failure::working_directory_mismatch) {
+						auto detail = turn.ReportedWorkingDirectory.empty() ? std::string{ } : "reported_cwd: " + turn.ReportedWorkingDirectory + "\n";
+						return answer{ .Check = core::fail_check(core::agent_setup_failure::working_directory_mismatch), .Detail = detail + detail_of(turn), .Run = run };
+					}
 					const auto signedOut = turn.ProtocolFailure == agent_protocol_failure::not_signed_in;
 					return answer{ .Check = core::fail_check(signedOut ? core::agent_setup_failure::not_signed_in : core::agent_setup_failure::status_unreadable), .Detail = detail_of(turn), .Run = run };
 				}
@@ -1518,10 +1529,15 @@ namespace bpr::application {
 					decoded            = decode_agent_status(agent, status, version);
 					run                = run_of(version, 2U);
 					if (probe && decoded.Version.empty() && refused_as_print_run(version) && !stop.stop_requested()) {
-						// Version unknown when this fails too; Check still passes.
+						// Version unknown when this fails too; Check still passes,
+						// unless the launcher ignored the working directory.
 						const auto turn = process->run(*probe, codex_probe_timeout_milliseconds, { }, stop);
-						decoded.Version = claude_init_version(turn);
 						run             = run_of(turn, 3U);
+						if (turn.Outcome == agent_run_outcome::protocol_failure && turn.ProtocolFailure == agent_protocol_failure::working_directory_mismatch) {
+							auto detail = turn.ReportedWorkingDirectory.empty() ? std::string{ } : "reported_cwd: " + turn.ReportedWorkingDirectory + "\n";
+							return answer{ .Check = core::fail_check(core::agent_setup_failure::working_directory_mismatch), .Detail = detail + detail_of(turn), .Run = run };
+						}
+						decoded.Version = claude_init_version(turn);
 					}
 				}
 				return answer{ .Check = core::apply_status_check(decoded), .Detail = detail_of(status), .Run = run };

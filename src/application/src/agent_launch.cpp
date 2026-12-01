@@ -2406,6 +2406,32 @@ namespace bpr::application {
 			return { };
 		}
 
+		/// [[BPR-2440]]. Lexical path normalization for comparing a harness's
+		/// reported `cwd` against the spellings BetterPullReview expects.
+		[[nodiscard]] auto normalize_working_directory(const std::string_view aPath) -> std::string
+		{
+			auto normalized = std::string{ aPath };
+			std::ranges::replace(normalized, '\\', '/');
+			while (normalized.size() > 1U && normalized.back() == '/') {
+				if (normalized.size() == 3U && normalized[1U] == ':' && std::isalpha(static_cast<unsigned char>(normalized[0U])) != 0) {
+					break;
+				}
+				normalized.pop_back();
+			}
+			if (normalized.size() >= 2U && normalized[1U] == ':' && std::isalpha(static_cast<unsigned char>(normalized[0U])) != 0) {
+				normalized[0U] = static_cast<char>(std::tolower(static_cast<unsigned char>(normalized[0U])));
+			}
+			return normalized;
+		}
+
+		[[nodiscard]] auto working_directory_matches(const std::string_view aReported, const std::span<const std::string> aExpected) -> bool
+		{
+			const auto reported = normalize_working_directory(aReported);
+			return std::ranges::any_of(aExpected, [&reported](const std::string& aCandidate) {
+				return !aCandidate.empty() && normalize_working_directory(aCandidate) == reported;
+			});
+		}
+
 		[[nodiscard]] auto decode_structured_frame(
 			const core::agent_protocol    aProtocol,
 			const std::string_view        aFrame,
@@ -2416,7 +2442,7 @@ namespace bpr::application {
 			std::string&                  aTurn,
 			core::agent_runtime_metadata& aMetadata,
 			bool aWritingOnly, const bool aReadOnly, std::vector<std::pair<std::string, std::string>>* aHeld, const agent_run_checks aChecks, const std::uint64_t aTurnResponse, std::vector<std::pair<std::string, std::uint64_t>>& aFrameTurns, const bool aConnectedNative, bool& aIdentifiedResult,
-			agent_helper_tracking& aHelpers)
+			agent_helper_tracking& aHelpers, const std::span<const std::string> aExpectedWorkingDirectories, std::string& aReportedWorkingDirectory)
 			-> std::expected<std::vector<agent_protocol_event>, agent_protocol_failure>
 		{
 			if (aProtocol == core::agent_protocol::external_terminal) {
@@ -2454,6 +2480,43 @@ namespace bpr::application {
 			auto parsed = bounded_json_parser{ aFrame }.parse();
 			if (!parsed || parsed->Kind != json_kind::object_value) {
 				return std::unexpected(agent_protocol_failure::malformed_frame);
+			}
+			// [[BPR-2440]]. Check the harness's reported working directory
+			// before advancing the turn or recording a session handle: a
+			// launcher that started the agent in another repository fails fast.
+			const auto checkWorkingDirectory = [&](const std::string* const aCwd) -> bool {
+				if (aCwd == nullptr || aCwd->empty()) {
+					return true;
+				}
+				aReportedWorkingDirectory = aCwd->size() <= 4096U ? *aCwd : aCwd->substr(0U, 4096U);
+				return aExpectedWorkingDirectories.empty() || working_directory_matches(*aCwd, aExpectedWorkingDirectories);
+			};
+			if (aProtocol == core::agent_protocol::claude_stream_json) {
+				const auto* type    = string_member(*parsed, "type");
+				const auto* subtype = string_member(*parsed, "subtype");
+				if (type != nullptr && *type == "system" && subtype != nullptr && *subtype == "init"
+					&& !checkWorkingDirectory(string_member(*parsed, "cwd"))) {
+					return std::unexpected(agent_protocol_failure::working_directory_mismatch);
+				}
+			} else if (aProtocol == core::agent_protocol::codex_app_server) {
+				if (const auto* id = member(*parsed, "id"); id != nullptr && id->Kind == json_kind::number_value && id->Text == "1" && aPhase == 2U) {
+					if (const auto* result = object_member(*parsed, "result"); result != nullptr) {
+						const auto* thread = object_member(*result, "thread");
+						const auto* cwd    = string_member(*result, "cwd");
+						if (cwd == nullptr && thread != nullptr) {
+							cwd = string_member(*thread, "cwd");
+						}
+						if (!checkWorkingDirectory(cwd)) {
+							return std::unexpected(agent_protocol_failure::working_directory_mismatch);
+						}
+					}
+				} else if (const auto* method = string_member(*parsed, "method"); method != nullptr && *method == "thread/started") {
+					if (const auto* params = object_member(*parsed, "params"); params != nullptr) {
+						if (const auto* thread = object_member(*params, "thread"); thread != nullptr && !checkWorkingDirectory(string_member(*thread, "cwd"))) {
+							return std::unexpected(agent_protocol_failure::working_directory_mismatch);
+						}
+					}
+				}
 			}
 			auto events = std::expected<std::vector<agent_protocol_event>, agent_protocol_failure>{
 				std::unexpected(agent_protocol_failure::malformed_frame)
@@ -3657,12 +3720,17 @@ namespace bpr::application {
 			}
 			return result;
 		}
-		[[nodiscard]] auto app_server_thread_start(const core::agent_runtime_metadata& aMetadata) -> std::string
+		[[nodiscard]] auto app_server_thread_start(const core::agent_runtime_metadata& aMetadata, const std::string_view aWorkingDirectory = { }) -> std::string
 		{
 			auto       result   = std::string{ "{\"method\":\"initialized\"}\n{\"method\":\"thread/start\",\"id\":1,\"params\":{" };
 			const auto settings = effective_settings(aMetadata);
+			auto       hasField = false;
 			if (settings.Model) {
 				result += "\"model\":\"" + json_escape(*settings.Model) + "\"";
+				hasField = true;
+			}
+			if (!aWorkingDirectory.empty()) {
+				result += (hasField ? "," : "") + std::string{ "\"cwd\":\"" } + json_escape(aWorkingDirectory) + "\"";
 			}
 			return result + "}}\n";
 		}
@@ -4184,7 +4252,7 @@ namespace bpr::application {
 			auto counter = input_counter{ };
 			counter += aRequest.Input;
 			if (aRequest.Protocol == core::agent_protocol::codex_app_server) {
-				counter += app_server_thread_start(aRequest.Metadata);
+				counter += app_server_thread_start(aRequest.Metadata, aRequest.WorkingDirectory);
 				counter += app_server_turn_input("", "", aRequest.Metadata);
 				if (6U * core::maximum_remote_run_id_bytes > maximum_agent_input_bytes - counter.Bytes) {
 					throw input_limit{ };
@@ -4220,11 +4288,14 @@ namespace bpr::application {
 		switch (aControl.Kind) {
 		case agent_protocol_event_kind::initialization_complete: {
 			if (!aRequest.NativeHandle.empty()) {
-				return "{\"method\":\"initialized\"}\n{\"method\":\"thread/resume\",\"id\":1,\"params\":{\"threadId\":\"" + json_escape(aRequest.NativeHandle) + "\",\"excludeTurns\":true" + (aRequest.ReadOnlyTools ? ",\"approvalPolicy\":\"never\",\"sandbox\":\"read-only\",\"config\":{\"mcp_servers\":{},\"tools.web_search\":false}" : "") + "}}\n";
+				return "{\"method\":\"initialized\"}\n{\"method\":\"thread/resume\",\"id\":1,\"params\":{\"threadId\":\"" + json_escape(aRequest.NativeHandle) + "\",\"excludeTurns\":true"
+					+ (aRequest.WorkingDirectory.empty() ? std::string{ } : ",\"cwd\":\"" + json_escape(aRequest.WorkingDirectory) + "\"")
+					+ (aRequest.ReadOnlyTools ? ",\"approvalPolicy\":\"never\",\"sandbox\":\"read-only\",\"config\":{\"mcp_servers\":{},\"tools.web_search\":false}" : "") + "}}\n";
 			}
-			auto input = app_server_thread_start(aRequest.Metadata);
+			auto input = app_server_thread_start(aRequest.Metadata, aRequest.WorkingDirectory);
 			if (aRequest.ReadOnlyTools) {
-				input.insert(input.size() - 3U, (effective_settings(aRequest.Metadata).Model ? "," : "") + std::string{ "\"approvalPolicy\":\"never\",\"sandbox\":\"read-only\",\"config\":{\"mcp_servers\":{},\"tools.web_search\":false}" });
+				const auto hasParam = effective_settings(aRequest.Metadata).Model.has_value() || !aRequest.WorkingDirectory.empty();
+				input.insert(input.size() - 3U, (hasParam ? "," : "") + std::string{ "\"approvalPolicy\":\"never\",\"sandbox\":\"read-only\",\"config\":{\"mcp_servers\":{},\"tools.web_search\":false}" });
 			}
 			return input;
 		}
@@ -4298,18 +4369,20 @@ namespace bpr::application {
 	void agent_protocol_decoder::continue_native(std::string aHandle, const std::uint64_t aTurn)
 	{
 		// Preserve connection identities, but reset every bounded turn carrier.
-		auto       identities = std::move(NativeFrameTurns);
-		const auto reporting  = ReportActivity;
-		auto       version    = observed_tool_version();
-		*this                 = agent_protocol_decoder{ Protocol, WritingOnly, Purpose, ReadOnlyTools, Checks };
-		NativeFrameTurns      = std::move(identities);
-		ReportActivity        = reporting;
-		ToolVersion           = std::move(version);
-		ExpectedNativeHandle  = aHandle;
-		NativeTurn            = aTurn;
-		ConnectedNative       = true;
-		Answered              = false;
-		HeldOut               = false;
+		auto       identities      = std::move(NativeFrameTurns);
+		auto       expectedCwd     = std::move(ExpectedWorkingDirectories);
+		const auto reporting       = ReportActivity;
+		auto       version         = observed_tool_version();
+		*this                      = agent_protocol_decoder{ Protocol, WritingOnly, Purpose, ReadOnlyTools, Checks };
+		NativeFrameTurns           = std::move(identities);
+		ExpectedWorkingDirectories = std::move(expectedCwd);
+		ReportActivity             = reporting;
+		ToolVersion                = std::move(version);
+		ExpectedNativeHandle       = aHandle;
+		NativeTurn                 = aTurn;
+		ConnectedNative            = true;
+		Answered                   = false;
+		HeldOut                    = false;
 		if (Protocol == core::agent_protocol::claude_stream_json) {
 			RemoteSession = std::move(aHandle);
 			Phase         = 1U;
@@ -4667,7 +4740,7 @@ namespace bpr::application {
 				SawAssistant,
 				RemoteSession,
 				RemoteThread,
-				RemoteTurn, Metadata, WritingOnly, ReadOnlyTools, &HeldTools, Checks, NativeTurn, NativeFrameTurns, ConnectedNative, IdentifiedResult, Helpers);
+				RemoteTurn, Metadata, WritingOnly, ReadOnlyTools, &HeldTools, Checks, NativeTurn, NativeFrameTurns, ConnectedNative, IdentifiedResult, Helpers, ExpectedWorkingDirectories, ReportedWorkingDirectory);
 			if (!decoded) {
 				reject_line(frame);
 				Failed = true;
@@ -4994,8 +5067,26 @@ namespace bpr::application {
 		case agent_protocol_failure::tool_refused:                  return "tool_refused";
 		case agent_protocol_failure::helpers_unfinished:            return "helpers_unfinished";
 		case agent_protocol_failure::usage_limit:                   return "usage_limit";
+		case agent_protocol_failure::working_directory_mismatch:    return "working_directory_mismatch";
 		}
 		return "unknown";
+	}
+
+	auto agent_working_directory_mismatch_reason(const std::string_view aReported) -> std::string
+	{
+		auto cleaned = std::string{ };
+		cleaned.reserve(std::min<std::size_t>(aReported.size(), 512U));
+		for (const auto character : aReported.substr(0U, 512U)) {
+			const auto byte = static_cast<unsigned char>(character);
+			if (byte >= 0x20U && byte != 0x7FU) {
+				cleaned.push_back(character);
+			}
+		}
+		if (cleaned.empty()) {
+			return "The agent started in a different folder than this pull request's workspace, so it could not read the pull request's code. Configure its launcher to use the working directory BetterPullReview sets.";
+		}
+		return "The agent started in \"" + cleaned
+			+ "\" instead of this pull request's workspace, so it could not read the pull request's code. Configure its launcher to use the working directory BetterPullReview sets.";
 	}
 
 #if defined(BPR_AGENT_INTEGRATIONS)

@@ -1436,10 +1436,49 @@ namespace {
 		expect(codex.push(tail).has_value() && codex.turn_complete() && codex.steer_tally() == core::agent_steer_tally{ .Consumed = 1U } && codex.native_connection_reusable(),
 			   "accepted for the running turn, applied in it, consumed when it completes");
 	}
+
+	/// [[BPR-2440]]. A child whose init frame reports a working directory
+	/// other than the expected workspace is terminated at once, surfaces its
+	/// reported directory and refusal reason, and never saves a native handle.
+	void test_working_directory_mismatch_stops_at_init()
+	{
+		auto transport = fake_transport{ };
+		transport.Output.push_back({
+			.Status = agent_protocol_pipe_read_status::data,
+			.Bytes  = R"({"type":"system","subtype":"init","cwd":"/sandbox/other-repo","session_id":"bad-session","model":"claude","claude_code_version":"2.1.320"})"
+					  "\n"
+					  R"({"type":"assistant","session_id":"bad-session","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"No verdict"}]}})"
+					  "\n"
+					  R"({"type":"result","subtype":"success","session_id":"bad-session","is_error":false,"result":"No verdict"})"
+					  "\n",
+		});
+		transport.Waits.push_back({ .Status = agent_protocol_wait_status::exited, .ExitCode = 0 });
+
+		auto savedHandle = std::string{ };
+		auto request     = application::agent_launch_request{
+			.Protocol                   = core::agent_protocol::claude_stream_json,
+			.WorkingDirectory           = "/tmp/bpr-agent-expected",
+			.ExpectedWorkingDirectories = { "/tmp/bpr-agent-expected" },
+			.SaveNativeHandle           = std::make_shared<std::function<bool(const std::string&)>>([&savedHandle](const std::string& aHandle) {
+				savedHandle = aHandle;
+				return true;
+			}),
+		};
+		const auto result = run_agent_protocol_loop(request, { }, transport);
+		expect(result.Outcome == application::agent_run_outcome::protocol_failure
+				   && result.ProtocolFailure == application::agent_protocol_failure::working_directory_mismatch,
+			   "protocol loop fails fast with working_directory_mismatch");
+		expect(result.ReportedWorkingDirectory == "/sandbox/other-repo", "the reported directory is preserved on the result");
+		expect(result.RefusalReason.find("/sandbox/other-repo") != std::string::npos, "the refusal reason names the wrong directory");
+		expect(result.Events.empty() && result.AssistantItems.empty() && result.NativeHandle.empty() && savedHandle.empty(),
+			   "no output events or native handle survive a working directory mismatch");
+		expect_single_termination(transport, "mismatch terminates the child once");
+	}
 } // namespace
 
 int main()
 {
+	test_working_directory_mismatch_stops_at_init();
 	test_installed_agents_frames_settle_the_correction();
 	test_claude_takes_a_correction_after_its_tool_call();
 	test_a_successor_turn_stays_in_the_run_and_counts_once();

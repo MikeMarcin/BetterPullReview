@@ -91,6 +91,7 @@ namespace bpr::qt {
 			case failure::tool_refused:                  return QStringLiteral("It tried a tool a drafting run may not use, so the run was stopped.");
 			case failure::helpers_unfinished:            return QStringLiteral("It stopped before the helpers it started finished.");
 			case failure::usage_limit:                   return QStringLiteral("Its account has reached its usage limit.");
+			case failure::working_directory_mismatch:    return QStringLiteral("It started in a different folder than this pull request's workspace.");
 			}
 			return QStringLiteral("Its output couldn't be read.");
 		}
@@ -132,7 +133,7 @@ namespace bpr::qt {
 			// 401 retry, a usage limit, a refused tool, a failed turn) was
 			// read; only the others are lines this app could not read.
 			using failure      = application::agent_protocol_failure;
-			const auto endings = std::array{ failure::not_signed_in, failure::usage_limit, failure::tool_refused, failure::remote_failed, failure::remote_interrupted };
+			const auto endings = std::array{ failure::not_signed_in, failure::usage_limit, failure::tool_refused, failure::remote_failed, failure::remote_interrupted, failure::working_directory_mismatch };
 			const auto endedAt = aResult.Outcome == application::agent_run_outcome::protocol_failure && aResult.ProtocolFailure && std::ranges::contains(endings, *aResult.ProtocolFailure);
 			sections << (endedAt ? QStringLiteral("The line it ended at:\n%1") : QStringLiteral("First line this app couldn't read:\n%1")).arg(line);
 		}

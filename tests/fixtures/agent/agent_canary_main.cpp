@@ -641,8 +641,12 @@ namespace {
 			   "\n";
 		out += R"({"type":"system","subtype":"hook_response","hook_id":"h1","hook_name":"SessionStart:startup","hook_event":"SessionStart","output":"","stdout":"","stderr":"","exit_code":0,"outcome":"success","uuid":"a2","session_id":"canary-session"})"
 			   "\n";
-		out += R"({"type":"system","subtype":"init","cwd":"/fixture/workspace","session_id":"canary-session","tools":["Read","Grep","Glob"],"mcp_servers":[{"name":"fixture","status":"connected"}],"model":"claude-sonnet-5-5","permissionMode":"default","slash_commands":["review"],"apiKeySource":"none","claude_code_version":"2.1.310","output_style":"default","agents":["general-purpose"],"skills":[],"plugins":[{"name":"fixture-plugin","path":"/fixture/plugin"}],"analytics_disabled":true,"product_feedback_disabled":true,"capabilities":{"interrupt":true},"startup_timing":{"total_ms":812},"fast_mode_state":"off","per_turn_effort_active":true,"view_mode":"default","uuid":"a3"})"
-			   "\n";
+		auto       cwdError   = std::error_code{ };
+		const auto currentDir = std::filesystem::current_path(cwdError);
+		const auto escapedCwd = json_escape(cwdError ? std::string{ "/fixture/workspace" } : currentDir.generic_string());
+		out += R"({"type":"system","subtype":"init","cwd":")" + escapedCwd
+			+ R"(","session_id":"canary-session","tools":["Read","Grep","Glob"],"mcp_servers":[{"name":"fixture","status":"connected"}],"model":"claude-sonnet-5-5","permissionMode":"default","slash_commands":["review"],"apiKeySource":"none","claude_code_version":"2.1.310","output_style":"default","agents":["general-purpose"],"skills":[],"plugins":[{"name":"fixture-plugin","path":"/fixture/plugin"}],"analytics_disabled":true,"product_feedback_disabled":true,"capabilities":{"interrupt":true},"startup_timing":{"total_ms":812},"fast_mode_state":"off","per_turn_effort_active":true,"view_mode":"default","uuid":"a3"})"
+			  "\n";
 		out += R"({"type":"user","message":{"role":"user","content":"<local-command-stdout>fixture note</local-command-stdout>"},"session_id":"canary-session","uuid":"a4"})"
 			   "\n";
 		out += R"({"type":"system","subtype":"thinking_tokens","tokens":120,"session_id":"canary-session","uuid":"a5"})"

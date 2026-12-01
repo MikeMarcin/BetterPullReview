@@ -18,15 +18,32 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 
 #if !defined(BPR_AGENT_TRACE_DIR)
 	#error "BPR_AGENT_TRACE_DIR names the recorded traces"
 #endif
+
+namespace {
+	[[nodiscard]] auto json_escape(const std::string_view aText) -> std::string
+	{
+		auto escaped = std::string{ };
+		escaped.reserve(aText.size());
+		for (const auto character : aText) {
+			if (character == '\\' || character == '"') {
+				escaped.push_back('\\');
+			}
+			escaped.push_back(character);
+		}
+		return escaped;
+	}
+} // namespace
 
 auto main() -> int
 {
@@ -34,7 +51,10 @@ auto main() -> int
 	if (!std::getline(std::cin, question) || question.empty()) {
 		return EXIT_FAILURE;
 	}
-	auto trace = std::ifstream{ std::string{ BPR_AGENT_TRACE_DIR } + "/claude-2.1.319-helpers-stdin-open.jsonl" };
+	auto       cwdError = std::error_code{ };
+	const auto cwd      = std::filesystem::current_path(cwdError);
+	const auto cwdField = cwdError ? std::string{ R"("cwd":"/workspace")" } : std::string{ R"("cwd":")" } + json_escape(cwd.generic_string()) + "\"";
+	auto       trace    = std::ifstream{ std::string{ BPR_AGENT_TRACE_DIR } + "/claude-2.1.319-helpers-stdin-open.jsonl" };
 #if defined(BPR_SCRIPT_ATTENDED)
 	constexpr auto between = std::chrono::milliseconds{ 400 };
 	constexpr auto part    = std::chrono::milliseconds{ 6'000 };
@@ -58,6 +78,12 @@ auto main() -> int
 #endif
 		const auto init   = line.find("\"subtype\":\"init\"") != std::string::npos;
 		const auto result = line.find("\"type\":\"result\"") != std::string::npos;
+		if (init) {
+			constexpr auto recordedCwd = std::string_view{ R"("cwd":"/workspace")" };
+			if (const auto at = line.find(recordedCwd); at != std::string::npos) {
+				line.replace(at, recordedCwd.size(), cwdField);
+			}
+		}
 		if (init && parts++ > 0) {
 			// The trace's fourth part is its last: the quiet comes before it.
 			std::this_thread::sleep_for(parts == 4 ? quiet : part);

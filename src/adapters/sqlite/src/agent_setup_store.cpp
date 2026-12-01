@@ -399,13 +399,13 @@ namespace bpr::adapters::sqlite {
 									"number INTEGER NOT NULL,"
 									"allowed INTEGER NOT NULL CHECK(allowed IN (0,1)),"
 									"PRIMARY KEY(host, owner, name, number)) STRICT")
-				// [[BPR-2051]]. Each added agent's last check: passed (2) with
-				// the version it read, or failed (3) with why.
+				// [[BPR-2051]], [[BPR-2440]]. Each added agent's last check:
+				// passed (2) with the version it read, or failed (3) with why.
 				|| !detail::execute(db,
 									"CREATE TABLE IF NOT EXISTS agent_entry_checks("
 									"id INTEGER PRIMARY KEY CHECK(id BETWEEN 1 AND 64),"
 									"state INTEGER NOT NULL CHECK(state IN (2,3)),"
-									"failure INTEGER NOT NULL CHECK(failure BETWEEN -1 AND 7),"
+									"failure INTEGER NOT NULL CHECK(failure BETWEEN -1 AND 12),"
 									"version TEXT NOT NULL CHECK(length(CAST(version AS BLOB)) <= 128)) STRICT")
 				// [[BPR-2261]]. The pull request workspaces whose check passed,
 				// by the key their retained workspace is kept under, latest last.
@@ -604,6 +604,44 @@ namespace bpr::adapters::sqlite {
 					|| !detail::execute(db, copy) || !detail::execute(db, statement("DROP TABLE narrow_", { }, { })) || !detail::execute(db, "COMMIT")) {
 					static_cast<void>(detail::execute(db, "ROLLBACK"));
 					return { };
+				}
+			}
+			// [[BPR-2440]]. Earlier builds created `agent_entry_checks` with
+			// `failure BETWEEN -1 AND 7`; rebuild in place so setup failures
+			// added later (9..12, including `working_directory_mismatch`) save.
+			{
+				const auto query  = std::string{ "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='agent_entry_checks' AND sql NOT LIKE '%failure BETWEEN -1 AND 12)%'" };
+				const auto narrow = detail::scalar_integer(db, query);
+				if (!narrow) {
+					return { };
+				}
+				if (*narrow != 0) {
+					if (!detail::execute(db, "BEGIN IMMEDIATE")) {
+						return { };
+					}
+					const auto current = detail::scalar_integer(db, query);
+					if (!current) {
+						static_cast<void>(detail::execute(db, "ROLLBACK"));
+						return { };
+					}
+					if (*current == 0) {
+						if (!detail::execute(db, "COMMIT")) {
+							static_cast<void>(detail::execute(db, "ROLLBACK"));
+							return { };
+						}
+					} else if (!detail::execute(db, "ALTER TABLE agent_entry_checks RENAME TO narrow_agent_entry_checks")
+							   || !detail::execute(db,
+												   "CREATE TABLE agent_entry_checks("
+												   "id INTEGER PRIMARY KEY CHECK(id BETWEEN 1 AND 64),"
+												   "state INTEGER NOT NULL CHECK(state IN (2,3)),"
+												   "failure INTEGER NOT NULL CHECK(failure BETWEEN -1 AND 12),"
+												   "version TEXT NOT NULL CHECK(length(CAST(version AS BLOB)) <= 128)) STRICT")
+							   || !detail::execute(db, "INSERT INTO agent_entry_checks(id,state,failure,version) SELECT id,state,failure,version FROM narrow_agent_entry_checks")
+							   || !detail::execute(db, "DROP TABLE narrow_agent_entry_checks")
+							   || !detail::execute(db, "COMMIT")) {
+						static_cast<void>(detail::execute(db, "ROLLBACK"));
+						return { };
+					}
 				}
 			}
 			// [[BPR-2185]] (review N6). A prompt table an earlier build made
@@ -1606,9 +1644,10 @@ namespace bpr::adapters::sqlite {
 							record.Id          = static_cast<std::uint32_t>(std::clamp<std::int64_t>(sqlite3_column_int64(checks->Value, 0), 0, 64));
 							record.Check.State = sqlite3_column_int64(checks->Value, 1) == 2 ? core::setup_check_state::passed : core::setup_check_state::failed;
 							if (const auto failure = sqlite3_column_int64(checks->Value, 2); failure >= 0 && record.Check.State == core::setup_check_state::failed) {
-								// [[BPR-2305]]. 9 to 11 are the Codex instruction and
-								// output checks; 8 (unreadable settings) is never kept.
-								record.Check.Failure = failure >= 9 && failure <= 11 ? static_cast<core::agent_setup_failure>(failure)
+								// [[BPR-2305]], [[BPR-2440]]. 9 to 12 are the Codex
+								// instruction/output and working-directory checks; 8
+								// (unreadable settings) is never kept.
+								record.Check.Failure = failure >= 9 && failure <= 12 ? static_cast<core::agent_setup_failure>(failure)
 																					 : static_cast<core::agent_setup_failure>(std::clamp<std::int64_t>(failure, 0, 7));
 							} else if (record.Check.State == core::setup_check_state::failed) {
 								record.Check.Failure = core::agent_setup_failure::status_unreadable;

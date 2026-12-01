@@ -421,6 +421,12 @@ namespace bpr::application {
 		std::vector<std::string> Arguments;
 		/// Explicit accepted workspace; the launcher never inherits host cwd.
 		std::string WorkingDirectory;
+		/// [[BPR-2440]]. Accepted spellings of `WorkingDirectory` (raw,
+		/// canonical, and opened kernel path). When non-empty, a protocol frame
+		/// reporting a different `cwd` (Claude `system/init`, Codex App Server
+		/// `thread/start` / `thread/started`) stops the run immediately as
+		/// `working_directory_mismatch`.
+		std::vector<std::string> ExpectedWorkingDirectories;
 		/// Materialised from the profile's environment-name allowlist.
 		std::vector<std::pair<std::string, std::string>> Environment;
 		/// Initial protocol input; complete context for non-App-Server modes.
@@ -835,17 +841,22 @@ namespace bpr::application {
 		/// usage-limit error); no answer comes until it resets. The queue
 		/// pauses as usage limit rather than as failed.
 		usage_limit,
+		/// [[BPR-2440]]. The harness reported starting in a working directory
+		/// other than the workspace BetterPullReview gave it (e.g., a sandbox
+		/// launcher overriding CWD to a fixed repository). The run stops at
+		/// init before burning a turn against the wrong checkout.
+		working_directory_mismatch,
 	};
 
 	/// \brief The number of declared protocol failures.
 	///
 	/// \details Exists so a sweep over the causes can be exhaustive rather than
 	/// a sample: a new failure that nothing distinguishes fails the count.
-	inline constexpr std::size_t agent_protocol_failure_count = 18U;
+	inline constexpr std::size_t agent_protocol_failure_count = 19U;
 
 	static_assert(
 		static_cast<std::size_t>(
-			agent_protocol_failure::usage_limit)
+			agent_protocol_failure::working_directory_mismatch)
 				+ 1U
 			== agent_protocol_failure_count,
 		"agent_protocol_failure_count must cover every declared failure");
@@ -1096,6 +1107,12 @@ namespace bpr::application {
 		[[nodiscard]] auto native_handle() const noexcept -> const std::string&;
 		void               expect_native_handle(std::string aHandle) { ExpectedNativeHandle = std::move(aHandle); }
 		void               expect_response(std::uint64_t aTurn) { NativeTurn = aTurn; }
+		/// \brief [[BPR-2440]]. Accepted spellings of the working directory
+		/// BetterPullReview launched the agent in.
+		void expect_working_directories(std::vector<std::string> aDirectories) { ExpectedWorkingDirectories = std::move(aDirectories); }
+		/// \brief [[BPR-2440]]. The working directory reported by the harness's
+		/// init/thread frame, or empty when none was reported.
+		[[nodiscard]] auto reported_working_directory() const noexcept -> const std::string& { return ReportedWorkingDirectory; }
 		/// \brief [[BPR-2004]]. Whether `activity` events are returned; off,
 		/// they are dropped where they are decoded.
 		void report_activity(bool aReport) noexcept { ReportActivity = aReport; }
@@ -1241,6 +1258,8 @@ namespace bpr::application {
 		std::string                                      RemoteThread;
 		std::string                                      RemoteTurn;
 		std::string                                      ExpectedNativeHandle;
+		std::vector<std::string>                         ExpectedWorkingDirectories;
+		std::string                                      ReportedWorkingDirectory;
 		std::uint64_t                                    NativeTurn = 2U;
 	};
 
@@ -1271,6 +1290,9 @@ namespace bpr::application {
 		= "The agent's account has reached its usage limit. Nothing more is sent until it resets.";
 	inline constexpr std::string_view agent_sign_in_failure_words
 		= "The agent isn't signed in, or its wrapper couldn't get a sign-in token. Sign in again in a terminal, or try again later.";
+	/// \brief [[BPR-2440]]. What a run that stopped because the agent started
+	/// in a different working directory says (`working_directory_mismatch`).
+	[[nodiscard]] auto agent_working_directory_mismatch_reason(std::string_view aReported) -> std::string;
 	/// \brief [[BPR-1847]]. How a turn that ran to this outcome ended, in the
 	/// thread's own vocabulary.
 	[[nodiscard]] auto turn_outcome(agent_run_outcome aOutcome) noexcept -> core::agent_turn_outcome;
@@ -1425,6 +1447,10 @@ namespace bpr::application {
 		/// could not read, bounded by `maximum_agent_rejected_line_bytes`, for
 		/// the reviewer's own log only.
 		std::string RejectedOutputLine;
+		/// [[BPR-2440]]. The working directory reported by the harness's
+		/// init/thread frame (for the reviewer's UI/check detail only; never
+		/// written to sanitized diagnostic summaries).
+		std::string ReportedWorkingDirectory;
 		/// Host-owned opaque native identity; excluded from ordinary diagnostics.
 		std::string NativeHandle;
 		std::string Conversation;

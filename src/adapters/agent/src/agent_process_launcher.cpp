@@ -1,6 +1,7 @@
 #include "bpr/adapters/agent/agent_process_launcher.hpp"
 
 #include "agent_protocol_loop.hpp"
+#include "bpr/application/agent_scratch_folder.hpp"
 #include "native_agent_connection.hpp"
 
 #include <map>
@@ -439,6 +440,22 @@ namespace bpr::adapters::agent {
 			}
 			writingRequest                   = aGiven;
 			writingRequest->WorkingDirectory = writingFolder->path().toStdString();
+		}
+		// [[BPR-2440]]. Every workspace run and every Setup Check probe checks
+		// that a harness reporting its `cwd` actually started in the folder
+		// BetterPullReview gave it. Resolve spellings once here so both POSIX
+		// and Windows transports share the exact expected list.
+		if (const auto& base = writingRequest ? *writingRequest : aGiven;
+			base.ExpectedWorkingDirectories.empty() && !base.WorkingDirectory.empty()
+			&& (!base.WritingOnly || base.Path == core::agent_run_path::agent_check)) {
+			if (!writingRequest) {
+				writingRequest = aGiven;
+			}
+			if (auto spellings = application::agent_checkout_spellings(writingRequest->WorkingDirectory)) {
+				writingRequest->ExpectedWorkingDirectories = std::move(*spellings);
+			} else {
+				writingRequest->ExpectedWorkingDirectories = { writingRequest->WorkingDirectory };
+			}
 		}
 		const auto& aRequest = writingRequest ? *writingRequest : aGiven;
 		auto        result   = application::agent_run_result{ .Session = aRequest.Session, .Run = aRequest.Run };
