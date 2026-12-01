@@ -6,6 +6,7 @@
 #include "bpr/app/native_filesystem_path.hpp"
 #include "bpr/application/review_tour_source.hpp"
 #include "bpr/application/skill_guidance.hpp"
+#include "bpr/core/tour_authoring.hpp"
 #include "bpr/core/diff_compute.hpp"
 #include "bpr/core/tour_stop_acceptance.hpp"
 #include "bpr/qt/agent_footer.hpp"
@@ -273,6 +274,12 @@ namespace bpr::app {
 			return;
 		}
 		const auto draft = TourHost->presentation().Draft;
+		// RFC-BPR-0133 (question 7). A private draft on a pull request the
+		// account did not open is kept and shown nowhere: nothing is written
+		// to it, not even the head it was last seen at.
+		if (draft && Window != nullptr && !core::tour_draft_shown(*draft, Window->author_case())) {
+			return;
+		}
 		if (draft && draft->ObservedHead.value_or(draft->Head) != TourHead && TourAttentionHead != TourHead) {
 			TourAttentionHead = TourHead;
 			TourHost->dispatch({ .Draft = draft->Id, .Owner = draft->Owner, .ExpectedRevision = draft->Revision, .Kind = core::tour_command_kind::observe_head, .Head = TourHead });

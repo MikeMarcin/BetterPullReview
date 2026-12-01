@@ -10928,10 +10928,39 @@ namespace {
 		window_key(window, Qt::Key_U, Qt::AltModifier | Qt::ShiftModifier);
 		expect(fired == std::vector{ qt::tour_editor_action::retarget_stop } && stack->currentWidget() == start,
 			   "Option-Shift-U on the outline retargets the edited stop once and opens nothing else");
+		// RFC-BPR-0133 ([[BPR-2451]]). While a stop is written in the tour's
+		// tab, the code's menu offers its lines for that stop. Taken, the stop
+		// is pointed at them through the editor's own retarget and the tour's
+		// tab is in front at the stop, still being written.
+		const auto lines_action = [](const QMenu& aMenu) -> QAction* {
+			const auto offered = aMenu.actions();
+			const auto found   = std::ranges::find_if(offered, [](const QAction* aAction) { return aAction->objectName() == QStringLiteral("useLinesForTourStopAction"); });
+			return found != offered.end() ? *found : nullptr;
+		};
+		{
+			fired.clear();
+			auto* const pane = window.comparison_surface()->right_pane();
+			auto* const code = window.code_context_menu(pane, QPoint{ 4, 4 });
+			auto* const use  = lines_action(*code);
+			expect(use != nullptr && use->text() == QStringLiteral("Use these lines for stop 1") && use->toolTip().contains(QStringLiteral("No code is copied")),
+				   "the code's menu offers these lines for the stop being written, by its number");
+			use->trigger();
+			process_events();
+			expect(fired == std::vector{ qt::tour_editor_action::retarget_stop } && window.tour_tab_shown() && editor->selected_stop() != nullptr
+					   && editor->stop_being_written() == std::optional{ editor->selected_stop()->Id },
+				   "taken, the stop is retargeted once and the tour's tab is in front at the stop being written");
+			delete code;
+		}
 		// RFC-BPR-0133. A card of the tour's tab does not collapse; Cancel
 		// reads the stop again and withholds the retarget.
 		editor->cancel_stop_edit();
 		process_events();
+		{
+			auto* const pane = window.comparison_surface()->right_pane();
+			auto* const code = window.code_context_menu(pane, QPoint{ 4, 4 });
+			expect(lines_action(*code) == nullptr, "with no stop being written the code's menu offers no lines for one");
+			delete code;
+		}
 		outline->setFocus(Qt::OtherFocusReason);
 		process_events();
 		expect(!editor->stop_collapsed() && editor->stop_view().Mode == core::tour_stop_view_mode::read && !retarget->isVisible(), "reading again withholds retarget");

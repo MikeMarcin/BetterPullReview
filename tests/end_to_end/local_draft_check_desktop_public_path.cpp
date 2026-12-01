@@ -217,10 +217,21 @@ namespace {
 			tour->set_writing_dispatch([this](core::writing_hook aHook, qt::prose_capture) { Drafts->tour_writing(aHook); }, [this] { Drafts->writing_stop(); });
 			tour->set_tour_session_dispatch([] { }, [this] { Drafts->tour_stop(); }, [](std::size_t, core::tour_proposal_decision, const QString&) { });
 			// The window's tab host, as the application composes it, for a report's tab.
+			// RFC-BPR-0133. The draft's tour, whose chat this course asks in,
+			// is written in its own tab: the one before a report's.
 			Window->set_document_tab_dispatch([this](const core::document_tab_intent& aIntent) {
+				const auto tourTab = [](const bool aActive) { return application::document_tab_entry{ .Id = core::document_tab_id{ 1000U }, .State = core::document_tab_view_state::ready, .Active = aActive, .Tour = true }; };
 				if (const auto* const report = std::get_if<core::open_report_tab_intent>(&aIntent)) {
 					Reports.push_back(report->Report);
-					Window->publish(application::document_tabs_projection{ .Tabs = { { .Id = core::document_tab_id{ Reports.size() }, .Active = true, .Report = report->Report } } });
+					auto tabs = application::document_tabs_projection{ };
+					if (TourTab) {
+						tabs.Tabs.push_back(tourTab(false));
+					}
+					tabs.Tabs.push_back({ .Id = core::document_tab_id{ Reports.size() }, .Active = true, .Report = report->Report });
+					Window->publish(tabs);
+				} else if (std::holds_alternative<core::open_tour_tab_intent>(aIntent)) {
+					TourTab = true;
+					Window->publish(application::document_tabs_projection{ .Tabs = { tourTab(true) } });
 				}
 			});
 			Window->report_view()->set_link_dispatch([this](const QString& aLink) { expect(Drafts->follow_check_reference(aLink.toStdString()), "a report's reference is the draft's"); });
@@ -251,6 +262,7 @@ namespace {
 		auto operator=(session&&) -> session&      = delete;
 
 		[[nodiscard]] auto chat() const -> qt::tour_side_chat* { return Window->tour_editor()->side_chat(); }
+		bool               TourTab = false;
 		[[nodiscard]] auto draft() const -> const core::local_draft& { return *Window->local_draft()->projection().Draft; }
 
 		/// The last card of `aName` in the open conversation.
@@ -263,6 +275,14 @@ namespace {
 
 		void plan(const QString& aWords)
 		{
+			// RFC-BPR-0133. The draft's conversation stands beside its tour's
+			// tab. A report opened since took the front and the drawer with
+			// it: the author returns to the tour's tab and its chat.
+			if (!chat()->isVisible()) {
+				Window->open_tour_tab();
+				Window->tour_editor()->open_side_chat(core::tour_thread{ });
+				settle(Lanes);
+			}
 			chat()->composer()->setPlainText(aWords);
 			auto* const button = chat()->findChild<QPushButton*>(QStringLiteral("tourChatPlanCheck"));
 			if (button == nullptr || !button->isVisible() || !button->isEnabled()) {

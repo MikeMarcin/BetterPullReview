@@ -4607,6 +4607,14 @@ bpr_add_network_isolated_test(NAME application_review_tour_link_public_path
 set_tests_properties(application_review_tour_link_public_path PROPERTIES
     TIMEOUT 90 ENVIRONMENT "${bpr_public_path_fixture_environment}"
     PASS_REGULAR_EXPRESSION "review-tour-link:pass")
+# RFC-BPR-0133 (question 7, [[BPR-2450]]): a private tour draft on a pull
+# request the account did not open is kept and shown nowhere.
+bpr_add_network_isolated_test(NAME application_review_tour_others_draft_public_path
+    WINDOWS_UNCONTAINED
+    COMMAND test_review_tour_composition_public_path --others-draft)
+set_tests_properties(application_review_tour_others_draft_public_path PROPERTIES
+    TIMEOUT 120 ENVIRONMENT "${bpr_public_path_fixture_environment}"
+    PASS_REGULAR_EXPRESSION "review-tour-others-draft:pass")
 # [[BPR-2090]]: Home, by its strip button and its key, shows Home while the
 # tour's tab (RFC-BPR-0133) is in front; Return brings the tab back at the
 # same stop.

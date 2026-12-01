@@ -274,7 +274,13 @@ auto main(int argc, char** argv) -> int
 		auto* const tab        = window.agent_tab();
 		auto* const cards      = window.conversation_panel()->cards();
 		const auto  path       = QStringLiteral("src/engine/renderer.cpp");
-		wait([&] { return window.what_changed_action()->isEnabled(); }, "the returning pull request's commits are read");
+		// RFC-BPR-0133. The tour course's account opened the pull request: it
+		// has no earlier review to return to, and its tour is what is ready.
+		if (course == "tour-queue") {
+			wait([&] { return window.prepare_tour_action()->isEnabled() && !window.tour_editor()->shown().Loading; }, "the author's pull request offers its tour");
+		} else {
+			wait([&] { return window.what_changed_action()->isEnabled(); }, "the returning pull request's commits are read");
+		}
 		if (course == "setup-review") {
 			// [[BPR-2245]] (owner, 2026-11-17): "after I clicked check it did
 			// set up the workspace and the agent and it looks like it did
