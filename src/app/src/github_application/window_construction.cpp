@@ -2156,6 +2156,11 @@ namespace bpr::app {
 		Window->set_code_zoom_dispatch([this](const core::code_zoom_step aStep) {
 			dispatch_appearance_intent(application::step_code_zoom_intent{ .Step = aStep });
 		});
+		// The same commands step the text zoom when the keyboard, or the
+		// page in front, is a conversation or a report.
+		Window->set_text_zoom_dispatch([this](const core::zoom_step aStep) {
+			dispatch_appearance_intent(application::step_text_zoom_intent{ .Step = aStep });
+		});
 		if (aConfig.MotionObserver) {
 			const auto weak    = std::weak_ptr<const int>{ WindowLifetime };
 			MotionSubscription = aConfig.MotionObserver->subscribe(

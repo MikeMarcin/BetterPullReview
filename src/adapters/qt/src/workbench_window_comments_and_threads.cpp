@@ -1630,6 +1630,8 @@ namespace bpr::qt {
 		ComparisonSurface->setVisible(!shown);
 		ReportView->setVisible(shown);
 		apply_comments_drawer_content();
+		// A report in front is text: the zoom commands now scale it.
+		apply_code_zoom();
 		if (shown) {
 			if (ExplainCard != nullptr) {
 				ExplainCard->hide();

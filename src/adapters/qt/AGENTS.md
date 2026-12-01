@@ -229,6 +229,14 @@ themes, rendering mechanics, and event translation.
   question is refused in place and a suggested prompt is greyed with what to
   choose first as its tooltip (`agent_suggestion_list::set_usable`), never
   left enabled to be refused after the press.
+- A chat's conversation and question field, the comment cards and a report's
+  page are reading surfaces (`make_text_zoom_root`, `text_zoom.hpp`): Text
+  zoom rescales every font drawn inside them by the ratio of one step to the
+  next. A part inside one takes its size from the font it is given (bolder,
+  larger or smaller than `font()`), never a number of points set after it
+  is shown, and takes a font it is handed whole (the code font) through
+  `at_text_zoom`. The composed course refuses a part left near the
+  interface's size in a zoomed conversation.
 - A `QPlainTextEdit` that wraps at its width can still be given a few pixels
   of sideways range (Qt measures a block it lays out again as its widest
   line and some room more), which shows a horizontal scroll bar under words

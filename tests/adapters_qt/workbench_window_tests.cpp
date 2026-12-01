@@ -10665,6 +10665,87 @@ namespace {
 			   "a key that types nothing, a read-only field and the code panes leave a Control+Alt key to the window");
 	}
 
+	/// \brief The same keys step Text zoom where the keyboard is in a
+	/// conversation, or Discuss is the page in front, and Diff zoom in the
+	/// code: each command's state and reason follow, and a moved text zoom
+	/// shows its own indicator.
+	void test_zoom_keys_follow_the_keyboard_to_the_text()
+	{
+		qt::workbench_window window;
+		window.resize(1'280, 820);
+		window.show();
+		window.activateWindow();
+		window.publish(every_primary_command_offered());
+		window.choose_modality(qt::review_modality::review);
+		process_events();
+		auto codeSteps = std::vector<core::zoom_step>{ };
+		auto textSteps = std::vector<core::zoom_step>{ };
+		window.set_code_zoom_dispatch([&codeSteps](const core::zoom_step aStep) { codeSteps.push_back(aStep); });
+		window.set_text_zoom_dispatch([&textSteps](const core::zoom_step aStep) { textSteps.push_back(aStep); });
+		auto code                      = core::code_font_settings{ };
+		code.Font.Family               = "Code";
+		code.Font.PointSizeCentipoints = 1300U;
+		window.adopt_code_zoom(code);
+		auto ui = core::ui_font_settings{ };
+		window.adopt_text_zoom(ui);
+		expect(window.text_zoom_indicator() == nullptr || !window.text_zoom_indicator()->isVisible(), "adopting the first record shows no text indicator");
+
+		// The code has the keyboard: the comparison's zoom.
+		window.comparison_surface()->right_pane()->setFocus(Qt::OtherFocusReason);
+		process_events();
+		expect(window.zoom_target() == core::zoom_target::code && window.zoom_in_action()->statusTip().startsWith(QStringLiteral("Show the code in the comparison larger")),
+			   "with the keyboard in the code the commands scale the code");
+		window_key(window, Qt::Key_Equal, Qt::ControlModifier);
+		expect(codeSteps == std::vector{ core::zoom_step::in } && textSteps.empty(), "⌘= in the code steps Diff zoom");
+
+		// The comment cards have the keyboard: the text's zoom.
+		auto* const cards = window.conversation_panel()->cards();
+		cards->setFocus(Qt::OtherFocusReason);
+		process_events();
+		expect(cards->hasFocus() && window.zoom_target() == core::zoom_target::text, "with the keyboard in Comments the commands scale the text");
+		expect(window.zoom_in_action()->isEnabled() && window.zoom_in_action()->statusTip() == QStringLiteral("Show conversations and reports larger: 110%.")
+				   && !window.actual_size_action()->isEnabled() && window.actual_size_action()->statusTip() == QStringLiteral("Conversations and reports are at the interface's size, 100%."),
+			   "each command says what it does to the text");
+		window_key(window, Qt::Key_Equal, Qt::ControlModifier);
+		window_key(window, Qt::Key_Minus, Qt::ControlModifier);
+		expect(textSteps == std::vector{ core::zoom_step::in, core::zoom_step::out } && codeSteps.size() == 1U, "⌘= and ⌘− in Comments step Text zoom, not Diff zoom");
+
+		// The accepted record moves: the comment cards are drawn larger, and
+		// the indicator says so over the drawer.
+		const auto before = cards->font().pointSizeF();
+		ui.ZoomPercent    = 200U;
+		window.adopt_text_zoom(ui);
+		process_events();
+		expect(std::abs(cards->font().pointSizeF() - before * 2.0) < 0.05, "the comment cards are at twice the size");
+		expect(window.text_zoom_indicator() != nullptr && window.text_zoom_indicator()->isVisible() && window.text_zoom_indicator()->accessibleName() == QStringLiteral("Text zoom 200%, text"),
+			   "a moved text zoom shows its indicator");
+		expect(!window.zoom_in_action()->isEnabled() && window.zoom_in_action()->statusTip() == QStringLiteral("Conversations and reports are as large as they go: 200%."),
+			   "Zoom In at twice the size is off and says why");
+		window_key(window, Qt::Key_0, Qt::ControlModifier);
+		expect(textSteps.size() == 3U && textSteps.back() == core::zoom_step::actual_size, "⌘0 in Comments is the text's Actual Size");
+		expect(codeSteps.size() == 1U, "none of it stepped the comparison's zoom");
+
+		// Discuss in front with the keyboard nowhere: the text's zoom.
+		window.choose_modality(qt::review_modality::discuss);
+		process_events();
+		if (auto* const held = QApplication::focusWidget(); held != nullptr) {
+			held->clearFocus();
+		}
+		process_events();
+		expect(window.zoom_target() == core::zoom_target::text, "Discuss in front scales the text");
+		window.choose_modality(qt::review_modality::review);
+		process_events();
+		if (auto* const held = QApplication::focusWidget(); held != nullptr) {
+			held->clearFocus();
+		}
+		process_events();
+		expect(window.zoom_target() == core::zoom_target::code, "the code in front with the keyboard nowhere scales the code, as before");
+		ui.ZoomPercent = core::actual_text_zoom_percent;
+		window.adopt_text_zoom(ui);
+		process_events();
+		expect(std::abs(cards->font().pointSizeF() - before) < 0.05, "Actual Size returns the cards to the interface's size");
+	}
+
 	/// \brief [[BPR-1535]]. ⌘⇧H (Ctrl+Shift+H) shows Home from each review
 	/// surface and from an editor that has the keyboard, and ⌘0 shows it from
 	/// none of them.
@@ -26981,6 +27062,7 @@ auto main(int argc, char** argv) -> int
 	runCase("test_change_keys_are_named_and_yield_in_editors", &test_change_keys_are_named_and_yield_in_editors);
 	runCase("test_change_end_keys_yield", &test_change_end_keys_yield);
 	runCase("test_code_zoom_commands_keys_and_collisions", &test_code_zoom_commands_keys_and_collisions);
+	runCase("test_zoom_keys_follow_the_keyboard_to_the_text", &test_zoom_keys_follow_the_keyboard_to_the_text);
 	runCase("test_home_key_shows_home_from_every_surface", &test_home_key_shows_home_from_every_surface);
 	runCase("test_defect_queue_navigation_and_semantic_dispatch", &test_defect_queue_navigation_and_semantic_dispatch);
 	runCase("test_thread_defect_menus_badges_and_navigation", &test_thread_defect_menus_badges_and_navigation);

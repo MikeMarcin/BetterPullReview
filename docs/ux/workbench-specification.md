@@ -1861,9 +1861,9 @@ never invents enabled state.
 | Show the selected thread's row in Threads, from Review ([[BPR-1586]]) | `Ctrl+Alt+4` (⌥⌘4) |
 | In Threads' list, the cursor's row menu ([[BPR-1356]]) | `Menu`, `Shift+F10` |
 | In Finish your review's pending comments: select more; select every comment; copy the selected with their files and lines; the row menu ([[BPR-1719]]) | Shift-click, Cmd-click (Ctrl-click), `Shift+Up` / `Shift+Down`; `Ctrl+A` (⌘A); `Ctrl+C` (⌘C); `Menu`, `Shift+F10` |
-| Zoom In on the comparison's code ([[BPR-1336]]) | `Ctrl+=` or `Ctrl++` (⌘= or ⌘+); Ctrl+wheel (⌘-scroll) or pinch out over the code |
-| Zoom Out on the comparison's code ([[BPR-1336]]) | `Ctrl+-` (⌘−); Ctrl+wheel (⌘-scroll) or pinch in over the code |
-| Actual Size: the comparison's code at Code size ([[BPR-1336]], [[BPR-1535]]) | `Ctrl+0` (⌘0) |
+| Zoom In on the comparison's code ([[BPR-1336]]), or on conversations and reports when one has the keyboard or is the page in front (Text zoom) | `Ctrl+=` or `Ctrl++` (⌘= or ⌘+); Ctrl+wheel (⌘-scroll) or pinch out over the code or the text |
+| Zoom Out, as Zoom In ([[BPR-1336]]) | `Ctrl+-` (⌘−); Ctrl+wheel (⌘-scroll) or pinch in over the code or the text |
+| Actual Size: the comparison's code at Code size, or the text at the interface's size ([[BPR-1336]], [[BPR-1535]]) | `Ctrl+0` (⌘0) |
 | Home: show Home, or leave it for the review ([[BPR-0650]], [[BPR-1535]]) | `Ctrl+Shift+H` (⌘⇧H) |
 | Help > Keyboard Shortcuts ([[BPR-1567]]) | `Ctrl+/` (⌘/) |
 
@@ -1890,7 +1890,9 @@ character is typed and no window shortcut on that key fires. The read-only
 code panes leave such a key to the window.
 The three zoom commands sit in View after Updates Line, between separators,
 and the resident desktop menu bar offers them disabled with the same keys
-([[BPR-0796]]).
+([[BPR-0796]]). They step Diff zoom or Text zoom by where the keyboard is
+([Text zoom](appearance-and-accessibility.md#text-zoom)), and their tooltips
+say which.
 
 View > Go to header/source uses one window action, available in PR Review with
 an accepted catalogue and a supported selected file. Its `Alt+O` (Option+O)

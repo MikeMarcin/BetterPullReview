@@ -10,6 +10,7 @@
 #include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/quiet_tool_button.hpp"
 #include "bpr/qt/stick_to_bottom.hpp"
+#include "bpr/qt/text_zoom.hpp"
 #include "bpr/qt/transcript_edge.hpp"
 
 #include <QClipboard>
@@ -982,6 +983,9 @@ namespace bpr::qt {
 	{
 		const auto cards = Look == chat_transcript_look::card;
 		setObjectName(Names.Scroll);
+		// Every chat's conversation reads at the text zoom: the Agent tab, a
+		// tour's chat, the side chat about an item, a draft's discussion.
+		make_text_zoom_root(*this);
 		setWidgetResizable(true);
 		setFrameShape(QFrame::NoFrame);
 		setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);

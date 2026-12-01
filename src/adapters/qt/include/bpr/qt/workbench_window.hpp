@@ -1694,7 +1694,21 @@ namespace bpr::qt {
 		void set_code_zoom_dispatch(std::function<void(core::code_zoom_step)> aDispatch);
 		/// \brief [[BPR-1336]]. Adopts the accepted code record: the commands'
 		/// state and reasons, and the comparison's indicator when the zoom moved.
-		void               adopt_code_zoom(const core::code_font_settings& aCode);
+		void adopt_code_zoom(const core::code_font_settings& aCode);
+		/// \brief Where a text zoom step from the menu, a key, ⌘-scroll or
+		/// pinch over a conversation or report goes: the profile's appearance
+		/// host, which decides.
+		void set_text_zoom_dispatch(std::function<void(core::zoom_step)> aDispatch);
+		/// \brief Adopts the accepted interface record: the reading surfaces
+		/// drawn at its text zoom, the commands' state and reasons, and the
+		/// text's indicator when the zoom moved.
+		void adopt_text_zoom(const core::ui_font_settings& aUi);
+		/// \brief What View > Zoom In, Zoom Out and Actual Size step now: the
+		/// text when the keyboard is in a conversation or report, or one is
+		/// the page in front; the comparison's code otherwise.
+		[[nodiscard]] auto zoom_target() const -> core::zoom_target;
+		/// \brief The indicator shown for a moment over the text that zoomed.
+		[[nodiscard]] auto text_zoom_indicator() const noexcept -> QWidget*;
 		[[nodiscard]] auto files_drawer() const noexcept
 			-> workbench_drawer_panel*;
 		/// \brief [[BPR-0658]]. The files drawer's tree and its order and filter.
@@ -3534,6 +3548,21 @@ namespace bpr::qt {
 		std::optional<core::code_font_settings>   CodeZoom;
 		void                                      dispatch_code_zoom(core::code_zoom_step aStep);
 		void                                      apply_code_zoom();
+		/// The text zoom's sink, the accepted interface record, and the pill
+		/// that reports a step over the text it scaled.
+		std::function<void(core::zoom_step)>  TextZoomDispatch;
+		std::optional<core::ui_font_settings> TextZoom;
+		QWidget*                              TextZoomIndicator      = nullptr;
+		QTimer*                               TextZoomIndicatorTimer = nullptr;
+		/// A command's step, to the zoom `zoom_target` names.
+		void dispatch_zoom(core::zoom_step aStep);
+		void dispatch_text_zoom(core::zoom_step aStep);
+		/// What \p aWidget reads as, for zooming: in a conversation or
+		/// report, in the comparison, or neither.
+		[[nodiscard]] auto zoom_place_of(const QWidget* aWidget) const -> core::zoom_place;
+		/// The text the zoom commands scale now, to show the indicator over.
+		[[nodiscard]] auto text_zoom_anchor() const -> QWidget*;
+		void               show_text_zoom(std::uint32_t aPercent);
 
 		std::function<void(std::optional<core::workbench_command_id>)> ReviewNavigationDispatch;
 		/// [[BPR-1334]]. View > Line Details.

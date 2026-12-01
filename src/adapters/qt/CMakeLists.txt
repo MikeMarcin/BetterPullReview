@@ -184,6 +184,8 @@ add_library(
 		src/diff_workbench_marks_and_navigation.cpp
 		src/diff_workbench_presentation.cpp
 		src/diff_workbench_support.cpp
+		src/zoom_pill.cpp
+		src/text_zoom.cpp
         src/source_find_bar.cpp
         src/source_search_panel.cpp
         src/line_details_pane.cpp
