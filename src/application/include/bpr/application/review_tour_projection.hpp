@@ -5,6 +5,7 @@
 #include "bpr/core/review_tour_repair.hpp"
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -75,6 +76,29 @@ namespace bpr::application {
 		core::tour_stop_id MoveTo;
 		auto               operator==(const tour_publication_banner&) const -> bool = default;
 	};
+	/// \brief [[BPR-2462]]. One stop no form of the tour carries on this
+	/// connection, and why: an operation the connection cannot make
+	/// (`Problem`), or lines GitHub cannot show (`source_unavailable`, with
+	/// its `Gap`).
+	struct tour_refused_stop
+	{
+		std::size_t                    Number = 0U;
+		core::tour_stop_id             Id;
+		core::tour_destination_problem Problem = core::tour_destination_problem::none;
+		core::tour_source_gap          Gap     = core::tour_source_gap::none;
+	};
+	/// \brief [[BPR-2462]]. The banner for a tour refused before any write,
+	/// naming the stops in `aRefused` (route order) and what each needs.
+	/// Use another connection is offered only for a stop that needs an
+	/// operation another connection may make; a stop whose lines GitHub
+	/// cannot show is moved, or the tour previewed again once the pull
+	/// request's files are read. `aStops` counts the tour's stops.
+	[[nodiscard]] auto tour_publication_refusal(std::span<const tour_refused_stop> aRefused, std::size_t aStops) -> tour_publication_banner;
+	/// \brief [[BPR-2462]]. How many of the tour's stops publish as they are,
+	/// in words: "None of the four stops can publish as they are.", "One of
+	/// four stops can publish as it is.", "Seven of nine stops can publish as
+	/// they are.", "The stop cannot publish as it is."
+	[[nodiscard]] auto tour_stops_that_publish(std::size_t aCarried, std::size_t aStops) -> std::string;
 	struct tour_publication_presentation
 	{
 		std::string                                Status = "Saved locally. Prepare a publication preview when the tour is ready.";

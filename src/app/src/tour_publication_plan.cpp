@@ -77,6 +77,21 @@ namespace bpr::app {
 		}
 		return result + "This attempt sent nothing; your private draft is kept.";
 	}
+	auto tour_anchor_files_of(const application::github_pull_request_snapshot& aSnapshot) -> std::vector<core::tour_anchor_file>
+	{
+		auto result = std::vector<core::tour_anchor_file>{ };
+		for (const auto& file : aSnapshot.Files) {
+			auto anchor = core::tour_anchor_file{ .Path = file.Path, .OnHead = file.Change != application::github_file_change::removed };
+			if (file.HeadHunks) {
+				anchor.Hunks.emplace();
+				for (const auto& [first, last] : *file.HeadHunks) {
+					anchor.Hunks->push_back({ first, last });
+				}
+			}
+			result.push_back(std::move(anchor));
+		}
+		return result;
+	}
 	auto tour_operation_observation(const core::review_tour& aTour, const core::tour_stop& aStop, bool aCompatibility, bool aQualified, std::span<const core::tour_destination_observation> aFacts) -> core::tour_destination_observation
 	{
 		const auto source = core::publication_source(aStop);
@@ -129,12 +144,14 @@ namespace bpr::app {
 			if (!source) {
 				decisions.push_back({ });
 				result.Problems.push_back(core::tour_destination_problem::source_unavailable);
+				result.Gaps.push_back(core::tour_source_gap::no_lines);
 				continue;
 			}
 			const auto observed = tour_operation_observation(draft, stop, compatibility, aQualified, aFacts);
 			const auto repair   = core::plan_tour_stop_repair(draft, stop, observed, aFiles);
 			decisions.push_back(repair.Destination);
 			result.Problems.push_back(repair.Problem);
+			result.Gaps.push_back(repair.Gap);
 			if (decisions.back().Representation == core::tour_representation::file_permalink && ((!stop.FileCommentRequested && !aOptions.FileComments) || decisions.back().JoinsPendingReview)) {
 				decisions.back() = { };
 			}
@@ -291,23 +308,6 @@ namespace bpr::app {
 			default:                              return "cannot be placed on this diff's lines";
 			}
 		}
-		/// What a stop no form carries needs from the connection.
-		[[nodiscard]] auto refused_need(const core::tour_destination_problem aProblem) -> std::string
-		{
-			using problem = core::tour_destination_problem;
-			switch (aProblem) {
-			case problem::off_hunk:               return "file comments";
-			case problem::unchanged_file:
-			case problem::historical_exact:
-			case problem::historical_changed:
-			case problem::historical_ambiguous:
-			case problem::historical_missing:
-			case problem::historical_unavailable: return "conversation comments";
-			case problem::source_unavailable:     return "a source GitHub can show";
-			case problem::incompatible_body:      return "a line comment on this diff";
-			default:                              return "review comments on their lines";
-			}
-		}
 		[[nodiscard]] auto in_one_review(const core::tour_destination_plan& aPlan) -> bool
 		{
 			return aPlan.JoinsPendingReview && aPlan.Representation == core::tour_representation::native_line;
@@ -362,29 +362,14 @@ namespace bpr::app {
 			if (blocked.empty()) {
 				blocked = forced;
 			}
-			auto banner = application::tour_publication_banner{ .Title = "This connection cannot publish this tour", .Actions = { application::tour_publication_remedy::move_stops, application::tour_publication_remedy::other_connection } };
-			auto needs  = std::vector<std::pair<std::string, std::vector<std::size_t>>>{ };
+			// [[BPR-2462]]. Each refused stop with why: an operation this
+			// connection cannot make, or lines GitHub cannot show, which no
+			// other connection changes.
+			auto refused = std::vector<application::tour_refused_stop>{ };
 			for (const auto i : blocked) {
-				const auto need  = refused_need(i < one.Problems.size() ? one.Problems[i] : core::tour_destination_problem::none);
-				auto       found = std::ranges::find(needs, need, &std::pair<std::string, std::vector<std::size_t>>::first);
-				if (found == needs.end()) {
-					needs.push_back({ need, { } });
-					found = needs.end() - 1;
-				}
-				found->second.push_back(i + 1U);
+				refused.push_back({ .Number = i + 1U, .Id = aDraft.Stops[i].Id, .Problem = i < one.Problems.size() ? one.Problems[i] : core::tour_destination_problem::none, .Gap = i < one.Gaps.size() ? one.Gaps[i] : core::tour_source_gap::none });
 			}
-			for (const auto& [need, numbers] : needs) {
-				banner.Why += (banner.Why.empty() ? "" : " ") + capital(application::staged_stop_list(numbers)) + (numbers.size() == 1U ? " needs " : " need ") + need + ", and this connection cannot " + (need.starts_with("a ") ? "provide it." : "create them.");
-			}
-			if (banner.Why.empty()) {
-				banner.Why = "This connection cannot create the comments this tour needs.";
-			}
-			const auto carried = aDraft.Stops.size() - blocked.size();
-			banner.OnGitHub    = "Nothing was sent. " + capital(count_words(carried, false)) + " of " + count_words(aDraft.Stops.size(), false) + (aDraft.Stops.size() == 1U ? " stop" : " stops") + " can publish as " + (carried == 1U ? "it is." : "they are.");
-			if (!blocked.empty()) {
-				banner.MoveTo = aDraft.Stops[blocked.front()].Id;
-			}
-			result.Refusal = std::move(banner);
+			result.Refusal = application::tour_publication_refusal(refused, aDraft.Stops.size());
 			result.Status  = "Not published. " + result.Refusal->Why;
 			return result;
 		}
