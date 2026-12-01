@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2440"
 title: "Investigate and fix Agent tab PR review running where neither base nor head commit is available"
-status: "Ready"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P1"
