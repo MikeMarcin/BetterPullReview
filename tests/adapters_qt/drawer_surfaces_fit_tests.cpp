@@ -74,6 +74,7 @@
 #include "bpr/qt/overview_tour_summary.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
+#include "bpr/qt/report_chats_drawer.hpp"
 #include "bpr/qt/review_submission_editor.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
 #include "bpr/qt/side_chat_panel.hpp"
@@ -587,12 +588,36 @@ namespace {
 				require_drawer(*drawer, "Comments with the Local comment chips" + at);
 				save(window, QStringLiteral("local-chips-%1-%2").arg(QString::fromLatin1(name)).arg(width));
 
-				// Beside a report in front: no file's comments, and where they are.
+				// Beside a report in front: no file's comments, but the report's
+				// chats: how to start one, then a row each.
 				window.conversation_panel()->set_beside_report(true);
 				settle();
-				expect(window.conversation_panel()->beside_report_label()->isVisible() && !cards->isVisible(), "beside a report Comments says where a file's comments are" + at);
+				auto* const chats = window.report_chats();
+				expect(chats != nullptr && chats->isVisible() && chats->empty_label()->isVisible() && !cards->isVisible(), "beside a report Comments says how to start a chat" + at);
 				require_drawer(*drawer, "Comments beside a report" + at);
 				save(window, QStringLiteral("comments-beside-report-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+				{
+					auto rows = std::vector<core::report_chat_row>{ };
+					for (const auto activity : { core::item_chat_activity::unread, core::item_chat_activity::answering, core::item_chat_activity::proposal_waiting, core::item_chat_activity::read }) {
+						auto& row    = rows.emplace_back();
+						row.Key      = "report:1:" + std::to_string(rows.size());
+						row.Title    = "A zero height still reaches the swap chain when src/engine/shaders/post/a-rather-long-directory-name/bloom.frag is read";
+						row.Path     = "src/engine/shaders/post/a-rather-long-directory-name/bloom.frag";
+						row.First    = 12U;
+						row.Last     = 13U;
+						row.Rounds   = 2U;
+						row.Activity = activity;
+						row.Excerpt  = "The width is clamped but the height reaches the swap chain as it arrives, and a minimised window reports zero.";
+					}
+					chats->present(rows);
+					chats->show_page(core::report_chats_page::list);
+					settle();
+					expect(chats->row_button(3U) != nullptr && chats->row_button(3U)->isVisibleTo(drawer), "the report's chats are listed" + at);
+					require_drawer(*drawer, "the report's chats" + at);
+					save(window, QStringLiteral("report-chats-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+					chats->present({ });
+					chats->show_page(core::report_chats_page::empty);
+				}
 				window.conversation_panel()->set_beside_report(false);
 				settle();
 				const auto principles = qt::drawer_principles{ };

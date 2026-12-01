@@ -126,6 +126,13 @@ namespace bpr::qt {
 		/// and its words; on again, it shows as it was. Opening shows it.
 		void               set_tab_shown(bool aShown);
 		[[nodiscard]] auto tab_shown() const noexcept -> bool { return TabShown; }
+		/// \brief Whether the chat stands in the Comments drawer beside a
+		/// report (owner, 2026-11-30: "when a report is open maybe the drawer
+		/// should just contain the side chat sessions") rather than as the
+		/// column beside the code: in the drawer it takes the drawer's width
+		/// and has no seam to drag; the drawer is dragged instead.
+		void               set_in_drawer(bool aInDrawer);
+		[[nodiscard]] auto in_drawer() const noexcept -> bool { return InDrawer; }
 		/// \brief Told each time the column is opened (after it shows) or
 		/// closed.
 		void set_open_observer(std::function<void(bool aOpen)> aObserver) { OpenObserver = std::move(aObserver); }
@@ -228,6 +235,7 @@ namespace bpr::qt {
 		bool                                 Running    = false;
 		bool                                 ColumnOpen = false;
 		bool                                 TabShown   = true;
+		bool                                 InDrawer   = false;
 		std::function<void(bool aOpen)>      OpenObserver;
 		/// The running request's clock, and each answered round's time: how
 		/// long a run took is what this column saw of it.

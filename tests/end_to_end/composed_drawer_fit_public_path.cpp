@@ -20,7 +20,9 @@
 /// window's own gestures. It walks the right drawer through its states:
 ///
 /// - Comments, with the pull request's threads, and beside a review's report
-///   in front, where it holds no file's comments;
+///   in front, where it holds no file's comments but the report's chats:
+///   how to start one, a finding's chat opened by its Ask follow-up and
+///   answered, and the list of chats after it closes;
 /// - the Agent tab ready, answered, with a review's report, with a turn
 ///   running over a pending list, with the report of a run that stopped
 ///   before answering and with that run's log shown, and, after the pull
@@ -136,6 +138,7 @@
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/qt/agent_launch_panel.hpp"
 #include "bpr/qt/agent_pending_list.hpp"
+#include "bpr/qt/agent_report_view.hpp"
 #include "bpr/qt/agent_session_menu.hpp"
 #include "bpr/qt/agent_suggestion_list.hpp"
 #include "bpr/qt/agent_tab_view.hpp"
@@ -148,6 +151,7 @@
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/quiet_tool_button.hpp"
+#include "bpr/qt/report_chats_drawer.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
 #include "bpr/qt/side_chat_panel.hpp"
 #include "bpr/qt/stick_to_bottom.hpp"
@@ -1358,9 +1362,14 @@ auto main(int argc, char** argv) -> int
 		// The report in front, and Comments beside it. The owner: "Scrolling
 		// comments drawer for another file while on the review tab feels
 		// broken [...] we need to not draw comments drawer for another file
-		// when on the review tab." The drawer holds none of the file behind
-		// the report and says where a file's comments are; with the file in
-		// front again they are back.
+		// when on the review tab." Then, 2026-11-30: "Actually I'm thinking
+		// now that when a report is open maybe the drawer should just contain
+		// the side chat sessions." The drawer holds none of the file behind
+		// the report: it says how to start a chat; Ask follow-up on a finding
+		// opens its chat there, with the tray on the Agent tab before, and
+		// the report keeps its width; closed, the chat is a row of the
+		// report's chats, which opens it again. With the file in front the
+		// file's comments are back.
 		{
 			auto* const card = tab->turn_report_card(tab->turn_count() - 1U);
 			expect(card != nullptr && card->findChild<QPushButton*>(QStringLiteral("agentTurnReportOpen")) != nullptr, "the review is a report card with its Open report row");
@@ -1369,8 +1378,45 @@ auto main(int argc, char** argv) -> int
 			window->tray_tabs()->setCurrentIndex(0);
 			settle();
 			auto* const conversations = window->conversation_panel();
-			expect(conversations->beside_report() && conversations->beside_report_label()->isVisible() && !conversations->cards()->isVisible(), "beside the report the Comments drawer holds no file's comments");
-			run.sweep_drawer("comments-beside-report");
+			auto* const chats         = window->report_chats();
+			expect(conversations->beside_report() && chats->isVisible() && chats->page() == core::report_chats_page::empty && chats->empty_label()->isVisible() && !conversations->cards()->isVisible(),
+				   "beside the report the Comments drawer holds no file's comments; it says how to start a chat");
+			run.sweep_drawer("report-chats-empty");
+
+			auto* const reportView = window->report_view();
+			const auto  wide       = reportView->width();
+			const auto  asked      = std::ranges::find_if(reportView->findings(), [&reportView](const core::report_finding& aFinding) { return reportView->finding_request(aFinding.Outline).has_value() && !aFinding.Path.empty(); });
+			expect(asked != reportView->findings().end(), "the report has a finding to ask about");
+			const auto outline = asked->Outline;
+			window->tray_tabs()->setCurrentIndex(2);
+			settle();
+			expect(reportView->press(outline, qt::report_link::ask), "Ask follow-up is pressed on the report's finding");
+			auto* const item = window->item_side_chat();
+			wait([&] { return item->isVisible() && item->in_drawer() && chats->page() == core::report_chats_page::chat && !item->history_button()->property("loading").toBool(); },
+				 "the finding's chat opens in the drawer beside the report and reads its sessions");
+			expect(window->tray_tabs()->currentIndex() == 0 && item->isVisibleTo(run.drawer()) && !item->resize_handle()->isVisible(), "Ask follow-up turns the tray to Comments; the chat is the drawer's, with no seam of its own");
+			expect(window->report_shown() && reportView->width() == wide, "the report keeps its width: " + std::to_string(reportView->width()) + " of " + std::to_string(wide));
+			const auto before = item->answers().size();
+			item->composer()->setPlainText(QStringLiteral("Is this worth blocking the pull request for?"));
+			item->send_button()->click();
+			wait([&] { return item->answers().size() > before && !item->running(); }, "the finding's chat is answered in the drawer");
+			leave_no_keyboard_behind();
+			run.sweep_drawer("report-chat-answered");
+
+			item->close_button()->click();
+			wait([&] { return !item->isVisible() && chats->page() == core::report_chats_page::list && chats->rows().size() == 1U; }, "closed, the chat is the one row of the report's chats");
+			expect(chats->rows().front().Activity == core::item_chat_activity::read && chats->rows().front().Rounds == 1U && !chats->rows().front().Excerpt.empty(),
+				   "its row says one question and what was answered, and nothing unread: it was read in the drawer");
+			leave_no_keyboard_behind();
+			run.Shown = chats->row_button(0U);
+			run.sweep_drawer("report-chats-list");
+			run.Shown = nullptr;
+			chats->row_button(0U)->click();
+			wait([&] { return item->isVisible() && chats->page() == core::report_chats_page::chat && item->answers().size() == before + 1U; }, "its row opens the chat again, with its round");
+			item->close_button()->click();
+			wait([&] { return !item->isVisible() && chats->page() == core::report_chats_page::list; }, "and it closes back to the list");
+			leave_no_keyboard_behind();
+
 			wait([&] { return window->go_to_file_line(path, 12U, false) && window->active_document_path() == path && !window->report_shown(); }, "the renderer is in front again");
 			settle();
 			expect(!conversations->beside_report() && conversations->cards()->isVisible(), "with the file in front the Comments drawer holds its comments again");
@@ -1835,7 +1881,9 @@ auto main(int argc, char** argv) -> int
 													   "agent-answered",
 													   "agent-answer-link-keyboard",
 													   "agent-report",
-													   "comments-beside-report",
+													   "report-chats-empty",
+													   "report-chat-answered",
+													   "report-chats-list",
 													   "agent-finding-cards-open",
 													   "agent-finding-card-dismissed",
 													   "item-chat-answered",

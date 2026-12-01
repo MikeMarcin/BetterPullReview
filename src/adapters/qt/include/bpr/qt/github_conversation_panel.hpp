@@ -234,14 +234,19 @@ namespace bpr::qt {
 		[[nodiscard]] auto listing() const noexcept -> const std::optional<std::set<std::string>>&;
 		[[nodiscard]] auto listing_caption() const noexcept -> QLabel*;
 		[[nodiscard]] auto clear_listing_button() const noexcept -> QToolButton*;
-		/// \brief While set, the drawer holds no file's comments and says why
-		/// in their place: Review shows a report, and the file behind it is
-		/// not on screen (`core::decide_comments_drawer_content`). The notes
-		/// are kept as they were and come back when it is cleared.
+		/// \brief While set, the drawer holds no file's comments: Review shows
+		/// a report, and the file behind it is not on screen
+		/// (`core::decide_comments_drawer_content`). It holds the page given
+		/// to `set_beside_report_content` (the report's chats), or says why
+		/// in their place. The notes are kept as they were and come back when
+		/// it is cleared.
 		void               set_beside_report(bool aBeside);
 		[[nodiscard]] auto beside_report() const noexcept -> bool { return BesideReport; }
+		/// \brief What the drawer holds beside a report: `aContent` in place
+		/// of the words that say why no file's comments show.
+		void set_beside_report_content(QWidget& aContent);
 		/// \brief What the drawer says in place of a file's comments beside a
-		/// report.
+		/// report when it is given nothing to hold.
 		[[nodiscard]] auto beside_report_label() const noexcept -> QLabel* { return BesideReportLabel; }
 		/// \brief Told when the reviewer clears the listing.
 		void set_listing_cleared(std::function<void()> aCleared);

@@ -723,7 +723,8 @@ owner, 2026-11-25: "This made the drawer have a horizontal scroll which
 should have been disallowed by our tests."). `application_composed_drawer_fit_scale_100`,
 `_200` and, on macOS, `_cocoa` run the composed desktop with the Fixture agent
 through Comments (with a file in front, and beside a review's report in front,
-where it holds no file's comments), the Agent tab (ready, answered, a report, a running turn
+where it holds the report's chats: how to start one, the finding's chat open
+in it and answered, and the list of chats after it closes), the Agent tab (ready, answered, a report, a running turn
 over its pending list, the report of a run that stopped and that run's log
 shown, and after a push the card of a session that read the earlier head, the
 card of a refused question, a question typed while that card waits, and the
