@@ -597,8 +597,8 @@ namespace bpr::app {
 		if (tourPrompt) {
 			observation.TourPrompt = std::string{ aChatMessage };
 		}
-		// [[BPR-1916]]. The skills an Agent tab question names ride with
-		// it, inline. A tour writing run's come from its hook (see
+		// [[BPR-1916]]. The skills an Agent tab question names go with
+		// it. A tour writing run's come from its hook (see
 		// skill_run_for), not from its prompt's template text.
 		// RFC-BPR-0125 (AC09): a suggested prompt sent as offered names
 		// skills only in its template's own text, never in a value.

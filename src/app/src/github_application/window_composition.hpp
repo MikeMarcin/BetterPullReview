@@ -710,7 +710,7 @@ namespace bpr::app {
 		/// [[BPR-2463]]. Tells the prompt preview which agent a writing run
 		/// would use (the agent picker's), with its Skills setting.
 		void present_skill_agent();
-		/// [[BPR-1916]]. The skills a writing hook names, carried inline to
+		/// [[BPR-1916]]. The skills a writing hook names, handed to
 		/// its run, whatever the agent.
 		[[nodiscard]] auto skill_run_for(core::writing_hook aHook) const -> skill_run;
 		[[nodiscard]] auto agent_idle() const -> bool;

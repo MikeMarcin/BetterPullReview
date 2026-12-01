@@ -198,9 +198,9 @@ namespace bpr::core {
 		auto operator<=>(const supplement_feedback_guidance&) const = default;
 	};
 
-	/// \brief [[BPR-1916]]. The most skills one request carries inline.
+	/// \brief [[BPR-1916]]. The most skills one request carries.
 	inline constexpr std::size_t maximum_supplement_skills = 4U;
-	/// \brief The longest `SKILL.md` one request carries inline.
+	/// \brief The longest `SKILL.md` one request carries.
 	inline constexpr std::size_t maximum_supplement_skill_bytes = 64U * 1024U;
 	/// \brief The longest origin, or supporting file name, of one skill.
 	inline constexpr std::size_t maximum_supplement_skill_label_bytes = 512U;
@@ -530,7 +530,7 @@ namespace bpr::core {
 		/// [[BPR-1773]]. The conversation the reviewer asked about; one
 		/// outside its bounds refuses the request whole.
 		std::optional<supplement_conversation> Conversation;
-		/// [[BPR-1916]]. Skills the prompt named, inline; outside their
+		/// [[BPR-1916]]. Skills the prompt named; outside their
 		/// bounds the request is refused whole.
 		std::vector<supplement_skill> Skills;
 		/// [[BPR-1935]]. A tour run's composed prompt; see `agent_tour_prompt`.
@@ -599,7 +599,7 @@ namespace bpr::core {
 		/// [[BPR-1773]]. The conversation asked about, carried through
 		/// unchanged; absent for every other launch.
 		std::optional<supplement_conversation> Conversation;
-		/// [[BPR-1916]]. Skills the prompt named, carried inline; empty for
+		/// [[BPR-1916]]. Skills the prompt named; empty for
 		/// every launch whose prompt named none.
 		std::vector<supplement_skill> Skills;
 		/// [[BPR-1935]]. A tour run's composed prompt, admitted from the

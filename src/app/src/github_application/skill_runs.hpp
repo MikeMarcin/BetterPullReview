@@ -15,10 +15,12 @@
 /// \brief [[BPR-1916]]. What one run is given for the skills its prompt
 /// names, as the composition decides it.
 namespace bpr::app {
-	/// \brief The skills a run's prompt names, carried inline.
+	/// \brief The skills a run's prompt names, as the host read them. The
+	/// launch decides how they reach the run ([[BPR-2463]]): loaded by the
+	/// agent from a staged folder, or copied into the request.
 	struct skill_run
 	{
-		/// The supplement's `skill.N` fields: only the skills named.
+		/// Only the skills named, each with its supporting files.
 		std::vector<core::supplement_skill> Inline;
 		/// What the prompt ends with, saying what those fields are.
 		std::string Directive;
@@ -27,7 +29,7 @@ namespace bpr::app {
 	};
 
 	/// \brief Resolves the texts' `/name` references against the library and
-	/// carries the named skills inline, for any run and agent kind. Nothing
+	/// hands the named skills to the run, for any run and agent kind. Nothing
 	/// named, nothing given.
 	[[nodiscard]] auto prepare_skill_run(const application::skill_library& aLibrary, std::span<const std::string_view> aTexts) -> skill_run;
 
