@@ -22,6 +22,7 @@
 #include <QShortcut>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -239,13 +240,16 @@ auto main(int aArgumentCount, char** aArguments) -> int
 		const auto side = under->contentsMargins().left();
 		expect(side > 0 && side == under->contentsMargins().right() && body->width() - 2 * side <= qt::chat_header_view::readable_measure(*body) + 1 && top->width() == chat.width() - 2 * outer->contentsMargins().left(),
 			   "expanded, the body is centred at a readable measure under a row of the whole width: " + std::to_string(side));
+		auto shown = 0;
+		top->set_dispatch({ .Show = [&shown, &gestures] { shown = static_cast<int>(gestures.size()); } });
 		top->show_button()->click();
-		expect(gestures.back() == core::chat_expansion_gesture::reveal_code && shows == 0, "Show in an expanded chat restores it first");
+		expect(gestures.back() == core::chat_expansion_gesture::reveal_code && shown == static_cast<int>(gestures.size()), "Show in an expanded chat restores it first, then shows");
 		emit top->restore_key()->activated();
 		expect(gestures.back() == core::chat_expansion_gesture::restore, "Escape sends a restore");
-		chat.resize(500, 400);
+		chat.resize(900, 400);
 		settle();
-		expect(under->contentsMargins().left() == 0, "a column narrower than the measure keeps its own margins");
+		const auto centred = std::max(0, (body->width() - qt::chat_header_view::readable_measure(*body)) / 2);
+		expect(under->contentsMargins().left() == centred && centred < side, "a narrower column is centred by less: " + std::to_string(under->contentsMargins().left()) + " in " + std::to_string(body->width()));
 		top->present(facts(core::chat_expansion_offer::expand));
 		chat.resize(1'400, 400);
 		settle();

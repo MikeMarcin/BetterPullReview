@@ -963,8 +963,15 @@ namespace bpr::qt {
 		// An expanded chat in the drawer covers the centre, which is hidden
 		// and takes no handle: the drawer has all the room the drawers on the
 		// left leave.
+		// The drawers on the left keep the widths they had when it expanded
+		// (a narrow window's squeeze among them), while they stay open.
 		if (drawer_chat_expanded() && conversations > 0) {
-			return { repositories, files, 0, std::max(1, CentralSplitter->width() - repositories - files - handles + CentralSplitter->handleWidth()) };
+			const auto kept = [this, collapsedWidth](const int aIndex, const int aGranted) {
+				const auto had = ChatExpansionSizes.size() == 4 ? ChatExpansionSizes.at(aIndex) : 0;
+				return aGranted > collapsedWidth && had > collapsedWidth ? had : aGranted;
+			};
+			const auto left = kept(0, repositories) + kept(1, files);
+			return { kept(0, repositories), kept(1, files), 0, std::max(1, CentralSplitter->width() - left - handles + CentralSplitter->handleWidth()) };
 		}
 		const auto centre = std::max(
 			1, CentralSplitter->width() - repositories - files - conversations - handles);

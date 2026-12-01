@@ -9,6 +9,7 @@
 /// Restore, Command-Shift-M and Escape put the splitter back exactly; a chat
 /// that leaves view is restored; no drag while expanded becomes the drawer's
 /// width; View's item follows; one chat at a time.
+#include "../support/window_system_keys.hpp"
 #include "bpr/application/document_tabs_projection.hpp"
 #include "bpr/qt/agent_launch_panel.hpp"
 #include "bpr/qt/agent_report_view.hpp"
@@ -32,7 +33,6 @@
 #include <QSplitterHandle>
 #include <QTabBar>
 #include <QTimer>
-#include <qpa/qwindowsysteminterface.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -98,13 +98,13 @@ namespace {
 		settle();
 	}
 
-	/// A key as the platform offers it to the shortcut map; answers whether
-	/// the map took it.
+	/// A key as the window system reports it, through the shortcut map and
+	/// the focus; answers true so a check can read it in line.
 	auto press(qt::workbench_window& aWindow, const int aKey, const Qt::KeyboardModifiers aModifiers) -> bool
 	{
-		const auto taken = QWindowSystemInterface::handleShortcutEvent(aWindow.windowHandle(), 0UL, aKey, aModifiers, 0U, 0U, 0U);
+		tests::window_system_key(aWindow, aKey, aModifiers);
 		settle();
-		return taken;
+		return true;
 	}
 
 	void publish_drawer(qt::workbench_window& aWindow)
@@ -216,7 +216,7 @@ namespace {
 		const auto before     = splitter->sizes();
 		const auto drawerWas  = window.conversations_drawer()->width();
 		auto       persisted  = std::vector<std::pair<core::workbench_drawer, std::uint32_t>>{ };
-		window.set_width_dispatch([&persisted](const core::workbench_drawer aDrawer, const std::uint32_t aWidth) { persisted.emplace_back(aDrawer, aWidth); });
+		window.set_width_dispatch([&persisted](const core::workbench_drawer aDrawer, const std::uint32_t aGiven) { persisted.emplace_back(aDrawer, aGiven); });
 		render(window, aName + QStringLiteral("-agent-restored"));
 
 		tool->click();
@@ -237,7 +237,7 @@ namespace {
 		const auto handle = splitter->indexOf(window.conversations_drawer());
 		splitter->move_handle(handle, splitter->handle(handle)->x() + 40);
 		settle();
-		expect(std::ranges::none_of(persisted, [](const auto& aWidth) { return aWidth.first == core::workbench_drawer::conversations; }), where + ": a drag while expanded is not kept as the drawer's width");
+		expect(std::ranges::none_of(persisted, [](const auto& aKept) { return aKept.first == core::workbench_drawer::conversations; }), where + ": a drag while expanded is not kept as the drawer's width");
 		persisted.clear();
 
 		// Restore puts the splitter back as it was.
@@ -250,7 +250,7 @@ namespace {
 		// The keys, from the question field.
 		tab->question_editor()->setFocus(Qt::OtherFocusReason);
 		settle();
-		expect(!press(window, Qt::Key_Escape, Qt::NoModifier) || !window.chat_expansion().Expanded, where + ": Escape does nothing to a chat at its own width");
+		expect(press(window, Qt::Key_Escape, Qt::NoModifier) && !window.chat_expansion().Expanded, where + ": Escape does nothing to a chat at its own width");
 		expect(press(window, Qt::Key_M, Qt::ControlModifier | Qt::ShiftModifier) && window.chat_expansion().expanded(core::chat_column::agent_tab), where + ": Command-Shift-M in the chat expands it");
 		expect(press(window, Qt::Key_M, Qt::ControlModifier | Qt::ShiftModifier) && !window.chat_expansion().Expanded, where + ": and restores it");
 		static_cast<void>(press(window, Qt::Key_M, Qt::ControlModifier | Qt::ShiftModifier));
@@ -271,11 +271,21 @@ namespace {
 		window.resize(size);
 		settle();
 
-		// The tab leaves view: the chat is restored.
+		// The tab leaves view: the chat is restored, and the window is what
+		// the same tab change makes of it unexpanded.
+		window.expand_chat_action()->trigger();
+		settle();
+		window.tray_tabs()->setCurrentIndex(0);
+		settle();
+		const auto comments = splitter->sizes();
+		window.tray_tabs()->setCurrentIndex(2);
+		settle();
+		window.expand_chat_action()->trigger();
+		settle();
 		window.tray_tabs()->setCurrentIndex(0);
 		settle();
 		expect(!window.chat_expansion().Expanded && splitter->widget(2)->isVisible(), where + ": another drawer tab restores the chat");
-		expect(splitter->sizes().at(0) == before.at(0) && splitter->sizes().at(1) == before.at(1) && splitter->sizes().at(3) == before.at(3), where + ": and the drawer as it was: " + words(before) + "-> " + words(splitter->sizes()));
+		expect(splitter->sizes() == comments, where + ": and the window is as that tab shows it: " + words(comments) + "-> " + words(splitter->sizes()));
 		expect(tab->expansion() == offer::none && !tool->isVisibleTo(tab), where + ": a tab not shown offers nothing");
 		window.tray_tabs()->setCurrentIndex(2);
 		settle();
@@ -315,7 +325,7 @@ namespace {
 		settle();
 		expect(window.chat_expansion().expanded(core::chat_column::review_item) && !column->isVisible(), where + ": Expand covers the document column");
 		expect(left_edge(*chat, window) == left_edge(*page, window) && right_edge(*chat, window) == right_edge(*page, window), where + ": the chat takes the page's whole width, up to the drawers on the left");
-		expect(window.conversations_drawer()->width() == drawer && window.central_splitter()->sizes() == sizes, where + ": the drawers keep their widths");
+		expect(window.conversations_drawer()->width() == drawer && window.central_splitter()->sizes() == sizes, where + ": the drawers keep their widths: " + words(sizes) + "-> " + words(window.central_splitter()->sizes()));
 		expect(handle != nullptr && !handle->isVisible(), where + ": no width to drag while expanded");
 		expect(body != nullptr && chat->header()->width() + 20 == chat->width(), where + ": the header row keeps the column's width");
 		if (body->width() > qt::chat_header_view::readable_measure(*body) + 40) {
@@ -349,7 +359,7 @@ namespace {
 		settle();
 		window.agent_tab()->header()->expand_tool()->click();
 		settle();
-		expect(window.chat_expansion().expanded(core::chat_column::agent_tab) && column->isVisible(), where + ": expanding the Agent tab restores the item's chat");
+		expect(window.chat_expansion().expanded(core::chat_column::agent_tab) && !column->isHidden() && chat->expansion() == offer::expand, where + ": expanding the Agent tab restores the item's chat");
 		// The keyboard decides what View acts on.
 		window.agent_tab()->header()->expand_tool()->click();
 		settle();

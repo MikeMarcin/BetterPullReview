@@ -33,6 +33,7 @@
 #include <array>
 #include <functional>
 #include <iterator>
+#include <memory>
 #include <utility>
 
 namespace bpr::qt {
@@ -189,33 +190,71 @@ namespace bpr::qt {
 					ChatExpansionTourSizes = TourChatSplit->sizes();
 					TourChatSplit->setStretchFactor(0, 0);
 					TourChatSplit->setStretchFactor(1, 1);
-				} else if (aWas.expanded(core::chat_column::tour) && !ChatExpansion.expanded(core::chat_column::tour)) {
+					TourChatSplit->widget(0)->setMaximumWidth(std::max(ChatExpansionTourSizes.at(0), TourChatSplit->widget(0)->minimumWidth()));
+					// Once the drawer has widened, the chat has what it gained.
 					QTimer::singleShot(0, this, [this] {
-						if (TourChatSplit == nullptr || ChatExpansion.expanded(core::chat_column::tour)) {
+						if (TourChatSplit == nullptr || !ChatExpansion.expanded(core::chat_column::tour) || ChatExpansionTourSizes.size() != 2) {
 							return;
 						}
-						TourChatSplit->setStretchFactor(0, 9);
-						TourChatSplit->setStretchFactor(1, 11);
-						if (ChatExpansionTourSizes.size() == 2 && TourChatSplit->sizes() != ChatExpansionTourSizes
-							&& TourChatSplit->sizes().at(0) + TourChatSplit->sizes().at(1) == ChatExpansionTourSizes.at(0) + ChatExpansionTourSizes.at(1)) {
-							TourChatSplit->setSizes(ChatExpansionTourSizes);
+						const auto sizes = TourChatSplit->sizes();
+						const auto total = sizes.at(0) + sizes.at(1);
+						const auto route = std::min(ChatExpansionTourSizes.at(0), total - TourChatSplit->widget(1)->minimumWidth());
+						if (sizes.at(0) != route) {
+							TourChatSplit->setSizes({ route, total - route });
 						}
 					});
+				} else if (aWas.expanded(core::chat_column::tour) && !ChatExpansion.expanded(core::chat_column::tour)) {
+					// The route stays pinned until the drawer has narrowed back
+					// to the width it had, then both columns are put back.
+					auto attempt = std::make_shared<std::function<void(int)>>();
+					*attempt     = [this, weak = std::weak_ptr{ attempt }](const int aLeft) {
+                        if (TourChatSplit == nullptr || ChatExpansion.expanded(core::chat_column::tour)) {
+                            return;
+                        }
+                        const auto sizes = TourChatSplit->sizes();
+                        const auto same  = ChatExpansionTourSizes.size() == 2 && sizes.size() == 2 && sizes.at(0) + sizes.at(1) == ChatExpansionTourSizes.at(0) + ChatExpansionTourSizes.at(1);
+                        if (!same && aLeft > 0) {
+                            if (auto strong = weak.lock(); strong) {
+                                QTimer::singleShot(0, this, [strong, aLeft] { (*strong)(aLeft - 1); });
+                            }
+                            return;
+                        }
+                        TourChatSplit->widget(0)->setMaximumWidth(QWIDGETSIZE_MAX);
+                        TourChatSplit->setStretchFactor(0, 9);
+                        TourChatSplit->setStretchFactor(1, 11);
+                        // The stretch factors are the split's own again; a
+                        // change of them shares the split out anew, so the
+                        // sizes are put back after it.
+                        if (same) {
+                            TourChatSplit->setSizes(ChatExpansionTourSizes);
+                        }
+					};
+					QTimer::singleShot(0, this, [attempt] { (*attempt)(8); });
 				}
 			}
 			if (CentreSurface != nullptr) {
 				CentreSurface->setVisible(!drawerNow);
 			}
 			CentralSplitter->setStretchFactor(3, drawerNow ? 1 : 0);
-			if (DocumentColumn != nullptr) {
-				DocumentColumn->setVisible(!ChatExpansion.expanded(core::chat_column::review_item));
+			if (DocumentColumn != nullptr && CentreSurface != nullptr) {
+				// The centre keeps the floor the document column gave it, so a
+				// squeezed window shares its width out as it did: the drawers
+				// on the left do not grow into what the column gave up.
+				const auto item = ChatExpansion.expanded(core::chat_column::review_item);
+				if (item && !aWas.expanded(core::chat_column::review_item)) {
+					ChatExpansionCentreMinimum = CentreSurface->minimumWidth();
+					CentreSurface->setMinimumWidth(std::max(ChatExpansionCentreMinimum, CentreSurface->minimumSizeHint().width()));
+				} else if (!item && aWas.expanded(core::chat_column::review_item)) {
+					CentreSurface->setMinimumWidth(ChatExpansionCentreMinimum);
+				}
+				DocumentColumn->setVisible(!item);
 			}
 			apply_drawer_widths();
-			if (drawerWas && !drawerNow && !ApplyingLayout && shown.shows(*aWas.Expanded) && ChatExpansionSizes.size() == CentralSplitter->count() && CentralSplitter->width() == ChatExpansionSplitterWidth) {
-				// Restored where it stands, in a window as wide as it was:
-				// the splitter is put back exactly, a squeeze it had included.
-				// A chat restored because it left view (another tab) leaves
-				// the drawer to the widths of what shows now.
+			if (drawerWas && !drawerNow && !ApplyingLayout && DrawerStates.Conversations == core::workbench_drawer_state::expanded && tour_chat_wide() == aWas.expanded(core::chat_column::tour) && ChatExpansionSizes.size() == CentralSplitter->count() && CentralSplitter->width() == ChatExpansionSplitterWidth) {
+				// Restored in a window as wide as it was, the drawer holding
+				// what it held (the tour's two columns, or one tab): the
+				// splitter is put back exactly, a squeeze it had included.
+				// Otherwise the drawer takes the widths of what shows now.
 				ApplyingLayout = true;
 				CentralSplitter->setSizes(ChatExpansionSizes);
 				ApplyingLayout = false;

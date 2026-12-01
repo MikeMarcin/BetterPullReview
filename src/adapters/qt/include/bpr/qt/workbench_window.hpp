@@ -3789,6 +3789,9 @@ namespace bpr::qt {
 		QList<int>           ChatExpansionSizes;
 		int                  ChatExpansionSplitterWidth = 0;
 		QList<int>           ChatExpansionTourSizes;
+		/// The centre's own minimum width while the item's chat covers the
+		/// document column, which the centre kept as its floor.
+		int ChatExpansionCentreMinimum = 0;
 		QAction*             ExpandChatAction      = nullptr;
 		QWidget*             DocumentColumn        = nullptr;
 		bool                 SettlingChatExpansion = false;
