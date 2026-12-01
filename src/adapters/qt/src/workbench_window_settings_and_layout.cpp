@@ -723,6 +723,11 @@ namespace bpr::qt {
 		if (ApplyingLayout || !LayoutWidths) {
 			return;
 		}
+		// An expanded chat's width is the room the window gives it, never a
+		// width for the drawer: Restore puts the drawer back as it was.
+		if (aDrawer == core::workbench_drawer::conversations && drawer_chat_expanded()) {
+			return;
+		}
 		// [[BPR-1925]]. A drag while the Tour tab holds its chat is the chat's
 		// width; the drawer's own narrow width stays as the host keeps it.
 		if (aDrawer == core::workbench_drawer::conversations && tour_chat_wide()) {
@@ -813,8 +818,11 @@ namespace bpr::qt {
 		if (LayoutWidths->RepositoriesWidth == 0U) {
 			LayoutWidths->RepositoriesWidth = 300U;
 		}
-		// [[BPR-1925]]. The tour and its chat need the wider range.
-		if (tour_chat_wide()) {
+		// [[BPR-1925]]. The tour and its chat need the wider range; an
+		// expanded chat takes all the room up to the drawers on the left.
+		if (drawer_chat_expanded()) {
+			Drawers[1].Panel->set_expanded_width_bounds(tour_chat_wide() ? tour_chat_drawer_minimum_width : conversation_drawer_minimum_width, QWIDGETSIZE_MAX);
+		} else if (tour_chat_wide()) {
 			Drawers[1].Panel->set_expanded_width_bounds(tour_chat_drawer_minimum_width, tour_chat_drawer_maximum_width);
 		} else {
 			Drawers[1].Panel->set_expanded_width_bounds(conversation_drawer_minimum_width, conversation_drawer_maximum_width);
@@ -952,6 +960,19 @@ namespace bpr::qt {
 			: collapsedWidth;
 		const auto handles = ((repositories > 0 ? 1 : 0) + (files > 0 ? 1 : 0) + (conversations > 0 ? 1 : 0))
 			* CentralSplitter->handleWidth();
+		// An expanded chat in the drawer covers the centre, which is hidden
+		// and takes no handle: the drawer has all the room the drawers on the
+		// left leave.
+		// The drawers on the left keep the widths they had when it expanded
+		// (a narrow window's squeeze among them), while they stay open.
+		if (drawer_chat_expanded() && conversations > 0) {
+			const auto kept = [this, collapsedWidth](const int aIndex, const int aGranted) {
+				const auto had = ChatExpansionSizes.size() == 4 ? ChatExpansionSizes.at(aIndex) : 0;
+				return aGranted > collapsedWidth && had > collapsedWidth ? had : aGranted;
+			};
+			const auto left = kept(0, repositories) + kept(1, files);
+			return { kept(0, repositories), kept(1, files), 0, std::max(1, CentralSplitter->width() - left - handles + CentralSplitter->handleWidth()) };
+		}
 		const auto centre = std::max(
 			1, CentralSplitter->width() - repositories - files - conversations - handles);
 		return { repositories, files, centre, conversations };

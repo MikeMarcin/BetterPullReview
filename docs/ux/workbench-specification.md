@@ -2765,7 +2765,25 @@ History's last line and, when the head has moved, the card on the question
 field. What a session has cost is said by its row of History (its **i**), and
 the window's footer keeps the pull request's total; no cost line stands under
 a composer, and a chat without sessions says its cost in its Copy
-conversation tooltip. History's first item is
+conversation tooltip. Before Close (at the row's end in the Agent tab) each
+of the three chats wears **Expand**, the arrows out to the corners that Expand
+to a page and Expand to the tour page wear, and expanded it is **Restore**,
+the arrows in. Expanded, the chat covers the code (or the report) and stops
+at the drawers on the left, which keep their widths: the Agent tab and the
+Tour tab's chat widen the right drawer over the centre (the tour's route keeps
+its width beside the chat), and the item's chat covers the document column
+under the document tabs. The header row keeps the chat's whole width, so
+Restore stands where Expand was pressed; the transcript and the question field
+under it keep a readable measure (about a hundred average characters),
+centred. Command-Shift-M in the chat (the drafts' Maximize key) expands it and
+restores it; Escape in an expanded chat restores it; View → Expand Chat (or
+Restore Chat) acts on the chat the keyboard is in, else the one that shows.
+One chat is expanded at a time. Restore puts the window's splitter back
+exactly as it was; a chat that leaves view (another tab, its drawer or column
+closed, Discuss) is restored, and so is any chat when something goes to the
+code (Show, a reference in a reply, a file chosen). Expansion is the window's
+for as long as it is open and is never saved, and a drag while a chat is
+expanded never becomes the drawer's width (`core::chat_expansion`). History's first item is
 New session, which keeps the conversation and opens an empty one; when that
 would change nothing (the open session is new, a turn runs, no agent is set
 up) it is greyed and says why under its name. Then the sessions, one row each

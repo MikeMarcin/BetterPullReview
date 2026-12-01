@@ -36,6 +36,14 @@ bpr_enable_hardening(test_chat_header_core)
 bpr_enable_warnings(test_chat_header_core)
 bpr_add_network_isolated_test(NAME core_chat_header COMMAND test_chat_header_core)
 
+# Expand and Restore of a chat with an agent: one chat over the code at a time.
+bpr_add_executable(test_chat_expansion_core chat_expansion_tests.cpp)
+target_link_libraries(test_chat_expansion_core PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_chat_expansion_core)
+bpr_enable_warnings(test_chat_expansion_core)
+bpr_add_network_isolated_test(NAME core_chat_expansion COMMAND test_chat_expansion_core)
+set_tests_properties(core_chat_expansion PROPERTIES PASS_REGULAR_EXPRESSION "chat-expansion-core:pass")
+
 # RFC-BPR-0130 stage 2. The one Send and Stop rule of every chat.
 bpr_add_executable(test_chat_send_core chat_send_tests.cpp)
 target_link_libraries(test_chat_send_core PRIVATE BetterPullReview::Core)

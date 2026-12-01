@@ -1135,6 +1135,44 @@ namespace {
 			settle();
 		}
 
+		/// A chat expanded over the code and restored again, in the
+		/// narrowest window and a wide one. Expanded, the code is covered,
+		/// \p aCovering (the drawer, or the item's column) starts where the
+		/// drawers on the left end and they keep their widths, and the chat
+		/// is judged as every state is; Restore puts the window's splitter
+		/// back as it was, and the chat is judged again.
+		void sweep_expanded(const std::string& aState, qt::chat_header_view& aHeader, QWidget& aSurface, QWidget& aCovering)
+		{
+			States.push_back(aState);
+			auto* const splitter = Window->central_splitter();
+			auto* const files    = Window->files_drawer();
+			const auto  size     = Window->size();
+			const auto  edge     = [this](const QWidget& aWidget) { return aWidget.mapTo(Window, QPoint{ 0, 0 }).x(); };
+			for (const auto wide : { false, true }) {
+				Window->resize(wide ? 1680 : std::max(Window->minimumWidth(), Window->minimumSizeHint().width()), size.height());
+				settle();
+				const auto label  = aState + (wide ? "-wide" : "-narrow");
+				const auto before = splitter->sizes();
+				judge_surface(aSurface, label + "-restored", aSurface.width(), true);
+				expect(aHeader.expand_tool()->isVisible() && aHeader.header().Expansion == core::chat_expansion_offer::expand, label + ": the chat's header offers Expand");
+				aHeader.expand_tool()->click();
+				settle();
+				expect(Window->chat_expansion().Expanded.has_value() && aHeader.header().Expansion == core::chat_expansion_offer::restore, label + ": Expand expands the chat");
+				expect(!splitter->widget(2)->isVisible() || !Window->document_column()->isVisible(), label + ": the expanded chat covers the code");
+				expect(splitter->sizes().at(0) == before.at(0) && splitter->sizes().at(1) == before.at(1), label + ": the drawers on the left keep their widths");
+				const auto gap = edge(aCovering) - (edge(*files) + files->width());
+				if (gap < 0 || gap > splitter->handleWidth()) {
+					Faults.push_back(label + ": the expanded chat starts " + std::to_string(gap) + " px from where the drawers on the left end");
+				}
+				judge_surface(aSurface, label + "-expanded", aSurface.width(), true);
+				aHeader.expand_tool()->click();
+				settle();
+				expect(!Window->chat_expansion().Expanded.has_value() && splitter->sizes() == before && splitter->widget(2)->isVisible() && Window->document_column()->isVisible(), label + ": Restore puts the window back as it was");
+			}
+			Window->resize(size);
+			settle();
+		}
+
 		/// A state of the Tour tab's chat column: the drawer as narrow as it
 		/// goes with the column as the tab splits it, then the column at
 		/// each width it can have.
@@ -1429,6 +1467,8 @@ auto main(int argc, char** argv) -> int
 		ask(QStringLiteral("What does this change do?"));
 		wait([&] { return quiet() && tab->turn_count() >= 1U; }, "the first question is answered");
 		run.sweep_drawer("agent-answered");
+		// Expand: the Agent tab over the code, up to the Files drawer.
+		run.sweep_expanded("agent-answered-expanded", *tab->header(), *run.drawer(), *run.drawer());
 		// The text zoom from the Agent tab's question field: the answer, its
 		// card and the field at one and a half and at twice the size, then
 		// Comments at twice; Actual Size from the field again.
@@ -1520,6 +1560,10 @@ auto main(int argc, char** argv) -> int
 			wait([&] { return item->answers().size() > before && !item->running(); }, "the finding's chat is answered in the drawer");
 			leave_no_keyboard_behind();
 			run.sweep_drawer("report-chat-answered");
+			// Expand: the report's chat in the drawer widens the drawer over
+			// the report, up to the Files drawer, as the Agent tab does.
+			run.sweep_expanded("report-chat-answered-expanded", *item->header(), *run.drawer(), *run.drawer());
+			expect(reportView->width() == wide, "restored, the report has its width again: " + std::to_string(reportView->width()) + " of " + std::to_string(wide));
 
 			item->close_button()->click();
 			wait([&] { return !item->isVisible() && chats->page() == core::report_chats_page::list && chats->rows().size() == 1U; }, "closed, the chat is the one row of the report's chats");
@@ -1588,6 +1632,8 @@ auto main(int argc, char** argv) -> int
 				 "the item's chat keeps its round as its session's turn, in History");
 			leave_no_keyboard_behind();
 			run.sweep_item_chat("item-chat-answered");
+			// Expand: the item's chat over the report, up to the Files drawer.
+			run.sweep_expanded("item-chat-answered-expanded", *item->header(), *item, *item);
 			run.zoom_text(item->composer(), 200U);
 			leave_no_keyboard_behind();
 			run.sweep_item_chat("item-chat-answered-text-200");
@@ -1681,6 +1727,8 @@ auto main(int argc, char** argv) -> int
 		sends(QStringLiteral("Why does the renderer clear before it presents?"));
 		wait([&] { return asked(stop) == 1 && !tour_running(*panel); }, "the stop's question is answered");
 		run.sweep_chat("tour-stop-chat-answered");
+		// Expand: the drawer over the code with the route beside the chat.
+		run.sweep_expanded("tour-stop-chat-answered-expanded", *chat->header(), *chat, *run.drawer());
 		run.zoom_text(chat->composer(), 200U);
 		leave_no_keyboard_behind();
 		run.sweep_chat("tour-stop-chat-answered-text-200");
@@ -2007,6 +2055,7 @@ auto main(int argc, char** argv) -> int
 		const auto reached = std::vector<std::string>{ "comments",
 													   "agent-ready",
 													   "agent-answered",
+													   "agent-answered-expanded",
 													   "agent-answered-text-150",
 													   "agent-answered-text-200",
 													   "comments-text-200",
@@ -2017,10 +2066,12 @@ auto main(int argc, char** argv) -> int
 													   "report-text-200",
 													   "report-chats-empty-text-200",
 													   "report-chat-answered",
+													   "report-chat-answered-expanded",
 													   "report-chats-list",
 													   "agent-finding-cards-open",
 													   "agent-finding-card-dismissed",
 													   "item-chat-answered",
+													   "item-chat-answered-expanded",
 													   "item-chat-answered-text-200",
 													   "agent-queue",
 													   "agent-stopped",
@@ -2037,6 +2088,7 @@ auto main(int argc, char** argv) -> int
 													   "tour-stop-remove-asked",
 													   "tour-stop-chat-new",
 													   "tour-stop-chat-answered",
+													   "tour-stop-chat-answered-expanded",
 													   "tour-stop-chat-answered-text-200",
 													   "tour-stop-chat-queue",
 													   "tour-stop-chat-suggestion",

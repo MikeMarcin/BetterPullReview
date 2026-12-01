@@ -2449,6 +2449,24 @@ if(BPR_BUILD_AGENT_INTEGRATIONS)
                 TIMEOUT 60
         )
     endforeach()
+    # Expand and Restore of a chat with an agent: over the code, up to the
+    # drawers on the left, and back exactly.
+    bpr_add_executable(test_chat_expansion chat_expansion_tests.cpp)
+    target_link_libraries(test_chat_expansion PRIVATE BetterPullReview::AdapterQt BetterPullReview::Application)
+    bpr_enable_hardening(test_chat_expansion)
+    bpr_enable_warnings(test_chat_expansion)
+    foreach(bpr_chat_expansion_scale IN ITEMS 100 200)
+        math(EXPR bpr_chat_expansion_whole "${bpr_chat_expansion_scale} / 100")
+        math(EXPR bpr_chat_expansion_fraction "${bpr_chat_expansion_scale} % 100")
+        bpr_add_network_isolated_test(NAME qt_chat_expansion_scale_${bpr_chat_expansion_scale} COMMAND test_chat_expansion)
+        set_tests_properties(
+            qt_chat_expansion_scale_${bpr_chat_expansion_scale}
+            PROPERTIES
+                ENVIRONMENT "${bpr_qt_github_common_environment};QT_SCALE_FACTOR=${bpr_chat_expansion_whole}.${bpr_chat_expansion_fraction}"
+                PASS_REGULAR_EXPRESSION "chat-expansion-tests:pass"
+                TIMEOUT 120
+        )
+    endforeach()
     # RFC-BPR-0125 milestone 2 ([[BPR-2145]]). The Agent tab's chips are the core's offers.
     bpr_add_executable(test_prompt_macro_chips prompt_macro_chips_tests.cpp)
     # [[BPR-2205]]. An owner-private scratch root (tests/support/scratch_directory.hpp).

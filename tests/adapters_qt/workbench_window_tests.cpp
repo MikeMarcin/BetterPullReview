@@ -5574,12 +5574,14 @@ namespace {
 
 		auto* const surface = window.comparison_surface();
 		// [[BPR-0647]]. The surface sits on the comparison page of the
-		// centre's stack, beneath the epoch line, inside the central surface.
+		// centre's stack, beneath the epoch line, inside the central surface,
+		// in the document column an expanded item chat covers.
 		expect(surface != nullptr
 				   && window.findChild<QWidget*>(
 								QStringLiteral("workbenchCentralSurface"))
 						  ->isAncestorOf(surface)
-				   && surface->parentWidget()
+				   && surface->parentWidget() == window.document_column()
+				   && surface->parentWidget()->parentWidget()
 					   == window.findChild<QWidget*>(
 						   QStringLiteral("workbenchComparisonPage")),
 			   "the composed comparison surface is the workbench centre");

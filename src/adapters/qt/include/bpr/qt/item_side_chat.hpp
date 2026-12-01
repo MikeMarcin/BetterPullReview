@@ -196,6 +196,10 @@ namespace bpr::qt {
 		/// \brief RFC-BPR-0130. The one header row every chat wears: here the
 		/// kind of item and its place, Show, Copy conversation and close.
 		[[nodiscard]] auto header() const noexcept -> chat_header_view* { return Header; }
+		/// \brief Expand or Restore in the header row, as the window decided
+		/// for the column this chat stands in.
+		void               set_expansion(core::chat_expansion_offer aOffer);
+		[[nodiscard]] auto expansion() const noexcept -> core::chat_expansion_offer { return Expansion; }
 		/// \brief The item as the chat quotes it at its top.
 		[[nodiscard]] auto item_text() const -> QString;
 		/// \brief The item's chip in the composer.
@@ -242,6 +246,7 @@ namespace bpr::qt {
 		QElapsedTimer                            Clock;
 		std::vector<std::optional<std::int64_t>> Seconds;
 		chat_header_view*                        Header      = nullptr;
+		core::chat_expansion_offer               Expansion   = core::chat_expansion_offer::none;
 		chat_history_menu*                       HistoryMenu = nullptr;
 		QToolButton*                             HistoryTool = nullptr;
 		/// The open session's notice line (carried over, cannot continue) and

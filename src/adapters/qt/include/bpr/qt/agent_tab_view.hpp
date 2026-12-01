@@ -888,6 +888,10 @@ namespace bpr::qt {
 		/// \brief RFC-BPR-0130. The one header row every chat wears: here the
 		/// pull request's title (or the open session's own name) and History.
 		[[nodiscard]] auto header() const noexcept -> chat_header_view* { return Header; }
+		/// \brief Expand or Restore in the header row, as the window decided
+		/// for the column this chat stands in.
+		void               set_expansion(core::chat_expansion_offer aOffer);
+		[[nodiscard]] auto expansion() const noexcept -> core::chat_expansion_offer { return Expansion; }
 		/// \brief The whole conversation as text, as History's Copy
 		/// conversation puts it on the clipboard.
 		[[nodiscard]] auto chat_text() const -> QString;
@@ -911,7 +915,8 @@ namespace bpr::qt {
 		/// The revision the open session reads, seven characters; empty
 		/// while it is not known.
 		[[nodiscard]] auto                           read_revision() const -> QString;
-		chat_header_view*                            Header = nullptr;
+		chat_header_view*                            Header    = nullptr;
+		core::chat_expansion_offer                   Expansion = core::chat_expansion_offer::none;
 		application::native_agent_history_projection NativeHistoryView;
 		QLabel*                                      SessionNotice     = nullptr;
 		chat_notice_view*                            SessionLine       = nullptr;

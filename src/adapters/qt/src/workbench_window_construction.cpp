@@ -115,6 +115,7 @@ namespace bpr::qt {
 		build_primary_toolbar();
 		build_central_surface();
 		build_github_header();
+		wire_chat_expansion();
 
 		StatusLabel = new QLabel{ this };
 		StatusLabel->setObjectName(QStringLiteral("workbenchStatus"));

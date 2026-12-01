@@ -480,6 +480,7 @@ namespace bpr::qt {
 										   .History = QStringLiteral("agentHistory"),
 										   .Copy    = QStringLiteral("agentCopyConversation"),
 										   .Close   = QStringLiteral("agentCloseChat"),
+										   .Expand  = QStringLiteral("agentExpandChat"),
 									   },
 									   this };
 		Header->row()->setContentsMargins(10, 8, 8, 8);
@@ -527,8 +528,17 @@ namespace bpr::qt {
 		// continuation' altogether"); what a session has to say of itself is
 		// a notice on the question field.
 
-		Pages = new QStackedWidget{ this };
-		column->addWidget(Pages, 1);
+		// Everything under the header row: an expanded tab holds it to a
+		// readable measure while the row keeps the drawer's width.
+		auto* const body       = new QWidget{ this };
+		auto* const bodyColumn = new QVBoxLayout{ body };
+		body->setObjectName(QStringLiteral("agentChatBody"));
+		bodyColumn->setContentsMargins(0, 0, 0, 0);
+		bodyColumn->setSpacing(0);
+		Pages = new QStackedWidget{ body };
+		bodyColumn->addWidget(Pages, 1);
+		column->addWidget(body, 1);
+		Header->set_measured_body(body);
 
 		// Not set up: one sentence and one action.
 		auto* const setup = new QAction{ tr("Set up an agent"), this };
@@ -3688,7 +3698,16 @@ namespace bpr::qt {
 			.SessionName  = open ? entry->Name : std::string{ },
 			.RevisionRead = open && entry->Binding.HeadOid != decltype(entry->Binding.HeadOid){ } ? std::string{ core::canonical_hex(entry->Binding.HeadOid).view() } : std::string{ },
 			.Cost         = std::nullopt,
+			.Expansion    = Expansion,
 		}));
+	}
+
+	void agent_tab_view::set_expansion(const core::chat_expansion_offer aOffer)
+	{
+		if (Expansion != aOffer) {
+			Expansion = aOffer;
+			show_session_title();
+		}
 	}
 
 	auto agent_tab_view::read_revision() const -> QString
