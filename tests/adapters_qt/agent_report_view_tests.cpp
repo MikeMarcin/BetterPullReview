@@ -445,7 +445,7 @@ namespace {
 			for (auto pass = 0; pass < 4; ++pass) {
 				QApplication::processEvents();
 			}
-			const auto name = std::to_string(findings) + " findings, " + std::to_string(markdown.size()) + " characters";
+			const auto  name = std::to_string(findings) + " findings, " + std::to_string(markdown.size()) + " characters";
 			auto* const body = view.body();
 			expect(body != nullptr && body->rendered_available() && !body->source_visible() && body->fallback_reason().isEmpty(), "the report renders: " + name);
 			expect(view.dressed_shown(), "and is drawn as a page: " + name);

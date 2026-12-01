@@ -121,11 +121,11 @@ namespace {
 		expect(markdown_render_refusal_of(std::string(65U, ' ') + "deep") == nesting_or_formatting, "deep leading whitespace");
 		expect(markdown_render_refusal_of(std::string(9U, '>') + "quote") == nesting_or_formatting, "deep quotes");
 		expect(markdown_render_refusal_of(std::string(33U, '|')) == table, "a wide table row");
-		auto inline_run = std::string{ };
+		auto inlineRun = std::string{ };
 		for (auto index = 0; index < 3; ++index) {
-			inline_run += std::string(3'000U, '*') + "\n\n";
+			inlineRun += std::string(3'000U, '*') + "\n\n";
 		}
-		expect(markdown_render_refusal_of(inline_run) == nesting_or_formatting, "a long run of formatting characters");
+		expect(markdown_render_refusal_of(inlineRun) == nesting_or_formatting, "a long run of formatting characters");
 		expect(markdown_render_refusal_of(std::string(65'537U, 'x')) == source_bytes, "the byte bound");
 		expect(markdown_render_refusal_of(std::string(4'097U, 'x')) == lines, "the line-length bound");
 		auto tall = std::string{ "```\n" };
