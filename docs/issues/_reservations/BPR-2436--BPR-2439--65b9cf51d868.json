@@ -1,0 +1,13 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2436",
+    "BPR-2437",
+    "BPR-2438",
+    "BPR-2439"
+  ],
+  "reserve_for": "agent-web-search-v1",
+  "purpose": "",
+  "created": "2026-12-01T02:22:49.879532+00:00",
+  "base": "0c53b2089343ea62949c39b0f5e173dcc34c2363"
+}
