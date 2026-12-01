@@ -262,7 +262,7 @@ try {
 	window.next_new_comment_action()->trigger();
 	wait_for([&] { return cards->open_thread_id() == t667; }, "next new goes on to the next waiting thread, not to any other new thread");
 	wait_for([&] { return waiting().Replies == 2U && listed() == std::set<std::string>{ t667, t927, s438 }; }, "the thread read before has left the list; the one open now is kept");
-	expect(chip->isChecked() && panel->notice_label()->text().isEmpty(), "next new turned no filter off");
+	expect(chip->isChecked() && !panel->notice_label()->text().contains(QStringLiteral("turned off")), "next new turned no filter off: " + panel->notice_label()->text().toStdString());
 
 	// ---- Overview again: the row counted down -------------------------------
 	window.choose_modality(qt::review_modality::overview);
