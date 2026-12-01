@@ -1957,9 +1957,7 @@ auto main(int argc, char** argv) -> int
 			wait([&] { return editor.stop_view().Mode == core::tour_stop_view_mode::edit && editor.stop_title()->isVisible(); }, "the new stop's fields open to write in");
 			{
 				const auto* const focus = QApplication::focusWidget();
-				expect(editor.stop_title()->hasFocus(), ("the new stop's title field holds the keyboard; it is in " + (focus != nullptr ? std::string{ focus->metaObject()->className() } + " " + focus->objectName().toStdString() : std::string{ "nothing" })
-														 + (window.isActiveWindow() ? "" : " (the window is not active)"))
-															.c_str());
+				expect(editor.stop_title()->hasFocus(), ("the new stop's title field holds the keyboard; it is in " + (focus != nullptr ? std::string{ focus->metaObject()->className() } + " " + focus->objectName().toStdString() : std::string{ "nothing" }) + (window.isActiveWindow() ? "" : " (the window is not active)")).c_str());
 			}
 			const auto& tabs = window.document_tabs()->tabs();
 			expect(window.current_modality() == qt::review_modality::author && std::ranges::any_of(tabs, [](const qt::document_tab_presentation& aTab) { return !aTab.Tour && !aTab.Active && aTab.Path == QStringLiteral("review.cpp"); })

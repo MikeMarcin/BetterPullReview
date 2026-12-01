@@ -453,8 +453,8 @@ namespace bpr::qt {
 		QWidget*              MoreButton    = nullptr;
 		std::function<void()> PublicationDispatch;
 		std::function<void()> EditTourDispatch;
-		QPushButton*          EditTour       = nullptr;
-		bool                  WritingOffered = true;
+		QPushButton*          EditTour          = nullptr;
+		bool                  WritingOffered    = true;
 		bool                  KeyboardAtNewStop = false;
 		void                  settle_new_stop_keyboard();
 		/// The stop whose fields were open when the tab was left for the code.
