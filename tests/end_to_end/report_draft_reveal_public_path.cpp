@@ -41,6 +41,19 @@
 /// At that width, and at each narrower window, no row is wider than the page
 /// and every row's sentence breaks only between words.
 ///
+/// The owner: "Goto draft from a review comment does not always scroll the
+/// comments drawer to that draft comment". Go to draft from every place it
+/// can be pressed in, on drafts near the top and far down the inline-drawer
+/// fixture's long file and on a range: the draft's file shown or another,
+/// the Comments drawer open or closed, the tray on Comments or the Agent
+/// tab, the draft closed or open and scrolled away, the code scrolled away,
+/// Only new or Hide resolved on, from Discuss, from the report, pressed
+/// twice while the first still settles, straight after Comment on another
+/// line or Draft comment on another finding, and in a smaller window. Each
+/// time the draft is open in its composer, whole in the drawer's view. It
+/// was not after Comment or Draft comment: the composer opened and closed at
+/// once, the window still judging it against the line it was last opened on.
+///
 ///     report_draft_reveal_public_path
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/window_system_keys.hpp"
@@ -67,15 +80,18 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QStatusBar>
 #include <QTabBar>
 #include <QTemporaryDir>
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextEdit>
 #include <QToolButton>
+#include <QWheelEvent>
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
@@ -171,7 +187,350 @@ namespace {
 		if (open == nullptr) {
 			return "no card open";
 		}
-		return "card top " + std::to_string(open->geometry().top()) + ", foot " + std::to_string(open->geometry().bottom() + 1) + " of a " + std::to_string(aCards.viewport()->height()) + " px drawer, the notes' own scroll " + std::to_string(aCards.overflow());
+		auto line = std::string{ };
+		for (const auto& card : aCards.cards()) {
+			if (card.Id == aCards.open_identity()) {
+				line = card.Placed ? ", its line at " + std::to_string(card.TargetY) : ", its line not placed";
+			}
+		}
+		return "card top " + std::to_string(open->geometry().top()) + ", foot " + std::to_string(open->geometry().bottom() + 1) + " of a " + std::to_string(aCards.viewport()->height()) + " px drawer" + line + ", the notes' own scroll " + std::to_string(aCards.overflow());
+	}
+
+	/// The tray's current tab starts with `aWords`.
+	[[nodiscard]] auto tray_on(qt::workbench_window& aWindow, const QString& aWords) -> bool
+	{
+		return aWindow.tray_tabs()->tabText(aWindow.tray_tabs()->currentIndex()).startsWith(aWords);
+	}
+
+	/// The reader's own scroll: `aSteps` wheel turns over the drawer, each
+	/// `aPixels` down (negative up), as a trackpad sends them.
+	void wheel_drawer(qt::conversation_cards_view& aCards, const int aPixels, const int aSteps)
+	{
+		const auto centre = QPointF{ aCards.viewport()->rect().center() };
+		for (auto step = 0; step < aSteps; ++step) {
+			auto wheel = QWheelEvent{ centre, aCards.viewport()->mapToGlobal(centre), QPoint{ 0, -aPixels }, QPoint{ 0, -aPixels * 2 }, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false };
+			QApplication::sendEvent(aCards.viewport(), &wheel);
+			QApplication::processEvents();
+		}
+	}
+
+	/// A draft written on `aPath` at head line `aLine` (one-based) through
+	/// the window's Comment, with `aBody`, then left a closed note.
+	[[nodiscard]] auto write_draft(qt::workbench_window& aWindow, const QString& aPath, const std::uint32_t aLine, const QString& aBody) -> core::review_draft_id
+	{
+		auto* const cards = aWindow.conversation_panel()->cards();
+		if (cards->writing_draft()) {
+			cards->open_card()->findChild<QAbstractButton*>(QStringLiteral("threadClose"))->click();
+		}
+		wait([&] { return aWindow.go_to_file_line(aPath, aLine, false) && aWindow.active_document_path() == aPath && !aWindow.report_shown(); }, "line " + std::to_string(aLine) + " of " + aPath.toStdString() + " is gone to");
+		wait([&] {
+			const auto selection = aWindow.comparison_surface()->selection();
+			return aWindow.comparison_surface()->current_result() != nullptr && selection.has_value() && selection->PreferredLine.Line == aLine - 1U && aWindow.comment_action()->isEnabled();
+		},
+			 "Comment is offered on line " + std::to_string(aLine) + " of " + aPath.toStdString());
+		aWindow.comment_action()->trigger();
+		auto* const editor = aWindow.review_editor();
+		wait([&] { return cards->writing_draft() && !editor->body_editor()->isReadOnly(); }, "the drawer opens a new comment on line " + std::to_string(aLine));
+		editor->body_editor()->setPlainText(aBody);
+		wait([&] { return editor->shown_draft() && editor->shown_draft()->Body == aBody.toStdString() && std::ranges::any_of(aWindow.draft_roster().Entries, [&](const core::draft_roster_entry& aEntry) { return aEntry.Id == editor->shown_draft()->Id; }); },
+			 "the comment on line " + std::to_string(aLine) + " is kept and listed");
+		const auto id = editor->shown_draft()->Id;
+		cards->open_card()->findChild<QAbstractButton*>(QStringLiteral("threadClose"))->click();
+		wait([&] { return !cards->writing_draft(); }, "the draft on line " + std::to_string(aLine) + " is left a closed note");
+		return id;
+	}
+
+	/// Go to draft from every place the matrix names; each case must end
+	/// with the whole draft open in the drawer's view.
+	void go_to_draft_everywhere(qt::workbench_window& aWindow, qt::agent_report_view& aReport, QPushButton& aReportRow, const core::review_draft_id aFirst)
+	{
+		auto* const cards     = aWindow.conversation_panel()->cards();
+		const auto  longPath  = QStringLiteral("src/ui/conversation_cards_view.cpp");
+		const auto  otherPath = QStringLiteral("src/ui/widgets/button.cpp");
+		// A tall draft: its card is taller than a line's room.
+		const auto body   = QStringLiteral("question: Does this reset hold when the request is cancelled?\n\nIt is read twice below,\nonce before the lock\nand once after it.\n\nA test with a cancelled request would say.");
+		const auto far    = write_draft(aWindow, longPath, 1'140U, body);
+		const auto near   = write_draft(aWindow, longPath, 610U, body);
+		const auto lineOf = [&aWindow](const core::review_draft_id aDraft) {
+			const auto found = std::ranges::find(aWindow.draft_roster().Entries, aDraft, &core::draft_roster_entry::Id);
+			return found != aWindow.draft_roster().Entries.end() ? found->Line + 1U : 0U;
+		};
+		auto       failures = std::string{ };
+		const auto close    = [&] {
+			if (cards->open_card() != nullptr && cards->writing_draft()) {
+				cards->open_card()->findChild<QAbstractButton*>(QStringLiteral("threadClose"))->click();
+				QApplication::processEvents();
+			}
+		};
+		const auto show = [&](const QString& aPath, const std::uint32_t aLine) {
+			close();
+			wait([&] { return aWindow.go_to_file_line(aPath, aLine, false) && aWindow.active_document_path() == aPath && !aWindow.report_shown(); }, aPath.toStdString() + " is shown");
+			wait([&] { return aWindow.comparison_surface()->current_result() != nullptr && !aWindow.comparison_surface()->geometry_pending(); }, aPath.toStdString() + "'s comparison is in");
+			settle(600);
+			close();
+		};
+		const auto comments = [&] {
+			if (aWindow.conversations_drawer()->state() != core::workbench_drawer_state::expanded) {
+				aWindow.conversations_drawer_toggle_action()->trigger();
+			}
+			if (!tray_on(aWindow, QStringLiteral("Comments"))) {
+				for (auto index = 0; index < aWindow.tray_tabs()->count(); ++index) {
+					if (aWindow.tray_tabs()->tabText(index).startsWith(QStringLiteral("Comments"))) {
+						aWindow.tray_tabs()->setCurrentIndex(index);
+					}
+				}
+			}
+			settle(300);
+		};
+		const auto judge = [&](const std::string& aCase, const core::review_draft_id aDraft, const QString& aPath) {
+			static_cast<void>(e2e::wait_until_plain([&] { return cards->writing_draft() && aWindow.active_document_path() == aPath && !aWindow.report_shown(); }, std::chrono::seconds{ 10 }));
+			settle(2'500);
+			const auto* const open  = cards->open_card();
+			const auto        shown = aWindow.review_editor()->shown_draft();
+			const auto        whole = open != nullptr && cards->isVisible() && open->isVisible() && open->geometry().top() >= 0 && open->geometry().bottom() < cards->viewport()->height();
+			const auto        right = cards->writing_draft() && shown.has_value() && shown->Id == aDraft && aWindow.active_document_path() == aPath && tray_on(aWindow, QStringLiteral("Comments"));
+			std::cout << "report-draft-reveal: go to draft, " << aCase << " (line " << lineOf(aDraft) << "): " << (right ? "the draft is open, " : "the draft is not open, ") << (cards->isVisible() ? "" : "the drawer is hidden, ") << said(*cards) << (whole && right ? "" : "  <-- not whole in view; the status says: " + aWindow.statusBar()->currentMessage().toStdString()) << '\n';
+			render(aWindow, QStringLiteral("go-to-draft-%1").arg(QString::fromStdString(aCase).replace(QLatin1Char{ ' ' }, QLatin1Char{ '-' }).replace(QLatin1Char{ ',' }, QString{ })));
+			if (!whole || !right) {
+				const auto selection = aWindow.comparison_surface()->selection();
+				std::cout << "report-draft-reveal:   selected line " << (selection ? std::to_string(selection->PreferredLine.Line + 1U) : std::string{ "none" }) << ", the editor shows "
+						  << (shown ? "draft " + std::to_string(shown->Id.value()) + " on line " + std::to_string(shown->Anchor.Line + 1U) + " \"" + shown->Body.substr(0, 20) + "\"" : std::string{ "nothing" }) << ", wanted draft " << aDraft.value() << '\n';
+				failures += "\n  " + aCase + ": " + (right ? "" : "not the draft open in Comments; ") + said(*cards);
+			}
+		};
+		const auto go = [&](const core::review_draft_id aDraft) { expect(aWindow.open_roster_draft(aDraft), "Go to draft names a listed draft"); };
+
+		// Its own file, the code at the file's top, the draft far down.
+		show(longPath, 1U);
+		comments();
+		go(far);
+		judge("its own file, far down", far, longPath);
+		// Its own file, the draft near the code's place.
+		show(longPath, 600U);
+		comments();
+		go(near);
+		judge("its own file, near", near, longPath);
+		// Another file shown.
+		show(otherPath, 1U);
+		comments();
+		go(far);
+		judge("from another file, far down", far, longPath);
+		show(otherPath, 1U);
+		comments();
+		go(near);
+		judge("from another file, near", near, longPath);
+		// The Comments drawer closed.
+		show(longPath, 1U);
+		comments();
+		aWindow.conversations_drawer_toggle_action()->trigger();
+		wait([&] { return aWindow.conversations_drawer()->state() != core::workbench_drawer_state::expanded; }, "the Comments drawer closes");
+		settle(300);
+		go(far);
+		judge("the drawer closed, its own file", far, longPath);
+		show(otherPath, 1U);
+		comments();
+		aWindow.conversations_drawer_toggle_action()->trigger();
+		settle(300);
+		go(far);
+		judge("the drawer closed, from another file", far, longPath);
+		// The tray on the Agent tab.
+		show(longPath, 1U);
+		aWindow.open_agent_question();
+		wait([&] { return tray_on(aWindow, QStringLiteral("Agent")); }, "the tray shows the Agent tab");
+		go(far);
+		judge("the tray on Agent, its own file", far, longPath);
+		show(otherPath, 1U);
+		aWindow.open_agent_question();
+		go(far);
+		judge("the tray on Agent, from another file", far, longPath);
+		// The draft's own line selected, its note closed, and the code
+		// scrolled away by the reader.
+		show(longPath, 1'140U);
+		comments();
+		close();
+		aWindow.comparison_surface()->shared_scrollbar()->setValue(0);
+		settle(400);
+		go(far);
+		judge("its line selected, the code scrolled away", far, longPath);
+		// The draft open, and the code scrolled away under it.
+		show(longPath, 1U);
+		comments();
+		go(far);
+		static_cast<void>(e2e::wait_until_plain([&] { return cards->writing_draft(); }, std::chrono::seconds{ 10 }));
+		settle(2'000);
+		aWindow.comparison_surface()->shared_scrollbar()->setValue(0);
+		settle(400);
+		go(far);
+		judge("the draft open, the code scrolled away", far, longPath);
+		// A draft on a range of lines.
+		{
+			show(longPath, 1U);
+			comments();
+			wait([&] { return aWindow.go_to_file_line(longPath, 1'135U, false, 1'137U) && aWindow.active_document_path() == longPath; }, "lines 1135-1137 are gone to");
+			wait([&] { return aWindow.comparison_surface()->selection().has_value() && aWindow.comment_action()->isEnabled(); }, "Comment is offered on lines 1135-1137");
+			aWindow.comment_action()->trigger();
+			wait([&] { return cards->writing_draft() && !aWindow.review_editor()->body_editor()->isReadOnly(); }, "the drawer opens a comment on lines 1135-1137");
+			aWindow.review_editor()->body_editor()->setPlainText(body);
+			wait([&] { return aWindow.review_editor()->shown_draft() && aWindow.review_editor()->shown_draft()->Body == body.toStdString(); }, "the range's comment is kept");
+			const auto range = aWindow.review_editor()->shown_draft()->Id;
+			std::cout << "report-draft-reveal: the range's draft starts at " << (aWindow.review_editor()->shown_draft()->StartLine ? std::to_string(*aWindow.review_editor()->shown_draft()->StartLine + 1U) : std::string{ "its line" }) << '\n';
+			show(longPath, 1U);
+			comments();
+			go(range);
+			judge("a range, its own file", range, longPath);
+			show(otherPath, 1U);
+			comments();
+			go(range);
+			judge("a range, from another file", range, longPath);
+		}
+		// The draft open, and scrolled away by the reader.
+		show(longPath, 1U);
+		comments();
+		go(far);
+		static_cast<void>(e2e::wait_until_plain([&] { return cards->writing_draft(); }, std::chrono::seconds{ 10 }));
+		settle(2'000);
+		wheel_drawer(*cards, 120, 12);
+		settle(400);
+		std::cout << "report-draft-reveal: scrolled away, " << said(*cards) << '\n';
+		go(far);
+		judge("the draft open, scrolled away", far, longPath);
+		// Again at once while the first still settles: the same draft, then
+		// the other.
+		show(otherPath, 1U);
+		comments();
+		go(far);
+		settle(150);
+		go(far);
+		judge("pressed twice, the same draft", far, longPath);
+		show(otherPath, 1U);
+		comments();
+		go(near);
+		settle(150);
+		go(far);
+		judge("pressed twice, the second another draft", far, longPath);
+		show(longPath, 1U);
+		comments();
+		go(near);
+		QApplication::processEvents();
+		go(far);
+		judge("pressed twice at once, its own file", far, longPath);
+		// A filter on.
+		for (auto* const filter : { aWindow.conversation_panel()->filter_unread_button(), aWindow.conversation_panel()->filter_unresolved_button() }) {
+			show(longPath, 1U);
+			comments();
+			const auto name = filter->objectName().toStdString();
+			if (!filter->isVisible() || !filter->isEnabled()) {
+				std::cout << "report-draft-reveal: go to draft, " << name << " is not offered in Review's drawer\n";
+				continue;
+			}
+			if (!filter->isChecked()) {
+				filter->click();
+			}
+			settle(300);
+			go(far);
+			judge("with " + name + " on", far, longPath);
+			if (filter->isChecked()) {
+				filter->click();
+			}
+		}
+		// From Discuss, where the drawer lists the whole pull request.
+		show(otherPath, 1U);
+		aWindow.choose_modality(qt::review_modality::discuss);
+		settle(600);
+		go(far);
+		judge("from Discuss", far, longPath);
+		// With the report in front.
+		show(otherPath, 1U);
+		aWindow.open_agent_question();
+		aReportRow.click();
+		wait([&] { return aWindow.report_shown() && aReport.isVisible(); }, "the report is in front");
+		go(far);
+		judge("the report in front, the tray on Agent", far, longPath);
+		show(longPath, 1U);
+		comments();
+		go(far);
+		static_cast<void>(e2e::wait_until_plain([&] { return cards->writing_draft(); }, std::chrono::seconds{ 10 }));
+		settle(1'500);
+		aReportRow.click();
+		wait([&] { return aWindow.report_shown() && aReport.isVisible(); }, "the report is in front");
+		settle(300);
+		render(aWindow, QStringLiteral("comments-beside-report"));
+		{
+			// The draft open in the file behind: beside the report the drawer
+			// still holds none of that file's comments.
+			auto* const panel = aWindow.conversation_panel();
+			const auto  none  = tray_on(aWindow, QStringLiteral("Comments")) && panel->isVisible() && panel->beside_report() && panel->beside_report_label()->isVisible() && !cards->isVisible();
+			std::cout << "report-draft-reveal: the report in front of the long file with its draft open: the Comments drawer " << (none ? "holds no file's comments" : "holds the comments of the file behind the report") << '\n';
+			if (!none) {
+				failures += "\n  the report in front of the draft's file: the Comments drawer holds that file's comments";
+			}
+		}
+		go(far);
+		judge("the report in front, its file behind", far, longPath);
+		{
+			// Shown again, the drawer moves under the reader's scroll: down,
+			// then back up.
+			const auto top0 = cards->open_card() != nullptr ? cards->open_card()->geometry().top() : 0;
+			wheel_drawer(*cards, 120, 3);
+			settle(300);
+			const auto top1 = cards->open_card() != nullptr ? cards->open_card()->geometry().top() : 0;
+			wheel_drawer(*cards, -120, 3);
+			settle(300);
+			const auto top2 = cards->open_card() != nullptr ? cards->open_card()->geometry().top() : 0;
+			std::cout << "report-draft-reveal: the reader's scroll over the drawer moves the draft " << top0 << " -> " << top1 << " down, " << top1 << " -> " << top2 << " up\n";
+			if (cards->open_card() == nullptr || top1 > top0 - 100 || top2 < top1 + 100) {
+				failures += "\n  the reader's scroll over the drawer: " + std::to_string(top0) + " -> " + std::to_string(top1) + " -> " + std::to_string(top2);
+			}
+		}
+		// From the report: Draft comment on another finding, whose draft the
+		// drawer then writes, and at once Go to draft on the first finding,
+		// whose draft is on another line.
+		{
+			show(otherPath, 1U);
+			comments();
+			aReportRow.click();
+			wait([&] { return aWindow.report_shown() && aReport.isVisible(); }, "the report is in front");
+			const auto offered = std::ranges::find_if(aReport.findings(), [&aReport](const core::report_finding& aFinding) {
+				return aFinding.Keep == core::report_keep::draft_comment && aReport.keep_state(aFinding.Outline).Phase != qt::report_keep_phase::kept;
+			});
+			expect(offered != aReport.findings().end(), "the report still offers Draft comment on a finding");
+			const auto outline = offered->Outline;
+			click_link(aReport, QStringLiteral("Draft comment"), "Draft comment on another finding");
+			wait([&] { return aReport.keep_state(outline).Phase == qt::report_keep_phase::kept; }, "the other finding is drafted");
+			settle(1'000);
+			if (auto* const panel = aWindow.conversation_panel(); !(tray_on(aWindow, QStringLiteral("Comments")) && panel->beside_report() && !cards->isVisible())) {
+				failures += "\n  Draft comment on another finding: beside the report the Comments drawer holds the comments of the file behind it";
+			}
+			click_link(aReport, QStringLiteral("Go to draft"), "Go to draft on the first finding");
+			const auto renderer = QStringLiteral("src/engine/renderer.cpp");
+			judge("from the report, after Draft comment on another finding", aFirst, renderer);
+		}
+		// Straight after Comment on a line: a new draft being written, then
+		// Go to draft to another.
+		show(longPath, 1U);
+		comments();
+		wait([&] { return aWindow.go_to_file_line(longPath, 615U, false); }, "line 615 is gone to");
+		wait([&] { return aWindow.comment_action()->isEnabled(); }, "Comment is offered on line 615");
+		aWindow.comment_action()->trigger();
+		QApplication::processEvents();
+		go(far);
+		judge("straight after Comment on another line", far, longPath);
+		// A smaller window.
+		const auto size = aWindow.size();
+		aWindow.resize(1'100, 600);
+		settle(500);
+		show(otherPath, 1U);
+		comments();
+		go(far);
+		judge("a 1100x600 window, from another file", far, longPath);
+		show(longPath, 1U);
+		comments();
+		go(far);
+		judge("a 1100x600 window, its own file", far, longPath);
+		aWindow.resize(size);
+		settle(500);
+		close();
+		expect(failures.empty(), "Go to draft leaves the whole draft open in the drawer's view in every case; it did not in:" + failures);
 	}
 } // namespace
 
@@ -305,20 +664,28 @@ auto main(int argc, char** argv) -> int
 		},
 			 "Draft comment is answered");
 		expect(report->keep_state(issue.Outline).Phase == qt::report_keep_phase::kept, "the finding is drafted: " + report->keep_state(issue.Outline).Why.toStdString());
-		// The owner's screen: the report in front, and beside it the draft
-		// written in the Comments drawer, hanging at its line in the file
-		// behind the report.
-		auto* const cards = window.conversation_panel()->cards();
+		// The report in front. The owner: "Scrolling comments drawer for
+		// another file while on the review tab feels broken because it doesn't
+		// always move from your gesture with the draft open. [...] we need to
+		// not draw comments drawer for another file when on the review tab."
+		// The Comments drawer beside the report holds none of the file behind
+		// it: it says where a file's comments are. The draft is made and kept.
+		auto* const cards        = window.conversation_panel()->cards();
+		const auto  onNotes      = [&window] { return window.tray_tabs()->tabText(window.tray_tabs()->currentIndex()).startsWith(QStringLiteral("Comments")); };
+		const auto  besideReport = [&window, &cards, &onNotes](const std::string& aWhen) {
+			auto* const panel = window.conversation_panel();
+			const auto  shown = onNotes() && panel->isVisible() && panel->beside_report() && panel->beside_report_label()->isVisible() && !cards->isVisible();
+			std::cout << "report-draft-reveal: " << aWhen << ", the report in front: the Comments drawer " << (shown ? "holds no file's comments" : cards->isVisible() ? "holds the comments of the file behind the report"
+																																									   : "is not shown")
+					  << '\n';
+			expect(shown, aWhen + ": beside the report the Comments drawer holds no file's comments and says where they are");
+		};
 		settle(1'000);
 		render(window, QStringLiteral("report-draft-drafted"));
-		std::cout << "report-draft-reveal: drafted, " << said(*cards) << '\n';
-		expect(window.report_shown() && cards->isVisible() && cards->writing_draft() && cards->open_card() != nullptr && cards->draft_editor() != nullptr, "the draft is written in the Comments drawer beside the report: " + said(*cards));
-		const auto* const open   = cards->open_card();
-		const auto        height = cards->viewport()->height();
-		expect(open->geometry().top() >= 0 && open->geometry().bottom() < height, "the whole draft, its editor and its controls, is in the drawer's view: " + said(*cards));
-		expect(cards->draft_editor()->toPlainText().startsWith(QStringLiteral("issue: ")) && cards->draft_editor()->visibleRegion().boundingRect() == cards->draft_editor()->rect(), "its editor holds the finding's words, all of it in view");
-		const auto words   = cards->draft_editor()->toPlainText();
-		const auto onNotes = [&window] { return window.tray_tabs()->tabText(window.tray_tabs()->currentIndex()).startsWith(QStringLiteral("Comments")); };
+		expect(window.report_shown() && window.review_editor()->shown_draft().has_value() && window.review_editor()->shown_draft()->Body.starts_with("issue: "), "the draft is made behind the report with the finding's words");
+		besideReport("drafted");
+		const auto words = QString::fromStdString(window.review_editor()->shown_draft()->Body);
+		const auto first = window.review_editor()->shown_draft()->Id;
 		// The owner's two clicks. Go to draft stands where Draft comment was
 		// with nothing on the page selected, and one click on it goes: the
 		// file comes in front with the draft still open in Comments.
@@ -471,6 +838,15 @@ auto main(int argc, char** argv) -> int
 			// From its own file, behind the report.
 			comes("a local comment, from its own file", QStringLiteral("report-go-to-comment-own-file"));
 		}
+		// The owner: "Goto draft from a review comment does not always scroll
+		// the comments drawer to that draft comment". Go to draft, from every
+		// place it can be pressed in: the draft's file shown or another, the
+		// drawer open or closed, the tray on Comments or the Agent tab, the
+		// draft closed or open and scrolled away, near the top of a long file
+		// or far down it, a filter on, a second press while the first still
+		// settles, and a smaller window. Each time the whole draft ends in the
+		// drawer's view.
+		go_to_draft_everywhere(window, *report, *row, first);
 		const auto after = access::review_mutation_evidence(*application);
 		expect(after.Submissions == mutation.Submissions && after.StoredComments == mutation.StoredComments && after.NativePosts == mutation.NativePosts && after.FilePosts == mutation.FilePosts, "nothing is published");
 

@@ -880,3 +880,11 @@ Written 2026-11-24 from the owner's request to clean up the top controls of the 
 | [RFC-BPR-0131](RFC-BPR-0131-antigravity-cli-agent.md) | Antigravity CLI for Gemini-powered pull request review | In Progress | RFC-BPR-0011, RFC-BPR-0012, RFC-BPR-0023, RFC-BPR-0092, RFC-BPR-0096, RFC-BPR-0101, RFC-BPR-0103, RFC-BPR-0104, RFC-BPR-0107, RFC-BPR-0126 |
 
 Written 2026-11-29 from the owner's request to add Gemini models, retargeted the same day to Antigravity CLI after Gemini CLI stopped serving individual accounts. Adds an ACP driver (`agy acp`) for private review chats with MCP Off, a read-only workspace or Review context only, model and thinking-level choice from the account's options, native resume and cooperative Stop. No card is allocated yet; the implementer plans the milestones.
+
+## Per-agent web search setting
+
+| RFC | Title | Status | Depends on |
+|---|---|---|---|
+| [RFC-BPR-0132](RFC-BPR-0132-agent-web-search-setting.md) | Web search is a per-agent setting the reviewer chooses | In Progress | RFC-BPR-0104, RFC-BPR-0107, RFC-BPR-0131 |
+
+Imported 2026-11-30 from the owner's draft after RFC-BPR-0131 blocked Antigravity's built-in search. Gives each agent entry a **Web search** setting (`Off`, `Search only` where search is separable from page fetch, and `Use the agent's own configuration` where user settings apply), defaulting new agents and carried-over Antigravity entries to Off and carried-over Claude Code / Codex entries to own configuration. Milestone plan: [agent-web-search-v1](plans/agent-web-search-v1/MILESTONES.md); cards BPR-2436 to BPR-2439.

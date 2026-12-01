@@ -19,7 +19,8 @@
 /// returning-review-v1, signed in, with the Fixture agent, driven through the
 /// window's own gestures. It walks the right drawer through its states:
 ///
-/// - Comments, with the pull request's threads;
+/// - Comments, with the pull request's threads, and beside a review's report
+///   in front, where it holds no file's comments;
 /// - the Agent tab ready, answered, with a review's report, with a turn
 ///   running over a pending list, with the report of a run that stopped
 ///   before answering and with that run's log shown, and, after the pull
@@ -1354,6 +1355,28 @@ auto main(int argc, char** argv) -> int
 		ask(QStringLiteral("Review this pull request"));
 		wait([&] { return quiet() && tab->turn_count() >= 2U; }, "the review is answered");
 		run.sweep_drawer("agent-report");
+		// The report in front, and Comments beside it. The owner: "Scrolling
+		// comments drawer for another file while on the review tab feels
+		// broken [...] we need to not draw comments drawer for another file
+		// when on the review tab." The drawer holds none of the file behind
+		// the report and says where a file's comments are; with the file in
+		// front again they are back.
+		{
+			auto* const card = tab->turn_report_card(tab->turn_count() - 1U);
+			expect(card != nullptr && card->findChild<QPushButton*>(QStringLiteral("agentTurnReportOpen")) != nullptr, "the review is a report card with its Open report row");
+			card->findChild<QPushButton*>(QStringLiteral("agentTurnReportOpen"))->click();
+			wait([&] { return window->report_shown(); }, "the report opens in front");
+			window->tray_tabs()->setCurrentIndex(0);
+			settle();
+			auto* const conversations = window->conversation_panel();
+			expect(conversations->beside_report() && conversations->beside_report_label()->isVisible() && !conversations->cards()->isVisible(), "beside the report the Comments drawer holds no file's comments");
+			run.sweep_drawer("comments-beside-report");
+			wait([&] { return window->go_to_file_line(path, 12U, false) && window->active_document_path() == path && !window->report_shown(); }, "the renderer is in front again");
+			settle();
+			expect(!conversations->beside_report() && conversations->cards()->isVisible(), "with the file in front the Comments drawer holds its comments again");
+			window->open_agent_question();
+			settle();
+		}
 		// Finding cards no report holds. An answer that is not a review
 		// brings its findings as cards under it in the Agent tab itself, each
 		// with Draft, Dismiss and Ask follow-up in a row. Three buttons side
@@ -1812,6 +1835,7 @@ auto main(int argc, char** argv) -> int
 													   "agent-answered",
 													   "agent-answer-link-keyboard",
 													   "agent-report",
+													   "comments-beside-report",
 													   "agent-finding-cards-open",
 													   "agent-finding-card-dismissed",
 													   "item-chat-answered",

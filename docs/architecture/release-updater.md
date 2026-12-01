@@ -236,6 +236,13 @@ its enclosing bundle again. Fixed absolute executables are launched with argumen
 arrays, closed inherited descriptors and an empty environment, without a shell,
 privilege elevation, remote command or forced termination. The application reaps
 only helpers it launched; stopping that bounded monitor does not kill a child.
+The helper starts the replacement as a Dock launch would: `/usr/bin/open -n`
+on the installed bundle, run with an empty environment, so LaunchServices
+starts it under launchd with the login session's environment (`HOME`, `PATH`,
+`TMPDIR`) and only `--bpr-update-transaction` as arguments. A direct exec of
+the bundle executable inherited the helper's empty environment instead: with
+no `HOME` the relaunched application read no `gh` accounts, and with no `PATH`
+it found no Git.
 The release tool's existing nested-Mach-O signing and rpath normalization include
 this helper. A local ad-hoc build is compile/link evidence, never production trust.
 
@@ -261,8 +268,8 @@ to 64 live participant inodes. Journals are at most 64 KiB; the participant scan
 is bounded to 4,096 entries. No path supplied by release metadata is executable.
 The journal also binds the canonical owner-private application-state root and its
 inode. The new process must accept that exact root before opening stores; an
-absent, aliased or replaced root refuses startup instead of selecting default
-state from the helper's empty environment.
+absent, aliased or replaced root refuses startup instead of selecting a default
+state root from the launch environment.
 
 Every participating desktop freezes new window/profile work and its editors,
 captures all profiles' draft text, then requests the existing orderly shutdown.

@@ -59,6 +59,10 @@
 ///   inside the page and its sentence breaks only between words: a finding
 ///   offered, one drafted, and one whose draft differs from its update.
 ///
+/// - Beside the report the Comments drawer holds no file's comments: the
+///   drafts are read from the review's list of drafts, and changed, deleted
+///   and closed in the drawer reached through Go to draft.
+///
 ///     follow_up_public_path
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/diagnostic_files.hpp"
@@ -511,20 +515,32 @@ auto main(int argc, char** argv) -> int
 			}
 			throw std::runtime_error{ "a draft stands at the finding's line: " + listed };
 		}
-		const auto drafted = std::ranges::find_if(cards->cards(), isDraft);
-		cards->open_thread(drafted->Id);
-		wait([&] { return cards->field_text(drafted->Id).value_or(QString{ }).contains(QStringLiteral("clamp the height as well as the width")); },
-			 "the draft holds the updated comment: " + cards->field_text(drafted->Id).value_or(QStringLiteral("<not open>")).toStdString());
+		// Beside the report the Comments drawer holds no file's comments: what
+		// a draft says is read from the review's own list of drafts, and the
+		// drawer is reached through Go to draft, as a person reaches it.
+		const auto draftWords = [&window](const QString& aPath, const std::uint32_t aLine) {
+			for (const auto& entry : window.draft_roster().Entries) {
+				if (entry.Path == aPath.toStdString() && entry.Line + 1U == aLine) {
+					return QString::fromStdString(entry.Body);
+				}
+			}
+			return QStringLiteral("<no draft>");
+		};
+		const auto backToReport = [&] {
+			openRow->click();
+			wait([&] { return window.report_shown() && report->isVisible(); }, "the report is in front again");
+			expect(window.conversation_panel()->beside_report() && !cards->isVisible(), "beside the report the Comments drawer holds no file's comments");
+		};
+		wait([&] { return draftWords(tonemap, 5U).contains(QStringLiteral("clamp the height as well as the width")); }, "the draft holds the updated comment: " + draftWords(tonemap, 5U).toStdString());
 		expect(unpublished(), "nothing is published");
 
 		// [[BPR-2325]]. The draft deleted, the finding offers Draft comment
 		// again, and drafts the updated text again.
 		{
 			auto* remove = static_cast<QAbstractButton*>(nullptr);
+			expect(report->press(issue.Outline, qt::report_link::go), "Go to draft is pressed");
+			wait([&] { return !window.report_shown() && cards->isVisible() && cards->writing_draft(); }, "Go to draft opens the draft in Comments");
 			wait([&] {
-				if (!cards->writing_draft()) {
-					cards->open_thread(drafted->Id);
-				}
 				QApplication::processEvents();
 				remove = cards->open_card() != nullptr ? cards->open_card()->findChild<QAbstractButton*>(QStringLiteral("threadDeleteDraft")) : nullptr;
 				return remove != nullptr && remove->isEnabled() && remove->isVisibleTo(&window);
@@ -538,14 +554,13 @@ auto main(int argc, char** argv) -> int
 			yes->click();
 			wait([&] { return std::ranges::none_of(cards->cards(), isDraft); }, "the draft is deleted");
 			wait([&] { return report->keep_state(issue.Outline).Phase == qt::report_keep_phase::offered; }, "the report's finding no longer says Drafted");
+			backToReport();
 			const auto again = report->dressed_view()->toPlainText();
 			expect(again.contains(QStringLiteral("Draft comment")), "the report offers Draft comment again");
 			expect(report->press(issue.Outline, qt::report_link::keep), "Draft comment is pressed again");
 			wait([&] { return report->keep_state(issue.Outline).Phase == qt::report_keep_phase::kept; }, "the finding is drafted again: " + report->keep_state(issue.Outline).Why.toStdString());
 			wait([&] { return std::ranges::any_of(cards->cards(), isDraft); }, "a draft stands at the finding's line again");
-			const auto redrafted = std::ranges::find_if(cards->cards(), isDraft);
-			cards->open_thread(redrafted->Id);
-			wait([&] { return cards->field_text(redrafted->Id).value_or(QString{ }).contains(QStringLiteral("clamp the height as well as the width")); }, "with the finding's updated text");
+			wait([&] { return draftWords(tonemap, 5U).contains(QStringLiteral("clamp the height as well as the width")); }, "with the finding's updated text");
 			expect(unpublished(), "nothing is published");
 		}
 
@@ -570,16 +585,7 @@ auto main(int argc, char** argv) -> int
 			};
 			const auto codeShows    = [&](const QString& aLine) { return codeText().contains(aLine); };
 			const auto renderer     = QStringLiteral("src/engine/renderer.cpp");
-			const auto isFixDraft   = [&renderer](const qt::thread_card& aCard) { return aCard.Draft && (aCard.Path == renderer || aCard.Path.isEmpty()) && aCard.Line == 13U; };
-			const auto fixDraftText = [&]() -> QString {
-				const auto found = std::ranges::find_if(cards->cards(), isFixDraft);
-				if (found == cards->cards().end()) {
-					return QStringLiteral("<no draft>");
-				}
-				cards->open_thread(found->Id);
-				QApplication::processEvents();
-				return cards->field_text(found->Id).value_or(QStringLiteral("<not open>"));
-			};
+			const auto fixDraftText = [&]() -> QString { return draftWords(renderer, 13U); };
 			expect(codeShows(oldLine), "the finding's Suggested change shows its replacement lines: " + codeText().toStdString());
 			expect(report->press(fix.Outline, qt::report_link::keep), "Draft comment is pressed on the suggested change");
 			wait([&] { return report->keep_state(fix.Outline).Phase == qt::report_keep_phase::kept; }, "the suggested change is drafted: " + report->keep_state(fix.Outline).Why.toStdString());
@@ -615,10 +621,12 @@ auto main(int argc, char** argv) -> int
 
 			// Changed since: left as it is, and offered.
 			const auto edited = fixDraftText() + QStringLiteral("\n\nAlso worth a test.");
-			auto*      field  = cards->draft_editor();
-			expect(field != nullptr, "the draft is open in the drawer");
+			expect(report->press(fix.Outline, qt::report_link::go), "Go to draft, to change the draft");
+			wait([&] { return !window.report_shown() && cards->isVisible() && cards->draft_editor() != nullptr; }, "the draft is open in the drawer");
+			auto* field = cards->draft_editor();
 			field->setPlainText(edited);
 			wait([&] { return window.review_editor()->shown_draft() && window.review_editor()->shown_draft()->Body == edited.toStdString(); }, "the reviewer's change is the draft's");
+			backToReport();
 			expect(report->press(fix.Outline, qt::report_link::ask), "Ask follow-up on the finding again");
 			wait([&] { return followUp->isVisible(); }, "the side chat opens again");
 			propose(*followUp, QStringLiteral("Update suggested comment"));
@@ -647,11 +655,14 @@ auto main(int argc, char** argv) -> int
 			// Go to draft from the updated finding: the draft closed and the
 			// right tray on the Agent tab, as a reviewer who went on leaves
 			// them. Comments comes in front and the draft opens.
-			const auto  updatedDraft = fixDraftText();
-			auto* const close        = cards->open_card() != nullptr ? cards->open_card()->findChild<QAbstractButton*>(QStringLiteral("threadClose")) : nullptr;
-			expect(cards->writing_draft() && close != nullptr && close->isEnabled(), "the open draft offers Close");
+			const auto updatedDraft = fixDraftText();
+			expect(report->press(fix.Outline, qt::report_link::go), "Go to draft, to close the draft");
+			wait([&] { return !window.report_shown() && cards->isVisible() && cards->writing_draft(); }, "the draft is open in the drawer");
+			auto* const close = cards->open_card() != nullptr ? cards->open_card()->findChild<QAbstractButton*>(QStringLiteral("threadClose")) : nullptr;
+			expect(close != nullptr && close->isEnabled(), "the open draft offers Close");
 			close->click();
 			wait([&] { return !cards->writing_draft(); }, "the draft is left a closed note");
+			backToReport();
 			window.open_agent_question();
 			const auto trayShows = [&window] { return window.tray_tabs()->tabText(window.tray_tabs()->currentIndex()); };
 			wait([&] { return trayShows().startsWith(QStringLiteral("Agent")); }, "the right tray shows the Agent tab");

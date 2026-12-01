@@ -619,6 +619,7 @@ namespace bpr::qt {
 			present_finder_reading();
 			Finder->enter();
 		}
+		apply_comments_drawer_content();
 		if (ShowThreadsAction != nullptr) {
 			ShowThreadsAction->setEnabled(HasGithubPullRequest);
 		}

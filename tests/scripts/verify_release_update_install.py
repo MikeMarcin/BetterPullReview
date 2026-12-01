@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Qualify signed packages only inside an explicitly guarded disposable root."""
+"""Qualify signed packages only inside an explicitly guarded disposable root.
+
+The helper relaunches the replacement through LaunchServices (`open -n`), as a
+Dock launch would, so the replacement runs under launchd with the login
+session's environment and outside this script's sandbox; its application state
+stays in the guarded root because the journal binds the state root.
+"""
 
 import argparse
 import fcntl

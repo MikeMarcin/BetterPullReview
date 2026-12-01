@@ -3165,8 +3165,11 @@ namespace bpr::qt {
 		bool                                         ReportHeld  = false;
 		std::map<std::string, agent_report_document> Reports;
 		/// The file controls' enabled states while a report is shown (Q9).
-		std::vector<std::pair<QPointer<QWidget>, bool>>      ReportDisabled;
-		void                                                 apply_report_surface();
+		std::vector<std::pair<QPointer<QWidget>, bool>> ReportDisabled;
+		void                                            apply_report_surface();
+		/// The Comments drawer holds what the core decides for the modality
+		/// and the tab in front: no file's comments beside a report in Review.
+		void                                                 apply_comments_drawer_content();
 		void                                                 refresh_ask_controls();
 		void                                                 activate_document_path(const QString& aPath);
 		explain_file_card*                                   ExplainCard = nullptr;

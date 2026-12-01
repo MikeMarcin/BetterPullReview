@@ -519,7 +519,16 @@ namespace bpr::qt {
 		PendingNoteOpen.reset();
 		PendingLocalArrives    = false;
 		PendingLocalFromReport = false;
-		PendingCommentPick     = pending_comment_pick{
+		// The owner: "Goto draft from a review comment does not always scroll
+		// the comments drawer to that draft comment". A Comment made before
+		// (on a code line, or Draft comment on a report finding) left the
+		// drawer's composer claimed by its line, and a Comment still waiting
+		// for its line's draft would open there when it came. Either closed
+		// the draft gone to as soon as it opened, a note again at its line.
+		// The draft gone to is where the reviewer asked to be now.
+		PendingLineComment.reset();
+		WritingAnchor.reset();
+		PendingCommentPick = pending_comment_pick{
 			.File        = core::file_identity_of(aPath.toStdString()),
 			.Side        = aSide,
 			.Line        = aLine,

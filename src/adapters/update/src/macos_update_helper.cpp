@@ -9,7 +9,7 @@
 #include <unistd.h>
 
 #include <algorithm>
-#include <array>
+#include <cerrno>
 #include <chrono>
 #include <mutex>
 #include <thread>
@@ -18,17 +18,21 @@ namespace bpr::adapters::update {
 	namespace {
 		namespace fs = std::filesystem;
 		using reason = core::release_update_reason;
-		auto launch(const fs::path& aExecutable, std::vector<std::string> aArguments, pid_t* aChild = nullptr) -> bool
+		/// \brief Spawns `aProgram` with exactly `aEnvironment`, standard streams on `/dev/null`.
+		auto launch(const fs::path& aProgram, std::vector<std::string> aArguments, std::vector<std::string> aEnvironment, pid_t* aChild = nullptr) -> bool
 		{
-			auto               name = aExecutable.string();
+			auto               name = aProgram.string();
 			std::vector<char*> arguments{ name.data() };
 			for (auto& argument : aArguments) {
 				arguments.push_back(argument.data());
 			}
 			arguments.push_back(nullptr);
-			// No credential, loader override, profile command or release-supplied
-			// argument is inherited. The helper and new app use their installed rpaths.
-			std::array<char*, 1>       environment{ nullptr };
+			std::vector<char*> environment;
+			environment.reserve(aEnvironment.size() + 1U);
+			for (auto& entry : aEnvironment) {
+				environment.push_back(entry.data());
+			}
+			environment.push_back(nullptr);
 			posix_spawn_file_actions_t actions;
 			if (posix_spawn_file_actions_init(&actions) != 0) {
 				return false;
@@ -53,15 +57,33 @@ namespace bpr::adapters::update {
 			// No wait or PID lookup grants replacement authority; file leases do.
 			return result == 0;
 		}
+		/// \brief Runs `open` for the replaced bundle and reports whether LaunchServices started it.
+		/// \details `open` returns once the application is launched, without waiting for it
+		/// to finish starting; the journal and the startup receipt decide health.
+		auto relaunch(const fs::path& aBundle, std::string_view aTransaction) -> bool
+		{
+			auto  process = detail::relaunch_process_for(aBundle, aTransaction);
+			pid_t child   = 0;
+			if (!launch(process.Program, std::move(process.Arguments), std::move(process.Environment), &child)) {
+				return false;
+			}
+			int status = 0;
+			while (waitpid(child, &status, 0) < 0) {
+				if (errno != EINTR) {
+					return false;
+				}
+			}
+			return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+		}
 		struct native_effects final : detail::install_effects
 		{
 			auto validate(const fs::path& aBundle, const fs::path& aTrustSource, const core::release_update_candidate& aCandidate) -> bool override
 			{
 				return detail::validate_install_tree(aBundle, aTrustSource, aCandidate, { }) == reason::none;
 			}
-			auto launch(const fs::path& aExecutable, std::string_view aTransaction) -> bool override
+			auto launch(const fs::path& aBundle, std::string_view aTransaction) -> bool override
 			{
-				return update::launch(aExecutable, { "--bpr-update-transaction", std::string{ aTransaction } });
+				return relaunch(aBundle, aTransaction);
 			}
 		};
 		class native_installer final : public application::release_update_install_port
@@ -135,7 +157,9 @@ namespace bpr::adapters::update {
 					}
 				}
 				pid_t child = 0;
-				if (!launch(helper, { "--install", Installed.string(), id }, &child)) {
+				// No credential, loader override, profile command or release-supplied
+				// variable reaches the helper; it uses its installed rpaths.
+				if (!launch(helper, { "--install", Installed.string(), id }, { }, &child)) {
 					detail::install_transaction transaction{ Installed, effects };
 					if (transaction.resume(id)) {
 						static_cast<void>(transaction.abort_prepared());
@@ -154,6 +178,12 @@ namespace bpr::adapters::update {
 			std::shared_ptr<child_registry> Children = std::make_shared<child_registry>();
 			std::jthread                    Reaper;
 		};
+	}
+	auto detail::relaunch_process_for(const fs::path& aBundle, std::string_view aTransaction) -> relaunch_process
+	{
+		return { .Program     = "/usr/bin/open",
+				 .Arguments   = { "-n", aBundle.string(), "--args", "--bpr-update-transaction", std::string{ aTransaction } },
+				 .Environment = { } };
 	}
 	auto make_release_update_installer(fs::path aInstalled, fs::path aApplicationRoot) -> std::shared_ptr<application::release_update_install_port>
 	{
