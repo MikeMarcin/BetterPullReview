@@ -188,6 +188,16 @@ namespace bpr::app {
 		if (WorkbenchHost->selected() != file) {
 			WorkbenchHost->apply(core::select_workbench_file_intent{ file });
 		}
+		// RFC-BPR-0133. A stop's place pressed in the tour's tab opens its
+		// file's own tab at those lines, as a report's code reference does:
+		// the tour's tab keeps its place in the strip, one press back.
+		if (TabHost) {
+			const auto& tabs   = TabHost->state();
+			const auto* active = tabs.Active ? core::find_tab(tabs, *tabs.Active) : nullptr;
+			if (active != nullptr && active->document()) {
+				TabHost->apply(core::open_in_active_tab_intent{ .File = file });
+			}
+		}
 		finish_tour_navigation();
 	}
 

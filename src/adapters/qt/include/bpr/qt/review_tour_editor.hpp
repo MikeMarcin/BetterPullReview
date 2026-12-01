@@ -156,8 +156,13 @@ namespace bpr::qt {
 		/// tab; null in the route, where only the open stop has one.
 		[[nodiscard]] auto stop_card_at(int aRow) const -> QWidget*;
 		/// \brief RFC-BPR-0133. The reader of the stop at `aRow` in the tour's
-		/// tab: its explanation and, under it, its own lines.
+		/// tab: its explanation.
 		[[nodiscard]] auto stop_card_reader(int aRow) const -> markdown_body_view*;
+		/// \brief RFC-BPR-0133. The stop's own lines on its card, under its
+		/// explanation (or its fields): their permalink, which shows as the
+		/// code once its lines arrive. Code keeps its lines, so this part
+		/// alone may scroll sideways in a narrow tab.
+		[[nodiscard]] auto stop_card_lines(int aRow) const -> markdown_body_view*;
 		/// \brief [[BPR-1593]]. The code around a stop's lines, when the window
 		/// has it.
 		void set_excerpt_source(std::function<std::optional<tour_excerpt>(const core::tour_source_range&)> aSource);
@@ -465,6 +470,9 @@ namespace bpr::qt {
 		/// opens a stop's file.
 		bool     PlacePressed     = false;
 		QWidget* Excerpt          = nullptr;
+		/// RFC-BPR-0133. The open stop's own lines in the tour's tab, under
+		/// its explanation or, while it is written, its fields.
+		markdown_body_view* StopLines = nullptr;
 		QWidget* PublicationPanel = nullptr;
 		QWidget* OutlineTools     = nullptr;
 		QWidget* Notices          = nullptr;

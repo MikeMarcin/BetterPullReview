@@ -770,6 +770,13 @@ namespace bpr::qt {
 				Reader->set_context_controls(true);
 				Reader->set_empty_body_text(tr("No explanation yet. Use the pencil to write one."));
 				column->addWidget(Reader);
+				Lines = new markdown_body_view{ this };
+				Lines->setObjectName(QStringLiteral("tourStopCardLines"));
+				Lines->setAccessibleName(tr("The stop's code"));
+				Lines->set_in_place(true);
+				Lines->set_context_controls(true);
+				Lines->hide();
+				column->addWidget(Lines);
 				auto* const foot = new QHBoxLayout{ };
 				foot->setSpacing(6);
 				State = new QLabel{ this };
@@ -789,12 +796,15 @@ namespace bpr::qt {
 			part_chat_toggle*   Chat   = nullptr;
 			QLabel*             Place  = nullptr;
 			markdown_body_view* Reader = nullptr;
+			markdown_body_view* Lines  = nullptr;
 			QLabel*             State  = nullptr;
 			QPushButton*        Accept = nullptr;
-			/// The stop it shows, what its place says and its body as last set.
+			/// The stop it shows, what its place says and its body and lines
+			/// as last set.
 			core::tour_stop_id Stop;
 			QString            PlaceWords;
 			std::string        Body;
+			std::string        Code;
 			std::function<void()>              Open;
 			std::function<void(const QPoint&)> Menu;
 
@@ -2935,16 +2945,7 @@ namespace bpr::qt {
 	}
 	auto review_tour_editor::shown_stop_body(const core::tour_stop& aStop) const -> std::string
 	{
-		auto body = !ReferenceFiles || !ReferenceNavigate ? aStop.Body : tour_markdown_with_references(aStop.Body, ReferenceFiles(), ReferencePermalink);
-		// RFC-BPR-0133. In the tour's tab a stop shows its own lines under
-		// its explanation: their permalink alone on a line, which the reader
-		// shows as the code once its lines arrive.
-		if (Mode == tour_editor_mode::document) {
-			if (const auto lines = own_lines_permalink(aStop)) {
-				body += (body.empty() ? "" : "\n\n") + *lines + "\n";
-			}
-		}
-		return body;
+		return !ReferenceFiles || !ReferenceNavigate ? aStop.Body : tour_markdown_with_references(aStop.Body, ReferenceFiles(), ReferencePermalink);
 	}
 	auto review_tour_editor::own_lines_permalink(const core::tour_stop& aStop) const -> std::optional<std::string>
 	{
@@ -2971,7 +2972,7 @@ namespace bpr::qt {
 	auto review_tour_editor::readers() const -> std::vector<markdown_body_view*>
 	{
 		auto all = std::vector<markdown_body_view*>{ };
-		for (auto* const reader : { StopReader, Preview, PublicationPreview }) {
+		for (auto* const reader : { StopReader, StopLines, Preview, PublicationPreview }) {
 			if (reader != nullptr) {
 				all.push_back(reader);
 			}
@@ -2979,6 +2980,9 @@ namespace bpr::qt {
 		for (int index = 0; Outline != nullptr && index < Outline->count(); ++index) {
 			if (auto* const reader = stop_card_reader(index); reader != nullptr && reader != StopReader) {
 				all.push_back(reader);
+			}
+			if (auto* const lines = stop_card_lines(index); lines != nullptr && lines != StopLines) {
+				all.push_back(lines);
 			}
 		}
 		return all;
@@ -3001,8 +3005,15 @@ namespace bpr::qt {
 	}
 	void review_tour_editor::refresh_stop_reader()
 	{
-		if (const auto* const stop = selected_stop(); stop != nullptr && StopReader != nullptr) {
-			StopReader->set_body(shown_stop_body(*stop), "tour-stop-" + std::to_string(stop->Id.value()));
+		const auto* const stop = selected_stop();
+		if (stop == nullptr || StopReader == nullptr) {
+			return;
+		}
+		StopReader->set_body(shown_stop_body(*stop), "tour-stop-" + std::to_string(stop->Id.value()));
+		if (StopLines != nullptr) {
+			const auto lines = Mode == tour_editor_mode::document ? own_lines_permalink(*stop) : std::nullopt;
+			StopLines->set_body(lines ? *lines + "\n" : std::string{ }, "tour-stop-lines-" + std::to_string(stop->Id.value()));
+			StopLines->setVisible(lines.has_value());
 		}
 	}
 	void review_tour_editor::set_reference_links(agent_reference_files_source aFiles, agent_reference_navigation aNavigate, tour_permalink_source aPermalink, std::function<void(const std::string&)> aOtherLink)
@@ -3354,6 +3365,14 @@ namespace bpr::qt {
 			Complete->setAccessibleDescription(reason.isEmpty() ? tr("Accepts this stop as it is now.") : reason);
 		}
 		Complete->setToolTip(tr("Accept this stop as it is now (%1)").arg(Complete->shortcut().toString(QKeySequence::NativeText)));
+		// RFC-BPR-0133. In the tour's tab every card's row says where its stop
+		// stands, in the ring's words; the open stop's says why when it can.
+		if (writer() && stop != nullptr && !writing && !ShowsStopProposal && !AcceptReason->isVisibleTo(StopFields)) {
+			AcceptReason->setText(decision.State == core::tour_acceptance_state::accepted ? tr("Accepted") : decision.State == core::tour_acceptance_state::changed ? tr("Changed since accepted")
+																																								   : tr("Not accepted yet"));
+			AcceptReason->setForegroundRole(QPalette::PlaceholderText);
+			AcceptReason->setVisible(true);
+		}
 	}
 	void review_tour_editor::set_local_words(std::optional<tour_local_words> aWords)
 	{
@@ -3968,6 +3987,27 @@ namespace bpr::qt {
 		Excerpt = new excerpt_view{ StopFields };
 		Excerpt->hide();
 		fields->addWidget(Excerpt);
+		// Written in the tour's tab, the stop keeps its own lines under its
+		// fields (RFC-BPR-0133: "the new stop's fields open over its lines").
+		StopLines = new markdown_body_view{ StopFields };
+		StopLines->setObjectName(QStringLiteral("tourStopLines"));
+		StopLines->setAccessibleName(tr("The stop's code"));
+		StopLines->set_in_place(true);
+		StopLines->set_context_controls(true);
+		StopLines->set_height_observer([this] {
+			if (!StopPlacePending) {
+				StopPlacePending = true;
+				QMetaObject::invokeMethod(
+					this,
+					[this] {
+						StopPlacePending = false;
+						place_stop_card();
+					},
+					Qt::QueuedConnection);
+			}
+		});
+		StopLines->hide();
+		fields->addWidget(StopLines);
 		const auto button = [this](const QString& aText, const QString& aName, QHBoxLayout* aRow, auto aCallback) {
 			// [[BPR-1776]]. Every stop action is the shared chip, raised at
 			// rest, so it reads as something to press.
@@ -4557,6 +4597,10 @@ namespace bpr::qt {
 		}
 		ReadTitle->setVisible(!writing);
 		StopReader->setVisible(!writing);
+		if (StopLines != nullptr) {
+			// Read or written, the stop keeps its own lines on its card.
+			StopLines->setVisible(writer() && !StopLines->original_body().empty());
+		}
 		EditStop->setVisible(!writing && writer());
 		if (writing && (!EditOrigin || EditOrigin->Stop != StopView.Stop)) {
 			// What Cancel puts back: the stop as the editor opened on it.
@@ -4925,6 +4969,18 @@ namespace bpr::qt {
 		return card->isAncestorOf(StopReader) ? StopReader : nullptr;
 	}
 
+	auto review_tour_editor::stop_card_lines(const int aRow) const -> markdown_body_view*
+	{
+		auto* const card = stop_card_at(aRow);
+		if (card == nullptr) {
+			return nullptr;
+		}
+		if (card->objectName() == QStringLiteral("tourStopReadCard")) {
+			return static_cast<stop_read_card*>(card)->Lines;
+		}
+		return card->isAncestorOf(StopLines) ? StopLines : nullptr;
+	}
+
 	void review_tour_editor::clear_stop_cards()
 	{
 		// The stop's fields leave their card before the card goes: removing
@@ -4988,6 +5044,8 @@ namespace bpr::qt {
 			StopActions->want(AddRelated, true);
 			StopActions->want(RemoveRelated, document && Related->currentRow() >= 0);
 		}
+		// The title's line says the counts; the head card, the state alone.
+		Head->set_brief(document);
 		apply_face();
 		refresh_document_head();
 		fit_document();
@@ -5071,6 +5129,13 @@ namespace bpr::qt {
 		}
 		// [[BPR-1805]]. The read explanation is as tall as it renders at the
 		// stop's width: it reads in place, as a comment does, and never scrolls.
+		if (StopLines != nullptr && StopLines->isVisibleTo(StopFields)) {
+			const auto available = std::max(200, Outline->viewport()->width()) - (text_left - 6) - 12;
+			const auto height    = StopLines->heightForWidth(available);
+			if (StopLines->height() != height || StopLines->minimumHeight() != height) {
+				StopLines->setFixedHeight(height);
+			}
+		}
 		if (StopReader->isVisibleTo(StopFields)) {
 			const auto available = std::max(200, Outline->viewport()->width()) - (text_left - 6) - 12;
 			if (available > 0) {
@@ -5165,6 +5230,19 @@ namespace bpr::qt {
 		if (card == nullptr) {
 			card = new stop_read_card{ };
 			dress_reader(*card->Reader);
+			dress_reader(*card->Lines);
+			card->Lines->set_height_observer([this] {
+				if (!StopPlacePending) {
+					StopPlacePending = true;
+					QMetaObject::invokeMethod(
+						this,
+						[this] {
+							StopPlacePending = false;
+							place_stop_card();
+						},
+						Qt::QueuedConnection);
+				}
+			});
 			card->Edit->setIcon(conversation_icon(conversation_glyph::edit, palette()));
 			card->Place->setFont(code_font_of(font()));
 			// The reader says its new height once its code arrives: the card
@@ -5227,6 +5305,16 @@ namespace bpr::qt {
 			card->Body = body;
 			card->Reader->set_body(std::move(body), "tour-stop-card-" + std::to_string(stop.Id.value()));
 		}
+		// Its own lines: their permalink, shown as the code once it arrives.
+		{
+			const auto lines = own_lines_permalink(stop);
+			auto       code  = lines ? *lines + "\n" : std::string{ };
+			if (card->Code != code || card->Lines->original_body() != code) {
+				card->Code = code;
+				card->Lines->set_body(std::move(code), "tour-stop-card-lines-" + std::to_string(stop.Id.value()));
+			}
+			card->Lines->setVisible(lines.has_value());
+		}
 		// Its row: the ring's words, and Accept while the stop is yellow.
 		const auto editable = !Shown.Loading && !Shown.Draft->ReadOnly;
 		const auto decision = core::decide_tour_stop_acceptance(*Shown.Draft, stop);
@@ -5248,6 +5336,12 @@ namespace bpr::qt {
 			const auto height = card->Reader->heightForWidth(available);
 			if (card->Reader->height() != height || card->Reader->minimumHeight() != height) {
 				card->Reader->setFixedHeight(height);
+			}
+			if (!card->Lines->isHidden()) {
+				const auto code = card->Lines->heightForWidth(available);
+				if (card->Lines->height() != code || card->Lines->minimumHeight() != code) {
+					card->Lines->setFixedHeight(code);
+				}
 			}
 		}
 		card->layout()->activate();

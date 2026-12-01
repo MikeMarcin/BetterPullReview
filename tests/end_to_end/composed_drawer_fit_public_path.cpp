@@ -275,7 +275,8 @@ namespace {
 	{
 		for (const auto* parent = static_cast<const QWidget*>(&aArea); parent != nullptr; parent = parent->parentWidget()) {
 			const auto name = parent->objectName();
-			if (name == QStringLiteral("markdownCodeBlock") || name == QStringLiteral("threadDraftChangeRows")) {
+			// RFC-BPR-0133. A tour stop's own lines on its card are code too.
+			if (name == QStringLiteral("markdownCodeBlock") || name == QStringLiteral("threadDraftChangeRows") || name == QStringLiteral("tourStopLines") || name == QStringLiteral("tourStopCardLines")) {
 				return true;
 			}
 		}
@@ -1169,9 +1170,7 @@ namespace {
 			aWindow.github_connect_action()->trigger();
 		}
 		wait([&] { return aWindow.github_open_action()->isEnabled(); }, "connected");
-		// RFC-BPR-0133. A pull request the fixture's account opened: tour
-		// writing, its tab and its chats are the author's alone.
-		aWindow.home_open_bar()->setText(QStringLiteral("bpr-fixtures/inline-drawer#22"));
+		aWindow.home_open_bar()->setText(QStringLiteral("bpr-fixtures/nested-folders#21"));
 		aWindow.home_open_action()->trigger();
 		wait([&] { return aWindow.review_ask_button()->isVisible() && aWindow.github_open_action()->isEnabled(); }, "the window shows the pull request");
 	}
@@ -1258,7 +1257,7 @@ namespace {
 		wait([&] { return editor->shown().Draft && !editor->shown().Loading; }, "the tour is loaded");
 		// The author with no tour: the drawer's Tour tab is one sentence and
 		// Prepare review tour, with none of the writer's controls.
-		expect(window.tour_writing_offered() && window.prepare_tour_action()->isVisible() && window.add_tour_stop_action()->isVisible(), "the pull request's author is offered Prepare review tour and Add tour stop");
+		expect(window.tour_writing_offered() && window.prepare_tour_action()->isVisible() && window.add_tour_stop_action()->isVisible(), "the pull request's author is offered Prepare review tour and Add tour stop: writing " + std::to_string(window.tour_writing_offered()) + ", prepare " + std::to_string(window.prepare_tour_action()->isVisible()) + ", add " + std::to_string(window.add_tour_stop_action()->isVisible()));
 		window.tray_tabs()->setCurrentIndex(1);
 		wait([&] { return window.tour_drawer_content() == core::tour_drawer_content::invitation && window.tour_invitation()->isVisibleTo(drawer); }, "the author with no tour is invited to prepare one");
 		expect(!tour->isVisibleTo(drawer) && !editor->isVisibleTo(drawer), "the drawer holds none of the writer's controls");
@@ -1269,7 +1268,7 @@ namespace {
 		const auto wide = drawer->width();
 		window.tour_invitation()->findChild<QPushButton*>(QStringLiteral("workbenchTourInvitationPrepare"))->click();
 		wait([&] { return window.tour_tab_shown() && window.current_modality() == qt::review_modality::author && shows(tour->draft_button()) && tour->draft_button()->isEnabled(); }, "Prepare review tour opens the tour's tab in Author");
-		expect(editor->mode() == qt::tour_editor_mode::document && editor->document_title()->text() == QStringLiteral("Tour of #22") && shows(editor->document_title()), "the tab's document is titled Tour of #22");
+		expect(editor->mode() == qt::tour_editor_mode::document && editor->document_title()->text() == QStringLiteral("Tour of #21") && shows(editor->document_title()), "the tab's document is titled Tour of #21: " + editor->document_title()->text().toStdString());
 		expect(window.findChild<QWidget*>(QStringLiteral("workbenchTourPage")) == nullptr && window.findChild<QWidget*>(QStringLiteral("workbenchTourPageBack")) == nullptr && window.findChild<QSplitter*>(QStringLiteral("workbenchTourChatSplit")) == nullptr
 				   && window.findChild<QWidget*>(QStringLiteral("workbenchExpandTourTool")) == nullptr,
 			   "no tour page, Back to the code, Expand or chat column remains");
@@ -1373,6 +1372,10 @@ auto main(int argc, char** argv) -> int
 		options.ClaudeSearch          = search;
 		// As an owner's look runs: the Fixture agent is a saved agent entry.
 		options.FixtureAgentSession = true;
+		// RFC-BPR-0133. The fixture's account opened the pull request: tour
+		// writing, the tour's tab and its chats are the author's alone.
+		// (`ViewerAuthors` names another fixture's viewer; this one's is jiayin.)
+		options.PullRequestAuthor = application::github_actor_record{ .Actor = application::github_actor_id{ "U_fixture_jiayin" }, .Login = "jiayin" };
 		// Nothing of this desktop reaches the screen when the course draws
 		// natively: no menu bar item, and a notification is counted, not shown.
 		// The fixture's first head, with its next push known to the server:
@@ -1676,7 +1679,8 @@ auto main(int argc, char** argv) -> int
 		wait([&] {
 			for (auto row = 0; row < editor->outline()->count(); ++row) {
 				const auto* const reader = editor->stop_card_reader(row);
-				if (editor->stop_card_at(row) == nullptr || reader == nullptr || !reader->isVisibleTo(page) || reader->permalink_snippets_shown() != 1U) {
+				const auto* const lines  = editor->stop_card_lines(row);
+				if (editor->stop_card_at(row) == nullptr || reader == nullptr || !reader->isVisibleTo(page) || lines == nullptr || !lines->isVisibleTo(page) || lines->permalink_snippets_shown() != 1U) {
 					return false;
 				}
 			}
@@ -1702,9 +1706,9 @@ auto main(int argc, char** argv) -> int
 		// The stop's chat toggle: its chat is the drawer's Tour tab's page,
 		// with the keyboard in its composer, and the drawer keeps its width.
 		// The drawer is closed first: the toggle opens it.
+		const auto drawerWidth = run.drawer()->width();
 		window->conversations_drawer_toggle_action()->trigger();
 		wait([&] { return !chats->isVisibleTo(window); }, "the drawer closes");
-		const auto drawerWidth = run.drawer()->width();
 		editor->toggle_side_chat(stop);
 		wait([&] { return chat->isVisibleTo(run.drawer()) && chat->column_open() && chats->page() == core::report_chats_page::chat && chat->composer()->hasFocus(); }, "the stop's chat opens in the drawer's Tour tab, with the keyboard in its composer");
 		expect(window->tour_tab_shown() && run.drawer()->width() == drawerWidth, "the chat leaves the tour's tab in front and the drawer its width: " + std::to_string(run.drawer()->width()) + " of " + std::to_string(drawerWidth));
@@ -1802,8 +1806,6 @@ auto main(int argc, char** argv) -> int
 		wait([&] { return asked(stop) == 6 && !tour_running(*panel); }, "the question after the Enhance is answered");
 		expect(replied(stop).find("I started from the earlier answer") != std::string::npos, "the question after the Enhance carried the Enhance's answer: " + replied(stop));
 		expect(carried().isEmpty(), "and once it is carried the chat says no more of it: " + carried().toStdString());
-		// The whole tour's chat, opened by the tour's own chat toggle: nothing
-		// asked yet, and its first question starts from Draft Tour's answer.
 		// Closed, the stop's chat is a row of the tour's chats, which opens it
 		// again with its turns.
 		chat->close_button()->click();
@@ -1816,6 +1818,8 @@ auto main(int argc, char** argv) -> int
 		run.Shown = nullptr;
 		chats->row_button(0U)->click();
 		wait([&] { return chat->isVisibleTo(run.drawer()) && chats->page() == core::report_chats_page::chat && chat->current() == std::optional{ stop } && chat->turn_count() >= 6U; }, "its row opens the chat again, with its turns");
+		// The whole tour's chat, opened by the tour's own chat toggle: nothing
+		// asked yet, and its first question starts from Draft Tour's answer.
 		expect(panel->chat_button() != nullptr && panel->chat_button()->isVisibleTo(page), "the tour's head card shows the whole tour's chat toggle");
 		panel->chat_button()->click();
 		wait([&] { return chat->isVisibleTo(run.drawer()) && chat->current() == std::optional{ whole }; }, "the tour's chat toggle opens the whole tour's chat");
@@ -1877,8 +1881,8 @@ auto main(int argc, char** argv) -> int
 			auto* const place = editor->findChild<QLabel*>(QStringLiteral("tourStopSource"));
 			expect(place != nullptr && place->isVisibleTo(page), "the open stop shows its place");
 			place->linkActivated(QStringLiteral("stop"));
-			wait([&] { return !window->tour_tab_shown() && window->active_document_path() == path && editor->mode() == qt::tour_editor_mode::route && editor->isVisibleTo(run.drawer()); },
-				 "the stop's place opens its file's tab, and the drawer's Tour tab follows the tour");
+			wait([&] { return !window->tour_tab_shown() && window->active_document_path() == path; }, "the stop's place opens its file's tab");
+			wait([&] { return editor->mode() == qt::tour_editor_mode::route && editor->isVisibleTo(run.drawer()); }, "and the drawer's Tour tab follows the tour beside it");
 			expect(window->tour_drawer_content() == core::tour_drawer_content::follower, "beside a file's tab the drawer holds the follower");
 			const auto hidden = [&](const QString& aName) {
 				const auto parts = run.drawer()->findChildren<QWidget*>(aName);

@@ -192,12 +192,21 @@ namespace bpr::qt {
 		return Shown.Actions;
 	}
 
+	void tour_head_bar::set_brief(const bool aBrief)
+	{
+		if (Brief != aBrief) {
+			Brief = aBrief;
+			present(Shown);
+		}
+	}
+
 	void tour_head_bar::present(const core::tour_head& aHead)
 	{
 		Shown = aHead;
 		setVisible(aHead.State != core::tour_head_state::none);
 		const auto title  = head_title(aHead);
-		const auto detail = head_detail(aHead);
+		const auto counts = aHead.State == core::tour_head_state::not_publishable || aHead.State == core::tour_head_state::publishable;
+		const auto detail = Brief && counts ? QString{ } : head_detail(aHead);
 		State->setText(detail.isEmpty() ? QStringLiteral("<b>%1</b>").arg(title.toHtmlEscaped()) : QStringLiteral("<b>%1</b>&nbsp; %2").arg(title.toHtmlEscaped(), detail.toHtmlEscaped()));
 		State->setAccessibleName(tour_head_text(aHead));
 		for (std::size_t index = 0U; index < head_actions.size(); ++index) {
