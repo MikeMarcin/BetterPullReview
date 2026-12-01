@@ -1,0 +1,115 @@
+#ifndef BPR_SRC_ADAPTERS_QT_INCLUDE_BPR_QT_AUTHOR_WORKTREE_DIALOG_HPP
+#define BPR_SRC_ADAPTERS_QT_INCLUDE_BPR_QT_AUTHOR_WORKTREE_DIALOG_HPP
+
+#include "bpr/application/author_worktree.hpp"
+
+#include <QDialog>
+#include <QString>
+
+#include <functional>
+#include <string>
+
+class QLabel;
+class QLineEdit;
+class QPlainTextEdit;
+class QPushButton;
+
+namespace bpr::qt {
+	/// \brief [[BPR-2460]]. The gestures of Author's worktree row and its
+	/// set-up dialog. Each leaves for the host; nothing here reads a folder
+	/// or runs Git.
+	struct author_worktree_dispatch
+	{
+		/// Choose Existing…, with the folder the author named.
+		std::function<void(const std::string& aLocation)> ChooseExisting;
+		/// The dialog's clone and destination changed: ask for the plan.
+		/// An empty destination is beside the clone.
+		std::function<void(const std::string& aClone, const std::string& aParent)> Plan;
+		/// Set Up Worktree: run the plan shown.
+		std::function<void()> SetUp;
+		/// Stop a set-up that is running.
+		std::function<void()> Stop;
+		/// The dialog was closed without setting one up.
+		std::function<void()> Dismiss;
+		/// Open Worktree: the draft already set up for this pull request.
+		std::function<void(const core::local_draft_id& aDraft)> Open;
+	};
+
+	/// \brief Asks the person for a folder: the title, and where to start.
+	/// Empty when they cancel. A course replaces the system's dialog with it.
+	using author_folder_chooser = std::function<QString(const QString& aTitle, const QString& aStart)>;
+
+	/// \brief What the row says of the worktree, in the author's words:
+	/// "Not checked out on this Mac", "Reading the folder…", "Setting up the
+	/// worktree…" or "Set up on this Mac".
+	[[nodiscard]] auto author_worktree_state_text(const application::author_worktree_projection& aProjection) -> QString;
+
+	/// \brief Why a folder was refused or a set-up stopped, and what to do
+	/// about it, in plain words; empty for an accepted outcome. Git's own
+	/// words follow a refused fetch or add.
+	[[nodiscard]] auto author_worktree_refusal_text(const application::author_worktree_outcome& aOutcome, const core::pull_request_checkout& aPullRequest) -> QString;
+	/// \brief The same for a clone that gives no plan.
+	[[nodiscard]] auto author_worktree_refusal_text(core::worktree_refusal aRefusal, const core::pull_request_checkout& aPullRequest) -> QString;
+
+	/// \brief [[BPR-2460]]. Set Up a Worktree: the clone of the pull
+	/// request's repository to add a worktree to, the folder it goes in, and
+	/// the exact Git commands that run when Set Up Worktree is pressed.
+	///
+	/// \details The dialog decides nothing. The core plans (the remote, the
+	/// folder's name, the commands) and the host answers each change of the
+	/// two folders with a projection; the dialog shows the plan or the reason
+	/// there is none, and enables Set Up Worktree only while a plan is shown.
+	/// It closes itself when a set-up is accepted.
+	class author_worktree_dialog final : public QDialog
+	{
+	public:
+		explicit author_worktree_dialog(QWidget* aParent = nullptr);
+
+		void set_dispatch(author_worktree_dispatch aDispatch);
+		void set_folder_chooser(author_folder_chooser aChooser);
+		/// \brief The host's latest word: the plan, the activity, the outcome.
+		void present(const application::author_worktree_projection& aProjection);
+		/// \brief Opens on a pull request with both folders empty.
+		void begin(const application::author_worktree_projection& aProjection);
+
+		[[nodiscard]] auto clone_field() const noexcept -> QLineEdit* { return Clone; }
+		[[nodiscard]] auto parent_field() const noexcept -> QLineEdit* { return Parent; }
+		[[nodiscard]] auto clone_state() const noexcept -> QLabel* { return CloneState; }
+		[[nodiscard]] auto destination() const noexcept -> QLabel* { return Destination; }
+		[[nodiscard]] auto commands() const noexcept -> QPlainTextEdit* { return Commands; }
+		[[nodiscard]] auto result() const noexcept -> QLabel* { return Result; }
+		[[nodiscard]] auto set_up_button() const noexcept -> QPushButton* { return SetUp; }
+		[[nodiscard]] auto cancel_button() const noexcept -> QPushButton* { return Cancel; }
+		/// \brief Everything the dialog says, as one block for a course.
+		[[nodiscard]] auto text() const -> QString;
+
+	protected:
+		void done(int aResult) override;
+
+	private:
+		void ask_plan();
+		void choose(QLineEdit& aField, const QString& aTitle);
+
+		author_worktree_dispatch                Dispatch;
+		author_folder_chooser                   Chooser;
+		application::author_worktree_projection Projection;
+		QLabel*                                 Intro       = nullptr;
+		QLabel*                                 CloneLabel  = nullptr;
+		QLineEdit*                              Clone       = nullptr;
+		QLabel*                                 CloneState  = nullptr;
+		QLineEdit*                              Parent      = nullptr;
+		QLabel*                                 Destination = nullptr;
+		QLabel*                                 RunsCaption = nullptr;
+		QPlainTextEdit*                         Commands    = nullptr;
+		QLabel*                                 RunsNote    = nullptr;
+		QLabel*                                 Result      = nullptr;
+		QPushButton*                            SetUp       = nullptr;
+		QPushButton*                            Cancel      = nullptr;
+		/// The folders the last plan was asked for.
+		QString AskedClone;
+		QString AskedParent;
+		bool    Began = false;
+	};
+} // namespace bpr::qt
+
+#endif // BPR_SRC_ADAPTERS_QT_INCLUDE_BPR_QT_AUTHOR_WORKTREE_DIALOG_HPP

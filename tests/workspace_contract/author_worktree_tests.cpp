@@ -1,0 +1,407 @@
+#include "../git_contract/windows_system_root.hpp"
+#include "../sqlite_contract/scratch_root.hpp"
+#include "../support/test_expectation.hpp"
+#include "bpr/adapters/git/installed_author_git.hpp"
+#include "bpr/adapters/git/installed_git_publication.hpp"
+#include "bpr/adapters/sqlite/local_draft_store.hpp"
+#include "bpr/adapters/sqlite/storage_root.hpp"
+#include "bpr/adapters/workspace/local_workspace_source.hpp"
+#include "bpr/application/author_worktree.hpp"
+#include "workspace_fixture.hpp"
+
+#include <algorithm>
+#include <cstdlib>
+#include <deque>
+#include <filesystem>
+#include <functional>
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+/// \file
+/// \brief [[BPR-2460]] on real repositories made by the build's Git, in a
+/// scratch root: a pull request a remote agent opened on a GHES host, whose
+/// branch no local clone has. Through the product's workspace source, its
+/// isolated reader, its SQLite store and the author-Git runner: the plan a
+/// clone gives; a clone on another branch refused with nothing changed; the
+/// fetch and the `worktree add` exactly as the core builds them, with the
+/// clone's hooks off and no tag fetched; the new worktree accepted and
+/// recorded as the pull request's (one draft, associated, targeting its
+/// base); a head the checkout lacks, then one it is behind; a clone's own
+/// stale branch never moved; a command the core did not build refused before
+/// it runs; and the host's projection from Set Up to the adopted draft.
+/// \details `origin` names `ghe.example.test`; each clone's own configuration
+/// rewrites that URL to a local bare repository, so nothing reaches a network
+/// and no real repository is touched.
+
+namespace {
+	using namespace bpr;
+	using tests::expect;
+	using tests::workspace_contract::git_runner;
+	using tests::workspace_contract::read_file;
+	using tests::workspace_contract::write_file;
+
+	constexpr auto hosted_url = std::string_view{ "https://ghe.example.test/acme/engine.git" };
+
+	struct fixture
+	{
+		const git_runner&                                   Git;
+		std::filesystem::path                               Root;
+		std::filesystem::path                               Hosted;
+		std::filesystem::path                               Agent;
+		std::filesystem::path                               Profile;
+		std::unique_ptr<application::workspace_source_port> Source;
+		std::unique_ptr<application::local_draft_git_port>  Reader;
+		std::unique_ptr<application::local_draft_store>     Store;
+		std::unique_ptr<application::author_git_port>       Author;
+		std::uint64_t                                       NextId = 1U;
+
+		[[nodiscard]] auto out(const std::filesystem::path& aDirectory, std::initializer_list<std::string_view> aArguments) const -> std::string
+		{
+			return Git.output(aDirectory, aArguments, Root / "out.txt");
+		}
+
+		[[nodiscard]] auto new_id() -> core::local_draft_id
+		{
+			auto text = std::to_string(NextId++);
+			return { std::string(32U - text.size(), '0') + text };
+		}
+
+		[[nodiscard]] auto adopt(const std::filesystem::path& aLocation, const core::pull_request_checkout& aPullRequest) -> application::author_worktree_outcome
+		{
+			return application::adopt_pull_request_worktree(*Store, *Source, *Reader, aLocation.string(), aPullRequest, new_id(), 1'000, { });
+		}
+
+		/// A clone of the hosted repository on `main`, its origin named for the GHES host.
+		[[nodiscard]] auto clone(const std::string& aName) const -> std::filesystem::path
+		{
+			const auto path = Root / aName;
+			Git(Root, { "clone", "--quiet", Hosted.string(), path.string() });
+			Git(path, { "remote", "set-url", "origin", hosted_url });
+			Git(path, { "config", "url." + Hosted.string() + ".insteadOf", hosted_url });
+			Git(path, { "config", "user.name", "Author" });
+			Git(path, { "config", "user.email", "author@example.invalid" });
+			return path;
+		}
+
+		/// The remote agent pushes one more commit to `aBranch`; its commit.
+		[[nodiscard]] auto agent_commit(const std::string& aBranch, const std::string& aPath, const std::string& aText) const -> core::git_commit_oid
+		{
+			Git(Agent, { "checkout", "--quiet", "-B", aBranch });
+			write_file(Agent / aPath, aText);
+			Git(Agent, { "add", aPath });
+			Git(Agent, { "commit", "--quiet", "-m", "Agent: " + aPath });
+			Git(Agent, { "push", "--quiet", "origin", aBranch });
+			return *core::parse_git_commit_oid(out(Agent, { "rev-parse", "HEAD" }));
+		}
+	};
+
+	[[nodiscard]] auto pull_request(const std::uint64_t aNumber, const std::string& aBranch, const core::git_commit_oid& aHead) -> core::pull_request_checkout
+	{
+		auto request             = core::pull_request_checkout{ };
+		request.Repository.Host  = "ghe.example.test";
+		request.Repository.Owner = "acme";
+		request.Repository.Name  = "engine";
+		request.HeadRepository   = request.Repository;
+		request.Number           = aNumber;
+		request.HeadRef          = aBranch;
+		request.BaseRef          = "main";
+		request.Head             = aHead;
+		return request;
+	}
+
+	/// A hook of the clone that would leave a file behind if it ran.
+	void plant_hook(const std::filesystem::path& aClone, const std::string& aHook)
+	{
+		const auto path = aClone / ".git" / "hooks" / aHook;
+		write_file(path, "#!/bin/sh\ntouch \"$(git rev-parse --git-common-dir)/hook-ran-" + aHook + "\"\n");
+		std::filesystem::permissions(path, std::filesystem::perms::owner_all);
+	}
+
+	void test_plan_and_refusals(fixture& aFixture, const std::filesystem::path& aEngine, const core::pull_request_checkout& aPullRequest)
+	{
+		const auto planning = application::plan_pull_request_worktree(*aFixture.Source, aEngine.string(), { }, aPullRequest, { });
+		expect(planning.Refusal == core::worktree_refusal::none && planning.Plan.has_value(), "a clone of the repository gives a plan");
+		expect(planning.Plan->Path == (aFixture.Root / "engine-pr-128").string() && planning.Plan->Clone == aEngine.string() && planning.Plan->HeadRemote == "origin"
+				   && planning.Plan->Branch == aPullRequest.HeadRef,
+			   "beside the clone, named for it and the number, from origin");
+		const auto elsewhere = application::plan_pull_request_worktree(*aFixture.Source, aEngine.string(), (aFixture.Root / "trees").string(), aPullRequest, { });
+		expect(elsewhere.Plan && elsewhere.Plan->Path == (aFixture.Root / "trees" / "engine-pr-128").string(), "or in the folder the author chose");
+
+		const auto plain = aFixture.Root / "plain";
+		std::filesystem::create_directories(plain);
+		expect(application::plan_pull_request_worktree(*aFixture.Source, plain.string(), { }, aPullRequest, { }).Refusal == core::worktree_refusal::not_a_checkout, "a folder with no Git");
+		expect(application::plan_pull_request_worktree(*aFixture.Source, (aFixture.Root / "absent").string(), { }, aPullRequest, { }).Refusal == core::worktree_refusal::not_a_checkout,
+			   "a folder that is not there");
+		auto dotcom            = aPullRequest;
+		dotcom.Repository.Host = "github.com";
+		dotcom.HeadRepository  = dotcom.Repository;
+		expect(application::plan_pull_request_worktree(*aFixture.Source, aEngine.string(), { }, dotcom, { }).Refusal == core::worktree_refusal::other_repository,
+			   "the GHES clone is not the github.com repository of that name");
+
+		// Choose Existing… on the clone as it stands: on main, without the branch.
+		const auto before  = aFixture.out(aEngine, { "status", "--porcelain=v2", "--branch" }) + aFixture.out(aEngine, { "for-each-ref" });
+		const auto refused = aFixture.adopt(aEngine, aPullRequest);
+		expect(refused.Refusal == core::worktree_refusal::other_branch && refused.Branch == "main" && !refused.Draft, "a clone on main is not the pull request's checkout, and says its branch");
+		expect(aFixture.adopt(plain, aPullRequest).Refusal == core::worktree_refusal::not_a_checkout, "a plain folder is not a checkout");
+		expect(aFixture.adopt(aEngine, dotcom).Refusal == core::worktree_refusal::other_repository, "nor is the GHES clone github.com's");
+		expect(before == aFixture.out(aEngine, { "status", "--porcelain=v2", "--branch" }) + aFixture.out(aEngine, { "for-each-ref" }), "reading it changed no branch, ref or file");
+		const auto drafts = aFixture.Store->list();
+		expect(drafts && drafts->empty(), "and recorded nothing");
+	}
+
+	void test_set_up_and_adopt(fixture& aFixture, const std::filesystem::path& aEngine, const core::pull_request_checkout& aPullRequest)
+	{
+		const auto plan = *application::plan_pull_request_worktree(*aFixture.Source, aEngine.string(), { }, aPullRequest, { }).Plan;
+		plant_hook(aEngine, "post-checkout");
+		plant_hook(aEngine, "reference-transaction");
+		aFixture.Git(aFixture.Agent, { "tag", "v9-agent" });
+		aFixture.Git(aFixture.Agent, { "push", "--quiet", "origin", "v9-agent" });
+
+		// A command the core did not build runs nothing.
+		auto forced = plan.Fetches.front();
+		forced.Arguments.insert(forced.Arguments.begin() + 3, "--tags");
+		expect(!aFixture.Author->fetch(forced, { }) && aFixture.Author->fetch(forced, { }).error().Failure == application::author_git_failure::malformed, "a fetch with an added option is refused");
+		auto reset = plan.Add;
+		reset.Arguments.insert(reset.Arguments.begin() + 4, "--force");
+		expect(!aFixture.Author->add_worktree(reset, { }) && aFixture.Author->add_worktree(reset, { }).error().Failure == application::author_git_failure::malformed,
+			   "a worktree add with an added option is refused");
+		auto elsewhere = plan.Add;
+		elsewhere.Path = (aFixture.Root / "elsewhere").string();
+		expect(!aFixture.Author->add_worktree(elsewhere, { }), "a folder that is not the one its arguments name is refused");
+		expect(!std::filesystem::exists(plan.Path) && !std::filesystem::exists(aFixture.Root / "elsewhere")
+				   && aFixture.Git.status(aEngine, { "rev-parse", "--verify", "-q", "refs/remotes/origin/" + aPullRequest.HeadRef }, std::nullopt, aFixture.Root / "none.txt") != 0,
+			   "and nothing was fetched or made");
+
+		const auto made = application::set_up_pull_request_worktree(*aFixture.Author, plan, { });
+		expect(made.Refusal == core::worktree_refusal::none && made.Created && made.Location == plan.Path, "the worktree is set up: " + made.Message);
+		const auto head = std::string{ core::canonical_hex(*aPullRequest.Head).view() };
+		expect(aFixture.out(std::filesystem::path{ plan.Path }, { "rev-parse", "HEAD" }) == head, "at the pull request's head");
+		expect(aFixture.out(std::filesystem::path{ plan.Path }, { "symbolic-ref", "--short", "HEAD" }) == aPullRequest.HeadRef, "on the pull request's branch");
+		expect(aFixture.out(aEngine, { "rev-parse", "refs/remotes/origin/" + aPullRequest.HeadRef }) == head, "origin's tracking ref is what was fetched");
+		expect(aFixture.out(aEngine, { "symbolic-ref", "--short", "HEAD" }) == "main", "the clone itself stays on main");
+		expect(aFixture.out(aEngine, { "tag", "--list" }).empty(), "no tag came with the fetch");
+		expect(!std::filesystem::exists(aEngine / ".git" / "hook-ran-post-checkout") && !std::filesystem::exists(aEngine / ".git" / "hook-ran-reference-transaction"),
+			   "none of the clone's hooks ran");
+		expect(read_file(std::filesystem::path{ plan.Path } / "src" / "ranking.cpp") == "int rank = 1;\n", "its files are the branch's");
+
+		const auto adopted = aFixture.adopt(std::filesystem::path{ plan.Path }, aPullRequest);
+		expect(adopted.accepted() && adopted.Relation == core::head_relation::same && adopted.Branch == aPullRequest.HeadRef, "the new worktree is the pull request's");
+		const auto draft = aFixture.Store->find(*adopted.Draft);
+		expect(draft.has_value(), "its draft is stored");
+		expect(draft->Association && draft->Association->Number == 128U && draft->Association->Host == "ghe.example.test" && draft->Association->Owner == "acme"
+				   && draft->Association->Name == "engine" && draft->Association->HeadRef == aPullRequest.HeadRef,
+			   "associated with the pull request on its own host");
+		expect(draft->Branch == aPullRequest.HeadRef && draft->Target.Target.Branch == "main" && draft->Target.Target.Repository.Host == "ghe.example.test"
+				   && draft->Candidates.size() == 1U && draft->Candidates.front().Head == *aPullRequest.Head,
+			   "its branch, the pull request's base as its target, and the head as its first candidate");
+		const auto again  = aFixture.adopt(std::filesystem::path{ plan.Path }, aPullRequest);
+		const auto drafts = aFixture.Store->list();
+		expect(again.accepted() && again.Draft == adopted.Draft && drafts && drafts->size() == 1U, "choosing it again resumes the one draft");
+
+		const auto repeated = application::set_up_pull_request_worktree(*aFixture.Author, plan, { });
+		expect(repeated.Refusal == core::worktree_refusal::add_failed && !repeated.Created && !repeated.Message.empty(), "a second set-up at the same folder is refused in Git's own words");
+	}
+
+	void test_moved_heads(fixture& aFixture, const std::filesystem::path& aEngine, core::pull_request_checkout aPullRequest)
+	{
+		const auto worktree = aFixture.Root / "engine-pr-128";
+		// The agent pushes again: the read's head is one the worktree lacks.
+		aPullRequest.Head = aFixture.agent_commit(aPullRequest.HeadRef, "src/weights.cpp", "int weight = 2;\n");
+		const auto before = aFixture.out(worktree, { "rev-parse", "HEAD" });
+		const auto absent = aFixture.adopt(worktree, aPullRequest);
+		expect(absent.Refusal == core::worktree_refusal::head_missing && !absent.Draft, "the pull request's newest commit is not here");
+		// Fetched but not pulled: behind, by name.
+		const auto branches = std::vector<std::string>{ aPullRequest.HeadRef };
+		expect(aFixture.Author->fetch(*core::make_worktree_fetch_command(aEngine.string(), "origin", branches), { }).has_value(), "the author's Git fetches the branch");
+		const auto behind = aFixture.adopt(worktree, aPullRequest);
+		expect(behind.Refusal == core::worktree_refusal::behind && behind.Relation == core::head_relation::behind, "behind the pull request is refused by name");
+		expect(aFixture.out(worktree, { "rev-parse", "HEAD" }) == before, "and its branch was not moved to agree");
+		// The author's own commit on top of the pull request's head: ahead.
+		aFixture.Git(worktree, { "merge", "--quiet", "--ff-only", "origin/" + aPullRequest.HeadRef });
+		write_file(worktree / "src" / "mine.cpp", "int mine;\n");
+		aFixture.Git(worktree, { "add", "src/mine.cpp" });
+		aFixture.Git(worktree, { "commit", "--quiet", "-m", "Mine" });
+		const auto ahead = aFixture.adopt(worktree, aPullRequest);
+		expect(ahead.accepted() && ahead.Relation == core::head_relation::ahead, "a commit on top of the pull request's head is accepted as ahead");
+	}
+
+	void test_a_clone_with_the_branch(fixture& aFixture, const core::pull_request_checkout& aPullRequest)
+	{
+		// A stale local branch of that name: never moved, never checked out.
+		const auto stale = aFixture.clone("stale");
+		aFixture.Git(stale, { "update-ref", "refs/heads/" + aPullRequest.HeadRef, "refs/remotes/origin/main" });
+		const auto stalePlan = *application::plan_pull_request_worktree(*aFixture.Source, stale.string(), { }, aPullRequest, { }).Plan;
+		const auto refused   = application::set_up_pull_request_worktree(*aFixture.Author, stalePlan, { });
+		expect(refused.Refusal == core::worktree_refusal::local_branch_behind && !refused.Created && !std::filesystem::exists(stalePlan.Path), "a clone's own branch behind GitHub's makes no worktree");
+		expect(aFixture.out(stale, { "rev-parse", "refs/heads/" + aPullRequest.HeadRef }) == aFixture.out(stale, { "rev-parse", "refs/remotes/origin/main" }), "and is not moved");
+
+		// The same branch already at GitHub's: the worktree is on that branch.
+		const auto current = aFixture.clone("current");
+		aFixture.Git(current, { "fetch", "--quiet", "origin", "+refs/heads/" + aPullRequest.HeadRef + ":refs/remotes/origin/" + aPullRequest.HeadRef });
+		aFixture.Git(current, { "update-ref", "refs/heads/" + aPullRequest.HeadRef, "refs/remotes/origin/" + aPullRequest.HeadRef });
+		const auto currentPlan = *application::plan_pull_request_worktree(*aFixture.Source, current.string(), { }, aPullRequest, { }).Plan;
+		const auto made        = application::set_up_pull_request_worktree(*aFixture.Author, currentPlan, { });
+		expect(made.Refusal == core::worktree_refusal::none && made.Created
+				   && aFixture.out(std::filesystem::path{ currentPlan.Path }, { "symbolic-ref", "--short", "HEAD" }) == aPullRequest.HeadRef,
+			   "a clone that has the branch at GitHub's gets a worktree on it: " + made.Message);
+	}
+
+	class queue final : public application::effect_executor, public application::decision_executor
+	{
+	public:
+		void                              post(std::function<void()> aTask) override { Tasks.push_back(std::move(aTask)); }
+		std::deque<std::function<void()>> Tasks;
+	};
+
+	class recorder final : public application::author_worktree_port
+	{
+	public:
+		void publish(const application::author_worktree_projection& aProjection) override
+		{
+			Last = aProjection;
+			Activities.push_back(aProjection.Activity);
+		}
+		void                                    adopted(const core::local_draft_id& aDraft) override { Adopted.push_back(aDraft); }
+		application::author_worktree_projection Last;
+		std::vector<core::worktree_activity>    Activities;
+		std::vector<core::local_draft_id>       Adopted;
+	};
+
+	void test_the_host(fixture& aFixture, const std::filesystem::path& aProfile, const std::filesystem::path& aGit)
+	{
+		const auto head        = aFixture.agent_commit("agent/second", "src/second.cpp", "int second;\n");
+		const auto pullRequest = pull_request(129U, "agent/second", head);
+		const auto clone       = aFixture.clone("hosted-clone");
+		auto       effects     = queue{ };
+		auto       authorLane  = queue{ };
+		auto       decisions   = queue{ };
+		auto       port        = recorder{ };
+		auto       ids         = std::uint64_t{ 900U };
+		auto       services    = application::author_worktree_services{ };
+		services.Store         = [aProfile] { return adapters::sqlite::open_local_draft_store(aProfile); };
+		services.Source        = aFixture.Source.get();
+		services.Reader        = [&aFixture, aGit](std::stop_token) -> application::publication_git_result<std::unique_ptr<application::local_draft_git_port>> {
+			auto made = adapters::git::make_installed_git_local_draft_reader(
+				{ .GitExecutable = aGit, .IsolationRoot = std::filesystem::canonical(aFixture.Root / "host-reader"), .WindowsSystemRoot = tests::git_contract::windows_system_root() });
+			if (!made) {
+				return std::unexpected{ application::publication_git_error{ .Failure = application::publication_git_failure::unavailable } };
+			}
+			return std::move(*made);
+		};
+		services.AuthorGit = aFixture.Author.get();
+		services.NewId     = [&ids] { return core::local_draft_id{ std::string(29U, '0') + std::to_string(ids++) }; };
+		services.Now       = [] { return std::int64_t{ 2'000 }; };
+		auto       host    = application::author_worktree_host{ std::move(services), effects, authorLane, decisions, port };
+		const auto drain   = [&] {
+			while (!effects.Tasks.empty() || !authorLane.Tasks.empty() || !decisions.Tasks.empty()) {
+				for (auto* const lane : { &effects, &authorLane, &decisions }) {
+					while (!lane->Tasks.empty()) {
+						auto task = std::move(lane->Tasks.front());
+						lane->Tasks.pop_front();
+						task();
+					}
+				}
+			}
+		};
+
+		host.choose_existing(clone.string());
+		drain();
+		expect(port.Last.Outcome && port.Last.Outcome->Refusal == core::worktree_refusal::pull_request_unknown, "before the pull request is read, a choice says so instead of doing nothing");
+		host.set_pull_request(pullRequest);
+		expect(port.Last.Offer.SetUp && port.Last.Offer.ChooseExisting && !port.Last.Offer.Open && !port.Last.Outcome, "not checked out here: both ways are offered");
+
+		host.choose_existing(clone.string());
+		expect(port.Last.Activity == core::worktree_activity::reading && port.Last.Offer == core::worktree_offer{ }, "while the folder is read nothing else is offered");
+		drain();
+		expect(port.Last.Activity == core::worktree_activity::idle && port.Last.Outcome && port.Last.Outcome->Refusal == core::worktree_refusal::other_branch
+				   && port.Last.Outcome->Branch == "main" && port.Last.Offer.ChooseExisting && port.Adopted.empty(),
+			   "a clone on main is refused with its branch, and the row offers again");
+
+		host.set_up();
+		expect(port.Last.Activity == core::worktree_activity::idle, "Set Up without a plan runs nothing");
+		host.plan(clone.string(), { });
+		drain();
+		expect(port.Last.Planning && port.Last.Planning->Plan && port.Last.Planning->Plan->Path == (aFixture.Root / "hosted-clone-pr-129").string(), "the dialog's plan for the chosen clone");
+		host.set_up();
+		expect(port.Last.Activity == core::worktree_activity::setting_up && port.Last.Offer == core::worktree_offer{ }, "setting up");
+		drain();
+		expect(port.Last.Activity == core::worktree_activity::idle && port.Last.Outcome && port.Last.Outcome->accepted() && port.Last.Outcome->Created
+				   && port.Last.Outcome->Location == (aFixture.Root / "hosted-clone-pr-129").string(),
+			   "the worktree was made and accepted: " + (port.Last.Outcome ? port.Last.Outcome->Message : std::string{ }));
+		expect(port.Adopted.size() == 1U && port.Last.Associated == std::optional{ port.Adopted.front() } && port.Last.Offer.Open && !port.Last.Offer.SetUp,
+			   "its draft is handed to the window once, and the row now opens it");
+		expect(aFixture.out(aFixture.Root / "hosted-clone-pr-129", { "rev-parse", "HEAD" }) == std::string{ core::canonical_hex(head).view() }, "at the pull request's head");
+		expect(host.is_quiescent(), "nothing is left running");
+
+		// Another pull request starts clean.
+		host.set_pull_request(pull_request(130U, "agent/third", head));
+		expect(!port.Last.Outcome && !port.Last.Associated && !port.Last.Planning && port.Last.Offer.SetUp, "another pull request shows none of the last one's state");
+		host.shutdown();
+	}
+}
+
+auto main(int argc, char** argv) -> int
+try {
+	const auto git = tests::workspace_contract::git_from(argc, argv);
+	if (!git) {
+		std::cout << "author-worktree:skipped (no Git)\n";
+		return EXIT_SUCCESS;
+	}
+#if defined(_WIN32)
+	std::cout << "author-worktree:skipped (the author's Git runs on POSIX only)\n";
+#else
+	auto scratch = tests::sqlite_contract::scratch_root{ "author-worktree" };
+	auto root    = std::filesystem::canonical(scratch.path());
+	auto profile = root / "profile";
+	expect(adapters::sqlite::create_storage_root_owner_private(profile), "the profile root");
+	expect(adapters::sqlite::create_storage_root_owner_private(root / "reader") && adapters::sqlite::create_storage_root_owner_private(root / "host-reader"), "the readers' private roots");
+	const auto executable = std::filesystem::canonical(std::filesystem::path{ argv[2] });
+	auto       reader     = adapters::git::make_installed_git_local_draft_reader(
+        { .GitExecutable = executable, .IsolationRoot = std::filesystem::canonical(root / "reader"), .WindowsSystemRoot = tests::git_contract::windows_system_root() });
+	expect(reader.has_value(), "installed Git local draft reader");
+
+	// "GitHub": a bare repository with main, and the remote agent's clone of it.
+	const auto seed = root / "seed";
+	std::filesystem::create_directories(seed);
+	(*git)(seed, { "init", "--quiet", "-b", "main" });
+	(*git)(seed, { "config", "user.name", "Seed" });
+	(*git)(seed, { "config", "user.email", "seed@example.invalid" });
+	write_file(seed / "src" / "search.cpp", "int search;\n");
+	(*git)(seed, { "add", "src/search.cpp" });
+	(*git)(seed, { "commit", "--quiet", "-m", "Search" });
+	const auto hosted = root / "hosted.git";
+	(*git)(root, { "clone", "--quiet", "--bare", seed.string(), hosted.string() });
+	const auto agent = root / "agent";
+	(*git)(root, { "clone", "--quiet", hosted.string(), agent.string() });
+	(*git)(agent, { "config", "user.name", "Remote Agent" });
+	(*git)(agent, { "config", "user.email", "agent@example.invalid" });
+
+	auto store = adapters::sqlite::open_local_draft_store(profile);
+	expect(store != nullptr, "the local draft store");
+	auto f = fixture{ .Git     = *git,
+					  .Root    = root,
+					  .Hosted  = hosted,
+					  .Agent   = agent,
+					  .Profile = profile,
+					  .Source  = adapters::workspace::make_local_workspace_source(),
+					  .Reader  = std::move(*reader),
+					  .Store   = std::move(store),
+					  .Author  = adapters::git::make_installed_author_git(executable) };
+	// The author's clone, made before the agent's branch existed.
+	const auto engine      = f.clone("engine");
+	const auto head        = f.agent_commit("agent/search-ranking", "src/ranking.cpp", "int rank = 1;\n");
+	const auto pullRequest = pull_request(128U, "agent/search-ranking", head);
+
+	test_plan_and_refusals(f, engine, pullRequest);
+	test_set_up_and_adopt(f, engine, pullRequest);
+	test_moved_heads(f, engine, pullRequest);
+	test_a_clone_with_the_branch(f, pullRequest);
+	test_the_host(f, profile, executable);
+	std::cout << "author-worktree:pass\n";
+#endif
+	return EXIT_SUCCESS;
+} catch (...) {
+	return bpr::tests::failing_exit();
+}
