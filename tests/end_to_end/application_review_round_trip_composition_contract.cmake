@@ -4268,8 +4268,12 @@ function(bpr_verify_app_source_tree app_source_root)
 	# --attended-author-worktree look. No grant, provider, transport,
 	# mutation or publication path changes; the mutation-branch digests are
 	# unchanged.
+	# [[BPR-2461]] coordinator reseal at the merge: window_tours.cpp and
+	# window_composition.hpp remember the change's size when Draft Tour starts
+	# and attach the core's stop-budget note to the answer. Prompt wording
+	# only; no grant, provider, transport or publication change.
 	set(bpr_expected_production_app_manifest_digest
-        "eb218c00afd4bda609a8dbc2f2b94fa52e94e893a91c0b1393e17ecbdee69de7"
+        "17998602169c11b75e8d5bc3c2477ff0ce7ab4488030b0092f317d6bd404e861"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
