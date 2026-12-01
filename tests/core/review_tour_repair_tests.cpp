@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <limits>
+#include <tuple>
 
 namespace {
 	using namespace bpr::core;
@@ -169,6 +170,68 @@ namespace {
 		const auto command = prepare_tour_source_repair(fixture.Tour, stop.Id, tour_source_repair_kind::nearest_hunk, fixture.observation(stop), fixture.Files);
 		expect(command && command->Restore->Stops[8U].Preparation == tour_preparation::ready, "unrelated numbers and identifiers do not demand reaffirmation");
 	}
+	/// [[BPR-2462]]. Owner, 2026-12-01: "Why can't I publish a tour that was
+	/// just drafted by the agent". A stop Draft Tour proposes is a head path
+	/// and lines with no blob; GitHub shows them itself, so they publish
+	/// without any code read on this computer, and say why when they cannot.
+	void drafted_stops_publish_from_their_head_lines()
+	{
+		auto fixture = repair_fixture{ };
+		auto tour    = fixture.Tour;
+		tour.Stops.clear();
+		const auto head = tour.ObservedHead.value_or(tour.Head);
+		for (const auto& [path, first, last] : { std::tuple{ "docs/guide.md", 2U, 4U }, std::tuple{ "src/item.cpp", 21U, 24U }, std::tuple{ "src/item.cpp", 41U, 41U } }) {
+			auto stop = tour_stop_of({ .Path = path, .FirstLine = first, .LastLine = last, .Title = "Drafted", .Explanation = "What changed here." }, head);
+			stop.Id   = tour_stop_id{ tour.Stops.size() + 1U };
+			tour.Stops.push_back(std::move(stop));
+		}
+		tour.LastStopId = tour.Stops.size();
+		tour            = bpr::tests::accept_tour_fixture(std::move(tour));
+		expect(std::ranges::none_of(tour.Stops, [](const auto& aStop) { return publication_source(aStop)->Blob.has_value(); }), "a drafted stop names no blob");
+		const auto planned = [&](const review_tour& aTour, const std::span<const tour_anchor_file> aFiles) {
+			auto result = std::vector<tour_destination_repair>{ };
+			for (const auto& stop : aTour.Stops) {
+				result.push_back(plan_tour_stop_repair(aTour, stop, publication_observation(*publication_source(stop), head, aTour.Base, stop.Body, false, true), aFiles));
+			}
+			return result;
+		};
+		const auto repairs = planned(tour, fixture.Files);
+		auto       plans   = std::vector<tour_destination_plan>{ };
+		for (const auto& repair : repairs) {
+			expect(repair.Problem == tour_destination_problem::none && repair.Gap == tour_source_gap::none && repair.Destination.Representation == tour_representation::native_line, "a drafted stop on the change joins one review");
+			plans.push_back(repair.Destination);
+		}
+		expect(assess_tour_publication(tour, plans, false) == tour_publication_readiness::single_review, "a freshly drafted, accepted tour publishes as one review");
+		const auto gap = [&](const review_tour& aTour, const std::span<const tour_anchor_file> aFiles) {
+			const auto repair = planned(aTour, aFiles).front();
+			expect(repair.Gap == tour_source_gap::none || repair.Problem == tour_destination_problem::source_unavailable, "a gap is a source problem");
+			return repair.Gap;
+		};
+		expect(gap(tour, { }) == tour_source_gap::files_unread, "without the pull request's files at its head, nothing says the lines are there");
+		auto files = fixture.Files;
+		files.front().Path = "docs/other.md";
+		expect(gap(tour, files) == tour_source_gap::outside_pull_request, "a path the pull request does not have");
+		files = fixture.Files;
+		files.front().OnHead = false;
+		expect(gap(tour, files) == tour_source_gap::outside_pull_request, "a file the head deleted");
+		files = fixture.Files;
+		files.front().HeadLines = 3U;
+		expect(gap(tour, files) == tour_source_gap::outside_pull_request, "lines past the file's end at the head");
+		files.front().HeadLines.reset();
+		expect(gap(tour, files) == tour_source_gap::none, "an uncounted file takes GitHub's word for its lines");
+		auto moved         = tour;
+		moved.ObservedHead = *parse_git_commit_oid("4444444444444444444444444444444444444444");
+		expect(tour_source_gap_of(moved, *publication_source(moved.Stops.front()), false, fixture.Files) == tour_source_gap::earlier_head, "lines at an earlier head with no code kept");
+		auto source = *publication_source(tour.Stops.front());
+		expect(tour_source_gap_of(tour, source, true, { }) == tour_source_gap::none, "read code needs no file list");
+		source.Side   = diff_side::left;
+		source.Commit = tour.Base;
+		expect(tour_source_gap_of(tour, source, false, fixture.Files) == tour_source_gap::unread, "base lines whose code was not read");
+		auto blank     = tour.Stops.front();
+		blank.Original.reset();
+		blank.Destination.reset();
+		expect(plan_tour_stop_repair(tour, blank, { }, fixture.Files).Gap == tour_source_gap::no_lines, "a stop with no lines");
+	}
 	void nearest_hunk_boundaries()
 	{
 		const auto file = tour_anchor_file{ "file", true, 60U, std::vector<tour_line_span>{ { 10U, 16U }, { 30U, 36U } } };
@@ -192,6 +255,7 @@ int main()
 	repairs_compose_as_one_review();
 	unsafe_sources_stay_unrepaired();
 	line_references_require_reaffirmation();
+	drafted_stops_publish_from_their_head_lines();
 	nearest_hunk_boundaries();
 	std::cout << "tour-repairs:pass\n";
 }
