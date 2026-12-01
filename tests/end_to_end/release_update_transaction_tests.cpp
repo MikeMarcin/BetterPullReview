@@ -13,6 +13,7 @@
 
 #include <cstdlib>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -43,17 +44,21 @@ namespace {
 		fs::path                                      Launched;
 		bool                                          Refuse       = false;
 		bool                                          LaunchResult = true;
+		std::function<void(std::string_view)>         OnLaunch;
 		std::optional<core::release_update_candidate> ExpectedCandidate;
 		auto                                          validate(const fs::path& aBundle, const fs::path&, const core::release_update_candidate& aCandidate) -> bool override
 		{
 			return !Refuse && (!ExpectedCandidate || aCandidate == *ExpectedCandidate)
 				&& read(aBundle / "Contents/MacOS/BetterPullReview") == "new-executable";
 		}
-		auto launch(const fs::path& aBundle, std::string_view) -> bool override
+		auto launch(const fs::path& aBundle, std::string_view aTransaction) -> bool override
 		{
 			++Launches;
 			Launched = aBundle;
 			expect(read(aBundle / "Contents/MacOS/BetterPullReview") == "new-executable", "exact replacement bundle launched");
+			if (OnLaunch) {
+				OnLaunch(aTransaction);
+			}
 			return LaunchResult;
 		}
 	};
@@ -105,6 +110,32 @@ namespace {
 		expect(update.finish() == reason::none && !fs::exists(update.transaction_path() / "backup.app"), "matching receipt permits backup cleanup");
 		expect(fs::exists(update.transaction_path() / "result.json"), "bounded durable result retained");
 		expect(read(course.Root / "private-state/draft") == "retained draft and unresolved publication", "successful swap retains private state");
+	}
+	void replacement_can_join_during_launch()
+	{
+		fixture    course;
+		const auto root = course.Root / "private-state";
+		fs::permissions(root, fs::perms::owner_all);
+		transaction update{ course.Installed, course.Effects };
+		expect(update.prepare(course.Staged, course.Candidate, [] { return true; }, root) == reason::none, "replacement transaction prepared");
+		std::unique_ptr<lease> replacement;
+		course.Effects.OnLaunch = [&](std::string_view aTransaction) {
+			auto joined = lease::join(course.Installed, std::string{ aTransaction }, "1.2.3");
+			expect(joined && (*joined)->startup_root() == root, "exact replacement starts in the retained state root before launch returns");
+			replacement         = std::move(*joined);
+			const auto ordinary = lease::join(course.Installed);
+			expect(!ordinary && ordinary.error() == reason::recovery_required, "active journal refuses ordinary startup");
+			const auto foreign = lease::join(course.Installed, "00000000-0000-0000-0000-000000000000", "1.2.3");
+			expect(!foreign && foreign.error() == reason::recovery_required, "active journal refuses a foreign transaction");
+			const auto wrongVersion = lease::join(course.Installed, std::string{ aTransaction }, "1.2.2");
+			expect(!wrongVersion && wrongVersion.error() == reason::recovery_required, "active journal refuses an old version");
+			transaction other{ course.Installed, course.Effects };
+			expect(!other.resume(aTransaction), "launching helper retains sole transaction ownership");
+			expect(replacement->healthy_start("1.2.3"), "replacement publishes its receipt during launch");
+		};
+		expect(update.replace() == reason::none, "launch returns after the replacement starts");
+		expect(update.finish() == reason::none && !fs::exists(update.transaction_path() / "backup.app"),
+			   "early matching receipt permits backup cleanup");
 	}
 	void numbered_candidate_restarts_from_journal()
 	{
@@ -492,6 +523,7 @@ try {
 	}
 	relaunch_goes_through_launch_services();
 	cooperative_and_receipt();
+	replacement_can_join_during_launch();
 	numbered_candidate_restarts_from_journal();
 	interrupted_boundaries();
 	retained_startup_root();
