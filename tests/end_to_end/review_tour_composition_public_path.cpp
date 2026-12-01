@@ -517,6 +517,7 @@ auto main(int argc, char** argv) -> int
 	QTemporaryDir data;
 	const auto    dataRoot = e2e::private_data_root(data);
 	if (!dataRoot) {
+		std::cerr << "private data root refused\n";
 		return EXIT_FAILURE;
 	}
 	{

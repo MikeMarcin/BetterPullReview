@@ -145,6 +145,7 @@ auto main(int argc, char** argv) -> int
 	QTemporaryDir               data;
 	const auto                  dataRoot = e2e::private_data_root(data);
 	if (!dataRoot) {
+		std::cerr << "private data root refused\n";
 		return EXIT_FAILURE;
 	}
 	QTemporaryDir coldData;
@@ -1022,8 +1023,7 @@ auto main(int argc, char** argv) -> int
 				throw std::runtime_error{ "the open asked from Home during the refresh takes" };
 			}
 			expect(!window.showing_home(), "the opened pull request is shown");
-			const auto logs = tests::read_diagnostic_logs(*dataRoot);
-			expect(logs.contains("cancel_cause=superseded"), "the log names the refresh the open superseded");
+			wait([&] { return tests::read_diagnostic_logs(*dataRoot).contains("cancel_cause=superseded"); }, "the log names the refresh the open superseded");
 			std::cout << "home-open: refreshes seen " << refreshesBefore << " -> " << delay->RefreshesSeen.load() << '\n';
 			shutdown(*application);
 			std::cout << "review-tour-publication:home-open:pass\n";

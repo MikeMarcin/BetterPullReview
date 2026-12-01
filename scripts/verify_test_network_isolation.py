@@ -948,6 +948,10 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # [[BPR-1237]]. The same benchmark's other courses stop at the same step.
     "application_large_review_timing_control": "dos-volume-name",
     "application_first_tab_comparison": "dos-volume-name",
+    # Native Windows Release build 113: both direct courses passed. AppContainer
+    # refused the private composed course root before either course could proceed.
+    "application_replies_to_me_public_path": "private-test-root-refused",
+    "application_unattachable_comment_public_path": "private-test-root-refused",
     # [[BPR-1237]]. Composed courses that stop at e2e::private_data_root(), the
     # QTemporaryDir's canonicalFilePath: the tour courses exit there silently, the
     # others say "private data root" ("private data root exists" for the drain).
