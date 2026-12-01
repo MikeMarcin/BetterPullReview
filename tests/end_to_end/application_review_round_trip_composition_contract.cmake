@@ -4220,8 +4220,14 @@ function(bpr_verify_app_source_tree app_source_root)
 	# Presentation and local chat state only; no grant, provider, transport,
 	# mutation or publication path changes; full application and
 	# mutation-branch digests are unchanged.
+	# [[BPR-2444]] coordinator reseal at the merge: window_construction.cpp and
+	# window_workbench.cpp wire Text zoom (a per-profile reading zoom for
+	# chats, comments and reports) beside Diff zoom. Presentation and local
+	# appearance settings only; no grant, provider, transport, mutation or
+	# publication path changes; full application and mutation-branch digests
+	# are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "16e0295f83817d05e2bc31f33ad8c5190e1994bde66f784b09f918775aa9692e"
+        "5f069a2bc4db6def5b62d31d9a71eb3116e4e9cfb0ddde0bf804cd0da072f34c"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
