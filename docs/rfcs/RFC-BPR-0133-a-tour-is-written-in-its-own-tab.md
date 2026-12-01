@@ -458,8 +458,12 @@ or change.
   settled, at the window's comparison.
 - **The tab's stops are reordered from their menu and keys.** Dragging a
   stop's card, which covers its row, is not verified in the tab.
-- **Text zoom** scales the tour's chats (the drawer's) and not the tab's own
-  document.
+- **Text zoom** scales the tour's chats (the drawer's) and the tab's own
+  document: its title, stops, explanations, fields and proposed parts, with
+  its code from Code size ([[BPR-2459]], after the owner's look of
+  2026-12-01: "No author tour document isn't affected"). Its native push
+  buttons keep the interface's size, and the drawer's follower keeps the
+  drawer's.
 
 ### Owner amendment (2026-12-01): the drawer's tabs follow the document tab
 

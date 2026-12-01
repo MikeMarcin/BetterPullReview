@@ -1041,6 +1041,10 @@ namespace bpr::qt {
 			if (comment.Side == core::diff_side::left) {
 				header += QStringLiteral(" (LEFT)");
 			}
+			// [[BPR-2457]]. Posted on the file, linking that line.
+			if (comment.FileSubject) {
+				header += QStringLiteral(" (file)");
+			}
 			auto body = text_of(comment.Body);
 			while (body.endsWith(QLatin1Char{ '\n' }) || body.endsWith(QLatin1Char{ '\r' })) {
 				body.chop(1);
@@ -1821,7 +1825,9 @@ namespace bpr::qt {
 			for (const auto& comment : comments) {
 				const auto name  = text_of(comment.Path).section(QLatin1Char{ '/' }, -1);
 				const auto lines = comment.StartLine ? QStringLiteral("%1–%2").arg(*comment.StartLine + 1U).arg(comment.Line + 1U) : QString::number(comment.Line + 1U);
-				shown.emplace_back(name, comment.Side == core::diff_side::left ? tr("base %1").arg(lines) : lines);
+				// [[BPR-2457]]. A file comment goes on the file and links its line.
+				const auto at = comment.Side == core::diff_side::left ? tr("base %1").arg(lines) : lines;
+				shown.emplace_back(name, comment.FileSubject ? tr("file, %1").arg(at) : at);
 			}
 			const auto theme       = MarkTheme.value_or(default_feedback_mark_theme(palette()));
 			auto       fileColumn  = 0;
@@ -1836,7 +1842,8 @@ namespace bpr::qt {
 				if (first.isEmpty()) {
 					first = tr("(no text yet)");
 				}
-				const auto spoken = comment.Side == core::diff_side::left
+				const auto spoken = comment.FileSubject ? (comment.Side == core::diff_side::left ? tr("%1, on the file, linking base line %2: %3") : tr("%1, on the file, linking line %2: %3"))
+					: comment.Side == core::diff_side::left
 					? (comment.StartLine ? tr("%1, base lines %2: %3") : tr("%1, base line %2: %3"))
 					: (comment.StartLine ? tr("%1, lines %2: %3") : tr("%1, line %2: %3"));
 				const auto said   = spoken.arg(name, lines, first);

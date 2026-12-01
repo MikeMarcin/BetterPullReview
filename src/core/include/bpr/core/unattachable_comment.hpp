@@ -44,6 +44,9 @@ namespace bpr::core {
 		/// Some lines of a range are outside every change
 		/// (`range_outside_github_diff`). A range has no file comment.
 		range_outside_changes,
+		/// [[BPR-2457]]. A file comment pending in the review, where GitHub
+		/// refused a file comment in a review: it is posted on its own.
+		file_comment_refused_in_review,
 	};
 
 	/// \brief One corrective action, in the order the reviewer is offered them.

@@ -1530,13 +1530,19 @@ namespace bpr::adapters::sqlite {
 		// are numbered in a merge base other than the recorded base is version
 		// 3: that comparison base follows the version 1 fields, then its
 		// comments, possibly none. Every other review keeps its earlier bytes.
+		// [[BPR-2457]]. A review that carries a file comment is version 4: the
+		// version 1 fields, a flag and the comparison base when it differs
+		// from the recorded base, then its comments, each with its subject
+		// (0 a line, 1 the file). Every other review keeps its earlier bytes.
 		auto encode_submission(const application::review_submission_request& aRequest) -> std::vector<std::uint8_t>
 		{
 			submission_writer out;
 			const auto&       target         = aRequest.LiveBinding->Target;
 			const auto        comparisonBase = application::comparison_base(target) != target.BaseOid;
-			out.integer(comparisonBase ? 3U : aRequest.Proposal.Comments.empty() ? 1U
-																				 : 2U);
+			const auto        fileSubjects   = std::ranges::any_of(aRequest.Proposal.Comments, &core::review_submission_comment::FileSubject);
+			out.integer(fileSubjects ? 4U : comparisonBase       ? 3U
+							: aRequest.Proposal.Comments.empty() ? 1U
+																 : 2U);
 			const auto& proposal = aRequest.Proposal;
 			const auto& actor    = aRequest.LiveBinding->ActingIdentity;
 			out.integer(proposal.Draft.value());
@@ -1566,6 +1572,9 @@ namespace bpr::adapters::sqlite {
 			out.integer(actor.DatabaseId);
 			out.text(actor.NodeId);
 			out.text(actor.Login);
+			if (fileSubjects) {
+				out.integer(comparisonBase ? 1U : 0U);
+			}
 			if (comparisonBase) {
 				out.oid(target.ComparisonBaseOid);
 			}
@@ -1579,6 +1588,9 @@ namespace bpr::adapters::sqlite {
 					out.integer(comment.Line);
 					out.integer(comment.StartLine ? std::uint64_t{ *comment.StartLine } + 1U : 0U);
 					out.text(comment.Body);
+					if (fileSubjects) {
+						out.integer(comment.FileSubject ? 1U : 0U);
+					}
 				}
 			}
 			return out.Bytes;
@@ -1587,7 +1599,7 @@ namespace bpr::adapters::sqlite {
 		{
 			submission_reader in{ aBytes };
 			const auto        version = in.integer();
-			if (version != 1U && version != 2U && version != 3U) {
+			if (version < 1U || version > 4U) {
 				return std::nullopt;
 			}
 			application::review_submission_request request;
@@ -1631,18 +1643,23 @@ namespace bpr::adapters::sqlite {
 			}
 			target.Open = true;
 			in.identity(actor.Account);
-			actor.DatabaseId = in.integer();
-			actor.NodeId     = in.text();
-			actor.Login      = in.text();
-			if (version == 3U) {
+			actor.DatabaseId    = in.integer();
+			actor.NodeId        = in.text();
+			actor.Login         = in.text();
+			auto comparisonBase = version == 3U;
+			if (version == 4U) {
+				const auto flag = in.bounded(1U);
+				comparisonBase  = flag == 1U;
+			}
+			if (comparisonBase) {
 				target.ComparisonBaseOid = in.oid();
 				if (target.ComparisonBaseOid == target.BaseOid) {
 					return std::nullopt;
 				}
 			}
-			if (version == 2U || version == 3U) {
+			if (version >= 2U) {
 				const auto count = in.bounded(core::maximum_review_submission_comments);
-				if (count == 0U && version == 2U) {
+				if (count == 0U && (version == 2U || version == 4U)) {
 					return std::nullopt;
 				}
 				for (auto index = std::uint64_t{ 0U }; index < count; ++index) {
@@ -1656,7 +1673,14 @@ namespace bpr::adapters::sqlite {
 						comment.StartLine = static_cast<std::uint32_t>(start - 1U);
 					}
 					comment.Body = in.text(core::maximum_review_submission_body_bytes);
+					if (version == 4U) {
+						comment.FileSubject = in.bounded(1U) == 1U;
+					}
 					proposal.Comments.push_back(std::move(comment));
+				}
+				// A version 4 record is one that carries a file comment.
+				if (version == 4U && std::ranges::none_of(proposal.Comments, &core::review_submission_comment::FileSubject)) {
+					return std::nullopt;
 				}
 			}
 			proposal.Target        = target.Semantic;

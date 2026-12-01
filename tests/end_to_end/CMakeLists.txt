@@ -4737,8 +4737,10 @@ set_tests_properties(application_agent_suggestion_range_public_path PROPERTIES
 # the scoped writing stub as the installed Claude.
 # A draft comment GitHub cannot attach to its line (owner, 2026-12-01): the
 # warning on its own backdrop with its corrective actions, in the drawer and on
-# Finish your review; Move, Ask the Fixture agent, Post on the file, and the
-# review submitted with the moved comments. `--before` draws the reported
+# Finish your review; Move, Place nearby (the Fixture agent), Post on file
+# into the review in progress ([[BPR-2457]]) and the review submitted through
+# GitHub's pending review, then Post on file at once with no review in
+# progress. `--before` draws the reported
 # states of the build before it; `--render DIR` draws the drawer and the sheet.
 bpr_add_executable(test_unattachable_comment_public_path unattachable_comment_public_path.cpp)
 if(APPLE)

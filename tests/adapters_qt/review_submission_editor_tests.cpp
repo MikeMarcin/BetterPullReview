@@ -675,6 +675,12 @@ auto main(int argc, char** argv) -> int
 	const auto deletes   = editor.pending_list()->findChildren<QToolButton*>(QStringLiteral("wholeReviewPendingDelete"));
 	expect(rowsShown.size() == 2 && deletes.size() == 2, "each pending comment is a row with its own Delete");
 	{
+		// [[BPR-2457]]. A file comment in the review says so where it is.
+		auto       file  = core::review_submission_comment{ .Draft = core::review_draft_id{ 77U }, .DraftRevision = 1U, .Path = "src/app.cpp", .Line = 85U, .Body = "nit: Rename this.", .FileSubject = true };
+		const auto texts = qt::review_comments_copy_text(std::span{ &file, 1U });
+		expect(texts == QStringLiteral("src/app.cpp:86 (file)\nnit: Rename this."), "a file comment's copied header names the line it links and the file");
+	}
+	{
 		// [[BPR-1715]]. While a submission may hold its comments, no row
 		// offers Delete, and a Delete asked for anyway asks nothing.
 		auto held        = finishing;

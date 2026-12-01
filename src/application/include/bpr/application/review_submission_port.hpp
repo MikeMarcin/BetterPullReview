@@ -19,10 +19,14 @@ namespace bpr::application {
 	/// GitHub's answer names no comment, so none is named here.
 	/// [[BPR-1853]]. `own_pull_request`: the author approved or requested
 	/// changes on their own pull request, which GitHub takes only as Comment.
+	/// [[BPR-2457]]. `file_comment`: GitHub refused a file comment as a
+	/// thread of the review's pending review (an older GitHub Enterprise
+	/// Server); the pending review was discarded and nothing was published.
 	enum class review_submission_refusal : std::uint8_t { none,
 														  review,
 														  unplaceable_line,
-														  own_pull_request };
+														  own_pull_request,
+														  file_comment };
 
 	/// \brief Retains complete request correlation even when no receipt is available.
 	struct review_submission_result

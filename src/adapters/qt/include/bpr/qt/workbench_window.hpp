@@ -671,7 +671,14 @@ namespace bpr::qt {
 		/// line, for the host to perform on the draft shown: Move to the
 		/// nearest changed line, or Ask the agent to place it. Post on the
 		/// file is the drawer's own Publish, explicitly chosen.
+		/// [[BPR-2457]]. While Post on file joins the review in progress, it
+		/// is dispatched here too, for any draft, shown or held.
 		void set_unattachable_dispatch(std::function<void(core::review_draft_id, core::unattachable_action, const core::unattachable_comment_decision&)> aDispatch);
+		/// \brief [[BPR-2457]]. Whether Post on file adds the comment to the
+		/// review in progress (`core::decide_file_comment_destination`, the
+		/// host's to decide) rather than posting it now on its own.
+		void               set_post_on_file_joins_review(bool aJoins);
+		[[nodiscard]] auto post_on_file_joins_review() const noexcept -> bool { return PostOnFileJoinsReview; }
 		/// \brief What the agent's placement of `aDraft` came to: running, or
 		/// why nothing moved (`aOutcome`); empty forgets it.
 		void present_placement_outcome(core::review_draft_id aDraft, bool aRunning, const QString& aOutcome);
@@ -3697,6 +3704,10 @@ namespace bpr::qt {
 		/// What \p aWidget reads as, for zooming: in a conversation or
 		/// report, in the comparison, or neither.
 		[[nodiscard]] auto zoom_place_of(const QWidget* aWidget) const -> core::zoom_place;
+		/// [[BPR-2459]]. Whether the text zoom the commands step is the tour's
+		/// tab's: the keyboard in it, or the tab in front with the keyboard
+		/// nowhere that decides.
+		[[nodiscard]] auto text_zoom_scales_the_tour() const -> bool;
 		/// The text the zoom commands scale now, to show the indicator over.
 		[[nodiscard]] auto text_zoom_anchor() const -> QWidget*;
 		void               show_text_zoom(std::uint32_t aPercent);
@@ -3903,6 +3914,8 @@ namespace bpr::qt {
 		/// The draft whose Post on the file the reviewer chose: its Publish
 		/// is offered although GitHub takes no line comment there.
 		std::optional<core::review_draft_id> FilePostConsent;
+		/// [[BPR-2457]]. Post on file goes into the review in progress.
+		bool PostOnFileJoinsReview = false;
 		/// An action chosen on Finish your review, for when its comment shows.
 		std::optional<std::pair<core::review_draft_id, core::unattachable_action>>                                        PendingUnattachable;
 		std::function<void(core::review_draft_id, core::unattachable_action, const core::unattachable_comment_decision&)> UnattachableDispatch;

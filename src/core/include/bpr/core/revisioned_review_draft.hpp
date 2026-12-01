@@ -55,18 +55,22 @@ namespace bpr::core {
 		/// [[BPR-1732]]. With an edit, Convert's: the draft becomes a file
 		/// comment (`review_comment_draft::FileSubject`) and leaves the review
 		/// it was pending in, in the same revision as its new words.
-		/// \details An invalid command with any other kind, a reply target, a
-		/// range or a pending mark change. A policy refusal for a reply or a
-		/// range (`invalid_range`) and for a draft a submitted review holds
+		/// \details An invalid command with any other kind, a reply target or
+		/// a range change. A policy refusal for a reply or a range
+		/// (`invalid_range`) and for a draft a submitted review holds
 		/// (`invalid_review_mark`).
+		/// [[BPR-2457]]. With `ChangePending` it takes `Pending` as its mark
+		/// instead of leaving the review: Post on file while a review is in
+		/// progress makes the draft a file comment that review carries.
 		bool ToFileSubject = false;
 	};
 
 	/// \brief [[BPR-1732]]. Whether a draft may be a file comment: a new
-	/// comment on one line, never pending in a review.
+	/// comment on one line. [[BPR-2457]]: it may be pending in a review,
+	/// which then carries it as a file comment.
 	[[nodiscard]] constexpr auto valid_file_subject(const review_comment_draft& aDraft) noexcept -> bool
 	{
-		return !aDraft.FileSubject || (!aDraft.ReplyToThread && !aDraft.StartLine && !aDraft.InReview && !thread_bound_anchor(aDraft.Anchor));
+		return !aDraft.FileSubject || (!aDraft.ReplyToThread && !aDraft.StartLine && !thread_bound_anchor(aDraft.Anchor));
 	}
 	enum class revisioned_draft_refusal : std::uint8_t { none,
 														 conflict,

@@ -3321,8 +3321,10 @@ nit: scale could be constexpr.
 ```
 
 The header is the full path and the one-based line, or `start-end` for a
-range, with " (LEFT)" for a comment on the base side. A review carries only
-line comments, so no row is a file comment or a reply. The summary is not part
+range, with " (LEFT)" for a comment on the base side. A review carries line
+comments and ([[BPR-2457]]) file comments the reviewer posted on the file
+while it was in progress, never a reply; a file comment's header names the
+line it links. The summary is not part
 of the list and is copied from its own field. A right-click inside the
 selection keeps it; outside, it selects that row alone. Return, a double click
 and the menu's openings still act on the one row they are on, and Tab, the
@@ -3864,9 +3866,25 @@ refuses such a line unless GitHub accepted one. A comment already pending in a
 review that the core places outside GitHub's diff is held, unless GitHub
 accepted such a comment, as a suggestion GitHub cannot apply is held
 (RFC-BPR-0090): its row on Finish your review and the comment
-itself say why in the reading amber and offer **Publish as file comment**,
-which publishes it on its own and takes it out of the review, and Comment,
-Approve, Request changes and Submit wait until none is held. A range outside a
+itself say why in the reading amber and offer **Post on file**, and Comment,
+Approve, Request changes and Submit wait until none is held. The warning's
+actions are worded to fit one row at the drawer's default width: **Move to
+line N**, **Place nearby** (the agent's, in its accent) and **Post on file**
+(the owner, 2026-12-01). [[BPR-2457]] (the owner, 2026-12-01: "File comments
+should be allowed to be added to the pending review instead of posted
+immediately"): while a review is in progress (drafts held for Start a review
+or Finish your review), Post on file makes the comment a file comment of that
+review, linking its line, posted when the review is submitted; with no review
+in progress it posts the comment at once, on its own, as before. GitHub's REST
+review takes no file comment, so a review carrying one is sent as GitHub's
+pending review: created with its summary and line comments, each file comment
+added as a file thread (GraphQL `addPullRequestReviewThread`, `subjectType:
+FILE`), then submitted with its verdict. Only the submit publishes; an attempt
+that cannot finish deletes its pending review, and a recovery never submits
+one. A server that refuses a file thread (an older GitHub Enterprise Server)
+has the review reported not published with nothing posted; for the rest of
+the session its file comments in a review are held with Post on file, which
+then posts on its own. A range outside a
 hunk is held with no action: it is deleted or written on one line. A review
 that carried such a line because GitHub had accepted one, and that GitHub then
 refuses for a line it can't place, is reported not published; the learned fact

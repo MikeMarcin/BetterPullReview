@@ -1,10 +1,13 @@
 #include "bpr/qt/text_zoom.hpp"
 
+#include "bpr/qt/quiet_push_button.hpp"
+
 #include <QApplication>
 #include <QEvent>
 #include <QNativeGestureEvent>
 #include <QObject>
 #include <QPointer>
+#include <QPushButton>
 #include <QVariant>
 #include <QWheelEvent>
 
@@ -24,6 +27,9 @@ namespace bpr::qt {
 		constexpr auto window_property = "bprTextZoomPercent";
 		/// On a part inside a reading surface: kept at the interface's size.
 		constexpr auto fixed_property = "bprTextZoomFixed";
+		/// On a part: the native push buttons inside it keep the interface's
+		/// size.
+		constexpr auto native_buttons_property = "bprTextZoomNativeButtons";
 
 		[[nodiscard]] auto is_root(const QWidget& aWidget) -> bool { return aWidget.property(root_property).toBool(); }
 
@@ -116,7 +122,10 @@ namespace bpr::qt {
 				aRoot.setFont(QFont{ });
 			}
 			for (const auto& [part, font] : parts) {
-				if (part == nullptr) {
+				// A part kept at the interface's size since the parts were
+				// taken (a native button, as a font change reached its holder)
+				// is left be.
+				if (part == nullptr || (part != &aRoot && is_fixed(*part))) {
 					continue;
 				}
 				const auto target = scaled_font(font, ratio);
@@ -140,7 +149,7 @@ namespace bpr::qt {
 		protected:
 			auto eventFilter(QObject* const aWatched, QEvent* const aEvent) -> bool override
 			{
-				if (aWatched == Root && (aEvent->type() == QEvent::Show || aEvent->type() == QEvent::ParentChange)) {
+				if (aWatched == Root && is_root(*Root) && (aEvent->type() == QEvent::Show || aEvent->type() == QEvent::ParentChange)) {
 					rescale(*Root, wanted_of(*Root));
 				}
 				return QObject::eventFilter(aWatched, aEvent);
@@ -148,6 +157,43 @@ namespace bpr::qt {
 
 		private:
 			QWidget* Root = nullptr;
+		};
+
+		/// \brief A native push button: the platform draws its bezel, whose
+		/// height is the platform's.
+		[[nodiscard]] auto is_native_push(QWidget& aWidget) -> bool
+		{
+			auto* const button = qobject_cast<QPushButton*>(&aWidget);
+			return button != nullptr && !button->isFlat() && dynamic_cast<quiet_push_button*>(button) == nullptr;
+		}
+
+		[[nodiscard]] auto keeps_native_buttons(const QWidget& aWidget) -> bool
+		{
+			for (const auto* part = aWidget.parentWidget(); part != nullptr && !part->isWindow(); part = part->parentWidget()) {
+				if (part->property(native_buttons_property).toBool()) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/// \brief Keeps each native push button made inside a holder at the
+		/// interface's size, as it is first polished.
+		class native_button_keeper final : public QObject
+		{
+		public:
+			using QObject::QObject;
+
+		protected:
+			auto eventFilter(QObject* const aWatched, QEvent* const aEvent) -> bool override
+			{
+				if (aEvent->type() == QEvent::Polish) {
+					if (auto* const widget = qobject_cast<QWidget*>(aWatched); widget != nullptr && !is_fixed(*widget) && is_native_push(*widget) && keeps_native_buttons(*widget)) {
+						keep_interface_size(*widget);
+					}
+				}
+				return QObject::eventFilter(aWatched, aEvent);
+			}
 		};
 
 		/// \brief ⌘-scroll and pinch over a window's reading surfaces, as steps.
@@ -243,7 +289,24 @@ namespace bpr::qt {
 			return;
 		}
 		aRoot.setProperty(root_property, true);
-		aRoot.installEventFilter(new text_zoom_follower{ aRoot });
+		if (aRoot.findChild<QObject*>(QStringLiteral("textZoomFollower"), Qt::FindDirectChildrenOnly) == nullptr) {
+			aRoot.installEventFilter(new text_zoom_follower{ aRoot });
+		}
+		// A part that becomes a surface where it already stands takes the
+		// zoom now: no show or move of its own is coming.
+		rescale(aRoot, wanted_of(aRoot));
+	}
+
+	void end_text_zoom_root(QWidget& aRoot)
+	{
+		if (!is_root(aRoot)) {
+			return;
+		}
+		// Back at the interface's size first, while the surface still says
+		// what it is drawn at, then a part like any other.
+		rescale(aRoot, 1.0);
+		aRoot.setProperty(root_property, false);
+		aRoot.setProperty(applied_property, QVariant{ });
 	}
 
 	void keep_interface_size(QWidget& aPart)
@@ -254,6 +317,21 @@ namespace bpr::qt {
 		auto font = aPart.font();
 		font.setPointSizeF(QApplication::font(&aPart).pointSizeF());
 		aPart.setFont(font);
+	}
+
+	void keep_native_buttons_at_interface_size(QWidget& aHolder)
+	{
+		aHolder.setProperty(native_buttons_property, true);
+		if (qApp->findChild<QObject*>(QStringLiteral("textZoomNativeButtonKeeper"), Qt::FindDirectChildrenOnly) == nullptr) {
+			auto* const keeper = new native_button_keeper{ qApp };
+			keeper->setObjectName(QStringLiteral("textZoomNativeButtonKeeper"));
+			qApp->installEventFilter(keeper);
+		}
+		for (auto* const button : aHolder.findChildren<QPushButton*>()) {
+			if (!button->isWindow() && !is_fixed(*button) && is_native_push(*button)) {
+				keep_interface_size(*button);
+			}
+		}
 	}
 
 	auto set_text_zoom(QWidget& aWindow, const std::uint32_t aPercent) -> bool

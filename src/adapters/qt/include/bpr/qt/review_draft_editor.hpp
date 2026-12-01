@@ -174,9 +174,12 @@ namespace bpr::qt {
 		/// [[BPR-1732]]. The draft Convert makes a file comment with its next
 		/// edit, until that edit is dispatched.
 		std::optional<core::review_draft_id> PendingFileSubject;
-		QTimer*                              Flush   = nullptr;
-		QAction*                             Reload  = nullptr;
-		QAction*                             Reapply = nullptr;
+		/// [[BPR-2457]]. The review that file comment stays pending in (Post
+		/// on file while a review is in progress), or none to leave it.
+		std::optional<core::review_pending_mark> PendingFileSubjectMark;
+		QTimer*                                  Flush   = nullptr;
+		QAction*                                 Reload  = nullptr;
+		QAction*                                 Reapply = nullptr;
 	};
 	struct review_draft_editor_members
 	{
@@ -400,7 +403,9 @@ namespace bpr::qt {
 		/// \details Like `change_range`, shown at once and settled by the edit.
 		/// False, and nothing is sent, when the shown draft is not editable
 		/// here, is a reply or is on several lines.
-		auto convert_to_file_comment(const QString& aBody) -> bool;
+		/// [[BPR-2457]]. With \p aInReview the file comment is pending in that
+		/// review, which carries it, instead of leaving the review.
+		auto convert_to_file_comment(const QString& aBody, std::optional<core::review_pending_mark> aInReview = std::nullopt) -> bool;
 		/// \brief [[BPR-1084]]. What the thread the shown reply answers is
 		/// attached to, from the accepted conversation projection, or none.
 		/// \details Only the mark beside Publish reads it. A reply with none

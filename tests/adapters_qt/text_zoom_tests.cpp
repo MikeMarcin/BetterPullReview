@@ -13,8 +13,15 @@
 /// again. What stands outside a surface never moves, and the window's real
 /// reading surfaces are registered: the Agent tab's conversation and
 /// question field.
+///
+/// [[BPR-2459]], owner on the look of 2026-12-01: "No author tour document
+/// isn't affected". A part that reads in one place and is chrome in another
+/// (the tour editor: the tour's tab, the drawer's route) stops being a
+/// surface and starts again, and the tour's tab reads at the zoom.
 
 #include "bpr/qt/agent_tab_view.hpp"
+#include "bpr/qt/quiet_push_button.hpp"
+#include "bpr/qt/review_tour_editor.hpp"
 #include "bpr/qt/text_zoom.hpp"
 #include "bpr/qt/workbench_window.hpp"
 
@@ -22,6 +29,7 @@
 #include <QFont>
 #include <QLabel>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QScrollArea>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -172,6 +180,93 @@ namespace {
 		settle();
 		expect(window.zoom_target() == core::zoom_target::text || !window.isActiveWindow(), "with the keyboard in the question field the commands scale the text");
 	}
+
+	void test_a_part_stops_and_starts_being_a_surface()
+	{
+		auto window = QWidget{ };
+		new QVBoxLayout{ &window };
+		auto* const part = new QWidget{ &window };
+		new QVBoxLayout{ part };
+		window.layout()->addWidget(part);
+		auto* const words = bold_label(*part, QStringLiteral("The tour's stop"));
+		window.show();
+		settle();
+		const auto native = QApplication::font().pointSizeF();
+		expect(qt::set_text_zoom(window, 150U), "the window is zoomed");
+		settle();
+		expect(near(words->font().pointSizeF(), native) && qt::text_zoom_root_of(*words) == nullptr, "a part that is not a surface keeps the interface's size");
+
+		// Made a surface where it stands: it takes the window's zoom at once.
+		qt::make_text_zoom_root(*part);
+		expect(near(words->font().pointSizeF(), native * 1.5) && near(qt::text_zoom_factor(*words), 1.5), "a part made a surface in a zoomed window is drawn at the zoom at once");
+		auto* const later = bold_label(*part, QStringLiteral("Made while a surface"));
+		expect(qt::set_text_zoom(window, 200U), "twice the size");
+		settle();
+		expect(near(words->font().pointSizeF(), native * 2.0) && near(later->font().pointSizeF(), native * 2.0), "it follows the zoom while it is one");
+
+		// No longer a surface: back at the interface's size, and a zoom no
+		// longer reaches it.
+		qt::end_text_zoom_root(*part);
+		settle();
+		expect(near(words->font().pointSizeF(), native) && near(later->font().pointSizeF(), native) && qt::text_zoom_root_of(*words) == nullptr && near(qt::text_zoom_factor(*words), 1.0),
+			   "a part that stops being a surface is at the interface's size");
+		expect(!part->testAttribute(Qt::WA_SetFont), "and inherits the interface's font again");
+		expect(qt::set_text_zoom(window, 125U), "the zoom moves on");
+		part->hide();
+		part->show();
+		settle();
+		expect(near(words->font().pointSizeF(), native), "neither a zoom nor a show reaches a part that is not a surface");
+
+		// A surface again: at the zoom in effect, once.
+		qt::make_text_zoom_root(*part);
+		settle();
+		expect(near(words->font().pointSizeF(), native * 1.25) && part->findChildren<QObject*>(QStringLiteral("textZoomFollower"), Qt::FindDirectChildrenOnly).size() == 1,
+			   "a surface again takes the zoom in effect, with one follower");
+	}
+
+	void test_the_tour_tab_reads_at_the_zoom()
+	{
+		auto window = QWidget{ };
+		new QVBoxLayout{ &window };
+		auto* const editor = new qt::review_tour_editor{ &window };
+		window.layout()->addWidget(editor);
+		window.resize(900, 700);
+		window.show();
+		settle();
+		// A window stands the editor in its drawer: the route.
+		editor->set_mode(qt::tour_editor_mode::route);
+		expect(qt::set_text_zoom(window, 200U), "the window is at twice the size");
+		settle();
+		auto* const title  = editor->document_title();
+		const auto  native = title->font().pointSizeF();
+		expect(qt::text_zoom_root_of(*editor) == nullptr, "the drawer's route is chrome, not a reading surface");
+
+		editor->set_mode(qt::tour_editor_mode::document);
+		settle();
+		expect(qt::text_zoom_root_of(*title) == editor && near(title->font().pointSizeF(), native * 2.0), "the tour's tab reads at the window's zoom, its title included");
+		expect(near(qt::text_zoom_factor(*editor->head_card()), 2.0), "the head card reads at it too");
+		// A native push button keeps the platform's bezel and the interface's
+		// size; a quiet one paints its own face and zooms.
+		for (auto* const button : editor->findChildren<QPushButton*>()) {
+			if (!button->isFlat() && dynamic_cast<qt::quiet_push_button*>(button) == nullptr && !button->text().isEmpty()) {
+				expect(near(button->font().pointSizeF(), QApplication::font(button).pointSizeF()) && qt::text_zoom_root_of(*button) == nullptr,
+					   "a native button keeps the interface's size: " + button->text().toStdString());
+			}
+		}
+		auto* const later = new QPushButton{ QStringLiteral("Made later"), editor->head_card() };
+		editor->head_card()->layout()->addWidget(later);
+		later->show();
+		settle();
+		expect(near(later->font().pointSizeF(), QApplication::font(later).pointSizeF()) && qt::text_zoom_root_of(*later) == nullptr,
+			   "a native button made after the zoom keeps the interface's size too");
+		qt::set_text_zoom(window, 150U);
+		settle();
+		expect(near(title->font().pointSizeF(), native * 1.5), "it follows each step");
+
+		editor->set_mode(qt::tour_editor_mode::route);
+		settle();
+		expect(qt::text_zoom_root_of(*editor) == nullptr && near(title->font().pointSizeF(), native), "back in the drawer the route is at the interface's size");
+	}
 } // namespace
 
 int main(int argc, char** argv)
@@ -180,6 +275,8 @@ int main(int argc, char** argv)
 	test_every_part_follows_each_step();
 	test_a_surface_shown_after_a_zoom_takes_it();
 	test_the_agent_tab_reads_at_the_zoom();
+	test_a_part_stops_and_starts_being_a_surface();
+	test_the_tour_tab_reads_at_the_zoom();
 	std::cout << "text-zoom:pass\n";
 	return EXIT_SUCCESS;
 }

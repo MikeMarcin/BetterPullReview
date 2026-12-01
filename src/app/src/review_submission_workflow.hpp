@@ -97,6 +97,12 @@ namespace bpr::app {
 		/// outside the diff, and the page then holds that comment.
 		using unplaceable_refusal_observer = std::function<void(const application::review_submission_request&)>;
 		void set_unplaceable_refusal_observer(unplaceable_refusal_observer);
+		/// \brief [[BPR-2457]]. GitHub's answer to a review that carried a
+		/// file comment as a thread of its pending review: published (true),
+		/// or refused for that file comment (false). The composition learns
+		/// from it whether this server takes a file comment in a review.
+		using file_comment_answer_observer = std::function<void(const application::review_submission_request&, bool)>;
+		void set_file_comment_answer_observer(file_comment_answer_observer);
 		/// \brief [[BPR-1816]]. The profile's finish choices as accepted
 		/// now, asked when GitHub answers a submission. Without one, every
 		/// verdict uses the defaults.
@@ -237,6 +243,7 @@ namespace bpr::app {
 		std::optional<application::review_submission_request> Recovering;
 		publication_observer                                  PublicationObserved;
 		unplaceable_refusal_observer                          UnplaceableRefusalObserved;
+		file_comment_answer_observer                          FileCommentAnswerObserved;
 		/// [[BPR-1816]]. The finish choices, and the key of the submission
 		/// this window's Submit sent and whose first answer is still awaited.
 		/// Any other answer (Check status, a review found on opening) is a

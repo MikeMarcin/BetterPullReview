@@ -1686,7 +1686,7 @@ namespace bpr::qt {
 			return core::zoom_place::other;
 		}
 		const auto inside = [aWidget](const QWidget* const aPart) { return aPart != nullptr && (aPart == aWidget || aPart->isAncestorOf(aWidget)); };
-		if (text_zoom_root_of(*aWidget) != nullptr || inside(Drawers[1].Panel) || inside(ItemSideChat) || inside(ReportView) || inside(DiscussPage)) {
+		if (text_zoom_root_of(*aWidget) != nullptr || inside(Drawers[1].Panel) || inside(ItemSideChat) || inside(ReportView) || inside(TourDocument) || inside(DiscussPage)) {
 			return core::zoom_place::text;
 		}
 		if (inside(ComparisonSurface) || inside(Drawers[0].Panel)) {
@@ -1701,15 +1701,30 @@ namespace bpr::qt {
 		if (CentreStack != nullptr && CentreStack->currentWidget() == DiscussPage && DiscussPage != nullptr) {
 			page = core::zoom_place::text;
 		} else if (CentreStack != nullptr && CentreStack->currentWidget() == ComparisonPage && ComparisonPage != nullptr) {
-			page = ReportShown ? core::zoom_place::text : core::zoom_place::code;
+			// [[BPR-2459]]. The tour's tab is a document, as a report is.
+			page = ReportShown || TourShown ? core::zoom_place::text : core::zoom_place::code;
 		}
 		return core::zoom_target_of(zoom_place_of(QApplication::focusWidget()), page);
+	}
+
+	auto workbench_window::text_zoom_scales_the_tour() const -> bool
+	{
+		// The keyboard in the tour's tab, or nowhere that decides with the
+		// tab in front.
+		if (!TourShown || TourDocument == nullptr) {
+			return false;
+		}
+		const auto* const focus = QApplication::focusWidget();
+		if (focus != nullptr && (focus == TourDocument || TourDocument->isAncestorOf(focus))) {
+			return true;
+		}
+		return zoom_place_of(focus) == core::zoom_place::other && CentreStack != nullptr && CentreStack->currentWidget() == ComparisonPage;
 	}
 
 	auto workbench_window::text_zoom_anchor() const -> QWidget*
 	{
 		const auto* const focus = QApplication::focusWidget();
-		for (auto* const part : { static_cast<QWidget*>(ItemSideChat), static_cast<QWidget*>(ReportView), DiscussPage, static_cast<QWidget*>(Drawers[1].Panel) }) {
+		for (auto* const part : { static_cast<QWidget*>(ItemSideChat), static_cast<QWidget*>(ReportView), TourDocument, DiscussPage, static_cast<QWidget*>(Drawers[1].Panel) }) {
 			if (part != nullptr && part->isVisible() && focus != nullptr && (part == focus || part->isAncestorOf(focus))) {
 				return part;
 			}
@@ -1719,6 +1734,9 @@ namespace bpr::qt {
 		}
 		if (ReportShown && ReportView != nullptr && ReportView->isVisible()) {
 			return ReportView;
+		}
+		if (TourShown && TourDocument != nullptr && TourDocument->isVisible()) {
+			return TourDocument;
 		}
 		if (Drawers[1].Panel != nullptr && Drawers[1].Panel->isVisible()) {
 			return Drawers[1].Panel;
@@ -1807,6 +1825,20 @@ namespace bpr::qt {
 			}
 			const auto& ui      = *TextZoom;
 			const auto  towards = [&ui](const core::zoom_step aStep) { return core::stepped_text_zoom(ui, aStep); };
+			// [[BPR-2459]]. With the tour's tab what the commands scale, they
+			// say so: the tour, and the conversations that share its zoom.
+			if (text_zoom_scales_the_tour()) {
+				describe_action(ZoomInAction, core::text_zoom_steps_from(ui, core::zoom_step::in),
+								tr("Show the tour and conversations larger: %1%.").arg(towards(core::zoom_step::in)),
+								tr("The tour and conversations are as large as they go: %1%.").arg(ui.ZoomPercent));
+				describe_action(ZoomOutAction, core::text_zoom_steps_from(ui, core::zoom_step::out),
+								tr("Show the tour and conversations smaller: %1%.").arg(towards(core::zoom_step::out)),
+								tr("The tour and conversations are as small as they go: %1%.").arg(ui.ZoomPercent));
+				describe_action(ActualSizeAction, core::text_zoom_steps_from(ui, core::zoom_step::actual_size),
+								tr("Show the tour and conversations at the interface's size, 100%."),
+								tr("The tour and conversations are at the interface's size, 100%."));
+				return;
+			}
 			describe_action(ZoomInAction, core::text_zoom_steps_from(ui, core::zoom_step::in),
 							tr("Show conversations and reports larger: %1%.").arg(towards(core::zoom_step::in)),
 							tr("Conversations and reports are as large as they go: %1%.").arg(ui.ZoomPercent));

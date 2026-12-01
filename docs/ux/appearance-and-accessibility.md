@@ -223,18 +223,24 @@ conversation does not lose the code's width.
 - **What it scales.** The reading surfaces, and only they: every chat's
   conversation and question field (the Agent tab, a tour's chat, the side chat
   about an item, a local draft's discussion), the comment cards in Comments
-  and in Discuss with the open thread and its reply field, and a report's
-  page with its menu. Code inside them (fenced blocks, inline code, a
-  report's code boxes) scales with them from Code size. The drawer's tabs,
-  headers, chips and tools stand outside and keep the interface's size, so a
-  280 pixel drawer stays sound. Discuss's column and a report's reading width
-  grow with the zoom, so a line keeps its words.
+  and in Discuss with the open thread and its reply field, a report's
+  page with its menu, and the tour's tab: its title, stops, explanations,
+  fields, number rings and the agent's proposed parts ([[BPR-2459]]); a
+  native push button there keeps the interface's size and the platform's
+  bezel, which on macOS turns square when its font grows. Code inside them
+  (fenced blocks, inline code, a report's code boxes, a stop's lines)
+  scales with them from Code size. The drawer's tabs, headers, chips and
+  tools stand outside and keep the interface's size, so a 280 pixel drawer
+  stays sound; the tour's route in the drawer is the drawer's. Discuss's
+  column and the reading width of a report and of the tour's tab grow with
+  the zoom, so a line keeps its words.
 - **Which zoom a command steps.** View > Zoom In, Zoom Out and Actual Size
   (and ⌘= / ⌘+, ⌘−, ⌘0) step the zoom of the part that holds the keyboard:
-  the right drawer, the side chat about an item, a report or Discuss step
-  Text zoom; the comparison, Files and the review bar step Diff zoom. With
-  the keyboard in neither, the page in front decides: a report or Discuss is
-  text, and every other page steps Diff zoom as before. The core decides
+  the right drawer, the side chat about an item, a report, the tour's tab or
+  Discuss step Text zoom; the comparison, Files and the review bar step Diff
+  zoom. With the keyboard in neither, the page in front decides: a report,
+  the tour's tab or Discuss is text, and every other page steps Diff zoom as
+  before. The core decides
   (`core::zoom_target_of`); each command's state and tooltip follow the
   keyboard as it moves. ⌘-scroll and pinch step Text zoom over a reading
   surface, as they step Diff zoom over the code.
@@ -242,7 +248,8 @@ conversation does not lose the code's width.
   the comparison's steps between two thirds and twice the size. Twice is the
   size text must reach without losing content (WCAG 1.4.4) and the most a
   280 pixel drawer holds a word at without panning sideways; the composed
-  drawer course judges every chat, Comments and a report at 200%.
+  drawer course judges every chat, Comments, a report and the tour's tab at
+  200%.
 - **Indicator.** A pill like the comparison's, at the top centre of the text
   that zoomed, says the percentage and "text" for 1.2 seconds, and "Text zoom
   125%" is a polite accessibility announcement.

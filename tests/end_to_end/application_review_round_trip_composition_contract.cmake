@@ -4240,8 +4240,14 @@ function(bpr_verify_app_source_tree app_source_root)
 	# with its chats and the follower in the drawer, author-only. Tour
 	# publication, grants and transports are unchanged; full application and
 	# mutation-branch digests are unchanged.
+	# [[BPR-2457]] reseal: window_unattachable_comment.cpp, window_review_drafts.cpp,
+	# window_commit_filter.cpp, window_construction.cpp, window_composition.hpp,
+	# review_submission_workflow.{cpp,hpp} and the tests-only review submission
+	# fixture: Post on file adds a comment to the review in progress as a file
+	# comment, which the review submission session sends through GitHub's
+	# pending review. Grants and transports are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "3cd5cf1a3cec04a149090a2add0217aa7ede82c5bac7f85b33e81d92e9b02ec3"
+        "919deaab95e6f652152cbb163f9ba458e16c6cf38ac960ce7bf3a3ba5f20576b"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

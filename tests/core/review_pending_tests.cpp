@@ -343,7 +343,10 @@ namespace {
 		const auto proposal = propose_publication(accepted(file, command(file, kind::begin_publish), "it is published on its own").Draft, review_disposition::comment);
 		expect(proposal && proposal->FileSubject, "its proposal is a file comment's");
 
-		refused(file, command(file, kind::edit, std::optional{ mark() }), review_draft_rejection::invalid_review_mark, "a file comment cannot be started in a review");
+		// [[BPR-2457]]. A file comment may be started in a review, which
+		// carries it as a comment on the file.
+		const auto started = accepted(file, command(file, kind::edit, std::optional{ mark() }), "a file comment can be started in a review");
+		expect(started.Draft.FileSubject && started.Draft.InReview == std::optional{ mark() } && valid_file_subject(started.Draft), "it stays a file comment, pending");
 		auto range        = command(file, kind::edit);
 		range.ChangeRange = true;
 		range.StartLine   = 420U;
@@ -363,9 +366,22 @@ namespace {
 		onReply.ToFileSubject     = true;
 		refused(reply, onReply, review_draft_rejection::invalid_range, "nor is a reply");
 
-		auto both          = command(draft, kind::edit, std::optional{ mark() });
-		both.ToFileSubject = true;
-		expect(apply(draft, both).Refusal == revisioned_draft_refusal::invalid_command, "Convert sets no pending mark of its own");
+		// [[BPR-2457]]. Post on file in a review: Convert with the review's
+		// mark keeps the draft pending, a file comment the review carries.
+		auto both           = command(pending, kind::edit, std::optional{ mark() });
+		both.ToFileSubject  = true;
+		const auto inReview = accepted(pending, both, "Post on file keeps it in the review");
+		expect(inReview.Draft.FileSubject && inReview.Draft.InReview == std::optional{ mark() } && inReview.Revision == pending.Revision + 1U, "a file comment pending in the same revision");
+		auto joins          = command(draft, kind::edit, std::optional{ mark() });
+		joins.ToFileSubject = true;
+		expect(accepted(draft, joins, "a draft outside the review joins it as a file comment").Draft.InReview == std::optional{ mark() }, "with the mark given");
+		auto held            = accepted(inReview, command(inReview, kind::begin_publish, std::optional{ mark("submission-1") }), "the review's Submit holds it");
+		auto again2          = command(held, kind::edit);
+		again2.ToFileSubject = true;
+		refused(held, again2, review_draft_rejection::already_publishing, "a file comment a submission holds is not changed");
+		auto keyed          = command(draft, kind::edit, std::optional{ mark("submission-1") });
+		keyed.ToFileSubject = true;
+		refused(draft, keyed, review_draft_rejection::invalid_review_mark, "Post on file never gives a submission key");
 		auto publish          = command(draft, kind::begin_publish);
 		publish.ToFileSubject = true;
 		expect(apply(draft, publish).Refusal == revisioned_draft_refusal::invalid_command, "and goes only with an edit");

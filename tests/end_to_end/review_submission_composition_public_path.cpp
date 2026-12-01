@@ -1279,7 +1279,10 @@ auto main(int argc, char** argv) -> int
 			expect((*std::ranges::find_if(reasons, [](const QLabel* aLabel) { return aLabel->isVisible(); }))->text().startsWith(QStringLiteral("GitHub can't attach a comment to line 86: no change in this pull request is near it.")),
 				   "it says why in plain words");
 			auto* const publish = *std::ranges::find_if(actions, [](const QAbstractButton* aButton) { return aButton->isVisible(); });
-			expect(publish->text() == QStringLiteral("Post on the file, linking line 86"), "the action posts it on the file, naming the line it links to");
+			// [[BPR-2457]]. A review is in progress: Post on file keeps it in
+			// the review as a comment on the file.
+			expect(publish->text() == QStringLiteral("Post on file") && publish->toolTip().contains(QStringLiteral("Adds it to your review as a comment on the file that links to line 86")),
+				   "the action adds it to the review on the file, naming the line it links to");
 			expect(!composer.disposition_button(core::review_disposition::comment)->isEnabled(), "Submit is blocked while it is held");
 			std::size_t blocked = 0U;
 			{
@@ -1293,31 +1296,33 @@ auto main(int argc, char** argv) -> int
 				expect(server->ReviewPosts.size() == blocked, "Submit by its key sends nothing while it is held");
 			}
 			publish->click();
-			wait([&] { return access::review_mutation_evidence(*application).FilePosts == before.FilePosts + 1U && composer.shown_draft() && composer.shown_draft()->Comments.size() == 8U; },
-				 "Publish as file comment publishes it on its own and takes it out of the review");
-			const auto after = access::review_mutation_evidence(*application);
-			// [[BPR-1736]] (D2 rejected). Nothing was learned yet: one native
-			// attempt, refused in GitHub.com's shape, and its file comment
-			// followed at once.
+			wait([&] {
+				const auto& draft = composer.shown_draft();
+				return draft && draft->Comments.size() == 9U && composer.held_comments().empty()
+					&& std::ranges::count_if(draft->Comments, [&](const core::review_submission_comment& aComment) { return aComment.FileSubject && aComment.Body == offHunkBody && aComment.Line == 85U; }) == 1;
+			},
+				 "Post on file keeps it in the review as a file comment, and nothing is held");
 			{
 				std::scoped_lock lock{ server->Mutex };
-				expect(server->OffHunkNativePosts == 1U, "one native attempt at the line outside the diff");
+				expect(server->OffHunkNativePosts == 0U && access::review_mutation_evidence(*application).FilePosts == before.FilePosts, "nothing is posted now");
 			}
-			expect(after.NativePosts == before.NativePosts + 1U && after.LastFile && after.LastPath == "review.cpp" && after.LastCommit == access::accepted_head(*application),
-				   "refused, then one file comment at the head");
-			expect(after.LastBody == "https://github.com/octo-org/review-repository/blob/" + access::accepted_head(*application) + "/review.cpp#L86\n\n" + offHunkBody,
-				   "its body is the permalink to head line 86 and the comment word for word");
-			wait([&] { return composer.held_comments().empty() && composer.disposition_button(core::review_disposition::comment)->isEnabled(); }, "with nothing held Submit is allowed");
+			wait([&] { return composer.disposition_button(core::review_disposition::comment)->isEnabled(); }, "with nothing held Submit is allowed");
 			composer.submit_action()->trigger();
 			submitted(composer);
+			const auto fileBody = "https://github.com/octo-org/review-repository/blob/" + access::accepted_head(*application) + "/review.cpp#L86\n\n" + offHunkBody;
 			{
 				std::scoped_lock lock{ server->Mutex };
-				expect(server->ReviewPosts.size() == ownerPost + 2U && server->ReviewPosts.back().find("outside every hunk") == std::string::npos, "one review is posted, without the file comment's text");
+				expect(server->ReviewPosts.size() == ownerPost + 1U && server->PendingReviewPosts.size() == 1U && server->FileThreadPosts.size() == 1U && server->PendingSubmits == 1U,
+					   "one pending review, one file thread and one submit; no review sent whole");
+				expect(server->PendingReviewPosts.back().find("outside every hunk") == std::string::npos, "the pending review's line comments leave the file comment out");
 				for (const auto& body : owner) {
 					expect(std::ranges::count_if(server->PreviousComments, [&body](const application::staged_review_comment& aComment) { return aComment.Body == body; }) == 1, "GitHub holds each of the eight once");
 				}
+				const auto file = std::ranges::find_if(server->PreviousComments, [&fileBody](const application::staged_review_comment& aComment) { return aComment.Body == fileBody; });
+				expect(file != server->PreviousComments.end() && std::ranges::count(server->FileSubjectCommentIds, file->Id) == 1 && file->Review == server->PreviousReviews.back().Id,
+					   "and the file comment once, on the file, in the same review: the permalink to head line 86 and the comment word for word");
 			}
-			expect(access::review_mutation_evidence(*application).FilePosts == before.FilePosts + 1U, "and the file comment was published once");
+			expect(access::review_mutation_evidence(*application).FilePosts == before.FilePosts, "and no file comment was posted on its own");
 		}
 		// [[BPR-1736]] (owner, 2026-10-22). The fact that refusal taught, and
 		// what follows from it: the next line outside the diff is a file comment
@@ -1342,15 +1347,16 @@ auto main(int argc, char** argv) -> int
 				static_cast<void>(::sqlite3_close_v2(database));
 				return rows;
 			};
-			expect(facts("SELECT operation,state,source,product,server_version,line FROM off_hunk_fact") == std::vector<std::string>{ "0,2,2,1,,85" },
-				   "the refusal taught unsupported for a single comment on GitHub.com, from head line 86");
+			// [[BPR-2457]]. Line 86 rode the review as a file comment, so
+			// nothing is learned yet.
+			expect(facts("SELECT operation FROM off_hunk_fact").empty(), "a file comment in a review teaches nothing about line comments");
 			auto& course = application->window();
 			course.close_review_sheet();
 			course.choose_modality(qt::review_modality::review);
 			wait([&] { return access::reveal_fixture_file(*application, "review.cpp") == app::detail::fixture_file_reveal_result::shown; }, "review.cpp is shown");
 			wait([&] { return course.comparison_surface()->select_conversation_line(core::diff_side::right, 95U); }, "head line 96, outside every hunk, is selected");
 			auto* const drawer = course.review_editor();
-			wait([&] { return drawer->target_notice_text().startsWith(QStringLiteral("GitHub can't attach a comment to line 96: no change in this pull request is near it.")); },
+			wait([&] { return drawer->target_notice_text().startsWith(QStringLiteral("GitHub may not attach a comment to line 96: no change in this pull request is near it.")); },
 				 "the editor says why before anything is sent");
 			wait([&] { return course.comment_action()->isEnabled(); }, "Comment is offered");
 			course.comment_action()->trigger();
@@ -1368,16 +1374,23 @@ auto main(int argc, char** argv) -> int
 				return post != nullptr && post->isVisible();
 			},
 				 "the drawer's warning offers Post on the file");
-			expect(post->text() == QStringLiteral("Post on the file, linking line 96"), "naming the line it links to");
+			// With no review in progress, Post on file posts it now. [[BPR-1736]]
+			// (D2 rejected): nothing was learned yet, so GitHub is asked for the
+			// line once, refuses in GitHub.com's shape, and the file comment
+			// follows at once.
+			expect(post->text() == QStringLiteral("Post on file") && post->toolTip().contains(QStringLiteral("GitHub is asked for line 96 first")),
+				   ("Post on file asks GitHub for the line first: " + post->toolTip().toStdString()).c_str());
 			post->click();
 			wait([&] { return access::review_mutation_evidence(*application).FilePosts == before.FilePosts + 1U; }, "Post posts it");
 			const auto after = access::review_mutation_evidence(*application);
 			{
 				std::scoped_lock lock{ server->Mutex };
-				expect(server->OffHunkNativePosts == 1U && after.NativePosts == before.NativePosts && after.LastFile
+				expect(server->OffHunkNativePosts == 1U && after.NativePosts == before.NativePosts + 1U && after.LastFile && after.LastCommit == access::accepted_head(*application)
 						   && after.LastBody == "https://github.com/octo-org/review-repository/blob/" + access::accepted_head(*application) + "/review.cpp#L96\n\n" + body,
-					   "as a file comment linking to the line, with no native attempt");
+					   "one native attempt, refused, then a file comment linking to the line");
 			}
+			expect(facts("SELECT operation,state,source,product,server_version,line FROM off_hunk_fact") == std::vector<std::string>{ "0,2,2,1,,95" },
+				   "the refusal taught unsupported for a single comment on GitHub.com, from head line 96");
 
 			// Say GitHub had accepted such a comment: a review now carries one.
 			static_cast<void>(facts("UPDATE off_hunk_fact SET state=1,source=1,observed_utc_ms=CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)"));
@@ -1423,6 +1436,17 @@ auto main(int argc, char** argv) -> int
 			{
 				std::scoped_lock lock{ server->Mutex };
 				server->OffHunkNative = app::detail::review_submission_fixture_state::off_hunk_answer::accept;
+			}
+			// [[BPR-2457]]. The held comment is deleted, so no review is in
+			// progress and Post on file posts on its own.
+			{
+				const auto rows = composer.pending_list()->findChildren<QToolButton*>(QStringLiteral("wholeReviewPendingDelete"));
+				expect(rows.size() == 1 && rows.front()->isEnabled(), "the held comment's row offers Delete");
+				rows.front()->click();
+				QApplication::processEvents();
+				expect(composer.delete_confirmation() != nullptr, "Delete asks first");
+				composer.delete_confirmation()->findChild<QAbstractButton*>(QStringLiteral("deleteCommentConfirmationConfirm"))->click();
+				wait([&] { return composer.shown_draft() && composer.shown_draft()->Comments.empty(); }, "no review is in progress");
 			}
 			course.close_review_sheet();
 			course.choose_modality(qt::review_modality::review);
