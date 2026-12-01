@@ -4268,8 +4268,16 @@ function(bpr_verify_app_source_tree app_source_root)
 	# --attended-author-worktree look. No grant, provider, transport,
 	# mutation or publication path changes; the mutation-branch digests are
 	# unchanged.
+	# [[BPR-2462]] reseal: tour_publication_plan.{cpp,hpp} give the core
+	# GitHub's file list (tour_anchor_files_of), keep each stop's source gap
+	# and build the refusal banner through the application;
+	# window_tours.cpp observes that list even with no local comparison;
+	# tour_runtime.cpp passes it to `bpr tour` publication. A drafted stop's
+	# head lines now plan like any other; the stops sent and the publication
+	# steps, grants and transports are unchanged; the mutation-branch digests
+	# are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "eb218c00afd4bda609a8dbc2f2b94fa52e94e893a91c0b1393e17ecbdee69de7"
+        "bfac32b01f38155eb638ff06a20cdd4d3d6d45f69de0ec044b9f537233fbc269"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
