@@ -132,6 +132,10 @@ namespace bpr::qt {
 		/// \brief RFC-BPR-0133. Brings the open stop's card into view in the
 		/// tour's tab.
 		void reveal_open_stop();
+		/// \brief RFC-BPR-0133 ([[BPR-2451]]). A stop is being added from the
+		/// code: once it stands in the tour's tab with its fields open, its
+		/// title takes the keyboard, wherever the keyboard was.
+		void take_keyboard_at_new_stop();
 		/// \brief RFC-BPR-0133. The follower's steps: Previous and the next stop.
 		[[nodiscard]] auto previous_button() const noexcept -> QPushButton* { return Previous; }
 		[[nodiscard]] auto next_button() const noexcept -> QPushButton* { return Next; }
@@ -451,6 +455,8 @@ namespace bpr::qt {
 		std::function<void()> EditTourDispatch;
 		QPushButton*          EditTour       = nullptr;
 		bool                  WritingOffered = true;
+		bool                  KeyboardAtNewStop = false;
+		void                  settle_new_stop_keyboard();
 		/// The stop whose fields were open when the tab was left for the code.
 		core::tour_stop_id WrittenWhenLeft;
 		/// The tour's tab's document: where the writer's controls are.

@@ -1376,6 +1376,11 @@ namespace bpr::qt {
 		if (entry.OpenTab && DocumentTabDispatch) {
 			DocumentTabDispatch(core::open_tour_tab_intent{ });
 		}
+		// The stop being added is written at once: its title takes the
+		// keyboard when it stands in the tab.
+		if (entry.EditNewStop && TourEditor != nullptr) {
+			TourEditor->take_keyboard_at_new_stop();
+		}
 		apply_report_surface();
 		if (TourShown) {
 			// At the stop the follower was at, or the one just added, whose

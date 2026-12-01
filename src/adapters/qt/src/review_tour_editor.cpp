@@ -4474,6 +4474,7 @@ namespace bpr::qt {
 				Title->setFocus(Qt::OtherFocusReason);
 			}
 		}
+		settle_new_stop_keyboard();
 		const auto label = [](const core::tour_source_range& aSource) { return QStringLiteral("%1 · %2:%3–%4 · %5").arg(QString::fromStdString(aSource.Path), aSource.First.Side == core::diff_side::left ? QStringLiteral("base") : QStringLiteral("head")).arg(aSource.First.Line + 1U).arg(aSource.Last.Line + 1U).arg(QString::fromStdString(std::string{ core::canonical_hex(aSource.Commit).view() }).left(12)); };
 		for (int index = 0; index < Outline->count(); ++index) {
 			Outline->item(index)->setData(current_role, index == row);
@@ -5058,6 +5059,32 @@ namespace bpr::qt {
 		refresh_excerpt();
 		refresh_foot();
 		refresh_preview();
+		if (!document) {
+			KeyboardAtNewStop = false;
+		}
+		settle_new_stop_keyboard();
+	}
+
+	void review_tour_editor::take_keyboard_at_new_stop()
+	{
+		KeyboardAtNewStop = true;
+		// The stop may already stand there; if it never comes (its lines were
+		// refused), a later stop does not take the keyboard for it.
+		QTimer::singleShot(0, this, [this] { settle_new_stop_keyboard(); });
+		QTimer::singleShot(3'000, this, [this] { KeyboardAtNewStop = false; });
+	}
+
+	void review_tour_editor::settle_new_stop_keyboard()
+	{
+		if (!KeyboardAtNewStop || !writer() || Title == nullptr) {
+			return;
+		}
+		const auto* const stop = selected_stop();
+		if (stop == nullptr || !stop->Title.empty() || StopView.Mode != core::tour_stop_view_mode::edit || !Title->isVisibleTo(window())) {
+			return;
+		}
+		KeyboardAtNewStop = false;
+		Title->setFocus(Qt::OtherFocusReason);
 	}
 
 	void review_tour_editor::refresh_document_head()
