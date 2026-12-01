@@ -2622,7 +2622,7 @@ namespace bpr::app {
 		}
 		// [[BPR-1900]], owner 2026-11-06: stops strongly prefer the change;
 		// where it is comes from each file's patch.
-		auto       files    = tour_anchor_files(aResult);
+		auto files    = tour_anchor_files(aResult);
 		auto proposed = core::propose_tour(*aRun, *answer, files, *draft, TourWorkspaceHead);
 		// [[BPR-2461]]. More stops than the change's budget: kept, with a note.
 		core::note_tour_stop_budget(proposed, TourDraftChange);

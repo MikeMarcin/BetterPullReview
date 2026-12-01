@@ -448,9 +448,9 @@ namespace bpr::core {
 	/// (deletion-only hunks included) and its added or removed lines.
 	struct tour_change_size
 	{
-		std::size_t Files        = 0U;
-		std::size_t Hunks        = 0U;
-		std::size_t ChangedLines = 0U;
+		std::size_t Files                                             = 0U;
+		std::size_t Hunks                                             = 0U;
+		std::size_t ChangedLines                                      = 0U;
 		auto        operator==(const tour_change_size&) const -> bool = default;
 	};
 	/// \brief [[BPR-2461]]. One changed file, measured from its GitHub patch:
@@ -465,8 +465,8 @@ namespace bpr::core {
 	/// never more than `Cap`.
 	struct tour_stop_budget
 	{
-		std::size_t Target = 1U;
-		std::size_t Cap    = 2U;
+		std::size_t Target                                            = 1U;
+		std::size_t Cap                                               = 2U;
 		auto        operator==(const tour_stop_budget&) const -> bool = default;
 	};
 	/// The most stops Draft Tour aims for, however large the change.

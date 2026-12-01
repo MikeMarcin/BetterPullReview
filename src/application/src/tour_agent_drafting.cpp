@@ -163,7 +163,7 @@ namespace bpr::application {
 			return std::nullopt;
 		}
 		const auto budget = core::tour_stop_budget_for(tour_change_size_of(aFiles));
-		auto prompt = std::string{
+		auto       prompt = std::string{
 			"You are drafting a guided review tour of this pull request for its author. A tour is a short route of stops: the places in the code a reviewer should read, in the order they should read them, each with an explanation.\n"
 		};
 		// [[BPR-2141]]. One tool-free call with the diff, or the repository.
