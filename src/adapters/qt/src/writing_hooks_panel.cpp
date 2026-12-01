@@ -494,6 +494,15 @@ namespace bpr::qt {
 		}
 	}
 
+	void writing_hooks_panel::present_skill_agent(const application::skill_preview_agent& aAgent)
+	{
+		if (SkillAgent == aAgent) {
+			return;
+		}
+		SkillAgent = aAgent;
+		refresh_preview();
+	}
+
 	void writing_hooks_panel::present_skills(const application::skill_library& aLibrary)
 	{
 		if (Skills == aLibrary) {
@@ -842,7 +851,7 @@ namespace bpr::qt {
 	{
 		const auto hook    = selected_hook();
 		const auto text    = Instructions->toPlainText().toUtf8().toStdString();
-		const auto preview = application::preview_writing_hook(hook, text, Skills);
+		const auto preview = application::preview_writing_hook(hook, text, Skills, SkillAgent);
 		if (Views->currentWidget() == Preview) {
 			Preview->setPlainText(text_of(preview.Text));
 			// Open on the person's own part: the contract above it is the
@@ -862,7 +871,7 @@ namespace bpr::qt {
 			line = hook == core::writing_hook::feedback ? tr("Names %1. Skills aren't brought into comment workshop requests yet.").arg(names.join(QStringLiteral(", ")))
 				: hook == core::writing_hook::suggested_comment
 				? tr("Names %1. Skills aren't brought in through this format; name a skill in your question instead.").arg(names.join(QStringLiteral(", ")))
-				: tr("Brings in %1. Its SKILL.md is sent with the request; only skills a prompt names are sent.").arg(names.join(QStringLiteral(", ")));
+				: tr("Brings in %1. %2 Only skills a prompt names reach a run.").arg(names.join(QStringLiteral(", ")), text_of(preview.Delivery));
 		} else if (Skills.Catalog.empty()) {
 			line = tr("No skills found in ~/.claude/skills, ~/.agents/skills or ~/.codex/skills.");
 		} else {

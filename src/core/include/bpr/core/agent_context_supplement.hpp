@@ -10,6 +10,7 @@
 #include "bpr/core/returning_review.hpp"
 #include "bpr/core/review_ledger.hpp"
 #include "bpr/core/review_skill.hpp"
+#include "bpr/core/skill_delivery.hpp"
 #include "bpr/core/suggest_change.hpp"
 
 #include <compare>
@@ -197,22 +198,25 @@ namespace bpr::core {
 		auto operator<=>(const supplement_feedback_guidance&) const = default;
 	};
 
-	/// \brief [[BPR-1916]]. The most skills one request carries inline.
+	/// \brief [[BPR-1916]]. The most skills one request carries.
 	inline constexpr std::size_t maximum_supplement_skills = 4U;
-	/// \brief The longest `SKILL.md` one request carries inline.
+	/// \brief The longest `SKILL.md` one request carries.
 	inline constexpr std::size_t maximum_supplement_skill_bytes = 64U * 1024U;
 	/// \brief The longest origin, or supporting file name, of one skill.
 	inline constexpr std::size_t maximum_supplement_skill_label_bytes = 512U;
 	/// \brief The most supporting files one skill lists.
 	inline constexpr std::size_t maximum_supplement_skill_files = 24U;
 
-	/// \brief [[BPR-1916]]. A skill the person's prompt named, carried inline:
-	/// the one mechanism, for every run and agent kind (owner, 2026-11-06).
+	/// \brief [[BPR-1916]], [[BPR-2463]]. A skill the person's prompt named,
+	/// with everything the host read of it. How it reaches the run is the
+	/// launch's decision (`core::decide_skill_delivery`): loaded by the agent
+	/// from a staged folder (owner, 2026-12-01), or copied into the request.
 	///
 	/// \details `Source` is `personal` or `repository`; a repository skill is
 	/// the base side's. The text is the author's writing guidance; it grants
-	/// no tool, publication or review authority. Supporting files are named,
-	/// never loaded. Only skills the prompt names are carried.
+	/// no tool, publication or review authority. `Supporting` names the
+	/// folder's other files; `Files` holds those the host read, within
+	/// `valid_skill_files`. Only skills the prompt names are carried.
 	struct supplement_skill
 	{
 		std::string              Name;
@@ -220,6 +224,7 @@ namespace bpr::core {
 		std::string              Origin;
 		std::string              Text;
 		std::vector<std::string> Supporting;
+		std::vector<skill_file>  Files;
 
 		auto operator<=>(const supplement_skill&) const = default;
 	};
@@ -525,7 +530,7 @@ namespace bpr::core {
 		/// [[BPR-1773]]. The conversation the reviewer asked about; one
 		/// outside its bounds refuses the request whole.
 		std::optional<supplement_conversation> Conversation;
-		/// [[BPR-1916]]. Skills the prompt named, inline; outside their
+		/// [[BPR-1916]]. Skills the prompt named; outside their
 		/// bounds the request is refused whole.
 		std::vector<supplement_skill> Skills;
 		/// [[BPR-1935]]. A tour run's composed prompt; see `agent_tour_prompt`.
@@ -594,7 +599,7 @@ namespace bpr::core {
 		/// [[BPR-1773]]. The conversation asked about, carried through
 		/// unchanged; absent for every other launch.
 		std::optional<supplement_conversation> Conversation;
-		/// [[BPR-1916]]. Skills the prompt named, carried inline; empty for
+		/// [[BPR-1916]]. Skills the prompt named; empty for
 		/// every launch whose prompt named none.
 		std::vector<supplement_skill> Skills;
 		/// [[BPR-1935]]. A tour run's composed prompt, admitted from the

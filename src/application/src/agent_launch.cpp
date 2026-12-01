@@ -1434,6 +1434,18 @@ namespace bpr::application {
 			return std::unexpected(agent_protocol_failure::malformed_frame);
 		}
 
+		/// [[BPR-2463]]. Whether a Claude init frame lists a command, among
+		/// its `slash_commands` or its `skills`.
+		[[nodiscard]] auto lists_command(const json_value& aRoot, const std::string_view aCommand) -> bool
+		{
+			const auto listed = [&aRoot, aCommand](const std::string_view aMember) {
+				const auto* names = member(aRoot, aMember);
+				return names != nullptr && names->Kind == json_kind::array_value
+					&& std::ranges::any_of(names->Elements, [aCommand](const json_value& aName) { return aName.Kind == json_kind::string_value && aName.Text == aCommand; });
+			};
+			return listed("slash_commands") || listed("skills");
+		}
+
 		/// [[BPR-1900]], [[BPR-1912]]. One `tool_use` block of a read-only
 		/// run, named for the transcript with what it was asked. A tool other
 		/// than the four is refused at once: it was never loaded. Claude's own
@@ -1788,10 +1800,12 @@ namespace bpr::application {
 						++blockIndex;
 						continue;
 					}
-					// [[BPR-1916]]. No run is given the Skill tool: skills a prompt
-					// names ride inline. A Skill use a wrapper made possible names
-					// a skill no reference brought in. Strict, it ends the run;
-					// relaxed ([[BPR-1918]]), it is named, with the skill.
+					// [[BPR-1916]], [[BPR-2463]]. No run is given the Skill tool:
+					// a skill a prompt names is loaded by the command that
+					// leads the request, or copied into it. A Skill use a
+					// wrapper made possible names a skill no reference brought
+					// in. Strict, it ends the run; relaxed ([[BPR-1918]]), it is
+					// named, with the skill.
 					if ((aWritingOnly || aReadOnly) && *type == "assistant" && *blockType == "tool_use") {
 						if (const auto* tool = string_member(block, "name"); tool != nullptr && *tool == "Skill") {
 							if (!relaxed) {
@@ -2442,7 +2456,7 @@ namespace bpr::application {
 			std::string&                  aTurn,
 			core::agent_runtime_metadata& aMetadata,
 			bool aWritingOnly, const bool aReadOnly, std::vector<std::pair<std::string, std::string>>* aHeld, const agent_run_checks aChecks, const std::uint64_t aTurnResponse, std::vector<std::pair<std::string, std::uint64_t>>& aFrameTurns, const bool aConnectedNative, bool& aIdentifiedResult,
-			agent_helper_tracking& aHelpers, const std::span<const std::string> aExpectedWorkingDirectories, std::string& aReportedWorkingDirectory)
+			agent_helper_tracking& aHelpers, const std::span<const std::string> aExpectedWorkingDirectories, std::string& aReportedWorkingDirectory, const std::string_view aExpectedSkillCommand)
 			-> std::expected<std::vector<agent_protocol_event>, agent_protocol_failure>
 		{
 			if (aProtocol == core::agent_protocol::external_terminal) {
@@ -2484,6 +2498,7 @@ namespace bpr::application {
 			// [[BPR-2440]]. Check the harness's reported working directory
 			// before advancing the turn or recording a session handle: a
 			// launcher that started the agent in another repository fails fast.
+			auto       skillsMissing         = false;
 			const auto checkWorkingDirectory = [&](const std::string* const aCwd, const bool aRequired) -> std::optional<agent_protocol_failure> {
 				if (aCwd == nullptr || aCwd->empty()) {
 					return aRequired && !aExpectedWorkingDirectories.empty() ? std::optional{ agent_protocol_failure::working_directory_unreported } : std::nullopt;
@@ -2499,6 +2514,19 @@ namespace bpr::application {
 				if (type != nullptr && *type == "system" && subtype != nullptr && *subtype == "init") {
 					if (const auto failure = checkWorkingDirectory(string_member(*parsed, "cwd"), true)) {
 						return std::unexpected(*failure);
+					}
+					// [[BPR-2463]]. A run that stages its skills reads Claude's
+					// own account of its commands before anything is asked.
+					// Without the staged command Claude tells the model the
+					// command did not run and answers without the skills: a
+					// launcher dropped the folder, or slash commands are off.
+					// Strict, the run stops there; relaxed ([[BPR-1918]]), it
+					// is named and counted as the `skill` check.
+					if (!aExpectedSkillCommand.empty() && !lists_command(*parsed, aExpectedSkillCommand)) {
+						if (aChecks != agent_run_checks::relaxed) {
+							return std::unexpected(agent_protocol_failure::skills_not_loaded);
+						}
+						skillsMissing = true;
 					}
 				}
 			} else if (aProtocol == core::agent_protocol::codex_jsonl_exec && aPhase == 0U) {
@@ -2559,6 +2587,9 @@ namespace bpr::application {
 				const auto metadata = capture_runtime_metadata(*parsed, aProtocol, aMetadata);
 				if (!metadata) {
 					return std::unexpected(metadata.error());
+				}
+				if (skillsMissing) {
+					relax(*events, relaxed_check::skill, "Skill", "/" + std::string{ aExpectedSkillCommand } + ", which the agent did not load");
 				}
 			}
 			return events;
@@ -3189,8 +3220,59 @@ namespace bpr::application {
 			}
 		}
 
+		/// The longest prefix of a UTF-8 text that is at most `aBytes` and
+		/// ends on a character boundary.
+		[[nodiscard]] auto cut_at_character(const std::string_view aText, std::size_t aBytes) noexcept -> std::string_view
+		{
+			if (aText.size() <= aBytes) {
+				return aText;
+			}
+			while (aBytes > 0U && (static_cast<unsigned char>(aText[aBytes]) & 0xC0U) == 0x80U) {
+				--aBytes;
+			}
+			return aText.substr(0U, aBytes);
+		}
+
+		/// [[BPR-1916]], [[BPR-2463]]. The skills the prompt named, each
+		/// field one escaped line, so a skill's text cannot end its field or
+		/// pose as another field. Copied, a skill's `SKILL.md` and the
+		/// supporting files it names ride here. Native, the agent loaded
+		/// them itself, so only their names do.
 		template <typename TSink>
-		void encode_supplement_into(TSink& aResult, const core::agent_context_supplement& aSupplement)
+		void encode_skills_into(TSink& aResult, const std::span<const core::supplement_skill> aSkills, const core::skill_delivery aRoute)
+		{
+			const auto copied = aRoute == core::skill_delivery::copy;
+			append_number(aResult, "skill.count", aSkills.size());
+			append_field(aResult, "skill.delivery", copied ? std::string_view{ "copied" } : std::string_view{ "native" });
+			append_field(aResult, "skill.use", core::skill_use_words(aRoute));
+			auto budget = core::maximum_copied_skill_files_bytes;
+			for (std::size_t index = 0U; index < aSkills.size(); ++index) {
+				const auto& skill  = aSkills[index];
+				const auto  prefix = "skill." + std::to_string(index);
+				append_field(aResult, prefix + ".name", skill.Name);
+				append_field(aResult, prefix + ".source", skill.Source);
+				append_field(aResult, prefix + ".origin", skill.Origin);
+				if (copied) {
+					append_field(aResult, prefix + ".text", cut_at_character(skill.Text, core::maximum_copied_skill_bytes));
+				}
+				append_number(aResult, prefix + ".supporting.count", skill.Supporting.size());
+				for (std::size_t file = 0U; file < skill.Supporting.size(); ++file) {
+					append_field(aResult, prefix + ".supporting." + std::to_string(file), skill.Supporting[file]);
+				}
+				if (!copied) {
+					continue;
+				}
+				const auto files = core::copied_skill_files(skill.Text, skill.Files, budget);
+				append_number(aResult, prefix + ".file.count", files.size());
+				for (std::size_t file = 0U; file < files.size(); ++file) {
+					append_field(aResult, prefix + ".file." + std::to_string(file) + ".path", skill.Files[files[file]].Path);
+					append_field(aResult, prefix + ".file." + std::to_string(file) + ".text", skill.Files[files[file]].Bytes);
+				}
+			}
+		}
+
+		template <typename TSink>
+		void encode_supplement_into(TSink& aResult, const core::agent_context_supplement& aSupplement, const core::skill_delivery aSkills = core::skill_delivery::copy)
 		{
 			append_number(aResult, "schema", aSupplement.SchemaVersion);
 			append_number(
@@ -3289,24 +3371,10 @@ namespace bpr::application {
 				append_field(aResult, "feedback_guidance.version", aSupplement.FeedbackGuidance->Version);
 				append_field(aResult, "feedback_guidance.text", aSupplement.FeedbackGuidance->Text);
 			}
-			// [[BPR-1916]]: the skills the prompt named, inline, each field one
-			// escaped line, so a skill's text cannot end its field or pose as
-			// another field. Written only when present, as the guidance above
+			// [[BPR-1916]]. Written only when present, as the guidance above
 			// is, so a prompt that names none keeps its exact bytes.
 			if (!aSupplement.Skills.empty()) {
-				append_number(aResult, "skill.count", aSupplement.Skills.size());
-				for (std::size_t index = 0U; index < aSupplement.Skills.size(); ++index) {
-					const auto& skill  = aSupplement.Skills[index];
-					const auto  prefix = "skill." + std::to_string(index);
-					append_field(aResult, prefix + ".name", skill.Name);
-					append_field(aResult, prefix + ".source", skill.Source);
-					append_field(aResult, prefix + ".origin", skill.Origin);
-					append_field(aResult, prefix + ".text", skill.Text);
-					append_number(aResult, prefix + ".supporting.count", skill.Supporting.size());
-					for (std::size_t file = 0U; file < skill.Supporting.size(); ++file) {
-						append_field(aResult, prefix + ".supporting." + std::to_string(file), skill.Supporting[file]);
-					}
-				}
+				encode_skills_into(aResult, aSupplement.Skills, aSkills);
 			}
 			append_field(
 				aResult,
@@ -3786,11 +3854,25 @@ namespace bpr::application {
 		return result + "}";
 	}
 
-	auto encode_agent_supplement(const core::agent_context_supplement& aSupplement) -> std::string
+	auto encode_agent_supplement(const core::agent_context_supplement& aSupplement, const core::skill_delivery aSkills) -> std::string
 	{
 		auto result = std::string{ };
-		encode_supplement_into(result, aSupplement);
+		encode_supplement_into(result, aSupplement, aSkills);
 		return result;
+	}
+
+	namespace {
+		/// [[BPR-2463]]. The named skills as a stage holds them, each with
+		/// the description its own front matter gives.
+		[[nodiscard]] auto skill_stage_inputs(const std::span<const core::supplement_skill> aSkills) -> std::vector<core::skill_stage_input>
+		{
+			auto inputs = std::vector<core::skill_stage_input>{ };
+			for (const auto& skill : aSkills) {
+				const auto facts = core::read_skill_front_matter(skill.Text);
+				inputs.push_back({ .Name = skill.Name, .Description = facts ? facts->Description : std::string{ }, .Text = skill.Text, .Files = skill.Files });
+			}
+			return inputs;
+		}
 	}
 
 	auto build_agent_launch(
@@ -3857,9 +3939,27 @@ namespace bpr::application {
 		if (!valid_launch_snapshot(aOptions, aProfile, aSupplement, metadata)) {
 			return std::unexpected(agent_launch_failure::invalid_run_snapshot);
 		}
+		// [[BPR-2463]] (owner, 2026-12-01). How the skills the prompt named
+		// reach this run: the agent loads them itself from a staged folder
+		// where it can, and they are copied into the request where it cannot.
+		auto skillRoute = std::optional<core::skill_delivery_decision>{ };
+		auto skillStage = std::optional<core::skill_stage>{ };
+		if (!aSupplement.Skills.empty()) {
+			const auto tools = aOptions.WritingOnly ? core::skill_run_tools::none : aOptions.ReadOnlyTools ? core::skill_run_tools::read_only
+																										   : core::skill_run_tools::full;
+			const auto runs  = std::ranges::any_of(aSupplement.Skills, [](const core::supplement_skill& aSkill) { return core::skill_runs_commands(aSkill.Text); });
+			skillRoute       = core::decide_skill_delivery(aOptions.SkillDelivery, aProfile.Protocol, tools, runs);
+			if (skillRoute->Route == core::skill_delivery::native) {
+				skillStage = core::plan_skill_stage(skill_stage_inputs(aSupplement.Skills));
+				if (!skillStage) {
+					return std::unexpected(agent_launch_failure::invalid_run_snapshot);
+				}
+			}
+		}
+		const auto skillEncoding = skillStage ? core::skill_delivery::native : core::skill_delivery::copy;
 		try {
 			auto counter = input_counter{ .Json = aProfile.Protocol == core::agent_protocol::codex_app_server || aProfile.Protocol == core::agent_protocol::claude_stream_json };
-			encode_supplement_into(counter, aSupplement);
+			encode_supplement_into(counter, aSupplement, skillEncoding);
 			encode_private_into(counter, aOptions);
 			if (!aSupplement.TourPrompt.empty() && aSupplement.Replay && counter.Bytes > core::maximum_tour_prompt_bytes) {
 				throw input_limit{ };
@@ -3933,6 +4033,15 @@ namespace bpr::application {
 			// values is followed by another option, so none can take a prompt
 			// or anything a wrapper adds after these as a value.
 			arguments.emplace_back("-p");
+			// [[BPR-2463]]. The staged folder is the run's one plugin, and
+			// the file tools may read it. Established against Claude Code
+			// 2.1.319 on 2026-12-01 with a loopback stand-in for the model:
+			// the command that leads the request loads the staged skill
+			// with its base directory, with no Skill tool and no skill
+			// listed for the model to choose.
+			if (skillStage) {
+				arguments.insert(arguments.end(), claude_skill_stage_arguments.begin(), claude_skill_stage_arguments.end());
+			}
 			if (aOptions.Grant) {
 				append_claude_grant(arguments, *aOptions.Grant);
 			}
@@ -3945,7 +4054,15 @@ namespace bpr::application {
 					}
 				}
 			} else if (aOptions.ReadOnlyTools) {
-				arguments.insert(arguments.end(), claude_read_only_restrictions.begin(), claude_read_only_restrictions.end());
+				// [[BPR-2463]]. A run that stages its skills leaves slash
+				// commands on: only the user's settings load, so the staged
+				// command, the person's own and Claude's are all there are,
+				// and only the request's first word can call one.
+				for (const auto argument : claude_read_only_restrictions) {
+					if (!skillStage || argument != claude_slash_commands_off) {
+						arguments.emplace_back(argument);
+					}
+				}
 			} else {
 				// The restrictions already carry an empty strict MCP set.
 				if (mcpOff) {
@@ -3989,7 +4106,10 @@ namespace bpr::application {
 		// MCP server where MCP is off.
 		if (aProfile.Protocol == core::agent_protocol::claude_stream_json) {
 			const auto restricted = aOptions.WritingOnly || aOptions.ReadOnlyTools;
-			const auto expected   = core::claude_argument_expectation{ .UserSettingsOnly = restricted || !aOptions.PullRequestCheckout.empty(), .McpOff = restricted || mcpOff };
+			const auto expected   = core::claude_argument_expectation{ .UserSettingsOnly = restricted || !aOptions.PullRequestCheckout.empty(),
+																	   .McpOff           = restricted || mcpOff,
+																	   .SkillStage       = skillStage.has_value(),
+																	   .SlashCommandsOff = restricted && !skillStage };
 			if (core::inspect_claude_arguments(arguments, expected)) {
 				return std::unexpected(agent_launch_failure::unsafe_arguments);
 			}
@@ -4020,7 +4140,7 @@ namespace bpr::application {
 			pasted->Brief->Skill->Text.clear();
 		}
 		auto payload = rulesFirst ? aOptions.SystemInstructions + "\n\n" : std::string{ };
-		payload += encode_agent_supplement(pasted ? *pasted : aSupplement);
+		payload += encode_agent_supplement(pasted ? *pasted : aSupplement, skillEncoding);
 		encode_private_into(payload, aOptions);
 		// [[BPR-2004]], RFC-BPR-0103. Codex 0.167.0 reports no sub-agent on
 		// `exec --json` and ends there, and on the App Server never answers
@@ -4048,9 +4168,14 @@ namespace bpr::application {
 			.Executable  = aProfile.Executable,
 			.Arguments   = std::move(arguments),
 			.Environment = materialize_agent_environment(aProfile, aParent),
-			.Input       = frame_agent_input(aProfile.Protocol, payload),
+			// [[BPR-2463]]. The staged skills' command leads the request,
+			// alone on its line: Claude Code loads the skill and hands it
+			// the rest as its arguments.
+			.Input       = frame_agent_input(aProfile.Protocol, skillStage ? "/" + skillStage->Command + "\n" + payload : payload),
 			.WritingOnly = aOptions.WritingOnly,
 		};
+		request.Skills     = skillRoute;
+		request.SkillStage = std::move(skillStage);
 		// [[BPR-1896]]. Hardening next to `autoMemoryEnabled: false`: Claude
 		// reads this variable over any settings value, so auto-memory stays
 		// off even when a wrapper replaces this app's `--settings`, unless
@@ -4395,12 +4520,14 @@ namespace bpr::application {
 		// Preserve connection identities, but reset every bounded turn carrier.
 		auto       identities      = std::move(NativeFrameTurns);
 		auto       expectedCwd     = std::move(ExpectedWorkingDirectories);
+		auto       expectedSkills  = std::move(ExpectedSkillCommand);
 		auto       reportedCwd     = std::move(ReportedWorkingDirectory);
 		const auto reporting       = ReportActivity;
 		auto       version         = observed_tool_version();
 		*this                      = agent_protocol_decoder{ Protocol, WritingOnly, Purpose, ReadOnlyTools, Checks };
 		NativeFrameTurns           = std::move(identities);
 		ExpectedWorkingDirectories = std::move(expectedCwd);
+		ExpectedSkillCommand       = std::move(expectedSkills);
 		ReportedWorkingDirectory   = std::move(reportedCwd);
 		ReportActivity             = reporting;
 		ToolVersion                = std::move(version);
@@ -4766,7 +4893,7 @@ namespace bpr::application {
 				SawAssistant,
 				RemoteSession,
 				RemoteThread,
-				RemoteTurn, Metadata, WritingOnly, ReadOnlyTools, &HeldTools, Checks, NativeTurn, NativeFrameTurns, ConnectedNative, IdentifiedResult, Helpers, ExpectedWorkingDirectories, ReportedWorkingDirectory);
+				RemoteTurn, Metadata, WritingOnly, ReadOnlyTools, &HeldTools, Checks, NativeTurn, NativeFrameTurns, ConnectedNative, IdentifiedResult, Helpers, ExpectedWorkingDirectories, ReportedWorkingDirectory, ExpectedSkillCommand);
 			if (!decoded) {
 				reject_line(frame);
 				Failed = true;
@@ -5096,6 +5223,7 @@ namespace bpr::application {
 		case agent_protocol_failure::usage_limit:                   return "usage_limit";
 		case agent_protocol_failure::working_directory_mismatch:    return "working_directory_mismatch";
 		case agent_protocol_failure::working_directory_unreported:  return "working_directory_unreported";
+		case agent_protocol_failure::skills_not_loaded:             return "skills_not_loaded";
 		}
 		return "unknown";
 	}

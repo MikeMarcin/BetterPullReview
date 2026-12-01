@@ -1016,7 +1016,7 @@ namespace bpr::app {
 		PendingWriting     = writing_operation{ *request, std::move(sources), { }, false, readOnly, std::nullopt };
 		Window->tour_editor()->show_writing_notice(notice);
 		const auto asked = Window->tour_editor()->request_name(aHook);
-		// [[BPR-1916]]. The skills the hook names, inline. [[BPR-2051]] A
+		// [[BPR-1916]]. The skills the hook names. [[BPR-2051]] A
 		// stop's Enhance sends the stop's Enhance prompt, and its skills.
 		auto skills         = skill_run_for(core::writing_instructions_for(aHook, request->Scope));
 		auto text           = prompt->Message + (upFront ? application::render_up_front_diff(files) : std::string{ }) + skills.Directive;
@@ -2008,7 +2008,7 @@ namespace bpr::app {
 																					  : "modified";
 			files.push_back({ file.Path, change, file.HeadHunks });
 		}
-		// [[BPR-1916]]. The skills the question names, inline; an unknown
+		// [[BPR-1916]]. The skills the question names; an unknown
 		// name stays text, said once in the notice. [[BPR-1935]]: the
 		// directive is part of the prompt the bound below is checked on.
 		// RFC-BPR-0125 (AC09): a suggested prompt sent as offered names

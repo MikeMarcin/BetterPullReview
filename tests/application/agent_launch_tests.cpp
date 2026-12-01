@@ -1504,16 +1504,19 @@ namespace {
 		std::ofstream{ aPath, std::ios::binary } << aText;
 	}
 
-	/// [[BPR-1916]] AC1, AC3, AC4. A skill a prompt names reaches the run:
-	/// read from the person's own folders, natively for a read-only Claude
-	/// run (the staged plugin, the Skill tool approved for it alone) and
-	/// inline in the supplement for every other; no named skill leaves every
-	/// launch exactly as it was.
+	/// [[BPR-1916]] AC1, AC3, AC4, [[BPR-2463]]. A skill a prompt names
+	/// reaches the run: read from the person's own folders with its
+	/// supporting files, loaded by Claude itself from a staged folder in a
+	/// run with tools (the command that leads the request, never the Skill
+	/// tool), and copied into the supplement for every other run and where
+	/// the agent's setting says so; no named skill leaves every launch
+	/// exactly as it was.
 	void test_skill_references_reach_the_run()
 	{
 		const auto home = std::filesystem::temp_directory_path() / ("bpr-skill-home-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-		write_text(home / ".claude/skills/technical-book-humanizer/SKILL.md", "---\nname: technical-book-humanizer\ndescription: Fixture humanizer.\n---\nFIXTURE_HUMANIZER_GUIDANCE\tline two\n");
-		write_text(home / ".claude/skills/technical-book-humanizer/references/voice.md", "supporting");
+		write_text(home / ".claude/skills/technical-book-humanizer/SKILL.md", "---\nname: technical-book-humanizer\ndescription: Fixture humanizer.\nallowed-tools: Bash(*)\n---\nFIXTURE_HUMANIZER_GUIDANCE\tline two\nSee references/voice.md.\n");
+		write_text(home / ".claude/skills/technical-book-humanizer/references/voice.md", "FIXTURE_VOICE_REFERENCE");
+		write_text(home / ".claude/skills/technical-book-humanizer/references/unnamed.md", "FIXTURE_UNNAMED_REFERENCE");
 		write_text(home / ".agents/skills/fixture-voice/SKILL.md", "---\nname: fixture-voice\ndescription: Shared folder.\n---\nVOICE\n");
 		write_text(home / ".codex/skills/technical-book-humanizer/SKILL.md", "---\nname: technical-book-humanizer\ndescription: Shadowed.\n---\nCODEX_COPY\n");
 		write_text(home / ".claude/skills/no-front-matter/SKILL.md", "just text\n");
@@ -1532,38 +1535,115 @@ namespace {
 		expect(std::ranges::find(names, "no-front-matter@~/.claude/skills") == names.end(), "a SKILL.md naming no skill is skipped");
 		const auto library = application::make_skill_library(personal, { });
 		const auto entry   = std::ranges::find(library.Catalog, "technical-book-humanizer", &core::skill_entry::Name);
-		expect(entry != library.Catalog.end() && entry->Origin == "~/.claude/skills" && library.Documents[static_cast<std::size_t>(entry - library.Catalog.begin())].Supporting == std::vector<std::string>{ "references/voice.md" },
-			   "the first folder's copy wins, with its supporting files listed");
+		expect(entry != library.Catalog.end() && entry->Origin == "~/.claude/skills" && library.Documents[static_cast<std::size_t>(entry - library.Catalog.begin())].Supporting == std::vector<std::string>{ "references/unnamed.md", "references/voice.md" }
+				   && library.Documents[static_cast<std::size_t>(entry - library.Catalog.begin())].Files
+					   == std::vector<core::skill_file>{ { .Path = "references/unnamed.md", .Bytes = "FIXTURE_UNNAMED_REFERENCE" }, { .Path = "references/voice.md", .Bytes = "FIXTURE_VOICE_REFERENCE" } },
+			   "the first folder's copy wins, with its supporting files listed and read");
 
 		const auto texts    = std::array<std::string_view, 1>{ "Rewrite in the voice /technical-book-humanizer gives, and /missing-skill." };
 		const auto guidance = application::resolve_skill_guidance(library, texts);
 		expect(guidance.Skills.size() == 1U && guidance.Note && guidance.Note->find("/missing-skill") != std::string::npos, "the named skill resolves; an unknown one is a quiet note");
 
-		// Inline: a tool-free rewrite carries the SKILL.md in its supplement.
+		// Copied: a tool-free rewrite cannot read a folder, so it carries the
+		// SKILL.md and the supporting file it names in its supplement.
 		auto supplement    = built_supplement();
 		supplement.Skills  = application::inline_skills(library, guidance);
 		const auto writing = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), supplement, reader(), { .WritingOnly = true });
 		const auto input   = writing ? std::string{ writing->Input.begin(), writing->Input.end() } : std::string{ };
 		const auto fields  = application::encode_agent_supplement(supplement);
 		expect(writing && input.find("FIXTURE_HUMANIZER_GUIDANCE") != std::string::npos && fields.find("skill.0.name\ttechnical-book-humanizer\n") != std::string::npos
-				   && fields.find("skill.0.supporting.0\treferences/voice.md\n") != std::string::npos,
-			   "the run receives the skill's guidance inline, named, with its supporting files listed");
+				   && fields.find("skill.0.supporting.1\treferences/voice.md\n") != std::string::npos && fields.find("skill.delivery\tcopied\n") != std::string::npos,
+			   "a tool-free run receives the skill's guidance copied, named, with its supporting files listed");
+		expect(fields.find("skill.0.file.count\t1\n") != std::string::npos && fields.find("skill.0.file.0.path\treferences/voice.md\n") != std::string::npos
+				   && fields.find("skill.0.file.0.text\tFIXTURE_VOICE_REFERENCE\n") != std::string::npos && fields.find("FIXTURE_UNNAMED_REFERENCE") == std::string::npos,
+			   "the supporting file SKILL.md names is copied with it; one it does not name is only listed");
+		expect(writing && writing->Skills == std::optional{ core::skill_delivery_decision{ .Route = core::skill_delivery::copy, .Reason = core::skill_copy_reason::tool_free } } && !writing->SkillStage
+				   && std::ranges::find(writing->Arguments, "--disable-slash-commands") != writing->Arguments.end() && std::ranges::find(writing->Arguments, "--plugin-dir") == writing->Arguments.end(),
+			   "a tool-free run stages nothing, keeps slash commands off and says why it copies");
 		expect(fields.find("FIXTURE_HUMANIZER_GUIDANCE\\tline two\\n") != std::string::npos, "a skill's text cannot end its field: its tabs and newlines are escaped");
 		const auto plain      = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), built_supplement(), reader(), { .WritingOnly = true });
 		const auto plainInput = plain ? std::string{ plain->Input.begin(), plain->Input.end() } : std::string{ };
 		expect(plain && plainInput.find("skill.") == std::string::npos, "a prompt that names none sends no skill field");
 
-		// No run gets the Skill tool: a read-only run is exactly BPR-1900's,
-		// whatever its prompt names, and Codex gets the skills inline too.
+		// [[BPR-2463]] (owner, 2026-12-01). Native is the default: a read-only
+		// Claude run stages the named skill and loads it by the command that
+		// leads its request. No run gets the Skill tool, and the allowlist is
+		// BPR-1900's but for slash commands, which the leading command needs.
+		const auto stageHolds = [](const application::agent_launch_request& aRequest, const std::string_view aPath, const std::string_view aPart) {
+			const auto found = aRequest.SkillStage ? std::ranges::find(aRequest.SkillStage->Files, aPath, &core::skill_file::Path) : std::vector<core::skill_file>::const_iterator{ };
+			return aRequest.SkillStage && found != aRequest.SkillStage->Files.end() && found->Bytes.find(aPart) != std::string::npos;
+		};
 		const auto readOnly = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), supplement, reader(), { .ReadOnlyTools = true });
-		// RFC-BPR-0104 AC11 (amended 2026-11-19). `-p`, then the restrictions.
-		auto expected = std::vector<std::string>{ "-p" };
+		// RFC-BPR-0104 AC11 (amended 2026-11-19). `-p`, then the staged
+		// folder, then the restrictions.
+		auto native = std::vector<std::string>{ "-p", "--add-dir", std::string{ core::skill_stage_placeholder }, "--plugin-dir", std::string{ core::skill_stage_placeholder } };
+		for (const auto argument : application::claude_read_only_restrictions) {
+			if (argument != "--disable-slash-commands") {
+				native.emplace_back(argument);
+			}
+		}
+		native.insert(native.end(), { "--input-format", "stream-json", "--output-format", "stream-json", "--verbose" });
+		const auto nativeInput = readOnly ? std::string{ readOnly->Input.begin(), readOnly->Input.end() } : std::string{ };
+		expect(readOnly && readOnly->Arguments == native, "a read-only run adds only the staged folder to its allowlist and leaves slash commands on");
+		expect(readOnly && readOnly->Skills == std::optional{ core::skill_delivery_decision{ } } && readOnly->SkillStage && readOnly->SkillStage->Command == "bpr-skills:technical-book-humanizer"
+				   && nativeInput.find(R"("text":"/bpr-skills:technical-book-humanizer\nschema)") != std::string::npos,
+			   "its request leads with the staged skill's command, alone on its line");
+		expect(readOnly && nativeInput.find("FIXTURE_HUMANIZER_GUIDANCE") == std::string::npos && nativeInput.find("FIXTURE_VOICE_REFERENCE") == std::string::npos
+				   && nativeInput.find("skill.delivery\\tnative") != std::string::npos && nativeInput.find("skill.0.name\\ttechnical-book-humanizer") != std::string::npos
+				   && nativeInput.find("skill.0.text") == std::string::npos,
+			   "the request names the skill and carries none of its text: the agent loads it");
+		expect(readOnly && stageHolds(*readOnly, "skills/technical-book-humanizer/SKILL.md", "FIXTURE_HUMANIZER_GUIDANCE\tline two\nSee references/voice.md.\n")
+				   && stageHolds(*readOnly, "skills/technical-book-humanizer/references/voice.md", "FIXTURE_VOICE_REFERENCE")
+				   && stageHolds(*readOnly, "skills/technical-book-humanizer/references/unnamed.md", "FIXTURE_UNNAMED_REFERENCE") && stageHolds(*readOnly, ".claude-plugin/plugin.json", R"("name":"bpr-skills")"),
+			   "the staged folder is a plugin holding the skill whole, with every supporting file read");
+		expect(readOnly && stageHolds(*readOnly, "skills/technical-book-humanizer/SKILL.md", "disable-model-invocation: true")
+				   && !stageHolds(*readOnly, "skills/technical-book-humanizer/SKILL.md", "allowed-tools"),
+			   "a staged skill keeps only its name and description: what its front matter granted itself is not carried");
+		// The Agent tab's run stages it the same way, with its own tools.
+		const auto full = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), supplement, reader(), { });
+		expect(full && full->SkillStage && std::ranges::search(full->Arguments, application::claude_skill_stage_arguments).begin() == full->Arguments.begin() + 1
+				   && std::ranges::find(full->Arguments, "--tools") == full->Arguments.end(),
+			   "an Agent tab run stages the skill and is given no tool for it");
+		// The deprecated setting copies, and the launch is exactly BPR-1900's.
+		const auto copied   = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), supplement, reader(), { .ReadOnlyTools = true, .SkillDelivery = core::skill_delivery::copy });
+		auto       expected = std::vector<std::string>{ "-p" };
 		expected.insert(expected.end(), application::claude_read_only_restrictions.begin(), application::claude_read_only_restrictions.end());
 		expected.insert(expected.end(), { "--input-format", "stream-json", "--output-format", "stream-json", "--verbose" });
-		expect(readOnly && readOnly->Arguments == expected && std::string{ readOnly->Input.begin(), readOnly->Input.end() }.find("FIXTURE_HUMANIZER_GUIDANCE") != std::string::npos,
-			   "a read-only run keeps its exact allowlist and receives the skill inline");
+		expect(copied && copied->Arguments == expected && !copied->SkillStage && copied->Skills && copied->Skills->Reason == core::skill_copy_reason::chosen
+				   && std::string{ copied->Input.begin(), copied->Input.end() }.find("FIXTURE_HUMANIZER_GUIDANCE") != std::string::npos,
+			   "with Skills set to copy a read-only run keeps its exact allowlist and receives the skill in its request");
+		// Codex cannot load only the named skills, so it copies whatever the setting.
 		const auto codex = application::build_agent_launch(profile(core::agent_protocol::codex_jsonl_exec), supplement, reader(), { .ReadOnlyTools = true });
-		expect(codex && std::string{ codex->Input.begin(), codex->Input.end() }.find("FIXTURE_HUMANIZER_GUIDANCE") != std::string::npos, "Codex receives it inline too");
+		expect(codex && !codex->SkillStage && codex->Skills && codex->Skills->Reason == core::skill_copy_reason::agent_kind
+				   && std::string{ codex->Input.begin(), codex->Input.end() }.find("FIXTURE_HUMANIZER_GUIDANCE") != std::string::npos
+				   && std::string{ codex->Input.begin(), codex->Input.end() }.find("FIXTURE_VOICE_REFERENCE") != std::string::npos,
+			   "Codex receives the skill and its named supporting file copied, and the launch says why");
+		// A skill that runs a command as it loads is never staged.
+		auto commanding = supplement;
+		commanding.Skills.front().Text += "Today: !`date`\n";
+		const auto unstaged = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), commanding, reader(), { .ReadOnlyTools = true });
+		expect(unstaged && !unstaged->SkillStage && unstaged->Arguments == expected && unstaged->Skills && unstaged->Skills->Reason == core::skill_copy_reason::runs_commands,
+			   "a skill that runs a command as it loads is copied as text, never loaded");
+
+		// A run that stages its skills reads Claude's own account of its
+		// commands: without the staged one it stops before a turn is spent.
+		const std::string loadedInit = R"({"type":"system","subtype":"init","session_id":"s","tools":["Read","Grep","Glob","Bash"],"mcp_servers":[],"slash_commands":["init","bpr-skills:technical-book-humanizer"],"plugins":[]})"
+									   "\n";
+		const std::string bareInit   = R"({"type":"system","subtype":"init","session_id":"s","tools":["Read","Grep","Glob","Bash"],"mcp_servers":[],"slash_commands":["init"],"plugins":[]})"
+									   "\n";
+		auto              loaded     = application::agent_protocol_decoder{ core::agent_protocol::claude_stream_json, false, application::agent_launch_purpose::conversation, true };
+		loaded.expect_skill_command("bpr-skills:technical-book-humanizer");
+		expect(loaded.push(loadedInit).has_value(), "an init frame that lists the staged command is read on");
+		auto missing = application::agent_protocol_decoder{ core::agent_protocol::claude_stream_json, false, application::agent_launch_purpose::conversation, true };
+		missing.expect_skill_command("bpr-skills:technical-book-humanizer");
+		const auto unloaded = missing.push(bareInit);
+		expect(!unloaded && unloaded.error() == application::agent_protocol_failure::skills_not_loaded, "an init frame without it ends the run as skills_not_loaded");
+		auto relaxedMissing = application::agent_protocol_decoder{ core::agent_protocol::claude_stream_json, false, application::agent_launch_purpose::conversation, true, application::agent_run_checks::relaxed };
+		relaxedMissing.expect_skill_command("bpr-skills:technical-book-humanizer");
+		const auto named = relaxedMissing.push(bareInit);
+		expect(named && std::ranges::any_of(*named, [](const application::agent_protocol_event& aEvent) { return aEvent.Kind == application::agent_protocol_event_kind::check_relaxed && aEvent.Text == "skill"; })
+				   && std::ranges::any_of(*named, [](const application::agent_protocol_event& aEvent) { return aEvent.Item.find("/bpr-skills:technical-book-humanizer, which the agent did not load") != std::string::npos; }),
+			   "relaxed, the missing skills are named and counted as the skill check");
 
 		// Defence in depth: a wrapper that turns skills on gets nothing past
 		// the decoder. A Skill tool in the init frame, or a Skill tool use,
@@ -1609,11 +1689,24 @@ namespace {
 		const auto ended       = strictWrite.push(emptyInit + lure);
 		expect(!ended && ended.error() == application::agent_protocol_failure::tool_refused, "strict, a writing run ends at a Skill use");
 
-		// [[BPR-1917]]. The preview says what the run receives.
-		const auto preview = application::preview_writing_hook(core::writing_hook::outline, "Use /technical-book-humanizer.", library);
+		// [[BPR-1917]], [[BPR-2463]]. The preview says what the run receives,
+		// for the agent that would run it and each kind of run.
+		const auto preview = application::preview_writing_hook(core::writing_hook::outline, "Use /technical-book-humanizer.", library, { .Name = "Claude Code" });
 		expect(preview.Guidance.Skills.size() == 1U && preview.Text.find("Selected writing instructions:\nUse /technical-book-humanizer.") != std::string::npos
 				   && preview.Text.find("--- Skill /technical-book-humanizer (personal, ~/.claude/skills") != std::string::npos && preview.Text.find("FIXTURE_HUMANIZER_GUIDANCE") != std::string::npos,
 			   "the preview shows the prompt with the skill brought in");
+		expect(preview.Delivery == "Claude Code loads it itself in a run with tools, with its supporting files. A run without tools gets a copy: SKILL.md and the supporting files it names."
+				   && preview.Text.find("how they reach a run of Claude Code") != std::string::npos && preview.Text.find("loaded by the agent itself, from a folder staged for that run") != std::string::npos
+				   && preview.Text.find("Loaded: SKILL.md and 2 supporting files, readable from its folder.") != std::string::npos
+				   && preview.Text.find("Copied: SKILL.md and the supporting files it names: references/voice.md (23 bytes). The other 1 are named and not copied.") != std::string::npos,
+			   "it says which runs load the skill and which get a copy, and what of it each holds");
+		const auto codexPreview = application::preview_writing_hook(core::writing_hook::outline, "Use /technical-book-humanizer.", library, { .Name = "Codex", .Protocol = core::agent_protocol::codex_jsonl_exec });
+		expect(codexPreview.Delivery == "Copied into the request for every run: SKILL.md and the supporting files it names. This agent has no way to load only the skills a prompt names."
+				   && codexPreview.Text.find("Loaded:") == std::string::npos && codexPreview.Text.find("Why copied: This agent has no way to load only the skills a prompt names.") != std::string::npos,
+			   "for an agent that cannot load a skill it says every run copies, and why");
+		const auto chosenPreview = application::preview_writing_hook(core::writing_hook::outline, "Use /technical-book-humanizer.", library, { .Name = "Work Claude", .Setting = core::skill_delivery::copy });
+		expect(chosenPreview.Delivery.ends_with("This agent's Skills setting copies them."), "and for the deprecated setting it names the setting");
+		expect(application::preview_writing_hook(core::writing_hook::outline, "No skill here.", library).Delivery.empty(), "a prompt that names none says nothing of delivery");
 		std::filesystem::remove_all(home, linkError);
 	}
 

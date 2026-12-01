@@ -4280,8 +4280,16 @@ function(bpr_verify_app_source_tree app_source_root)
 	# head lines now plan like any other; the stops sent and the publication
 	# steps, grants and transports are unchanged; the mutation-branch digests
 	# are unchanged.
+	# [[BPR-2463]] reseal: window_agent_chat.cpp reads the agent's Skills
+	# setting beside its MCP and instructions settings and hands it to the
+	# launch; window_skills.cpp and window_agent_setup.cpp tell the prompt
+	# preview which agent a writing run would use (present_skill_agent,
+	# declared in window_composition.hpp). Comments in skill_runs.hpp,
+	# agent_composition.hpp, window_follow_up.cpp and window_tours.cpp follow.
+	# The launch decides how named skills reach a run; no grant, provider,
+	# transport, mutation or publication path changes.
 	set(bpr_expected_production_app_manifest_digest
-        "03a8ca6d06989e47bf79be21ce875021ed2f43efc8428253898ad66cf29deac1"
+        "c9925252906213e55e17215144d4babd5536d3feb9a50fed2009813f63e72c3d"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

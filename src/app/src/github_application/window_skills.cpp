@@ -70,6 +70,7 @@ namespace bpr::app {
 		}
 		SkillLibrary = aLibrary;
 		Window->writing_hooks()->present_skills(SkillLibrary);
+		present_skill_agent();
 		if (auto* const tab = Window->agent_tab(); tab != nullptr) {
 			tab->present_skills(SkillLibrary.Catalog);
 		}
@@ -78,6 +79,31 @@ namespace bpr::app {
 		if (auto* const chat = Window->tour_editor() != nullptr ? Window->tour_editor()->side_chat() : nullptr; chat != nullptr) {
 			chat->present_skills(SkillLibrary.Catalog);
 		}
+	}
+
+	void github_application::implementation::present_skill_agent()
+	{
+		if (Closing || Window == nullptr) {
+			return;
+		}
+		auto agent = application::skill_preview_agent{ };
+		if (const auto selected = writing_agent()) {
+			agent.Name     = agent_display_name(*selected).toStdString();
+			agent.Protocol = *selected == core::claude_stream_json_profile_id ? core::agent_protocol::claude_stream_json
+				: *selected == core::codex_jsonl_profile_id                   ? core::agent_protocol::codex_jsonl_exec
+				: *selected == core::codex_app_server_profile_id              ? core::agent_protocol::codex_app_server
+																			  : core::agent_protocol::external_terminal;
+#if defined(BPR_AGENT_INTEGRATIONS)
+			if (AgentSetup) {
+				const auto agents = AgentSetup->projection().Preferences.Agents;
+				if (const auto* const entry = core::entry_of_profile(agents, *selected); entry != nullptr) {
+					agent.Protocol = entry->Protocol;
+					agent.Setting  = entry->Skills;
+				}
+			}
+#endif
+		}
+		Window->writing_hooks()->present_skill_agent(agent);
 	}
 
 	auto github_application::implementation::skill_run_for(const core::writing_hook aHook) const -> skill_run

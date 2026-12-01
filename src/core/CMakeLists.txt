@@ -184,6 +184,7 @@ add_library(
         src/tour_publication_head.cpp
         src/tour_stop_acceptance.cpp
         src/tour_agent_session.cpp
+        src/skill_delivery.cpp
         src/skill_references.cpp
         src/prompt_features.cpp
         src/prompt_macro.cpp

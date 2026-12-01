@@ -3,6 +3,7 @@
 
 #include "bpr/application/publication_candidate_port.hpp"
 #include "bpr/core/git_objects.hpp"
+#include "bpr/core/skill_delivery.hpp"
 
 #include <array>
 #include <stop_token>
@@ -20,6 +21,9 @@ namespace bpr::application {
 	inline constexpr std::size_t maximum_repository_skills = 64U;
 	/// \brief The most supporting files listed for one skill folder.
 	inline constexpr std::size_t maximum_repository_skill_files = 24U;
+	/// \brief [[BPR-2463]]. The most supporting files one commit's skills
+	/// are read for, over all its skill folders: each is two Git commands.
+	inline constexpr std::size_t maximum_repository_skill_file_reads = 48U;
 
 	/// \brief One `SKILL.md` as the commit holds it.
 	struct repository_skill_file
@@ -32,6 +36,10 @@ namespace bpr::application {
 		std::string Text;
 		/// The folder's other files, relative to it.
 		std::vector<std::string> Supporting;
+		/// [[BPR-2463]]. Those of them that were read: regular blobs of at
+		/// most `core::maximum_skill_file_bytes`, never a link or a
+		/// submodule, until `maximum_repository_skill_file_reads` is spent.
+		std::vector<core::skill_file> Files;
 
 		auto operator<=>(const repository_skill_file&) const = default;
 	};
