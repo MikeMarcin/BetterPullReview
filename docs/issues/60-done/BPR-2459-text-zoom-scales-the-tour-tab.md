@@ -7,7 +7,7 @@ rfcs: []
 depends_on: ["BPR-2444", "BPR-2446", "BPR-2452"]
 priority: "P2"
 platforms: ["mac", "win", "linux"]
-metadata: {"kind":"ux","defect":true,"mandate_revision":"v0-5-0-prerelease-targets-r1","revision":"REVISION","reservation":"docs/issues/_reservations/BPR-2457--BPR-2459--73d29cd3c179.json","origin":"owner, attended review 2026-12-01, rejecting text zoom: \"No author tour document isn't affected\"","related_rfcs":["RFC-BPR-0133"],"related_cards":["BPR-2444","BPR-2446","BPR-2447","BPR-2452"],"acceptance":["AC1","AC2","AC3","AC4","AC5"]}
+metadata: {"kind":"ux","defect":true,"mandate_revision":"v0-5-0-prerelease-targets-r1","revision":"1c990a8b0","reservation":"docs/issues/_reservations/BPR-2457--BPR-2459--73d29cd3c179.json","origin":"owner, attended review 2026-12-01, rejecting text zoom: \"No author tour document isn't affected\"","related_rfcs":["RFC-BPR-0133"],"related_cards":["BPR-2444","BPR-2446","BPR-2447","BPR-2452"],"acceptance":["AC1","AC2","AC3","AC4","AC5"]}
 acceptance: []
 ---
 
