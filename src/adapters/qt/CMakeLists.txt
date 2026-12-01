@@ -219,6 +219,7 @@ add_library(
         src/workbench_window_home_landing.cpp
         src/workbench_window_local_draft.cpp
         src/workbench_window_chat_expansion.cpp
+        src/workbench_window_drawer_tabs.cpp
         src/workbench_window_line_navigation.cpp
         src/workbench_window_home_views.cpp
         src/workbench_window_queue_controls_and_menus.cpp

@@ -484,6 +484,26 @@ bpr_add_network_isolated_test(
     COMMAND test_better_pull_review_tour_authoring_core_tests
 )
 
+# [[BPR-2458]]. The right drawer's tabs follow the document tab in front:
+# the context, its tabs, the tab in front and where a tab asked for goes.
+bpr_add_executable(
+    test_better_pull_review_drawer_tabs_core_tests
+    drawer_tabs_tests.cpp
+)
+
+target_link_libraries(
+    test_better_pull_review_drawer_tabs_core_tests
+    PRIVATE
+        BetterPullReview::Core
+)
+bpr_enable_hardening(test_better_pull_review_drawer_tabs_core_tests)
+bpr_enable_warnings(test_better_pull_review_drawer_tabs_core_tests)
+
+bpr_add_network_isolated_test(
+    NAME core_drawer_tabs
+    COMMAND test_better_pull_review_drawer_tabs_core_tests
+)
+
 # [[BPR-1991]]. RFC-BPR-0099's head: where the tour stands and its action.
 bpr_add_executable(
     test_better_pull_review_tour_publication_head_core_tests

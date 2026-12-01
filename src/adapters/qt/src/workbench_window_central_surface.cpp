@@ -2070,25 +2070,11 @@ namespace bpr::qt {
 		AiToolsAction->setCheckable(true);
 		AiToolsAction->setToolTip(
 			tr("Agent conversations, findings and private history. Nothing here is published; promote an item to a draft in Comments to publish it."));
-		connect(TrayTabs, &QTabBar::currentChanged, this, [this](const int aIndex) {
-			TrayPages->setCurrentIndex(aIndex);
-			// [[BPR-1684]]. A compact row names the open tab.
-			fit_tray_tabs();
-			// Beside a report the Comments tab holds the report's chats: the
-			// file comments' tools have nothing there to act on.
-			CommentsTools->setVisible(aIndex == tray_comments_tab && !ConversationPanel->beside_report());
-			apply_thread_marks();
-			refresh_report_chats();
-			refresh_tour_chats();
-			const auto blocker = QSignalBlocker{ AiToolsAction };
-			AiToolsSelected    = aIndex == tray_findings_tab;
-			AiToolsAction->setChecked(AiToolsSelected);
-			update_dif_presentation();
-			if (AiToolsSelected && showing_ai_tools()) {
-				play_dif_cue(DifCues->reveal_findings(DifCueClock->elapsed()));
-			}
-		});
-		connect(AiToolsAction, &QAction::toggled, this, [this](bool aSelected) { TrayTabs->setCurrentIndex(aSelected ? tray_findings_tab : tray_comments_tab); });
+		// [[BPR-2458]]. The one place the tray's tab changes: the core
+		// routes it for the document tab in front, then the page, the tools
+		// and the marks follow (`workbench_window_drawer_tabs.cpp`).
+		connect(TrayTabs, &QTabBar::currentChanged, this, [this](const int aIndex) { tray_tab_changed(aIndex); });
+		connect(AiToolsAction, &QAction::toggled, this, [this](bool aSelected) { request_drawer_tab(aSelected ? core::drawer_tab::agent : core::drawer_tab::comments, core::drawer_tab_ask::gesture); });
 		// [[BPR-1781]]. Overview's drawer: the conversation tabs Review's
 		// tray has, borrowed while Overview shows, and the tour's summary.
 		if (auto* const drawer = OverviewPage->status_drawer(); drawer != nullptr) {

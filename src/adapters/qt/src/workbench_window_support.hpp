@@ -79,6 +79,13 @@ namespace bpr::qt {
 
 	constexpr int tray_findings_tab = 2;
 
+	/// \brief Author's drawer tabs, in order: Workflow first (the owner,
+	/// v001: "it should become the first tab and become active when we enter
+	/// that mode"). There is no Notes tab (owner, v002).
+	constexpr int author_workflow_tab = 0;
+	constexpr int author_tour_tab     = 1;
+	constexpr int author_agent_tab    = 2;
+
 	/// \brief [[BPR-0775]]. Dif's resting size in the bottom-left corner, in logical pixels.
 	///
 	/// \details [[BPR-1209]]. Hand-back 49 asks for a smaller corner presence.

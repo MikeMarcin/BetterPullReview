@@ -564,6 +564,11 @@ namespace bpr::app::detail {
 		/// BPR-0972: the synthetic large-review posts belong to another fixture actor.
 		bool LargeReviewForeignPosts = false;
 		bool ReviewTourCourse        = false;
+		/// [[BPR-2458]]. The pull request's author published a three-stop
+		/// tour: the fixture's responses carry its overview comment and its
+		/// stops, as the publisher writes them. For a look at the follower by
+		/// a viewer who did not open the pull request (`returning-review-v1`).
+		bool AuthorsPublishedTour = false;
 		/// BPR-0972: each read session of the paged large review replays its
 		/// complete script from the repository read, as the strict scripts do
 		/// with `RepeatReadSessions`, so a sibling window can load it again.

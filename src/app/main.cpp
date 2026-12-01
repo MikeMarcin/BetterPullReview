@@ -298,6 +298,8 @@ namespace {
 		bpr::app::command_line_option{ .Name = "attended-local-draft-workflow", .TakesValue = true },
 		bpr::app::command_line_option{ .Name = "attended-local-draft-pull-request", .TakesValue = true },
 		bpr::app::command_line_option{ .Name = "attended-tour-look" },
+		bpr::app::command_line_option{ .Name = "attended-drawer-context-look" },
+		bpr::app::command_line_option{ .Name = "attended-tour-follower-look" },
 		bpr::app::command_line_option{ .Name = "attended-tour-authoring", .TakesValue = true },
 		bpr::app::command_line_option{ .Name = "attended-tour-agent-failure" },
 		bpr::app::command_line_option{ .Name = "attended-tour-drafting" },
@@ -5700,7 +5702,9 @@ namespace {
 	void          schedule_attended_prompt_editor_look(bpr::app::github_application& aApplication);
 	void          schedule_attended_share_look(bpr::app::github_application& aApplication);
 	void          schedule_attended_profiles_look(bpr::app::github_application& aApplication);
-	void          schedule_attended_tour_look(bpr::app::github_application& aApplication, bool aBriefOnly = false);
+	void          schedule_attended_tour_look(bpr::app::github_application& aApplication, bool aBriefOnly = false, std::function<void()> aThen = { });
+	void          schedule_attended_drawer_context_look(bpr::app::github_application& aApplication);
+	void          schedule_attended_tour_follower_look(bpr::app::github_application& aApplication);
 	void          schedule_attended_conversation_look(bpr::app::github_application& aApplication);
 	#if defined(BPR_AGENT_INTEGRATIONS)
 	void schedule_attended_agent_look(bpr::app::github_application& aApplication);
@@ -5843,6 +5847,11 @@ namespace {
 						schedule_attended_conversation_look(aApplication);
 					} else if (look == "tour") {
 						schedule_attended_tour_look(aApplication);
+					} else if (look == "drawer-context") {
+						// [[BPR-2458]]. The tour first, then a report beside it.
+						schedule_attended_tour_look(aApplication, false, [&aApplication] { schedule_attended_drawer_context_look(aApplication); });
+					} else if (look == "tour-follower") {
+						schedule_attended_tour_follower_look(aApplication);
 					} else if (look == "tour-authoring") {
 						schedule_attended_tour_look(aApplication, true);
 					} else if (look == "prompt-editor") {
@@ -7978,7 +7987,7 @@ namespace {
 	// [[BPR-1878]]. `--attended-tour-authoring AGENT`: only the opening, so
 	// the person meets a new tour as an author does: Problem empty and open,
 	// with its agent help offering the fixture agent.
-	void schedule_attended_tour_look(bpr::app::github_application& aApplication, const bool aBriefOnly)
+	void schedule_attended_tour_look(bpr::app::github_application& aApplication, const bool aBriefOnly, std::function<void()> aThen)
 	{
 		struct stop_text
 		{
@@ -7995,7 +8004,7 @@ namespace {
 		timer->setInterval(60);
 		const auto step  = std::make_shared<int>(0);
 		const auto ticks = std::make_shared<int>(0);
-		QObject::connect(timer, &QTimer::timeout, timer, [&aApplication, timer, step, ticks, aBriefOnly, alive = aApplication.liveness()] {
+		QObject::connect(timer, &QTimer::timeout, timer, [&aApplication, timer, step, ticks, aBriefOnly, then = std::move(aThen), alive = aApplication.liveness()] {
 			if (alive.expired()) {
 				return;
 			}
@@ -8111,6 +8120,164 @@ namespace {
 			}
 			QTextStream{ stdout } << "ATTENDED_TOUR_SHOWN\n";
 			QTextStream{ stdout }.flush();
+			if (then) {
+				then();
+			}
+		});
+		timer->start();
+	}
+
+	// [[BPR-2458]]. `--attended-drawer-context-look`: on conventional-comments-v1,
+	// after `--attended-tour-look` has written its private tour, the Fixture
+	// agent reviews the pull request and its report opens. The window is left
+	// in Review with three document tabs (the file, the tour, the report) and
+	// the report in front, so the person meets the drawer with the report's
+	// chats alone and changes tabs from there. Nothing reaches GitHub.
+	void schedule_attended_drawer_context_look(bpr::app::github_application& aApplication)
+	{
+		auto* const timer = new QTimer{ &aApplication.window() };
+		timer->setInterval(100);
+		const auto step  = std::make_shared<int>(0);
+		const auto ticks = std::make_shared<int>(0);
+		const auto turns = std::make_shared<std::size_t>(0U);
+		QObject::connect(timer, &QTimer::timeout, timer, [&aApplication, timer, step, ticks, turns, alive = aApplication.liveness()] {
+			if (alive.expired()) {
+				return;
+			}
+			auto&      window = aApplication.window();
+			const auto done   = [timer](const QString& aLine) {
+				timer->stop();
+				timer->deleteLater();
+				QTextStream{ stdout } << aLine << '\n';
+				QTextStream{ stdout }.flush();
+			};
+			if (++*ticks > 1'800) {
+				done(QStringLiteral("ATTENDED_DRAWER_CONTEXT_FAILED:timeout:step=%1").arg(*step));
+				return;
+			}
+	#if defined(BPR_AGENT_INTEGRATIONS)
+			auto* const tab = window.agent_tab();
+			if (*step == 0) {
+				// Open Agent beside the tour's tab brings the file's tab in
+				// front, with the Agent beside it.
+				window.open_agent_action()->trigger();
+				*step = 1;
+				return;
+			}
+			if (*step == 1) {
+				if (window.tour_tab_shown() || tab->state() == bpr::qt::agent_tab_state::working || !tab->ask_button()->isEnabled()) {
+					return;
+				}
+				*turns = tab->turn_count();
+				tab->send_prompt(QStringLiteral("Review this pull request"));
+				*step = 2;
+				return;
+			}
+			if (*step == 2) {
+				if (tab->turn_count() <= *turns || tab->state() == bpr::qt::agent_tab_state::working) {
+					return;
+				}
+				const auto* const card = tab->turn_report_card(tab->turn_count() - 1U);
+				auto* const       open = card != nullptr ? card->findChild<QPushButton*>(QStringLiteral("agentTurnReportOpen")) : nullptr;
+				if (open == nullptr || card->isHidden()) {
+					return;
+				}
+				open->click();
+				*step = 3;
+				return;
+			}
+			if (!window.report_shown()) {
+				return;
+			}
+			window.choose_modality(bpr::qt::review_modality::review);
+			QCoreApplication::processEvents();
+			const auto tabs = window.drawer_tabs();
+			if (tabs.Context != bpr::core::drawer_context::report || !tabs.holds(bpr::core::drawer_tab::chats) || tabs.Count != 1U) {
+				done(QStringLiteral("ATTENDED_DRAWER_CONTEXT_FAILED:tabs:context=%1:count=%2").arg(QString::fromLatin1(QByteArrayView{ bpr::core::stable_name(tabs.Context) })).arg(tabs.Count));
+				return;
+			}
+			if (const auto root = qEnvironmentVariable("BPR_ATTENDED_DRAWER_CONTEXT_RENDER"); !root.isEmpty()) {
+				static_cast<void>(window.grab().save(root + QStringLiteral("/app-drawer-context-report.png"), "PNG"));
+			}
+			done(QStringLiteral("ATTENDED_DRAWER_CONTEXT_SHOWN:documents=%1").arg(window.document_tabs()->tabs().size()));
+	#else
+			static_cast<void>(window);
+			static_cast<void>(turns);
+			done(QStringLiteral("ATTENDED_DRAWER_CONTEXT_FAILED:no-agent-integrations"));
+	#endif
+		});
+		timer->start();
+	}
+
+	// [[BPR-2458]]. `--attended-tour-follower-look`: on returning-review-v1,
+	// whose viewer did not open the pull request, the fixture serves a tour
+	// the pull request's author published (three stops). Once the file shows
+	// and the tour is found, the drawer's Tour tab loads it and arrives at
+	// its first stop, so the person meets the follower as a reviewer does:
+	// no Edit tour, no Accept. Nothing reaches GitHub.
+	void schedule_attended_tour_follower_look(bpr::app::github_application& aApplication)
+	{
+		auto* const timer = new QTimer{ &aApplication.window() };
+		timer->setInterval(100);
+		const auto step  = std::make_shared<int>(0);
+		const auto ticks = std::make_shared<int>(0);
+		QObject::connect(timer, &QTimer::timeout, timer, [&aApplication, timer, step, ticks, alive = aApplication.liveness()] {
+			if (alive.expired()) {
+				return;
+			}
+			auto&       window = aApplication.window();
+			auto* const editor = window.tour_editor();
+			const auto  done   = [timer](const QString& aLine) {
+				timer->stop();
+				timer->deleteLater();
+				QTextStream{ stdout } << aLine << '\n';
+				QTextStream{ stdout }.flush();
+			};
+			if (++*ticks > 1'200) {
+				done(QStringLiteral("ATTENDED_TOUR_FOLLOWER_FAILED:timeout:step=%1").arg(*step));
+				return;
+			}
+			const auto& shown = editor->shown();
+			if (*step == 0) {
+				if (shown.Loading || shown.Offered == nullptr) {
+					return;
+				}
+				if (window.tour_writing_offered()) {
+					done(QStringLiteral("ATTENDED_TOUR_FOLLOWER_FAILED:the-viewer-is-the-author"));
+					return;
+				}
+				window.follow_tour();
+				*step = 1;
+				return;
+			}
+			if (*step == 1) {
+				auto* const load = editor->findChild<QPushButton*>(QStringLiteral("tourImport"));
+				if (load == nullptr || !load->isVisible() || !load->isEnabled()) {
+					return;
+				}
+				load->click();
+				*step = 2;
+				return;
+			}
+			if (*step == 2) {
+				if (shown.Loading || !shown.Draft || !shown.Draft->Remote || shown.Draft->Stops.empty()) {
+					return;
+				}
+				editor->go_to_stop(shown.Draft->Stops.front().Id);
+				*step = 3;
+				return;
+			}
+			if (editor->selected_stop() == nullptr || window.tour_drawer_content() != bpr::core::tour_drawer_content::follower || !editor->isVisible()) {
+				return;
+			}
+			QCoreApplication::processEvents();
+			if (const auto root = qEnvironmentVariable("BPR_ATTENDED_TOUR_FOLLOWER_RENDER"); !root.isEmpty()) {
+				static_cast<void>(window.grab().save(root + QStringLiteral("/app-tour-follower.png"), "PNG"));
+			}
+			done(QStringLiteral("ATTENDED_TOUR_FOLLOWER_SHOWN:stops=%1:read-only=%2:edit-tour=%3")
+					 .arg(shown.Draft->Stops.size())
+					 .arg(shown.Draft->ReadOnly ? 1 : 0)
+					 .arg(editor->edit_tour_button() != nullptr && editor->edit_tour_button()->isVisible() ? 1 : 0));
 		});
 		timer->start();
 	}
@@ -13156,7 +13323,16 @@ auto main(int argc, char** argv) -> int
 		// RFC-BPR-0108. A local draft of the named worktree, opened from Home.
 		const auto attendedLocalDraft = launch.value("--attended-local-draft");
 		// [[BPR-1593]]. A private tour written on renderer.cpp.
-		const auto attendedTourLook = launch.has("--attended-tour-look");
+		// [[BPR-2458]]. That tour and, beside it, a report by the Fixture
+		// agent: the drawer's tabs for each document tab.
+		const auto attendedDrawerContextLook = launch.has("--attended-drawer-context-look");
+		const auto attendedTourLook          = launch.has("--attended-tour-look") || attendedDrawerContextLook;
+		// [[BPR-2458]]. The follower of a tour the author published, for a
+		// viewer who did not open the pull request.
+		const auto attendedTourFollowerLook = launch.has("--attended-tour-follower-look");
+		if (attendedTourFollowerLook) {
+			fixtureOptions.AuthorsPublishedTour = true;
+		}
 		// [[BPR-1878]]. The new tour's first step, with the Claude stream-JSON
 		// fixture agent named here offered for drafting.
 		const auto attendedTourAuthoringAgent = launch.value("--attended-tour-authoring");
@@ -13378,6 +13554,7 @@ auto main(int argc, char** argv) -> int
 			|| (attendedTourLook && (!attendedOpenFile.has_value() || fixtureName != "conventional-comments-v1" || attendedPreflightLook.has_value() || attendedTourStop || attendedUnknownReviewLook || attendedFinishReviewLook))
 			|| (attendedTourAuthoring && (!attendedOpenFile.has_value() || fixtureName != "conventional-comments-v1" || attendedTourLook || attendedPreflightLook.has_value() || attendedTourStop || attendedUnknownReviewLook || attendedFinishReviewLook))
 			|| (attendedTourStop && (!attendedOpenFile.has_value() || fixtureName != "conventional-comments-v1" || attendedPreflightLook.has_value()))
+			|| (attendedTourFollowerLook && (!attendedOpenFile.has_value() || fixtureName != "returning-review-v1" || attendedTourLook || attendedTourStop || attendedPreflightLook.has_value()))
 			|| (attendedWorkshopAgent.has_value() && (!attendedOpenFile.has_value() || attendedWorkshopAgent->empty() || attendedPreflightLook.has_value() || attendedTourStop))) {
 			QTextStream{ stdout } << "ATTENDED_LAUNCH_CONFIGURATION_FAILED\n";
 			return EXIT_FAILURE;
@@ -13904,7 +14081,10 @@ auto main(int argc, char** argv) -> int
 						look = std::string{ "conversation" };
 					}
 					if (attendedTourLook) {
-						look = std::string{ "tour" };
+						look = std::string{ attendedDrawerContextLook ? "drawer-context" : "tour" };
+					}
+					if (attendedTourFollowerLook) {
+						look = std::string{ "tour-follower" };
 					}
 					if (attendedTourAuthoring) {
 						look = std::string{ "tour-authoring" };

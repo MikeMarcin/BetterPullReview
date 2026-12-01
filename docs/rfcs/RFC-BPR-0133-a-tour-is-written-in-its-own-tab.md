@@ -461,6 +461,48 @@ or change.
 - **Text zoom** scales the tour's chats (the drawer's) and not the tab's own
   document.
 
+### Owner amendment (2026-12-01): the drawer's tabs follow the document tab
+
+The owner looked at the frozen build (attended review
+`42a5915968b032e1ca9099e6d224c144`) and asked for one change to how the
+drawer stands beside a document, built by [[BPR-2458]]:
+
+- Of the tour's chats in the drawer (accepted, with a note): "the right
+  drawer tabs should be context sensitive to the document tab open, meaning
+  there should be only tour when the tour document is active."
+- Of the report's chats in the drawer ([[BPR-2443]]'s look, rejected): "I
+  think the drawer's tabs need to get swapped out depending on which document
+  tab is active."
+- Of the follower (rejected as shown): "Can't tell I'm the author in this
+  fixture." The follower is to be judged on a pull request the viewer did not
+  open, which carries a tour its author published.
+
+What changes in this RFC's text:
+
+- **The tour's chats are in the drawer** ("Which drawer tab"). Beside the
+  tour's tab the drawer has **Tour alone**: no Comments, Workflow or Agent
+  tab stands beside the tour's document, in Review or in Author. The sentence
+  that the Comments tab beside the tour's tab holds no file's comments and
+  says so no longer applies: there is no Comments tab there.
+- **Beside a report's tab** the drawer has the report's chats alone, in a tab
+  named Chats; it no longer holds the tour to follow there. Following a tour
+  from beside a report brings a file's tab in front.
+- **Beside a file's tab** nothing changes: the mode's own tabs, with the
+  follower in Tour.
+- **Each context keeps its own state**: the code's tab in front, the report's
+  chat or list, the tour part whose chat was open, anything half typed and
+  each page's scroll come back as they were left. The drawer's width does not
+  change with its tabs (AC06 holds).
+- **A tab the document's drawer does not hold** is the code's: only a
+  person's gesture for it (Open Agent, following a tour) leaves the document,
+  by bringing the nearest file's tab in front.
+
+The core decides the tabs (`core::decide_drawer_tabs`,
+`core::route_drawer_tab`); the
+[workbench specification](../ux/workbench-specification.md) ("The drawer's
+tabs follow the document tab in front") holds the rule. AC03, AC04 and AC06
+are unchanged in what they ask; AC10's look is taken again on this.
+
 ## Cards
 
 Allocated 2026-12-01 (`docs/issues/_reservations/BPR-2445--BPR-2453--2decdf27c515.json`).

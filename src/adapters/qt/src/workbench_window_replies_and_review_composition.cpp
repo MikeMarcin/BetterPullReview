@@ -374,8 +374,10 @@ namespace bpr::qt {
 			// reviewer moves to Review (or opens a report there), is the
 			// tray's open tab. Within one pull request; a new one opens
 			// fresh ([[BPR-2185]]).
+			// [[BPR-2458]]. With the report in front the drawer holds its
+			// chats; the Agent tab is the one the code's context comes back to.
 			if (drawer->current_tab() == overview_drawer_tab::agent && TrayTabs != nullptr) {
-				TrayTabs->setCurrentIndex(tray_findings_tab);
+				request_drawer_tab(core::drawer_tab::agent, core::drawer_tab_ask::turn);
 			}
 			if (ConversationPanel->parentWidget() == drawer->holder(overview_drawer_tab::comments)) {
 				ConversationPanel->set_pull_request_conversation(false);

@@ -567,9 +567,9 @@ namespace bpr::qt {
 		} else if (!Dispatch && Drawers[1].Panel->state() != core::workbench_drawer_state::expanded) {
 			conversations_drawer_toggle_action()->trigger();
 		}
-		if (TrayTabs != nullptr) {
-			TrayTabs->setCurrentIndex(tray_findings_tab);
-		}
+		// [[BPR-2458]]. Beside a report or the tour's tab the drawer has no
+		// Agent tab: a file's tab comes in front, with the Agent beside it.
+		request_drawer_tab(core::drawer_tab::agent, core::drawer_tab_ask::gesture);
 		if (AgentTab == nullptr) {
 			return;
 		}
@@ -593,10 +593,14 @@ namespace bpr::qt {
 		// look v007 ("Get rid of teh icon on agent when it's full width like
 		// the other tabs do. Only use it for the narrow."): at full width
 		// every tab is its name alone.
-		const QString tabNames[] = { tr("Comments"), tr("Tour"), tr("Agent") };
+		// [[BPR-2458]]. Beside a report the first tab is the report's chats,
+		// and beside the tour's tab Tour holds the tour's.
+		const auto    report     = DrawerTabs.Context == core::drawer_context::report;
+		const auto    tour       = DrawerTabs.Context == core::drawer_context::tour;
+		const QString tabNames[] = { report ? tr("Chats") : tr("Comments"), tr("Tour"), tr("Agent") };
 		const QString about[]    = {
-			tr("The pull request's threads, your drafts and your local comments, with their scope and filters"),
-			tr("Your review tour, stop by stop. Nothing in it is published until you publish the tour."),
+			report ? tr("Chats about this report's findings. Nothing here is published.") : tr("The pull request's threads, your drafts and your local comments, with their scope and filters"),
+			tour ? tr("Chats about your tour and its stops. Nothing in the tour is published until you publish it.") : tr("Your review tour, stop by stop. Nothing in it is published until you publish the tour."),
 			tr("Agent conversations, findings and private history. Nothing here is published; promote an item to a draft in Comments to publish it."),
 		};
 		// [[BPR-1684]], [[BPR-2197]]. The shared fold: every name; the open
@@ -1194,6 +1198,10 @@ namespace bpr::qt {
 			conversations_drawer_toggle_action()->trigger();
 		}
 		const auto already = TrayTabs->currentIndex() == tray_tour_tab && TrayPages != nullptr && TrayPages->currentWidget() == TourHolder;
+		// [[BPR-2458]]. A tour is followed beside the code: Tour is the tab
+		// the code's context shows, now or once a stop's file is in front
+		// (from the tour's own tab, whose Tour tab holds its chats).
+		remember_code_drawer_tab(core::drawer_tab::tour);
 		show_tour_drawer_tab();
 		// [[BPR-1914]] v004. Going to a stop from the open Tour tab keeps
 		// where it is: moving the keyboard first made the tab jump.
@@ -1424,10 +1432,22 @@ namespace bpr::qt {
 		TourEditor->show();
 		TourDocument->setVisible(aShown);
 		// A chat belongs beside the tour's tab: away from it, none is open.
+		// The part whose chat was open is remembered ([[BPR-2458]]): each
+		// context keeps its own selection, so it is open again when the
+		// tour's tab is back in front.
 		if (!aShown) {
+			TourChatLeftOpen = TourEditor->side_chat()->discussed();
 			TourEditor->side_chat()->set_column_open(false);
 		}
 		apply_tour_drawer_content();
+		if (aShown && TourChatLeftOpen && TourContent == core::tour_drawer_content::chats) {
+			// As it was left: no drawer is opened for it and the keyboard
+			// stays where the person put it.
+			const auto thread = *std::exchange(TourChatLeftOpen, std::nullopt);
+			TourChatReturning = true;
+			TourEditor->side_chat()->open(thread, std::nullopt, false);
+			TourChatReturning = false;
+		}
 	}
 
 	void workbench_window::apply_tour_drawer_content()
@@ -1445,14 +1465,9 @@ namespace bpr::qt {
 		if (TourEditor->parentWidget() == TourHolder) {
 			TourEditor->setVisible(content == core::tour_drawer_content::follower);
 		}
-		const auto shown = content != core::tour_drawer_content::nothing;
-		if (TrayTabs->isTabVisible(tray_tour_tab) != shown) {
-			if (!shown && TrayTabs->currentIndex() == tray_tour_tab) {
-				TrayTabs->setCurrentIndex(tray_comments_tab);
-			}
-			TrayTabs->setTabVisible(tray_tour_tab, shown);
-			fit_tray_tabs();
-		}
+		// [[BPR-2458]]. Whether the drawer has a Tour tab, and whether it has
+		// any other, is the core's decision for the document tab in front.
+		apply_drawer_tabs();
 		refresh_tour_chats();
 	}
 
@@ -1464,9 +1479,13 @@ namespace bpr::qt {
 			TourEditor->show_publication(false);
 			TourEditor->side_chat()->set_column_open(false);
 		}
+		TourChatLeftOpen.reset();
 		if (TrayTabs != nullptr) {
 			TrayTabs->setCurrentIndex(tray_comments_tab);
 		}
+		// Beside a document still in front the row did not turn: the code's
+		// context opens on Comments all the same.
+		CodeDrawerTab = core::drawer_tab::comments;
 	}
 
 	void workbench_window::begin_review_open()
@@ -1480,7 +1499,7 @@ namespace bpr::qt {
 		// the tour's tab: opened, the tab comes in front, the drawer opens if
 		// it was closed and turns to Tour, and the chat is its page. Nothing
 		// here changes the drawer's width.
-		if (aShown) {
+		if (aShown && !TourChatReturning) {
 			if (!TourShown) {
 				open_tour_tab();
 			}
@@ -1892,6 +1911,9 @@ namespace bpr::qt {
 		ComparisonSurface->setVisible(!document);
 		ReportView->setVisible(shown);
 		apply_tour_surface(tour);
+		// [[BPR-2458]]. The drawer's tabs are the ones of the document now in
+		// front.
+		apply_drawer_tabs();
 		apply_comments_drawer_content();
 		// A report in front is text: the zoom commands now scale it.
 		apply_code_zoom();
@@ -1936,6 +1958,8 @@ namespace bpr::qt {
 		if (ConversationPanel == nullptr) {
 			return;
 		}
+		// The mode may have changed what the drawer stands beside.
+		apply_drawer_tabs();
 		const auto beside = drawer_content_now() == core::comments_drawer_content::report_chats;
 		ConversationPanel->set_beside_report(beside);
 		if (CommentsTools != nullptr && TrayTabs != nullptr && TrayHeader != nullptr && TrayHeader->isVisibleTo(this)) {
@@ -1952,19 +1976,9 @@ namespace bpr::qt {
 		// comments of the file behind it, hung from a code no one saw, and a
 		// scroll over them moved that hidden code. Only Review hangs them
 		// beside the code; Discuss and Threads list the pull request's.
-		auto modality = core::workbench_modality::overview;
-		if (Modality != nullptr && CompositionPage == nullptr) {
-			switch (Modality->current()) {
-			case review_modality::review:   modality = core::workbench_modality::review; break;
-			case review_modality::discuss:  modality = core::workbench_modality::discuss; break;
-			case review_modality::threads:  modality = core::workbench_modality::threads; break;
-			case review_modality::overview:
-			case review_modality::author:   break;
-			}
-		} else if (CompositionPage != nullptr) {
-			modality = core::workbench_modality::discuss;
-		}
-		return core::decide_comments_drawer_content(modality, ReportShown);
+		// [[BPR-2458]]: the drawer's context is the one rule, so in Author a
+		// report in front has its chats in the drawer as in Review.
+		return core::decide_comments_drawer_content(core::decide_drawer_context(drawer_tab_facts_now()));
 	}
 
 	void workbench_window::set_report_chat_keys(std::function<std::string(const report_draft&)> aKeys)
@@ -2245,15 +2259,20 @@ namespace bpr::qt {
 		if (TrayTabs != nullptr && TrayCommentsCount != nullptr) {
 			const auto newCount = fileUnread + NewConversationComments;
 			static_cast<drawer_count_pill*>(TrayCommentsCount)->set_count(newCount);
+			// [[BPR-2458]]. Beside a report the first tab is the report's
+			// chats: the comments' count is not its count.
+			const auto chats = DrawerTabs.Context == core::drawer_context::report;
 			// [[BPR-1684]]. Only a showing count takes room in its tab.
-			if (auto* const shown = newCount != 0U ? TrayCommentsCount : nullptr; TrayTabs->tabButton(tray_comments_tab, QTabBar::RightSide) != shown) {
+			if (auto* const shown = newCount != 0U && !chats ? TrayCommentsCount : nullptr; TrayTabs->tabButton(tray_comments_tab, QTabBar::RightSide) != shown) {
 				TrayTabs->setTabButton(tray_comments_tab, QTabBar::RightSide, shown);
 				TrayCommentsCount->setVisible(shown != nullptr);
 			}
 			TrayTabs->setAccessibleTabName(
 				tray_comments_tab,
-				NewConversationComments > 0U ? tr("Comments, %1 new file threads and %2 new comments on the pull request").arg(fileUnread).arg(NewConversationComments) : fileUnread == 0U ? tr("Comments")
-																																														   : tr("Comments, %1 with new comments in this file").arg(fileUnread == 1U ? tr("one thread") : tr("%1 threads").arg(fileUnread)));
+				chats                              ? tr("Chats")
+					: NewConversationComments > 0U ? tr("Comments, %1 new file threads and %2 new comments on the pull request").arg(fileUnread).arg(NewConversationComments)
+					: fileUnread == 0U             ? tr("Comments")
+												   : tr("Comments, %1 with new comments in this file").arg(fileUnread == 1U ? tr("one thread") : tr("%1 threads").arg(fileUnread)));
 			// The count's width and the Comments tooltip follow it.
 			fit_tray_tabs();
 		}
