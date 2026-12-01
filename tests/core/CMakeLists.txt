@@ -1424,6 +1424,12 @@ bpr_enable_hardening(test_filtered_comment)
 bpr_enable_warnings(test_filtered_comment)
 bpr_add_network_isolated_test(NAME core_filtered_comment COMMAND test_filtered_comment)
 
+bpr_add_executable(test_unattachable_comment unattachable_comment_tests.cpp)
+target_link_libraries(test_unattachable_comment PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_unattachable_comment)
+bpr_enable_warnings(test_unattachable_comment)
+bpr_add_network_isolated_test(NAME core_unattachable_comment COMMAND test_unattachable_comment)
+
 # [[BPR-1736]]: the learned comment-anywhere fact, its lifetime and where a
 # comment goes under it.
 bpr_add_executable(test_off_hunk_fact off_hunk_fact_tests.cpp)

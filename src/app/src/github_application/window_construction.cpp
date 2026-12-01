@@ -311,6 +311,9 @@ namespace bpr::app {
 		Window->set_start_review_dispatch([this] { return start_review_on_shown_draft(); });
 		Window->set_unsent_reply_dispatch([this](const core::review_draft_id aDraft, const qt::workbench_window::unsent_reply_action aAction) { act_on_unsent_reply(aDraft, aAction); });
 		Window->set_pending_comment_delete_dispatch([this](const core::review_draft_id aDraft, const std::uint64_t aRevision) { delete_pending_comment(aDraft, aRevision); });
+		Window->set_unattachable_dispatch([this](const core::review_draft_id aDraft, const core::unattachable_action aAction, const core::unattachable_comment_decision& aDecision) {
+			act_on_unattachable_draft(aDraft, aAction, aDecision);
+		});
 		// [[BPR-2094]]. Finish your review's Add, Add all and Leave out.
 		Window->set_draft_review_dispatch([this](const std::vector<core::review_draft_id>& aDrafts, const bool aAdd) {
 			if (aAdd) {

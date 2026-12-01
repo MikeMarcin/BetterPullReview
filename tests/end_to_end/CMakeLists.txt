@@ -4726,6 +4726,26 @@ set_tests_properties(application_agent_suggestion_range_public_path PROPERTIES
     ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 180 PASS_REGULAR_EXPRESSION "suggestion-range:pass")
 # RFC-BPR-0118 ([[BPR-2078]]). Suggest the change, on nested-folders-v1 with
 # the scoped writing stub as the installed Claude.
+# A draft comment GitHub cannot attach to its line (owner, 2026-12-01): the
+# warning on its own backdrop with its corrective actions, in the drawer and on
+# Finish your review; Move, Ask the Fixture agent, Post on the file, and the
+# review submitted with the moved comments. `--before` draws the reported
+# states of the build before it; `--render DIR` draws the drawer and the sheet.
+bpr_add_executable(test_unattachable_comment_public_path unattachable_comment_public_path.cpp)
+if(APPLE)
+    target_sources(test_unattachable_comment_public_path PRIVATE "${PROJECT_SOURCE_DIR}/tests/adapters_qt/native_look_startup.cpp")
+endif()
+target_link_libraries(test_unattachable_comment_public_path PRIVATE BetterPullReview::Composition)
+target_compile_definitions(test_unattachable_comment_public_path PRIVATE BPR_BUILD_TESTING=1)
+bpr_enable_hardening(test_unattachable_comment_public_path)
+bpr_enable_warnings(test_unattachable_comment_public_path)
+add_dependencies(test_unattachable_comment_public_path bpr_fixture_agent)
+bpr_add_network_isolated_test(NAME application_unattachable_comment_public_path
+    WINDOWS_UNCONTAINED
+    COMMAND test_unattachable_comment_public_path "$<TARGET_FILE:bpr_fixture_agent>")
+set_tests_properties(application_unattachable_comment_public_path PROPERTIES
+    ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 240 PASS_REGULAR_EXPRESSION "unattachable-comment:pass")
+
 bpr_add_executable(test_suggest_change_public_path suggest_change_public_path.cpp)
 target_link_libraries(test_suggest_change_public_path PRIVATE BetterPullReview::Composition)
 target_compile_definitions(test_suggest_change_public_path PRIVATE BPR_BUILD_TESTING=1)

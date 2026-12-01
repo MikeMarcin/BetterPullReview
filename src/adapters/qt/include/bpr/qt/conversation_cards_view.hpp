@@ -20,6 +20,7 @@
 #include "bpr/qt/feedback_label_marks.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/suggest_change_control.hpp"
+#include "bpr/qt/unattachable_notice_view.hpp"
 
 #include <QAbstractScrollArea>
 #include <QColor>
@@ -132,6 +133,12 @@ namespace bpr::qt {
 		/// [[RFC-BPR-0090]]. The drawer draft's suggestion GitHub cannot apply
 		/// becomes text at the same lines (owner, Q3).
 		convert_draft,
+		/// GitHub cannot attach the drawer draft to its line: Move it to the
+		/// nearest changed line, Ask the agent to place it, or Post it on the
+		/// file linking to its line (owner, 2026-12-01).
+		move_unattachable,
+		ask_unattachable,
+		post_unattachable,
 		/// [[BPR-1733]]. My kept suggestion from an earlier head is written
 		/// again at its lines here; the earlier draft goes once it is saved.
 		carry_suggestion,
@@ -670,6 +677,10 @@ namespace bpr::qt {
 		/// review holds it, or it is being published): the Local segment is
 		/// disabled and says so. Empty when Local is offered.
 		QString LocalRefusal;
+		/// GitHub cannot attach the draft to its line (owner, 2026-12-01):
+		/// the warning block under the field, with its corrective actions in
+		/// place of Add single comment and Start a review.
+		unattachable_notice_presentation Unattachable;
 
 		auto operator==(const draft_composer_presentation&) const -> bool = default;
 	};

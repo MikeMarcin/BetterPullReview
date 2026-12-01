@@ -113,6 +113,7 @@
 #include "bpr/core/source_matcher.hpp"
 #include "bpr/core/source_search.hpp"
 #include "bpr/core/thread_reply.hpp"
+#include "bpr/core/unattachable_comment.hpp"
 #include "bpr/core/window_review_restoration.hpp"
 #include "bpr/core/workbench_interaction.hpp"
 #include "bpr/qt/agent_footer.hpp"
@@ -1366,6 +1367,36 @@ namespace bpr::app {
 		void discard_review_comments(const std::vector<core::review_submission_comment>& aCarried, const core::git_commit_oid& aHead);
 
 		void delete_pending_comment(const core::review_draft_id aDraft, const std::uint64_t aRevision);
+		/// \brief A draft GitHub cannot attach to its line (owner,
+		/// 2026-12-01): the corrective action the reviewer chose on the draft
+		/// shown, as its core decided it. `window_unattachable_comment.cpp`.
+		void act_on_unattachable_draft(core::review_draft_id aDraft, core::unattachable_action aAction, const core::unattachable_comment_decision& aDecision);
+		/// \brief Moves the draft shown to `aLine` of its side, its words as
+		/// written, and back into the review when it was pending there; the
+		/// old draft goes once the new one holds the words.
+		void move_shown_draft(std::uint32_t aLine, QString aSaid);
+		/// \brief Asks the agent where the draft shown belongs; the answer is
+		/// checked by the core before anything moves.
+		void ask_agent_to_place_shown_draft(const core::unattachable_comment_decision& aDecision);
+		/// \brief The lines GitHub counts the shown draft's line in, when its
+		/// side's document is GitHub's own: what Move and the agent place by.
+		[[nodiscard]] auto shown_own_side_lines() const -> std::optional<core::line_correspondence>;
+		/// \brief An agent is set up: Ask the agent to place it is offered.
+		[[nodiscard]] auto agent_ready_now() const -> bool;
+		/// \brief The lines of `aAnchor`'s comparison and side that hold
+		/// another unsent comment of the reviewer's than `aExcept`: no move
+		/// lands on one.
+		[[nodiscard]] auto occupied_lines(const core::source_line_ref& aAnchor, std::optional<core::review_draft_id> aExcept) const -> std::vector<std::uint32_t>;
+		/// \brief The agent's placement waiting for its answer.
+		struct pending_agent_placement
+		{
+			core::review_draft_id     Draft;
+			core::line_correspondence Lines;
+			core::diff_side           Side = core::diff_side::right;
+			std::uint32_t             Line = 0U;
+		};
+		std::optional<pending_agent_placement> AgentPlacement;
+		void                                   bind_agent_placement();
 		/// [[BPR-2092]]. Every unsent draft, as the core places and stands it,
 		/// to Threads, Overview and Finish your review.
 		void               present_draft_roster();

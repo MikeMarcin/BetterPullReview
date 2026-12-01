@@ -1204,6 +1204,7 @@ namespace bpr::qt {
 		PendingReturning  = SendingReturning;
 		PendingExplain    = SendingExplain;
 		PendingSuggest    = SendingSuggest;
+		PendingPlace      = SendingPlace;
 		// [[BPR-1773]]. Where its answer's Draft comment would go is
 		// decided now, while what it was asked on is on screen.
 		PendingDraftTarget = DraftTargetSource ? std::optional{ DraftTargetSource() } : std::nullopt;
@@ -1443,6 +1444,7 @@ namespace bpr::qt {
 				next.ContextFile = next.Explain;
 			}
 			next.SuggestChange = PendingSuggest;
+			next.PlaceComment  = std::exchange(PendingPlace, false);
 			if (!next.SuggestChange.isEmpty()) {
 				next.ContextFile = next.SuggestChange;
 			}
@@ -3071,6 +3073,31 @@ namespace bpr::qt {
 		return send_refusal_text();
 	}
 
+	auto agent_tab_view::ask_place_comment(const QString& aQuestion) -> QString
+	{
+		if (!alive() || aQuestion.isEmpty()) {
+			return tr("Not sent.");
+		}
+		if (State == agent_tab_state::working) {
+			return tr("Not sent. The agent is answering another question.");
+		}
+		auto* const composer = Composer;
+		const auto  draft    = composer->toPlainText();
+		composer->setPlainText(aQuestion);
+		// Sent alone; what the reviewer had typed stays.
+		KeepingDraft = !draft.trimmed().isEmpty();
+		SendingPlace = true;
+		ask();
+		SendingPlace = false;
+		if (KeepingDraft) {
+			composer->setPlainText(draft);
+		} else if (!send_refusal_text().isEmpty()) {
+			composer->clear();
+		}
+		KeepingDraft = false;
+		return send_refusal_text();
+	}
+
 	auto agent_tab_view::turn_suggest_change(const std::size_t aTurn) const -> QString { return aTurn < Turns.size() ? Turns[aTurn].SuggestChange : QString{ }; }
 
 	void agent_tab_view::reveal_turn(const std::size_t aTurn)
@@ -3472,6 +3499,9 @@ namespace bpr::qt {
 		// RFC-BPR-0118. The window offers the answer to the core.
 		if (!current.SuggestChange.isEmpty() && SuggestObserver) {
 			SuggestObserver(suggest_change_turn{ .Turn = Turns.size() - 1U, .Ended = true, .Answered = succeeded, .AnswerText = current.AnswerText, .Ending = footer });
+		}
+		if (current.PlaceComment && PlaceObserver) {
+			PlaceObserver(suggest_change_turn{ .Turn = Turns.size() - 1U, .Ended = true, .Answered = succeeded, .AnswerText = current.AnswerText, .Ending = footer });
 		}
 		if (ThreadObserver) {
 			ThreadObserver(thread_turns());
@@ -5132,7 +5162,7 @@ namespace bpr::qt {
 		// RFC-BPR-0126 Q4/Q5 as answered: while a turn runs or messages wait,
 		// a typed message is a follow-up (Queue by default, Steer by the
 		// setting; Cmd+Return the other for one message).
-		const auto typed = !SendingMacro && !SendingReturning && SendingExplain.isEmpty() && SendingSuggest.isEmpty() && !DraftedMacro && !Releasing;
+		const auto typed = !SendingMacro && !SendingReturning && SendingExplain.isEmpty() && SendingSuggest.isEmpty() && !SendingPlace && !DraftedMacro && !Releasing;
 		// AC10: the core decides, over the run the tab shows and the queue.
 		const auto followUp = core::decide_follow_up({ .TurnShown = State == agent_tab_state::working, .QueueHolds = QueueOccupied, .Empty = text.isEmpty(), .SteerByDefault = FollowUpSteer, .Opposite = Opposite });
 		if (typed && FollowUp && followUp != core::follow_up::send) {
@@ -5367,6 +5397,8 @@ namespace bpr::qt {
 		// RFC-BPR-0118. So does a Suggest the change, in its panel.
 		const auto suggested = !SendingSuggest.isEmpty() || !PendingSuggest.isEmpty();
 		PendingSuggest.clear();
+		const auto placing = SendingPlace || PendingPlace;
+		PendingPlace       = false;
 		// Refused: the question stays in the field, and no turn waits for it.
 		PendingQuestion.reset();
 		PendingAbout.reset();
@@ -5388,6 +5420,9 @@ namespace bpr::qt {
 		}
 		if (suggested && SuggestObserver) {
 			SuggestObserver(suggest_change_turn{ .Turn = Turns.size(), .Ended = true, .Answered = false, .Ending = text });
+		}
+		if (placing && PlaceObserver) {
+			PlaceObserver(suggest_change_turn{ .Turn = Turns.size(), .Ended = true, .Answered = false, .Ending = text });
 		}
 		ShownRefusal = aRefusal;
 		Refusal->present(notice);
