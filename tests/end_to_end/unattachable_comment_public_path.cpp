@@ -176,7 +176,7 @@ namespace {
 	{
 		aWindow.close_review_sheet();
 		aWindow.choose_modality(qt::review_modality::review);
-		wait([&] { return aWindow.comparison_surface()->select_conversation_line(core::diff_side::right, aLine); }, "the line is selected");
+		wait([&] { return aWindow.comparison_surface()->select_conversation_line(core::diff_side::right, aLine); }, "line " + std::to_string(aLine + 1U) + " is selected for \"" + aBody.toStdString() + "\"");
 		wait([&] { return aWindow.comment_action()->isEnabled(); }, "Comment is offered on line " + std::to_string(aLine + 1U) + ": " + aWindow.comment_action()->toolTip().toStdString());
 		aWindow.comment_action()->trigger();
 		auto* const editor = aWindow.review_editor();
@@ -466,14 +466,24 @@ auto main(int argc, char** argv) -> int
 		expect(access::review_mutation_evidence(*application).FilePosts == filesBefore, "submitting posted no file comment on its own");
 
 		// With no review in progress Post on file posts at once, as before.
-		wait([&] { return composer.shown_draft() && composer.shown_draft()->Comments.empty(); }, "the review is done: nothing is pending");
-		const auto aloneBody = QStringLiteral("note: FIXTURE_PLACE_NONE once more.");
+		// The published review went Home ([[BPR-1816]]): the pull request is
+		// opened afresh, with nothing pending.
+		shutdown(*application);
+		application.reset();
+		application = make();
+		open(*application);
+		window = &application->window();
+		agent_ready(*window);
+		wait([&] { return window->review_submission_editor_view()->shown_draft() && window->review_submission_editor_view()->shown_draft()->Comments.empty(); }, "nothing is pending");
+		wait([&] { return !notice_at(*window, far).isEmpty(); }, "GitHub's diff of review.cpp is read again");
+		const auto filesAlone = access::review_mutation_evidence(*application).FilePosts;
+		const auto aloneBody  = QStringLiteral("note: FIXTURE_PLACE_NONE once more.");
 		write(*window, far, aloneBody);
 		wait([&] { return card_child(*window, QStringLiteral("threadDraftUnattachablePost")) != nullptr; }, "Post on file is offered");
 		auto* const alone = card_child(*window, QStringLiteral("threadDraftUnattachablePost"));
 		expect(alone->toolTip().contains(QStringLiteral("Posts it now")), "with no review it posts now: " + alone->toolTip().toStdString());
 		alone->click();
-		wait([&] { return access::review_mutation_evidence(*application).FilePosts == filesBefore + 1U; }, "Post on file posts it at once");
+		wait([&] { return access::review_mutation_evidence(*application).FilePosts == filesAlone + 1U; }, "Post on file posts it at once");
 		const auto posted = access::review_mutation_evidence(*application);
 		expect(posted.LastFile && posted.LastPath == "review.cpp"
 				   && posted.LastBody == "https://github.com/octo-org/review-repository/blob/" + access::accepted_head(*application) + "/review.cpp#L" + std::to_string(far + 1U) + "\n\n" + aloneBody.toStdString(),

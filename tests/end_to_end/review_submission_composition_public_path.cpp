@@ -1378,7 +1378,8 @@ auto main(int argc, char** argv) -> int
 			// (D2 rejected): nothing was learned yet, so GitHub is asked for the
 			// line once, refuses in GitHub.com's shape, and the file comment
 			// follows at once.
-			expect(post->text() == QStringLiteral("Post on file") && post->toolTip().contains(QStringLiteral("GitHub is asked for line 96 first")), "Post on file asks GitHub for the line first");
+			expect(post->text() == QStringLiteral("Post on file") && post->toolTip().contains(QStringLiteral("GitHub is asked for line 96 first")),
+				   ("Post on file asks GitHub for the line first: " + post->toolTip().toStdString()).c_str());
 			post->click();
 			wait([&] { return access::review_mutation_evidence(*application).FilePosts == before.FilePosts + 1U; }, "Post posts it");
 			const auto after = access::review_mutation_evidence(*application);
@@ -1435,6 +1436,14 @@ auto main(int argc, char** argv) -> int
 			{
 				std::scoped_lock lock{ server->Mutex };
 				server->OffHunkNative = app::detail::review_submission_fixture_state::off_hunk_answer::accept;
+			}
+			// [[BPR-2457]]. The held comment leaves the review, so no review is
+			// in progress and Post on file posts on its own.
+			{
+				const auto leave = composer.pending_list()->findChildren<QAbstractButton*>(QStringLiteral("wholeReviewPendingLeaveOut"));
+				expect(leave.size() == 1, "the held comment can be left out of the review");
+				leave.front()->click();
+				wait([&] { return composer.shown_draft() && composer.shown_draft()->Comments.empty(); }, "no review is in progress");
 			}
 			course.close_review_sheet();
 			course.choose_modality(qt::review_modality::review);
