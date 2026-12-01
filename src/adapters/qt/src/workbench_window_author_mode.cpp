@@ -40,13 +40,6 @@
 
 namespace bpr::qt {
 	namespace {
-		/// Author's drawer tabs, in order: Workflow first (the owner, v001:
-		/// "it should become the first tab and become active when we enter
-		/// that mode"). There is no Notes tab (owner, v002).
-		constexpr int author_workflow_tab = 0;
-		constexpr int author_tour_tab     = 1;
-		constexpr int author_agent_tab    = 2;
-
 		[[nodiscard]] auto mode_of(const review_modality aModality) noexcept -> core::author_mode
 		{
 			switch (aModality) {
@@ -259,18 +252,9 @@ namespace bpr::qt {
 			show_author_tab(aIndex);
 			remember_author_mode();
 		});
-		// A tray tab chosen another way (Command-I's Agent) shows in Author's tabs.
-		connect(TrayTabs, &QTabBar::currentChanged, this, [this](const int aIndex) {
-			if (AuthorApplying || AuthorTabs == nullptr || current_modality() != review_modality::author) {
-				return;
-			}
-			const auto tab = aIndex == tray_tour_tab ? author_tour_tab : aIndex == tray_findings_tab ? author_agent_tab
-																									 : -1;
-			if (tab >= 0 && AuthorTabs->currentIndex() != tab) {
-				const auto blocker = QSignalBlocker{ AuthorTabs };
-				AuthorTabs->setCurrentIndex(tab);
-			}
-		});
+		// A tray tab chosen another way (Command-I's Agent) shows in
+		// Author's tabs: `remember_code_drawer_tab`, from the tray's one
+		// change handler ([[BPR-2458]]).
 
 		// The left drawer: without a worktree, This update is the one ask.
 		if (FileSearchTabs != nullptr) {
@@ -334,6 +318,12 @@ namespace bpr::qt {
 		if (TrayPages == nullptr || TrayTabs == nullptr) {
 			return;
 		}
+		// [[BPR-2458]]. Beside a report or the tour's tab the drawer has that
+		// document's one tab: Author's own row keeps the tab it is on, and
+		// shows it when a file's tab is in front again.
+		if (DrawerTabs.Context != core::drawer_context::code) {
+			return;
+		}
 		AuthorApplying = true;
 		if (aIndex == author_workflow_tab) {
 			TrayPages->setCurrentWidget(AuthorWorkflowHolder);
@@ -352,18 +342,11 @@ namespace bpr::qt {
 
 	void workbench_window::show_tour_drawer_tab()
 	{
-		// The drawer's Tour tab, in whichever header the drawer wears.
-		if (current_modality() == review_modality::author && AuthorTabs != nullptr && AuthorShown) {
-			if (AuthorTabs->currentIndex() != author_tour_tab) {
-				AuthorTabs->setCurrentIndex(author_tour_tab);
-			} else {
-				show_author_tab(author_tour_tab);
-			}
-			return;
-		}
-		if (TrayTabs != nullptr && TrayTabs->currentIndex() != tray_tour_tab) {
-			TrayTabs->setCurrentIndex(tray_tour_tab);
-		}
+		// The drawer's Tour tab, in whichever header the drawer wears. It is
+		// a person's gesture (a chat's toggle, Start tour, a stop gone to):
+		// beside a report, which has no Tour tab, a file's tab comes in front
+		// with the tour to follow ([[BPR-2458]]).
+		request_drawer_tab(core::drawer_tab::tour, core::drawer_tab_ask::gesture);
 	}
 
 	void workbench_window::remember_author_mode()
@@ -562,24 +545,15 @@ namespace bpr::qt {
 				FileSearchTabs->setCurrentIndex(wanted);
 			}
 		}
-		// The drawer: Author's own tabs over the tray's pages.
-		if (TrayHeader != nullptr && AuthorHeader != nullptr) {
-			TrayHeader->setVisible(!authoring);
-			AuthorHeader->setVisible(authoring);
-		}
 		AuthorApplying = false;
-		if (authoring) {
+		// The drawer: Author's own tabs over the tray's pages beside the
+		// code; beside a report or the tour's tab, that document's one tab
+		// in the tray's header ([[BPR-2458]]).
+		apply_drawer_tabs();
+		if (authoring && DrawerTabs.Context == core::drawer_context::code) {
 			show_author_tab(AuthorTabs->currentIndex());
 		} else if (TrayPages != nullptr && TrayTabs != nullptr && TrayPages->currentWidget() == AuthorWorkflowHolder) {
-			const auto index = TrayTabs->currentIndex();
-			if (LocalDraftShown && index == tray_comments_tab) {
-				TrayPages->setCurrentWidget(LocalDraft->notes_page());
-			} else {
-				TrayPages->setCurrentIndex(index);
-			}
-			if (CommentsTools != nullptr) {
-				CommentsTools->setVisible(!LocalDraftShown && index == tray_comments_tab);
-			}
+			present_tray_tab(TrayTabs->currentIndex());
 		}
 		present_author_description_offer();
 		// Overview: a local draft has no Status tab until its pull request exists.

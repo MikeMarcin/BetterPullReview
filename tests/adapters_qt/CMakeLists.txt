@@ -2467,6 +2467,24 @@ if(BPR_BUILD_AGENT_INTEGRATIONS)
                 TIMEOUT 120
         )
     endforeach()
+    # [[BPR-2458]]. The right drawer's tabs follow the document tab in front:
+    # a file's tab, a report's and the tour's, each as it was left.
+    bpr_add_executable(test_drawer_tabs drawer_tabs_tests.cpp)
+    target_link_libraries(test_drawer_tabs PRIVATE BetterPullReview::AdapterQt BetterPullReview::Application)
+    bpr_enable_hardening(test_drawer_tabs)
+    bpr_enable_warnings(test_drawer_tabs)
+    foreach(bpr_drawer_tabs_scale IN ITEMS 100 200)
+        math(EXPR bpr_drawer_tabs_whole "${bpr_drawer_tabs_scale} / 100")
+        math(EXPR bpr_drawer_tabs_fraction "${bpr_drawer_tabs_scale} % 100")
+        bpr_add_network_isolated_test(NAME qt_drawer_tabs_scale_${bpr_drawer_tabs_scale} COMMAND test_drawer_tabs)
+        set_tests_properties(
+            qt_drawer_tabs_scale_${bpr_drawer_tabs_scale}
+            PROPERTIES
+                ENVIRONMENT "${bpr_qt_github_common_environment};QT_SCALE_FACTOR=${bpr_drawer_tabs_whole}.${bpr_drawer_tabs_fraction}"
+                PASS_REGULAR_EXPRESSION "drawer-tabs-tests:pass"
+                TIMEOUT 120
+        )
+    endforeach()
     # RFC-BPR-0125 milestone 2 ([[BPR-2145]]). The Agent tab's chips are the core's offers.
     bpr_add_executable(test_prompt_macro_chips prompt_macro_chips_tests.cpp)
     # [[BPR-2205]]. An owner-private scratch root (tests/support/scratch_directory.hpp).

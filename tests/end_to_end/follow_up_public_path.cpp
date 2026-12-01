@@ -674,11 +674,15 @@ auto main(int argc, char** argv) -> int
 			expect(close != nullptr && close->isEnabled(), "the open draft offers Close");
 			close->click();
 			wait([&] { return !cards->writing_draft(); }, "the draft is left a closed note");
-			backToReport();
+			// [[BPR-2458]]. The Agent tab is the code's: beside the report
+			// the drawer holds its chats, and the Agent tab is the one the
+			// file's tab comes back to.
 			window.open_agent_question();
 			const auto trayShows = [&window] { return window.tray_tabs()->tabText(window.tray_tabs()->currentIndex()); };
 			wait([&] { return trayShows().startsWith(QStringLiteral("Agent")); }, "the right tray shows the Agent tab");
+			backToReport();
 			wait([&] { return window.report_shown() && report->isVisible(); }, "the report is in front");
+			expect(trayShows() == QStringLiteral("Chats") && window.code_drawer_tab() == core::drawer_tab::agent, "beside the report the drawer holds its chats, and the code's tab is the Agent tab: " + trayShows().toStdString());
 			// The window a person presses in is the active one; the Delete
 			// question above left none active offscreen.
 			window.activateWindow();

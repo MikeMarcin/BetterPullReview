@@ -1813,19 +1813,6 @@ namespace {
 		expect(choose_workbench_thread_target(inCodeNoLine) == workbench_thread_target{ .Thread = "open", .Post = "open-2" }, "a line with no thread falls back to the open one");
 	}
 
-	/// The owner: the Comments drawer beside a report scrolled a file no one
-	/// sees. In Review with a report in front it holds no file's comments;
-	/// everywhere else it holds what its modality shows.
-	auto test_the_comments_drawer_beside_a_report() -> void
-	{
-		expect(decide_comments_drawer_content(workbench_modality::review, true) == comments_drawer_content::report_chats, "Review with a report in front: the report's chats, no file's comments");
-		expect(decide_comments_drawer_content(workbench_modality::review, false) == comments_drawer_content::notes, "Review with a file in front: the file's comments");
-		for (const auto modality : { workbench_modality::overview, workbench_modality::discuss, workbench_modality::threads }) {
-			expect(decide_comments_drawer_content(modality, true) == comments_drawer_content::notes, "another modality keeps its comments whatever tab is active");
-			expect(decide_comments_drawer_content(modality, false) == comments_drawer_content::notes, "another modality keeps its comments");
-		}
-	}
-
 	void test_header_source_command_legality()
 	{
 		auto       state   = workbench_interaction_state{ };
@@ -1873,7 +1860,6 @@ int main()
 	test_a_thread_routes_to_review_or_discuss();
 	test_a_thread_moves_between_review_and_discuss();
 	test_the_thread_a_key_shows();
-	test_the_comments_drawer_beside_a_report();
 	test_a_thread_shows_in_threads();
 	test_the_reading_width();
 	test_reading_surface_overrides();

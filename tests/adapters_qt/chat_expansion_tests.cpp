@@ -302,7 +302,10 @@ namespace {
 		report.Title    = QStringLiteral("Review of #21");
 		report.Markdown = QStringLiteral("# Review of #21\n\nPlaceholder summary.\n");
 		window.open_report("turn:1", report);
-		publish_tabs(window, { 2U }, 1U);
+		// The column beside the code: a file's tab is in front. Beside a
+		// report the chat is the drawer's ([[BPR-2443]]) and the drawer has
+		// no Agent tab ([[BPR-2458]]).
+		publish_tabs(window, { 2U }, 2U);
 		auto* const chat    = window.item_side_chat();
 		auto        reveals = 0;
 		chat->set_intents({ .Reveal = [&reveals](const core::follow_up_subject&) { ++reveals; } });
@@ -348,9 +351,9 @@ namespace {
 		// Another tab hides the chat: it is restored, and comes back at its width.
 		tool->click();
 		settle();
-		publish_tabs(window, { 2U }, 2U);
-		expect(!chat->isVisible() && !window.chat_expansion().Expanded && column->isVisible(), where + ": another tab restores the chat");
 		publish_tabs(window, { 2U }, 1U);
+		expect(!chat->isVisible() && !window.chat_expansion().Expanded && column->isVisible(), where + ": another tab restores the chat");
+		publish_tabs(window, { 2U }, 2U);
 		wait(50);
 		expect(chat->isVisible() && chat->expansion() == offer::expand && chat->width() == width, where + ": its own tab shows it at its width");
 
@@ -411,12 +414,16 @@ namespace {
 		expect(!window.chat_expansion().Expanded && splitter->widget(2)->isVisible() && splitter->sizes() == before && window.report_view()->width() == wide,
 			   where + ": Restore puts the window and the report back: " + words(before) + "-> " + words(splitter->sizes()));
 
-		// Another drawer tab restores it.
+		// [[BPR-2458]]. The report's drawer has no other tab to turn to: a
+		// tab of the code's turned to by its place leaves the chat expanded
+		// beside the report, and a file's tab in front restores it.
 		tool->click();
 		settle();
 		window.tray_tabs()->setCurrentIndex(2);
 		settle();
-		expect(!window.chat_expansion().Expanded && splitter->widget(2)->isVisible(), where + ": another drawer tab restores the chat");
+		expect(window.chat_expansion().expanded(core::chat_column::review_item) && window.tray_tabs()->currentIndex() == 0 && chat->isVisible(), where + ": the Agent tab is not beside the report, and the chat stays expanded");
+		publish_tabs(window, { 2U }, 2U);
+		expect(!window.chat_expansion().Expanded && splitter->widget(2)->isVisible() && !chat->isVisible(), where + ": a file's tab in front restores the chat");
 		window.hide();
 	}
 

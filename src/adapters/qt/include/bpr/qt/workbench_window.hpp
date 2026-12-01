@@ -28,6 +28,7 @@
 #include "bpr/core/diff_interaction.hpp"
 #include "bpr/core/discuss_preferences.hpp"
 #include "bpr/core/draft_state.hpp"
+#include "bpr/core/drawer_tabs.hpp"
 #include "bpr/core/home_open.hpp"
 #include "bpr/core/off_hunk_fact.hpp"
 #include "bpr/core/pull_request_suggestion.hpp"
@@ -1236,7 +1237,19 @@ namespace bpr::qt {
 		/// progress; at its right Compose review and Comment. Home has none.
 		[[nodiscard]] auto review_bar() const noexcept -> QToolBar*;
 		/// \brief [[BPR-1134]]. The right tray's tabs: Comments, Tour and Agent.
+		/// [[BPR-2458]]: beside a report only the first shows, named Chats;
+		/// beside the tour's tab only Tour.
 		[[nodiscard]] auto tray_tabs() const noexcept -> QTabBar*;
+		/// \brief [[BPR-2458]]. The right drawer's tabs as the core decided
+		/// them for the document tab in front, and the tab the code's
+		/// context shows when a file is in front again.
+		[[nodiscard]] auto drawer_tabs() const noexcept -> const core::drawer_tabs& { return DrawerTabs; }
+		[[nodiscard]] auto code_drawer_tab() const noexcept -> core::drawer_tab { return CodeDrawerTab; }
+		/// \brief [[BPR-2458]]. Asks for a tab of the right drawer. The core
+		/// routes it (`core::route_drawer_tab`): beside a document that does
+		/// not hold the tab it is remembered for the code, and a gesture
+		/// brings a file's tab in front.
+		void request_drawer_tab(core::drawer_tab aTab, core::drawer_tab_ask aAsk);
 		/// \brief [[BPR-1134]]. Each tab's own scrolled column.
 		[[nodiscard]] auto comments_tab_scroll() const noexcept -> QScrollArea*;
 		[[nodiscard]] auto findings_tab_scroll() const noexcept -> QScrollArea*;
@@ -3291,8 +3304,8 @@ namespace bpr::qt {
 		/// The file controls' enabled states while a report is shown (Q9).
 		std::vector<std::pair<QPointer<QWidget>, bool>> ReportDisabled;
 		void                                            apply_report_surface();
-		/// The Comments drawer holds what the core decides for the modality
-		/// and the tab in front: no file's comments beside a report in Review.
+		/// The Comments drawer holds what the core decides for the drawer's
+		/// context: beside a report its chats, and no file's comments.
 		void                                                 apply_comments_drawer_content();
 		void                                                 refresh_ask_controls();
 		void                                                 activate_document_path(const QString& aPath);
@@ -3473,10 +3486,16 @@ namespace bpr::qt {
 		std::optional<core::tour_owner>    TourChatSeenFor;
 		void                               refresh_tour_chats();
 		void                               show_tour_drawer_tab();
+		/// [[BPR-2458]]. The part whose chat was open when the tour's tab
+		/// left the front: it is open again when the tab is back.
+		std::optional<core::tour_thread> TourChatLeftOpen;
+		bool                             TourChatReturning = false;
 		/// RFC-BPR-0133 ([[BPR-2448]]). What the Tour tab holds, and the
-		/// invitation it shows the author who has no tour.
+		/// invitation it shows the author who has no tour. Until a pull
+		/// request's tour is first decided the tab stands as it is built, on
+		/// the follower: a window with nothing to decide from keeps its tab.
 		QWidget*                  TourInvitation = nullptr;
-		core::tour_drawer_content TourContent    = core::tour_drawer_content::nothing;
+		core::tour_drawer_content TourContent    = core::tour_drawer_content::follower;
 		core::overview_tour_kind  TourKind       = core::overview_tour_kind::hidden;
 		void                      apply_tour_drawer_content();
 		void                      show_followed_stop();
@@ -3541,6 +3560,30 @@ namespace bpr::qt {
 		/// [[BPR-1592]]. The tray's header, whose width decides whether its
 		/// tabs show their names.
 		QWidget* TrayHeader = nullptr;
+		/// [[BPR-2458]]. The drawer's tabs follow the document tab in front
+		/// (owner, 2026-12-01: "the drawer's tabs need to get swapped out
+		/// depending on which document tab is active"). `DrawerTabs` is what
+		/// the core decided last; `CodeDrawerTab` is the tab the code's
+		/// context was last turned to in the tray's header, which comes back
+		/// when a file's tab does (Author's own header keeps its own).
+		core::drawer_tabs  DrawerTabs;
+		core::drawer_tab   CodeDrawerTab      = core::drawer_tab::comments;
+		bool               DrawerTabsApplying = false;
+		[[nodiscard]] auto drawer_tab_facts_now() const -> core::drawer_tab_facts;
+		/// The tray tab at a place in its row, and a tab's place (-1: the
+		/// tray's row has no such tab).
+		[[nodiscard]] auto drawer_tab_at(int aIndex) const noexcept -> core::drawer_tab;
+		/// Asks the core and swaps the drawer's tabs: which header the
+		/// drawer wears, which tabs it has and which one is in front.
+		void apply_drawer_tabs();
+		/// The tray's tab changed: routed by the core, then presented.
+		void tray_tab_changed(int aIndex);
+		/// The tray's page, tools and marks for the tab now in front.
+		void present_tray_tab(int aIndex);
+		void turn_drawer_to(core::drawer_tab aTab);
+		void remember_code_drawer_tab(core::drawer_tab aTab);
+		/// A gesture asked for a tab of the code's: a file's tab comes in front.
+		void leave_document_for_code(core::drawer_tab aTab);
 		/// [[BPR-1684]]. Every tab's name while the row has room for
 		/// them; then the open tab's glyph and name and the others' glyphs;
 		/// then glyphs only. A tab without its name says it in its tooltip.

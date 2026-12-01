@@ -153,6 +153,7 @@
 #include "bpr/qt/chat_composer.hpp"
 #include "bpr/qt/chat_header_view.hpp"
 #include "bpr/qt/chat_history_menu.hpp"
+#include "bpr/qt/chat_transcript_view.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/disclosure_button.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
@@ -1271,6 +1272,20 @@ namespace {
 	/// wears a keyboard focus ring no person driving with the pointer sees.
 	/// Where the window itself gives the keyboard to a control (a question's
 	/// safe answer, a field opened to write in) it is left there.
+	/// [[BPR-2458]]. The right drawer's tabs that show, by their place in
+	/// the tray's row: Comments (Chats beside a report), Tour, Agent.
+	[[nodiscard]] auto shown_tray_tabs(const qt::workbench_window& aWindow) -> std::vector<int>
+	{
+		auto        shown = std::vector<int>{ };
+		const auto* tabs  = aWindow.tray_tabs();
+		for (auto index = 0; index < tabs->count(); ++index) {
+			if (tabs->isTabVisible(index)) {
+				shown.push_back(index);
+			}
+		}
+		return shown;
+	}
+
 	void leave_no_keyboard_behind()
 	{
 		if (auto* const held = QApplication::focusWidget(); held != nullptr) {
@@ -1313,8 +1328,13 @@ namespace {
 			   "no tour page, Back to the code, Expand or chat column remains");
 		leave_no_keyboard_behind();
 		aRun.judge_tab("tour-tab-empty");
-		window.author_tabs()->setCurrentIndex(1);
+		// [[BPR-2458]]. The owner: "there should be only tour when the tour
+		// document is active." No tab is chosen for it: Tour is the one tab.
 		wait([&] { return window.tour_drawer_content() == core::tour_drawer_content::chats && window.tour_chats()->isVisibleTo(drawer) && window.tour_chats()->page() == core::report_chats_page::empty; }, "beside the tour's tab the drawer's Tour tab says how to start a chat");
+		expect(window.drawer_tabs().Context == core::drawer_context::tour && shown_tray_tabs(window) == std::vector{ 1 } && window.tray_tabs()->currentIndex() == 1 && window.tray_tabs()->tabText(1) == QStringLiteral("Tour")
+				   && window.tray_tabs()->isVisibleTo(drawer) && !window.author_tabs()->isVisibleTo(drawer),
+			   "beside the tour's tab the drawer has one tab, Tour: Author's Workflow and Agent are not beside it");
+		expect(drawer->width() == wide, "the tour's one tab leaves the drawer its width: " + std::to_string(drawer->width()) + " of " + std::to_string(wide));
 		expect(window.tour_chats()->heading()->text() == QStringLiteral("Chats about this tour"), "in the tour's words: " + window.tour_chats()->heading()->text().toStdString());
 		aRun.sweep_drawer("tour-chats-empty");
 		aRun.drag_drawer(wide);
@@ -1554,9 +1574,18 @@ auto main(int argc, char** argv) -> int
 			auto* const card = tab->turn_report_card(tab->turn_count() - 1U);
 			expect(card != nullptr && card->findChild<QPushButton*>(QStringLiteral("agentTurnReportOpen")) != nullptr, "the review is a report card with its Open report row");
 			card->findChild<QPushButton*>(QStringLiteral("agentTurnReportOpen"))->click();
+			const auto besideCode = run.drawer()->width();
 			wait([&] { return window->report_shown(); }, "the report opens in front");
-			window->tray_tabs()->setCurrentIndex(0);
 			settle();
+			// [[BPR-2458]]. The owner, of this drawer: "I think the drawer's
+			// tabs need to get swapped out depending on which document tab is
+			// active." Opened from the Agent tab, the report has its chats
+			// beside it and nothing else: no tab is chosen for them, and the
+			// Agent tab it was opened from is the code's.
+			expect(window->drawer_tabs().Context == core::drawer_context::report && shown_tray_tabs(*window) == std::vector{ 0 } && window->tray_tabs()->currentIndex() == 0 && window->tray_tabs()->tabText(0) == QStringLiteral("Chats")
+					   && !tab->isVisibleTo(run.drawer()),
+				   "beside the report the drawer has one tab, Chats, and no Agent tab: \"" + window->tray_tabs()->tabText(0).toStdString() + "\"");
+			expect(run.drawer()->width() == besideCode, "the swap leaves the drawer its width: " + std::to_string(run.drawer()->width()) + " of " + std::to_string(besideCode));
 			auto* const conversations = window->conversation_panel();
 			auto* const chats         = window->report_chats();
 			expect(conversations->beside_report() && chats->isVisible() && chats->page() == core::report_chats_page::empty && chats->empty_label()->isVisible() && !conversations->cards()->isVisible(),
@@ -1576,13 +1605,19 @@ auto main(int argc, char** argv) -> int
 			const auto  asked      = std::ranges::find_if(reportView->findings(), [&reportView](const core::report_finding& aFinding) { return reportView->finding_request(aFinding.Outline).has_value() && !aFinding.Path.empty(); });
 			expect(asked != reportView->findings().end(), "the report has a finding to ask about");
 			const auto outline = asked->Outline;
+			// The drawer is closed first: Ask follow-up opens it. A tab of
+			// the code's turned to beside the report does not show there.
 			window->tray_tabs()->setCurrentIndex(2);
 			settle();
+			expect(window->tray_tabs()->currentIndex() == 0 && shown_tray_tabs(*window) == std::vector{ 0 } && window->report_shown() && !tab->isVisibleTo(run.drawer()), "the Agent tab turned to beside the report stays out of its drawer");
+			window->conversations_drawer_toggle_action()->trigger();
+			wait([&] { return !chats->isVisibleTo(window); }, "the drawer closes beside the report");
 			expect(reportView->press(outline, qt::report_link::ask), "Ask follow-up is pressed on the report's finding");
 			auto* const item = window->item_side_chat();
 			wait([&] { return item->isVisible() && item->in_drawer() && chats->page() == core::report_chats_page::chat && !item->history_button()->property("loading").toBool(); },
 				 "the finding's chat opens in the drawer beside the report and reads its sessions");
-			expect(window->tray_tabs()->currentIndex() == 0 && item->isVisibleTo(run.drawer()) && !item->resize_handle()->isVisible(), "Ask follow-up turns the tray to Comments; the chat is the drawer's, with no seam of its own");
+			expect(window->tray_tabs()->currentIndex() == 0 && shown_tray_tabs(*window) == std::vector{ 0 } && item->isVisibleTo(run.drawer()) && !item->resize_handle()->isVisible(),
+				   "Ask follow-up opens the drawer on the report's chats; the chat is the drawer's, with no seam of its own");
 			expect(window->report_shown() && reportView->width() == wide, "the report keeps its width: " + std::to_string(reportView->width()) + " of " + std::to_string(wide));
 			const auto before = item->answers().size();
 			item->composer()->setPlainText(QStringLiteral("Is this worth blocking the pull request for?"));
@@ -1611,7 +1646,13 @@ auto main(int argc, char** argv) -> int
 
 			wait([&] { return window->go_to_file_line(path, 12U, false) && window->active_document_path() == path && !window->report_shown(); }, "the renderer is in front again");
 			settle();
-			expect(!conversations->beside_report() && conversations->cards()->isVisible(), "with the file in front the Comments drawer holds its comments again");
+			// The file's own tabs are back, on the Agent tab the report was
+			// opened from; and Comments holds the file's comments again.
+			expect(window->drawer_tabs().Context == core::drawer_context::code && shown_tray_tabs(*window) == (std::vector{ 0, 1, 2 }) && window->tray_tabs()->currentIndex() == 2 && tab->isVisibleTo(run.drawer()),
+				   "with the file in front the drawer has Comments, Tour and Agent again, on the Agent tab it was left on: tab " + std::to_string(window->tray_tabs()->currentIndex()));
+			window->tray_tabs()->setCurrentIndex(0);
+			settle();
+			expect(!conversations->beside_report() && conversations->cards()->isVisible() && window->tray_tabs()->accessibleTabName(0).startsWith(QStringLiteral("Comments")), "with the file in front the Comments drawer holds its comments again");
 			window->open_agent_question();
 			settle();
 		}
@@ -1997,8 +2038,130 @@ auto main(int argc, char** argv) -> int
 		window->choose_modality(qt::review_modality::review);
 		settle();
 
+		// ---- The drawer's tabs follow the document tab in front -------------
+		// [[BPR-2458]]. The owner, 2026-12-01: "I think the drawer's tabs
+		// need to get swapped out depending on which document tab is
+		// active."; "there should be only tour when the tour document is
+		// active." The strip holds the renderer's tab, the review's report
+		// and the tour's tab. Each in front in turn: the file's has Review's
+		// own tabs, the report's its chats alone, the tour's Tour alone; and
+		// each comes back as it was left, with the chat that was open, the
+		// words half typed and the drawer's width.
+		{
+			auto* const strip      = window->document_tabs();
+			auto* const tray       = window->tray_tabs();
+			auto* const item       = window->item_side_chat();
+			auto* const reportList = window->report_chats();
+			const auto  front      = [&](const char* const aWhat, const auto& aIs) {
+				const auto& shown = strip->tabs();
+				const auto  found = std::ranges::find_if(shown, aIs);
+				expect(found != shown.end(), std::string{ "the strip holds " } + aWhat);
+				const auto index = strip->index_of(found->Id);
+				expect(index.has_value(), std::string{ aWhat } + " has its place in the strip");
+				strip->tab_bar()->setCurrentIndex(*index);
+			};
+			const auto isReport = [](const qt::document_tab_presentation& aTab) { return aTab.Report; };
+			const auto isTour   = [](const qt::document_tab_presentation& aTab) { return aTab.Tour; };
+			const auto isFile   = [](const qt::document_tab_presentation& aTab) { return !aTab.Report && !aTab.Tour; };
+			const auto context  = [&] { return window->drawer_tabs().Context; };
+			// The tour's tab is in front, in Review, with the whole tour's
+			// chat open: Tour alone.
+			expect(window->tour_tab_shown() && context() == core::drawer_context::tour && shown_tray_tabs(*window) == std::vector{ 1 } && chat->isVisibleTo(run.drawer()) && chat->current() == std::optional{ whole },
+				   "in Review too the tour's tab has Tour alone beside it, with the whole tour's chat");
+			chat->composer()->setPlainText(QStringLiteral("A tour question half typed"));
+			auto width = run.drawer()->width();
+
+			// The file's tab: Review's tabs. The tour was last followed
+			// beside the code, so Tour is in front there; then the Agent tab,
+			// its thread read from its start and a question half typed.
+			front("a file's tab", isFile);
+			wait([&] { return !window->tour_tab_shown() && !window->report_shown() && window->active_document_path() == path; }, "the renderer's tab comes in front");
+			settle();
+			expect(context() == core::drawer_context::code && shown_tray_tabs(*window) == (std::vector{ 0, 1, 2 }) && tray->currentIndex() == 1 && editor->isVisibleTo(run.drawer()) && editor->mode() == qt::tour_editor_mode::route,
+				   "beside the file the drawer has Comments, Tour and Agent, on the tour last followed there: tab " + std::to_string(tray->currentIndex()));
+			expect(!chat->isVisibleTo(run.drawer()) && run.drawer()->width() == width, "no chat of the tour's is beside the code, and the drawer keeps its width: " + std::to_string(run.drawer()->width()) + " of " + std::to_string(width));
+			tray->setCurrentIndex(2);
+			settle();
+			const auto  areas  = tab->findChildren<QScrollArea*>();
+			const auto  found  = std::ranges::find_if(areas, [](const QScrollArea* const aArea) { return dynamic_cast<const qt::chat_transcript_view*>(aArea) != nullptr; });
+			auto* const thread = found != areas.end() ? *found : nullptr;
+			expect(tab->isVisibleTo(run.drawer()) && thread != nullptr && thread->verticalScrollBar()->maximum() > 0, "the Agent tab is in front with a thread longer than the drawer");
+			thread->verticalScrollBar()->setValue(0);
+			tab->question_editor()->setPlainText(QStringLiteral("A question half typed"));
+			settle();
+			const auto read = thread->verticalScrollBar()->value();
+			leave_no_keyboard_behind();
+			run.sweep_drawer("context-file-agent");
+			width = run.drawer()->width();
+
+			// The report's tab: its chats alone, the list it was left on.
+			front("the report's tab", isReport);
+			wait([&] { return window->report_shown() && !window->tour_tab_shown(); }, "the report comes in front");
+			settle();
+			expect(context() == core::drawer_context::report && shown_tray_tabs(*window) == std::vector{ 0 } && tray->currentIndex() == 0 && tray->tabText(0) == QStringLiteral("Chats"), "beside the report the drawer has Chats alone");
+			expect(reportList->isVisibleTo(run.drawer()) && reportList->page() == core::report_chats_page::list && reportList->rows().size() == 1U && !tab->isVisibleTo(run.drawer()) && !editor->isVisibleTo(run.drawer()),
+				   "holding the list of the report's chats as it was left, and neither the Agent nor the tour");
+			expect(run.drawer()->width() == width, "the swap to the report leaves the drawer its width: " + std::to_string(run.drawer()->width()) + " of " + std::to_string(width));
+			leave_no_keyboard_behind();
+			run.Shown = reportList->row_button(0U);
+			run.sweep_drawer("context-report-chats");
+			run.Shown = nullptr;
+			width     = run.drawer()->width();
+			reportList->row_button(0U)->click();
+			wait([&] { return item->isVisibleTo(run.drawer()) && reportList->page() == core::report_chats_page::chat; }, "the report's chat opens from its row");
+			item->composer()->setPlainText(QStringLiteral("A follow-up half typed"));
+
+			// The tour's tab: Tour alone, with the whole tour's chat open as
+			// it was left and its words half typed.
+			front("the tour's tab", isTour);
+			wait([&] { return window->tour_tab_shown() && !window->report_shown(); }, "the tour's tab comes in front");
+			settle();
+			expect(context() == core::drawer_context::tour && shown_tray_tabs(*window) == std::vector{ 1 } && tray->currentIndex() == 1 && tray->tabText(1) == QStringLiteral("Tour"), "beside the tour's tab the drawer has Tour alone");
+			expect(chat->isVisibleTo(run.drawer()) && chat->current() == std::optional{ whole } && chats->page() == core::report_chats_page::chat && chat->composer()->toPlainText() == QStringLiteral("A tour question half typed"),
+				   "with the whole tour's chat open as it was left and the words half typed in it: \"" + chat->composer()->toPlainText().toStdString() + "\"");
+			expect(!item->isVisibleTo(run.drawer()) && !tab->isVisibleTo(run.drawer()) && run.drawer()->width() == width, "nothing of the report's or the Agent's is beside it, and the drawer keeps its width: " + std::to_string(run.drawer()->width()) + " of " + std::to_string(width));
+			leave_no_keyboard_behind();
+			run.sweep_chat("context-tour-chat");
+			width = run.drawer()->width();
+
+			// The report again: its chat open, with its words.
+			front("the report's tab", isReport);
+			wait([&] { return window->report_shown() && !window->tour_tab_shown(); }, "the report comes in front again");
+			settle();
+			expect(shown_tray_tabs(*window) == std::vector{ 0 } && item->isVisibleTo(run.drawer()) && reportList->page() == core::report_chats_page::chat && item->composer()->toPlainText() == QStringLiteral("A follow-up half typed")
+					   && run.drawer()->width() == width,
+				   "the report's chat is open as it was left, with the words half typed in it");
+			item->composer()->clear();
+			item->close_button()->click();
+			wait([&] { return !item->isVisibleTo(run.drawer()) && reportList->page() == core::report_chats_page::list; }, "the report's chat closes to its list");
+
+			// The file again: on the Agent tab, its thread where it was read
+			// and the question half typed.
+			front("a file's tab", isFile);
+			wait([&] { return !window->tour_tab_shown() && !window->report_shown() && window->active_document_path() == path; }, "the renderer's tab comes in front again");
+			settle();
+			expect(context() == core::drawer_context::code && shown_tray_tabs(*window) == (std::vector{ 0, 1, 2 }) && tray->currentIndex() == 2 && tab->isVisibleTo(run.drawer()), "beside the file the drawer is on the Agent tab it was left on: tab " + std::to_string(tray->currentIndex()));
+			expect(tab->question_editor()->toPlainText() == QStringLiteral("A question half typed") && thread->verticalScrollBar()->value() == read && run.drawer()->width() == width,
+				   "with the question half typed, the thread where it was read (" + std::to_string(thread->verticalScrollBar()->value()) + " of " + std::to_string(read) + ") and the drawer's width");
+			tab->question_editor()->clear();
+
+			// A person's gesture for a tab the document's drawer does not
+			// hold: Open Agent beside the tour's tab brings the file's tab in
+			// front, with the Agent beside it. Nothing else leaves a document.
+			front("the tour's tab", isTour);
+			wait([&] { return window->tour_tab_shown(); }, "the tour's tab comes in front once more");
+			settle();
+			chat->composer()->clear();
+			tray->setCurrentIndex(2);
+			settle();
+			expect(window->tour_tab_shown() && tray->currentIndex() == 1 && shown_tray_tabs(*window) == std::vector{ 1 }, "the Agent tab turned to by its place stays out of the tour's drawer, and the tour stays in front");
+			leave_no_keyboard_behind();
+		}
+
 		// ---- After the pull request's head moves ----------------------------
 		window->open_agent_question();
+		wait([&] { return !window->tour_tab_shown() && window->active_document_path() == path && window->drawer_tabs().Context == core::drawer_context::code && tab->isVisibleTo(run.drawer()); },
+			 "Open Agent beside the tour's tab brings the file's tab in front with the Agent beside it");
 		const auto mode      = [&] { return tab->session_notice(); };
 		const auto historyIn = [&] { return mode() != nullptr && !tab->ask_button()->property("conversationLoading").toBool(); };
 		const auto selected  = [&] {
@@ -2251,6 +2414,9 @@ auto main(int argc, char** argv) -> int
 													   "tour-tab-narrowest-window",
 													   "tour-follower",
 													   "tour-follower-next-stop",
+													   "context-file-agent",
+													   "context-report-chats",
+													   "context-tour-chat",
 													   "agent-pinned-offered",
 													   "agent-pinned-refused",
 													   "agent-pinned-refused-typed",

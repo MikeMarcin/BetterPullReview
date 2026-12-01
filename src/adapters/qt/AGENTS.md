@@ -76,8 +76,9 @@ themes, rendering mechanics, and event translation.
   `_200` and, on macOS, `_cocoa`
   (`tests/end_to_end/composed_drawer_fit_public_path.cpp`) drive the desktop
   composition with the Fixture agent through Comments, the Agent tab, the
-  tour's tab with its chats in the drawer beside it (RFC-BPR-0133) and the
-  drawer's follower, drag the drawer to 280, 300, 340 and 420 pixels in
+  tour's tab with its chats in the drawer beside it (RFC-BPR-0133), the
+  drawer's follower and the file's, the report's and the tour's tab in front
+  in turn ([[BPR-2458]]), drag the drawer to 280, 300, 340 and 420 pixels in
   each state, and refuse a horizontal bar, sideways range, content wider than
   its viewport, a control outside the drawer, a button narrower than its
   words, a chip drawn over another, a button's face or a text field cut by
@@ -198,7 +199,22 @@ themes, rendering mechanics, and event translation.
   its turn is reached by Tab where it stands. A turn's
   ending line is `core::chat_ending_words` in every chat: who, how long,
   what it cost.
-- With a report in front in Review the Comments drawer holds the report's
+- The right drawer's tabs follow the document tab in front (owner,
+  2026-12-01: "the drawer's tabs need to get swapped out depending on which
+  document tab is active"; "there should be only tour when the tour document
+  is active"): `core::decide_drawer_tabs` says which tabs it has (the mode's
+  own beside a file, Chats alone beside a report, Tour alone beside the
+  tour's tab) and the window swaps them (`workbench_window_drawer_tabs.cpp`).
+  Turn the drawer with `request_drawer_tab`, never `TrayTabs->setCurrentIndex`
+  from new code: the core routes it (`core::route_drawer_tab`), so a tab the
+  document's drawer does not hold is remembered for the code and only a
+  person's gesture (`drawer_tab_ask::gesture`) brings a file's tab in front.
+  The tray's one change handler is `tray_tab_changed`; do not connect another
+  to its `currentChanged` to choose a page. A swap hides a page and never
+  rebuilds it, so every chat, draft and scroll position is where it was, and
+  it never changes the drawer's width. `qt_drawer_tabs_scale_100/200` and the
+  composed course hold it.
+- With a report in front in Review or Author the drawer holds the report's
   side chats, never a file's comments (owner, 2026-11-30: "when a report is
   open maybe the drawer should just contain the side chat sessions"):
   `report_chats_drawer`, its page and rows from

@@ -953,21 +953,9 @@ namespace bpr::core {
 		report_chats,
 	};
 
-	/// \brief Decides what the Comments drawer holds.
-	///
-	/// \details The owner, of the Comments drawer beside a report: "Scrolling
-	/// comments drawer for another file while on the review tab feels broken
-	/// because it doesn't always move from your gesture with the draft open.
-	/// Either we need to make the drawer always scroll in that scenario when
-	/// you do a scroll gesture or we need to not draw comments drawer for
-	/// another file when on the review tab. Latter is probably easier." In
-	/// Review with a report's tab in front the drawer holds the report's
-	/// chats and no file's comments. Every other modality keeps its own:
-	/// Discuss and Threads
-	/// list the pull request's, whatever tab is active.
-	/// \param aModality The modality shown.
-	/// \param aReportInFront The active document tab is a report.
-	[[nodiscard]] auto decide_comments_drawer_content(workbench_modality aModality, bool aReportInFront) noexcept -> comments_drawer_content;
+	/// \brief What the Comments drawer holds is decided from the drawer's
+	/// context: `decide_comments_drawer_content` in `drawer_tabs.hpp`
+	/// ([[BPR-2458]]).
 } // namespace bpr::core
 
 #endif // BPR_SRC_CORE_INCLUDE_BPR_CORE_WORKBENCH_INTERACTION_HPP

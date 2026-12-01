@@ -743,7 +743,8 @@ name and keeps it whole in its tooltip. A drawer's scroll area shows no
 horizontal bar and has no sideways range, since a trackpad pans one whose bar
 is only hidden. This holds for every tab of every drawer: Overview's Status,
 Commits, Comments, Tour and Agent; Review's Comments, Tour and Agent;
-Author's Workflow, Tour and Agent; and a local draft's tabs.
+Author's Workflow, Tour and Agent; a local draft's tabs; and the one tab the
+drawer has beside a report (Chats) or the tour's tab (Tour), [[BPR-2458]].
 `qt_drawer_surfaces_fit_scale_100`, `_125` and `_200` hold each of them to it
 at the narrowest and a wide width in all four themes.
 
@@ -751,9 +752,10 @@ The right drawer is held to it in the application's own window as well (the
 owner, 2026-11-25: "This made the drawer have a horizontal scroll which
 should have been disallowed by our tests."). `application_composed_drawer_fit_scale_100`,
 `_200` and, on macOS, `_cocoa` run the composed desktop with the Fixture agent
-through Comments (with a file in front, and beside a review's report in front,
-where it holds the report's chats: how to start one, the finding's chat open
-in it and answered, and the list of chats after it closes), the Agent tab (ready, answered, a report, a running turn
+through Comments (with a file in front), the report's drawer (beside a
+review's report in front the drawer's one tab is Chats, [[BPR-2458]]: how to
+start one, the finding's chat open in it and answered, and the list of chats
+after it closes), the Agent tab (ready, answered, a report, a running turn
 over its pending list, the report of a run that stopped and that run's log
 shown, and after a push the card of a session that read the earlier head, the
 card of a refused question, a question typed while that card waits, and the
@@ -769,7 +771,12 @@ answered, queued, with a suggestion, with that suggestion being edited and
 after the stop's Enhance, the list of chats, the whole tour's chat as its
 toggle opens it after Draft Tour, answered and with a revision, and a chat
 whose session read the earlier head; beside a file, the follower at a stop and
-at the next), and the side chat about a finding beside
+at the next), the three document tabs in front in turn ([[BPR-2458]]: the
+file's tab with the Agent tab it was left on, its thread where it was read and
+a question half typed; the report's tab with its chats alone; the tour's tab
+with Tour alone and the chat that was open; each back as it was left, at the
+drawer's width, and Open Agent beside the tour's tab bringing the file's tab
+in front), and the side chat about a finding beside
 the code, answered, at each width its column can have. It also holds those states to what their
 cards say: the prompts wait while the revision card does, New session shows
 the empty session before the kept message runs in it, and the first question
@@ -2742,6 +2749,52 @@ profile settings is left out because no profile runtime is open to import
 into or export from.
 
 ## Conversation drawer
+
+### The drawer's tabs follow the document tab in front
+
+[[BPR-2458]] (the owner, 2026-12-01, of the report's chats in the drawer: "I
+think the drawer's tabs need to get swapped out depending on which document
+tab is active."; and of the tour's: "the right drawer tabs should be context
+sensitive to the document tab open, meaning there should be only tour when the
+tour document is active."). The right drawer has the tabs of the document tab
+in front, and the core decides them (`core::decide_drawer_tabs`):
+
+| In front, in Review or Author | The drawer's tabs | What they hold |
+|---|---|---|
+| A file's tab, or no tab | The mode's own: Comments, Tour and Agent in Review; Workflow, Tour and Agent in Author. Tour only while there is a tour to follow or an author to invite. | As described below. |
+| A report's tab | **Chats**, alone | The report's chats: none yet, the list, or one chat ([[BPR-2443]]). |
+| The tour's tab | **Tour**, alone | The tour's chats: none yet, the list, or one chat (RFC-BPR-0133). |
+
+- **One tab is still a tab.** A document's drawer keeps the tab row with its
+  one tab, named for what it holds, so the drawer's header stays where it is
+  and the page under it does not jump when the document tab changes. Beside a
+  report the row holds no file comments' tools and no count of new comments:
+  both are the Comments tab's. Beside the tour's tab the Tour tab keeps its
+  count of parts with a chat. In Author the document's one tab stands in the
+  same row; Author's own Workflow, Tour and Agent are the code's.
+- **Overview, Discuss and Threads** show no document tab: their drawers and
+  pages are their own, whatever tab is active behind them.
+- **Each context comes back as it was left.** The tab in front beside the
+  code (Review's, and Author's own), the report's chat or its list, the tour
+  part whose chat was open, a question or a reply half typed, and each page's
+  scroll are kept while another document is in front: every page is the
+  widget it was, hidden. No chat, draft or session is closed by a swap.
+- **The drawer's width never changes** with its tabs. Expand and Restore work
+  in each context as before ([[BPR-2455]]).
+- **A tab the document's drawer does not hold is the code's.** Something that
+  turns the drawer on its own account (an answer that arrived, a window
+  coming back from Overview on its Agent tab) leaves the document in front:
+  the tab is remembered and is the one in front when a file's tab is. A
+  person's gesture for it (Open Agent and its key, Ask Agent, the Agent
+  command, a failed request's notice, following a tour) brings the nearest
+  file's tab in front, the one before the document in the strip or else the
+  one after, with that tab beside it (`core::route_drawer_tab`,
+  `core::file_tab_to_return_to`). With no file's tab in the strip the status
+  line says the tab is beside the code. A local draft's tour's tab closes for
+  its code, as it does for a file chosen.
+- **Following a tour is beside the code.** A stop's place pressed in the
+  tour's tab, Start tour and Open in tour show the file with the drawer on
+  Tour, the follower, whatever tab the code's context was on before.
 
 The drawer is RFC-BPR-0052's right tray, and its header is its tabs:
 **Comments**, then **Notes** ([[BPR-1204]]). It opens on Comments. The
