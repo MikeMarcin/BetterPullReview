@@ -932,21 +932,19 @@ namespace bpr::adapters::github::detail {
 				.Witnessed        = true,
 			};
 		case operation::create_review:
-			return review_mutation_exchange{
-				.Method    = http_method::post,
-				.Witnessed = true,
-			};
 		// [[BPR-2457]]. The pending-review route of a review carrying a file
 		// comment. Each write is witnessed: the attempt's record is marked
 		// possibly sent before the first, and the submit's answer is kept
 		// from before it may leave.
 		case operation::create_pending_review:
 		case operation::submit_pending_review:
-			return review_mutation_exchange{ .Method = http_method::post, .Witnessed = true };
-		case operation::add_review_file_thread:
-			return review_mutation_exchange{ .Method = http_method::post, .Graphql = true, .Witnessed = true };
+			return review_mutation_exchange{
+				.Method    = http_method::post,
+				.Witnessed = true,
+			};
 		case operation::discard_pending_review:
 			return review_mutation_exchange{ .Method = http_method::delete_, .Witnessed = true };
+		case operation::add_review_file_thread:
 		case operation::reply_review_thread:
 			return review_mutation_exchange{
 				.Method    = http_method::post,
