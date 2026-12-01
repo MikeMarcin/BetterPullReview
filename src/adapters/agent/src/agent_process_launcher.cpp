@@ -8,6 +8,10 @@
 #include <mutex>
 
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QString>
+#include <QStringList>
 #include <QTemporaryDir>
 
 #if defined(Q_OS_WIN)
@@ -150,6 +154,33 @@ namespace bpr::adapters::agent {
 #else
 		using writing_directory = QTemporaryDir;
 #endif
+		/// [[BPR-2463]]. Writes a staged skill folder's files under `aRoot`.
+		/// Every path is the core's own (`core::plan_skill_stage`); one that
+		/// is absolute or steps out of the folder is refused all the same.
+		[[nodiscard]] auto write_skill_stage(const QString& aRoot, const core::skill_stage& aStage) -> bool
+		{
+			const auto root = QDir{ aRoot };
+			for (const auto& file : aStage.Files) {
+				const auto relative = QString::fromUtf8(file.Path.data(), static_cast<qsizetype>(file.Path.size()));
+				const auto parts    = relative.split(QLatin1Char{ '/' });
+				if (relative.isEmpty() || QDir::isAbsolutePath(relative) || parts.contains(QStringLiteral("..")) || parts.contains(QStringLiteral(".")) || parts.contains(QString{ })
+					|| relative.contains(QLatin1Char{ '\\' })) {
+					return false;
+				}
+				const auto target = QFileInfo{ root.filePath(relative) };
+				if (!root.mkpath(target.path())) {
+					return false;
+				}
+				auto output = QFile{ target.filePath() };
+				if (!output.open(QIODevice::WriteOnly | QIODevice::NewOnly)
+					|| output.write(file.Bytes.data(), static_cast<qint64>(file.Bytes.size())) != static_cast<qint64>(file.Bytes.size())) {
+					return false;
+				}
+				output.close();
+			}
+			return true;
+		}
+
 #if !defined(Q_OS_WIN)
 		struct process_state
 		{
@@ -468,6 +499,22 @@ namespace bpr::adapters::agent {
 			}
 			// Preserve the exec --json prefix and keep cwd ahead of resume.
 			arguments.insert(arguments.begin() + static_cast<std::ptrdiff_t>(*exec + 2U), { "--cd", writingRequest->WorkingDirectory });
+		}
+		// [[BPR-2463]]. A run that loads its named skills itself is given a
+		// folder of its own holding only those skills, made here, private to
+		// this user and removed when the process ends. Its path goes wherever
+		// the launch left the placeholder; nothing else of the launch changes.
+		auto skillFolder = std::optional<writing_directory>{ };
+		if (aGiven.SkillStage) {
+			skillFolder.emplace(QDir{ QDir::tempPath() }.filePath(QStringLiteral("bpr-skills-XXXXXX")));
+			const auto staged = skillFolder->isValid() ? QDir{ skillFolder->path() }.canonicalPath() : QString{ };
+			if (staged.isEmpty() || !write_skill_stage(staged, *aGiven.SkillStage)) {
+				return { .Session = aGiven.Session, .Outcome = application::agent_run_outcome::failed_to_start, .StandardError = "the folder for this request's skills could not be made", .Run = aGiven.Run };
+			}
+			if (!writingRequest) {
+				writingRequest = aGiven;
+			}
+			std::ranges::replace(writingRequest->Arguments, std::string{ core::skill_stage_placeholder }, staged.toStdString());
 		}
 		const auto& aRequest = writingRequest ? *writingRequest : aGiven;
 		auto        result   = application::agent_run_result{ .Session = aRequest.Session, .Run = aRequest.Run };

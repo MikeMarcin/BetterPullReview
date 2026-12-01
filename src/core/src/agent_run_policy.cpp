@@ -1,5 +1,7 @@
 #include "bpr/core/agent_run_policy.hpp"
 
+#include "bpr/core/skill_delivery.hpp"
+
 #include <algorithm>
 #include <cstddef>
 #include <initializer_list>
@@ -100,6 +102,36 @@ namespace bpr::core {
 			return std::ranges::find(aArguments, "--strict-mcp-config") != aArguments.end() && !configurations.empty()
 				&& std::ranges::all_of(configurations, [](const std::string_view aValue) { return aValue == claude_empty_mcp_configuration; });
 		}
+
+		/// [[BPR-2463]]. `--tools` lists `Skill`, or an allow rule names it
+		/// (`Skill`, `Skill(...)`).
+		[[nodiscard]] auto gives_skill_tool(const std::span<const std::string> aArguments) -> bool
+		{
+			auto tools = std::vector<std::string_view>{ };
+			for (const auto value : values_of(aArguments, "--tools")) {
+				split_rules(value, tools);
+			}
+			const auto rules   = allowed_rules(aArguments);
+			const auto skilled = [](const std::string_view aRule) { return aRule == "Skill" || aRule.starts_with("Skill("); };
+			return std::ranges::any_of(tools, skilled) || std::ranges::any_of(rules, skilled);
+		}
+
+		/// [[BPR-2463]]. Only the staged folder is a plugin, and only when
+		/// one is staged: then it is named once, as the placeholder, and
+		/// the file tools are given the same folder.
+		[[nodiscard]] auto plugins_as_expected(const std::span<const std::string> aArguments, const bool aStaged) -> bool
+		{
+			if (std::ranges::any_of(aArguments, [](const std::string_view aArgument) { return names(aArgument, "--plugin-url"); })) {
+				return false;
+			}
+			const auto named   = std::ranges::count_if(aArguments, [](const std::string_view aArgument) { return names(aArgument, "--plugin-dir"); });
+			const auto folders = values_of(aArguments, "--plugin-dir");
+			if (!aStaged) {
+				return named == 0;
+			}
+			const auto reachable = values_of(aArguments, "--add-dir");
+			return named == 1 && folders.size() == 1U && folders.front() == skill_stage_placeholder && std::ranges::find(reachable, skill_stage_placeholder) != reachable.end();
+		}
 	} // namespace
 
 	auto stable_name(const agent_session_mode aMode) noexcept -> std::string_view
@@ -184,6 +216,9 @@ namespace bpr::core {
 		case claude_argument_problem::project_settings:        return "project-settings";
 		case claude_argument_problem::settings_not_user_only:  return "settings-not-user-only";
 		case claude_argument_problem::mcp_not_off:             return "mcp-not-off";
+		case claude_argument_problem::skill_tool:              return "skill-tool";
+		case claude_argument_problem::plugin_source:           return "plugin-source";
+		case claude_argument_problem::slash_commands:          return "slash-commands";
 		}
 		return { };
 	}
@@ -218,6 +253,16 @@ namespace bpr::core {
 		}
 		if (aExpected.McpOff && !mcp_off(aArguments)) {
 			return claude_argument_problem::mcp_not_off;
+		}
+		if (gives_skill_tool(aArguments)) {
+			return claude_argument_problem::skill_tool;
+		}
+		if (!plugins_as_expected(aArguments, aExpected.SkillStage)) {
+			return claude_argument_problem::plugin_source;
+		}
+		const auto slashOff = std::ranges::find(aArguments, "--disable-slash-commands") != aArguments.end();
+		if ((aExpected.SlashCommandsOff && !slashOff) || (aExpected.SkillStage && slashOff)) {
+			return claude_argument_problem::slash_commands;
 		}
 		return std::nullopt;
 	}

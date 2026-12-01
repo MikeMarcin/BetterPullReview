@@ -10,6 +10,7 @@
 #include "bpr/core/returning_review.hpp"
 #include "bpr/core/review_ledger.hpp"
 #include "bpr/core/review_skill.hpp"
+#include "bpr/core/skill_delivery.hpp"
 #include "bpr/core/suggest_change.hpp"
 
 #include <compare>
@@ -206,13 +207,16 @@ namespace bpr::core {
 	/// \brief The most supporting files one skill lists.
 	inline constexpr std::size_t maximum_supplement_skill_files = 24U;
 
-	/// \brief [[BPR-1916]]. A skill the person's prompt named, carried inline:
-	/// the one mechanism, for every run and agent kind (owner, 2026-11-06).
+	/// \brief [[BPR-1916]], [[BPR-2463]]. A skill the person's prompt named,
+	/// with everything the host read of it. How it reaches the run is the
+	/// launch's decision (`core::decide_skill_delivery`): loaded by the agent
+	/// from a staged folder (owner, 2026-12-01), or copied into the request.
 	///
 	/// \details `Source` is `personal` or `repository`; a repository skill is
 	/// the base side's. The text is the author's writing guidance; it grants
-	/// no tool, publication or review authority. Supporting files are named,
-	/// never loaded. Only skills the prompt names are carried.
+	/// no tool, publication or review authority. `Supporting` names the
+	/// folder's other files; `Files` holds those the host read, within
+	/// `valid_skill_files`. Only skills the prompt names are carried.
 	struct supplement_skill
 	{
 		std::string              Name;
@@ -220,6 +224,7 @@ namespace bpr::core {
 		std::string              Origin;
 		std::string              Text;
 		std::vector<std::string> Supporting;
+		std::vector<skill_file>  Files;
 
 		auto operator<=>(const supplement_skill&) const = default;
 	};

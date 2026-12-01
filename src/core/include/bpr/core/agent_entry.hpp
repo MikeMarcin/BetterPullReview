@@ -5,6 +5,7 @@
 #include "bpr/core/agent_run_policy.hpp"
 #include "bpr/core/agent_setup.hpp"
 #include "bpr/core/agent_wrapper.hpp"
+#include "bpr/core/skill_delivery.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -77,6 +78,13 @@ namespace bpr::core {
 		/// instructions go; the message is the fallback for a wrapper that
 		/// drops the system prompt.
 		agent_instruction_delivery Instructions = agent_instruction_delivery::system_prompt;
+		/// [[BPR-2463]] (owner, 2026-12-01: "Lets make native skill loading
+		/// the default and keep copying as a deprecated fallback setting in
+		/// case the agent doesn't support it."). How a skill a prompt names
+		/// reaches this agent's runs. Native for a new agent and one carried
+		/// over; a run that cannot load one copies it and says why
+		/// (`decide_skill_delivery`).
+		skill_delivery Skills = skill_delivery::native;
 		/// [[BPR-2307]] (owner, 2026-11-19: "Sure", to "May a custom agent
 		/// turn off Codex's own sandbox and rely on the launcher's?"). Off by
 		/// default. On, a granted run of this custom Codex agent turns Codex's
