@@ -586,7 +586,13 @@ namespace bpr::qt {
 			} else if (aKind == core::review_draft_command_kind::edit && revisioned.PendingFileSubject.has_value()) {
 				// [[BPR-1732]]. So does Convert's file comment, in an edit of its own.
 				command.ToFileSubject = *revisioned.PendingFileSubject == command.Command.Id;
+				// [[BPR-2457]]. Posted on the file in a review, it stays pending.
+				if (command.ToFileSubject && revisioned.PendingFileSubjectMark.has_value()) {
+					command.ChangePending = true;
+					command.Pending       = revisioned.PendingFileSubjectMark;
+				}
 				revisioned.PendingFileSubject.reset();
+				revisioned.PendingFileSubjectMark.reset();
 			}
 			if (aKind == core::review_draft_command_kind::edit) {
 				revisioned.Candidate = command;
@@ -752,7 +758,7 @@ namespace bpr::qt {
 		return true;
 	}
 
-	auto review_draft_editor::convert_to_file_comment(const QString& aBody) -> bool
+	auto review_draft_editor::convert_to_file_comment(const QString& aBody, std::optional<core::review_pending_mark> aInReview) -> bool
 	{
 		auto& state = Members.Revisioned;
 		if (!state.Dispatch || !state.Selected || !state.Accepted || state.Conflict || !Members.ShownDraft
@@ -761,11 +767,12 @@ namespace bpr::qt {
 			return false;
 		}
 		Members.ShownDraft->FileSubject = true;
-		Members.ShownDraft->InReview.reset();
-		if (Members.ShownDraft->FileSubject == state.Accepted->Draft.FileSubject && body_text() == aBody.toStdString()) {
+		Members.ShownDraft->InReview    = aInReview;
+		if (Members.ShownDraft->FileSubject == state.Accepted->Draft.FileSubject && Members.ShownDraft->InReview == state.Accepted->Draft.InReview && body_text() == aBody.toStdString()) {
 			return true;
 		}
-		state.PendingFileSubject = Members.ShownDraft->Id;
+		state.PendingFileSubject     = Members.ShownDraft->Id;
+		state.PendingFileSubjectMark = std::move(aInReview);
 		// The typed-edit path sends the words; unchanged words still need the edit.
 		if (Members.Body->toPlainText() != aBody) {
 			Members.Body->setPlainText(aBody);
@@ -945,7 +952,7 @@ namespace bpr::qt {
 			}
 			if (state.PendingFileSubject == std::optional{ aAccepted.Draft.Id }) {
 				Members.ShownDraft->FileSubject = true;
-				Members.ShownDraft->InReview.reset();
+				Members.ShownDraft->InReview    = state.PendingFileSubjectMark;
 			}
 			emit_draft(core::review_draft_command_kind::edit);
 			refresh_enablement();
@@ -1242,6 +1249,7 @@ namespace bpr::qt {
 		Members.Revisioned.PendingRange.reset();
 		Members.Revisioned.PendingMark.reset();
 		Members.Revisioned.PendingFileSubject.reset();
+		Members.Revisioned.PendingFileSubjectMark.reset();
 		Members.ApplyingPresentation = true;
 		if (!Members.Revisioned.Candidate) {
 			Members.Body->clear();

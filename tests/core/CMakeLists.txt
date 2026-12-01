@@ -1458,6 +1458,14 @@ bpr_enable_hardening(test_unattachable_comment)
 bpr_enable_warnings(test_unattachable_comment)
 bpr_add_network_isolated_test(NAME core_unattachable_comment COMMAND test_unattachable_comment)
 
+# [[BPR-2457]]: a file comment in a review in progress, the pending-review
+# route that carries it, and how an interrupted attempt settles.
+bpr_add_executable(test_review_file_comment review_file_comment_tests.cpp)
+target_link_libraries(test_review_file_comment PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_review_file_comment)
+bpr_enable_warnings(test_review_file_comment)
+bpr_add_network_isolated_test(NAME core_review_file_comment COMMAND test_review_file_comment)
+
 # [[BPR-1736]]: the learned comment-anywhere fact, its lifetime and where a
 # comment goes under it.
 bpr_add_executable(test_off_hunk_fact off_hunk_fact_tests.cpp)

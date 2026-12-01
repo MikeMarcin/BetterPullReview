@@ -1367,6 +1367,15 @@ namespace bpr::adapters::github::detail {
 			|| !valid_submission(aRequest)) {
 			return failed(review_mutation_contract_failure::invalid_request);
 		}
+		// [[BPR-2457]]. A review that carries a file comment is a pending
+		// review and its writes; the one request carries line comments only.
+		if (aRequest.Step != review_submission_step::review) {
+			return compile_pending_review_write(aRequest, aServer);
+		}
+		if (aRequest.PendingReview != 0U || !aRequest.PendingReviewNode.empty() || aRequest.FileComment != 0U
+			|| core::route_review_submission(aRequest.Comments) != core::review_submission_route::one_request) {
+			return failed(review_mutation_contract_failure::invalid_request);
+		}
 		const auto commit = core::canonical_hex(aRequest.Target.Semantic.ExpectedHead);
 		auto       object = review_submission_json{
 			.Body     = aRequest.Body,
@@ -1439,10 +1448,17 @@ namespace bpr::adapters::github::detail {
 
 	auto compile_review_submission_observation_request(const review_submission_request& aRequest, const application::github_server_contract aServer) -> review_mutation_request_result
 	{
-		auto result = compile_review_submission_request(aRequest, aServer);
+		// [[BPR-2457]]. A review carrying a file comment is listed the same
+		// way; its requests are its pending review's.
+		auto basis = aRequest;
+		if (aRequest.Step == review_submission_step::review && core::route_review_submission(aRequest.Comments) == core::review_submission_route::pending_review) {
+			basis.Step = review_submission_step::create_pending;
+		}
+		auto result = compile_review_submission_request(basis, aServer);
 		if (!result) {
 			return result;
 		}
+		result->Semantic  = aRequest;
 		result->Operation = review_mutation_operation::observe_reviews;
 		result->Method    = http_method::get;
 		result->Path += "?per_page=100";

@@ -11,6 +11,7 @@
 #include "bpr/application/review_publication_capability_cache.hpp"
 #include "bpr/application/review_submission_contract.hpp"
 #include "bpr/application/staged_review_contract.hpp"
+#include "bpr/core/review_file_comment.hpp"
 #include "bpr/core/review_submission_refusal.hpp"
 
 #include <array>
@@ -149,6 +150,18 @@ namespace bpr::adapters::github::detail {
 		enable_pull_request_auto_merge,
 		/// [[BPR-2329]]. GraphQL: `disablePullRequestAutoMerge`.
 		disable_pull_request_auto_merge,
+		/// [[BPR-2457]]. REST: a review that carries a file comment, created
+		/// pending with its summary and line comments and no verdict.
+		create_pending_review,
+		/// [[BPR-2457]]. GraphQL: one file comment added to that pending
+		/// review (`addPullRequestReviewThread`, `subjectType: FILE`).
+		add_review_file_thread,
+		/// [[BPR-2457]]. REST: that pending review submitted with its verdict,
+		/// the one write of the route that publishes.
+		submit_pending_review,
+		/// [[BPR-2457]]. REST: that pending review deleted, unpublished, when
+		/// the attempt cannot finish.
+		discard_pending_review,
 	};
 
 	/// \brief [[BPR-1018]]. What a transport demands of one operation's
@@ -208,6 +221,20 @@ namespace bpr::adapters::github::detail {
 		collection_limit,
 	};
 
+	/// \brief [[BPR-2457]]. One write of a review submission.
+	enum class review_submission_step : std::uint8_t {
+		/// The one `POST /pulls/{n}/reviews` with its verdict ([[BPR-1345]]).
+		review,
+		/// The pending review: summary and line comments, no verdict.
+		create_pending,
+		/// One file comment added to the pending review as a file thread.
+		add_file_thread,
+		/// The pending review submitted with its verdict.
+		submit_pending,
+		/// The pending review deleted.
+		discard_pending,
+	};
+
 	/// \brief Carries one whole-review summary without a source-line anchor.
 	struct review_submission_request
 	{
@@ -218,6 +245,17 @@ namespace bpr::adapters::github::detail {
 		/// [[BPR-1345]]. The pending drafts the review carries, sent as its
 		/// `comments`; none keeps a summary-only review's exact bytes.
 		std::vector<core::review_submission_comment> Comments = { };
+		/// [[BPR-2457]]. Which write of the review this is: the one review
+		/// request, or a write of the pending-review route a review carrying
+		/// a file comment takes (`core::plan_pending_review`).
+		review_submission_step Step = review_submission_step::review;
+		/// [[BPR-2457]]. The pending review the step after `create_pending`
+		/// writes to: its REST and node identities as GitHub created it.
+		std::uint64_t PendingReview = 0U;
+		std::string   PendingReviewNode;
+		/// [[BPR-2457]]. For `add_file_thread`, the file comment's index in
+		/// `Comments`.
+		std::size_t FileComment = 0U;
 
 		auto operator<=>(const review_submission_request&) const = default;
 	};
@@ -369,6 +407,20 @@ namespace bpr::adapters::github::detail {
 		/// from the request's: no author, or mine with no body or commit, or
 		/// mine (or no one's) dismissed. Sorted.
 		std::vector<application::review_database_id> UncertainReviews;
+		/// [[BPR-2457]]. Pending reviews of the acting identity: GitHub lists
+		/// a pending review to its own author only, and keeps one per
+		/// reviewer and pull request. Sorted by REST identity.
+		std::vector<std::pair<application::review_database_id, std::string>> PendingReviews;
+	};
+
+	/// \brief [[BPR-2457]]. The pending review GitHub created for a review
+	/// carrying a file comment: mine, at the head, with the summary sent.
+	struct pending_review_observation
+	{
+		std::uint64_t Review = 0U;
+		std::string   ReviewNode;
+
+		auto operator<=>(const pending_review_observation&) const = default;
 	};
 	/// \brief [[BPR-0657]]. The exact thread state the server answered with.
 	struct review_thread_resolution_observation
@@ -424,6 +476,22 @@ namespace bpr::adapters::github::detail {
 	[[nodiscard]] auto diagnose_review_submission_request(const review_submission_request& aRequest, application::github_server_contract aServer) -> core::review_submission_refusal;
 	/// \brief Compiles the bounded ordinary REST review-list observation.
 	[[nodiscard]] auto compile_review_submission_observation_request(const review_submission_request& aRequest, application::github_server_contract aServer = application::github_server_contract::github_com_2022_11_28) -> review_mutation_request_result;
+	/// \brief [[BPR-2457]]. The body of a file comment a review carries: the
+	/// permalink to its line at the head (or, on the left, the merge base),
+	/// a blank line, then the reviewer's words, as RFC-BPR-0022's file
+	/// comment is written. None for a comment that is not a file comment or
+	/// whose path cannot be linked.
+	[[nodiscard]] auto review_file_comment_body(const review_submission_request& aRequest, const core::review_submission_comment& aComment) -> std::optional<std::string>;
+	/// \brief [[BPR-2457]]. GitHub's answer to `create_pending`: the pending
+	/// review it created, mine, at the request's head, with its summary.
+	[[nodiscard]] auto parse_pending_review_creation(const review_mutation_wire_response& aResponse, const review_submission_request& aExpected) -> review_mutation_parse_result<pending_review_observation>;
+	/// \brief [[BPR-2457]]. GitHub's answer to `add_file_thread`: added (a
+	/// file thread in the pull request with the body sent), refused (no
+	/// thread, or GraphQL errors, in a fully received answer) or unclear.
+	[[nodiscard]] auto parse_review_file_thread(const review_mutation_wire_response& aResponse, const review_submission_request& aExpected) -> core::file_thread_answer;
+	/// \brief [[BPR-2457]]. GitHub's answer to `discard_pending`: the pending
+	/// review it deleted, mine.
+	[[nodiscard]] auto parse_pending_review_discard(const review_mutation_wire_response& aResponse, const review_submission_request& aExpected) -> bool;
 	/// \brief [[BPR-1736]]. GitHub Enterprise Server's `GET /meta`, whose
 	/// `installed_version` keys a learned off-hunk fact; refused for GitHub.com,
 	/// which has no version.

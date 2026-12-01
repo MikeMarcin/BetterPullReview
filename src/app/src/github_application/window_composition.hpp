@@ -113,6 +113,7 @@
 #include "bpr/core/source_matcher.hpp"
 #include "bpr/core/source_search.hpp"
 #include "bpr/core/thread_reply.hpp"
+#include "bpr/core/review_file_comment.hpp"
 #include "bpr/core/unattachable_comment.hpp"
 #include "bpr/core/window_review_restoration.hpp"
 #include "bpr/core/workbench_interaction.hpp"
@@ -1377,6 +1378,17 @@ namespace bpr::app {
 		/// 2026-12-01): the corrective action the reviewer chose on the draft
 		/// shown, as its core decided it. `window_unattachable_comment.cpp`.
 		void act_on_unattachable_draft(core::review_draft_id aDraft, core::unattachable_action aAction, const core::unattachable_comment_decision& aDecision);
+		/// \brief [[BPR-2457]]. Post on file while a review is in progress:
+		/// the draft becomes a file comment pending in that review, posted
+		/// with it. The draft shown takes its words as written; a held one
+		/// in Finish your review keeps the words it was saved with.
+		void post_draft_on_file_in_review(core::review_draft_id aDraft);
+		/// \brief [[BPR-2457]]. What GitHub answered the last review here that
+		/// carried a file comment, learned for this session.
+		[[nodiscard]] auto review_file_threads() const -> core::review_file_thread_capability;
+		/// \brief [[BPR-2457]]. Hands the window whether Post on file joins
+		/// the review in progress, as the core decides it.
+		void present_file_comment_destination();
 		/// \brief Moves the draft shown to `aLine` of its side, its words as
 		/// written, and back into the review when it was pending there; the
 		/// old draft goes once the new one holds the words.
@@ -1788,6 +1800,12 @@ namespace bpr::app {
 		/// last published to it, which the core holds back when it places one
 		/// outside GitHub's diff.
 		std::vector<core::review_submission_comment> PendingReviewComments;
+		/// [[BPR-2457]]. Per GitHub host (`core::review_mutation_target::Host`),
+		/// whether a review's pending review took a file comment, learned from
+		/// GitHub's answers this session. Not kept across sessions: the durable
+		/// off-hunk facts' table admits no other operation without a schema
+		/// change.
+		std::map<std::uint64_t, core::review_file_thread_capability> ReviewFileThreads;
 		/// [[BPR-1735]]. Testing only: a build that placed nothing on the Whole
 		/// PR diff, as before the owner's decision.
 		bool WholeDiffPlacementDisabled = false;

@@ -1097,6 +1097,11 @@ namespace bpr::adapters::github::detail {
 				if (review.SubmittedAt) {
 					return failed(review_mutation_contract_failure::malformed_response);
 				}
+				// [[BPR-2457]]. GitHub lists a pending review to its own
+				// author only; one of mine may be a pending-review attempt's.
+				if (review.User && review.User->Id == aExpected.ActingIdentity.DatabaseId && review.User->Login == aExpected.ActingIdentity.Login) {
+					result.PendingReviews.emplace_back(application::review_database_id{ review.Id }, review.NodeId);
+				}
 				continue;
 			}
 			if (review.State != "DISMISSED" && review.State != "COMMENTED" && review.State != "APPROVED" && review.State != "CHANGES_REQUESTED") {
@@ -1125,6 +1130,7 @@ namespace bpr::adapters::github::detail {
 		}
 		std::ranges::sort(result.ReviewIds);
 		std::ranges::sort(result.UncertainReviews);
+		std::ranges::sort(result.PendingReviews);
 		if (std::ranges::adjacent_find(result.ReviewIds) != result.ReviewIds.end()) {
 			return failed(review_mutation_contract_failure::identity_mismatch);
 		}

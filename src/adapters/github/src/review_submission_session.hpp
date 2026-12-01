@@ -68,6 +68,25 @@ namespace bpr::adapters::github::detail {
 		/// published; otherwise unknown.
 		[[nodiscard]] auto resolve_observed(const application::review_submission_recovery_record& aRecord, const review_submission_reconciliation& aObserved, bool aDuplicate, std::stop_token aStop,
 											const std::optional<core::review_submission_post_record>& aPost) -> application::review_submission_result;
+		/// \brief [[BPR-2457]]. A review carrying a file comment, admitted and
+		/// checked: its pending review created with `aCreate`, each file
+		/// comment added as a file thread, then submitted. An attempt that
+		/// cannot finish discards its pending review; only the submit
+		/// publishes, and its answer is kept from before it may leave.
+		[[nodiscard]] auto run_pending(const application::review_submission_recovery_record& aExpected, review_mutation_wire_request aCreate, std::stop_token aStop) -> application::review_submission_result;
+		/// \brief [[BPR-2457]]. Settles an unresolved pending-review attempt
+		/// from GitHub's list as `core::settle_pending_review` decides:
+		/// published, its pending review discarded and the attempt withdrawn,
+		/// withdrawn, or unknown. Never submits. `aListed`: a new exact review
+		/// of mine is listed that could not be confirmed as this attempt's.
+		[[nodiscard]] auto resolve_pending(const application::review_submission_recovery_record& aRecord, const review_submission_reconciliation& aObserved, bool aListed, std::stop_token aStop,
+										   const std::optional<core::review_submission_post_record>& aPost) -> application::review_submission_result;
+		/// \brief [[BPR-2457]]. Deletes the attempt's pending review `aReview`
+		/// (`aNode`); true once GitHub answered it deleted.
+		[[nodiscard]] auto discard_pending(const application::review_submission_request& aRequest, std::uint64_t aReview, const std::string& aNode, std::stop_token aStop) -> bool;
+		/// \brief [[BPR-2457]]. The attempt withdrawn as definitely not
+		/// published, with the refusal its answers named.
+		[[nodiscard]] auto settle_unpublished(const application::review_submission_recovery_record& aRecord, const std::optional<core::review_submission_post_record>& aPost) -> application::review_submission_result;
 		/// \brief [[BPR-1715]]. Whether a new review GitHub lists could
 		/// be the record's: one that cannot be told apart from it, or an exact
 		/// one that holds as many comments as the record carries (any exact
@@ -91,6 +110,9 @@ namespace bpr::adapters::github::detail {
 		/// [[BPR-1853]]. Whether it said the author may not approve or
 		/// request changes on their own pull request.
 		bool OwnPullRequest = false;
+		/// [[BPR-2457]]. Whether GitHub refused a file comment as a thread of
+		/// this run's pending review.
+		bool FileThreadRefused = false;
 		/// [[BPR-1722]]. Whether this run is a Submit (not a Check
 		/// status or restart), the status GitHub answered its POST, and the
 		/// kept answer that settled the attempt, if one did.

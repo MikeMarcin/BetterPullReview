@@ -229,6 +229,11 @@ namespace bpr::qt {
 			}
 			// [[BPR-1732]]. The reviewer converted it: no reason to give.
 			if (target.Refusal == refusal::file_subject) {
+				// [[BPR-2457]]. In a review it is posted with the review.
+				const auto& draft = ReviewEditor != nullptr ? ReviewEditor->shown_draft() : std::nullopt;
+				if (draft.has_value() && draft->FileSubject && draft->InReview.has_value()) {
+					return { tr("This is a file comment in your review. Submitting the review posts it on the file, linking to line %1 of commit %2.").arg(line).arg(shown.Commit), false };
+				}
 				return { tr("This is a file comment now. Publish adds it on the file, linking to line %1 of commit %2.").arg(line).arg(shown.Commit), false };
 			}
 			// [[BPR-1706]]. Why GitHub takes no line comment here, then what
@@ -322,8 +327,14 @@ namespace bpr::qt {
 	auto workbench_window::shown_unattachable() const -> std::optional<core::unattachable_comment_decision>
 	{
 		const auto& draft = ReviewEditor != nullptr ? ReviewEditor->shown_draft() : std::nullopt;
-		if (!draft.has_value() || draft->ReplyToThread.has_value() || draft->FileSubject || draft->State != core::review_draft_state::drafting) {
+		if (!draft.has_value() || draft->ReplyToThread.has_value() || draft->State != core::review_draft_state::drafting) {
 			return std::nullopt;
+		}
+		// [[BPR-2457]]. A file comment says nothing of its line; it is held
+		// only where GitHub refused a file comment in a review.
+		if (draft->FileSubject) {
+			const auto found = UnplaceableComments.find(draft->Id);
+			return found != UnplaceableComments.end() ? found->second.Decision : std::nullopt;
 		}
 		// The line's own placement first: it is the one Publish follows.
 		if (const auto& placed = filtered_comment_placement(); placed.has_value() && placed->Selection == draft->Anchor && placed->Unattachable.has_value()) {
@@ -360,7 +371,7 @@ namespace bpr::qt {
 		}
 		const auto outcome = PlacementOutcomes.find(aDraft);
 		const auto running = outcome != PlacementOutcomes.end() && outcome->second.first;
-		auto       shown   = unattachable_notice_of(*decision, agent_name_now(), commit, running, asks);
+		auto       shown   = unattachable_notice_of(*decision, agent_name_now(), commit, running, asks, PostOnFileJoinsReview);
 		if (outcome != PlacementOutcomes.end() && !outcome->second.second.isEmpty()) {
 			shown.Outcome = outcome->second.second;
 		}
@@ -370,6 +381,16 @@ namespace bpr::qt {
 	void workbench_window::set_unattachable_dispatch(std::function<void(core::review_draft_id, core::unattachable_action, const core::unattachable_comment_decision&)> aDispatch)
 	{
 		UnattachableDispatch = std::move(aDispatch);
+	}
+
+	void workbench_window::set_post_on_file_joins_review(const bool aJoins)
+	{
+		if (PostOnFileJoinsReview == aJoins) {
+			return;
+		}
+		PostOnFileJoinsReview = aJoins;
+		present_held_suggestions();
+		present_inline_draft();
 	}
 
 	void workbench_window::present_placement_outcome(const core::review_draft_id aDraft, const bool aRunning, const QString& aOutcome)
@@ -388,6 +409,14 @@ namespace bpr::qt {
 		const auto& draft = ReviewEditor != nullptr ? ReviewEditor->shown_draft() : std::nullopt;
 		const auto  shown = shown_unattachable();
 		if (!draft.has_value() || !shown.has_value() || !shown->offers(aAction)) {
+			return;
+		}
+		// [[BPR-2457]]. With a review in progress the host adds it to the
+		// review as a file comment; nothing is posted now.
+		if (aAction == core::unattachable_action::post_as_file_comment && PostOnFileJoinsReview) {
+			if (UnattachableDispatch) {
+				UnattachableDispatch(draft->Id, aAction, *shown);
+			}
 			return;
 		}
 		if (aAction == core::unattachable_action::post_as_file_comment) {

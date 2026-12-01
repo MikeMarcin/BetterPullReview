@@ -20,9 +20,10 @@ class QLabel;
 /// from the normal draft text. Further it should include the corrective
 /// actions with it." The block is drawn on the warning look (the attention
 /// amber), with the warning mark, why GitHub refuses the line in plain words,
-/// and the actions the core offers: Move to the nearest changed line, Ask the
-/// agent to place it (in the agent accent), Post on the file with a link to
-/// the line. The draft composer and Finish your review's held row draw the
+/// and the actions the core offers: Move to the nearest changed line, Place
+/// nearby (the agent's, in its accent), Post on file with a link to the line,
+/// worded short so all three fit one row at the drawer's default width (owner,
+/// 2026-12-01). The draft composer and Finish your review's held row draw the
 /// same block from the same decision.
 namespace bpr::qt {
 	class quiet_push_button;
@@ -59,8 +60,11 @@ namespace bpr::qt {
 	/// \param aAsksFirst [[BPR-1736]]. Nothing is learned yet about GitHub
 	/// taking a comment outside its diff: Post asks GitHub for the line once
 	/// first, so the block says GitHub may not attach it, not that it can't.
+	/// \param aJoinsReview [[BPR-2457]]. A review is in progress and takes a
+	/// file comment (`core::decide_file_comment_destination`): Post on file
+	/// adds the comment to it rather than posting now.
 	[[nodiscard]] auto unattachable_notice_of(const core::unattachable_comment_decision& aDecision, const QString& aAgent, const QString& aCommit, bool aRunning = false,
-											  bool aAsksFirst = false) -> unattachable_notice_presentation;
+											  bool aAsksFirst = false, bool aJoinsReview = false) -> unattachable_notice_presentation;
 
 	class unattachable_notice_view final : public QWidget
 	{

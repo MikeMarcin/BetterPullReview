@@ -384,6 +384,10 @@ namespace bpr::adapters::github::detail {
 	[[nodiscard]] auto submission_names(const core::review_disposition aDisposition)
 		-> std::optional<review_submission_names>;
 
+	/// \brief [[BPR-2457]]. A write of the pending-review route of an already
+	/// validated review submission (`Step` is not `review`).
+	[[nodiscard]] auto compile_pending_review_write(const review_submission_request& aRequest, application::github_server_contract aServer) -> review_mutation_request_result;
+
 	[[nodiscard]] auto submitted_timestamp(const std::string_view aText) -> bool;
 
 	void append_fingerprint_integer(std::string& aMaterial, const std::uint64_t aValue);

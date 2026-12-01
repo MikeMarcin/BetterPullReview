@@ -61,6 +61,7 @@ namespace bpr::core {
 		case unattachable_reason::changed_after_merge_base: return "changed_after_merge_base";
 		case unattachable_reason::changed_by_later_commit:  return "changed_by_later_commit";
 		case unattachable_reason::range_outside_changes:    return "range_outside_changes";
+		case unattachable_reason::file_comment_refused_in_review: return "file_comment_refused_in_review";
 		}
 		return "unknown";
 	}

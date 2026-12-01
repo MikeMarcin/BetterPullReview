@@ -709,6 +709,8 @@ namespace bpr::app {
 				comment.Line          = draft.Anchor.Line;
 				comment.StartLine     = draft.StartLine;
 				comment.Body          = draft.Body;
+				// [[BPR-2457]]. Posted on the file, linking its line.
+				comment.FileSubject = draft.FileSubject;
 				comments.push_back(std::move(comment));
 			} else if (core::held_by_review(draft) && std::ranges::find(held, draft.InReview->Submission) == held.end()) {
 				held.push_back(draft.InReview->Submission);
@@ -723,6 +725,7 @@ namespace bpr::app {
 			ReviewSubmission->resolve_held(std::move(held));
 		}
 		present_review_comment_holds();
+		present_file_comment_destination();
 	}
 
 	/// [[BPR-1345]]. Start a review, or Add review comment: the shown
@@ -756,8 +759,18 @@ namespace bpr::app {
 		// refuses a filtered line GitHub cannot take as one, and this says why.
 		if (const auto& filtered = Window->filtered_comment_placement();
 			filtered && filtered->Selection == request.Selection.PreferredLine && filtered->Target.Placement == core::filtered_comment_placement::file_comment) {
+			// [[BPR-2457]]. A file comment joins the review as one, unless
+			// GitHub refused a file comment in a review here.
+			if (ReviewDraft->FileSubject && core::decide_file_comment_destination(true, review_file_threads()) == core::file_comment_destination::in_review) {
+				auto mark = core::review_pending_mark{ .Path = shown_right_path(), .Head = SharedDrafts->authority().Target.ExpectedHead };
+				if (!core::valid(mark) || QString::fromStdString(request.Proposal.Body).trimmed().isEmpty()) {
+					editor->present_publication_refusal(QStringLiteral("Write the comment before adding it to a review."));
+					return false;
+				}
+				return editor->change_pending(std::move(mark));
+			}
 			// [[BPR-1732]]. Or the reviewer converted it to a file comment.
-			editor->present_publication_refusal(ReviewDraft->FileSubject ? QStringLiteral("This is a file comment now, so it is published on its own, not in a review. Use Publish.")
+			editor->present_publication_refusal(ReviewDraft->FileSubject ? QStringLiteral("GitHub doesn't take a comment on the file in a review here, so it is posted on its own. Use Publish.")
 																		 : QStringLiteral("GitHub can't attach a comment to this line, so a review can't carry it. Move it, or post it on the file."));
 			return false;
 		}

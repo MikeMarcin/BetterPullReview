@@ -291,7 +291,7 @@ namespace bpr::app::detail {
 						const auto& source = *c.Source;
 						const auto  side   = source.Side == core::diff_side::left ? "LEFT" : "RIGHT";
 						result += ",\"pull_request_url\":" + json_text(api() + pull()) + ",\"pull_request_review_id\":" + std::to_string(c.Review.value()) + ",\"commit_id\":" + json_text(std::string{ core::canonical_hex(Binding.Target.Semantic.ExpectedHead).view() }) + ",\"path\":" + json_text(source.Path);
-						if (aLines && c.Review.value() == 901) {
+						if (aLines && (c.Review.value() == 901 || std::ranges::find(State->FileSubjectCommentIds, c.Id) != State->FileSubjectCommentIds.end())) {
 							result += ",\"subject_type\":\"file\",\"line\":null,\"side\":null";
 						} else if (aLines) {
 							result += ",\"subject_type\":\"line\",\"side\":" + json_text(side) + ",\"line\":" + std::to_string(std::uint64_t{ source.LastLine } + 1);

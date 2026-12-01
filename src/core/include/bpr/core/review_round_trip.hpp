@@ -135,8 +135,10 @@ namespace bpr::core {
 		/// comment: wherever GitHub would place a line comment on its line, it
 		/// is published on the file at the head with a permalink to the line.
 		/// Set only by Convert (`revisioned_review_draft_command::ToFileSubject`)
-		/// and never cleared. Such a draft is one line, a new comment and never
-		/// pending in a review, whose comments are line comments.
+		/// and never cleared. Such a draft is one line and a new comment.
+		/// [[BPR-2457]]. Pending in a review, it rides that review as a file
+		/// comment (`review_submission_comment::FileSubject`); otherwise it is
+		/// published on its own.
 		bool FileSubject = false;
 
 		[[nodiscard]] auto shared() const noexcept -> bool

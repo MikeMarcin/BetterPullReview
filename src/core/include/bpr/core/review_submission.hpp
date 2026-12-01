@@ -34,6 +34,11 @@ namespace bpr::core {
 	/// side (GitHub's `start_line`), and `Side` GitHub's `side`. `Draft` and
 	/// `DraftRevision` are the exact private draft and the revision whose text
 	/// `Body` is; only they may be marked published by this review.
+	/// [[BPR-2457]]. `FileSubject` carries a draft the reviewer chose to post
+	/// on the file (`review_comment_draft::FileSubject`): the review holds it
+	/// as a comment on `Path` whose first line links `Line` on `Side`, and
+	/// GitHub's pending review carries it as a file thread. Such a comment is
+	/// one line; `Body` is the reviewer's words, the link is added on the wire.
 	struct review_submission_comment
 	{
 		review_draft_id              Draft;
@@ -43,9 +48,14 @@ namespace bpr::core {
 		std::uint32_t                Line = 0U;
 		std::optional<std::uint32_t> StartLine;
 		std::string                  Body;
+		bool                         FileSubject = false;
 
 		auto operator<=>(const review_submission_comment&) const = default;
 	};
+
+	/// \brief [[BPR-2457]]. Room each file comment takes in a review's
+	/// content bound for the link to its line that heads its body.
+	inline constexpr std::size_t review_file_comment_link_bytes = 512U;
 
 	/// \brief Names the private draft, pending submission, and terminal states.
 	enum class review_submission_state : std::uint8_t {
@@ -124,7 +134,8 @@ namespace bpr::core {
 		attempt_exhausted,
 		/// [[BPR-1345]]. A comment with no draft, revision or path, invalid
 		/// text, a side GitHub has not, a range that does not end below its
-		/// start, or one draft carried twice.
+		/// start, one draft carried twice, or ([[BPR-2457]]) a file comment
+		/// on several lines.
 		invalid_comment,
 		too_many_comments,
 		/// A carried comment with no words.

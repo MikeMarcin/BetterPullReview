@@ -1646,6 +1646,15 @@ namespace bpr::qt {
 		// the file is Publish there once the core has placed it.
 		ReviewSubmissionEditor->set_pending_unattachable([this](const core::review_submission_comment& aComment, const core::unattachable_action aAction) {
 			const auto shown = ReviewEditor != nullptr && ReviewEditor->shown_draft().has_value() && ReviewEditor->shown_draft()->Id == aComment.Draft;
+			// [[BPR-2457]]. The comment is already in the review: Post on file
+			// keeps it there, as a file comment, and posts nothing now.
+			if (aAction == core::unattachable_action::post_as_file_comment && PostOnFileJoinsReview) {
+				const auto held = UnplaceableComments.find(aComment.Draft);
+				if (held != UnplaceableComments.end() && held->second.Decision.has_value() && UnattachableDispatch) {
+					UnattachableDispatch(aComment.Draft, aAction, *held->second.Decision);
+				}
+				return;
+			}
 			if (aAction == core::unattachable_action::post_as_file_comment) {
 				PendingFilePublish = aComment.Draft;
 				if (shown) {

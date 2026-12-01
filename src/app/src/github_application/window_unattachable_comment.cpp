@@ -7,7 +7,9 @@
 /// new one holds them; Ask the agent sends the core's question as an Agent tab
 /// turn of its own, and the core checks the line it names before the same
 /// Move. Post on the file is the drawer's own Publish, which the window
-/// performs. Nothing here publishes, and nothing moves without the press.
+/// performs, or ([[BPR-2457]]) while a review is in progress the draft becomes
+/// a file comment that review carries, posted when it is submitted. Nothing
+/// here publishes, and nothing moves without the press.
 
 #include "github_application/window_composition.hpp"
 
@@ -75,8 +77,76 @@ namespace bpr::app {
 		return own ? source->Lines->BaseToHead : std::nullopt;
 	}
 
+	auto github_application::implementation::review_file_threads() const -> core::review_file_thread_capability
+	{
+		if (!SharedDrafts) {
+			return core::review_file_thread_capability::unknown;
+		}
+		const auto found = ReviewFileThreads.find(SharedDrafts->authority().Target.Host.value());
+		return found == ReviewFileThreads.end() ? core::review_file_thread_capability::unknown : found->second;
+	}
+
+	void github_application::implementation::present_file_comment_destination()
+	{
+		if (Closing || Window == nullptr) {
+			return;
+		}
+		// A review is in progress while drafts are held for it on this head.
+		const auto destination = core::decide_file_comment_destination(!PendingReviewComments.empty(), review_file_threads());
+		Window->set_post_on_file_joins_review(destination == core::file_comment_destination::in_review);
+	}
+
+	void github_application::implementation::post_draft_on_file_in_review(const core::review_draft_id aDraft)
+	{
+		if (Closing || Window == nullptr || !SharedDrafts
+			|| core::decide_file_comment_destination(!PendingReviewComments.empty(), review_file_threads()) != core::file_comment_destination::in_review) {
+			return;
+		}
+		const auto  said = QStringLiteral("Added to your review as a comment on the file. It is posted when you submit the review.");
+		const auto& head = SharedDrafts->authority().Target.ExpectedHead;
+		// The draft shown takes its words as they are in the composer.
+		if (ReviewDraft && ReviewDraft->Id == aDraft && Window->review_editor() != nullptr && SelectedDiffPublication) {
+			auto mark = ReviewDraft->InReview.value_or(core::review_pending_mark{ .Path = shown_right_path(), .Head = head });
+			if (mark.Head != head || !core::valid(mark)) {
+				Window->present_placement_outcome(aDraft, false, QStringLiteral("Not added: the pull request moved on. Your comment is still here."));
+				return;
+			}
+			const auto body = Window->review_editor()->body_editor()->toPlainText();
+			if (!Window->review_editor()->convert_to_file_comment(body, std::move(mark))) {
+				Window->present_placement_outcome(aDraft, false, QStringLiteral("Not added: this comment can't be changed now. Your comment is still here."));
+				return;
+			}
+			Window->present_placement_outcome(aDraft, false, QString{ });
+			Window->statusBar()->showMessage(said, 6000);
+			return;
+		}
+		// A comment held in Finish your review keeps the words it was saved with.
+		const auto read = SharedDrafts->read(DraftConsumer, aDraft);
+		if (!read.Accepted || !core::pending_in_review(read.Accepted->Draft) || read.Accepted->Draft.InReview->Head != head) {
+			return;
+		}
+		auto command             = core::revisioned_review_draft_command{ };
+		command.Command          = core::review_draft_command{ .Id = aDraft, .Kind = core::review_draft_command_kind::edit, .Body = read.Accepted->Draft.Body };
+		command.ExpectedRevision = read.Accepted->Revision;
+		command.Scope            = read.Accepted->Scope;
+		command.ToFileSubject    = true;
+		command.ChangePending    = true;
+		command.Pending          = read.Accepted->Draft.InReview;
+		change_review_drafts({ std::move(command) }, [this, said](const bool aDone) {
+			if (!Closing && Window != nullptr) {
+				Window->statusBar()->showMessage(aDone ? said : QStringLiteral("Not added: the comment changed meanwhile. Try again."), 6000);
+			}
+		});
+	}
+
 	void github_application::implementation::act_on_unattachable_draft(const core::review_draft_id aDraft, const core::unattachable_action aAction, const core::unattachable_comment_decision& aDecision)
 	{
+		// [[BPR-2457]]. Post on file joins the review in progress, for the
+		// draft shown or a comment held in Finish your review.
+		if (aAction == core::unattachable_action::post_as_file_comment) {
+			post_draft_on_file_in_review(aDraft);
+			return;
+		}
 		if (Closing || Window == nullptr || !ReviewDraft || ReviewDraft->Id != aDraft || ReviewDraft->Anchor.Side != aDecision.Side || ReviewDraft->Anchor.Line != aDecision.Line) {
 			return;
 		}
@@ -90,7 +160,6 @@ namespace bpr::app {
 			ask_agent_to_place_shown_draft(aDecision);
 			return;
 		case core::unattachable_action::post_as_file_comment:
-			// The window's own Publish, chosen.
 			return;
 		}
 	}
