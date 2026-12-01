@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2464"
+  ],
+  "reserve_for": "report-markdown-limit",
+  "purpose": "Small report renders as plain source: formatting-work limit",
+  "created": "2026-12-01T21:48:35.184848+00:00",
+  "base": "9ad63fb001eaa548cb32bdcdce3168ff3f90b893"
+}
