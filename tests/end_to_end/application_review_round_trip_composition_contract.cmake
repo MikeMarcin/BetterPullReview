@@ -2982,6 +2982,7 @@ function(bpr_compute_production_app_manifest_digest app_source_root out_variable
         "src/github_application/window_skills.cpp"
         "src/github_application/window_suggest_change.cpp"
         "src/github_application/window_tours.cpp"
+        "src/github_application/window_unattachable_comment.cpp"
         "src/github_application/window_workbench.cpp"
         "src/github_application/workbench_composition.cpp"
         "src/github_application/workbench_composition.hpp"
@@ -3166,6 +3167,7 @@ function(bpr_verify_app_source_tree app_source_root)
         "src/github_application/window_skills.cpp"
         "src/github_application/window_suggest_change.cpp"
         "src/github_application/window_tours.cpp"
+        "src/github_application/window_unattachable_comment.cpp"
         "src/github_application/window_workbench.cpp"
         "src/github_application/workbench_composition.cpp"
         "src/github_application/workbench_composition.hpp"
@@ -4231,8 +4233,9 @@ function(bpr_verify_app_source_tree app_source_root)
 	# the file actions (window_unattachable_comment.cpp). Publication still
 	# goes through the existing drawer Publish and review submission paths;
 	# full application and mutation-branch digests are unchanged.
+	# [[BPR-2454]] coordinator follow-up reseal: inventory names window_unattachable_comment.cpp
 	set(bpr_expected_production_app_manifest_digest
-        "6b40c262ee5dab5948b12e23ff21c4d0bb5e8018e772402b9e4a7537613ea299"
+        "d833cbd5b198f0cae57fe3f894032ae9f9b3d774cf43891fe5103b2dca8408d5"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
