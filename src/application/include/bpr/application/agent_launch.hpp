@@ -683,13 +683,11 @@ namespace bpr::application {
 	///
 	/// \details [[BPR-2463]]. `aSkills` says how the named skills reach the
 	/// run. Copied, each `skill.N.text` is its `SKILL.md` (at most
-	/// `maximum_copied_skill_bytes`) and each `skill.N.file.M` a supporting
+	/// `core::maximum_copied_skill_bytes`) and each `skill.N.file.M` a supporting
 	/// file that text names (`core::copied_skill_files`). Native, the fields
 	/// name each skill and carry no text: the agent loaded it.
 	[[nodiscard]] auto encode_agent_supplement(
 		const core::agent_context_supplement& aSupplement, core::skill_delivery aSkills = core::skill_delivery::copy) -> std::string;
-	/// \brief [[BPR-1916]]. The most of one `SKILL.md` a request copies.
-	inline constexpr std::size_t maximum_copied_skill_bytes = 32U * 1024U;
 	/// \brief [[BPR-2463]]. What a Claude launch that stages its skills adds:
 	/// the staged folder for the file tools and as the one plugin.
 	inline constexpr std::array<std::string_view, 4> claude_skill_stage_arguments = { "--add-dir", core::skill_stage_placeholder, "--plugin-dir", core::skill_stage_placeholder };

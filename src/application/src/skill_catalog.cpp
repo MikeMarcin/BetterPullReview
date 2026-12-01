@@ -71,6 +71,34 @@ namespace bpr::application {
 			}
 			return files;
 		}
+
+		/// [[BPR-2463]]. The most supporting file bytes one load of the
+		/// person's skills keeps, over every skill.
+		constexpr std::size_t maximum_personal_skill_files_bytes = 4U * 1024U * 1024U;
+
+		/// [[BPR-2463]]. The listed supporting files' bytes: regular files
+		/// only, each within `core::maximum_skill_file_bytes`, a skill's
+		/// within `core::maximum_skill_files_bytes`, and all of one load
+		/// within `aBudget`, which is reduced by what is read.
+		[[nodiscard]] auto read_supporting(const std::filesystem::path& aFolder, const std::span<const std::string> aNames, std::size_t& aBudget) -> std::vector<core::skill_file>
+		{
+			auto files = std::vector<core::skill_file>{ };
+			auto total = std::size_t{ 0U };
+			for (const auto& name : aNames) {
+				if (!core::valid_skill_file_path(name)) {
+					continue;
+				}
+				const auto limit = std::min({ core::maximum_skill_file_bytes, core::maximum_skill_files_bytes - total, aBudget });
+				auto       bytes = read_bounded(aFolder / std::filesystem::path{ std::u8string{ reinterpret_cast<const char8_t*>(name.data()), name.size() } }, limit);
+				if (!bytes) {
+					continue;
+				}
+				total += bytes->size();
+				aBudget -= bytes->size();
+				files.push_back({ .Path = name, .Bytes = std::move(*bytes) });
+			}
+			return files;
+		}
 	}
 
 	auto personal_skill_roots(const std::filesystem::path& aHome) -> std::vector<personal_skill_root>
@@ -88,6 +116,7 @@ namespace bpr::application {
 	auto read_personal_skills(const std::span<const personal_skill_root> aRoots) -> std::vector<skill_document>
 	{
 		auto documents = std::vector<skill_document>{ };
+		auto budget    = maximum_personal_skill_files_bytes;
 		for (const auto& root : aRoots) {
 			std::error_code error;
 			if (!std::filesystem::is_directory(root.Path, error) || error) {
@@ -110,7 +139,9 @@ namespace bpr::application {
 				if (!text) {
 					continue;
 				}
-				auto document = skill_document_of(*text, path_text(folder.filename()), core::skill_source::personal, root.Label, supporting_files(folder));
+				auto names    = supporting_files(folder);
+				auto files    = read_supporting(folder, names, budget);
+				auto document = skill_document_of(*text, path_text(folder.filename()), core::skill_source::personal, root.Label, std::move(names), std::move(files));
 				if (document) {
 					documents.push_back(std::move(*document));
 					++kept;
@@ -125,7 +156,8 @@ namespace bpr::application {
 		const auto shortCommit = std::string{ core::canonical_hex(aCommit).view().substr(0U, 7U) };
 		auto       documents   = std::vector<skill_document>{ };
 		for (const auto& file : aFiles) {
-			auto document = skill_document_of(file.Text, file.Folder, core::skill_source::repository, "this pull request's repository, " + file.Root + " at base " + shortCommit, file.Supporting);
+			auto document = skill_document_of(file.Text, file.Folder, core::skill_source::repository, "this pull request's repository, " + file.Root + " at base " + shortCommit, file.Supporting,
+											  file.Files);
 			if (document) {
 				documents.push_back(std::move(*document));
 			}

@@ -897,12 +897,15 @@ namespace bpr::app {
 		auto checks       = application::agent_run_checks::strict;
 		auto mcpServers   = core::agent_mcp_servers::off;
 		auto instructions = core::agent_instruction_delivery::system_prompt;
+		auto skills       = core::skill_delivery::native;
 		if (AgentSetup) {
 			const auto agents = AgentSetup->projection().Preferences.Agents;
 			if (const auto* const entry = core::entry_of_profile(agents, aProfile); entry != nullptr) {
 				// [[BPR-2139]], [[BPR-2140]] (owner, 2026-11-12).
 				mcpServers   = entry->McpServers;
 				instructions = entry->Instructions;
+				// [[BPR-2463]] (owner, 2026-12-01).
+				skills = entry->Skills;
 				// [[BPR-1918]]. A custom agent may opt out of strict run checks.
 				if (!entry->StrictRunChecks && !entry->Preset) {
 					checks = application::agent_run_checks::relaxed;
@@ -935,8 +938,9 @@ namespace bpr::app {
 			// Owner decision 2026-10-23: a time limit only when the reviewer set one.
 			.RunLimitMilliseconds = run_limit_milliseconds(),
 		};
-		invocation.McpServers   = mcpServers;
-		invocation.Instructions = instructions;
+		invocation.McpServers    = mcpServers;
+		invocation.Instructions  = instructions;
+		invocation.SkillDelivery = skills;
 		// [[BPR-2264]]. A person reads every answer a turn from this window
 		// gives: the Agent tab's answers, reports and suggested comments, the
 		// comment workshop, the returning questions, Explain this file,

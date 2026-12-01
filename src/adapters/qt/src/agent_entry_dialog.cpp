@@ -159,6 +159,21 @@ namespace bpr::qt {
 		Instructions->setCurrentIndex(aEntry.Instructions == core::agent_instruction_delivery::message ? 1 : 0);
 		Instructions->setToolTip(tr("Where a built-in prompt's instructions go. Choose In the message if this agent's wrapper ignores the system prompt."));
 		form->addRow(tr("Instructions"), Instructions);
+		// [[BPR-2463]] (owner, 2026-12-01: "Lets make native skill loading
+		// the default and keep copying as a deprecated fallback setting in
+		// case the agent doesn't support it."). What the choice does for
+		// this kind of agent stands right under it.
+		Skills = new QComboBox{ this };
+		Skills->setObjectName(QStringLiteral("agentEntrySkills"));
+		Skills->addItem(tr("Load natively"), static_cast<int>(core::skill_delivery::native));
+		Skills->addItem(tr("Copy into the request (deprecated)"), static_cast<int>(core::skill_delivery::copy));
+		Skills->setCurrentIndex(aEntry.Skills == core::skill_delivery::copy ? 1 : 0);
+		form->addRow(tr("Skills"), Skills);
+		SkillsMeaning = new QLabel{ this };
+		SkillsMeaning->setObjectName(QStringLiteral("agentEntrySkillsMeaning"));
+		SkillsMeaning->setWordWrap(true);
+		SkillsMeaning->setForegroundRole(QPalette::PlaceholderText);
+		form->addRow(QString{ }, SkillsMeaning);
 		column->addLayout(form);
 		// [[BPR-2008]]. Off until turned on; what it means right under it.
 		Builds = new QCheckBox{ tr("Build and run tests"), this };
@@ -238,6 +253,10 @@ namespace bpr::qt {
 		}
 		connect(Effort, &QComboBox::currentIndexChanged, this, [this] { settle(); });
 		connect(ScratchStarts, &QComboBox::currentIndexChanged, this, [this] { settle(); });
+		connect(Skills, &QComboBox::currentIndexChanged, this, [this] {
+			explain_skills();
+			settle();
+		});
 		connect(Builds, &QCheckBox::toggled, this, [this] { settle(); });
 		connect(Protocol, &QComboBox::currentIndexChanged, this, [this] {
 			offer_efforts();
@@ -298,6 +317,31 @@ namespace bpr::qt {
 		Instructions->setItemText(1, codex ? tr("At the start of the prompt") : tr("In the message"));
 		Instructions->setToolTip(codex ? tr("Where a built-in prompt's instructions go. Choose At the start of the prompt if Codex runs through a launcher that drops its developer instructions; Check tells you which one it follows.")
 									   : tr("Where a built-in prompt's instructions go. Choose In the message if this agent's wrapper ignores the system prompt."));
+		explain_skills();
+	}
+
+	void agent_entry_dialog::explain_skills()
+	{
+		const auto protocol = static_cast<core::agent_protocol>(Protocol->currentData().toInt());
+		const auto setting  = static_cast<core::skill_delivery>(Skills->currentData().toInt());
+		// The choice matters only to an agent that can load a skill itself:
+		// asked to load, would a run with tools do it?
+		const auto able    = core::decide_skill_delivery(core::skill_delivery::native, protocol, core::skill_run_tools::read_only, false).Route == core::skill_delivery::native;
+		const auto decided = core::decide_skill_delivery(setting, protocol, core::skill_run_tools::read_only, false);
+		Skills->setEnabled(able);
+		auto words = QString{ };
+		if (decided.Route == core::skill_delivery::native) {
+			words = tr("A skill a prompt names (/name) is loaded by the agent itself in runs that have tools, with its supporting files. Runs without tools, such as Enhance, get a copy of its "
+					   "SKILL.md and the files it names. Only skills a prompt names reach a run.");
+		} else if (!able) {
+			words = tr("Copied into every request: the skill's SKILL.md and the supporting files it names. %1").arg(text_of(core::describe(*decided.Reason)));
+		} else {
+			words = tr("Copied into every request: the skill's SKILL.md and the supporting files it names. Choose this only if the agent's launcher doesn't pass a skills folder on; a run "
+					   "then says the skills weren't loaded.");
+		}
+		SkillsMeaning->setText(words);
+		Skills->setAccessibleDescription(words);
+		Skills->setToolTip(words);
 	}
 
 	auto agent_entry_dialog::entry() const -> core::agent_entry
@@ -324,6 +368,7 @@ namespace bpr::qt {
 		result.BuildsAndTests = Builds->isChecked();
 		result.McpServers     = static_cast<core::agent_mcp_servers>(McpServers->currentData().toInt());
 		result.Instructions   = static_cast<core::agent_instruction_delivery>(Instructions->currentData().toInt());
+		result.Skills         = static_cast<core::skill_delivery>(Skills->currentData().toInt());
 		// A popular agent keeps its sign-in check and strict run checks.
 		result.StrictRunChecks = StrictChecks == nullptr || StrictChecks->isChecked();
 		// [[BPR-2307]]. Only a custom agent that speaks a Codex protocol.

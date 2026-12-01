@@ -353,6 +353,12 @@ namespace bpr::adapters::sqlite {
 				|| !detail::execute(db,
 									"CREATE TABLE IF NOT EXISTS agent_entry_launcher_sandbox("
 									"id INTEGER PRIMARY KEY CHECK(id BETWEEN 1 AND 64)) STRICT")
+				// [[BPR-2463]] (owner, 2026-12-01). Each agent whose Skills
+				// setting is the deprecated copy; an agent with no row (a new
+				// one, and every one carried over) loads its skills natively.
+				|| !detail::execute(db,
+									"CREATE TABLE IF NOT EXISTS agent_entry_copied_skills("
+									"id INTEGER PRIMARY KEY CHECK(id BETWEEN 1 AND 64)) STRICT")
 				// [[BPR-2007]], [[BPR-2008]], RFC-BPR-0104. Each added agent's
 				// Scratch folder starts and Build and run tests settings; an
 				// agent with no row (one carried over) starts on, builds off.
@@ -1146,6 +1152,19 @@ namespace bpr::adapters::sqlite {
 				}
 			}
 			if (committed) {
+				committed = detail::execute(aDatabase, "DELETE FROM agent_entry_copied_skills").has_value();
+			}
+			for (std::size_t index = 0U; committed && index < aPreferences.Agents.size(); ++index) {
+				if (const auto& entry = aPreferences.Agents[index]; entry.Skills == core::skill_delivery::copy) {
+					auto row  = detail::prepare(aDatabase, "INSERT INTO agent_entry_copied_skills VALUES(?1)");
+					committed = row.has_value();
+					if (committed) {
+						sqlite3_bind_int64(row->Value, 1, entry.Id);
+						committed = sqlite3_step(row->Value) == SQLITE_DONE;
+					}
+				}
+			}
+			if (committed) {
 				committed = detail::execute(aDatabase, "DELETE FROM agent_entry_grants").has_value();
 			}
 			for (std::size_t index = 0U; committed && index < aPreferences.Agents.size(); ++index) {
@@ -1608,6 +1627,16 @@ namespace bpr::adapters::sqlite {
 								// refuses the whole list.
 								if (entry.Id == id && !entry.Preset && (entry.Protocol == core::agent_protocol::codex_jsonl_exec || entry.Protocol == core::agent_protocol::codex_app_server)) {
 									entry.RelyOnLauncherSandbox = true;
+								}
+							}
+						}
+					}
+					if (auto copied = detail::prepare(store->Database.get(), "SELECT id FROM agent_entry_copied_skills"); copied) {
+						while (sqlite3_step(copied->Value) == SQLITE_ROW) {
+							const auto id = sqlite3_column_int64(copied->Value, 0);
+							for (auto& entry : loaded.Agents) {
+								if (entry.Id == id) {
+									entry.Skills = core::skill_delivery::copy;
 								}
 							}
 						}

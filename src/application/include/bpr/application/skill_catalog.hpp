@@ -40,7 +40,9 @@ namespace bpr::application {
 	/// `SKILL.md` over `core::maximum_review_skill_bytes`, not UTF-8 or naming
 	/// no skill is skipped; at most `core::maximum_catalog_skills` per root.
 	/// Supporting files are listed, at most `maximum_skill_supporting_files`
-	/// and three folders deep, never read.
+	/// and three folders deep, and ([[BPR-2463]]) read: regular files only,
+	/// within `core::valid_skill_files`' bounds for a skill and 4 MiB for
+	/// the whole load.
 	[[nodiscard]] auto read_personal_skills(std::span<const personal_skill_root> aRoots) -> std::vector<skill_document>;
 
 	/// \brief The repository's skills at a commit as skill documents, each

@@ -110,6 +110,8 @@ namespace bpr::core {
 	inline constexpr std::size_t maximum_skill_files = 24U;
 	/// \brief The longest supporting file path.
 	inline constexpr std::size_t maximum_skill_file_path_bytes = 512U;
+	/// \brief [[BPR-1916]]. The most of one `SKILL.md` a request copies.
+	inline constexpr std::size_t maximum_copied_skill_bytes = 32U * 1024U;
 	/// \brief The largest supporting file copied into a request.
 	inline constexpr std::size_t maximum_copied_skill_file_bytes = 16U * 1024U;
 	/// \brief The most bytes of supporting files one request copies, over

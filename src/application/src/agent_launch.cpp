@@ -3253,7 +3253,7 @@ namespace bpr::application {
 				append_field(aResult, prefix + ".source", skill.Source);
 				append_field(aResult, prefix + ".origin", skill.Origin);
 				if (copied) {
-					append_field(aResult, prefix + ".text", cut_at_character(skill.Text, maximum_copied_skill_bytes));
+					append_field(aResult, prefix + ".text", cut_at_character(skill.Text, core::maximum_copied_skill_bytes));
 				}
 				append_number(aResult, prefix + ".supporting.count", skill.Supporting.size());
 				for (std::size_t file = 0U; file < skill.Supporting.size(); ++file) {

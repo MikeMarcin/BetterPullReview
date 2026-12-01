@@ -707,6 +707,9 @@ namespace bpr::app {
 		void compose_skill_catalog();
 		void refresh_skills();
 		void present_skills(const application::skill_library& aLibrary);
+		/// [[BPR-2463]]. Tells the prompt preview which agent a writing run
+		/// would use (the agent picker's), with its Skills setting.
+		void present_skill_agent();
 		/// [[BPR-1916]]. The skills a writing hook names, carried inline to
 		/// its run, whatever the agent.
 		[[nodiscard]] auto skill_run_for(core::writing_hook aHook) const -> skill_run;
