@@ -411,7 +411,8 @@ namespace {
 				   "Convert makes it a file comment out of the review, in one revision with its words");
 			expect(record_version(f.ledger(), one) == 5U, "a file comment is version 5");
 			const auto again = app.commit(pending(*file, review_draft_command_kind::edit, mark));
-			expect(!again && f.Store->load_draft(one)->Draft.Draft.FileSubject && !f.Store->load_draft(one)->Draft.Draft.InReview, "a file comment cannot be started in a review");
+			expect(again && again->Draft.FileSubject && again->Draft.InReview == mark && again->Revision == file->Revision + 1U, "a file comment can join the pending review");
+			expect(record_version(f.ledger(), one) == 5U, "the pending file comment keeps version 5");
 
 			auto second = app.Drafts.allocate_draft(f.line(2), f.Index, "nit: a line comment");
 			expect(second && app.Shared.adopt(app.Authority, *second), "a second draft");
@@ -422,7 +423,7 @@ namespace {
 		{
 			desktop    app(f, *reopened);
 			const auto first = app.restore(one);
-			expect(first.Draft.FileSubject && !first.Draft.InReview && first.Draft.Place == place && first.Draft.Body == converted, "after a restart it is still a file comment");
+			expect(first.Draft.FileSubject && first.Draft.InReview == mark && first.Draft.Place == place && first.Draft.Body == converted, "the pending file comment survives a restart");
 			expect(!app.restore(other).Draft.FileSubject, "the line comment reads as one");
 			auto publishing     = first.Draft;
 			publishing.State    = review_draft_state::publishing;
