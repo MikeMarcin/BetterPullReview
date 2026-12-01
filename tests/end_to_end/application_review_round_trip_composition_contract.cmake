@@ -4234,8 +4234,14 @@ function(bpr_verify_app_source_tree app_source_root)
 	# goes through the existing drawer Publish and review submission paths;
 	# full application and mutation-branch digests are unchanged.
 	# [[BPR-2454]] coordinator follow-up reseal: inventory names window_unattachable_comment.cpp
+	# [[BPR-2452]] coordinator reseal at the RFC-BPR-0133 merge: window_tours.cpp,
+	# window_navigation.cpp, window_workbench.cpp, window_composition.hpp,
+	# local_draft_desktop.cpp and main.cpp open a tour in its own document tab
+	# with its chats and the follower in the drawer, author-only. Tour
+	# publication, grants and transports are unchanged; full application and
+	# mutation-branch digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "d833cbd5b198f0cae57fe3f894032ae9f9b3d774cf43891fe5103b2dca8408d5"
+        "3cd5cf1a3cec04a149090a2add0217aa7ede82c5bac7f85b33e81d92e9b02ec3"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
