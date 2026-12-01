@@ -657,7 +657,7 @@ namespace bpr::app {
 		auto ids  = std::vector<core::review_draft_id>{ };
 		// [[BPR-1736]]. A review never probes: a line outside the diff rides
 		// it only once GitHub accepted such a comment (decision D3).
-		const auto learned = PendingReviewComments.empty() ? core::off_hunk_creation_capability::unknown : presented_off_hunk_fact(true);
+		const auto learned     = PendingReviewComments.empty() ? core::off_hunk_creation_capability::unknown : presented_off_hunk_fact(true);
 		const auto fileThreads = review_file_threads();
 		for (const auto& comment : PendingReviewComments) {
 			// [[BPR-2457]]. A file comment rides the review as a file thread,

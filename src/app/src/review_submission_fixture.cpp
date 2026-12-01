@@ -324,18 +324,16 @@ namespace bpr::app::detail {
 			/// write. Called with the state locked, after the witness.
 			auto pending_review_write(const wire::review_mutation_wire_request& aWire, const QJsonObject& aObject, const std::string& aBody) -> std::optional<wire::github_mutation_wire_completion>
 			{
-				using operation      = wire::review_mutation_operation;
-				const auto  success  = [](std::string aAnswer) { return wire::github_mutation_wire_completion{ wire::github_mutation_wire_success{ .Response = { .Status = 200, .Body = std::move(aAnswer) } } }; };
-				const auto  refusal  = [](std::string aAnswer) { return wire::github_mutation_wire_completion{ wire::github_mutation_wire_success{ .Response = { .Status = 422, .Body = std::move(aAnswer) } } }; };
-				const auto& t        = Binding.Target;
-				const auto  pending  = State->SubmissionPending ? pull() + "/reviews/" + std::to_string(State->SubmissionPending->Id.value()) : std::string{ };
-				const auto  lineOf   = [this](const QJsonObject& aComment, const std::uint64_t aReview) {
-                    const auto left  = aComment["side"] == "LEFT";
-                    const auto last  = static_cast<std::uint32_t>(aComment["line"].toInt() - 1);
-                    const auto first = aComment.contains("start_line") ? static_cast<std::uint32_t>(aComment["start_line"].toInt() - 1) : last;
-                    return application::staged_review_comment{ 0U, { }, { }, actor(), application::review_database_id{ aReview },
-                                                               core::tour_code_destination{ .Commit = left ? application::comparison_base(Binding.Target) : Binding.Target.Semantic.ExpectedHead, .Path = aComment["path"].toString().toStdString(), .Side = left ? core::diff_side::left : core::diff_side::right, .FirstLine = first, .LastLine = last },
-                                                               aComment["body"].toString().toStdString(), false };
+				using operation     = wire::review_mutation_operation;
+				const auto  success = [](std::string aAnswer) { return wire::github_mutation_wire_completion{ wire::github_mutation_wire_success{ .Response = { .Status = 200, .Body = std::move(aAnswer) } } }; };
+				const auto  refusal = [](std::string aAnswer) { return wire::github_mutation_wire_completion{ wire::github_mutation_wire_success{ .Response = { .Status = 422, .Body = std::move(aAnswer) } } }; };
+				const auto& t       = Binding.Target;
+				const auto  pending = State->SubmissionPending ? pull() + "/reviews/" + std::to_string(State->SubmissionPending->Id.value()) : std::string{ };
+				const auto  lineOf  = [this](const QJsonObject& aComment, const std::uint64_t aReview) {
+					const auto left  = aComment["side"] == "LEFT";
+					const auto last  = static_cast<std::uint32_t>(aComment["line"].toInt() - 1);
+					const auto first = aComment.contains("start_line") ? static_cast<std::uint32_t>(aComment["start_line"].toInt() - 1) : last;
+					return application::staged_review_comment{ 0U, { }, { }, actor(), application::review_database_id{ aReview }, core::tour_code_destination{ .Commit = left ? application::comparison_base(Binding.Target) : Binding.Target.Semantic.ExpectedHead, .Path = aComment["path"].toString().toStdString(), .Side = left ? core::diff_side::left : core::diff_side::right, .FirstLine = first, .LastLine = last }, aComment["body"].toString().toStdString(), false };
 				};
 				switch (aWire.Operation) {
 				case operation::create_pending_review: {
@@ -346,8 +344,8 @@ namespace bpr::app::detail {
 					if (State->SubmissionPending) {
 						return refusal(R"({"message":"Unprocessable Entity","errors":["User can only have one pending review per pull request"],"status":"422"})");
 					}
-					const auto id             = 1801U + State->PendingReviewPosts.size();
-					State->SubmissionPending  = application::staged_review_entity{ application::review_database_id{ id }, "PRR_" + std::to_string(id), root() + "#pullrequestreview-" + std::to_string(id), actor(), t.Semantic.ExpectedHead, aBody, application::staged_review_state::pending };
+					const auto id            = 1801U + State->PendingReviewPosts.size();
+					State->SubmissionPending = application::staged_review_entity{ application::review_database_id{ id }, "PRR_" + std::to_string(id), root() + "#pullrequestreview-" + std::to_string(id), actor(), t.Semantic.ExpectedHead, aBody, application::staged_review_state::pending };
 					State->SubmissionPendingComments.clear();
 					for (const auto& entry : aObject["comments"].toArray()) {
 						State->SubmissionPendingComments.push_back(lineOf(entry.toObject(), id));

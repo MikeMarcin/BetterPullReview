@@ -1540,9 +1540,9 @@ namespace bpr::adapters::sqlite {
 			const auto&       target         = aRequest.LiveBinding->Target;
 			const auto        comparisonBase = application::comparison_base(target) != target.BaseOid;
 			const auto        fileSubjects   = std::ranges::any_of(aRequest.Proposal.Comments, &core::review_submission_comment::FileSubject);
-			out.integer(fileSubjects ? 4U : comparisonBase ? 3U
-										: aRequest.Proposal.Comments.empty() ? 1U
-																			 : 2U);
+			out.integer(fileSubjects ? 4U : comparisonBase       ? 3U
+							: aRequest.Proposal.Comments.empty() ? 1U
+																 : 2U);
 			const auto& proposal = aRequest.Proposal;
 			const auto& actor    = aRequest.LiveBinding->ActingIdentity;
 			out.integer(proposal.Draft.value());
@@ -1643,9 +1643,9 @@ namespace bpr::adapters::sqlite {
 			}
 			target.Open = true;
 			in.identity(actor.Account);
-			actor.DatabaseId = in.integer();
-			actor.NodeId     = in.text();
-			actor.Login      = in.text();
+			actor.DatabaseId    = in.integer();
+			actor.NodeId        = in.text();
+			actor.Login         = in.text();
 			auto comparisonBase = version == 3U;
 			if (version == 4U) {
 				const auto flag = in.bounded(1U);

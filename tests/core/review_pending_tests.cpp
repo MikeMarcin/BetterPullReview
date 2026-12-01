@@ -368,14 +368,14 @@ namespace {
 
 		// [[BPR-2457]]. Post on file in a review: Convert with the review's
 		// mark keeps the draft pending, a file comment the review carries.
-		auto both          = command(pending, kind::edit, std::optional{ mark() });
-		both.ToFileSubject = true;
+		auto both           = command(pending, kind::edit, std::optional{ mark() });
+		both.ToFileSubject  = true;
 		const auto inReview = accepted(pending, both, "Post on file keeps it in the review");
 		expect(inReview.Draft.FileSubject && inReview.Draft.InReview == std::optional{ mark() } && inReview.Revision == pending.Revision + 1U, "a file comment pending in the same revision");
 		auto joins          = command(draft, kind::edit, std::optional{ mark() });
 		joins.ToFileSubject = true;
 		expect(accepted(draft, joins, "a draft outside the review joins it as a file comment").Draft.InReview == std::optional{ mark() }, "with the mark given");
-		auto held = accepted(inReview, command(inReview, kind::begin_publish, std::optional{ mark("submission-1") }), "the review's Submit holds it");
+		auto held            = accepted(inReview, command(inReview, kind::begin_publish, std::optional{ mark("submission-1") }), "the review's Submit holds it");
 		auto again2          = command(held, kind::edit);
 		again2.ToFileSubject = true;
 		refused(held, again2, review_draft_rejection::already_publishing, "a file comment a submission holds is not changed");

@@ -778,11 +778,11 @@ namespace {
 		autoDisable.Change = core::auto_merge_change::disable;
 		autoDisable.Method.reset();
 		// [[BPR-2457]]. A review carrying a file comment, write by write.
-		auto pendingCreate     = review;
-		pendingCreate.Comments = { core::review_submission_comment{ .Draft = core::review_draft_id{ 7U }, .DraftRevision = 2U, .Path = "src/app.cpp", .Line = 85U, .Body = "Rename this.", .FileSubject = true } };
-		pendingCreate.Step     = review_submission_step::create_pending;
-		auto pendingThread     = pendingCreate;
-		pendingThread.Step     = review_submission_step::add_file_thread;
+		auto pendingCreate              = review;
+		pendingCreate.Comments          = { core::review_submission_comment{ .Draft = core::review_draft_id{ 7U }, .DraftRevision = 2U, .Path = "src/app.cpp", .Line = 85U, .Body = "Rename this.", .FileSubject = true } };
+		pendingCreate.Step              = review_submission_step::create_pending;
+		auto pendingThread              = pendingCreate;
+		pendingThread.Step              = review_submission_step::add_file_thread;
 		pendingThread.PendingReview     = 1801U;
 		pendingThread.PendingReviewNode = "PRR_1801";
 		auto pendingSubmit              = pendingThread;

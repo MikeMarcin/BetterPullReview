@@ -676,7 +676,7 @@ namespace bpr::qt {
 		/// \brief [[BPR-2457]]. Whether Post on file adds the comment to the
 		/// review in progress (`core::decide_file_comment_destination`, the
 		/// host's to decide) rather than posting it now on its own.
-		void set_post_on_file_joins_review(bool aJoins);
+		void               set_post_on_file_joins_review(bool aJoins);
 		[[nodiscard]] auto post_on_file_joins_review() const noexcept -> bool { return PostOnFileJoinsReview; }
 		/// \brief What the agent's placement of `aDraft` came to: running, or
 		/// why nothing moved (`aOutcome`); empty forgets it.

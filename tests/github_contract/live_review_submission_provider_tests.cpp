@@ -2493,18 +2493,18 @@ namespace {
 	/// never submitted, by a recovery.
 	void test_a_file_comment_rides_a_pending_review()
 	{
-		auto line          = core::review_submission_comment{ };
-		line.Draft         = core::review_draft_id{ 7U };
-		line.DraftRevision = 3U;
-		line.Path          = "src/app.cpp";
-		line.Line          = 41U;
-		line.Body          = "question: Why here?";
-		auto file          = line;
-		file.Draft         = core::review_draft_id{ 8U };
-		file.Line          = 85U;
-		file.Body          = "nit: Rename this.";
-		file.FileSubject   = true;
-		auto carried       = request();
+		auto line                 = core::review_submission_comment{ };
+		line.Draft                = core::review_draft_id{ 7U };
+		line.DraftRevision        = 3U;
+		line.Path                 = "src/app.cpp";
+		line.Line                 = 41U;
+		line.Body                 = "question: Why here?";
+		auto file                 = line;
+		file.Draft                = core::review_draft_id{ 8U };
+		file.Line                 = 85U;
+		file.Body                 = "nit: Rename this.";
+		file.FileSubject          = true;
+		auto carried              = request();
 		carried.IdempotencyKey    = "review-with-a-file-comment";
 		carried.Proposal.Comments = { line, file };
 		const auto wireRequest    = review_submission_request{ .Target = target(), .ActingIdentity = identity(), .Disposition = carried.Proposal.Disposition, .Body = carried.Proposal.Body, .Comments = carried.Proposal.Comments };

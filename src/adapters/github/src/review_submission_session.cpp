@@ -579,8 +579,8 @@ namespace bpr::adapters::github::detail {
 		if (unmatched.size() != aRequest.Proposal.Comments.size()) {
 			return mismatch(core::review_submission_unknown_reason::comments_mismatch, 0U);
 		}
-		auto matched = std::size_t{ 0U };
-		const auto input = wire_input(aRequest);
+		auto       matched = std::size_t{ 0U };
+		const auto input   = wire_input(aRequest);
 		for (const auto& sent : aRequest.Proposal.Comments) {
 			const auto fileBody = sent.FileSubject ? review_file_comment_body(input, sent) : std::nullopt;
 			const auto found    = std::ranges::find_if(unmatched, [&sent, &head, &fileBody](const review_comment_collection_entry* aComment) {
@@ -759,15 +759,15 @@ namespace bpr::adapters::github::detail {
 		const auto& request  = aExpected.Request;
 		const auto  input    = wire_input(request);
 		const auto  unsentBy = [](const github_mutation_wire_completion& aCompletion) {
-            return std::visit([](const auto& aValue) {
-                using completion_type = std::remove_cvref_t<decltype(aValue)>;
-                if constexpr (std::same_as<completion_type, github_mutation_wire_success>) {
-                    return false;
-                } else {
-                    return aValue.Transmission == github_mutation_transmission::definitely_not_sent;
-                }
-            },
-                              aCompletion);
+			return std::visit([](const auto& aValue) {
+				using completion_type = std::remove_cvref_t<decltype(aValue)>;
+				if constexpr (std::same_as<completion_type, github_mutation_wire_success>) {
+					return false;
+				} else {
+					return aValue.Transmission == github_mutation_transmission::definitely_not_sent;
+				}
+			},
+							  aCompletion);
 		};
 		// Settles from GitHub's list after the answers so far.
 		const auto settle = [this, &request](const std::optional<core::review_submission_post_record>& aPost) {
@@ -801,8 +801,8 @@ namespace bpr::adapters::github::detail {
 			// it says why, as for the one review request.
 			const auto* declined = std::get_if<github_mutation_wire_error>(&created);
 			const auto  failure  = declined != nullptr && (declined->Failure == application::review_mutation_failure::target_moved || declined->Failure == application::review_mutation_failure::stale_head)
-				  ? declined->Failure
-				  : application::review_mutation_failure::unavailable;
+				? declined->Failure
+				: application::review_mutation_failure::unavailable;
 			static_cast<void>(Recovery->withdraw(request.IdempotencyKey, aExpected.RequestFingerprint));
 			return refused(result(request, publication::definitely_not_published, failure), read_refusal(failure, std::nullopt));
 		}
@@ -829,12 +829,12 @@ namespace bpr::adapters::github::detail {
 		step.PendingReview     = made->Review;
 		step.PendingReviewNode = made->ReviewNode;
 		const auto abandon     = [&](const bool aRefused) {
-            FileThreadRefused = aRefused;
-            if (!discard_pending(request, made->Review, made->ReviewNode, { })) {
-                note(reason::review_not_listed);
-                return result(request);
-            }
-            return settle_unpublished(aExpected, std::nullopt);
+			FileThreadRefused = aRefused;
+			if (!discard_pending(request, made->Review, made->ReviewNode, { })) {
+				note(reason::review_not_listed);
+				return result(request);
+			}
+			return settle_unpublished(aExpected, std::nullopt);
 		};
 		// 2. Each file comment, as a file thread of the pending review.
 		for (const auto& write : core::plan_pending_review(request.Proposal.Comments)) {
@@ -915,16 +915,16 @@ namespace bpr::adapters::github::detail {
 		try {
 			std::scoped_lock lock{ Mutex };
 			Why.reset();
-			PostAnswer      = core::review_submission_post_answer::not_sent;
-			PostStatusClass = 0U;
-			Pages           = 0U;
-			Candidates      = 0U;
+			PostAnswer        = core::review_submission_post_answer::not_sent;
+			PostStatusClass   = 0U;
+			Pages             = 0U;
+			Candidates        = 0U;
 			UnplaceableLine   = false;
 			OwnPullRequest    = false;
 			FileThreadRefused = false;
 			Submitting        = aAllowNew;
-			PostStatus      = 0U;
-			Settled         = false;
+			PostStatus        = 0U;
+			Settled           = false;
 			SettledPost.reset();
 			auto outcome = application::review_submission_result{ .Request = aRequest };
 			try {

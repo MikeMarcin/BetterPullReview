@@ -254,7 +254,7 @@ namespace bpr::adapters::github::detail {
 		const auto& target = aRequest.Target;
 		const auto  commit = aComment.Side == core::diff_side::left ? application::comparison_base(target) : target.Semantic.ExpectedHead;
 		const auto  link   = compile_tour_permalink({ .Hostname = std::string{ target.Hostname.value() }, .Repository = target.Repository },
-												 { .Commit = commit, .Path = aComment.Path, .Side = aComment.Side, .FirstLine = aComment.Line, .LastLine = aComment.Line });
+													{ .Commit = commit, .Path = aComment.Path, .Side = aComment.Side, .FirstLine = aComment.Line, .LastLine = aComment.Line });
 		if (!link) {
 			return std::nullopt;
 		}

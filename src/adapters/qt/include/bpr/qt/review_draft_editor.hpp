@@ -178,8 +178,8 @@ namespace bpr::qt {
 		/// on file while a review is in progress), or none to leave it.
 		std::optional<core::review_pending_mark> PendingFileSubjectMark;
 		QTimer*                                  Flush   = nullptr;
-		QAction*                             Reload  = nullptr;
-		QAction*                             Reapply = nullptr;
+		QAction*                                 Reload  = nullptr;
+		QAction*                                 Reapply = nullptr;
 	};
 	struct review_draft_editor_members
 	{

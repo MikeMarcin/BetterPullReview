@@ -55,10 +55,7 @@ namespace {
 		const auto mixed = std::vector{ comment(1U, false), comment(2U, true, 86U), comment(3U, false, 60U), comment(4U, true, 96U) };
 		expect(route_review_submission(mixed) == review_submission_route::pending_review, "a file comment sends the review as a pending review");
 		const auto plan = plan_pending_review(mixed);
-		expect(plan == std::vector<pending_review_write>{ { .Kind = pending_review_write_kind::create },
-														  { .Kind = pending_review_write_kind::add_file_thread, .Comment = 1U },
-														  { .Kind = pending_review_write_kind::add_file_thread, .Comment = 3U },
-														  { .Kind = pending_review_write_kind::submit } },
+		expect(plan == std::vector<pending_review_write>{ { .Kind = pending_review_write_kind::create }, { .Kind = pending_review_write_kind::add_file_thread, .Comment = 1U }, { .Kind = pending_review_write_kind::add_file_thread, .Comment = 3U }, { .Kind = pending_review_write_kind::submit } },
 			   "create with the lines, each file comment in order, then the one submit");
 		const auto onlyFile = std::vector{ comment(5U, true) };
 		expect(plan_pending_review(onlyFile).size() == 3U, "a review of only a file comment still creates, adds and submits");
@@ -70,9 +67,9 @@ namespace {
 		ranged.StartLine = 45U;
 		expect(review_comments_rejection("", std::vector{ ranged }, true) == review_submission_rejection::invalid_comment, "a file comment on several lines is refused");
 		expect(review_comments_rejection("", std::vector{ comment(1U, true) }, true) == review_submission_rejection::none, "one line is a file comment");
-		auto big    = comment(1U, false);
-		big.Body    = std::string(maximum_review_submission_content_bytes - big.Path.size() - review_file_comment_link_bytes / 2U, 'a');
-		auto asFile = big;
+		auto big           = comment(1U, false);
+		big.Body           = std::string(maximum_review_submission_content_bytes - big.Path.size() - review_file_comment_link_bytes / 2U, 'a');
+		auto asFile        = big;
 		asFile.FileSubject = true;
 		expect(review_comments_rejection("", std::vector{ big }, true) == review_submission_rejection::none, "the words fit as a line comment");
 		expect(review_comments_rejection("", std::vector{ asFile }, true) == review_submission_rejection::review_too_large, "and the link to the line does not fit beside them");
@@ -107,21 +104,21 @@ namespace {
 
 	void a_held_file_comment_settles_only_as_carried()
 	{
-		auto saved                = revisioned_review_draft{ };
-		saved.Draft.Id            = review_draft_id{ 2U };
-		saved.Draft.Anchor.Side   = diff_side::right;
-		saved.Draft.Anchor.Line   = 86U;
-		saved.Draft.Body          = "nit: name this.";
-		saved.Draft.State         = review_draft_state::publishing;
-		saved.Draft.FileSubject   = true;
-		auto head                 = std::array<std::uint8_t, 32>{ };
-		head[0]                   = 7U;
-		saved.Draft.InReview      = review_pending_mark{ .Path = "src/renderer.cpp", .Head = git_commit_oid{ git_hash_algorithm::sha1, head }, .Submission = "submission-1" };
-		saved.Revision            = 3U;
-		auto proposal             = review_submission_proposal{ };
+		auto saved                   = revisioned_review_draft{ };
+		saved.Draft.Id               = review_draft_id{ 2U };
+		saved.Draft.Anchor.Side      = diff_side::right;
+		saved.Draft.Anchor.Line      = 86U;
+		saved.Draft.Body             = "nit: name this.";
+		saved.Draft.State            = review_draft_state::publishing;
+		saved.Draft.FileSubject      = true;
+		auto head                    = std::array<std::uint8_t, 32>{ };
+		head[0]                      = 7U;
+		saved.Draft.InReview         = review_pending_mark{ .Path = "src/renderer.cpp", .Head = git_commit_oid{ git_hash_algorithm::sha1, head }, .Submission = "submission-1" };
+		saved.Revision               = 3U;
+		auto proposal                = review_submission_proposal{ };
 		proposal.Target.ExpectedHead = saved.Draft.InReview->Head;
-		auto carried              = comment(2U, true, 86U);
-		proposal.Comments         = { carried };
+		auto carried                 = comment(2U, true, 86U);
+		proposal.Comments            = { carried };
 		expect(settle_held_review_draft(saved, "submission-1", true, &proposal).has_value(), "the file comment carried as one completes");
 		proposal.Comments[0].FileSubject = false;
 		expect(!settle_held_review_draft(saved, "submission-1", true, &proposal).has_value(), "carried as a line comment it is not this draft");
