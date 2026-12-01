@@ -212,6 +212,11 @@ namespace bpr::qt {
 		toggleDrawers->setCheckable(true);
 		toggleDrawers->setShortcuts(shortcut_keys(shortcut_command::hide_drawers));
 		toggleDrawers->setEnabled(false);
+		// [[BPR-2455]]. Expand Chat, after Hide Drawers as in the window's menu.
+		// Like the window's item it carries no key: the key is the chat's own.
+		auto* const expandChat = ViewMenu->addAction(tr("Expand Chat"));
+		expandChat->setObjectName(QStringLiteral("desktopExpandChatAction"));
+		expandChat->setEnabled(false);
 		// [[BPR-1293]] [[BPR-1304]] [[BPR-1341]]. Threads, after Hide Drawers as in the
 		// window's menu. BPR-1293 gave the window's View this item and not this
 		// bar's, so the last close took it off the bar.
