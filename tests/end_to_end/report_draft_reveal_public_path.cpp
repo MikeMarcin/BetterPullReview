@@ -35,11 +35,12 @@
 /// front, the tray turns to Comments, and the Local comment's card is open,
 /// whole in the drawer, holding the keyboard.
 ///
-/// The report narrowed by its side chat. Ask follow-up opens the finding's
+/// The report narrowed by its side chat. Ask follow-up opened the finding's
 /// chat beside the report, and the keep row's sentence ("at renderer.cpp:12-13.
 /// Nothing is published") stood a letter to a line beside its three chips.
-/// At that width, and at each narrower window, no row is wider than the page
-/// and every row's sentence breaks only between words.
+/// The chat now opens in the Comments drawer beside the report, which keeps
+/// its width; at that width, and at each narrower window, no row is wider
+/// than the page and every row's sentence breaks only between words.
 ///
 /// The owner: "Goto draft from a review comment does not always scroll the
 /// comments drawer to that draft comment". Go to draft from every place it
@@ -65,6 +66,7 @@
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
 #include "bpr/qt/item_side_chat.hpp"
+#include "bpr/qt/report_chats_drawer.hpp"
 #include "bpr/qt/review_draft_editor.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "private_data_root.hpp"
@@ -459,7 +461,7 @@ namespace {
 			// The draft open in the file behind: beside the report the drawer
 			// still holds none of that file's comments.
 			auto* const panel = aWindow.conversation_panel();
-			const auto  none  = tray_on(aWindow, QStringLiteral("Comments")) && panel->isVisible() && panel->beside_report() && panel->beside_report_label()->isVisible() && !cards->isVisible();
+			const auto  none  = tray_on(aWindow, QStringLiteral("Comments")) && panel->isVisible() && panel->beside_report() && aWindow.report_chats()->isVisible() && !cards->isVisible();
 			std::cout << "report-draft-reveal: the report in front of the long file with its draft open: the Comments drawer " << (none ? "holds no file's comments" : "holds the comments of the file behind the report") << '\n';
 			if (!none) {
 				failures += "\n  the report in front of the draft's file: the Comments drawer holds that file's comments";
@@ -615,19 +617,24 @@ auto main(int argc, char** argv) -> int
 		// click of the pointer on the report's own link.
 		auto* const page = report->dressed_view();
 		render(window, QStringLiteral("report-draft-offered"));
-		// The report narrowed by its side chat: Ask follow-up opens the
-		// finding's chat beside the report. Its rows are judged there and in
-		// each narrower window, down to the narrowest the window takes.
+		// Ask follow-up opens the finding's chat in the Comments drawer beside
+		// the report (owner, 2026-11-30: "when a report is open maybe the
+		// drawer should just contain the side chat sessions"), and the report
+		// keeps its width. Its rows are judged there and in each narrower
+		// window, down to the narrowest the window takes.
 		{
 			auto* const chat = window.item_side_chat();
 			expect(e2e::report_rows_wrong(*report).empty(), "before its side chat opens the report's rows are whole: " + e2e::report_rows_wrong(*report));
+			const auto fullWidth = report->width();
 			click_link(*report, QStringLiteral("Ask follow-up"), "Ask follow-up");
 			wait([&] { return chat->isVisible() && window.report_shown(); }, "the finding's side chat opens beside the report");
 			settle(500);
+			expect(chat->in_drawer() && chat->parentWidget() == window.report_chats()->chat_holder() && window.conversation_panel()->beside_report(), "the chat is the Comments drawer's, beside the report");
+			expect(report->width() == fullWidth, "the report keeps its width with the chat open: " + std::to_string(report->width()) + " of " + std::to_string(fullWidth));
 			// A chip never wraps its words, so no arrangement fits a page
 			// narrower than its widest chip inside a finding's box (Draft
-			// comment, 152 px). With both drawers and the chat open the window
-			// leaves the report that little only under about 1200 px wide.
+			// comment, 152 px). With both drawers open the window leaves the
+			// report that little only in a narrow window.
 			constexpr auto oneChip = 170;
 			auto           wrong   = std::string{ };
 			auto           judged  = 0;
@@ -674,7 +681,7 @@ auto main(int argc, char** argv) -> int
 		const auto  onNotes      = [&window] { return window.tray_tabs()->tabText(window.tray_tabs()->currentIndex()).startsWith(QStringLiteral("Comments")); };
 		const auto  besideReport = [&window, &cards, &onNotes](const std::string& aWhen) {
 			auto* const panel = window.conversation_panel();
-			const auto  shown = onNotes() && panel->isVisible() && panel->beside_report() && panel->beside_report_label()->isVisible() && !cards->isVisible();
+			const auto  shown = onNotes() && panel->isVisible() && panel->beside_report() && window.report_chats()->isVisible() && !cards->isVisible();
 			std::cout << "report-draft-reveal: " << aWhen << ", the report in front: the Comments drawer " << (shown ? "holds no file's comments" : cards->isVisible() ? "holds the comments of the file behind the report"
 																																									   : "is not shown")
 					  << '\n';

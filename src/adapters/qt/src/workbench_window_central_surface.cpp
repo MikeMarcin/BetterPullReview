@@ -24,6 +24,7 @@
 #include "bpr/qt/progress_mark.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/quiet_tool_button.hpp"
+#include "bpr/qt/report_chats_drawer.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
 #include "bpr/qt/settings_window.hpp"
 #include "bpr/qt/side_chat_panel.hpp"
@@ -567,7 +568,8 @@ namespace bpr::qt {
 		documentColumn->addWidget(ComparisonSurface, 1);
 		documentColumn->addWidget(ReportView, 1);
 		besideChat->addLayout(documentColumn, 1);
-		ItemSideChat = new qt::item_side_chat{ ComparisonPage };
+		ItemSideChat   = new qt::item_side_chat{ ComparisonPage };
+		ItemChatColumn = besideChat;
 		besideChat->addWidget(ItemSideChat, 0);
 		// RFC-BPR-0130 stage 3. The item's replies colour their code as the
 		// other chats' do, through the window's one highlighter.
@@ -582,9 +584,15 @@ namespace bpr::qt {
 			if (aOpen) {
 				adopt_side_chat_tab();
 			} else {
+				// Closed where it showed: what it said was read.
+				if (ItemSideChat->tab_shown()) {
+					note_item_chat_seen();
+				}
 				SideChatTab.reset();
 				SideChatAdopts = false;
 			}
+			// Beside a report its Close comes back to the report's chats.
+			refresh_report_chats();
 		});
 		comparisonColumn->addLayout(besideChat, 1);
 		update_idle_direction();
@@ -719,6 +727,16 @@ namespace bpr::qt {
 		// a file list is a list.
 		ConversationPanel = new github_conversation_panel{ Drawers[1].Panel };
 		ConversationPanel->set_current_endpoint_placement(false, false);
+		// The owner, 2026-11-30: "Actually I'm thinking now that when a report
+		// is open maybe the drawer should just contain the side chat
+		// sessions." Beside a report the drawer holds the report's chats.
+		ReportChats = new report_chats_drawer{ ConversationPanel };
+		ConversationPanel->set_beside_report_content(*ReportChats);
+		ReportChats->set_intents({ .Open = [this](const std::string& aKey) {
+			if (ReportChatDispatch) {
+				ReportChatDispatch(aKey);
+			}
+		} });
 		// [[BPR-0648]]. The cards read one geometry from the comparison: where
 		// a line is. The window relays it, and relays every applied scroll
 		// frame, so the cards sit at their lines and follow the shared scroll
@@ -1974,9 +1992,12 @@ namespace bpr::qt {
 			TrayPages->setCurrentIndex(aIndex);
 			// [[BPR-1684]]. A compact row names the open tab.
 			fit_tray_tabs();
-			CommentsTools->setVisible(aIndex == tray_comments_tab);
+			// Beside a report the Comments tab holds the report's chats: the
+			// file comments' tools have nothing there to act on.
+			CommentsTools->setVisible(aIndex == tray_comments_tab && !ConversationPanel->beside_report());
 			TourTools->setVisible(aIndex == tray_tour_tab);
 			apply_thread_marks();
+			refresh_report_chats();
 			// [[BPR-1925]]. The chat goes with the Tour tab; the drawer holds
 			// both while it shows and narrows again on the other tabs.
 			apply_drawer_widths();

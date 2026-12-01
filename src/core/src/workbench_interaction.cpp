@@ -966,6 +966,6 @@ namespace bpr::core {
 
 	auto decide_comments_drawer_content(const workbench_modality aModality, const bool aReportInFront) noexcept -> comments_drawer_content
 	{
-		return aModality == workbench_modality::review && aReportInFront ? comments_drawer_content::none_beside_report : comments_drawer_content::notes;
+		return aModality == workbench_modality::review && aReportInFront ? comments_drawer_content::report_chats : comments_drawer_content::notes;
 	}
 } // namespace bpr::core

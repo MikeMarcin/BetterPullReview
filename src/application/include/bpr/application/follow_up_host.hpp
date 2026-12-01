@@ -6,6 +6,7 @@
 #include "bpr/core/agent_context_supplement.hpp"
 #include "bpr/core/agent_follow_up.hpp"
 #include "bpr/core/agent_run_policy.hpp"
+#include "bpr/core/report_chats.hpp"
 
 #include <cstdint>
 #include <expected>
@@ -68,6 +69,9 @@ namespace bpr::application {
 	struct follow_up_projection
 	{
 		std::optional<core::follow_up_state> Open;
+		/// Every follow-up held, open or not, in brief and by key: what the
+		/// drawer beside a report lists (`core::plan_report_chats`).
+		std::vector<core::item_chat_summary> Chats;
 		/// Why the last run failed, in the person's words; empty otherwise.
 		std::string   RunFailure;
 		std::uint64_t Revision = 0U;

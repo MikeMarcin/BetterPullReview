@@ -191,6 +191,15 @@ themes, rendering mechanics, and event translation.
   its turn is reached by Tab where it stands. A turn's
   ending line is `core::chat_ending_words` in every chat: who, how long,
   what it cost.
+- With a report in front in Review the Comments drawer holds the report's
+  side chats, never a file's comments (owner, 2026-11-30: "when a report is
+  open maybe the drawer should just contain the side chat sessions"):
+  `report_chats_drawer`, its page and rows from
+  `core::decide_report_chats_page` and `core::plan_report_chats`. The one
+  `item_side_chat` stands in that drawer (`set_in_drawer`, no seam to drag)
+  while it belongs to a report's tab, and is the column beside the code
+  otherwise; the window opens it through `open_item_side_chat`, which
+  decides where, and never by placing it itself.
 - The Agent tab holds no other widget's control and reads none
   (RFC-BPR-0130 AC07). The window hands it values (`agent_tab_run`, the
   session's `side_chat_projection`, the findings delivered) whenever the

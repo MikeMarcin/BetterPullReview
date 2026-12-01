@@ -1818,7 +1818,7 @@ namespace {
 	/// everywhere else it holds what its modality shows.
 	auto test_the_comments_drawer_beside_a_report() -> void
 	{
-		expect(decide_comments_drawer_content(workbench_modality::review, true) == comments_drawer_content::none_beside_report, "Review with a report in front: no file's comments");
+		expect(decide_comments_drawer_content(workbench_modality::review, true) == comments_drawer_content::report_chats, "Review with a report in front: the report's chats, no file's comments");
 		expect(decide_comments_drawer_content(workbench_modality::review, false) == comments_drawer_content::notes, "Review with a file in front: the file's comments");
 		for (const auto modality : { workbench_modality::overview, workbench_modality::discuss, workbench_modality::threads }) {
 			expect(decide_comments_drawer_content(modality, true) == comments_drawer_content::notes, "another modality keeps its comments whatever tab is active");
