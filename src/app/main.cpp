@@ -8,6 +8,7 @@
 #include "bpr/qt/agent_setup_settings.hpp"
 #include "bpr/qt/appearance_profile.hpp"
 #include "bpr/qt/application_menu_wording.hpp"
+#include "bpr/qt/author_worktree_dialog.hpp"
 #include "bpr/qt/bundled_code_font.hpp"
 #include "bpr/qt/conversation_finder.hpp"
 #include "bpr/qt/device_authorization_panel.hpp"
@@ -20,6 +21,8 @@
 #include "bpr/qt/line_details_pane.hpp"
 #include "bpr/qt/local_changes_panel.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
+#include "bpr/qt/local_draft_publication_area.hpp"
+#include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/nested_scroll_latch.hpp"
 #include "bpr/qt/profile_data_reset_views.hpp"
 #include "bpr/qt/profiles_settings_panel.hpp"
@@ -284,6 +287,8 @@ namespace {
 		bpr::app::command_line_option{ .Name = "attended-open-file", .TakesValue = true },
 		bpr::app::command_line_option{ .Name = "attended-open-pull-request" },
 		bpr::app::command_line_option{ .Name = "attended-update-conflict" },
+		bpr::app::command_line_option{ .Name = "attended-author-worktree" },
+		bpr::app::command_line_option{ .Name = "author-worktree-clone", .TakesValue = true },
 		bpr::app::command_line_option{ .Name = "attended-open-on-github" },
 		bpr::app::command_line_option{ .Name = "attended-open-settings" },
 		bpr::app::command_line_option{ .Name = "attended-preflight-look", .TakesValue = true },
@@ -5735,6 +5740,126 @@ namespace {
 			&& action->palette().color(QPalette::Active, QPalette::ButtonText) == bpr::qt::agent_accent(page->palette());
 	}
 
+	/// [[BPR-2460]]. With `--author-worktree-clone`, the clone a course made
+	/// for the fixture's pull request: the look's stage then sets a worktree
+	/// up from it through the window's own row and dialog.
+	std::string AttendedAuthorWorktreeClone;
+
+	/// \brief [[BPR-2460]]. One tick of the author-worktree look: the
+	/// viewer's own pull request, read from the fixture's host, with no
+	/// worktree on this computer.
+	///
+	/// \details Ready (`ATTENDED_AUTHOR_WORKTREE_SHOWN`, then the launcher's
+	/// `ATTENDED_PULL_REQUEST_OPENED`) once Author's Workflow tab has the
+	/// worktree row with its offer; a tab that still says the pull request is
+	/// not on GitHub, or offers to create it, fails the look. A
+	/// course that names a clone goes on through the window's own gestures:
+	/// Set Up a Worktree…, the clone in the dialog, Set Up Worktree, and the
+	/// window showing the worktree's draft (`ATTENDED_AUTHOR_WORKTREE_SET_UP`).
+	/// \returns Whether the look has ended.
+	template <typename TFinish>
+	auto step_attended_author_worktree(bpr::qt::workbench_window& aWindow, int& aStage, const TFinish& aFinish) -> bool
+	{
+		const auto  text     = [](const std::string& aText) { return QString::fromStdString(aText); };
+		const auto& worktree = aWindow.author_worktree();
+		auto* const workflow = aWindow.local_draft()->workflow();
+		switch (aStage) {
+		case 0: {
+			if (aWindow.showing_home() || !aWindow.author_case().has_value() || !worktree.PullRequest || !worktree.Offer.ChooseExisting) {
+				return false;
+			}
+			if (aWindow.current_modality() != bpr::qt::review_modality::author) {
+				aWindow.choose_modality(bpr::qt::review_modality::author);
+				return false;
+			}
+			if (workflow->findChild<QPushButton*>(QStringLiteral("authorChooseWorktree")) == nullptr) {
+				return false;
+			}
+			const auto  words       = workflow->text();
+			const auto& pullRequest = *worktree.PullRequest;
+			if (words.contains(QStringLiteral("Not on GitHub")) || words.contains(QStringLiteral("Create draft pull request")) || aWindow.local_draft()->publication()->isVisible()
+				|| !words.contains(QStringLiteral("pull request is on GitHub"))) {
+				aFinish(QStringLiteral("ATTENDED_AUTHOR_WORKTREE_FAILED:not-on-github"));
+				return true;
+			}
+			const auto shown = QStringLiteral("ATTENDED_AUTHOR_WORKTREE_SHOWN:%1/%2/%3#%4:branch=%5:set-up=%6:headline=%7")
+								   .arg(text(pullRequest.Repository.Host), text(pullRequest.Repository.Owner), text(pullRequest.Repository.Name))
+								   .arg(pullRequest.Number)
+								   .arg(text(pullRequest.HeadRef))
+								   .arg(worktree.Offer.SetUp ? 1 : 0)
+								   .arg(workflow->headline()->text());
+			QTextStream{ stdout } << shown << '\n';
+			if (AttendedAuthorWorktreeClone.empty()) {
+				// The launcher's own ready line for a look that opens a pull request.
+				aFinish(QStringLiteral("ATTENDED_PULL_REQUEST_OPENED:author-worktree"));
+				return true;
+			}
+			auto* const setUp = workflow->findChild<QPushButton*>(QStringLiteral("authorSetUpWorktree"));
+			if (setUp == nullptr) {
+				aFinish(QStringLiteral("ATTENDED_AUTHOR_WORKTREE_FAILED:set-up-not-offered"));
+				return true;
+			}
+			aWindow.set_author_folder_chooser([](const QString&, const QString&) { return QString::fromStdString(AttendedAuthorWorktreeClone); });
+			setUp->click();
+			aStage = 1;
+			return false;
+		}
+		case 1: {
+			auto* const dialog = aWindow.author_worktree_setup();
+			if (dialog == nullptr) {
+				return false;
+			}
+			if (auto* const choose = dialog->findChild<QPushButton*>(QStringLiteral("authorWorktreeCloneChoose")); choose != nullptr) {
+				choose->click();
+				aStage = 2;
+			}
+			return false;
+		}
+		case 2: {
+			auto* const dialog = aWindow.author_worktree_setup();
+			if (dialog == nullptr) {
+				aFinish(QStringLiteral("ATTENDED_AUTHOR_WORKTREE_FAILED:dialog-closed"));
+				return true;
+			}
+			if (dialog->set_up_button()->isEnabled()) {
+				QTextStream{ stdout } << "ATTENDED_AUTHOR_WORKTREE_PLAN:" << dialog->commands()->toPlainText().replace(QLatin1Char{ '\n' }, QLatin1Char{ ' ' }) << '\n';
+				dialog->set_up_button()->click();
+				aStage = 3;
+			} else if (worktree.Planning && !worktree.Planning->Plan) {
+				aFinish(QStringLiteral("ATTENDED_AUTHOR_WORKTREE_FAILED:no-plan:%1").arg(dialog->clone_state()->text()));
+				return true;
+			}
+			return false;
+		}
+		default: {
+			if (worktree.Activity != bpr::core::worktree_activity::idle) {
+				return false;
+			}
+			if (worktree.Outcome && worktree.Outcome->Refusal != bpr::core::worktree_refusal::none) {
+				aFinish(QStringLiteral("ATTENDED_AUTHOR_WORKTREE_FAILED:%1:%2")
+							.arg(QString::fromUtf8(bpr::core::stable_name(worktree.Outcome->Refusal).data()), text(worktree.Outcome->Message).replace(QLatin1Char{ '\n' }, QLatin1Char{ ' ' })));
+				return true;
+			}
+			const auto& draft = aWindow.local_draft()->projection().Draft;
+			if (aStage == 3 && worktree.Outcome) {
+				// Once: what the set-up came to, before the window follows it.
+				QTextStream{ stdout } << "ATTENDED_AUTHOR_WORKTREE_OUTCOME:created=" << (worktree.Outcome->Created ? 1 : 0) << ":accepted=" << (worktree.Outcome->accepted() ? 1 : 0)
+									  << ":relation=" << QString::fromUtf8(bpr::core::stable_name(worktree.Outcome->Relation).data()) << '\n';
+				aStage = 4;
+			}
+			if (!aWindow.showing_local_draft() || !draft || !draft->Association || aWindow.author_worktree_setup() != nullptr) {
+				return false;
+			}
+			aFinish(QStringLiteral("ATTENDED_AUTHOR_WORKTREE_SET_UP:location=%1:branch=%2:pull-request=%3/%4/%5#%6:mode=%7:publish-steps=%8")
+						.arg(text(draft->Worktree.Location), text(draft->Branch), text(draft->Association->Host), text(draft->Association->Owner), text(draft->Association->Name))
+						.arg(draft->Association->Number)
+						.arg(aWindow.current_modality() == bpr::qt::review_modality::author ? QStringLiteral("author") : QStringLiteral("other"))
+						.arg(workflow->text().contains(QStringLiteral("Not on GitHub")) ? QStringLiteral("not-on-github") : QStringLiteral("on-github")));
+			return true;
+		}
+		}
+	}
+
 	void schedule_attended_reveal(
 		bpr::app::github_application& aApplication,
 		std::string                   aPath,
@@ -5752,6 +5877,8 @@ namespace {
 		{
 			step                        Step = step::connect;
 			automated_clock::time_point Started;
+			/// [[BPR-2460]]. How far the author-worktree look's course has gone.
+			int Worktree = 0;
 		};
 		auto        state = std::make_shared<reveal_state>(reveal_state{ .Started = automated_clock::now() });
 		auto* const timer = new QTimer{ &aApplication.window() };
@@ -5797,6 +5924,12 @@ namespace {
 						}
 						QTextStream{ stdout } << "ATTENDED_HEAD:" << QString::fromStdString(bpr::app::detail::github_application_fixture_access::accepted_head(aApplication)) << '\n';
 						finish(QStringLiteral("ATTENDED_PULL_REQUEST_OPENED:status-conflict:agent-accent:qt=%1").arg(QString::fromLatin1(qVersion())));
+						return;
+					}
+					if (look == "author-worktree") {
+						if (step_attended_author_worktree(window, state->Worktree, finish)) {
+							return;
+						}
 						return;
 					}
 					if (!window.showing_home() && (!aOpenOnGithub || window.open_on_github_action()->isEnabled())) {
@@ -12412,7 +12545,10 @@ auto main(int argc, char** argv) -> int
 		// a draft and the fixture changes its draft state; with the
 		// threaded-reply course too, the course goes on to Ready for review.
 		fixtureOptions.ChangesDraftState = launch.has("--draft-state-probe");
-		fixtureOptions.ResolvesThreads   = launch.has("--threaded-reply-probe") || fixtureOptions.ServesReactions;
+		// [[BPR-2460]]. The author-worktree look is of the viewer's own draft:
+		// a fixture whose viewer already is the author is read as a draft.
+		fixtureOptions.ServesDraft     = launch.has("--attended-author-worktree");
+		fixtureOptions.ResolvesThreads = launch.has("--threaded-reply-probe") || fixtureOptions.ServesReactions;
 		// [[BPR-0932]]. Attended Home/Recent navigation reopens the same
 		// recording through either public preview or the fixture account.
 		fixtureOptions.RepeatReadSessions = fixtureOptions.ResolvesThreads
@@ -13288,8 +13424,15 @@ auto main(int argc, char** argv) -> int
 		const auto attendedOpenFile = launch.value("--attended-open-file");
 		// [[BPR-1287]]. The same, stopping at the pull request's own opening
 		// page, so a person can go to Review with no file chosen.
-		const auto attendedOpenPullRequest       = launch.has("--attended-open-pull-request");
-		const auto attendedUpdateConflict        = launch.has("--attended-update-conflict");
+		const auto attendedOpenPullRequest = launch.has("--attended-open-pull-request");
+		const auto attendedUpdateConflict  = launch.has("--attended-update-conflict");
+		// [[BPR-2460]]. The viewer's own pull request with no worktree on
+		// this computer: the look is ready once Author's Workflow tab shows
+		// its worktree row with its offer.
+		const auto attendedAuthorWorktree = launch.has("--attended-author-worktree");
+		if (const auto clone = launch.value("--author-worktree-clone"); clone.has_value()) {
+			AttendedAuthorWorktreeClone = std::string{ *clone };
+		}
 		const auto attendedUpdateRenderRoot      = attendedUpdateConflict ? qEnvironmentVariable("BPR_ATTENDED_UPDATE_RENDER_ROOT") : QString{ };
 		fixtureOptions.InlineDrawerMergeConflict = attendedUpdateConflict;
 		if (!attendedUpdateRenderRoot.isEmpty()) {
@@ -13542,6 +13685,8 @@ auto main(int argc, char** argv) -> int
 		if ((attendedOpenFile.has_value() && (!attendedLaunch || attendedOpenFile->empty()))
 			|| (attendedOpenPullRequest && (!attendedLaunch || attendedOpenFile.has_value()))
 			|| (attendedOpenOnGithub && !attendedOpenPullRequest)
+			|| (attendedAuthorWorktree && (!attendedOpenPullRequest || attendedOpenOnGithub || attendedUpdateConflict))
+			|| (!AttendedAuthorWorktreeClone.empty() && !attendedAuthorWorktree)
 			|| (attendedUpdateConflict && (!attendedOpenPullRequest || attendedOpenOnGithub || fixtureName != "inline-drawer-v1"))
 			|| (attendedOpenSettings && (!attendedLaunch || attendedOpenFile.has_value() || attendedOpenPullRequest))
 			|| (attendedPreflightLook.has_value()
@@ -14014,6 +14159,9 @@ auto main(int argc, char** argv) -> int
 					auto look = std::optional<std::string>{ };
 					if (attendedUpdateConflict) {
 						look = "update-conflict";
+					}
+					if (attendedAuthorWorktree) {
+						look = std::string{ "author-worktree" };
 					}
 					if (attendedWorkshopAgent.has_value()) {
 						look = std::string{ "workshop" };

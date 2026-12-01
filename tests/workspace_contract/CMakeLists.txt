@@ -115,4 +115,17 @@ if(TARGET Git::Git)
     bpr_enable_warnings(test_local_changes)
     bpr_add_network_isolated_test(NAME local_changes COMMAND test_local_changes ${bpr_workspace_git_arguments})
     set_tests_properties(local_changes PROPERTIES TIMEOUT 300 PASS_REGULAR_EXPRESSION "local-changes:(pass|skipped)")
+    # [[BPR-2460]]. Author's worktree for a pull request read from a GHES host:
+    # the plan, the core's fetch and `worktree add` through the author-Git
+    # runner on scratch repositories, and the new worktree recorded as the
+    # pull request's.
+    bpr_add_executable(test_author_worktree author_worktree_tests.cpp)
+    target_link_libraries(test_author_worktree PRIVATE BetterPullReview::AdapterWorkspace BetterPullReview::AdapterSQLite BetterPullReview::AdapterGit BetterPullReview::Application)
+    bpr_enable_hardening(test_author_worktree)
+    if(WIN32)
+        target_link_libraries(test_author_worktree PRIVATE advapi32 BetterPullReview::Platform)
+    endif()
+    bpr_enable_warnings(test_author_worktree)
+    bpr_add_network_isolated_test(NAME author_worktree COMMAND test_author_worktree ${bpr_workspace_git_arguments})
+    set_tests_properties(author_worktree PROPERTIES TIMEOUT 300 PASS_REGULAR_EXPRESSION "author-worktree:(pass|skipped)")
 endif()

@@ -9,6 +9,7 @@
 #include "bpr/application/syntax_classification_application_host.hpp"
 #include "bpr/core/diff_line_matcher.hpp"
 #include "bpr/core/git_objects.hpp"
+#include "bpr/core/hex.hpp"
 #include "bpr/qt/agent_report_view.hpp"
 #include "bpr/qt/agent_run_status.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
@@ -63,7 +64,9 @@ namespace bpr::app {
 			}
 			return std::move(*made);
 		};
-		Host = std::make_unique<application::local_draft_workbench>(
+		// [[BPR-2460]]. The worktree host makes its own reader the same way.
+		auto worktreeReader = application::author_worktree_reader_factory{ git };
+		Host                = std::make_unique<application::local_draft_workbench>(
 			[root = aProfileRoot] { return adapters::sqlite::open_local_draft_store(root); }, *Source, std::move(git), aEffects, aDecisions, *this, random_seed(),
 			[] { return static_cast<std::int64_t>(QDateTime::currentSecsSinceEpoch()); }, core::make_xdiff_line_matcher());
 		// The window shows the draft in its own review surface; these are its additions.
@@ -214,6 +217,40 @@ namespace bpr::app {
 			.Save              = [this](const std::string& aPath, std::vector<std::uint8_t> aRead, std::vector<std::uint8_t> aEdited) { Changes->save(aPath, std::move(aRead), std::move(aEdited)); },
 			.CreatePullRequest = [this] { open_publication(); },
 		});
+		// [[BPR-2460]]. Author's worktree for a pull request read from GitHub.
+		// Choose Worktree… stood in the Workflow tab wired to nothing: the
+		// window's chooser was never set by any composition. Its gestures go
+		// to this host, which answers every one with a projection.
+		auto services   = application::author_worktree_services{ };
+		services.Store  = [root = aProfileRoot] { return adapters::sqlite::open_local_draft_store(root); };
+		services.Source = Source.get();
+		services.Reader = std::move(worktreeReader);
+#if defined(Q_OS_UNIX)
+		// The author-Git runner is qualified on macOS and Linux.
+		services.AuthorGit = aGitExecutable.empty() ? nullptr : AuthorGit.get();
+#endif
+		services.NewId = [] {
+			auto bytes = std::array<std::uint8_t, 16>{ };
+			for (auto& byte : bytes) {
+				byte = static_cast<std::uint8_t>(QRandomGenerator::global()->bounded(256U));
+			}
+			return core::local_draft_id{ core::lower_hex(bytes) };
+		};
+		services.Now = [] { return static_cast<std::int64_t>(QDateTime::currentSecsSinceEpoch()); };
+		Worktrees    = std::make_unique<application::author_worktree_host>(std::move(services), aEffects, *AuthorGitLane, aDecisions, *this);
+		Window.set_author_worktree_dispatch({
+			.ChooseExisting = [this](const std::string& aLocation) { Worktrees->choose_existing(aLocation); },
+			.Plan           = [this](const std::string& aClone, const std::string& aParent) { Worktrees->plan(aClone, aParent); },
+			.SetUp          = [this] { Worktrees->set_up(); },
+			.Stop           = [this] { Worktrees->stop(); },
+			.Dismiss        = [this] { Worktrees->dismiss_plan(); },
+			.Open =
+				[this](const core::local_draft_id& aDraft) {
+					BringForward = true;
+					Host->resume(aDraft);
+				},
+		});
+		Window.present_author_worktree(Worktrees->projection());
 		Window.set_local_draft_entry_dispatch(
 			[this] {
 				const auto chosen = Chooser ? Chooser() : QFileDialog::getExistingDirectory(&Window, QStringLiteral("Prepare Pull Request"));
@@ -877,7 +914,66 @@ namespace bpr::app {
 	{
 		if (!Closing) {
 			Window.present_local_drafts(aHome);
+			HomeSeen = aHome;
+			follow_worktree_association();
 		}
+	}
+
+	void local_draft_desktop::publish(const application::author_worktree_projection& aProjection)
+	{
+		if (!Closing) {
+			Window.present_author_worktree(aProjection);
+		}
+	}
+
+	void local_draft_desktop::adopted(const core::local_draft_id& aDraft)
+	{
+		if (Closing) {
+			return;
+		}
+		// The worktree's draft, associated with the pull request: the window
+		// shows it, in Author, as it shows any draft that became one.
+		BringForward = true;
+		Host->resume(aDraft);
+		Host->refresh_home();
+	}
+
+	void local_draft_desktop::set_pull_request_checkout(std::optional<core::pull_request_checkout> aPullRequest)
+	{
+		if (Closing || !Worktrees) {
+			return;
+		}
+		Worktrees->set_pull_request(std::move(aPullRequest));
+		follow_worktree_association();
+	}
+
+	void local_draft_desktop::follow_worktree_association()
+	{
+		if (!Worktrees) {
+			return;
+		}
+		// A draft already associated with the shown pull request, on its own
+		// host: the row opens it instead of offering to set one up again.
+		auto        associated  = std::optional<core::local_draft_id>{ };
+		const auto& pullRequest = Worktrees->projection().PullRequest;
+		if (pullRequest) {
+			for (const auto& mark : HomeSeen.Marks) {
+				auto repository  = core::remote_location{ };
+				repository.Host  = mark.Host;
+				repository.Owner = mark.Owner;
+				repository.Name  = mark.Name;
+				if (mark.Number == pullRequest->Number && core::same_hosted_repository(repository, pullRequest->Repository)) {
+					associated = mark.Id;
+					break;
+				}
+			}
+		}
+		Worktrees->set_associated(std::move(associated));
+	}
+
+	auto local_draft_desktop::worktrees() noexcept -> application::author_worktree_host&
+	{
+		return *Worktrees;
 	}
 
 	void local_draft_desktop::open_location(const std::string& aLocation, std::optional<std::string> aContext)
@@ -1063,6 +1159,10 @@ namespace bpr::app {
 			View->workflow()->set_dispatch({ });
 			View->local_changes()->set_dispatch({ });
 			Window.set_local_draft_entry_dispatch({ }, { });
+			Window.set_author_worktree_dispatch({ });
+		}
+		if (Worktrees) {
+			Worktrees->shutdown();
 		}
 		if (SyntaxHost) {
 			SyntaxHost->shutdown();
@@ -1080,6 +1180,6 @@ namespace bpr::app {
 
 	auto local_draft_desktop::is_quiescent() const noexcept -> bool
 	{
-		return (!Host || Host->is_quiescent()) && (!Changes || Changes->is_quiescent()) && (!Find || Find->is_quiescent());
+		return (!Host || Host->is_quiescent()) && (!Changes || Changes->is_quiescent()) && (!Find || Find->is_quiescent()) && (!Worktrees || Worktrees->is_quiescent());
 	}
 }

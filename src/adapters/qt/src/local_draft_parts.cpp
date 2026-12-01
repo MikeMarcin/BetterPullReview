@@ -847,6 +847,11 @@ namespace bpr::qt {
 		AuthorMode = aAuthorMode;
 		WorkflowArea->present_tour(aAuthorMode.Tour);
 		WorkflowArea->present_checklist(aAuthorMode.Checklist, aAuthorMode.Case);
+		// [[BPR-2460]]. The publish steps (Not on GitHub, Create draft pull
+		// request, Check GitHub) are a local draft's. A pull request read
+		// from GitHub with no worktree has no draft: it is on GitHub, and
+		// the checklist's own row says so.
+		PublicationArea->setVisible(aAuthorMode.Checklist.Drafted);
 		present_handoff();
 	}
 

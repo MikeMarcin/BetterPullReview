@@ -2846,8 +2846,13 @@ function(bpr_verify_full_application_digest source_variable)
 	# issue_auto_merge grant, ReviewMutationHost->change_auto_merge). The
 	# production compose_review_mutation branch is unchanged; the provider
 	# reaches change_auto_merge through the same erased, diagnosed port.
+	# [[BPR-2460]] reseal: present_draft_state_offer also hands the draft
+	# desktop the viewer's own pull request as read (the read's host, the
+	# repository, number, branches and head), for Author's worktree row.
+	# Read-only: no provider, grant, admission, mutation branch, publication
+	# or source-inventory change.
 	set(bpr_expected_full_application_digest
-        "7ee88b4e721125cb8e5b20ca90423e008f217dc33b08a6db0f2a3daf38c52657"
+        "eebafb647f7fcb07d7bb14cb03c4c808395e62ac3dcdd0634866c3756a5706e7"
 	)
     if(NOT bpr_full_application_digest STREQUAL
         bpr_expected_full_application_digest
@@ -4254,8 +4259,17 @@ function(bpr_verify_app_source_tree app_source_root)
 	# [[BPR-1862]] release qualification: window_agent_chat.cpp checks
 	# private draft editability after Comment opens the selected line.
 	# Anchor, scope, revision and conflict checks still guard the edit.
+	# [[BPR-2460]] reseal: local_draft_desktop.{cpp,hpp} compose the
+	# author-worktree host (a folder chosen or a worktree set up for the
+	# viewer's own pull request, through the author's own Git on their
+	# press); github_application.cpp hands it the pull request as read;
+	# github_public_path_fixture.cpp, github_application_fixture_access.hpp
+	# and main.cpp gain the tests-on draft reading and the
+	# --attended-author-worktree look. No grant, provider, transport,
+	# mutation or publication path changes; the mutation-branch digests are
+	# unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "2b7bc565daeee7abbc3b855f9105c1c7edda7fc5d29d16aef41335eb35ad592b"
+        "eb218c00afd4bda609a8dbc2f2b94fa52e94e893a91c0b1393e17ecbdee69de7"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

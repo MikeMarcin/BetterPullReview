@@ -151,6 +151,12 @@ namespace bpr::core {
 		worktree,
 	};
 
+	/// \brief [[BPR-2460]]. The row that stands for the pull request's worktree
+	/// while the window has none.
+	inline constexpr std::string_view worktree_checklist_row_id = "worktree";
+	/// \brief The row that says the pull request is on GitHub.
+	inline constexpr std::string_view pull_request_checklist_row_id = "pull-request";
+
 	/// \brief One row of the author's checklist.
 	struct checklist_row
 	{
@@ -175,6 +181,13 @@ namespace bpr::core {
 		std::size_t RequiredUnmet = 0U;
 		/// Nothing left before the handoff.
 		bool Ready = false;
+		/// [[BPR-2460]]. A local draft backs the checklist: only then are its
+		/// workflow and its publish steps (Create draft pull request) shown.
+		/// A pull request read from GitHub with no worktree has neither.
+		bool Drafted = false;
+		/// The pull request's number once it is on GitHub, for the headline;
+		/// zero for a local draft that has none yet.
+		std::uint64_t PullRequest = 0U;
 
 		auto operator<=>(const author_checklist&) const = default;
 	};
@@ -187,11 +200,22 @@ namespace bpr::core {
 		const local_draft* Draft = nullptr;
 		/// The hosted branch as BetterPullReview last read it.
 		hosted_branch_state Branch = hosted_branch_state::unobserved;
+		/// [[BPR-2460]]. The number of the pull request read from GitHub, when
+		/// the window shows one; a draft's own link is used when it has one.
+		std::uint64_t PullRequest = 0U;
+		/// Without a draft: a worktree is already set up for this pull request.
+		bool WorktreeSetUp = false;
 	};
 
 	/// \brief The author's checklist, in order: the workflow's preparation,
 	/// then publishing (a local draft) or the pull request's state, then
 	/// follow-up.
+	///
+	/// \details [[BPR-2460]]. A pull request read from GitHub with no draft
+	/// (no worktree here yet) has two rows: its worktree, which waits, and
+	/// the pull request, which is on GitHub because it was read from there,
+	/// on github.com or a GHES host alike. It is never offered Create draft
+	/// pull request.
 	[[nodiscard]] auto decide_author_checklist(const checklist_facts& aFacts) -> author_checklist;
 } // namespace bpr::core
 

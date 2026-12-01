@@ -4,6 +4,7 @@
 #include "bpr/app/worker_executor.hpp"
 #include "bpr/application/appearance_runtime_ports.hpp"
 #include "bpr/application/author_git_port.hpp"
+#include "bpr/application/author_worktree.hpp"
 #include "bpr/application/local_changes_host.hpp"
 #include "bpr/application/local_draft_workbench.hpp"
 #include "bpr/application/port.hpp"
@@ -66,7 +67,7 @@ namespace bpr::app {
 	/// (`local-draft-git-v1`), and the host over the profile's
 	/// `local-drafts.sqlite3`. Nothing here needs an account, a remote, an
 	/// agent or the network, and nothing writes the chosen worktree.
-	class local_draft_desktop final : public application::local_draft_workbench_port, public application::local_changes_port
+	class local_draft_desktop final : public application::local_draft_workbench_port, public application::local_changes_port, public application::author_worktree_port
 	{
 	public:
 		local_draft_desktop(qt::workbench_window& aWindow, const std::filesystem::path& aProfileRoot, std::filesystem::path aGitExecutable,
@@ -84,6 +85,18 @@ namespace bpr::app {
 		void publish(const application::local_changes_projection& aProjection) override;
 		/// \brief RFC-BPR-0120, RFC-BPR-0103. A running check's activity.
 		void publish_check_activity(const std::optional<core::agent_turn_activity>& aActivity) override;
+		/// \brief [[BPR-2460]]. Author's worktree for the pull request shown.
+		void publish(const application::author_worktree_projection& aProjection) override;
+		/// \brief [[BPR-2460]]. A folder was accepted as the pull request's
+		/// worktree: the window shows its draft.
+		void adopted(const core::local_draft_id& aDraft) override;
+		/// \brief [[BPR-2460]]. The pull request the window shows when it is
+		/// the viewer's own, as its read says it (host, repository, number,
+		/// branches and head); none otherwise. Author's worktree row is
+		/// offered from it.
+		void set_pull_request_checkout(std::optional<core::pull_request_checkout> aPullRequest);
+		/// \brief [[BPR-2460]]. The worktree host, for a course.
+		[[nodiscard]] auto worktrees() noexcept -> application::author_worktree_host&;
 
 		/// \brief Opens a worktree as Prepare pull request does, with a
 		/// harness's context when one handed it over.
@@ -274,7 +287,12 @@ namespace bpr::app {
 		std::unique_ptr<worker_executor>                 CommitAgentLane;
 		void                                             follow_author_state(const application::local_draft_workbench_projection& aProjection);
 		folder_chooser                                   Chooser;
-		agent_chooser                                    AgentChooser;
+		/// [[BPR-2460]]. Author's worktree for a pull request read from GitHub:
+		/// reads on the workbench's effect lane, the author's Git on its own.
+		std::unique_ptr<application::author_worktree_host> Worktrees;
+		application::local_draft_home_projection           HomeSeen;
+		void                                               follow_worktree_association();
+		agent_chooser                                      AgentChooser;
 		/// The page comes forward only when the author asked for it.
 		/// A local text classified by the window's own definitions.
 		struct wanted_syntax

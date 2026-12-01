@@ -51,6 +51,7 @@
 #include "bpr/qt/agent_setup_view.hpp"
 #include "bpr/qt/appearance_settings_panel.hpp"
 #include "bpr/qt/ask_menu.hpp"
+#include "bpr/qt/author_worktree_dialog.hpp"
 #include "bpr/qt/claude_wrapper_panel.hpp"
 #include "bpr/qt/conversation_finder.hpp"
 #include "bpr/qt/defect_card_view.hpp"
@@ -1636,8 +1637,18 @@ namespace bpr::qt {
 		void set_pull_request_author_case(std::optional<core::author_case> aCase);
 		/// \brief [[BPR-2196]]. The case the window shows: Author is offered when there is one.
 		[[nodiscard]] auto author_case() const -> std::optional<core::author_case>;
-		/// \brief [[BPR-2196]]. What Choose Worktree… does; unset, Home's Prepare Pull Request….
-		void set_worktree_chooser(std::function<void()> aChoose);
+		/// \brief [[BPR-2460]]. Where the gestures of Author's worktree row,
+		/// its left-drawer ask and the set-up dialog go.
+		void set_author_worktree_dispatch(author_worktree_dispatch aDispatch);
+		/// \brief [[BPR-2460]]. The host's word on the shown pull request's
+		/// worktree: the row, the ask and the dialog follow it.
+		void present_author_worktree(const application::author_worktree_projection& aWorktree);
+		/// \brief Replaces the system's folder dialog, for a course that cannot answer one.
+		void set_author_folder_chooser(author_folder_chooser aChooser);
+		/// \brief The set-up dialog while it is open; null otherwise.
+		[[nodiscard]] auto author_worktree_setup() const noexcept -> author_worktree_dialog*;
+		/// \brief The worktree last presented.
+		[[nodiscard]] auto author_worktree() const noexcept -> const application::author_worktree_projection& { return WorktreeShown; }
 		/// \brief [[BPR-2196]]. Author's drawer tabs: Workflow, Tour and Agent.
 		[[nodiscard]] auto author_tabs() const noexcept -> QTabBar*;
 		/// \brief [[BPR-2280]]. The pull request's description in Author's
@@ -3405,25 +3416,39 @@ namespace bpr::qt {
 			std::optional<review_view> View;
 		};
 		/// \brief Chooses a view as the picker's segment would, once the event that asked has finished.
-		void                               pick_author_view(review_view aView);
-		std::optional<core::author_case>   PullRequestAuthorCase;
-		QWidget*                           AuthorHeader              = nullptr;
-		QTabBar*                           AuthorTabs                = nullptr;
-		QWidget*                           AuthorWorkflowHolder      = nullptr;
-		author_description_editor*         AuthorDescription         = nullptr;
-		bool                               AuthorDescriptionEditable = false;
-		QString                            AuthorDescriptionFor;
-		void                               present_author_description_offer();
-		QWidget*                           AuthorAskPage = nullptr;
-		std::function<void()>              WorktreeChooser;
-		std::map<QString, author_memory>   AuthorMemory;
-		std::map<QString, review_modality> ModeLeftIn;
-		QString                            AuthorOpenedFor;
-		QString                            LocalOpenedFor;
-		QString                            AuthorFilePickedFor;
-		QString                            AuthorComparisonPickedFor;
-		bool                               AuthorPicking  = false;
-		bool                               AuthorApplying = false;
+		void                             pick_author_view(review_view aView);
+		std::optional<core::author_case> PullRequestAuthorCase;
+		QWidget*                         AuthorHeader              = nullptr;
+		QTabBar*                         AuthorTabs                = nullptr;
+		QWidget*                         AuthorWorkflowHolder      = nullptr;
+		author_description_editor*       AuthorDescription         = nullptr;
+		bool                             AuthorDescriptionEditable = false;
+		QString                          AuthorDescriptionFor;
+		void                             present_author_description_offer();
+		QWidget*                         AuthorAskPage = nullptr;
+		/// [[BPR-2460]]. The left drawer's ask, drawn from the same offer as the row.
+		QLabel*                                 AuthorAskState  = nullptr;
+		QLabel*                                 AuthorAskReason = nullptr;
+		QPushButton*                            AuthorAskSetUp  = nullptr;
+		QPushButton*                            AuthorAskChoose = nullptr;
+		QPushButton*                            AuthorAskOpen   = nullptr;
+		author_worktree_dispatch                WorktreeDispatch;
+		author_folder_chooser                   WorktreeFolderChooser;
+		application::author_worktree_projection WorktreeShown;
+		QPointer<author_worktree_dialog>        WorktreeDialog;
+		void                                    begin_worktree_setup();
+		void                                    choose_existing_worktree();
+		void                                    open_author_worktree();
+		void                                    present_author_ask();
+		void                                    apply_worktree_row_dispatch();
+		std::map<QString, author_memory>        AuthorMemory;
+		std::map<QString, review_modality>      ModeLeftIn;
+		QString                                 AuthorOpenedFor;
+		QString                                 LocalOpenedFor;
+		QString                                 AuthorFilePickedFor;
+		QString                                 AuthorComparisonPickedFor;
+		bool                                    AuthorPicking  = false;
+		bool                                    AuthorApplying = false;
 		/// Author's surface is the one applied.
 		bool AuthorShown = false;
 		/// The centre's Edit page holder and the draft's notice row holder.
