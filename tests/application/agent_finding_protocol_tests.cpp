@@ -706,6 +706,7 @@ namespace {
 				 failure::usage_limit,
 				 failure::working_directory_mismatch,
 				 failure::working_directory_unreported,
+				 failure::skills_not_loaded,
 			 }) {
 			values.push_back(static_cast<std::uint8_t>(existing));
 		}

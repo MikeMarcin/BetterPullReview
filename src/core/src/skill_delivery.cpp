@@ -85,19 +85,19 @@ namespace bpr::core {
 		/// it has none.
 		[[nodiscard]] auto body_of(const std::string_view aText) noexcept -> std::string_view
 		{
-			const auto line_end = [aText](const std::size_t aFrom) { return aText.find('\n', aFrom); };
-			const auto trimmed  = [](std::string_view aLine) {
-                while (!aLine.empty() && (aLine.back() == '\r' || aLine.back() == ' ' || aLine.back() == '\t')) {
-                    aLine.remove_suffix(1U);
-                }
-                return aLine;
+			const auto lineEnd = [aText](const std::size_t aFrom) { return aText.find('\n', aFrom); };
+			const auto trimmed = [](std::string_view aLine) {
+				while (!aLine.empty() && (aLine.back() == '\r' || aLine.back() == ' ' || aLine.back() == '\t')) {
+					aLine.remove_suffix(1U);
+				}
+				return aLine;
 			};
-			auto end = line_end(0U);
+			auto end = lineEnd(0U);
 			if (end == std::string_view::npos || trimmed(aText.substr(0U, end)) != "---") {
 				return aText;
 			}
 			for (auto start = end + 1U; start < aText.size();) {
-				end             = line_end(start);
+				end             = lineEnd(start);
 				const auto line = aText.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start);
 				if (trimmed(line) == "---") {
 					return end == std::string_view::npos ? std::string_view{ } : aText.substr(end + 1U);
@@ -321,7 +321,12 @@ namespace bpr::core {
 			const auto base = "${CLAUDE_SKILL_DIR}/" + folders[at];
 			auto       body = std::string{ body_of(aSkills[at].Text) };
 			replace_all(body, "${CLAUDE_SKILL_DIR}", base);
-			text += "\n## /" + aSkills[at].Name + "\n\nBase directory for this skill: " + base + "\n\n" + body;
+			text += "\n## /";
+			text += aSkills[at].Name;
+			text += "\n\nBase directory for this skill: ";
+			text += base;
+			text += "\n\n";
+			text += body;
 			if (!text.ends_with('\n')) {
 				text += '\n';
 			}

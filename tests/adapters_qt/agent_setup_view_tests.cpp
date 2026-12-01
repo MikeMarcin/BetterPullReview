@@ -898,6 +898,19 @@ namespace {
 				   && popularCodex.skills()->accessibleDescription()
 					   == QStringLiteral("Copied into every request: the skill's SKILL.md and the supporting files it names. This agent has no way to load only the skills a prompt names."),
 			   "Codex cannot load a skill, so the choice is not offered and the line says it copies and why: " + popularCodex.skills_meaning()->text().toStdString());
+		// With `BPR_SETUP_RENDER_DIR` set, the dialog as it opens, at its own
+		// size, for each kind of agent.
+		if (const auto folder = qEnvironmentVariable("BPR_SETUP_RENDER_DIR"); !folder.isEmpty()) {
+			QDir{ }.mkpath(folder);
+			popular.skills()->setCurrentIndex(0);
+			for (const auto& [shown, name] : { std::pair{ &popular, QStringLiteral("agent-entry-skills-claude") }, std::pair{ &popularCodex, QStringLiteral("agent-entry-skills-codex") } }) {
+				shown->show();
+				QApplication::processEvents();
+				static_cast<void>(shown->grab().save(folder + QStringLiteral("/") + name + QStringLiteral(".png")));
+				shown->hide();
+			}
+			popular.skills()->setCurrentIndex(1);
+		}
 		dialog.protocol()->setCurrentIndex(dialog.protocol()->findData(static_cast<int>(core::agent_protocol::claude_stream_json)));
 		expect(dialog.skills()->isEnabled() && dialog.skills_meaning()->text().startsWith(QStringLiteral("Runs with tools load a named skill themselves")), "a custom agent changed to Claude's protocol is offered the choice");
 		dialog.protocol()->setCurrentIndex(dialog.protocol()->findData(static_cast<int>(core::agent_protocol::codex_jsonl_exec)));

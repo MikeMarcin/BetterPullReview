@@ -1605,7 +1605,7 @@ namespace {
 				   && std::ranges::find(full->Arguments, "--tools") == full->Arguments.end(),
 			   "an Agent tab run stages the skill and is given no tool for it");
 		// The deprecated setting copies, and the launch is exactly BPR-1900's.
-		const auto copied = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), supplement, reader(), { .ReadOnlyTools = true, .SkillDelivery = core::skill_delivery::copy });
+		const auto copied   = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), supplement, reader(), { .ReadOnlyTools = true, .SkillDelivery = core::skill_delivery::copy });
 		auto       expected = std::vector<std::string>{ "-p" };
 		expected.insert(expected.end(), application::claude_read_only_restrictions.begin(), application::claude_read_only_restrictions.end());
 		expected.insert(expected.end(), { "--input-format", "stream-json", "--output-format", "stream-json", "--verbose" });
