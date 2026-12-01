@@ -94,6 +94,25 @@ namespace bpr::app::detail {
 			accept,
 		};
 		off_hunk_answer OffHunkNative = off_hunk_answer::refuse_github_com;
+		/// [[BPR-2457]]. A review carrying a file comment, as GitHub.com takes
+		/// it: a pending review created with its line comments (one per
+		/// reviewer), each file comment added by GraphQL
+		/// `addPullRequestReviewThread(subjectType: FILE)`, then submitted
+		/// with its verdict, or deleted. The pending review and its comments
+		/// until then; each request's body; and which comments are on a file.
+		std::optional<application::staged_review_entity> SubmissionPending;
+		std::vector<application::staged_review_comment>  SubmissionPendingComments;
+		std::size_t                                      SubmissionPendingLines = 0U;
+		std::vector<std::uint64_t>                       FileSubjectCommentIds;
+		std::vector<std::string>                         PendingReviewPosts;
+		std::vector<std::string>                         FileThreadPosts;
+		std::size_t                                      PendingSubmits  = 0U;
+		std::size_t                                      PendingDiscards = 0U;
+		/// Refuse every file thread as a server whose schema has no
+		/// `subjectType` input answers: GraphQL errors and no thread.
+		bool RefuseFileThreads = false;
+		/// Submit the next pending review and lose its answer.
+		bool LoseNextPendingSubmit = false;
 		/// Native POSTs at such a line, answered or not.
 		std::size_t OffHunkNativePosts = 0U;
 	};

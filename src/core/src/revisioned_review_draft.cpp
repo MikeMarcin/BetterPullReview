@@ -14,7 +14,7 @@ namespace bpr::core {
 		}
 		if (aProposal) {
 			const auto carried = std::ranges::find(aProposal->Comments, draft.Id, &review_submission_comment::Draft);
-			if (carried == aProposal->Comments.end() || carried->DraftRevision == std::numeric_limits<std::uint64_t>::max() || aSaved.Revision != carried->DraftRevision + 1U || draft.Body != carried->Body || draft.InReview->Head != aProposal->Target.ExpectedHead || draft.InReview->Path != carried->Path || draft.Anchor.Side != carried->Side || draft.Anchor.Line != carried->Line || draft.StartLine != carried->StartLine) {
+			if (carried == aProposal->Comments.end() || carried->DraftRevision == std::numeric_limits<std::uint64_t>::max() || aSaved.Revision != carried->DraftRevision + 1U || draft.Body != carried->Body || draft.InReview->Head != aProposal->Target.ExpectedHead || draft.InReview->Path != carried->Path || draft.Anchor.Side != carried->Side || draft.Anchor.Line != carried->Line || draft.StartLine != carried->StartLine || draft.FileSubject != carried->FileSubject) {
 				return std::nullopt;
 			}
 		}
@@ -160,7 +160,7 @@ namespace bpr::core {
 			return result;
 		}
 		if (aCommand.ToFileSubject
-			&& (aCommand.Command.Kind != review_draft_command_kind::edit || aCommand.ChangeReplyTarget || aCommand.ChangeRange || aCommand.ChangePending)) {
+			&& (aCommand.Command.Kind != review_draft_command_kind::edit || aCommand.ChangeReplyTarget || aCommand.ChangeRange)) {
 			result.Refusal = revisioned_draft_refusal::invalid_command;
 			return result;
 		}
@@ -227,9 +227,11 @@ namespace bpr::core {
 			return result;
 		}
 		// [[BPR-1732]]. Convert makes a file comment of a new comment on one
-		// line, which no review carries: it leaves the review unless a
-		// submission holds it. A file comment stays one, on one line, out of
-		// every review and answering no thread.
+		// line: it leaves the review unless a submission holds it. A file
+		// comment stays one, on one line, answering no thread.
+		// [[BPR-2457]]. Post on file while a review is in progress gives it
+		// the mark the command names instead, so that review carries it as a
+		// comment on the file.
 		if (aCommand.ToFileSubject) {
 			if (held_by_review(aDraft.Draft)) {
 				result.Refusal = revisioned_draft_refusal::policy;
@@ -237,7 +239,9 @@ namespace bpr::core {
 				return result;
 			}
 			next.FileSubject = true;
-			next.InReview.reset();
+			if (!aCommand.ChangePending) {
+				next.InReview.reset();
+			}
 		}
 		if (!valid_file_subject(next)) {
 			result.Refusal = revisioned_draft_refusal::policy;

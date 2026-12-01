@@ -657,8 +657,25 @@ namespace bpr::app {
 		auto ids  = std::vector<core::review_draft_id>{ };
 		// [[BPR-1736]]. A review never probes: a line outside the diff rides
 		// it only once GitHub accepted such a comment (decision D3).
-		const auto learned = PendingReviewComments.empty() ? core::off_hunk_creation_capability::unknown : presented_off_hunk_fact(true);
+		const auto learned     = PendingReviewComments.empty() ? core::off_hunk_creation_capability::unknown : presented_off_hunk_fact(true);
+		const auto fileThreads = review_file_threads();
 		for (const auto& comment : PendingReviewComments) {
+			// [[BPR-2457]]. A file comment rides the review as a file thread,
+			// wherever its line is, unless GitHub refused one here.
+			if (comment.FileSubject) {
+				if (core::holds_review_file_comment(fileThreads) && SharedDrafts) {
+					const auto& head = SharedDrafts->authority().Target.ExpectedHead;
+					const auto  hex  = core::canonical_hex(head);
+					held.emplace(comment.Draft, qt::workbench_window::unplaceable_review_comment{
+													.Target    = core::filtered_comment_target{ .Placement = core::filtered_comment_placement::file_comment, .Refusal = core::filtered_comment_refusal::file_subject, .Commit = head, .Side = comment.Side, .Line = comment.Line },
+													.StartLine = std::nullopt,
+													.Commit    = QString::fromUtf8(hex.view().substr(0U, 7U)),
+													.Decision  = core::decide_held_file_comment(comment.Side, comment.Line),
+												});
+					ids.push_back(comment.Draft);
+				}
+				continue;
+			}
 			const auto source = whole_diff_source(comment.Path);
 			if (!source || !core::holds_review_comment(core::place_on_github_diff(source->BaseToHead, comment.Side, comment.Line, comment.StartLine), learned)) {
 				continue;

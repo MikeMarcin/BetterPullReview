@@ -501,10 +501,49 @@ namespace {
 		auto plain = request();
 		expect(application::comparison_base(plain.LiveBinding->Target) == plain.LiveBinding->Target.BaseOid, "without one LEFT lines are numbered in the recorded base");
 	}
+	/// [[BPR-2457]]. A review carrying a file comment is request version 4:
+	/// which comments go on the file reads back after a restart, with or
+	/// without a comparison base, and is part of the fingerprint.
+	void test_file_comments_survive_a_restart()
+	{
+		temporary_directory root;
+		auto                store                   = storage(root.Path);
+		auto                line                    = core::review_submission_comment{ };
+		line.Draft                                  = core::review_draft_id{ 7U };
+		line.DraftRevision                          = 2U;
+		line.Path                                   = "src/app.cpp";
+		line.Line                                   = 41U;
+		line.Body                                   = "question: Why here?";
+		auto file                                   = line;
+		file.Draft                                  = core::review_draft_id{ 8U };
+		file.Line                                   = 85U;
+		file.Body                                   = "nit: Rename this.";
+		file.FileSubject                            = true;
+		auto input                                  = request();
+		input.IdempotencyKey                        = "review-with-a-file-comment";
+		input.Proposal.Comments                     = { line, file };
+		auto based                                  = input;
+		based.IdempotencyKey                        = "file-comment-on-a-merge-base";
+		based.LiveBinding->Target.ComparisonBaseOid = commit(0x12U);
+		auto asLines                                = input;
+		asLines.Proposal.Comments[1].FileSubject    = false;
+		expect(application::review_submission_request_fingerprint(asLines) != application::review_submission_request_fingerprint(input), "which comments go on the file is fingerprinted");
+		for (const auto& attempt : { input, based }) {
+			expect(store->admit(record(attempt)).has_value(), "a review carrying a file comment is admitted");
+		}
+		store.reset();
+		store = storage(root.Path);
+		for (const auto& attempt : { input, based }) {
+			const auto loaded = store->load(attempt.IdempotencyKey);
+			expect(loaded && *loaded && (**loaded).Request == attempt && (**loaded).Request.Proposal.Comments[1].FileSubject && !(**loaded).Request.Proposal.Comments[0].FileSubject,
+				   "after a restart its file comment reads back as one");
+		}
+	}
 }
 auto main() -> int
 try {
 	test_comparison_base_survives_a_restart();
+	test_file_comments_survive_a_restart();
 	test_line_comments_and_withdrawal();
 	test_staged_journal();
 	test_version_four_migration();

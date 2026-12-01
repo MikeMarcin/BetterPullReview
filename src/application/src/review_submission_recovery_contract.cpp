@@ -92,6 +92,14 @@ namespace bpr::application {
 				append(bytes, comment.StartLine ? std::uint64_t{ *comment.StartLine } + 1U : 0U);
 				append(bytes, comment.Body);
 			}
+			// [[BPR-2457]]. Which comments go on the file follows them, so a
+			// review of line comments keeps the fingerprint it always had.
+			if (std::ranges::any_of(proposal.Comments, &core::review_submission_comment::FileSubject)) {
+				bytes.append("file-subjects");
+				for (const auto& comment : proposal.Comments) {
+					append(bytes, std::uint64_t{ comment.FileSubject ? 1U : 0U });
+				}
+			}
 		}
 		return digest(bytes);
 	}

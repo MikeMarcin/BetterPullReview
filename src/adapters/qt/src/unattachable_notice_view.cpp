@@ -27,8 +27,8 @@ namespace bpr::qt {
 		}
 	} // namespace
 
-	auto unattachable_notice_of(const core::unattachable_comment_decision& aDecision, const QString& aAgent, const QString& aCommit, const bool aRunning, const bool aAsksFirst)
-		-> unattachable_notice_presentation
+	auto unattachable_notice_of(const core::unattachable_comment_decision& aDecision, const QString& aAgent, const QString& aCommit, const bool aRunning, const bool aAsksFirst,
+								const bool aJoinsReview) -> unattachable_notice_presentation
 	{
 		const auto agent = aAgent.isEmpty() ? QStringLiteral("the agent") : aAgent;
 		const auto here  = line_words(aDecision.Side, aDecision.Line);
@@ -48,6 +48,10 @@ namespace bpr::qt {
 		case core::unattachable_reason::range_outside_changes:
 			why = QStringLiteral("GitHub can't attach a comment to these lines: some of them are not near a change, and a comment on several lines can't go on the file.");
 			break;
+		case core::unattachable_reason::file_comment_refused_in_review:
+			// [[BPR-2457]]. Learned from GitHub's own refusal of a review.
+			why = QStringLiteral("This GitHub server doesn't take a comment on the file in a review, so this one can't go with it.");
+			break;
 		}
 		auto shown   = unattachable_notice_presentation{ };
 		shown.Reason = aDecision.Actions.empty() ? QStringLiteral("%1 Write it on one line near a change, or delete it.").arg(why)
@@ -63,18 +67,22 @@ namespace bpr::qt {
 				break;
 			}
 			case action::ask_agent:
+				// The owner, 2026-12-01: short enough that every action fits
+				// one row at the drawer's default width; the agent's run keeps
+				// its accent.
 				shown.Actions.push_back({ .Kind    = kind,
-										  .Words   = QStringLiteral("Ask %1 to place it").arg(agent),
-										  .Tip     = QStringLiteral("%1 reads the file and names a line GitHub can attach this comment to. It moves only to such a line, and nothing is posted.").arg(agent),
+										  .Words   = QStringLiteral("Place nearby"),
+										  .Tip     = QStringLiteral("Asks %1 to read the file and name a nearby line GitHub can attach this comment to. It moves only to such a line, and nothing is posted.").arg(agent),
 										  .Enabled = !aRunning });
 				break;
-			case action::post_as_file_comment:
-				shown.Actions.push_back({ .Kind    = kind,
-										  .Words   = QStringLiteral("Post on the file, linking %1").arg(here),
-										  .Tip     = aAsksFirst ? QStringLiteral("Posts it now, on its own. GitHub is asked for %1 first; if it refuses, it is a comment on the file that links to %1. It is not part of a review.").arg(here)
-																: QStringLiteral("Posts it now, on its own, as a comment on the file that links to %1. It is not part of a review.").arg(here),
-										  .Enabled = true });
+			case action::post_as_file_comment: {
+				// [[BPR-2457]]. Into the review in progress, or now on its own.
+				auto tip = aJoinsReview ? QStringLiteral("Adds it to your review as a comment on the file that links to %1. It is posted when you submit the review.").arg(here)
+					: aAsksFirst        ? QStringLiteral("Posts it now, on its own. GitHub is asked for %1 first; if it refuses, it is a comment on the file that links to %1. It is not part of a review.").arg(here)
+										: QStringLiteral("Posts it now, on its own, as a comment on the file that links to %1. It is not part of a review.").arg(here);
+				shown.Actions.push_back({ .Kind = kind, .Words = QStringLiteral("Post on file"), .Tip = std::move(tip), .Enabled = true });
 				break;
+			}
 			}
 		}
 		if (aRunning) {

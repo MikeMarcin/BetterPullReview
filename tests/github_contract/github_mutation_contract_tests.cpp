@@ -610,6 +610,15 @@ namespace {
 			return request_shape{ http_method::post, "/graphql", "/api/graphql", "mutation EnableAutoMerge" };
 		case operation::disable_pull_request_auto_merge:
 			return request_shape{ http_method::post, "/graphql", "/api/graphql", "mutation DisableAutoMerge" };
+		// [[BPR-2457]]. A review carrying a file comment.
+		case operation::create_pending_review:
+			return request_shape{ http_method::post, "/repos/MikeMarcin/BPR-Test/pulls/1/reviews", "/api/v3/repos/MikeMarcin/BPR-Test/pulls/1/reviews", "" };
+		case operation::add_review_file_thread:
+			return request_shape{ http_method::post, "/graphql", "/api/graphql", "mutation AddFileThread" };
+		case operation::submit_pending_review:
+			return request_shape{ http_method::post, "/repos/MikeMarcin/BPR-Test/pulls/1/reviews/1801/events", "/api/v3/repos/MikeMarcin/BPR-Test/pulls/1/reviews/1801/events", "" };
+		case operation::discard_pending_review:
+			return request_shape{ http_method::delete_, "/repos/MikeMarcin/BPR-Test/pulls/1/reviews/1801", "/api/v3/repos/MikeMarcin/BPR-Test/pulls/1/reviews/1801", "" };
 		}
 		return std::nullopt;
 	}
@@ -768,6 +777,18 @@ namespace {
 		auto autoDisable   = autoEnable;
 		autoDisable.Change = core::auto_merge_change::disable;
 		autoDisable.Method.reset();
+		// [[BPR-2457]]. A review carrying a file comment, write by write.
+		auto pendingCreate              = review;
+		pendingCreate.Comments          = { core::review_submission_comment{ .Draft = core::review_draft_id{ 7U }, .DraftRevision = 2U, .Path = "src/app.cpp", .Line = 85U, .Body = "Rename this.", .FileSubject = true } };
+		pendingCreate.Step              = review_submission_step::create_pending;
+		auto pendingThread              = pendingCreate;
+		pendingThread.Step              = review_submission_step::add_file_thread;
+		pendingThread.PendingReview     = 1801U;
+		pendingThread.PendingReviewNode = "PRR_1801";
+		auto pendingSubmit              = pendingThread;
+		pendingSubmit.Step              = review_submission_step::submit_pending;
+		auto pendingDiscard             = pendingThread;
+		pendingDiscard.Step             = review_submission_step::discard_pending;
 		return std::array{
 
 			compile_target_observation_request(serverTarget, aServer),
@@ -817,6 +838,10 @@ namespace {
 			compile_auto_merge_observation_request(autoEnable, aServer),
 			compile_auto_merge_request(autoEnable, aServer),
 			compile_auto_merge_request(autoDisable, aServer),
+			compile_review_submission_request(pendingCreate, aServer),
+			compile_review_submission_request(pendingThread, aServer),
+			compile_review_submission_request(pendingSubmit, aServer),
+			compile_review_submission_request(pendingDiscard, aServer),
 		};
 	}
 
@@ -882,6 +907,10 @@ namespace {
 			row{ operation::observe_pull_request_auto_merge, http_method::post, true, 200, false },
 			row{ operation::enable_pull_request_auto_merge, http_method::post, true, 200, false },
 			row{ operation::disable_pull_request_auto_merge, http_method::post, true, 200, false },
+			row{ operation::create_pending_review, http_method::post, false, 200, true },
+			row{ operation::add_review_file_thread, http_method::post, true, 200, true },
+			row{ operation::submit_pending_review, http_method::post, false, 200, true },
+			row{ operation::discard_pending_review, http_method::delete_, false, 200, true },
 		};
 
 		for (const auto& [op, method, graphql, status, witnessed] : rows) {

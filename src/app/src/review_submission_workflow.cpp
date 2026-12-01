@@ -2,6 +2,7 @@
 
 #include "bpr/application/operation_diagnostics.hpp"
 #include "bpr/core/feedback_convention.hpp"
+#include "bpr/core/review_file_comment.hpp"
 #include "bpr/core/review_tour_reconciliation.hpp"
 #include "bpr/qt/github_cli_consent.hpp"
 #include "tour_publication_plan.hpp"
@@ -346,6 +347,7 @@ namespace bpr::app {
 
 	void review_submission_workflow::set_publication_observer(publication_observer aObserver) { PublicationObserved = std::move(aObserver); }
 	void review_submission_workflow::set_unplaceable_refusal_observer(unplaceable_refusal_observer aObserver) { UnplaceableRefusalObserved = std::move(aObserver); }
+	void review_submission_workflow::set_file_comment_answer_observer(file_comment_answer_observer aObserver) { FileCommentAnswerObserved = std::move(aObserver); }
 	void review_submission_workflow::set_finish_settings(finish_settings aSettings) { FinishSettings = std::move(aSettings); }
 	void review_submission_workflow::set_connection_renewal(connection_renewal aRenew) { Renew = std::move(aRenew); }
 	void review_submission_workflow::set_reread_request(reread_request aReread) { Reread = std::move(aReread); }
@@ -936,6 +938,10 @@ namespace bpr::app {
 			std::erase_if(Unresolved, [this](const auto& aRequest) { return aRequest.IdempotencyKey == Pending->IdempotencyKey; });
 			Pending.reset();
 			answer(submitted, application::review_submission_publication::published);
+			// [[BPR-2457]]. GitHub took this review's file comments.
+			if (FileCommentAnswerObserved && core::route_review_submission(submitted.Proposal.Comments) == core::review_submission_route::pending_review) {
+				FileCommentAnswerObserved(submitted, true);
+			}
 			if (PublicationObserved) {
 				PublicationObserved();
 			}
@@ -986,6 +992,10 @@ namespace bpr::app {
 				Status             = QStringLiteral("Not published: GitHub doesn't let you %1 your own pull request. %2").arg(verdict, refused.Proposal.Comments.empty() ? QStringLiteral("Your summary is kept; submit it as a comment instead.") : QStringLiteral("Your summary and comments are kept; submit them as a comment instead."));
 			} else if (aResult.Refusal == application::review_submission_refusal::review) {
 				Status = QStringLiteral("Not published: GitHub refused this review. Your summary and comments are kept; check them and submit again.");
+			} else if (aResult.Refusal == application::review_submission_refusal::file_comment) {
+				// [[BPR-2457]]. The server takes no file comment in a review:
+				// those comments are held, each with Post on file on its own.
+				Status = QStringLiteral("Not published: this GitHub server doesn't take a comment on a file in a review. Nothing was posted, and your summary and comments are kept. Post each file comment on its own, then submit the review.");
 			}
 			// [[RFC-BPR-0105]]. Ended unsent because it waited too long to start.
 			const auto expired = Attempt && Attempt->Key == refused.IdempotencyKey && Attempt->Expired && aResult.Failure == application::review_mutation_failure::cancelled;
@@ -997,6 +1007,9 @@ namespace bpr::app {
 			answer(refused, application::review_submission_publication::definitely_not_published);
 			if (aResult.Refusal == application::review_submission_refusal::unplaceable_line && UnplaceableRefusalObserved) {
 				UnplaceableRefusalObserved(refused);
+			}
+			if (aResult.Refusal == application::review_submission_refusal::file_comment && FileCommentAnswerObserved) {
+				FileCommentAnswerObserved(refused, false);
 			}
 		} else {
 			// [[BPR-1475]]. Not reread: Check status is how an unknown outcome

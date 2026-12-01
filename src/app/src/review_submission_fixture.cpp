@@ -291,7 +291,7 @@ namespace bpr::app::detail {
 						const auto& source = *c.Source;
 						const auto  side   = source.Side == core::diff_side::left ? "LEFT" : "RIGHT";
 						result += ",\"pull_request_url\":" + json_text(api() + pull()) + ",\"pull_request_review_id\":" + std::to_string(c.Review.value()) + ",\"commit_id\":" + json_text(std::string{ core::canonical_hex(Binding.Target.Semantic.ExpectedHead).view() }) + ",\"path\":" + json_text(source.Path);
-						if (aLines && c.Review.value() == 901) {
+						if (aLines && (c.Review.value() == 901 || std::ranges::find(State->FileSubjectCommentIds, c.Id) != State->FileSubjectCommentIds.end())) {
 							result += ",\"subject_type\":\"file\",\"line\":null,\"side\":null";
 						} else if (aLines) {
 							result += ",\"subject_type\":\"line\",\"side\":" + json_text(side) + ",\"line\":" + std::to_string(std::uint64_t{ source.LastLine } + 1);
@@ -316,6 +316,112 @@ namespace bpr::app::detail {
 					result += "}";
 				}
 				return result + "]";
+			}
+			/// [[BPR-2457]]. The pending-review route of a review carrying a
+			/// file comment, as GitHub.com answers it (BPR-Test #124): the
+			/// pending review, a file thread added to it by GraphQL, its
+			/// submit with the verdict, and its deletion. None for any other
+			/// write. Called with the state locked, after the witness.
+			auto pending_review_write(const wire::review_mutation_wire_request& aWire, const QJsonObject& aObject, const std::string& aBody) -> std::optional<wire::github_mutation_wire_completion>
+			{
+				using operation     = wire::review_mutation_operation;
+				const auto  success = [](std::string aAnswer) { return wire::github_mutation_wire_completion{ wire::github_mutation_wire_success{ .Response = { .Status = 200, .Body = std::move(aAnswer) } } }; };
+				const auto  refusal = [](std::string aAnswer) { return wire::github_mutation_wire_completion{ wire::github_mutation_wire_success{ .Response = { .Status = 422, .Body = std::move(aAnswer) } } }; };
+				const auto& t       = Binding.Target;
+				const auto  pending = State->SubmissionPending ? pull() + "/reviews/" + std::to_string(State->SubmissionPending->Id.value()) : std::string{ };
+				const auto  lineOf  = [this](const QJsonObject& aComment, const std::uint64_t aReview) {
+					const auto left  = aComment["side"] == "LEFT";
+					const auto last  = static_cast<std::uint32_t>(aComment["line"].toInt() - 1);
+					const auto first = aComment.contains("start_line") ? static_cast<std::uint32_t>(aComment["start_line"].toInt() - 1) : last;
+					return application::staged_review_comment{ 0U, { }, { }, actor(), application::review_database_id{ aReview }, core::tour_code_destination{ .Commit = left ? application::comparison_base(Binding.Target) : Binding.Target.Semantic.ExpectedHead, .Path = aComment["path"].toString().toStdString(), .Side = left ? core::diff_side::left : core::diff_side::right, .FirstLine = first, .LastLine = last }, aComment["body"].toString().toStdString(), false };
+				};
+				switch (aWire.Operation) {
+				case operation::create_pending_review: {
+					State->PendingReviewPosts.push_back(aWire.Body);
+					if (std::exchange(State->RefuseNextReviewAsAnswer, false)) {
+						return refusal(R"({"message":"Unprocessable Entity","errors":["Line could not be resolved"],"documentation_url":"https://docs.github.com/rest/pulls/reviews#create-a-review-for-a-pull-request","status":"422"})");
+					}
+					if (State->SubmissionPending) {
+						return refusal(R"({"message":"Unprocessable Entity","errors":["User can only have one pending review per pull request"],"status":"422"})");
+					}
+					const auto id            = 1801U + State->PendingReviewPosts.size();
+					State->SubmissionPending = application::staged_review_entity{ application::review_database_id{ id }, "PRR_" + std::to_string(id), root() + "#pullrequestreview-" + std::to_string(id), actor(), t.Semantic.ExpectedHead, aBody, application::staged_review_state::pending };
+					State->SubmissionPendingComments.clear();
+					for (const auto& entry : aObject["comments"].toArray()) {
+						State->SubmissionPendingComments.push_back(lineOf(entry.toObject(), id));
+					}
+					State->SubmissionPendingLines = State->SubmissionPendingComments.size();
+					return success(review_json(*State->SubmissionPending));
+				}
+				case operation::add_review_file_thread: {
+					State->FileThreadPosts.push_back(aWire.Body);
+					const auto variables = aObject["variables"].toObject();
+					if (State->RefuseFileThreads) {
+						return success(R"({"errors":[{"message":"InputObject 'AddPullRequestReviewThreadInput' doesn't accept argument 'subjectType'"}]})");
+					}
+					if (!State->SubmissionPending || variables["review"].toString().toStdString() != State->SubmissionPending->NodeId) {
+						return success(R"({"data":{"addPullRequestReviewThread":{"thread":null}}})");
+					}
+					const auto path   = variables["path"].toString().toStdString();
+					const auto words  = variables["body"].toString().toStdString();
+					auto       thread = application::staged_review_comment{ 0U, { }, { }, actor(), State->SubmissionPending->Id, core::tour_code_destination{ .Commit = t.Semantic.ExpectedHead, .Path = path }, words, false };
+					State->SubmissionPendingComments.push_back(std::move(thread));
+					const auto bound = "{\"id\":" + json_text(t.PullRequestNodeId) + ",\"databaseId\":" + std::to_string(t.PullRequestDatabaseId) + ",\"number\":" + std::to_string(t.Number.value()) + ",\"repository\":{\"id\":" + json_text(t.RepositoryNodeId)
+						+ ",\"databaseId\":" + std::to_string(t.RepositoryDatabaseId) + ",\"nameWithOwner\":" + json_text(t.Repository.Owner + "/" + t.Repository.Name) + "}}";
+					return success("{\"data\":{\"addPullRequestReviewThread\":{\"thread\":{\"id\":\"PRRT_file_" + std::to_string(State->FileThreadPosts.size()) + "\",\"subjectType\":\"FILE\",\"path\":" + json_text(path) + ",\"pullRequest\":" + bound
+								   + ",\"comments\":{\"nodes\":[{\"body\":" + json_text(words) + "}]}}}}}");
+				}
+				case operation::submit_pending_review: {
+					if (!State->SubmissionPending || aWire.Path != pending + "/events") {
+						return wire::github_mutation_wire_completion{ not_found() };
+					}
+					if (std::exchange(State->RefuseNextReviewAsOwn, false)) {
+						return refusal(R"({"message":"Unprocessable Entity","errors":["Review Can not approve your own pull request"],"status":"422"})");
+					}
+					const auto event = aObject["event"].toString();
+					auto       state = application::staged_review_state::commented;
+					if (event == QStringLiteral("APPROVE")) {
+						state = application::staged_review_state::approved;
+					} else if (event == QStringLiteral("REQUEST_CHANGES")) {
+						state = application::staged_review_state::changes_requested;
+					}
+					auto review  = *std::exchange(State->SubmissionPending, std::nullopt);
+					review.State = state;
+					review.Body  = aBody;
+					// The line comments came with the pending review; every
+					// comment after them is a file thread.
+					auto comments = std::exchange(State->SubmissionPendingComments, { });
+					for (std::size_t index = 0U; index < comments.size(); ++index) {
+						auto&      comment = comments[index];
+						const auto cid     = 901U + State->PreviousComments.size();
+						comment.Id         = cid;
+						comment.NodeId     = "PRRC_" + std::to_string(cid);
+						comment.WebUrl     = root() + "#discussion_r" + std::to_string(cid);
+						if (index >= State->SubmissionPendingLines) {
+							State->FileSubjectCommentIds.push_back(cid);
+						}
+						State->PreviousComments.push_back(std::move(comment));
+					}
+					State->PreviousReviews.push_back(review);
+					++State->PendingSubmits;
+					if (std::exchange(State->LoseNextPendingSubmit, false)) {
+						return wire::github_mutation_wire_completion{ wire::github_mutation_wire_error{ .Failure = application::review_mutation_failure::unavailable, .Transmission = wire::github_mutation_transmission::indeterminate } };
+					}
+					return success(review_json(review));
+				}
+				case operation::discard_pending_review: {
+					if (!State->SubmissionPending || aWire.Path != pending) {
+						return wire::github_mutation_wire_completion{ not_found() };
+					}
+					const auto deleted = review_json(*State->SubmissionPending);
+					State->SubmissionPending.reset();
+					State->SubmissionPendingComments.clear();
+					++State->PendingDiscards;
+					return success(deleted);
+				}
+				default:
+					return std::nullopt;
+				}
 			}
 			auto perform_review_mutation(const wire::github_mutation_wire_request& aRequest, std::stop_token aStop, wire::github_mutation_transmission_witness aWitness) -> wire::github_mutation_wire_completion override
 			{
@@ -359,6 +465,13 @@ namespace bpr::app::detail {
 								all += ",";
 							}
 							all += review_json(review);
+						}
+						// [[BPR-2457]]. GitHub lists a pending review to its author.
+						if (State->SubmissionPending) {
+							if (all.size() > 1) {
+								all += ",";
+							}
+							all += review_json(*State->SubmissionPending);
 						}
 						return success(all + "]");
 					}
@@ -477,6 +590,9 @@ namespace bpr::app::detail {
 				const auto  object = QJsonDocument::fromJson(QByteArray::fromStdString(w.Body)).object();
 				const auto  body   = object["body"].toString().toStdString();
 				std::string answer = "{}";
+				if (auto pending = pending_review_write(w, object, body)) {
+					return std::move(*pending);
+				}
 				if (pending_comment(w.Path)) {
 					// [[BPR-1368]]. GitHub answers a REST edit of a pending
 					// review's comment 404 (MikeMarcin/BPR-Test#45).

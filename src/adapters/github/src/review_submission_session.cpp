@@ -554,6 +554,16 @@ namespace bpr::adapters::github::detail {
 			if (comment.Review != aReview.value()) {
 				continue;
 			}
+			// [[BPR-2457]]. A file comment has no line: it was written on
+			// the file at the review's head.
+			if (comment.OnFile) {
+				if ((comment.CommitId != head.view() && comment.OriginalCommitId != head.view()) || comment.Reply || comment.Author != Configuration.ActingIdentity.DatabaseId
+					|| comment.Login != Configuration.ActingIdentity.Login) {
+					return mismatch(core::review_submission_unknown_reason::comments_mismatch, 0U);
+				}
+				unmatched.push_back(&comment);
+				continue;
+			}
 			if (!written_at(comment, head.view())) {
 				// Moved off the review's head with no original position named,
 				// or written at another commit.
@@ -569,9 +579,14 @@ namespace bpr::adapters::github::detail {
 		if (unmatched.size() != aRequest.Proposal.Comments.size()) {
 			return mismatch(core::review_submission_unknown_reason::comments_mismatch, 0U);
 		}
-		auto matched = std::size_t{ 0U };
+		auto       matched = std::size_t{ 0U };
+		const auto input   = wire_input(aRequest);
 		for (const auto& sent : aRequest.Proposal.Comments) {
-			const auto found = std::ranges::find_if(unmatched, [&sent, &head](const review_comment_collection_entry* aComment) {
+			const auto fileBody = sent.FileSubject ? review_file_comment_body(input, sent) : std::nullopt;
+			const auto found    = std::ranges::find_if(unmatched, [&sent, &head, &fileBody](const review_comment_collection_entry* aComment) {
+				if (sent.FileSubject) {
+					return aComment->OnFile && fileBody && aComment->Path == sent.Path && aComment->Body == *fileBody;
+				}
 				const auto written = written_at(*aComment, head.view());
 				return written && aComment->Path == sent.Path && aComment->Side == sent.Side && written->Line == sent.Line && written->StartLine == sent.StartLine
 					&& (!aComment->StartSide || aComment->StartSide == std::optional{ sent.Side }) && aComment->Body == sent.Body;
@@ -649,26 +664,17 @@ namespace bpr::adapters::github::detail {
 			outcome.Duplicate   = aDuplicate;
 			return outcome;
 		}
+		// [[BPR-2457]]. A review carrying a file comment went by a pending
+		// review, which the core settles.
+		if (core::route_review_submission(aRecord.Request.Proposal.Comments) == core::review_submission_route::pending_review) {
+			return resolve_pending(aRecord, aObserved, several || candidate.has_value(), aStop, aPost);
+		}
 		// [[BPR-1715]]. No review GitHub lists is this attempt. When no
 		// listed review can be it either and the core says its answer, or
 		// the time since it, settles that, it was definitely not published:
 		// its record is withdrawn and the drafts it held are released.
 		if (core::definitely_unpublished(aPost, now()) && !could_be_listed(aRecord, aObserved, aStop)) {
-			if (!Recovery->withdraw(aRecord.Request.IdempotencyKey, aRecord.RequestFingerprint)) {
-				note(core::review_submission_unknown_reason::local_record_unavailable);
-				return outcome;
-			}
-			Settled            = true;
-			SettledPost        = aPost;
-			const auto refused = aPost && aPost->Answer == core::review_submission_post_answer::error_status && aPost->StatusClass == 4U;
-			auto       settled = result(aRecord.Request, application::review_submission_publication::definitely_not_published,
-										refused ? application::review_mutation_failure::refused_by_server : application::review_mutation_failure::unavailable);
-			if (refused) {
-				settled.Refusal = UnplaceableLine ? application::review_submission_refusal::unplaceable_line
-					: OwnPullRequest              ? application::review_submission_refusal::own_pull_request
-												  : application::review_submission_refusal::review;
-			}
-			return settled;
+			return settle_unpublished(aRecord, aPost);
 		}
 		if (several) {
 			note(core::review_submission_unknown_reason::several_reviews_listed);
@@ -677,20 +683,248 @@ namespace bpr::adapters::github::detail {
 		}
 		return outcome;
 	}
+	auto review_submission_session::settle_unpublished(const application::review_submission_recovery_record& aRecord, const std::optional<core::review_submission_post_record>& aPost) -> application::review_submission_result
+	{
+		if (!Recovery->withdraw(aRecord.Request.IdempotencyKey, aRecord.RequestFingerprint)) {
+			note(core::review_submission_unknown_reason::local_record_unavailable);
+			return result(aRecord.Request);
+		}
+		Settled            = true;
+		SettledPost        = aPost;
+		const auto refused = FileThreadRefused || (aPost && aPost->Answer == core::review_submission_post_answer::error_status && aPost->StatusClass == 4U);
+		auto       settled = result(aRecord.Request, application::review_submission_publication::definitely_not_published,
+									refused ? application::review_mutation_failure::refused_by_server : application::review_mutation_failure::unavailable);
+		if (refused) {
+			settled.Refusal = FileThreadRefused ? application::review_submission_refusal::file_comment
+				: UnplaceableLine               ? application::review_submission_refusal::unplaceable_line
+				: OwnPullRequest                ? application::review_submission_refusal::own_pull_request
+												: application::review_submission_refusal::review;
+		}
+		return settled;
+	}
+	auto review_submission_session::discard_pending(const application::review_submission_request& aRequest, const std::uint64_t aReview, const std::string& aNode, std::stop_token aStop) -> bool
+	{
+		auto step              = wire_input(aRequest);
+		step.Step              = review_submission_step::discard_pending;
+		step.PendingReview     = aReview;
+		step.PendingReviewNode = aNode;
+		const auto wire        = compile_review_submission_request(step, Configuration.Target.ServerContract);
+		if (!wire || aStop.stop_requested()) {
+			return false;
+		}
+		// A pending review is the reviewer's own and publishes nothing: its
+		// deletion needs no record beyond the attempt's.
+		auto completion = github_mutation_wire_completion{ github_mutation_wire_error{ .Transmission = github_mutation_transmission::indeterminate } };
+		try {
+			completion = perform(*wire, aStop, [] { return true; });
+		} catch (...) { /* Unknown: the attempt is reconciled later. */
+		}
+		const auto* answered = std::get_if<github_mutation_wire_success>(&completion);
+		return answered != nullptr && parse_pending_review_discard(answered->Response, step);
+	}
+	auto review_submission_session::resolve_pending(const application::review_submission_recovery_record& aRecord, const review_submission_reconciliation& aObserved, const bool aListed, std::stop_token aStop,
+													const std::optional<core::review_submission_post_record>& aPost) -> application::review_submission_result
+	{
+		const auto fresh   = [&aRecord](const application::review_database_id aReview) { return !std::ranges::binary_search(*aRecord.BaselineReviewIds, aReview); };
+		const auto pending = std::ranges::find_if(aObserved.PendingReviews, [&fresh](const auto& aReview) { return fresh(aReview.first); });
+		const auto reading = core::pending_review_reading{
+			.Submitted = false,
+			.Pending   = pending != aObserved.PendingReviews.end(),
+			.Candidate = aListed || could_be_listed(aRecord, aObserved, aStop),
+			.Submit    = aPost,
+			.NowUtcMs  = now(),
+		};
+		switch (core::settle_pending_review(reading)) {
+		case core::pending_review_settlement::published:
+			break;
+		case core::pending_review_settlement::discard_pending:
+			// Never submitted by a recovery: the reviewer's pending review is
+			// deleted, and the drafts it held go back to the review.
+			if (!discard_pending(aRecord.Request, pending->first.value(), pending->second, aStop)) {
+				note(core::review_submission_unknown_reason::review_not_listed);
+				return result(aRecord.Request);
+			}
+			return settle_unpublished(aRecord, aPost);
+		case core::pending_review_settlement::not_published:
+			return settle_unpublished(aRecord, aPost);
+		case core::pending_review_settlement::unknown:
+			break;
+		}
+		note(aListed ? core::review_submission_unknown_reason::several_reviews_listed : core::review_submission_unknown_reason::review_not_listed);
+		return result(aRecord.Request);
+	}
+	auto review_submission_session::run_pending(const application::review_submission_recovery_record& aExpected, review_mutation_wire_request aCreate, std::stop_token aStop) -> application::review_submission_result
+	{
+		using publication    = application::review_submission_publication;
+		const auto& request  = aExpected.Request;
+		const auto  input    = wire_input(request);
+		const auto  unsentBy = [](const github_mutation_wire_completion& aCompletion) {
+			return std::visit([](const auto& aValue) {
+				using completion_type = std::remove_cvref_t<decltype(aValue)>;
+				if constexpr (std::same_as<completion_type, github_mutation_wire_success>) {
+					return false;
+				} else {
+					return aValue.Transmission == github_mutation_transmission::definitely_not_sent;
+				}
+			},
+							  aCompletion);
+		};
+		// Settles from GitHub's list after the answers so far.
+		const auto settle = [this, &request](const std::optional<core::review_submission_post_record>& aPost) {
+			const auto persisted = Recovery->load(request.IdempotencyKey);
+			const auto observed  = observe_reviews(request, { });
+			if (!persisted || !*persisted || !application::valid(**persisted) || (**persisted).Request != request || !observed) {
+				note(reason::local_record_unavailable);
+				return result(request);
+			}
+			return resolve_observed(**persisted, *observed, false, { }, aPost);
+		};
+		// 1. The pending review. Its witness marks the attempt possibly sent;
+		// it publishes nothing, so no answer is kept for it unless GitHub
+		// refused it, which settles the attempt as a refused review does.
+		auto witnessed = std::make_shared<std::atomic_bool>(false);
+		auto created   = github_mutation_wire_completion{ github_mutation_wire_error{ .Transmission = github_mutation_transmission::indeterminate } };
+		try {
+			created = perform(std::move(aCreate), aStop, [this, witnessed, aExpected] {
+				if (witnessed->exchange(true)) {
+					return false;
+				}
+				const auto marked  = Recovery->mark_possibly_transmitted(aExpected.Request.IdempotencyKey, aExpected.RequestFingerprint);
+				auto       exact   = aExpected;
+				exact.Transmission = application::review_mutation_recovery_transmission::possibly_transmitted;
+				return marked && *marked == exact && application::valid(*marked);
+			});
+		} catch (...) { /* The durable witness and server observation decide the outcome. */
+		}
+		if (!witnessed->load() && unsentBy(created)) {
+			// [[BPR-1572]]. A transport that refused the write before sending
+			// it says why, as for the one review request.
+			const auto* declined = std::get_if<github_mutation_wire_error>(&created);
+			const auto  failure  = declined != nullptr && (declined->Failure == application::review_mutation_failure::target_moved || declined->Failure == application::review_mutation_failure::stale_head)
+				? declined->Failure
+				: application::review_mutation_failure::unavailable;
+			static_cast<void>(Recovery->withdraw(request.IdempotencyKey, aExpected.RequestFingerprint));
+			return refused(result(request, publication::definitely_not_published, failure), read_refusal(failure, std::nullopt));
+		}
+		const auto* answered = std::get_if<github_mutation_wire_success>(&created);
+		if (answered != nullptr && status_class(answered->Response.Status) == 4U) {
+			PostAnswer      = core::review_submission_post_answer::error_status;
+			PostStatusClass = 4U;
+			PostStatus      = static_cast<std::uint16_t>(answered->Response.Status);
+			UnplaceableLine = refusal_names_unplaceable_line(answered->Response.Body);
+			OwnPullRequest  = refusal_names_own_pull_request(answered->Response.Body);
+			const auto post = post_answer(created, now());
+			static_cast<void>(Recovery->note_post(request.IdempotencyKey, aExpected.RequestFingerprint, post));
+			return settle(post);
+		}
+		auto step       = input;
+		step.Step       = review_submission_step::create_pending;
+		const auto made = answered != nullptr ? parse_pending_review_creation(answered->Response, step) : std::unexpected(review_mutation_contract_failure::invalid_status);
+		if (!made) {
+			// Unknown whether it was created: the list says, and a pending
+			// review found there is discarded.
+			note_completion(created);
+			return settle(std::nullopt);
+		}
+		step.PendingReview     = made->Review;
+		step.PendingReviewNode = made->ReviewNode;
+		const auto abandon     = [&](const bool aRefused) {
+			FileThreadRefused = aRefused;
+			if (!discard_pending(request, made->Review, made->ReviewNode, { })) {
+				note(reason::review_not_listed);
+				return result(request);
+			}
+			return settle_unpublished(aExpected, std::nullopt);
+		};
+		// 2. Each file comment, as a file thread of the pending review.
+		for (const auto& write : core::plan_pending_review(request.Proposal.Comments)) {
+			if (write.Kind != core::pending_review_write_kind::add_file_thread) {
+				continue;
+			}
+			if (aStop.stop_requested() || !Lease->active()) {
+				return abandon(false);
+			}
+			auto thread        = step;
+			thread.Step        = review_submission_step::add_file_thread;
+			thread.FileComment = write.Comment;
+			const auto wire    = compile_review_submission_request(thread, Configuration.Target.ServerContract);
+			if (!wire) {
+				return abandon(false);
+			}
+			auto completion = github_mutation_wire_completion{ github_mutation_wire_error{ .Transmission = github_mutation_transmission::indeterminate } };
+			try {
+				// The attempt's record already says it may have been sent, and
+				// nothing a thread adds is published before the submit.
+				completion = perform(*wire, aStop, [] { return true; });
+			} catch (...) { /* Unclear: the pending review is discarded. */
+			}
+			const auto* added  = std::get_if<github_mutation_wire_success>(&completion);
+			const auto  answer = added != nullptr ? parse_review_file_thread(added->Response, thread) : core::file_thread_answer::unclear;
+			switch (core::after_file_thread(answer)) {
+			case core::pending_review_next::proceed:         break;
+			case core::pending_review_next::discard_refused: return abandon(true);
+			case core::pending_review_next::discard_unclear: return abandon(false);
+			}
+		}
+		if (aStop.stop_requested() || !Lease->active()) {
+			return abandon(false);
+		}
+		// 3. The submit, the one write that publishes: "no answer yet" is kept
+		// before it may leave, then GitHub's answer.
+		auto submit       = step;
+		submit.Step       = review_submission_step::submit_pending;
+		const auto wire   = compile_review_submission_request(submit, Configuration.Target.ServerContract);
+		auto       sentAt = std::make_shared<std::atomic_bool>(false);
+		if (!wire) {
+			return abandon(false);
+		}
+		auto completion = github_mutation_wire_completion{ github_mutation_wire_error{ .Transmission = github_mutation_transmission::indeterminate } };
+		try {
+			completion = perform(*wire, aStop, [this, sentAt, aExpected] {
+				if (sentAt->exchange(true)) {
+					return false;
+				}
+				return Recovery->note_post(aExpected.Request.IdempotencyKey, aExpected.RequestFingerprint, { .Answer = core::review_submission_post_answer::no_answer, .RecordedUtcMs = now() }).has_value();
+			});
+		} catch (...) { /* The kept answer and server observation decide the outcome. */
+		}
+		if (!sentAt->load() && unsentBy(completion)) {
+			return abandon(false);
+		}
+		if (const auto* reply = std::get_if<github_mutation_wire_success>(&completion)) {
+			PostAnswer      = reply->Response.Status >= 200 && reply->Response.Status < 300 ? core::review_submission_post_answer::success : core::review_submission_post_answer::error_status;
+			PostStatusClass = status_class(reply->Response.Status);
+			PostStatus      = PostStatusClass != 0U ? static_cast<std::uint16_t>(reply->Response.Status) : std::uint16_t{ 0U };
+			if (PostStatusClass == 4U) {
+				UnplaceableLine = refusal_names_unplaceable_line(reply->Response.Body);
+				OwnPullRequest  = refusal_names_own_pull_request(reply->Response.Body);
+			}
+		} else if (const auto* failed = std::get_if<github_mutation_wire_error>(&completion); failed != nullptr && status_class(failed->HttpStatus) != 0U) {
+			PostAnswer      = core::review_submission_post_answer::error_status;
+			PostStatusClass = status_class(failed->HttpStatus);
+			PostStatus      = static_cast<std::uint16_t>(failed->HttpStatus);
+		} else {
+			PostAnswer = core::review_submission_post_answer::no_answer;
+		}
+		const auto post = post_answer(completion, now());
+		static_cast<void>(Recovery->note_post(request.IdempotencyKey, aExpected.RequestFingerprint, post));
+		return settle(post);
+	}
 	auto review_submission_session::execute(const application::review_submission_request& aRequest, std::stop_token aStop, bool aAllowNew) -> application::review_submission_result
 	{
 		try {
 			std::scoped_lock lock{ Mutex };
 			Why.reset();
-			PostAnswer      = core::review_submission_post_answer::not_sent;
-			PostStatusClass = 0U;
-			Pages           = 0U;
-			Candidates      = 0U;
-			UnplaceableLine = false;
-			OwnPullRequest  = false;
-			Submitting      = aAllowNew;
-			PostStatus      = 0U;
-			Settled         = false;
+			PostAnswer        = core::review_submission_post_answer::not_sent;
+			PostStatusClass   = 0U;
+			Pages             = 0U;
+			Candidates        = 0U;
+			UnplaceableLine   = false;
+			OwnPullRequest    = false;
+			FileThreadRefused = false;
+			Submitting        = aAllowNew;
+			PostStatus        = 0U;
+			Settled           = false;
 			SettledPost.reset();
 			auto outcome = application::review_submission_result{ .Request = aRequest };
 			try {
@@ -730,7 +964,14 @@ namespace bpr::adapters::github::detail {
 				note(reason::connection_unavailable);
 				return refused(result(aRequest), why::connection_lease_inactive);
 			}
-			auto wire = compile_review_submission_request(wire_input(aRequest), Configuration.Target.ServerContract);
+			// [[BPR-2457]]. A review carrying a file comment starts with its
+			// pending review.
+			const auto pendingRoute = core::route_review_submission(aRequest.Proposal.Comments) == core::review_submission_route::pending_review;
+			auto       first        = wire_input(aRequest);
+			if (pendingRoute) {
+				first.Step = review_submission_step::create_pending;
+			}
+			auto wire = compile_review_submission_request(first, Configuration.Target.ServerContract);
 			if (!wire) {
 				// [[BPR-2263]]. Which part GitHub's request cannot carry.
 				const auto invalid = diagnose_review_submission_request(wire_input(aRequest), Configuration.Target.ServerContract);
@@ -822,6 +1063,9 @@ namespace bpr::adapters::github::detail {
 			}
 			if (aStop.stop_requested() || !Lease->active()) {
 				return withdrawn(refused(result(aRequest, publication::definitely_not_published, application::review_mutation_failure::cancelled), aStop.stop_requested() ? why::request_stopped : why::connection_lease_inactive));
+			}
+			if (pendingRoute) {
+				return run_pending(expected, std::move(*wire), aStop);
 			}
 			auto witnessed  = std::make_shared<std::atomic_bool>(false);
 			auto completion = github_mutation_wire_completion{ github_mutation_wire_error{ .Transmission = github_mutation_transmission::indeterminate } };

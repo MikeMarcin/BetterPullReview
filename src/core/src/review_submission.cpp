@@ -196,7 +196,7 @@ namespace bpr::core {
 			const auto  side    = comment.Side == diff_side::left || comment.Side == diff_side::right;
 			if (comment.Draft.value() == 0U || comment.DraftRevision == 0U || comment.Path.empty() || comment.Path.size() > maximum_pending_mark_path_bytes
 				|| comment.Path.find('\0') != std::string::npos || !valid_utf8(comment.Path) || !side
-				|| (comment.StartLine && *comment.StartLine >= comment.Line)
+				|| (comment.StartLine && *comment.StartLine >= comment.Line) || (comment.FileSubject && comment.StartLine)
 				|| comment.Body.size() > maximum_review_submission_body_bytes || !valid_utf8(comment.Body)) {
 				return rejection::invalid_comment;
 			}
@@ -205,7 +205,7 @@ namespace bpr::core {
 					return rejection::invalid_comment;
 				}
 			}
-			content += comment.Body.size() + comment.Path.size();
+			content += comment.Body.size() + comment.Path.size() + (comment.FileSubject ? review_file_comment_link_bytes : 0U);
 		}
 		// A summary alone keeps its own 64 KiB bound.
 		if (!aComments.empty() && content > maximum_review_submission_content_bytes) {

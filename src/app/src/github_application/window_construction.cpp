@@ -295,6 +295,13 @@ namespace bpr::app {
 			[this](const std::vector<core::review_submission_comment>& aCarried, const core::git_commit_oid& aHead) { discard_review_comments(aCarried, aHead); });
 		ReviewSubmission->set_publication_observer([this] { reread_after_publication(); });
 		ReviewSubmission->set_unplaceable_refusal_observer([this](const application::review_submission_request& aRefused) { demote_off_hunk_fact(aRefused); });
+		// [[BPR-2457]]. Whether this host takes a file comment in a review,
+		// from GitHub's answer to one that carried it.
+		ReviewSubmission->set_file_comment_answer_observer([this](const application::review_submission_request& aRequest, const bool aPublished) {
+			ReviewFileThreads.insert_or_assign(aRequest.Proposal.Target.Host.value(), aPublished ? core::review_file_thread_capability::supported : core::review_file_thread_capability::unsupported);
+			present_review_comment_holds();
+			present_file_comment_destination();
+		});
 		// [[BPR-1739]]. The server cards say what earlier sessions learned.
 		present_off_hunk_server_facts();
 		// [[BPR-2263]]. A refusal the application owns is repaired over the

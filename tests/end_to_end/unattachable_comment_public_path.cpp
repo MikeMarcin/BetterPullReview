@@ -20,12 +20,17 @@
 ///   its own backdrop with Move and Post, and no Add single comment or Start a
 ///   review; neither key nor Publish sends it; Move takes its words to the
 ///   nearest changed line, where Start a review is offered again;
-/// - writes a comment on the far line: no Move, but Ask the agent and Post;
-///   Ask sends one turn, the Fixture agent names a line, the core checks it
-///   and the comment moves there; a second comment the agent finds no line
-///   for stays where it was and says so; Post then posts it on the file,
-///   linking to head line 86, the one file comment of the course;
-/// - submits the review with the moved comments at their new lines.
+/// - writes a comment on the far line: no Move, but Place nearby and Post on
+///   file, on one row; Place nearby sends one turn, the Fixture agent names a
+///   line, the core checks it and the comment moves there; a second comment
+///   the agent finds no line for stays where it was and says so;
+/// - [[BPR-2457]] Post on file then makes that comment a file comment in the
+///   review in progress, posting nothing;
+/// - submits the review with the moved comments at their new lines and the
+///   file comment, linking head line 86, through GitHub's pending review: one
+///   pending review, one file thread, one submit;
+/// - with no review in progress, Post on file posts a comment at once, the
+///   one file comment posted on its own.
 ///
 /// `--before` drives the same window to the states the owner reported and
 /// draws them, asserting nothing about the warning: the build before this
@@ -171,7 +176,7 @@ namespace {
 	{
 		aWindow.close_review_sheet();
 		aWindow.choose_modality(qt::review_modality::review);
-		wait([&] { return aWindow.comparison_surface()->select_conversation_line(core::diff_side::right, aLine); }, "the line is selected");
+		wait([&] { return aWindow.comparison_surface()->select_conversation_line(core::diff_side::right, aLine); }, "line " + std::to_string(aLine + 1U) + " is selected for \"" + aBody.toStdString() + "\"");
 		wait([&] { return aWindow.comment_action()->isEnabled(); }, "Comment is offered on line " + std::to_string(aLine + 1U) + ": " + aWindow.comment_action()->toolTip().toStdString());
 		aWindow.comment_action()->trigger();
 		auto* const editor = aWindow.review_editor();
@@ -344,7 +349,10 @@ auto main(int argc, char** argv) -> int
 		// The hunk's last line holds the comment moved from the review: the
 		// one above it is the nearest free.
 		expect(move != nullptr && move->text() == QStringLiteral("Move to line %1").arg(*edge - 1U), "Move names the nearest changed line without a comment: " + (move ? move->text().toStdString() : std::string{ "none" }));
-		expect(post != nullptr && post->text() == QStringLiteral("Post on the file, linking line %1").arg(nearDrawer + 1U), "Post names the line it links to");
+		expect(post != nullptr && post->text() == QStringLiteral("Post on file") && post->toolTip().contains(QStringLiteral("links to line %1").arg(nearDrawer + 1U)),
+			   "Post on file, its tip naming the line it links to");
+		// The owner, 2026-12-01: every action fits one row.
+		expect(move->geometry().top() == post->geometry().top(), "Move and Post on file share one row");
 		expect(card_child(*window, QStringLiteral("threadDraftUnattachableAsk")) == nullptr, "a line is near: the agent is not offered");
 		expect(card_child(*window, QStringLiteral("threadReviewDraft")) == nullptr && card_child(*window, QStringLiteral("threadPublishDraft")) == nullptr,
 			   "Start a review and Add single comment give way to the warning's actions");
@@ -368,7 +376,8 @@ auto main(int argc, char** argv) -> int
 		wait([&] { return card_child(*window, QStringLiteral("threadDraftUnattachableAsk")) != nullptr; }, "far from a change, Ask the agent is offered");
 		expect(card_child(*window, QStringLiteral("threadDraftUnattachableMove")) == nullptr, "and no Move");
 		auto* const ask = card_child(*window, QStringLiteral("threadDraftUnattachableAsk"));
-		expect(ask->text() == QStringLiteral("Ask Fixture agent to place it") || ask->text().startsWith(QStringLiteral("Ask ")), "Ask names the agent: " + ask->text().toStdString());
+		expect(ask->text() == QStringLiteral("Place nearby"), "the agent's action is Place nearby: " + ask->text().toStdString());
+		expect(ask->geometry().top() == card_child(*window, QStringLiteral("threadDraftUnattachablePost"))->geometry().top(), "Place nearby and Post on file share one row");
 		run.draw(window->conversation_panel(), QStringLiteral("drawer-far"));
 		const auto turns = window->agent_tab()->turn_count();
 		ask->click();
@@ -400,42 +409,85 @@ auto main(int argc, char** argv) -> int
 			 "the agent found no line: it says so plainly");
 		expect(shown_line(*window) == std::optional{ far } && window->review_editor()->shown_draft()->Body == noneBody.toStdString(), "the comment stays where it was, as written");
 		run.draw(window->conversation_panel(), QStringLiteral("drawer-agent-none"));
-		// Post on the file, chosen: the one file comment of the course.
-		card_child(*window, QStringLiteral("threadDraftUnattachablePost"))->click();
-		wait([&] { return access::review_mutation_evidence(*application).FilePosts == filesBefore + 1U; }, "Post posts it on the file");
-		const auto posted = access::review_mutation_evidence(*application);
-		expect(posted.LastFile && posted.LastPath == "review.cpp"
-				   && posted.LastBody == "https://github.com/octo-org/review-repository/blob/" + access::accepted_head(*application) + "/review.cpp#L" + std::to_string(far + 1U) + "\n\n" + noneBody.toStdString(),
-			   "a file comment linking to head line 86, its words as written");
+		// [[BPR-2457]]. Post on file with a review in progress: the comment
+		// joins the review as a file comment, and nothing is posted now
+		// (owner, 2026-12-01: "File comments should be allowed to be added to
+		// the pending review instead of posted immediately").
+		auto* const inReview = card_child(*window, QStringLiteral("threadDraftUnattachablePost"));
+		expect(inReview->toolTip().contains(QStringLiteral("Adds it to your review")), "with a review in progress Post on file says it joins the review: " + inReview->toolTip().toStdString());
+		inReview->click();
+		wait([&] {
+			const auto& shown = window->review_editor()->shown_draft();
+			return shown && shown->FileSubject && core::pending_in_review(*shown) && shown->Body == noneBody.toStdString();
+		},
+			 "Post on file makes it a file comment in the review");
+		expect(access::review_mutation_evidence(*application).FilePosts == filesBefore, "nothing is posted on its own");
+		wait([&] { return card_child(*window, QStringLiteral("threadDraftUnattachable")) == nullptr; }, "the warning gives way: it goes on the file with the review");
+		run.draw(window->conversation_panel(), QStringLiteral("drawer-file-comment-in-review"));
 
-		// Submit: the three comments at the lines they were moved to.
+		// Submit: the three comments at the lines they were moved to, and the
+		// file comment, through GitHub's pending review.
 		window->open_review_composition();
-		wait([&] { return composer.shown_draft() && composer.shown_draft()->Comments.size() == 3U && composer.held_comments().empty() && composer.submit_action()->isEnabled(); },
-			 "the review carries the three moved comments, nothing held");
+		wait([&] { return composer.shown_draft() && composer.shown_draft()->Comments.size() == 4U && composer.held_comments().empty() && composer.submit_action()->isEnabled(); },
+			 "the review carries the three moved comments and the file comment, nothing held");
+		run.draw(window->review_sheet(), QStringLiteral("review-sheet-file-comment"));
 		const auto lines = [&] {
 			auto carried = std::vector<std::uint32_t>{ };
 			for (const auto& comment : composer.shown_draft()->Comments) {
-				carried.push_back(comment.Line);
+				if (!comment.FileSubject) {
+					carried.push_back(comment.Line);
+				}
 			}
 			std::ranges::sort(carried);
 			return carried;
 		}();
-		expect(std::ranges::count(lines, *edge - 1U) == 1 && std::ranges::count(lines, *edge - 2U) == 1 && std::ranges::count(lines, placed) == 1, "each at the line it was moved to");
+		expect(lines.size() == 3U && std::ranges::count(lines, *edge - 1U) == 1 && std::ranges::count(lines, *edge - 2U) == 1 && std::ranges::count(lines, placed) == 1, "each at the line it was moved to");
+		expect(std::ranges::count_if(composer.shown_draft()->Comments, [&](const core::review_submission_comment& aComment) { return aComment.FileSubject && aComment.Line == far; }) == 1,
+			   "and the file comment linking head line 86");
 		composer.submit_action()->trigger();
 		wait([&] {
 			std::scoped_lock lock{ server->Mutex };
-			return server->ReviewPosts.size() == reviewsBefore + 1U;
+			return server->PendingSubmits == 1U;
 		},
-			 "the review is submitted");
+			 "the review is submitted through its pending review");
+		const auto fileBody = "https://github.com/octo-org/review-repository/blob/" + access::accepted_head(*application) + "/review.cpp#L" + std::to_string(far + 1U) + "\n\n" + noneBody.toStdString();
 		{
 			std::scoped_lock lock{ server->Mutex };
+			expect(server->ReviewPosts.size() == reviewsBefore && server->PendingReviewPosts.size() == 1U && server->FileThreadPosts.size() == 1U && !server->SubmissionPending,
+				   "one pending review, one file thread, one submit, and no review sent whole");
 			for (const auto& body : { heldBody, nearBody, agentBody }) {
 				expect(std::ranges::count_if(server->PreviousComments, [&body](const application::staged_review_comment& aComment) { return aComment.Body == body.toStdString(); }) == 1,
 					   "GitHub holds each moved comment once, in the review");
 			}
-			expect(server->ReviewPosts.back().find("FIXTURE_PLACE_NONE") == std::string::npos, "and not the comment posted on the file");
+			const auto file = std::ranges::find_if(server->PreviousComments, [&fileBody](const application::staged_review_comment& aComment) { return aComment.Body == fileBody; });
+			expect(file != server->PreviousComments.end() && std::ranges::count(server->FileSubjectCommentIds, file->Id) == 1 && file->Review == server->PreviousReviews.back().Id,
+				   "and the file comment once, on the file, in the same review, linking head line 86");
 		}
-		expect(access::review_mutation_evidence(*application).FilePosts == filesBefore + 1U, "submitting posted no file comment");
+		expect(access::review_mutation_evidence(*application).FilePosts == filesBefore, "submitting posted no file comment on its own");
+
+		// With no review in progress Post on file posts at once, as before.
+		// The published review went Home ([[BPR-1816]]): the pull request is
+		// opened afresh, with nothing pending.
+		shutdown(*application);
+		application.reset();
+		application = make();
+		open(*application);
+		window = &application->window();
+		agent_ready(*window);
+		wait([&] { return window->review_submission_editor_view()->shown_draft() && window->review_submission_editor_view()->shown_draft()->Comments.empty(); }, "nothing is pending");
+		wait([&] { return !notice_at(*window, far).isEmpty(); }, "GitHub's diff of review.cpp is read again");
+		const auto filesAlone = access::review_mutation_evidence(*application).FilePosts;
+		const auto aloneBody  = QStringLiteral("note: FIXTURE_PLACE_NONE once more.");
+		write(*window, far, aloneBody);
+		wait([&] { return card_child(*window, QStringLiteral("threadDraftUnattachablePost")) != nullptr; }, "Post on file is offered");
+		auto* const alone = card_child(*window, QStringLiteral("threadDraftUnattachablePost"));
+		expect(alone->toolTip().contains(QStringLiteral("Posts it now")), "with no review it posts now: " + alone->toolTip().toStdString());
+		alone->click();
+		wait([&] { return access::review_mutation_evidence(*application).FilePosts == filesAlone + 1U; }, "Post on file posts it at once");
+		const auto posted = access::review_mutation_evidence(*application);
+		expect(posted.LastFile && posted.LastPath == "review.cpp"
+				   && posted.LastBody == "https://github.com/octo-org/review-repository/blob/" + access::accepted_head(*application) + "/review.cpp#L" + std::to_string(far + 1U) + "\n\n" + aloneBody.toStdString(),
+			   "a file comment linking to head line 86, its words as written");
 		shutdown(*application);
 	} catch (const std::exception& aError) {
 		std::cerr << "unattachable-comment:fail " << aError.what() << '\n';

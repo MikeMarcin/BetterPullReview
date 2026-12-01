@@ -598,6 +598,10 @@ namespace {
 		case review_mutation_operation::observe_pull_request_auto_merge:    return "observe_pull_request_auto_merge";
 		case review_mutation_operation::enable_pull_request_auto_merge:     return "enable_pull_request_auto_merge";
 		case review_mutation_operation::disable_pull_request_auto_merge:    return "disable_pull_request_auto_merge";
+		case review_mutation_operation::create_pending_review:              return "create_pending_review";
+		case review_mutation_operation::add_review_file_thread:             return "add_review_file_thread";
+		case review_mutation_operation::submit_pending_review:              return "submit_pending_review";
+		case review_mutation_operation::discard_pending_review:             return "discard_pending_review";
 
 		case review_mutation_operation::observe_pull_request:
 			return "observe_pull_request";

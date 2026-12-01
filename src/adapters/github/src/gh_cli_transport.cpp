@@ -2253,7 +2253,12 @@ namespace bpr::adapters::github::detail {
 		// `EditIssueComment`, `EditReviewBody`, read by `ObserveComment`).
 		// [[BPR-1852]]. So is a draft-state change (`MarkReadyForReview`,
 		// `ConvertToDraft`, read by `ObserveDraftState`).
-		const auto reply      = aRequest.Wire.Operation == review_mutation_operation::reply_review_thread;
+		// [[BPR-2457]]. The owner, 2026-12-01: "File comments should be
+		// allowed to be added to the pending review instead of posted
+		// immediately." A file comment joins a review's pending review only
+		// through `AddFileThread`; it is witnessed like a reply.
+		const auto reply = aRequest.Wire.Operation == review_mutation_operation::reply_review_thread
+			|| aRequest.Wire.Operation == review_mutation_operation::add_review_file_thread;
 		const auto stateWrite = aRequest.Wire.Operation == review_mutation_operation::resolve_review_thread
 			|| aRequest.Wire.Operation == review_mutation_operation::unresolve_review_thread
 			|| aRequest.Wire.Operation == review_mutation_operation::add_reaction
