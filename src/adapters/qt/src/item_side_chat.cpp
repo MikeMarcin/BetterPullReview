@@ -270,6 +270,7 @@ namespace bpr::qt {
 										   .History = QStringLiteral("itemSideChatHistory"),
 										   .Copy    = QStringLiteral("itemSideChatCopy"),
 										   .Close   = QStringLiteral("itemSideChatClose"),
+										   .Expand  = QStringLiteral("itemSideChatExpand"),
 									   },
 									   this };
 		Header->set_tips({
@@ -292,6 +293,15 @@ namespace bpr::qt {
 		ClosePane   = Header->close_tool();
 		HistoryTool = Header->history_tool();
 		column->addWidget(Header);
+		// Everything under the header row, which an expanded chat holds to a
+		// readable measure while the row keeps the column's width.
+		auto* const body  = new QWidget{ this };
+		auto* const under = new QVBoxLayout{ body };
+		body->setObjectName(QStringLiteral("itemSideChatBody"));
+		under->setContentsMargins(0, 0, 0, 0);
+		under->setSpacing(column->spacing());
+		column->addWidget(body, 1);
+		Header->set_measured_body(body);
 		// The one History menu, the Agent tab's and the tour chat's: New
 		// session first, the item's sessions (rename, delete, and their turns
 		// and cost under the i), Delete all sessions…, Copy conversation and
@@ -384,7 +394,7 @@ namespace bpr::qt {
 		Invite->setObjectName(QStringLiteral("itemSideChatEmpty"));
 		Transcript->lead()->addWidget(Invite);
 		Transcript->viewport()->installEventFilter(this);
-		column->addWidget(Transcript, 1);
+		under->addWidget(Transcript, 1);
 
 		// Under the transcript: a notice only when there is something to say,
 		// the composer with the item as its chip, then the apply action.
@@ -392,7 +402,7 @@ namespace bpr::qt {
 		// open session's line (carried over, or one the agent cannot pick
 		// up) and the pinned-revision card, as a tour part's chat has them.
 		SessionLine = new chat_notice_view{ core::chat_notice_form::line, { .Notice = QStringLiteral("itemSessionNoticeLine"), .Words = QStringLiteral("itemSessionNotice") }, this };
-		column->addWidget(SessionLine);
+		under->addWidget(SessionLine);
 		HeadMovedCard = new chat_notice_view{ core::chat_notice_form::card,
 											  { .Notice  = QStringLiteral("itemHeadMovedCard"),
 												.Title   = QStringLiteral("itemHeadMovedTitle"),
@@ -401,7 +411,7 @@ namespace bpr::qt {
 												.First   = QStringLiteral("itemHeadMovedFirst"),
 												.Second  = QStringLiteral("itemHeadMovedSecond") },
 											  this };
-		column->addWidget(HeadMovedCard);
+		under->addWidget(HeadMovedCard);
 		HeadMovedCard->set_dispatch({ .Chose = [this](const core::chat_notice_action aAction) {
 			if (Running || HistoryLoading || !RevisionChoiceRequired) {
 				return;
@@ -418,7 +428,7 @@ namespace bpr::qt {
 		StatusLine = new chat_notice_view{ core::chat_notice_form::line, { .Notice = QStringLiteral("itemSideChatStatusLine"), .Words = QStringLiteral("itemSideChatStatus") }, this };
 		Status     = StatusLine->words_label();
 		Status->setTextInteractionFlags(Qt::TextSelectableByMouse);
-		column->addWidget(StatusLine);
+		under->addWidget(StatusLine);
 		// [[BPR-2337]] (owner, attended review b64bbc23: "The send button on
 		// both the side chats (report and tour) should be positioned more
 		// like the agent tab"): the Agent tab's composer, its insets, its
@@ -454,7 +464,7 @@ namespace bpr::qt {
 					}
 				},
 		});
-		column->addWidget(Field);
+		under->addWidget(Field);
 		// The one thing the chat can apply, where the tour's chat keeps its
 		// session line: it asks for the text, which shows in the chat first.
 		auto* const footer = new QHBoxLayout{ };
@@ -465,7 +475,7 @@ namespace bpr::qt {
 		ApplyButton->setFocusPolicy(Qt::TabFocus);
 		footer->addWidget(ApplyButton, 0, Qt::AlignVCenter);
 		footer->addStretch(1);
-		column->addLayout(footer);
+		under->addLayout(footer);
 
 		connect(ApplyButton, &QPushButton::clicked, this, [this] {
 			const auto offers = Shown ? core::follow_up_offers(Shown->Subject) : std::vector<core::follow_up_apply>{ };
@@ -651,7 +661,19 @@ namespace bpr::qt {
 			.SessionName  = OpenSessionName,
 			.RevisionRead = RevisionRead.empty() ? OpenSessionRevision : RevisionRead,
 			.Cost         = std::nullopt,
+			.Expansion    = Expansion,
 		}));
+	}
+
+	void item_side_chat::set_expansion(const core::chat_expansion_offer aOffer)
+	{
+		if (Expansion == aOffer) {
+			return;
+		}
+		Expansion = aOffer;
+		// Expanded, the column fills the page: there is no width to drag.
+		ResizeHandle->setVisible(Expansion != core::chat_expansion_offer::restore);
+		present_header();
 	}
 
 	void item_side_chat::present_composer()

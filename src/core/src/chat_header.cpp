@@ -46,7 +46,8 @@ namespace bpr::core {
 			std::erase(header.Offered, action::show);
 		}
 		header.Tool  = sessions ? chat_header_tool::history : chat_header_tool::copy_conversation;
-		header.Close = header.offers(action::close);
+		header.Close     = header.offers(action::close);
+		header.Expansion = aFacts.Expansion;
 		header.Show  = !header.offers(action::show) ? chat_show::none : aFacts.Kind == chat_kind::review_item ? chat_show::place
 																											  : chat_show::in_code;
 		// The Agent tab's row says the name the reviewer gave the open

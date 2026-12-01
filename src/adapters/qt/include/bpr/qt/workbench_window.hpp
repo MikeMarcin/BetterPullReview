@@ -22,6 +22,7 @@
 #include "bpr/application/workbench_runtime_ports.hpp"
 #include "bpr/core/appearance_model.hpp"
 #include "bpr/core/author_mode.hpp"
+#include "bpr/core/chat_expansion.hpp"
 #include "bpr/core/comment_steps.hpp"
 #include "bpr/core/comparison_preparation.hpp"
 #include "bpr/core/diff_interaction.hpp"
@@ -1350,6 +1351,16 @@ namespace bpr::qt {
 		/// to: the one it was opened in, or none while it waits for the tab it
 		/// was opened toward (or while it is closed).
 		[[nodiscard]] auto item_side_chat_tab() const noexcept -> std::optional<core::document_tab_id> { return SideChatTab; }
+		/// \brief The one chat expanded over the code, if any: core's
+		/// `chat_expansion`, kept by this window for as long as it is open.
+		[[nodiscard]] auto chat_expansion() const noexcept -> const core::chat_expansion& { return ChatExpansion; }
+		/// \brief Which chats show where Expand reaches them, as laid out now.
+		[[nodiscard]] auto chat_columns_shown() const -> core::chat_columns_shown;
+		/// \brief View's Expand Chat, Restore Chat while a chat is expanded.
+		[[nodiscard]] auto expand_chat_action() const noexcept -> QAction* { return ExpandChatAction; }
+		/// \brief What the expanded item chat covers: the code, the report and
+		/// what stands over them, beside the item's chat.
+		[[nodiscard]] auto document_column() const noexcept -> QWidget* { return DocumentColumn; }
 		/// \brief Whether the active tab is a report.
 		[[nodiscard]] auto report_shown() const noexcept -> bool { return ReportShown; }
 		/// \brief [[BPR-2258]], owner 2026-11-18: "I'd rather stay on the
@@ -3770,6 +3781,24 @@ namespace bpr::qt {
 		bool TourChatSized = false;
 		/// [[BPR-1925]]. How many parts have a chat, on the Tour tab.
 		QWidget* TrayTourCount = nullptr;
+		/// Expand and Restore of a chat with an agent. Expanded, the Agent
+		/// tab or the Tour tab's chat widens the right drawer over the code
+		/// up to the drawers on the left, and the item's chat covers the
+		/// document column beside it; what each covered is put back exactly.
+		core::chat_expansion ChatExpansion;
+		QList<int>           ChatExpansionSizes;
+		int                  ChatExpansionSplitterWidth = 0;
+		QList<int>           ChatExpansionTourSizes;
+		QAction*             ExpandChatAction      = nullptr;
+		QWidget*             DocumentColumn        = nullptr;
+		bool                 SettlingChatExpansion = false;
+		void                 wire_chat_expansion();
+		void                 chat_expansion_gesture(core::chat_column aColumn, core::chat_expansion_gesture aGesture);
+		void                 settle_chat_expansion();
+		void                 present_chat_expansion(const core::chat_expansion& aWas);
+		void                 update_expand_chat_action();
+		[[nodiscard]] auto   drawer_chat_expanded() const -> bool;
+		[[nodiscard]] auto   keyboard_chat() const -> std::optional<core::chat_column>;
 		/// [[BPR-1925]]. Opens or closes the chat column (in the Tour tab, or
 		/// beside the tour on its page) and widens or narrows the drawer.
 		void show_tour_chat(bool aShown);

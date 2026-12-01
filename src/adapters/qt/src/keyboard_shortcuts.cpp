@@ -139,6 +139,12 @@ namespace bpr::qt {
 			// review bar's layout toggle presents it.
 			shortcut_entry{ .Command = command::one_pane, .Group = views, .Binding = bound, .Title = "One pane or two panes", .Keys = "Alt+Shift+P", .Objects = "toggleWorkbenchOnePaneAction;desktopToggleOnePaneAction" },
 			shortcut_entry{ .Command = command::hide_drawers, .Group = views, .Binding = bound, .Title = "Hide or show every drawer", .Keys = "Ctrl+B", .StepsAsideWhileTyping = true, .Objects = "toggleWorkbenchDrawersAction;desktopToggleDrawersAction" },
+			// The drafts' Maximize key (Open in Discuss, or back to the code):
+			// in a chat with an agent it expands the chat over the code, and
+			// the same key restores it. Bound in each chat, as the drafts'
+			// key is in each draft, so neither key reaches the other.
+			shortcut_entry{ .Command = command::expand_chat, .Group = views, .Binding = bound, .Title = "Expand the chat over the code, or restore it", .Place = "In a chat with an agent", .Keys = "Ctrl+Shift+M", .Objects = "agentExpandChatKey;tourSideChatExpandKey;itemSideChatExpandKey" },
+			shortcut_entry{ .Command = command::restore_chat, .Group = views, .Binding = bound, .Title = "Restore the chat beside the code", .Place = "In an expanded chat", .Keys = "Escape", .Objects = "agentExpandChatEscape;tourSideChatExpandEscape;itemSideChatExpandEscape" },
 			// [[BPR-1588]]. Alt+Shift+1 to 5 are the other drawers and views.
 			shortcut_entry{ .Command = command::status_drawer, .Group = views, .Binding = bound, .Title = "Status drawer", .Place = "On Overview", .Keys = "Alt+Shift+6", .Objects = "toggleOverviewStatusAction" },
 			shortcut_entry{ .Command = command::overview, .Group = views, .Binding = bound, .Title = "Overview", .Keys = "Ctrl+1", .Objects = "reviewModalityOverviewAction" },

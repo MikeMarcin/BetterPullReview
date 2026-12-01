@@ -550,13 +550,18 @@ namespace bpr::qt {
 		// [[BPR-2322]], owner 2026-11-20: "make it use something akin to the
 		// side chat from the tour onto the report tab". Beside the report (or
 		// the code a draft or thread is on), the side chat about one review
-		// item, as the Tour tab's chat sits beside the tour. Every widget
-		// keeps the comparison page as its parent; the hidden chat takes no
-		// room, so every geometry is what it was.
+		// item, as the Tour tab's chat sits beside the tour. The hidden chat
+		// takes no room, and the document column has no margins, so every
+		// geometry is what it was.
 		auto* const besideChat = new QHBoxLayout{ };
 		besideChat->setContentsMargins(0, 0, 0, 0);
 		besideChat->setSpacing(0);
-		auto* const documentColumn = new QVBoxLayout{ };
+		// The document column is a widget of its own so that the item's
+		// chat, expanded, covers all of it (the code, the report, the strip
+		// and card over them) and gives it back as it was.
+		DocumentColumn = new QWidget{ ComparisonPage };
+		DocumentColumn->setObjectName(QStringLiteral("workbenchDocumentColumn"));
+		auto* const documentColumn = new QVBoxLayout{ DocumentColumn };
 		documentColumn->setContentsMargins(0, 0, 0, 0);
 		documentColumn->setSpacing(0);
 		documentColumn->addWidget(ExplainCard);
@@ -566,7 +571,7 @@ namespace bpr::qt {
 		documentColumn->addWidget(SplitStrip);
 		documentColumn->addWidget(ComparisonSurface, 1);
 		documentColumn->addWidget(ReportView, 1);
-		besideChat->addLayout(documentColumn, 1);
+		besideChat->addWidget(DocumentColumn, 1);
 		ItemSideChat = new qt::item_side_chat{ ComparisonPage };
 		besideChat->addWidget(ItemSideChat, 0);
 		// RFC-BPR-0130 stage 3. The item's replies colour their code as the

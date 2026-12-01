@@ -556,6 +556,9 @@ namespace bpr::qt {
 			statusBar()->showMessage(tr("%1 is not in this pull request at its current head.").arg(aPath), 6000);
 			return false;
 		}
+		// A reference followed is the code wanted: a chat expanded over it
+		// steps back.
+		chat_expansion_gesture(core::chat_column::agent_tab, core::chat_expansion_gesture::reveal_code);
 		PendingLineGo      = pending_line_go{ .File = core::file_identity_of(path->toStdString()), .Side = aBefore ? core::diff_side::left : core::diff_side::right, .Line = aLine - 1U, .Last = std::max(aLine, aLast) - 1U };
 		const auto context = ComparisonSurface != nullptr ? ComparisonSurface->current_context() : std::nullopt;
 		// RFC-BPR-0128 (AC06): from a report, the file's own tab opens.
