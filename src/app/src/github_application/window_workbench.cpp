@@ -100,6 +100,7 @@ namespace bpr::app {
 			AutoSeenPresentedRequest.reset();
 			TourSourceRequest.reset();
 			PendingTourSource.reset();
+			DeferredTourSource.reset();
 			cancel_review_navigation();
 			cancel_restoration(false, true);
 			abandon_tab_load();
@@ -114,6 +115,7 @@ namespace bpr::app {
 			// A modality entry reuses its admitted source request. It cannot
 			// change whether that request came from ordinary or tour navigation.
 			PendingTourSource.reset();
+			DeferredTourSource.reset();
 			schedule_tab_presentation();
 		}
 #if defined(BPR_BUILD_TESTING)

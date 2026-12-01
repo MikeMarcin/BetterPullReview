@@ -3,6 +3,7 @@
 
 #include "bpr/application/local_draft_workbench.hpp"
 #include "bpr/core/author_mode.hpp"
+#include "bpr/core/tour_authoring.hpp"
 
 #include <QWidget>
 
@@ -63,8 +64,16 @@ namespace bpr::qt {
 		void present(const application::local_draft_workbench_projection& aProjection);
 		/// \brief The core's checklist for the window's case.
 		void present_checklist(const core::author_checklist& aChecklist, core::author_case aCase);
+		/// \brief RFC-BPR-0133. Where the tour stands, for the checklist's
+		/// Review tour row. Call before `present_checklist`.
+		void present_tour(const core::tour_workflow_row& aTour);
+		/// \brief RFC-BPR-0133. What the Review tour row says: "Not started",
+		/// "Draft, 2 stops, 1 to accept" or "Published".
+		[[nodiscard]] static auto tour_state_words(const core::tour_workflow_row& aTour) -> QString;
 		/// \brief Without a worktree: the one ask, and what Choose Worktree… does.
 		void set_worktree_dispatch(std::function<void()> aChoose);
+		/// \brief RFC-BPR-0133. The Review tour row's Prepare or Open tour.
+		void set_tour_dispatch(std::function<void()> aOpen);
 
 		[[nodiscard]] auto chooser() const noexcept -> QComboBox* { return Chooser; }
 		[[nodiscard]] auto summary() const noexcept -> QLabel* { return Summary; }
@@ -84,8 +93,10 @@ namespace bpr::qt {
 
 		local_draft_workflow_dispatch                 Dispatch;
 		std::function<void()>                         ChooseWorktree;
+		std::function<void()>                         OpenTour;
 		application::local_draft_workbench_projection Projection;
 		core::author_checklist                        Checklist;
+		core::tour_workflow_row                       TourRow;
 		core::author_case                             Case           = core::author_case::local_draft;
 		QLabel*                                       HeadlineMark   = nullptr;
 		QLabel*                                       Headline       = nullptr;

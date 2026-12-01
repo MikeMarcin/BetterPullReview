@@ -1225,6 +1225,12 @@ namespace bpr::qt {
 			const auto  previous = document->textWidth();
 			document->setTextWidth(width);
 			height += static_cast<int>(std::ceil(document->size().height()));
+			// A code box draws its bottom edge in its last row's bottom
+			// margin, which the layout gives the document only between
+			// blocks: a box that ends the body keeps the room for its edge.
+			if (const auto last = document->lastBlock(); last.isValid() && last.blockFormat().hasProperty(detail::markdown_code_ordinal_property)) {
+				height += static_cast<int>(std::ceil(last.blockFormat().bottomMargin()));
+			}
 			wide = document->idealWidth() > width + 0.5;
 			document->setTextWidth(previous);
 		}

@@ -8105,11 +8105,9 @@ namespace {
 				}
 				QCoreApplication::processEvents();
 				static_cast<void>(window.grab().save(root + QStringLiteral("/app-tour-route.png"), "PNG"));
-				window.open_tour_page(false);
+				window.open_tour_tab();
 				QCoreApplication::processEvents();
-				static_cast<void>(window.grab().save(root + QStringLiteral("/app-tour-page.png"), "PNG"));
-				window.close_tour_page();
-				QCoreApplication::processEvents();
+				static_cast<void>(window.grab().save(root + QStringLiteral("/app-tour-tab.png"), "PNG"));
 			}
 			QTextStream{ stdout } << "ATTENDED_TOUR_SHOWN\n";
 			QTextStream{ stdout }.flush();

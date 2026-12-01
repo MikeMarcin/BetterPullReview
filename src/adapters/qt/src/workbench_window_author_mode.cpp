@@ -12,6 +12,7 @@
 /// (`bpr/core/author_mode.hpp`); this file presents them.
 
 #include "bpr/core/author_mode.hpp"
+#include "bpr/core/tour_authoring.hpp"
 #include "bpr/qt/author_description_editor.hpp"
 #include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/local_changes_panel.hpp"
@@ -19,6 +20,7 @@
 #include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/overview_status_drawer.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
+#include "bpr/qt/review_tour_editor.hpp"
 #include "bpr/qt/view_picker.hpp"
 #include "bpr/qt/workbench_strip.hpp"
 #include "bpr/qt/workbench_window.hpp"
@@ -170,6 +172,41 @@ namespace bpr::qt {
 			choose_modality(LocalDraftShown ? review_modality::review : review_modality::overview);
 		}
 		apply_strip_width();
+		apply_tour_authoring();
+	}
+
+	auto workbench_window::tour_writing_offered() const -> bool
+	{
+		return core::tour_writing_offered(author_case());
+	}
+
+	void workbench_window::apply_tour_authoring()
+	{
+		// RFC-BPR-0133 ([[BPR-2449]]). Tour writing is the author's: for
+		// anyone else Prepare review tour and Add tour stop are not in the
+		// Pull Request menu or the code's, not greyed there.
+		const auto writing = tour_writing_offered();
+		if (PrepareTourAction != nullptr && PrepareTourAction->isVisible() != writing) {
+			PrepareTourAction->setVisible(writing);
+		}
+		if (AddTourStopAction != nullptr && AddTourStopAction->isVisible() != writing) {
+			AddTourStopAction->setVisible(writing);
+			if (writing && PrepareTourAction != nullptr) {
+				AddTourStopAction->setEnabled(PrepareTourAction->isEnabled());
+			}
+		}
+		if (TourEditor != nullptr) {
+			TourEditor->set_writing_offered(writing);
+		}
+		// A tour's tab left in the strip once its writing is no longer
+		// offered (the pull request closed) closes: the tour is followed.
+		if (!writing && TabsProjection && DocumentTabDispatch) {
+			const auto tour = std::ranges::find(TabsProjection->Tabs, true, &application::document_tab_entry::Tour);
+			if (tour != TabsProjection->Tabs.end()) {
+				DocumentTabDispatch(core::close_tab_intent{ .Tab = tour->Id });
+			}
+		}
+		refresh_overview_tour();
 	}
 
 	void workbench_window::build_author_slots()
@@ -263,6 +300,8 @@ namespace bpr::qt {
 				WorktreeChooser();
 			}
 		});
+		// RFC-BPR-0133. The Review tour row: the tour's tab.
+		LocalDraft->workflow()->set_tour_dispatch([this] { open_tour_tab(core::tour_entry_point::workflow_row); });
 		LocalDraft->HandedOff = [this](const core::author_handoff aHandoff) {
 			if (aHandoff == core::author_handoff::ready_for_review && DraftStateDispatch && DraftStateOffer == std::optional{ core::draft_state_change::ready_for_review }) {
 				DraftStateDispatch(core::draft_state_change::ready_for_review);
@@ -301,9 +340,6 @@ namespace bpr::qt {
 			if (CommentsTools != nullptr) {
 				CommentsTools->hide();
 			}
-			if (TourTools != nullptr) {
-				TourTools->hide();
-			}
 		} else {
 			const auto tray = aIndex == author_tour_tab ? tray_tour_tab : tray_findings_tab;
 			if (TrayTabs->currentIndex() != tray) {
@@ -312,6 +348,22 @@ namespace bpr::qt {
 			TrayPages->setCurrentIndex(tray);
 		}
 		AuthorApplying = false;
+	}
+
+	void workbench_window::show_tour_drawer_tab()
+	{
+		// The drawer's Tour tab, in whichever header the drawer wears.
+		if (current_modality() == review_modality::author && AuthorTabs != nullptr && AuthorShown) {
+			if (AuthorTabs->currentIndex() != author_tour_tab) {
+				AuthorTabs->setCurrentIndex(author_tour_tab);
+			} else {
+				show_author_tab(author_tour_tab);
+			}
+			return;
+		}
+		if (TrayTabs != nullptr && TrayTabs->currentIndex() != tray_tour_tab) {
+			TrayTabs->setCurrentIndex(tray_tour_tab);
+		}
 	}
 
 	void workbench_window::remember_author_mode()
@@ -430,6 +482,13 @@ namespace bpr::qt {
 			.Handoff = core::author_handoff_of(*shownCase, external ? core::workflow_publisher::external : core::workflow_publisher::built_in),
 		};
 		presented.Checklist = core::decide_author_checklist({ .Case = *shownCase, .Draft = local ? &*view.Draft : nullptr, .Branch = view.Publishing.Branch });
+		// RFC-BPR-0133 ([[BPR-2449]]). The Review tour row, under Prepare:
+		// Author always shows one way to the tour's tab.
+		if (TourEditor != nullptr) {
+			const auto& tour    = TourEditor->shown();
+			presented.Tour      = core::decide_tour_workflow_row(tour.Loading ? nullptr : tour.Draft.get(), shownCase);
+			presented.Checklist = core::with_tour_row(std::move(presented.Checklist), presented.Tour);
+		}
 		switch (presented.Handoff) {
 		case core::author_handoff::ready_for_review:
 			presented.HandoffEnabled = DraftStateOffer == std::optional{ core::draft_state_change::ready_for_review };
@@ -442,7 +501,7 @@ namespace bpr::qt {
 			break;
 		}
 		if (presented.Case == LocalDraft->author_mode().Case && presented.Handoff == LocalDraft->author_mode().Handoff && presented.HandoffEnabled == LocalDraft->author_mode().HandoffEnabled
-			&& presented.Checklist == LocalDraft->author_mode().Checklist) {
+			&& presented.Checklist == LocalDraft->author_mode().Checklist && presented.Tour == LocalDraft->author_mode().Tour) {
 			return;
 		}
 		LocalDraft->present_author_mode(presented);
@@ -520,9 +579,6 @@ namespace bpr::qt {
 			}
 			if (CommentsTools != nullptr) {
 				CommentsTools->setVisible(!LocalDraftShown && index == tray_comments_tab);
-			}
-			if (TourTools != nullptr) {
-				TourTools->setVisible(index == tray_tour_tab);
 			}
 		}
 		present_author_description_offer();

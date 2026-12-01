@@ -612,6 +612,8 @@ namespace bpr::qt {
 				}
 				LocalDraft->open_file(*path, ReviewViewPicker != nullptr && ReviewViewPicker->view() == review_view::edit);
 				apply_local_comparison();
+				// RFC-BPR-0133. The file chosen shows in place of the tour's tab.
+				close_local_tour_tab();
 			}
 			return;
 		}

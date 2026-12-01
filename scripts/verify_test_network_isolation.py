@@ -954,8 +954,11 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     "application_review_tour_cold_import_public_path": "dos-volume-name",
     # The cold course's sibling: the description's tour link opens the tour.
     "application_review_tour_link_public_path": "private-test-root-refused",
-    # [[BPR-2090]]. Its sibling: Home shows over the Tour page.
+    # [[BPR-2090]]. Its sibling: Home shows over the tour's tab.
     "application_review_tour_page_home_public_path": "unmeasured (registered on macOS)",
+    # RFC-BPR-0133 ([[BPR-2450]]). Its sibling: a private draft on someone
+    # else's pull request is kept and shown nowhere.
+    "application_review_tour_others_draft_public_path": "unmeasured (registered on macOS)",
     # [[BPR-2088]]. Registered without its pin; added with BPR-2090's.
     "application_review_tour_publication_home-open": "unmeasured (registered on macOS)",
     # [[BPR-2339]]. The reconciliation course's held-read variant, registered

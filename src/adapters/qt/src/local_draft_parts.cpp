@@ -845,6 +845,7 @@ namespace bpr::qt {
 	void local_draft_parts::present_author_mode(const local_draft_author_mode& aAuthorMode)
 	{
 		AuthorMode = aAuthorMode;
+		WorkflowArea->present_tour(aAuthorMode.Tour);
 		WorkflowArea->present_checklist(aAuthorMode.Checklist, aAuthorMode.Case);
 		present_handoff();
 	}

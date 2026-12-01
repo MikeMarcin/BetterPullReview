@@ -492,7 +492,12 @@ namespace {
 		if (!e2e::wait_until_plain([&] { return window.files_drawer()->contents_view()->model()->rowCount() >= 5 && panel->profile_selector()->count() > 0; }, minutes(1))) {
 			return fail(*application, "live-tour-open");
 		}
-		window.open_review_tour();
+		// RFC-BPR-0133. The tour is written in its own tab; the fixture's
+		// account opened this pull request.
+		window.open_tour_tab();
+		if (!e2e::wait_until_plain([&] { return window.tour_tab_shown(); }, minutes(1))) {
+			return fail(*application, "live-tour-tab");
+		}
 		auto* const editor = window.tour_editor();
 		auto* const chat   = editor->side_chat();
 		auto* const tour   = editor->tour_agent();

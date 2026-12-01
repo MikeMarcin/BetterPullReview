@@ -1,5 +1,7 @@
 #include "bpr/qt/local_draft_workflow_area.hpp"
 
+#include "bpr/core/tour_authoring.hpp"
+
 #include "bpr/qt/agent_feature.hpp"
 #include "wrapping_row.hpp"
 
@@ -414,6 +416,29 @@ namespace bpr::qt {
 		rebuild();
 	}
 
+	void local_draft_workflow_area::set_tour_dispatch(std::function<void()> aOpen) { OpenTour = std::move(aOpen); }
+
+	void local_draft_workflow_area::present_tour(const core::tour_workflow_row& aTour)
+	{
+		if (TourRow == aTour) {
+			return;
+		}
+		TourRow = aTour;
+		// The row's words follow the tour: the checklist is drawn again.
+		Checklist = { };
+	}
+
+	auto local_draft_workflow_area::tour_state_words(const core::tour_workflow_row& aTour) -> QString
+	{
+		switch (aTour.State) {
+		case core::tour_workflow_state::not_started: return QObject::tr("Not started");
+		case core::tour_workflow_state::published:   return QObject::tr("Published");
+		case core::tour_workflow_state::draft:       break;
+		}
+		const auto stops = aTour.Stops == 1U ? QObject::tr("1 stop") : QObject::tr("%1 stops").arg(aTour.Stops);
+		return aTour.ToAccept == 0U ? QObject::tr("Draft, %1, all accepted").arg(stops) : QObject::tr("Draft, %1, %2 to accept").arg(stops).arg(aTour.ToAccept);
+	}
+
 	void local_draft_workflow_area::present_checklist(const core::author_checklist& aChecklist, const core::author_case aCase)
 	{
 		if (Checklist == aChecklist && Case == aCase) {
@@ -596,7 +621,9 @@ namespace bpr::qt {
 				who->setPalette(whoPalette);
 				whereAt->addWidget(who, 0, Qt::AlignTop);
 			}
-			auto* const state = label(short_state(entry, action), group, QStringLiteral("localDraftWorkflowState"));
+			// RFC-BPR-0133. The Review tour row says where the tour stands.
+			const auto  tour  = entry.Id == core::tour_checklist_row_id;
+			auto* const state = label(tour ? tour_state_words(TourRow) : short_state(entry, action), group, QStringLiteral("localDraftWorkflowState"));
 			if (entry.Mark == core::checklist_mark::reported_unmet) {
 				auto statePalette = state->palette();
 				statePalette.setColor(QPalette::WindowText, danger_ink(palette()));
@@ -629,6 +656,15 @@ namespace bpr::qt {
 				second->addWidget(control);
 				return control;
 			};
+			if (tour) {
+				// Its one button: the tour's tab, in Author.
+				const auto started = TourRow.State != core::tour_workflow_state::not_started;
+				button(started ? QObject::tr("Open tour") : QObject::tr("Prepare"), QStringLiteral("authorReviewTour"), [this] {
+					if (OpenTour) {
+						OpenTour();
+					}
+				})->setToolTip(started ? QObject::tr("Open the tour in its tab, to write it") : QObject::tr("Prepare a review tour: it opens in its own tab"));
+			}
 			if (entry.Id == "worktree" && ChooseWorktree) {
 				button(QObject::tr("Choose Worktree…"), QStringLiteral("authorChooseWorktree"), [this] { ChooseWorktree(); })
 					->setToolTip(QObject::tr("Where this pull request's branch is checked out."));

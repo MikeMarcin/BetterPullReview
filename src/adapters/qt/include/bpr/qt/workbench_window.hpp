@@ -38,6 +38,7 @@
 #include "bpr/core/review_comment_range.hpp"
 #include "bpr/core/review_round_trip.hpp"
 #include "bpr/core/suggest_change.hpp"
+#include "bpr/core/tour_authoring.hpp"
 #include "bpr/core/unattachable_comment.hpp"
 #include "bpr/core/view_filter_memory.hpp"
 #include "bpr/core/workbench_interaction.hpp"
@@ -1280,17 +1281,45 @@ namespace bpr::qt {
 		[[nodiscard]] auto        prepare_tour_action() const noexcept -> QAction*;
 		[[nodiscard]] auto        add_tour_stop_action() const noexcept -> QAction*;
 		[[nodiscard]] auto        tour_editor() const noexcept -> review_tour_editor*;
-		/// \brief [[BPR-1593]]. Expand: the tour page in the main pane; with
-		/// \p aPublication, at what GitHub will show.
 		/// \brief [[RFC-BPR-0105]]. The composition is opening a pull request
 		/// in this window, from Home, a link or a restored review: the review
 		/// surface returns to its default now, so a tab chosen while the pull
 		/// request loads is kept, and a refresh never resets it.
 		void begin_review_open();
-		void open_tour_page(bool aPublication = false);
-		/// \brief [[BPR-1593]]. Back to the code: the route in the drawer.
-		void               close_tour_page();
-		[[nodiscard]] auto tour_page_open() const noexcept -> bool;
+		/// \brief RFC-BPR-0133 ([[BPR-2446]], [[BPR-2449]]). An entry point of
+		/// tour writing, as the core decides it (`core::decide_tour_entry`):
+		/// for the pull request's author the tour's tab comes in front
+		/// ("Tour of #N" in the strip the files' tabs are in, its document
+		/// where the comparison stands, both drawers kept) and the window
+		/// goes to Author. A second use brings the same tab in front. For
+		/// anyone else nothing of tour writing exists and nothing happens.
+		void open_tour_tab(core::tour_entry_point aPoint = core::tour_entry_point::prepare);
+		/// \brief RFC-BPR-0133 ([[BPR-2448]]). Follows the tour in the
+		/// drawer's Tour tab, beside the code: the drawer open on Tour, in
+		/// Review or, where the window already is, Author.
+		/// \param aKeepStep Arriving from the follower itself: the keyboard
+		/// stays where it is.
+		void follow_tour(bool aKeepStep = false);
+		/// \brief RFC-BPR-0133. Whether tour writing is offered to the
+		/// viewer: `core::tour_writing_offered` of the window's author case.
+		[[nodiscard]] auto tour_writing_offered() const -> bool;
+		/// \brief RFC-BPR-0133 ([[BPR-2448]]). What the drawer's Tour tab
+		/// holds now, as the core decided.
+		[[nodiscard]] auto tour_drawer_content() const noexcept -> core::tour_drawer_content { return TourContent; }
+		/// \brief RFC-BPR-0133. The author's invitation: one sentence and
+		/// Prepare review tour, while there is no tour.
+		[[nodiscard]] auto tour_invitation() const noexcept -> QWidget* { return TourInvitation; }
+		/// \brief RFC-BPR-0133. The tour's tab is the document in front.
+		[[nodiscard]] auto tour_tab_shown() const noexcept -> bool { return TourShown; }
+		/// \brief RFC-BPR-0133. Where the tour's document stands while its
+		/// tab is in front: in the comparison's place.
+		[[nodiscard]] auto tour_document() const noexcept -> QWidget* { return TourDocument; }
+		/// \brief RFC-BPR-0133 ([[BPR-2447]]). The tour's chats in the drawer's
+		/// Tour tab, beside the tour's tab.
+		[[nodiscard]] auto tour_chats() const noexcept -> report_chats_drawer* { return TourChats; }
+		/// \brief RFC-BPR-0133. The tab's title: "Tour of #22", or "Tour of
+		/// this draft" for a local draft.
+		[[nodiscard]] auto tour_tab_title() const -> QString;
 		/// \brief [[BPR-1594]]. The Agent tab, and its two keys' actions.
 		[[nodiscard]] auto agent_tab() const noexcept -> agent_tab_view* { return AgentTab; }
 		/// \brief [[BPR-2051]], owner decision 2026-11-11 ("A + footer 1").
@@ -1332,7 +1361,6 @@ namespace bpr::qt {
 		auto               open_local_comment(std::uint64_t aId) -> bool;
 		[[nodiscard]] auto open_agent_action() const noexcept -> QAction* { return OpenAgentAction; }
 		[[nodiscard]] auto ask_agent_action() const noexcept -> QAction* { return AskAgentAction; }
-		void               open_review_tour(bool aKeepStep = false);
 		/// \brief [[BPR-1129]]. Comment: Option-C (Alt+C), window-owned.
 		///
 		/// \details [[BPR-1133]]. It answers the selected review thread when
@@ -3404,8 +3432,8 @@ namespace bpr::qt {
 		QToolButton*    NextNewCommentButton = nullptr;
 		QWidget*        DefectRow            = nullptr;
 		QWidget*        CommentsTools        = nullptr;
-		/// [[BPR-1593]]. The Tour tab's tools, and the tour page.
-		QWidget* TourTools  = nullptr;
+		/// The Tour tab's holder: the follower, the tour's chats or the
+		/// author's invitation (RFC-BPR-0133).
 		QWidget* TourHolder = nullptr;
 		/// [[BPR-1781]]. The homes in Review's tray of what Overview's drawer
 		/// borrows: the conversation panel and the agent's page. While
@@ -3423,11 +3451,39 @@ namespace bpr::qt {
 		void                                                                      follow_overview_tour(overview_tour_gesture aGesture);
 		/// \brief [[BPR-1781]]. Opens the pull request's conversation on
 		/// Overview, and the comment `aIdentity` in it when one is named.
-		void     open_pull_request_conversation(const std::string& aIdentity);
-		QWidget* TourPage     = nullptr;
-		QWidget* TourPageBody = nullptr;
-		bool     TourPageOpen = false;
-		void     wire_tour_page();
+		void open_pull_request_conversation(const std::string& aIdentity);
+		/// RFC-BPR-0133. The tour's tab: where its document stands, whether it
+		/// is in front, and what the drawer's Tour tab says meanwhile.
+		QWidget* TourDocument = nullptr;
+		bool     TourShown    = false;
+		/// RFC-BPR-0133 ([[BPR-2447]]). Beside the tour's tab the drawer's Tour
+		/// tab holds the tour's chats, in the pages a report's chats have: how
+		/// to start one, a row for each part with a chat, or the one chat.
+		report_chats_drawer* TourChats = nullptr;
+		/// How many of each part's answers were seen, by the part's key
+		/// (`core::tour_chat_key`), for the tour these chats are about.
+		std::map<std::string, std::size_t> TourChatSeen;
+		std::optional<core::tour_owner>    TourChatSeenFor;
+		void                               refresh_tour_chats();
+		void                               show_tour_drawer_tab();
+		/// RFC-BPR-0133 ([[BPR-2448]]). What the Tour tab holds, and the
+		/// invitation it shows the author who has no tour.
+		QWidget*                  TourInvitation = nullptr;
+		core::tour_drawer_content TourContent    = core::tour_drawer_content::nothing;
+		core::overview_tour_kind  TourKind       = core::overview_tour_kind::hidden;
+		void                      apply_tour_drawer_content();
+		void                      show_followed_stop();
+		/// \brief RFC-BPR-0133. A local draft's files are not tabs: its
+		/// tour's tab is the one tab, and showing the draft's code closes it.
+		void close_local_tour_tab();
+		/// RFC-BPR-0133 ([[BPR-2449]]). Tour writing is the author's: the
+		/// entry points exist for them alone.
+		void apply_tour_authoring();
+		/// The pull request's tour, at `aStop`: the tour's tab for its
+		/// writer, the follower for anyone else.
+		void go_to_tour_stop(core::tour_stop_id aStop);
+		void apply_tour_surface(bool aShown);
+		void wire_tour_surfaces();
 		/// [[BPR-2051]]. The footer's setup state, from the Agent tab's setup.
 		void present_agent_footer_setup();
 		/// \brief [[RFC-BPR-0105]]. A pull request opened in this window
@@ -3874,24 +3930,16 @@ namespace bpr::qt {
 		bool                RightConversationEndpointCurrent = false;
 		agent_launch_panel* AgentPanel                       = nullptr;
 		review_tour_editor* TourEditor                       = nullptr;
-		/// [[BPR-1925]]. The Tour tab: the tour, and beside it the chat about
-		/// its marked part while one is open.
-		QSplitter* TourChatSplit = nullptr;
-		/// [[BPR-1925]]. The drawer's width while the Tour tab shows a chat:
-		/// the design's 740 until the reviewer drags it, then theirs for as
-		/// long as the window is open. The narrow width stays the host's.
-		int  TourChatWidth = 740;
-		bool TourChatSized = false;
 		/// [[BPR-1925]]. How many parts have a chat, on the Tour tab.
 		QWidget* TrayTourCount = nullptr;
 		/// Expand and Restore of a chat with an agent. Expanded, the Agent
-		/// tab or the Tour tab's chat widens the right drawer over the code
-		/// up to the drawers on the left, and the item's chat covers the
-		/// document column beside it; what each covered is put back exactly.
+		/// tab or the Tour tab's chat widens the right drawer over the centre
+		/// (the code, or the tour's tab the tour's chat stands beside) up to
+		/// the drawers on the left, and the item's chat covers the document
+		/// column beside it; what each covered is put back exactly.
 		core::chat_expansion ChatExpansion;
 		QList<int>           ChatExpansionSizes;
 		int                  ChatExpansionSplitterWidth = 0;
-		QList<int>           ChatExpansionTourSizes;
 		/// The centre's own minimum width while the item's chat covers the
 		/// document column, which the centre kept as its floor.
 		int                ChatExpansionCentreMinimum = 0;
@@ -3906,12 +3954,13 @@ namespace bpr::qt {
 		[[nodiscard]] auto drawer_chat_expanded() const -> bool;
 		[[nodiscard]] auto keyboard_chat() const -> std::optional<core::chat_column>;
 		[[nodiscard]] auto item_chat_shown(bool aDrawerOpen) const -> bool;
-		/// [[BPR-1925]]. Opens or closes the chat column (in the Tour tab, or
-		/// beside the tour on its page) and widens or narrows the drawer.
-		void show_tour_chat(bool aShown);
-		void update_tour_chat_badge();
-		/// [[BPR-1925]]. Whether the drawer holds the tour and its chat now.
-		[[nodiscard]] auto                     tour_chat_wide() const -> bool;
+		[[nodiscard]] auto tour_chat_shown(bool aDrawerOpen) const -> bool;
+		/// RFC-BPR-0133. A part's chat opened or closed: opened, the tour's
+		/// tab is in front, the drawer is open on its Tour tab and the chat
+		/// is its page; closed, the list of the tour's chats is. The drawer's
+		/// width is not changed.
+		void                                   show_tour_chat(bool aShown);
+		void                                   update_tour_chat_badge();
 		QAction*                               PrepareTourAction = nullptr;
 		QAction*                               AddTourStopAction = nullptr;
 		private_review_panel*                  PrivateReview     = nullptr;

@@ -253,9 +253,14 @@ auto main(int argc, char** argv) -> int
 		// [[BPR-2179]] look prompts-v002: the queue course starts with the
 		// look's seeded prompts, whose conditions nest.
 		options.PromptExamplesLook = course == "queue";
-		auto terminal              = false;
-		auto startup               = access::start(app::detail::github_public_path_fixture::returning_review_v1,
-												   std::move(options), [&](auto aResult) { terminal = true; if (aResult) { application = std::move(*aResult); } });
+		// RFC-BPR-0133. Tour writing is the author's: the tour course's
+		// account opened the pull request.
+		if (course == "tour-queue") {
+			options.PullRequestAuthor = application::github_actor_record{ .Actor = application::github_actor_id{ "U_fixture_jiayin" }, .Login = "jiayin" };
+		}
+		auto terminal = false;
+		auto startup  = access::start(app::detail::github_public_path_fixture::returning_review_v1,
+									  std::move(options), [&](auto aResult) { terminal = true; if (aResult) { application = std::move(*aResult); } });
 		wait([&] { return terminal && startup && startup->is_quiescent(); }, "startup terminal");
 		expect(application != nullptr, "startup succeeds");
 		application->show();
@@ -269,7 +274,13 @@ auto main(int argc, char** argv) -> int
 		auto* const tab        = window.agent_tab();
 		auto* const cards      = window.conversation_panel()->cards();
 		const auto  path       = QStringLiteral("src/engine/renderer.cpp");
-		wait([&] { return window.what_changed_action()->isEnabled(); }, "the returning pull request's commits are read");
+		// RFC-BPR-0133. The tour course's account opened the pull request: it
+		// has no earlier review to return to, and its tour is what is ready.
+		if (course == "tour-queue") {
+			wait([&] { return window.prepare_tour_action()->isEnabled() && !window.tour_editor()->shown().Loading; }, "the author's pull request offers its tour");
+		} else {
+			wait([&] { return window.what_changed_action()->isEnabled(); }, "the returning pull request's commits are read");
+		}
 		if (course == "setup-review") {
 			// [[BPR-2245]] (owner, 2026-11-17): "after I clicked check it did
 			// set up the workspace and the agent and it looks like it did
@@ -613,7 +624,10 @@ auto main(int argc, char** argv) -> int
 			// the draft's answer as the Ask more seed and the proposal in the
 			// request, and revises that proposal.
 			agent_ready(window);
-			window.open_review_tour();
+			// RFC-BPR-0133. The tour is written in its own tab, by the pull
+			// request's author.
+			window.open_tour_tab();
+			wait([&] { return window.tour_tab_shown(); }, "the tour's tab opens");
 			auto* const editor = window.tour_editor();
 			auto* const panel  = editor->tour_agent();
 			auto* const chat   = editor->side_chat();

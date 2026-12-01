@@ -358,6 +358,10 @@ until the owner answered it on 2026-11-25.
 5. **The rest of the header note.** The owner's note on the header stops at
    "And then ". What followed?
 
+### Owner amendment (2026-12-01): a tour is written in its own tab
+
+The owner accepted [RFC-BPR-0133](RFC-BPR-0133-a-tour-is-written-in-its-own-tab.md) on 2026-12-01 (attended review `017a037d3aeb753a0c549dc1aecc3ea0`). For this RFC: a tour part's chat is hosted by the drawer's Tour tab beside the tour's tab, not by a column of the Tour tab. The component, the one header row, History, the composer, the transcript, the notices and the conversation contract are unchanged. Every obligation not named stands, and no acceptance criterion here is rewritten.
+
 ## Acceptance criteria
 
 - **AC01:** In the Agent tab, the tour side chat and the item side chat the header is one row from one widget and one core value: what the chat is about, History where the chat has sessions, Copy where it has none, Close where the column closes; no row holds a New session button.

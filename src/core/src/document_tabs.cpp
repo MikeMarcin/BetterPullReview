@@ -74,7 +74,7 @@ namespace bpr::core {
 			auto& tab = aState.Tabs[*index];
 			// RFC-BPR-0128. A report is shown as it is: nothing loads. A file
 			// chosen while it shows is still to be taken ([[BPR-2233]]).
-			if (tab.report()) {
+			if (tab.document()) {
 				aState.Chosen = chosen;
 				tab.State     = document_tab_view_state::ready;
 				return std::nullopt;
@@ -147,13 +147,13 @@ namespace bpr::core {
 			// file's tab: the tab already showing it, else the file tab nearest
 			// before the report takes it, else a new tab after the report. The
 			// report's tab stays beside it.
-			if (aState.Tabs[*index].report()) {
-				const auto showing = std::ranges::find_if(aState.Tabs, [&aIntent](const document_tab& aTab) { return !aTab.report() && aTab.View.File == aIntent.File; });
+			if (aState.Tabs[*index].document()) {
+				const auto showing = std::ranges::find_if(aState.Tabs, [&aIntent](const document_tab& aTab) { return !aTab.document() && aTab.View.File == aIntent.File; });
 				if (showing != aState.Tabs.end()) {
 					return activate(aState, static_cast<std::size_t>(std::distance(aState.Tabs.begin(), showing)));
 				}
 				for (auto before = *index; before > 0U; --before) {
-					if (!aState.Tabs[before - 1U].report()) {
+					if (!aState.Tabs[before - 1U].document()) {
 						auto& taken     = aState.Tabs[before - 1U];
 						taken.View.File = aIntent.File;
 						taken.View.Selection.reset();
@@ -207,7 +207,7 @@ namespace bpr::core {
 			if (!index) {
 				return refused(unknown_tab);
 			}
-			if (aState.Tabs[*index].report()) {
+			if (aState.Tabs[*index].document()) {
 				return refused(report_tab);
 			}
 			auto tab = new_tab(aState, aState.Tabs[*index].View);
@@ -299,7 +299,7 @@ namespace bpr::core {
 				return refused(unknown_tab);
 			}
 			auto& tab = aState.Tabs[*index];
-			if (tab.report()) {
+			if (tab.document()) {
 				return refused(report_tab);
 			}
 			if (tab.View.Comparison == *aState.WindowComparison) {
@@ -320,7 +320,7 @@ namespace bpr::core {
 			if (!index) {
 				return refused(unknown_tab);
 			}
-			if (aState.Tabs[*index].report()) {
+			if (aState.Tabs[*index].document()) {
 				return refused(report_tab);
 			}
 			const auto& pair = aState.Tabs[*index].View.Comparison;
@@ -343,7 +343,7 @@ namespace bpr::core {
 			auto& tab = aState.Tabs[*index];
 			// Q9: while a report is the active tab the comparison's controls
 			// are off; a comparison chosen anyway is the window's.
-			if (tab.report()) {
+			if (tab.document()) {
 				if (aState.WindowComparison == aIntent.Comparison) {
 					return { };
 				}
@@ -394,6 +394,29 @@ namespace bpr::core {
 				return refused(tab_limit);
 			}
 			tab->Report      = aIntent.Report;
+			const auto index = active_index(aState);
+			const auto at    = index ? *index + 1U : aState.Tabs.size();
+			aState.Tabs.insert(aState.Tabs.begin() + static_cast<std::ptrdiff_t>(at), std::move(*tab));
+			return activate(aState, at);
+		}
+
+		[[nodiscard]] auto apply(document_tabs_state& aState, const open_tour_tab_intent& /*aIntent*/) -> document_tabs_output
+		{
+			// RFC-BPR-0133. One tour per pull request, so one tab: opening
+			// it again brings the open one in front, as a report's does.
+			const auto open = std::ranges::find(aState.Tabs, true, &document_tab::Tour);
+			if (open != aState.Tabs.end()) {
+				if (aState.Active == open->Id) {
+					aState.Chosen.reset();
+					return { };
+				}
+				return activate(aState, static_cast<std::size_t>(std::distance(aState.Tabs.begin(), open)));
+			}
+			auto tab = new_tab(aState, window_review_position{ });
+			if (!tab) {
+				return refused(tab_limit);
+			}
+			tab->Tour        = true;
 			const auto index = active_index(aState);
 			const auto at    = index ? *index + 1U : aState.Tabs.size();
 			aState.Tabs.insert(aState.Tabs.begin() + static_cast<std::ptrdiff_t>(at), std::move(*tab));
@@ -532,7 +555,7 @@ namespace bpr::core {
 		if (active == nullptr) {
 			return aReflected != aSelected;
 		}
-		if (active->report()) {
+		if (active->document()) {
 			return aState.Chosen == aSelected;
 		}
 		return active->View.File != aSelected;
@@ -662,7 +685,7 @@ namespace bpr::core {
 		// RFC-BPR-0128 Q10: a report comes back through its card, not here.
 		auto active = std::optional<std::uint32_t>{ };
 		for (const auto& tab : aState.Tabs) {
-			if (tab.report()) {
+			if (tab.document()) {
 				continue;
 			}
 			if (aState.Active == tab.Id) {
@@ -679,7 +702,7 @@ namespace bpr::core {
 
 	auto has_own_comparison(const document_tabs_state& aState, const document_tab& aTab) noexcept -> bool
 	{
-		return !aTab.report() && aState.WindowComparison && aTab.View.Comparison != *aState.WindowComparison;
+		return !aTab.document() && aState.WindowComparison && aTab.View.Comparison != *aState.WindowComparison;
 	}
 
 	auto find_tab(const document_tabs_state& aState, const document_tab_id aTab) noexcept -> const document_tab*

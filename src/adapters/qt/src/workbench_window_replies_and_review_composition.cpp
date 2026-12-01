@@ -3,6 +3,7 @@
 #include "bpr/core/review_publication_policy.hpp"
 #include "bpr/core/suggestion_draft.hpp"
 #include "bpr/core/thread_reply.hpp"
+#include "bpr/core/tour_authoring.hpp"
 #include "bpr/qt/compose_review_sheet.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/github_conversation_model.hpp"
@@ -428,36 +429,40 @@ namespace bpr::qt {
 		if (OverviewPage == nullptr || OverviewPage->status_drawer() == nullptr || TourEditor == nullptr) {
 			return;
 		}
+		// RFC-BPR-0133. One rule for who writes a tour: whoever the window
+		// offers Author to. A private draft on a pull request the viewer did
+		// not open is shown nowhere (question 7), here or in the drawer.
 		const auto& shown  = TourEditor->shown();
-		const auto  author = OverviewPage->projection().has_value() && std::ranges::any_of(OverviewPage->projection()->Status.Roles.Roles, [](const core::review_role& aRole) { return aRole.Kind == core::review_role_kind::author; });
-		const auto  tour   = core::decide_overview_tour(shown.Draft.get(), shown.Offered.get(), author);
+		const auto  tour   = core::decide_overview_tour(shown.Draft.get(), shown.Offered.get(), tour_writing_offered());
 		auto* const drawer = OverviewPage->status_drawer();
 		if (drawer->tour_summary()->shown() != tour || drawer->tour_summary()->head() != TourEditor->head()) {
 			drawer->tour_summary()->present(tour, TourEditor->head());
 		}
 		drawer->set_tour_tab_shown(tour.Kind != core::overview_tour_kind::hidden);
+		TourKind = tour.Kind;
+		apply_tour_drawer_content();
+		// The Workflow checklist's Review tour row follows the tour.
+		present_author_mode();
 	}
 
 	void workbench_window::follow_overview_tour(const overview_tour_gesture aGesture)
 	{
-		// [[BPR-1781]]. The tab presents and routes: writing and following
-		// are Review's, beside the code.
+		// [[BPR-1781]]. The tab presents and routes. RFC-BPR-0133: writing is
+		// the tour's tab's, in Author; following is the drawer's, beside the
+		// code.
 		switch (aGesture) {
 		case overview_tour_gesture::prepare:
-			if (PrepareTourAction != nullptr && PrepareTourAction->isEnabled()) {
-				PrepareTourAction->trigger();
-			} else {
-				open_review_tour();
-			}
+			open_tour_tab(core::tour_entry_point::overview);
 			return;
 		case overview_tour_gesture::continue_tour:
-			open_review_tour();
+			open_tour_tab(core::tour_entry_point::overview);
 			// Its own place: the stop it was on, or the first.
 			if (const auto* const stop = TourEditor->selected_stop(); stop != nullptr) {
 				TourEditor->go_to_stop(stop->Id);
 			} else if (TourEditor->shown().Draft && !TourEditor->shown().Draft->Stops.empty()) {
 				TourEditor->go_to_stop(TourEditor->shown().Draft->Stops.front().Id);
 			}
+			TourEditor->reveal_open_stop();
 			return;
 		case overview_tour_gesture::start_tour:
 			if (TourStartDispatch) {
@@ -487,20 +492,33 @@ namespace bpr::qt {
 
 	void workbench_window::start_tour_at_published_stop(const std::string& aPost, const core::published_tour_stop& aStop)
 	{
-		open_review_tour();
+		follow_tour();
 		if (!TourEditor->shown().Draft) {
 			return;
 		}
 		if (const auto stop = core::find_published_tour_stop(*TourEditor->shown().Draft, aPost, aStop)) {
 			TourEditor->go_to_stop(*stop);
+			show_followed_stop();
+		}
+	}
+
+	void workbench_window::show_followed_stop()
+	{
+		// RFC-BPR-0133. A tour is followed beside its code. Started while the
+		// tour's tab is in front (the author's own published tour, by its
+		// link), the stop's file comes in front and the drawer follows; in
+		// the drawer the arrival has already shown it.
+		if (TourEditor->mode() == tour_editor_mode::document) {
+			TourEditor->trigger(tour_editor_action::navigate_stop);
 		}
 	}
 
 	void workbench_window::start_tour_at_first_stop()
 	{
-		open_review_tour();
+		follow_tour();
 		if (TourEditor->shown().Draft && !TourEditor->shown().Draft->Stops.empty()) {
 			TourEditor->go_to_stop(TourEditor->shown().Draft->Stops.front().Id);
+			show_followed_stop();
 		}
 	}
 
@@ -551,13 +569,6 @@ namespace bpr::qt {
 		}
 		if (CompositionPage != nullptr) {
 			page = DiscussPage;
-		}
-		// [[BPR-1593]]. The tour page covers Review while it is open, with no
-		// drawers beside it.
-		if (TourPageOpen && TourPage != nullptr) {
-			if (Modality != nullptr && Modality->current() == review_modality::review && CompositionPage == nullptr) {
-				page = TourPage;
-			}
 		}
 		// The composer column shows the one page being written, and the
 		// conversations narrow to a list beside it.
@@ -1643,8 +1654,27 @@ namespace bpr::qt {
 				menu->addAction(action);
 			}
 		}
-		menu->addSeparator();
-		menu->addAction(AddTourStopAction);
+		// RFC-BPR-0133 ([[BPR-2451]]). The author's alone: Add tour stop, and,
+		// while a stop is being written in the tour's tab, these lines for it.
+		if (tour_writing_offered()) {
+			menu->addSeparator();
+			menu->addAction(AddTourStopAction);
+			const auto written = TourEditor != nullptr ? TourEditor->stop_being_written() : std::nullopt;
+			const auto draft   = TourEditor != nullptr ? TourEditor->shown().Draft : nullptr;
+			if (written && draft) {
+				const auto found = std::ranges::find(draft->Stops, *written, &core::tour_stop::Id);
+				if (found != draft->Stops.end()) {
+					auto* const use = menu->addAction(tr("Use these lines for stop %1").arg(found - draft->Stops.begin() + 1));
+					use->setObjectName(QStringLiteral("useLinesForTourStopAction"));
+					use->setToolTip(tr("Point the stop you are writing at the lines selected here. No code is copied or changed."));
+					connect(use, &QAction::triggered, this, [this] {
+						TourEditor->trigger(tour_editor_action::retarget_stop);
+						// Back to the stop being written, with its new lines.
+						open_tour_tab(core::tour_entry_point::edit_tour);
+					});
+				}
+			}
+		}
 		return menu;
 	}
 

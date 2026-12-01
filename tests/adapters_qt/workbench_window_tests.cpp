@@ -50,6 +50,7 @@
 #include "bpr/qt/review_tour_editor.hpp"
 #include "bpr/qt/side_chat_panel.hpp"
 #include "bpr/qt/suggestion_editor.hpp"
+#include "bpr/qt/tour_agent_panel.hpp"
 #include "bpr/qt/tour_publication_surfaces.hpp"
 #include "bpr/qt/view_picker.hpp"
 #include "bpr/qt/workbench_strip.hpp"
@@ -1553,6 +1554,21 @@ namespace {
 	}
 
 	void process_events();
+
+	/// \brief RFC-BPR-0133. Makes \p aWindow the pull request's author's and
+	/// stands in for the tab host: tour writing is offered, and the tour's
+	/// tab opens, comes in front and closes as the host would publish it.
+	void author_with_tour_tab(qt::workbench_window& aWindow)
+	{
+		aWindow.set_pull_request_author_case(core::author_case::open_pull_request);
+		aWindow.set_document_tab_dispatch([&aWindow](const core::document_tab_intent& aIntent) {
+			auto tabs = application::document_tabs_projection{ };
+			if (std::holds_alternative<core::open_tour_tab_intent>(aIntent)) {
+				tabs.Tabs.push_back({ .Id = core::document_tab_id{ 1 }, .State = core::document_tab_view_state::ready, .Active = true, .Tour = true });
+			}
+			aWindow.publish(tabs);
+		});
+	}
 	void window_key(qt::workbench_window& aWindow, int aKey, Qt::KeyboardModifiers aModifiers);
 
 	/// \brief [[BPR-1815]]. The owner, 2026-10-29: a toggle for one pane or
@@ -1912,8 +1928,17 @@ namespace {
 		auto* const ask = window.findChild<QWidget*>(QStringLiteral("workbenchAuthorAsk"));
 		expect(ask != nullptr && window.file_search_tabs()->currentWidget() == ask && window.file_search_tabs()->isTabVisible(window.file_search_tabs()->indexOf(ask)) && !window.file_search_tabs()->isTabVisible(0),
 			   "without a worktree, This update asks for one in place of Files");
-		expect(window.local_draft()->workflow()->checklist().Rows.size() == 1U && window.local_draft()->workflow()->checklist().Rows.front().Wait == core::checklist_wait::worktree,
-			   "the rows that need a worktree wait for it");
+		// RFC-BPR-0133. The Review tour row is the author's own, under
+		// Prepare, with its one button; it waits for nothing.
+		{
+			const auto& rows   = window.local_draft()->workflow()->checklist().Rows;
+			const auto  review = std::ranges::find(rows, core::tour_checklist_row_id, &core::checklist_row::Id);
+			expect(rows.size() == 2U && review != rows.end() && review->Task == "Review tour" && review->Section == core::checklist_section::prepare && review->Wait == core::checklist_wait::none
+					   && std::ranges::count(rows, core::checklist_wait::worktree, &core::checklist_row::Wait) == 1,
+				   "the Review tour row stands under Prepare, and the row that needs a worktree waits for it");
+			auto* const tour = window.local_draft()->workflow()->findChild<QPushButton*>(QStringLiteral("authorReviewTour"));
+			expect(tour != nullptr && tour->isVisibleTo(drawer) && tour->text() == QStringLiteral("Prepare"), "with no tour yet the row says Prepare");
+		}
 		window.author_tabs()->setCurrentIndex(1);
 		process_events();
 		window.choose_modality(qt::review_modality::review);
@@ -7502,9 +7527,19 @@ namespace {
 
 		// The code's right-click: a line outside the selection is selected
 		// first; Add comment and Suggest change show their keys.
-		const auto  changed = window.comparison_surface()->line_rect(core::diff_side::right, 12U);
-		const auto  point   = code->viewport()->mapFrom(window.comparison_surface(), changed.center());
-		auto* const menu    = window.code_context_menu(code, point);
+		const auto changed = window.comparison_surface()->line_rect(core::diff_side::right, 12U);
+		const auto point   = code->viewport()->mapFrom(window.comparison_surface(), changed.center());
+		// RFC-BPR-0133. Add tour stop is the author's: on a pull request the
+		// account did not open the code's menu does not hold it.
+		{
+			auto* const others = window.code_context_menu(code, point);
+			expect(std::ranges::none_of(others->actions(), [](const QAction* aAction) { return aAction->objectName() == QStringLiteral("addTourStopAction") || aAction->objectName() == QStringLiteral("useLinesForTourStopAction"); }),
+				   "for a pull request the account did not open, the code's menu has no Add tour stop");
+			delete others;
+		}
+		window.set_pull_request_author_case(core::author_case::open_pull_request);
+		process_events();
+		auto* const menu = window.code_context_menu(code, point);
 		expect(window.comparison_surface()->selection().has_value() && window.comparison_surface()->selection()->PreferredLine.Line == 12U,
 			   "a right-click outside the selection selects its line first");
 		admit(window.comparison_surface()->selection());
@@ -10851,9 +10886,16 @@ namespace {
 		application::tour_presentation tour;
 		tour.Draft = std::make_shared<const core::review_tour>(tests::review_tour_fixture());
 		editor->present(tour);
-		window.open_review_tour();
+		author_with_tour_tab(window);
+		window.open_tour_tab();
 		editor->show_stops();
 		process_events();
+		expect(window.tour_tab_shown() && editor->mode() == qt::tour_editor_mode::document && window.current_modality() == qt::review_modality::author, "the tour is written in its tab, in Author");
+		// The author who chooses Review keeps the tab; Compose review, a
+		// reviewer's command, is Review's.
+		window.choose_modality(qt::review_modality::review);
+		process_events();
+		expect(window.tour_tab_shown() && editor->mode() == qt::tour_editor_mode::document, "choosing Review keeps the tour's tab in front");
 		auto* const outline  = editor->outline();
 		auto* const retarget = editor->findChild<QAction*>(QStringLiteral("tourRetarget"));
 		auto* const menu     = editor->findChild<QMenu*>(QStringLiteral("tourStopMenu"));
@@ -10888,22 +10930,51 @@ namespace {
 		window_key(window, Qt::Key_U, Qt::AltModifier | Qt::ShiftModifier);
 		expect(fired == std::vector{ qt::tour_editor_action::retarget_stop } && stack->currentWidget() == start,
 			   "Option-Shift-U on the outline retargets the edited stop once and opens nothing else");
+		// RFC-BPR-0133 ([[BPR-2451]]). While a stop is written in the tour's
+		// tab, the code's menu offers its lines for that stop. Taken, the stop
+		// is pointed at them through the editor's own retarget and the tour's
+		// tab is in front at the stop, still being written.
+		const auto lines_action = [](const QMenu& aMenu) -> QAction* {
+			const auto offered = aMenu.actions();
+			const auto found   = std::ranges::find_if(offered, [](const QAction* aAction) { return aAction->objectName() == QStringLiteral("useLinesForTourStopAction"); });
+			return found != offered.end() ? *found : nullptr;
+		};
 		{
-			auto* const collapse = editor->stop_collapse_button();
-			expect(collapse != nullptr, "the selected card has its collapse control");
-			collapse->click();
+			fired.clear();
+			auto* const pane = window.comparison_surface()->right_pane();
+			auto* const code = window.code_context_menu(pane, QPoint{ 4, 4 });
+			auto* const use  = lines_action(*code);
+			expect(use != nullptr && use->text() == QStringLiteral("Use these lines for stop 1") && use->toolTip().contains(QStringLiteral("No code is copied")),
+				   "the code's menu offers these lines for the stop being written, by its number");
+			use->trigger();
+			process_events();
+			expect(fired == std::vector{ qt::tour_editor_action::retarget_stop } && window.tour_tab_shown() && editor->selected_stop() != nullptr
+					   && editor->stop_being_written() == std::optional{ editor->selected_stop()->Id },
+				   "taken, the stop is retargeted once and the tour's tab is in front at the stop being written");
+			delete code;
+			// Returning to the tab entered Author; this course goes on in
+			// Review, where Compose review is.
+			expect(window.current_modality() == qt::review_modality::author, "returning to the tour's tab puts the window in Author");
+			window.choose_modality(qt::review_modality::review);
+			process_events();
 		}
+		// RFC-BPR-0133. A card of the tour's tab does not collapse; Cancel
+		// reads the stop again and withholds the retarget.
+		editor->cancel_stop_edit();
 		process_events();
+		{
+			auto* const pane = window.comparison_surface()->right_pane();
+			auto* const code = window.code_context_menu(pane, QPoint{ 4, 4 });
+			expect(lines_action(*code) == nullptr, "with no stop being written the code's menu offers no lines for one");
+			delete code;
+		}
 		outline->setFocus(Qt::OtherFocusReason);
 		process_events();
-		expect(editor->stop_collapsed() && editor->stop_view().Mode == core::tour_stop_view_mode::read && !retarget->isVisible(), "collapsing finishes editing and withholds retarget");
+		expect(!editor->stop_collapsed() && editor->stop_view().Mode == core::tour_stop_view_mode::read && !retarget->isVisible(), "reading again withholds retarget");
 		window_key(window, Qt::Key_U, Qt::AltModifier | Qt::ShiftModifier);
-		expect(fired.size() == 1U && stack->currentWidget() == start, "Option-Shift-U on a collapsed stop retargets nothing and opens no page");
+		expect(fired.size() == 1U && stack->currentWidget() == start, "Option-Shift-U on a read stop retargets nothing and opens no page");
 		window_key(window, Qt::Key_Space, Qt::NoModifier);
-		expect(!editor->stop_collapsed(), "Space on the outline reopens the stop");
-		// [[BPR-2013]]. Reopening the current stop shows its code, like any arrival.
-		expect(fired.size() == 2U && fired.back() == qt::tour_editor_action::navigate_stop, "reopening the stop shows its code");
-		fired.pop_back();
+		expect(!editor->stop_collapsed() && fired.size() == 1U, "Space on the outline collapses nothing in the tour's tab, and shows no code");
 		editSelected();
 		window_key(window, Qt::Key_U, Qt::AltModifier | Qt::ShiftModifier);
 		expect(fired == std::vector{ qt::tour_editor_action::retarget_stop, qt::tour_editor_action::retarget_stop } && stack->currentWidget() == start, "editing the reopened stop re-enables exactly one retarget per key press");
@@ -14100,6 +14171,9 @@ namespace {
 		auto  course  = line_gesture_course{ true };
 		auto& unified = course.pane();
 		expect(course.Surface->one_pane_enabled() && unified.isVisible(), "the one-pane comparison is shown");
+		// RFC-BPR-0133. The pull request's author's window: the code's menu
+		// holds Add tour stop.
+		course.Window.set_pull_request_author_case(core::author_case::open_pull_request);
 		course.reset();
 
 		// A right-click on an unchanged row is on its head line.
@@ -15046,7 +15120,8 @@ namespace {
 		application::tour_presentation presentation;
 		presentation.Draft = std::make_shared<const core::review_tour>(tour);
 		editor->present(presentation);
-		window.open_review_tour();
+		author_with_tour_tab(window);
+		window.open_tour_tab();
 		editor->show_stops();
 		process_events();
 		auto* const outline = editor->outline();
@@ -15101,20 +15176,26 @@ namespace {
 		auto* const stop = window.add_tour_stop_action();
 		expect(stop != nullptr && window.actions().contains(stop) && stop->shortcut() == QKeySequence{ QStringLiteral("Alt+Shift+T") } && window.pull_request_menu()->actions().contains(stop),
 			   "Option-Shift-T is still the window's Add tour stop, in the Pull Request menu");
-		window.open_review_tour();
+		// RFC-BPR-0133. It is the author's: not in the menu for anyone else.
+		expect(!stop->isVisible() && !window.prepare_tour_action()->isVisible(), "for a pull request the account did not open, the menu holds no Add tour stop or Prepare review tour");
+		author_with_tour_tab(window);
 		process_events();
-		auto* const tools = window.findChild<QWidget*>(QStringLiteral("workbenchTourTools"));
-		expect(tools != nullptr && window.findChild<QToolButton*>(QStringLiteral("workbenchAddTourStopTool")) == nullptr
-				   && tools->findChild<QToolButton*>(QStringLiteral("workbenchExpandTourTool")) != nullptr,
-			   "the Tour tab's header has Expand and no Add stop");
+		expect(stop->isVisible() && window.prepare_tour_action()->isVisible(), "the pull request's author has both");
+		window.follow_tour();
+		process_events();
+		expect(window.findChild<QWidget*>(QStringLiteral("workbenchTourTools")) == nullptr && window.findChild<QToolButton*>(QStringLiteral("workbenchAddTourStopTool")) == nullptr
+				   && window.findChild<QToolButton*>(QStringLiteral("workbenchExpandTourTool")) == nullptr,
+			   "the Tour tab's header has no Add stop and no Expand: the tour is written in its own tab");
 		window.hide();
 	}
 
-	/// \brief [[BPR-1593]]. RFC-BPR-0085 D4 and AC06: the Tour tab is the
-	/// route, the brief one card, the current stop written in place on it;
-	/// Expand opens the tour page in the main pane with no drawers, its
-	/// outline, the stop and what GitHub will show; Back to the code returns
-	/// to the route with the drawers as they were.
+	/// \brief [[BPR-1593]], RFC-BPR-0085 D4 as RFC-BPR-0133 amends it. The
+	/// drawer's Tour tab is the route, followed: every stop in view, the
+	/// current one open in place, with none of the writer's controls. The
+	/// tour is written in its own tab in the main pane, in Author, with both
+	/// drawers kept: its title and state, the head card, every stop a card,
+	/// and what GitHub will show behind Publish…. No tour page, Back to the
+	/// code or Expand remains.
 	void test_the_tour_is_a_route_expanding_to_its_page()
 	{
 		const auto           root = qEnvironmentVariable("BPR_TOUR_RENDER_ROOT");
@@ -15139,12 +15220,13 @@ namespace {
 		presentation.Draft    = std::make_shared<const core::review_tour>(tour);
 		presentation.Selected = core::tour_stop_id{ 2 };
 		editor->present(presentation);
-		window.open_review_tour();
+		author_with_tour_tab(window);
+		window.follow_tour();
 		editor->show_stops();
 		process_events();
 		auto* const outline = editor->outline();
-		auto* const tools   = window.findChild<QWidget*>(QStringLiteral("workbenchTourTools"));
-		expect(editor->mode() == qt::tour_editor_mode::route && outline->isVisible() && outline->count() == 2 && outline->verticalScrollBar()->maximum() == 0,
+		expect(editor->mode() == qt::tour_editor_mode::route && window.tour_drawer_content() == core::tour_drawer_content::follower && outline->isVisible() && outline->count() == 2
+				   && outline->verticalScrollBar()->maximum() == 0,
 			   "the Tour tab is the route: every stop in view, no list of its own to scroll");
 		// [[BPR-2199]]. The route's height is summed from each row's measure,
 		// so each row measures what the list lays it out at, in any font:
@@ -15154,18 +15236,41 @@ namespace {
 			expect(outline->sizeHintForRow(row) == outline->visualItemRect(outline->item(row)).height(),
 				   "route row " + std::to_string(row) + " measures as tall as the list lays it out");
 		}
-		// [[BPR-1805]]. A written stop opens in place to read, its pencil beside it.
+		// [[BPR-1805]]. A written stop opens in place to read. RFC-BPR-0133:
+		// followed, it has no pencil, no chat toggle and no trash; Previous,
+		// the next stop, Accept and Edit tour are what the author has there.
 		expect(editor->stop_view().Mode == core::tour_stop_view_mode::read && editor->stop_reader()->isVisible() && outline->isAncestorOf(editor->stop_reader()) && outline->itemWidget(outline->item(1)) != nullptr,
 			   "the current stop opens in place on the route");
-		expect(!editor->findChild<QTabWidget*>(QStringLiteral("tourRoadmap"))->isVisible() && tools != nullptr && tools->isVisible(),
-			   "the route shows no section tabs, and the tab row has Expand ([[BPR-2176]]: no Add stop)");
-		editor->show_stops();
-		process_events();
+		const auto shown = [&window](const char* const aName) {
+			const auto parts = window.conversations_drawer()->findChildren<QWidget*>(QString::fromLatin1(aName));
+			return std::ranges::any_of(parts, [&window](const QWidget* aPart) { return aPart->isVisibleTo(window.conversations_drawer()); });
+		};
+		for (const auto* const name : { "tourStopEdit", "tourStopChat", "tourStopRemove", "tourAddStop", "tourDraftTour", "tourHeadPublish", "tourStopMagic" }) {
+			expect(!shown(name), std::string{ "the follower has no " } + name);
+		}
+		expect(!editor->tour_agent()->isVisibleTo(&window), "nor the drafting row");
+		expect(editor->previous_button()->isVisible() && editor->next_button()->isVisible() && editor->edit_tour_button()->isVisible(), "it has Previous, the next stop and, for the author, Edit tour");
+		expect(!editor->findChild<QTabWidget*>(QStringLiteral("tourRoadmap"))->isVisible(), "the route shows no section tabs");
 		const auto violations = qt::drawer_principle_violations(*editor);
 		expect(violations.isEmpty(), "the route keeps RFC-BPR-0085's principles: " + violations.join(QStringLiteral("; ")).toStdString());
 		if (!root.isEmpty()) {
 			expect(window.grab().save(root + QStringLiteral("/tour-route.png"), "PNG"), "the route render is saved");
 		}
+		// Edit tour: the tour's tab, in Author, at the stop the follower was
+		// at, with both drawers beside it.
+		editor->edit_tour_button()->click();
+		process_events();
+		expect(window.tour_tab_shown() && editor->mode() == qt::tour_editor_mode::document && window.tour_document()->isVisible() && window.tour_document()->isAncestorOf(editor)
+				   && window.current_modality() == qt::review_modality::author && editor->selected_stop() != nullptr && editor->selected_stop()->Id == core::tour_stop_id{ 2 },
+			   "Edit tour opens the tour's tab in Author at the follower's stop");
+		expect(window.conversations_drawer()->isVisible() && window.files_drawer()->isVisible(), "both drawers stay beside the tour's tab");
+		expect(editor->document_title()->isVisible() && editor->document_title()->text() == QStringLiteral("Tour of this draft") && editor->head_card()->isVisible() && editor->head_card()->isAncestorOf(editor->head_bar()),
+			   "the tab's document has its title and its head card: " + editor->document_title()->text().toStdString());
+		expect(editor->stop_card_at(0) != nullptr && editor->stop_card_at(1) != nullptr && editor->stop_card_reader(0) != nullptr && editor->stop_card_reader(0)->isVisible() && editor->stop_card_reader(1) == editor->stop_reader(),
+			   "every stop is a card with its explanation: the open one with its fields, the other to read");
+		expect(window.findChild<QWidget*>(QStringLiteral("workbenchTourPage")) == nullptr && window.findChild<QPushButton*>(QStringLiteral("workbenchTourPageBack")) == nullptr
+				   && window.findChild<QSplitter*>(QStringLiteral("workbenchTourChatSplit")) == nullptr,
+			   "no tour page, Back to the code or chat column remains");
 		// [[BPR-1776]], the owner's photograph of 2026-10-26 ("don't even
 		// appear to be buttons"): every stop action is the raised shared
 		// chip, and More is one sign that still opens its menu.
@@ -15194,25 +15299,25 @@ namespace {
 			editor->cancel_stop_edit();
 			process_events();
 		}
-
-		window.findChild<QToolButton*>(QStringLiteral("workbenchExpandTourTool"))->click();
+		// What GitHub will show is a section of the tab, opened and closed.
+		expect(!editor->publication_panel()->isVisible(), "what GitHub will show is closed until asked for");
+		editor->show_publication(true);
 		process_events();
-		auto* const page = window.findChild<QWidget*>(QStringLiteral("workbenchTourPage"));
-		expect(window.tour_page_open() && page != nullptr && page->isVisible() && page->isAncestorOf(editor) && editor->mode() == qt::tour_editor_mode::page
-				   && !window.conversations_drawer()->isVisible() && !window.files_drawer()->isVisible(),
-			   "Expand opens the tour page in the main pane, with no drawers beside it");
-		expect(editor->stop_reader()->isVisible() && !outline->isAncestorOf(editor->stop_reader()) && editor->publication_panel()->isVisible() && outline->isVisible(),
-			   "the page has the outline, the stop and what GitHub will show, together");
+		expect(editor->publication_panel()->isVisible() && window.tour_document()->isAncestorOf(editor->publication_panel()), "Publish… opens what GitHub will show in the tab");
 		if (!root.isEmpty()) {
-			expect(window.grab().save(root + QStringLiteral("/tour-page.png"), "PNG"), "the page render is saved");
+			expect(window.grab().save(root + QStringLiteral("/tour-tab.png"), "PNG"), "the tab's render is saved");
 		}
-		auto escape = QKeyEvent{ QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier };
-		window.findChild<QPushButton*>(QStringLiteral("workbenchTourPageBack"))->click();
+		editor->findChild<QToolButton*>(QStringLiteral("tourPublicationClose"))->click();
 		process_events();
-		static_cast<void>(escape);
-		expect(!window.tour_page_open() && editor->mode() == qt::tour_editor_mode::route && window.conversations_drawer()->isVisible() && window.files_drawer()->isVisible()
-				   && window.tray_tabs()->currentIndex() == 1 && editor->stop_reader()->isVisible() && outline->isAncestorOf(editor->stop_reader()),
-			   "Back to the code returns to the route, the drawers as they were");
+		expect(!editor->publication_panel()->isVisible(), "and its Close closes it");
+		// A second use brings the same tab in front; closed, the drawer
+		// follows again.
+		window.open_tour_tab();
+		process_events();
+		expect(window.tour_tab_shown() && window.document_tabs()->tab_bar()->count() == 1, "a second use brings the same tab in front");
+		window.publish(application::document_tabs_projection{ });
+		process_events();
+		expect(!window.tour_tab_shown() && editor->mode() == qt::tour_editor_mode::route && window.conversations_drawer()->isAncestorOf(editor), "with its tab closed the tour is the drawer's to follow again");
 		window.hide();
 	}
 
@@ -23087,36 +23192,55 @@ namespace {
 		editor->present({ .Draft = std::make_shared<const core::review_tour>(core::review_tour{ }) });
 		process_events();
 		expect(!drawer->tour_tab_shown(), "with the offer gone and not the author, the tab goes");
-		overview.Status.Roles.Roles = { core::review_role{ .Kind = core::review_role_kind::author } };
-		window.publish(overview);
-		process_events();
-		expect(drawer->tour_tab_shown() && summary->shown().Kind == core::overview_tour_kind::prepare, "the author with no tour is offered Prepare");
+		// RFC-BPR-0133, question 7. A private draft on a pull request the
+		// account did not open is shown nowhere: no Tour tab here, none in
+		// Review's drawer.
 		auto draft = tests::review_tour_fixture();
 		editor->present({ .Draft = std::make_shared<const core::review_tour>(draft) });
 		process_events();
-		expect(summary->shown().Kind == core::overview_tour_kind::writer && summary->stop_titles().size() == static_cast<qsizetype>(draft.Stops.size()),
-			   "the author's draft shows its stops");
+		expect(!drawer->tour_tab_shown() && summary->shown().Kind == core::overview_tour_kind::hidden && window.tour_drawer_content() == core::tour_drawer_content::nothing && !window.tray_tabs()->isTabVisible(1),
+			   "a private draft on a pull request the account did not open is shown nowhere");
+		editor->present({ .Draft = std::make_shared<const core::review_tour>(core::review_tour{ }) });
+		process_events();
+		// One rule for who writes a tour: whoever the window offers Author to.
+		overview.Status.Roles.Roles = { core::review_role{ .Kind = core::review_role_kind::author } };
+		window.publish(overview);
+		author_with_tour_tab(window);
+		process_events();
+		expect(drawer->tour_tab_shown() && summary->shown().Kind == core::overview_tour_kind::prepare && summary->action()->text() == QStringLiteral("Prepare review tour"), "the author with no tour is offered Prepare");
+		expect(window.tour_drawer_content() == core::tour_drawer_content::invitation && window.tray_tabs()->isTabVisible(1), "and Review's drawer invites them too");
+		editor->present({ .Draft = std::make_shared<const core::review_tour>(draft) });
+		process_events();
+		expect(summary->shown().Kind == core::overview_tour_kind::writer && summary->stop_titles().size() == static_cast<qsizetype>(draft.Stops.size()) && summary->action()->text() == QStringLiteral("Open tour"),
+			   "the author's draft shows its stops, with Open tour");
 		// [[BPR-1993]], RFC-BPR-0099 AC07. A stop row has its file, lines and
 		// first sentence and opens that stop in Review; the state line and
 		// actions are the Tour tab head's. [[BPR-2274]]: no Problem or Solution.
 		expect(summary->stop_places() == QStringList{ QStringLiteral("item.cpp, lines 4\u20136") } && summary->stop_leads() == QStringList{ QStringLiteral("Keep raw text <details>hidden</details>") },
 			   "a stop row has its file, its lines and its first sentence");
-		expect(summary->head() == editor->head() && summary->head_bar()->isVisibleTo(summary) && summary->head_bar()->state_label()->accessibleName() == editor->head_bar()->state_label()->accessibleName() && summary->head_bar()->shown_actions() == editor->head_bar()->shown_actions(),
-			   "the state line and actions are the Tour tab head's");
-		expect(summary->head_bar()->button(core::tour_head_action::publish) != nullptr && summary->head_bar()->button(core::tour_head_action::publish)->isEnabled() == editor->head_bar()->button(core::tour_head_action::publish)->isEnabled(), "Publish… is offered on Overview as in the Tour tab");
+		// RFC-BPR-0133. The tour's own head, as its tab draws it: the drawer's
+		// follower says the same state and offers none of its actions.
+		expect(summary->head() == editor->head() && summary->head_bar()->isVisibleTo(summary) && summary->head_bar()->state_label()->accessibleName() == editor->head_bar()->state_label()->accessibleName()
+				   && summary->head_bar()->shown_actions() == editor->head().Actions && editor->head_bar()->shown_actions().empty(),
+			   "the state line and actions are the tour's head's; the follower's bar keeps the state and no action");
+		expect(summary->head_bar()->button(core::tour_head_action::publish) != nullptr && summary->head_bar()->button(core::tour_head_action::publish)->isEnabled() == !editor->head().PublishDisabled, "Publish… is offered on Overview as in the tour's tab");
 		drawer->show_tab(qt::overview_drawer_tab::tour);
 		process_events();
 		summary->open_row(0U);
 		process_events();
-		expect(!window.showing_overview() && window.tray_tabs()->currentIndex() == 1 && editor->selected_stop() != nullptr && editor->selected_stop()->Id == draft.Stops.front().Id, "a stop row opens that stop in Review");
+		expect(!window.showing_overview() && window.tour_tab_shown() && window.current_modality() == qt::review_modality::author && editor->selected_stop() != nullptr && editor->selected_stop()->Id == draft.Stops.front().Id,
+			   "a stop row opens that stop in the tour's tab, in Author");
+		window.publish(application::document_tabs_projection{ });
 		window.choose_modality(qt::review_modality::overview);
 		drawer->show_tab(qt::overview_drawer_tab::tour);
 		process_events();
 		summary->action()->click();
 		process_events();
-		expect(!window.showing_overview() && window.tray_tabs()->currentIndex() == 1 && window.current_modality() == qt::review_modality::review,
-			   "Continue in Review opens Review's Tour tab");
+		expect(!window.showing_overview() && window.tour_tab_shown() && window.current_modality() == qt::review_modality::author && editor->mode() == qt::tour_editor_mode::document,
+			   "Open tour opens the tour's tab and enters Author");
 		expect(editor->selected_stop() != nullptr && editor->selected_stop()->Id == draft.Stops.front().Id, "at its stop");
+		window.publish(application::document_tabs_projection{ });
+		process_events();
 
 		// [[BPR-1806]]. A published tour stop's Open in tour is offered while
 		// the window has a published tour, and opens Review's Tour tab at the
@@ -23143,8 +23267,9 @@ namespace {
 		asked.Title   = "Renamed on GitHub";
 		window.start_tour_at_published_stop("review-comment:PRRC_how", asked);
 		process_events();
-		expect(window.tray_tabs()->currentIndex() == 1 && editor->selected_stop() != nullptr && editor->selected_stop()->Id == core::tour_stop_id{ 2 },
-			   "Open in tour opens the Tour tab at the stop bound to the comment");
+		expect(window.tray_tabs()->currentIndex() == 1 && editor->mode() == qt::tour_editor_mode::route && window.tour_drawer_content() == core::tour_drawer_content::follower && editor->selected_stop() != nullptr
+				   && editor->selected_stop()->Id == core::tour_stop_id{ 2 },
+			   "Open in tour follows the tour in the drawer's Tour tab, at the stop bound to the comment");
 		editor->present({ .Draft = std::make_shared<const core::review_tour>(core::review_tour{ }) });
 		process_events();
 		expect(!cards->tour_open_offered(), "without a published tour, Open in tour is withdrawn");

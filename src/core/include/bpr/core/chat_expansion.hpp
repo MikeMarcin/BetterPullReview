@@ -9,7 +9,7 @@
 /// the code, up to the drawers on the left, and the way back.
 /// \details Owner: "Add expand / restore (or whatever language is common) to
 /// side chats and agent tabs. Let it take up all horizontal space up to the
-/// left drawers area". The Agent tab, the Tour tab's chat column and the side
+/// left drawers area". The Agent tab, the Tour tab's chat and the side
 /// chat about one review item each wear Expand in their header row. Expanded,
 /// the chat covers the code (or the report) and stops at the drawers on the
 /// left; Restore puts it back beside the code at the width it had. One chat
@@ -24,8 +24,9 @@ namespace bpr::core {
 	enum class chat_column : std::uint8_t {
 		/// The Agent tab, in the right drawer.
 		agent_tab,
-		/// The Tour tab's chat column, beside the tour in the right drawer: a
-		/// tour part's chat, the whole tour's and a local draft's discussion.
+		/// The Tour tab's chat, the page of the right drawer's Tour tab beside
+		/// the tour's tab (RFC-BPR-0133): a tour part's chat, the whole
+		/// tour's and a local draft's discussion.
 		tour,
 		/// The side chat about one review item, beside the code or report.
 		review_item,

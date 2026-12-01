@@ -44,18 +44,20 @@ namespace {
 
 	void test_my_draft()
 	{
-		auto draft  = core::review_tour{ };
-		draft.Stops = { stop(1, "The cache", core::tour_preparation::ready), stop(2, "", core::tour_preparation::needs_attention) };
-		for (const auto author : { true, false }) {
-			const auto shown = core::decide_overview_tour(&draft, nullptr, author);
-			expect(shown.Kind == overview_tour_kind::writer && !shown.Published, "a private draft is mine, whoever wrote the pull request");
-			expect(shown.Stops.size() == 2U, "every stop");
-			expect(shown.Stops[0].Title == "The cache" && shown.Stops[0].Preparation == core::tour_preparation::ready
-					   && shown.Stops[1].Preparation == core::tour_preparation::needs_attention,
-				   "each stop with its readiness, in order");
-		}
+		auto draft       = core::review_tour{ };
+		draft.Stops      = { stop(1, "The cache", core::tour_preparation::ready), stop(2, "", core::tour_preparation::needs_attention) };
+		const auto shown = core::decide_overview_tour(&draft, nullptr, true);
+		expect(shown.Kind == overview_tour_kind::writer && !shown.Published, "the author's private draft is the writer's");
+		expect(shown.Stops.size() == 2U, "every stop");
+		expect(shown.Stops[0].Title == "The cache" && shown.Stops[0].Preparation == core::tour_preparation::ready
+				   && shown.Stops[1].Preparation == core::tour_preparation::needs_attention,
+			   "each stop with its readiness, in order");
+		// RFC-BPR-0133, question 7: kept on disk, shown nowhere.
+		expect(core::decide_overview_tour(&draft, nullptr, false).Kind == overview_tour_kind::hidden, "a private draft on a pull request I did not open is shown nowhere");
 		draft.Remote = published(true);
 		expect(core::decide_overview_tour(&draft, nullptr, true).Published, "a tour I published says so");
+		const auto closed = core::decide_overview_tour(&draft, nullptr, false);
+		expect(closed.Kind == overview_tour_kind::reader && closed.Imported && closed.Published, "a tour I published and may no longer write (a closed pull request) is followed");
 		const auto none = core::review_tour{ };
 		expect(core::decide_overview_tour(&none, nullptr, true).Kind == overview_tour_kind::prepare, "[[BPR-2274]] a draft with no stops is not begun");
 	}
@@ -76,6 +78,7 @@ namespace {
 		auto mine        = offered;
 		mine.Remote->Own = true;
 		expect(core::decide_overview_tour(&seed, &mine, true).Kind == overview_tour_kind::prepare, "my own published tour, not yet loaded, is continued from Prepare");
+		expect(core::decide_overview_tour(&seed, &mine, false).Kind == overview_tour_kind::reader, "and is a tour to follow where I may not write one");
 		auto empty  = offered;
 		empty.Stops = { };
 		expect(core::decide_overview_tour(&seed, &empty, false).Kind == overview_tour_kind::hidden, "an offer with no stops is no tour");

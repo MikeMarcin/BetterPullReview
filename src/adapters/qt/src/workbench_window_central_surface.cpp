@@ -574,6 +574,19 @@ namespace bpr::qt {
 		documentColumn->addWidget(SplitStrip);
 		documentColumn->addWidget(ComparisonSurface, 1);
 		documentColumn->addWidget(ReportView, 1);
+		// RFC-BPR-0133 ([[BPR-2446]]). The tour's tab shows the tour's
+		// document in the comparison's place, as a report's tab shows a
+		// report; the one tour editor stands here while its tab is in front.
+		TourDocument = new QWidget{ ComparisonPage };
+		TourDocument->setObjectName(QStringLiteral("workbenchTourDocument"));
+		TourDocument->setAccessibleName(tr("Tour"));
+		{
+			auto* const holding = new QVBoxLayout{ TourDocument };
+			holding->setContentsMargins(0, 0, 0, 0);
+			holding->setSpacing(0);
+		}
+		TourDocument->hide();
+		documentColumn->addWidget(TourDocument, 1);
 		besideChat->addWidget(DocumentColumn, 1);
 		ItemSideChat   = new qt::item_side_chat{ ComparisonPage };
 		ItemChatColumn = besideChat;
@@ -1933,39 +1946,68 @@ namespace bpr::qt {
 		TrayPages = new QStackedWidget{ conversationShell };
 		TrayPages->setObjectName(QStringLiteral("workbenchTrayPages"));
 		TrayPages->addWidget(CommentsScroll);
-		// [[BPR-1593]]. The Tour tab is the route; its editor moves to the tour
-		// page on Expand and back on Back to the code, so it sits in a holder.
+		// The Tour tab is the route; its editor moves to the tour's tab while
+		// that is in front (RFC-BPR-0133) and back, so it sits in a holder.
 		TourHolder = new QWidget{ conversationShell };
 		TourHolder->setObjectName(QStringLiteral("workbenchTourHolder"));
 		auto* const tourHolding = new QVBoxLayout{ TourHolder };
 		tourHolding->setContentsMargins(0, 0, 0, 0);
 		TourEditor = new review_tour_editor{ TourHolder };
+		// In the drawer the tour is followed (RFC-BPR-0133).
+		TourEditor->set_mode(tour_editor_mode::route);
+		TourEditor->set_edit_tour_dispatch([this] { open_tour_tab(core::tour_entry_point::edit_tour); });
 		tourHolding->addWidget(TourEditor);
-		// [[BPR-1925]], owner 2026-11-07: "it's kind of weird that the
-		// sidechat is so decoupled from the tour when it's really about the
-		// tour". BPR-1914 v004 docked the chats at the window's edge, where a
-		// Stop 1 chat stayed beside the Comments tab. The chat is now the Tour
-		// tab's second column: the tour on the left, the chat about its marked
-		// part on the right. It goes with the tab, and while it is open the
-		// drawer widens to hold both (`tour_chat_wide`).
-		TourChatSplit = new QSplitter{ Qt::Horizontal, conversationShell };
-		TourChatSplit->setObjectName(QStringLiteral("workbenchTourChatSplit"));
-		TourChatSplit->setChildrenCollapsible(false);
-		// [[BPR-1991]]. The tab's head and agent bar stay put; the editor
-		// scrolls its own route between them.
-		TourChatSplit->addWidget(TourHolder);
+		// RFC-BPR-0133 ([[BPR-2448]]). The author who has no tour yet: one
+		// sentence and Prepare review tour.
+		TourInvitation = new QWidget{ TourHolder };
+		TourInvitation->setObjectName(QStringLiteral("workbenchTourInvitation"));
+		TourInvitation->setAccessibleName(tr("No tour yet"));
+		{
+			auto* const column = new QVBoxLayout{ TourInvitation };
+			column->setContentsMargins(12, 14, 12, 12);
+			column->setSpacing(10);
+			auto* const words = new QLabel{ tr("A tour walks reviewers through this pull request, stop by stop. Nothing in it is published until you publish it."), TourInvitation };
+			words->setObjectName(QStringLiteral("workbenchTourInvitationText"));
+			words->setWordWrap(true);
+			words->setTextFormat(Qt::PlainText);
+			words->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+			column->addWidget(words);
+			auto* const prepare = new QPushButton{ tr("Prepare review tour"), TourInvitation };
+			prepare->setObjectName(QStringLiteral("workbenchTourInvitationPrepare"));
+			connect(prepare, &QPushButton::clicked, this, [this] { open_tour_tab(core::tour_entry_point::prepare); });
+			column->addWidget(prepare, 0, Qt::AlignLeft);
+			column->addStretch(1);
+		}
+		TourInvitation->hide();
+		tourHolding->addWidget(TourInvitation, 1);
+		// RFC-BPR-0133 ([[BPR-2447]]). Beside the tour's tab the Tour tab
+		// holds the tour's chats, in the component and pages a report's
+		// chats use ([[BPR-2443]]): the drawer keeps its width, and the one
+		// tour chat is its third page.
+		TourChats = new report_chats_drawer{ TourHolder };
+		TourChats->setObjectName(QStringLiteral("tourChatsDrawer"));
+		TourChats->set_words(report_chats_drawer::tour_words());
+		TourChats->set_intents({ .Open = [this](const std::string& aKey) {
+			if (const auto thread = core::tour_thread_of_key(aKey); thread && TourEditor != nullptr) {
+				TourEditor->toggle_side_chat(*thread);
+			}
+		} });
+		TourChats->hide();
+		tourHolding->addWidget(TourChats, 1);
 		auto* const chat = TourEditor->side_chat();
 		// [[BPR-1998]]. Its replies' references open as the Agent tab's do.
 		chat->set_reference_links([this] { return core::agent_reference_files{ .Changed = review_changed_files() }; },
 								  [this](const QString& aPath, const std::uint32_t aFirst, const std::uint32_t aLast, const bool aBefore) { static_cast<void>(go_to_file_line(aPath, aFirst, aBefore, aLast)); });
-		TourChatSplit->addWidget(chat);
-		TourChatSplit->setStretchFactor(0, 9);
-		TourChatSplit->setStretchFactor(1, 11);
+		chat->set_in_drawer(true);
+		TourChats->hold_chat(*chat);
 		chat->hide();
 		TourEditor->set_side_chat_visibility_dispatch([this](const bool aShown) { show_tour_chat(aShown); });
-		TourEditor->set_side_chat_observer([this] { update_tour_chat_badge(); });
-		TrayPages->addWidget(TourChatSplit);
-		wire_tour_page();
+		TourEditor->set_side_chat_observer([this] {
+			update_tour_chat_badge();
+			refresh_tour_chats();
+		});
+		TrayPages->addWidget(TourHolder);
+		wire_tour_surfaces();
 		TrayPages->addWidget(AgentHome);
 		// [[BPR-1290]]. The tab row carries the Comments tab's tools at its
 		// right: Only new, Hide resolved and Next new reply.
@@ -1991,26 +2033,12 @@ namespace bpr::qt {
 		NextCommentButton->setParent(CommentsTools);
 		commentsToolsRow->addWidget(PreviousCommentButton);
 		commentsToolsRow->addWidget(NextCommentButton);
-		// [[BPR-1593]]. The Tour tab's tools: Expand to the tour page.
-		// [[BPR-2176]]: Add stop left; Option-Shift-T, the Pull Request menu
-		// and the code menu add a stop.
-		TourTools = new QWidget{ CommentsTools->parentWidget() };
-		TourTools->setObjectName(QStringLiteral("workbenchTourTools"));
-		auto* const tourToolsRow = new QHBoxLayout{ TourTools };
-		tourToolsRow->setContentsMargins(0, 0, 0, 0);
-		tourToolsRow->setSpacing(1);
-		auto* const expandTour = make_drawer_tool(TourTools, conversation_icon(conversation_glyph::maximize, palette()), tr("Expand to the tour page"), QStringLiteral("workbenchExpandTourTool"));
-		connect(expandTour, &QToolButton::clicked, this, [this] { open_tour_page(false); });
-		tourToolsRow->addWidget(expandTour);
-		TourTools->hide();
 		auto* const trayTools    = new QWidget{ trayHeader };
 		auto* const trayToolsRow = new QHBoxLayout{ trayTools };
 		trayToolsRow->setContentsMargins(0, 0, 0, 0);
 		trayToolsRow->setSpacing(0);
 		CommentsTools->setParent(trayTools);
-		TourTools->setParent(trayTools);
 		trayToolsRow->addWidget(CommentsTools);
-		trayToolsRow->addWidget(TourTools);
 		trayHeader->set_parts(TrayTabs, trayTools);
 		// RFC-BPR-0127. Where even their own row is too narrow for the
 		// tools' words (the link and the Local comment chips beside it), the
@@ -2049,12 +2077,9 @@ namespace bpr::qt {
 			// Beside a report the Comments tab holds the report's chats: the
 			// file comments' tools have nothing there to act on.
 			CommentsTools->setVisible(aIndex == tray_comments_tab && !ConversationPanel->beside_report());
-			TourTools->setVisible(aIndex == tray_tour_tab);
 			apply_thread_marks();
 			refresh_report_chats();
-			// [[BPR-1925]]. The chat goes with the Tour tab; the drawer holds
-			// both while it shows and narrows again on the other tabs.
-			apply_drawer_widths();
+			refresh_tour_chats();
 			const auto blocker = QSignalBlocker{ AiToolsAction };
 			AiToolsSelected    = aIndex == tray_findings_tab;
 			AiToolsAction->setChecked(AiToolsSelected);
@@ -2073,13 +2098,10 @@ namespace bpr::qt {
 														[this](const QString& aPath, const std::uint32_t aFirst, const std::uint32_t aLast, const bool aBefore) { static_cast<void>(go_to_file_line(aPath, aFirst, aBefore, aLast)); });
 			// [[BPR-1993]]. A stop row opens its stop in Review; the head's
 			// actions do what the Tour tab head's do.
-			drawer->tour_summary()->set_stop_dispatch([this](const core::tour_stop_id aStop) {
-				open_review_tour();
-				TourEditor->go_to_stop(aStop);
-			});
+			drawer->tour_summary()->set_stop_dispatch([this](const core::tour_stop_id aStop) { go_to_tour_stop(aStop); });
 			drawer->tour_summary()->set_head_dispatch([this](const core::tour_head_action aAction) {
 				if (aAction == core::tour_head_action::resume) {
-					open_review_tour();
+					open_tour_tab(core::tour_entry_point::overview);
 				}
 				TourEditor->trigger_head(aAction);
 			});

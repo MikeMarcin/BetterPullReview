@@ -4,10 +4,10 @@
 /// side chats and agent tabs. Let it take up all horizontal space up to the
 /// left drawers area". `core::chat_expansion` decides which chat is expanded
 /// and when it steps back; the window lays it out. The Agent tab and the Tour
-/// tab's chat widen the right drawer over the code, up to the drawers on the
-/// left, which keep their widths (the tour's route keeps its own width beside
-/// the chat); the item's chat covers the document column beside it, under
-/// the document tabs. Restore puts back the splitter's sizes as they were.
+/// tab's chat widen the right drawer over the centre (the code, or the tour's
+/// tab the tour's chat stands beside, RFC-BPR-0133), up to the drawers on the
+/// left, which keep their widths; the item's chat covers the document column
+/// beside it, under the document tabs. Restore puts back the splitter's sizes as they were.
 /// Nothing is persisted, and no drag while a chat is expanded becomes the
 /// drawer's width.
 #include "bpr/qt/agent_tab_view.hpp"
@@ -111,7 +111,7 @@ namespace bpr::qt {
 	{
 		// The same pages that take the whole centre and hide the drawers
 		// (`apply_drawer_layout`) leave no chat where Expand reaches it.
-		const auto fullPage = CompositionPage != nullptr || TourPageOpen || local_overview()
+		const auto fullPage = CompositionPage != nullptr || local_overview()
 			|| (Modality != nullptr && (Modality->current() == review_modality::discuss || Modality->current() == review_modality::threads));
 		if (showing_home() || fullPage) {
 			return { };
@@ -119,9 +119,17 @@ namespace bpr::qt {
 		const auto drawer = DrawerStates.Conversations == core::workbench_drawer_state::expanded && TrayTabs != nullptr;
 		return {
 			.AgentTab   = drawer && AgentTab != nullptr && TrayTabs->currentIndex() == tray_findings_tab,
-			.Tour       = tour_chat_wide(),
+			.Tour       = tour_chat_shown(drawer),
 			.ReviewItem = item_chat_shown(drawer),
 		};
+	}
+
+	auto workbench_window::tour_chat_shown(const bool aDrawerOpen) const -> bool
+	{
+		// RFC-BPR-0133. A tour part's chat is the page of the drawer's Tour
+		// tab, beside the tour's tab.
+		return aDrawerOpen && TourShown && TourEditor != nullptr && TourEditor->side_chat()->column_open() && TrayTabs->currentIndex() == tray_tour_tab && TourContent == core::tour_drawer_content::chats && TourChats != nullptr
+			&& TourChats->page() == core::report_chats_page::chat;
 	}
 
 	auto workbench_window::item_chat_shown(const bool aDrawerOpen) const -> bool
@@ -204,55 +212,6 @@ namespace bpr::qt {
 				ChatExpansionSizes         = CentralSplitter->sizes();
 				ChatExpansionSplitterWidth = CentralSplitter->width();
 			}
-			// The tour's route keeps its width beside an expanded chat: the
-			// chat takes what the drawer gains, and gives back only that.
-			if (TourChatSplit != nullptr && TourChatSplit->count() == 2) {
-				if (ChatExpansion.expanded(core::chat_column::tour) && !aWas.expanded(core::chat_column::tour)) {
-					ChatExpansionTourSizes = TourChatSplit->sizes();
-					TourChatSplit->setStretchFactor(0, 0);
-					TourChatSplit->setStretchFactor(1, 1);
-					TourChatSplit->widget(0)->setMaximumWidth(std::max(ChatExpansionTourSizes.at(0), TourChatSplit->widget(0)->minimumWidth()));
-					// Once the drawer has widened, the chat has what it gained.
-					QTimer::singleShot(0, this, [this] {
-						if (TourChatSplit == nullptr || !ChatExpansion.expanded(core::chat_column::tour) || ChatExpansionTourSizes.size() != 2) {
-							return;
-						}
-						const auto sizes = TourChatSplit->sizes();
-						const auto total = sizes.at(0) + sizes.at(1);
-						const auto route = std::min(ChatExpansionTourSizes.at(0), total - TourChatSplit->widget(1)->minimumWidth());
-						if (sizes.at(0) != route) {
-							TourChatSplit->setSizes({ route, total - route });
-						}
-					});
-				} else if (aWas.expanded(core::chat_column::tour) && !ChatExpansion.expanded(core::chat_column::tour)) {
-					// The route stays pinned until the drawer has narrowed back
-					// to the width it had, then both columns are put back.
-					auto attempt = std::make_shared<std::function<void(int)>>();
-					*attempt     = [this, weak = std::weak_ptr{ attempt }](const int aLeft) {
-						if (TourChatSplit == nullptr || ChatExpansion.expanded(core::chat_column::tour)) {
-							return;
-						}
-						const auto sizes = TourChatSplit->sizes();
-						const auto same  = ChatExpansionTourSizes.size() == 2 && sizes.size() == 2 && sizes.at(0) + sizes.at(1) == ChatExpansionTourSizes.at(0) + ChatExpansionTourSizes.at(1);
-						if (!same && aLeft > 0) {
-							if (auto strong = weak.lock(); strong) {
-								QTimer::singleShot(0, this, [strong, aLeft] { (*strong)(aLeft - 1); });
-							}
-							return;
-						}
-						TourChatSplit->widget(0)->setMaximumWidth(QWIDGETSIZE_MAX);
-						TourChatSplit->setStretchFactor(0, 9);
-						TourChatSplit->setStretchFactor(1, 11);
-						// The stretch factors are the split's own again; a
-						// change of them shares the split out anew, so the
-						// sizes are put back after it.
-						if (same) {
-							TourChatSplit->setSizes(ChatExpansionTourSizes);
-						}
-					};
-					QTimer::singleShot(0, this, [attempt] { (*attempt)(8); });
-				}
-			}
 			if (CentreSurface != nullptr) {
 				CentreSurface->setVisible(!drawerNow);
 			}
@@ -271,10 +230,9 @@ namespace bpr::qt {
 				DocumentColumn->setVisible(!item);
 			}
 			apply_drawer_widths();
-			if (drawerWas && !drawerNow && !ApplyingLayout && DrawerStates.Conversations == core::workbench_drawer_state::expanded && tour_chat_wide() == aWas.expanded(core::chat_column::tour) && ChatExpansionSizes.size() == CentralSplitter->count() && CentralSplitter->width() == ChatExpansionSplitterWidth) {
-				// Restored in a window as wide as it was, the drawer holding
-				// what it held (the tour's two columns, or one tab): the
-				// splitter is put back exactly, a squeeze it had included.
+			if (drawerWas && !drawerNow && !ApplyingLayout && DrawerStates.Conversations == core::workbench_drawer_state::expanded && ChatExpansionSizes.size() == CentralSplitter->count() && CentralSplitter->width() == ChatExpansionSplitterWidth) {
+				// Restored in a window as wide as it was: the splitter is put
+				// back exactly, a squeeze it had included.
 				// Otherwise the drawer takes the widths of what shows now.
 				ApplyingLayout = true;
 				CentralSplitter->setSizes(ChatExpansionSizes);

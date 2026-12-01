@@ -47,6 +47,7 @@
 
 #include "../support/review_tour_fixture.hpp"
 
+#include "bpr/application/document_tabs_projection.hpp"
 #include "bpr/application/local_draft_workbench.hpp"
 #include "bpr/application/review_tour_projection.hpp"
 #include "bpr/application/workbench_runtime_ports.hpp"
@@ -58,6 +59,7 @@
 #include "bpr/core/local_draft.hpp"
 #include "bpr/core/review_preflight.hpp"
 #include "bpr/core/review_submission.hpp"
+#include "bpr/core/tour_authoring.hpp"
 #include "bpr/core/workflow_action.hpp"
 #include "bpr/core/workflow_configuration.hpp"
 #include "bpr/qt/agent_feature.hpp"
@@ -78,6 +80,7 @@
 #include "bpr/qt/review_submission_editor.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
 #include "bpr/qt/side_chat_panel.hpp"
+#include "bpr/qt/tour_agent_panel.hpp"
 #include "bpr/qt/workbench_window.hpp"
 
 #include <QAbstractButton>
@@ -557,6 +560,20 @@ namespace {
 		editor->present(presentation);
 	}
 
+	/// \brief RFC-BPR-0133. Makes \p aWindow the pull request's author's and
+	/// stands in for the tab host, so the tour's tab opens and closes.
+	void author_with_tour_tab(qt::workbench_window& aWindow)
+	{
+		aWindow.set_pull_request_author_case(core::author_case::open_pull_request);
+		aWindow.set_document_tab_dispatch([&aWindow](const core::document_tab_intent& aIntent) {
+			auto tabs = application::document_tabs_projection{ };
+			if (std::holds_alternative<core::open_tour_tab_intent>(aIntent)) {
+				tabs.Tabs.push_back({ .Id = core::document_tab_id{ 1 }, .State = core::document_tab_view_state::ready, .Active = true, .Tour = true });
+			}
+			aWindow.publish(tabs);
+		});
+	}
+
 	void test_the_drawer_tabs_fit()
 	{
 		for (const auto& [mode, name] : themes) {
@@ -623,15 +640,66 @@ namespace {
 				settle();
 				const auto principles = qt::drawer_principles{ };
 
-				// The Tour route.
+				// RFC-BPR-0133. The Tour tab. For the author with no tour: the
+				// invitation.
+				author_with_tour_tab(window);
+				window.tour_editor()->set_dispatch([](core::tour_command) { }, [](qt::tour_editor_action) { });
+				{
+					application::tour_presentation none;
+					none.Draft = std::make_shared<const core::review_tour>(core::review_tour{ .Id = core::tour_draft_id{ 1 } });
+					window.tour_editor()->present(none);
+				}
+				window.tray_tabs()->setCurrentIndex(1);
+				settle();
+				expect(window.tour_drawer_content() == core::tour_drawer_content::invitation && window.tour_invitation()->isVisibleTo(drawer), "the author with no tour is invited to prepare one" + at);
+				require_drawer(*drawer, "the Tour tab's invitation" + at);
+				save(window, QStringLiteral("tour-invitation-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+				// The follower: the route, with none of the writer's controls.
 				present_tour(window);
-				window.open_review_tour();
+				window.follow_tour();
 				window.tour_editor()->show_stops();
 				settle();
-				expect(window.tray_tabs()->currentIndex() == 1 && window.tour_editor()->mode() == qt::tour_editor_mode::route, "the Tour tab shows the route" + at);
-				require_drawer(*drawer, "the Tour route" + at);
-				require_whole(*window.tour_editor(), "the Tour route's editor" + at, &principles);
-				save(window, QStringLiteral("tour-route-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+				expect(window.tray_tabs()->currentIndex() == 1 && window.tour_editor()->mode() == qt::tour_editor_mode::route && window.tour_drawer_content() == core::tour_drawer_content::follower,
+					   "the Tour tab follows the tour" + at);
+				expect(window.tour_editor()->edit_tour_button()->isVisibleTo(drawer) && window.tour_editor()->next_button()->isVisibleTo(drawer) && !window.tour_editor()->tour_agent()->isVisibleTo(drawer),
+					   "the follower has Edit tour and its steps, and no drafting row" + at);
+				require_drawer(*drawer, "the Tour follower" + at);
+				require_whole(*window.tour_editor(), "the Tour follower's route" + at, &principles);
+				save(window, QStringLiteral("tour-follower-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+				// Beside the tour's tab: the tour's chats, how to start one and
+				// then a row each. The chat itself is the composed course's.
+				window.open_tour_tab();
+				// Author's drawer opens on Workflow; its Tour tab is the chats'.
+				window.author_tabs()->setCurrentIndex(1);
+				settle();
+				{
+					auto* const tourChats = window.tour_chats();
+					expect(window.tour_tab_shown() && window.tour_drawer_content() == core::tour_drawer_content::chats && tourChats->isVisibleTo(drawer) && tourChats->empty_label()->isVisibleTo(drawer),
+						   "beside the tour's tab the Tour tab says how to start a chat" + at);
+					require_drawer(*drawer, "the tour's chats, none yet" + at);
+					save(window, QStringLiteral("tour-chats-empty-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+					auto rows = std::vector<core::report_chat_row>{ };
+					for (const auto activity : { core::item_chat_activity::unread, core::item_chat_activity::answering, core::item_chat_activity::proposal_waiting, core::item_chat_activity::read }) {
+						auto& row    = rows.emplace_back();
+						row.Key      = rows.size() == 1U ? std::string{ "tour" } : "stop:" + std::to_string(rows.size());
+						row.Title    = rows.size() == 1U ? std::string{ "The whole tour" } : "Stop " + std::to_string(rows.size() - 1U) + ": Zero width is a real state, and this stop's title is long enough to wrap in a narrow drawer";
+						row.Path     = rows.size() == 1U ? std::string{ } : std::string{ "src/engine/shaders/post/a-rather-long-directory-name/bloom.frag" };
+						row.First    = rows.size() == 1U ? 0U : 12U;
+						row.Last     = rows.size() == 1U ? 0U : 13U;
+						row.Rounds   = 2U;
+						row.Activity = activity;
+						row.Excerpt  = "The width is clamped but the height reaches the swap chain as it arrives, and a minimised window reports zero.";
+					}
+					tourChats->present(rows);
+					tourChats->show_page(core::report_chats_page::list);
+					settle();
+					expect(tourChats->row_button(3U) != nullptr && tourChats->row_button(3U)->isVisibleTo(drawer), "the tour's chats are listed" + at);
+					require_drawer(*drawer, "the tour's chats" + at);
+					save(window, QStringLiteral("tour-chats-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+				}
+				window.publish(application::document_tabs_projection{ });
+				window.choose_modality(qt::review_modality::review);
+				settle();
 
 				// The Agent tab.
 				window.tray_tabs()->setCurrentIndex(2);
@@ -743,6 +811,9 @@ namespace {
 					fixture.LastStopId = 2;
 					fixture.Stops.push_back(second);
 					application::tour_presentation presentation;
+					// RFC-BPR-0133. The author's window: a private draft and
+					// Prepare review tour are the author's alone.
+					window.set_pull_request_author_case(core::author_case::open_pull_request);
 					if (std::string_view{ tour } == "draft") {
 						presentation.Draft = std::make_shared<const core::review_tour>(fixture);
 					} else if (std::string_view{ tour } == "reader") {
@@ -1017,19 +1088,20 @@ namespace {
 				window.close_review_sheet();
 				settle();
 
-				// The tour page.
+				// RFC-BPR-0133. The tour's tab: its document in the main pane,
+				// between both drawers, with what GitHub will show open.
 				window.choose_modality(qt::review_modality::review);
 				present_tour(window);
-				window.open_review_tour();
+				author_with_tour_tab(window);
+				window.open_tour_tab();
 				window.tour_editor()->show_stops();
+				window.tour_editor()->show_publication(true);
 				settle();
-				window.findChild<QToolButton*>(QStringLiteral("workbenchExpandTourTool"))->click();
-				settle();
-				auto* const tourPage = window.findChild<QWidget*>(QStringLiteral("workbenchTourPage"));
-				expect(window.tour_page_open() && tourPage != nullptr && tourPage->isVisible(), "Expand opens the tour page" + at);
-				require_whole(*tourPage, "the tour page" + at);
-				save(window, QStringLiteral("tour-page-%1-%2").arg(QString::fromLatin1(name), wide ? QStringLiteral("wide") : QStringLiteral("narrowest")));
-				window.findChild<QPushButton*>(QStringLiteral("workbenchTourPageBack"))->click();
+				auto* const tourTab = window.tour_document();
+				expect(window.tour_tab_shown() && tourTab != nullptr && tourTab->isVisible() && window.findChild<QWidget*>(QStringLiteral("workbenchTourPage")) == nullptr, "the tour is written in its tab, and no tour page remains" + at);
+				require_whole(*tourTab, "the tour's tab" + at);
+				save(window, QStringLiteral("tour-tab-%1-%2").arg(QString::fromLatin1(name), wide ? QStringLiteral("wide") : QStringLiteral("narrowest")));
+				window.publish(application::document_tabs_projection{ });
 				settle();
 				window.hide();
 			}

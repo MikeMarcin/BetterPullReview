@@ -172,3 +172,11 @@ question; one drawer with six tabs is the starting proposal).
   the agent setup's detection there (it did not when the tray stayed shut).
 - The owner's look is pending (deferred).
 
+## Owner amendment (2026-12-01): Open tour
+
+The owner accepted [RFC-BPR-0133](../../rfcs/RFC-BPR-0133-a-tour-is-written-in-its-own-tab.md)
+on 2026-12-01. Overview's Tour tab keeps presenting and routing: its
+writer's button, Continue in Review, becomes Open tour and brings the tour's
+tab in front in Author ([[BPR-2449]]); Prepare review tour does the same for
+an author with no tour. Start tour is unchanged. Nothing else this card
+delivered changes.

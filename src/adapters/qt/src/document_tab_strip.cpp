@@ -1,6 +1,7 @@
 #include "bpr/qt/document_tab_strip.hpp"
 
 #include "bpr/qt/agent_feature.hpp"
+#include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/quiet_tool_button.hpp"
 #include "copy_relative_path_action.hpp"
 
@@ -351,6 +352,10 @@ namespace bpr::qt {
 			add(QStringLiteral("Close Report"), "documentTabClose", core::close_tab_intent{ .Tab = tab.Id }, true);
 			return menu;
 		}
+		if (tab.Tour) {
+			add(QStringLiteral("Close Tour"), "documentTabClose", core::close_tab_intent{ .Tab = tab.Id }, true);
+			return menu;
+		}
 		add(QStringLiteral("Duplicate Tab"), "documentTabDuplicate", core::duplicate_tab_intent{ .Tab = tab.Id }, true);
 		add(QStringLiteral("Close Tab"), "documentTabClose", core::close_tab_intent{ .Tab = tab.Id }, true);
 		add(QStringLiteral("Close Other Tabs"), "documentTabCloseOthers", core::close_other_tabs_intent{ .Tab = tab.Id }, Tabs.size() > 1U);
@@ -447,9 +452,12 @@ namespace bpr::qt {
 			return;
 		}
 		const auto glyph = report_glyph(palette());
+		const auto route = drawer_icon(drawer_glyph::tour, palette());
 		for (auto index = 0; index < Bar->count(); ++index) {
 			if (Bar->tabData(index).toString() == QStringLiteral("report")) {
 				Bar->setTabIcon(index, glyph);
+			} else if (Bar->tabData(index).toString() == QStringLiteral("tour")) {
+				Bar->setTabIcon(index, route);
 			}
 		}
 	}
@@ -553,12 +561,19 @@ namespace bpr::qt {
 					: tab.Name;
 				// docs/design/report-card-v4, defect 4: a report's title is cut
 				// at its end, its glyph kept; a path keeps its end (its name).
-				const auto shownLabel = tab.Report ? Bar->fontMetrics().elidedText(label, Qt::ElideRight, std::max(40, MinimumTab - 72)) : label;
-				const auto index      = tab.Report ? Bar->addTab(report_glyph(palette()), shownLabel) : Bar->addTab(shownLabel);
+				// RFC-BPR-0133. The tour's tab wears the drawer's route glyph
+				// where a report's has its page.
+				const auto document   = tab.Report || tab.Tour;
+				const auto shownLabel = document ? Bar->fontMetrics().elidedText(label, Qt::ElideRight, std::max(40, MinimumTab - 72)) : label;
+				const auto index      = tab.Report ? Bar->addTab(report_glyph(palette()), shownLabel) : tab.Tour ? Bar->addTab(drawer_icon(drawer_glyph::tour, palette()), shownLabel)
+																												 : Bar->addTab(shownLabel);
 				if (tab.Report) {
 					Bar->setTabData(index, QStringLiteral("report"));
+				} else if (tab.Tour) {
+					Bar->setTabData(index, QStringLiteral("tour"));
 				}
-				auto tip = tab.Report ? QStringLiteral("Agent's report: %1").arg(tab.Name) : tab.Path;
+				auto tip = tab.Report ? QStringLiteral("Agent's report: %1").arg(tab.Name) : tab.Tour ? QStringLiteral("%1: the pull request's tour, where you write it").arg(tab.Name)
+																									  : tab.Path;
 				if (!tab.Pair.isEmpty()) {
 					tip.append(QStringLiteral("\n%1 %2").arg(tab.OwnComparison ? QStringLiteral("Its own comparison:") : QStringLiteral("The window's comparison:"), tab.Pair));
 				}
@@ -566,7 +581,8 @@ namespace bpr::qt {
 					tip.append(QStringLiteral("\n%1").arg(state));
 				}
 				Bar->setTabToolTip(index, tip);
-				auto accessible = tab.Report ? QStringLiteral("Agent's report: %1").arg(tab.Name) : tab.Name;
+				auto accessible = tab.Report ? QStringLiteral("Agent's report: %1").arg(tab.Name) : tab.Tour ? QStringLiteral("%1, the pull request's tour").arg(tab.Name)
+																											 : tab.Name;
 				if (tab.OwnComparison && !tab.Pair.isEmpty()) {
 					accessible.append(QStringLiteral(", comparing %1").arg(tab.Pair));
 				}
@@ -575,7 +591,7 @@ namespace bpr::qt {
 				}
 				Bar->setAccessibleTabName(index, accessible);
 				const auto pill    = tab.OwnComparison && !tab.OwnPair.isEmpty();
-				const auto control = tab.Active && !tab.Report && ActiveControl != nullptr && ActiveOffered;
+				const auto control = tab.Active && !document && ActiveControl != nullptr && ActiveOffered;
 				if (control) {
 					auto* const holder = new QWidget{ Bar };
 					holder->setObjectName(QStringLiteral("documentTabActiveControls"));

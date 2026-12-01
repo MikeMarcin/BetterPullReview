@@ -5,6 +5,7 @@
 #include "bpr/application/local_changes_host.hpp"
 #include "bpr/application/local_draft_workbench.hpp"
 #include "bpr/core/author_mode.hpp"
+#include "bpr/core/tour_authoring.hpp"
 #include "bpr/qt/appearance_profile.hpp"
 #include "bpr/qt/code_sample_painter.hpp"
 #include "bpr/qt/local_changes_panel.hpp"
@@ -67,6 +68,9 @@ namespace bpr::qt {
 		/// Ready for review and Publish update…: whether they can be pressed now.
 		bool                   HandoffEnabled = false;
 		core::author_checklist Checklist;
+		/// RFC-BPR-0133. Where the tour stands, for the checklist's Review
+		/// tour row.
+		core::tour_workflow_row Tour;
 	};
 
 	/// \brief Lines chosen in the window's comparison: a file of the latest

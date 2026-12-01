@@ -44,6 +44,14 @@ namespace bpr::qt {
 		[[nodiscard]] auto state_label() const noexcept -> QLabel* { return State; }
 		[[nodiscard]] auto progress() const noexcept -> QProgressBar* { return Progress; }
 		[[nodiscard]] auto button(core::tour_head_action aAction) const -> QPushButton*;
+		/// \brief RFC-BPR-0133. A control at the row's right end that is not
+		/// one of the head's own actions: the follower's Edit tour.
+		void set_trailing(QWidget* aControl);
+		/// \brief RFC-BPR-0133. Brief, the bar says the publication's state
+		/// alone ("Private draft"): the tour's tab says how many stops and
+		/// how many to accept on the line under its title. A publication
+		/// under way, stopped or behind GitHub keeps its detail.
+		void set_brief(bool aBrief);
 		/// \brief The actions shown, in order.
 		[[nodiscard]] auto shown_actions() const -> std::vector<core::tour_head_action>;
 
@@ -53,6 +61,7 @@ namespace bpr::qt {
 	private:
 		void                        restyle();
 		core::tour_head             Shown;
+		bool                        Brief = false;
 		action_dispatch             Dispatch;
 		QLabel*                     State    = nullptr;
 		QProgressBar*               Progress = nullptr;

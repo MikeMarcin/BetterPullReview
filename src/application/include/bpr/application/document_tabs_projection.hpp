@@ -21,6 +21,8 @@ namespace bpr::application {
 		bool                          OwnComparison = false;
 		/// RFC-BPR-0128. A report's key; empty for a file's tab.
 		std::string Report;
+		/// RFC-BPR-0133. The tab is the pull request's tour.
+		bool Tour = false;
 
 		auto operator==(const document_tab_entry&) const -> bool = default;
 	};

@@ -758,15 +758,18 @@ over its pending list, the report of a run that stopped and that run's log
 shown, and after a push the card of a session that read the earlier head, the
 card of a refused question, a question typed while that card waits, and the
 new session its New session opens with the refused question running and then
-answered), the Tour tab (nothing
-drafted, Draft Tour running, its proposal waiting before any of it is applied,
-a proposed text being edited, Reset tour asked and done, one proposed stop
-added while the other waits, the route, a stop being written and its removal
-asked, a revision's parts waiting on the stops they change) and its chat
-column (a stop's chat new, answered, queued, with a suggestion, with that
-suggestion being edited and after the stop's Enhance; the whole tour's chat as
-its toggle opens it after Draft Tour, answered and with a revision; a chat
-whose session read the earlier head), and the side chat about a finding beside
+answered), the tour (RFC-BPR-0133: the author's invitation in the drawer; the
+tour's tab with nothing drafted, Draft Tour running, its proposal waiting
+before any of it is applied, a proposed text being edited, Reset tour asked
+and done, one proposed stop added while the other waits, the stops as cards, a
+stop being written and its removal asked, a revision's parts waiting on the
+stops they change, and the tab in the narrowest window; beside the tab, the
+drawer's Tour tab holding the tour's chats: none yet, a stop's chat new,
+answered, queued, with a suggestion, with that suggestion being edited and
+after the stop's Enhance, the list of chats, the whole tour's chat as its
+toggle opens it after Draft Tour, answered and with a revision, and a chat
+whose session read the earlier head; beside a file, the follower at a stop and
+at the next), and the side chat about a finding beside
 the code, answered, at each width its column can have. It also holds those states to what their
 cards say: the prompts wait while the revision card does, New session shows
 the empty session before the kept message runs in it, and the first question
@@ -852,16 +855,18 @@ the others' glyphs, then glyphs only, each tab's tooltip naming it.
 - **Agent** is the same Agent tab and conversation as Review's; asked on
   Overview, a question is about the pull request, so no lines go with it and
   the suggested prompts name no file or lines. ⌘I and ⌥⇧A open it here.
-- **Tour** presents and routes; writing and following stay in Review. For a
-  tour I can edit it shows the brief (Problem, Solution), the stops in order
-  each with its readiness ring and word (Ready, Editing, Needs attention,
-  Suggested), whether the tour is a private draft or published, and **Continue
-  in Review**, which opens Review's Tour tab at the stop it was on. The author
-  with no tour sees one sentence and **Prepare review tour** (⌥T still works;
-  the icon on the tab row is gone). Any reader of a published tour sees its
-  brief and stop titles, read-only, and **Start tour**, which imports it as
-  Review's Import does and opens Review at its first stop. With no tour and
-  not the author there is no Tour tab.
+- **Tour** presents and routes; writing happens in the tour's tab and
+  following in the drawer (RFC-BPR-0133). For the author's own tour it shows
+  the stops in order each with its readiness ring and word (Ready, Editing,
+  Needs attention, Suggested), whether the tour is a private draft or
+  published, and **Open tour**, which opens the tour's tab, in Author, at the
+  stop it was on. The author with no tour sees one sentence and **Prepare
+  review tour** (⌥T still works; the icon on the tab row is gone). Any reader
+  of a published tour sees its stop titles, read-only, and **Start tour**,
+  which imports it as Review's Import does and follows it in the drawer from
+  its first stop. With no tour and not the author there is no Tour tab, and a
+  private draft written on someone else's pull request before RFC-BPR-0133 is
+  kept on disk and shown nowhere.
 
 Comments, Notes and Agent are not copies. The window owns one conversation
 panel, one notes panel and one agent page, and moves each between Review's tray
@@ -2796,12 +2801,14 @@ the window's footer keeps the pull request's total; no cost line stands under
 a composer, and a chat without sessions says its cost in its Copy
 conversation tooltip. Before Close (at the row's end in the Agent tab) each
 of the three chats wears **Expand**, the arrows out to the corners that Expand
-to a page and Expand to the tour page wear, and expanded it is **Restore**,
-the arrows in. Expanded, the chat covers the code (or the report) and stops
+to a page wears, and expanded it is **Restore**,
+the arrows in. Expanded, the chat covers the code (or the report, or the
+tour's tab) and stops
 at the drawers on the left, which keep their widths: the Agent tab and the
-Tour tab's chat widen the right drawer over the centre (the tour's route keeps
-its width beside the chat), and the item's chat covers the document column
-under the document tabs. The header row keeps the chat's whole width, so
+Tour tab's chat widen the right drawer over the centre (the tour's chat is
+the page of the drawer's Tour tab beside the tour's tab, RFC-BPR-0133, and
+opening it widens nothing; only Expand does), and the item's chat covers the
+document column under the document tabs. The header row keeps the chat's whole width, so
 Restore stands where Expand was pressed; the transcript and the question field
 under it keep a readable measure (about a hundred average characters),
 centred. Command-Shift-M in the chat (the drafts' Maximize key) expands it and
@@ -3280,7 +3287,10 @@ several lines (selected with Shift and the arrows, a drag or a Shift-click)
 says "Lines a–b" in its header and the bracket spans all of them; one on the
 base side says "Base line N". A right-click outside the selection selects its
 line first, and the menu, headed "Line N", "Lines a–b" or "Base line N",
-offers Add comment (↩) and Suggest change (⇧↩) above Copy and Add tour stop,
+offers Add comment (↩) and Suggest change (⇧↩) above Copy and, for the pull
+request's author only (RFC-BPR-0133), Add tour stop, which adds the stop at
+the end of the tour and brings the tour's tab in front at it, and, while a
+stop is being written, Use these lines for stop N. They are
 named for the lines when there are several ("Add comment on lines a–b").
 A published thread on several lines, GitHub's `start_line` to `line`, says
 "a–b" in its header and "Lines a–b" in its mark's description, and its open

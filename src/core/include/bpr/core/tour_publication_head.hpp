@@ -70,15 +70,15 @@ namespace bpr::core {
 
 	/// \brief The head's actions, in the order they are drawn; the first is primary.
 	enum class tour_head_action : std::uint8_t {
-		/// Publish…: the tour page with its preview computed.
+		/// Publish…: the tour's publication section with its preview computed.
 		publish,
-		/// Details: the tour page, as it is.
+		/// Details: the tour's publication section, as it is.
 		details,
 		/// Resume the part-sent publication.
 		resume,
 		/// The published tour on GitHub.
 		on_github,
-		/// Update on GitHub…: the tour page with the update's preview computed.
+		/// Update on GitHub…: the publication section with the update's preview computed.
 		update,
 	};
 

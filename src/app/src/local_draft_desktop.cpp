@@ -608,6 +608,9 @@ namespace bpr::app {
 		case qt::tour_editor_action::insert_after:
 			// A stop on the lines selected in the latest candidate's comparison.
 			if (const auto lines = View->selected_lines()) {
+				// RFC-BPR-0133 (question 6: B). The stop is written in the
+				// tour's tab, which comes in front at it.
+				Window.open_tour_tab(core::tour_entry_point::add_stop);
 				queue_tour_edit({ }, [this, chosen = *lines] { Host->add_stop(chosen.Path, chosen.First, chosen.Last, { }, { }); });
 			} else {
 				editor->show_notice(QStringLiteral("Select lines of the latest candidate in Review, then add the stop."));

@@ -170,6 +170,13 @@ namespace bpr::qt {
 		Dispatch = std::move(aDispatch);
 	}
 
+	void tour_head_bar::set_trailing(QWidget* const aControl)
+	{
+		auto* const row = static_cast<QHBoxLayout*>(static_cast<QVBoxLayout*>(layout())->itemAt(0)->layout());
+		aControl->setParent(this);
+		row->addWidget(aControl, 0, Qt::AlignVCenter);
+	}
+
 	auto tour_head_bar::button(const core::tour_head_action aAction) const -> QPushButton*
 	{
 		const auto at = static_cast<std::size_t>(std::ranges::find(head_actions, aAction) - head_actions.begin());
@@ -185,12 +192,21 @@ namespace bpr::qt {
 		return Shown.Actions;
 	}
 
+	void tour_head_bar::set_brief(const bool aBrief)
+	{
+		if (Brief != aBrief) {
+			Brief = aBrief;
+			present(Shown);
+		}
+	}
+
 	void tour_head_bar::present(const core::tour_head& aHead)
 	{
 		Shown = aHead;
 		setVisible(aHead.State != core::tour_head_state::none);
 		const auto title  = head_title(aHead);
-		const auto detail = head_detail(aHead);
+		const auto counts = aHead.State == core::tour_head_state::not_publishable || aHead.State == core::tour_head_state::publishable;
+		const auto detail = Brief && counts ? QString{ } : head_detail(aHead);
 		State->setText(detail.isEmpty() ? QStringLiteral("<b>%1</b>").arg(title.toHtmlEscaped()) : QStringLiteral("<b>%1</b>&nbsp; %2").arg(title.toHtmlEscaped(), detail.toHtmlEscaped()));
 		State->setAccessibleName(tour_head_text(aHead));
 		for (std::size_t index = 0U; index < head_actions.size(); ++index) {
@@ -210,13 +226,13 @@ namespace bpr::qt {
 		}
 		if (auto* const publish = button(core::tour_head_action::publish)) {
 			publish->setEnabled(!aHead.PublishDisabled);
-			publish->setToolTip(aHead.PublishDisabled ? tour_head_missing_text(aHead) : tr("Open the tour page with what GitHub will show. Nothing is sent until Publish tour."));
+			publish->setToolTip(aHead.PublishDisabled ? tour_head_missing_text(aHead) : tr("Show what GitHub will get, under the tour. Nothing is sent until Publish tour."));
 		}
 		if (auto* const update = button(core::tour_head_action::update)) {
-			update->setToolTip(tr("Open the tour page with the update GitHub will get. Nothing is sent until you publish it."));
+			update->setToolTip(tr("Show the update GitHub will get, under the tour. Nothing is sent until you publish it."));
 		}
 		if (auto* const details = button(core::tour_head_action::details)) {
-			details->setToolTip(tr("Open the tour page at the publication's steps."));
+			details->setToolTip(tr("Show the publication's steps, under the tour."));
 		}
 		const auto running = aHead.State == core::tour_head_state::publishing || aHead.State == core::tour_head_state::stopped;
 		Progress->setVisible(running && aHead.Steps > 0U);

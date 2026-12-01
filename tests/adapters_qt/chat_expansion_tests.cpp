@@ -424,30 +424,40 @@ namespace {
 	{
 		qt::workbench_window window;
 		open_review(window, aWidth);
+		// RFC-BPR-0133. A tour's chat is its author's, the page of the
+		// drawer's Tour tab beside the tour's tab: there is no route beside
+		// it to keep a width.
+		window.set_pull_request_author_case(core::author_case::open_pull_request);
+		window.set_document_tab_dispatch([&window](const core::document_tab_intent& aIntent) {
+			auto tabs = application::document_tabs_projection{ };
+			if (std::holds_alternative<core::open_tour_tab_intent>(aIntent)) {
+				tabs.Tabs.push_back({ .Id = core::document_tab_id{ 1 }, .State = core::document_tab_view_state::ready, .Active = true, .Tour = true });
+			}
+			window.publish(tabs);
+		});
+		window.open_tour_tab();
+		settle();
 		auto* const chat = window.tour_editor()->side_chat();
 		chat->open(core::tour_thread{ });
 		wait(50);
-		auto* const split = window.findChild<QSplitter*>(QStringLiteral("workbenchTourChatSplit"));
-		const auto  where = "tour chat at " + std::to_string(aWidth);
-		expect(chat->isVisible() && window.tray_tabs()->currentIndex() == 1 && split != nullptr, where + ": the whole tour's chat is the Tour tab's second column");
+		const auto where = "tour chat at " + std::to_string(aWidth);
+		expect(window.tour_tab_shown() && chat->isVisible() && chat->in_drawer() && window.tray_tabs()->currentIndex() == 1 && window.findChild<QSplitter*>(QStringLiteral("workbenchTourChatSplit")) == nullptr,
+			   where + ": the whole tour's chat is the drawer's Tour tab's page, beside the tour's tab");
 		auto* const tool = chat->header()->expand_tool();
 		expect(tool->isVisible() && chat->expansion() == offer::expand && tool->objectName() == QStringLiteral("tourSideChatExpand"), where + ": the tour's chat offers Expand");
 		auto* const splitter = window.central_splitter();
 		const auto  before   = splitter->sizes();
-		const auto  route    = split->sizes();
 		render(window, aName + QStringLiteral("-tour-restored"));
 
 		tool->click();
 		wait(50);
 		expect(window.chat_expansion().expanded(core::chat_column::tour), where + ": Expand expands the tour's chat");
 		expect_drawer_covers(window, before, where);
-		expect(split->sizes().at(0) == route.at(0) && split->sizes().at(1) > route.at(1), where + ": the route keeps its width and the chat takes the rest: " + words(route) + "-> " + words(split->sizes()));
 		render(window, aName + QStringLiteral("-tour-expanded"));
 		tool->click();
 		wait(50);
-		expect(!window.chat_expansion().Expanded && splitter->widget(2)->isVisible(), where + ": Restore shows the code");
+		expect(!window.chat_expansion().Expanded && splitter->widget(2)->isVisible() && window.tour_tab_shown(), where + ": Restore shows the tour's tab again");
 		expect(splitter->sizes().at(0) == before.at(0) && splitter->sizes().at(1) == before.at(1) && splitter->sizes().at(3) == before.at(3), where + ": and the drawer as it was: " + words(before) + "-> " + words(splitter->sizes()));
-		expect(split->sizes() == route, where + ": and the route and chat as they were: " + words(route) + "-> " + words(split->sizes()));
 
 		// Closing the column restores it.
 		tool->click();

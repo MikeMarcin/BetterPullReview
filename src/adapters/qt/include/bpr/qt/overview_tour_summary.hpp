@@ -25,9 +25,10 @@ namespace bpr::qt {
 	/// \brief What a reviewer may ask of Overview's Tour tab; the window
 	/// decides what each does.
 	enum class overview_tour_gesture : std::uint8_t {
-		/// Open Review's Tour tab to write a new tour.
+		/// Prepare review tour: the tour's tab, in Author, to write a new tour.
 		prepare,
-		/// Open Review's Tour tab at the current stop.
+		/// Open tour (RFC-BPR-0133): the tour's tab, in Author, at the
+		/// current stop.
 		continue_tour,
 		/// Open Review at the published tour's first stop.
 		start_tour,
@@ -65,7 +66,7 @@ namespace bpr::qt {
 		[[nodiscard]] auto stop_leads() const -> QStringList;
 		/// \brief [[BPR-1993]]. Opens the row's stop, as a click on it does.
 		void open_row(std::size_t aIndex);
-		/// \brief The one action: Prepare review tour, Continue in Review or Start tour.
+		/// \brief The one action: Prepare review tour, Open tour or Start tour.
 		[[nodiscard]] auto action() const noexcept -> QPushButton* { return Action; }
 		[[nodiscard]] auto state_label() const noexcept -> QLabel* { return State; }
 		/// \brief The stop rows' titles, in route order.

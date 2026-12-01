@@ -363,22 +363,26 @@ auto main(int argc, char** argv) -> int
 	expect(reading() && readTitle->text() == QStringLiteral("Untitled stop") && reader->rendered_view()->toPlainText().isEmpty(), "an unwritten stop read says it is untitled and has no explanation yet");
 	render(editor, prefix, "route-empty-read");
 
-	// The tour page reads the same way.
+	// RFC-BPR-0133. The drawer's follower reads the stop and writes nothing:
+	// no pencil, and the pencil's gesture does nothing there.
 	outline->setCurrentRow(0, QItemSelectionModel::ClearAndSelect);
 	QApplication::processEvents();
-	editor.set_mode(qt::tour_editor_mode::page);
-	editor.resize(1100, 760);
+	editor.set_mode(qt::tour_editor_mode::route);
+	editor.resize(420, 760);
 	editor.show_stops();
 	QApplication::processEvents();
-	expect(editor.stop_view().Stop == core::tour_stop_id{ 1 } && reading(), "on the tour page a stop reads too");
-	render(editor, prefix, "page-read");
-	pencil->click();
+	expect(editor.stop_view().Stop == core::tour_stop_id{ 1 }, "the follower is at the stop chosen: " + std::to_string(editor.stop_view().Stop.value()));
+	expect(editor.stop_view().Mode == mode::read && reader->isVisible() && readTitle->isVisible() && !title->isVisible() && !body->isVisible() && !done->isVisible() && !cancel->isVisible() && !useLines->isVisible(),
+		   "in the follower a stop reads");
+	expect(!pencil->isVisible(), "with no pencil");
+	render(editor, prefix, "follower-read");
+	editor.begin_stop_edit();
 	QApplication::processEvents();
-	expect(writing(), "and the pencil writes it there");
-	render(editor, prefix, "page-edit");
-	editor.set_mode(qt::tour_editor_mode::route);
+	expect(editor.stop_view().Mode == mode::read && reader->isVisible() && !body->isVisible() && !pencil->isVisible(), "and nothing writes it there");
+	editor.set_mode(qt::tour_editor_mode::document);
 	editor.resize(420, 820);
 	QApplication::processEvents();
+	expect(reading() && pencil->isVisible(), "back in the tour's tab the pencil is offered again");
 
 	// [[BPR-1805]] repair (owner review, 2026-10-29). A stop with headings,
 	// emphasis, a list, inline and fenced C++ code, a table and a link reads
@@ -452,15 +456,15 @@ auto main(int argc, char** argv) -> int
 	done->click();
 	QApplication::processEvents();
 	expect(reading(), "and Save reads it again");
-	editor.set_mode(qt::tour_editor_mode::page);
-	editor.resize(1180, 1000);
+	editor.set_mode(qt::tour_editor_mode::route);
+	editor.resize(420, 1000);
 	editor.show_stops();
 	QApplication::processEvents();
-	expect(editor.stop_view().Stop == core::tour_stop_id{ 4 } && reading(), "on the tour page the rich stop reads too");
+	expect(editor.stop_view().Stop == core::tour_stop_id{ 4 } && editor.stop_view().Mode == mode::read && reader->isVisible() && !body->isVisible() && !pencil->isVisible(), "in the follower the rich stop reads too");
 	syntax.deliver(editor);
-	render_themed(editor, prefix, "page-read-rich");
+	render_themed(editor, prefix, "follower-read-rich");
 	editor.set_code_syntax_dispatch({ });
-	editor.set_mode(qt::tour_editor_mode::route);
+	editor.set_mode(qt::tour_editor_mode::document);
 	editor.resize(420, 820);
 	QApplication::processEvents();
 

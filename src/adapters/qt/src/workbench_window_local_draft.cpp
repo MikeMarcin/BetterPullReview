@@ -630,6 +630,9 @@ namespace bpr::qt {
 				if (current_modality() != review_modality::review) {
 					choose_modality(review_modality::review);
 				}
+				// RFC-BPR-0133. A stop's place shows its lines in place of
+				// the tour's tab; the drawer then follows the tour.
+				close_local_tour_tab();
 				if (aFirst == 0U) {
 					return;
 				}
