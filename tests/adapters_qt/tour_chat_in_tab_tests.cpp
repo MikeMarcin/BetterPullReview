@@ -4,8 +4,8 @@
 // drawer's Tour tab holds the tour's chats, in the pages a report's chats
 // have. In a real window: a row for each part with a chat, the whole tour
 // first; a part's toggle opens its chat as the drawer's page, and the drawer
-// keeps its width; switching parts switches the chat; on another drawer tab
-// the chat is gone and the Tour tab still counts the parts with chats; Close
+// keeps its width; switching parts switches the chat; switching to a file
+// hides the chat and returning restores it and the Tour count; Close
 // comes back to the list. With BPR_TOUR_CHAT_RENDER set to a folder, each
 // state is drawn there, light and dark.
 #include "../support/review_tour_fixture.hpp"
@@ -309,20 +309,25 @@ namespace {
 		// for the tab host: the tour's tab opens in Author, and beside it
 		// the drawer's Tour tab holds the tour's chats.
 		window.set_pull_request_author_case(core::author_case::open_pull_request);
-		window.set_document_tab_dispatch([&window](const core::document_tab_intent& aIntent) {
-			auto shown = application::document_tabs_projection{ };
+		const auto fileTab      = core::document_tab_id{ 1 };
+		const auto tourTab      = core::document_tab_id{ 2 };
+		const auto showDocument = [&window, fileTab, tourTab](const core::document_tab_id aFront) {
+			window.publish(application::document_tabs_projection{ .Tabs = {
+																	  { .Id = fileTab, .State = core::document_tab_view_state::ready, .Active = aFront == fileTab },
+																	  { .Id = tourTab, .State = core::document_tab_view_state::ready, .Active = aFront == tourTab, .Tour = true },
+																  } });
+		};
+		window.set_document_tab_dispatch([showDocument, tourTab](const core::document_tab_intent& aIntent) {
 			if (std::holds_alternative<core::open_tour_tab_intent>(aIntent)) {
-				shown.Tabs.push_back({ .Id = core::document_tab_id{ 1 }, .State = core::document_tab_view_state::ready, .Active = true, .Tour = true });
+				showDocument(tourTab);
 			}
-			window.publish(shown);
 		});
 		window.open_tour_tab();
-		window.author_tabs()->setCurrentIndex(1);
 		editor->show_stops();
 		editor->go_to_stop(core::tour_stop_id{ 1 });
 		settle();
 		auto* const chat   = editor->side_chat();
-		auto* const tabs   = window.author_tabs();
+		auto* const tabs   = window.tray_tabs();
 		auto* const chats  = window.tour_chats();
 		auto* const drawer = window.conversations_drawer();
 		auto* const badge  = static_cast<qt::drawer_count_pill*>(window.findChild<QWidget*>(QStringLiteral("workbenchTrayTourCount")));
@@ -505,15 +510,16 @@ namespace {
 		settle();
 		expect(chat->current() == stopOne && chat->turn_count() == 2U, "and back again, the first stop's chat as it was");
 
-		// AC3. On another drawer tab the chat is gone; the drawer is as wide
-		// as it was; the count stays on the Tour tab. Returning restores it.
-		tabs->setCurrentIndex(0);
+		// [[BPR-2458]]. Workflow belongs to the file's drawer. Keep the tour
+		// document open while switching away so its chat can be restored.
+		showDocument(fileTab);
+		window.author_tabs()->setCurrentIndex(0);
 		settle();
-		expect(!chat->isVisibleTo(drawer) && drawer_width(window) == narrow && badge->text() == QStringLiteral("2"), "on Workflow: no chat, the same drawer, the count on Tour");
+		expect(!window.tour_tab_shown() && !chat->isVisibleTo(drawer) && drawer_width(window) == narrow, "beside the file: Workflow, no tour chat, and the same drawer width");
 		draw(window, QStringLiteral("tour-chat-workflow"), aTheme);
-		tabs->setCurrentIndex(1);
+		showDocument(tourTab);
 		settle();
-		expect(chat->isVisibleTo(drawer) && chat->current() == stopOne && drawer_width(window) == narrow, "back on Tour, the chat as it was, in the same drawer");
+		expect(window.tour_tab_shown() && chat->isVisibleTo(drawer) && chat->current() == stopOne && drawer_width(window) == narrow && badge->text() == QStringLiteral("2"), "returning to the tour restores its chat and count at the same width");
 		coloured("after leaving the Tour tab and coming back");
 		editor->present_tour_session(session, std::nullopt);
 		coloured("after the session is presented again");
