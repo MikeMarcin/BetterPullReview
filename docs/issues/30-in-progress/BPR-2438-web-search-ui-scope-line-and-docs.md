@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2438"
 title: "Web search in Settings UI, Agent tab scope line, footer tooltip, and docs"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0132"]
 depends_on: ["BPR-2437"]
 priority: "P2"
