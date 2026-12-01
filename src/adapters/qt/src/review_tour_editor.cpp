@@ -15,6 +15,7 @@
 #include "bpr/qt/pending_veil.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/quiet_tool_button.hpp"
+#include "bpr/qt/text_zoom.hpp"
 #include "bpr/qt/tour_publication_surfaces.hpp"
 
 #include "conversation_glyphs.hpp"
@@ -5014,6 +5015,15 @@ namespace bpr::qt {
 		const auto document                                             = aMode == tour_editor_mode::document;
 		static_cast<route_delegate*>(Outline->itemDelegate())->Document = document;
 		clear_stop_cards();
+		// [[BPR-2459]]. The tab's document reads, as a report's page does:
+		// Text zoom scales it whole, its code from the code font. The
+		// drawer's route is the drawer's chrome and keeps the interface's
+		// size.
+		if (document) {
+			make_text_zoom_root(*this);
+		} else {
+			end_text_zoom_root(*this);
+		}
 		auto* const body  = static_cast<QVBoxLayout*>(RouteScroll->widget()->layout());
 		auto* const bands = static_cast<QVBoxLayout*>(layout());
 		if (document) {
@@ -5117,7 +5127,9 @@ namespace bpr::qt {
 		auto        foot = 0;
 		if (Mode == tour_editor_mode::document) {
 			const auto room = RouteScroll->viewport()->width();
-			side            = std::max(room > 520 ? document_margin : 10, (room - document_max_width) / 2);
+			// The column grows with the text zoom, so a line keeps its words.
+			const auto widest = static_cast<int>(std::lround(document_max_width * text_zoom_factor(*this)));
+			side              = std::max(room > 520 ? document_margin : 10, (room - widest) / 2);
 			foot            = document_margin;
 		}
 		if (const auto margins = body->contentsMargins(); margins.left() != side || margins.right() != side || margins.bottom() != foot) {
@@ -5647,6 +5659,7 @@ namespace bpr::qt {
 				paint_source_link();
 			}
 			apply_reader_code_font();
+			fit_document();
 			place_stop_card();
 		}
 		// [[BPR-1776]]. More's glyph is drawn in the palette's ink.

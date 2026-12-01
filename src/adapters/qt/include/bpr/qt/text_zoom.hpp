@@ -40,6 +40,16 @@ namespace bpr::qt {
 	/// opened later) shows at it. Surfaces do not nest.
 	void make_text_zoom_root(QWidget& aRoot);
 
+	/// \brief Ends \p aRoot's being a reading surface: everything drawn
+	/// inside it returns to the interface's size, and a zoom no longer
+	/// reaches it.
+	///
+	/// \details For a part that reads in one place and is chrome in another:
+	/// the tour editor is a document in the tour's tab and the drawer's
+	/// route beside the code. `make_text_zoom_root` makes it one again, at
+	/// its window's zoom at once.
+	void end_text_zoom_root(QWidget& aRoot);
+
 	/// \brief Keeps \p aPart and what it holds at the interface's size inside a
 	/// reading surface: a row of choices (the suggested prompts) that a zoom
 	/// would only cut to an ellipsis in a narrow drawer.

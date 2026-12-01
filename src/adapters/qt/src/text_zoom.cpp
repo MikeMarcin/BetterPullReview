@@ -140,7 +140,7 @@ namespace bpr::qt {
 		protected:
 			auto eventFilter(QObject* const aWatched, QEvent* const aEvent) -> bool override
 			{
-				if (aWatched == Root && (aEvent->type() == QEvent::Show || aEvent->type() == QEvent::ParentChange)) {
+				if (aWatched == Root && is_root(*Root) && (aEvent->type() == QEvent::Show || aEvent->type() == QEvent::ParentChange)) {
 					rescale(*Root, wanted_of(*Root));
 				}
 				return QObject::eventFilter(aWatched, aEvent);
@@ -243,7 +243,24 @@ namespace bpr::qt {
 			return;
 		}
 		aRoot.setProperty(root_property, true);
-		aRoot.installEventFilter(new text_zoom_follower{ aRoot });
+		if (aRoot.findChild<QObject*>(QStringLiteral("textZoomFollower"), Qt::FindDirectChildrenOnly) == nullptr) {
+			aRoot.installEventFilter(new text_zoom_follower{ aRoot });
+		}
+		// A part that becomes a surface where it already stands takes the
+		// zoom now: no show or move of its own is coming.
+		rescale(aRoot, wanted_of(aRoot));
+	}
+
+	void end_text_zoom_root(QWidget& aRoot)
+	{
+		if (!is_root(aRoot)) {
+			return;
+		}
+		// Back at the interface's size first, while the surface still says
+		// what it is drawn at, then a part like any other.
+		rescale(aRoot, 1.0);
+		aRoot.setProperty(root_property, false);
+		aRoot.setProperty(applied_property, QVariant{ });
 	}
 
 	void keep_interface_size(QWidget& aPart)

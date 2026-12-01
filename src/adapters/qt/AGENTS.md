@@ -236,8 +236,10 @@ themes, rendering mechanics, and event translation.
   question is refused in place and a suggested prompt is greyed with what to
   choose first as its tooltip (`agent_suggestion_list::set_usable`), never
   left enabled to be refused after the press.
-- A chat's conversation and question field, the comment cards and a report's
-  page are reading surfaces (`make_text_zoom_root`, `text_zoom.hpp`): Text
+- A chat's conversation and question field, the comment cards, a report's
+  page and the tour's tab are reading surfaces (`make_text_zoom_root`,
+  `text_zoom.hpp`; the tour editor only while it is the tab's document,
+  `end_text_zoom_root` hands it back to the drawer's route): Text
   zoom rescales every font drawn inside them by the ratio of one step to the
   next. A part inside one takes its size from the font it is given (bolder,
   larger or smaller than `font()`), never a number of points set after it
