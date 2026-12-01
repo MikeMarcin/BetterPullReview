@@ -435,6 +435,32 @@ draft's recommendation the table says so.
 - **AC10:** The owner accepts the tab, the chats beside it and the follower
   on a frozen build whose fixture holds an authored pull request with a tour.
 
+## As built
+
+Recorded 2026-12-01 by the implementing lane, where the build differs from or
+adds to the text above. Each is for the owner's look ([[BPR-2453]]) to keep
+or change.
+
+- **Reopening a window does not bring the tab back** (see How the tab is
+  opened). Any entry point does.
+- **A local draft's tour's tab closes for its code.** A local draft's files
+  are not tabs, so the tour's tab is its one tab: choosing a file, or a
+  stop's place, closes the tab and the drawer follows the tour beside the
+  code; Edit tour, Add tour stop or a chat opens it again.
+- **Expand on a tour chat widens the drawer** ([[BPR-2455]], landed on main
+  while this was built). Opening or closing a chat changes no width, as
+  AC06 asks; Expand and Restore are the owner's separate request for every
+  chat with an agent and put the drawer back exactly.
+- **Reading is Review's.** The tab puts the window in Author, where a file
+  shown is not marked seen. A reviewer's file is marked seen in Review.
+- **A stop's place waits for a refresh.** Pressed in the tab while a refresh
+  is still settling on a new head, it opens the file once the window has
+  settled, at the window's comparison.
+- **The tab's stops are reordered from their menu and keys.** Dragging a
+  stop's card, which covers its row, is not verified in the tab.
+- **Text zoom** scales the tour's chats (the drawer's) and not the tab's own
+  document.
+
 ## Cards
 
 Allocated 2026-12-01 (`docs/issues/_reservations/BPR-2445--BPR-2453--2decdf27c515.json`).
