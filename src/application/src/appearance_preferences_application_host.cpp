@@ -81,6 +81,8 @@ namespace bpr::application {
 		struct deferred_appearance_zoom
 		{
 			core::code_zoom_step Step = core::code_zoom_step::actual_size;
+			/// Which zoom the gesture steps: the comparison's or the text's.
+			core::zoom_target Target = core::zoom_target::code;
 		};
 
 		/// [[BPR-1714]]. One whole known-namespace list.
@@ -379,8 +381,12 @@ namespace bpr::application {
 					} else if constexpr (std::is_same_v<ingress_type, deferred_appearance_typography>) {
 						apply_typography_now(std::move(aTyped.Typography));
 					} else if constexpr (std::is_same_v<ingress_type, deferred_appearance_zoom>) {
-						auto typography             = Settings.Typography;
-						typography.Code.ZoomPercent = core::stepped_code_zoom(typography.Code, aTyped.Step);
+						auto typography = Settings.Typography;
+						if (aTyped.Target == core::zoom_target::text) {
+							typography.Ui.ZoomPercent = core::stepped_text_zoom(typography.Ui, aTyped.Step);
+						} else {
+							typography.Code.ZoomPercent = core::stepped_code_zoom(typography.Code, aTyped.Step);
+						}
 						apply_typography_now(std::move(typography));
 					} else if constexpr (std::is_same_v<ingress_type, deferred_known_namespaces>) {
 						apply_known_namespaces_now(std::move(aTyped.Namespaces));
@@ -1338,6 +1344,11 @@ namespace bpr::application {
 	void appearance_preferences_application_host::step_code_zoom(appearance_consumer_id aConsumer, const core::code_zoom_step aStep)
 	{
 		Implementation->enqueue(deferred_appearance_zoom{ .Step = aStep }, aConsumer);
+	}
+
+	void appearance_preferences_application_host::step_text_zoom(appearance_consumer_id aConsumer, const core::zoom_step aStep)
+	{
+		Implementation->enqueue(deferred_appearance_zoom{ .Step = aStep, .Target = core::zoom_target::text }, aConsumer);
 	}
 
 	void appearance_preferences_application_host::apply(appearance_consumer_id aConsumer, core::known_namespaces aNamespaces)

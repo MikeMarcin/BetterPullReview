@@ -7,6 +7,7 @@
 #include "bpr/qt/ask_menu.hpp"
 #include "bpr/qt/keyboard_focus_ring.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
+#include "bpr/qt/text_zoom.hpp"
 #include "markdown_document.hpp"
 
 #include <QAbstractTextDocumentLayout>
@@ -47,6 +48,25 @@
 
 namespace bpr::qt {
 	namespace {
+		/// \brief The page's HTML with every type size \p aScale times as
+		/// large: the text zoom. Borders, padding and rules keep their pixels.
+		[[nodiscard]] auto zoomed_type(const QString& aHtml, const qreal aScale) -> QString
+		{
+			if (std::abs(aScale - 1.0) < 0.0001) {
+				return aHtml;
+			}
+			static const auto size   = QRegularExpression{ QStringLiteral("font-size:(\\d+)px") };
+			auto              zoomed = QString{ };
+			auto              from   = qsizetype{ 0 };
+			for (auto it = size.globalMatch(aHtml); it.hasNext();) {
+				const auto match = it.next();
+				zoomed += aHtml.mid(from, match.capturedStart() - from);
+				zoomed += QStringLiteral("font-size:%1px").arg(std::lround(match.captured(1).toDouble() * aScale));
+				from = match.capturedEnd();
+			}
+			return zoomed + aHtml.mid(from);
+		}
+
 		/// The page's reader. After its text it draws what its view lays
 		/// over the text: the ring round the link the keyboard is on.
 		class report_page_reader final : public QTextEdit
@@ -388,6 +408,9 @@ namespace bpr::qt {
 	{
 		setObjectName(QStringLiteral("agentReportView"));
 		setAccessibleName(tr("Agent's report"));
+		// A report's page reads at the text zoom, its menu with it, as a page
+		// in a browser does.
+		make_text_zoom_root(*this);
 		auto* const row = new QVBoxLayout{ this };
 		row->setContentsMargins(0, 0, 0, 0);
 		Scroll = new QScrollArea{ this };
@@ -473,6 +496,17 @@ namespace bpr::qt {
 		Dressed->setFrameShape(QFrame::NoFrame);
 		Dressed->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 		Dressed->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		// The page is wrapped prose at its column's width (its code boxes
+		// pan inside their own frames), yet Qt can measure a laid-out block a
+		// pixel wider than the viewport and give it a sideways range a
+		// trackpad pans. There is nothing to pan to, so the range is held at
+		// nothing, as `hold_wrapped_text_still` holds a field's.
+		auto* const sideways = Dressed->horizontalScrollBar();
+		connect(sideways, &QScrollBar::rangeChanged, sideways, [sideways](const int aMinimum, const int aMaximum) {
+			if (aMaximum > aMinimum) {
+				sideways->setRange(aMinimum, aMinimum);
+			}
+		});
 		Dressed->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 		Dressed->viewport()->setAutoFillBackground(false);
 		Dressed->setAttribute(Qt::WA_TranslucentBackground, true);
@@ -713,7 +747,7 @@ namespace bpr::qt {
 			auto cursor = QTextCursor{ block };
 			cursor.setPosition(block.position() + block.length() - 1, QTextCursor::KeepAnchor);
 			auto format = QTextCharFormat{ };
-			format.setFontPointSize(level == shallowest ? 15.0 : 14.0);
+			format.setFontPointSize((level == shallowest ? 15.0 : 14.0) * text_zoom_factor(*this));
 			format.setFontWeight(QFont::DemiBold);
 			cursor.mergeCharFormat(format);
 			auto spacing = block.blockFormat();
@@ -728,8 +762,9 @@ namespace bpr::qt {
 	{
 		ReadingLimit = aLimit;
 		// The column's resize lays the page and its code boxes out again
-		// (`eventFilter`), so the report shown takes the width at once.
-		Column->setMaximumWidth(aLimit.has_value() ? static_cast<int>(*aLimit) : QWIDGETSIZE_MAX);
+		// (`eventFilter`), so the report shown takes the width at once. Its
+		// width grows with the text zoom, so a line holds the words it held.
+		Column->setMaximumWidth(aLimit.has_value() ? static_cast<int>(std::lround(*aLimit * text_zoom_factor(*this))) : QWIDGETSIZE_MAX);
 		// Capped, the stretches either side centre it; uncapped they take
 		// nothing and it fills the room.
 		if (auto* const centre = qobject_cast<QBoxLayout*>(Column->parentWidget()->layout()); centre != nullptr && centre->count() == 3) {
@@ -751,7 +786,7 @@ namespace bpr::qt {
 
 	void agent_report_view::fit_page()
 	{
-		const auto width   = std::max(1, Column->width());
+		const auto width   = std::max(1, static_cast<int>(Column->width() / text_zoom_factor(*this)));
 		const auto crossed = [this](const int aWidth) { return std::ranges::count_if(PageFit.Breaks, [aWidth](const int aBreak) { return aBreak <= aWidth; }); };
 		if (!Dress.Sections.empty() && PageFit.Width != width && crossed(PageFit.Width) != crossed(width)) {
 			// Draws the page for the new width, and lays it out.
@@ -892,9 +927,12 @@ namespace bpr::qt {
 				ActionLinks.emplace(token, std::pair{ aOutline, aLink });
 				return token;
 			};
-			// Its rows arranged for the width it is laid out at.
-			PageFit.Width = std::max(1, Column->width());
-			Dressed->setHtml(report_page_html(Dress, native_colours(), actions, &collected, Look, &PageFit));
+			// Its rows arranged for the width it is laid out at. Zoomed, the
+			// page is arranged as the narrower page its type would have at the
+			// interface's size, and its type then drawn larger.
+			const auto zoom = text_zoom_factor(*this);
+			PageFit.Width   = std::max(1, static_cast<int>(Column->width() / zoom));
+			Dressed->setHtml(zoomed_type(report_page_html(Dress, native_colours(), actions, &collected, Look, &PageFit), zoom));
 			mark_report_inline_code(*Dressed->document());
 			Dressed->document()->documentLayout()->registerHandler(report_code_object, CodeObjects);
 			// Look report-templates-v003: each code block is the Agent tab's
@@ -1043,6 +1081,13 @@ namespace bpr::qt {
 		QWidget::changeEvent(aEvent);
 		// Not while the view is still being built.
 		if (aEvent->type() == QEvent::PaletteChange && Sections != nullptr) {
+			render_dressed();
+		}
+		// The text zoom moved: the column's width, the page's type and the
+		// section headings follow it.
+		if (aEvent->type() == QEvent::FontChange && Sections != nullptr) {
+			set_reading_limit(ReadingLimit);
+			dress_headings();
 			render_dressed();
 		}
 	}

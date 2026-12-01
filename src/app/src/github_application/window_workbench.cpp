@@ -1197,6 +1197,8 @@ namespace bpr::app {
 					AppearanceHost->apply(std::move(aValue.Typography));
 				} else if constexpr (std::is_same_v<intent, application::step_code_zoom_intent>) {
 					AppearanceHost->step_code_zoom(aValue.Step);
+				} else if constexpr (std::is_same_v<intent, application::step_text_zoom_intent>) {
+					AppearanceHost->step_text_zoom(aValue.Step);
 				} else if constexpr (std::is_same_v<
 										 intent,
 										 application::preview_appearance_palette_intent>) {
@@ -1385,6 +1387,8 @@ namespace bpr::app {
 			search->adopt_appearance(*AppearanceProfile);
 		}
 		Window->adopt_code_zoom(AppearanceProfile->typography().Code);
+		// Conversations and reports at the text zoom.
+		Window->adopt_text_zoom(AppearanceProfile->typography().Ui);
 		if (auto* const overview = Window->overview_page(); overview != nullptr) {
 			overview->adopt_appearance(*AppearanceProfile);
 		}

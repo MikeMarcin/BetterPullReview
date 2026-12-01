@@ -14,6 +14,7 @@
 #include "bpr/qt/keyboard_shortcuts.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/nested_scroll_latch.hpp"
+#include "bpr/qt/text_zoom.hpp"
 #include "bpr/qt/thread_pick_gestures.hpp"
 
 #include "bpr/core/feedback_conversation.hpp"
@@ -779,6 +780,9 @@ namespace bpr::qt {
 		, CodeFont{ to_presentation_font(default_typography_settings().Code) }
 	{
 		setObjectName(QStringLiteral("conversationCards"));
+		// What the comment cards say reads at the text zoom, in Comments
+		// and in Discuss alike.
+		make_text_zoom_root(*this);
 		// [[BPR-2279]]. A gesture over a field nested in the drawer stays the field's.
 		nested_scroll_latch::install();
 		MarkTheme = default_feedback_mark_theme(palette());
@@ -3920,7 +3924,7 @@ namespace bpr::qt {
 		auto style = open_card_style{
 			.Marks             = MarkTheme,
 			.Colours           = note_colours_of(palette(), Accent, Marker, CodeTheme ? CodeTheme->Variant : core::appearance_variant::light),
-			.CodeFont          = CodeFont,
+			.CodeFont          = at_text_zoom(CodeFont, *this),
 			.Viewer            = Viewer,
 			.ResolutionOffered = ResolutionOffered,
 			.Feed              = Feed || PullRequestComments,

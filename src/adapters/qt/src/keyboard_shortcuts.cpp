@@ -167,7 +167,7 @@ namespace bpr::qt {
 			shortcut_entry{ .Command = command::cancel_maintenance, .Group = comparison, .Binding = bound, .Title = "Cancel history maintenance", .Place = in_updates, .Keys = "Ctrl+Alt+Escape", .Objects = "cancelEpochMaintenanceAction" },
 
 			// Zoom ([[BPR-1336]], [[BPR-1535]]).
-			shortcut_entry{ .Command = command::zoom_in, .Group = zoom, .Binding = bound, .Title = "Zoom in on the code", .Keys = "Ctrl+=;Ctrl++", .Objects = "zoomInCodeAction;desktopZoomInCodeAction" },
+			shortcut_entry{ .Command = command::zoom_in, .Group = zoom, .Binding = bound, .Title = "Zoom in on the code or the text you are reading", .Keys = "Ctrl+=;Ctrl++", .Objects = "zoomInCodeAction;desktopZoomInCodeAction" },
 			shortcut_entry{ .Command = command::zoom_out, .Group = zoom, .Binding = bound, .Title = "Zoom out", .Keys = "Ctrl+-", .Objects = "zoomOutCodeAction;desktopZoomOutCodeAction" },
 			shortcut_entry{ .Command = command::actual_size, .Group = zoom, .Binding = bound, .Title = "Actual size", .Keys = "Ctrl+0", .Objects = "actualSizeCodeAction;desktopActualSizeCodeAction" },
 

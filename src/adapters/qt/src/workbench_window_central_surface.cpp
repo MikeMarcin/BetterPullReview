@@ -499,6 +499,8 @@ namespace bpr::qt {
 		// The comparison keeps a page of its own with no margins, so every
 		// geometry the probes pin on it is what it was.
 		CentreStack = new QStackedWidget{ CentreSurface };
+		// The page in front can change what the zoom commands scale.
+		connect(CentreStack, &QStackedWidget::currentChanged, this, [this] { apply_code_zoom(); });
 		CentreStack->setObjectName(QStringLiteral("workbenchCentreStack"));
 		ComparisonPage = new QWidget{ CentreStack };
 		ComparisonPage->setObjectName(QStringLiteral("workbenchComparisonPage"));

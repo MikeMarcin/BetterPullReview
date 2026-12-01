@@ -14,6 +14,7 @@
 #include "bpr/qt/anchored_tooltip.hpp"
 #include "bpr/qt/appearance_profile.hpp"
 #include "bpr/qt/keyboard_focus_ring.hpp"
+#include "bpr/qt/text_zoom.hpp"
 
 #include <QAbstractTextDocumentLayout>
 #include <QAccessible>
@@ -1411,8 +1412,9 @@ namespace bpr::qt {
 		std::vector<fragment_style> fragments;
 		// [[BPR-1290]]. In place a heading keeps to the post's scale: a
 		// conversation is read at the drawer's width, not as a document.
-		const auto base    = font();
-		const auto heading = [&base](const int aLevel) {
+		const auto base     = font();
+		const auto codeFont = at_text_zoom(CodeFont, *this);
+		const auto heading  = [&base](const int aLevel) {
 			const auto factor = aLevel == 1 ? 1.25 : aLevel == 2 ? 1.12
 																 : 1.0;
 			auto       chars  = QTextCharFormat{ };
@@ -1470,9 +1472,9 @@ namespace bpr::qt {
 					chars.merge(heading(level));
 				}
 				if (code || chars.fontFixedPitch()) {
-					chars.setFontFamilies(CodeFont.families());
+					chars.setFontFamilies(codeFont.families());
 					chars.setFontFixedPitch(true);
-					chars.setFontPointSize(CodeFont.pointSizeF());
+					chars.setFontPointSize(codeFont.pointSizeF());
 					chars.setBackground(palette().window());
 				}
 				if (chars.isAnchor()) {
@@ -1531,10 +1533,12 @@ namespace bpr::qt {
 		// over whatever the document carries.
 		style_code();
 		Rendered->viewport()->update();
-		Source->setFont(CodeFont);
+		// The code font is handed whole, so the reading surface's text zoom
+		// reaches it here; the tab stop is measured in its spaces.
+		Source->setFont(at_text_zoom(CodeFont, *this));
 		if (TabStopDistance > 0) {
-			Source->setTabStopDistance(TabStopDistance);
-			Rendered->setTabStopDistance(TabStopDistance);
+			Source->setTabStopDistance(TabStopDistance * text_zoom_factor(*this));
+			Rendered->setTabStopDistance(TabStopDistance * text_zoom_factor(*this));
 		}
 	}
 
@@ -1895,8 +1899,9 @@ namespace bpr::qt {
 	void markdown_body_view::style_code()
 	{
 		const auto theme = code_theme();
-		Code->style(*Rendered->document(), detail::markdown_code_colours_of(theme, palette()), theme.Colors, theme.Variant, font(), CodeFont);
-		Frames->style(*Code, theme.Colors, font(), CodeFont, TabStopDistance);
+		const auto code  = at_text_zoom(CodeFont, *this);
+		Code->style(*Rendered->document(), detail::markdown_code_colours_of(theme, palette()), theme.Colors, theme.Variant, font(), code);
+		Frames->style(*Code, theme.Colors, font(), code, TabStopDistance * text_zoom_factor(*this));
 	}
 
 	void markdown_body_view::set_code_first_line(const std::optional<std::uint32_t> aFirst) { Frames->set_first_line(aFirst); }

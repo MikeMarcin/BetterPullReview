@@ -219,6 +219,9 @@ namespace bpr::qt {
 		[[nodiscard]] auto ui_size_editor() const noexcept -> QSpinBox*;
 		[[nodiscard]] auto ui_weight_editor() const noexcept -> QSpinBox*;
 		[[nodiscard]] auto ui_line_height_editor() const noexcept -> QSpinBox*;
+		/// \brief The text zoom of conversations and reports, one item per
+		/// core step.
+		[[nodiscard]] auto text_zoom_selector() const noexcept -> QComboBox*;
 		[[nodiscard]] auto code_size_editor() const noexcept -> QSpinBox*;
 		/// \brief [[BPR-1336]]. The comparison's zoom, one item per core step.
 		[[nodiscard]] auto code_zoom_selector() const noexcept -> QComboBox*;
@@ -290,6 +293,7 @@ namespace bpr::qt {
 		void offer_preview();
 		/// \brief Returns the record the controls currently express.
 		[[nodiscard]] auto code_zoom() const -> std::uint32_t;
+		[[nodiscard]] auto text_zoom() const -> std::uint32_t;
 		void               show_code_zoom(const core::code_font_settings& aCode);
 		[[nodiscard]] auto composed_typography() const
 			-> core::typography_settings;
@@ -337,6 +341,7 @@ namespace bpr::qt {
 		std::array<QAbstractButton*, 3U> TabWidths{ };
 		QComboBox*                       WhiteSpace       = nullptr;
 		QComboBox*                       CodeZoom         = nullptr;
+		QComboBox*                       TextZoom         = nullptr;
 		QCheckBox*                       Ligatures        = nullptr;
 		QCheckBox*                       SyntaxBold       = nullptr;
 		QCheckBox*                       SyntaxItalic     = nullptr;
