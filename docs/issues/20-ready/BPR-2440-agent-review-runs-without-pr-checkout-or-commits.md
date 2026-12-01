@@ -24,6 +24,7 @@ Owner report, 2026-11-30:
 Owner follow-up, 2026-11-30:
 
 > It was a custom sandbox launcher.
+> But it ended up running claude in that sandbox
 
 ## Initial Codebase Analysis
 
@@ -52,11 +53,11 @@ Contributing gaps identified in the current launch and setup paths:
 
 ## Investigation Scope
 
-1. Determine the exact custom sandbox launcher behavior from logs/reproduction:
-   - Which protocol (Claude stream JSON vs. Codex JSONL/App Server) and launcher arguments were configured on the custom agent entry.
-   - What `WorkingDirectory` BetterPullReview materialized and passed to the child process (`bpr-agent-...`), versus what working directory the agent actually observed inside the sandbox launcher (e.g., Claude `system/init` `cwd` or launcher logs).
-   - Whether the sandbox launcher resets/overrides process CWD to its own configured/default repository (`{repo path redacted}`), whether its sandbox blocks reading BetterPullReview's `Application Support` workspace path (note: check whether the agent could read the scratch folder or only saw its path in the prompt), and whether a launcher flag, workspace placement, or explicit protocol CWD argument lets it see the PR checkout.
-2. Audit all Agent tab and setup check launch paths (`claude_stream_json`, `codex_jsonl_exec`, `codex_app_server`, custom agents/wrappers) for CWD propagation, sandbox/working-folder visibility, and protocol-reported `cwd` validation.
+1. Determine the exact custom sandbox launcher behavior with Claude (`claude_stream_json`) from logs/reproduction:
+   - What launcher arguments were configured on the custom Claude agent entry.
+   - What `WorkingDirectory` BetterPullReview materialized and passed to the child process (`bpr-agent-...`), versus what `cwd` Claude reported in its `system/init` frame inside the sandbox launcher.
+   - Whether the sandbox launcher resets/overrides process CWD to its own configured/default repository (`{repo path redacted}`) when launched from `~/Library/Application Support/BetterPullReview/...`, whether its sandbox blocks reading BetterPullReview's `Application Support` workspace path (note: check whether Claude could read the scratch folder or only saw its path in the prompt), and whether a launcher flag, workspace placement, or `--add-dir` / CWD handling lets Claude in that sandbox read the PR checkout.
+2. Audit all Agent tab and setup check launch paths (`claude_stream_json`, `codex_jsonl_exec`, `codex_app_server`, custom agents/wrappers) for CWD propagation, sandbox/working-folder visibility, and protocol-reported `cwd` validation (`system/init` `cwd` on Claude is available immediately on the first frame, both during Check and before a review turn runs).
 
 ## Fix Direction (Confirm Against Investigation Findings)
 
