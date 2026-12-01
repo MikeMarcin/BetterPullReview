@@ -892,12 +892,14 @@ namespace bpr::app {
 		// with its own model and effort unless the request names one.
 		auto checks       = application::agent_run_checks::strict;
 		auto mcpServers   = core::agent_mcp_servers::off;
+		auto webSearch    = core::agent_web_search::off;
 		auto instructions = core::agent_instruction_delivery::system_prompt;
 		if (AgentSetup) {
 			const auto agents = AgentSetup->projection().Preferences.Agents;
 			if (const auto* const entry = core::entry_of_profile(agents, aProfile); entry != nullptr) {
-				// [[BPR-2139]], [[BPR-2140]] (owner, 2026-11-12).
+				// [[BPR-2139]], [[BPR-2140]] (owner, 2026-11-12), [[BPR-2437]].
 				mcpServers   = entry->McpServers;
+				webSearch    = entry->WebSearch;
 				instructions = entry->Instructions;
 				// [[BPR-1918]]. A custom agent may opt out of strict run checks.
 				if (!entry->StrictRunChecks && !entry->Preset) {
@@ -932,6 +934,7 @@ namespace bpr::app {
 			.RunLimitMilliseconds = run_limit_milliseconds(),
 		};
 		invocation.McpServers   = mcpServers;
+		invocation.WebSearch    = webSearch;
 		invocation.Instructions = instructions;
 		// [[BPR-2264]]. A person reads every answer a turn from this window
 		// gives: the Agent tab's answers, reports and suggested comments, the

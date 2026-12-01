@@ -438,6 +438,27 @@ namespace {
 									 "\n"));
 		expect(stale.push(ended).has_value(), "another session's refused request does not stop this turn");
 	}
+
+	/// RFC-BPR-0132 ([[BPR-2437]]). An ACP search_web tool call surfaces its
+	/// query from `rawInput.query` in both doing activity and tool_activity.
+	void test_search_web_query_activity()
+	{
+		auto decoded = decoder();
+		decoded.report_activity(true);
+		expect(decoded.push(initialized).has_value() && decoded.push(opened).has_value(), "session opens");
+		decoded.acp_written("prompt");
+		const auto events = decoded.push(R"({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"tool_call","toolCallId":"ws-1","title":"search_web","kind":"search","rawInput":{"query":"RFC 9110 caching"}}}})"
+										 "\n");
+		expect(events.has_value()
+				   && std::ranges::any_of(*events, [](const application::agent_protocol_event& aEvent) {
+						  return aEvent.Kind == agent_protocol_event_kind::activity && aEvent.Activity && aEvent.Activity->Doing == core::agent_doing::searching
+							  && aEvent.Activity->Subject.find("RFC 9110 caching") != std::string::npos;
+					  })
+				   && std::ranges::any_of(*events, [](const application::agent_protocol_event& aEvent) {
+						  return aEvent.Kind == agent_protocol_event_kind::tool_activity && aEvent.Text.find("RFC 9110 caching") != std::string::npos;
+					  }),
+			   "search_web tool_call carries rawInput.query in doing and tool_activity");
+	}
 } // namespace
 
 auto main() -> int
@@ -451,6 +472,7 @@ auto main() -> int
 	test_settings_folder();
 	test_permission_correlation();
 	test_turn_ended_by_a_refusal();
+	test_search_web_query_activity();
 	std::cout << "antigravity-acp-decoder-tests:pass\n";
 	return EXIT_SUCCESS;
 }

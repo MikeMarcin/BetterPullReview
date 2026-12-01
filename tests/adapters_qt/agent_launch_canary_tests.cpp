@@ -543,9 +543,13 @@ namespace {
 
 		const auto arguments = event_values(result, "argv");
 		expect(
-			// [[BPR-2139]]. MCP servers off by default.
-			arguments.size() == 6U && arguments.at(1) == "exec"
-				&& arguments.at(2) == "--json" && arguments.at(3) == "-c" && arguments.at(4) == "mcp_servers={}" && arguments.at(5) == "-",
+			// [[BPR-2139]], [[BPR-2437]]. MCP servers and web search off by default.
+			arguments.size() == 12U && arguments.at(1) == "exec"
+				&& arguments.at(2) == "--json" && arguments.at(3) == "-c" && arguments.at(4) == "mcp_servers={}"
+				&& arguments.at(5) == "-c" && arguments.at(6) == "tools.web_search=false"
+				&& arguments.at(7) == "-c" && arguments.at(8) == "web_search=\"disabled\""
+				&& arguments.at(9) == "-c" && arguments.at(10) == "features.apps=false"
+				&& arguments.at(11) == "-",
 			"the child reports only its executable and exact protocol switches");
 		for (const auto& argument : arguments) {
 			expect(

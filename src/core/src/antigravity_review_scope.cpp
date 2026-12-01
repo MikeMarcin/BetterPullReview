@@ -52,11 +52,12 @@ namespace bpr::core {
 			return quoted;
 		}
 
-		[[nodiscard]] auto record_for(const std::span<const antigravity_qualification> aQualified, const agent_host_platform aPlatform, const agent_review_scope aScope)
+		[[nodiscard]] auto record_for(const std::span<const antigravity_qualification> aQualified, const agent_host_platform aPlatform, const agent_review_scope aScope,
+									  const agent_web_search aWebSearch = agent_web_search::off)
 			-> std::optional<antigravity_qualification>
 		{
 			const auto found = std::ranges::find_if(aQualified, [&](const antigravity_qualification& aRecord) {
-				return aRecord.Platform == aPlatform && aRecord.Scope == aScope && valid_antigravity_qualification(aRecord);
+				return aRecord.Platform == aPlatform && aRecord.Scope == aScope && aRecord.WebSearch == aWebSearch && valid_antigravity_qualification(aRecord);
 			});
 			return found == aQualified.end() ? std::nullopt : std::optional{ *found };
 		}
@@ -95,6 +96,15 @@ namespace bpr::core {
 
 	auto valid_antigravity_qualification(const antigravity_qualification& aRecord) -> bool
 	{
+		if (aRecord.WebSearch == agent_web_search::own) {
+			return false;
+		}
+		// RFC-BPR-0132 AC03: Search only requires a record naming the search
+		// agent file (`--agent=bpr-review-search`).
+		if (aRecord.WebSearch == agent_web_search::search_only
+			&& !std::ranges::contains(aRecord.LaunchArguments, "--agent=" + std::string{ antigravity_review_search_agent_name })) {
+			return false;
+		}
 		return aRecord.Platform != agent_host_platform::other && !aRecord.Versions.empty() && aRecord.Versions.size() <= maximum_qualified_versions
 			&& aRecord.LaunchArguments.size() <= maximum_qualified_launch_arguments
 			&& std::ranges::all_of(aRecord.Versions, [](const std::string& aVersion) { return printable(aVersion, maximum_qualified_version_bytes); })
@@ -132,6 +142,24 @@ tools:
 Follow the user's instructions and answer from the provided review context.
 )md";
 		// END ANTIGRAVITY REVIEW AGENT
+	}
+
+	auto antigravity_review_search_agent_document() noexcept -> std::string_view
+	{
+		// BEGIN ANTIGRAVITY REVIEW SEARCH AGENT (scripts/antigravity_qualification.py reads this text)
+		return R"md(---
+name: bpr-review-search
+description: BetterPullReview review agent with web search only.
+mainAgent: true
+subagent: false
+inheritCustomizations: false
+tools:
+  - read_file
+  - search_web
+---
+Follow the user's instructions and answer from the provided review context.
+)md";
+		// END ANTIGRAVITY REVIEW SEARCH AGENT
 	}
 
 	auto valid_antigravity_settings_folder(const std::string_view aFolder) noexcept -> bool
@@ -226,6 +254,7 @@ Follow the user's instructions and answer from the provided review context.
 		case antigravity_scope_refusal::not_qualified:         return "not_qualified";
 		case antigravity_scope_refusal::bound_unavailable:     return "bound_unavailable";
 		case antigravity_scope_refusal::own_mcp_configuration: return "own_mcp_configuration";
+		case antigravity_scope_refusal::own_web_search:        return "own_web_search";
 		case antigravity_scope_refusal::deferred_capability:   return "deferred_capability";
 		}
 		return "not_qualified";
@@ -242,8 +271,12 @@ Follow the user's instructions and answer from the provided review context.
 			decision.Refusal = antigravity_scope_refusal::own_mcp_configuration;
 			return decision;
 		}
-		auto checkout = record_for(aFacts.Qualified, aFacts.Platform, agent_review_scope::checkout);
-		auto context  = record_for(aFacts.Qualified, aFacts.Platform, agent_review_scope::review_context);
+		if (aFacts.WebSearch == agent_web_search::own) {
+			decision.Refusal = antigravity_scope_refusal::own_web_search;
+			return decision;
+		}
+		auto checkout = record_for(aFacts.Qualified, aFacts.Platform, agent_review_scope::checkout, aFacts.WebSearch);
+		auto context  = record_for(aFacts.Qualified, aFacts.Platform, agent_review_scope::review_context, aFacts.WebSearch);
 		if (aFacts.Bound) {
 			auto& bound = *aFacts.Bound == agent_review_scope::checkout ? checkout : context;
 			if (bound) {

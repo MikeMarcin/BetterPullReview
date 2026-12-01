@@ -49,6 +49,7 @@ namespace bpr::adapters::agent::detail {
 			return !Stopping.load() && Template.Protocol == aRequest.Protocol && Template.Executable == aRequest.Executable
 				&& Template.Arguments == aRequest.Arguments && Template.Environment == aRequest.Environment
 				&& Template.WorkingDirectory == aRequest.WorkingDirectory && Template.ReadOnlyTools == aRequest.ReadOnlyTools
+				&& Template.WebSearch == aRequest.WebSearch
 				&& Template.RunChecks == aRequest.RunChecks && Template.Qualification == aRequest.Qualification && settingsKept
 				&& Template.Metadata.Configured == aRequest.Metadata.Configured;
 		}

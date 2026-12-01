@@ -1,5 +1,7 @@
 #include "bpr/application/agent_launch.hpp"
 
+#include "bpr/core/agent_entry.hpp"
+
 #include "bpr/application/tour_writing_style.hpp"
 #include "bpr/application/writing_hooks.hpp"
 #include "bpr/core/agent_answer_findings.hpp"
@@ -836,10 +838,35 @@ namespace bpr::application {
 			if (aTool == "Grep" || aTool == "Glob") {
 				return { core::agent_doing::searching, text("pattern") };
 			}
+			if (aTool == "WebSearch") {
+				return { core::agent_doing::searching, text("query") };
+			}
+			if (aTool == "WebFetch") {
+				return { core::agent_doing::reading, text("url") };
+			}
 			if (aTool == "Edit" || aTool == "Write" || aTool == "MultiEdit" || aTool == "NotebookEdit") {
 				return { core::agent_doing::editing, text("file_path") };
 			}
 			return { core::agent_doing::using_tool, first_line(aTool) };
+		}
+
+		/// RFC-BPR-0132 ([[BPR-2437]]). What a Codex `webSearch` / `web_search`
+		/// item searched for: its top-level `query`, or `action.query` /
+		/// `action.url`, bounded to one line.
+		[[nodiscard]] auto codex_web_search_subject(const json_value& aItem) -> std::string
+		{
+			if (const auto* query = string_member(aItem, "query"); query != nullptr && !query->empty()) {
+				return first_line(*query);
+			}
+			if (const auto* action = object_member(aItem, "action"); action != nullptr) {
+				if (const auto* query = string_member(*action, "query"); query != nullptr && !query->empty()) {
+					return first_line(*query);
+				}
+				if (const auto* url = string_member(*action, "url"); url != nullptr && !url->empty()) {
+					return first_line(*url);
+				}
+			}
+			return { };
 		}
 
 		/// A helper's ending, as a Claude task status says it.
@@ -1168,6 +1195,9 @@ namespace bpr::application {
 						const auto* tool = string_member(*item, "tool");
 						return std::vector<agent_protocol_event>{ doing_event(core::agent_doing::using_tool, tool == nullptr ? std::string{ } : first_line(*tool)) };
 					}
+					if (*type == "webSearch") {
+						return std::vector<agent_protocol_event>{ doing_event(core::agent_doing::searching, codex_web_search_subject(*item)) };
+					}
 				}
 			}
 			if (*method == "item/agentMessage/delta") {
@@ -1200,6 +1230,11 @@ namespace bpr::application {
 						return std::unexpected(agent_protocol_failure::malformed_frame);
 					}
 					return std::vector<agent_protocol_event>{ { .Kind = agent_protocol_event_kind::output, .Text = *text, .Item = *id } };
+				}
+				if (type && *type == "webSearch" && aPhase == 5U) {
+					if (auto subject = codex_web_search_subject(*item); !subject.empty()) {
+						return std::vector<agent_protocol_event>{ doing_event(core::agent_doing::searching, std::move(subject)) };
+					}
 				}
 				return no_protocol_events();
 			}
@@ -1580,6 +1615,10 @@ namespace bpr::application {
 					events.push_back(doing_event(core::agent_doing::thinking));
 				} else if (*type == "item.started" && *itemType == "file_change") {
 					events.push_back(doing_event(core::agent_doing::editing));
+				} else if (*itemType == "web_search") {
+					if (auto subject = codex_web_search_subject(*item); !subject.empty() || *type == "item.started") {
+						events.push_back(doing_event(core::agent_doing::searching, std::move(subject)));
+					}
 				}
 				// [[BPR-1900]]. A read-only tour run's commands, for its
 				// transcript. Codex's own read-only sandbox is what holds
@@ -1627,6 +1666,8 @@ namespace bpr::application {
 			const auto* input = object_member(aBlock, "input");
 			const auto  text  = [input](const std::string_view aKey) { const auto* value = input == nullptr ? nullptr : string_member(*input, aKey); return value == nullptr ? std::string{ } : *value; };
 			auto        asked = aName == "Bash" ? text("command") : aName == "Read" ? text("file_path")
+				: aName == "WebSearch"                                              ? text("query")
+				: aName == "WebFetch"                                               ? text("url")
 																					: text("pattern");
 			if (aName == "Grep" && !text("path").empty()) {
 				asked += " in " + text("path");
@@ -3763,29 +3804,40 @@ namespace bpr::application {
 		/// (`valid_agent_grant_path`). Building adds its programs. Nothing
 		/// else the reviewer's settings decide is widened: a headless run
 		/// cannot ask, so anything else they would ask about is refused.
-		void append_claude_grant(std::vector<std::string>& aArguments, const agent_launch_grant& aGrant)
+		void append_claude_tool_rules(std::vector<std::string>& aArguments, const std::optional<agent_launch_grant>& aGrant, const core::agent_web_search aWebSearch)
 		{
 			auto rules   = std::vector<std::string>{ };
 			auto denials = std::vector<std::string>{ };
-			if (!aGrant.ScratchFolder.empty()) {
-				aArguments.emplace_back("--add-dir");
-				aArguments.push_back(aGrant.ScratchFolder);
-				// Re-review N6 (2026-11-11): a turn that starts with the
-				// folder full is not watched, and a script Claude runs is not
-				// confined, so a full folder is only read.
-				if (!aGrant.ScratchFull) {
-					rules.push_back("Write(/" + aGrant.ScratchFolder + "/**)");
-					rules.push_back("Edit(/" + aGrant.ScratchFolder + "/**)");
-					for (const auto runner : claude_scratch_runners) {
-						rules.push_back("Bash(" + std::string{ runner } + " " + aGrant.ScratchFolder + "/*)");
-						denials.push_back(claude_grant_denial(runner));
+			if (aGrant) {
+				if (!aGrant->ScratchFolder.empty()) {
+					aArguments.emplace_back("--add-dir");
+					aArguments.push_back(aGrant->ScratchFolder);
+					// Re-review N6 (2026-11-11): a turn that starts with the
+					// folder full is not watched, and a script Claude runs is not
+					// confined, so a full folder is only read.
+					if (!aGrant->ScratchFull) {
+						rules.push_back("Write(/" + aGrant->ScratchFolder + "/**)");
+						rules.push_back("Edit(/" + aGrant->ScratchFolder + "/**)");
+						for (const auto runner : claude_scratch_runners) {
+							rules.push_back("Bash(" + std::string{ runner } + " " + aGrant->ScratchFolder + "/*)");
+							denials.push_back(claude_grant_denial(runner));
+						}
+					}
+				}
+				if (!aGrant->BuildWorkspace.empty()) {
+					for (const auto program : claude_build_programs) {
+						rules.push_back("Bash(" + std::string{ program } + ":*)");
 					}
 				}
 			}
-			if (!aGrant.BuildWorkspace.empty()) {
-				for (const auto program : claude_build_programs) {
-					rules.push_back("Bash(" + std::string{ program } + ":*)");
-				}
+			// RFC-BPR-0132 ([[BPR-2437]]). Merge web search rules into the
+			// same --allowedTools / --disallowedTools options so nothing is
+			// shadowed and both remain closed by the options that follow.
+			if (aWebSearch == core::agent_web_search::off) {
+				denials.emplace_back("WebSearch,WebFetch");
+			} else if (aWebSearch == core::agent_web_search::search_only) {
+				rules.emplace_back("WebSearch");
+				denials.emplace_back("WebFetch");
 			}
 			if (!rules.empty()) {
 				aArguments.emplace_back("--allowedTools");
@@ -3977,9 +4029,14 @@ namespace bpr::application {
 		}
 		auto arguments = std::vector<std::string>{ };
 		// [[BPR-2138]]. A fresh path saves no session; [[BPR-2139]] and keeps
-		// MCP off whatever the agent's setting says.
-		const auto fresh  = core::session_mode_of(aOptions.Path) == core::agent_session_mode::fresh;
-		const auto mcpOff = core::mcp_servers_for(aOptions.Path, aOptions.McpServers) == core::agent_mcp_servers::off;
+		// MCP off whatever the agent's setting says; [[BPR-2437]] read-only,
+		// writing-only and fresh paths keep web search off.
+		const auto fresh     = core::session_mode_of(aOptions.Path) == core::agent_session_mode::fresh;
+		const auto mcpOff    = core::mcp_servers_for(aOptions.Path, aOptions.McpServers) == core::agent_mcp_servers::off;
+		const auto webSearch = core::web_search_for(aOptions.Path, aOptions.WebSearch, aOptions.ReadOnlyTools || aOptions.WritingOnly);
+		if (!core::web_search_supported(aProfile.Protocol, webSearch)) {
+			return std::unexpected(agent_launch_failure::invalid_profile);
+		}
 		// [[BPR-2140]]. Where the instructions go: the system prompt when the
 		// agent takes one there (Claude inline, Codex `exec`), the switch
 		// allows it and it fits a Windows command line; otherwise the message.
@@ -4002,9 +4059,14 @@ namespace bpr::application {
 				arguments.insert(arguments.end(), { "-c", codex_untrusted_project_argument(aOptions.PullRequestCheckout) });
 			}
 			if (aOptions.ReadOnlyTools) {
-				arguments.insert(arguments.end(), { "-c", "mcp_servers={}", "-c", "tools.web_search=false" });
-			} else if (mcpOff) {
-				arguments.insert(arguments.end(), { "-c", "mcp_servers={}" });
+				arguments.insert(arguments.end(), { "-c", "mcp_servers={}", "-c", "tools.web_search=false", "-c", "web_search=\"disabled\"", "-c", "features.apps=false" });
+			} else {
+				if (mcpOff) {
+					arguments.insert(arguments.end(), { "-c", "mcp_servers={}" });
+				}
+				if (webSearch == core::agent_web_search::off) {
+					arguments.insert(arguments.end(), { "-c", "tools.web_search=false", "-c", "web_search=\"disabled\"", "-c", "features.apps=false" });
+				}
 			}
 			append_codex_sandbox(arguments, codexSandbox, aOptions.Grant, true);
 			break;
@@ -4017,8 +4079,13 @@ namespace bpr::application {
 			}
 			if (aOptions.ReadOnlyTools) {
 				arguments.insert(arguments.end(), codex_read_only_arguments.begin(), codex_read_only_arguments.end());
-			} else if (mcpOff) {
-				arguments.insert(arguments.end(), { "-c", "mcp_servers={}" });
+			} else {
+				if (mcpOff) {
+					arguments.insert(arguments.end(), { "-c", "mcp_servers={}" });
+				}
+				if (webSearch == core::agent_web_search::off) {
+					arguments.insert(arguments.end(), { "-c", "tools.web_search=false", "-c", "web_search=\"disabled\"", "-c", "features.apps=false" });
+				}
 			}
 			append_codex_sandbox(arguments, codexSandbox, aOptions.Grant, false);
 			// Established 2026-11-12 against Codex 0.167.0 with a canary: a
@@ -4038,9 +4105,6 @@ namespace bpr::application {
 			// values is followed by another option, so none can take a prompt
 			// or anything a wrapper adds after these as a value.
 			arguments.emplace_back("-p");
-			if (aOptions.Grant) {
-				append_claude_grant(arguments, *aOptions.Grant);
-			}
 			if (aOptions.WritingOnly) {
 				// [[BPR-2138]]. A resumed tool-free conversation (a local
 				// draft's discussion) keeps its session to resume.
@@ -4052,6 +4116,7 @@ namespace bpr::application {
 			} else if (aOptions.ReadOnlyTools) {
 				arguments.insert(arguments.end(), claude_read_only_restrictions.begin(), claude_read_only_restrictions.end());
 			} else {
+				append_claude_tool_rules(arguments, aOptions.Grant, webSearch);
 				// The restrictions already carry an empty strict MCP set.
 				if (mcpOff) {
 					arguments.insert(arguments.end(), claude_mcp_off_arguments.begin(), claude_mcp_off_arguments.end());
@@ -4170,6 +4235,7 @@ namespace bpr::application {
 		}
 		request.ReadOnlyTools     = aOptions.ReadOnlyTools;
 		request.Path              = aOptions.Path;
+		request.WebSearch         = webSearch;
 		request.InstructionsRoute = instructions.empty() ? agent_instructions_route::none
 			: systemPrompt                               ? agent_instructions_route::system_prompt
 														 : agent_instructions_route::pasted;
@@ -4430,11 +4496,11 @@ namespace bpr::application {
 		switch (aControl.Kind) {
 		case agent_protocol_event_kind::initialization_complete: {
 			if (!aRequest.NativeHandle.empty()) {
-				return "{\"method\":\"initialized\"}\n{\"method\":\"thread/resume\",\"id\":1,\"params\":{\"threadId\":\"" + json_escape(aRequest.NativeHandle) + "\",\"excludeTurns\":true" + (aRequest.ReadOnlyTools ? ",\"approvalPolicy\":\"never\",\"sandbox\":\"read-only\",\"config\":{\"mcp_servers\":{},\"tools.web_search\":false}" : "") + "}}\n";
+				return "{\"method\":\"initialized\"}\n{\"method\":\"thread/resume\",\"id\":1,\"params\":{\"threadId\":\"" + json_escape(aRequest.NativeHandle) + "\",\"excludeTurns\":true" + (aRequest.ReadOnlyTools ? ",\"approvalPolicy\":\"never\",\"sandbox\":\"read-only\",\"config\":{\"mcp_servers\":{},\"tools.web_search\":false,\"web_search\":\"disabled\"}" : "") + "}}\n";
 			}
 			auto input = app_server_thread_start(aRequest.Metadata);
 			if (aRequest.ReadOnlyTools) {
-				input.insert(input.size() - 3U, (effective_settings(aRequest.Metadata).Model ? "," : "") + std::string{ "\"approvalPolicy\":\"never\",\"sandbox\":\"read-only\",\"config\":{\"mcp_servers\":{},\"tools.web_search\":false}" });
+				input.insert(input.size() - 3U, (effective_settings(aRequest.Metadata).Model ? "," : "") + std::string{ "\"approvalPolicy\":\"never\",\"sandbox\":\"read-only\",\"config\":{\"mcp_servers\":{},\"tools.web_search\":false,\"web_search\":\"disabled\"}" });
 			}
 			return input;
 		}
@@ -5336,6 +5402,16 @@ namespace bpr::application {
 				++AcpMessageItem;
 				AcpThinking  = false;
 				auto subject = title == nullptr ? std::string{ } : first_line(*title);
+				// RFC-BPR-0132 ([[BPR-2437]]). Ensure web search queries appear
+				// in turn activity even when `title` only names the tool.
+				if (const auto* rawInput = object_member(*update, "rawInput"); rawInput != nullptr) {
+					if (const auto* query = string_member(*rawInput, "query"); query != nullptr && !query->empty()) {
+						const auto oneLine = first_line(*query);
+						if (!oneLine.empty() && subject.find(oneLine) == std::string::npos) {
+							subject = subject.empty() ? oneLine : subject + ": " + oneLine;
+						}
+					}
+				}
 				events.push_back(doing_event(acp_tool_doing(string_member(*update, "kind")), subject));
 				events.push_back({ .Kind = agent_protocol_event_kind::tool_activity, .Text = subject.substr(0U, maximum_agent_tool_activity_bytes), .Item = *call });
 				return events;

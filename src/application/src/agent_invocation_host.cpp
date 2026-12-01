@@ -181,6 +181,9 @@ namespace bpr::application {
 			case refusal::own_mcp_configuration:
 				return "This agent is set to use Antigravity CLI's own MCP servers, but Antigravity CLI runs with MCP Off. Set MCP servers to Off for it in "
 					   "Settings › Agents & context, then send again. Nothing was sent.";
+			case refusal::own_web_search:
+				return "Antigravity CLI doesn't offer Use the agent's own configuration for web search. Set Web search to Off or Search only for it in "
+					   "Settings › Agents & context, then send again. Nothing was sent.";
 			case refusal::bound_unavailable:
 				return "This conversation runs in " + scope_words(aBound.value_or(core::agent_review_scope::checkout)) + ", which Antigravity CLI isn't qualified for on this computer now. "
 					+ (aDecision.Available ? "Its history is kept. Choose New session to ask in " + scope_words(*aDecision.Available) + " instead." : std::string{ "Its history is kept." })
@@ -1325,6 +1328,7 @@ namespace bpr::application {
 						.OwnMcpConfiguration = aRequest.McpServers == core::agent_mcp_servers::own,
 						.DeferredCapability  = aRequest.WritingOnly || aRequest.ReadOnlyTools || aRequest.ExistingCheckoutChosen || aRequest.ScratchFolder || aRequest.BuildsAndTests
 							|| aRequest.RelyOnLauncherSandbox || aRequest.RunChecks != agent_run_checks::strict,
+						.WebSearch = core::web_search_for(aRequest.Path, aRequest.WebSearch, aRequest.ReadOnlyTools),
 					});
 					if (!decision.Record) {
 						const auto words = antigravity_refusal_words(decision, bound);
@@ -1456,6 +1460,7 @@ namespace bpr::application {
 				auto options               = aInvocation->PrivateAdmission ? aInvocation->PrivateAdmission->Launch : agent_launch_options{ .Requested = aRequest.RequestedSettings, .EntryPoint = aRequest.Context.EntryPoint, .WritingOnly = aRequest.WritingOnly, .ReadOnlyTools = aRequest.ReadOnlyTools, .RunChecks = aRequest.RunChecks };
 				options.Path               = aRequest.Path;
 				options.McpServers         = aRequest.McpServers;
+				options.WebSearch          = aRequest.WebSearch;
 				options.SystemInstructions = aRequest.SystemInstructions;
 				options.Instructions       = aRequest.Instructions;
 				options.WritingStyle       = aRequest.WritingStyle;

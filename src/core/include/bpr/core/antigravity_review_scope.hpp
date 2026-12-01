@@ -1,6 +1,8 @@
 #ifndef BPR_SRC_CORE_INCLUDE_BPR_CORE_ANTIGRAVITY_REVIEW_SCOPE_HPP
 #define BPR_SRC_CORE_INCLUDE_BPR_CORE_ANTIGRAVITY_REVIEW_SCOPE_HPP
 
+#include "bpr/core/agent_run_policy.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -84,6 +86,10 @@ namespace bpr::core {
 		std::vector<std::string> LaunchArguments;
 		/// The launch names BetterPullReview's own settings folder.
 		bool OwnSettingsFolder = false;
+		/// RFC-BPR-0132 ([[BPR-2437]]). Which Web search setting this record
+		/// qualified: Off (`--agent=bpr-review`, default so existing records
+		/// stay valid) or Search only (`--agent=bpr-review-search`).
+		agent_web_search WebSearch = agent_web_search::off;
 
 		auto operator<=>(const antigravity_qualification&) const = default;
 	};
@@ -116,6 +122,15 @@ namespace bpr::core {
 	/// CLI reads BetterPullReview's review agent definition.
 	inline constexpr std::string_view antigravity_review_agent_file = "config/agents/bpr-review/agent.md";
 
+	/// \brief RFC-BPR-0132 ([[BPR-2437]]). The name of BetterPullReview's
+	/// search-only review agent, selected with `--agent=bpr-review-search`
+	/// where separately qualified so Antigravity CLI adds `search_web` only.
+	inline constexpr std::string_view antigravity_review_search_agent_name = "bpr-review-search";
+
+	/// \brief Where, under BetterPullReview's own settings folder, Antigravity
+	/// CLI reads BetterPullReview's search-only review agent definition.
+	inline constexpr std::string_view antigravity_review_search_agent_file = "config/agents/bpr-review-search/agent.md";
+
 	/// \brief The `settings.json` BetterPullReview writes into its own folder.
 	///
 	/// \details Every tool asks (`toolPermission` strict and an `ask` rule for
@@ -143,6 +158,12 @@ namespace bpr::core {
 	/// `scripts/antigravity_qualification.py` writes this same text for a
 	/// course.
 	[[nodiscard]] auto antigravity_review_agent_document() noexcept -> std::string_view;
+
+	/// \brief RFC-BPR-0132 ([[BPR-2437]]). The custom agent Markdown
+	/// BetterPullReview writes at `antigravity_review_search_agent_file`:
+	/// identical to `bpr-review` except `tools:` adds `search_web` only (no
+	/// URL fetch, write, edit or shell tools).
+	[[nodiscard]] auto antigravity_review_search_agent_document() noexcept -> std::string_view;
 
 	/// \brief Whether a folder can be BetterPullReview's settings folder on the
 	/// launch: absolute (`/…`, or on Windows `X:\…` or `\\…`), bounded, and
@@ -187,6 +208,9 @@ namespace bpr::core {
 		bound_unavailable,
 		/// The entry uses the agent's own MCP configuration; Off is required.
 		own_mcp_configuration,
+		/// RFC-BPR-0132 ([[BPR-2437]]). The entry asks for Antigravity's own
+		/// web search configuration, which is never offered.
+		own_web_search,
 		/// A deferred run mode or grant was asked for: scratch, builds,
 		/// local draft checks, personal MCP, read-only drafting, tool-free
 		/// writing, or the reviewer's own checkout.
@@ -204,6 +228,11 @@ namespace bpr::core {
 		std::optional<agent_review_scope> Bound;
 		bool                              OwnMcpConfiguration = false;
 		bool                              DeferredCapability  = false;
+		/// RFC-BPR-0132 ([[BPR-2437]]). The effective Web search setting for
+		/// this turn: Off matches existing records; Search only requires a
+		/// separate qualification record naming `--agent=bpr-review-search`;
+		/// own is refused.
+		agent_web_search WebSearch = agent_web_search::off;
 	};
 
 	/// \brief The scope a review runs in, with the record that qualified it,

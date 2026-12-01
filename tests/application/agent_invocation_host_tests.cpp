@@ -3404,6 +3404,32 @@ namespace {
 			own.Host.dispatch(std::move(granted));
 			own.settle();
 			expect(own.Processes.Starts == 0U && refused(own, "scratch folders, builds"), "a deferred grant cannot launch");
+			// RFC-BPR-0132 AC03: Antigravity refuses own web search, refuses
+			// unqualified Search only before starting anything, and launches
+			// with --agent=bpr-review-search only where a record qualifies it.
+			auto ownSearch      = turn();
+			ownSearch.WebSearch = core::agent_web_search::own;
+			own.Host.dispatch(std::move(ownSearch));
+			own.settle();
+			expect(own.Processes.Starts == 0U && refused(own, "doesn't offer Use the agent's own configuration"), "Antigravity refuses own web search before starting");
+			auto unqualifiedSearch      = turn();
+			unqualifiedSearch.WebSearch = core::agent_web_search::search_only;
+			own.Host.dispatch(std::move(unqualifiedSearch));
+			own.settle();
+			expect(own.Processes.Starts == 0U && refused(own, "hasn't been qualified for review"), "Antigravity Search only refuses when only an Off record exists");
+			auto searchRecord              = record(core::agent_review_scope::review_context);
+			searchRecord.LaunchArguments   = { "--include-default-customizations=false", "--sandbox", "--agent=bpr-review-search" };
+			searchRecord.OwnSettingsFolder = true;
+			searchRecord.WebSearch         = core::agent_web_search::search_only;
+			own.Host.set_antigravity_qualifications({ record(core::agent_review_scope::review_context), searchRecord }, platform, root / "search-settings");
+			auto qualifiedSearch      = turn();
+			qualifiedSearch.WebSearch = core::agent_web_search::search_only;
+			own.Host.dispatch(std::move(qualifiedSearch));
+			own.settle();
+			expect(own.Processes.Starts == 1U && own.Processes.LastRequest
+					   && std::ranges::contains(own.Processes.LastRequest->Arguments, std::string{ "--agent=bpr-review-search" })
+					   && std::filesystem::exists(root / "search-settings" / "config/agents/bpr-review-search/agent.md"),
+				   "qualified Search only writes bpr-review-search/agent.md and launches with --agent=bpr-review-search");
 		}
 
 		// The folder Review context only runs in must be empty.

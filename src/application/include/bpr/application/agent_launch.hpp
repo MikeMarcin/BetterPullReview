@@ -352,6 +352,10 @@ namespace bpr::application {
 		/// [[BPR-2139]], RFC-BPR-0104. The agent's MCP servers setting; a
 		/// fresh path keeps MCP off whatever it says.
 		core::agent_mcp_servers McpServers = core::agent_mcp_servers::off;
+		/// RFC-BPR-0132 ([[BPR-2437]]). The agent's Web search setting;
+		/// read-only, Enhance, and fresh one-off runs keep web search off
+		/// whatever it says.
+		core::agent_web_search WebSearch = core::agent_web_search::off;
 		/// [[BPR-2140]], RFC-BPR-0107. A built-in prompt's instructions, kept
 		/// apart from the run's material: Claude's inline
 		/// `--append-system-prompt`, Codex `exec`'s `developer_instructions`,
@@ -452,6 +456,9 @@ namespace bpr::application {
 		bool ReadOnlyTools = false;
 		/// [[BPR-2138]]. The launch path; a fresh one is never resumed.
 		core::agent_run_path Path = core::agent_run_path::agent_tab;
+		/// RFC-BPR-0132 ([[BPR-2437]]). Effective Web search policy for this
+		/// launch (always Off for read-only, writing-only, or fresh runs).
+		core::agent_web_search WebSearch = core::agent_web_search::off;
 		/// [[BPR-2140]]. Where the instructions went.
 		agent_instructions_route InstructionsRoute = agent_instructions_route::none;
 		/// [[BPR-1918]]. How the decoder treats what a wrapper can trip.
@@ -607,8 +614,8 @@ namespace bpr::application {
 	/// `codex exec --json`, before its `-`: Codex's own read-only sandbox (no
 	/// writes, no network), no approval prompts, no MCP server and no web
 	/// search.
-	inline constexpr std::array<std::string_view, 8> codex_read_only_arguments = {
-		"--sandbox", "read-only", "-c", "approval_policy=\"never\"", "-c", "mcp_servers={}", "-c", "tools.web_search=false"
+	inline constexpr std::array<std::string_view, 12> codex_read_only_arguments = {
+		"--sandbox", "read-only", "-c", "approval_policy=\"never\"", "-c", "mcp_servers={}", "-c", "tools.web_search=false", "-c", "web_search=\"disabled\"", "-c", "features.apps=false"
 	};
 
 	/// \brief Builds one protocol-specific process request.

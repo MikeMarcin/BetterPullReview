@@ -132,6 +132,7 @@ namespace bpr::application {
 		/// prompt's instructions with where they go (`agent_launch_options`).
 		core::agent_run_path             Path       = core::agent_run_path::agent_tab;
 		core::agent_mcp_servers          McpServers = core::agent_mcp_servers::off;
+		core::agent_web_search           WebSearch  = core::agent_web_search::off;
 		std::string                      SystemInstructions;
 		core::agent_instruction_delivery Instructions = core::agent_instruction_delivery::system_prompt;
 		/// [[BPR-2264]]. The Writing style Feature the launch appends

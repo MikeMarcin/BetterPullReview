@@ -456,6 +456,57 @@ namespace {
 			   "an answer cut short by a refusal is kept, with a note");
 		expect(core::stable_name(ending::stopped_after_refusal) == "stopped_after_refusal", "the ending's stable name");
 	}
+
+	/// RFC-BPR-0132 ([[BPR-2437]], AC03). Antigravity offers Off and Search
+	/// only, never own configuration; Search only needs its own qualification
+	/// record naming `--agent=bpr-review-search`, and Off keeps existing
+	/// records valid.
+	void test_web_search_scope()
+	{
+		using core::agent_review_scope;
+		using core::agent_web_search;
+		using refusal      = core::antigravity_scope_refusal;
+		constexpr auto mac = core::agent_host_platform::macos_arm64;
+
+		expect(core::web_search_supported(core::agent_protocol::antigravity_acp, agent_web_search::off)
+				   && core::web_search_supported(core::agent_protocol::antigravity_acp, agent_web_search::search_only)
+				   && !core::web_search_supported(core::agent_protocol::antigravity_acp, agent_web_search::own),
+			   "Antigravity offers Off and Search only, never own");
+		expect(core::antigravity_review_search_agent_document().find("name: bpr-review-search") != std::string_view::npos
+				   && core::antigravity_review_search_agent_document().find("  - read_file\n  - search_web\n") != std::string_view::npos
+				   && core::antigravity_review_search_agent_document().find("inheritCustomizations: false") != std::string_view::npos,
+			   "search agent file adds search_web only and keeps inheritCustomizations false");
+
+		// Shipped Off records stay valid for Off and do not qualify Search only.
+		const auto shipped    = core::shipped_antigravity_qualifications();
+		const auto shippedOff = core::decide_antigravity_scope({ .Platform = mac, .Qualified = shipped, .WebSearch = agent_web_search::off });
+		expect(shippedOff.Record.has_value() && shippedOff.Record->Scope == agent_review_scope::review_context && shippedOff.Record->WebSearch == agent_web_search::off,
+			   "existing shipped Off records remain valid");
+		const auto shippedSearch = core::decide_antigravity_scope({ .Platform = mac, .Qualified = shipped, .WebSearch = agent_web_search::search_only });
+		expect(!shippedSearch.Record && shippedSearch.Refusal == refusal::not_qualified, "Search only refuses before sending when no search record exists");
+		const auto shippedOwn = core::decide_antigravity_scope({ .Platform = mac, .Qualified = shipped, .WebSearch = agent_web_search::own });
+		expect(!shippedOwn.Record && shippedOwn.Refusal == refusal::own_web_search, "own configuration is refused on Antigravity");
+
+		// A search_only record must name `--agent=bpr-review-search`.
+		auto badSearch      = record(mac, agent_review_scope::review_context, { "1.5.20" }, { "--include-default-customizations=false", "--sandbox", "--agent=bpr-review" });
+		badSearch.WebSearch = agent_web_search::search_only;
+		expect(!core::valid_antigravity_qualification(badSearch), "search_only record without --agent=bpr-review-search is invalid");
+		auto ownRecord      = record(mac, agent_review_scope::review_context, { "1.5.20" }, { "--agent=bpr-review" });
+		ownRecord.WebSearch = agent_web_search::own;
+		expect(!core::valid_antigravity_qualification(ownRecord), "own record is never valid");
+
+		auto goodSearch              = record(mac, agent_review_scope::review_context, { "1.5.20" }, { "--include-default-customizations=false", "--sandbox", "--agent=bpr-review-search" });
+		goodSearch.OwnSettingsFolder = true;
+		goodSearch.WebSearch         = agent_web_search::search_only;
+		expect(core::valid_antigravity_qualification(goodSearch), "search_only record naming --agent=bpr-review-search is valid");
+		const auto mixed  = std::vector<core::antigravity_qualification>{ shipped.front(), goodSearch };
+		const auto picked = core::decide_antigravity_scope({ .Platform = mac, .Qualified = mixed, .WebSearch = agent_web_search::search_only });
+		expect(picked.Record.has_value() && picked.Record->WebSearch == agent_web_search::search_only
+				   && std::ranges::contains(picked.Record->LaunchArguments, std::string{ "--agent=bpr-review-search" }),
+			   "Search only selects the search_only qualification record");
+		const auto checkRecord = core::antigravity_check_qualification(mixed, mac);
+		expect(checkRecord.has_value() && checkRecord->WebSearch == agent_web_search::off, "Check uses the Off record");
+	}
 } // namespace
 
 auto main() -> int
@@ -473,6 +524,7 @@ auto main() -> int
 	test_settings_folder();
 	test_permission_requests();
 	test_turn_ending();
+	test_web_search_scope();
 	std::cout << "antigravity-agent-tests:pass\n";
 	return EXIT_SUCCESS;
 }

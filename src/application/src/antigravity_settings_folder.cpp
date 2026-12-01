@@ -76,6 +76,7 @@ namespace bpr::application {
 			return false;
 		}
 		return write_private_file(aFolder, core::antigravity_settings_file, core::antigravity_settings_document(), "settings.json.bpr-partial")
-			&& write_private_file(aFolder, core::antigravity_review_agent_file, core::antigravity_review_agent_document(), "agent.md.bpr-partial");
+			&& write_private_file(aFolder, core::antigravity_review_agent_file, core::antigravity_review_agent_document(), "agent.md.bpr-partial")
+			&& write_private_file(aFolder, core::antigravity_review_search_agent_file, core::antigravity_review_search_agent_document(), "agent.md.bpr-partial");
 	}
 } // namespace bpr::application
