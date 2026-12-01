@@ -323,7 +323,19 @@ every later draft and chat turn. Feedback given while Draft Tour runs is
 sent once it proposes, and revises the stops still waiting. **Reset tour**
 ([[BPR-1931]]) asks first, naming what is lost, clears the draft, its
 proposals, chats and focus, and offers **Undo reset** until the tour changes;
-a published tour on GitHub is not touched. When Claude ran a command outside the read-only list, one
+a published tour on GitHub is not touched. Since [[BPR-2461]] (owner,
+2026-12-01: "11 stops on 4 changed files with basic changes to each is just
+too much") Draft Tour's request carries a stop budget the core sizes from the
+change (`core::tour_stop_budget_for`): weight = files + hunks / 2 + changed
+lines / 50, the target is the smallest n with n² at least the weight (1 to
+10), and the cap is the target plus half of it, at least one more and at most
+12. One small edit asks for about 1 (at most 2), four files of basic edits for
+about 3 (at most 4), ten files with 25 hunks and 400 lines for about 6 (at
+most 9). The request asks for one stop per idea rather than per file, related
+edits merged, mechanical or trivial changes skipped, and fewer, richer stops.
+An answer past the cap is kept whole: one quiet line under the proposal says
+so ("11 stops for 4 files: Draft Tour aims for about 3.") and the author
+discards stops or asks the tour chat to merge them. When Claude ran a command outside the read-only list, one
 quiet line under the proposal says how many, with a link to them in the
 transcript (BPR-1912). **Transcript** opens the session's runs, newest first,
 in a window of its own beside the main window (BPR-1913): what was asked,

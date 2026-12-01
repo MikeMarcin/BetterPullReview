@@ -212,6 +212,9 @@ namespace bpr::qt {
 		[[nodiscard]] auto status() const noexcept -> QLabel* { return Status; }
 		/// \brief The quiet line saying how many stops were left out.
 		[[nodiscard]] auto left_out() const noexcept -> QLabel* { return LeftOut; }
+		/// \brief [[BPR-2461]]. The quiet line saying a draft made more stops
+		/// than the change's budget.
+		[[nodiscard]] auto budget_line() const noexcept -> QLabel* { return BudgetLine; }
 		/// \brief [[BPR-1937]]. The parts of the newest revision the core refused.
 		[[nodiscard]] auto refused_line() const noexcept -> QLabel* { return RefusedLine; }
 		[[nodiscard]] auto session() const noexcept -> const core::tour_agent_session& { return Session; }
@@ -289,6 +292,7 @@ namespace bpr::qt {
 		QVBoxLayout*                                                                ProposalItems    = nullptr;
 		QLabel*                                                                     ProposalTitle    = nullptr;
 		QLabel*                                                                     LeftOut          = nullptr;
+		QLabel*                                                                     BudgetLine       = nullptr;
 		QLabel*                                                                     RefusedLine      = nullptr;
 		QLabel*                                                                     OutsideList      = nullptr;
 		QWidget*                                                                    TranscriptWindow = nullptr;
