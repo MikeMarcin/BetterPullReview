@@ -1357,7 +1357,7 @@ namespace bpr::app::detail {
 			const auto     text       = [](const std::string_view aValue) { return QString::fromUtf8(aValue.data(), static_cast<qsizetype>(aValue.size())); };
 			const auto     prefix     = QStringLiteral("https://github.com/%1/%2/pull/%3").arg(text(aDescriptor.Owner), text(aDescriptor.Name)).arg(aDescriptor.Number.value());
 			const auto     overview   = prefix + QStringLiteral("#issuecomment-%1").arg(overviewId);
-			const auto     stopId     = [](const std::size_t aStop) { return static_cast<qint64>(overviewId + 1 + aStop); };
+			const auto     stopId     = [](const std::size_t aStop) { return qint64{ overviewId } + 1 + static_cast<qint64>(aStop); };
 			const auto     stopUrl    = [&prefix, &stopId](const std::size_t aStop) { return prefix + QStringLiteral("#discussion_r%1").arg(stopId(aStop)); };
 			const auto     linkTo     = [&stopUrl](const std::size_t aStop) { return core::tour_stop_link(stopUrl(aStop).toStdString()); };
 			auto           document   = QJsonDocument::fromJson(QByteArray::fromStdString(aBody));
