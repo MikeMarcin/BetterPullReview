@@ -169,6 +169,53 @@ namespace bpr::app {
 		Window->tour_editor()->show_notice(placed ? QStringLiteral("Tour source selected. Visiting a stop does not mark code reviewed.") : QStringLiteral("Source lines unavailable. The explanation and original destination are retained."));
 	}
 
+	auto github_application::implementation::tour_tab_in_front() const -> bool
+	{
+		if (!TabHost) {
+			return false;
+		}
+		const auto& tabs   = TabHost->state();
+		const auto* active = tabs.Active ? core::find_tab(tabs, *tabs.Active) : nullptr;
+		return active != nullptr && active->Tour;
+	}
+
+	auto github_application::implementation::epoch_settling() const -> bool
+	{
+		if (!EpochHost) {
+			return false;
+		}
+		// A refresh retires the files it listed before the comparison of the
+		// new head is prepared: with no files read yet, it is still settling.
+		if (WorkbenchHost && !WorkbenchHost->state().Navigation.has_value()) {
+			return true;
+		}
+		switch (EpochHost->state().Status) {
+		case core::epoch_status::loading_catalog:
+		case core::epoch_status::preparing:
+		case core::epoch_status::committing:
+		case core::epoch_status::resolving:   return true;
+		case core::epoch_status::inactive:
+		case core::epoch_status::maintaining:
+		case core::epoch_status::ready:
+		case core::epoch_status::unavailable:
+		case core::epoch_status::failed:
+		case core::epoch_status::cancelled:   return false;
+		}
+		return false;
+	}
+
+	void github_application::implementation::resume_deferred_tour_source()
+	{
+		if (!DeferredTourSource || Closing || epoch_settling()) {
+			return;
+		}
+		const auto source = std::exchange(DeferredTourSource, std::nullopt);
+		// Still asked for only while the tour's tab is the one in front.
+		if (tour_tab_in_front()) {
+			navigate_tour_source(source);
+		}
+	}
+
 	void github_application::implementation::navigate_tour_source(const std::optional<core::tour_code_destination>& aSource)
 	{
 		// [[BPR-1914]] v004. From the Tour tab itself: the step stays open.
@@ -176,6 +223,16 @@ namespace bpr::app {
 		// drawer's follower.
 		Window->follow_tour(true);
 		Window->tour_editor()->show_stops();
+		// RFC-BPR-0133. From the tour's tab the stop's file comes in front as
+		// a tab of its own. While a refresh is still settling on the pull
+		// request's new head, the window's comparison and its files are the
+		// earlier head's or not yet read: the place waits for the refresh and
+		// opens then, at the comparison the window settles on.
+		DeferredTourSource.reset();
+		if (aSource && tour_tab_in_front() && epoch_settling()) {
+			DeferredTourSource = aSource;
+			return;
+		}
 		if (!aSource || !WorkbenchHost || !WorkbenchHost->contains_file(core::file_identity_of(aSource->Path))) {
 			Window->tour_editor()->show_notice(QStringLiteral("Source is unavailable in this comparison. The stop stays editable and the normal file path remains available."));
 			observe_tour_visit();
@@ -196,6 +253,15 @@ namespace bpr::app {
 			const auto* active = tabs.Active ? core::find_tab(tabs, *tabs.Active) : nullptr;
 			if (active != nullptr && active->document()) {
 				TabHost->apply(core::open_in_active_tab_intent{ .File = file });
+				// A file's tab set aside before the head moved still holds the
+				// earlier pair. A stop's place shows its lines in the window's
+				// comparison, as it does beside the follower, where the active
+				// tab has already moved with the head.
+				const auto& opened = TabHost->state();
+				const auto* shown  = opened.Active ? core::find_tab(opened, *opened.Active) : nullptr;
+				if (shown != nullptr && !shown->document() && opened.WindowComparison && shown->View.Comparison != *opened.WindowComparison) {
+					TabHost->apply(core::return_tab_to_window_comparison_intent{ .Tab = shown->Id });
+				}
 			}
 		}
 		finish_tour_navigation();
@@ -216,6 +282,7 @@ namespace bpr::app {
 	void github_application::implementation::suspend_review_tour()
 	{
 		PendingTourSource.reset();
+		DeferredTourSource.reset();
 		++TourRepairGeneration;
 		++TourMaterialGeneration;
 		TourMaterialRequests.clear();

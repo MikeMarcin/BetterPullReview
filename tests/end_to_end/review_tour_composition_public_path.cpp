@@ -371,6 +371,24 @@ namespace {
 		files->selectionModel()->setCurrentIndex(selected, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
 		wait([&] {auto* surface=aWindow.comparison_surface();return surface->current_result() && surface->current_context() && surface->current_context()->Key.File==core::file_identity_of(aPath) && surface->current_semantic_index() && !surface->geometry_pending(); }, "installed Git/cache produces exact selected file");
 	}
+	// RFC-BPR-0133. Reading is Review's, beside the code. The tour's tab
+	// covers the code and puts the window in Author, where nothing is marked
+	// seen: a reviewer reads a file by choosing Review and the file, from
+	// the Files list or, when it has a tab behind the tour's, from the strip.
+	void read_in_review(qt::workbench_window& aWindow, const std::string& aPath)
+	{
+		aWindow.choose_modality(qt::review_modality::review);
+		QApplication::processEvents();
+		const auto  path  = QString::fromStdString(aPath);
+		const auto& tabs  = aWindow.document_tabs()->tabs();
+		const auto  found = std::ranges::find_if(tabs, [&](const qt::document_tab_presentation& aTab) { return !aTab.Tour && !aTab.Report && aTab.Path == path; });
+		if (found != tabs.end() && !found->Active) {
+			aWindow.document_tabs()->tab_bar()->setCurrentIndex(static_cast<int>(found - tabs.begin()));
+			wait([&] { return !aWindow.tour_tab_shown() && aWindow.active_document_path() == path; }, "the file's own tab comes in front");
+		}
+		select_file(aWindow, aPath);
+		wait([&] { return !aWindow.tour_tab_shown(); }, "the file is in front of the tour's tab");
+	}
 	// [[BPR-1506]], [[BPR-1527]]. Files opens remain ordinary reading even
 	// while Tour is visible. Retain their exact durable identity independently
 	// from stop navigation, which must create no viewed receipt of its own.
@@ -1532,12 +1550,16 @@ auto main(int argc, char** argv) -> int
 				const auto  before  = *editor.shown().Draft;
 				window.open_overview_tab(qt::overview_drawer_tab::tour);
 				wait([&] { return window.showing_overview() && drawer->tour_tab_shown() && drawer->current_tab() == qt::overview_drawer_tab::tour; }, "Overview's Tour tab shows the tour");
-				expect(summary->shown().Kind == core::overview_tour_kind::writer && summary->shown().Published && summary->stop_titles().size() == 3 && summary->action()->text() == QStringLiteral("Continue in Review"),
+				expect(summary->shown().Kind == core::overview_tour_kind::writer && summary->shown().Published && summary->stop_titles().size() == 3 && summary->action()->text() == QStringLiteral("Open tour"),
 					   "the imported own route is mine, published, with its three stops");
-				editor.outline()->setCurrentRow(1, QItemSelectionModel::ClearAndSelect);
+				const auto second = editor.shown().Draft->Stops[1].Id;
+				editor.go_to_stop(second);
 				window.open_overview_tab(qt::overview_drawer_tab::tour);
 				summary->action()->click();
-				wait([&] {const auto* surface=window.comparison_surface();return !window.showing_overview() && window.tray_tabs()->currentIndex()==1 && surface->current_context() && surface->current_context()->Key.File==core::file_identity_of("review.cpp"); }, "Continue in Review opens Review's Tour tab at the stop it was on");
+				// RFC-BPR-0133. Open tour opens the tour's tab, in Author, at
+				// the stop the tour was at.
+				wait([&] { return !window.showing_overview() && window.tour_tab_shown() && editor.mode() == qt::tour_editor_mode::document && window.current_modality() == qt::review_modality::author && editor.selected_stop() && editor.selected_stop()->Id == second; },
+					 "Open tour opens the tour's tab, in Author, at the stop it was on");
 				// Start tour, as a reader's button asks it: the tour in the
 				// window opens at its first stop.
 				window.open_overview_tab(qt::overview_drawer_tab::tour);
@@ -1567,6 +1589,10 @@ auto main(int argc, char** argv) -> int
 			expect(*application->window().tour_editor()->shown().Draft == accepted, "real store reopen retains raw baselines and remote attribution");
 			auto& reopened = application->window();
 			auto& route    = *reopened.tour_editor();
+			// RFC-BPR-0133. The author's own pull request opens in Author and
+			// Prepare review tour opened the tour's tab: following and reading
+			// are Review's, beside the code.
+			reopened.choose_modality(qt::review_modality::review);
 			route.show_stops();
 			route.outline()->setCurrentRow(0, QItemSelectionModel::ClearAndSelect);
 			route.trigger(qt::tour_editor_action::navigate_stop); // [[BPR-2013]] the file-and-lines link
@@ -1604,9 +1630,14 @@ auto main(int argc, char** argv) -> int
 				// already admitted while its material receipt answer was delayed.
 				const auto releaseLedger = access::hold_review_ledger_effects(*application);
 				const auto releaseOnExit = qScopeGuard(releaseLedger);
+				ordinaryWindow.choose_modality(qt::review_modality::review);
 				select_file(ordinaryWindow, "review.cpp");
 				ordinaryWindow.prepare_tour_action()->trigger();
 			}
+			// RFC-BPR-0133. Prepare review tour covers the code with the
+			// tour's tab, in Author, where nothing is marked seen; the file
+			// read again in Review is the ordinary open that is recorded.
+			read_in_review(ordinaryWindow, "review.cpp");
 			const auto ordinaryReceipt = ordinary_seen(*application, "review.cpp");
 			shutdown(*application);
 			{
@@ -1625,7 +1656,7 @@ auto main(int argc, char** argv) -> int
 		expect(agentBefore == 0U, "no agent configured or launched for authoring");
 		window.add_tour_stop_action()->trigger();
 		expect(editor.shown().Draft->Stops.empty() && editor.findChild<QLabel*>(QStringLiteral("tourSaveStatus"))->text().contains(QStringLiteral("Select a line")), "unavailable source refuses capture while preserving manual draft");
-		select_file(window, "review.cpp");
+		read_in_review(window, "review.cpp");
 		const auto reviewReceipt = ordinary_seen(*application, "review.cpp");
 		expect(window.behaviour().MarkRead == application::review_mark_read_behaviour::when_fully_seen, "real application loaded opt-in automatic read preference from admitted store");
 		select_range(window, core::diff_side::right, 2, 4);
@@ -1695,7 +1726,7 @@ auto main(int argc, char** argv) -> int
 		editor.stop_title()->insertPlainText(QStringLiteral("Why this boundary matters"));
 		editor.stop_body()->insertPlainText(QStringLiteral("A different thought in the same file."));
 		const auto secondId = editor.selected_stop()->Id;
-		select_file(window, "secondary.cpp");
+		read_in_review(window, "secondary.cpp");
 		const auto secondaryReceipt = ordinary_seen(*application, "secondary.cpp");
 		const auto viewedCommands   = access::scaling_evidence(*application).Ledger.Commands;
 		select_range(window, core::diff_side::right, 1, 2);

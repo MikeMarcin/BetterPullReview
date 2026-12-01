@@ -260,7 +260,9 @@ auto main(int argc, char** argv) -> int
 			// checks the accepted code against.
 			const auto show = [&](const std::size_t aIndex, const char* aPath) {
 				editor.go_to_stop(editor.shown().Draft->Stops[aIndex].Id);
-				// RFC-BPR-0133. In the tour's tab a stop's place opens its file.
+				// RFC-BPR-0133. In the tour's tab a stop's place opens its
+				// file; pressed while the refresh is still settling, it opens
+				// once the window is on the pushed head.
 				editor.trigger(qt::tour_editor_action::navigate_stop);
 				wait([&] {
 					const auto comparison = access::epoch_refresh_identity(*application);
@@ -1335,8 +1337,13 @@ auto main(int argc, char** argv) -> int
 			activeEditor.stop_title()->setPlainText("Later batch insertion");
 			activeEditor.stop_body()->setPlainText("A later idea preserves the original discussion.");
 			saved(activeEditor);
+			// RFC-BPR-0133. Add tour stop from the code adds the stop at the
+			// tour's end; moved up twice it leads the tour.
 			activeEditor.findChild<QAction*>(QStringLiteral("tourMoveUp"))->trigger();
 			saved(activeEditor);
+			activeEditor.findChild<QAction*>(QStringLiteral("tourMoveUp"))->trigger();
+			saved(activeEditor);
+			expect(activeEditor.shown().Draft->Stops.front().Title == "Later batch insertion", "the later stop leads the tour");
 			accept_every_stop(activeEditor);
 			activeButton("tourPreparePublication")->click();
 			expect(activeButton("tourPublish")->isEnabled(), "later insertion has an explicit publication preview");
@@ -1400,6 +1407,8 @@ auto main(int argc, char** argv) -> int
 				delete menu;
 			}
 			wait([&] { return restoredWindow.tour_tab_shown(); }, "Use these lines returns to the tour's tab");
+			restored.findChild<QPushButton*>(QStringLiteral("tourStopSave"))->click();
+			QApplication::processEvents();
 			saved(restored);
 			accept_every_stop(restored);
 			restored.findChild<QPushButton*>(QStringLiteral("tourPreparePublication"))->click();

@@ -2439,6 +2439,9 @@ namespace bpr::qt {
 		button->setFocusPolicy(Qt::TabFocus);
 		// [[BPR-1776]]. Raised, as the shared chip: flat it read as a label.
 		aLayout->addWidget(button, 0, Qt::AlignLeft);
+		// Tab from the words reaches their assistance next, before the
+		// stop's own lines the tour's tab shows under them (RFC-BPR-0133).
+		QWidget::setTabOrder(aEditor, button);
 		// [[BPR-1878]]. RFC-BPR-0043's labels: each says what a click does to
 		// this field, and its tooltip says how, and that Undo restores it.
 		const auto label = [this, aEditor, aHook, button] {

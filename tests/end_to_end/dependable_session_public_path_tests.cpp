@@ -141,9 +141,6 @@ try {
 		.OpenPullRequests = {
 			{ .Number = 17U, .Author = "contributor-a", .RequestedUsers = { "octo-reviewer" } },
 			{ .Number = 18U, .Author = "contributor-b", .RequestedUsers = { "octo-reviewer" } },
-			// RFC-BPR-0133. The account's own pull request: a tour is written
-			// by its author alone.
-			{ .Number = 19U, .Author = "octo-reviewer" },
 		},
 	};
 	app::github_application* owner    = nullptr;
@@ -172,7 +169,6 @@ try {
 	window->choose_home(true);
 	const auto first  = QStringLiteral("octo-org/review-repository#17");
 	const auto second = QStringLiteral("octo-org/review-repository#18");
-	const auto own    = QStringLiteral("octo-org/review-repository#19");
 	wait_for([&] { return row_of(*window, first).View != nullptr && row_of(*window, second).View != nullptr; }, "the pull requests are listed");
 
 	auto* const overview = window->overview_page();
@@ -330,8 +326,14 @@ try {
 	// with a tour chat open in the drawer does not leak into the next one
 	// opened, another or the same again; the remembered filters and the
 	// drawer widths are kept.
+	// RFC-BPR-0133. A tour is written by the pull request's author alone, and
+	// this course's pull requests are other people's (it approves them). The
+	// window is told the account opened the one in front, as its read would
+	// say of the account's own; the next pull request's read says otherwise.
 	const auto leaveOnTour = [&](const QString& aIdentity) {
 		open(aIdentity);
+		window->set_pull_request_author_case(core::author_case::open_pull_request);
+		QApplication::processEvents();
 		wait_for([&] { return window->tour_writing_offered() && window->prepare_tour_action()->isEnabled() && !window->tour_editor()->shown().Loading; }, "the author's own pull request offers its tour", 10'000);
 		window->open_tour_tab();
 		wait_for([&] { return window->tour_tab_shown(); }, "the tour's tab opens", 10'000);
@@ -350,15 +352,15 @@ try {
 	QApplication::processEvents();
 	const auto filters = window->view_filters();
 	const auto width   = window->conversations_drawer()->width();
-	leaveOnTour(own);
+	leaveOnTour(first);
 	open(second);
 	QApplication::processEvents();
 	fresh("another pull request opens on Comments with no tour's tab and no tour chat");
 	expect(window->view_filters() == filters, "the remembered filters are kept");
 	std::cout << "dependable-session:observe drawer_width before=" << width << " after=" << window->conversations_drawer()->width() << '\n';
 	expect(window->conversations_drawer()->width() == width, "the drawer's width is kept");
-	leaveOnTour(own);
-	open(own);
+	leaveOnTour(second);
+	open(second);
 	QApplication::processEvents();
 	fresh("the same pull request reopened from Home opens on Comments with no tour's tab and no tour chat");
 

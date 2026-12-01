@@ -602,6 +602,12 @@ namespace bpr::app {
 		core::git_commit_oid                                             TourHead;
 		core::git_commit_oid                                             TourAttentionHead;
 		std::optional<core::tour_code_destination>                       PendingTourSource;
+		/// RFC-BPR-0133. A stop's place pressed in the tour's tab while a
+		/// refresh was settling: opened once the window's comparison is.
+		std::optional<core::tour_code_destination> DeferredTourSource;
+		[[nodiscard]] auto                         tour_tab_in_front() const -> bool;
+		[[nodiscard]] auto                         epoch_settling() const -> bool;
+		void                                       resume_deferred_tour_source();
 		/// [[BPR-1227]]. Source reads a forwarded `bpr tour` command has on the diff lane. Counted and
 		/// atomic because the worker ends its read; shutdown stops them and waits for none.
 		std::atomic_size_t TourSourceReadsInFlight{ 0U };

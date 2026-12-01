@@ -226,13 +226,13 @@ namespace bpr::qt {
 		}
 		if (auto* const publish = button(core::tour_head_action::publish)) {
 			publish->setEnabled(!aHead.PublishDisabled);
-			publish->setToolTip(aHead.PublishDisabled ? tour_head_missing_text(aHead) : tr("Open the tour page with what GitHub will show. Nothing is sent until Publish tour."));
+			publish->setToolTip(aHead.PublishDisabled ? tour_head_missing_text(aHead) : tr("Show what GitHub will get, under the tour. Nothing is sent until Publish tour."));
 		}
 		if (auto* const update = button(core::tour_head_action::update)) {
-			update->setToolTip(tr("Open the tour page with the update GitHub will get. Nothing is sent until you publish it."));
+			update->setToolTip(tr("Show the update GitHub will get, under the tour. Nothing is sent until you publish it."));
 		}
 		if (auto* const details = button(core::tour_head_action::details)) {
-			details->setToolTip(tr("Open the tour page at the publication's steps."));
+			details->setToolTip(tr("Show the publication's steps, under the tour."));
 		}
 		const auto running = aHead.State == core::tour_head_state::publishing || aHead.State == core::tour_head_state::stopped;
 		Progress->setVisible(running && aHead.Steps > 0U);

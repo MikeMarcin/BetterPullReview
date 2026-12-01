@@ -3435,6 +3435,9 @@ namespace bpr::qt {
 		core::overview_tour_kind  TourKind       = core::overview_tour_kind::hidden;
 		void                      apply_tour_drawer_content();
 		void                      show_followed_stop();
+		/// \brief RFC-BPR-0133. A local draft's files are not tabs: its
+		/// tour's tab is the one tab, and showing the draft's code closes it.
+		void close_local_tour_tab();
 		/// RFC-BPR-0133 ([[BPR-2449]]). Tour writing is the author's: the
 		/// entry points exist for them alone.
 		void apply_tour_authoring();

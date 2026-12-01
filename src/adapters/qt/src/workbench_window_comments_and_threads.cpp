@@ -1226,6 +1226,21 @@ namespace bpr::qt {
 		}
 	}
 
+	void workbench_window::close_local_tour_tab()
+	{
+		// A pull request's file comes in front as its own tab and the tour's
+		// tab stays in the strip. A local draft's file has no tab to come in
+		// front, so the tour's tab closes; its draft is saved as ever, and
+		// Edit tour or any other entry point opens it again.
+		if (!LocalDraftShown || !TourShown || !DocumentTabDispatch || !TabsProjection) {
+			return;
+		}
+		const auto found = std::ranges::find_if(TabsProjection->Tabs, [](const application::document_tab_entry& aTab) { return aTab.Tour; });
+		if (found != TabsProjection->Tabs.end()) {
+			DocumentTabDispatch(core::close_tab_intent{ .Tab = found->Id });
+		}
+	}
+
 	void workbench_window::apply_tour_surface(const bool aShown)
 	{
 		if (aShown == TourShown || TourEditor == nullptr || TourDocument == nullptr || TourHolder == nullptr) {
