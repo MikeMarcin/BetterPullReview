@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2436"
 title: "Web search in core run policy, SQLite migration, and Profile Settings"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0132"]
 depends_on: []
 priority: "P2"
