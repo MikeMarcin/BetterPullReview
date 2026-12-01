@@ -308,7 +308,9 @@ namespace bpr::core {
 		bool BuildsAndTests = false;
 		/// [[BPR-2139]], [[BPR-2140]] (owner, 2026-11-12). A file written
 		/// before them reads as Off and the system prompt.
-		agent_mcp_servers          McpServers   = agent_mcp_servers::off;
+		agent_mcp_servers McpServers = agent_mcp_servers::off;
+		/// RFC-BPR-0132 ([[BPR-2436]]). A file written before it reads as Off.
+		agent_web_search           WebSearch    = agent_web_search::off;
 		agent_instruction_delivery Instructions = agent_instruction_delivery::system_prompt;
 		/// [[BPR-2307]]. Requested; applied only when accepted, like relaxed
 		/// run checks. Written only when on, so a file without it reads off.
@@ -489,6 +491,7 @@ namespace bpr::core {
 		scratch_starts,
 		builds_and_tests,
 		mcp_servers,
+		web_search,
 		instructions,
 		launcher_sandbox,
 	};

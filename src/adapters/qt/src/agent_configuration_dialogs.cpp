@@ -414,6 +414,7 @@ namespace bpr::qt {
 			case core::agent_field::scratch_starts:    return QObject::tr("Scratch folder starts");
 			case core::agent_field::builds_and_tests:  return QObject::tr("Build and run tests");
 			case core::agent_field::mcp_servers:       return QObject::tr("MCP servers");
+			case core::agent_field::web_search:        return QObject::tr("Web search");
 			case core::agent_field::instructions:      return QObject::tr("Instructions");
 			}
 			return { };
@@ -443,7 +444,11 @@ namespace bpr::qt {
 			case core::agent_field::scratch_starts:    return onOff(aEntry.ScratchStarts);
 			case core::agent_field::builds_and_tests:  return onOff(aEntry.BuildsAndTests);
 			case core::agent_field::mcp_servers:       return aEntry.McpServers == core::agent_mcp_servers::own ? QObject::tr("the agent's own configuration") : QObject::tr("off");
-			case core::agent_field::instructions:      return aEntry.Instructions == core::agent_instruction_delivery::message ? QObject::tr("in the message") : QObject::tr("system prompt");
+			case core::agent_field::web_search:
+				return aEntry.WebSearch == core::agent_web_search::search_only ? QObject::tr("search only")
+					: aEntry.WebSearch == core::agent_web_search::own          ? QObject::tr("the agent's own configuration")
+																			   : QObject::tr("off");
+			case core::agent_field::instructions: return aEntry.Instructions == core::agent_instruction_delivery::message ? QObject::tr("in the message") : QObject::tr("system prompt");
 			}
 			return { };
 		}
@@ -2068,7 +2073,7 @@ namespace bpr::qt {
 			}
 		} else {
 			for (const auto field : { core::agent_field::protocol, core::agent_field::model, core::agent_field::effort, core::agent_field::strict_run_checks, core::agent_field::scratch_starts,
-									  core::agent_field::mcp_servers, core::agent_field::instructions }) {
+									  core::agent_field::mcp_servers, core::agent_field::web_search, core::agent_field::instructions }) {
 				grid->addWidget(new QLabel{ field_words(field), box }, line, 0, Qt::AlignTop);
 				auto* const value = rich(field_value(after, field).toHtmlEscaped(), box);
 				value->setForegroundRole(QPalette::PlaceholderText);

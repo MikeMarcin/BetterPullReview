@@ -149,6 +149,30 @@ namespace bpr::core {
 		return session_mode_of(aPath) == agent_session_mode::fresh ? agent_mcp_servers::off : aSetting;
 	}
 
+	/// \brief RFC-BPR-0132 ([[BPR-2436]], owner 2026-11-30). Whether a review
+	/// agent may search the web in conversations.
+	enum class agent_web_search : std::uint8_t {
+		/// No web search and no web fetch. The default for new agents and for
+		/// carried-over Antigravity CLI entries.
+		off = 0U,
+		/// Web search allowed; fetching arbitrary pages stays off.
+		search_only = 1U,
+		/// BetterPullReview passes nothing about web tools; the agent's own
+		/// configuration decides. Default for carried-over Claude Code and
+		/// Codex entries; never offered on Antigravity CLI.
+		own = 2U,
+	};
+	[[nodiscard]] auto stable_name(agent_web_search aWebSearch) noexcept -> std::string_view;
+	[[nodiscard]] auto parse_agent_web_search(std::string_view aName) noexcept -> std::optional<agent_web_search>;
+	[[nodiscard]] auto agent_web_search_of(std::uint8_t aOrdinal) noexcept -> std::optional<agent_web_search>;
+
+	/// \brief Read-only, Enhance, and fresh one-off runs keep web search off
+	/// whatever the agent's setting says.
+	[[nodiscard]] constexpr auto web_search_for(const agent_run_path aPath, const agent_web_search aSetting, const bool aReadOnlyTools = false) noexcept -> agent_web_search
+	{
+		return (aReadOnlyTools || session_mode_of(aPath) == agent_session_mode::fresh) ? agent_web_search::off : aSetting;
+	}
+
 	/// \brief [[BPR-2140]], P02 settled 2026-11-12. Where a built-in prompt's
 	/// instructions go.
 	enum class agent_instruction_delivery : std::uint8_t {

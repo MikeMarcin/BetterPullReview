@@ -154,6 +154,40 @@ namespace bpr::core {
 		return std::nullopt;
 	}
 
+	auto stable_name(const agent_web_search aWebSearch) noexcept -> std::string_view
+	{
+		switch (aWebSearch) {
+		case agent_web_search::off:         return "off";
+		case agent_web_search::search_only: return "search_only";
+		case agent_web_search::own:         return "own";
+		}
+		return { };
+	}
+
+	auto parse_agent_web_search(const std::string_view aName) noexcept -> std::optional<agent_web_search>
+	{
+		if (aName == "off") {
+			return agent_web_search::off;
+		}
+		if (aName == "search_only") {
+			return agent_web_search::search_only;
+		}
+		if (aName == "own") {
+			return agent_web_search::own;
+		}
+		return std::nullopt;
+	}
+
+	auto agent_web_search_of(const std::uint8_t aOrdinal) noexcept -> std::optional<agent_web_search>
+	{
+		switch (aOrdinal) {
+		case 0U: return agent_web_search::off;
+		case 1U: return agent_web_search::search_only;
+		case 2U: return agent_web_search::own;
+		default: return std::nullopt;
+		}
+	}
+
 	auto stable_name(const agent_instruction_delivery aDelivery) noexcept -> std::string_view
 	{
 		switch (aDelivery) {

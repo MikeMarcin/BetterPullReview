@@ -35,6 +35,9 @@ namespace bpr::core::detail {
 		bool                       ScratchStarts   = true;
 		bool                       BuildsAndTests  = false;
 		std::string                McpServers;
+		/// RFC-BPR-0132 ([[BPR-2436]]). Optional on read so files written
+		/// before it read as Off.
+		std::optional<std::string> WebSearch;
 		std::string                Instructions;
 		/// [[BPR-2307]]. Left out when off.
 		std::optional<bool> LauncherSandbox;
@@ -94,6 +97,24 @@ namespace bpr::core::detail {
 		/// than refusing the file.
 		std::optional<std::map<std::string, glz::raw_json>> Review;
 	};
+	/// Top-level shape on read: unknown top-level keys still refuse, while
+	/// each agent object is decoded with unknown keys skipped so a newer
+	/// agent field never refuses an older importer (RFC-BPR-0132 AC05).
+	struct wire_file_read
+	{
+		std::string                                         Format;
+		std::uint32_t                                       Version = 0U;
+		std::optional<std::string>                          Label;
+		std::string                                         ExportedBy;
+		std::vector<glz::raw_json>                          Agents;
+		std::vector<wire_prompt>                            Prompts;
+		std::optional<glz::raw_json>                        Workflows;
+		std::optional<wire_profile_identity>                Identity;
+		std::optional<std::vector<wire_profile_repository>> Repositories;
+		std::optional<glz::raw_json>                        PromptPack;
+		std::optional<wire_theme>                           Theme;
+		std::optional<std::map<std::string, glz::raw_json>> Review;
+	};
 	/// Only the head, read first so a newer or foreign file is named as such.
 	struct wire_head
 	{
@@ -109,7 +130,7 @@ struct glz::meta<bpr::core::detail::wire_agent>
 	static constexpr auto value = object("id", &value_type::PortableId, "name", &value_type::Name, "protocol", &value_type::Protocol, "preset", &value_type::Preset, "program_name", &value_type::ProgramName,
 										 "arguments", &value_type::Arguments, "check_arguments", &value_type::CheckArguments, "model", &value_type::Model, "effort", &value_type::Effort,
 										 "strict_run_checks", &value_type::StrictRunChecks, "scratch_starts", &value_type::ScratchStarts, "builds_and_tests", &value_type::BuildsAndTests,
-										 "mcp_servers", &value_type::McpServers, "instructions", &value_type::Instructions, "launcher_sandbox", &value_type::LauncherSandbox);
+										 "mcp_servers", &value_type::McpServers, "web_search", &value_type::WebSearch, "instructions", &value_type::Instructions, "launcher_sandbox", &value_type::LauncherSandbox);
 };
 template <>
 struct glz::meta<bpr::core::detail::wire_prompt>
@@ -146,6 +167,14 @@ template <>
 struct glz::meta<bpr::core::detail::wire_file>
 {
 	using value_type            = bpr::core::detail::wire_file;
+	static constexpr auto value = object("format", &value_type::Format, "version", &value_type::Version, "label", &value_type::Label, "exported_by", &value_type::ExportedBy, "agents", &value_type::Agents,
+										 "prompts", &value_type::Prompts, "workflows", &value_type::Workflows, "identity", &value_type::Identity, "repositories", &value_type::Repositories, "prompt_pack", &value_type::PromptPack,
+										 "theme", &value_type::Theme, "review", &value_type::Review);
+};
+template <>
+struct glz::meta<bpr::core::detail::wire_file_read>
+{
+	using value_type            = bpr::core::detail::wire_file_read;
 	static constexpr auto value = object("format", &value_type::Format, "version", &value_type::Version, "label", &value_type::Label, "exported_by", &value_type::ExportedBy, "agents", &value_type::Agents,
 										 "prompts", &value_type::Prompts, "workflows", &value_type::Workflows, "identity", &value_type::Identity, "repositories", &value_type::Repositories, "prompt_pack", &value_type::PromptPack,
 										 "theme", &value_type::Theme, "review", &value_type::Review);
@@ -739,6 +768,7 @@ namespace bpr::core {
 		case agent_field::scratch_starts:    return "scratch_starts";
 		case agent_field::builds_and_tests:  return "builds_and_tests";
 		case agent_field::mcp_servers:       return "mcp_servers";
+		case agent_field::web_search:        return "web_search";
 		case agent_field::instructions:      return "instructions";
 		}
 		return "name";
@@ -813,6 +843,7 @@ namespace bpr::core {
 		agent.ScratchStarts         = aEntry.ScratchStarts;
 		agent.BuildsAndTests        = aEntry.BuildsAndTests;
 		agent.McpServers            = aEntry.McpServers;
+		agent.WebSearch             = aEntry.WebSearch;
 		agent.Instructions          = aEntry.Instructions;
 		agent.RelyOnLauncherSandbox = aEntry.RelyOnLauncherSandbox;
 		agent.ProgramName           = needs_program(agent) ? file_name(aEntry.Program) : std::string{ };
@@ -879,6 +910,7 @@ namespace bpr::core {
 			wire.ScratchStarts   = agent.ScratchStarts;
 			wire.BuildsAndTests  = agent.BuildsAndTests;
 			wire.McpServers      = std::string{ stable_name(agent.McpServers) };
+			wire.WebSearch       = std::string{ stable_name(agent.WebSearch) };
 			wire.Instructions    = std::string{ stable_name(agent.Instructions) };
 			wire.LauncherSandbox = agent.RelyOnLauncherSandbox ? std::optional{ true } : std::nullopt;
 			file.Agents.push_back(std::move(wire));
@@ -974,7 +1006,7 @@ namespace bpr::core {
 		if (head.Version < oldest_agent_configuration_version) {
 			return std::unexpected(configuration_file_refusal::not_a_configuration);
 		}
-		auto file = detail::wire_file{ };
+		auto file = detail::wire_file_read{ };
 		if (glz::read<strict_options>(file, aBytes)) {
 			return std::unexpected(configuration_file_refusal::malformed);
 		}
@@ -1005,7 +1037,11 @@ namespace bpr::core {
 			return std::unexpected(configuration_file_refusal::malformed);
 		}
 		auto ids = std::set<std::string>{ };
-		for (auto& wire : file.Agents) {
+		for (const auto& rawAgent : file.Agents) {
+			auto wire = detail::wire_agent{ };
+			if (glz::read<head_options>(wire, rawAgent.str)) {
+				return std::unexpected(configuration_file_refusal::malformed);
+			}
 			auto item                        = decoded_agent{ };
 			item.Agent.PortableId            = wire.PortableId;
 			item.Agent.Name                  = wire.Name;
@@ -1018,14 +1054,17 @@ namespace bpr::core {
 			item.Agent.ScratchStarts         = wire.ScratchStarts;
 			item.Agent.BuildsAndTests        = wire.BuildsAndTests;
 			item.Agent.RelyOnLauncherSandbox = wire.LauncherSandbox.value_or(false);
-			// [[BPR-2139]], [[BPR-2140]]. A value this version does not
-			// know makes the file malformed, as any other unknown value does.
+			// [[BPR-2139]], [[BPR-2140]], [[BPR-2436]]. A value this version
+			// does not know makes the file malformed, as any other unknown
+			// value does. An omitted web_search field (older export) reads Off.
 			const auto mcp          = parse_agent_mcp_servers(wire.McpServers);
+			const auto webSearch    = wire.WebSearch ? parse_agent_web_search(*wire.WebSearch) : std::optional{ agent_web_search::off };
 			const auto instructions = parse_agent_instruction_delivery(wire.Instructions);
-			if (!mcp || !instructions) {
+			if (!mcp || !webSearch || !instructions) {
 				return std::unexpected(configuration_file_refusal::malformed);
 			}
 			item.Agent.McpServers   = *mcp;
+			item.Agent.WebSearch    = *webSearch;
 			item.Agent.Instructions = *instructions;
 			const auto protocol     = protocol_of(wire.Protocol);
 			const auto preset       = wire.Preset ? preset_of(*wire.Preset) : std::nullopt;
@@ -1187,6 +1226,7 @@ namespace bpr::core {
 		differ(aBefore.ScratchStarts != aAfter.ScratchStarts, agent_field::scratch_starts);
 		differ(aBefore.BuildsAndTests != aAfter.BuildsAndTests, agent_field::builds_and_tests);
 		differ(aBefore.McpServers != aAfter.McpServers, agent_field::mcp_servers);
+		differ(aBefore.WebSearch != aAfter.WebSearch, agent_field::web_search);
 		differ(aBefore.Instructions != aAfter.Instructions, agent_field::instructions);
 		differ(aBefore.RelyOnLauncherSandbox != aAfter.RelyOnLauncherSandbox, agent_field::launcher_sandbox);
 		return fields;
@@ -1214,6 +1254,7 @@ namespace bpr::core {
 		// [[BPR-2139]], [[BPR-2140]]. Shown in the preview like any other
 		// setting and applied as the file says.
 		entry.McpServers   = aAgent.McpServers;
+		entry.WebSearch    = aAgent.WebSearch;
 		entry.Instructions = aAgent.Instructions;
 		// [[BPR-2307]]. Codex's own sandbox is never turned off by a file
 		// alone: only a custom agent's, and only when accepted.

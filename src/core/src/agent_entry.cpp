@@ -74,6 +74,7 @@ namespace bpr::core {
 		case agent_entry_refusal::unknown_entry:                     return "unknown_entry";
 		case agent_entry_refusal::relaxed_popular_agent:             return "relaxed_popular_agent";
 		case agent_entry_refusal::launcher_sandbox_not_custom_codex: return "launcher_sandbox_not_custom_codex";
+		case agent_entry_refusal::unsupported_web_search:            return "unsupported_web_search";
 		case agent_entry_refusal::settings_unreadable:               return "settings_unreadable";
 		}
 		return "invalid_name";
@@ -94,6 +95,7 @@ namespace bpr::core {
 		case agent_entry_refusal::unknown_entry:                     return "That agent is no longer in the list.";
 		case agent_entry_refusal::relaxed_popular_agent:             return "Only a custom agent can turn off strict run checks.";
 		case agent_entry_refusal::launcher_sandbox_not_custom_codex: return "Only a custom Codex agent can rely on its launcher's sandbox.";
+		case agent_entry_refusal::unsupported_web_search:            return "That agent doesn't take that Web search setting.";
 		case agent_entry_refusal::settings_unreadable:               return "Your saved agents couldn't be read, so this change can't be saved.";
 		}
 		return "That agent cannot be kept.";
@@ -122,6 +124,38 @@ namespace bpr::core {
 		case agent_protocol::external_terminal: break;
 		}
 		return { };
+	}
+
+	auto web_search_supported(const agent_protocol aProtocol, const agent_web_search aWebSearch) noexcept -> bool
+	{
+		switch (aProtocol) {
+		case agent_protocol::claude_stream_json:
+			return aWebSearch == agent_web_search::off || aWebSearch == agent_web_search::search_only || aWebSearch == agent_web_search::own;
+		case agent_protocol::codex_app_server:
+		case agent_protocol::codex_jsonl_exec:
+			// Codex's native Responses web_search tool bundles open_page
+			// page fetches under one switch; Search only is not offered.
+			return aWebSearch == agent_web_search::off || aWebSearch == agent_web_search::own;
+		case agent_protocol::antigravity_acp:
+			// RFC-BPR-0131 requires BPR's own settings folder and agent file,
+			// so own configuration is never offered.
+			return aWebSearch == agent_web_search::off || aWebSearch == agent_web_search::search_only;
+		case agent_protocol::external_terminal:
+			return aWebSearch == agent_web_search::off;
+		}
+		return false;
+	}
+
+	auto migrated_web_search_for(const agent_protocol aProtocol) noexcept -> agent_web_search
+	{
+		switch (aProtocol) {
+		case agent_protocol::claude_stream_json:
+		case agent_protocol::codex_app_server:
+		case agent_protocol::codex_jsonl_exec:   return agent_web_search::own;
+		case agent_protocol::antigravity_acp:
+		case agent_protocol::external_terminal:  return agent_web_search::off;
+		}
+		return agent_web_search::off;
 	}
 
 	auto inspect_agent_entry(const agent_entry& aEntry) -> std::optional<agent_entry_refusal>
@@ -166,6 +200,9 @@ namespace bpr::core {
 		}
 		if (aEntry.RelyOnLauncherSandbox && (aEntry.Preset || (aEntry.Protocol != agent_protocol::codex_jsonl_exec && aEntry.Protocol != agent_protocol::codex_app_server))) {
 			return agent_entry_refusal::launcher_sandbox_not_custom_codex;
+		}
+		if (!web_search_supported(aEntry.Protocol, aEntry.WebSearch)) {
+			return agent_entry_refusal::unsupported_web_search;
 		}
 		const auto program = entry_settings_program(aEntry.Protocol);
 		if (!aEntry.Model.empty() && (!program || !valid_claude_model(aEntry.Model))) {

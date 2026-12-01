@@ -73,6 +73,10 @@ namespace bpr::core {
 		/// [[BPR-2139]], RFC-BPR-0104 (owner, 2026-11-12). Off for a new
 		/// agent and one carried over.
 		agent_mcp_servers McpServers = agent_mcp_servers::off;
+		/// RFC-BPR-0132 ([[BPR-2436]], owner, 2026-11-30). Off for a new
+		/// agent and a carried-over Antigravity CLI entry; own configuration
+		/// for a carried-over Claude Code or Codex entry.
+		agent_web_search WebSearch = agent_web_search::off;
 		/// [[BPR-2140]], RFC-BPR-0107. Where a built-in prompt's
 		/// instructions go; the message is the fallback for a wrapper that
 		/// drops the system prompt.
@@ -110,6 +114,10 @@ namespace bpr::core {
 		/// [[BPR-2307]]. Only a custom Codex agent may rely on its
 		/// launcher's sandbox.
 		launcher_sandbox_not_custom_codex,
+		/// RFC-BPR-0132 ([[BPR-2436]]). This protocol does not offer that
+		/// Web search setting (for example own configuration on Antigravity
+		/// CLI, or Search only on Codex).
+		unsupported_web_search,
 		/// [[BPR-2254]]. The saved agents could not be read, so no change to
 		/// them can be kept.
 		settings_unreadable,
@@ -155,6 +163,20 @@ namespace bpr::core {
 	};
 
 	[[nodiscard]] auto protocol_capabilities(agent_protocol aProtocol) noexcept -> agent_protocol_capabilities;
+
+	/// \brief RFC-BPR-0132 ([[BPR-2436]]). Whether `aProtocol` offers
+	/// `aWebSearch`: Claude Code offers Off, Search only and own
+	/// configuration; Codex offers Off and own configuration (its native
+	/// web_search tool bundles open_page page fetches); Antigravity CLI offers
+	/// Off and Search only (never own configuration); the plain-text harness
+	/// offers Off only.
+	[[nodiscard]] auto web_search_supported(agent_protocol aProtocol, agent_web_search aWebSearch) noexcept -> bool;
+
+	/// \brief RFC-BPR-0132 ([[BPR-2436]]). The Web search value assigned to an
+	/// entry carried over from before RFC-BPR-0132: own configuration for
+	/// Claude Code and Codex, Off for Antigravity CLI and the plain-text
+	/// harness.
+	[[nodiscard]] auto migrated_web_search_for(agent_protocol aProtocol) noexcept -> agent_web_search;
 
 	/// \brief Why one entry may not be kept, or nothing.
 	[[nodiscard]] auto inspect_agent_entry(const agent_entry& aEntry) -> std::optional<agent_entry_refusal>;

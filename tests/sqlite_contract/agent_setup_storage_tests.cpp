@@ -1187,6 +1187,82 @@ try {
 		const auto again = legacyStore->load();
 		expect(again && again->size() == 1U && again->begin()->second.Entries.size() == 1U && again->begin()->second.Paused == core::queue_pause::lost_access, "and reads back");
 	}
+	// RFC-BPR-0132 ([[BPR-2436]], AC05): carried-over Claude Code and Codex
+	// entries migrate to own configuration, carried-over Antigravity CLI
+	// entries migrate to Off, their other settings stay unchanged, and a
+	// newly added agent starts with Off.
+	{
+		tests::sqlite_contract::scratch_root webSearchRoot{ "agent-web-search-migration" };
+		auto                                 wsStore = adapters::sqlite::make_agent_setup_store(webSearchRoot.path());
+		auto                                 seeded  = application::agent_setup_preferences{ };
+		seeded.AgentsMoved                           = true;
+		auto claude                                  = core::preset_agent_entry(core::setup_agent::claude_code, core::codex_protocol_choice::app_server, "");
+		claude.Id                                    = 1U;
+		claude.Model                                 = "claude-sonnet-5-5";
+		claude.McpServers                            = core::agent_mcp_servers::own;
+		claude.Identity                              = "11111111111111111111111111111111";
+		auto codexApp                                = core::preset_agent_entry(core::setup_agent::codex, core::codex_protocol_choice::app_server, "");
+		codexApp.Id                                  = 2U;
+		codexApp.Effort                              = "high";
+		codexApp.Identity                            = "22222222222222222222222222222222";
+		auto codexExec                               = core::agent_entry{ };
+		codexExec.Id                                 = 3U;
+		codexExec.Name                               = "Work Codex";
+		codexExec.Protocol                           = core::agent_protocol::codex_jsonl_exec;
+		codexExec.Program                            = "/usr/local/bin/work-codex";
+		codexExec.Identity                           = "33333333333333333333333333333333";
+		auto agy                                     = core::preset_agent_entry(core::setup_agent::antigravity_cli, core::codex_protocol_choice::app_server, "");
+		agy.Id                                       = 4U;
+		agy.Model                                    = "gemini-3-pro";
+		agy.Identity                                 = "44444444444444444444444444444444";
+		expect(claude.WebSearch == core::agent_web_search::off && codexApp.WebSearch == core::agent_web_search::off
+				   && codexExec.WebSearch == core::agent_web_search::off && agy.WebSearch == core::agent_web_search::off,
+			   "newly constructed entries start with Web search Off");
+		seeded.Agents = { claude, codexApp, codexExec, agy };
+		expect(wsStore->store(seeded), "seeded entries store cleanly");
+		// Drop agent_entry_web_search to simulate a pre-RFC-BPR-0132 database.
+		wsStore.reset();
+		{
+			sqlite3* database = nullptr;
+			expect(sqlite3_open_v2((webSearchRoot.path() / "state/v1/agent-setup.sqlite3").string().c_str(), &database, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK, "pre-migration db opens");
+			expect(sqlite3_exec(database, "DROP TABLE agent_entry_web_search;", nullptr, nullptr, nullptr) == SQLITE_OK, "agent_entry_web_search dropped");
+			sqlite3_close_v2(database);
+		}
+		wsStore             = adapters::sqlite::make_agent_setup_store(webSearchRoot.path());
+		const auto migrated = wsStore->load();
+		expect(migrated && migrated->Agents.size() == 4U, "all four entries survive migration");
+		expect(migrated->Agents[0].WebSearch == core::agent_web_search::own && migrated->Agents[0].Model == "claude-sonnet-5-5"
+				   && migrated->Agents[0].McpServers == core::agent_mcp_servers::own && migrated->Agents[0].Identity == claude.Identity,
+			   "carried-over Claude Code migrates to own with other settings unchanged");
+		expect(migrated->Agents[1].WebSearch == core::agent_web_search::own && migrated->Agents[1].Effort == "high" && migrated->Agents[1].Identity == codexApp.Identity,
+			   "carried-over Codex app-server migrates to own with other settings unchanged");
+		expect(migrated->Agents[2].WebSearch == core::agent_web_search::own && migrated->Agents[2].Program == "/usr/local/bin/work-codex",
+			   "carried-over custom Codex exec migrates to own");
+		expect(migrated->Agents[3].WebSearch == core::agent_web_search::off && migrated->Agents[3].Model == "gemini-3-pro" && migrated->Agents[3].Identity == agy.Identity,
+			   "carried-over Antigravity CLI stays Off with other settings unchanged");
+		// Adding a brand-new agent starts with Off and persists across restart,
+		// and changing existing entries persists their chosen values.
+		auto updated                = *migrated;
+		updated.Agents[0].WebSearch = core::agent_web_search::search_only;
+		updated.Agents[3].WebSearch = core::agent_web_search::search_only;
+		auto added                  = core::agent_entry{ };
+		added.Id                    = 5U;
+		added.Name                  = "Fresh Claude";
+		added.Protocol              = core::agent_protocol::claude_stream_json;
+		added.Program               = "/usr/local/bin/fresh-claude";
+		added.Identity              = "55555555555555555555555555555555";
+		expect(added.WebSearch == core::agent_web_search::off, "newly added agent starts with Off");
+		updated.Agents.push_back(added);
+		expect(wsStore->store(updated), "updated web_search values save");
+		wsStore            = adapters::sqlite::make_agent_setup_store(webSearchRoot.path());
+		const auto reload2 = wsStore->load();
+		expect(reload2 && reload2->Agents.size() == 5U
+				   && reload2->Agents[0].WebSearch == core::agent_web_search::search_only
+				   && reload2->Agents[1].WebSearch == core::agent_web_search::own
+				   && reload2->Agents[3].WebSearch == core::agent_web_search::search_only
+				   && reload2->Agents[4].WebSearch == core::agent_web_search::off,
+			   "saved web_search values survive restart");
+	}
 	earlier_builds_open();
 	std::cout << "agent-setup-storage:pass\n";
 	return EXIT_SUCCESS;

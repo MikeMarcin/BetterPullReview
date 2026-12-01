@@ -73,6 +73,13 @@ namespace bpr::adapters::sqlite {
 		static_assert(longest_conditions <= conditions_column_bytes, "the conditions column holds a tree at core's limits");
 		static_assert(core::maximum_prompt_condition_depth == 3U && core::maximum_prompt_condition_leaves == 12U && core::maximum_prompt_patterns == 8U && core::maximum_prompt_pattern_bytes == 128U,
 					  "the bound above counts these limits");
+		static_assert(static_cast<int>(core::agent_protocol::codex_app_server) == 0 && static_cast<int>(core::agent_protocol::codex_jsonl_exec) == 1
+						  && static_cast<int>(core::agent_protocol::claude_stream_json) == 2 && static_cast<int>(core::agent_protocol::external_terminal) == 3
+						  && static_cast<int>(core::agent_protocol::antigravity_acp) == 4,
+					  "agent_entry_web_search migration relies on these protocol ordinals");
+		static_assert(static_cast<int>(core::agent_web_search::off) == 0 && static_cast<int>(core::agent_web_search::search_only) == 1
+						  && static_cast<int>(core::agent_web_search::own) == 2,
+					  "agent_entry_web_search column relies on these web_search ordinals");
 
 		/// RFC-BPR-0131 ([[BPR-2422]]). The agent choice, the agent list and
 		/// the kept checks, in the form that holds Antigravity CLI: the chosen
@@ -455,6 +462,14 @@ namespace bpr::adapters::sqlite {
 									"id INTEGER PRIMARY KEY CHECK(id BETWEEN 1 AND 64),"
 									"mcp_own INTEGER NOT NULL CHECK(mcp_own IN (0,1)),"
 									"instructions_in_message INTEGER NOT NULL CHECK(instructions_in_message IN (0,1))) STRICT")
+				// RFC-BPR-0132 ([[BPR-2436]], owner, 2026-11-30). Each added
+				// agent's Web search setting: 0 off, 1 search_only, 2 own.
+				// Carried-over Claude Code and Codex entries migrate to own;
+				// Antigravity CLI and harness entries migrate to off.
+				|| !detail::execute(db,
+									"CREATE TABLE IF NOT EXISTS agent_entry_web_search("
+									"id INTEGER PRIMARY KEY CHECK(id BETWEEN 1 AND 64),"
+									"web_search INTEGER NOT NULL CHECK(web_search BETWEEN 0 AND 2)) STRICT")
 				// The scratch folder choice made in one pull request for one
 				// agent, and the pull request's answer to the build question.
 				|| !detail::execute(db,
@@ -491,6 +506,12 @@ namespace bpr::adapters::sqlite {
 				// RFC-BPR-0131 ([[BPR-2422]]). An earlier build's three tables
 				// are widened together.
 				|| !widen_agent_tables(db)
+				// RFC-BPR-0132 ([[BPR-2436]]). Migrate carried-over entries
+				// without disturbing existing rows: Claude Code and Codex get
+				// own configuration (2), Antigravity CLI and harness get Off (0).
+				|| !detail::execute(db,
+									"INSERT OR IGNORE INTO agent_entry_web_search(id,web_search) "
+									"SELECT id, CASE WHEN protocol IN (0,1,2) THEN 2 ELSE 0 END FROM agent_entries")
 				// [[BPR-2261]]. The pull request workspaces whose check passed,
 				// by the key their retained workspace is kept under, latest last.
 				|| !detail::execute(db,
@@ -1224,6 +1245,19 @@ namespace bpr::adapters::sqlite {
 				}
 			}
 			if (committed) {
+				committed = detail::execute(aDatabase, "DELETE FROM agent_entry_web_search").has_value();
+			}
+			for (std::size_t index = 0U; committed && index < aPreferences.Agents.size(); ++index) {
+				const auto& entry = aPreferences.Agents[index];
+				auto        row   = detail::prepare(aDatabase, "INSERT INTO agent_entry_web_search VALUES(?1,?2)");
+				committed         = row.has_value();
+				if (committed) {
+					sqlite3_bind_int64(row->Value, 1, entry.Id);
+					sqlite3_bind_int64(row->Value, 2, static_cast<std::int64_t>(entry.WebSearch));
+					committed = sqlite3_step(row->Value) == SQLITE_DONE;
+				}
+			}
+			if (committed) {
 				committed = detail::execute(aDatabase, "DELETE FROM agent_entry_checks").has_value();
 			}
 			for (std::size_t index = 0U; committed && index < aPreferences.EntryChecks.size(); ++index) {
@@ -1622,6 +1656,7 @@ namespace bpr::adapters::sqlite {
 							entry.Id        = static_cast<std::uint32_t>(std::clamp<std::int64_t>(sqlite3_column_int64(rows->Value, 0), 0, 64));
 							entry.Name      = column_text(rows->Value, 1).value_or(std::string{ });
 							entry.Protocol  = static_cast<core::agent_protocol>(std::clamp<std::int64_t>(sqlite3_column_int64(rows->Value, 2), 0, static_cast<std::int64_t>(core::agent_protocol_count) - 1));
+							entry.WebSearch = core::migrated_web_search_for(entry.Protocol);
 							entry.Program   = column_text(rows->Value, 3).value_or(std::string{ });
 							entry.Arguments = split_arguments(column_text(rows->Value, 4).value_or(std::string{ }));
 							entry.Model     = column_text(rows->Value, 5).value_or(std::string{ });
@@ -1680,6 +1715,18 @@ namespace bpr::adapters::sqlite {
 								if (entry.Id == id) {
 									entry.McpServers   = sqlite3_column_int64(launch->Value, 1) != 0 ? core::agent_mcp_servers::own : core::agent_mcp_servers::off;
 									entry.Instructions = sqlite3_column_int64(launch->Value, 2) != 0 ? core::agent_instruction_delivery::message : core::agent_instruction_delivery::system_prompt;
+								}
+							}
+						}
+					}
+					if (auto webSearch = detail::prepare(store->Database.get(), "SELECT id,web_search FROM agent_entry_web_search"); webSearch) {
+						while (sqlite3_step(webSearch->Value) == SQLITE_ROW) {
+							const auto id    = sqlite3_column_int64(webSearch->Value, 0);
+							const auto raw   = sqlite3_column_int64(webSearch->Value, 1);
+							const auto value = (raw >= 0 && raw <= 2) ? core::agent_web_search_of(static_cast<std::uint8_t>(raw)) : std::nullopt;
+							for (auto& entry : loaded.Agents) {
+								if (entry.Id == id && value && core::web_search_supported(entry.Protocol, *value)) {
+									entry.WebSearch = *value;
 								}
 							}
 						}

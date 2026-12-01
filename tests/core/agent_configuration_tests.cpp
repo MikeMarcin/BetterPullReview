@@ -658,6 +658,64 @@ void test_review_section()
 		   "a file without the member carries no placement");
 }
 
+/// RFC-BPR-0132 ([[BPR-2436]], AC05). Web search travels with the agent,
+/// protocol-unsupported values are refused, older exports without the
+/// field read Off, and an agent with an unknown future field skips only
+/// the unknown field.
+void test_web_search_shares()
+{
+	const auto local      = prompts();
+	auto       claude     = custom(1U, "Work Claude");
+	claude.WebSearch      = core::agent_web_search::search_only;
+	auto codex            = core::preset_agent_entry(core::setup_agent::codex, core::codex_protocol_choice::app_server, "");
+	codex.Id              = 2U;
+	codex.WebSearch       = core::agent_web_search::own;
+	auto antigravity      = core::preset_agent_entry(core::setup_agent::antigravity_cli, core::codex_protocol_choice::app_server, "");
+	antigravity.Id        = 3U;
+	antigravity.WebSearch = core::agent_web_search::search_only;
+	const auto bytes      = exported({ claude, codex, antigravity }, local, false);
+	expect(bytes.find("\"web_search\": \"search_only\"") != std::string::npos && bytes.find("\"web_search\": \"own\"") != std::string::npos, "web_search is exported by stable name");
+	const auto decoded = core::decode_agent_configuration(bytes, local);
+	expect(decoded && decoded->Agents.size() == 3U && !decoded->Agents[0].Problem && !decoded->Agents[1].Problem && !decoded->Agents[2].Problem, "all three valid settings round-trip");
+	expect(decoded->Agents[0].Agent.WebSearch == core::agent_web_search::search_only
+			   && decoded->Agents[1].Agent.WebSearch == core::agent_web_search::own
+			   && decoded->Agents[2].Agent.WebSearch == core::agent_web_search::search_only,
+		   "decoded values match");
+	const auto imported = core::imported_entry(decoded->Agents[0].Agent, core::agent_import_choice{ .Program = "/usr/local/bin/work-claude" }, nullptr);
+	expect(imported.WebSearch == core::agent_web_search::search_only, "import applies web_search");
+	const auto diffs = core::agent_differences(core::agent_entry{ }, imported);
+	expect(std::ranges::find(diffs, core::agent_field::web_search) != diffs.end() && core::stable_name(core::agent_field::web_search) == "web_search", "agent_differences reports web_search");
+	// Older export omitting web_search defaults to Off.
+	const auto omitted = core::decode_agent_configuration(
+		R"({"format":"bpr.profile-settings","version":4,"exported_by":"x","agents":[{"id":"c","name":"C","protocol":"claude_stream_json","program_name":"c","arguments":[],"check_arguments":[],"model":"","effort":"","strict_run_checks":true,"scratch_starts":true,"builds_and_tests":false,"mcp_servers":"off","instructions":"system-prompt"}],"prompts":[]})",
+		local);
+	expect(omitted && omitted->Agents.size() == 1U && !omitted->Agents[0].Problem && omitted->Agents[0].Agent.WebSearch == core::agent_web_search::off, "omitted web_search reads as off");
+	// Unknown field on an agent object is skipped (AC05 older-importer behavior).
+	const auto extraField = core::decode_agent_configuration(
+		R"({"format":"bpr.profile-settings","version":4,"exported_by":"x","agents":[{"id":"c","name":"C","protocol":"claude_stream_json","program_name":"c","arguments":[],"check_arguments":[],"model":"","effort":"","strict_run_checks":true,"scratch_starts":true,"builds_and_tests":false,"mcp_servers":"off","web_search":"search_only","instructions":"system-prompt","future_field":"ignored"}],"prompts":[]})",
+		local);
+	expect(extraField && extraField->Agents.size() == 1U && !extraField->Agents[0].Problem && extraField->Agents[0].Agent.WebSearch == core::agent_web_search::search_only,
+		   "unknown field on an agent object is skipped");
+	// Unsupported per-protocol values are refused at item validation.
+	const auto badProtocolCombo = core::decode_agent_configuration(
+		R"({"format":"bpr.profile-settings","version":4,"exported_by":"x","agents":[
+			{"id":"cx","name":"Codex","protocol":"codex_app_server","preset":"codex","arguments":[],"check_arguments":[],"model":"","effort":"","strict_run_checks":true,"scratch_starts":true,"builds_and_tests":false,"mcp_servers":"off","web_search":"search_only","instructions":"system-prompt"},
+			{"id":"ag","name":"Antigravity CLI","protocol":"antigravity_acp","preset":"antigravity_cli","arguments":[],"check_arguments":[],"model":"","effort":"","strict_run_checks":true,"scratch_starts":true,"builds_and_tests":false,"mcp_servers":"off","web_search":"own","instructions":"system-prompt"}
+		],"prompts":[]})",
+		local);
+	expect(badProtocolCombo && badProtocolCombo->Agents.size() == 2U
+			   && badProtocolCombo->Agents[0].Problem == core::configuration_item_problem::invalid_agent
+			   && badProtocolCombo->Agents[0].Refusal == core::agent_entry_refusal::unsupported_web_search
+			   && badProtocolCombo->Agents[1].Problem == core::configuration_item_problem::invalid_agent
+			   && badProtocolCombo->Agents[1].Refusal == core::agent_entry_refusal::unsupported_web_search,
+		   "Codex search_only and Antigravity own are refused");
+	// Unknown web_search value refuses the file as malformed.
+	const auto badValue = core::decode_agent_configuration(
+		R"({"format":"bpr.profile-settings","version":4,"exported_by":"x","agents":[{"id":"c","name":"C","protocol":"claude_stream_json","program_name":"c","arguments":[],"check_arguments":[],"model":"","effort":"","strict_run_checks":true,"scratch_starts":true,"builds_and_tests":false,"mcp_servers":"off","web_search":"all","instructions":"system-prompt"}],"prompts":[]})",
+		local);
+	expect(!badValue && badValue.error() == core::configuration_file_refusal::malformed, "unknown web_search value refuses the file");
+}
+
 auto main() -> int
 {
 	test_round_trip_carries_only_portable_material();
@@ -676,6 +734,7 @@ auto main() -> int
 	test_theme_section();
 	test_review_section();
 	test_antigravity_shares();
+	test_web_search_shares();
 	std::cout << "agent-configuration-tests:pass\n";
 	return EXIT_SUCCESS;
 }
