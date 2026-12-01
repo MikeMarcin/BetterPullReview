@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2436"
 title: "Web search in core run policy, SQLite migration, and Profile Settings"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0132"]
 depends_on: []
 priority: "P2"
 platforms: ["mac","linux","win"]
 metadata: {"reservation":"docs/issues/_reservations/BPR-2436--BPR-2439--65b9cf51d868.json","milestone_plan":{"id":"agent-web-search-v1","path":"docs/rfcs/plans/agent-web-search-v1/milestone-plan.json"},"milestone":"web-search-core-and-storage","origin":"imported 2026-11-30 from RFC-DRAFT-0001-agent-web-search-setting.md","criteria":["AC05"]}
+acceptance: [{"criterion":"AC05","outcome":"pass","revision":"bd7be7f51","evidence":{"kind":"command","detail":"core_agent_configuration (test_web_search_shares: Claude/Codex/Antigravity round-trip, unsupported Codex search_only and Antigravity own refused, omitted web_search reads Off, unknown extra agent field skipped cleanly) and sqlite_agent_setup_storage (pre-RFC-BPR-0132 store migrates Claude Code and Codex to own and Antigravity CLI to Off without changing other settings; new agents start with Off)"}}]
 ---
 
 # BPR-2436: Web search in core run policy, SQLite migration, and Profile Settings
