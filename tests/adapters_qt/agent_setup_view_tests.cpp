@@ -1237,7 +1237,7 @@ namespace {
 		expect(wrongFolder.contains(QStringLiteral("/sandbox/other-repo")) && wrongFolder.contains(QStringLiteral("working directory")),
 			   "a working-directory mismatch names the reported folder and remedy");
 		const auto wrongFolderPlain = qt::setup_failure_words(core::agent_setup_failure::working_directory_mismatch, QStringLiteral("Sandbox Claude"), QString{ });
-		expect(wrongFolderPlain.contains(QStringLiteral("a different folder")) && wrongFolderPlain.contains(QStringLiteral("working directory")),
+		expect(wrongFolderPlain.contains(QStringLiteral("did not confirm its working folder")) && wrongFolderPlain.contains(QStringLiteral("working directory")),
 			   "without reported_cwd it still explains the mismatch");
 	}
 

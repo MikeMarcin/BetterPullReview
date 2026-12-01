@@ -2645,6 +2645,15 @@ namespace {
 			const auto init = std::string{ R"({"type":"system","subtype":"init","cwd":"c:/Work/bpr-agent-1/","session_id":"s-win"})" } + "\n";
 			expect(decoder.push(init).has_value(), "Windows drive-letter case and slash direction normalize");
 		}
+		for (const auto cwd : { std::string_view{ }, std::string_view{ R"(,"cwd":"")" }, std::string_view{ R"(,"cwd":{"path":"/tmp/workspace"})" } }) {
+			auto decoder = application::agent_protocol_decoder{ core::agent_protocol::claude_stream_json };
+			decoder.expect_working_directories({ "/tmp/workspace" });
+			const auto frame  = std::string{ R"({"type":"system","subtype":"init","session_id":"s-invalid")" } + std::string{ cwd } + "}\n";
+			const auto pushed = decoder.push(frame);
+			expect(!pushed && pushed.error() == application::agent_protocol_failure::working_directory_unreported
+					   && decoder.native_handle().empty(),
+				   "Claude needs a nonempty string cwd before accepting the native handle");
+		}
 		// Codex App Server: thread/start and thread/resume pass explicit cwd when WorkingDirectory is set.
 		{
 			auto request = application::agent_launch_request{
@@ -2663,7 +2672,7 @@ namespace {
 					   && resumeFrame->find(R"("cwd":"/tmp/bpr-agent-codex")") != std::string::npos,
 				   "Codex App Server thread/resume passes explicit cwd");
 		}
-		// Codex App Server: mismatched thread.cwd in thread/start result or thread/started fails fast.
+		// Codex App Server: the startup response must confirm the folder.
 		{
 			auto decoder = application::agent_protocol_decoder{ core::agent_protocol::codex_app_server };
 			decoder.expect_working_directories({ "/tmp/bpr-agent-codex" });
@@ -2674,12 +2683,30 @@ namespace {
 					   && decoder.reported_working_directory() == "/Users/dev/wrong-repo" && decoder.native_handle().empty(),
 				   "mismatched Codex thread/start result cwd fails fast without saving a thread handle");
 		}
+		for (const auto cwd : { std::string_view{ }, std::string_view{ R"(,"cwd":"")" }, std::string_view{ R"(,"cwd":99)" } }) {
+			auto decoder = application::agent_protocol_decoder{ core::agent_protocol::codex_app_server };
+			decoder.expect_working_directories({ "/tmp/bpr-agent-codex" });
+			expect(decoder.push("{\"id\":0,\"result\":{}}\n").has_value(), "server initialized");
+			expect(decoder.acknowledge_followup(application::agent_protocol_event_kind::initialization_complete).has_value(), "thread startup request delivered");
+			const auto early = decoder.push("{\"method\":\"thread/started\",\"params\":{\"thread\":{\"id\":\"t\",\"cwd\":\"/tmp/bpr-agent-codex\"}}}\n");
+			expect(early && early->empty() && decoder.native_handle().empty(), "early notification alone cannot authorize sending turn context");
+			const auto pushed = decoder.push(std::string{ R"({"id":1,"result":{"thread":{"id":"t")" } + std::string{ cwd } + "}}}\n");
+			expect(!pushed && pushed.error() == application::agent_protocol_failure::working_directory_unreported && decoder.native_handle().empty(),
+				   "an invalid App Server startup response cannot verify cwd or record a native thread");
+		}
 		{
 			auto decoder = application::agent_protocol_decoder{ core::agent_protocol::codex_app_server };
 			decoder.expect_working_directories({ "/tmp/bpr-agent-codex" });
 			expect(decoder.push("{\"id\":0,\"result\":{\"userAgent\":\"codex\"}}\n").has_value(), "initialize succeeds");
 			expect(decoder.acknowledge_followup(application::agent_protocol_event_kind::initialization_complete).has_value(), "thread/start sent");
-			const auto badNotification = decoder.push("{\"method\":\"thread/started\",\"params\":{\"thread\":{\"id\":\"t-bad\",\"cwd\":\"/Users/dev/wrong-repo\"}}}\n");
+			const auto early = decoder.push("{\"method\":\"thread/started\",\"params\":{\"thread\":{\"id\":\"unrelated\",\"cwd\":\"/Users/dev/wrong-repo\"}}}\n");
+			expect(early && early->empty(), "an early unrelated notification does not affect startup");
+			const auto matching = decoder.push("{\"id\":1,\"result\":{\"cwd\":\"/tmp/bpr-agent-codex\",\"thread\":{\"id\":\"t-current\"}}}\n");
+			expect(matching && matching->size() == 1U && matching->front().Kind == application::agent_protocol_event_kind::context_channel_ready,
+				   "authoritative matching response admits turn context");
+			expect(decoder.push("{\"method\":\"thread/started\",\"params\":{\"thread\":{\"id\":\"unrelated\",\"cwd\":\"/Users/dev/wrong-repo\"}}}\n").has_value(),
+				   "a late notification for another thread does not affect this turn");
+			const auto badNotification = decoder.push("{\"method\":\"thread/started\",\"params\":{\"thread\":{\"id\":\"t-current\",\"cwd\":\"/Users/dev/wrong-repo\"}}}\n");
 			expect(!badNotification && badNotification.error() == application::agent_protocol_failure::working_directory_mismatch
 					   && decoder.reported_working_directory() == "/Users/dev/wrong-repo",
 				   "mismatched Codex thread/started cwd fails fast");

@@ -419,13 +419,14 @@ namespace bpr::application {
 		core::agent_session_id   Session;
 		std::string              Executable;
 		std::vector<std::string> Arguments;
+		/// Index of the built-in Codex exec subcommand after launcher arguments.
+		/// The process launcher binds --cd there when the final folder is known.
+		std::optional<std::size_t> CodexExecArgument;
 		/// Explicit accepted workspace; the launcher never inherits host cwd.
 		std::string WorkingDirectory;
 		/// [[BPR-2440]]. Accepted spellings of `WorkingDirectory` (raw,
-		/// canonical, and opened kernel path). When non-empty, a protocol frame
-		/// reporting a different `cwd` (Claude `system/init`, Codex App Server
-		/// `thread/start` / `thread/started`) stops the run immediately as
-		/// `working_directory_mismatch`.
+		/// canonical, and opened kernel path). Claude and Codex App Server
+		/// must report one of these at startup. Codex JSONL may omit its cwd.
 		std::vector<std::string> ExpectedWorkingDirectories;
 		/// Materialised from the profile's environment-name allowlist.
 		std::vector<std::pair<std::string, std::string>> Environment;
@@ -846,17 +847,19 @@ namespace bpr::application {
 		/// launcher overriding CWD to a fixed repository). The run stops at
 		/// init before burning a turn against the wrong checkout.
 		working_directory_mismatch,
+		/// A startup frame that must report cwd supplied no valid path.
+		working_directory_unreported,
 	};
 
 	/// \brief The number of declared protocol failures.
 	///
 	/// \details Exists so a sweep over the causes can be exhaustive rather than
 	/// a sample: a new failure that nothing distinguishes fails the count.
-	inline constexpr std::size_t agent_protocol_failure_count = 19U;
+	inline constexpr std::size_t agent_protocol_failure_count = 20U;
 
 	static_assert(
 		static_cast<std::size_t>(
-			agent_protocol_failure::working_directory_mismatch)
+			agent_protocol_failure::working_directory_unreported)
 				+ 1U
 			== agent_protocol_failure_count,
 		"agent_protocol_failure_count must cover every declared failure");
@@ -1293,6 +1296,8 @@ namespace bpr::application {
 	/// \brief [[BPR-2440]]. What a run that stopped because the agent started
 	/// in a different working directory says (`working_directory_mismatch`).
 	[[nodiscard]] auto agent_working_directory_mismatch_reason(std::string_view aReported) -> std::string;
+	/// \brief What a strict startup without valid working-directory evidence says.
+	inline constexpr std::string_view agent_working_directory_unreported_words = "The agent's startup report lacks a valid working directory. Configure its launcher to report the working directory BetterPullReview sets.";
 	/// \brief [[BPR-1847]]. How a turn that ran to this outcome ended, in the
 	/// thread's own vocabulary.
 	[[nodiscard]] auto turn_outcome(agent_run_outcome aOutcome) noexcept -> core::agent_turn_outcome;
@@ -1451,6 +1456,9 @@ namespace bpr::application {
 		/// init/thread frame (for the reviewer's UI/check detail only; never
 		/// written to sanitized diagnostic summaries).
 		std::string ReportedWorkingDirectory;
+		/// A Codex JSONL turn was given a working folder and supplied no usable
+		/// startup cwd report.
+		bool WorkingDirectoryUnverified = false;
 		/// Host-owned opaque native identity; excluded from ordinary diagnostics.
 		std::string NativeHandle;
 		std::string Conversation;

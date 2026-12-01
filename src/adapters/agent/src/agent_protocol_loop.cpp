@@ -785,7 +785,9 @@ namespace bpr::adapters::agent::detail {
 				if (const auto conflicts = core::inspect_runtime_metadata(Result.Metadata)) {
 					Result.ProvenanceConflicts = *conflicts;
 				}
-				Result.ReportedWorkingDirectory = Decoder.reported_working_directory();
+				Result.ReportedWorkingDirectory   = Decoder.reported_working_directory();
+				Result.WorkingDirectoryUnverified = Request.Protocol == core::agent_protocol::codex_jsonl_exec
+					&& !Request.ExpectedWorkingDirectories.empty() && Result.ReportedWorkingDirectory.empty();
 
 				// [[BPR-2004]], RFC-BPR-0103. The helpers, and how the turn
 				// left those still out.
@@ -827,6 +829,9 @@ namespace bpr::adapters::agent::detail {
 					}
 					if (*ProtocolFailure == application::agent_protocol_failure::working_directory_mismatch && Result.RefusalReason.empty()) {
 						Result.RefusalReason = application::agent_working_directory_mismatch_reason(Result.ReportedWorkingDirectory);
+					}
+					if (*ProtocolFailure == application::agent_protocol_failure::working_directory_unreported && Result.RefusalReason.empty()) {
+						Result.RefusalReason = application::agent_working_directory_unreported_words;
 					}
 				} else {
 					Result.Outcome = ClassifiedOutcome.value_or(

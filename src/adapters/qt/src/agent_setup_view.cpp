@@ -232,7 +232,7 @@ namespace bpr::qt {
 				}
 			}
 			return reported.isEmpty()
-				? QObject::tr("%1 started in a different folder than BetterPullReview gave it, so it won't be able to read a pull request's code. Configure its launcher to use the working directory BetterPullReview sets.").arg(aAgent)
+				? QObject::tr("%1's startup report did not confirm its working folder. Configure its launcher to report the working directory BetterPullReview sets.").arg(aAgent)
 				: QObject::tr("%1 started in \"%2\" instead of the folder BetterPullReview gave it, so it won't be able to read a pull request's code. Configure its launcher to use the working directory BetterPullReview sets.").arg(aAgent, reported);
 		}
 		}
@@ -294,12 +294,15 @@ namespace bpr::qt {
 		const auto        name  = entry != nullptr ? text_of(entry->Name) : aAgent;
 		if (entry != nullptr && !entry->Preset) {
 			switch (custom_step(aSetup, *entry)) {
-			case step::instructions_probe: return QObject::tr("%1's instructions reach the model").arg(name);
-			case step::protocol_probe:     return QObject::tr("%1 answers in Claude Code's stream JSON").arg(name);
-			case step::check_command:      return QObject::tr("%1's check command passes").arg(name);
+			case step::instructions_probe:
+				return aSetup.State.AgentCheck.State == core::setup_check_state::passed && aSetup.VerifiedWorkingDirectoryEntry != entry->Id
+					? QObject::tr("%1's instructions reach the model. Working folder unverified.").arg(name)
+					: QObject::tr("%1's instructions reach the model").arg(name);
+			case step::protocol_probe: return QObject::tr("%1 answers in Claude Code's stream JSON").arg(name);
+			case step::check_command:  return QObject::tr("%1's check command passes").arg(name);
 			case step::unknown:
 			case step::sign_in:
-			case step::program:            break;
+			case step::program:        break;
 			}
 			return QObject::tr("%1's program can run").arg(name);
 		}

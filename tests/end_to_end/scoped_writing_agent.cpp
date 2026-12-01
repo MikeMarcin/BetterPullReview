@@ -341,7 +341,8 @@ namespace {
 			const auto code = [](const std::string& aPath) { return aPath.ends_with(".cpp") || aPath.ends_with(".hpp") || aPath.ends_with(".h"); };
 			return code(aLeft.Relative) != code(aRight.Relative) ? code(aLeft.Relative) : aLeft.Relative < aRight.Relative;
 		});
-		std::cout << R"({"type":"system","subtype":"init","session_id":"fixture","tools":["Read","Grep","Glob","Bash"],"mcp_servers":[],"plugins":[],"model":")" << (aModel.empty() ? "default" : aModel) << "\"}\n"
+		std::cout << R"({"type":"system","subtype":"init","cwd":")" << escape(std::filesystem::current_path().generic_string())
+				  << R"(","session_id":"fixture","tools":["Read","Grep","Glob","Bash"],"mcp_servers":[],"plugins":[],"model":")" << (aModel.empty() ? "default" : aModel) << "\"}\n"
 				  << std::flush;
 		const auto pause = [aSlow] {
 			if (aSlow) {
@@ -504,7 +505,8 @@ int main(int argc, char** argv)
 		// [[BPR-2181]] (AC13). The seeded Ready to look again?, as expanded
 		// at its press: the answer says the agent received it.
 		const auto answer = line.find("changed enough since my review that I should look again?") != std::string::npos ? std::string{ "LOOK_AGAIN_ECHO" } : std::string{ "CHAT_STUB_ANSWER" };
-		std::cout << R"({"type":"system","subtype":"init","session_id":")" << session << R"(","tools":[],"mcp_servers":[],"plugins":[],"model":"default"})" << '\n'
+		std::cout << R"({"type":"system","subtype":"init","cwd":")" << escape(std::filesystem::current_path().generic_string())
+				  << R"(","session_id":")" << session << R"(","tools":[],"mcp_servers":[],"plugins":[],"model":"default"})" << '\n'
 				  << R"({"type":"assistant","session_id":")" << session << R"(","message":{"role":"assistant","content":[{"type":"text","text":")" << answer << R"("}]}})" << '\n'
 				  << R"({"type":"result","subtype":"success","is_error":false,"session_id":")" << session << R"(","result":")" << answer << R"("})" << '\n'
 				  << std::flush;
@@ -542,15 +544,19 @@ int main(int argc, char** argv)
 	} else if (std::cout << "{\"type\":\"system\",\"subtype\":\"ui_invalidate\",\"session_id\":\"fixture\"}\n"; input.find("PLUGIN_CANARY") != std::string::npos) {
 		// [[BPR-1891]]. Claude Code 2.1.314 on a machine with managed
 		// settings, which holds this builtin on; the writing run reads past it.
-		std::cout << R"({"type":"system","subtype":"init","cwd":"/fixture/bpr-writing","session_id":"fixture","tools":[],"mcp_servers":[],"model":"claude-opus-5-5","permissionMode":"default","slash_commands":[],"apiKeySource":"apiKeyHelper","claude_code_version":"2.1.314","output_style":"default","agents":["claude","Explore","general-purpose","Plan","statusline-setup"],"skills":[],"plugins":[{"name":"cc-plugin-sec-default","path":"builtin","source":"cc-plugin-sec-default@builtin"}],"analytics_disabled":true,"product_feedback_disabled":true,"uuid":"fixture-init","original_cwd":"/fixture/bpr-writing","additional_directories":["/fixture/bpr-writing"],"messaging_socket_path":"/fixture/cc.sock","fast_mode_state":"off"})"
+		std::cout << R"({"type":"system","subtype":"init","cwd":")" << escape(std::filesystem::current_path().generic_string())
+				  << R"(","session_id":"fixture","tools":[],"mcp_servers":[],"model":"claude-opus-5-5","permissionMode":"default","slash_commands":[],"apiKeySource":"apiKeyHelper","claude_code_version":"2.1.314","output_style":"default","agents":["claude","Explore","general-purpose","Plan","statusline-setup"],"skills":[],"plugins":[{"name":"cc-plugin-sec-default","path":"builtin","source":"cc-plugin-sec-default@builtin"}],"analytics_disabled":true,"product_feedback_disabled":true,"uuid":"fixture-init","original_cwd":"/fixture/bpr-writing","additional_directories":["/fixture/bpr-writing"],"messaging_socket_path":"/fixture/cc.sock","fast_mode_state":"off"})"
 				  << '\n';
 	} else if (input.find("MEMORY_CANARY") != std::string::npos) {
 		// [[BPR-1896]]. Claude Code 2.1.314 through a wrapper whose own
 		// `--settings` replaced this app's: auto-memory and the builtins on.
-		std::cout << R"({"type":"system","subtype":"init","cwd":"/fixture/bpr-writing","session_id":"fixture","tools":[],"mcp_servers":[],"model":"claude-opus-5-5","permissionMode":"default","slash_commands":[],"apiKeySource":"apiKeyHelper","claude_code_version":"2.1.314","output_style":"default","agents":["claude","Explore","general-purpose","Plan","statusline-setup"],"skills":[],"plugins":[{"name":"cc-plugin-sec-default","path":"builtin","source":"cc-plugin-sec-default@builtin"},{"name":"cc-plugin-agents-md","path":"builtin","source":"cc-plugin-agents-md@builtin"},{"name":"cc-plugin-plugin-authoring","path":"builtin","source":"cc-plugin-plugin-authoring@builtin"}],"memory_paths":{"auto":"/fixture/home/.claude/projects/-fixture-bpr-writing/memory/"},"capabilities":[],"analytics_disabled":true,"product_feedback_disabled":true,"uuid":"fixture-init","original_cwd":"/fixture/bpr-writing","additional_directories":["/fixture/bpr-writing"],"messaging_socket_path":"/fixture/cc.sock","fast_mode_state":"off","fast_mode_disabled_reason":"not_first_party","per_turn_effort_active":false,"view_mode":"default"})"
+		std::cout << R"({"type":"system","subtype":"init","cwd":")" << escape(std::filesystem::current_path().generic_string())
+				  << R"(","session_id":"fixture","tools":[],"mcp_servers":[],"model":"claude-opus-5-5","permissionMode":"default","slash_commands":[],"apiKeySource":"apiKeyHelper","claude_code_version":"2.1.314","output_style":"default","agents":["claude","Explore","general-purpose","Plan","statusline-setup"],"skills":[],"plugins":[{"name":"cc-plugin-sec-default","path":"builtin","source":"cc-plugin-sec-default@builtin"},{"name":"cc-plugin-agents-md","path":"builtin","source":"cc-plugin-agents-md@builtin"},{"name":"cc-plugin-plugin-authoring","path":"builtin","source":"cc-plugin-plugin-authoring@builtin"}],"memory_paths":{"auto":"/fixture/home/.claude/projects/-fixture-bpr-writing/memory/"},"capabilities":[],"analytics_disabled":true,"product_feedback_disabled":true,"uuid":"fixture-init","original_cwd":"/fixture/bpr-writing","additional_directories":["/fixture/bpr-writing"],"messaging_socket_path":"/fixture/cc.sock","fast_mode_state":"off","fast_mode_disabled_reason":"not_first_party","per_turn_effort_active":false,"view_mode":"default"})"
 				  << '\n';
 	} else {
-		std::cout << "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"fixture\",\"tools\":[],\"mcp_servers\":[],\"plugins\":[],\"model\":\"" << (model.empty() ? "default" : model) << "\"}\n";
+		std::cout << R"({"type":"system","subtype":"init","cwd":")" << escape(std::filesystem::current_path().generic_string())
+				  << R"(","session_id":"fixture","tools":[],"mcp_servers":[],"plugins":[],"model":")"
+				  << (model.empty() ? "default" : model) << "\"}\n";
 	}
 	std::cout << std::flush;
 	if (input.find("SIGNED_OUT_CANARY") != std::string::npos) {

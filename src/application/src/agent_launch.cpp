@@ -2484,36 +2484,57 @@ namespace bpr::application {
 			// [[BPR-2440]]. Check the harness's reported working directory
 			// before advancing the turn or recording a session handle: a
 			// launcher that started the agent in another repository fails fast.
-			const auto checkWorkingDirectory = [&](const std::string* const aCwd) -> bool {
+			const auto checkWorkingDirectory = [&](const std::string* const aCwd, const bool aRequired) -> std::optional<agent_protocol_failure> {
 				if (aCwd == nullptr || aCwd->empty()) {
-					return true;
+					return aRequired && !aExpectedWorkingDirectories.empty() ? std::optional{ agent_protocol_failure::working_directory_unreported } : std::nullopt;
 				}
 				aReportedWorkingDirectory = aCwd->size() <= 4096U ? *aCwd : aCwd->substr(0U, 4096U);
-				return aExpectedWorkingDirectories.empty() || working_directory_matches(*aCwd, aExpectedWorkingDirectories);
+				return !aExpectedWorkingDirectories.empty() && !working_directory_matches(*aCwd, aExpectedWorkingDirectories)
+					? std::optional{ agent_protocol_failure::working_directory_mismatch }
+					: std::nullopt;
 			};
 			if (aProtocol == core::agent_protocol::claude_stream_json) {
 				const auto* type    = string_member(*parsed, "type");
 				const auto* subtype = string_member(*parsed, "subtype");
-				if (type != nullptr && *type == "system" && subtype != nullptr && *subtype == "init"
-					&& !checkWorkingDirectory(string_member(*parsed, "cwd"))) {
-					return std::unexpected(agent_protocol_failure::working_directory_mismatch);
+				if (type != nullptr && *type == "system" && subtype != nullptr && *subtype == "init") {
+					if (const auto failure = checkWorkingDirectory(string_member(*parsed, "cwd"), true)) {
+						return std::unexpected(*failure);
+					}
+				}
+			} else if (aProtocol == core::agent_protocol::codex_jsonl_exec && aPhase == 0U) {
+				const auto* type = string_member(*parsed, "type");
+				if (type != nullptr && *type == "thread.started") {
+					if (const auto failure = checkWorkingDirectory(string_member(*parsed, "cwd"), false)) {
+						return std::unexpected(*failure);
+					}
 				}
 			} else if (aProtocol == core::agent_protocol::codex_app_server) {
+				// Only the startup RPC response binds the thread and can
+				// authorize sending context. Notifications can arrive on
+				// either side of it and can refer to another thread.
 				if (const auto* id = member(*parsed, "id"); id != nullptr && id->Kind == json_kind::number_value && id->Text == "1" && aPhase == 2U) {
-					if (const auto* result = object_member(*parsed, "result"); result != nullptr) {
-						const auto* thread = object_member(*result, "thread");
-						const auto* cwd    = string_member(*result, "cwd");
-						if (cwd == nullptr && thread != nullptr) {
-							cwd = string_member(*thread, "cwd");
+					if (const auto* result = object_member(*parsed, "result"); result != nullptr && member(*parsed, "error") == nullptr) {
+						const auto* thread  = object_member(*result, "thread");
+						const auto  hasRoot = member(*result, "cwd") != nullptr;
+						const auto* nested  = thread == nullptr ? nullptr : string_member(*thread, "cwd");
+						if (const auto failure = checkWorkingDirectory(hasRoot ? string_member(*result, "cwd") : nested, true)) {
+							return std::unexpected(*failure);
 						}
-						if (!checkWorkingDirectory(cwd)) {
-							return std::unexpected(agent_protocol_failure::working_directory_mismatch);
+						if (hasRoot && thread != nullptr && member(*thread, "cwd") != nullptr) {
+							if (const auto failure = checkWorkingDirectory(nested, true)) {
+								return std::unexpected(*failure);
+							}
 						}
 					}
 				} else if (const auto* method = string_member(*parsed, "method"); method != nullptr && *method == "thread/started") {
 					if (const auto* params = object_member(*parsed, "params"); params != nullptr) {
-						if (const auto* thread = object_member(*params, "thread"); thread != nullptr && !checkWorkingDirectory(string_member(*thread, "cwd"))) {
-							return std::unexpected(agent_protocol_failure::working_directory_mismatch);
+						if (const auto* thread = object_member(*params, "thread"); thread != nullptr && !aThread.empty()) {
+							const auto* threadId = string_member(*thread, "id");
+							if (threadId != nullptr && *threadId == aThread) {
+								if (const auto failure = checkWorkingDirectory(string_member(*thread, "cwd"), false)) {
+									return std::unexpected(*failure);
+								}
+							}
 						}
 					}
 				}
@@ -4045,6 +4066,9 @@ namespace bpr::application {
 		request.RunChecks         = aOptions.RunChecks;
 		request.Grant             = aOptions.Grant;
 		request.Profile           = aProfile.Id;
+		if (aProfile.Protocol == core::agent_protocol::codex_jsonl_exec) {
+			request.CodexExecArgument = 0U;
+		}
 		if (aProfile.Protocol == core::agent_protocol::codex_app_server) {
 			request.DeferredContext = payload;
 		}
@@ -4371,11 +4395,13 @@ namespace bpr::application {
 		// Preserve connection identities, but reset every bounded turn carrier.
 		auto       identities      = std::move(NativeFrameTurns);
 		auto       expectedCwd     = std::move(ExpectedWorkingDirectories);
+		auto       reportedCwd     = std::move(ReportedWorkingDirectory);
 		const auto reporting       = ReportActivity;
 		auto       version         = observed_tool_version();
 		*this                      = agent_protocol_decoder{ Protocol, WritingOnly, Purpose, ReadOnlyTools, Checks };
 		NativeFrameTurns           = std::move(identities);
 		ExpectedWorkingDirectories = std::move(expectedCwd);
+		ReportedWorkingDirectory   = std::move(reportedCwd);
 		ReportActivity             = reporting;
 		ToolVersion                = std::move(version);
 		ExpectedNativeHandle       = aHandle;
@@ -4982,6 +5008,7 @@ namespace bpr::application {
 		request.Session    = core::agent_session_id{ 1U };
 		request.Executable = std::move(aExecutable);
 		request.Arguments.assign(aLeading.begin(), aLeading.end());
+		request.CodexExecArgument = request.Arguments.size();
 		request.Arguments.insert(request.Arguments.end(), { "exec", "--json", "--skip-git-repo-check", "--ephemeral" });
 		request.Arguments.insert(request.Arguments.end(), codex_read_only_arguments.begin(), codex_read_only_arguments.end());
 		if (aDelivery == core::agent_instruction_delivery::system_prompt) {
@@ -5068,6 +5095,7 @@ namespace bpr::application {
 		case agent_protocol_failure::helpers_unfinished:            return "helpers_unfinished";
 		case agent_protocol_failure::usage_limit:                   return "usage_limit";
 		case agent_protocol_failure::working_directory_mismatch:    return "working_directory_mismatch";
+		case agent_protocol_failure::working_directory_unreported:  return "working_directory_unreported";
 		}
 		return "unknown";
 	}
