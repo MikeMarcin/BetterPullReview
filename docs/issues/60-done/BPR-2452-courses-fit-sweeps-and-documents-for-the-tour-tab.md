@@ -63,9 +63,18 @@ you).
   `docs/ux/workbench-specification.md`, `src/adapters/qt/AGENTS.md`, the
   RFC's As built section. `docs/ux/ai-experience.md` says nothing of where
   a tour's chat stands and is unchanged.
-- **AC1:** see the checklist rows in [[BPR-2453]] for the three composed
-  runs and their state and fault counts.
+- **AC1:** on the lane's final build, `application_composed_drawer_fit_scale_100`
+  (99.41 s), `_scale_200` (111.99 s) and `_cocoa` (112.63 s) pass: each
+  refuses a state not reached in order and any fault, so a pass is every
+  state above reached with none.
 - **AC2:** `qt_drawer_surfaces_fit_scale_100`, `_125` and `_200` pass.
+- The lane's runs: every Qt adapter and core test after the merge, 479 of
+  483, the four being `qt_workbench_window_scale_100/125/200` (this lane's
+  own test, fixed and passing in the rerun of 31 tour-related Qt tests on
+  the final build) and `qt_profiles_settings_panel`, which fails on main at
+  `f8bfe1cfe` (the desktop's View menu does not list Expand Chat,
+  [[BPR-2455]]); 41 of 41 tour-related end-to-end courses on the final
+  build; the 198 core tests of the `core-only` preset.
 - **AC3:** held by this build writing and reopening, not by a store an
   earlier build wrote: no store, schema or tour model code changed, a draft
   reopens equal to the one saved
