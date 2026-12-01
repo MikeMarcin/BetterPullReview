@@ -46,6 +46,7 @@ namespace bpr::application {
 					.Active        = State.Active == tab.Id,
 					.OwnComparison = core::has_own_comparison(State, tab),
 					.Report        = tab.Report,
+					.Tour          = tab.Tour,
 				});
 			}
 			return result;

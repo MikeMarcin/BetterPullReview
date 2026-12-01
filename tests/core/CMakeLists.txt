@@ -456,6 +456,26 @@ bpr_add_network_isolated_test(
     COMMAND test_better_pull_review_overview_tour_core_tests
 )
 
+# RFC-BPR-0133 ([[BPR-2445]]). Who may write a tour, where an entry point
+# leads, what the drawer's Tour tab holds and the tour's chats in brief.
+bpr_add_executable(
+    test_better_pull_review_tour_authoring_core_tests
+    tour_authoring_tests.cpp
+)
+
+target_link_libraries(
+    test_better_pull_review_tour_authoring_core_tests
+    PRIVATE
+        BetterPullReview::Core
+)
+bpr_enable_hardening(test_better_pull_review_tour_authoring_core_tests)
+bpr_enable_warnings(test_better_pull_review_tour_authoring_core_tests)
+
+bpr_add_network_isolated_test(
+    NAME core_tour_authoring
+    COMMAND test_better_pull_review_tour_authoring_core_tests
+)
+
 # [[BPR-1991]]. RFC-BPR-0099's head: where the tour stands and its action.
 bpr_add_executable(
     test_better_pull_review_tour_publication_head_core_tests

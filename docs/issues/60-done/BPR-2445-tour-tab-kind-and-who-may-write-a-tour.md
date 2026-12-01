@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2445"
 title: "The tab model has a tour kind, and core decides who may write a tour and where an entry point leads"
-status: "Ready"
+status: "Done"
 rfcs: ["RFC-BPR-0133"]
 depends_on: []
 priority: "P2"
@@ -36,3 +36,25 @@ metadata: {"kind":"core","mandate_revision":"v0-5-0-prerelease-targets-r1","rese
   including the refusals for a non-author and the closed pull request.
 - **AC2:** `core-only` builds and its tests pass; `architecture_boundaries`
   passes.
+
+## Evidence
+
+Landed 2026-12-01 on the implementing lane.
+
+- `core::document_tab::Tour`, `document()` and `open_tour_tab_intent`
+  (`src/core/include/bpr/core/document_tabs.hpp`): every rule a report's tab
+  has (never loaded, no comparison, not persisted, a file reference opens the
+  file's tab beside it) now holds for a document, the tour's tab included.
+- `src/core/include/bpr/core/tour_authoring.hpp`: `tour_writing_offered`,
+  `decide_tour_entry`, `tour_draft_shown`, `decide_tour_drawer_content`,
+  `plan_tour_chats` with `tour_chat_key` and `tour_thread_of_key`,
+  `decide_tour_chats_page`, `decide_tour_workflow_row`.
+- `core::chat_excerpt` is the one line a list of chats says of a text, the
+  report's chats' and the tour's.
+- `core::decide_overview_tour`: a private draft on a pull request the viewer
+  may not write a tour for is shown nowhere (question 7); a published one is
+  followed.
+- **AC1:** `core_tour_authoring`, `core_document_tabs` and
+  `core_overview_tour` pass (dev preset, 3 of 3).
+- **AC2:** `core-only` and `architecture_boundaries` are run once for the RFC
+  at [[BPR-2452]], which records them.

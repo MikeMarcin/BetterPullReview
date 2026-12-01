@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 /// \file
@@ -53,6 +54,12 @@ namespace bpr::core {
 
 	/// \brief The most bytes a summary's excerpt keeps.
 	inline constexpr std::size_t maximum_item_chat_excerpt_bytes = 240U;
+
+	/// \brief What a list of chats says of `aText` on one line: its first
+	/// line that says something outside a fenced block, without its Markdown
+	/// marks, within `maximum_item_chat_excerpt_bytes` and ended with an
+	/// ellipsis where it was cut.
+	[[nodiscard]] auto chat_excerpt(std::string_view aText) -> std::string;
 
 	/// \brief `aState` in brief.
 	[[nodiscard]] auto summarize_item_chat(const follow_up_state& aState) -> item_chat_summary;

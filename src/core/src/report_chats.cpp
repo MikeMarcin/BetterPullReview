@@ -91,6 +91,11 @@ namespace bpr::core {
 		[[nodiscard]] auto has_chat(const item_chat_summary& aChat) -> bool { return aChat.Rounds != 0U || aChat.Phase != follow_up_phase::idle || aChat.Proposal; }
 	} // namespace
 
+	auto chat_excerpt(const std::string_view aText) -> std::string
+	{
+		return bounded_excerpt(first_line(aText));
+	}
+
 	auto summarize_item_chat(const follow_up_state& aState) -> item_chat_summary
 	{
 		auto summary     = item_chat_summary{ };

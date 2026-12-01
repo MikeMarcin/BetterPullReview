@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2446"
 title: "The tour's tab: \"Tour of #N\" in the strip, its document drawn from the editor's parts, both drawers kept; Expand opens it and the tour page is removed"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0133"]
 depends_on: ["BPR-2445"]
 priority: "P2"
