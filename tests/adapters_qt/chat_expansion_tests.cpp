@@ -213,9 +213,9 @@ namespace {
 		expect(!tool->icon().isNull() && tool->objectName() == QStringLiteral("agentExpandChat"), where + ": the app's Expand glyph");
 		expect(window.expand_chat_action()->isEnabled() && window.expand_chat_action()->text() == QStringLiteral("Expand Chat"), where + ": View offers Expand Chat");
 		expect(body_side(*body) == 0, where + ": the body has its own margins beside the code");
-		const auto before     = splitter->sizes();
-		const auto drawerWas  = window.conversations_drawer()->width();
-		auto       persisted  = std::vector<std::pair<core::workbench_drawer, std::uint32_t>>{ };
+		const auto before    = splitter->sizes();
+		const auto drawerWas = window.conversations_drawer()->width();
+		auto       persisted = std::vector<std::pair<core::workbench_drawer, std::uint32_t>>{ };
 		window.set_width_dispatch([&persisted](const core::workbench_drawer aDrawer, const std::uint32_t aGiven) { persisted.emplace_back(aDrawer, aGiven); });
 		render(window, aName + QStringLiteral("-agent-restored"));
 
@@ -314,11 +314,11 @@ namespace {
 		auto*      column = window.document_column();
 		auto*      page   = column->parentWidget();
 		expect(chat->isVisible() && tool->isVisible() && chat->expansion() == offer::expand && tool->objectName() == QStringLiteral("itemSideChatExpand"), where + ": the item's chat offers Expand");
-		const auto width    = chat->width();
-		const auto drawer   = window.conversations_drawer()->width();
-		const auto sizes    = window.central_splitter()->sizes();
-		auto*      handle   = chat->findChild<QWidget*>(QStringLiteral("itemSideChatResizeHandle"));
-		auto*      body     = chat->findChild<QWidget*>(QStringLiteral("itemSideChatBody"));
+		const auto width  = chat->width();
+		const auto drawer = window.conversations_drawer()->width();
+		const auto sizes  = window.central_splitter()->sizes();
+		auto*      handle = chat->findChild<QWidget*>(QStringLiteral("itemSideChatResizeHandle"));
+		auto*      body   = chat->findChild<QWidget*>(QStringLiteral("itemSideChatBody"));
 		render(window, aName + QStringLiteral("-item-restored"));
 
 		tool->click();

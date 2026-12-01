@@ -446,7 +446,7 @@ namespace bpr::qt {
 		bool                                                                      CarriedOver    = false;
 		bool                                                                      CannotContinue = false;
 		void                                                                      present_session_notice();
-		chat_header_view*                                                         Header = nullptr;
+		chat_header_view*                                                         Header    = nullptr;
 		core::chat_expansion_offer                                                Expansion = core::chat_expansion_offer::none;
 		/// The open session's name and the revision it reads, as History
 		/// was last told; empty for none.

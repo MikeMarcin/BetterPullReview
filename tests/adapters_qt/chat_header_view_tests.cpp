@@ -199,12 +199,12 @@ auto main(int aArgumentCount, char** aArguments) -> int
 	// the chat the row heads; the body held to a readable measure only while
 	// expanded.
 	{
-		auto  chat     = QWidget{ };
-		auto* outer    = new QVBoxLayout{ &chat };
-		auto  expanded = qt::chat_header_view::names{ names() };
-		expanded.Expand = QStringLiteral("chatExpand");
-		auto* const top = new qt::chat_header_view{ expanded, &chat };
-		auto* const body = new QWidget{ &chat };
+		auto  chat        = QWidget{ };
+		auto* outer       = new QVBoxLayout{ &chat };
+		auto  expanded    = qt::chat_header_view::names{ names() };
+		expanded.Expand   = QStringLiteral("chatExpand");
+		auto* const top   = new qt::chat_header_view{ expanded, &chat };
+		auto* const body  = new QWidget{ &chat };
 		auto* const under = new QVBoxLayout{ body };
 		under->setContentsMargins(0, 0, 0, 0);
 		under->addWidget(new QLabel{ QStringLiteral("The transcript"), body });

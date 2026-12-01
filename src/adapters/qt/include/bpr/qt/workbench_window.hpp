@@ -3791,17 +3791,17 @@ namespace bpr::qt {
 		QList<int>           ChatExpansionTourSizes;
 		/// The centre's own minimum width while the item's chat covers the
 		/// document column, which the centre kept as its floor.
-		int ChatExpansionCentreMinimum = 0;
-		QAction*             ExpandChatAction      = nullptr;
-		QWidget*             DocumentColumn        = nullptr;
-		bool                 SettlingChatExpansion = false;
-		void                 wire_chat_expansion();
-		void                 chat_expansion_gesture(core::chat_column aColumn, core::chat_expansion_gesture aGesture);
-		void                 settle_chat_expansion();
-		void                 present_chat_expansion(const core::chat_expansion& aWas);
-		void                 update_expand_chat_action();
-		[[nodiscard]] auto   drawer_chat_expanded() const -> bool;
-		[[nodiscard]] auto   keyboard_chat() const -> std::optional<core::chat_column>;
+		int                ChatExpansionCentreMinimum = 0;
+		QAction*           ExpandChatAction           = nullptr;
+		QWidget*           DocumentColumn             = nullptr;
+		bool               SettlingChatExpansion      = false;
+		void               wire_chat_expansion();
+		void               chat_expansion_gesture(core::chat_column aColumn, core::chat_expansion_gesture aGesture);
+		void               settle_chat_expansion();
+		void               present_chat_expansion(const core::chat_expansion& aWas);
+		void               update_expand_chat_action();
+		[[nodiscard]] auto drawer_chat_expanded() const -> bool;
+		[[nodiscard]] auto keyboard_chat() const -> std::optional<core::chat_column>;
 		/// [[BPR-1925]]. Opens or closes the chat column (in the Tour tab, or
 		/// beside the tour on its page) and widens or narrows the drawer.
 		void show_tour_chat(bool aShown);

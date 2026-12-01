@@ -906,7 +906,7 @@ namespace bpr::qt {
 		/// The revision the open session reads, seven characters; empty
 		/// while it is not known.
 		[[nodiscard]] auto                           read_revision() const -> QString;
-		chat_header_view*                            Header = nullptr;
+		chat_header_view*                            Header    = nullptr;
 		core::chat_expansion_offer                   Expansion = core::chat_expansion_offer::none;
 		application::native_agent_history_projection NativeHistoryView;
 		QLabel*                                      SessionNotice     = nullptr;

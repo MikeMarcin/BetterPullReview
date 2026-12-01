@@ -81,7 +81,7 @@ namespace bpr::qt {
 		/// \brief The widest an expanded chat's body is drawn, from its font:
 		/// about a hundred average characters, never under 560 pixels.
 		[[nodiscard]] static auto readable_measure(const QWidget& aBody) -> int;
-		void set_tips(const tips& aTips);
+		void                      set_tips(const tips& aTips);
 		/// \brief Draws `aHeader`. An equal header changes nothing.
 		void               present(const core::chat_header& aHeader);
 		[[nodiscard]] auto header() const noexcept -> const core::chat_header& { return Header; }
@@ -119,23 +119,23 @@ namespace bpr::qt {
 		void measure_body();
 		void send_expansion(core::chat_expansion_gesture aGesture) const;
 
-		core::chat_header  Header;
-		dispatch           Dispatch;
-		tips               Tips;
-		QString            ShowWords;
-		bool               Presented = false;
-		QHBoxLayout*       Row       = nullptr;
-		QLabel*            Subject   = nullptr;
-		QLabel*            Place     = nullptr;
-		quiet_push_button* Show      = nullptr;
-		quiet_tool_button* History   = nullptr;
-		quiet_tool_button* Copy      = nullptr;
-		quiet_tool_button* Close     = nullptr;
-		quiet_tool_button* Expand    = nullptr;
-		QShortcut*         ExpandKey  = nullptr;
-		QShortcut*         RestoreKey = nullptr;
-		QWidget*           Body       = nullptr;
-		QMargins           BodyMargins;
+		core::chat_header                                 Header;
+		dispatch                                          Dispatch;
+		tips                                              Tips;
+		QString                                           ShowWords;
+		bool                                              Presented  = false;
+		QHBoxLayout*                                      Row        = nullptr;
+		QLabel*                                           Subject    = nullptr;
+		QLabel*                                           Place      = nullptr;
+		quiet_push_button*                                Show       = nullptr;
+		quiet_tool_button*                                History    = nullptr;
+		quiet_tool_button*                                Copy       = nullptr;
+		quiet_tool_button*                                Close      = nullptr;
+		quiet_tool_button*                                Expand     = nullptr;
+		QShortcut*                                        ExpandKey  = nullptr;
+		QShortcut*                                        RestoreKey = nullptr;
+		QWidget*                                          Body       = nullptr;
+		QMargins                                          BodyMargins;
 		std::function<void(core::chat_expansion_gesture)> ExpansionDispatch;
 	};
 }

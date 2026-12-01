@@ -208,26 +208,26 @@ namespace bpr::qt {
 					// to the width it had, then both columns are put back.
 					auto attempt = std::make_shared<std::function<void(int)>>();
 					*attempt     = [this, weak = std::weak_ptr{ attempt }](const int aLeft) {
-                        if (TourChatSplit == nullptr || ChatExpansion.expanded(core::chat_column::tour)) {
-                            return;
-                        }
-                        const auto sizes = TourChatSplit->sizes();
-                        const auto same  = ChatExpansionTourSizes.size() == 2 && sizes.size() == 2 && sizes.at(0) + sizes.at(1) == ChatExpansionTourSizes.at(0) + ChatExpansionTourSizes.at(1);
-                        if (!same && aLeft > 0) {
-                            if (auto strong = weak.lock(); strong) {
-                                QTimer::singleShot(0, this, [strong, aLeft] { (*strong)(aLeft - 1); });
-                            }
-                            return;
-                        }
-                        TourChatSplit->widget(0)->setMaximumWidth(QWIDGETSIZE_MAX);
-                        TourChatSplit->setStretchFactor(0, 9);
-                        TourChatSplit->setStretchFactor(1, 11);
-                        // The stretch factors are the split's own again; a
-                        // change of them shares the split out anew, so the
-                        // sizes are put back after it.
-                        if (same) {
-                            TourChatSplit->setSizes(ChatExpansionTourSizes);
-                        }
+						if (TourChatSplit == nullptr || ChatExpansion.expanded(core::chat_column::tour)) {
+							return;
+						}
+						const auto sizes = TourChatSplit->sizes();
+						const auto same  = ChatExpansionTourSizes.size() == 2 && sizes.size() == 2 && sizes.at(0) + sizes.at(1) == ChatExpansionTourSizes.at(0) + ChatExpansionTourSizes.at(1);
+						if (!same && aLeft > 0) {
+							if (auto strong = weak.lock(); strong) {
+								QTimer::singleShot(0, this, [strong, aLeft] { (*strong)(aLeft - 1); });
+							}
+							return;
+						}
+						TourChatSplit->widget(0)->setMaximumWidth(QWIDGETSIZE_MAX);
+						TourChatSplit->setStretchFactor(0, 9);
+						TourChatSplit->setStretchFactor(1, 11);
+						// The stretch factors are the split's own again; a
+						// change of them shares the split out anew, so the
+						// sizes are put back after it.
+						if (same) {
+							TourChatSplit->setSizes(ChatExpansionTourSizes);
+						}
 					};
 					QTimer::singleShot(0, this, [attempt] { (*attempt)(8); });
 				}
