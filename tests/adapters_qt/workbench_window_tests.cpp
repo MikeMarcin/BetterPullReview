@@ -10952,6 +10952,11 @@ namespace {
 					   && editor->stop_being_written() == std::optional{ editor->selected_stop()->Id },
 				   "taken, the stop is retargeted once and the tour's tab is in front at the stop being written");
 			delete code;
+			// Returning to the tab entered Author; this course goes on in
+			// Review, where Compose review is.
+			expect(window.current_modality() == qt::review_modality::author, "returning to the tour's tab puts the window in Author");
+			window.choose_modality(qt::review_modality::review);
+			process_events();
 		}
 		// RFC-BPR-0133. A card of the tour's tab does not collapse; Cancel
 		// reads the stop again and withholds the retarget.
