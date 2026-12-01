@@ -525,89 +525,197 @@ namespace bpr::core {
 		return result;
 	}
 
-	auto scan_markdown_fenced_code(const std::string_view aBody) -> std::vector<markdown_fenced_code>
-	{
-		auto       blocks     = std::vector<markdown_fenced_code>{ };
-		auto       containers = std::vector<container>{ };
-		auto       fence      = std::optional<fence_state>{ };
-		const auto close      = [&](const bool aClosed) {
-			blocks.back().Closed = aClosed;
-			fence.reset();
+	namespace {
+		/// \brief What a line is to the fence scan.
+		enum class fence_line : std::uint8_t {
+			outside,
+			opening,
+			content,
+			closing,
 		};
-		for (auto start = std::size_t{ 0U }; start <= aBody.size();) {
-			auto       end  = aBody.find('\n', start);
-			const auto last = end == std::string_view::npos;
-			if (last) {
-				end = aBody.size();
-			}
-			auto line = line_cursor{ .Text = aBody.substr(start, end - start) };
-			start     = end + 1U;
-			if (line.Text.ends_with('\r')) {
-				line.Text.remove_suffix(1U);
-			}
-			const auto empty = blank(line.Text);
-			// The containers this line continues.
-			auto matched = std::size_t{ 0U };
-			for (const auto& open : containers) {
-				if (open.Quote) {
-					if (!quote_marker(line)) {
-						break;
-					}
-				} else if (blank(line.rest()) || line.indentation() >= open.Indent) {
-					// An item continues on a blank line or one indented to its content.
-					line.consume_columns(open.Indent);
-				} else {
-					break;
+
+		/// \brief One line as the fence scan reads it.
+		struct fence_scan_line
+		{
+			/// The whole line without its LF; a CR before it is kept.
+			std::string_view Raw;
+			/// The line without its CR, from past the containers it continues
+			/// (and, for an opening, past the ones it opens).
+			line_cursor Line;
+			fence_line  Role = fence_line::outside;
+			/// For an opening or content: the fence it belongs to.
+			fence_state Fence;
+			/// For an opening: its info string.
+			std::string_view Info;
+			/// Whether this is the body's last line, empty after a final LF.
+			bool Last = false;
+		};
+
+		/// \brief The bounded line scan `scan_markdown_fenced_code` makes: it
+		/// follows block quote markers, list item indentation and fences, and
+		/// hands each line to `aVisit` as what it is. At most `aMostFences`
+		/// fences open; containers nested past the depth bound hold none.
+		template <typename Visit>
+		void walk_fence_lines(const std::string_view aBody, const std::size_t aMostFences, Visit&& aVisit)
+		{
+			auto containers = std::vector<container>{ };
+			auto fence      = std::optional<fence_state>{ };
+			auto opened     = std::size_t{ 0U };
+			for (auto start = std::size_t{ 0U }; start <= aBody.size();) {
+				auto       end  = aBody.find('\n', start);
+				const auto last = end == std::string_view::npos;
+				if (last) {
+					end = aBody.size();
 				}
-				++matched;
-			}
-			if (fence) {
-				if (matched < fence->Depth) {
-					// The container holding the fence ended, and the fence with it.
-					close(false);
-				} else if (fence_closes(line, *fence)) {
-					close(true);
-					containers.resize(matched);
-					if (last) {
-						break;
-					}
-					continue;
-				} else {
-					blocks.back().Lines.push_back(content_line(line.rest(), fence->Indent));
-					if (last) {
-						break;
-					}
-					continue;
+				const auto raw  = aBody.substr(start, end - start);
+				auto       line = line_cursor{ .Text = raw };
+				start           = end + 1U;
+				if (line.Text.ends_with('\r')) {
+					line.Text.remove_suffix(1U);
 				}
-			}
-			containers.resize(matched);
-			if (!empty) {
-				while (containers.size() < markdown_code_container_depth) {
-					if (quote_marker(line)) {
-						containers.push_back({ .Quote = true });
-					} else if (const auto indent = list_marker(line)) {
-						containers.push_back({ .Quote = false, .Indent = *indent });
+				const auto empty = blank(line.Text);
+				// The containers this line continues.
+				auto matched = std::size_t{ 0U };
+				for (const auto& open : containers) {
+					if (open.Quote) {
+						if (!quote_marker(line)) {
+							break;
+						}
+					} else if (blank(line.rest()) || line.indentation() >= open.Indent) {
+						// An item continues on a blank line or one indented to its content.
+						line.consume_columns(open.Indent);
 					} else {
 						break;
 					}
+					++matched;
 				}
-				if (const auto opening = fence_opening(line); opening && blocks.size() < markdown_code_blocks_per_body) {
-					fence         = opening->first;
-					fence->Depth  = containers.size();
-					auto block    = markdown_fenced_code{ };
-					block.Ordinal = static_cast<std::uint32_t>(blocks.size());
-					block.Info    = std::string{ opening->second };
-					blocks.push_back(std::move(block));
+				if (fence) {
+					if (matched < fence->Depth) {
+						// The container holding the fence ended, and the fence with it.
+						fence.reset();
+					} else {
+						const auto closes = fence_closes(line, *fence);
+						aVisit(fence_scan_line{ .Raw = raw, .Line = line, .Role = closes ? fence_line::closing : fence_line::content, .Fence = *fence, .Last = last });
+						if (closes) {
+							fence.reset();
+							containers.resize(matched);
+						}
+						if (last) {
+							break;
+						}
+						continue;
+					}
+				}
+				containers.resize(matched);
+				auto visited = fence_scan_line{ .Raw = raw, .Line = line, .Last = last };
+				if (!empty) {
+					while (containers.size() < markdown_code_container_depth) {
+						if (quote_marker(line)) {
+							containers.push_back({ .Quote = true });
+						} else if (const auto indent = list_marker(line)) {
+							containers.push_back({ .Quote = false, .Indent = *indent });
+						} else {
+							break;
+						}
+					}
+					if (const auto opening = fence_opening(line); opening && opened < aMostFences) {
+						++opened;
+						fence         = opening->first;
+						fence->Depth  = containers.size();
+						visited.Line  = line;
+						visited.Role  = fence_line::opening;
+						visited.Fence = *fence;
+						visited.Info  = opening->second;
+					}
+				}
+				aVisit(visited);
+				if (last) {
+					break;
 				}
 			}
-			if (last) {
+		}
+	} // namespace
+
+	auto scan_markdown_fenced_code(const std::string_view aBody) -> std::vector<markdown_fenced_code>
+	{
+		auto blocks = std::vector<markdown_fenced_code>{ };
+		walk_fence_lines(aBody, markdown_code_blocks_per_body, [&blocks](const fence_scan_line& aLine) {
+			switch (aLine.Role) {
+			case fence_line::opening: {
+				auto block    = markdown_fenced_code{ };
+				block.Ordinal = static_cast<std::uint32_t>(blocks.size());
+				block.Info    = std::string{ aLine.Info };
+				blocks.push_back(std::move(block));
 				break;
 			}
-		}
-		if (fence) {
-			close(false);
-		}
+			case fence_line::content: blocks.back().Lines.push_back(content_line(aLine.Line.rest(), aLine.Fence.Indent)); break;
+			case fence_line::closing: blocks.back().Closed = true; break;
+			case fence_line::outside: break;
+			}
+		});
 		return blocks;
+	}
+
+	auto markdown_render_refusal_of(const std::string_view aBody, const markdown_render_budget& aBudget) -> markdown_render_refusal
+	{
+		if (aBody.size() > aBudget.SourceBytes) {
+			return markdown_render_refusal::source_bytes;
+		}
+		auto refusal   = markdown_render_refusal::none;
+		auto lines     = std::size_t{ 0U };
+		auto markers   = std::size_t{ 0U };
+		auto pipeLines = std::size_t{ 0U };
+		auto maxPipes  = std::size_t{ 0U };
+		auto brackets  = std::size_t{ 0U };
+		// Once a budget is exceeded the remaining lines are passed over, so
+		// the walk stays linear in the body.
+		walk_fence_lines(aBody, markdown_code_blocks_per_body, [&](const fence_scan_line& aLine) {
+			if (refusal != markdown_render_refusal::none || (aLine.Last && aLine.Raw.empty() && !aBody.empty())) {
+				return;
+			}
+			if (++lines > aBudget.Lines || aLine.Raw.size() > aBudget.LineBytes) {
+				refusal = markdown_render_refusal::lines;
+				return;
+			}
+			// A fenced block's content is literal: only the containers it is
+			// in are nesting, and none of its characters is inline syntax.
+			const auto literal = aLine.Role == fence_line::content;
+			if (!literal && (aLine.Role != fence_line::outside || blank(aLine.Raw))) {
+				// A blank line or a fence ends a paragraph, and with it every
+				// bracket that could still pair.
+				brackets = 0U;
+			}
+			auto pipes   = std::size_t{ 0U };
+			auto prefix  = std::size_t{ 0U };
+			auto quotes  = std::size_t{ 0U };
+			auto leading = true;
+			for (const auto character : literal ? aLine.Raw.substr(0U, aLine.Line.At) : aLine.Raw) {
+				if (leading && (space_or_tab(character) || character == '>')) {
+					prefix += character == '\t' ? tab_width : 1U;
+					quotes += character == '>' ? 1U : 0U;
+				} else {
+					leading = false;
+				}
+				if (!literal) {
+					brackets += character == '[' ? 1U : 0U;
+					if (character == ']' && brackets != 0U) {
+						--brackets;
+					}
+					pipes += character == '|' ? 1U : 0U;
+					markers += std::string_view{ "*_~`[]<>|" }.find(character) != std::string_view::npos ? 1U : 0U;
+				}
+				if (prefix > aBudget.PrefixColumns || quotes > aBudget.Quotes || brackets > aBudget.OpenBrackets || markers > aBudget.FormattingMarkers) {
+					refusal = markdown_render_refusal::nesting_or_formatting;
+					return;
+				}
+			}
+			pipeLines += pipes != 0U ? 1U : 0U;
+			maxPipes = std::max(maxPipes, pipes);
+			if (maxPipes > aBudget.PipesPerLine || pipeLines * (maxPipes + 1U) > aBudget.TableCells) {
+				refusal = markdown_render_refusal::table;
+			}
+		});
+		return refusal;
 	}
 
 	auto markdown_code_language_of(const std::string_view aInfo) -> markdown_code_language

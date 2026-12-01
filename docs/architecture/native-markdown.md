@@ -395,8 +395,18 @@ and may refuse a document that a full Markdown parser could accept:
 
 The budgets are measured on the original body, before the GitHub-parity
 preparation, which adds at most one mark to each line, a few characters to
-each alert and moves footnote definitions without copying them. The bracket
-count spans source lines. Table budgeting bounds rectangular
+each alert and moves footnote definitions without copying them. The core
+decides them (`core::markdown_render_refusal_of`, [[BPR-2464]]) and counts the
+syntax the parser interprets: a fenced block's content is literal, so only its
+container prefix (block quote markers and item indentation, followed as
+`scan_markdown_fenced_code` follows them) counts toward the prefix budgets, and
+its brackets, formatting characters and pipes count toward none. A line its
+fence's container does not hold is outside the fence and counted in full;
+indented code is counted in full. Its lines still count toward the line
+budgets. The bracket count spans one paragraph's source lines and restarts at a
+blank line and at a fence, where no bracket can still pair. Before [[BPR-2464]]
+a review report's code indentation and its unpaired `[` across findings
+refused ordinary reports. Table budgeting bounds rectangular
 expansion before Qt allocates native cells. Eager preparation was selected after
 measuring admitted long prose and rejected nesting. It runs synchronously on the
 GUI lane under these budgets: no worker, timer, late completion or cross-window

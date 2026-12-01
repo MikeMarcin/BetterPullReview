@@ -11,6 +11,7 @@
 #include "bpr/application/github_projection.hpp"
 #include "bpr/core/feedback_convention.hpp"
 #include "bpr/core/feedback_conversation.hpp"
+#include "bpr/core/markdown_code.hpp"
 #include "bpr/qt/anchored_tooltip.hpp"
 #include "bpr/qt/appearance_profile.hpp"
 #include "bpr/qt/keyboard_focus_ring.hpp"
@@ -60,46 +61,21 @@
 namespace bpr::qt {
 	namespace {
 		// Conservative source budgets bound parser and document work before Qt
-		// allocates a table or recursively interprets nested markup. They count
-		// literal syntax too; exceeding a budget always retains the source.
+		// allocates a table or recursively interprets nested markup; the core
+		// decides them ([[BPR-2464]]: a fenced block's content is literal).
+		// Exceeding a budget always retains the source.
 		auto rendering_limit(const std::string_view aBody) -> QString
 		{
-			if (aBody.size() > 65'536U) {
+			switch (core::markdown_render_refusal_of(aBody)) {
+			case core::markdown_render_refusal::none: return { };
+			case core::markdown_render_refusal::source_bytes:
 				return QStringLiteral("Rendered preview is limited to 65,536 UTF-8 bytes. The complete source is available.");
-			}
-			std::size_t lines = 0, markers = 0, pipeLines = 0, maxPipes = 0;
-			std::size_t offset = 0, brackets = 0;
-			while (offset < aBody.size()) {
-				const auto end  = aBody.find('\n', offset);
-				const auto line = aBody.substr(offset, end == std::string_view::npos ? aBody.size() - offset : end - offset);
-				offset += line.size() + 1U;
-				if (++lines > 2'048U || line.size() > 4'096U) {
-					return QStringLiteral("Rendered preview exceeds the 2,048-line or 4,096-byte line limit. The complete source is available.");
-				}
-				std::size_t pipes = 0, prefix = 0, quotes = 0;
-				bool        leading = true;
-				for (const auto ch : line) {
-					if (leading && (ch == ' ' || ch == '\t' || ch == '>')) {
-						prefix += ch == '\t' ? 4U : 1U;
-						quotes += ch == '>' ? 1U : 0U;
-					} else {
-						leading = false;
-					}
-					brackets += ch == '[' ? 1U : 0U;
-					if (ch == ']' && brackets != 0U) {
-						--brackets;
-					}
-					pipes += ch == '|' ? 1U : 0U;
-					markers += std::string_view{ "*_~`[]<>|" }.find(ch) != std::string_view::npos ? 1U : 0U;
-					if (prefix > 64U || quotes > 8U || brackets > 16U || markers > 8'192U) {
-						return QStringLiteral("Rendered preview exceeds the nesting or formatting-work limit. The complete source is available.");
-					}
-				}
-				pipeLines += pipes != 0U ? 1U : 0U;
-				maxPipes = std::max(maxPipes, pipes);
-				if (maxPipes > 32U || pipeLines * (maxPipes + 1U) > 1'024U) {
-					return QStringLiteral("Rendered preview exceeds the table-work limit. The complete source is available.");
-				}
+			case core::markdown_render_refusal::lines:
+				return QStringLiteral("Rendered preview exceeds the 2,048-line or 4,096-byte line limit. The complete source is available.");
+			case core::markdown_render_refusal::nesting_or_formatting:
+				return QStringLiteral("Rendered preview exceeds the nesting or formatting-work limit. The complete source is available.");
+			case core::markdown_render_refusal::table:
+				return QStringLiteral("Rendered preview exceeds the table-work limit. The complete source is available.");
 			}
 			return { };
 		}
