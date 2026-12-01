@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2442"
 title: "Admit the exact macOS update replacement while LaunchServices returns"
-status: "Ready"
+status: "In Progress"
 rfcs: []
 depends_on: ["BPR-2435"]
 priority: "P1"
