@@ -37,6 +37,7 @@
 #include "bpr/core/review_comment_range.hpp"
 #include "bpr/core/review_round_trip.hpp"
 #include "bpr/core/suggest_change.hpp"
+#include "bpr/core/unattachable_comment.hpp"
 #include "bpr/core/view_filter_memory.hpp"
 #include "bpr/core/workbench_interaction.hpp"
 #include "bpr/qt/account_setup_view.hpp"
@@ -73,6 +74,7 @@
 #include "bpr/qt/server_card.hpp"
 #include "bpr/qt/settings_window.hpp"
 #include "bpr/qt/source_search_panel.hpp"
+#include "bpr/qt/unattachable_notice_view.hpp"
 #include "bpr/qt/view_picker.hpp"
 #include "bpr/qt/workbench_drawer.hpp"
 #include "bpr/qt/workbench_landing.hpp"
@@ -486,6 +488,9 @@ namespace bpr::qt {
 		/// what this profile learned about GitHub taking a comment there, which
 		/// the notice says. Absent on a filtered diff.
 		std::optional<core::off_hunk_creation_capability> Learned;
+		/// Why GitHub takes no comment on the line and what the reviewer is
+		/// offered, as the host's core decided it; none when it takes one.
+		std::optional<core::unattachable_comment_decision> Unattachable;
 
 		auto operator==(const filtered_comment_presentation&) const -> bool = default;
 	};
@@ -653,9 +658,26 @@ namespace bpr::qt {
 			std::optional<std::uint32_t>  StartLine;
 			/// The commit its permalink names, abbreviated.
 			QString Commit;
+			/// The core's decision: why, and the actions Finish your review
+			/// and the comment offer.
+			std::optional<core::unattachable_comment_decision> Decision;
 
 			auto operator==(const unplaceable_review_comment&) const -> bool = default;
 		};
+		/// \brief A corrective action on a draft GitHub cannot attach to its
+		/// line, for the host to perform on the draft shown: Move to the
+		/// nearest changed line, or Ask the agent to place it. Post on the
+		/// file is the drawer's own Publish, explicitly chosen.
+		void set_unattachable_dispatch(std::function<void(core::review_draft_id, core::unattachable_action, const core::unattachable_comment_decision&)> aDispatch);
+		/// \brief What the agent's placement of `aDraft` came to: running, or
+		/// why nothing moved (`aOutcome`); empty forgets it.
+		void present_placement_outcome(core::review_draft_id aDraft, bool aRunning, const QString& aOutcome);
+		/// \brief The warning block the draft `aDraft` shows now, worded; empty
+		/// when it is attachable or not known.
+		[[nodiscard]] auto unattachable_notice(core::review_draft_id aDraft) const -> unattachable_notice_presentation;
+		/// \brief Performs one corrective action on the draft shown, as its
+		/// button does.
+		void act_on_unattachable(core::unattachable_action aAction);
 		/// \brief [[BPR-1735]]. The review's held comments, by draft: each is
 		/// marked on Finish your review and on the comment, with Publish as
 		/// file comment (owner, 2026-10-22), and the review waits for them.
@@ -3763,12 +3785,22 @@ namespace bpr::qt {
 		std::optional<filtered_comment_presentation>                WholeDiffPlacement;
 		std::map<core::review_draft_id, unplaceable_review_comment> UnplaceableComments;
 		std::optional<core::review_draft_id>                        PendingFilePublish;
-		[[nodiscard]] auto                                          unplaceable_hold(const unplaceable_review_comment& aComment) const -> std::pair<QString, QString>;
-		void                                                        publish_pending_file_comment();
-		QString                                                     CommentDraftUnavailable;
-		std::optional<core::source_line_ref>                        WritingAnchor;
-		QAction*                                                    AddCommentAction   = nullptr;
-		QAction*                                                    LocalCommentAction = nullptr;
+		/// The draft whose Post on the file the reviewer chose: its Publish
+		/// is offered although GitHub takes no line comment there.
+		std::optional<core::review_draft_id> FilePostConsent;
+		/// An action chosen on Finish your review, for when its comment shows.
+		std::optional<std::pair<core::review_draft_id, core::unattachable_action>>                                        PendingUnattachable;
+		std::function<void(core::review_draft_id, core::unattachable_action, const core::unattachable_comment_decision&)> UnattachableDispatch;
+		std::map<core::review_draft_id, std::pair<bool, QString>>                                                         PlacementOutcomes;
+		[[nodiscard]] auto                                                                                                shown_unattachable() const -> std::optional<core::unattachable_comment_decision>;
+		[[nodiscard]] auto                                                                                                agent_name_now() const -> QString;
+		void                                                                                                              resume_pending_unattachable();
+		[[nodiscard]] auto                                                                                                unplaceable_hold(const unplaceable_review_comment& aComment) const -> std::pair<QString, QString>;
+		void                                                                                                              publish_pending_file_comment();
+		QString                                                                                                           CommentDraftUnavailable;
+		std::optional<core::source_line_ref>                                                                              WritingAnchor;
+		QAction*                                                                                                          AddCommentAction   = nullptr;
+		QAction*                                                                                                          LocalCommentAction = nullptr;
 		/// RFC-BPR-0127. The drawer's composer opens, or was switched, on Local.
 		bool              ComposeLocal        = false;
 		QAction*          SuggestChangeAction = nullptr;

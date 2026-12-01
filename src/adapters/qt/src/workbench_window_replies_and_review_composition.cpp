@@ -1283,7 +1283,9 @@ namespace bpr::qt {
 		// same way, its action Publish as file comment.
 		for (const auto& [id, comment] : UnplaceableComments) {
 			const auto [reason, action] = unplaceable_hold(comment);
-			held.insert_or_assign(id, review_submission_editor::held_comment{ .Reason = reason, .Convert = action, .Ink = ink, .Kind = review_submission_editor::held_kind::unplaceable_line });
+			// The owner, 2026-12-01: the same warning and actions as the
+			// comment's own, where the core decided them.
+			held.insert_or_assign(id, review_submission_editor::held_comment{ .Reason = reason, .Convert = action, .Ink = ink, .Kind = review_submission_editor::held_kind::unplaceable_line, .Unattachable = unattachable_notice(id) });
 		}
 		ReviewSubmissionEditor->set_held_comments(std::move(held));
 	}

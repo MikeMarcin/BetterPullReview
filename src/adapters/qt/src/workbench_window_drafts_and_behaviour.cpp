@@ -257,7 +257,10 @@ namespace bpr::qt {
 		}
 		// [[BPR-1735]]. A comment GitHub cannot place in the review is held on
 		// the comment itself too, its action Publish as file comment.
-		if (hold.first.isEmpty()) {
+		// The owner, 2026-12-01: where the core decided why and what to do,
+		// the comment shows that warning and its actions instead.
+		const auto unattachable = unattachable_notice(draft->Id);
+		if (hold.first.isEmpty() && !unattachable.says()) {
 			if (const auto found = UnplaceableComments.find(draft->Id); found != UnplaceableComments.end()) {
 				hold = unplaceable_hold(found->second);
 			}
@@ -280,6 +283,14 @@ namespace bpr::qt {
 			notice = hold.first;
 			folds  = false;
 		}
+		// The warning says it whole; the draft's own notice line says only
+		// what Publish came to.
+		if (unattachable.says() && notice != ReviewEditor->publication_status()) {
+			notice.clear();
+			folds = false;
+		} else if (unattachable.says() && ReviewEditor->publication_status().startsWith(QStringLiteral("GitHub can't attach"))) {
+			notice.clear();
+		}
 		cards->present_draft(draft_composer_presentation{
 			.Body        = linked ? PaneSuggestion->Prose : body,
 			.Publishable = ReviewEditor->publish_action()->isEnabled() && hold.first.isEmpty(),
@@ -299,8 +310,10 @@ namespace bpr::qt {
 			// RFC-BPR-0127. Local is not offered on a draft the core would
 			// refuse to keep local; the segment says why.
 			.LocalRefusal = local_refusal_words(*draft),
+			.Unattachable = unattachable,
 		});
 		publish_pending_file_comment();
+		resume_pending_unattachable();
 	}
 
 	auto workbench_window::local_refusal_words(const core::review_comment_draft& aDraft) -> QString

@@ -416,6 +416,20 @@ namespace {
 
 	auto answer_for(const std::string& aRequest) -> std::string
 	{
+		// Ask the agent to place a comment GitHub cannot attach to its line:
+		// the first line GitHub takes, or none when the comment says so.
+		if (holds(aRequest, "Place my review comment on a line GitHub can attach it to")) {
+			if (holds(aRequest, "FIXTURE_PLACE_NONE")) {
+				return "None of those lines is about what this comment says.\n\nLINE: none";
+			}
+			constexpr auto marker = std::string_view{ "lines of the file: " };
+			const auto     found  = aRequest.find(marker);
+			auto           digits = std::string{ };
+			for (auto at = found == std::string::npos ? aRequest.size() : found + marker.size(); at < aRequest.size() && aRequest[at] >= '0' && aRequest[at] <= '9'; ++at) {
+				digits += aRequest[at];
+			}
+			return digits.empty() ? std::string{ "I could not read the lines.\n\nLINE: none" } : "The comment belongs with the change just above it.\n\nLINE: " + digits;
+		}
 		// [[BPR-2286]]. A follow-up round: a proposal is only its text; a
 		// question's answer says how many earlier rounds its message carried,
 		// so a course sees the conversation travel with each round.

@@ -341,6 +341,8 @@ namespace bpr::qt {
 		/// same core verdict that holds the suggested prompts back: the
 		/// setup's own state, not a second one.
 		[[nodiscard]] auto setup_readiness() const -> agent_setup_readiness;
+		/// \brief The agent's name as the composer says it ("Claude").
+		[[nodiscard]] auto agent_display_name() const -> QString { return agent_name(); }
 		/// \brief [[BPR-1881]]. Told when `setup_readiness()` changes.
 		void set_readiness_observer(std::function<void()> aObserver);
 		/// \brief [[BPR-1881]]. Shows the setup at its first unfinished
@@ -733,6 +735,13 @@ namespace bpr::qt {
 		/// \returns Why it was not sent, or empty.
 		auto ask_suggest_change(const QString& aPath, std::uint32_t aFirst, std::uint32_t aLast) -> QString;
 		void set_suggest_change_observer(std::function<void(const suggest_change_turn&)> aObserver) { SuggestObserver = std::move(aObserver); }
+		/// \brief Asks where a draft comment GitHub cannot attach to its line
+		/// belongs, as a turn of its own sent alone (`aQuestion`, the core's);
+		/// what the reviewer had typed stays. Its end is told to the place
+		/// observer, as Suggest the change's is.
+		/// \returns Why it was not sent, or empty.
+		auto ask_place_comment(const QString& aQuestion) -> QString;
+		void set_place_comment_observer(std::function<void(const suggest_change_turn&)> aObserver) { PlaceObserver = std::move(aObserver); }
 		/// \brief RFC-BPR-0118. The file a turn suggested a change in; empty for any other.
 		[[nodiscard]] auto turn_suggest_change(std::size_t aTurn) const -> QString;
 		/// \brief RFC-BPR-0117. The file a turn explained; empty for any other.
@@ -1155,7 +1164,9 @@ namespace bpr::qt {
 			QString Explain;
 			/// RFC-BPR-0118. The file Suggest the change asked about; empty
 			/// for every other turn.
-			QString          SuggestChange;
+			QString SuggestChange;
+			/// The turn asked where a comment GitHub cannot attach goes.
+			bool             PlaceComment = false;
 			QPointer<QLabel> Claim;
 			/// [[BPR-2236]]. A report's verdict and its tone.
 			QPointer<QLabel>  Verdict;
@@ -1447,6 +1458,9 @@ namespace bpr::qt {
 		/// one the next turn takes, and who hears of it.
 		QString                                             SendingSuggest;
 		QString                                             PendingSuggest;
+		bool                                                SendingPlace = false;
+		bool                                                PendingPlace = false;
+		std::function<void(const suggest_change_turn&)>     PlaceObserver;
 		std::function<void(const suggest_change_turn&)>     SuggestObserver;
 		void                                                publish_explain(std::size_t aTurn, std::optional<agent_run_status> aRunning, const QString& aEnding, bool aAnswered, qint64 aSeconds);
 		core::latest_upload_offer                           LatestUpload;
