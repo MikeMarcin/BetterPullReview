@@ -4266,7 +4266,7 @@ function(bpr_verify_app_source_tree app_source_root)
 	# mutation or publication path changes; the mutation-branch digests are
 	# unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "a86ff18fbcf2ee602aa093ca94b00848dc55cd5c7efa547d114b272db390ecc5"
+        "6af6311c5299986fa0a891bdfae94a6eb53661e787718f145a56b9162ab9f170"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

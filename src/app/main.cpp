@@ -5749,9 +5749,10 @@ namespace {
 	/// viewer's own pull request, read from the fixture's host, with no
 	/// worktree on this computer.
 	///
-	/// \details Ready (`ATTENDED_AUTHOR_WORKTREE_SHOWN`) once Author's Workflow
-	/// tab has the worktree row with its offer; a tab that still says the pull
-	/// request is not on GitHub, or offers to create it, fails the look. A
+	/// \details Ready (`ATTENDED_AUTHOR_WORKTREE_SHOWN`, then the launcher's
+	/// `ATTENDED_PULL_REQUEST_OPENED`) once Author's Workflow tab has the
+	/// worktree row with its offer; a tab that still says the pull request is
+	/// not on GitHub, or offers to create it, fails the look. A
 	/// course that names a clone goes on through the window's own gestures:
 	/// Set Up a Worktree…, the clone in the dialog, Set Up Worktree, and the
 	/// window showing the worktree's draft (`ATTENDED_AUTHOR_WORKTREE_SET_UP`).
@@ -5787,11 +5788,12 @@ namespace {
 								   .arg(text(pullRequest.HeadRef))
 								   .arg(worktree.Offer.SetUp ? 1 : 0)
 								   .arg(workflow->headline()->text());
+			QTextStream{ stdout } << shown << '\n';
 			if (AttendedAuthorWorktreeClone.empty()) {
-				aFinish(shown);
+				// The launcher's own ready line for a look that opens a pull request.
+				aFinish(QStringLiteral("ATTENDED_PULL_REQUEST_OPENED:author-worktree"));
 				return true;
 			}
-			QTextStream{ stdout } << shown << '\n';
 			auto* const setUp = workflow->findChild<QPushButton*>(QStringLiteral("authorSetUpWorktree"));
 			if (setUp == nullptr) {
 				aFinish(QStringLiteral("ATTENDED_AUTHOR_WORKTREE_FAILED:set-up-not-offered"));
