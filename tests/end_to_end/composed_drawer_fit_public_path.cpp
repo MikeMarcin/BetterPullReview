@@ -207,6 +207,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
@@ -1337,6 +1338,15 @@ namespace {
 		};
 		wait(proposed, "the draft's two stops are proposed, each with its choices, under Apply all");
 		aRun.judge_tab("tour-tab-proposal");
+		// [[BPR-2459]]. The tab in front with the keyboard nowhere: ⌘= scales
+		// the tab's document, its proposed parts included. Judged at twice
+		// the size, then back.
+		leave_no_keyboard_behind();
+		const auto title = editor->document_title()->font().pointSizeF();
+		aRun.zoom_text(nullptr, 200U);
+		expect(std::abs(editor->document_title()->font().pointSizeF() - title * 2.0) < 0.05, "the tab's title is at twice its size: " + std::to_string(editor->document_title()->font().pointSizeF()) + " of " + std::to_string(title));
+		aRun.judge_tab("tour-tab-proposal-text-200");
+		aRun.zoom_text(nullptr, core::actual_text_zoom_percent);
 		// Its text edited: the proposed explanation's Markdown in a field.
 		tour->edit_button(0U)->click();
 		wait([&] { return shows(tour->proposal_editor(0U)); }, "a proposed stop's text opens as its Markdown source");
@@ -1736,6 +1746,33 @@ auto main(int argc, char** argv) -> int
 		expect(window->tour_tab_shown() && window->files_drawer()->isVisible() && run.drawer()->isVisible(), "both drawers stay beside the tour's tab");
 		leave_no_keyboard_behind();
 		run.judge_tab("tour-tab");
+		// [[BPR-2459]], owner on the look of 2026-12-01: "No author tour
+		// document isn't affected". With the keyboard in the tab, ⌘= scales
+		// its document: titles, explanations and their code, the stop's
+		// fields. Judged at twice the size, then back; the follower in the
+		// drawer is the drawer's and keeps the interface's size.
+		run.zoom_text(editor->outline(), 200U);
+		expect(qt::text_zoom_root_of(*editor->stop_card_reader(0)) == editor, "the tour's tab is a reading surface");
+		// The stop's number grows with the text, and its ring with it.
+		if (const auto* const ring = shown_button(*page, QStringLiteral("tourStopCollapse")); ring != nullptr) {
+			expect(ring->width() == 2 * 22 + 4, "the open stop's ring is twice its size at twice the text: " + std::to_string(ring->width()));
+		}
+		leave_no_keyboard_behind();
+		run.judge_tab("tour-tab-text-200");
+		editor->begin_stop_edit();
+		wait([&] { return editor->stop_view().Mode == core::tour_stop_view_mode::edit && shows(editor->stop_body()); }, "the pencil opens the stop's fields at twice the size");
+		run.Shown = editor->stop_body();
+		run.judge_tab("tour-tab-stop-editing-text-200");
+		for (const auto* const name : { "tourStopCancel", "tourStopSave" }) {
+			const auto* const button = shown_button(*page, QString::fromLatin1(name));
+			expect(button != nullptr && button->width() >= button->sizeHint().width() && button->width() > button->fontMetrics().horizontalAdvance(button->text()),
+				   std::string{ name } + " holds its words at twice the size: " + (button != nullptr ? std::to_string(button->width()) + " for " + std::to_string(button->sizeHint().width()) : std::string{ "not shown" }));
+		}
+		run.Shown = nullptr;
+		editor->cancel_stop_edit();
+		wait([&] { return editor->stop_view().Mode != core::tour_stop_view_mode::edit; }, "the stop is read again");
+		leave_no_keyboard_behind();
+		run.zoom_text(nullptr, core::actual_text_zoom_percent);
 		// The stop written: its title and explanation in fields, with the
 		// card's tools; then Remove stop, which asks first.
 		editor->begin_stop_edit();
@@ -2186,11 +2223,14 @@ auto main(int argc, char** argv) -> int
 													   "tour-chats-empty",
 													   "tour-tab-drafting",
 													   "tour-tab-proposal",
+													   "tour-tab-proposal-text-200",
 													   "tour-tab-proposal-editing",
 													   "tour-tab-reset-asked",
 													   "tour-tab-reset-done",
 													   "tour-tab-proposal-one-added",
 													   "tour-tab",
+													   "tour-tab-text-200",
+													   "tour-tab-stop-editing-text-200",
 													   "tour-tab-stop-editing",
 													   "tour-tab-stop-remove-asked",
 													   "tour-stop-chat-new",

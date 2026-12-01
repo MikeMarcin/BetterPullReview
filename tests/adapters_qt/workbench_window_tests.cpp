@@ -50,6 +50,7 @@
 #include "bpr/qt/review_tour_editor.hpp"
 #include "bpr/qt/side_chat_panel.hpp"
 #include "bpr/qt/suggestion_editor.hpp"
+#include "bpr/qt/text_zoom.hpp"
 #include "bpr/qt/tour_agent_panel.hpp"
 #include "bpr/qt/tour_publication_surfaces.hpp"
 #include "bpr/qt/view_picker.hpp"
@@ -10781,6 +10782,56 @@ namespace {
 		window.adopt_text_zoom(ui);
 		process_events();
 		expect(std::abs(cards->font().pointSizeF() - before) < 0.05, "Actual Size returns the cards to the interface's size");
+
+		// [[BPR-2459]], owner on the look of 2026-12-01: "No author tour
+		// document isn't affected". The tour's tab is a document, as a report
+		// is: the keyboard in it, or the tab in front, steps Text zoom, and
+		// the tab's document follows; the drawer's route does not.
+		auto* const editor = window.tour_editor();
+		auto        tour   = application::tour_presentation{ };
+		tour.Draft         = std::make_shared<const core::review_tour>(tests::review_tour_fixture());
+		editor->present(tour);
+		author_with_tour_tab(window);
+		window.open_tour_tab();
+		editor->show_stops();
+		process_events();
+		expect(window.tour_tab_shown() && editor->mode() == qt::tour_editor_mode::document, "the tour is in its tab");
+		auto* const title       = editor->document_title();
+		const auto  titleBefore = title->font().pointSizeF();
+		const auto  codeBefore  = window.comparison_surface()->right_pane()->font().pointSizeF();
+		const auto  readerFont  = [editor] { return editor->stop_card_reader(0) != nullptr ? editor->stop_card_reader(0)->font().pointSizeF() : 0.0; };
+		const auto  readerAt100 = readerFont();
+		editor->outline()->setFocus(Qt::OtherFocusReason);
+		process_events();
+		expect(editor->outline()->hasFocus() && window.zoom_target() == core::zoom_target::text && window.zoom_in_action()->statusTip() == QStringLiteral("Show the tour and conversations larger: 110%."),
+			   "with the keyboard in the tour's tab the commands scale the text");
+		const auto textBefore = textSteps.size();
+		const auto codeSteps0 = codeSteps.size();
+		window_key(window, Qt::Key_Equal, Qt::ControlModifier);
+		expect(textSteps.size() == textBefore + 1U && textSteps.back() == core::zoom_step::in && codeSteps.size() == codeSteps0, "⌘= in the tour's tab steps Text zoom, not Diff zoom");
+		ui.ZoomPercent = 200U;
+		window.adopt_text_zoom(ui);
+		process_events();
+		expect(std::abs(title->font().pointSizeF() - titleBefore * 2.0) < 0.05, "the tab's title is at twice the size");
+		expect(readerAt100 > 0.0 && std::abs(readerFont() - readerAt100 * 2.0) < 0.05, "a stop's explanation is at twice the size");
+		expect(std::abs(window.comparison_surface()->right_pane()->font().pointSizeF() - codeBefore) < 0.05, "the comparison's code keeps its size");
+		expect(window.text_zoom_indicator() != nullptr && window.text_zoom_indicator()->isVisible() && window.tour_document()->geometry().contains(window.tour_document()->parentWidget()->mapFrom(&window, window.text_zoom_indicator()->geometry().center())),
+			   "the indicator shows over the tour's tab");
+		if (auto* const held = QApplication::focusWidget(); held != nullptr) {
+			held->clearFocus();
+		}
+		process_events();
+		expect(window.zoom_target() == core::zoom_target::text, "the tour's tab in front with the keyboard nowhere scales the text");
+		expect(!window.zoom_in_action()->isEnabled() && window.zoom_in_action()->statusTip() == QStringLiteral("The tour and conversations are as large as they go: 200%."),
+			   "Zoom In says it scales the tour: " + window.zoom_in_action()->statusTip().toStdString());
+		// Closed, the tour is the drawer's route again, at the interface's size.
+		window.publish(application::document_tabs_projection{ });
+		process_events();
+		expect(!window.tour_tab_shown() && editor->mode() == qt::tour_editor_mode::route && std::abs(title->font().pointSizeF() - titleBefore) < 0.05 && qt::text_zoom_root_of(*title) == nullptr,
+			   "the drawer's route keeps the interface's size at any text zoom");
+		ui.ZoomPercent = core::actual_text_zoom_percent;
+		window.adopt_text_zoom(ui);
+		process_events();
 	}
 
 	/// \brief [[BPR-1535]]. ⌘⇧H (Ctrl+Shift+H) shows Home from each review
