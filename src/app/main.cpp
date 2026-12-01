@@ -5839,6 +5839,12 @@ namespace {
 				return true;
 			}
 			const auto& draft = aWindow.local_draft()->projection().Draft;
+			if (aStage == 3 && worktree.Outcome) {
+				// Once: what the set-up came to, before the window follows it.
+				QTextStream{ stdout } << "ATTENDED_AUTHOR_WORKTREE_OUTCOME:created=" << (worktree.Outcome->Created ? 1 : 0) << ":accepted=" << (worktree.Outcome->accepted() ? 1 : 0)
+									  << ":relation=" << QString::fromUtf8(bpr::core::stable_name(worktree.Outcome->Relation).data()) << '\n';
+				aStage = 4;
+			}
 			if (!aWindow.showing_local_draft() || !draft || !draft->Association || aWindow.author_worktree_setup() != nullptr) {
 				return false;
 			}
