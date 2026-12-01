@@ -110,6 +110,11 @@ namespace {
 		return found;
 	}
 
+}
+
+int main(int aArgc, char** aArgv)
+try {
+	// The fixture's five threads that hold a reply to me, and two that do not.
 	const auto t656  = std::string{ "review-thread:PRRT_cv_t656" };
 	const auto t667  = std::string{ "review-thread:PRRT_cv_t667" };
 	const auto t927  = std::string{ "review-thread:PRRT_cv_t927" };
@@ -119,10 +124,7 @@ namespace {
 	const auto t430 = std::string{ "review-thread:PRRT_cv_t430" };
 	/// I wrote its last post: answered, though posts before it are unread.
 	const auto g282 = std::string{ "review-thread:PRRT_cv_g282" };
-}
 
-int main(int aArgc, char** aArgv)
-try {
 	QApplication  qtApplication{ aArgc, aArgv };
 	QTemporaryDir temporary{ QDir::tempPath() + QStringLiteral("/bpr-replies-to-me-XXXXXX") };
 	const auto    dataRoot = e2e::private_data_root(temporary);

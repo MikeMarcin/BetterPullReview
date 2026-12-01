@@ -5055,7 +5055,10 @@ namespace bpr::qt {
 		if (Cards.empty()) {
 			painter.setFont(font());
 			painter.setPen(colours.Faint);
-			painter.drawText(QRect{ note_margin + 4, note_margin + 4, width() - 2 * note_margin - 8, 60 },
+			// In Discuss the words start where the band's chips and the notes
+			// do, at the column's edge; elsewhere the column is the whole width.
+			const auto [columnLeft, columnWidth] = column();
+			painter.drawText(QRect{ columnLeft + 4, note_margin + 4, columnWidth - 8, 60 },
 							 Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
 							 Feed && Filters.RepliesToMe && !Filters.Listed ? QStringLiteral("No new replies to you. Clear filters to show every thread.")
 								 : Filters.UnreadOnly || Filters.UnresolvedOnly || Filters.Listed
