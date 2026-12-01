@@ -1203,7 +1203,8 @@ namespace bpr::qt {
 		Cards->clear();
 		HasThreads = false;
 		Stack->setCurrentIndex(BesideReport ? 2 : 0);
-		AvailabilityLabel->show();
+		// Beside a report the drawer says nothing of a file it does not hold.
+		AvailabilityLabel->setVisible(!BesideReport);
 	}
 
 	void github_conversation_panel::show_loaded_page()
@@ -1228,6 +1229,19 @@ namespace bpr::qt {
 		show_loaded_page();
 	}
 
+	void github_conversation_panel::set_beside_report_content(QWidget& aContent)
+	{
+		auto* const page = Stack->widget(2);
+		BesideReportLabel->hide();
+		page->layout()->setContentsMargins(0, 0, 0, 0);
+		// The content fills the page: the stretch under the words goes.
+		auto* const column = static_cast<QVBoxLayout*>(page->layout());
+		if (auto* const last = column->itemAt(column->count() - 1); last != nullptr && last->spacerItem() != nullptr) {
+			delete column->takeAt(column->count() - 1);
+		}
+		column->addWidget(&aContent, 1);
+	}
+
 	void github_conversation_panel::refresh_summary()
 	{
 		if (DiscussSummary == nullptr || Cards == nullptr) {
@@ -1240,8 +1254,9 @@ namespace bpr::qt {
 		// The availability line says what the drawer cannot show; beside a
 		// file's threads the notes say it themselves. In Discuss an ordinary
 		// count is the summary's to say ([[BPR-1337]]); anything else stays.
-		AvailabilityLabel->setVisible(Discuss ? !AvailabilityOrdinary || Retained.empty()
-											  : Retained.empty() || Cards->cards().empty());
+		AvailabilityLabel->setVisible(!BesideReport
+									  && (Discuss ? !AvailabilityOrdinary || Retained.empty()
+												  : Retained.empty() || Cards->cards().empty()));
 		ConversationEmpty->hide();
 		Cards->show();
 		const auto conversations = Cards->thread_count();

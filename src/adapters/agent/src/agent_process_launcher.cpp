@@ -1,6 +1,7 @@
 #include "bpr/adapters/agent/agent_process_launcher.hpp"
 
 #include "agent_protocol_loop.hpp"
+#include "bpr/application/agent_scratch_folder.hpp"
 #include "native_agent_connection.hpp"
 
 #include <map>
@@ -439,6 +440,34 @@ namespace bpr::adapters::agent {
 			}
 			writingRequest                   = aGiven;
 			writingRequest->WorkingDirectory = writingFolder->path().toStdString();
+			writingRequest->ExpectedWorkingDirectories.clear();
+		}
+		// [[BPR-2440]]. Every workspace run and every Setup Check probe checks
+		// that a harness reporting its `cwd` actually started in the folder
+		// BetterPullReview gave it. Resolve spellings once here so both POSIX
+		// and Windows transports share the exact expected list.
+		if (const auto& base = writingRequest ? *writingRequest : aGiven;
+			base.ExpectedWorkingDirectories.empty() && !base.WorkingDirectory.empty()
+			&& (!base.WritingOnly || !aGiven.ExpectedWorkingDirectories.empty() || base.Path == core::agent_run_path::agent_check)) {
+			if (!writingRequest) {
+				writingRequest = aGiven;
+			}
+			if (auto spellings = application::agent_checkout_spellings(writingRequest->WorkingDirectory)) {
+				writingRequest->ExpectedWorkingDirectories = std::move(*spellings);
+			} else {
+				writingRequest->ExpectedWorkingDirectories = { writingRequest->WorkingDirectory };
+			}
+		}
+		if (const auto exec = aGiven.CodexExecArgument) {
+			if (!writingRequest) {
+				writingRequest = aGiven;
+			}
+			auto& arguments = writingRequest->Arguments;
+			if (*exec >= arguments.size() || arguments[*exec] != "exec" || *exec + 1U >= arguments.size() || arguments[*exec + 1U] != "--json") {
+				return { .Session = aGiven.Session, .Outcome = application::agent_run_outcome::failed_to_start, .StandardError = "Codex exec arguments are unavailable", .Run = aGiven.Run };
+			}
+			// Preserve the exec --json prefix and keep cwd ahead of resume.
+			arguments.insert(arguments.begin() + static_cast<std::ptrdiff_t>(*exec + 2U), { "--cd", writingRequest->WorkingDirectory });
 		}
 		const auto& aRequest = writingRequest ? *writingRequest : aGiven;
 		auto        result   = application::agent_run_result{ .Session = aRequest.Session, .Run = aRequest.Run };

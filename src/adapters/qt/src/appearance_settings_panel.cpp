@@ -222,6 +222,8 @@ namespace bpr::qt {
 				return QStringLiteral("white space");
 			case core::typography_field::code_zoom:
 				return QStringLiteral("zoom");
+			case core::typography_field::text_zoom:
+				return QStringLiteral("text zoom");
 			}
 			return { };
 		}
@@ -479,6 +481,29 @@ namespace bpr::qt {
 			QStringLiteral("Of the font's natural height."),
 			UiLineHeight);
 
+		// The text zoom: conversations and reports, as Diff zoom is the
+		// comparison's. One item per step of the core's ladder.
+		TextZoom = new QComboBox{ typeRows };
+		TextZoom->setObjectName(QStringLiteral("appearanceTextZoom"));
+		TextZoom->setAccessibleName(QStringLiteral("Text zoom"));
+		for (const auto zoom : core::text_zoom_steps) {
+			TextZoom->addItem(QStringLiteral("%1%").arg(zoom), zoom);
+		}
+		add_row(
+			*rows,
+			typeRows,
+			QStringLiteral("appearanceTextZoomRow"),
+			QStringLiteral("Text zoom"),
+			QStringLiteral(
+				"Scales what you read and write in conversations: the Agent tab, "
+				"side chats, comments, Discuss and reports. View > Zoom In (%1), "
+				"Zoom Out (%2) and Actual Size (%3) change it while one of them has "
+				"the keyboard or is the page in front.")
+				.arg(QKeySequence{ QStringLiteral("Ctrl+=") }.toString(QKeySequence::NativeText),
+					 QKeySequence{ QStringLiteral("Ctrl+-") }.toString(QKeySequence::NativeText),
+					 QKeySequence{ QStringLiteral("Ctrl+0") }.toString(QKeySequence::NativeText)),
+			TextZoom);
+
 		CodeFamily = make_font_chooser(
 			typeRows,
 			QStringLiteral("Code font family"),
@@ -520,7 +545,8 @@ namespace bpr::qt {
 			QStringLiteral(
 				"Scales the code in the comparison, its line numbers and Line "
 				"details from Code size. View > Zoom In (%1), Zoom Out (%2) and "
-				"Actual Size (%3) change it; drawers keep Code size.")
+				"Actual Size (%3) change it while the code has the keyboard; "
+				"conversations and reports follow Text zoom instead.")
 				.arg(QKeySequence{ QStringLiteral("Ctrl+=") }.toString(QKeySequence::NativeText),
 					 QKeySequence{ QStringLiteral("Ctrl+-") }.toString(QKeySequence::NativeText),
 					 QKeySequence{ QStringLiteral("Ctrl+0") }.toString(QKeySequence::NativeText)),
@@ -921,6 +947,10 @@ namespace bpr::qt {
 			CodeZoom, &QComboBox::currentIndexChanged, this, [onTypography](int) {
 				onTypography();
 			});
+		QObject::connect(
+			TextZoom, &QComboBox::currentIndexChanged, this, [onTypography](int) {
+				onTypography();
+			});
 
 		// Nothing is on screen yet and no variant has been named, so there is no
 		// palette to show. The first adoption supplies both.
@@ -1270,6 +1300,11 @@ namespace bpr::qt {
 		-> QSpinBox*
 	{
 		return UiLineHeight;
+	}
+
+	auto appearance_settings_panel::text_zoom_selector() const noexcept -> QComboBox*
+	{
+		return TextZoom;
 	}
 
 	auto appearance_settings_panel::code_zoom_selector() const noexcept -> QComboBox*
@@ -1634,6 +1669,14 @@ namespace bpr::qt {
 		return current.isValid() ? current.toUInt() : AdoptedSettings.Typography.Code.ZoomPercent;
 	}
 
+	/// \brief The text zoom the row shows, or the record's own when the
+	/// record's zoom is between steps and so has no item.
+	auto appearance_settings_panel::text_zoom() const -> std::uint32_t
+	{
+		const auto current = TextZoom->currentData();
+		return current.isValid() ? current.toUInt() : AdoptedSettings.Typography.Ui.ZoomPercent;
+	}
+
 	/// \brief [[BPR-1336]]. Selects the record's zoom and says what each step shows.
 	void appearance_settings_panel::show_code_zoom(const core::code_font_settings& aCode)
 	{
@@ -1656,6 +1699,7 @@ namespace bpr::qt {
 					.Weight               = static_cast<std::uint32_t>(UiWeight->value()),
 				},
 				.LineHeightPercent = static_cast<std::uint32_t>(UiLineHeight->value()),
+				.ZoomPercent       = text_zoom(),
 			},
 			.Code = {
 				.Font = {
@@ -1703,6 +1747,7 @@ namespace bpr::qt {
 		}
 		WhiteSpace->setCurrentIndex(WhiteSpace->findData(static_cast<int>(record.Typography.Code.WhiteSpace)));
 		show_code_zoom(record.Typography.Code);
+		TextZoom->setCurrentIndex(TextZoom->findData(record.Typography.Ui.ZoomPercent));
 		Ligatures->setChecked(record.Typography.Code.Ligatures);
 		SyntaxBold->setChecked(record.Typography.Code.SyntaxBold);
 		SyntaxItalic->setChecked(record.Typography.Code.SyntaxItalic);

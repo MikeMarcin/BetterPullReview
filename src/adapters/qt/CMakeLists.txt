@@ -95,6 +95,7 @@ add_library(
         src/report_page.cpp
         src/reading_width_dialog.cpp
         src/item_side_chat.cpp
+        src/report_chats_drawer.cpp
         src/side_chat_parts.cpp
         src/composer_code_layout.cpp
         src/composer_parts.cpp
@@ -183,6 +184,8 @@ add_library(
 		src/diff_workbench_marks_and_navigation.cpp
 		src/diff_workbench_presentation.cpp
 		src/diff_workbench_support.cpp
+		src/zoom_pill.cpp
+		src/text_zoom.cpp
         src/source_find_bar.cpp
         src/source_search_panel.cpp
         src/line_details_pane.cpp

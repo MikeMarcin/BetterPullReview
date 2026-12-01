@@ -20,8 +20,11 @@
 ///   a finding: two rounds, each carrying the ones before; Update suggested
 ///   comment is seen first and replaces nothing until Use; then the report
 ///   says under the finding that Draft comment drafts the update, opening
-///   the chat again shows the same chat beside the report, and Draft comment
-///   drafts the updated text.
+///   the chat again shows the same chat, and Draft comment drafts the
+///   updated text. With the report in front the chat is the Comments
+///   drawer's (owner, 2026-11-30: "when a report is open maybe the drawer
+///   should just contain the side chat sessions"); closed, it is a row of
+///   the report's chats there.
 ///
 /// - The owner, of the updated comment written out again under its finding:
 ///   "This updated comment section at the bottom is more confusing than
@@ -59,8 +62,8 @@
 ///   inside the page and its sentence breaks only between words: a finding
 ///   offered, one drafted, and one whose draft differs from its update.
 ///
-/// - Beside the report the Comments drawer holds no file's comments: the
-///   drafts are read from the review's list of drafts, and changed, deleted
+/// - Beside the report the Comments drawer holds no file's comments (its
+///   chats instead): the drafts are read from the review's list of drafts, and changed, deleted
 ///   and closed in the drawer reached through Go to draft.
 ///
 ///     follow_up_public_path
@@ -78,6 +81,7 @@
 #include "bpr/qt/github_conversation_panel.hpp"
 #include "bpr/qt/item_side_chat.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
+#include "bpr/qt/report_chats_drawer.hpp"
 #include "bpr/qt/review_draft_editor.hpp"
 #include "bpr/qt/skill_completer.hpp"
 #include "bpr/qt/workbench_window.hpp"
@@ -474,6 +478,13 @@ auto main(int argc, char** argv) -> int
 		render(*report->dressed_view(), QStringLiteral("follow-up-report-page"));
 		followUp->close_button()->click();
 		expect(!followUp->isVisible(), "Close closes the chat");
+		// Beside the report its chats are the drawer's: closed, this one is
+		// the list's row, its two questions and nothing unread.
+		{
+			auto* const chats = window.report_chats();
+			wait([&] { return chats->isVisible() && chats->page() == core::report_chats_page::list && chats->rows().size() == 1U; }, "closed, the chat is the one row of the report's chats");
+			expect(chats->rows().front().Rounds == 2U && chats->rows().front().Activity == core::item_chat_activity::read, "its row has its two questions, read");
+		}
 		expect(report->press(issue.Outline, qt::report_link::ask), "Ask follow-up is pressed on the report again");
 		wait([&] { return followUp->isVisible() && followUp->answers().size() == 2; }, "the same chat, its two rounds");
 		// RFC-BPR-0130 stage 7 (owner, 2026-11-25: "sure seems like they
@@ -492,11 +503,12 @@ auto main(int argc, char** argv) -> int
 			wait([&] { return rows->selected() == first && !followUp->history_button()->property("loading").toBool() && followUp->answers().size() == 3; },
 				 "opening the first session from History shows its rounds again, its proposal's too");
 		}
-		expect(window.report_shown() && report->isVisible() && followUp->mapTo(&window, QPoint{ 0, 0 }).x() >= report->mapTo(&window, QPoint{ report->width(), 0 }).x() && onlyTheWindow(),
-			   "the chat stands beside the report, in the window");
+		expect(window.report_shown() && report->isVisible() && followUp->in_drawer() && followUp->parentWidget() == window.report_chats()->chat_holder()
+				   && followUp->mapTo(&window, QPoint{ 0, 0 }).x() >= report->mapTo(&window, QPoint{ report->width(), 0 }).x() && onlyTheWindow(),
+			   "the chat stands in the Comments drawer beside the report, in the window");
 		render(window, QStringLiteral("side-chat-report"));
-		// Beside its side chat the report is narrow: its rows stay inside the
-		// page and their sentences break between words, not a letter a line.
+		// Beside the drawer its rows stay inside the page and their sentences
+		// break between words, not a letter a line.
 		expect(e2e::report_rows_wrong(*report).empty(), "beside its side chat the report's rows are whole, " + std::to_string(report->column()->width()) + " px wide: " + e2e::report_rows_wrong(*report));
 		expect(report->press(issue.Outline, qt::report_link::keep), "Draft comment is pressed");
 		wait([&] {

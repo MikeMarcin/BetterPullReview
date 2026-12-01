@@ -106,12 +106,15 @@ namespace {
 		auto* const activity = tab->turn_activity(0U);
 		expect(activity != nullptr && activity->summary_text().contains(QStringLiteral("2 warnings")), "its warnings fold with the turn's activity");
 
-		auto wrote                = application::agent_run_result{ };
-		wrote.FailedWrites        = { "/work/scratch/a.txt" };
-		wrote.FailedWriteCount    = 1U;
-		wrote.CompletedWriteCount = 1U;
+		auto wrote                       = application::agent_run_result{ };
+		wrote.FailedWrites               = { "/work/scratch/a.txt" };
+		wrote.FailedWriteCount           = 1U;
+		wrote.CompletedWriteCount        = 1U;
+		wrote.WorkingDirectoryUnverified = true;
 		run_turn(window, 2U, wrote);
 		expect(tab->turn_count() == 2U && !tab->turn_answer(1U).contains(QStringLiteral("nothing was written")), "a turn that wrote a path ends as its answer");
+		expect(tab->turn_activity(1U)->summary_text().contains(QStringLiteral("1 warning")),
+			   "the successful turn shows that its working folder was unverified");
 		window.hide();
 	}
 } // namespace

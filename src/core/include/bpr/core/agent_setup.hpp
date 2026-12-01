@@ -163,6 +163,10 @@ namespace bpr::core {
 		/// [[BPR-2305]]. A custom Codex answered, but not as Codex's JSON
 		/// lines: a launcher that runs it under a terminal, for one.
 		output_unreadable,
+		/// [[BPR-2440]]. The agent started in a different working folder than
+		/// the one BetterPullReview launched it in (e.g., a sandbox launcher
+		/// overriding CWD to a fixed repository).
+		working_directory_mismatch,
 	};
 
 	[[nodiscard]] auto stable_name(agent_setup_failure aFailure) noexcept -> std::string_view;

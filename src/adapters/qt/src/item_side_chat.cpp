@@ -489,8 +489,21 @@ namespace bpr::qt {
 		restyle();
 	}
 
+	void item_side_chat::set_in_drawer(const bool aInDrawer)
+	{
+		InDrawer = aInDrawer;
+		setMinimumWidth(aInDrawer ? 0 : minimum_column_width);
+		setMaximumWidth(QWIDGETSIZE_MAX);
+		ResizeHandle->setVisible(!aInDrawer && Expansion != core::chat_expansion_offer::restore);
+		updateGeometry();
+	}
+
 	auto item_side_chat::sizeHint() const -> QSize
 	{
+		// In the drawer the drawer's width is the chat's.
+		if (InDrawer) {
+			return QWidget::sizeHint();
+		}
 		const auto wanted = PreferredWidth ? static_cast<int>(*PreferredWidth) : default_width();
 		return { std::clamp(wanted, minimum_column_width, maximum_width()), QWidget::sizeHint().height() };
 	}
@@ -671,8 +684,9 @@ namespace bpr::qt {
 			return;
 		}
 		Expansion = aOffer;
-		// Expanded, the column fills the page: there is no width to drag.
-		ResizeHandle->setVisible(Expansion != core::chat_expansion_offer::restore);
+		// Expanded, the column fills the page: there is no width to drag; in
+		// the drawer the drawer's handle is the chat's.
+		ResizeHandle->setVisible(!InDrawer && Expansion != core::chat_expansion_offer::restore);
 		present_header();
 	}
 
@@ -935,7 +949,7 @@ namespace bpr::qt {
 
 	bool item_side_chat::eventFilter(QObject* aWatched, QEvent* aEvent)
 	{
-		if (aEvent->type() == QEvent::Resize && aWatched == Page) {
+		if (aEvent->type() == QEvent::Resize && aWatched == Page && !InDrawer) {
 			updateGeometry();
 		}
 		if (aEvent->type() == QEvent::Resize && aWatched == Transcript->viewport()) {

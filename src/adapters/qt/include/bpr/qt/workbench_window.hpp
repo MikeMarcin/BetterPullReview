@@ -34,10 +34,12 @@
 #include "bpr/core/reference_page.hpp"
 #include "bpr/core/refresh_feedback.hpp"
 #include "bpr/core/release_maintenance.hpp"
+#include "bpr/core/report_chats.hpp"
 #include "bpr/core/review_comment_range.hpp"
 #include "bpr/core/review_round_trip.hpp"
 #include "bpr/core/suggest_change.hpp"
 #include "bpr/core/view_filter_memory.hpp"
+#include "bpr/core/workbench_interaction.hpp"
 #include "bpr/qt/account_setup_view.hpp"
 #include "bpr/qt/agent_launch_panel.hpp"
 #include "bpr/qt/agent_reference_links.hpp"
@@ -145,6 +147,7 @@ namespace bpr::qt {
 	class split_diff_strip;
 	class destructive_question;
 	class item_side_chat;
+	class report_chats_drawer;
 	/// \brief [[BPR-1336]]. Whether an editable text field keeps a typed
 	/// Control+Alt character from the window's shortcuts.
 	///
@@ -1361,6 +1364,23 @@ namespace bpr::qt {
 		/// \brief What the expanded item chat covers: the code, the report and
 		/// what stands over them, beside the item's chat.
 		[[nodiscard]] auto document_column() const noexcept -> QWidget* { return DocumentColumn; }
+		/// \brief Opens the item's side chat where it belongs (owner,
+		/// 2026-11-30: "when a report is open maybe the drawer should just
+		/// contain the side chat sessions"): with a report in front in
+		/// Review, in the Comments drawer, which opens on Comments if it was
+		/// not; otherwise as the column beside the code. True when it shows
+		/// (or will, in the drawer); false when no page holds it yet.
+		auto open_item_side_chat() -> bool;
+		/// \brief The Comments drawer's page beside a report: the report's
+		/// chats, or the one open (`core::decide_report_chats_page`).
+		[[nodiscard]] auto report_chats() const noexcept -> report_chats_drawer* { return ReportChats; }
+		/// \brief Every item chat the host holds, in brief: the report in
+		/// front lists its findings' (`core::plan_report_chats`).
+		void present_item_chats(std::vector<core::item_chat_summary> aChats);
+		/// \brief The key a report finding's chat has, as its Ask follow-up
+		/// opens it, and where a row of the report's chats goes.
+		void set_report_chat_keys(std::function<std::string(const report_draft&)> aKeys);
+		void set_report_chat_dispatch(std::function<void(const std::string& aKey)> aOpen);
 		/// \brief Whether the active tab is a report.
 		[[nodiscard]] auto report_shown() const noexcept -> bool { return ReportShown; }
 		/// \brief [[BPR-2258]], owner 2026-11-18: "I'd rather stay on the
@@ -1685,7 +1705,21 @@ namespace bpr::qt {
 		void set_code_zoom_dispatch(std::function<void(core::code_zoom_step)> aDispatch);
 		/// \brief [[BPR-1336]]. Adopts the accepted code record: the commands'
 		/// state and reasons, and the comparison's indicator when the zoom moved.
-		void               adopt_code_zoom(const core::code_font_settings& aCode);
+		void adopt_code_zoom(const core::code_font_settings& aCode);
+		/// \brief Where a text zoom step from the menu, a key, ⌘-scroll or
+		/// pinch over a conversation or report goes: the profile's appearance
+		/// host, which decides.
+		void set_text_zoom_dispatch(std::function<void(core::zoom_step)> aDispatch);
+		/// \brief Adopts the accepted interface record: the reading surfaces
+		/// drawn at its text zoom, the commands' state and reasons, and the
+		/// text's indicator when the zoom moved.
+		void adopt_text_zoom(const core::ui_font_settings& aUi);
+		/// \brief What View > Zoom In, Zoom Out and Actual Size step now: the
+		/// text when the keyboard is in a conversation or report, or one is
+		/// the page in front; the comparison's code otherwise.
+		[[nodiscard]] auto zoom_target() const -> core::zoom_target;
+		/// \brief The indicator shown for a moment over the text that zoomed.
+		[[nodiscard]] auto text_zoom_indicator() const noexcept -> QWidget*;
 		[[nodiscard]] auto files_drawer() const noexcept
 			-> workbench_drawer_panel*;
 		/// \brief [[BPR-0658]]. The files drawer's tree and its order and filter.
@@ -3168,10 +3202,27 @@ namespace bpr::qt {
 		/// tab"). The tab the side chat was opened in; it shows only while
 		/// that tab is active and closes with it. `SideChatAdopts`: it was
 		/// opened while no tab showed it, so the next active tab is its own.
-		std::optional<core::document_tab_id>         SideChatTab;
-		bool                                         SideChatAdopts = false;
-		void                                         adopt_side_chat_tab();
-		void                                         place_item_side_chat();
+		std::optional<core::document_tab_id> SideChatTab;
+		bool                                 SideChatAdopts = false;
+		void                                 adopt_side_chat_tab();
+		void                                 place_item_side_chat();
+		/// The row the item chat stands in beside the code, and the drawer
+		/// beside a report that holds it while it is a report's.
+		QHBoxLayout*         ItemChatColumn = nullptr;
+		report_chats_drawer* ReportChats    = nullptr;
+		/// What the host holds, how many rounds of each chat the reviewer
+		/// has had on screen, and where a report finding's key comes from.
+		std::vector<core::item_chat_summary>            ItemChats;
+		std::map<std::string, std::size_t>              ItemChatsSeen;
+		std::function<std::string(const report_draft&)> ReportChatKeys;
+		std::function<void(const std::string& aKey)>    ReportChatDispatch;
+		/// Stands the item chat in the drawer (`aDrawer`) or beside the code.
+		void home_item_side_chat(bool aDrawer);
+		/// The chat on screen has been read: its rounds are seen.
+		void note_item_chat_seen();
+		/// The report's chats and the page the drawer beside it shows.
+		void                                         refresh_report_chats();
+		[[nodiscard]] auto                           drawer_content_now() const -> core::comments_drawer_content;
 		bool                                         ReportShown = false;
 		bool                                         ReportHeld  = false;
 		std::map<std::string, agent_report_document> Reports;
@@ -3508,6 +3559,21 @@ namespace bpr::qt {
 		std::optional<core::code_font_settings>   CodeZoom;
 		void                                      dispatch_code_zoom(core::code_zoom_step aStep);
 		void                                      apply_code_zoom();
+		/// The text zoom's sink, the accepted interface record, and the pill
+		/// that reports a step over the text it scaled.
+		std::function<void(core::zoom_step)>  TextZoomDispatch;
+		std::optional<core::ui_font_settings> TextZoom;
+		QWidget*                              TextZoomIndicator      = nullptr;
+		QTimer*                               TextZoomIndicatorTimer = nullptr;
+		/// A command's step, to the zoom `zoom_target` names.
+		void dispatch_zoom(core::zoom_step aStep);
+		void dispatch_text_zoom(core::zoom_step aStep);
+		/// What \p aWidget reads as, for zooming: in a conversation or
+		/// report, in the comparison, or neither.
+		[[nodiscard]] auto zoom_place_of(const QWidget* aWidget) const -> core::zoom_place;
+		/// The text the zoom commands scale now, to show the indicator over.
+		[[nodiscard]] auto text_zoom_anchor() const -> QWidget*;
+		void               show_text_zoom(std::uint32_t aPercent);
 
 		std::function<void(std::optional<core::workbench_command_id>)> ReviewNavigationDispatch;
 		/// [[BPR-1334]]. View > Line Details.
@@ -3802,6 +3868,7 @@ namespace bpr::qt {
 		void               update_expand_chat_action();
 		[[nodiscard]] auto drawer_chat_expanded() const -> bool;
 		[[nodiscard]] auto keyboard_chat() const -> std::optional<core::chat_column>;
+		[[nodiscard]] auto item_chat_shown(bool aDrawerOpen) const -> bool;
 		/// [[BPR-1925]]. Opens or closes the chat column (in the Tour tab, or
 		/// beside the tour on its page) and widens or narrows the drawer.
 		void show_tour_chat(bool aShown);

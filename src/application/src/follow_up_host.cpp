@@ -39,6 +39,11 @@ namespace bpr::application {
 			Projection.Open       = found == Held.end() ? std::nullopt : std::optional{ found->second };
 			const auto failure    = Failures.find(Open);
 			Projection.RunFailure = failure == Failures.end() ? std::string{ } : failure->second;
+			Projection.Chats.clear();
+			Projection.Chats.reserve(Held.size());
+			for (const auto& held : Held) {
+				Projection.Chats.push_back(core::summarize_item_chat(held.second));
+			}
 			++Projection.Revision;
 			if (Publish) {
 				Publish(Projection);
@@ -95,9 +100,9 @@ namespace bpr::application {
 			} else if (!aReply) {
 				Failures[aKey] = aReply.error().empty() ? std::string{ "The agent did not answer." } : aReply.error();
 			}
-			if (aKey == Open) {
-				publish();
-			}
+			// Another item's chat that answered is published too: the list
+			// of chats beside a report says it has a new answer.
+			publish();
 		}
 
 		/// Runs `aRequest` for the follow-up `aKey`; its answer settles there.

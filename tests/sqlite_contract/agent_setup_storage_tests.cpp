@@ -1120,6 +1120,49 @@ try {
 		const auto again = legacyStore->load();
 		expect(again && again->size() == 1U && again->begin()->second.Entries.size() == 1U && again->begin()->second.Paused == core::queue_pause::lost_access, "and reads back");
 	}
+	{
+		// [[BPR-2440]]. An older agent_entry_checks table whose CHECK only
+		// allowed failure BETWEEN -1 AND 7 migrates in place, preserves
+		// existing rows, and stores working_directory_mismatch (12).
+		tests::sqlite_contract::scratch_root checksRoot{ "agent-entry-checks-migration" };
+		{
+			auto setupStore = adapters::sqlite::make_agent_setup_store(checksRoot.path());
+			auto initial    = application::agent_setup_preferences{ };
+			initial.Agents.push_back(core::agent_entry{
+				.Id       = 1U,
+				.Name     = "Sandbox Claude",
+				.Protocol = core::agent_protocol::claude_stream_json,
+				.Program  = "/opt/corp/bin/sandbox-claude",
+			});
+			initial.EntryChecks.push_back({ .Id = 1U, .Check = core::fail_check(core::agent_setup_failure::not_signed_in) });
+			expect(setupStore->store(initial), "initial preferences save");
+		}
+		{
+			sqlite3*   database = nullptr;
+			const auto dbPath   = checksRoot.path() / "state/v1/agent-setup.sqlite3";
+			expect(sqlite3_open_v2(dbPath.string().c_str(), &database, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK, "the setup db opens directly");
+			expect(sqlite3_exec(database,
+								"DROP TABLE agent_entry_checks;"
+								"CREATE TABLE agent_entry_checks(id INTEGER PRIMARY KEY CHECK(id BETWEEN 1 AND 64), state INTEGER NOT NULL CHECK(state IN (2,3)), failure INTEGER NOT NULL CHECK(failure BETWEEN -1 AND 7), version TEXT NOT NULL CHECK(length(CAST(version AS BLOB)) <= 128)) STRICT;"
+								"INSERT INTO agent_entry_checks(id, state, failure, version) VALUES(1, 3, 3, '');",
+								nullptr, nullptr, nullptr)
+					   == SQLITE_OK,
+				   "the narrow pre-BPR-2440 agent_entry_checks table is installed");
+			sqlite3_close_v2(database);
+		}
+		auto       migratedStore = adapters::sqlite::make_agent_setup_store(checksRoot.path());
+		const auto loaded        = migratedStore->load();
+		expect(loaded && loaded->EntryChecks.size() == 1U
+				   && loaded->EntryChecks.front().Check.Failure == core::agent_setup_failure::not_signed_in,
+			   "opening the narrow table migrates it in place and preserves existing check rows");
+		auto updated                      = *loaded;
+		updated.EntryChecks.front().Check = core::fail_check(core::agent_setup_failure::working_directory_mismatch);
+		expect(migratedStore->store(updated), "working_directory_mismatch saves after migration");
+		const auto reloaded = adapters::sqlite::make_agent_setup_store(checksRoot.path())->load();
+		expect(reloaded && reloaded->EntryChecks.size() == 1U
+				   && reloaded->EntryChecks.front().Check.Failure == core::agent_setup_failure::working_directory_mismatch,
+			   "and reads back as working_directory_mismatch");
+	}
 	earlier_builds_open();
 	std::cout << "agent-setup-storage:pass\n";
 	return EXIT_SUCCESS;

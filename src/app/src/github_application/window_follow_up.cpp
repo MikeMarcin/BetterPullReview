@@ -413,6 +413,17 @@ namespace bpr::app {
 				subject.Text  = aDraft.Comment.toStdString();
 				open_follow_up(std::move(subject));
 			});
+			// The drawer beside a report lists its findings' chats by the key
+			// Ask follow-up opens them with, and a row opens its chat again.
+			Window->set_report_chat_keys([report](const qt::report_draft& aDraft) { return report_key(report->document().Turn, aDraft); });
+			Window->set_report_chat_dispatch([this](const std::string& aKey) {
+				if (Closing || FollowUp == nullptr) {
+					return;
+				}
+				if (const auto* const held = FollowUp->held(aKey); held != nullptr) {
+					open_follow_up(held->Subject);
+				}
+			});
 		}
 		// Update draft on a finding card whose changed draft was kept when a
 		// follow-up updated its suggested comment.
@@ -520,17 +531,22 @@ namespace bpr::app {
 			FollowUpAdopt = open.Rounds.empty() && open.Phase == core::follow_up_phase::idle && !open.InSession;
 			observe_follow_up_history();
 		}
-		auto* const chat = Window->item_side_chat();
-		chat->set_column_open(true);
-		if (!chat->isVisible() && !path.isEmpty() && first != 0U) {
+		// With a report in front the chat opens in the Comments drawer beside
+		// it; otherwise beside the code, brought up if nothing shows it.
+		if (!Window->open_item_side_chat() && !path.isEmpty() && first != 0U) {
 			static_cast<void>(Window->go_to_file_line(path, first, false, last));
-			chat->set_column_open(true);
+			static_cast<void>(Window->open_item_side_chat());
 		}
 	}
 
 	void github_application::implementation::present_follow_up(const application::follow_up_projection& aProjection)
 	{
-		if (Closing || Window == nullptr || !aProjection.Open) {
+		if (Closing || Window == nullptr) {
+			return;
+		}
+		// Every chat in brief: the drawer beside a report lists its own.
+		Window->present_item_chats(aProjection.Chats);
+		if (!aProjection.Open) {
 			return;
 		}
 		const auto profile = writing_agent();

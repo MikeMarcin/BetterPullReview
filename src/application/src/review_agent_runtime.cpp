@@ -52,7 +52,9 @@ namespace bpr::application {
 		case agent_run_outcome::failed_to_start:
 		case agent_run_outcome::workspace_unavailable: return core::queued_finish::refused;
 		case agent_run_outcome::protocol_failure:
-			if (aResult.ProtocolFailure == agent_protocol_failure::input_too_large) {
+			if (aResult.ProtocolFailure == agent_protocol_failure::input_too_large
+				|| aResult.ProtocolFailure == agent_protocol_failure::working_directory_mismatch
+				|| aResult.ProtocolFailure == agent_protocol_failure::working_directory_unreported) {
 				return core::queued_finish::refused;
 			}
 			return noSign ? core::queued_finish::unknown : core::queued_finish::failed;

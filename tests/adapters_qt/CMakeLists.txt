@@ -2493,6 +2493,15 @@ if(BPR_BUILD_AGENT_INTEGRATIONS)
     bpr_enable_warnings(test_stick_to_bottom)
     bpr_add_network_isolated_test(NAME qt_stick_to_bottom COMMAND test_stick_to_bottom)
     set_tests_properties(qt_stick_to_bottom PROPERTIES ENVIRONMENT "${bpr_qt_github_common_environment}" PASS_REGULAR_EXPRESSION "stick-to-bottom:pass" TIMEOUT 60)
+    # The text zoom scales every font a reading surface draws, in every step
+    # and at Actual Size, and nothing outside one; the Agent tab's
+    # conversation and question field are reading surfaces.
+    bpr_add_executable(test_text_zoom text_zoom_tests.cpp)
+    target_link_libraries(test_text_zoom PRIVATE BetterPullReview::AdapterQt BetterPullReview::Application)
+    bpr_enable_hardening(test_text_zoom)
+    bpr_enable_warnings(test_text_zoom)
+    bpr_add_network_isolated_test(NAME qt_text_zoom COMMAND test_text_zoom)
+    set_tests_properties(qt_text_zoom PROPERTIES ENVIRONMENT "${bpr_qt_github_common_environment}" PASS_REGULAR_EXPRESSION "text-zoom:pass" TIMEOUT 60)
     # A transcript draws its top edge exactly while turns are scrolled under
     # it: the Agent tab's conversation and the tour's side chat.
     bpr_add_executable(test_transcript_edge transcript_edge_tests.cpp)

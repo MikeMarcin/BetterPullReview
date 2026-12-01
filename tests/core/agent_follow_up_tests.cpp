@@ -1,6 +1,7 @@
 // [[BPR-2286]]. A follow-up's conversation, proposals and apply decisions,
 // without Qt, a host or an agent.
 #include "bpr/core/agent_follow_up.hpp"
+#include "bpr/core/report_chats.hpp"
 
 #include <cstdlib>
 #include <iostream>
@@ -207,6 +208,94 @@ namespace {
 		expect(core::restore_follow_up(state, longest) == follow_up_refusal::none && state.Rounds.size() == core::maximum_follow_up_rounds && state.Rounds.back().Question == "Last",
 			   "a session longer than one chat keeps shows its latest rounds");
 	}
+
+	/// The owner, 2026-11-30: "when a report is open maybe the drawer should
+	/// just contain the side chat sessions". An item's chat in brief: the last
+	/// thing said on one line, Markdown marks left out.
+	void test_a_chat_in_brief()
+	{
+		auto state = core::open_follow_up(suggestion());
+		auto brief = core::summarize_item_chat(state);
+		expect(brief.Key == "finding:7:0" && brief.Rounds == 0U && brief.Phase == follow_up_phase::idle && !brief.Proposal && brief.Excerpt.empty(), "a chat that said nothing has nothing to say");
+		static_cast<void>(core::ask_follow_up(state, "  Why is   this\nblocking?"));
+		brief = core::summarize_item_chat(state);
+		expect(brief.Phase == follow_up_phase::asking && brief.ExcerptAsked && brief.Excerpt == "Why is this", "while it answers, the question going is the excerpt, on one line: " + brief.Excerpt);
+		static_cast<void>(core::settle_follow_up(state, 1U, std::string{ "```cpp\nint x;\n```\n\n## **It asserts** on `resize(0)`.\n- second line" }));
+		brief = core::summarize_item_chat(state);
+		expect(brief.Rounds == 1U && !brief.ExcerptAsked && brief.Excerpt == "It asserts on resize(0).", "answered, the answer's first line that says something, without its marks: " + brief.Excerpt);
+		static_cast<void>(core::propose_follow_up(state, follow_up_apply::update_suggestion, "issue (blocking): clamp both."));
+		brief = core::summarize_item_chat(state);
+		expect(brief.Phase == follow_up_phase::proposing && brief.ExcerptAsked && brief.Excerpt == "Update suggested comment", "a proposal's run says what it was asked for: " + brief.Excerpt);
+		static_cast<void>(core::settle_follow_up(state, 2U, std::string{ "issue (blocking): clamp the height too." }));
+		brief = core::summarize_item_chat(state);
+		expect(brief.Proposal && brief.Phase == follow_up_phase::idle, "a proposal waits");
+		auto longAnswer = core::open_follow_up(suggestion());
+		static_cast<void>(core::ask_follow_up(longAnswer, "Long?"));
+		static_cast<void>(core::settle_follow_up(longAnswer, 1U, std::string(300U, 'a') + "é"));
+		const auto cut = core::summarize_item_chat(longAnswer).Excerpt;
+		expect(cut.size() <= core::maximum_item_chat_excerpt_bytes + 3U && cut.ends_with("…"), "a long answer is cut, with an ellipsis: " + std::to_string(cut.size()) + " bytes");
+		expect(core::summarize_item_chat(state) == core::summarize_item_chat(state), "equal state, equal brief");
+	}
+
+	auto chat_of(const std::string& aKey, const std::size_t aRounds, const follow_up_phase aPhase, const bool aProposal) -> core::item_chat_summary
+	{
+		auto chat     = core::item_chat_summary{ };
+		chat.Key      = aKey;
+		chat.Rounds   = aRounds;
+		chat.Phase    = aPhase;
+		chat.Proposal = aProposal;
+		chat.Excerpt  = "said " + aKey;
+		return chat;
+	}
+
+	auto finding_of(const std::string& aKey, const std::string& aTitle, const std::size_t aSeen) -> core::report_chat_finding
+	{
+		auto finding  = core::report_chat_finding{ };
+		finding.Key   = aKey;
+		finding.Title = aTitle;
+		finding.Seen  = aSeen;
+		return finding;
+	}
+
+	/// The report's chats: a row for each finding whose chat said something,
+	/// in the report's order, and what is new in it.
+	void test_the_report_lists_its_chats()
+	{
+		auto chats = std::vector<core::item_chat_summary>{ };
+		chats.push_back(chat_of("report:4:3", 2U, follow_up_phase::idle, false));
+		chats.push_back(chat_of("finding:7:0", 1U, follow_up_phase::idle, false));
+		chats.push_back(chat_of("report:4:5", 0U, follow_up_phase::idle, false));
+		chats.push_back(chat_of("report:4:6", 1U, follow_up_phase::asking, false));
+		chats.push_back(chat_of("report:4:7", 1U, follow_up_phase::idle, true));
+		chats.push_back(chat_of("elsewhere", 3U, follow_up_phase::idle, false));
+		auto findings = std::vector<core::report_chat_finding>{ };
+		findings.push_back(finding_of("finding:7:0", "A zero height", 1U));
+		findings.back().Path  = "src/engine/renderer.cpp";
+		findings.back().First = 12U;
+		findings.back().Last  = 13U;
+		findings.push_back(finding_of("report:4:2", "No chat", 0U));
+		findings.push_back(finding_of("report:4:3", "Read once", 1U));
+		findings.push_back(finding_of("report:4:5", "Opened, nothing asked", 0U));
+		findings.push_back(finding_of("report:4:6", "Answering", 0U));
+		findings.push_back(finding_of("report:4:7", "A proposal", 1U));
+		findings.push_back(finding_of("finding:7:0", "The same card again", 0U));
+		const auto rows = core::plan_report_chats(findings, chats);
+		auto       keys = std::vector<std::string>{ };
+		for (const auto& row : rows) {
+			keys.push_back(row.Key);
+		}
+		expect(keys == std::vector<std::string>{ "finding:7:0", "report:4:3", "report:4:6", "report:4:7" }, "the rows are the findings whose chats said something, in the report's order, each once; none for another report's chat");
+		expect(rows[0].Activity == core::item_chat_activity::read && rows[0].Title == "A zero height" && rows[0].Path == "src/engine/renderer.cpp" && rows[0].First == 12U && rows[0].Rounds == 1U && rows[0].Excerpt == "said finding:7:0",
+			   "a chat whose rounds were all seen is read, and keeps the finding's title and place");
+		expect(rows[1].Activity == core::item_chat_activity::unread, "a chat with a round not seen is unread");
+		expect(rows[2].Activity == core::item_chat_activity::answering, "a chat whose run goes is answering");
+		expect(rows[3].Activity == core::item_chat_activity::proposal_waiting, "a chat whose proposal waits says so, though its rounds were seen");
+		expect(core::plan_report_chats(findings, chats) == rows, "equal findings and chats, equal rows");
+		expect(core::plan_report_chats({ }, chats).empty() && core::plan_report_chats(findings, { }).empty(), "no findings or no chats, no rows");
+		expect(core::decide_report_chats_page(true, 0U) == core::report_chats_page::chat && core::decide_report_chats_page(true, 3U) == core::report_chats_page::chat, "a chat of the report open is the page");
+		expect(core::decide_report_chats_page(false, 2U) == core::report_chats_page::list, "else the rows");
+		expect(core::decide_report_chats_page(false, 0U) == core::report_chats_page::empty, "and with none, how to start one");
+	}
 } // namespace
 
 auto main() -> int
@@ -218,6 +307,8 @@ auto main() -> int
 	test_update_draft_and_draft_reply();
 	test_refresh_and_proposals_are_read();
 	test_a_session_holds_the_rounds();
+	test_a_chat_in_brief();
+	test_the_report_lists_its_chats();
 	std::cout << "agent-follow-up-core-tests:pass\n";
 	return EXIT_SUCCESS;
 }

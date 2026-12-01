@@ -770,7 +770,8 @@ namespace {
 		for (const auto& tool : aTools) {
 			listed += (listed.empty() ? "\"" : ",\"") + tool + "\"";
 		}
-		std::cout << R"({"type":"system","subtype":"init","session_id":"fixture-agent","tools":[)" << listed << R"(],"mcp_servers":[],"plugins":[],"model":"fixture"})" << '\n'
+		std::cout << R"({"type":"system","subtype":"init","cwd":")" << escape(std::filesystem::current_path().generic_string())
+				  << R"(","session_id":"fixture-agent","tools":[)" << listed << R"(],"mcp_servers":[],"plugins":[],"model":"fixture"})" << '\n'
 				  << std::flush;
 		const auto failure = failure_for(aRequest);
 		if (failure == "crash") {
@@ -930,7 +931,8 @@ namespace {
 		}
 		std::cout << R"({"type":"system","subtype":"task_notification","session_id":"fixture-agent","task_id":"fixture-helper-)" << turn << R"(","tool_use_id":"helper-use-)" << turn
 				  << R"(","status":"completed","summary":"renderer.cpp read"})" << '\n'
-				  << R"({"type":"system","subtype":"init","session_id":"fixture-agent","tools":[],"mcp_servers":[],"plugins":[],"model":"fixture","claude_code_version":"2.1.319"})" << '\n'
+				  << R"({"type":"system","subtype":"init","cwd":")" << escape(std::filesystem::current_path().generic_string())
+				  << R"(","session_id":"fixture-agent","tools":[],"mcp_servers":[],"plugins":[],"model":"fixture","claude_code_version":"2.1.319"})" << '\n'
 				  << std::flush;
 	}
 
@@ -961,7 +963,8 @@ namespace {
 			for (const auto& tool : aTools) {
 				listed += (listed.empty() ? "\"" : ",\"") + tool + "\"";
 			}
-			std::cout << R"({"type":"system","subtype":"init","session_id":"fixture-agent","tools":[)" << listed << R"(],"mcp_servers":[],"plugins":[],"model":"fixture")" << (holds(request, "FIXTURE_UNVERSIONED") ? "" : R"(,"claude_code_version":"2.1.319")") << "}" << '\n'
+			std::cout << R"({"type":"system","subtype":"init","cwd":")" << escape(std::filesystem::current_path().generic_string())
+					  << R"(","session_id":"fixture-agent","tools":[)" << listed << R"(],"mcp_servers":[],"plugins":[],"model":"fixture")" << (holds(request, "FIXTURE_UNVERSIONED") ? "" : R"(,"claude_code_version":"2.1.319")") << "}" << '\n'
 					  << std::flush;
 			// The reader thread still waits on input, so a scripted failure
 			// leaves without unwinding.

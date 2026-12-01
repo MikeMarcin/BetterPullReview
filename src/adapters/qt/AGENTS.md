@@ -197,6 +197,15 @@ themes, rendering mechanics, and event translation.
   its turn is reached by Tab where it stands. A turn's
   ending line is `core::chat_ending_words` in every chat: who, how long,
   what it cost.
+- With a report in front in Review the Comments drawer holds the report's
+  side chats, never a file's comments (owner, 2026-11-30: "when a report is
+  open maybe the drawer should just contain the side chat sessions"):
+  `report_chats_drawer`, its page and rows from
+  `core::decide_report_chats_page` and `core::plan_report_chats`. The one
+  `item_side_chat` stands in that drawer (`set_in_drawer`, no seam to drag)
+  while it belongs to a report's tab, and is the column beside the code
+  otherwise; the window opens it through `open_item_side_chat`, which
+  decides where, and never by placing it itself.
 - The Agent tab holds no other widget's control and reads none
   (RFC-BPR-0130 AC07). The window hands it values (`agent_tab_run`, the
   session's `side_chat_projection`, the findings delivered) whenever the
@@ -226,6 +235,14 @@ themes, rendering mechanics, and event translation.
   question is refused in place and a suggested prompt is greyed with what to
   choose first as its tooltip (`agent_suggestion_list::set_usable`), never
   left enabled to be refused after the press.
+- A chat's conversation and question field, the comment cards and a report's
+  page are reading surfaces (`make_text_zoom_root`, `text_zoom.hpp`): Text
+  zoom rescales every font drawn inside them by the ratio of one step to the
+  next. A part inside one takes its size from the font it is given (bolder,
+  larger or smaller than `font()`), never a number of points set after it
+  is shown, and takes a font it is handed whole (the code font) through
+  `at_text_zoom`. The composed course refuses a part left near the
+  interface's size in a zoomed conversation.
 - A `QPlainTextEdit` that wraps at its width can still be given a few pixels
   of sideways range (Qt measures a block it lays out again as its widest
   line and some room more), which shows a horizontal scroll bar under words

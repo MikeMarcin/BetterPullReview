@@ -149,6 +149,12 @@ namespace bpr::application {
 			Implementation->Preferences->step_code_zoom(Implementation->Consumer, aStep);
 		}
 	}
+	void appearance_application_host::step_text_zoom(const core::zoom_step aStep)
+	{
+		if (!Implementation->Closing) {
+			Implementation->Preferences->step_text_zoom(Implementation->Consumer, aStep);
+		}
+	}
 	void appearance_application_host::apply(core::known_namespaces aNamespaces)
 	{
 		if (!Implementation->Closing) {

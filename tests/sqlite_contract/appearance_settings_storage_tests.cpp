@@ -183,6 +183,16 @@ namespace {
 		::sqlite3* raw = nullptr;
 		expect(::sqlite3_open(aPath.string().c_str(), &raw) == SQLITE_OK,
 			   "a legacy fixture opens raw");
+		// Every version before 12 lacks the text zoom.
+		expect(::sqlite3_exec(raw, "ALTER TABLE appearance_settings DROP COLUMN ui_zoom_percent", nullptr, nullptr, nullptr) == SQLITE_OK,
+			   "a legacy down-edit drops the version-12 column");
+		if (aVersion == 11) {
+			for (const auto& statement : { std::string{ "UPDATE appearance_meta SET schema_format = 11" }, std::string{ "PRAGMA user_version = 11" } }) {
+				expect(::sqlite3_exec(raw, statement.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK, "a version-11 down-edit statement runs: " + statement);
+			}
+			expect(::sqlite3_close(raw) == SQLITE_OK, "the legacy fixture closes");
+			return;
+		}
 		// [[BPR-1807]]. Every version before 11 lacks the avatar style.
 		expect(::sqlite3_exec(raw, "ALTER TABLE appearance_settings DROP COLUMN avatar_style", nullptr, nullptr, nullptr) == SQLITE_OK,
 			   "a legacy down-edit drops the version-11 column");
@@ -1554,6 +1564,62 @@ namespace {
 		}
 	}
 
+	/// \brief The text zoom of conversations and reports is stored, migrates
+	/// to Actual Size and refuses a zoom outside its ladder.
+	auto test_text_zoom_round_trips_migrates_and_refuses() -> void
+	{
+		const auto scratch = scratch_directory{ };
+		{
+			const auto path     = scratch.file("text-zoom.sqlite3");
+			auto       database = appearance_settings_database::open(path, { });
+			expect(database.has_value(), "a fresh store opens");
+			for (const auto zoom : core::text_zoom_steps) {
+				auto settings                      = legal_baseline();
+				settings.Typography.Ui.ZoomPercent = zoom;
+				expect(database->store(settings, { }).has_value(), "every text zoom step stores");
+				const auto loaded = database->load({ });
+				expect(loaded.has_value() && loaded->has_value() && **loaded == settings, "and loads back exactly");
+			}
+			const auto columns = appearance_settings_columns(database->handle());
+			expect(columns.has_value() && std::ranges::find(*columns, std::string{ "appearance_settings.ui_zoom_percent" }) != columns->end(),
+				   "the schema declares ui_zoom_percent");
+		}
+		for (const auto version : { std::int64_t{ 11 }, std::int64_t{ 10 } }) {
+			const auto path                    = scratch.file("v" + std::to_string(version) + "-text-zoom.sqlite3");
+			auto       original                = distinct_settings();
+			original.Typography.Ui.ZoomPercent = 150U;
+			{
+				auto database = appearance_settings_database::open(path, { });
+				expect(database.has_value() && database->store(original, { }).has_value(), "a current record stores before the down-edit");
+			}
+			down_edit_to_version(path, version, core::appearance_variant::dark, true);
+			auto migrated = appearance_settings_database::open(path, { });
+			expect(migrated.has_value(), "an older file opens and migrates forward: version " + std::to_string(version));
+			const auto loaded                  = migrated->load({ });
+			auto       expected                = original;
+			expected.Typography.Ui.ZoomPercent = core::actual_text_zoom_percent;
+			if (version < 11) {
+				expected.Avatars = core::identity_avatar_style::github;
+			}
+			expect(loaded.has_value() && loaded->has_value() && **loaded == expected,
+				   "it keeps every value it had and shows text at Actual Size: version " + std::to_string(version));
+			const auto stamped = scalar_integer(migrated->handle(), "PRAGMA user_version");
+			expect(stamped.has_value() && *stamped == appearance_settings_schema_version, "and is stamped at the current version");
+		}
+		{
+			const auto path = scratch.file("corrupt-text-zoom.sqlite3");
+			{
+				auto database = appearance_settings_database::open(path, { });
+				expect(database.has_value() && database->store(legal_baseline(), { }).has_value(), "a record stores");
+			}
+			::sqlite3* raw = nullptr;
+			expect(::sqlite3_open(path.string().c_str(), &raw) == SQLITE_OK, "the file opens raw");
+			expect(::sqlite3_exec(raw, "UPDATE appearance_settings SET ui_zoom_percent = 201", nullptr, nullptr, nullptr) != SQLITE_OK,
+				   "the table's CHECK refuses a text zoom past twice the size");
+			expect(::sqlite3_close(raw) == SQLITE_OK, "the raw handle closes");
+		}
+	}
+
 	auto test_the_schema_stores_no_review_content() -> void
 	{
 		const auto scratch = scratch_directory{ };
@@ -1629,6 +1695,7 @@ try {
 	test_code_zoom_round_trips_migrates_and_refuses();
 	test_known_namespaces_round_trip_migrate_and_refuse();
 	test_avatar_style_round_trips_migrates_and_refuses();
+	test_text_zoom_round_trips_migrates_and_refuses();
 	test_the_schema_stores_no_review_content();
 	std::cout << "appearance-settings-storage-tests:pass\n";
 	return EXIT_SUCCESS;

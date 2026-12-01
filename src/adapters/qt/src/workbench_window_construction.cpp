@@ -36,6 +36,7 @@
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSizePolicy>
+#include <QStackedWidget>
 #include <QStatusBar>
 #include <QString>
 #include <QToolBar>
@@ -167,6 +168,11 @@ namespace bpr::qt {
 		// Child settings windows can change focus while QWidget tears down the
 		// already-deleted menu actions. Stop application focus ingress first.
 		disconnect(qApp, &QApplication::focusChanged, this, nullptr);
+		// The centre's pages leave as QWidget tears them down; the zoom
+		// commands must not be asked about a page already gone.
+		if (CentreStack != nullptr) {
+			disconnect(CentreStack, nullptr, this, nullptr);
+		}
 		unmount_settings();
 	}
 

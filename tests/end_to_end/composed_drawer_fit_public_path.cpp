@@ -20,7 +20,9 @@
 /// window's own gestures. It walks the right drawer through its states:
 ///
 /// - Comments, with the pull request's threads, and beside a review's report
-///   in front, where it holds no file's comments;
+///   in front, where it holds no file's comments but the report's chats:
+///   how to start one, a finding's chat opened by its Ask follow-up and
+///   answered, and the list of chats after it closes;
 /// - the Agent tab ready, answered, with a review's report, with a turn
 ///   running over a pending list, with the report of a run that stopped
 ///   before answering and with that run's log shown, and, after the pull
@@ -113,6 +115,14 @@
 /// then, of that line: "I thought we were getting rid of 'Native
 /// continuation' altogether".
 ///
+/// The text zoom (View > Zoom In, Zoom Out and Actual Size with the keyboard
+/// in a conversation, or a report in front) is held to the same rules: the
+/// Agent tab, Comments, a report, the side chat about an item and a tour's
+/// chat are judged again at twice the size, and nothing inside a zoomed
+/// conversation may stay at the interface's size. Each zoom is stepped by the
+/// window's own commands from where the keyboard is, and leaves the
+/// comparison's code as it was.
+///
 /// A code block is code: it keeps its lines and pans inside its own frame
 /// until its Wrap is pressed. The block itself is held to the rules above;
 /// only the text inside its frame may be wider than the frame.
@@ -136,21 +146,25 @@
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/qt/agent_launch_panel.hpp"
 #include "bpr/qt/agent_pending_list.hpp"
+#include "bpr/qt/agent_report_view.hpp"
 #include "bpr/qt/agent_session_menu.hpp"
 #include "bpr/qt/agent_suggestion_list.hpp"
 #include "bpr/qt/agent_tab_view.hpp"
 #include "bpr/qt/chat_composer.hpp"
 #include "bpr/qt/chat_header_view.hpp"
 #include "bpr/qt/chat_history_menu.hpp"
+#include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/disclosure_button.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
 #include "bpr/qt/item_side_chat.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/quiet_tool_button.hpp"
+#include "bpr/qt/report_chats_drawer.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
 #include "bpr/qt/side_chat_panel.hpp"
 #include "bpr/qt/stick_to_bottom.hpp"
+#include "bpr/qt/text_zoom.hpp"
 #include "bpr/qt/tour_agent_panel.hpp"
 #include "bpr/qt/tour_side_chat.hpp"
 #include "bpr/qt/transcript_edge.hpp"
@@ -880,6 +894,33 @@ namespace {
 		return composer != nullptr && aSend.text() == QStringLiteral("Stop") && stop != nullptr && !stop->isVisibleTo(composer);
 	}
 
+	/// \brief The words inside \p aSurface's reading surfaces still drawn
+	/// near the interface's size while the text is zoomed to \p aPercent.
+	/// \details A part that sets its own size in points, rather than from the
+	/// font it is given, keeps it through a zoom; it reads as a line left
+	/// behind. Anything under seven tenths of the zoomed interface size is.
+	[[nodiscard]] auto unzoomed_parts(const QWidget& aSurface, const std::uint32_t aPercent) -> QStringList
+	{
+		auto found = QStringList{ };
+		if (aPercent <= 100U) {
+			return found;
+		}
+		const auto least = QApplication::font().pointSizeF() * aPercent / 100.0 * 0.7;
+		for (const auto* const part : aSurface.findChildren<QWidget*>()) {
+			const auto* const label  = qobject_cast<const QLabel*>(part);
+			const auto* const button = qobject_cast<const QAbstractButton*>(part);
+			const auto        words  = (label != nullptr && !label->text().isEmpty()) || (button != nullptr && !button->text().isEmpty()) || qobject_cast<const QTextEdit*>(part) != nullptr
+				|| qobject_cast<const QPlainTextEdit*>(part) != nullptr;
+			if (!words || !part->isVisibleTo(&aSurface) || qt::text_zoom_root_of(*part) == nullptr || part->font().pointSizeF() <= 0.0) {
+				continue;
+			}
+			if (part->font().pointSizeF() < least && found.size() < 6) {
+				found.push_back(QStringLiteral("%1 at %2 pt").arg(describe(*part)).arg(part->font().pointSizeF()));
+			}
+		}
+		return found;
+	}
+
 	/// The course: one window of the composed application and what it found.
 	struct course
 	{
@@ -981,6 +1022,61 @@ namespace {
 			if (const auto header = header_faults(aSurface); !header.isEmpty()) {
 				Faults.push_back(where + ": header: " + header.join(QStringLiteral("; ")).toStdString());
 			}
+			if (const auto left = unzoomed_parts(aSurface, qt::text_zoom_percent(*Window)); !left.isEmpty()) {
+				Faults.push_back(where + ": left at the interface's size in a zoomed conversation: " + left.join(QStringLiteral("; ")).toStdString());
+			}
+		}
+
+		/// Judges a page in front, a report's: it must not pan sideways, cut a
+		/// control off or leave a part unzoomed. Its menu button floats over
+		/// the page in a margin the column keeps for it, so the drawer's rule
+		/// against a control over what scrolls does not apply.
+		void judge_page(QWidget& aPage, const std::string& aState)
+		{
+			States.push_back(aState);
+			settle();
+			const auto name = QString::fromStdString(aState) + QLatin1Char{ '-' } + QString::number(aPage.width());
+			render(aPage, name);
+			render(*Window, name + QStringLiteral("-window"));
+			const auto where = aState + " (page " + std::to_string(aPage.width()) + ")";
+			if (const auto panning = pans_sideways(aPage); !panning.isEmpty()) {
+				Faults.push_back(where + ": pans sideways: " + panning.join(QStringLiteral("; ")).toStdString());
+			}
+			if (const auto cut = cut_off(aPage); !cut.isEmpty()) {
+				Faults.push_back(where + ": cut off: " + cut.join(QStringLiteral("; ")).toStdString());
+			}
+			if (const auto left = unzoomed_parts(aPage, qt::text_zoom_percent(*Window)); !left.isEmpty()) {
+				Faults.push_back(where + ": left at the interface's size in a zoomed report: " + left.join(QStringLiteral("; ")).toStdString());
+			}
+		}
+
+		/// Steps the text zoom to \p aPercent with View's own commands, as
+		/// ⌘= and ⌘- do: the keyboard in \p aKeyboard (none: the page in
+		/// front decides). The comparison's code keeps its size throughout.
+		void zoom_text(QWidget* const aKeyboard, const std::uint32_t aPercent)
+		{
+			if (!Window->isActiveWindow()) {
+				QT_WARNING_PUSH
+				QT_WARNING_DISABLE_DEPRECATED
+				QApplication::setActiveWindow(Window);
+				QT_WARNING_POP
+			}
+			if (aKeyboard != nullptr) {
+				aKeyboard->setFocus(Qt::ShortcutFocusReason);
+			}
+			settle();
+			expect(Window->zoom_target() == core::zoom_target::text, "the zoom commands scale the text there");
+			const auto code = Window->comparison_surface()->font();
+			while (qt::text_zoom_percent(*Window) != aPercent) {
+				const auto before = qt::text_zoom_percent(*Window);
+				auto*      action = aPercent == core::actual_text_zoom_percent ? Window->actual_size_action() : aPercent > before ? Window->zoom_in_action()
+																																  : Window->zoom_out_action();
+				expect(action->isEnabled(), "the zoom command is enabled at " + std::to_string(before) + "%: " + action->statusTip().toStdString());
+				action->trigger();
+				wait([&] { return qt::text_zoom_percent(*Window) != before; }, "the text zoom steps from " + std::to_string(before) + "%");
+			}
+			settle();
+			expect(Window->comparison_surface()->font() == code, "the text zoom leaves the comparison's code at its size");
 		}
 
 		/// The window made as narrow as it goes, which squeezes the drawer if
@@ -1373,6 +1469,24 @@ auto main(int argc, char** argv) -> int
 		run.sweep_drawer("agent-answered");
 		// Expand: the Agent tab over the code, up to the Files drawer.
 		run.sweep_expanded("agent-answered-expanded", *tab->header(), *run.drawer(), *run.drawer());
+		// The text zoom from the Agent tab's question field: the answer, its
+		// card and the field at one and a half and at twice the size, then
+		// Comments at twice; Actual Size from the field again.
+		{
+			run.zoom_text(tab->question_editor(), 150U);
+			leave_no_keyboard_behind();
+			run.sweep_drawer("agent-answered-text-150");
+			run.zoom_text(tab->question_editor(), 200U);
+			leave_no_keyboard_behind();
+			run.sweep_drawer("agent-answered-text-200");
+			window->tray_tabs()->setCurrentIndex(0);
+			settle();
+			run.sweep_drawer("comments-text-200");
+			window->open_agent_question();
+			run.zoom_text(tab->question_editor(), core::actual_text_zoom_percent);
+			leave_no_keyboard_behind();
+			expect(window->zoom_target() == core::zoom_target::code, "with the keyboard nowhere and the code in front, the commands zoom the code again");
+		}
 		// The keyboard on the answer's link. Tab from the answer's words
 		// reaches the place the answer names, which wears the window's focus
 		// ring; none of its words are selected.
@@ -1398,9 +1512,14 @@ auto main(int argc, char** argv) -> int
 		// The report in front, and Comments beside it. The owner: "Scrolling
 		// comments drawer for another file while on the review tab feels
 		// broken [...] we need to not draw comments drawer for another file
-		// when on the review tab." The drawer holds none of the file behind
-		// the report and says where a file's comments are; with the file in
-		// front again they are back.
+		// when on the review tab." Then, 2026-11-30: "Actually I'm thinking
+		// now that when a report is open maybe the drawer should just contain
+		// the side chat sessions." The drawer holds none of the file behind
+		// the report: it says how to start a chat; Ask follow-up on a finding
+		// opens its chat there, with the tray on the Agent tab before, and
+		// the report keeps its width; closed, the chat is a row of the
+		// report's chats, which opens it again. With the file in front the
+		// file's comments are back.
 		{
 			auto* const card = tab->turn_report_card(tab->turn_count() - 1U);
 			expect(card != nullptr && card->findChild<QPushButton*>(QStringLiteral("agentTurnReportOpen")) != nullptr, "the review is a report card with its Open report row");
@@ -1409,8 +1528,57 @@ auto main(int argc, char** argv) -> int
 			window->tray_tabs()->setCurrentIndex(0);
 			settle();
 			auto* const conversations = window->conversation_panel();
-			expect(conversations->beside_report() && conversations->beside_report_label()->isVisible() && !conversations->cards()->isVisible(), "beside the report the Comments drawer holds no file's comments");
-			run.sweep_drawer("comments-beside-report");
+			auto* const chats         = window->report_chats();
+			expect(conversations->beside_report() && chats->isVisible() && chats->page() == core::report_chats_page::empty && chats->empty_label()->isVisible() && !conversations->cards()->isVisible(),
+				   "beside the report the Comments drawer holds no file's comments; it says how to start a chat");
+			run.sweep_drawer("report-chats-empty");
+			// The report in front is text: with the keyboard nowhere, ⌘=
+			// scales it. Judged at twice the size, then back.
+			leave_no_keyboard_behind();
+			run.judge_page(*window->report_view(), "report");
+			run.zoom_text(nullptr, 200U);
+			run.judge_page(*window->report_view(), "report-text-200");
+			run.sweep_drawer("report-chats-empty-text-200");
+			run.zoom_text(nullptr, core::actual_text_zoom_percent);
+
+			auto* const reportView = window->report_view();
+			const auto  wide       = reportView->width();
+			const auto  asked      = std::ranges::find_if(reportView->findings(), [&reportView](const core::report_finding& aFinding) { return reportView->finding_request(aFinding.Outline).has_value() && !aFinding.Path.empty(); });
+			expect(asked != reportView->findings().end(), "the report has a finding to ask about");
+			const auto outline = asked->Outline;
+			window->tray_tabs()->setCurrentIndex(2);
+			settle();
+			expect(reportView->press(outline, qt::report_link::ask), "Ask follow-up is pressed on the report's finding");
+			auto* const item = window->item_side_chat();
+			wait([&] { return item->isVisible() && item->in_drawer() && chats->page() == core::report_chats_page::chat && !item->history_button()->property("loading").toBool(); },
+				 "the finding's chat opens in the drawer beside the report and reads its sessions");
+			expect(window->tray_tabs()->currentIndex() == 0 && item->isVisibleTo(run.drawer()) && !item->resize_handle()->isVisible(), "Ask follow-up turns the tray to Comments; the chat is the drawer's, with no seam of its own");
+			expect(window->report_shown() && reportView->width() == wide, "the report keeps its width: " + std::to_string(reportView->width()) + " of " + std::to_string(wide));
+			const auto before = item->answers().size();
+			item->composer()->setPlainText(QStringLiteral("Is this worth blocking the pull request for?"));
+			item->send_button()->click();
+			wait([&] { return item->answers().size() > before && !item->running(); }, "the finding's chat is answered in the drawer");
+			leave_no_keyboard_behind();
+			run.sweep_drawer("report-chat-answered");
+			// Expand: the report's chat in the drawer widens the drawer over
+			// the report, up to the Files drawer, as the Agent tab does.
+			run.sweep_expanded("report-chat-answered-expanded", *item->header(), *run.drawer(), *run.drawer());
+			expect(reportView->width() == wide, "restored, the report has its width again: " + std::to_string(reportView->width()) + " of " + std::to_string(wide));
+
+			item->close_button()->click();
+			wait([&] { return !item->isVisible() && chats->page() == core::report_chats_page::list && chats->rows().size() == 1U; }, "closed, the chat is the one row of the report's chats");
+			expect(chats->rows().front().Activity == core::item_chat_activity::read && chats->rows().front().Rounds == 1U && !chats->rows().front().Excerpt.empty(),
+				   "its row says one question and what was answered, and nothing unread: it was read in the drawer");
+			leave_no_keyboard_behind();
+			run.Shown = chats->row_button(0U);
+			run.sweep_drawer("report-chats-list");
+			run.Shown = nullptr;
+			chats->row_button(0U)->click();
+			wait([&] { return item->isVisible() && chats->page() == core::report_chats_page::chat && item->answers().size() == before + 1U; }, "its row opens the chat again, with its round");
+			item->close_button()->click();
+			wait([&] { return !item->isVisible() && chats->page() == core::report_chats_page::list; }, "and it closes back to the list");
+			leave_no_keyboard_behind();
+
 			wait([&] { return window->go_to_file_line(path, 12U, false) && window->active_document_path() == path && !window->report_shown(); }, "the renderer is in front again");
 			settle();
 			expect(!conversations->beside_report() && conversations->cards()->isVisible(), "with the file in front the Comments drawer holds its comments again");
@@ -1466,6 +1634,11 @@ auto main(int argc, char** argv) -> int
 			run.sweep_item_chat("item-chat-answered");
 			// Expand: the item's chat over the report, up to the Files drawer.
 			run.sweep_expanded("item-chat-answered-expanded", *item->header(), *item, *item);
+			run.zoom_text(item->composer(), 200U);
+			leave_no_keyboard_behind();
+			run.sweep_item_chat("item-chat-answered-text-200");
+			run.zoom_text(item->composer(), core::actual_text_zoom_percent);
+			leave_no_keyboard_behind();
 			item->close_button()->click();
 			wait([&] { return !item->isVisible(); }, "the item's chat closes from its header");
 			leave_no_keyboard_behind();
@@ -1556,6 +1729,11 @@ auto main(int argc, char** argv) -> int
 		run.sweep_chat("tour-stop-chat-answered");
 		// Expand: the drawer over the code with the route beside the chat.
 		run.sweep_expanded("tour-stop-chat-answered-expanded", *chat->header(), *chat, *run.drawer());
+		run.zoom_text(chat->composer(), 200U);
+		leave_no_keyboard_behind();
+		run.sweep_chat("tour-stop-chat-answered-text-200");
+		run.zoom_text(chat->composer(), core::actual_text_zoom_percent);
+		leave_no_keyboard_behind();
 		sends(QStringLiteral("Take your time: what does this stop show?"));
 		wait([&] { return tour_running(*panel) && asked(stop) == 2; }, "the stop's slow question runs");
 		press_return(*chat->composer(), longWords);
@@ -1878,13 +2056,23 @@ auto main(int argc, char** argv) -> int
 													   "agent-ready",
 													   "agent-answered",
 													   "agent-answered-expanded",
+													   "agent-answered-text-150",
+													   "agent-answered-text-200",
+													   "comments-text-200",
 													   "agent-answer-link-keyboard",
 													   "agent-report",
-													   "comments-beside-report",
+													   "report-chats-empty",
+													   "report",
+													   "report-text-200",
+													   "report-chats-empty-text-200",
+													   "report-chat-answered",
+													   "report-chat-answered-expanded",
+													   "report-chats-list",
 													   "agent-finding-cards-open",
 													   "agent-finding-card-dismissed",
 													   "item-chat-answered",
 													   "item-chat-answered-expanded",
+													   "item-chat-answered-text-200",
 													   "agent-queue",
 													   "agent-stopped",
 													   "agent-stopped-log",
@@ -1901,6 +2089,7 @@ auto main(int argc, char** argv) -> int
 													   "tour-stop-chat-new",
 													   "tour-stop-chat-answered",
 													   "tour-stop-chat-answered-expanded",
+													   "tour-stop-chat-answered-text-200",
 													   "tour-stop-chat-queue",
 													   "tour-stop-chat-suggestion",
 													   "tour-stop-chat-suggestion-editing",

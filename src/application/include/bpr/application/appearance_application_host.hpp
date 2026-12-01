@@ -76,6 +76,8 @@ namespace bpr::application {
 		void apply(core::typography_settings aTypography);
 		/// \brief [[BPR-1336]]. Steps the comparison's zoom; see the preferences host.
 		void step_code_zoom(core::code_zoom_step aStep);
+		/// \brief Steps the text zoom; see the preferences host.
+		void step_text_zoom(core::zoom_step aStep);
 		/// \brief [[BPR-1714]]. Applies one known-namespace list; see the preferences host.
 		void apply(core::known_namespaces aNamespaces);
 		/// \brief [[BPR-1807]]. Chooses what people's avatars show; see the preferences host.

@@ -704,6 +704,8 @@ namespace {
 				 failure::tool_refused,
 				 failure::helpers_unfinished,
 				 failure::usage_limit,
+				 failure::working_directory_mismatch,
+				 failure::working_directory_unreported,
 			 }) {
 			values.push_back(static_cast<std::uint8_t>(existing));
 		}

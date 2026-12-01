@@ -21,6 +21,7 @@
 #include "bpr/qt/overview_status_drawer.hpp"
 #include "bpr/qt/private_review_panel.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
+#include "bpr/qt/report_chats_drawer.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
 #include "bpr/qt/side_chat_panel.hpp"
 #include "bpr/qt/workbench_window.hpp"
@@ -1362,6 +1363,7 @@ namespace bpr::qt {
 		update_older_pair_notice();
 		update_comment_target();
 		place_item_side_chat();
+		refresh_report_chats();
 	}
 
 	namespace {
@@ -1631,6 +1633,8 @@ namespace bpr::qt {
 		ComparisonSurface->setVisible(!shown);
 		ReportView->setVisible(shown);
 		apply_comments_drawer_content();
+		// A report in front is text: the zoom commands now scale it.
+		apply_code_zoom();
 		if (shown) {
 			if (ExplainCard != nullptr) {
 				ExplainCard->hide();
@@ -1667,6 +1671,16 @@ namespace bpr::qt {
 		if (ConversationPanel == nullptr) {
 			return;
 		}
+		const auto beside = drawer_content_now() == core::comments_drawer_content::report_chats;
+		ConversationPanel->set_beside_report(beside);
+		if (CommentsTools != nullptr && TrayTabs != nullptr && TrayHeader != nullptr && TrayHeader->isVisibleTo(this)) {
+			CommentsTools->setVisible(TrayTabs->currentIndex() == tray_comments_tab && !beside);
+		}
+		refresh_report_chats();
+	}
+
+	auto workbench_window::drawer_content_now() const -> core::comments_drawer_content
+	{
 		// The owner: "Scrolling comments drawer for another file while on the
 		// review tab feels broken because it doesn't always move from your
 		// gesture with the draft open." Beside a report the drawer held the
@@ -1685,8 +1699,139 @@ namespace bpr::qt {
 		} else if (CompositionPage != nullptr) {
 			modality = core::workbench_modality::discuss;
 		}
-		const auto content = core::decide_comments_drawer_content(modality, ReportShown);
-		ConversationPanel->set_beside_report(content == core::comments_drawer_content::none_beside_report);
+		return core::decide_comments_drawer_content(modality, ReportShown);
+	}
+
+	void workbench_window::set_report_chat_keys(std::function<std::string(const report_draft&)> aKeys)
+	{
+		ReportChatKeys = std::move(aKeys);
+		refresh_report_chats();
+	}
+
+	void workbench_window::set_report_chat_dispatch(std::function<void(const std::string& aKey)> aOpen) { ReportChatDispatch = std::move(aOpen); }
+
+	void workbench_window::present_item_chats(std::vector<core::item_chat_summary> aChats)
+	{
+		ItemChats = std::move(aChats);
+		refresh_report_chats();
+	}
+
+	void workbench_window::home_item_side_chat(const bool aDrawer)
+	{
+		if (ItemSideChat == nullptr || ReportChats == nullptr || ItemChatColumn == nullptr) {
+			return;
+		}
+		const auto there = aDrawer ? ItemSideChat->parentWidget() == ReportChats->chat_holder() : ItemSideChat->parentWidget() == ComparisonPage;
+		if (there && ItemSideChat->in_drawer() == aDrawer) {
+			return;
+		}
+		// Moving it hides it: whoever moves it opens it again. An expanded
+		// chat is restored first, from where it stood.
+		chat_expansion_gesture(core::chat_column::review_item, core::chat_expansion_gesture::restore);
+		ItemSideChat->set_in_drawer(aDrawer);
+		if (aDrawer) {
+			ReportChats->hold_chat(*ItemSideChat);
+		} else {
+			ItemChatColumn->addWidget(ItemSideChat, 0);
+		}
+	}
+
+	auto workbench_window::open_item_side_chat() -> bool
+	{
+		if (ItemSideChat == nullptr) {
+			return false;
+		}
+		// The owner, 2026-11-30: "when a report is open maybe the drawer
+		// should just contain the side chat sessions". Beside a report in
+		// front the chat stands in the Comments drawer, which comes open on
+		// Comments, and the report keeps its width; beside the code it is
+		// the column it was.
+		const auto drawer = drawer_content_now() == core::comments_drawer_content::report_chats && ReportChats != nullptr;
+		home_item_side_chat(drawer);
+		if (!drawer) {
+			ItemSideChat->set_column_open(true);
+			return ItemSideChat->isVisible();
+		}
+		if (Dispatch && Drawers[1].Panel->state() != core::workbench_drawer_state::expanded) {
+			Dispatch(core::set_workbench_drawer_intent{ .Drawer = core::workbench_drawer::conversations, .State = core::workbench_drawer_state::expanded });
+		}
+		if (TrayTabs != nullptr && TrayTabs->currentIndex() != tray_comments_tab) {
+			TrayTabs->setCurrentIndex(tray_comments_tab);
+		}
+		ReportChats->show_page(core::report_chats_page::chat);
+		ItemSideChat->set_column_open(true);
+		// It is the report's tab's, shown or not yet (the drawer may still be
+		// opening): it shows while that tab is in front.
+		SideChatTab    = active_tab(TabsProjection);
+		SideChatAdopts = !SideChatTab.has_value();
+		ItemSideChat->set_tab_shown(true);
+		refresh_report_chats();
+		return true;
+	}
+
+	void workbench_window::note_item_chat_seen()
+	{
+		if (ItemSideChat == nullptr) {
+			return;
+		}
+		const auto key  = ItemSideChat->shown_key();
+		const auto chat = std::ranges::find(ItemChats, key, &core::item_chat_summary::Key);
+		if (!key.empty() && chat != ItemChats.end()) {
+			ItemChatsSeen[key] = chat->Rounds;
+		}
+	}
+
+	namespace {
+		/// The finding's heading as its report reads it, without its
+		/// Markdown's ticks and emphasis.
+		[[nodiscard]] auto finding_title(const core::dressed_report& aReport, const std::uint32_t aOutline) -> std::string
+		{
+			for (const auto& section : aReport.Sections) {
+				for (const auto& item : section.Items) {
+					if (item.Outline == aOutline) {
+						auto title = item.Heading;
+						std::erase_if(title, [](const char aCharacter) { return aCharacter == '`' || aCharacter == '*'; });
+						return title;
+					}
+				}
+			}
+			return { };
+		}
+	} // namespace
+
+	void workbench_window::refresh_report_chats()
+	{
+		if (ReportChats == nullptr || ItemSideChat == nullptr) {
+			return;
+		}
+		// What is on screen has been read.
+		if (ItemSideChat->isVisible()) {
+			note_item_chat_seen();
+		}
+		auto findings = std::vector<core::report_chat_finding>{ };
+		if (ReportShown && ReportView != nullptr && ReportChatKeys) {
+			for (const auto& finding : ReportView->findings()) {
+				const auto request = ReportView->finding_request(finding.Outline);
+				if (!request) {
+					continue;
+				}
+				auto& entry     = findings.emplace_back();
+				entry.Key       = ReportChatKeys(*request);
+				entry.Title     = finding_title(ReportView->dressed(), finding.Outline);
+				entry.Path      = finding.Path;
+				entry.First     = finding.First;
+				entry.Last      = finding.Last;
+				const auto seen = ItemChatsSeen.find(entry.Key);
+				entry.Seen      = seen == ItemChatsSeen.end() ? 0U : seen->second;
+			}
+		}
+		auto rows = core::plan_report_chats(findings, ItemChats);
+		// The chat is the page while it is open in the drawer and its
+		// report's tab is the one in front.
+		const auto open = ReportShown && ItemSideChat->in_drawer() && ItemSideChat->column_open() && ItemSideChat->tab_shown();
+		const auto page = core::decide_report_chats_page(open, rows.size());
+		ReportChats->present(std::move(rows));
+		ReportChats->show_page(page);
 	}
 
 	void workbench_window::set_explain_file_dispatch(std::function<void(const QString&)> aDispatch)

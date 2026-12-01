@@ -1473,7 +1473,14 @@ namespace bpr::application {
 						}
 					}
 				}
-				launch->WorkingDirectory       = workspace->Path;
+				launch->WorkingDirectory = workspace->Path;
+				// [[BPR-2440]]. Accepted spellings of the working directory so
+				// the decoder refuses a launcher that starts the agent elsewhere.
+				if (!options.PullRequestCheckout.empty()) {
+					launch->ExpectedWorkingDirectories = options.PullRequestCheckout;
+				} else if (auto spellings = agent_checkout_spellings(workspace->Path)) {
+					launch->ExpectedWorkingDirectories = std::move(*spellings);
+				}
 				launch->WorkspaceLifetimeGuard = std::move(lifetimeGuard);
 				// [[BPR-2004]], RFC-BPR-0103. A run that shows a turn shows
 				// what it is doing; a writing run shows no turn.

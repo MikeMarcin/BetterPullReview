@@ -139,6 +139,15 @@ namespace bpr::adapters::sqlite::detail {
 		/// people's avatars show, as `core::identity_avatar_style`'s ordinal.
 		constexpr std::string_view AvatarStyleColumn = "avatar_style";
 
+		/// \brief The one column version 12 adds, last: the text zoom of
+		/// conversations and reports.
+		constexpr std::string_view TextZoomColumn = "ui_zoom_percent";
+
+		/// \brief What a version-11 record carries into version 12: Actual
+		/// Size, so a reviewer who never zoomed text sees it at the
+		/// interface's own size.
+		constexpr auto MigratedTextZoom = core::ui_font_settings{ }.ZoomPercent;
+
 		/// \brief Returns every column the settings table declares, in order.
 		///
 		/// \details `aVersion` names a version from 7 on: version 7's shape
@@ -167,6 +176,9 @@ namespace bpr::adapters::sqlite::detail {
 			}
 			if (aVersion >= 11) {
 				names.emplace_back(AvatarStyleColumn);
+			}
+			if (aVersion >= 12) {
+				names.emplace_back(TextZoomColumn);
 			}
 			return names;
 		}
@@ -238,6 +250,11 @@ namespace bpr::adapters::sqlite::detail {
 			if (aVersion >= 11) {
 				sql += "," + std::string{ AvatarStyleColumn } + " INTEGER NOT NULL CHECK(" + std::string{ AvatarStyleColumn } + " BETWEEN 0 AND "
 					+ std::to_string(core::identity_avatar_style_count - 1U) + ")";
+			}
+			if (aVersion >= 12) {
+				const auto bounds = core::bounds_of(core::typography_field::text_zoom);
+				sql += "," + std::string{ TextZoomColumn } + " INTEGER NOT NULL CHECK(" + std::string{ TextZoomColumn } + " BETWEEN "
+					+ std::to_string(bounds.Minimum) + " AND " + std::to_string(bounds.Maximum) + ")";
 			}
 			sql += ") STRICT";
 			return sql;
@@ -936,6 +953,39 @@ namespace bpr::adapters::sqlite::detail {
 			return { };
 		}
 
+		/// \brief Adds the text zoom of conversations and reports.
+		///
+		/// \details Carried across a fresh table as version 11 is; the new
+		/// column takes Actual Size.
+		[[nodiscard]] auto migrate_to_version_12(::sqlite3* aDatabase, std::stop_token aStop)
+			-> std::expected<void, failure>
+		{
+			const auto rows = scalar_integer(aDatabase, "SELECT count(*) FROM appearance_settings WHERE singleton != 1");
+			if (!rows || *rows != 0) {
+				return std::unexpected(failure::integrity_failure);
+			}
+			const auto previous = joined(settings_column_names(11), ", ");
+			auto       carry    = std::string{ "INSERT INTO appearance_settings(" };
+			carry += previous;
+			carry += ", ";
+			carry += TextZoomColumn;
+			carry += ") SELECT ";
+			carry += previous;
+			carry += ", " + std::to_string(MigratedTextZoom);
+			carry += " FROM appearance_settings_previous";
+			for (const auto& statement : std::array{
+					 std::string{ "CREATE TABLE appearance_settings_previous AS SELECT * FROM appearance_settings" },
+					 std::string{ "DROP TABLE appearance_settings" },
+					 settings_schema(12),
+					 carry,
+					 std::string{ "DROP TABLE appearance_settings_previous" } }) {
+				if (auto ran = execute(aDatabase, statement, aStop); !ran) {
+					return ran;
+				}
+			}
+			return { };
+		}
+
 		[[nodiscard]] auto establish_schema(
 			::sqlite3* aDatabase, std::stop_token aStop)
 			-> std::expected<void, failure>
@@ -1033,7 +1083,15 @@ namespace bpr::adapters::sqlite::detail {
 					return migrated;
 				}
 			}
-			if (auto migrated = migrate_to_version_11(aDatabase, aStop); !migrated) {
+			// A version-11 file skips the version-11 step, which would carry the
+			// row across without its avatar column.
+			if (*current < 11) {
+				if (auto migrated = migrate_to_version_11(aDatabase, aStop); !migrated) {
+					rollback();
+					return migrated;
+				}
+			}
+			if (auto migrated = migrate_to_version_12(aDatabase, aStop); !migrated) {
 				rollback();
 				return migrated;
 			}
@@ -1241,6 +1299,7 @@ namespace bpr::adapters::sqlite::detail {
 			columns += ", " + std::string{ CodeZoomColumn };
 			columns += ", " + std::string{ KnownNamespacesColumn };
 			columns += ", " + std::string{ AvatarStyleColumn };
+			columns += ", " + std::string{ TextZoomColumn };
 			auto statement = prepare(
 				aDatabase,
 				columns + " FROM appearance_settings WHERE singleton = 1");
@@ -1354,7 +1413,13 @@ namespace bpr::adapters::sqlite::detail {
 			if (avatars < 0 || static_cast<std::uint64_t>(avatars) >= core::identity_avatar_style_count) {
 				return std::unexpected(failure::integrity_failure);
 			}
-			settings.Avatars = static_cast<core::identity_avatar_style>(avatars);
+			settings.Avatars    = static_cast<core::identity_avatar_style>(avatars);
+			const auto textZoom = bounded(::sqlite3_column_int64(
+				statement->Value, static_cast<int>(5U + ScalarColumnNames.size() + 2U * core::appearance_variant_count)));
+			if (!textZoom) {
+				return std::unexpected(textZoom.error());
+			}
+			settings.Typography.Ui.ZoomPercent = *textZoom;
 
 			// A durable record can be written by another build or edited by hand.
 			// The core is the authority on typography legality, so a record it
@@ -1532,7 +1597,8 @@ namespace bpr::adapters::sqlite::detail {
 			&& integer(static_cast<std::int64_t>(code.WhiteSpace))
 			&& integer(static_cast<std::int64_t>(code.ZoomPercent))
 			&& text(namespaces)
-			&& integer(static_cast<std::int64_t>(aSettings.Avatars));
+			&& integer(static_cast<std::int64_t>(aSettings.Avatars))
+			&& integer(static_cast<std::int64_t>(ui.ZoomPercent));
 		if (!bound) {
 			return std::unexpected(catalog_sql_failure(Handle));
 		}

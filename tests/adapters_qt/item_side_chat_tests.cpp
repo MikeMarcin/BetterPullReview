@@ -16,6 +16,7 @@
 #include "bpr/qt/ask_menu.hpp"
 #include "bpr/qt/item_side_chat.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
+#include "bpr/qt/report_chats_drawer.hpp"
 #include "bpr/qt/report_page.hpp"
 #include "bpr/qt/tour_side_chat.hpp"
 
@@ -31,6 +32,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QToolButton>
+#include <QVBoxLayout>
 
 #include <cstdint>
 #include <cstdlib>
@@ -516,6 +518,100 @@ namespace {
 		page.hide();
 	}
 
+	auto chat_row(const std::string& aKey, const std::string& aTitle, const core::item_chat_activity aActivity, const std::size_t aRounds, const std::string& aExcerpt, const bool aAsked) -> core::report_chat_row
+	{
+		auto row         = core::report_chat_row{ };
+		row.Key          = aKey;
+		row.Title        = aTitle;
+		row.Path         = "src/engine/renderer.cpp";
+		row.First        = 12U;
+		row.Last         = 13U;
+		row.Rounds       = aRounds;
+		row.Activity     = aActivity;
+		row.Excerpt      = aExcerpt;
+		row.ExcerptAsked = aAsked;
+		return row;
+	}
+
+	/// The owner, 2026-11-30: "Actually I'm thinking now that when a report
+	/// is open maybe the drawer should just contain the side chat sessions."
+	/// Beside a report the drawer says how to start a chat, lists the
+	/// report's chats with what is new in each, and holds the one chat; a row
+	/// opens its chat by pointer or keyboard, and the drawer never pans.
+	void test_the_drawer_beside_a_report_lists_its_chats()
+	{
+		QWidget     drawer;
+		auto* const column = new QVBoxLayout{ &drawer };
+		column->setContentsMargins(0, 0, 0, 0);
+		auto* const chats = new qt::report_chats_drawer{ &drawer };
+		column->addWidget(chats);
+		auto opened = std::vector<std::string>{ };
+		chats->set_intents({ .Open = [&opened](const std::string& aKey) { opened.push_back(aKey); } });
+		drawer.resize(280, 600);
+		drawer.show();
+		QApplication::processEvents();
+		expect(chats->page() == core::report_chats_page::empty && chats->heading()->isVisible() && chats->heading()->text() == QStringLiteral("Chats about this report"), "with no chat the page has its heading");
+		expect(chats->empty_label()->isVisible() && chats->empty_label()->text().contains(QStringLiteral("Ask follow-up")), "and says how to start one: " + chats->empty_label()->text().toStdString());
+
+		const auto longTitle = std::string{ "A zero height still reaches the swap chain when the window is minimised and src/engine/shaders/post/a-rather-long-directory-name/bloom.frag is read" };
+		auto       rows      = std::vector<core::report_chat_row>{ };
+		rows.push_back(chat_row("finding:7:0", longTitle, core::item_chat_activity::unread, 2U, std::string(200U, 'w'), false));
+		rows.push_back(chat_row("report:4:3", "The clamp is untested", core::item_chat_activity::answering, 1U, "Is the clamp tested?", true));
+		rows.push_back(chat_row("report:4:5", "", core::item_chat_activity::read, 1U, "Yes.", false));
+		chats->present(rows);
+		chats->show_page(core::decide_report_chats_page(false, rows.size()));
+		QApplication::processEvents();
+		expect(chats->page() == core::report_chats_page::list && !chats->empty_label()->isVisible(), "with chats the page is their list");
+		auto* const first  = chats->row_button(0U);
+		auto* const second = chats->row_button(1U);
+		auto* const third  = chats->row_button(2U);
+		expect(first != nullptr && second != nullptr && third != nullptr && chats->row_button(3U) == nullptr && first->isVisible(), "a row each");
+		const auto label = [](const QAbstractButton* aRow, const QString& aName) { return aRow->findChild<QLabel*>(aName); };
+		expect(label(first, QStringLiteral("reportChatState"))->isVisible() && label(first, QStringLiteral("reportChatState"))->text() == QStringLiteral("New answer"), "an unread chat says New answer");
+		expect(label(first, QStringLiteral("reportChatTitle"))->font().bold(), "and its title stands out by weight, not only colour");
+		expect(label(first, QStringLiteral("reportChatPlace"))->text() == QStringLiteral("renderer.cpp:12–13, 2 questions"), "a row gives the finding's place and its questions: " + label(first, QStringLiteral("reportChatPlace"))->text().toStdString());
+		expect(label(second, QStringLiteral("reportChatState"))->text() == QStringLiteral("Answering…") && label(second, QStringLiteral("reportChatExcerpt"))->text() == QStringLiteral("You asked: Is the clamp tested?"),
+			   "an answering chat says so, and the question going");
+		expect(!label(third, QStringLiteral("reportChatState"))->isVisible() && label(third, QStringLiteral("reportChatTitle"))->text() == QStringLiteral("Finding at renderer.cpp:12–13") && !label(third, QStringLiteral("reportChatTitle"))->font().bold(),
+			   "a read chat says nothing new, and a finding without a title is named by its place");
+		expect(first->accessibleName() == QStringLiteral("Chat about ") + QString::fromStdString(longTitle) && first->accessibleDescription().contains(QStringLiteral("New answer")), "a row's name and description say what a screen reader needs");
+		for (auto* const row : { first, second, third }) {
+			expect(row->geometry().right() < chats->width() && row->width() <= drawer.width(), "a row is no wider than a 280 pixel drawer");
+			for (auto* const part : row->findChildren<QLabel*>()) {
+				expect(!part->isVisible() || part->mapTo(&drawer, QPoint{ part->width(), 0 }).x() <= drawer.width(), "a row's words stay inside the drawer: " + part->objectName().toStdString());
+			}
+		}
+		expect(label(first, QStringLiteral("reportChatTitle"))->height() > label(first, QStringLiteral("reportChatTitle"))->fontMetrics().height(), "a long title wraps");
+
+		first->click();
+		expect(opened == std::vector<std::string>{ "finding:7:0" }, "a row opens its chat");
+		second->setFocus(Qt::TabFocusReason);
+		QKeyEvent enter{ QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier };
+		QApplication::sendEvent(second, &enter);
+		expect(opened.back() == "report:4:3", "Return on a row opens its chat");
+
+		// Told again with the same chats, the rows stay (and the keyboard
+		// with them); what is new changes in place.
+		rows[1].Activity = core::item_chat_activity::unread;
+		chats->present(rows);
+		expect(chats->row_button(1U) == second && label(second, QStringLiteral("reportChatState"))->text() == QStringLiteral("New answer"), "the same chats keep their rows");
+
+		// The chat page: the item's chat stands in the drawer, without the
+		// seam it is dragged by beside the code.
+		auto* const chat = new qt::item_side_chat{ &drawer };
+		chat->set_in_drawer(true);
+		chats->hold_chat(*chat);
+		chat->present(core::open_follow_up(suggestion()), QStringLiteral("Fixture agent"), { });
+		chats->show_page(core::decide_report_chats_page(true, rows.size()));
+		chat->set_column_open(true);
+		QApplication::processEvents();
+		expect(chats->page() == core::report_chats_page::chat && chat->isVisible() && chat->parentWidget() == chats->chat_holder() && !rows.empty() && !first->isVisible(), "an open chat is the drawer's page");
+		expect(!chat->resize_handle()->isVisible() && chat->width() <= drawer.width() && chat->width() >= drawer.width() - 2, "in the drawer the chat takes its width and has no seam to drag");
+		chat->set_in_drawer(false);
+		expect(chat->minimumWidth() == qt::item_side_chat::minimum_column_width, "beside the code it is a column again");
+		drawer.hide();
+	}
+
 	/// RFC-BPR-0130 stage 7 (owner, 2026-11-25: "sure seems like they should
 	/// right"). The item's chat keeps sessions: History is the one menu, New
 	/// session first and a row each, its gestures leave as intents, and a
@@ -613,6 +709,7 @@ auto main(int argc, char** argv) -> int
 	test_a_threads_ask_menu_offers_ask_about_this();
 	test_the_column_opens_narrow_and_resizes_and_remembers();
 	test_the_item_chat_keeps_sessions();
+	test_the_drawer_beside_a_report_lists_its_chats();
 	std::cout << "item-side-chat-tests:pass\n";
 	return EXIT_SUCCESS;
 }

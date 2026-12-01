@@ -375,6 +375,51 @@ namespace {
 		window.hide();
 	}
 
+	/// Beside a report the item's chat is the Comments drawer's: expanded, it
+	/// widens the drawer over the report as the Agent tab does.
+	void test_the_item_chat_in_the_drawer(const int aWidth, const QString& aName)
+	{
+		qt::workbench_window window;
+		open_review(window, aWidth);
+		auto report     = qt::agent_report_document{ };
+		report.Turn     = 1U;
+		report.Title    = QStringLiteral("Review of #21");
+		report.Markdown = QStringLiteral("# Review of #21\n\nPlaceholder summary.\n");
+		window.open_report("turn:1", report);
+		publish_tabs(window, { 2U }, 1U);
+		auto* const chat = window.item_side_chat();
+		chat->present(core::open_follow_up(suggestion()), QStringLiteral("Fixture agent"), { });
+		expect(window.open_item_side_chat(), "the report's finding's chat opens");
+		wait(50);
+		const auto where = "item chat in the drawer at " + std::to_string(aWidth);
+		expect(chat->in_drawer() && chat->isVisible() && window.tray_tabs()->currentIndex() == 0, where + ": beside the report the chat is the Comments drawer's");
+		auto* const tool = chat->header()->expand_tool();
+		expect(tool->isVisible() && chat->expansion() == offer::expand, where + ": it offers Expand");
+		auto* const splitter = window.central_splitter();
+		const auto  before   = splitter->sizes();
+		const auto  wide     = window.report_view()->width();
+		render(window, aName + QStringLiteral("-item-drawer-restored"));
+
+		tool->click();
+		settle();
+		expect(window.chat_expansion().expanded(core::chat_column::review_item), where + ": Expand expands it");
+		expect_drawer_covers(window, before, where);
+		expect(!chat->resize_handle()->isVisible() && !window.document_column()->isHidden(), where + ": the drawer widens; the document column is not what it hides");
+		render(window, aName + QStringLiteral("-item-drawer-expanded"));
+		tool->click();
+		settle();
+		expect(!window.chat_expansion().Expanded && splitter->widget(2)->isVisible() && splitter->sizes() == before && window.report_view()->width() == wide,
+			   where + ": Restore puts the window and the report back: " + words(before) + "-> " + words(splitter->sizes()));
+
+		// Another drawer tab restores it.
+		tool->click();
+		settle();
+		window.tray_tabs()->setCurrentIndex(2);
+		settle();
+		expect(!window.chat_expansion().Expanded && splitter->widget(2)->isVisible(), where + ": another drawer tab restores the chat");
+		window.hide();
+	}
+
 	void test_the_tour_chat(const int aWidth, const QString& aName)
 	{
 		qt::workbench_window window;
@@ -434,6 +479,7 @@ auto main(int argc, char** argv) -> int
 		const auto name = QStringLiteral("w%1").arg(width);
 		test_the_agent_tab(width, name);
 		test_the_item_chat(width, name);
+		test_the_item_chat_in_the_drawer(width, name);
 		test_the_tour_chat(width, name);
 	}
 	std::cout << "chat-expansion-tests:pass\n";

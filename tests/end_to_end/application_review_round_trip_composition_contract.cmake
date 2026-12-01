@@ -4214,8 +4214,20 @@ function(bpr_verify_app_source_tree app_source_root)
 	# (window_tours.cpp). The fixture's injected handoff follows every
 	# issued read (fixture access). No provider, grant, write or mutation
 	# branch changes; full application and mutation digests unchanged.
+	# [[BPR-2443]] coordinator reseal at the merge: window_follow_up.cpp passes
+	# every held item chat in brief to the window so a report's side chats live
+	# in the comments drawer beside it, and opens Ask follow-up's chat there.
+	# Presentation and local chat state only; no grant, provider, transport,
+	# mutation or publication path changes; full application and
+	# mutation-branch digests are unchanged.
+	# [[BPR-2444]] coordinator reseal at the merge: window_construction.cpp and
+	# window_workbench.cpp wire Text zoom (a per-profile reading zoom for
+	# chats, comments and reports) beside Diff zoom. Presentation and local
+	# appearance settings only; no grant, provider, transport, mutation or
+	# publication path changes; full application and mutation-branch digests
+	# are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "2e15de73604ae8389186af4e7c1789e1e2f35e8b6a38669409c951cc82196eba"
+        "5f069a2bc4db6def5b62d31d9a71eb3116e4e9cfb0ddde0bf804cd0da072f34c"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

@@ -292,6 +292,21 @@ program and its own options the fixed arguments. An audit on 2026-11-19
 - Existing checkout: deliberate user selection for repository-wide context.
 - Private review workspace: default for bounded AI review, pinned to the exact review head and isolated from the active worktree. Native Agent-tab conversations retain it for later turns; one-shot requests dispose of it after completion.
 
+BetterPullReview checks the final process working folder where the harness
+reports it ([[BPR-2441]]). Fresh tool-free writing uses its own temporary
+folder. When an expected folder is set, Claude must report a matching
+working directory in its init frame. Codex App Server receives the folder
+on thread start and resume and must confirm it in the startup response
+before BetterPullReview sends the turn context. Model catalog requests
+and connected turns use their own protocol paths.
+
+Codex JSONL receives the folder through the exec-level `--cd` argument,
+including before `resume` and during Setup Check. A reported mismatch stops
+the run. Stock Codex JSONL may report only the thread ID. Setup Check then
+reports the instruction probe result with the folder unverified, and
+Agent-tab turn activity discloses the missing report. A wrapper must
+forward the option for Codex to use the requested folder.
+
 The disposable destination is owner-private and outside the retained cache.
 The cache actor initializes a new repository, transfers the exact requested head
 through Git pack plumbing, checks it out detached, and validates that no

@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2440"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "investigate-and-fix-agent-review-missing-pr-commits-and-wrong-cwd",
+  "created": "2026-12-01T03:37:40.450568+00:00",
+  "base": "7a35b5f2501c5cf56906bab82aeb2e58aa6040dd"
+}

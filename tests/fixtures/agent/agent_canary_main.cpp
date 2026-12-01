@@ -207,18 +207,19 @@ namespace {
 	/// requires the init frame to report no tools and no MCP servers.
 	bool ToolFreeLaunch = false;
 
-	void begin_output(const protocol aProtocol)
+	void begin_output(const protocol aProtocol, const std::string_view aCodexCwd = { })
 	{
 		switch (aProtocol) {
 		case protocol::codex_jsonl:
-			write_partial(
-				"{\"type\":\"thread.started\",\"thread_id\":\"canary-thread\"}\n"
-				"{\"type\":\"turn.started\"}\n");
+			write_partial(std::string{ "{\"type\":\"thread.started\",\"thread_id\":\"canary-thread\"" }
+						  + (aCodexCwd.empty() ? std::string{ } : ",\"cwd\":\"" + json_escape(aCodexCwd) + "\"")
+						  + "}\n{\"type\":\"turn.started\"}\n");
 			break;
 		case protocol::claude_stream_json:
 			write_partial(
 				std::string{ "{\"type\":\"system\",\"subtype\":\"init\","
 							 "\"session_id\":\"canary-session\",\"model\":\"canary-configured\",\"claude_code_version\":\"fixture-1\"" }
+				+ ",\"cwd\":\"" + json_escape(std::filesystem::current_path().generic_string()) + "\""
 				+ (ToolFreeLaunch ? ",\"tools\":[],\"mcp_servers\":[]" : "") + "}\n");
 			break;
 		case protocol::codex_app_server:
@@ -304,13 +305,19 @@ namespace {
 		}
 	}
 
+	[[nodiscard]] auto app_server_thread_response(const std::string_view aHandle) -> std::string
+	{
+		const auto cwd = json_escape(std::filesystem::current_path().generic_string());
+		return "{\"id\":1,\"result\":{\"model\":\"canary-reported\",\"reasoningEffort\":\"low\",\"cwd\":\"" + cwd
+			+ "\",\"thread\":{\"id\":\"" + json_escape(aHandle) + "\",\"cwd\":\"" + cwd + "\"}}}\n";
+	}
+
 	/// \brief Writes one complete payload-bearing transcript and nothing else.
 	///
-	/// \details Reads no standard input and dumps no argv, environment, or
-	/// workspace state, so a parent can drive it through an ordinary pipe
-	/// without first arranging a protocol conversation. External terminal has
-	/// no result frame to carry a payload, so this writes the sentinel that
-	/// makes the attempt visible and refusable instead of inventing framing.
+	/// \details Reads no standard input and dumps no argv or environment.
+	/// The App Server response reports the fixture's working directory.
+	/// External terminal has no result frame to carry a payload, so this
+	/// writes the sentinel that makes the attempt visible and refusable.
 	void findings_transcript(const protocol aProtocol, const std::string& aSession)
 	{
 		if (aProtocol == protocol::external_terminal) {
@@ -325,8 +332,7 @@ namespace {
 			// because delivering them together is the causal violation the
 			// protocol loop already refuses.
 			write_partial("{\"id\":0,\"result\":{}}\n");
-			write_partial(
-				"{\"id\":1,\"result\":{\"model\":\"canary-reported\",\"reasoningEffort\":\"low\",\"thread\":{\"id\":\"canary-thread\"}}}\n");
+			write_partial(app_server_thread_response("canary-thread"));
 			write_partial(
 				"{\"id\":2,\"result\":{\"turn\":{\"id\":\"canary-turn\","
 				"\"items\":[],\"status\":\"inProgress\"}}}\n");
@@ -353,19 +359,15 @@ namespace {
 		}
 		input += line + '\n';
 		if (aPreemptiveAppServer) {
-			const auto preemptive = std::string{
-				"{\"id\":0,\"result\":{}}\n"
-				"{\"id\":1,\"result\":{\"model\":\"canary-reported\",\"reasoningEffort\":\"low\",\"thread\":{\"id\":\"canary-thread\"}}}\n"
-				"{\"id\":2,\"result\":{\"turn\":{\"id\":\"canary-turn\","
-				"\"items\":[],\"status\":\"inProgress\"}}}\n"
-				"{\"method\":\"item/agentMessage/delta\",\"params\":{"
-				"\"threadId\":\"canary-thread\",\"turnId\":\"canary-turn\","
-				"\"itemId\":\"canary-item\",\"delta\":\"preemptive\"}}\n"
-				"{\"method\":\"turn/completed\",\"params\":{"
-				"\"threadId\":\"canary-thread\",\"turn\":{"
-				"\"id\":\"canary-turn\",\"items\":[],"
-				"\"status\":\"completed\",\"items\":[]}}}\n"
-			};
+			const auto preemptive = std::string{ "{\"id\":0,\"result\":{}}\n" } + app_server_thread_response("canary-thread") + "{\"id\":2,\"result\":{\"turn\":{\"id\":\"canary-turn\","
+																																"\"items\":[],\"status\":\"inProgress\"}}}\n"
+																																"{\"method\":\"item/agentMessage/delta\",\"params\":{"
+																																"\"threadId\":\"canary-thread\",\"turnId\":\"canary-turn\","
+																																"\"itemId\":\"canary-item\",\"delta\":\"preemptive\"}}\n"
+																																"{\"method\":\"turn/completed\",\"params\":{"
+																																"\"threadId\":\"canary-thread\",\"turn\":{"
+																																"\"id\":\"canary-turn\",\"items\":[],"
+																																"\"status\":\"completed\",\"items\":[]}}}\n";
 			std::cout.write(
 				preemptive.data(), static_cast<std::streamsize>(preemptive.size()));
 			std::cout.flush();
@@ -394,8 +396,7 @@ namespace {
 			}
 			std::exit(EXIT_SUCCESS);
 		}
-		write_partial(
-			"{\"id\":1,\"result\":{\"model\":\"canary-reported\",\"reasoningEffort\":\"low\",\"thread\":{\"id\":\"canary-thread\"}}}\n");
+		write_partial(app_server_thread_response("canary-thread"));
 
 		if (std::getline(std::cin, line)) {
 			input += line + '\n';
@@ -641,8 +642,12 @@ namespace {
 			   "\n";
 		out += R"({"type":"system","subtype":"hook_response","hook_id":"h1","hook_name":"SessionStart:startup","hook_event":"SessionStart","output":"","stdout":"","stderr":"","exit_code":0,"outcome":"success","uuid":"a2","session_id":"canary-session"})"
 			   "\n";
-		out += R"({"type":"system","subtype":"init","cwd":"/fixture/workspace","session_id":"canary-session","tools":["Read","Grep","Glob"],"mcp_servers":[{"name":"fixture","status":"connected"}],"model":"claude-sonnet-5-5","permissionMode":"default","slash_commands":["review"],"apiKeySource":"none","claude_code_version":"2.1.310","output_style":"default","agents":["general-purpose"],"skills":[],"plugins":[{"name":"fixture-plugin","path":"/fixture/plugin"}],"analytics_disabled":true,"product_feedback_disabled":true,"capabilities":{"interrupt":true},"startup_timing":{"total_ms":812},"fast_mode_state":"off","per_turn_effort_active":true,"view_mode":"default","uuid":"a3"})"
-			   "\n";
+		auto       cwdError   = std::error_code{ };
+		const auto currentDir = std::filesystem::current_path(cwdError);
+		const auto escapedCwd = json_escape(cwdError ? std::string{ "/fixture/workspace" } : currentDir.generic_string());
+		out += R"({"type":"system","subtype":"init","cwd":")" + escapedCwd
+			+ R"(","session_id":"canary-session","tools":["Read","Grep","Glob"],"mcp_servers":[{"name":"fixture","status":"connected"}],"model":"claude-sonnet-5-5","permissionMode":"default","slash_commands":["review"],"apiKeySource":"none","claude_code_version":"2.1.310","output_style":"default","agents":["general-purpose"],"skills":[],"plugins":[{"name":"fixture-plugin","path":"/fixture/plugin"}],"analytics_disabled":true,"product_feedback_disabled":true,"capabilities":{"interrupt":true},"startup_timing":{"total_ms":812},"fast_mode_state":"off","per_turn_effort_active":true,"view_mode":"default","uuid":"a3"})"
+			  "\n";
 		out += R"({"type":"user","message":{"role":"user","content":"<local-command-stdout>fixture note</local-command-stdout>"},"session_id":"canary-session","uuid":"a4"})"
 			   "\n";
 		out += R"({"type":"system","subtype":"thinking_tokens","tokens":120,"session_id":"canary-session","uuid":"a5"})"
@@ -793,7 +798,7 @@ namespace {
 					return 23;
 				}
 				const auto& handle = backend->Handle;
-				std::cout << "{\"id\":1,\"result\":{\"thread\":{\"id\":\"" << handle << "\"}}}\n"
+				std::cout << app_server_thread_response(handle)
 						  << std::flush;
 				continue;
 			}
@@ -891,7 +896,7 @@ namespace {
 				// no tool, uses none, and so reports no tool result.
 				const auto toolFree = argument_after(aCount, aArguments, "--disallowedTools") == "*";
 				if (turn == 1U) {
-					std::cout << "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"" << handle << "\",\"tools\":" << (toolFree ? "[]" : "[\"Read\",\"Grep\",\"Glob\",\"Bash\"]") << ",\"mcp_servers\":[]"
+					std::cout << "{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"" << json_escape(std::filesystem::current_path().generic_string()) << "\",\"session_id\":\"" << handle << "\",\"tools\":" << (toolFree ? "[]" : "[\"Read\",\"Grep\",\"Glob\",\"Bash\"]") << ",\"mcp_servers\":[]"
 							  << (toolFree ? ",\"plugins\":[]" : "") << "}\n";
 				}
 				if (!toolFree) {
@@ -1075,7 +1080,7 @@ auto main(int argc, char** argv) -> int
 		current_claude_transcript(stopsEarly);
 		return stopsEarly ? 3 : EXIT_SUCCESS;
 	}
-	begin_output(protocol);
+	begin_output(protocol, argument_after(argc, argv, "--report-codex-cwd"));
 	// [[BPR-0886]]. This switch's request is larger than a pipe holds, and the
 	// paced writer below sends three bytes a millisecond, so echoing it, and
 	// its hex, would take the run to its timeout by itself. Its length and

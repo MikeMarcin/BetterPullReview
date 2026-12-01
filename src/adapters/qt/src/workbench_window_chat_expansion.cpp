@@ -14,6 +14,7 @@
 #include "bpr/qt/chat_header_view.hpp"
 #include "bpr/qt/item_side_chat.hpp"
 #include "bpr/qt/keyboard_shortcuts.hpp"
+#include "bpr/qt/report_chats_drawer.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
 #include "bpr/qt/tour_side_chat.hpp"
 #include "bpr/qt/workbench_drawer.hpp"
@@ -119,13 +120,30 @@ namespace bpr::qt {
 		return {
 			.AgentTab   = drawer && AgentTab != nullptr && TrayTabs->currentIndex() == tray_findings_tab,
 			.Tour       = tour_chat_wide(),
-			.ReviewItem = ItemSideChat != nullptr && ItemSideChat->column_open() && ItemSideChat->tab_shown() && CentreStack != nullptr && CentreStack->currentWidget() == ComparisonPage,
+			.ReviewItem = item_chat_shown(drawer),
 		};
+	}
+
+	auto workbench_window::item_chat_shown(const bool aDrawerOpen) const -> bool
+	{
+		if (ItemSideChat == nullptr || !ItemSideChat->column_open() || !ItemSideChat->tab_shown()) {
+			return false;
+		}
+		// Beside a report the item's chat is the Comments drawer's page
+		// (`home_item_side_chat`); beside the code it is the centre's column.
+		if (ItemSideChat->in_drawer()) {
+			return aDrawerOpen && TrayTabs->currentIndex() == tray_comments_tab && drawer_content_now() == core::comments_drawer_content::report_chats && ReportChats != nullptr
+				&& ReportChats->page() == core::report_chats_page::chat;
+		}
+		return CentreStack != nullptr && CentreStack->currentWidget() == ComparisonPage;
 	}
 
 	auto workbench_window::drawer_chat_expanded() const -> bool
 	{
-		return ChatExpansion.expanded(core::chat_column::agent_tab) || ChatExpansion.expanded(core::chat_column::tour);
+		// The item's chat in the drawer widens the drawer as the Agent tab
+		// does; beside the code it covers the document column instead.
+		return ChatExpansion.expanded(core::chat_column::agent_tab) || ChatExpansion.expanded(core::chat_column::tour)
+			|| (ChatExpansion.expanded(core::chat_column::review_item) && ItemSideChat != nullptr && ItemSideChat->in_drawer());
 	}
 
 	auto workbench_window::keyboard_chat() const -> std::optional<core::chat_column>
@@ -177,8 +195,11 @@ namespace bpr::qt {
 			ItemSideChat->set_expansion(core::chat_expansion_offer_for(ChatExpansion, core::chat_column::review_item, shown));
 		}
 		if (aWas != ChatExpansion) {
-			const auto drawerWas = aWas.expanded(core::chat_column::agent_tab) || aWas.expanded(core::chat_column::tour);
-			const auto drawerNow = drawer_chat_expanded();
+			// The item's chat does not move while expanded (it is restored
+			// before it moves), so where it stands now is where it stood.
+			const auto itemInDrawer = ItemSideChat != nullptr && ItemSideChat->in_drawer();
+			const auto drawerWas    = aWas.expanded(core::chat_column::agent_tab) || aWas.expanded(core::chat_column::tour) || (aWas.expanded(core::chat_column::review_item) && itemInDrawer);
+			const auto drawerNow    = drawer_chat_expanded();
 			if (drawerNow && !drawerWas) {
 				ChatExpansionSizes         = CentralSplitter->sizes();
 				ChatExpansionSplitterWidth = CentralSplitter->width();
@@ -240,11 +261,11 @@ namespace bpr::qt {
 				// The centre keeps the floor the document column gave it, so a
 				// squeezed window shares its width out as it did: the drawers
 				// on the left do not grow into what the column gave up.
-				const auto item = ChatExpansion.expanded(core::chat_column::review_item);
+				const auto item = !itemInDrawer && ChatExpansion.expanded(core::chat_column::review_item);
 				if (item && !aWas.expanded(core::chat_column::review_item)) {
 					ChatExpansionCentreMinimum = CentreSurface->minimumWidth();
 					CentreSurface->setMinimumWidth(std::max(ChatExpansionCentreMinimum, CentreSurface->minimumSizeHint().width()));
-				} else if (!item && aWas.expanded(core::chat_column::review_item)) {
+				} else if (!item && !itemInDrawer && aWas.expanded(core::chat_column::review_item)) {
 					CentreSurface->setMinimumWidth(ChatExpansionCentreMinimum);
 				}
 				DocumentColumn->setVisible(!item);

@@ -1232,6 +1232,13 @@ namespace {
 			   "an unreadable launcher is named with its version and the fix, not a decoder error");
 		expect(!qt::setup_failure_words(core::agent_setup_failure::output_unreadable, QStringLiteral("Launcher Codex"), QStringLiteral("protocol_failure")).contains(QStringLiteral("says it is")),
 			   "with no version printed none is claimed");
+		// [[BPR-2440]]. A launcher that starts in another folder names where it started.
+		const auto wrongFolder = qt::setup_failure_words(core::agent_setup_failure::working_directory_mismatch, QStringLiteral("Sandbox Claude"), QStringLiteral("reported_cwd: /sandbox/other-repo\n"));
+		expect(wrongFolder.contains(QStringLiteral("/sandbox/other-repo")) && wrongFolder.contains(QStringLiteral("working directory")),
+			   "a working-directory mismatch names the reported folder and remedy");
+		const auto wrongFolderPlain = qt::setup_failure_words(core::agent_setup_failure::working_directory_mismatch, QStringLiteral("Sandbox Claude"), QString{ });
+		expect(wrongFolderPlain.contains(QStringLiteral("did not confirm its working folder")) && wrongFolderPlain.contains(QStringLiteral("working directory")),
+			   "without reported_cwd it still explains the mismatch");
 	}
 
 	/// [[BPR-1859]]. Owner, 2026-11-04: "I want to be able to run agent

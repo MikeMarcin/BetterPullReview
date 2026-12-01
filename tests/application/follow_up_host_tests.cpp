@@ -134,6 +134,13 @@ auto main() -> int
 	// Another item: its own follow-up; the first is kept for its key.
 	expect(host.open(suggestion("finding:2")) && published.back().Open->Rounds.empty(), "another item opens its own follow-up");
 	expect(host.open(suggestion("finding:1")) && published.back().Open->Rounds.size() == 1U, "the first comes back with its rounds");
+	// Every chat held is published in brief, open or not, for the list of a
+	// report's chats.
+	{
+		const auto& chats = published.back().Chats;
+		expect(chats.size() == 2U && chats[0].Key == "finding:1" && chats[0].Rounds == 1U && chats[0].Excerpt == "Because it is called from both branches." && chats[1].Key == "finding:2" && chats[1].Rounds == 0U,
+			   "every held chat is published in brief, by key");
+	}
 
 	// A proposal: shown, not applied, until Use.
 	answer = std::expected<std::string, std::string>{ "issue: `step()` runs twice; call it once after the branch." };
