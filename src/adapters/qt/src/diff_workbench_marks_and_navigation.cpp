@@ -1420,7 +1420,7 @@ namespace bpr::qt {
 		auto turn = QElapsedTimer{ };
 		turn.start();
 		const auto recordTurn = qScopeGuard([&] {
-			Statistics.LongestMeasurementBatchNanoseconds = std::max(Statistics.LongestMeasurementBatchNanoseconds, turn.nsecsElapsed());
+			Statistics.LongestMeasurementBatchNanoseconds = std::max<std::int64_t>(Statistics.LongestMeasurementBatchNanoseconds, turn.nsecsElapsed());
 		});
 		if (!CurrentResult) {
 			PendingGeometryTriggers = diff_geometry_rebuild_trigger::none;
