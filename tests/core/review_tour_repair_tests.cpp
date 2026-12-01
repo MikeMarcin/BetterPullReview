@@ -208,13 +208,13 @@ namespace {
 			return repair.Gap;
 		};
 		expect(gap(tour, { }) == tour_source_gap::files_unread, "without the pull request's files at its head, nothing says the lines are there");
-		auto files = fixture.Files;
+		auto files         = fixture.Files;
 		files.front().Path = "docs/other.md";
 		expect(gap(tour, files) == tour_source_gap::outside_pull_request, "a path the pull request does not have");
-		files = fixture.Files;
+		files                = fixture.Files;
 		files.front().OnHead = false;
 		expect(gap(tour, files) == tour_source_gap::outside_pull_request, "a file the head deleted");
-		files = fixture.Files;
+		files                   = fixture.Files;
 		files.front().HeadLines = 3U;
 		expect(gap(tour, files) == tour_source_gap::outside_pull_request, "lines past the file's end at the head");
 		files.front().HeadLines.reset();
@@ -227,7 +227,7 @@ namespace {
 		source.Side   = diff_side::left;
 		source.Commit = tour.Base;
 		expect(tour_source_gap_of(tour, source, false, fixture.Files) == tour_source_gap::unread, "base lines whose code was not read");
-		auto blank     = tour.Stops.front();
+		auto blank = tour.Stops.front();
 		blank.Original.reset();
 		blank.Destination.reset();
 		expect(plan_tour_stop_repair(tour, blank, { }, fixture.Files).Gap == tour_source_gap::no_lines, "a stop with no lines");

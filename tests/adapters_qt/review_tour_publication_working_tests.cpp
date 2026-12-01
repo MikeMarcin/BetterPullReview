@@ -289,8 +289,8 @@ namespace {
 
 		// [[BPR-2462]]. Stops whose lines GitHub cannot show: why, and only
 		// the way out that helps; no other connection shows other lines.
-		using gap         = core::tour_source_gap;
-		const auto lines  = std::vector<application::tour_refused_stop>{ { .Number = 1U, .Id = core::tour_stop_id{ 1U }, .Problem = core::tour_destination_problem::source_unavailable, .Gap = gap::outside_pull_request }, { .Number = 2U, .Id = core::tour_stop_id{ 2U }, .Problem = core::tour_destination_problem::source_unavailable, .Gap = gap::outside_pull_request } };
+		using gap        = core::tour_source_gap;
+		const auto lines = std::vector<application::tour_refused_stop>{ { .Number = 1U, .Id = core::tour_stop_id{ 1U }, .Problem = core::tour_destination_problem::source_unavailable, .Gap = gap::outside_pull_request }, { .Number = 2U, .Id = core::tour_stop_id{ 2U }, .Problem = core::tour_destination_problem::source_unavailable, .Gap = gap::outside_pull_request } };
 		editor.present_publication({ .Status = "Not published.", .Phase = phase::attention, .Banner = application::tour_publication_refusal(lines, 2U) });
 		QApplication::processEvents();
 		const auto moveOnly = banner->buttons();

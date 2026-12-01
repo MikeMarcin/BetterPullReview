@@ -162,8 +162,8 @@ namespace bpr::core {
 		}
 		auto observed            = aObservation;
 		observed.SourceAvailable = true;
-		const auto head     = aTour.ObservedHead.value_or(aTour.Head);
-		const bool current  = source->Commit == (source->Side == diff_side::right ? head : aTour.Base);
+		const auto head          = aTour.ObservedHead.value_or(aTour.Head);
+		const bool current       = source->Commit == (source->Side == diff_side::right ? head : aTour.Base);
 		if (!current) {
 			observed.Subject = tour_subject::historical;
 		} else if (source->Side == diff_side::right && observed.Subject == tour_subject::current_diff) {

@@ -46,11 +46,11 @@ namespace bpr::core {
 	/// publication or staging authority. The host binds all observations to Head.
 	struct tour_destination_repair
 	{
-		tour_stop_id                     Stop;
-		std::size_t                      Number = 0U;
-		std::string                      Title;
-		tour_destination_plan            Destination;
-		tour_destination_problem         Problem = tour_destination_problem::none;
+		tour_stop_id             Stop;
+		std::size_t              Number = 0U;
+		std::string              Title;
+		tour_destination_plan    Destination;
+		tour_destination_problem Problem = tour_destination_problem::none;
 		/// [[BPR-2462]]. For `source_unavailable`, why.
 		tour_source_gap                  Gap = tour_source_gap::none;
 		std::optional<tour_source_range> Repin;

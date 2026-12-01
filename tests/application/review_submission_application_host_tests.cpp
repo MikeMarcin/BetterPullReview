@@ -42,7 +42,7 @@ namespace {
 		expect(application::tour_stops_that_publish(11U, 12U) == "11 of 12 stops can publish as they are.", "eleven of twelve");
 		expect(application::tour_stops_that_publish(0U, 1U) == "The stop cannot publish as it is.", "a tour of one stop");
 		expect(application::tour_stops_that_publish(2U, 2U) == "All two stops can publish as they are.", "every stop");
-		const auto stop = [](const std::size_t aNumber, const problem aProblem, const gap aGap = gap::none) { return application::tour_refused_stop{ .Number = aNumber, .Id = core::tour_stop_id{ aNumber * 10U }, .Problem = aProblem, .Gap = aGap }; };
+		const auto stop    = [](const std::size_t aNumber, const problem aProblem, const gap aGap = gap::none) { return application::tour_refused_stop{ .Number = aNumber, .Id = core::tour_stop_id{ aNumber * 10U }, .Problem = aProblem, .Gap = aGap }; };
 		const auto outside = std::vector{ stop(1U, problem::source_unavailable, gap::outside_pull_request), stop(2U, problem::source_unavailable, gap::outside_pull_request), stop(3U, problem::source_unavailable, gap::outside_pull_request), stop(4U, problem::source_unavailable, gap::outside_pull_request) };
 		auto       banner  = application::tour_publication_refusal(outside, 4U);
 		expect(banner.Title == "GitHub cannot show these stops' lines" && banner.Why == "Stops 1 to 4 are on lines this pull request's files do not have at its head." && banner.OnGitHub == "Nothing was sent. None of the four stops can publish as they are.", "lines outside the pull request say so");

@@ -129,22 +129,22 @@ auto main(int argc, char** argv) -> int
 	server->StagedQualified = true;
 	std::unique_ptr<app::github_application> application;
 	try {
-		auto options                   = app::detail::github_public_path_fixture_options{ .ApplicationDataRoot = dataRoot, .ReviewSubmissionServer = server, .RepeatReadSessions = true };
-		options.ViewerAuthors          = true;
-		options.ClaudeAgentExecutable  = std::filesystem::path{ data.path().toStdString() } / "fixture-agent-search" / ("claude" + agent.extension().string());
-		options.ClaudeSearch           = search;
-		options.FixtureAgentSession    = true;
+		auto options                  = app::detail::github_public_path_fixture_options{ .ApplicationDataRoot = dataRoot, .ReviewSubmissionServer = server, .RepeatReadSessions = true };
+		options.ViewerAuthors         = true;
+		options.ClaudeAgentExecutable = std::filesystem::path{ data.path().toStdString() } / "fixture-agent-search" / ("claude" + agent.extension().string());
+		options.ClaudeSearch          = search;
+		options.FixtureAgentSession   = true;
 		// The GHES contract served over the two-file reading graph: the same
 		// pull request's files and commits, on an Enterprise host.
 		options.GhesCliSourceUpdateCourse = mode == "ghes";
 		const auto fixture                = mode == "ghes" ? app::detail::github_public_path_fixture::ghes_3_18 : app::detail::github_public_path_fixture::profile_window_restoration_v1;
 		auto       terminal               = false;
 		auto       startup                = access::start(fixture, options, [&](auto aResult) {
-            terminal = true;
-            if (aResult) {
-                application = std::move(*aResult);
-            }
-        });
+			terminal = true;
+			if (aResult) {
+				application = std::move(*aResult);
+			}
+		});
 		wait([&] { return terminal && startup && startup->is_quiescent(); }, "the application starts");
 		expect(application != nullptr, "the application is admitted");
 		application->show();
