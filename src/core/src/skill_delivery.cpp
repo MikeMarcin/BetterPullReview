@@ -152,15 +152,19 @@ namespace bpr::core {
 			}
 		}
 
-		/// The folder of each skill inside `named-skills`: its name, with a
-		/// number after the second of one name (a personal skill and the
-		/// repository's may share one).
+		/// The folder of each skill inside `named-skills`: its name, or its
+		/// name with the first number that makes it a folder no earlier
+		/// skill has (a personal skill and the repository's may share a
+		/// name, and another skill may be named like a numbered one).
 		[[nodiscard]] auto member_folders(const std::span<const skill_stage_input> aSkills) -> std::vector<std::string>
 		{
 			auto folders = std::vector<std::string>{ };
 			for (const auto& skill : aSkills) {
-				const auto earlier = static_cast<std::size_t>(std::ranges::count(aSkills.first(folders.size()), skill.Name, &skill_stage_input::Name));
-				folders.push_back(earlier == 0U ? skill.Name : skill.Name + "-" + std::to_string(earlier + 1U));
+				auto folder = skill.Name;
+				for (auto number = std::size_t{ 2U }; std::ranges::find(folders, folder) != folders.end(); ++number) {
+					folder = skill.Name + "-" + std::to_string(number);
+				}
+				folders.push_back(std::move(folder));
 			}
 			return folders;
 		}

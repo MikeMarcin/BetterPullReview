@@ -157,6 +157,19 @@ namespace {
 			   "a second skill of one name gets a folder of its own, and a text ends in a newline");
 		expect(stage && holds(*stage, "skills/named-skills/voice/tone.md", "TONE") && holds(*stage, "skills/named-skills/voice-2/tone.md", "TEAM"), "each skill's files sit in its folder");
 		expect(text != nullptr && text->Bytes.find("allowed-tools") == std::string::npos, "nothing is granted");
+		const auto crowded = plan_skill_stage(std::vector<skill_stage_input>{
+			{ .Name = "voice", .Description = { }, .Text = "A", .Files = { { .Path = "a.md", .Bytes = "1" } } },
+			{ .Name = "voice-2", .Description = { }, .Text = "B", .Files = { { .Path = "a.md", .Bytes = "2" } } },
+			{ .Name = "voice", .Description = { }, .Text = "C", .Files = { { .Path = "a.md", .Bytes = "3" } } },
+		});
+		expect(crowded && holds(*crowded, "skills/named-skills/voice/a.md", "1") && holds(*crowded, "skills/named-skills/voice-2/a.md", "2") && holds(*crowded, "skills/named-skills/voice-3/a.md", "3"),
+			   "a second skill of one name never takes a folder another skill has");
+		auto paths = std::vector<std::string>{ };
+		for (const auto& file : crowded->Files) {
+			paths.push_back(file.Path);
+		}
+		std::ranges::sort(paths);
+		expect(std::ranges::adjacent_find(paths) == paths.end(), "no staged path is written twice");
 	}
 } // namespace
 
