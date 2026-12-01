@@ -69,6 +69,8 @@ namespace bpr::core {
 		bool Unread = false;
 		/// A resolved thread.
 		bool Resolved = false;
+		/// It holds a reply to me that still waits (`decide_replies_to_me`).
+		bool RepliesToMe = false;
 		/// Never filtered out: the open thread, one holding my unsent reply.
 		bool Kept = false;
 		/// [[BPR-2171]]. Its author is a bot, as `author_is_bot` decided.
@@ -82,6 +84,9 @@ namespace bpr::core {
 	{
 		bool UnreadOnly     = false;
 		bool UnresolvedOnly = false;
+		/// Only comments holding a reply to me that still waits. While it is
+		/// on, no fold holds one of them.
+		bool RepliesToMe = false;
 		/// [[BPR-1089]]. Exactly these comments, by identity.
 		std::optional<std::set<std::string>> Listed;
 		/// [[BPR-2171]]. Name each file once, on a `file` row over its
@@ -231,6 +236,8 @@ namespace bpr::core {
 		no_new_unresolved,
 		/// The drill-down's list names no comment the conversation holds.
 		no_match,
+		/// No comment holds a reply to me that still waits.
+		no_replies_to_me,
 	};
 
 	/// \brief [[BPR-1808]]. What the conversation's filters leave, counted

@@ -192,7 +192,10 @@ namespace bpr::application {
 			aProjection.Status.Viewer = viewer;
 			aProjection.Status.Roles  = core::decide_review_roles(facts);
 
-			auto        attention = core::status_attention_facts{ .Viewer = viewer, .RepliesToMe = aProjection.SinceLastReview.RepliesToMe };
+			// Replies to me are not decided here: which of them still wait
+			// depends on what I have read, which the conversation knows
+			// (`core::attend_replies_to_me`).
+			auto        attention = core::status_attention_facts{ .Viewer = viewer };
 			const auto& merge     = aSnapshot.Merge;
 			attention.Conflicts   = merge.Assessment == github_merge_assessment::conflicts
 				&& (merge.Availability == github_observation_availability::available || merge.Stale);

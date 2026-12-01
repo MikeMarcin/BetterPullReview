@@ -1760,6 +1760,15 @@ bpr_enable_warnings(test_better_pull_review_agent_program_bundle_core_tests)
 bpr_add_network_isolated_test(NAME core_agent_program_bundle COMMAND test_better_pull_review_agent_program_bundle_core_tests)
 set_tests_properties(core_agent_program_bundle PROPERTIES PASS_REGULAR_EXPRESSION "agent-program-bundle-tests:pass")
 
+# Which replies to me still wait (unread, not resolved, not answered by me),
+# their tally, and the Overview's attention entry laid over the accepted read.
+bpr_add_executable(test_replies_to_me replies_to_me_tests.cpp)
+target_link_libraries(test_replies_to_me PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_replies_to_me)
+bpr_enable_warnings(test_replies_to_me)
+bpr_add_network_isolated_test(NAME core_replies_to_me COMMAND test_replies_to_me)
+set_tests_properties(core_replies_to_me PROPERTIES PASS_REGULAR_EXPRESSION "REPLIES_TO_ME_OK")
+
 # [[BPR-1779]]. The conversation views list comments; a review is the bundle
 # they were posted in, and only a verdict that matters adds a row of its own.
 bpr_add_executable(test_conversation_timeline conversation_timeline_tests.cpp)

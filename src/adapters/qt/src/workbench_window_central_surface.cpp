@@ -639,6 +639,8 @@ namespace bpr::qt {
 		OverviewPage->set_file_dispatch([this](const QString& aPath) { enter_review_at(aPath); });
 		// [[BPR-1589]]. My review's Go to them: Threads, with Only new on.
 		OverviewPage->set_new_threads_dispatch([this] { show_new_threads(); });
+		// Needs attention's replies to me: Discuss, with Replies to you on.
+		OverviewPage->set_replies_to_me_dispatch([this] { show_replies_to_me(); });
 		// Its conversation line opens Discuss on the pull request.
 		OverviewPage->set_new_conversation_dispatch([this] {
 			if (Modality != nullptr && HasGithubPullRequest) {
@@ -1416,6 +1418,7 @@ namespace bpr::qt {
 				ConversationPanel->present_notice(QString{ });
 			}
 		});
+		ConversationPanel->set_replies_to_me_observer([this] { present_replies_to_me(); });
 		// [[BPR-1844]]. A reviewer's own filter choice: this window's, and
 		// remembered for the next pull request any window opens.
 		ConversationPanel->set_filter_choice_dispatch([this](const core::filter_view aView, const core::view_filter_choice aChoice) { choose_view_filter(aView, aChoice); });

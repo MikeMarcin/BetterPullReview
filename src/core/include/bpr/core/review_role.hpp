@@ -152,8 +152,11 @@ namespace bpr::core {
 	{
 		status_attention_kind Kind  = status_attention_kind::conflicts;
 		std::size_t           Count = 0U;
-		/// The failed checks' or the awaited reviewers' names, in order.
+		/// The failed checks' or the awaited reviewers' names, in order; for
+		/// replies to me, who wrote them.
 		std::vector<std::string> Names;
+		/// For replies to me, the conversations that hold them; zero otherwise.
+		std::size_t Conversations = 0U;
 
 		auto operator<=>(const status_attention&) const = default;
 	};
@@ -169,11 +172,13 @@ namespace bpr::core {
 		/// Outstanding review requests, code owners first; a request of mine
 		/// is my role, not something I wait on.
 		std::vector<std::string> WaitingOn;
-		std::size_t              RepliesToMe = 0U;
 	};
 
 	/// \brief Decides the attention list in RFC-BPR-0085's order: conflicts,
-	/// failed checks, who is waited on, replies to me. Only what applies.
+	/// failed checks, who is waited on. Only what applies.
+	/// \details Replies to me end the list, but which of them still wait
+	/// depends on what I have read, which these facts do not say:
+	/// `attend_replies_to_me` (`replies_to_me.hpp`) lays them over this list.
 	[[nodiscard]] auto decide_status_attention(const status_attention_facts& aFacts) -> std::vector<status_attention>;
 } // namespace bpr::core
 

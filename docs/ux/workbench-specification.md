@@ -205,7 +205,8 @@ does not change. The core routes the pick (`route_workbench_thread`): the
 window reports the destination asked for, whether the row is my draft, and
 which of Discuss's filters would hide the thread (File scope on another
 file, Only new on a thread with nothing new, Hide resolved on a resolved
-thread, an Overview count's list that leaves it out). Discuss turns off
+thread, an Overview count's list that leaves it out, Replies to you on a
+thread with no reply to me that waits). Discuss turns off
 exactly those and no other, and its notice says so: "To show this thread,
 Discuss turned off File scope, Only new and Hide resolved." The notice goes
 when the reviewer changes a filter or picks again. My draft is written beside
@@ -220,6 +221,34 @@ same new markers and Mark read/unread actions in Discuss. The Status drawer's
 disappears when the count reaches zero. Next new comment (⌥N on macOS)
 visits file threads first, then pathless posts in Discuss order, widening
 Discuss's file scope when needed. Open in Review is unavailable for a pathless post.
+
+**Replies to me that still wait** (owner, 2026-12-01: "I should be able to
+click on '1 reply to you' in the overview to see the replies to me in discuss?
+Although more useful would be unread, unresolved, and unresponded to (by me)
+replies to me."). A reply to me waits while three things hold: I have not read
+it, its thread is not resolved, and I have not answered it (no post of mine
+follows it in the thread). It is to me when I wrote in the thread before it, or
+when it mentions me as GitHub links a mention; a pull request comment or a
+review summary that mentions me is one too. An outdated thread counts as any
+other. The core decides this per conversation (`decide_replies_to_me`), and
+the Status drawer and Discuss both show that one decision:
+
+- The Status drawer's Needs attention ends with **N new replies to you**, and
+  under it who wrote them ("From jiayin and tbutler"), led by "In 5 threads,"
+  when a thread holds several. The row is the action, as the conflicts row is:
+  a press, Return or Space opens Discuss on the whole pull request with
+  **Replies to you** on, the list holding the keyboard and no thread opened,
+  so arriving reads nothing. With none waiting there is no row.
+- Discuss's band has the chip **Replies to you** after Fold bots, with the same
+  count in blue. On, Discuss lists only the conversations holding such a reply;
+  the open thread is kept while it is read, as with Only new. Up, Down and next
+  new comment move among what is listed, and next new comment leaves the chip
+  on. It is off when a pull request opens and is not remembered for the next
+  one. Clear filters and an Overview count's drill-down turn it off.
+- Reading a reply, answering it or resolving its thread takes it out of the
+  count and, once the thread is closed, out of the list, without a refresh.
+  With the chip on and nothing left the list says "No new replies to you.
+  Clear filters to show every thread."
 
 [[BPR-1667]] distinguishes an empty overall review comment from that review's
 file comments. Approved and Commented summaries without prose say “No overall
@@ -3366,14 +3395,17 @@ hairline under the band. From the left: the scope as two segments, **Pull
 request** and **File**, with the file chosen in a menu right after File while
 File is on (hidden otherwise); Only new as a chip with the ring-and-dot glyph
 and the count of threads with new posts in blue; Hide resolved as a chip with
-the struck ring; an Overview count's drill-down ([[BPR-1089]]) as a pill with
+the struck ring; Fold bots; Replies to you, with the reply arrow, its words and
+the count of replies to me that still wait in blue (the band's own item, so a
+narrow band wraps it onto a row of its own); an Overview count's drill-down
+([[BPR-1089]]) as a pill with
 the count's mark, its caption and a ×. At the right end are the counts, in
 semibold numbers with quieter words ("39 threads  27 unresolved"), and
 Clear filters as a funnel icon. The band wraps onto more rows when the list is
 narrow, as it is beside the composer ([[BPR-1212]]). Every control keeps its
 accessible name ("Whole pull request", "File scope", "Thread file
-scope", "Unread only", "Unresolved only", "Clear filters", "Show every
-thread", "Threads summary") and has a tooltip. The counts' accessible
+scope", "Unread only", "Unresolved only", "Replies to you", "Clear filters",
+"Show every thread", "Threads summary") and has a tooltip. The counts' accessible
 text is the whole sentence, with the pathless-content note in File scope. Tab
 walks scope, file, filters, the drill-down's ×, Clear, then the notes. The two
 scope segments are one stop, as radio buttons are: the arrows choose. A focus

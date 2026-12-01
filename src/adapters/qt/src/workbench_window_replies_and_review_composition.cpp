@@ -185,7 +185,10 @@ namespace bpr::qt {
 		if (ConversationPanel == nullptr || ConversationPanel->cards() == nullptr) {
 			return;
 		}
-		const auto& unread = ConversationPanel->cards()->unread_conversations_in_navigation_order();
+		// While Discuss lists only the replies to me, next new walks those and
+		// leaves the filter on.
+		const auto  replies = ConversationPanel->discuss() && ConversationPanel->discuss_view().RepliesToMe;
+		const auto& unread  = replies ? ConversationPanel->cards()->replies_to_me_in_navigation_order() : ConversationPanel->cards()->unread_conversations_in_navigation_order();
 		if (unread.empty()) {
 			return;
 		}
