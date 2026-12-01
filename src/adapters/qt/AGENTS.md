@@ -75,8 +75,9 @@ themes, rendering mechanics, and event translation.
   been disallowed by our tests."). `application_composed_drawer_fit_scale_100`,
   `_200` and, on macOS, `_cocoa`
   (`tests/end_to_end/composed_drawer_fit_public_path.cpp`) drive the desktop
-  composition with the Fixture agent through Comments, the Agent tab and the
-  Tour tab's chat column, drag the drawer to 280, 300, 340 and 420 pixels in
+  composition with the Fixture agent through Comments, the Agent tab, the
+  tour's tab with its chats in the drawer beside it (RFC-BPR-0133) and the
+  drawer's follower, drag the drawer to 280, 300, 340 and 420 pixels in
   each state, and refuse a horizontal bar, sideways range, content wider than
   its viewport, a control outside the drawer, a button narrower than its
   words, a chip drawn over another, a button's face or a text field cut by
@@ -283,14 +284,14 @@ themes, rendering mechanics, and event translation.
   `tests/adapters_qt/github_conversation_panel_tests.cpp` is the pattern. A
   window kept off screen is never made active, so a look that shows keyboard
   focus tells Qt the window is active first.
-- A look of the right drawer (Comments, the Agent tab, the Tour tab and its
-  chat) is drawn by the composed course above, from the application's own
+- A look of the right drawer (Comments, the Agent tab, the Tour tab's chats
+  and follower) or of the tour's tab is drawn by the composed course above, from the application's own
   window with the Fixture agent: `BPR_COMPOSED_DRAWER_RENDER_ROOT`, under
   `BPR_NATIVE_LOOK=1`. The owner, 2026-11-25, of a tour chat drawn as a
   window of its own with canned turns: "No, doesnt look like your
-  screenshots." The real column sits beside the tour in a drawer a person
-  drags, and shows what only a run makes: its activity line, its prompts,
-  its notices.
+  screenshots." The real chat sits in the drawer a person drags, beside the
+  tour's tab, and shows what only a run makes: its activity line, its
+  prompts, its notices.
 - On Windows every Qt test executable of `tests/adapters_qt` runs offscreen
   with the Windows fonts (`QT_QPA_FONTDIR` from `%WINDIR%` unless set) and
   Segoe UI 9 pt (`windows_fonts_startup.cpp`, [[BPR-2200]]). Without them

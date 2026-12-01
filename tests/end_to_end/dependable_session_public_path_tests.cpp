@@ -141,6 +141,9 @@ try {
 		.OpenPullRequests = {
 			{ .Number = 17U, .Author = "contributor-a", .RequestedUsers = { "octo-reviewer" } },
 			{ .Number = 18U, .Author = "contributor-b", .RequestedUsers = { "octo-reviewer" } },
+			// RFC-BPR-0133. The account's own pull request: a tour is written
+			// by its author alone.
+			{ .Number = 19U, .Author = "octo-reviewer" },
 		},
 	};
 	app::github_application* owner    = nullptr;
@@ -169,6 +172,7 @@ try {
 	window->choose_home(true);
 	const auto first  = QStringLiteral("octo-org/review-repository#17");
 	const auto second = QStringLiteral("octo-org/review-repository#18");
+	const auto own    = QStringLiteral("octo-org/review-repository#19");
 	wait_for([&] { return row_of(*window, first).View != nullptr && row_of(*window, second).View != nullptr; }, "the pull requests are listed");
 
 	auto* const overview = window->overview_page();
@@ -322,37 +326,41 @@ try {
 	observe(*window, "superseded-ended", 0);
 	expect(!editor->waiting_panel()->isVisible(), "the page no longer says the review is being submitted");
 
-	// 6. AC06, AC07: a review left on the Tour tab with its side chat open
-	// does not leak into the next one opened, another or the same again;
-	// the remembered filters and the drawer widths are kept.
+	// 6. AC06, AC07: a pull request left on its tour's tab (RFC-BPR-0133)
+	// with a tour chat open in the drawer does not leak into the next one
+	// opened, another or the same again; the remembered filters and the
+	// drawer widths are kept.
 	const auto leaveOnTour = [&](const QString& aIdentity) {
 		open(aIdentity);
-		window->tray_tabs()->setCurrentIndex(1);
-		window->tour_editor()->side_chat()->open(core::tour_thread{ }, std::nullopt, false);
+		wait_for([&] { return window->tour_writing_offered() && window->prepare_tour_action()->isEnabled() && !window->tour_editor()->shown().Loading; }, "the author's own pull request offers its tour", 10'000);
+		window->open_tour_tab();
+		wait_for([&] { return window->tour_tab_shown(); }, "the tour's tab opens", 10'000);
+		window->tour_editor()->toggle_side_chat(core::tour_thread{ });
 		QApplication::processEvents();
 		observe(*window, "left-on-tour", 0);
-		std::cout << "dependable-session:observe tray=" << window->tray_tabs()->currentIndex() << " chat_open=" << window->tour_editor()->side_chat()->column_open() << '\n';
-		expect(window->tray_tabs()->currentIndex() == 1 && window->tour_editor()->side_chat()->column_open(), "the review is left on the Tour tab with its side chat open");
+		const auto tray = window->tray_tabs()->accessibleTabName(window->tray_tabs()->currentIndex());
+		std::cout << "dependable-session:observe tray=" << tray.toStdString() << " chat=" << window->tour_editor()->side_chat()->current().has_value() << " tour_tab=" << window->tour_tab_shown() << '\n';
+		expect(window->tour_tab_shown() && tray == QStringLiteral("Tour") && window->tour_editor()->side_chat()->current().has_value() && window->tour_editor()->side_chat()->isVisible(), "the pull request is left on its tour's tab with a tour chat open in the drawer");
 	};
 	const auto fresh = [&](const char* aWhat) {
-		std::cout << "dependable-session:observe opened tray=" << window->tray_tabs()->currentIndex() << " chat_open=" << window->tour_editor()->side_chat()->column_open() << " tour_page=" << window->tour_page_open() << '\n';
-		expect(window->tray_tabs()->currentIndex() == 0 && !window->tour_editor()->side_chat()->column_open() && !window->tour_page_open(), aWhat);
+		std::cout << "dependable-session:observe opened tray=" << window->tray_tabs()->currentIndex() << " chat=" << window->tour_editor()->side_chat()->current().has_value() << " tour_tab=" << window->tour_tab_shown() << '\n';
+		expect(window->tray_tabs()->currentIndex() == 0 && !window->tour_editor()->side_chat()->isVisible() && !window->tour_tab_shown(), aWhat);
 	};
 	open(first);
 	QApplication::processEvents();
 	const auto filters = window->view_filters();
 	const auto width   = window->conversations_drawer()->width();
-	leaveOnTour(first);
+	leaveOnTour(own);
 	open(second);
 	QApplication::processEvents();
-	fresh("another pull request opens on Comments with no tour side chat");
+	fresh("another pull request opens on Comments with no tour's tab and no tour chat");
 	expect(window->view_filters() == filters, "the remembered filters are kept");
 	std::cout << "dependable-session:observe drawer_width before=" << width << " after=" << window->conversations_drawer()->width() << '\n';
 	expect(window->conversations_drawer()->width() == width, "the drawer's width is kept");
-	leaveOnTour(second);
-	open(second);
+	leaveOnTour(own);
+	open(own);
 	QApplication::processEvents();
-	fresh("the same pull request reopened from Home opens on Comments with no tour side chat");
+	fresh("the same pull request reopened from Home opens on Comments with no tour's tab and no tour chat");
 
 	// 5. AC05: the log says where each submission waited and how it ended.
 	const auto logs = tests::read_diagnostic_logs(root);

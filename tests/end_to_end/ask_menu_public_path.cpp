@@ -253,6 +253,11 @@ auto main(int argc, char** argv) -> int
 		// [[BPR-2179]] look prompts-v002: the queue course starts with the
 		// look's seeded prompts, whose conditions nest.
 		options.PromptExamplesLook = course == "queue";
+		// RFC-BPR-0133. Tour writing is the author's: the tour course's
+		// account opened the pull request.
+		if (course == "tour-queue") {
+			options.PullRequestAuthor = application::github_actor_record{ .Actor = application::github_actor_id{ "U_fixture_jiayin" }, .Login = "jiayin" };
+		}
 		auto terminal              = false;
 		auto startup               = access::start(app::detail::github_public_path_fixture::returning_review_v1,
 												   std::move(options), [&](auto aResult) { terminal = true; if (aResult) { application = std::move(*aResult); } });
@@ -613,7 +618,10 @@ auto main(int argc, char** argv) -> int
 			// the draft's answer as the Ask more seed and the proposal in the
 			// request, and revises that proposal.
 			agent_ready(window);
-			window.open_review_tour();
+			// RFC-BPR-0133. The tour is written in its own tab, by the pull
+			// request's author.
+			window.open_tour_tab();
+			wait([&] { return window.tour_tab_shown(); }, "the tour's tab opens");
 			auto* const editor = window.tour_editor();
 			auto* const panel  = editor->tour_agent();
 			auto* const chat   = editor->side_chat();

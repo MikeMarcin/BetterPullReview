@@ -424,6 +424,9 @@ namespace bpr::qt {
 		void                                                                       move_selection(int aOffset);
 		void                                                                       next_stop(int aOffset);
 		void                                                                       next_changed_stop();
+		/// \brief RFC-BPR-0133. A stop arrived at: beside the follower its code
+		/// shows; in the tour's tab nothing moves.
+		void                                                                       arrive_at_stop();
 		void                                                                       place_stop_card();
 		void                                                                       place_stop_card_now();
 		void                                                                       fit_route();
@@ -471,7 +474,6 @@ namespace bpr::qt {
 		std::function<void(std::vector<application::markdown_blob_snippet_request>)> PermalinkDispatch;
 		/// The place link pressed: the one gesture of the tour's tab that
 		/// opens a stop's file.
-		bool     PlacePressed     = false;
 		QWidget* Excerpt          = nullptr;
 		/// RFC-BPR-0133. The open stop's own lines in the tour's tab, under
 		/// its explanation or, while it is written, its fields.

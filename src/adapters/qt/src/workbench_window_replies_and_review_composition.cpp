@@ -495,6 +495,18 @@ namespace bpr::qt {
 		}
 		if (const auto stop = core::find_published_tour_stop(*TourEditor->shown().Draft, aPost, aStop)) {
 			TourEditor->go_to_stop(*stop);
+			show_followed_stop();
+		}
+	}
+
+	void workbench_window::show_followed_stop()
+	{
+		// RFC-BPR-0133. A tour is followed beside its code. Started while the
+		// tour's tab is in front (the author's own published tour, by its
+		// link), the stop's file comes in front and the drawer follows; in
+		// the drawer the arrival has already shown it.
+		if (TourEditor->mode() == tour_editor_mode::document) {
+			TourEditor->trigger(tour_editor_action::navigate_stop);
 		}
 	}
 
@@ -503,6 +515,7 @@ namespace bpr::qt {
 		follow_tour();
 		if (TourEditor->shown().Draft && !TourEditor->shown().Draft->Stops.empty()) {
 			TourEditor->go_to_stop(TourEditor->shown().Draft->Stops.front().Id);
+			show_followed_stop();
 		}
 	}
 

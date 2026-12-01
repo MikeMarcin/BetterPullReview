@@ -2219,7 +2219,7 @@ namespace bpr::qt {
 		}
 		Selected = aStop;
 		place_stop_card();
-		trigger(tour_editor_action::navigate_stop);
+		arrive_at_stop();
 	}
 
 	void review_tour_editor::present(const application::tour_presentation& aProjection)
@@ -2546,7 +2546,7 @@ namespace bpr::qt {
 				const auto chosen = aEditor->textCursor().selectedText().replace(QChar::ParagraphSeparator, QLatin1Char('\n')).replace(QChar::LineSeparator, QLatin1Char('\n'));
 				if (auto subject = subject_about(aHook, chosen)) {
 					if (subject->Thread.Kind == core::tour_thread_kind::stop) {
-						trigger(tour_editor_action::navigate_stop);
+						arrive_at_stop();
 					}
 					// [[BPR-2138]]. A fresh run; its proposal waits on the part.
 					static_cast<void>(SideChat->enhance(subject->Thread, std::move(subject->Passage)));
@@ -2771,7 +2771,7 @@ namespace bpr::qt {
 			if (const auto* const stop = selected_stop(); stop == nullptr || stop->Id != aThread.Stop) {
 				go_to_stop(aThread.Stop);
 			}
-			trigger(tour_editor_action::navigate_stop);
+			arrive_at_stop();
 		}
 		SideChat->open(aThread);
 		mark_side_chat();
@@ -2800,7 +2800,7 @@ namespace bpr::qt {
 		}
 		// A stop's chat opens with its lines shown in the code beside it.
 		if (subject->Thread.Kind == core::tour_thread_kind::stop) {
-			trigger(tour_editor_action::navigate_stop);
+			arrive_at_stop();
 		}
 		SideChat->open(subject->Thread, std::move(subject->Passage));
 	}
@@ -2891,9 +2891,7 @@ namespace bpr::qt {
 			show_stops();
 			go_to_stop(aThread.Stop);
 			// Show in code says where it goes: from the tour's tab too.
-			PlacePressed = true;
 			trigger(tour_editor_action::navigate_stop);
-			PlacePressed = false;
 			return;
 		}
 	}
@@ -2937,7 +2935,7 @@ namespace bpr::qt {
 			}
 		}
 		if (!aSelected) {
-			trigger(tour_editor_action::navigate_stop);
+			arrive_at_stop();
 		}
 		SideChat->open(core::tour_thread{ .Kind = core::tour_thread_kind::stop, .Stop = stop->Id }, std::move(code));
 	}
@@ -3647,18 +3645,22 @@ namespace bpr::qt {
 		// activate (1) but it scrolls almost all the way off the top of the
 		// screen". Going to a stop's code is answered by the window (a file
 		// opened, the tour presented again); the Tour tab stays where it was.
-		// RFC-BPR-0133. In the tour's tab a stop shows its own lines; choosing
-		// it, or opening its chat, leaves the tab in front. Its place is the
-		// one press that opens its file.
-		if (aAction == tour_editor_action::navigate_stop && Mode == tour_editor_mode::document && !PlacePressed) {
-			return;
-		}
 		if (aAction == tour_editor_action::navigate_stop || aAction == tour_editor_action::navigate_related) {
 			hold_scroll();
 		}
 		if (Action) {
 			Action(aAction);
 		}
+	}
+	void review_tour_editor::arrive_at_stop()
+	{
+		// RFC-BPR-0133. In the tour's tab a stop shows its own lines: choosing
+		// it, or opening its chat, leaves the tab in front. Its place, and
+		// Show in code on its chat, are the presses that open its file.
+		if (Mode == tour_editor_mode::document) {
+			return;
+		}
+		trigger(tour_editor_action::navigate_stop);
 	}
 	void review_tour_editor::show_stops()
 	{
@@ -3923,9 +3925,7 @@ namespace bpr::qt {
 		Source->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
 		Source->setAccessibleDescription(tr("Shows the stop's lines in the code"));
 		connect(Source, &QLabel::linkActivated, this, [this] {
-			PlacePressed = true;
 			trigger(tour_editor_action::navigate_stop);
-			PlacePressed = false;
 		});
 		fields->addWidget(Source);
 		Related = new QListWidget{ StopFields };
@@ -4285,7 +4285,7 @@ namespace bpr::qt {
 			Applying = false;
 			place_stop_card();
 			refresh_excerpt();
-			trigger(tour_editor_action::navigate_stop);
+			arrive_at_stop();
 		});
 	}
 	void review_tour_editor::present_stops(bool aOwnerChanged)
@@ -5281,9 +5281,7 @@ namespace bpr::qt {
 			connect(card->Accept, &QPushButton::clicked, this, [this, card] { accept_stop(card->Stop); }, Qt::QueuedConnection);
 			connect(card->Place, &QLabel::linkActivated, this, [this, open] {
 				open();
-				PlacePressed = true;
 				trigger(tour_editor_action::navigate_stop);
-				PlacePressed = false;
 			}, Qt::QueuedConnection);
 			Outline->setItemWidget(item, card);
 		}
@@ -5395,7 +5393,7 @@ namespace bpr::qt {
 		// [[BPR-2013]], RFC-BPR-0106. Choosing the row that is already
 		// current opens its stop and shows its code, like any other arrival.
 		if (!collapsing) {
-			trigger(tour_editor_action::navigate_stop);
+			arrive_at_stop();
 		}
 		if (collapsing && refocus) {
 			Outline->setFocus(Qt::OtherFocusReason);

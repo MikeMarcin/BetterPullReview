@@ -3434,6 +3434,7 @@ namespace bpr::qt {
 		core::tour_drawer_content TourContent    = core::tour_drawer_content::nothing;
 		core::overview_tour_kind  TourKind       = core::overview_tour_kind::hidden;
 		void                      apply_tour_drawer_content();
+		void                      show_followed_stop();
 		/// RFC-BPR-0133 ([[BPR-2449]]). Tour writing is the author's: the
 		/// entry points exist for them alone.
 		void apply_tour_authoring();

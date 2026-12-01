@@ -1829,7 +1829,8 @@ namespace {
 		acceptAll();
 
 		// 4. Prepare and Publish.
-		aWindow.open_tour_page(true);
+		aWindow.open_tour_tab();
+		aWindow.tour_editor()->show_publication(true);
 		const auto find   = [&](const char* aName) { return editor->findChild<QPushButton*>(QString::fromUtf8(aName)); };
 		auto*      status = editor->findChild<QLabel*>(QStringLiteral("tourPublicationStatus"));
 		auto*      form   = editor->findChild<QLabel*>(QStringLiteral("tourPublicationForm"));
@@ -1932,8 +1933,8 @@ namespace {
 			auto attempts = 0;
 			while (!showing() && attempts < 8) {
 				++attempts;
-				if (aWindow.tour_page_open()) {
-					aWindow.close_tour_page();
+				if (aWindow.tour_editor()->publication_open()) {
+					aWindow.tour_editor()->show_publication(false);
 				}
 				aWindow.choose_home(true);
 				wait_for([&] { return aWindow.showing_home(); }, "Home shows", std::chrono::seconds{ 10 });

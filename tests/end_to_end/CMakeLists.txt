@@ -4608,7 +4608,8 @@ set_tests_properties(application_review_tour_link_public_path PROPERTIES
     TIMEOUT 90 ENVIRONMENT "${bpr_public_path_fixture_environment}"
     PASS_REGULAR_EXPRESSION "review-tour-link:pass")
 # [[BPR-2090]]: Home, by its strip button and its key, shows Home while the
-# Tour page is open; Return brings the page back at the same stop.
+# tour's tab (RFC-BPR-0133) is in front; Return brings the tab back at the
+# same stop.
 bpr_add_network_isolated_test(NAME application_review_tour_page_home_public_path
     WINDOWS_UNCONTAINED
     COMMAND test_review_tour_composition_public_path --tour-page-home)

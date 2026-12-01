@@ -103,7 +103,7 @@ namespace {
 		wait([&] { return window.prepare_tour_action()->isEnabled() && !window.tour_editor()->shown().Loading; }, "ordinary PR open composes tour host");
 		window.prepare_tour_action()->trigger();
 		QApplication::processEvents();
-		expect(window.tray_tabs()->accessibleTabName(window.tray_tabs()->currentIndex()) == QStringLiteral("Tour") && window.tour_editor()->isVisible(), "Prepare review tour opens the composed Tour tray");
+		expect(window.tour_tab_shown() && window.tour_editor()->isVisible() && window.tour_editor()->mode() == qt::tour_editor_mode::document, "RFC-BPR-0133: Prepare review tour opens the composed tour's tab");
 	}
 	/// [[BPR-1894]]. The Tour tab's agent features wait on the Agent tab's
 	/// setup ([[BPR-1881]]). As a person does: the Tour tab, once shown, lets
@@ -133,7 +133,7 @@ namespace {
 			const auto& setup = aWindow.agent_setup()->projection();
 			expect(setup.Step == core::setup_step::ready && setup.State.AgentCheck.State == core::setup_check_state::passed && setup.State.WorkspaceCheck.State == core::setup_check_state::passed,
 				   "both setup checks passed on the stub claude");
-			aWindow.open_review_tour();
+			aWindow.open_tour_tab();
 			QApplication::processEvents();
 			std::cout << "agent-setup:checked\n";
 		} else {
@@ -547,6 +547,9 @@ auto main(int argc, char** argv) -> int
 		std::unique_ptr<app::github_application> started;
 		bool                                     terminal = false;
 		auto                                     options  = app::detail::github_public_path_fixture_options{ .ApplicationDataRoot = dataRoot, .ReviewTourCourse = argc > 1 && (std::string_view{ argv[1] } == "--cold" || std::string_view{ argv[1] } == "--tour-link" || std::string_view{ argv[1] } == "--tour-page-home" || std::string_view{ argv[1] } == "--writing" || std::string_view{ argv[1] } == "--writing-wrapper" || installedCourse || enhanceCourse), .ReviewSubmissionServer = server, .ClaudeAgentExecutable = argc > 2 && (std::string_view{ argv[1] } == "--writing" || enhanceCourse) ? std::optional{ std::filesystem::path{ argv[2] } } : std::nullopt };
+		// RFC-BPR-0133. Tour writing is the author's: in every course the
+		// account opened the pull request.
+		options.ViewerAuthors = true;
 		// [[BPR-1894]]. The default course offers the built-in Claude on its
 		// stub, as the writing course and BPR-1881's tour-authoring look do:
 		// with nothing offered the Agent tab counts as not set up.
@@ -697,7 +700,7 @@ auto main(int argc, char** argv) -> int
 			window.settings()->hide();
 			window.activateWindow();
 			wait([&] { return window.isActiveWindow(); }, "the workbench is active again after Settings");
-			window.open_review_tour();
+			window.open_tour_tab();
 			// [[BPR-1896]]. Since [[BPR-1894]] the Tour tab's writing waits
 			// on the agent setup, as in the writing course; here its Check
 			// runs on the installed claude.
@@ -879,7 +882,7 @@ auto main(int argc, char** argv) -> int
 				 "the added Claude Code is offered");
 			selector->setCurrentIndex(selector->findData(QVariant::fromValue<qulonglong>(claude.value())));
 			wait([&] { return access::agent_invocation_evidence(*application).Quiescent && panel->selected_profile() == claude; }, "writing host ready");
-			window.open_review_tour();
+			window.open_tour_tab();
 			// [[BPR-2274]]. A tour is its stops: the course first adds the stop it writes in.
 			select_range(window, core::diff_side::right, 1, 2);
 			window.add_tour_stop_action()->trigger();
@@ -989,7 +992,7 @@ auto main(int argc, char** argv) -> int
 			expect(claude >= 0, "existing Claude profile offered");
 			selector->setCurrentIndex(claude);
 			wait([&] { return access::agent_invocation_evidence(*application).Quiescent && panel->selected_profile() == core::claude_stream_json_profile_id; }, "writing host ready");
-			window.open_review_tour();
+			window.open_tour_tab();
 			show_first_stop(editor);
 			agent_ready(window);
 			// A draft comment on a line of the head.
@@ -1139,7 +1142,7 @@ auto main(int argc, char** argv) -> int
 			expect(claude >= 0, "existing Claude profile offered");
 			selector->setCurrentIndex(claude);
 			wait([&] { return access::agent_invocation_evidence(*application).Quiescent && panel->selected_profile() == core::claude_stream_json_profile_id; }, "writing host ready");
-			window.open_review_tour();
+			window.open_tour_tab();
 			// [[BPR-2274]]. A tour is its stops: the course first adds the stop it writes in.
 			select_range(window, core::diff_side::right, 1, 2);
 			window.add_tour_stop_action()->trigger();
@@ -1433,48 +1436,47 @@ auto main(int argc, char** argv) -> int
 		}
 
 		// [[BPR-2090]]. Home is always available in a pull request window:
-		// asked while the Tour page (RFC-BPR-0085 D4) is open, from the strip's
-		// button or its key, Home shows. Home covering the review moves
-		// nothing there ([[BPR-0775]]): Return brings back the Tour page at
-		// the same stop, and Back to the code then returns to the route. The
-		// published tour is imported first, so the page shows a real route.
+		// asked while the tour's tab (RFC-BPR-0133) is in front, from the
+		// strip's button or its key, Home shows. Home covering the review moves
+		// nothing there ([[BPR-0775]]): Return brings back the tour's tab at
+		// the same stop, and closing the tab then returns to the code, where
+		// the drawer's Tour tab follows the tour from that stop. The published
+		// tour is imported first, so the tab shows a real route.
 		if (argc > 1 && std::string_view{ argv[1] } == "--tour-page-home") {
 			auto* choices = editor.findChild<QComboBox*>(QStringLiteral("tourImportChoices"));
 			wait([&] { return choices && choices->count() == 1; }, "published root discovered through real provider snapshot");
 			editor.findChild<QPushButton*>(QStringLiteral("tourImport"))->click();
 			wait([&] { return editor.shown().Draft && editor.shown().Draft->Stops.size() == 3U; }, "the published tour is imported");
-			window.choose_modality(qt::review_modality::review);
-			auto* const expand = window.findChild<QToolButton*>(QStringLiteral("workbenchExpandTourTool"));
-			auto* const back   = window.findChild<QPushButton*>(QStringLiteral("workbenchTourPageBack"));
-			auto* const page   = window.findChild<QWidget*>(QStringLiteral("workbenchTourPage"));
-			auto* const home   = qobject_cast<QToolButton*>(window.primary_toolbar()->widgetForAction(window.home_action()));
-			expect(expand != nullptr && back != nullptr && page != nullptr && home != nullptr, "the Tour tab's Expand, the page's Back to the code and the strip's Home are present");
+			auto* const page = window.tour_document();
+			auto* const home = qobject_cast<QToolButton*>(window.primary_toolbar()->widgetForAction(window.home_action()));
+			expect(window.findChild<QWidget*>(QStringLiteral("workbenchTourPage")) == nullptr && window.findChild<QToolButton*>(QStringLiteral("workbenchExpandTourTool")) == nullptr, "there is no Tour page and no Expand");
+			expect(page != nullptr && home != nullptr, "the tour's tab and the strip's Home are present");
 			const auto at     = [&](const core::tour_stop_id aStop) { return editor.selected_stop() != nullptr && editor.selected_stop()->Id == aStop; };
 			const auto course = [&](const char* aHow, const auto& aAskHome) {
-				editor.outline()->setCurrentRow(1, QItemSelectionModel::ClearAndSelect);
-				QApplication::processEvents();
+				window.open_tour_tab();
+				wait([&] { return window.tour_tab_shown() && page->isVisible() && editor.mode() == qt::tour_editor_mode::document; }, "the tour's tab is in front");
 				const auto stop = editor.shown().Draft->Stops[1].Id;
+				editor.go_to_stop(stop);
+				QApplication::processEvents();
 				expect(at(stop), "the second stop is selected");
-				expand->click();
-				wait([&] { return window.tour_page_open() && page->isVisible(); }, "Expand opens the Tour page");
-				expect(home->isVisible() && home->isEnabled(), "Home is offered on the strip while the Tour page is open");
+				expect(home->isVisible() && home->isEnabled(), "Home is offered on the strip while the tour's tab is in front");
 				aAskHome();
 				wait([&] { return window.showing_home() && window.home_page()->isVisible() && !page->isVisible(); }, aHow);
-				expect(at(stop), (std::string{ aHow } + ": the Tour page's stop is kept under Home").c_str());
+				expect(at(stop), (std::string{ aHow } + ": the tour's tab's stop is kept under Home").c_str());
 				home->click();
 				wait([&] { return !window.showing_home(); }, "Return goes back to the review");
-				expect(window.tour_page_open() && page->isVisible() && editor.mode() == qt::tour_editor_mode::page && at(stop),
-					   (std::string{ aHow } + ": Return brings back the Tour page at the same stop").c_str());
-				back->click();
-				QApplication::processEvents();
-				expect(!window.tour_page_open() && editor.mode() == qt::tour_editor_mode::route && window.tray_tabs()->accessibleTabName(window.tray_tabs()->currentIndex()) == QStringLiteral("Tour") && at(stop),
-					   (std::string{ aHow } + ": Back to the code then returns to the route at the same stop").c_str());
+				expect(window.tour_tab_shown() && page->isVisible() && editor.mode() == qt::tour_editor_mode::document && at(stop), (std::string{ aHow } + ": Return brings back the tour's tab at the same stop").c_str());
+				auto* const bar = window.document_tabs()->tab_bar();
+				Q_EMIT bar->tabCloseRequested(bar->currentIndex());
+				wait([&] { return !window.tour_tab_shown() && editor.mode() == qt::tour_editor_mode::route; }, "closing the tour's tab returns to the code");
+				expect(window.tour_drawer_content() == core::tour_drawer_content::follower && at(stop), (std::string{ aHow } + ": the drawer's Tour tab then follows the tour from the same stop").c_str());
 			};
-			course("the strip's Home shows Home from the Tour page", [&] { home->click(); });
-			course("Home's key shows Home from the Tour page, focus in the page", [&] {
+			course("the strip's Home shows Home from the tour's tab", [&] { home->click(); });
+			course("Home's key shows Home from the tour's tab, focus in the tab", [&] {
 				window.activateWindow();
+				editor.outline()->setFocus();
 				QApplication::processEvents();
-				expect(page->isAncestorOf(QApplication::focusWidget()), "the keyboard is in the Tour page");
+				expect(page->isAncestorOf(QApplication::focusWidget()), "the keyboard is in the tour's tab");
 				tests::window_system_key(window, Qt::Key_H, Qt::ControlModifier | Qt::ShiftModifier);
 			});
 			shutdown(*application);
