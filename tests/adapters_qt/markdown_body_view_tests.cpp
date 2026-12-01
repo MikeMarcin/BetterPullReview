@@ -1,3 +1,4 @@
+#include "../support/synthetic_review_report.hpp"
 #include "../support/test_expectation.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 
@@ -435,6 +436,19 @@ Final content: Ω 日本語 😀
 			aView.set_body(source, "bound:" + source.substr(0, 10));
 			expect(!aView.rendered_available() && aView.source_visible() && !aView.fallback_reason().isEmpty(), "pathological input selects explained full source fallback");
 			expect(aView.original_body() == source && aView.source_view()->toPlainText().size() == static_cast<qsizetype>(source.size()), "fallback retains all source");
+		}
+		// [[BPR-2464]]. A review report sized like a long real one renders:
+		// its code's indentation is code, not nesting, and an unpaired `[` in
+		// one finding's prose does not add to the next one's.
+		for (const auto findings : { std::size_t{ 1U }, std::size_t{ 20U } }) {
+			const auto report = bpr::test::synthetic_review_report(findings);
+			aView.set_body(report, "report:" + std::to_string(findings));
+			const auto name = std::to_string(findings) + " findings, " + std::to_string(report.size()) + " bytes";
+			expect(aView.rendered_available() && !aView.source_visible() && aView.fallback_reason().isEmpty(), "a review report renders: " + name);
+			const auto shown = aView.rendered_view()->document()->toPlainText();
+			expect(shown.contains(QStringLiteral("Verdict: Ready with comments")) && !shown.contains(QStringLiteral("**Verdict:**")) && !shown.contains(QStringLiteral("### suggestion")),
+				   "as formatted text: " + name);
+			expect(shown.contains(QStringLiteral(".priority = packet.priority,")) && shown.contains(QStringLiteral("PacketRouter0.cpp:1200-1203")), "with its code and its links: " + name);
 		}
 		// [[BPR-1795]]. A tab outside code is read as CommonMark reads it: in
 		// prose, in a list's blank line and in a heading the body renders.

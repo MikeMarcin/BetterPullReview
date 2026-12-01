@@ -2,6 +2,7 @@
 // resource: agent-written text with an image, raw HTML and resource links is
 // drawn with no image, the page's document denies a load even when asked
 // directly for a file that exists, and a link is followed as its text.
+#include "../support/synthetic_review_report.hpp"
 #include "../support/test_expectation.hpp"
 #include "../support/window_system_keys.hpp"
 #include "../support/window_system_mouse.hpp"
@@ -427,6 +428,29 @@ namespace {
 		expect(anchor_colour(*body->rendered_view(), QStringLiteral("the clamp")) == std::optional{ seen.back() }, "its link is the page's link colour");
 		expect(view.findChild<QLabel*>(QStringLiteral("agentReportByline"))->text().contains(QStringLiteral("color:") + seen.back().name()) && nearest(drawn(*view.findChild<QLabel*>(QStringLiteral("agentReportByline"))), seen.back()) <= 24, "and so is the question over it");
 		QApplication::setPalette(inherited);
+	}
+
+	/// [[BPR-2464]] (owner, 2026-12-01: "doesn't look particularly large or
+	/// complicated but draws without formatting"). A review report whose code
+	/// is deeply indented and whose prose holds unpaired brackets is a page,
+	/// not its source under a refusal.
+	void check_long_report_renders()
+	{
+		auto view = bpr::qt::agent_report_view{ };
+		view.resize(900, 700);
+		view.show();
+		for (const auto findings : { std::size_t{ 1U }, std::size_t{ 20U } }) {
+			const auto markdown = QString::fromStdString(bpr::test::synthetic_review_report(findings));
+			view.present({ .Turn = static_cast<std::uint64_t>(10U + findings), .Title = QStringLiteral("Review of #4242"), .Markdown = markdown, .Question = QStringLiteral("Review this pull request"), .Byline = { } });
+			for (auto pass = 0; pass < 4; ++pass) {
+				QApplication::processEvents();
+			}
+			const auto name = std::to_string(findings) + " findings, " + std::to_string(markdown.size()) + " characters";
+			auto* const body = view.body();
+			expect(body != nullptr && body->rendered_available() && !body->source_visible() && body->fallback_reason().isEmpty(), "the report renders: " + name);
+			expect(view.dressed_shown(), "and is drawn as a page: " + name);
+			expect(view.dressed().Sections.size() >= 2U, "with its sections: " + name);
+		}
 	}
 
 	void click(QTextEdit& aPage, const QPoint aAt)
@@ -1245,6 +1269,7 @@ try {
 	check_a_link_takes_one_click();
 	check_reading_width();
 	check_question_link();
+	check_long_report_renders();
 	std::cout << "AGENT_REPORT_VIEW_OK\n";
 	return EXIT_SUCCESS;
 } catch (const std::exception& aError) {

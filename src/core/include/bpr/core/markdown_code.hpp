@@ -57,6 +57,42 @@ namespace bpr::core {
 	/// containers nested past `markdown_code_container_depth` hold no fence.
 	[[nodiscard]] auto scan_markdown_fenced_code(std::string_view aBody) -> std::vector<markdown_fenced_code>;
 
+	/// \brief RFC-BPR-0036's pre-parse work budgets for a rendered body.
+	/// \details [[BPR-2464]]. Conservative bounds the reader checks before Qt
+	/// parses a body, so deep nesting and long inline runs keep the source.
+	/// They count the syntax the parser interprets: a fenced block's content
+	/// is literal, so only its container prefix (block quote markers and item
+	/// indentation, found as `scan_markdown_fenced_code` finds them) counts,
+	/// and its brackets, formatting characters and pipes do not. Open square
+	/// brackets can pair only within one paragraph, so their count restarts at
+	/// a blank line and at a fence.
+	struct markdown_render_budget
+	{
+		std::size_t SourceBytes       = 65'536U;
+		std::size_t Lines             = 2'048U;
+		std::size_t LineBytes         = 4'096U;
+		std::size_t PrefixColumns     = 64U; ///< Leading whitespace and `>`; a tab counts four.
+		std::size_t Quotes            = 8U;
+		std::size_t OpenBrackets      = 16U;
+		std::size_t FormattingMarkers = 8'192U; ///< `*_~` plus backticks, brackets, angle brackets and pipes.
+		std::size_t PipesPerLine      = 32U;
+		std::size_t TableCells        = 1'024U; ///< Pipe-bearing lines times (most pipes in one + 1).
+
+		auto operator<=>(const markdown_render_budget&) const = default;
+	};
+
+	/// \brief Which budget a body exceeds first, in source order.
+	enum class markdown_render_refusal : std::uint8_t {
+		none,
+		source_bytes,
+		lines,
+		nesting_or_formatting,
+		table,
+	};
+
+	/// \brief The first budget `aBody` exceeds, or `none` when it renders.
+	[[nodiscard]] auto markdown_render_refusal_of(std::string_view aBody, const markdown_render_budget& aBudget = { }) -> markdown_render_refusal;
+
 	/// \brief What a fenced block is drawn as.
 	enum class markdown_code_kind : std::uint8_t {
 		/// No language, or one GitHub does not colour.

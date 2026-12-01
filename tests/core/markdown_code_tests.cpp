@@ -4,6 +4,7 @@
 // tests/fixtures/markdown/code-blocks-v1 (`*.github.html`, Markdown API in gfm
 // mode); this course reads them and compares.
 
+#include "../support/synthetic_review_report.hpp"
 #include "bpr/core/markdown_code.hpp"
 
 #include <cstdlib>
@@ -84,6 +85,67 @@ namespace {
 		expect(scan_markdown_fenced_code(many).size() == markdown_code_blocks_per_body, "blocks per body bounded");
 		expect(scan_markdown_fenced_code(std::string(40U, '>') + " ```\n").empty(), "deep nesting holds no fence");
 		expect(scan_markdown_fenced_code("").empty() && scan_markdown_fenced_code("\n\n").empty(), "empty bodies");
+	}
+
+	/// [[BPR-2464]]. The render budgets count the syntax the parser reads: a
+	/// review report renders, and nesting and long inline runs still refuse.
+	void render_budget()
+	{
+		using enum markdown_render_refusal;
+		// The owner's report kept its source: its code's indentation counted
+		// as nesting, and unpaired `[` in separate paragraphs added up.
+		for (const auto findings : { std::size_t{ 1U }, std::size_t{ 4U }, std::size_t{ 20U }, std::size_t{ 45U } }) {
+			const auto report = bpr::test::synthetic_review_report(findings);
+			expect(markdown_render_refusal_of(report) == none, "a review report renders: " + std::to_string(findings) + " findings, " + std::to_string(report.size()) + " bytes");
+		}
+		expect(bpr::test::synthetic_review_report(20U).size() > 20'000U, "the report is sized like a long real one");
+		const auto aligned = std::string(68U, ' ') + ".priority = packet.priority,";
+		expect(markdown_render_refusal_of("```cpp\n" + aligned + "\n```\n") == none, "a code line's indentation is its text");
+		expect(markdown_render_refusal_of("- item\n\n  ```cpp\n" + std::string(2U, ' ') + aligned + "\n  ```\n") == none, "in an item as well");
+		expect(markdown_render_refusal_of("text\n\n" + aligned + "\n") == nesting_or_formatting, "the same indentation outside a fence is refused");
+		auto ranges = std::string{ };
+		for (auto index = 0; index < 20; ++index) {
+			ranges += "The half-open range [" + std::to_string(index) + ", 9) differs.\n\n";
+		}
+		expect(markdown_render_refusal_of(ranges) == none, "an unpaired bracket stops counting at its paragraph's end");
+		expect(markdown_render_refusal_of("```\n" + std::string(40U, '[') + "\n" + std::string(40U, '|') + "\n" + std::string(4'000U, '*') + "\n" + std::string(4'000U, '_') + "\n" + std::string(4'000U, '~') + "\n```\n") == none,
+			   "a fence's brackets, pipes and formatting characters are literal");
+
+		// Still refused: nesting and inline work the parser does.
+		expect(markdown_render_refusal_of(std::string(17U, '[') + "nested") == nesting_or_formatting, "open brackets in a paragraph");
+		auto paragraph = std::string{ };
+		for (auto index = 0; index < 17; ++index) {
+			paragraph += "line [" + std::to_string(index) + "\n";
+		}
+		expect(markdown_render_refusal_of(paragraph) == nesting_or_formatting, "open brackets across one paragraph's lines");
+		expect(markdown_render_refusal_of(std::string(65U, ' ') + "deep") == nesting_or_formatting, "deep leading whitespace");
+		expect(markdown_render_refusal_of(std::string(9U, '>') + "quote") == nesting_or_formatting, "deep quotes");
+		expect(markdown_render_refusal_of(std::string(33U, '|')) == table, "a wide table row");
+		auto inline_run = std::string{ };
+		for (auto index = 0; index < 3; ++index) {
+			inline_run += std::string(3'000U, '*') + "\n\n";
+		}
+		expect(markdown_render_refusal_of(inline_run) == nesting_or_formatting, "a long run of formatting characters");
+		expect(markdown_render_refusal_of(std::string(65'537U, 'x')) == source_bytes, "the byte bound");
+		expect(markdown_render_refusal_of(std::string(4'097U, 'x')) == lines, "the line-length bound");
+		auto tall = std::string{ "```\n" };
+		for (auto index = 0; index < 2'100; ++index) {
+			tall += "x\n";
+		}
+		expect(markdown_render_refusal_of(tall) == lines, "a fence's lines still count toward the line bound");
+		auto exact = std::string{ };
+		for (auto index = 0; index < 2'048; ++index) {
+			exact += "x\n";
+		}
+		expect(markdown_render_refusal_of(exact) == none, "a final line feed starts no line");
+
+		// A line the fence's container does not hold is outside the fence.
+		expect(markdown_render_refusal_of("- ```\n" + std::string(9U, '>') + " quote\n") == nesting_or_formatting, "an item's fence ends at an unindented line");
+		expect(markdown_render_refusal_of("> ```\n  " + std::string(17U, '[') + "x\n") == nesting_or_formatting, "a quote's fence ends at a line without its marker");
+		expect(markdown_render_refusal_of("> ```\n> " + std::string(9U, '>') + std::string(17U, '[') + "x\n") == none, "a quote's fence holds markers past its own as text");
+		expect(markdown_render_refusal_of("```\n```\n" + std::string(17U, '[') + "x\n") == nesting_or_formatting, "after its closing fence");
+		expect(markdown_render_refusal_of("    ```\n    " + std::string(17U, '[') + "x\n") == nesting_or_formatting, "indented code opens no fence, so its text still counts");
+		expect(markdown_render_refusal_of(std::string(40U, '>') + " ```\n" + std::string(40U, '>') + " x\n") == nesting_or_formatting, "containers past the scan's depth open no fence");
 	}
 
 	void languages()
@@ -346,6 +408,7 @@ namespace {
 int main()
 {
 	scanning();
+	render_budget();
 	languages();
 	diff_lines();
 	suggestions();
