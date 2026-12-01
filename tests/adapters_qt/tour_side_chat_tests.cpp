@@ -824,8 +824,11 @@ auto main(int argc, char** argv) -> int
 		settle();
 		const auto under = [chat] {
 			auto visible = QStringList{ };
-			for (auto* const child : chat->findChildren<QWidget*>(Qt::FindDirectChildrenOnly)) {
-				if (child->isVisibleTo(chat) && child->objectName() != QStringLiteral("tourSideChatScroll") && child->y() > chat->findChild<QWidget*>(QStringLiteral("tourSideChatScroll"))->geometry().bottom()) {
+			// The column's parts under its header row stand in its body,
+			// beside the transcript.
+			auto* const scroll = chat->findChild<QWidget*>(QStringLiteral("tourSideChatScroll"));
+			for (auto* const child : scroll->parentWidget()->findChildren<QWidget*>(Qt::FindDirectChildrenOnly)) {
+				if (child->isVisibleTo(chat) && child != scroll && child->y() > scroll->geometry().bottom()) {
 					visible << child->objectName();
 				}
 			}
@@ -856,7 +859,7 @@ auto main(int argc, char** argv) -> int
 			auto* const row = chat->header();
 			expect(history->parentWidget() == row && chat->close_button()->parentWidget() == row && chat->show_button()->parentWidget() == row && chat->subject()->parentWidget() == row,
 				   "the header's parts are the shared row's own");
-			expect(row->geometry().bottom() < chat->findChild<QWidget*>(QStringLiteral("tourSideChatScroll"))->geometry().top() && history->geometry().right() < chat->close_button()->geometry().left()
+			expect(row->geometry().bottom() < chat->findChild<QWidget*>(QStringLiteral("tourSideChatScroll"))->mapTo(chat, QPoint{ 0, 0 }).y() && history->geometry().right() < chat->close_button()->geometry().left()
 					   && chat->show_button()->geometry().right() < history->geometry().left() && chat->subject()->geometry().right() < chat->show_button()->geometry().left(),
 				   "the header is one row: the part, Show in code, History, close");
 			expect(row->header().Tool == core::chat_header_tool::history && row->header().offers(core::chat_header_action::other_tour_chats) && !row->header().offers(core::chat_header_action::show_every_run)

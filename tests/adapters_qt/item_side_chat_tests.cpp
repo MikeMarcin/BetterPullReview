@@ -139,7 +139,7 @@ namespace {
 			expect(chat->findChild<QWidget*>(QStringLiteral("itemSideChatGlyph")) == nullptr && chat->findChild<QAbstractButton*>(QStringLiteral("itemSideChatNewSession")) == nullptr,
 				   "no agent glyph before the subject, and no New session button");
 			expect(subject->geometry().right() < chat->show_button()->geometry().left() && chat->show_button()->geometry().right() < chat->history_button()->geometry().left()
-					   && chat->history_button()->geometry().right() < chat->close_button()->geometry().left() && row->geometry().bottom() < chat->findChild<QWidget*>(QStringLiteral("itemSideChatScroll"))->geometry().top(),
+					   && chat->history_button()->geometry().right() < chat->close_button()->geometry().left() && row->geometry().bottom() < chat->findChild<QWidget*>(QStringLiteral("itemSideChatScroll"))->mapTo(chat, QPoint{ 0, 0 }).y(),
 				   "one row: the subject, Show, History, close");
 		}
 		expect(chat->item_text() == QStringLiteral("issue (blocking): clamp both."), "the item is quoted at the chat's top");
