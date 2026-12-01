@@ -1180,6 +1180,32 @@ namespace bpr::app {
 			ownCase = core::author_case_of({ .PullRequest = true, .Author = reading->Author, .Viewer = reading->Viewer, .Open = reading->Open, .Draft = reading->Draft });
 		}
 		Window->set_pull_request_author_case(ownCase);
+		// [[BPR-2460]]. The viewer's own pull request, as read: Author's
+		// worktree row is judged against its host, repository, branches and
+		// head. The host is the read's own, github.com or a GHES host.
+		if (DraftDesktop) {
+			auto       checkout = std::optional<core::pull_request_checkout>{ };
+			const auto hostname = LastAcceptedHandoff ? std::string{ LastAcceptedHandoff->Hostname.value() } : PublishedHostname;
+			if (ownCase && WindowRead && WindowRead->accepted_snapshot() && !hostname.empty()) {
+				const auto& snapshot    = *WindowRead->accepted_snapshot();
+				const auto& pullRequest = snapshot.PullRequest;
+				auto        read        = core::pull_request_checkout{ };
+				read.Repository.Host    = hostname;
+				read.Repository.Owner   = snapshot.Repository.Owner;
+				read.Repository.Name    = snapshot.Repository.Name;
+				read.HeadRepository     = read.Repository;
+				if (pullRequest.HeadRepository) {
+					read.HeadRepository.Owner = pullRequest.HeadRepository->Owner;
+					read.HeadRepository.Name  = pullRequest.HeadRepository->Name;
+				}
+				read.Number  = pullRequest.Number.value();
+				read.HeadRef = pullRequest.HeadRef;
+				read.BaseRef = pullRequest.BaseRef;
+				read.Head    = core::parse_git_commit_oid(pullRequest.HeadOid.value());
+				checkout     = std::move(read);
+			}
+			DraftDesktop->set_pull_request_checkout(std::move(checkout));
+		}
 	}
 
 	/// \brief [[BPR-1852]]. A new accepted read reconciles the viewer's

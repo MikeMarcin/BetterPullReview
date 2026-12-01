@@ -2464,7 +2464,9 @@ namespace bpr::app::detail {
 			// [[BPR-1852]]. With `--draft-state-probe`, the viewer is the pull
 			// request's author, it is read as a draft until the provider marks
 			// it ready, and GitHub refuses the next change when staged.
-			bool    DraftStateServed           = false;
+			bool DraftStateServed = false;
+			// [[BPR-2460]]. Read as a draft, by its own author.
+			bool    ServedAsDraft              = false;
 			bool    Draft                      = true;
 			bool    RefuseNextDraftStateChange = false;
 			QString DraftNode;
@@ -4006,6 +4008,11 @@ namespace bpr::app::detail {
 					}
 					object.insert(QStringLiteral("body"), QString::fromStdString(*State->Description));
 					object.insert(QStringLiteral("user"), QJsonObject{ { QStringLiteral("node_id"), QStringLiteral("U_fixture_viewer") }, { QStringLiteral("login"), QStringLiteral("octo-reviewer") } });
+					response->Body = QJsonDocument{ object }.toJson(QJsonDocument::Compact).toStdString();
+				}
+				if (State->ServedAsDraft && !State->DraftStateServed && aRequest.Wire.Operation == read_operation::get_pull_request && response->Status == 200) {
+					auto object = QJsonDocument::fromJson(QByteArray::fromStdString(response->Body)).object();
+					object.insert(QStringLiteral("draft"), true);
 					response->Body = QJsonDocument{ object }.toJson(QJsonDocument::Compact).toStdString();
 				}
 				if (State->DraftStateServed && aRequest.Wire.Operation == read_operation::get_pull_request && response->Status == 200) {
@@ -6378,6 +6385,7 @@ namespace bpr::app::detail {
 			Recording->CommentsEditable   = aOptions.EditsComments;
 			Recording->ReviewersServed    = aOptions.RequestsReviewers;
 			Recording->DraftStateServed   = aOptions.ChangesDraftState;
+			Recording->ServedAsDraft      = aOptions.ServesDraft;
 			Recording->PullRequestState   = aOptions.PullRequestState;
 			if (aOptions.ServesReactions) {
 				Recording->Reactions["PRRC_fixture_1"] = core::reaction_summary{

@@ -12,6 +12,19 @@ namespace bpr::core {
 			return aDraft.Association.has_value() || (aDraft.Publication && aDraft.Publication->Journal.Phase == local_publication_phase::linked);
 		}
 
+		/// The draft's pull request by number: its association, its
+		/// publication's link, or the one the window read.
+		[[nodiscard]] auto number_of_pull_request(const local_draft& aDraft, const std::uint64_t aRead) -> std::uint64_t
+		{
+			if (aDraft.Association) {
+				return aDraft.Association->Number;
+			}
+			if (aDraft.Publication && aDraft.Publication->Journal.Phase == local_publication_phase::linked && aDraft.Publication->Journal.Link) {
+				return aDraft.Publication->Journal.Link->Number;
+			}
+			return linked(aDraft) ? aRead : 0U;
+		}
+
 		[[nodiscard]] auto runner_of(const workflow_action& aAction) noexcept -> checklist_runner
 		{
 			return aAction.Binding == workflow_binding::agent ? checklist_runner::agent : checklist_runner::companion;
@@ -235,19 +248,34 @@ namespace bpr::core {
 	{
 		auto checklist = author_checklist{ };
 		if (aFacts.Draft == nullptr) {
-			// A pull request with no worktree: the rows that need one wait for it.
+			// A pull request with no worktree here: the row that stands for
+			// it, and where the pull request is. It was read from GitHub, so
+			// it is on GitHub whichever host that is, and nothing here offers
+			// to create it ([[BPR-2460]]).
+			checklist.PullRequest = aFacts.PullRequest;
 			checklist.Rows.push_back({
-				.Id      = "worktree",
-				.Task    = "Choose your worktree",
+				.Id      = std::string{ worktree_checklist_row_id },
+				.Task    = "Your worktree",
 				.Section = checklist_section::prepare,
 				.Runner  = checklist_runner::author,
-				.Mark    = checklist_mark::waiting,
-				.Wait    = checklist_wait::worktree,
+				.Mark    = aFacts.WorktreeSetUp ? checklist_mark::observed : checklist_mark::waiting,
+				.Wait    = aFacts.WorktreeSetUp ? checklist_wait::none : checklist_wait::worktree,
 			});
+			if (aFacts.Case != author_case::local_draft) {
+				checklist.Rows.push_back({
+					.Id      = std::string{ pull_request_checklist_row_id },
+					.Task    = aFacts.Case == author_case::draft_pull_request ? "The draft pull request is on GitHub" : "The pull request is on GitHub",
+					.Section = checklist_section::publish,
+					.Runner  = checklist_runner::betterpullreview,
+					.Mark    = checklist_mark::observed,
+				});
+			}
 			return checklist;
 		}
 		const auto& draft       = *aFacts.Draft;
-		const auto  checks      = draft.Workflow ? required_checks(draft) : std::vector<check_status>{ };
+		checklist.Drafted       = true;
+		checklist.PullRequest   = number_of_pull_request(draft, aFacts.PullRequest);
+		const auto checks       = draft.Workflow ? required_checks(draft) : std::vector<check_status>{ };
 		checklist.RequiredUnmet = static_cast<std::size_t>(std::ranges::count_if(checks, [](const check_status& aCheck) { return aCheck.Gap.has_value(); }));
 		if (draft.Workflow) {
 			add_preparation(draft, checks, checklist.Rows);
@@ -256,7 +284,7 @@ namespace bpr::core {
 			add_publication(draft, aFacts.Branch, checklist.RequiredUnmet, checklist.Rows);
 		} else {
 			checklist.Rows.push_back({
-				.Id      = "pull-request",
+				.Id      = std::string{ pull_request_checklist_row_id },
 				.Task    = aFacts.Case == author_case::draft_pull_request ? "The draft pull request is on GitHub" : "The pull request is on GitHub",
 				.Section = checklist_section::publish,
 				.Runner  = checklist_runner::betterpullreview,

@@ -27,8 +27,11 @@
 #include "drawer_tab_bar.hpp"
 #include "workbench_window_support.hpp"
 
+#include "wrapping_row.hpp"
+
 #include <QAction>
 #include <QBoxLayout>
+#include <QFileDialog>
 #include <QLabel>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -105,9 +108,114 @@ namespace bpr::qt {
 		present_author_mode();
 	}
 
-	void workbench_window::set_worktree_chooser(std::function<void()> aChoose)
+	void workbench_window::set_author_worktree_dispatch(author_worktree_dispatch aDispatch)
 	{
-		WorktreeChooser = std::move(aChoose);
+		WorktreeDispatch = std::move(aDispatch);
+		if (WorktreeDialog != nullptr) {
+			WorktreeDialog->set_dispatch(WorktreeDispatch);
+		}
+		apply_worktree_row_dispatch();
+		present_author_ask();
+	}
+
+	void workbench_window::apply_worktree_row_dispatch()
+	{
+		if (LocalDraft == nullptr) {
+			return;
+		}
+		// The row draws a button only for a gesture that goes somewhere: with
+		// no host behind the window there is nothing to press.
+		auto row = local_draft_worktree_dispatch{ };
+		if (WorktreeDispatch.Plan && WorktreeDispatch.SetUp) {
+			row.SetUp = [this] { begin_worktree_setup(); };
+		}
+		if (WorktreeDispatch.ChooseExisting) {
+			row.ChooseExisting = [this] { choose_existing_worktree(); };
+		}
+		if (WorktreeDispatch.Open) {
+			row.Open = [this] { open_author_worktree(); };
+		}
+		LocalDraft->workflow()->set_worktree_dispatch(std::move(row));
+	}
+
+	void workbench_window::set_author_folder_chooser(author_folder_chooser aChooser)
+	{
+		WorktreeFolderChooser = std::move(aChooser);
+		if (WorktreeDialog != nullptr) {
+			WorktreeDialog->set_folder_chooser(WorktreeFolderChooser);
+		}
+	}
+
+	auto workbench_window::author_worktree_setup() const noexcept -> author_worktree_dialog*
+	{
+		return WorktreeDialog != nullptr && WorktreeDialog->isVisible() ? WorktreeDialog.data() : nullptr;
+	}
+
+	void workbench_window::present_author_worktree(const application::author_worktree_projection& aWorktree)
+	{
+		WorktreeShown = aWorktree;
+		if (LocalDraft != nullptr) {
+			LocalDraft->workflow()->present_worktree(WorktreeShown);
+		}
+		present_author_ask();
+		if (WorktreeDialog != nullptr) {
+			WorktreeDialog->present(WorktreeShown);
+		}
+		// The checklist's worktree row and its headline's number follow it.
+		present_author_mode();
+	}
+
+	void workbench_window::present_author_ask()
+	{
+		if (AuthorAskState == nullptr) {
+			return;
+		}
+		const auto& offer = WorktreeShown.Offer;
+		AuthorAskState->setText(author_worktree_state_text(WorktreeShown));
+		AuthorAskSetUp->setVisible(offer.SetUp && static_cast<bool>(WorktreeDispatch.Plan) && static_cast<bool>(WorktreeDispatch.SetUp));
+		AuthorAskChoose->setVisible(offer.ChooseExisting && static_cast<bool>(WorktreeDispatch.ChooseExisting));
+		AuthorAskOpen->setVisible(offer.Open && static_cast<bool>(WorktreeDispatch.Open));
+		const auto refused = WorktreeShown.PullRequest && WorktreeShown.Outcome && WorktreeShown.Outcome->Refusal != core::worktree_refusal::none
+			&& WorktreeShown.Activity == core::worktree_activity::idle;
+		AuthorAskReason->setText(refused ? author_worktree_wrappable(author_worktree_refusal_text(*WorktreeShown.Outcome, *WorktreeShown.PullRequest)) : QString{ });
+		auto reasonPalette = AuthorAskReason->palette();
+		reasonPalette.setColor(QPalette::WindowText, palette().color(QPalette::Window).lightness() < 128 ? QColor{ 248, 81, 73 } : QColor{ 207, 34, 46 });
+		AuthorAskReason->setPalette(reasonPalette);
+		AuthorAskReason->setVisible(refused);
+	}
+
+	void workbench_window::choose_existing_worktree()
+	{
+		if (!WorktreeDispatch.ChooseExisting) {
+			return;
+		}
+		const auto title  = tr("Choose the Folder Where the Branch Is Checked Out");
+		const auto chosen = WorktreeFolderChooser ? WorktreeFolderChooser(title, QString{ }) : QFileDialog::getExistingDirectory(this, title);
+		if (!chosen.isEmpty()) {
+			WorktreeDispatch.ChooseExisting(chosen.toStdString());
+		}
+	}
+
+	void workbench_window::begin_worktree_setup()
+	{
+		if (!WorktreeDispatch.Plan || !WorktreeDispatch.SetUp) {
+			return;
+		}
+		if (WorktreeDialog == nullptr) {
+			WorktreeDialog = new author_worktree_dialog{ this };
+			WorktreeDialog->set_dispatch(WorktreeDispatch);
+			WorktreeDialog->set_folder_chooser(WorktreeFolderChooser);
+		}
+		WorktreeDialog->begin(WorktreeShown);
+		// Window-modal and not blocking: the host's answers keep arriving.
+		WorktreeDialog->open();
+	}
+
+	void workbench_window::open_author_worktree()
+	{
+		if (WorktreeShown.Associated && WorktreeDispatch.Open) {
+			WorktreeDispatch.Open(*WorktreeShown.Associated);
+		}
 	}
 
 	auto workbench_window::author_tabs() const noexcept -> QTabBar*
@@ -263,27 +371,49 @@ namespace bpr::qt {
 			auto* const ask = new QVBoxLayout{ AuthorAskPage };
 			ask->setContentsMargins(12, 12, 12, 12);
 			ask->setSpacing(10);
-			auto* const words = new QLabel{ tr("Author works in your worktree: the folder where this pull request's branch is checked out. Choose it once, and This update shows what would go."), AuthorAskPage };
+			auto* const words = new QLabel{ tr("Author works in a folder where this pull request's branch is checked out. Once it has one, This update shows what would go."), AuthorAskPage };
 			words->setObjectName(QStringLiteral("workbenchAuthorAskText"));
 			words->setWordWrap(true);
 			ask->addWidget(words);
-			auto* const choose = new QPushButton{ tr("Choose Worktree…"), AuthorAskPage };
-			choose->setObjectName(QStringLiteral("workbenchAuthorChooseWorktree"));
-			connect(choose, &QPushButton::clicked, this, [this] {
-				if (WorktreeChooser) {
-					WorktreeChooser();
-				}
-			});
-			ask->addWidget(choose, 0, Qt::AlignLeft);
+			// [[BPR-2460]]. The same state, offer and reason as the Workflow
+			// tab's worktree row.
+			AuthorAskState = new QLabel{ AuthorAskPage };
+			AuthorAskState->setObjectName(QStringLiteral("workbenchAuthorAskState"));
+			AuthorAskState->setWordWrap(true);
+			auto stateFont = AuthorAskState->font();
+			stateFont.setWeight(QFont::DemiBold);
+			AuthorAskState->setFont(stateFont);
+			ask->addWidget(AuthorAskState);
+			auto* const choices = new detail::wrapping_row{ nullptr, 6, 6 };
+			const auto  choice  = [this, choices](const QString& aText, const QString& aName, const QString& aTip, void (workbench_window::*aDo)()) {
+				auto* const control = new QPushButton{ aText, AuthorAskPage };
+				control->setObjectName(aName);
+				control->setToolTip(aTip);
+				control->hide();
+				connect(control, &QPushButton::clicked, this, aDo);
+				choices->addWidget(control);
+				return control;
+			};
+			AuthorAskOpen   = choice(tr("Open Worktree"), QStringLiteral("workbenchAuthorOpenWorktree"), tr("Open the worktree set up for this pull request, to work on it."),
+									 &workbench_window::open_author_worktree);
+			AuthorAskSetUp  = choice(tr("Set Up a Worktree…"), QStringLiteral("workbenchAuthorSetUpWorktree"),
+									 tr("Fetch this pull request's branch into a clone you have, and add a worktree on it."), &workbench_window::begin_worktree_setup);
+			AuthorAskChoose = choice(tr("Choose Existing…"), QStringLiteral("workbenchAuthorChooseWorktree"), tr("A folder where this pull request's branch is already checked out."),
+									 &workbench_window::choose_existing_worktree);
+			ask->addLayout(choices);
+			AuthorAskReason = new QLabel{ AuthorAskPage };
+			AuthorAskReason->setObjectName(QStringLiteral("workbenchAuthorAskReason"));
+			AuthorAskReason->setWordWrap(true);
+			AuthorAskReason->setTextFormat(Qt::PlainText);
+			AuthorAskReason->setTextInteractionFlags(Qt::TextSelectableByMouse);
+			AuthorAskReason->hide();
+			ask->addWidget(AuthorAskReason);
 			ask->addStretch(1);
 			const auto tab = FileSearchTabs->addTab(AuthorAskPage, tr("This update"));
 			FileSearchTabs->setTabVisible(tab, false);
+			present_author_ask();
 		}
-		LocalDraft->workflow()->set_worktree_dispatch([this] {
-			if (WorktreeChooser) {
-				WorktreeChooser();
-			}
-		});
+		apply_worktree_row_dispatch();
 		// RFC-BPR-0133. The Review tour row: the tour's tab.
 		LocalDraft->workflow()->set_tour_dispatch([this] { open_tour_tab(core::tour_entry_point::workflow_row); });
 		LocalDraft->HandedOff = [this](const core::author_handoff aHandoff) {
@@ -464,7 +594,14 @@ namespace bpr::qt {
 			.Case    = *shownCase,
 			.Handoff = core::author_handoff_of(*shownCase, external ? core::workflow_publisher::external : core::workflow_publisher::built_in),
 		};
-		presented.Checklist = core::decide_author_checklist({ .Case = *shownCase, .Draft = local ? &*view.Draft : nullptr, .Branch = view.Publishing.Branch });
+		// [[BPR-2460]]. A pull request read from GitHub is on GitHub by its
+		// number, on whichever host; with no draft its worktree row waits.
+		const auto pullRequest = !LocalDraftShown && WorktreeShown.PullRequest ? WorktreeShown.PullRequest->Number : std::uint64_t{ 0U };
+		presented.Checklist    = core::decide_author_checklist({ .Case          = *shownCase,
+																 .Draft         = local ? &*view.Draft : nullptr,
+																 .Branch        = view.Publishing.Branch,
+																 .PullRequest   = pullRequest,
+																 .WorktreeSetUp = !local && WorktreeShown.Associated.has_value() });
 		// RFC-BPR-0133 ([[BPR-2449]]). The Review tour row, under Prepare:
 		// Author always shows one way to the tour's tab.
 		if (TourEditor != nullptr) {

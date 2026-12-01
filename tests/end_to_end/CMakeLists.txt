@@ -3019,6 +3019,28 @@ set_tests_properties(
         PASS_REGULAR_EXPRESSION "ATTENDED_LAUNCH_OK"
 )
 
+# [[BPR-2460]]. Author's worktree through the application itself: the viewer's
+# draft read from the GHES fixture's host is on GitHub and offers a worktree,
+# and on a pack-backed fixture the window's own row and dialog set one up from
+# a scratch clone with the author's Git.
+if(TARGET Git::Git)
+    bpr_add_network_isolated_test(
+        NAME application_author_worktree_public_path
+        COMMAND
+            Python3::Interpreter
+            "${CMAKE_CURRENT_SOURCE_DIR}/author_worktree_public_path.py"
+            $<TARGET_FILE:app_better_pull_review>
+            "$<TARGET_FILE:Git::Git>"
+    )
+    set_tests_properties(
+        application_author_worktree_public_path
+        PROPERTIES
+            TIMEOUT 600
+            ENVIRONMENT "${bpr_public_path_fixture_environment}"
+            PASS_REGULAR_EXPRESSION "AUTHOR_WORKTREE_PUBLIC_PATH_OK"
+    )
+endif()
+
 bpr_add_network_isolated_test(
     NAME application_diff_workbench_shutdown_public_path
     WINDOWS_UNCONTAINED

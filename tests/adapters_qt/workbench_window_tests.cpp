@@ -18,6 +18,7 @@
 #include "bpr/qt/agent_tab_view.hpp"
 #include "bpr/qt/anchored_tooltip.hpp"
 #include "bpr/qt/appearance_profile.hpp"
+#include "bpr/qt/author_worktree_dialog.hpp"
 #include "bpr/qt/bundled_code_font.hpp"
 #include "bpr/qt/comparison_scroll_controller.hpp"
 #include "bpr/qt/compose_review_sheet.hpp"
@@ -38,6 +39,7 @@
 #include "bpr/qt/keyboard_shortcuts_window.hpp"
 #include "bpr/qt/line_details_pane.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
+#include "bpr/qt/local_draft_publication_area.hpp"
 #include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/overview_status_drawer.hpp"
@@ -1860,6 +1862,225 @@ namespace {
 		window.hide();
 	}
 
+	/// [[BPR-2460]]. Author's worktree row for a pull request read from
+	/// GitHub (a GHES host here) with no worktree on this computer. Owner,
+	/// 2026-12-01: "Choose worktree here doesn't seem to do anything", and of
+	/// the same drawer, "It also says it's not on GitHub which makes no sense
+	/// since I just opened it from my GHES". The tab says the pull request is
+	/// on GitHub by its number and offers nothing that would create it; the
+	/// row says where the worktree stands; a button is drawn only when its
+	/// gesture goes somewhere, and every gesture is answered on screen.
+	void test_the_author_worktree_row(qt::workbench_window& aWindow, QWidget& aDrawer, QWidget& aAsk)
+	{
+		auto* const workflow  = aWindow.local_draft()->workflow();
+		const auto  plain     = [](QString aText) { return aText.remove(QChar{ 0x200B }); };
+		const auto  row       = [workflow](const char* aName) { return workflow->findChild<QPushButton*>(QString::fromLatin1(aName)); };
+		const auto  asked     = [&aAsk](const char* aName) { return aAsk.findChild<QPushButton*>(QString::fromLatin1(aName)); };
+		const auto  shown     = [&aDrawer](QWidget* aWidget) { return aWidget != nullptr && aWidget->isVisibleTo(&aDrawer); };
+		const auto  shownAsk  = [&aAsk](QWidget* aWidget) { return aWidget != nullptr && aWidget->isVisibleTo(&aAsk); };
+		auto        chosen    = std::vector<std::string>{ };
+		auto        planned   = std::vector<std::pair<std::string, std::string>>{ };
+		auto        opened    = std::vector<std::string>{ };
+		auto        setUps    = 0;
+		auto        stops     = 0;
+		auto        dismissed = 0;
+		auto        titles    = QStringList{ };
+		auto        answer    = QString{ };
+
+		// Before any host speaks: no button stands in the row wired to nothing.
+		expect(row("authorChooseWorktree") == nullptr && row("authorSetUpWorktree") == nullptr && row("authorOpenWorktree") == nullptr, "no worktree button is drawn that could do nothing");
+		expect(!aWindow.local_draft()->publication()->isVisibleTo(&aDrawer), "a pull request read from GitHub is offered no publish steps");
+		expect(!workflow->text().contains(QStringLiteral("Not on GitHub")) && !workflow->text().contains(QStringLiteral("Create draft pull request"))
+				   && !workflow->text().contains(QStringLiteral("None is set up")),
+			   "nothing says it is not on GitHub, offers to create it, or says none is set up: " + workflow->text().toStdString());
+		expect(workflow->text().contains(QStringLiteral("The pull request is on GitHub")) && workflow->text().contains(QStringLiteral("Your worktree")),
+			   "it is on GitHub, and its worktree has a row: " + workflow->text().toStdString());
+		expect(!shown(workflow->chooser()), "a pull request with no draft has no workflow to pick");
+
+		aWindow.set_author_folder_chooser([&titles, &answer](const QString& aTitle, const QString&) {
+			titles << aTitle;
+			return answer;
+		});
+		aWindow.set_author_worktree_dispatch({
+			.ChooseExisting = [&chosen](const std::string& aLocation) { chosen.push_back(aLocation); },
+			.Plan           = [&planned](const std::string& aClone, const std::string& aParent) { planned.emplace_back(aClone, aParent); },
+			.SetUp          = [&setUps] { ++setUps; },
+			.Stop           = [&stops] { ++stops; },
+			.Dismiss        = [&dismissed] { ++dismissed; },
+			.Open           = [&opened](const core::local_draft_id& aDraft) { opened.push_back(aDraft.Value); },
+		});
+		auto pullRequest             = core::pull_request_checkout{ };
+		pullRequest.Repository.Host  = "ghe.example.test";
+		pullRequest.Repository.Owner = "acme";
+		pullRequest.Repository.Name  = "engine";
+		pullRequest.HeadRepository   = pullRequest.Repository;
+		pullRequest.Number           = 7U;
+		pullRequest.HeadRef          = "agent/search-ranking";
+		pullRequest.BaseRef          = "main";
+		pullRequest.Head             = core::parse_git_commit_oid(std::string(40U, 'a'));
+		const auto offered           = core::decide_worktree_offer({ .PullRequest = true, .GitAvailable = true });
+		auto       worktree          = application::author_worktree_projection{ };
+		worktree.PullRequest         = pullRequest;
+		worktree.GitAvailable        = true;
+		worktree.Offer               = offered;
+		aWindow.present_author_worktree(worktree);
+		process_events();
+		expect(workflow->headline()->text() == QStringLiteral("Revising my pull request #7"), "the headline names the pull request by number: " + workflow->headline()->text().toStdString());
+		expect(workflow->text().contains(QStringLiteral("Not checked out on this")), "the row says in plain words where the worktree stands");
+		expect(shown(row("authorSetUpWorktree")) && row("authorSetUpWorktree")->text() == QStringLiteral("Set Up a Worktree…") && shown(row("authorChooseWorktree"))
+				   && row("authorChooseWorktree")->text() == QStringLiteral("Choose Existing…") && row("authorOpenWorktree") == nullptr,
+			   "Set Up a Worktree… and Choose Existing… are the row's two ways");
+		expect(shownAsk(asked("workbenchAuthorSetUpWorktree")) && shownAsk(asked("workbenchAuthorChooseWorktree")) && !shownAsk(asked("workbenchAuthorOpenWorktree"))
+				   && aAsk.findChild<QLabel*>(QStringLiteral("workbenchAuthorAskState"))->text().contains(QStringLiteral("Not checked out on this")),
+			   "This update asks the same way, from the same offer");
+
+		// Choose Existing…: the system's folder dialog, then the host.
+		row("authorChooseWorktree")->click();
+		expect(titles.size() == 1 && chosen.empty(), "Choose Existing… opens a folder chooser; cancelling it chooses nothing");
+		answer = QStringLiteral("/work/engine");
+		row("authorChooseWorktree")->click();
+		expect(titles.size() == 2 && chosen == std::vector<std::string>{ "/work/engine" }, "the folder named goes to the host");
+		worktree.Activity = core::worktree_activity::reading;
+		worktree.Offer    = { };
+		aWindow.present_author_worktree(worktree);
+		process_events();
+		expect(workflow->text().contains(QStringLiteral("Reading the folder…")) && row("authorChooseWorktree") == nullptr && row("authorSetUpWorktree") == nullptr
+				   && !shownAsk(asked("workbenchAuthorChooseWorktree")),
+			   "while the folder is read the row says so and offers nothing");
+		auto refused      = application::author_worktree_outcome{ };
+		refused.Refusal   = core::worktree_refusal::other_branch;
+		refused.Location  = "/work/engine";
+		refused.Branch    = "main";
+		worktree.Activity = core::worktree_activity::idle;
+		worktree.Offer    = offered;
+		worktree.Outcome  = refused;
+		aWindow.present_author_worktree(worktree);
+		process_events();
+		auto* reason = workflow->findChild<QLabel*>(QStringLiteral("authorWorktreeReason"));
+		expect(shown(reason) && plain(reason->text()) == QStringLiteral("That checkout is on main. This pull request's branch is agent/search-ranking: check it out there, or set up a worktree for it."),
+			   "a refused folder says why and what to do: " + (reason != nullptr ? plain(reason->text()).toStdString() : std::string{ }));
+		expect(shownAsk(aAsk.findChild<QLabel*>(QStringLiteral("workbenchAuthorAskReason"))) && shown(row("authorChooseWorktree")) && shown(row("authorSetUpWorktree")),
+			   "the ask says the same, and both ways are offered again");
+
+		// Set Up a Worktree…: the dialog, the plan for the clone named, the
+		// commands before they run, the run, a refusal and the accepted end.
+		row("authorSetUpWorktree")->click();
+		process_events();
+		auto* const dialog = aWindow.author_worktree_setup();
+		expect(dialog != nullptr && dialog->isVisible() && !dialog->set_up_button()->isEnabled() && dialog->commands()->toPlainText().isEmpty(),
+			   "Set Up a Worktree… opens its dialog, with nothing to run until a clone is named");
+		expect(dialog->text().contains(QStringLiteral("Pull request #7 is on the branch agent/search-ranking of acme/engine on ghe.example.test")),
+			   "the dialog names the pull request, its branch and its repository on its own host: " + dialog->text().toStdString());
+		answer = QStringLiteral("/work/engine");
+		dialog->findChild<QPushButton*>(QStringLiteral("authorWorktreeCloneChoose"))->click();
+		expect(dialog->clone_field()->text() == QStringLiteral("/work/engine") && planned == std::vector<std::pair<std::string, std::string>>{ { "/work/engine", "" } },
+			   "naming the clone asks the host for the plan, beside the clone by default");
+		const auto remotes  = std::vector<core::git_remote>{ { .Name = "origin", .Url = "git@ghe.example.test:acme/engine.git" } };
+		auto       planning = application::author_worktree_planning{ };
+		planning.Clone      = "/work/other";
+		planning.Parent.clear();
+		planning.Refusal  = core::worktree_refusal::other_repository;
+		worktree.Planning = planning;
+		aWindow.present_author_worktree(worktree);
+		expect(!dialog->set_up_button()->isEnabled() && dialog->commands()->toPlainText().isEmpty(), "an answer for another folder is not shown as this one's");
+		planning.Clone    = "/work/engine";
+		worktree.Planning = planning;
+		aWindow.present_author_worktree(worktree);
+		expect(!dialog->set_up_button()->isEnabled() && dialog->clone_state()->text() == QStringLiteral("That is not a clone of acme/engine on ghe.example.test: none of its remotes names it."),
+			   "a clone of something else says so, and nothing can be run: " + dialog->clone_state()->text().toStdString());
+		planning.Refusal  = core::worktree_refusal::none;
+		planning.Plan     = *core::plan_worktree_setup(pullRequest, "/work/engine", remotes, "/work");
+		worktree.Planning = planning;
+		worktree.Outcome.reset();
+		aWindow.present_author_worktree(worktree);
+		expect(dialog->set_up_button()->isEnabled() && dialog->clone_state()->text() == QStringLiteral("Its remote origin is acme/engine on ghe.example.test.")
+				   && plain(dialog->destination()->text()) == QStringLiteral("New folder: /work/engine-pr-7"),
+			   "the clone's remote and the new folder are named: " + dialog->text().toStdString());
+		expect(dialog->commands()->toPlainText()
+				   == QStringLiteral("git -c core.hooksPath=/dev/null fetch --no-tags --no-recurse-submodules origin +refs/heads/agent/search-ranking:refs/remotes/origin/agent/search-ranking "
+									 "+refs/heads/main:refs/remotes/origin/main\n\n"
+									 "git -c core.hooksPath=/dev/null worktree add -b agent/search-ranking /work/engine-pr-7 refs/remotes/origin/agent/search-ranking"),
+			   "exactly what runs is shown before it runs: " + dialog->commands()->toPlainText().toStdString());
+		dialog->set_up_button()->click();
+		expect(setUps == 1, "Set Up Worktree asks the host to run the plan");
+		worktree.Activity = core::worktree_activity::setting_up;
+		worktree.Offer    = { };
+		aWindow.present_author_worktree(worktree);
+		process_events();
+		expect(!dialog->set_up_button()->isEnabled() && dialog->set_up_button()->text() == QStringLiteral("Setting Up…") && dialog->cancel_button()->text() == QStringLiteral("Stop")
+				   && !dialog->clone_field()->isEnabled() && dialog->result_label()->isVisible() && workflow->text().contains(QStringLiteral("Setting up the worktree…")),
+			   "while it runs the dialog and the row both say so");
+		dialog->cancel_button()->click();
+		expect(stops == 1 && dialog->isVisible(), "Stop stops the run and keeps the dialog for what happened");
+		auto failed       = application::author_worktree_outcome{ };
+		failed.Refusal    = core::worktree_refusal::add_failed;
+		failed.Location   = "/work/engine-pr-7";
+		failed.Message    = "fatal: '/work/engine-pr-7' already exists";
+		worktree.Activity = core::worktree_activity::idle;
+		worktree.Offer    = offered;
+		worktree.Outcome  = failed;
+		aWindow.present_author_worktree(worktree);
+		process_events();
+		expect(dialog->isVisible() && dialog->result_label()->isVisible()
+				   && plain(dialog->result_label()->text()) == QStringLiteral("Git could not create the worktree at /work/engine-pr-7.\nfatal: '/work/engine-pr-7' already exists")
+				   && dialog->set_up_button()->isEnabled()
+				   && dialog->cancel_button()->text() == QStringLiteral("Cancel"),
+			   "a refused set-up says so in the dialog, with Git's own words, and can be tried again: " + dialog->result_label()->text().toStdString());
+		// Another folder to put it in asks for another plan.
+		dialog->parent_field()->setText(QStringLiteral("/trees"));
+		emit dialog->parent_field()->editingFinished();
+		expect(planned.size() == 2U && planned.back() == std::pair<std::string, std::string>{ "/work/engine", "/trees" } && !dialog->result_label()->isVisible(),
+			   "a destination typed asks for the plan again and clears the old result");
+		expect(!dialog->set_up_button()->isEnabled() && dialog->commands()->toPlainText().isEmpty(), "the plan for the old destination cannot be run as the new one's");
+		planning.Parent   = "/trees";
+		planning.Plan     = *core::plan_worktree_setup(pullRequest, "/work/engine", remotes, "/trees");
+		worktree.Planning = planning;
+		aWindow.present_author_worktree(worktree);
+		expect(plain(dialog->destination()->text()) == QStringLiteral("New folder: /trees/engine-pr-7") && dialog->set_up_button()->isEnabled(), "the new destination's plan is shown");
+		dialog->set_up_button()->click();
+		auto accepted       = application::author_worktree_outcome{ };
+		accepted.Location   = "/trees/engine-pr-7";
+		accepted.Created    = true;
+		accepted.Draft      = core::local_draft_id{ std::string(32U, '7') };
+		worktree.Outcome    = accepted;
+		worktree.Associated = accepted.Draft;
+		worktree.Offer      = core::decide_worktree_offer({ .PullRequest = true, .Associated = true, .GitAvailable = true });
+		// As the host answers an accepted set-up: with its plan gone.
+		worktree.Planning.reset();
+		aWindow.present_author_worktree(worktree);
+		process_events();
+		expect(setUps == 2 && aWindow.author_worktree_setup() == nullptr && dismissed == 0, "an accepted set-up closes the dialog, and that is not a dismissal");
+
+		// One already set up for this pull request: opened, never made again.
+		expect(shown(row("authorOpenWorktree")) && row("authorOpenWorktree")->text() == QStringLiteral("Open Worktree") && row("authorSetUpWorktree") == nullptr
+				   && row("authorChooseWorktree") == nullptr && workflow->text().contains(QStringLiteral("Set up on this")) && shownAsk(asked("workbenchAuthorOpenWorktree")),
+			   "a worktree set up for the pull request is offered to open, in the row and in the ask");
+		expect(workflow->findChild<QLabel*>(QStringLiteral("authorWorktreeReason")) == nullptr, "an accepted outcome leaves no reason");
+		row("authorOpenWorktree")->click();
+		expect(opened == std::vector<std::string>{ std::string(32U, '7') }, "Open Worktree names its draft to the host");
+
+		// Cancelling the dialog is a dismissal the host is told of.
+		worktree.Associated.reset();
+		worktree.Outcome.reset();
+		worktree.Planning.reset();
+		worktree.Offer = offered;
+		aWindow.present_author_worktree(worktree);
+		process_events();
+		asked("workbenchAuthorSetUpWorktree")->click();
+		process_events();
+		expect(aWindow.author_worktree_setup() != nullptr && aWindow.author_worktree_setup()->clone_field()->text().isEmpty(), "the ask's Set Up a Worktree… opens the same dialog, clean");
+		aWindow.author_worktree_setup()->cancel_button()->click();
+		process_events();
+		expect(aWindow.author_worktree_setup() == nullptr && dismissed == 1, "Cancel closes it and tells the host");
+
+		// With the gestures gone, so are the buttons.
+		aWindow.set_author_worktree_dispatch({ });
+		aWindow.set_author_folder_chooser({ });
+		process_events();
+		expect(row("authorChooseWorktree") == nullptr && row("authorSetUpWorktree") == nullptr && !shownAsk(asked("workbenchAuthorChooseWorktree")),
+			   "without a host behind them the worktree buttons are not drawn");
+	}
+
 	/// [[BPR-2196]]. Author is the owner's mode: offered for their own pull
 	/// request alone, on Ctrl+5, and a draft of theirs opens in it.
 	void test_author_is_the_owners_mode()
@@ -1934,12 +2155,13 @@ namespace {
 		{
 			const auto& rows   = window.local_draft()->workflow()->checklist().Rows;
 			const auto  review = std::ranges::find(rows, core::tour_checklist_row_id, &core::checklist_row::Id);
-			expect(rows.size() == 2U && review != rows.end() && review->Task == "Review tour" && review->Section == core::checklist_section::prepare && review->Wait == core::checklist_wait::none
+			expect(rows.size() == 3U && review != rows.end() && review->Task == "Review tour" && review->Section == core::checklist_section::prepare && review->Wait == core::checklist_wait::none
 					   && std::ranges::count(rows, core::checklist_wait::worktree, &core::checklist_row::Wait) == 1,
 				   "the Review tour row stands under Prepare, and the row that needs a worktree waits for it");
 			auto* const tour = window.local_draft()->workflow()->findChild<QPushButton*>(QStringLiteral("authorReviewTour"));
 			expect(tour != nullptr && tour->isVisibleTo(drawer) && tour->text() == QStringLiteral("Prepare"), "with no tour yet the row says Prepare");
 		}
+		test_the_author_worktree_row(window, *drawer, *ask);
 		window.author_tabs()->setCurrentIndex(1);
 		process_events();
 		window.choose_modality(qt::review_modality::review);

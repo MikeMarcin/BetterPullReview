@@ -1,6 +1,7 @@
 #ifndef BPR_SRC_ADAPTERS_QT_INCLUDE_BPR_QT_LOCAL_DRAFT_WORKFLOW_AREA_HPP
 #define BPR_SRC_ADAPTERS_QT_INCLUDE_BPR_QT_LOCAL_DRAFT_WORKFLOW_AREA_HPP
 
+#include "bpr/application/author_worktree.hpp"
 #include "bpr/application/local_draft_workbench.hpp"
 #include "bpr/core/author_mode.hpp"
 #include "bpr/core/tour_authoring.hpp"
@@ -41,6 +42,19 @@ namespace bpr::qt {
 		std::function<void(const std::string&)> Copy;
 	};
 
+	/// \brief [[BPR-2460]]. The worktree row's buttons, as gestures: each is
+	/// drawn only while the core offers it and its gesture has somewhere to
+	/// go, so no button of the row can be pressed to no effect.
+	struct local_draft_worktree_dispatch
+	{
+		/// Set Up a Worktree…
+		std::function<void()> SetUp;
+		/// Choose Existing…
+		std::function<void()> ChooseExisting;
+		/// Open Worktree: the one already set up for this pull request.
+		std::function<void()> Open;
+	};
+
 	/// \brief [[BPR-2196]], RFC-BPR-0112. Author's Workflow tab: the author's
 	/// checklist, one row per step.
 	///
@@ -70,8 +84,12 @@ namespace bpr::qt {
 		/// \brief RFC-BPR-0133. What the Review tour row says: "Not started",
 		/// "Draft, 2 stops, 1 to accept" or "Published".
 		[[nodiscard]] static auto tour_state_words(const core::tour_workflow_row& aTour) -> QString;
-		/// \brief Without a worktree: the one ask, and what Choose Worktree… does.
-		void set_worktree_dispatch(std::function<void()> aChoose);
+		/// \brief [[BPR-2460]]. Without a worktree: what the row's buttons do.
+		void set_worktree_dispatch(local_draft_worktree_dispatch aDispatch);
+		/// \brief [[BPR-2460]]. Where the pull request's worktree stands: the
+		/// row's words, its buttons (the core's offer) and the reason a
+		/// folder was refused.
+		void present_worktree(const application::author_worktree_projection& aWorktree);
 		/// \brief RFC-BPR-0133. The Review tour row's Prepare or Open tour.
 		void set_tour_dispatch(std::function<void()> aOpen);
 
@@ -92,7 +110,8 @@ namespace bpr::qt {
 		void present_footer();
 
 		local_draft_workflow_dispatch                 Dispatch;
-		std::function<void()>                         ChooseWorktree;
+		local_draft_worktree_dispatch                 Worktree;
+		application::author_worktree_projection       WorktreeShown;
 		std::function<void()>                         OpenTour;
 		application::local_draft_workbench_projection Projection;
 		core::author_checklist                        Checklist;

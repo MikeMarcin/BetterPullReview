@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""[[BPR-2460]]. Author's worktree through the application itself.
+
+Owner, 2026-12-01, of a draft pull request a remote agent had opened, read from
+a GHES host: "Choose worktree here doesn't seem to do anything", "It also says
+it's not on GitHub which makes no sense since I just opened it from my GHES",
+and "take this draft PR ... and add a local worktree for it and make some
+changes".
+
+Two runs of the tests-on application, offscreen, each on its own data root:
+
+1. The hand-written GHES 3.18 fixture, with the viewer its draft pull
+   request's author. Author's Workflow tab names the pull request by number
+   on its own host, says it is on GitHub, offers nothing that would create it,
+   and its worktree row offers Set Up a Worktree… and Choose Existing…. The
+   same on the github.com twin of that fixture.
+2. A pack-backed fixture whose commits are real, with a clone of its
+   repository made here that has never fetched the pull request's branch
+   (`tests/fixtures/author-worktree/make_pull_request_clone.py`). The
+   application presses its own row and dialog: Set Up a Worktree…, the clone,
+   Set Up Worktree. The author's own Git fetches the branch and adds the
+   worktree; the window then shows that worktree's draft, in Author, on
+   GitHub. The course reads the folder afterwards: the pull request's branch
+   at the pull request's head, the clone still on its own branch, and no hook
+   of the clone run.
+
+Usage: author_worktree_public_path.py APPLICATION GIT
+Prints `AUTHOR_WORKTREE_PUBLIC_PATH_OK`.
+"""
+
+from __future__ import annotations
+
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from bpr_narrow_owner_private import make_root_private  # noqa: E402
+from scripts.contained_temporary_support import contained_temporary_directory  # noqa: E402
+
+APPLICATION = Path(sys.argv[1]).resolve()
+GIT = sys.argv[2]
+REPOSITORY = Path(__file__).resolve().parents[2]
+MAKE_CLONE = REPOSITORY / "tests" / "fixtures" / "author-worktree" / "make_pull_request_clone.py"
+WAIT_SECONDS = 150.0
+
+FAILURES: list[str] = []
+
+
+def expect(condition: bool, message: str) -> None:
+    if not condition:
+        FAILURES.append(message)
+
+
+def run_until(arguments: list[str], root: Path, ready: str) -> tuple[str | None, str]:
+    """Starts the application on its own data root and ends it once a line
+    that starts with `ready`, or any `ATTENDED_…_FAILED`, is printed."""
+    make_root_private(root)
+    data = root / "data"
+    make_root_private(data)
+    log = root / "run.log"
+    environment = dict(os.environ)
+    environment["QT_QPA_PLATFORM"] = "offscreen"
+    command = [str(APPLICATION), *arguments, "--attended-launch", "--attended-open-pull-request", "--attended-author-worktree",
+               "--epoch-fixture-root", str(data), "--epoch-fixture-phase", "single"]
+    with log.open("w", encoding="utf-8") as output:
+        process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT, env=environment, start_new_session=True)
+    found = None
+    try:
+        deadline = time.monotonic() + WAIT_SECONDS
+        while time.monotonic() < deadline and found is None:
+            for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+                if line.startswith(ready) or (line.startswith("ATTENDED_") and "_FAILED" in line):
+                    found = line
+                    break
+            if process.poll() is not None:
+                break
+            time.sleep(0.2)
+    finally:
+        if process.poll() is None:
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                process.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait(timeout=30)
+    return found, log.read_text(encoding="utf-8", errors="replace")
+
+
+def git(directory: Path, *arguments: str) -> str:
+    environment = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    environment["GIT_CONFIG_NOSYSTEM"] = "1"
+    environment["GIT_CONFIG_GLOBAL"] = os.devnull
+    done = subprocess.run([GIT, "-C", str(directory), *arguments], capture_output=True, text=True, env=environment, check=False)
+    return done.stdout.strip() if done.returncode == 0 else f"<git failed: {done.stderr.strip()[:200]}>"
+
+
+def test_a_pull_request_read_from_each_host(parent: Path) -> None:
+    for fixture, host in (("ghes-3.18", "ghe.example.invalid"), ("github-com", "github.com")):
+        line, log = run_until(["--github-fixture", fixture, "--draft-state-probe"], parent / fixture, "ATTENDED_AUTHOR_WORKTREE_SHOWN")
+        expected = f"ATTENDED_AUTHOR_WORKTREE_SHOWN:{host}/octo-org/review-repository#17:branch=fixture/deterministic-snapshots:"
+        expect(line is not None and line.startswith(expected), f"{fixture}: the viewer's draft, read from {host}, shows its worktree row: {line or log[-600:]}")
+        expect(line is not None and line.endswith(":headline=Draft pull request #17"), f"{fixture}: the tab names the pull request by number, on GitHub: {line}")
+        expect(line is not None and ":set-up=1:" in line, f"{fixture}: Set Up a Worktree… is offered where the author's Git runs: {line}")
+
+
+def test_a_worktree_is_set_up(parent: Path) -> None:
+    local = parent / "local"
+    made = subprocess.run([sys.executable, str(MAKE_CLONE), "--fixture", "conversations-v1", "--root", str(local), "--git", GIT], capture_output=True, text=True, check=False)
+    facts = dict(line.split(":", 1) for line in made.stdout.splitlines() if ":" in line)
+    expect(made.returncode == 0 and "CLONE" in facts, f"the clone is made: {made.stdout.strip()} {made.stderr.strip()[:300]}")
+    if "CLONE" not in facts:
+        return
+    clone = Path(facts["CLONE"])
+    branch, head = facts["HEAD"].split(" ")
+    base = facts["BASE"].split(" ")[0]
+    # A hook of the clone that would leave a file behind if anything ran it.
+    hook = clone / ".git" / "hooks" / "post-checkout"
+    hook.write_text('#!/bin/sh\ntouch "$(git rev-parse --git-common-dir)/hook-ran"\n', encoding="utf-8")
+    hook.chmod(0o755)
+    expect(git(clone, "rev-parse", "--verify", "-q", f"refs/remotes/origin/{branch}").startswith("<git failed"), "the clone has never fetched the pull request's branch")
+
+    # This fixture's viewer is its pull request's author already; the look reads it as a draft.
+    line, log = run_until(["--github-fixture", "conversations-v1", "--author-worktree-clone", str(clone)], parent / "set-up", "ATTENDED_AUTHOR_WORKTREE_SET_UP")
+    worktree = local / "conversations-pr-418"
+    expect("ATTENDED_AUTHOR_WORKTREE_SHOWN:github.com/bpr-fixtures/conversations#418:branch=conversations:set-up=1:headline=Draft pull request #418" in log,
+           f"the row shows before anything is pressed: {log[-800:]}")
+    plan = next((entry for entry in log.splitlines() if entry.startswith("ATTENDED_AUTHOR_WORKTREE_PLAN:")), "")
+    expect(f"fetch --no-tags --no-recurse-submodules origin +refs/heads/{branch}:refs/remotes/origin/{branch}" in plan
+           and f"worktree add -b {branch} {worktree} refs/remotes/origin/{branch}" in plan and "core.hooksPath=/dev/null" in plan,
+           f"the dialog shows the two commands before they run: {plan}")
+    expected = f"ATTENDED_AUTHOR_WORKTREE_SET_UP:location={worktree}:branch={branch}:pull-request=github.com/bpr-fixtures/conversations#418:mode=author:publish-steps=on-github"
+    expect(line == expected, f"the window shows the new worktree's draft, in Author, on GitHub: {line or log[-800:]}")
+    expect(git(worktree, "rev-parse", "HEAD") == head and git(worktree, "symbolic-ref", "--short", "HEAD") == branch, "the worktree is on the pull request's branch at its head")
+    expect(git(clone, "symbolic-ref", "--short", "HEAD") == base, "the clone stays on its own branch")
+    expect(git(clone, "rev-parse", f"refs/remotes/origin/{branch}") == head, "origin's tracking ref is the fetched head")
+    expect(not (clone / ".git" / "hook-ran").exists(), "no hook of the clone ran")
+
+
+def main() -> int:
+    if sys.platform == "win32":
+        print("AUTHOR_WORKTREE_PUBLIC_PATH_OK (skipped: the author's Git runs on POSIX only)")
+        return 0
+    with contained_temporary_directory(prefix="bpr-author-worktree-") as temporary:
+        parent = Path(temporary).resolve()
+        make_root_private(parent)
+        test_a_pull_request_read_from_each_host(parent)
+        test_a_worktree_is_set_up(parent)
+    for failure in FAILURES:
+        print(f"FAILED: {failure}", file=sys.stderr)
+    if FAILURES:
+        return 1
+    print("AUTHOR_WORKTREE_PUBLIC_PATH_OK")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

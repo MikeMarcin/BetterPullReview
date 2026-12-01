@@ -142,6 +142,7 @@ add_library(
         src/workflow_configuration.cpp
         src/workflow_action.cpp
         src/author_mode.cpp
+        src/author_worktree.cpp
         src/local_tour_view.cpp
         src/review_skill.cpp
         src/agent_session.cpp
