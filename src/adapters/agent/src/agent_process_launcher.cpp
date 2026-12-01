@@ -173,7 +173,7 @@ namespace bpr::adapters::agent {
 				}
 				auto output = QFile{ target.filePath() };
 				if (!output.open(QIODevice::WriteOnly | QIODevice::NewOnly)
-					|| output.write(file.Bytes.data(), static_cast<qint64>(file.Bytes.size())) != static_cast<qint64>(file.Bytes.size())) {
+					|| output.write(file.Bytes.data(), static_cast<qint64>(file.Bytes.size())) != static_cast<qint64>(file.Bytes.size()) || !output.flush()) {
 					return false;
 				}
 				output.close();
