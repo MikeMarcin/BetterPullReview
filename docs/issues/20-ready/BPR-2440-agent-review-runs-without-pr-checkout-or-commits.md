@@ -21,6 +21,10 @@ Owner report, 2026-11-30:
 >
 > > This report has no verdict because the PR's code was not available to read. Neither the base (efe6d14) nor the head (c93aa52) exists in `{repo path redacted}` or its worktrees, and the scratch folder is not a checkout.
 
+Owner follow-up, 2026-11-30:
+
+> It was a custom sandbox launcher.
+
 ## Initial Codebase Analysis
 
 BetterPullReview's Git workspace layer guarantees that a disposable agent workspace (`bpr-agent-...`) holds the PR head and has no worktrees before any agent starts:
@@ -48,10 +52,10 @@ Contributing gaps identified in the current launch and setup paths:
 
 ## Investigation Scope
 
-1. Determine the exact root cause from logs/reproduction:
-   - Which agent profile/protocol and executable (popular Claude/Codex vs. custom agent/sandbox launcher) ran.
-   - What `WorkingDirectory` BetterPullReview materialized and passed to the child process, versus what working directory the agent actually observed (e.g., `system/init` `cwd` or launcher behavior).
-   - Whether a wrapper/sandbox launcher overrides CWD or blocks access to BetterPullReview's workspace path, whether a resumed session or protocol handshake (`thread/start`, `thread/resume`, `--resume`) preserves a stale CWD, or whether any BetterPullReview path itself selected `{repo path redacted}`.
+1. Determine the exact custom sandbox launcher behavior from logs/reproduction:
+   - Which protocol (Claude stream JSON vs. Codex JSONL/App Server) and launcher arguments were configured on the custom agent entry.
+   - What `WorkingDirectory` BetterPullReview materialized and passed to the child process (`bpr-agent-...`), versus what working directory the agent actually observed inside the sandbox launcher (e.g., Claude `system/init` `cwd` or launcher logs).
+   - Whether the sandbox launcher resets/overrides process CWD to its own configured/default repository (`{repo path redacted}`), whether its sandbox blocks reading BetterPullReview's `Application Support` workspace path (note: check whether the agent could read the scratch folder or only saw its path in the prompt), and whether a launcher flag, workspace placement, or explicit protocol CWD argument lets it see the PR checkout.
 2. Audit all Agent tab and setup check launch paths (`claude_stream_json`, `codex_jsonl_exec`, `codex_app_server`, custom agents/wrappers) for CWD propagation, sandbox/working-folder visibility, and protocol-reported `cwd` validation.
 
 ## Fix Direction (Confirm Against Investigation Findings)
