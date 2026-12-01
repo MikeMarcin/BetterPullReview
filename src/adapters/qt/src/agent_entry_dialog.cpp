@@ -21,6 +21,7 @@
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScreen>
+#include <QSignalBlocker>
 #include <QStyle>
 #include <QVBoxLayout>
 
@@ -156,6 +157,12 @@ namespace bpr::qt {
 		McpServers->setCurrentIndex(aEntry.McpServers == core::agent_mcp_servers::own ? 1 : 0);
 		McpServers->setToolTip(tr("Off: the agent starts with no MCP servers. Own: the servers its own configuration names load in conversations; a pull request's servers never do, and one-off runs such as Enhance keep them off."));
 		form->addRow(tr("MCP servers"), McpServers);
+		// [[BPR-2438]], RFC-BPR-0132. Per-agent web search, filtered to the
+		// values the agent's protocol supports.
+		WebSearch = new QComboBox{ this };
+		WebSearch->setObjectName(QStringLiteral("agentEntryWebSearch"));
+		WebSearch->setToolTip(tr("Off: no web search or page fetch. Search only: web search is on while page fetch stays off (Antigravity CLI requires a search qualification record). Own: the agent's own settings decide. Read-only, Enhance and one-off runs keep web search off under every setting."));
+		form->addRow(tr("Web search"), WebSearch);
 		// [[BPR-2140]], RFC-BPR-0107. The fallback for a wrapper that drops
 		// the system prompt.
 		Instructions = new QComboBox{ this };
@@ -249,6 +256,7 @@ namespace bpr::qt {
 		}
 		connect(Effort, &QComboBox::currentIndexChanged, this, [this] { settle(); });
 		connect(ScratchStarts, &QComboBox::currentIndexChanged, this, [this] { settle(); });
+		connect(WebSearch, &QComboBox::currentIndexChanged, this, [this] { settle(); });
 		connect(Builds, &QCheckBox::toggled, this, [this] { settle(); });
 		connect(Protocol, &QComboBox::currentIndexChanged, this, [this] {
 			offer_efforts();
@@ -300,6 +308,21 @@ namespace bpr::qt {
 		ScratchStarts->setEnabled(capabilities.Grants.has_value());
 		Builds->setEnabled(capabilities.Grants.has_value());
 		McpServers->setEnabled(capabilities.PersonalMcp);
+		// [[BPR-2438]], RFC-BPR-0132. Offer only the web search values the
+		// protocol supports; keep the current value across protocol switches
+		// when still supported, else fall back to Off.
+		const auto           keptWebSearch = WebSearch->count() == 0 ? Base.WebSearch : static_cast<core::agent_web_search>(WebSearch->currentData().toInt());
+		const QSignalBlocker blockWebSearch{ WebSearch };
+		WebSearch->clear();
+		for (const auto& [value, label] : { std::pair{ core::agent_web_search::off, tr("Off") },
+											std::pair{ core::agent_web_search::search_only, tr("Search only") },
+											std::pair{ core::agent_web_search::own, tr("Use the agent's own configuration") } }) {
+			if (core::web_search_supported(protocol, value)) {
+				WebSearch->addItem(label, static_cast<int>(value));
+			}
+		}
+		WebSearch->setCurrentIndex(std::max(0, WebSearch->findData(static_cast<int>(keptWebSearch))));
+		WebSearch->setEnabled(WebSearch->count() > 1);
 		Instructions->setEnabled(capabilities.SystemPrompt);
 		// [[BPR-2305]]. Codex names the two places by its own words: its
 		// developer instructions, or the start of the prompt it reads.
@@ -337,6 +360,7 @@ namespace bpr::qt {
 		result.ScratchStarts  = ScratchStarts->currentData().toBool();
 		result.BuildsAndTests = Builds->isChecked();
 		result.McpServers     = static_cast<core::agent_mcp_servers>(McpServers->currentData().toInt());
+		result.WebSearch      = static_cast<core::agent_web_search>(WebSearch->currentData().toInt());
 		result.Instructions   = static_cast<core::agent_instruction_delivery>(Instructions->currentData().toInt());
 		// A popular agent keeps its sign-in check and strict run checks.
 		result.StrictRunChecks = StrictChecks == nullptr || StrictChecks->isChecked();

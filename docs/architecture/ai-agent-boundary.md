@@ -2132,7 +2132,7 @@ without a note, are `rg`, `grep`, `ls`, `cat`, `head`, `tail`, `wc`, `nl`, `sort
 `uniq`, `cut`, `tr`, `diff`, `file`, `stat`, `du`, `tree`, `basename`,
 `dirname`, `realpath`, `cd`, `pwd`, `echo`, `printf`, `find`, `sed` (print
 only) and `git log|show|blame|diff|grep|ls-files|status|rev-parse|shortlog|describe|cat-file|ls-tree|merge-base|name-rev`. A read-only Codex launch is
-`codex exec --json --sandbox read-only -c approval_policy="never" -c mcp_servers={} -c tools.web_search=false -`:
+`codex exec --json --sandbox read-only -c approval_policy="never" -c mcp_servers={} -c tools.web_search=false -c web_search="disabled" -c features.apps=false -`:
 Codex's own sandbox holds it to reading with no network; its commands are
 shown in the transcript and not re-checked. Conversational App Server launches
 disable MCP and web-search configuration, set `approvalPolicy: never` and
@@ -2329,6 +2329,57 @@ configuration. The CLI flag contract is documented in the
 [provider's CLI reference](https://code.claude.com/docs/en/cli-reference);
 actual installed-provider and model-quality qualification is still required.
 
+## Web search (RFC-BPR-0132)
+
+Each agent entry carries a per-agent **Web search** setting
+(`core::agent_web_search`: `off`, `search_only`, `own`), governed in core by
+`core::web_search_supported`, `core::migrated_web_search_for`, and
+`core::web_search_for` (`src/core/include/bpr/core/agent_run_policy.hpp`,
+`src/core/include/bpr/core/agent_entry.hpp`).
+
+- **Defaults and persistence.** Newly created entries default to `off`. On
+  SQLite migration (`agent_entry_web_search` in
+  `src/adapters/sqlite/src/agent_setup_store.cpp`), existing Claude Code and
+  Codex entries are backfilled to `own` so existing reviewers see no silent
+  change, while existing Antigravity CLI (and plain-text harness) entries are
+  backfilled to `off`; no other setting is changed. Profile Settings
+  export/import (`src/core/src/agent_configuration.cpp`) round-trips
+  `"web_search"` per agent, and per-agent JSON reading ignores unknown future
+  fields so an older importer skips only the unknown key.
+- **Effective value by run path.** `core::web_search_for(path, setting,
+  readOnly)` keeps read-only runs (tour drafting), Enhance, and fresh one-off
+  runs at `off` regardless of the agent's setting; only conversational runs
+  (Agent tab and side chats) follow the entry's setting. A pull request's
+  checkout cannot enable web search.
+- **Launch arguments by program:**
+  - **Claude Code (`claude_stream_json`):** `off` emits
+    `--disallowedTools WebSearch,WebFetch` (merged with any other denied tools
+    into one `--disallowedTools` option); `search_only` adds `WebSearch` to
+    `--allowedTools` and `WebFetch` to `--disallowedTools`; `own` passes no
+    web-tool override.
+  - **Codex (`codex_app_server`, `codex_jsonl_exec`):** `off` emits
+    `-c tools.web_search=false -c web_search="disabled" -c features.apps=false`
+    (on Codex CLI 0.167.0, `-c tools.web_search=false` alone does not override
+    a top-level `web_search = "live"` in `~/.codex/config.toml`, and
+    `features.apps` is enabled by default and exposes
+    `mcp__codex_apps__search_service_web_run`). `own` passes no web-tool
+    override. `search_only` is neither offered nor accepted (`invalid_profile`)
+    because Codex CLI 0.167.0's generated `WebSearchAction` schema bundles
+    `search`, `openPage` (arbitrary URL fetch), and `findInPage` under one
+    native `web_search` toggle with no option to block `openPage`.
+  - **Antigravity CLI (`antigravity_acp`):** offers `off` (`--agent=bpr-review`)
+    and `search_only` (`--agent=bpr-review-search`), never `own`
+    (`antigravity_scope_refusal::own_web_search`). `search_only` launches only
+    where a recorded qualification matches both platform/scope and
+    `WebSearch = search_only` and names `--agent=bpr-review-search`; otherwise
+    it refuses before sending anything.
+- **Observability and UI.** Before the first send, both the Agent tab's scope
+  line (`agentReviewScope`) and the footer picker tooltip name the active web
+  search value (`own` is described as `"the agent's own settings decide"`).
+  During a turn, each search appears in turn activity with its query (Claude
+  `WebSearch`/`WebFetch`, Codex app-server `webSearch` and JSONL `web_search`,
+  and Antigravity ACP `search_web` `rawInput.query`).
+
 ## Antigravity CLI (RFC-BPR-0131)
 
 Antigravity CLI is the built-in `antigravity_acp` profile: `agy acp`, the
@@ -2354,9 +2405,11 @@ The record keeps no path: the host completes it
 (`core::antigravity_launch_arguments` puts `--gemini-dir=FOLDER` first, and
 the folder must be absolute, since 1.5.20 falls back to its default folder
 for a relative one). Before every start the host writes
-`core::antigravity_settings_document()` to `antigravity-cli/settings.json`
-and `core::antigravity_review_agent_document()` to
-`config/agents/bpr-review/agent.md` there
+`core::antigravity_settings_document()` to `antigravity-cli/settings.json`,
+`core::antigravity_review_agent_document()` to
+`config/agents/bpr-review/agent.md`, and
+`core::antigravity_review_search_agent_document()` to
+`config/agents/bpr-review-search/agent.md` there
 (`application::prepare_antigravity_settings_folder`, owner-only,
 replaced whole). The settings file sets `toolPermission` strict, an `ask`
 rule for every action Antigravity's permission rules name (`command`,
@@ -2364,11 +2417,16 @@ rule for every action Antigravity's permission rules name (`command`,
 `download_url`, `mcp`; the published list and the 1.5.20 binary's rule
 parser agree), no access outside the workspace, Default mode and no default
 customizations. Because no permission rule names the built-in `search_web`
-tool on 1.5.20 ([[BPR-2431]], 2026-11-30), the review agent file sets
+tool on 1.5.20 ([[BPR-2431]], 2026-11-30), `bpr-review` sets
 `inheritCustomizations: false` and restricts `tools:` to `read_file` (which
 `settings.json` still gates with `ask`), removing `search_web`, URL fetch,
 shell and write tools from the toolset when the launch passes
-`--agent=bpr-review`. A record cannot name a folder option itself. On
+`--agent=bpr-review`. `bpr-review-search` (RFC-BPR-0132) keeps
+`inheritCustomizations: false` and sets `tools:` to `read_file` and
+`search_web` only, so URL fetch, shell and write tools stay removed; it runs
+only when the entry's **Web search** is **Search only** and a separate
+qualification record matches `WebSearch = search_only` and names
+`--agent=bpr-review-search` (none ships yet). A record cannot name a folder option itself. On
 1.5.20 the file is read (the backend's "Failed to load CLI settings" line
 disappears), left unchanged, and governs permissions: a permissive file in
 the same folder let a write through without asking, as a negative control.

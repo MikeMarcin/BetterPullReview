@@ -203,6 +203,30 @@ Add agent… and Edit… also set, for each agent:
   **Use the agent's own configuration** loads the servers its own
   configuration names in conversations. A pull request's own servers never
   load, and one-off runs such as Enhance keep them off.
+- **Web search** ([RFC-BPR-0132](../rfcs/RFC-BPR-0132-agent-web-search-setting.md)):
+  controls whether the agent may search the web in conversations (the Agent tab
+  and side chats). A newly added agent starts with **Off**; a Claude Code or
+  Codex entry carried over from an older version starts with **Use the agent's
+  own configuration** so existing behaviour stays unchanged, and a carried-over
+  Antigravity CLI entry starts with **Off**.
+  - **Off:** no web search and no page fetch. Claude Code receives
+    `--disallowedTools WebSearch,WebFetch`; Codex disables `tools.web_search`,
+    `web_search`, and `features.apps`; Antigravity CLI launches with
+    `--agent=bpr-review`.
+  - **Search only:** web search is allowed while fetching arbitrary pages stays
+    off. Offered for Claude Code (`WebSearch` allowed, `WebFetch` disallowed)
+    and Antigravity CLI (`--agent=bpr-review-search`, which runs only where a
+    qualification record covers it). Not offered for Codex because Codex's
+    `web_search` tool bundles page fetching with search.
+  - **Use the agent's own configuration:** BetterPullReview passes no web-tool
+    override, so the agent's own settings decide. Offered for Claude Code and
+    Codex, never Antigravity CLI.
+  - Read-only runs (tour drafting), Enhance, and fresh one-off runs keep web
+    search off under every setting, and a pull request's checkout can never
+    turn it on. The Agent tab's scope line and the footer picker tooltip name
+    the active value before the first send, each search appears in turn
+    activity with its query, and Profile Settings exports and imports the
+    setting (an older importer skips only the unknown field).
 - **Instructions**: whether a built-in prompt's instructions go in the system
   prompt (the default) or **In the message**, for a wrapper that ignores the
   system prompt.
@@ -239,9 +263,12 @@ release ships:
   named to `agy acp` as `--gemini-dir`. Before every start BetterPullReview
   writes its `antigravity-cli/settings.json` (every tool asks first,
   nothing outside the review's folder, Default mode, and no default
-  customizations) and its `config/agents/bpr-review/agent.md` review agent
-  (loaded with `--agent=bpr-review`, removing built-in web search, URL
-  fetch, shell and file-write tools, with customization inheritance off).
+  customizations) and its review agents (`config/agents/bpr-review/agent.md`,
+  loaded with `--agent=bpr-review` for **Web search: Off**, removing built-in
+  web search, URL fetch, shell and file-write tools; and
+  `config/agents/bpr-review-search/agent.md`, loaded with
+  `--agent=bpr-review-search` for **Web search: Search only**, adding only
+  `search_web`, both with customization inheritance off).
   Your own `~/.gemini` settings, rules, MCP servers and trust
   decisions are not read for a review and are never changed. `--gemini-dir`
   appears in `agy acp --help` but not in Antigravity's published
@@ -274,10 +301,14 @@ release ships:
 - **Model and thinking level** come from the options the signed-in account
   reports for a session, and change between turns without restarting the
   agent; a level the new model doesn't offer is not applied silently.
-- **MCP servers must be Off.** An Antigravity agent set to **Use the agent's
-  own configuration** is refused until it is set to Off. **Scratch folder
-  starts**, **Build and run tests**, local PR draft checks and writing
-  assistance do not apply to it.
+- **MCP servers must be Off, and Web search cannot use own configuration.** An
+  Antigravity agent set to **Use the agent's own configuration** for MCP
+  servers or Web search is refused until changed (**Off** for MCP; **Off** or
+  **Search only** for Web search). **Search only** requires its own
+  qualification record naming `--agent=bpr-review-search` (none ships yet);
+  until one exists, the Agent tab says it isn't qualified for web search and
+  refuses before sending anything. **Scratch folder starts**, **Build and run
+  tests**, local PR draft checks and writing assistance do not apply to it.
 - **What Antigravity keeps.** The sessions of reviews BetterPullReview
   started, and their logs, are in BetterPullReview's own Antigravity folder.
   **Clear local data** > **Agent sessions** removes that folder with

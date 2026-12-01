@@ -67,6 +67,8 @@ namespace bpr::qt {
 		/// [[BPR-2007]], [[BPR-2008]]. Scratch folder starts; Build and run tests.
 		[[nodiscard]] auto scratch_starts() const noexcept -> QComboBox* { return ScratchStarts; }
 		[[nodiscard]] auto mcp_servers() const noexcept -> QComboBox* { return McpServers; }
+		/// [[BPR-2438]], RFC-BPR-0132. Per-agent web search setting.
+		[[nodiscard]] auto web_search() const noexcept -> QComboBox* { return WebSearch; }
 		[[nodiscard]] auto instructions() const noexcept -> QComboBox* { return Instructions; }
 		[[nodiscard]] auto builds() const noexcept -> QCheckBox* { return Builds; }
 		[[nodiscard]] auto problem() const noexcept -> QLabel* { return Problem; }
@@ -110,7 +112,9 @@ namespace bpr::qt {
 		QLabel*               LauncherSandboxMeaning = nullptr;
 		QComboBox*            ScratchStarts          = nullptr;
 		/// [[BPR-2139]], [[BPR-2140]] (owner, 2026-11-12).
-		QComboBox*        McpServers    = nullptr;
+		QComboBox* McpServers = nullptr;
+		/// [[BPR-2438]], RFC-BPR-0132.
+		QComboBox*        WebSearch     = nullptr;
 		QComboBox*        Instructions  = nullptr;
 		QCheckBox*        Builds        = nullptr;
 		QLabel*           BuildsMeaning = nullptr;

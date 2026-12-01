@@ -892,10 +892,46 @@ namespace {
 			expect(!antigravity.scratch_starts()->isEnabled() && !antigravity.builds()->isEnabled() && !antigravity.findChild<QWidget*>(QStringLiteral("agentEntryMcpServers"))->isEnabled()
 					   && !antigravity.findChild<QWidget*>(QStringLiteral("agentEntryInstructions"))->isEnabled(),
 				   "its deferred settings are not");
+			expect(antigravity.web_search() != nullptr && antigravity.web_search()->isEnabled() && antigravity.web_search()->count() == 2
+					   && antigravity.web_search()->findData(static_cast<int>(core::agent_web_search::off)) >= 0
+					   && antigravity.web_search()->findData(static_cast<int>(core::agent_web_search::search_only)) >= 0
+					   && antigravity.web_search()->findData(static_cast<int>(core::agent_web_search::own)) < 0,
+				   "Antigravity CLI offers Off and Search only for web search, never own configuration");
 			expect(antigravity.launcher_sandbox() == nullptr, "nor is the launcher's sandbox");
 			const auto kept = antigravity.entry();
-			expect(kept.Protocol == core::agent_protocol::antigravity_acp && kept.Preset == core::setup_agent::antigravity_cli && kept.Effort == "THINKING_HIGH",
-				   "editing keeps its protocol and its reported thinking level");
+			expect(kept.Protocol == core::agent_protocol::antigravity_acp && kept.Preset == core::setup_agent::antigravity_cli && kept.Effort == "THINKING_HIGH"
+					   && kept.WebSearch == core::agent_web_search::off,
+				   "editing keeps its protocol, its reported thinking level, and default Off web search");
+			antigravity.web_search()->setCurrentIndex(antigravity.web_search()->findData(static_cast<int>(core::agent_web_search::search_only)));
+			expect(antigravity.entry().WebSearch == core::agent_web_search::search_only && antigravity.buttons()->button(QDialogButtonBox::Ok)->isEnabled(),
+				   "Antigravity CLI keeps Search only when chosen");
+		}
+		// [[BPR-2438]], RFC-BPR-0132. Web search options follow each protocol:
+		// Claude offers Off / Search only / Own; Codex offers Off / Own;
+		// plain-text harness keeps Off disabled.
+		{
+			expect(popular.web_search() != nullptr && popular.web_search()->isEnabled() && popular.web_search()->count() == 3
+					   && popular.entry().WebSearch == core::agent_web_search::off,
+				   "Claude Code starts with Web search Off and offers all three values");
+			popular.web_search()->setCurrentIndex(popular.web_search()->findData(static_cast<int>(core::agent_web_search::search_only)));
+			expect(popular.entry().WebSearch == core::agent_web_search::search_only, "Claude Code keeps Search only");
+			popular.web_search()->setCurrentIndex(popular.web_search()->findData(static_cast<int>(core::agent_web_search::own)));
+			expect(popular.entry().WebSearch == core::agent_web_search::own, "Claude Code keeps own configuration");
+			expect(popularCodex.web_search() != nullptr && popularCodex.web_search()->isEnabled() && popularCodex.web_search()->count() == 2
+					   && popularCodex.web_search()->findData(static_cast<int>(core::agent_web_search::search_only)) < 0
+					   && popularCodex.web_search()->findData(static_cast<int>(core::agent_web_search::own)) >= 0
+					   && popularCodex.entry().WebSearch == core::agent_web_search::off,
+				   "Codex offers only Off and own configuration");
+			// Switching from Claude Search only to Codex falls back to Off;
+			// switching to plain-text harness disables the control.
+			dialog.protocol()->setCurrentIndex(dialog.protocol()->findData(static_cast<int>(core::agent_protocol::claude_stream_json)));
+			dialog.web_search()->setCurrentIndex(dialog.web_search()->findData(static_cast<int>(core::agent_web_search::search_only)));
+			expect(dialog.entry().WebSearch == core::agent_web_search::search_only, "custom Claude selects Search only");
+			dialog.protocol()->setCurrentIndex(dialog.protocol()->findData(static_cast<int>(core::agent_protocol::codex_app_server)));
+			expect(dialog.web_search()->count() == 2 && dialog.entry().WebSearch == core::agent_web_search::off, "switching to Codex drops unsupported Search only back to Off");
+			dialog.protocol()->setCurrentIndex(dialog.protocol()->findData(static_cast<int>(core::agent_protocol::external_terminal)));
+			expect(!dialog.web_search()->isEnabled() && dialog.web_search()->count() == 1 && dialog.entry().WebSearch == core::agent_web_search::off,
+				   "plain-text harness keeps Web search Off and disabled");
 		}
 		// [[BPR-2007]], [[BPR-2008]]. Scratch folder starts On and Build and
 		// run tests off, beside the model and effort, and both are kept.

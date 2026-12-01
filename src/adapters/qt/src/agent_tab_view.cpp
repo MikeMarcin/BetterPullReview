@@ -2577,32 +2577,59 @@ namespace bpr::qt {
 			return;
 		}
 		const auto* const settings = RunSettingsSource->current();
-		if (settings == nullptr || !settings->ReviewScoped) {
+		if (settings == nullptr || (!settings->ReviewScoped && !settings->WebSearchApplies)) {
+			ReviewScope->setProperty("reviewScope", QString{ });
+			ReviewScope->setProperty("scopeRefusal", QString{ });
+			ReviewScope->setProperty("webSearch", QString{ });
 			ReviewScope->clear();
 			ReviewScope->hide();
+			return;
+		}
+		const auto webSearchWords = [](const core::agent_web_search aWebSearch) {
+			switch (aWebSearch) {
+			case core::agent_web_search::off:         return tr("Web search: off.");
+			case core::agent_web_search::search_only: return tr("Web search: search only.");
+			case core::agent_web_search::own:         return tr("Web search: the agent's own settings decide.");
+			}
+			return QString{ };
+		};
+		if (!settings->ReviewScoped) {
+			ReviewScope->setProperty("reviewScope", QString{ });
+			ReviewScope->setProperty("scopeRefusal", QString{ });
+			ReviewScope->setProperty("webSearch", QString::fromUtf8(core::stable_name(settings->WebSearch).data()));
+			ReviewScope->setText(webSearchWords(settings->WebSearch));
+			ReviewScope->show();
 			return;
 		}
 		// The core decides, from the same facts a turn's launch is decided
 		// from; the line only says it.
 		const auto bound    = NativeHistoryView.Loading ? std::nullopt : NativeHistoryView.SelectedScope;
-		const auto decision = core::decide_antigravity_scope({ .Platform = settings->ScopePlatform, .Qualified = settings->ScopeQualified, .Bound = bound, .OwnMcpConfiguration = settings->OwnMcp });
+		const auto decision = core::decide_antigravity_scope({ .Platform = settings->ScopePlatform, .Qualified = settings->ScopeQualified, .Bound = bound, .OwnMcpConfiguration = settings->OwnMcp, .WebSearch = settings->WebSearch });
 		const auto agent    = settings->Agent.isEmpty() ? agent_name() : settings->Agent;
 		const auto scope    = [](const core::agent_review_scope aScope) { return aScope == core::agent_review_scope::checkout ? tr("this pull request's read-only checkout") : tr("Review context only"); };
 		auto       words    = QString{ };
 		if (decision.Record && decision.Record->Scope == core::agent_review_scope::checkout) {
-			words = tr("%1 reads this pull request's checkout, read-only. It can't change files, run commands or reach the network.").arg(agent);
+			words = settings->WebSearch == core::agent_web_search::search_only
+				? tr("%1 reads this pull request's checkout, read-only. It can't change files, run commands or fetch pages. Web search: search only.").arg(agent)
+				: tr("%1 reads this pull request's checkout, read-only. It can't change files, run commands or reach the network. Web search: off.").arg(agent);
 		} else if (decision.Record) {
-			words = tr("Review context only: %1 answers from the description, the changed files' diffs, the review threads and the lines you select. It can't open files or run anything.").arg(agent);
+			words = tr("Review context only: %1 answers from the description, the changed files' diffs, the review threads and the lines you select. It can't open files or run anything.").arg(agent) + QStringLiteral(" ")
+				+ webSearchWords(settings->WebSearch);
 		} else if (decision.Refusal == core::antigravity_scope_refusal::own_mcp_configuration) {
-			words = tr("%1 runs with MCP Off. Set this agent's MCP servers to Off in Settings › Agents & context before you ask.").arg(agent);
+			words = tr("%1 runs with MCP Off. Set this agent's MCP servers to Off in Settings › Agents & context before you ask.").arg(agent) + QStringLiteral(" ") + webSearchWords(settings->WebSearch);
+		} else if (decision.Refusal == core::antigravity_scope_refusal::own_web_search) {
+			words = tr("%1 doesn't use its own web search configuration. Set Web search to Off or Search only in Settings › Agents & context before you ask.").arg(agent) + QStringLiteral(" ") + webSearchWords(settings->WebSearch);
 		} else if (decision.Refusal == core::antigravity_scope_refusal::bound_unavailable) {
 			words = tr("This conversation runs in %1, which %2 isn't qualified for on this computer now. Its history is kept.").arg(scope(bound.value_or(core::agent_review_scope::checkout)), agent)
-				+ (decision.Available ? QStringLiteral(" ") + tr("Start a new session to ask in %1.").arg(scope(*decision.Available)) : QString{ });
+				+ (decision.Available ? QStringLiteral(" ") + tr("Start a new session to ask in %1.").arg(scope(*decision.Available)) : QString{ }) + QStringLiteral(" ") + webSearchWords(settings->WebSearch);
+		} else if (settings->WebSearch == core::agent_web_search::search_only) {
+			words = tr("%1 isn't qualified for web search on this computer yet, so nothing is sent to it. Web search: search only.").arg(agent);
 		} else {
-			words = tr("%1 isn't qualified for review on this computer yet, so nothing is sent to it.").arg(agent);
+			words = tr("%1 isn't qualified for review on this computer yet, so nothing is sent to it. Web search: off.").arg(agent);
 		}
 		ReviewScope->setProperty("reviewScope", decision.Record ? QString::fromUtf8(core::stable_name(decision.Record->Scope).data()) : QString{ });
 		ReviewScope->setProperty("scopeRefusal", QString::fromUtf8(core::stable_name(decision.Refusal).data()));
+		ReviewScope->setProperty("webSearch", QString::fromUtf8(core::stable_name(settings->WebSearch).data()));
 		ReviewScope->setText(words);
 		ReviewScope->show();
 	}
@@ -5463,7 +5490,11 @@ namespace bpr::qt {
 
 	auto agent_tab_view::current_run_settings() const -> const agent_run_settings* { return RunSettingsSource->current(); }
 
-	void agent_tab_view::present_run_settings_button() { RunSettingsSource->refresh(); }
+	void agent_tab_view::present_run_settings_button()
+	{
+		RunSettingsSource->refresh();
+		present_review_scope();
+	}
 
 	auto agent_tab_view::choose_agent(const std::uint64_t aProfile) -> bool
 	{

@@ -7,6 +7,7 @@
 
 class QMessageBox;
 
+#include "bpr/core/agent_run_policy.hpp"
 #include "bpr/core/antigravity_review_scope.hpp"
 
 #include <cstdint>
@@ -74,6 +75,11 @@ namespace bpr::qt {
 		/// [[BPR-2139]], RFC-BPR-0104 (owner, 2026-11-12). The agent's own MCP
 		/// servers load in its conversations; the tooltip says so.
 		bool McpOn = false;
+		/// [[BPR-2438]], RFC-BPR-0132. Whether web search applies to this
+		/// agent and the value its entry holds; named in the footer tooltip
+		/// and the Agent tab's scope line before the first send.
+		bool                   WebSearchApplies = false;
+		core::agent_web_search WebSearch        = core::agent_web_search::off;
 		/// RFC-BPR-0131 ([[BPR-2427]]). An Antigravity agent: the recorded
 		/// qualifications its reviews run under here, for `ScopePlatform`,
 		/// and whether its entry uses the agent's own MCP configuration. The

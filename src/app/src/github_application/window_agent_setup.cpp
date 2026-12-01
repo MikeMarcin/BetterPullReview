@@ -2544,6 +2544,10 @@ namespace bpr::app {
 			// [[BPR-2139]]. Said in the tooltip when the agent's MCP servers load.
 			// [[BPR-2422]]. Only where the protocol takes the agent's own servers.
 			settings.McpOn = entry.McpServers == core::agent_mcp_servers::own && core::protocol_capabilities(entry.Protocol).PersonalMcp;
+			// [[BPR-2438]], RFC-BPR-0132. Named in the footer tooltip and Agent
+			// tab scope line before the first send.
+			settings.WebSearchApplies = entry.Protocol != core::agent_protocol::external_terminal;
+			settings.WebSearch        = entry.WebSearch;
 			// RFC-BPR-0131 ([[BPR-2427]]). The scope the tab says before the
 			// first send, from the records its reviews run under.
 			if (entry.Protocol == core::agent_protocol::antigravity_acp) {
@@ -2616,45 +2620,51 @@ namespace bpr::app {
 			const auto found = setup.Names.find(aAgent);
 			return found == setup.Names.end() ? aPlain : QString::fromStdString(found->second);
 		};
-		auto claude            = qt::agent_run_settings{ };
-		claude.Profile         = core::claude_stream_json_profile_id.value();
-		claude.Agent           = named(core::setup_agent::claude_code, QStringLiteral("Claude Code"));
-		claude.Program         = program(core::setup_agent::claude_code);
-		claude.ModelChoosable  = true;
-		claude.EffortChoosable = true;
-		claude.Model           = ClaudeModel;
-		claude.Effort          = setup.Preferences.ClaudeEffort;
-		claude.Models          = claude_models();
-		claude.Efforts         = core::known_agent_efforts(core::agent_program::claude);
-		auto codex             = qt::agent_run_settings{ };
-		codex.Agent            = named(core::setup_agent::codex, QStringLiteral("Codex"));
-		codex.Program          = program(core::setup_agent::codex);
-		codex.ModelChoosable   = true;
-		codex.EffortChoosable  = true;
-		codex.Model            = setup.Preferences.CodexModel;
-		codex.Effort           = setup.Preferences.CodexEffort;
-		codex.Efforts          = core::known_agent_efforts(core::agent_program::codex);
-		auto appServer         = codex;
-		appServer.Profile      = core::codex_app_server_profile_id.value();
-		auto jsonl             = codex;
-		jsonl.Profile          = core::codex_jsonl_profile_id.value();
-		auto harness           = qt::agent_run_settings{ };
-		harness.Profile        = core::external_terminal_profile_id.value();
-		harness.Agent          = QStringLiteral("The plain-text harness");
-		harness.Program        = QString::fromStdString(setup.Preferences.HarnessProgram);
-		harness.Note           = QStringLiteral("A plain-text harness chooses its own model and effort.");
+		auto claude             = qt::agent_run_settings{ };
+		claude.Profile          = core::claude_stream_json_profile_id.value();
+		claude.Agent            = named(core::setup_agent::claude_code, QStringLiteral("Claude Code"));
+		claude.Program          = program(core::setup_agent::claude_code);
+		claude.ModelChoosable   = true;
+		claude.EffortChoosable  = true;
+		claude.Model            = ClaudeModel;
+		claude.Effort           = setup.Preferences.ClaudeEffort;
+		claude.Models           = claude_models();
+		claude.Efforts          = core::known_agent_efforts(core::agent_program::claude);
+		claude.WebSearchApplies = true;
+		claude.WebSearch        = core::agent_web_search::off;
+		auto codex              = qt::agent_run_settings{ };
+		codex.Agent             = named(core::setup_agent::codex, QStringLiteral("Codex"));
+		codex.Program           = program(core::setup_agent::codex);
+		codex.ModelChoosable    = true;
+		codex.EffortChoosable   = true;
+		codex.Model             = setup.Preferences.CodexModel;
+		codex.Effort            = setup.Preferences.CodexEffort;
+		codex.Efforts           = core::known_agent_efforts(core::agent_program::codex);
+		codex.WebSearchApplies  = true;
+		codex.WebSearch         = core::agent_web_search::off;
+		auto appServer          = codex;
+		appServer.Profile       = core::codex_app_server_profile_id.value();
+		auto jsonl              = codex;
+		jsonl.Profile           = core::codex_jsonl_profile_id.value();
+		auto harness            = qt::agent_run_settings{ };
+		harness.Profile         = core::external_terminal_profile_id.value();
+		harness.Agent           = QStringLiteral("The plain-text harness");
+		harness.Program         = QString::fromStdString(setup.Preferences.HarnessProgram);
+		harness.Note            = QStringLiteral("A plain-text harness chooses its own model and effort.");
 		// RFC-BPR-0131 ([[BPR-2427]]). A built-in Antigravity CLI (a tests-on
 		// run's fixture `agy`) says its scope before the first send, as an
 		// added one does; its models come from its session's options.
-		auto antigravity           = qt::agent_run_settings{ };
-		antigravity.Profile        = core::antigravity_acp_profile_id.value();
-		antigravity.Agent          = named(core::setup_agent::antigravity_cli, QStringLiteral("Antigravity CLI"));
-		antigravity.Program        = program(core::setup_agent::antigravity_cli);
-		antigravity.Listing        = qt::agent_model_listing::ready;
-		antigravity.Note           = QStringLiteral("Antigravity CLI's models are listed once it is added in Settings › Agents & context.");
-		antigravity.ReviewScoped   = true;
-		antigravity.ScopeQualified = antigravity_qualified();
-		antigravity.ScopePlatform  = application::current_agent_host_platform();
+		auto antigravity             = qt::agent_run_settings{ };
+		antigravity.Profile          = core::antigravity_acp_profile_id.value();
+		antigravity.Agent            = named(core::setup_agent::antigravity_cli, QStringLiteral("Antigravity CLI"));
+		antigravity.Program          = program(core::setup_agent::antigravity_cli);
+		antigravity.Listing          = qt::agent_model_listing::ready;
+		antigravity.Note             = QStringLiteral("Antigravity CLI's models are listed once it is added in Settings › Agents & context.");
+		antigravity.ReviewScoped     = true;
+		antigravity.WebSearchApplies = true;
+		antigravity.WebSearch        = core::agent_web_search::off;
+		antigravity.ScopeQualified   = antigravity_qualified();
+		antigravity.ScopePlatform    = application::current_agent_host_platform();
 		for (auto& builtIn : { claude, appServer, jsonl, harness, antigravity }) {
 			shown.push_back(builtIn);
 		}
