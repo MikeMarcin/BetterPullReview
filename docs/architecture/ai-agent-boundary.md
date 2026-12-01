@@ -2240,13 +2240,15 @@ hands them to the launch. `core::decide_skill_delivery` chooses the route
 from the agent's **Skills** setting (Settings > Agents, each agent's own:
 **Load natively**, the default for a new agent and for every one carried
 over, or **Copy into the request (deprecated)**), what the agent speaks and
-the run's tools. `build_agent_launch` is the one place that asks it, and the
-launch request records the answer (`agent_launch_request::Skills`):
+the run's tools. `build_agent_launch` is the one place that decides for a
+launch, and the launch request records the answer
+(`agent_launch_request::Skills`); the agent's settings and the prompt preview
+ask the same function for what they say:
 
 | Run | Route | Reason recorded |
 |---|---|---|
 | Claude Code with tools: a read-only run (a draft or outline that reads the repository, a Tour tab question, a side chat round) and the Agent tab | Loaded by Claude | none |
-| Claude Code without tools: Enhance, Generate comment, the Settings test, a draft sent in one request, a local draft's runs | Copied | `tool-free`: nothing could read a skill's files from a folder |
+| Claude Code without tools: Enhance, Generate comment, the Settings test, a draft sent in one request, a local draft's writing | Copied | `tool-free`: nothing could read a skill's files from a folder |
 | Codex (`exec` and the App Server) and the plain-text harness | Copied | `agent-kind`: no way to load only the named skills |
 | Any run that names a skill holding `` !` `` or a fence opened as `` ```! `` | Copied | `runs-commands`: loaded, the command would run before the agent is asked anything |
 | An agent set to Copy into the request | Copied | `chosen` |
