@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2441"
 title: "Verify the actual launch folder across agent transports"
-status: "Ready"
+status: "In Progress"
 rfcs: []
 depends_on: ["BPR-2440"]
 priority: "P1"
