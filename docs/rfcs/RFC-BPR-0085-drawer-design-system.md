@@ -379,6 +379,10 @@ The owner, 2026-11-20, on the Status drawer: "These look like links and I want t
 
 The owner, 2026-11-20, comparing GitHub's merge box with the Overview: "can we improve our status for conflicts? GitHub is much more useful here." [[BPR-2327]]: Merge's heading is decided from every blocker the core sees (`core::order_merge_blockers`, `core::decide_merge_headline`): the most serious kind leads and the rest are counted ("Conflicts with <base>, and 1 more requirement"; a required check that has not reported alone reads "Waiting for 1 required check", never Conflicts). A conflict opens to why GitHub cannot merge, the conflicting files as rows that open the file when a local merge check supplied them (GitHub's API does not report them; [[BPR-2328]] owns computing them), otherwise a line saying so, Resolve on GitHub (the pull request's conflicts page) and the command-line steps with Copy commands. Merge's other conditions follow under Also required. Auto-merge and the merge queue each have their own line, read in the same merge-assessment query. Long condition text breaks at slashes, hyphens, underscores, dots and colons instead of running past the drawer. AC03's other obligations stand.
 
+### Owner amendment (2026-12-01): a tour is written in its own tab
+
+The owner accepted [RFC-BPR-0133](RFC-BPR-0133-a-tour-is-written-in-its-own-tab.md) on 2026-12-01 (attended review `017a037d3aeb753a0c549dc1aecc3ea0`). For this RFC: D4's Tour tab in the drawer is the follower's route: the stops as rings on the line, the current stop's explanation, Previous and the next stop, with none of the writer's controls. The writer's route and the expanded tour page (layout C, Expand and Back to the code) become the tour's tab in the main pane; the page and the drawer's widening for a chat column are removed. Every obligation not named stands, and no acceptance criterion here is rewritten.
+
 ## Acceptance criteria
 
 - **AC01 Shared parts:** the drawer header, card, ownership marks and empty

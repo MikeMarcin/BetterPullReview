@@ -226,6 +226,10 @@ Recorded in the [verification record](../verification/RFC-BPR-0128.md).
   request's commit list holds the reviewed commit; a rebased branch's row
   names none.
 
+### Owner amendment (2026-12-01): a tour is written in its own tab
+
+The owner accepted [RFC-BPR-0133](RFC-BPR-0133-a-tour-is-written-in-its-own-tab.md) on 2026-12-01 (attended review `017a037d3aeb753a0c549dc1aecc3ea0`). For this RFC: the tab model gains a tour kind beside a file and a report (`core::document_tab::Tour`, `open_tour_tab_intent`): one per window, never loaded, not persisted, with the review bar's file controls in place and off as for a report (Q9). "The Tour tab and the tour's chat keep their places while a report is open" becomes: beside a report the drawer's Tour tab follows the tour. Every obligation not named stands, and no acceptance criterion here is rewritten.
+
 ## Acceptance criteria
 
 - **AC01:** The review bar, the open file's header and the open thread's reply row each have one Ask control, and a thread's and a file tab's right-click menus each have one Ask item, whose menus list the quick asks of their scope; the agent items they replace are gone and no new row is added to the window.
