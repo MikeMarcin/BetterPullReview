@@ -287,6 +287,24 @@ namespace {
 		expect(triggered.back() == qt::tour_editor_action::choose_connection, "AC06: Use another connection opens the connection controls");
 		save(editor, aPrefix, "-refused.png");
 
+		// [[BPR-2462]]. Stops whose lines GitHub cannot show: why, and only
+		// the way out that helps; no other connection shows other lines.
+		using gap         = core::tour_source_gap;
+		const auto lines  = std::vector<application::tour_refused_stop>{ { .Number = 1U, .Id = core::tour_stop_id{ 1U }, .Problem = core::tour_destination_problem::source_unavailable, .Gap = gap::outside_pull_request }, { .Number = 2U, .Id = core::tour_stop_id{ 2U }, .Problem = core::tour_destination_problem::source_unavailable, .Gap = gap::outside_pull_request } };
+		editor.present_publication({ .Status = "Not published.", .Phase = phase::attention, .Banner = application::tour_publication_refusal(lines, 2U) });
+		QApplication::processEvents();
+		const auto moveOnly = banner->buttons();
+		expect(banner->isVisible() && banner->title()->text() == QStringLiteral("GitHub cannot show these stops' lines") && banner->why()->text() == QStringLiteral("Stops 1 and 2 are on lines this pull request's files do not have at its head.") && banner->on_github()->text() == QStringLiteral("Nothing was sent. None of the two stops can publish as they are."), "BPR-2462: lines GitHub cannot show say why");
+		expect(moveOnly.size() == 1U && moveOnly[0]->text() == QStringLiteral("Move those stops"), "BPR-2462: no other connection is offered for lines");
+		save(editor, aPrefix, "-refused-lines.png");
+		const auto unread = std::vector<application::tour_refused_stop>{ { .Number = 1U, .Id = core::tour_stop_id{ 1U }, .Problem = core::tour_destination_problem::source_unavailable, .Gap = gap::files_unread } };
+		editor.present_publication({ .Status = "Not published.", .Phase = phase::attention, .Banner = application::tour_publication_refusal(unread, 1U) });
+		QApplication::processEvents();
+		const auto again = banner->buttons();
+		expect(again.size() == 1U && again[0]->text() == QStringLiteral("Preview again") && banner->on_github()->text() == QStringLiteral("Nothing was sent. The stop cannot publish as it is."), "BPR-2462: files not read yet ask for another preview");
+		again[0]->click();
+		expect(triggered.back() == qt::tour_editor_action::preview_publication, "BPR-2462: Preview again previews");
+
 		// Success: published, with where GitHub shows it.
 		editor.present_publication({ .Status = "Published: one COMMENT review with verified tour links.", .Markdown = "## Tour\n\nObserved.", .Phase = phase::published, .Link = "https://github.com/octo-org/review-repository/pull/17#pullrequestreview-501", .Reconcile = true });
 		QApplication::processEvents();
