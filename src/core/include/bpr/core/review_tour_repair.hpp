@@ -21,6 +21,24 @@ namespace bpr::core {
 	};
 	enum class tour_source_repair_kind : std::uint8_t { repin_head,
 														nearest_hunk };
+	/// \brief [[BPR-2462]]. Why a stop's source is not one GitHub can show,
+	/// for a `source_unavailable` stop; `none` otherwise.
+	enum class tour_source_gap : std::uint8_t {
+		none,
+		/// The stop has no lines.
+		no_lines,
+		/// The pull request's files at its current head have not been read,
+		/// so nothing says its lines are there.
+		files_unread,
+		/// The lines are not in a file the pull request has at its current
+		/// head, or run past that file's end.
+		outside_pull_request,
+		/// The lines are at an earlier head of the pull request, and their
+		/// code was not kept.
+		earlier_head,
+		/// The lines are before the change, and their code was not read.
+		unread,
+	};
 
 	/// \brief One stop's typed destination and available source edits. Ranges are
 	/// zero-based, like the tour; provider hunks in tour_anchor_file are one-based.
@@ -33,12 +51,23 @@ namespace bpr::core {
 		std::string                      Title;
 		tour_destination_plan            Destination;
 		tour_destination_problem         Problem = tour_destination_problem::none;
+		/// [[BPR-2462]]. For `source_unavailable`, why.
+		tour_source_gap                  Gap = tour_source_gap::none;
 		std::optional<tour_source_range> Repin;
 		std::optional<tour_source_range> Relocation;
 		bool                             FileComment                                              = false;
 		auto                             operator==(const tour_destination_repair&) const -> bool = default;
 	};
 
+	/// \brief [[BPR-2462]]. Whether GitHub itself can show `aSource` in this
+	/// pull request, and why not when it cannot. It can when its exact code
+	/// was read (`aRead`: the source names a blob), or when its lines are head
+	/// lines of a file the pull request has at the tour's current head, as
+	/// GitHub listed the pull request's files (`aFiles`). The second is how a
+	/// stop Draft Tour proposes stands: a head path and lines, checked against
+	/// those files when proposed, with no bytes read on this computer. GitHub
+	/// resolves the commit, path and lines itself, so no clone is needed.
+	[[nodiscard]] auto tour_source_gap_of(const review_tour& aTour, const tour_code_destination& aSource, bool aRead, std::span<const tour_anchor_file> aFiles) -> tour_source_gap;
 	/// \brief Observe a stop against the exact current-head provider hunks, then
 	/// plan its destination and repairs. An observation for another source fails
 	/// closed. Unknown patch evidence never supplies a relocation or an exact re-pin.

@@ -116,6 +116,30 @@ namespace bpr::core {
 		}
 	}
 
+	auto tour_source_gap_of(const review_tour& aTour, const tour_code_destination& aSource, const bool aRead, const std::span<const tour_anchor_file> aFiles) -> tour_source_gap
+	{
+		if (!valid(aSource)) {
+			return tour_source_gap::no_lines;
+		}
+		if (aRead) {
+			return tour_source_gap::none;
+		}
+		if (aSource.Side == diff_side::left) {
+			return aSource.Commit == aTour.Base ? tour_source_gap::unread : tour_source_gap::earlier_head;
+		}
+		if (aSource.Commit != aTour.ObservedHead.value_or(aTour.Head)) {
+			return tour_source_gap::earlier_head;
+		}
+		if (aFiles.empty()) {
+			return tour_source_gap::files_unread;
+		}
+		const auto* const file = file_for(aFiles, aSource.Path);
+		if (file == nullptr || !file->OnHead || (file->HeadLines && aSource.LastLine >= *file->HeadLines)) {
+			return tour_source_gap::outside_pull_request;
+		}
+		return tour_source_gap::none;
+	}
+
 	auto plan_tour_stop_repair(const review_tour& aTour, const tour_stop& aStop, const tour_destination_observation& aObservation, const std::span<const tour_anchor_file> aFiles) -> tour_destination_repair
 	{
 		auto result         = tour_destination_repair{ };
@@ -124,11 +148,20 @@ namespace bpr::core {
 		const auto position = std::ranges::find(aTour.Stops, aStop.Id, &tour_stop::Id);
 		result.Number       = position == aTour.Stops.end() ? 0U : static_cast<std::size_t>(position - aTour.Stops.begin()) + 1U;
 		const auto source   = publication_source(aStop);
-		if (!result.Number || !source || *source != aObservation.Source || !aObservation.SourceAvailable || !valid(*source)) {
+		if (!result.Number || !source || *source != aObservation.Source) {
+			result.Problem = tour_destination_problem::source_unavailable;
+			result.Gap     = source ? tour_source_gap::unread : tour_source_gap::no_lines;
+			return result;
+		}
+		// [[BPR-2462]]. A source no blob names is still one GitHub can show
+		// when its lines are head lines of a file of the pull request.
+		result.Gap = tour_source_gap_of(aTour, *source, aObservation.SourceAvailable, aFiles);
+		if (result.Gap != tour_source_gap::none) {
 			result.Problem = tour_destination_problem::source_unavailable;
 			return result;
 		}
-		auto       observed = aObservation;
+		auto observed            = aObservation;
+		observed.SourceAvailable = true;
 		const auto head     = aTour.ObservedHead.value_or(aTour.Head);
 		const bool current  = source->Commit == (source->Side == diff_side::right ? head : aTour.Base);
 		if (!current) {
