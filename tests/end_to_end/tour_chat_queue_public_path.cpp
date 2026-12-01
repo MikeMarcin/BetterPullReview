@@ -327,7 +327,7 @@ auto main(int argc, char** argv) -> int
 		// writing and the tour's chats are the author's alone.
 		options.PullRequestAuthor = application::github_actor_record{ .Actor = application::github_actor_id{ "U_fixture_jiayin" }, .Login = "jiayin" };
 		auto terminal             = false;
-		desktop                     = access::start_desktop(app::detail::github_public_path_fixture::returning_review_v1, std::move(options), [&](app::profile_desktop_startup_result aResult) {
+		desktop                   = access::start_desktop(app::detail::github_public_path_fixture::returning_review_v1, std::move(options), [&](app::profile_desktop_startup_result aResult) {
 			terminal = true;
 			if (aResult) {
 				owner = *aResult;

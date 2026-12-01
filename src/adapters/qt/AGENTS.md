@@ -158,9 +158,15 @@ themes, rendering mechanics, and event translation.
   from `core::plan_chat_header` (RFC-BPR-0130, header A): what the chat is
   about on one line that ends in an ellipsis, its place under it, then Show,
   History where the chat keeps sessions or Copy conversation where it keeps
-  none, and Close. Which of them a chat has is core's decision; no chat builds
-  a header row of its own, shows or hides a tool of the row, or adds a button
-  to it (New session is History's first item). A session's cost and the
+  none, Expand or Restore, and Close. Which of them a chat has is core's
+  decision (Expand's is `core::chat_expansion_offer_for`, which the window
+  hands each chat); no chat builds a header row of its own, shows or hides a
+  tool of the row, or adds a button to it (New session is History's first
+  item). Expanded, the chat covers the code up to the drawers on the left and
+  its body (the part `set_measured_body` names) keeps a readable measure under
+  a row of the column's whole width; the window lays it out
+  (`workbench_window_chat_expansion.cpp`) and Restore puts the splitter back
+  exactly. A session's cost and the
   revision it reads are in History, never on the chat's face. The Agent tab,
   a tour part's chat and the side chat about one review item keep sessions
   (the item's since stage 7, under its own native scope,

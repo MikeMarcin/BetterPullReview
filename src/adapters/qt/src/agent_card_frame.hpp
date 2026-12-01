@@ -31,7 +31,17 @@ namespace bpr::qt::agent_card {
 		danger,
 		field,
 		ready,
+		/// A caution that needs a choice: the attention amber the app's
+		/// warning marks and selected cards wear.
+		warning,
 	};
+
+	/// \brief The attention amber of the warning look, by the palette's
+	/// window: the amber a selected card is outlined in.
+	[[nodiscard]] inline auto warning_amber(const QPalette& aPalette) -> QColor { return dark(aPalette) ? QColor{ 0xE3, 0xB3, 0x41 } : QColor{ 0xC3, 0x8A, 0x10 }; }
+	/// \brief The amber as words and marks on the warning look's ground, at
+	/// least 4.5:1 there in Light and Dark.
+	[[nodiscard]] inline auto warning_ink(const QPalette& aPalette) -> QColor { return dark(aPalette) ? QColor{ 0xF2, 0xC7, 0x5C } : QColor{ 0x7A, 0x52, 0x00 }; }
 
 	/// \brief Draws `aWidget`'s rect as a rounded card in its palette: the
 	/// Agent tab's cards and every chat's notice card.
@@ -53,13 +63,17 @@ namespace bpr::qt::agent_card {
 			const auto green = dark(colours) ? QColor{ 0x3F, 0xB9, 0x50 } : QColor{ 0x1A, 0x7F, 0x37 };
 			fill             = mixed(window, green, 0.10);
 			line             = mixed(window, green, 0.35);
+		} else if (aLook == card_look::warning) {
+			const auto amber = warning_amber(colours);
+			fill             = mixed(window, amber, dark(colours) ? 0.14 : 0.12);
+			line             = mixed(window, amber, 0.55);
 		} else if (aLook == card_look::danger) {
 			const auto red = dark(colours) ? QColor{ 0xF8, 0x51, 0x49 } : QColor{ 0xCF, 0x22, 0x2E };
 			fill           = mixed(window, red, 0.10);
 			line           = mixed(window, red, 0.35);
 		}
 		if (aSelected) {
-			line = dark(colours) ? QColor{ 0xE3, 0xB3, 0x41 } : QColor{ 0xC3, 0x8A, 0x10 };
+			line = warning_amber(colours);
 		}
 		painter.setPen(QPen{ line, 1.0 });
 		painter.setBrush(fill);

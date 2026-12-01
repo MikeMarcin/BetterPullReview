@@ -16,13 +16,18 @@
 #include <QAbstractButton>
 #include <QApplication>
 #include <QHBoxLayout>
+#include <QImage>
+#include <QKeySequence>
 #include <QLabel>
+#include <QShortcut>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <cstdlib>
 #include <iostream>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 	using namespace bpr;
@@ -189,6 +194,72 @@ auto main(int aArgumentCount, char** aArguments) -> int
 	expect_fits(*row, "a local draft's discussion with the compact Show label");
 	row->copy_tool()->click();
 	expect(copies == 1, "Copy conversation reaches the local draft's discussion");
+
+	// Expand and Restore: core's offer, drawn before Close; the keys bound in
+	// the chat the row heads; the body held to a readable measure only while
+	// expanded.
+	{
+		auto  chat        = QWidget{ };
+		auto* outer       = new QVBoxLayout{ &chat };
+		auto  expanded    = qt::chat_header_view::names{ names() };
+		expanded.Expand   = QStringLiteral("chatExpand");
+		auto* const top   = new qt::chat_header_view{ expanded, &chat };
+		auto* const body  = new QWidget{ &chat };
+		auto* const under = new QVBoxLayout{ body };
+		under->setContentsMargins(0, 0, 0, 0);
+		under->addWidget(new QLabel{ QStringLiteral("The transcript"), body });
+		outer->addWidget(top);
+		outer->addWidget(body, 1);
+		top->set_measured_body(body);
+		auto gestures = std::vector<core::chat_expansion_gesture>{ };
+		top->set_expansion_dispatch([&gestures](const core::chat_expansion_gesture aGesture) { gestures.push_back(aGesture); });
+		chat.resize(1'400, 400);
+		chat.show();
+		const auto facts = [](const core::chat_expansion_offer aOffer) {
+			return core::plan_chat_header({ .Kind = core::chat_kind::tour_part, .Subject = "Stop 1, The queue", .Place = "src/queue.cpp, line 4", .CanShow = true, .Expansion = aOffer });
+		};
+		top->present(facts(core::chat_expansion_offer::none));
+		settle();
+		expect(!top->expand_tool()->isVisibleTo(&chat) && !top->expand_key()->isEnabled() && !top->restore_key()->isEnabled(), "no offer: no Expand and no keys");
+		expect(top->expand_key()->parent() == &chat && top->expand_key()->context() == Qt::WidgetWithChildrenShortcut && top->expand_key()->objectName() == QStringLiteral("chatExpandKey")
+				   && top->restore_key()->objectName() == QStringLiteral("chatExpandEscape") && top->restore_key()->key() == QKeySequence{ Qt::Key_Escape },
+			   "the keys are bound in the chat the row heads, named for its Expand");
+		top->present(facts(core::chat_expansion_offer::expand));
+		settle();
+		auto* const tool = top->expand_tool();
+		expect(tool->isVisibleTo(&chat) && tool->accessibleName() == QStringLiteral("Expand the chat") && tool->toolTip().startsWith(QStringLiteral("Expand the chat over the code")), "Expand, named, its key in its tooltip");
+		expect(tool->geometry().right() < top->close_tool()->geometry().left() && tool->geometry().left() > top->history_tool()->geometry().right(), "Expand stands between History and Close");
+		expect(top->expand_key()->isEnabled() && !top->restore_key()->isEnabled() && under->contentsMargins().left() == 0, "Command-Shift-M expands; Escape does not; the body keeps its margins");
+		const auto expandIcon = tool->icon().pixmap(16, 16).toImage();
+		tool->click();
+		expect(gestures == std::vector{ core::chat_expansion_gesture::toggle }, "the tool sends one toggle");
+		top->present(facts(core::chat_expansion_offer::restore));
+		settle();
+		expect(tool->accessibleName() == QStringLiteral("Restore the chat") && tool->toolTip().contains(QStringLiteral("Esc")) && tool->icon().pixmap(16, 16).toImage() != expandIcon, "Restore, with its own glyph");
+		expect(top->restore_key()->isEnabled(), "Escape restores while expanded");
+		const auto side = under->contentsMargins().left();
+		expect(side > 0 && side == under->contentsMargins().right() && body->width() - 2 * side <= qt::chat_header_view::readable_measure(*body) + 1 && top->width() == chat.width() - 2 * outer->contentsMargins().left(),
+			   "expanded, the body is centred at a readable measure under a row of the whole width: " + std::to_string(side));
+		auto shown = 0;
+		top->set_dispatch({ .Show = [&shown, &gestures] { shown = static_cast<int>(gestures.size()); } });
+		top->show_button()->click();
+		expect(gestures.back() == core::chat_expansion_gesture::reveal_code && shown == static_cast<int>(gestures.size()), "Show in an expanded chat restores it first, then shows");
+		emit top->restore_key()->activated();
+		expect(gestures.back() == core::chat_expansion_gesture::restore, "Escape sends a restore");
+		chat.resize(900, 400);
+		settle();
+		const auto centred = std::max(0, (body->width() - qt::chat_header_view::readable_measure(*body)) / 2);
+		expect(under->contentsMargins().left() == centred && centred < side, "a narrower column is centred by less: " + std::to_string(under->contentsMargins().left()) + " in " + std::to_string(body->width()));
+		top->present(facts(core::chat_expansion_offer::expand));
+		chat.resize(1'400, 400);
+		settle();
+		expect(under->contentsMargins().left() == 0, "restored, nothing moves");
+		const auto before = gestures.size();
+		top->present(facts(core::chat_expansion_offer::none));
+		emit top->expand_key()->activated();
+		expect(gestures.size() == before, "no offer, no gesture");
+		chat.hide();
+	}
 
 	if (const auto root = qEnvironmentVariable("BPR_CHAT_HEADER_RENDER_DIR"); !root.isEmpty()) {
 		host.resize(300, 120);

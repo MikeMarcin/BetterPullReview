@@ -485,8 +485,8 @@ namespace bpr::qt {
 		// RFC-BPR-0133 ([[BPR-2449]]). The Review tour row, under Prepare:
 		// Author always shows one way to the tour's tab.
 		if (TourEditor != nullptr) {
-			const auto& tour = TourEditor->shown();
-			presented.Tour   = core::decide_tour_workflow_row(tour.Loading ? nullptr : tour.Draft.get(), shownCase);
+			const auto& tour    = TourEditor->shown();
+			presented.Tour      = core::decide_tour_workflow_row(tour.Loading ? nullptr : tour.Draft.get(), shownCase);
 			presented.Checklist = core::with_tour_row(std::move(presented.Checklist), presented.Tour);
 		}
 		switch (presented.Handoff) {

@@ -723,6 +723,11 @@ namespace bpr::qt {
 		if (ApplyingLayout || !LayoutWidths) {
 			return;
 		}
+		// An expanded chat's width is the room the window gives it, never a
+		// width for the drawer: Restore puts the drawer back as it was.
+		if (aDrawer == core::workbench_drawer::conversations && drawer_chat_expanded()) {
+			return;
+		}
 		auto& retained = [this, aDrawer]() -> std::uint32_t& {
 			switch (aDrawer) {
 			case core::workbench_drawer::files:
@@ -808,8 +813,9 @@ namespace bpr::qt {
 			LayoutWidths->RepositoriesWidth = 300U;
 		}
 		// RFC-BPR-0133. One range for the drawer, whatever it holds: no chat
-		// widens it.
-		Drawers[1].Panel->set_expanded_width_bounds(conversation_drawer_minimum_width, conversation_drawer_maximum_width);
+		// widens it by opening. A chat a person expands takes all the room up
+		// to the drawers on the left.
+		Drawers[1].Panel->set_expanded_width_bounds(conversation_drawer_minimum_width, drawer_chat_expanded() ? QWIDGETSIZE_MAX : conversation_drawer_maximum_width);
 		CentralSplitter->setSizes(central_sizes());
 		ApplyingLayout = false;
 	}
@@ -941,6 +947,19 @@ namespace bpr::qt {
 			: collapsedWidth;
 		const auto handles = ((repositories > 0 ? 1 : 0) + (files > 0 ? 1 : 0) + (conversations > 0 ? 1 : 0))
 			* CentralSplitter->handleWidth();
+		// An expanded chat in the drawer covers the centre, which is hidden
+		// and takes no handle: the drawer has all the room the drawers on the
+		// left leave.
+		// The drawers on the left keep the widths they had when it expanded
+		// (a narrow window's squeeze among them), while they stay open.
+		if (drawer_chat_expanded() && conversations > 0) {
+			const auto kept = [this, collapsedWidth](const int aIndex, const int aGranted) {
+				const auto had = ChatExpansionSizes.size() == 4 ? ChatExpansionSizes.at(aIndex) : 0;
+				return aGranted > collapsedWidth && had > collapsedWidth ? had : aGranted;
+			};
+			const auto left = kept(0, repositories) + kept(1, files);
+			return { kept(0, repositories), kept(1, files), 0, std::max(1, CentralSplitter->width() - left - handles + CentralSplitter->handleWidth()) };
+		}
 		const auto centre = std::max(
 			1, CentralSplitter->width() - repositories - files - conversations - handles);
 		return { repositories, files, centre, conversations };

@@ -208,9 +208,9 @@ namespace {
 		expect(decide_tour_workflow_row(&draft, author_case::open_pull_request).State == tour_workflow_state::published, "a tour on GitHub is published");
 		expect(!decide_tour_workflow_row(&draft, std::nullopt).Shown, "and has no row for anyone else");
 		// In the checklist: under Prepare, after the workflow's own rows.
-		auto checklist = author_checklist{ };
-		checklist.Rows = { { .Id = "context", .Task = "Gather context", .Section = checklist_section::prepare },
-						   { .Id = "branch", .Task = "Branch is on GitHub", .Section = checklist_section::publish } };
+		auto checklist          = author_checklist{ };
+		checklist.Rows          = { { .Id = "context", .Task = "Gather context", .Section = checklist_section::prepare },
+									{ .Id = "branch", .Task = "Branch is on GitHub", .Section = checklist_section::publish } };
 		checklist.Ready         = true;
 		checklist.RequiredUnmet = 0U;
 		const auto listed       = with_tour_row(checklist, writing);

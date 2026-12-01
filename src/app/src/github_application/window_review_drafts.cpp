@@ -758,7 +758,7 @@ namespace bpr::app {
 			filtered && filtered->Selection == request.Selection.PreferredLine && filtered->Target.Placement == core::filtered_comment_placement::file_comment) {
 			// [[BPR-1732]]. Or the reviewer converted it to a file comment.
 			editor->present_publication_refusal(ReviewDraft->FileSubject ? QStringLiteral("This is a file comment now, so it is published on its own, not in a review. Use Publish.")
-																		 : QStringLiteral("GitHub can't attach a comment to this line, so it goes on the file and is published on its own, not in a review. Use Publish."));
+																		 : QStringLiteral("GitHub can't attach a comment to this line, so a review can't carry it. Move it, or post it on the file."));
 			return false;
 		}
 		const auto destination = ReviewMutationHost->comment_destination(request);

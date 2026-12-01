@@ -35,6 +35,7 @@ add_library(
         src/commit_filter.cpp
         src/generated_files.cpp
         src/filtered_comment.cpp
+        src/unattachable_comment.cpp
         src/off_hunk_fact.cpp
         src/header_source_navigation.cpp
         src/diff_transition.cpp
@@ -89,6 +90,7 @@ add_library(
         src/review_ledger.cpp
         src/file_progress_mark.cpp
         src/review_role.cpp
+        src/replies_to_me.cpp
         src/review_queue.cpp
         src/release_update.cpp
         src/release_maintenance.cpp
@@ -96,6 +98,7 @@ add_library(
         src/agent_session_management.cpp
         src/chat_history.cpp
         src/chat_header.cpp
+        src/chat_expansion.cpp
         src/chat_notice.cpp
         src/chat_transcript.cpp
         src/agent_live_turn.cpp

@@ -569,7 +569,7 @@ auto main(int argc, char** argv) -> int
 		std::unique_ptr<app::github_application> started;
 		bool                                     terminal = false;
 		auto                                     options  = app::detail::github_public_path_fixture_options{ .ApplicationDataRoot = dataRoot, .ReviewTourCourse = argc > 1 && (std::string_view{ argv[1] } == "--cold" || std::string_view{ argv[1] } == "--tour-link" || std::string_view{ argv[1] } == "--tour-page-home" || std::string_view{ argv[1] } == "--writing" || std::string_view{ argv[1] } == "--writing-wrapper" || installedCourse || enhanceCourse), .ReviewSubmissionServer = server, .ClaudeAgentExecutable = argc > 2 && (std::string_view{ argv[1] } == "--writing" || enhanceCourse) ? std::optional{ std::filesystem::path{ argv[2] } } : std::nullopt };
-		options.ViewerAuthors = viewerAuthors;
+		options.ViewerAuthors                             = viewerAuthors;
 		// [[BPR-1894]]. The default course offers the built-in Claude on its
 		// stub, as the writing course and BPR-1881's tour-authoring look do:
 		// with nothing offered the Agent tab counts as not set up.

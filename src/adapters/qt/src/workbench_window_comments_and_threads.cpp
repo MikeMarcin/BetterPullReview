@@ -1,9 +1,9 @@
 #include "bpr/core/overview_tour.hpp"
-#include "bpr/core/tour_authoring.hpp"
 #include "bpr/core/review_comment_range.hpp"
 #include "bpr/core/review_publication_policy.hpp"
 #include "bpr/core/suggestion_draft.hpp"
 #include "bpr/core/thread_reply.hpp"
+#include "bpr/core/tour_authoring.hpp"
 #include "bpr/core/workbench_interaction.hpp"
 #include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/agent_footer.hpp"
@@ -64,6 +64,7 @@
 #include <QPushButton>
 #include <QRect>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QStackedWidget>
@@ -195,6 +196,15 @@ namespace bpr::qt {
 		const auto& shown  = FilteredComments ? *FilteredPlacement : *WholeDiffPlacement;
 		const auto& target = shown.Target;
 		const auto  line   = static_cast<qulonglong>(target.Line) + 1U;
+		// The owner, 2026-12-01. GitHub takes no comment on this line: the
+		// warning says why and offers what to do, and nothing is sent to
+		// the file until the reviewer chooses Post on the file. Publish
+		// waits for that choice, so no gesture moves the comment silently.
+		if (shown.Unattachable.has_value()) {
+			const auto& draft     = ReviewEditor != nullptr ? ReviewEditor->shown_draft() : std::nullopt;
+			const auto  consented = draft.has_value() && FilePostConsent == std::optional{ draft->Id };
+			return { unattachable_notice_of(*shown.Unattachable, agent_name_now(), shown.Commit, false, shown.Learned == std::optional{ core::off_hunk_creation_capability::unknown }).Reason, !consented };
+		}
 		switch (target.Placement) {
 		case placement::head:
 			if (target.Line == selection->PreferredLine.Line) {
@@ -304,6 +314,116 @@ namespace bpr::qt {
 				 QString{ } };
 	}
 
+	auto workbench_window::agent_name_now() const -> QString
+	{
+		return AgentTab != nullptr ? AgentTab->agent_display_name() : QString{ };
+	}
+
+	auto workbench_window::shown_unattachable() const -> std::optional<core::unattachable_comment_decision>
+	{
+		const auto& draft = ReviewEditor != nullptr ? ReviewEditor->shown_draft() : std::nullopt;
+		if (!draft.has_value() || draft->ReplyToThread.has_value() || draft->FileSubject || draft->State != core::review_draft_state::drafting) {
+			return std::nullopt;
+		}
+		// The line's own placement first: it is the one Publish follows.
+		if (const auto& placed = filtered_comment_placement(); placed.has_value() && placed->Selection == draft->Anchor && placed->Unattachable.has_value()) {
+			return placed->Unattachable;
+		}
+		// Else the review's hold on it, decided from GitHub's diff.
+		if (const auto found = UnplaceableComments.find(draft->Id); found != UnplaceableComments.end() && found->second.Decision.has_value()) {
+			return found->second.Decision;
+		}
+		return std::nullopt;
+	}
+
+	auto workbench_window::unattachable_notice(const core::review_draft_id aDraft) const -> unattachable_notice_presentation
+	{
+		auto        decision = std::optional<core::unattachable_comment_decision>{ };
+		auto        commit   = QString{ };
+		auto        asks     = false;
+		const auto& draft    = ReviewEditor != nullptr ? ReviewEditor->shown_draft() : std::nullopt;
+		if (draft.has_value() && draft->Id == aDraft) {
+			decision = shown_unattachable();
+			if (const auto& placed = filtered_comment_placement(); placed.has_value() && placed->Selection == draft->Anchor && placed->Unattachable.has_value()) {
+				commit = placed->Commit;
+				asks   = placed->Learned == std::optional{ core::off_hunk_creation_capability::unknown };
+			}
+		}
+		if (!decision.has_value()) {
+			if (const auto found = UnplaceableComments.find(aDraft); found != UnplaceableComments.end() && found->second.Decision.has_value()) {
+				decision = found->second.Decision;
+				commit   = found->second.Commit;
+			}
+		}
+		if (!decision.has_value()) {
+			return { };
+		}
+		const auto outcome = PlacementOutcomes.find(aDraft);
+		const auto running = outcome != PlacementOutcomes.end() && outcome->second.first;
+		auto       shown   = unattachable_notice_of(*decision, agent_name_now(), commit, running, asks);
+		if (outcome != PlacementOutcomes.end() && !outcome->second.second.isEmpty()) {
+			shown.Outcome = outcome->second.second;
+		}
+		return shown;
+	}
+
+	void workbench_window::set_unattachable_dispatch(std::function<void(core::review_draft_id, core::unattachable_action, const core::unattachable_comment_decision&)> aDispatch)
+	{
+		UnattachableDispatch = std::move(aDispatch);
+	}
+
+	void workbench_window::present_placement_outcome(const core::review_draft_id aDraft, const bool aRunning, const QString& aOutcome)
+	{
+		if (!aRunning && aOutcome.isEmpty()) {
+			PlacementOutcomes.erase(aDraft);
+		} else {
+			PlacementOutcomes.insert_or_assign(aDraft, std::pair{ aRunning, aOutcome });
+		}
+		present_held_suggestions();
+		present_inline_draft();
+	}
+
+	void workbench_window::act_on_unattachable(const core::unattachable_action aAction)
+	{
+		const auto& draft = ReviewEditor != nullptr ? ReviewEditor->shown_draft() : std::nullopt;
+		const auto  shown = shown_unattachable();
+		if (!draft.has_value() || !shown.has_value() || !shown->offers(aAction)) {
+			return;
+		}
+		if (aAction == core::unattachable_action::post_as_file_comment) {
+			// Chosen: the drawer's own Publish posts it on the file, linking
+			// to its line, exactly as the warning said.
+			FilePostConsent = draft->Id;
+			present_filtered_notice();
+			if (ReviewEditor->publish_action()->isEnabled()) {
+				ReviewEditor->publish_action()->trigger();
+			}
+			return;
+		}
+		PlacementOutcomes.erase(draft->Id);
+		if (UnattachableDispatch) {
+			UnattachableDispatch(draft->Id, aAction, *shown);
+		}
+	}
+
+	void workbench_window::resume_pending_unattachable()
+	{
+		if (!PendingUnattachable.has_value() || ReviewEditor == nullptr) {
+			return;
+		}
+		const auto& draft = ReviewEditor->shown_draft();
+		if (!draft.has_value() || draft->Id != PendingUnattachable->first) {
+			return;
+		}
+		if (!shown_unattachable().has_value()) {
+			return;
+		}
+		const auto action = PendingUnattachable->second;
+		PendingUnattachable.reset();
+		// Posted later, from the comment's own line; the rest act now.
+		QTimer::singleShot(0, this, [this, action] { act_on_unattachable(action); });
+	}
+
 	void workbench_window::publish_pending_file_comment()
 	{
 		// [[BPR-1735]]. Finish your review's Publish as file comment, once the
@@ -319,6 +439,11 @@ namespace bpr::qt {
 		if (!UnplaceableComments.contains(draft->Id)) {
 			PendingFilePublish.reset();
 			return;
+		}
+		// Chosen on Finish your review: Publish posts it on the file.
+		if (FilePostConsent != std::optional{ draft->Id }) {
+			FilePostConsent = draft->Id;
+			present_filtered_notice();
 		}
 		if (!WholeDiffPlacement.has_value() || WholeDiffPlacement->Selection != draft->Anchor || WholeDiffPlacement->Target.Placement != core::filtered_comment_placement::file_comment
 			|| !ReviewEditor->publish_action()->isEnabled()) {
@@ -558,6 +683,9 @@ namespace bpr::qt {
 			statusBar()->showMessage(tr("%1 is not in this pull request at its current head.").arg(aPath), 6000);
 			return false;
 		}
+		// A reference followed is the code wanted: a chat expanded over it
+		// steps back.
+		chat_expansion_gesture(core::chat_column::agent_tab, core::chat_expansion_gesture::reveal_code);
 		PendingLineGo      = pending_line_go{ .File = core::file_identity_of(path->toStdString()), .Side = aBefore ? core::diff_side::left : core::diff_side::right, .Line = aLine - 1U, .Last = std::max(aLine, aLast) - 1U };
 		const auto context = ComparisonSurface != nullptr ? ComparisonSurface->current_context() : std::nullopt;
 		// RFC-BPR-0128 (AC06): from a report, the file's own tab opens.
@@ -918,6 +1046,8 @@ namespace bpr::qt {
 		static_cast<void>(ConversationPanel->cards()->set_thread_read_state(aThread, std::move(aUnreadPosts)));
 		apply_thread_marks();
 		present_new_threads();
+		// A thread read while its note is not shown lays nothing out again.
+		ConversationPanel->present_replies_to_me();
 	}
 
 	void workbench_window::present_read_state(std::vector<thread_read_state> aState)
@@ -949,6 +1079,35 @@ namespace bpr::qt {
 		if (OverviewPage != nullptr && ConversationPanel != nullptr && ConversationPanel->cards() != nullptr) {
 			OverviewPage->set_new_threads(ConversationPanel->cards()->unread_threads_in_file_order().size());
 		}
+	}
+
+	void workbench_window::present_replies_to_me()
+	{
+		// The Status drawer counts what Discuss's Replies to you lists: one
+		// decision of the core's, over the same conversation.
+		if (OverviewPage != nullptr && ConversationPanel != nullptr && ConversationPanel->cards() != nullptr) {
+			OverviewPage->set_replies_to_me(ConversationPanel->cards()->replies_to_me());
+		}
+	}
+
+	void workbench_window::show_replies_to_me()
+	{
+		if (Modality == nullptr || !HasGithubPullRequest || ConversationPanel == nullptr || ConversationPanel->cards() == nullptr) {
+			return;
+		}
+		choose_home(false);
+		choose_modality(review_modality::discuss);
+		ConversationPanel->show_replies_to_me();
+		auto* const cards = ConversationPanel->cards();
+		cards->verticalScrollBar()->setValue(0);
+		cards->setFocus(Qt::OtherFocusReason);
+		const auto&                  waiting = cards->replies_to_me();
+		const auto                   text    = waiting.Conversations == 0U ? tr("Discuss shows no new replies to you.")
+			: waiting.Conversations == 1U                                  ? tr("Discuss shows the thread with new replies to you.")
+																		   : tr("Discuss shows the %1 threads with new replies to you.").arg(waiting.Conversations);
+		QAccessibleAnnouncementEvent event{ ConversationPanel, text };
+		event.setPoliteness(QAccessible::AnnouncementPoliteness::Polite);
+		QAccessible::updateAccessibility(&event);
 	}
 
 	void workbench_window::show_new_threads()
@@ -1376,12 +1535,12 @@ namespace bpr::qt {
 		auto rows = std::vector<core::report_chat_row>{ };
 		rows.reserve(planned.size());
 		for (const auto& part : planned) {
-			auto& row = rows.emplace_back();
-			row.Key   = core::tour_chat_key(part.Thread);
-			row.Title = (part.Thread.Kind == core::tour_thread_kind::tour ? tr("The whole tour")
-						 : part.Number == 0U                              ? tr("A stop no longer in the tour")
-																		  : tr("Stop %1: %2").arg(part.Number).arg(part.Title.empty() ? tr("Untitled stop") : QString::fromStdString(part.Title)))
-							.toStdString();
+			auto& row        = rows.emplace_back();
+			row.Key          = core::tour_chat_key(part.Thread);
+			row.Title        = (part.Thread.Kind == core::tour_thread_kind::tour ? tr("The whole tour")
+									: part.Number == 0U                          ? tr("A stop no longer in the tour")
+																				 : tr("Stop %1: %2").arg(part.Number).arg(part.Title.empty() ? tr("Untitled stop") : QString::fromStdString(part.Title)))
+								   .toStdString();
 			row.Path         = part.Path;
 			row.First        = part.First;
 			row.Last         = part.Last;
@@ -1826,7 +1985,9 @@ namespace bpr::qt {
 		if (there && ItemSideChat->in_drawer() == aDrawer) {
 			return;
 		}
-		// Moving it hides it: whoever moves it opens it again.
+		// Moving it hides it: whoever moves it opens it again. An expanded
+		// chat is restored first, from where it stood.
+		chat_expansion_gesture(core::chat_column::review_item, core::chat_expansion_gesture::restore);
 		ItemSideChat->set_in_drawer(aDrawer);
 		if (aDrawer) {
 			ReportChats->hold_chat(*ItemSideChat);
@@ -2278,7 +2439,9 @@ namespace bpr::qt {
 		// its thread, wherever it was drafted from.
 		// RFC-BPR-0089 M4. On a commit-filtered diff the host's core places
 		// the line; its refusal is the reason, its pending answer is not one.
-		if (const auto [notice, blocks] = filtered_comment_notice(); blocks && filtered_comment_placement() && filtered_comment_placement()->Target.Refusal != core::filtered_comment_refusal::lines_pending
+		// A line GitHub cannot attach a comment to still takes one: the
+		// draft's warning offers where it goes instead.
+		if (const auto [notice, blocks] = filtered_comment_notice(); blocks && filtered_comment_placement() && filtered_comment_placement()->Target.Refusal != core::filtered_comment_refusal::lines_pending && !filtered_comment_placement()->Unattachable.has_value()
 			&& selection && filtered_comment_placement()->Selection == selection->PreferredLine) {
 			return say(notice, tr("Cannot comment on this line here"));
 		}

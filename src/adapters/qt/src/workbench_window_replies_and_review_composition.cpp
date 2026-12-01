@@ -1,9 +1,9 @@
 #include "bpr/core/overview_tour.hpp"
-#include "bpr/core/tour_authoring.hpp"
 #include "bpr/core/review_comment_range.hpp"
 #include "bpr/core/review_publication_policy.hpp"
 #include "bpr/core/suggestion_draft.hpp"
 #include "bpr/core/thread_reply.hpp"
+#include "bpr/core/tour_authoring.hpp"
 #include "bpr/qt/compose_review_sheet.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/github_conversation_model.hpp"
@@ -186,7 +186,10 @@ namespace bpr::qt {
 		if (ConversationPanel == nullptr || ConversationPanel->cards() == nullptr) {
 			return;
 		}
-		const auto& unread = ConversationPanel->cards()->unread_conversations_in_navigation_order();
+		// While Discuss lists only the replies to me, next new walks those and
+		// leaves the filter on.
+		const auto  replies = ConversationPanel->discuss() && ConversationPanel->discuss_view().RepliesToMe;
+		const auto& unread  = replies ? ConversationPanel->cards()->replies_to_me_in_navigation_order() : ConversationPanel->cards()->unread_conversations_in_navigation_order();
 		if (unread.empty()) {
 			return;
 		}
@@ -1294,7 +1297,9 @@ namespace bpr::qt {
 		// same way, its action Publish as file comment.
 		for (const auto& [id, comment] : UnplaceableComments) {
 			const auto [reason, action] = unplaceable_hold(comment);
-			held.insert_or_assign(id, review_submission_editor::held_comment{ .Reason = reason, .Convert = action, .Ink = ink, .Kind = review_submission_editor::held_kind::unplaceable_line });
+			// The owner, 2026-12-01: the same warning and actions as the
+			// comment's own, where the core decided them.
+			held.insert_or_assign(id, review_submission_editor::held_comment{ .Reason = reason, .Convert = action, .Ink = ink, .Kind = review_submission_editor::held_kind::unplaceable_line, .Unattachable = unattachable_notice(id) });
 		}
 		ReviewSubmissionEditor->set_held_comments(std::move(held));
 	}

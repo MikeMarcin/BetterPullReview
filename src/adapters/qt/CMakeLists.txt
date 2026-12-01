@@ -82,6 +82,7 @@ add_library(
         src/chat_transcript_view.cpp
         src/chat_composer.cpp
         src/chat_notice_view.cpp
+        src/unattachable_notice_view.cpp
         src/menu_row.cpp
         src/agent_pending_list.cpp
         src/agent_steered_words.cpp
@@ -217,6 +218,7 @@ add_library(
         src/workbench_window_header_and_queue_settings.cpp
         src/workbench_window_home_landing.cpp
         src/workbench_window_local_draft.cpp
+        src/workbench_window_chat_expansion.cpp
         src/workbench_window_line_navigation.cpp
         src/workbench_window_home_views.cpp
         src/workbench_window_queue_controls_and_menus.cpp

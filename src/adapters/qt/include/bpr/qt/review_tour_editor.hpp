@@ -403,60 +403,60 @@ namespace bpr::qt {
 		bool focusNextPrevChild(bool aNext) override;
 
 	private:
-		std::function<void()>                                                      PresentedObserver;
-		std::optional<tour_local_words>                                            LocalWords;
-		void                                                                       edit(core::tour_command_kind aKind, const std::string& aText);
-		void                                                                       add_writing_button(scoped_prose_editor* aEditor, core::writing_hook aHook, QBoxLayout* aLayout);
-		std::function<void(core::writing_hook, prose_capture)>                     WritingRequest;
-		std::function<void()>                                                      WritingCancel;
-		void                                                                       refresh_preview();
-		void                                                                       build_stops();
-		void                                                                       present_stops(bool aOwnerChanged);
-		void                                                                       edit_stop();
-		void                                                                       view_stop(core::tour_stop_view_event aEvent);
-		void                                                                       present_stop_view();
-		void                                                                       structural(core::tour_command_kind aKind, std::size_t aPosition = 0);
-		void                                                                       accept_proposed_stop_text(core::tour_stop_id aStop, const std::string& aText);
-		[[nodiscard]] auto                                                         acceptance_reason(const core::tour_acceptance_decision& aDecision) const -> QString;
-		[[nodiscard]] auto                                                         selected_stops() const -> std::vector<core::tour_stop_id>;
-		void                                                                       select_stops(const std::vector<core::tour_stop_id>& aStops);
-		void                                                                       update_stop_actions();
-		void                                                                       move_selection(int aOffset);
-		void                                                                       next_stop(int aOffset);
-		void                                                                       next_changed_stop();
+		std::function<void()>                                  PresentedObserver;
+		std::optional<tour_local_words>                        LocalWords;
+		void                                                   edit(core::tour_command_kind aKind, const std::string& aText);
+		void                                                   add_writing_button(scoped_prose_editor* aEditor, core::writing_hook aHook, QBoxLayout* aLayout);
+		std::function<void(core::writing_hook, prose_capture)> WritingRequest;
+		std::function<void()>                                  WritingCancel;
+		void                                                   refresh_preview();
+		void                                                   build_stops();
+		void                                                   present_stops(bool aOwnerChanged);
+		void                                                   edit_stop();
+		void                                                   view_stop(core::tour_stop_view_event aEvent);
+		void                                                   present_stop_view();
+		void                                                   structural(core::tour_command_kind aKind, std::size_t aPosition = 0);
+		void                                                   accept_proposed_stop_text(core::tour_stop_id aStop, const std::string& aText);
+		[[nodiscard]] auto                                     acceptance_reason(const core::tour_acceptance_decision& aDecision) const -> QString;
+		[[nodiscard]] auto                                     selected_stops() const -> std::vector<core::tour_stop_id>;
+		void                                                   select_stops(const std::vector<core::tour_stop_id>& aStops);
+		void                                                   update_stop_actions();
+		void                                                   move_selection(int aOffset);
+		void                                                   next_stop(int aOffset);
+		void                                                   next_changed_stop();
 		/// \brief RFC-BPR-0133. A stop arrived at: beside the follower its code
 		/// shows; in the tour's tab nothing moves.
-		void                                                                       arrive_at_stop();
-		void                                                                       place_stop_card();
-		void                                                                       place_stop_card_now();
-		void                                                                       fit_route();
-		void                                                                       toggle_stop_card();
-		void                                                                       fit_document();
-		void                                                                       clear_stop_cards();
-		void                                                                       place_read_card(int aRow, int aWidth);
-		void                                                                       dress_reader(markdown_body_view& aReader);
-		void                                                                       refresh_stop_reader();
-		void                                                                       refresh_document_head();
-		[[nodiscard]] auto                                                         own_lines_permalink(const core::tour_stop& aStop) const -> std::optional<std::string>;
-		[[nodiscard]] auto                                                         readers() const -> std::vector<markdown_body_view*>;
-		void                                                                       refresh_excerpt();
-		void                                                                       refresh_foot();
-		tour_editor_mode                                                           Mode = tour_editor_mode::route;
-		QPointer<QWidget>                                                          RefocusStop;
-		stop_action_row*                                                           StopActions   = nullptr;
-		QPushButton*                                                               AddRelated    = nullptr;
-		QPushButton*                                                               RemoveRelated = nullptr;
-		QWidget*                                                                   MoreButton    = nullptr;
-		std::function<void()>                                                      PublicationDispatch;
-		std::function<void()>                                                      EditTourDispatch;
-		QPushButton*                                                               EditTour       = nullptr;
-		bool                                                                       WritingOffered = true;
+		void                  arrive_at_stop();
+		void                  place_stop_card();
+		void                  place_stop_card_now();
+		void                  fit_route();
+		void                  toggle_stop_card();
+		void                  fit_document();
+		void                  clear_stop_cards();
+		void                  place_read_card(int aRow, int aWidth);
+		void                  dress_reader(markdown_body_view& aReader);
+		void                  refresh_stop_reader();
+		void                  refresh_document_head();
+		[[nodiscard]] auto    own_lines_permalink(const core::tour_stop& aStop) const -> std::optional<std::string>;
+		[[nodiscard]] auto    readers() const -> std::vector<markdown_body_view*>;
+		void                  refresh_excerpt();
+		void                  refresh_foot();
+		tour_editor_mode      Mode = tour_editor_mode::route;
+		QPointer<QWidget>     RefocusStop;
+		stop_action_row*      StopActions   = nullptr;
+		QPushButton*          AddRelated    = nullptr;
+		QPushButton*          RemoveRelated = nullptr;
+		QWidget*              MoreButton    = nullptr;
+		std::function<void()> PublicationDispatch;
+		std::function<void()> EditTourDispatch;
+		QPushButton*          EditTour       = nullptr;
+		bool                  WritingOffered = true;
 		/// The stop whose fields were open when the tab was left for the code.
 		core::tour_stop_id WrittenWhenLeft;
 		/// The tour's tab's document: where the writer's controls are.
 		[[nodiscard]] auto writer() const noexcept -> bool { return Mode == tour_editor_mode::document; }
 		/// Shows or hides what only one of the tour's two faces has.
-		void apply_face();
+		void                                                                       apply_face();
 		std::function<std::optional<tour_excerpt>(const core::tour_source_range&)> ExcerptSource;
 		QWidget*                                                                   Brief = nullptr;
 		/// [[BPR-2274]]. The route's body in the drawer.
@@ -464,23 +464,23 @@ namespace bpr::qt {
 		QWidget* RouteColumn = nullptr;
 		/// RFC-BPR-0133. The tour's tab: its title and line of state, the head
 		/// card, and whether what GitHub will show is open under it.
-		QWidget*                                    DocHeader       = nullptr;
-		QLabel*                                     DocTitle        = nullptr;
-		QLabel*                                     DocState        = nullptr;
-		QLabel*                                     DocMark         = nullptr;
-		QWidget*                                    HeadCard        = nullptr;
-		bool                                        PublicationOpen = false;
-		std::optional<core::markdown_repository>    PermalinkRepository;
+		QWidget*                                                                     DocHeader       = nullptr;
+		QLabel*                                                                      DocTitle        = nullptr;
+		QLabel*                                                                      DocState        = nullptr;
+		QLabel*                                                                      DocMark         = nullptr;
+		QWidget*                                                                     HeadCard        = nullptr;
+		bool                                                                         PublicationOpen = false;
+		std::optional<core::markdown_repository>                                     PermalinkRepository;
 		std::function<void(std::vector<application::markdown_blob_snippet_request>)> PermalinkDispatch;
 		/// The place link pressed: the one gesture of the tour's tab that
 		/// opens a stop's file.
-		QWidget* Excerpt          = nullptr;
+		QWidget* Excerpt = nullptr;
 		/// RFC-BPR-0133. The open stop's own lines in the tour's tab, under
 		/// its explanation or, while it is written, its fields.
-		markdown_body_view* StopLines = nullptr;
-		QWidget* PublicationPanel = nullptr;
-		QWidget* OutlineTools     = nullptr;
-		QWidget* Notices          = nullptr;
+		markdown_body_view* StopLines        = nullptr;
+		QWidget*            PublicationPanel = nullptr;
+		QWidget*            OutlineTools     = nullptr;
+		QWidget*            Notices          = nullptr;
 		/// [[BPR-1878]]. The tab's bottom bar, its field, and the picker in it.
 		/// [[BPR-1881]]. The call to action, its button, and the setup's
 		/// readiness; the helpers' labels, run again when it changes.

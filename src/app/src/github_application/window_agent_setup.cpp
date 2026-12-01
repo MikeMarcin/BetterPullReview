@@ -1959,6 +1959,8 @@ namespace bpr::app {
 		bind_commit_asks();
 		// RFC-BPR-0118 ([[BPR-2078]]). Suggest the change on a draft comment.
 		bind_suggest_change();
+		// A comment GitHub cannot attach: Ask the agent to place it.
+		bind_agent_placement();
 		tab->set_ask_more_dispatch([this](const QString& aQuestion, const QString& aAnswer) {
 			AskMoreSeed = std::pair{ aQuestion.toStdString(), aAnswer.toStdString() };
 		});

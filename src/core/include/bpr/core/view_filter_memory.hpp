@@ -20,8 +20,9 @@
 /// A choice is never pushed into another window that is already open.
 ///
 /// What is remembered is Only new and Hide resolved. A view's search, the
-/// Threads label filter, Discuss's scope and file and an Overview count's
-/// listing name things in one pull request and are not carried to the next.
+/// Threads label filter, Discuss's scope and file, its Replies to you and an
+/// Overview count's listing name things in one pull request and are not
+/// carried to the next.
 namespace bpr::core {
 	/// \brief The views whose filters are remembered.
 	enum class filter_view : std::uint8_t {

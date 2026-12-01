@@ -10,8 +10,8 @@
 // state is drawn there, light and dark.
 #include "../support/review_tour_fixture.hpp"
 #include "bpr/adapters/syntax/packaged_syntax_classifier.hpp"
-#include "bpr/application/markdown_code_syntax.hpp"
 #include "bpr/application/document_tabs_projection.hpp"
+#include "bpr/application/markdown_code_syntax.hpp"
 #include "bpr/application/review_tour_projection.hpp"
 #include "bpr/application/workbench_runtime_ports.hpp"
 #include "bpr/core/appearance_model.hpp"

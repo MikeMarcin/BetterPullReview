@@ -805,10 +805,10 @@ namespace bpr::qt {
 			QPushButton*        Accept = nullptr;
 			/// The stop it shows, what its place says and its body and lines
 			/// as last set.
-			core::tour_stop_id Stop;
-			QString            PlaceWords;
-			std::string        Body;
-			std::string        Code;
+			core::tour_stop_id                 Stop;
+			QString                            PlaceWords;
+			std::string                        Body;
+			std::string                        Code;
 			std::function<void()>              Open;
 			std::function<void(const QPoint&)> Menu;
 
@@ -972,7 +972,7 @@ namespace bpr::qt {
 				// The current stop's ground, and the selection's.
 				if (!discussed && revision == 0 && (current || selected || hovered || Document)) {
 					aPainter->setPen(current ? QPen{ mixed(base, amber, 0.55), 1.0 } : Document ? QPen{ mixed(base, ink, 0.16), 1.0 }
-																								   : QPen{ Qt::NoPen });
+																								: QPen{ Qt::NoPen });
 					aPainter->setBrush(current && !Document ? base : Document ? mixed(base, ink, 0.035)
 																			  : mixed(window, ink, selected ? 0.07 : 0.04));
 					aPainter->drawRoundedRect(ground, 8.0, 8.0);
@@ -2962,9 +2962,9 @@ namespace bpr::qt {
 			return std::nullopt;
 		}
 		// The most lines one box shows; a longer stop shows its first.
-		constexpr auto most        = std::uint32_t{ 40U };
-		const auto* const range    = aStop.Mapping == core::tour_mapping::author_selected && aStop.Mapped ? &*aStop.Mapped : aStop.Original ? &*aStop.Original
-			: aStop.Mapped                                                                                                              ? &*aStop.Mapped
+		constexpr auto    most  = std::uint32_t{ 40U };
+		const auto* const range = aStop.Mapping == core::tour_mapping::author_selected && aStop.Mapped ? &*aStop.Mapped : aStop.Original ? &*aStop.Original
+			: aStop.Mapped                                                                                                               ? &*aStop.Mapped
 																																		 : nullptr;
 		if (range != nullptr) {
 			const auto first = range->First.Line + 1U;
@@ -3348,8 +3348,8 @@ namespace bpr::qt {
 		const auto writing  = StopView.Mode == core::tour_stop_view_mode::edit;
 		const auto decision = stop != nullptr && Shown.Draft ? core::decide_tour_stop_acceptance(*Shown.Draft, *stop) : core::tour_acceptance_decision{ };
 		// RFC-BPR-0133. Accept is the author's, in the tab and in the follower.
-		const auto yellow = stop != nullptr && Shown.Draft && !Shown.Draft->ReadOnly && (writer() || WritingOffered) && decision.State != core::tour_acceptance_state::accepted;
-		const auto offered  = yellow && !ShowsStopProposal && !writing;
+		const auto yellow  = stop != nullptr && Shown.Draft && !Shown.Draft->ReadOnly && (writer() || WritingOffered) && decision.State != core::tour_acceptance_state::accepted;
+		const auto offered = yellow && !ShowsStopProposal && !writing;
 		// Re-review finding 4: the core's own decision, with the changed files it would be given.
 		const auto need = stop != nullptr && Shown.Draft ? core::tour_stop_accept_need(*Shown.Draft, *stop, Shown.ChangedFiles) : core::tour_accept_need::lines;
 		const auto can  = need == core::tour_accept_need::nothing;
@@ -4283,7 +4283,7 @@ namespace bpr::qt {
 			if (WrittenWhenLeft != Selected) {
 				WrittenWhenLeft = { };
 			}
-			Applying         = true;
+			Applying = true;
 			present_stops(false);
 			Applying = false;
 			place_stop_card();
@@ -5010,7 +5010,7 @@ namespace bpr::qt {
 		Mode = aMode;
 		// The same controls, moved: the head, the agent's row and the stops
 		// go where this mode draws them.
-		const auto document                                              = aMode == tour_editor_mode::document;
+		const auto document                                             = aMode == tour_editor_mode::document;
 		static_cast<route_delegate*>(Outline->itemDelegate())->Document = document;
 		clear_stop_cards();
 		auto* const body  = static_cast<QVBoxLayout*>(RouteScroll->widget()->layout());
@@ -5068,7 +5068,8 @@ namespace bpr::qt {
 		// The one line of state: where the tour stands, in the head's words.
 		auto words = tour_head_text(DecidedHead);
 		if (words.isEmpty()) {
-			words = Shown.Loading ? tr("Loading private tour…") : Shown.Draft && Shown.Draft->ReadOnly ? tr("A published tour, read only") : tr("No tour yet");
+			words = Shown.Loading ? tr("Loading private tour…") : Shown.Draft && Shown.Draft->ReadOnly ? tr("A published tour, read only")
+																									   : tr("No tour yet");
 		} else if (Shown.Draft && !Shown.Draft->Remote) {
 			words += tr(". Nothing is published until you publish it.");
 		}
@@ -5158,7 +5159,7 @@ namespace bpr::qt {
 		const auto* const stop     = selected_stop();
 		const auto        row      = stop != nullptr && Shown.Draft && (document || !stop_collapsed()) ? static_cast<int>(stop - Shown.Draft->Stops.data()) : -1;
 		for (int index = 0; index < Outline->count(); ++index) {
-			auto* const item  = Outline->item(index);
+			auto* const item   = Outline->item(index);
 			const auto  carded = index == row || document;
 			if (item->data(card_role).toBool() != carded) {
 				item->setData(card_role, carded);
@@ -5278,14 +5279,12 @@ namespace bpr::qt {
 			// A posted press: opening the stop replaces this card.
 			connect(card->Edit, &QToolButton::clicked, this, [this, open] {
 				open();
-				begin_stop_edit();
-			}, Qt::QueuedConnection);
+				begin_stop_edit(); }, Qt::QueuedConnection);
 			connect(card->Chat, &QToolButton::clicked, this, [this, card] { toggle_side_chat(core::tour_thread{ .Kind = core::tour_thread_kind::stop, .Stop = card->Stop }); }, Qt::QueuedConnection);
 			connect(card->Accept, &QPushButton::clicked, this, [this, card] { accept_stop(card->Stop); }, Qt::QueuedConnection);
 			connect(card->Place, &QLabel::linkActivated, this, [this, open] {
 				open();
-				trigger(tour_editor_action::navigate_stop);
-			}, Qt::QueuedConnection);
+				trigger(tour_editor_action::navigate_stop); }, Qt::QueuedConnection);
 			Outline->setItemWidget(item, card);
 		}
 		card->Stop = stop.Id;
@@ -5323,7 +5322,8 @@ namespace bpr::qt {
 		const auto decision = core::decide_tour_stop_acceptance(*Shown.Draft, stop);
 		const auto accepted = decision.State == core::tour_acceptance_state::accepted;
 		const auto need     = core::tour_stop_accept_need(*Shown.Draft, stop, Shown.ChangedFiles);
-		auto       reason   = accepted ? QString{ } : LocalWords && LocalWords->Reason ? LocalWords->Reason(stop.Id) : QString{ };
+		auto       reason   = accepted ? QString{ } : LocalWords && LocalWords->Reason ? LocalWords->Reason(stop.Id)
+																					   : QString{ };
 		if (!accepted && reason.isEmpty()) {
 			reason = acceptance_reason(decision);
 		}

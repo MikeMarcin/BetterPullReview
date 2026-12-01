@@ -573,7 +573,7 @@ namespace bpr::qt {
 					Bar->setTabData(index, QStringLiteral("tour"));
 				}
 				auto tip = tab.Report ? QStringLiteral("Agent's report: %1").arg(tab.Name) : tab.Tour ? QStringLiteral("%1: the pull request's tour, where you write it").arg(tab.Name)
-																									   : tab.Path;
+																									  : tab.Path;
 				if (!tab.Pair.isEmpty()) {
 					tip.append(QStringLiteral("\n%1 %2").arg(tab.OwnComparison ? QStringLiteral("Its own comparison:") : QStringLiteral("The window's comparison:"), tab.Pair));
 				}
@@ -582,7 +582,7 @@ namespace bpr::qt {
 				}
 				Bar->setTabToolTip(index, tip);
 				auto accessible = tab.Report ? QStringLiteral("Agent's report: %1").arg(tab.Name) : tab.Tour ? QStringLiteral("%1, the pull request's tour").arg(tab.Name)
-																											  : tab.Name;
+																											 : tab.Name;
 				if (tab.OwnComparison && !tab.Pair.isEmpty()) {
 					accessible.append(QStringLiteral(", comparing %1").arg(tab.Pair));
 				}

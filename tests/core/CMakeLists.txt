@@ -36,6 +36,14 @@ bpr_enable_hardening(test_chat_header_core)
 bpr_enable_warnings(test_chat_header_core)
 bpr_add_network_isolated_test(NAME core_chat_header COMMAND test_chat_header_core)
 
+# Expand and Restore of a chat with an agent: one chat over the code at a time.
+bpr_add_executable(test_chat_expansion_core chat_expansion_tests.cpp)
+target_link_libraries(test_chat_expansion_core PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_chat_expansion_core)
+bpr_enable_warnings(test_chat_expansion_core)
+bpr_add_network_isolated_test(NAME core_chat_expansion COMMAND test_chat_expansion_core)
+set_tests_properties(core_chat_expansion PROPERTIES PASS_REGULAR_EXPRESSION "chat-expansion-core:pass")
+
 # RFC-BPR-0130 stage 2. The one Send and Stop rule of every chat.
 bpr_add_executable(test_chat_send_core chat_send_tests.cpp)
 target_link_libraries(test_chat_send_core PRIVATE BetterPullReview::Core)
@@ -1444,6 +1452,12 @@ bpr_enable_hardening(test_filtered_comment)
 bpr_enable_warnings(test_filtered_comment)
 bpr_add_network_isolated_test(NAME core_filtered_comment COMMAND test_filtered_comment)
 
+bpr_add_executable(test_unattachable_comment unattachable_comment_tests.cpp)
+target_link_libraries(test_unattachable_comment PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_unattachable_comment)
+bpr_enable_warnings(test_unattachable_comment)
+bpr_add_network_isolated_test(NAME core_unattachable_comment COMMAND test_unattachable_comment)
+
 # [[BPR-1736]]: the learned comment-anywhere fact, its lifetime and where a
 # comment goes under it.
 bpr_add_executable(test_off_hunk_fact off_hunk_fact_tests.cpp)
@@ -1779,6 +1793,15 @@ bpr_enable_hardening(test_better_pull_review_agent_program_bundle_core_tests)
 bpr_enable_warnings(test_better_pull_review_agent_program_bundle_core_tests)
 bpr_add_network_isolated_test(NAME core_agent_program_bundle COMMAND test_better_pull_review_agent_program_bundle_core_tests)
 set_tests_properties(core_agent_program_bundle PROPERTIES PASS_REGULAR_EXPRESSION "agent-program-bundle-tests:pass")
+
+# Which replies to me still wait (unread, not resolved, not answered by me),
+# their tally, and the Overview's attention entry laid over the accepted read.
+bpr_add_executable(test_replies_to_me replies_to_me_tests.cpp)
+target_link_libraries(test_replies_to_me PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_replies_to_me)
+bpr_enable_warnings(test_replies_to_me)
+bpr_add_network_isolated_test(NAME core_replies_to_me COMMAND test_replies_to_me)
+set_tests_properties(core_replies_to_me PROPERTIES PASS_REGULAR_EXPRESSION "REPLIES_TO_ME_OK")
 
 # [[BPR-1779]]. The conversation views list comments; a review is the bundle
 # they were posted in, and only a verdict that matters adds a row of its own.

@@ -258,9 +258,9 @@ auto main(int argc, char** argv) -> int
 		if (course == "tour-queue") {
 			options.PullRequestAuthor = application::github_actor_record{ .Actor = application::github_actor_id{ "U_fixture_jiayin" }, .Login = "jiayin" };
 		}
-		auto terminal              = false;
-		auto startup               = access::start(app::detail::github_public_path_fixture::returning_review_v1,
-												   std::move(options), [&](auto aResult) { terminal = true; if (aResult) { application = std::move(*aResult); } });
+		auto terminal = false;
+		auto startup  = access::start(app::detail::github_public_path_fixture::returning_review_v1,
+									  std::move(options), [&](auto aResult) { terminal = true; if (aResult) { application = std::move(*aResult); } });
 		wait([&] { return terminal && startup && startup->is_quiescent(); }, "startup terminal");
 		expect(application != nullptr, "startup succeeds");
 		application->show();

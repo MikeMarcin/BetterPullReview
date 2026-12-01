@@ -596,6 +596,8 @@ namespace bpr::qt {
 		if (ApplyingFileSelection || Drawers[0].Panel->contents() == nullptr) {
 			return;
 		}
+		// A file chosen is the code wanted: a chat expanded over it steps back.
+		chat_expansion_gesture(core::chat_column::agent_tab, core::chat_expansion_gesture::reveal_code);
 		const auto file = Drawers[0].Panel->contents()->file_at(aIndex);
 		if (!file.has_value()) {
 			return;

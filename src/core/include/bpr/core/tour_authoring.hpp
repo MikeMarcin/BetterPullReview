@@ -124,7 +124,7 @@ namespace bpr::core {
 		/// The stop's title; empty for the whole tour.
 		std::string Title;
 		/// The stop's place, one-based lines; empty and zero without one.
-		std::string        Path;
+		std::string   Path;
 		std::uint32_t First  = 0U;
 		std::uint32_t Last   = 0U;
 		std::size_t   Rounds = 0U;

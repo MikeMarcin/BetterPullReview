@@ -553,13 +553,18 @@ namespace bpr::qt {
 		// [[BPR-2322]], owner 2026-11-20: "make it use something akin to the
 		// side chat from the tour onto the report tab". Beside the report (or
 		// the code a draft or thread is on), the side chat about one review
-		// item, as the Tour tab's chat sits beside the tour. Every widget
-		// keeps the comparison page as its parent; the hidden chat takes no
-		// room, so every geometry is what it was.
+		// item, as the Tour tab's chat sits beside the tour. The hidden chat
+		// takes no room, and the document column has no margins, so every
+		// geometry is what it was.
 		auto* const besideChat = new QHBoxLayout{ };
 		besideChat->setContentsMargins(0, 0, 0, 0);
 		besideChat->setSpacing(0);
-		auto* const documentColumn = new QVBoxLayout{ };
+		// The document column is a widget of its own so that the item's
+		// chat, expanded, covers all of it (the code, the report, the strip
+		// and card over them) and gives it back as it was.
+		DocumentColumn = new QWidget{ ComparisonPage };
+		DocumentColumn->setObjectName(QStringLiteral("workbenchDocumentColumn"));
+		auto* const documentColumn = new QVBoxLayout{ DocumentColumn };
 		documentColumn->setContentsMargins(0, 0, 0, 0);
 		documentColumn->setSpacing(0);
 		documentColumn->addWidget(ExplainCard);
@@ -582,7 +587,7 @@ namespace bpr::qt {
 		}
 		TourDocument->hide();
 		documentColumn->addWidget(TourDocument, 1);
-		besideChat->addLayout(documentColumn, 1);
+		besideChat->addWidget(DocumentColumn, 1);
 		ItemSideChat   = new qt::item_side_chat{ ComparisonPage };
 		ItemChatColumn = besideChat;
 		besideChat->addWidget(ItemSideChat, 0);
@@ -652,6 +657,8 @@ namespace bpr::qt {
 		OverviewPage->set_file_dispatch([this](const QString& aPath) { enter_review_at(aPath); });
 		// [[BPR-1589]]. My review's Go to them: Threads, with Only new on.
 		OverviewPage->set_new_threads_dispatch([this] { show_new_threads(); });
+		// Needs attention's replies to me: Discuss, with Replies to you on.
+		OverviewPage->set_replies_to_me_dispatch([this] { show_replies_to_me(); });
 		// Its conversation line opens Discuss on the pull request.
 		OverviewPage->set_new_conversation_dispatch([this] {
 			if (Modality != nullptr && HasGithubPullRequest) {
@@ -913,6 +920,15 @@ namespace bpr::qt {
 				case card_action::carry_suggestion:
 					carry_moved_suggestion(aIdentity);
 					break;
+				case card_action::move_unattachable:
+					act_on_unattachable(core::unattachable_action::move_to_line);
+					break;
+				case card_action::ask_unattachable:
+					act_on_unattachable(core::unattachable_action::ask_agent);
+					break;
+				case card_action::post_unattachable:
+					act_on_unattachable(core::unattachable_action::post_as_file_comment);
+					break;
 				case card_action::suggest_change:
 				case card_action::keep_suggested_change:
 				case card_action::discard_suggested_change:
@@ -930,6 +946,13 @@ namespace bpr::qt {
 					// is converted or deleted.
 					if (const auto& shown = ReviewEditor != nullptr ? ReviewEditor->shown_draft() : std::nullopt; shown.has_value() && HeldSuggestions.contains(shown->Id)) {
 						statusBar()->showMessage(HeldSuggestions.at(shown->Id).Reason, 10000);
+						break;
+					}
+					// A comment GitHub cannot attach goes where the reviewer
+					// chooses in its warning, never by a key.
+					if (const auto& shown = ReviewEditor != nullptr ? ReviewEditor->shown_draft() : std::nullopt;
+						shown.has_value() && shown_unattachable().has_value() && FilePostConsent != std::optional{ shown->Id }) {
+						statusBar()->showMessage(unattachable_notice(shown->Id).Reason, 10000);
 						break;
 					}
 					// [[BPR-1212]]. Publish posts this one comment now; the
@@ -964,6 +987,13 @@ namespace bpr::qt {
 				case card_action::review_draft:
 					if (const auto& shown = ReviewEditor != nullptr ? ReviewEditor->shown_draft() : std::nullopt; shown.has_value() && HeldSuggestions.contains(shown->Id)) {
 						statusBar()->showMessage(HeldSuggestions.at(shown->Id).Reason, 10000);
+						break;
+					}
+					// GitHub refuses a review that carries a comment it cannot
+					// attach: the warning's actions come first.
+					if (const auto& shown = ReviewEditor != nullptr ? ReviewEditor->shown_draft() : std::nullopt;
+						shown.has_value() && !core::pending_in_review(*shown) && shown_unattachable().has_value()) {
+						statusBar()->showMessage(unattachable_notice(shown->Id).Reason, 10000);
 						break;
 					}
 					// [[BPR-1345]]. Start a review, or Add review comment: the
@@ -1429,6 +1459,7 @@ namespace bpr::qt {
 				ConversationPanel->present_notice(QString{ });
 			}
 		});
+		ConversationPanel->set_replies_to_me_observer([this] { present_replies_to_me(); });
 		// [[BPR-1844]]. A reviewer's own filter choice: this window's, and
 		// remembered for the next pull request any window opens.
 		ConversationPanel->set_filter_choice_dispatch([this](const core::filter_view aView, const core::view_filter_choice aChoice) { choose_view_filter(aView, aChoice); });
@@ -1609,6 +1640,27 @@ namespace bpr::qt {
 			if (PendingCommentDeleteDispatch) {
 				PendingCommentDeleteDispatch(aComment.Draft, aComment.DraftRevision);
 			}
+		});
+		// A held comment GitHub cannot attach: its action is performed on
+		// the comment at its line, as the comment's own button does. Post on
+		// the file is Publish there once the core has placed it.
+		ReviewSubmissionEditor->set_pending_unattachable([this](const core::review_submission_comment& aComment, const core::unattachable_action aAction) {
+			const auto shown = ReviewEditor != nullptr && ReviewEditor->shown_draft().has_value() && ReviewEditor->shown_draft()->Id == aComment.Draft;
+			if (aAction == core::unattachable_action::post_as_file_comment) {
+				PendingFilePublish = aComment.Draft;
+				if (shown) {
+					publish_pending_file_comment();
+					return;
+				}
+				open_pending_comment(aComment, core::workbench_thread_destination::review);
+				return;
+			}
+			PendingUnattachable = std::pair{ aComment.Draft, aAction };
+			if (shown) {
+				resume_pending_unattachable();
+				return;
+			}
+			open_pending_comment(aComment, core::workbench_thread_destination::review);
 		});
 		// [[RFC-BPR-0090]]. Convert on a held suggestion (owner, Q3): the
 		// comment is opened at its line, and converted there once it shows.

@@ -47,19 +47,19 @@
 
 #include "../support/review_tour_fixture.hpp"
 
+#include "bpr/application/document_tabs_projection.hpp"
 #include "bpr/application/local_draft_workbench.hpp"
 #include "bpr/application/review_tour_projection.hpp"
 #include "bpr/application/workbench_runtime_ports.hpp"
 #include "bpr/core/agent_entry.hpp"
 #include "bpr/core/agent_session.hpp"
 #include "bpr/core/appearance_model.hpp"
-#include "bpr/application/document_tabs_projection.hpp"
 #include "bpr/core/author_mode.hpp"
-#include "bpr/core/tour_authoring.hpp"
 #include "bpr/core/epoch_model.hpp"
 #include "bpr/core/local_draft.hpp"
 #include "bpr/core/review_preflight.hpp"
 #include "bpr/core/review_submission.hpp"
+#include "bpr/core/tour_authoring.hpp"
 #include "bpr/core/workflow_action.hpp"
 #include "bpr/core/workflow_configuration.hpp"
 #include "bpr/qt/agent_feature.hpp"
@@ -413,8 +413,7 @@ namespace {
 												   { .Kind = core::review_role_kind::mentioned, .Mention = core::mention_place::comment } } };
 		status.Attention      = { { .Kind = core::status_attention_kind::conflicts, .Count = 1U },
 								  { .Kind = core::status_attention_kind::failed_checks, .Count = 2U, .Names = { "build-linux-with-a-long-matrix-name", "lint" } },
-								  { .Kind = core::status_attention_kind::waiting_on, .Count = 2U, .Names = { "EpicGames/render", "tbutler" } },
-								  { .Kind = core::status_attention_kind::replies_to_me, .Count = 1U } };
+								  { .Kind = core::status_attention_kind::waiting_on, .Count = 2U, .Names = { "EpicGames/render", "tbutler" } } };
 		status.OpenConditions = { "Review required" };
 		return projected;
 	}
@@ -432,6 +431,8 @@ namespace {
 					page.present(status_projection());
 					page.set_new_threads(3U);
 					page.set_new_conversation_comments(2U);
+					// The replies that wait, a link row with its second line.
+					page.set_replies_to_me({ .Replies = 12U, .Conversations = 5U, .From = { "reviewer-with-a-long-login", "observer-three", "jiayin" } });
 					page.show();
 					page.status_drawer()->adopt({ .Width = width, .State = core::workbench_drawer_state::expanded });
 					for (std::size_t index = 0U; index < qt::overview_status_section_count; ++index) {

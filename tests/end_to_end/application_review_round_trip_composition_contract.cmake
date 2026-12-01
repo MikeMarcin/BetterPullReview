@@ -4226,8 +4226,13 @@ function(bpr_verify_app_source_tree app_source_root)
 	# appearance settings only; no grant, provider, transport, mutation or
 	# publication path changes; full application and mutation-branch digests
 	# are unchanged.
+	# [[BPR-2454]] coordinator reseal at the merge: window_construction.cpp
+	# wires the unattachable-line warning's Move / Ask the agent / Post on
+	# the file actions (window_unattachable_comment.cpp). Publication still
+	# goes through the existing drawer Publish and review submission paths;
+	# full application and mutation-branch digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "5f069a2bc4db6def5b62d31d9a71eb3116e4e9cfb0ddde0bf804cd0da072f34c"
+        "6b40c262ee5dab5948b12e23ff21c4d0bb5e8018e772402b9e4a7537613ea299"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

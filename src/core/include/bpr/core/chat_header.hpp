@@ -2,6 +2,7 @@
 #define BPR_SRC_CORE_INCLUDE_BPR_CORE_CHAT_HEADER_HPP
 
 #include "bpr/core/agent_cost.hpp"
+#include "bpr/core/chat_expansion.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -108,6 +109,10 @@ namespace bpr::core {
 		/// What the conversation has cost so far, in a chat that keeps no
 		/// sessions (a session's own cost is in its row of History).
 		std::optional<agent_cost> Cost = std::nullopt;
+		/// Expand or Restore, as the window's `chat_expansion_offer_for`
+		/// decided for the column the chat stands in; none where it does not
+		/// show there.
+		chat_expansion_offer Expansion = chat_expansion_offer::none;
 	};
 
 	/// \brief The header row, left to right.
@@ -129,6 +134,9 @@ namespace bpr::core {
 		/// What the tool's tooltip adds: the cost of a conversation that has
 		/// no session row to say it. Empty for none.
 		std::string ToolNote;
+		/// Expand or Restore, after the conversation's tool and before
+		/// Close; none for no such tool.
+		chat_expansion_offer Expansion = chat_expansion_offer::none;
 		/// The column closes from its header.
 		bool Close = false;
 		/// The open session's name, empty for none, and the revision it

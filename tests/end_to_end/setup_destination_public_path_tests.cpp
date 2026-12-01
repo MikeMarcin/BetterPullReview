@@ -958,7 +958,7 @@ namespace {
 		expect(page->role_line()->primary() == QStringLiteral("Reviewer · changes requested") && page->role_line()->chips() == QStringList{ QStringLiteral("Mentioned") },
 			   "my role is decided from the snapshot: my latest review leads, the description's mention follows as a chip");
 		const auto rows = page->attention_rows();
-		expect(rows.size() == 2 && rows[0] == QStringLiteral("2 checks failed\nbuild-linux, lint") && rows[1] == QStringLiteral("2 replies to you"),
+		expect(rows.size() == 2 && rows[0] == QStringLiteral("2 checks failed\nbuild-linux, lint") && rows[1].startsWith(QStringLiteral("2 new replies to you")),
 			   "Needs attention names the two failed checks once and the author's two replies to my threads: " + rows.join(QStringLiteral(" | ")).toStdString());
 		expect(page->value_label(qt::overview_value::checks)->text() == QStringLiteral("10 passed, 2 failed, 1 skipped"), "Checks is one bar of passed, failed and skipped");
 		if (qEnvironmentVariable("BPR_SETUP_ARTIFACT_ROOT").isEmpty() == false) {

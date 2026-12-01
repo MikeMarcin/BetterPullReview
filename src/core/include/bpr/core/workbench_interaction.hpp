@@ -631,18 +631,20 @@ namespace bpr::core {
 	/// shows, against one thread. `OtherFile` is the File scope on a file the
 	/// thread is not on; `OnlyNew` is Only new on a thread with nothing new;
 	/// `HideResolved` is Hide resolved on a resolved thread; `Listing` is an
-	/// Overview count's list ([[BPR-1089]]) that leaves the thread out. As a
-	/// decision the same record names the filters to clear.
+	/// Overview count's list ([[BPR-1089]]) that leaves the thread out;
+	/// `RepliesToMe` is Replies to you on a thread with no reply to me that
+	/// waits. As a decision the same record names the filters to clear.
 	struct workbench_discuss_filters
 	{
 		bool OtherFile    = false;
 		bool OnlyNew      = false;
 		bool HideResolved = false;
 		bool Listing      = false;
+		bool RepliesToMe  = false;
 
 		[[nodiscard]] constexpr auto any() const noexcept -> bool
 		{
-			return OtherFile || OnlyNew || HideResolved || Listing;
+			return OtherFile || OnlyNew || HideResolved || Listing || RepliesToMe;
 		}
 
 		auto operator<=>(const workbench_discuss_filters&) const = default;

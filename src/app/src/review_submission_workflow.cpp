@@ -741,7 +741,7 @@ namespace bpr::app {
 			if (kind == command_kind::begin_submit && std::ranges::any_of(Draft->Comments, [this](const core::review_submission_comment& aComment) {
 					return std::ranges::find(UnplaceableDrafts, aComment.Draft) != UnplaceableDrafts.end();
 				})) {
-				Status = QStringLiteral("A comment GitHub can't place in a review is held. Publish it as a file comment or delete it, then submit.");
+				Status = QStringLiteral("A comment GitHub can't attach to its line is held. Move it, post it on the file, or delete it, then submit.");
 				present();
 				return;
 			}

@@ -173,6 +173,32 @@ whether its tab is open or not. A window reopened on the pull request does not
 bring the tab back by itself (the remembered tabs are files'); any entry point
 does.
 
+What the host does around the tab:
+
+- **A stop's place.** `navigate_tour_source` opens the stop's file as a tab
+  of its own (the tab already showing it, else a new one) and returns that
+  tab to the window's comparison, so a file's tab set aside before the head
+  moved does not show the earlier head. Pressed while a refresh is still
+  settling (the files not yet read again, or the comparison of the new head
+  still being prepared), the place waits and opens once the window has
+  settled (`DeferredTourSource`); a file chosen meanwhile drops it.
+- **Start tour and a tour link** follow the tour beside its code: started
+  while the tour's tab is in front, the first stop's file comes in front and
+  the drawer follows.
+- **A local draft.** Its files are not tabs, so its tour's tab is the one
+  tab: choosing a file, or a stop's place, closes the tour's tab and the
+  drawer follows the tour beside the code; Edit tour, Add tour stop or a
+  chat opens it again. Add tour stop from the draft's code brings the tab in
+  front as on a pull request.
+- **A draft shown nowhere is not written to.** For a private draft on a pull
+  request the account did not open, the host does not note the head the
+  draft stands at (`observe_tour_head` asks `core::tour_draft_shown`), so its
+  record keeps the revision it was saved at.
+- **Reading is Review's.** Opening the tour's tab puts the window in Author,
+  where a file shown is not marked seen; a file read in Review is.
+- **Expand** on a tour chat (BPR-2455) widens the drawer over the tour's tab
+  as it does over the code. Opening a chat widens nothing.
+
 Since [[BPR-1878]] (owner looks v001 to v003) the tab ends with the Agent
 tab's bottom bar: the same rounded field, inset as the Agent tab's question
 field, holding the Agent tab's own agent picker on the right. The draft's

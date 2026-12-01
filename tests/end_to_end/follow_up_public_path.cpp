@@ -328,7 +328,7 @@ auto main(int argc, char** argv) -> int
 				   "the side chat about the draft opens: " + followUp->subject_text().toStdString());
 			expect(onlyTheWindow(), "no window of its own opens");
 			const auto surface = window.comparison_surface();
-			expect(followUp->parentWidget() == surface->parentWidget() && followUp->mapTo(&window, QPoint{ 0, 0 }).x() >= surface->mapTo(&window, QPoint{ surface->width(), 0 }).x(), "the chat stands beside the code");
+			expect(followUp->parentWidget()->isAncestorOf(surface) && followUp->mapTo(&window, QPoint{ 0, 0 }).x() >= surface->mapTo(&window, QPoint{ surface->width(), 0 }).x(), "the chat stands beside the code");
 			ask(*followUp, QStringLiteral("Is this clear enough for the author?"));
 			expect(followUp->answers().back().startsWith(QStringLiteral("Fixture follow-up: I read the item and 0 earlier rounds.")), "the fixture agent answered the round: " + followUp->answers().back().toStdString());
 			// [[BPR-2370]]. The round ran in the pull request's workspace.

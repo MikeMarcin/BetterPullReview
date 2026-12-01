@@ -205,7 +205,7 @@ namespace bpr::core {
 		row.Section = checklist_section::prepare;
 		row.Runner  = checklist_runner::author;
 		row.Mark    = aTour.State == tour_workflow_state::published ? checklist_mark::observed : aTour.State == tour_workflow_state::draft ? checklist_mark::in_hand
-																																			 : checklist_mark::not_yet;
+																																		   : checklist_mark::not_yet;
 		// After the last preparation row; first, where there is none.
 		auto at = aChecklist.Rows.begin();
 		for (auto entry = aChecklist.Rows.begin(); entry != aChecklist.Rows.end(); ++entry) {

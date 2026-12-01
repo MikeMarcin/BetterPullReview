@@ -48,9 +48,9 @@
 #include "bpr/qt/reading_width_dialog.hpp"
 #include "bpr/qt/refresh_note.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
-#include "bpr/qt/tour_agent_panel.hpp"
 #include "bpr/qt/side_chat_panel.hpp"
 #include "bpr/qt/suggestion_editor.hpp"
+#include "bpr/qt/tour_agent_panel.hpp"
 #include "bpr/qt/tour_publication_surfaces.hpp"
 #include "bpr/qt/view_picker.hpp"
 #include "bpr/qt/workbench_strip.hpp"
@@ -1931,8 +1931,8 @@ namespace {
 		// RFC-BPR-0133. The Review tour row is the author's own, under
 		// Prepare, with its one button; it waits for nothing.
 		{
-			const auto& rows = window.local_draft()->workflow()->checklist().Rows;
-			const auto review = std::ranges::find(rows, core::tour_checklist_row_id, &core::checklist_row::Id);
+			const auto& rows   = window.local_draft()->workflow()->checklist().Rows;
+			const auto  review = std::ranges::find(rows, core::tour_checklist_row_id, &core::checklist_row::Id);
 			expect(rows.size() == 2U && review != rows.end() && review->Task == "Review tour" && review->Section == core::checklist_section::prepare && review->Wait == core::checklist_wait::none
 					   && std::ranges::count(rows, core::checklist_wait::worktree, &core::checklist_row::Wait) == 1,
 				   "the Review tour row stands under Prepare, and the row that needs a worktree waits for it");
@@ -5599,12 +5599,14 @@ namespace {
 
 		auto* const surface = window.comparison_surface();
 		// [[BPR-0647]]. The surface sits on the comparison page of the
-		// centre's stack, beneath the epoch line, inside the central surface.
+		// centre's stack, beneath the epoch line, inside the central surface,
+		// in the document column an expanded item chat covers.
 		expect(surface != nullptr
 				   && window.findChild<QWidget*>(
 								QStringLiteral("workbenchCentralSurface"))
 						  ->isAncestorOf(surface)
-				   && surface->parentWidget()
+				   && surface->parentWidget() == window.document_column()
+				   && surface->parentWidget()->parentWidget()
 					   == window.findChild<QWidget*>(
 						   QStringLiteral("workbenchComparisonPage")),
 			   "the composed comparison surface is the workbench centre");

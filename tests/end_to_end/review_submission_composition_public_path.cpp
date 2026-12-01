@@ -1262,22 +1262,24 @@ auto main(int argc, char** argv) -> int
 			const auto before   = access::review_mutation_evidence(*application);
 			course.open_review_composition();
 			wait([&] { return composer.shown_draft() && composer.shown_draft()->Comments.size() == 9U && !composer.held_comments().empty(); }, "this build reads GitHub's diff and holds the off-hunk comment");
-			// Held state precedes the queued show of a relisted row.
+			// Held state precedes the queued show of a relisted row. The owner,
+			// 2026-12-01: the row shows the comment's warning with its actions.
+			const auto shown = [](const auto& aWidgets) { return std::ranges::count_if(aWidgets, [](const QWidget* aWidget) { return aWidget->isVisible(); }); };
 			wait([&] {
-				const auto shown = [](const auto& aWidgets) { return std::ranges::count_if(aWidgets, [](const QWidget* aWidget) { return aWidget->isVisible(); }); };
-				return shown(composer.pending_list()->findChildren<QLabel*>(QStringLiteral("wholeReviewPendingHeld"))) == 1
-					&& shown(composer.pending_list()->findChildren<QToolButton*>(QStringLiteral("wholeReviewPendingConvert"))) == 1;
+				return shown(composer.pending_list()->findChildren<QLabel*>(QStringLiteral("wholeReviewPendingUnattachableReason"))) == 1
+					&& shown(composer.pending_list()->findChildren<QAbstractButton*>(QStringLiteral("wholeReviewPendingUnattachablePost"))) == 1;
 			},
-				 "the held row's reason and action are visible");
+				 "the held row's warning and its Post are visible");
 			const auto& carried = composer.shown_draft()->Comments;
 			const auto  held    = std::ranges::find(carried, offHunkBody, &core::review_submission_comment::Body);
 			expect(held != carried.end() && composer.held_comments().size() == 1U && composer.held_comments().contains(held->Draft), "exactly the off-hunk comment is held");
-			const auto rows    = composer.pending_list()->findChildren<QLabel*>(QStringLiteral("wholeReviewPendingHeld"));
-			const auto actions = composer.pending_list()->findChildren<QToolButton*>(QStringLiteral("wholeReviewPendingConvert"));
-			const auto shown   = [](const auto& aWidgets) { return std::ranges::count_if(aWidgets, [](const QWidget* aWidget) { return aWidget->isVisible(); }); };
-			expect(shown(rows) == 1 && shown(actions) == 1, "its row alone says why and offers an action");
-			auto* const publish = *std::ranges::find_if(actions, [](const QToolButton* aButton) { return aButton->isVisible(); });
-			expect(publish->text() == QStringLiteral("Publish as file comment"), "the action is Publish as file comment");
+			const auto reasons = composer.pending_list()->findChildren<QLabel*>(QStringLiteral("wholeReviewPendingUnattachableReason"));
+			const auto actions = composer.pending_list()->findChildren<QAbstractButton*>(QStringLiteral("wholeReviewPendingUnattachablePost"));
+			expect(shown(reasons) == 1 && shown(actions) == 1, "its row alone says why and offers its actions");
+			expect((*std::ranges::find_if(reasons, [](const QLabel* aLabel) { return aLabel->isVisible(); }))->text().startsWith(QStringLiteral("GitHub can't attach a comment to line 86: no change in this pull request is near it.")),
+				   "it says why in plain words");
+			auto* const publish = *std::ranges::find_if(actions, [](const QAbstractButton* aButton) { return aButton->isVisible(); });
+			expect(publish->text() == QStringLiteral("Post on the file, linking line 86"), "the action posts it on the file, naming the line it links to");
 			expect(!composer.disposition_button(core::review_disposition::comment)->isEnabled(), "Submit is blocked while it is held");
 			std::size_t blocked = 0U;
 			{
@@ -1348,17 +1350,27 @@ auto main(int argc, char** argv) -> int
 			wait([&] { return access::reveal_fixture_file(*application, "review.cpp") == app::detail::fixture_file_reveal_result::shown; }, "review.cpp is shown");
 			wait([&] { return course.comparison_surface()->select_conversation_line(core::diff_side::right, 95U); }, "head line 96, outside every hunk, is selected");
 			auto* const drawer = course.review_editor();
-			wait([&] { return drawer->target_notice_text() == QStringLiteral("GitHub can't place a comment on this line. It will be posted as a file comment that links to the line."); },
-				 "the editor says what was learned before Publish");
+			wait([&] { return drawer->target_notice_text().startsWith(QStringLiteral("GitHub can't attach a comment to line 96: no change in this pull request is near it.")); },
+				 "the editor says why before anything is sent");
 			wait([&] { return course.comment_action()->isEnabled(); }, "Comment is offered");
 			course.comment_action()->trigger();
 			const auto body = std::string{ "note: Learned outside the diff." };
 			drawer->body_editor()->setPlainText(QString::fromStdString(body));
 			wait([&] { return drawer->shown_draft() && drawer->shown_draft()->Body == body && !drawer->rejected_candidate(); }, "the comment is kept locally");
 			const auto before = access::review_mutation_evidence(*application);
-			expect(drawer->publish_action()->isEnabled(), "Publish is offered");
-			drawer->publish_action()->trigger();
-			wait([&] { return access::review_mutation_evidence(*application).FilePosts == before.FilePosts + 1U; }, "Publish posts it");
+			// The owner, 2026-12-01: nothing goes on the file by itself; the
+			// warning's Post does it, chosen.
+			expect(!drawer->publish_action()->isEnabled(), "Publish waits for the warning's choice");
+			QAbstractButton* post = nullptr;
+			wait([&] {
+				auto* const card = course.conversation_panel()->cards()->open_card();
+				post             = card != nullptr ? card->findChild<QAbstractButton*>(QStringLiteral("threadDraftUnattachablePost")) : nullptr;
+				return post != nullptr && post->isVisible();
+			},
+				 "the drawer's warning offers Post on the file");
+			expect(post->text() == QStringLiteral("Post on the file, linking line 96"), "naming the line it links to");
+			post->click();
+			wait([&] { return access::review_mutation_evidence(*application).FilePosts == before.FilePosts + 1U; }, "Post posts it");
 			const auto after = access::review_mutation_evidence(*application);
 			{
 				std::scoped_lock lock{ server->Mutex };
@@ -1417,7 +1429,7 @@ auto main(int argc, char** argv) -> int
 			wait([&] { return access::reveal_fixture_file(*application, "review.cpp") == app::detail::fixture_file_reveal_result::shown; }, "review.cpp is shown again");
 			// Head line 91 (zero-based 90), outside every hunk.
 			wait([&] { return course.comparison_surface()->select_conversation_line(core::diff_side::right, 90U); }, "head line 91, outside every hunk, is selected");
-			wait([&] { return drawer->target_notice_text().startsWith(QStringLiteral("GitHub may not place a comment on this line.")); }, "with nothing learned the editor says GitHub may refuse");
+			wait([&] { return drawer->target_notice_text().startsWith(QStringLiteral("GitHub may not attach a comment to line 91: no change in this pull request is near it.")); }, "with nothing learned the editor says GitHub may refuse");
 			wait([&] { return course.comment_action()->isEnabled(); }, "Comment is offered at line 91");
 			course.comment_action()->trigger();
 			const auto acceptedBody = std::string{ "note: Accepted outside the diff." };
@@ -1429,8 +1441,18 @@ auto main(int argc, char** argv) -> int
 				std::scoped_lock lock{ server->Mutex };
 				attempts = server->OffHunkNativePosts;
 			}
-			drawer->publish_action()->trigger();
-			wait([&] { return access::review_mutation_evidence(*application).NativePosts == beforeAccept.NativePosts + 1U; }, "Publish posts it natively");
+			// Chosen: Post asks GitHub for the line once first.
+			expect(!drawer->publish_action()->isEnabled(), "Publish waits for the warning's choice");
+			QAbstractButton* postFirst = nullptr;
+			wait([&] {
+				auto* const card = course.conversation_panel()->cards()->open_card();
+				postFirst        = card != nullptr ? card->findChild<QAbstractButton*>(QStringLiteral("threadDraftUnattachablePost")) : nullptr;
+				return postFirst != nullptr && postFirst->isVisible();
+			},
+				 "the drawer's warning offers Post");
+			expect(postFirst->toolTip().contains(QStringLiteral("GitHub is asked for line 91 first")), "Post says GitHub is asked for the line first");
+			postFirst->click();
+			wait([&] { return access::review_mutation_evidence(*application).NativePosts == beforeAccept.NativePosts + 1U; }, "Post posts it natively");
 			{
 				std::scoped_lock lock{ server->Mutex };
 				expect(server->OffHunkNativePosts == attempts + 1U && access::review_mutation_evidence(*application).FilePosts == beforeAccept.FilePosts, "GitHub created it at the line, and no file comment followed");

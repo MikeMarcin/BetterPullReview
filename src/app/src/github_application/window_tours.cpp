@@ -6,8 +6,8 @@
 #include "bpr/app/native_filesystem_path.hpp"
 #include "bpr/application/review_tour_source.hpp"
 #include "bpr/application/skill_guidance.hpp"
-#include "bpr/core/tour_authoring.hpp"
 #include "bpr/core/diff_compute.hpp"
+#include "bpr/core/tour_authoring.hpp"
 #include "bpr/core/tour_stop_acceptance.hpp"
 #include "bpr/qt/agent_footer.hpp"
 #include "bpr/qt/diff_workbench.hpp"
@@ -194,13 +194,13 @@ namespace bpr::app {
 		case core::epoch_status::loading_catalog:
 		case core::epoch_status::preparing:
 		case core::epoch_status::committing:
-		case core::epoch_status::resolving:   return true;
+		case core::epoch_status::resolving:       return true;
 		case core::epoch_status::inactive:
 		case core::epoch_status::maintaining:
 		case core::epoch_status::ready:
 		case core::epoch_status::unavailable:
 		case core::epoch_status::failed:
-		case core::epoch_status::cancelled:   return false;
+		case core::epoch_status::cancelled:       return false;
 		}
 		return false;
 	}
