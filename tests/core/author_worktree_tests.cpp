@@ -34,15 +34,15 @@ namespace {
 
 	auto pull_request() -> core::pull_request_checkout
 	{
-		auto request                = core::pull_request_checkout{ };
-		request.Repository.Host     = std::string{ ghes };
-		request.Repository.Owner    = "acme";
-		request.Repository.Name     = "engine";
-		request.HeadRepository      = request.Repository;
-		request.Number              = 128U;
-		request.HeadRef             = "agent/search-ranking";
-		request.BaseRef             = "main";
-		request.Head                = commit('a');
+		auto request             = core::pull_request_checkout{ };
+		request.Repository.Host  = std::string{ ghes };
+		request.Repository.Owner = "acme";
+		request.Repository.Name  = "engine";
+		request.HeadRepository   = request.Repository;
+		request.Number           = 128U;
+		request.HeadRef          = "agent/search-ranking";
+		request.BaseRef          = "main";
+		request.Head             = commit('a');
 		return request;
 	}
 
@@ -161,7 +161,7 @@ namespace {
 			   "no hook, no tags, no submodules, and only origin's own tracking refs");
 		expect(fetch->Text
 				   == "git -c core.hooksPath=/dev/null fetch --no-tags --no-recurse-submodules origin +refs/heads/agent/search-ranking:refs/remotes/origin/agent/search-ranking "
-						  "+refs/heads/main:refs/remotes/origin/main",
+					  "+refs/heads/main:refs/remotes/origin/main",
 			   "the fetch reads as it runs");
 		expect(!core::make_worktree_fetch_command("/work/engine", "--upload-pack=x", branches), "a remote that reads as an option is refused");
 		expect(!core::make_worktree_fetch_command("/work/engine", "origin", std::vector<std::string>{ "-f" }), "a branch that reads as an option is refused");

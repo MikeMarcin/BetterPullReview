@@ -3,6 +3,7 @@
 #include "bpr/core/tour_authoring.hpp"
 
 #include "bpr/qt/agent_feature.hpp"
+#include "bpr/qt/author_worktree_dialog.hpp"
 #include "wrapping_row.hpp"
 
 #include <QButtonGroup>
@@ -278,7 +279,7 @@ namespace bpr::qt {
 				if (aRow.Runner == core::checklist_runner::agent) {
 					return QObject::tr("Answered");
 				}
-				return aRow.Id == "branch" ? QObject::tr("Seen on GitHub") : QObject::tr("Done");
+				return aRow.Id == "branch" || aRow.Id == core::pull_request_checklist_row_id ? QObject::tr("Seen on GitHub") : QObject::tr("Done");
 			case core::checklist_mark::reported: return QObject::tr("Reported");
 			case core::checklist_mark::reported_unmet:
 				if (record != nullptr && record->State == core::workflow_action_state::uncertain) {
@@ -407,7 +408,23 @@ namespace bpr::qt {
 
 	void local_draft_workflow_area::set_dispatch(local_draft_workflow_dispatch aDispatch) { Dispatch = std::move(aDispatch); }
 
-	void local_draft_workflow_area::set_worktree_dispatch(std::function<void()> aChoose) { ChooseWorktree = std::move(aChoose); }
+	void local_draft_workflow_area::set_worktree_dispatch(local_draft_worktree_dispatch aDispatch)
+	{
+		Worktree = std::move(aDispatch);
+		rebuild();
+	}
+
+	void local_draft_workflow_area::present_worktree(const application::author_worktree_projection& aWorktree)
+	{
+		if (WorktreeShown == aWorktree) {
+			return;
+		}
+		WorktreeShown = aWorktree;
+		// Only the worktree row reads it; a draft's checklist has none.
+		if (std::ranges::any_of(Checklist.Rows, [](const core::checklist_row& aRow) { return aRow.Id == core::worktree_checklist_row_id; })) {
+			rebuild();
+		}
+	}
 
 	void local_draft_workflow_area::present(const application::local_draft_workbench_projection& aProjection)
 	{
@@ -452,10 +469,14 @@ namespace bpr::qt {
 
 	void local_draft_workflow_area::present_footer()
 	{
-		const auto& view  = Projection.Workflow;
-		const auto* draft = Projection.Draft ? &*Projection.Draft : nullptr;
+		const auto& view = Projection.Workflow;
+		// [[BPR-2460]]. A workflow belongs to a local draft. A pull request
+		// read from GitHub with no worktree has none to pick, so the foot
+		// says nothing rather than "None is set up" under the worktree row.
+		const auto* draft = Checklist.Drafted && Projection.Draft ? &*Projection.Draft : nullptr;
 		const auto  guard = QSignalBlocker{ Chooser };
-		Presenting        = true;
+		Footer->setVisible(draft != nullptr);
+		Presenting = true;
 		Chooser->clear();
 		Chooser->addItem(QObject::tr("No workflow"), QString{ });
 		for (const auto& option : view.Available) {
@@ -477,7 +498,7 @@ namespace bpr::qt {
 		Chooser->setEnabled(draft != nullptr && (selected != nullptr || !view.Available.empty()));
 		Chooser->setVisible(draft != nullptr);
 		Update->setVisible(view.UpdateAvailable);
-		Revision->setText(selected == nullptr ? (view.Available.empty() ? QObject::tr("None is set up. Changes, Description and Tour need none.") : QString{ })
+		Revision->setText(selected == nullptr ? (draft != nullptr && view.Available.empty() ? QObject::tr("None is set up. Changes, Description and Tour need none.") : QString{ })
 											  : QObject::tr("From %1, %2").arg(selected->Workflow.Origin.empty() ? QObject::tr("an unnamed source") : text_of(selected->Workflow.Origin), text_of(selected->Revision.substr(0U, 7U))));
 		Revision->setToolTip(selected == nullptr ? QString{ } : QObject::tr("Revision %1").arg(text_of(selected->Revision.substr(0U, 40U))));
 		const auto hasPublisher = selected != nullptr
@@ -529,9 +550,13 @@ namespace bpr::qt {
 			return (aRow.Id == "create" || aRow.Id == "pull-request") && aRow.Mark == core::checklist_mark::observed;
 		});
 		switch (Case) {
-		case core::author_case::local_draft:        Headline->setText(onGithub || linked ? QObject::tr("On GitHub") : QObject::tr("Not on GitHub")); break;
-		case core::author_case::draft_pull_request: Headline->setText(QObject::tr("Draft pull request")); break;
-		case core::author_case::open_pull_request:  Headline->setText(QObject::tr("Revising my pull request")); break;
+		case core::author_case::local_draft: Headline->setText(onGithub || linked ? QObject::tr("On GitHub") : QObject::tr("Not on GitHub")); break;
+		case core::author_case::draft_pull_request:
+			Headline->setText(Checklist.PullRequest != 0U ? QObject::tr("Draft pull request #%1").arg(Checklist.PullRequest) : QObject::tr("Draft pull request"));
+			break;
+		case core::author_case::open_pull_request:
+			Headline->setText(Checklist.PullRequest != 0U ? QObject::tr("Revising my pull request #%1").arg(Checklist.PullRequest) : QObject::tr("Revising my pull request"));
+			break;
 		}
 		HeadlineAside->setText(Checklist.RequiredUnmet > 0U ? (Checklist.RequiredUnmet == 1U ? QObject::tr("1 check not met") : QObject::tr("%1 checks not met").arg(Checklist.RequiredUnmet))
 								   : Checklist.Ready        ? QObject::tr("Ready")
@@ -622,8 +647,11 @@ namespace bpr::qt {
 				whereAt->addWidget(who, 0, Qt::AlignTop);
 			}
 			// RFC-BPR-0133. The Review tour row says where the tour stands.
-			const auto  tour  = entry.Id == core::tour_checklist_row_id;
-			auto* const state = label(tour ? tour_state_words(TourRow) : short_state(entry, action), group, QStringLiteral("localDraftWorkflowState"));
+			const auto  tour     = entry.Id == core::tour_checklist_row_id;
+			const auto  worktree = entry.Id == core::worktree_checklist_row_id;
+			auto* const state    = label(tour ? tour_state_words(TourRow) : worktree ? author_worktree_state_text(WorktreeShown)
+																					 : short_state(entry, action),
+										 group, QStringLiteral("localDraftWorkflowState"));
 			if (entry.Mark == core::checklist_mark::reported_unmet) {
 				auto statePalette = state->palette();
 				statePalette.setColor(QPalette::WindowText, danger_ink(palette()));
@@ -646,6 +674,9 @@ namespace bpr::qt {
 							   .arg(text_of(action->RequestPath));
 				}
 			}
+			if (worktree) {
+				tip << QObject::tr("Author works in a folder where this pull request's branch is checked out. Set one up from a clone you have, or choose one you already made.");
+			}
 			state->setToolTip(tip.join(QLatin1Char('\n')));
 			whereAt->addWidget(state, 1);
 
@@ -665,9 +696,22 @@ namespace bpr::qt {
 					}
 				})->setToolTip(started ? QObject::tr("Open the tour in its tab, to write it") : QObject::tr("Prepare a review tour: it opens in its own tab"));
 			}
-			if (entry.Id == "worktree" && ChooseWorktree) {
-				button(QObject::tr("Choose Worktree…"), QStringLiteral("authorChooseWorktree"), [this] { ChooseWorktree(); })
-					->setToolTip(QObject::tr("Where this pull request's branch is checked out."));
+			if (worktree) {
+				// [[BPR-2460]]. The core's offer, and only buttons that go
+				// somewhere: Choose Worktree… once stood here wired to nothing.
+				const auto& offer = WorktreeShown.Offer;
+				if (offer.Open && Worktree.Open) {
+					button(QObject::tr("Open Worktree"), QStringLiteral("authorOpenWorktree"), [this] { Worktree.Open(); })
+						->setToolTip(QObject::tr("Open the worktree set up for this pull request, to work on it."));
+				}
+				if (offer.SetUp && Worktree.SetUp) {
+					button(QObject::tr("Set Up a Worktree…"), QStringLiteral("authorSetUpWorktree"), [this] { Worktree.SetUp(); })
+						->setToolTip(QObject::tr("Fetch this pull request's branch into a clone you have, and add a worktree on it."));
+				}
+				if (offer.ChooseExisting && Worktree.ChooseExisting) {
+					button(QObject::tr("Choose Existing…"), QStringLiteral("authorChooseWorktree"), [this] { Worktree.ChooseExisting(); })
+						->setToolTip(QObject::tr("A folder where this pull request's branch is already checked out."));
+				}
 			}
 			const auto recordState = action != nullptr && action->Record ? action->Record->State : core::workflow_action_state::idle;
 			const auto ready       = action != nullptr && action->Prerequisite == core::workflow_prerequisite::ready;
@@ -738,6 +782,20 @@ namespace bpr::qt {
 				}
 			}
 			rows->addLayout(second);
+
+			// Why the folder last chosen is not this pull request's, or why a
+			// set-up stopped: one sentence that says what to do.
+			if (worktree && WorktreeShown.PullRequest && WorktreeShown.Outcome && WorktreeShown.Outcome->Refusal != core::worktree_refusal::none
+				&& WorktreeShown.Activity == core::worktree_activity::idle) {
+				auto* const reason = label(author_worktree_wrappable(author_worktree_refusal_text(*WorktreeShown.Outcome, *WorktreeShown.PullRequest)), group, QStringLiteral("authorWorktreeReason"));
+				reason->setContentsMargins(row_indent, 0, 0, 0);
+				auto reasonPalette = reason->palette();
+				reasonPalette.setColor(QPalette::WindowText, danger_ink(palette()));
+				reason->setPalette(reasonPalette);
+				reason->setTextFormat(Qt::PlainText);
+				reason->setToolTip(text_of(WorktreeShown.Outcome->Location));
+				rows->addWidget(reason);
+			}
 
 			if (action != nullptr && action->Record && entry.Mark != core::checklist_mark::in_hand) {
 				if (const auto lines = finding_lines(*action->Record); !lines.isEmpty()) {
@@ -813,7 +871,10 @@ namespace bpr::qt {
 		for (auto* const child : Actions->findChildren<QLineEdit*>()) {
 			lines << child->text();
 		}
-		lines << Chooser->currentText() << Revision->text();
+		// The workflow's foot is a local draft's; hidden, it says nothing.
+		if (!Footer->isHidden()) {
+			lines << Chooser->currentText() << Revision->text();
+		}
 		return lines.join(QLatin1Char('\n'));
 	}
 } // namespace bpr::qt

@@ -65,8 +65,12 @@ namespace bpr::application {
 	/// \brief A set-up plan for a chosen clone, or why it cannot be one.
 	struct author_worktree_planning
 	{
-		core::worktree_refusal                   Refusal = core::worktree_refusal::none;
+		core::worktree_refusal Refusal = core::worktree_refusal::none;
+		/// The clone and the destination it was asked for, as they were
+		/// given (an empty destination is beside the clone): a dialog shows
+		/// a plan only for the folders it still holds.
 		std::string                              Clone;
+		std::string                              Parent;
 		std::optional<core::worktree_setup_plan> Plan;
 
 		auto operator<=>(const author_worktree_planning&) const = default;

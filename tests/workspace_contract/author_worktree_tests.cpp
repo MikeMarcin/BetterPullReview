@@ -359,7 +359,7 @@ try {
 	expect(adapters::sqlite::create_storage_root_owner_private(root / "reader") && adapters::sqlite::create_storage_root_owner_private(root / "host-reader"), "the readers' private roots");
 	const auto executable = std::filesystem::canonical(std::filesystem::path{ argv[2] });
 	auto       reader     = adapters::git::make_installed_git_local_draft_reader(
-        { .GitExecutable = executable, .IsolationRoot = std::filesystem::canonical(root / "reader"), .WindowsSystemRoot = tests::git_contract::windows_system_root() });
+		{ .GitExecutable = executable, .IsolationRoot = std::filesystem::canonical(root / "reader"), .WindowsSystemRoot = tests::git_contract::windows_system_root() });
 	expect(reader.has_value(), "installed Git local draft reader");
 
 	// "GitHub": a bare repository with main, and the remote agent's clone of it.

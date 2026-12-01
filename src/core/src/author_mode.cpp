@@ -275,7 +275,7 @@ namespace bpr::core {
 		const auto& draft       = *aFacts.Draft;
 		checklist.Drafted       = true;
 		checklist.PullRequest   = number_of_pull_request(draft, aFacts.PullRequest);
-		const auto  checks      = draft.Workflow ? required_checks(draft) : std::vector<check_status>{ };
+		const auto checks       = draft.Workflow ? required_checks(draft) : std::vector<check_status>{ };
 		checklist.RequiredUnmet = static_cast<std::size_t>(std::ranges::count_if(checks, [](const check_status& aCheck) { return aCheck.Gap.has_value(); }));
 		if (draft.Workflow) {
 			add_preparation(draft, checks, checklist.Rows);

@@ -112,9 +112,9 @@ namespace bpr::application {
 									 const core::pull_request_checkout& aPullRequest, core::local_draft_id aNewId, const std::int64_t aNow, const std::stop_token aStop)
 		-> author_worktree_outcome
 	{
-		auto       outcome = author_worktree_outcome{ };
-		outcome.Location   = std::string{ aLocation };
-		const auto refuse  = [&outcome](const core::worktree_refusal aRefusal) {
+		auto outcome      = author_worktree_outcome{ };
+		outcome.Location  = std::string{ aLocation };
+		const auto refuse = [&outcome](const core::worktree_refusal aRefusal) {
 			outcome.Refusal = aRefusal;
 			return outcome;
 		};
@@ -219,9 +219,10 @@ namespace bpr::application {
 	auto plan_pull_request_worktree(workspace_source_port& aSource, const std::string_view aClone, const std::string_view aParent, const core::pull_request_checkout& aPullRequest,
 									const std::stop_token aStop) -> author_worktree_planning
 	{
-		auto planning  = author_worktree_planning{ };
-		planning.Clone = std::string{ aClone };
-		auto session   = aSource.open(aClone, aStop);
+		auto planning   = author_worktree_planning{ };
+		planning.Clone  = std::string{ aClone };
+		planning.Parent = std::string{ aParent };
+		auto session    = aSource.open(aClone, aStop);
 		if (!session) {
 			planning.Refusal = session.error() == workspace_failure::cancelled ? core::worktree_refusal::cancelled
 				: session.error() == workspace_failure::missing                ? core::worktree_refusal::not_a_checkout
@@ -473,10 +474,10 @@ namespace bpr::application {
 			return;
 		}
 		if (!self.Projection.PullRequest || !core::valid(*self.Projection.PullRequest)) {
-			auto unread               = author_worktree_outcome{ };
-			unread.Refusal            = core::worktree_refusal::pull_request_unknown;
-			unread.Location           = std::move(aLocation);
-			self.Projection.Outcome   = std::move(unread);
+			auto unread             = author_worktree_outcome{ };
+			unread.Refusal          = core::worktree_refusal::pull_request_unknown;
+			unread.Location         = std::move(aLocation);
+			self.Projection.Outcome = std::move(unread);
 			self.publish();
 			return;
 		}

@@ -51,6 +51,12 @@ namespace bpr::qt {
 	/// \brief The same for a clone that gives no plan.
 	[[nodiscard]] auto author_worktree_refusal_text(core::worktree_refusal aRefusal, const core::pull_request_checkout& aPullRequest) -> QString;
 
+	/// \brief The same words for a drawer's label: a zero-width break after
+	/// each path and name separator and inside any long unbroken run, so a
+	/// folder, a branch or Git's own words wrap at the drawer's edge instead
+	/// of widening it. No drawer pans sideways.
+	[[nodiscard]] auto author_worktree_wrappable(const QString& aWords) -> QString;
+
 	/// \brief [[BPR-2460]]. Set Up a Worktree: the clone of the pull
 	/// request's repository to add a worktree to, the folder it goes in, and
 	/// the exact Git commands that run when Set Up Worktree is pressed.

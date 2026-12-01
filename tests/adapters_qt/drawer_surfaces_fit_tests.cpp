@@ -71,6 +71,7 @@
 #include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
+#include "bpr/qt/local_draft_publication_area.hpp"
 #include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/overview_status_drawer.hpp"
 #include "bpr/qt/overview_tour_summary.hpp"
@@ -986,6 +987,46 @@ namespace {
 		return projected;
 	}
 
+	/// \brief [[BPR-2460]]. My pull request with no worktree here: the row's
+	/// two buttons and the longest reason a refused set-up gives, Git's own
+	/// words with a long address and an unbroken token in them.
+	[[nodiscard]] auto refused_worktree() -> application::author_worktree_projection
+	{
+		auto pullRequest             = core::pull_request_checkout{ };
+		pullRequest.Repository.Host  = "ghe.a-rather-long-enterprise-host-name.example.test";
+		pullRequest.Repository.Owner = "an-organization-with-a-long-name";
+		pullRequest.Repository.Name  = "engine-with-a-long-repository-name";
+		pullRequest.HeadRepository   = pullRequest.Repository;
+		pullRequest.Number           = 12'345U;
+		pullRequest.HeadRef          = "agent/a-rather-long-branch-name/that-a-remote-agent-made-for-search-ranking";
+		pullRequest.BaseRef          = "main";
+		pullRequest.Head             = core::parse_git_commit_oid(std::string(40U, 'a'));
+		auto outcome                 = application::author_worktree_outcome{ };
+		outcome.Refusal              = core::worktree_refusal::fetch_failed;
+		outcome.Location             = "/Users/someone/Documents/GitHub/a-rather-long-directory-name/engine-with-a-long-repository-name-pr-12345";
+		outcome.Message              = "fatal: unable to access 'https://ghe.a-rather-long-enterprise-host-name.example.test/an-organization-with-a-long-name/engine-with-a-long-repository-name.git/': "
+									   "The requested URL returned error: 403\nremote: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+		auto shown                   = application::author_worktree_projection{ };
+		shown.PullRequest            = std::move(pullRequest);
+		shown.GitAvailable           = true;
+		shown.Offer                  = core::decide_worktree_offer({ .PullRequest = true, .GitAvailable = true });
+		shown.Outcome                = std::move(outcome);
+		return shown;
+	}
+
+	/// \brief Gestures that go somewhere, so the worktree buttons are drawn.
+	[[nodiscard]] auto worktree_gestures() -> qt::author_worktree_dispatch
+	{
+		return {
+			.ChooseExisting = [](const std::string&) { },
+			.Plan           = [](const std::string&, const std::string&) { },
+			.SetUp          = [] { },
+			.Stop           = [] { },
+			.Dismiss        = [] { },
+			.Open           = [](const core::local_draft_id&) { },
+		};
+	}
+
 	/// \brief Each of Author's drawer tabs, then (on a local draft) the
 	/// draft's Review and Overview tabs, at the narrowest and a wide width.
 	void test_the_author_drawer_fits()
@@ -1002,6 +1043,10 @@ namespace {
 						window.present_local_draft(workflow_draft());
 					} else {
 						window.set_pull_request_author_case(core::author_case::open_pull_request);
+						// [[BPR-2460]]. No worktree here: both buttons and a
+						// refusal in Git's own words.
+						window.set_author_worktree_dispatch(worktree_gestures());
+						window.present_author_worktree(refused_worktree());
 					}
 					settle();
 					present_tour(window);
@@ -1009,6 +1054,28 @@ namespace {
 					settle();
 					auto* const drawer = window.conversations_drawer();
 					expect(window.current_modality() == qt::review_modality::author && drawer->isVisible(), "Author shows its drawer" + at);
+					if (!local) {
+						auto* const workflow = window.local_draft()->workflow();
+						auto* const setUp    = workflow->findChild<QPushButton*>(QStringLiteral("authorSetUpWorktree"));
+						auto* const choose   = workflow->findChild<QPushButton*>(QStringLiteral("authorChooseWorktree"));
+						auto* const reason   = workflow->findChild<QLabel*>(QStringLiteral("authorWorktreeReason"));
+						expect(setUp != nullptr && setUp->isVisibleTo(drawer) && choose != nullptr && choose->isVisibleTo(drawer) && reason != nullptr && reason->isVisibleTo(drawer),
+							   "the worktree row shows both buttons and the reason" + at);
+						expect(setUp->width() >= setUp->sizeHint().width() && choose->width() >= choose->sizeHint().width(), "neither worktree button is cut" + at);
+						expect(!window.local_draft()->publication()->isVisibleTo(drawer), "a pull request read from GitHub shows no publish steps" + at);
+						// The left drawer's ask holds the same row at its own width.
+						auto* const ask = window.findChild<QWidget*>(QStringLiteral("workbenchAuthorAsk"));
+						expect(ask != nullptr, "This update has its ask" + at);
+						// Judged where this window shows the left drawer: the
+						// host, not this course, opens it for Author.
+						if (ask->isVisible()) {
+							for (auto* const part : ask->findChildren<QWidget*>()) {
+								if (part->isVisibleTo(ask)) {
+									expect(part->geometry().left() >= 0 && part->geometry().right() < ask->width(), "the ask's " + part->objectName().toStdString() + " stays inside its drawer" + at);
+								}
+							}
+						}
+					}
 					auto* const tabs = window.author_tabs();
 					expect(tabs != nullptr && tabs->isVisible() && tabs->count() == 3, "Author's tabs show" + at);
 					if (local) {
@@ -1020,6 +1087,20 @@ namespace {
 						const auto where = "Author's " + tabs->tabText(index).toStdString() + at;
 						require_drawer(*drawer, where);
 						save(window, QStringLiteral("author-%1-%2-%3-%4").arg(tabs->tabText(index).toLower(), QString::fromLatin1(name), local ? QStringLiteral("draft") : QStringLiteral("pull")).arg(width));
+					}
+					if (!local) {
+						// A worktree already set up: the one button, Open Worktree.
+						auto set       = refused_worktree();
+						set.Outcome    = std::nullopt;
+						set.Associated = core::local_draft_id{ std::string(32U, '1') };
+						set.Offer      = core::decide_worktree_offer({ .PullRequest = true, .Associated = true, .GitAvailable = true });
+						window.present_author_worktree(set);
+						tabs->setCurrentIndex(0);
+						settle();
+						auto* const open = window.local_draft()->workflow()->findChild<QPushButton*>(QStringLiteral("authorOpenWorktree"));
+						expect(open != nullptr && open->isVisibleTo(drawer), "a worktree set up for the pull request is offered to open" + at);
+						require_drawer(*drawer, "Author's Workflow with a worktree set up" + at);
+						save(window, QStringLiteral("author-workflow-worktree-set-up-%1-%2").arg(QString::fromLatin1(name)).arg(width));
 					}
 					if (local) {
 						// The local draft in Review: Comments (its notes), Tour and Agent.
