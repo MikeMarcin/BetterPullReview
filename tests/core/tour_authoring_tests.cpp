@@ -149,11 +149,12 @@ namespace {
 		const auto rows = plan_tour_chats(tour, session, std::nullopt, seen);
 		expect(rows.size() == 3U, "a row for each part that has a chat, and none for the stop without one");
 		expect(rows[0].Thread == tour_thread{ } && rows[0].Number == 0U && rows[0].Title.empty() && rows[0].Path.empty(), "the whole tour first");
-		expect(rows[0].Activity == item_chat_activity::unread && rows[0].Rounds == 1U && rows[0].Excerpt == "Yes" && !rows[0].ExcerptAsked, "an answer not seen is new, and its first line is what was last said");
+		expect(rows[0].Activity == item_chat_activity::unread && rows[0].Rounds == 1U && rows[0].Answered == 1U && rows[0].Excerpt == "Yes" && !rows[0].ExcerptAsked,
+			   "an answer not seen is new, and its first line is what was last said");
 		expect(rows[1].Thread == about(7) && rows[1].Number == 1U && rows[1].Title == "Where the change starts" && rows[1].Path == "src/engine/renderer.cpp" && rows[1].First == 3U && rows[1].Last == 8U,
 			   "then the stops in the tour's order, each with its place");
 		expect(rows[1].Activity == item_chat_activity::read && rows[1].Excerpt == "It clears the last frame.", "a chat seen whole is read");
-		expect(rows[2].Thread == about(4) && rows[2].Number == 2U && rows[2].Activity == item_chat_activity::answering && rows[2].ExcerptAsked
+		expect(rows[2].Thread == about(4) && rows[2].Number == 2U && rows[2].Activity == item_chat_activity::answering && rows[2].Answered == 0U && rows[2].ExcerptAsked
 				   && rows[2].Excerpt == "Should this stop say the height is not checked?",
 			   "a running turn says what was asked of it");
 		// A proposal a stop's turn made waits on its row.
@@ -173,7 +174,9 @@ namespace {
 		// A turn that failed says what was asked.
 		session.Runs.push_back(turn(5, tour_thread{ }, "And the tests?", "", tour_agent_run_state::failed));
 		const auto failed = plan_tour_chats(tour, session, std::nullopt, { });
-		expect(failed[0].Rounds == 2U && failed[0].ExcerptAsked && failed[0].Excerpt == "And the tests?", "a turn that did not answer says what was asked of it");
+		expect(failed[0].Rounds == 2U && failed[0].Answered == 1U && failed[0].ExcerptAsked && failed[0].Excerpt == "And the tests?", "a turn that did not answer says what was asked of it");
+		const auto read = std::vector<tour_chat_seen>{ { .Thread = tour_thread{ }, .Seen = 1U } };
+		expect(plan_tour_chats(tour, session, std::nullopt, read)[0].Activity == item_chat_activity::read, "and is no new answer");
 	}
 
 	void a_chats_key()
@@ -204,6 +207,23 @@ namespace {
 		draft.Remote = published(true);
 		expect(decide_tour_workflow_row(&draft, author_case::open_pull_request).State == tour_workflow_state::published, "a tour on GitHub is published");
 		expect(!decide_tour_workflow_row(&draft, std::nullopt).Shown, "and has no row for anyone else");
+		// In the checklist: under Prepare, after the workflow's own rows.
+		auto checklist = author_checklist{ };
+		checklist.Rows = { { .Id = "context", .Task = "Gather context", .Section = checklist_section::prepare },
+						   { .Id = "branch", .Task = "Branch is on GitHub", .Section = checklist_section::publish } };
+		checklist.Ready         = true;
+		checklist.RequiredUnmet = 0U;
+		const auto listed       = with_tour_row(checklist, writing);
+		expect(listed.Rows.size() == 3U && listed.Rows[1].Id == tour_checklist_row_id && listed.Rows[1].Task == "Review tour" && listed.Rows[1].Section == checklist_section::prepare
+				   && listed.Rows[1].Runner == checklist_runner::author && listed.Rows[1].Mark == checklist_mark::in_hand && !listed.Rows[1].Required,
+			   "the Review tour row stands under Prepare, after the workflow's rows, the author's own");
+		expect(listed.Ready && listed.RequiredUnmet == 0U, "and holds nothing back");
+		expect(with_tour_row(checklist, none).Rows[1].Mark == checklist_mark::not_yet, "not started is not yet run");
+		expect(with_tour_row(checklist, decide_tour_workflow_row(&draft, author_case::open_pull_request)).Rows[1].Mark == checklist_mark::observed, "published is seen done");
+		expect(with_tour_row(checklist, tour_workflow_row{ }) == checklist, "no row where it is not shown");
+		auto bare = author_checklist{ };
+		bare.Rows = { { .Id = "pull-request", .Task = "The pull request is on GitHub", .Section = checklist_section::publish } };
+		expect(with_tour_row(bare, none).Rows.front().Id == tour_checklist_row_id, "with no preparation row it is the first");
 	}
 } // namespace
 

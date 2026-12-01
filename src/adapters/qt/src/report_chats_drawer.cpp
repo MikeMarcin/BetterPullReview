@@ -146,22 +146,23 @@ namespace bpr::qt {
 				restyle();
 			}
 
-			void present(const core::report_chat_row& aRow)
+			void present(const core::report_chat_row& aRow, const report_chats_words& aWords)
 			{
 				Mark->set_activity(aRow.Activity);
 				auto place       = core::report_chat_row{ };
 				place.Path       = aRow.Path;
 				place.First      = aRow.First;
 				place.Last       = aRow.Last;
-				const auto title = aRow.Title.empty() ? QObject::tr("Finding at %1").arg(report_chats_drawer::place_words(place)) : QString::fromStdString(aRow.Title);
+				const auto title = aRow.Title.empty() ? QObject::tr("Finding at %1").arg(report_chats_drawer::place_words(place, aWords)) : QString::fromStdString(aRow.Title);
 				Title->setText(title);
 				// Unread and waiting rows stand out by weight too, not only
 				// by colour.
 				auto strong = font();
 				strong.setBold(aRow.Activity == core::item_chat_activity::unread || aRow.Activity == core::item_chat_activity::proposal_waiting);
 				Title->setFont(strong);
-				Place->setText(report_chats_drawer::place_words(aRow));
-				const auto state = report_chats_drawer::activity_words(aRow.Activity);
+				Place->setText(report_chats_drawer::place_words(aRow, aWords));
+				Place->setVisible(!Place->text().isEmpty());
+				const auto state = report_chats_drawer::activity_words(aRow.Activity, aWords);
 				State->setText(state);
 				State->setVisible(!state.isEmpty());
 				const auto excerpt = QString::fromStdString(aRow.Excerpt);
@@ -170,7 +171,10 @@ namespace bpr::qt {
 				Excerpt->setVisible(!excerpt.isEmpty());
 				setToolTip(Excerpt->text());
 				setAccessibleName(QObject::tr("Chat about %1").arg(title));
-				auto description = QStringList{ Place->text() };
+				auto description = QStringList{ };
+				if (!Place->text().isEmpty()) {
+					description.push_back(Place->text());
+				}
 				if (!state.isEmpty()) {
 					description.push_back(state);
 				}
@@ -245,11 +249,46 @@ namespace bpr::qt {
 		};
 	} // namespace
 
+	auto report_chats_drawer::report_words() -> report_chats_words
+	{
+		return {
+			.Heading         = tr("Chats about this report"),
+			.Empty           = tr("No chats yet. Ask follow-up on a finding in the report to start one; it opens here."),
+			.NoPlace         = tr("The pull request"),
+			.ProposalWaiting = tr("A proposed text waits for Use"),
+		};
+	}
+
+	auto report_chats_drawer::tour_words() -> report_chats_words
+	{
+		return {
+			.Heading         = tr("Chats about this tour"),
+			.Empty           = tr("No chats yet. Press the chat button on the tour or on a stop to start one; it opens here."),
+			.NoPlace         = { },
+			.ProposalWaiting = tr("A proposed change waits in the tour"),
+		};
+	}
+
+	void report_chats_drawer::set_words(report_chats_words aWords)
+	{
+		if (Words == aWords) {
+			return;
+		}
+		Words = std::move(aWords);
+		setAccessibleName(Words.Heading);
+		Heading->setText(Words.Heading);
+		Empty->setText(Words.Empty);
+		for (auto index = std::size_t{ 0U }; index < Rows.size() && index < RowButtons.size(); ++index) {
+			static_cast<report_chat_row_button*>(RowButtons[index])->present(Rows[index], Words);
+		}
+	}
+
 	report_chats_drawer::report_chats_drawer(QWidget* const aParent)
 		: QWidget{ aParent }
+		, Words{ report_words() }
 	{
 		setObjectName(QStringLiteral("reportChatsDrawer"));
-		setAccessibleName(tr("Chats about this report"));
+		setAccessibleName(Words.Heading);
 		auto* const layout = new QVBoxLayout{ this };
 		layout->setContentsMargins(0, 0, 0, 0);
 		layout->setSpacing(0);
@@ -264,7 +303,7 @@ namespace bpr::qt {
 		auto* const list = new QVBoxLayout{ ListPage };
 		list->setContentsMargins(4, 10, 4, 10);
 		list->setSpacing(4);
-		Heading = new QLabel{ tr("Chats about this report"), ListPage };
+		Heading = new QLabel{ Words.Heading, ListPage };
 		Heading->setObjectName(QStringLiteral("reportChatsHeading"));
 		Heading->setTextFormat(Qt::PlainText);
 		Heading->setWordWrap(true);
@@ -274,7 +313,7 @@ namespace bpr::qt {
 		strong.setBold(true);
 		Heading->setFont(strong);
 		list->addWidget(Heading);
-		Empty = new QLabel{ tr("No chats yet. Ask follow-up on a finding in the report to start one; it opens here."), ListPage };
+		Empty = new QLabel{ Words.Empty, ListPage };
 		Empty->setObjectName(QStringLiteral("reportChatsEmpty"));
 		Empty->setTextFormat(Qt::PlainText);
 		Empty->setWordWrap(true);
@@ -322,7 +361,7 @@ namespace bpr::qt {
 			}
 		}
 		for (auto index = std::size_t{ 0U }; index < Rows.size(); ++index) {
-			static_cast<report_chat_row_button*>(RowButtons[index])->present(Rows[index]);
+			static_cast<report_chat_row_button*>(RowButtons[index])->present(Rows[index], Words);
 		}
 		Empty->setVisible(Rows.empty());
 	}
@@ -344,25 +383,33 @@ namespace bpr::qt {
 
 	auto report_chats_drawer::row_button(const std::size_t aIndex) const -> QAbstractButton* { return aIndex < RowButtons.size() ? RowButtons[aIndex] : nullptr; }
 
-	auto report_chats_drawer::activity_words(const core::item_chat_activity aActivity) -> QString
+	auto report_chats_drawer::activity_words(const core::item_chat_activity aActivity) -> QString { return activity_words(aActivity, report_words()); }
+
+	auto report_chats_drawer::activity_words(const core::item_chat_activity aActivity, const report_chats_words& aWords) -> QString
 	{
 		switch (aActivity) {
 		case core::item_chat_activity::read:             return { };
 		case core::item_chat_activity::unread:           return tr("New answer");
 		case core::item_chat_activity::answering:        return tr("Answering…");
-		case core::item_chat_activity::proposal_waiting: return tr("A proposed text waits for Use");
+		case core::item_chat_activity::proposal_waiting: return aWords.ProposalWaiting;
 		}
 		return { };
 	}
 
-	auto report_chats_drawer::place_words(const core::report_chat_row& aRow) -> QString
+	auto report_chats_drawer::place_words(const core::report_chat_row& aRow) -> QString { return place_words(aRow, report_words()); }
+
+	auto report_chats_drawer::place_words(const core::report_chat_row& aRow, const report_chats_words& aWords) -> QString
 	{
-		auto place = aRow.Path.empty() ? tr("The pull request") : QString::fromStdString(aRow.Path).section(QLatin1Char{ '/' }, -1);
+		auto place = aRow.Path.empty() ? aWords.NoPlace : QString::fromStdString(aRow.Path).section(QLatin1Char{ '/' }, -1);
 		if (!aRow.Path.empty() && aRow.First != 0U) {
 			place += aRow.Last <= aRow.First ? QStringLiteral(":%1").arg(aRow.First) : QStringLiteral(":%1–%2").arg(aRow.First).arg(aRow.Last);
 		}
 		if (aRow.Rounds == 0U) {
 			return place;
+		}
+		// A part with no place of its own (the whole tour) says its questions alone.
+		if (place.isEmpty()) {
+			return aRow.Rounds == 1U ? tr("1 question") : tr("%1 questions").arg(aRow.Rounds);
 		}
 		return aRow.Rounds == 1U ? tr("%1, 1 question").arg(place) : tr("%1, %2 questions").arg(place).arg(aRow.Rounds);
 	}

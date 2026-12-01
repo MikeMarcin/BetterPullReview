@@ -560,6 +560,15 @@ namespace bpr::qt {
 		}
 	}
 
+	void tour_side_chat::set_in_drawer(const bool aInDrawer)
+	{
+		InDrawer = aInDrawer;
+		// In the drawer the drawer's width is the chat's.
+		setMinimumWidth(aInDrawer ? 0 : 300);
+		updateGeometry();
+		update();
+	}
+
 	void tour_side_chat::changed()
 	{
 		if (ChangeObserver) {
@@ -1078,7 +1087,9 @@ namespace bpr::qt {
 
 	void tour_side_chat::paintEvent(QPaintEvent* /*aEvent*/)
 	{
-		if (!isWindow()) {
+		// A column beside something has a seam; the drawer's page has the
+		// drawer's own edge.
+		if (!isWindow() && !InDrawer) {
 			side_chat::paint_seam(*this);
 		}
 	}

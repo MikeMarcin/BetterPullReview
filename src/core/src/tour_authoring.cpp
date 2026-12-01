@@ -19,9 +19,10 @@ namespace bpr::core {
 			if (runs.empty()) {
 				return std::nullopt;
 			}
-			auto row   = tour_chat_row{ };
-			row.Thread = aThread;
-			row.Rounds = runs.size();
+			auto row     = tour_chat_row{ };
+			row.Thread   = aThread;
+			row.Rounds   = runs.size();
+			row.Answered = static_cast<std::size_t>(std::ranges::count(runs, tour_agent_run_state::answered, &tour_agent_run::State));
 			if (aThread.Kind == tour_thread_kind::stop) {
 				const auto stop = std::ranges::find(aTour.Stops, aThread.Stop, &tour_stop::Id);
 				if (stop != aTour.Stops.end()) {
@@ -48,7 +49,7 @@ namespace bpr::core {
 			}
 			if (waiting) {
 				row.Activity = item_chat_activity::proposal_waiting;
-			} else if (row.Rounds > (seen == aSeen.end() ? std::size_t{ 0U } : seen->Seen)) {
+			} else if (row.Answered > (seen == aSeen.end() ? std::size_t{ 0U } : seen->Seen)) {
 				row.Activity = item_chat_activity::unread;
 			}
 			// The last turn that answered says what was last said; a turn
@@ -191,5 +192,28 @@ namespace bpr::core {
 		row.Stops    = aDraft->Stops.size();
 		row.ToAccept = static_cast<std::size_t>(std::ranges::count_if(aDraft->Stops, [aDraft](const tour_stop& aStop) { return !tour_stop_accepted(*aDraft, aStop); }));
 		return row;
+	}
+
+	auto with_tour_row(author_checklist aChecklist, const tour_workflow_row& aTour) -> author_checklist
+	{
+		if (!aTour.Shown) {
+			return aChecklist;
+		}
+		auto row    = checklist_row{ };
+		row.Id      = std::string{ tour_checklist_row_id };
+		row.Task    = "Review tour";
+		row.Section = checklist_section::prepare;
+		row.Runner  = checklist_runner::author;
+		row.Mark    = aTour.State == tour_workflow_state::published ? checklist_mark::observed : aTour.State == tour_workflow_state::draft ? checklist_mark::in_hand
+																																			 : checklist_mark::not_yet;
+		// After the last preparation row; first, where there is none.
+		auto at = aChecklist.Rows.begin();
+		for (auto entry = aChecklist.Rows.begin(); entry != aChecklist.Rows.end(); ++entry) {
+			if (entry->Section == checklist_section::prepare) {
+				at = entry + 1;
+			}
+		}
+		aChecklist.Rows.insert(at, std::move(row));
+		return aChecklist;
 	}
 } // namespace bpr::core

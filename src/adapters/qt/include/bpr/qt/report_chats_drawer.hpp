@@ -36,10 +36,35 @@ namespace bpr::qt {
 		std::function<void(const std::string& aKey)> Open;
 	};
 
+	/// \brief RFC-BPR-0133 ([[BPR-2447]]). What the drawer says where a
+	/// report's chats and a tour's differ: the tour's chats stand in the same
+	/// three pages, beside the tour's tab.
+	struct report_chats_words
+	{
+		/// The drawer's accessible name and the list's heading.
+		QString Heading;
+		/// The empty page: how to start a chat.
+		QString Empty;
+		/// What a row without a path says where its place stands; empty
+		/// says nothing there.
+		QString NoPlace;
+		/// What a row whose proposal waits says.
+		QString ProposalWaiting;
+
+		auto operator==(const report_chats_words&) const -> bool = default;
+	};
+
 	class report_chats_drawer final : public QWidget
 	{
 	public:
 		explicit report_chats_drawer(QWidget* aParent = nullptr);
+
+		/// \brief A report's words: the default.
+		[[nodiscard]] static auto report_words() -> report_chats_words;
+		/// \brief RFC-BPR-0133. A tour's words.
+		[[nodiscard]] static auto tour_words() -> report_chats_words;
+		void                      set_words(report_chats_words aWords);
+		[[nodiscard]] auto        words() const noexcept -> const report_chats_words& { return Words; }
 
 		void set_intents(report_chats_intents aIntents);
 		/// \brief The report's chats, as the core planned them. A row whose
@@ -63,12 +88,15 @@ namespace bpr::qt {
 		/// \brief What a row says of its chat ("Answering…", "New answer");
 		/// empty for one read.
 		[[nodiscard]] static auto activity_words(core::item_chat_activity aActivity) -> QString;
+		[[nodiscard]] static auto activity_words(core::item_chat_activity aActivity, const report_chats_words& aWords) -> QString;
 		/// \brief The finding's place: "renderer.cpp:12–13", and how many
 		/// questions its chat holds.
 		[[nodiscard]] static auto place_words(const core::report_chat_row& aRow) -> QString;
+		[[nodiscard]] static auto place_words(const core::report_chat_row& aRow, const report_chats_words& aWords) -> QString;
 
 	private:
 		report_chats_intents               Intents;
+		report_chats_words                 Words;
 		std::vector<core::report_chat_row> Rows;
 		std::vector<QAbstractButton*>      RowButtons;
 		core::report_chats_page            Page       = core::report_chats_page::empty;

@@ -42,6 +42,9 @@ namespace bpr::qt {
 		/// RFC-BPR-0128 ([[BPR-2166]]). An agent's report: the agent glyph,
 		/// and Close alone in its menu.
 		bool Report = false;
+		/// RFC-BPR-0133 ([[BPR-2446]]). The pull request's tour: the
+		/// drawer's route glyph, and Close alone in its menu.
+		bool Tour = false;
 
 		auto operator==(const document_tab_presentation&) const -> bool = default;
 	};

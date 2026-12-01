@@ -105,7 +105,7 @@ namespace bpr::core {
 	/// is invited, and anyone else with none has no Tour tab.
 	[[nodiscard]] auto decide_tour_drawer_content(overview_tour_kind aTour, bool aTourTabInFront, bool aWriting) noexcept -> tour_drawer_content;
 
-	/// \brief How many of a part's turns the author has seen.
+	/// \brief How many of a part's answers the author has seen.
 	struct tour_chat_seen
 	{
 		tour_thread Thread;
@@ -125,9 +125,11 @@ namespace bpr::core {
 		std::string Title;
 		/// The stop's place, one-based lines; empty and zero without one.
 		std::string        Path;
-		std::uint32_t      First    = 0U;
-		std::uint32_t      Last     = 0U;
-		std::size_t        Rounds   = 0U;
+		std::uint32_t First  = 0U;
+		std::uint32_t Last   = 0U;
+		std::size_t   Rounds = 0U;
+		/// The turns that were answered: what a chat shown has let be seen.
+		std::size_t        Answered = 0U;
 		item_chat_activity Activity = item_chat_activity::read;
 		/// The last thing said on one line: the last answer's first line,
 		/// or, while a turn runs, what was asked.
@@ -144,8 +146,8 @@ namespace bpr::core {
 	/// first turn.
 	/// \details A row is answering while its last turn runs, then has a
 	/// proposal waiting while a part that turn proposed is undecided in
-	/// `aProposal`, then is unread while it holds more turns than `aSeen`
-	/// says were seen; otherwise it is read.
+	/// `aProposal`, then is unread while more of its turns were answered than
+	/// `aSeen` says were seen; otherwise it is read.
 	[[nodiscard]] auto plan_tour_chats(const review_tour& aTour, const tour_agent_session& aSession, const std::optional<tour_proposal>& aProposal, std::span<const tour_chat_seen> aSeen) -> std::vector<tour_chat_row>;
 
 	/// \brief The key a list of chats knows a part by: "tour", or "stop:"
@@ -188,6 +190,18 @@ namespace bpr::core {
 	/// started. A stop is to accept until its acceptance holds its title,
 	/// text and destination as they are now.
 	[[nodiscard]] auto decide_tour_workflow_row(const review_tour* aDraft, std::optional<author_case> aCase) -> tour_workflow_row;
+
+	/// \brief The checklist row's ID.
+	inline constexpr std::string_view tour_checklist_row_id = "tour";
+
+	/// \brief `aChecklist` with the Review tour row under Prepare, after the
+	/// workflow's own preparation rows (first, where there are none); the
+	/// checklist as it was when the row is not shown.
+	/// \details The row is the author's own and never required: it changes
+	/// neither the checks not met nor whether the handoff is ready. Its mark
+	/// is not yet run before a tour is begun, under way for a private draft
+	/// and seen done once the tour is on GitHub.
+	[[nodiscard]] auto with_tour_row(author_checklist aChecklist, const tour_workflow_row& aTour) -> author_checklist;
 } // namespace bpr::core
 
 #endif // BPR_SRC_CORE_INCLUDE_BPR_CORE_TOUR_AUTHORING_HPP

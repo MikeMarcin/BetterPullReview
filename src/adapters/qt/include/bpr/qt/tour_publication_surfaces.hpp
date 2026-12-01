@@ -44,6 +44,9 @@ namespace bpr::qt {
 		[[nodiscard]] auto state_label() const noexcept -> QLabel* { return State; }
 		[[nodiscard]] auto progress() const noexcept -> QProgressBar* { return Progress; }
 		[[nodiscard]] auto button(core::tour_head_action aAction) const -> QPushButton*;
+		/// \brief RFC-BPR-0133. A control at the row's right end that is not
+		/// one of the head's own actions: the follower's Edit tour.
+		void set_trailing(QWidget* aControl);
 		/// \brief The actions shown, in order.
 		[[nodiscard]] auto shown_actions() const -> std::vector<core::tour_head_action>;
 

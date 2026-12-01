@@ -170,6 +170,13 @@ namespace bpr::qt {
 		Dispatch = std::move(aDispatch);
 	}
 
+	void tour_head_bar::set_trailing(QWidget* const aControl)
+	{
+		auto* const row = static_cast<QHBoxLayout*>(static_cast<QVBoxLayout*>(layout())->itemAt(0)->layout());
+		aControl->setParent(this);
+		row->addWidget(aControl, 0, Qt::AlignVCenter);
+	}
+
 	auto tour_head_bar::button(const core::tour_head_action aAction) const -> QPushButton*
 	{
 		const auto at = static_cast<std::size_t>(std::ranges::find(head_actions, aAction) - head_actions.begin());

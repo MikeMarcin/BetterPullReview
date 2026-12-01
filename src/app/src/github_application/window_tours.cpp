@@ -21,6 +21,7 @@
 #include <QByteArrayView>
 #include <QComboBox>
 #include <QDesktopServices>
+#include <QStatusBar>
 #include <QTextStream>
 #include <QTimer>
 #include <QVariant>
@@ -171,7 +172,9 @@ namespace bpr::app {
 	void github_application::implementation::navigate_tour_source(const std::optional<core::tour_code_destination>& aSource)
 	{
 		// [[BPR-1914]] v004. From the Tour tab itself: the step stays open.
-		Window->open_review_tour(true);
+		// RFC-BPR-0133: arriving at a stop shows its code beside the
+		// drawer's follower.
+		Window->follow_tour(true);
 		Window->tour_editor()->show_stops();
 		if (!aSource || !WorkbenchHost || !WorkbenchHost->contains_file(core::file_identity_of(aSource->Path))) {
 			Window->tour_editor()->show_notice(QStringLiteral("Source is unavailable in this comparison. The stop stays editable and the normal file path remains available."));
@@ -319,12 +322,12 @@ namespace bpr::app {
 			return;
 		}
 		if (!shown.Offered) {
-			Window->open_review_tour();
+			Window->follow_tour();
 			return;
 		}
 		PendingTourStart = true;
 		PendingTourStop  = std::move(aStop);
-		Window->open_review_tour();
+		Window->follow_tour();
 		TourHost->import_selected(0U);
 	}
 
@@ -401,7 +404,7 @@ namespace bpr::app {
 		const auto  replace = draft && (draft->Remote ? draft->Remote->Entity == aRoot.Entity : draft->Stops.empty());
 		PendingTourStart    = replace;
 		PendingTourStop.reset();
-		Window->open_review_tour();
+		Window->follow_tour();
 		TourHost->import_selected(aImport);
 	}
 
@@ -3368,7 +3371,9 @@ namespace bpr::app {
 	{
 		if (!Closing && TourHost && current(DraftWindow) && aAction == qt::tour_repair_action::preview_relocation) {
 			Window->tour_editor()->go_to_stop(aStop);
-			Window->open_tour_page(true);
+			// RFC-BPR-0133. The tour's tab, with what GitHub will show open.
+			Window->open_tour_tab();
+			Window->tour_editor()->show_publication(true);
 		}
 		const auto draft = TourHost ? TourHost->presentation().Draft : nullptr;
 		if (Closing || !draft || !TourPublication || !current(DraftWindow) || !TourRepairDraft || TourRepairDraft->Owner != draft->Owner || TourRepairDraft->ObservedHead.value_or(TourRepairDraft->Head) != draft->ObservedHead.value_or(draft->Head)) {
@@ -3585,9 +3590,10 @@ namespace bpr::app {
 				return;
 			}
 			if (!source) {
-				Window->open_review_tour();
-				Window->tour_editor()->show_stops();
-				Window->tour_editor()->show_notice(QStringLiteral("Select a line or contiguous range in an available source pane, then add it to the tour. Your draft remains saved."));
+				// RFC-BPR-0133. The window stays where it is; its status line says why.
+				const auto why = QStringLiteral("Select a line or contiguous range in an available source pane, then add it to the tour. Your draft remains saved.");
+				Window->tour_editor()->show_notice(why);
+				Window->statusBar()->showMessage(why, 8000);
 				return;
 			}
 			if (aAction == qt::tour_editor_action::add_related || aAction == qt::tour_editor_action::retarget_stop) {
@@ -3606,15 +3612,21 @@ namespace bpr::app {
 				TourHost->dispatch({ .Draft = draft->Id, .Owner = draft->Owner, .ExpectedRevision = draft->Revision, .Kind = core::tour_command_kind::edit_stop, .Stop = value.Id, .Value = std::move(value) });
 				return;
 			}
+			// RFC-BPR-0133 ([[BPR-2451]]). Add tour stop, from the code, adds
+			// at the tour's end; Insert a stop after, from a stop's menu, goes
+			// after that stop.
 			auto        position = draft->Stops.size();
-			const auto* selected = Window->tour_editor()->selected_stop();
+			const auto* selected = aAction == qt::tour_editor_action::insert_after ? Window->tour_editor()->selected_stop() : nullptr;
 			if (selected) {
 				const auto found = std::ranges::find(draft->Stops, selected->Id, &core::tour_stop::Id);
 				position         = static_cast<std::size_t>(found - draft->Stops.begin()) + 1U;
 			}
+			// Question 6: B. The tour's tab comes in front, in Author, and the
+			// new stop arrives there with its fields open to write in.
+			Window->open_tour_tab(core::tour_entry_point::add_stop);
 			TourHost->dispatch({ .Draft = draft->Id, .Owner = draft->Owner, .ExpectedRevision = draft->Revision, .Kind = core::tour_command_kind::insert, .Stop = selected ? selected->Id : core::tour_stop_id{ }, .Value = { .Original = source, .Mapping = core::tour_mapping::exact_original, .ReaffirmedHead = draft->ObservedHead.value_or(draft->Head) }, .Position = position });
-			Window->open_review_tour();
 			Window->tour_editor()->show_stops();
+			Window->tour_editor()->reveal_open_stop();
 			return;
 		}
 		}

@@ -723,12 +723,6 @@ namespace bpr::qt {
 		if (ApplyingLayout || !LayoutWidths) {
 			return;
 		}
-		// [[BPR-1925]]. A drag while the Tour tab holds its chat is the chat's
-		// width; the drawer's own narrow width stays as the host keeps it.
-		if (aDrawer == core::workbench_drawer::conversations && tour_chat_wide()) {
-			TourChatWidth = static_cast<int>(aWidth);
-			return;
-		}
 		auto& retained = [this, aDrawer]() -> std::uint32_t& {
 			switch (aDrawer) {
 			case core::workbench_drawer::files:
@@ -782,7 +776,7 @@ namespace bpr::qt {
 		// other mode's drawers aren't being closed when going to overview." A
 		// pull request's Overview has the core close them; a local draft's
 		// Overview, which the core does not see, leaves them as Discuss does.
-		const auto fullPage = CompositionPage != nullptr || TourPageOpen || local_overview()
+		const auto fullPage = CompositionPage != nullptr || local_overview()
 			|| (Modality != nullptr
 				&& (Modality->current() == review_modality::discuss || Modality->current() == review_modality::threads));
 		for (auto& entry : Drawers) {
@@ -813,12 +807,9 @@ namespace bpr::qt {
 		if (LayoutWidths->RepositoriesWidth == 0U) {
 			LayoutWidths->RepositoriesWidth = 300U;
 		}
-		// [[BPR-1925]]. The tour and its chat need the wider range.
-		if (tour_chat_wide()) {
-			Drawers[1].Panel->set_expanded_width_bounds(tour_chat_drawer_minimum_width, tour_chat_drawer_maximum_width);
-		} else {
-			Drawers[1].Panel->set_expanded_width_bounds(conversation_drawer_minimum_width, conversation_drawer_maximum_width);
-		}
+		// RFC-BPR-0133. One range for the drawer, whatever it holds: no chat
+		// widens it.
+		Drawers[1].Panel->set_expanded_width_bounds(conversation_drawer_minimum_width, conversation_drawer_maximum_width);
 		CentralSplitter->setSizes(central_sizes());
 		ApplyingLayout = false;
 	}
@@ -940,11 +931,9 @@ namespace bpr::qt {
 		const auto files          = presented_files_state() == core::workbench_drawer_state::expanded
 			? granted(widths.FilesWidth, defaults.FilesWidth)
 			: collapsedWidth;
-		// [[BPR-1925]]. While the Tour tab shows the tour and its chat the
-		// drawer holds both, at the width the reviewer last gave it so.
+		// A saved width outside the drawer's range is held to it.
 		const auto conversations
 			= DrawerStates.Conversations != core::workbench_drawer_state::expanded ? collapsedWidth
-			: tour_chat_wide()                                                     ? std::clamp(TourChatWidth, tour_chat_drawer_minimum_width, tour_chat_drawer_maximum_width)
 																				   : std::clamp(granted(widths.ConversationsWidth, conversation_drawer_default_width), conversation_drawer_minimum_width, conversation_drawer_maximum_width);
 		const auto repositories
 			= presented_repositories_state() == core::workbench_drawer_state::expanded
