@@ -1282,7 +1282,7 @@ auto main(int argc, char** argv) -> int
 			// [[BPR-2457]]. A review is in progress: Post on file keeps it in
 			// the review as a comment on the file.
 			expect(publish->text() == QStringLiteral("Post on file") && publish->toolTip().contains(QStringLiteral("Adds it to your review as a comment on the file that links to line 86")),
-				   "the action adds it to the review on the file, naming the line it links to: " + publish->toolTip().toStdString());
+				   "the action adds it to the review on the file, naming the line it links to");
 			expect(!composer.disposition_button(core::review_disposition::comment)->isEnabled(), "Submit is blocked while it is held");
 			std::size_t blocked = 0U;
 			{
