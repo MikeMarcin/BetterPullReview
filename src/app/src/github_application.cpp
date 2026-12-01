@@ -1180,9 +1180,6 @@ namespace bpr::app {
 			ownCase = core::author_case_of({ .PullRequest = true, .Author = reading->Author, .Viewer = reading->Viewer, .Open = reading->Open, .Draft = reading->Draft });
 		}
 		Window->set_pull_request_author_case(ownCase);
-		// RFC-BPR-0133. Whose pull request this is decides whether its tour
-		// draft is shown, and so whether the head it stands at is noted.
-		observe_tour_head();
 	}
 
 	/// \brief [[BPR-1852]]. A new accepted read reconciles the viewer's

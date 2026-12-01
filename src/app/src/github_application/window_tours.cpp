@@ -276,9 +276,17 @@ namespace bpr::app {
 		const auto draft = TourHost->presentation().Draft;
 		// RFC-BPR-0133 (question 7). A private draft on a pull request the
 		// account did not open is kept and shown nowhere: nothing is written
-		// to it, not even the head it was last seen at.
-		if (draft && Window != nullptr && !core::tour_draft_shown(*draft, Window->author_case())) {
-			return;
+		// to it, not even the head it was last seen at. Whose pull request it
+		// is, is read from the accepted pull request itself, as the window's
+		// Author mode reads it.
+		if (draft) {
+			auto ownCase = std::optional<core::author_case>{ };
+			if (const auto reading = draft_state_reading_now()) {
+				ownCase = core::author_case_of({ .PullRequest = true, .Author = reading->Author, .Viewer = reading->Viewer, .Open = reading->Open, .Draft = reading->Draft });
+			}
+			if (!core::tour_draft_shown(*draft, ownCase)) {
+				return;
+			}
 		}
 		if (draft && draft->ObservedHead.value_or(draft->Head) != TourHead && TourAttentionHead != TourHead) {
 			TourAttentionHead = TourHead;
