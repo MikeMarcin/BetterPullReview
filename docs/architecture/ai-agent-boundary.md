@@ -2199,7 +2199,8 @@ Generate comment), an Agent tab question, a question in the Tour
 conversation's ask box ([[BPR-1914]]), or a question in the side chat about a
 review finding, draft or thread ([[BPR-2363]]). Typing `/` offers completion of
 the skills found, each with where it came from. In the item side chat, only
-the current question can name skills for its tool-free run.
+the current question can name skills for its round, which reads the pull
+request's workspace with read-only tools ([[BPR-2370]]).
 
 **Sources.** The person's own skills, `NAME/SKILL.md` under
 `~/.claude/skills` (Claude Code), `~/.agents/skills` (the shared Agent Skills
