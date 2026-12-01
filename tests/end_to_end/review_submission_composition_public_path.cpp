@@ -1437,12 +1437,15 @@ auto main(int argc, char** argv) -> int
 				std::scoped_lock lock{ server->Mutex };
 				server->OffHunkNative = app::detail::review_submission_fixture_state::off_hunk_answer::accept;
 			}
-			// [[BPR-2457]]. The held comment leaves the review, so no review is
-			// in progress and Post on file posts on its own.
+			// [[BPR-2457]]. The held comment is deleted, so no review is in
+			// progress and Post on file posts on its own.
 			{
-				const auto leave = composer.pending_list()->findChildren<QAbstractButton*>(QStringLiteral("wholeReviewPendingLeaveOut"));
-				expect(leave.size() == 1, "the held comment can be left out of the review");
-				leave.front()->click();
+				const auto rows = composer.pending_list()->findChildren<QToolButton*>(QStringLiteral("wholeReviewPendingDelete"));
+				expect(rows.size() == 1 && rows.front()->isEnabled(), "the held comment's row offers Delete");
+				rows.front()->click();
+				QApplication::processEvents();
+				expect(composer.delete_confirmation() != nullptr, "Delete asks first");
+				composer.delete_confirmation()->findChild<QAbstractButton*>(QStringLiteral("deleteCommentConfirmationConfirm"))->click();
 				wait([&] { return composer.shown_draft() && composer.shown_draft()->Comments.empty(); }, "no review is in progress");
 			}
 			course.close_review_sheet();
