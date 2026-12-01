@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2450"
 title: "A private tour draft on a pull request the account did not open"
-status: "Backlog"
+status: "Done"
 rfcs: ["RFC-BPR-0133"]
 depends_on: ["BPR-2449"]
 priority: "P2"
@@ -32,3 +32,25 @@ Question 7, answered A: kept on disk, shown nowhere.
 - **AC1:** core test of `tour_draft_shown`; host or composed test that a
   non-author's stored draft stays byte-identical in the store after the
   window opens and closes on it, and that no surface shows its stops.
+
+## Evidence
+
+Landed 2026-12-01 on the implementing lane.
+
+- `core::decide_overview_tour` and `core::tour_draft_shown`: a private
+  draft on a pull request the viewer may not write a tour for is shown
+  nowhere; a tour imported to follow, or bound to a published tour, is
+  followed.
+- The host writes nothing to such a draft: `observe_tour_head` asks
+  `tour_draft_shown` before it notes the head the draft stands at.
+- **AC1:** `core_tour_authoring` and `core_overview_tour` pass. Composed,
+  `application_review_tour_others_draft_public_path`
+  (`test_review_tour_composition_public_path --others-draft`) writes a
+  draft as the author, opens the same profile on the pull request as
+  someone else's (no label, drawer tab, Overview tab, strip tab or entry
+  point shows the draft or offers to write one, and the draft the host
+  holds equals the one written, at its saved revision), then opens it as
+  the author's again and finds the draft equal to the one written, revision
+  included. The store's file is not compared byte for byte: SQLite may
+  rewrite a file it only read. The record, with its revision, is what is
+  held equal.
