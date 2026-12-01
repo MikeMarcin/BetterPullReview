@@ -4,6 +4,7 @@
 #include "bpr/application/publication_lease.hpp"
 #include "bpr/application/review_mutation_application_host.hpp"
 #include "bpr/application/review_submission_application_host.hpp"
+#include "bpr/application/review_tour_projection.hpp"
 #include "review_submission_execution_authority.hpp"
 #include <array>
 #include <cstdlib>
@@ -22,6 +23,40 @@ namespace {
 			std::cerr << "FAILED: " << aMessage << '\n';
 			std::exit(EXIT_FAILURE);
 		}
+	}
+
+	/// [[BPR-2462]]. Owner, 2026-12-01, of a freshly drafted tour: the banner
+	/// read "No of four stops can publish as they are." and offered another
+	/// connection for lines no connection could show. Every count reads as
+	/// English; a stop whose lines GitHub cannot show is moved, and another
+	/// connection is offered only for an operation this one cannot make.
+	void refused_tours_say_why()
+	{
+		using remedy  = application::tour_publication_remedy;
+		using problem = core::tour_destination_problem;
+		using gap     = core::tour_source_gap;
+		expect(application::tour_stops_that_publish(0U, 4U) == "None of the four stops can publish as they are.", "none of four");
+		expect(application::tour_stops_that_publish(1U, 4U) == "One of four stops can publish as it is.", "one of four");
+		expect(application::tour_stops_that_publish(7U, 9U) == "Seven of nine stops can publish as they are.", "seven of nine");
+		expect(application::tour_stops_that_publish(0U, 12U) == "None of the 12 stops can publish as they are.", "past ten, figures");
+		expect(application::tour_stops_that_publish(11U, 12U) == "11 of 12 stops can publish as they are.", "eleven of twelve");
+		expect(application::tour_stops_that_publish(0U, 1U) == "The stop cannot publish as it is.", "a tour of one stop");
+		expect(application::tour_stops_that_publish(2U, 2U) == "All two stops can publish as they are.", "every stop");
+		const auto stop    = [](const std::size_t aNumber, const problem aProblem, const gap aGap = gap::none) { return application::tour_refused_stop{ .Number = aNumber, .Id = core::tour_stop_id{ aNumber * 10U }, .Problem = aProblem, .Gap = aGap }; };
+		const auto outside = std::vector{ stop(1U, problem::source_unavailable, gap::outside_pull_request), stop(2U, problem::source_unavailable, gap::outside_pull_request), stop(3U, problem::source_unavailable, gap::outside_pull_request), stop(4U, problem::source_unavailable, gap::outside_pull_request) };
+		auto       banner  = application::tour_publication_refusal(outside, 4U);
+		expect(banner.Title == "GitHub cannot show these stops' lines" && banner.Why == "Stops 1 to 4 are on lines this pull request's files do not have at its head." && banner.OnGitHub == "Nothing was sent. None of the four stops can publish as they are.", "lines outside the pull request say so");
+		expect(banner.Actions == std::vector{ remedy::move_stops } && banner.MoveTo == core::tour_stop_id{ 10U }, "lines no connection shows offer only Move");
+		banner = application::tour_publication_refusal(std::vector{ stop(2U, problem::source_unavailable, gap::earlier_head) }, 3U);
+		expect(banner.Title == "GitHub cannot show this stop's lines" && banner.Why == "Stop 2 is on an earlier head of the pull request, and its code was not kept." && banner.OnGitHub == "Nothing was sent. Two of three stops can publish as they are.", "an earlier head says so");
+		banner = application::tour_publication_refusal(std::vector{ stop(1U, problem::source_unavailable, gap::files_unread), stop(2U, problem::source_unavailable, gap::files_unread) }, 2U);
+		expect(banner.Title == "This tour cannot publish yet" && banner.Why == "This pull request's files at its current head have not been read yet, so nothing confirms where stops 1 and 2 are." && banner.Actions == std::vector{ remedy::preview_again }, "unread files ask for another preview, not a move or a connection");
+		banner = application::tour_publication_refusal(std::vector{ stop(4U, problem::off_hunk), stop(8U, problem::off_hunk) }, 9U);
+		expect(banner.Title == "This connection cannot publish this tour" && banner.Why == "Stops 4 and 8 need file comments, and this connection cannot create them." && banner.OnGitHub == "Nothing was sent. Seven of nine stops can publish as they are.", "an operation the connection lacks");
+		expect(banner.Actions == std::vector{ remedy::move_stops, remedy::other_connection } && banner.MoveTo == core::tour_stop_id{ 40U }, "another connection is offered for an operation");
+		banner = application::tour_publication_refusal(std::vector{ stop(1U, problem::historical_changed), stop(2U, problem::source_unavailable, gap::no_lines) }, 2U);
+		expect(banner.Why == "Stop 1 needs conversation comments, and this connection cannot create them. Stop 2 has no lines chosen." && banner.Actions == std::vector{ remedy::move_stops, remedy::other_connection }, "both reasons, each said once");
+		expect(banner.Why.find("a source GitHub can show") == std::string::npos, "the old words are gone");
 	}
 
 	[[nodiscard]] auto request() -> application::review_submission_request
@@ -623,6 +658,7 @@ namespace {
 			expect(application::staged_publication_confirmed(record) == 2U, "the review's own stop and one standalone comment");
 		}
 		expect(application::staged_stop_list(std::vector<std::size_t>{ 4U }) == "stop 4" && application::staged_stop_list(std::vector<std::size_t>{ 4U, 8U }) == "stops 4 and 8" && application::staged_stop_list(std::vector<std::size_t>{ 1U, 2U, 3U, 5U, 9U }) == "stops 1 to 3, 5 and 9", "stop numbers in words");
+		refused_tours_say_why();
 		plan.Compatibility = true;
 		plan.Description   = application::staged_description_edit{ };
 		// NOLINTNEXTLINE(bugprone-suspicious-missing-comma): the literal is split so its escape ends.

@@ -663,6 +663,28 @@ workbench navigation checks the actual admitted commit, blob, path and side befo
 constructing current comparison line references. Unavailable source retains its
 explanation and visible source link.
 
+Since [[BPR-2462]] (owner, 2026-12-01, of a tour Draft Tour had just made:
+"Why can't I publish a tour that was just drafted by the agent") a source
+no blob names is still one GitHub can show when its lines are head lines of
+a file the pull request has at the tour's current head, as GitHub listed the
+pull request's files (`core::tour_source_gap_of`). A stop Draft Tour proposes
+is exactly that: a head path and lines, checked against those files when
+proposed, with no bytes read on this computer. Publication had asked every
+stop for a blob, which only a selection confirmed in a local comparison gave;
+RFC-BPR-0106's Accept replaced that confirmation, so every drafted stop was
+refused, on every host and with or without a linked clone. GitHub resolves
+the commit, path and lines itself, and the blob was never sent. The window
+and `bpr tour` both give the plan GitHub's file list at the draft's head,
+read from GitHub, so a linked clone that lacks the pull request's commits,
+or none, does not matter. When a source still cannot be shown the refusal
+says why, per stop: lines the pull request's files do not have at its head,
+an earlier head whose code was not kept, lines before the change that were
+not read, no lines chosen, or the pull request's files not read yet. Lines
+are the same on every connection, so that banner offers Move the stop (or
+Preview again, when the files were not read) and never Use another
+connection, which stays for a stop that needs an operation this connection
+cannot make.
+
 | Intended subject | Required exact operation | Publication boundary |
 |---|---|---|
 | Current diff line/range | Pending line batch | One pending review only when qualified |

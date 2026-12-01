@@ -17,6 +17,7 @@
 #include "bpr/qt/writing_hooks_panel.hpp"
 #include "tour_observation.hpp"
 #include "tour_owner_service.hpp"
+#include "tour_publication_plan.hpp"
 
 #include <QAction>
 #include <QByteArrayView>
@@ -3122,35 +3123,34 @@ namespace bpr::app {
 		if (!draft || !TourPublication) {
 			return;
 		}
-		const auto anchorFiles = [this] {
-			auto result = std::vector<core::tour_anchor_file>{ };
-			for (const auto& file : WindowRead->accepted_snapshot()->Files) {
-				auto anchor = core::tour_anchor_file{ .Path = file.Path, .OnHead = file.Change != application::github_file_change::removed };
-				if (file.HeadHunks) {
-					anchor.Hunks.emplace();
-					for (const auto& [first, last] : *file.HeadHunks) {
-						anchor.Hunks->push_back({ first, last });
-					}
-				}
-				result.push_back(std::move(anchor));
+		const auto anchorFiles = [this] { return tour_anchor_files_of(*WindowRead->accepted_snapshot()); };
+		// [[BPR-2462]]. The pull request's files as GitHub read them at the
+		// tour's head are what a stop's head lines are checked against, so a
+		// stop Draft Tour proposed publishes with no comparison on this
+		// computer: a linked clone without the pull request's commits, or none.
+		const auto observeGithubFiles = [&] {
+			if (WindowRead && WindowRead->accepted_snapshot() && TourHead == draft->ObservedHead.value_or(draft->Head)) {
+				TourPublication->observe_anchors(TourHead, anchorFiles());
 			}
-			return result;
 		};
 		if (draft->Remote || !EpochHost || !LastAcceptedHandoff || !WindowRead->accepted_snapshot()) {
 			// [[BPR-2116]], RFC-BPR-0100 AC06. An update publishes an edited
 			// stop's references as permalinks, so it needs the pull request's
 			// files as a first publication does; a published tour's stops
 			// keep their destinations, so nothing else is checked here.
-			if (draft->Remote && WindowRead && WindowRead->accepted_snapshot() && TourHead == draft->ObservedHead.value_or(draft->Head)) {
-				TourPublication->observe_anchors(TourHead, anchorFiles());
-			}
+			observeGithubFiles();
 			TourPublication->dispatch(qt::tour_editor_action::preview_publication);
 			return;
 		}
 		const auto authority = workbench_authority(*LastAcceptedHandoff);
 		const auto current   = EpochHost->context(authority);
 		if (!current || TourHead != draft->ObservedHead.value_or(draft->Head)) {
-			Window->tour_editor()->show_notice(QStringLiteral("The current source comparison is not ready. Wait for the pull request to load, then Preview again."));
+			// No comparison here to re-pin earlier heads or count lines with;
+			// GitHub's own file list still places the stops on its head.
+			observeGithubFiles();
+			if (TourHead != draft->ObservedHead.value_or(draft->Head)) {
+				Window->tour_editor()->show_notice(QStringLiteral("The current source comparison is not ready. Wait for the pull request to load, then Preview again."));
+			}
 			TourPublication->dispatch(qt::tour_editor_action::preview_publication);
 			return;
 		}

@@ -4272,8 +4272,16 @@ function(bpr_verify_app_source_tree app_source_root)
 	# window_composition.hpp remember the change's size when Draft Tour starts
 	# and attach the core's stop-budget note to the answer. Prompt wording
 	# only; no grant, provider, transport or publication change.
+	# [[BPR-2462]] reseal: tour_publication_plan.{cpp,hpp} give the core
+	# GitHub's file list (tour_anchor_files_of), keep each stop's source gap
+	# and build the refusal banner through the application;
+	# window_tours.cpp observes that list even with no local comparison;
+	# tour_runtime.cpp passes it to `bpr tour` publication. A drafted stop's
+	# head lines now plan like any other; the stops sent and the publication
+	# steps, grants and transports are unchanged; the mutation-branch digests
+	# are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "17998602169c11b75e8d5bc3c2477ff0ce7ab4488030b0092f317d6bd404e861"
+        "03a8ca6d06989e47bf79be21ce875021ed2f43efc8428253898ad66cf29deac1"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
