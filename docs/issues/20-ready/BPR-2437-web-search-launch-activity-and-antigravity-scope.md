@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2437"
 title: "Web search launch arguments, turn activity, and Antigravity search scope"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0132"]
 depends_on: ["BPR-2436"]
 priority: "P2"
