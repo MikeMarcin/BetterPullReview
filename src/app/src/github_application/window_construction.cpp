@@ -1651,6 +1651,22 @@ namespace bpr::app {
 			AgentFindingCards     = std::make_unique<application::agent_finding_card_host>(std::move(dependencies));
 		}
 		AgentFindingCards->load();
+		// [[BPR-2465]]. A finding moved or edited from its chat comes back
+		// after a restart as the reviewer left it.
+		FindingEditStore = adapters::sqlite::make_finding_edit_store(ApplicationDataRoot);
+		{
+			auto dependencies     = application::finding_edit_dependencies{ };
+			dependencies.Store    = FindingEditStore.get();
+			dependencies.Effects  = &WorkbenchEffects;
+			dependencies.Decision = &DecisionLane;
+			dependencies.Loaded   = [this] {
+				if (!Closing && Window != nullptr && Window->report_view() != nullptr) {
+					Window->report_view()->refresh_edits();
+				}
+			};
+			FindingEdits = std::make_unique<application::finding_edit_host>(std::move(dependencies));
+		}
+		FindingEdits->load();
 		// RFC-BPR-0125 (AC07). A suggested prompt's turn keeps its name past
 		// a restart.
 		PromptTurnNameStore = adapters::sqlite::make_prompt_turn_name_store(ApplicationDataRoot);

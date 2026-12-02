@@ -20,6 +20,8 @@
 #include "bpr/qt/github_conversation_panel.hpp"
 #include "bpr/qt/item_side_chat.hpp"
 
+#include <QStatusBar>
+
 #include <array>
 #include <string_view>
 
@@ -203,9 +205,15 @@ namespace bpr::app {
 		}
 		if (std::exchange(FollowUpAdopt, false) && FollowUp != nullptr) {
 			auto rounds = std::vector<core::follow_up_round>{ };
+			// [[BPR-2465]]. A stored answer about a report's finding may end
+			// in the block it proposed a change with: the chat shows its
+			// words, as it did when it was answered. The proposal itself was
+			// applied or discarded then, and does not come back.
+			const auto finding = FollowUp->projection().Open && FollowUp->projection().Open->Subject.Finding;
 			for (const auto& turn : aView.Turns) {
 				if (turn.Outcome == core::agent_turn_outcome::answered) {
-					rounds.push_back({ .Question = turn.Asked, .Answer = turn.Answered });
+					auto said = finding ? core::read_finding_edit_answer(turn.Answered).Prose : turn.Answered;
+					rounds.push_back({ .Question = turn.Asked, .Answer = said.empty() ? std::string{ "I proposed a change." } : std::move(said) });
 				}
 			}
 			static_cast<void>(FollowUp->restore(std::move(rounds)));
@@ -402,17 +410,7 @@ namespace bpr::app {
 				const auto found = FollowUpRevisions.find(report_key(report->document().Turn, aDraft));
 				return found == FollowUpRevisions.end() ? std::nullopt : std::optional{ QString::fromStdString(found->second) };
 			});
-			report->set_follow_up_dispatch([this, report](const qt::report_draft& aDraft) {
-				auto subject  = core::follow_up_subject{ };
-				subject.Kind  = core::follow_up_subject_kind::suggested_comment;
-				subject.Key   = report_key(report->document().Turn, aDraft);
-				subject.Path  = aDraft.Path.toStdString();
-				subject.First = aDraft.First;
-				subject.Last  = aDraft.Last;
-				subject.Title = aDraft.Card ? aDraft.Card->Finding.Claim : std::string{ };
-				subject.Text  = aDraft.Comment.toStdString();
-				open_follow_up(std::move(subject));
-			});
+			report->set_follow_up_dispatch([this](const qt::report_draft& aDraft) { open_follow_up(report_finding_subject(aDraft)); });
 			// The drawer beside a report lists its findings' chats by the key
 			// Ask follow-up opens them with, and a row opens its chat again.
 			Window->set_report_chat_keys([report](const qt::report_draft& aDraft) { return report_key(report->document().Turn, aDraft); });
@@ -421,6 +419,16 @@ namespace bpr::app {
 					return;
 				}
 				if (const auto* const held = FollowUp->held(aKey); held != nullptr) {
+					// [[BPR-2465]]. The finding as the report holds it now:
+					// it may have been restored since the chat last showed.
+					if (auto* const shown = Window != nullptr ? Window->report_view() : nullptr; shown != nullptr) {
+						for (const auto& finding : shown->findings()) {
+							if (const auto request = shown->finding_request(finding.Outline); request && report_key(shown->document().Turn, *request) == aKey) {
+								open_follow_up(report_finding_subject(*request));
+								return;
+							}
+						}
+					}
 					open_follow_up(held->Subject);
 				}
 			});
@@ -437,6 +445,8 @@ namespace bpr::app {
 			.Propose     = [this](const core::follow_up_apply aApply) { propose_follow_up(aApply); },
 			.Use         = [this](const std::uint64_t aProposal) { use_follow_up(aProposal); },
 			.Discard     = [this](const std::uint64_t aProposal) { static_cast<void>(FollowUp != nullptr && FollowUp->discard(aProposal)); },
+			.ApplyEdit   = [this](const std::uint64_t aProposal, const core::finding_edit_scope aScope) { apply_follow_up_edit(aProposal, aScope); },
+			.DiscardEdit = [this](const std::uint64_t aProposal) { static_cast<void>(FollowUp != nullptr && !Closing && FollowUp->discard_edit(aProposal)); },
 			.Stop        = [this] {
 				if (FollowUp != nullptr) {
 					FollowUp->stop();
@@ -608,6 +618,7 @@ namespace bpr::app {
 			const auto found = FollowUpRevisions.find(aState.Subject.Key);
 			return found != FollowUpRevisions.end() ? found->second : aState.Subject.Text;
 		}
+		case core::follow_up_apply::edit_finding: return std::nullopt;
 		case core::follow_up_apply::update_draft:
 		case core::follow_up_apply::draft_reply:  {
 			const auto text = Window->conversation_panel()->cards()->field_text(aState.Subject.Key);
@@ -656,9 +667,18 @@ namespace bpr::app {
 		}
 		const auto text = QString::fromStdString(decided.Text);
 		switch (decided.Apply) {
+		case core::follow_up_apply::edit_finding:      return;
 		case core::follow_up_apply::update_suggestion: {
 			FollowUpRevisions[decided.Key] = decided.Text;
-			const auto card                = card_of(decided.Key);
+			// [[BPR-2465]]. A report finding's updated comment is kept
+			// with its other edits, past a restart.
+			if (const auto found = FollowUpFindings.find(decided.Key); found != FollowUpFindings.end() && FindingEdits && FollowUp->projection().Open && FollowUp->projection().Open->Subject.Finding) {
+				static_cast<void>(FindingEdits->remember(core::finding_edit_record_of(found->second.Key.Findings, found->second.Key.Ordinal, found->second.Written, *FollowUp->projection().Open->Subject.Finding)));
+				if (auto* const report = Window->report_view(); report != nullptr) {
+					report->refresh_edits();
+				}
+			}
+			const auto card = card_of(decided.Key);
 			if (card) {
 				static_cast<void>(Window->agent_tab()->revise_finding(card->first, card->second, text));
 			}
@@ -704,6 +724,205 @@ namespace bpr::app {
 			});
 			return;
 		}
+	}
+
+	/// [[BPR-2465]]. A report's finding as an item: its comment, as before,
+	/// and the finding itself as it stands, which its chat may propose
+	/// changes to; with the lines of its comment's file GitHub attaches a
+	/// comment on, where the window has read them.
+	auto github_application::implementation::report_finding_subject(const qt::report_draft& aDraft) -> core::follow_up_subject
+	{
+		auto* const report  = Window != nullptr ? Window->report_view() : nullptr;
+		auto        subject = core::follow_up_subject{ };
+		subject.Kind        = core::follow_up_subject_kind::suggested_comment;
+		subject.Key         = report_key(report != nullptr ? report->document().Turn : 0U, aDraft);
+		subject.Path        = aDraft.Path.toStdString();
+		subject.First       = aDraft.First;
+		subject.Last        = aDraft.Last;
+		subject.Title       = aDraft.Card ? aDraft.Card->Finding.Claim : std::string{ };
+		subject.Text        = aDraft.Comment.toStdString();
+		if (!aDraft.Finding || !aDraft.Written) {
+			return subject;
+		}
+		subject.Finding          = aDraft.Finding;
+		subject.Finding->Comment = subject.Text;
+		// The item is where the finding stands; its comment may be elsewhere.
+		subject.Path  = subject.Finding->Place.Path;
+		subject.First = subject.Finding->Place.First;
+		subject.Last  = subject.Finding->Place.Last;
+		if (subject.Title.empty()) {
+			subject.Title = subject.Finding->Title;
+		}
+		FollowUpFindings.insert_or_assign(subject.Key, follow_up_finding{ .Key = aDraft.Key, .Written = *aDraft.Written });
+		if (const auto& place = subject.Finding->CommentPlace; !place.Path.empty()) {
+			const auto facts = target_facts_of(place);
+			if (facts.BaseToHead) {
+				subject.CommentableKnown = true;
+				for (const auto& [first, end] : core::commentable_spans(*facts.BaseToHead, core::diff_side::right)) {
+					subject.Commentable.emplace_back(first + 1U, end);
+				}
+			}
+		}
+		return subject;
+	}
+
+	auto github_application::implementation::target_facts_of(const core::finding_place& aPlace) -> core::finding_target_facts
+	{
+		auto facts = core::finding_target_facts{ };
+		if (Closing || WindowRead == nullptr || !WindowRead->accepted_snapshot()) {
+			return facts;
+		}
+		const auto& files       = WindowRead->accepted_snapshot()->Files;
+		facts.FileInPullRequest = std::ranges::any_of(files, [&aPlace](const auto& aFile) { return aFile.Path == aPlace.Path; });
+		if (!facts.FileInPullRequest || !whole_diff_commits()) {
+			return facts;
+		}
+		request_github_diff_lines({ aPlace.Path });
+		if (const auto source = whole_diff_source(aPlace.Path); source && source->BaseToHead) {
+			facts.BaseToHead = source->BaseToHead;
+			return facts;
+		}
+		// Asked and not yet answered: the answer comes (`judge_finding_edits`).
+		const auto asked = GitHubDiffLines.find(aPlace.Path);
+		facts.Reading    = asked != GitHubDiffLines.end() && !asked->second.Answer;
+		return facts;
+	}
+
+	void github_application::implementation::judge_finding_edits()
+	{
+		if (!Closing && FollowUp != nullptr) {
+			FollowUp->judge_edits();
+		}
+	}
+
+	/// [[BPR-2465]]. Apply on a proposed change: the core decided what
+	/// changes; here it is kept (the finding's edit, over the agent's own
+	/// text), the report draws it, and the draft the finding made follows its
+	/// comment: moved to the new lines, and given the new words where the
+	/// reviewer had not changed it. Nothing is posted.
+	void github_application::implementation::apply_follow_up_edit(const std::uint64_t aProposal, const core::finding_edit_scope aScope)
+	{
+		if (Closing || FollowUp == nullptr || Window == nullptr || !FollowUp->projection().Open || !FollowUp->projection().Open->Edit) {
+			return;
+		}
+		const auto key      = FollowUp->projection().Open->Subject.Key;
+		const auto previous = FollowUp->projection().Open->Edit->Before.Comment;
+		const auto found    = FollowUpFindings.find(key);
+		if (found == FollowUpFindings.end() || !FindingEdits) {
+			Window->item_side_chat()->show_status(QStringLiteral("This finding's report is no longer open, so the change cannot be kept. Nothing changed."));
+			return;
+		}
+		const auto decided = FollowUp->apply_edit(aProposal, aScope);
+		if (decided.Refusal != core::finding_edit_refusal::none) {
+			return;
+		}
+		const auto finding = found->second;
+		static_cast<void>(FindingEdits->remember(core::finding_edit_record_of(finding.Key.Findings, finding.Key.Ordinal, finding.Written, decided.Result)));
+		if (decided.CommentReworded) {
+			FollowUpRevisions[key] = decided.Result.Comment;
+			if (const auto card = card_of(key)) {
+				static_cast<void>(Window->agent_tab()->revise_finding(card->first, card->second, QString::fromStdString(decided.Result.Comment)));
+			}
+		}
+		// The report draws the finding as it stands, and its keep action
+		// goes where its comment now goes.
+		auto request = std::optional<qt::report_draft>{ };
+		if (auto* const report = Window->report_view(); report != nullptr) {
+			report->refresh_edits();
+			for (const auto& each : report->findings()) {
+				const auto now = report->finding_request(each.Outline);
+				if (now && report_key(report->document().Turn, *now) == key) {
+					request = now;
+					break;
+				}
+			}
+		}
+		const auto what       = decided.FindingChanged && (decided.CommentMoved || decided.CommentReworded) ? QStringLiteral("The finding and its comment were changed.")
+			: decided.FindingChanged                                                                        ? QStringLiteral("The finding was changed; its comment is as it was.")
+																											: QStringLiteral("The comment was changed; the finding in the report is as it was.");
+		const auto unattached = decided.CommentMoved && decided.Target.Standing == core::finding_target_standing::unattachable
+			? QStringLiteral(" GitHub can't attach a comment to the new line: its draft says so and offers its fixes.")
+			: QString{ };
+		const auto say        = [this, alive = std::weak_ptr<const int>{ WindowLifetime }](const QString& aText) {
+			if (!alive.expired() && !Closing && Window != nullptr) {
+				Window->item_side_chat()->show_status(aText);
+			}
+		};
+		// The draft the finding made follows its comment.
+		const auto kept    = request && AgentFindingCards ? AgentFindingCards->memory().recall(request->Key.Findings, request->Key.Ordinal) : core::agent_finding_card_record{ };
+		const auto drafted = request && request->Keep == core::report_keep::draft_comment && kept.State == core::agent_finding_card_disposition::drafted && kept.Note != 0U;
+		if (!request || !(decided.CommentMoved || decided.CommentReworded) || !drafted) {
+			const auto later = (decided.CommentMoved || decided.CommentReworded) && request && kept.State != core::agent_finding_card_disposition::drafted
+				? (request->Keep == core::report_keep::draft_comment ? QStringLiteral(" Draft comment drafts it there from now on.") : QStringLiteral(" Keep local keeps it from now on."))
+				: QString{ };
+			say(what + later + unattached + QStringLiteral(" Nothing is posted."));
+			return;
+		}
+		if (!decided.CommentMoved) {
+			const auto draft = revise_finding_draft(*request, previous);
+			Window->report_view()->refresh_keeps();
+			say(what
+				+ (draft == core::finding_draft_revision_kind::replace      ? QStringLiteral(" Its draft has the new words.")
+					   : draft == core::finding_draft_revision_kind::edited ? QStringLiteral(" Its draft, which you changed, was left as it is: Update draft on the finding replaces it.")
+																			: QString{ })
+				+ QStringLiteral(" Nothing is posted."));
+			return;
+		}
+		// Moved: the words the draft carries are the reviewer's where they
+		// changed it, else the comment as it now is.
+		const auto now  = decide_finding_draft(kept.Note, previous, request->Comment.toStdString());
+		const auto mine = now && now->Decided.Kind == core::finding_draft_revision_kind::edited;
+		if (!now || now->Decided.Kind == core::finding_draft_revision_kind::none) {
+			say(what + QStringLiteral(" Its draft is no longer being written, so it was left where it is. Nothing is posted."));
+			return;
+		}
+		auto body = mine ? (ReviewDraft && ReviewDraft->Id.value() == kept.Note ? ReviewDraft->Body : now->Draft.Draft.Body) : request->Comment.toStdString();
+		say(what + QStringLiteral(" Moving its draft\u2026"));
+		move_finding_draft(*request, kept.Note, std::move(body), [this, say, what, unattached, offersUpdate = mine && decided.CommentReworded, outlineKey = request->Key, comment = request->Comment.toStdString(), alive = std::weak_ptr<const int>{ WindowLifetime }](const bool aMoved, const QString& aWhy) {
+			if (alive.expired() || Closing || Window == nullptr) {
+				return;
+			}
+			if (offersUpdate && aMoved && AgentFindingCards && std::ranges::find(OutdatedFindingDrafts, outlineKey) == OutdatedFindingDrafts.end()) {
+				// The reviewer's own words moved with it, and the comment's
+				// changed: the finding offers the comment as it now is
+				// (Update draft).
+				const auto record  = AgentFindingCards->memory().recall(outlineKey.Findings, outlineKey.Ordinal);
+				const auto differs = decide_finding_draft(record.Note, std::nullopt, comment);
+				if (differs && differs->Decided.Kind == core::finding_draft_revision_kind::edited) {
+					OutdatedFindingDrafts.push_back(outlineKey);
+				}
+			}
+			if (Window->report_view() != nullptr) {
+				Window->report_view()->refresh_keeps();
+			}
+			say(aMoved ? what + QStringLiteral(" Its draft moved with it.") + unattached + QStringLiteral(" Nothing is posted.")
+					   : what + QStringLiteral(" Its draft could not be moved (%1), so it is still where it was. Nothing is posted.").arg(aWhy.isEmpty() ? QStringLiteral("no draft could be made on the new line") : aWhy));
+		});
+	}
+
+	/// [[BPR-2465]]. Restore original: the finding reads as its agent wrote
+	/// it again. A draft already made is the reviewer's and stays where it is.
+	void github_application::implementation::restore_finding(const qt::report_draft& aFinding)
+	{
+		auto* const report = Window != nullptr ? Window->report_view() : nullptr;
+		if (Closing || report == nullptr || !FindingEdits) {
+			return;
+		}
+		auto none     = core::finding_edit_record{ };
+		none.Findings = aFinding.Key.Findings;
+		none.Ordinal  = aFinding.Key.Ordinal;
+		static_cast<void>(FindingEdits->remember(none));
+		const auto key = report_key(report->document().Turn, aFinding);
+		FollowUpRevisions.erase(key);
+		std::erase(OutdatedFindingDrafts, aFinding.Key);
+		report->refresh_edits();
+		// Its chat, when it is the one open, is about the finding as it now is.
+		if (FollowUp != nullptr && FollowUp->projection().Open && FollowUp->projection().Open->Subject.Key == key) {
+			if (const auto now = report->finding_request(aFinding.Outline)) {
+				static_cast<void>(FollowUp->open(report_finding_subject(*now)));
+			}
+		}
+		Window->statusBar()->showMessage(QStringLiteral("The finding is as its agent wrote it again. A draft already made from it was left where it is."), 8000);
 	}
 #endif
 } // namespace bpr::app

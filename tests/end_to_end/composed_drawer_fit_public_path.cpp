@@ -1630,16 +1630,30 @@ auto main(int argc, char** argv) -> int
 			run.sweep_expanded("report-chat-answered-expanded", *item->header(), *run.drawer(), *run.drawer());
 			expect(reportView->width() == wide, "restored, the report has its width again: " + std::to_string(reportView->width()) + " of " + std::to_string(wide));
 
+			// [[BPR-2465]]. Asked to move the finding, the chat shows the
+			// proposed change with its choices, Apply and Discard: a state a
+			// person stops at, judged before either is pressed.
+			item->composer()->setPlainText(QStringLiteral("move it to line 13"));
+			item->send_button()->click();
+			wait([&] { return item->answers().size() > before + 1U && !item->running() && item->edit_card() != nullptr && item->edit_target_text() != QStringLiteral("Checking the file's lines\u2026"); },
+				 "the finding's chat proposes the move and its place is judged: " + item->edit_target_text().toStdString() + " | " + item->status_text().toStdString());
+			expect(item->edit_apply_button()->isVisibleTo(run.drawer()) && item->edit_discard_button()->isVisibleTo(run.drawer()) && item->edit_finding_choice()->isVisibleTo(run.drawer()) && item->edit_comment_choice()->isVisibleTo(run.drawer()),
+				   "the proposed change shows its choices, Apply and Discard in the drawer");
+			leave_no_keyboard_behind();
+			run.sweep_drawer("report-chat-proposed-change");
+			item->edit_discard_button()->click();
+			wait([&] { return item->edit_card() == nullptr; }, "Discard drops the proposed change");
+
 			item->close_button()->click();
 			wait([&] { return !item->isVisible() && chats->page() == core::report_chats_page::list && chats->rows().size() == 1U; }, "closed, the chat is the one row of the report's chats");
-			expect(chats->rows().front().Activity == core::item_chat_activity::read && chats->rows().front().Rounds == 1U && !chats->rows().front().Excerpt.empty(),
-				   "its row says one question and what was answered, and nothing unread: it was read in the drawer");
+			expect(chats->rows().front().Activity == core::item_chat_activity::read && chats->rows().front().Rounds == 2U && !chats->rows().front().Excerpt.empty(),
+				   "its row says its two questions and what was answered, and nothing unread: it was read in the drawer");
 			leave_no_keyboard_behind();
 			run.Shown = chats->row_button(0U);
 			run.sweep_drawer("report-chats-list");
 			run.Shown = nullptr;
 			chats->row_button(0U)->click();
-			wait([&] { return item->isVisible() && chats->page() == core::report_chats_page::chat && item->answers().size() == before + 1U; }, "its row opens the chat again, with its round");
+			wait([&] { return item->isVisible() && chats->page() == core::report_chats_page::chat && item->answers().size() == before + 2U; }, "its row opens the chat again, with its rounds");
 			item->close_button()->click();
 			wait([&] { return !item->isVisible() && chats->page() == core::report_chats_page::list; }, "and it closes back to the list");
 			leave_no_keyboard_behind();
@@ -2372,6 +2386,7 @@ auto main(int argc, char** argv) -> int
 													   "report-chats-empty-text-200",
 													   "report-chat-answered",
 													   "report-chat-answered-expanded",
+													   "report-chat-proposed-change",
 													   "report-chats-list",
 													   "agent-finding-cards-open",
 													   "agent-finding-card-dismissed",

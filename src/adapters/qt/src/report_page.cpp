@@ -502,6 +502,14 @@ namespace bpr::qt {
 			} else if (const auto suggested = Actions->Suggested.find(aOutline); suggested != Actions->Suggested.end()) {
 				under = comment_html(suggested->second, aDrawn, aPalette);
 			}
+			// [[BPR-2465]]. A finding the reviewer moved or edited says so,
+			// and offers the agent's own back.
+			if (const auto edit = std::ranges::find(Actions->Edits, aOutline, &core::report_item_edit::Outline); edit != Actions->Edits.end() && edit->History.any()) {
+				const auto said = QString::fromStdString(core::finding_history_words(edit->History, edit->Now.Place));
+				under += under_row(QString{ said }.remove(QLatin1Char{ 0x60 }).toHtmlEscaped()
+									   + QStringLiteral(" <a href=\"%1\" style=\"color:%2\">%3</a>").arg(Actions->Link(aOutline, report_link::restore_original).toHtmlEscaped(), aPalette.Link, QObject::tr("Restore original").toHtmlEscaped()),
+								   aPalette.Faint);
+			}
 			return row_html(parts, sentence, colour, { }, aInset) + under;
 		}
 
@@ -878,8 +886,12 @@ namespace bpr::qt {
 		for (const auto& [outline, comment] : aActions.Revised) {
 			revisions.push_back({ .Outline = outline, .Comment = comment.toStdString() });
 		}
-		const auto  revised = revisions.empty() ? std::optional<core::dressed_report>{ } : std::optional{ core::revise_report(aReport, revisions) };
-		const auto& shown   = revised ? *revised : aReport;
+		// [[BPR-2465]]. A finding the reviewer moved or edited is drawn as it
+		// stands: its place, label, title and explanation.
+		const auto  edited  = aActions.Edits.empty() ? std::optional<core::dressed_report>{ } : std::optional{ core::edit_report(aReport, aActions.Edits) };
+		const auto& written = edited ? *edited : aReport;
+		const auto  revised = revisions.empty() ? std::optional<core::dressed_report>{ } : std::optional{ core::revise_report(written, revisions) };
+		const auto& shown   = revised ? *revised : written;
 		for (const auto& section : shown.Sections) {
 			if (!section.Name.empty()) {
 				html += QStringLiteral("<table width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"margin-top:30px\"><tr>"

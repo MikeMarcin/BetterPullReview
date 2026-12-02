@@ -7,6 +7,7 @@
 #include "bpr/application/agent_queue_host.hpp"
 #include "bpr/application/agent_setup_preferences.hpp"
 #include "bpr/application/clone_link_host.hpp"
+#include "bpr/application/finding_edit_host.hpp"
 #include "bpr/application/native_agent_session.hpp"
 #include "bpr/application/prompt_macro_host.hpp"
 #include "bpr/application/prompt_turn_name_host.hpp"
@@ -71,6 +72,15 @@ namespace bpr::adapters::sqlite {
 	/// going first. An open card has no row. Settings resets remove it with
 	/// the file.
 	[[nodiscard]] auto make_agent_finding_card_store(const std::filesystem::path& aRoot) -> std::unique_ptr<application::agent_finding_card_store_port>;
+	/// \brief [[BPR-2465]]. The same file's finding edits: for each finding
+	/// of a stored answer (the SHA-256 of its findings block or of its report,
+	/// and its ordinal) what a person applied over the agent's own text: its
+	/// label, title, explanation and place, and its comment's words and
+	/// place, each absent where it is as the agent wrote it. At most
+	/// `core::maximum_remembered_finding_edits`, the least recently changed
+	/// going first. A finding with no edit has no row. Settings resets remove
+	/// it with the file.
+	[[nodiscard]] auto make_finding_edit_store(const std::filesystem::path& aRoot) -> std::unique_ptr<application::finding_edit_store_port>;
 	/// \brief RFC-BPR-0125 (AC07). The same file's turn names: the name each
 	/// suggested prompt's turn was sent under, by its question, at most
 	/// `core::maximum_prompt_turn_names`, the least recently sent going first.

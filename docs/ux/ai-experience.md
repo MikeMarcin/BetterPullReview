@@ -269,6 +269,29 @@ Finding actions:
   drawer should just contain the side chat sessions"). A chat asked from a
   file's tab (a draft, a thread, a finding card with no report in front)
   stays the column beside the code.
+- A report finding's chat can change the finding and its comment
+  ([[BPR-2465]]; the owner, 2026-12-01: "findings should be able to be moved
+  as a result even"). Asked to move a finding, relabel it, retitle it, reword
+  its explanation or rewrite its comment, the agent proposes the change and
+  never applies it. The chat shows the proposal as a card: each part that
+  changes, Before and After; for a move, whether GitHub can attach a comment
+  to the new line; two choices, Finding in the report and Its comment, both
+  on by default; Apply and Discard. The core checks the place
+  (`core::judge_finding_target`): the file must be one the pull request
+  changes and the line one the head has, or Apply waits and the card says
+  why. A line GitHub cannot attach to is a warning, not a refusal: the
+  finding can go there, and its draft shows the unattachable-line warning
+  with Move, Place nearby and Post on file ([[BPR-2454]]). Apply moves the
+  draft the finding already made with it (the new draft is made first, then
+  the old one deleted) and keeps the reviewer's own words where they changed
+  the draft. Nothing is posted.
+- The report keeps its history honest. A finding the reviewer moved or
+  edited is drawn as it stands and says so under its keep action ("Moved
+  from line 3 by you.", "Edited by you.", "Its comment goes on lines
+  14-15."), with Restore original. The agent's answer is never rewritten:
+  what the reviewer applied is kept beside it (`core::finding_edit_record`,
+  in the sessions store) and survives a restart; Restore original drops it,
+  and View source always shows the answer as written.
 - While a report is in front in Review, the Comments drawer holds the
   report's chats, never a file's comments
   (`core::decide_comments_drawer_content`; the owner: "we need to not draw

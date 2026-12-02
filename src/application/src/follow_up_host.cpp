@@ -21,6 +21,7 @@ namespace bpr::application {
 		std::function<void(const follow_up_projection&)> Publish;
 		follow_up_runner                                 Runner;
 		follow_up_launcher                               Launcher;
+		follow_up_target_facts                           TargetFacts;
 		std::shared_ptr<diagnostic_log_port>             Log;
 		/// Every follow-up the window asked, by its item's key.
 		std::map<std::string, core::follow_up_state> Held;
@@ -48,6 +49,16 @@ namespace bpr::application {
 			if (Publish) {
 				Publish(Projection);
 			}
+		}
+
+		/// [[BPR-2465]]. The facts of the place `aState`'s waiting edit
+		/// moves to; with no source, a place nothing is known of.
+		[[nodiscard]] auto facts_of(const core::follow_up_state& aState) const -> core::finding_target_facts
+		{
+			if (!aState.Edit || !aState.Edit->Changes.Place) {
+				return { };
+			}
+			return TargetFacts ? TargetFacts(aState.Edit->After.Place) : core::finding_target_facts{ .FileInPullRequest = true, .Reading = false, .BaseToHead = std::nullopt };
 		}
 
 		auto open_state() -> core::follow_up_state*
@@ -87,6 +98,8 @@ namespace bpr::application {
 			if (refusal == core::follow_up_refusal::stale) {
 				return;
 			}
+			// [[BPR-2465]]. A move the answer proposed is judged where it goes.
+			static_cast<void>(core::judge_follow_up_edit(found->second, facts_of(found->second)));
 			aTrace.Refusal     = refusal;
 			aTrace.AnswerChars = answered;
 			if (const auto& proposal = found->second.Proposal; aAction == core::operation_action::side_chat_propose && proposal && proposal->Id == aId) {
@@ -263,6 +276,56 @@ namespace bpr::application {
 		auto&       self  = *Implementation;
 		auto* const state = self.open_state();
 		if (self.Stopped || state == nullptr || !core::discard_follow_up(*state, aProposal)) {
+			return false;
+		}
+		self.publish();
+		return true;
+	}
+
+	void follow_up_host::set_target_facts(follow_up_target_facts aFacts) { Implementation->TargetFacts = std::move(aFacts); }
+
+	void follow_up_host::judge_edits()
+	{
+		auto& self    = *Implementation;
+		auto  changed = false;
+		if (self.Stopped) {
+			return;
+		}
+		for (auto& held : self.Held) {
+			changed = core::judge_follow_up_edit(held.second, self.facts_of(held.second)) || changed;
+		}
+		if (changed) {
+			self.publish();
+		}
+	}
+
+	auto follow_up_host::apply_edit(const std::uint64_t aProposal, const core::finding_edit_scope aScope) -> core::finding_edit_application
+	{
+		auto&       self  = *Implementation;
+		auto* const state = self.open_state();
+		if (self.Stopped || state == nullptr) {
+			return { .Refusal = core::finding_edit_refusal::no_proposal };
+		}
+		const auto before  = state->Edit ? core::character_count(state->Edit->Before.Comment) : 0U;
+		const auto after   = state->Edit ? core::character_count(state->Edit->After.Comment) : 0U;
+		auto       decided = core::apply_follow_up_edit(*state, aProposal, aScope, self.facts_of(*state));
+		self.log(core::operation_action::side_chat_apply,
+				 { .Item        = state->Subject.Kind,
+				   .Round       = static_cast<std::uint32_t>(state->Rounds.size()),
+				   .Apply       = core::follow_up_apply::edit_finding,
+				   .Refusal     = core::follow_up_refusal_of(decided.Refusal),
+				   .BeforeChars = before,
+				   .AfterChars  = after },
+				 0U);
+		self.publish();
+		return decided;
+	}
+
+	auto follow_up_host::discard_edit(const std::uint64_t aProposal) -> bool
+	{
+		auto&       self  = *Implementation;
+		auto* const state = self.open_state();
+		if (self.Stopped || state == nullptr || !core::discard_follow_up_edit(*state, aProposal)) {
 			return false;
 		}
 		self.publish();

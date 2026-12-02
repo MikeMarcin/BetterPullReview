@@ -199,6 +199,7 @@ add_library(
         src/description_edit.cpp
         src/description_draft.cpp
         src/agent_follow_up.cpp
+        src/finding_edit.cpp
         src/report_chats.cpp
         src/window_title.cpp
         src/reviewer_request.cpp
