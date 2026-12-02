@@ -47,8 +47,10 @@
 #include <QToolButton>
 
 #include <algorithm>
+#include <atomic>
 #include <functional>
 #include <iostream>
+#include <memory>
 #include <string>
 
 namespace {
@@ -157,6 +159,9 @@ try {
 			{ .Number = 19U, .Author = "contributor-c", .RequestedUsers = { "octo-reviewer" } },
 			{ .Number = 4001U, .Author = "contributor-d", .RequestedUsers = { "octo-reviewer" } },
 		};
+		// #17's standing approval fulfilled the original request. Keep the
+		// search hit but serve no open request in the pull request details.
+		discovered.OpenPullRequests.front().ReviewerRequestsPresent = std::make_shared<std::atomic<bool>>(false);
 	} else if (approveAgain) {
 		discovered.OpenPullRequests = {
 			{ .Number = 17U, .Author = "contributor-a", .RequestedUsers = { "octo-reviewer" }, .ViewerVerdictBefore = "DISMISSED" },
