@@ -114,7 +114,9 @@ if(TARGET Git::Git)
     endif()
     bpr_enable_warnings(test_local_changes)
     bpr_add_network_isolated_test(NAME local_changes COMMAND test_local_changes ${bpr_workspace_git_arguments})
-    set_tests_properties(local_changes PROPERTIES TIMEOUT 300 PASS_REGULAR_EXPRESSION "local-changes:(pass|skipped)")
+    # AC06 waits for a real Git hook and verifies a short production process
+    # timeout. Run it without competing native test processes.
+    set_tests_properties(local_changes PROPERTIES RUN_SERIAL TRUE TIMEOUT 300 PASS_REGULAR_EXPRESSION "local-changes:(pass|skipped)")
     # [[BPR-2460]]. Author's worktree for a pull request read from a GHES host:
     # the plan, the core's fetch and `worktree add` through the author-Git
     # runner on scratch repositories, and the new worktree recorded as the
