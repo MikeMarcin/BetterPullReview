@@ -105,7 +105,11 @@ namespace {
 		const auto cd = std::ranges::find(arguments, "--cd");
 		expect(cd != arguments.end() && cd + 1 != arguments.end() && cd - arguments.begin() >= 2 && *(cd - 2) == "exec" && *(cd - 1) == "--json",
 			   "launcher passes --cd after the real exec --json command and its wrapper arguments");
-		expect(std::filesystem::weakly_canonical(std::filesystem::path{ *(cd + 1) }) == std::filesystem::weakly_canonical(std::filesystem::path{ aFolder }),
+		const auto requestedFolder = std::filesystem::path{ *(cd + 1) }.lexically_normal();
+		const auto reportedFolder  = std::filesystem::path{ aFolder }.lexically_normal();
+		// The instructions probe has already removed its folder. Identical paths
+		// need no ancestor lookup, which AppContainer may refuse.
+		expect(requestedFolder == reportedFolder || std::filesystem::weakly_canonical(requestedFolder) == std::filesystem::weakly_canonical(reportedFolder),
 			   "--cd names the actual process working folder");
 		const auto resume = std::ranges::find(arguments, "resume");
 		expect(aResume ? cd < resume && arguments.end() - resume == 3 && *(resume + 1) == "canary-thread" && *(resume + 2) == "-"
