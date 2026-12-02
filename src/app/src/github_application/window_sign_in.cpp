@@ -120,7 +120,7 @@ namespace bpr::app {
 				// [[BPR-2466]]. As discovery reads it: listed while my review
 				// stands means somebody asked again.
 				activity.RerequestedSinceMyReview = activity.ReviewedByMe && application::requests_viewer_directly(*snapshot);
-				const auto sameBaseline = QueueActivityBaseline.has_value()
+				const auto sameBaseline           = QueueActivityBaseline.has_value()
 					&& QueueActivityBaseline->Session == session
 					&& QueueActivityBaseline->Ref == observation.Ref;
 				if (!sameBaseline) {

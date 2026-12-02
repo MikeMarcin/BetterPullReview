@@ -744,22 +744,22 @@ namespace {
 		}
 
 		// Approved, new commits, Seen on the head, then re-requested.
-		auto moved     = asked;
+		auto moved                   = asked;
 		moved.HeadMovedSinceMyReview = true;
-		auto pushed    = item_for(moved, core::my_review_verdict::approved, true);
+		auto pushed                  = item_for(moved, core::my_review_verdict::approved, true);
 		expect(pushed.Bucket == core::attention_bucket::review_re_requested && core::seen_offered(pushed), "a re-request outranks new commits, and Seen is offered beside it");
 		const auto pushedWords = core::review_followup_words_for(pushed);
 		expect(pushedWords.Seen == "Seen" && pushedWords.Approve == "Approve again" && pushedWords.Stands == "your review is still requested",
 			   "Seen sits beside Approve again, never alone");
-		pushed.Facts.SeenHead      = pushed.Facts.Waiting.Head;
+		pushed.Facts.SeenHead            = pushed.Facts.Waiting.Head;
 		pushed.Facts.MyReview.NewCommits = !core::head_seen(pushed.Facts);
-		pushed.Bucket              = core::bucket_for(reviewed, core::seen_activity(moved, pushed.Facts));
+		pushed.Bucket                    = core::bucket_for(reviewed, core::seen_activity(moved, pushed.Facts));
 		expect(pushed.Bucket == core::attention_bucket::review_re_requested && core::home_section_for(pushed) == core::home_queue_section::needs_you,
 			   "Seen does not take a re-requested row out of Needs me");
 		expect(!core::seen_offered(pushed) && core::review_followup_words_for(pushed).Approve == "Approve again", "after Seen it still offers Approve again");
 
 		// Seen alone, without a re-request: Following, as before.
-		auto unasked                   = moved;
+		auto unasked                     = moved;
 		unasked.RerequestedSinceMyReview = false;
 		expect(core::bucket_for(reviewed, core::seen_activity(unasked, pushed.Facts)) == core::attention_bucket::quiet
 				   && core::home_section_for(core::queue_item{ .Membership = reviewed, .Bucket = core::attention_bucket::quiet }) == core::home_queue_section::following,
@@ -777,8 +777,8 @@ namespace {
 			   "a team request after my review is not a re-request");
 
 		// My own pull request: my reply review and a request naming me.
-		const auto mine = core::queue_membership{ .Role = core::github_role::author, .Authored = true, .Requested = true };
-		auto       authored = core::queue_item{ .Membership = mine, .Bucket = core::bucket_for(mine, asked) };
+		const auto mine         = core::queue_membership{ .Role = core::github_role::author, .Authored = true, .Requested = true };
+		auto       authored     = core::queue_item{ .Membership = mine, .Bucket = core::bucket_for(mine, asked) };
 		authored.Facts.Authored = true;
 		expect(authored.Bucket != core::attention_bucket::review_re_requested && core::home_section_for(authored) == core::home_queue_section::my_pull_requests,
 			   "an authored pull request stays in My pull requests");

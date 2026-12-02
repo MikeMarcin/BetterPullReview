@@ -399,8 +399,8 @@ namespace bpr::core {
 		/// only while commits since my review are unseen.
 		[[nodiscard]] auto re_requested_words(const queue_item& aItem) noexcept -> review_followup_words
 		{
-			auto words     = review_followup_words{ .Followup = review_followup::re_requested, .Standing = review_standing::review_re_requested };
-			const auto was = aItem.Facts.MyReview.Verdict;
+			auto       words = review_followup_words{ .Followup = review_followup::re_requested, .Standing = review_standing::review_re_requested };
+			const auto was   = aItem.Facts.MyReview.Verdict;
 			if (was == my_review_verdict::approved || was == my_review_verdict::dismissed) {
 				words.Approve    = "Approve again";
 				words.ApproveTip = "Submits a new approval for the current commits.";
