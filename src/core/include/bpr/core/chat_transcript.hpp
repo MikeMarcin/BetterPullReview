@@ -214,7 +214,7 @@ namespace bpr::core {
 	struct chat_attachment
 	{
 		/// Its identity within its turn.
-		std::string                                                                                                                                                                                                                               Key;
+		std::string Key;
 		std::variant<chat_follow_up_proposal, chat_tour_check, chat_tour_focus, chat_tour_revision, chat_tour_refused, chat_tour_unchanged, chat_tour_proposal, chat_agent_verdict, chat_agent_report, chat_agent_draft_all, chat_agent_findings, chat_finding_edit_proposal>
 							  Payload;
 		chat_attachment_place Place = chat_attachment_place::after_ending;

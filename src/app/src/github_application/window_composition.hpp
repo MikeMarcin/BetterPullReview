@@ -179,7 +179,6 @@
 	#include "bpr/application/agent_conversation.hpp"
 	#include "bpr/application/agent_conversation_host.hpp"
 	#include "bpr/application/agent_finding_card_host.hpp"
-	#include "bpr/application/finding_edit_host.hpp"
 	#include "bpr/application/agent_finding_host.hpp"
 	#include "bpr/application/agent_invocation_host.hpp"
 	#include "bpr/application/agent_program_resolution.hpp"
@@ -191,6 +190,7 @@
 	#include "bpr/application/agent_workspace.hpp"
 	#include "bpr/application/claude_process_wrapper.hpp"
 	#include "bpr/application/clone_link_host.hpp"
+	#include "bpr/application/finding_edit_host.hpp"
 	#include "bpr/application/mcp_context_helper_supervisor.hpp"
 	#include "bpr/application/prompt_macro_host.hpp"
 	#include "bpr/application/prompt_turn_name_host.hpp"
@@ -580,9 +580,9 @@ namespace bpr::app {
 		/// lane, the host of the window's follow-ups, the window they are
 		/// shown in, and each finding's suggested comment as a follow-up
 		/// updated it, by its follow-up key.
-		std::unique_ptr<worker_executor>                  FollowUpLane;
-		std::unique_ptr<application::follow_up_host>      FollowUp;
-		std::map<std::string, std::string>                FollowUpRevisions;
+		std::unique_ptr<worker_executor>             FollowUpLane;
+		std::unique_ptr<application::follow_up_host> FollowUp;
+		std::map<std::string, std::string>           FollowUpRevisions;
 		/// [[BPR-2465]]. Each report finding a chat was opened about, by its
 		/// follow-up key: where its kept state and its edit are kept, and the
 		/// finding as its agent wrote it, which an applied change is kept
@@ -592,7 +592,7 @@ namespace bpr::app {
 			core::report_finding_key Key;
 			core::finding_content    Written;
 		};
-		std::map<std::string, follow_up_finding> FollowUpFindings;
+		std::map<std::string, follow_up_finding>          FollowUpFindings;
 		std::uint64_t                                     WritingHookSubscription = 0;
 		std::unique_ptr<review_tour_publication_workflow> TourPublication;
 		std::unique_ptr<conversation_reply_workflow>      ConversationReply;

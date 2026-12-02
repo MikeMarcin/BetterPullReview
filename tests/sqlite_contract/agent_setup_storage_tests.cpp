@@ -531,23 +531,23 @@ try {
 
 		// [[BPR-2465]]. What a person applied to a finding from its chat,
 		// read back after a restart; a restored finding has no row.
-		auto       edits = adapters::sqlite::make_finding_edit_store(scratch.path());
-		auto       moved = core::finding_edit_record{ };
-		moved.Findings   = block;
-		moved.Ordinal    = 1U;
-		moved.Place      = core::finding_place{ .Path = "src/engine/renderer.h", .First = 7U, .Last = 7U };
+		auto edits         = adapters::sqlite::make_finding_edit_store(scratch.path());
+		auto moved         = core::finding_edit_record{ };
+		moved.Findings     = block;
+		moved.Ordinal      = 1U;
+		moved.Place        = core::finding_place{ .Path = "src/engine/renderer.h", .First = 7U, .Last = 7U };
 		moved.CommentPlace = moved.Place;
-		auto worded      = core::finding_edit_record{ };
-		worded.Findings  = block;
-		worded.Ordinal   = 4U;
-		worded.Label     = "nitpick";
-		worded.Title     = "Say which thread owns it";
-		worded.Body      = "";
-		worded.Comment   = "nitpick: name the thread.\n\n```suggestion\nint Height = 1;\n```";
-		auto onFile      = core::finding_edit_record{ };
-		onFile.Findings  = block;
-		onFile.Ordinal   = 5U;
-		onFile.Place     = core::finding_place{ .Path = "README.md", .First = 0U, .Last = 0U };
+		auto worded        = core::finding_edit_record{ };
+		worded.Findings    = block;
+		worded.Ordinal     = 4U;
+		worded.Label       = "nitpick";
+		worded.Title       = "Say which thread owns it";
+		worded.Body        = "";
+		worded.Comment     = "nitpick: name the thread.\n\n```suggestion\nint Height = 1;\n```";
+		auto onFile        = core::finding_edit_record{ };
+		onFile.Findings    = block;
+		onFile.Ordinal     = 5U;
+		onFile.Place       = core::finding_place{ .Path = "README.md", .First = 0U, .Last = 0U };
 		expect(edits->load() == std::optional{ std::vector<core::finding_edit_record>{ } }, "no edit is kept at first");
 		expect(edits->store(moved) && edits->store(worded) && edits->store(onFile), "a moved, a reworded and a file's finding are kept");
 		edits.reset();

@@ -14,11 +14,11 @@
 /// and Discard; the report draws an edited finding as it stands, says it was
 /// moved or edited by the reviewer and offers Restore original.
 #include "bpr/core/agent_report.hpp"
-#include "bpr/core/finding_edit.hpp"
-#include "bpr/qt/agent_report_view.hpp"
 #include "bpr/core/chat_notice.hpp"
 #include "bpr/core/epoch_model.hpp"
+#include "bpr/core/finding_edit.hpp"
 #include "bpr/qt/agent_feature.hpp"
+#include "bpr/qt/agent_report_view.hpp"
 #include "bpr/qt/agent_run_status.hpp"
 #include "bpr/qt/ask_menu.hpp"
 #include "bpr/qt/item_side_chat.hpp"
@@ -668,12 +668,12 @@ namespace {
 	/// Apply and Discard. Nothing leaves but the intent.
 	void test_a_finding_chat_proposes_a_change_the_person_applies()
 	{
-		auto page = QWidget{ };
-		auto chat = new qt::item_side_chat{ &page };
-		auto done = pressed{ };
-		auto applied   = std::vector<std::pair<std::uint64_t, core::finding_edit_scope>>{ };
-		auto discarded = std::vector<std::uint64_t>{ };
-		auto wired     = intents(done);
+		auto page         = QWidget{ };
+		auto chat         = new qt::item_side_chat{ &page };
+		auto done         = pressed{ };
+		auto applied      = std::vector<std::pair<std::uint64_t, core::finding_edit_scope>>{ };
+		auto discarded    = std::vector<std::uint64_t>{ };
+		auto wired        = intents(done);
 		wired.ApplyEdit   = [&applied](const std::uint64_t aId, const core::finding_edit_scope aScope) { applied.emplace_back(aId, aScope); };
 		wired.DiscardEdit = [&discarded](const std::uint64_t aId) { discarded.push_back(aId); };
 		chat->set_intents(std::move(wired));
@@ -756,7 +756,7 @@ namespace {
 		auto* const warned = shown<QLabel>(*chat, QStringLiteral("itemSideChatEditTarget"));
 		expect(warned != nullptr && warned->property("warning").toBool()
 				   && warned->text()
-						  == QStringLiteral("GitHub can't attach a comment to line 2: no change in this pull request is near it. The nearest line it takes is 4. You can still move the finding here; its draft will offer Move, Place nearby and Post on file."),
+					   == QStringLiteral("GitHub can't attach a comment to line 2: no change in this pull request is near it. The nearest line it takes is 4. You can still move the finding here; its draft will offer Move, Place nearby and Post on file."),
 			   "an unattachable line is a warning that names the draft's fixes: " + (warned != nullptr ? warned->text().toStdString() : std::string{ "none" }));
 		expect(chat->edit_apply_button()->isEnabled() && chat->edit_apply_button()->hasFocus(), "and can still be applied");
 		expect(chat->answers().back() == QStringLiteral("I propose the change below."), "a block alone still reads as an answer");
@@ -811,18 +811,18 @@ namespace {
 									   "### question: Should the size start at zero?\n\n`src/engine/renderer.h:14-15`\n\nIt asserts until the first resize.\n" };
 		// The page: an edited finding as it stands, its history and Restore.
 		{
-			const auto report  = core::dress_report(text);
-			auto       actions = qt::report_page_actions{ .Findings = core::report_findings(report) };
-			actions.Link       = [](const std::uint32_t aOutline, const qt::report_link aLink) { return QStringLiteral("action-%1-%2").arg(aOutline).arg(static_cast<int>(aLink)); };
-			const auto& item     = report.Sections.at(0).Items.at(0);
-			const auto  written  = core::finding_content_of(item, actions.Findings.at(0));
-			auto        now      = written;
-			now.Place            = { .Path = "src/engine/renderer.h", .First = 7U, .Last = 7U };
-			now.CommentPlace     = now.Place;
-			now.Label            = "nitpick";
-			const auto record    = core::finding_edit_record_of({ }, item.Outline, written, now);
-			const auto restore   = QStringLiteral("action-%1-%2").arg(item.Outline).arg(static_cast<int>(qt::report_link::restore_original));
-			const auto unedited  = qt::report_page_html(report, { }, actions);
+			const auto report   = core::dress_report(text);
+			auto       actions  = qt::report_page_actions{ .Findings = core::report_findings(report) };
+			actions.Link        = [](const std::uint32_t aOutline, const qt::report_link aLink) { return QStringLiteral("action-%1-%2").arg(aOutline).arg(static_cast<int>(aLink)); };
+			const auto& item    = report.Sections.at(0).Items.at(0);
+			const auto  written = core::finding_content_of(item, actions.Findings.at(0));
+			auto        now     = written;
+			now.Place           = { .Path = "src/engine/renderer.h", .First = 7U, .Last = 7U };
+			now.CommentPlace    = now.Place;
+			now.Label           = "nitpick";
+			const auto record   = core::finding_edit_record_of({ }, item.Outline, written, now);
+			const auto restore  = QStringLiteral("action-%1-%2").arg(item.Outline).arg(static_cast<int>(qt::report_link::restore_original));
+			const auto unedited = qt::report_page_html(report, { }, actions);
 			expect(!unedited.contains(restore) && !unedited.contains(QStringLiteral("by you")) && unedited.contains(QStringLiteral("src/engine/renderer.h:3")), "a finding as its agent wrote it says nothing of edits");
 			actions.Edits.push_back({ .Outline = item.Outline, .Now = now, .History = core::finding_history_of(written, record) });
 			const auto edited = qt::report_page_html(report, { }, actions);
@@ -872,8 +872,8 @@ namespace {
 			   "the page shows it moved, and where Draft comment drafts:\n" + page.toStdString());
 		expect(view.finding_history(view.findings().at(1).Outline).isEmpty(), "the other finding has no history");
 		// A finding moved alone: the comment drafts where it was.
-		auto apart         = *asked->Written;
-		apart.Place        = now.Place;
+		auto apart  = *asked->Written;
+		apart.Place = now.Place;
 		expect(kept.remember(core::finding_edit_record_of(asked->Key.Findings, asked->Key.Ordinal, *asked->Written, apart)), "the finding alone is moved");
 		view.refresh_edits();
 		expect(view.findings().at(0).First == 3U && view.finding_request(outline)->Finding->Place.First == 7U && view.finding_history(outline) == QStringLiteral("Moved from line 3 by you. Its comment goes on line 3.")

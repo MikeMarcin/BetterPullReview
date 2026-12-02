@@ -103,7 +103,7 @@ namespace bpr::app {
 			if (Closing || aState == qt::agent_finding_card_state::working) {
 				return;
 			}
-			const auto made = aState == qt::agent_finding_card_state::drafted && aNote != 0U && aNote != aOld;
+			const auto made = aState == qt::agent_finding_card_state::drafted && aNote != aOld;
 			if (made && pending) {
 				static_cast<void>(start_review_on_shown_draft());
 			}

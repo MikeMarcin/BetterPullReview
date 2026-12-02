@@ -225,13 +225,13 @@ namespace {
 				   && !comment.FindingChanged && comment.CommentMoved && comment.CommentReworded,
 			   "the comment alone: the finding in the report stays");
 
-		auto changed  = now;
-		changed.Title = "Someone changed it meanwhile";
+		auto changed     = now;
+		changed.Title    = "Someone changed it meanwhile";
 		const auto stale = core::apply_finding_edit(plan, finding_edit_scope::finding_and_comment, changed, read_facts());
 		expect(stale.Refusal == finding_edit_refusal::target_changed && stale.Result == changed, "a finding that changed since the proposal is not written over");
 
-		auto words         = core::finding_edit_request{ };
-		words.Comment      = "question: which thread?";
+		auto words          = core::finding_edit_request{ };
+		words.Comment       = "question: which thread?";
 		const auto reworded = *core::plan_finding_edit(now, words, 5U, { }).Proposal;
 		expect(core::apply_finding_edit(reworded, finding_edit_scope::finding, now, { }).Refusal == finding_edit_refusal::nothing_chosen, "a scope the proposal changes nothing of is refused");
 		expect(core::apply_finding_edit(reworded, finding_edit_scope::comment, now, { }).Refusal == finding_edit_refusal::none, "words change with no facts about a place");
@@ -323,10 +323,10 @@ namespace {
 
 	void test_the_report_shows_the_edit()
 	{
-		const auto report = core::dress_report("# Review of #21\n\n**Verdict:** Ready with comments\n\nSmall things.\n\n## Worth a look\n\n"
-											   "### issue (non-blocking): Nothing says which thread owns the renderer\n\n`src/engine/renderer.h:3`\n\n"
-											   "The class has no word on its thread.\n\n```cpp\nclass Renderer\n```\n\nThe same goes for `resize` on line 7.\n\n"
-											   "### nitpick: The comment says what, not why\n\n`src/engine/renderer.cpp:11`\n\nIt restates the code.\n");
+		const auto report   = core::dress_report("# Review of #21\n\n**Verdict:** Ready with comments\n\nSmall things.\n\n## Worth a look\n\n"
+												 "### issue (non-blocking): Nothing says which thread owns the renderer\n\n`src/engine/renderer.h:3`\n\n"
+												 "The class has no word on its thread.\n\n```cpp\nclass Renderer\n```\n\nThe same goes for `resize` on line 7.\n\n"
+												 "### nitpick: The comment says what, not why\n\n`src/engine/renderer.cpp:11`\n\nIt restates the code.\n");
 		const auto findings = core::report_findings(report);
 		expect(report.Sections.size() == 1U && report.Sections[0].Items.size() == 2U && findings.size() == 2U, "the report has two findings");
 		const auto& item     = report.Sections[0].Items[0];
@@ -337,15 +337,15 @@ namespace {
 		expect(core::edit_report(report, { }) == report, "no edits, the report as written");
 		expect(core::edit_report(report, { { .Outline = item.Outline, .Now = original, .History = { } } }) == report, "an edit that changes nothing leaves the report, its tally too, as written");
 
-		auto now         = original;
-		now.Place        = { .Path = "src/engine/renderer.h", .First = 7U, .Last = 7U };
-		now.CommentPlace = now.Place;
-		now.Label        = "nitpick";
-		now.Title        = "resize does not say which thread may call it";
-		now.Body         = "Nothing names the render thread.";
-		auto digest      = core::agent_findings_digest{ };
-		const auto record = core::finding_edit_record_of(digest, item.Outline, original, now);
-		const auto shown  = core::edit_report(report, { { .Outline = item.Outline, .Now = now, .History = core::finding_history_of(original, record) } });
+		auto now           = original;
+		now.Place          = { .Path = "src/engine/renderer.h", .First = 7U, .Last = 7U };
+		now.CommentPlace   = now.Place;
+		now.Label          = "nitpick";
+		now.Title          = "resize does not say which thread may call it";
+		now.Body           = "Nothing names the render thread.";
+		auto        digest = core::agent_findings_digest{ };
+		const auto  record = core::finding_edit_record_of(digest, item.Outline, original, now);
+		const auto  shown  = core::edit_report(report, { { .Outline = item.Outline, .Now = now, .History = core::finding_history_of(original, record) } });
 		const auto& edited = shown.Sections[0].Items[0];
 		expect(edited.Place == "src/engine/renderer.h:7" && edited.PlaceLink.empty() && edited.Label == "nitpick" && edited.Tone == core::report_tone_of("nitpick") && edited.Heading == now.Title, "the item wears its place, label, tone and title as they are now");
 		expect(edited.Body.size() == 2U && edited.Body[0].Kind == core::dressed_block_kind::paragraph && edited.Body[0].Text == now.Body && edited.Body[1].Kind == core::dressed_block_kind::code && edited.Body[1] == item.Body[1],
@@ -421,10 +421,10 @@ namespace {
 		expect(core::restore_follow_up(state, { }) == core::follow_up_refusal::none && !state.Edit && state.EditRefused == finding_edit_refusal::none, "another session opens with no proposal");
 
 		// An item that is not a report's finding keeps its answer whole.
-		auto bare    = subject();
-		bare.Finding = std::nullopt;
-		auto other   = core::open_follow_up(bare);
-		const auto q = core::ask_follow_up(other, "move it to line 7");
+		auto bare        = subject();
+		bare.Finding     = std::nullopt;
+		auto       other = core::open_follow_up(bare);
+		const auto q     = core::ask_follow_up(other, "move it to line 7");
 		expect(q.Request && !contains(q.Request->Message, "bpr-finding-edit"), "a finding card with no report is told of no block");
 		expect(core::settle_follow_up(other, q.Request->Id, "No.\n\n" + std::string{ move_block }) == core::follow_up_refusal::none && !other.Edit && contains(other.Rounds[0].Answer, "bpr-finding-edit"), "and its answer is shown as written");
 	}

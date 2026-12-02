@@ -306,17 +306,17 @@ namespace bpr::qt {
 		QPushButton*          Send        = nullptr;
 		QPushButton*          ApplyButton = nullptr;
 		/// The proposal's card while one waits; the transcript owns it.
-		QPointer<QWidget>                                                           ProposalCard;
-		QPointer<QLabel>                                                            ProposalText;
-		QPointer<QPushButton>                                                       UseButton;
-		QPointer<QPushButton>                                                       DiscardButton;
+		QPointer<QWidget>     ProposalCard;
+		QPointer<QLabel>      ProposalText;
+		QPointer<QPushButton> UseButton;
+		QPointer<QPushButton> DiscardButton;
 		/// [[BPR-2465]]. The proposed change's card while one waits.
-		QPointer<QWidget>     EditCard;
-		QPointer<QPushButton> EditApply;
-		QPointer<QPushButton> EditDiscard;
-		QPointer<QCheckBox>   EditFinding;
-		QPointer<QCheckBox>   EditComment;
-		QPointer<QLabel>      EditTarget;
+		QPointer<QWidget>                                                           EditCard;
+		QPointer<QPushButton>                                                       EditApply;
+		QPointer<QPushButton>                                                       EditDiscard;
+		QPointer<QCheckBox>                                                         EditFinding;
+		QPointer<QCheckBox>                                                         EditComment;
+		QPointer<QLabel>                                                            EditTarget;
 		std::function<void(std::vector<application::markdown_code_syntax_request>)> CodeDispatch;
 		QWidget*                                                                    ResizeHandle = nullptr;
 		/// The page the column stands beside, whose width bounds it.

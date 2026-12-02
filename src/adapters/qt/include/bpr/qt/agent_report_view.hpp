@@ -378,15 +378,15 @@ namespace bpr::qt {
 		/// The report's findings, and what became of each keep action, by
 		/// the report's turn and the action's row (0: the summary), so a
 		/// report opened again says what was already kept.
-		std::vector<core::report_finding>                                   Findings;
+		std::vector<core::report_finding> Findings;
 		/// [[BPR-2465]]. The findings as the report wrote them (`Findings`
 		/// are these with the reviewer's edits: where each comment goes and
 		/// what it says), and the edited ones as the page draws them.
-		std::vector<core::report_finding>                                           WrittenFindings;
-		std::vector<core::report_item_edit>                                         Edits;
-		std::function<core::finding_edit_record(const core::report_finding_key&)>   EditSource;
-		std::function<void(const report_draft&)>                                    RestoreDispatch;
-		std::map<std::uint64_t, std::map<std::uint32_t, report_keep_state>> Keeps;
+		std::vector<core::report_finding>                                         WrittenFindings;
+		std::vector<core::report_item_edit>                                       Edits;
+		std::function<core::finding_edit_record(const core::report_finding_key&)> EditSource;
+		std::function<void(const report_draft&)>                                  RestoreDispatch;
+		std::map<std::uint64_t, std::map<std::uint32_t, report_keep_state>>       Keeps;
 		/// [[BPR-2231]]. The digest the report's own records are kept under.
 		core::agent_findings_digest ReportDigest{ };
 		report_keep_records         KeepRecords;

@@ -205,9 +205,15 @@ namespace bpr::app {
 		}
 		if (std::exchange(FollowUpAdopt, false) && FollowUp != nullptr) {
 			auto rounds = std::vector<core::follow_up_round>{ };
+			// [[BPR-2465]]. A stored answer about a report's finding may end
+			// in the block it proposed a change with: the chat shows its
+			// words, as it did when it was answered. The proposal itself was
+			// applied or discarded then, and does not come back.
+			const auto finding = FollowUp->projection().Open && FollowUp->projection().Open->Subject.Finding;
 			for (const auto& turn : aView.Turns) {
 				if (turn.Outcome == core::agent_turn_outcome::answered) {
-					rounds.push_back({ .Question = turn.Asked, .Answer = turn.Answered });
+					auto said = finding ? core::read_finding_edit_answer(turn.Answered).Prose : turn.Answered;
+					rounds.push_back({ .Question = turn.Asked, .Answer = said.empty() ? std::string{ "I proposed a change." } : std::move(said) });
 				}
 			}
 			static_cast<void>(FollowUp->restore(std::move(rounds)));

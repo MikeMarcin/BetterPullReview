@@ -179,7 +179,10 @@ namespace bpr::core {
 			const auto at    = static_cast<std::size_t>(std::distance(aItem.Body.begin(), first));
 			std::erase_if(aItem.Body, [](const dressed_block& aBlock) { return aBlock.Kind == dressed_block_kind::paragraph; });
 			if (!aBody.empty()) {
-				aItem.Body.insert(aItem.Body.begin() + static_cast<std::ptrdiff_t>(std::min(at, aItem.Body.size())), dressed_block{ .Kind = dressed_block_kind::paragraph, .Text = aBody });
+				auto block = dressed_block{ };
+				block.Kind = dressed_block_kind::paragraph;
+				block.Text = aBody;
+				aItem.Body.insert(aItem.Body.begin() + static_cast<std::ptrdiff_t>(std::min(at, aItem.Body.size())), std::move(block));
 			}
 		}
 

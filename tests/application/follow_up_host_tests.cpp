@@ -319,7 +319,7 @@ auto main() -> int
 		});
 		// The window's facts: the file's lines are read on the second asking.
 		auto judged = std::vector<core::finding_place>{ };
-		auto facts = core::finding_target_facts{ .FileInPullRequest = true, .Reading = true, .BaseToHead = std::nullopt };
+		auto facts  = core::finding_target_facts{ .FileInPullRequest = true, .Reading = true, .BaseToHead = std::nullopt };
 		edits.set_target_facts([&](const core::finding_place& aPlace) {
 			judged.push_back(aPlace);
 			return facts;
@@ -347,8 +347,8 @@ auto main() -> int
 		expect(edits.apply_edit(id, core::finding_edit_scope::finding_and_comment).Refusal == core::finding_edit_refusal::reading && shown.back().Open->Edit, "Apply waits for the file's lines");
 
 		// The lines arrive: ten at the head, changed around line 7.
-		facts.Reading    = false;
-		facts.BaseToHead = core::line_correspondence{ .LeftLines = 9U, .RightLines = 10U, .Unchanged = { { .Left = 0U, .Right = 0U, .Length = 6U }, { .Left = 6U, .Right = 7U, .Length = 3U } } };
+		facts.Reading          = false;
+		facts.BaseToHead       = core::line_correspondence{ .LeftLines = 9U, .RightLines = 10U, .Unchanged = { { .Left = 0U, .Right = 0U, .Length = 6U }, { .Left = 6U, .Right = 7U, .Length = 3U } } };
 		const auto shownBefore = shown.size();
 		edits.judge_edits();
 		expect(shown.size() == shownBefore + 1U && shown.back().Open->Edit->Target.Standing == core::finding_target_standing::attachable, "told the facts changed, the host judges again and publishes");
@@ -394,23 +394,23 @@ auto main() -> int
 				return true;
 			}
 		};
-		auto digest          = core::agent_findings_digest{ };
-		digest[0]            = 9U;
-		auto stored          = core::finding_edit_record{ };
-		stored.Findings      = digest;
-		stored.Ordinal       = 1U;
-		stored.Title         = "Kept from before";
-		auto older           = stored;
-		older.Ordinal        = 2U;
-		older.Place          = core::finding_place{ .Path = "src/a.cpp", .First = 7U, .Last = 7U };
-		older.CommentPlace   = older.Place;
+		auto digest        = core::agent_findings_digest{ };
+		digest[0]          = 9U;
+		auto stored        = core::finding_edit_record{ };
+		stored.Findings    = digest;
+		stored.Ordinal     = 1U;
+		stored.Title       = "Kept from before";
+		auto older         = stored;
+		older.Ordinal      = 2U;
+		older.Place        = core::finding_place{ .Path = "src/a.cpp", .First = 7U, .Last = 7U };
+		older.CommentPlace = older.Place;
 		memory_store store;
-		store.Kept           = std::vector{ stored, older };
-		held_lane  effects;
-		held_lane  lane;
-		auto       loaded = 0;
-		auto       kept   = application::finding_edit_host{ { .Store = &store, .Effects = &effects, .Decision = &lane, .Loaded = [&loaded] { ++loaded; } } };
-		auto       moved  = stored;
+		store.Kept = std::vector{ stored, older };
+		held_lane effects;
+		held_lane lane;
+		auto      loaded = 0;
+		auto      kept   = application::finding_edit_host{ { .Store = &store, .Effects = &effects, .Decision = &lane, .Loaded = [&loaded] { ++loaded; } } };
+		auto      moved  = stored;
 		moved.Title.reset();
 		moved.Label = "nitpick";
 		expect(!kept.is_loaded() && kept.remember(moved) && kept.memory().recall(digest, 1U) == moved, "an edit made before the store answered is remembered at once");

@@ -51,6 +51,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QDir>
+#include <QLineEdit>
 #include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -134,11 +135,11 @@ namespace {
 		options.FixtureAgentSession = true;
 		auto terminal               = false;
 		auto startup                = access::start(app::detail::github_public_path_fixture::nested_folders_v1, std::move(options), [&](auto aResult) {
-            terminal = true;
-            if (aResult) {
-                aSession.Application = std::move(*aResult);
-            }
-        });
+			terminal = true;
+			if (aResult) {
+				aSession.Application = std::move(*aResult);
+			}
+		});
 		wait([&] { return terminal && startup && startup->is_quiescent(); }, "startup terminal");
 		expect(aSession.Application != nullptr, "startup succeeds");
 		aSession.Application->show();
@@ -195,12 +196,12 @@ auto main(int argc, char** argv) -> int
 	auto run = session{ };
 	try {
 		start(run, dataRoot);
-		auto*       window = &run.Application->window();
-		auto*       tab    = window->agent_tab();
-		const auto  before = access::review_mutation_evidence(*run.Application);
-		const auto  unsent = [&] {
-            const auto after = access::review_mutation_evidence(*run.Application);
-            return after.Submissions == before.Submissions && after.StoredComments == before.StoredComments && after.NativePosts == before.NativePosts && after.FilePosts == before.FilePosts;
+		auto*      window = &run.Application->window();
+		auto*      tab    = window->agent_tab();
+		const auto before = access::review_mutation_evidence(*run.Application);
+		const auto unsent = [&] {
+			const auto after = access::review_mutation_evidence(*run.Application);
+			return after.Submissions == before.Submissions && after.StoredComments == before.StoredComments && after.NativePosts == before.NativePosts && after.FilePosts == before.FilePosts;
 		};
 
 		// Review src/engine/renderer.h: the report.

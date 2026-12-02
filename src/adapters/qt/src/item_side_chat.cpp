@@ -236,7 +236,7 @@ namespace bpr::qt {
 			}
 			const auto file = QString::fromStdString(aPlace.Path).section(QLatin1Char{ '/' }, -1);
 			if (aPlace.First == 0U) {
-				return file;
+				return QString{ file };
 			}
 			return aPlace.Last <= aPlace.First ? QStringLiteral("%1:%2").arg(file).arg(aPlace.First) : QStringLiteral("%1:%2\u2013%3").arg(file).arg(aPlace.First).arg(aPlace.Last);
 		}
@@ -270,7 +270,7 @@ namespace bpr::qt {
 		case core::finding_target_standing::refused:
 			switch (target.Refusal) {
 			case core::finding_target_refusal::not_in_pull_request: return QObject::tr("%1 is not a file this pull request changes, so the finding cannot go there.").arg(QString::fromStdString(place.Path));
-			case core::finding_target_refusal::no_such_line: {
+			case core::finding_target_refusal::no_such_line:        {
 				const auto file = QString::fromStdString(place.Path).section(QLatin1Char{ '/' }, -1);
 				return target.HeadLines == 1U ? QObject::tr("%1 has 1 line at the revision under review, so it has no %2.").arg(file, edit_lines_words(place))
 											  : QObject::tr("%1 has %2 lines at the revision under review, so it has no %3.").arg(file).arg(target.HeadLines).arg(edit_lines_words(place));

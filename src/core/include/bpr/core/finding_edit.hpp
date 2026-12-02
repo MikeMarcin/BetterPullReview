@@ -290,13 +290,7 @@ namespace bpr::core {
 		auto operator==(const finding_edit_proposal&) const -> bool = default;
 	};
 
-	/// \brief The proposal `aRequest` makes of `aCurrent`: each member given
-	/// and different is a change, a new place moves the finding and its
-	/// comment, and a place with no path keeps the finding's file.
-	/// `aFacts` are the new place's (ignored when the place does not change).
-	/// \returns The refusal for a request that changes nothing, a part beyond
-	/// its bound or a malformed place. A place the judge refuses still makes
-	/// a proposal, which says why it cannot be applied.
+	/// \brief A request planned: the proposal, or why it makes none.
 	struct finding_edit_plan
 	{
 		finding_edit_refusal                 Refusal = finding_edit_refusal::none;
@@ -304,6 +298,13 @@ namespace bpr::core {
 
 		auto operator==(const finding_edit_plan&) const -> bool = default;
 	};
+	/// \brief The proposal `aRequest` makes of `aCurrent`: each member given
+	/// and different is a change, a new place moves the finding and its
+	/// comment, and a place with no path keeps the finding's file.
+	/// `aFacts` are the new place's (ignored when the place does not change).
+	/// \returns The refusal for a request that changes nothing, a part beyond
+	/// its bound or a malformed place. A place the judge refuses still makes
+	/// a proposal, which says why it cannot be applied.
 	[[nodiscard]] auto plan_finding_edit(const finding_content& aCurrent, const finding_edit_request& aRequest, std::uint64_t aId, const finding_target_facts& aFacts) -> finding_edit_plan;
 
 	/// \brief The scopes a person can choose for these changes, the default
