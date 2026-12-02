@@ -720,7 +720,11 @@ namespace bpr::app {
 			preview.Resume = true;
 			preview.Status = publication_status(preview.Result);
 		} else {
-			const auto prepared = prepare_tour_plan(loaded->Draft, context->Binding, aOptions, context->Qualified);
+			// [[BPR-2462]]. GitHub's files at the draft's head place a stop
+			// Draft Tour proposed, whose lines no blob names.
+			const auto atHead   = read->Target.Head == loaded->Draft.ObservedHead.value_or(loaded->Draft.Head);
+			const auto files    = atHead ? tour_anchor_files_of(read->Snapshot) : std::vector<core::tour_anchor_file>{ };
+			const auto prepared = prepare_tour_plan(loaded->Draft, context->Binding, aOptions, context->Qualified, files);
 			preview.Plan        = prepared.Plan;
 			preview.Status      = prepared.Status;
 			if (read->Target.Head != loaded->Draft.ObservedHead.value_or(loaded->Draft.Head)) {

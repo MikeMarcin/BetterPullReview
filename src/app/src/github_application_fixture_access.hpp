@@ -744,6 +744,10 @@ namespace bpr::app::detail {
 		/// author, reads it as a draft, and its mutation provider changes the
 		/// draft state; off, no course offers Ready for review.
 		bool ChangesDraftState = false;
+		/// [[BPR-2460]]. The fixture reads its pull request as a draft and
+		/// nothing else changes: its author, and so whose it is, stay the
+		/// fixture's own. For a fixture whose viewer already is the author.
+		bool ServesDraft = false;
 		/// [[BPR-1826]]. The state the fixture's pull request is read in:
 		/// closed or merged, as GitHub's REST answer says it (`state`
 		/// "closed", with `merged` for a merged one). Absent, it is open.

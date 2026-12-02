@@ -38,6 +38,8 @@ namespace bpr::core::detail {
 		std::string                Instructions;
 		/// [[BPR-2307]]. Left out when off.
 		std::optional<bool> LauncherSandbox;
+		/// [[BPR-2463]]. Left out when native.
+		std::optional<std::string> Skills;
 	};
 	struct wire_prompt
 	{
@@ -109,7 +111,7 @@ struct glz::meta<bpr::core::detail::wire_agent>
 	static constexpr auto value = object("id", &value_type::PortableId, "name", &value_type::Name, "protocol", &value_type::Protocol, "preset", &value_type::Preset, "program_name", &value_type::ProgramName,
 										 "arguments", &value_type::Arguments, "check_arguments", &value_type::CheckArguments, "model", &value_type::Model, "effort", &value_type::Effort,
 										 "strict_run_checks", &value_type::StrictRunChecks, "scratch_starts", &value_type::ScratchStarts, "builds_and_tests", &value_type::BuildsAndTests,
-										 "mcp_servers", &value_type::McpServers, "instructions", &value_type::Instructions, "launcher_sandbox", &value_type::LauncherSandbox);
+										 "mcp_servers", &value_type::McpServers, "instructions", &value_type::Instructions, "launcher_sandbox", &value_type::LauncherSandbox, "skills", &value_type::Skills);
 };
 template <>
 struct glz::meta<bpr::core::detail::wire_prompt>
@@ -740,6 +742,7 @@ namespace bpr::core {
 		case agent_field::builds_and_tests:  return "builds_and_tests";
 		case agent_field::mcp_servers:       return "mcp_servers";
 		case agent_field::instructions:      return "instructions";
+		case agent_field::skills:            return "skills";
 		}
 		return "name";
 	}
@@ -814,6 +817,7 @@ namespace bpr::core {
 		agent.BuildsAndTests        = aEntry.BuildsAndTests;
 		agent.McpServers            = aEntry.McpServers;
 		agent.Instructions          = aEntry.Instructions;
+		agent.Skills                = aEntry.Skills;
 		agent.RelyOnLauncherSandbox = aEntry.RelyOnLauncherSandbox;
 		agent.ProgramName           = needs_program(agent) ? file_name(aEntry.Program) : std::string{ };
 		return agent;
@@ -881,6 +885,7 @@ namespace bpr::core {
 			wire.McpServers      = std::string{ stable_name(agent.McpServers) };
 			wire.Instructions    = std::string{ stable_name(agent.Instructions) };
 			wire.LauncherSandbox = agent.RelyOnLauncherSandbox ? std::optional{ true } : std::nullopt;
+			wire.Skills          = agent.Skills == skill_delivery::copy ? std::optional{ std::string{ stable_name(agent.Skills) } } : std::nullopt;
 			file.Agents.push_back(std::move(wire));
 		}
 		for (const auto& prompt : aConfiguration.Prompts) {
@@ -1022,11 +1027,13 @@ namespace bpr::core {
 			// know makes the file malformed, as any other unknown value does.
 			const auto mcp          = parse_agent_mcp_servers(wire.McpServers);
 			const auto instructions = parse_agent_instruction_delivery(wire.Instructions);
-			if (!mcp || !instructions) {
+			const auto skills       = wire.Skills ? parse_skill_delivery(*wire.Skills) : std::optional{ skill_delivery::native };
+			if (!mcp || !instructions || !skills) {
 				return std::unexpected(configuration_file_refusal::malformed);
 			}
 			item.Agent.McpServers   = *mcp;
 			item.Agent.Instructions = *instructions;
+			item.Agent.Skills       = *skills;
 			const auto protocol     = protocol_of(wire.Protocol);
 			const auto preset       = wire.Preset ? preset_of(*wire.Preset) : std::nullopt;
 			if (!protocol || (wire.Preset && !preset)) {
@@ -1189,6 +1196,7 @@ namespace bpr::core {
 		differ(aBefore.McpServers != aAfter.McpServers, agent_field::mcp_servers);
 		differ(aBefore.Instructions != aAfter.Instructions, agent_field::instructions);
 		differ(aBefore.RelyOnLauncherSandbox != aAfter.RelyOnLauncherSandbox, agent_field::launcher_sandbox);
+		differ(aBefore.Skills != aAfter.Skills, agent_field::skills);
 		return fields;
 	}
 
@@ -1215,6 +1223,7 @@ namespace bpr::core {
 		// setting and applied as the file says.
 		entry.McpServers   = aAgent.McpServers;
 		entry.Instructions = aAgent.Instructions;
+		entry.Skills       = aAgent.Skills;
 		// [[BPR-2307]]. Codex's own sandbox is never turned off by a file
 		// alone: only a custom agent's, and only when accepted.
 		entry.RelyOnLauncherSandbox = !aAgent.Preset.has_value() && aAgent.RelyOnLauncherSandbox && aChoice.AcceptLauncherSandbox;

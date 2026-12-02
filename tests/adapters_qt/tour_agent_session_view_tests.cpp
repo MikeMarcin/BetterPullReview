@@ -656,6 +656,17 @@ auto main(int argc, char** argv) -> int
 	none.Stops.erase(none.Stops.begin() + 2);
 	editor.present_tour_session(session, core::propose_tour(core::tour_agent_run_id{ 10 }, none, files, draft));
 	expect(!panel->left_out()->isVisibleTo(&editor), "nothing when none were left out");
+	expect(!panel->budget_line()->isVisibleTo(&editor), "[[BPR-2461]] no budget line without a note");
+	// [[BPR-2461]]. More stops than the change's budget: every stop stays,
+	// and one quiet line says so.
+	auto over = core::propose_tour(core::tour_agent_run_id{ 11 }, none, files, draft);
+	core::note_tour_stop_budget(over, core::tour_change_size{ });
+	expect(!over.BudgetNote.empty(), "the core noted the proposal");
+	editor.present_tour_session(session, over);
+	expect(panel->budget_line()->isVisibleTo(&editor) && panel->budget_line()->text() == QString::fromStdString(over.BudgetNote), "the note shows under the proposal");
+	expect(panel->budget_line()->foregroundRole() == QPalette::PlaceholderText, "in the quiet colour");
+	editor.present_tour_session(session, core::propose_tour(core::tour_agent_run_id{ 12 }, none, files, draft));
+	expect(!panel->budget_line()->isVisibleTo(&editor), "and goes with a proposal that has none");
 	// [[BPR-1900]], owner 2026-11-06: "strongly prefer on hunk". A stop
 	// near the change wears a small quiet label; one off it says plainly it
 	// won't publish and offers Move to nearest change; none is disabled.

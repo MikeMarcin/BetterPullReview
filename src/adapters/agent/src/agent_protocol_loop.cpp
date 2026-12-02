@@ -40,6 +40,11 @@ namespace bpr::adapters::agent::detail {
 					Decoder.expect_working_directories(Request.ExpectedWorkingDirectories);
 				}
 				Decoder.report_activity(Request.ReportActivity);
+				// [[BPR-2463]]. A run that stages its skills must be told by
+				// the agent that their command is there.
+				if (Request.SkillStage) {
+					Decoder.expect_skill_command(Request.SkillStage->Command);
+				}
 				if (Request.NativeConnected) {
 					Decoder.continue_native(Request.NativeHandle, Request.NativeTurn);
 					AppServerPhase = IsAppServer ? 2U : 0U;
@@ -829,6 +834,9 @@ namespace bpr::adapters::agent::detail {
 					}
 					if (*ProtocolFailure == application::agent_protocol_failure::working_directory_mismatch && Result.RefusalReason.empty()) {
 						Result.RefusalReason = application::agent_working_directory_mismatch_reason(Result.ReportedWorkingDirectory);
+					}
+					if (*ProtocolFailure == application::agent_protocol_failure::skills_not_loaded && Result.RefusalReason.empty()) {
+						Result.RefusalReason = std::string{ application::agent_skills_not_loaded_words };
 					}
 					if (*ProtocolFailure == application::agent_protocol_failure::working_directory_unreported && Result.RefusalReason.empty()) {
 						Result.RefusalReason = application::agent_working_directory_unreported_words;

@@ -17,6 +17,7 @@
 #include "bpr/qt/writing_hooks_panel.hpp"
 #include "tour_observation.hpp"
 #include "tour_owner_service.hpp"
+#include "tour_publication_plan.hpp"
 
 #include <QAction>
 #include <QByteArrayView>
@@ -1015,7 +1016,7 @@ namespace bpr::app {
 		PendingWriting     = writing_operation{ *request, std::move(sources), { }, false, readOnly, std::nullopt };
 		Window->tour_editor()->show_writing_notice(notice);
 		const auto asked = Window->tour_editor()->request_name(aHook);
-		// [[BPR-1916]]. The skills the hook names, inline. [[BPR-2051]] A
+		// [[BPR-1916]]. The skills the hook names. [[BPR-2051]] A
 		// stop's Enhance sends the stop's Enhance prompt, and its skills.
 		auto skills         = skill_run_for(core::writing_instructions_for(aHook, request->Scope));
 		auto text           = prompt->Message + (upFront ? application::render_up_front_diff(files) : std::string{ }) + skills.Directive;
@@ -2007,7 +2008,7 @@ namespace bpr::app {
 																					  : "modified";
 			files.push_back({ file.Path, change, file.HeadHunks });
 		}
-		// [[BPR-1916]]. The skills the question names, inline; an unknown
+		// [[BPR-1916]]. The skills the question names; an unknown
 		// name stays text, said once in the notice. [[BPR-1935]]: the
 		// directive is part of the prompt the bound below is checked on.
 		// RFC-BPR-0125 (AC09): a suggested prompt sent as offered names
@@ -2588,6 +2589,7 @@ namespace bpr::app {
 		core::remember_tour_proposal(TourAgent, TourProposal, std::nullopt);
 		TourProposal.reset();
 		TourDraftPending = true;
+		TourDraftChange  = application::tour_change_size_of(files);
 		Window->tour_editor()->show_writing_notice(tour_context_notice(route, bytes));
 		// [[BPR-2140]]. Its instructions are the system prompt; the message
 		// is the pull request and the tour so far.
@@ -2621,8 +2623,10 @@ namespace bpr::app {
 		}
 		// [[BPR-1900]], owner 2026-11-06: stops strongly prefer the change;
 		// where it is comes from each file's patch.
-		auto       files    = tour_anchor_files(aResult);
-		const auto proposed = core::propose_tour(*aRun, *answer, files, *draft, TourWorkspaceHead);
+		auto files    = tour_anchor_files(aResult);
+		auto proposed = core::propose_tour(*aRun, *answer, files, *draft, TourWorkspaceHead);
+		// [[BPR-2461]]. More stops than the change's budget: kept, with a note.
+		core::note_tour_stop_budget(proposed, TourDraftChange);
 		core::remember_tour_proposal(TourAgent, TourProposal, proposed);
 		// [[BPR-2138]]. What the fresh first draft said, for the whole
 		// tour's next question.
@@ -3119,35 +3123,34 @@ namespace bpr::app {
 		if (!draft || !TourPublication) {
 			return;
 		}
-		const auto anchorFiles = [this] {
-			auto result = std::vector<core::tour_anchor_file>{ };
-			for (const auto& file : WindowRead->accepted_snapshot()->Files) {
-				auto anchor = core::tour_anchor_file{ .Path = file.Path, .OnHead = file.Change != application::github_file_change::removed };
-				if (file.HeadHunks) {
-					anchor.Hunks.emplace();
-					for (const auto& [first, last] : *file.HeadHunks) {
-						anchor.Hunks->push_back({ first, last });
-					}
-				}
-				result.push_back(std::move(anchor));
+		const auto anchorFiles = [this] { return tour_anchor_files_of(*WindowRead->accepted_snapshot()); };
+		// [[BPR-2462]]. The pull request's files as GitHub read them at the
+		// tour's head are what a stop's head lines are checked against, so a
+		// stop Draft Tour proposed publishes with no comparison on this
+		// computer: a linked clone without the pull request's commits, or none.
+		const auto observeGithubFiles = [&] {
+			if (WindowRead && WindowRead->accepted_snapshot() && TourHead == draft->ObservedHead.value_or(draft->Head)) {
+				TourPublication->observe_anchors(TourHead, anchorFiles());
 			}
-			return result;
 		};
 		if (draft->Remote || !EpochHost || !LastAcceptedHandoff || !WindowRead->accepted_snapshot()) {
 			// [[BPR-2116]], RFC-BPR-0100 AC06. An update publishes an edited
 			// stop's references as permalinks, so it needs the pull request's
 			// files as a first publication does; a published tour's stops
 			// keep their destinations, so nothing else is checked here.
-			if (draft->Remote && WindowRead && WindowRead->accepted_snapshot() && TourHead == draft->ObservedHead.value_or(draft->Head)) {
-				TourPublication->observe_anchors(TourHead, anchorFiles());
-			}
+			observeGithubFiles();
 			TourPublication->dispatch(qt::tour_editor_action::preview_publication);
 			return;
 		}
 		const auto authority = workbench_authority(*LastAcceptedHandoff);
 		const auto current   = EpochHost->context(authority);
 		if (!current || TourHead != draft->ObservedHead.value_or(draft->Head)) {
-			Window->tour_editor()->show_notice(QStringLiteral("The current source comparison is not ready. Wait for the pull request to load, then Preview again."));
+			// No comparison here to re-pin earlier heads or count lines with;
+			// GitHub's own file list still places the stops on its head.
+			observeGithubFiles();
+			if (TourHead != draft->ObservedHead.value_or(draft->Head)) {
+				Window->tour_editor()->show_notice(QStringLiteral("The current source comparison is not ready. Wait for the pull request to load, then Preview again."));
+			}
 			TourPublication->dispatch(qt::tour_editor_action::preview_publication);
 			return;
 		}

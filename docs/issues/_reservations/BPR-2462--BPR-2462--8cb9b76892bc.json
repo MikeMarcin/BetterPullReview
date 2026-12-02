@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2462"
+  ],
+  "reserve_for": "tour-publish-source",
+  "purpose": "Drafted tour refused: stops need a source GitHub can show",
+  "created": "2026-12-01T21:16:14.776385+00:00",
+  "base": "c7d5a5d0447805e033ee0207e1ce2b4ac0c00d92"
+}

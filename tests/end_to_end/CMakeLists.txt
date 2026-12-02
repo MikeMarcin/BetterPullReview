@@ -3019,6 +3019,28 @@ set_tests_properties(
         PASS_REGULAR_EXPRESSION "ATTENDED_LAUNCH_OK"
 )
 
+# [[BPR-2460]]. Author's worktree through the application itself: the viewer's
+# draft read from the GHES fixture's host is on GitHub and offers a worktree,
+# and on a pack-backed fixture the window's own row and dialog set one up from
+# a scratch clone with the author's Git.
+if(TARGET Git::Git)
+    bpr_add_network_isolated_test(
+        NAME application_author_worktree_public_path
+        COMMAND
+            Python3::Interpreter
+            "${CMAKE_CURRENT_SOURCE_DIR}/author_worktree_public_path.py"
+            $<TARGET_FILE:app_better_pull_review>
+            "$<TARGET_FILE:Git::Git>"
+    )
+    set_tests_properties(
+        application_author_worktree_public_path
+        PROPERTIES
+            TIMEOUT 600
+            ENVIRONMENT "${bpr_public_path_fixture_environment}"
+            PASS_REGULAR_EXPRESSION "AUTHOR_WORKTREE_PUBLIC_PATH_OK"
+    )
+endif()
+
 bpr_add_network_isolated_test(
     NAME application_diff_workbench_shutdown_public_path
     WINDOWS_UNCONTAINED
@@ -4639,6 +4661,25 @@ foreach(course native compat stop conflict unsupported maintenance reconciliatio
     bpr_add_network_isolated_test(NAME application_review_tour_publication_${course} WINDOWS_UNCONTAINED COMMAND test_review_tour_publication_public_path ${course} "${CMAKE_CURRENT_BINARY_DIR}/review-tour-publication-${course}.png")
     set_tests_properties(application_review_tour_publication_${course} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
 endforeach()
+
+# [[BPR-2462]]. A tour Draft Tour has just made, on the Fixture agent,
+# publishes in one review on github.com and on GHES, its stops the drafted
+# head lines with no blob.
+if(BPR_BUILD_AGENT_INTEGRATIONS)
+    bpr_add_executable(test_drafted_tour_publication_public_path drafted_tour_publication_public_path.cpp)
+    target_link_libraries(test_drafted_tour_publication_public_path PRIVATE BetterPullReview::Composition)
+    target_compile_definitions(test_drafted_tour_publication_public_path PRIVATE BPR_BUILD_TESTING=1)
+    bpr_enable_hardening(test_drafted_tour_publication_public_path)
+    bpr_enable_warnings(test_drafted_tour_publication_public_path)
+    add_dependencies(test_drafted_tour_publication_public_path bpr_fixture_agent)
+    foreach(bpr_drafted_host github-com ghes)
+        bpr_add_network_isolated_test(NAME application_drafted_tour_publication_${bpr_drafted_host} WINDOWS_UNCONTAINED
+            COMMAND test_drafted_tour_publication_public_path ${bpr_drafted_host} "$<TARGET_FILE:bpr_fixture_agent>")
+        set_tests_properties(application_drafted_tour_publication_${bpr_drafted_host} PROPERTIES
+            ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 180
+            PASS_REGULAR_EXPRESSION "drafted-tour-publication:${bpr_drafted_host}:pass")
+    endforeach()
+endif()
 
 if(BPR_BUILD_AGENT_INTEGRATIONS) # [[BPR-1179]]
 bpr_add_executable(test_scoped_writing_agent scoped_writing_agent.cpp)

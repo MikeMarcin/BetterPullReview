@@ -19,8 +19,6 @@
 namespace bpr::application {
 	/// \brief The schema a whole-tour draft answers in.
 	inline constexpr std::string_view tour_draft_schema = "bpr.tour-draft.v2";
-	/// \brief The most stops a draft is asked for.
-	inline constexpr std::size_t requested_tour_stops = 12U;
 
 	/// \brief A file of the pull request as the draft is told about it.
 	struct tour_draft_file
@@ -35,6 +33,12 @@ namespace bpr::application {
 		/// whose diff is in its request up front.
 		std::optional<std::string> Patch = std::nullopt;
 	};
+
+	/// \brief [[BPR-2461]]. The size of the change the draft is asked about:
+	/// every file (not only those the request lists), each measured by
+	/// `core::measure_tour_change_file`. Draft Tour's stop budget and its
+	/// note come from it.
+	[[nodiscard]] auto tour_change_size_of(std::span<const tour_draft_file> aFiles) noexcept -> core::tour_change_size;
 
 	/// \brief [[BPR-2141]]. The bytes of every patch: what a fresh drafting
 	/// run's request would carry, against `core::maximum_up_front_diff_bytes`.

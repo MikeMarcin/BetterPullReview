@@ -305,7 +305,7 @@ namespace bpr::app {
 			aAnswer(std::unexpected{ std::string{ "Stopped." } });
 			return;
 		}
-		// The skills the question named ride inline, and the prompt ends by
+		// The skills the question named go with the round, and the prompt ends by
 		// saying what they are, as on the tool-free runner before; the round
 		// keeps the Writing style it was asked with.
 		auto launched = tour_launch{ .ReadOnly = true, .Path = core::agent_run_path::follow_up, .SystemInstructions = aAgent.Instructions, .FollowUp = true, .WritingStyle = aAgent.WritingStyle };

@@ -7,7 +7,9 @@
 #include <algorithm>
 #include <cstdlib>
 #include <iostream>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 	using namespace bpr;
@@ -764,10 +766,67 @@ namespace {
 		}
 		expect(!note_tour_steered(full, *busy, { .Text = "one too many" }), "no more than one run may take");
 	}
+
+	/// [[BPR-2461]], owner 2026-12-01: "11 stops on 4 changed files with
+	/// basic changes to each is just too much." The stop budget scales with
+	/// the change, sublinearly, and an answer past its cap keeps every stop
+	/// with a note.
+	void stop_budget()
+	{
+		const auto patch = std::string_view{ "@@ -1,4 +1,5 @@\n context\n-old\n+new\n+added\n context\n@@ -20,2 +21,1 @@\n-gone\n context\n\\ No newline at end of file\n" };
+		expect(measure_tour_change_file(patch) == tour_change_size{ .Files = 1U, .Hunks = 2U, .ChangedLines = 4U }, "a patch counts its hunks and its added and removed lines");
+		expect(measure_tour_change_file(std::nullopt) == tour_change_size{ .Files = 1U, .Hunks = 1U, .ChangedLines = 0U }, "a file without a patch is one hunk");
+		expect(measure_tour_change_file(std::string_view{ }) == tour_change_size{ .Files = 1U }, "an empty patch is a file and nothing else");
+		auto total = tour_change_size{ };
+		add_tour_change(total, measure_tour_change_file(patch));
+		add_tour_change(total, measure_tour_change_file(std::nullopt));
+		expect(total == tour_change_size{ .Files = 2U, .Hunks = 3U, .ChangedLines = 4U }, "files add up");
+
+		expect(tour_stop_budget_for(tour_change_size{ }) == tour_stop_budget{ .Target = 1U, .Cap = 2U }, "nothing measured still allows a stop");
+		expect(tour_stop_budget_for({ .Files = 1U, .Hunks = 1U, .ChangedLines = 5U }) == tour_stop_budget{ .Target = 1U, .Cap = 2U }, "one small edit: one stop");
+		expect(tour_stop_budget_for({ .Files = 2U, .Hunks = 2U, .ChangedLines = 20U }) == tour_stop_budget{ .Target = 2U, .Cap = 3U }, "two small files: two stops");
+		// The owner's case: four files, a basic change to each.
+		expect(tour_stop_budget_for({ .Files = 4U, .Hunks = 6U, .ChangedLines = 40U }) == tour_stop_budget{ .Target = 3U, .Cap = 4U }, "four files of basic changes: about three, fewer stops than files");
+		expect(tour_stop_budget_for({ .Files = 10U, .Hunks = 25U, .ChangedLines = 400U }) == tour_stop_budget{ .Target = 6U, .Cap = 9U }, "a medium change: about six");
+		expect(tour_stop_budget_for({ .Files = 40U, .Hunks = 120U, .ChangedLines = 3000U }) == tour_stop_budget{ .Target = maximum_tour_stop_target, .Cap = maximum_tour_stop_cap }, "a large change reaches the hard cap");
+		expect(tour_stop_budget_for({ .Files = 5000U, .Hunks = 50000U, .ChangedLines = 1000000U }).Cap == maximum_tour_stop_cap, "the cap holds however large");
+		static_assert(maximum_tour_stop_cap <= maximum_proposed_tour_stops, "the cap is within what an answer may hold");
+		auto previous = tour_stop_budget{ };
+		for (std::size_t files = 1U; files < 200U; ++files) {
+			const auto budget = tour_stop_budget_for({ .Files = files, .Hunks = files * 2U, .ChangedLines = files * 30U });
+			expect(budget.Target >= previous.Target && budget.Cap >= previous.Cap && budget.Target < budget.Cap, "a larger change never gets fewer stops, and the cap is above the target");
+			previous = budget;
+		}
+
+		const auto guidance = tour_stop_budget_guidance({ .Target = 3U, .Cap = 4U });
+		expect(guidance.find("about 3 stops, and never more than 4") != std::string::npos, "the request states the target and the cap");
+		expect(guidance.find("not one per file or hunk") != std::string::npos && guidance.find("merge related edits into one stop") != std::string::npos, "the request asks for one stop per idea, related edits merged");
+		expect(guidance.find("skip mechanical or trivial changes") != std::string::npos && guidance.find("Prefer fewer, richer stops") != std::string::npos, "the request asks to skip trivia and prefer fewer, richer stops");
+		expect(tour_stop_budget_guidance({ .Target = 1U, .Cap = 2U }).find("about 1 stop,") != std::string::npos, "one stop is singular");
+		expect(tour_stop_budget_guidance({ .Target = 3U, .Cap = 4U }) == guidance, "equal budgets give equal requests");
+
+		const auto four = tour_change_size{ .Files = 4U, .Hunks = 6U, .ChangedLines = 40U };
+		expect(tour_stop_budget_note(4U, four).empty(), "within the cap there is no note");
+		expect(tour_stop_budget_note(11U, four) == "11 stops for 4 files: Draft Tour aims for about 3. Discard the stops a reviewer can skip, or ask the tour chat to merge them.", "past the cap the author is told");
+		expect(tour_stop_budget_note(3U, tour_change_size{ .Files = 1U, .Hunks = 1U, .ChangedLines = 2U }).starts_with("3 stops for 1 file:"), "one file is singular");
+
+		auto answer = tour_draft_answer{ };
+		for (std::uint32_t index = 0U; index < 11U; ++index) {
+			answer.Stops.push_back({ "src/a.cpp", index + 1U, index + 1U, "Stop", "Why." });
+		}
+		const auto files = std::vector<tour_anchor_file>{ { .Path = "src/a.cpp", .OnHead = true, .HeadLines = 40U, .Hunks = std::nullopt } };
+		auto       made  = propose_tour(tour_agent_run_id{ 9 }, answer, files, review_tour{ });
+		note_tour_stop_budget(made, four);
+		expect(made.Items.size() == 11U, "no stop is dropped");
+		expect(made.BudgetNote.starts_with("11 stops for 4 files"), "the proposal carries the note");
+		note_tour_stop_budget(made, { .Files = 60U, .Hunks = 200U, .ChangedLines = 4000U });
+		expect(made.BudgetNote.empty(), "within a larger change's cap the note goes");
+	}
 }
 
 int main()
 {
+	stop_budget();
 	steered();
 	captured_targets_and_decisions();
 	revision();

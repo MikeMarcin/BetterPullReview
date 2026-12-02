@@ -62,8 +62,12 @@ namespace bpr::app {
 		// The same public gesture prepares the exact selected-thread reply,
 		// or opens the current-line draft. It cannot publish.
 		Window->comment_action()->trigger();
+		// [[BPR-2454]]. A placement warning can block publication while the
+		// selected private draft remains editable.
+		const auto* const editor = Window->review_editor();
 		if (!ReviewDraft || DraftScope != scope || ReviewDraft->Anchor != anchor
-			|| !Window->comment_action()->isEnabled() || !Window->review_editor()->publish_action()->isEnabled()) {
+			|| !Window->comment_action()->isEnabled() || !core::supported_comment_target(ReviewDraft->Anchor.Side)
+			|| editor->body_editor()->isReadOnly() || editor->rejected_candidate()) {
 			aRefused();
 			return;
 		}
@@ -593,8 +597,8 @@ namespace bpr::app {
 		if (tourPrompt) {
 			observation.TourPrompt = std::string{ aChatMessage };
 		}
-		// [[BPR-1916]]. The skills an Agent tab question names ride with
-		// it, inline. A tour writing run's come from its hook (see
+		// [[BPR-1916]]. The skills an Agent tab question names go with
+		// it. A tour writing run's come from its hook (see
 		// skill_run_for), not from its prompt's template text.
 		// RFC-BPR-0125 (AC09): a suggested prompt sent as offered names
 		// skills only in its template's own text, never in a value.
@@ -893,12 +897,15 @@ namespace bpr::app {
 		auto checks       = application::agent_run_checks::strict;
 		auto mcpServers   = core::agent_mcp_servers::off;
 		auto instructions = core::agent_instruction_delivery::system_prompt;
+		auto skills       = core::skill_delivery::native;
 		if (AgentSetup) {
 			const auto agents = AgentSetup->projection().Preferences.Agents;
 			if (const auto* const entry = core::entry_of_profile(agents, aProfile); entry != nullptr) {
 				// [[BPR-2139]], [[BPR-2140]] (owner, 2026-11-12).
 				mcpServers   = entry->McpServers;
 				instructions = entry->Instructions;
+				// [[BPR-2463]] (owner, 2026-12-01).
+				skills = entry->Skills;
 				// [[BPR-1918]]. A custom agent may opt out of strict run checks.
 				if (!entry->StrictRunChecks && !entry->Preset) {
 					checks = application::agent_run_checks::relaxed;
@@ -931,8 +938,9 @@ namespace bpr::app {
 			// Owner decision 2026-10-23: a time limit only when the reviewer set one.
 			.RunLimitMilliseconds = run_limit_milliseconds(),
 		};
-		invocation.McpServers   = mcpServers;
-		invocation.Instructions = instructions;
+		invocation.McpServers    = mcpServers;
+		invocation.Instructions  = instructions;
+		invocation.SkillDelivery = skills;
 		// [[BPR-2264]]. A person reads every answer a turn from this window
 		// gives: the Agent tab's answers, reports and suggested comments, the
 		// comment workshop, the returning questions, Explain this file,

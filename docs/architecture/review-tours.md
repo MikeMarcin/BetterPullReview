@@ -323,7 +323,19 @@ every later draft and chat turn. Feedback given while Draft Tour runs is
 sent once it proposes, and revises the stops still waiting. **Reset tour**
 ([[BPR-1931]]) asks first, naming what is lost, clears the draft, its
 proposals, chats and focus, and offers **Undo reset** until the tour changes;
-a published tour on GitHub is not touched. When Claude ran a command outside the read-only list, one
+a published tour on GitHub is not touched. Since [[BPR-2461]] (owner,
+2026-12-01: "11 stops on 4 changed files with basic changes to each is just
+too much") Draft Tour's request carries a stop budget the core sizes from the
+change (`core::tour_stop_budget_for`): weight = files + hunks / 2 + changed
+lines / 50, the target is the smallest n with n² at least the weight (1 to
+10), and the cap is the target plus half of it, at least one more and at most
+12. One small edit asks for about 1 (at most 2), four files of basic edits for
+about 3 (at most 4), ten files with 25 hunks and 400 lines for about 6 (at
+most 9). The request asks for one stop per idea rather than per file, related
+edits merged, mechanical or trivial changes skipped, and fewer, richer stops.
+An answer past the cap is kept whole: one quiet line under the proposal says
+so ("11 stops for 4 files: Draft Tour aims for about 3.") and the author
+discards stops or asks the tour chat to merge them. When Claude ran a command outside the read-only list, one
 quiet line under the proposal says how many, with a link to them in the
 transcript (BPR-1912). **Transcript** opens the session's runs, newest first,
 in a window of its own beside the main window (BPR-1913): what was asked,
@@ -650,6 +662,28 @@ escaping and Markdown `?plain=1` handling. Parsing establishes an address;
 workbench navigation checks the actual admitted commit, blob, path and side before
 constructing current comparison line references. Unavailable source retains its
 explanation and visible source link.
+
+Since [[BPR-2462]] (owner, 2026-12-01, of a tour Draft Tour had just made:
+"Why can't I publish a tour that was just drafted by the agent") a source
+no blob names is still one GitHub can show when its lines are head lines of
+a file the pull request has at the tour's current head, as GitHub listed the
+pull request's files (`core::tour_source_gap_of`). A stop Draft Tour proposes
+is exactly that: a head path and lines, checked against those files when
+proposed, with no bytes read on this computer. Publication had asked every
+stop for a blob, which only a selection confirmed in a local comparison gave;
+RFC-BPR-0106's Accept replaced that confirmation, so every drafted stop was
+refused, on every host and with or without a linked clone. GitHub resolves
+the commit, path and lines itself, and the blob was never sent. The window
+and `bpr tour` both give the plan GitHub's file list at the draft's head,
+read from GitHub, so a linked clone that lacks the pull request's commits,
+or none, does not matter. When a source still cannot be shown the refusal
+says why, per stop: lines the pull request's files do not have at its head,
+an earlier head whose code was not kept, lines before the change that were
+not read, no lines chosen, or the pull request's files not read yet. Lines
+are the same on every connection, so that banner offers Move the stop (or
+Preview again, when the files were not read) and never Use another
+connection, which stays for a stop that needs an operation this connection
+cannot make.
 
 | Intended subject | Required exact operation | Publication boundary |
 |---|---|---|

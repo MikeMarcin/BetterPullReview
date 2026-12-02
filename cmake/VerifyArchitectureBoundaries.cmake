@@ -1874,7 +1874,8 @@ verify_effect_owner(
     "src/adapters/update/src/macos_release_update.cpp"
 )
 # RFC-BPR-0114 as amended 2026-11-12. The author-Git runner's catalogue:
-# reads, staging, commit and a push that is never forced. No force, stash,
+# reads, staging, commit, a push that is never forced and, for a pull
+# request's new worktree ([[BPR-2460]]), the core's own fetch and add. No force, stash,
 # checkout, reset, tag or branch operation may appear as a Git argument, and
 # the push runs only the command core::make_push_command rebuilds from its
 # own directory, URL and branch ([[BPR-2182]]), so an added option or a +
@@ -1884,10 +1885,35 @@ if(EXISTS "${BPR_ROOT}/${author_git_runner_relative}")
     if(author_git_contents MATCHES "\"(--force|--force-with-lease|--force-if-includes|stash|checkout|switch|reset|rebase|merge|tag|branch|clean|gc|prune)\"")
         message(FATAL_ERROR "The author-Git runner may not name a force, stash, checkout, reset, rebase, merge, tag, branch or clean operation")
     endif()
-    foreach(required_author_boundary "GIT_TERMINAL_PROMPT" "CreateNewSession" "unix_descriptor_sweep::bound()" "kill_process_group_and_reap" "core::make_push_command(aCommand.Directory, aCommand.Url, aCommand.Branch)" "*rebuilt != aCommand")
+    foreach(required_author_boundary "GIT_TERMINAL_PROMPT" "CreateNewSession" "unix_descriptor_sweep::bound()" "kill_process_group_and_reap" "core::make_push_command(aCommand.Directory, aCommand.Url, aCommand.Branch)" "*rebuilt != aCommand"
+        "core::make_worktree_fetch_command(aCommand.Directory, aCommand.Remote, aCommand.Branches)"
+        "core::make_worktree_add_command(aCommand.Directory, aCommand.Path, aCommand.Branch, aCommand.Remote, aCommand.Create)")
         string(FIND "${author_git_contents}" "${required_author_boundary}" author_boundary_found)
         if(author_boundary_found LESS 0)
             message(FATAL_ERROR "The author-Git runner lost its ${required_author_boundary} boundary")
+        endif()
+    endforeach()
+    # [[BPR-2460]]. A pull request's new worktree is one fetch per remote and
+    # one `worktree add`. The runner names neither: it runs only the argument
+    # vector the core rebuilds from the command's own clone, remote, branches
+    # and folder, so it cannot be handed a clone, a pull or an added option.
+    if(author_git_contents MATCHES "\"(fetch|worktree|clone|pull|-b|-B|--detach)\"")
+        message(FATAL_ERROR "The author-Git runner may not name a fetch, worktree, clone or pull itself; it runs the core's commands")
+    endif()
+endif()
+# [[BPR-2460]]. What the core builds for that fetch and that `worktree add`:
+# the clone's hooks off, no tags, no submodules, nothing forced, no branch
+# reset, no detached or bare worktree, and nothing pruned or mirrored.
+set(author_worktree_core_relative "src/core/src/author_worktree.cpp")
+if(EXISTS "${BPR_ROOT}/${author_worktree_core_relative}")
+    file(READ "${BPR_ROOT}/${author_worktree_core_relative}" author_worktree_contents)
+    if(author_worktree_contents MATCHES "\"(--force|-f|-B|--detach|--no-checkout|--prune|--tags|--mirror|--all|--orphan|--lock|clone|pull|--upload-pack|--recurse-submodules)\"")
+        message(FATAL_ERROR "The author's worktree commands may not force, reset a branch, detach, prune, mirror, clone or pull")
+    endif()
+    foreach(required_worktree_boundary "core.hooksPath=/dev/null" "\"--no-tags\"" "\"--no-recurse-submodules\"" "plain_remote(aRemote)" "plain_absolute_path(aPath)" "std::ranges::all_of(aBranches, plain_branch)")
+        string(FIND "${author_worktree_contents}" "${required_worktree_boundary}" author_worktree_boundary_found)
+        if(author_worktree_boundary_found LESS 0)
+            message(FATAL_ERROR "The author's worktree commands lost their ${required_worktree_boundary} boundary")
         endif()
     endforeach()
 endif()

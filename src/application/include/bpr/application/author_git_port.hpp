@@ -1,6 +1,7 @@
 #ifndef BPR_SRC_APPLICATION_INCLUDE_BPR_APPLICATION_AUTHOR_GIT_PORT_HPP
 #define BPR_SRC_APPLICATION_INCLUDE_BPR_APPLICATION_AUTHOR_GIT_PORT_HPP
 
+#include "bpr/core/author_worktree.hpp"
 #include "bpr/core/local_changes.hpp"
 
 #include <cstdint>
@@ -21,8 +22,10 @@
 /// credential helpers. Git's terminal prompt is off. Each call is bounded and
 /// stoppable. Its catalogue is exactly the operations below: reads for Local
 /// Changes, staging and unstaging paths or one change, a commit (with or
-/// without amend) and a push of the draft's branch. There is no force,
-/// delete, tag, reset of the worktree, stash or checkout.
+/// without amend), a push of the draft's branch and, for a pull request's
+/// new worktree ([[BPR-2460]]), a fetch of its branches and one `worktree
+/// add`, both with the clone's hooks off. There is no force, delete, tag,
+/// reset of the worktree, stash or checkout of an existing worktree.
 namespace bpr::application {
 	enum class author_git_failure : std::uint8_t {
 		/// The runner is not qualified on this platform, or Git cannot be run.
@@ -127,6 +130,17 @@ namespace bpr::application {
 		virtual auto remote_url(const std::string& aClone, const std::string& aRemote, std::stop_token aStop) -> author_git_result<std::optional<std::string>> = 0;
 		/// \brief Runs exactly `aCommand`'s arguments in its directory.
 		virtual auto push(const core::local_push_command& aCommand, std::stop_token aStop) -> author_git_result<void> = 0;
+
+		// [[BPR-2460]]. A pull request's new worktree, on the author's press.
+		/// \brief The commit a full ref name (`refs/heads/…`, `refs/remotes/…`)
+		/// names in that clone, or none when the clone has no such ref.
+		virtual auto ref_tip(const std::string& aClone, const std::string& aRef, std::stop_token aStop) -> author_git_result<std::optional<core::git_commit_oid>> = 0;
+		/// \brief Runs exactly the fetch the core builds for the command's
+		/// clone, remote and branches; anything else is refused before it runs.
+		virtual auto fetch(const core::worktree_fetch_command& aCommand, std::stop_token aStop) -> author_git_result<void> = 0;
+		/// \brief Runs exactly the `worktree add` the core builds for the
+		/// command's clone, folder, branch and remote; nothing is forced.
+		virtual auto add_worktree(const core::worktree_add_command& aCommand, std::stop_token aStop) -> author_git_result<void> = 0;
 	};
 
 	enum class worktree_file_failure : std::uint8_t {

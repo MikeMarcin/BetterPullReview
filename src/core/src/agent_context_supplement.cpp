@@ -210,7 +210,7 @@ namespace bpr::core {
 			const auto label = [](const std::string& aText) { return !aText.empty() && aText.size() <= maximum_supplement_skill_label_bytes && valid_writing_utf8(aText); };
 			return valid_skill_name(aSkill.Name) && (aSkill.Source == stable_name(skill_source::personal) || aSkill.Source == stable_name(skill_source::repository))
 				&& label(aSkill.Origin) && !aSkill.Text.empty() && aSkill.Text.size() <= maximum_supplement_skill_bytes && valid_writing_utf8(aSkill.Text)
-				&& aSkill.Supporting.size() <= maximum_supplement_skill_files && std::ranges::all_of(aSkill.Supporting, label);
+				&& aSkill.Supporting.size() <= maximum_supplement_skill_files && std::ranges::all_of(aSkill.Supporting, label) && valid_skill_files(aSkill.Files);
 		}
 	} // namespace
 

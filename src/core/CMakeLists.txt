@@ -142,6 +142,7 @@ add_library(
         src/workflow_configuration.cpp
         src/workflow_action.cpp
         src/author_mode.cpp
+        src/author_worktree.cpp
         src/local_tour_view.cpp
         src/review_skill.cpp
         src/agent_session.cpp
@@ -183,6 +184,7 @@ add_library(
         src/tour_publication_head.cpp
         src/tour_stop_acceptance.cpp
         src/tour_agent_session.cpp
+        src/skill_delivery.cpp
         src/skill_references.cpp
         src/prompt_features.cpp
         src/prompt_macro.cpp

@@ -603,6 +603,14 @@ namespace bpr::qt {
 		LeftOut->setForegroundRole(QPalette::PlaceholderText);
 		LeftOut->hide();
 		proposalColumn->addWidget(LeftOut);
+		// [[BPR-2461]], owner 2026-12-01: "11 stops on 4 changed files with
+		// basic changes to each is just too much." More stops than the
+		// change's budget: every stop stays, and one quiet line says so.
+		BudgetLine = small(paragraph({ }, ProposalBox));
+		BudgetLine->setObjectName(QStringLiteral("tourProposalBudget"));
+		BudgetLine->setForegroundRole(QPalette::PlaceholderText);
+		BudgetLine->hide();
+		proposalColumn->addWidget(BudgetLine);
 		// [[BPR-1912]]. Commands Claude ran outside the read-only list: one
 		// quiet line, not an error, with the way to them in the transcript.
 		OutsideList = small(new QLabel{ ProposalBox });
@@ -1376,6 +1384,8 @@ namespace bpr::qt {
 			LeftOut->setText(tr("%1 suggested stops pointed outside this pull request and were left out.").arg(Proposal->LeftOut.size()));
 		}
 		LeftOut->setVisible(!Proposal->LeftOut.empty());
+		BudgetLine->setText(QString::fromStdString(Proposal->BudgetNote));
+		BudgetLine->setVisible(!Proposal->BudgetNote.empty());
 		// [[BPR-1937]].
 		auto refused = QStringList{ };
 		for (const auto& part : Proposal->Refused) {

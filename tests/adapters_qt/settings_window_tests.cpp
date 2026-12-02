@@ -794,6 +794,21 @@ auto main(int argc, char** argv) -> int
 				   && panel->preview_text().contains("FIXTURE_WRITER_GUIDANCE"),
 			   "the preview shows the prompt and the skill it names, brought in");
 		expect(panel->findChild<QLabel*>("writingHookSkills")->text().startsWith("Brings in /fixture-technical-writer (personal, ~/.claude/skills)"), "and says which skill, from where");
+		// [[BPR-2463]]. The line and the preview say how the skill reaches a
+		// run of the agent that would run it, for each kind of run.
+		panel->present_skill_agent({ .Name = "Claude Code" });
+		expect(panel->findChild<QLabel*>("writingHookSkills")->text()
+				   == QStringLiteral("Brings in /fixture-technical-writer (personal, ~/.claude/skills). Claude Code loads it itself in a run with tools, with its supporting files. A run without tools gets a "
+									 "copy: SKILL.md and the supporting files it names. Only skills a prompt names reach a run."),
+			   "the line says which runs load it and which get a copy: " + panel->findChild<QLabel*>("writingHookSkills")->text().toStdString());
+		expect(panel->preview_text().contains("loaded by the agent itself, from a folder staged for that run and removed after it") && panel->preview_text().contains("A run without tools (Enhance, Generate comment")
+				   && panel->preview_text().contains("Copied: SKILL.md.") && !panel->preview_text().contains("named but not loaded"),
+			   "the preview says the same of each kind of run, and what of the skill each holds");
+		panel->present_skill_agent({ .Name = "Codex", .Protocol = core::agent_protocol::codex_jsonl_exec });
+		expect(panel->findChild<QLabel*>("writingHookSkills")->text().contains(QStringLiteral("Copied into the request for every run: SKILL.md and the supporting files it names. This agent has no way to load only the skills a prompt names."))
+				   && panel->preview_text().contains("Why copied: This agent has no way to load only the skills a prompt names.") && !panel->preview_text().contains("Loaded: SKILL.md"),
+			   "for Codex both say every run copies, and why");
+		panel->present_skill_agent({ .Name = "Claude Code" });
 		const auto directory = qEnvironmentVariable("BPR_SETTINGS_RENDER_DIR");
 		const auto render    = [&](const QString& aName) {
 			if (!directory.isEmpty()) {

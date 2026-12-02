@@ -173,13 +173,18 @@ namespace {
 		}
 	}
 
+	/// [[BPR-2463]]. A skill with a supporting file its SKILL.md names: only
+	/// an agent that loads the skill from a folder can read it.
 	void write_skill(const QDir& aHome, const QString& aName, const QByteArray& aGuidance)
 	{
 		const auto folder = QStringLiteral(".agents/skills/") + aName;
-		expect(aHome.mkpath(folder), "create a fixture skill folder");
+		expect(aHome.mkpath(folder + QStringLiteral("/references")), "create a fixture skill folder");
 		auto       skill = QFile{ aHome.filePath(folder + QStringLiteral("/SKILL.md")) };
-		const auto text  = "---\nname: " + aName.toUtf8() + "\ndescription: Guidance for an item-chat fixture.\n---\n" + aGuidance + '\n';
+		const auto text  = "---\nname: " + aName.toUtf8() + "\ndescription: Guidance for an item-chat fixture.\n---\n" + aGuidance + "\nRead references/voice.md before you answer.\n";
 		expect(skill.open(QIODevice::WriteOnly) && skill.write(text) == text.size(), "write the fixture skill");
+		auto       voice = QFile{ aHome.filePath(folder + QStringLiteral("/references/voice.md")) };
+		const auto words = QByteArray{ "FIXTURE_ITEM_CHAT_REFERENCE for " } + aName.toUtf8() + '\n';
+		expect(voice.open(QIODevice::WriteOnly) && voice.write(words) == words.size(), "write the fixture skill's supporting file");
 	}
 
 	void composer_key(QPlainTextEdit& aComposer, const int aKey, const QString& aText = { }, const Qt::KeyboardModifiers aModifiers = Qt::NoModifier)
@@ -232,7 +237,14 @@ namespace {
 		composer_key(composer, Qt::Key_Return, QStringLiteral("\r"));
 		wait([&] { return aFollowUp.answers().size() == 1 && !aFollowUp.running(); }, "the fixture agent answers the completed question");
 		expect(aFollowUp.questions().front() == selected.trimmed(), "the transcript shows the typed question and completed reference");
-		expect(aFollowUp.answers().front().endsWith(QStringLiteral(" Item-chat skill guidance received.")), "the request includes only the chosen skill's guidance in its inline fields");
+		// [[BPR-2463]] (owner, 2026-12-01). The side chat's round has tools, so
+		// the agent loads the named skill itself, from a folder staged for
+		// the round that holds that skill and no other, and reads the
+		// supporting file its SKILL.md names from there.
+		const auto answered = aFollowUp.answers().front();
+		expect(answered.contains(QStringLiteral(" Item-chat skill guidance received.")), "the round has only the chosen skill's guidance: " + answered.toStdString() + " | " + aFollowUp.status_text().toStdString());
+		expect(answered.endsWith(QStringLiteral(" Loaded /bpr-skills:fixture-item-style from its staged folder. Read references/voice.md there.")),
+			   "the agent loaded the named skill itself and read its supporting file: " + answered.toStdString());
 	}
 
 	/// Presses the side chat's apply action and waits for its proposal.

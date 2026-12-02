@@ -1096,7 +1096,8 @@ auto main(int argc, char** argv) -> int
 			window.open_tour_tab();
 			show_first_stop(editor);
 			agent_ready(window);
-			// A draft comment on a line of the head.
+			// A draft comment on a line of the head needs the file in front.
+			read_in_review(window, "review.cpp");
 			window.tray_tabs()->setCurrentIndex(0);
 			wait([&] { return window.comparison_surface()->select_conversation_line(core::diff_side::right, 2U); }, "a head line is selected");
 			wait([&] { return window.comment_action()->isEnabled(); }, "Comment is offered on it");

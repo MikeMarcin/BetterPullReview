@@ -38,7 +38,10 @@ namespace bpr::qt {
 		/// \brief [[BPR-1090]] The profile's label helper, which decides whether the feedback hook is sent.
 		void present_label_helper(application::review_label_helper aHelper);
 		/// \brief [[BPR-1916]]. The skills a prompt can name, for completion and the preview.
-		void               present_skills(const application::skill_library& aLibrary);
+		void present_skills(const application::skill_library& aLibrary);
+		/// \brief [[BPR-2463]]. The agent a prompt's run would use, so the
+		/// preview says how its skills reach that agent's runs.
+		void               present_skill_agent(const application::skill_preview_agent& aAgent);
 		void               show_notice(std::string_view aText);
 		[[nodiscard]] auto selected_hook() const -> core::writing_hook;
 		/// \brief [[BPR-1568]]. Shows one hook, as choosing it in the list does.
@@ -98,6 +101,7 @@ namespace bpr::qt {
 		core::writing_hook_settings                                      Settings;
 		application::review_label_helper                                 LabelHelper = application::review_label_helper::off;
 		application::skill_library                                       Skills;
+		application::skill_preview_agent                                 SkillAgent;
 		std::array<std::optional<std::string>, core::writing_hook_count> Unsaved;
 		std::optional<std::pair<core::writing_hook, std::string>>        Undo;
 		std::function<bool(core::writing_hook, std::string)>             Save;

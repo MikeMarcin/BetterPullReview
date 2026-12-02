@@ -15,6 +15,7 @@ add_library(
         src/suggestion_composer.cpp
         src/local_draft_publication_area.cpp
         src/local_draft_workflow_area.cpp
+        src/author_worktree_dialog.cpp
         src/wrapping_row.cpp
         src/popup_palette.cpp
         src/line_bounded_label.cpp

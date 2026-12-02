@@ -64,6 +64,7 @@ add_library(
         src/local_draft_discovery.cpp
         src/local_draft_publishing.cpp
         src/local_changes_host.cpp
+        src/author_worktree.cpp
         src/description_draft_host.cpp
         src/follow_up_host.cpp
         src/local_draft_workbench.cpp
@@ -85,6 +86,7 @@ add_library(
         src/review_submission_contract.cpp
         src/staged_tour_update.cpp
         src/staged_review_publication.cpp
+        src/tour_publication_refusal.cpp
         src/review_submission_recovery_contract.cpp
         src/review_mutation_coordinator.cpp
 		src/review_mutation_application_host.cpp

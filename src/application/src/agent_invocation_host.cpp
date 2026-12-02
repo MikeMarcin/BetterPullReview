@@ -1357,6 +1357,7 @@ namespace bpr::application {
 				options.McpServers         = aRequest.McpServers;
 				options.SystemInstructions = aRequest.SystemInstructions;
 				options.Instructions       = aRequest.Instructions;
+				options.SkillDelivery      = aRequest.SkillDelivery;
 				options.WritingStyle       = aRequest.WritingStyle;
 				// [[BPR-2307]]. Matters only to a granted Codex turn.
 				options.RelyOnLauncherSandbox = aRequest.RelyOnLauncherSandbox && (aProfile.Protocol == core::agent_protocol::codex_jsonl_exec || aProfile.Protocol == core::agent_protocol::codex_app_server);

@@ -2846,8 +2846,13 @@ function(bpr_verify_full_application_digest source_variable)
 	# issue_auto_merge grant, ReviewMutationHost->change_auto_merge). The
 	# production compose_review_mutation branch is unchanged; the provider
 	# reaches change_auto_merge through the same erased, diagnosed port.
+	# [[BPR-2460]] reseal: present_draft_state_offer also hands the draft
+	# desktop the viewer's own pull request as read (the read's host, the
+	# repository, number, branches and head), for Author's worktree row.
+	# Read-only: no provider, grant, admission, mutation branch, publication
+	# or source-inventory change.
 	set(bpr_expected_full_application_digest
-        "7ee88b4e721125cb8e5b20ca90423e008f217dc33b08a6db0f2a3daf38c52657"
+        "eebafb647f7fcb07d7bb14cb03c4c808395e62ac3dcdd0634866c3756a5706e7"
 	)
     if(NOT bpr_full_application_digest STREQUAL
         bpr_expected_full_application_digest
@@ -4251,8 +4256,40 @@ function(bpr_verify_app_source_tree app_source_root)
 	# right drawer's tabs follow the document tab in front (core decides,
 	# Qt presents). No grant, provider, transport or publication change; full
 	# application and mutation-branch digests are unchanged.
+	# [[BPR-1862]] release qualification: window_agent_chat.cpp checks
+	# private draft editability after Comment opens the selected line.
+	# Anchor, scope, revision and conflict checks still guard the edit.
+	# [[BPR-2460]] reseal: local_draft_desktop.{cpp,hpp} compose the
+	# author-worktree host (a folder chosen or a worktree set up for the
+	# viewer's own pull request, through the author's own Git on their
+	# press); github_application.cpp hands it the pull request as read;
+	# github_public_path_fixture.cpp, github_application_fixture_access.hpp
+	# and main.cpp gain the tests-on draft reading and the
+	# --attended-author-worktree look. No grant, provider, transport,
+	# mutation or publication path changes; the mutation-branch digests are
+	# unchanged.
+	# [[BPR-2461]] coordinator reseal at the merge: window_tours.cpp and
+	# window_composition.hpp remember the change's size when Draft Tour starts
+	# and attach the core's stop-budget note to the answer. Prompt wording
+	# only; no grant, provider, transport or publication change.
+	# [[BPR-2462]] reseal: tour_publication_plan.{cpp,hpp} give the core
+	# GitHub's file list (tour_anchor_files_of), keep each stop's source gap
+	# and build the refusal banner through the application;
+	# window_tours.cpp observes that list even with no local comparison;
+	# tour_runtime.cpp passes it to `bpr tour` publication. A drafted stop's
+	# head lines now plan like any other; the stops sent and the publication
+	# steps, grants and transports are unchanged; the mutation-branch digests
+	# are unchanged.
+	# [[BPR-2463]] reseal: window_agent_chat.cpp reads the agent's Skills
+	# setting beside its MCP and instructions settings and hands it to the
+	# launch; window_skills.cpp and window_agent_setup.cpp tell the prompt
+	# preview which agent a writing run would use (present_skill_agent,
+	# declared in window_composition.hpp). Comments in skill_runs.hpp,
+	# agent_composition.hpp, window_follow_up.cpp and window_tours.cpp follow.
+	# The launch decides how named skills reach a run; no grant, provider,
+	# transport, mutation or publication path changes.
 	set(bpr_expected_production_app_manifest_digest
-        "9fad1d5ea841c8c2d762826380790ee6fdec4d93485f8496164edb99bc093e65"
+        "c9925252906213e55e17215144d4babd5536d3feb9a50fed2009813f63e72c3d"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

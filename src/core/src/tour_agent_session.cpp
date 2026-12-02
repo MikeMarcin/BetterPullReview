@@ -422,6 +422,70 @@ namespace bpr::core {
 		return proposal;
 	}
 
+	auto measure_tour_change_file(const std::optional<std::string_view>& aPatch) noexcept -> tour_change_size
+	{
+		auto size = tour_change_size{ .Files = 1U };
+		if (!aPatch) {
+			size.Hunks = 1U;
+			return size;
+		}
+		auto rest = *aPatch;
+		while (!rest.empty()) {
+			const auto end  = rest.find('\n');
+			const auto line = rest.substr(0U, end);
+			if (line.starts_with("@@")) {
+				++size.Hunks;
+			} else if (line.starts_with('+') || line.starts_with('-')) {
+				++size.ChangedLines;
+			}
+			rest = end == std::string_view::npos ? std::string_view{ } : rest.substr(end + 1U);
+		}
+		return size;
+	}
+
+	void add_tour_change(tour_change_size& aTotal, const tour_change_size& aFile) noexcept
+	{
+		aTotal.Files += aFile.Files;
+		aTotal.Hunks += aFile.Hunks;
+		aTotal.ChangedLines += aFile.ChangedLines;
+	}
+
+	auto tour_stop_budget_for(const tour_change_size& aChange) noexcept -> tour_stop_budget
+	{
+		const auto weight = aChange.Files + aChange.Hunks / 2U + aChange.ChangedLines / 50U;
+		auto       target = std::size_t{ 1U };
+		while (target < maximum_tour_stop_target && target * target < weight) {
+			++target;
+		}
+		return { .Target = target, .Cap = std::min(target + std::max<std::size_t>(1U, target / 2U), maximum_tour_stop_cap) };
+	}
+
+	auto tour_stop_budget_guidance(const tour_stop_budget& aBudget) -> std::string
+	{
+		return "How many stops: this change is sized for about " + std::to_string(aBudget.Target) + (aBudget.Target == 1U ? " stop" : " stops") + ", and never more than "
+			+ std::to_string(aBudget.Cap)
+			+ ". Make one stop per idea a reviewer must understand, not one per file or hunk: merge related edits into one stop, even across files, and skip mechanical "
+			  "or trivial changes (renames, formatting, imports, generated files, plain plumbing) a reviewer reads without help. Prefer fewer, richer stops to many thin "
+			  "ones; fewer than "
+			+ std::to_string(aBudget.Target) + " is right when the change is simple.\n";
+	}
+
+	auto tour_stop_budget_note(const std::size_t aProposedStops, const tour_change_size& aChange) -> std::string
+	{
+		const auto budget = tour_stop_budget_for(aChange);
+		if (aProposedStops <= budget.Cap) {
+			return { };
+		}
+		return std::to_string(aProposedStops) + " stops for " + std::to_string(aChange.Files) + (aChange.Files == 1U ? " file" : " files") + ": Draft Tour aims for about "
+			+ std::to_string(budget.Target) + ". Discard the stops a reviewer can skip, or ask the tour chat to merge them.";
+	}
+
+	void note_tour_stop_budget(tour_proposal& aProposal, const tour_change_size& aChange)
+	{
+		const auto stops     = static_cast<std::size_t>(std::ranges::count(aProposal.Items, tour_proposal_part::stop, &tour_proposal_item::Part));
+		aProposal.BudgetNote = tour_stop_budget_note(stops, aChange);
+	}
+
 	auto acceptable(const tour_proposal_item& aItem) noexcept -> bool
 	{
 		return aItem.Decision == tour_proposal_decision::pending && (aItem.Part != tour_proposal_part::stop || aItem.Verdict == tour_anchor_verdict::anchored);

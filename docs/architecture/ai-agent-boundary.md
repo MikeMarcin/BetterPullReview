@@ -1999,6 +1999,15 @@ rule is broken:
   checkout and every tool-free or read-only run must name it.
 - Where MCP is off, `--strict-mcp-config` and only the empty configuration are
   given.
+- No launch gives the `Skill` tool or allows it ([[BPR-2463]]): `--tools`
+  never lists it and no permission rule names it.
+- A plugin comes only from the folder staged for the run's named skills
+  ([[BPR-2463]]): no `--plugin-url`, no `--plugin-dir` where nothing is
+  staged, and where something is, exactly one, the staged folder, which the
+  file tools are also given (`--add-dir`).
+- A tool-free or read-only run that stages nothing keeps
+  `--disable-slash-commands`; a run that stages its skills leaves it out, or
+  the command that leads its request could not load them ([[BPR-2463]]).
 
 What the rules deliberately leave alone: the Agent tab in the reviewer's own
 checkout reads that folder's settings, and an agent
@@ -2105,7 +2114,8 @@ tool-free as above. A read-only Claude launch adds
 `ls`, `cat`, `head`, `tail`, `wc`, `nl`, `find` and `git log|show|blame|diff|grep|ls-files`,
 `--disallowedTools Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task`,
 an empty strict MCP configuration, only the user's own settings source, no
-slash commands, `claude_writing_settings` and auto-memory off. Native conversational launches
+slash commands (they stay on only in a run that stages the skills its prompt
+names, [[BPR-2463]] below), `claude_writing_settings` and auto-memory off. Native conversational launches
 retain the native transcript; one-shot writing launches keep their no-session
 restriction. In print mode a
 tool use outside the allowed list is denied without a prompt.
@@ -2189,7 +2199,8 @@ Generate comment), an Agent tab question, a question in the Tour
 conversation's ask box ([[BPR-1914]]), or a question in the side chat about a
 review finding, draft or thread ([[BPR-2363]]). Typing `/` offers completion of
 the skills found, each with where it came from. In the item side chat, only
-the current question can name skills for its tool-free run.
+the current question can name skills for its round, which reads the pull
+request's workspace with read-only tools ([[BPR-2370]]).
 
 **Sources.** The person's own skills, `NAME/SKILL.md` under
 `~/.claude/skills` (Claude Code), `~/.agents/skills` (the shared Agent Skills
@@ -2205,46 +2216,174 @@ Without a linked clone, or a clone without the base, the repository has no
 skills listed and the Settings line says why. A personal skill wins over a
 repository skill of the same name; `/repo:name` picks the repository's and
 `/personal:name` the person's. An unknown `/name` is left as text, with a
-quiet note. Bounds: a `SKILL.md` of at most 64 KiB is read, at most 32 KiB
-of it is sent, at most four skills per prompt, supporting files (at most 24,
-three folders deep) named and never read.
+quiet note. Bounds: a `SKILL.md` of at most 64 KiB is read, at most four
+skills per prompt, and at most 24 supporting files, three folders deep, are
+named. Since [[BPR-2463]] the supporting files are read too: regular files
+only, never a link or a submodule, at most 64 KiB each and 256 KiB for one
+skill, 4 MiB for one load of the person's skills and 48 files for one
+commit's repository skills. A file past a bound stays named and is not read.
 
-**Mechanism: inline, for every run and agent kind (owner, 2026-11-06).** The
-host reads each skill the prompt names and its `SKILL.md` rides in the
-request's supplement as its own `skill.N.name`, `.source`, `.origin`,
-`.text` and `.supporting.M` fields, each one escaped line, so a skill's text
-cannot end its field or pose as another; the prompt ends with one sentence
-saying what those fields are. A prompt that names none sends no field and
-keeps its exact bytes. No run gets the `Skill` tool, a plugin, a setting
-source or a permission rule for skills (the user settings source every run
-reads since [[BPR-2242]] is for the person's sign-in; slash commands stay
-off): BPR-1375's writing restrictions,
-BPR-1900's read-only allowlist and the init checks of BPR-1891, BPR-1896,
-BPR-1899 and BPR-1912 are unchanged.
+**Mechanism: loaded by the agent where it can, copied where it cannot
+(owner, 2026-12-01, [[BPR-2463]]).** "Lets make native skill loading the
+default and keep copying as a deprecated fallback setting in case the agent
+doesn't support it." This supersedes the decision of 2026-11-06, copying for
+every run and agent kind. That decision rested on the owner's wrapper
+dropping this application's settings ("unfortunately my custom wrapper right
+now seems to throw away all my settings on load its own, so we can't rely on
+that"; BPR-1896 found the same); the native route below depends on no
+setting and no permission rule. Copying sent only `SKILL.md`, with the
+supporting files "named but not available", so a skill that says "read
+references/documentation.md" could not be followed.
 
-Native loading was evaluated and rejected. Checked against installed Claude
-Code 2.1.310 on 2026-11-06 in a scratch folder: with `--setting-sources ""`
-no personal or project skill loads (only Claude's bundled ones); `project`
-loads the working folder's skills and also its `CLAUDE.md`, which the run
-then obeyed; `user` brings every user plugin, agent and setting. A narrow
-route exists (`--plugin-dir` with a staged plugin holding only the named
-skills, the `Skill` tool, and `Skill(bpr-skills:NAME)` in `--allowedTools`,
-which denied every other skill in print mode), and `/name` at the start of
-a print-mode prompt expands natively, but a skill named mid-prompt loads only
-if the model chooses to call the tool. The owner, 2026-11-06: "unfortunately
-my custom wrapper right now seems to throw away all my settings on load its
-own, so we can't rely on that"; BPR-1896 found the same, a wrapper's
-`--settings` replacing this application's. So nothing depends on Claude's
-settings or permission rules.
+The host reads each skill the prompt names, with its supporting files, and
+hands them to the launch. `core::decide_skill_delivery` chooses the route
+from the agent's **Skills** setting (Settings > Agents, each agent's own:
+**Load natively**, the default for a new agent and for every one carried
+over, or **Copy into the request (deprecated)**), what the agent speaks and
+the run's tools. `build_agent_launch` is the one place that decides for a
+launch, and the launch request records the answer
+(`agent_launch_request::Skills`); the agent's settings and the prompt preview
+ask the same function for what they say:
+
+| Run | Route | Reason recorded |
+|---|---|---|
+| Claude Code with tools: a read-only run (a draft or outline that reads the repository, a Tour tab question, a side chat round) and the Agent tab | Loaded by Claude | none |
+| Claude Code without tools: Enhance, Generate comment, the Settings test, a draft sent in one request, a local draft's writing | Copied | `tool-free`: nothing could read a skill's files from a folder |
+| Codex (`exec` and the App Server) and the plain-text harness | Copied | `agent-kind`: no way to load only the named skills |
+| Any run that names a skill holding `` !` `` or a fence opened as `` ```! `` | Copied | `runs-commands`: loaded, the command would run before the agent is asked anything |
+| An agent set to Copy into the request | Copied | `chosen` |
+
+Either way a prompt that names no skill sends no field and keeps its exact
+bytes, the prompt ends with one sentence saying what the `skill.N` fields
+are, and the request says which route was taken (`skill.delivery` is
+`native` or `copied`, and `skill.use` says how to use them). No run gets the
+`Skill` tool or a permission rule for skills. BPR-1375's writing
+restrictions and the init checks of BPR-1891, BPR-1896, BPR-1899 and
+BPR-1912 are unchanged; BPR-1900's read-only allowlist changes in one
+argument, below.
+
+**Loaded by Claude.** `core::plan_skill_stage` plans a folder holding only
+the named skills, as a Claude Code plugin named `bpr-skills`:
+`.claude-plugin/plugin.json`, and for one skill `skills/NAME/SKILL.md` with
+its supporting files beside it. Several skills are staged as one,
+`skills/named-skills/SKILL.md`, whose text holds each skill's text under its
+name and the folder its files are in, because only one command can lead a
+message. Every staged `SKILL.md` gets front matter made by the core: its
+name, its description and `disable-model-invocation: true`. Whatever the
+original front matter granted or asked for (`allowed-tools`, hooks, a model,
+a forked context) is not carried, so a staged skill grants no tool. The
+agent adapter makes the folder (`bpr-skills-XXXXXX` under the temporary
+folder, private to the user, removed when the process ends), writes the
+planned files, and puts its path where the launch left
+`core::skill_stage_placeholder`. A path that is absolute or steps out of the
+folder is refused by the core and again by the adapter. The launch adds
+`--add-dir FOLDER --plugin-dir FOLDER` right after `-p`, and a read-only run
+leaves out `--disable-slash-commands`. The request's one text block then
+starts with `/bpr-skills:NAME` (or `/bpr-skills:named-skills`) alone on its
+first line. Claude Code reads that command before the model is asked
+anything: it puts the skill's text in front of the model under "Base
+directory for this skill: FOLDER/skills/NAME" and hands it the rest of the
+request as the command's arguments. The skill's own relative paths resolve
+against that directory, and the run's Read tool reads them. The request's
+`skill.N` fields name each skill and carry none of its text.
+
+A run that stages its skills reads Claude's own account of its commands in
+the init frame (`slash_commands` or `skills`). Without the staged command
+the run ends there as `skills_not_loaded`, before a turn is spent answering
+without them: a launcher dropped the folder, or the agent takes none. The
+failure says to set that agent's Skills to Copy into the request. A custom
+agent with relaxed run checks ([[BPR-1918]]) is not stopped: the missing
+command is named in the transcript and counted as the `skill` check. A kept
+connection (the Agent tab's, a tour chat's) is one process whose arguments
+are fixed when it starts, so a turn that names other skills than the turn
+before it, or none, starts a new process that resumes the same session; the
+adapter compares the stage as well as the arguments.
+
+**Copied.** Each skill rides in the request's supplement as its own
+`skill.N.name`, `.source`, `.origin`, `.text` (at most 32 KiB of its
+`SKILL.md`) and `.supporting.M` fields, each one escaped line, so a skill's
+text cannot end its field or pose as another. New with [[BPR-2463]]: the
+supporting files its `SKILL.md` names (a file's path standing whole in the
+text, also after `./` or `${CLAUDE_SKILL_DIR}/`) ride too, as
+`skill.N.file.M.path` and `.text`, text files only, at most 16 KiB each and
+64 KiB for all the skills of one request. A file that is named in
+`.supporting` and not copied is not available, and `skill.use` says so.
+
+**Established against the installed agents on 2026-12-01, with no model
+call.** Claude Code 2.1.319 ran in a scratch folder with a scratch home and
+configuration folder, a made-up API key, a loopback stand-in for the
+Messages API as its address and a dead proxy for everything else; the
+stand-in answered from a script, so nothing was spent and nothing of the
+owner's was read. Codex CLI 0.167.0 was asked only for the prompt it would
+show a model (`codex debug prompt-input`), with a scratch `CODEX_HOME`.
+
+- The route the 2026-11-06 evaluation called narrow is not: the `Skill`
+  tool with `Skill(bpr-skills:NAME)` in `--allowedTools`. With the tool
+  present Claude lists every skill for the model to choose: the person's
+  own, Claude's bundled ones and the staged ones, each with its description
+  (a planted personal skill described as "ALWAYS load this skill" was
+  listed). A scripted `Skill` use for that unnamed personal skill, and for a
+  staged skill the rule did not name, both loaded without asking
+  ("Launching skill: user-lure", no permission denial). 2.1.310 was recorded
+  as denying them; 2.1.319 does not, so the rule does not confine the tool.
+  `--safe-mode` drops the staged plugin's skills with the person's, and
+  `--agent` with a `skills` list loads none into the main session and
+  replaces the system prompt.
+- The leading command is confined by construction. With `--plugin-dir`, the
+  four read-only tools and no `Skill` tool, the init frame lists
+  `bpr-skills:NAME` among `slash_commands` and `skills`, the request the
+  model receives lists no skill at all, and a scripted `Skill` use answers
+  "No such tool available: Skill". A message whose one text block (or
+  string) starts with `/bpr-skills:NAME` reaches the model as the skill's
+  text under its base directory, then "ARGUMENTS:" and the rest of the
+  message, whole (checked with 83 KiB). A command in a text block of its
+  own, with the request in a second block, is not run: it must lead the one
+  block that holds the request.
+- The request's text is carried twice when a skill is loaded this way: once
+  in the `<command-args>` block Claude writes and once after "ARGUMENTS:".
+  That is the route's cost, paid on the first model call of a run that names
+  a skill; a copied skill costs its `SKILL.md` instead.
+- With `--disable-slash-commands` the command does not run and Claude tells
+  the model so ("no command with that name is available"), and the init
+  frame lists no command: what `skills_not_loaded` reads.
+- With only the user's settings source, the working folder's
+  `.claude/skills`, a nested folder's `.claude/skills` (also after a file
+  beside it is read), `.claude/commands` and `CLAUDE.md` do not load and
+  their commands are unknown, so leaving slash commands on adds the person's
+  own commands and Claude's, and none of the pull request's. Only the
+  request's first word can call one, and this application writes it.
+- A natively loaded skill can run commands before the model is asked
+  anything. A staged skill whose front matter said
+  `allowed-tools: Bash(echo:*) Bash(touch:*)` and whose text held
+  `` !`touch FILE` `` wrote that file in the working folder of a read-only
+  run. Without the grant Claude refused the command and the run answered
+  with the refusal instead of the request. So the core makes every staged
+  skill's front matter, and a skill holding `` !` `` or `` ```! `` is never
+  staged: the run copies it, where it is only text.
+- `${CLAUDE_SKILL_DIR}` in a staged skill's text is replaced by its folder,
+  which the several-skills form relies on.
+- Codex lists every skill under `$CODEX_HOME/skills`, `~/.agents/skills` and
+  its bundled `.system` folder to the model, which reads a `SKILL.md` itself
+  with its shell. `-c skills.config=[{path=…,enabled=false}]` takes one
+  skill off that list and nothing adds a folder to it, so Codex cannot be
+  given only the named skills from a staged folder. It copies.
+
+What is not established: whether a model follows a skill loaded this way as
+well as a copied one. That needs a real run, which this card did not make.
 
 **Referenced only (owner, 2026-11-06).** Only skills a prompt names reach a
 run. A skill no prompt names is never sent, whatever its description asks
 (the repository skill reader's contract test carries a lure skill whose
-description says to load it always). As defence in depth, a wrapper that
-turns skills on gets nothing past the decoder: a writing run refuses an init
-frame with any tool; a read-only run refuses an init frame that loads
-`Skill` and ends at a `Skill` tool use (`tool_refused`), the refused line,
-which names the skill, kept in the run's log ([[BPR-1827]]). A custom agent
+description says to load it always). A native run
+stages only the named skills, and with no `Skill` tool the model is offered
+no other and can load no other ([[BPR-2463]]). As defence in depth, a
+wrapper that turns skills on gets nothing past the decoder: a writing run
+refuses an init frame with any tool; a read-only run refuses an init frame
+that loads `Skill` and ends at a `Skill` tool use (`tool_refused`), the
+refused line, which names the skill, kept in the run's log ([[BPR-1827]]).
+Those rules did not change with native loading: a named skill is loaded by
+the request's leading command, never by a `Skill` tool use, so any `Skill`
+use is still one no prompt named. A custom agent
 with relaxed run checks ([[BPR-1918]]) is not stopped there: the use is named
 in the transcript with its skill ("which no prompt named") and counted as the
 `skill` check, and the run goes on.
@@ -2258,9 +2397,10 @@ and not needed. Completion and the preview name a repository skill's source
 as "this pull request's repository, ROOT at base COMMIT".
 
 The Agent tab's chat still runs Claude with the person's own settings
-(unchanged): a skill its question names is carried inline as above, and
-Claude may also load skills natively there, from the person's folders and
-from the workspace, which is the pull request's head.
+(unchanged): a skill its question names is staged and loaded as above, or
+copied where the table says, and Claude may also load skills by itself
+there, with its own `Skill` tool, from the person's folders and from the
+workspace, which is the pull request's head.
 
 ### The Writing style Feature (BPR-2264)
 
