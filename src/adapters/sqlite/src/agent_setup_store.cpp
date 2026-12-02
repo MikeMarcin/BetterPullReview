@@ -39,6 +39,11 @@ namespace bpr::adapters::sqlite {
 				  "agent_finding_cards' state CHECK must cover every kept disposition");
 	static_assert(core::maximum_finding_card_reason_bytes == 1024U, "agent_finding_cards' why CHECK must match the reason bound");
 	static_assert(core::maximum_remembered_finding_cards == 4096U, "agent_finding_cards' prune must match the card bound");
+	// [[BPR-2465]]. agent_finding_edits' CHECKs and prune: each part's bound.
+	static_assert(core::maximum_finding_edit_label_bytes == 128U && core::maximum_finding_edit_title_bytes == 1024U && core::maximum_finding_edit_body_bytes == 16384U
+					  && core::maximum_finding_edit_comment_bytes == 65536U && core::maximum_finding_edit_path_bytes == 4096U,
+				  "agent_finding_edits' CHECKs must match the bounds of a finding's parts");
+	static_assert(core::maximum_remembered_finding_edits == 1024U, "agent_finding_edits' prune must match the edit bound");
 
 	namespace {
 		/// "BPRY": distinct from every other store's identity, so pointing this
@@ -986,6 +991,27 @@ namespace bpr::adapters::sqlite {
 									"state INTEGER NOT NULL CHECK(state BETWEEN 1 AND 4),"
 									"why TEXT NOT NULL CHECK(length(CAST(why AS BLOB)) <= 1024),"
 									"note INTEGER NOT NULL CHECK(note >= 0),"
+									"changed INTEGER NOT NULL CHECK(changed >= 0),"
+									"PRIMARY KEY(findings, ordinal)) STRICT")
+				// [[BPR-2465]]. What a person applied to a finding of a stored
+				// answer from its chat, over the agent's own text: a NULL part
+				// is as the agent wrote it, and a finding with no edit has no
+				// row. `path` set is the finding's place, `comment_path` its
+				// comment's. `changed` orders them for the bound.
+				|| !detail::execute(db,
+									"CREATE TABLE IF NOT EXISTS agent_finding_edits("
+									"findings BLOB NOT NULL CHECK(length(findings)=32),"
+									"ordinal INTEGER NOT NULL CHECK(ordinal BETWEEN 0 AND 4294967295),"
+									"label TEXT CHECK(label IS NULL OR length(CAST(label AS BLOB)) <= 128),"
+									"title TEXT CHECK(title IS NULL OR length(CAST(title AS BLOB)) <= 1024),"
+									"body TEXT CHECK(body IS NULL OR length(CAST(body AS BLOB)) <= 16384),"
+									"path TEXT CHECK(path IS NULL OR length(CAST(path AS BLOB)) <= 4096),"
+									"first INTEGER NOT NULL CHECK(first BETWEEN 0 AND 4294967295),"
+									"last INTEGER NOT NULL CHECK(last BETWEEN 0 AND 4294967295),"
+									"comment TEXT CHECK(comment IS NULL OR length(CAST(comment AS BLOB)) <= 65536),"
+									"comment_path TEXT CHECK(comment_path IS NULL OR length(CAST(comment_path AS BLOB)) <= 4096),"
+									"comment_first INTEGER NOT NULL CHECK(comment_first BETWEEN 0 AND 4294967295),"
+									"comment_last INTEGER NOT NULL CHECK(comment_last BETWEEN 0 AND 4294967295),"
 									"changed INTEGER NOT NULL CHECK(changed >= 0),"
 									"PRIMARY KEY(findings, ordinal)) STRICT")
 				// RFC-BPR-0125 (AC07). The name a suggested prompt's turn was
@@ -3092,7 +3118,7 @@ namespace bpr::adapters::sqlite {
 						 // The conversations kept before native sessions, and what
 						 // they recorded beside their turns.
 						 "DELETE FROM agent_conversation_outcomes", "DELETE FROM agent_conversation_turns", "DELETE FROM agent_conversation_choice",
-						 "DELETE FROM agent_conversations", "DELETE FROM agent_finding_cards", "DELETE FROM prompt_turn_names" }) {
+						 "DELETE FROM agent_conversations", "DELETE FROM agent_finding_cards", "DELETE FROM agent_finding_edits", "DELETE FROM prompt_turn_names" }) {
 					if (!detail::execute(db, statement)) {
 						return false;
 					}
@@ -3513,6 +3539,126 @@ namespace bpr::adapters::sqlite {
 						}
 						// The least recently changed cards go first.
 						committed = committed && detail::execute(db, "DELETE FROM agent_finding_cards WHERE rowid NOT IN (SELECT rowid FROM agent_finding_cards ORDER BY changed DESC LIMIT 4096)");
+					}
+					if (!committed) {
+						static_cast<void>(detail::execute(db, "ROLLBACK"));
+						return false;
+					}
+					return detail::execute(db, "COMMIT").has_value();
+				} catch (...) {
+					return false;
+				}
+			}
+
+		private:
+			std::filesystem::path Root;
+		};
+
+		/// [[BPR-2465]]. What a person applied to each finding of a stored
+		/// answer, so a restart shows the finding as they left it.
+		class finding_edit_store final : public application::finding_edit_store_port
+		{
+		public:
+			explicit finding_edit_store(std::filesystem::path aRoot)
+				: Root{ std::move(aRoot) }
+			{ }
+
+			[[nodiscard]] auto load() -> std::optional<std::vector<core::finding_edit_record>> override
+			{
+				try {
+					auto store = open_sessions(Root);
+					if (!store) {
+						return std::nullopt;
+					}
+					auto row = detail::prepare(store->Database.get(),
+											   "SELECT findings,ordinal,label,title,body,path,first,last,comment,comment_path,comment_first,comment_last FROM agent_finding_edits ORDER BY changed LIMIT 1024");
+					if (!row) {
+						return std::nullopt;
+					}
+					auto records = std::vector<core::finding_edit_record>{ };
+					for (auto step = sqlite3_step(row->Value); step != SQLITE_DONE; step = sqlite3_step(row->Value)) {
+						if (step != SQLITE_ROW) {
+							return std::nullopt;
+						}
+						const auto* const findings = static_cast<const std::uint8_t*>(sqlite3_column_blob(row->Value, 0));
+						if (findings == nullptr || sqlite3_column_bytes(row->Value, 0) != 32) {
+							continue;
+						}
+						auto record = core::finding_edit_record{ };
+						std::copy_n(findings, record.Findings.size(), record.Findings.begin());
+						record.Ordinal = static_cast<std::uint32_t>(sqlite3_column_int64(row->Value, 1));
+						record.Label   = column_text(row->Value, 2);
+						record.Title   = column_text(row->Value, 3);
+						record.Body    = column_text(row->Value, 4);
+						record.Comment = column_text(row->Value, 8);
+						if (auto path = column_text(row->Value, 5)) {
+							record.Place = core::finding_place{ .Path = std::move(*path), .First = static_cast<std::uint32_t>(sqlite3_column_int64(row->Value, 6)), .Last = static_cast<std::uint32_t>(sqlite3_column_int64(row->Value, 7)) };
+						}
+						if (auto path = column_text(row->Value, 9)) {
+							record.CommentPlace = core::finding_place{ .Path = std::move(*path), .First = static_cast<std::uint32_t>(sqlite3_column_int64(row->Value, 10)), .Last = static_cast<std::uint32_t>(sqlite3_column_int64(row->Value, 11)) };
+						}
+						// A row that is no valid edit is left out, never repaired.
+						if (!record.empty() && core::valid(record)) {
+							records.push_back(std::move(record));
+						}
+					}
+					return records;
+				} catch (...) {
+					return std::nullopt;
+				}
+			}
+
+			[[nodiscard]] auto store(const core::finding_edit_record& aRecord) -> bool override
+			{
+				if (!core::valid(aRecord)) {
+					return false;
+				}
+				try {
+					auto store = open_sessions(Root);
+					if (!store) {
+						return false;
+					}
+					auto* const db = store->Database.get();
+					if (!detail::execute(db, "BEGIN IMMEDIATE")) {
+						return false;
+					}
+					const auto bindFinding = [&aRecord](sqlite3_stmt* const aRow) {
+						sqlite3_bind_blob(aRow, 1, aRecord.Findings.data(), static_cast<int>(aRecord.Findings.size()), SQLITE_TRANSIENT);
+						sqlite3_bind_int64(aRow, 2, static_cast<std::int64_t>(aRecord.Ordinal));
+					};
+					const auto bindPart = [](sqlite3_stmt* const aRow, const int aIndex, const std::optional<std::string>& aText) {
+						if (aText) {
+							bind_text(aRow, aIndex, *aText);
+						} else {
+							sqlite3_bind_null(aRow, aIndex);
+						}
+					};
+					const auto bindPlace = [&bindPart](sqlite3_stmt* const aRow, const int aIndex, const std::optional<core::finding_place>& aPlace) {
+						bindPart(aRow, aIndex, aPlace ? std::optional{ aPlace->Path } : std::nullopt);
+						sqlite3_bind_int64(aRow, aIndex + 1, static_cast<std::int64_t>(aPlace ? aPlace->First : 0U));
+						sqlite3_bind_int64(aRow, aIndex + 2, static_cast<std::int64_t>(aPlace ? aPlace->Last : 0U));
+					};
+					auto committed = false;
+					if (aRecord.empty()) {
+						auto row = detail::prepare(db, "DELETE FROM agent_finding_edits WHERE findings=?1 AND ordinal=?2");
+						if (row) {
+							bindFinding(row->Value);
+							committed = sqlite3_step(row->Value) == SQLITE_DONE;
+						}
+					} else {
+						auto row = detail::prepare(db, "INSERT OR REPLACE INTO agent_finding_edits SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,coalesce(max(changed)+1,0) FROM agent_finding_edits");
+						if (row) {
+							bindFinding(row->Value);
+							bindPart(row->Value, 3, aRecord.Label);
+							bindPart(row->Value, 4, aRecord.Title);
+							bindPart(row->Value, 5, aRecord.Body);
+							bindPlace(row->Value, 6, aRecord.Place);
+							bindPart(row->Value, 9, aRecord.Comment);
+							bindPlace(row->Value, 10, aRecord.CommentPlace);
+							committed = sqlite3_step(row->Value) == SQLITE_DONE;
+						}
+						// The least recently changed edits go first.
+						committed = committed && detail::execute(db, "DELETE FROM agent_finding_edits WHERE rowid NOT IN (SELECT rowid FROM agent_finding_edits ORDER BY changed DESC LIMIT 1024)");
 					}
 					if (!committed) {
 						static_cast<void>(detail::execute(db, "ROLLBACK"));
@@ -4937,6 +5083,8 @@ namespace bpr::adapters::sqlite {
 	{
 		return std::make_unique<agent_configuration_store>(aRoot);
 	}
+
+	auto make_finding_edit_store(const std::filesystem::path& aRoot) -> std::unique_ptr<application::finding_edit_store_port> { return std::make_unique<finding_edit_store>(aRoot); }
 
 	auto make_agent_finding_card_store(const std::filesystem::path& aRoot) -> std::unique_ptr<application::agent_finding_card_store_port>
 	{

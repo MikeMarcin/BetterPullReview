@@ -429,6 +429,7 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # (Release; passed directly): "private data root refused".
     "application_window_file_drop_public_path": "private-data-root-refused",
     "application_follow_up_public_path": "unmeasured (registered on macOS)",
+    "application_finding_edit_public_path": "unmeasured (registered on macOS)",
     # [[BPR-1867]]. Automatic activity refresh uses the same fixture desktop root.
     "application_open_pull_request_activity_public_path": "private-desktop-root-refused",
     # [[BPR-1862]]. Draft deletion uses the private fixture profile and store.

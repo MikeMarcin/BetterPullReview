@@ -427,6 +427,73 @@ namespace {
 		}
 	}
 
+	/// [[BPR-2465]]. What the reviewer asked in a follow-up round, lower
+	/// case: the words between "The reviewer asks:" and what the round is
+	/// told to answer with.
+	auto follow_up_question(const std::string& aRequest) -> std::string
+	{
+		constexpr auto marker = std::string_view{ "The reviewer asks:" };
+		const auto     found  = aRequest.find(marker);
+		if (found == std::string::npos) {
+			return { };
+		}
+		const auto end      = aRequest.find("Answer the reviewer directly", found);
+		auto       question = aRequest.substr(found + marker.size(), end == std::string::npos ? std::string::npos : end - found - marker.size());
+		std::ranges::transform(question, question.begin(), [](const char aChar) { return aChar >= 'A' && aChar <= 'Z' ? static_cast<char>(aChar - 'A' + 'a') : aChar; });
+		return question;
+	}
+
+	/// [[BPR-2465]]. A follow-up about a report's finding that asks for a
+	/// change proposes one, in the block its message describes: "move it to
+	/// line 7" (or "retarget", "lines 12-13", "only the finding", "only the
+	/// comment"), "make it a nitpick", "retitle it", "reword it". Empty for
+	/// any other question.
+	auto finding_edit_answer(const std::string& aRequest) -> std::string
+	{
+		const auto question = follow_up_question(aRequest);
+		const auto block    = [](const std::string& aSaid, const std::string& aMembers) {
+			return aSaid + " Nothing changes until you apply it; nothing was spent.\n\n```bpr-finding-edit\n{\"schema\":\"bpr.finding-edit.v1\"," + aMembers + "}\n```";
+		};
+		if (holds(question, "move") || holds(question, "retarget") || holds(question, "relocate")) {
+			constexpr auto word  = std::string_view{ "line" };
+			const auto     found = question.find(word);
+			auto           first = std::string{ };
+			auto           last  = std::string{ };
+			auto           at    = found == std::string::npos ? question.size() : found + word.size();
+			// "line 7", "lines 12-13", "lines 12 to 13".
+			for (; at < question.size() && (question[at] == 's' || question[at] == ' '); ++at) { }
+			for (; at < question.size() && question[at] >= '0' && question[at] <= '9'; ++at) {
+				first += question[at];
+			}
+			if (question.compare(at, 1U, "-") == 0 || question.compare(at, 4U, " to ") == 0) {
+				for (at += question[at] == '-' ? 1U : 4U; at < question.size() && question[at] >= '0' && question[at] <= '9'; ++at) {
+					last += question[at];
+				}
+			}
+			if (first.empty()) {
+				return "Which line should it move to? Say \"move it to line 7\" and I will propose it.";
+			}
+			auto members = "\"first_line\":" + first + (last.empty() ? std::string{ } : ",\"last_line\":" + last);
+			if (holds(question, "only the finding") || holds(question, "just the finding")) {
+				members += ",\"applies_to\":\"finding\"";
+			} else if (holds(question, "only the comment") || holds(question, "just the comment")) {
+				members += ",\"applies_to\":\"comment\"";
+			}
+			return block("Fixture agent: line " + first + " is where this belongs, so I propose moving it there.", members);
+		}
+		if (holds(question, "nitpick")) {
+			return block("Fixture agent: I propose making it a nitpick.", "\"label\":\"nitpick\",\"comment\":\"nitpick: say which thread may call this.\"");
+		}
+		if (holds(question, "retitle")) {
+			return block("Fixture agent: I propose a title that names the call.", "\"title\":\"resize does not say which thread may call it\"");
+		}
+		if (holds(question, "reword")) {
+			return block("Fixture agent: I propose saying it more plainly.",
+						 "\"explanation\":\"Nothing names the thread that may call resize. A window's own thread is the likeliest caller.\",\"comment\":\"issue (non-blocking): name the thread that may call resize.\"");
+		}
+		return { };
+	}
+
 	auto answer_for(const std::string& aRequest) -> std::string
 	{
 		// Ask the agent to place a comment GitHub cannot attach to its line:
@@ -466,6 +533,13 @@ namespace {
 			}
 			if (holds(aRequest, "bpr.follow-up.draft-reply")) {
 				return "Thanks for checking. A minimised window reports a height of zero, so the clamp needs the height too; I'll add it.";
+			}
+			// [[BPR-2465]]. Asked to move or change a report's finding, it
+			// proposes the change instead of refusing.
+			if (holds(aRequest, "bpr.finding-edit.v1")) {
+				if (auto edit = finding_edit_answer(aRequest); !edit.empty()) {
+					return edit;
+				}
 			}
 			auto rounds = std::size_t{ 0U };
 			for (auto at = aRequest.find("Reviewer: "); at != std::string::npos; at = aRequest.find("Reviewer: ", at + 1U)) {
@@ -731,6 +805,24 @@ namespace {
 				   R"({"path": "src/app.cpp", "startLine": 40, "endLine": 40, "severity": "minor", "category": "correctness", "confidence": "medium", )"
 				   R"("claim": "Line 40 changes behaviour in a tidy-up commit.", "evidence": "The message says tidy; the line changes what the app prints.", )"
 				   R"("suggestedComment": "question: is this change to line 40 meant to be part of the follow-up?"}]})"
+				   "\n```\n";
+		}
+		// [[BPR-2465]]. Review src/engine/renderer.h: its first finding is on
+		// line 3, which GitHub attaches no comment to (the header's changes
+		// begin at line 7, so its diff's hunk begins at line 4), and names
+		// line 7, which it does. Its chat's "move it to line 7" is the
+		// owner's case; the second finding is on changed lines.
+		if (reviews(aRequest) && holds(aRequest, "Review src/engine/renderer.h")) {
+			return "# Review of src/engine/renderer.h\n\n"
+				   "**Verdict:** Ready with comments\n\n"
+				   "The header declares what the renderer now does. Two things are worth a look before it merges.\n\n"
+				   "## Worth a look\n\n### issue (non-blocking): Nothing says which thread may call the renderer\n\n`src/engine/renderer.h:3`\n\n"
+				   "The class has no word on its thread. `resize` on line 7 has the same gap, and it is the call another thread is most likely to make.\n\n"
+				   "### question: Should the size start at zero?\n\n`src/engine/renderer.h:14-15`\n\n`Width` and `Height` start at zero, which the swap chain asserts on until the first `resize`.\n\n"
+				   "```bpr-findings\n"
+				   R"({"findings": [{"path": "src/engine/renderer.h", "startLine": 3, "endLine": 3, "severity": "minor", "category": "documentation", "confidence": "medium", )"
+				   R"("claim": "Nothing says which thread may call the renderer.", "evidence": "No comment or assertion names the render thread; resize on line 7 has the same gap.", )"
+				   R"("suggestedComment": "issue (non-blocking): say which thread may call this. `resize` is the call most likely to come from another one."}]})"
 				   "\n```\n";
 		}
 		if (reviews(aRequest)) {

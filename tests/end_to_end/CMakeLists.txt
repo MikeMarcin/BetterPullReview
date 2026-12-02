@@ -5618,6 +5618,26 @@ if(APPLE OR UNIX)
     set_tests_properties(application_follow_up_public_path PROPERTIES
         ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 240 PASS_REGULAR_EXPRESSION "follow-up:pass")
 endif()
+# [[BPR-2465]]. A finding's chat proposes a move and the reviewer applies it:
+# the finding and its draft go to a line GitHub attaches, the report says it
+# was moved, a restart keeps it, and Restore original brings the agent's back.
+bpr_add_executable(test_finding_edit_public_path finding_edit_public_path.cpp)
+if(APPLE)
+    # Its looks (BPR_FINDING_EDIT_RENDER_ROOT) are drawn under the native look.
+    target_sources(test_finding_edit_public_path PRIVATE "${PROJECT_SOURCE_DIR}/tests/adapters_qt/native_look_startup.cpp")
+endif()
+target_link_libraries(test_finding_edit_public_path PRIVATE BetterPullReview::Composition)
+target_compile_definitions(test_finding_edit_public_path PRIVATE BPR_BUILD_TESTING=1)
+bpr_enable_hardening(test_finding_edit_public_path)
+bpr_enable_warnings(test_finding_edit_public_path)
+add_dependencies(test_finding_edit_public_path bpr_fixture_agent)
+if(APPLE OR UNIX)
+    bpr_add_network_isolated_test(NAME application_finding_edit_public_path
+        WINDOWS_UNCONTAINED
+        COMMAND test_finding_edit_public_path)
+    set_tests_properties(application_finding_edit_public_path PROPERTIES
+        ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 300 PASS_REGULAR_EXPRESSION "finding-edit:pass")
+endif()
 # [[BPR-2153]], RFC-BPR-0126 AC05. Steer through the window on the session
 # queue host: a follow-up steered into the steerable fixture agent's running
 # turn, and a queued message's Steer on an agent that can't be steered.

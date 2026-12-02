@@ -102,7 +102,7 @@ namespace bpr::core {
 		summary.Key      = aState.Subject.Key;
 		summary.Rounds   = aState.Rounds.size();
 		summary.Phase    = aState.Phase;
-		summary.Proposal = aState.Proposal.has_value();
+		summary.Proposal = aState.Proposal.has_value() || aState.Edit.has_value();
 		switch (aState.Phase) {
 		case follow_up_phase::asking:
 			summary.Excerpt      = first_line(aState.PendingQuestion);

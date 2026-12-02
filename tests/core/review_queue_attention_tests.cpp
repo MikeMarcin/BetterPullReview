@@ -44,6 +44,7 @@ namespace {
 
 	constexpr auto every_bucket = std::array{
 		core::attention_bucket::initial_review_requested,
+		core::attention_bucket::review_re_requested,
 		core::attention_bucket::changed_since_my_review,
 		core::attention_bucket::new_comments_or_author_replies,
 		core::attention_bucket::fixes_awaiting_verification,
@@ -84,9 +85,11 @@ namespace {
 	{
 		const auto cases = std::array<
 			std::pair<core::attention_bucket, core::queue_item>,
-			7>{ {
+			8>{ {
 			{ core::attention_bucket::initial_review_requested,
 			  { .Membership = membership(core::github_role::requested_reviewer) } },
+			{ core::attention_bucket::review_re_requested,
+			  { .Membership = membership(core::github_role::reviewer) } },
 			{ core::attention_bucket::changed_since_my_review,
 			  { .Membership = membership(core::github_role::reviewer) } },
 			{ core::attention_bucket::new_comments_or_author_replies,
@@ -101,8 +104,9 @@ namespace {
 			  { .Membership = membership(core::github_role::participant) } },
 		} };
 
-		const auto activities = std::array<core::queue_activity_observation, 7>{ {
+		const auto activities = std::array<core::queue_activity_observation, 8>{ {
 			{ },
+			{ .ReviewedByMe = true, .RerequestedSinceMyReview = true },
 			{ .ReviewedByMe = true, .HeadMovedSinceMyReview = true },
 			{ .UnseenComments = 3U },
 			{ .DefectsAwaitingVerification = 1U },
@@ -307,7 +311,7 @@ namespace {
 		expect(ordered.size() == items.size(), "nothing is lost in ordering");
 		for (auto index = std::size_t{ 1U }; index < ordered.size(); ++index) {
 			expect(
-				ordered[index - 1U].Bucket <= ordered[index].Bucket,
+				core::attention_rank(ordered[index - 1U].Bucket) <= core::attention_rank(ordered[index].Bucket),
 				"the queue runs from most to least urgent");
 		}
 		expect(
@@ -361,7 +365,7 @@ namespace {
 			const auto& previous = ascending[index - 1U];
 			const auto& current  = ascending[index];
 			expect(
-				previous.Bucket < current.Bucket
+				core::attention_rank(previous.Bucket) < core::attention_rank(current.Bucket)
 					|| (previous.Bucket == current.Bucket
 						&& previous.Ref < current.Ref),
 				"every adjacent pair is ordered by bucket then identity, so no "
@@ -698,6 +702,89 @@ namespace {
 		const auto notMine = core::queue_membership_with_activity({ .Authored = true }, false, true);
 		expect(!notMine.authored() && notMine.Reviewed, "authorship another account held is cleared before reviews are counted");
 	}
+	/// [[BPR-2466]]. The owner, 2026-12-01: approved, the author pushed and
+	/// asked again, and the row stayed out of Needs me showing Approved. A
+	/// request naming me while my review stands puts it in Needs me whatever
+	/// my verdict; Seen leaves it there; only a new review takes it out.
+	void test_a_re_requested_review_needs_me()
+	{
+		const auto reviewed = core::queue_membership{ .Requested = true, .Reviewed = true };
+		const auto asked    = core::queue_activity_observation{ .ReviewedByMe = true, .RerequestedSinceMyReview = true };
+		const auto itemFor  = [&reviewed](const core::queue_activity_observation& aActivity, const core::my_review_verdict aVerdict, const bool aNewCommits) {
+			auto item               = core::queue_item{ .Membership = reviewed, .Bucket = core::bucket_for(reviewed, aActivity) };
+			item.Facts.Waiting.Head = std::string(40, 'd');
+			item.Facts.MyReview     = { .Verdict = aVerdict, .NewCommits = aNewCommits };
+			return item;
+		};
+
+		// Approved, then re-requested with the head unchanged.
+		const auto same = itemFor(asked, core::my_review_verdict::approved, false);
+		expect(same.Bucket == core::attention_bucket::review_re_requested && core::home_section_for(same) == core::home_queue_section::needs_you,
+			   "approved, re-requested, head unchanged: Needs me");
+		expect(core::explanation(same.Bucket) == "Your review was requested again.", "with the re-request reason");
+		expect(core::name(same.Bucket) == "review re-requested", "and its own diagnostic name");
+		expect(core::attention_rank(same.Bucket) == core::attention_rank(core::attention_bucket::initial_review_requested) + 1U,
+			   "ranked just after a first request");
+		const auto sameWords = core::review_followup_words_for(same);
+		expect(sameWords.Followup == core::review_followup::re_requested && sameWords.Standing == core::review_standing::review_re_requested
+				   && sameWords.Approve == "Approve again" && !sameWords.ApproveTip.empty() && sameWords.Seen.empty() && !core::seen_offered(same),
+			   "it offers Approve again, and no Seen with nothing new to see");
+		expect(sameWords.Note.starts_with("Your review was requested again.") && sameWords.Note.find("approval still stands") != std::string_view::npos,
+			   "the review says it was requested again and the approval stands");
+
+		// Whatever the earlier verdict.
+		for (const auto verdict : { core::my_review_verdict::changes_requested, core::my_review_verdict::commented, core::my_review_verdict::dismissed }) {
+			const auto other = itemFor(asked, verdict, false);
+			const auto said  = std::string{ core::name(verdict) };
+			expect(other.Bucket == core::attention_bucket::review_re_requested && core::home_section_for(other) == core::home_queue_section::needs_you,
+				   said + ": re-requested is Needs me");
+			const auto words = core::review_followup_words_for(other);
+			expect(words.Note.starts_with("Your review was requested again."), said + ": says it was requested again");
+			expect((words.Approve == "Approve again") == (verdict == core::my_review_verdict::dismissed), said + ": Approve again only over an approval");
+		}
+
+		// Approved, new commits, Seen on the head, then re-requested.
+		auto moved                   = asked;
+		moved.HeadMovedSinceMyReview = true;
+		auto pushed                  = itemFor(moved, core::my_review_verdict::approved, true);
+		expect(pushed.Bucket == core::attention_bucket::review_re_requested && core::seen_offered(pushed), "a re-request outranks new commits, and Seen is offered beside it");
+		const auto pushedWords = core::review_followup_words_for(pushed);
+		expect(pushedWords.Seen == "Seen" && pushedWords.Approve == "Approve again" && pushedWords.Stands == "your review is still requested",
+			   "Seen sits beside Approve again, never alone");
+		pushed.Facts.SeenHead            = pushed.Facts.Waiting.Head;
+		pushed.Facts.MyReview.NewCommits = !core::head_seen(pushed.Facts);
+		pushed.Bucket                    = core::bucket_for(reviewed, core::seen_activity(moved, pushed.Facts));
+		expect(pushed.Bucket == core::attention_bucket::review_re_requested && core::home_section_for(pushed) == core::home_queue_section::needs_you,
+			   "Seen does not take a re-requested row out of Needs me");
+		expect(!core::seen_offered(pushed) && core::review_followup_words_for(pushed).Approve == "Approve again", "after Seen it still offers Approve again");
+
+		// Seen alone, without a re-request: Following, as before.
+		auto unasked                     = moved;
+		unasked.RerequestedSinceMyReview = false;
+		expect(core::bucket_for(reviewed, core::seen_activity(unasked, pushed.Facts)) == core::attention_bucket::quiet
+				   && core::home_section_for(core::queue_item{ .Membership = reviewed, .Bucket = core::attention_bucket::quiet }) == core::home_queue_section::following,
+			   "Seen without a re-request: Following");
+
+		// A newly submitted review: the request is gone from the read.
+		const auto answered = core::queue_activity_observation{ .ReviewedByMe = true };
+		expect(core::bucket_for(reviewed, answered) == core::attention_bucket::quiet, "a new review takes it out of Needs me");
+
+		// A team-only request after my review is no re-request: the read
+		// sets the fact only for a request naming me, and without it a
+		// standing request reason does not bring the row back.
+		expect(core::bucket_for(core::queue_membership{ .Requested = true, .Reviewed = true }, core::queue_activity_observation{ .ReviewedByMe = true })
+				   == core::attention_bucket::quiet,
+			   "a team request after my review is not a re-request");
+
+		// My own pull request: my reply review and a request naming me.
+		const auto mine         = core::queue_membership{ .Role = core::github_role::author, .Authored = true, .Requested = true };
+		auto       authored     = core::queue_item{ .Membership = mine, .Bucket = core::bucket_for(mine, asked) };
+		authored.Facts.Authored = true;
+		expect(authored.Bucket != core::attention_bucket::review_re_requested && core::home_section_for(authored) == core::home_queue_section::my_pull_requests,
+			   "an authored pull request stays in My pull requests");
+		expect(core::review_followup_for(authored) == core::review_followup::none, "and offers no follow-up");
+		expect(core::permits_notification({ }, core::attention_bucket::review_re_requested), "a re-request may notify");
+	}
 } // namespace
 
 auto main() -> int
@@ -708,9 +795,9 @@ auto main() -> int
 	test_discovery_reasons_and_unknown_detail();
 	for (const auto enabled : { false, true }) {
 		for (const auto paused : { false, true }) {
-			for (auto bucket = 0U; bucket < 8U; ++bucket) {
-				expect(core::permits_notification({ enabled, paused }, static_cast<core::attention_bucket>(bucket))
-						   == (enabled && !paused && bucket < 6U),
+			for (const auto bucket : every_bucket) {
+				expect(core::permits_notification({ enabled, paused }, bucket)
+						   == (enabled && !paused && bucket != core::attention_bucket::quiet && bucket != core::attention_bucket::detail_unknown),
 					   "notification choices suppress quiet and unknown buckets without changing attention");
 			}
 		}
@@ -731,6 +818,7 @@ auto main() -> int
 	test_seen_and_approve_again();
 	test_seen_after_comments_or_change_request();
 	test_review_followup_words();
+	test_a_re_requested_review_needs_me();
 
 	std::cout << "review-queue-attention-tests:pass\n";
 	return EXIT_SUCCESS;

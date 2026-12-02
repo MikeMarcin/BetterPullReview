@@ -1317,10 +1317,12 @@ namespace bpr::application {
 			waiting.ReviewsKnown  = true;
 			waiting.ReviewsStale  = false;
 			Queue.apply(queue_metadata_answer{
-				.Session  = Session->Queue,
-				.Ref      = ref,
-				.Facts    = { .Title = row.Title, .Author = row.Author, .Draft = row.Draft, .Change = row.Change, .MyReview = core::my_review_for(mine) },
-				.Activity = { .ReviewedByMe = reviewedHead.has_value(), .HeadMovedSinceMyReview = reviewedHead && *reviewedHead != *head, .ReviewersAwaited = row.ReviewersAwaited, .Known = true, .Waiting = waiting, .FactRevision = aJob.Request.FactRevision },
+				.Session = Session->Queue,
+				.Ref     = ref,
+				.Facts   = { .Title = row.Title, .Author = row.Author, .Draft = row.Draft, .Change = row.Change, .MyReview = core::my_review_for(mine) },
+				// [[BPR-2466]]. A request naming me, open while I hold a
+				// submitted review, was made after it: somebody asked again.
+				.Activity = { .ReviewedByMe = reviewedHead.has_value(), .RerequestedSinceMyReview = row.RequestsViewer && !mine.empty(), .HeadMovedSinceMyReview = reviewedHead && *reviewedHead != *head, .ReviewersAwaited = row.ReviewersAwaited, .Known = true, .Waiting = waiting, .FactRevision = aJob.Request.FactRevision },
 				.Closed   = row.Closed,
 				.Authored = row.AuthorIdentity ? std::optional<bool>{ *row.AuthorIdentity == Session->Viewer.Node } : std::nullopt,
 			});

@@ -958,6 +958,7 @@ namespace bpr::qt {
 			"Show any attention bucket or one exact core-decided reason"));
 		QueueBucketFilter->addItem(tr("Bucket: any"), -1);
 		for (const auto bucket : { core::attention_bucket::initial_review_requested,
+								   core::attention_bucket::review_re_requested,
 								   core::attention_bucket::changed_since_my_review,
 								   core::attention_bucket::new_comments_or_author_replies,
 								   core::attention_bucket::fixes_awaiting_verification,

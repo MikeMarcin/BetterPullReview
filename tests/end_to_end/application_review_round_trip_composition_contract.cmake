@@ -4288,8 +4288,24 @@ function(bpr_verify_app_source_tree app_source_root)
 	# agent_composition.hpp, window_follow_up.cpp and window_tours.cpp follow.
 	# The launch decides how named skills reach a run; no grant, provider,
 	# transport, mutation or publication path changes.
+	# [[BPR-2466]] coordinator reseal at the merge: window_sign_in.cpp sets
+	# the re-requested-review fact when a pull request opens. Read only; no
+	# grant, provider, transport or publication change.
+	# [[BPR-2465]] reseal: window_follow_up.cpp builds a report finding's item
+	# with the finding as it stands, gives the follow-up host the facts a
+	# proposed move's place is judged from (the pull request's files and
+	# GitHub's own diff lines, read as BPR-1735 reads them), keeps an applied
+	# change as a finding edit and restores one; window_quick_ask.cpp moves a
+	# finding's draft through the line's own draft, as BPR-2454's Move does,
+	# and gives the report its edits; window_construction.cpp and
+	# window_shutdown.cpp compose and stop the finding edit host;
+	# window_commit_filter.cpp judges waiting proposals when a file's lines
+	# are read; window_tours.cpp hands the host the facts;
+	# window_composition.hpp declares them. Private drafts and a local store
+	# only: no grant, provider, transport, mutation or publication path
+	# changes; the mutation-branch digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "67230cad4f6cc32980c6f745724dc58478852c5144aea429ab62361b4c371dec"
+        "d6602c0237e467c5944f72497a9cf9eb50ffbc5d6cef3cad25dbca095b95cbce"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

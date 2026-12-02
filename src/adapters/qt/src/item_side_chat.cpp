@@ -1,6 +1,8 @@
 #include "bpr/qt/item_side_chat.hpp"
 
+#include "agent_card_frame.hpp"
 #include "side_chat_parts.hpp"
+#include "wrapping_row.hpp"
 
 #include "bpr/qt/resize_handle_cursor.hpp"
 
@@ -18,6 +20,7 @@
 
 #include <QAccessible>
 #include <QAction>
+#include <QCheckBox>
 #include <QClipboard>
 #include <QEvent>
 #include <QGuiApplication>
@@ -140,8 +143,10 @@ namespace bpr::qt {
 		[[nodiscard]] auto invite_words(const core::follow_up_subject& aSubject) -> QString
 		{
 			switch (aSubject.Kind) {
-			case core::follow_up_subject_kind::suggested_comment: return QObject::tr("Ask about this finding, or ask the agent to rewrite its comment.");
-			case core::follow_up_subject_kind::draft:             return QObject::tr("Ask about your draft, or ask the agent to update it.");
+			case core::follow_up_subject_kind::suggested_comment:
+				// [[BPR-2465]]. A report's finding can be moved and changed.
+				return aSubject.Finding ? QObject::tr("Ask about this finding, or ask the agent to move it, change it or rewrite its comment.") : QObject::tr("Ask about this finding, or ask the agent to rewrite its comment.");
+			case core::follow_up_subject_kind::draft: return QObject::tr("Ask about your draft, or ask the agent to update it.");
 			case core::follow_up_subject_kind::thread:
 				return aSubject.Replies ? QObject::tr("Ask about this conversation, or ask the agent to draft your reply.") : QObject::tr("Ask about this conversation.");
 			}
@@ -164,6 +169,7 @@ namespace bpr::qt {
 			case core::follow_up_apply::update_suggestion: return QObject::tr("Proposed suggested comment");
 			case core::follow_up_apply::update_draft:      return QObject::tr("Proposed draft");
 			case core::follow_up_apply::draft_reply:       return QObject::tr("Proposed reply");
+			case core::follow_up_apply::edit_finding:      return QObject::tr("Proposed change");
 			}
 			return { };
 		}
@@ -198,6 +204,81 @@ namespace bpr::qt {
 		case core::follow_up_refusal::too_long:        return QObject::tr("The agent's text is longer than GitHub keeps. Nothing changed.");
 		case core::follow_up_refusal::target_changed:  return QObject::tr("The text changed since the agent proposed this. Nothing was replaced; ask for the update again.");
 		case core::follow_up_refusal::failed:          return QObject::tr("The agent did not answer. Nothing changed.");
+		}
+		return { };
+	}
+
+	auto item_chat_edit_refusal_words(const core::finding_edit_refusal aRefusal) -> QString
+	{
+		switch (aRefusal) {
+		case core::finding_edit_refusal::none:                return { };
+		case core::finding_edit_refusal::unreadable:          return QObject::tr("The agent tried to propose a change, but it could not be read. Nothing changed; ask again.");
+		case core::finding_edit_refusal::nothing_changes:     return QObject::tr("The agent proposed the finding as it already is. Nothing changed.");
+		case core::finding_edit_refusal::too_long:            return QObject::tr("The agent's change is longer than a finding keeps. Nothing changed.");
+		case core::finding_edit_refusal::bad_place:           return QObject::tr("The agent named a place that is not a file and its lines. Nothing changed.");
+		case core::finding_edit_refusal::stale:               return QObject::tr("That proposal is no longer the one shown. Nothing changed.");
+		case core::finding_edit_refusal::no_proposal:         return QObject::tr("There is no proposed change to apply.");
+		case core::finding_edit_refusal::nothing_chosen:      return QObject::tr("Choose the finding, its comment or both to apply the change to.");
+		case core::finding_edit_refusal::target_changed:      return QObject::tr("The finding changed since the agent proposed this. Nothing was applied; ask for the change again.");
+		case core::finding_edit_refusal::not_in_pull_request: return QObject::tr("That file is not one this pull request changes, so the finding cannot go there. Nothing changed.");
+		case core::finding_edit_refusal::no_such_line:        return QObject::tr("The file has no such line at the revision under review. Nothing changed.");
+		case core::finding_edit_refusal::reading:             return QObject::tr("The file's lines are still being read. Apply again in a moment.");
+		}
+		return { };
+	}
+
+	namespace {
+		/// A place as a card names it: the file's name and its lines.
+		[[nodiscard]] auto edit_place_words(const core::finding_place& aPlace) -> QString
+		{
+			if (aPlace.Path.empty()) {
+				return QObject::tr("The pull request");
+			}
+			const auto file = QString::fromStdString(aPlace.Path).section(QLatin1Char{ '/' }, -1);
+			if (aPlace.First == 0U) {
+				return QString{ file };
+			}
+			return aPlace.Last <= aPlace.First ? QStringLiteral("%1:%2").arg(file).arg(aPlace.First) : QStringLiteral("%1:%2\u2013%3").arg(file).arg(aPlace.First).arg(aPlace.Last);
+		}
+
+		[[nodiscard]] auto edit_lines_words(const core::finding_place& aPlace) -> QString
+		{
+			return aPlace.Last <= aPlace.First ? QObject::tr("line %1").arg(aPlace.First) : QObject::tr("lines %1 to %2").arg(aPlace.First).arg(aPlace.Last);
+		}
+	} // namespace
+
+	auto item_chat_target_words(const core::finding_edit_proposal& aProposal) -> QString
+	{
+		if (!aProposal.Changes.Place) {
+			return { };
+		}
+		const auto& place  = aProposal.After.Place;
+		const auto& target = aProposal.Target;
+		switch (target.Standing) {
+		case core::finding_target_standing::attachable: return QObject::tr("GitHub can attach a comment to %1.").arg(edit_lines_words(place));
+		case core::finding_target_standing::unattachable:
+			if (target.Placement == core::github_diff_placement::range_outside_diff) {
+				return QObject::tr("GitHub can't attach a comment to these lines: some of them are not near a change. You can still move the finding there; its draft will say so and offer its fixes.");
+			}
+			return target.Nearest ? QObject::tr("GitHub can't attach a comment to %1: no change in this pull request is near it. The nearest line it takes is %2. You can still move the finding here; its draft will offer Move, Place nearby and Post on file.")
+										.arg(edit_lines_words(place))
+										.arg(*target.Nearest)
+								  : QObject::tr("GitHub can't attach a comment to %1: no change in this pull request is near it. You can still move the finding here; its draft will offer Place nearby and Post on file.").arg(edit_lines_words(place));
+		case core::finding_target_standing::file:       return QObject::tr("A finding on the file, with no line: its comment is kept locally, not drafted on a line.");
+		case core::finding_target_standing::unverified: return QObject::tr("This file's lines could not be checked against GitHub's diff. The line is checked when its comment is drafted.");
+		case core::finding_target_standing::reading:    return QObject::tr("Checking the file's lines\u2026");
+		case core::finding_target_standing::refused:
+			switch (target.Refusal) {
+			case core::finding_target_refusal::not_in_pull_request: return QObject::tr("%1 is not a file this pull request changes, so the finding cannot go there.").arg(QString::fromStdString(place.Path));
+			case core::finding_target_refusal::no_such_line:        {
+				const auto file = QString::fromStdString(place.Path).section(QLatin1Char{ '/' }, -1);
+				return target.HeadLines == 1U ? QObject::tr("%1 has 1 line at the revision under review, so it has no %2.").arg(file, edit_lines_words(place))
+											  : QObject::tr("%1 has %2 lines at the revision under review, so it has no %3.").arg(file).arg(target.HeadLines).arg(edit_lines_words(place));
+			}
+			case core::finding_target_refusal::bad_place:
+			case core::finding_target_refusal::none:      break;
+			}
+			return QObject::tr("That is not a place a finding can go.");
 		}
 		return { };
 	}
@@ -371,6 +452,10 @@ namespace bpr::qt {
 				},
 			.MakeAttachment =
 				[this](const core::chat_turn& /*aTurn*/, const core::chat_attachment& aAttachment, QWidget* aHolder) -> QWidget* {
+				// [[BPR-2465]]. A proposed change to the finding itself.
+				if (const auto* const edit = std::get_if<core::chat_finding_edit_proposal>(&aAttachment.Payload); edit != nullptr) {
+					return make_edit_proposal(*edit, aHolder);
+				}
 				const auto* const proposal = std::get_if<core::chat_follow_up_proposal>(&aAttachment.Payload);
 				return proposal != nullptr ? make_proposal(*proposal, aHolder) : nullptr;
 			},
@@ -615,6 +700,7 @@ namespace bpr::qt {
 			Clock.invalidate();
 		}
 		const auto proposalWas = !another && Shown && Shown->Proposal.has_value() && aState.Proposal && Shown->Proposal->Id == aState.Proposal->Id;
+		const auto editWas     = !another && Shown && Shown->Edit.has_value() && aState.Edit && Shown->Edit->Id == aState.Edit->Id;
 		Agent                  = aAgent;
 		Shown                  = aState;
 		present_header();
@@ -650,11 +736,25 @@ namespace bpr::qt {
 		present_composer();
 		HistoryMenu->refresh();
 		present_head_moved_card();
-		show_status(aFailure.isEmpty() ? item_chat_refusal_words(aState.Refused) : aFailure);
+		if (!aState.Edit) {
+			EditCard    = nullptr;
+			EditApply   = nullptr;
+			EditDiscard = nullptr;
+			EditFinding = nullptr;
+			EditComment = nullptr;
+			EditTarget  = nullptr;
+		}
+		// [[BPR-2465]]. Why a proposed change was not made or not applied.
+		const auto refused = item_chat_refusal_words(aState.Refused);
+		show_status(!aFailure.isEmpty() ? aFailure : !refused.isEmpty() ? refused
+																		: item_chat_edit_refusal_words(aState.EditRefused));
 		restyle();
 		QTimer::singleShot(0, this, [this] { fit_chip(); });
 		if (UseButton && !proposalWas) {
 			UseButton->setFocus(Qt::OtherFocusReason);
+		} else if (EditApply && !editWas) {
+			// The safe answer where the change cannot be applied.
+			(EditApply->isEnabled() ? EditApply : EditDiscard)->setFocus(Qt::OtherFocusReason);
 		}
 	}
 
@@ -917,6 +1017,180 @@ namespace bpr::qt {
 		});
 		ProposalCard = card;
 		return card;
+	}
+
+	/// [[BPR-2465]]. A proposed change to the finding waits in the chat: each
+	/// part that changes, as it is and as it would be; what the place it
+	/// moves to takes; what Apply changes (the finding, its comment or both);
+	/// Apply and Discard. Nothing changes until Apply.
+	auto item_side_chat::make_edit_proposal(const core::chat_finding_edit_proposal& aProposal, QWidget* aParent) -> QWidget*
+	{
+		const auto& proposal = aProposal.Proposal;
+		auto* const card     = new side_chat::proposal_frame{ aParent };
+		// The card before this one is deleted later; its place line is not
+		// this card's.
+		EditTarget = nullptr;
+		card->setObjectName(QStringLiteral("itemSideChatEdit"));
+		card->setAccessibleName(tr("Proposed change to the finding"));
+		auto* const lines = new QVBoxLayout{ card };
+		lines->setContentsMargins(12, 8, 8, 8);
+		lines->setSpacing(4);
+		auto* const title = small(words(tr("Proposed change"), card));
+		title->setObjectName(QStringLiteral("itemSideChatEditTitle"));
+		auto heavy = title->font();
+		heavy.setWeight(QFont::DemiBold);
+		title->setFont(heavy);
+		apply_agent_accent(*title, palette());
+		lines->addWidget(title);
+		// One part: what it is, as it is (quiet) and as it would be.
+		const auto part = [&](const QString& aName, const QString& aPart, const QString& aBefore, const QString& aAfter) {
+			auto* const name = small(words(aPart, card));
+			name->setObjectName(QStringLiteral("itemSideChatEdit%1").arg(aName));
+			auto strong = name->font();
+			strong.setWeight(QFont::DemiBold);
+			name->setFont(strong);
+			lines->addSpacing(2);
+			lines->addWidget(name);
+			auto* const before = quiet(small(words(tr("Before: %1").arg(aBefore.trimmed().isEmpty() ? tr("(none)") : aBefore.trimmed()), card)));
+			before->setObjectName(QStringLiteral("itemSideChatEdit%1Before").arg(aName));
+			lines->addWidget(before);
+			auto* const after = words(tr("After: %1").arg(aAfter.trimmed().isEmpty() ? tr("(none)") : aAfter.trimmed()), card);
+			after->setObjectName(QStringLiteral("itemSideChatEdit%1After").arg(aName));
+			lines->addWidget(after);
+		};
+		const auto& before = proposal.Before;
+		const auto& after  = proposal.After;
+		if (proposal.Changes.Place) {
+			part(QStringLiteral("Place"), tr("Place"), edit_place_words(before.Place) + (before.CommentPlace != before.Place ? tr(" (its comment at %1)").arg(edit_place_words(before.CommentPlace)) : QString{ }),
+				 edit_place_words(after.Place));
+			EditTarget = small(words(item_chat_target_words(proposal), card));
+			EditTarget->setObjectName(QStringLiteral("itemSideChatEditTarget"));
+			const auto standing = proposal.Target.Standing;
+			if (standing == core::finding_target_standing::unattachable || standing == core::finding_target_standing::refused) {
+				// The warning's ink, as the draft's own warning wears.
+				auto inked = EditTarget->palette();
+				inked.setColor(QPalette::WindowText, agent_card::warning_ink(palette()));
+				EditTarget->setPalette(inked);
+				EditTarget->setProperty("warning", true);
+			} else {
+				quiet(EditTarget);
+			}
+			lines->addWidget(EditTarget);
+			if (proposal.SuggestionMoves) {
+				auto* const moved = quiet(small(words(tr("Its comment's suggested change was written for %1. Check it fits the new lines before you publish.").arg(edit_place_words(before.CommentPlace)), card)));
+				moved->setObjectName(QStringLiteral("itemSideChatEditSuggestion"));
+				lines->addWidget(moved);
+			}
+		}
+		if (proposal.Changes.Label) {
+			part(QStringLiteral("Label"), tr("Label"), QString::fromStdString(before.Label), QString::fromStdString(after.Label));
+		}
+		if (proposal.Changes.Title) {
+			part(QStringLiteral("Heading"), tr("Title"), QString::fromStdString(before.Title), QString::fromStdString(after.Title));
+		}
+		if (proposal.Changes.Body) {
+			part(QStringLiteral("Body"), tr("Explanation"), QString::fromStdString(before.Body), QString::fromStdString(after.Body));
+		}
+		if (proposal.Changes.Comment) {
+			part(QStringLiteral("Comment"), tr("Comment"), QString::fromStdString(before.Comment), QString::fromStdString(after.Comment));
+		}
+		// What Apply changes: both by default, either alone by choice. Where
+		// the proposal changes only one of them there is nothing to choose.
+		const auto  offered = core::finding_edit_scopes(proposal.Changes);
+		const auto  both    = std::ranges::find(offered, core::finding_edit_scope::finding_and_comment) != offered.end();
+		auto* const choice  = new QWidget{ card };
+		choice->setObjectName(QStringLiteral("itemSideChatEditScope"));
+		auto* const inChoice = new detail::wrapping_row{ choice, 12, 2 };
+		inChoice->setContentsMargins(0, 0, 0, 0);
+		EditFinding = new QCheckBox{ tr("Finding in the report"), choice };
+		EditFinding->setObjectName(QStringLiteral("itemSideChatEditFinding"));
+		EditFinding->setToolTip(tr("Apply changes the finding as the report shows it. The report says you changed it, and Restore original brings the agent's own back."));
+		EditFinding->setAccessibleDescription(EditFinding->toolTip());
+		EditComment = new QCheckBox{ tr("Its comment"), choice };
+		EditComment->setObjectName(QStringLiteral("itemSideChatEditComment"));
+		EditComment->setToolTip(tr("Apply changes the comment Draft comment drafts, and moves or updates the draft already made from it. Nothing is posted."));
+		EditComment->setAccessibleDescription(EditComment->toolTip());
+		// The macOS style lays a check box out by a rect smaller than the
+		// widget: laid out by its own rect, neither is cut by the row nor
+		// drawn over the other where the row wraps.
+		EditFinding->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+		EditComment->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+		EditFinding->setChecked(proposal.Changes.finding() && proposal.Suggested != core::finding_edit_scope::comment);
+		EditComment->setChecked(proposal.Changes.comment() && proposal.Suggested != core::finding_edit_scope::finding);
+		inChoice->addWidget(EditFinding);
+		inChoice->addWidget(EditComment);
+		choice->setVisible(both);
+		lines->addSpacing(2);
+		lines->addWidget(choice);
+		auto* const buttons = new QHBoxLayout{ };
+		buttons->setSpacing(6);
+		EditApply = make_tour_action(tr("Apply"), card);
+		EditApply->setObjectName(QStringLiteral("itemSideChatEditApply"));
+		EditDiscard = make_tour_action(tr("Discard"), card);
+		EditDiscard->setObjectName(QStringLiteral("itemSideChatEditDiscard"));
+		EditDiscard->setToolTip(tr("Drops the proposed change. Nothing changes."));
+		EditDiscard->setAccessibleDescription(EditDiscard->toolTip());
+		EditDiscard->setEnabled(aProposal.Usable);
+		buttons->addWidget(EditApply);
+		buttons->addWidget(EditDiscard);
+		buttons->addStretch(1);
+		lines->addLayout(buttons);
+		EditCard = card;
+		card->setProperty("usable", aProposal.Usable);
+		card->setProperty("applies", !proposal.Changes.Place || proposal.Target.applies());
+		connect(EditFinding, &QCheckBox::toggled, this, [this] { present_edit_choice(); });
+		connect(EditComment, &QCheckBox::toggled, this, [this] { present_edit_choice(); });
+		connect(EditApply, &QPushButton::clicked, this, [this, id = proposal.Id] {
+			if (!Intents.ApplyEdit || !EditFinding || !EditComment) {
+				return;
+			}
+			const auto finding = EditFinding->isChecked();
+			const auto comment = EditComment->isChecked();
+			if (finding || comment) {
+				Intents.ApplyEdit(id, finding && comment ? core::finding_edit_scope::finding_and_comment : finding ? core::finding_edit_scope::finding
+																												   : core::finding_edit_scope::comment);
+			}
+		});
+		connect(EditDiscard, &QPushButton::clicked, this, [this, id = proposal.Id] {
+			if (Intents.DiscardEdit) {
+				Intents.DiscardEdit(id);
+			}
+		});
+		present_edit_choice();
+		return card;
+	}
+
+	/// Apply says what it changes, and waits where it can change nothing: no
+	/// part chosen, a run going, or a place the finding cannot go.
+	void item_side_chat::present_edit_choice()
+	{
+		if (!EditCard || !EditApply || !EditFinding || !EditComment) {
+			return;
+		}
+		const auto finding = EditFinding->isChecked();
+		const auto comment = EditComment->isChecked();
+		const auto applies = EditCard->property("applies").toBool();
+		EditApply->setEnabled(EditCard->property("usable").toBool() && applies && (finding || comment));
+		const auto tip = !applies ? (EditTarget ? EditTarget->text() : QString{ })
+			: finding && comment  ? tr("Changes the finding in the report and its comment together. Nothing is posted.")
+			: finding             ? tr("Changes the finding in the report and leaves its comment as it is. Nothing is posted.")
+			: comment             ? tr("Changes the comment and leaves the finding in the report as it is. Nothing is posted.")
+								  : tr("Choose the finding, its comment or both.");
+		EditApply->setToolTip(tip);
+		EditApply->setAccessibleDescription(tip);
+	}
+
+	auto item_side_chat::edit_target_text() const -> QString { return EditTarget ? EditTarget->text() : QString{ }; }
+
+	auto item_side_chat::edit_text() const -> QString
+	{
+		auto lines = QStringList{ };
+		if (EditCard) {
+			for (const auto* const label : EditCard->findChildren<QLabel*>()) {
+				lines << label->text();
+			}
+		}
+		return lines.join(QLatin1Char{ '\n' });
 	}
 
 	/// The apply action starts runs and wears the Agent accent; the composer
