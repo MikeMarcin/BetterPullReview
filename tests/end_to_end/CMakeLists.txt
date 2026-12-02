@@ -5622,6 +5622,10 @@ endif()
 # the finding and its draft go to a line GitHub attaches, the report says it
 # was moved, a restart keeps it, and Restore original brings the agent's back.
 bpr_add_executable(test_finding_edit_public_path finding_edit_public_path.cpp)
+if(APPLE)
+    # Its looks (BPR_FINDING_EDIT_RENDER_ROOT) are drawn under the native look.
+    target_sources(test_finding_edit_public_path PRIVATE "${PROJECT_SOURCE_DIR}/tests/adapters_qt/native_look_startup.cpp")
+endif()
 target_link_libraries(test_finding_edit_public_path PRIVATE BetterPullReview::Composition)
 target_compile_definitions(test_finding_edit_public_path PRIVATE BPR_BUILD_TESTING=1)
 bpr_enable_hardening(test_finding_edit_public_path)
