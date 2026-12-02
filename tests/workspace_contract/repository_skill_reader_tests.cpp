@@ -105,7 +105,10 @@ auto main(int argc, char** argv) -> int
 	expect(supporting != files->end() && supporting->Supporting == std::vector<std::string>{ "references/large.md", "references/style.md" }, "its supporting files are listed");
 	// [[BPR-2463]]. A skill's supporting files are read at the base too, so
 	// a run can load the skill whole or copy the files its SKILL.md names.
-	expect(supporting != files->end() && supporting->Files == std::vector<core::skill_file>{ { .Path = "references/style.md", .Bytes = "STYLE_AT_BASE\n" } },
+	auto style  = core::skill_file{ };
+	style.Path  = "references/style.md";
+	style.Bytes = "STYLE_AT_BASE\n";
+	expect(supporting != files->end() && supporting->Files == std::vector{ style },
 		   "a supporting file is read from the base commit's objects; one past the bound is only listed, and nothing the head changed or added is read");
 	const auto staged = std::ranges::find(inlined, "team-voice", &core::supplement_skill::Name);
 	expect(staged != inlined.end() && staged->Files == supporting->Files, "and rides with the named skill to the launch");
