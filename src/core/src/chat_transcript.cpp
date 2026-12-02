@@ -196,6 +196,14 @@ namespace bpr::core {
 			turn.Attachments.push_back({ .Key = "proposal", .Payload = chat_follow_up_proposal{ .Proposal = *aState.Proposal, .Usable = aState.Phase == follow_up_phase::idle } });
 			transcript.Turns.push_back(std::move(turn));
 		}
+		// [[BPR-2465]]. A proposed change to the finding waits for Apply or
+		// Discard under the answer that made it.
+		if (aState.Edit) {
+			auto turn = chat_turn{ };
+			turn.Id   = aState.Subject.Key + "/edit/" + std::to_string(aState.Edit->Id);
+			turn.Attachments.push_back({ .Key = "edit", .Payload = chat_finding_edit_proposal{ .Proposal = *aState.Edit, .Usable = aState.Phase == follow_up_phase::idle } });
+			transcript.Turns.push_back(std::move(turn));
+		}
 		return transcript;
 	}
 

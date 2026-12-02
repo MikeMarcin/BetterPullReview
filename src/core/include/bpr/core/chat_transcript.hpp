@@ -84,6 +84,17 @@ namespace bpr::core {
 		auto operator==(const chat_follow_up_proposal&) const -> bool = default;
 	};
 
+	/// \brief [[BPR-2465]]. A change to a report's finding or its comment the
+	/// item's chat proposed, waiting with Apply and Discard.
+	struct chat_finding_edit_proposal
+	{
+		finding_edit_proposal Proposal;
+		/// Apply and Discard take a press: nothing runs.
+		bool Usable = true;
+
+		auto operator==(const chat_finding_edit_proposal&) const -> bool = default;
+	};
+
 	/// \brief A local draft's check plan or report, under the reply that
 	/// carries it (RFC-BPR-0120).
 	struct chat_tour_check
@@ -204,8 +215,9 @@ namespace bpr::core {
 	{
 		/// Its identity within its turn.
 		std::string                                                                                                                                                                                                                               Key;
-		std::variant<chat_follow_up_proposal, chat_tour_check, chat_tour_focus, chat_tour_revision, chat_tour_refused, chat_tour_unchanged, chat_tour_proposal, chat_agent_verdict, chat_agent_report, chat_agent_draft_all, chat_agent_findings> Payload;
-		chat_attachment_place                                                                                                                                                                                                                     Place = chat_attachment_place::after_ending;
+		std::variant<chat_follow_up_proposal, chat_tour_check, chat_tour_focus, chat_tour_revision, chat_tour_refused, chat_tour_unchanged, chat_tour_proposal, chat_agent_verdict, chat_agent_report, chat_agent_draft_all, chat_agent_findings, chat_finding_edit_proposal>
+							  Payload;
+		chat_attachment_place Place = chat_attachment_place::after_ending;
 
 		auto operator==(const chat_attachment&) const -> bool = default;
 	};
@@ -322,7 +334,8 @@ namespace bpr::core {
 	/// question going as a running turn, and a proposal (its run going, then
 	/// waiting for Use or Discard) as a turn of its own whose attachment it
 	/// is. Identities carry the item's key, so another item's chat shares no
-	/// turn with this one.
+	/// turn with this one. [[BPR-2465]]: a proposed change to the finding
+	/// waits the same way, as a turn of its own after the rounds.
 	[[nodiscard]] auto project_follow_up(const follow_up_state& aState, const follow_up_thread_facts& aFacts) -> chat_transcript;
 
 	/// \brief What the tour's side chat knows besides the session.
