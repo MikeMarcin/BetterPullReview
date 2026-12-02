@@ -830,8 +830,10 @@ namespace bpr::app {
 		if (auto* const report = Window->report_view(); report != nullptr) {
 			report->refresh_edits();
 			for (const auto& each : report->findings()) {
-				if (auto now = report->finding_request(each.Outline); now && report_key(report->document().Turn, *now) == key) {
-					request = std::move(now);
+				const auto now = report->finding_request(each.Outline);
+				if (now && report_key(report->document().Turn, *now) == key) {
+					request = now;
+					break;
 				}
 			}
 		}
@@ -876,13 +878,14 @@ namespace bpr::app {
 		}
 		auto body = mine ? (ReviewDraft && ReviewDraft->Id.value() == kept.Note ? ReviewDraft->Body : now->Draft.Draft.Body) : request->Comment.toStdString();
 		say(what + QStringLiteral(" Moving its draft\u2026"));
-		move_finding_draft(*request, kept.Note, std::move(body), [this, say, what, unattached, mine, outlineKey = request->Key, comment = request->Comment.toStdString(), alive = std::weak_ptr<const int>{ WindowLifetime }](const bool aMoved, const QString& aWhy) {
+		move_finding_draft(*request, kept.Note, std::move(body), [this, say, what, unattached, offersUpdate = mine && decided.CommentReworded, outlineKey = request->Key, comment = request->Comment.toStdString(), alive = std::weak_ptr<const int>{ WindowLifetime }](const bool aMoved, const QString& aWhy) {
 			if (alive.expired() || Closing || Window == nullptr) {
 				return;
 			}
-			if (mine && aMoved && AgentFindingCards && std::ranges::find(OutdatedFindingDrafts, outlineKey) == OutdatedFindingDrafts.end()) {
-				// The reviewer's own words moved with it: the finding offers
-				// the comment as it now is (Update draft).
+			if (offersUpdate && aMoved && AgentFindingCards && std::ranges::find(OutdatedFindingDrafts, outlineKey) == OutdatedFindingDrafts.end()) {
+				// The reviewer's own words moved with it, and the comment's
+				// changed: the finding offers the comment as it now is
+				// (Update draft).
 				const auto record  = AgentFindingCards->memory().recall(outlineKey.Findings, outlineKey.Ordinal);
 				const auto differs = decide_finding_draft(record.Note, std::nullopt, comment);
 				if (differs && differs->Decided.Kind == core::finding_draft_revision_kind::edited) {

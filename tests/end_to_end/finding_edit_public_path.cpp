@@ -69,7 +69,8 @@ namespace {
 	using namespace bpr;
 	using access = app::detail::github_application_fixture_access;
 
-	const auto header = QStringLiteral("src/engine/renderer.h");
+	/// The header the course reviews.
+	[[nodiscard]] auto header_path() -> QString { return QStringLiteral("src/engine/renderer.h"); }
 
 	template <typename Predicate>
 	void wait(Predicate aPredicate, const std::string& aMessage)
@@ -114,7 +115,7 @@ namespace {
 	auto draft_at(const qt::workbench_window& aWindow, const std::uint32_t aLine) -> std::optional<QString>
 	{
 		for (const auto& entry : aWindow.draft_roster().Entries) {
-			if (entry.Path == header.toStdString() && entry.Line + 1U == aLine) {
+			if (entry.Path == header_path().toStdString() && entry.Line + 1U == aLine) {
 				return QString::fromStdString(entry.Body);
 			}
 		}
@@ -149,7 +150,7 @@ namespace {
 		wait([&] { return window.github_open_action()->isEnabled(); }, "connected");
 		window.home_open_bar()->setText(QStringLiteral("bpr-fixtures/nested-folders#21"));
 		window.home_open_action()->trigger();
-		wait([&] { return window.open_file_in_review(header) && window.active_document_path() == header; }, "the header opens in Review");
+		wait([&] { return window.open_file_in_review(header_path()) && window.active_document_path() == header_path(); }, "the header opens in Review");
 		wait([&] { return window.comparison_surface() != nullptr && window.comparison_surface()->current_result() != nullptr; }, "the comparison is in");
 		window.open_agent_question();
 		wait([&] { return window.agent_tab()->setup_readiness() == qt::agent_setup_readiness::ready; }, "the fixture agent is set up");
@@ -227,7 +228,7 @@ auto main(int argc, char** argv) -> int
 		auto*      report = window->report_view();
 		const auto thread = report->findings().at(0).Outline;
 		const auto size   = report->findings().at(1).Outline;
-		expect(report->findings().at(0).Path == header.toStdString() && report->findings().at(0).First == 3U && report->findings().at(0).Keep == core::report_keep::draft_comment && report->findings().at(0).Card.has_value(),
+		expect(report->findings().at(0).Path == header_path().toStdString() && report->findings().at(0).First == 3U && report->findings().at(0).Keep == core::report_keep::draft_comment && report->findings().at(0).Card.has_value(),
 			   "the report's first finding is on line 3 of the header, a finding card");
 		expect(report->finding_history(thread).isEmpty() && !report->dressed_view()->toPlainText().contains(QStringLiteral("Restore original")), "a finding as its agent wrote it says nothing of edits");
 
