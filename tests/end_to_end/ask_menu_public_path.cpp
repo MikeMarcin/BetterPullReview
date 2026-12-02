@@ -1106,28 +1106,13 @@ auto main(int argc, char** argv) -> int
 					   + " column=" + std::to_string(report->column()->width()) + "x" + std::to_string(report->column()->height()));
 			expect(!window.findChild<QToolButton*>(QStringLiteral("workbenchProgressSeenStep"))->isEnabled(), "the file controls are drawn in place and off (Q9)");
 			expect(!window.file_ask_button()->isVisible(), "a report's tab has no file Ask (look ask-v005)");
-			expect(tab->isVisible() && tab->ask_button() != nullptr, "the Agent tab keeps its place beside the report");
-			// AC06: the Tour tab keeps its place and takes input while the
-			// report shows; the Agent tab's question field still takes input.
-			{
-				// As a person does: the drawer's Tour tab.
-				auto* const tray = window.findChild<QTabBar*>(QStringLiteral("workbenchTrayTabs"));
-				for (auto index = 0; tray != nullptr && index < tray->count(); ++index) {
-					if (tray->tabText(index) == QStringLiteral("Tour")) {
-						tray->setCurrentIndex(index);
-					}
-				}
-				QApplication::processEvents();
-			}
-			expect(window.tour_editor() != nullptr && window.tour_editor()->isVisible() && window.tour_editor()->isEnabled() && window.report_shown() && report->isVisible(),
-				   "the Tour tab opens beside the report and takes input: editor " + std::to_string(window.tour_editor() != nullptr) + " visible "
-					   + std::to_string(window.tour_editor() != nullptr && window.tour_editor()->isVisible()) + " report " + std::to_string(window.report_shown()) + " shown " + std::to_string(report->isVisible()));
-			window.open_agent_question();
-			QApplication::processEvents();
-			auto* const typed = window.agent_tab()->question_editor();
-			typed->setPlainText(QStringLiteral("About this report"));
-			expect(typed->isEnabled() && typed->toPlainText() == QStringLiteral("About this report") && window.report_shown(), "the Agent tab's field takes input beside the report");
-			typed->clear();
+			// [[BPR-2458]]. Reports have their own Chats drawer. Agent and
+			// Tour stay with the code document, which the link below reopens.
+			auto* const tray = window.tray_tabs();
+			expect(tray != nullptr && tray->tabText(tray->currentIndex()) == QStringLiteral("Chats")
+					   && window.conversation_panel()->beside_report() && !tab->isVisible()
+					   && (window.tour_editor() == nullptr || !window.tour_editor()->isVisible()),
+				   "the report keeps its own Chats drawer beside it");
 			// A code reference read in the report: its file's tab, at the line.
 			const auto& body = report->body()->original_body();
 			const auto  open = body.find("](");
