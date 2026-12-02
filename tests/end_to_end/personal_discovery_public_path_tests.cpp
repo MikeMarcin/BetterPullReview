@@ -254,8 +254,10 @@ try {
 	options.ReviewSubmissionServer                   = std::make_shared<app::detail::review_submission_fixture_state>();
 	options.ReviewSubmissionServer->DraftPullRequest = true;
 	const auto approved                              = std::make_shared<std::atomic<bool>>(false);
+	const auto approvalRequested                     = std::make_shared<std::atomic<bool>>(true);
 	const auto approvalRow                           = std::ranges::find(options.PersonalDiscovery->OpenPullRequests, 4003U, &app::detail::github_personal_discovery_fixture::pull_request::Number);
 	approvalRow->ReviewedByViewer                    = approved;
+	approvalRow->ReviewerRequestsPresent             = approvalRequested;
 	const auto awaiting                              = std::make_shared<std::atomic<bool>>(true);
 	const auto authoredRow                           = std::ranges::find(options.PersonalDiscovery->OpenPullRequests, 4001U, &app::detail::github_personal_discovery_fixture::pull_request::Number);
 	authoredRow->ReviewerRequestsPresent             = awaiting;
@@ -1131,6 +1133,9 @@ try {
 	const auto authoredRef   = queue_item(*windowA, 4001)->Ref;
 	expect(windowA->home_list()->select(authoredRef, true), "authored waiting row selected before accepted refresh");
 	expect(queue_item(*windowA, 4001)->Facts.Draft == false && queue_item(*windowA, 4002)->Facts.Draft == false, "unopened discovery shows no draft chip on a ready pull request");
+	// Submitting the approval fulfills the original request. A later open
+	// request and an approval together describe a re-request ([[BPR-2466]]).
+	approvalRequested->store(false);
 	approved->store(true);
 	draftStatus->store(true);
 	awaiting->store(false);
