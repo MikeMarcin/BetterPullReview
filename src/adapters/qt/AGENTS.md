@@ -223,6 +223,18 @@ themes, rendering mechanics, and event translation.
   while it belongs to a report's tab, and is the column beside the code
   otherwise; the window opens it through `open_item_side_chat`, which
   decides where, and never by placing it itself.
+- A change to a report's finding that its chat proposes ([[BPR-2465]]) is the
+  chat's own card, an attachment of `core::chat_finding_edit_proposal`: each
+  part that changes as Before and After, what the new place takes
+  (`item_chat_target_words`, in the draft warning's ink where GitHub cannot
+  attach a comment), Finding in the report and Its comment as two choices in
+  a `detail::wrapping_row`, then Apply and Discard. The chat decides nothing:
+  which scopes exist, whether the place can be applied to and what an Apply
+  changes are core's (`finding_edit_scopes`, `finding_target_verdict::applies`,
+  `apply_finding_edit`), and each press leaves as an intent. The report draws
+  an edited finding from `core::edit_report` and says what the reviewer did
+  with `core::finding_history_words` under its keep action, with Restore
+  original; it never rewrites the answer it was given.
 - The Agent tab holds no other widget's control and reads none
   (RFC-BPR-0130 AC07). The window hands it values (`agent_tab_run`, the
   session's `side_chat_projection`, the findings delivered) whenever the
