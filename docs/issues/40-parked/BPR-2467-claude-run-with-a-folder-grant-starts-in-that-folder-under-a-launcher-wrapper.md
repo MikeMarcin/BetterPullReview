@@ -2,13 +2,14 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2467"
 title: "A Claude run given a folder starts in that folder under a launcher wrapper: the spaced --add-dir PATH form moves the working folder, so every scratch or skills run is refused as working_directory_mismatch"
-status: "In Progress"
+status: "Parked"
 rfcs: ["RFC-BPR-0104"]
 depends_on: []
 priority: "P1"
 platforms: ["mac", "win", "linux"]
 metadata: {"reservation":"docs/issues/_reservations/BPR-2467--BPR-2467--3ab17099ea0f.json","kind":"defect","found_by":"owner, 2026-12-02, on macOS with 0.5.5 build 120: every Review this pull request run on a cloned checkout stopped after about a second with the working-folder error; runs on a file-snapshot workspace kept working","related_cards":["BPR-2007","BPR-2306","BPR-2440","BPR-2441","BPR-2463"],"related_rfcs":["RFC-BPR-0104"]}
-acceptance: []
+acceptance: [{"criterion": "AC1", "outcome": "pass", "revision": "1cf183099e0ca7d7b895528a5fe8e6c2f80aee3a", "evidence": {"kind": "observation", "detail": "qt_agent_steering_fixture. Through the real agent_process_launcher, a Claude Agent tab launch built by build_agent_launch with staged skills and the scratch grant, run against the fixture agent in its new wrapper mode (BPR_FIXTURE_AGENT_START_IN_ADDED_FOLDER=1: init cwd is the first separate --add-dir PATH followed by an option), reported the workspace as cwd, loaded /bpr-skills:fixture-voice and answered; with the scratch grant alone it answered too. The same launches with their folders split back into spaced pairs ended in working_directory_mismatch, cwd the staged skills folder and the scratch folder respectively."}}, {"criterion": "AC2", "outcome": "pass", "revision": "1cf183099e0ca7d7b895528a5fe8e6c2f80aee3a", "evidence": {"kind": "observation", "detail": "application_agent_launch + application_agent_invocation_host + qt_agent_steering_fixture. The scratch grant writes one --add-dir=FOLDER; the skill stage writes --add-dir={bpr-skill-stage} and --plugin-dir={bpr-skill-stage} right after -p, before the grant's --add-dir=FOLDER and rules, and the launch passes core::inspect_claude_arguments. No built launch holds a bare --add-dir or --plugin-dir; the launcher substitutes the staged path where the placeholder ends an argument (the fixture loaded the staged plugin from it). Codex launches unchanged."}}, {"criterion": "AC3", "outcome": "pass", "revision": "1cf183099e0ca7d7b895528a5fe8e6c2f80aee3a", "evidence": {"kind": "observation", "detail": "application_agent_launch: a reported folder equal to the scratch folder (trailing slash normalized) gets 'The agent started in the folder BetterPullReview gave it for scratch files, not in this pull request's workspace. Its launcher treats that folder as where to start.'; the staged skills folder gets the same sentence naming this request's skills; any other folder keeps today's wording with its path. qt_agent_steering_fixture: the spaced scratch run's RefusalReason is exactly the scratch wording. qt_markdown_body (1.0/1.25/2.0): a ~~~~text wrap fence (the failed turn's It wrote: box) starts wrapped with no horizontal scroll range, and Wrap still turns it off, kept as the answer grows."}}, {"criterion": "AC4", "outcome": "pass", "revision": "1cf183099e0ca7d7b895528a5fe8e6c2f80aee3a", "evidence": {"kind": "observation", "detail": "dev preset: core_claude_launch_arguments (= spelling accepted for the staged folder; a second plugin folder refused in either spelling), core_agent_grant, application_agent_launch, application_agent_launch_policy, application_agent_invocation_host, application_claude_process_wrapper, application_agent_program_resolution, qt_agent_launch_panel, qt_agent_steering_fixture, qt_sandbox_wrapper, qt_claude_process_wrapper, qt_agent_setup_view, fixture_agent_answers (both --plugin-dir spellings; wrapper mode moves only on a spaced pair followed by an option), qt_markdown_body x3, qt_drawer_surfaces_fit x3: 19/19 passed. architecture_boundaries passed. core-only preset built and passed 413/413. verify_documentation.py: DOCUMENTATION_OK. clang-format 22.1.8 clean on touched files."}}, {"criterion": "Owner step", "outcome": "pending", "revision": "1cf183099e0ca7d7b895528a5fe8e6c2f80aee3a", "evidence": {"kind": "observation", "detail": "Human live check, not run by the agent (no real Claude run): with the Claude entry that failed (launcher wrapper, scratch grant on, a review skill set for the repository), Review this pull request on a cloned-checkout workspace answers, and on a file-snapshot workspace answers too. Needs a tests-off build of this candidate (freeze --live) and the owner's own agent."}}]
+parked_on: "human-review"
 ---
 
 # BPR-2467: A Claude run given a folder starts in that folder under a launcher wrapper
@@ -177,3 +178,24 @@ snapshot workspace: it answers too.
 - Codex `--cd` handling (it already passes one `--cd PATH` pair the
   wrapper was not shown to move).
 - The scratch folder's location or the grant's rules.
+
+## Implementation (2026-12-02)
+
+- `application::claude_folder_option` writes `OPTION=PATH`; the scratch
+  grant uses it and `claude_skill_stage_arguments` is
+  `{ "--add-dir={bpr-skill-stage}", "--plugin-dir={bpr-skill-stage}" }`.
+  The agent adapter substitutes the staged path where the placeholder ends
+  an argument and records it as `agent_launch_request::SkillStageFolder`.
+- `agent_working_directory_mismatch_reason` takes the launch's scratch and
+  staged folders; the protocol loop passes both.
+- The failed turn's "It wrote:" box is the details box: its fence is now
+  `~~~~text wrap`, and a framed code box whose info string says `wrap` after
+  its language starts wrapped (Wrap still turns it).
+- Fixture agent: `--plugin-dir=PATH` is read, and
+  `BPR_FIXTURE_AGENT_START_IN_ADDED_FOLDER=1` reports the first spaced
+  `--add-dir PATH` followed by an option as the init `cwd`.
+- Not established: why the snapshot runs passed. The host grants the
+  scratch folder and stages skills the same way for both workspace kinds
+  (`agent_invocation_host.cpp`); no snapshot run's launch arguments were
+  captured, since that needs the owner's wrapper. The fix does not depend
+  on it, and the owner step covers both kinds.
