@@ -1954,6 +1954,72 @@ namespace {
 		fixture.Queue.shutdown();
 	}
 
+	/// [[BPR-2466]]. An open reads the re-request as discovery does: a
+	/// current request naming the viewer as a user, never through a team.
+	void test_an_open_reads_a_request_naming_me()
+	{
+		auto snapshot                       = application::github_pull_request_snapshot{ };
+		snapshot.Viewer.Login               = "Reviewer";
+		snapshot.ReviewRequestsAvailability = application::github_observation_availability::available;
+		snapshot.ReviewRequests             = { { .Login = "reviewer", .Organization = "octo", .Kind = application::github_requested_actor_kind::team } };
+		expect(!application::requests_viewer_directly(snapshot), "a team request does not name me");
+		snapshot.ReviewRequests.push_back({ .Login = "reviewer", .Kind = application::github_requested_actor_kind::user });
+		expect(application::requests_viewer_directly(snapshot), "a user request with my login names me, whatever its case");
+		snapshot.ReviewRequestsStale = true;
+		expect(!application::requests_viewer_directly(snapshot), "a stale read says nothing");
+		snapshot.ReviewRequestsStale        = false;
+		snapshot.ReviewRequestsAvailability = application::github_observation_availability::unobserved;
+		expect(!application::requests_viewer_directly(snapshot), "an unread roster says nothing");
+	}
+
+	/// [[BPR-2466]]. A retained read with my submitted review and a request
+	/// naming me says my review was requested again; the same read without
+	/// the request does not. Seen on new commits leaves the row in Needs me;
+	/// a read after my new review, with the request gone, takes it out.
+	void test_a_re_requested_review_from_a_retained_read()
+	{
+		auto fixture = discovery_fixture{ { }, { { .Ref = ref(17), .Membership = { .Requested = true } } } };
+		fixture.Discovery.adopt(discovery_session());
+		auto approved = metadata_row(17U, true);
+		fixture.Provider.answer(fixture.Provider.rows({ approved }));
+		fixture.settle();
+		expect(fixture.item(17)->Bucket == core::attention_bucket::quiet && core::home_section_for(*fixture.item(17)) == core::home_queue_section::following,
+			   "approved without a request naming me: Following, as before");
+
+		fixture.Discovery.refresh();
+		auto asked           = metadata_row(17U, true, true);
+		asked.RequestsViewer = true;
+		fixture.Provider.answer(fixture.Provider.rows({ asked }));
+		fixture.settle();
+		expect(fixture.item(17)->Bucket == core::attention_bucket::review_re_requested && core::home_section_for(*fixture.item(17)) == core::home_queue_section::needs_you,
+			   "my review and a request naming me: re-requested, in Needs me");
+		expect(fixture.item(17)->Facts.MyReview.Verdict == core::my_review_verdict::approved, "the verdict still says approved");
+		expect(core::seen_offered(*fixture.item(17)) && core::review_followup_words_for(*fixture.item(17)).Approve == "Approve again",
+			   "Seen is offered beside Approve again while the commits are new");
+
+		const auto head = std::string(40U, 'b');
+		fixture.Queue.apply(application::queue_seen_intent{ .Ref = ref(17), .Head = head });
+		fixture.settle();
+		expect(fixture.item(17)->Facts.SeenHead == head && fixture.item(17)->Bucket == core::attention_bucket::review_re_requested
+				   && core::home_section_for(*fixture.item(17)) == core::home_queue_section::needs_you && !core::seen_offered(*fixture.item(17)),
+			   "Seen records the commits and leaves the re-request in Needs me");
+
+		fixture.Discovery.refresh();
+		fixture.Provider.answer(fixture.Provider.rows({ asked }));
+		fixture.settle();
+		expect(fixture.item(17)->Bucket == core::attention_bucket::review_re_requested, "a refresh keeps it while the request is open");
+
+		fixture.Discovery.refresh();
+		auto answered = metadata_row(17U, true, true);
+		answered.Reviews.push_back({ .DatabaseId = 2U, .Author = application::github_actor_id{ "U_reviewer" }, .State = application::github_review_state::approved, .Commit = application::commit_oid{ head } });
+		fixture.Provider.answer(fixture.Provider.rows({ answered }));
+		fixture.settle();
+		expect(fixture.item(17)->Bucket == core::attention_bucket::quiet && core::home_section_for(*fixture.item(17)) == core::home_queue_section::following,
+			   "a new review, with the request gone from the read, takes it out of Needs me");
+		fixture.Discovery.shutdown();
+		fixture.Queue.shutdown();
+	}
+
 	/// [[BPR-2049]]. Approved, then commits: Seen moves the row to Following at
 	/// once, survives the store, and a later push brings it back.
 	void test_seen_moves_an_approved_row_back_to_following()
@@ -3605,6 +3671,8 @@ auto main() -> int
 	test_my_review_verdict_from_retained_reads();
 	test_too_large_row_does_not_fail_the_refresh();
 	test_seen_moves_an_approved_row_back_to_following();
+	test_a_re_requested_review_from_a_retained_read();
+	test_an_open_reads_a_request_naming_me();
 	test_seen_moves_a_commented_or_change_request_row_back_to_following();
 	test_seen_answers_after_the_store();
 	test_my_review_codec_refuses_malformed_version_three();

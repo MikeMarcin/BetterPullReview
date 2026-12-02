@@ -617,6 +617,7 @@ namespace {
 		using bucket       = core::attention_bucket;
 		const auto buckets = std::array{
 			bucket::initial_review_requested,
+			bucket::review_re_requested,
 			bucket::changed_since_my_review,
 			bucket::new_comments_or_author_replies,
 			bucket::fixes_awaiting_verification,
@@ -638,7 +639,7 @@ namespace {
 				   "no sentence claims a push, a time or a progress the projection does not carry");
 		}
 		expect(words
-				   == std::vector<QString>{ QStringLiteral("Requested"), QStringLiteral("Changed"), QStringLiteral("Replied"),
+				   == std::vector<QString>{ QStringLiteral("Requested"), QStringLiteral("Re-requested"), QStringLiteral("Changed"), QStringLiteral("Replied"),
 											QStringLiteral("Verify"), QStringLiteral("Waiting"), QStringLiteral("Following"),
 											QStringLiteral("Quiet"), QStringLiteral("Unknown") },
 			   "the words are the accepted ones, in bucket order");
@@ -647,6 +648,14 @@ namespace {
 		requested.Facts = core::queue_item_facts{ .Title = "Parse faster", .Author = "octocat", .UnseenComments = 1U };
 		expect(qt::home_why_sentence(requested) == QStringLiteral("My review is requested; 1 new comment."),
 			   "a requested review says what I have not read");
+		// [[BPR-2466]]. A re-request says so; the verdict pill keeps saying
+		// what my earlier review was.
+		auto again                   = item(5, bucket::review_re_requested, core::queue_membership{ .Reviewed = true });
+		again.Facts.MyReview         = { .Verdict = core::my_review_verdict::approved };
+		again.Facts.Waiting.Requests = 1U;
+		expect(qt::home_why_sentence(again).startsWith(QStringLiteral("My review was requested again")),
+			   "a re-requested review says my review was requested again");
+		expect(qt::reason_for(again).contains(QStringLiteral("requested again")), "and so does the row's reason");
 		auto changed                 = item(2, bucket::changed_since_my_review);
 		changed.Facts.UnseenComments = 3U;
 		expect(qt::home_why_sentence(changed) == QStringLiteral("The code moved since my last review; 3 new comments."),

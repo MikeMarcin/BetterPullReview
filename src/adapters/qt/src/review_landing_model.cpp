@@ -92,6 +92,8 @@ namespace bpr::qt {
 		switch (aBucket) {
 		case core::attention_bucket::initial_review_requested:
 			return QStringLiteral("Requested");
+		case core::attention_bucket::review_re_requested:
+			return QStringLiteral("Re-requested");
 		case core::attention_bucket::changed_since_my_review:
 			return QStringLiteral("Changed");
 		case core::attention_bucket::new_comments_or_author_replies:
@@ -359,6 +361,11 @@ namespace bpr::qt {
 		case core::attention_bucket::initial_review_requested:
 			lead(QStringLiteral("My review is requested"));
 			break;
+		// [[BPR-2466]]. In this sentence's voice; the verdict pill beside it
+		// still says what my earlier review was.
+		case core::attention_bucket::review_re_requested:
+			lead(QStringLiteral("My review was requested again"));
+			break;
 		case core::attention_bucket::changed_since_my_review:
 			lead(QStringLiteral("The code moved since my last review"));
 			break;
@@ -422,6 +429,7 @@ namespace bpr::qt {
 		case home_group::needs_you: {
 			auto parts = QStringList{ };
 			for (const auto bucket : std::array{ core::attention_bucket::initial_review_requested,
+												 core::attention_bucket::review_re_requested,
 												 core::attention_bucket::changed_since_my_review,
 												 core::attention_bucket::new_comments_or_author_replies,
 												 core::attention_bucket::fixes_awaiting_verification }) {

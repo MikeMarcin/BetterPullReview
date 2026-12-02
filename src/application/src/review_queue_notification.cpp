@@ -38,6 +38,7 @@ namespace bpr::application {
 	{
 		switch (aBucket) {
 		case core::attention_bucket::initial_review_requested:
+		case core::attention_bucket::review_re_requested:
 		case core::attention_bucket::changed_since_my_review:
 		case core::attention_bucket::new_comments_or_author_replies:
 		case core::attention_bucket::fixes_awaiting_verification:

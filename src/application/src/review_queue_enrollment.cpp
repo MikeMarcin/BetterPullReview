@@ -52,7 +52,7 @@ namespace bpr::application {
 		const auto observerValid = !aPreferences.ObserverReason.has_value()
 			|| *aPreferences.ObserverReason <= core::observer_rule_kind::path;
 		const auto bucketValid = !aPreferences.Bucket.has_value()
-			|| *aPreferences.Bucket <= core::attention_bucket::detail_unknown;
+			|| *aPreferences.Bucket <= core::attention_bucket::review_re_requested;
 		return roleValid && observerValid && bucketValid
 			&& aPreferences.Repository.size()
 			<= core::maximum_observer_rule_pattern_bytes
@@ -1515,7 +1515,7 @@ namespace bpr::application {
 			}
 			auto& report = Activity[position->second];
 			if (aIntent.Head.empty() || report.Facts.Waiting.Head != aIntent.Head
-				|| core::review_followup_for(observed_item(*existing, report)) != core::review_followup::seen) {
+				|| !core::seen_offered(observed_item(*existing, report))) {
 				answer(queue_seen_outcome::refused);
 				return;
 			}
@@ -1901,8 +1901,9 @@ namespace bpr::application {
 				if (aAnswer.Facts.Draft) {
 					report.Facts.Draft = aAnswer.Facts.Draft;
 				}
-				report.Observation.ReviewedByMe           = aAnswer.Activity.ReviewedByMe;
-				report.Observation.HeadMovedSinceMyReview = aAnswer.Activity.HeadMovedSinceMyReview;
+				report.Observation.ReviewedByMe             = aAnswer.Activity.ReviewedByMe;
+				report.Observation.RerequestedSinceMyReview = aAnswer.Activity.RerequestedSinceMyReview;
+				report.Observation.HeadMovedSinceMyReview   = aAnswer.Activity.HeadMovedSinceMyReview;
 				if (aAnswer.Activity.FactRevision >= report.Observation.FactRevision) {
 					if (aAnswer.Activity.Waiting.Requests) {
 						report.Observation.ReviewersAwaited = *aAnswer.Activity.Waiting.Requests;
