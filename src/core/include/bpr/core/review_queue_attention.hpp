@@ -15,11 +15,13 @@
 namespace bpr::core {
 	/// \brief Names why a queue item wants the reviewer's attention.
 	///
-	/// \details The order is the order of attention. `initial_review_requested`
-	/// first because nobody has looked at all; `quiet` last because nothing is
-	/// asked of anyone. A reviewer scanning from the top is scanning by
-	/// urgency, and the enumeration says so rather than leaving each surface to
-	/// invent an order and disagree.
+	/// \details The order is the order of attention, as `attention_rank`
+	/// says it: `initial_review_requested` first because nobody has looked at
+	/// all; `quiet` last because nothing is asked of anyone. A reviewer
+	/// scanning from the top is scanning by urgency, and the core says so
+	/// rather than leaving each surface to invent an order and disagree.
+	/// Stored by value (Home's bucket filter): a new value is appended and
+	/// `attention_rank` places it.
 	enum class attention_bucket : std::uint8_t {
 		initial_review_requested,
 		changed_since_my_review,
@@ -32,7 +34,29 @@ namespace bpr::core {
 		/// read: not known to be quiet, and not a reason to notify. After
 		/// `quiet` so every value stored before it keeps its meaning.
 		detail_unknown,
+		/// [[BPR-2466]]. My review was requested again after I submitted one.
+		/// Ranks just after `initial_review_requested`: somebody is waiting on
+		/// me specifically. Appended so every stored value keeps its meaning.
+		review_re_requested,
 	};
+
+	/// \brief [[BPR-2466]]. A bucket's place in the order of attention, most
+	/// urgent first.
+	[[nodiscard]] constexpr auto attention_rank(const attention_bucket aBucket) noexcept -> unsigned
+	{
+		switch (aBucket) {
+		case attention_bucket::initial_review_requested:          return 0U;
+		case attention_bucket::review_re_requested:               return 1U;
+		case attention_bucket::changed_since_my_review:           return 2U;
+		case attention_bucket::new_comments_or_author_replies:    return 3U;
+		case attention_bucket::fixes_awaiting_verification:       return 4U;
+		case attention_bucket::authored_awaiting_reviewer_action: return 5U;
+		case attention_bucket::observed_with_new_activity:        return 6U;
+		case attention_bucket::quiet:                             return 7U;
+		case attention_bucket::detail_unknown:                    break;
+		}
+		return 8U;
+	}
 
 	/// \brief Home's section order, independent of a row's unchanged attention bucket.
 	///
@@ -76,7 +100,7 @@ namespace bpr::core {
 													  const attention_bucket          aBucket) noexcept -> bool
 	{
 		return aPreferences.Enabled && !aPreferences.Paused
-			&& static_cast<std::uint8_t>(aBucket) < static_cast<std::uint8_t>(attention_bucket::quiet);
+			&& attention_rank(aBucket) < attention_rank(attention_bucket::quiet);
 	}
 
 	/// \brief Returns the stable name for the supplied value.
@@ -211,6 +235,12 @@ namespace bpr::core {
 	{
 		// Nothing about this pull request has been reviewed by this reviewer.
 		bool ReviewedByMe = false;
+
+		// [[BPR-2466]]. A review request naming this reviewer (not a team) is
+		// open while they hold a submitted review. GitHub takes a reviewer out
+		// of the requests when they submit one, so somebody asked again. Only
+		// a newly submitted review clears it; Seen does not.
+		bool RerequestedSinceMyReview = false;
 
 		// The head this reviewer last reviewed differs from the current head.
 		bool HeadMovedSinceMyReview = false;
@@ -548,9 +578,19 @@ namespace bpr::core {
 		none,
 		seen,
 		approve_again,
+		/// [[BPR-2466]]. My review was requested again: Approve (named
+		/// "Approve again" over an approval) and Comment, with Seen beside
+		/// them only while commits since my review are unseen. Seen never
+		/// clears the request.
+		re_requested,
 	};
 
 	[[nodiscard]] auto review_followup_for(const queue_item& aItem) noexcept -> review_followup;
+
+	/// \brief [[BPR-2049]] [[BPR-2466]]. Whether Seen is offered on the item:
+	/// a `seen` follow-up, or a re-request with commits since my standing
+	/// review that I have not said Seen on.
+	[[nodiscard]] auto seen_offered(const queue_item& aItem) noexcept -> bool;
 
 	/// \brief Whether Seen can stand in for a verdict: a standing approval,
 	/// change request or comment-only review.
@@ -573,6 +613,8 @@ namespace bpr::core {
 		/// My change request or comment-only review stands and commits
 		/// followed it.
 		new_commits_since_review,
+		/// [[BPR-2466]]. My review was requested again after I gave it.
+		review_re_requested,
 	};
 
 	/// \brief [[BPR-2217]]. What the review of a pull request says and

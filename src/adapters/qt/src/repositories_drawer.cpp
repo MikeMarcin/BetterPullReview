@@ -34,6 +34,8 @@ namespace bpr::qt {
 		switch (aBucket) {
 		case core::attention_bucket::initial_review_requested:
 			return QStringLiteral("requested");
+		case core::attention_bucket::review_re_requested:
+			return QStringLiteral("re-requested");
 		case core::attention_bucket::changed_since_my_review:
 			return QStringLiteral("changed");
 		case core::attention_bucket::new_comments_or_author_replies:
@@ -56,6 +58,7 @@ namespace bpr::qt {
 	{
 		switch (aBucket) {
 		case core::attention_bucket::initial_review_requested:
+		case core::attention_bucket::review_re_requested:
 		case core::attention_bucket::changed_since_my_review:
 		case core::attention_bucket::new_comments_or_author_replies:
 		case core::attention_bucket::fixes_awaiting_verification:

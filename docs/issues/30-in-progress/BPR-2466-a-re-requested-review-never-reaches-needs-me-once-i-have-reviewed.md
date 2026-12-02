@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2466"
 title: "A re-requested review never reaches Needs me once I have reviewed: the request rule only counts a reviewer who has never reviewed, and Seen hides the new commits that were the only other way back"
-status: "Ready"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P2"

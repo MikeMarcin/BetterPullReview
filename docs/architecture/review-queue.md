@@ -127,6 +127,7 @@ In order of attention:
 | Bucket | What it asks |
 |---|---|
 | initial review requested | You have been asked to review this and have not yet. |
+| review re-requested | Your review was requested again. |
 | changed since my review | The code moved after you reviewed it. |
 | new comments or author replies | There is something here you have not read. |
 | fixes awaiting verification | Somebody says a defect you filed is fixed. You have not checked it. |
@@ -135,9 +136,10 @@ In order of attention:
 | quiet | Nothing here is waiting on anyone. |
 | detail unknown | Nothing about it has been read yet. |
 
-The enumeration order *is* the order of attention. If the two disagreed, every
-surface reading the enumeration would present a different order from the one
-the queue produced.
+`attention_rank` *is* the order of attention, and every surface reads it. The
+enumeration is stored by value (Home's bucket filter), so a bucket added later
+is appended to it and placed by its rank: `review re-requested` is the last
+value and ranks second.
 
 An item can be true of several buckets at once and lands in the most urgent. A
 queue that placed it in all of them would ask the reviewer to notice the same
@@ -147,6 +149,16 @@ Three of these placements are decisions rather than mechanics:
 
 **An unanswered request outranks everything.** It is the only state where
 somebody is blocked on this reviewer having done nothing at all.
+
+**A re-request comes right after it, whatever the earlier verdict**
+([[BPR-2466]]). GitHub takes a reviewer out of a pull request's review
+requests when they submit a review, so a request naming them (not a team)
+that is open while they hold a submitted review was made after it. Somebody
+is waiting on them specifically again. Seen on the new commits does not
+clear it, since the author asked for a review, not a look; a newly submitted
+review does, because GitHub then drops the request. The verdict pill keeps
+saying what the earlier review was. Never on a pull request the viewer
+authored.
 
 **Authored comes after the reviewer-facing buckets.** Waiting on somebody else
 is not work this reviewer can do, so it must not displace work they can.

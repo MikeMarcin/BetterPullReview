@@ -826,7 +826,7 @@ namespace bpr::qt {
 
 	void workbench_window::mark_new_commits_seen(const core::queue_item& aItem)
 	{
-		if (!HomeSeenDispatch || core::review_followup_for(aItem) != core::review_followup::seen) {
+		if (!HomeSeenDispatch || !core::seen_offered(aItem)) {
 			return;
 		}
 		HomeSeenDispatch(application::queue_seen_intent{ .Ref = aItem.Ref, .Head = aItem.Facts.Waiting.Head }, { });
@@ -835,7 +835,7 @@ namespace bpr::qt {
 
 	void workbench_window::see_new_commits_from_review(const core::queue_item& aItem)
 	{
-		if (!HomeSeenDispatch || core::review_followup_for(aItem) != core::review_followup::seen) {
+		if (!HomeSeenDispatch || !core::seen_offered(aItem)) {
 			return;
 		}
 		// [[BPR-2249]]. The owner, 2026-11-17: "Seen in the compose review
@@ -1857,7 +1857,7 @@ namespace bpr::qt {
 		FollowPullRequest->setToolTip(followTip);
 		FollowPullRequest->setStatusTip(followTip);
 		if (SeenPullRequest != nullptr) {
-			const auto seen = item && core::review_followup_for(*item) == core::review_followup::seen && static_cast<bool>(HomeSeenDispatch);
+			const auto seen = item && core::seen_offered(*item) && static_cast<bool>(HomeSeenDispatch);
 			SeenPullRequest->setEnabled(seen);
 			const auto words   = item ? core::review_followup_words_for(*item) : core::review_followup_words{ };
 			const auto seenTip = seen ? QString::fromUtf8(words.SeenTip.data(), static_cast<qsizetype>(words.SeenTip.size()))

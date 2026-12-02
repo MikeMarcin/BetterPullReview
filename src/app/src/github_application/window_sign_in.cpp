@@ -117,6 +117,9 @@ namespace bpr::app {
 				activity.ReviewedByMe           = aHandoff.CurrentViewerReview.has_value();
 				activity.HeadMovedSinceMyReview = activity.ReviewedByMe
 					&& aHandoff.CurrentViewerReview->Commit != aHandoff.Head;
+				// [[BPR-2466]]. As discovery reads it: listed while my review
+				// stands means somebody asked again.
+				activity.RerequestedSinceMyReview = activity.ReviewedByMe && application::requests_viewer_directly(*snapshot);
 				const auto sameBaseline = QueueActivityBaseline.has_value()
 					&& QueueActivityBaseline->Session == session
 					&& QueueActivityBaseline->Ref == observation.Ref;

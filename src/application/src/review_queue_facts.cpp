@@ -14,6 +14,17 @@ namespace bpr::application {
 			}
 		}
 	}
+	auto requests_viewer_directly(const github_pull_request_snapshot& aSnapshot) noexcept -> bool
+	{
+		if (aSnapshot.ReviewRequestsStale || aSnapshot.Viewer.Login.empty()
+			|| (aSnapshot.ReviewRequestsAvailability != github_observation_availability::available && !aSnapshot.ReviewRequestActorsObserved)) {
+			return false;
+		}
+		return std::ranges::any_of(aSnapshot.ReviewRequests, [&aSnapshot](const github_review_request_record& aRequest) {
+			return aRequest.Kind == github_requested_actor_kind::user && detail::ascii_equal_fold(aRequest.Login, aSnapshot.Viewer.Login);
+		});
+	}
+
 	auto queue_waiting_for(const github_pull_request_snapshot& aSnapshot) -> core::queue_waiting_facts
 	{
 		auto result = core::queue_waiting_facts{ };
