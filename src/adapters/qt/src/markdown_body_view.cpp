@@ -1394,9 +1394,10 @@ namespace bpr::qt {
 		std::vector<fragment_style> fragments;
 		// [[BPR-1290]]. In place a heading keeps to the post's scale: a
 		// conversation is read at the drawer's width, not as a document.
-		const auto base     = font();
-		const auto codeFont = at_text_zoom(CodeFont, *this);
-		const auto heading  = [&base](const int aLevel) {
+		const auto base            = font();
+		const auto codeFont        = at_text_zoom(CodeFont, *this);
+		const auto wrapSuggestions = CodeTools && text_zoom_factor(*this) > 1.0;
+		const auto heading         = [&base](const int aLevel) {
 			const auto factor = aLevel == 1 ? 1.25 : aLevel == 2 ? 1.12
 																 : 1.0;
 			auto       chars  = QTextCharFormat{ };
@@ -1428,10 +1429,10 @@ namespace bpr::qt {
 				// An alert's quote fill is cleared again by its own style below.
 				format.setBackground(palette().window());
 				const auto row = static_cast<detail::markdown_code_row>(format.intProperty(detail::markdown_code_row_property));
-				// In readers with code frames, suggestion rows stay inline. Wrap
-				// them in the available width instead of scrolling the whole reader.
-				const auto inlineSuggestion = CodeTools && (row == detail::markdown_code_row::added || row == detail::markdown_code_row::removed);
-				format.setNonBreakableLines(code && !inlineSuggestion);
+				// At larger text sizes, reflow inline suggestion rows in framed
+				// readers. At the default size a suggestion can scroll in its box.
+				const auto suggestion = row == detail::markdown_code_row::added || row == detail::markdown_code_row::removed;
+				format.setNonBreakableLines(code && !(wrapSuggestions && suggestion));
 				cursor.setBlockFormat(format);
 			}
 			if (InPlace && !code && cursor.currentTable() == nullptr) {
