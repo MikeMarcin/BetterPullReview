@@ -273,7 +273,14 @@ int main(int aArgc, char** aArgv)
 	expect(access::epoch_refresh_identity(*application).ActiveTab->View.Comparison == pinned, "new remote head cannot silently move active retained comparison");
 	wait_for([&] { return panel->projection().Status == core::source_search_status::complete && panel->projection().Summary.Matches == 1U; }, "historical-only source remains in visible exact search");
 	expect(panel->projection().Scope->Comparison == pinned, "Search follows active retained pair after new epoch");
+	expect(window.epoch_selectors()->whole_pr_action()->isEnabled(), "Whole PR is available after the refreshed epoch settles");
 	window.epoch_selectors()->whole_pr_action()->trigger();
+	settle();
+	std::cout << "LATEST_SEARCH status=" << static_cast<int>(panel->projection().Status)
+			  << " scope=" << bool(panel->projection().Scope)
+			  << " epoch=" << static_cast<int>(application->status().EpochStatus)
+			  << " comparison=" << controls->comparison_text().toStdString() << '\n'
+			  << std::flush;
 	wait_for([&] { return panel->projection().Scope && panel->projection().Scope->Comparison != pinned && panel->projection().Status == core::source_search_status::complete; }, "explicit latest pair retargets Search");
 	expect(panel->projection().NoResults, "today's exact tree catalogue excludes historical-only path");
 	query(*panel->bar(), QStringLiteral("today-only token"));
