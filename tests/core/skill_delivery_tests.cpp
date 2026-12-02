@@ -134,8 +134,14 @@ namespace {
 			   "its SKILL.md is its own text under front matter made here: no tool grant, hook or model is carried, and the model is never offered it");
 		expect(stage && holds(*stage, "skills/technical-writer/references/documentation.md", "DOCS") && stage->Files.size() == 3U, "its supporting files sit beside it; a path that steps out is left out");
 		expect(plan_skill_stage(std::vector{ skill }) == stage, "equal skills give an equal stage");
-		expect(!plan_skill_stage({ }) && !plan_skill_stage(std::vector{ skill_stage_input{ .Name = "Bad Name", .Description = { }, .Text = "x", .Files = { } } }), "nothing, or a name that is no skill name, stages nothing");
-		const auto bare = plan_skill_stage(std::vector{ skill_stage_input{ .Name = "bare", .Description = { }, .Text = "No front matter.\n", .Files = { } } });
+		auto invalid = skill_stage_input{ };
+		invalid.Name = "Bad Name";
+		invalid.Text = "x";
+		expect(!plan_skill_stage({ }) && !plan_skill_stage(std::vector{ invalid }), "nothing, or a name that is no skill name, stages nothing");
+		auto unadorned  = skill_stage_input{ };
+		unadorned.Name  = "bare";
+		unadorned.Text  = "No front matter.\n";
+		const auto bare = plan_skill_stage(std::vector{ unadorned });
 		expect(bare && holds(*bare, "skills/bare/SKILL.md", "---\nNo front matter.\n"), "a text without front matter is staged whole");
 	}
 
