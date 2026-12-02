@@ -4288,8 +4288,11 @@ function(bpr_verify_app_source_tree app_source_root)
 	# agent_composition.hpp, window_follow_up.cpp and window_tours.cpp follow.
 	# The launch decides how named skills reach a run; no grant, provider,
 	# transport, mutation or publication path changes.
+	# [[BPR-2466]] coordinator reseal at the merge: window_sign_in.cpp sets
+	# the re-requested-review fact when a pull request opens. Read only; no
+	# grant, provider, transport or publication change.
 	set(bpr_expected_production_app_manifest_digest
-        "67230cad4f6cc32980c6f745724dc58478852c5144aea429ab62361b4c371dec"
+        "3f655fc896c235f57e8661dc567c80a4bcb52347af765fe1ead685ca08ebe102"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
