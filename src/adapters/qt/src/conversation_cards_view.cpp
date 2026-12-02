@@ -4377,7 +4377,9 @@ namespace bpr::qt {
 			const auto targetY   = card.TargetY;
 			card.Placed          = false;
 			if (aligned() && Locator && card.Side.has_value() && card.Line.has_value() && *card.Line > 0U && !card.Outdated) {
-				if (const auto y = Locator(*card.Side, *card.Line); y.has_value()) {
+				// A card on several lines aligns with its first line; the edge
+				// mark stays on the last, where GitHub anchors it.
+				if (const auto y = Locator(*card.Side, thread_first_line(card).value_or(*card.Line)); y.has_value()) {
 					card.Placed  = true;
 					card.TargetY = *y;
 				}
