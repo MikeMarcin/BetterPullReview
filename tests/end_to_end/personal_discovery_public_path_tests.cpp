@@ -1158,9 +1158,9 @@ try {
 	expect(evidence().DiscoverySearches == 6U && evidence().DiscoveryDetailReads <= 12U && reads_since(evidence(), beforeRefresh, cliCourse).size() <= 32U
 			   && only_discovery(reads_since(evidence(), beforeRefresh, cliCourse)),
 		   "Refresh reads retained PR metadata and review summaries before the bounded personal searches");
-	// [[BPR-1680]]. #4001, #4002 and #4003 were read as retained pull
-	// requests, so the searches that find them read none of them again.
-	expect(discovery().Statistics.Reused == 3U && evidence().DiscoveryDetailReads == 6U, "the searches reuse the refresh's three retained reads");
+	// [[BPR-1680]]. The searches reuse retained reads for #4001 and #4002.
+	// #4003's retained read establishes that its review request is fulfilled.
+	expect(discovery().Statistics.Reused == 2U && evidence().DiscoveryDetailReads == 6U, "the searches reuse the two matching retained reads");
 	// [[BPR-1680]]. The four retained pull requests of the one repository
 	// are one GraphQL read; #17, the recorded review, has more reviews than a
 	// page there, so it alone is read the REST way.
