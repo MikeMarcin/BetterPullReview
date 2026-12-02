@@ -63,6 +63,7 @@ class QScrollArea;
 class QStackedWidget;
 class QToolButton;
 class QHBoxLayout;
+class QLayout;
 class QVBoxLayout;
 
 namespace bpr::qt {
@@ -1263,7 +1264,7 @@ namespace bpr::qt {
 		/// Ask more.
 		void dress_question(turn& aTurn, QWidget& aBubble, QVBoxLayout& aColumn, QLabel& aQuestion);
 		void dress_card(turn& aTurn, const chat_transcript_view::card_slots& aSlots);
-		void dress_foot(turn& aTurn, QWidget& aCard, QHBoxLayout& aActions);
+		void dress_foot(turn& aTurn, QWidget& aCard, QLayout& aActions);
 		/// RFC-BPR-0130 stage 5. What the tab hangs on a turn, as the
 		/// projector says it holds it (the verdict over the reply; the
 		/// report's row, Draft all and the finding cards under it), made by

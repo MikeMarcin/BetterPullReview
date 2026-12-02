@@ -2,6 +2,7 @@
 
 #include "agent_card_frame.hpp"
 #include "side_chat_parts.hpp"
+#include "wrapping_row.hpp"
 
 #include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/agent_steered_words.hpp"
@@ -701,6 +702,8 @@ namespace bpr::qt {
 			auto* const answeredTime = new QLabel{ card };
 			answeredTime->setObjectName(names.AnsweredTime);
 			answeredTime->setForegroundRole(QPalette::PlaceholderText);
+			answeredTime->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+			answeredTime->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 			answeredTime->hide();
 			if (Owner.Parts.DressCard) {
 				Owner.Parts.DressCard(Turn, card_slots{ .Card = card, .BeforeReply = before, .AfterReply = after, .AskedTime = askedTime, .AnsweredTime = answeredTime });
@@ -727,20 +730,17 @@ namespace bpr::qt {
 				}
 			});
 			replyColumn->addWidget(Activity);
-			EndingHeld       = held_column(*replyColumn);
-			auto* const foot = new QHBoxLayout{ };
-			foot->setSpacing(2);
+			EndingHeld = held_column(*replyColumn);
+			// At large text sizes the timestamp can take the next row without
+			// displacing the draft or copy controls beyond the drawer.
+			auto* const foot = new detail::wrapping_row{ nullptr, 2, 4 };
 			auto* const copy = make_drawer_tool(card, drawer_icon(drawer_glyph::copy, palette()), tr("Copy the response as Markdown"), names.CopyReply);
 			copy->set_surface(QPalette::Base);
 			copy->hide();
 			Copy = copy;
 			foot->addWidget(Copy);
-			auto* const actions = new QHBoxLayout{ };
-			actions->setContentsMargins(0, 0, 0, 0);
-			actions->setSpacing(2);
-			foot->addLayout(actions);
 			if (Owner.Parts.DressFoot) {
-				Owner.Parts.DressFoot(Turn, *card, *actions);
+				Owner.Parts.DressFoot(Turn, *card, *foot);
 			}
 			// [[BPR-1847]]. An error's one way back, which an answer never has.
 			Recovery = new quiet_push_button{ card };
@@ -754,7 +754,6 @@ namespace bpr::qt {
 			Delete->setFlat(true);
 			Delete->hide();
 			foot->addWidget(Delete);
-			foot->addStretch(1);
 			foot->addWidget(answeredTime);
 			replyColumn->addLayout(foot);
 			column->addWidget(card);
