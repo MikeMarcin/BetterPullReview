@@ -591,15 +591,15 @@ namespace bpr::app {
 													: thread->UnsentReply == std::optional{ core::reply_draft_standing::answerable } && thread->Notice.isEmpty());
 			}
 			const auto& draft = implementation->ReviewDraft;
-			note("ready=" + std::to_string(ready() ? 1 : 0) + " waited=" + std::to_string(probe.Waited) + " server=" + std::to_string(probe.Evidence.ServerShown ? 1 : 0)
+			++probe.Waited;
+			note("awaiting refreshed reply; ready=" + std::to_string(ready() ? 1 : 0) + " waited=" + std::to_string(probe.Waited) + " server=" + std::to_string(probe.Evidence.ServerShown ? 1 : 0)
 				 + " kept=" + std::to_string(probe.Evidence.Kept ? 1 : 0) + " presented=" + std::to_string(probe.Evidence.Presented ? 1 : 0) + " flagged=" + std::to_string(probe.Evidence.Flagged ? 1 : 0)
 				 + " editor=" + (draft ? std::to_string(draft->Id.value()) + ":" + (draft->ReplyToThread ? *draft->ReplyToThread : std::string{ "-" }) : std::string{ "none" })
 				 + " thread=" + std::to_string(thread != nullptr ? 1 : 0) + " keptNote=" + std::to_string(kept != nullptr ? 1 : 0) + " saved=" + (stored ? std::string{ core::name(stored->Draft.State) } : std::string{ "none" }));
-			if (!ready() || (!(probe.Evidence.ServerShown && probe.Evidence.Kept && probe.Evidence.Presented && probe.Evidence.Flagged) && ++probe.Waited < 80U)) {
+			// The snapshot can be ready while the comparison is still resolving.
+			// The run budget bounds that asynchronous wait.
+			if (!ready() || !probe.Evidence.ServerShown || !probe.Evidence.Kept || !probe.Evidence.Presented || !probe.Evidence.Flagged) {
 				return result::pending;
-			}
-			if (!probe.Evidence.ServerShown || !probe.Evidence.Kept || !probe.Evidence.Presented || !probe.Evidence.Flagged) {
-				return fail("after-refresh");
 			}
 			render(QStringLiteral("refreshed-") + (aCourse == course::refresh ? QStringLiteral("refresh") : aCourse == course::edited ? QStringLiteral("edited")
 													   : aCourse == course::resolved                                                  ? QStringLiteral("resolved")

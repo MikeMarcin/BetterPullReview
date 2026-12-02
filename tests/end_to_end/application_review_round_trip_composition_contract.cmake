@@ -4305,7 +4305,7 @@ function(bpr_verify_app_source_tree app_source_root)
 	# only: no grant, provider, transport, mutation or publication path
 	# changes; the mutation-branch digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "d6602c0237e467c5944f72497a9cf9eb50ffbc5d6cef3cad25dbca095b95cbce"
+        "3dae3cbd3491c67786137c66e0c0859789b7dd8a56fe3c570e36221e6da02c98"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
