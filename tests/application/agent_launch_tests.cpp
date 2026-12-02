@@ -1535,9 +1535,15 @@ namespace {
 		expect(std::ranges::find(names, "no-front-matter@~/.claude/skills") == names.end(), "a SKILL.md naming no skill is skipped");
 		const auto library = application::make_skill_library(personal, { });
 		const auto entry   = std::ranges::find(library.Catalog, "technical-book-humanizer", &core::skill_entry::Name);
+		auto       unnamed = core::skill_file{ };
+		unnamed.Path       = "references/unnamed.md";
+		unnamed.Bytes      = "FIXTURE_UNNAMED_REFERENCE";
+		auto voice         = core::skill_file{ };
+		voice.Path         = "references/voice.md";
+		voice.Bytes        = "FIXTURE_VOICE_REFERENCE";
+		const auto files   = std::vector{ unnamed, voice };
 		expect(entry != library.Catalog.end() && entry->Origin == "~/.claude/skills" && library.Documents[static_cast<std::size_t>(entry - library.Catalog.begin())].Supporting == std::vector<std::string>{ "references/unnamed.md", "references/voice.md" }
-				   && library.Documents[static_cast<std::size_t>(entry - library.Catalog.begin())].Files
-					   == std::vector<core::skill_file>{ { .Path = "references/unnamed.md", .Bytes = "FIXTURE_UNNAMED_REFERENCE" }, { .Path = "references/voice.md", .Bytes = "FIXTURE_VOICE_REFERENCE" } },
+				   && library.Documents[static_cast<std::size_t>(entry - library.Catalog.begin())].Files == files,
 			   "the first folder's copy wins, with its supporting files listed and read");
 
 		const auto texts    = std::array<std::string_view, 1>{ "Rewrite in the voice /technical-book-humanizer gives, and /missing-skill." };
