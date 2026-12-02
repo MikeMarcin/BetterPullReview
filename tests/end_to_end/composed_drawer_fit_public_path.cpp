@@ -203,6 +203,7 @@
 #include <QTabBar>
 #include <QTemporaryDir>
 #include <QTextCursor>
+#include <QTextDocument>
 #include <QTextEdit>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -304,6 +305,14 @@ namespace {
 						name += QStringLiteral(" in %1").arg(describe(*parent));
 						break;
 					}
+				}
+				if (const auto* const reader = qobject_cast<const QTextEdit*>(area); reader != nullptr) {
+					const auto* const document = reader->document();
+					name += QStringLiteral(" (viewport %1, text width %2, ideal width %3, code frames %4)")
+								.arg(reader->viewport()->width())
+								.arg(document->textWidth())
+								.arg(document->idealWidth())
+								.arg(reader->findChildren<QWidget*>(QStringLiteral("markdownCodeBlock")).size());
 				}
 				if (bar->isVisible()) {
 					found.push_back(QStringLiteral("%1 shows a horizontal scroll bar").arg(name));
