@@ -293,7 +293,9 @@ namespace {
 		aGit(work, { "checkout", "--quiet", "-b", "fix/slow" });
 		commit_file(aGit, work, "b.txt", "b\n", "Slow");
 		const auto hook = work / ".git" / "hooks" / "pre-push";
-		write_file(hook, "#!/bin/sh\necho ran >> \"$(git rev-parse --git-dir)/pre-push-ran\"\nsleep 30\n");
+		// Git runs a pre-push hook from this non-bare worktree's root.
+		// Record entry without starting a second Git process inside its deadline.
+		write_file(hook, "#!/bin/sh\nprintf '%s\\n' ran >> .git/pre-push-ran\nsleep 30\n");
 		std::filesystem::permissions(hook, std::filesystem::perms::owner_all);
 		return { work, hosted };
 	}
@@ -340,12 +342,13 @@ namespace {
 			host.push();
 			drain();
 			const auto took = std::chrono::steady_clock::now() - started;
+			const auto runs = hook_runs(work);
 			std::cout << "TIMEOUT took=" << std::chrono::duration_cast<std::chrono::milliseconds>(took).count() << "ms failure="
-					  << (port.Last.Failure ? application::name(port.Last.Failure->Failure) : std::string_view{ "none" }) << '\n';
+					  << (port.Last.Failure ? application::name(port.Last.Failure->Failure) : std::string_view{ "none" }) << " hook_runs=" << runs << '\n';
 			expect(port.Last.Failure && port.Last.Failure->Failure == application::author_git_failure::timeout && took < std::chrono::seconds{ 15 },
 				   "AC06: the push's bound kills the hanging hook and says it timed out");
 			expect(port.Last.Hosted.Observed && !port.Last.Hosted.Tip && port.Last.Push.Offered, "AC06: GitHub is read again: the branch is not there, Push is offered again");
-			expect(hook_runs(work) == 1U, "AC06: nothing was repeated");
+			expect(runs == 1U, "AC06: the timed-out hook ran exactly once");
 			host.shutdown();
 		}
 		{
