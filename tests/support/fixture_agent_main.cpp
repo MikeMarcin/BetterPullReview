@@ -58,7 +58,13 @@
 // that text names from the folder, as a Read tool call, and its answer says
 // what it loaded and read. A leading command it does not have is not run and
 // the answer is given without it. It reads that staged folder and nothing
-// else outside its own input.
+// else outside its own input. [[BPR-2467]]: it reads `--plugin-dir=FOLDER`
+// as well.
+//
+// [[BPR-2467]]. `BPR_FIXTURE_AGENT_START_IN_ADDED_FOLDER=1` makes it report,
+// as its init frame's `cwd`, the first folder given as a separate
+// `--add-dir FOLDER` pair followed by another option, as a launcher wrapper
+// was seen to start Claude there (owner, 2026-12-02). Only the report moves.
 
 #include <algorithm>
 #include <array>
@@ -111,6 +117,32 @@ namespace {
 			}
 		}
 		return result;
+	}
+
+	/// [[BPR-2467]]. The folder its init frame names as where it started.
+	/// With `BPR_FIXTURE_AGENT_START_IN_ADDED_FOLDER=1`, like the launcher
+	/// wrapper the owner measured on 2026-12-02, the first folder given as a
+	/// separate `--add-dir PATH` pair followed by another option; the
+	/// `--add-dir=PATH` spelling, or a pair that ends the arguments, leaves it
+	/// where it was started.
+	auto started_in() -> std::string&
+	{
+		static auto value = std::string{ };
+		return value;
+	}
+
+	void note_where_started(const std::vector<std::string>& aArguments)
+	{
+		started_in() = std::filesystem::current_path().generic_string();
+		if (environment("BPR_FIXTURE_AGENT_START_IN_ADDED_FOLDER") != "1") {
+			return;
+		}
+		for (auto at = std::size_t{ 0U }; at + 2U < aArguments.size(); ++at) {
+			if (aArguments[at] == "--add-dir" && aArguments[at + 2U].starts_with('-')) {
+				started_in() = std::filesystem::path{ aArguments[at + 1U] }.generic_string();
+				return;
+			}
+		}
 	}
 
 	/// `hold-turns` beside this executable, when it was started by its full
@@ -877,13 +909,28 @@ namespace {
 		return std::string{ std::istreambuf_iterator<char>{ input }, std::istreambuf_iterator<char>{ } };
 	}
 
+	/// The folder given to `aOption`, as `OPTION PATH` or ([[BPR-2467]])
+	/// `OPTION=PATH`; empty when it is not given.
+	auto folder_of(const std::vector<std::string>& aArguments, const std::string_view aOption) -> std::string
+	{
+		for (auto at = aArguments.begin(); at != aArguments.end(); ++at) {
+			if (*at == aOption && std::next(at) != aArguments.end()) {
+				return *std::next(at);
+			}
+			if (at->size() > aOption.size() && at->starts_with(aOption) && (*at)[aOption.size()] == '=') {
+				return at->substr(aOption.size() + 1U);
+			}
+		}
+		return { };
+	}
+
 	void load_staged_skills(const std::vector<std::string>& aArguments)
 	{
-		const auto given = std::ranges::find(aArguments, std::string{ "--plugin-dir" });
-		if (given == aArguments.end() || std::next(given) == aArguments.end() || std::ranges::find(aArguments, std::string{ "--disable-slash-commands" }) != aArguments.end()) {
+		const auto given = folder_of(aArguments, "--plugin-dir");
+		if (given.empty() || std::ranges::find(aArguments, std::string{ "--disable-slash-commands" }) != aArguments.end()) {
 			return;
 		}
-		const auto root = std::filesystem::path{ *std::next(given) };
+		const auto root = std::filesystem::path{ given };
 		const auto name = field(read_file(root / ".claude-plugin" / "plugin.json"), "name");
 		if (name.empty()) {
 			return;
@@ -1036,7 +1083,7 @@ namespace {
 		for (const auto& tool : aTools) {
 			listed += (listed.empty() ? "\"" : ",\"") + tool + "\"";
 		}
-		std::cout << R"({"type":"system","subtype":"init","cwd":")" << escape(std::filesystem::current_path().generic_string())
+		std::cout << R"({"type":"system","subtype":"init","cwd":")" << escape(started_in())
 				  << R"(","session_id":"fixture-agent","tools":[)" << listed << R"(],"mcp_servers":[],)" << init_lists() << R"(,"model":"fixture"})" << '\n'
 				  << std::flush;
 		const auto failure = failure_for(aRequest);
@@ -1198,7 +1245,7 @@ namespace {
 		}
 		std::cout << R"({"type":"system","subtype":"task_notification","session_id":"fixture-agent","task_id":"fixture-helper-)" << turn << R"(","tool_use_id":"helper-use-)" << turn
 				  << R"(","status":"completed","summary":"renderer.cpp read"})" << '\n'
-				  << R"({"type":"system","subtype":"init","cwd":")" << escape(std::filesystem::current_path().generic_string())
+				  << R"({"type":"system","subtype":"init","cwd":")" << escape(started_in())
 				  << R"(","session_id":"fixture-agent","tools":[],"mcp_servers":[],)" << init_lists() << R"(,"model":"fixture","claude_code_version":"2.1.319"})" << '\n'
 				  << std::flush;
 	}
@@ -1232,7 +1279,7 @@ namespace {
 			for (const auto& tool : aTools) {
 				listed += (listed.empty() ? "\"" : ",\"") + tool + "\"";
 			}
-			std::cout << R"({"type":"system","subtype":"init","cwd":")" << escape(std::filesystem::current_path().generic_string())
+			std::cout << R"({"type":"system","subtype":"init","cwd":")" << escape(started_in())
 					  << R"(","session_id":"fixture-agent","tools":[)" << listed << R"(],"mcp_servers":[],)" << init_lists() << R"(,"model":"fixture")" << (holds(request, "FIXTURE_UNVERSIONED") ? "" : R"(,"claude_code_version":"2.1.319")") << "}" << '\n'
 					  << std::flush;
 			// The reader thread still waits on input, so a scripted failure
@@ -1374,6 +1421,7 @@ auto main(int argc, char** argv) -> int
 	}
 	if (!codex) {
 		load_staged_skills(arguments);
+		note_where_started(arguments);
 	}
 	if (!codex && environment("BPR_FIXTURE_AGENT_STEERABLE") != "0") {
 		return serve_steerable_claude(request, tools_of(arguments));

@@ -639,6 +639,22 @@ namespace bpr::application {
 				: nullptr;
 		}
 
+		[[nodiscard]] auto normalize_working_directory(const std::string_view aPath) -> std::string
+		{
+			auto normalized = std::string{ aPath };
+			std::ranges::replace(normalized, '\\', '/');
+			while (normalized.size() > 1U && normalized.back() == '/') {
+				if (normalized.size() == 3U && normalized[1U] == ':' && std::isalpha(static_cast<unsigned char>(normalized[0U])) != 0) {
+					break;
+				}
+				normalized.pop_back();
+			}
+			if (normalized.size() >= 2U && normalized[1U] == ':' && std::isalpha(static_cast<unsigned char>(normalized[0U])) != 0) {
+				normalized[0U] = static_cast<char>(std::tolower(static_cast<unsigned char>(normalized[0U])));
+			}
+			return normalized;
+		}
+
 #if defined(BPR_AGENT_INTEGRATIONS)
 		[[nodiscard]] auto object_member(
 			const json_value& aObject, const std::string_view aName) noexcept
@@ -2422,22 +2438,6 @@ namespace bpr::application {
 
 		/// [[BPR-2440]]. Lexical path normalization for comparing a harness's
 		/// reported `cwd` against the spellings BetterPullReview expects.
-		[[nodiscard]] auto normalize_working_directory(const std::string_view aPath) -> std::string
-		{
-			auto normalized = std::string{ aPath };
-			std::ranges::replace(normalized, '\\', '/');
-			while (normalized.size() > 1U && normalized.back() == '/') {
-				if (normalized.size() == 3U && normalized[1U] == ':' && std::isalpha(static_cast<unsigned char>(normalized[0U])) != 0) {
-					break;
-				}
-				normalized.pop_back();
-			}
-			if (normalized.size() >= 2U && normalized[1U] == ':' && std::isalpha(static_cast<unsigned char>(normalized[0U])) != 0) {
-				normalized[0U] = static_cast<char>(std::tolower(static_cast<unsigned char>(normalized[0U])));
-			}
-			return normalized;
-		}
-
 		[[nodiscard]] auto working_directory_matches(const std::string_view aReported, const std::span<const std::string> aExpected) -> bool
 		{
 			const auto reported = normalize_working_directory(aReported);
@@ -3718,7 +3718,7 @@ namespace bpr::application {
 		}
 		/// [[BPR-2007]], [[BPR-2008]], RFC-BPR-0104, established 2026-11-11
 		/// against Claude Code 2.1.319. `--add-dir` lets the file tools reach
-		/// the folder; the rules allow writing and editing under it (Claude
+		/// the folder, given as one argument ([[BPR-2467]]); the rules allow writing and editing under it (Claude
 		/// resolves `..` in a file tool's path) and running a file in it with
 		/// an interpreter. The rules are globs (`Bash(python3 FOLDER/*)`): the
 		/// `:*` prefix form matches only at a word boundary, so `FOLDER/:*`
@@ -3738,8 +3738,7 @@ namespace bpr::application {
 			auto rules   = std::vector<std::string>{ };
 			auto denials = std::vector<std::string>{ };
 			if (!aGrant.ScratchFolder.empty()) {
-				aArguments.emplace_back("--add-dir");
-				aArguments.push_back(aGrant.ScratchFolder);
+				aArguments.push_back(claude_folder_option("--add-dir", aGrant.ScratchFolder));
 				// Re-review N6 (2026-11-11): a turn that starts with the
 				// folder full is not watched, and a script Claude runs is not
 				// confined, so a full folder is only read.
@@ -4034,7 +4033,9 @@ namespace bpr::application {
 			// or anything a wrapper adds after these as a value.
 			arguments.emplace_back("-p");
 			// [[BPR-2463]]. The staged folder is the run's one plugin, and
-			// the file tools may read it. Established against Claude Code
+			// the file tools may read it. [[BPR-2467]]: each folder is one
+			// `OPTION=PATH` argument, so a wrapper that starts Claude in a
+			// separate `--add-dir PATH` leaves it in the workspace. Established against Claude Code
 			// 2.1.319 on 2026-12-01 with a loopback stand-in for the model:
 			// the command that leads the request loads the staged skill
 			// with its base directory, with no Skill tool and no skill
@@ -5228,7 +5229,15 @@ namespace bpr::application {
 		return "unknown";
 	}
 
-	auto agent_working_directory_mismatch_reason(const std::string_view aReported) -> std::string
+	auto claude_folder_option(const std::string_view aOption, const std::string_view aPath) -> std::string
+	{
+		auto argument = std::string{ aOption };
+		argument += '=';
+		argument += aPath;
+		return argument;
+	}
+
+	auto agent_working_directory_mismatch_reason(const std::string_view aReported, const std::string_view aScratchFolder, const std::string_view aSkillFolder) -> std::string
 	{
 		auto cleaned = std::string{ };
 		cleaned.reserve(std::min<std::size_t>(aReported.size(), 512U));
@@ -5237,6 +5246,17 @@ namespace bpr::application {
 			if (byte >= 0x20U && byte != 0x7FU) {
 				cleaned.push_back(character);
 			}
+		}
+		// [[BPR-2467]]. A folder this launch gave the agent: its launcher took
+		// that folder for where to start.
+		const auto given = [&aReported](const std::string_view aFolder) {
+			return !aReported.empty() && !aFolder.empty() && normalize_working_directory(aReported) == normalize_working_directory(aFolder);
+		};
+		if (given(aScratchFolder)) {
+			return "The agent started in the folder BetterPullReview gave it for scratch files, not in this pull request's workspace. Its launcher treats that folder as where to start.";
+		}
+		if (given(aSkillFolder)) {
+			return "The agent started in the folder BetterPullReview gave it for this request's skills, not in this pull request's workspace. Its launcher treats that folder as where to start.";
 		}
 		if (cleaned.empty()) {
 			return "The agent started in a different folder than this pull request's workspace, so it could not read the pull request's code. Configure its launcher to use the working directory BetterPullReview sets.";

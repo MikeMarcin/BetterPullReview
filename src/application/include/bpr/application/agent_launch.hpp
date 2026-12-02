@@ -467,9 +467,13 @@ namespace bpr::application {
 		/// [[BPR-2463]]. The folder to stage for a run that loads its skills
 		/// itself. The agent adapter makes it (a private folder, removed
 		/// when the process ends), writes these files and puts its path
-		/// wherever `core::skill_stage_placeholder` stands in `Arguments`.
-		/// The request's input leads with the stage's command.
+		/// wherever `core::skill_stage_placeholder` ends an argument in
+		/// `Arguments`. The request's input leads with the stage's command.
 		std::optional<core::skill_stage> SkillStage;
+		/// [[BPR-2467]]. The staged folder's path, once the agent adapter has
+		/// made it; empty before, and for a run that stages nothing. A run
+		/// that reports starting there is told so.
+		std::string SkillStageFolder;
 		/// [[BPR-2004]], RFC-BPR-0103. The sink is told what the agent is
 		/// doing and that frames arrive (`agent_stream_kind::activity` and
 		/// `heartbeat`), for a running block. Off, it hears answer text
@@ -688,9 +692,18 @@ namespace bpr::application {
 	/// name each skill and carry no text: the agent loaded it.
 	[[nodiscard]] auto encode_agent_supplement(
 		const core::agent_context_supplement& aSupplement, core::skill_delivery aSkills = core::skill_delivery::copy) -> std::string;
-	/// \brief [[BPR-2463]]. What a Claude launch that stages its skills adds:
-	/// the staged folder for the file tools and as the one plugin.
-	inline constexpr std::array<std::string_view, 4> claude_skill_stage_arguments = { "--add-dir", core::skill_stage_placeholder, "--plugin-dir", core::skill_stage_placeholder };
+	/// \brief [[BPR-2467]]. A folder given to Claude as one argument,
+	/// `OPTION=PATH`. A launcher wrapper was seen (owner, 2026-12-02) to start
+	/// Claude in the first folder given as a separate `--add-dir PATH` pair
+	/// followed by another option; the `=` spelling in the same place does
+	/// not move it.
+	[[nodiscard]] auto claude_folder_option(std::string_view aOption, std::string_view aPath) -> std::string;
+	/// \brief [[BPR-2463]], [[BPR-2467]]. What a Claude launch that stages its
+	/// skills adds: the staged folder for the file tools and as the one
+	/// plugin, each one argument whose path the agent adapter puts where the
+	/// placeholder ends it.
+	inline constexpr std::array<std::string_view, 2> claude_skill_stage_arguments = { "--add-dir={bpr-skill-stage}", "--plugin-dir={bpr-skill-stage}" };
+	static_assert(std::ranges::all_of(claude_skill_stage_arguments, [](const std::string_view aArgument) { return aArgument.ends_with(core::skill_stage_placeholder); }));
 	/// \brief [[BPR-2463]]. The option a restricted Claude run drops when it
 	/// stages its skills, so the command that leads its request can load them.
 	inline constexpr std::string_view claude_slash_commands_off = "--disable-slash-commands";
@@ -1330,7 +1343,11 @@ namespace bpr::application {
 		= "The agent isn't signed in, or its wrapper couldn't get a sign-in token. Sign in again in a terminal, or try again later.";
 	/// \brief [[BPR-2440]]. What a run that stopped because the agent started
 	/// in a different working directory says (`working_directory_mismatch`).
-	[[nodiscard]] auto agent_working_directory_mismatch_reason(std::string_view aReported) -> std::string;
+	/// \details [[BPR-2467]]. When the folder it reports is one the launch
+	/// gave it (`aScratchFolder`, the session's scratch folder, or
+	/// `aSkillFolder`, the staged skills), the reason says that its launcher
+	/// started it there.
+	[[nodiscard]] auto agent_working_directory_mismatch_reason(std::string_view aReported, std::string_view aScratchFolder = { }, std::string_view aSkillFolder = { }) -> std::string;
 	/// \brief What a strict startup without valid working-directory evidence says.
 	/// \brief [[BPR-2463]]. What a run that could not load its named skills
 	/// says (`skills_not_loaded`).

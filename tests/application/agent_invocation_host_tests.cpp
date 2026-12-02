@@ -2673,7 +2673,9 @@ namespace {
 		const auto& launch = *test.Processes.LastRequest;
 		expect(launch.Grant && launch.Grant->ScratchFolder.starts_with((root / "scratch").string()) && launch.Grant->BuildWorkspace == launch.WorkingDirectory,
 			   "the launch carries the folder under the root and the disposable checkout to build in");
-		expect(std::ranges::contains(launch.Arguments, std::string{ "--add-dir" }) && std::ranges::contains(launch.Arguments, std::string{ "Bash(cmake:*)" }), "as Claude's arguments");
+		expect(std::ranges::contains(launch.Arguments, application::claude_folder_option("--add-dir", launch.Grant->ScratchFolder)) && !std::ranges::contains(launch.Arguments, std::string{ "--add-dir" })
+				   && std::ranges::contains(launch.Arguments, std::string{ "Bash(cmake:*)" }),
+			   "as Claude's arguments, the folder one --add-dir=PATH argument ([[BPR-2467]])");
 		const auto& finished = test.Projection.Finished.back();
 		expect(finished.ScratchFiles == std::vector<std::string>{ "count.py" } && finished.Grant == launch.Grant, "the result lists what the turn wrote there");
 		expect(!folder.empty() && !std::filesystem::exists(folder), "a turn's own folder goes when the turn ends");

@@ -128,9 +128,11 @@ def check_staged_skills(claude: Path) -> None:
         (skill / "references" / "voice.md").write_text("FIXTURE_STAGED_REFERENCE\n")
         (skill / "references" / "unnamed.md").write_text("FIXTURE_UNNAMED_REFERENCE\n")
         message = lambda text: json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text}]}}, separators=(",", ":")) + "\n"
-        base = ["-p", "--add-dir", str(stage), "--plugin-dir", str(stage)]
         stream = ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
-        for steerable in ("0", "1"):
+        # [[BPR-2467]]. The launch gives each folder as one `OPTION=PATH`
+        # argument; the spaced pair is read as well.
+        spellings = (["-p", f"--add-dir={stage}", f"--plugin-dir={stage}"], ["-p", "--add-dir", str(stage), "--plugin-dir", str(stage)])
+        for base, steerable in [(base, steerable) for base in spellings for steerable in ("0", "1")]:
             env = {"BPR_FIXTURE_AGENT_STEERABLE": steerable}
             loaded = run(claude, [*base, "--tools", "Read,Grep,Glob,Bash", *stream], message("/bpr-skills:fixture-voice\nIs the tour in a good order?"), env)
             expect(loaded.returncode == 0, f"a run with a staged skill answers: {loaded.stderr}")
@@ -148,6 +150,36 @@ def check_staged_skills(claude: Path) -> None:
             expect("slash_commands" not in frames(silenced.stdout)[0] and "Loaded /" not in claude_answer(silenced.stdout), f"with slash commands off nothing is listed and nothing loads: {silenced.stdout}")
             plain = run(claude, [*base, "--tools", "Read", *stream], message("Is /bpr-skills:fixture-voice loaded? Is the tour in a good order?"), env)
             expect("Loaded /" not in claude_answer(plain.stdout), f"a command that does not lead the message loads nothing: {claude_answer(plain.stdout)}")
+
+
+def check_started_in_added_folder(claude: Path) -> None:
+    """[[BPR-2467]]. With BPR_FIXTURE_AGENT_START_IN_ADDED_FOLDER=1 the init
+    frame reports, as a launcher wrapper was seen to start Claude, the first
+    folder given as a separate `--add-dir PATH` pair followed by another
+    option. The `=` spelling, a pair that ends the arguments, and the mode
+    off leave it where it was started."""
+    with contained_temporary_directory(prefix="bpr-fixture-agent-cwd-") as root:
+        first, second = Path(root) / "first", Path(root) / "second"
+        first.mkdir()
+        second.mkdir()
+        here = Path.cwd().as_posix()
+        message = json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "What does this change do?"}]}}) + "\n"
+        stream = ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+        cases = [
+            ("a spaced folder followed by an option", ["-p", "--add-dir", str(first), "--add-dir", str(second), *stream], True, first.as_posix()),
+            ("before -p", ["--add-dir", str(second), "-p", *stream], True, second.as_posix()),
+            ("the = spelling", ["-p", f"--add-dir={first}", f"--plugin-dir={first}", *stream], True, here),
+            ("a spaced folder last", ["-p", *stream, "--add-dir", str(first)], True, here),
+            ("the mode off", ["-p", "--add-dir", str(first), *stream], False, here),
+        ]
+        for steerable in ("0", "1"):
+            for name, arguments, moved, expected in cases:
+                env = {"BPR_FIXTURE_AGENT_STEERABLE": steerable, "BPR_FIXTURE_AGENT_PAUSE_MS": "0"}
+                if moved:
+                    env["BPR_FIXTURE_AGENT_START_IN_ADDED_FOLDER"] = "1"
+                done = run(claude, arguments, message, env)
+                init = frames(done.stdout)[0]
+                expect(done.returncode == 0 and init.get("subtype") == "init" and init.get("cwd") == expected, f"{name}: the init frame reports {expected}: {init}")
 
 
 def check_held_turn(claude: Path) -> None:
@@ -268,6 +300,7 @@ def main() -> int:
     check_tour_revision(claude)
     check_held_turn(claude)
     check_staged_skills(claude)
+    check_started_in_added_folder(claude)
     print("fixture-agent-answers:pass")
     return 0
 

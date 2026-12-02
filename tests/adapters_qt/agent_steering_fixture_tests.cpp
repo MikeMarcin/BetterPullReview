@@ -7,12 +7,21 @@
 /// qualified version keeps Queue, and nothing is written to it. No network,
 /// no inference, no cost.
 ///
+/// [[BPR-2467]]. And a Claude run given folders (staged skills, the scratch
+/// grant) through the real launcher against the fixture agent playing the
+/// launcher wrapper that starts Claude in the first separate `--add-dir PATH`:
+/// as the launch is built it starts in the workspace and answers; with its
+/// folders given the old spaced way it ends in `working_directory_mismatch`,
+/// named as the folder BetterPullReview made.
+///
 ///     agent_steering_fixture_tests FIXTURE_AGENT_FOLDER
 
 #include "../support/plain_agent_launch.hpp"
 #include "bpr/adapters/agent/agent_process_launcher.hpp"
+#include "bpr/core/skill_references.hpp"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QTemporaryDir>
 #include <QThread>
@@ -21,6 +30,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <initializer_list>
 #include <iostream>
 #include <mutex>
 #include <optional>
@@ -172,6 +182,84 @@ namespace {
 			   "the first figure is streamed while the helper is out, the last as the turn ends");
 	}
 
+	/// [[BPR-2467]]. Each `OPTION=PATH` argument given back as the separate
+	/// `OPTION PATH` pair the launch wrote before.
+	[[nodiscard]] auto spaced(const std::vector<std::string>& aArguments) -> std::vector<std::string>
+	{
+		auto result = std::vector<std::string>{ };
+		for (const auto& argument : aArguments) {
+			auto split = false;
+			for (const auto option : { std::string_view{ "--add-dir" }, std::string_view{ "--plugin-dir" } }) {
+				if (!split && argument.size() > option.size() && argument.starts_with(option) && argument[option.size()] == '=') {
+					result.emplace_back(option);
+					result.push_back(argument.substr(option.size() + 1U));
+					split = true;
+				}
+			}
+			if (!split) {
+				result.push_back(argument);
+			}
+		}
+		return result;
+	}
+
+	/// [[BPR-2467]]. One Agent tab run with the scratch grant, and staged
+	/// skills when `aSkills`, through the real launcher. The fixture agent
+	/// reports the first separate `--add-dir PATH` as where it started.
+	[[nodiscard]] auto run_with_folders(const std::filesystem::path& aClaude, const bool aSkills, const bool aSpaced, std::string& aScratch) -> application::agent_run_result
+	{
+		auto workspace = QTemporaryDir{ };
+		auto scratch   = QTemporaryDir{ };
+		expect(workspace.isValid() && scratch.isValid(), "a workspace and a scratch folder");
+		auto profiles      = core::built_in_agent_profiles();
+		auto profile       = *std::ranges::find(profiles, core::agent_protocol::claude_stream_json, &core::agent_profile::Protocol);
+		profile.Executable = aClaude.string();
+		auto supplement    = tests::plain_prompt_supplement(profile.Id);
+		expect(supplement.has_value(), "a supplement");
+		if (aSkills) {
+			supplement->Skills.push_back({ .Name = "fixture-voice", .Source = std::string{ core::stable_name(core::skill_source::personal) }, .Origin = "~/.claude/skills", .Text = "---\nname: fixture-voice\ndescription: \"Fixture.\"\n---\nFIXTURE_STAGED_GUIDANCE.\n" });
+		}
+		aScratch    = QDir{ scratch.path() }.canonicalPath().toStdString();
+		auto launch = application::build_agent_launch(profile, *supplement, [](const std::string&) { return std::optional<std::string>{ }; }, { .Grant = application::agent_launch_grant{ .ScratchFolder = aScratch } });
+		expect(launch.has_value() && launch->SkillStage.has_value() == aSkills, "the fixture's launch is built as Claude's");
+		expect(std::ranges::none_of(launch->Arguments, [](const std::string& aArgument) { return aArgument == "--add-dir" || aArgument == "--plugin-dir"; }), "AC2: no folder is a separate argument");
+		if (aSpaced) {
+			launch->Arguments = spaced(launch->Arguments);
+		}
+		launch->WorkingDirectory           = workspace.path().toStdString();
+		launch->ExpectedWorkingDirectories = { workspace.path().toStdString(), QDir{ workspace.path() }.canonicalPath().toStdString() };
+		launch->Run                        = core::agent_run_id{ 9U };
+		launch->Environment.emplace_back("BPR_FIXTURE_AGENT_START_IN_ADDED_FOLDER", "1");
+		launch->Environment.emplace_back("BPR_FIXTURE_AGENT_STEERABLE", "0");
+		launch->Environment.emplace_back("BPR_FIXTURE_AGENT_PAUSE_MS", "1");
+		auto launcher = adapters::agent::agent_process_launcher{ };
+		auto result   = launcher.run(*launch, 60000);
+		launcher.cancel();
+		std::cout << "folders: skills=" << aSkills << " spaced=" << aSpaced << " outcome=" << application::name(result.Outcome)
+				  << " protocol=" << (result.ProtocolFailure ? application::name(*result.ProtocolFailure) : "none") << " cwd=" << result.ReportedWorkingDirectory << '\n';
+		return result;
+	}
+
+	void test_a_run_given_folders_starts_in_its_workspace(const std::filesystem::path& aClaude)
+	{
+		auto       scratch = std::string{ };
+		const auto staged  = run_with_folders(aClaude, true, false, scratch);
+		expect(staged.Outcome == application::agent_run_outcome::success && answer_text(staged).find("Loaded /bpr-skills:fixture-voice from its staged folder.") != std::string::npos,
+			   "AC1: with staged skills and the scratch grant, the run starts in the workspace, loads the staged skill and answers");
+		const auto granted = run_with_folders(aClaude, false, false, scratch);
+		expect(granted.Outcome == application::agent_run_outcome::success, "with the scratch grant alone it answers too");
+		// The regression, without the wrapper: the folders given the spaced way.
+		const auto movedToSkills = run_with_folders(aClaude, true, true, scratch);
+		expect(movedToSkills.Outcome == application::agent_run_outcome::protocol_failure && movedToSkills.ProtocolFailure == application::agent_protocol_failure::working_directory_mismatch
+				   && movedToSkills.RefusalReason.starts_with("The agent started in the folder BetterPullReview gave it for this request's skills,"),
+			   "the spaced form starts the run in the staged skills folder, and the reason says the launcher started it there");
+		const auto movedToScratch = run_with_folders(aClaude, false, true, scratch);
+		expect(movedToScratch.Outcome == application::agent_run_outcome::protocol_failure && movedToScratch.ProtocolFailure == application::agent_protocol_failure::working_directory_mismatch
+				   && movedToScratch.ReportedWorkingDirectory == scratch
+				   && movedToScratch.RefusalReason == "The agent started in the folder BetterPullReview gave it for scratch files, not in this pull request's workspace. Its launcher treats that folder as where to start.",
+			   "AC3: a run moved to its scratch folder says so");
+	}
+
 	void test_an_unqualified_agent_keeps_queue(const std::filesystem::path& aClaude)
 	{
 		const auto run = run_and_steer(aClaude, false);
@@ -198,6 +286,7 @@ auto main(int argc, char** argv) -> int
 	test_the_fixture_takes_a_correction_after_its_tool_call(claude);
 	test_an_unqualified_agent_keeps_queue(claude);
 	test_a_helper_turn_streams_its_cost_while_it_runs(claude);
+	test_a_run_given_folders_starts_in_its_workspace(claude);
 	std::cout << "agent-steering-fixture-tests:pass\n";
 	return EXIT_SUCCESS;
 }

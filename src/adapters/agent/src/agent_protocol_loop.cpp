@@ -833,7 +833,7 @@ namespace bpr::adapters::agent::detail {
 						Result.RefusalReason = std::string{ application::agent_usage_limit_words };
 					}
 					if (*ProtocolFailure == application::agent_protocol_failure::working_directory_mismatch && Result.RefusalReason.empty()) {
-						Result.RefusalReason = application::agent_working_directory_mismatch_reason(Result.ReportedWorkingDirectory);
+						Result.RefusalReason = application::agent_working_directory_mismatch_reason(Result.ReportedWorkingDirectory, Request.Grant ? std::string_view{ Request.Grant->ScratchFolder } : std::string_view{ }, Request.SkillStageFolder);
 					}
 					if (*ProtocolFailure == application::agent_protocol_failure::skills_not_loaded && Result.RefusalReason.empty()) {
 						Result.RefusalReason = std::string{ application::agent_skills_not_loaded_words };

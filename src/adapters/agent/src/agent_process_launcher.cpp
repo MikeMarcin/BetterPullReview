@@ -514,7 +514,15 @@ namespace bpr::adapters::agent {
 			if (!writingRequest) {
 				writingRequest = aGiven;
 			}
-			std::ranges::replace(writingRequest->Arguments, std::string{ core::skill_stage_placeholder }, staged.toStdString());
+			// [[BPR-2467]]. The placeholder ends its argument
+			// (`--plugin-dir={bpr-skill-stage}`), or is the argument.
+			const auto path = staged.toStdString();
+			for (auto& argument : writingRequest->Arguments) {
+				if (argument.ends_with(core::skill_stage_placeholder)) {
+					argument.replace(argument.size() - core::skill_stage_placeholder.size(), core::skill_stage_placeholder.size(), path);
+				}
+			}
+			writingRequest->SkillStageFolder = path;
 		}
 		const auto& aRequest = writingRequest ? *writingRequest : aGiven;
 		auto        result   = application::agent_run_result{ .Session = aRequest.Session, .Run = aRequest.Run };

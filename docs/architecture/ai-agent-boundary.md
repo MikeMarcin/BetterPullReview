@@ -2275,11 +2275,17 @@ original front matter granted or asked for (`allowed-tools`, hooks, a model,
 a forked context) is not carried, so a staged skill grants no tool. The
 agent adapter makes the folder (`bpr-skills-XXXXXX` under the temporary
 folder, private to the user, removed when the process ends), writes the
-planned files, and puts its path where the launch left
-`core::skill_stage_placeholder`. A path that is absolute or steps out of the
+planned files, and puts its path where `core::skill_stage_placeholder` ends
+an argument of the launch. A path that is absolute or steps out of the
 folder is refused by the core and again by the adapter. The launch adds
-`--add-dir FOLDER --plugin-dir FOLDER` right after `-p`, and a read-only run
-leaves out `--disable-slash-commands`. The request's one text block then
+`--add-dir=FOLDER --plugin-dir=FOLDER` right after `-p`, and a read-only run
+leaves out `--disable-slash-commands`. Every folder a Claude launch gives,
+the scratch folder's `--add-dir=FOLDER` too, is one `OPTION=PATH` argument
+([[BPR-2467]]): a launcher wrapper was seen to start Claude in the first
+folder given as a separate `--add-dir FOLDER` pair followed by another
+option, and the run was then refused as `working_directory_mismatch`. A
+run that reports starting in its scratch or staged skills folder is told
+that its launcher started it there. The request's one text block then
 starts with `/bpr-skills:NAME` (or `/bpr-skills:named-skills`) alone on its
 first line. Claude Code reads that command before the model is asked
 anything: it puts the skill's text in front of the model under "Base

@@ -408,6 +408,27 @@ namespace bpr::qt::detail {
 		Boxes.clear();
 	}
 
+	auto markdown_code_block_objects::wraps_first(const std::string_view aInfo) -> bool
+	{
+		auto rest  = aInfo;
+		auto first = true;
+		while (!rest.empty()) {
+			const auto start = rest.find_first_not_of(" \t");
+			if (start == std::string_view::npos) {
+				break;
+			}
+			rest.remove_prefix(start);
+			const auto end = std::min(rest.find_first_of(" \t"), rest.size());
+			// The first word is the language.
+			if (!first && rest.substr(0U, end) == "wrap") {
+				return true;
+			}
+			first = false;
+			rest.remove_prefix(end);
+		}
+		return false;
+	}
+
 	void markdown_code_block_objects::create(const markdown_code_store& aCode)
 	{
 		auto* previous = static_cast<QWidget*>(&View);
@@ -419,13 +440,16 @@ namespace bpr::qt::detail {
 			auto* const box     = new markdown_code_block{ View.viewport() };
 			box->hide();
 			box->set_code(markdown_code_store::language_label(entry), entry.Fence.text());
-			box->set_wrapped(Wrapped.contains(ordinal));
+			// [[BPR-2467]]. A fence whose info string says `wrap` after its
+			// language (`~~~~text wrap`) starts wrapped; Wrap still turns it.
+			const auto wrapsFirst = wraps_first(entry.Fence.Info);
+			box->set_wrapped(wrapsFirst != Toggled.contains(ordinal));
 			box->set_first_line(FirstLine);
-			box->WrapChanged = [this, ordinal](const bool aWrapped) {
-				if (aWrapped) {
-					Wrapped.insert(ordinal);
+			box->WrapChanged = [this, ordinal, wrapsFirst](const bool aWrapped) {
+				if (aWrapped != wrapsFirst) {
+					Toggled.insert(ordinal);
 				} else {
-					Wrapped.erase(ordinal);
+					Toggled.erase(ordinal);
 				}
 				reflow(ordinal);
 			};
