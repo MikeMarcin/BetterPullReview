@@ -173,8 +173,10 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     "application_composed_drawer_fit_scale_100": "private-data-root-refused",
     "application_composed_drawer_fit_scale_200": "private-data-root-refused",
     "application_composed_drawer_fit_cocoa": "unmeasured (registered on macOS)",
-    "application_drafted_tour_publication_github-com": "unmeasured (registered on macOS)",
-    "application_drafted_tour_publication_ghes": "unmeasured (registered on macOS)",
+    # [[BPR-2462]]. Both host variants passed directly in native Windows
+    # Release at build 120. AppContainer refused the private data root.
+    "application_drafted_tour_publication_github-com": "private-data-root-refused",
+    "application_drafted_tour_publication_ghes": "private-data-root-refused",
     # [[BPR-1933]]. Native Limited interactive Windows Release, source
     # a30ed6f5b, 2026-11-08 UTC: the unchanged course passes normally. The
     # byte-identical image, argv, cwd and configured environment/modifications
