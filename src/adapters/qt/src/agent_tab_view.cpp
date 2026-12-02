@@ -625,7 +625,7 @@ namespace bpr::qt {
 					}
 				},
 			.DressFoot =
-				[this](const core::chat_turn& aTurn, QWidget& aCard, QHBoxLayout& aActions) {
+				[this](const core::chat_turn& aTurn, QWidget& aCard, QLayout& aActions) {
 					if (auto* const kept = record_of(aTurn.Id); kept != nullptr) {
 						dress_foot(*kept, aCard, aActions);
 					}
@@ -1872,7 +1872,7 @@ namespace bpr::qt {
 		}
 	}
 
-	void agent_tab_view::dress_foot(turn& aTurn, QWidget& aCard, QHBoxLayout& aActions)
+	void agent_tab_view::dress_foot(turn& aTurn, QWidget& aCard, QLayout& aActions)
 	{
 		auto* const reply = &aCard;
 		// RFC-BPR-0127. One keep action: Keep local where no thread or line

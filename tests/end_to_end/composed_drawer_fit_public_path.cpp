@@ -260,6 +260,8 @@ namespace {
 		auto words = QString::fromLatin1(aWidget.metaObject()->className());
 		if (!aWidget.objectName().isEmpty()) {
 			words += QStringLiteral(" '%1'").arg(aWidget.objectName());
+		} else if (!aWidget.accessibleName().isEmpty()) {
+			words += QStringLiteral(" '%1'").arg(aWidget.accessibleName());
 		}
 		if (const auto* const button = qobject_cast<const QAbstractButton*>(&aWidget); button != nullptr && !button->text().isEmpty()) {
 			words += QStringLiteral(" \"%1\"").arg(button->text().left(40));
@@ -295,11 +297,20 @@ namespace {
 				continue;
 			}
 			const auto* const bar = area->horizontalScrollBar();
-			if (bar->isVisible()) {
-				found.push_back(QStringLiteral("%1 shows a horizontal scroll bar").arg(describe(*area)));
-			}
-			if (bar->maximum() > bar->minimum()) {
-				found.push_back(QStringLiteral("%1 pans %2 px sideways").arg(describe(*area)).arg(bar->maximum() - bar->minimum()));
+			if (bar->isVisible() || bar->maximum() > bar->minimum()) {
+				auto name = describe(*area);
+				for (auto* parent = area->parentWidget(); parent != nullptr && parent != &aSurface; parent = parent->parentWidget()) {
+					if (!parent->objectName().isEmpty()) {
+						name += QStringLiteral(" in %1").arg(describe(*parent));
+						break;
+					}
+				}
+				if (bar->isVisible()) {
+					found.push_back(QStringLiteral("%1 shows a horizontal scroll bar").arg(name));
+				}
+				if (bar->maximum() > bar->minimum()) {
+					found.push_back(QStringLiteral("%1 pans %2 px sideways").arg(name).arg(bar->maximum() - bar->minimum()));
+				}
 			}
 			const auto* const scroll = qobject_cast<const QScrollArea*>(area);
 			if (scroll == nullptr || scroll->widget() == nullptr || !scroll->widget()->isVisible() || scroll->widget()->width() <= scroll->viewport()->width()) {

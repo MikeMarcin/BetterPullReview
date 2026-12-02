@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-class QHBoxLayout;
+class QLayout;
 class QLabel;
 class QPushButton;
 class QToolButton;
@@ -133,7 +133,7 @@ namespace bpr::qt {
 			std::function<void(const core::chat_turn& aTurn, const card_slots& aSlots)> DressCard;
 			/// The card look: the chat's own actions in a turn's foot, after
 			/// Copy and before the recovery, once, as it is made.
-			std::function<void(const core::chat_turn& aTurn, QWidget& aCard, QHBoxLayout& aActions)> DressFoot;
+			std::function<void(const core::chat_turn& aTurn, QWidget& aCard, QLayout& aActions)> DressFoot;
 			/// Dresses a settled ending line (its tooltip); null for none.
 			std::function<void(const core::chat_turn& aTurn, agent_run_status_line& aEnding)> DressEnding;
 		};
