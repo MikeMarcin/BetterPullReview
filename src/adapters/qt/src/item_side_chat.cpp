@@ -164,6 +164,7 @@ namespace bpr::qt {
 			case core::follow_up_apply::update_suggestion: return QObject::tr("Proposed suggested comment");
 			case core::follow_up_apply::update_draft:      return QObject::tr("Proposed draft");
 			case core::follow_up_apply::draft_reply:       return QObject::tr("Proposed reply");
+			case core::follow_up_apply::edit_finding:      return QObject::tr("Proposed change");
 			}
 			return { };
 		}

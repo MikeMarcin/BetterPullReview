@@ -74,7 +74,7 @@ namespace bpr::core {
 		// the line's own vocabulary.
 		constexpr auto side_chat_item_names = std::array<std::string_view, 3>{ "suggested_comment", "draft", "thread" };
 		static_assert(side_chat_item_names.size() == follow_up_subject_kind_count);
-		constexpr auto side_chat_apply_names = std::array<std::string_view, 3>{ "update_suggestion", "update_draft", "draft_reply" };
+		constexpr auto side_chat_apply_names = std::array<std::string_view, 4>{ "update_suggestion", "update_draft", "draft_reply", "edit_finding" };
 		static_assert(side_chat_apply_names.size() == follow_up_apply_count);
 		constexpr auto side_chat_refusal_names = std::array<std::string_view, 12>{ "none", "busy", "empty_question", "not_offered", "too_many_rounds", "stale", "no_proposal", "empty_answer", "unchanged", "too_long", "target_changed", "failed" };
 		static_assert(side_chat_refusal_names.size() == follow_up_refusal_count);

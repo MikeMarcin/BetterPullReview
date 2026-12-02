@@ -528,6 +528,45 @@ try {
 		expect(sqlite3_exec(database, "UPDATE agent_finding_cards SET state=0", nullptr, nullptr, nullptr) != SQLITE_OK, "an open card is never a row");
 		sqlite3_close_v2(database);
 		expect(store->load() == none, "the preferences are untouched by finding cards");
+
+		// [[BPR-2465]]. What a person applied to a finding from its chat,
+		// read back after a restart; a restored finding has no row.
+		auto       edits = adapters::sqlite::make_finding_edit_store(scratch.path());
+		auto       moved = core::finding_edit_record{ };
+		moved.Findings   = block;
+		moved.Ordinal    = 1U;
+		moved.Place      = core::finding_place{ .Path = "src/engine/renderer.h", .First = 7U, .Last = 7U };
+		moved.CommentPlace = moved.Place;
+		auto worded      = core::finding_edit_record{ };
+		worded.Findings  = block;
+		worded.Ordinal   = 4U;
+		worded.Label     = "nitpick";
+		worded.Title     = "Say which thread owns it";
+		worded.Body      = "";
+		worded.Comment   = "nitpick: name the thread.\n\n```suggestion\nint Height = 1;\n```";
+		auto onFile      = core::finding_edit_record{ };
+		onFile.Findings  = block;
+		onFile.Ordinal   = 5U;
+		onFile.Place     = core::finding_place{ .Path = "README.md", .First = 0U, .Last = 0U };
+		expect(edits->load() == std::optional{ std::vector<core::finding_edit_record>{ } }, "no edit is kept at first");
+		expect(edits->store(moved) && edits->store(worded) && edits->store(onFile), "a moved, a reworded and a file's finding are kept");
+		edits.reset();
+		edits = adapters::sqlite::make_finding_edit_store(scratch.path());
+		expect(edits->load() == std::optional{ std::vector{ moved, worded, onFile } }, "a restart reads them back whole, least recently changed first: an absent part absent, an emptied explanation empty");
+		auto restored     = core::finding_edit_record{ };
+		restored.Findings = block;
+		restored.Ordinal  = 4U;
+		expect(edits->store(restored) && edits->load() == std::optional{ std::vector{ moved, onFile } }, "a finding restored as its agent wrote it has no row");
+		expect(edits->store(moved) && edits->load() == std::optional{ std::vector{ onFile, moved } }, "storing an edit again makes it the most recently changed");
+		auto longTitle  = moved;
+		longTitle.Title = std::string(core::maximum_finding_edit_title_bytes + 1U, 'x');
+		expect(!edits->store(longTitle) && edits->load() == std::optional{ std::vector{ onFile, moved } }, "a record beyond its bounds is refused and nothing changes");
+		expect(sqlite3_open_v2(sessionsPath.string().c_str(), &database, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK, "the file opens directly again");
+		expect(sqlite3_exec(database, "UPDATE agent_finding_edits SET title=hex(zeroblob(513))", nullptr, nullptr, nullptr) != SQLITE_OK, "a title longer than a finding keeps is refused by the schema");
+		expect(sqlite3_exec(database, "UPDATE agent_finding_edits SET first=9, last=4 WHERE ordinal=1", nullptr, nullptr, nullptr) == SQLITE_OK, "a row made invalid behind the store");
+		sqlite3_close_v2(database);
+		expect(edits->load() == std::optional{ std::vector{ onFile } }, "is left out when read, never repaired");
+		expect(cards->load() == std::optional{ std::vector{ noted, drafted } } && store->load() == none, "the finding cards and the preferences are untouched by finding edits");
 	}
 
 	// [[BPR-1753]], owner amendment 2026-10-23. The agent list.

@@ -53,9 +53,14 @@ namespace bpr::core {
 		update_draft,
 		/// Puts a reply in the thread's reply composer.
 		draft_reply,
+		/// [[BPR-2465]]. Changes a report's finding, its comment or both as a
+		/// `finding_edit_proposal` says. Never asked for with a press of its
+		/// own (`follow_up_offers` leaves it out): an answer proposes it, and
+		/// the name is what an Apply of it is logged as.
+		edit_finding,
 	};
-	inline constexpr std::size_t follow_up_apply_count = 3U;
-	static_assert(static_cast<std::size_t>(follow_up_apply::draft_reply) + 1U == follow_up_apply_count, "follow_up_apply_count must cover every action");
+	inline constexpr std::size_t follow_up_apply_count = 4U;
+	static_assert(static_cast<std::size_t>(follow_up_apply::edit_finding) + 1U == follow_up_apply_count, "follow_up_apply_count must cover every action");
 	[[nodiscard]] auto stable_name(follow_up_apply aApply) noexcept -> std::string_view;
 
 	/// \brief What every round's run is told to be, as its system prompt.
@@ -316,6 +321,11 @@ namespace bpr::core {
 	/// `aScope`, the place judged with `aFacts` as they are now. Applied, the
 	/// item is the finding as it now stands, and the proposal goes.
 	[[nodiscard]] auto apply_follow_up_edit(follow_up_state& aState, std::uint64_t aProposal, finding_edit_scope aScope, const finding_target_facts& aFacts) -> finding_edit_application;
+
+	/// \brief [[BPR-2465]]. An edit's refusal as a side chat line says it:
+	/// the follow-up refusal of the same meaning, `not_offered` for a place
+	/// or a scope the finding cannot take.
+	[[nodiscard]] auto follow_up_refusal_of(finding_edit_refusal aRefusal) noexcept -> follow_up_refusal;
 
 	/// \brief [[BPR-2465]]. Discard on the waiting edit `aProposal`.
 	/// \returns Whether it was shown.

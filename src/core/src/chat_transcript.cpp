@@ -148,6 +148,7 @@ namespace bpr::core {
 		case follow_up_apply::update_suggestion: return "Update suggested comment";
 		case follow_up_apply::update_draft:      return "Update draft";
 		case follow_up_apply::draft_reply:       return "Draft reply";
+		case follow_up_apply::edit_finding:      return "Change the finding";
 		}
 		return { };
 	}

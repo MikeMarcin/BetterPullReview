@@ -219,6 +219,9 @@ namespace bpr::core {
 				return "Rewrite the reviewer's draft as the conversation above settled it, keeping the reviewer's voice. Answer with only the new draft, exactly as it would be posted: no preamble, no explanation, no quotes around it.";
 			case follow_up_apply::draft_reply:
 				return "Write a reply the reviewer could post in this conversation, in the reviewer's voice, as the conversation above settled it. Answer with only the reply, exactly as it would be posted: no preamble, no explanation, no quotes around it.";
+			case follow_up_apply::edit_finding:
+				// Never asked for: an answer proposes it.
+				return { };
 			}
 			return { };
 		}
@@ -262,6 +265,7 @@ namespace bpr::core {
 		case follow_up_apply::update_suggestion: return "update-suggestion";
 		case follow_up_apply::update_draft:      return "update-draft";
 		case follow_up_apply::draft_reply:       return "draft-reply";
+		case follow_up_apply::edit_finding:      return "edit-finding";
 		}
 		return "unknown";
 	}
@@ -520,6 +524,25 @@ namespace bpr::core {
 		aState.Edit.reset();
 		++aState.Applied;
 		return decided;
+	}
+
+	auto follow_up_refusal_of(const finding_edit_refusal aRefusal) noexcept -> follow_up_refusal
+	{
+		switch (aRefusal) {
+		case finding_edit_refusal::none:                return follow_up_refusal::none;
+		case finding_edit_refusal::unreadable:          return follow_up_refusal::empty_answer;
+		case finding_edit_refusal::nothing_changes:     return follow_up_refusal::unchanged;
+		case finding_edit_refusal::too_long:            return follow_up_refusal::too_long;
+		case finding_edit_refusal::stale:               return follow_up_refusal::stale;
+		case finding_edit_refusal::no_proposal:         return follow_up_refusal::no_proposal;
+		case finding_edit_refusal::target_changed:      return follow_up_refusal::target_changed;
+		case finding_edit_refusal::bad_place:
+		case finding_edit_refusal::nothing_chosen:
+		case finding_edit_refusal::not_in_pull_request:
+		case finding_edit_refusal::no_such_line:
+		case finding_edit_refusal::reading:             return follow_up_refusal::not_offered;
+		}
+		return follow_up_refusal::not_offered;
 	}
 
 	auto discard_follow_up_edit(follow_up_state& aState, const std::uint64_t aProposal) -> bool
