@@ -56,6 +56,7 @@
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QScrollArea>
 #include <QStackedWidget>
 #include <QStatusBar>
@@ -1512,6 +1513,15 @@ namespace {
 			}
 			if (word.Where.startsWith(QStringLiteral("QComboBox appearanceTextZoom (")) || word.Where.startsWith(QStringLiteral("QToolButton appearanceTextZoomRowGlyph ("))) {
 				text.remove(QStringLiteral("Scales what you read and write in conversations: the Agent tab, side chats, comments, Discuss and reports."));
+			}
+			// The View commands describe the shared zoom across reading surfaces.
+			if (word.Where.startsWith(QStringLiteral("QAction zoomInCodeAction (")) || word.Where.startsWith(QStringLiteral("QAction zoomOutCodeAction ("))
+				|| word.Where.startsWith(QStringLiteral("QAction actualSizeCodeAction ("))) {
+				static const auto zoom = QRegularExpression{ QStringLiteral(
+					R"(\A(?:Show (?:conversations and reports|the tour and conversations) (?:larger|smaller): [0-9]+%|(?:Conversations and reports|The tour and conversations) are as (?:large|small) as they go: [0-9]+%|(?:Show (?:conversations and reports|the tour and conversations)|(?:Conversations and reports|The tour and conversations) are) at the interface's size, 100%)\.\z)") };
+				if (zoom.match(text).hasMatch()) {
+					text.clear();
+				}
 			}
 			if (text.contains(QStringLiteral("conversation"), Qt::CaseInsensitive)) {
 				found.insert(word.Where + QStringLiteral(": ") + word.Text);
