@@ -1427,7 +1427,11 @@ namespace bpr::qt {
 			if (code || format.intProperty(QTextFormat::BlockQuoteLevel) > 0) {
 				// An alert's quote fill is cleared again by its own style below.
 				format.setBackground(palette().window());
-				format.setNonBreakableLines(code);
+				const auto row = static_cast<detail::markdown_code_row>(format.intProperty(detail::markdown_code_row_property));
+				// In readers with code frames, suggestion rows stay inline. Wrap
+				// them in the available width instead of scrolling the whole reader.
+				const auto inlineSuggestion = CodeTools && (row == detail::markdown_code_row::added || row == detail::markdown_code_row::removed);
+				format.setNonBreakableLines(code && !inlineSuggestion);
 				cursor.setBlockFormat(format);
 			}
 			if (InPlace && !code && cursor.currentTable() == nullptr) {
