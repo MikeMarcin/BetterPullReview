@@ -372,20 +372,23 @@ namespace bpr::core {
 		finding_place From;
 		/// Its label, title or explanation was changed.
 		bool Edited = false;
-		/// Its comment goes somewhere other than the finding, or its words
-		/// were changed.
-		bool CommentMoved    = false;
+		/// Its comment goes somewhere other than where the finding stands
+		/// (`CommentAt`): the reviewer moved only one of them.
+		bool          CommentApart = false;
+		finding_place CommentAt;
+		/// Its comment's words were changed.
 		bool CommentReworded = false;
 
-		[[nodiscard]] auto any() const noexcept -> bool { return Moved || Edited || CommentMoved || CommentReworded; }
+		[[nodiscard]] auto any() const noexcept -> bool { return Moved || Edited || CommentApart || CommentReworded; }
 
 		auto operator==(const finding_history&) const -> bool = default;
 	};
 	[[nodiscard]] auto finding_history_of(const finding_content& aOriginal, const finding_edit_record& aRecord) -> finding_history;
 	/// \brief The history in a sentence, as the report says it under the
 	/// finding: "Moved from line 3 by you.", "Moved from `src/b.cpp:3` and
-	/// edited by you.", "Edited by you.", "Its comment was changed by you.";
-	/// empty for none. `aNow` is where the finding stands.
+	/// edited by you.", "Edited by you.", "Its comment was changed by you.",
+	/// "Its comment goes on lines 14-15."; empty for none. `aNow` is where the
+	/// finding stands.
 	[[nodiscard]] auto finding_history_words(const finding_history& aHistory, const finding_place& aNow) -> std::string;
 
 	/// \brief The edits of stored answers' findings, bounded to

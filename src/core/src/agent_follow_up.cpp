@@ -347,7 +347,7 @@ namespace bpr::core {
 		if (aRounds.size() > maximum_follow_up_rounds) {
 			aRounds.erase(aRounds.begin(), aRounds.end() - static_cast<std::ptrdiff_t>(maximum_follow_up_rounds));
 		}
-		aState.Rounds    = std::move(aRounds);
+		aState.Rounds      = std::move(aRounds);
 		aState.Proposal    = std::nullopt;
 		aState.Edit        = std::nullopt;
 		aState.EditRefused = finding_edit_refusal::none;
@@ -472,6 +472,10 @@ namespace bpr::core {
 		decided.Text = std::move(aState.Proposal->Text);
 		if (decided.Apply != follow_up_apply::draft_reply) {
 			aState.Subject.Text = decided.Text;
+			// [[BPR-2465]]. A report's finding holds its comment too.
+			if (aState.Subject.Finding) {
+				aState.Subject.Finding->Comment = decided.Text;
+			}
 		}
 		aState.Proposal.reset();
 		aState.Refused = follow_up_refusal::none;

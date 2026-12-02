@@ -5,6 +5,7 @@
 #include "bpr/core/agent_finding.hpp"
 #include "bpr/core/agent_report.hpp"
 #include "bpr/core/agent_report_keep.hpp"
+#include "bpr/core/finding_edit.hpp"
 #include "bpr/core/workbench_interaction.hpp"
 #include "bpr/qt/report_page.hpp"
 
@@ -113,6 +114,13 @@ namespace bpr::qt {
 		/// [[BPR-2231]]. The finding card it is, when one is at its place:
 		/// the keep goes through the card's delivery, so the card says so too.
 		std::optional<agent_report_card> Card;
+		/// [[BPR-2465]]. A finding as it stands (`Finding`: its label, title,
+		/// explanation and place, and its comment's words and place, with
+		/// what the reviewer applied from its chat) and as its agent wrote it
+		/// (`Written`). None for the summary. `Path`, `First` and `Last` are
+		/// where its comment goes.
+		std::optional<core::finding_content> Finding;
+		std::optional<core::finding_content> Written;
 	};
 	/// \brief How it went: made, or why not.
 	using report_draft_done     = std::function<void(bool aDrafted, const QString& aWhy)>;
@@ -207,6 +215,20 @@ namespace bpr::qt {
 		/// made now (a follow-up's update in place of the comment); none
 		/// where the page offers none.
 		[[nodiscard]] auto finding_request(std::uint32_t aOutline) const -> std::optional<report_draft> { return keep_request(aOutline); }
+		/// \brief [[BPR-2465]]. What the reviewer applied to each finding from
+		/// its chat, as the host keeps it (an empty record: nothing). The page
+		/// draws an edited finding as it stands and says it was moved or
+		/// edited; its keep action drafts its comment where and as it now is.
+		void set_edit_source(std::function<core::finding_edit_record(const core::report_finding_key&)> aSource);
+		/// \brief [[BPR-2465]]. The kept edits changed: the page says them now.
+		void refresh_edits();
+		/// \brief [[BPR-2465]]. Where Restore original goes: the finding's
+		/// edit is dropped, and it reads as its agent wrote it.
+		void set_restore_dispatch(std::function<void(const report_draft&)> aDispatch);
+		/// \brief [[BPR-2465]]. What the page says of the edit of the finding
+		/// at `aOutline` ("Moved from line 3 by you."); empty when it is as
+		/// its agent wrote it.
+		[[nodiscard]] auto finding_history(std::uint32_t aOutline) const -> QString;
 		/// \brief [[BPR-2331]]. Dismiss and its Undo on a finding, which its
 		/// Agent tab card offered; the host keeps the finding's one state.
 		void set_dismiss_dispatch(report_dismiss_dispatch aDispatch);
@@ -316,6 +338,7 @@ namespace bpr::qt {
 		[[nodiscard]] auto heading_offset(int aIndex) const -> int;
 		[[nodiscard]] auto native_colours() const -> report_colours;
 		[[nodiscard]] auto keep_request(std::uint32_t aOutline) const -> std::optional<report_draft>;
+		void               apply_edits();
 		void               announce(const QString& aText);
 		void               focus_link(std::uint32_t aOutline, report_link aLink);
 		/// A link's name through a render: an action's by what it does (its
@@ -356,6 +379,13 @@ namespace bpr::qt {
 		/// the report's turn and the action's row (0: the summary), so a
 		/// report opened again says what was already kept.
 		std::vector<core::report_finding>                                   Findings;
+		/// [[BPR-2465]]. The findings as the report wrote them (`Findings`
+		/// are these with the reviewer's edits: where each comment goes and
+		/// what it says), and the edited ones as the page draws them.
+		std::vector<core::report_finding>                                           WrittenFindings;
+		std::vector<core::report_item_edit>                                         Edits;
+		std::function<core::finding_edit_record(const core::report_finding_key&)>   EditSource;
+		std::function<void(const report_draft&)>                                    RestoreDispatch;
 		std::map<std::uint64_t, std::map<std::uint32_t, report_keep_state>> Keeps;
 		/// [[BPR-2231]]. The digest the report's own records are kept under.
 		core::agent_findings_digest ReportDigest{ };

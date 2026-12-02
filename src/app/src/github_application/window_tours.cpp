@@ -1296,6 +1296,9 @@ namespace bpr::app {
 			// [[BPR-2322]]. Each side chat question, proposal and Use is logged,
 			// lengths and outcomes only.
 			FollowUp->set_log(Profile->DiagnosticLog);
+			// [[BPR-2465]]. A move a finding's chat proposes is judged from
+			// what the window knows of the file it names.
+			FollowUp->set_target_facts([this](const core::finding_place& aPlace) { return target_facts_of(aPlace); });
 		}
 		FollowUp->set_launcher([this](const application::follow_up_agent& aAgent, const std::string& aMessage, std::stop_token aStop, application::follow_up_answer aAnswer) {
 			launch_follow_up_round(aAgent, aMessage, std::move(aStop), std::move(aAnswer));

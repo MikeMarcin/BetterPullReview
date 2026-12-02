@@ -269,7 +269,7 @@ namespace {
 		expect(core::finding_edit_record_of(digest, 2U, original, original).empty() && core::edited_finding(original, { }) == original, "a finding put back as written has no record: the original is always there");
 
 		auto history = core::finding_history_of(original, moved);
-		expect(history.Moved && history.From == original.Place && !history.Edited && !history.CommentMoved && !history.CommentReworded && history.any(), "the history says it moved, and from where");
+		expect(history.Moved && history.From == original.Place && !history.Edited && !history.CommentApart && !history.CommentReworded && history.any(), "the history says it moved, and from where");
 		expect(core::finding_history_words(history, now.Place) == "Moved from line 3 by you.", "in the same file, by its line");
 		auto other         = now;
 		other.Place        = { .Path = "src/engine/renderer.cpp", .First = 12U, .Last = 13U };
@@ -284,7 +284,12 @@ namespace {
 			   "an edit and a comment's change are each said");
 		auto apart         = original;
 		apart.CommentPlace = now.Place;
-		expect(core::finding_history_words(core::finding_history_of(original, core::finding_edit_record_of(digest, 2U, original, apart)), original.Place) == "Its comment was moved by you.", "a comment moved alone is said");
+		expect(core::finding_history_words(core::finding_history_of(original, core::finding_edit_record_of(digest, 2U, original, apart)), original.Place) == "Its comment goes on line 7.", "a comment moved alone is said to go where it goes");
+		auto left         = now;
+		left.CommentPlace = original.Place;
+		left.Comment      = "nitpick: name the thread.";
+		expect(core::finding_history_words(core::finding_history_of(original, core::finding_edit_record_of(digest, 2U, original, left)), left.Place) == "Moved from line 3 by you. Its comment, changed by you, goes on line 3.",
+			   "a finding moved alone says where its comment stayed");
 		expect(core::finding_history_words({ }, original.Place).empty() && !core::finding_history_of(original, { }).any(), "no edit, no words");
 
 		auto memory = core::finding_edit_memory{ };

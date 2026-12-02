@@ -8,7 +8,14 @@
 /// the chat. A report's finding offers Ask follow-up and shows its updated
 /// suggested comment; a thread's Ask menu offers Ask about this. Nothing here
 /// runs an agent or writes anywhere.
+/// [[BPR-2465]]: an answer about a report's finding that proposes a change
+/// shows it as a card, each changed part before and after, what the place it
+/// moves to takes, the choice of the finding, its comment or both, and Apply
+/// and Discard; the report draws an edited finding as it stands, says it was
+/// moved or edited by the reviewer and offers Restore original.
 #include "bpr/core/agent_report.hpp"
+#include "bpr/core/finding_edit.hpp"
+#include "bpr/qt/agent_report_view.hpp"
 #include "bpr/core/chat_notice.hpp"
 #include "bpr/core/epoch_model.hpp"
 #include "bpr/qt/agent_feature.hpp"
@@ -23,6 +30,7 @@
 #include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QClipboard>
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -31,6 +39,7 @@
 #include <QMouseEvent>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QTextEdit>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -616,6 +625,280 @@ namespace {
 	/// right"). The item's chat keeps sessions: History is the one menu, New
 	/// session first and a row each, its gestures leave as intents, and a
 	/// session read at an earlier head asks on the pinned-revision card.
+	/// A header of sixteen lines whose changes begin at line 7: GitHub
+	/// attaches a comment on lines 4 to 16 and not on lines 1 to 3.
+	auto header_facts() -> core::finding_target_facts
+	{
+		return { .FileInPullRequest = true,
+				 .Reading           = false,
+				 .BaseToHead        = core::line_correspondence{ .LeftLines = 11U, .RightLines = 16U, .Unchanged = { { .Left = 0U, .Right = 0U, .Length = 6U }, { .Left = 6U, .Right = 7U, .Length = 3U }, { .Left = 9U, .Right = 11U, .Length = 1U }, { .Left = 10U, .Right = 15U, .Length = 1U } } } };
+	}
+
+	auto header_finding() -> core::follow_up_subject
+	{
+		auto finding         = core::finding_content{ };
+		finding.Label        = "issue (non-blocking)";
+		finding.Title        = "Nothing says which thread may call the renderer";
+		finding.Body         = "The class has no word on its thread. `resize` on line 7 has the same gap.";
+		finding.Place        = { .Path = "src/engine/renderer.h", .First = 3U, .Last = 3U };
+		finding.Comment      = "issue (non-blocking): say which thread may call this.";
+		finding.CommentPlace = finding.Place;
+		auto subject         = core::follow_up_subject{ };
+		subject.Kind         = core::follow_up_subject_kind::suggested_comment;
+		subject.Key          = "finding:9:0";
+		subject.Path         = finding.Place.Path;
+		subject.First        = 3U;
+		subject.Last         = 3U;
+		subject.Title        = finding.Title;
+		subject.Text         = finding.Comment;
+		subject.Finding      = std::move(finding);
+		return subject;
+	}
+
+	/// One round of `aState` answered with `aAnswer`.
+	void answer(core::follow_up_state& aState, const std::string& aQuestion, const std::string& aAnswer)
+	{
+		const auto step = core::ask_follow_up(aState, aQuestion);
+		expect(step.Request.has_value(), "the question is asked");
+		expect(core::settle_follow_up(aState, step.Request->Id, aAnswer) == core::follow_up_refusal::none, "the answer settles");
+	}
+
+	/// [[BPR-2465]]. A proposed change to the finding waits in the chat: its
+	/// parts before and after, what the new place takes, what Apply changes,
+	/// Apply and Discard. Nothing leaves but the intent.
+	void test_a_finding_chat_proposes_a_change_the_person_applies()
+	{
+		auto page = QWidget{ };
+		auto chat = new qt::item_side_chat{ &page };
+		auto done = pressed{ };
+		auto applied   = std::vector<std::pair<std::uint64_t, core::finding_edit_scope>>{ };
+		auto discarded = std::vector<std::uint64_t>{ };
+		auto wired     = intents(done);
+		wired.ApplyEdit   = [&applied](const std::uint64_t aId, const core::finding_edit_scope aScope) { applied.emplace_back(aId, aScope); };
+		wired.DiscardEdit = [&discarded](const std::uint64_t aId) { discarded.push_back(aId); };
+		chat->set_intents(std::move(wired));
+		// The narrowest the column drags to.
+		page.resize(qt::item_side_chat::minimum_column_width + 40, 760);
+		chat->resize(qt::item_side_chat::minimum_column_width, 740);
+		page.show();
+		auto state = core::open_follow_up(header_finding());
+		chat->present(state, QStringLiteral("Fixture agent"), { });
+		chat->set_column_open(true);
+		QApplication::processEvents();
+		expect(chat->edit_card() == nullptr && chat->edit_apply_button() == nullptr && chat->edit_text().isEmpty(), "no change is proposed yet");
+		auto* const invite = shown<QLabel>(*chat, QStringLiteral("itemSideChatEmpty"));
+		expect(invite != nullptr && invite->text() == QStringLiteral("Ask about this finding, or ask the agent to move it, change it or rewrite its comment."), "a report's finding says it can be moved and changed");
+
+		// A move, its place still being read.
+		answer(state, "retarget this to line 7", "Line 7 declares `resize`.\n\n```bpr-finding-edit\n{\"schema\":\"bpr.finding-edit.v1\",\"first_line\":7}\n```");
+		chat->present(state, QStringLiteral("Fixture agent"), { });
+		QApplication::processEvents();
+		expect(chat->answers() == QStringList{ QStringLiteral("Line 7 declares `resize`.") }, "the answer shows without its block");
+		expect(chat->edit_card() != nullptr && chat->edit_card()->isVisibleTo(chat) && chat->edit_card()->accessibleName() == QStringLiteral("Proposed change to the finding"), "the proposed change is a card in the chat");
+		expect(chat->edit_text().contains(QStringLiteral("Proposed change\nPlace\nBefore: renderer.h:3\nAfter: renderer.h:7")), "it shows the place before and after:\n" + chat->edit_text().toStdString());
+		expect(chat->edit_target_text() == QStringLiteral("Checking the file's lines\u2026") && !chat->edit_apply_button()->isEnabled() && chat->edit_discard_button()->isEnabled() && chat->edit_discard_button()->hasFocus(),
+			   "while the file's lines are read Apply waits, and the keyboard is on Discard: " + chat->edit_target_text().toStdString());
+		expect(chat->edit_finding_choice()->isVisibleTo(chat) && chat->edit_finding_choice()->isChecked() && chat->edit_comment_choice()->isVisibleTo(chat) && chat->edit_comment_choice()->isChecked()
+				   && chat->edit_finding_choice()->text() == QStringLiteral("Finding in the report") && chat->edit_comment_choice()->text() == QStringLiteral("Its comment"),
+			   "a move is for the finding and its comment by default, each a choice");
+
+		// The lines are read: GitHub attaches a comment there.
+		expect(core::judge_follow_up_edit(state, header_facts()), "the place is judged");
+		chat->present(state, QStringLiteral("Fixture agent"), { });
+		QApplication::processEvents();
+		expect(chat->edit_target_text() == QStringLiteral("GitHub can attach a comment to line 7.") && chat->edit_apply_button()->isEnabled() && chat->edit_apply_button()->text() == QStringLiteral("Apply")
+				   && chat->edit_discard_button()->text() == QStringLiteral("Discard"),
+			   "an attachable line says so, and Apply is offered: " + chat->edit_target_text().toStdString());
+		expect(chat->edit_apply_button()->toolTip() == QStringLiteral("Changes the finding in the report and its comment together. Nothing is posted.") && chat->edit_apply_button()->accessibleDescription() == chat->edit_apply_button()->toolTip(),
+			   "Apply says what it changes");
+		// Everything fits the narrowest column: no part wider than the card.
+		for (const auto* const part : chat->edit_card()->findChildren<QWidget*>()) {
+			expect(!part->isVisibleTo(chat) || part->mapTo(chat->edit_card(), QPoint{ part->width(), 0 }).x() <= chat->edit_card()->width(), "a part of the card is cut at the column's narrowest: " + part->objectName().toStdString());
+		}
+		expect(chat->edit_card()->mapTo(chat, QPoint{ chat->edit_card()->width(), 0 }).x() <= chat->width(), "the card is inside the column");
+		// The choice: the finding alone, the comment alone, neither, both.
+		const auto id = state.Edit->Id;
+		chat->edit_comment_choice()->setChecked(false);
+		expect(chat->edit_apply_button()->isEnabled() && chat->edit_apply_button()->toolTip().startsWith(QStringLiteral("Changes the finding in the report and leaves its comment as it is.")), "the finding alone");
+		chat->edit_apply_button()->click();
+		chat->edit_finding_choice()->setChecked(false);
+		expect(!chat->edit_apply_button()->isEnabled() && chat->edit_apply_button()->toolTip() == QStringLiteral("Choose the finding, its comment or both."), "with neither chosen Apply waits and says why");
+		chat->edit_apply_button()->click();
+		chat->edit_comment_choice()->setChecked(true);
+		expect(chat->edit_apply_button()->toolTip().startsWith(QStringLiteral("Changes the comment and leaves the finding in the report as it is.")), "the comment alone");
+		chat->edit_apply_button()->click();
+		chat->edit_finding_choice()->setChecked(true);
+		chat->edit_apply_button()->click();
+		chat->edit_discard_button()->click();
+		expect(applied == std::vector{ std::pair{ id, core::finding_edit_scope::finding }, std::pair{ id, core::finding_edit_scope::comment }, std::pair{ id, core::finding_edit_scope::finding_and_comment } }
+				   && discarded == std::vector{ id } && done.Used.empty() && state.Edit.has_value(),
+			   "each press leaves as an intent with what was chosen, and the chat changes nothing itself");
+
+		// A run going: the card waits.
+		static_cast<void>(core::ask_follow_up(state, "and the title?"));
+		chat->present(state, QStringLiteral("Fixture agent"), { });
+		QApplication::processEvents();
+		expect(chat->edit_card() != nullptr && !chat->edit_apply_button()->isEnabled() && !chat->edit_discard_button()->isEnabled(), "while a round runs the proposal's buttons wait");
+		expect(core::settle_follow_up(state, state.Pending, std::string{ "The title is fine." }) == core::follow_up_refusal::none, "answered");
+
+		// Applied: the card goes, and the chat is about the finding at line 7.
+		expect(core::apply_follow_up_edit(state, id, core::finding_edit_scope::finding_and_comment, header_facts()).Refusal == core::finding_edit_refusal::none, "the core applies it");
+		chat->present(state, QStringLiteral("Fixture agent"), { });
+		QApplication::processEvents();
+		expect(chat->edit_card() == nullptr && chat->edit_apply_button() == nullptr && chat->subject_text() == QStringLiteral("Suggested comment at renderer.h:7") && chat->status_text().isEmpty(),
+			   "applied, the card is gone and the chat names the new place: " + chat->subject_text().toStdString());
+
+		// A line GitHub cannot attach to: a warning, and Apply still offered.
+		answer(state, "move it to line 2", "```bpr-finding-edit\n{\"schema\":\"bpr.finding-edit.v1\",\"first_line\":2}\n```");
+		static_cast<void>(core::judge_follow_up_edit(state, header_facts()));
+		chat->present(state, QStringLiteral("Fixture agent"), { });
+		QApplication::processEvents();
+		auto* const warned = shown<QLabel>(*chat, QStringLiteral("itemSideChatEditTarget"));
+		expect(warned != nullptr && warned->property("warning").toBool()
+				   && warned->text()
+						  == QStringLiteral("GitHub can't attach a comment to line 2: no change in this pull request is near it. The nearest line it takes is 4. You can still move the finding here; its draft will offer Move, Place nearby and Post on file."),
+			   "an unattachable line is a warning that names the draft's fixes: " + (warned != nullptr ? warned->text().toStdString() : std::string{ "none" }));
+		expect(chat->edit_apply_button()->isEnabled() && chat->edit_apply_button()->hasFocus(), "and can still be applied");
+		expect(chat->answers().back() == QStringLiteral("I propose the change below."), "a block alone still reads as an answer");
+
+		// A line the file does not have: Apply waits and says why.
+		answer(state, "move it to line 40", "```bpr-finding-edit\n{\"schema\":\"bpr.finding-edit.v1\",\"first_line\":40}\n```");
+		static_cast<void>(core::judge_follow_up_edit(state, header_facts()));
+		chat->present(state, QStringLiteral("Fixture agent"), { });
+		QApplication::processEvents();
+		expect(chat->edit_target_text() == QStringLiteral("renderer.h has 16 lines at the revision under review, so it has no line 40.") && !chat->edit_apply_button()->isEnabled()
+				   && chat->edit_apply_button()->toolTip() == chat->edit_target_text() && chat->edit_discard_button()->hasFocus(),
+			   "a line the file does not have cannot be applied: " + chat->edit_target_text().toStdString());
+
+		// Words: label, title, explanation and comment, before and after.
+		answer(state, "reword it",
+			   "```bpr-finding-edit\n{\"schema\":\"bpr.finding-edit.v1\",\"label\":\"nitpick\",\"title\":\"resize names no thread\",\"explanation\":\"Nothing names the thread.\",\"comment\":\"nitpick: name the thread.\",\"applies_to\":\"finding\"}\n```");
+		chat->present(state, QStringLiteral("Fixture agent"), { });
+		QApplication::processEvents();
+		const auto words = chat->edit_text();
+		expect(words.contains(QStringLiteral("Label\nBefore: issue (non-blocking)\nAfter: nitpick")) && words.contains(QStringLiteral("Title\nBefore: Nothing says which thread may call the renderer\nAfter: resize names no thread"))
+				   && words.contains(QStringLiteral("Explanation\nBefore: The class has no word on its thread.")) && words.contains(QStringLiteral("After: Nothing names the thread."))
+				   && words.contains(QStringLiteral("Comment\nBefore: issue (non-blocking): say which thread may call this.\nAfter: nitpick: name the thread.")) && !words.contains(QStringLiteral("Place")),
+			   "each part that changes shows before and after, and no place:\n" + words.toStdString());
+		expect(chat->edit_target_text().isEmpty() && chat->edit_finding_choice()->isChecked() && !chat->edit_comment_choice()->isChecked() && chat->edit_apply_button()->isEnabled(),
+			   "the agent's scope is the one first chosen, and words need no place judged");
+
+		// A comment alone: nothing to choose.
+		answer(state, "soften the comment", "```bpr-finding-edit\n{\"schema\":\"bpr.finding-edit.v1\",\"comment\":\"question: which thread may call this?\"}\n```");
+		chat->present(state, QStringLiteral("Fixture agent"), { });
+		QApplication::processEvents();
+		expect(!chat->edit_finding_choice()->isVisibleTo(chat) && !chat->edit_comment_choice()->isVisibleTo(chat) && chat->edit_apply_button()->isEnabled(), "a change to the comment alone offers no choice");
+		chat->edit_apply_button()->click();
+		expect(applied.back() == std::pair{ state.Edit->Id, core::finding_edit_scope::comment }, "and applies to the comment");
+
+		// A block that makes no proposal says why, in plain words.
+		answer(state, "move it", "Trying.\n\n```bpr-finding-edit\nnot json\n```");
+		chat->present(state, QStringLiteral("Fixture agent"), { });
+		QApplication::processEvents();
+		expect(chat->status_text() == QStringLiteral("The agent tried to propose a change, but it could not be read. Nothing changed; ask again."), "an unreadable block says so: " + chat->status_text().toStdString());
+		for (auto refusal = std::size_t{ 1U }; refusal < core::finding_edit_refusal_count; ++refusal) {
+			expect(!qt::item_chat_edit_refusal_words(static_cast<core::finding_edit_refusal>(refusal)).isEmpty(), "every refusal has words");
+		}
+		expect(qt::item_chat_edit_refusal_words(core::finding_edit_refusal::none).isEmpty(), "and none has none");
+	}
+
+	/// [[BPR-2465]]. The report draws a finding the reviewer moved or edited
+	/// as it stands, says so, and offers the agent's own back.
+	void test_the_report_says_a_finding_was_moved_or_edited()
+	{
+		const auto text = std::string{ "# Review of src/engine/renderer.h\n\n**Verdict:** Ready with comments\n\nTwo things.\n\n## Worth a look\n\n"
+									   "### issue (non-blocking): Nothing says which thread may call the renderer\n\n`src/engine/renderer.h:3`\n\nThe class has no word on its thread.\n\n"
+									   "### question: Should the size start at zero?\n\n`src/engine/renderer.h:14-15`\n\nIt asserts until the first resize.\n" };
+		// The page: an edited finding as it stands, its history and Restore.
+		{
+			const auto report  = core::dress_report(text);
+			auto       actions = qt::report_page_actions{ .Findings = core::report_findings(report) };
+			actions.Link       = [](const std::uint32_t aOutline, const qt::report_link aLink) { return QStringLiteral("action-%1-%2").arg(aOutline).arg(static_cast<int>(aLink)); };
+			const auto& item     = report.Sections.at(0).Items.at(0);
+			const auto  written  = core::finding_content_of(item, actions.Findings.at(0));
+			auto        now      = written;
+			now.Place            = { .Path = "src/engine/renderer.h", .First = 7U, .Last = 7U };
+			now.CommentPlace     = now.Place;
+			now.Label            = "nitpick";
+			const auto record    = core::finding_edit_record_of({ }, item.Outline, written, now);
+			const auto restore   = QStringLiteral("action-%1-%2").arg(item.Outline).arg(static_cast<int>(qt::report_link::restore_original));
+			const auto unedited  = qt::report_page_html(report, { }, actions);
+			expect(!unedited.contains(restore) && !unedited.contains(QStringLiteral("by you")) && unedited.contains(QStringLiteral("src/engine/renderer.h:3")), "a finding as its agent wrote it says nothing of edits");
+			actions.Edits.push_back({ .Outline = item.Outline, .Now = now, .History = core::finding_history_of(written, record) });
+			const auto edited = qt::report_page_html(report, { }, actions);
+			expect(edited.contains(QStringLiteral("src/engine/renderer.h:7")) && !edited.contains(QStringLiteral("src/engine/renderer.h:3")) && edited.contains(QStringLiteral(">nitpick<")) && !edited.contains(QStringLiteral("issue (non-blocking)")),
+				   "the page draws the finding at its place and under its label as they now are");
+			expect(edited.count(QStringLiteral("Moved from line 3 and edited by you.")) == 1 && edited.count(restore) == 1 && edited.contains(QStringLiteral("Restore original")), "and says once that the reviewer moved and edited it, with Restore original");
+			expect(edited.contains(QStringLiteral("src/engine/renderer.h:14-15")), "the other finding is as written");
+		}
+		// The view: the keep action goes where the comment now goes, the
+		// finding is offered as it stands and as written, and Restore leaves
+		// as an intent.
+		auto view = qt::agent_report_view{ };
+		view.resize(900, 700);
+		auto document     = qt::agent_report_document{ };
+		document.Turn     = 4U;
+		document.Title    = QStringLiteral("Review of src/engine/renderer.h");
+		document.Markdown = QString::fromStdString(text);
+		view.present(document);
+		view.show();
+		QApplication::processEvents();
+		expect(view.findings().size() == 2U && view.findings().at(0).First == 3U, "the report's first finding is on line 3");
+		const auto outline = view.findings().at(0).Outline;
+		const auto asked   = view.finding_request(outline);
+		expect(asked && asked->Finding && asked->Written && *asked->Finding == *asked->Written && asked->Written->Title == "Nothing says which thread may call the renderer" && asked->Written->Label == "issue (non-blocking)"
+				   && asked->Written->Body == "The class has no word on its thread." && asked->Written->Place == core::finding_place{ .Path = "src/engine/renderer.h", .First = 3U, .Last = 3U },
+			   "a finding's request carries it as written, which its chat proposes changes to");
+		auto kept     = core::finding_edit_memory{ };
+		auto restored = std::vector<qt::report_draft>{ };
+		view.set_edit_source([&kept](const core::report_finding_key& aKey) { return kept.recall(aKey.Findings, aKey.Ordinal); });
+		view.set_restore_dispatch([&restored](const qt::report_draft& aFinding) { restored.push_back(aFinding); });
+		expect(view.finding_history(outline).isEmpty() && !view.press(outline, qt::report_link::restore_original), "with no edit there is nothing to restore");
+		auto now         = *asked->Written;
+		now.Place        = { .Path = "src/engine/renderer.h", .First = 7U, .Last = 7U };
+		now.CommentPlace = now.Place;
+		now.Comment      = "issue (non-blocking): say which thread may call resize.";
+		expect(kept.remember(core::finding_edit_record_of(asked->Key.Findings, asked->Key.Ordinal, *asked->Written, now)), "the reviewer's edit is kept");
+		view.refresh_edits();
+		QApplication::processEvents();
+		const auto moved = view.finding_request(outline);
+		expect(view.findings().at(0).First == 7U && view.findings().at(0).Last == 7U && moved && moved->First == 7U && moved->Comment == QStringLiteral("issue (non-blocking): say which thread may call resize.")
+				   && moved->Finding == std::optional{ now } && moved->Written == asked->Written && moved->Key == asked->Key,
+			   "its keep action drafts its comment where and as it now is, under the same key");
+		expect(view.finding_history(outline) == QStringLiteral("Moved from line 3 by you. Its comment was changed by you."), "the view says what the reviewer did: " + view.finding_history(outline).toStdString());
+		const auto page = view.dressed_view()->toPlainText();
+		expect(page.contains(QStringLiteral("src/engine/renderer.h:7")) && !page.contains(QStringLiteral("src/engine/renderer.h:3")) && page.contains(QStringLiteral("Moved from line 3 by you. Its comment was changed by you. Restore original"))
+				   && page.contains(QStringLiteral("at renderer.h:7")),
+			   "the page shows it moved, and where Draft comment drafts:\n" + page.toStdString());
+		expect(view.finding_history(view.findings().at(1).Outline).isEmpty(), "the other finding has no history");
+		// A finding moved alone: the comment drafts where it was.
+		auto apart         = *asked->Written;
+		apart.Place        = now.Place;
+		expect(kept.remember(core::finding_edit_record_of(asked->Key.Findings, asked->Key.Ordinal, *asked->Written, apart)), "the finding alone is moved");
+		view.refresh_edits();
+		expect(view.findings().at(0).First == 3U && view.finding_request(outline)->Finding->Place.First == 7U && view.finding_history(outline) == QStringLiteral("Moved from line 3 by you. Its comment goes on line 3.")
+				   && view.dressed_view()->toPlainText().contains(QStringLiteral("at renderer.h:3")),
+			   "a finding moved alone shows at its place while its comment drafts where it was: " + view.finding_history(outline).toStdString());
+		// A finding moved to its file keeps a Local comment, not a draft.
+		auto onFile         = *asked->Written;
+		onFile.Place        = { .Path = "src/engine/renderer.h", .First = 0U, .Last = 0U };
+		onFile.CommentPlace = onFile.Place;
+		expect(kept.remember(core::finding_edit_record_of(asked->Key.Findings, asked->Key.Ordinal, *asked->Written, onFile)), "moved to the file");
+		view.refresh_edits();
+		expect(view.findings().at(0).Keep == core::report_keep::keep_local && view.dressed_view()->toPlainText().contains(QStringLiteral("Keep local")), "a finding on the file is kept locally");
+		// Restore original leaves as an intent; the host drops the edit.
+		expect(view.press(outline, qt::report_link::restore_original) && restored.size() == 1U && restored.front().Outline == outline && restored.front().Key == asked->Key, "Restore original goes to the host with the finding");
+		expect(view.last_announcement() == QStringLiteral("The finding is as its agent wrote it again."), "and is announced");
+		auto none     = core::finding_edit_record{ };
+		none.Findings = asked->Key.Findings;
+		none.Ordinal  = asked->Key.Ordinal;
+		expect(kept.remember(none), "the host forgets the edit");
+		view.refresh_edits();
+		expect(view.findings().at(0).First == 3U && view.findings().at(0).Keep == core::report_keep::draft_comment && view.finding_history(outline).isEmpty() && view.finding_request(outline)->Finding == asked->Written
+				   && !view.dressed_view()->toPlainText().contains(QStringLiteral("Restore original")),
+			   "restored, the finding reads as its agent wrote it");
+	}
+
 	void test_the_item_chat_keeps_sessions()
 	{
 		auto page        = QWidget{ };
@@ -710,6 +993,8 @@ auto main(int argc, char** argv) -> int
 	test_the_column_opens_narrow_and_resizes_and_remembers();
 	test_the_item_chat_keeps_sessions();
 	test_the_drawer_beside_a_report_lists_its_chats();
+	test_a_finding_chat_proposes_a_change_the_person_applies();
+	test_the_report_says_a_finding_was_moved_or_edited();
 	std::cout << "item-side-chat-tests:pass\n";
 	return EXIT_SUCCESS;
 }

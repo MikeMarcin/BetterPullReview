@@ -12,6 +12,7 @@
 #include "bpr/qt/chat_history_menu.hpp"
 #include "bpr/qt/chat_notice_view.hpp"
 
+#include <QCheckBox>
 #include <QElapsedTimer>
 #include <QPointer>
 #include <QString>
@@ -66,7 +67,11 @@ namespace bpr::qt {
 		std::function<void(core::follow_up_apply)>    Propose;
 		std::function<void(std::uint64_t aProposal)>  Use;
 		std::function<void(std::uint64_t aProposal)>  Discard;
-		std::function<void()>                         Stop;
+		/// [[BPR-2465]]. Apply on a proposed change to the finding, for the
+		/// finding, its comment or both as the person chose; and its Discard.
+		std::function<void(std::uint64_t aProposal, core::finding_edit_scope aScope)> ApplyEdit;
+		std::function<void(std::uint64_t aProposal)>                                  DiscardEdit;
+		std::function<void()>                                                         Stop;
 		/// The column closed; the chat is kept for its item.
 		std::function<void()> Closed;
 		/// Show: the item's place in the code.
@@ -87,6 +92,13 @@ namespace bpr::qt {
 	[[nodiscard]] auto item_chat_apply_words(core::follow_up_apply aApply) -> QString;
 	/// \brief Why a step did nothing, in the person's words; empty for none.
 	[[nodiscard]] auto item_chat_refusal_words(core::follow_up_refusal aRefusal) -> QString;
+	/// \brief [[BPR-2465]]. Why a proposed change to the finding was not made
+	/// or not applied, in the person's words; empty for none.
+	[[nodiscard]] auto item_chat_edit_refusal_words(core::finding_edit_refusal aRefusal) -> QString;
+	/// \brief [[BPR-2465]]. What a proposed move says of the place it goes
+	/// to: that GitHub attaches a comment there, that it cannot (and that the
+	/// draft will offer its fixes), or why the finding cannot go there.
+	[[nodiscard]] auto item_chat_target_words(const core::finding_edit_proposal& aProposal) -> QString;
 	/// \brief What the chat is about: "Suggested comment at renderer.cpp:12–13".
 	[[nodiscard]] auto item_chat_subject_words(const core::follow_up_subject& aSubject) -> QString;
 
@@ -174,6 +186,18 @@ namespace bpr::qt {
 		[[nodiscard]] auto discard_button() const noexcept -> QPushButton* { return DiscardButton; }
 		[[nodiscard]] auto proposal_card() const noexcept -> QWidget* { return ProposalCard; }
 		[[nodiscard]] auto proposal_text() const -> QString;
+		/// \brief [[BPR-2465]]. The proposed change to the finding while one
+		/// waits: its card, Apply and Discard, the two choices of what Apply
+		/// changes (hidden where the proposal changes only one of them), and
+		/// what it says of the place it moves to; null otherwise.
+		[[nodiscard]] auto edit_card() const noexcept -> QWidget* { return EditCard; }
+		[[nodiscard]] auto edit_apply_button() const noexcept -> QPushButton* { return EditApply; }
+		[[nodiscard]] auto edit_discard_button() const noexcept -> QPushButton* { return EditDiscard; }
+		[[nodiscard]] auto edit_finding_choice() const noexcept -> QCheckBox* { return EditFinding; }
+		[[nodiscard]] auto edit_comment_choice() const noexcept -> QCheckBox* { return EditComment; }
+		[[nodiscard]] auto edit_target_text() const -> QString;
+		/// \brief Every line the card shows, in order, one a line.
+		[[nodiscard]] auto edit_text() const -> QString;
 		[[nodiscard]] auto close_button() const noexcept -> QToolButton* { return ClosePane; }
 		[[nodiscard]] auto copy_chat_button() const noexcept -> QToolButton* { return CopyChat; }
 		/// \brief RFC-BPR-0130 stage 7. History, in the header row; its
@@ -232,6 +256,8 @@ namespace bpr::qt {
 		void               restyle();
 		void               fit_chip();
 		[[nodiscard]] auto make_proposal(const core::chat_follow_up_proposal& aProposal, QWidget* aParent) -> QWidget*;
+		[[nodiscard]] auto make_edit_proposal(const core::chat_finding_edit_proposal& aProposal, QWidget* aParent) -> QWidget*;
+		void               present_edit_choice();
 
 		item_side_chat_intents               Intents;
 		std::optional<core::follow_up_state> Shown;
@@ -284,6 +310,13 @@ namespace bpr::qt {
 		QPointer<QLabel>                                                            ProposalText;
 		QPointer<QPushButton>                                                       UseButton;
 		QPointer<QPushButton>                                                       DiscardButton;
+		/// [[BPR-2465]]. The proposed change's card while one waits.
+		QPointer<QWidget>     EditCard;
+		QPointer<QPushButton> EditApply;
+		QPointer<QPushButton> EditDiscard;
+		QPointer<QCheckBox>   EditFinding;
+		QPointer<QCheckBox>   EditComment;
+		QPointer<QLabel>      EditTarget;
 		std::function<void(std::vector<application::markdown_code_syntax_request>)> CodeDispatch;
 		QWidget*                                                                    ResizeHandle = nullptr;
 		/// The page the column stands beside, whose width bounds it.

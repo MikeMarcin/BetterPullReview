@@ -93,11 +93,11 @@ namespace bpr::core {
 			if (text_member(*object, "schema", 64U, bad) != std::optional{ std::string{ finding_edit_schema } }) {
 				return std::nullopt;
 			}
-			auto request    = finding_edit_request{ };
-			request.Label   = text_member(*object, "label", maximum_finding_edit_label_bytes, bad);
-			request.Title   = text_member(*object, "title", maximum_finding_edit_title_bytes, bad);
-			request.Body    = text_member(*object, "explanation", maximum_finding_edit_body_bytes, bad);
-			request.Comment = text_member(*object, "comment", maximum_finding_edit_comment_bytes, bad);
+			auto request     = finding_edit_request{ };
+			request.Label    = text_member(*object, "label", maximum_finding_edit_label_bytes, bad);
+			request.Title    = text_member(*object, "title", maximum_finding_edit_title_bytes, bad);
+			request.Body     = text_member(*object, "explanation", maximum_finding_edit_body_bytes, bad);
+			request.Comment  = text_member(*object, "comment", maximum_finding_edit_comment_bytes, bad);
 			const auto path  = text_member(*object, "path", maximum_finding_edit_path_bytes, bad);
 			const auto first = line_member(*object, "first_line", bad);
 			const auto last  = line_member(*object, "last_line", bad);
@@ -444,9 +444,9 @@ namespace bpr::core {
 
 	auto apply_finding_edit(const finding_edit_proposal& aProposal, const finding_edit_scope aScope, const finding_content& aCurrent, const finding_target_facts& aFacts) -> finding_edit_application
 	{
-		auto decided   = finding_edit_application{ };
-		decided.Scope  = aScope;
-		decided.Result = aCurrent;
+		auto decided       = finding_edit_application{ };
+		decided.Scope      = aScope;
+		decided.Result     = aCurrent;
 		const auto offered = finding_edit_scopes(aProposal.Changes);
 		if (std::ranges::find(offered, aScope) == offered.end()) {
 			decided.Refusal = finding_edit_refusal::nothing_chosen;
@@ -550,7 +550,8 @@ namespace bpr::core {
 		history.Moved           = now.Place != aOriginal.Place;
 		history.From            = history.Moved ? aOriginal.Place : finding_place{ };
 		history.Edited          = now.Label != aOriginal.Label || now.Title != aOriginal.Title || now.Body != aOriginal.Body;
-		history.CommentMoved    = now.CommentPlace != now.Place;
+		history.CommentApart    = now.CommentPlace != now.Place;
+		history.CommentAt       = history.CommentApart ? now.CommentPlace : finding_place{ };
 		history.CommentReworded = now.Comment != aOriginal.Comment;
 		return history;
 	}
@@ -563,11 +564,12 @@ namespace bpr::core {
 		} else if (aHistory.Edited) {
 			words = "Edited by you.";
 		}
-		if (aHistory.CommentMoved || aHistory.CommentReworded) {
+		if (aHistory.CommentApart) {
 			words += words.empty() ? "" : " ";
-			words += aHistory.CommentMoved && aHistory.CommentReworded ? "Its comment was moved and changed by you."
-				: aHistory.CommentMoved                               ? "Its comment was moved by you."
-																	   : "Its comment was changed by you.";
+			words += std::string{ aHistory.CommentReworded ? "Its comment, changed by you, goes on " : "Its comment goes on " } + place_beside(aHistory.CommentAt, aNow) + ".";
+		} else if (aHistory.CommentReworded) {
+			words += words.empty() ? "" : " ";
+			words += "Its comment was changed by you.";
 		}
 		return words;
 	}

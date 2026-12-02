@@ -523,6 +523,11 @@ namespace bpr::app {
 						return;
 					}
 					found->second.Answer = aObservation;
+#if defined(BPR_AGENT_INTEGRATIONS)
+					// [[BPR-2465]]. A move a finding's chat proposed waits on
+					// these lines.
+					judge_finding_edits();
+#endif
 					present_filtered_comment();
 					present_review_comment_holds();
 					present_accepted_outside_diff();

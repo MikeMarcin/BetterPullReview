@@ -179,6 +179,7 @@
 	#include "bpr/application/agent_conversation.hpp"
 	#include "bpr/application/agent_conversation_host.hpp"
 	#include "bpr/application/agent_finding_card_host.hpp"
+	#include "bpr/application/finding_edit_host.hpp"
 	#include "bpr/application/agent_finding_host.hpp"
 	#include "bpr/application/agent_invocation_host.hpp"
 	#include "bpr/application/agent_program_resolution.hpp"
@@ -582,6 +583,16 @@ namespace bpr::app {
 		std::unique_ptr<worker_executor>                  FollowUpLane;
 		std::unique_ptr<application::follow_up_host>      FollowUp;
 		std::map<std::string, std::string>                FollowUpRevisions;
+		/// [[BPR-2465]]. Each report finding a chat was opened about, by its
+		/// follow-up key: where its kept state and its edit are kept, and the
+		/// finding as its agent wrote it, which an applied change is kept
+		/// against.
+		struct follow_up_finding
+		{
+			core::report_finding_key Key;
+			core::finding_content    Written;
+		};
+		std::map<std::string, follow_up_finding> FollowUpFindings;
 		std::uint64_t                                     WritingHookSubscription = 0;
 		std::unique_ptr<review_tour_publication_workflow> TourPublication;
 		std::unique_ptr<conversation_reply_workflow>      ConversationReply;
@@ -1286,6 +1297,23 @@ namespace bpr::app {
 		[[nodiscard]] auto follow_up_target(const core::follow_up_state& aState, core::follow_up_apply aApply) const -> std::optional<std::string>;
 		void               propose_follow_up(core::follow_up_apply aApply);
 		void               use_follow_up(std::uint64_t aProposal);
+		/// [[BPR-2465]]. A finding's chat proposes changes to the finding and
+		/// its comment; the person applies them.
+		/// The item a report's finding is, as the report holds it now.
+		[[nodiscard]] auto report_finding_subject(const qt::report_draft& aDraft) -> core::follow_up_subject;
+		/// What the window knows of the file a place names (it starts the
+		/// read of the file's lines where they are not known).
+		[[nodiscard]] auto target_facts_of(const core::finding_place& aPlace) -> core::finding_target_facts;
+		/// A file's lines were read: the waiting proposals are judged again.
+		void judge_finding_edits();
+		void apply_follow_up_edit(std::uint64_t aProposal, core::finding_edit_scope aScope);
+		/// Restore original: the finding's edit is dropped.
+		void restore_finding(const qt::report_draft& aFinding);
+		/// The draft `aOld` a finding made goes where its comment now goes
+		/// (`aFinding`'s place), with `aBody`: the new draft is made first,
+		/// then the old one is deleted, and the new one joins the review the
+		/// old one was in. `aDone` says whether it moved, and why not.
+		void move_finding_draft(const qt::report_draft& aFinding, std::uint64_t aOld, std::string aBody, std::function<void(bool aMoved, const QString& aWhy)> aDone);
 #endif
 		auto apply_writing_result(const writing_operation& aOperation, const application::writing_result& aResult) -> std::string;
 		void finish_writing(const application::agent_invocation_projection_identity& aIdentity, const application::agent_run_result& aResult);
@@ -2974,6 +3002,10 @@ namespace bpr::app {
 		/// finding card of a stored answer: store, then host.
 		std::unique_ptr<application::agent_finding_card_store_port> AgentFindingCardStore;
 		std::unique_ptr<application::agent_finding_card_host>       AgentFindingCards;
+		/// [[BPR-2465]]. What the reviewer applied to findings from their
+		/// chats: store, then host.
+		std::unique_ptr<application::finding_edit_store_port> FindingEditStore;
+		std::unique_ptr<application::finding_edit_host>       FindingEdits;
 		/// [[BPR-2325]]. The drafts of drafted findings seen held, and by which
 		/// draft owner: one gone from that owner was deleted.
 		std::map<std::uint64_t, const application::shared_draft_application_host*> SeenFindingDrafts;

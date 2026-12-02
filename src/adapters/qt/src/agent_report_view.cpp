@@ -622,11 +622,13 @@ namespace bpr::qt {
 		dress_headings();
 		Headings.clear();
 		Tail->setFixedHeight(0);
-		Dress    = core::dress_report(text, aDocument.Title.toStdString());
-		Findings = core::report_findings(Dress, aDocument.Suggested);
+		Dress           = core::dress_report(text, aDocument.Title.toStdString());
+		WrittenFindings = core::report_findings(Dress, aDocument.Suggested);
+		Findings        = WrittenFindings;
 		// [[BPR-2231]]. The report's own findings are kept under its text as
 		// the turn holds it.
 		ReportDigest = core::digest_report_findings(aDocument.Answer.isEmpty() ? text : core::read_report_answer(aDocument.Answer.toStdString()).Report);
+		apply_edits();
 		render_dressed();
 		OutlineTitles.clear();
 		for (const auto& section : card.Outline) {
@@ -895,9 +897,15 @@ namespace bpr::qt {
 			}
 			// [[BPR-2286]]. Ask follow-up, and what a follow-up updated.
 			actions.FollowUp = static_cast<bool>(FollowUpDispatch);
-			if (RevisionSource) {
+			// [[BPR-2465]]. What the reviewer moved or edited, as it stands.
+			actions.Edits       = Edits;
+			const auto reworded = [this](const std::uint32_t aOutline) {
+				const auto edit = std::ranges::find(Edits, aOutline, &core::report_item_edit::Outline);
+				return edit != Edits.end() && edit->History.CommentReworded;
+			};
+			if (RevisionSource || !Edits.empty()) {
 				for (const auto& finding : Findings) {
-					if (const auto request = keep_request(finding.Outline); request && RevisionSource(*request)) {
+					if (const auto request = keep_request(finding.Outline); request && ((RevisionSource && RevisionSource(*request)) || reworded(finding.Outline))) {
 						actions.Revised[finding.Outline] = request->Comment;
 						// [[BPR-2376]]. Its draft, changed by the reviewer,
 						// differs from the update: Update draft.
@@ -1354,6 +1362,25 @@ namespace bpr::qt {
 		if (found->Card && *found->Card < Document.Cards.size()) {
 			request.Card = Document.Cards[*found->Card];
 		}
+		// [[BPR-2465]]. The finding as its agent wrote it and as it stands.
+		if (const auto written = std::ranges::find(WrittenFindings, aOutline, &core::report_finding::Outline); written != WrittenFindings.end()) {
+			for (const auto& section : Dress.Sections) {
+				if (const auto item = std::ranges::find(section.Items, aOutline, &core::dressed_item::Outline); item != section.Items.end()) {
+					request.Written = core::finding_content_of(*item, *written);
+				}
+			}
+			const auto edit = std::ranges::find(Edits, aOutline, &core::report_item_edit::Outline);
+			request.Finding = edit != Edits.end() ? std::optional{ edit->Now } : request.Written;
+			// A card's finding goes where the comment now goes.
+			if (request.Card && request.Written && edit != Edits.end() && edit->Now.CommentPlace != request.Written->CommentPlace && found->First != 0U) {
+				request.Card->Finding.Path   = found->Path;
+				request.Card->Finding.Lines  = { .Begin = found->First - 1U, .End = found->Last };
+				request.Card->Finding.Anchor = { };
+			}
+			if (request.Card && edit != Edits.end() && edit->History.CommentReworded) {
+				request.Card->Finding.SuggestedComment = found->Comment;
+			}
+		}
 		// [[BPR-2286]]. A follow-up's update is what it drafts from now on.
 		if (RevisionSource) {
 			if (auto revised = RevisionSource(request)) {
@@ -1389,6 +1416,74 @@ namespace bpr::qt {
 		if (Scroll != nullptr && Dressed != nullptr) {
 			render_dressed();
 		}
+	}
+
+	/// [[BPR-2465]]. `Findings` are the report's own with what the reviewer
+	/// applied over them: each comment's place and words as they now are,
+	/// and the keep action that place takes. The items (`Edits`) are what
+	/// the page draws an edited finding from.
+	void agent_report_view::apply_edits()
+	{
+		Findings = WrittenFindings;
+		Edits.clear();
+		if (!EditSource) {
+			return;
+		}
+		const auto keys = card_keys();
+		for (auto& finding : Findings) {
+			const auto record = EditSource(core::report_finding_key_of(finding, keys, ReportDigest));
+			if (record.empty() || finding.Keep == core::report_keep::none) {
+				continue;
+			}
+			for (const auto& section : Dress.Sections) {
+				const auto item = std::ranges::find(section.Items, finding.Outline, &core::dressed_item::Outline);
+				if (item == section.Items.end()) {
+					continue;
+				}
+				const auto written = core::finding_content_of(*item, finding);
+				const auto now     = core::edited_finding(written, record);
+				const auto history = core::finding_history_of(written, record);
+				if (!history.any()) {
+					break;
+				}
+				Edits.push_back({ .Outline = finding.Outline, .Now = now, .History = history });
+				finding.Path    = now.CommentPlace.Path;
+				finding.First   = now.CommentPlace.First;
+				finding.Last    = now.CommentPlace.Last;
+				finding.Comment = now.Comment;
+				// A line takes a draft; a file or the pull request a Local comment.
+				finding.Keep = finding.First != 0U ? core::report_keep::draft_comment : core::report_keep::keep_local;
+				break;
+			}
+		}
+	}
+
+	void agent_report_view::set_edit_source(std::function<core::finding_edit_record(const core::report_finding_key&)> aSource)
+	{
+		EditSource = std::move(aSource);
+		refresh_edits();
+	}
+
+	void agent_report_view::refresh_edits()
+	{
+		apply_edits();
+		if (Scroll != nullptr && Dressed != nullptr) {
+			render_dressed();
+		}
+	}
+
+	void agent_report_view::set_restore_dispatch(std::function<void(const report_draft&)> aDispatch)
+	{
+		RestoreDispatch = std::move(aDispatch);
+		if (Scroll != nullptr && Dressed != nullptr) {
+			render_dressed();
+		}
+	}
+
+	auto agent_report_view::finding_history(const std::uint32_t aOutline) const -> QString
+	{
+		const auto edit = std::ranges::find(Edits, aOutline, &core::report_item_edit::Outline);
+		return edit == Edits.end() ? QString{ } : QString::fromStdString(core::finding_history_words(edit->History, edit->Now.Place));
 	}
 
 	void agent_report_view::set_dismiss_dispatch(report_dismiss_dispatch aDispatch)
@@ -1474,6 +1569,15 @@ namespace bpr::qt {
 			DismissDispatch(*request, dismissing);
 			render_dressed();
 			announce(dismissing ? tr("Dismissed. Undo takes it back.") : tr("No longer dismissed."));
+			return true;
+		}
+		// [[BPR-2465]]. Restore original, where the finding was moved or edited.
+		if (aLink == report_link::restore_original) {
+			if (aOutline == 0U || !RestoreDispatch || finding_history(aOutline).isEmpty()) {
+				return false;
+			}
+			RestoreDispatch(*request);
+			announce(tr("The finding is as its agent wrote it again."));
 			return true;
 		}
 		// [[BPR-2376]]. Update draft, where the page offers it.

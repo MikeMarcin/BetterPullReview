@@ -77,6 +77,61 @@ namespace bpr::app {
 		}
 	} // namespace
 
+	/// [[BPR-2465]]. Moves a finding's draft as [[BPR-2454]]'s Move moves one:
+	/// the words are written on the new line through the line's own draft,
+	/// then the old draft is deleted, and the new one joins the review the
+	/// old one was in. A draft that cannot be made there leaves the old one,
+	/// and the finding's kept state, exactly as they were.
+	void github_application::implementation::move_finding_draft(const qt::report_draft& aFinding, const std::uint64_t aOld, std::string aBody, std::function<void(bool aMoved, const QString& aWhy)> aDone)
+	{
+		auto* const tab = Window != nullptr ? Window->agent_tab() : nullptr;
+		if (Closing || tab == nullptr || !AgentFindingCards || !SharedDrafts || aOld == 0U || aFinding.First == 0U) {
+			aDone(false, QStringLiteral("its draft cannot be moved now"));
+			return;
+		}
+		const auto old = SharedDrafts->read(DraftConsumer, core::review_draft_id{ aOld });
+		if (!old.Accepted || old.Accepted->Draft.State != core::review_draft_state::drafting) {
+			aDone(false, QStringLiteral("its draft is no longer being written"));
+			return;
+		}
+		const auto pending               = core::pending_in_review(old.Accepted->Draft);
+		auto       request               = report_card_request(aFinding);
+		request.Action                   = qt::agent_finding_card_action::draft_comment;
+		request.Finding.SuggestedComment = std::move(aBody);
+		const auto behind                = open_behind_report(aFinding.Path.toStdString());
+		act_on_agent_card(request, [this, tab, aFinding, request, behind, aOld, pending, done = std::move(aDone)](const qt::agent_finding_card_state aState, const QString& aWhy, const std::uint64_t aNote) {
+			if (Closing || aState == qt::agent_finding_card_state::working) {
+				return;
+			}
+			const auto made = aState == qt::agent_finding_card_state::drafted && aNote != 0U && aNote != aOld;
+			if (made && pending) {
+				static_cast<void>(start_review_on_shown_draft());
+			}
+			if (behind != 0U) {
+				close_behind_report(behind);
+			}
+			if (!made) {
+				// The finding still says Drafted, of the draft it had.
+				done(false, aWhy);
+				return;
+			}
+			if (aFinding.Card) {
+				tab->present_finding_card_state(request.Session, request.Ordinal, aState, aWhy, aNote);
+			}
+			settle_report_finding(aFinding.Key, aState, aWhy, aNote);
+			if (SharedDrafts) {
+				if (const auto read = SharedDrafts->read(DraftConsumer, core::review_draft_id{ aOld }); read.Accepted && read.Accepted->Draft.State == core::review_draft_state::drafting) {
+					auto command             = core::revisioned_review_draft_command{ };
+					command.Command          = core::review_draft_command{ .Id = core::review_draft_id{ aOld }, .Kind = core::review_draft_command_kind::discard };
+					command.ExpectedRevision = read.Accepted->Revision;
+					command.Scope            = read.Accepted->Scope;
+					change_review_drafts({ std::move(command) }, [](bool) { });
+				}
+			}
+			done(true, aWhy);
+		});
+	}
+
 	auto github_application::implementation::steer_shown() -> application::agent_queue_steer_done
 	{
 		return [this, weak = std::weak_ptr<const int>{ WindowLifetime }](const application::agent_queue_steer_result& aResult) {
@@ -456,6 +511,12 @@ namespace bpr::app {
 					static_cast<void>(Window->open_file_in_review(aDraft.Path));
 				}
 			});
+			// [[BPR-2465]]. What the reviewer applied to a finding from its
+			// chat, kept past a restart; Restore original drops it.
+			report->set_edit_source([this](const core::report_finding_key& aKey) {
+				return FindingEdits ? FindingEdits->memory().recall(aKey.Findings, aKey.Ordinal) : core::finding_edit_record{ };
+			});
+			report->set_restore_dispatch([this](const qt::report_draft& aFinding) { restore_finding(aFinding); });
 			// [[BPR-2376]]. A drafted finding whose changed draft was kept at
 			// a follow-up's update offers Update draft.
 			report->set_draft_update([this](const qt::report_draft& aFinding) { return finding_draft_outdated(aFinding); }, [this](const qt::report_draft& aFinding) { update_finding_draft(aFinding); });
