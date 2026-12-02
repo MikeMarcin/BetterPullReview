@@ -233,6 +233,10 @@ int main(int aArgc, char** aArgv)
 			&& std::abs(surface->left_pane()->font().pointSizeF() - codeSize * aFactor) < 0.01;
 	};
 
+	// Open in Review can leave focus in the Comments drawer. Focus the
+	// comparison before using the View menu's contextual zoom.
+	right->setFocus(Qt::OtherFocusReason);
+
 	// View > Zoom In, twice.
 	auto writes = application->status().AppearanceDurableWrites;
 	expect(window.zoom_in_action()->isEnabled() && !window.actual_size_action()->isEnabled(), "Zoom In is offered and Actual Size has nothing to do");
