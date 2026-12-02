@@ -838,14 +838,6 @@ namespace bpr::qt {
 					inner->activate();
 				}
 			}
-			// The embedded Markdown document holds the code frame. Measure
-			// it at the reader's laid-out width, leaving wide lines to the
-			// code frame's own scrollbar.
-			auto* const reader      = view->rendered_view();
-			const auto  readerWidth = std::max(1, reader->viewport()->width());
-			if (reader->document()->textWidth() != readerWidth) {
-				reader->document()->setTextWidth(readerWidth);
-			}
 		}
 	}
 
