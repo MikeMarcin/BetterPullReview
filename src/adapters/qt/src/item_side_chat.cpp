@@ -1110,6 +1110,11 @@ namespace bpr::qt {
 		EditComment->setObjectName(QStringLiteral("itemSideChatEditComment"));
 		EditComment->setToolTip(tr("Apply changes the comment Draft comment drafts, and moves or updates the draft already made from it. Nothing is posted."));
 		EditComment->setAccessibleDescription(EditComment->toolTip());
+		// The macOS style lays a check box out by a rect smaller than the
+		// widget: laid out by its own rect, neither is cut by the row nor
+		// drawn over the other where the row wraps.
+		EditFinding->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+		EditComment->setAttribute(Qt::WA_LayoutUsesWidgetRect);
 		EditFinding->setChecked(proposal.Changes.finding() && proposal.Suggested != core::finding_edit_scope::comment);
 		EditComment->setChecked(proposal.Changes.comment() && proposal.Suggested != core::finding_edit_scope::finding);
 		inChoice->addWidget(EditFinding);
