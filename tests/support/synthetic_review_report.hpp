@@ -17,7 +17,7 @@ namespace bpr::test {
 		const auto first  = std::to_string(1'200U + aIndex * 37U);
 		const auto last   = std::to_string(1'203U + aIndex * 37U);
 		const auto end    = std::to_string(1'204U + aIndex * 37U);
-		return "### suggestion: Collapse the two flag branches that call the same function (" + number + ")\n\n"
+		return "### suggestion: Merge the duplicate routing arms (" + number + ")\n\n"
 			+ "[`PacketRouter" + number + ".cpp:" + first + "-" + last + "`](Engine/Network/PacketRouter" + number + ".cpp#L" + first + "-L" + last + ")\n\n"
 			+ "Both arms of the `if (Flags::RouterBatching)` test call `routePacket(packet, peerId)` with the same\n"
 			  "arguments, so the flag no longer changes behaviour. The half-open range ["
