@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2466"
+  ],
+  "reserve_for": "rerequested-review",
+  "purpose": "Re-requested review reaches Needs me",
+  "created": "2026-12-02T05:40:41.854403+00:00",
+  "base": "defe250fa398cb8b3b83b977f3bb387563f30fe8"
+}

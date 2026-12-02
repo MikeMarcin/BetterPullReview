@@ -4289,7 +4289,7 @@ function(bpr_verify_app_source_tree app_source_root)
 	# The launch decides how named skills reach a run; no grant, provider,
 	# transport, mutation or publication path changes.
 	set(bpr_expected_production_app_manifest_digest
-        "c9925252906213e55e17215144d4babd5536d3feb9a50fed2009813f63e72c3d"
+        "67230cad4f6cc32980c6f745724dc58478852c5144aea429ab62361b4c371dec"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
