@@ -716,7 +716,7 @@ if(WIN32)
     target_link_libraries(test_agent_session_management PRIVATE advapi32 BetterPullReview::Platform)
 endif()
 bpr_enable_warnings(test_agent_session_management)
-bpr_add_network_isolated_test(NAME sqlite_agent_session_management COMMAND test_agent_session_management)
+bpr_add_network_isolated_test(NAME sqlite_agent_session_management WINDOWS_UNCONTAINED COMMAND test_agent_session_management)
 set_tests_properties(sqlite_agent_session_management PROPERTIES PASS_REGULAR_EXPRESSION "agent-session-management:pass" TIMEOUT 120)
 
 # [[BPR-1844]]. The remembered view filters' own store.
