@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2465"
+  ],
+  "reserve_for": "finding-chat-edits",
+  "purpose": "Finding side chat can move and update the finding and its draft comment",
+  "created": "2026-12-02T05:05:28.054306+00:00",
+  "base": "0a92f8e75dd65cbc90cf95a6796345265e268be0"
+}
