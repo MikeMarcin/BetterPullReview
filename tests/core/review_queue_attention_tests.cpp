@@ -710,7 +710,7 @@ namespace {
 	{
 		const auto reviewed = core::queue_membership{ .Requested = true, .Reviewed = true };
 		const auto asked    = core::queue_activity_observation{ .ReviewedByMe = true, .RerequestedSinceMyReview = true };
-		const auto item_for = [&reviewed](const core::queue_activity_observation& aActivity, const core::my_review_verdict aVerdict, const bool aNewCommits) {
+		const auto itemFor  = [&reviewed](const core::queue_activity_observation& aActivity, const core::my_review_verdict aVerdict, const bool aNewCommits) {
 			auto item               = core::queue_item{ .Membership = reviewed, .Bucket = core::bucket_for(reviewed, aActivity) };
 			item.Facts.Waiting.Head = std::string(40, 'd');
 			item.Facts.MyReview     = { .Verdict = aVerdict, .NewCommits = aNewCommits };
@@ -718,7 +718,7 @@ namespace {
 		};
 
 		// Approved, then re-requested with the head unchanged.
-		const auto same = item_for(asked, core::my_review_verdict::approved, false);
+		const auto same = itemFor(asked, core::my_review_verdict::approved, false);
 		expect(same.Bucket == core::attention_bucket::review_re_requested && core::home_section_for(same) == core::home_queue_section::needs_you,
 			   "approved, re-requested, head unchanged: Needs me");
 		expect(core::explanation(same.Bucket) == "Your review was requested again.", "with the re-request reason");
@@ -734,7 +734,7 @@ namespace {
 
 		// Whatever the earlier verdict.
 		for (const auto verdict : { core::my_review_verdict::changes_requested, core::my_review_verdict::commented, core::my_review_verdict::dismissed }) {
-			const auto other = item_for(asked, verdict, false);
+			const auto other = itemFor(asked, verdict, false);
 			const auto said  = std::string{ core::name(verdict) };
 			expect(other.Bucket == core::attention_bucket::review_re_requested && core::home_section_for(other) == core::home_queue_section::needs_you,
 				   said + ": re-requested is Needs me");
@@ -746,7 +746,7 @@ namespace {
 		// Approved, new commits, Seen on the head, then re-requested.
 		auto moved                   = asked;
 		moved.HeadMovedSinceMyReview = true;
-		auto pushed                  = item_for(moved, core::my_review_verdict::approved, true);
+		auto pushed                  = itemFor(moved, core::my_review_verdict::approved, true);
 		expect(pushed.Bucket == core::attention_bucket::review_re_requested && core::seen_offered(pushed), "a re-request outranks new commits, and Seen is offered beside it");
 		const auto pushedWords = core::review_followup_words_for(pushed);
 		expect(pushedWords.Seen == "Seen" && pushedWords.Approve == "Approve again" && pushedWords.Stands == "your review is still requested",
