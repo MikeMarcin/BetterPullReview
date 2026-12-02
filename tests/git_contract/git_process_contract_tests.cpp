@@ -516,6 +516,40 @@ namespace {
 		};
 	}
 
+	// The retained workspace owner keeps a DELETE-capable journal handle.
+	// A Windows fixture observer must share delete access with that owner.
+	[[nodiscard]] auto read_fixture_journal(const std::filesystem::path& aPath) -> std::string
+	{
+#if defined(_WIN32)
+		const auto opened = ::CreateFileW(aPath.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+		require(opened != INVALID_HANDLE_VALUE, "open the retained fixture journal for reading");
+		const auto handle = std::unique_ptr<void, decltype(&::CloseHandle)>{ opened, &::CloseHandle };
+		auto       length = LARGE_INTEGER{ };
+		require(::GetFileSizeEx(handle.get(), &length) != FALSE && length.QuadPart > 0 && length.QuadPart <= 128U * 1024U + 2U, "the fixture journal is bounded");
+		auto result = std::string(static_cast<std::size_t>(length.QuadPart), '\0');
+		auto count  = DWORD{ };
+		require(::ReadFile(handle.get(), result.data(), static_cast<DWORD>(result.size()), &count, nullptr) != FALSE && count == result.size(), "read the retained fixture journal");
+		return result;
+#else
+		return read_text(aPath);
+#endif
+	}
+
+	void write_fixture_journal(const std::filesystem::path& aPath, const std::string_view aText)
+	{
+#if defined(_WIN32)
+		const auto opened = ::CreateFileW(aPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+		require(opened != INVALID_HANDLE_VALUE, "open the retained fixture journal for writing");
+		const auto handle = std::unique_ptr<void, decltype(&::CloseHandle)>{ opened, &::CloseHandle };
+		require(aText.size() <= 128U * 1024U + 2U, "the fixture journal write is bounded");
+		auto count = DWORD{ };
+		require(::WriteFile(handle.get(), aText.data(), static_cast<DWORD>(aText.size()), &count, nullptr) != FALSE && count == aText.size() && ::SetEndOfFile(handle.get()) != FALSE,
+				"replace the bytes of the retained fixture journal");
+#else
+		write_text(aPath, aText);
+#endif
+	}
+
 	[[nodiscard]] auto make_operation(
 		const std::uint8_t aValue) -> application::git_operation_identity
 	{
@@ -5050,7 +5084,7 @@ namespace {
 					"the moved workspace is checked out at the new head");
 			require(marker(moved->Workspace) == moved->Workspace.OwnershipMarker && moved->Workspace.OwnershipMarker != owned.OwnershipMarker && noRefs(moved->Workspace),
 					"the marker names the new head and no move is left in progress");
-			require(read_text(owned.LifetimeGuard->Path).find("\"PreviousHead\":\"" + old + "\"") != std::string::npos, "the journal's last line names the head it moved from");
+			require(read_fixture_journal(owned.LifetimeGuard->Path).find("\"PreviousHead\":\"" + old + "\"") != std::string::npos, "the journal's last line names the head it moved from");
 			const auto& history = moved->History;
 			require(history.Linear && history.Listed && history.CommitCount == 1U && history.Commits.size() == 1U && history.Commits[0].first == head.substr(0U, 7U)
 						&& history.Commits[0].second == "new head" && history.FileCount == 2U && history.Files == std::vector<std::string>{ "README.md", "b.txt" }
@@ -5294,7 +5328,7 @@ namespace {
 			require(first && first->Moved, "the workspace moves once");
 			const auto journal = std::filesystem::path{ owned.LifetimeGuard->Path };
 			const auto fill    = [&] {
-				auto       text = read_text(journal);
+				auto       text = read_fixture_journal(journal);
 				const auto last = text.substr(text.rfind('\n', text.size() - 2U) + 1U);
 				auto       back = last;
 				const auto swap = [&](std::string& aLine, const std::string& aFrom, const std::string& aTo) {
@@ -5305,7 +5339,7 @@ namespace {
 				while (text.size() + 2U * last.size() < 63U * 1024U) {
 					text += back + last;
 				}
-				write_text(journal, text);
+				write_fixture_journal(journal, text);
 				std::filesystem::permissions(journal, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write, std::filesystem::perm_options::replace);
 				return text.size();
 			};
@@ -5315,7 +5349,7 @@ namespace {
 			adapter         = make_adapter(std::filesystem::path{ BPR_TEST_GIT_EXECUTABLE }, cacheIsolation, registry);
 			const auto next = move(first->Workspace, rewritten);
 			require(next && next->Moved && at(owned) == rewritten, "a record at the old bound is compacted, and the workspace moves");
-			const auto compacted = read_text(journal);
+			const auto compacted = read_fixture_journal(journal);
 			require(compacted.size() < 16U * 1024U && compacted.find('%') == std::string::npos && std::ranges::count(compacted, '\n') == 7
 						&& compacted.find("\"PreviousHead\":\"" + head + "\"") != std::string::npos,
 					"the record holds its retained lines at the last head, that move, and this one");
@@ -5336,7 +5370,7 @@ namespace {
 				const auto once         = move(crashedOwned, head);
 				require(once && once->Moved, checkpoint + ": the workspace moves once");
 				const auto crashedJournal = std::filesystem::path{ crashedOwned.LifetimeGuard->Path };
-				auto       text           = read_text(crashedJournal);
+				auto       text           = read_fixture_journal(crashedJournal);
 				const auto last           = text.substr(text.rfind('\n', text.size() - 2U) + 1U);
 				auto       back           = last;
 				back.replace(back.find("\"Head\":\"" + head + "\""), 8U + head.size() + 1U, "\"Head\":\"" + old + "\"");
@@ -5344,7 +5378,7 @@ namespace {
 				while (text.size() + 2U * last.size() < 40U * 1024U) {
 					text += back + last;
 				}
-				write_text(crashedJournal, text);
+				write_fixture_journal(crashedJournal, text);
 				std::filesystem::permissions(crashedJournal, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write, std::filesystem::perm_options::replace);
 				adapter.reset();
 				adapter            = make_adapter(std::filesystem::path{ BPR_TEST_GIT_EXECUTABLE }, cacheIsolation, registry);
@@ -5355,7 +5389,7 @@ namespace {
 				} catch (const simulated_workspace_crash&) {
 					crashed = true;
 				}
-				require(crashed && read_text(crashedJournal).find('%') != std::string::npos, "the compaction reaches " + checkpoint);
+				require(crashed && read_fixture_journal(crashedJournal).find('%') != std::string::npos, "the compaction reaches " + checkpoint);
 				adapter.reset();
 				adapter = make_adapter(std::filesystem::path{ BPR_TEST_GIT_EXECUTABLE }, cacheIsolation, registry);
 				require(adapter->inspect_agent_workspace(once->Workspace, cache, { }) == once->Workspace && at(crashedOwned) == head,
@@ -5363,11 +5397,11 @@ namespace {
 				if (checkpoint == "compact-after-copy" || checkpoint == "compact-after-lead") {
 					adapter.reset();
 					const auto started = git_adapter::recover_installed_agent_workspaces(registry, root.Path / "neighbourhood");
-					require(started && started->Recovered == 0U && read_text(crashedJournal).find('%') == std::string::npos, checkpoint + ": startup finishes or undoes the compaction");
+					require(started && started->Recovered == 0U && read_fixture_journal(crashedJournal).find('%') == std::string::npos, checkpoint + ": startup finishes or undoes the compaction");
 					adapter = make_adapter(std::filesystem::path{ BPR_TEST_GIT_EXECUTABLE }, cacheIsolation, registry);
 				}
 				const auto again = move(once->Workspace, rewritten);
-				require(again && again->Moved && at(crashedOwned) == rewritten && read_text(crashedJournal).find('%') == std::string::npos && read_text(crashedJournal).size() < 16U * 1024U,
+				require(again && again->Moved && at(crashedOwned) == rewritten && read_fixture_journal(crashedJournal).find('%') == std::string::npos && read_fixture_journal(crashedJournal).size() < 16U * 1024U,
 						checkpoint + ": the next move finishes the compaction and moves");
 			}
 		}
