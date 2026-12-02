@@ -127,6 +127,18 @@ namespace {
 		auto silenced = run;
 		silenced.insert(silenced.end() - 1, "--disable-slash-commands");
 		expect(problem_of(silenced, { .SkillStage = true }) == core::claude_argument_problem::slash_commands, "with slash commands off the leading command could not load the skills");
+		// [[BPR-2467]]. The launch gives each folder as one argument, the
+		// staged folder included.
+		const auto joined = arguments{ "-p", "--add-dir=" + stage, "--plugin-dir=" + stage, "--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Read", "Grep", "--verbose" };
+		expect(!problem_of(joined, { .SkillStage = true }), "the staged folder in the = spelling, readable, passes");
+		expect(!problem_of({ "-p", "--add-dir=/tmp/scratch", "--add-dir=" + stage, "--plugin-dir=" + stage, "--verbose" }, { .SkillStage = true }), "beside a scratch folder given the same way");
+		expect(problem_of({ "-p", "--add-dir=" + stage, "--plugin-dir=" + stage, "--plugin-dir=" + stage, "--verbose" }, { .SkillStage = true }) == core::claude_argument_problem::plugin_source,
+			   "a second plugin folder in the = spelling is refused");
+		expect(problem_of({ "-p", "--add-dir=" + stage, "--plugin-dir=" + stage, "--plugin-dir", stage, "--verbose" }, { .SkillStage = true }) == core::claude_argument_problem::plugin_source,
+			   "and in the spaced spelling beside it");
+		expect(problem_of({ "-p", "--add-dir=/tmp/other", "--plugin-dir=/tmp/other", "--verbose" }, { .SkillStage = true }) == core::claude_argument_problem::plugin_source,
+			   "only the staged folder may be the plugin in the = spelling too");
+		expect(problem_of({ "-p", "--plugin-dir=" + stage, "--verbose" }, { .SkillStage = true }) == core::claude_argument_problem::plugin_source, "and the file tools are given it");
 		expect(problem_of({ "-p", "--verbose" }, { .SlashCommandsOff = true }) == core::claude_argument_problem::slash_commands, "a restricted run that stages nothing keeps slash commands off");
 		expect(!problem_of({ "-p", "--disable-slash-commands", "--verbose" }, { .SlashCommandsOff = true }), "as it always did");
 		expect(core::stable_name(core::claude_argument_problem::skill_tool) == "skill-tool" && core::stable_name(core::claude_argument_problem::plugin_source) == "plugin-source"

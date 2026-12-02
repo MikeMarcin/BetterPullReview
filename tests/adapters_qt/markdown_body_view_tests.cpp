@@ -685,6 +685,23 @@ Final content: Ω 日本語 😀
 		place();
 		again = reader->findChildren<QToolButton*>(QStringLiteral("markdownCodeBlockWrap"));
 		expect(again.size() == 2 && std::ranges::none_of(again, [](const QToolButton* aTool) { return aTool->isChecked(); }), "another answer starts unwrapped");
+		// [[BPR-2467]]. A block whose fence says `wrap` after its language (a
+		// failed run's output, with the line it ended at) starts wrapped, and
+		// Wrap still turns it, kept as the answer grows.
+		const auto ended = "It wrote:\n\n~~~~text wrap\n" + longLine + "\n~~~~\n";
+		reader->set_body(ended, "agent-answer:failed");
+		place();
+		auto failed = reader->findChildren<QWidget*>(QStringLiteral("markdownCodeBlock"));
+		expect(failed.size() == 1 && tool(failed[0], "markdownCodeBlockWrap")->isChecked() && failed[0]->findChild<QTextEdit*>(QStringLiteral("markdownCodeBlockText")) != nullptr
+				   && failed[0]->findChild<QTextEdit*>(QStringLiteral("markdownCodeBlockText"))->horizontalScrollBar()->maximum() == 0,
+			   "a fence that says wrap after its language starts wrapped, the line whole in its box");
+		if (failed.size() == 1) {
+			tool(failed[0], "markdownCodeBlockWrap")->click();
+			reader->set_body(ended + "\nMore.\n", "agent-answer:failed");
+			place();
+			failed = reader->findChildren<QWidget*>(QStringLiteral("markdownCodeBlock"));
+			expect(failed.size() == 1 && !tool(failed[0], "markdownCodeBlockWrap")->isChecked(), "turned off, it stays unwrapped as the answer grows");
+		}
 		reader->set_body("```\n```\n\n```cpp\n\tconst auto value = \"Ω 😀\";\n```", "agent-answer:empty-and-unicode");
 		place();
 		auto emptyBoxes = reader->findChildren<QWidget*>(QStringLiteral("markdownCodeBlock"));

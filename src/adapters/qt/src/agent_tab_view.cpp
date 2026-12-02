@@ -3425,7 +3425,9 @@ namespace bpr::qt {
 				}
 				said = lines.join(QLatin1Char{ '\n' }).right(1200);
 				said.replace(QStringLiteral("~~~~"), QStringLiteral("~ ~ ~ ~"));
-				answer += QStringLiteral("\n\n") + tr("It wrote:") + QStringLiteral("\n\n~~~~text\n") + said + QStringLiteral("\n~~~~");
+				// [[BPR-2467]]. Its box wraps, so the line it ended at (an
+				// init frame's working folder) reads whole at the card's width.
+				answer += QStringLiteral("\n\n") + tr("It wrote:") + QStringLiteral("\n\n~~~~text wrap\n") + said + QStringLiteral("\n~~~~");
 			}
 			set_answer(current, answer);
 		}

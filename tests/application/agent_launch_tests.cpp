@@ -28,6 +28,7 @@
 #include <iterator>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -1582,7 +1583,8 @@ namespace {
 		const auto readOnly = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), supplement, reader(), { .ReadOnlyTools = true });
 		// RFC-BPR-0104 AC11 (amended 2026-11-19). `-p`, then the staged
 		// folder, then the restrictions.
-		auto native = std::vector<std::string>{ "-p", "--add-dir", std::string{ core::skill_stage_placeholder }, "--plugin-dir", std::string{ core::skill_stage_placeholder } };
+		// [[BPR-2467]]: each folder one `OPTION=PATH` argument.
+		auto native = std::vector<std::string>{ "-p", "--add-dir=" + std::string{ core::skill_stage_placeholder }, "--plugin-dir=" + std::string{ core::skill_stage_placeholder } };
 		for (const auto argument : application::claude_read_only_restrictions) {
 			if (argument != "--disable-slash-commands") {
 				native.emplace_back(argument);
@@ -1610,6 +1612,16 @@ namespace {
 		expect(full && full->SkillStage && std::ranges::search(full->Arguments, application::claude_skill_stage_arguments).begin() == full->Arguments.begin() + 1
 				   && std::ranges::find(full->Arguments, "--tools") == full->Arguments.end(),
 			   "an Agent tab run stages the skill and is given no tool for it");
+		// [[BPR-2467]]. With the scratch grant too: `-p`, the staged folder,
+		// the scratch folder, then the rules; no folder is a separate argument.
+		const auto scratchFolder = std::string{ "/data/bpr-agent-scratch-v1/0123abcd" };
+		const auto granted       = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), supplement, reader(), { .Grant = application::agent_launch_grant{ .ScratchFolder = scratchFolder } });
+		expect(granted && granted->SkillStage
+				   && std::ranges::equal(std::span{ granted->Arguments }.subspan(0U, 5U),
+										 std::vector<std::string>{ "-p", "--add-dir={bpr-skill-stage}", "--plugin-dir={bpr-skill-stage}", "--add-dir=" + scratchFolder, "--allowedTools" })
+				   && !std::ranges::contains(granted->Arguments, std::string{ "--add-dir" }) && !std::ranges::contains(granted->Arguments, std::string{ "--plugin-dir" })
+				   && !core::inspect_claude_arguments(granted->Arguments, { .SkillStage = true }),
+			   "a run with staged skills and the scratch grant gives each folder as one argument, after -p, and passes the inspection");
 		// The deprecated setting copies, and the launch is exactly BPR-1900's.
 		const auto copied   = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), supplement, reader(), { .ReadOnlyTools = true, .SkillDelivery = core::skill_delivery::copy });
 		auto       expected = std::vector<std::string>{ "-p" };
@@ -2469,7 +2481,9 @@ namespace {
 		expect(!has(none, "--add-dir") && !has(none, "--allowedTools") && none->Arguments.size() + 0U < claude->Arguments.size(), "off: no allowance at all");
 		// RFC-BPR-0104 AC11 (amended 2026-11-19). `-p`, then the grant's
 		// options, which take several values, each closed by the next.
-		auto expected = std::vector<std::string>{ "-p", "--add-dir", folder, "--allowedTools", "Write(/" + folder + "/**)", "Edit(/" + folder + "/**)" };
+		// [[BPR-2467]]. The folder is one argument: a wrapper that starts
+		// Claude in a separate `--add-dir PATH` leaves this one alone.
+		auto expected = std::vector<std::string>{ "-p", "--add-dir=" + folder, "--allowedTools", "Write(/" + folder + "/**)", "Edit(/" + folder + "/**)" };
 		for (const auto runner : application::claude_scratch_runners) {
 			expected.push_back("Bash(" + std::string{ runner } + " " + folder + "/*)");
 		}
@@ -2495,7 +2509,7 @@ namespace {
 			   "AC03: a full folder gives no write allowance, and the agent is told why");
 		// Re-review N6: a turn starting full is not watched, so Claude (whose
 		// scripts are not confined) gets no run rule there: only reading.
-		expect(has(full, "--add-dir") && !has(full, "Bash(python3 " + folder + "/*)") && !has(full, "--allowedTools") && !has(full, "--disallowedTools"), "full: Claude reads the folder only");
+		expect(has(full, "--add-dir=" + folder) && !has(full, "--add-dir") && !has(full, "Bash(python3 " + folder + "/*)") && !has(full, "--allowedTools") && !has(full, "--disallowedTools"), "full: Claude reads the folder only");
 
 		const auto codexNone = application::build_agent_launch(profile(core::agent_protocol::codex_app_server), built_supplement(), reader(), { });
 		const auto codex     = application::build_agent_launch(profile(core::agent_protocol::codex_app_server), built_supplement(), reader(), { .Grant = application::agent_launch_grant{ .ScratchFolder = folder }, .PullRequestCheckout = { ws } });
@@ -2508,7 +2522,7 @@ namespace {
 		expect(builds && builds->Arguments.back() == "-" && has(builds, "permissions.betterpullreview_grant.filesystem={\":root\"=\"read\",\"" + folder + "\"=\"write\",\"" + ws + "\"=\"write\",\":tmpdir\"=\"write\"}"),
 			   "AC04: builds add the disposable checkout and the temporary folder, before exec's stdin marker");
 		const auto claudeBuilds = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), built_supplement(), reader(), { .Grant = application::agent_launch_grant{ .BuildWorkspace = ws }, .PullRequestCheckout = { ws } });
-		expect(claudeBuilds && has(claudeBuilds, "Bash(cmake:*)") && has(claudeBuilds, "Bash(ctest:*)") && !has(claudeBuilds, "--add-dir") && !has(claudeBuilds, "--disallowedTools"), "Claude builds: the build programs only, and `cmake ../..` is not denied (re-review N5)");
+		expect(claudeBuilds && has(claudeBuilds, "Bash(cmake:*)") && has(claudeBuilds, "Bash(ctest:*)") && std::ranges::none_of(claudeBuilds->Arguments, [](const std::string& aArgument) { return aArgument.starts_with("--add-dir"); }) && !has(claudeBuilds, "--disallowedTools"), "Claude builds: the build programs only, and `cmake ../..` is not denied (re-review N5)");
 		const auto both = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), built_supplement(), reader(), { .Grant = application::agent_launch_grant{ .ScratchFolder = folder, .BuildWorkspace = ws }, .PullRequestCheckout = { ws } });
 		expect(both && has(both, "Bash(cmake:*)") && has(both, "Bash(python3 */..*)") && !has(both, "Bash(*/..*)"), "both: the denial still names only the runners");
 		scratch.ScratchFull     = false;
@@ -2747,6 +2761,16 @@ namespace {
 			expect(decoder.native_handle().empty(), "no native session handle is recorded on mismatch");
 			const auto words = application::agent_working_directory_mismatch_reason(decoder.reported_working_directory());
 			expect(words.find("/Users/dev/other-repo") != std::string::npos, "the refusal reason names the folder the agent started in");
+			// [[BPR-2467]]. A folder the launch made is named as that, with
+			// what moved the agent there; any other keeps today's words.
+			const auto scratch = std::string{ "/Users/dev/Library/Caches/betterpullreview-agent-scratch-v1/p/s" };
+			const auto staged  = std::string{ "/private/var/folders/xy/T/bpr-skills-a1b2c3" };
+			expect(application::agent_working_directory_mismatch_reason(scratch + "/", scratch, staged)
+					   == "The agent started in the folder BetterPullReview gave it for scratch files, not in this pull request's workspace. Its launcher treats that folder as where to start.",
+				   "a reported folder equal to the scratch folder gets the scratch wording");
+			expect(application::agent_working_directory_mismatch_reason(staged, scratch, staged).starts_with("The agent started in the folder BetterPullReview gave it for this request's skills,"),
+				   "the staged skills folder is named as that");
+			expect(application::agent_working_directory_mismatch_reason("/Users/dev/other-repo", scratch, staged) == words, "any other folder keeps today's wording");
 		}
 		// Claude: Windows-style separator and drive-letter case normalize.
 		{
