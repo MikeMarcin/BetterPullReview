@@ -3224,9 +3224,13 @@ namespace bpr::qt {
 		// conversation is too short for both it is the one kept whole.
 		auto* const bar  = scroll->verticalScrollBar();
 		auto* const open = Turns[*at].ReportOpen.data();
-		const auto  both = std::max(0, card->mapTo(scroll->widget(), QPoint{ }).y() - 12);
-		const auto  end  = open != nullptr ? open->mapTo(scroll->widget(), QPoint{ 0, open->height() }).y() : 0;
-		const auto  top  = std::max(both, end + 12 - scroll->viewport()->height());
+		auto        top  = std::max(0, card->mapTo(scroll->widget(), QPoint{ }).y() - 12);
+		if (open != nullptr) {
+			const auto attachmentTop = open->mapTo(scroll->widget(), QPoint{ }).y();
+			const auto paddedEnd     = attachmentTop + open->height() + 12;
+			// The bottom padding can concede space when the viewport is short.
+			top = std::min(attachmentTop, std::max(top, paddedEnd - scroll->viewport()->height()));
+		}
 		if (bar->value() > top) {
 			bar->setValue(top);
 		}
