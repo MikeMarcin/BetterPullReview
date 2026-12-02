@@ -1899,6 +1899,7 @@ namespace bpr::qt {
 		// the pencil struck through and says why in its tooltip.
 		auto* const draft = new quiet_push_button{ tr("Draft"), reply };
 		draft->setObjectName(QStringLiteral("agentTurnDraftComment"));
+		draft->setAttribute(Qt::WA_LayoutUsesWidgetRect);
 		draft->setFlat(false);
 		draft->setIcon(conversation_icon(conversation_glyph::edit, palette()));
 		draft->hide();
