@@ -5,12 +5,16 @@
 #include <QApplication>
 #include <QDir>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QTextCursor>
 #include <QVBoxLayout>
+#include <QWheelEvent>
 
 #include <cstdlib>
 #include <iostream>
@@ -250,6 +254,62 @@ namespace {
 		}
 		expect(qt::current_enhance_glyph_style() == qt::enhance_glyph_style::nib_cut, "the product draws the nib with the spark cut out until the owner chooses");
 	}
+
+	/// The owner: a long suggestion pushed its controls off the bottom of
+	/// the window. The suggested text stands no taller than its maximum and
+	/// scrolls inside it, by the wheel and by the keyboard; Use suggestion
+	/// and Discard sit right under it, in view; a short suggestion shows
+	/// whole with no scroll bar.
+	void test_a_long_suggestion_scrolls_inside_its_panel()
+	{
+		auto f = fixture{ qt::enhance_surface::comment };
+		f.wire();
+		f.Host.resize(320, 400);
+		f.Editor->setPlainText(QStringLiteral("nit: the budget resets"));
+		drain();
+		f.Button->click();
+		drain();
+		auto suggestion = QString{ };
+		for (auto line = 0; line < 30; ++line) {
+			suggestion += QStringLiteral("Reset the budget once per frame, not on every call (%1). ").arg(line);
+		}
+		const auto line = f.Panel->fontMetrics().lineSpacing();
+		f.Panel->set_text_maximum(1);
+		expect(f.Panel->text_maximum() == 3 * line, "the text keeps at least three lines");
+		f.Panel->set_text_maximum(6 * line);
+		expect(f.Binding->present(qt::enhance_outcome{ .Id = f.Asked.front().Id, .Replacement = suggestion.toStdString() }), "the suggestion arrives");
+		drain();
+		auto* const area = f.Panel->text_area();
+		auto* const bar  = area->verticalScrollBar();
+		auto* const use  = f.Panel->use_button();
+		expect(f.Panel->suggestion_text() == suggestion && area->isVisible() && area->height() <= 6 * line && bar->maximum() > 0, "a long suggestion stands in its maximum and scrolls inside it");
+		const auto inHost = [&f](const QWidget* aWidget) { return aWidget->isVisible() && f.Host.rect().contains(QRect{ aWidget->mapTo(&f.Host, QPoint{ }), aWidget->size() }); };
+		expect(inHost(use) && inHost(f.Panel->discard_button()), "Use suggestion and Discard stay in view");
+		expect(use->geometry().top() >= area->geometry().bottom(), "under the text");
+		// The wheel, standalone and through the panel's own scroll_text.
+		auto wheel = QWheelEvent{ QPointF{ area->viewport()->rect().center() }, area->viewport()->mapToGlobal(QPointF{ area->viewport()->rect().center() }), QPoint{ }, QPoint{ 0, -120 }, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false };
+		expect(f.Panel->scroll_text(area->viewport(), wheel) && bar->value() > 0, "a wheel over the text scrolls it");
+		bar->setValue(bar->maximum());
+		auto past = QWheelEvent{ QPointF{ }, QPointF{ }, QPoint{ }, QPoint{ 0, -120 }, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false };
+		expect(!f.Panel->scroll_text(area->viewport(), past), "at its end the wheel is the drawer's");
+		expect(!f.Panel->scroll_text(use, past), "a wheel elsewhere is not the text's");
+		// The keyboard, from the text.
+		auto* const text = f.Panel->findChild<QLabel*>(QStringLiteral("enhanceText"));
+		expect(text != nullptr && f.Panel->holds_text(text) && text->focusPolicy() != Qt::NoFocus && text->accessibleName() == QStringLiteral("Suggested text"), "the text takes the keyboard and keeps its name");
+		bar->setValue(0);
+		auto page = QKeyEvent{ QEvent::KeyPress, Qt::Key_PageDown, Qt::NoModifier };
+		QApplication::sendEvent(text, &page);
+		const auto paged = bar->value();
+		auto       down  = QKeyEvent{ QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier };
+		QApplication::sendEvent(text, &down);
+		expect(paged > 0 && bar->value() > paged, "Page Down and Down move the text");
+		// A short one shows whole.
+		f.Button->click();
+		drain();
+		expect(f.Binding->present(qt::enhance_outcome{ .Id = f.Asked.back().Id, .Replacement = std::string{ "Short and whole." } }), "a second suggestion arrives");
+		drain();
+		expect(bar->maximum() == 0 && bar->value() == 0 && area->height() < 6 * line, "a short suggestion shows whole, with no scroll");
+	}
 } // namespace
 
 auto main(int argc, char** argv) -> int
@@ -264,6 +324,7 @@ auto main(int argc, char** argv) -> int
 	test_use_replaces_once_and_undo_restores();
 	test_accent_follows_the_theme();
 	test_tooltip_is_short_and_follows_the_selection();
+	test_a_long_suggestion_scrolls_inside_its_panel();
 	std::cout << "enhance-control:pass\n";
 	return EXIT_SUCCESS;
 }

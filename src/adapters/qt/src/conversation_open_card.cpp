@@ -4155,6 +4155,7 @@ namespace bpr::qt {
 		discard->setAccessibleName(QStringLiteral("Discard suggestion"));
 		discard->set_style(Style);
 		EnhancePanel->set_buttons(use, discard);
+		EnhancePanel->set_text_maximum(FieldMaximum / 2);
 		Enhance          = new enhance_binding{ *ReplyBox, aSurface, *EnhanceButton, *EnhancePanel, this };
 		EnhanceSurface   = aSurface;
 		Enhance->Changed = [this] {
@@ -4907,6 +4908,12 @@ namespace bpr::qt {
 		if (ReplyBox != nullptr) {
 			static_cast<reply_text*>(ReplyBox)->set_maximum(maximum);
 		}
+		// A suggestion under the field takes half the field's share and
+		// scrolls past it, so its Use and Discard stay in reach of a small
+		// drawer.
+		if (EnhancePanel != nullptr) {
+			EnhancePanel->set_text_maximum(maximum / 2);
+		}
 		fit_comment_editor();
 	}
 
@@ -4957,7 +4964,8 @@ namespace bpr::qt {
 			}
 		}
 		if (field == nullptr) {
-			return false;
+			// A long Enhance suggestion scrolls the same way.
+			return EnhancePanel != nullptr && EnhancePanel->scroll_text(aWatched, aEvent);
 		}
 		const auto pixels = aEvent.pixelDelta();
 		const auto delta  = pixels.isNull() ? aEvent.angleDelta() : pixels;
@@ -5105,6 +5113,9 @@ namespace bpr::qt {
 
 	auto open_thread_card::is_reading(const QObject* const aWatched) const -> bool
 	{
+		if (aWatched != nullptr && EnhancePanel != nullptr && EnhancePanel->holds_text(aWatched)) {
+			return true;
+		}
 		return aWatched != nullptr && std::ranges::any_of(Posts, [aWatched](const thread_post_view* aPost) {
 				   return aWatched == aPost->reader()->rendered_view() || aWatched == aPost->reader()->source_view();
 			   });

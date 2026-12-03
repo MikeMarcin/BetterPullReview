@@ -4536,7 +4536,16 @@ namespace bpr::qt {
 				// under its tab and tools rows; the composer being written
 				// stays whole in view, its notch still pointing at its line.
 				if (Cards[at].Writing) {
-					tops[at] = std::max(tops[at], verticalScrollBar()->value() + note_margin);
+					// One taller than the drawer moves up from there as the
+					// reader scrolls into it, so its foot (a long Enhance
+					// suggestion's Use and Discard) comes into view.
+					const auto pin = verticalScrollBar()->value() + note_margin;
+					if (DraftReachOf != OpenCard || tops[at] >= pin) {
+						DraftReach   = 0;
+						DraftReachOf = OpenCard;
+					}
+					DraftReach = std::clamp(DraftReach, 0, draft_reach_limit(Cards[at].Rect.height()));
+					tops[at]   = std::max(tops[at], pin - DraftReach);
 				}
 				for (auto index = at; index-- > 0U;) {
 					tops[index] = std::min(target(index), tops[index + 1U] - note_gap - Cards[index].Rect.height());
@@ -5841,6 +5850,33 @@ namespace bpr::qt {
 		}
 	}
 
+	auto conversation_cards_view::draft_reach_limit(const int aHeight) const -> int
+	{
+		return std::max(0, aHeight + (2 * note_margin) - viewport()->height());
+	}
+
+	auto conversation_cards_view::reach_into_draft(const int aDelta) -> bool
+	{
+		const auto index = card_index(Open);
+		if (aDelta == 0 || OpenCard == nullptr || !aligned() || !index.has_value() || !Cards[*index].Writing || !Cards[*index].Placed) {
+			return false;
+		}
+		// Only while it is held under its line, above the drawer's top: hanging
+		// at its line, it moves with the code.
+		const auto& card = Cards[*index];
+		if (card.Rect.top() <= card.TargetY + note_nudge) {
+			return false;
+		}
+		const auto reach = std::clamp(DraftReach - aDelta, 0, draft_reach_limit(card.Rect.height()));
+		if (reach == DraftReach) {
+			return false;
+		}
+		DraftReach   = reach;
+		DraftReachOf = OpenCard;
+		place_cards(true);
+		return true;
+	}
+
 	auto conversation_cards_view::focusNextPrevChild(const bool aNext) -> bool
 	{
 		if (aNext && hasFocus() && OpenCard != nullptr && OpenCard->isVisible()) {
@@ -5980,6 +6016,10 @@ namespace bpr::qt {
 			if (bar->value() == before && ScrollForward) {
 				static_cast<void>(ScrollForward(*aEvent));
 			}
+			aEvent->accept();
+			return;
+		}
+		if (reach_into_draft(delta)) {
 			aEvent->accept();
 			return;
 		}
