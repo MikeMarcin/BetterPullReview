@@ -496,8 +496,10 @@ int main(int argc, char** argv)
 			}
 			return "stub-chat";
 		}();
-		// A writing launch (`--tools ""`, `--disallowedTools *`) is never a chat.
-		if (has("--disallowedTools") || !has("--input-format") || !has("--output-format") || environment_present("GITHUB_TOKEN") || environment_present("GH_TOKEN")) {
+		// A writing launch (`--tools ""`, `--disallowedTools *`) is never a
+		// chat. [[BPR-2491]]: a chat with web search off denies the web tools
+		// by name ([[BPR-2437]]), which is not a writing launch.
+		if (has("--tools") || has("*") || !has("--input-format") || !has("--output-format") || environment_present("GITHUB_TOKEN") || environment_present("GH_TOKEN")) {
 			return 3;
 		}
 		std::string line;
