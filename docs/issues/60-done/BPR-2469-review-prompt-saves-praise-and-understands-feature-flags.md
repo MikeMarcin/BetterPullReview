@@ -79,3 +79,13 @@ so a review asked in the reviewer's own words gets it. The skill gains
 "Keep findings to what matters" and moves to version 8
 (`core_review_skill`, `application_review_skill_host`,
 `application_agent_invocation_composition_contract` pass).
+
+## Owner addition, 2026-12-03: suggestion is not the default label
+
+The owner: reviews reach for `suggestion` too quickly where `issue` or
+another label fits; `nitpick` and `question` are used well. The review
+prompt asks for the label that names what the finding is, a defect being an
+`issue`, and keeps `suggestion` for an improvement the author may reasonably
+decline. The Comment labels Feature says the same and gives `praise` the
+uncommon-work bar (`comment-labels-v3`). `core_prompt_macro` and
+`application_writing_delivery` pin the wording.

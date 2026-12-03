@@ -540,7 +540,7 @@ namespace {
 			const auto& text = found->Macro.Body.Template;
 			for (const auto* const part : { "- Good: only what is uncommonly clear, efficient or clever", "Work that meets expectations belongs in the summary",
 											"Feature flags:", "fast flags", "mention the flag-off path only when it differs from the base, and then as an issue",
-											"Tests can run with flags on and off", "raise a test that leaves a flag unpinned only when it works with one value of that flag alone" }) {
+											"Tests can run with flags on and off", "keep suggestion for an improvement the author may reasonably decline", "raise a test that leaves a flag unpinned only when it works with one value of that flag alone" }) {
 				expect(text.find(part) != std::string::npos, std::string{ id } + " says " + part);
 			}
 			expect(text.find("only where it is earned") == std::string::npos && text.find("No praise that is not earned") == std::string::npos, std::string{ id } + " no longer invites praise for what merely meets the bar");

@@ -125,7 +125,8 @@ namespace bpr::core {
 						  "Severity: head each finding with a Conventional Comments label: issue, suggestion, question, nitpick or praise. The label carries the weight: an issue "
 						  "blocks the merge; a suggestion, nitpick or praise does not. Add (blocking) or (non-blocking) only when the weight differs from the label's: "
 						  "suggestion (blocking) for a suggestion that must be taken before merging, issue (non-blocking) for a problem that can wait. "
-						  "An issue, and anything marked (blocking), goes under Must fix.\n\n"
+						  "An issue, and anything marked (blocking), goes under Must fix. "
+						  "Choose the label that names what the finding is: a defect is an issue; keep suggestion for an improvement the author may reasonably decline.\n\n"
 						  "Verdict: Needs changes when anything stands under Must fix, Ready with comments when only smaller things do, Ready to merge when nothing does.\n\n"
 						  "Tone: plain and specific, as one engineer writes to another. No hedging.";
 		}

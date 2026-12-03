@@ -315,6 +315,9 @@ int main()
 			   "it decorates only where the weight differs from the label's ([[BPR-2267]])");
 		expect(shipped.find("only `issue` blocks the merge; `todo`, `chore`, `typo`,") != std::string_view::npos && shipped.find("necessary") == std::string_view::npos,
 			   "only issue blocks on its own; a todo, chore or typo does not ([[BPR-2276]])");
+		expect(shipped.find("Keep `suggestion` for an improvement that is truly optional.") != std::string_view::npos
+				   && shipped.find("- `praise`: something uncommonly clear, efficient or clever.") != std::string_view::npos,
+			   "suggestion is kept for an optional improvement and praise for uncommon work ([[BPR-2469]])");
 		expect(application::writing_hook_purpose(core::writing_hook::comment_labels) == "feature.comment-labels"
 				   && application::writing_hook_of_purpose("feature.comment-labels") == core::writing_hook::comment_labels
 				   && application::writing_hook_version_of(core::writing_hook::comment_labels) == application::comment_labels_hook_version,
