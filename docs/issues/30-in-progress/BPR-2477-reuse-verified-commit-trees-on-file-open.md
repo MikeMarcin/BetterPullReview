@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2477"
 title: "Reuse verified commit trees when a PR file opens"
-status: "Ready"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P2"
