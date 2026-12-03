@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2479"
 title: "Launch profile core: catalogues, Standards, renderer and the argument checks on the rendering"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0134"]
 depends_on: []
 priority: "P2"
