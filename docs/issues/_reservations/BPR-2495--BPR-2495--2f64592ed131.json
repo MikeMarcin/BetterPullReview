@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2495"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "RFC-BPR-0134 Antigravity remedies, Test this agent Restrictions column, composed-app question",
+  "created": "2026-12-03T21:43:46.510657+00:00",
+  "base": "964c853ddcd7e1b4714c200dea1ceab41fa91aa9"
+}
