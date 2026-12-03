@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2470"
+  ],
+  "reserve_for": "cli-file-open",
+  "purpose": "Batch selected file blobs on a cold CLI open",
+  "created": "2026-12-03T05:38:44.371471+00:00",
+  "base": "cfbbbf67e26faa56da372709c6c670124af30727"
+}
