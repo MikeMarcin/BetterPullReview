@@ -317,65 +317,103 @@ namespace bpr::adapters::github::detail {
 			std::unordered_set<std::string> SeenCursors;
 		};
 
-		[[nodiscard]] auto
-		parse_repository(const parsed_page&                        aPage,
-						 const core::pull_request_request_context& aContext)
-			-> std::expected<application::github_repository_record,
-							 github_paged_read_failure>
+		enum class repository_parse_error : std::uint8_t {
+			invalid_identity,
+			incomplete_metadata,
+		};
+
+		[[nodiscard]] auto parse_repository(const page_json_object& aObject, const core::pull_request_request_context& aContext)
+			-> std::expected<application::github_repository_record, repository_parse_error>
 		{
-			if (!singleton_complete(aPage) || !json_is_object(aPage.Document)
-				|| !has_required_keys(json_object(aPage.Document),
-									  {
-										  "default_branch",
-										  "full_name",
-										  "id",
-										  "name",
-										  "node_id",
-										  "owner",
-										  "private",
-									  })) {
-				return failed(application::github_provider_failure::malformed_response);
+			// Both the standalone repository and a shortened PR base must identify the requested repository.
+			if (!exact_integer(json_member(aObject, "id"), true) || !nonempty_string(json_member(aObject, "full_name"))) {
+				return std::unexpected{ repository_parse_error::invalid_identity };
 			}
-			const auto object = json_object(aPage.Document);
-			const auto owner  = json_member(object, "owner");
-			if (!exact_integer(json_member(object, "id"), true)
-				|| !nonempty_string(json_member(object, "name"))
-				|| !nonempty_string(json_member(object, "full_name"))
-				|| !nonempty_string(json_member(object, "node_id"))
-				|| !json_is_bool(json_member(object, "private"))
-				|| !nonempty_string(json_member(object, "default_branch")) || !json_is_object(owner)
-				|| !has_required_keys(json_object(owner), { "login" })
-				|| !nonempty_string(json_member(json_object(owner), "login"))) {
-				return failed(application::github_provider_failure::malformed_response);
+			const auto id = core::repository_id{ integer(json_member(aObject, "id")) };
+			if ((aContext.ExpectedRepository && *aContext.ExpectedRepository != id)
+				|| !ascii_equal_fold(text(json_member(aObject, "full_name")), aContext.Repository.Owner + "/" + aContext.Repository.Name)) {
+				return std::unexpected{ repository_parse_error::invalid_identity };
 			}
-			const auto rawOwner    = text(json_member(json_object(owner), "login"));
-			const auto rawName     = text(json_member(object, "name"));
-			const auto rawFullName = text(json_member(object, "full_name"));
-			if (!ascii_equal_fold(rawOwner, aContext.Repository.Owner)
-				|| !ascii_equal_fold(rawName, aContext.Repository.Name)
-				|| !ascii_equal_fold(rawFullName, rawOwner + "/" + rawName)) {
-				return failed(application::github_provider_failure::malformed_response);
+			const auto login = json_member(json_object(json_member(aObject, "owner")), "login");
+			if (!nonempty_string(login) || !nonempty_string(json_member(aObject, "name"))
+				|| !nonempty_string(json_member(aObject, "node_id")) || !json_is_bool(json_member(aObject, "private"))
+				|| !nonempty_string(json_member(aObject, "default_branch"))) {
+				return std::unexpected{ repository_parse_error::incomplete_metadata };
 			}
-			const auto id = core::repository_id{ integer(json_member(object, "id")) };
-			if (aContext.ExpectedRepository.has_value()
-				&& *aContext.ExpectedRepository != id) {
-				return failed(application::github_provider_failure::malformed_response);
+			const auto rawOwner = text(login);
+			const auto rawName  = text(json_member(aObject, "name"));
+			if (!ascii_equal_fold(rawOwner, aContext.Repository.Owner) || !ascii_equal_fold(rawName, aContext.Repository.Name)) {
+				return std::unexpected{ repository_parse_error::invalid_identity };
 			}
 			// [[BPR-1879]]. GitHub's `size`, in kibibytes, when it is a plain
 			// count; anything else leaves it unknown and refuses nothing.
 			auto size = std::optional<std::uint64_t>{ };
-			if (exact_integer(json_member(object, "size"), false)) {
-				size = integer(json_member(object, "size"));
+			if (exact_integer(json_member(aObject, "size"), false)) {
+				size = integer(json_member(aObject, "size"));
 			}
 			return application::github_repository_record{
 				.Repository    = id,
-				.Node          = application::github_node_id{ text(json_member(object, "node_id")) },
+				.Node          = application::github_node_id{ text(json_member(aObject, "node_id")) },
 				.Owner         = rawOwner,
 				.Name          = rawName,
-				.DefaultBranch = text(json_member(object, "default_branch")),
-				.Private       = json_bool(json_member(object, "private")),
+				.DefaultBranch = text(json_member(aObject, "default_branch")),
+				.Private       = json_bool(json_member(aObject, "private")),
 				.SizeKilobytes = size,
 			};
+		}
+
+		struct pull_request_metadata
+		{
+			application::github_repository_record Repository;
+			parsed_pull_request                   PullRequest;
+		};
+
+		[[nodiscard]] auto read_pull_request_metadata(production_read_execution& aExecution, server_contract aServer,
+													  const core::pull_request_request_context& aContext,
+													  const application::github_read_limits& aLimits, bool aPullRequestFirst)
+			-> std::expected<pull_request_metadata, github_paged_read_failure>
+		{
+			const auto fetch = [&](read_operation aOperation) -> std::expected<parsed_page, github_paged_read_failure> {
+				auto page = aExecution.fetch(semantic_request_for(aServer, aContext, aOperation));
+				if (page && !singleton_complete(*page)) {
+					return failed(application::github_provider_failure::malformed_response);
+				}
+				return page;
+			};
+			auto page = fetch(aPullRequestFirst ? read_operation::get_pull_request : read_operation::get_repository);
+			if (!page) {
+				return std::unexpected{ page.error() };
+			}
+			auto fields = json_object(page->Document);
+			if (aPullRequestFirst) {
+				// [[BPR-2468]]. A fork's head can belong to a different repository.
+				const auto base = json_object(json_member(fields, "base"));
+				fields          = json_object(json_member(base, "repo"));
+			}
+			auto repository = parse_repository(fields, aContext);
+			// A shortened base can omit repository metadata or the size used for Git history.
+			const bool incomplete = repository ? !repository->SizeKilobytes.has_value() : repository.error() == repository_parse_error::incomplete_metadata;
+			if (aPullRequestFirst && incomplete) {
+				const auto standalone = fetch(read_operation::get_repository);
+				if (!standalone) {
+					return std::unexpected{ standalone.error() };
+				}
+				repository = parse_repository(json_object(standalone->Document), aContext);
+			}
+			if (!repository || !aExecution.bind_repository(repository->Repository)) {
+				return failed(application::github_provider_failure::malformed_response);
+			}
+			if (!aPullRequestFirst) {
+				page = fetch(read_operation::get_pull_request);
+				if (!page) {
+					return std::unexpected{ page.error() };
+				}
+			}
+			auto pr = parse_pull_request(*page, aContext, *repository, aLimits);
+			if (!pr) {
+				return std::unexpected{ pr.error() };
+			}
+			return pull_request_metadata{ std::move(*repository), std::move(*pr) };
 		}
 
 		[[nodiscard]] auto parse_file(const page_json_value& aValue)
@@ -1508,40 +1546,22 @@ namespace bpr::adapters::github::detail {
 												 aStop,
 												 observedRateLimits, aRequest.AuthenticationSession, aObserver };
 
-			auto repositoryPage = execution.fetch(semantic_request_for(
-				*server, aRequest.Context, read_operation::get_repository));
-			if (!repositoryPage.has_value()) {
-				return std::unexpected{ repositoryPage.error() };
+			const bool pullRequestFirst = aReadAuthority == github_provider_read_authority::authenticated
+				&& aProfile.authentication_transport() == application::github_authentication_transport::github_cli;
+			auto metadata = read_pull_request_metadata(execution, *server, aRequest.Context, aLimits.Records, pullRequestFirst);
+			if (!metadata) {
+				return std::unexpected{ execution.enrich(metadata.error()) };
 			}
-			auto repository = parse_repository(*repositoryPage, aRequest.Context);
-			if (!repository.has_value()) {
-				return std::unexpected{ execution.enrich(repository.error()) };
-			}
-			if (!execution.bind_repository(repository->Repository)) {
-				return execution.terminal_failure(
-					application::github_provider_failure::malformed_response);
-			}
-
-			auto pullRequestPage = execution.fetch(semantic_request_for(
-				*server, aRequest.Context, read_operation::get_pull_request));
-			if (!pullRequestPage.has_value()) {
-				return std::unexpected{ pullRequestPage.error() };
-			}
-			auto pullRequest = parse_pull_request(
-				*pullRequestPage, aRequest.Context, *repository, aLimits.Records);
-			if (!pullRequest.has_value()) {
-				return std::unexpected{ execution.enrich(pullRequest.error()) };
-			}
-
-			const auto expectedFiles   = pullRequest->ChangedFiles;
-			const auto expectedCommits = std::min(pullRequest->Commits, application::maximum_github_pull_request_endpoint_commits);
+			auto& [repository, pullRequest] = *metadata;
+			const auto expectedFiles        = pullRequest.ChangedFiles;
+			const auto expectedCommits      = std::min(pullRequest.Commits, application::maximum_github_pull_request_endpoint_commits);
 			// An observation is independently bounded and validated. It grants no
 			// snapshot authority; the same complete read and final audit still run.
 			auto overviewBudget = application::detail::github_text_budget{ aLimits.Records };
 			if (aObserver != nullptr && !aStop.stop_requested()
-				&& application::detail::validate_repository(*repository, overviewBudget, aLimits.Records) == application::github_read_validation_error::none
-				&& application::detail::validate_pull_request(pullRequest->Record, overviewBudget, aLimits.Records) == application::github_read_validation_error::none) {
-				aObserver->overview_observed({ aRequest.Context, *repository, pullRequest->Record, expectedFiles, std::nullopt, std::nullopt });
+				&& application::detail::validate_repository(repository, overviewBudget, aLimits.Records) == application::github_read_validation_error::none
+				&& application::detail::validate_pull_request(pullRequest.Record, overviewBudget, aLimits.Records) == application::github_read_validation_error::none) {
+				aObserver->overview_observed({ aRequest.Context, repository, pullRequest.Record, expectedFiles, std::nullopt, std::nullopt });
 			}
 			application::github_pull_request_snapshot result{
 				.Profile = aRequest.ProfileAuthority.Profile,
@@ -1552,8 +1572,8 @@ namespace bpr::adapters::github::detail {
 					.Login = aRequest.Viewer.Login,
 				},
 				.Snapshot                   = aSnapshotId,
-				.Repository                 = std::move(*repository),
-				.PullRequest                = std::move(pullRequest->Record),
+				.Repository                 = std::move(repository),
+				.PullRequest                = std::move(pullRequest.Record),
 				.Files                      = { },
 				.Commits                    = { },
 				.Reviews                    = { },

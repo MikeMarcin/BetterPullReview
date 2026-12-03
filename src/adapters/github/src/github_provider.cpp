@@ -1189,17 +1189,9 @@ namespace bpr::adapters::github::detail {
 			[[nodiscard]] auto strict_cli() const noexcept -> bool override { return Transport->strict_cli(); }
 			[[nodiscard]] auto begin_operation(std::stop_token aStop) -> github_wire_operation override
 			{
-				auto inner = Transport->begin_operation(aStop);
-				if (!inner || !*inner) {
-					return inner;
-				}
-				auto scope = std::make_shared<cli_observed_account_transport>(*inner, Viewer, Server, Account, Login);
-				if (auto error = scope->check(Viewer, aStop)) {
-					return std::unexpected{ *error };
-				}
-				return std::shared_ptr<github_wire_transport_port>{ std::move(scope) };
+				return observe_operation(Transport->begin_operation(aStop), aStop);
 			}
-			[[nodiscard]] auto begin_pull_request(const application::github_pull_request_provider_request& aRequest, std::stop_token aStop) -> github_wire_operation
+			[[nodiscard]] auto begin_pull_request(const application::github_pull_request_provider_request& aRequest, std::stop_token aStop) -> github_wire_operation override
 			{
 				const auto& context   = aRequest.Context;
 				const auto& session   = std::get<core::github_session_request_context>(Viewer.Correlation.Parent);
@@ -1210,9 +1202,9 @@ namespace bpr::adapters::github::detail {
 					|| authority.Profile != context.Profile || authority.Host != context.Host || authority.ProfileRevision != Viewer.Correlation.ProfileRevision) {
 					return std::unexpected{ provider_error(application::github_provider_failure::authentication) };
 				}
-				// begin_operation returns our own fresh wrapper only after /user has
+				// observe_operation returns our own fresh wrapper only after /user has
 				// validated the numeric account and login using the acquired bytes.
-				auto operation = begin_operation(aStop);
+				auto operation = observe_operation(Transport->begin_pull_request(aRequest, aStop), aStop);
 				if (operation && *operation) {
 					auto        scope = std::static_pointer_cast<cli_observed_account_transport>(*operation);
 					const auto* gh    = dynamic_cast<const gh_cli_transport*>(scope->Transport.get());
@@ -1245,15 +1237,7 @@ namespace bpr::adapters::github::detail {
 				if (Mismatch.load()) {
 					return std::unexpected{ provider_error(application::github_provider_failure::authentication) };
 				}
-				auto inner = Transport->begin_background_operation(aLane, aStop);
-				if (!inner || !*inner) {
-					return inner;
-				}
-				auto scope = std::make_shared<cli_observed_account_transport>(*inner, Viewer, Server, Account, Login);
-				if (auto error = scope->check(Viewer, aStop)) {
-					return std::unexpected{ *error };
-				}
-				return std::shared_ptr<github_wire_transport_port>{ std::move(scope) };
+				return observe_operation(Transport->begin_background_operation(aLane, aStop), aStop);
 			}
 			[[nodiscard]] auto begin_mutation_operation(std::stop_token aStop) -> github_mutation_operation override
 			{
@@ -1448,6 +1432,18 @@ namespace bpr::adapters::github::detail {
 			}
 
 		private:
+			[[nodiscard]] auto observe_operation(github_wire_operation aInner, std::stop_token aStop) -> github_wire_operation
+			{
+				if (!aInner || !*aInner) {
+					return aInner;
+				}
+				auto scope = std::make_shared<cli_observed_account_transport>(*aInner, Viewer, Server, Account, Login);
+				if (auto error = scope->check(Viewer, aStop)) {
+					return std::unexpected{ *error };
+				}
+				return std::shared_ptr<github_wire_transport_port>{ std::move(scope) };
+			}
+
 			/// [[BPR-1572]]. The pull request `aTarget` names, read through the
 			/// inner transport and held to the target: no refusal when its
 			/// head and recorded base are the target's, else the refusal the
@@ -2844,7 +2840,7 @@ namespace bpr::adapters::github::detail {
 									response_limit));
 							return;
 						}
-						auto operation = begin_github_pull_request_operation(*readTransport, aRequest, job->Stop.get_token());
+						auto operation = readTransport->begin_pull_request(aRequest, job->Stop.get_token());
 						if (!operation) {
 							failed(operation.error());
 							return;
@@ -4129,15 +4125,6 @@ namespace bpr::adapters::github::detail {
 	{
 		return make_github_provider_from_pointers(
 			aProfiles, aEffects, std::move(aTransportFactory), aReadAuthority, std::move(aLog));
-	}
-
-	auto begin_github_pull_request_operation(github_wire_transport_port& aTransport, const application::github_pull_request_provider_request& aRequest,
-											 std::stop_token aStop) -> github_wire_operation
-	{
-		if (auto* observed = dynamic_cast<cli_observed_account_transport*>(&aTransport)) {
-			return observed->begin_pull_request(aRequest, aStop);
-		}
-		return aTransport.begin_operation(aStop);
 	}
 
 	auto make_cli_observed_account_transport_for_testing(

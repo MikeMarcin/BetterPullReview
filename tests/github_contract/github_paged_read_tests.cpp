@@ -112,14 +112,14 @@ namespace {
 		};
 	}
 
-	[[nodiscard]] auto profile() -> validated_github_host_profile
+	[[nodiscard]] auto profile(const application::github_authentication_transport aAuthentication = application::github_authentication_transport::native_https) -> validated_github_host_profile
 	{
 		const auto result = validate_github_host_profile(github_host_profile_candidate{
 			.Profile        = core::host_profile_id{ 11U },
 			.Host           = core::git_host_id{ 22U },
 			.Revision       = application::github_profile_revision{ 3U },
 			.Server         = application::github_server_contract::github_com_2022_11_28,
-			.Authentication = application::github_authentication_transport::native_https,
+			.Authentication = aAuthentication,
 			.Proxy          = application::github_proxy_mode::system,
 			.Trust          = application::github_trust_mode::system,
 			.Provenance     = github_profile_provenance::explicit_user,
@@ -131,14 +131,14 @@ namespace {
 		return *result;
 	}
 
-	[[nodiscard]] auto enterprise_profile() -> validated_github_host_profile
+	[[nodiscard]] auto enterprise_profile(const application::github_authentication_transport aAuthentication = application::github_authentication_transport::native_https) -> validated_github_host_profile
 	{
 		const auto result = validate_github_host_profile(github_host_profile_candidate{
 			.Profile        = core::host_profile_id{ 11U },
 			.Host           = core::git_host_id{ 22U },
 			.Revision       = application::github_profile_revision{ 3U },
 			.Server         = application::github_server_contract::ghes_3_18_2022_11_28,
-			.Authentication = application::github_authentication_transport::native_https,
+			.Authentication = aAuthentication,
 			.Proxy          = application::github_proxy_mode::system,
 			.Trust          = application::github_trust_mode::system,
 			.Provenance     = github_profile_provenance::explicit_user,
@@ -3412,6 +3412,113 @@ namespace {
 		}
 	};
 
+	void test_cli_open_with_embedded_base_repository()
+	{
+		using auth = application::github_authentication_transport;
+		const fixture_object repository{
+			{ "id", 2001 },
+			{ "node_id", "R_repository" },
+			{ "full_name", "octo-org/review-repository" },
+			{ "name", "review-repository" },
+			{ "owner", rest_actor("O_organization", "octo-org") },
+			{ "private", true },
+			{ "default_branch", "main" },
+			{ "size", 1234 },
+		};
+		const auto serve = [&](paged_fixture_transport& aTransport, const fixture_object& aBase) {
+			aTransport.RewriteResponse = [&, aBase](const github_wire_request& aRequest, wire_response& aResponse) {
+				if (aRequest.Wire.Operation == read_operation::get_repository) {
+					aResponse.Body = fixture_json(repository);
+				} else if (aRequest.Wire.Operation == read_operation::get_pull_request) {
+					auto pr                               = parse_fixture_object(aResponse.Body);
+					pr.at("base").get_object().at("repo") = aBase;
+					pr.at("head").get_object().at("repo") = fixture_object{ { "id", 8765 }, { "full_name", "contributor/fork" } };
+					aResponse.Body                        = fixture_json(pr);
+				}
+			};
+		};
+		for (const auto server : { application::github_server_contract::github_com_2022_11_28, application::github_server_contract::ghes_3_18_2022_11_28 }) {
+			const bool        cloud     = server == application::github_server_contract::github_com_2022_11_28;
+			const std::string authority = cloud ? "api.github.com" : "ghe.example.invalid";
+			auto              request   = provider_request(server);
+			const auto        read      = [&](paged_fixture_transport& aTransport, recording_response_observer& aObserver, auth aAuthentication, std::stop_token aStop = { }) {
+				request.ProfileAuthority.Authentication = aAuthentication;
+				return perform_paged_github_read(aTransport, cloud ? profile(aAuthentication) : enterprise_profile(aAuthentication),
+												 request, core::provider_snapshot_id{ 55U }, aStop, { }, github_provider_read_authority::authenticated, &aObserver);
+			};
+
+			paged_fixture_transport     native{ fixture_scenario::success, authority }, cli{ fixture_scenario::success, authority };
+			recording_response_observer nativeObserver, cliObserver;
+			serve(native, repository);
+			serve(cli, repository);
+			const auto reference = read(native, nativeObserver, auth::native_https);
+			const auto opened    = read(cli, cliObserver, auth::github_cli);
+			expect(reference.has_value(), "native control accepts the fork PR");
+			expect(opened.has_value(), "CLI accepts the fork PR");
+			expect(*opened == *reference && opened->Repository.Private && opened->Repository.SizeKilobytes == 1234U
+					   && opened->PullRequest.HeadRepository == core::repository_locator{ "contributor", "fork" },
+				   "both profiles read the same complete paged snapshot of a fork PR");
+			expect(native.Requests.front().Wire.Operation == read_operation::get_repository && nativeObserver.OverviewPageCount == 2U
+					   && cli.Requests.front().Wire.Operation == read_operation::get_pull_request && cliObserver.OverviewPageCount == 1U
+					   && cliObserver.FileListPageCount + 1U == nativeObserver.FileListPageCount && cli.Requests.size() + 1U == native.Requests.size()
+					   && std::ranges::none_of(cli.Requests, [](const auto& aWire) { return aWire.Wire.Operation == read_operation::get_repository; }),
+				   "the CLI saves the repository call before the overview, the files and the accepted snapshot");
+
+			auto partial = repository;
+			partial.erase("size");
+			auto unknownBranch                 = repository;
+			unknownBranch.at("default_branch") = nullptr;
+			for (const auto& embedded : { partial, unknownBranch }) {
+				paged_fixture_transport     fallback{ fixture_scenario::success, authority };
+				recording_response_observer fallbackObserver;
+				serve(fallback, embedded);
+				const auto recovered = read(fallback, fallbackObserver, auth::github_cli);
+				expect(recovered && *recovered == *reference && fallbackObserver.OverviewPageCount == 2U && fallback.Requests.size() == native.Requests.size()
+						   && fallback.Requests[1].Wire.Operation == read_operation::get_repository,
+					   "an incomplete embedded record is filled by one repository read");
+			}
+
+			for (const bool complete : { true, false }) {
+				auto conflicting = complete ? repository : partial;
+				if (complete) {
+					conflicting.at("full_name") = "contributor/fork";
+				} else {
+					conflicting.at("id") = 8765;
+				}
+				paged_fixture_transport     wrong{ fixture_scenario::success, authority };
+				recording_response_observer observer;
+				serve(wrong, conflicting);
+				const auto refused = read(wrong, observer, auth::github_cli);
+				expect(!refused && std::get<application::github_provider_error>(refused.error()).Failure == application::github_provider_failure::malformed_response
+						   && !observer.Overview && wrong.Requests.size() == (complete ? 1U : 2U),
+					   "a wrong base name or conflicting fallback ID cannot become the requested repository");
+			}
+			paged_fixture_transport     interrupted{ fixture_scenario::success, authority };
+			recording_response_observer observer;
+			std::stop_source            stop;
+			interrupted.RewriteResponse = [&](const auto&, auto&) { stop.request_stop(); };
+			const auto cancelled        = read(interrupted, observer, auth::github_cli, stop.get_token());
+			expect(!cancelled && std::holds_alternative<github_paged_read_cancelled>(cancelled.error()) && !observer.Overview && interrupted.Requests.size() == 1U,
+				   "cancelling during the PR read never launches a repository fallback or publishes metadata");
+
+			paged_fixture_transport incomplete{ fixture_scenario::success, authority };
+			incomplete.RewriteResponse = [](const auto&, auto& aResponse) { aResponse.Completeness = page_completeness::has_next_page; };
+			const auto paginated       = read(incomplete, observer, auth::github_cli);
+			expect(!paginated && std::get<application::github_provider_error>(paginated.error()).Failure == application::github_provider_failure::malformed_response
+					   && !observer.Overview && incomplete.Requests.size() == 1U,
+				   "a non-singleton PR response cannot supply metadata or start a fallback");
+
+			request.Context.ExpectedRepository  = core::repository_id{ 9876U };
+			request.Context.ExpectedPullRequest = core::pull_request_id{ 3001U };
+			paged_fixture_transport stale{ fixture_scenario::success, authority };
+			serve(stale, repository);
+			const auto refreshed = read(stale, observer, auth::github_cli);
+			expect(!refreshed && std::get<application::github_provider_error>(refreshed.error()).Failure == application::github_provider_failure::malformed_response
+					   && !observer.Overview && stale.Requests.size() == 1U,
+				   "a refresh refuses an embedded repository whose numeric ID changed");
+		}
+	}
+
 	/// \brief [[BPR-1851]]. A refresh observes its reviews and review threads
 	/// right after the threads' last page, before the comments, checks and the
 	/// rest, exactly as the snapshot it completes holds them.
@@ -6068,6 +6175,7 @@ auto main(int aArgc, char* aArgv[]) -> int
 	test_optional_checks_cannot_spend_mandatory_read_budget();
 	test_raw_tour_import();
 	test_ghes_actor_conflict_recreated_read();
+	test_cli_open_with_embedded_base_repository();
 	test_refresh_observes_conversation_after_threads();
 	test_refresh_discussion_exhausts_its_own_pages();
 	test_refresh_conversation_precedes_commit_pages();

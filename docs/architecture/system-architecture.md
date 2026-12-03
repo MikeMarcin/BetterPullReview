@@ -2096,6 +2096,13 @@ and epochs cannot borrow an authenticated account's namespace.
 
 ## GitHub CLI read milestone
 
+On a foreground CLI read, the pager requests the exact pull request first.
+Its `base.repo` can supply the repository identity, visibility, default branch
+and size in the same response. The pager checks the requested locator and any
+expected repository and pull request IDs before publishing the overview. When
+the embedded metadata is incomplete, it fetches the repository once and checks
+the pull request's base against that record ([[BPR-2468]]).
+
 RFC-BPR-0015's amended first read milestone has a qualified macOS fixture
 path. Native HTTPS remains the default. The tests-disabled macOS composition
 has explicit

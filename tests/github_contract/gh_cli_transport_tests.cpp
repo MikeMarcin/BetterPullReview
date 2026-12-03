@@ -1757,7 +1757,7 @@ namespace {
 			};
 			auto inner = std::make_shared<gh_cli_transport>(*profile, *pin, process);
 			auto root  = std::dynamic_pointer_cast<github_wire_transport_port>(make_cli_observed_account_transport_for_testing(inner, context, candidate.CliAccountLogin));
-			auto op    = begin_github_pull_request_operation(*root, request, { });
+			auto op    = root->begin_pull_request(request, { });
 			expect(op && *op && process.Acquisitions == 1 && endpoints == std::vector<std::string>{ "user" }, "a fresh PR operation verifies its named credential once");
 			const auto wire = wire_request_for(*profile, read_operation::get_repository);
 			for (int i = 0; i < 2; ++i) {
@@ -1787,7 +1787,7 @@ namespace {
 				wrongId    = mismatch == 0;
 				wrongLogin = mismatch == 1;
 				endpoints.clear();
-				auto refused = begin_github_pull_request_operation(*root, request, { });
+				auto refused = root->begin_pull_request(request, { });
 				expect(!refused && refused.error().Failure == application::github_provider_failure::authentication && endpoints == std::vector<std::string>{ "user" }, "misbound fresh credential refuses before PR data");
 			}
 			// An already credentialed object returned no fresh scope. It still
@@ -1797,7 +1797,7 @@ namespace {
 			endpoints.clear();
 			auto preheld         = std::make_shared<gh_cli_transport>(*profile, *pin, process, synthetic_operation_credential());
 			auto legacy          = std::dynamic_pointer_cast<github_wire_transport_port>(make_cli_observed_account_transport_for_testing(preheld, context, candidate.CliAccountLogin));
-			auto noScope         = begin_github_pull_request_operation(*legacy, request, { });
+			auto noScope         = legacy->begin_pull_request(request, { });
 			process.Acquisitions = 0; // A separate test credential was supplied above.
 			expect(noScope && !*noScope && std::holds_alternative<github_wire_success>(legacy->perform(wire, { }))
 					   && endpoints == std::vector<std::string>{ "user", "repos/octo-org/review-repository", "user" },

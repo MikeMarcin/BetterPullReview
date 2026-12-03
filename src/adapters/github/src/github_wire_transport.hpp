@@ -170,6 +170,11 @@ namespace bpr::adapters::github::detail {
 	public:
 		/// \brief Fresh operation authority; a null owner means this transport has no scoped credential.
 		[[nodiscard]] virtual auto begin_operation(std::stop_token) -> github_wire_operation { return std::shared_ptr<github_wire_transport_port>{ }; }
+		/// \brief Opens a foreground PR snapshot read under its request's authority.
+		[[nodiscard]] virtual auto begin_pull_request(const application::github_pull_request_provider_request&, std::stop_token aStop) -> github_wire_operation
+		{
+			return begin_operation(aStop);
+		}
 		/// \brief [[BPR-1680]]. How many background lanes this transport has:
 		/// lanes whose requests run beside the ones it performs itself, each
 		/// its own serialized lane. Zero, the default, means every request of
