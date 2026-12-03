@@ -540,6 +540,7 @@ namespace bpr::adapters::github::detail {
 
 			void revoke() noexcept override { Revocation.request_stop(); }
 			auto revoked() const noexcept -> bool override { return Revocation.stop_requested(); }
+			auto supports_exact_blob_batches() const noexcept -> bool override { return true; }
 			auto uses_history_clone() const noexcept -> bool override { return LinkedClone.has_value(); }
 			// Haves exclude objects from the local pack after the host clone.
 			auto negotiates_history_haves() const noexcept -> bool override { return false; }
@@ -605,7 +606,7 @@ namespace bpr::adapters::github::detail {
 					gh_cli_transport identity{ Profile, Configuration, *process, *credential };
 					identity.set_insights_channel(Insights);
 					const git_smart_exact_blobs_request batch{ .Context = aRequest.Context, .ExpectedBlobs = { aRequest.ExpectedBlob }, .MaximumBytes = std::min(aRequest.MaximumBytes, maximum_git_exact_blob_batch_bytes) };
-					if (auto query = compile_gh_cli_exact_blobs_request(Configuration, Profile, batch)) {
+					if (auto query = aRequest.BatchAlreadyAttempted ? std::nullopt : compile_gh_cli_exact_blobs_request(Configuration, Profile, batch)) {
 						query->Insights         = Insights;
 						query->InsightsResource = core::insights_resource::graphql;
 						query->InsightsCategory = core::insights_category::opening;

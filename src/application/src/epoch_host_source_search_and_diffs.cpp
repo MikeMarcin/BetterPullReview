@@ -19,10 +19,11 @@ namespace bpr::application {
 	/// out of `materialize` for [[BPR-1327]], whose batched read for
 	/// prepared files requires exactly the same proof.
 	auto epoch_application_host::implementation::durably_sparse_anchor(
-		authority_effect_actor&        aActor,
-		authority_context&             aContext,
-		const core::comparison_anchor& aAnchorToProve,
-		const std::stop_token          aStop) -> bool
+		authority_effect_actor&               aActor,
+		authority_context&                    aContext,
+		const core::comparison_anchor&        aAnchorToProve,
+		const std::stop_token                 aStop,
+		std::optional<git_retained_ref_pair>* aInspectedPair) -> bool
 	{
 		const auto snapshot = aContext.Catalog->snapshot(aStop);
 		if (!snapshot || !snapshot->LatestLive
@@ -54,16 +55,19 @@ namespace bpr::application {
 			if (!recorded || *recorded != git_revision_residency::sparse_commit_trees) {
 				return false;
 			}
-			const auto retained = aActor.Cache->inspect_sparse_retained(
-				aAnchor.Identity.Epoch, aStop);
-			if (!retained || !application::valid(*retained)
-				|| retained->Residency != git_revision_residency::sparse_commit_trees
-				|| retained->Scope != aContext.Authority.Scope
-				|| retained->Ordinal != aAnchor.Identity.Epoch
-				|| (aAnchor.Identity.Kind == core::comparison_anchor_kind::epoch_base
-						? retained->Base
-						: retained->Head)
-					!= aAnchor.Commit) {
+			// Inspecting an epoch verifies both retained refs and both root
+			// trees. Reuse that observation only within this file's actor job.
+			std::optional<git_retained_ref_pair> localPair;
+			auto&                                retained = aInspectedPair ? *aInspectedPair : localPair;
+			if (!retained || retained->Ordinal != aAnchor.Identity.Epoch || retained->Scope != aContext.Authority.Scope) {
+				const auto observed = aActor.Cache->inspect_sparse_retained(aAnchor.Identity.Epoch, aStop);
+				if (!observed || !application::valid(*observed) || observed->Residency != git_revision_residency::sparse_commit_trees
+					|| observed->Scope != aContext.Authority.Scope || observed->Ordinal != aAnchor.Identity.Epoch) {
+					return false;
+				}
+				retained = *observed;
+			}
+			if ((aAnchor.Identity.Kind == core::comparison_anchor_kind::epoch_base ? retained->Base : retained->Head) != aAnchor.Commit) {
 				return false;
 			}
 			const auto inspected = aActor.Cache->inspect_sparse_commit_object(
@@ -1210,22 +1214,26 @@ namespace bpr::application {
 			}
 			actor->PreparedReadsSuspended = false;
 			for (std::size_t index = 0U; index < count; ++index) {
-				const auto& answer = (*read)[index];
-				if (!answer || answer->size() > maximum_git_exact_blob_batch_bytes) {
-					continue;
+				if (auto bytes = verified_batch_blob(request.ExpectedBlobs[index], (*read)[index], request.MaximumBytes)) {
+					retain_blob(*actor, request.ExpectedBlobs[index], *bytes);
+					++aResult.RemoteBlobs;
 				}
-				auto bytes = std::vector<std::uint8_t>{ };
-				bytes.reserve(answer->size());
-				for (const auto byte : *answer) {
-					bytes.push_back(std::to_integer<std::uint8_t>(byte));
-				}
-				if (blob_matches(request.ExpectedBlobs[index], bytes) != blob_check::matches) {
-					continue;
-				}
-				retain_blob(*actor, request.ExpectedBlobs[index], bytes);
-				++aResult.RemoteBlobs;
 			}
 		}
+	}
+
+	auto epoch_application_host::implementation::verified_batch_blob(const core::git_blob_oid& aBlob, const std::optional<std::vector<std::byte>>& aAnswer,
+																	 const std::size_t aMaximumBytes) -> std::optional<std::vector<std::uint8_t>>
+	{
+		if (!aAnswer || aAnswer->size() > aMaximumBytes) {
+			return std::nullopt;
+		}
+		auto bytes = std::vector<std::uint8_t>(aAnswer->size());
+		std::ranges::transform(*aAnswer, bytes.begin(), [](const std::byte aByte) { return std::to_integer<std::uint8_t>(aByte); });
+		if (blob_matches(aBlob, bytes) != blob_check::matches) {
+			return std::nullopt;
+		}
+		return bytes;
 	}
 
 	/// The host's own check that bytes are the blob they claim to be,
@@ -1258,7 +1266,8 @@ namespace bpr::application {
 																	   const blob_authority&                          aAuthorization,
 																	   const std::uint64_t                            aAdmittedGeneration,
 																	   const git_cache_open_request&                  aExpected,
-																	   const std::stop_source&                        aJobStop)
+																	   const std::stop_source&                        aJobStop,
+																	   std::optional<git_retained_ref_pair>*          aInspectedPair)
 	{
 		const auto& request  = aRead.Request;
 		const auto  workStop = aJobStop.get_token();
@@ -1335,7 +1344,7 @@ namespace bpr::application {
 				return;
 			}
 		} else if (!durably_sparse_anchor(*aActor, *aSelected,
-										  request.Side == core::diff_side::left ? selectedPair->Left : selectedPair->Right, workStop)) {
+										  request.Side == core::diff_side::left ? selectedPair->Left : selectedPair->Right, workStop, aInspectedPair)) {
 			return;
 		}
 		// [[BPR-1359]]. A prepared file's blob read for preparation alone:

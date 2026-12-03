@@ -1032,6 +1032,7 @@ namespace bpr::adapters::github::detail {
 				{ }
 				void revoke() noexcept override { Inner->revoke(); }
 				auto revoked() const noexcept -> bool override { return Inner->revoked() || Owner->Mismatch.load(); }
+				auto supports_exact_blob_batches() const noexcept -> bool override { return Inner->supports_exact_blob_batches(); }
 				auto uses_history_clone() const noexcept -> bool override { return Inner->uses_history_clone(); }
 				auto negotiates_history_haves() const noexcept -> bool override { return Inner->negotiates_history_haves(); }
 				auto last_fetch_source() const noexcept -> application::git_smart_fetch_source override { return Inner->last_fetch_source(); }
@@ -1054,7 +1055,7 @@ namespace bpr::adapters::github::detail {
 						}
 						return result;
 					}
-					if (auto* reader = dynamic_cast<viewer_named_blob_reader*>(Inner.get())) {
+					if (auto* reader = dynamic_cast<viewer_named_blob_reader*>(Inner.get()); reader && !aRequest.BatchAlreadyAttempted) {
 						const application::git_smart_exact_blobs_request text{
 							.Context       = aRequest.Context,
 							.ExpectedBlobs = { aRequest.ExpectedBlob },

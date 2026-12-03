@@ -183,6 +183,9 @@ namespace bpr::application {
 		git_smart_request_context Context;
 		core::git_blob_oid        ExpectedBlob;
 		std::size_t               MaximumBytes = 0U;
+		/// An earlier batch could not supply this blob. Skip a repeated text
+		/// lookup when taking the exact single-object fallback.
+		bool BatchAlreadyAttempted = false;
 	};
 
 	inline constexpr std::size_t maximum_git_exact_blob_bytes = 16U * 1024U * 1024U;
@@ -444,6 +447,9 @@ namespace bpr::application {
 
 		virtual auto               revoke() noexcept -> void        = 0;
 		[[nodiscard]] virtual auto revoked() const noexcept -> bool = 0;
+
+		/// \brief Whether a selected file's missing blobs can share a request.
+		[[nodiscard]] virtual auto supports_exact_blob_batches() const noexcept -> bool { return false; }
 
 		/// \brief Returns exact verified blob bytes; transports without this capability refuse.
 		/// \details The host supplies the OID resolved from its retained exact tree.

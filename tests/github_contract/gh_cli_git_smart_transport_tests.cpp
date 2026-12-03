@@ -960,13 +960,19 @@ namespace {
 			const auto        signIn    = launches.take();
 			auto              transport = lease.Git->acquire(aContext);
 			expect(transport.has_value(), "the lease acquires an exact Git transport");
+			expect((*transport)->supports_exact_blob_batches(), "the signed-in CLI transport offers exact blob batching to the file opener");
 			const auto leftBytes  = read(*transport, left);
 			const auto rightBytes = read(*transport, right);
 			const auto open       = launches.take();
-			std::cout << "cold open of a text file: sign-in " << signIn << " gh processes, both sides " << open << " gh processes\n";
 			expect(leftBytes && asText(*leftBytes) == leftText && rightBytes && asText(*rightBytes) == rightText,
 				   "both sides of a cold open read their verified text through the account lease");
 			expect(open == 14U, "each side acquires its exact credential after five local probes, then makes one self-identifying GraphQL read");
+			const application::git_smart_exact_blobs_request pair{ aContext, { left, right }, application::maximum_git_exact_blob_batch_bytes };
+			const auto                                       both         = (*transport)->read_exact_blobs(pair, { });
+			const auto                                       pairLaunches = launches.take();
+			std::cout << "cold open of a text file: sign-in " << signIn << " gh processes, separate reads " << open << ", paired read " << pairLaunches << '\n';
+			expect(both && both->size() == 2U && both->front() == *leftBytes && both->back() == *rightBytes && pairLaunches == 7U,
+				   "the same two verified texts take one credential acquisition and one API process together");
 			write(aRoot / "fail-viewer", "1");
 			const auto unobserved = read(*transport, left);
 			std::filesystem::remove(aRoot / "fail-viewer");
@@ -982,10 +988,16 @@ namespace {
 			expect(binary && asText(*binary) == rightText && binaryLaunches == 10U,
 				   "a binary blob falls back to the REST read: one GraphQL attempt, then the read between its "
 				   "account observations, sharing the one acquisition across GraphQL and REST");
+			const auto mixed = (*transport)->read_exact_blobs(pair, { });
+			expect(mixed && mixed->size() == 2U && mixed->front() == *leftBytes && !mixed->back() && launches.take() == 7U,
+				   "a mixed batch returns the complete text side");
+			const application::git_smart_exact_blob_request fallback{ aContext, right, application::maximum_git_exact_blob_bytes, true };
+			const auto                                      exact = (*transport)->read_exact_blob(fallback, { });
+			expect(exact == binary && launches.take() == 9U, "the omitted side takes checked REST without repeating its text query");
 			write(aRoot / "fail-viewer", "1");
-			const auto binaryUnobserved = read(*transport, right);
+			const auto binaryUnobserved = (*transport)->read_exact_blob(fallback, { });
 			std::filesystem::remove(aRoot / "fail-viewer");
-			expect(!binaryUnobserved && launches.take() == 8U, "the REST fallback is still refused when its account cannot be observed");
+			expect(!binaryUnobserved && launches.take() == 7U, "the post-batch REST fallback still refuses an unobserved account");
 			std::filesystem::remove(aRoot / ("binary-" + aRight.toStdString()));
 			write(aRoot / ("text-" + aRight.toStdString()), rightText);
 		}

@@ -1229,23 +1229,26 @@ close stops it, and shutdown waits for it.
 [[BPR-1360]] A cold open reads its two sides at once. When both blobs of the
 opened comparison belong to the reviewer's selected grant, the diff worker asks
 for them together (`diff_blob_port::materialize_both`), and the epoch host does
-both sides' cache and grant work in one job on the repository actor. When both
-must be read exactly from the network, the actor lends the left side's read to
-the diff worker, which is only waiting for the result, and makes the right
-side's read itself. The open then waits for the longer round trip rather than
-both, without another thread. The lent read touches no cache session. Both
-answers are rechecked and published under the actor's authority lock, and the
-diff worker checks them left first, as before. Both reads are the reviewer's
+both sides' cache and grant work in one job on the repository actor. For two
+sparse endpoints in the same epoch, one retained-ref inspection verifies
+both refs and root trees. Each side still checks its own catalog anchor,
+residency and commit. Through the GitHub CLI, two cold blobs share one
+viewer-checked GraphQL request, bounded to 512 KiB per blob and by both
+callers' byte limits ([[BPR-2470]]). The host verifies each returned blob's
+object ID. A side absent from the batch takes its exact REST fallback.
+When two individual reads are due, the actor lends the left read to the
+waiting diff worker and makes the right read itself. The lent read touches
+no cache session. The actor rechecks and publishes both answers under its
+authority lock. The diff worker checks the left side first. Both reads are the reviewer's
 ([[BPR-1359]]): the job stops a prepared exact read in flight, and none is
 admitted while the job is queued or running. Only the reviewer's own stop (a
 superseded selection) or shutdown stops either read. Any other pair, including
 preparation's, is read one side at a time.
 
-[[BPR-1370]] Through the connected GitHub CLI, an exact read of a text blob is
-one `gh` process: a GraphQL read whose answer also names the account that made
-it, held to the lease's bound account as an account observation is. A blob
-that GraphQL cannot carry as text keeps the REST read between its account
-observations ([GitHub host implementation](github-host-implementation.md#connected-cli-destination-routing)).
+[[BPR-1370]] Through the connected GitHub CLI, the GraphQL response for an
+exact text read names the account that made it. The transport checks the
+account against the lease. A blob that GraphQL cannot carry as text takes
+the REST read between its account observations ([GitHub host implementation](github-host-implementation.md#connected-cli-destination-routing)).
 
 Composition forwards every accepted epoch projection unchanged to Qt, then
 replays the retained workbench selection only after an available comparison is

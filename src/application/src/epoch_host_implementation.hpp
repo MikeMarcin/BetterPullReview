@@ -1164,10 +1164,11 @@ namespace bpr::application {
 			github_base_numbering_completion aCompletion) -> bool;
 
 		[[nodiscard]] static auto durably_sparse_anchor(
-			authority_effect_actor&        aActor,
-			authority_context&             aContext,
-			const core::comparison_anchor& aAnchorToProve,
-			const std::stop_token          aStop) -> bool;
+			authority_effect_actor&               aActor,
+			authority_context&                    aContext,
+			const core::comparison_anchor&        aAnchorToProve,
+			const std::stop_token                 aStop,
+			std::optional<git_retained_ref_pair>* aInspectedPair = nullptr) -> bool;
 
 		[[nodiscard]] auto resolve_selected_diff(
 			const workbench_selected_diff_request& aRequest,
@@ -1301,15 +1302,21 @@ namespace bpr::application {
 		[[nodiscard]] static auto blob_matches(const core::git_blob_oid&        aBlob,
 											   const std::vector<std::uint8_t>& aBytes) noexcept -> blob_check;
 
+		[[nodiscard]] static auto verified_batch_blob(const core::git_blob_oid& aBlob, const std::optional<std::vector<std::byte>>& aAnswer,
+													  std::size_t aMaximumBytes) -> std::optional<std::vector<std::uint8_t>>;
+
 		void begin_actor_blob_read(actor_blob_read&                               aRead,
 								   const std::shared_ptr<authority_effect_actor>& aActor,
 								   const std::shared_ptr<authority_context>&      aSelected,
 								   const blob_authority&                          aAuthorization,
 								   const std::uint64_t                            aAdmittedGeneration,
 								   const git_cache_open_request&                  aExpected,
-								   const std::stop_source&                        aJobStop);
+								   const std::stop_source&                        aJobStop,
+								   std::optional<git_retained_ref_pair>*          aInspectedPair = nullptr);
 
 		static void read_remote_blob(actor_blob_read& aRead, const std::stop_token aStop) noexcept;
+
+		static void read_selected_blob_batch(actor_blob_read& aLeft, actor_blob_read& aRight, std::stop_token aStop);
 
 		void finish_actor_blob_read(actor_blob_read&                               aRead,
 									const std::shared_ptr<authority_effect_actor>& aActor,
@@ -1332,7 +1339,7 @@ namespace bpr::application {
 		static void read_both_remote_blobs(blob_pair_waiter&     aWaiter,
 										   actor_blob_read&      aLeft,
 										   actor_blob_read&      aRight,
-										   const std::stop_token aStop) noexcept;
+										   const std::stop_token aStop);
 
 		/// \details [[BPR-2295]]. \p aTrace, when given, receives how the
 		/// workspace was made or why not, for the log.
