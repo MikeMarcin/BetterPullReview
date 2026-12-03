@@ -344,9 +344,10 @@ presentation: Qt reads the body through the open card's GitHub-dialect import
 and keeps the first paragraph's words and one word per kind of block.
 
 BPR-1844 remembers the Only new and Hide resolved filters of Discuss, Threads
-and Review's Comments, and BPR-2492 Discuss's Fold bots (bit 2 of Discuss's
-stored value within version 1, so an older build reads that view as unknown
-and repairs it), for the profile, in its own
+and Review's Comments, BPR-2492 Discuss's Fold bots and BPR-2494 its Replies
+to you and Threads you're in (bits 2, 3 and 4 of Discuss's stored value
+within version 1, so an older build reads that view as unknown and repairs
+it), for the profile, in its own
 `state/v1/view-filters.sqlite3` (one versioned row, a nullable value per view;
 Reset settings removes it). `core/view_filter_memory.hpp` owns the window's
 filter state, the open and choice transitions, the per-view last-writer-wins

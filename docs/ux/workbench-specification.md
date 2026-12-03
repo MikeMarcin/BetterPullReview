@@ -244,8 +244,9 @@ the Status drawer and Discuss both show that one decision:
   count in blue. On, Discuss lists only the conversations holding such a reply;
   the open thread is kept while it is read, as with Only new. Up, Down and next
   new comment move among what is listed, and next new comment leaves the chip
-  on. It is off when a pull request opens and is not remembered for the next
-  one. Clear filters and an Overview count's drill-down turn it off.
+  on. A press of it is remembered for the next pull request, as Only new and
+  Hide resolved are ([[BPR-2494]]); the Overview's replies row turning it on
+  is not. Clear filters and an Overview count's drill-down turn it off.
 - Reading a reply, answering it or resolving its thread takes it out of the
   count and, once the thread is closed, out of the list, without a refresh.
   With the chip on and nothing left the list says "No new replies to you.
@@ -275,8 +276,8 @@ decides (`decide_posted_in`).
   must hold. Next new comment walks the new threads among mine and leaves it
   on. The Overview's replies-to-you row turns it off, since a reply that
   mentions me may wait where I never posted.
-- It is off when a pull request opens and is not remembered for the next one,
-  as Replies to you is not. Clear filters, an Overview count's
+- A press of it is remembered for the next pull request, as Only new and Hide
+  resolved are ([[BPR-2494]]). Clear filters, an Overview count's
   drill-down and a thread asked for that it would hide turn it off; the last
   says so ("To show this thread, Discuss turned off Threads you're in.").
 - Emptied, the list says why: "You have not commented in any thread here.",
@@ -3519,9 +3520,7 @@ hairline under the band. From the left: the scope as two segments, **Pull
 request** and **File**, with the file chosen in a menu right after File while
 File is on (hidden otherwise); Only new as a chip with the ring-and-dot glyph
 and the count of threads with new posts in blue; Hide resolved as a chip with
-the struck ring; Fold bots (remembered for the next pull request with Only
-new and Hide resolved, [[BPR-1844]] and [[BPR-2492]]; owner, 2026-12-03:
-"same as all other filter options"); Threads you're in, with a person's head and
+the struck ring; Fold bots; Threads you're in, with a person's head and
 shoulders and its words ([[BPR-2471]], the band's own item like Replies to
 you); Replies to you, with the reply arrow, its words and
 the count of replies to me that still wait in blue (the band's own item, so a
@@ -3530,7 +3529,11 @@ narrow band wraps it onto a row of its own); an Overview count's drill-down
 the count's mark, its caption and a ×. At the right end are the counts, in
 semibold numbers with quieter words ("39 threads  27 unresolved"), and
 Clear filters as a funnel icon. The band wraps onto more rows when the list is
-narrow, as it is beside the composer ([[BPR-1212]]). Every control keeps its
+narrow, as it is beside the composer ([[BPR-1212]]). Every filter chip in the band (Only new, Hide resolved, Fold bots,
+Threads you're in and Replies to you) opens the next pull request as the
+reviewer last pressed it ([[BPR-1844]], [[BPR-2492]], [[BPR-2494]]; owner,
+2026-12-03: "same as all other filter options"); the scope, the file and a
+drill-down are not remembered. Every control keeps its
 accessible name ("Whole pull request", "File scope", "Thread file
 scope", "Unread only", "Unresolved only", "Threads you're in", "Replies to you", "Clear filters",
 "Show every thread", "Threads summary") and has a tooltip. The counts' accessible

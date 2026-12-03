@@ -1,6 +1,7 @@
 // [[BPR-1844]]. Two windows over one profile memory: each pull request opens
 // with the last filters chosen in any window, and a choice never reaches a
-// window that is already open. [[BPR-2492]]: Discuss's Fold bots too.
+// window that is already open. [[BPR-2492]], [[BPR-2494]]: Discuss's Fold
+// bots, Replies to you and Threads you're in too.
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/conversation_finder.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
@@ -214,6 +215,38 @@ namespace {
 		process_events();
 		expect(!bots->isChecked() && !panel->cards()->filters().FoldBots, "and the first window's next pull request opens with it off");
 	}
+
+	/// \brief [[BPR-2494]]. Replies to you and Threads you're in are
+	/// remembered as the other filters are (owner, 2026-12-03: "same as all
+	/// other filter options").
+	void test_replies_and_threads_youre_in_are_remembered_for_the_next_pull_request()
+	{
+		auto                 memory = profile_memory{ };
+		qt::workbench_window window;
+		memory.attach(window);
+		open_pull_request(window);
+		window.choose_modality(qt::review_modality::discuss);
+		process_events();
+		auto* const panel   = window.conversation_panel();
+		auto* const mine    = panel->filter_mine_button();
+		auto* const replies = panel->filter_replies_button();
+		expect(!mine->isChecked() && !replies->isChecked(), "a fresh profile opens with both off");
+		mine->click();
+		replies->click();
+		process_events();
+		expect(memory.Defaults.Discuss == core::view_filter_choice{ .RepliesToMe = true, .Mine = true }, "pressing them is remembered as Discuss's choice");
+
+		open_pull_request(window);
+		process_events();
+		expect(mine->isChecked() && replies->isChecked() && panel->cards()->filters().Mine && panel->cards()->filters().RepliesToMe,
+			   "the next pull request opens with both on, the list filtered by them");
+		replies->click();
+		process_events();
+		expect(memory.Defaults.Discuss == core::view_filter_choice{ .Mine = true }, "Replies to you turned off is remembered off");
+		open_pull_request(window);
+		process_events();
+		expect(mine->isChecked() && !replies->isChecked() && !panel->cards()->filters().RepliesToMe, "and the next pull request opens so");
+	}
 }
 
 auto main(int argc, char** argv) -> int
@@ -222,6 +255,7 @@ auto main(int argc, char** argv) -> int
 	test_two_windows_diverge_and_the_next_pull_request_opens_with_the_memory();
 	test_the_first_filter_preference_seeds_review_comments_and_a_settings_choice_is_remembered();
 	test_fold_bots_is_remembered_for_the_next_pull_request();
+	test_replies_and_threads_youre_in_are_remembered_for_the_next_pull_request();
 	std::cout << "view-filter-memory-window:pass\n";
 	return EXIT_SUCCESS;
 }

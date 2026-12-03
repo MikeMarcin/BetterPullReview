@@ -1038,7 +1038,11 @@ namespace {
 		});
 		auto remembered = 0;
 		auto changed    = 0;
-		panel.set_filter_choice_dispatch([&](core::filter_view, core::view_filter_choice) { ++remembered; });
+		auto last       = core::view_filter_choice{ };
+		panel.set_filter_choice_dispatch([&](core::filter_view, const core::view_filter_choice aChoice) {
+			++remembered;
+			last = aChoice;
+		});
 		panel.set_discuss_filters_changed([&] { ++changed; });
 		auto* const chip = panel.filter_replies_button();
 		const auto  ids  = [cards] {
@@ -1083,8 +1087,8 @@ namespace {
 		chip->click();
 		process_events();
 		expect(chip->isChecked() && cards->filters().RepliesToMe && ids() == std::set<std::string>{ "waiting", "outdated", "mentioned", "asked" }
-				   && chip->toolTip().endsWith(QStringLiteral(": on")) && panel.discuss_view().RepliesToMe && changed == 1 && remembered == 0,
-			   "on, Discuss lists exactly the conversations holding a reply that waits; the choice is this pull request's and is not remembered");
+				   && chip->toolTip().endsWith(QStringLiteral(": on")) && panel.discuss_view().RepliesToMe && changed == 1 && remembered == 1 && last.RepliesToMe,
+			   "on, Discuss lists exactly the conversations holding a reply that waits; [[BPR-2494]] the press is told, to be remembered");
 		expect(panel.discuss_summary()->text() == QStringLiteral("4 threads, 3 unresolved, 4 new"), "the band counts what is listed");
 		{
 			// Only new and Hide resolved cannot hide one of them.
@@ -1139,7 +1143,7 @@ namespace {
 		// Off again by hand; Clear filters and a drill-down turn it off too.
 		chip->click();
 		process_events();
-		expect(!chip->isChecked() && !cards->filters().RepliesToMe && ids().contains("chatter") && remembered == 0, "off, every conversation is listed again, and still nothing was remembered");
+		expect(!chip->isChecked() && !cards->filters().RepliesToMe && ids().contains("chatter") && remembered == 2 && !last.RepliesToMe, "off, every conversation is listed again, and off is told");
 		chip->setChecked(true);
 		panel.findChild<QToolButton*>(QStringLiteral("conversationClearFilters"))->click();
 		process_events();
@@ -1182,6 +1186,13 @@ namespace {
 		panel.set_discuss(true);
 		process_events();
 		expect(!chip->isChecked() && cards->replies_to_me() == waiting{ }, "another pull request starts with it off and nothing waiting");
+		// [[BPR-2494]]. Remembered on, the next pull request opens with it on.
+		const auto toldBefore = remembered;
+		panel.clear(QStringLiteral("No pull request."));
+		panel.adopt(data, QStringLiteral("7 review threads available."));
+		panel.open_with_filters({ .RepliesToMe = true }, { });
+		process_events();
+		expect(chip->isChecked() && cards->filters().RepliesToMe && remembered == toldBefore, "remembered on, the next pull request opens with it on, and opening it is not told");
 		panel.close();
 	}
 
@@ -1189,7 +1200,7 @@ namespace {
 	/// posted in, with or without a reply, outdated, read and resolved ones
 	/// included; never a thread I am only mentioned in, nor one where only my
 	/// pending review speaks. It combines with Hide resolved and Only new,
-	/// and is this pull request's, not remembered.
+	/// and is remembered for the next pull request ([[BPR-2494]]).
 	void test_threads_youre_in_lists_mine()
 	{
 		auto panel = qt::github_conversation_panel{ };
@@ -1250,7 +1261,11 @@ namespace {
 		process_events();
 		auto remembered = 0;
 		auto changed    = 0;
-		panel.set_filter_choice_dispatch([&](core::filter_view, core::view_filter_choice) { ++remembered; });
+		auto last       = core::view_filter_choice{ };
+		panel.set_filter_choice_dispatch([&](core::filter_view, const core::view_filter_choice aChoice) {
+			++remembered;
+			last = aChoice;
+		});
 		panel.set_discuss_filters_changed([&] { ++changed; });
 		auto* const chip       = panel.filter_mine_button();
 		auto* const unread     = panel.filter_unread_button();
@@ -1278,8 +1293,8 @@ namespace {
 		chip->click();
 		process_events();
 		expect(chip->isChecked() && cards->filters().Mine && panel.discuss_view().Mine && ids() == std::set<std::string>{ "asked", "outdated", "settled", "joined", "said" }
-				   && chip->toolTip().endsWith(QStringLiteral(": on")) && changed == 1 && remembered == 0,
-			   "on, Discuss lists exactly my threads, resolved and outdated ones included; the choice is not remembered");
+				   && chip->toolTip().endsWith(QStringLiteral(": on")) && changed == 1 && remembered == 1 && last.Mine,
+			   "on, Discuss lists exactly my threads, resolved and outdated ones included; [[BPR-2494]] the press is told, to be remembered");
 		// With Hide resolved, the owner's pair: what I asked that is still open.
 		unresolved->click();
 		process_events();
@@ -1359,7 +1374,13 @@ namespace {
 		panel.clear(QStringLiteral("No pull request."));
 		panel.set_discuss(true);
 		process_events();
-		expect(!chip->isChecked(), "another pull request starts with it off");
+		expect(!chip->isChecked() && !last.Mine, "Clear filters was the last choice told: another pull request starts with it off");
+		// [[BPR-2494]]. Remembered on, the next pull request opens with it on.
+		panel.clear(QStringLiteral("No pull request."));
+		panel.adopt(data, QStringLiteral("7 review threads available."));
+		panel.open_with_filters({ .Mine = true }, { });
+		process_events();
+		expect(chip->isChecked() && cards->filters().Mine, "remembered on, the next pull request opens with it on");
 		panel.close();
 	}
 

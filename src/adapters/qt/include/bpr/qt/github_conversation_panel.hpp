@@ -194,14 +194,15 @@ namespace bpr::qt {
 		/// \brief [[BPR-0661]]. Sets the drawer's first filter as the preference names it.
 		void apply_first_filter(application::review_comments_filter aFilter);
 		/// \brief [[BPR-1844]]. The filters a pull request opens with: Discuss's
-		/// Only new, Hide resolved and Fold bots ([[BPR-2492]]), shown when
+		/// Only new, Hide resolved, Fold bots ([[BPR-2492]]), Replies to you and
+		/// Threads you're in ([[BPR-2494]]), shown when
 		/// Discuss is next entered (or now, while it shows), and Review's
 		/// Comments' Only new and Hide resolved. Each place keeps its own, as
 		/// it does for a reviewer's change; Overview's Comments is untouched.
 		void open_with_filters(core::view_filter_choice aDiscuss, core::view_filter_choice aReviewComments);
 		/// \brief [[BPR-1844]]. Told when the reviewer, by hand, changes Only
-		/// new or Hide resolved in Discuss or Review's Comments, or clears
-		/// them: the view and what it shows now. A change the window makes is
+		/// new or Hide resolved in Discuss or Review's Comments, or Discuss's
+		/// Fold bots, Replies to you or Threads you're in, or clears them: the view and what it shows now. A change the window makes is
 		/// not told.
 		void set_filter_choice_dispatch(std::function<void(core::filter_view, core::view_filter_choice)> aDispatch);
 		/// \brief Only new.
@@ -272,12 +273,12 @@ namespace bpr::qt {
 		/// \brief [[BPR-2471]]. Threads you're in, Discuss's chip before
 		/// Replies to you: only the threads I posted in, resolved, outdated
 		/// and answered ones included, so it combines with Hide resolved.
-		/// Off until chosen; not remembered for the next pull request.
+		/// Remembered for the next pull request ([[BPR-2494]]).
 		[[nodiscard]] auto filter_mine_button() const noexcept -> QToolButton*;
 		/// \brief Replies to you, Discuss's chip beside Hide resolved: only
 		/// the threads holding a reply to me that still waits (unread, not
 		/// answered by me, not resolved), with their count for the whole pull
-		/// request. Off until chosen; not remembered for the next pull request.
+		/// request. Remembered for the next pull request ([[BPR-2494]]).
 		[[nodiscard]] auto filter_replies_button() const noexcept -> QToolButton*;
 		/// \brief The Overview's count pressed, while Discuss shows: the
 		/// whole pull request, no listing, Replies to you on. The window's

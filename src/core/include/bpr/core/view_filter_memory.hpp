@@ -20,11 +20,10 @@
 /// A choice is never pushed into another window that is already open.
 ///
 /// What is remembered is Only new and Hide resolved, and Discuss's Fold bots
-/// ([[BPR-2492]]; owner, 2026-12-03: "same as all other filter options").
-/// A view's search, the Threads label filter, Discuss's scope and file, its
-/// Replies to you and an Overview count's listing name things in one pull
-/// request and are not carried to the next. Nor is [[BPR-2471]] Threads
-/// you're in, which the stored choice does not hold.
+/// ([[BPR-2492]]), Replies to you and Threads you're in ([[BPR-2494]]; owner,
+/// 2026-12-03: "same as all other filter options"). A view's search, the
+/// Threads label filter, Discuss's scope and file and an Overview count's
+/// listing name things in one pull request and are not carried to the next.
 namespace bpr::core {
 	/// \brief The views whose filters are remembered.
 	enum class filter_view : std::uint8_t {
@@ -47,6 +46,12 @@ namespace bpr::core {
 		/// alone: Threads and Review's Comments have no such filter and never
 		/// choose it.
 		bool FoldBots = false;
+		/// [[BPR-2494]]. Only conversations holding a reply to me that still
+		/// waits. Discuss's alone.
+		bool RepliesToMe = false;
+		/// [[BPR-2494]]. Only conversations I posted in (Threads you're in).
+		/// Discuss's alone.
+		bool Mine = false;
 
 		auto operator<=>(const view_filter_choice&) const = default;
 	};
@@ -117,10 +122,10 @@ namespace bpr::core {
 	inline constexpr std::int64_t view_filter_memory_version = 1;
 
 	/// \brief One view's choice as stored: bit 0 Only new, bit 1 Hide resolved,
-	/// bit 2 Fold bots.
-	/// \details [[BPR-2492]] added bit 2 within version 1: a build before it
-	/// reads a value with it as unknown, leaves only that view unremembered and
-	/// repairs it on its next write.
+	/// bit 2 Fold bots, bit 3 Replies to you, bit 4 Threads you're in.
+	/// \details [[BPR-2492]] added bit 2 and [[BPR-2494]] bits 3 and 4 within
+	/// version 1: a build before them reads a value with them as unknown,
+	/// leaves only that view unremembered and repairs it on its next write.
 	[[nodiscard]] auto stored_view_filter(view_filter_choice aChoice) noexcept -> std::int64_t;
 
 	/// \brief A stored choice, or none for a value no version wrote.

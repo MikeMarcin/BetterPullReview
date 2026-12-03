@@ -34,9 +34,10 @@ chip in Discuss's band opens the next pull request as last pressed.
   Discuss entered then shows the window's opening choice (the reviewer's last
   Discuss press in this window); the window applies the profile's memory when
   the pull request is adopted (`open_with_filters`).
-- Consequence the owner accepted by asking for it: with Replies to you
-  remembered on, a pull request with no reply waiting opens Discuss on
-  "No new replies to you. Clear filters to show every thread."
+- A consequence for the owner to know: with Replies to you remembered on, a
+  pull request with no reply waiting opens Discuss on "No new replies to you.
+  Clear filters to show every thread." (and Threads you're in on, a pull
+  request I never posted in, on "You have not commented in any thread here.").
 
 ## Acceptance
 
