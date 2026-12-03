@@ -91,6 +91,10 @@ namespace bpr::app::detail {
 		/// in ten files, one of them branching, for judging Threads
 		/// against its prototype.
 		conversations_v1,
+		/// [[BPR-2471]]. conversations-v1 with two of its viewer's threads
+		/// outdated and two questions of the viewer's nobody answered, for
+		/// judging Discuss's Threads you're in.
+		threads_im_in_v1,
 		/// [[BPR-1676]]. A made-up game engine pull request whose code changes
 		/// in place, with eight labelled threads on the changed lines, for the
 		/// promotional captures.

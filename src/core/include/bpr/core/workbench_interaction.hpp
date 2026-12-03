@@ -633,7 +633,9 @@ namespace bpr::core {
 	/// `HideResolved` is Hide resolved on a resolved thread; `Listing` is an
 	/// Overview count's list ([[BPR-1089]]) that leaves the thread out;
 	/// `RepliesToMe` is Replies to you on a thread with no reply to me that
-	/// waits. As a decision the same record names the filters to clear.
+	/// waits; `Mine` ([[BPR-2471]]) is Threads you're in on a thread I have
+	/// not posted in. As a decision the same record names the filters to
+	/// clear.
 	struct workbench_discuss_filters
 	{
 		bool OtherFile    = false;
@@ -641,10 +643,11 @@ namespace bpr::core {
 		bool HideResolved = false;
 		bool Listing      = false;
 		bool RepliesToMe  = false;
+		bool Mine         = false;
 
 		[[nodiscard]] constexpr auto any() const noexcept -> bool
 		{
-			return OtherFile || OnlyNew || HideResolved || Listing || RepliesToMe;
+			return OtherFile || OnlyNew || HideResolved || Listing || RepliesToMe || Mine;
 		}
 
 		auto operator<=>(const workbench_discuss_filters&) const = default;

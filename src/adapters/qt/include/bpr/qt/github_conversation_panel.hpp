@@ -254,18 +254,26 @@ namespace bpr::qt {
 		/// while Discuss shows and as it will restore them while it does not.
 		struct discuss_view_state
 		{
-			cards_scope                          Scope = cards_scope::whole_pull_request;
-			std::optional<core::file_identity>   File;
-			bool                                 OnlyNew      = false;
-			bool                                 HideResolved = false;
-			bool                                 RepliesToMe  = false;
+			cards_scope                        Scope = cards_scope::whole_pull_request;
+			std::optional<core::file_identity> File;
+			bool                               OnlyNew      = false;
+			bool                               HideResolved = false;
+			bool                               RepliesToMe  = false;
+			/// [[BPR-2471]]. Threads you're in.
+			bool                                 Mine = false;
 			std::optional<std::set<std::string>> Listing;
 		};
 		[[nodiscard]] auto discuss_view() const -> discuss_view_state;
 		/// \brief [[BPR-1356]]. While Discuss shows: the whole pull request
 		/// for `aScope`, Only new and Hide resolved off, the listing cleared,
-		/// Replies to you off; each only when asked.
-		void clear_discuss_filters(bool aScope, bool aOnlyNew, bool aHideResolved, bool aListing, bool aRepliesToMe = false);
+		/// Replies to you and [[BPR-2471]] Threads you're in off; each only
+		/// when asked.
+		void clear_discuss_filters(bool aScope, bool aOnlyNew, bool aHideResolved, bool aListing, bool aRepliesToMe = false, bool aMine = false);
+		/// \brief [[BPR-2471]]. Threads you're in, Discuss's chip before
+		/// Replies to you: only the threads I posted in, resolved, outdated
+		/// and answered ones included, so it combines with Hide resolved.
+		/// Off until chosen; not remembered for the next pull request.
+		[[nodiscard]] auto filter_mine_button() const noexcept -> QToolButton*;
 		/// \brief Replies to you, Discuss's chip beside Hide resolved: only
 		/// the threads holding a reply to me that still waits (unread, not
 		/// answered by me, not resolved), with their count for the whole pull
@@ -346,7 +354,9 @@ namespace bpr::qt {
 		/// [[BPR-2171]]. Fold bots, Discuss's quick filter, off until chosen.
 		QToolButton* FilterBots = nullptr;
 		/// Replies to you, Discuss's, and who is told what waits.
-		QToolButton*          FilterReplies = nullptr;
+		QToolButton* FilterReplies = nullptr;
+		/// [[BPR-2471]]. Threads you're in, Discuss's.
+		QToolButton*          FilterMine = nullptr;
 		std::function<void()> RepliesObserver;
 		/// [[BPR-2171]]. Lines the band's chips up with the list's column.
 		void    align_band();

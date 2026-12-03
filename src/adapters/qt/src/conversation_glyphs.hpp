@@ -79,6 +79,8 @@ namespace bpr::qt {
 		/// [[BPR-2172]]. A caution about the comment: a triangle with an
 		/// exclamation mark, as the platforms draw a warning.
 		warning,
+		/// [[BPR-2471]]. Threads you're in: a person, head and shoulders.
+		you,
 	};
 
 	/// \brief Strokes one glyph into \p aBox in \p aInk.

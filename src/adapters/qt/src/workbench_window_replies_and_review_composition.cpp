@@ -189,7 +189,15 @@ namespace bpr::qt {
 		// While Discuss lists only the replies to me, next new walks those and
 		// leaves the filter on.
 		const auto  replies = ConversationPanel->discuss() && ConversationPanel->discuss_view().RepliesToMe;
-		const auto& unread  = replies ? ConversationPanel->cards()->replies_to_me_in_navigation_order() : ConversationPanel->cards()->unread_conversations_in_navigation_order();
+		const auto& walked  = replies ? ConversationPanel->cards()->replies_to_me_in_navigation_order() : ConversationPanel->cards()->unread_conversations_in_navigation_order();
+		// [[BPR-2471]]. And while it lists only the threads I am in, next new
+		// walks the new ones among them and leaves that filter on too.
+		auto unread = std::vector<std::string>{ };
+		if (ConversationPanel->discuss() && ConversationPanel->discuss_view().Mine) {
+			std::ranges::copy_if(walked, std::back_inserter(unread), [this](const std::string& aConversation) { return ConversationPanel->cards()->posted_in(aConversation); });
+		} else {
+			unread = walked;
+		}
 		if (unread.empty()) {
 			return;
 		}

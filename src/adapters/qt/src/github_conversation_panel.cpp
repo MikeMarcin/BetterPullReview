@@ -353,6 +353,28 @@ namespace bpr::qt {
 		// also stands: off until chosen, or until the Overview's count is
 		// pressed. It carries the count the Overview shows. It is the band's
 		// own item, so a narrow band wraps it onto a row of its own.
+		// [[BPR-2471]]. The owner, 2026-12-02: "more commonly what I want to
+		// see is all threads i commented on, even if there are no new replies
+		// sometimes my comments get outdated because people make changes
+		// without posting replies and those are hard to find. Or sometimes I
+		// can't recall if I have open questions that havent been addressed."
+		// Threads you're in: every thread I posted in, read or not, answered
+		// or not, outdated or not. Whether it is resolved is Hide resolved's
+		// to say, so the two combine. Before Replies to you, the narrower
+		// question of the same person; the band's own item, so it wraps.
+		auto* const mine = new discuss_tool{ DiscussControls };
+		mine->set_shape(discuss_tool_shape::chip);
+		mine->set_glyph(conversation_glyph::you);
+		mine->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+		FilterMine = mine;
+		FilterMine->setObjectName(QStringLiteral("conversationFilterMine"));
+		FilterMine->setText(QStringLiteral("Threads you're in"));
+		FilterMine->setAccessibleName(QStringLiteral("Threads you're in"));
+		mine->set_toggle_tip(QStringLiteral("Only threads you have commented in, outdated and resolved ones included"));
+		FilterMine->setCheckable(true);
+		FilterMine->setFocusPolicy(Qt::StrongFocus);
+		FilterMine->hide();
+		DiscussFlow->addWidget(FilterMine);
 		auto* const replies = new discuss_tool{ DiscussControls };
 		replies->set_shape(discuss_tool_shape::chip);
 		replies->set_glyph(conversation_glyph::reply);
@@ -393,6 +415,7 @@ namespace bpr::qt {
 			FilterUnread->setChecked(false);
 			FilterUnresolved->setChecked(false);
 			FilterReplies->setChecked(false);
+			FilterMine->setChecked(false);
 			FilterBots->setChecked(false);
 			clear_listing();
 			tell_filter_choice();
@@ -598,6 +621,12 @@ namespace bpr::qt {
 			apply_filters();
 			filtersChanged();
 		});
+		// [[BPR-2471]]. Nor is Threads you're in, for now: Fold bots is not
+		// either, and the stored choice holds Only new and Hide resolved.
+		connect(FilterMine, &QToolButton::toggled, this, [this, filtersChanged](bool) {
+			apply_filters();
+			filtersChanged();
+		});
 		connect(FilterBots, &QToolButton::toggled, this, [this](bool) { apply_filters(); });
 		// [[BPR-1844]]. `clicked` is a press or a key, never a `setChecked`:
 		// only the reviewer's own change is told, and so remembered.
@@ -671,7 +700,7 @@ namespace bpr::qt {
 		// The band's order is its reading order: scope, file, filters, the
 		// drill-down's ×, Clear, then the conversations. Moving the filters
 		// between the band and the tab row keeps it.
-		const auto order = std::array<QWidget*, 11>{ ScopeWholePr, ScopeThisFile, DiscussFileChoice, FilterUnread, FilterUnresolved, FilterBots, FilterReplies, ClearListing, ClearFilters, ConversationEmptyClear, Cards };
+		const auto order = std::array<QWidget*, 12>{ ScopeWholePr, ScopeThisFile, DiscussFileChoice, FilterUnread, FilterUnresolved, FilterBots, FilterMine, FilterReplies, ClearListing, ClearFilters, ConversationEmptyClear, Cards };
 		for (auto index = std::size_t{ 1U }; index < order.size(); ++index) {
 			setTabOrder(order[index - 1U], order[index]);
 		}
@@ -735,6 +764,7 @@ namespace bpr::qt {
 		filters.UnresolvedOnly = FilterUnresolved->isChecked();
 		filters.Listed         = Listing;
 		filters.RepliesToMe    = Discuss && FilterReplies != nullptr && FilterReplies->isChecked();
+		filters.Mine           = Discuss && FilterMine != nullptr && FilterMine->isChecked();
 		filters.FoldBots       = Discuss && FilterBots != nullptr && FilterBots->isChecked();
 		Cards->set_filters(std::move(filters));
 	}
@@ -746,9 +776,11 @@ namespace bpr::qt {
 			const QSignalBlocker unread{ FilterUnread };
 			const QSignalBlocker unresolved{ FilterUnresolved };
 			const QSignalBlocker replies{ FilterReplies };
+			const QSignalBlocker mine{ FilterMine };
 			FilterUnread->setChecked(false);
 			FilterUnresolved->setChecked(false);
 			FilterReplies->setChecked(false);
+			FilterMine->setChecked(false);
 		}
 		ScopeWholePr->setChecked(true);
 		Listing = std::set<std::string>{ std::make_move_iterator(aConversations.begin()), std::make_move_iterator(aConversations.end()) };
@@ -805,6 +837,7 @@ namespace bpr::qt {
 			view.OnlyNew      = FilterUnread->isChecked();
 			view.HideResolved = FilterUnresolved->isChecked();
 			view.RepliesToMe  = FilterReplies->isChecked();
+			view.Mine         = FilterMine->isChecked();
 		} else if (DiscussInitialized) {
 			// What `set_discuss` restores on the way back.
 			view.Scope        = DiscussScope;
@@ -812,11 +845,12 @@ namespace bpr::qt {
 			view.OnlyNew      = DiscussFilters.UnreadOnly;
 			view.HideResolved = DiscussFilters.UnresolvedOnly;
 			view.RepliesToMe  = DiscussFilters.RepliesToMe;
+			view.Mine         = DiscussFilters.Mine;
 		}
 		return view;
 	}
 
-	void github_conversation_panel::clear_discuss_filters(const bool aScope, const bool aOnlyNew, const bool aHideResolved, const bool aListing, const bool aRepliesToMe)
+	void github_conversation_panel::clear_discuss_filters(const bool aScope, const bool aOnlyNew, const bool aHideResolved, const bool aListing, const bool aRepliesToMe, const bool aMine)
 	{
 		if (!Discuss) {
 			return;
@@ -838,10 +872,15 @@ namespace bpr::qt {
 		if (aRepliesToMe) {
 			FilterReplies->setChecked(false);
 		}
+		if (aMine) {
+			FilterMine->setChecked(false);
+		}
 		DiscussFiltersChanged = std::move(changed);
 	}
 
 	auto github_conversation_panel::filter_replies_button() const noexcept -> QToolButton* { return FilterReplies; }
+
+	auto github_conversation_panel::filter_mine_button() const noexcept -> QToolButton* { return FilterMine; }
 
 	void github_conversation_panel::show_replies_to_me()
 	{
@@ -850,10 +889,12 @@ namespace bpr::qt {
 		}
 		// The window's change, not the reviewer's. Only new and Hide resolved
 		// stay as they are: a reply that waits is new and its thread is not
-		// resolved, so neither can hide one.
+		// resolved, so neither can hide one. [[BPR-2471]]. Threads you're in
+		// could: a reply that mentions me may wait where I never posted.
 		auto changed = std::exchange(DiscussFiltersChanged, { });
 		ScopeWholePr->setChecked(true);
 		clear_listing();
+		FilterMine->setChecked(false);
 		FilterReplies->setChecked(true);
 		DiscussFiltersChanged = std::move(changed);
 	}
@@ -875,6 +916,16 @@ namespace bpr::qt {
 			waiting.Replies == 0U       ? QStringLiteral("No new reply to you is waiting. Shows only unresolved threads with a new reply to you that you have not answered")
 				: waiting.Replies == 1U ? QStringLiteral("1 new reply to you is waiting. Shows only its thread")
 										: QStringLiteral("%1 new replies to you are waiting in %2. Shows only those threads").arg(waiting.Replies).arg(threads));
+		// [[BPR-2471]]. Threads you're in carries no count on its face: the
+		// list is the answer. Its description says how many, and how many
+		// are still open.
+		const auto in   = Cards->posted_in_count();
+		const auto open = Cards->posted_in_unresolved_count();
+		FilterMine->setAccessibleDescription(
+			in == 0U ? QStringLiteral("You have not commented in any thread of this pull request. Shows only threads you have commented in")
+					 : QStringLiteral("You have commented in %1, %2 not resolved. Shows only those threads, outdated and resolved ones included")
+						   .arg(in == 1U ? QStringLiteral("1 thread") : QStringLiteral("%1 threads").arg(in))
+						   .arg(open));
 		// Told each time, changed or not: whoever shows the count may have
 		// let go of it (the Overview does when its pull request is closed).
 		if (RepliesObserver) {
@@ -962,6 +1013,7 @@ namespace bpr::qt {
 		FilterUnread->show();
 		FilterUnresolved->show();
 		FilterReplies->setVisible(Discuss && !Conversation);
+		FilterMine->setVisible(Discuss && !Conversation);
 		FilterBots->setVisible(Discuss && !Conversation);
 	}
 
@@ -1270,6 +1322,7 @@ namespace bpr::qt {
 		FilterUnread->setChecked(false);
 		FilterUnresolved->setChecked(false);
 		FilterReplies->setChecked(false);
+		FilterMine->setChecked(false);
 		(Discuss ? ScopeWholePr : ScopeThisFile)->setChecked(true);
 		Retained.clear();
 		SemanticAnchors.clear();
@@ -1518,6 +1571,19 @@ namespace bpr::qt {
 			title  = QStringLiteral("No new replies to you");
 			detail = QString{ };
 			break;
+		// [[BPR-2471]]. Discuss's too, named for the same reason.
+		case core::timeline_empty::no_mine:
+			title  = QStringLiteral("You have not commented here");
+			detail = QString{ };
+			break;
+		case core::timeline_empty::no_mine_unresolved:
+			title  = QStringLiteral("Every thread you're in is resolved");
+			detail = QString{ };
+			break;
+		case core::timeline_empty::no_mine_new:
+			title  = QStringLiteral("Nothing new in the threads you're in");
+			detail = QString{ };
+			break;
 		case core::timeline_empty::none: break;
 		}
 		const auto empty = summary.Empty != core::timeline_empty::none;
@@ -1571,12 +1637,14 @@ namespace bpr::qt {
 				FilterUnread->setChecked(DiscussOpening.OnlyNew);
 				FilterUnresolved->setChecked(DiscussOpening.HideResolved);
 				FilterReplies->setChecked(false);
+				FilterMine->setChecked(false);
 				DiscussInitialized = true;
 			} else {
 				(DiscussScope == cards_scope::whole_pull_request ? ScopeWholePr : ScopeThisFile)->setChecked(true);
 				FilterUnread->setChecked(DiscussFilters.UnreadOnly);
 				FilterUnresolved->setChecked(DiscussFilters.UnresolvedOnly);
 				FilterReplies->setChecked(DiscussFilters.RepliesToMe);
+				FilterMine->setChecked(DiscussFilters.Mine);
 				FilterBots->setChecked(DiscussFilters.FoldBots);
 			}
 			Cards->set_feed(true);
@@ -1586,6 +1654,7 @@ namespace bpr::qt {
 			FilterUnresolved->setChecked(ReadFilters.UnresolvedOnly);
 			// Discuss's alone; it is given back when Discuss shows again.
 			FilterReplies->setChecked(false);
+			FilterMine->setChecked(false);
 			Cards->set_feed(false);
 		}
 		refresh_projection();

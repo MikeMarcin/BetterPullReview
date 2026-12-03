@@ -141,6 +141,23 @@ namespace {
 		expect(core::attend_replies_to_me({ }, tally).size() == 1U, "replies alone need attention");
 	}
 
+	/// [[BPR-2471]]. A conversation is mine when I posted in it, whatever
+	/// else is true of it.
+	void posted_in()
+	{
+		const auto in = [](const std::vector<post>& aPosts, const std::string_view aViewer = "mona") { return core::decide_posted_in(aViewer, aPosts); };
+		expect(in({ { .Author = "mona", .Body = "Why a copy?" } }), "my own thread, with no reply, is mine");
+		expect(in({ { .Author = "octo", .Body = "Rename?" }, { .Author = "mona", .Body = "Done." }, { .Author = "octo", .Body = "Thanks." } }),
+			   "a thread I answered in, answered after, is mine");
+		expect(in({ { .Author = "octo", .Body = "Rename?" }, { .Author = "MONA", .Body = "Done.", .Unread = true } }), "logins compare as GitHub compares them, read or not");
+		expect(!in({ { .Author = "octo", .Body = "@mona what do you think?" } }), "a mention alone does not make a thread mine");
+		expect(!in({ { .Author = "octo", .Body = "Rename?" }, { .Author = "mona", .Body = "Pending answer", .Pending = true } }), "a post of my pending review is not yet said");
+		expect(in({ { .Author = "mona", .Body = "Asked" }, { .Author = "mona", .Body = "Pending", .Pending = true } }), "a pending post beside a posted one leaves it mine");
+		expect(!in({ { .Author = "mona", .Body = "Mine" } }, ""), "with no viewer nothing is mine");
+		expect(!in({ }), "an empty conversation is nobody's");
+		expect(!in({ { .Author = "", .Body = "ghost" } }), "a post GitHub names no author for is not mine");
+	}
+
 	void deterministic()
 	{
 		const auto posts = std::vector<post>{ { .Author = "mona", .Body = "A" }, { .Author = "octo", .Body = "B", .Unread = true } };
@@ -155,6 +172,7 @@ int main()
 	mentions();
 	no_viewer_and_empty();
 	tally_and_attention();
+	posted_in();
 	deterministic();
 	std::cout << "REPLIES_TO_ME_OK\n";
 	return EXIT_SUCCESS;

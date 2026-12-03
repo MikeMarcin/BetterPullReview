@@ -1656,7 +1656,7 @@ namespace {
 		const auto review = route_workbench_thread(open_workbench_thread_intent{ });
 		expect(review == workbench_thread_route{ .Modality = workbench_modality::review, .OpenComments = true },
 			   "a click or Return opens the thread in Review with Comments open");
-		const auto hidingAll = workbench_discuss_filters{ .OtherFile = true, .OnlyNew = true, .HideResolved = true, .Listing = true, .RepliesToMe = true };
+		const auto hidingAll = workbench_discuss_filters{ .OtherFile = true, .OnlyNew = true, .HideResolved = true, .Listing = true, .RepliesToMe = true, .Mine = true };
 		expect(route_workbench_thread(open_workbench_thread_intent{ .Hiding = hidingAll }).Clear == workbench_discuss_filters{ },
 			   "Review clears none of Discuss's filters");
 
@@ -1665,7 +1665,7 @@ namespace {
 			   "Discuss with nothing hiding the thread changes no filter and opens no drawer");
 		expect(!discuss.Clear.any(), "and clears nothing");
 		for (const auto& hiding : { workbench_discuss_filters{ .OtherFile = true }, workbench_discuss_filters{ .OnlyNew = true },
-									workbench_discuss_filters{ .HideResolved = true }, workbench_discuss_filters{ .Listing = true }, workbench_discuss_filters{ .RepliesToMe = true },
+									workbench_discuss_filters{ .HideResolved = true }, workbench_discuss_filters{ .Listing = true }, workbench_discuss_filters{ .RepliesToMe = true }, workbench_discuss_filters{ .Mine = true },
 									workbench_discuss_filters{ .OnlyNew = true, .HideResolved = true }, hidingAll }) {
 			const auto route = route_workbench_thread(open_workbench_thread_intent{ .Destination = workbench_thread_destination::discuss, .Hiding = hiding });
 			expect(route.Modality == workbench_modality::discuss && route.Clear == hiding && route.Clear.any() && !route.OpenComments
