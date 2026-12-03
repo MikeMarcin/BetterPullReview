@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2479"
 title: "Launch profile core: catalogues, Standards, renderer and the argument checks on the rendering"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0134"]
 depends_on: []
 priority: "P2"
 platforms: ["mac","linux","win"]
 metadata: {"reservation": "docs/issues/_reservations/BPR-2479--BPR-2488--a04f75b82e4e.json", "milestone_plan": {"id": "launch-profile-v1", "path": "docs/rfcs/plans/launch-profile-v1/milestone-plan.json"}, "milestone": "launch-rendering", "origin": "RFC-BPR-0134 proposed card DRAFT-0001, filed 2026-12-02", "stage": "1", "criteria": ["AC01", "AC15", "AC16"]}
+acceptance: [{"criterion":"AC01","outcome":"pass","revision":"8bb77a75e","evidence":{"kind":"command","detail":"application_agent_launch_equivalence: 118 launches (every Claude, Codex JSONL, Codex App Server and Antigravity run kind under each offered Web search value, the entry process, Check's probes and the model catalogue) equal lists captured with BPR_LAUNCH_EQUIVALENCE_PRINT=1 from c85a5a5a5, before the change; BPR-2467's --add-dir=PATH/--plugin-dir=PATH spelling kept. Focused dev run (162 agent/launch/claude/codex/antigravity/fixture_agent/web_search/setup/architecture_boundaries/msvc_secure_crt tests): 158 pass; the 4 failures predate the change (application_agent_invocation_composition_contract: a stale Comment labels expectation since BPR-2469; application_ask_setup_review_public_path and application_ask_queue_public_path: the scoped writing stub refuses any chat with --disallowedTools, which BPR-2437 made every web-off chat carry; application_setup_destination_public_path: a GitHub permission-denial card; application_large_review_launch: a nongating Debug timing budget)"}},{"criterion":"AC15","outcome":"pass","revision":"8bb77a75e","evidence":{"kind":"command","detail":"core_launch_profile: for Off the rendering denies WebSearch,WebFetch (Claude) or carries both overrides (Codex) with nothing later undoing them, Search only denies fetch; inspect_launch_profile refuses a yours argument that allows a web tool (widens_web_search) and accepts a profile that only moves or respells the web rules; inspect_claude_arguments gains web_search_wider. The save that applies the refusal is BPR-2481/BPR-2483"}},{"criterion":"AC16","outcome":"pass","revision":"8bb77a75e","evidence":{"kind":"command","detail":"core_launch_profile: inspect_antigravity_arguments requires acp, the settings folder once and each record option once with its value in any catalogue order, refusing no_subcommand, settings_folder, record_option and contradicts; decide_antigravity_launch_standing says qualified or not_qualified_as_written. The Launch Options tab, scope line and launch report that show it are BPR-2483 and BPR-2488"}}]
 ---
 
 # BPR-2479: Launch profile core: catalogues, Standards, renderer and the argument checks on the rendering
