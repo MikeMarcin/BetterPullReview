@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2483"
 title: "Edit agent's Agent and Launch Options tabs"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0134"]
 depends_on: ["BPR-2480", "BPR-2481"]
 priority: "P2"
