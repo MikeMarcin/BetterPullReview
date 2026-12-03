@@ -481,6 +481,24 @@ namespace bpr::adapters::sqlite {
 									"CREATE TABLE IF NOT EXISTS agent_entry_web_search("
 									"id INTEGER PRIMARY KEY CHECK(id BETWEEN 1 AND 64),"
 									"web_search INTEGER NOT NULL CHECK(web_search BETWEEN 0 AND 2)) STRICT")
+				// RFC-BPR-0134 ([[BPR-2481]]). Each added agent whose launch
+				// profile differs from its Standard, apart from its Delivery,
+				// which is the Instructions and Skills settings above. An agent
+				// with no row (a new one, and every one carried over) is on its
+				// Standard. The row names the entry's incarnation, so a row an
+				// earlier build left behind for a slot it reused never applies
+				// to the agent now in that slot. The columns are read as text
+				// (`read_launch_profile`): a row this build cannot read leaves
+				// its agent on its Standard and Not tested.
+				|| !detail::execute(db,
+									"CREATE TABLE IF NOT EXISTS agent_entry_launch_profile("
+									"id INTEGER PRIMARY KEY CHECK(id BETWEEN 1 AND 64),"
+									"identity TEXT NOT NULL CHECK(length(CAST(identity AS BLOB)) <= 64),"
+									"base TEXT NOT NULL CHECK(length(CAST(base AS BLOB)) <= 64),"
+									"revision INTEGER NOT NULL,"
+									"parts TEXT NOT NULL CHECK(length(CAST(parts AS BLOB)) <= 1024),"
+									"forms TEXT NOT NULL CHECK(length(CAST(forms AS BLOB)) <= 1024),"
+									"yours TEXT NOT NULL CHECK(length(CAST(yours AS BLOB)) <= 70000)) STRICT")
 				// The scratch folder choice made in one pull request for one
 				// agent, and the pull request's answer to the build question.
 				|| !detail::execute(db,
@@ -1188,6 +1206,171 @@ namespace bpr::adapters::sqlite {
 			return arguments;
 		}
 
+		/// RFC-BPR-0134 ([[BPR-2481]]). A launch profile's order: its part
+		/// names, one space between each.
+		[[nodiscard]] auto launch_parts_text(const std::span<const core::launch_part> aParts) -> std::string
+		{
+			auto text = std::string{ };
+			for (const auto part : aParts) {
+				if (!text.empty()) {
+					text += ' ';
+				}
+				text += core::stable_name(part);
+			}
+			return text;
+		}
+
+		[[nodiscard]] auto read_launch_parts(const std::string_view aText) -> std::optional<std::vector<core::launch_part>>
+		{
+			auto parts = std::vector<core::launch_part>{ };
+			for (auto rest = aText; !rest.empty();) {
+				const auto space = rest.find(' ');
+				const auto part  = core::parse_launch_part(rest.substr(0U, space));
+				if (!part) {
+					return std::nullopt;
+				}
+				parts.push_back(*part);
+				rest = space == std::string_view::npos ? std::string_view{ } : rest.substr(space + 1U);
+			}
+			return parts;
+		}
+
+		/// The forms a profile chose, as `name=value` words. A word this
+		/// build does not know makes the row unreadable, never ignored.
+		[[nodiscard]] auto launch_forms_text(const core::launch_profile& aProfile) -> std::string
+		{
+			auto       words = std::vector<std::string>{ };
+			const auto form  = [](const core::launch_value_form aForm) { return aForm == core::launch_value_form::joined ? std::string{ "joined" } : std::string{ "separate" }; };
+			if (aProfile.Folders) {
+				words.push_back("folders=" + form(*aProfile.Folders));
+			}
+			if (aProfile.WorkFolder) {
+				words.push_back("work-folder=" + form(*aProfile.WorkFolder));
+			}
+			if (aProfile.Rules) {
+				words.emplace_back(*aProfile.Rules == core::launch_list_form::commas ? "rules=commas" : "rules=one-per-argument");
+			}
+			if (aProfile.LongPrint) {
+				words.emplace_back(*aProfile.LongPrint ? "print=long" : "print=short");
+			}
+			if (aProfile.WritingSettings) {
+				words.emplace_back(*aProfile.WritingSettings ? "writing-settings=sent" : "writing-settings=not-sent");
+			}
+			auto text = std::string{ };
+			for (const auto& word : words) {
+				text += text.empty() ? "" : " ";
+				text += word;
+			}
+			return text;
+		}
+
+		[[nodiscard]] auto read_launch_forms(const std::string_view aText, core::launch_profile& aProfile) -> bool
+		{
+			const auto form = [](const std::string_view aValue) -> std::optional<core::launch_value_form> {
+				if (aValue == "joined") {
+					return core::launch_value_form::joined;
+				}
+				if (aValue == "separate") {
+					return core::launch_value_form::separate;
+				}
+				return std::nullopt;
+			};
+			for (auto rest = aText; !rest.empty();) {
+				const auto space  = rest.find(' ');
+				const auto word   = rest.substr(0U, space);
+				rest              = space == std::string_view::npos ? std::string_view{ } : rest.substr(space + 1U);
+				const auto equals = word.find('=');
+				if (equals == std::string_view::npos) {
+					return false;
+				}
+				const auto name  = word.substr(0U, equals);
+				const auto value = word.substr(equals + 1U);
+				if (name == "folders" && form(value)) {
+					aProfile.Folders = form(value);
+				} else if (name == "work-folder" && form(value)) {
+					aProfile.WorkFolder = form(value);
+				} else if (name == "rules" && (value == "commas" || value == "one-per-argument")) {
+					aProfile.Rules = value == "commas" ? core::launch_list_form::commas : core::launch_list_form::one_per_argument;
+				} else if (name == "print" && (value == "long" || value == "short")) {
+					aProfile.LongPrint = value == "long";
+				} else if (name == "writing-settings" && (value == "sent" || value == "not-sent")) {
+					aProfile.WritingSettings = value == "sent";
+				} else {
+					return false;
+				}
+			}
+			return true;
+		}
+
+		/// The reviewer's own groups, one per line: the part it follows, then
+		/// each argument after a tab. An argument holds no control
+		/// character (`core::inspect_launch_profile`).
+		[[nodiscard]] auto launch_yours_text(const std::span<const core::launch_yours> aGroups) -> std::string
+		{
+			auto text = std::string{ };
+			for (const auto& group : aGroups) {
+				if (!text.empty()) {
+					text += '\n';
+				}
+				text += core::stable_name(group.After);
+				for (const auto& argument : group.Arguments) {
+					text += '\t';
+					text += argument;
+				}
+			}
+			return text;
+		}
+
+		[[nodiscard]] auto read_launch_yours(const std::string_view aText) -> std::optional<std::vector<core::launch_yours>>
+		{
+			auto groups = std::vector<core::launch_yours>{ };
+			for (auto rest = aText; !rest.empty();) {
+				const auto end   = rest.find('\n');
+				auto       line  = rest.substr(0U, end);
+				rest             = end == std::string_view::npos ? std::string_view{ } : rest.substr(end + 1U);
+				const auto tab   = line.find('\t');
+				const auto after = core::parse_launch_part(line.substr(0U, tab));
+				if (!after || tab == std::string_view::npos) {
+					return std::nullopt;
+				}
+				auto group = core::launch_yours{ .After = *after };
+				for (line = line.substr(tab + 1U);;) {
+					const auto next = line.find('\t');
+					group.Arguments.emplace_back(line.substr(0U, next));
+					if (next == std::string_view::npos) {
+						break;
+					}
+					line = line.substr(next + 1U);
+				}
+				groups.push_back(std::move(group));
+			}
+			return groups;
+		}
+
+		/// RFC-BPR-0134 ([[BPR-2481]]). One `agent_entry_launch_profile`
+		/// row's profile, or none when any column is not one this build
+		/// writes. Whether the entry may launch with it is
+		/// `core::inspect_agent_entry`'s to say.
+		[[nodiscard]] auto read_launch_profile(sqlite3_stmt* const aRow) -> std::optional<core::launch_profile>
+		{
+			const auto base     = column_text(aRow, 2);
+			const auto standard = base ? core::parse_launch_standard(*base) : std::nullopt;
+			const auto revision = sqlite3_column_int64(aRow, 3);
+			if (!standard || revision < 1 || revision > std::numeric_limits<std::uint32_t>::max()) {
+				return std::nullopt;
+			}
+			auto profile         = core::standard_launch_profile(*standard);
+			profile.BaseRevision = static_cast<std::uint32_t>(revision);
+			const auto parts     = read_launch_parts(column_text(aRow, 4).value_or(std::string{ }));
+			const auto yours     = read_launch_yours(column_text(aRow, 6).value_or(std::string{ }));
+			if (!parts || !yours || !read_launch_forms(column_text(aRow, 5).value_or(std::string{ }), profile)) {
+				return std::nullopt;
+			}
+			profile.Order = *parts;
+			profile.Yours = *yours;
+			return profile;
+		}
+
 		/// The agent list, replaced whole in one transaction.
 		/// The agent list's rows, inside a transaction the caller holds.
 		[[nodiscard]] auto write_agents(sqlite3* const aDatabase, const application::agent_setup_preferences& aPreferences) -> bool
@@ -1286,6 +1469,31 @@ namespace bpr::adapters::sqlite {
 					sqlite3_bind_int64(row->Value, 1, entry.Id);
 					sqlite3_bind_int64(row->Value, 2, entry.McpServers == core::agent_mcp_servers::own ? 1 : 0);
 					sqlite3_bind_int64(row->Value, 3, entry.Instructions == core::agent_instruction_delivery::message ? 1 : 0);
+					committed = sqlite3_step(row->Value) == SQLITE_DONE;
+				}
+			}
+			if (committed) {
+				committed = detail::execute(aDatabase, "DELETE FROM agent_entry_launch_profile").has_value();
+			}
+			for (std::size_t index = 0U; committed && index < aPreferences.Agents.size(); ++index) {
+				const auto& entry = aPreferences.Agents[index];
+				if (!entry.Launch || !core::launch_profile_differs(*entry.Launch)) {
+					continue;
+				}
+				auto row  = detail::prepare(aDatabase, "INSERT INTO agent_entry_launch_profile VALUES(?1,?2,?3,?4,?5,?6,?7)");
+				committed = row.has_value();
+				if (committed) {
+					sqlite3_bind_int64(row->Value, 1, entry.Id);
+					bind_text(row->Value, 2, entry.Identity);
+					const auto base = std::string{ core::stable_name(entry.Launch->Base) };
+					bind_text(row->Value, 3, base);
+					sqlite3_bind_int64(row->Value, 4, entry.Launch->BaseRevision);
+					const auto parts = launch_parts_text(entry.Launch->Order);
+					bind_text(row->Value, 5, parts);
+					const auto forms = launch_forms_text(*entry.Launch);
+					bind_text(row->Value, 6, forms);
+					const auto yours = launch_yours_text(entry.Launch->Yours);
+					bind_text(row->Value, 7, yours);
 					committed = sqlite3_step(row->Value) == SQLITE_DONE;
 				}
 			}
@@ -1786,6 +1994,30 @@ namespace bpr::adapters::sqlite {
 							}
 						}
 					}
+					// RFC-BPR-0134 ([[BPR-2481]]). Each agent's launch profile,
+					// where it differs from its Standard. A row that cannot be
+					// read, or that the agent may not launch with, leaves that
+					// agent on its Standard and Not tested: it never refuses
+					// the list ([[BPR-2254]], [[BPR-2307]]).
+					auto untested = std::vector<std::uint32_t>{ };
+					if (auto profiles = detail::prepare(store->Database.get(), "SELECT id,identity,base,revision,parts,forms,yours FROM agent_entry_launch_profile"); profiles) {
+						while (sqlite3_step(profiles->Value) == SQLITE_ROW) {
+							const auto id       = sqlite3_column_int64(profiles->Value, 0);
+							const auto identity = column_text(profiles->Value, 1).value_or(std::string{ });
+							for (auto& entry : loaded.Agents) {
+								if (entry.Id != id || entry.Identity != identity) {
+									continue;
+								}
+								auto candidate   = entry;
+								candidate.Launch = read_launch_profile(profiles->Value);
+								if (!candidate.Launch || core::inspect_agent_entry(candidate)) {
+									untested.push_back(entry.Id);
+								} else if (core::launch_profile_differs(*candidate.Launch)) {
+									entry.Launch = std::move(candidate.Launch);
+								}
+							}
+						}
+					}
 					if (core::inspect_agent_entries(loaded.Agents)) {
 						loaded.Agents.clear();
 					}
@@ -1806,7 +2038,7 @@ namespace bpr::adapters::sqlite {
 								record.Check.Failure = core::agent_setup_failure::status_unreadable;
 							}
 							record.Check.Version = column_text(checks->Value, 3).value_or(std::string{ });
-							if (std::ranges::find(loaded.Agents, record.Id, &core::agent_entry::Id) != loaded.Agents.end()) {
+							if (std::ranges::find(loaded.Agents, record.Id, &core::agent_entry::Id) != loaded.Agents.end() && std::ranges::find(untested, record.Id) == untested.end()) {
 								loaded.EntryChecks.push_back(std::move(record));
 							}
 						}

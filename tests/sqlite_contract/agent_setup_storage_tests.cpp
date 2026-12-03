@@ -758,6 +758,67 @@ try {
 		listed.Agents[1].Skills = core::skill_delivery::native;
 		expect(store->store(listed) && adapters::sqlite::make_agent_setup_store(scratch.path())->load() == listed, "and set back to native");
 	}
+	// RFC-BPR-0134 ([[BPR-2481]]), AC12. Each agent's launch profile, where
+	// it differs from its Standard, is one row. A profile written before the
+	// table reads back every agent on its Standard with its Instructions and
+	// Skills as the profile's Delivery; a row that cannot be read leaves its
+	// agent on its Standard and Not tested, and never refuses the list.
+	{
+		sqlite3* database = nullptr;
+		expect(sqlite3_open_v2(path.string().c_str(), &database, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK, "the file opens directly");
+		expect(sqlite3_exec(database, "DROP TABLE agent_entry_launch_profile", nullptr, nullptr, nullptr) == SQLITE_OK, "a profile from before launch profiles");
+		sqlite3_close_v2(database);
+		listed.Agents[0].Instructions = core::agent_instruction_delivery::message;
+		expect(store->store(listed), "an agent with its instructions in the message is stored");
+		store              = adapters::sqlite::make_agent_setup_store(scratch.path());
+		const auto carried = store->load();
+		expect(carried && carried->Agents.size() == 2U && std::ranges::none_of(carried->Agents, [](const core::agent_entry& aEntry) { return aEntry.Launch.has_value(); }),
+			   "agents carried over are on their Standards and need no action");
+		const auto carriedLaunch = core::entry_launch_profile(carried->Agents[0]);
+		expect(carriedLaunch && carriedLaunch->Base == core::launch_standard::claude_launcher && carriedLaunch->Instructions == core::agent_instruction_delivery::message && !carriedLaunch->Skills,
+			   "a custom Claude agent is on Standard for a launcher, its Instructions setting the profile's Delivery");
+		expect(core::entry_launch_profile(carried->Agents[1]) == core::standard_launch_profile(core::launch_standard::codex_jsonl), "a Codex agent with the system prompt and native skills differs in nothing");
+		expect(carried->Agents[1].Arguments == listed.Agents[1].Arguments && carried->Agents[1].CheckArguments == listed.Agents[1].CheckArguments
+				   && carried->Agents[1].WebSearch == listed.Agents[1].WebSearch && carried->Agents[1].McpServers == listed.Agents[1].McpServers,
+			   "and keeps its arguments, check, web search and MCP servers");
+
+		listed.Agents[0].Launch = core::launch_profile{ .Base    = core::launch_standard::claude_launcher,
+														.Order   = { core::launch_part::skills_folder, core::launch_part::print },
+														.Folders = core::launch_value_form::separate,
+														.Rules   = core::launch_list_form::commas,
+														.Yours   = { { .After = core::launch_part::model, .Arguments = { "--workdir={workspace}" } } } };
+		listed.Agents[1].Launch = core::launch_profile{ .Base = core::launch_standard::codex_jsonl, .WorkFolder = core::launch_value_form::joined };
+		expect(store->store(listed), "two launch profiles are stored");
+		store = adapters::sqlite::make_agent_setup_store(scratch.path());
+		expect(store->load() == listed, "and read back after a restart, order, forms and the reviewer's own arguments");
+		auto widening             = listed;
+		widening.Agents[1].Launch = core::launch_profile{ .Base = core::launch_standard::codex_jsonl, .Yours = { { .After = core::launch_part::model, .Arguments = { "-c", "web_search=\"live\"" } } } };
+		expect(!store->store(widening) && store->load() == listed, "AC15: a profile with an argument that turns web search on is refused at save, and nothing changes");
+
+		expect(sqlite3_open_v2(path.string().c_str(), &database, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK, "the file opens directly");
+		expect(sqlite3_exec(database, "UPDATE agent_entry_launch_profile SET forms='folders=sideways' WHERE id=1", nullptr, nullptr, nullptr) == SQLITE_OK, "one row is damaged");
+		sqlite3_close_v2(database);
+		store            = adapters::sqlite::make_agent_setup_store(scratch.path());
+		const auto after = store->load();
+		expect(after && after->Agents.size() == 2U && !after->Agents[0].Launch && after->Agents[1].Launch == listed.Agents[1].Launch, "the damaged agent is on its Standard and the list is read");
+		expect(after->EntryChecks.size() == 1U && after->EntryChecks[0].Id == listed.Agents[1].Id, "and it is Not tested; the other agent keeps its check");
+
+		expect(store->store(listed), "the profile is stored again");
+		expect(sqlite3_open_v2(path.string().c_str(), &database, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK, "the file opens directly");
+		expect(sqlite3_exec(database, "UPDATE agent_entry_launch_profile SET base='claude-code' WHERE id=1", nullptr, nullptr, nullptr) == SQLITE_OK, "a row names another Standard");
+		expect(sqlite3_exec(database, "UPDATE agent_entry_launch_profile SET identity='bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' WHERE id=2", nullptr, nullptr, nullptr) == SQLITE_OK,
+			   "a row left for an earlier agent in a reused slot");
+		sqlite3_close_v2(database);
+		store            = adapters::sqlite::make_agent_setup_store(scratch.path());
+		const auto mixed = store->load();
+		expect(mixed && mixed->Agents.size() == 2U && !mixed->Agents[0].Launch && !mixed->Agents[1].Launch, "neither applies");
+		expect(mixed->EntryChecks.size() == 1U && mixed->EntryChecks[0].Id == listed.Agents[1].Id, "the refused profile's agent is Not tested; the slot's new agent keeps its check");
+
+		listed.Agents[0].Launch.reset();
+		listed.Agents[1].Launch.reset();
+		listed.Agents[0].Instructions = core::agent_instruction_delivery::system_prompt;
+		expect(store->store(listed) && adapters::sqlite::make_agent_setup_store(scratch.path())->load() == listed, "and set back to Standard");
+	}
 	// AC09. The choice made in one pull request is that pull request's and
 	// that agent's alone; the build answer is the pull request's.
 	{

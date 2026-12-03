@@ -537,6 +537,45 @@ namespace bpr::core {
 		return aProfile.WritingSettings.value_or(aProfile.Base != launch_standard::claude_launcher);
 	}
 
+	auto launch_profile_differences(launch_profile aProfile) -> launch_profile
+	{
+		const auto standard = standard_launch_profile(aProfile.Base);
+		if (!aProfile.Order.empty() && resolved_launch_order(aProfile) == resolved_launch_order(standard)) {
+			aProfile.Order.clear();
+		}
+		if (aProfile.Folders == launch_value_form::joined) {
+			aProfile.Folders.reset();
+		}
+		if (aProfile.WorkFolder == launch_value_form::separate) {
+			aProfile.WorkFolder.reset();
+		}
+		if (aProfile.Rules == launch_list_form::one_per_argument) {
+			aProfile.Rules.reset();
+		}
+		if (aProfile.LongPrint.has_value() && !*aProfile.LongPrint) {
+			aProfile.LongPrint.reset();
+		}
+		if (aProfile.WritingSettings == sends_writing_settings(standard)) {
+			aProfile.WritingSettings.reset();
+		}
+		if (aProfile.Instructions == agent_instruction_delivery::system_prompt) {
+			aProfile.Instructions.reset();
+		}
+		if (aProfile.Skills == skill_delivery::native) {
+			aProfile.Skills.reset();
+		}
+		return aProfile;
+	}
+
+	auto launch_profile_differs(const launch_profile& aProfile) -> bool
+	{
+		// The revision a profile was made from is not a difference: an entry
+		// on its Standard follows the Standard a release ships.
+		auto differences         = launch_profile_differences(aProfile);
+		differences.BaseRevision = launch_standard_revision(aProfile.Base);
+		return differences != standard_launch_profile(aProfile.Base);
+	}
+
 	auto resolved_launch_order(const launch_profile& aProfile) -> std::vector<launch_part>
 	{
 		const auto catalogue = launch_catalogue(protocol_of(aProfile.Base));

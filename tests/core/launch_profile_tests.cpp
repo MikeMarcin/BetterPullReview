@@ -3,8 +3,10 @@
 /// catalogues and Standards, the checks on a profile, the web search
 /// expectation (AC15) and the Antigravity check and standing (AC16). The
 /// equivalence of each Standard with the build before RFC-BPR-0134 is
-/// `application_agent_launch_equivalence`.
+/// `application_agent_launch_equivalence`. [[BPR-2481]]: an agent entry's
+/// profile, its Delivery and the refusal at save (AC12, AC15).
 
+#include "bpr/core/agent_entry.hpp"
 #include "bpr/core/agent_run_policy.hpp"
 #include "bpr/core/antigravity_review_scope.hpp"
 #include "bpr/core/launch_profile.hpp"
@@ -302,6 +304,96 @@ namespace {
 	{
 		expect(core::toml_basic_string("a\"b\\c\n\x7F") == "\"a\\\"b\\\\c\\u000A\\u007F\"", "a quote, a backslash and control characters are escaped");
 	}
+
+	[[nodiscard]] auto custom_claude() -> core::agent_entry
+	{
+		return { .Id = 1U, .Name = "Work Claude", .Protocol = core::agent_protocol::claude_stream_json, .Program = "/opt/tools/launcher", .Arguments = { "--profile", "work" } };
+	}
+
+	/// [[BPR-2481]], AC12. A carried-over entry is on its Standard, with its
+	/// Instructions and Skills as the profile's Delivery.
+	void test_an_entry_launches_on_its_standard_with_its_delivery()
+	{
+		auto popular = core::preset_agent_entry(core::setup_agent::claude_code, core::codex_protocol_choice::app_server, { });
+		expect(!popular.Launch && core::entry_launch_profile(popular) == core::standard_launch_profile(core::launch_standard::claude_code),
+			   "Claude Code added as itself, with the system prompt and native skills, is on Standard and differs in nothing");
+		expect(!core::launch_profile_differs(*core::entry_launch_profile(popular)), "and is stored as no row");
+		const auto custom = custom_claude();
+		expect(core::entry_launch_profile(custom) == core::standard_launch_profile(core::launch_standard::claude_launcher), "a custom Claude agent is on Standard for a launcher");
+		auto message         = custom;
+		message.Instructions = core::agent_instruction_delivery::message;
+		message.Skills       = core::skill_delivery::copy;
+		const auto delivered = core::entry_launch_profile(message);
+		expect(delivered && delivered->Instructions == core::agent_instruction_delivery::message && delivered->Skills == core::skill_delivery::copy && core::launch_profile_differs(*delivered),
+			   "Instructions in the message and copied skills are the profile's Delivery, and differ from Standard");
+		auto harness     = custom;
+		harness.Protocol = core::agent_protocol::external_terminal;
+		expect(!core::entry_launch_profile(harness), "the plain-text harness has no profile");
+		auto codex     = custom;
+		codex.Protocol = core::agent_protocol::codex_jsonl_exec;
+		expect(core::entry_launch_profile(codex)->Base == core::launch_standard::codex_jsonl, "a Codex entry is on Standard (Codex JSONL)");
+	}
+
+	/// [[BPR-2481]]. What differs from a Standard, and what does not.
+	void test_a_profile_differs_only_in_what_it_changes()
+	{
+		auto same            = core::standard_launch_profile(core::launch_standard::claude_launcher);
+		same.Order           = core::resolved_launch_order(same);
+		same.Rules           = core::launch_list_form::one_per_argument;
+		same.WritingSettings = false;
+		same.Folders         = core::launch_value_form::joined;
+		same.BaseRevision    = 0U;
+		expect(!core::launch_profile_differs(same), "the Standard's own order, forms and sending, written out, differ in nothing");
+		expect(core::launch_profile_differences(same) == core::launch_profile{ .Base = core::launch_standard::claude_launcher, .BaseRevision = 0U }, "and come out as no difference");
+		auto moved  = same;
+		moved.Order = { core::launch_part::settings_read, core::launch_part::print };
+		expect(core::launch_profile_differs(moved), "a part moved differs");
+		auto commas  = same;
+		commas.Rules = core::launch_list_form::commas;
+		expect(core::launch_profile_differs(commas), "rules joined by commas differ");
+	}
+
+	/// [[BPR-2481]], AC15. A profile is saved only when the core takes it.
+	void test_an_entry_with_a_profile_the_core_refuses_cannot_be_saved()
+	{
+		auto entry   = custom_claude();
+		entry.Launch = core::launch_profile{ .Base = core::launch_standard::claude_launcher, .Rules = core::launch_list_form::commas };
+		expect(!core::inspect_agent_entry(entry), "a custom agent whose rules are joined by commas can be saved");
+		auto widening   = entry;
+		widening.Launch = core::launch_profile{ .Base = core::launch_standard::claude_launcher, .Yours = { { .After = core::launch_part::model, .Arguments = { "--allowedTools", "WebFetch" } } } };
+		expect(core::inspect_agent_entry(widening) == core::agent_entry_refusal::invalid_launch_profile, "AC15: an argument of the reviewer's that allows a web tool is refused at save");
+		auto elsewhere   = entry;
+		elsewhere.Launch = core::launch_profile{ .Base = core::launch_standard::claude_code, .Rules = core::launch_list_form::commas };
+		expect(core::inspect_agent_entry(elsewhere) == core::agent_entry_refusal::invalid_launch_profile, "a profile on another Standard than the entry's is refused");
+		auto twice                 = entry;
+		twice.Launch->Instructions = core::agent_instruction_delivery::message;
+		expect(core::inspect_agent_entry(twice) == core::agent_entry_refusal::invalid_launch_profile, "Delivery is held once, in the entry's settings");
+		auto popular   = core::preset_agent_entry(core::setup_agent::claude_code, core::codex_protocol_choice::app_server, { });
+		popular.Launch = core::launch_profile{ .Base = core::launch_standard::claude_code, .WritingSettings = false };
+		expect(core::inspect_agent_entry(popular) == core::agent_entry_refusal::invalid_launch_profile, "decision 6: Claude Code added as itself always sends the writing settings");
+		expect(core::describe(core::agent_entry_refusal::invalid_launch_profile).find("launch options") != std::string_view::npos
+				   && core::stable_name(core::agent_entry_refusal::invalid_launch_profile) == "invalid_launch_profile",
+			   "the refusal is named and said");
+	}
+
+	/// [[BPR-2481]]. An edit that changes the protocol or the kind keeps
+	/// the profile to what the entry may launch with.
+	void test_an_edit_fits_the_profile_to_the_entry()
+	{
+		auto entry     = custom_claude();
+		entry.Launch   = core::launch_profile{ .Base = core::launch_standard::claude_launcher, .Rules = core::launch_list_form::commas, .WritingSettings = true };
+		auto codex     = entry;
+		codex.Protocol = core::agent_protocol::codex_jsonl_exec;
+		expect(!core::fit_entry_launch(codex).Launch, "a profile of another protocol is dropped");
+		auto popular   = entry;
+		popular.Preset = core::setup_agent::claude_code;
+		const auto fit = core::fit_entry_launch(popular);
+		expect(fit.Launch && fit.Launch->Base == core::launch_standard::claude_code && fit.Launch->Rules == core::launch_list_form::commas && !fit.Launch->WritingSettings && !core::inspect_agent_entry(fit),
+			   "the same protocol moves to the entry's Standard, keeping its forms");
+		auto plain   = entry;
+		plain.Launch = core::launch_profile{ .Base = core::launch_standard::claude_launcher, .Instructions = core::agent_instruction_delivery::message };
+		expect(!core::fit_entry_launch(plain).Launch, "a profile left saying nothing is none");
+	}
 } // namespace
 
 auto main() -> int
@@ -315,6 +407,10 @@ auto main() -> int
 	test_antigravity_says_what_the_record_says_in_any_order();
 	test_a_rendered_antigravity_launch_is_the_record_in_its_order();
 	test_toml_strings_escape_what_toml_requires();
+	test_an_entry_launches_on_its_standard_with_its_delivery();
+	test_a_profile_differs_only_in_what_it_changes();
+	test_an_entry_with_a_profile_the_core_refuses_cannot_be_saved();
+	test_an_edit_fits_the_profile_to_the_entry();
 	std::cout << "launch-profile-tests:pass\n";
 	return EXIT_SUCCESS;
 }

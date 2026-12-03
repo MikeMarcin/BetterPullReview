@@ -713,9 +713,11 @@ namespace bpr::application {
 	/// its question on stdin. `aLeading` are the custom agent's own fixed
 	/// arguments (a launcher's), put first as at every launch. The run is
 	/// read-only, keeps no session, loads no MCP server and works outside a
-	/// repository.
+	/// repository. RFC-BPR-0134 ([[BPR-2481]]): rendered through `aLaunch`,
+	/// the entry's own launch profile (none: Standard), as its runs are.
 	[[nodiscard]] auto build_codex_instructions_probe(const core::agent_profile& aProfile, std::string aExecutable, std::span<const std::string> aLeading,
-													  core::agent_instruction_delivery aDelivery, const environment_reader& aParent) -> agent_launch_request;
+													  core::agent_instruction_delivery aDelivery, const environment_reader& aParent,
+													  const std::optional<core::launch_profile>& aLaunch = std::nullopt) -> agent_launch_request;
 
 	/// \brief [[BPR-2320]]. The question a custom Claude agent's check asks.
 	inline constexpr std::string_view claude_stream_probe_question = "Reply with one short sentence saying that you are ready.";
@@ -726,10 +728,11 @@ namespace bpr::application {
 	/// than opening a window or printing text. The run has every tool and
 	/// MCP server off, keeps no session and runs in an empty folder of its
 	/// own; stdin closes after the one message. RFC-BPR-0134
-	/// ([[BPR-2480]]): rendered through `aStandard`, the entry's own, as its
-	/// runs are; a launcher's Standard sends no writing settings.
+	/// ([[BPR-2480]], [[BPR-2481]]): rendered through `aLaunch`, the entry's
+	/// own launch profile (none: Claude Code's Standard), as its runs are; a
+	/// launcher's Standard sends no writing settings.
 	[[nodiscard]] auto build_claude_stream_probe(const core::agent_profile& aProfile, std::string aExecutable, std::span<const std::string> aLeading, const environment_reader& aParent,
-												 agent_run_checks aChecks, core::launch_standard aStandard = core::launch_standard::claude_code) -> agent_launch_request;
+												 agent_run_checks aChecks, const std::optional<core::launch_profile>& aLaunch = std::nullopt) -> agent_launch_request;
 
 	/// \brief [[BPR-2320]]. Whether a request says where its process runs:
 	/// in its own empty folder (`WritingOnly`) or in a named working folder.

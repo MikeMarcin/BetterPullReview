@@ -182,11 +182,12 @@ namespace bpr::application {
 		// init frame, and auto-memory stays off through the environment.
 		// RFC-BPR-0134 ([[BPR-2480]]): that is now the entry's Standard,
 		// Standard for a launcher, which does not send the writing settings.
-		// The entry's own arguments are the rendering's first part, and the
-		// argument checks read the list as it is started.
+		// [[BPR-2481]]: or the entry's own launch profile, which differs from
+		// it. The entry's own arguments are the rendering's first part, and
+		// the argument checks read the list as it is started.
 		if (launched.Rendered) {
-			if (const auto standard = core::standard_for(entry->Protocol, !entry->Preset); standard) {
-				launched.Rendered->Profile = core::standard_launch_profile(*standard);
+			if (auto launch = core::entry_launch_profile(*entry); launch && core::protocol_of(launch->Base) == launched.Protocol) {
+				launched.Rendered->Profile = std::move(*launch);
 			}
 			launched.Rendered->Fixed = entry->Arguments;
 			if (!render_agent_launch(launched)) {

@@ -3,6 +3,7 @@
 
 #include "bpr/core/agent_profile.hpp"
 #include "bpr/core/agent_run_policy.hpp"
+#include "bpr/core/skill_delivery.hpp"
 
 #include <compare>
 #include <cstddef>
@@ -178,8 +179,15 @@ namespace bpr::core {
 		/// Claude's print mode written `--print`.
 		std::optional<bool> LongPrint;
 		/// Whether `writing_settings` is sent.
-		std::optional<bool>       WritingSettings;
-		std::vector<launch_yours> Yours;
+		std::optional<bool> WritingSettings;
+		/// Delivery (decision 2, [[BPR-2481]]): where a built-in prompt's
+		/// instructions go and how a named skill reaches the run. An agent
+		/// entry keeps them as its Instructions and Skills settings
+		/// (`entry_launch_profile`); a profile on its own (a shared one)
+		/// carries them here.
+		std::optional<agent_instruction_delivery> Instructions;
+		std::optional<skill_delivery>             Skills;
+		std::vector<launch_yours>                 Yours;
 
 		auto operator<=>(const launch_profile&) const = default;
 	};
@@ -191,6 +199,14 @@ namespace bpr::core {
 	[[nodiscard]] auto resolved_launch_order(const launch_profile& aProfile) -> std::vector<launch_part>;
 	/// \brief Whether `writing_settings` is sent under \p aProfile.
 	[[nodiscard]] auto sends_writing_settings(const launch_profile& aProfile) noexcept -> bool;
+	/// \brief [[BPR-2481]]. \p aProfile with every value its base would
+	/// give anyway taken out: an order that is the base's, a form, a
+	/// sending or a delivery equal to the Standard's. Equal to
+	/// `standard_launch_profile(Base)` exactly when it differs in nothing.
+	[[nodiscard]] auto launch_profile_differences(launch_profile aProfile) -> launch_profile;
+	/// \brief [[BPR-2481]]. Whether \p aProfile says anything its Standard
+	/// does not. An entry whose profile does not is stored as no row.
+	[[nodiscard]] auto launch_profile_differs(const launch_profile& aProfile) -> bool;
 
 	/// \brief The first thing a profile says that it may not.
 	enum class launch_profile_problem : std::uint8_t {

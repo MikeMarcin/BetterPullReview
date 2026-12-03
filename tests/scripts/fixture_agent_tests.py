@@ -154,11 +154,12 @@ def check_staged_skills(claude: Path) -> None:
 
 
 def check_started_in_added_folder(claude: Path) -> None:
-    """[[BPR-2467]]. With BPR_FIXTURE_AGENT_START_IN_ADDED_FOLDER=1 the init
-    frame reports, as a launcher wrapper was seen to start Claude, the first
-    folder given as a separate `--add-dir PATH` pair followed by another
-    option. The `=` spelling, a pair that ends the arguments, and the mode
-    off leave it where it was started."""
+    """[[BPR-2467]], RFC-BPR-0134 ([[BPR-2482]]). With the
+    `separate-folder-is-start` quirk the init frame reports, as a launcher
+    wrapper was seen to start Claude, the first folder given as a separate
+    `--add-dir PATH` pair followed by another option. The `=` spelling, a
+    pair that ends the arguments, and no quirk leave it where it was
+    started."""
     with contained_temporary_directory(prefix="bpr-fixture-agent-cwd-") as root:
         first, second = Path(root) / "first", Path(root) / "second"
         first.mkdir()
@@ -171,16 +172,100 @@ def check_started_in_added_folder(claude: Path) -> None:
             ("before -p", ["--add-dir", str(second), "-p", *stream], True, second.as_posix()),
             ("the = spelling", ["-p", f"--add-dir={first}", f"--plugin-dir={first}", *stream], True, here),
             ("a spaced folder last", ["-p", *stream, "--add-dir", str(first)], True, here),
-            ("the mode off", ["-p", "--add-dir", str(first), *stream], False, here),
+            ("no quirk", ["-p", "--add-dir", str(first), *stream], False, here),
         ]
         for steerable in ("0", "1"):
             for name, arguments, moved, expected in cases:
                 env = {"BPR_FIXTURE_AGENT_STEERABLE": steerable, "BPR_FIXTURE_AGENT_PAUSE_MS": "0"}
-                if moved:
-                    env["BPR_FIXTURE_AGENT_START_IN_ADDED_FOLDER"] = "1"
-                done = run(claude, arguments, message, env)
+                quirk = ["--fixture-quirk", "separate-folder-is-start"] if moved else []
+                done = run(claude, [*quirk, *arguments], message, env)
                 init = frames(done.stdout)[0]
                 expect(done.returncode == 0 and init.get("subtype") == "init" and init.get("cwd") == expected, f"{name}: the init frame reports {expected}: {init}")
+
+
+def check_launcher_quirks(claude: Path, codex: Path) -> None:
+    """RFC-BPR-0134 ([[BPR-2482]]). Each launcher quirk, on the agent itself:
+    the command line that shipped before a fix fails as the launcher failed
+    it, and the one that shipped after answers. The courses that run them
+    through the application's own launch are qt_launch_quirk_courses."""
+    env = {"BPR_FIXTURE_AGENT_STEERABLE": "0", "BPR_FIXTURE_AGENT_PAUSE_MS": "0"}
+    stream = ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+    ask = lambda text: json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text}]}}) + "\n"
+    question = ask("What does this change do?")
+
+    def claude_run(quirk: str, arguments: list[str], text: str = question) -> subprocess.CompletedProcess:
+        return run(claude, ["--fixture-quirk", quirk, *arguments], text, env)
+
+    def answered(done: subprocess.CompletedProcess) -> bool:
+        return done.returncode == 0 and "Fixture answer" in claude_answer(done.stdout)
+
+    signed_out = lambda done: done.returncode == 1 and "401" in done.stderr and "authentication_error" in done.stderr
+    no_input = lambda done: done.returncode == 1 and "Input must be provided" in done.stderr
+
+    late = claude_run("print-first", [*stream, "-p"])
+    expect(signed_out(late), f"print-first: -p late answers 401 on standard error: {late.stderr}")
+    expect(answered(claude_run("print-first", ["-p", *stream])), "print-first: -p first answers")
+    expect(no_input(claude_run("always-print", ["--version"])) and no_input(claude_run("always-print", ["--help"])), "always-print: --version and --help need input")
+    expect(answered(claude_run("always-print", ["-p", *stream])), "always-print: a print run answers")
+    opened = claude_run("appends-argument", ["-p", *stream, "--disallowedTools", "WebSearch,WebFetch"])
+    expect(no_input(opened), f"appends-argument: an open rule list takes the launcher's argument: {opened.stderr}")
+    expect(answered(claude_run("appends-argument", ["-p", "--disallowedTools", "WebSearch,WebFetch", *stream])), "appends-argument: a closed list answers")
+    expect(no_input(claude_run("appends-argument", ["-p", *stream, "--add-dir", "/tmp"])), "appends-argument: an open folder list too")
+    marker = "FIXTURE_MARKER=launcher-kept"
+    report = ask("FIXTURE_REPORT_MARKER")
+    dropped = claude_run("drops-system-prompt", ["-p", "--append-system-prompt", marker, *stream], report)
+    expect(dropped.returncode == 0 and claude_answer(dropped.stdout) == "No instruction marker arrived.", f"drops-system-prompt: the system prompt never arrives: {dropped.stdout}")
+    inline = claude_run("drops-system-prompt", ["-p", *stream], ask(f"{marker}\nFIXTURE_REPORT_MARKER"))
+    expect(claude_answer(inline.stdout) == "Instruction marker arrived: launcher-kept.", f"drops-system-prompt: in the message it arrives: {inline.stdout}")
+    plain = run(claude, ["-p", "--append-system-prompt", marker, *stream], report, env)
+    expect(claude_answer(plain.stdout) == "Instruction marker arrived: launcher-kept.", "with no quirk the system prompt arrives")
+    settings = ["--settings", '{"disableAllHooks":true}']
+    expect(signed_out(claude_run("last-settings-win", ["-p", *settings, *stream])), "last-settings-win: a --settings passed on replaces the launcher's sign-in")
+    expect(answered(claude_run("last-settings-win", ["-p", *stream])), "last-settings-win: without one it answers")
+    expect(signed_out(claude_run("sign-in-in-user-settings", ["-p", "--setting-sources", "", *stream])), "sign-in-in-user-settings: no settings source hides the sign-in")
+    expect(answered(claude_run("sign-in-in-user-settings", ["-p", "--setting-sources", "user", *stream])), "sign-in-in-user-settings: user reads it")
+    bare = claude_run("bare-needs-a-key", ["-p", "--bare", *stream])
+    expect(bare.returncode == 1 and "Not logged in" in bare.stderr, "bare-needs-a-key: --bare is not logged in")
+    expect(answered(claude_run("bare-needs-a-key", ["-p", *stream])), "bare-needs-a-key: without it, answers")
+    expect(claude_run("own-option-first", ["-p", "--own-option", *stream]).returncode == 2, "own-option-first: its option anywhere but first exits 2")
+    expect(claude_run("own-option-first", ["--own-option", "--own-option", "-p", *stream]).returncode == 2, "own-option-first: given twice exits 2")
+    expect(answered(claude_run("own-option-first", ["--own-option", "-p", *stream])), "own-option-first: first and once answers")
+    elsewhere = frames(claude_run("enters-its-own-folder", ["-p", *stream]).stdout)[0]
+    expect(elsewhere.get("cwd") == "/sandbox/unrelated-repo", f"enters-its-own-folder: it reports its own folder: {elsewhere}")
+    told = frames(claude_run("enters-its-own-folder", ["-p", "--workdir=/work/review", *stream]).stdout)[0]
+    expect(told.get("cwd") == "/work/review", f"enters-its-own-folder: --workdir=PATH starts it there: {told}")
+    late_quirk = run(claude, ["-p", "--fixture-quirk", "print-first"], question, env)
+    expect(late_quirk.returncode == 2 and "comes first" in late_quirk.stderr, "--fixture-quirk anywhere but first is refused")
+
+    with contained_temporary_directory(prefix="bpr-fixture-agent-quirk-") as root:
+        plugin = Path(root) / "stage"
+        (plugin / ".claude-plugin").mkdir(parents=True)
+        (plugin / ".claude-plugin" / "plugin.json").write_text('{"name":"bpr-skills"}')
+        (plugin / "skills" / "fixture-voice").mkdir(parents=True)
+        (plugin / "skills" / "fixture-voice" / "SKILL.md").write_text("---\nname: fixture-voice\n---\nVoice.\n")
+        listed = frames(run(claude, ["-p", f"--plugin-dir={plugin}", *stream], question, env).stdout)[0]
+        expect("bpr-skills:fixture-voice" in json.dumps(listed), f"a staged plugin is listed: {listed}")
+        dropped_plugin = frames(claude_run("drops-plugin-folder", ["-p", f"--plugin-dir={plugin}", *stream]).stdout)[0]
+        expect("bpr-skills:fixture-voice" not in json.dumps(dropped_plugin), f"drops-plugin-folder: nothing staged is listed: {dropped_plugin}")
+
+    def codex_run(quirk: str, arguments: list[str], text: str = "What does this change do?") -> subprocess.CompletedProcess:
+        return run(codex, ["--fixture-quirk", quirk, "exec", "--json", *arguments, "-"], text, env)
+
+    def items(done: subprocess.CompletedProcess, kind: str) -> list[dict]:
+        return [frame["item"] for frame in frames(done.stdout) if frame.get("type") == "item.completed" and frame["item"]["type"] == kind]
+
+    refused = codex_run("refuses-cd", ["--cd", "/work/review"])
+    expect(refused.returncode == 2 and "'--cd'" in refused.stderr, f"refuses-cd: a separate --cd exits naming it: {refused.stderr}")
+    expect(codex_run("refuses-cd", ["--cd=/work/review"]).returncode == 0, "refuses-cd: --cd=PATH answers")
+    developer = ["-c", "developer_instructions=\"FIXTURE_MARKER=codex-kept\""]
+    kept = items(run(codex, ["exec", "--json", *developer, "-"], "FIXTURE_REPORT_MARKER", env), "agent_message")
+    expect(kept and kept[0]["text"] == "Instruction marker arrived: codex-kept.", f"with no quirk developer instructions arrive: {kept}")
+    lost = items(codex_run("drops-developer-instructions", developer, "FIXTURE_REPORT_MARKER"), "agent_message")
+    expect(lost and lost[0]["text"] == "No instruction marker arrived.", f"drops-developer-instructions: they never arrive: {lost}")
+    one = ["-c", "tools.web_search=false"]
+    both = [*one, "-c", 'web_search="disabled"']
+    expect(items(codex_run("user-web-search-live", one), "web_search"), "user-web-search-live: one override still searches")
+    expect(not items(codex_run("user-web-search-live", both), "web_search"), "user-web-search-live: both overrides do not")
 
 
 def check_held_turn(claude: Path) -> None:
@@ -418,6 +503,7 @@ def main() -> int:
     check_acp(agy)
     check_staged_skills(claude)
     check_started_in_added_folder(claude)
+    check_launcher_quirks(claude, codex)
     print("fixture-agent-answers:pass")
     return 0
 

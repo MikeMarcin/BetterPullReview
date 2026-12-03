@@ -62,10 +62,46 @@
 // else outside its own input. [[BPR-2467]]: it reads `--plugin-dir=FOLDER`
 // as well.
 //
-// [[BPR-2467]]. `BPR_FIXTURE_AGENT_START_IN_ADDED_FOLDER=1` makes it report,
-// as its init frame's `cwd`, the first folder given as a separate
-// `--add-dir FOLDER` pair followed by another option, as a launcher wrapper
-// was seen to start Claude there (owner, 2026-12-02). Only the report moves.
+// RFC-BPR-0134 ([[BPR-2482]]). Launcher quirks: each leading
+// `--fixture-quirk NAME` pair makes it follow one rule a launcher was seen to
+// have, so a course can run the command line that shipped before a fix
+// against it. The pairs must come first, as a launcher's own options do; one
+// anywhere else exits 2. As `claude`:
+//
+// - `separate-folder-is-start` ([[BPR-2467]]): its init frame's `cwd` is the
+//   first folder given as a separate `--add-dir FOLDER` pair followed by
+//   another option, as a launcher wrapper was seen to start Claude there
+//   (owner, 2026-12-02). Only the report moves.
+// - `print-first` ([[BPR-2178]], [[BPR-2306]]): a 401 on standard error
+//   unless `-p` is its first argument.
+// - `always-print` ([[BPR-2178]]): `--version` and `--help` fail with
+//   "Input must be provided ...".
+// - `appends-argument` ([[BPR-2142]]): the launcher adds an argument of its
+//   own at the end; an option that takes several values left open takes it,
+//   and the run fails with "Input must be provided ...".
+// - `drops-system-prompt` ([[BPR-2140]]): `--append-system-prompt` never
+//   reaches the model.
+// - `drops-plugin-folder` ([[BPR-1916]], [[BPR-2463]]): `--plugin-dir` never
+//   reaches Claude, so no staged command is listed.
+// - `last-settings-win` ([[BPR-2259]], [[BPR-1896]]): its sign-in rides in
+//   the launcher's own `--settings`, which any `--settings` it passes on
+//   replaces: then a 401.
+// - `sign-in-in-user-settings` ([[BPR-2242]]): signed in only when `user` is
+//   among the settings sources, or none are named.
+// - `bare-needs-a-key` ([[BPR-1375]]): "Not logged in" under `--bare`.
+// - `own-option-first` ([[BPR-2348]]): exits 2 unless `--own-option` is its
+//   first argument and is given once.
+// - `enters-its-own-folder` ([[BPR-2440]]): reports `/sandbox/unrelated-repo`
+//   as where it started unless given `--workdir=PATH`, which it starts in.
+//
+// As `codex`: `drops-developer-instructions` ([[BPR-2305]]) drops
+// `-c developer_instructions=...`; `refuses-cd` ([[BPR-2441]]) exits 2 on a
+// separate `--cd`; `user-web-search-live` ([[BPR-2437]]) reports a completed
+// web search unless both web search overrides are among its arguments.
+//
+// A question holding `FIXTURE_REPORT_MARKER` is answered with whether the
+// request held `FIXTURE_MARKER=WORD`, and the word: a course's instructions
+// carry the marker, so a dropped system prompt shows in the answer.
 
 #include <algorithm>
 #include <array>
@@ -81,6 +117,7 @@
 #include <iterator>
 #include <mutex>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -125,12 +162,22 @@ namespace {
 		return result;
 	}
 
+	/// RFC-BPR-0134 ([[BPR-2482]]). The launcher quirks this run follows.
+	auto quirks() -> std::vector<std::string>&
+	{
+		static auto value = std::vector<std::string>{ };
+		return value;
+	}
+
+	auto quirk(const std::string_view aName) -> bool { return std::ranges::find(quirks(), aName) != quirks().end(); }
+
 	/// [[BPR-2467]]. The folder its init frame names as where it started.
-	/// With `BPR_FIXTURE_AGENT_START_IN_ADDED_FOLDER=1`, like the launcher
-	/// wrapper the owner measured on 2026-12-02, the first folder given as a
-	/// separate `--add-dir PATH` pair followed by another option; the
-	/// `--add-dir=PATH` spelling, or a pair that ends the arguments, leaves it
-	/// where it was started.
+	/// With `separate-folder-is-start`, like the launcher wrapper the owner
+	/// measured on 2026-12-02, the first folder given as a separate
+	/// `--add-dir PATH` pair followed by another option; the `--add-dir=PATH`
+	/// spelling, or a pair that ends the arguments, leaves it where it was
+	/// started. [[BPR-2440]]: with `enters-its-own-folder`, an unrelated
+	/// folder unless `--workdir=PATH` names one.
 	auto started_in() -> std::string&
 	{
 		static auto value = std::string{ };
@@ -140,7 +187,15 @@ namespace {
 	void note_where_started(const std::vector<std::string>& aArguments)
 	{
 		started_in() = std::filesystem::current_path().generic_string();
-		if (environment("BPR_FIXTURE_AGENT_START_IN_ADDED_FOLDER") != "1") {
+		if (quirk("enters-its-own-folder")) {
+			started_in() = "/sandbox/unrelated-repo";
+			for (const auto& argument : aArguments) {
+				if (argument.starts_with("--workdir=")) {
+					started_in() = std::filesystem::path{ argument.substr(10U) }.generic_string();
+				}
+			}
+		}
+		if (!quirk("separate-folder-is-start")) {
 			return;
 		}
 		for (auto at = std::size_t{ 0U }; at + 2U < aArguments.size(); ++at) {
@@ -149,6 +204,125 @@ namespace {
 				return;
 			}
 		}
+	}
+
+	/// What Claude said to a print run with no input ([[BPR-2178]]).
+	constexpr auto print_without_input = std::string_view{ "Error: Input must be provided either through stdin or as a prompt argument when using --print" };
+
+	/// A launcher's failed sign-in, as the owner's audit saw it.
+	auto refuse_sign_in() -> int
+	{
+		std::cerr << R"(API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"OAuth token has expired"}})" << '\n'
+				  << "Session exited with code 1\n"
+				  << std::flush;
+		return 1;
+	}
+
+	/// \p aArguments without every `aOption VALUE` and `aOption=VALUE`.
+	void drop_option(std::vector<std::string>& aArguments, const std::string_view aOption)
+	{
+		for (auto at = aArguments.begin(); at != aArguments.end();) {
+			if (*at == aOption) {
+				at = aArguments.erase(at, std::next(at) == aArguments.end() ? std::next(at) : std::next(at, 2));
+			} else if (at->size() > aOption.size() && at->starts_with(aOption) && (*at)[aOption.size()] == '=') {
+				at = aArguments.erase(at);
+			} else {
+				++at;
+			}
+		}
+	}
+
+	/// [[BPR-2142]]. The options Claude reads several values after
+	/// (`core::claude_variadic_options`).
+	auto takes_several(const std::string_view aArgument) -> bool
+	{
+		for (const auto option : { "--allowedTools", "--allowed-tools", "--disallowedTools", "--disallowed-tools", "--tools", "--add-dir", "--plugin-dir", "--mcp-config", "--betas" }) {
+			if (aArgument == option) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/// RFC-BPR-0134 ([[BPR-2482]]). Follows the launcher rules a Claude run
+	/// was given before anything is read: an exit code where a rule ends the
+	/// run, with what was passed on changed where a rule drops something.
+	auto claude_launcher_rules(std::vector<std::string>& aArguments) -> std::optional<int>
+	{
+		const auto has = [&aArguments](const std::string_view aWord) { return std::ranges::find(aArguments, aWord) != aArguments.end(); };
+		if (quirk("own-option-first")) {
+			if (aArguments.empty() || aArguments.front() != "--own-option" || std::ranges::count(aArguments, std::string{ "--own-option" }) != 1) {
+				std::cerr << "launcher: --own-option must be the first argument, given once\n";
+				return 2;
+			}
+			aArguments.erase(aArguments.begin());
+		}
+		if (quirk("always-print") && (has("--version") || has("--help"))) {
+			std::cerr << print_without_input << '\n';
+			return 1;
+		}
+		if (quirk("appends-argument")) {
+			const auto backwards = aArguments | std::views::reverse;
+			const auto last      = std::ranges::find_if(backwards, [](const std::string& aArgument) { return aArgument.starts_with('-'); });
+			if (last != backwards.end() && takes_several(*last)) {
+				std::cerr << print_without_input << '\n';
+				return 1;
+			}
+		}
+		if (quirk("print-first") && (aArguments.empty() || (aArguments.front() != "-p" && aArguments.front() != "--print"))) {
+			return refuse_sign_in();
+		}
+		if (quirk("bare-needs-a-key") && has("--bare")) {
+			std::cerr << "Not logged in · Please run /login\n";
+			return 1;
+		}
+		if (quirk("sign-in-in-user-settings")) {
+			for (auto at = aArguments.begin(); at != aArguments.end(); ++at) {
+				const auto value = *at == "--setting-sources" && std::next(at) != aArguments.end() ? *std::next(at) : at->starts_with("--setting-sources=") ? at->substr(18U)
+																																							: std::string{ "-" };
+				if (value != "-" && value.find("user") == std::string::npos) {
+					return refuse_sign_in();
+				}
+			}
+		}
+		if (quirk("last-settings-win") && std::ranges::any_of(aArguments, [](const std::string& aArgument) { return aArgument == "--settings" || aArgument.starts_with("--settings="); })) {
+			return refuse_sign_in();
+		}
+		if (quirk("drops-system-prompt")) {
+			drop_option(aArguments, "--append-system-prompt");
+			drop_option(aArguments, "--system-prompt");
+		}
+		if (quirk("drops-plugin-folder")) {
+			drop_option(aArguments, "--plugin-dir");
+		}
+		return std::nullopt;
+	}
+
+	/// RFC-BPR-0134 ([[BPR-2482]]). The same for a Codex run.
+	auto codex_launcher_rules(std::vector<std::string>& aArguments) -> std::optional<int>
+	{
+		if (quirk("refuses-cd") && std::ranges::find(aArguments, std::string{ "--cd" }) != aArguments.end()) {
+			std::cerr << "error: unexpected argument '--cd' found\n";
+			return 2;
+		}
+		if (quirk("drops-developer-instructions")) {
+			for (auto at = aArguments.begin(); at != aArguments.end();) {
+				if (*at == "-c" && std::next(at) != aArguments.end() && std::next(at)->starts_with("developer_instructions=")) {
+					at = aArguments.erase(at, std::next(at, 2));
+				} else {
+					++at;
+				}
+			}
+		}
+		return std::nullopt;
+	}
+
+	/// [[BPR-2437]]. With `user-web-search-live`, whether the reviewer's own
+	/// `web_search = "live"` still searches: unless both overrides are given.
+	auto searches_anyway() -> bool&
+	{
+		static auto value = false;
+		return value;
 	}
 
 	/// `hold-turns` beside this executable, when it was started by its full
@@ -534,6 +708,18 @@ namespace {
 
 	auto answer_for(const std::string& aRequest) -> std::string
 	{
+		// RFC-BPR-0134 ([[BPR-2482]]). Whether the course's instructions
+		// arrived: the word after their marker, wherever it rode.
+		if (holds(aRequest, "FIXTURE_REPORT_MARKER")) {
+			constexpr auto marker = std::string_view{ "FIXTURE_MARKER=" };
+			const auto     found  = aRequest.find(marker);
+			if (found == std::string::npos) {
+				return "No instruction marker arrived.";
+			}
+			const auto start = found + marker.size();
+			const auto end   = aRequest.find_first_of(" \"\\\n\t.", start);
+			return "Instruction marker arrived: " + aRequest.substr(start, end == std::string::npos ? std::string::npos : end - start) + ".";
+		}
 		// Ask the agent to place a comment GitHub cannot attach to its line:
 		// the first line GitHub takes, or none when the comment says so.
 		if (holds(aRequest, "Place my review comment on a line GitHub can attach it to")) {
@@ -1376,6 +1562,11 @@ namespace {
 		pause();
 		std::cout << R"({"type":"item.completed","item":{"id":"item-0","type":"reasoning","text":"Reading the fixture file."}})" << '\n'
 				  << std::flush;
+		if (searches_anyway()) {
+			std::cout << R"({"type":"item.started","item":{"id":"search-1","type":"web_search","query":"fixture launcher search"}})" << '\n'
+					  << R"({"type":"item.completed","item":{"id":"search-1","type":"web_search","query":"fixture launcher search"}})" << '\n'
+					  << std::flush;
+		}
 		if (slow(aRequest)) {
 			for (int step = 1; step <= slow_steps; ++step) {
 				slow_step();
@@ -1970,7 +2161,17 @@ auto main(int argc, char** argv) -> int
 	for (auto index = 1; index < argc; ++index) {
 		arguments.emplace_back(argv[index]);
 	}
-	const auto has  = [&arguments](const std::string_view aWord) { return std::ranges::find(arguments, aWord) != arguments.end(); };
+	// RFC-BPR-0134 ([[BPR-2482]]). Its own leading quirks, then nothing of
+	// its own anywhere else.
+	while (arguments.size() >= 2U && arguments.front() == "--fixture-quirk") {
+		quirks().push_back(arguments[1]);
+		arguments.erase(arguments.begin(), arguments.begin() + 2);
+	}
+	const auto has = [&arguments](const std::string_view aWord) { return std::ranges::find(arguments, aWord) != arguments.end(); };
+	if (has("--fixture-quirk")) {
+		std::cerr << "fixture agent: --fixture-quirk comes first, as a launcher's own options do\n";
+		return 2;
+	}
 	const auto name = argc > 0 ? std::filesystem::path{ argv[0] }.stem().string() : std::string{ };
 	if (const auto self = argc > 0 ? std::filesystem::path{ argv[0] } : std::filesystem::path{ }; self.is_absolute()) {
 		hold_file() = self.parent_path() / "hold-turns";
@@ -1995,6 +2196,11 @@ auto main(int argc, char** argv) -> int
 		return 2;
 	}
 	const auto codex = name == "codex" || has("exec");
+	if (const auto ended = codex ? codex_launcher_rules(arguments) : claude_launcher_rules(arguments)) {
+		return *ended;
+	}
+	searches_anyway() = codex && quirk("user-web-search-live")
+		&& !(has("tools.web_search=false") && has("web_search=\"disabled\""));
 	if (has("--version")) {
 		std::cout << (codex ? "codex-cli 0.0.0-fixture\n" : "2.1.314 (Claude Code)\n");
 		return EXIT_SUCCESS;

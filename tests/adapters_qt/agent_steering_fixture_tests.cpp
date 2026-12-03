@@ -9,7 +9,8 @@
 ///
 /// [[BPR-2467]]. And a Claude run given folders (staged skills, the scratch
 /// grant) through the real launcher against the fixture agent playing the
-/// launcher wrapper that starts Claude in the first separate `--add-dir PATH`:
+/// launcher wrapper that starts Claude in the first separate `--add-dir PATH`
+/// (its `separate-folder-is-start` quirk, [[BPR-2482]]):
 /// as the launch is built it starts in the workspace and answers; with its
 /// folders given the old spaced way it ends in `working_directory_mismatch`,
 /// named as the folder BetterPullReview made.
@@ -229,10 +230,11 @@ namespace {
 		if (aSpaced) {
 			launch->Arguments = spaced(launch->Arguments);
 		}
+		// RFC-BPR-0134 ([[BPR-2482]]). The wrapper is the fixture's quirk.
+		launch->Arguments.insert(launch->Arguments.begin(), { "--fixture-quirk", "separate-folder-is-start" });
 		launch->WorkingDirectory           = workspace.path().toStdString();
 		launch->ExpectedWorkingDirectories = { workspace.path().toStdString(), QDir{ workspace.path() }.canonicalPath().toStdString() };
 		launch->Run                        = core::agent_run_id{ 9U };
-		launch->Environment.emplace_back("BPR_FIXTURE_AGENT_START_IN_ADDED_FOLDER", "1");
 		launch->Environment.emplace_back("BPR_FIXTURE_AGENT_STEERABLE", "0");
 		launch->Environment.emplace_back("BPR_FIXTURE_AGENT_PAUSE_MS", "1");
 		auto launcher = adapters::agent::agent_process_launcher{ };

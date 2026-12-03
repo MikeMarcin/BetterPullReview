@@ -103,9 +103,9 @@ namespace bpr::application {
 			core::agent_instruction_delivery Delivery = core::agent_instruction_delivery::system_prompt;
 			environment_reader               Parent;
 			agent_run_checks                 Checks = agent_run_checks::strict;
-			// RFC-BPR-0134 ([[BPR-2480]]). The entry's own Standard, which its
-			// runs render through.
-			core::launch_standard Standard = core::launch_standard::claude_code;
+			// RFC-BPR-0134 ([[BPR-2480]], [[BPR-2481]]). The entry's own launch
+			// profile, which its runs render through.
+			std::optional<core::launch_profile> Launch;
 		};
 
 		/// [[BPR-2305]]. A model answers in about this long; more is a check
@@ -195,7 +195,7 @@ namespace bpr::application {
 		[[nodiscard]] auto probe_codex_instructions(agent_process_port& aProcess, const codex_probe& aProbe, const std::string& aVersion, const std::stop_token& aStop) -> probe_answer
 		{
 			const auto run = [&](const core::agent_instruction_delivery aDelivery) {
-				return aProcess.run(build_codex_instructions_probe(aProbe.Profile, aProbe.Program, aProbe.Leading, aDelivery, aProbe.Parent), codex_probe_timeout_milliseconds, { }, aStop);
+				return aProcess.run(build_codex_instructions_probe(aProbe.Profile, aProbe.Program, aProbe.Leading, aDelivery, aProbe.Parent, aProbe.Launch), codex_probe_timeout_milliseconds, { }, aStop);
 			};
 			const auto first = run(aProbe.Delivery);
 			auto       ran   = run_of(first, 1U);
@@ -233,7 +233,7 @@ namespace bpr::application {
 		/// first line it wrote and the version its own check printed.
 		[[nodiscard]] auto probe_claude_stream(agent_process_port& aProcess, const codex_probe& aProbe, const std::string& aVersion, const std::stop_token& aStop) -> probe_answer
 		{
-			const auto answer = aProcess.run(build_claude_stream_probe(aProbe.Profile, aProbe.Program, aProbe.Leading, aProbe.Parent, aProbe.Checks, aProbe.Standard), codex_probe_timeout_milliseconds, { }, aStop);
+			const auto answer = aProcess.run(build_claude_stream_probe(aProbe.Profile, aProbe.Program, aProbe.Leading, aProbe.Parent, aProbe.Checks, aProbe.Launch), codex_probe_timeout_milliseconds, { }, aStop);
 			const auto ran    = run_of(answer, 1U);
 			if (claude_stream_answered(answer)) {
 				// [[BPR-2178]]. With no check command, or one refused as a `-p`
@@ -1679,7 +1679,7 @@ namespace bpr::application {
 												 .Delivery = entry->Instructions,
 												 .Parent   = host.Dependencies.Parent,
 												 .Checks   = entry->StrictRunChecks ? agent_run_checks::strict : agent_run_checks::relaxed,
-												 .Standard = core::standard_for(entry->Protocol, !entry->Preset).value_or(core::launch_standard::claude_code) };
+												 .Launch   = core::entry_launch_profile(*entry) };
 			}
 			struct custom
 			{
@@ -1760,9 +1760,9 @@ namespace bpr::application {
 		// version and its answer, or its failed sign-in, the status.
 		auto printProbe = std::optional<agent_launch_request>{ };
 		if (built && agent == core::setup_agent::claude_code && profile->Protocol == core::agent_protocol::claude_stream_json) {
-			const auto* const entry    = host.preferred_entry();
-			const auto        standard = entry != nullptr && entry->Protocol == core::agent_protocol::claude_stream_json ? core::standard_for(entry->Protocol, !entry->Preset) : std::nullopt;
-			printProbe                 = build_claude_stream_probe(*profile, path, leading, host.Dependencies.Parent, agent_run_checks::strict, standard.value_or(core::launch_standard::claude_code));
+			const auto* const entry  = host.preferred_entry();
+			const auto        launch = entry != nullptr && entry->Protocol == core::agent_protocol::claude_stream_json ? core::entry_launch_profile(*entry) : std::nullopt;
+			printProbe               = build_claude_stream_probe(*profile, path, leading, host.Dependencies.Parent, agent_run_checks::strict, launch);
 		}
 		host.begin_check(core::operation_action::agent_status_check);
 		if (!built || host.Dependencies.Process == nullptr) {

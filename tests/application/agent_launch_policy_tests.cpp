@@ -744,7 +744,7 @@ namespace {
 		// RFC-BPR-0134 ([[BPR-2480]]). A custom agent's check renders through
 		// its own Standard, as its runs do: a launcher's sends none of this
 		// app's writing settings and keeps every other rule.
-		const auto launcher = application::build_claude_stream_probe(claude, "/opt/tools/launcher", leading, reader(), application::agent_run_checks::strict, core::launch_standard::claude_launcher);
+		const auto launcher = application::build_claude_stream_probe(claude, "/opt/tools/launcher", leading, reader(), application::agent_run_checks::strict, core::standard_launch_profile(core::launch_standard::claude_launcher));
 		expect(has(probe.Arguments, "--settings") && !has(launcher.Arguments, "--settings"), "a launcher's check sends no writing settings");
 		auto withoutSettings = probe.Arguments;
 		if (const auto at = index_of(withoutSettings, "--settings"); at + 1U < withoutSettings.size()) {

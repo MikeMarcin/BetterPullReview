@@ -5855,7 +5855,7 @@ namespace bpr::application {
 	}
 
 	auto build_codex_instructions_probe(const core::agent_profile& aProfile, std::string aExecutable, const std::span<const std::string> aLeading,
-										const core::agent_instruction_delivery aDelivery, const environment_reader& aParent) -> agent_launch_request
+										const core::agent_instruction_delivery aDelivery, const environment_reader& aParent, const std::optional<core::launch_profile>& aLaunch) -> agent_launch_request
 	{
 		auto request       = agent_launch_request{ };
 		request.Protocol   = core::agent_protocol::codex_jsonl_exec;
@@ -5874,6 +5874,9 @@ namespace bpr::application {
 		}
 		request.Rendered               = rendered_launch(core::launch_standard::codex_jsonl, std::move(intent), { aLeading.begin(), aLeading.end() });
 		request.Rendered->CodexSandbox = core::codex_sandbox_mode::read_only;
+		if (aLaunch && core::protocol_of(aLaunch->Base) == core::agent_protocol::codex_jsonl_exec) {
+			request.Rendered->Profile = *aLaunch;
+		}
 		static_cast<void>(render_agent_launch(request));
 		request.Environment = materialize_agent_environment(aProfile, aParent);
 		request.Path        = core::agent_run_path::agent_check;
@@ -5888,7 +5891,7 @@ namespace bpr::application {
 	auto names_agent_folder(const agent_launch_request& aRequest) noexcept -> bool { return aRequest.WritingOnly || !aRequest.WorkingDirectory.empty(); }
 
 	auto build_claude_stream_probe(const core::agent_profile& aProfile, std::string aExecutable, const std::span<const std::string> aLeading, const environment_reader& aParent,
-								   const agent_run_checks aChecks, const core::launch_standard aStandard) -> agent_launch_request
+								   const agent_run_checks aChecks, const std::optional<core::launch_profile>& aLaunch) -> agent_launch_request
 	{
 		auto request       = agent_launch_request{ };
 		request.Protocol   = core::agent_protocol::claude_stream_json;
@@ -5897,7 +5900,10 @@ namespace bpr::application {
 		// RFC-BPR-0134. Rendered as a fresh tool-free writing run is.
 		auto intent = core::launch_intent{ .Protocol = core::agent_protocol::claude_stream_json, .WritingSettings = std::string{ claude_writing_settings } };
 		intent.Restrictions.assign(claude_writing_restrictions.begin(), claude_writing_restrictions.end() - 2);
-		request.Rendered                           = rendered_launch(aStandard, std::move(intent), { aLeading.begin(), aLeading.end() });
+		request.Rendered = rendered_launch(core::launch_standard::claude_code, std::move(intent), { aLeading.begin(), aLeading.end() });
+		if (aLaunch && core::protocol_of(aLaunch->Base) == core::agent_protocol::claude_stream_json) {
+			request.Rendered->Profile = *aLaunch;
+		}
 		request.Rendered->Claude                   = core::claude_argument_expectation{ };
 		request.Rendered->Claude->UserSettingsOnly = true;
 		request.Rendered->Claude->McpOff           = true;

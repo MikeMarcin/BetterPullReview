@@ -1212,6 +1212,20 @@ if(TARGET bpr_fixture_agent)
         ENVIRONMENT "${bpr_qt_github_common_environment}"
         PASS_REGULAR_EXPRESSION "agent-antigravity-fixture-tests:pass"
         TIMEOUT 180)
+    # RFC-BPR-0134 ([[BPR-2482]], AC08). A course per Shape card: an added
+    # agent running the fixture agent with a launcher quirk, through the
+    # entry process and the real launcher.
+    bpr_add_executable(test_better_pull_review_qt_launch_quirk_courses launch_quirk_courses.cpp)
+    target_link_libraries(test_better_pull_review_qt_launch_quirk_courses PRIVATE BetterPullReview::AdapterAgent BetterPullReview::Platform Qt6::Core $<$<PLATFORM_ID:Windows>:Advapi32>)
+    add_dependencies(test_better_pull_review_qt_launch_quirk_courses bpr_fixture_agent)
+    bpr_enable_hardening(test_better_pull_review_qt_launch_quirk_courses)
+    bpr_enable_warnings(test_better_pull_review_qt_launch_quirk_courses)
+    bpr_add_network_isolated_test(NAME qt_launch_quirk_courses
+        COMMAND test_better_pull_review_qt_launch_quirk_courses "${CMAKE_BINARY_DIR}/fixture-agent")
+    set_tests_properties(qt_launch_quirk_courses PROPERTIES
+        ENVIRONMENT "${bpr_qt_github_common_environment}"
+        PASS_REGULAR_EXPRESSION "launch-quirk-courses:pass"
+        TIMEOUT 180)
 endif()
 
 # [[BPR-1301]]. The Claude process wrapper through the real launcher: path

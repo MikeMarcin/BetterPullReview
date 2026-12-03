@@ -427,7 +427,9 @@ namespace bpr::qt {
 			result.StrictRunChecks       = true;
 			result.RelyOnLauncherSandbox = false;
 		}
-		return result;
+		// RFC-BPR-0134 ([[BPR-2481]]). A launch profile follows a change of
+		// protocol or kind as the core says it may.
+		return core::fit_entry_launch(std::move(result));
 	}
 
 	void agent_entry_dialog::settle()

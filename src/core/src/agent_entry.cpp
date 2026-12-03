@@ -76,6 +76,7 @@ namespace bpr::core {
 		case agent_entry_refusal::launcher_sandbox_not_custom_codex: return "launcher_sandbox_not_custom_codex";
 		case agent_entry_refusal::unsupported_web_search:            return "unsupported_web_search";
 		case agent_entry_refusal::settings_unreadable:               return "settings_unreadable";
+		case agent_entry_refusal::invalid_launch_profile:            return "invalid_launch_profile";
 		}
 		return "invalid_name";
 	}
@@ -97,6 +98,7 @@ namespace bpr::core {
 		case agent_entry_refusal::launcher_sandbox_not_custom_codex: return "Only a custom Codex agent can rely on its launcher's sandbox.";
 		case agent_entry_refusal::unsupported_web_search:            return "That agent doesn't take that Web search setting.";
 		case agent_entry_refusal::settings_unreadable:               return "Your saved agents couldn't be read, so this change can't be saved.";
+		case agent_entry_refusal::invalid_launch_profile:            return "This agent's launch options say something its command line can't, so they can't be saved.";
 		}
 		return "That agent cannot be kept.";
 	}
@@ -158,6 +160,47 @@ namespace bpr::core {
 		return agent_web_search::off;
 	}
 
+	auto entry_launch_profile(const agent_entry& aEntry) -> std::optional<launch_profile>
+	{
+		const auto standard = standard_for(aEntry.Protocol, !aEntry.Preset);
+		if (!standard) {
+			return std::nullopt;
+		}
+		auto profile = aEntry.Launch && aEntry.Launch->Base == *standard ? *aEntry.Launch : standard_launch_profile(*standard);
+		if (aEntry.Instructions != agent_instruction_delivery::system_prompt) {
+			profile.Instructions = aEntry.Instructions;
+		} else {
+			profile.Instructions.reset();
+		}
+		if (aEntry.Skills != skill_delivery::native) {
+			profile.Skills = aEntry.Skills;
+		} else {
+			profile.Skills.reset();
+		}
+		return profile;
+	}
+
+	auto fit_entry_launch(agent_entry aEntry) -> agent_entry
+	{
+		const auto standard = standard_for(aEntry.Protocol, !aEntry.Preset);
+		if (!aEntry.Launch || !standard || protocol_of(aEntry.Launch->Base) != protocol_of(*standard)) {
+			aEntry.Launch.reset();
+			return aEntry;
+		}
+		aEntry.Launch->Base         = *standard;
+		aEntry.Launch->BaseRevision = std::min(aEntry.Launch->BaseRevision, launch_standard_revision(*standard));
+		aEntry.Launch->Instructions.reset();
+		aEntry.Launch->Skills.reset();
+		if (aEntry.Preset) {
+			aEntry.Launch->WritingSettings.reset();
+		}
+		aEntry.Launch = launch_profile_differences(std::move(*aEntry.Launch));
+		if (!launch_profile_differs(*aEntry.Launch)) {
+			aEntry.Launch.reset();
+		}
+		return aEntry;
+	}
+
 	auto inspect_agent_entry(const agent_entry& aEntry) -> std::optional<agent_entry_refusal>
 	{
 		if (aEntry.Name.empty() || aEntry.Name.size() > maximum_agent_entry_name_bytes || !plain_text(aEntry.Name)
@@ -210,6 +253,15 @@ namespace bpr::core {
 		}
 		if (!aEntry.Effort.empty() && (!program || !valid_agent_effort(*program, aEntry.Effort))) {
 			return agent_entry_refusal::invalid_effort;
+		}
+		// RFC-BPR-0134 ([[BPR-2481]], AC15). A launch profile is saved only
+		// on the entry's own Standard, with its Delivery in the entry's
+		// settings, and only when the core's profile check takes it.
+		if (aEntry.Launch) {
+			const auto standard = standard_for(aEntry.Protocol, !aEntry.Preset);
+			if (!standard || aEntry.Launch->Base != *standard || aEntry.Launch->Instructions || aEntry.Launch->Skills || inspect_launch_profile(*aEntry.Launch)) {
+				return agent_entry_refusal::invalid_launch_profile;
+			}
 		}
 		return std::nullopt;
 	}

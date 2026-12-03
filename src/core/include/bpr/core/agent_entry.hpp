@@ -5,6 +5,7 @@
 #include "bpr/core/agent_run_policy.hpp"
 #include "bpr/core/agent_setup.hpp"
 #include "bpr/core/agent_wrapper.hpp"
+#include "bpr/core/launch_profile.hpp"
 #include "bpr/core/skill_delivery.hpp"
 
 #include <cstddef>
@@ -97,6 +98,15 @@ namespace bpr::core {
 		/// read-only run stays read-only. A popular agent, and any agent that
 		/// does not speak a Codex protocol, may not turn it on.
 		bool RelyOnLauncherSandbox = false;
+		/// RFC-BPR-0134 ([[BPR-2481]]). How this entry's command line is
+		/// written where it differs from its Standard (`standard_for` its
+		/// protocol, custom or not); none for an entry on its Standard, which
+		/// is every new and every carried-over one. Its Delivery is
+		/// `Instructions` and `Skills` above, never held here twice
+		/// (`entry_launch_profile` joins them). A launch profile is not a
+		/// capability: Scratch folder starts, MCP servers, Web search, Strict
+		/// run checks and Rely on the launcher's sandbox stay the entry's own.
+		std::optional<launch_profile> Launch;
 		/// Host-minted incarnation; replacement/reset never inherits a reused slot.
 		std::string Identity;
 
@@ -129,6 +139,11 @@ namespace bpr::core {
 		/// [[BPR-2254]]. The saved agents could not be read, so no change to
 		/// them can be kept.
 		settings_unreadable,
+		/// RFC-BPR-0134 ([[BPR-2481]], AC15). The entry's launch profile is
+		/// not its Standard's, holds its Delivery twice, or says something
+		/// `inspect_launch_profile` refuses (a reviewer's argument that
+		/// widens web search among them). It cannot be saved.
+		invalid_launch_profile,
 	};
 	[[nodiscard]] auto stable_name(agent_entry_refusal aRefusal) noexcept -> std::string_view;
 	/// \brief One line for the reviewer.
@@ -185,6 +200,20 @@ namespace bpr::core {
 	/// Claude Code and Codex, Off for Antigravity CLI and the plain-text
 	/// harness.
 	[[nodiscard]] auto migrated_web_search_for(agent_protocol aProtocol) noexcept -> agent_web_search;
+
+	/// \brief RFC-BPR-0134 ([[BPR-2481]]). The launch profile \p aEntry
+	/// launches with: its `Launch`, or its Standard, with its Instructions
+	/// and Skills settings as the profile's Delivery. None for the
+	/// plain-text harness, which is given no arguments. An entry with the
+	/// system prompt and native skills on its Standard gives a profile that
+	/// differs in nothing (`launch_profile_differs`).
+	[[nodiscard]] auto entry_launch_profile(const agent_entry& aEntry) -> std::optional<launch_profile>;
+	/// \brief RFC-BPR-0134 ([[BPR-2481]]). \p aEntry with its `Launch` kept
+	/// to what its protocol and kind allow, after an edit changed either: a
+	/// profile of another protocol is dropped, one of the same protocol moves
+	/// to the entry's Standard, an agent added as itself sends the hardening
+	/// part (decision 6), and a profile left saying nothing is none.
+	[[nodiscard]] auto fit_entry_launch(agent_entry aEntry) -> agent_entry;
 
 	/// \brief Why one entry may not be kept, or nothing.
 	[[nodiscard]] auto inspect_agent_entry(const agent_entry& aEntry) -> std::optional<agent_entry_refusal>;
