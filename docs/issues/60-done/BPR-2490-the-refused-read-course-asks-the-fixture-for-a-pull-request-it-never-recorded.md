@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2490"
 title: "The refused-read course asks the fixture for a pull request it never recorded, so the GitHub CLI denial reads as unusable data"
-status: "In Progress"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P1"
 platforms: ["mac", "win", "linux"]
 metadata: {"kind":"defect","found_by":"the RFC-BPR-0134 implementer, 2026-12-03, on main: application_setup_destination_public_path fails","reservation":"docs/issues/_reservations/BPR-2490--BPR-2491--caebd75a08bd.json","breaking_commit":"8a4ac5d0a","related":["BPR-1200","BPR-2468"],"acceptance":["BPR-2490:denial-carded","BPR-2490:neighbours","BPR-2490:gates"]}
+acceptance: [{"criterion":"BPR-2490:denial-carded","outcome":"pass","revision":"0c2539d81","evidence":{"kind":"command","detail":"failed before on a9e9d67fd (no card; Home line 'GitHub returned data that BetterPullReview could not safely use.'); passes with the pull request read recorded and refused","command":"ctest --preset dev -R '^application_setup_destination_public_path$'"}},{"criterion":"BPR-2490:neighbours","outcome":"pass","revision":"0c2539d81","evidence":{"kind":"command","detail":"refused_first_read, selected_file_safety, nested_overview_folders, account_setup, profile_multi_window, home_open_feedback (device and --gh-cli), close_review pass","command":"ctest --preset dev -R '^(application_(refused_first_read|selected_file_safety|nested_overview_folders|account_setup|profile_multi_window|home_open_feedback|home_open_feedback_cli)_public_path|application_close_review)$'"}},{"criterion":"BPR-2490:gates","outcome":"pass","revision":"0c2539d81","evidence":{"kind":"command","detail":"clang-format 22.1.8 clean; tidy.py --warnings-as-errors on github_public_path_fixture.cpp passed; documentation gate DOCUMENTATION_OK","command":"python3 _coding-standard/scripts/tidy.py --warnings-as-errors --paths src/app/src/github_public_path_fixture.cpp; python3 scripts/verify_documentation.py --root ."}}]
 ---
 
 # BPR-2490: The refused-read course asks the fixture for a pull request it never recorded
