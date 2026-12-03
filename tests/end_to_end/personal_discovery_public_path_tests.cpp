@@ -159,15 +159,6 @@ namespace {
 		return reads;
 	}
 
-	[[nodiscard]] auto only_discovery(const std::vector<std::string>& aOperations) -> bool
-	{
-		return std::ranges::all_of(aOperations, [](const std::string& aOperation) {
-			return aOperation == "SearchPersonalPullRequests" || aOperation == "ListRequestedReviewers" || aOperation == "GetPullRequest" || aOperation == "ListReviews"
-				// [[BPR-1680]]. Home's batched read of retained pull requests.
-				|| aOperation == "ListHomePullRequests" || aOperation == "ListHomeReviewMembership";
-		});
-	}
-
 	/// [[BPR-1680]]. The refreshes that ended, as the profile's diagnostics
 	/// file records them, each printed with its reads, requests and duration.
 	[[nodiscard]] auto discovery_refreshes(const std::filesystem::path& aRoot, const std::string_view aLabel) -> std::vector<core::discovery_diagnosis>
@@ -842,15 +833,17 @@ try {
 			 "saving the repository runs one discovery refresh", diagnose);
 	const auto served = evidence();
 	const auto reads  = reads_since(served, before, cliCourse);
-	if (served.DiscoverySearches != 4U || reads.size() != 8U) {
+	if (served.DiscoverySearches != 4U || reads.size() != 6U) {
 		std::cerr << "searches=" << served.DiscoverySearches << " details=" << served.DiscoveryDetailReads << " reads:";
 		for (const auto& read : reads) {
 			std::cerr << ' ' << read;
 		}
 		std::cerr << '\n';
 	}
-	expect(served.DiscoverySearches == 4U && served.DiscoveryDetailReads == 4U && reads.size() == 8U && only_discovery(reads),
-		   "one refresh uses personal searches and bounded reviewer/metadata reads; no files, diffs or conversations");
+	expect(served.DiscoverySearches == 4U && reads.size() == 6U
+			   && std::ranges::count(reads, "SearchPersonalPullRequests") == 2
+			   && std::ranges::count(reads, "ListHomeReviewMembership") == 1 && std::ranges::count(reads, "GetPullRequest") == 3,
+		   "one refresh reads both searches, direct membership and three PR summaries, using the authored metadata for reviewers");
 	auto terms = served.DiscoverySearchTerms;
 	std::ranges::sort(terms);
 	terms.erase(std::ranges::unique(terms).begin(), terms.end());
@@ -1154,21 +1147,22 @@ try {
 	if (cliCourse) {
 		expect(evidence().MaximumConcurrentAccountReads >= 2U, "a CLI account's held searches overlap on its background lanes");
 	}
-	std::cerr << "refresh searches=" << evidence().DiscoverySearches << " details=" << evidence().DiscoveryDetailReads << " reads=" << reads_since(evidence(), beforeRefresh, cliCourse).size() << " reused=" << discovery().Statistics.Reused << "\n";
-	expect(evidence().DiscoverySearches == 6U && evidence().DiscoveryDetailReads <= 12U && reads_since(evidence(), beforeRefresh, cliCourse).size() <= 32U
-			   && only_discovery(reads_since(evidence(), beforeRefresh, cliCourse)),
-		   "Refresh reads retained PR metadata and review summaries before the bounded personal searches");
-	// [[BPR-1680]]. The searches reuse retained reads for #4001 and #4002.
-	// #4003's retained read establishes that its review request is fulfilled.
-	expect(discovery().Statistics.Reused == 2U && evidence().DiscoveryDetailReads == 6U, "the searches reuse the two matching retained reads");
-	// [[BPR-1680]]. The four retained pull requests of the one repository
-	// are one GraphQL read; #17, the recorded review, has more reviews than a
-	// page there, so it alone is read the REST way.
-	{
-		const auto refreshReads = reads_since(evidence(), beforeRefresh, cliCourse);
-		expect(std::ranges::count(refreshReads, "ListHomePullRequests") == 1 && std::ranges::count(refreshReads, "ListReviews") == 1,
-			   "the retained pull requests are one batched read, with one paged out to REST");
+	const auto refreshed    = evidence();
+	const auto refreshReads = reads_since(refreshed, beforeRefresh, cliCourse);
+	std::cerr << "refresh searches=" << refreshed.DiscoverySearches << " details=" << refreshed.DiscoveryDetailReads
+			  << " reused=" << discovery().Statistics.Reused << " reads:";
+	for (const auto& read : refreshReads) {
+		std::cerr << ' ' << read;
 	}
+	std::cerr << '\n';
+	// The one retained batch covers four PRs. The recorded PR (#17) exceeds
+	// one page in the batch and needs its own metadata, reviews and checks.
+	constexpr auto expectedRefreshReads = std::array<std::string_view, 6>{
+		"ListHomePullRequests", "GetPullRequest", "ListReviews", "ListChecks", "SearchPersonalPullRequests", "SearchPersonalPullRequests"
+	};
+	expect(refreshed.DiscoverySearches == 6U && std::ranges::is_permutation(refreshReads, expectedRefreshReads),
+		   "the refresh reads one retained batch, the paged-out PR's summaries and the two personal searches");
+	expect(discovery().Statistics.Reused == 2U, "the searches reuse the two matching retained rows");
 	wait_for([&] { const auto item = queue_item(*windowA, 4001); return item && item->Bucket == core::attention_bucket::quiet
 		&& contains(state_rows(*windowA, qt::home_group::my_pull_requests), "octo-org/review-repository#4001"); }, "accepted authored refresh moves waiting-only into My pull requests", diagnose);
 	expect(windowA->selected_queue_item() && windowA->selected_queue_item()->Ref == authoredRef

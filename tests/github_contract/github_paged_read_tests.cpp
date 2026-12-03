@@ -5582,6 +5582,100 @@ namespace {
 		}
 	}
 
+	void test_authored_home_reuses_the_exact_metadata_roster()
+	{
+		for (const bool enterprise : { false, true }) {
+			const auto root      = std::string{ enterprise ? "https://ghe.example.invalid/api/v3" : "https://api.github.com" };
+			auto       transport = discovery_fixture_transport{ enterprise };
+			transport.Search     = [&root](const auto&) {
+				auto items = std::vector<std::string>{ };
+				for (auto number = 1U; number <= 10U; ++number) {
+					items.push_back(discovery_item(number, "octo-reviewer", root));
+				}
+				return discovery_search(items, items.size());
+			};
+			const auto selectedProfile = enterprise ? enterprise_profile() : profile();
+			const auto request         = discovery_request(application::personal_discovery_reason::authored, selectedProfile.server_contract());
+			auto       reference       = std::vector<application::personal_discovery_row>{ };
+			for (const bool embedded : { false, true }) {
+				transport.Requests.clear();
+				transport.Metadata = [&](const github_wire_request& aRead) {
+					const auto number   = aRead.Wire.Semantic.PullRequestNumber;
+					auto       metadata = retained_metadata(root);
+					metadata.insert_or_assign("number", number);
+					metadata.insert_or_assign("url", root + "/repos/octo-org/review-repository/pulls/" + std::to_string(number));
+					if (number == 1U) {
+						metadata.insert_or_assign("requested_teams", fixture_array{ });
+						metadata.insert_or_assign("requested_reviewers", fixture_array{ });
+					}
+					if (!embedded) {
+						metadata.erase("requested_teams");
+					}
+					return success_response(fixture_json(metadata));
+				};
+				transport.Reviewers = [](const std::uint32_t aNumber) {
+					return aNumber == 1U ? requested_reviewers_response({ }, 0U) : requested_reviewers_response({ "other" }, 1U);
+				};
+				const auto result = perform_personal_discovery_read(transport, selectedProfile, request, { });
+				expect(result && result->Rows.size() == 10U && result->Rows.front().Waiting.Requests == 0U && result->Rows.back().Waiting.Requests == 2U
+						   && result->Rows.back().ReviewersAwaited == 2U && result->Completeness == application::personal_discovery_completeness::complete,
+					   "empty and mixed user and team rosters yield exact counts");
+				expect(transport.count(read_operation::get_pull_request) == 10U && transport.count(read_operation::list_requested_reviewers) == (embedded ? 0U : 10U)
+						   && transport.Requests.size() == (embedded ? 11U : 21U),
+					   "ten authored rows need one search, ten metadata reads and a dedicated roster only for missing arrays");
+				if (embedded) {
+					expect(result->Rows == reference, "both roster sources return identical Home rows");
+				} else {
+					reference = result->Rows;
+				}
+			}
+		}
+	}
+
+	void test_authored_home_refuses_unusable_embedded_rosters()
+	{
+		enum class defect { wrong_number,
+							wrong_url,
+							wrong_repository,
+							malformed_reviewer,
+							too_many,
+							incomplete };
+		for (const auto problem : { defect::wrong_number, defect::wrong_url, defect::wrong_repository, defect::malformed_reviewer, defect::too_many, defect::incomplete }) {
+			auto transport     = discovery_fixture_transport{ };
+			transport.Search   = [](const auto&) { return discovery_search({ discovery_item(17U, "octo-reviewer") }, 1U); };
+			transport.Metadata = [problem](const auto&) {
+				auto metadata = retained_metadata();
+				switch (problem) {
+				case defect::wrong_number:       metadata.insert_or_assign("number", 18U); break;
+				case defect::wrong_url:          metadata.insert_or_assign("url", "https://api.github.com/repos/octo-org/other/pulls/17"); break;
+				case defect::wrong_repository:   metadata.insert_or_assign("base", fixture_object{ { "repo", fixture_object{ { "id", 101U }, { "full_name", "octo-org/other" } } } }); break;
+				case defect::malformed_reviewer: metadata.insert_or_assign("requested_reviewers", fixture_array{ fixture_object{ } }); break;
+				case defect::too_many:           metadata.insert_or_assign("requested_teams", fixture_array(101U, fixture_object{ })); break;
+				case defect::incomplete:         break;
+				}
+				return success_response(fixture_json(metadata), std::nullopt, problem == defect::incomplete ? page_completeness::has_next_page : page_completeness::complete);
+			};
+			transport.Reviewers = [](std::uint32_t) { return requested_reviewers_response({ }, 1U); };
+			const auto result   = perform_personal_discovery_read(transport, profile(), discovery_request(application::personal_discovery_reason::authored), { });
+			expect(result && result->Rows.size() == 1U && result->Rows.front().ReviewersAwaited == 1U && result->Rows.front().Waiting.Requests == 1U
+					   && transport.count(read_operation::get_pull_request) == 1U && transport.count(read_operation::list_requested_reviewers) == 1U,
+				   "unusable embedded data falls back to the exact PR's complete roster");
+		}
+		for (const int status : { 401, 429 }) {
+			auto transport     = discovery_fixture_transport{ };
+			transport.Search   = [](const auto&) { return discovery_search({ discovery_item(17U, "octo-reviewer") }, 1U); };
+			transport.Metadata = [status](const auto&) {
+				auto response   = success_response("{}");
+				response.Status = status;
+				return response;
+			};
+			const auto error = discovery_failure(perform_personal_discovery_read(transport, profile(), discovery_request(application::personal_discovery_reason::authored), { }));
+			expect(error && error->Failure == (status == 401 ? application::github_provider_failure::authentication : application::github_provider_failure::rate_limit)
+					   && transport.count(read_operation::list_requested_reviewers) == 0U,
+				   "an authentication or rate refusal ends the read before a fallback request");
+		}
+	}
+
 	void test_home_draft_metadata_is_an_optional_wire_fact()
 	{
 		for (const auto mode : { 0, 1, 2, 3 }) {
@@ -6224,6 +6318,8 @@ auto main(int aArgc, char* aArgv[]) -> int
 	test_requested_membership_request_count();
 	test_personal_discovery_read();
 	test_discovery_reviewer_limit_recovery();
+	test_authored_home_reuses_the_exact_metadata_roster();
+	test_authored_home_refuses_unusable_embedded_rosters();
 	test_home_draft_metadata_is_an_optional_wire_fact();
 	test_home_change_facts_are_read_with_the_pull_request();
 	test_retained_home_metadata_read();
