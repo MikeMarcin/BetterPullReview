@@ -1469,6 +1469,27 @@ against the core's names at compile time; Import applies the result through
 the workbench preferences host's own write. A version-3 file, which has no
 Review, still reads.
 
+Version 5 of the file (RFC-BPR-0134, [[BPR-2486]]) adds launch profiles. An
+agent item gains `launch`, its launch profile's differences from its Standard,
+written only when there are any; its delivery stays in `instructions` and
+`skills`. An eighth section, `launch_profiles`, holds profiles on their own by
+name, each with its delivery. The core reads each profile strictly and on its
+own: a member, part, option, form, schema or Standard revision it does not
+have makes the profile a newer BetterPullReview's, and one that
+`inspect_launch_profile` refuses is refused with its rule. Either refuses
+the agent or the profile whole, never the file. The host then renders every
+agent's profile and every profile on its own for each kind of run and each
+Web search value (`check_imported_launches`, `inspect_entry_launches`), and
+at apply it renders each entry whose launch changed with its own fixed
+arguments before anything is written. A profile on its own applies
+(`entry_with_launch_profile`) to an agent of its protocol that the reviewer
+picks. It brings order, spelling, delivery and the reviewer's own arguments,
+and leaves the agent's fixed arguments, Check, capabilities and identity as
+they were. A hardening part a profile leaves unsent is sent unless the import
+ticks it (`AcceptHardening`). A version 4 file reads as before, and a
+`launch` or `launch_profiles` in one makes it malformed. An older build
+refuses a version 5 file as newer.
+
 Migration files the version-6 palette under exactly the variant that row
 recorded, keeping its document bytes, and leaves the other three uncustomized,
 which is the same "no customization" a fresh installation has. It runs inside

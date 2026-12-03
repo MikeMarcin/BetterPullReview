@@ -3517,7 +3517,7 @@ namespace bpr::app {
 			case application::agent_configuration_outcome::storage_failed:
 				say(QObject::tr("The import could not be saved. Nothing changed."));
 				break;
-			} }, aDialog.workflow_choices(), aDialog.prompt_pack_choices());
+			} }, aDialog.workflow_choices(), aDialog.prompt_pack_choices(), aDialog.launch_profile_choices());
 	}
 #endif
 }

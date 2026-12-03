@@ -2,6 +2,7 @@
 
 #include "bpr/application/writing_hooks.hpp"
 #include "bpr/qt/agent_feature.hpp"
+#include "bpr/qt/launch_remedy_words.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
 #include "profile_settings_parts.hpp"
 #include "pull_request_overview_support.hpp"
@@ -60,6 +61,8 @@ namespace bpr::qt {
 		constexpr int ThemeKind = 9;
 		/// [[BPR-2301]]. Review's own row.
 		constexpr int ReviewKind = 10;
+		/// RFC-BPR-0134 ([[BPR-2486]]). One agent's launch profile on its own.
+		constexpr int LaunchProfileKind = 11;
 
 		/// [[BPR-2301]]. A Review setting as Settings › Review names its row.
 		[[nodiscard]] auto review_setting_name(const core::review_setting aSetting) -> QString
@@ -417,6 +420,7 @@ namespace bpr::qt {
 			case core::agent_field::web_search:        return QObject::tr("Web search");
 			case core::agent_field::instructions:      return QObject::tr("Instructions");
 			case core::agent_field::skills:            return QObject::tr("Skills");
+			case core::agent_field::launch:            return QObject::tr("Launch profile");
 			}
 			return { };
 		}
@@ -451,6 +455,14 @@ namespace bpr::qt {
 																			   : QObject::tr("off");
 			case core::agent_field::instructions: return aEntry.Instructions == core::agent_instruction_delivery::message ? QObject::tr("in the message") : QObject::tr("system prompt");
 			case core::agent_field::skills:       return aEntry.Skills == core::skill_delivery::copy ? QObject::tr("copied into the request") : QObject::tr("loaded natively");
+			case core::agent_field::launch:       {
+				// [[BPR-2486]]. Each change in full; its Standard when none.
+				auto lines = QStringList{ };
+				for (const auto& line : aEntry.Launch ? core::launch_profile_change_lines(*aEntry.Launch, true) : std::vector<std::string>{ }) {
+					lines << text_of(line);
+				}
+				return lines.isEmpty() ? QObject::tr("its Standard") : lines.join(QLatin1Char(' '));
+			}
 			}
 			return { };
 		}
@@ -625,6 +637,28 @@ namespace bpr::qt {
 		}
 		if (Snapshot.Workflows.empty()) {
 			workflows->setFlags(Qt::ItemIsEnabled);
+		}
+		// RFC-BPR-0134 ([[BPR-2486]]). Each agent's launch profile on its own,
+		// where it differs from its Standard: for a teammate to apply to an
+		// agent of theirs.
+		auto* const launches = section_row(Items, tr("Launch profiles"), tr("How an agent's command line is written, on its own, for another agent of its kind"),
+										   profile_settings_section::launch_profiles);
+		auto        launched = false;
+		for (const auto& entry : Snapshot.Agents.Agents) {
+			const auto profile = core::portable_launch_profile_of(entry);
+			if (!profile || !core::launch_profile_differs(profile->Profile)) {
+				continue;
+			}
+			auto* const row = new QTreeWidgetItem{ launches, { text_of(entry.Name), launch_standard_name(profile->Profile.Base) } };
+			row->setData(0, ItemRole, LaunchProfileKind);
+			row->setData(0, IndexRole, entry.Id);
+			row->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
+			row->setCheckState(0, ticked(profile_settings_section::launch_profiles));
+			launched = true;
+		}
+		if (!launched) {
+			launches->setText(1, tr("No agent's command line differs from its Standard"));
+			launches->setFlags(Qt::ItemIsEnabled);
 		}
 		// [[BPR-2198]] (owner, 2026-11-15). Identity: the profile's name and
 		// the accounts it uses, each by host and login. Ticked as one.
@@ -818,6 +852,17 @@ namespace bpr::qt {
 		return chosen;
 	}
 
+	auto agent_configuration_export_dialog::launch_profiles() const -> std::vector<std::uint32_t>
+	{
+		auto chosen = std::vector<std::uint32_t>{ };
+		for (QTreeWidgetItemIterator it{ Items }; *it != nullptr; ++it) {
+			if ((*it)->data(0, ItemRole).toInt() == LaunchProfileKind && (*it)->checkState(0) == Qt::Checked) {
+				chosen.push_back((*it)->data(0, IndexRole).toUInt());
+			}
+		}
+		return chosen;
+	}
+
 	auto agent_configuration_export_dialog::prompts() const -> std::vector<application::exported_prompt>
 	{
 		auto chosen = std::vector<application::exported_prompt>{ };
@@ -902,6 +947,7 @@ namespace bpr::qt {
 		const auto chosenRepos     = repositories();
 		const auto chosenTheme     = theme_chosen();
 		const auto chosenReview    = review_chosen();
+		const auto chosenLaunches  = launch_profiles();
 		// RFC-BPR-0125 AC24. The core decides the pack's identity and what the
 		// export records; the dialog only says which pack and which prompts.
 		const auto chosenSuggested = suggested_prompts();
@@ -917,11 +963,12 @@ namespace bpr::qt {
 		}
 		const auto encoded = application::export_agent_configuration(Snapshot, chosenAgents, chosenPrompts, Label->text().trimmed().toStdString(), ExportedBy, chosenWorkflows,
 																	 chosenIdentity ? &Identity : nullptr, chosenRepos, Pack ? &*Pack : nullptr, chosenTheme ? &*Theme : nullptr,
-																	 chosenReview ? &*Review : nullptr);
+																	 chosenReview ? &*Review : nullptr, chosenLaunches);
 		Bytes              = encoded.value_or(std::string{ });
 		Exact->setPlainText(text_of(Bytes));
-		const auto nothing = chosenAgents.empty() && chosenPrompts.empty() && chosenWorkflows.empty() && !chosenIdentity && chosenRepos.empty() && chosenSuggested.empty() && !chosenTheme && !chosenReview;
-		auto       parts   = QStringList{ };
+		const auto nothing = chosenAgents.empty() && chosenPrompts.empty() && chosenWorkflows.empty() && !chosenIdentity && chosenRepos.empty() && chosenSuggested.empty() && !chosenTheme && !chosenReview
+			&& chosenLaunches.empty();
+		auto parts = QStringList{ };
 		if (!chosenAgents.empty()) {
 			parts.push_back(counted(chosenAgents.size(), tr("1 agent"), tr("%1 agents")));
 		}
@@ -945,6 +992,9 @@ namespace bpr::qt {
 		}
 		if (chosenReview) {
 			parts.push_back(tr("the Review settings"));
+		}
+		if (!chosenLaunches.empty()) {
+			parts.push_back(counted(chosenLaunches.size(), tr("1 launch profile"), tr("%1 launch profiles")));
 		}
 		const auto unnamed = !chosenSuggested.empty() && !Pack;
 		Size->setText(unnamed        ? (NewPack.empty() ? tr("Suggested prompts cannot be exported from here.") : tr("Name the prompt pack."))
@@ -1104,6 +1154,13 @@ namespace bpr::qt {
 		for (std::size_t index = 0U; index < Repositories.size(); ++index) {
 			Repositories[index] = Plan.Repositories[index].Default;
 		}
+		// [[BPR-2486]]. A launch profile on its own starts unapplied, aimed at
+		// the first agent it may go to.
+		LaunchProfiles.resize(Preview.File.LaunchProfiles.size());
+		for (std::size_t index = 0U; index < LaunchProfiles.size(); ++index) {
+			const auto& targets          = Plan.LaunchProfiles[index].Targets;
+			LaunchProfiles[index].Target = targets.empty() ? 0U : targets.front();
+		}
 
 		auto* const column = new QVBoxLayout{ this };
 		column->setContentsMargins(20, 18, 20, 16);
@@ -1241,7 +1298,7 @@ namespace bpr::qt {
 			if (Preview.File.Agents[index].Problem || state.Action == core::agent_import_action::leave || !bound(index)) {
 				continue;
 			}
-			choices.push_back({ .Item = index, .Action = state.Action, .Target = state.Target, .Program = state.Program, .AcceptRelaxedChecks = state.AcceptRelaxed, .AcceptBuilds = state.AcceptBuilds, .AcceptLauncherSandbox = state.AcceptLauncherSandbox });
+			choices.push_back({ .Item = index, .Action = state.Action, .Target = state.Target, .Program = state.Program, .AcceptRelaxedChecks = state.AcceptRelaxed, .AcceptBuilds = state.AcceptBuilds, .AcceptLauncherSandbox = state.AcceptLauncherSandbox, .AcceptHardening = state.AcceptHardening });
 		}
 		return choices;
 	}
@@ -1285,9 +1342,10 @@ namespace bpr::qt {
 			case core::prompt_pack_standing::refused:   return core::import_standing::refused;
 			}
 			return core::import_standing::refused;
-		case item_kind::dropped: return core::import_standing::updated;
-		case item_kind::theme:   return ThemePlan ? ThemePlan->Standing : core::import_standing::refused;
-		case item_kind::review:  return ReviewPlan ? ReviewPlan->Standing : core::import_standing::refused;
+		case item_kind::dropped:        return core::import_standing::updated;
+		case item_kind::theme:          return ThemePlan ? ThemePlan->Standing : core::import_standing::refused;
+		case item_kind::review:         return ReviewPlan ? ReviewPlan->Standing : core::import_standing::refused;
+		case item_kind::launch_profile: return Plan.LaunchProfiles[aItem].Standing;
 		}
 		return core::import_standing::refused;
 	}
@@ -1295,15 +1353,16 @@ namespace bpr::qt {
 	auto agent_configuration_import_dialog::chosen(const item_kind aKind, const std::size_t aItem) const -> bool
 	{
 		switch (aKind) {
-		case item_kind::agent:      return Agents[aItem].Action != core::agent_import_action::leave;
-		case item_kind::prompt:     return Prompts[aItem];
-		case item_kind::workflow:   return Workflows[aItem].Action != core::workflow_import_action::leave;
-		case item_kind::identity:   return IdentityChosen;
-		case item_kind::repository: return Repositories[aItem];
-		case item_kind::suggested:  return Suggested[aItem];
-		case item_kind::dropped:    return Removed[aItem];
-		case item_kind::theme:      return ThemeChosen;
-		case item_kind::review:     return ReviewChosen;
+		case item_kind::agent:          return Agents[aItem].Action != core::agent_import_action::leave;
+		case item_kind::prompt:         return Prompts[aItem];
+		case item_kind::workflow:       return Workflows[aItem].Action != core::workflow_import_action::leave;
+		case item_kind::identity:       return IdentityChosen;
+		case item_kind::repository:     return Repositories[aItem];
+		case item_kind::suggested:      return Suggested[aItem];
+		case item_kind::dropped:        return Removed[aItem];
+		case item_kind::theme:          return ThemeChosen;
+		case item_kind::review:         return ReviewChosen;
+		case item_kind::launch_profile: return LaunchProfiles[aItem].Chosen;
 		}
 		return false;
 	}
@@ -1402,6 +1461,16 @@ namespace bpr::qt {
 			}
 			const auto changes = Preview.Review->Changes.size();
 			return ReviewChosen ? (changes == 1U ? tr("Changes 1 setting") : tr("Changes %1 settings").arg(changes)) : tr("Left out");
+		}
+		if (aKind == item_kind::launch_profile) {
+			const auto& item = Preview.File.LaunchProfiles[aItem];
+			if (item.Problem) {
+				return text_of(core::describe(*item.Problem));
+			}
+			if (Plan.LaunchProfiles[aItem].Targets.empty()) {
+				return tr("No agent of its kind here");
+			}
+			return LaunchProfiles[aItem].Chosen ? tr("Applies to “%1”").arg(local_name(LaunchProfiles[aItem].Target)) : tr("Left out");
 		}
 		if (aKind == item_kind::identity) {
 			if (!IdentityChosen) {
@@ -1504,6 +1573,9 @@ namespace bpr::qt {
 		// [[BPR-2301]]. Review, one item.
 		const auto reviewName = [](std::size_t) { return tr("Review settings"); };
 		section(tr("Review"), item_kind::review, ReviewPlan ? 1U : 0U, reviewName);
+		// RFC-BPR-0134 ([[BPR-2486]]). Launch profiles on their own, by name.
+		const auto launchName = [this](const std::size_t aIndex) { return text_of(Preview.File.LaunchProfiles[aIndex].Item.Name); };
+		section(tr("Launch profiles"), item_kind::launch_profile, LaunchProfiles.size(), launchName);
 		// RFC-BPR-0125 AC24. The pack's prompts, then the prompts here it dropped.
 		const auto suggestedName = [this](const std::size_t aIndex) { return text_of(Preview.File.PromptPack->Macros[aIndex].Macro.Body.Name); };
 		const auto packTitle     = Preview.File.PromptPack ? tr("Suggested prompts: %1, version %2").arg(text_of(Preview.File.PromptPack->Pack.Label)).arg(Preview.File.PromptPack->Pack.Version) : QString{ };
@@ -1533,6 +1605,7 @@ namespace bpr::qt {
 		refused(item_kind::suggested, Suggested.size(), suggestedName);
 		refused(item_kind::theme, ThemePlan ? 1U : 0U, themeName);
 		refused(item_kind::review, ReviewPlan ? 1U : 0U, reviewName);
+		refused(item_kind::launch_profile, LaunchProfiles.size(), launchName);
 		Filling = false;
 	}
 
@@ -1566,7 +1639,8 @@ namespace bpr::qt {
 			// its name, with none of yours to stand for it, has nothing.
 			const auto choosable = (stood == core::import_standing::added || stood == core::import_standing::updated)
 				&& (kind != item_kind::agent || Plan.Agents[index].Default.Action != core::agent_import_action::leave || !Plan.Agents[index].StandIns.empty())
-				&& (kind != item_kind::repository || !Plan.Repositories[index].SignInToUse || Preview.File.Repositories[index].Followed);
+				&& (kind != item_kind::repository || !Plan.Repositories[index].SignInToUse || Preview.File.Repositories[index].Followed)
+				&& (kind != item_kind::launch_profile || !Plan.LaunchProfiles[index].Targets.empty());
 			if (choosable) {
 				flags |= Qt::ItemIsUserCheckable;
 				item->setFlags(flags);
@@ -1649,6 +1723,14 @@ namespace bpr::qt {
 		if (review) {
 			updates << tr("your Review settings");
 		}
+		// [[BPR-2486]].
+		const auto launches = launch_profile_choices().size();
+		if (launches > 0U) {
+			updates << counted(launches, tr("1 agent's command line"), tr("%1 agents' command lines"));
+		}
+		for (const auto& plan : Plan.LaunchProfiles) {
+			refused += plan.Standing == core::import_standing::refused ? 1U : 0U;
+		}
 		auto parts = QStringList{ };
 		if (!adds.isEmpty()) {
 			parts << tr("adds %1").arg(adds.join(tr(" and ")));
@@ -1691,7 +1773,8 @@ namespace bpr::qt {
 				+ QLatin1Char(' ') + words;
 		}
 		Summary->setText(words);
-		ApplyButton->setEnabled(!agent_choices().empty() || prompts > 0U || !workflow_choices().empty() || IdentityChosen || repositories > 0U || !pack.Take.empty() || !pack.Remove.empty() || theme || review);
+		ApplyButton->setEnabled(!agent_choices().empty() || prompts > 0U || !workflow_choices().empty() || IdentityChosen || repositories > 0U || !pack.Take.empty() || !pack.Remove.empty() || theme || review
+								|| launches > 0U);
 	}
 
 	void agent_configuration_import_dialog::select(const item_kind aKind, const std::size_t aItem)
@@ -1715,6 +1798,19 @@ namespace bpr::qt {
 	void agent_configuration_import_dialog::select_repository(const std::size_t aItem) { select(item_kind::repository, aItem); }
 	void agent_configuration_import_dialog::select_suggested(const std::size_t aItem) { select(item_kind::suggested, aItem); }
 	void agent_configuration_import_dialog::select_dropped(const std::size_t aItem) { select(item_kind::dropped, aItem); }
+	void agent_configuration_import_dialog::select_launch_profile(const std::size_t aItem) { select(item_kind::launch_profile, aItem); }
+
+	auto agent_configuration_import_dialog::launch_profile_choices() const -> std::vector<core::launch_profile_import_choice>
+	{
+		auto choices = std::vector<core::launch_profile_import_choice>{ };
+		for (std::size_t index = 0U; index < LaunchProfiles.size(); ++index) {
+			const auto& state = LaunchProfiles[index];
+			if (state.Chosen && Plan.LaunchProfiles[index].Standing != core::import_standing::refused && std::ranges::contains(Plan.LaunchProfiles[index].Targets, state.Target)) {
+				choices.push_back({ .Item = index, .Target = state.Target, .AcceptHardening = state.AcceptHardening });
+			}
+		}
+		return choices;
+	}
 
 	auto agent_configuration_import_dialog::repository_choices() const -> std::vector<std::size_t>
 	{
@@ -1822,6 +1918,12 @@ namespace bpr::qt {
 		case item_kind::dropped:    Removed[aItem] = aPart == TakePart; break;
 		case item_kind::theme:      ThemeChosen = aPart == TakePart; break;
 		case item_kind::review:     ReviewChosen = aPart == TakePart; break;
+		case item_kind::launch_profile:
+			LaunchProfiles[aItem].Chosen = aPart == TakePart;
+			if (aTarget != 0U) {
+				LaunchProfiles[aItem].Target = aTarget;
+			}
+			break;
 		case item_kind::workflow:
 			Workflows[aItem].Action = aPart != TakePart ? core::workflow_import_action::leave
 				: Plan.Workflows[aItem].Local           ? core::workflow_import_action::replace
@@ -1842,6 +1944,8 @@ namespace bpr::qt {
 		Relaxed         = nullptr;
 		LauncherSandbox = nullptr;
 		Builds          = nullptr;
+		Hardening       = nullptr;
+		ApplyTo         = nullptr;
 		Outcome         = nullptr;
 		Settings        = nullptr;
 		Comparison      = nullptr;
@@ -1882,6 +1986,8 @@ namespace bpr::qt {
 			show_theme(*Detail);
 		} else if (Shown->first == item_kind::review) {
 			show_review(*Detail);
+		} else if (Shown->first == item_kind::launch_profile) {
+			show_launch_profile(Shown->second, *Detail);
 		} else {
 			show_workflow(Shown->second, *Detail);
 		}
@@ -2021,7 +2127,7 @@ namespace bpr::qt {
 
 		const auto adding    = state.Action == core::agent_import_action::add;
 		const auto replacing = state.Action == core::agent_import_action::replace && meets != nullptr;
-		const auto choice    = core::agent_import_choice{ .Item = aItem, .Action = state.Action, .Target = state.Target, .Program = state.Program, .AcceptRelaxedChecks = state.AcceptRelaxed, .AcceptBuilds = state.AcceptBuilds, .AcceptLauncherSandbox = state.AcceptLauncherSandbox };
+		const auto choice    = core::agent_import_choice{ .Item = aItem, .Action = state.Action, .Target = state.Target, .Program = state.Program, .AcceptRelaxedChecks = state.AcceptRelaxed, .AcceptBuilds = state.AcceptBuilds, .AcceptLauncherSandbox = state.AcceptLauncherSandbox, .AcceptHardening = state.AcceptHardening };
 		auto       outcome   = QString{ };
 		if (adding) {
 			outcome = tr("Added at the end of your agents, not yet checked on this computer.");
@@ -2163,6 +2269,110 @@ namespace bpr::qt {
 				QTimer::singleShot(0, this, [this] { show_selected(); });
 			});
 		}
+		// RFC-BPR-0134 ([[BPR-2486]]). How its command line is written, in full.
+		if (agent.Launch) {
+			show_launch_lines(*agent.Launch, text_of(agent.Name), state.AcceptHardening, aPage, [this, aItem](const bool aOn) { Agents[aItem].AcceptHardening = aOn; });
+		}
+	}
+
+	void agent_configuration_import_dialog::show_launch_lines(const core::launch_profile& aProfile, const QString& aAgent, const bool aTicked, QWidget& aPage, const std::function<void(bool)>& aToggled)
+	{
+		auto& column = *static_cast<QVBoxLayout*>(aPage.layout());
+		column.addSpacing(4);
+		auto* const title = heading(tr("Launch profile"), &aPage);
+		title->setForegroundRole(QPalette::PlaceholderText);
+		title->setFont(detail::secondary_font(title->font()));
+		column.addWidget(title);
+		auto [box, rows] = group_box(&aPage);
+		box->setObjectName(QStringLiteral("agentConfigurationLaunch"));
+		rows->addWidget(note(tr("Made from %1, revision %2.").arg(launch_standard_name(aProfile.Base)).arg(aProfile.BaseRevision), box));
+		const auto lines = core::launch_profile_change_lines(aProfile, true);
+		for (const auto& line : lines) {
+			auto* const said = body(text_of(line), box);
+			said->setObjectName(QStringLiteral("agentConfigurationLaunchLine"));
+			said->setTextInteractionFlags(Qt::TextSelectableByMouse);
+			rows->addWidget(said);
+		}
+		if (lines.empty()) {
+			rows->addWidget(body(tr("It writes the command line as its Standard does."), box));
+		}
+		auto* const passes = note(tr("✓ Passes BetterPullReview's launch checks for every kind of run."), box);
+		passes->setObjectName(QStringLiteral("agentConfigurationLaunchPasses"));
+		rows->addWidget(passes);
+		column.addWidget(box);
+		if (!core::launch_needs_tick(aProfile)) {
+			return;
+		}
+		// AC05: unticked, BetterPullReview's writing settings are sent.
+		auto [frame, tick] = group_box(&aPage);
+		Hardening          = new QCheckBox{ tr("Leave BetterPullReview's writing settings unsent for %1").arg(aAgent), frame };
+		Hardening->setObjectName(QStringLiteral("agentConfigurationHardening"));
+		Hardening->setChecked(aTicked);
+		tick->addWidget(Hardening);
+		tick->addWidget(note(tr("The file asks for this. Hooks, auto-memory and Claude's built-in plugins are then whatever the launcher sets. They are sent unless you tick."), frame));
+		column.addWidget(frame);
+		connect(Hardening, &QCheckBox::toggled, this, [this, aToggled](const bool aOn) {
+			aToggled(aOn);
+			QTimer::singleShot(0, this, [this] { show_selected(); });
+		});
+	}
+
+	/// RFC-BPR-0134 ([[BPR-2486]]). A launch profile on its own: what it
+	/// changes, the agent it goes to, and its tick.
+	void agent_configuration_import_dialog::show_launch_profile(const std::size_t aItem, QWidget& aPage)
+	{
+		const auto& item = Preview.File.LaunchProfiles[aItem];
+		const auto& plan = Plan.LaunchProfiles[aItem];
+		const auto  name = tr("Launch profile “%1”").arg(text_of(item.Item.Name));
+		if (item.Problem) {
+			auto why = text_of(core::describe(*item.Problem));
+			if (item.LaunchProblem) {
+				why += QLatin1Char(' ') + launch_problem_words(*item.LaunchProblem);
+			}
+			show_refused(name, why, aPage);
+			return;
+		}
+		auto&       column   = *static_cast<QVBoxLayout*>(aPage.layout());
+		auto&       state    = LaunchProfiles[aItem];
+		const auto  protocol = core::protocol_of(item.Item.Profile.Base);
+		auto* const block    = title_row(column, name, standing_tag(plan.Standing), standing_tone(plan.Standing), aPage);
+		auto        kind     = agent_kind(protocol, std::nullopt);
+		if (!kind.isEmpty()) {
+			kind[0] = kind[0].toLower();
+		}
+		block->addWidget(note(tr("For a %1. It changes how an agent's command line is written: its order, spelling, delivery and your own arguments. That agent's fixed arguments, "
+								 "model, web search, MCP servers and checks stay as they are.")
+								  .arg(kind),
+							  &aPage));
+		if (plan.Targets.empty()) {
+			Outcome = note(tr("None of your agents is of this kind, so there is nothing to apply it to."), &aPage);
+			column.addWidget(Outcome);
+			show_launch_lines(item.Item.Profile, tr("it"), false, aPage, [](bool) { });
+			return;
+		}
+		choice_row(item_kind::launch_profile, aItem, tr("Apply"), aPage);
+		auto* const row = new QHBoxLayout{ };
+		row->addWidget(new QLabel{ tr("Apply to"), &aPage });
+		ApplyTo = new QComboBox{ &aPage };
+		ApplyTo->setObjectName(QStringLiteral("agentConfigurationApplyTo"));
+		for (const auto target : plan.Targets) {
+			ApplyTo->addItem(local_name(target), QVariant::fromValue<qulonglong>(target));
+		}
+		ApplyTo->setCurrentIndex(std::max(0, ApplyTo->findData(QVariant::fromValue<qulonglong>(state.Target))));
+		row->addWidget(ApplyTo);
+		row->addStretch(1);
+		column.addLayout(row);
+		connect(ApplyTo, &QComboBox::activated, this, [this, aItem](const int aIndex) {
+			LaunchProfiles[aItem].Target = static_cast<std::uint32_t>(ApplyTo->itemData(aIndex).toULongLong());
+			QTimer::singleShot(0, this, [this] {
+				refresh_rows();
+				show_selected();
+			});
+		});
+		Outcome = note(state.Chosen ? tr("“%1” takes this launch profile. Its conversations stay and can be continued.").arg(local_name(state.Target)) : tr("Not applied."), &aPage);
+		Outcome->setObjectName(QStringLiteral("agentConfigurationChanges"));
+		column.addWidget(Outcome);
+		show_launch_lines(item.Item.Profile, local_name(state.Target), state.AcceptHardening, aPage, [this, aItem](const bool aOn) { LaunchProfiles[aItem].AcceptHardening = aOn; });
 	}
 
 	void agent_configuration_import_dialog::show_workflow(const std::size_t aItem, QWidget& aPage)

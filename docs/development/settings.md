@@ -29,7 +29,7 @@ because no profile is open to import into.
 **Share profile settings** holds **Import Profile Settings…** and **Export
 Profile Settings…**: a `.bprsettings` file with this profile's agents,
 prompts, workflows and theme, to move to another computer or share. The file
-has six sections, each ticked or unticked as a whole or item by item:
+has eight sections, each ticked or unticked as a whole or item by item:
 
 - **Agents**, **Prompts** and **Workflows**: what each is set to. A
   program's location on this computer is never written; an imported custom
@@ -43,8 +43,17 @@ has six sections, each ticked or unticked as a whole or item by item:
   theme's colours on the theme on screen here. **Settings › Appearance**'s
   Export… writes a file holding only this section, and its Import… is this
   import.
+- **Review** (ticked): Settings › Review's preferences ([[BPR-2301]]).
+- **Launch profiles** (unticked to begin with): how an agent's command line
+  is written, on its own, for a teammate to apply to an agent of theirs of
+  the same kind ([[BPR-2486]]). An exported agent already carries its own
+  launch profile. The import preview lists each change in words, the
+  reviewer's own arguments in full, and asks for a tick before
+  BetterPullReview's writing settings are left unsent. A profile this
+  version cannot read, or one that breaks a launch check for any kind of
+  run, is listed under Cannot be imported with the reason.
 
-Every export is a `.bprsettings` file, and only a version 3 file is read: an
+Every export is a version 5 `.bprsettings` file. Versions 3 to 5 are read; an
 older Profile Settings `.json` export or a `.bprtheme` theme is not Profile
 Settings ([[BPR-2283]], owner, 2026-11-19: "don't keep legacy support").
 

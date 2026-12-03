@@ -44,4 +44,33 @@ namespace bpr::qt {
 		}
 		return { };
 	}
+	auto launch_standard_name(const core::launch_standard aStandard) -> QString
+	{
+		switch (aStandard) {
+		case core::launch_standard::claude_code:      return QObject::tr("Standard (Claude Code)");
+		case core::launch_standard::claude_launcher:  return QObject::tr("Standard for a launcher");
+		case core::launch_standard::codex_jsonl:      return QObject::tr("Standard (Codex JSONL)");
+		case core::launch_standard::codex_app_server: return QObject::tr("Standard (Codex App Server)");
+		case core::launch_standard::antigravity_acp:  return QObject::tr("Standard (Antigravity ACP)");
+		}
+		return { };
+	}
+
+	auto launch_problem_words(const core::launch_profile_problem aProblem) -> QString
+	{
+		switch (aProblem) {
+		case core::launch_profile_problem::newer_revision:       return QObject::tr("It was made from a later revision of its Standard than this version has.");
+		case core::launch_profile_problem::unknown_part:         return QObject::tr("It names a part this kind of agent does not have.");
+		case core::launch_profile_problem::repeated_part:        return QObject::tr("It names a part twice in its order.");
+		case core::launch_profile_problem::form_not_offered:     return QObject::tr("It writes an option in a way this kind of agent does not offer.");
+		case core::launch_profile_problem::hardening_not_custom: return QObject::tr("Only an agent you added as a custom agent may leave BetterPullReview's writing settings unsent.");
+		case core::launch_profile_problem::yours_too_large:      return QObject::tr("Its own arguments are too many, too long, or hold a control character.");
+		case core::launch_profile_problem::placeholder:          return QObject::tr("A {workspace} or {scratch} is somewhere other than the end of an argument.");
+		case core::launch_profile_problem::widens_web_search:    return QObject::tr("One of its own arguments would turn web search on.");
+		case core::launch_profile_problem::antigravity_option:   return QObject::tr("One of its own arguments names an option Antigravity's required parts use.");
+		case core::launch_profile_problem::pinned_part:          return QObject::tr("It moves a part that always stands where it is.");
+		}
+		return { };
+	}
+
 } // namespace bpr::qt

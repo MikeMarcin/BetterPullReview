@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -180,7 +181,7 @@ namespace {
 		expect(core::decode_agent_configuration("{\"format\":", local).error() == core::configuration_file_refusal::not_a_configuration, "broken JSON that never names the format is not Profile Settings");
 		expect(core::decode_agent_configuration("{\"format\":\"bpr.profile-settings\",", local).error() == core::configuration_file_refusal::malformed, "malformed");
 		expect(core::decode_agent_configuration(R"({"format":"x","version":1})", local).error() == core::configuration_file_refusal::not_a_configuration, "foreign");
-		expect(core::decode_agent_configuration(R"({"format":"bpr.profile-settings","version":5,"future":[]})", local).error() == core::configuration_file_refusal::unsupported_version,
+		expect(core::decode_agent_configuration(R"({"format":"bpr.profile-settings","version":6,"future":[]})", local).error() == core::configuration_file_refusal::unsupported_version,
 			   "newer");
 		expect(core::decode_agent_configuration(R"({"format":"bpr.profile-settings","version":3,"exported_by":"","agents":[],"prompts":[],"secret":"x"})", local).error()
 				   == core::configuration_file_refusal::malformed,
@@ -409,8 +410,8 @@ namespace {
 	{
 		const auto local = prompts();
 		const auto bytes = core::encode_agent_configuration(core::agent_configuration{ .Label = "x" }).value();
-		expect(bytes.find("\"format\": \"bpr.profile-settings\"") != std::string::npos && bytes.find("\"version\": 4") != std::string::npos, "the file names its one format and version");
-		expect(core::decode_agent_configuration(R"({"format":"bpr.profile-settings","version":5,"exported_by":"","agents":[],"prompts":[]})", local).error() == core::configuration_file_refusal::unsupported_version,
+		expect(bytes.find("\"format\": \"bpr.profile-settings\"") != std::string::npos && bytes.find("\"version\": 5") != std::string::npos, "the file names its one format and version");
+		expect(core::decode_agent_configuration(R"({"format":"bpr.profile-settings","version":6,"exported_by":"","agents":[],"prompts":[]})", local).error() == core::configuration_file_refusal::unsupported_version,
 			   "a later version is refused");
 		// [[BPR-2301]]. Version 3 is version 4 without Review: it still reads,
 		// and a Review section in it is not one version 3 could hold.
@@ -742,6 +743,131 @@ void test_web_search_shares()
 	expect(!badValue && badValue.error() == core::configuration_file_refusal::malformed, "unknown web_search value refuses the file");
 }
 
+/// RFC-BPR-0134 ([[BPR-2486]], AC11, AC04, AC05). An agent's launch profile
+/// travels in version 5 beside its instructions and skills and renders the
+/// same arguments where it is imported; a launch profile on its own applies
+/// to another agent of its protocol and brings only how the command line is
+/// written; one naming something this version lacks, or breaking a rule, is
+/// refused whole with its reason; a version 4 file reads as before.
+void test_launch_profiles_travel()
+{
+	const auto local    = prompts();
+	auto       claude   = custom(1U, "Work Claude");
+	claude.Instructions = core::agent_instruction_delivery::message;
+	claude.Launch       = core::launch_profile{ .Base    = core::launch_standard::claude_launcher,
+												.Folders = core::launch_value_form::separate,
+												.Rules   = core::launch_list_form::commas,
+												.Yours   = { { .After = core::launch_part::print, .Arguments = { "--acme-workdir={workspace}" } } } };
+	claude              = core::fit_entry_launch(claude);
+	const auto bytes    = exported({ claude }, local, false);
+	expect(bytes.find("\"launch\": {\n            \"schema\": 1,\n            \"base\": \"claude-launcher\"") != std::string::npos, "the agent carries its launch");
+	expect(bytes.find("\"instructions\": \"message\"") != std::string::npos && bytes.find("--acme-workdir={workspace}") != std::string::npos,
+		   "instructions stay beside launch, and the reviewer's own arguments are written in full");
+	const auto decoded = core::decode_agent_configuration(bytes, local);
+	expect(decoded && decoded->Version == 5U && decoded->Agents.size() == 1U && !decoded->Agents[0].Problem && decoded->Agents[0].Agent.Launch == claude.Launch,
+		   "the profile reads back as it was written");
+
+	// AC11: the same arguments where it is imported, the hardening part ticked.
+	const auto intent   = core::launch_intent{ .Protocol        = core::agent_protocol::claude_stream_json,
+											   .ScratchFolder   = "/tmp/scratch",
+											   .AllowedTools    = { "Read", "Grep" },
+											   .DisallowedTools = { "Bash" },
+											   .Fresh           = true,
+											   .Instructions    = "Be brief." };
+	const auto rendered = [&intent](const core::agent_entry& aEntry) { return core::render_launch_arguments(*core::entry_launch_profile(aEntry), intent, aEntry.Arguments).Arguments; };
+	auto       ticked   = core::imported_entry(decoded->Agents[0].Agent, { .Program = "/usr/local/bin/work-claude", .AcceptHardening = true }, nullptr);
+	expect(core::launch_needs_tick(*core::entry_launch_profile(ticked)) && ticked.Launch == claude.Launch && rendered(ticked) == rendered(claude),
+		   "AC11: imported with its tick, it renders the same arguments");
+	const auto unticked = core::imported_entry(decoded->Agents[0].Agent, { .Program = "/usr/local/bin/work-claude" }, nullptr);
+	expect(core::sends_writing_settings(*core::entry_launch_profile(unticked)), "AC05: unticked, the hardening part is sent");
+	const auto fields = core::agent_differences(claude, unticked);
+	expect(std::ranges::find(fields, core::agent_field::launch) != fields.end() && core::stable_name(core::agent_field::launch) == "launch", "the launch is a difference an import shows");
+	const auto plan = core::plan_configuration_import(*decoded, std::vector{ claude }, local, { });
+	expect(plan.Agents.size() == 1U && plan.Agents[0].Standing == core::import_standing::unchanged, "the same agent with the same profile is unchanged");
+
+	// AC11: refused whole with the reason.
+	const auto with = [&bytes](const std::string_view aFrom, const std::string_view aTo) {
+		auto       changed = bytes;
+		const auto at      = changed.find(aFrom);
+		expect(at != std::string::npos, std::string{ "the file holds " } + std::string{ aFrom });
+		changed.replace(at, aFrom.size(), aTo);
+		return changed;
+	};
+	const auto problem = [&local](const std::string& aBytes) {
+		const auto read = core::decode_agent_configuration(aBytes, local);
+		expect(read && read->Agents.size() == 1U, "the file still reads");
+		return std::pair{ read->Agents[0].Problem, read->Agents[0].LaunchProblem };
+	};
+	using core::configuration_item_problem;
+	expect(problem(with("\"folders\": \"separate\"", "\"folders\": \"sideways\"")).first == configuration_item_problem::newer_launch_profile, "an unknown form is a newer version's");
+	expect(problem(with("\"schema\": 1", "\"schema\": 2")).first == configuration_item_problem::newer_launch_profile, "a higher schema is a newer version's");
+	expect(problem(with("\"revision\": 1", "\"revision\": 99")).first == configuration_item_problem::newer_launch_profile, "a later revision of its Standard is a newer version's");
+	expect(problem(with("\"after\": \"print\"", "\"after\": \"teleport\"")).first == configuration_item_problem::newer_launch_profile, "an unknown part is a newer version's");
+	expect(problem(with("\"schema\": 1", "\"colour\": \"red\", \"schema\": 1")).first == configuration_item_problem::newer_launch_profile, "an unknown member is a newer version's");
+	const auto placeholder = problem(with("--acme-workdir={workspace}", "--acme={workspace}-dir"));
+	expect(placeholder.first == configuration_item_problem::refused_launch_profile && placeholder.second == core::launch_profile_problem::placeholder,
+		   "AC04: a rule it breaks refuses it, naming the rule");
+	// AC06: an imported profile's own arguments meet the application's checks.
+	const auto widening = problem(with("\"--acme-workdir={workspace}\"", "\"--allowedTools\",\"WebFetch\""));
+	expect(widening.first == configuration_item_problem::refused_launch_profile && widening.second == core::launch_profile_problem::widens_web_search,
+		   "AC06: an argument of its own that would allow a web tool is refused");
+	expect(!core::describe(configuration_item_problem::newer_launch_profile).empty() && core::stable_name(configuration_item_problem::refused_launch_profile) == "refused_launch_profile",
+		   "each reason has words");
+	expect(problem(with("\"instructions\": \"message\"", "\"instructions\": \"system-prompt\"")).first != configuration_item_problem::newer_launch_profile, "the agent's own delivery is not the profile's to refuse");
+
+	// A version 4 file reads as before; a launch in one is not version 4's.
+	const auto four = with("\"version\": 5", "\"version\": 4");
+	expect(!core::decode_agent_configuration(four, local) && core::decode_agent_configuration(four, local).error() == core::configuration_file_refusal::malformed, "a launch in a version 4 file refuses it");
+	const auto plainFour = exported({ custom(1U, "Work Claude") }, local, false);
+	auto       older     = plainFour;
+	older.replace(older.find("\"version\": 5"), 12U, "\"version\": 4");
+	const auto readFour = core::decode_agent_configuration(older, local);
+	expect(readFour && !readFour->Agents[0].Problem && !readFour->Agents[0].Agent.Launch, "a version 4 agent reads with no launch");
+	auto onTheirs       = custom(1U, "Work Claude");
+	onTheirs.Launch     = claude.Launch;
+	const auto replaced = core::imported_entry(readFour->Agents[0].Agent, { .Action = core::agent_import_action::replace, .Target = 1U }, &onTheirs);
+	expect(!replaced.Launch, "replaced from a file without a launch, the agent is on its Standard");
+
+	// A launch profile on its own applies to an agent of its protocol.
+	auto other         = custom(2U, "Team Claude");
+	other.Arguments    = { "--team" };
+	other.WebSearch    = core::agent_web_search::search_only;
+	auto configuration = core::agent_configuration{ .Label = "Profiles", .ExportedBy = "test" };
+	configuration.LaunchProfiles.push_back(*core::portable_launch_profile_of(claude));
+	expect(configuration.LaunchProfiles[0].Name == "Work Claude" && configuration.LaunchProfiles[0].Profile.Instructions == core::agent_instruction_delivery::message,
+		   "a profile on its own carries its delivery");
+	const auto sectionBytes = core::encode_agent_configuration(configuration);
+	expect(sectionBytes && sectionBytes->find("\"launch_profiles\"") != std::string::npos, "the eighth section is written");
+	const auto section = core::decode_agent_configuration(*sectionBytes, local);
+	expect(section && section->LaunchProfiles.size() == 1U && !section->LaunchProfiles[0].Problem && section->LaunchProfiles[0].Item == configuration.LaunchProfiles[0], "and reads back");
+	const auto codex       = core::preset_agent_entry(core::setup_agent::codex, core::codex_protocol_choice::app_server, "");
+	auto       here        = std::vector{ other, codex };
+	here[1].Id             = 3U;
+	const auto sectionPlan = core::plan_configuration_import(*section, here, local, { });
+	expect(sectionPlan.LaunchProfiles.size() == 1U && sectionPlan.LaunchProfiles[0].Standing == core::import_standing::added && sectionPlan.LaunchProfiles[0].Targets == std::vector{ 2U },
+		   "it may go to the agent of its protocol only");
+	const auto choice  = core::launch_profile_import_choice{ .Item = 0U, .Target = 2U, .AcceptHardening = true };
+	const auto applied = core::apply_agent_configuration(here, local, *section, { }, { }, std::span{ &choice, 1U });
+	expect(applied && applied->LaunchProfilesApplied == 1U, "applied");
+	const auto& after = applied->Agents[0];
+	expect(after.Arguments == other.Arguments && after.WebSearch == other.WebSearch && after.Identity == other.Identity && after.Instructions == core::agent_instruction_delivery::message
+			   && after.Launch == claude.Launch,
+		   "it brings order, spelling, delivery and the reviewer's own arguments; the fixed arguments, capabilities and identity stay");
+	expect(core::keeps_agent_identity(other, after), "so its conversations continue");
+	const auto wrong = core::launch_profile_import_choice{ .Item = 0U, .Target = 3U };
+	expect(!core::apply_agent_configuration(here, local, *section, { }, { }, std::span{ &wrong, 1U }), "not to an agent of another protocol");
+	auto newerSection = *sectionBytes;
+	newerSection.replace(newerSection.find("\"folders\": \"separate\""), 21U, "\"folders\": \"sideways\"");
+	const auto refusedSection = core::decode_agent_configuration(newerSection, local);
+	expect(refusedSection && refusedSection->LaunchProfiles[0].Problem == configuration_item_problem::newer_launch_profile
+			   && core::plan_configuration_import(*refusedSection, here, local, { }).LaunchProfiles[0].Standing == core::import_standing::refused,
+		   "a profile on its own naming something this version lacks is refused");
+	auto fourSection = *sectionBytes;
+	fourSection.replace(fourSection.find("\"version\": 5"), 12U, "\"version\": 4");
+	expect(core::decode_agent_configuration(fourSection, local).error() == core::configuration_file_refusal::malformed, "version 4 has no launch profiles section");
+	expect(core::stable_name(core::profile_settings_section::launch_profiles) == "launch_profiles" && core::profile_settings_section_count == 8U, "launch profiles are the eighth section");
+}
+
 auto main() -> int
 {
 	test_round_trip_carries_only_portable_material();
@@ -762,6 +888,7 @@ auto main() -> int
 	test_review_section();
 	test_antigravity_shares();
 	test_web_search_shares();
+	test_launch_profiles_travel();
 	std::cout << "agent-configuration-tests:pass\n";
 	return EXIT_SUCCESS;
 }

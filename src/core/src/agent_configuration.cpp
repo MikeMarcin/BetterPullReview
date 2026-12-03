@@ -43,6 +43,38 @@ namespace bpr::core::detail {
 		std::optional<bool> LauncherSandbox;
 		/// [[BPR-2463]]. Left out when native.
 		std::optional<std::string> Skills;
+		/// RFC-BPR-0134 ([[BPR-2486]]). Left out on its Standard; read on
+		/// its own (`decode_launch`), so a member this version does not know
+		/// refuses the profile rather than being skipped.
+		std::optional<glz::raw_json> Launch;
+	};
+	/// [[BPR-2486]]. A launch profile as the file writes it: its
+	/// differences from its Standard, by stable name.
+	struct wire_launch_yours
+	{
+		std::string              After;
+		std::vector<std::string> Arguments;
+	};
+	struct wire_launch
+	{
+		std::uint32_t                                 Schema = 0U;
+		std::string                                   Base;
+		std::uint32_t                                 Revision = 0U;
+		std::optional<std::vector<std::string>>       Order;
+		std::optional<std::string>                    Folders;
+		std::optional<std::string>                    WorkFolder;
+		std::optional<std::string>                    Rules;
+		std::optional<std::string>                    Print;
+		std::optional<std::string>                    WritingSettings;
+		std::optional<std::string>                    Instructions;
+		std::optional<std::string>                    Skills;
+		std::optional<std::vector<wire_launch_yours>> Yours;
+	};
+	/// [[BPR-2486]]. One profile of the Launch profiles section.
+	struct wire_launch_item
+	{
+		std::string   Name;
+		glz::raw_json Launch;
 	};
 	struct wire_prompt
 	{
@@ -98,6 +130,8 @@ namespace bpr::core::detail {
 		/// does not know, or a value of the wrong kind, is left out rather
 		/// than refusing the file.
 		std::optional<std::map<std::string, glz::raw_json>> Review;
+		/// [[BPR-2486]].
+		std::optional<std::vector<wire_launch_item>> LaunchProfiles;
 	};
 	/// Top-level shape on read: unknown top-level keys still refuse, while
 	/// each agent object is decoded with unknown keys skipped so a newer
@@ -116,6 +150,9 @@ namespace bpr::core::detail {
 		std::optional<glz::raw_json>                        PromptPack;
 		std::optional<wire_theme>                           Theme;
 		std::optional<std::map<std::string, glz::raw_json>> Review;
+		/// [[BPR-2486]]. Each item read on its own, so one this version
+		/// cannot read is refused alone.
+		std::optional<std::vector<glz::raw_json>> LaunchProfiles;
 	};
 	/// Only the head, read first so a newer or foreign file is named as such.
 	struct wire_head
@@ -132,7 +169,28 @@ struct glz::meta<bpr::core::detail::wire_agent>
 	static constexpr auto value = object("id", &value_type::PortableId, "name", &value_type::Name, "protocol", &value_type::Protocol, "preset", &value_type::Preset, "program_name", &value_type::ProgramName,
 										 "arguments", &value_type::Arguments, "check_arguments", &value_type::CheckArguments, "model", &value_type::Model, "effort", &value_type::Effort,
 										 "strict_run_checks", &value_type::StrictRunChecks, "scratch_starts", &value_type::ScratchStarts, "builds_and_tests", &value_type::BuildsAndTests,
-										 "mcp_servers", &value_type::McpServers, "web_search", &value_type::WebSearch, "instructions", &value_type::Instructions, "launcher_sandbox", &value_type::LauncherSandbox, "skills", &value_type::Skills);
+										 "mcp_servers", &value_type::McpServers, "web_search", &value_type::WebSearch, "instructions", &value_type::Instructions, "launcher_sandbox", &value_type::LauncherSandbox, "skills", &value_type::Skills,
+										 "launch", &value_type::Launch);
+};
+template <>
+struct glz::meta<bpr::core::detail::wire_launch_yours>
+{
+	using value_type            = bpr::core::detail::wire_launch_yours;
+	static constexpr auto value = object("after", &value_type::After, "arguments", &value_type::Arguments);
+};
+template <>
+struct glz::meta<bpr::core::detail::wire_launch>
+{
+	using value_type            = bpr::core::detail::wire_launch;
+	static constexpr auto value = object("schema", &value_type::Schema, "base", &value_type::Base, "revision", &value_type::Revision, "order", &value_type::Order, "folders", &value_type::Folders,
+										 "work_folder", &value_type::WorkFolder, "rules", &value_type::Rules, "print", &value_type::Print, "writing_settings", &value_type::WritingSettings,
+										 "instructions", &value_type::Instructions, "skills", &value_type::Skills, "yours", &value_type::Yours);
+};
+template <>
+struct glz::meta<bpr::core::detail::wire_launch_item>
+{
+	using value_type            = bpr::core::detail::wire_launch_item;
+	static constexpr auto value = object("name", &value_type::Name, "launch", &value_type::Launch);
 };
 template <>
 struct glz::meta<bpr::core::detail::wire_prompt>
@@ -171,7 +229,7 @@ struct glz::meta<bpr::core::detail::wire_file>
 	using value_type            = bpr::core::detail::wire_file;
 	static constexpr auto value = object("format", &value_type::Format, "version", &value_type::Version, "label", &value_type::Label, "exported_by", &value_type::ExportedBy, "agents", &value_type::Agents,
 										 "prompts", &value_type::Prompts, "workflows", &value_type::Workflows, "identity", &value_type::Identity, "repositories", &value_type::Repositories, "prompt_pack", &value_type::PromptPack,
-										 "theme", &value_type::Theme, "review", &value_type::Review);
+										 "theme", &value_type::Theme, "review", &value_type::Review, "launch_profiles", &value_type::LaunchProfiles);
 };
 template <>
 struct glz::meta<bpr::core::detail::wire_file_read>
@@ -179,7 +237,7 @@ struct glz::meta<bpr::core::detail::wire_file_read>
 	using value_type            = bpr::core::detail::wire_file_read;
 	static constexpr auto value = object("format", &value_type::Format, "version", &value_type::Version, "label", &value_type::Label, "exported_by", &value_type::ExportedBy, "agents", &value_type::Agents,
 										 "prompts", &value_type::Prompts, "workflows", &value_type::Workflows, "identity", &value_type::Identity, "repositories", &value_type::Repositories, "prompt_pack", &value_type::PromptPack,
-										 "theme", &value_type::Theme, "review", &value_type::Review);
+										 "theme", &value_type::Theme, "review", &value_type::Review, "launch_profiles", &value_type::LaunchProfiles);
 };
 template <>
 struct glz::meta<bpr::core::detail::wire_head>
@@ -236,6 +294,172 @@ namespace bpr::core {
 		{
 			return !aId.empty() && aId.size() <= maximum_portable_id_bytes
 				&& std::ranges::all_of(aId, [](const char aByte) { return (aByte >= 'a' && aByte <= 'z') || (aByte >= '0' && aByte <= '9') || aByte == '-'; });
+		}
+
+		constexpr auto launch_write_options = glz::opts{ .prettify = true };
+
+		[[nodiscard]] auto value_form_name(const launch_value_form aForm) -> std::string { return aForm == launch_value_form::joined ? "joined" : "separate"; }
+
+		[[nodiscard]] auto value_form_of(const std::string_view aName) noexcept -> std::optional<launch_value_form>
+		{
+			if (aName == "joined") {
+				return launch_value_form::joined;
+			}
+			if (aName == "separate") {
+				return launch_value_form::separate;
+			}
+			return std::nullopt;
+		}
+
+		/// RFC-BPR-0134 ([[BPR-2486]]). A profile's differences as the file
+		/// writes them: one member a line, indented to sit as a member of an
+		/// item of the file's agents or launch profiles, three levels in.
+		[[nodiscard]] auto encode_launch(const launch_profile& aProfile) -> std::optional<std::string>
+		{
+			const auto profile = launch_profile_differences(aProfile);
+			auto       wire    = detail::wire_launch{ .Schema = launch_profile_schema, .Base = std::string{ stable_name(profile.Base) }, .Revision = profile.BaseRevision };
+			if (!profile.Order.empty()) {
+				wire.Order.emplace();
+				for (const auto part : profile.Order) {
+					wire.Order->emplace_back(stable_name(part));
+				}
+			}
+			if (profile.Folders) {
+				wire.Folders = value_form_name(*profile.Folders);
+			}
+			if (profile.WorkFolder) {
+				wire.WorkFolder = value_form_name(*profile.WorkFolder);
+			}
+			if (profile.Rules) {
+				wire.Rules = *profile.Rules == launch_list_form::commas ? "commas" : "one_per_argument";
+			}
+			if (profile.LongPrint) {
+				wire.Print = *profile.LongPrint ? "long" : "short";
+			}
+			if (profile.WritingSettings) {
+				wire.WritingSettings = *profile.WritingSettings ? "sent" : "not_sent";
+			}
+			if (profile.Instructions) {
+				wire.Instructions = std::string{ stable_name(*profile.Instructions) };
+			}
+			if (profile.Skills) {
+				wire.Skills = std::string{ stable_name(*profile.Skills) };
+			}
+			if (!profile.Yours.empty()) {
+				wire.Yours.emplace();
+				for (const auto& group : profile.Yours) {
+					wire.Yours->push_back({ .After = std::string{ stable_name(group.After) }, .Arguments = group.Arguments });
+				}
+			}
+			auto bytes = std::string{ };
+			if (glz::write<launch_write_options>(wire, bytes)) {
+				return std::nullopt;
+			}
+			auto indented = std::string{ };
+			for (const auto byte : bytes) {
+				indented.push_back(byte);
+				if (byte == '\n') {
+					indented.append("         ");
+				}
+			}
+			return indented;
+		}
+
+		/// Why a profile of the file cannot be applied, or none.
+		struct launch_refusal
+		{
+			configuration_item_problem            Problem = configuration_item_problem::refused_launch_profile;
+			std::optional<launch_profile_problem> Rule;
+		};
+
+		/// RFC-BPR-0134 ([[BPR-2486]]). A profile of the file, checked on the
+		/// way in: a member, part, option, form, schema or revision this
+		/// version does not have is a newer BetterPullReview's, and one that
+		/// breaks a rule of its own is refused (`inspect_launch_profile`).
+		/// Nothing of a refused profile is kept.
+		[[nodiscard]] auto decode_launch(const std::string_view aBytes) -> std::expected<launch_profile, launch_refusal>
+		{
+			const auto newer = std::unexpected(launch_refusal{ .Problem = configuration_item_problem::newer_launch_profile });
+			auto       wire  = detail::wire_launch{ };
+			if (glz::read<strict_options>(wire, aBytes)) {
+				return newer;
+			}
+			const auto base = parse_launch_standard(wire.Base);
+			if (wire.Schema > launch_profile_schema || !base || wire.Revision > launch_standard_revision(*base)) {
+				return newer;
+			}
+			if (wire.Schema == 0U || wire.Revision == 0U) {
+				return std::unexpected(launch_refusal{ });
+			}
+			auto profile         = standard_launch_profile(*base);
+			profile.BaseRevision = wire.Revision;
+			for (const auto& name : wire.Order.value_or(std::vector<std::string>{ })) {
+				const auto part = parse_launch_part(name);
+				if (!part) {
+					return newer;
+				}
+				profile.Order.push_back(*part);
+			}
+			const auto form = [](const std::optional<std::string>& aName, std::optional<launch_value_form>& aInto) {
+				if (aName) {
+					aInto = value_form_of(*aName);
+					return aInto.has_value();
+				}
+				return true;
+			};
+			const auto pick = [](const std::optional<std::string>& aName, const std::string_view aYes, const std::string_view aNo, std::optional<bool>& aInto) {
+				if (aName) {
+					if (*aName != aYes && *aName != aNo) {
+						return false;
+					}
+					aInto = *aName == aYes;
+				}
+				return true;
+			};
+			auto commas = std::optional<bool>{ };
+			if (!form(wire.Folders, profile.Folders) || !form(wire.WorkFolder, profile.WorkFolder) || !pick(wire.Rules, "commas", "one_per_argument", commas)
+				|| !pick(wire.Print, "long", "short", profile.LongPrint) || !pick(wire.WritingSettings, "sent", "not_sent", profile.WritingSettings)) {
+				return newer;
+			}
+			if (commas) {
+				profile.Rules = *commas ? launch_list_form::commas : launch_list_form::one_per_argument;
+			}
+			if (wire.Instructions) {
+				profile.Instructions = parse_agent_instruction_delivery(*wire.Instructions);
+				if (!profile.Instructions) {
+					return newer;
+				}
+			}
+			if (wire.Skills) {
+				profile.Skills = parse_skill_delivery(*wire.Skills);
+				if (!profile.Skills) {
+					return newer;
+				}
+			}
+			for (auto& group : wire.Yours.value_or(std::vector<detail::wire_launch_yours>{ })) {
+				const auto after = parse_launch_part(group.After);
+				if (!after) {
+					return newer;
+				}
+				profile.Yours.push_back({ .After = *after, .Arguments = std::move(group.Arguments) });
+			}
+			if (const auto problem = inspect_launch_profile(profile)) {
+				if (*problem == launch_profile_problem::newer_revision) {
+					return newer;
+				}
+				return std::unexpected(launch_refusal{ .Rule = problem });
+			}
+			return profile;
+		}
+
+		/// [[BPR-2486]]. \p aProfile with whether it sends its hardening
+		/// part said outright, so moving it to another Standard keeps it.
+		[[nodiscard]] auto with_hardening_said(launch_profile aProfile, const bool aAccepted) -> launch_profile
+		{
+			if (protocol_of(aProfile.Base) == agent_protocol::claude_stream_json) {
+				aProfile.WritingSettings = !aAccepted || sends_writing_settings(aProfile);
+			}
+			return aProfile;
 		}
 
 		[[nodiscard]] auto valid_version_text(const std::string_view aText) noexcept -> bool
@@ -606,13 +830,14 @@ namespace bpr::core {
 	auto stable_name(const profile_settings_section aSection) noexcept -> std::string_view
 	{
 		switch (aSection) {
-		case profile_settings_section::agents:       return "agents";
-		case profile_settings_section::prompts:      return "prompts";
-		case profile_settings_section::workflows:    return "workflows";
-		case profile_settings_section::identity:     return "identity";
-		case profile_settings_section::repositories: return "repositories";
-		case profile_settings_section::theme:        return "theme";
-		case profile_settings_section::review:       return "review";
+		case profile_settings_section::agents:          return "agents";
+		case profile_settings_section::prompts:         return "prompts";
+		case profile_settings_section::workflows:       return "workflows";
+		case profile_settings_section::identity:        return "identity";
+		case profile_settings_section::repositories:    return "repositories";
+		case profile_settings_section::theme:           return "theme";
+		case profile_settings_section::review:          return "review";
+		case profile_settings_section::launch_profiles: return "launch_profiles";
 		}
 		return "agents";
 	}
@@ -662,7 +887,12 @@ namespace bpr::core {
 		return { .Standing = import_standing::updated, .Default = true };
 	}
 
-	auto exported_by_default(const profile_settings_section aSection) noexcept -> bool { return aSection != profile_settings_section::identity; }
+	auto exported_by_default(const profile_settings_section aSection) noexcept -> bool
+	{
+		// [[BPR-2486]]. An exported agent already carries its launch profile;
+		// one on its own is shared on purpose.
+		return aSection != profile_settings_section::identity && aSection != profile_settings_section::launch_profiles;
+	}
 
 	auto portable_identity_of(const profile_facts& aFacts) -> portable_identity
 	{
@@ -734,11 +964,13 @@ namespace bpr::core {
 	auto stable_name(const configuration_item_problem aProblem) noexcept -> std::string_view
 	{
 		switch (aProblem) {
-		case configuration_item_problem::unsupported_protocol: return "unsupported_protocol";
-		case configuration_item_problem::unsupported_purpose:  return "unsupported_purpose";
-		case configuration_item_problem::duplicate:            return "duplicate";
-		case configuration_item_problem::invalid_agent:        return "invalid_agent";
-		case configuration_item_problem::invalid_prompt:       return "invalid_prompt";
+		case configuration_item_problem::unsupported_protocol:   return "unsupported_protocol";
+		case configuration_item_problem::unsupported_purpose:    return "unsupported_purpose";
+		case configuration_item_problem::duplicate:              return "duplicate";
+		case configuration_item_problem::invalid_agent:          return "invalid_agent";
+		case configuration_item_problem::invalid_prompt:         return "invalid_prompt";
+		case configuration_item_problem::newer_launch_profile:   return "newer_launch_profile";
+		case configuration_item_problem::refused_launch_profile: return "refused_launch_profile";
 		}
 		return "invalid_agent";
 	}
@@ -751,6 +983,9 @@ namespace bpr::core {
 		case configuration_item_problem::duplicate:            return "Listed twice in the file; only the first is used.";
 		case configuration_item_problem::invalid_agent:        return "Has a setting this version refuses.";
 		case configuration_item_problem::invalid_prompt:       return "Its text is empty, too long, not UTF-8, or not a review skill.";
+		case configuration_item_problem::newer_launch_profile:
+			return "Its launch profile names something this version does not have: it was written by a newer BetterPullReview. Nothing of it is applied.";
+		case configuration_item_problem::refused_launch_profile: return "Its launch profile breaks one of BetterPullReview's launch checks. Nothing of it is applied.";
 		}
 		return "Cannot be applied.";
 	}
@@ -773,6 +1008,7 @@ namespace bpr::core {
 		case agent_field::web_search:        return "web_search";
 		case agent_field::instructions:      return "instructions";
 		case agent_field::skills:            return "skills";
+		case agent_field::launch:            return "launch";
 		}
 		return "name";
 	}
@@ -851,7 +1087,40 @@ namespace bpr::core {
 		agent.Skills                = aEntry.Skills;
 		agent.RelyOnLauncherSandbox = aEntry.RelyOnLauncherSandbox;
 		agent.ProgramName           = needs_program(agent) ? file_name(aEntry.Program) : std::string{ };
+		// [[BPR-2486]]. Only where it differs from its Standard.
+		agent.Launch = fit_entry_launch(aEntry).Launch;
 		return agent;
+	}
+
+	auto portable_launch_profile_of(const agent_entry& aEntry) -> std::optional<portable_launch_profile>
+	{
+		auto profile = entry_launch_profile(fit_entry_launch(aEntry));
+		if (!profile) {
+			return std::nullopt;
+		}
+		return portable_launch_profile{ .Name = aEntry.Name, .Profile = launch_profile_differences(std::move(*profile)) };
+	}
+
+	auto launch_needs_tick(const launch_profile& aProfile) -> bool { return !sends_writing_settings(aProfile); }
+
+	auto entry_with_launch_profile(agent_entry aEntry, const launch_profile& aProfile, const bool aAcceptHardening) -> std::optional<agent_entry>
+	{
+		if (!standard_for(aEntry.Protocol, !aEntry.Preset) || protocol_of(aProfile.Base) != aEntry.Protocol) {
+			return std::nullopt;
+		}
+		// What travels: order, spelling, delivery and the reviewer's own
+		// arguments. The fixed arguments, Check and capabilities stay.
+		auto launch         = with_hardening_said(aProfile, aAcceptHardening);
+		aEntry.Instructions = launch.Instructions.value_or(agent_instruction_delivery::system_prompt);
+		aEntry.Skills       = launch.Skills.value_or(skill_delivery::native);
+		launch.Instructions.reset();
+		launch.Skills.reset();
+		aEntry.Launch = std::move(launch);
+		aEntry        = fit_entry_launch(std::move(aEntry));
+		if (inspect_agent_entry(aEntry)) {
+			return std::nullopt;
+		}
+		return aEntry;
 	}
 
 	auto portable_prompt_of(const local_prompt& aPrompt, const bool aBuiltIn) -> portable_prompt
@@ -918,7 +1187,31 @@ namespace bpr::core {
 			wire.Instructions    = std::string{ stable_name(agent.Instructions) };
 			wire.LauncherSandbox = agent.RelyOnLauncherSandbox ? std::optional{ true } : std::nullopt;
 			wire.Skills          = agent.Skills == skill_delivery::copy ? std::optional{ std::string{ stable_name(agent.Skills) } } : std::nullopt;
+			// [[BPR-2486]]. Its delivery is `instructions` and `skills` above.
+			if (agent.Launch) {
+				auto launch = *agent.Launch;
+				launch.Instructions.reset();
+				launch.Skills.reset();
+				if (launch_profile_differs(launch)) {
+					auto bytes = encode_launch(launch);
+					if (!bytes) {
+						return std::nullopt;
+					}
+					wire.Launch = glz::raw_json{ std::move(*bytes) };
+				}
+			}
 			file.Agents.push_back(std::move(wire));
+		}
+		if (!aConfiguration.LaunchProfiles.empty()) {
+			auto items = std::vector<detail::wire_launch_item>{ };
+			for (const auto& item : aConfiguration.LaunchProfiles) {
+				auto bytes = encode_launch(item.Profile);
+				if (!bytes) {
+					return std::nullopt;
+				}
+				items.push_back({ .Name = item.Name, .Launch = glz::raw_json{ std::move(*bytes) } });
+			}
+			file.LaunchProfiles = std::move(items);
 		}
 		for (const auto& prompt : aConfiguration.Prompts) {
 			auto wire                 = detail::wire_prompt{ };
@@ -1019,6 +1312,11 @@ namespace bpr::core {
 		if (file.Review && head.Version < 4U) {
 			return std::unexpected(configuration_file_refusal::malformed);
 		}
+		// [[BPR-2486]]. Version 4 predates launch profiles.
+		const auto launches = head.Version > last_agent_configuration_version_without_launch;
+		if ((file.LaunchProfiles && !launches) || (file.LaunchProfiles && file.LaunchProfiles->size() > maximum_configuration_launch_profiles)) {
+			return std::unexpected(!launches ? configuration_file_refusal::malformed : configuration_file_refusal::too_many_items);
+		}
 		if (file.Agents.size() > maximum_configuration_agents || file.Prompts.size() > maximum_configuration_prompts
 			|| (file.Identity && file.Identity->Accounts.size() > maximum_configuration_accounts)
 			|| (file.Repositories && file.Repositories->size() > maximum_configuration_repositories)) {
@@ -1073,16 +1371,37 @@ namespace bpr::core {
 			item.Agent.WebSearch    = *webSearch;
 			item.Agent.Instructions = *instructions;
 			item.Agent.Skills       = *skills;
-			const auto protocol     = protocol_of(wire.Protocol);
-			const auto preset       = wire.Preset ? preset_of(*wire.Preset) : std::nullopt;
+			if (wire.Launch && !launches) {
+				return std::unexpected(configuration_file_refusal::malformed);
+			}
+			const auto protocol = protocol_of(wire.Protocol);
+			const auto preset   = wire.Preset ? preset_of(*wire.Preset) : std::nullopt;
 			if (!protocol || (wire.Preset && !preset)) {
 				item.Problem     = configuration_item_problem::unsupported_protocol;
 				item.Unsupported = !protocol ? wire.Protocol : *wire.Preset;
 			} else {
 				item.Agent.Protocol = *protocol;
 				item.Agent.Preset   = preset;
+				// [[BPR-2486]]. Its launch profile, checked on the way in;
+				// one refused refuses the agent whole.
+				auto launch = wire.Launch ? std::optional{ decode_launch(wire.Launch->str) } : std::nullopt;
+				if (launch && launch->has_value()) {
+					const auto said    = [](const auto& aSaid, const auto aHas) { return !aSaid || *aSaid == aHas; };
+					const auto matches = protocol_of((*launch)->Base) == item.Agent.Protocol && said((*launch)->Instructions, item.Agent.Instructions)
+						&& said((*launch)->Skills, item.Agent.Skills);
+					if (matches) {
+						(*launch)->Instructions.reset();
+						(*launch)->Skills.reset();
+						item.Agent.Launch = std::move(**launch);
+					} else {
+						launch = std::unexpected(launch_refusal{ });
+					}
+				}
 				if (!valid_portable_id(item.Agent.PortableId)) {
 					item.Problem = configuration_item_problem::invalid_agent;
+				} else if (launch && !launch->has_value()) {
+					item.Problem       = launch->error().Problem;
+					item.LaunchProblem = launch->error().Rule;
 				} else if (const auto refusal = inspect_portable(item.Agent)) {
 					item.Problem = configuration_item_problem::invalid_agent;
 					item.Refusal = refusal;
@@ -1092,6 +1411,25 @@ namespace bpr::core {
 				item.Problem = configuration_item_problem::duplicate;
 			}
 			decoded.Agents.push_back(std::move(item));
+		}
+		// [[BPR-2486]]. Each launch profile on its own, checked on the way
+		// in; one this version cannot read or refuses is listed and cannot
+		// be applied.
+		for (const auto& raw : file.LaunchProfiles.value_or(std::vector<glz::raw_json>{ })) {
+			auto wire = detail::wire_launch_item{ };
+			auto item = decoded_launch_profile{ };
+			if (glz::read<strict_options>(wire, raw.str)) {
+				item.Problem = configuration_item_problem::newer_launch_profile;
+			} else if (wire.Name.empty() || wire.Name.size() > maximum_agent_entry_name_bytes || !plain(wire.Name)) {
+				item.Problem = configuration_item_problem::refused_launch_profile;
+			} else if (auto profile = decode_launch(wire.Launch.str); !profile) {
+				item.Item.Name     = wire.Name;
+				item.Problem       = profile.error().Problem;
+				item.LaunchProblem = profile.error().Rule;
+			} else {
+				item.Item = { .Name = wire.Name, .Profile = std::move(*profile) };
+			}
+			decoded.LaunchProfiles.push_back(std::move(item));
 		}
 		auto purposes = std::set<std::size_t>{ };
 		for (auto& wire : file.Prompts) {
@@ -1237,6 +1575,7 @@ namespace bpr::core {
 		differ(aBefore.Instructions != aAfter.Instructions, agent_field::instructions);
 		differ(aBefore.RelyOnLauncherSandbox != aAfter.RelyOnLauncherSandbox, agent_field::launcher_sandbox);
 		differ(aBefore.Skills != aAfter.Skills, agent_field::skills);
+		differ(fit_entry_launch(aBefore).Launch != fit_entry_launch(aAfter).Launch, agent_field::launch);
 		return fields;
 	}
 
@@ -1268,12 +1607,18 @@ namespace bpr::core {
 		// [[BPR-2307]]. Codex's own sandbox is never turned off by a file
 		// alone: only a custom agent's, and only when accepted.
 		entry.RelyOnLauncherSandbox = !aAgent.Preset.has_value() && aAgent.RelyOnLauncherSandbox && aChoice.AcceptLauncherSandbox;
-		return entry;
+		// RFC-BPR-0134 ([[BPR-2486]]). The file's launch profile, or its
+		// Standard when it has none; a hardening part it leaves not sent is
+		// sent unless accepted (AC05).
+		if (aAgent.Launch) {
+			entry.Launch = with_hardening_said(*aAgent.Launch, aChoice.AcceptHardening);
+		}
+		return fit_entry_launch(std::move(entry));
 	}
 
 	auto apply_agent_configuration(const std::span<const agent_entry> aAgents, const std::span<const local_prompt> aLocal, const decoded_configuration& aFile,
-								   const std::span<const agent_import_choice> aAgentChoices, const std::span<const std::size_t> aPrompts)
-		-> std::expected<agent_configuration_result, configuration_apply_error>
+								   const std::span<const agent_import_choice> aAgentChoices, const std::span<const std::size_t> aPrompts,
+								   const std::span<const launch_profile_import_choice> aLaunchProfiles) -> std::expected<agent_configuration_result, configuration_apply_error>
 	{
 		auto result    = agent_configuration_result{ };
 		result.Agents  = { aAgents.begin(), aAgents.end() };
@@ -1338,6 +1683,32 @@ namespace bpr::core {
 			}
 			}
 		}
+		// [[BPR-2486]]. A launch profile on its own, applied to the agent the
+		// reviewer picked; after the agents, so it may name one just added.
+		auto profiles = std::set<std::size_t>{ };
+		for (const auto& choice : aLaunchProfiles) {
+			const auto fail = [&choice](const configuration_apply_refusal aRefusal, std::optional<agent_entry_refusal> aEntry = std::nullopt) {
+				return std::unexpected(configuration_apply_error{ .Refusal = aRefusal, .Item = choice.Item, .Entry = aEntry });
+			};
+			if (choice.Item >= aFile.LaunchProfiles.size() || aFile.LaunchProfiles[choice.Item].Problem) {
+				return fail(configuration_apply_refusal::unusable_item);
+			}
+			if (!profiles.insert(choice.Item).second) {
+				return fail(configuration_apply_refusal::duplicate_choice);
+			}
+			const auto target = std::ranges::find(result.Agents, choice.Target, &agent_entry::Id);
+			if (target == result.Agents.end()) {
+				return fail(configuration_apply_refusal::unknown_target);
+			}
+			auto applied = entry_with_launch_profile(*target, aFile.LaunchProfiles[choice.Item].Item.Profile, choice.AcceptHardening);
+			if (!applied) {
+				return fail(configuration_apply_refusal::unknown_target);
+			}
+			// Its identity, its conversations and its kept check stay: only
+			// how it is started changes.
+			*target = std::move(*applied);
+			++result.LaunchProfilesApplied;
+		}
 		if (const auto refusal = inspect_agent_entries(result.Agents)) {
 			return std::unexpected(configuration_apply_error{ .Refusal = configuration_apply_refusal::refused_list, .Entry = refusal });
 		}
@@ -1391,7 +1762,13 @@ namespace bpr::core {
 			agent.Meets = named->Id;
 			// Unchanged: replacing it, with its own relaxed checks and builds,
 			// would change nothing.
-			const auto same  = agent_import_choice{ .Item = index, .Action = agent_import_action::replace, .Target = named->Id, .AcceptRelaxedChecks = !named->StrictRunChecks, .AcceptBuilds = named->BuildsAndTests, .AcceptLauncherSandbox = named->RelyOnLauncherSandbox };
+			const auto same  = agent_import_choice{ .Item                  = index,
+													.Action                = agent_import_action::replace,
+													.Target                = named->Id,
+													.AcceptRelaxedChecks   = !named->StrictRunChecks,
+													.AcceptBuilds          = named->BuildsAndTests,
+													.AcceptLauncherSandbox = named->RelyOnLauncherSandbox,
+													.AcceptHardening       = !sends_writing_settings(entry_launch_profile(*named).value_or(launch_profile{ .Base = launch_standard::claude_code })) };
 			const auto after = imported_entry(item.Agent, same, &*named);
 			if (compatible_agent(*named, item.Agent) && agent_differences(*named, after).empty()) {
 				agent.Standing = import_standing::unchanged;
@@ -1429,6 +1806,20 @@ namespace bpr::core {
 			workflow.Differences = workflow_differences(local->Workflow, item.Workflow);
 			workflow.Standing    = workflow.Differences.empty() ? import_standing::unchanged : import_standing::updated;
 			workflow.Default     = workflow.Differences.empty() ? workflow_import_action::leave : workflow_import_action::replace;
+		}
+		// [[BPR-2486]]. A launch profile may go to any agent of its protocol;
+		// none is chosen to begin with.
+		for (const auto& item : aFile.LaunchProfiles) {
+			auto& profile = plan.LaunchProfiles.emplace_back();
+			if (item.Problem) {
+				continue;
+			}
+			profile.Standing = import_standing::added;
+			for (const auto& entry : aAgents) {
+				if (entry.Protocol == protocol_of(item.Item.Profile.Base) && standard_for(entry.Protocol, !entry.Preset)) {
+					profile.Targets.push_back(entry.Id);
+				}
+			}
 		}
 		plan_profile_sections(aFile, aHere, plan);
 		return plan;
