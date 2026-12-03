@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2478"
 title: "Use the PR metadata already read for authored Home reviewers"
-status: "Ready"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P2"
