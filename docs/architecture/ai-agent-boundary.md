@@ -642,6 +642,13 @@ where `decide_comment_range` takes the range, else its first line as before,
 and the card says which lines it was drafted on. Publishing carries
 `start_line`/`start_side` as for any range draft.
 
+**Praise and feature flags ([[BPR-2469]]).** The review skill (version 8)
+and the review built-in prompts praise only uncommonly clear, efficient or
+clever work and leave work that meets expectations to the summary. An
+unchanged flag-off path of a flagged change is not mentioned, one that
+differs from the base is an issue, and a test that leaves a flag unpinned is
+a finding only when it works with one value of that flag alone.
+
 **A fix is code in the file's language; a suggestion is the exception
 ([[BPR-2352]], owner 2026-11-21: "Reserve actual github suggestion blocks
 for very clear and obviously correct fixes").** The review skill (version 7),

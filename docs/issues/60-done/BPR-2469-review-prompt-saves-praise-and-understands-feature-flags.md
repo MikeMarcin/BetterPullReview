@@ -71,3 +71,11 @@ spend the owner's agent usage) and stays the owner's to observe in use.
 The owner: the test-runner wording was context, not something every
 project's runner does. The prompt now says "Tests can run with flags on and
 off" instead.
+
+## Owner addition, 2026-12-03: the review skill too
+
+The owner asked for the same guidance in the bundled `bpr-pr-review` skill,
+so a review asked in the reviewer's own words gets it. The skill gains
+"Keep findings to what matters" and moves to version 8
+(`core_review_skill`, `application_review_skill_host`,
+`application_agent_invocation_composition_contract` pass).
