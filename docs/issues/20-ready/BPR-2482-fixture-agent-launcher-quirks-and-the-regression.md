@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2482"
 title: "Fixture agent launcher quirks and the regression courses"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0134"]
 depends_on: ["BPR-2480"]
 priority: "P2"

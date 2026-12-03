@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2481"
 title: "Launch profile store and carry-over"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0134"]
 depends_on: ["BPR-2479"]
 priority: "P2"
