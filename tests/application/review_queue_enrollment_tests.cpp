@@ -2051,6 +2051,17 @@ namespace {
 		expect(encoded && encoded->starts_with("5;") && decoded && decoded->SeenHead == head, "the seen head is kept and survives the store as version 5");
 		expect(!application::decode_queue_facts(encoded->substr(0U, encoded->size() - 43U) + "0:"), "an empty seen head is refused");
 
+		// [[BPR-2476]]. The open pull request tells the queue its unread
+		// count after Seen (Seen reads the comments): that rebuilds the row's
+		// facts, and the seen head is one of them.
+		fixture.Refresh.Observation = { .Ref = ref(17), .Author = "author", .Role = core::github_role::none, .Title = "Pull request 17" };
+		fixture.Queue.refresh(ref(17), { .ReviewedByMe = true, .HeadMovedSinceMyReview = true, .Known = true, .Waiting = { .Head = head } });
+		fixture.settle();
+		expect(fixture.item(17)->Facts.SeenHead == head && core::home_section_for(*fixture.item(17)) == core::home_queue_section::following
+				   && !fixture.item(17)->Facts.MyReview.NewCommits,
+			   "an open's refresh keeps the seen head, and the row stays in Following");
+		expect(fixture.record(17) && fixture.record(17)->LastFacts.SeenHead == head, "and the private record keeps it");
+
 		fixture.Discovery.refresh();
 		fixture.Provider.answer(fixture.Provider.rows({ moved }));
 		fixture.settle();

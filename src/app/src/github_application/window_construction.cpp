@@ -642,18 +642,33 @@ namespace bpr::app {
 					}
 					return;
 				}
+				// [[BPR-2476]]. A kept Seen also reads the comments it was
+				// pressed over, so Home counts none of them as new.
+				auto pressed = aIntent;
 				if (!aAnswer) {
-					QueueHost->apply(std::move(aIntent));
+					QueueHost->apply(std::move(aIntent), [this, weak = std::weak_ptr<const int>{ WindowLifetime }, seen = std::move(pressed)](const application::queue_seen_outcome aOutcome) {
+						if (!weak.expired() && !Closing && aOutcome == application::queue_seen_outcome::recorded) {
+							read_conversations_seen(seen, { });
+						}
+					});
 					return;
 				}
-				QueueHost->apply(std::move(aIntent), [this, weak = std::weak_ptr<const int>{ WindowLifetime }, answer = std::move(aAnswer)](const application::queue_seen_outcome aOutcome) {
+				QueueHost->apply(std::move(aIntent), [this, weak = std::weak_ptr<const int>{ WindowLifetime }, answer = std::move(aAnswer), seen = std::move(pressed)](const application::queue_seen_outcome aOutcome) {
 					if (weak.expired() || Closing) {
 						return;
 					}
-					const auto* const preferences = Profile->WorkbenchPreferences.get();
-					const auto&       accepted    = preferences != nullptr ? preferences->accepted() : std::optional<application::workbench_profile_preferences>{ };
-					answer(core::decide_seen_finish(accepted ? accepted->Behaviour.FinishReview : core::review_finish_settings{ },
-													aOutcome == application::queue_seen_outcome::recorded));
+					const auto finish = [this, answer, recorded = aOutcome == application::queue_seen_outcome::recorded] {
+						const auto* const preferences = Profile->WorkbenchPreferences.get();
+						const auto&       accepted    = preferences != nullptr ? preferences->accepted() : std::optional<application::workbench_profile_preferences>{ };
+						answer(core::decide_seen_finish(accepted ? accepted->Behaviour.FinishReview : core::review_finish_settings{ }, recorded));
+					};
+					// The review closes once its comments are read: closing it
+					// closes the ledger, which cancels a write still queued.
+					if (aOutcome == application::queue_seen_outcome::recorded) {
+						read_conversations_seen(seen, finish);
+						return;
+					}
+					finish();
 				});
 			});
 		// [[BPR-1407]]. Home's row ages are measured to discovery's clock.

@@ -1996,6 +1996,8 @@ namespace bpr::app {
 
 		void mark_conversations_read(const std::optional<std::string>& aAuthor);
 
+		void read_conversations_seen(const application::queue_seen_intent& aSeen, std::function<void()> aDone);
+
 		void mark_conversation_unread(const std::string& aThread);
 
 		void request_conversation_receipts();

@@ -227,6 +227,16 @@ namespace bpr::app {
 			|| QueueActivity->Activity.UnseenComments == aUnseen) {
 			return;
 		}
+		// [[BPR-2476]]. The queue's open pull request is the profile's last
+		// opened; a count read from another window's pull request is not its.
+		if (!WindowRead || !WindowRead->accepted_snapshot().has_value()) {
+			return;
+		}
+		const auto& snapshot = *WindowRead->accepted_snapshot();
+		if (snapshot.PullRequest.Number.value() != QueueActivity->Ref.Number
+			|| snapshot.Repository.Owner + "/" + snapshot.Repository.Name != QueueActivity->Ref.Repository) {
+			return;
+		}
 		QueueActivity->Activity.UnseenComments = aUnseen;
 		QueueRefresh->retain(QueueActivity->Session, QueueActivity->Observation);
 		QueueHost->refresh(QueueActivity->Ref, QueueActivity->Activity);
@@ -416,6 +426,55 @@ namespace bpr::app {
 					refresh_queue_unseen(*unseen);
 				}
 				Window->present_conversations_read(qt::conversations_read_result{ .Marked = aRead->MarkedPosts, .Kept = aRead->KeptPosts }, aAuthor);
+			}));
+	}
+
+	/// \brief [[BPR-2476]]. Seen is the pull request as it stands, its
+	/// comments included: once the queue has kept a Seen pressed on this
+	/// window's pull request, every comment observed now is read, as Mark
+	/// all comments as read does, and Home's count follows. A comment that
+	/// comes later is new as any other is. Only the read the Seen was
+	/// pressed on: another pull request, or another head, reads nothing.
+	/// Local only: nothing reaches GitHub. The Seen sentence is said by the
+	/// caller, so this says nothing of its own.
+	/// \details `aDone` runs once the comments are read, or at once when
+	/// there is nothing to read them in: the review's Seen closes the review
+	/// only then, since closing it closes the ledger and cancels a write
+	/// still queued on it.
+	void github_application::implementation::read_conversations_seen(const application::queue_seen_intent& aSeen, std::function<void()> aDone)
+	{
+		const auto done = [&aDone] {
+			if (aDone) {
+				aDone();
+			}
+		};
+		if (Closing || ReviewLedgerHost == nullptr || !WindowRead || !WindowRead->accepted_snapshot()) {
+			done();
+			return;
+		}
+		const auto& snapshot = *WindowRead->accepted_snapshot();
+		if (snapshot.PullRequest.Number.value() != aSeen.Ref.Number || snapshot.Repository.Owner + "/" + snapshot.Repository.Name != aSeen.Ref.Repository
+			|| snapshot.PullRequest.HeadOid.value() != aSeen.Head) {
+			done();
+			return;
+		}
+		auto threads = accepted_read_conversations();
+		if (!threads.has_value()) {
+			done();
+			return;
+		}
+		ReviewLedgerHost->mark_conversations_read(
+			std::move(*threads),
+			core::conversation_read_scope{ },
+			ledger_answer([this, then = std::move(aDone)](const std::expected<core::conversation_bulk_read, application::ledger_store_failure>& aRead) {
+				if (aRead.has_value() && Window != nullptr) {
+					if (const auto unseen = publish_read_state(); unseen.has_value()) {
+						refresh_queue_unseen(*unseen);
+					}
+				}
+				if (then) {
+					then();
+				}
 			}));
 	}
 

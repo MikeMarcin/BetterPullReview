@@ -521,8 +521,10 @@ namespace {
 	/// came in that did not address it, and the row sat in Needs me with no
 	/// way out. A push still brings it back (it may be the answer); Seen on
 	/// the head takes it out until the next push, for a comment-only review
-	/// and a change request alike. An author's unread reply keeps it in
-	/// Needs me after Seen, for the reply rather than the commits.
+	/// and a change request alike. [[BPR-2476]] Seen also reads every
+	/// comment there is when it is pressed (the host marks them read), so
+	/// only a reply that comes after Seen keeps it in Needs me, for the
+	/// reply rather than the commits.
 	void test_seen_after_comments_or_change_request()
 	{
 		const auto reviewed = core::queue_membership{ .Requested = true, .Reviewed = true };
@@ -584,6 +586,14 @@ namespace {
 		expect(stands.Seen == "Seen" && stands.Approve == "Approve" && stands.ApproveTip.empty(), "offers Seen beside an ordinary Approve");
 		expect(stands.SeenTip.find("Nothing is submitted to GitHub") != std::string_view::npos, "Seen says it submits nothing");
 		expect(stands.Note.find("still stands") != std::string_view::npos, "the review says the approval stands");
+		// [[BPR-2476]]. The owner, 2026-12-02: Seen left "1 new reply" on
+		// Home. It reads the comments too, and says so.
+		for (auto verdict : { core::my_review_verdict::approved, core::my_review_verdict::changes_requested, core::my_review_verdict::commented }) {
+			auto other                   = item;
+			other.Facts.MyReview.Verdict = verdict;
+			const auto tip               = core::review_followup_words_for(other).SeenTip;
+			expect(tip.starts_with("Marks the new commits and comments seen"), "Seen says it reads the comments too: " + std::string{ tip });
+		}
 
 		auto dismissed                   = item;
 		dismissed.Facts.MyReview.Verdict = core::my_review_verdict::dismissed;

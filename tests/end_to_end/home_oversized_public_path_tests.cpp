@@ -229,6 +229,24 @@ try {
 		if (attended) {
 			goto attend;
 		}
+		// [[BPR-2476]]. The author's comments are new to me. I read one
+		// of them; the author then edits it, so it is new again, and Home
+		// counts it (a thread I never read has no cursor to be newer than).
+		const auto  homeWhy = [&] { return row_of(*window, 17).Index.data(qt::home_row_role::why).toString(); };
+		auto* const cards   = window->conversation_panel()->cards();
+		const auto  unread  = [&] { return cards->unread_post_count(); };
+		const auto  counts  = [&] { return "Home: " + homeWhy().toStdString() + "; unread in Discuss: " + std::to_string(unread()); };
+		if (seenCourse && !seenFails) {
+			wait_for([&] { return unread() > 0U; }, "Discuss has the author's comments new", 20'000, counts);
+			const auto fresh  = unread();
+			const auto thread = std::string{ "PRRT_fixture_reading_review.cpp" };
+			expect(access::mark_fixture_read_through(*owner, "review-thread:" + thread, "review-comment:PRRC_fixture_reading_review.cpp"), "one of them is read");
+			wait_for([&] { return unread() == fresh - 1U; }, "and Discuss has one fewer new", 20'000, counts);
+			access::stage_server_root(*owner, thread, std::string{ "Check the exact retained reading position, and the new one." }, std::nullopt);
+			wait_for([&] { return window->github_refresh_action()->isEnabled(); }, "the pull request can be refreshed", 20'000);
+			window->github_refresh_action()->trigger();
+			wait_for([&] { return unread() == fresh && homeWhy().contains(QStringLiteral("1 new comment")); }, "the author's edit is new again, and Home counts it", 20'000, counts);
+		}
 		window->compose_review_action()->trigger();
 		wait_for([&] { return window->review_sheet_open(); }, "its review opens");
 		auto* const approve = editor->disposition_button(core::review_disposition::approve);
@@ -275,7 +293,7 @@ try {
 				window->grab().save(arguments.value(renderAt + 1) + QStringLiteral("/review-seen.png"));
 			}
 			const auto reads = discovery().Statistics.Submitted;
-			const auto said  = QStringLiteral("Marked the new commits on octo-org/review-repository#17 seen; your approval stands. Nothing changed on GitHub.");
+			const auto said  = QStringLiteral("Marked the new commits and comments on octo-org/review-repository#17 seen; your approval stands. Nothing changed on GitHub.");
 			if (seenFails) {
 				// ---- BPR-2249: a Seen the store does not keep stays open ----
 				access::refuse_queue_store_writes(*owner, true);
@@ -304,7 +322,10 @@ try {
 					   "with Approve unticked, Seen returns to the pull request and says so: " + window->statusBar()->currentMessage().toStdString());
 				expect(!window->open_pull_request_seen_head().empty(), "the head I said Seen on is recorded");
 				expect(discovery().Statistics.Submitted == reads, "Seen asks GitHub for nothing");
-				wait_for([&] { return row_of(*window, 17).Group == qt::home_group::following; }, "and Home has it in Following", 10'000);
+				// [[BPR-2476]]. Seen is everything here as it stands, the
+				// author's reply included: Home counts nothing before it.
+				wait_for([&] { return unread() == 0U && row_of(*window, 17).Group == qt::home_group::following; }, "Seen reads every comment, and Home has it in Following", 10'000, counts);
+				expect(!homeWhy().contains(QStringLiteral("new comment")), "and counts no comment from before Seen as new: " + counts());
 			} else {
 				seen->click();
 				wait_for([&] { return window->finishing_at_home() || window->showing_home(); }, "a recorded Seen leaves the review as Approve does", 10'000);
@@ -312,7 +333,11 @@ try {
 				expect(window->showing_home() && !window->review_sheet_open()
 						   && window->statusBar()->currentMessage() == said + QStringLiteral(". Closed the review of octo-org/review-repository#17."),
 					   "Seen closes the review and shows Home, and says both: " + window->statusBar()->currentMessage().toStdString());
-				wait_for([&] { return row_of(*window, 17).Group == qt::home_group::following; }, "and Home has it in Following", 10'000);
+				// [[BPR-2476]]. The owner, 2026-12-02: an approval I marked
+				// Seen stayed in Needs me, and its row still said "1 new
+				// reply". Seen covers the replies it was pressed over.
+				wait_for([&] { return unread() == 0U && row_of(*window, 17).Group == qt::home_group::following; }, "Seen reads every comment, and Home has it in Following", 10'000, counts);
+				expect(!homeWhy().contains(QStringLiteral("new comment")), "and counts no comment from before Seen as new: " + counts());
 			}
 			expect(!editor->shown_draft() || editor->shown_draft()->State == core::review_submission_state::drafting, "Seen submitted no review");
 			if (renderAt >= 0) {

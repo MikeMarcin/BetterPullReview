@@ -414,7 +414,7 @@ namespace bpr::core {
 			}
 			if (seen_offered(aItem)) {
 				words.Seen    = "Seen";
-				words.SeenTip = "Marks the new commits seen. Nothing is submitted to GitHub; your review is still requested.";
+				words.SeenTip = "Marks the new commits and comments seen. Nothing is submitted to GitHub; your review is still requested.";
 				words.Stands  = "your review is still requested";
 			}
 			return words;
@@ -433,13 +433,13 @@ namespace bpr::core {
 			switch (verdict) {
 			case my_review_verdict::changes_requested:
 				words.Standing = review_standing::new_commits_since_review;
-				words.SeenTip  = "Marks the new commits seen until the next push. Nothing is submitted to GitHub; your change request stands.";
+				words.SeenTip  = "Marks the new commits and comments seen; the next push brings it back. Nothing is submitted to GitHub; your change request stands.";
 				words.Note     = "New commits since you requested changes. Your change request still stands on GitHub.";
 				words.Stands   = "your change request stands";
 				return words;
 			case my_review_verdict::commented:
 				words.Standing = review_standing::new_commits_since_review;
-				words.SeenTip  = "Marks the new commits seen until the next push. Nothing is submitted to GitHub; your comments stand.";
+				words.SeenTip  = "Marks the new commits and comments seen; the next push brings it back. Nothing is submitted to GitHub; your comments stand.";
 				words.Note     = "New commits since your review. Your comments stand as they are.";
 				words.Stands   = "your comments stand";
 				return words;
@@ -448,7 +448,7 @@ namespace bpr::core {
 			case my_review_verdict::none:      break;
 			}
 			words.Standing = review_standing::new_commits_since_approval;
-			words.SeenTip  = "Marks the new commits seen. Nothing is submitted to GitHub; your approval stands.";
+			words.SeenTip  = "Marks the new commits and comments seen. Nothing is submitted to GitHub; your approval stands.";
 			words.Note     = "New commits since you approved. Your approval still stands on GitHub.";
 			words.Stands   = "your approval stands";
 			return words;
