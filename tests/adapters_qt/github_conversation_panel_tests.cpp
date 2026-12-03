@@ -2024,6 +2024,79 @@ namespace {
 		expect(unread->isChecked() && !unresolved->isChecked(), "and Discuss shows its own");
 		panel.close();
 	}
+	/// \brief The owner, 2026-12-02: "When I'm opening a PR and going into
+	/// discuss (i happened to do it by clicking on the new replies from
+	/// overview status) with fold bots already on it doesnt seem to apply
+	/// properly until i toggle it off and on again." Whenever Discuss shows,
+	/// what it folds is what its chip says: coming from Overview's Comments,
+	/// on the next pull request (which opens with it off) while its
+	/// conversation is still loading, and through the Overview's replies row.
+	void test_fold_bots_folds_whenever_its_chip_is_on()
+	{
+		auto panel = qt::github_conversation_panel{ };
+		panel.resize(1400, 900);
+		const auto comment = [](std::string aId, std::string aAuthor, std::string aAt) {
+			return conversation{ .Id = std::move(aId), .Kind = application::github_conversation_kind::issue_comment, .AuthorLogin = std::move(aAuthor), .Body = "words", .CreatedAt = std::move(aAt) };
+		};
+		const auto data = std::vector<conversation>{ comment("human-1", "alice", "2026-01-01T00:00:00Z"), comment("bot-1", "ci[bot]", "2026-01-01T00:01:00Z"),
+													 comment("bot-2", "lint[bot]", "2026-01-01T00:02:00Z"), comment("human-2", "bob", "2026-01-01T00:03:00Z") };
+		panel.set_availability_ordinary(true);
+		panel.adopt(data, QStringLiteral("4 comments"));
+		panel.set_discuss(true);
+		panel.show();
+		process_events();
+		auto* const bots  = panel.fold_bots_button();
+		auto* const cards = panel.cards();
+		const auto  folds = [&] { return bots->isChecked() && cards->filters().FoldBots && cards->folded_count() == 2U; };
+		bots->click();
+		process_events();
+		expect(folds(), "Fold bots folds the run of two bot comments");
+
+		// Overview borrows the panel for its Comments, then Discuss takes it
+		// back, as the window moves them.
+		const auto throughOverview = [&] {
+			panel.set_discuss(false);
+			panel.set_pull_request_conversation(true);
+			process_events();
+			panel.set_pull_request_conversation(false);
+			panel.set_discuss(true);
+			process_events();
+		};
+		throughOverview();
+		expect(folds(), "back from Overview's Comments, Discuss folds the bots its chip says it folds");
+
+		// The next pull request opens on Overview and Discuss is entered
+		// before its conversation arrives.
+		panel.set_discuss(false);
+		panel.set_pull_request_conversation(true);
+		panel.clear(QStringLiteral("Loading"));
+		process_events();
+		panel.set_pull_request_conversation(false);
+		panel.set_discuss(true);
+		process_events();
+		panel.adopt(data, QStringLiteral("4 comments"));
+		process_events();
+		expect(!bots->isChecked() && !cards->filters().FoldBots && cards->folded_count() == 0U,
+			   "the next pull request opens with Fold bots off, as the chip says, though Discuss was entered while it loaded");
+		bots->click();
+		process_events();
+		expect(folds(), "turned on there, it folds");
+
+		// The Overview's replies row: Replies to you lists what waits, which
+		// no fold holds; off again, the bots fold without Fold bots touched.
+		panel.set_discuss(false);
+		panel.set_pull_request_conversation(true);
+		process_events();
+		panel.set_pull_request_conversation(false);
+		panel.set_discuss(true);
+		panel.show_replies_to_me();
+		process_events();
+		expect(bots->isChecked() && cards->filters().FoldBots && panel.filter_replies_button()->isChecked(), "the replies row keeps Fold bots on");
+		panel.filter_replies_button()->click();
+		process_events();
+		expect(folds(), "Replies to you off, the bots fold");
+		panel.close();
+	}
 } // namespace
 
 auto main(int argc, char** argv) -> int
@@ -2068,6 +2141,7 @@ auto main(int argc, char** argv) -> int
 	test_a_new_comment_is_written_under_the_conversation();
 	test_overview_comments_filter_new_and_resolved();
 	test_remembered_filters_open_and_only_a_reviewers_change_is_told();
+	test_fold_bots_folds_whenever_its_chip_is_on();
 	std::cout << "conversation-panel-tests:pass\n";
 	return EXIT_SUCCESS;
 }

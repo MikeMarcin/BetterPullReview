@@ -1323,6 +1323,9 @@ namespace bpr::qt {
 		FilterUnresolved->setChecked(false);
 		FilterReplies->setChecked(false);
 		FilterMine->setChecked(false);
+		// [[BPR-2489]]. Off when a pull request opens, as the specification
+		// and [[BPR-2171]] say: it had stayed checked into the next one.
+		FilterBots->setChecked(false);
 		(Discuss ? ScopeWholePr : ScopeThisFile)->setChecked(true);
 		Retained.clear();
 		SemanticAnchors.clear();
@@ -1657,6 +1660,11 @@ namespace bpr::qt {
 			FilterMine->setChecked(false);
 			Cards->set_feed(false);
 		}
+		// [[BPR-2489]]. The list takes what the chips now say. A chip set
+		// to what it already showed sends no toggle, and the place the
+		// panel came from (Overview's or Review's Comments) applied its
+		// filters without Discuss's: Fold bots stayed on and folded nothing.
+		apply_filters();
 		refresh_projection();
 		if (Discuss && !remembered.empty()) {
 			const auto selected = Model->index_for_id(remembered);
