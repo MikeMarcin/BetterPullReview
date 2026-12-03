@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2475"
 title: "Draft comment from a report leaves the drawer beside it as it was"
-status: "Ready"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P2"
