@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2473"
 title: "Reuse the verified GitHub CLI account within a Home read"
-status: "Ready"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P2"
