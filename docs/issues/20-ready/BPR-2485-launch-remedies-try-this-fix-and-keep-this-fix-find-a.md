@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2485"
 title: "Launch remedies, Try this fix and Keep this fix, Find a command line that works, the launch report"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0134"]
 depends_on: ["BPR-2484"]
 priority: "P2"

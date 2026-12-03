@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2486"
 title: "Sharing launch profiles: Profile Settings version 5, profiles on their own, the import preview"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0134"]
 depends_on: ["BPR-2481", "BPR-2483"]
 priority: "P2"
