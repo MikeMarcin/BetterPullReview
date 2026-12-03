@@ -782,8 +782,10 @@ line tried, a column for each check.
   version and the time. A later run whose startup report names another
   version adds one line to a failure: `Its version changed since it was last
   tested (2.1.322 to 2.1.330).` That costs nothing and is usually the news.
-- **Test every kind of run** (three short requests: a question, a writing
-  run, a drafting run) adds a row per kind for the command line in use.
+- **Test every kind of run** was dropped (owner, 2026-12-03): each kind would
+  be a real agent run, and saving already renders and checks every kind of
+  run. A kind that fails in use gets the failure card's fix and Find a
+  command line that works.
 - Tests-on builds test the fixture agent, as every look does.
 
 **4. A failed run offers the change.** The existing failure card, with a
@@ -880,7 +882,7 @@ catalogue ([[BPR-2437]]), answered by a release.
 | [[BPR-2142]] | Lists of rules joined by commas, or the rule parts moved before Print mode. The core's several-values rule already refuses the unsafe orders | "Input must be provided…": the fix row |
 | [[BPR-2463]], [[BPR-1916]] | Skills: copied | `skills_not_loaded`, which already names the setting, becomes Try this fix |
 | [[BPR-2140]], [[BPR-2305]] instructions | Instructions: in the message | The test's marker word is missing |
-| [[BPR-2259]] | BetterPullReview's writing settings: not sent (now Standard for a launcher) | Test every kind of run: the question answers, the writing run is not signed in |
+| [[BPR-2259]] | BetterPullReview's writing settings: not sent (now Standard for a launcher) | A writing run is not signed in: its failure card's fix |
 | [[BPR-2242]] | At the time, Settings read: your own instead of none. Today the core requires `user`, so there is nothing left to choose | The same split between kinds of run |
 | [[BPR-1375]] | `--bare` would have been a hardening part a custom agent could not send. Claude Code added as itself would still have needed the release that changed Standard | Writing runs not signed in while the Agent tab answers |
 | [[BPR-2441]] | Work folder: `--cd PATH`, `-C PATH`, joined, or not sent | Codex reports another folder, or exits naming `--cd` |
