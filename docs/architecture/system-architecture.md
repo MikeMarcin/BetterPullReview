@@ -952,7 +952,10 @@ Qt event or QAction
 
 No widget may call GitHub, Git, SQLite, or an agent directly. No provider completion may mutate a widget or core state directly.
 Home's profile-owned personal discovery scheduler refreshes retained PR metadata
-before running the saved-repository searches ([[BPR-1379]]). It reads at most 30
+before running the saved-repository searches ([[BPR-1379]]). Each CLI discovery
+operation verifies its own named credential once. Its search, retained batch and
+PR detail pages share that proof for the same request, session and saved repositories
+([[BPR-2473]]). It reads at most 30
 enrolled PRs per cycle, prioritizing missing titles, with two reads in flight.
 Each retained read obtains the title, author, current head, requested reviewers
 and at most four pages of submitted review summaries (400 reviews); it reads no

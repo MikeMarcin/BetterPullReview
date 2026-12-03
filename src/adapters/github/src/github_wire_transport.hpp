@@ -13,10 +13,15 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <variant>
 #include <vector>
+
+namespace bpr::application {
+	struct personal_discovery_request;
+}
 
 namespace bpr::adapters::github::detail {
 	/// \brief The request a wire exchange belongs to.
@@ -187,6 +192,11 @@ namespace bpr::adapters::github::detail {
 		[[nodiscard]] virtual auto begin_background_operation(std::size_t, std::stop_token) -> github_wire_operation
 		{
 			return std::unexpected{ application::github_provider_error{ .Failure = application::github_provider_failure::unavailable } };
+		}
+		/// Opens one Home discovery operation on its assigned lane.
+		[[nodiscard]] virtual auto begin_personal_discovery(const application::personal_discovery_request&, std::optional<std::size_t> aLane, std::stop_token aStop) -> github_wire_operation
+		{
+			return aLane ? begin_background_operation(*aLane, aStop) : begin_operation(aStop);
 		}
 		[[nodiscard]] virtual auto strict_cli() const noexcept -> bool { return false; }
 		/// \brief [[BPR-1846]]. Fetches avatars API addresses through the
