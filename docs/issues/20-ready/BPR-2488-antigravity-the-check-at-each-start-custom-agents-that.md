@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2488"
 title: "Antigravity: the check at each start, custom agents that speak its ACP, and the standing shown"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0134"]
 depends_on: ["BPR-2480", "BPR-2483"]
 priority: "P2"
