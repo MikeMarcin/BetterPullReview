@@ -103,9 +103,9 @@ namespace bpr::core {
 		/// always added, and shown read-only under the editor.
 		///
 		/// [[BPR-2469]] (owner, 2026-12-02), revision 2: praise only for
-		/// uncommon work, routine good work in the summary; an unchanged
-		/// flag-off path goes unmentioned and an unpinned flag in a test is
-		/// no finding, as the runner sets flags on and off.
+		/// uncommon work, routine good work in the summary; a flag-off path
+		/// is mentioned only when it differs from the base, and an unpinned
+		/// flag in a test only when the test needs one value of it.
 		auto review_body(const std::string& aSubject, const std::string& aWhat) -> std::string
 		{
 			return "Review " + aSubject + " as a careful colleague would, and answer with a review report.\n\n"
@@ -114,13 +114,12 @@ namespace bpr::core {
 						  "Say whether the pull request introduced a problem or only touches code that already had it.\n\n"
 						  "Focus: correctness first, then security, then what will be hard to maintain or test. Leave formatting to the formatter unless it hides a defect.\n\n"
 						  "Feature flags: new behaviour behind a flag set from outside the code (Roblox's fast flags, for example) must leave the flag-off path behaving as the base does. "
-						  "That is expected, so do not mention a flag-off path that is unchanged; one that differs from the base is an issue. "
-						  "Tests can run with flags on and off, so a test that does not pin a flag is not a finding unless it only works with "
-						  "one value of that flag.\n\n"
+						  "That is expected: mention the flag-off path only when it differs from the base, and then as an issue. "
+						  "Tests can run with flags on and off, so raise a test that leaves a flag unpinned only when it works with one value of that flag alone.\n\n"
 						  "Sections, in this order, leaving out any that would be empty:\n"
 						  "- Must fix: what has to change before this merges.\n"
 						  "- Worth a look: everything else worth saying.\n"
-						  "- Good: only what is uncommonly clear, efficient or clever. Work that meets expectations is not praise: say so in the summary, not as a finding.\n"
+						  "- Good: only what is uncommonly clear, efficient or clever. Work that meets expectations belongs in the summary.\n"
 						  "- Questions for the author: what only they can answer.\n"
 						  "- Not reviewed: each thing not read or not checked, named, then why. Write it about the thing, not about yourself.\n\n"
 						  "Severity: head each finding with a Conventional Comments label: issue, suggestion, question, nitpick or praise. The label carries the weight: an issue "
@@ -128,7 +127,7 @@ namespace bpr::core {
 						  "suggestion (blocking) for a suggestion that must be taken before merging, issue (non-blocking) for a problem that can wait. "
 						  "An issue, and anything marked (blocking), goes under Must fix.\n\n"
 						  "Verdict: Needs changes when anything stands under Must fix, Ready with comments when only smaller things do, Ready to merge when nothing does.\n\n"
-						  "Tone: plain and specific, as one engineer writes to another. No praise for meeting expectations, and no hedging.";
+						  "Tone: plain and specific, as one engineer writes to another. No hedging.";
 		}
 
 	} // namespace

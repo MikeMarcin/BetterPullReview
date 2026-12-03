@@ -64,9 +64,9 @@ Report a finding only after checking it against the code: name the file and line
 
 ## Keep findings to what matters
 
-Praise only what is uncommonly clear, efficient or clever. Work that meets expectations is not praise and not a finding: say so in the summary.
+Praise only what is uncommonly clear, efficient or clever. Work that meets expectations belongs in the summary.
 
-New behaviour behind a flag set from outside the code (Roblox's fast flags, for example) must leave the flag-off path behaving as the base does. That is expected, so do not mention a flag-off path that is unchanged; one that differs from the base is an issue. Tests can run with flags on and off, so a test that does not pin a flag is not a finding unless it only works with one value of that flag.
+New behaviour behind a flag set from outside the code (Roblox's fast flags, for example) must leave the flag-off path behaving as the base does. That is expected: mention the flag-off path only when it differs from the base, and then as an issue. Tests can run with flags on and off, so raise a test that leaves a flag unpinned only when it works with one value of that flag alone.
 
 ## Say what you could not verify
 

@@ -47,9 +47,9 @@ namespace {
 			   "the shipped skill reads the conversation and always ends with a summary");
 		expect(text.find(")BPR\"") == std::string::npos, "the shipped text can be embedded as a raw string");
 		// [[BPR-2469]]. Version 8: praise only uncommon work; an unchanged
-		// flag-off path and an unpinned flag in a test are not findings.
+		// flag-off path or an unpinned flag in a test is raised only when it matters.
 		expect(text.find("Praise only what is uncommonly clear, efficient or clever.") != std::string::npos
-				   && text.find("do not mention a flag-off path that is unchanged") != std::string::npos
+				   && text.find("mention the flag-off path only when it differs from the base") != std::string::npos
 				   && text.find("Tests can run with flags on and off") != std::string::npos,
 			   "the shipped skill saves praise for uncommon work and reads feature flags");
 		// [[BPR-2352]] (owner, 2026-11-21: "Reserve actual github suggestion
