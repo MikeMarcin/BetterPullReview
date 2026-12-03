@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2469"
 title: "The review prompt saves praise for uncommon work and understands feature flags"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0128"]
 depends_on: []
 metadata: {"reservation":"docs/issues/_reservations/BPR-2469--BPR-2469--40cdb48ee932.json","origin":"owner, 2026-12-02, about the default Review this pull request prompt"}
