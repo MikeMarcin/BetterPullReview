@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2495"
 title: "Antigravity: the remedies for a folder or agent start failure, Test this agent's Restrictions column, and a question asked through the app"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0134"]
 depends_on: ["BPR-2484", "BPR-2485"]
 priority: "P2"
