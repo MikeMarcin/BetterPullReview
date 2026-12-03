@@ -1679,7 +1679,7 @@ namespace {
 	{
 		auto arguments = std::vector<std::string>{ };
 		for (auto row = 1; row < aDialog.argument_list()->topLevelItemCount(); ++row) {
-			arguments.push_back(aDialog.argument_list()->topLevelItem(row)->text(1).toStdString());
+			arguments.push_back(aDialog.argument_list()->topLevelItem(row)->text(2).toStdString());
 		}
 		return arguments;
 	}
@@ -1793,7 +1793,7 @@ namespace {
 			   "AC04: rules moved last are refused and OK is off");
 		auto named = false;
 		for (auto row = 0; row < dialog.argument_list()->topLevelItemCount(); ++row) {
-			named = named || dialog.argument_list()->topLevelItem(row)->text(2).startsWith(QStringLiteral("✕"));
+			named = named || dialog.argument_list()->topLevelItem(row)->text(3).startsWith(QStringLiteral("✕"));
 		}
 		expect(named && dialog.shown_for()->currentData().toInt() == static_cast<int>(refusal->Kind) && !dialog.test_button()->isEnabled(), "the refused line is named, its kind is shown, and it can't be tested");
 		dialog.reset_button()->click();

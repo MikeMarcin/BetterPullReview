@@ -200,6 +200,44 @@ namespace bpr::qt {
 		}
 
 		/// A quieter line under a row: what a setting then means.
+		/// What a mark on Launch Options and in the test says, in the tones
+		/// the chosen mockups drew it in: passed green, failed red, and a
+		/// value the host makes at launch in violet. Each reads at 4.5:1 or
+		/// better on its variant's window.
+		enum class mark_tone : std::uint8_t {
+			passed,
+			failed,
+			host_value,
+		};
+
+		[[nodiscard]] auto is_dark(const QWidget& aWidget) -> bool { return aWidget.palette().color(QPalette::Window).lightness() < 128; }
+
+		[[nodiscard]] auto tone_color(const QWidget& aWidget, const mark_tone aTone) -> QColor
+		{
+			const auto dark = is_dark(aWidget);
+			switch (aTone) {
+			case mark_tone::passed:     return dark ? QColor{ 0x30, 0xD1, 0x58 } : QColor{ 0x1A, 0x7F, 0x37 };
+			case mark_tone::failed:     return dark ? QColor{ 0xFF, 0x6B, 0x61 } : QColor{ 0xC4, 0x16, 0x1C };
+			case mark_tone::host_value: return dark ? QColor{ 0xB8, 0xA2, 0xFF } : QColor{ 0x6E, 0x3F, 0xC9 };
+			}
+			return aWidget.palette().color(QPalette::WindowText);
+		}
+
+		/// \p aColor laid over the window at a strength that tints a row.
+		[[nodiscard]] auto wash(const QWidget& aWidget, QColor aColor) -> QColor
+		{
+			aColor.setAlphaF(is_dark(aWidget) ? 0.16F : 0.10F);
+			return aColor;
+		}
+
+		void set_text_color(QLabel& aLabel, const QColor& aColor)
+		{
+			auto palette = aLabel.palette();
+			palette.setColor(QPalette::WindowText, aColor);
+			aLabel.setPalette(palette);
+			aLabel.setForegroundRole(QPalette::WindowText);
+		}
+
 		[[nodiscard]] auto meaning_label(const QString& aText, const QString& aObjectName, QWidget* aParent) -> QLabel*
 		{
 			auto* const label = new QLabel{ aText, aParent };
@@ -866,7 +904,10 @@ namespace bpr::qt {
 		ArgumentList = new QTreeWidget{ page };
 		ArgumentList->setObjectName(QStringLiteral("agentEntryArgumentList"));
 		ArgumentList->setAccessibleName(tr("The command line, one argument per line"));
-		ArgumentList->setColumnCount(3);
+		// The change bar, the line number, the argument, what it is.
+		ArgumentList->setColumnCount(4);
+		ArgumentList->setAlternatingRowColors(true);
+		ArgumentList->setIndentation(0);
 		ArgumentList->setHeaderHidden(true);
 		ArgumentList->setRootIsDecorated(false);
 		ArgumentList->setUniformRowHeights(true);
@@ -874,8 +915,11 @@ namespace bpr::qt {
 		ArgumentList->setFocusPolicy(Qt::StrongFocus);
 		ArgumentList->setMinimumWidth(420);
 		ArgumentList->header()->setStretchLastSection(true);
-		ArgumentList->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
-		ArgumentList->header()->setSectionResizeMode(1, QHeaderView::Interactive);
+		ArgumentList->header()->setMinimumSectionSize(4);
+		ArgumentList->header()->setSectionResizeMode(0, QHeaderView::Fixed);
+		ArgumentList->header()->resizeSection(0, 6);
+		ArgumentList->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+		ArgumentList->header()->setSectionResizeMode(2, QHeaderView::Interactive);
 		right->addWidget(ArgumentList, 1);
 		Verdict = new QLabel{ page };
 		Verdict->setObjectName(QStringLiteral("agentEntryVerdict"));
@@ -1267,14 +1311,37 @@ namespace bpr::qt {
 		const auto preview  = application::preview_entry_launch(aEntry, kind, records, platform);
 		auto       plain    = aEntry;
 		plain.Launch.reset();
-		plain.Instructions   = core::agent_instruction_delivery::system_prompt;
-		plain.Skills         = core::skill_delivery::native;
-		const auto  standard = application::preview_entry_launch(plain, kind, records, platform);
-		const auto  refusal  = aRefusal && aRefusal->Kind == kind ? aRefusal : preview.Refusal;
-		auto        mono     = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-		const auto  program  = aEntry.Program.empty() ? tr("‹the program found on this computer›") : text_of(aEntry.Program);
-		auto* const first    = new QTreeWidgetItem{ ArgumentList, { QStringLiteral("1"), program, tr("Program") } };
-		first->setFont(1, mono);
+		plain.Instructions  = core::agent_instruction_delivery::system_prompt;
+		plain.Skills        = core::skill_delivery::native;
+		const auto standard = application::preview_entry_launch(plain, kind, records, platform);
+		const auto refusal  = aRefusal && aRefusal->Kind == kind ? aRefusal : preview.Refusal;
+		auto       mono     = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+		const auto program  = aEntry.Program.empty() ? tr("‹the program found on this computer›") : text_of(aEntry.Program);
+		const auto dim      = palette().color(QPalette::PlaceholderText);
+		const auto bar      = palette().color(QPalette::Highlight);
+		const auto hostTone = tone_color(*this, mark_tone::host_value);
+		// Every line is laid out the same way, the program's too, so the
+		// numbers, the arguments and the labels each stand in one column.
+		const auto line = [&](const QString& aNumber, const QString& aArgument, const QString& aLabel, const bool aChanged) {
+			auto* const item = new QTreeWidgetItem{ ArgumentList, { aChanged ? QStringLiteral("▌") : QString{ }, aNumber, aArgument, aLabel } };
+			item->setForeground(0, bar);
+			item->setForeground(1, dim);
+			item->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
+			item->setFont(2, mono);
+			if (aArgument.contains(QChar{ 0x2039 })) {
+				item->setForeground(2, hostTone);
+			}
+			item->setForeground(3, dim);
+			item->setTextAlignment(3, Qt::AlignRight | Qt::AlignVCenter);
+			if (aChanged) {
+				for (auto column = 0; column < ArgumentList->columnCount(); ++column) {
+					item->setBackground(column, wash(*this, bar));
+				}
+				item->setToolTip(0, tr("Changed from the Standard"));
+			}
+			return item;
+		};
+		static_cast<void>(line(QStringLiteral("1"), program, tr("Program"), false));
 		auto lastLabel = std::optional<core::launch_origin>{ };
 		for (auto index = std::size_t{ 0U }; index < preview.Arguments.size(); ++index) {
 			const auto& origin  = preview.Origins[index];
@@ -1304,17 +1371,17 @@ namespace bpr::qt {
 			if (refusal && refusal->Argument == index) {
 				label = QStringLiteral("✕ %1").arg(text_of(refusal->Words));
 			}
-			auto* const item = new QTreeWidgetItem{ ArgumentList, { (changed ? QStringLiteral("▌ ") : QString{ }) + QString::number(index + 2U), text_of(preview.Arguments[index]), label } };
-			item->setFont(1, mono);
+			auto* const item = line(QString::number(index + 2U), text_of(preview.Arguments[index]), label, changed);
 			item->setData(0, Qt::UserRole, origin.Kind == core::launch_origin::kind::part ? static_cast<int>(origin.Part) : -1);
-			item->setToolTip(0, changed ? tr("Changed from the Standard") : QString{ });
 			if (refusal && refusal->Argument == index) {
-				auto bold = item->font(2);
+				auto bold = item->font(3);
 				bold.setWeight(QFont::DemiBold);
-				item->setFont(2, bold);
+				item->setFont(3, bold);
+				item->setForeground(3, tone_color(*this, mark_tone::failed));
 			}
 		}
 		ArgumentList->resizeColumnToContents(1);
+		ArgumentList->resizeColumnToContents(2);
 		// Selecting a part marks its lines.
 		if (const auto* const selected = Order->currentItem(); selected != nullptr && selected->data(order_kind).toInt() == 0) {
 			const auto part = selected->data(order_value).toInt();
@@ -1326,8 +1393,10 @@ namespace bpr::qt {
 		if (refusal) {
 			const auto where = refusal->Kind == kind ? QString{ } : tr(" (%1)").arg(kind_words(refusal->Kind).toLower());
 			Verdict->setText(QStringLiteral("✕ %1%2").arg(text_of(refusal->Words), where));
+			set_text_color(*Verdict, tone_color(*this, mark_tone::failed));
 		} else {
 			Verdict->setText(tr("✓ Passes BetterPullReview's launch checks"));
+			set_text_color(*Verdict, tone_color(*this, mark_tone::passed));
 		}
 		if (aEntry.Protocol == core::agent_protocol::antigravity_acp) {
 			auto words = QString{ };
@@ -1394,12 +1463,19 @@ namespace bpr::qt {
 			TestWindow = new QDialog{ this };
 			TestWindow->setObjectName(QStringLiteral("agentTestWindow"));
 			auto* const column = new QVBoxLayout{ TestWindow };
-			TestTable          = new QTableWidget{ TestWindow };
+			column->setContentsMargins(20, 20, 20, 16);
+			column->setSpacing(10);
+			TestTable = new QTableWidget{ TestWindow };
 			TestTable->setObjectName(QStringLiteral("agentTestTable"));
 			TestTable->setAccessibleName(tr("The command lines tried and each check"));
 			TestTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
 			TestTable->verticalHeader()->hide();
 			TestTable->setSelectionMode(QAbstractItemView::NoSelection);
+			TestTable->setFocusPolicy(Qt::NoFocus);
+			TestTable->setShowGrid(false);
+			TestTable->verticalHeader()->setDefaultSectionSize(TestTable->fontMetrics().height() + 18);
+			TestTable->horizontalHeader()->setHighlightSections(false);
+			TestTable->horizontalHeader()->setDefaultAlignment(Qt::AlignCenter);
 			column->addWidget(TestTable);
 			auto* const sentence = meaning_label({ }, QStringLiteral("agentTestSentence"), TestWindow);
 			sentence->setForegroundRole(QPalette::WindowText);
@@ -1425,27 +1501,48 @@ namespace bpr::qt {
 		if (changes > 0) {
 			title += QStringLiteral(", ") + changes_words(changes);
 		}
-		TestTable->setItem(0, 0, new QTableWidgetItem{ title });
+		const auto passed  = aOutcome.Row.passed();
+		const auto green   = tone_color(*TestWindow, mark_tone::passed);
+		const auto red     = tone_color(*TestWindow, mark_tone::failed);
+		const auto dim     = TestWindow->palette().color(QPalette::PlaceholderText);
+		auto*      command = new QTableWidgetItem{ title };
+		command->setTextAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+		TestTable->setItem(0, 0, command);
+		if (auto* const first = TestTable->horizontalHeaderItem(0); first != nullptr) {
+			first->setTextAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+		}
 		for (auto index = std::size_t{ 0U }; index < core::launch_test_check_count; ++index) {
 			const auto  mark  = aOutcome.Row.Marks.at(index);
 			const auto  glyph = mark == core::launch_test_mark::passed ? QStringLiteral("✓") : mark == core::launch_test_mark::failed ? QStringLiteral("✕")
 																																	  : QStringLiteral("–");
 			auto* const cell  = new QTableWidgetItem{ glyph };
 			cell->setTextAlignment(Qt::AlignCenter);
+			cell->setForeground(mark == core::launch_test_mark::passed ? green : mark == core::launch_test_mark::failed ? red
+																														: dim);
 			cell->setData(Qt::AccessibleTextRole, mark == core::launch_test_mark::passed ? tr("passed") : mark == core::launch_test_mark::failed ? tr("failed")
 																																				 : tr("not reached"));
 			TestTable->setItem(0, static_cast<int>(index) + 1, cell);
 		}
-		TestTable->setItem(0, static_cast<int>(core::launch_test_check_count) + 1, new QTableWidgetItem{ tr("In use") });
+		auto* const inUse = new QTableWidgetItem{ tr("In use") };
+		inUse->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+		inUse->setForeground(dim);
+		TestTable->setItem(0, static_cast<int>(core::launch_test_check_count) + 1, inUse);
+		// A row that passed every check is tinted as the mockup drew it.
+		for (auto column = 0; passed && column < TestTable->columnCount(); ++column) {
+			TestTable->item(0, column)->setBackground(wash(*TestWindow, green));
+		}
 		TestTable->resizeColumnsToContents();
+		for (auto column = 0; column < TestTable->columnCount(); ++column) {
+			TestTable->setColumnWidth(column, TestTable->columnWidth(column) + 16);
+		}
 		// The whole row in view: every check's column, no scrolling.
 		TestTable->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 		TestTable->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 		TestTable->setFixedSize(TestTable->horizontalHeader()->length() + (2 * TestTable->frameWidth()),
 								TestTable->horizontalHeader()->sizeHint().height() + (TestTable->rowCount() * TestTable->rowHeight(0)) + (2 * TestTable->frameWidth()));
 		auto sentence = QString{ };
-		if (aOutcome.Row.passed()) {
-			sentence = tr("%1 works as it is set up. Nothing to change.").arg(name);
+		if (passed) {
+			sentence = tr("✓ %1 works as it is set up. Nothing to change.").arg(name);
 		} else {
 			sentence = failure_words(*aOutcome.Row.FirstFailure, name);
 			if (!aOutcome.Refusal.empty()) {
@@ -1455,7 +1552,9 @@ namespace bpr::qt {
 				sentence += QLatin1Char{ ' ' } + remedy;
 			}
 		}
-		TestWindow->findChild<QLabel*>(QStringLiteral("agentTestSentence"))->setText(sentence);
+		auto* const said = TestWindow->findChild<QLabel*>(QStringLiteral("agentTestSentence"));
+		said->setText(sentence);
+		set_text_color(*said, passed ? green : TestWindow->palette().color(QPalette::WindowText));
 		auto spent = aOutcome.Requests == 1U ? tr("1 short request used of at most %1.").arg(core::launch_test_most_requests) : tr("No request used.");
 		if (!aOutcome.Record.Version.empty()) {
 			spent += QLatin1Char{ ' ' } + tr("It reported version %1.").arg(text_of(aOutcome.Record.Version));
