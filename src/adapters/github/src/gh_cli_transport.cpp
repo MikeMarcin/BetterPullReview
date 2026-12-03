@@ -1889,6 +1889,8 @@ namespace bpr::adapters::github::detail {
 									   .ReapTimeout             = process_reap_timeout,
 									   .IdleTimeout             = managed ? std::chrono::milliseconds{ } : std::chrono::milliseconds{ gh_cli_clone_stall_bound },
 									   .PreserveCompletedOutput = true,
+									   // [[BPR-2497]]. A failed clone's log names Git's error.
+									   .ClassifyCloneError = true,
 								   },
 								   path_bytes(root));
 	}
