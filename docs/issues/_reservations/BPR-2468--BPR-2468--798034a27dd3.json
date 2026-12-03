@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2468"
+  ],
+  "reserve_for": "cli-pr-loading",
+  "purpose": "Reuse the validated PR base repository on foreground GitHub CLI reads",
+  "created": "2026-12-03T05:04:55.905555+00:00",
+  "base": "3fb281101e706bc684d8d706afe6fc8930580d97"
+}
