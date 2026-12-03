@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2455"
+  ],
+  "reserve_for": "chat-expand",
+  "purpose": "Expand/Restore chats",
+  "created": "2026-12-01T09:31:27.600324+00:00",
+  "base": "77926e062dd6df50330204b0a7f8c7433de2292d"
+}

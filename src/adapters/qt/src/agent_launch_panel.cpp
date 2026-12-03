@@ -91,6 +91,9 @@ namespace bpr::qt {
 			case failure::tool_refused:                  return QStringLiteral("It tried a tool or action this run may not use, so the run was stopped.");
 			case failure::helpers_unfinished:            return QStringLiteral("It stopped before the helpers it started finished.");
 			case failure::usage_limit:                   return QStringLiteral("Its account has reached its usage limit.");
+			case failure::working_directory_mismatch:    return QStringLiteral("It started in a different folder than this pull request's workspace.");
+			case failure::working_directory_unreported:  return QStringLiteral("Its startup report lacks a valid working directory.");
+			case failure::skills_not_loaded:             return QStringLiteral("It didn't load the skills this request names. If its launcher doesn't pass a skills folder on, set this agent's Skills to \"Copy into the request\" in Settings > Agents.");
 			case failure::option_unavailable:            return QStringLiteral("The model or thinking level chosen isn't one it offers now, so nothing was sent.");
 			case failure::unsupported_version:           return QStringLiteral("It speaks a protocol version this app doesn't. Update it, then resend.");
 			}
@@ -134,7 +137,7 @@ namespace bpr::qt {
 			// 401 retry, a usage limit, a refused tool, a failed turn) was
 			// read; only the others are lines this app could not read.
 			using failure      = application::agent_protocol_failure;
-			const auto endings = std::array{ failure::not_signed_in, failure::usage_limit, failure::tool_refused, failure::remote_failed, failure::remote_interrupted };
+			const auto endings = std::array{ failure::not_signed_in, failure::usage_limit, failure::tool_refused, failure::remote_failed, failure::remote_interrupted, failure::working_directory_mismatch, failure::working_directory_unreported, failure::skills_not_loaded };
 			const auto endedAt = aResult.Outcome == application::agent_run_outcome::protocol_failure && aResult.ProtocolFailure && std::ranges::contains(endings, *aResult.ProtocolFailure);
 			sections << (endedAt ? QStringLiteral("The line it ended at:\n%1") : QStringLiteral("First line this app couldn't read:\n%1")).arg(line);
 		}
@@ -631,7 +634,10 @@ namespace bpr::qt {
 		Activity.ScratchFiles = aResult.ScratchFiles;
 		// [[BPR-2305]]. The runtime's warnings fold with the turn, and a
 		// turn whose file changes all failed names them.
-		Activity.Warnings    = aResult.HarnessWarnings;
+		Activity.Warnings = aResult.HarnessWarnings;
+		if (aResult.Outcome == application::agent_run_outcome::success && aResult.WorkingDirectoryUnverified) {
+			Activity.Warnings.push_back(tr("Codex JSONL did not report its working folder.").toStdString());
+		}
 		LastFailedWrites     = application::writes_all_failed(aResult) ? aResult.FailedWrites : std::vector<std::string>{ };
 		LastFailedWriteCount = application::writes_all_failed(aResult) ? aResult.FailedWriteCount : 0U;
 		if (aResult.Outcome != application::agent_run_outcome::success) {

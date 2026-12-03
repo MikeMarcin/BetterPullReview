@@ -192,7 +192,7 @@ namespace bpr::app {
 		std::string              NativeQuestion;
 		bool                     ReadOnly = false;
 		std::vector<std::string> Measure;
-		/// [[BPR-1916]]. The skills the run's prompt names, inline.
+		/// [[BPR-1916]]. The skills the run's prompt names.
 		skill_run Skills;
 		/// [[BPR-2138]]. The launch path, whose session mode the run keeps.
 		core::agent_run_path Path = core::agent_run_path::tour_side_chat;

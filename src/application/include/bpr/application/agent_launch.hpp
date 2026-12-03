@@ -146,9 +146,9 @@ namespace bpr::application {
 		/// with their messages and own changes, up front. Absent for every
 		/// other launch.
 		std::optional<core::supplement_commits> Commits;
-		/// [[BPR-1916]]. Skills the prompt named, carried inline
-		/// (`application::inline_skills`); empty for every launch that named
-		/// none.
+		/// [[BPR-1916]], [[BPR-2463]]. Skills the prompt named, as the host
+		/// read them (`application::inline_skills`); empty for every launch
+		/// that named none. The launch decides how they reach the run.
 		std::vector<core::supplement_skill> Skills;
 		/// [[BPR-1935]]. A read-only tour run's composed prompt: the whole
 		/// request the tour session sends, built by the application and never
@@ -370,6 +370,11 @@ namespace bpr::application {
 		/// [[BPR-2270]]: `prompt_features_for` puts Comment labels before the
 		/// Writing style here, when the request carries both.
 		std::string WritingStyle;
+		/// [[BPR-2463]] (owner, 2026-12-01). The agent's Skills setting.
+		/// The launch asks `core::decide_skill_delivery` with it, the
+		/// protocol and the run's tools: a run that cannot load a skill
+		/// copies it whatever this says.
+		core::skill_delivery SkillDelivery = core::skill_delivery::native;
 	};
 
 	/// \brief [[BPR-2140]]. How a launch delivered its instructions, as the
@@ -430,8 +435,15 @@ namespace bpr::application {
 		core::agent_session_id   Session;
 		std::string              Executable;
 		std::vector<std::string> Arguments;
+		/// Index of the built-in Codex exec subcommand after launcher arguments.
+		/// The process launcher binds --cd there when the final folder is known.
+		std::optional<std::size_t> CodexExecArgument;
 		/// Explicit accepted workspace; the launcher never inherits host cwd.
 		std::string WorkingDirectory;
+		/// [[BPR-2440]]. Accepted spellings of `WorkingDirectory` (raw,
+		/// canonical, and opened kernel path). Claude and Codex App Server
+		/// must report one of these at startup. Codex JSONL may omit its cwd.
+		std::vector<std::string> ExpectedWorkingDirectories;
 		/// Materialised from the profile's environment-name allowlist.
 		std::vector<std::pair<std::string, std::string>> Environment;
 		/// Initial protocol input; complete context for non-App-Server modes.
@@ -468,6 +480,19 @@ namespace bpr::application {
 		/// admits and the launch arguments it used. An Antigravity launch with
 		/// none is never started (`agent_process_launcher::run`).
 		std::optional<core::antigravity_qualification> Qualification;
+		/// [[BPR-2463]]. How the skills the prompt named reach this run, and
+		/// why they are copied when they are; absent when it named none.
+		std::optional<core::skill_delivery_decision> Skills;
+		/// [[BPR-2463]]. The folder to stage for a run that loads its skills
+		/// itself. The agent adapter makes it (a private folder, removed
+		/// when the process ends), writes these files and puts its path
+		/// wherever `core::skill_stage_placeholder` ends an argument in
+		/// `Arguments`. The request's input leads with the stage's command.
+		std::optional<core::skill_stage> SkillStage;
+		/// [[BPR-2467]]. The staged folder's path, once the agent adapter has
+		/// made it; empty before, and for a run that stages nothing. A run
+		/// that reports starting there is told so.
+		std::string SkillStageFolder;
 		/// [[BPR-2004]], RFC-BPR-0103. The sink is told what the agent is
 		/// doing and that frames arrive (`agent_stream_kind::activity` and
 		/// `heartbeat`), for a running block. Off, it hears answer text
@@ -678,8 +703,29 @@ namespace bpr::application {
 		-> std::expected<agent_launch_request, agent_launch_failure>;
 
 	/// \brief Renders every supplement field with explicit count/presence data.
+	///
+	/// \details [[BPR-2463]]. `aSkills` says how the named skills reach the
+	/// run. Copied, each `skill.N.text` is its `SKILL.md` (at most
+	/// `core::maximum_copied_skill_bytes`) and each `skill.N.file.M` a supporting
+	/// file that text names (`core::copied_skill_files`). Native, the fields
+	/// name each skill and carry no text: the agent loaded it.
 	[[nodiscard]] auto encode_agent_supplement(
-		const core::agent_context_supplement& aSupplement) -> std::string;
+		const core::agent_context_supplement& aSupplement, core::skill_delivery aSkills = core::skill_delivery::copy) -> std::string;
+	/// \brief [[BPR-2467]]. A folder given to Claude as one argument,
+	/// `OPTION=PATH`. A launcher wrapper was seen (owner, 2026-12-02) to start
+	/// Claude in the first folder given as a separate `--add-dir PATH` pair
+	/// followed by another option; the `=` spelling in the same place does
+	/// not move it.
+	[[nodiscard]] auto claude_folder_option(std::string_view aOption, std::string_view aPath) -> std::string;
+	/// \brief [[BPR-2463]], [[BPR-2467]]. What a Claude launch that stages its
+	/// skills adds: the staged folder for the file tools and as the one
+	/// plugin, each one argument whose path the agent adapter puts where the
+	/// placeholder ends it.
+	inline constexpr std::array<std::string_view, 2> claude_skill_stage_arguments = { "--add-dir={bpr-skill-stage}", "--plugin-dir={bpr-skill-stage}" };
+	static_assert(std::ranges::all_of(claude_skill_stage_arguments, [](const std::string_view aArgument) { return aArgument.ends_with(core::skill_stage_placeholder); }));
+	/// \brief [[BPR-2463]]. The option a restricted Claude run drops when it
+	/// stages its skills, so the command that leads its request can load them.
+	inline constexpr std::string_view claude_slash_commands_off = "--disable-slash-commands";
 
 	inline constexpr std::size_t maximum_agent_input_bytes = 8U * 1024U * 1024U;
 	/// \brief Validates encoded stdin including reserved App Server follow-ups.
@@ -854,6 +900,18 @@ namespace bpr::application {
 		/// usage-limit error); no answer comes until it resets. The queue
 		/// pauses as usage limit rather than as failed.
 		usage_limit,
+		/// [[BPR-2440]]. The harness reported starting in a working directory
+		/// other than the workspace BetterPullReview gave it (e.g., a sandbox
+		/// launcher overriding CWD to a fixed repository). The run stops at
+		/// init before burning a turn against the wrong checkout.
+		working_directory_mismatch,
+		/// A startup frame that must report cwd supplied no valid path.
+		working_directory_unreported,
+		/// [[BPR-2463]]. The run was to load its named skills itself and the
+		/// agent's first frame does not list their command: a launcher
+		/// dropped the staged folder, or the agent does not take one. The
+		/// run stops before a turn is spent answering without them.
+		skills_not_loaded,
 		/// RFC-BPR-0131 AC06 ([[BPR-2425]]). The model or thinking level the
 		/// turn asks for is not one the Antigravity session offers now (a
 		/// level a model change invalidated, say): named in the result's
@@ -869,7 +927,7 @@ namespace bpr::application {
 	///
 	/// \details Exists so a sweep over the causes can be exhaustive rather than
 	/// a sample: a new failure that nothing distinguishes fails the count.
-	inline constexpr std::size_t agent_protocol_failure_count = 20U;
+	inline constexpr std::size_t agent_protocol_failure_count = 23U;
 
 	static_assert(
 		static_cast<std::size_t>(
@@ -1194,6 +1252,15 @@ namespace bpr::application {
 		[[nodiscard]] auto native_handle() const noexcept -> const std::string&;
 		void               expect_native_handle(std::string aHandle) { ExpectedNativeHandle = std::move(aHandle); }
 		void               expect_response(std::uint64_t aTurn) { NativeTurn = aTurn; }
+		/// \brief [[BPR-2440]]. Accepted spellings of the working directory
+		/// BetterPullReview launched the agent in.
+		void expect_working_directories(std::vector<std::string> aDirectories) { ExpectedWorkingDirectories = std::move(aDirectories); }
+		/// \brief [[BPR-2463]]. The command (`bpr-skills:NAME`) a Claude run
+		/// that stages its skills must list in its first frame; empty: none.
+		void expect_skill_command(std::string aCommand) { ExpectedSkillCommand = std::move(aCommand); }
+		/// \brief [[BPR-2440]]. The working directory reported by the harness's
+		/// init/thread frame, or empty when none was reported.
+		[[nodiscard]] auto reported_working_directory() const noexcept -> const std::string& { return ReportedWorkingDirectory; }
 		/// \brief [[BPR-2004]]. Whether `activity` events are returned; off,
 		/// they are dropped where they are decoded.
 		void report_activity(bool aReport) noexcept { ReportActivity = aReport; }
@@ -1339,6 +1406,9 @@ namespace bpr::application {
 		std::string                                      RemoteThread;
 		std::string                                      RemoteTurn;
 		std::string                                      ExpectedNativeHandle;
+		std::vector<std::string>                         ExpectedWorkingDirectories;
+		std::string                                      ExpectedSkillCommand;
+		std::string                                      ReportedWorkingDirectory;
 		std::uint64_t                                    NativeTurn = 2U;
 
 		// RFC-BPR-0131 ([[BPR-2424]], [[BPR-2425]]). An ACP connection's
@@ -1400,6 +1470,20 @@ namespace bpr::application {
 		= "The agent's account has reached its usage limit. Nothing more is sent until it resets.";
 	inline constexpr std::string_view agent_sign_in_failure_words
 		= "The agent isn't signed in, or its wrapper couldn't get a sign-in token. Sign in again in a terminal, or try again later.";
+	/// \brief [[BPR-2440]]. What a run that stopped because the agent started
+	/// in a different working directory says (`working_directory_mismatch`).
+	/// \details [[BPR-2467]]. When the folder it reports is one the launch
+	/// gave it (`aScratchFolder`, the session's scratch folder, or
+	/// `aSkillFolder`, the staged skills), the reason says that its launcher
+	/// started it there.
+	[[nodiscard]] auto agent_working_directory_mismatch_reason(std::string_view aReported, std::string_view aScratchFolder = { }, std::string_view aSkillFolder = { }) -> std::string;
+	/// \brief What a strict startup without valid working-directory evidence says.
+	/// \brief [[BPR-2463]]. What a run that could not load its named skills
+	/// says (`skills_not_loaded`).
+	inline constexpr std::string_view agent_skills_not_loaded_words
+		= "The agent did not load the skills this request names, so nothing was asked. If its launcher does not pass a skills folder on, set this agent's Skills to \"Copy into the "
+		  "request\" in Settings > Agents.";
+	inline constexpr std::string_view agent_working_directory_unreported_words = "The agent's startup report lacks a valid working directory. Configure its launcher to report the working directory BetterPullReview sets.";
 	/// \brief [[BPR-1847]]. How a turn that ran to this outcome ended, in the
 	/// thread's own vocabulary.
 	[[nodiscard]] auto turn_outcome(agent_run_outcome aOutcome) noexcept -> core::agent_turn_outcome;
@@ -1554,6 +1638,13 @@ namespace bpr::application {
 		/// could not read, bounded by `maximum_agent_rejected_line_bytes`, for
 		/// the reviewer's own log only.
 		std::string RejectedOutputLine;
+		/// [[BPR-2440]]. The working directory reported by the harness's
+		/// init/thread frame (for the reviewer's UI/check detail only; never
+		/// written to sanitized diagnostic summaries).
+		std::string ReportedWorkingDirectory;
+		/// A Codex JSONL turn was given a working folder and supplied no usable
+		/// startup cwd report.
+		bool WorkingDirectoryUnverified = false;
 		/// Host-owned opaque native identity; excluded from ordinary diagnostics.
 		std::string NativeHandle;
 		std::string Conversation;

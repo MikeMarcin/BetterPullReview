@@ -15,7 +15,7 @@ metadata: {"kind":"bug","mandate_revision":"v0-5-0-prerelease-targets-r1","origi
 ## Report
 
 The owner, 2026-11-24, with a screenshot of the Agent tab (Native
-continuation, agent declawd-cc, PR #197169 at 50e109d, after Review this
+continuation on one of the owner's pull requests, after Review this
 pull request): "There doesn't appear to be an option anywhere to continue
 like it suggests". The stopped card said "This native session is pinned to
 an earlier revision. Explicitly continue that revision or start a new

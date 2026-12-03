@@ -338,6 +338,40 @@ back with the reason in the defect ink. Nothing is offered on a closed or merged
 but the author. The mutation's contract is in the
 [provider contract](github-provider-contract.md#normalized-provider-surface).
 
+## A worktree for my pull request
+
+A pull request read from GitHub (github.com or a GHES host) that the viewer
+opened has, in Author's Workflow tab, a row for its worktree on this
+computer ([[BPR-2460]]). The tab says the pull request is on GitHub, by its
+number, and never offers to create it: the publish steps are a local draft's.
+While no worktree is recorded the row says **Not checked out on this Mac**
+and offers two ways:
+
+- **Choose Existing…** asks for a folder where the pull request's branch is
+  already checked out. BetterPullReview reads it as it reads any worktree,
+  changes nothing in it, and accepts it only when one of its remotes names
+  the pull request's head repository (and one its base), it is on the pull
+  request's head branch, and its head is the pull request's or ahead of it.
+  Any other folder is refused with the one thing that is wrong and what to
+  do: nothing is fetched or moved to make them agree.
+- **Set Up a Worktree…** asks for a clone of the repository and where the
+  worktree goes (beside the clone unless another folder is named; the folder
+  is named for the clone and the pull request's number). The dialog shows the
+  exact commands before anything runs. Set Up Worktree then runs them through
+  the author's own Git, with their configuration and credentials: one fetch
+  per remote of the pull request's head branch and its base branch, with no
+  tags and no submodules, and one `git worktree add` on the pull request's
+  branch. The clone's hooks do not run for either, nothing is forced, the
+  clone stays on its own branch, and a branch of that name the clone already
+  has is used only when it is GitHub's or ahead of it, never moved.
+  BetterPullReview does not clone a repository: it needs a clone.
+
+An accepted folder becomes the pull request's worktree: its local draft is
+associated with the pull request, targets the pull request's base, and the
+window shows it in Author. Opening the pull request again offers **Open
+Worktree** instead. Setting a worktree up is available where the author's
+own Git runs (macOS and Linux).
+
 ## Explicit non-goals
 
 - Creating, changing PR metadata other than the explicitly previewed description body, review requests chosen in People and the author's draft state, merging, closing, or rebasing pull requests.

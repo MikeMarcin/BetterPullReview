@@ -702,6 +702,50 @@ void test_a_report_is_a_tab_beside_the_files()
 	expect(closed.Load && state.Tabs.size() == 1U && !active(state).report(), "closing the report shows the file again");
 }
 
+/// RFC-BPR-0133 ([[BPR-2445]]). The tour's tab is a document beside the
+/// files' and the reports': one per collection, opened after the active tab,
+/// never loaded, never persisted; a stop's place read in it opens the file's
+/// tab and leaves the tour's beside it.
+void test_the_tour_is_one_tab_beside_the_files()
+{
+	auto state = document_tabs_state{ };
+	static_cast<void>(open(state, set_window_comparison_intent{ pair(1, 2) }));
+	present(state, open(state, open_in_active_tab_intent{ file(1) }));
+	const auto opened = open(state, open_tour_tab_intent{ });
+	expect(opened.Changed && !opened.Load && state.Tabs.size() == 2U && active(state).Tour && active(state).document() && !active(state).report() && active(state).State == document_tab_view_state::ready,
+		   "the tour's tab opens after the active tab, shown as it is: nothing loads");
+	const auto tour = *state.Active;
+	expect(open(state, open_tour_tab_intent{ }) == document_tabs_output{ } && state.Tabs.size() == 2U, "opening it again while it is in front changes nothing");
+	expect(!has_own_comparison(state, active(state)), "the tour has no comparison of its own");
+	expect(persisted(state)->Tabs.size() == 1U && persisted(state)->Active == 0U, "the tour's tab is not persisted; the file's is");
+	expect(open(state, duplicate_tab_intent{ tour }).Reason == document_tab_reason::report_tab, "the tour's tab is not duplicated");
+	expect(open(state, return_tab_to_window_comparison_intent{ tour }).Reason == document_tab_reason::report_tab
+			   && open(state, make_tab_comparison_window_intent{ tour }).Reason == document_tab_reason::report_tab,
+		   "and takes no comparison");
+	// A report opened beside it, then the tour asked for again: the one tab.
+	static_cast<void>(open(state, open_report_tab_intent{ "turn:4" }));
+	expect(state.Tabs.size() == 3U && active(state).report(), "a report opens beside the tour");
+	const auto again = open(state, open_tour_tab_intent{ });
+	expect(again.Changed && !again.Load && active(state).Id == tour && state.Tabs.size() == 3U, "a second use brings the same tab in front");
+	// A stop's place: the file's own tab, the tour's tab stays.
+	const auto place = open(state, open_in_active_tab_intent{ file(1) });
+	expect(place.Load && active(state).View.File == file(1) && !active(state).document() && state.Tabs.size() == 3U, "a stop's place activates the tab showing its file");
+	present(state, place);
+	static_cast<void>(open(state, activate_tab_intent{ tour }));
+	const auto other = open(state, open_in_active_tab_intent{ file(2) });
+	expect(other.Load && active(state).View.File == file(2) && state.Tabs.size() == 3U && state.Tabs[1].Tour, "another file is shown in the file tab before the tour");
+	present(state, other);
+	static_cast<void>(open(state, activate_tab_intent{ tour }));
+	static_cast<void>(observe_file_choice(state, file(1)));
+	expect(takes_selected_file(state, file(1), file(2)), "a file chosen while the tour shows is taken");
+	const auto closed = open(state, close_tab_intent{ tour });
+	expect(closed.Changed && state.Tabs.size() == 2U && std::ranges::none_of(state.Tabs, &document_tab::Tour), "closing the tour's tab leaves the others");
+	// With no tab at all (a local draft before its first comparison).
+	auto empty = document_tabs_state{ };
+	expect(open(empty, open_tour_tab_intent{ }).Changed && empty.Tabs.size() == 1U && active(empty).Tour, "the tour's tab opens with no file tab and no comparison");
+	expect(!persisted(empty).has_value(), "and nothing is persisted for it");
+}
+
 /// [[BPR-2233]]. Go to draft from a report chooses a file; the report's row
 /// pressed straight after opens the report again. Whichever order the file's
 /// own open then settles in, the later gesture keeps the front.
@@ -767,6 +811,7 @@ auto main() -> int
 	test_reopened_tabs_load_only_where_a_tab_is_shown();
 	test_a_report_is_a_tab_beside_the_files();
 	test_the_later_of_a_file_choice_and_a_report_keeps_the_front();
+	test_the_tour_is_one_tab_beside_the_files();
 	std::cout << "All document tab core tests passed\n";
 	return 0;
 }

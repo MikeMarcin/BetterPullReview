@@ -608,6 +608,17 @@ namespace bpr::application {
 		auto operator<=>(const step_code_zoom_intent&) const = default;
 	};
 
+	/// \brief Asks for one step of the text zoom: conversations and reports.
+	///
+	/// \details One gesture, stepped by the host from the record it holds, as
+	/// `step_code_zoom_intent` is.
+	struct step_text_zoom_intent
+	{
+		core::zoom_step Step = core::zoom_step::actual_size;
+
+		auto operator<=>(const step_text_zoom_intent&) const = default;
+	};
+
 	/// \brief Offers one total semantic palette for an immediate local preview.
 	struct preview_appearance_palette_intent
 	{
@@ -682,6 +693,7 @@ namespace bpr::application {
 	using appearance_intent = std::variant<apply_dif_preferences_intent, select_appearance_mode_intent,
 										   apply_typography_intent,
 										   step_code_zoom_intent,
+										   step_text_zoom_intent,
 										   preview_appearance_palette_intent,
 										   commit_appearance_palette_intent,
 										   cancel_appearance_palette_preview_intent,

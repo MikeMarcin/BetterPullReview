@@ -119,6 +119,10 @@ original verification prescriptions below still govern those follow-ups. All
 credential, source-identity, publication and no-implicit-effect boundaries remain
 normative; no capability is enabled by this documentation amendment.
 
+### Owner amendment (2026-12-01): a tour is written in its own tab
+
+The owner accepted [RFC-BPR-0133](RFC-BPR-0133-a-tour-is-written-in-its-own-tab.md) on 2026-12-01 (attended review `017a037d3aeb753a0c549dc1aecc3ea0`). For this RFC: Prepare review tour opens the tour's tab ("Tour of #N", in the strip the files' tabs are in) in Author, not the Tour page beside the tray, and is offered to the pull request's author only. Code and explanation stay together through each stop's own lines, shown on its card in the tab; the whole file is one press away through the stop's place. Every obligation not named stands, and no acceptance criterion here is rewritten.
+
 ## Acceptance criteria
 
 - **AC39-01:** An author completes and locally saves Problem → Solution → manually ordered stops → preview with no AI profile, child agent process, or inference request.

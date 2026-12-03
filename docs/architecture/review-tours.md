@@ -66,8 +66,10 @@ admitted sidecars. Local loss can lose unsent work; it never deletes shared
 GitHub comments. Cold import uses the published objects described below; remote
 update recovery belongs to the publication and maintenance milestones.
 
-Prepare review tour is available from Overview and the Pull Request menu
-(`Alt+T`). It opens the Tour page alongside the current Comments and Notes tray.
+Prepare review tour is available to the pull request's author from Overview,
+the Pull Request menu (`Alt+T`) and the Review tour row of Author's Workflow
+checklist. It opens the tour's tab (RFC-BPR-0133, below) and puts the window in
+Author.
 Problem and Solution use independent native plain-text documents; coaching never
 becomes source. Their safe Markdown preview states its HTML/disclosure limits.
 Section changes and preview perform no remote operation or agent launch.
@@ -82,7 +84,9 @@ Merely opening a PR does not consume a durable tour slot: an untouched empty
 seed is observed and discarded without a save.
 
 `Add tour stop` is in the source context menu and Pull Request menu
-(`Alt+Shift+T`). The Qt surface supplies real source-line endpoints. Composition
+(`Alt+Shift+T`), for the author only (RFC-BPR-0133). The stop is added at the
+end of the tour and the tour's tab comes in front at the new stop, its title
+ready to type. The Qt surface supplies real source-line endpoints. Composition
 checks the exact accepted endpoint provenance, owner fingerprint, commit, blob
 and repository path before inserting a stop. Unified selections spanning both
 sides are refused rather than converted from painted rows into a false range.
@@ -105,13 +109,95 @@ foot, after Show in code and the trash (**Remove stop**), which asks "Remove thi
 written. The card's trash and every stop's menu remove that stop; Undo brings
 it back. Readiness reads from the ring: a green tick for Ready, an amber
 number for Editing, a warning on the ring for Needs attention, a dashed ring
-for Suggested. **Expand** opens the tour page in the main pane, with no
-drawers: the brief and outline at the left, the stop with its code excerpt
-under the amber bracket in the middle, and what GitHub will show with the
-publication controls at the right; **Back to the code** (Esc) returns. Both
-places are the same controls, moved, so the model, publication and recovery
-below are unchanged. The section stack keeps its four pages (Problem,
-Solution, stops, preview) with no visible tabs.
+for Suggested. Until RFC-BPR-0133 an **Expand** button opened a tour page in
+the main pane; that page, Expand and **Back to the code** are gone. The
+section stack keeps its pages (stops, preview) with no visible tabs.
+
+### The tour's tab (RFC-BPR-0133)
+
+A tour is written in one place: a tab in the document strip, beside the files'
+and reports' tabs. `core::document_tabs` gives a tab a `Tour` kind
+(`open_tour_tab_intent`: one per window, opened after the active tab,
+activated when it already exists), and a tour's tab is a document as a
+report's is: it has no file, no comparison controls, and opening a file from
+it opens a tab beside it.
+
+Who may write a tour, and where each entry point leads, is decided in
+`core::tour_authoring`:
+
+- `tour_writing_offered(author_case)`: only the pull request's author (or the
+  writer of a local draft) is offered tour writing. To anyone else Prepare
+  review tour, Add tour stop, Use these lines, the Review tour row and Edit
+  tour are not shown, and a private draft they had written before is kept in
+  the store untouched and shown nowhere (`tour_draft_shown`).
+- `decide_tour_entry(point, case)`: Prepare review tour, the Workflow row,
+  Overview's button, the follower's Edit tour and Add tour stop each open the
+  tab and enter Author; Edit tour opens at the stop the follower was at, Add
+  tour stop at the new stop with its title being written.
+- `decide_tour_drawer_content(kind, tabInFront, writing)`: what the drawer's
+  Tour tab holds. With the tour's tab in front it holds the tour's chats;
+  beside a file it holds the follower; with no tour and the author looking, an
+  invitation; otherwise the drawer has no Tour tab.
+- `plan_tour_chats` / `decide_tour_chats_page`: the rows of "Chats about this
+  tour" (the whole tour first, stops in tour order, chats of removed stops
+  last, unread when an answer arrived unseen) and which of its three pages
+  (empty, list, one chat) shows.
+- `decide_tour_workflow_row` / `with_tour_row`: the Review tour row under
+  Prepare ("Not started", "Draft, 2 stops, 1 to accept", "Published").
+
+The Qt side is one `review_tour_editor` with two faces
+(`tour_editor_mode::document` and `::route`). The window moves the one editor
+between the tab's page and the drawer; nothing is duplicated, so the model,
+publication and recovery below are unchanged.
+
+- **The tab (the writer).** A centred column, at most 860 pixels: the head
+  card (title, state, Draft Tour's row and the agent's bar), then every stop
+  as a card. A stop at rest reads: its title, its place as a link, its
+  explanation, its own lines as a code box (the stop's GitHub permalink,
+  fetched and drawn by the existing snippet host; at most 40 lines), and what
+  it still needs with its Accept button. The pencil writes it in place.
+  Selecting a stop does not move the code; the stop's place link, and Show in
+  code on a chat's header, do, opening the file's tab. Publish… opens the
+  publication section at the end of the same column.
+- **The drawer beside the tab.** The tour's chats, in the drawer's Tour tab,
+  through the same `report_chats_drawer` a report's chats use
+  (`report_chats_words` gives it the tour's words). The drawer never widens
+  for a chat; there is no chat column and no splitter.
+- **The drawer beside a file (the follower).** The same tour, read: Previous
+  and Next, each stop arrived at beside its code, Accept for the author, and
+  **Edit tour**, which opens the tab at that stop. It has no Draft Tour, Add
+  stop, pencil, trash, proposals, chats or Publish.
+
+The tab is opened when asked and closes like any tab; the draft is saved
+whether its tab is open or not. A window reopened on the pull request does not
+bring the tab back by itself (the remembered tabs are files'); any entry point
+does.
+
+What the host does around the tab:
+
+- **A stop's place.** `navigate_tour_source` opens the stop's file as a tab
+  of its own (the tab already showing it, else a new one) and returns that
+  tab to the window's comparison, so a file's tab set aside before the head
+  moved does not show the earlier head. Pressed while a refresh is still
+  settling (the files not yet read again, or the comparison of the new head
+  still being prepared), the place waits and opens once the window has
+  settled (`DeferredTourSource`); a file chosen meanwhile drops it.
+- **Start tour and a tour link** follow the tour beside its code: started
+  while the tour's tab is in front, the first stop's file comes in front and
+  the drawer follows.
+- **A local draft.** Its files are not tabs, so its tour's tab is the one
+  tab: choosing a file, or a stop's place, closes the tour's tab and the
+  drawer follows the tour beside the code; Edit tour, Add tour stop or a
+  chat opens it again. Add tour stop from the draft's code brings the tab in
+  front as on a pull request.
+- **A draft shown nowhere is not written to.** For a private draft on a pull
+  request the account did not open, the host does not note the head the
+  draft stands at (`observe_tour_head` asks `core::tour_draft_shown`), so its
+  record keeps the revision it was saved at.
+- **Reading is Review's.** Opening the tour's tab puts the window in Author,
+  where a file shown is not marked seen; a file read in Review is.
+- **Expand** on a tour chat (BPR-2455) widens the drawer over the tour's tab
+  as it does over the code. Opening a chat widens nothing.
 
 Since [[BPR-1878]] (owner looks v001 to v003) the tab ends with the Agent
 tab's bottom bar: the same rounded field, inset as the Agent tab's question
@@ -237,7 +323,19 @@ every later draft and chat turn. Feedback given while Draft Tour runs is
 sent once it proposes, and revises the stops still waiting. **Reset tour**
 ([[BPR-1931]]) asks first, naming what is lost, clears the draft, its
 proposals, chats and focus, and offers **Undo reset** until the tour changes;
-a published tour on GitHub is not touched. When Claude ran a command outside the read-only list, one
+a published tour on GitHub is not touched. Since [[BPR-2461]] (owner,
+2026-12-01: "11 stops on 4 changed files with basic changes to each is just
+too much") Draft Tour's request carries a stop budget the core sizes from the
+change (`core::tour_stop_budget_for`): weight = files + hunks / 2 + changed
+lines / 50, the target is the smallest n with n² at least the weight (1 to
+10), and the cap is the target plus half of it, at least one more and at most
+12. One small edit asks for about 1 (at most 2), four files of basic edits for
+about 3 (at most 4), ten files with 25 hunks and 400 lines for about 6 (at
+most 9). The request asks for one stop per idea rather than per file, related
+edits merged, mechanical or trivial changes skipped, and fewer, richer stops.
+An answer past the cap is kept whole: one quiet line under the proposal says
+so ("11 stops for 4 files: Draft Tour aims for about 3.") and the author
+discards stops or asks the tour chat to merge them. When Claude ran a command outside the read-only list, one
 quiet line under the proposal says how many, with a link to them in the
 transcript (BPR-1912). **Transcript** opens the session's runs, newest first,
 in a window of its own beside the main window (BPR-1913): what was asked,
@@ -270,8 +368,9 @@ chat while a stop's chat is open. The chat goes with the Tour tab:
 on Comments, Notes or Agent it is gone and the drawer is its narrow width
 again, and the Tour tab counts the parts that have a chat in the agent's
 accent; back on Tour it is as it was. Close gives the narrow drawer back and
-keeps every chat. On the tour's own page (Expand) the chat sits beside the
-tour there. The button,
+keeps every chat. Since RFC-BPR-0133 there is no chat column: a tour chat
+opens in the drawer's Tour tab beside the tour's tab, at the drawer's own
+width, and the paragraph above describes the column it replaced. The button,
 or Open side chat in its menu, opens it, quoting the selected text; a stop's
 chat shows the stop's lines in the diff, and Ask about its code quotes them.
 The chat is plain: the author's bubbles, the agent's rendered replies with
@@ -564,6 +663,28 @@ workbench navigation checks the actual admitted commit, blob, path and side befo
 constructing current comparison line references. Unavailable source retains its
 explanation and visible source link.
 
+Since [[BPR-2462]] (owner, 2026-12-01, of a tour Draft Tour had just made:
+"Why can't I publish a tour that was just drafted by the agent") a source
+no blob names is still one GitHub can show when its lines are head lines of
+a file the pull request has at the tour's current head, as GitHub listed the
+pull request's files (`core::tour_source_gap_of`). A stop Draft Tour proposes
+is exactly that: a head path and lines, checked against those files when
+proposed, with no bytes read on this computer. Publication had asked every
+stop for a blob, which only a selection confirmed in a local comparison gave;
+RFC-BPR-0106's Accept replaced that confirmation, so every drafted stop was
+refused, on every host and with or without a linked clone. GitHub resolves
+the commit, path and lines itself, and the blob was never sent. The window
+and `bpr tour` both give the plan GitHub's file list at the draft's head,
+read from GitHub, so a linked clone that lacks the pull request's commits,
+or none, does not matter. When a source still cannot be shown the refusal
+says why, per stop: lines the pull request's files do not have at its head,
+an earlier head whose code was not kept, lines before the change that were
+not read, no lines chosen, or the pull request's files not read yet. Lines
+are the same on every connection, so that banner offers Move the stop (or
+Preview again, when the files were not read) and never Use another
+connection, which stays for a stop that needs an operation this connection
+cannot make.
+
 | Intended subject | Required exact operation | Publication boundary |
 |---|---|---|
 | Current diff line/range | Pending line batch | One pending review only when qualified |
@@ -710,7 +831,7 @@ and [website/native course](../verification/RFC-BPR-0039-0043.manual-course.md).
 
 ## Optional outline and author completion
 
-The route and the tour page offer **Suggest an outline** through the same selected
+The tour's tab offers **Suggest an outline** through the same selected
 profile, versioned outline hook and restricted writing process as per-field
 assistance. It sends at most eight bounded sources, including the current exact
 selected source when available. Returned references resolve only against those

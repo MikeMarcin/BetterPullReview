@@ -100,6 +100,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QTabBar>
 #include <QTemporaryDir>
 #include <QThread>
@@ -866,11 +867,15 @@ namespace {
 		return std::pair{ selection->PreferredLine.Side, selection->PreferredLine.Line };
 	}
 
-	void publish_and_wait(course& aRun, qt::review_draft_editor& aEditor, const std::size_t aPosts)
+	void publish_and_wait(course& aRun, qt::review_draft_editor& aEditor, const std::size_t aPosts, QPushButton* aPostOnFile = nullptr)
 	{
 		const auto before = access::window_read_progress(*aRun.Application).Snapshot;
-		expect(aEditor.publish_action()->isEnabled(), "Publish is offered");
-		aEditor.publish_action()->trigger();
+		if (aPostOnFile != nullptr) {
+			aPostOnFile->click();
+		} else {
+			expect(aEditor.publish_action()->isEnabled(), "Publish is offered");
+			aEditor.publish_action()->trigger();
+		}
 		auto elapsed = QElapsedTimer{ };
 		elapsed.start();
 		while (posts(aRun) != aPosts && elapsed.elapsed() < 20000) {
@@ -919,14 +924,38 @@ namespace {
 	/// while the kept tab revalidates after the reread: once the revalidation
 	/// lands that line is still selected, and a draft is offered on it. With
 	/// no line given the tab's remembered line is restored (AC2).
-	void publish_and_select_during_revalidation(course& aRun, qt::review_draft_editor& aEditor, const std::size_t aPosts, const std::optional<line_during_revalidation> aDuring)
+	auto file_post_button(qt::workbench_window& aWindow, const qt::review_draft_editor& aEditor, const QString& aLine) -> QPushButton*
+	{
+		const auto matches = [&](const QPushButton* aButton) {
+			return aButton->isVisible() && aButton->isEnabled() && aButton->toolTip().contains(QStringLiteral("links to %1.").arg(aLine));
+		};
+		QPushButton* button = nullptr;
+		wait_for([&] {
+			for (auto* candidate : aWindow.findChildren<QPushButton*>(QStringLiteral("threadDraftUnattachablePost"))) {
+				if (matches(candidate)) {
+					button = candidate;
+					return true;
+				}
+			}
+			return false;
+		},
+				 "the draft offers Post on file with the exact line");
+		expect(aEditor.target_notice_blocks() && !aEditor.publish_action()->isEnabled(), "regular Publish waits for the explicit file placement choice");
+		return button;
+	}
+
+	void publish_and_select_during_revalidation(course& aRun, qt::review_draft_editor& aEditor, const std::size_t aPosts, const std::optional<line_during_revalidation> aDuring, QPushButton* aPostOnFile = nullptr)
 	{
 		auto&      window     = aRun.Application->window();
 		const auto before     = access::window_read_progress(*aRun.Application).Snapshot;
 		const auto remembered = selected_line(window);
 		expect(remembered.has_value(), "a line is selected before the publication");
-		expect(aEditor.publish_action()->isEnabled(), "Publish is offered");
-		aEditor.publish_action()->trigger();
+		if (aPostOnFile != nullptr) {
+			aPostOnFile->click();
+		} else {
+			expect(aEditor.publish_action()->isEnabled(), "Publish is offered");
+			aEditor.publish_action()->trigger();
+		}
 		const auto chosen      = core::file_identity_of("src/notes.txt");
 		auto       revalidated = false;
 		auto       selected    = false;
@@ -1013,14 +1042,12 @@ namespace {
 		// C1's line 10 is unchanged at the head (line 12), but no hunk of
 		// GitHub's diff shows it there, and GitHub refused that line live.
 		// [[BPR-1706]] AC2: it goes as a file comment linking to C1's line 10.
-		auto& outside = write_on(window, core::diff_side::right, 9U, "BPR-1706 course: unchanged and outside GitHub's diff.");
-		expect(outside.target_notice_text()
-					   == QStringLiteral("GitHub shows no change near this line at the head, so GitHub can't attach a comment to it. Publish adds a comment on the file instead, linking to line 10 of commit 4613350.")
-				   && !outside.target_notice_blocks(),
-			   "before Publish the editor says the line goes as a file comment linking to C1's line 10");
+		auto&       outside  = write_on(window, core::diff_side::right, 9U, "BPR-1706 course: unchanged and outside GitHub's diff.");
+		auto* const postOnC1 = file_post_button(window, outside, QStringLiteral("line 10"));
+		expect(outside.target_notice_text().contains(QStringLiteral("no change in this pull request is near it")), "the draft says why GitHub cannot attach to C1's line 10");
 		// [[BPR-1713]] AC1 under the filter: right line 5, selected while the
 		// kept tab revalidates, is still selected once the revalidation lands.
-		publish_and_select_during_revalidation(run, outside, 2U, line_during_revalidation{ .Side = core::diff_side::right, .Line = 4U });
+		publish_and_select_during_revalidation(run, outside, 2U, line_during_revalidation{ .Side = core::diff_side::right, .Line = 4U }, postOnC1);
 		const auto fileOnC1 = access::review_mutation_evidence(*run.Application);
 		const auto link     = [](const std::string_view aCommit, const unsigned aLine) {
 			return "https://github.com/bpr-fixtures/commit-filter-comment/blob/" + std::string{ aCommit } + "/src/notes.txt#L" + std::to_string(aLine) + "\n\n";
@@ -1075,20 +1102,18 @@ namespace {
 			   "with only C3 shown src/notes.txt's diff is C2 to C3");
 		// [[BPR-1706]] AC1: a base line C1 changed has no LEFT line; it goes as
 		// a file comment whose permalink names it at the diff's left commit, C2.
-		auto& based = write_on(window, core::diff_side::left, 14U, "BPR-1706 course: a base line C1 changed.");
-		expect(based.target_notice_text()
-					   == QStringLiteral("This line changed after the merge base, where GitHub counts base lines, so GitHub can't attach a comment to it. Publish adds a comment on the file instead, linking to line 15 of commit 3a82b6d.")
-				   && !based.target_notice_blocks(),
-			   "before Publish the editor says the base line goes as a file comment linking to C2's line 15");
-		publish_and_wait(run, based, 5U);
+		auto&       based    = write_on(window, core::diff_side::left, 14U, "BPR-1706 course: a base line C1 changed.");
+		auto* const postOnC2 = file_post_button(window, based, QStringLiteral("base line 15"));
+		expect(based.target_notice_text().contains(QStringLiteral("changed after the merge base")), "the draft says why GitHub cannot attach to C2's line 15");
+		publish_and_wait(run, based, 5U, postOnC2);
 		const auto fileOnC2 = access::review_mutation_evidence(*run.Application);
 		expect(fileOnC2.LastFile && fileOnC2.FilePosts == 3U && fileOnC2.NativePosts == 2U && fileOnC2.LastCommit == comment_c3 && !fileOnC2.LastLine
 				   && fileOnC2.LastBody == link(comment_c2, 15U) + "BPR-1706 course: a base line C1 changed." && fileOnC2.StoredComments == 5U,
 			   "it is one file comment at the head whose permalink names C2's line 15, with no line comment tried first (AC1, AC3)");
 		auto& far = write_on(window, core::diff_side::left, 9U, "M4 course: a base line no change shows.");
-		expect(!far.target_notice_blocks() && far.target_notice_text().startsWith(QStringLiteral("GitHub shows no change near this line at the head"))
-				   && far.target_notice_text().endsWith(QStringLiteral("linking to line 10 of commit 3a82b6d.")),
-			   "a base line outside every hunk of GitHub's diff would go as a file comment too");
+		expect(file_post_button(window, far, QStringLiteral("base line 10")) != nullptr
+				   && far.target_notice_text().contains(QStringLiteral("no change in this pull request is near it")),
+			   "a base line outside GitHub's changes also offers Post on file");
 		auto& kept = write_on(window, core::diff_side::left, 12U, "M4 course: a base line the merge base has.");
 		expect(kept.target_notice_text().isEmpty(), "a base line the merge base has unchanged, near a change, needs no notice");
 		publish_and_wait(run, kept, 6U);

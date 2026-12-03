@@ -7,6 +7,7 @@
 #include "bpr/core/review_submission_unknown.hpp"
 #include "bpr/core/workbench_interaction.hpp"
 #include "bpr/qt/feedback_label_marks.hpp"
+#include "bpr/qt/unattachable_notice_view.hpp"
 
 #include <QColor>
 #include <QPointer>
@@ -222,8 +223,11 @@ namespace bpr::qt {
 			QString Convert;
 			/// The reading amber the reason is written in.
 			QColor    Ink;
-			held_kind Kind                                          = held_kind::suggestion;
-			auto      operator==(const held_comment&) const -> bool = default;
+			held_kind Kind = held_kind::suggestion;
+			/// A comment GitHub cannot attach: the warning block with its
+			/// corrective actions, which stands in for `Reason` and `Convert`.
+			unattachable_notice_presentation Unattachable;
+			auto                             operator==(const held_comment&) const -> bool = default;
 		};
 		/// \brief [[RFC-BPR-0090]]. The review's held suggestions, by draft:
 		/// each row says why and offers Convert, and the review is not
@@ -232,6 +236,9 @@ namespace bpr::qt {
 		[[nodiscard]] auto held_comments() const noexcept -> const std::map<core::review_draft_id, held_comment>&;
 		/// \brief [[RFC-BPR-0090]]. A held row's Convert.
 		void set_pending_convert(std::function<void(const core::review_submission_comment&)> aConvert);
+		/// \brief A held row's corrective action, on a comment GitHub cannot
+		/// attach to its line.
+		void set_pending_unattachable(std::function<void(const core::review_submission_comment&, core::unattachable_action)> aAct);
 		/// \brief [[BPR-1345]] v002. Called once a confirmed Discard review
 		/// has discarded the review, so the window can close the page.
 		void set_discard_observer(std::function<void()> aObserver);
@@ -394,36 +401,37 @@ namespace bpr::qt {
 		std::function<void(const core::review_submission_comment&, core::workbench_thread_destination)> PendingOpen;
 		std::function<void(const core::review_submission_comment&)>                                     PendingDelete;
 		/// [[RFC-BPR-0090]]. The held suggestions and their rows' Convert.
-		std::map<core::review_draft_id, held_comment>               Held;
-		std::function<void(const core::review_submission_comment&)> PendingConvert;
-		std::function<void()>                                       DiscardObserver;
-		submitted_observer                                          SubmittedObserver;
-		core::review_finish_transition                              LastFinish = core::review_finish_transition::keep_review;
-		std::optional<core::review_submission_draft>                LastSubmitted;
-		std::size_t                                                 Confirmed = 0U;
-		std::optional<feedback_mark_theme>                          MarkTheme;
-		std::optional<QColor>                                       Attention;
-		review_submission_editor_projection                         Shown;
-		QPlainTextEdit*                                             Body = nullptr;
-		std::array<QToolButton*, 3>                                 Decisions{ };
-		QToolButton*                                                Preflight       = nullptr;
-		QMenu*                                                      PreflightMenu   = nullptr;
-		QTextEdit*                                                  Target          = nullptr;
-		QLabel*                                                     Status          = nullptr;
-		QLabel*                                                     UnknownReason   = nullptr;
-		QWidget*                                                    Waiting         = nullptr;
-		QLabel*                                                     WaitingMark     = nullptr;
-		QLabel*                                                     WaitingTitle    = nullptr;
-		QLabel*                                                     WaitingFallback = nullptr;
-		QLabel*                                                     WaitingAssure   = nullptr;
-		QWidget*                                                    Sending         = nullptr;
-		QToolButton*                                                RetryButton     = nullptr;
-		QLabel*                                                     DraftState      = nullptr;
-		QLabel*                                                     Title           = nullptr;
-		QLabel*                                                     Purpose         = nullptr;
-		QWidget*                                                    Pending         = nullptr;
-		QVBoxLayout*                                                PendingRows     = nullptr;
-		QLabel*                                                     Carries         = nullptr;
+		std::map<core::review_draft_id, held_comment>                                          Held;
+		std::function<void(const core::review_submission_comment&)>                            PendingConvert;
+		std::function<void(const core::review_submission_comment&, core::unattachable_action)> PendingUnattachable;
+		std::function<void()>                                                                  DiscardObserver;
+		submitted_observer                                                                     SubmittedObserver;
+		core::review_finish_transition                                                         LastFinish = core::review_finish_transition::keep_review;
+		std::optional<core::review_submission_draft>                                           LastSubmitted;
+		std::size_t                                                                            Confirmed = 0U;
+		std::optional<feedback_mark_theme>                                                     MarkTheme;
+		std::optional<QColor>                                                                  Attention;
+		review_submission_editor_projection                                                    Shown;
+		QPlainTextEdit*                                                                        Body = nullptr;
+		std::array<QToolButton*, 3>                                                            Decisions{ };
+		QToolButton*                                                                           Preflight       = nullptr;
+		QMenu*                                                                                 PreflightMenu   = nullptr;
+		QTextEdit*                                                                             Target          = nullptr;
+		QLabel*                                                                                Status          = nullptr;
+		QLabel*                                                                                UnknownReason   = nullptr;
+		QWidget*                                                                               Waiting         = nullptr;
+		QLabel*                                                                                WaitingMark     = nullptr;
+		QLabel*                                                                                WaitingTitle    = nullptr;
+		QLabel*                                                                                WaitingFallback = nullptr;
+		QLabel*                                                                                WaitingAssure   = nullptr;
+		QWidget*                                                                               Sending         = nullptr;
+		QToolButton*                                                                           RetryButton     = nullptr;
+		QLabel*                                                                                DraftState      = nullptr;
+		QLabel*                                                                                Title           = nullptr;
+		QLabel*                                                                                Purpose         = nullptr;
+		QWidget*                                                                               Pending         = nullptr;
+		QVBoxLayout*                                                                           PendingRows     = nullptr;
+		QLabel*                                                                                Carries         = nullptr;
 		/// [[BPR-1590]] v002. The pull request line, the box's heading and its rules.
 		QLabel*                                      Context     = nullptr;
 		QWidget*                                     Heading     = nullptr;

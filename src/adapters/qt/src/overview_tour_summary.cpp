@@ -334,7 +334,7 @@ namespace bpr::qt {
 		} else {
 			rebuild_stops();
 		}
-		const auto label = kind == core::overview_tour_kind::prepare ? tr("Prepare review tour") : writer ? tr("Continue in Review")
+		const auto label = kind == core::overview_tour_kind::prepare ? tr("Prepare review tour") : writer ? tr("Open tour")
 																										  : tr("Start tour");
 		Action->setText(label);
 		Action->setAccessibleName(label);

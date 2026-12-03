@@ -345,6 +345,27 @@ namespace bpr::qt {
 		FilterUnresolved->setFocusPolicy(Qt::StrongFocus);
 		ReadToolsRow->addWidget(FilterUnread);
 		ReadToolsRow->addWidget(FilterUnresolved);
+		// The owner, 2026-12-01, of the Overview's "1 reply to you": "I should
+		// be able to click on '1 reply to you' in the overview to see the
+		// replies to me in discuss? Although more useful would be unread,
+		// unresolved, and unresponded to (by me) replies to me." Discuss's
+		// chip for them, after the quick filters, where a count's listing
+		// also stands: off until chosen, or until the Overview's count is
+		// pressed. It carries the count the Overview shows. It is the band's
+		// own item, so a narrow band wraps it onto a row of its own.
+		auto* const replies = new discuss_tool{ DiscussControls };
+		replies->set_shape(discuss_tool_shape::chip);
+		replies->set_glyph(conversation_glyph::reply);
+		replies->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+		FilterReplies = replies;
+		FilterReplies->setObjectName(QStringLiteral("conversationFilterReplies"));
+		FilterReplies->setText(QStringLiteral("Replies to you"));
+		FilterReplies->setAccessibleName(QStringLiteral("Replies to you"));
+		replies->set_toggle_tip(QStringLiteral("Only unresolved threads with a new reply to you that you have not answered"));
+		FilterReplies->setCheckable(true);
+		FilterReplies->setFocusPolicy(Qt::StrongFocus);
+		FilterReplies->hide();
+		DiscussFlow->addWidget(FilterReplies);
 		// [[BPR-2171]]. The owner, 2026-11-13: "treating bot comments
 		// differently should be a quick filter at the top not always true".
 		// Beside Hide resolved, in Discuss, off until chosen.
@@ -371,6 +392,7 @@ namespace bpr::qt {
 			ScopeWholePr->setChecked(true);
 			FilterUnread->setChecked(false);
 			FilterUnresolved->setChecked(false);
+			FilterReplies->setChecked(false);
 			FilterBots->setChecked(false);
 			clear_listing();
 			tell_filter_choice();
@@ -571,6 +593,11 @@ namespace bpr::qt {
 			apply_filters();
 			filtersChanged();
 		});
+		// Not remembered for the next pull request: what waits is this one's.
+		connect(FilterReplies, &QToolButton::toggled, this, [this, filtersChanged](bool) {
+			apply_filters();
+			filtersChanged();
+		});
 		connect(FilterBots, &QToolButton::toggled, this, [this](bool) { apply_filters(); });
 		// [[BPR-1844]]. `clicked` is a press or a key, never a `setChecked`:
 		// only the reviewer's own change is told, and so remembered.
@@ -644,7 +671,7 @@ namespace bpr::qt {
 		// The band's order is its reading order: scope, file, filters, the
 		// drill-down's ×, Clear, then the conversations. Moving the filters
 		// between the band and the tab row keeps it.
-		const auto order = std::array<QWidget*, 10>{ ScopeWholePr, ScopeThisFile, DiscussFileChoice, FilterUnread, FilterUnresolved, FilterBots, ClearListing, ClearFilters, ConversationEmptyClear, Cards };
+		const auto order = std::array<QWidget*, 11>{ ScopeWholePr, ScopeThisFile, DiscussFileChoice, FilterUnread, FilterUnresolved, FilterBots, FilterReplies, ClearListing, ClearFilters, ConversationEmptyClear, Cards };
 		for (auto index = std::size_t{ 1U }; index < order.size(); ++index) {
 			setTabOrder(order[index - 1U], order[index]);
 		}
@@ -707,6 +734,7 @@ namespace bpr::qt {
 		filters.UnreadOnly     = FilterUnread->isChecked();
 		filters.UnresolvedOnly = FilterUnresolved->isChecked();
 		filters.Listed         = Listing;
+		filters.RepliesToMe    = Discuss && FilterReplies != nullptr && FilterReplies->isChecked();
 		filters.FoldBots       = Discuss && FilterBots != nullptr && FilterBots->isChecked();
 		Cards->set_filters(std::move(filters));
 	}
@@ -717,8 +745,10 @@ namespace bpr::qt {
 		{
 			const QSignalBlocker unread{ FilterUnread };
 			const QSignalBlocker unresolved{ FilterUnresolved };
+			const QSignalBlocker replies{ FilterReplies };
 			FilterUnread->setChecked(false);
 			FilterUnresolved->setChecked(false);
+			FilterReplies->setChecked(false);
 		}
 		ScopeWholePr->setChecked(true);
 		Listing = std::set<std::string>{ std::make_move_iterator(aConversations.begin()), std::make_move_iterator(aConversations.end()) };
@@ -774,17 +804,19 @@ namespace bpr::qt {
 			view.File         = DiscussFile;
 			view.OnlyNew      = FilterUnread->isChecked();
 			view.HideResolved = FilterUnresolved->isChecked();
+			view.RepliesToMe  = FilterReplies->isChecked();
 		} else if (DiscussInitialized) {
 			// What `set_discuss` restores on the way back.
 			view.Scope        = DiscussScope;
 			view.File         = DiscussFile;
 			view.OnlyNew      = DiscussFilters.UnreadOnly;
 			view.HideResolved = DiscussFilters.UnresolvedOnly;
+			view.RepliesToMe  = DiscussFilters.RepliesToMe;
 		}
 		return view;
 	}
 
-	void github_conversation_panel::clear_discuss_filters(const bool aScope, const bool aOnlyNew, const bool aHideResolved, const bool aListing)
+	void github_conversation_panel::clear_discuss_filters(const bool aScope, const bool aOnlyNew, const bool aHideResolved, const bool aListing, const bool aRepliesToMe)
 	{
 		if (!Discuss) {
 			return;
@@ -803,7 +835,51 @@ namespace bpr::qt {
 		if (aListing) {
 			clear_listing();
 		}
+		if (aRepliesToMe) {
+			FilterReplies->setChecked(false);
+		}
 		DiscussFiltersChanged = std::move(changed);
+	}
+
+	auto github_conversation_panel::filter_replies_button() const noexcept -> QToolButton* { return FilterReplies; }
+
+	void github_conversation_panel::show_replies_to_me()
+	{
+		if (!Discuss) {
+			return;
+		}
+		// The window's change, not the reviewer's. Only new and Hide resolved
+		// stay as they are: a reply that waits is new and its thread is not
+		// resolved, so neither can hide one.
+		auto changed = std::exchange(DiscussFiltersChanged, { });
+		ScopeWholePr->setChecked(true);
+		clear_listing();
+		FilterReplies->setChecked(true);
+		DiscussFiltersChanged = std::move(changed);
+	}
+
+	void github_conversation_panel::set_replies_to_me_observer(std::function<void()> aObserver)
+	{
+		RepliesObserver = std::move(aObserver);
+	}
+
+	void github_conversation_panel::present_replies_to_me()
+	{
+		// The count the Overview shows, on the chip that lists them.
+		const auto& waiting = Cards->replies_to_me();
+		auto* const chip    = static_cast<discuss_tool*>(FilterReplies);
+		chip->set_new_ink(Cards->accent());
+		chip->set_count(waiting.Replies > 0U ? QString::number(waiting.Replies) : QString{ }, true);
+		const auto threads = waiting.Conversations == 1U ? QStringLiteral("1 thread") : QStringLiteral("%1 threads").arg(waiting.Conversations);
+		FilterReplies->setAccessibleDescription(
+			waiting.Replies == 0U       ? QStringLiteral("No new reply to you is waiting. Shows only unresolved threads with a new reply to you that you have not answered")
+				: waiting.Replies == 1U ? QStringLiteral("1 new reply to you is waiting. Shows only its thread")
+										: QStringLiteral("%1 new replies to you are waiting in %2. Shows only those threads").arg(waiting.Replies).arg(threads));
+		// Told each time, changed or not: whoever shows the count may have
+		// let go of it (the Overview does when its pull request is closed).
+		if (RepliesObserver) {
+			RepliesObserver();
+		}
 	}
 
 	auto github_conversation_panel::fold_bots_button() const noexcept -> QToolButton* { return FilterBots; }
@@ -885,6 +961,7 @@ namespace bpr::qt {
 		}
 		FilterUnread->show();
 		FilterUnresolved->show();
+		FilterReplies->setVisible(Discuss && !Conversation);
 		FilterBots->setVisible(Discuss && !Conversation);
 	}
 
@@ -1192,6 +1269,7 @@ namespace bpr::qt {
 		}
 		FilterUnread->setChecked(false);
 		FilterUnresolved->setChecked(false);
+		FilterReplies->setChecked(false);
 		(Discuss ? ScopeWholePr : ScopeThisFile)->setChecked(true);
 		Retained.clear();
 		SemanticAnchors.clear();
@@ -1203,7 +1281,8 @@ namespace bpr::qt {
 		Cards->clear();
 		HasThreads = false;
 		Stack->setCurrentIndex(BesideReport ? 2 : 0);
-		AvailabilityLabel->show();
+		// Beside a report the drawer says nothing of a file it does not hold.
+		AvailabilityLabel->setVisible(!BesideReport);
 	}
 
 	void github_conversation_panel::show_loaded_page()
@@ -1228,11 +1307,25 @@ namespace bpr::qt {
 		show_loaded_page();
 	}
 
+	void github_conversation_panel::set_beside_report_content(QWidget& aContent)
+	{
+		auto* const page = Stack->widget(2);
+		BesideReportLabel->hide();
+		page->layout()->setContentsMargins(0, 0, 0, 0);
+		// The content fills the page: the stretch under the words goes.
+		auto* const column = static_cast<QVBoxLayout*>(page->layout());
+		if (auto* const last = column->itemAt(column->count() - 1); last != nullptr && last->spacerItem() != nullptr) {
+			delete column->takeAt(column->count() - 1);
+		}
+		column->addWidget(&aContent, 1);
+	}
+
 	void github_conversation_panel::refresh_summary()
 	{
 		if (DiscussSummary == nullptr || Cards == nullptr) {
 			return;
 		}
+		present_replies_to_me();
 		if (Conversation) {
 			refresh_conversation_summary();
 			return;
@@ -1240,8 +1333,9 @@ namespace bpr::qt {
 		// The availability line says what the drawer cannot show; beside a
 		// file's threads the notes say it themselves. In Discuss an ordinary
 		// count is the summary's to say ([[BPR-1337]]); anything else stays.
-		AvailabilityLabel->setVisible(Discuss ? !AvailabilityOrdinary || Retained.empty()
-											  : Retained.empty() || Cards->cards().empty());
+		AvailabilityLabel->setVisible(!BesideReport
+									  && (Discuss ? !AvailabilityOrdinary || Retained.empty()
+												  : Retained.empty() || Cards->cards().empty()));
 		ConversationEmpty->hide();
 		Cards->show();
 		const auto conversations = Cards->thread_count();
@@ -1419,6 +1513,11 @@ namespace bpr::qt {
 			title  = QStringLiteral("No comments match these filters");
 			detail = QString{ };
 			break;
+		case core::timeline_empty::no_replies_to_me:
+			// Discuss's filter; said here only so no reason is left unnamed.
+			title  = QStringLiteral("No new replies to you");
+			detail = QString{ };
+			break;
 		case core::timeline_empty::none: break;
 		}
 		const auto empty = summary.Empty != core::timeline_empty::none;
@@ -1471,11 +1570,13 @@ namespace bpr::qt {
 				ScopeWholePr->setChecked(true);
 				FilterUnread->setChecked(DiscussOpening.OnlyNew);
 				FilterUnresolved->setChecked(DiscussOpening.HideResolved);
+				FilterReplies->setChecked(false);
 				DiscussInitialized = true;
 			} else {
 				(DiscussScope == cards_scope::whole_pull_request ? ScopeWholePr : ScopeThisFile)->setChecked(true);
 				FilterUnread->setChecked(DiscussFilters.UnreadOnly);
 				FilterUnresolved->setChecked(DiscussFilters.UnresolvedOnly);
+				FilterReplies->setChecked(DiscussFilters.RepliesToMe);
 				FilterBots->setChecked(DiscussFilters.FoldBots);
 			}
 			Cards->set_feed(true);
@@ -1483,6 +1584,8 @@ namespace bpr::qt {
 			ScopeThisFile->setChecked(true);
 			FilterUnread->setChecked(ReadFilters.UnreadOnly);
 			FilterUnresolved->setChecked(ReadFilters.UnresolvedOnly);
+			// Discuss's alone; it is given back when Discuss shows again.
+			FilterReplies->setChecked(false);
 			Cards->set_feed(false);
 		}
 		refresh_projection();

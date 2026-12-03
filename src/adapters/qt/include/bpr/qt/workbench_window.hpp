@@ -22,21 +22,27 @@
 #include "bpr/application/workbench_runtime_ports.hpp"
 #include "bpr/core/appearance_model.hpp"
 #include "bpr/core/author_mode.hpp"
+#include "bpr/core/chat_expansion.hpp"
 #include "bpr/core/comment_steps.hpp"
 #include "bpr/core/comparison_preparation.hpp"
 #include "bpr/core/diff_interaction.hpp"
 #include "bpr/core/discuss_preferences.hpp"
 #include "bpr/core/draft_state.hpp"
+#include "bpr/core/drawer_tabs.hpp"
 #include "bpr/core/home_open.hpp"
 #include "bpr/core/off_hunk_fact.hpp"
 #include "bpr/core/pull_request_suggestion.hpp"
 #include "bpr/core/reference_page.hpp"
 #include "bpr/core/refresh_feedback.hpp"
 #include "bpr/core/release_maintenance.hpp"
+#include "bpr/core/report_chats.hpp"
 #include "bpr/core/review_comment_range.hpp"
 #include "bpr/core/review_round_trip.hpp"
 #include "bpr/core/suggest_change.hpp"
+#include "bpr/core/tour_authoring.hpp"
+#include "bpr/core/unattachable_comment.hpp"
 #include "bpr/core/view_filter_memory.hpp"
+#include "bpr/core/workbench_interaction.hpp"
 #include "bpr/qt/account_setup_view.hpp"
 #include "bpr/qt/agent_launch_panel.hpp"
 #include "bpr/qt/agent_reference_links.hpp"
@@ -45,6 +51,7 @@
 #include "bpr/qt/agent_setup_view.hpp"
 #include "bpr/qt/appearance_settings_panel.hpp"
 #include "bpr/qt/ask_menu.hpp"
+#include "bpr/qt/author_worktree_dialog.hpp"
 #include "bpr/qt/claude_wrapper_panel.hpp"
 #include "bpr/qt/conversation_finder.hpp"
 #include "bpr/qt/defect_card_view.hpp"
@@ -71,6 +78,7 @@
 #include "bpr/qt/server_card.hpp"
 #include "bpr/qt/settings_window.hpp"
 #include "bpr/qt/source_search_panel.hpp"
+#include "bpr/qt/unattachable_notice_view.hpp"
 #include "bpr/qt/view_picker.hpp"
 #include "bpr/qt/workbench_drawer.hpp"
 #include "bpr/qt/workbench_landing.hpp"
@@ -144,6 +152,7 @@ namespace bpr::qt {
 	class split_diff_strip;
 	class destructive_question;
 	class item_side_chat;
+	class report_chats_drawer;
 	/// \brief [[BPR-1336]]. Whether an editable text field keeps a typed
 	/// Control+Alt character from the window's shortcuts.
 	///
@@ -483,6 +492,9 @@ namespace bpr::qt {
 		/// what this profile learned about GitHub taking a comment there, which
 		/// the notice says. Absent on a filtered diff.
 		std::optional<core::off_hunk_creation_capability> Learned;
+		/// Why GitHub takes no comment on the line and what the reviewer is
+		/// offered, as the host's core decided it; none when it takes one.
+		std::optional<core::unattachable_comment_decision> Unattachable;
 
 		auto operator==(const filtered_comment_presentation&) const -> bool = default;
 	};
@@ -650,9 +662,33 @@ namespace bpr::qt {
 			std::optional<std::uint32_t>  StartLine;
 			/// The commit its permalink names, abbreviated.
 			QString Commit;
+			/// The core's decision: why, and the actions Finish your review
+			/// and the comment offer.
+			std::optional<core::unattachable_comment_decision> Decision;
 
 			auto operator==(const unplaceable_review_comment&) const -> bool = default;
 		};
+		/// \brief A corrective action on a draft GitHub cannot attach to its
+		/// line, for the host to perform on the draft shown: Move to the
+		/// nearest changed line, or Ask the agent to place it. Post on the
+		/// file is the drawer's own Publish, explicitly chosen.
+		/// [[BPR-2457]]. While Post on file joins the review in progress, it
+		/// is dispatched here too, for any draft, shown or held.
+		void set_unattachable_dispatch(std::function<void(core::review_draft_id, core::unattachable_action, const core::unattachable_comment_decision&)> aDispatch);
+		/// \brief [[BPR-2457]]. Whether Post on file adds the comment to the
+		/// review in progress (`core::decide_file_comment_destination`, the
+		/// host's to decide) rather than posting it now on its own.
+		void               set_post_on_file_joins_review(bool aJoins);
+		[[nodiscard]] auto post_on_file_joins_review() const noexcept -> bool { return PostOnFileJoinsReview; }
+		/// \brief What the agent's placement of `aDraft` came to: running, or
+		/// why nothing moved (`aOutcome`); empty forgets it.
+		void present_placement_outcome(core::review_draft_id aDraft, bool aRunning, const QString& aOutcome);
+		/// \brief The warning block the draft `aDraft` shows now, worded; empty
+		/// when it is attachable or not known.
+		[[nodiscard]] auto unattachable_notice(core::review_draft_id aDraft) const -> unattachable_notice_presentation;
+		/// \brief Performs one corrective action on the draft shown, as its
+		/// button does.
+		void act_on_unattachable(core::unattachable_action aAction);
 		/// \brief [[BPR-1735]]. The review's held comments, by draft: each is
 		/// marked on Finish your review and on the comment, with Publish as
 		/// file comment (owner, 2026-10-22), and the review waits for them.
@@ -1202,7 +1238,19 @@ namespace bpr::qt {
 		/// progress; at its right Compose review and Comment. Home has none.
 		[[nodiscard]] auto review_bar() const noexcept -> QToolBar*;
 		/// \brief [[BPR-1134]]. The right tray's tabs: Comments, Tour and Agent.
+		/// [[BPR-2458]]: beside a report only the first shows, named Chats;
+		/// beside the tour's tab only Tour.
 		[[nodiscard]] auto tray_tabs() const noexcept -> QTabBar*;
+		/// \brief [[BPR-2458]]. The right drawer's tabs as the core decided
+		/// them for the document tab in front, and the tab the code's
+		/// context shows when a file is in front again.
+		[[nodiscard]] auto drawer_tabs() const noexcept -> const core::drawer_tabs& { return DrawerTabs; }
+		[[nodiscard]] auto code_drawer_tab() const noexcept -> core::drawer_tab { return CodeDrawerTab; }
+		/// \brief [[BPR-2458]]. Asks for a tab of the right drawer. The core
+		/// routes it (`core::route_drawer_tab`): beside a document that does
+		/// not hold the tab it is remembered for the code, and a gesture
+		/// brings a file's tab in front.
+		void request_drawer_tab(core::drawer_tab aTab, core::drawer_tab_ask aAsk);
 		/// \brief [[BPR-1134]]. Each tab's own scrolled column.
 		[[nodiscard]] auto comments_tab_scroll() const noexcept -> QScrollArea*;
 		[[nodiscard]] auto findings_tab_scroll() const noexcept -> QScrollArea*;
@@ -1254,17 +1302,45 @@ namespace bpr::qt {
 		[[nodiscard]] auto        prepare_tour_action() const noexcept -> QAction*;
 		[[nodiscard]] auto        add_tour_stop_action() const noexcept -> QAction*;
 		[[nodiscard]] auto        tour_editor() const noexcept -> review_tour_editor*;
-		/// \brief [[BPR-1593]]. Expand: the tour page in the main pane; with
-		/// \p aPublication, at what GitHub will show.
 		/// \brief [[RFC-BPR-0105]]. The composition is opening a pull request
 		/// in this window, from Home, a link or a restored review: the review
 		/// surface returns to its default now, so a tab chosen while the pull
 		/// request loads is kept, and a refresh never resets it.
 		void begin_review_open();
-		void open_tour_page(bool aPublication = false);
-		/// \brief [[BPR-1593]]. Back to the code: the route in the drawer.
-		void               close_tour_page();
-		[[nodiscard]] auto tour_page_open() const noexcept -> bool;
+		/// \brief RFC-BPR-0133 ([[BPR-2446]], [[BPR-2449]]). An entry point of
+		/// tour writing, as the core decides it (`core::decide_tour_entry`):
+		/// for the pull request's author the tour's tab comes in front
+		/// ("Tour of #N" in the strip the files' tabs are in, its document
+		/// where the comparison stands, both drawers kept) and the window
+		/// goes to Author. A second use brings the same tab in front. For
+		/// anyone else nothing of tour writing exists and nothing happens.
+		void open_tour_tab(core::tour_entry_point aPoint = core::tour_entry_point::prepare);
+		/// \brief RFC-BPR-0133 ([[BPR-2448]]). Follows the tour in the
+		/// drawer's Tour tab, beside the code: the drawer open on Tour, in
+		/// Review or, where the window already is, Author.
+		/// \param aKeepStep Arriving from the follower itself: the keyboard
+		/// stays where it is.
+		void follow_tour(bool aKeepStep = false);
+		/// \brief RFC-BPR-0133. Whether tour writing is offered to the
+		/// viewer: `core::tour_writing_offered` of the window's author case.
+		[[nodiscard]] auto tour_writing_offered() const -> bool;
+		/// \brief RFC-BPR-0133 ([[BPR-2448]]). What the drawer's Tour tab
+		/// holds now, as the core decided.
+		[[nodiscard]] auto tour_drawer_content() const noexcept -> core::tour_drawer_content { return TourContent; }
+		/// \brief RFC-BPR-0133. The author's invitation: one sentence and
+		/// Prepare review tour, while there is no tour.
+		[[nodiscard]] auto tour_invitation() const noexcept -> QWidget* { return TourInvitation; }
+		/// \brief RFC-BPR-0133. The tour's tab is the document in front.
+		[[nodiscard]] auto tour_tab_shown() const noexcept -> bool { return TourShown; }
+		/// \brief RFC-BPR-0133. Where the tour's document stands while its
+		/// tab is in front: in the comparison's place.
+		[[nodiscard]] auto tour_document() const noexcept -> QWidget* { return TourDocument; }
+		/// \brief RFC-BPR-0133 ([[BPR-2447]]). The tour's chats in the drawer's
+		/// Tour tab, beside the tour's tab.
+		[[nodiscard]] auto tour_chats() const noexcept -> report_chats_drawer* { return TourChats; }
+		/// \brief RFC-BPR-0133. The tab's title: "Tour of #22", or "Tour of
+		/// this draft" for a local draft.
+		[[nodiscard]] auto tour_tab_title() const -> QString;
 		/// \brief [[BPR-1594]]. The Agent tab, and its two keys' actions.
 		[[nodiscard]] auto agent_tab() const noexcept -> agent_tab_view* { return AgentTab; }
 		/// \brief [[BPR-2051]], owner decision 2026-11-11 ("A + footer 1").
@@ -1306,7 +1382,6 @@ namespace bpr::qt {
 		auto               open_local_comment(std::uint64_t aId) -> bool;
 		[[nodiscard]] auto open_agent_action() const noexcept -> QAction* { return OpenAgentAction; }
 		[[nodiscard]] auto ask_agent_action() const noexcept -> QAction* { return AskAgentAction; }
-		void               open_review_tour(bool aKeepStep = false);
 		/// \brief [[BPR-1129]]. Comment: Option-C (Alt+C), window-owned.
 		///
 		/// \details [[BPR-1133]]. It answers the selected review thread when
@@ -1350,6 +1425,33 @@ namespace bpr::qt {
 		/// to: the one it was opened in, or none while it waits for the tab it
 		/// was opened toward (or while it is closed).
 		[[nodiscard]] auto item_side_chat_tab() const noexcept -> std::optional<core::document_tab_id> { return SideChatTab; }
+		/// \brief The one chat expanded over the code, if any: core's
+		/// `chat_expansion`, kept by this window for as long as it is open.
+		[[nodiscard]] auto chat_expansion() const noexcept -> const core::chat_expansion& { return ChatExpansion; }
+		/// \brief Which chats show where Expand reaches them, as laid out now.
+		[[nodiscard]] auto chat_columns_shown() const -> core::chat_columns_shown;
+		/// \brief View's Expand Chat, Restore Chat while a chat is expanded.
+		[[nodiscard]] auto expand_chat_action() const noexcept -> QAction* { return ExpandChatAction; }
+		/// \brief What the expanded item chat covers: the code, the report and
+		/// what stands over them, beside the item's chat.
+		[[nodiscard]] auto document_column() const noexcept -> QWidget* { return DocumentColumn; }
+		/// \brief Opens the item's side chat where it belongs (owner,
+		/// 2026-11-30: "when a report is open maybe the drawer should just
+		/// contain the side chat sessions"): with a report in front in
+		/// Review, in the Comments drawer, which opens on Comments if it was
+		/// not; otherwise as the column beside the code. True when it shows
+		/// (or will, in the drawer); false when no page holds it yet.
+		auto open_item_side_chat() -> bool;
+		/// \brief The Comments drawer's page beside a report: the report's
+		/// chats, or the one open (`core::decide_report_chats_page`).
+		[[nodiscard]] auto report_chats() const noexcept -> report_chats_drawer* { return ReportChats; }
+		/// \brief Every item chat the host holds, in brief: the report in
+		/// front lists its findings' (`core::plan_report_chats`).
+		void present_item_chats(std::vector<core::item_chat_summary> aChats);
+		/// \brief The key a report finding's chat has, as its Ask follow-up
+		/// opens it, and where a row of the report's chats goes.
+		void set_report_chat_keys(std::function<std::string(const report_draft&)> aKeys);
+		void set_report_chat_dispatch(std::function<void(const std::string& aKey)> aOpen);
 		/// \brief Whether the active tab is a report.
 		[[nodiscard]] auto report_shown() const noexcept -> bool { return ReportShown; }
 		/// \brief [[BPR-2258]], owner 2026-11-18: "I'd rather stay on the
@@ -1535,8 +1637,18 @@ namespace bpr::qt {
 		void set_pull_request_author_case(std::optional<core::author_case> aCase);
 		/// \brief [[BPR-2196]]. The case the window shows: Author is offered when there is one.
 		[[nodiscard]] auto author_case() const -> std::optional<core::author_case>;
-		/// \brief [[BPR-2196]]. What Choose Worktree… does; unset, Home's Prepare Pull Request….
-		void set_worktree_chooser(std::function<void()> aChoose);
+		/// \brief [[BPR-2460]]. Where the gestures of Author's worktree row,
+		/// its left-drawer ask and the set-up dialog go.
+		void set_author_worktree_dispatch(author_worktree_dispatch aDispatch);
+		/// \brief [[BPR-2460]]. The host's word on the shown pull request's
+		/// worktree: the row, the ask and the dialog follow it.
+		void present_author_worktree(const application::author_worktree_projection& aWorktree);
+		/// \brief Replaces the system's folder dialog, for a course that cannot answer one.
+		void set_author_folder_chooser(author_folder_chooser aChooser);
+		/// \brief The set-up dialog while it is open; null otherwise.
+		[[nodiscard]] auto author_worktree_setup() const noexcept -> author_worktree_dialog*;
+		/// \brief The worktree last presented.
+		[[nodiscard]] auto author_worktree() const noexcept -> const application::author_worktree_projection& { return WorktreeShown; }
 		/// \brief [[BPR-2196]]. Author's drawer tabs: Workflow, Tour and Agent.
 		[[nodiscard]] auto author_tabs() const noexcept -> QTabBar*;
 		/// \brief [[BPR-2280]]. The pull request's description in Author's
@@ -1674,7 +1786,21 @@ namespace bpr::qt {
 		void set_code_zoom_dispatch(std::function<void(core::code_zoom_step)> aDispatch);
 		/// \brief [[BPR-1336]]. Adopts the accepted code record: the commands'
 		/// state and reasons, and the comparison's indicator when the zoom moved.
-		void               adopt_code_zoom(const core::code_font_settings& aCode);
+		void adopt_code_zoom(const core::code_font_settings& aCode);
+		/// \brief Where a text zoom step from the menu, a key, ⌘-scroll or
+		/// pinch over a conversation or report goes: the profile's appearance
+		/// host, which decides.
+		void set_text_zoom_dispatch(std::function<void(core::zoom_step)> aDispatch);
+		/// \brief Adopts the accepted interface record: the reading surfaces
+		/// drawn at its text zoom, the commands' state and reasons, and the
+		/// text's indicator when the zoom moved.
+		void adopt_text_zoom(const core::ui_font_settings& aUi);
+		/// \brief What View > Zoom In, Zoom Out and Actual Size step now: the
+		/// text when the keyboard is in a conversation or report, or one is
+		/// the page in front; the comparison's code otherwise.
+		[[nodiscard]] auto zoom_target() const -> core::zoom_target;
+		/// \brief The indicator shown for a moment over the text that zoomed.
+		[[nodiscard]] auto text_zoom_indicator() const noexcept -> QWidget*;
 		[[nodiscard]] auto files_drawer() const noexcept
 			-> workbench_drawer_panel*;
 		/// \brief [[BPR-0658]]. The files drawer's tree and its order and filter.
@@ -2731,6 +2857,11 @@ namespace bpr::qt {
 		/// new posts, and opens Threads with Only new for its Go to them.
 		void present_new_threads();
 		void show_new_threads();
+		/// \brief Tells the Status drawer the replies to me that still wait,
+		/// as the conversation counts them, and opens Discuss with Replies to
+		/// you on for its row.
+		void present_replies_to_me();
+		void show_replies_to_me();
 		/// \brief [[BPR-1293]]. Back to the modality Threads was entered from.
 		void leave_threads();
 		/// \brief [[BPR-1293]]. Opens a waiting pick once its file's
@@ -3157,18 +3288,35 @@ namespace bpr::qt {
 		/// tab"). The tab the side chat was opened in; it shows only while
 		/// that tab is active and closes with it. `SideChatAdopts`: it was
 		/// opened while no tab showed it, so the next active tab is its own.
-		std::optional<core::document_tab_id>         SideChatTab;
-		bool                                         SideChatAdopts = false;
-		void                                         adopt_side_chat_tab();
-		void                                         place_item_side_chat();
+		std::optional<core::document_tab_id> SideChatTab;
+		bool                                 SideChatAdopts = false;
+		void                                 adopt_side_chat_tab();
+		void                                 place_item_side_chat();
+		/// The row the item chat stands in beside the code, and the drawer
+		/// beside a report that holds it while it is a report's.
+		QHBoxLayout*         ItemChatColumn = nullptr;
+		report_chats_drawer* ReportChats    = nullptr;
+		/// What the host holds, how many rounds of each chat the reviewer
+		/// has had on screen, and where a report finding's key comes from.
+		std::vector<core::item_chat_summary>            ItemChats;
+		std::map<std::string, std::size_t>              ItemChatsSeen;
+		std::function<std::string(const report_draft&)> ReportChatKeys;
+		std::function<void(const std::string& aKey)>    ReportChatDispatch;
+		/// Stands the item chat in the drawer (`aDrawer`) or beside the code.
+		void home_item_side_chat(bool aDrawer);
+		/// The chat on screen has been read: its rounds are seen.
+		void note_item_chat_seen();
+		/// The report's chats and the page the drawer beside it shows.
+		void                                         refresh_report_chats();
+		[[nodiscard]] auto                           drawer_content_now() const -> core::comments_drawer_content;
 		bool                                         ReportShown = false;
 		bool                                         ReportHeld  = false;
 		std::map<std::string, agent_report_document> Reports;
 		/// The file controls' enabled states while a report is shown (Q9).
 		std::vector<std::pair<QPointer<QWidget>, bool>> ReportDisabled;
 		void                                            apply_report_surface();
-		/// The Comments drawer holds what the core decides for the modality
-		/// and the tab in front: no file's comments beside a report in Review.
+		/// The Comments drawer holds what the core decides for the drawer's
+		/// context: beside a report its chats, and no file's comments.
 		void                                                 apply_comments_drawer_content();
 		void                                                 refresh_ask_controls();
 		void                                                 activate_document_path(const QString& aPath);
@@ -3268,25 +3416,39 @@ namespace bpr::qt {
 			std::optional<review_view> View;
 		};
 		/// \brief Chooses a view as the picker's segment would, once the event that asked has finished.
-		void                               pick_author_view(review_view aView);
-		std::optional<core::author_case>   PullRequestAuthorCase;
-		QWidget*                           AuthorHeader              = nullptr;
-		QTabBar*                           AuthorTabs                = nullptr;
-		QWidget*                           AuthorWorkflowHolder      = nullptr;
-		author_description_editor*         AuthorDescription         = nullptr;
-		bool                               AuthorDescriptionEditable = false;
-		QString                            AuthorDescriptionFor;
-		void                               present_author_description_offer();
-		QWidget*                           AuthorAskPage = nullptr;
-		std::function<void()>              WorktreeChooser;
-		std::map<QString, author_memory>   AuthorMemory;
-		std::map<QString, review_modality> ModeLeftIn;
-		QString                            AuthorOpenedFor;
-		QString                            LocalOpenedFor;
-		QString                            AuthorFilePickedFor;
-		QString                            AuthorComparisonPickedFor;
-		bool                               AuthorPicking  = false;
-		bool                               AuthorApplying = false;
+		void                             pick_author_view(review_view aView);
+		std::optional<core::author_case> PullRequestAuthorCase;
+		QWidget*                         AuthorHeader              = nullptr;
+		QTabBar*                         AuthorTabs                = nullptr;
+		QWidget*                         AuthorWorkflowHolder      = nullptr;
+		author_description_editor*       AuthorDescription         = nullptr;
+		bool                             AuthorDescriptionEditable = false;
+		QString                          AuthorDescriptionFor;
+		void                             present_author_description_offer();
+		QWidget*                         AuthorAskPage = nullptr;
+		/// [[BPR-2460]]. The left drawer's ask, drawn from the same offer as the row.
+		QLabel*                                 AuthorAskState  = nullptr;
+		QLabel*                                 AuthorAskReason = nullptr;
+		QPushButton*                            AuthorAskSetUp  = nullptr;
+		QPushButton*                            AuthorAskChoose = nullptr;
+		QPushButton*                            AuthorAskOpen   = nullptr;
+		author_worktree_dispatch                WorktreeDispatch;
+		author_folder_chooser                   WorktreeFolderChooser;
+		application::author_worktree_projection WorktreeShown;
+		QPointer<author_worktree_dialog>        WorktreeDialog;
+		void                                    begin_worktree_setup();
+		void                                    choose_existing_worktree();
+		void                                    open_author_worktree();
+		void                                    present_author_ask();
+		void                                    apply_worktree_row_dispatch();
+		std::map<QString, author_memory>        AuthorMemory;
+		std::map<QString, review_modality>      ModeLeftIn;
+		QString                                 AuthorOpenedFor;
+		QString                                 LocalOpenedFor;
+		QString                                 AuthorFilePickedFor;
+		QString                                 AuthorComparisonPickedFor;
+		bool                                    AuthorPicking  = false;
+		bool                                    AuthorApplying = false;
 		/// Author's surface is the one applied.
 		bool AuthorShown = false;
 		/// The centre's Edit page holder and the draft's notice row holder.
@@ -3315,8 +3477,8 @@ namespace bpr::qt {
 		QToolButton*    NextNewCommentButton = nullptr;
 		QWidget*        DefectRow            = nullptr;
 		QWidget*        CommentsTools        = nullptr;
-		/// [[BPR-1593]]. The Tour tab's tools, and the tour page.
-		QWidget* TourTools  = nullptr;
+		/// The Tour tab's holder: the follower, the tour's chats or the
+		/// author's invitation (RFC-BPR-0133).
 		QWidget* TourHolder = nullptr;
 		/// [[BPR-1781]]. The homes in Review's tray of what Overview's drawer
 		/// borrows: the conversation panel and the agent's page. While
@@ -3334,11 +3496,45 @@ namespace bpr::qt {
 		void                                                                      follow_overview_tour(overview_tour_gesture aGesture);
 		/// \brief [[BPR-1781]]. Opens the pull request's conversation on
 		/// Overview, and the comment `aIdentity` in it when one is named.
-		void     open_pull_request_conversation(const std::string& aIdentity);
-		QWidget* TourPage     = nullptr;
-		QWidget* TourPageBody = nullptr;
-		bool     TourPageOpen = false;
-		void     wire_tour_page();
+		void open_pull_request_conversation(const std::string& aIdentity);
+		/// RFC-BPR-0133. The tour's tab: where its document stands, whether it
+		/// is in front, and what the drawer's Tour tab says meanwhile.
+		QWidget* TourDocument = nullptr;
+		bool     TourShown    = false;
+		/// RFC-BPR-0133 ([[BPR-2447]]). Beside the tour's tab the drawer's Tour
+		/// tab holds the tour's chats, in the pages a report's chats have: how
+		/// to start one, a row for each part with a chat, or the one chat.
+		report_chats_drawer* TourChats = nullptr;
+		/// How many of each part's answers were seen, by the part's key
+		/// (`core::tour_chat_key`), for the tour these chats are about.
+		std::map<std::string, std::size_t> TourChatSeen;
+		std::optional<core::tour_owner>    TourChatSeenFor;
+		void                               refresh_tour_chats();
+		void                               show_tour_drawer_tab();
+		/// [[BPR-2458]]. The part whose chat was open when the tour's tab
+		/// left the front: it is open again when the tab is back.
+		std::optional<core::tour_thread> TourChatLeftOpen;
+		bool                             TourChatReturning = false;
+		/// RFC-BPR-0133 ([[BPR-2448]]). What the Tour tab holds, and the
+		/// invitation it shows the author who has no tour. Until a pull
+		/// request's tour is first decided the tab stands as it is built, on
+		/// the follower: a window with nothing to decide from keeps its tab.
+		QWidget*                  TourInvitation = nullptr;
+		core::tour_drawer_content TourContent    = core::tour_drawer_content::follower;
+		core::overview_tour_kind  TourKind       = core::overview_tour_kind::hidden;
+		void                      apply_tour_drawer_content();
+		void                      show_followed_stop();
+		/// \brief RFC-BPR-0133. A local draft's files are not tabs: its
+		/// tour's tab is the one tab, and showing the draft's code closes it.
+		void close_local_tour_tab();
+		/// RFC-BPR-0133 ([[BPR-2449]]). Tour writing is the author's: the
+		/// entry points exist for them alone.
+		void apply_tour_authoring();
+		/// The pull request's tour, at `aStop`: the tour's tab for its
+		/// writer, the follower for anyone else.
+		void go_to_tour_stop(core::tour_stop_id aStop);
+		void apply_tour_surface(bool aShown);
+		void wire_tour_surfaces();
 		/// [[BPR-2051]]. The footer's setup state, from the Agent tab's setup.
 		void present_agent_footer_setup();
 		/// \brief [[RFC-BPR-0105]]. A pull request opened in this window
@@ -3389,6 +3585,30 @@ namespace bpr::qt {
 		/// [[BPR-1592]]. The tray's header, whose width decides whether its
 		/// tabs show their names.
 		QWidget* TrayHeader = nullptr;
+		/// [[BPR-2458]]. The drawer's tabs follow the document tab in front
+		/// (owner, 2026-12-01: "the drawer's tabs need to get swapped out
+		/// depending on which document tab is active"). `DrawerTabs` is what
+		/// the core decided last; `CodeDrawerTab` is the tab the code's
+		/// context was last turned to in the tray's header, which comes back
+		/// when a file's tab does (Author's own header keeps its own).
+		core::drawer_tabs  DrawerTabs;
+		core::drawer_tab   CodeDrawerTab      = core::drawer_tab::comments;
+		bool               DrawerTabsApplying = false;
+		[[nodiscard]] auto drawer_tab_facts_now() const -> core::drawer_tab_facts;
+		/// The tray tab at a place in its row, and a tab's place (-1: the
+		/// tray's row has no such tab).
+		[[nodiscard]] auto drawer_tab_at(int aIndex) const noexcept -> core::drawer_tab;
+		/// Asks the core and swaps the drawer's tabs: which header the
+		/// drawer wears, which tabs it has and which one is in front.
+		void apply_drawer_tabs();
+		/// The tray's tab changed: routed by the core, then presented.
+		void tray_tab_changed(int aIndex);
+		/// The tray's page, tools and marks for the tab now in front.
+		void present_tray_tab(int aIndex);
+		void turn_drawer_to(core::drawer_tab aTab);
+		void remember_code_drawer_tab(core::drawer_tab aTab);
+		/// A gesture asked for a tab of the code's: a file's tab comes in front.
+		void leave_document_for_code(core::drawer_tab aTab);
 		/// [[BPR-1684]]. Every tab's name while the row has room for
 		/// them; then the open tab's glyph and name and the others' glyphs;
 		/// then glyphs only. A tab without its name says it in its tooltip.
@@ -3497,6 +3717,25 @@ namespace bpr::qt {
 		std::optional<core::code_font_settings>   CodeZoom;
 		void                                      dispatch_code_zoom(core::code_zoom_step aStep);
 		void                                      apply_code_zoom();
+		/// The text zoom's sink, the accepted interface record, and the pill
+		/// that reports a step over the text it scaled.
+		std::function<void(core::zoom_step)>  TextZoomDispatch;
+		std::optional<core::ui_font_settings> TextZoom;
+		QWidget*                              TextZoomIndicator      = nullptr;
+		QTimer*                               TextZoomIndicatorTimer = nullptr;
+		/// A command's step, to the zoom `zoom_target` names.
+		void dispatch_zoom(core::zoom_step aStep);
+		void dispatch_text_zoom(core::zoom_step aStep);
+		/// What \p aWidget reads as, for zooming: in a conversation or
+		/// report, in the comparison, or neither.
+		[[nodiscard]] auto zoom_place_of(const QWidget* aWidget) const -> core::zoom_place;
+		/// [[BPR-2459]]. Whether the text zoom the commands step is the tour's
+		/// tab's: the keyboard in it, or the tab in front with the keyboard
+		/// nowhere that decides.
+		[[nodiscard]] auto text_zoom_scales_the_tour() const -> bool;
+		/// The text the zoom commands scale now, to show the indicator over.
+		[[nodiscard]] auto text_zoom_anchor() const -> QWidget*;
+		void               show_text_zoom(std::uint32_t aPercent);
 
 		std::function<void(std::optional<core::workbench_command_id>)> ReviewNavigationDispatch;
 		/// [[BPR-1334]]. View > Line Details.
@@ -3697,12 +3936,24 @@ namespace bpr::qt {
 		std::optional<filtered_comment_presentation>                WholeDiffPlacement;
 		std::map<core::review_draft_id, unplaceable_review_comment> UnplaceableComments;
 		std::optional<core::review_draft_id>                        PendingFilePublish;
-		[[nodiscard]] auto                                          unplaceable_hold(const unplaceable_review_comment& aComment) const -> std::pair<QString, QString>;
-		void                                                        publish_pending_file_comment();
-		QString                                                     CommentDraftUnavailable;
-		std::optional<core::source_line_ref>                        WritingAnchor;
-		QAction*                                                    AddCommentAction   = nullptr;
-		QAction*                                                    LocalCommentAction = nullptr;
+		/// The draft whose Post on the file the reviewer chose: its Publish
+		/// is offered although GitHub takes no line comment there.
+		std::optional<core::review_draft_id> FilePostConsent;
+		/// [[BPR-2457]]. Post on file goes into the review in progress.
+		bool PostOnFileJoinsReview = false;
+		/// An action chosen on Finish your review, for when its comment shows.
+		std::optional<std::pair<core::review_draft_id, core::unattachable_action>>                                        PendingUnattachable;
+		std::function<void(core::review_draft_id, core::unattachable_action, const core::unattachable_comment_decision&)> UnattachableDispatch;
+		std::map<core::review_draft_id, std::pair<bool, QString>>                                                         PlacementOutcomes;
+		[[nodiscard]] auto                                                                                                shown_unattachable() const -> std::optional<core::unattachable_comment_decision>;
+		[[nodiscard]] auto                                                                                                agent_name_now() const -> QString;
+		void                                                                                                              resume_pending_unattachable();
+		[[nodiscard]] auto                                                                                                unplaceable_hold(const unplaceable_review_comment& aComment) const -> std::pair<QString, QString>;
+		void                                                                                                              publish_pending_file_comment();
+		QString                                                                                                           CommentDraftUnavailable;
+		std::optional<core::source_line_ref>                                                                              WritingAnchor;
+		QAction*                                                                                                          AddCommentAction   = nullptr;
+		QAction*                                                                                                          LocalCommentAction = nullptr;
 		/// RFC-BPR-0127. The drawer's composer opens, or was switched, on Local.
 		bool              ComposeLocal        = false;
 		QAction*          SuggestChangeAction = nullptr;
@@ -3760,22 +4011,37 @@ namespace bpr::qt {
 		bool                RightConversationEndpointCurrent = false;
 		agent_launch_panel* AgentPanel                       = nullptr;
 		review_tour_editor* TourEditor                       = nullptr;
-		/// [[BPR-1925]]. The Tour tab: the tour, and beside it the chat about
-		/// its marked part while one is open.
-		QSplitter* TourChatSplit = nullptr;
-		/// [[BPR-1925]]. The drawer's width while the Tour tab shows a chat:
-		/// the design's 740 until the reviewer drags it, then theirs for as
-		/// long as the window is open. The narrow width stays the host's.
-		int  TourChatWidth = 740;
-		bool TourChatSized = false;
 		/// [[BPR-1925]]. How many parts have a chat, on the Tour tab.
 		QWidget* TrayTourCount = nullptr;
-		/// [[BPR-1925]]. Opens or closes the chat column (in the Tour tab, or
-		/// beside the tour on its page) and widens or narrows the drawer.
-		void show_tour_chat(bool aShown);
-		void update_tour_chat_badge();
-		/// [[BPR-1925]]. Whether the drawer holds the tour and its chat now.
-		[[nodiscard]] auto                     tour_chat_wide() const -> bool;
+		/// Expand and Restore of a chat with an agent. Expanded, the Agent
+		/// tab or the Tour tab's chat widens the right drawer over the centre
+		/// (the code, or the tour's tab the tour's chat stands beside) up to
+		/// the drawers on the left, and the item's chat covers the document
+		/// column beside it; what each covered is put back exactly.
+		core::chat_expansion ChatExpansion;
+		QList<int>           ChatExpansionSizes;
+		int                  ChatExpansionSplitterWidth = 0;
+		/// The centre's own minimum width while the item's chat covers the
+		/// document column, which the centre kept as its floor.
+		int                ChatExpansionCentreMinimum = 0;
+		QAction*           ExpandChatAction           = nullptr;
+		QWidget*           DocumentColumn             = nullptr;
+		bool               SettlingChatExpansion      = false;
+		void               wire_chat_expansion();
+		void               chat_expansion_gesture(core::chat_column aColumn, core::chat_expansion_gesture aGesture);
+		void               settle_chat_expansion();
+		void               present_chat_expansion(const core::chat_expansion& aWas);
+		void               update_expand_chat_action();
+		[[nodiscard]] auto drawer_chat_expanded() const -> bool;
+		[[nodiscard]] auto keyboard_chat() const -> std::optional<core::chat_column>;
+		[[nodiscard]] auto item_chat_shown(bool aDrawerOpen) const -> bool;
+		[[nodiscard]] auto tour_chat_shown(bool aDrawerOpen) const -> bool;
+		/// RFC-BPR-0133. A part's chat opened or closed: opened, the tour's
+		/// tab is in front, the drawer is open on its Tour tab and the chat
+		/// is its page; closed, the list of the tour's chats is. The drawer's
+		/// width is not changed.
+		void                                   show_tour_chat(bool aShown);
+		void                                   update_tour_chat_badge();
 		QAction*                               PrepareTourAction = nullptr;
 		QAction*                               AddTourStopAction = nullptr;
 		private_review_panel*                  PrivateReview     = nullptr;

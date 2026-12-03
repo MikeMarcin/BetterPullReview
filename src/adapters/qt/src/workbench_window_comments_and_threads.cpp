@@ -3,6 +3,7 @@
 #include "bpr/core/review_publication_policy.hpp"
 #include "bpr/core/suggestion_draft.hpp"
 #include "bpr/core/thread_reply.hpp"
+#include "bpr/core/tour_authoring.hpp"
 #include "bpr/core/workbench_interaction.hpp"
 #include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/agent_footer.hpp"
@@ -21,6 +22,7 @@
 #include "bpr/qt/overview_status_drawer.hpp"
 #include "bpr/qt/private_review_panel.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
+#include "bpr/qt/report_chats_drawer.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
 #include "bpr/qt/side_chat_panel.hpp"
 #include "bpr/qt/workbench_window.hpp"
@@ -62,6 +64,7 @@
 #include <QPushButton>
 #include <QRect>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QStackedWidget>
@@ -193,6 +196,15 @@ namespace bpr::qt {
 		const auto& shown  = FilteredComments ? *FilteredPlacement : *WholeDiffPlacement;
 		const auto& target = shown.Target;
 		const auto  line   = static_cast<qulonglong>(target.Line) + 1U;
+		// The owner, 2026-12-01. GitHub takes no comment on this line: the
+		// warning says why and offers what to do, and nothing is sent to
+		// the file until the reviewer chooses Post on the file. Publish
+		// waits for that choice, so no gesture moves the comment silently.
+		if (shown.Unattachable.has_value()) {
+			const auto& draft     = ReviewEditor != nullptr ? ReviewEditor->shown_draft() : std::nullopt;
+			const auto  consented = draft.has_value() && FilePostConsent == std::optional{ draft->Id };
+			return { unattachable_notice_of(*shown.Unattachable, agent_name_now(), shown.Commit, false, shown.Learned == std::optional{ core::off_hunk_creation_capability::unknown }).Reason, !consented };
+		}
 		switch (target.Placement) {
 		case placement::head:
 			if (target.Line == selection->PreferredLine.Line) {
@@ -217,6 +229,11 @@ namespace bpr::qt {
 			}
 			// [[BPR-1732]]. The reviewer converted it: no reason to give.
 			if (target.Refusal == refusal::file_subject) {
+				// [[BPR-2457]]. In a review it is posted with the review.
+				const auto& draft = ReviewEditor != nullptr ? ReviewEditor->shown_draft() : std::nullopt;
+				if (draft.has_value() && draft->FileSubject && draft->InReview.has_value()) {
+					return { tr("This is a file comment in your review. Submitting the review posts it on the file, linking to line %1 of commit %2.").arg(line).arg(shown.Commit), false };
+				}
 				return { tr("This is a file comment now. Publish adds it on the file, linking to line %1 of commit %2.").arg(line).arg(shown.Commit), false };
 			}
 			// [[BPR-1706]]. Why GitHub takes no line comment here, then what
@@ -302,6 +319,140 @@ namespace bpr::qt {
 				 QString{ } };
 	}
 
+	auto workbench_window::agent_name_now() const -> QString
+	{
+		return AgentTab != nullptr ? AgentTab->agent_display_name() : QString{ };
+	}
+
+	auto workbench_window::shown_unattachable() const -> std::optional<core::unattachable_comment_decision>
+	{
+		const auto& draft = ReviewEditor != nullptr ? ReviewEditor->shown_draft() : std::nullopt;
+		if (!draft.has_value() || draft->ReplyToThread.has_value() || draft->State != core::review_draft_state::drafting) {
+			return std::nullopt;
+		}
+		// [[BPR-2457]]. A file comment says nothing of its line; it is held
+		// only where GitHub refused a file comment in a review.
+		if (draft->FileSubject) {
+			const auto found = UnplaceableComments.find(draft->Id);
+			return found != UnplaceableComments.end() ? found->second.Decision : std::nullopt;
+		}
+		// The line's own placement first: it is the one Publish follows.
+		if (const auto& placed = filtered_comment_placement(); placed.has_value() && placed->Selection == draft->Anchor && placed->Unattachable.has_value()) {
+			return placed->Unattachable;
+		}
+		// Else the review's hold on it, decided from GitHub's diff.
+		if (const auto found = UnplaceableComments.find(draft->Id); found != UnplaceableComments.end() && found->second.Decision.has_value()) {
+			return found->second.Decision;
+		}
+		return std::nullopt;
+	}
+
+	auto workbench_window::unattachable_notice(const core::review_draft_id aDraft) const -> unattachable_notice_presentation
+	{
+		auto        decision = std::optional<core::unattachable_comment_decision>{ };
+		auto        commit   = QString{ };
+		auto        asks     = false;
+		const auto& draft    = ReviewEditor != nullptr ? ReviewEditor->shown_draft() : std::nullopt;
+		if (draft.has_value() && draft->Id == aDraft) {
+			decision = shown_unattachable();
+			if (const auto& placed = filtered_comment_placement(); placed.has_value() && placed->Selection == draft->Anchor && placed->Unattachable.has_value()) {
+				commit = placed->Commit;
+				asks   = placed->Learned == std::optional{ core::off_hunk_creation_capability::unknown };
+			}
+		}
+		if (!decision.has_value()) {
+			if (const auto found = UnplaceableComments.find(aDraft); found != UnplaceableComments.end() && found->second.Decision.has_value()) {
+				decision = found->second.Decision;
+				commit   = found->second.Commit;
+			}
+		}
+		if (!decision.has_value()) {
+			return { };
+		}
+		const auto outcome = PlacementOutcomes.find(aDraft);
+		const auto running = outcome != PlacementOutcomes.end() && outcome->second.first;
+		auto       shown   = unattachable_notice_of(*decision, agent_name_now(), commit, running, asks, PostOnFileJoinsReview);
+		if (outcome != PlacementOutcomes.end() && !outcome->second.second.isEmpty()) {
+			shown.Outcome = outcome->second.second;
+		}
+		return shown;
+	}
+
+	void workbench_window::set_unattachable_dispatch(std::function<void(core::review_draft_id, core::unattachable_action, const core::unattachable_comment_decision&)> aDispatch)
+	{
+		UnattachableDispatch = std::move(aDispatch);
+	}
+
+	void workbench_window::set_post_on_file_joins_review(const bool aJoins)
+	{
+		if (PostOnFileJoinsReview == aJoins) {
+			return;
+		}
+		PostOnFileJoinsReview = aJoins;
+		present_held_suggestions();
+		present_inline_draft();
+	}
+
+	void workbench_window::present_placement_outcome(const core::review_draft_id aDraft, const bool aRunning, const QString& aOutcome)
+	{
+		if (!aRunning && aOutcome.isEmpty()) {
+			PlacementOutcomes.erase(aDraft);
+		} else {
+			PlacementOutcomes.insert_or_assign(aDraft, std::pair{ aRunning, aOutcome });
+		}
+		present_held_suggestions();
+		present_inline_draft();
+	}
+
+	void workbench_window::act_on_unattachable(const core::unattachable_action aAction)
+	{
+		const auto& draft = ReviewEditor != nullptr ? ReviewEditor->shown_draft() : std::nullopt;
+		const auto  shown = shown_unattachable();
+		if (!draft.has_value() || !shown.has_value() || !shown->offers(aAction)) {
+			return;
+		}
+		// [[BPR-2457]]. With a review in progress the host adds it to the
+		// review as a file comment; nothing is posted now.
+		if (aAction == core::unattachable_action::post_as_file_comment && PostOnFileJoinsReview) {
+			if (UnattachableDispatch) {
+				UnattachableDispatch(draft->Id, aAction, *shown);
+			}
+			return;
+		}
+		if (aAction == core::unattachable_action::post_as_file_comment) {
+			// Chosen: the drawer's own Publish posts it on the file, linking
+			// to its line, exactly as the warning said.
+			FilePostConsent = draft->Id;
+			present_filtered_notice();
+			if (ReviewEditor->publish_action()->isEnabled()) {
+				ReviewEditor->publish_action()->trigger();
+			}
+			return;
+		}
+		PlacementOutcomes.erase(draft->Id);
+		if (UnattachableDispatch) {
+			UnattachableDispatch(draft->Id, aAction, *shown);
+		}
+	}
+
+	void workbench_window::resume_pending_unattachable()
+	{
+		if (!PendingUnattachable.has_value() || ReviewEditor == nullptr) {
+			return;
+		}
+		const auto& draft = ReviewEditor->shown_draft();
+		if (!draft.has_value() || draft->Id != PendingUnattachable->first) {
+			return;
+		}
+		if (!shown_unattachable().has_value()) {
+			return;
+		}
+		const auto action = PendingUnattachable->second;
+		PendingUnattachable.reset();
+		// Posted later, from the comment's own line; the rest act now.
+		QTimer::singleShot(0, this, [this, action] { act_on_unattachable(action); });
+	}
+
 	void workbench_window::publish_pending_file_comment()
 	{
 		// [[BPR-1735]]. Finish your review's Publish as file comment, once the
@@ -317,6 +468,11 @@ namespace bpr::qt {
 		if (!UnplaceableComments.contains(draft->Id)) {
 			PendingFilePublish.reset();
 			return;
+		}
+		// Chosen on Finish your review: Publish posts it on the file.
+		if (FilePostConsent != std::optional{ draft->Id }) {
+			FilePostConsent = draft->Id;
+			present_filtered_notice();
 		}
 		if (!WholeDiffPlacement.has_value() || WholeDiffPlacement->Selection != draft->Anchor || WholeDiffPlacement->Target.Placement != core::filtered_comment_placement::file_comment
 			|| !ReviewEditor->publish_action()->isEnabled()) {
@@ -440,9 +596,9 @@ namespace bpr::qt {
 		} else if (!Dispatch && Drawers[1].Panel->state() != core::workbench_drawer_state::expanded) {
 			conversations_drawer_toggle_action()->trigger();
 		}
-		if (TrayTabs != nullptr) {
-			TrayTabs->setCurrentIndex(tray_findings_tab);
-		}
+		// [[BPR-2458]]. Beside a report or the tour's tab the drawer has no
+		// Agent tab: a file's tab comes in front, with the Agent beside it.
+		request_drawer_tab(core::drawer_tab::agent, core::drawer_tab_ask::gesture);
 		if (AgentTab == nullptr) {
 			return;
 		}
@@ -466,10 +622,14 @@ namespace bpr::qt {
 		// look v007 ("Get rid of teh icon on agent when it's full width like
 		// the other tabs do. Only use it for the narrow."): at full width
 		// every tab is its name alone.
-		const QString tabNames[] = { tr("Comments"), tr("Tour"), tr("Agent") };
+		// [[BPR-2458]]. Beside a report the first tab is the report's chats,
+		// and beside the tour's tab Tour holds the tour's.
+		const auto    report     = DrawerTabs.Context == core::drawer_context::report;
+		const auto    tour       = DrawerTabs.Context == core::drawer_context::tour;
+		const QString tabNames[] = { report ? tr("Chats") : tr("Comments"), tr("Tour"), tr("Agent") };
 		const QString about[]    = {
-			tr("The pull request's threads, your drafts and your local comments, with their scope and filters"),
-			tr("Your review tour, stop by stop. Nothing in it is published until you publish the tour."),
+			report ? tr("Chats about this report's findings. Nothing here is published.") : tr("The pull request's threads, your drafts and your local comments, with their scope and filters"),
+			tour ? tr("Chats about your tour and its stops. Nothing in the tour is published until you publish it.") : tr("Your review tour, stop by stop. Nothing in it is published until you publish the tour."),
 			tr("Agent conversations, findings and private history. Nothing here is published; promote an item to a draft in Comments to publish it."),
 		};
 		// [[BPR-1684]], [[BPR-2197]]. The shared fold: every name; the open
@@ -556,6 +716,9 @@ namespace bpr::qt {
 			statusBar()->showMessage(tr("%1 is not in this pull request at its current head.").arg(aPath), 6000);
 			return false;
 		}
+		// A reference followed is the code wanted: a chat expanded over it
+		// steps back.
+		chat_expansion_gesture(core::chat_column::agent_tab, core::chat_expansion_gesture::reveal_code);
 		PendingLineGo      = pending_line_go{ .File = core::file_identity_of(path->toStdString()), .Side = aBefore ? core::diff_side::left : core::diff_side::right, .Line = aLine - 1U, .Last = std::max(aLine, aLast) - 1U };
 		const auto context = ComparisonSurface != nullptr ? ComparisonSurface->current_context() : std::nullopt;
 		// RFC-BPR-0128 (AC06): from a report, the file's own tab opens.
@@ -916,6 +1079,8 @@ namespace bpr::qt {
 		static_cast<void>(ConversationPanel->cards()->set_thread_read_state(aThread, std::move(aUnreadPosts)));
 		apply_thread_marks();
 		present_new_threads();
+		// A thread read while its note is not shown lays nothing out again.
+		ConversationPanel->present_replies_to_me();
 	}
 
 	void workbench_window::present_read_state(std::vector<thread_read_state> aState)
@@ -947,6 +1112,35 @@ namespace bpr::qt {
 		if (OverviewPage != nullptr && ConversationPanel != nullptr && ConversationPanel->cards() != nullptr) {
 			OverviewPage->set_new_threads(ConversationPanel->cards()->unread_threads_in_file_order().size());
 		}
+	}
+
+	void workbench_window::present_replies_to_me()
+	{
+		// The Status drawer counts what Discuss's Replies to you lists: one
+		// decision of the core's, over the same conversation.
+		if (OverviewPage != nullptr && ConversationPanel != nullptr && ConversationPanel->cards() != nullptr) {
+			OverviewPage->set_replies_to_me(ConversationPanel->cards()->replies_to_me());
+		}
+	}
+
+	void workbench_window::show_replies_to_me()
+	{
+		if (Modality == nullptr || !HasGithubPullRequest || ConversationPanel == nullptr || ConversationPanel->cards() == nullptr) {
+			return;
+		}
+		choose_home(false);
+		choose_modality(review_modality::discuss);
+		ConversationPanel->show_replies_to_me();
+		auto* const cards = ConversationPanel->cards();
+		cards->verticalScrollBar()->setValue(0);
+		cards->setFocus(Qt::OtherFocusReason);
+		const auto&                  waiting = cards->replies_to_me();
+		const auto                   text    = waiting.Conversations == 0U ? tr("Discuss shows no new replies to you.")
+			: waiting.Conversations == 1U                                  ? tr("Discuss shows the thread with new replies to you.")
+																		   : tr("Discuss shows the %1 threads with new replies to you.").arg(waiting.Conversations);
+		QAccessibleAnnouncementEvent event{ ConversationPanel, text };
+		event.setPoliteness(QAccessible::AnnouncementPoliteness::Polite);
+		QAccessible::updateAccessibility(&event);
 	}
 
 	void workbench_window::show_new_threads()
@@ -1019,22 +1213,42 @@ namespace bpr::qt {
 
 	auto workbench_window::tour_editor() const noexcept -> review_tour_editor* { return TourEditor; }
 
-	void workbench_window::open_review_tour(const bool aKeepStep)
+	void workbench_window::follow_tour(const bool aKeepStep)
 	{
+		// RFC-BPR-0133 ([[BPR-2448]]). Following is the drawer's, beside the
+		// code: in Review, or in Author where the window already is.
 		close_review_composition(false);
 		close_review_sheet();
 		choose_home(false);
-		choose_modality(review_modality::review);
+		if (Modality != nullptr && Modality->current() != review_modality::review && Modality->current() != review_modality::author) {
+			choose_modality(review_modality::review);
+		}
 		if (Drawers[1].Panel->state() != core::workbench_drawer_state::expanded) {
 			conversations_drawer_toggle_action()->trigger();
 		}
-		const auto already = TrayTabs->currentIndex() == tray_tour_tab;
-		TrayTabs->setCurrentIndex(tray_tour_tab);
+		const auto already = TrayTabs->currentIndex() == tray_tour_tab && TrayPages != nullptr && TrayPages->currentWidget() == TourHolder;
+		// [[BPR-2458]]. A tour is followed beside the code: Tour is the tab
+		// the code's context shows, now or once a stop's file is in front
+		// (from the tour's own tab, whose Tour tab holds its chats).
+		remember_code_drawer_tab(core::drawer_tab::tour);
+		show_tour_drawer_tab();
 		// [[BPR-1914]] v004. Going to a stop from the open Tour tab keeps
 		// where it is: moving the keyboard first made the tab jump.
 		if (!aKeepStep || !already) {
 			TourEditor->show_stops();
 		}
+	}
+
+	void workbench_window::go_to_tour_stop(const core::tour_stop_id aStop)
+	{
+		// The writer's own tour opens in its tab; anyone else follows it.
+		if (tour_writing_offered() && TourKind == core::overview_tour_kind::writer) {
+			open_tour_tab(core::tour_entry_point::overview);
+		} else {
+			follow_tour();
+		}
+		TourEditor->go_to_stop(aStop);
+		TourEditor->reveal_open_stop();
 	}
 
 	void workbench_window::open_agent_setup()
@@ -1066,38 +1280,8 @@ namespace bpr::qt {
 		AgentFooter->present_setup(need, failed);
 	}
 
-	void workbench_window::wire_tour_page()
+	void workbench_window::wire_tour_surfaces()
 	{
-		// [[BPR-1593]]. RFC-BPR-0085 D4: Expand opens the tour page in the
-		// main pane (layout C), and Back to the code returns to the route.
-		TourPage = new QWidget{ CentreStack };
-		TourPage->setObjectName(QStringLiteral("workbenchTourPage"));
-		auto* const pageColumn = new QVBoxLayout{ TourPage };
-		pageColumn->setContentsMargins(0, 0, 0, 0);
-		pageColumn->setSpacing(0);
-		auto* const bar = new QHBoxLayout{ };
-		bar->setContentsMargins(12, 6, 12, 0);
-		bar->addStretch(1);
-		auto* const back = new quiet_push_button{ tr("Back to the code"), TourPage };
-		back->setObjectName(QStringLiteral("workbenchTourPageBack"));
-		back->setFlat(true);
-		back->setIcon(conversation_icon(conversation_glyph::minimize, palette()));
-		back->setToolTip(tr("Back to the code  Esc"));
-		connect(back, &QPushButton::clicked, this, [this] { close_tour_page(); });
-		bar->addWidget(back);
-		pageColumn->addLayout(bar);
-		TourPageBody = new QWidget{ TourPage };
-		// [[BPR-1925]]. The tour, and beside it the chat about its marked
-		// part, as in the Tour tab.
-		auto* const bodyColumn = new QHBoxLayout{ TourPageBody };
-		bodyColumn->setContentsMargins(0, 0, 0, 0);
-		bodyColumn->setSpacing(0);
-		pageColumn->addWidget(TourPageBody, 1);
-		auto* const escape = new QShortcut{ shortcut_key(shortcut_command::leave_composer), TourPage };
-		escape->setObjectName(QStringLiteral("workbenchTourPageEscape"));
-		escape->setContext(Qt::WidgetWithChildrenShortcut);
-		connect(escape, &QShortcut::activated, this, [this] { close_tour_page(); });
-		CentreStack->addWidget(TourPage);
 		// [[BPR-2051]], owner decision 2026-11-11 ("A + footer 1"): one agent
 		// picker for the pull request, in the window's footer, over the Agent
 		// tab's source, so the Agent tab, the tour chat, Enhance and Draft the
@@ -1154,8 +1338,15 @@ namespace bpr::qt {
 		// Owner on the live build, 2026-11-11: no stray status text in the
 		// Tour panel. A writing request's notice is the window's status line.
 		TourEditor->set_notice_dispatch([this](const QString& aText) { statusBar()->showMessage(aText, 8000); });
-		TourEditor->set_expand_dispatch([this](const bool aPublication) { open_tour_page(aPublication); });
-		TourEditor->set_collapse_dispatch([this] { close_tour_page(); });
+		// RFC-BPR-0133. Publish…, Update on GitHub… and Details open the
+		// tour's tab, where what GitHub will show stands under the head card.
+		TourEditor->set_publication_dispatch([this] {
+			// RFC-BPR-0110 X04: a local draft's tour publishes nothing; its
+			// pull request is created by Create Draft PR….
+			if (!LocalDraftShown) {
+				open_tour_tab();
+			}
+		});
 		TourEditor->set_excerpt_source([this](const core::tour_source_range& aRange) -> std::optional<tour_excerpt> {
 			if (ComparisonSurface == nullptr || ComparisonSurface->current_result() == nullptr || !ComparisonSurface->current_context().has_value()) {
 				return std::nullopt;
@@ -1195,77 +1386,135 @@ namespace bpr::qt {
 		});
 	}
 
-	void workbench_window::open_tour_page(const bool aPublication)
+	auto workbench_window::tour_tab_title() const -> QString
 	{
-		// RFC-BPR-0110 X04: a local draft's tour publishes nothing; its pull
-		// request is created by Create Draft PR….
-		if (aPublication && LocalDraftShown) {
+		if (!LocalDraftShown && OverviewPage != nullptr && OverviewPage->projection()) {
+			return tr("Tour of #%1").arg(OverviewPage->projection()->Number.value());
+		}
+		return tr("Tour of this draft");
+	}
+
+	void workbench_window::open_tour_tab(const core::tour_entry_point aPoint)
+	{
+		// RFC-BPR-0133. The core decides where an entry point leads: for the
+		// author, the tour's tab in Author; for anyone else it does not exist.
+		const auto entry = core::decide_tour_entry(aPoint, author_case());
+		if (!entry.Offered) {
 			return;
 		}
-		if (!TourPageOpen) {
-			TourPageOpen     = true;
-			auto* const body = static_cast<QHBoxLayout*>(TourPageBody->layout());
-			body->addWidget(TourEditor, 1);
-			// [[BPR-1925]]. The chat goes with the tour to its page.
-			auto* const chat = TourEditor->side_chat();
-			chat->setFixedWidth(std::max(chat->minimumSizeHint().width(), 420));
-			body->addWidget(chat, 0);
-			chat->setVisible(chat->column_open());
-			TourEditor->set_mode(tour_editor_mode::page);
-			if (Modality != nullptr && Modality->current() != review_modality::review) {
-				choose_modality(review_modality::review);
-			}
-			apply_modality_surface();
-			// The page is the whole review area: no drawers beside it, which
-			// keep their state for Back to the code.
-			apply_drawer_layout();
+		close_review_composition(false);
+		close_review_sheet();
+		choose_home(false);
+		// Whatever brings the tab in front puts the window in Author; the
+		// author who then chooses Review keeps the tab and its chats.
+		if (entry.EnterAuthor && Modality != nullptr && Modality->current() != review_modality::author) {
+			choose_modality(review_modality::author);
 		}
-		TourEditor->show();
-		if (aPublication) {
-			if (auto* const prepare = TourEditor->findChild<QPushButton*>(QStringLiteral("tourPreparePublication")); prepare != nullptr) {
-				prepare->setFocus(Qt::OtherFocusReason);
-			}
-		} else if (TourEditor->stop_body()->isVisible()) {
-			TourEditor->stop_body()->setFocus(Qt::OtherFocusReason);
-		} else if (auto* const edit = TourEditor->findChild<QWidget*>(QStringLiteral("tourStopEdit")); edit != nullptr && edit->isVisible()) {
-			// [[BPR-1805]]. A read stop: its pencil.
-			edit->setFocus(Qt::OtherFocusReason);
+		if (entry.OpenTab && DocumentTabDispatch) {
+			DocumentTabDispatch(core::open_tour_tab_intent{ });
+		}
+		// The stop being added is written at once: its title takes the
+		// keyboard when it stands in the tab.
+		if (entry.EditNewStop && TourEditor != nullptr) {
+			TourEditor->take_keyboard_at_new_stop();
+		}
+		apply_report_surface();
+		if (TourShown) {
+			// At the stop the follower was at, or the one just added, whose
+			// unwritten fields open to write in.
+			TourEditor->show_stops();
+			TourEditor->reveal_open_stop();
 		}
 	}
 
-	void workbench_window::close_tour_page()
+	void workbench_window::close_local_tour_tab()
 	{
-		if (!TourPageOpen) {
+		// A pull request's file comes in front as its own tab and the tour's
+		// tab stays in the strip. A local draft's file has no tab to come in
+		// front, so the tour's tab closes; its draft is saved as ever, and
+		// Edit tour or any other entry point opens it again.
+		if (!LocalDraftShown || !TourShown || !DocumentTabDispatch || !TabsProjection) {
 			return;
 		}
-		TourPageOpen = false;
-		TourHolder->layout()->addWidget(TourEditor);
-		// [[BPR-1925]]. Back in the Tour tab's column.
-		auto* const chat = TourEditor->side_chat();
-		chat->setMinimumWidth(300);
-		chat->setMaximumWidth(QWIDGETSIZE_MAX);
-		TourChatSplit->insertWidget(1, chat);
-		chat->setVisible(chat->column_open());
-		TourEditor->set_mode(tour_editor_mode::route);
-		TourEditor->show();
-		apply_modality_surface();
-		apply_drawer_layout();
-		if (TrayTabs != nullptr) {
-			TrayTabs->setCurrentIndex(tray_tour_tab);
+		const auto found = std::ranges::find_if(TabsProjection->Tabs, [](const application::document_tab_entry& aTab) { return aTab.Tour; });
+		if (found != TabsProjection->Tabs.end()) {
+			DocumentTabDispatch(core::close_tab_intent{ .Tab = found->Id });
 		}
+	}
+
+	void workbench_window::apply_tour_surface(const bool aShown)
+	{
+		if (aShown == TourShown || TourEditor == nullptr || TourDocument == nullptr || TourHolder == nullptr) {
+			return;
+		}
+		TourShown = aShown;
+		// The one tour editor: the document while its tab is in front, the
+		// drawer's route otherwise.
+		if (aShown) {
+			TourDocument->layout()->addWidget(TourEditor);
+			TourEditor->set_document_title(tour_tab_title());
+			TourEditor->set_mode(tour_editor_mode::document);
+		} else {
+			static_cast<QVBoxLayout*>(TourHolder->layout())->insertWidget(0, TourEditor);
+			TourEditor->set_mode(tour_editor_mode::route);
+		}
+		TourEditor->show();
+		TourDocument->setVisible(aShown);
+		// A chat belongs beside the tour's tab: away from it, none is open.
+		// The part whose chat was open is remembered ([[BPR-2458]]): each
+		// context keeps its own selection, so it is open again when the
+		// tour's tab is back in front.
+		if (!aShown) {
+			TourChatLeftOpen = TourEditor->side_chat()->discussed();
+			TourEditor->side_chat()->set_column_open(false);
+		}
+		apply_tour_drawer_content();
+		if (aShown && TourChatLeftOpen && TourContent == core::tour_drawer_content::chats) {
+			// As it was left: no drawer is opened for it and the keyboard
+			// stays where the person put it.
+			const auto thread = *std::exchange(TourChatLeftOpen, std::nullopt);
+			TourChatReturning = true;
+			TourEditor->side_chat()->open(thread, std::nullopt, false);
+			TourChatReturning = false;
+		}
+	}
+
+	void workbench_window::apply_tour_drawer_content()
+	{
+		if (TourEditor == nullptr || TourHolder == nullptr || TourChats == nullptr || TourInvitation == nullptr || TrayTabs == nullptr) {
+			return;
+		}
+		// RFC-BPR-0133 ([[BPR-2448]]). The core says what the drawer's Tour
+		// tab holds: the tour's chats beside the tour's tab, the tour to
+		// follow beside a file's or a report's, the author's invitation
+		// while there is no tour, or, for anyone else with none, no tab.
+		const auto content = core::decide_tour_drawer_content(TourKind, TourShown, tour_writing_offered());
+		TourContent        = content;
+		TourInvitation->setVisible(content == core::tour_drawer_content::invitation);
+		if (TourEditor->parentWidget() == TourHolder) {
+			TourEditor->setVisible(content == core::tour_drawer_content::follower);
+		}
+		// [[BPR-2458]]. Whether the drawer has a Tour tab, and whether it has
+		// any other, is the core's decision for the document tab in front.
+		apply_drawer_tabs();
+		refresh_tour_chats();
 	}
 
 	void workbench_window::reset_review_surface()
 	{
-		// The tray, the tour's chat and its page are window state; an opened
-		// pull request does not inherit the last review's.
-		close_tour_page();
+		// The tray and the tour's chat are window state; an opened pull
+		// request does not inherit the last review's.
 		if (TourEditor != nullptr) {
+			TourEditor->show_publication(false);
 			TourEditor->side_chat()->set_column_open(false);
 		}
+		TourChatLeftOpen.reset();
 		if (TrayTabs != nullptr) {
 			TrayTabs->setCurrentIndex(tray_comments_tab);
 		}
+		// Beside a document still in front the row did not turn: the code's
+		// context opens on Comments all the same.
+		CodeDrawerTab = core::drawer_tab::comments;
 	}
 
 	void workbench_window::begin_review_open()
@@ -1273,41 +1522,91 @@ namespace bpr::qt {
 		reset_review_surface();
 	}
 
-	auto workbench_window::tour_page_open() const noexcept -> bool
-	{
-		return TourPageOpen;
-	}
-
-	auto workbench_window::tour_chat_wide() const -> bool
-	{
-		return TourChatSplit != nullptr && TourEditor != nullptr && !TourPageOpen && TourEditor->side_chat()->column_open() && TrayTabs != nullptr && TrayTabs->currentIndex() == tray_tour_tab
-			&& DrawerStates.Conversations == core::workbench_drawer_state::expanded;
-	}
-
 	void workbench_window::show_tour_chat(const bool aShown)
 	{
-		// [[BPR-1925]]. The column is the Tour tab's (or, on the tour's page,
-		// beside the tour there), so it shows with the tab and nowhere else.
-		auto* const chat = TourEditor->side_chat();
-		chat->setVisible(aShown);
-		// The first time, the tour and the chat share the drawer evenly. The
-		// mockup gave the chat a little more, but an open stop's card needs
-		// its 340 pixels or its actions are cut off ([[BPR-1925]] v002).
-		if (TourChatSplit != nullptr && TourChatSplit->count() > 0) {
-			TourChatSplit->widget(0)->setMinimumWidth(aShown ? 340 : 0);
+		// RFC-BPR-0133 ([[BPR-2447]]). A part's chat is the drawer's, beside
+		// the tour's tab: opened, the tab comes in front, the drawer opens if
+		// it was closed and turns to Tour, and the chat is its page. Nothing
+		// here changes the drawer's width.
+		if (aShown && !TourChatReturning) {
+			if (!TourShown) {
+				open_tour_tab();
+			}
+			if (Drawers[1].Panel->state() != core::workbench_drawer_state::expanded) {
+				if (Dispatch) {
+					Dispatch(core::set_workbench_drawer_intent{ .Drawer = core::workbench_drawer::conversations, .State = core::workbench_drawer_state::expanded });
+				} else {
+					conversations_drawer_toggle_action()->trigger();
+				}
+			}
+			show_tour_drawer_tab();
 		}
-		if (aShown && !TourChatSized && TourChatSplit != nullptr && chat->parentWidget() == TourChatSplit) {
-			TourChatSized = true;
-			TourChatSplit->setSizes({ 10'000, 10'000 });
-		}
-		if (aShown && !TourPageOpen && Drawers[1].Panel->state() != core::workbench_drawer_state::expanded) {
-			conversations_drawer_toggle_action()->trigger();
-		}
-		if (aShown && !TourPageOpen && TrayTabs != nullptr && TrayTabs->currentIndex() != tray_tour_tab) {
-			TrayTabs->setCurrentIndex(tray_tour_tab);
-		}
-		apply_drawer_widths();
+		refresh_tour_chats();
 		update_tour_chat_badge();
+	}
+
+	void workbench_window::refresh_tour_chats()
+	{
+		if (TourChats == nullptr || TourEditor == nullptr) {
+			return;
+		}
+		auto* const chat  = TourEditor->side_chat();
+		const auto& draft = TourEditor->shown().Draft;
+		// Another pull request's tour: nothing of the last one was seen here.
+		if (const auto owner = draft ? std::optional{ draft->Owner } : std::nullopt; owner != TourChatSeenFor) {
+			TourChatSeenFor = owner;
+			TourChatSeen.clear();
+		}
+		const auto plan = [this, &draft] {
+			auto seen = std::vector<core::tour_chat_seen>{ };
+			for (const auto& [key, count] : TourChatSeen) {
+				if (const auto thread = core::tour_thread_of_key(key)) {
+					seen.push_back({ .Thread = *thread, .Seen = count });
+				}
+			}
+			return draft ? core::plan_tour_chats(*draft, TourEditor->tour_session(), TourEditor->tour_proposal(), seen) : std::vector<core::tour_chat_row>{ };
+		};
+		auto       planned   = plan();
+		const auto discussed = chat->discussed();
+		auto       noted     = false;
+		for (const auto& row : planned) {
+			const auto key  = core::tour_chat_key(row.Thread);
+			const auto seen = TourChatSeen.find(key);
+			// What a chat had said when this window first met it was read
+			// before; what it says while it is the chat shown is read now.
+			if (seen == TourChatSeen.end()) {
+				TourChatSeen.emplace(key, row.Answered);
+				noted = true;
+			} else if (discussed == row.Thread && TourShown && chat->isVisible() && seen->second != row.Answered) {
+				seen->second = row.Answered;
+				noted        = true;
+			}
+		}
+		if (noted) {
+			planned = plan();
+		}
+		auto rows = std::vector<core::report_chat_row>{ };
+		rows.reserve(planned.size());
+		for (const auto& part : planned) {
+			auto& row        = rows.emplace_back();
+			row.Key          = core::tour_chat_key(part.Thread);
+			row.Title        = (part.Thread.Kind == core::tour_thread_kind::tour ? tr("The whole tour")
+									: part.Number == 0U                          ? tr("A stop no longer in the tour")
+																				 : tr("Stop %1: %2").arg(part.Number).arg(part.Title.empty() ? tr("Untitled stop") : QString::fromStdString(part.Title)))
+								   .toStdString();
+			row.Path         = part.Path;
+			row.First        = part.First;
+			row.Last         = part.Last;
+			row.Rounds       = part.Rounds;
+			row.Activity     = part.Activity;
+			row.Excerpt      = part.Excerpt;
+			row.ExcerptAsked = part.ExcerptAsked;
+		}
+		TourChats->present(std::move(rows));
+		const auto open = chat->column_open();
+		TourChats->show_page(core::decide_tour_chats_page(open, TourChats->rows().size()));
+		chat->setVisible(open);
+		TourChats->setVisible(TourContent == core::tour_drawer_content::chats);
 	}
 
 	void workbench_window::update_tour_chat_badge()
@@ -1359,6 +1658,7 @@ namespace bpr::qt {
 		update_older_pair_notice();
 		update_comment_target();
 		place_item_side_chat();
+		refresh_report_chats();
 	}
 
 	namespace {
@@ -1511,10 +1811,15 @@ namespace bpr::qt {
 					.Active        = entry.Active,
 					.OwnComparison = entry.OwnComparison,
 					.Report        = !entry.Report.empty(),
+					.Tour          = entry.Tour,
 				});
 				if (!entry.Report.empty()) {
 					const auto found = Reports.find(entry.Report);
 					tabs.back().Name = found != Reports.end() && !found->second.Title.isEmpty() ? found->second.Title : tr("Report");
+					tabs.back().Path = { };
+				} else if (entry.Tour) {
+					// RFC-BPR-0133. "Tour of #22": the pull request's number.
+					tabs.back().Name = tour_tab_title();
 					tabs.back().Path = { };
 				}
 			}
@@ -1525,7 +1830,7 @@ namespace bpr::qt {
 				return parts.mid(std::max<qsizetype>(0, parts.size() - aParts)).join(QLatin1Char{ '/' });
 			};
 			for (auto& tab : tabs) {
-				if (tab.Report) {
+				if (tab.Report || tab.Tour) {
 					continue;
 				}
 				if (tab.Path.isEmpty()) {
@@ -1597,11 +1902,13 @@ namespace bpr::qt {
 		if (ReportHeld) {
 			return;
 		}
-		auto key = std::string{ };
+		auto key  = std::string{ };
+		auto tour = false;
 		if (TabsProjection) {
 			for (const auto& entry : TabsProjection->Tabs) {
 				if (entry.Active) {
-					key = entry.Report;
+					key  = entry.Report;
+					tour = entry.Tour;
 				}
 			}
 		}
@@ -1621,19 +1928,35 @@ namespace bpr::qt {
 		if (AgentTab != nullptr) {
 			AgentTab->mark_open_report(shown ? std::optional{ found->second.Turn } : std::nullopt);
 		}
-		if (shown == ReportShown) {
+		if (shown == ReportShown && tour == TourShown) {
 			return;
 		}
-		ReportShown = shown;
-		ComparisonSurface->setVisible(!shown);
+		// RFC-BPR-0133. The tour's tab is a document as a report is: it
+		// stands where the comparison stands, the review bar's file controls
+		// stay where they are, off, and both drawers keep their places.
+		const auto wasDocument = ReportShown || TourShown;
+		const auto document    = shown || tour;
+		ReportShown            = shown;
+		ComparisonSurface->setVisible(!document);
 		ReportView->setVisible(shown);
+		apply_tour_surface(tour);
+		// [[BPR-2458]]. The drawer's tabs are the ones of the document now in
+		// front.
+		apply_drawer_tabs();
 		apply_comments_drawer_content();
-		if (shown) {
+		// A report in front is text: the zoom commands now scale it.
+		apply_code_zoom();
+		if (document) {
 			if (ExplainCard != nullptr) {
 				ExplainCard->hide();
 			}
 			if (SplitStrip != nullptr) {
 				SplitStrip->hide();
+			}
+			// One document after another: the controls are already off, and
+			// what they were before the first is what comes back.
+			if (wasDocument) {
+				return;
 			}
 			ReportDisabled.clear();
 			auto controls = std::vector<QWidget*>{ SeenStepButton, ReadStepButton, AcceptFileButton, ReviewControlsButton, FileAskButton, FilePositionLabel, ChangePositionLabel };
@@ -1664,26 +1987,159 @@ namespace bpr::qt {
 		if (ConversationPanel == nullptr) {
 			return;
 		}
+		// The mode may have changed what the drawer stands beside.
+		apply_drawer_tabs();
+		const auto beside = drawer_content_now() == core::comments_drawer_content::report_chats;
+		ConversationPanel->set_beside_report(beside);
+		if (CommentsTools != nullptr && TrayTabs != nullptr && TrayHeader != nullptr && TrayHeader->isVisibleTo(this)) {
+			CommentsTools->setVisible(TrayTabs->currentIndex() == tray_comments_tab && !beside);
+		}
+		refresh_report_chats();
+	}
+
+	auto workbench_window::drawer_content_now() const -> core::comments_drawer_content
+	{
 		// The owner: "Scrolling comments drawer for another file while on the
 		// review tab feels broken because it doesn't always move from your
 		// gesture with the draft open." Beside a report the drawer held the
 		// comments of the file behind it, hung from a code no one saw, and a
 		// scroll over them moved that hidden code. Only Review hangs them
 		// beside the code; Discuss and Threads list the pull request's.
-		auto modality = core::workbench_modality::overview;
-		if (Modality != nullptr && CompositionPage == nullptr) {
-			switch (Modality->current()) {
-			case review_modality::review:   modality = core::workbench_modality::review; break;
-			case review_modality::discuss:  modality = core::workbench_modality::discuss; break;
-			case review_modality::threads:  modality = core::workbench_modality::threads; break;
-			case review_modality::overview:
-			case review_modality::author:   break;
-			}
-		} else if (CompositionPage != nullptr) {
-			modality = core::workbench_modality::discuss;
+		// [[BPR-2458]]: the drawer's context is the one rule, so in Author a
+		// report in front has its chats in the drawer as in Review.
+		return core::decide_comments_drawer_content(core::decide_drawer_context(drawer_tab_facts_now()));
+	}
+
+	void workbench_window::set_report_chat_keys(std::function<std::string(const report_draft&)> aKeys)
+	{
+		ReportChatKeys = std::move(aKeys);
+		refresh_report_chats();
+	}
+
+	void workbench_window::set_report_chat_dispatch(std::function<void(const std::string& aKey)> aOpen) { ReportChatDispatch = std::move(aOpen); }
+
+	void workbench_window::present_item_chats(std::vector<core::item_chat_summary> aChats)
+	{
+		ItemChats = std::move(aChats);
+		refresh_report_chats();
+	}
+
+	void workbench_window::home_item_side_chat(const bool aDrawer)
+	{
+		if (ItemSideChat == nullptr || ReportChats == nullptr || ItemChatColumn == nullptr) {
+			return;
 		}
-		const auto content = core::decide_comments_drawer_content(modality, ReportShown);
-		ConversationPanel->set_beside_report(content == core::comments_drawer_content::none_beside_report);
+		const auto there = aDrawer ? ItemSideChat->parentWidget() == ReportChats->chat_holder() : ItemSideChat->parentWidget() == ComparisonPage;
+		if (there && ItemSideChat->in_drawer() == aDrawer) {
+			return;
+		}
+		// Moving it hides it: whoever moves it opens it again. An expanded
+		// chat is restored first, from where it stood.
+		chat_expansion_gesture(core::chat_column::review_item, core::chat_expansion_gesture::restore);
+		ItemSideChat->set_in_drawer(aDrawer);
+		if (aDrawer) {
+			ReportChats->hold_chat(*ItemSideChat);
+		} else {
+			ItemChatColumn->addWidget(ItemSideChat, 0);
+		}
+	}
+
+	auto workbench_window::open_item_side_chat() -> bool
+	{
+		if (ItemSideChat == nullptr) {
+			return false;
+		}
+		// The owner, 2026-11-30: "when a report is open maybe the drawer
+		// should just contain the side chat sessions". Beside a report in
+		// front the chat stands in the Comments drawer, which comes open on
+		// Comments, and the report keeps its width; beside the code it is
+		// the column it was.
+		const auto drawer = drawer_content_now() == core::comments_drawer_content::report_chats && ReportChats != nullptr;
+		home_item_side_chat(drawer);
+		if (!drawer) {
+			ItemSideChat->set_column_open(true);
+			return ItemSideChat->isVisible();
+		}
+		if (Dispatch && Drawers[1].Panel->state() != core::workbench_drawer_state::expanded) {
+			Dispatch(core::set_workbench_drawer_intent{ .Drawer = core::workbench_drawer::conversations, .State = core::workbench_drawer_state::expanded });
+		}
+		if (TrayTabs != nullptr && TrayTabs->currentIndex() != tray_comments_tab) {
+			TrayTabs->setCurrentIndex(tray_comments_tab);
+		}
+		ReportChats->show_page(core::report_chats_page::chat);
+		ItemSideChat->set_column_open(true);
+		// It is the report's tab's, shown or not yet (the drawer may still be
+		// opening): it shows while that tab is in front.
+		SideChatTab    = active_tab(TabsProjection);
+		SideChatAdopts = !SideChatTab.has_value();
+		ItemSideChat->set_tab_shown(true);
+		refresh_report_chats();
+		return true;
+	}
+
+	void workbench_window::note_item_chat_seen()
+	{
+		if (ItemSideChat == nullptr) {
+			return;
+		}
+		const auto key  = ItemSideChat->shown_key();
+		const auto chat = std::ranges::find(ItemChats, key, &core::item_chat_summary::Key);
+		if (!key.empty() && chat != ItemChats.end()) {
+			ItemChatsSeen[key] = chat->Rounds;
+		}
+	}
+
+	namespace {
+		/// The finding's heading as its report reads it, without its
+		/// Markdown's ticks and emphasis.
+		[[nodiscard]] auto finding_title(const core::dressed_report& aReport, const std::uint32_t aOutline) -> std::string
+		{
+			for (const auto& section : aReport.Sections) {
+				for (const auto& item : section.Items) {
+					if (item.Outline == aOutline) {
+						auto title = item.Heading;
+						std::erase_if(title, [](const char aCharacter) { return aCharacter == '`' || aCharacter == '*'; });
+						return title;
+					}
+				}
+			}
+			return { };
+		}
+	} // namespace
+
+	void workbench_window::refresh_report_chats()
+	{
+		if (ReportChats == nullptr || ItemSideChat == nullptr) {
+			return;
+		}
+		// What is on screen has been read.
+		if (ItemSideChat->isVisible()) {
+			note_item_chat_seen();
+		}
+		auto findings = std::vector<core::report_chat_finding>{ };
+		if (ReportShown && ReportView != nullptr && ReportChatKeys) {
+			for (const auto& finding : ReportView->findings()) {
+				const auto request = ReportView->finding_request(finding.Outline);
+				if (!request) {
+					continue;
+				}
+				auto& entry     = findings.emplace_back();
+				entry.Key       = ReportChatKeys(*request);
+				entry.Title     = finding_title(ReportView->dressed(), finding.Outline);
+				entry.Path      = finding.Path;
+				entry.First     = finding.First;
+				entry.Last      = finding.Last;
+				const auto seen = ItemChatsSeen.find(entry.Key);
+				entry.Seen      = seen == ItemChatsSeen.end() ? 0U : seen->second;
+			}
+		}
+		auto rows = core::plan_report_chats(findings, ItemChats);
+		// The chat is the page while it is open in the drawer and its
+		// report's tab is the one in front.
+		const auto open = ReportShown && ItemSideChat->in_drawer() && ItemSideChat->column_open() && ItemSideChat->tab_shown();
+		const auto page = core::decide_report_chats_page(open, rows.size());
+		ReportChats->present(std::move(rows));
+		ReportChats->show_page(page);
 	}
 
 	void workbench_window::set_explain_file_dispatch(std::function<void(const QString&)> aDispatch)
@@ -1832,15 +2288,20 @@ namespace bpr::qt {
 		if (TrayTabs != nullptr && TrayCommentsCount != nullptr) {
 			const auto newCount = fileUnread + NewConversationComments;
 			static_cast<drawer_count_pill*>(TrayCommentsCount)->set_count(newCount);
+			// [[BPR-2458]]. Beside a report the first tab is the report's
+			// chats: the comments' count is not its count.
+			const auto chats = DrawerTabs.Context == core::drawer_context::report;
 			// [[BPR-1684]]. Only a showing count takes room in its tab.
-			if (auto* const shown = newCount != 0U ? TrayCommentsCount : nullptr; TrayTabs->tabButton(tray_comments_tab, QTabBar::RightSide) != shown) {
+			if (auto* const shown = newCount != 0U && !chats ? TrayCommentsCount : nullptr; TrayTabs->tabButton(tray_comments_tab, QTabBar::RightSide) != shown) {
 				TrayTabs->setTabButton(tray_comments_tab, QTabBar::RightSide, shown);
 				TrayCommentsCount->setVisible(shown != nullptr);
 			}
 			TrayTabs->setAccessibleTabName(
 				tray_comments_tab,
-				NewConversationComments > 0U ? tr("Comments, %1 new file threads and %2 new comments on the pull request").arg(fileUnread).arg(NewConversationComments) : fileUnread == 0U ? tr("Comments")
-																																														   : tr("Comments, %1 with new comments in this file").arg(fileUnread == 1U ? tr("one thread") : tr("%1 threads").arg(fileUnread)));
+				chats                              ? tr("Chats")
+					: NewConversationComments > 0U ? tr("Comments, %1 new file threads and %2 new comments on the pull request").arg(fileUnread).arg(NewConversationComments)
+					: fileUnread == 0U             ? tr("Comments")
+												   : tr("Comments, %1 with new comments in this file").arg(fileUnread == 1U ? tr("one thread") : tr("%1 threads").arg(fileUnread)));
 			// The count's width and the Comments tooltip follow it.
 			fit_tray_tabs();
 		}
@@ -2031,7 +2492,9 @@ namespace bpr::qt {
 		// its thread, wherever it was drafted from.
 		// RFC-BPR-0089 M4. On a commit-filtered diff the host's core places
 		// the line; its refusal is the reason, its pending answer is not one.
-		if (const auto [notice, blocks] = filtered_comment_notice(); blocks && filtered_comment_placement() && filtered_comment_placement()->Target.Refusal != core::filtered_comment_refusal::lines_pending
+		// A line GitHub cannot attach a comment to still takes one: the
+		// draft's warning offers where it goes instead.
+		if (const auto [notice, blocks] = filtered_comment_notice(); blocks && filtered_comment_placement() && filtered_comment_placement()->Target.Refusal != core::filtered_comment_refusal::lines_pending && !filtered_comment_placement()->Unattachable.has_value()
 			&& selection && filtered_comment_placement()->Selection == selection->PreferredLine) {
 			return say(notice, tr("Cannot comment on this line here"));
 		}

@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2463"
+  ],
+  "reserve_for": "native-skills",
+  "purpose": "Native skill loading by default; inline copy as deprecated fallback",
+  "created": "2026-12-01T21:36:24.559169+00:00",
+  "base": "8d5e10f849106becf054a8b255109f0d22a9f9a7"
+}

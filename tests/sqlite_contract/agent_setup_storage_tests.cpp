@@ -370,7 +370,7 @@ namespace {
 				   "the choice, the kept checks and each entry's identity read back unchanged");
 			expect(count_directly(file, "SELECT count(*) FROM sqlite_schema WHERE name='agent_setup' AND sql LIKE '%chosen BETWEEN -1 AND 3)%'") == 1
 					   && count_directly(file, "SELECT count(*) FROM sqlite_schema WHERE name='agent_entries' AND sql LIKE '%protocol BETWEEN 0 AND 4)%' AND sql LIKE '%preset IN (-1,0,1,3))%' AND sql LIKE '%effort AS BLOB)) <= 64)%'") == 1
-					   && count_directly(file, "SELECT count(*) FROM sqlite_schema WHERE name='agent_entry_checks' AND sql LIKE '%failure BETWEEN -1 AND 12)%'") == 1
+					   && count_directly(file, "SELECT count(*) FROM sqlite_schema WHERE name='agent_entry_checks' AND sql LIKE '%failure BETWEEN -1 AND 13)%'") == 1
 					   && count_directly(file, "SELECT count(*) FROM sqlite_schema WHERE name LIKE 'widened_%'") == 0,
 				   "all three are widened, and nothing is left over");
 
@@ -595,6 +595,45 @@ try {
 		expect(sqlite3_exec(database, "UPDATE agent_finding_cards SET state=0", nullptr, nullptr, nullptr) != SQLITE_OK, "an open card is never a row");
 		sqlite3_close_v2(database);
 		expect(store->load() == none, "the preferences are untouched by finding cards");
+
+		// [[BPR-2465]]. What a person applied to a finding from its chat,
+		// read back after a restart; a restored finding has no row.
+		auto edits         = adapters::sqlite::make_finding_edit_store(scratch.path());
+		auto moved         = core::finding_edit_record{ };
+		moved.Findings     = block;
+		moved.Ordinal      = 1U;
+		moved.Place        = core::finding_place{ .Path = "src/engine/renderer.h", .First = 7U, .Last = 7U };
+		moved.CommentPlace = moved.Place;
+		auto worded        = core::finding_edit_record{ };
+		worded.Findings    = block;
+		worded.Ordinal     = 4U;
+		worded.Label       = "nitpick";
+		worded.Title       = "Say which thread owns it";
+		worded.Body        = "";
+		worded.Comment     = "nitpick: name the thread.\n\n```suggestion\nint Height = 1;\n```";
+		auto onFile        = core::finding_edit_record{ };
+		onFile.Findings    = block;
+		onFile.Ordinal     = 5U;
+		onFile.Place       = core::finding_place{ .Path = "README.md", .First = 0U, .Last = 0U };
+		expect(edits->load() == std::optional{ std::vector<core::finding_edit_record>{ } }, "no edit is kept at first");
+		expect(edits->store(moved) && edits->store(worded) && edits->store(onFile), "a moved, a reworded and a file's finding are kept");
+		edits.reset();
+		edits = adapters::sqlite::make_finding_edit_store(scratch.path());
+		expect(edits->load() == std::optional{ std::vector{ moved, worded, onFile } }, "a restart reads them back whole, least recently changed first: an absent part absent, an emptied explanation empty");
+		auto restored     = core::finding_edit_record{ };
+		restored.Findings = block;
+		restored.Ordinal  = 4U;
+		expect(edits->store(restored) && edits->load() == std::optional{ std::vector{ moved, onFile } }, "a finding restored as its agent wrote it has no row");
+		expect(edits->store(moved) && edits->load() == std::optional{ std::vector{ onFile, moved } }, "storing an edit again makes it the most recently changed");
+		auto longTitle  = moved;
+		longTitle.Title = std::string(core::maximum_finding_edit_title_bytes + 1U, 'x');
+		expect(!edits->store(longTitle) && edits->load() == std::optional{ std::vector{ onFile, moved } }, "a record beyond its bounds is refused and nothing changes");
+		expect(sqlite3_open_v2(sessionsPath.string().c_str(), &database, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK, "the file opens directly again");
+		expect(sqlite3_exec(database, "UPDATE agent_finding_edits SET title=hex(zeroblob(513))", nullptr, nullptr, nullptr) != SQLITE_OK, "a title longer than a finding keeps is refused by the schema");
+		expect(sqlite3_exec(database, "UPDATE agent_finding_edits SET first=9, last=4 WHERE ordinal=1", nullptr, nullptr, nullptr) == SQLITE_OK, "a row made invalid behind the store");
+		sqlite3_close_v2(database);
+		expect(edits->load() == std::optional{ std::vector{ onFile } }, "is left out when read, never repaired");
+		expect(cards->load() == std::optional{ std::vector{ noted, drafted } } && store->load() == none, "the finding cards and the preferences are untouched by finding edits");
 	}
 
 	// [[BPR-1753]], owner amendment 2026-10-23. The agent list.
@@ -698,6 +737,26 @@ try {
 		expect(store->load() == listed && store->load()->Agents[0].McpServers == core::agent_mcp_servers::off && store->load()->Agents[1].McpServers == core::agent_mcp_servers::own
 				   && store->load()->Agents[0].Instructions == core::agent_instruction_delivery::message,
 			   "and read back per agent after a restart");
+	}
+	// [[BPR-2463]] (owner, 2026-12-01). Skills are loaded natively unless an
+	// agent is set to the deprecated copy: a profile written before the
+	// setting (no such table) reads back native for every agent.
+	{
+		sqlite3* database = nullptr;
+		expect(sqlite3_open_v2(path.string().c_str(), &database, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK, "the file opens directly");
+		expect(sqlite3_exec(database, "DROP TABLE agent_entry_copied_skills", nullptr, nullptr, nullptr) == SQLITE_OK, "a profile from before the setting");
+		sqlite3_close_v2(database);
+		store              = adapters::sqlite::make_agent_setup_store(scratch.path());
+		const auto carried = store->load();
+		expect(carried && carried->Agents.size() == 2U && std::ranges::all_of(carried->Agents, [](const core::agent_entry& aEntry) { return aEntry.Skills == core::skill_delivery::native; }),
+			   "agents carried over load their skills natively");
+		listed.Agents[1].Skills = core::skill_delivery::copy;
+		expect(store->store(listed), "the setting is stored");
+		store = adapters::sqlite::make_agent_setup_store(scratch.path());
+		expect(store->load() == listed && store->load()->Agents[0].Skills == core::skill_delivery::native && store->load()->Agents[1].Skills == core::skill_delivery::copy,
+			   "and read back per agent after a restart");
+		listed.Agents[1].Skills = core::skill_delivery::native;
+		expect(store->store(listed) && adapters::sqlite::make_agent_setup_store(scratch.path())->load() == listed, "and set back to native");
 	}
 	// AC09. The choice made in one pull request is that pull request's and
 	// that agent's alone; the build answer is the pull request's.
@@ -1262,6 +1321,49 @@ try {
 				   && reload2->Agents[3].WebSearch == core::agent_web_search::search_only
 				   && reload2->Agents[4].WebSearch == core::agent_web_search::off,
 			   "saved web_search values survive restart");
+	}
+	{
+		// [[BPR-2440]]. An older agent_entry_checks table whose CHECK only
+		// allowed failure BETWEEN -1 AND 7 migrates in place, preserves
+		// existing rows, and stores working_directory_mismatch (12).
+		tests::sqlite_contract::scratch_root checksRoot{ "agent-entry-checks-migration" };
+		{
+			auto setupStore = adapters::sqlite::make_agent_setup_store(checksRoot.path());
+			auto initial    = application::agent_setup_preferences{ };
+			initial.Agents.push_back(core::agent_entry{
+				.Id       = 1U,
+				.Name     = "Sandbox Claude",
+				.Protocol = core::agent_protocol::claude_stream_json,
+				.Program  = "/opt/corp/bin/sandbox-claude",
+			});
+			initial.EntryChecks.push_back({ .Id = 1U, .Check = core::fail_check(core::agent_setup_failure::not_signed_in) });
+			expect(setupStore->store(initial), "initial preferences save");
+		}
+		{
+			sqlite3*   database = nullptr;
+			const auto dbPath   = checksRoot.path() / "state/v1/agent-setup.sqlite3";
+			expect(sqlite3_open_v2(dbPath.string().c_str(), &database, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK, "the setup db opens directly");
+			expect(sqlite3_exec(database,
+								"DROP TABLE agent_entry_checks;"
+								"CREATE TABLE agent_entry_checks(id INTEGER PRIMARY KEY CHECK(id BETWEEN 1 AND 64), state INTEGER NOT NULL CHECK(state IN (2,3)), failure INTEGER NOT NULL CHECK(failure BETWEEN -1 AND 7), version TEXT NOT NULL CHECK(length(CAST(version AS BLOB)) <= 128)) STRICT;"
+								"INSERT INTO agent_entry_checks(id, state, failure, version) VALUES(1, 3, 3, '');",
+								nullptr, nullptr, nullptr)
+					   == SQLITE_OK,
+				   "the narrow pre-BPR-2440 agent_entry_checks table is installed");
+			sqlite3_close_v2(database);
+		}
+		auto       migratedStore = adapters::sqlite::make_agent_setup_store(checksRoot.path());
+		const auto loaded        = migratedStore->load();
+		expect(loaded && loaded->EntryChecks.size() == 1U
+				   && loaded->EntryChecks.front().Check.Failure == core::agent_setup_failure::not_signed_in,
+			   "opening the narrow table migrates it in place and preserves existing check rows");
+		auto updated                      = *loaded;
+		updated.EntryChecks.front().Check = core::fail_check(core::agent_setup_failure::working_directory_mismatch);
+		expect(migratedStore->store(updated), "working_directory_mismatch saves after migration");
+		const auto reloaded = adapters::sqlite::make_agent_setup_store(checksRoot.path())->load();
+		expect(reloaded && reloaded->EntryChecks.size() == 1U
+				   && reloaded->EntryChecks.front().Check.Failure == core::agent_setup_failure::working_directory_mismatch,
+			   "and reads back as working_directory_mismatch");
 	}
 	earlier_builds_open();
 	std::cout << "agent-setup-storage:pass\n";

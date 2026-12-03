@@ -116,6 +116,17 @@ namespace bpr::adapters::update {
 			const auto      document = QJsonDocument::fromJson(bytes, &error);
 			return error.error == QJsonParseError::NoError && document.isObject() ? std::optional{ document.object() } : std::nullopt;
 		}
+		auto read_active_for_startup(const fs::path& aControl) -> std::optional<QJsonObject>
+		{
+			const auto path = aControl / "active.json";
+			if (auto active = read_record(path)) {
+				return active;
+			}
+			// With admission held, only the owner's after_launch rename can
+			// replace the active record. If it unlinked the inode just opened,
+			// open_private rejected it. One fresh open sees the new record.
+			return read_record(path);
+		}
 		auto write_bytes(int aFile, const QByteArray& aBytes) -> bool
 		{
 			std::size_t offset = 0;
@@ -745,9 +756,12 @@ namespace bpr::adapters::update {
 		}
 		// The active journal admits only the exact new executable and transaction;
 		// the launch starts the installed bundle, whose executable that is.
-		// Release shared-process exclusion for that startup; admission remains locked
-		// until launch returns, so unrelated starts cannot enter the gap.
+		// LaunchServices can start the replacement before open exits. Let it
+		// take both leases now. The durable journal fences ordinary startups
+		// in both launch phases, and the transaction owner still serializes
+		// installer changes, including the atomic after_launch publication.
 		running = fd_owner{ };
+		gate    = fd_owner{ };
 		if (!state.Effects.launch(state.Installed, identity())) {
 			return reason::recovery_required;
 		}
@@ -857,7 +871,7 @@ namespace bpr::adapters::update {
 		}
 		struct stat activeInfo{ };
 		if (lstat((state->Control / "active.json").c_str(), &activeInfo) == 0) {
-			const auto active  = read_record(state->Control / "active.json");
+			const auto active  = read_active_for_startup(state->Control);
 			const auto tag     = active ? active->value("candidate").toObject().value("tag").toString().toStdString() : std::string{ };
 			const auto version = detail::bundle_version_from_release_tag(tag);
 			if (!active || !valid_id(aStartupTransaction) || active->value("transaction").toString().toStdString() != aStartupTransaction
@@ -947,7 +961,7 @@ namespace bpr::adapters::update {
 		if (gate.Value < 0) {
 			return false;
 		}
-		const auto active = read_record(Impl->Control / "active.json");
+		const auto active = read_active_for_startup(Impl->Control);
 		if (!active || active->value("transaction").toString().toStdString() != Impl->StartupTransaction) {
 			return false;
 		}

@@ -300,7 +300,7 @@ namespace {
 					dressed.push_back(aTurn.Id);
 					aSlots.AfterReply->addWidget(new QLabel{ QStringLiteral("Under the reply"), aSlots.Card });
 				},
-			.DressFoot   = [&footed](const core::chat_turn& aTurn, QWidget& /*aCard*/, QHBoxLayout& /*aActions*/) { footed.push_back(aTurn.Id); },
+			.DressFoot   = [&footed](const core::chat_turn& aTurn, QWidget& /*aCard*/, QLayout& /*aActions*/) { footed.push_back(aTurn.Id); },
 			.DressEnding = { },
 		});
 		window.resize(360, 600);

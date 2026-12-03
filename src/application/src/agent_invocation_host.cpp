@@ -1463,6 +1463,7 @@ namespace bpr::application {
 				options.WebSearch          = aRequest.WebSearch;
 				options.SystemInstructions = aRequest.SystemInstructions;
 				options.Instructions       = aRequest.Instructions;
+				options.SkillDelivery      = aRequest.SkillDelivery;
 				options.WritingStyle       = aRequest.WritingStyle;
 				// [[BPR-2307]]. Matters only to a granted Codex turn.
 				options.RelyOnLauncherSandbox = aRequest.RelyOnLauncherSandbox && (aProfile.Protocol == core::agent_protocol::codex_jsonl_exec || aProfile.Protocol == core::agent_protocol::codex_app_server);
@@ -1592,7 +1593,14 @@ namespace bpr::application {
 						}
 					}
 				}
-				launch->WorkingDirectory       = workspace->Path;
+				launch->WorkingDirectory = workspace->Path;
+				// [[BPR-2440]]. Accepted spellings of the working directory so
+				// the decoder refuses a launcher that starts the agent elsewhere.
+				if (!options.PullRequestCheckout.empty()) {
+					launch->ExpectedWorkingDirectories = options.PullRequestCheckout;
+				} else if (auto spellings = agent_checkout_spellings(workspace->Path)) {
+					launch->ExpectedWorkingDirectories = std::move(*spellings);
+				}
 				launch->WorkspaceLifetimeGuard = std::move(lifetimeGuard);
 				// [[BPR-2004]], RFC-BPR-0103. A run that shows a turn shows
 				// what it is doing; a writing run shows no turn.

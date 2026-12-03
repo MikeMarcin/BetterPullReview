@@ -46,7 +46,7 @@ namespace {
 		expect(core::setup_agent_of(core::agent_protocol::antigravity_acp) == core::setup_agent::antigravity_cli, "the protocol belongs to the setup agent");
 		expect(core::setup_profile(core::setup_agent::antigravity_cli, core::codex_protocol_choice::jsonl) == core::antigravity_acp_profile_id && core::antigravity_acp_profile_id.value() == 5U,
 			   "the setup agent launches built-in profile 5");
-		expect(static_cast<int>(core::agent_setup_failure::unsupported_version) == 12 && core::stable_name(core::agent_setup_failure::unsupported_version) == "unsupported_version",
+		expect(static_cast<int>(core::agent_setup_failure::unsupported_version) == 13 && core::stable_name(core::agent_setup_failure::unsupported_version) == "unsupported_version",
 			   "the unsupported version failure is appended");
 
 		// What was there keeps its meaning.

@@ -266,6 +266,10 @@ namespace {
 		case review_mutation_operation::observe_pull_request_auto_merge:    return "observe_pull_request_auto_merge";
 		case review_mutation_operation::enable_pull_request_auto_merge:     return "enable_pull_request_auto_merge";
 		case review_mutation_operation::disable_pull_request_auto_merge:    return "disable_pull_request_auto_merge";
+		case review_mutation_operation::create_pending_review:              return "create_pending_review";
+		case review_mutation_operation::add_review_file_thread:             return "add_review_file_thread";
+		case review_mutation_operation::submit_pending_review:              return "submit_pending_review";
+		case review_mutation_operation::discard_pending_review:             return "discard_pending_review";
 		}
 		return "unknown";
 	}
@@ -2371,6 +2375,248 @@ namespace {
 		summaryless.Proposal.Body        = { };
 		refuseAs(summaryless, why::invalid_request, part::summary_missing, 0U, "a verdict that needs a summary and has none names the summary");
 	}
+	/// [[BPR-2457]]. A server for a review that carries a file comment, as
+	/// GitHub.com answers it (BPR-Test #124): one pending review per
+	/// reviewer, a GraphQL file thread added to it, its submit, its deletion.
+	struct pending_transport final : github_mutation_wire_transport
+	{
+		enum class thread_answer : std::uint8_t {
+			added,
+			refused,
+			unclear,
+		};
+		application::review_submission_request Request;
+		std::optional<std::string>             Pending;
+		std::vector<std::string>               Submitted;
+		std::string                            Collection = "[]";
+		std::string                            Listed;
+		std::vector<review_mutation_operation> Writes;
+		std::vector<std::string>               Bodies;
+		thread_answer                          Thread            = thread_answer::added;
+		bool                                   LoseCreate        = false;
+		bool                                   LoseSubmit        = false;
+		bool                                   SubmitTakesEffect = true;
+		bool                                   RefuseSubmit      = false;
+		auto                                   perform_review_mutation(const github_mutation_wire_request& aRequest, std::stop_token, github_mutation_transmission_witness aWitness) -> github_mutation_wire_completion override
+		{
+			const bpr::tests::exit_on_failure insideTheSession;
+			expect(validate_outbound_review_mutation_request(aRequest.Wire).has_value(), "every pending-review request is canonical");
+			const auto& wire = aRequest.Wire;
+			const auto  key  = scripted_key(wire);
+			const auto  ok   = [](std::string aBody, const int aStatus = 200) { return github_mutation_wire_completion{ github_mutation_wire_success{ .Response = { .Status = aStatus, .Body = std::move(aBody) } } }; };
+			if (key == viewer_get()) {
+				return viewer_response();
+			}
+			if (key == pull_request_get()) {
+				return target_response();
+			}
+			if (key == reviews_get()) {
+				auto all = Submitted;
+				if (Pending) {
+					all.push_back(*Pending);
+				}
+				return ok(list(all));
+			}
+			if (key == scripted_request{ .Method = http_method::get, .Path = "/repos/MikeMarcin/BPR-Test/pulls/1/comments?per_page=100&page=1" }) {
+				return ok(Collection);
+			}
+			expect(static_cast<bool>(aWitness) && aWitness(), "every write of the route is witnessed before it leaves");
+			Writes.push_back(wire.Operation);
+			Bodies.push_back(wire.Body);
+			switch (wire.Operation) {
+			case review_mutation_operation::create_pending_review:
+				Pending = review(Request, 1801U, "PENDING");
+				if (LoseCreate) {
+					return github_mutation_wire_error{ .Transmission = github_mutation_transmission::indeterminate };
+				}
+				return ok(*Pending);
+			case review_mutation_operation::add_review_file_thread:
+				switch (Thread) {
+				case thread_answer::added: {
+					const auto variables = wire.Body.substr(wire.Body.find("\"variables\""));
+					const auto start     = variables.find("\"body\":") + 7U;
+					const auto end       = variables.find(",\"path\"");
+					return ok(R"({"data":{"addPullRequestReviewThread":{"thread":{"id":"PRRT_1","subjectType":"FILE","path":"src/app.cpp","pullRequest":{"id":"PR_kwDOTyvof879G6NV","databaseId":4246446933,"number":1,"repository":{"id":"R_kgDOTyvofw","databaseId":1328277631,"nameWithOwner":"MikeMarcin/BPR-Test"}},"comments":{"nodes":[{"body":)"
+							  + variables.substr(start, end - start) + "}]}}}}}");
+				}
+				case thread_answer::refused:
+					return ok(R"({"errors":[{"message":"InputObject 'AddPullRequestReviewThreadInput' doesn't accept argument 'subjectType'"}]})");
+				case thread_answer::unclear:
+					return ok(R"({"message":"Server Error"})", 502);
+				}
+				break;
+			case review_mutation_operation::submit_pending_review:
+				if (RefuseSubmit) {
+					return ok(R"({"message":"Unprocessable Entity","errors":["Review Can not approve your own pull request"],"status":"422"})", 422);
+				}
+				if (SubmitTakesEffect) {
+					Pending.reset();
+					Submitted.push_back(review(Request, 1801U));
+					Collection = Listed;
+				}
+				if (LoseSubmit) {
+					return github_mutation_wire_error{ .Transmission = github_mutation_transmission::indeterminate };
+				}
+				return ok(review(Request, 1801U));
+			case review_mutation_operation::discard_pending_review: {
+				const auto deleted = Pending.value_or(review(Request, 1801U, "PENDING"));
+				Pending.reset();
+				return ok(deleted);
+			}
+			default:
+				break;
+			}
+			expect(false, "no other write is made");
+			return github_mutation_wire_error{ };
+		}
+	};
+	[[nodiscard]] auto json_text_of(const std::string_view aText) -> std::string
+	{
+		auto text = std::string{ "\"" };
+		for (const auto character : aText) {
+			if (character == '\n') {
+				text += "\\n";
+			} else if (character == '"' || character == '\\') {
+				text += '\\';
+				text += character;
+			} else {
+				text += character;
+			}
+		}
+		return text + "\"";
+	}
+	/// [[BPR-2457]]. A review carrying a file comment goes by a pending review:
+	/// created with its line comments, the file comment added as a file
+	/// thread, then submitted once. A refused or unclear file thread discards
+	/// the pending review and publishes nothing; a lost submit answer and a
+	/// restart never submit again; a pending review left behind is discarded,
+	/// never submitted, by a recovery.
+	void test_a_file_comment_rides_a_pending_review()
+	{
+		auto line                 = core::review_submission_comment{ };
+		line.Draft                = core::review_draft_id{ 7U };
+		line.DraftRevision        = 3U;
+		line.Path                 = "src/app.cpp";
+		line.Line                 = 41U;
+		line.Body                 = "question: Why here?";
+		auto file                 = line;
+		file.Draft                = core::review_draft_id{ 8U };
+		file.Line                 = 85U;
+		file.Body                 = "nit: Rename this.";
+		file.FileSubject          = true;
+		auto carried              = request();
+		carried.IdempotencyKey    = "review-with-a-file-comment";
+		carried.Proposal.Comments = { line, file };
+		const auto wireRequest    = review_submission_request{ .Target = target(), .ActingIdentity = identity(), .Disposition = carried.Proposal.Disposition, .Body = carried.Proposal.Body, .Comments = carried.Proposal.Comments };
+		const auto fileBody       = review_file_comment_body(wireRequest, file);
+		expect(fileBody && *fileBody == "https://github.com/MikeMarcin/BPR-Test/blob/1111111111111111111111111111111111111111/src/app.cpp#L86\n\nnit: Rename this.", "the file comment's body links its line at the head, then the words");
+		auto listedLine = listed_comment(901U, line);
+		listedLine.replace(listedLine.find("\"pull_request_review_id\":45"), 27U, "\"pull_request_review_id\":1801");
+		const auto listedFile = std::string{ "{\"id\":902,\"node_id\":\"PRRC_902\",\"html_url\":\"https://github.com/MikeMarcin/BPR-Test/pull/1#discussion_r902\",\"pull_request_url\":\"https://api.github.com/repos/MikeMarcin/BPR-Test/pulls/1\",\"body\":" } + json_text_of(*fileBody)
+			+ ",\"path\":\"src/app.cpp\",\"commit_id\":\"1111111111111111111111111111111111111111\",\"user\":{\"id\":22,\"node_id\":\"MDQ6VXNlcjIy\",\"login\":\"fixture-reviewer\"},\"pull_request_review_id\":1801,\"subject_type\":\"file\",\"line\":null,\"side\":null}";
+		const auto listed = "[" + listedLine + "," + listedFile + "]";
+		using op          = review_mutation_operation;
+		{
+			temporary_directory root;
+			pending_transport   wire;
+			wire.Request = carried;
+			wire.Listed  = listed;
+			review_submission_session session{ wire, configuration(), std::make_shared<lease>(), storage(root.Path) };
+			const auto                result = session.submit_and_reconcile(carried);
+			expect(result.Publication == application::review_submission_publication::published && result.Receipt && result.Receipt->ReviewDatabaseId.value() == 1801U,
+				   "the review is published once GitHub holds its line and file comments");
+			expect(wire.Writes == std::vector{ op::create_pending_review, op::add_review_file_thread, op::submit_pending_review }, "created, the file thread added, submitted once");
+			expect(wire.Bodies[0].find("\"event\"") == std::string::npos && wire.Bodies[0].find("question: Why here?") != std::string::npos && wire.Bodies[0].find("Rename this") == std::string::npos,
+				   "the pending review carries the line comment and no verdict");
+			expect(wire.Bodies[1].find("subjectType:FILE") != std::string::npos && wire.Bodies[1].find("PRR_1801") != std::string::npos && wire.Bodies[1].find("#L86\\n\\nnit: Rename this.") != std::string::npos,
+				   "the file thread names the pending review and carries the linked words");
+			expect(wire.Bodies[2].find("\"event\":\"COMMENT\"") != std::string::npos, "the submit carries the verdict");
+			expect(session.pending() && session.pending()->empty(), "nothing is left to reconcile");
+			const auto again = session.submit_and_reconcile(carried);
+			expect(again.Publication == application::review_submission_publication::published && again.Duplicate && wire.Writes.size() == 3U, "a replay sends nothing");
+		}
+		for (const auto answer : { pending_transport::thread_answer::refused, pending_transport::thread_answer::unclear }) {
+			temporary_directory root;
+			pending_transport   wire;
+			wire.Request = carried;
+			wire.Listed  = listed;
+			wire.Thread  = answer;
+			review_submission_session session{ wire, configuration(), std::make_shared<lease>(), storage(root.Path) };
+			const auto                result  = session.submit_and_reconcile(carried);
+			const auto                refused = answer == pending_transport::thread_answer::refused;
+			expect(result.Publication == application::review_submission_publication::definitely_not_published && !wire.Pending,
+				   "a file thread GitHub does not take discards the pending review: nothing is published");
+			expect(wire.Writes == std::vector{ op::create_pending_review, op::add_review_file_thread, op::discard_pending_review }, "and the review is never submitted");
+			expect(refused ? result.Refusal == application::review_submission_refusal::file_comment && result.Failure == application::review_mutation_failure::refused_by_server
+						   : result.Refusal == application::review_submission_refusal::none && result.Failure == application::review_mutation_failure::unavailable,
+				   "a refusal is classified as GitHub refusing a file comment in a review; an unclear answer is not");
+			expect(session.pending() && session.pending()->empty(), "the attempt is withdrawn, its drafts released");
+		}
+		{
+			// The pending review's answer is lost: the list shows it, the
+			// submit never left, so it is discarded and nothing published.
+			temporary_directory root;
+			pending_transport   wire;
+			wire.Request    = carried;
+			wire.LoseCreate = true;
+			review_submission_session session{ wire, configuration(), std::make_shared<lease>(), storage(root.Path) };
+			const auto                result = session.submit_and_reconcile(carried);
+			expect(result.Publication == application::review_submission_publication::definitely_not_published && !wire.Pending
+					   && wire.Writes == std::vector{ op::create_pending_review, op::discard_pending_review },
+				   "a pending review whose creation was not answered is found and discarded");
+		}
+		{
+			// The submit's answer is lost but GitHub took it: published, and a
+			// restart's Check status reads it without writing.
+			temporary_directory root;
+			pending_transport   wire;
+			wire.Request    = carried;
+			wire.Listed     = listed;
+			wire.LoseSubmit = true;
+			{
+				review_submission_session session{ wire, configuration(), std::make_shared<lease>(), storage(root.Path) };
+				expect(session.submit_and_reconcile(carried).Publication == application::review_submission_publication::published, "a lost submit answer is settled by the list");
+			}
+			review_submission_session restarted{ wire, configuration(), std::make_shared<lease>(), storage(root.Path) };
+			expect(restarted.reconcile(carried).Publication == application::review_submission_publication::published && wire.Writes.size() == 3U, "a restart sends nothing");
+		}
+		{
+			// The submit's answer is lost and the review is still pending: unknown
+			// at first; once the settle delay has passed, a recovery discards it
+			// and never submits.
+			temporary_directory root;
+			pending_transport   wire;
+			wire.Request           = carried;
+			wire.LoseSubmit        = true;
+			wire.SubmitTakesEffect = false;
+			auto now               = std::int64_t{ 1'000'000'000 };
+			{
+				review_submission_session session{ wire, configuration(), std::make_shared<lease>(), storage(root.Path), { }, [&now] { return now; } };
+				const auto                result = session.submit_and_reconcile(carried);
+				expect(result.Publication == application::review_submission_publication::indeterminate && wire.Pending, "a submit with no answer may still land: unknown, the pending review kept");
+				expect(session.reconcile(carried).Publication == application::review_submission_publication::indeterminate, "Check status within the delay changes nothing");
+			}
+			now += core::review_submission_settle_delay_ms;
+			review_submission_session later{ wire, configuration(), std::make_shared<lease>(), storage(root.Path), { }, [&now] { return now; } };
+			const auto                settled = later.reconcile(carried);
+			expect(settled.Publication == application::review_submission_publication::definitely_not_published && !wire.Pending
+					   && std::ranges::count(wire.Writes, op::submit_pending_review) == 1 && wire.Writes.back() == op::discard_pending_review,
+				   "after the delay the pending review is discarded, never submitted again");
+		}
+		{
+			// GitHub refuses the submit (its author's own approval): the pending
+			// review is discarded and the refusal named.
+			temporary_directory root;
+			pending_transport   wire;
+			wire.Request      = carried;
+			wire.RefuseSubmit = true;
+			review_submission_session session{ wire, configuration(), std::make_shared<lease>(), storage(root.Path) };
+			const auto                result = session.submit_and_reconcile(carried);
+			expect(result.Publication == application::review_submission_publication::definitely_not_published && result.Refusal == application::review_submission_refusal::own_pull_request && !wire.Pending
+					   && wire.Writes.back() == op::discard_pending_review,
+				   "a refused submit discards the pending review and says why");
+		}
+	}
 	struct row
 	{
 		std::string_view Name;
@@ -2387,6 +2633,7 @@ namespace {
 		row{ "unknown_reasons_are_named_kept_and_logged", &test_unknown_reasons_are_named_kept_and_logged },
 		row{ "refused_and_lost_reviews_settle", &test_refused_and_lost_reviews_settle },
 		row{ "early_refusals_are_named_and_logged", &test_early_refusals_are_named_and_logged },
+		row{ "file_comment_rides_a_pending_review", &test_a_file_comment_rides_a_pending_review },
 	};
 }
 auto main(int aArgc, char** aArgv) -> int

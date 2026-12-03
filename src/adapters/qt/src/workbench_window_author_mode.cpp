@@ -12,6 +12,7 @@
 /// (`bpr/core/author_mode.hpp`); this file presents them.
 
 #include "bpr/core/author_mode.hpp"
+#include "bpr/core/tour_authoring.hpp"
 #include "bpr/qt/author_description_editor.hpp"
 #include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/local_changes_panel.hpp"
@@ -19,14 +20,18 @@
 #include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/overview_status_drawer.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
+#include "bpr/qt/review_tour_editor.hpp"
 #include "bpr/qt/view_picker.hpp"
 #include "bpr/qt/workbench_strip.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "drawer_tab_bar.hpp"
 #include "workbench_window_support.hpp"
 
+#include "wrapping_row.hpp"
+
 #include <QAction>
 #include <QBoxLayout>
+#include <QFileDialog>
 #include <QLabel>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -38,13 +43,6 @@
 
 namespace bpr::qt {
 	namespace {
-		/// Author's drawer tabs, in order: Workflow first (the owner, v001:
-		/// "it should become the first tab and become active when we enter
-		/// that mode"). There is no Notes tab (owner, v002).
-		constexpr int author_workflow_tab = 0;
-		constexpr int author_tour_tab     = 1;
-		constexpr int author_agent_tab    = 2;
-
 		[[nodiscard]] auto mode_of(const review_modality aModality) noexcept -> core::author_mode
 		{
 			switch (aModality) {
@@ -110,9 +108,114 @@ namespace bpr::qt {
 		present_author_mode();
 	}
 
-	void workbench_window::set_worktree_chooser(std::function<void()> aChoose)
+	void workbench_window::set_author_worktree_dispatch(author_worktree_dispatch aDispatch)
 	{
-		WorktreeChooser = std::move(aChoose);
+		WorktreeDispatch = std::move(aDispatch);
+		if (WorktreeDialog != nullptr) {
+			WorktreeDialog->set_dispatch(WorktreeDispatch);
+		}
+		apply_worktree_row_dispatch();
+		present_author_ask();
+	}
+
+	void workbench_window::apply_worktree_row_dispatch()
+	{
+		if (LocalDraft == nullptr) {
+			return;
+		}
+		// The row draws a button only for a gesture that goes somewhere: with
+		// no host behind the window there is nothing to press.
+		auto row = local_draft_worktree_dispatch{ };
+		if (WorktreeDispatch.Plan && WorktreeDispatch.SetUp) {
+			row.SetUp = [this] { begin_worktree_setup(); };
+		}
+		if (WorktreeDispatch.ChooseExisting) {
+			row.ChooseExisting = [this] { choose_existing_worktree(); };
+		}
+		if (WorktreeDispatch.Open) {
+			row.Open = [this] { open_author_worktree(); };
+		}
+		LocalDraft->workflow()->set_worktree_dispatch(std::move(row));
+	}
+
+	void workbench_window::set_author_folder_chooser(author_folder_chooser aChooser)
+	{
+		WorktreeFolderChooser = std::move(aChooser);
+		if (WorktreeDialog != nullptr) {
+			WorktreeDialog->set_folder_chooser(WorktreeFolderChooser);
+		}
+	}
+
+	auto workbench_window::author_worktree_setup() const noexcept -> author_worktree_dialog*
+	{
+		return WorktreeDialog != nullptr && WorktreeDialog->isVisible() ? WorktreeDialog.data() : nullptr;
+	}
+
+	void workbench_window::present_author_worktree(const application::author_worktree_projection& aWorktree)
+	{
+		WorktreeShown = aWorktree;
+		if (LocalDraft != nullptr) {
+			LocalDraft->workflow()->present_worktree(WorktreeShown);
+		}
+		present_author_ask();
+		if (WorktreeDialog != nullptr) {
+			WorktreeDialog->present(WorktreeShown);
+		}
+		// The checklist's worktree row and its headline's number follow it.
+		present_author_mode();
+	}
+
+	void workbench_window::present_author_ask()
+	{
+		if (AuthorAskState == nullptr) {
+			return;
+		}
+		const auto& offer = WorktreeShown.Offer;
+		AuthorAskState->setText(author_worktree_state_text(WorktreeShown));
+		AuthorAskSetUp->setVisible(offer.SetUp && static_cast<bool>(WorktreeDispatch.Plan) && static_cast<bool>(WorktreeDispatch.SetUp));
+		AuthorAskChoose->setVisible(offer.ChooseExisting && static_cast<bool>(WorktreeDispatch.ChooseExisting));
+		AuthorAskOpen->setVisible(offer.Open && static_cast<bool>(WorktreeDispatch.Open));
+		const auto refused = WorktreeShown.PullRequest && WorktreeShown.Outcome && WorktreeShown.Outcome->Refusal != core::worktree_refusal::none
+			&& WorktreeShown.Activity == core::worktree_activity::idle;
+		AuthorAskReason->setText(refused ? author_worktree_wrappable(author_worktree_refusal_text(*WorktreeShown.Outcome, *WorktreeShown.PullRequest)) : QString{ });
+		auto reasonPalette = AuthorAskReason->palette();
+		reasonPalette.setColor(QPalette::WindowText, palette().color(QPalette::Window).lightness() < 128 ? QColor{ 248, 81, 73 } : QColor{ 207, 34, 46 });
+		AuthorAskReason->setPalette(reasonPalette);
+		AuthorAskReason->setVisible(refused);
+	}
+
+	void workbench_window::choose_existing_worktree()
+	{
+		if (!WorktreeDispatch.ChooseExisting) {
+			return;
+		}
+		const auto title  = tr("Choose the Folder Where the Branch Is Checked Out");
+		const auto chosen = WorktreeFolderChooser ? WorktreeFolderChooser(title, QString{ }) : QFileDialog::getExistingDirectory(this, title);
+		if (!chosen.isEmpty()) {
+			WorktreeDispatch.ChooseExisting(chosen.toStdString());
+		}
+	}
+
+	void workbench_window::begin_worktree_setup()
+	{
+		if (!WorktreeDispatch.Plan || !WorktreeDispatch.SetUp) {
+			return;
+		}
+		if (WorktreeDialog == nullptr) {
+			WorktreeDialog = new author_worktree_dialog{ this };
+			WorktreeDialog->set_dispatch(WorktreeDispatch);
+			WorktreeDialog->set_folder_chooser(WorktreeFolderChooser);
+		}
+		WorktreeDialog->begin(WorktreeShown);
+		// Window-modal and not blocking: the host's answers keep arriving.
+		WorktreeDialog->open();
+	}
+
+	void workbench_window::open_author_worktree()
+	{
+		if (WorktreeShown.Associated && WorktreeDispatch.Open) {
+			WorktreeDispatch.Open(*WorktreeShown.Associated);
+		}
 	}
 
 	auto workbench_window::author_tabs() const noexcept -> QTabBar*
@@ -170,6 +273,41 @@ namespace bpr::qt {
 			choose_modality(LocalDraftShown ? review_modality::review : review_modality::overview);
 		}
 		apply_strip_width();
+		apply_tour_authoring();
+	}
+
+	auto workbench_window::tour_writing_offered() const -> bool
+	{
+		return core::tour_writing_offered(author_case());
+	}
+
+	void workbench_window::apply_tour_authoring()
+	{
+		// RFC-BPR-0133 ([[BPR-2449]]). Tour writing is the author's: for
+		// anyone else Prepare review tour and Add tour stop are not in the
+		// Pull Request menu or the code's, not greyed there.
+		const auto writing = tour_writing_offered();
+		if (PrepareTourAction != nullptr && PrepareTourAction->isVisible() != writing) {
+			PrepareTourAction->setVisible(writing);
+		}
+		if (AddTourStopAction != nullptr && AddTourStopAction->isVisible() != writing) {
+			AddTourStopAction->setVisible(writing);
+			if (writing && PrepareTourAction != nullptr) {
+				AddTourStopAction->setEnabled(PrepareTourAction->isEnabled());
+			}
+		}
+		if (TourEditor != nullptr) {
+			TourEditor->set_writing_offered(writing);
+		}
+		// A tour's tab left in the strip once its writing is no longer
+		// offered (the pull request closed) closes: the tour is followed.
+		if (!writing && TabsProjection && DocumentTabDispatch) {
+			const auto tour = std::ranges::find(TabsProjection->Tabs, true, &application::document_tab_entry::Tour);
+			if (tour != TabsProjection->Tabs.end()) {
+				DocumentTabDispatch(core::close_tab_intent{ .Tab = tour->Id });
+			}
+		}
+		refresh_overview_tour();
 	}
 
 	void workbench_window::build_author_slots()
@@ -222,18 +360,9 @@ namespace bpr::qt {
 			show_author_tab(aIndex);
 			remember_author_mode();
 		});
-		// A tray tab chosen another way (Command-I's Agent) shows in Author's tabs.
-		connect(TrayTabs, &QTabBar::currentChanged, this, [this](const int aIndex) {
-			if (AuthorApplying || AuthorTabs == nullptr || current_modality() != review_modality::author) {
-				return;
-			}
-			const auto tab = aIndex == tray_tour_tab ? author_tour_tab : aIndex == tray_findings_tab ? author_agent_tab
-																									 : -1;
-			if (tab >= 0 && AuthorTabs->currentIndex() != tab) {
-				const auto blocker = QSignalBlocker{ AuthorTabs };
-				AuthorTabs->setCurrentIndex(tab);
-			}
-		});
+		// A tray tab chosen another way (Command-I's Agent) shows in
+		// Author's tabs: `remember_code_drawer_tab`, from the tray's one
+		// change handler ([[BPR-2458]]).
 
 		// The left drawer: without a worktree, This update is the one ask.
 		if (FileSearchTabs != nullptr) {
@@ -242,27 +371,51 @@ namespace bpr::qt {
 			auto* const ask = new QVBoxLayout{ AuthorAskPage };
 			ask->setContentsMargins(12, 12, 12, 12);
 			ask->setSpacing(10);
-			auto* const words = new QLabel{ tr("Author works in your worktree: the folder where this pull request's branch is checked out. Choose it once, and This update shows what would go."), AuthorAskPage };
+			auto* const words = new QLabel{ tr("Author works in a folder where this pull request's branch is checked out. Once it has one, This update shows what would go."), AuthorAskPage };
 			words->setObjectName(QStringLiteral("workbenchAuthorAskText"));
 			words->setWordWrap(true);
 			ask->addWidget(words);
-			auto* const choose = new QPushButton{ tr("Choose Worktree…"), AuthorAskPage };
-			choose->setObjectName(QStringLiteral("workbenchAuthorChooseWorktree"));
-			connect(choose, &QPushButton::clicked, this, [this] {
-				if (WorktreeChooser) {
-					WorktreeChooser();
-				}
-			});
-			ask->addWidget(choose, 0, Qt::AlignLeft);
+			// [[BPR-2460]]. The same state, offer and reason as the Workflow
+			// tab's worktree row.
+			AuthorAskState = new QLabel{ AuthorAskPage };
+			AuthorAskState->setObjectName(QStringLiteral("workbenchAuthorAskState"));
+			AuthorAskState->setWordWrap(true);
+			auto stateFont = AuthorAskState->font();
+			stateFont.setWeight(QFont::DemiBold);
+			AuthorAskState->setFont(stateFont);
+			ask->addWidget(AuthorAskState);
+			auto* const choices = new detail::wrapping_row{ nullptr, 6, 6 };
+			const auto  choice  = [this, choices](const QString& aText, const QString& aName, const QString& aTip, void (workbench_window::*aDo)()) {
+				auto* const control = new QPushButton{ aText, AuthorAskPage };
+				control->setObjectName(aName);
+				control->setToolTip(aTip);
+				control->hide();
+				connect(control, &QPushButton::clicked, this, aDo);
+				choices->addWidget(control);
+				return control;
+			};
+			AuthorAskOpen   = choice(tr("Open Worktree"), QStringLiteral("workbenchAuthorOpenWorktree"), tr("Open the worktree set up for this pull request, to work on it."),
+									 &workbench_window::open_author_worktree);
+			AuthorAskSetUp  = choice(tr("Set Up a Worktree…"), QStringLiteral("workbenchAuthorSetUpWorktree"),
+									 tr("Fetch this pull request's branch into a clone you have, and add a worktree on it."), &workbench_window::begin_worktree_setup);
+			AuthorAskChoose = choice(tr("Choose Existing…"), QStringLiteral("workbenchAuthorChooseWorktree"), tr("A folder where this pull request's branch is already checked out."),
+									 &workbench_window::choose_existing_worktree);
+			ask->addLayout(choices);
+			AuthorAskReason = new QLabel{ AuthorAskPage };
+			AuthorAskReason->setObjectName(QStringLiteral("workbenchAuthorAskReason"));
+			AuthorAskReason->setWordWrap(true);
+			AuthorAskReason->setTextFormat(Qt::PlainText);
+			AuthorAskReason->setTextInteractionFlags(Qt::TextSelectableByMouse);
+			AuthorAskReason->hide();
+			ask->addWidget(AuthorAskReason);
 			ask->addStretch(1);
 			const auto tab = FileSearchTabs->addTab(AuthorAskPage, tr("This update"));
 			FileSearchTabs->setTabVisible(tab, false);
+			present_author_ask();
 		}
-		LocalDraft->workflow()->set_worktree_dispatch([this] {
-			if (WorktreeChooser) {
-				WorktreeChooser();
-			}
-		});
+		apply_worktree_row_dispatch();
+		// RFC-BPR-0133. The Review tour row: the tour's tab.
+		LocalDraft->workflow()->set_tour_dispatch([this] { open_tour_tab(core::tour_entry_point::workflow_row); });
 		LocalDraft->HandedOff = [this](const core::author_handoff aHandoff) {
 			if (aHandoff == core::author_handoff::ready_for_review && DraftStateDispatch && DraftStateOffer == std::optional{ core::draft_state_change::ready_for_review }) {
 				DraftStateDispatch(core::draft_state_change::ready_for_review);
@@ -295,14 +448,17 @@ namespace bpr::qt {
 		if (TrayPages == nullptr || TrayTabs == nullptr) {
 			return;
 		}
+		// [[BPR-2458]]. Beside a report or the tour's tab the drawer has that
+		// document's one tab: Author's own row keeps the tab it is on, and
+		// shows it when a file's tab is in front again.
+		if (DrawerTabs.Context != core::drawer_context::code) {
+			return;
+		}
 		AuthorApplying = true;
 		if (aIndex == author_workflow_tab) {
 			TrayPages->setCurrentWidget(AuthorWorkflowHolder);
 			if (CommentsTools != nullptr) {
 				CommentsTools->hide();
-			}
-			if (TourTools != nullptr) {
-				TourTools->hide();
 			}
 		} else {
 			const auto tray = aIndex == author_tour_tab ? tray_tour_tab : tray_findings_tab;
@@ -312,6 +468,15 @@ namespace bpr::qt {
 			TrayPages->setCurrentIndex(tray);
 		}
 		AuthorApplying = false;
+	}
+
+	void workbench_window::show_tour_drawer_tab()
+	{
+		// The drawer's Tour tab, in whichever header the drawer wears. It is
+		// a person's gesture (a chat's toggle, Start tour, a stop gone to):
+		// beside a report, which has no Tour tab, a file's tab comes in front
+		// with the tour to follow ([[BPR-2458]]).
+		request_drawer_tab(core::drawer_tab::tour, core::drawer_tab_ask::gesture);
 	}
 
 	void workbench_window::remember_author_mode()
@@ -429,7 +594,21 @@ namespace bpr::qt {
 			.Case    = *shownCase,
 			.Handoff = core::author_handoff_of(*shownCase, external ? core::workflow_publisher::external : core::workflow_publisher::built_in),
 		};
-		presented.Checklist = core::decide_author_checklist({ .Case = *shownCase, .Draft = local ? &*view.Draft : nullptr, .Branch = view.Publishing.Branch });
+		// [[BPR-2460]]. A pull request read from GitHub is on GitHub by its
+		// number, on whichever host; with no draft its worktree row waits.
+		const auto pullRequest = !LocalDraftShown && WorktreeShown.PullRequest ? WorktreeShown.PullRequest->Number : std::uint64_t{ 0U };
+		presented.Checklist    = core::decide_author_checklist({ .Case          = *shownCase,
+																 .Draft         = local ? &*view.Draft : nullptr,
+																 .Branch        = view.Publishing.Branch,
+																 .PullRequest   = pullRequest,
+																 .WorktreeSetUp = !local && WorktreeShown.Associated.has_value() });
+		// RFC-BPR-0133 ([[BPR-2449]]). The Review tour row, under Prepare:
+		// Author always shows one way to the tour's tab.
+		if (TourEditor != nullptr) {
+			const auto& tour    = TourEditor->shown();
+			presented.Tour      = core::decide_tour_workflow_row(tour.Loading ? nullptr : tour.Draft.get(), shownCase);
+			presented.Checklist = core::with_tour_row(std::move(presented.Checklist), presented.Tour);
+		}
 		switch (presented.Handoff) {
 		case core::author_handoff::ready_for_review:
 			presented.HandoffEnabled = DraftStateOffer == std::optional{ core::draft_state_change::ready_for_review };
@@ -442,7 +621,7 @@ namespace bpr::qt {
 			break;
 		}
 		if (presented.Case == LocalDraft->author_mode().Case && presented.Handoff == LocalDraft->author_mode().Handoff && presented.HandoffEnabled == LocalDraft->author_mode().HandoffEnabled
-			&& presented.Checklist == LocalDraft->author_mode().Checklist) {
+			&& presented.Checklist == LocalDraft->author_mode().Checklist && presented.Tour == LocalDraft->author_mode().Tour) {
 			return;
 		}
 		LocalDraft->present_author_mode(presented);
@@ -503,27 +682,15 @@ namespace bpr::qt {
 				FileSearchTabs->setCurrentIndex(wanted);
 			}
 		}
-		// The drawer: Author's own tabs over the tray's pages.
-		if (TrayHeader != nullptr && AuthorHeader != nullptr) {
-			TrayHeader->setVisible(!authoring);
-			AuthorHeader->setVisible(authoring);
-		}
 		AuthorApplying = false;
-		if (authoring) {
+		// The drawer: Author's own tabs over the tray's pages beside the
+		// code; beside a report or the tour's tab, that document's one tab
+		// in the tray's header ([[BPR-2458]]).
+		apply_drawer_tabs();
+		if (authoring && DrawerTabs.Context == core::drawer_context::code) {
 			show_author_tab(AuthorTabs->currentIndex());
 		} else if (TrayPages != nullptr && TrayTabs != nullptr && TrayPages->currentWidget() == AuthorWorkflowHolder) {
-			const auto index = TrayTabs->currentIndex();
-			if (LocalDraftShown && index == tray_comments_tab) {
-				TrayPages->setCurrentWidget(LocalDraft->notes_page());
-			} else {
-				TrayPages->setCurrentIndex(index);
-			}
-			if (CommentsTools != nullptr) {
-				CommentsTools->setVisible(!LocalDraftShown && index == tray_comments_tab);
-			}
-			if (TourTools != nullptr) {
-				TourTools->setVisible(index == tray_tour_tab);
-			}
+			present_tray_tab(TrayTabs->currentIndex());
 		}
 		present_author_description_offer();
 		// Overview: a local draft has no Status tab until its pull request exists.

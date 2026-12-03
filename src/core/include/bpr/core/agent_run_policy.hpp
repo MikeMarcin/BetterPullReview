@@ -213,6 +213,17 @@ namespace bpr::core {
 		/// No MCP server loads: `--strict-mcp-config` and only the empty
 		/// configuration.
 		bool McpOff = false;
+		/// [[BPR-2463]]. The run loads its named skills from a staged folder
+		/// (`core::skill_stage`): exactly one `--plugin-dir`, the
+		/// `skill_stage_placeholder` the agent adapter replaces with the
+		/// folder it makes, the same folder under `--add-dir` so the
+		/// skill's files can be read, and slash commands left on so the
+		/// command that leads the request can load them. Without it no
+		/// plugin folder may be named at all.
+		bool SkillStage = false;
+		/// [[BPR-2463]]. A tool-free writing or read-only run that stages
+		/// nothing keeps `--disable-slash-commands`, as before.
+		bool SlashCommandsOff = false;
 	};
 
 	/// \brief [[BPR-2304]]. The first rule a Claude launch's arguments break.
@@ -241,6 +252,21 @@ namespace bpr::core {
 		/// The launch must load no MCP server and lacks the strict empty
 		/// configuration, or names another one.
 		mcp_not_off,
+		/// [[BPR-2463]]. `--tools` lists `Skill`, or a permission rule
+		/// allows it. No run is given the Skill tool by this app: with it
+		/// Claude Code 2.1.319 offers the model every installed skill and
+		/// loads one that needs no permission without asking, whatever rule
+		/// names another. Named skills are loaded by the command that leads
+		/// the request.
+		skill_tool,
+		/// [[BPR-2463]]. A plugin from anywhere but the one staged folder:
+		/// a `--plugin-url`, a `--plugin-dir` when nothing is staged, a
+		/// second one, one that is not the placeholder, or a staged folder
+		/// the file tools were not given (`--add-dir`).
+		plugin_source,
+		/// [[BPR-2463]]. Slash commands are on where the run must keep them
+		/// off, or off where the staged skills need the leading command.
+		slash_commands,
 	};
 	[[nodiscard]] auto stable_name(claude_argument_problem aProblem) noexcept -> std::string_view;
 

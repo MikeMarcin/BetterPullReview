@@ -1,0 +1,12 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2457",
+    "BPR-2458",
+    "BPR-2459"
+  ],
+  "reserve_for": "looks-followups",
+  "purpose": "File comments in pending review; context drawer tabs; tour doc text zoom",
+  "created": "2026-12-01T15:38:13.894768+00:00",
+  "base": "12a2aeb6750fc176e77c75b7c8765e1b7150f47d"
+}

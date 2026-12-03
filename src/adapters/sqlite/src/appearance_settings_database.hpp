@@ -44,7 +44,9 @@ namespace bpr::adapters::sqlite::detail {
 	/// version-9 record takes the default, `std`.
 	/// Version 11 adds `avatar_style`, what people's avatars show
 	/// ([[BPR-1807]]); a version-10 record takes the default, GitHub pictures.
-	inline constexpr std::int64_t appearance_settings_schema_version = 11;
+	/// Version 12 adds `ui_zoom_percent`, the text zoom of conversations and
+	/// reports; a version-11 record takes Actual Size, 100.
+	inline constexpr std::int64_t appearance_settings_schema_version = 12;
 
 	/// \brief Owns the durable appearance settings database.
 	///

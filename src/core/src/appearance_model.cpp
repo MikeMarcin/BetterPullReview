@@ -436,6 +436,9 @@ namespace bpr::core {
 		case typography_field::code_zoom:
 			// [[BPR-1336]]. Percent of the code size: the ends of the step ladder.
 			return typography_bounds{ .Minimum = code_zoom_steps.front(), .Maximum = code_zoom_steps.back() };
+		case typography_field::text_zoom:
+			// Percent of the interface's size: the ends of the text ladder.
+			return typography_bounds{ .Minimum = text_zoom_steps.front(), .Maximum = text_zoom_steps.back() };
 		}
 
 		return typography_bounds{ };
@@ -476,6 +479,12 @@ namespace bpr::core {
 				typography_target::ui_font,
 				typography_field::line_height,
 				aSettings.Ui.LineHeightPercent));
+		append_rejection(
+			rejections,
+			check_bounds(
+				typography_target::ui_font,
+				typography_field::text_zoom,
+				aSettings.Ui.ZoomPercent));
 		append_font_rejections(rejections, typography_target::code_font, aSettings.Code.Font);
 		append_rejection(
 			rejections,
@@ -535,5 +544,23 @@ namespace bpr::core {
 	auto code_zoom_steps_from(const code_font_settings& aCode, const code_zoom_step aStep) noexcept -> bool
 	{
 		return stepped_code_zoom(aCode, aStep) != aCode.ZoomPercent;
+	}
+
+	auto stepped_text_zoom(const ui_font_settings& aUi, const zoom_step aStep) noexcept -> std::uint32_t
+	{
+		if (aStep == zoom_step::actual_size) {
+			return actual_text_zoom_percent;
+		}
+		if (aStep == zoom_step::in) {
+			const auto found = std::ranges::find_if(text_zoom_steps, [&](const std::uint32_t aZoom) { return aZoom > aUi.ZoomPercent; });
+			return found == text_zoom_steps.end() ? aUi.ZoomPercent : *found;
+		}
+		const auto found = std::ranges::find_if(text_zoom_steps | std::views::reverse, [&](const std::uint32_t aZoom) { return aZoom < aUi.ZoomPercent; });
+		return found == (text_zoom_steps | std::views::reverse).end() ? aUi.ZoomPercent : *found;
+	}
+
+	auto text_zoom_steps_from(const ui_font_settings& aUi, const zoom_step aStep) noexcept -> bool
+	{
+		return stepped_text_zoom(aUi, aStep) != aUi.ZoomPercent;
 	}
 } // namespace bpr::core

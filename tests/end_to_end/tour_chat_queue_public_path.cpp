@@ -269,7 +269,10 @@ namespace {
 	/// Drafts the tour on the fixture agent and accepts it whole.
 	void draft_tour(qt::workbench_window& aWindow)
 	{
-		aWindow.open_review_tour();
+		// RFC-BPR-0133. The tour is written in its own tab, by the pull
+		// request's author.
+		aWindow.open_tour_tab();
+		wait([&] { return aWindow.tour_tab_shown(); }, "the tour's tab opens");
 		auto* const editor = aWindow.tour_editor();
 		auto* const tour   = editor->tour_agent();
 		wait([&] { return editor->shown().Draft && !editor->shown().Loading && tour->draft_button()->isEnabled(); }, "the tour is ready to draft");
@@ -320,8 +323,11 @@ auto main(int argc, char** argv) -> int
 		// As an owner's look runs: the Fixture agent is a saved agent entry,
 		// so a tour turn runs on a kept native session and can be steered.
 		options.FixtureAgentSession = true;
-		auto terminal               = false;
-		desktop                     = access::start_desktop(app::detail::github_public_path_fixture::returning_review_v1, std::move(options), [&](app::profile_desktop_startup_result aResult) {
+		// RFC-BPR-0133. The fixture's account opened the pull request: tour
+		// writing and the tour's chats are the author's alone.
+		options.PullRequestAuthor = application::github_actor_record{ .Actor = application::github_actor_id{ "U_fixture_jiayin" }, .Login = "jiayin" };
+		auto terminal             = false;
+		desktop                   = access::start_desktop(app::detail::github_public_path_fixture::returning_review_v1, std::move(options), [&](app::profile_desktop_startup_result aResult) {
 			terminal = true;
 			if (aResult) {
 				owner = *aResult;

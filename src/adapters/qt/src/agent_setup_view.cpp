@@ -226,6 +226,18 @@ namespace bpr::qt {
 		case failure::output_unreadable:
 			return QObject::tr("%1 answered, but not as Codex's JSON lines. If its program is a launcher that runs Codex in a terminal, update the launcher to a version that passes Codex's output through.").arg(aAgent)
 				+ (aDetail.startsWith(QStringLiteral("version: ")) ? QStringLiteral(" ") + QObject::tr("Its check says it is %1.").arg(aDetail.section(QLatin1Char{ '\n' }, 0, 0).mid(9).left(120)) : QString{ });
+		case failure::working_directory_mismatch: {
+			auto reported = QString{ };
+			for (const auto& part : aDetail.split(QLatin1Char{ '\n' })) {
+				if (part.startsWith(QStringLiteral("reported_cwd: "))) {
+					reported = part.mid(14).left(240);
+					break;
+				}
+			}
+			return reported.isEmpty()
+				? QObject::tr("%1's startup report did not confirm its working folder. Configure its launcher to report the working directory BetterPullReview sets.").arg(aAgent)
+				: QObject::tr("%1 started in \"%2\" instead of the folder BetterPullReview gave it, so it won't be able to read a pull request's code. Configure its launcher to use the working directory BetterPullReview sets.").arg(aAgent, reported);
+		}
 		// RFC-BPR-0131 ([[BPR-2422]]).
 		case failure::unsupported_version:
 			// RFC-BPR-0131 ([[BPR-2427]]). Installed, but not qualified for
@@ -300,9 +312,12 @@ namespace bpr::qt {
 		}
 		if (entry != nullptr && !entry->Preset) {
 			switch (custom_step(aSetup, *entry)) {
-			case step::instructions_probe: return QObject::tr("%1's instructions reach the model").arg(name);
-			case step::protocol_probe:     return QObject::tr("%1 answers in Claude Code's stream JSON").arg(name);
-			case step::check_command:      return QObject::tr("%1's check command passes").arg(name);
+			case step::instructions_probe:
+				return aSetup.State.AgentCheck.State == core::setup_check_state::passed && aSetup.VerifiedWorkingDirectoryEntry != entry->Id
+					? QObject::tr("%1's instructions reach the model. Working folder unverified.").arg(name)
+					: QObject::tr("%1's instructions reach the model").arg(name);
+			case step::protocol_probe: return QObject::tr("%1 answers in Claude Code's stream JSON").arg(name);
+			case step::check_command:  return QObject::tr("%1's check command passes").arg(name);
 			case step::unknown:
 			case step::sign_in:
 			case step::acp_session:

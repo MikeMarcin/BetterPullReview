@@ -120,6 +120,32 @@ namespace {
 	/// [[BPR-2139]], [[BPR-2140]], RFC-BPR-0107 AC08 (owner, 2026-11-12). An
 	/// agent's MCP servers and instructions settings ride its definition.
 	/// [[BPR-2198]]: there is one format, so an agent without them is malformed.
+	/// [[BPR-2463]] (owner, 2026-12-01). An agent's Skills setting rides its
+	/// definition only when it is the deprecated copy, so a file written
+	/// before it, or by an agent left native, reads native.
+	void test_the_skills_setting_rides_the_agent()
+	{
+		auto       entry  = custom(3U, "Work Claude");
+		const auto local  = prompts();
+		const auto native = exported({ entry }, local, false);
+		expect(native.find("\"skills\"") == std::string::npos, "a native agent writes no skills setting");
+		const auto nativeDecoded = core::decode_agent_configuration(native, local);
+		expect(nativeDecoded && nativeDecoded->Agents.size() == 1U && nativeDecoded->Agents[0].Agent.Skills == core::skill_delivery::native, "and reads back native");
+		entry.Skills     = core::skill_delivery::copy;
+		const auto bytes = exported({ entry }, local, false);
+		expect(bytes.find("\"skills\": \"copy\"") != std::string::npos, "the deprecated copy is written by name");
+		const auto decoded = core::decode_agent_configuration(bytes, local);
+		expect(decoded && decoded->Agents.size() == 1U && decoded->Agents[0].Agent.Skills == core::skill_delivery::copy, "and reads back");
+		const auto imported = core::imported_entry(decoded->Agents[0].Agent, core::agent_import_choice{ .Program = "/usr/local/bin/work-claude" }, nullptr);
+		expect(imported.Skills == core::skill_delivery::copy, "an import applies it as the file says");
+		auto before   = imported;
+		before.Skills = core::skill_delivery::native;
+		expect(core::agent_differences(before, imported) == std::vector{ core::agent_field::skills } && core::stable_name(core::agent_field::skills) == "skills", "a replacement shows it among its differences");
+		auto unknown = bytes;
+		unknown.replace(unknown.find("\"skills\": \"copy\""), std::string_view{ "\"skills\": \"copy\"" }.size(), "\"skills\": \"inline\"");
+		expect(!core::decode_agent_configuration(unknown, local), "a value this version does not know makes the file malformed");
+	}
+
 	void test_mcp_and_instructions_ride_the_agent()
 	{
 		auto entry         = custom(3U, "Work Claude");
@@ -729,6 +755,7 @@ auto main() -> int
 	test_portable_ids();
 	test_import_plan();
 	test_mcp_and_instructions_ride_the_agent();
+	test_the_skills_setting_rides_the_agent();
 	test_one_format();
 	test_identity_and_repositories();
 	test_theme_section();

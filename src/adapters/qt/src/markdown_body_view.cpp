@@ -11,9 +11,11 @@
 #include "bpr/application/github_projection.hpp"
 #include "bpr/core/feedback_convention.hpp"
 #include "bpr/core/feedback_conversation.hpp"
+#include "bpr/core/markdown_code.hpp"
 #include "bpr/qt/anchored_tooltip.hpp"
 #include "bpr/qt/appearance_profile.hpp"
 #include "bpr/qt/keyboard_focus_ring.hpp"
+#include "bpr/qt/text_zoom.hpp"
 
 #include <QAbstractTextDocumentLayout>
 #include <QAccessible>
@@ -59,46 +61,21 @@
 namespace bpr::qt {
 	namespace {
 		// Conservative source budgets bound parser and document work before Qt
-		// allocates a table or recursively interprets nested markup. They count
-		// literal syntax too; exceeding a budget always retains the source.
+		// allocates a table or recursively interprets nested markup; the core
+		// decides them ([[BPR-2464]]: a fenced block's content is literal).
+		// Exceeding a budget always retains the source.
 		auto rendering_limit(const std::string_view aBody) -> QString
 		{
-			if (aBody.size() > 65'536U) {
+			switch (core::markdown_render_refusal_of(aBody)) {
+			case core::markdown_render_refusal::none: return { };
+			case core::markdown_render_refusal::source_bytes:
 				return QStringLiteral("Rendered preview is limited to 65,536 UTF-8 bytes. The complete source is available.");
-			}
-			std::size_t lines = 0, markers = 0, pipeLines = 0, maxPipes = 0;
-			std::size_t offset = 0, brackets = 0;
-			while (offset < aBody.size()) {
-				const auto end  = aBody.find('\n', offset);
-				const auto line = aBody.substr(offset, end == std::string_view::npos ? aBody.size() - offset : end - offset);
-				offset += line.size() + 1U;
-				if (++lines > 2'048U || line.size() > 4'096U) {
-					return QStringLiteral("Rendered preview exceeds the 2,048-line or 4,096-byte line limit. The complete source is available.");
-				}
-				std::size_t pipes = 0, prefix = 0, quotes = 0;
-				bool        leading = true;
-				for (const auto ch : line) {
-					if (leading && (ch == ' ' || ch == '\t' || ch == '>')) {
-						prefix += ch == '\t' ? 4U : 1U;
-						quotes += ch == '>' ? 1U : 0U;
-					} else {
-						leading = false;
-					}
-					brackets += ch == '[' ? 1U : 0U;
-					if (ch == ']' && brackets != 0U) {
-						--brackets;
-					}
-					pipes += ch == '|' ? 1U : 0U;
-					markers += std::string_view{ "*_~`[]<>|" }.find(ch) != std::string_view::npos ? 1U : 0U;
-					if (prefix > 64U || quotes > 8U || brackets > 16U || markers > 8'192U) {
-						return QStringLiteral("Rendered preview exceeds the nesting or formatting-work limit. The complete source is available.");
-					}
-				}
-				pipeLines += pipes != 0U ? 1U : 0U;
-				maxPipes = std::max(maxPipes, pipes);
-				if (maxPipes > 32U || pipeLines * (maxPipes + 1U) > 1'024U) {
-					return QStringLiteral("Rendered preview exceeds the table-work limit. The complete source is available.");
-				}
+			case core::markdown_render_refusal::lines:
+				return QStringLiteral("Rendered preview exceeds the 2,048-line or 4,096-byte line limit. The complete source is available.");
+			case core::markdown_render_refusal::nesting_or_formatting:
+				return QStringLiteral("Rendered preview exceeds the nesting or formatting-work limit. The complete source is available.");
+			case core::markdown_render_refusal::table:
+				return QStringLiteral("Rendered preview exceeds the table-work limit. The complete source is available.");
 			}
 			return { };
 		}
@@ -1224,6 +1201,12 @@ namespace bpr::qt {
 			const auto  previous = document->textWidth();
 			document->setTextWidth(width);
 			height += static_cast<int>(std::ceil(document->size().height()));
+			// A code box draws its bottom edge in its last row's bottom
+			// margin, which the layout gives the document only between
+			// blocks: a box that ends the body keeps the room for its edge.
+			if (const auto last = document->lastBlock(); last.isValid() && last.blockFormat().hasProperty(detail::markdown_code_ordinal_property)) {
+				height += static_cast<int>(std::ceil(last.blockFormat().bottomMargin()));
+			}
 			wide = document->idealWidth() > width + 0.5;
 			document->setTextWidth(previous);
 		}
@@ -1411,8 +1394,10 @@ namespace bpr::qt {
 		std::vector<fragment_style> fragments;
 		// [[BPR-1290]]. In place a heading keeps to the post's scale: a
 		// conversation is read at the drawer's width, not as a document.
-		const auto base    = font();
-		const auto heading = [&base](const int aLevel) {
+		const auto base            = font();
+		const auto codeFont        = at_text_zoom(CodeFont, *this);
+		const auto wrapSuggestions = CodeTools && text_zoom_factor(*this) > 1.0;
+		const auto heading         = [&base](const int aLevel) {
 			const auto factor = aLevel == 1 ? 1.25 : aLevel == 2 ? 1.12
 																 : 1.0;
 			auto       chars  = QTextCharFormat{ };
@@ -1443,7 +1428,11 @@ namespace bpr::qt {
 			if (code || format.intProperty(QTextFormat::BlockQuoteLevel) > 0) {
 				// An alert's quote fill is cleared again by its own style below.
 				format.setBackground(palette().window());
-				format.setNonBreakableLines(code);
+				const auto row = static_cast<detail::markdown_code_row>(format.intProperty(detail::markdown_code_row_property));
+				// At larger text sizes, reflow inline suggestion rows in framed
+				// readers. At the default size a suggestion can scroll in its box.
+				const auto suggestion = row == detail::markdown_code_row::added || row == detail::markdown_code_row::removed;
+				format.setNonBreakableLines(code && !(wrapSuggestions && suggestion));
 				cursor.setBlockFormat(format);
 			}
 			if (InPlace && !code && cursor.currentTable() == nullptr) {
@@ -1470,9 +1459,9 @@ namespace bpr::qt {
 					chars.merge(heading(level));
 				}
 				if (code || chars.fontFixedPitch()) {
-					chars.setFontFamilies(CodeFont.families());
+					chars.setFontFamilies(codeFont.families());
 					chars.setFontFixedPitch(true);
-					chars.setFontPointSize(CodeFont.pointSizeF());
+					chars.setFontPointSize(codeFont.pointSizeF());
 					chars.setBackground(palette().window());
 				}
 				if (chars.isAnchor()) {
@@ -1531,10 +1520,12 @@ namespace bpr::qt {
 		// over whatever the document carries.
 		style_code();
 		Rendered->viewport()->update();
-		Source->setFont(CodeFont);
+		// The code font is handed whole, so the reading surface's text zoom
+		// reaches it here; the tab stop is measured in its spaces.
+		Source->setFont(at_text_zoom(CodeFont, *this));
 		if (TabStopDistance > 0) {
-			Source->setTabStopDistance(TabStopDistance);
-			Rendered->setTabStopDistance(TabStopDistance);
+			Source->setTabStopDistance(TabStopDistance * text_zoom_factor(*this));
+			Rendered->setTabStopDistance(TabStopDistance * text_zoom_factor(*this));
 		}
 	}
 
@@ -1895,8 +1886,9 @@ namespace bpr::qt {
 	void markdown_body_view::style_code()
 	{
 		const auto theme = code_theme();
-		Code->style(*Rendered->document(), detail::markdown_code_colours_of(theme, palette()), theme.Colors, theme.Variant, font(), CodeFont);
-		Frames->style(*Code, theme.Colors, font(), CodeFont, TabStopDistance);
+		const auto code  = at_text_zoom(CodeFont, *this);
+		Code->style(*Rendered->document(), detail::markdown_code_colours_of(theme, palette()), theme.Colors, theme.Variant, font(), code);
+		Frames->style(*Code, theme.Colors, font(), code, TabStopDistance * text_zoom_factor(*this));
 	}
 
 	void markdown_body_view::set_code_first_line(const std::optional<std::uint32_t> aFirst) { Frames->set_first_line(aFirst); }

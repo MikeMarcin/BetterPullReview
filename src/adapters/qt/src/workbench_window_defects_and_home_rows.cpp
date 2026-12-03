@@ -822,6 +822,7 @@ namespace bpr::qt {
 				.OnlyNew      = view.OnlyNew && !unread,
 				.HideResolved = view.HideResolved && resolved,
 				.Listing      = view.Listing.has_value() && !view.Listing->contains(thread),
+				.RepliesToMe  = view.RepliesToMe && ConversationPanel->cards()->replies_to_me_in(thread) == 0U,
 			},
 		});
 		if (!route.Available) {
@@ -987,7 +988,7 @@ namespace bpr::qt {
 	{
 		choose_home(false);
 		choose_modality(review_modality::discuss);
-		ConversationPanel->clear_discuss_filters(aClear.OtherFile, aClear.OnlyNew, aClear.HideResolved, aClear.Listing);
+		ConversationPanel->clear_discuss_filters(aClear.OtherFile, aClear.OnlyNew, aClear.HideResolved, aClear.Listing, aClear.RepliesToMe);
 		auto* const cards = ConversationPanel->cards();
 		cards->reveal_folded(aThread);
 		if (std::ranges::none_of(cards->cards(), [&aThread](const thread_card& aCard) { return aCard.Id == aThread; })) {
@@ -1022,6 +1023,9 @@ namespace bpr::qt {
 			}
 			if (aClear.Listing) {
 				cleared.push_back(tr("the Overview's list"));
+			}
+			if (aClear.RepliesToMe) {
+				cleared.push_back(tr("Replies to you"));
 			}
 			const auto last  = cleared.takeLast();
 			const auto names = cleared.isEmpty() ? last : tr("%1 and %2").arg(cleared.join(QStringLiteral(", ")), last);

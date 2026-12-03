@@ -192,6 +192,9 @@ namespace bpr::application {
 			drop_writing_settings(launched.Arguments);
 		}
 		launched.Arguments.insert(launched.Arguments.begin(), entry->Arguments.begin(), entry->Arguments.end());
+		if (launched.CodexExecArgument) {
+			*launched.CodexExecArgument += entry->Arguments.size();
+		}
 		return Direct.run(launched, aTimeoutMilliseconds, aSink, std::move(aStop));
 	}
 

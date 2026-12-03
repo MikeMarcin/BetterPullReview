@@ -551,6 +551,8 @@ namespace bpr::qt {
 	{
 		// [[BPR-1601]]. The next pull request waits for its own ledger count.
 		NewConversation.reset();
+		// A reopened pull request waits for its own conversation to say.
+		RepliesToMe = { };
 		set_description_expanded(false);
 		Projection.reset();
 		ObservedChecks.reset();

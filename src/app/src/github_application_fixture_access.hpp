@@ -564,6 +564,11 @@ namespace bpr::app::detail {
 		/// BPR-0972: the synthetic large-review posts belong to another fixture actor.
 		bool LargeReviewForeignPosts = false;
 		bool ReviewTourCourse        = false;
+		/// [[BPR-2458]]. The pull request's author published a three-stop
+		/// tour: the fixture's responses carry its overview comment and its
+		/// stops, as the publisher writes them. For a look at the follower by
+		/// a viewer who did not open the pull request (`returning-review-v1`).
+		bool AuthorsPublishedTour = false;
 		/// BPR-0972: each read session of the paged large review replays its
 		/// complete script from the repository read, as the strict scripts do
 		/// with `RepeatReadSessions`, so a sibling window can load it again.
@@ -747,6 +752,10 @@ namespace bpr::app::detail {
 		/// author, reads it as a draft, and its mutation provider changes the
 		/// draft state; off, no course offers Ready for review.
 		bool ChangesDraftState = false;
+		/// [[BPR-2460]]. The fixture reads its pull request as a draft and
+		/// nothing else changes: its author, and so whose it is, stay the
+		/// fixture's own. For a fixture whose viewer already is the author.
+		bool ServesDraft = false;
 		/// [[BPR-1826]]. The state the fixture's pull request is read in:
 		/// closed or merged, as GitHub's REST answer says it (`state`
 		/// "closed", with `merged` for a merged one). Absent, it is open.

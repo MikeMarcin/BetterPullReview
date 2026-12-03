@@ -36,6 +36,14 @@ bpr_enable_hardening(test_chat_header_core)
 bpr_enable_warnings(test_chat_header_core)
 bpr_add_network_isolated_test(NAME core_chat_header COMMAND test_chat_header_core)
 
+# Expand and Restore of a chat with an agent: one chat over the code at a time.
+bpr_add_executable(test_chat_expansion_core chat_expansion_tests.cpp)
+target_link_libraries(test_chat_expansion_core PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_chat_expansion_core)
+bpr_enable_warnings(test_chat_expansion_core)
+bpr_add_network_isolated_test(NAME core_chat_expansion COMMAND test_chat_expansion_core)
+set_tests_properties(core_chat_expansion PROPERTIES PASS_REGULAR_EXPRESSION "chat-expansion-core:pass")
+
 # RFC-BPR-0130 stage 2. The one Send and Stop rule of every chat.
 bpr_add_executable(test_chat_send_core chat_send_tests.cpp)
 target_link_libraries(test_chat_send_core PRIVATE BetterPullReview::Core)
@@ -456,6 +464,46 @@ bpr_add_network_isolated_test(
     COMMAND test_better_pull_review_overview_tour_core_tests
 )
 
+# RFC-BPR-0133 ([[BPR-2445]]). Who may write a tour, where an entry point
+# leads, what the drawer's Tour tab holds and the tour's chats in brief.
+bpr_add_executable(
+    test_better_pull_review_tour_authoring_core_tests
+    tour_authoring_tests.cpp
+)
+
+target_link_libraries(
+    test_better_pull_review_tour_authoring_core_tests
+    PRIVATE
+        BetterPullReview::Core
+)
+bpr_enable_hardening(test_better_pull_review_tour_authoring_core_tests)
+bpr_enable_warnings(test_better_pull_review_tour_authoring_core_tests)
+
+bpr_add_network_isolated_test(
+    NAME core_tour_authoring
+    COMMAND test_better_pull_review_tour_authoring_core_tests
+)
+
+# [[BPR-2458]]. The right drawer's tabs follow the document tab in front:
+# the context, its tabs, the tab in front and where a tab asked for goes.
+bpr_add_executable(
+    test_better_pull_review_drawer_tabs_core_tests
+    drawer_tabs_tests.cpp
+)
+
+target_link_libraries(
+    test_better_pull_review_drawer_tabs_core_tests
+    PRIVATE
+        BetterPullReview::Core
+)
+bpr_enable_hardening(test_better_pull_review_drawer_tabs_core_tests)
+bpr_enable_warnings(test_better_pull_review_drawer_tabs_core_tests)
+
+bpr_add_network_isolated_test(
+    NAME core_drawer_tabs
+    COMMAND test_better_pull_review_drawer_tabs_core_tests
+)
+
 # [[BPR-1991]]. RFC-BPR-0099's head: where the tour stands and its action.
 bpr_add_executable(
     test_better_pull_review_tour_publication_head_core_tests
@@ -509,6 +557,14 @@ bpr_add_network_isolated_test(
     NAME core_skill_references
     COMMAND test_better_pull_review_skill_references_core_tests
 )
+
+# [[BPR-2463]]. How a named skill reaches a run, and the staged folder.
+bpr_add_executable(test_better_pull_review_skill_delivery_core_tests skill_delivery_tests.cpp)
+target_link_libraries(test_better_pull_review_skill_delivery_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_skill_delivery_core_tests)
+bpr_enable_warnings(test_better_pull_review_skill_delivery_core_tests)
+bpr_add_network_isolated_test(NAME core_skill_delivery COMMAND test_better_pull_review_skill_delivery_core_tests)
+set_tests_properties(core_skill_delivery PROPERTIES PASS_REGULAR_EXPRESSION "skill-delivery-tests:pass")
 
 # [[BPR-1805]]. Whether the open tour stop is read or written.
 bpr_add_executable(
@@ -586,6 +642,28 @@ bpr_add_network_isolated_test(
     COMMAND test_better_pull_review_agent_follow_up_core_tests
 )
 set_tests_properties(core_agent_follow_up PROPERTIES PASS_REGULAR_EXPRESSION "agent-follow-up-core-tests:pass")
+
+# [[BPR-2465]]. A finding's chat proposes changes to the finding and its
+# comment: the block read, the place judged, the proposal planned and
+# applied, and the edit kept apart from the agent's own text.
+bpr_add_executable(
+    test_better_pull_review_finding_edit_core_tests
+    finding_edit_tests.cpp
+)
+
+target_link_libraries(
+    test_better_pull_review_finding_edit_core_tests
+    PRIVATE
+        BetterPullReview::Core
+)
+bpr_enable_hardening(test_better_pull_review_finding_edit_core_tests)
+bpr_enable_warnings(test_better_pull_review_finding_edit_core_tests)
+
+bpr_add_network_isolated_test(
+    NAME core_finding_edit
+    COMMAND test_better_pull_review_finding_edit_core_tests
+)
+set_tests_properties(core_finding_edit PROPERTIES PASS_REGULAR_EXPRESSION "finding-edit-core-tests:pass")
 
 # [[BPR-1864]]. The words a workbench window's title says.
 bpr_add_executable(
@@ -1424,6 +1502,20 @@ bpr_enable_hardening(test_filtered_comment)
 bpr_enable_warnings(test_filtered_comment)
 bpr_add_network_isolated_test(NAME core_filtered_comment COMMAND test_filtered_comment)
 
+bpr_add_executable(test_unattachable_comment unattachable_comment_tests.cpp)
+target_link_libraries(test_unattachable_comment PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_unattachable_comment)
+bpr_enable_warnings(test_unattachable_comment)
+bpr_add_network_isolated_test(NAME core_unattachable_comment COMMAND test_unattachable_comment)
+
+# [[BPR-2457]]: a file comment in a review in progress, the pending-review
+# route that carries it, and how an interrupted attempt settles.
+bpr_add_executable(test_review_file_comment review_file_comment_tests.cpp)
+target_link_libraries(test_review_file_comment PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_review_file_comment)
+bpr_enable_warnings(test_review_file_comment)
+bpr_add_network_isolated_test(NAME core_review_file_comment COMMAND test_review_file_comment)
+
 # [[BPR-1736]]: the learned comment-anywhere fact, its lifetime and where a
 # comment goes under it.
 bpr_add_executable(test_off_hunk_fact off_hunk_fact_tests.cpp)
@@ -1768,6 +1860,15 @@ bpr_enable_warnings(test_better_pull_review_agent_program_bundle_core_tests)
 bpr_add_network_isolated_test(NAME core_agent_program_bundle COMMAND test_better_pull_review_agent_program_bundle_core_tests)
 set_tests_properties(core_agent_program_bundle PROPERTIES PASS_REGULAR_EXPRESSION "agent-program-bundle-tests:pass")
 
+# Which replies to me still wait (unread, not resolved, not answered by me),
+# their tally, and the Overview's attention entry laid over the accepted read.
+bpr_add_executable(test_replies_to_me replies_to_me_tests.cpp)
+target_link_libraries(test_replies_to_me PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_replies_to_me)
+bpr_enable_warnings(test_replies_to_me)
+bpr_add_network_isolated_test(NAME core_replies_to_me COMMAND test_replies_to_me)
+set_tests_properties(core_replies_to_me PROPERTIES PASS_REGULAR_EXPRESSION "REPLIES_TO_ME_OK")
+
 # [[BPR-1779]]. The conversation views list comments; a review is the bundle
 # they were posted in, and only a verdict that matters adds a row of its own.
 bpr_add_executable(test_conversation_timeline conversation_timeline_tests.cpp)
@@ -2004,3 +2105,11 @@ bpr_enable_hardening(test_better_pull_review_author_mode_core_tests)
 bpr_enable_warnings(test_better_pull_review_author_mode_core_tests)
 bpr_add_network_isolated_test(NAME core_author_mode COMMAND test_better_pull_review_author_mode_core_tests)
 set_tests_properties(core_author_mode PROPERTIES PASS_REGULAR_EXPRESSION "author-mode-tests:pass")
+# [[BPR-2460]]. Author's worktree for a pull request read from GitHub: the
+# row's offer, the verdict on a chosen checkout, and the set-up commands.
+bpr_add_executable(test_better_pull_review_author_worktree_core_tests author_worktree_tests.cpp)
+target_link_libraries(test_better_pull_review_author_worktree_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_author_worktree_core_tests)
+bpr_enable_warnings(test_better_pull_review_author_worktree_core_tests)
+bpr_add_network_isolated_test(NAME core_author_worktree COMMAND test_better_pull_review_author_worktree_core_tests)
+set_tests_properties(core_author_worktree PROPERTIES PASS_REGULAR_EXPRESSION "author-worktree-tests:pass")

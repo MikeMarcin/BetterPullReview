@@ -221,6 +221,9 @@ namespace {
 			{ QStringLiteral("appearanceUiLineHeightRow"),
 			  QStringLiteral("Line height"),
 			  aPanel.ui_line_height_editor() },
+			{ QStringLiteral("appearanceTextZoomRow"),
+			  QStringLiteral("Text zoom"),
+			  aPanel.text_zoom_selector() },
 			{ QStringLiteral("appearanceCodeFamilyRow"),
 			  QStringLiteral("Code font"),
 			  aPanel.code_font_chooser() },
@@ -359,7 +362,7 @@ namespace {
 		const auto rows = type_rows(panel);
 		// [[BPR-1107]] adds White space beside Tab width, so eleven became twelve,
 		// and [[BPR-1336]] Diff zoom under Code size, so thirteen.
-		expect(rows.size() == 13U, "the Type card carries thirteen rows");
+		expect(rows.size() == 14U, "the Type card carries fourteen rows");
 		for (const auto& row : rows) {
 			auto* const frame = panel.findChild<QWidget*>(row.Object);
 			expect(

@@ -215,6 +215,10 @@ These rules come from the [reconciliation record](assets/v0-5-0-prerelease-targe
   configuration follow the sharing RFC's rules for the two added agent
   settings.
 
+### Owner amendment (2026-12-01): a tour is written in its own tab
+
+The owner accepted [RFC-BPR-0133](RFC-BPR-0133-a-tour-is-written-in-its-own-tab.md) on 2026-12-01 (attended review `017a037d3aeb753a0c549dc1aecc3ea0`). For this RFC: Author's Workflow checklist gains the Review tour row under Prepare ("Not started", "Draft, 2 stops, 1 to accept" or "Published", with Prepare or Open tour). Author's Tour drawer tab holds the tour's chats beside the tour's tab and the follower beside a file's. Whatever brings the tour's tab in front puts the window in Author. Every obligation not named stands, and no acceptance criterion here is rewritten.
+
 ## Acceptance criteria
 
 - **AC01:** (Amended 2026-11-12; see above.) With all extensions absent, local Changes, Description and Tour remain usable; selecting/importing an enterprise-shaped configuration does not make unrelated drafts or existing BPR features depend on it.

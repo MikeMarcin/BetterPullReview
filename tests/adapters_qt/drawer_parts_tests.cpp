@@ -460,12 +460,12 @@ namespace {
 		expect(summary->state_label()->text().startsWith(QStringLiteral("A private draft")), "a private draft says so");
 		expect(summary->findChild<QWidget*>(QStringLiteral("overviewTourProblem")) == nullptr && summary->findChild<QWidget*>(QStringLiteral("overviewTourSolution")) == nullptr,
 			   "[[BPR-2274]] the tour is its stops: no Problem or Solution");
-		expect(summary->action()->text() == QStringLiteral("Continue in Review"), "and continues in Review");
+		expect(summary->action()->text() == QStringLiteral("Open tour"), "and opens the tour (RFC-BPR-0133: in its tab, in Author)");
 		auto* const firstRow = summary->findChild<QWidget*>(QStringLiteral("overviewTourStop"));
 		summary->present(writer);
 		expect(summary->findChild<QWidget*>(QStringLiteral("overviewTourStop")) == firstRow, "the same route presented again keeps its rows");
 		summary->action()->click();
-		expect(gestures.back() == qt::overview_tour_gesture::continue_tour, "Continue in Review reports its gesture");
+		expect(gestures.back() == qt::overview_tour_gesture::continue_tour, "Open tour reports its gesture");
 		save(window, QStringLiteral("overview-tour-writer"));
 		writer.Published = true;
 		summary->present(writer);

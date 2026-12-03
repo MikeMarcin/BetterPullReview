@@ -6,6 +6,7 @@
 #include "bpr/core/agent_context_supplement.hpp"
 #include "bpr/core/agent_follow_up.hpp"
 #include "bpr/core/agent_run_policy.hpp"
+#include "bpr/core/report_chats.hpp"
 
 #include <cstdint>
 #include <expected>
@@ -64,10 +65,18 @@ namespace bpr::application {
 	/// the token ends the run, and the answer then counts as stopped.
 	using follow_up_launcher = std::function<void(const follow_up_agent&, const std::string& aMessage, std::stop_token, follow_up_answer aAnswer)>;
 
+	/// \brief [[BPR-2465]]. What the window knows of the file a place names:
+	/// whether the pull request changes it, and its lines at the head once
+	/// read. Called on the decision lane; it may start the read.
+	using follow_up_target_facts = std::function<core::finding_target_facts(const core::finding_place&)>;
+
 	/// \brief What the window shows: the follow-up open, if any.
 	struct follow_up_projection
 	{
 		std::optional<core::follow_up_state> Open;
+		/// Every follow-up held, open or not, in brief and by key: what the
+		/// drawer beside a report lists (`core::plan_report_chats`).
+		std::vector<core::item_chat_summary> Chats;
 		/// Why the last run failed, in the person's words; empty otherwise.
 		std::string   RunFailure;
 		std::uint64_t Revision = 0U;
@@ -112,6 +121,19 @@ namespace bpr::application {
 		/// as it is now. Nothing is put anywhere here.
 		auto apply(std::uint64_t aProposal, std::string_view aCurrent) -> core::follow_up_application;
 		auto discard(std::uint64_t aProposal) -> bool;
+		/// \brief [[BPR-2465]]. Where a proposed move's place is judged from:
+		/// when an answer proposes one, when the window says the facts
+		/// changed (`judge_edits`), and again on Apply.
+		void set_target_facts(follow_up_target_facts aFacts);
+		/// \brief [[BPR-2465]]. The facts changed (a file's lines were read,
+		/// the head moved): every waiting edit's place is judged again, and
+		/// the projection published when one changed.
+		void judge_edits();
+		/// \brief [[BPR-2465]]. Apply on the open follow-up's waiting edit:
+		/// the core's decision for `aScope`, its place judged now. Nothing is
+		/// written here: the window keeps the edit and moves the draft.
+		auto apply_edit(std::uint64_t aProposal, core::finding_edit_scope aScope) -> core::finding_edit_application;
+		auto discard_edit(std::uint64_t aProposal) -> bool;
 		/// \brief Stops the open follow-up's run, if any.
 		void               stop();
 		[[nodiscard]] auto projection() const noexcept -> const follow_up_projection&;

@@ -1,12 +1,17 @@
 #include "bpr/adapters/agent/agent_process_launcher.hpp"
 
 #include "agent_protocol_loop.hpp"
+#include "bpr/application/agent_scratch_folder.hpp"
 #include "native_agent_connection.hpp"
 
 #include <map>
 #include <mutex>
 
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QString>
+#include <QStringList>
 #include <QTemporaryDir>
 
 #if defined(Q_OS_WIN)
@@ -149,6 +154,33 @@ namespace bpr::adapters::agent {
 #else
 		using writing_directory = QTemporaryDir;
 #endif
+		/// [[BPR-2463]]. Writes a staged skill folder's files under `aRoot`.
+		/// Every path is the core's own (`core::plan_skill_stage`); one that
+		/// is absolute or steps out of the folder is refused all the same.
+		[[nodiscard]] auto write_skill_stage(const QString& aRoot, const core::skill_stage& aStage) -> bool
+		{
+			const auto root = QDir{ aRoot };
+			for (const auto& file : aStage.Files) {
+				const auto relative = QString::fromUtf8(file.Path.data(), static_cast<qsizetype>(file.Path.size()));
+				const auto parts    = relative.split(QLatin1Char{ '/' });
+				if (relative.isEmpty() || QDir::isAbsolutePath(relative) || parts.contains(QStringLiteral("..")) || parts.contains(QStringLiteral(".")) || parts.contains(QString{ })
+					|| relative.contains(QLatin1Char{ '\\' })) {
+					return false;
+				}
+				const auto target = QFileInfo{ root.filePath(relative) };
+				if (!root.mkpath(target.path())) {
+					return false;
+				}
+				auto output = QFile{ target.filePath() };
+				if (!output.open(QIODevice::WriteOnly | QIODevice::NewOnly)
+					|| output.write(file.Bytes.data(), static_cast<qint64>(file.Bytes.size())) != static_cast<qint64>(file.Bytes.size()) || !output.flush()) {
+					return false;
+				}
+				output.close();
+			}
+			return true;
+		}
+
 #if !defined(Q_OS_WIN)
 		struct process_state
 		{
@@ -468,6 +500,58 @@ namespace bpr::adapters::agent {
 			}
 			writingRequest                   = aGiven;
 			writingRequest->WorkingDirectory = writingFolder->path().toStdString();
+			writingRequest->ExpectedWorkingDirectories.clear();
+		}
+		// [[BPR-2440]]. Every workspace run and every Setup Check probe checks
+		// that a harness reporting its `cwd` actually started in the folder
+		// BetterPullReview gave it. Resolve spellings once here so both POSIX
+		// and Windows transports share the exact expected list.
+		if (const auto& base = writingRequest ? *writingRequest : aGiven;
+			base.ExpectedWorkingDirectories.empty() && !base.WorkingDirectory.empty()
+			&& (!base.WritingOnly || !aGiven.ExpectedWorkingDirectories.empty() || base.Path == core::agent_run_path::agent_check)) {
+			if (!writingRequest) {
+				writingRequest = aGiven;
+			}
+			if (auto spellings = application::agent_checkout_spellings(writingRequest->WorkingDirectory)) {
+				writingRequest->ExpectedWorkingDirectories = std::move(*spellings);
+			} else {
+				writingRequest->ExpectedWorkingDirectories = { writingRequest->WorkingDirectory };
+			}
+		}
+		if (const auto exec = aGiven.CodexExecArgument) {
+			if (!writingRequest) {
+				writingRequest = aGiven;
+			}
+			auto& arguments = writingRequest->Arguments;
+			if (*exec >= arguments.size() || arguments[*exec] != "exec" || *exec + 1U >= arguments.size() || arguments[*exec + 1U] != "--json") {
+				return { .Session = aGiven.Session, .Outcome = application::agent_run_outcome::failed_to_start, .StandardError = "Codex exec arguments are unavailable", .Run = aGiven.Run };
+			}
+			// Preserve the exec --json prefix and keep cwd ahead of resume.
+			arguments.insert(arguments.begin() + static_cast<std::ptrdiff_t>(*exec + 2U), { "--cd", writingRequest->WorkingDirectory });
+		}
+		// [[BPR-2463]]. A run that loads its named skills itself is given a
+		// folder of its own holding only those skills, made here, private to
+		// this user and removed when the process ends. Its path goes wherever
+		// the launch left the placeholder; nothing else of the launch changes.
+		auto skillFolder = std::optional<writing_directory>{ };
+		if (aGiven.SkillStage) {
+			skillFolder.emplace(QDir{ QDir::tempPath() }.filePath(QStringLiteral("bpr-skills-XXXXXX")));
+			const auto staged = skillFolder->isValid() ? QDir{ skillFolder->path() }.canonicalPath() : QString{ };
+			if (staged.isEmpty() || !write_skill_stage(staged, *aGiven.SkillStage)) {
+				return { .Session = aGiven.Session, .Outcome = application::agent_run_outcome::failed_to_start, .StandardError = "the folder for this request's skills could not be made", .Run = aGiven.Run };
+			}
+			if (!writingRequest) {
+				writingRequest = aGiven;
+			}
+			// [[BPR-2467]]. The placeholder ends its argument
+			// (`--plugin-dir={bpr-skill-stage}`), or is the argument.
+			const auto path = staged.toStdString();
+			for (auto& argument : writingRequest->Arguments) {
+				if (argument.ends_with(core::skill_stage_placeholder)) {
+					argument.replace(argument.size() - core::skill_stage_placeholder.size(), core::skill_stage_placeholder.size(), path);
+				}
+			}
+			writingRequest->SkillStageFolder = path;
 		}
 		const auto& aRequest = writingRequest ? *writingRequest : aGiven;
 		auto        result   = application::agent_run_result{ .Session = aRequest.Session, .Run = aRequest.Run };

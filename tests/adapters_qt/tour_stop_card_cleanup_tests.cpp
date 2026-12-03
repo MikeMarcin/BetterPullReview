@@ -159,11 +159,15 @@ auto main(int argc, char** argv) -> int
 		auto* const addStop   = editor->findChild<QWidget*>(QStringLiteral("tourAddStop"));
 		auto* const panel     = editor->tour_agent();
 		expect(draftTour != nullptr && addStop != nullptr && addStop->isVisible() && panel != nullptr && panel->layout() != nullptr, "the route offers Add stop under the tour's agent row");
-		const auto edge   = draftTour->isVisible() ? draftTour->mapTo(editor, QPoint{ 0, 0 }).x() : panel->mapTo(editor, QPoint{ 0, 0 }).x() + panel->layout()->contentsMargins().left();
+		// RFC-BPR-0133. In the tour's tab Draft Tour is in the head card, and
+		// the stops' cards start at the card's own left edge: the document's
+		// one column.
+		const auto edge   = editor->head_card()->mapTo(editor, QPoint{ 0, 0 }).x();
 		const auto route  = outline->viewport()->mapTo(editor, QPoint{ 0, 0 }).x() + outline->visualItemRect(outline->item(0)).left();
 		const auto adding = addStop->mapTo(editor, QPoint{ 0, 0 }).x();
-		std::cout << "BPR-2278 left edges: Draft Tour " << edge << (draftTour->isVisible() ? "" : " (its row's content edge)") << ", route " << route << ", Add stop " << adding << '\n';
-		expect(route == edge, "the stops' rail starts at the drawer's left content edge (" + std::to_string(route) + " vs " + std::to_string(edge) + ")");
+		std::cout << "BPR-2278 left edges: the head card " << edge << ", route " << route << ", Add stop " << adding << '\n';
+		expect(editor->head_card()->isVisible() && editor->head_card()->isAncestorOf(draftTour), "Draft Tour is in the tour's tab's head card");
+		expect(route == edge, "the stops' rail starts at the document's left edge, where the head card starts (" + std::to_string(route) + " vs " + std::to_string(edge) + ")");
 		auto* const opened = card_of(*editor);
 		expect(opened != nullptr && opened->mapTo(editor, QPoint{ 0, 0 }).x() == edge, "and the open stop's card");
 		expect(adding == edge, "Add stop starts there too (" + std::to_string(adding) + " vs " + std::to_string(edge) + ")");
@@ -243,7 +247,11 @@ auto main(int argc, char** argv) -> int
 	expect(editor->stop_view().Mode == core::tour_stop_view_mode::read, "Save reads the stop again");
 
 	// AC2. The number collapses and expands the card, by mouse and key, and the
-	// tour stays where it was.
+	// tour stays where it was. RFC-BPR-0133: on the drawer's route, where the
+	// tour is followed; a card of the tour's tab does not collapse.
+	expect(editor->stop_collapse_button() == nullptr || !editor->stop_collapse_button()->isVisible(), "in the tour's tab a card has no collapse control");
+	editor->set_mode(qt::tour_editor_mode::route);
+	settle();
 	bar->setValue(std::min(bar->maximum(), 420));
 	settle();
 	const auto before = bar->value();
@@ -273,6 +281,12 @@ auto main(int argc, char** argv) -> int
 	editor->show_stops();
 	settle();
 	expect(outline->isVisible(), "showing the stops shows them");
+	// The follower offers no stop menu; the tour's tab does.
+	Q_EMIT outline->customContextMenuRequested(outline->visualItemRect(outline->item(0)).center());
+	settle();
+	expect(!editor->findChild<QMenu*>(QStringLiteral("tourStopMenu"))->isVisible(), "the follower has no stop menu");
+	editor->set_mode(qt::tour_editor_mode::document);
+	settle();
 
 	// AC9. Remove is in every stop's menu, enabled, and the trash removes its own stop.
 	auto* const menu   = editor->findChild<QMenu*>(QStringLiteral("tourStopMenu"));

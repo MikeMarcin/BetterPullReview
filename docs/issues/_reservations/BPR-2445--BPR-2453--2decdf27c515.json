@@ -1,0 +1,18 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2445",
+    "BPR-2446",
+    "BPR-2447",
+    "BPR-2448",
+    "BPR-2449",
+    "BPR-2450",
+    "BPR-2451",
+    "BPR-2452",
+    "BPR-2453"
+  ],
+  "reserve_for": "tour-authoring-tab",
+  "purpose": "RFC-BPR-0133 tour written in a main-pane tab",
+  "created": "2026-12-01T08:59:21.655351+00:00",
+  "base": "e63f5ce4542acb88fb9358d5b93f124714fe5193"
+}

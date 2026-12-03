@@ -293,6 +293,10 @@ Checked by `qt_tour_chat_in_tab` (every visible Accept in the window is the
 default button at the stop Accept's size; no other button starts with
 Accept) and `qt_tour_agent_session_view` (one Apply all per revision).
 
+### Owner amendment (2026-12-01): a tour is written in its own tab
+
+The owner accepted [RFC-BPR-0133](RFC-BPR-0133-a-tour-is-written-in-its-own-tab.md) on 2026-12-01 (attended review `017a037d3aeb753a0c549dc1aecc3ea0`). For this RFC: arriving at a stop shows its code for the follower in the drawer, as written. In the tour's tab a stop shows its own lines on its card, and its place opens the file's tab at those lines. Accept is unchanged and stays the author's, in the tab and in the follower. Every obligation not named stands, and no acceptance criterion here is rewritten.
+
 ## Acceptance criteria
 
 - **AC01:** Each listed way of arriving at a stop, including choosing the

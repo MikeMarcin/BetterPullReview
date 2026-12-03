@@ -1,0 +1,11 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2441",
+    "BPR-2442"
+  ],
+  "reserve_for": "review-fixes-main",
+  "purpose": "Follow up on BPR-2440 and BPR-2435 review findings",
+  "created": "2026-12-01T04:43:53.237618+00:00",
+  "base": "d3a7af2a10c29602b6d7f4197cb1992521d83829"
+}

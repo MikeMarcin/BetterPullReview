@@ -31,19 +31,24 @@ namespace bpr::core {
 	auto decide_overview_tour(const review_tour* const aDraft, const review_tour* const aOffered, const bool aAuthor) -> overview_tour
 	{
 		if (aDraft != nullptr && begun(*aDraft)) {
-			if (!aDraft->ReadOnly) {
+			if (!aDraft->ReadOnly && aAuthor) {
 				return summary_of(*aDraft, overview_tour_kind::writer);
 			}
+			// A tour imported to follow, or one on GitHub that this viewer
+			// may not write (RFC-BPR-0133: a closed pull request offers no
+			// Author): it is followed.
 			if (aDraft->Remote) {
 				auto result     = summary_of(*aDraft, overview_tour_kind::reader);
 				result.Imported = true;
 				return result;
 			}
+			// RFC-BPR-0133, question 7. A private draft on a pull request
+			// the viewer did not open is kept on disk and shown nowhere.
 		}
 		if (aOffered != nullptr && aOffered->Remote && !aOffered->Stops.empty()) {
 			// My own published tour, not yet in this window, is still mine to
-			// continue: Prepare opens Review's Tour tab, which offers it.
-			if (aOffered->Remote->Own) {
+			// continue: Prepare opens the tour's tab, which offers it.
+			if (aOffered->Remote->Own && aAuthor) {
 				return { .Kind = overview_tour_kind::prepare };
 			}
 			return summary_of(*aOffered, overview_tour_kind::reader);

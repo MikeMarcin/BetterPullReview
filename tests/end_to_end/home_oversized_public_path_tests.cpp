@@ -47,8 +47,10 @@
 #include <QToolButton>
 
 #include <algorithm>
+#include <atomic>
 #include <functional>
 #include <iostream>
+#include <memory>
 #include <string>
 
 namespace {
@@ -148,8 +150,9 @@ try {
 	const auto seenCourse = arguments.contains(QStringLiteral("--seen")) || seenFails || seenStays;
 	// `--attended`: the owner's look. Every check of the rows as listed runs;
 	// the gestures (Seen, opening a review, opening #17) are left to the person.
-	const auto attended   = arguments.contains(QStringLiteral("--attended"));
-	auto       discovered = app::detail::github_personal_discovery_fixture{ };
+	const auto attended    = arguments.contains(QStringLiteral("--attended"));
+	auto       discovered  = app::detail::github_personal_discovery_fixture{ };
+	const auto seenRequest = std::make_shared<std::atomic<bool>>(true);
 	if (seenCourse) {
 		discovered.OpenPullRequests = {
 			{ .Number = 17U, .Author = "contributor-a", .RequestedUsers = { "octo-reviewer" }, .ViewerVerdictBefore = "APPROVED" },
@@ -157,6 +160,7 @@ try {
 			{ .Number = 19U, .Author = "contributor-c", .RequestedUsers = { "octo-reviewer" } },
 			{ .Number = 4001U, .Author = "contributor-d", .RequestedUsers = { "octo-reviewer" } },
 		};
+		discovered.OpenPullRequests.front().ReviewerRequestsPresent = seenRequest;
 	} else if (approveAgain) {
 		discovered.OpenPullRequests = {
 			{ .Number = 17U, .Author = "contributor-a", .RequestedUsers = { "octo-reviewer" }, .ViewerVerdictBefore = "DISMISSED" },
@@ -204,6 +208,9 @@ try {
 	};
 	wait_for(listed, "Home lists every pull request asking for my review");
 	wait_for([&] { return discovery().Status.State != application::queue_discovery_state::refreshing && discovery().Quiescent; }, "Home's first refresh settles");
+	// The author withdraws the new request on #17. It stays on Home
+	// because its head moved after the review, which is the Seen course.
+	seenRequest->store(false);
 	// Every row read: a refresh reads each listed pull request on its own.
 	window->queue_refresh_action()->trigger();
 	wait_for([&] { return discovery().Status.State == application::queue_discovery_state::refreshing; }, "Refresh starts", 10'000);

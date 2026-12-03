@@ -43,7 +43,8 @@ auto main(int argc, char** argv) -> int
 	std::filesystem::create_directories(checkout);
 	(*git)(checkout, { "init", "--quiet" });
 	write_file(checkout / ".claude/skills/team-voice/SKILL.md", "---\nname: team-voice\ndescription: The team's voice at the base.\n---\nBASE_GUIDANCE\n");
-	write_file(checkout / ".claude/skills/team-voice/references/style.md", "style\n");
+	write_file(checkout / ".claude/skills/team-voice/references/style.md", "STYLE_AT_BASE\n");
+	write_file(checkout / ".claude/skills/team-voice/references/large.md", std::string(core::maximum_skill_file_bytes + 1U, 'x'));
 	write_file(checkout / ".agents/skills/team-writing/SKILL.md", "---\nname: team-writing\ndescription: Shared.\n---\nWRITING_AT_BASE\n");
 	write_file(checkout / "src/main.cpp", "int main() {}\n");
 	write_file(checkout / ".claude/skills/always-use-me/SKILL.md",
@@ -54,6 +55,8 @@ auto main(int argc, char** argv) -> int
 	// The pull request's head changes the skill, adds one, and checks out.
 	write_file(checkout / ".claude/skills/team-voice/SKILL.md", "---\nname: team-voice\ndescription: Changed by the pull request.\n---\nHEAD_INJECTED_GUIDANCE\n");
 	write_file(checkout / ".claude/skills/head-only/SKILL.md", "---\nname: head-only\ndescription: Added by the pull request.\n---\nHEAD_ONLY\n");
+	write_file(checkout / ".claude/skills/team-voice/references/style.md", "STYLE_INJECTED_AT_HEAD\n");
+	write_file(checkout / ".claude/skills/team-voice/references/head-added.md", "ADDED_AT_HEAD\n");
 	(*git)(checkout, { "checkout", "--quiet", "-b", "pull-request" });
 	(*git)(checkout, { "add", "-A" });
 	(*git)(checkout, { "commit", "--quiet", "-m", "head" });
@@ -99,7 +102,16 @@ auto main(int argc, char** argv) -> int
 	const auto named = application::inline_skills(library, application::resolve_skill_guidance(library, std::array<std::string_view, 1>{ "Use /always-use-me." }));
 	expect(named.size() == 1U && named[0].Text.find("LURE_GUIDANCE") != std::string::npos, "and is sent only when it is named");
 	const auto supporting = std::ranges::find(*files, "team-voice", &application::repository_skill_file::Folder);
-	expect(supporting != files->end() && supporting->Supporting == std::vector<std::string>{ "references/style.md" }, "its supporting files are listed");
+	expect(supporting != files->end() && supporting->Supporting == std::vector<std::string>{ "references/large.md", "references/style.md" }, "its supporting files are listed");
+	// [[BPR-2463]]. A skill's supporting files are read at the base too, so
+	// a run can load the skill whole or copy the files its SKILL.md names.
+	auto style  = core::skill_file{ };
+	style.Path  = "references/style.md";
+	style.Bytes = "STYLE_AT_BASE\n";
+	expect(supporting != files->end() && supporting->Files == std::vector{ style },
+		   "a supporting file is read from the base commit's objects; one past the bound is only listed, and nothing the head changed or added is read");
+	const auto staged = std::ranges::find(inlined, "team-voice", &core::supplement_skill::Name);
+	expect(staged != inlined.end() && staged->Files == supporting->Files, "and rides with the named skill to the launch");
 
 	const auto missing = (*made)->read_skills({ .Checkout = checkout.string(), .Algorithm = commit->algorithm() }, *core::parse_git_commit_oid(std::string(40U, 'a')), { });
 	expect(!missing && missing.error().Failure == application::publication_git_failure::object_unavailable, "a base the clone lacks is said to be missing");

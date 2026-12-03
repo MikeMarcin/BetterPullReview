@@ -7,6 +7,7 @@
 #include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/skill_completer.hpp"
+#include "bpr/qt/text_zoom.hpp"
 
 #include <QEvent>
 #include <QHBoxLayout>
@@ -56,6 +57,9 @@ namespace bpr::qt {
 			Text->setObjectName(aNames.Text);
 		}
 		Text->setParent(this);
+		// The question reads at the text zoom, as the conversation it joins
+		// does; the chips and tools around it keep the interface's size.
+		make_text_zoom_root(*Text);
 		Text->setTabChangesFocus(true);
 		Text->setFrameShape(QFrame::NoFrame);
 		Text->viewport()->setAutoFillBackground(false);

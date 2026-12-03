@@ -195,7 +195,8 @@ auto main(int argc, char** argv) -> int
 		},
 		[&](const qt::tour_editor_action aAction) { actions.push_back(aAction); });
 	editor.set_agent_readiness(qt::agent_setup_readiness::ready);
-	editor.resize(440, 900);
+	// Tall enough for the tour's tab's whole document: nothing here scrolls.
+	editor.resize(440, 1600);
 	editor.show();
 	show();
 	editor.show_stops();
@@ -275,7 +276,9 @@ auto main(int argc, char** argv) -> int
 	editor.begin_stop_edit();
 	settle();
 	render(editor, prefix, "stop-editing");
-	expect(at("tourStopChat") == chatAtRest && at("tourStopSource") == sourceAtRest, "editing the stop moves neither its chat toggle nor its lines link");
+	expect(at("tourStopChat") == chatAtRest && at("tourStopSource") == sourceAtRest,
+		   "editing the stop moves neither its chat toggle nor its lines link: the toggle from " + std::to_string(chatAtRest.x()) + "," + std::to_string(chatAtRest.y()) + " to " + std::to_string(at("tourStopChat").x()) + "," + std::to_string(at("tourStopChat").y())
+			   + ", the link from " + std::to_string(sourceAtRest.x()) + "," + std::to_string(sourceAtRest.y()) + " to " + std::to_string(at("tourStopSource").x()) + "," + std::to_string(at("tourStopSource").y()));
 	for (const auto* name : { "tourStopTitle", "tourStopBody", "tourUseSelectedLines", "tourStopMagic", "tourStopRemove", "tourStopCancel", "tourStopSave" }) {
 		expect(shown(name), std::string{ name } + " is offered while the stop is edited");
 	}
@@ -325,8 +328,12 @@ auto main(int argc, char** argv) -> int
 	settle();
 	expect(state(2) == core::tour_acceptance_state::accepted && editor.selected_stop()->Id == core::tour_stop_id{ 2 } && !accept->isVisibleTo(&editor), "Accept accepts the current stop and stays on it");
 
-	// AC03. Opening a stop and clicking its ring accept nothing.
+	// AC03. Opening a stop and clicking its ring accept nothing. RFC-BPR-0133:
+	// on the drawer's route, where a stop is arrived at and its card opens and
+	// closes; arriving there shows its code.
 	const auto accepts = std::ranges::count(sent, core::tour_command_kind::accept);
+	editor.set_mode(qt::tour_editor_mode::route);
+	settle();
 	editor.go_to_stop(core::tour_stop_id{ 3 });
 	settle();
 	editor.stop_collapse_button()->click();

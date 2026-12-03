@@ -63,9 +63,11 @@ the functional core or Qt presentation adapter.
   for exact equality with its compiled form before launch: the pending tour
   stop edit, resolve and unresolve, add and remove a reaction, and
   ([[BPR-1746]], the owner, 2026-10-23) a reply to a review thread, with
-  the reads that bind or reconcile them. A reply is witnessed in the journal
-  before launch, as on the native connection; no other GraphQL write is
-  admitted.
+  the reads that bind or reconcile them, and ([[BPR-2457]], the owner,
+  2026-12-01) a file comment added as a file thread to the reviewer's own
+  pending review (`AddFileThread`). A reply and a file thread are witnessed
+  in the journal before launch, as on the native connection; no other
+  GraphQL write is admitted.
 - Compile only closed `gh api` argument shapes from revalidated canonical
   requests; a bounded local `gh --version` probe may precede opt-in use and
   carries no credential or request body, as do the closed local

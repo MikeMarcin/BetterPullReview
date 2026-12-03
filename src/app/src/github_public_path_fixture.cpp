@@ -5,6 +5,7 @@
 #include "bpr/adapters/sqlite/review_mutation_recovery_store.hpp"
 #include "bpr/core/comment_edit.hpp"
 #include "bpr/core/description_edit.hpp"
+#include "bpr/core/review_tour_markdown.hpp"
 #include "bpr/core/reviewer_request.hpp"
 #include "github_capability_probe.hpp"
 #include "github_device_authorization_contract.hpp"
@@ -1334,6 +1335,101 @@ namespace bpr::app::detail {
 			aBody = document.toJson(QJsonDocument::Compact).toStdString();
 		}
 
+		/// [[BPR-2458]]. A tour the pull request's author published, for a
+		/// look at the follower by someone who did not open the pull request:
+		/// its overview as a conversation comment, and three stops as the
+		/// roots of three of the recorded review threads, each written by the
+		/// publisher's own codec. The fixture's responses only.
+		void overlay_authors_tour(std::string& aBody, const read_operation aOperation, const fixture_descriptor& aDescriptor)
+		{
+			struct authored_stop
+			{
+				std::string_view Thread;
+				std::string_view Title;
+				std::string_view Narrative;
+			};
+			static constexpr auto stops = std::array{
+				authored_stop{ "PRRT_cc_1", "The second view now draws its scene", "draw_scene() runs between the clear and present(). Please check: does the clear on the second view finish before the draw starts?" },
+				authored_stop{ "PRRT_cc_3", "The window's first size", "main() gives the renderer its first size here. Everything the renderer draws before the first resize uses these two numbers." },
+				authored_stop{ "PRRT_cc_4", "The button's handler", "The widgets moved under src/ui/widgets without a change in behaviour. This handler is the one line that was renamed on the way." },
+			};
+			constexpr auto overviewId = 81000;
+			const auto     text       = [](const std::string_view aValue) { return QString::fromUtf8(aValue.data(), static_cast<qsizetype>(aValue.size())); };
+			const auto     prefix     = QStringLiteral("https://github.com/%1/%2/pull/%3").arg(text(aDescriptor.Owner), text(aDescriptor.Name)).arg(aDescriptor.Number.value());
+			const auto     overview   = prefix + QStringLiteral("#issuecomment-%1").arg(overviewId);
+			const auto     stopId     = [](const std::size_t aStop) { return qint64{ overviewId } + 1 + static_cast<qint64>(aStop); };
+			const auto     stopUrl    = [&prefix, &stopId](const std::size_t aStop) { return prefix + QStringLiteral("#discussion_r%1").arg(stopId(aStop)); };
+			const auto     linkTo     = [&stopUrl](const std::size_t aStop) { return core::tour_stop_link(stopUrl(aStop).toStdString()); };
+			auto           document   = QJsonDocument::fromJson(QByteArray::fromStdString(aBody));
+			if (aOperation == read_operation::list_issue_comments) {
+				auto entries = std::vector<core::tour_markdown_link>{ };
+				for (std::size_t index = 0U; index < stops.size(); ++index) {
+					entries.push_back({ .Label = std::string{ stops[index].Title }, .Destination = linkTo(index) });
+				}
+				const auto index = core::render_tour_index(entries);
+				if (!index) {
+					return;
+				}
+				auto comments = document.array();
+				comments.append(QJsonObject{ { "id", overviewId },
+											 { "node_id", "IC_authors_tour" },
+											 { "body", text(core::tour_comment_lead) + QStringLiteral("\n\n") + text(*index) },
+											 { "html_url", overview },
+											 { "user", QJsonObject{ { "node_id", "U_fixture-author" }, { "login", "fixture-author" } } } });
+				document = QJsonDocument{ comments };
+			} else if (aOperation == read_operation::list_review_threads) {
+				auto body    = document.object();
+				auto data    = body["data"].toObject();
+				auto repo    = data["repository"].toObject();
+				auto pull    = repo["pullRequest"].toObject();
+				auto threads = pull["reviewThreads"].toObject();
+				auto nodes   = threads["nodes"].toArray();
+				for (qsizetype node = 0; node < nodes.size(); ++node) {
+					auto       thread = nodes[node].toObject();
+					const auto found  = std::ranges::find(stops, thread["id"].toString().toStdString(), &authored_stop::Thread);
+					if (found == stops.end()) {
+						continue;
+					}
+					const auto at         = static_cast<std::size_t>(std::distance(stops.begin(), found));
+					auto       navigation = std::vector<core::tour_markdown_link>{ };
+					if (at > 0U) {
+						navigation.push_back({ .Label = "Previous", .Destination = linkTo(at - 1U) });
+					}
+					navigation.push_back({ .Label = "Tour overview", .Destination = overview.toStdString() });
+					if (at + 1U < stops.size()) {
+						navigation.push_back({ .Label = "Next", .Destination = linkTo(at + 1U) });
+					}
+					const auto written = core::render_tour_stop(found->Title, at + 1U, found->Narrative, navigation);
+					if (!written) {
+						continue;
+					}
+					// The stop is its thread's one comment, by the author.
+					auto comments = thread["comments"].toObject();
+					auto comment  = comments["nodes"].toArray().first().toObject();
+					comment.insert("body", text(*written));
+					comment.insert("bodyText", text(found->Narrative));
+					comment.insert("url", stopUrl(at));
+					comment.insert("fullDatabaseId", QString::number(stopId(at)));
+					comment.insert("updatedAt", "2026-11-30T00:00:00Z");
+					comment.insert("pullRequestReview", QJsonObject{ { "id", "PRR_authors_tour" } });
+					comment.insert("author", QJsonObject{ { "id", "U_fixture-author" }, { "login", "fixture-author" } });
+					comments.insert("nodes", QJsonArray{ comment });
+					comments.insert("totalCount", 1);
+					thread.insert("comments", comments);
+					nodes[node] = thread;
+				}
+				threads.insert("nodes", nodes);
+				pull.insert("reviewThreads", threads);
+				repo.insert("pullRequest", pull);
+				data.insert("repository", repo);
+				body.insert("data", data);
+				document = QJsonDocument{ body };
+			} else {
+				return;
+			}
+			aBody = document.toJson(QJsonDocument::Compact).toStdString();
+		}
+
 		void overlay_published_tour(std::string& aBody, read_operation aOperation, review_submission_fixture_state& aState)
 		{
 			const std::scoped_lock lock{ aState.Mutex };
@@ -2270,6 +2366,7 @@ namespace bpr::app::detail {
 			bool                                             RepeatSessions          = false;
 			bool                                             LargeReviewForeignPosts = false;
 			bool                                             ReviewTourCourse        = false;
+			bool                                             AuthorsPublishedTour    = false;
 			std::shared_ptr<review_submission_fixture_state> PublishedTour;
 
 			bool InlineDrawerMergeConflict = false;
@@ -2367,7 +2464,9 @@ namespace bpr::app::detail {
 			// [[BPR-1852]]. With `--draft-state-probe`, the viewer is the pull
 			// request's author, it is read as a draft until the provider marks
 			// it ready, and GitHub refuses the next change when staged.
-			bool    DraftStateServed           = false;
+			bool DraftStateServed = false;
+			// [[BPR-2460]]. Read as a draft, by its own author.
+			bool    ServedAsDraft              = false;
 			bool    Draft                      = true;
 			bool    RefuseNextDraftStateChange = false;
 			QString DraftNode;
@@ -3911,6 +4010,11 @@ namespace bpr::app::detail {
 					object.insert(QStringLiteral("user"), QJsonObject{ { QStringLiteral("node_id"), QStringLiteral("U_fixture_viewer") }, { QStringLiteral("login"), QStringLiteral("octo-reviewer") } });
 					response->Body = QJsonDocument{ object }.toJson(QJsonDocument::Compact).toStdString();
 				}
+				if (State->ServedAsDraft && !State->DraftStateServed && aRequest.Wire.Operation == read_operation::get_pull_request && response->Status == 200) {
+					auto object = QJsonDocument::fromJson(QByteArray::fromStdString(response->Body)).object();
+					object.insert(QStringLiteral("draft"), true);
+					response->Body = QJsonDocument{ object }.toJson(QJsonDocument::Compact).toStdString();
+				}
 				if (State->DraftStateServed && aRequest.Wire.Operation == read_operation::get_pull_request && response->Status == 200) {
 					auto object = QJsonDocument::fromJson(QByteArray::fromStdString(response->Body)).object();
 					object.insert(QStringLiteral("draft"), State->Draft);
@@ -3955,6 +4059,9 @@ namespace bpr::app::detail {
 				}
 				if (State->ReviewTourCourse) {
 					overlay_review_tour(response->Body, aRequest.Wire.Operation, State->Descriptor);
+				}
+				if (State->AuthorsPublishedTour && response->Status == 200) {
+					overlay_authors_tour(response->Body, aRequest.Wire.Operation, State->Descriptor);
 				}
 				if (State->PublishedTour) {
 					overlay_published_tour(response->Body, aRequest.Wire.Operation, *State->PublishedTour);
@@ -6278,6 +6385,7 @@ namespace bpr::app::detail {
 			Recording->CommentsEditable   = aOptions.EditsComments;
 			Recording->ReviewersServed    = aOptions.RequestsReviewers;
 			Recording->DraftStateServed   = aOptions.ChangesDraftState;
+			Recording->ServedAsDraft      = aOptions.ServesDraft;
 			Recording->PullRequestState   = aOptions.PullRequestState;
 			if (aOptions.ServesReactions) {
 				Recording->Reactions["PRRC_fixture_1"] = core::reaction_summary{
@@ -6291,6 +6399,7 @@ namespace bpr::app::detail {
 			Recording->RecentAccount           = aOptions.RecentAccount;
 			Recording->DistinctAccount         = distinctAccount;
 			Recording->ReviewTourCourse        = aOptions.ReviewTourCourse;
+			Recording->AuthorsPublishedTour    = aOptions.AuthorsPublishedTour;
 			Recording->PublishedTour           = aOptions.ReviewSubmissionServer;
 			Recording->UnboundViewer           = aOptions.ViewerNamesAnotherAccount;
 			Recording->BeforeFilesPage         = aOptions.BeforeFilesPage;

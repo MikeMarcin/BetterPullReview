@@ -70,6 +70,10 @@ namespace bpr::qt {
 		/// [[BPR-2438]], RFC-BPR-0132. Per-agent web search setting.
 		[[nodiscard]] auto web_search() const noexcept -> QComboBox* { return WebSearch; }
 		[[nodiscard]] auto instructions() const noexcept -> QComboBox* { return Instructions; }
+		/// [[BPR-2463]]. How a skill a prompt names reaches this agent, and
+		/// the line under it that says what this kind of agent does.
+		[[nodiscard]] auto skills() const noexcept -> QComboBox* { return Skills; }
+		[[nodiscard]] auto skills_meaning() const noexcept -> QLabel* { return SkillsMeaning; }
 		[[nodiscard]] auto builds() const noexcept -> QCheckBox* { return Builds; }
 		[[nodiscard]] auto problem() const noexcept -> QLabel* { return Problem; }
 		[[nodiscard]] auto buttons() const noexcept -> QDialogButtonBox* { return Buttons; }
@@ -88,6 +92,9 @@ namespace bpr::qt {
 		void fit_height();
 		void settle();
 		void offer_efforts();
+		/// [[BPR-2463]]. Says what the Skills choice does for the protocol
+		/// shown, from `core::decide_skill_delivery`.
+		void explain_skills();
 		/// [[BPR-2303]]. Reads the program field as an app bundle when it
 		/// names one, through the host.
 		void read_bundle();
@@ -116,6 +123,8 @@ namespace bpr::qt {
 		/// [[BPR-2438]], RFC-BPR-0132.
 		QComboBox*        WebSearch     = nullptr;
 		QComboBox*        Instructions  = nullptr;
+		QComboBox*        Skills        = nullptr;
+		QLabel*           SkillsMeaning = nullptr;
 		QCheckBox*        Builds        = nullptr;
 		QLabel*           BuildsMeaning = nullptr;
 		QLabel*           Problem       = nullptr;

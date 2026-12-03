@@ -22,13 +22,18 @@
 ///   and waits a long time before the next one, as the owner's wrapper did.
 /// - `no-status`: `auth status` fails as `--version` does.
 /// - `silent`: a `-p` run writes nothing and exits 3, so no init arrives.
+/// - `wrong-cwd`: a `-p` run reports an unrelated `cwd` in its init frame,
+///   like a sandbox launcher that enters a pre-configured repo path instead of
+///   the process working directory BetterPullReview asked for.
 
 #include <chrono>
 #include <cstddef>
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -85,6 +90,19 @@ namespace {
 		return 0;
 	}
 
+	[[nodiscard]] auto json_escape(const std::string_view aText) -> std::string
+	{
+		auto escaped = std::string{ };
+		escaped.reserve(aText.size());
+		for (const auto character : aText) {
+			if (character == '\\' || character == '"') {
+				escaped.push_back('\\');
+			}
+			escaped.push_back(character);
+		}
+		return escaped;
+	}
+
 	/// \brief One stream JSON turn, as Claude answers through the launcher.
 	auto answer_turn(const std::vector<std::string>& aArguments, const std::string_view aName) -> int
 	{
@@ -95,7 +113,13 @@ namespace {
 		static_cast<void>(std::getline(std::cin, message));
 		const auto resumed = value_after(aArguments, "--resume");
 		const auto session = resumed.empty() ? std::string{ "sandbox-session-1" } : resumed;
-		std::cout << R"({"type":"system","subtype":"init","session_id":")" << session
+		auto       cwd     = std::string{ "/sandbox/unrelated-repo" };
+		if (aName.find("wrong-cwd") == std::string_view::npos) {
+			auto       error = std::error_code{ };
+			const auto path  = std::filesystem::current_path(error);
+			cwd              = error ? std::string{ } : path.generic_string();
+		}
+		std::cout << R"({"type":"system","subtype":"init","cwd":")" << json_escape(cwd) << R"(","session_id":")" << session
 				  << R"(","tools":[],"mcp_servers":[],"model":"claude-sandbox-stub","apiKeySource":"none","claude_code_version":")" << stub_version << "\"}\n"
 				  << std::flush;
 		if (aName.find("signed-out") != std::string_view::npos) {

@@ -745,6 +745,7 @@ class ConfiguredManifestTests(unittest.TestCase):
                 # uncontained and report these three distinct contained
                 # refusals. The pins name observations, not inferred syscalls.
                 "agent-setup-default-read-refused",
+                "agent-session-admission-refused",
                 "private-test-root-refused",
                 "persistent-recovery-open-unavailable",
                 # [[BPR-1797]]. Actual source144de Release/Debug pairs;

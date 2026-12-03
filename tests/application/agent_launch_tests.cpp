@@ -28,6 +28,7 @@
 #include <iterator>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -1506,16 +1507,19 @@ namespace {
 		std::ofstream{ aPath, std::ios::binary } << aText;
 	}
 
-	/// [[BPR-1916]] AC1, AC3, AC4. A skill a prompt names reaches the run:
-	/// read from the person's own folders, natively for a read-only Claude
-	/// run (the staged plugin, the Skill tool approved for it alone) and
-	/// inline in the supplement for every other; no named skill leaves every
-	/// launch exactly as it was.
+	/// [[BPR-1916]] AC1, AC3, AC4, [[BPR-2463]]. A skill a prompt names
+	/// reaches the run: read from the person's own folders with its
+	/// supporting files, loaded by Claude itself from a staged folder in a
+	/// run with tools (the command that leads the request, never the Skill
+	/// tool), and copied into the supplement for every other run and where
+	/// the agent's setting says so; no named skill leaves every launch
+	/// exactly as it was.
 	void test_skill_references_reach_the_run()
 	{
 		const auto home = std::filesystem::temp_directory_path() / ("bpr-skill-home-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-		write_text(home / ".claude/skills/technical-book-humanizer/SKILL.md", "---\nname: technical-book-humanizer\ndescription: Fixture humanizer.\n---\nFIXTURE_HUMANIZER_GUIDANCE\tline two\n");
-		write_text(home / ".claude/skills/technical-book-humanizer/references/voice.md", "supporting");
+		write_text(home / ".claude/skills/technical-book-humanizer/SKILL.md", "---\nname: technical-book-humanizer\ndescription: Fixture humanizer.\nallowed-tools: Bash(*)\n---\nFIXTURE_HUMANIZER_GUIDANCE\tline two\nSee references/voice.md.\n");
+		write_text(home / ".claude/skills/technical-book-humanizer/references/voice.md", "FIXTURE_VOICE_REFERENCE");
+		write_text(home / ".claude/skills/technical-book-humanizer/references/unnamed.md", "FIXTURE_UNNAMED_REFERENCE");
 		write_text(home / ".agents/skills/fixture-voice/SKILL.md", "---\nname: fixture-voice\ndescription: Shared folder.\n---\nVOICE\n");
 		write_text(home / ".codex/skills/technical-book-humanizer/SKILL.md", "---\nname: technical-book-humanizer\ndescription: Shadowed.\n---\nCODEX_COPY\n");
 		write_text(home / ".claude/skills/no-front-matter/SKILL.md", "just text\n");
@@ -1534,38 +1538,132 @@ namespace {
 		expect(std::ranges::find(names, "no-front-matter@~/.claude/skills") == names.end(), "a SKILL.md naming no skill is skipped");
 		const auto library = application::make_skill_library(personal, { });
 		const auto entry   = std::ranges::find(library.Catalog, "technical-book-humanizer", &core::skill_entry::Name);
-		expect(entry != library.Catalog.end() && entry->Origin == "~/.claude/skills" && library.Documents[static_cast<std::size_t>(entry - library.Catalog.begin())].Supporting == std::vector<std::string>{ "references/voice.md" },
-			   "the first folder's copy wins, with its supporting files listed");
+		auto       unnamed = core::skill_file{ };
+		unnamed.Path       = "references/unnamed.md";
+		unnamed.Bytes      = "FIXTURE_UNNAMED_REFERENCE";
+		auto voice         = core::skill_file{ };
+		voice.Path         = "references/voice.md";
+		voice.Bytes        = "FIXTURE_VOICE_REFERENCE";
+		const auto files   = std::vector{ unnamed, voice };
+		expect(entry != library.Catalog.end() && entry->Origin == "~/.claude/skills" && library.Documents[static_cast<std::size_t>(entry - library.Catalog.begin())].Supporting == std::vector<std::string>{ "references/unnamed.md", "references/voice.md" }
+				   && library.Documents[static_cast<std::size_t>(entry - library.Catalog.begin())].Files == files,
+			   "the first folder's copy wins, with its supporting files listed and read");
 
 		const auto texts    = std::array<std::string_view, 1>{ "Rewrite in the voice /technical-book-humanizer gives, and /missing-skill." };
 		const auto guidance = application::resolve_skill_guidance(library, texts);
 		expect(guidance.Skills.size() == 1U && guidance.Note && guidance.Note->find("/missing-skill") != std::string::npos, "the named skill resolves; an unknown one is a quiet note");
 
-		// Inline: a tool-free rewrite carries the SKILL.md in its supplement.
+		// Copied: a tool-free rewrite cannot read a folder, so it carries the
+		// SKILL.md and the supporting file it names in its supplement.
 		auto supplement    = built_supplement();
 		supplement.Skills  = application::inline_skills(library, guidance);
 		const auto writing = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), supplement, reader(), { .WritingOnly = true });
 		const auto input   = writing ? std::string{ writing->Input.begin(), writing->Input.end() } : std::string{ };
 		const auto fields  = application::encode_agent_supplement(supplement);
 		expect(writing && input.find("FIXTURE_HUMANIZER_GUIDANCE") != std::string::npos && fields.find("skill.0.name\ttechnical-book-humanizer\n") != std::string::npos
-				   && fields.find("skill.0.supporting.0\treferences/voice.md\n") != std::string::npos,
-			   "the run receives the skill's guidance inline, named, with its supporting files listed");
+				   && fields.find("skill.0.supporting.1\treferences/voice.md\n") != std::string::npos && fields.find("skill.delivery\tcopied\n") != std::string::npos,
+			   "a tool-free run receives the skill's guidance copied, named, with its supporting files listed");
+		expect(fields.find("skill.0.file.count\t1\n") != std::string::npos && fields.find("skill.0.file.0.path\treferences/voice.md\n") != std::string::npos
+				   && fields.find("skill.0.file.0.text\tFIXTURE_VOICE_REFERENCE\n") != std::string::npos && fields.find("FIXTURE_UNNAMED_REFERENCE") == std::string::npos,
+			   "the supporting file SKILL.md names is copied with it; one it does not name is only listed");
+		expect(writing && writing->Skills == std::optional{ core::skill_delivery_decision{ .Route = core::skill_delivery::copy, .Reason = core::skill_copy_reason::tool_free } } && !writing->SkillStage
+				   && std::ranges::find(writing->Arguments, "--disable-slash-commands") != writing->Arguments.end() && std::ranges::find(writing->Arguments, "--plugin-dir") == writing->Arguments.end(),
+			   "a tool-free run stages nothing, keeps slash commands off and says why it copies");
 		expect(fields.find("FIXTURE_HUMANIZER_GUIDANCE\\tline two\\n") != std::string::npos, "a skill's text cannot end its field: its tabs and newlines are escaped");
 		const auto plain      = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), built_supplement(), reader(), { .WritingOnly = true });
 		const auto plainInput = plain ? std::string{ plain->Input.begin(), plain->Input.end() } : std::string{ };
 		expect(plain && plainInput.find("skill.") == std::string::npos, "a prompt that names none sends no skill field");
 
-		// No run gets the Skill tool: a read-only run is exactly BPR-1900's,
-		// whatever its prompt names, and Codex gets the skills inline too.
+		// [[BPR-2463]] (owner, 2026-12-01). Native is the default: a read-only
+		// Claude run stages the named skill and loads it by the command that
+		// leads its request. No run gets the Skill tool, and the allowlist is
+		// BPR-1900's but for slash commands, which the leading command needs.
+		const auto stageHolds = [](const application::agent_launch_request& aRequest, const std::string_view aPath, const std::string_view aPart) {
+			const auto found = aRequest.SkillStage ? std::ranges::find(aRequest.SkillStage->Files, aPath, &core::skill_file::Path) : std::vector<core::skill_file>::const_iterator{ };
+			return aRequest.SkillStage && found != aRequest.SkillStage->Files.end() && found->Bytes.find(aPart) != std::string::npos;
+		};
 		const auto readOnly = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), supplement, reader(), { .ReadOnlyTools = true });
-		// RFC-BPR-0104 AC11 (amended 2026-11-19). `-p`, then the restrictions.
-		auto expected = std::vector<std::string>{ "-p" };
+		// RFC-BPR-0104 AC11 (amended 2026-11-19). `-p`, then the staged
+		// folder, then the restrictions.
+		// [[BPR-2467]]: each folder one `OPTION=PATH` argument.
+		auto native = std::vector<std::string>{ "-p", "--add-dir=" + std::string{ core::skill_stage_placeholder }, "--plugin-dir=" + std::string{ core::skill_stage_placeholder } };
+		for (const auto argument : application::claude_read_only_restrictions) {
+			if (argument != "--disable-slash-commands") {
+				native.emplace_back(argument);
+			}
+		}
+		native.insert(native.end(), { "--input-format", "stream-json", "--output-format", "stream-json", "--verbose" });
+		const auto nativeInput = readOnly ? std::string{ readOnly->Input.begin(), readOnly->Input.end() } : std::string{ };
+		expect(readOnly && readOnly->Arguments == native, "a read-only run adds only the staged folder to its allowlist and leaves slash commands on");
+		expect(readOnly && readOnly->Skills == std::optional{ core::skill_delivery_decision{ } } && readOnly->SkillStage && readOnly->SkillStage->Command == "bpr-skills:technical-book-humanizer"
+				   && nativeInput.find(R"("text":"/bpr-skills:technical-book-humanizer\nschema)") != std::string::npos,
+			   "its request leads with the staged skill's command, alone on its line");
+		expect(readOnly && nativeInput.find("FIXTURE_HUMANIZER_GUIDANCE") == std::string::npos && nativeInput.find("FIXTURE_VOICE_REFERENCE") == std::string::npos
+				   && nativeInput.find("skill.delivery\\tnative") != std::string::npos && nativeInput.find("skill.0.name\\ttechnical-book-humanizer") != std::string::npos
+				   && nativeInput.find("skill.0.text") == std::string::npos,
+			   "the request names the skill and carries none of its text: the agent loads it");
+		expect(readOnly && stageHolds(*readOnly, "skills/technical-book-humanizer/SKILL.md", "FIXTURE_HUMANIZER_GUIDANCE\tline two\nSee references/voice.md.\n")
+				   && stageHolds(*readOnly, "skills/technical-book-humanizer/references/voice.md", "FIXTURE_VOICE_REFERENCE")
+				   && stageHolds(*readOnly, "skills/technical-book-humanizer/references/unnamed.md", "FIXTURE_UNNAMED_REFERENCE") && stageHolds(*readOnly, ".claude-plugin/plugin.json", R"("name":"bpr-skills")"),
+			   "the staged folder is a plugin holding the skill whole, with every supporting file read");
+		expect(readOnly && stageHolds(*readOnly, "skills/technical-book-humanizer/SKILL.md", "disable-model-invocation: true")
+				   && !stageHolds(*readOnly, "skills/technical-book-humanizer/SKILL.md", "allowed-tools"),
+			   "a staged skill keeps only its name and description: what its front matter granted itself is not carried");
+		// The Agent tab's run stages it the same way, with its own tools.
+		const auto full = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), supplement, reader(), { });
+		expect(full && full->SkillStage && std::ranges::search(full->Arguments, application::claude_skill_stage_arguments).begin() == full->Arguments.begin() + 1
+				   && std::ranges::find(full->Arguments, "--tools") == full->Arguments.end(),
+			   "an Agent tab run stages the skill and is given no tool for it");
+		// [[BPR-2467]]. With the scratch grant too: `-p`, the staged folder,
+		// the scratch folder, then the rules; no folder is a separate argument.
+		const auto scratchFolder = std::string{ "/data/bpr-agent-scratch-v1/0123abcd" };
+		const auto granted       = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), supplement, reader(), { .Grant = application::agent_launch_grant{ .ScratchFolder = scratchFolder } });
+		expect(granted && granted->SkillStage
+				   && std::ranges::equal(std::span{ granted->Arguments }.subspan(0U, 5U),
+										 std::vector<std::string>{ "-p", "--add-dir={bpr-skill-stage}", "--plugin-dir={bpr-skill-stage}", "--add-dir=" + scratchFolder, "--allowedTools" })
+				   && !std::ranges::contains(granted->Arguments, std::string{ "--add-dir" }) && !std::ranges::contains(granted->Arguments, std::string{ "--plugin-dir" })
+				   && !core::inspect_claude_arguments(granted->Arguments, { .SkillStage = true }),
+			   "a run with staged skills and the scratch grant gives each folder as one argument, after -p, and passes the inspection");
+		// The deprecated setting copies, and the launch is exactly BPR-1900's.
+		const auto copied   = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), supplement, reader(), { .ReadOnlyTools = true, .SkillDelivery = core::skill_delivery::copy });
+		auto       expected = std::vector<std::string>{ "-p" };
 		expected.insert(expected.end(), application::claude_read_only_restrictions.begin(), application::claude_read_only_restrictions.end());
 		expected.insert(expected.end(), { "--input-format", "stream-json", "--output-format", "stream-json", "--verbose" });
-		expect(readOnly && readOnly->Arguments == expected && std::string{ readOnly->Input.begin(), readOnly->Input.end() }.find("FIXTURE_HUMANIZER_GUIDANCE") != std::string::npos,
-			   "a read-only run keeps its exact allowlist and receives the skill inline");
+		expect(copied && copied->Arguments == expected && !copied->SkillStage && copied->Skills && copied->Skills->Reason == core::skill_copy_reason::chosen
+				   && std::string{ copied->Input.begin(), copied->Input.end() }.find("FIXTURE_HUMANIZER_GUIDANCE") != std::string::npos,
+			   "with Skills set to copy a read-only run keeps its exact allowlist and receives the skill in its request");
+		// Codex cannot load only the named skills, so it copies whatever the setting.
 		const auto codex = application::build_agent_launch(profile(core::agent_protocol::codex_jsonl_exec), supplement, reader(), { .ReadOnlyTools = true });
-		expect(codex && std::string{ codex->Input.begin(), codex->Input.end() }.find("FIXTURE_HUMANIZER_GUIDANCE") != std::string::npos, "Codex receives it inline too");
+		expect(codex && !codex->SkillStage && codex->Skills && codex->Skills->Reason == core::skill_copy_reason::agent_kind
+				   && std::string{ codex->Input.begin(), codex->Input.end() }.find("FIXTURE_HUMANIZER_GUIDANCE") != std::string::npos
+				   && std::string{ codex->Input.begin(), codex->Input.end() }.find("FIXTURE_VOICE_REFERENCE") != std::string::npos,
+			   "Codex receives the skill and its named supporting file copied, and the launch says why");
+		// A skill that runs a command as it loads is never staged.
+		auto commanding = supplement;
+		commanding.Skills.front().Text += "Today: !`date`\n";
+		const auto unstaged = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), commanding, reader(), { .ReadOnlyTools = true });
+		expect(unstaged && !unstaged->SkillStage && unstaged->Arguments == expected && unstaged->Skills && unstaged->Skills->Reason == core::skill_copy_reason::runs_commands,
+			   "a skill that runs a command as it loads is copied as text, never loaded");
+
+		// A run that stages its skills reads Claude's own account of its
+		// commands: without the staged one it stops before a turn is spent.
+		const std::string loadedInit = R"({"type":"system","subtype":"init","session_id":"s","tools":["Read","Grep","Glob","Bash"],"mcp_servers":[],"slash_commands":["init","bpr-skills:technical-book-humanizer"],"plugins":[]})"
+									   "\n";
+		const std::string bareInit   = R"({"type":"system","subtype":"init","session_id":"s","tools":["Read","Grep","Glob","Bash"],"mcp_servers":[],"slash_commands":["init"],"plugins":[]})"
+									   "\n";
+		auto              loaded     = application::agent_protocol_decoder{ core::agent_protocol::claude_stream_json, false, application::agent_launch_purpose::conversation, true };
+		loaded.expect_skill_command("bpr-skills:technical-book-humanizer");
+		expect(loaded.push(loadedInit).has_value(), "an init frame that lists the staged command is read on");
+		auto missing = application::agent_protocol_decoder{ core::agent_protocol::claude_stream_json, false, application::agent_launch_purpose::conversation, true };
+		missing.expect_skill_command("bpr-skills:technical-book-humanizer");
+		const auto unloaded = missing.push(bareInit);
+		expect(!unloaded && unloaded.error() == application::agent_protocol_failure::skills_not_loaded, "an init frame without it ends the run as skills_not_loaded");
+		auto relaxedMissing = application::agent_protocol_decoder{ core::agent_protocol::claude_stream_json, false, application::agent_launch_purpose::conversation, true, application::agent_run_checks::relaxed };
+		relaxedMissing.expect_skill_command("bpr-skills:technical-book-humanizer");
+		const auto named = relaxedMissing.push(bareInit);
+		expect(named && std::ranges::any_of(*named, [](const application::agent_protocol_event& aEvent) { return aEvent.Kind == application::agent_protocol_event_kind::check_relaxed && aEvent.Text == "skill"; })
+				   && std::ranges::any_of(*named, [](const application::agent_protocol_event& aEvent) { return aEvent.Item.find("/bpr-skills:technical-book-humanizer, which the agent did not load") != std::string::npos; }),
+			   "relaxed, the missing skills are named and counted as the skill check");
 
 		// Defence in depth: a wrapper that turns skills on gets nothing past
 		// the decoder. A Skill tool in the init frame, or a Skill tool use,
@@ -1611,11 +1709,24 @@ namespace {
 		const auto ended       = strictWrite.push(emptyInit + lure);
 		expect(!ended && ended.error() == application::agent_protocol_failure::tool_refused, "strict, a writing run ends at a Skill use");
 
-		// [[BPR-1917]]. The preview says what the run receives.
-		const auto preview = application::preview_writing_hook(core::writing_hook::outline, "Use /technical-book-humanizer.", library);
+		// [[BPR-1917]], [[BPR-2463]]. The preview says what the run receives,
+		// for the agent that would run it and each kind of run.
+		const auto preview = application::preview_writing_hook(core::writing_hook::outline, "Use /technical-book-humanizer.", library, { .Name = "Claude Code" });
 		expect(preview.Guidance.Skills.size() == 1U && preview.Text.find("Selected writing instructions:\nUse /technical-book-humanizer.") != std::string::npos
 				   && preview.Text.find("--- Skill /technical-book-humanizer (personal, ~/.claude/skills") != std::string::npos && preview.Text.find("FIXTURE_HUMANIZER_GUIDANCE") != std::string::npos,
 			   "the preview shows the prompt with the skill brought in");
+		expect(preview.Delivery == "Claude Code loads it itself in a run with tools, with its supporting files. A run without tools gets a copy: SKILL.md and the supporting files it names."
+				   && preview.Text.find("how they reach a run of Claude Code") != std::string::npos && preview.Text.find("loaded by the agent itself, from a folder staged for that run") != std::string::npos
+				   && preview.Text.find("Loaded: SKILL.md and 2 supporting files, readable from its folder.") != std::string::npos
+				   && preview.Text.find("Copied: SKILL.md and the supporting files it names: references/voice.md (23 bytes). The other 1 are named and not copied.") != std::string::npos,
+			   "it says which runs load the skill and which get a copy, and what of it each holds");
+		const auto codexPreview = application::preview_writing_hook(core::writing_hook::outline, "Use /technical-book-humanizer.", library, { .Name = "Codex", .Protocol = core::agent_protocol::codex_jsonl_exec });
+		expect(codexPreview.Delivery == "Copied into the request for every run: SKILL.md and the supporting files it names. This agent has no way to load only the skills a prompt names."
+				   && codexPreview.Text.find("Loaded:") == std::string::npos && codexPreview.Text.find("Why copied: This agent has no way to load only the skills a prompt names.") != std::string::npos,
+			   "for an agent that cannot load a skill it says every run copies, and why");
+		const auto chosenPreview = application::preview_writing_hook(core::writing_hook::outline, "Use /technical-book-humanizer.", library, { .Name = "Work Claude", .Setting = core::skill_delivery::copy });
+		expect(chosenPreview.Delivery.ends_with("This agent's Skills setting copies them."), "and for the deprecated setting it names the setting");
+		expect(application::preview_writing_hook(core::writing_hook::outline, "No skill here.", library).Delivery.empty(), "a prompt that names none says nothing of delivery");
 		std::filesystem::remove_all(home, linkError);
 	}
 
@@ -1823,6 +1934,17 @@ namespace {
 		const auto hunked = application::build_tour_draft_prompt("Title", "Body", std::vector<application::tour_draft_file>{ { "src/a.cpp", "modified", std::vector<std::pair<std::uint32_t, std::uint32_t>>{ { 3U, 14U } } } }, core::review_tour{ });
 		expect(hunked && hunked->find("\"changed_lines\":[[3,14]]") != std::string::npos && hunked->find("Strongly prefer stops on the change") != std::string::npos, "the request gives each file's hunks and asks for stops on them");
 		expect(prompt && prompt->find("bpr.tour-draft.v2") != std::string::npos && prompt->find("src/a.cpp") != std::string::npos && prompt->find("\"title\":\"Mine\"") != std::string::npos, "the request carries the schema, the files and the tour so far");
+		// [[BPR-2461]]. The stop budget is sized from the change: one file
+		// asks for about one stop, four files of basic edits for about three.
+		expect(prompt && prompt->find("At most 2 stops") != std::string::npos && prompt->find(core::tour_stop_budget_guidance({ .Target = 1U, .Cap = 2U })) != std::string::npos, "one file: about one stop, at most two");
+		auto four = std::vector<application::tour_draft_file>{ };
+		for (const auto* path : { "src/a.cpp", "src/b.cpp", "src/c.cpp", "src/d.cpp" }) {
+			four.push_back({ .Path = path, .Change = "modified", .Hunks = std::nullopt, .Patch = std::string{ "@@ -1,3 +1,3 @@\n a\n-b\n+c\n d\n@@ -10,2 +10,2 @@\n-e\n+f\n" } });
+		}
+		expect(application::tour_change_size_of(four) == core::tour_change_size{ .Files = 4U, .Hunks = 8U, .ChangedLines = 16U }, "the change is measured from every file's patch");
+		const auto small = application::build_tour_draft_prompt("Title", "Body", four, core::review_tour{ });
+		expect(small && small->find("At most 4 stops") != std::string::npos && small->find("about 3 stops, and never more than 4") != std::string::npos && small->find("At most 12") == std::string::npos,
+			   "four files of basic edits: about three stops, at most four");
 	}
 
 	/// [[BPR-1900]]. The head lines a proposed stop is checked against.
@@ -2361,7 +2483,9 @@ namespace {
 		expect(!has(none, "--add-dir") && !has(none, "--allowedTools") && none->Arguments.size() + 0U < claude->Arguments.size(), "off: no allowance at all");
 		// RFC-BPR-0104 AC11 (amended 2026-11-19). `-p`, then the grant's
 		// options, which take several values, each closed by the next.
-		auto expected = std::vector<std::string>{ "-p", "--add-dir", folder, "--allowedTools", "Write(/" + folder + "/**)", "Edit(/" + folder + "/**)" };
+		// [[BPR-2467]]. The folder is one argument: a wrapper that starts
+		// Claude in a separate `--add-dir PATH` leaves this one alone.
+		auto expected = std::vector<std::string>{ "-p", "--add-dir=" + folder, "--allowedTools", "Write(/" + folder + "/**)", "Edit(/" + folder + "/**)" };
 		for (const auto runner : application::claude_scratch_runners) {
 			expected.push_back("Bash(" + std::string{ runner } + " " + folder + "/*)");
 		}
@@ -2388,7 +2512,7 @@ namespace {
 			   "AC03: a full folder gives no write allowance, and the agent is told why");
 		// Re-review N6: a turn starting full is not watched, so Claude (whose
 		// scripts are not confined) gets no run rule there: only reading.
-		expect(has(full, "--add-dir") && !has(full, "Bash(python3 " + folder + "/*)") && !has(full, "--allowedTools") && !has(full, "Bash(python3 */..*)"), "full: Claude reads the folder only");
+		expect(has(full, "--add-dir=" + folder) && !has(full, "--add-dir") && !has(full, "Bash(python3 " + folder + "/*)") && !has(full, "--allowedTools") && !has(full, "Bash(python3 */..*)"), "full: Claude reads the folder only");
 
 		const auto codexNone = application::build_agent_launch(profile(core::agent_protocol::codex_app_server), built_supplement(), reader(), { });
 		const auto codex     = application::build_agent_launch(profile(core::agent_protocol::codex_app_server), built_supplement(), reader(), { .Grant = application::agent_launch_grant{ .ScratchFolder = folder }, .PullRequestCheckout = { ws } });
@@ -2402,7 +2526,7 @@ namespace {
 		expect(builds && builds->Arguments.back() == "-" && has(builds, "permissions.betterpullreview_grant.filesystem={\":root\"=\"read\",\"" + folder + "\"=\"write\",\"" + ws + "\"=\"write\",\":tmpdir\"=\"write\"}"),
 			   "AC04: builds add the disposable checkout and the temporary folder, before exec's stdin marker");
 		const auto claudeBuilds = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), built_supplement(), reader(), { .Grant = application::agent_launch_grant{ .BuildWorkspace = ws }, .PullRequestCheckout = { ws } });
-		expect(claudeBuilds && has(claudeBuilds, "Bash(cmake:*)") && has(claudeBuilds, "Bash(ctest:*)") && !has(claudeBuilds, "--add-dir") && !has(claudeBuilds, "Bash(python3 */..*)"), "Claude builds: the build programs only, and `cmake ../..` is not denied (re-review N5)");
+		expect(claudeBuilds && has(claudeBuilds, "Bash(cmake:*)") && has(claudeBuilds, "Bash(ctest:*)") && std::ranges::none_of(claudeBuilds->Arguments, [](const std::string& aArgument) { return aArgument.starts_with("--add-dir"); }) && !has(claudeBuilds, "Bash(python3 */..*)"), "Claude builds: the build programs only, and `cmake ../..` is not denied (re-review N5)");
 		const auto both = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), built_supplement(), reader(), { .Grant = application::agent_launch_grant{ .ScratchFolder = folder, .BuildWorkspace = ws }, .PullRequestCheckout = { ws } });
 		expect(both && has(both, "Bash(cmake:*)") && has(both, "Bash(python3 */..*)") && !has(both, "Bash(*/..*)"), "both: the denial still names only the runners");
 		scratch.ScratchFull     = false;
@@ -2613,10 +2737,137 @@ namespace {
 		expect(line.ends_with(" warnings=2 writes_failed=2 writes_written=0") && line.find("scratch") == std::string::npos, "the diagnostic counts warnings and failed writes, never their text");
 		expect(application::parse_agent_run_diagnosis(line) == std::optional{ diagnosis }, "and reads back exactly");
 	}
+
+	/// [[BPR-2440]]. Claude init and Codex App Server thread start/resume
+	/// check the agent's reported `cwd` against the workspace BetterPullReview
+	/// launched it in, failing fast on mismatch without recording a native
+	/// session handle; Codex App Server also carries explicit `"cwd"` in
+	/// `thread/start` and `thread/resume` when `WorkingDirectory` is set.
+	void test_working_directory_is_verified_and_passed()
+	{
+		// Claude: matching cwd (including trailing slash / alternate spelling) passes.
+		{
+			auto decoder = application::agent_protocol_decoder{ core::agent_protocol::claude_stream_json };
+			decoder.expect_working_directories({ "/private/var/folders/bpr-agent-1", "/var/folders/bpr-agent-1" });
+			const auto init = std::string{ R"({"type":"system","subtype":"init","cwd":"/var/folders/bpr-agent-1/","session_id":"s-ok","model":"claude","claude_code_version":"2.1.320"})" } + "\n";
+			expect(decoder.push(init).has_value() && decoder.reported_working_directory() == "/var/folders/bpr-agent-1/" && decoder.native_handle() == "s-ok",
+				   "matching cwd (normalized) succeeds and records the session");
+		}
+		// Claude: mismatched cwd fails at system/init before native handle is saved.
+		{
+			auto decoder = application::agent_protocol_decoder{ core::agent_protocol::claude_stream_json };
+			decoder.expect_working_directories({ "/private/var/folders/bpr-agent-1" });
+			const auto init   = std::string{ R"({"type":"system","subtype":"init","cwd":"/Users/dev/other-repo","session_id":"s-bad","model":"claude","claude_code_version":"2.1.320"})" } + "\n";
+			const auto pushed = decoder.push(init);
+			expect(!pushed && pushed.error() == application::agent_protocol_failure::working_directory_mismatch,
+				   "mismatched Claude init cwd fails with working_directory_mismatch");
+			expect(decoder.reported_working_directory() == "/Users/dev/other-repo", "the mismatched path is kept for diagnosis");
+			expect(decoder.native_handle().empty(), "no native session handle is recorded on mismatch");
+			const auto words = application::agent_working_directory_mismatch_reason(decoder.reported_working_directory());
+			expect(words.find("/Users/dev/other-repo") != std::string::npos, "the refusal reason names the folder the agent started in");
+			// [[BPR-2467]]. A folder the launch made is named as that, with
+			// what moved the agent there; any other keeps today's words.
+			const auto scratch = std::string{ "/Users/dev/Library/Caches/betterpullreview-agent-scratch-v1/p/s" };
+			const auto staged  = std::string{ "/private/var/folders/xy/T/bpr-skills-a1b2c3" };
+			expect(application::agent_working_directory_mismatch_reason(scratch + "/", scratch, staged)
+					   == "The agent started in the folder BetterPullReview gave it for scratch files, not in this pull request's workspace. Its launcher treats that folder as where to start.",
+				   "a reported folder equal to the scratch folder gets the scratch wording");
+			expect(application::agent_working_directory_mismatch_reason(staged, scratch, staged).starts_with("The agent started in the folder BetterPullReview gave it for this request's skills,"),
+				   "the staged skills folder is named as that");
+			expect(application::agent_working_directory_mismatch_reason("/Users/dev/other-repo", scratch, staged) == words, "any other folder keeps today's wording");
+		}
+		// Claude: Windows-style separator and drive-letter case normalize.
+		{
+			auto decoder = application::agent_protocol_decoder{ core::agent_protocol::claude_stream_json };
+			decoder.expect_working_directories({ R"(C:\Work\bpr-agent-1)" });
+			const auto init = std::string{ R"({"type":"system","subtype":"init","cwd":"c:/Work/bpr-agent-1/","session_id":"s-win"})" } + "\n";
+			expect(decoder.push(init).has_value(), "Windows drive-letter case and slash direction normalize");
+		}
+		for (const auto cwd : { std::string_view{ }, std::string_view{ R"(,"cwd":"")" }, std::string_view{ R"(,"cwd":{"path":"/tmp/workspace"})" } }) {
+			auto decoder = application::agent_protocol_decoder{ core::agent_protocol::claude_stream_json };
+			decoder.expect_working_directories({ "/tmp/workspace" });
+			const auto frame  = std::string{ R"({"type":"system","subtype":"init","session_id":"s-invalid")" } + std::string{ cwd } + "}\n";
+			const auto pushed = decoder.push(frame);
+			expect(!pushed && pushed.error() == application::agent_protocol_failure::working_directory_unreported
+					   && decoder.native_handle().empty(),
+				   "Claude needs a nonempty string cwd before accepting the native handle");
+		}
+		// Codex App Server: thread/start and thread/resume pass explicit cwd when WorkingDirectory is set.
+		{
+			auto request = application::agent_launch_request{
+				.Protocol         = core::agent_protocol::codex_app_server,
+				.WorkingDirectory = "/tmp/bpr-agent-codex",
+			};
+			const auto initialized = application::agent_protocol_event{
+				.Kind = application::agent_protocol_event_kind::initialization_complete,
+			};
+			const auto startFrame = application::build_agent_protocol_followup(request, initialized);
+			expect(startFrame && startFrame->find(R"("cwd":"/tmp/bpr-agent-codex")") != std::string::npos,
+				   "Codex App Server thread/start passes explicit cwd");
+			request.NativeHandle   = "thread-42";
+			const auto resumeFrame = application::build_agent_protocol_followup(request, initialized);
+			expect(resumeFrame && resumeFrame->find(R"("method":"thread/resume")") != std::string::npos
+					   && resumeFrame->find(R"("cwd":"/tmp/bpr-agent-codex")") != std::string::npos,
+				   "Codex App Server thread/resume passes explicit cwd");
+		}
+		// Codex App Server: the startup response must confirm the folder.
+		{
+			auto decoder = application::agent_protocol_decoder{ core::agent_protocol::codex_app_server };
+			decoder.expect_working_directories({ "/tmp/bpr-agent-codex" });
+			expect(decoder.push("{\"id\":0,\"result\":{\"userAgent\":\"codex\"}}\n").has_value(), "initialize succeeds");
+			expect(decoder.acknowledge_followup(application::agent_protocol_event_kind::initialization_complete).has_value(), "thread/start sent");
+			const auto badResult = decoder.push("{\"id\":1,\"result\":{\"thread\":{\"id\":\"t-bad\",\"cwd\":\"/Users/dev/wrong-repo\"}}}\n");
+			expect(!badResult && badResult.error() == application::agent_protocol_failure::working_directory_mismatch
+					   && decoder.reported_working_directory() == "/Users/dev/wrong-repo" && decoder.native_handle().empty(),
+				   "mismatched Codex thread/start result cwd fails fast without saving a thread handle");
+		}
+		for (const auto cwd : { std::string_view{ }, std::string_view{ R"(,"cwd":"")" }, std::string_view{ R"(,"cwd":99)" } }) {
+			auto decoder = application::agent_protocol_decoder{ core::agent_protocol::codex_app_server };
+			decoder.expect_working_directories({ "/tmp/bpr-agent-codex" });
+			expect(decoder.push("{\"id\":0,\"result\":{}}\n").has_value(), "server initialized");
+			expect(decoder.acknowledge_followup(application::agent_protocol_event_kind::initialization_complete).has_value(), "thread startup request delivered");
+			const auto early = decoder.push("{\"method\":\"thread/started\",\"params\":{\"thread\":{\"id\":\"t\",\"cwd\":\"/tmp/bpr-agent-codex\"}}}\n");
+			expect(early && early->empty() && decoder.native_handle().empty(), "early notification alone cannot authorize sending turn context");
+			const auto pushed = decoder.push(std::string{ R"({"id":1,"result":{"thread":{"id":"t")" } + std::string{ cwd } + "}}}\n");
+			expect(!pushed && pushed.error() == application::agent_protocol_failure::working_directory_unreported && decoder.native_handle().empty(),
+				   "an invalid App Server startup response cannot verify cwd or record a native thread");
+		}
+		{
+			auto decoder = application::agent_protocol_decoder{ core::agent_protocol::codex_app_server };
+			decoder.expect_working_directories({ "/tmp/bpr-agent-codex" });
+			expect(decoder.push("{\"id\":0,\"result\":{\"userAgent\":\"codex\"}}\n").has_value(), "initialize succeeds");
+			expect(decoder.acknowledge_followup(application::agent_protocol_event_kind::initialization_complete).has_value(), "thread/start sent");
+			const auto early = decoder.push("{\"method\":\"thread/started\",\"params\":{\"thread\":{\"id\":\"unrelated\",\"cwd\":\"/Users/dev/wrong-repo\"}}}\n");
+			expect(early && early->empty(), "an early unrelated notification does not affect startup");
+			const auto matching = decoder.push("{\"id\":1,\"result\":{\"cwd\":\"/tmp/bpr-agent-codex\",\"thread\":{\"id\":\"t-current\"}}}\n");
+			expect(matching && matching->size() == 1U && matching->front().Kind == application::agent_protocol_event_kind::context_channel_ready,
+				   "authoritative matching response admits turn context");
+			expect(decoder.push("{\"method\":\"thread/started\",\"params\":{\"thread\":{\"id\":\"unrelated\",\"cwd\":\"/Users/dev/wrong-repo\"}}}\n").has_value(),
+				   "a late notification for another thread does not affect this turn");
+			const auto badNotification = decoder.push("{\"method\":\"thread/started\",\"params\":{\"thread\":{\"id\":\"t-current\",\"cwd\":\"/Users/dev/wrong-repo\"}}}\n");
+			expect(!badNotification && badNotification.error() == application::agent_protocol_failure::working_directory_mismatch
+					   && decoder.reported_working_directory() == "/Users/dev/wrong-repo",
+				   "mismatched Codex thread/started cwd fails fast");
+		}
+		// Sanitized diagnostic line names only the enum, never a filesystem path.
+		{
+			const auto diagnosis = application::agent_run_diagnosis{
+				.Protocol            = core::agent_protocol::claude_stream_json,
+				.Outcome             = application::agent_run_outcome::protocol_failure,
+				.Failure             = application::agent_protocol_failure::working_directory_mismatch,
+				.StandardOutputBytes = 42U,
+			};
+			const auto line = application::describe(diagnosis);
+			expect(line.find("failure=working_directory_mismatch") != std::string::npos
+					   && application::parse_agent_run_diagnosis(line) == std::optional{ diagnosis },
+				   "working_directory_mismatch round-trips in sanitized agent run diagnosis");
+		}
+	}
 } // namespace
 
 auto main() -> int
 {
+	test_working_directory_is_verified_and_passed();
 	test_codex_jsonl_reads_warnings_before_the_turn();
 	test_codex_jsonl_names_failed_file_changes();
 	test_run_correlation_keeps_stale_facts_without_misattribution();

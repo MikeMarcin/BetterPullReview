@@ -496,7 +496,7 @@ namespace bpr::qt {
 			}
 			if (TrayPages != nullptr) {
 				const auto index = TrayTabs->currentIndex();
-				if (local && index == tray_comments_tab) {
+				if (local && index == tray_comments_tab && DrawerTabs.Context != core::drawer_context::report) {
 					TrayPages->setCurrentWidget(LocalDraft->notes_page());
 				} else if (index >= 0 && index < TrayPages->count()) {
 					TrayPages->setCurrentIndex(index);
@@ -596,15 +596,9 @@ namespace bpr::qt {
 		// is the window's own Tour panel, which the composition gives the
 		// draft's tour.
 		if (TrayPages != nullptr && TrayTabs != nullptr) {
+			// `present_tray_tab` shows it for the Comments tab while a
+			// local draft shows ([[BPR-2458]]: the tray's one change handler).
 			TrayPages->addWidget(LocalDraft->notes_page());
-			connect(TrayTabs, &QTabBar::currentChanged, this, [this](const int aIndex) {
-				if (LocalDraftShown && aIndex == tray_comments_tab) {
-					TrayPages->setCurrentWidget(LocalDraft->notes_page());
-					if (CommentsTools != nullptr) {
-						CommentsTools->hide();
-					}
-				}
-			});
 		}
 		// A stop's lines are the viewer's selection, on the candidate's side.
 		LocalDraft->set_comparison_links(
@@ -630,6 +624,9 @@ namespace bpr::qt {
 				if (current_modality() != review_modality::review) {
 					choose_modality(review_modality::review);
 				}
+				// RFC-BPR-0133. A stop's place shows its lines in place of
+				// the tour's tab; the drawer then follows the tour.
+				close_local_tour_tab();
 				if (aFirst == 0U) {
 					return;
 				}

@@ -94,3 +94,13 @@ offering Go to draft.
   historical high water BPR-1866`: other branches in the shared repository
   have allocated up to BPR-1866, and main's counter is behind them, not this
   card's.
+
+## 0.5.5 qualification follow-up
+
+Build 114 opened the off-hunk draft composer, then refused the agent's
+Draft comment because the placement warning disabled Publish. The
+composition now checks whether the selected private draft is editable.
+The reviewed change is limited to `window_agent_chat.cpp` after the matching
+`ecabf8109` app manifest. The edit retains the exact scope, anchor, revision
+and conflict checks. The existing draft-delete course exercises the off-hunk
+agent draft through save, delete and restart.

@@ -205,7 +205,8 @@ does not change. The core routes the pick (`route_workbench_thread`): the
 window reports the destination asked for, whether the row is my draft, and
 which of Discuss's filters would hide the thread (File scope on another
 file, Only new on a thread with nothing new, Hide resolved on a resolved
-thread, an Overview count's list that leaves it out). Discuss turns off
+thread, an Overview count's list that leaves it out, Replies to you on a
+thread with no reply to me that waits). Discuss turns off
 exactly those and no other, and its notice says so: "To show this thread,
 Discuss turned off File scope, Only new and Hide resolved." The notice goes
 when the reviewer changes a filter or picks again. My draft is written beside
@@ -220,6 +221,34 @@ same new markers and Mark read/unread actions in Discuss. The Status drawer's
 disappears when the count reaches zero. Next new comment (⌥N on macOS)
 visits file threads first, then pathless posts in Discuss order, widening
 Discuss's file scope when needed. Open in Review is unavailable for a pathless post.
+
+**Replies to me that still wait** (owner, 2026-12-01: "I should be able to
+click on '1 reply to you' in the overview to see the replies to me in discuss?
+Although more useful would be unread, unresolved, and unresponded to (by me)
+replies to me."). A reply to me waits while three things hold: I have not read
+it, its thread is not resolved, and I have not answered it (no post of mine
+follows it in the thread). It is to me when I wrote in the thread before it, or
+when it mentions me as GitHub links a mention; a pull request comment or a
+review summary that mentions me is one too. An outdated thread counts as any
+other. The core decides this per conversation (`decide_replies_to_me`), and
+the Status drawer and Discuss both show that one decision:
+
+- The Status drawer's Needs attention ends with **N new replies to you**, and
+  under it who wrote them ("From jiayin and tbutler"), led by "In 5 threads,"
+  when a thread holds several. The row is the action, as the conflicts row is:
+  a press, Return or Space opens Discuss on the whole pull request with
+  **Replies to you** on, the list holding the keyboard and no thread opened,
+  so arriving reads nothing. With none waiting there is no row.
+- Discuss's band has the chip **Replies to you** after Fold bots, with the same
+  count in blue. On, Discuss lists only the conversations holding such a reply;
+  the open thread is kept while it is read, as with Only new. Up, Down and next
+  new comment move among what is listed, and next new comment leaves the chip
+  on. It is off when a pull request opens and is not remembered for the next
+  one. Clear filters and an Overview count's drill-down turn it off.
+- Reading a reply, answering it or resolving its thread takes it out of the
+  count and, once the thread is closed, out of the list, without a refresh.
+  With the chip on and nothing left the list says "No new replies to you.
+  Clear filters to show every thread."
 
 [[BPR-1667]] distinguishes an empty overall review comment from that review's
 file comments. Approved and Commented summaries without prose say “No overall
@@ -714,7 +743,8 @@ name and keeps it whole in its tooltip. A drawer's scroll area shows no
 horizontal bar and has no sideways range, since a trackpad pans one whose bar
 is only hidden. This holds for every tab of every drawer: Overview's Status,
 Commits, Comments, Tour and Agent; Review's Comments, Tour and Agent;
-Author's Workflow, Tour and Agent; and a local draft's tabs.
+Author's Workflow, Tour and Agent; a local draft's tabs; and the one tab the
+drawer has beside a report (Chats) or the tour's tab (Tour), [[BPR-2458]].
 `qt_drawer_surfaces_fit_scale_100`, `_125` and `_200` hold each of them to it
 at the narrowest and a wide width in all four themes.
 
@@ -722,21 +752,31 @@ The right drawer is held to it in the application's own window as well (the
 owner, 2026-11-25: "This made the drawer have a horizontal scroll which
 should have been disallowed by our tests."). `application_composed_drawer_fit_scale_100`,
 `_200` and, on macOS, `_cocoa` run the composed desktop with the Fixture agent
-through Comments (with a file in front, and beside a review's report in front,
-where it holds no file's comments), the Agent tab (ready, answered, a report, a running turn
+through Comments (with a file in front), the report's drawer (beside a
+review's report in front the drawer's one tab is Chats, [[BPR-2458]]: how to
+start one, the finding's chat open in it and answered, and the list of chats
+after it closes), the Agent tab (ready, answered, a report, a running turn
 over its pending list, the report of a run that stopped and that run's log
 shown, and after a push the card of a session that read the earlier head, the
 card of a refused question, a question typed while that card waits, and the
 new session its New session opens with the refused question running and then
-answered), the Tour tab (nothing
-drafted, Draft Tour running, its proposal waiting before any of it is applied,
-a proposed text being edited, Reset tour asked and done, one proposed stop
-added while the other waits, the route, a stop being written and its removal
-asked, a revision's parts waiting on the stops they change) and its chat
-column (a stop's chat new, answered, queued, with a suggestion, with that
-suggestion being edited and after the stop's Enhance; the whole tour's chat as
-its toggle opens it after Draft Tour, answered and with a revision; a chat
-whose session read the earlier head), and the side chat about a finding beside
+answered), the tour (RFC-BPR-0133: the author's invitation in the drawer; the
+tour's tab with nothing drafted, Draft Tour running, its proposal waiting
+before any of it is applied, a proposed text being edited, Reset tour asked
+and done, one proposed stop added while the other waits, the stops as cards, a
+stop being written and its removal asked, a revision's parts waiting on the
+stops they change, and the tab in the narrowest window; beside the tab, the
+drawer's Tour tab holding the tour's chats: none yet, a stop's chat new,
+answered, queued, with a suggestion, with that suggestion being edited and
+after the stop's Enhance, the list of chats, the whole tour's chat as its
+toggle opens it after Draft Tour, answered and with a revision, and a chat
+whose session read the earlier head; beside a file, the follower at a stop and
+at the next), the three document tabs in front in turn ([[BPR-2458]]: the
+file's tab with the Agent tab it was left on, its thread where it was read and
+a question half typed; the report's tab with its chats alone; the tour's tab
+with Tour alone and the chat that was open; each back as it was left, at the
+drawer's width, and Open Agent beside the tour's tab bringing the file's tab
+in front), and the side chat about a finding beside
 the code, answered, at each width its column can have. It also holds those states to what their
 cards say: the prompts wait while the revision card does, New session shows
 the empty session before the kept message runs in it, and the first question
@@ -822,16 +862,18 @@ the others' glyphs, then glyphs only, each tab's tooltip naming it.
 - **Agent** is the same Agent tab and conversation as Review's; asked on
   Overview, a question is about the pull request, so no lines go with it and
   the suggested prompts name no file or lines. ⌘I and ⌥⇧A open it here.
-- **Tour** presents and routes; writing and following stay in Review. For a
-  tour I can edit it shows the brief (Problem, Solution), the stops in order
-  each with its readiness ring and word (Ready, Editing, Needs attention,
-  Suggested), whether the tour is a private draft or published, and **Continue
-  in Review**, which opens Review's Tour tab at the stop it was on. The author
-  with no tour sees one sentence and **Prepare review tour** (⌥T still works;
-  the icon on the tab row is gone). Any reader of a published tour sees its
-  brief and stop titles, read-only, and **Start tour**, which imports it as
-  Review's Import does and opens Review at its first stop. With no tour and
-  not the author there is no Tour tab.
+- **Tour** presents and routes; writing happens in the tour's tab and
+  following in the drawer (RFC-BPR-0133). For the author's own tour it shows
+  the stops in order each with its readiness ring and word (Ready, Editing,
+  Needs attention, Suggested), whether the tour is a private draft or
+  published, and **Open tour**, which opens the tour's tab, in Author, at the
+  stop it was on. The author with no tour sees one sentence and **Prepare
+  review tour** (⌥T still works; the icon on the tab row is gone). Any reader
+  of a published tour sees its stop titles, read-only, and **Start tour**,
+  which imports it as Review's Import does and follows it in the drawer from
+  its first stop. With no tour and not the author there is no Tour tab, and a
+  private draft written on someone else's pull request before RFC-BPR-0133 is
+  kept on disk and shown nowhere.
 
 Comments, Notes and Agent are not copies. The window owns one conversation
 panel, one notes panel and one agent page, and moves each between Review's tray
@@ -1860,9 +1902,9 @@ never invents enabled state.
 | Show the selected thread's row in Threads, from Review ([[BPR-1586]]) | `Ctrl+Alt+4` (⌥⌘4) |
 | In Threads' list, the cursor's row menu ([[BPR-1356]]) | `Menu`, `Shift+F10` |
 | In Finish your review's pending comments: select more; select every comment; copy the selected with their files and lines; the row menu ([[BPR-1719]]) | Shift-click, Cmd-click (Ctrl-click), `Shift+Up` / `Shift+Down`; `Ctrl+A` (⌘A); `Ctrl+C` (⌘C); `Menu`, `Shift+F10` |
-| Zoom In on the comparison's code ([[BPR-1336]]) | `Ctrl+=` or `Ctrl++` (⌘= or ⌘+); Ctrl+wheel (⌘-scroll) or pinch out over the code |
-| Zoom Out on the comparison's code ([[BPR-1336]]) | `Ctrl+-` (⌘−); Ctrl+wheel (⌘-scroll) or pinch in over the code |
-| Actual Size: the comparison's code at Code size ([[BPR-1336]], [[BPR-1535]]) | `Ctrl+0` (⌘0) |
+| Zoom In on the comparison's code ([[BPR-1336]]), or on conversations and reports when one has the keyboard or is the page in front (Text zoom) | `Ctrl+=` or `Ctrl++` (⌘= or ⌘+); Ctrl+wheel (⌘-scroll) or pinch out over the code or the text |
+| Zoom Out, as Zoom In ([[BPR-1336]]) | `Ctrl+-` (⌘−); Ctrl+wheel (⌘-scroll) or pinch in over the code or the text |
+| Actual Size: the comparison's code at Code size, or the text at the interface's size ([[BPR-1336]], [[BPR-1535]]) | `Ctrl+0` (⌘0) |
 | Home: show Home, or leave it for the review ([[BPR-0650]], [[BPR-1535]]) | `Ctrl+Shift+H` (⌘⇧H) |
 | Help > Keyboard Shortcuts ([[BPR-1567]]) | `Ctrl+/` (⌘/) |
 
@@ -1889,7 +1931,9 @@ character is typed and no window shortcut on that key fires. The read-only
 code panes leave such a key to the window.
 The three zoom commands sit in View after Updates Line, between separators,
 and the resident desktop menu bar offers them disabled with the same keys
-([[BPR-0796]]).
+([[BPR-0796]]). They step Diff zoom or Text zoom by where the keyboard is
+([Text zoom](appearance-and-accessibility.md#text-zoom)), and their tooltips
+say which.
 
 View > Go to header/source uses one window action, available in PR Review with
 an accepted catalogue and a supported selected file. Its `Alt+O` (Option+O)
@@ -2706,6 +2750,52 @@ into or export from.
 
 ## Conversation drawer
 
+### The drawer's tabs follow the document tab in front
+
+[[BPR-2458]] (the owner, 2026-12-01, of the report's chats in the drawer: "I
+think the drawer's tabs need to get swapped out depending on which document
+tab is active."; and of the tour's: "the right drawer tabs should be context
+sensitive to the document tab open, meaning there should be only tour when the
+tour document is active."). The right drawer has the tabs of the document tab
+in front, and the core decides them (`core::decide_drawer_tabs`):
+
+| In front, in Review or Author | The drawer's tabs | What they hold |
+|---|---|---|
+| A file's tab, or no tab | The mode's own: Comments, Tour and Agent in Review; Workflow, Tour and Agent in Author. Tour only while there is a tour to follow or an author to invite. | As described below. |
+| A report's tab | **Chats**, alone | The report's chats: none yet, the list, or one chat ([[BPR-2443]]). |
+| The tour's tab | **Tour**, alone | The tour's chats: none yet, the list, or one chat (RFC-BPR-0133). |
+
+- **One tab is still a tab.** A document's drawer keeps the tab row with its
+  one tab, named for what it holds, so the drawer's header stays where it is
+  and the page under it does not jump when the document tab changes. Beside a
+  report the row holds no file comments' tools and no count of new comments:
+  both are the Comments tab's. Beside the tour's tab the Tour tab keeps its
+  count of parts with a chat. In Author the document's one tab stands in the
+  same row; Author's own Workflow, Tour and Agent are the code's.
+- **Overview, Discuss and Threads** show no document tab: their drawers and
+  pages are their own, whatever tab is active behind them.
+- **Each context comes back as it was left.** The tab in front beside the
+  code (Review's, and Author's own), the report's chat or its list, the tour
+  part whose chat was open, a question or a reply half typed, and each page's
+  scroll are kept while another document is in front: every page is the
+  widget it was, hidden. No chat, draft or session is closed by a swap.
+- **The drawer's width never changes** with its tabs. Expand and Restore work
+  in each context as before ([[BPR-2455]]).
+- **A tab the document's drawer does not hold is the code's.** Something that
+  turns the drawer on its own account (an answer that arrived, a window
+  coming back from Overview on its Agent tab) leaves the document in front:
+  the tab is remembered and is the one in front when a file's tab is. A
+  person's gesture for it (Open Agent and its key, Ask Agent, the Agent
+  command, a failed request's notice, following a tour) brings the nearest
+  file's tab in front, the one before the document in the strip or else the
+  one after, with that tab beside it (`core::route_drawer_tab`,
+  `core::file_tab_to_return_to`). With no file's tab in the strip the status
+  line says the tab is beside the code. A local draft's tour's tab closes for
+  its code, as it does for a file chosen.
+- **Following a tour is beside the code.** A stop's place pressed in the
+  tour's tab, Start tour and Open in tour show the file with the drawer on
+  Tour, the follower, whatever tab the code's context was on before.
+
 The drawer is RFC-BPR-0052's right tray, and its header is its tabs:
 **Comments**, then **Notes** ([[BPR-1204]]). It opens on Comments. The
 Comments tab holds this file's threads exactly as described below. It has no
@@ -2762,7 +2852,27 @@ History's last line and, when the head has moved, the card on the question
 field. What a session has cost is said by its row of History (its **i**), and
 the window's footer keeps the pull request's total; no cost line stands under
 a composer, and a chat without sessions says its cost in its Copy
-conversation tooltip. History's first item is
+conversation tooltip. Before Close (at the row's end in the Agent tab) each
+of the three chats wears **Expand**, the arrows out to the corners that Expand
+to a page wears, and expanded it is **Restore**,
+the arrows in. Expanded, the chat covers the code (or the report, or the
+tour's tab) and stops
+at the drawers on the left, which keep their widths: the Agent tab and the
+Tour tab's chat widen the right drawer over the centre (the tour's chat is
+the page of the drawer's Tour tab beside the tour's tab, RFC-BPR-0133, and
+opening it widens nothing; only Expand does), and the item's chat covers the
+document column under the document tabs. The header row keeps the chat's whole width, so
+Restore stands where Expand was pressed; the transcript and the question field
+under it keep a readable measure (about a hundred average characters),
+centred. Command-Shift-M in the chat (the drafts' Maximize key) expands it and
+restores it; Escape in an expanded chat restores it; View → Expand Chat (or
+Restore Chat) acts on the chat the keyboard is in, else the one that shows.
+One chat is expanded at a time. Restore puts the window's splitter back
+exactly as it was; a chat that leaves view (another tab, its drawer or column
+closed, Discuss) is restored, and so is any chat when something goes to the
+code (Show, a reference in a reply, a file chosen). Expansion is the window's
+for as long as it is open and is never saved, and a drag while a chat is
+expanded never becomes the drawer's width (`core::chat_expansion`). History's first item is
 New session, which keeps the conversation and opens an empty one; when that
 would change nothing (the open session is new, a turn runs, no agent is set
 up) it is greyed and says why under its name. Then the sessions, one row each
@@ -3211,8 +3321,10 @@ nit: scale could be constexpr.
 ```
 
 The header is the full path and the one-based line, or `start-end` for a
-range, with " (LEFT)" for a comment on the base side. A review carries only
-line comments, so no row is a file comment or a reply. The summary is not part
+range, with " (LEFT)" for a comment on the base side. A review carries line
+comments and ([[BPR-2457]]) file comments the reviewer posted on the file
+while it was in progress, never a reply; a file comment's header names the
+line it links. The summary is not part
 of the list and is copied from its own field. A right-click inside the
 selection keeps it; outside, it selects that row alone. Return, a double click
 and the menu's openings still act on the one row they are on, and Tab, the
@@ -3230,7 +3342,10 @@ several lines (selected with Shift and the arrows, a drag or a Shift-click)
 says "Lines a–b" in its header and the bracket spans all of them; one on the
 base side says "Base line N". A right-click outside the selection selects its
 line first, and the menu, headed "Line N", "Lines a–b" or "Base line N",
-offers Add comment (↩) and Suggest change (⇧↩) above Copy and Add tour stop,
+offers Add comment (↩) and Suggest change (⇧↩) above Copy and, for the pull
+request's author only (RFC-BPR-0133), Add tour stop, which adds the stop at
+the end of the tour and brings the tour's tab in front at it, and, while a
+stop is being written, Use these lines for stop N. They are
 named for the lines when there are several ("Add comment on lines a–b").
 A published thread on several lines, GitHub's `start_line` to `line`, says
 "a–b" in its header and "Lines a–b" in its mark's description, and its open
@@ -3363,14 +3478,17 @@ hairline under the band. From the left: the scope as two segments, **Pull
 request** and **File**, with the file chosen in a menu right after File while
 File is on (hidden otherwise); Only new as a chip with the ring-and-dot glyph
 and the count of threads with new posts in blue; Hide resolved as a chip with
-the struck ring; an Overview count's drill-down ([[BPR-1089]]) as a pill with
+the struck ring; Fold bots; Replies to you, with the reply arrow, its words and
+the count of replies to me that still wait in blue (the band's own item, so a
+narrow band wraps it onto a row of its own); an Overview count's drill-down
+([[BPR-1089]]) as a pill with
 the count's mark, its caption and a ×. At the right end are the counts, in
 semibold numbers with quieter words ("39 threads  27 unresolved"), and
 Clear filters as a funnel icon. The band wraps onto more rows when the list is
 narrow, as it is beside the composer ([[BPR-1212]]). Every control keeps its
 accessible name ("Whole pull request", "File scope", "Thread file
-scope", "Unread only", "Unresolved only", "Clear filters", "Show every
-thread", "Threads summary") and has a tooltip. The counts' accessible
+scope", "Unread only", "Unresolved only", "Replies to you", "Clear filters",
+"Show every thread", "Threads summary") and has a tooltip. The counts' accessible
 text is the whole sentence, with the pathless-content note in File scope. Tab
 walks scope, file, filters, the drill-down's ×, Clear, then the notes. The two
 scope segments are one stop, as radio buttons are: the arrows choose. A focus
@@ -3748,9 +3866,25 @@ refuses such a line unless GitHub accepted one. A comment already pending in a
 review that the core places outside GitHub's diff is held, unless GitHub
 accepted such a comment, as a suggestion GitHub cannot apply is held
 (RFC-BPR-0090): its row on Finish your review and the comment
-itself say why in the reading amber and offer **Publish as file comment**,
-which publishes it on its own and takes it out of the review, and Comment,
-Approve, Request changes and Submit wait until none is held. A range outside a
+itself say why in the reading amber and offer **Post on file**, and Comment,
+Approve, Request changes and Submit wait until none is held. The warning's
+actions are worded to fit one row at the drawer's default width: **Move to
+line N**, **Place nearby** (the agent's, in its accent) and **Post on file**
+(the owner, 2026-12-01). [[BPR-2457]] (the owner, 2026-12-01: "File comments
+should be allowed to be added to the pending review instead of posted
+immediately"): while a review is in progress (drafts held for Start a review
+or Finish your review), Post on file makes the comment a file comment of that
+review, linking its line, posted when the review is submitted; with no review
+in progress it posts the comment at once, on its own, as before. GitHub's REST
+review takes no file comment, so a review carrying one is sent as GitHub's
+pending review: created with its summary and line comments, each file comment
+added as a file thread (GraphQL `addPullRequestReviewThread`, `subjectType:
+FILE`), then submitted with its verdict. Only the submit publishes; an attempt
+that cannot finish deletes its pending review, and a recovery never submits
+one. A server that refuses a file thread (an older GitHub Enterprise Server)
+has the review reported not published with nothing posted; for the rest of
+the session its file comments in a review are held with Post on file, which
+then posts on its own. A range outside a
 hunk is held with no action: it is deleted or written on one line. A review
 that carried such a line because GitHub had accepted one, and that GitHub then
 refuses for a line it can't place, is reported not published; the learned fact

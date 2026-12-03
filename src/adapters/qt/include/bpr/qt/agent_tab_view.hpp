@@ -63,6 +63,7 @@ class QScrollArea;
 class QStackedWidget;
 class QToolButton;
 class QHBoxLayout;
+class QLayout;
 class QVBoxLayout;
 
 namespace bpr::qt {
@@ -341,6 +342,8 @@ namespace bpr::qt {
 		/// same core verdict that holds the suggested prompts back: the
 		/// setup's own state, not a second one.
 		[[nodiscard]] auto setup_readiness() const -> agent_setup_readiness;
+		/// \brief The agent's name as the composer says it ("Claude").
+		[[nodiscard]] auto agent_display_name() const -> QString { return agent_name(); }
 		/// \brief [[BPR-1881]]. Told when `setup_readiness()` changes.
 		void set_readiness_observer(std::function<void()> aObserver);
 		/// \brief [[BPR-1881]]. Shows the setup at its first unfinished
@@ -738,6 +741,13 @@ namespace bpr::qt {
 		/// \returns Why it was not sent, or empty.
 		auto ask_suggest_change(const QString& aPath, std::uint32_t aFirst, std::uint32_t aLast) -> QString;
 		void set_suggest_change_observer(std::function<void(const suggest_change_turn&)> aObserver) { SuggestObserver = std::move(aObserver); }
+		/// \brief Asks where a draft comment GitHub cannot attach to its line
+		/// belongs, as a turn of its own sent alone (`aQuestion`, the core's);
+		/// what the reviewer had typed stays. Its end is told to the place
+		/// observer, as Suggest the change's is.
+		/// \returns Why it was not sent, or empty.
+		auto ask_place_comment(const QString& aQuestion) -> QString;
+		void set_place_comment_observer(std::function<void(const suggest_change_turn&)> aObserver) { PlaceObserver = std::move(aObserver); }
 		/// \brief RFC-BPR-0118. The file a turn suggested a change in; empty for any other.
 		[[nodiscard]] auto turn_suggest_change(std::size_t aTurn) const -> QString;
 		/// \brief RFC-BPR-0117. The file a turn explained; empty for any other.
@@ -884,6 +894,10 @@ namespace bpr::qt {
 		/// \brief RFC-BPR-0130. The one header row every chat wears: here the
 		/// pull request's title (or the open session's own name) and History.
 		[[nodiscard]] auto header() const noexcept -> chat_header_view* { return Header; }
+		/// \brief Expand or Restore in the header row, as the window decided
+		/// for the column this chat stands in.
+		void               set_expansion(core::chat_expansion_offer aOffer);
+		[[nodiscard]] auto expansion() const noexcept -> core::chat_expansion_offer { return Expansion; }
 		/// \brief The whole conversation as text, as History's Copy
 		/// conversation puts it on the clipboard.
 		[[nodiscard]] auto chat_text() const -> QString;
@@ -908,7 +922,8 @@ namespace bpr::qt {
 		/// The revision the open session reads, seven characters; empty
 		/// while it is not known.
 		[[nodiscard]] auto                           read_revision() const -> QString;
-		chat_header_view*                            Header = nullptr;
+		chat_header_view*                            Header    = nullptr;
+		core::chat_expansion_offer                   Expansion = core::chat_expansion_offer::none;
 		application::native_agent_history_projection NativeHistoryView;
 		QLabel*                                      SessionNotice     = nullptr;
 		chat_notice_view*                            SessionLine       = nullptr;
@@ -1162,7 +1177,9 @@ namespace bpr::qt {
 			QString Explain;
 			/// RFC-BPR-0118. The file Suggest the change asked about; empty
 			/// for every other turn.
-			QString          SuggestChange;
+			QString SuggestChange;
+			/// The turn asked where a comment GitHub cannot attach goes.
+			bool             PlaceComment = false;
 			QPointer<QLabel> Claim;
 			/// [[BPR-2236]]. A report's verdict and its tone.
 			QPointer<QLabel>  Verdict;
@@ -1254,7 +1271,7 @@ namespace bpr::qt {
 		/// Ask more.
 		void dress_question(turn& aTurn, QWidget& aBubble, QVBoxLayout& aColumn, QLabel& aQuestion);
 		void dress_card(turn& aTurn, const chat_transcript_view::card_slots& aSlots);
-		void dress_foot(turn& aTurn, QWidget& aCard, QHBoxLayout& aActions);
+		void dress_foot(turn& aTurn, QWidget& aCard, QLayout& aActions);
 		/// RFC-BPR-0130 stage 5. What the tab hangs on a turn, as the
 		/// projector says it holds it (the verdict over the reply; the
 		/// report's row, Draft all and the finding cards under it), made by
@@ -1454,6 +1471,9 @@ namespace bpr::qt {
 		/// one the next turn takes, and who hears of it.
 		QString                                             SendingSuggest;
 		QString                                             PendingSuggest;
+		bool                                                SendingPlace = false;
+		bool                                                PendingPlace = false;
+		std::function<void(const suggest_change_turn&)>     PlaceObserver;
 		std::function<void(const suggest_change_turn&)>     SuggestObserver;
 		void                                                publish_explain(std::size_t aTurn, std::optional<agent_run_status> aRunning, const QString& aEnding, bool aAnswered, qint64 aSeconds);
 		core::latest_upload_offer                           LatestUpload;

@@ -647,6 +647,22 @@ namespace bpr::application {
 				: nullptr;
 		}
 
+		[[nodiscard]] auto normalize_working_directory(const std::string_view aPath) -> std::string
+		{
+			auto normalized = std::string{ aPath };
+			std::ranges::replace(normalized, '\\', '/');
+			while (normalized.size() > 1U && normalized.back() == '/') {
+				if (normalized.size() == 3U && normalized[1U] == ':' && std::isalpha(static_cast<unsigned char>(normalized[0U])) != 0) {
+					break;
+				}
+				normalized.pop_back();
+			}
+			if (normalized.size() >= 2U && normalized[1U] == ':' && std::isalpha(static_cast<unsigned char>(normalized[0U])) != 0) {
+				normalized[0U] = static_cast<char>(std::tolower(static_cast<unsigned char>(normalized[0U])));
+			}
+			return normalized;
+		}
+
 #if defined(BPR_AGENT_INTEGRATIONS)
 		[[nodiscard]] auto object_member(
 			const json_value& aObject, const std::string_view aName) noexcept
@@ -1633,6 +1649,18 @@ namespace bpr::application {
 			return std::unexpected(agent_protocol_failure::malformed_frame);
 		}
 
+		/// [[BPR-2463]]. Whether a Claude init frame lists a command, among
+		/// its `slash_commands` or its `skills`.
+		[[nodiscard]] auto lists_command(const json_value& aRoot, const std::string_view aCommand) -> bool
+		{
+			const auto listed = [&aRoot, aCommand](const std::string_view aMember) {
+				const auto* names = member(aRoot, aMember);
+				return names != nullptr && names->Kind == json_kind::array_value
+					&& std::ranges::any_of(names->Elements, [aCommand](const json_value& aName) { return aName.Kind == json_kind::string_value && aName.Text == aCommand; });
+			};
+			return listed("slash_commands") || listed("skills");
+		}
+
 		/// [[BPR-1900]], [[BPR-1912]]. One `tool_use` block of a read-only
 		/// run, named for the transcript with what it was asked. A tool other
 		/// than the four is refused at once: it was never loaded. Claude's own
@@ -1989,10 +2017,12 @@ namespace bpr::application {
 						++blockIndex;
 						continue;
 					}
-					// [[BPR-1916]]. No run is given the Skill tool: skills a prompt
-					// names ride inline. A Skill use a wrapper made possible names
-					// a skill no reference brought in. Strict, it ends the run;
-					// relaxed ([[BPR-1918]]), it is named, with the skill.
+					// [[BPR-1916]], [[BPR-2463]]. No run is given the Skill tool:
+					// a skill a prompt names is loaded by the command that
+					// leads the request, or copied into it. A Skill use a
+					// wrapper made possible names a skill no reference brought
+					// in. Strict, it ends the run; relaxed ([[BPR-1918]]), it is
+					// named, with the skill.
 					if ((aWritingOnly || aReadOnly) && *type == "assistant" && *blockType == "tool_use") {
 						if (const auto* tool = string_member(block, "name"); tool != nullptr && *tool == "Skill") {
 							if (!relaxed) {
@@ -2607,6 +2637,16 @@ namespace bpr::application {
 			return { };
 		}
 
+		/// [[BPR-2440]]. Lexical path normalization for comparing a harness's
+		/// reported `cwd` against the spellings BetterPullReview expects.
+		[[nodiscard]] auto working_directory_matches(const std::string_view aReported, const std::span<const std::string> aExpected) -> bool
+		{
+			const auto reported = normalize_working_directory(aReported);
+			return std::ranges::any_of(aExpected, [&reported](const std::string& aCandidate) {
+				return !aCandidate.empty() && normalize_working_directory(aCandidate) == reported;
+			});
+		}
+
 		[[nodiscard]] auto decode_structured_frame(
 			const core::agent_protocol    aProtocol,
 			const std::string_view        aFrame,
@@ -2617,7 +2657,7 @@ namespace bpr::application {
 			std::string&                  aTurn,
 			core::agent_runtime_metadata& aMetadata,
 			bool aWritingOnly, const bool aReadOnly, std::vector<std::pair<std::string, std::string>>* aHeld, const agent_run_checks aChecks, const std::uint64_t aTurnResponse, std::vector<std::pair<std::string, std::uint64_t>>& aFrameTurns, const bool aConnectedNative, bool& aIdentifiedResult,
-			agent_helper_tracking& aHelpers)
+			agent_helper_tracking& aHelpers, const std::span<const std::string> aExpectedWorkingDirectories, std::string& aReportedWorkingDirectory, const std::string_view aExpectedSkillCommand)
 			-> std::expected<std::vector<agent_protocol_event>, agent_protocol_failure>
 		{
 			if (aProtocol == core::agent_protocol::external_terminal) {
@@ -2656,6 +2696,78 @@ namespace bpr::application {
 			if (!parsed || parsed->Kind != json_kind::object_value) {
 				return std::unexpected(agent_protocol_failure::malformed_frame);
 			}
+			// [[BPR-2440]]. Check the harness's reported working directory
+			// before advancing the turn or recording a session handle: a
+			// launcher that started the agent in another repository fails fast.
+			auto       skillsMissing         = false;
+			const auto checkWorkingDirectory = [&](const std::string* const aCwd, const bool aRequired) -> std::optional<agent_protocol_failure> {
+				if (aCwd == nullptr || aCwd->empty()) {
+					return aRequired && !aExpectedWorkingDirectories.empty() ? std::optional{ agent_protocol_failure::working_directory_unreported } : std::nullopt;
+				}
+				aReportedWorkingDirectory = aCwd->size() <= 4096U ? *aCwd : aCwd->substr(0U, 4096U);
+				return !aExpectedWorkingDirectories.empty() && !working_directory_matches(*aCwd, aExpectedWorkingDirectories)
+					? std::optional{ agent_protocol_failure::working_directory_mismatch }
+					: std::nullopt;
+			};
+			if (aProtocol == core::agent_protocol::claude_stream_json) {
+				const auto* type    = string_member(*parsed, "type");
+				const auto* subtype = string_member(*parsed, "subtype");
+				if (type != nullptr && *type == "system" && subtype != nullptr && *subtype == "init") {
+					if (const auto failure = checkWorkingDirectory(string_member(*parsed, "cwd"), true)) {
+						return std::unexpected(*failure);
+					}
+					// [[BPR-2463]]. A run that stages its skills reads Claude's
+					// own account of its commands before anything is asked.
+					// Without the staged command Claude tells the model the
+					// command did not run and answers without the skills: a
+					// launcher dropped the folder, or slash commands are off.
+					// Strict, the run stops there; relaxed ([[BPR-1918]]), it
+					// is named and counted as the `skill` check.
+					if (!aExpectedSkillCommand.empty() && !lists_command(*parsed, aExpectedSkillCommand)) {
+						if (aChecks != agent_run_checks::relaxed) {
+							return std::unexpected(agent_protocol_failure::skills_not_loaded);
+						}
+						skillsMissing = true;
+					}
+				}
+			} else if (aProtocol == core::agent_protocol::codex_jsonl_exec && aPhase == 0U) {
+				const auto* type = string_member(*parsed, "type");
+				if (type != nullptr && *type == "thread.started") {
+					if (const auto failure = checkWorkingDirectory(string_member(*parsed, "cwd"), false)) {
+						return std::unexpected(*failure);
+					}
+				}
+			} else if (aProtocol == core::agent_protocol::codex_app_server) {
+				// Only the startup RPC response binds the thread and can
+				// authorize sending context. Notifications can arrive on
+				// either side of it and can refer to another thread.
+				if (const auto* id = member(*parsed, "id"); id != nullptr && id->Kind == json_kind::number_value && id->Text == "1" && aPhase == 2U) {
+					if (const auto* result = object_member(*parsed, "result"); result != nullptr && member(*parsed, "error") == nullptr) {
+						const auto* thread  = object_member(*result, "thread");
+						const auto  hasRoot = member(*result, "cwd") != nullptr;
+						const auto* nested  = thread == nullptr ? nullptr : string_member(*thread, "cwd");
+						if (const auto failure = checkWorkingDirectory(hasRoot ? string_member(*result, "cwd") : nested, true)) {
+							return std::unexpected(*failure);
+						}
+						if (hasRoot && thread != nullptr && member(*thread, "cwd") != nullptr) {
+							if (const auto failure = checkWorkingDirectory(nested, true)) {
+								return std::unexpected(*failure);
+							}
+						}
+					}
+				} else if (const auto* method = string_member(*parsed, "method"); method != nullptr && *method == "thread/started") {
+					if (const auto* params = object_member(*parsed, "params"); params != nullptr) {
+						if (const auto* thread = object_member(*params, "thread"); thread != nullptr && !aThread.empty()) {
+							const auto* threadId = string_member(*thread, "id");
+							if (threadId != nullptr && *threadId == aThread) {
+								if (const auto failure = checkWorkingDirectory(string_member(*thread, "cwd"), false)) {
+									return std::unexpected(*failure);
+								}
+							}
+						}
+					}
+				}
+			}
 			auto events = std::expected<std::vector<agent_protocol_event>, agent_protocol_failure>{
 				std::unexpected(agent_protocol_failure::malformed_frame)
 			};
@@ -2677,6 +2789,9 @@ namespace bpr::application {
 				const auto metadata = capture_runtime_metadata(*parsed, aProtocol, aMetadata);
 				if (!metadata) {
 					return std::unexpected(metadata.error());
+				}
+				if (skillsMissing) {
+					relax(*events, relaxed_check::skill, "Skill", "/" + std::string{ aExpectedSkillCommand } + ", which the agent did not load");
 				}
 			}
 			return events;
@@ -3322,8 +3437,59 @@ namespace bpr::application {
 			}
 		}
 
+		/// The longest prefix of a UTF-8 text that is at most `aBytes` and
+		/// ends on a character boundary.
+		[[nodiscard]] auto cut_at_character(const std::string_view aText, std::size_t aBytes) noexcept -> std::string_view
+		{
+			if (aText.size() <= aBytes) {
+				return aText;
+			}
+			while (aBytes > 0U && (static_cast<unsigned char>(aText[aBytes]) & 0xC0U) == 0x80U) {
+				--aBytes;
+			}
+			return aText.substr(0U, aBytes);
+		}
+
+		/// [[BPR-1916]], [[BPR-2463]]. The skills the prompt named, each
+		/// field one escaped line, so a skill's text cannot end its field or
+		/// pose as another field. Copied, a skill's `SKILL.md` and the
+		/// supporting files it names ride here. Native, the agent loaded
+		/// them itself, so only their names do.
 		template <typename TSink>
-		void encode_supplement_into(TSink& aResult, const core::agent_context_supplement& aSupplement)
+		void encode_skills_into(TSink& aResult, const std::span<const core::supplement_skill> aSkills, const core::skill_delivery aRoute)
+		{
+			const auto copied = aRoute == core::skill_delivery::copy;
+			append_number(aResult, "skill.count", aSkills.size());
+			append_field(aResult, "skill.delivery", copied ? std::string_view{ "copied" } : std::string_view{ "native" });
+			append_field(aResult, "skill.use", core::skill_use_words(aRoute));
+			auto budget = core::maximum_copied_skill_files_bytes;
+			for (std::size_t index = 0U; index < aSkills.size(); ++index) {
+				const auto& skill  = aSkills[index];
+				const auto  prefix = "skill." + std::to_string(index);
+				append_field(aResult, prefix + ".name", skill.Name);
+				append_field(aResult, prefix + ".source", skill.Source);
+				append_field(aResult, prefix + ".origin", skill.Origin);
+				if (copied) {
+					append_field(aResult, prefix + ".text", cut_at_character(skill.Text, core::maximum_copied_skill_bytes));
+				}
+				append_number(aResult, prefix + ".supporting.count", skill.Supporting.size());
+				for (std::size_t file = 0U; file < skill.Supporting.size(); ++file) {
+					append_field(aResult, prefix + ".supporting." + std::to_string(file), skill.Supporting[file]);
+				}
+				if (!copied) {
+					continue;
+				}
+				const auto files = core::copied_skill_files(skill.Text, skill.Files, budget);
+				append_number(aResult, prefix + ".file.count", files.size());
+				for (std::size_t file = 0U; file < files.size(); ++file) {
+					append_field(aResult, prefix + ".file." + std::to_string(file) + ".path", skill.Files[files[file]].Path);
+					append_field(aResult, prefix + ".file." + std::to_string(file) + ".text", skill.Files[files[file]].Bytes);
+				}
+			}
+		}
+
+		template <typename TSink>
+		void encode_supplement_into(TSink& aResult, const core::agent_context_supplement& aSupplement, const core::skill_delivery aSkills = core::skill_delivery::copy)
 		{
 			append_number(aResult, "schema", aSupplement.SchemaVersion);
 			append_number(
@@ -3422,24 +3588,10 @@ namespace bpr::application {
 				append_field(aResult, "feedback_guidance.version", aSupplement.FeedbackGuidance->Version);
 				append_field(aResult, "feedback_guidance.text", aSupplement.FeedbackGuidance->Text);
 			}
-			// [[BPR-1916]]: the skills the prompt named, inline, each field one
-			// escaped line, so a skill's text cannot end its field or pose as
-			// another field. Written only when present, as the guidance above
+			// [[BPR-1916]]. Written only when present, as the guidance above
 			// is, so a prompt that names none keeps its exact bytes.
 			if (!aSupplement.Skills.empty()) {
-				append_number(aResult, "skill.count", aSupplement.Skills.size());
-				for (std::size_t index = 0U; index < aSupplement.Skills.size(); ++index) {
-					const auto& skill  = aSupplement.Skills[index];
-					const auto  prefix = "skill." + std::to_string(index);
-					append_field(aResult, prefix + ".name", skill.Name);
-					append_field(aResult, prefix + ".source", skill.Source);
-					append_field(aResult, prefix + ".origin", skill.Origin);
-					append_field(aResult, prefix + ".text", skill.Text);
-					append_number(aResult, prefix + ".supporting.count", skill.Supporting.size());
-					for (std::size_t file = 0U; file < skill.Supporting.size(); ++file) {
-						append_field(aResult, prefix + ".supporting." + std::to_string(file), skill.Supporting[file]);
-					}
-				}
+				encode_skills_into(aResult, aSupplement.Skills, aSkills);
 			}
 			append_field(
 				aResult,
@@ -3789,7 +3941,7 @@ namespace bpr::application {
 		}
 		/// [[BPR-2007]], [[BPR-2008]], RFC-BPR-0104, established 2026-11-11
 		/// against Claude Code 2.1.319. `--add-dir` lets the file tools reach
-		/// the folder; the rules allow writing and editing under it (Claude
+		/// the folder, given as one argument ([[BPR-2467]]); the rules allow writing and editing under it (Claude
 		/// resolves `..` in a file tool's path) and running a file in it with
 		/// an interpreter. The rules are globs (`Bash(python3 FOLDER/*)`): the
 		/// `:*` prefix form matches only at a word boundary, so `FOLDER/:*`
@@ -3810,8 +3962,7 @@ namespace bpr::application {
 			auto denials = std::vector<std::string>{ };
 			if (aGrant) {
 				if (!aGrant->ScratchFolder.empty()) {
-					aArguments.emplace_back("--add-dir");
-					aArguments.push_back(aGrant->ScratchFolder);
+					aArguments.push_back(claude_folder_option("--add-dir", aGrant->ScratchFolder));
 					// Re-review N6 (2026-11-11): a turn that starts with the
 					// folder full is not watched, and a script Claude runs is not
 					// confined, so a full folder is only read.
@@ -3891,12 +4042,17 @@ namespace bpr::application {
 			}
 			return result;
 		}
-		[[nodiscard]] auto app_server_thread_start(const core::agent_runtime_metadata& aMetadata) -> std::string
+		[[nodiscard]] auto app_server_thread_start(const core::agent_runtime_metadata& aMetadata, const std::string_view aWorkingDirectory = { }) -> std::string
 		{
 			auto       result   = std::string{ "{\"method\":\"initialized\"}\n{\"method\":\"thread/start\",\"id\":1,\"params\":{" };
 			const auto settings = effective_settings(aMetadata);
+			auto       hasField = false;
 			if (settings.Model) {
 				result += "\"model\":\"" + json_escape(*settings.Model) + "\"";
+				hasField = true;
+			}
+			if (!aWorkingDirectory.empty()) {
+				result += (hasField ? "," : "") + std::string{ "\"cwd\":\"" } + json_escape(aWorkingDirectory) + "\"";
 			}
 			return result + "}}\n";
 		}
@@ -3937,11 +4093,25 @@ namespace bpr::application {
 		return result + "}";
 	}
 
-	auto encode_agent_supplement(const core::agent_context_supplement& aSupplement) -> std::string
+	auto encode_agent_supplement(const core::agent_context_supplement& aSupplement, const core::skill_delivery aSkills) -> std::string
 	{
 		auto result = std::string{ };
-		encode_supplement_into(result, aSupplement);
+		encode_supplement_into(result, aSupplement, aSkills);
 		return result;
+	}
+
+	namespace {
+		/// [[BPR-2463]]. The named skills as a stage holds them, each with
+		/// the description its own front matter gives.
+		[[nodiscard]] auto skill_stage_inputs(const std::span<const core::supplement_skill> aSkills) -> std::vector<core::skill_stage_input>
+		{
+			auto inputs = std::vector<core::skill_stage_input>{ };
+			for (const auto& skill : aSkills) {
+				const auto facts = core::read_skill_front_matter(skill.Text);
+				inputs.push_back({ .Name = skill.Name, .Description = facts ? facts->Description : std::string{ }, .Text = skill.Text, .Files = skill.Files });
+			}
+			return inputs;
+		}
 	}
 
 	auto build_agent_launch(
@@ -4014,9 +4184,27 @@ namespace bpr::application {
 		if (!valid_launch_snapshot(aOptions, aProfile, aSupplement, metadata)) {
 			return std::unexpected(agent_launch_failure::invalid_run_snapshot);
 		}
+		// [[BPR-2463]] (owner, 2026-12-01). How the skills the prompt named
+		// reach this run: the agent loads them itself from a staged folder
+		// where it can, and they are copied into the request where it cannot.
+		auto skillRoute = std::optional<core::skill_delivery_decision>{ };
+		auto skillStage = std::optional<core::skill_stage>{ };
+		if (!aSupplement.Skills.empty()) {
+			const auto tools = aOptions.WritingOnly ? core::skill_run_tools::none : aOptions.ReadOnlyTools ? core::skill_run_tools::read_only
+																										   : core::skill_run_tools::full;
+			const auto runs  = std::ranges::any_of(aSupplement.Skills, [](const core::supplement_skill& aSkill) { return core::skill_runs_commands(aSkill.Text); });
+			skillRoute       = core::decide_skill_delivery(aOptions.SkillDelivery, aProfile.Protocol, tools, runs);
+			if (skillRoute->Route == core::skill_delivery::native) {
+				skillStage = core::plan_skill_stage(skill_stage_inputs(aSupplement.Skills));
+				if (!skillStage) {
+					return std::unexpected(agent_launch_failure::invalid_run_snapshot);
+				}
+			}
+		}
+		const auto skillEncoding = skillStage ? core::skill_delivery::native : core::skill_delivery::copy;
 		try {
 			auto counter = input_counter{ .Json = aProfile.Protocol == core::agent_protocol::codex_app_server || aProfile.Protocol == core::agent_protocol::claude_stream_json || aProfile.Protocol == core::agent_protocol::antigravity_acp };
-			encode_supplement_into(counter, aSupplement);
+			encode_supplement_into(counter, aSupplement, skillEncoding);
 			encode_private_into(counter, aOptions);
 			if (!aSupplement.TourPrompt.empty() && aSupplement.Replay && counter.Bytes > core::maximum_tour_prompt_bytes) {
 				throw input_limit{ };
@@ -4105,6 +4293,17 @@ namespace bpr::application {
 			// values is followed by another option, so none can take a prompt
 			// or anything a wrapper adds after these as a value.
 			arguments.emplace_back("-p");
+			// [[BPR-2463]]. The staged folder is the run's one plugin, and
+			// the file tools may read it. [[BPR-2467]]: each folder is one
+			// `OPTION=PATH` argument, so a wrapper that starts Claude in a
+			// separate `--add-dir PATH` leaves it in the workspace. Established against Claude Code
+			// 2.1.319 on 2026-12-01 with a loopback stand-in for the model:
+			// the command that leads the request loads the staged skill
+			// with its base directory, with no Skill tool and no skill
+			// listed for the model to choose.
+			if (skillStage) {
+				arguments.insert(arguments.end(), claude_skill_stage_arguments.begin(), claude_skill_stage_arguments.end());
+			}
 			if (aOptions.WritingOnly) {
 				// [[BPR-2138]]. A resumed tool-free conversation (a local
 				// draft's discussion) keeps its session to resume.
@@ -4114,7 +4313,15 @@ namespace bpr::application {
 					}
 				}
 			} else if (aOptions.ReadOnlyTools) {
-				arguments.insert(arguments.end(), claude_read_only_restrictions.begin(), claude_read_only_restrictions.end());
+				// [[BPR-2463]]. A run that stages its skills leaves slash
+				// commands on: only the user's settings load, so the staged
+				// command, the person's own and Claude's are all there are,
+				// and only the request's first word can call one.
+				for (const auto argument : claude_read_only_restrictions) {
+					if (!skillStage || argument != claude_slash_commands_off) {
+						arguments.emplace_back(argument);
+					}
+				}
 			} else {
 				append_claude_tool_rules(arguments, aOptions.Grant, webSearch);
 				// The restrictions already carry an empty strict MCP set.
@@ -4164,7 +4371,10 @@ namespace bpr::application {
 		// MCP server where MCP is off.
 		if (aProfile.Protocol == core::agent_protocol::claude_stream_json) {
 			const auto restricted = aOptions.WritingOnly || aOptions.ReadOnlyTools;
-			const auto expected   = core::claude_argument_expectation{ .UserSettingsOnly = restricted || !aOptions.PullRequestCheckout.empty(), .McpOff = restricted || mcpOff };
+			const auto expected   = core::claude_argument_expectation{ .UserSettingsOnly = restricted || !aOptions.PullRequestCheckout.empty(),
+																	   .McpOff           = restricted || mcpOff,
+																	   .SkillStage       = skillStage.has_value(),
+																	   .SlashCommandsOff = restricted && !skillStage };
 			if (core::inspect_claude_arguments(arguments, expected)) {
 				return std::unexpected(agent_launch_failure::unsafe_arguments);
 			}
@@ -4195,7 +4405,7 @@ namespace bpr::application {
 			pasted->Brief->Skill->Text.clear();
 		}
 		auto payload = rulesFirst ? aOptions.SystemInstructions + "\n\n" : std::string{ };
-		payload += encode_agent_supplement(pasted ? *pasted : aSupplement);
+		payload += encode_agent_supplement(pasted ? *pasted : aSupplement, skillEncoding);
 		encode_private_into(payload, aOptions);
 		// [[BPR-2004]], RFC-BPR-0103. Codex 0.167.0 reports no sub-agent on
 		// `exec --json` and ends there, and on the App Server never answers
@@ -4223,9 +4433,14 @@ namespace bpr::application {
 			.Executable  = aProfile.Executable,
 			.Arguments   = std::move(arguments),
 			.Environment = materialize_agent_environment(aProfile, aParent),
-			.Input       = frame_agent_input(aProfile.Protocol, payload),
+			// [[BPR-2463]]. The staged skills' command leads the request,
+			// alone on its line: Claude Code loads the skill and hands it
+			// the rest as its arguments.
+			.Input       = frame_agent_input(aProfile.Protocol, skillStage ? "/" + skillStage->Command + "\n" + payload : payload),
 			.WritingOnly = aOptions.WritingOnly,
 		};
+		request.Skills     = skillRoute;
+		request.SkillStage = std::move(skillStage);
 		// [[BPR-1896]]. Hardening next to `autoMemoryEnabled: false`: Claude
 		// reads this variable over any settings value, so auto-memory stays
 		// off even when a wrapper replaces this app's `--settings`, unless
@@ -4242,6 +4457,9 @@ namespace bpr::application {
 		request.RunChecks         = aOptions.RunChecks;
 		request.Grant             = aOptions.Grant;
 		request.Profile           = aProfile.Id;
+		if (aProfile.Protocol == core::agent_protocol::codex_jsonl_exec) {
+			request.CodexExecArgument = 0U;
+		}
 		if (aProfile.Protocol == core::agent_protocol::codex_app_server || aProfile.Protocol == core::agent_protocol::antigravity_acp) {
 			request.DeferredContext = payload;
 		}
@@ -4449,7 +4667,7 @@ namespace bpr::application {
 			auto counter = input_counter{ };
 			counter += aRequest.Input;
 			if (aRequest.Protocol == core::agent_protocol::codex_app_server) {
-				counter += app_server_thread_start(aRequest.Metadata);
+				counter += app_server_thread_start(aRequest.Metadata, aRequest.WorkingDirectory);
 				counter += app_server_turn_input("", "", aRequest.Metadata);
 				if (6U * core::maximum_remote_run_id_bytes > maximum_agent_input_bytes - counter.Bytes) {
 					throw input_limit{ };
@@ -4496,11 +4714,14 @@ namespace bpr::application {
 		switch (aControl.Kind) {
 		case agent_protocol_event_kind::initialization_complete: {
 			if (!aRequest.NativeHandle.empty()) {
-				return "{\"method\":\"initialized\"}\n{\"method\":\"thread/resume\",\"id\":1,\"params\":{\"threadId\":\"" + json_escape(aRequest.NativeHandle) + "\",\"excludeTurns\":true" + (aRequest.ReadOnlyTools ? ",\"approvalPolicy\":\"never\",\"sandbox\":\"read-only\",\"config\":{\"mcp_servers\":{},\"tools.web_search\":false,\"web_search\":\"disabled\"}" : "") + "}}\n";
+				return "{\"method\":\"initialized\"}\n{\"method\":\"thread/resume\",\"id\":1,\"params\":{\"threadId\":\"" + json_escape(aRequest.NativeHandle) + "\",\"excludeTurns\":true"
+					+ (aRequest.WorkingDirectory.empty() ? std::string{ } : ",\"cwd\":\"" + json_escape(aRequest.WorkingDirectory) + "\"")
+					+ (aRequest.ReadOnlyTools ? ",\"approvalPolicy\":\"never\",\"sandbox\":\"read-only\",\"config\":{\"mcp_servers\":{},\"tools.web_search\":false,\"web_search\":\"disabled\"}" : "") + "}}\n";
 			}
-			auto input = app_server_thread_start(aRequest.Metadata);
+			auto input = app_server_thread_start(aRequest.Metadata, aRequest.WorkingDirectory);
 			if (aRequest.ReadOnlyTools) {
-				input.insert(input.size() - 3U, (effective_settings(aRequest.Metadata).Model ? "," : "") + std::string{ "\"approvalPolicy\":\"never\",\"sandbox\":\"read-only\",\"config\":{\"mcp_servers\":{},\"tools.web_search\":false,\"web_search\":\"disabled\"}" });
+				const auto hasParam = effective_settings(aRequest.Metadata).Model.has_value() || !aRequest.WorkingDirectory.empty();
+				input.insert(input.size() - 3U, (hasParam ? "," : "") + std::string{ "\"approvalPolicy\":\"never\",\"sandbox\":\"read-only\",\"config\":{\"mcp_servers\":{},\"tools.web_search\":false,\"web_search\":\"disabled\"}" });
 			}
 			return input;
 		}
@@ -4580,28 +4801,34 @@ namespace bpr::application {
 	void agent_protocol_decoder::continue_native(std::string aHandle, const std::uint64_t aTurn)
 	{
 		// Preserve connection identities, but reset every bounded turn carrier.
-		auto       identities = std::move(NativeFrameTurns);
-		const auto reporting  = ReportActivity;
-		auto       version    = observed_tool_version();
+		auto       identities      = std::move(NativeFrameTurns);
+		auto       expectedCwd     = std::move(ExpectedWorkingDirectories);
+		auto       expectedSkills  = std::move(ExpectedSkillCommand);
+		auto       reportedCwd     = std::move(ReportedWorkingDirectory);
+		const auto reporting       = ReportActivity;
+		auto       version         = observed_tool_version();
 		// [[BPR-2425]]. An ACP connection keeps its session's options, what
 		// reopening offered and its request identities.
-		auto       options   = std::move(AcpOptions);
-		const auto resume    = AcpCanResume;
-		const auto load      = AcpCanLoad;
-		const auto request   = AcpNextRequest;
-		*this                = agent_protocol_decoder{ Protocol, WritingOnly, Purpose, ReadOnlyTools, Checks };
-		NativeFrameTurns     = std::move(identities);
-		ReportActivity       = reporting;
-		ToolVersion          = std::move(version);
-		AcpOptions           = std::move(options);
-		AcpCanResume         = resume;
-		AcpCanLoad           = load;
-		AcpNextRequest       = request;
-		ExpectedNativeHandle = aHandle;
-		NativeTurn           = aTurn;
-		ConnectedNative      = true;
-		Answered             = false;
-		HeldOut              = false;
+		auto       options         = std::move(AcpOptions);
+		const auto resume          = AcpCanResume;
+		const auto load            = AcpCanLoad;
+		const auto request         = AcpNextRequest;
+		*this                      = agent_protocol_decoder{ Protocol, WritingOnly, Purpose, ReadOnlyTools, Checks };
+		NativeFrameTurns           = std::move(identities);
+		ExpectedWorkingDirectories = std::move(expectedCwd);
+		ExpectedSkillCommand       = std::move(expectedSkills);
+		ReportedWorkingDirectory   = std::move(reportedCwd);
+		ReportActivity             = reporting;
+		ToolVersion                = std::move(version);
+		AcpOptions                 = std::move(options);
+		AcpCanResume               = resume;
+		AcpCanLoad                 = load;
+		AcpNextRequest             = request;
+		ExpectedNativeHandle       = aHandle;
+		NativeTurn                 = aTurn;
+		ConnectedNative            = true;
+		Answered                   = false;
+		HeldOut                    = false;
 		if (Protocol == core::agent_protocol::claude_stream_json) {
 			RemoteSession = std::move(aHandle);
 			Phase         = 1U;
@@ -4966,7 +5193,7 @@ namespace bpr::application {
 				SawAssistant,
 				RemoteSession,
 				RemoteThread,
-				RemoteTurn, Metadata, WritingOnly, ReadOnlyTools, &HeldTools, Checks, NativeTurn, NativeFrameTurns, ConnectedNative, IdentifiedResult, Helpers);
+				RemoteTurn, Metadata, WritingOnly, ReadOnlyTools, &HeldTools, Checks, NativeTurn, NativeFrameTurns, ConnectedNative, IdentifiedResult, Helpers, ExpectedWorkingDirectories, ReportedWorkingDirectory, ExpectedSkillCommand);
 			if (!decoded) {
 				reject_line(frame);
 				Failed = true;
@@ -5710,6 +5937,7 @@ namespace bpr::application {
 		request.Session    = core::agent_session_id{ 1U };
 		request.Executable = std::move(aExecutable);
 		request.Arguments.assign(aLeading.begin(), aLeading.end());
+		request.CodexExecArgument = request.Arguments.size();
 		request.Arguments.insert(request.Arguments.end(), { "exec", "--json", "--skip-git-repo-check", "--ephemeral" });
 		request.Arguments.insert(request.Arguments.end(), codex_read_only_arguments.begin(), codex_read_only_arguments.end());
 		if (aDelivery == core::agent_instruction_delivery::system_prompt) {
@@ -5795,10 +6023,49 @@ namespace bpr::application {
 		case agent_protocol_failure::tool_refused:                  return "tool_refused";
 		case agent_protocol_failure::helpers_unfinished:            return "helpers_unfinished";
 		case agent_protocol_failure::usage_limit:                   return "usage_limit";
+		case agent_protocol_failure::working_directory_mismatch:    return "working_directory_mismatch";
+		case agent_protocol_failure::working_directory_unreported:  return "working_directory_unreported";
+		case agent_protocol_failure::skills_not_loaded:             return "skills_not_loaded";
 		case agent_protocol_failure::option_unavailable:            return "option_unavailable";
 		case agent_protocol_failure::unsupported_version:           return "unsupported_version";
 		}
 		return "unknown";
+	}
+
+	auto claude_folder_option(const std::string_view aOption, const std::string_view aPath) -> std::string
+	{
+		auto argument = std::string{ aOption };
+		argument += '=';
+		argument += aPath;
+		return argument;
+	}
+
+	auto agent_working_directory_mismatch_reason(const std::string_view aReported, const std::string_view aScratchFolder, const std::string_view aSkillFolder) -> std::string
+	{
+		auto cleaned = std::string{ };
+		cleaned.reserve(std::min<std::size_t>(aReported.size(), 512U));
+		for (const auto character : aReported.substr(0U, 512U)) {
+			const auto byte = static_cast<unsigned char>(character);
+			if (byte >= 0x20U && byte != 0x7FU) {
+				cleaned.push_back(character);
+			}
+		}
+		// [[BPR-2467]]. A folder this launch gave the agent: its launcher took
+		// that folder for where to start.
+		const auto given = [&aReported](const std::string_view aFolder) {
+			return !aReported.empty() && !aFolder.empty() && normalize_working_directory(aReported) == normalize_working_directory(aFolder);
+		};
+		if (given(aScratchFolder)) {
+			return "The agent started in the folder BetterPullReview gave it for scratch files, not in this pull request's workspace. Its launcher treats that folder as where to start.";
+		}
+		if (given(aSkillFolder)) {
+			return "The agent started in the folder BetterPullReview gave it for this request's skills, not in this pull request's workspace. Its launcher treats that folder as where to start.";
+		}
+		if (cleaned.empty()) {
+			return "The agent started in a different folder than this pull request's workspace, so it could not read the pull request's code. Configure its launcher to use the working directory BetterPullReview sets.";
+		}
+		return "The agent started in \"" + cleaned
+			+ "\" instead of this pull request's workspace, so it could not read the pull request's code. Configure its launcher to use the working directory BetterPullReview sets.";
 	}
 
 #if defined(BPR_AGENT_INTEGRATIONS)

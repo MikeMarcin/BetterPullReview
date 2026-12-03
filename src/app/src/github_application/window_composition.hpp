@@ -97,6 +97,7 @@
 #include "bpr/core/pull_request_location.hpp"
 #include "bpr/core/reply_draft_standing.hpp"
 #include "bpr/core/returning_review.hpp"
+#include "bpr/core/review_file_comment.hpp"
 #include "bpr/core/review_ledger.hpp"
 #include "bpr/core/review_preparation.hpp"
 #include "bpr/core/review_publication_policy.hpp"
@@ -113,6 +114,7 @@
 #include "bpr/core/source_matcher.hpp"
 #include "bpr/core/source_search.hpp"
 #include "bpr/core/thread_reply.hpp"
+#include "bpr/core/unattachable_comment.hpp"
 #include "bpr/core/window_review_restoration.hpp"
 #include "bpr/core/workbench_interaction.hpp"
 #include "bpr/qt/agent_footer.hpp"
@@ -188,6 +190,7 @@
 	#include "bpr/application/agent_workspace.hpp"
 	#include "bpr/application/claude_process_wrapper.hpp"
 	#include "bpr/application/clone_link_host.hpp"
+	#include "bpr/application/finding_edit_host.hpp"
 	#include "bpr/application/mcp_context_helper_supervisor.hpp"
 	#include "bpr/application/prompt_macro_host.hpp"
 	#include "bpr/application/prompt_turn_name_host.hpp"
@@ -577,9 +580,19 @@ namespace bpr::app {
 		/// lane, the host of the window's follow-ups, the window they are
 		/// shown in, and each finding's suggested comment as a follow-up
 		/// updated it, by its follow-up key.
-		std::unique_ptr<worker_executor>                  FollowUpLane;
-		std::unique_ptr<application::follow_up_host>      FollowUp;
-		std::map<std::string, std::string>                FollowUpRevisions;
+		std::unique_ptr<worker_executor>             FollowUpLane;
+		std::unique_ptr<application::follow_up_host> FollowUp;
+		std::map<std::string, std::string>           FollowUpRevisions;
+		/// [[BPR-2465]]. Each report finding a chat was opened about, by its
+		/// follow-up key: where its kept state and its edit are kept, and the
+		/// finding as its agent wrote it, which an applied change is kept
+		/// against.
+		struct follow_up_finding
+		{
+			core::report_finding_key Key;
+			core::finding_content    Written;
+		};
+		std::map<std::string, follow_up_finding>          FollowUpFindings;
 		std::uint64_t                                     WritingHookSubscription = 0;
 		std::unique_ptr<review_tour_publication_workflow> TourPublication;
 		std::unique_ptr<conversation_reply_workflow>      ConversationReply;
@@ -602,6 +615,12 @@ namespace bpr::app {
 		core::git_commit_oid                                             TourHead;
 		core::git_commit_oid                                             TourAttentionHead;
 		std::optional<core::tour_code_destination>                       PendingTourSource;
+		/// RFC-BPR-0133. A stop's place pressed in the tour's tab while a
+		/// refresh was settling: opened once the window's comparison is.
+		std::optional<core::tour_code_destination> DeferredTourSource;
+		[[nodiscard]] auto                         tour_tab_in_front() const -> bool;
+		[[nodiscard]] auto                         epoch_settling() const -> bool;
+		void                                       resume_deferred_tour_source();
 		/// [[BPR-1227]]. Source reads a forwarded `bpr tour` command has on the diff lane. Counted and
 		/// atomic because the worker ends its read; shutdown stops them and waits for none.
 		std::atomic_size_t TourSourceReadsInFlight{ 0U };
@@ -699,7 +718,10 @@ namespace bpr::app {
 		void compose_skill_catalog();
 		void refresh_skills();
 		void present_skills(const application::skill_library& aLibrary);
-		/// [[BPR-1916]]. The skills a writing hook names, carried inline to
+		/// [[BPR-2463]]. Tells the prompt preview which agent a writing run
+		/// would use (the agent picker's), with its Skills setting.
+		void present_skill_agent();
+		/// [[BPR-1916]]. The skills a writing hook names, handed to
 		/// its run, whatever the agent.
 		[[nodiscard]] auto skill_run_for(core::writing_hook aHook) const -> skill_run;
 		[[nodiscard]] auto agent_idle() const -> bool;
@@ -1275,6 +1297,23 @@ namespace bpr::app {
 		[[nodiscard]] auto follow_up_target(const core::follow_up_state& aState, core::follow_up_apply aApply) const -> std::optional<std::string>;
 		void               propose_follow_up(core::follow_up_apply aApply);
 		void               use_follow_up(std::uint64_t aProposal);
+		/// [[BPR-2465]]. A finding's chat proposes changes to the finding and
+		/// its comment; the person applies them.
+		/// The item a report's finding is, as the report holds it now.
+		[[nodiscard]] auto report_finding_subject(const qt::report_draft& aDraft) -> core::follow_up_subject;
+		/// What the window knows of the file a place names (it starts the
+		/// read of the file's lines where they are not known).
+		[[nodiscard]] auto target_facts_of(const core::finding_place& aPlace) -> core::finding_target_facts;
+		/// A file's lines were read: the waiting proposals are judged again.
+		void judge_finding_edits();
+		void apply_follow_up_edit(std::uint64_t aProposal, core::finding_edit_scope aScope);
+		/// Restore original: the finding's edit is dropped.
+		void restore_finding(const qt::report_draft& aFinding);
+		/// The draft `aOld` a finding made goes where its comment now goes
+		/// (`aFinding`'s place), with `aBody`: the new draft is made first,
+		/// then the old one is deleted, and the new one joins the review the
+		/// old one was in. `aDone` says whether it moved, and why not.
+		void move_finding_draft(const qt::report_draft& aFinding, std::uint64_t aOld, std::string aBody, std::function<void(bool aMoved, const QString& aWhy)> aDone);
 #endif
 		auto apply_writing_result(const writing_operation& aOperation, const application::writing_result& aResult) -> std::string;
 		void finish_writing(const application::agent_invocation_projection_identity& aIdentity, const application::agent_run_result& aResult);
@@ -1366,6 +1405,47 @@ namespace bpr::app {
 		void discard_review_comments(const std::vector<core::review_submission_comment>& aCarried, const core::git_commit_oid& aHead);
 
 		void delete_pending_comment(const core::review_draft_id aDraft, const std::uint64_t aRevision);
+		/// \brief A draft GitHub cannot attach to its line (owner,
+		/// 2026-12-01): the corrective action the reviewer chose on the draft
+		/// shown, as its core decided it. `window_unattachable_comment.cpp`.
+		void act_on_unattachable_draft(core::review_draft_id aDraft, core::unattachable_action aAction, const core::unattachable_comment_decision& aDecision);
+		/// \brief [[BPR-2457]]. Post on file while a review is in progress:
+		/// the draft becomes a file comment pending in that review, posted
+		/// with it. The draft shown takes its words as written; a held one
+		/// in Finish your review keeps the words it was saved with.
+		void post_draft_on_file_in_review(core::review_draft_id aDraft);
+		/// \brief [[BPR-2457]]. What GitHub answered the last review here that
+		/// carried a file comment, learned for this session.
+		[[nodiscard]] auto review_file_threads() const -> core::review_file_thread_capability;
+		/// \brief [[BPR-2457]]. Hands the window whether Post on file joins
+		/// the review in progress, as the core decides it.
+		void present_file_comment_destination();
+		/// \brief Moves the draft shown to `aLine` of its side, its words as
+		/// written, and back into the review when it was pending there; the
+		/// old draft goes once the new one holds the words.
+		void move_shown_draft(std::uint32_t aLine, QString aSaid);
+		/// \brief Asks the agent where the draft shown belongs; the answer is
+		/// checked by the core before anything moves.
+		void ask_agent_to_place_shown_draft(const core::unattachable_comment_decision& aDecision);
+		/// \brief The lines GitHub counts the shown draft's line in, when its
+		/// side's document is GitHub's own: what Move and the agent place by.
+		[[nodiscard]] auto shown_own_side_lines() const -> std::optional<core::line_correspondence>;
+		/// \brief An agent is set up: Ask the agent to place it is offered.
+		[[nodiscard]] auto agent_ready_now() const -> bool;
+		/// \brief The lines of `aAnchor`'s comparison and side that hold
+		/// another unsent comment of the reviewer's than `aExcept`: no move
+		/// lands on one.
+		[[nodiscard]] auto occupied_lines(const core::source_line_ref& aAnchor, std::optional<core::review_draft_id> aExcept) const -> std::vector<std::uint32_t>;
+		/// \brief The agent's placement waiting for its answer.
+		struct pending_agent_placement
+		{
+			core::review_draft_id     Draft;
+			core::line_correspondence Lines;
+			core::diff_side           Side = core::diff_side::right;
+			std::uint32_t             Line = 0U;
+		};
+		std::optional<pending_agent_placement> AgentPlacement;
+		void                                   bind_agent_placement();
 		/// [[BPR-2092]]. Every unsent draft, as the core places and stands it,
 		/// to Threads, Overview and Finish your review.
 		void               present_draft_roster();
@@ -1751,6 +1831,12 @@ namespace bpr::app {
 		/// last published to it, which the core holds back when it places one
 		/// outside GitHub's diff.
 		std::vector<core::review_submission_comment> PendingReviewComments;
+		/// [[BPR-2457]]. Per GitHub host (`core::review_mutation_target::Host`),
+		/// whether a review's pending review took a file comment, learned from
+		/// GitHub's answers this session. Not kept across sessions: the durable
+		/// off-hunk facts' table admits no other operation without a schema
+		/// change.
+		std::map<std::uint64_t, core::review_file_thread_capability> ReviewFileThreads;
 		/// [[BPR-1735]]. Testing only: a build that placed nothing on the Whole
 		/// PR diff, as before the owner's decision.
 		bool WholeDiffPlacementDisabled = false;
@@ -2924,6 +3010,10 @@ namespace bpr::app {
 		/// finding card of a stored answer: store, then host.
 		std::unique_ptr<application::agent_finding_card_store_port> AgentFindingCardStore;
 		std::unique_ptr<application::agent_finding_card_host>       AgentFindingCards;
+		/// [[BPR-2465]]. What the reviewer applied to findings from their
+		/// chats: store, then host.
+		std::unique_ptr<application::finding_edit_store_port> FindingEditStore;
+		std::unique_ptr<application::finding_edit_host>       FindingEdits;
 		/// [[BPR-2325]]. The drafts of drafted findings seen held, and by which
 		/// draft owner: one gone from that owner was deleted.
 		std::map<std::uint64_t, const application::shared_draft_application_host*> SeenFindingDrafts;
@@ -3114,6 +3204,9 @@ namespace bpr::app {
 		std::optional<core::review_tour>    TourSubmittedDraft;
 		[[nodiscard]] auto                  capture_tour_agent_context(const core::tour_thread& aThread = { }) const -> application::tour_agent_context;
 		bool                                TourDraftPending = false;
+		/// [[BPR-2461]]. The change Draft Tour was asked about, for its stop
+		/// budget's note on the answer.
+		core::tour_change_size TourDraftChange;
 		/// [[BPR-1914]]. An ask turn is in flight, and the tour its
 		/// conversation belongs to.
 		bool                                                TourAskPending = false;

@@ -20,7 +20,9 @@
 /// window's own gestures. It walks the right drawer through its states:
 ///
 /// - Comments, with the pull request's threads, and beside a review's report
-///   in front, where it holds no file's comments;
+///   in front, where it holds no file's comments but the report's chats:
+///   how to start one, a finding's chat opened by its Ask follow-up and
+///   answered, and the list of chats after it closes;
 /// - the Agent tab ready, answered, with a review's report, with a turn
 ///   running over a pending list, with the report of a run that stopped
 ///   before answering and with that run's log shown, and, after the pull
@@ -113,6 +115,14 @@
 /// then, of that line: "I thought we were getting rid of 'Native
 /// continuation' altogether".
 ///
+/// The text zoom (View > Zoom In, Zoom Out and Actual Size with the keyboard
+/// in a conversation, or a report in front) is held to the same rules: the
+/// Agent tab, Comments, a report, the side chat about an item and a tour's
+/// chat are judged again at twice the size, and nothing inside a zoomed
+/// conversation may stay at the interface's size. Each zoom is stepped by the
+/// window's own commands from where the keyboard is, and leaves the
+/// comparison's code as it was.
+///
 /// A code block is code: it keeps its lines and pans inside its own frame
 /// until its Wrap is pressed. The block itself is held to the rules above;
 /// only the text inside its frame may be wider than the frame.
@@ -136,21 +146,26 @@
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/qt/agent_launch_panel.hpp"
 #include "bpr/qt/agent_pending_list.hpp"
+#include "bpr/qt/agent_report_view.hpp"
 #include "bpr/qt/agent_session_menu.hpp"
 #include "bpr/qt/agent_suggestion_list.hpp"
 #include "bpr/qt/agent_tab_view.hpp"
 #include "bpr/qt/chat_composer.hpp"
 #include "bpr/qt/chat_header_view.hpp"
 #include "bpr/qt/chat_history_menu.hpp"
+#include "bpr/qt/chat_transcript_view.hpp"
+#include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/disclosure_button.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
 #include "bpr/qt/item_side_chat.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/quiet_tool_button.hpp"
+#include "bpr/qt/report_chats_drawer.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
 #include "bpr/qt/side_chat_panel.hpp"
 #include "bpr/qt/stick_to_bottom.hpp"
+#include "bpr/qt/text_zoom.hpp"
 #include "bpr/qt/tour_agent_panel.hpp"
 #include "bpr/qt/tour_side_chat.hpp"
 #include "bpr/qt/transcript_edge.hpp"
@@ -173,6 +188,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMenu>
 #include <QPixmap>
 #include <QPlainTextEdit>
@@ -187,11 +203,13 @@
 #include <QTabBar>
 #include <QTemporaryDir>
 #include <QTextCursor>
+#include <QTextDocument>
 #include <QTextEdit>
 #include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
@@ -243,6 +261,8 @@ namespace {
 		auto words = QString::fromLatin1(aWidget.metaObject()->className());
 		if (!aWidget.objectName().isEmpty()) {
 			words += QStringLiteral(" '%1'").arg(aWidget.objectName());
+		} else if (!aWidget.accessibleName().isEmpty()) {
+			words += QStringLiteral(" '%1'").arg(aWidget.accessibleName());
 		}
 		if (const auto* const button = qobject_cast<const QAbstractButton*>(&aWidget); button != nullptr && !button->text().isEmpty()) {
 			words += QStringLiteral(" \"%1\"").arg(button->text().left(40));
@@ -260,7 +280,8 @@ namespace {
 	{
 		for (const auto* parent = static_cast<const QWidget*>(&aArea); parent != nullptr; parent = parent->parentWidget()) {
 			const auto name = parent->objectName();
-			if (name == QStringLiteral("markdownCodeBlock") || name == QStringLiteral("threadDraftChangeRows")) {
+			// RFC-BPR-0133. A tour stop's own lines on its card are code too.
+			if (name == QStringLiteral("markdownCodeBlock") || name == QStringLiteral("threadDraftChangeRows") || name == QStringLiteral("tourStopLines") || name == QStringLiteral("tourStopCardLines")) {
 				return true;
 			}
 		}
@@ -277,11 +298,28 @@ namespace {
 				continue;
 			}
 			const auto* const bar = area->horizontalScrollBar();
-			if (bar->isVisible()) {
-				found.push_back(QStringLiteral("%1 shows a horizontal scroll bar").arg(describe(*area)));
-			}
-			if (bar->maximum() > bar->minimum()) {
-				found.push_back(QStringLiteral("%1 pans %2 px sideways").arg(describe(*area)).arg(bar->maximum() - bar->minimum()));
+			if (bar->isVisible() || bar->maximum() > bar->minimum()) {
+				auto name = describe(*area);
+				for (auto* parent = area->parentWidget(); parent != nullptr && parent != &aSurface; parent = parent->parentWidget()) {
+					if (!parent->objectName().isEmpty()) {
+						name += QStringLiteral(" in %1").arg(describe(*parent));
+						break;
+					}
+				}
+				if (const auto* const reader = qobject_cast<const QTextEdit*>(area); reader != nullptr) {
+					const auto* const document = reader->document();
+					name += QStringLiteral(" (viewport %1, text width %2, ideal width %3, code frames %4)")
+								.arg(reader->viewport()->width())
+								.arg(document->textWidth())
+								.arg(document->idealWidth())
+								.arg(reader->findChildren<QWidget*>(QStringLiteral("markdownCodeBlock")).size());
+				}
+				if (bar->isVisible()) {
+					found.push_back(QStringLiteral("%1 shows a horizontal scroll bar").arg(name));
+				}
+				if (bar->maximum() > bar->minimum()) {
+					found.push_back(QStringLiteral("%1 pans %2 px sideways").arg(name).arg(bar->maximum() - bar->minimum()));
+				}
 			}
 			const auto* const scroll = qobject_cast<const QScrollArea*>(area);
 			if (scroll == nullptr || scroll->widget() == nullptr || !scroll->widget()->isVisible() || scroll->widget()->width() <= scroll->viewport()->width()) {
@@ -880,6 +918,33 @@ namespace {
 		return composer != nullptr && aSend.text() == QStringLiteral("Stop") && stop != nullptr && !stop->isVisibleTo(composer);
 	}
 
+	/// \brief The words inside \p aSurface's reading surfaces still drawn
+	/// near the interface's size while the text is zoomed to \p aPercent.
+	/// \details A part that sets its own size in points, rather than from the
+	/// font it is given, keeps it through a zoom; it reads as a line left
+	/// behind. Anything under seven tenths of the zoomed interface size is.
+	[[nodiscard]] auto unzoomed_parts(const QWidget& aSurface, const std::uint32_t aPercent) -> QStringList
+	{
+		auto found = QStringList{ };
+		if (aPercent <= 100U) {
+			return found;
+		}
+		const auto least = QApplication::font().pointSizeF() * aPercent / 100.0 * 0.7;
+		for (const auto* const part : aSurface.findChildren<QWidget*>()) {
+			const auto* const label  = qobject_cast<const QLabel*>(part);
+			const auto* const button = qobject_cast<const QAbstractButton*>(part);
+			const auto        words  = (label != nullptr && !label->text().isEmpty()) || (button != nullptr && !button->text().isEmpty()) || qobject_cast<const QTextEdit*>(part) != nullptr
+				|| qobject_cast<const QPlainTextEdit*>(part) != nullptr;
+			if (!words || !part->isVisibleTo(&aSurface) || qt::text_zoom_root_of(*part) == nullptr || part->font().pointSizeF() <= 0.0) {
+				continue;
+			}
+			if (part->font().pointSizeF() < least && found.size() < 6) {
+				found.push_back(QStringLiteral("%1 at %2 pt").arg(describe(*part)).arg(part->font().pointSizeF()));
+			}
+		}
+		return found;
+	}
+
 	/// The course: one window of the composed application and what it found.
 	struct course
 	{
@@ -981,6 +1046,61 @@ namespace {
 			if (const auto header = header_faults(aSurface); !header.isEmpty()) {
 				Faults.push_back(where + ": header: " + header.join(QStringLiteral("; ")).toStdString());
 			}
+			if (const auto left = unzoomed_parts(aSurface, qt::text_zoom_percent(*Window)); !left.isEmpty()) {
+				Faults.push_back(where + ": left at the interface's size in a zoomed conversation: " + left.join(QStringLiteral("; ")).toStdString());
+			}
+		}
+
+		/// Judges a page in front, a report's: it must not pan sideways, cut a
+		/// control off or leave a part unzoomed. Its menu button floats over
+		/// the page in a margin the column keeps for it, so the drawer's rule
+		/// against a control over what scrolls does not apply.
+		void judge_page(QWidget& aPage, const std::string& aState)
+		{
+			States.push_back(aState);
+			settle();
+			const auto name = QString::fromStdString(aState) + QLatin1Char{ '-' } + QString::number(aPage.width());
+			render(aPage, name);
+			render(*Window, name + QStringLiteral("-window"));
+			const auto where = aState + " (page " + std::to_string(aPage.width()) + ")";
+			if (const auto panning = pans_sideways(aPage); !panning.isEmpty()) {
+				Faults.push_back(where + ": pans sideways: " + panning.join(QStringLiteral("; ")).toStdString());
+			}
+			if (const auto cut = cut_off(aPage); !cut.isEmpty()) {
+				Faults.push_back(where + ": cut off: " + cut.join(QStringLiteral("; ")).toStdString());
+			}
+			if (const auto left = unzoomed_parts(aPage, qt::text_zoom_percent(*Window)); !left.isEmpty()) {
+				Faults.push_back(where + ": left at the interface's size in a zoomed report: " + left.join(QStringLiteral("; ")).toStdString());
+			}
+		}
+
+		/// Steps the text zoom to \p aPercent with View's own commands, as
+		/// ⌘= and ⌘- do: the keyboard in \p aKeyboard (none: the page in
+		/// front decides). The comparison's code keeps its size throughout.
+		void zoom_text(QWidget* const aKeyboard, const std::uint32_t aPercent)
+		{
+			if (!Window->isActiveWindow()) {
+				QT_WARNING_PUSH
+				QT_WARNING_DISABLE_DEPRECATED
+				QApplication::setActiveWindow(Window);
+				QT_WARNING_POP
+			}
+			if (aKeyboard != nullptr) {
+				aKeyboard->setFocus(Qt::ShortcutFocusReason);
+			}
+			settle();
+			expect(Window->zoom_target() == core::zoom_target::text, "the zoom commands scale the text there");
+			const auto code = Window->comparison_surface()->font();
+			while (qt::text_zoom_percent(*Window) != aPercent) {
+				const auto before = qt::text_zoom_percent(*Window);
+				auto*      action = aPercent == core::actual_text_zoom_percent ? Window->actual_size_action() : aPercent > before ? Window->zoom_in_action()
+																																  : Window->zoom_out_action();
+				expect(action->isEnabled(), "the zoom command is enabled at " + std::to_string(before) + "%: " + action->statusTip().toStdString());
+				action->trigger();
+				wait([&] { return qt::text_zoom_percent(*Window) != before; }, "the text zoom steps from " + std::to_string(before) + "%");
+			}
+			settle();
+			expect(Window->comparison_surface()->font() == code, "the text zoom leaves the comparison's code at its size");
 		}
 
 		/// The window made as narrow as it goes, which squeezes the drawer if
@@ -1039,32 +1159,59 @@ namespace {
 			settle();
 		}
 
-		/// A state of the Tour tab's chat column: the drawer as narrow as it
-		/// goes with the column as the tab splits it, then the column at
-		/// each width it can have.
-		void sweep_chat(const std::string& aState)
+		/// RFC-BPR-0133. A state of the tour's tab: its document as the window
+		/// shows it, between both drawers.
+		void judge_tab(const std::string& aState)
+		{
+			expect(Window->tour_tab_shown() && Window->tour_document()->isVisible() && Window->files_drawer()->isVisible() && drawer()->isVisible(), aState + ": the tour's tab is in front with both drawers beside it");
+			judge_page(*Window->tour_document(), aState);
+		}
+
+		/// A chat expanded over the code and restored again, in the
+		/// narrowest window and a wide one. Expanded, the code is covered,
+		/// \p aCovering (the drawer, or the item's column) starts where the
+		/// drawers on the left end and they keep their widths, and the chat
+		/// is judged as every state is; Restore puts the window's splitter
+		/// back as it was, and the chat is judged again.
+		void sweep_expanded(const std::string& aState, qt::chat_header_view& aHeader, QWidget& aSurface, QWidget& aCovering)
 		{
 			States.push_back(aState);
-			auto* const split = Window->findChild<QSplitter*>(QStringLiteral("workbenchTourChatSplit"));
-			expect(split != nullptr && chat()->isVisibleTo(drawer()), aState + ": the chat is the Tour tab's second column");
-			drag_drawer(0);
-			judge(aState + "-narrowest-drawer", chat()->width(), true);
-			auto judged = std::vector<int>{ };
-			for (const auto width : { 280, 300, 340, 420 }) {
-				const auto tour = split->widget(0)->minimumWidth();
-				drag_drawer(tour + split->handleWidth() + width);
-				split->setSizes({ split->width() - split->handleWidth() - width, width });
+			auto* const splitter = Window->central_splitter();
+			auto* const files    = Window->files_drawer();
+			const auto  size     = Window->size();
+			const auto  edge     = [this](const QWidget& aWidget) { return aWidget.mapTo(Window, QPoint{ 0, 0 }).x(); };
+			for (const auto wide : { false, true }) {
+				Window->resize(wide ? 1680 : std::max(Window->minimumWidth(), Window->minimumSizeHint().width()), size.height());
 				settle();
-				const auto got = chat()->width();
-				if (std::ranges::find(judged, got) != judged.end()) {
-					continue;
+				const auto label  = aState + (wide ? "-wide" : "-narrow");
+				const auto before = splitter->sizes();
+				judge_surface(aSurface, label + "-restored", aSurface.width(), true);
+				expect(aHeader.expand_tool()->isVisible() && aHeader.header().Expansion == core::chat_expansion_offer::expand, label + ": the chat's header offers Expand");
+				aHeader.expand_tool()->click();
+				settle();
+				expect(Window->chat_expansion().Expanded.has_value() && aHeader.header().Expansion == core::chat_expansion_offer::restore, label + ": Expand expands the chat");
+				expect(!splitter->widget(2)->isVisible() || !Window->document_column()->isVisible(), label + ": the expanded chat covers the code");
+				expect(splitter->sizes().at(0) == before.at(0) && splitter->sizes().at(1) == before.at(1), label + ": the drawers on the left keep their widths");
+				const auto gap = edge(aCovering) - (edge(*files) + files->width());
+				if (gap < 0 || gap > splitter->handleWidth()) {
+					Faults.push_back(label + ": the expanded chat starts " + std::to_string(gap) + " px from where the drawers on the left end");
 				}
-				judged.push_back(got);
-				expect(got >= width && got <= width + 60, aState + ": the chat column is given " + std::to_string(width) + " (" + std::to_string(got) + " in a drawer of " + std::to_string(drawer()->width()) + ")");
-				judge(aState, got, false);
+				judge_surface(aSurface, label + "-expanded", aSurface.width(), true);
+				aHeader.expand_tool()->click();
+				settle();
+				expect(!Window->chat_expansion().Expanded.has_value() && splitter->sizes() == before && splitter->widget(2)->isVisible() && Window->document_column()->isVisible(), label + ": Restore puts the window back as it was");
 			}
-			drag_drawer(0);
-			judge_in_the_narrowest_window(aState);
+			Window->resize(size);
+			settle();
+		}
+
+		/// RFC-BPR-0133. A state of a tour part's chat: a page of the drawer's
+		/// Tour tab, at each of the drawer's widths. The drawer is never
+		/// wider for it.
+		void sweep_chat(const std::string& aState)
+		{
+			expect(chat()->isVisibleTo(drawer()) && chat()->in_drawer() && Window->tour_chats()->page() == core::report_chats_page::chat, aState + ": the chat is the drawer's Tour tab's page");
+			sweep_drawer(aState);
 		}
 	};
 
@@ -1145,6 +1292,20 @@ namespace {
 	/// wears a keyboard focus ring no person driving with the pointer sees.
 	/// Where the window itself gives the keyboard to a control (a question's
 	/// safe answer, a field opened to write in) it is left there.
+	/// [[BPR-2458]]. The right drawer's tabs that show, by their place in
+	/// the tray's row: Comments (Chats beside a report), Tour, Agent.
+	[[nodiscard]] auto shown_tray_tabs(const qt::workbench_window& aWindow) -> std::vector<int>
+	{
+		auto        shown = std::vector<int>{ };
+		const auto* tabs  = aWindow.tray_tabs();
+		for (auto index = 0; index < tabs->count(); ++index) {
+			if (tabs->isTabVisible(index)) {
+				shown.push_back(index);
+			}
+		}
+		return shown;
+	}
+
 	void leave_no_keyboard_behind()
 	{
 		if (auto* const held = QApplication::focusWidget(); held != nullptr) {
@@ -1152,28 +1313,57 @@ namespace {
 		}
 	}
 
-	/// Drafts the tour on the fixture agent and adds its two stops, judging
-	/// the Tour tab in each state a person passes on the way: nothing drafted,
-	/// the draft running, its proposal waiting, a proposed text being edited,
-	/// Reset tour asked and done, and one stop added while the other waits.
+	/// RFC-BPR-0133. Drafts the tour on the fixture agent and adds its two
+	/// stops, judging the tour's tab in each state a person passes on the
+	/// way: the author's invitation in the drawer, the empty tab with no chat
+	/// beside it, the draft running, its proposal waiting, a proposed text
+	/// being edited, Reset tour asked and done, and one stop added while the
+	/// other waits.
 	void draft_tour(course& aRun)
 	{
 		auto& window = *aRun.Window;
 		leave_no_keyboard_behind();
-		window.open_review_tour();
 		auto* const editor = window.tour_editor();
 		auto* const tour   = editor->tour_agent();
+		auto* const page   = window.tour_document();
 		auto* const drawer = aRun.drawer();
-		const auto  shows  = [drawer](const QWidget* const aPart) { return aPart != nullptr && aPart->isVisibleTo(drawer); };
-		wait([&] { return editor->shown().Draft && !editor->shown().Loading && tour->draft_button()->isEnabled(); }, "the tour is ready to draft");
+		const auto  shows  = [page](const QWidget* const aPart) { return aPart != nullptr && aPart->isVisibleTo(page); };
+		wait([&] { return editor->shown().Draft && !editor->shown().Loading; }, "the tour is loaded");
+		// The author with no tour: the drawer's Tour tab is one sentence and
+		// Prepare review tour, with none of the writer's controls.
+		expect(window.tour_writing_offered() && window.prepare_tour_action()->isVisible() && window.add_tour_stop_action()->isVisible(), "the pull request's author is offered Prepare review tour and Add tour stop: writing " + std::to_string(window.tour_writing_offered()) + ", prepare " + std::to_string(window.prepare_tour_action()->isVisible()) + ", add " + std::to_string(window.add_tour_stop_action()->isVisible()));
+		window.tray_tabs()->setCurrentIndex(1);
+		wait([&] { return window.tour_drawer_content() == core::tour_drawer_content::invitation && window.tour_invitation()->isVisibleTo(drawer); }, "the author with no tour is invited to prepare one");
+		expect(!tour->isVisibleTo(drawer) && !editor->isVisibleTo(drawer), "the drawer holds none of the writer's controls");
 		leave_no_keyboard_behind();
-		aRun.sweep_drawer("tour-empty");
-		// The draft, held open while the drawer is dragged through its widths.
+		aRun.sweep_drawer("tour-invitation");
+		// Prepare review tour: the tour's tab in front, in Author, both
+		// drawers kept; the drawer's Tour tab says how to start a chat.
+		const auto wide = drawer->width();
+		window.tour_invitation()->findChild<QPushButton*>(QStringLiteral("workbenchTourInvitationPrepare"))->click();
+		wait([&] { return window.tour_tab_shown() && window.current_modality() == qt::review_modality::author && shows(tour->draft_button()) && tour->draft_button()->isEnabled(); }, "Prepare review tour opens the tour's tab in Author");
+		expect(editor->mode() == qt::tour_editor_mode::document && editor->document_title()->text() == QStringLiteral("Tour of #21") && shows(editor->document_title()), "the tab's document is titled Tour of #21: " + editor->document_title()->text().toStdString());
+		expect(window.findChild<QWidget*>(QStringLiteral("workbenchTourPage")) == nullptr && window.findChild<QWidget*>(QStringLiteral("workbenchTourPageBack")) == nullptr && window.findChild<QSplitter*>(QStringLiteral("workbenchTourChatSplit")) == nullptr
+				   && window.findChild<QWidget*>(QStringLiteral("workbenchExpandTourTool")) == nullptr,
+			   "no tour page, Back to the code, Expand or chat column remains");
+		leave_no_keyboard_behind();
+		aRun.judge_tab("tour-tab-empty");
+		// [[BPR-2458]]. The owner: "there should be only tour when the tour
+		// document is active." No tab is chosen for it: Tour is the one tab.
+		wait([&] { return window.tour_drawer_content() == core::tour_drawer_content::chats && window.tour_chats()->isVisibleTo(drawer) && window.tour_chats()->page() == core::report_chats_page::empty; }, "beside the tour's tab the drawer's Tour tab says how to start a chat");
+		expect(window.drawer_tabs().Context == core::drawer_context::tour && shown_tray_tabs(window) == std::vector{ 1 } && window.tray_tabs()->currentIndex() == 1 && window.tray_tabs()->tabText(1) == QStringLiteral("Tour")
+				   && window.tray_tabs()->isVisibleTo(drawer) && !window.author_tabs()->isVisibleTo(drawer),
+			   "beside the tour's tab the drawer has one tab, Tour: Author's Workflow and Agent are not beside it");
+		expect(drawer->width() == wide, "the tour's one tab leaves the drawer its width: " + std::to_string(drawer->width()) + " of " + std::to_string(wide));
+		expect(window.tour_chats()->heading()->text() == QStringLiteral("Chats about this tour"), "in the tour's words: " + window.tour_chats()->heading()->text().toStdString());
+		aRun.sweep_drawer("tour-chats-empty");
+		aRun.drag_drawer(wide);
+		// The draft, held open while its state is judged.
 		aRun.hold_turns();
 		tour->draft_button()->click();
 		wait([&] { return tour_running(*tour) && tour->draft_button()->text() == QStringLiteral("Stop drafting"); }, "the draft runs");
-		aRun.sweep_drawer("tour-drafting");
-		expect(tour_running(*tour) && tour->draft_button()->text() == QStringLiteral("Stop drafting"), "the draft still ran while the drawer was dragged");
+		aRun.judge_tab("tour-tab-drafting");
+		expect(tour_running(*tour) && tour->draft_button()->text() == QStringLiteral("Stop drafting"), "the draft still ran while it was judged");
 		aRun.release_turns();
 		wait([&] {
 			const auto& runs = tour->session().Runs;
@@ -1184,24 +1374,33 @@ namespace {
 		// The proposal, before any of it is applied: two proposed stops wait
 		// in the tour, each with its own choices, under Apply all.
 		const auto proposed = [&] {
-			return shows(tour->accept_all_button()) && shows(tour->accept_button(0U)) && shows(tour->accept_button(1U)) && shows(tour->edit_button(0U)) && shown_button(*drawer, QStringLiteral("tourProposalDiscard")) != nullptr;
+			return shows(tour->accept_all_button()) && shows(tour->accept_button(0U)) && shows(tour->accept_button(1U)) && shows(tour->edit_button(0U)) && shown_button(*page, QStringLiteral("tourProposalDiscard")) != nullptr;
 		};
 		wait(proposed, "the draft's two stops are proposed, each with its choices, under Apply all");
-		aRun.sweep_drawer("tour-proposal");
+		aRun.judge_tab("tour-tab-proposal");
+		// [[BPR-2459]]. The tab in front with the keyboard nowhere: ⌘= scales
+		// the tab's document, its proposed parts included. Judged at twice
+		// the size, then back.
+		leave_no_keyboard_behind();
+		const auto title = editor->document_title()->font().pointSizeF();
+		aRun.zoom_text(nullptr, 200U);
+		expect(std::abs(editor->document_title()->font().pointSizeF() - title * 2.0) < 0.05, "the tab's title is at twice its size: " + std::to_string(editor->document_title()->font().pointSizeF()) + " of " + std::to_string(title));
+		aRun.judge_tab("tour-tab-proposal-text-200");
+		aRun.zoom_text(nullptr, core::actual_text_zoom_percent);
 		// Its text edited: the proposed explanation's Markdown in a field.
 		tour->edit_button(0U)->click();
 		wait([&] { return shows(tour->proposal_editor(0U)); }, "a proposed stop's text opens as its Markdown source");
-		aRun.sweep_drawer("tour-proposal-editing");
+		aRun.judge_tab("tour-tab-proposal-editing");
 		tour->edit_button(0U)->click();
 		wait([&] { return !shows(tour->proposal_editor(0U)); }, "and shows as it will read again");
 		// Reset tour asks first, and then offers its undo.
 		expect(tour->reset_button()->isEnabled(), "Reset tour is offered over a waiting proposal: " + tour->reset_button()->toolTip().toStdString());
 		tour->reset_button()->click();
 		wait([&] { return shows(tour->reset_confirm()) && shows(tour->reset_confirm_button()); }, "Reset tour asks first");
-		aRun.sweep_drawer("tour-reset-asked");
+		aRun.judge_tab("tour-tab-reset-asked");
 		tour->reset_confirm_button()->click();
 		wait([&] { return shows(tour->reset_done()) && shows(tour->undo_reset_button()) && tour->accept_button(0U) == nullptr; }, "the tour is reset and Undo reset is offered");
-		aRun.sweep_drawer("tour-reset-done");
+		aRun.judge_tab("tour-tab-reset-done");
 		tour->undo_reset_button()->click();
 		wait(proposed, "Undo reset brings the proposal back");
 		// One proposed stop added: it is the tour's, and asks for its Accept,
@@ -1209,9 +1408,10 @@ namespace {
 		tour->accept_button(0U)->click();
 		wait([&] { return editor->shown().Draft && editor->shown().Draft->Stops.size() == 1U && !editor->shown().Saving && tour->accept_button(0U) == nullptr && shows(tour->accept_button(1U)); },
 			 "the first proposed stop is the tour's and the second still waits");
-		aRun.sweep_drawer("tour-proposal-one-added");
+		aRun.judge_tab("tour-tab-proposal-one-added");
 		tour->accept_button(1U)->click();
 		wait([&] { return editor->shown().Draft && editor->shown().Draft->Stops.size() >= 2U && !editor->shown().Saving; }, "the draft's two stops are the tour's");
+		expect(drawer->width() == wide, "nothing of the drafting changed the drawer's width: " + std::to_string(drawer->width()) + " of " + std::to_string(wide));
 	}
 } // namespace
 
@@ -1260,6 +1460,10 @@ auto main(int argc, char** argv) -> int
 		options.ClaudeSearch          = search;
 		// As an owner's look runs: the Fixture agent is a saved agent entry.
 		options.FixtureAgentSession = true;
+		// RFC-BPR-0133. The fixture's account opened the pull request: tour
+		// writing, the tour's tab and its chats are the author's alone.
+		// (`ViewerAuthors` names another fixture's viewer; this one's is jiayin.)
+		options.PullRequestAuthor = application::github_actor_record{ .Actor = application::github_actor_id{ "U_fixture_jiayin" }, .Login = "jiayin" };
 		// Nothing of this desktop reaches the screen when the course draws
 		// natively: no menu bar item, and a notification is counted, not shown.
 		// The fixture's first head, with its next push known to the server:
@@ -1333,6 +1537,26 @@ auto main(int argc, char** argv) -> int
 		ask(QStringLiteral("What does this change do?"));
 		wait([&] { return quiet() && tab->turn_count() >= 1U; }, "the first question is answered");
 		run.sweep_drawer("agent-answered");
+		// Expand: the Agent tab over the code, up to the Files drawer.
+		run.sweep_expanded("agent-answered-expanded", *tab->header(), *run.drawer(), *run.drawer());
+		// The text zoom from the Agent tab's question field: the answer, its
+		// card and the field at one and a half and at twice the size, then
+		// Comments at twice; Actual Size from the field again.
+		{
+			run.zoom_text(tab->question_editor(), 150U);
+			leave_no_keyboard_behind();
+			run.sweep_drawer("agent-answered-text-150");
+			run.zoom_text(tab->question_editor(), 200U);
+			leave_no_keyboard_behind();
+			run.sweep_drawer("agent-answered-text-200");
+			window->tray_tabs()->setCurrentIndex(0);
+			settle();
+			run.sweep_drawer("comments-text-200");
+			window->open_agent_question();
+			run.zoom_text(tab->question_editor(), core::actual_text_zoom_percent);
+			leave_no_keyboard_behind();
+			expect(window->zoom_target() == core::zoom_target::code, "with the keyboard nowhere and the code in front, the commands zoom the code again");
+		}
 		// The keyboard on the answer's link. Tab from the answer's words
 		// reaches the place the answer names, which wears the window's focus
 		// ring; none of its words are selected.
@@ -1358,22 +1582,111 @@ auto main(int argc, char** argv) -> int
 		// The report in front, and Comments beside it. The owner: "Scrolling
 		// comments drawer for another file while on the review tab feels
 		// broken [...] we need to not draw comments drawer for another file
-		// when on the review tab." The drawer holds none of the file behind
-		// the report and says where a file's comments are; with the file in
-		// front again they are back.
+		// when on the review tab." Then, 2026-11-30: "Actually I'm thinking
+		// now that when a report is open maybe the drawer should just contain
+		// the side chat sessions." The drawer holds none of the file behind
+		// the report: it says how to start a chat; Ask follow-up on a finding
+		// opens its chat there, with the tray on the Agent tab before, and
+		// the report keeps its width; closed, the chat is a row of the
+		// report's chats, which opens it again. With the file in front the
+		// file's comments are back.
 		{
 			auto* const card = tab->turn_report_card(tab->turn_count() - 1U);
 			expect(card != nullptr && card->findChild<QPushButton*>(QStringLiteral("agentTurnReportOpen")) != nullptr, "the review is a report card with its Open report row");
 			card->findChild<QPushButton*>(QStringLiteral("agentTurnReportOpen"))->click();
+			const auto besideCode = run.drawer()->width();
 			wait([&] { return window->report_shown(); }, "the report opens in front");
-			window->tray_tabs()->setCurrentIndex(0);
 			settle();
+			// [[BPR-2458]]. The owner, of this drawer: "I think the drawer's
+			// tabs need to get swapped out depending on which document tab is
+			// active." Opened from the Agent tab, the report has its chats
+			// beside it and nothing else: no tab is chosen for them, and the
+			// Agent tab it was opened from is the code's.
+			expect(window->drawer_tabs().Context == core::drawer_context::report && shown_tray_tabs(*window) == std::vector{ 0 } && window->tray_tabs()->currentIndex() == 0 && window->tray_tabs()->tabText(0) == QStringLiteral("Chats")
+					   && !tab->isVisibleTo(run.drawer()),
+				   "beside the report the drawer has one tab, Chats, and no Agent tab: \"" + window->tray_tabs()->tabText(0).toStdString() + "\"");
+			expect(run.drawer()->width() == besideCode, "the swap leaves the drawer its width: " + std::to_string(run.drawer()->width()) + " of " + std::to_string(besideCode));
 			auto* const conversations = window->conversation_panel();
-			expect(conversations->beside_report() && conversations->beside_report_label()->isVisible() && !conversations->cards()->isVisible(), "beside the report the Comments drawer holds no file's comments");
-			run.sweep_drawer("comments-beside-report");
+			auto* const chats         = window->report_chats();
+			expect(conversations->beside_report() && chats->isVisible() && chats->page() == core::report_chats_page::empty && chats->empty_label()->isVisible() && !conversations->cards()->isVisible(),
+				   "beside the report the Comments drawer holds no file's comments; it says how to start a chat");
+			run.sweep_drawer("report-chats-empty");
+			// The report in front is text: with the keyboard nowhere, ⌘=
+			// scales it. Judged at twice the size, then back.
+			leave_no_keyboard_behind();
+			run.judge_page(*window->report_view(), "report");
+			run.zoom_text(nullptr, 200U);
+			run.judge_page(*window->report_view(), "report-text-200");
+			run.sweep_drawer("report-chats-empty-text-200");
+			run.zoom_text(nullptr, core::actual_text_zoom_percent);
+
+			auto* const reportView = window->report_view();
+			const auto  wide       = reportView->width();
+			const auto  asked      = std::ranges::find_if(reportView->findings(), [&reportView](const core::report_finding& aFinding) { return reportView->finding_request(aFinding.Outline).has_value() && !aFinding.Path.empty(); });
+			expect(asked != reportView->findings().end(), "the report has a finding to ask about");
+			const auto outline = asked->Outline;
+			// The drawer is closed first: Ask follow-up opens it. A tab of
+			// the code's turned to beside the report does not show there.
+			window->tray_tabs()->setCurrentIndex(2);
+			settle();
+			expect(window->tray_tabs()->currentIndex() == 0 && shown_tray_tabs(*window) == std::vector{ 0 } && window->report_shown() && !tab->isVisibleTo(run.drawer()), "the Agent tab turned to beside the report stays out of its drawer");
+			window->conversations_drawer_toggle_action()->trigger();
+			wait([&] { return !chats->isVisibleTo(window); }, "the drawer closes beside the report");
+			expect(reportView->press(outline, qt::report_link::ask), "Ask follow-up is pressed on the report's finding");
+			auto* const item = window->item_side_chat();
+			wait([&] { return item->isVisible() && item->in_drawer() && chats->page() == core::report_chats_page::chat && !item->history_button()->property("loading").toBool(); },
+				 "the finding's chat opens in the drawer beside the report and reads its sessions");
+			expect(window->tray_tabs()->currentIndex() == 0 && shown_tray_tabs(*window) == std::vector{ 0 } && item->isVisibleTo(run.drawer()) && !item->resize_handle()->isVisible(),
+				   "Ask follow-up opens the drawer on the report's chats; the chat is the drawer's, with no seam of its own");
+			expect(window->report_shown() && reportView->width() == wide, "the report keeps its width: " + std::to_string(reportView->width()) + " of " + std::to_string(wide));
+			const auto before = item->answers().size();
+			item->composer()->setPlainText(QStringLiteral("Is this worth blocking the pull request for?"));
+			item->send_button()->click();
+			wait([&] { return item->answers().size() > before && !item->running(); }, "the finding's chat is answered in the drawer");
+			leave_no_keyboard_behind();
+			run.sweep_drawer("report-chat-answered");
+			// Expand: the report's chat in the drawer widens the drawer over
+			// the report, up to the Files drawer, as the Agent tab does.
+			run.sweep_expanded("report-chat-answered-expanded", *item->header(), *run.drawer(), *run.drawer());
+			expect(reportView->width() == wide, "restored, the report has its width again: " + std::to_string(reportView->width()) + " of " + std::to_string(wide));
+
+			// [[BPR-2465]]. Asked to move the finding, the chat shows the
+			// proposed change with its choices, Apply and Discard: a state a
+			// person stops at, judged before either is pressed.
+			item->composer()->setPlainText(QStringLiteral("move it to line 13"));
+			item->send_button()->click();
+			wait([&] { return item->answers().size() > before + 1U && !item->running() && item->edit_card() != nullptr && item->edit_target_text() != QStringLiteral("Checking the file's lines\u2026"); },
+				 "the finding's chat proposes the move and its place is judged: " + item->edit_target_text().toStdString() + " | " + item->status_text().toStdString());
+			expect(item->edit_apply_button()->isVisibleTo(run.drawer()) && item->edit_discard_button()->isVisibleTo(run.drawer()) && item->edit_finding_choice()->isVisibleTo(run.drawer()) && item->edit_comment_choice()->isVisibleTo(run.drawer()),
+				   "the proposed change shows its choices, Apply and Discard in the drawer");
+			leave_no_keyboard_behind();
+			run.sweep_drawer("report-chat-proposed-change");
+			item->edit_discard_button()->click();
+			wait([&] { return item->edit_card() == nullptr; }, "Discard drops the proposed change");
+
+			item->close_button()->click();
+			wait([&] { return !item->isVisible() && chats->page() == core::report_chats_page::list && chats->rows().size() == 1U; }, "closed, the chat is the one row of the report's chats");
+			expect(chats->rows().front().Activity == core::item_chat_activity::read && chats->rows().front().Rounds == 2U && !chats->rows().front().Excerpt.empty(),
+				   "its row says its two questions and what was answered, and nothing unread: it was read in the drawer");
+			leave_no_keyboard_behind();
+			run.Shown = chats->row_button(0U);
+			run.sweep_drawer("report-chats-list");
+			run.Shown = nullptr;
+			chats->row_button(0U)->click();
+			wait([&] { return item->isVisible() && chats->page() == core::report_chats_page::chat && item->answers().size() == before + 2U; }, "its row opens the chat again, with its rounds");
+			item->close_button()->click();
+			wait([&] { return !item->isVisible() && chats->page() == core::report_chats_page::list; }, "and it closes back to the list");
+			leave_no_keyboard_behind();
+
 			wait([&] { return window->go_to_file_line(path, 12U, false) && window->active_document_path() == path && !window->report_shown(); }, "the renderer is in front again");
 			settle();
-			expect(!conversations->beside_report() && conversations->cards()->isVisible(), "with the file in front the Comments drawer holds its comments again");
+			// The file's own tabs are back, on the Agent tab the report was
+			// opened from; and Comments holds the file's comments again.
+			expect(window->drawer_tabs().Context == core::drawer_context::code && shown_tray_tabs(*window) == (std::vector{ 0, 1, 2 }) && window->tray_tabs()->currentIndex() == 2 && tab->isVisibleTo(run.drawer()),
+				   "with the file in front the drawer has Comments, Tour and Agent again, on the Agent tab it was left on: tab " + std::to_string(window->tray_tabs()->currentIndex()));
+			window->tray_tabs()->setCurrentIndex(0);
+			settle();
+			expect(!conversations->beside_report() && conversations->cards()->isVisible() && window->tray_tabs()->accessibleTabName(0).startsWith(QStringLiteral("Comments")), "with the file in front the Comments drawer holds its comments again");
 			window->open_agent_question();
 			settle();
 		}
@@ -1424,6 +1737,13 @@ auto main(int argc, char** argv) -> int
 				 "the item's chat keeps its round as its session's turn, in History");
 			leave_no_keyboard_behind();
 			run.sweep_item_chat("item-chat-answered");
+			// Expand: the item's chat over the report, up to the Files drawer.
+			run.sweep_expanded("item-chat-answered-expanded", *item->header(), *item, *item);
+			run.zoom_text(item->composer(), 200U);
+			leave_no_keyboard_behind();
+			run.sweep_item_chat("item-chat-answered-text-200");
+			run.zoom_text(item->composer(), core::actual_text_zoom_percent);
+			leave_no_keyboard_behind();
 			item->close_button()->click();
 			wait([&] { return !item->isVisible(); }, "the item's chat closes from its header");
 			leave_no_keyboard_behind();
@@ -1477,29 +1797,80 @@ auto main(int argc, char** argv) -> int
 			leave_no_keyboard_behind();
 		}
 
-		// ---- The Tour tab and its chat column --------------------------------
+		// ---- The tour's tab, its chats in the drawer, and the follower ------
 		draft_tour(run);
-		window->tour_editor()->show_stops();
-		settle();
-		expect(window->tray_tabs()->currentIndex() == 1, "the Tour tab shows the route");
-		run.sweep_drawer("tour-route");
-		const auto stop  = core::tour_thread{ .Kind = core::tour_thread_kind::stop, .Stop = editor->shown().Draft->Stops.front().Id };
-		const auto whole = core::tour_thread{ };
-		const auto shows = [&run](const QWidget* const aPart) { return aPart != nullptr && aPart->isVisibleTo(run.drawer()); };
+		auto* const page  = window->tour_document();
+		auto* const chats = window->tour_chats();
+		const auto  stop  = core::tour_thread{ .Kind = core::tour_thread_kind::stop, .Stop = editor->shown().Draft->Stops.front().Id };
+		const auto  whole = core::tour_thread{ };
+		const auto  shows = [page](const QWidget* const aPart) { return aPart != nullptr && aPart->isVisibleTo(page); };
 		editor->go_to_stop(stop.Stop);
+		// The document: every stop a card with its title, its place, its
+		// explanation and its own lines.
+		wait([&] {
+			for (auto row = 0; row < editor->outline()->count(); ++row) {
+				const auto* const reader = editor->stop_card_reader(row);
+				const auto* const lines  = editor->stop_card_lines(row);
+				if (editor->stop_card_at(row) == nullptr || reader == nullptr || !reader->isVisibleTo(page) || lines == nullptr || !lines->isVisibleTo(page) || lines->permalink_snippets_shown() != 1U) {
+					return false;
+				}
+			}
+			return editor->outline()->count() == 2;
+		},
+			 "every stop of the tour's tab shows its explanation and its own lines");
+		expect(window->tour_tab_shown() && window->files_drawer()->isVisible() && run.drawer()->isVisible(), "both drawers stay beside the tour's tab");
+		leave_no_keyboard_behind();
+		run.judge_tab("tour-tab");
+		// [[BPR-2459]], owner on the look of 2026-12-01: "No author tour
+		// document isn't affected". With the keyboard in the tab, ⌘= scales
+		// its document: titles, explanations and their code, the stop's
+		// fields. Judged at twice the size, then back; the follower in the
+		// drawer is the drawer's and keeps the interface's size.
+		run.zoom_text(editor->outline(), 200U);
+		expect(qt::text_zoom_root_of(*editor->stop_card_reader(0)) == editor, "the tour's tab is a reading surface");
+		// The stop's number grows with the text, and its ring with it.
+		if (const auto* const ring = shown_button(*page, QStringLiteral("tourStopCollapse")); ring != nullptr) {
+			expect(ring->width() == 2 * 22 + 4, "the open stop's ring is twice its size at twice the text: " + std::to_string(ring->width()));
+		}
+		leave_no_keyboard_behind();
+		run.judge_tab("tour-tab-text-200");
+		editor->begin_stop_edit();
+		wait([&] { return editor->stop_view().Mode == core::tour_stop_view_mode::edit && shows(editor->stop_body()); }, "the pencil opens the stop's fields at twice the size");
+		run.Shown = editor->stop_body();
+		run.judge_tab("tour-tab-stop-editing-text-200");
+		for (const auto* const name : { "tourStopCancel", "tourStopSave" }) {
+			const auto* const button = shown_button(*page, QString::fromLatin1(name));
+			expect(button != nullptr && button->width() >= button->sizeHint().width() && button->width() > button->fontMetrics().horizontalAdvance(button->text()),
+				   std::string{ name } + " holds its words at twice the size: " + (button != nullptr ? std::to_string(button->width()) + " for " + std::to_string(button->sizeHint().width()) : std::string{ "not shown" }));
+		}
+		run.Shown = nullptr;
+		editor->cancel_stop_edit();
+		wait([&] { return editor->stop_view().Mode != core::tour_stop_view_mode::edit; }, "the stop is read again");
+		leave_no_keyboard_behind();
+		run.zoom_text(nullptr, core::actual_text_zoom_percent);
 		// The stop written: its title and explanation in fields, with the
 		// card's tools; then Remove stop, which asks first.
 		editor->begin_stop_edit();
 		wait([&] { return editor->stop_view().Mode == core::tour_stop_view_mode::edit && shows(editor->stop_body()) && shows(editor->stop_remove_button()); }, "the pencil opens the stop's fields");
-		run.sweep_drawer("tour-stop-editing");
+		run.Shown = editor->stop_body();
+		run.judge_tab("tour-tab-stop-editing");
 		editor->stop_remove_button()->click();
-		wait([&] { return shown_button(*run.drawer(), QStringLiteral("tourStopRemoveKeep")) != nullptr && shown_button(*run.drawer(), QStringLiteral("tourStopRemoveYes")) != nullptr; }, "Remove stop asks first");
-		run.sweep_drawer("tour-stop-remove-asked");
-		shown_button(*run.drawer(), QStringLiteral("tourStopRemoveKeep"))->click();
+		wait([&] { return shown_button(*page, QStringLiteral("tourStopRemoveKeep")) != nullptr && shown_button(*page, QStringLiteral("tourStopRemoveYes")) != nullptr; }, "Remove stop asks first");
+		run.judge_tab("tour-tab-stop-remove-asked");
+		run.Shown = nullptr;
+		shown_button(*page, QStringLiteral("tourStopRemoveKeep"))->click();
 		editor->cancel_stop_edit();
 		wait([&] { return editor->stop_view().Mode != core::tour_stop_view_mode::edit && editor->shown().Draft->Stops.size() == 2U; }, "the stop is kept as it was");
-		editor->open_side_chat(stop);
-		wait([&] { return chat->isVisible() && chat->column_open(); }, "the stop's chat opens beside the tour");
+		// The stop's chat toggle: its chat is the drawer's Tour tab's page,
+		// with the keyboard in its composer, and the drawer keeps its width.
+		// The drawer is closed first: the toggle opens it.
+		const auto drawerWidth = run.drawer()->width();
+		window->conversations_drawer_toggle_action()->trigger();
+		wait([&] { return !chats->isVisibleTo(window); }, "the drawer closes");
+		editor->toggle_side_chat(stop);
+		wait([&] { return chat->isVisibleTo(run.drawer()) && chat->column_open() && chats->page() == core::report_chats_page::chat && chat->composer()->hasFocus(); }, "the stop's chat opens in the drawer's Tour tab, with the keyboard in its composer");
+		expect(window->tour_tab_shown() && run.drawer()->width() == drawerWidth, "the chat leaves the tour's tab in front and the drawer its width: " + std::to_string(run.drawer()->width()) + " of " + std::to_string(drawerWidth));
+		leave_no_keyboard_behind();
 		run.sweep_chat("tour-stop-chat-new");
 		const auto sends = [&](const QString& aText) {
 			chat->composer()->setPlainText(aText);
@@ -1512,6 +1883,13 @@ auto main(int argc, char** argv) -> int
 		sends(QStringLiteral("Why does the renderer clear before it presents?"));
 		wait([&] { return asked(stop) == 1 && !tour_running(*panel); }, "the stop's question is answered");
 		run.sweep_chat("tour-stop-chat-answered");
+		// Expand: the drawer, whose page the chat is, over the tour's tab.
+		run.sweep_expanded("tour-stop-chat-answered-expanded", *chat->header(), *run.drawer(), *run.drawer());
+		run.zoom_text(chat->composer(), 200U);
+		leave_no_keyboard_behind();
+		run.sweep_chat("tour-stop-chat-answered-text-200");
+		run.zoom_text(chat->composer(), core::actual_text_zoom_percent);
+		leave_no_keyboard_behind();
 		sends(QStringLiteral("Take your time: what does this stop show?"));
 		wait([&] { return tour_running(*panel) && asked(stop) == 2; }, "the stop's slow question runs");
 		press_return(*chat->composer(), longWords);
@@ -1578,9 +1956,9 @@ auto main(int argc, char** argv) -> int
 		// Its suggestion waits on the stop, and the chat's next question
 		// starts from it without a button to ask for that.
 		agentIsFree();
-		expect(shown_button(*run.drawer(), QStringLiteral("tourProposalAccept")) == nullptr, "nothing waits on the stop's card before its Enhance");
+		expect(shown_button(*page, QStringLiteral("tourProposalAccept")) == nullptr, "nothing waits on the stop's card before its Enhance");
 		expect(chat->enhance(stop, std::nullopt), "Enhance is asked of the stop");
-		wait([&] { return shown_button(*run.drawer(), QStringLiteral("tourProposalAccept")) != nullptr; }, "the Enhance's suggestion waits on the stop's card");
+		wait([&] { return shown_button(*page, QStringLiteral("tourProposalAccept")) != nullptr; }, "the Enhance's suggestion waits on the stop's card, in the tour's tab");
 		agentIsFree();
 		expect(carried() == QStringLiteral("Your next question starts from the Enhance suggestion."), "the chat says its next question starts from the Enhance's suggestion: " + carried().toStdString());
 		run.sweep_chat("tour-stop-chat-enhanced");
@@ -1588,9 +1966,21 @@ auto main(int argc, char** argv) -> int
 		wait([&] { return asked(stop) == 6 && !tour_running(*panel); }, "the question after the Enhance is answered");
 		expect(replied(stop).find("I started from the earlier answer") != std::string::npos, "the question after the Enhance carried the Enhance's answer: " + replied(stop));
 		expect(carried().isEmpty(), "and once it is carried the chat says no more of it: " + carried().toStdString());
+		// Closed, the stop's chat is a row of the tour's chats, which opens it
+		// again with its turns.
+		chat->close_button()->click();
+		wait([&] { return !chat->isVisibleTo(run.drawer()) && chats->page() == core::report_chats_page::list && chats->rows().size() == 1U; }, "closed, the stop's chat is the one row of the tour's chats");
+		expect(chats->rows().front().Title == "Stop 1: " + editor->shown().Draft->Stops.front().Title && chats->rows().front().Rounds >= 6U && chats->rows().front().Activity != core::item_chat_activity::unread,
+			   "its row names the stop and its questions, with nothing unread: it was read in the drawer (" + chats->rows().front().Title + ", " + std::to_string(chats->rows().front().Rounds) + ")");
+		leave_no_keyboard_behind();
+		run.Shown = chats->row_button(0U);
+		run.sweep_drawer("tour-chats-list");
+		run.Shown = nullptr;
+		chats->row_button(0U)->click();
+		wait([&] { return chat->isVisibleTo(run.drawer()) && chats->page() == core::report_chats_page::chat && chat->current() == std::optional{ stop } && chat->turn_count() >= 6U; }, "its row opens the chat again, with its turns");
 		// The whole tour's chat, opened by the tour's own chat toggle: nothing
 		// asked yet, and its first question starts from Draft Tour's answer.
-		expect(panel->chat_button() != nullptr && panel->chat_button()->isVisibleTo(run.drawer()), "the tour shows its own chat toggle");
+		expect(panel->chat_button() != nullptr && panel->chat_button()->isVisibleTo(page), "the tour's head card shows the whole tour's chat toggle");
 		panel->chat_button()->click();
 		wait([&] { return chat->isVisibleTo(run.drawer()) && chat->current() == std::optional{ whole }; }, "the tour's chat toggle opens the whole tour's chat");
 		expect(carried() == QStringLiteral("Your next question starts from the draft's answer."), "the whole tour's chat says its next question starts from the draft's answer: " + carried().toStdString());
@@ -1605,40 +1995,207 @@ auto main(int argc, char** argv) -> int
 		settle();
 		run.sweep_chat("tour-whole-chat-revision");
 		// Review each: every part of the revision waits on the card of the
-		// stop it changes, with its own choices. Judged with the chat closed,
-		// where the card is at its narrowest.
+		// stop it changes, in the tour's tab, with its own choices.
 		expect(chat->revision_review() != nullptr && chat->revision_review()->isVisibleTo(chat), "the revision offers Review each");
 		chat->revision_review()->click();
 		const auto second  = editor->shown().Draft->Stops.back().Id;
 		const auto primary = [&](const QString& aWords) {
-			auto* const button = shown_button(*run.drawer(), QStringLiteral("tourProposalAccept"));
-			return button != nullptr && button->text() == aWords && shown_button(*run.drawer(), QStringLiteral("tourProposalDiscard")) != nullptr ? button : nullptr;
+			auto* const button = shown_button(*page, QStringLiteral("tourProposalAccept"));
+			return button != nullptr && button->text() == aWords && shown_button(*page, QStringLiteral("tourProposalDiscard")) != nullptr ? button : nullptr;
 		};
 		chat->close_button()->click();
-		wait([&] { return !chat->isVisibleTo(run.drawer()); }, "the chat closes");
+		wait([&] { return !chat->isVisibleTo(run.drawer()) && chats->page() == core::report_chats_page::list && chats->rows().size() == 2U; }, "the chat closes to the list: the whole tour, then the stop");
+		expect(chats->rows().front().Title == "The whole tour" && chats->rows().front().Activity == core::item_chat_activity::proposal_waiting, "the whole tour's row is first and says its proposal waits: " + chats->rows().front().Title);
 		// The first stop's new explanation, where the stop's own Accept was.
 		editor->go_to_stop(stop.Stop);
-		wait([&] { return primary(QStringLiteral("Accept")) != nullptr && shown_button(*run.drawer(), QStringLiteral("tourProposalEdit")) != nullptr; }, "the proposed explanation waits on its stop's card");
+		wait([&] { return primary(QStringLiteral("Accept")) != nullptr && shown_button(*page, QStringLiteral("tourProposalEdit")) != nullptr; }, "the proposed explanation waits on its stop's card");
 		run.Shown = primary(QStringLiteral("Accept"));
-		run.sweep_drawer("tour-revision-text-on-stop");
-		shown_button(*run.drawer(), QStringLiteral("tourProposalEdit"))->click();
-		wait([&] { return shows_proposal_source(*run.drawer()); }, "the proposed explanation opens as its Markdown source on the card");
+		run.judge_tab("tour-tab-revision-text-on-stop");
+		shown_button(*page, QStringLiteral("tourProposalEdit"))->click();
+		wait([&] { return shows_proposal_source(*page); }, "the proposed explanation opens as its Markdown source on the card");
 		run.Shown = primary(QStringLiteral("Accept"));
-		run.sweep_drawer("tour-revision-text-editing-on-stop");
-		shown_button(*run.drawer(), QStringLiteral("tourProposalEdit"))->click();
-		wait([&] { return !shows_proposal_source(*run.drawer()); }, "and shows as it will read again");
+		run.judge_tab("tour-tab-revision-text-editing-on-stop");
+		shown_button(*page, QStringLiteral("tourProposalEdit"))->click();
+		wait([&] { return !shows_proposal_source(*page); }, "and shows as it will read again");
 		// The second stop's removal.
 		editor->go_to_stop(second);
 		wait([&] { return primary(QStringLiteral("Remove")) != nullptr; }, "the proposed removal waits on its stop's card with Remove and Discard");
 		run.Shown = primary(QStringLiteral("Remove"));
-		run.sweep_drawer("tour-revision-removal-on-stop");
+		run.judge_tab("tour-tab-revision-removal-on-stop");
 		run.Shown = nullptr;
+		// The tab at the window's narrowest: its centre between both drawers.
+		{
+			const auto size = window->size();
+			window->resize(std::max(window->minimumWidth(), window->minimumSizeHint().width()), size.height());
+			settle();
+			run.judge_tab("tour-tab-narrowest-window");
+			window->resize(size);
+			settle();
+		}
+		// The follower. The first stop's place opens its file's tab at its
+		// lines: the tour's tab stays in the strip, and beside the code the
+		// drawer's Tour tab follows the tour, with none of the writer's
+		// controls. Accept and Edit tour are the author's.
+		editor->go_to_stop(stop.Stop);
+		{
+			auto* const place = editor->findChild<QLabel*>(QStringLiteral("tourStopSource"));
+			expect(place != nullptr && place->isVisibleTo(page), "the open stop shows its place");
+			place->linkActivated(QStringLiteral("stop"));
+			wait([&] { return !window->tour_tab_shown() && window->active_document_path() == path; }, "the stop's place opens its file's tab");
+			wait([&] { return editor->mode() == qt::tour_editor_mode::route && editor->isVisibleTo(run.drawer()); }, "and the drawer's Tour tab follows the tour beside it");
+			expect(window->tour_drawer_content() == core::tour_drawer_content::follower, "beside a file's tab the drawer holds the follower");
+			const auto hidden = [&](const QString& aName) {
+				const auto parts = run.drawer()->findChildren<QWidget*>(aName);
+				return std::ranges::none_of(parts, [&](const QWidget* aPart) { return aPart->isVisibleTo(run.drawer()); });
+			};
+			expect(!panel->isVisibleTo(run.drawer()) && hidden(QStringLiteral("tourAddStop")) && hidden(QStringLiteral("tourStopEdit")) && hidden(QStringLiteral("tourStopRemove")) && hidden(QStringLiteral("tourStopChat"))
+					   && hidden(QStringLiteral("tourProposalAccept")) && hidden(QStringLiteral("tourHeadPublish")) && hidden(QStringLiteral("tourHeadUpdate")) && !chat->isVisibleTo(run.drawer()),
+				   "the follower has no Draft Tour, Add stop, pencil, trash, proposal, chat or Publish");
+			expect(editor->edit_tour_button()->isVisibleTo(run.drawer()) && editor->next_button()->isVisibleTo(run.drawer()) && editor->previous_button()->isVisibleTo(run.drawer()) && editor->accept_button()->isVisibleTo(run.drawer()),
+				   "it has Previous and the next stop, and, for the author, Accept and Edit tour");
+			leave_no_keyboard_behind();
+			run.sweep_drawer("tour-follower");
+			// The next stop: arriving shows its code.
+			editor->next_button()->click();
+			wait([&] { return editor->selected_stop() != nullptr && editor->selected_stop()->Id == second && window->active_document_path() == path; }, "the next stop is arrived at, beside its code");
+			leave_no_keyboard_behind();
+			run.sweep_drawer("tour-follower-next-stop");
+			// Edit tour: the tour's tab at that stop.
+			editor->edit_tour_button()->click();
+			wait([&] { return window->tour_tab_shown() && editor->mode() == qt::tour_editor_mode::document && editor->selected_stop() != nullptr && editor->selected_stop()->Id == second && window->current_modality() == qt::review_modality::author; },
+				 "Edit tour opens the tour's tab, in Author, at the stop the follower was at");
+		}
 		// The whole tour's chat again, as a person leaves it for the Agent tab.
-		editor->open_side_chat(whole);
+		editor->toggle_side_chat(whole);
 		wait([&] { return chat->isVisibleTo(run.drawer()) && chat->current() == std::optional{ whole }; }, "the whole tour's chat opens again");
+		// The rest of the course is the reviewer's side of the window.
+		window->choose_modality(qt::review_modality::review);
+		settle();
+
+		// ---- The drawer's tabs follow the document tab in front -------------
+		// [[BPR-2458]]. The owner, 2026-12-01: "I think the drawer's tabs
+		// need to get swapped out depending on which document tab is
+		// active."; "there should be only tour when the tour document is
+		// active." The strip holds the renderer's tab, the review's report
+		// and the tour's tab. Each in front in turn: the file's has Review's
+		// own tabs, the report's its chats alone, the tour's Tour alone; and
+		// each comes back as it was left, with the chat that was open, the
+		// words half typed and the drawer's width.
+		{
+			auto* const strip      = window->document_tabs();
+			auto* const tray       = window->tray_tabs();
+			auto* const item       = window->item_side_chat();
+			auto* const reportList = window->report_chats();
+			const auto  front      = [&](const char* const aWhat, const auto& aIs) {
+				const auto& shown = strip->tabs();
+				const auto  found = std::ranges::find_if(shown, aIs);
+				expect(found != shown.end(), std::string{ "the strip holds " } + aWhat);
+				const auto index = strip->index_of(found->Id);
+				expect(index.has_value(), std::string{ aWhat } + " has its place in the strip");
+				strip->tab_bar()->setCurrentIndex(*index);
+			};
+			const auto isReport = [](const qt::document_tab_presentation& aTab) { return aTab.Report; };
+			const auto isTour   = [](const qt::document_tab_presentation& aTab) { return aTab.Tour; };
+			const auto isFile   = [](const qt::document_tab_presentation& aTab) { return !aTab.Report && !aTab.Tour; };
+			const auto context  = [&] { return window->drawer_tabs().Context; };
+			// The tour's tab is in front, in Review, with the whole tour's
+			// chat open: Tour alone.
+			expect(window->tour_tab_shown() && context() == core::drawer_context::tour && shown_tray_tabs(*window) == std::vector{ 1 } && chat->isVisibleTo(run.drawer()) && chat->current() == std::optional{ whole },
+				   "in Review too the tour's tab has Tour alone beside it, with the whole tour's chat");
+			chat->composer()->setPlainText(QStringLiteral("A tour question half typed"));
+			auto width = run.drawer()->width();
+
+			// The file's tab: Review's tabs. The tour was last followed
+			// beside the code, so Tour is in front there; then the Agent tab,
+			// its thread read from its start and a question half typed.
+			front("a file's tab", isFile);
+			wait([&] { return !window->tour_tab_shown() && !window->report_shown() && window->active_document_path() == path; }, "the renderer's tab comes in front");
+			settle();
+			expect(context() == core::drawer_context::code && shown_tray_tabs(*window) == (std::vector{ 0, 1, 2 }) && tray->currentIndex() == 1 && editor->isVisibleTo(run.drawer()) && editor->mode() == qt::tour_editor_mode::route,
+				   "beside the file the drawer has Comments, Tour and Agent, on the tour last followed there: tab " + std::to_string(tray->currentIndex()));
+			expect(!chat->isVisibleTo(run.drawer()) && run.drawer()->width() == width, "no chat of the tour's is beside the code, and the drawer keeps its width: " + std::to_string(run.drawer()->width()) + " of " + std::to_string(width));
+			tray->setCurrentIndex(2);
+			settle();
+			const auto  areas  = tab->findChildren<QScrollArea*>();
+			const auto  found  = std::ranges::find_if(areas, [](const QScrollArea* const aArea) { return dynamic_cast<const qt::chat_transcript_view*>(aArea) != nullptr; });
+			auto* const thread = found != areas.end() ? *found : nullptr;
+			expect(tab->isVisibleTo(run.drawer()) && thread != nullptr && thread->verticalScrollBar()->maximum() > 0, "the Agent tab is in front with a thread longer than the drawer");
+			thread->verticalScrollBar()->setValue(0);
+			tab->question_editor()->setPlainText(QStringLiteral("A question half typed"));
+			settle();
+			const auto read = thread->verticalScrollBar()->value();
+			leave_no_keyboard_behind();
+			run.sweep_drawer("context-file-agent");
+			width = run.drawer()->width();
+
+			// The report's tab: its chats alone, the list it was left on.
+			front("the report's tab", isReport);
+			wait([&] { return window->report_shown() && !window->tour_tab_shown(); }, "the report comes in front");
+			settle();
+			expect(context() == core::drawer_context::report && shown_tray_tabs(*window) == std::vector{ 0 } && tray->currentIndex() == 0 && tray->tabText(0) == QStringLiteral("Chats"), "beside the report the drawer has Chats alone");
+			expect(reportList->isVisibleTo(run.drawer()) && reportList->page() == core::report_chats_page::list && reportList->rows().size() == 1U && !tab->isVisibleTo(run.drawer()) && !editor->isVisibleTo(run.drawer()),
+				   "holding the list of the report's chats as it was left, and neither the Agent nor the tour");
+			expect(run.drawer()->width() == width, "the swap to the report leaves the drawer its width: " + std::to_string(run.drawer()->width()) + " of " + std::to_string(width));
+			leave_no_keyboard_behind();
+			run.Shown = reportList->row_button(0U);
+			run.sweep_drawer("context-report-chats");
+			run.Shown = nullptr;
+			width     = run.drawer()->width();
+			reportList->row_button(0U)->click();
+			wait([&] { return item->isVisibleTo(run.drawer()) && reportList->page() == core::report_chats_page::chat; }, "the report's chat opens from its row");
+			item->composer()->setPlainText(QStringLiteral("A follow-up half typed"));
+
+			// The tour's tab: Tour alone, with the whole tour's chat open as
+			// it was left and its words half typed.
+			front("the tour's tab", isTour);
+			wait([&] { return window->tour_tab_shown() && !window->report_shown(); }, "the tour's tab comes in front");
+			settle();
+			expect(context() == core::drawer_context::tour && shown_tray_tabs(*window) == std::vector{ 1 } && tray->currentIndex() == 1 && tray->tabText(1) == QStringLiteral("Tour"), "beside the tour's tab the drawer has Tour alone");
+			expect(chat->isVisibleTo(run.drawer()) && chat->current() == std::optional{ whole } && chats->page() == core::report_chats_page::chat && chat->composer()->toPlainText() == QStringLiteral("A tour question half typed"),
+				   "with the whole tour's chat open as it was left and the words half typed in it: \"" + chat->composer()->toPlainText().toStdString() + "\"");
+			expect(!item->isVisibleTo(run.drawer()) && !tab->isVisibleTo(run.drawer()) && run.drawer()->width() == width, "nothing of the report's or the Agent's is beside it, and the drawer keeps its width: " + std::to_string(run.drawer()->width()) + " of " + std::to_string(width));
+			leave_no_keyboard_behind();
+			run.sweep_chat("context-tour-chat");
+			width = run.drawer()->width();
+
+			// The report again: its chat open, with its words.
+			front("the report's tab", isReport);
+			wait([&] { return window->report_shown() && !window->tour_tab_shown(); }, "the report comes in front again");
+			settle();
+			expect(shown_tray_tabs(*window) == std::vector{ 0 } && item->isVisibleTo(run.drawer()) && reportList->page() == core::report_chats_page::chat && item->composer()->toPlainText() == QStringLiteral("A follow-up half typed")
+					   && run.drawer()->width() == width,
+				   "the report's chat is open as it was left, with the words half typed in it");
+			item->composer()->clear();
+			item->close_button()->click();
+			wait([&] { return !item->isVisibleTo(run.drawer()) && reportList->page() == core::report_chats_page::list; }, "the report's chat closes to its list");
+
+			// The file again: on the Agent tab, its thread where it was read
+			// and the question half typed.
+			front("a file's tab", isFile);
+			wait([&] { return !window->tour_tab_shown() && !window->report_shown() && window->active_document_path() == path; }, "the renderer's tab comes in front again");
+			settle();
+			expect(context() == core::drawer_context::code && shown_tray_tabs(*window) == (std::vector{ 0, 1, 2 }) && tray->currentIndex() == 2 && tab->isVisibleTo(run.drawer()), "beside the file the drawer is on the Agent tab it was left on: tab " + std::to_string(tray->currentIndex()));
+			expect(tab->question_editor()->toPlainText() == QStringLiteral("A question half typed") && thread->verticalScrollBar()->value() == read && run.drawer()->width() == width,
+				   "with the question half typed, the thread where it was read (" + std::to_string(thread->verticalScrollBar()->value()) + " of " + std::to_string(read) + ") and the drawer's width");
+			tab->question_editor()->clear();
+
+			// A person's gesture for a tab the document's drawer does not
+			// hold: Open Agent beside the tour's tab brings the file's tab in
+			// front, with the Agent beside it. Nothing else leaves a document.
+			front("the tour's tab", isTour);
+			wait([&] { return window->tour_tab_shown(); }, "the tour's tab comes in front once more");
+			settle();
+			chat->composer()->clear();
+			tray->setCurrentIndex(2);
+			settle();
+			expect(window->tour_tab_shown() && tray->currentIndex() == 1 && shown_tray_tabs(*window) == std::vector{ 1 }, "the Agent tab turned to by its place stays out of the tour's drawer, and the tour stays in front");
+			leave_no_keyboard_behind();
+		}
 
 		// ---- After the pull request's head moves ----------------------------
 		window->open_agent_question();
+		wait([&] { return !window->tour_tab_shown() && window->active_document_path() == path && window->drawer_tabs().Context == core::drawer_context::code && tab->isVisibleTo(run.drawer()); },
+			 "Open Agent beside the tour's tab brings the file's tab in front with the Agent beside it");
 		const auto mode      = [&] { return tab->session_notice(); };
 		const auto historyIn = [&] { return mode() != nullptr && !tab->ask_button()->property("conversationLoading").toBool(); };
 		const auto selected  = [&] {
@@ -1811,11 +2368,15 @@ auto main(int argc, char** argv) -> int
 			open(seeded);
 			expect(tab->turn_count() >= 2U, "the session left behind keeps its transcript in History");
 		}
-		// The stop's chat, whose session read the earlier head.
-		window->open_review_tour();
+		// The stop's chat, whose session read the earlier head: in the drawer,
+		// beside the tour's tab.
+		window->open_tour_tab(core::tour_entry_point::prepare);
+		wait([&] { return window->tour_tab_shown(); }, "the tour's tab is in front again");
 		editor->go_to_stop(stop.Stop);
-		editor->open_side_chat(stop);
-		wait([&] { return chat->isVisible() && chat->current() == std::optional{ stop }; }, "the stop's chat opens after the head moved");
+		if (chat->discussed() != std::optional{ stop }) {
+			editor->toggle_side_chat(stop);
+		}
+		wait([&] { return chat->isVisibleTo(run.drawer()) && chat->current() == std::optional{ stop }; }, "the stop's chat opens after the head moved");
 		QMetaObject::invokeMethod(chat->history_button()->menu(), "aboutToShow");
 		wait([&] {
 			const auto* const old = chat->head_moved_card()->button_for(core::chat_notice_action::continue_at);
@@ -1833,37 +2394,64 @@ auto main(int argc, char** argv) -> int
 		const auto reached = std::vector<std::string>{ "comments",
 													   "agent-ready",
 													   "agent-answered",
+													   "agent-answered-expanded",
+													   "agent-answered-text-150",
+													   "agent-answered-text-200",
+													   "comments-text-200",
 													   "agent-answer-link-keyboard",
 													   "agent-report",
-													   "comments-beside-report",
+													   "report-chats-empty",
+													   "report",
+													   "report-text-200",
+													   "report-chats-empty-text-200",
+													   "report-chat-answered",
+													   "report-chat-answered-expanded",
+													   "report-chat-proposed-change",
+													   "report-chats-list",
 													   "agent-finding-cards-open",
 													   "agent-finding-card-dismissed",
 													   "item-chat-answered",
+													   "item-chat-answered-expanded",
+													   "item-chat-answered-text-200",
 													   "agent-queue",
 													   "agent-stopped",
 													   "agent-stopped-log",
-													   "tour-empty",
-													   "tour-drafting",
-													   "tour-proposal",
-													   "tour-proposal-editing",
-													   "tour-reset-asked",
-													   "tour-reset-done",
-													   "tour-proposal-one-added",
-													   "tour-route",
-													   "tour-stop-editing",
-													   "tour-stop-remove-asked",
+													   "tour-invitation",
+													   "tour-tab-empty",
+													   "tour-chats-empty",
+													   "tour-tab-drafting",
+													   "tour-tab-proposal",
+													   "tour-tab-proposal-text-200",
+													   "tour-tab-proposal-editing",
+													   "tour-tab-reset-asked",
+													   "tour-tab-reset-done",
+													   "tour-tab-proposal-one-added",
+													   "tour-tab",
+													   "tour-tab-text-200",
+													   "tour-tab-stop-editing-text-200",
+													   "tour-tab-stop-editing",
+													   "tour-tab-stop-remove-asked",
 													   "tour-stop-chat-new",
 													   "tour-stop-chat-answered",
+													   "tour-stop-chat-answered-expanded",
+													   "tour-stop-chat-answered-text-200",
 													   "tour-stop-chat-queue",
 													   "tour-stop-chat-suggestion",
 													   "tour-stop-chat-suggestion-editing",
 													   "tour-stop-chat-enhanced",
+													   "tour-chats-list",
 													   "tour-whole-chat-new",
 													   "tour-whole-chat-answered",
 													   "tour-whole-chat-revision",
-													   "tour-revision-text-on-stop",
-													   "tour-revision-text-editing-on-stop",
-													   "tour-revision-removal-on-stop",
+													   "tour-tab-revision-text-on-stop",
+													   "tour-tab-revision-text-editing-on-stop",
+													   "tour-tab-revision-removal-on-stop",
+													   "tour-tab-narrowest-window",
+													   "tour-follower",
+													   "tour-follower-next-stop",
+													   "context-file-agent",
+													   "context-report-chats",
+													   "context-tour-chat",
 													   "agent-pinned-offered",
 													   "agent-pinned-refused",
 													   "agent-pinned-refused-typed",

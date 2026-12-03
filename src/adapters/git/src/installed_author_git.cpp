@@ -338,6 +338,48 @@ namespace bpr::adapters::git {
 				return expect_success(launch(aCommand.Directory, aCommand.Arguments, { }, 1024U * 1024U, Deadlines.Hooks, aStop, true));
 			}
 
+			auto ref_tip(const std::string& aClone, const std::string& aRef, std::stop_token aStop) -> author_git_result<std::optional<core::git_commit_oid>> override
+			{
+				if (!aRef.starts_with("refs/") || aRef.find("..") != std::string::npos || aRef.find_first_of(" \t\n^~:?*[\\@{") != std::string::npos) {
+					return std::unexpected{ failure(author_git_failure::malformed) };
+				}
+				auto run = launch(aClone, read_flags({ "rev-parse", "--verify", "-q", aRef + "^{commit}" }), { }, 4096U, Deadlines.Read, aStop);
+				if (!run) {
+					return std::unexpected{ run.error() };
+				}
+				if (run->ExitCode != 0) {
+					return std::optional<core::git_commit_oid>{ };
+				}
+				const auto oid = core::parse_git_commit_oid(run->Output.trimmed().toStdString());
+				if (!oid) {
+					return std::unexpected{ failure(author_git_failure::malformed, *run) };
+				}
+				return oid;
+			}
+
+			auto fetch(const core::worktree_fetch_command& aCommand, std::stop_token aStop) -> author_git_result<void> override
+			{
+				// The fetch is the one the set-up dialog shows. It runs only
+				// when it is exactly what the core builds for its clone, remote
+				// and branches: the clone's hooks off, no tags, no submodules,
+				// and only that remote's own tracking refs written.
+				if (const auto rebuilt = core::make_worktree_fetch_command(aCommand.Directory, aCommand.Remote, aCommand.Branches); !rebuilt || *rebuilt != aCommand) {
+					return std::unexpected{ failure(author_git_failure::malformed) };
+				}
+				return expect_success(launch(aCommand.Directory, aCommand.Arguments, { }, 1024U * 1024U, Deadlines.Transfer, aStop, true));
+			}
+
+			auto add_worktree(const core::worktree_add_command& aCommand, std::stop_token aStop) -> author_git_result<void> override
+			{
+				// Likewise the one `worktree add`: a new folder on the pull
+				// request's branch, the clone's hooks off, nothing forced and
+				// no existing branch reset.
+				if (const auto rebuilt = core::make_worktree_add_command(aCommand.Directory, aCommand.Path, aCommand.Branch, aCommand.Remote, aCommand.Create); !rebuilt || *rebuilt != aCommand) {
+					return std::unexpected{ failure(author_git_failure::malformed) };
+				}
+				return expect_success(launch(aCommand.Directory, aCommand.Arguments, { }, 1024U * 1024U, Deadlines.Transfer, aStop, true));
+			}
+
 		private:
 			/// Reads take no optional lock and run no fsmonitor, and a path is
 			/// that path, never a pattern or magic.

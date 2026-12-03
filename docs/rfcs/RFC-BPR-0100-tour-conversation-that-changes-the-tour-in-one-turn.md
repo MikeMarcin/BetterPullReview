@@ -140,6 +140,10 @@ these rules.
   that case; this RFC lowers how often it is needed and does not promise it
   away.
 
+### Owner amendment (2026-12-01): a tour is written in its own tab
+
+The owner accepted [RFC-BPR-0133](RFC-BPR-0133-a-tour-is-written-in-its-own-tab.md) on 2026-12-01 (attended review `017a037d3aeb753a0c549dc1aecc3ea0`). For this RFC: the tour's chat (the whole tour's and each stop's) is hosted by the drawer's Tour tab beside the tour's tab, in the three pages a report's chats use ([[BPR-2443]]: none yet, the list, one chat), not by a column of the Tour tab. The turn that changes the tour, its revision card, the proposal and Review each are unchanged. Every obligation not named stands, and no acceptance criterion here is rewritten.
+
 ## Acceptance criteria
 
 - **AC01:** With a native session and an unmoved head, nothing but the

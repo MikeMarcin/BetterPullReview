@@ -629,6 +629,15 @@ namespace {
 		result.StandardError = "\x1b[0;31merror:\x1b[0m \x1b[1mtoken\x1b[22m expired\n";
 		const auto coloured  = qt::agent_launch_panel::failure_log(result);
 		expect(coloured.contains(QStringLiteral("Last lines of its errors:\nerror: token expired")) && !coloured.contains(QChar{ 0x1b }), "coloured errors show as plain text: " + coloured.toStdString());
+		// [[BPR-2440]]. A working-directory mismatch says so and names the init line it stopped at.
+		result.ProtocolFailure          = application::agent_protocol_failure::working_directory_mismatch;
+		result.ReportedWorkingDirectory = "/sandbox/unrelated-repo";
+		result.RejectedOutputLine       = R"({"type":"system","subtype":"init","cwd":"/sandbox/unrelated-repo","session_id":"s"})";
+		const auto wrongCwd             = qt::agent_launch_panel::failure_log(result);
+		expect(wrongCwd.contains(QStringLiteral("working_directory_mismatch"))
+				   && wrongCwd.contains(QStringLiteral("The line it ended at:\n{\"type\":\"system\",\"subtype\":\"init\""))
+				   && !wrongCwd.contains(QStringLiteral("couldn't read")),
+			   "a working-directory mismatch names the failure and the init line it ended at");
 	}
 
 	/// [[BPR-2261]], AC5. While it prepares, a run that checks the retained

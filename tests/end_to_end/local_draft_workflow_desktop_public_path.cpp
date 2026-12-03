@@ -304,7 +304,9 @@ try {
 	// [[BPR-2196]]. A local draft opens in Author; without a workflow its
 	// checklist is the built-in steps alone.
 	expect(window->current_modality() == qt::review_modality::author && window->author_tabs()->currentIndex() == 0, "the draft opens in Author, on its Workflow tab");
-	expect(area->checklist().Rows.size() == 2U && area->checklist().Rows[0].Id == "branch" && area->checklist().Rows[1].Id == "create", "no workflow: the built-in steps alone");
+	const auto& builtIn = area->checklist().Rows;
+	expect(builtIn.size() == 3U && builtIn[0].Task == "Review tour" && builtIn[1].Id == "branch" && builtIn[2].Id == "create",
+		   "without a workflow the built-in tour and publication steps are present in order");
 	drafts->host().save_description("Other change", "Searches return two.\n");
 	drafts->host().add_stop("src/search.cpp", 1U, 1U, "Search returns two", "The answer is two now.");
 	settle(lanes);

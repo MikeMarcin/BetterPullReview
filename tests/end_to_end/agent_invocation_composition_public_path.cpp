@@ -946,6 +946,9 @@ auto main(int argc, char** argv) -> int
 			.DisableAgentGestureWire     = course == "gesture-cut",
 			.ExternalAgentExecutable     = externalExecutable,
 			.GitExecutable               = diagnosticGit,
+			// RFC-BPR-0133. Tour writing is the author's: in the tour
+			// courses the account opened the pull request.
+			.ViewerAuthors = tourCourse,
 		},
 		[&](auto aResult) {
 			startupTerminal = true;
@@ -1821,7 +1824,9 @@ auto main(int argc, char** argv) -> int
 			return EXIT_SUCCESS;
 		}
 		if (tourCourse) {
-			window.open_review_tour();
+			// RFC-BPR-0133. The tour is written in its own tab, by the pull
+			// request's author.
+			window.open_tour_tab();
 			auto* editor = window.tour_editor();
 			auto* chat   = editor->side_chat();
 			if (!wait_until([&] { return editor->shown().Draft && !editor->shown().Loading && editor->isVisible(); })) {

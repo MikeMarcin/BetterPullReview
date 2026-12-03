@@ -3019,6 +3019,28 @@ set_tests_properties(
         PASS_REGULAR_EXPRESSION "ATTENDED_LAUNCH_OK"
 )
 
+# [[BPR-2460]]. Author's worktree through the application itself: the viewer's
+# draft read from the GHES fixture's host is on GitHub and offers a worktree,
+# and on a pack-backed fixture the window's own row and dialog set one up from
+# a scratch clone with the author's Git.
+if(TARGET Git::Git)
+    bpr_add_network_isolated_test(
+        NAME application_author_worktree_public_path
+        COMMAND
+            Python3::Interpreter
+            "${CMAKE_CURRENT_SOURCE_DIR}/author_worktree_public_path.py"
+            $<TARGET_FILE:app_better_pull_review>
+            "$<TARGET_FILE:Git::Git>"
+    )
+    set_tests_properties(
+        application_author_worktree_public_path
+        PROPERTIES
+            TIMEOUT 600
+            ENVIRONMENT "${bpr_public_path_fixture_environment}"
+            PASS_REGULAR_EXPRESSION "AUTHOR_WORKTREE_PUBLIC_PATH_OK"
+    )
+endif()
+
 bpr_add_network_isolated_test(
     NAME application_diff_workbench_shutdown_public_path
     WINDOWS_UNCONTAINED
@@ -4607,8 +4629,17 @@ bpr_add_network_isolated_test(NAME application_review_tour_link_public_path
 set_tests_properties(application_review_tour_link_public_path PROPERTIES
     TIMEOUT 90 ENVIRONMENT "${bpr_public_path_fixture_environment}"
     PASS_REGULAR_EXPRESSION "review-tour-link:pass")
+# RFC-BPR-0133 (question 7, [[BPR-2450]]): a private tour draft on a pull
+# request the account did not open is kept and shown nowhere.
+bpr_add_network_isolated_test(NAME application_review_tour_others_draft_public_path
+    WINDOWS_UNCONTAINED
+    COMMAND test_review_tour_composition_public_path --others-draft)
+set_tests_properties(application_review_tour_others_draft_public_path PROPERTIES
+    TIMEOUT 120 ENVIRONMENT "${bpr_public_path_fixture_environment}"
+    PASS_REGULAR_EXPRESSION "review-tour-others-draft:pass")
 # [[BPR-2090]]: Home, by its strip button and its key, shows Home while the
-# Tour page is open; Return brings the page back at the same stop.
+# tour's tab (RFC-BPR-0133) is in front; Return brings the tab back at the
+# same stop.
 bpr_add_network_isolated_test(NAME application_review_tour_page_home_public_path
     WINDOWS_UNCONTAINED
     COMMAND test_review_tour_composition_public_path --tour-page-home)
@@ -4630,6 +4661,25 @@ foreach(course native compat stop conflict unsupported maintenance reconciliatio
     bpr_add_network_isolated_test(NAME application_review_tour_publication_${course} WINDOWS_UNCONTAINED COMMAND test_review_tour_publication_public_path ${course} "${CMAKE_CURRENT_BINARY_DIR}/review-tour-publication-${course}.png")
     set_tests_properties(application_review_tour_publication_${course} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
 endforeach()
+
+# [[BPR-2462]]. A tour Draft Tour has just made, on the Fixture agent,
+# publishes in one review on github.com and on GHES, its stops the drafted
+# head lines with no blob.
+if(BPR_BUILD_AGENT_INTEGRATIONS)
+    bpr_add_executable(test_drafted_tour_publication_public_path drafted_tour_publication_public_path.cpp)
+    target_link_libraries(test_drafted_tour_publication_public_path PRIVATE BetterPullReview::Composition)
+    target_compile_definitions(test_drafted_tour_publication_public_path PRIVATE BPR_BUILD_TESTING=1)
+    bpr_enable_hardening(test_drafted_tour_publication_public_path)
+    bpr_enable_warnings(test_drafted_tour_publication_public_path)
+    add_dependencies(test_drafted_tour_publication_public_path bpr_fixture_agent)
+    foreach(bpr_drafted_host github-com ghes)
+        bpr_add_network_isolated_test(NAME application_drafted_tour_publication_${bpr_drafted_host} WINDOWS_UNCONTAINED
+            COMMAND test_drafted_tour_publication_public_path ${bpr_drafted_host} "$<TARGET_FILE:bpr_fixture_agent>")
+        set_tests_properties(application_drafted_tour_publication_${bpr_drafted_host} PROPERTIES
+            ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 180
+            PASS_REGULAR_EXPRESSION "drafted-tour-publication:${bpr_drafted_host}:pass")
+    endforeach()
+endif()
 
 if(BPR_BUILD_AGENT_INTEGRATIONS) # [[BPR-1179]]
 bpr_add_executable(test_scoped_writing_agent scoped_writing_agent.cpp)
@@ -4726,6 +4776,28 @@ set_tests_properties(application_agent_suggestion_range_public_path PROPERTIES
     ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 180 PASS_REGULAR_EXPRESSION "suggestion-range:pass")
 # RFC-BPR-0118 ([[BPR-2078]]). Suggest the change, on nested-folders-v1 with
 # the scoped writing stub as the installed Claude.
+# A draft comment GitHub cannot attach to its line (owner, 2026-12-01): the
+# warning on its own backdrop with its corrective actions, in the drawer and on
+# Finish your review; Move, Place nearby (the Fixture agent), Post on file
+# into the review in progress ([[BPR-2457]]) and the review submitted through
+# GitHub's pending review, then Post on file at once with no review in
+# progress. `--before` draws the reported
+# states of the build before it; `--render DIR` draws the drawer and the sheet.
+bpr_add_executable(test_unattachable_comment_public_path unattachable_comment_public_path.cpp)
+if(APPLE)
+    target_sources(test_unattachable_comment_public_path PRIVATE "${PROJECT_SOURCE_DIR}/tests/adapters_qt/native_look_startup.cpp")
+endif()
+target_link_libraries(test_unattachable_comment_public_path PRIVATE BetterPullReview::Composition)
+target_compile_definitions(test_unattachable_comment_public_path PRIVATE BPR_BUILD_TESTING=1)
+bpr_enable_hardening(test_unattachable_comment_public_path)
+bpr_enable_warnings(test_unattachable_comment_public_path)
+add_dependencies(test_unattachable_comment_public_path bpr_fixture_agent)
+bpr_add_network_isolated_test(NAME application_unattachable_comment_public_path
+    WINDOWS_UNCONTAINED
+    COMMAND test_unattachable_comment_public_path "$<TARGET_FILE:bpr_fixture_agent>")
+set_tests_properties(application_unattachable_comment_public_path PROPERTIES
+    ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 240 PASS_REGULAR_EXPRESSION "unattachable-comment:pass")
+
 bpr_add_executable(test_suggest_change_public_path suggest_change_public_path.cpp)
 target_link_libraries(test_suggest_change_public_path PRIVATE BetterPullReview::Composition)
 target_compile_definitions(test_suggest_change_public_path PRIVATE BPR_BUILD_TESTING=1)
@@ -5264,6 +5336,26 @@ set_tests_properties(application_discuss_busy_public_path PROPERTIES
     ENVIRONMENT "${bpr_public_path_fixture_environment};BPR_DISCUSS_RENDER_ROOT=${PROJECT_BINARY_DIR}/discuss-busy-renders" TIMEOUT 180
     PASS_REGULAR_EXPRESSION "DISCUSS_BUSY_PUBLIC_PATH_OK")
 
+# The replies to me that still wait (unread, not resolved, not answered by
+# me): the Overview's row counts them and opens Discuss on exactly their
+# threads with Replies to you on; a resolve, reads through next new comment
+# and a thread the filter would hide move both. Renders each state into
+# BPR_REPLIES_RENDER_ROOT (native with BPR_NATIVE_LOOK=1).
+bpr_add_executable(test_replies_to_me_public_path replies_to_me_public_path.cpp)
+if(APPLE)
+    target_sources(test_replies_to_me_public_path PRIVATE "${PROJECT_SOURCE_DIR}/tests/adapters_qt/native_look_startup.cpp")
+endif()
+target_link_libraries(test_replies_to_me_public_path PRIVATE BetterPullReview::Composition)
+target_compile_definitions(test_replies_to_me_public_path PRIVATE BPR_BUILD_TESTING=1)
+target_compile_features(test_replies_to_me_public_path PRIVATE cxx_std_23)
+bpr_enable_hardening(test_replies_to_me_public_path)
+bpr_enable_warnings(test_replies_to_me_public_path)
+bpr_add_network_isolated_test(NAME application_replies_to_me_public_path WINDOWS_UNCONTAINED
+    COMMAND test_replies_to_me_public_path)
+set_tests_properties(application_replies_to_me_public_path PROPERTIES
+    ENVIRONMENT "${bpr_public_path_fixture_environment};BPR_REPLIES_RENDER_ROOT=${PROJECT_BINARY_DIR}/replies-to-me-renders" TIMEOUT 180
+    PASS_REGULAR_EXPRESSION "REPLIES_TO_ME_PUBLIC_PATH_OK")
+
 # RFC-BPR-0127 ([[BPR-2157]], [[BPR-2158]]): Local comments through the
 # composed window and the Comments drawer; the sends that must not carry them.
 bpr_add_executable(test_local_comments_composition_public_path local_comments_composition_public_path.cpp)
@@ -5525,6 +5617,26 @@ if(APPLE OR UNIX)
         COMMAND test_follow_up_public_path)
     set_tests_properties(application_follow_up_public_path PROPERTIES
         ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 240 PASS_REGULAR_EXPRESSION "follow-up:pass")
+endif()
+# [[BPR-2465]]. A finding's chat proposes a move and the reviewer applies it:
+# the finding and its draft go to a line GitHub attaches, the report says it
+# was moved, a restart keeps it, and Restore original brings the agent's back.
+bpr_add_executable(test_finding_edit_public_path finding_edit_public_path.cpp)
+if(APPLE)
+    # Its looks (BPR_FINDING_EDIT_RENDER_ROOT) are drawn under the native look.
+    target_sources(test_finding_edit_public_path PRIVATE "${PROJECT_SOURCE_DIR}/tests/adapters_qt/native_look_startup.cpp")
+endif()
+target_link_libraries(test_finding_edit_public_path PRIVATE BetterPullReview::Composition)
+target_compile_definitions(test_finding_edit_public_path PRIVATE BPR_BUILD_TESTING=1)
+bpr_enable_hardening(test_finding_edit_public_path)
+bpr_enable_warnings(test_finding_edit_public_path)
+add_dependencies(test_finding_edit_public_path bpr_fixture_agent)
+if(APPLE OR UNIX)
+    bpr_add_network_isolated_test(NAME application_finding_edit_public_path
+        WINDOWS_UNCONTAINED
+        COMMAND test_finding_edit_public_path)
+    set_tests_properties(application_finding_edit_public_path PROPERTIES
+        ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 300 PASS_REGULAR_EXPRESSION "finding-edit:pass")
 endif()
 # [[BPR-2153]], RFC-BPR-0126 AC05. Steer through the window on the session
 # queue host: a follow-up steered into the steerable fixture agent's running

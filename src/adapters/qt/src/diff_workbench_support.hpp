@@ -6,6 +6,7 @@
 #include "bpr/qt/code_sample_painter.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/suggestion_editor.hpp"
+#include "zoom_pill.hpp"
 
 #include <QAbstractButton>
 #include <QColor>
@@ -153,42 +154,6 @@ namespace bpr::qt {
 	{
 		std::optional<std::uint32_t> Base;
 		std::optional<std::uint32_t> Head;
-	};
-
-	/// \brief [[BPR-1336]]. The zoom shown for a moment over the comparison.
-	///
-	/// \details A pill at the top centre of the panes: the percentage in the
-	/// interface font's semibold weight with tabular figures, so stepping
-	/// through the ladder does not make it twitch, then the size on screen
-	/// in the regular weight. It takes the window's own surface
-	/// and text roles, so every theme draws it in its own colours. It never
-	/// takes the pointer or the keyboard, and it appears and leaves without
-	/// animation: the code changing size is the motion.
-	class zoom_pill final : public QWidget
-	{
-	public:
-		explicit zoom_pill(QWidget* const aParent);
-
-		void set_zoom(const QString& aPercent, const QString& aSize);
-
-		[[nodiscard]] auto percent_text() const -> const QString&;
-		[[nodiscard]] auto size_text() const -> const QString&;
-
-	protected:
-		void paintEvent(QPaintEvent*) override;
-
-	private:
-		static constexpr qreal inset_x = 14.0;
-		static constexpr qreal inset_y = 6.0;
-		static constexpr qreal gap     = 8.0;
-
-		/// The interface font, not the comparison's code font this widget
-		/// would otherwise inherit: the pill must not itself grow with the
-		/// zoom it reports.
-		[[nodiscard]] static auto pill_fonts() -> std::pair<QFont, QFont>;
-
-		QString Percent;
-		QString Size;
 	};
 
 	/// \brief Reserves the gutter each pane numbers its own lines in.

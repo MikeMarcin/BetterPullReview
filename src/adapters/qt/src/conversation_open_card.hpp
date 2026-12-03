@@ -558,9 +558,14 @@ namespace bpr::qt {
 		/// written in the code is content even when the field is empty.
 		note_button* ConvertAction = nullptr;
 		QString      ConvertWords;
-		bool         CodeChange   = false;
-		QBoxLayout*  DraftActions = nullptr;
-		QWidget*     Privacy      = nullptr;
+		/// GitHub cannot attach the draft to its line: the warning block,
+		/// and its actions stand where the sending buttons stood.
+		unattachable_notice_view* Unattachable = nullptr;
+		bool                      Unplaced     = false;
+		void                      present_sending();
+		bool                      CodeChange   = false;
+		QBoxLayout*               DraftActions = nullptr;
+		QWidget*                  Privacy      = nullptr;
 		/// RFC-BPR-0127 ([[BPR-2158]]). The composer's state control (Local,
 		/// Draft), Save for Local and the sentence beside it.
 		comment_state_toggle* StateToggle = nullptr;

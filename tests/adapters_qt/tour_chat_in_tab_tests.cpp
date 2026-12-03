@@ -1,13 +1,16 @@
 // [[BPR-1925]], owner 2026-11-07: "it's kind of weird that the sidechat is so
-// decoupled from the tour when it's really about the tour." In a real window:
-// a part's chat opens inside the Tour tab, beside the tour, and the drawer
-// widens to hold both; nothing of it is outside the tab. Switching parts
-// switches the chat. On Comments the chat is gone, the drawer is narrow again
-// and the Tour tab counts the parts with chats; back on Tour it is as it was.
-// Close gives the narrow drawer back. With BPR_TOUR_CHAT_RENDER set to a
-// folder, each state is drawn there, light and dark.
+// decoupled from the tour when it's really about the tour." RFC-BPR-0133
+// ([[BPR-2447]]): the tour is written in its own tab, and beside that tab the
+// drawer's Tour tab holds the tour's chats, in the pages a report's chats
+// have. In a real window: a row for each part with a chat, the whole tour
+// first; a part's toggle opens its chat as the drawer's page, and the drawer
+// keeps its width; switching parts switches the chat; switching to a file
+// hides the chat and returning restores it and the Tour count; Close
+// comes back to the list. With BPR_TOUR_CHAT_RENDER set to a folder, each
+// state is drawn there, light and dark.
 #include "../support/review_tour_fixture.hpp"
 #include "bpr/adapters/syntax/packaged_syntax_classifier.hpp"
+#include "bpr/application/document_tabs_projection.hpp"
 #include "bpr/application/markdown_code_syntax.hpp"
 #include "bpr/application/review_tour_projection.hpp"
 #include "bpr/application/workbench_runtime_ports.hpp"
@@ -17,6 +20,7 @@
 #include "bpr/qt/code_sample_painter.hpp"
 #include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
+#include "bpr/qt/report_chats_drawer.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
 #include "bpr/qt/tour_agent_panel.hpp"
 #include "bpr/qt/tour_side_chat.hpp"
@@ -28,6 +32,7 @@
 #include <QMouseEvent>
 #include <QPlainTextEdit>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QTabBar>
 #include <QTextBlock>
 #include <QTextCursor>
@@ -300,38 +305,62 @@ namespace {
 			static_cast<void>(core::time_tour_run(session, *run, 2U));
 		}
 		editor->present_tour_session(session, std::nullopt);
-		window.open_review_tour();
+		// RFC-BPR-0133. The pull request's author's window, with a stand-in
+		// for the tab host: the tour's tab opens in Author, and beside it
+		// the drawer's Tour tab holds the tour's chats.
+		window.set_pull_request_author_case(core::author_case::open_pull_request);
+		const auto fileTab      = core::document_tab_id{ 1 };
+		const auto tourTab      = core::document_tab_id{ 2 };
+		const auto showDocument = [&window, fileTab, tourTab](const core::document_tab_id aFront) {
+			window.publish(application::document_tabs_projection{ .Tabs = {
+																	  { .Id = fileTab, .State = core::document_tab_view_state::ready, .Active = aFront == fileTab },
+																	  { .Id = tourTab, .State = core::document_tab_view_state::ready, .Active = aFront == tourTab, .Tour = true },
+																  } });
+		};
+		window.set_document_tab_dispatch([showDocument, tourTab](const core::document_tab_intent& aIntent) {
+			if (std::holds_alternative<core::open_tour_tab_intent>(aIntent)) {
+				showDocument(tourTab);
+			}
+		});
+		window.open_tour_tab();
 		editor->show_stops();
 		editor->go_to_stop(core::tour_stop_id{ 1 });
 		settle();
-		auto* const chat  = editor->side_chat();
-		auto* const tabs  = window.tray_tabs();
-		auto* const split = window.findChild<QSplitter*>(QStringLiteral("workbenchTourChatSplit"));
-		auto* const badge = static_cast<qt::drawer_count_pill*>(window.findChild<QWidget*>(QStringLiteral("workbenchTrayTourCount")));
-		expect(split != nullptr && badge != nullptr, "the Tour tab has its two columns and its count");
-		expect(!chat->isVisible() && drawer_width(window) <= 420, "no chat until one is asked for; the drawer is its narrow self");
-		expect(badge->isVisible() && badge->text() == QStringLiteral("2"), "the Tour tab counts the two parts with chats");
+		auto* const chat   = editor->side_chat();
+		auto* const tabs   = window.tray_tabs();
+		auto* const chats  = window.tour_chats();
+		auto* const drawer = window.conversations_drawer();
+		auto* const badge  = static_cast<qt::drawer_count_pill*>(window.findChild<QWidget*>(QStringLiteral("workbenchTrayTourCount")));
+		expect(window.tour_tab_shown() && window.current_modality() == qt::review_modality::author && window.tour_document()->isAncestorOf(editor), "the tour is written in its own tab, in Author");
+		expect(window.findChild<QSplitter*>(QStringLiteral("workbenchTourChatSplit")) == nullptr && chats != nullptr && badge != nullptr, "the Tour tab has no chat column: its chats are the drawer's pages");
+		const auto narrow = drawer_width(window);
+		expect(!chat->isVisible() && chats->isVisibleTo(drawer) && chats->page() == core::report_chats_page::list && chats->rows().size() == 2U, "no chat until one is asked for; the drawer lists the two parts with chats");
+		expect(chats->rows()[0].Title == "The whole tour" && chats->rows()[0].Rounds == 1U && chats->rows()[1].Title.starts_with("Stop 1: ") && chats->rows()[1].Rounds == 2U,
+			   "the whole tour first, then the stops in the tour's order: " + chats->rows()[0].Title + "; " + chats->rows()[1].Title);
+		expect(chats->rows()[0].Activity == core::item_chat_activity::read && chats->rows()[1].Activity == core::item_chat_activity::read, "what the chats had said before the window met them is not new");
+		expect(chats->heading()->text() == QStringLiteral("Chats about this tour"), "in the tour's words");
+		expect(badge->text() == QStringLiteral("2"), "the Tour tab counts the two parts with chats");
 		draw(window, QStringLiteral("tour-chat-closed"), aTheme);
 
-		// AC1. A part's chat opens inside the Tour tab, beside the tour.
+		// AC1. A part's chat opens as the drawer's Tour tab's page, beside
+		// the tour's tab, and the drawer keeps its width.
 		auto* const stopGlyph = editor->findChild<QToolButton*>(QStringLiteral("tourStopChat"));
 		expect(stopGlyph != nullptr && stopGlyph->isVisible() && stopGlyph->text() == QStringLiteral("2"), "the open stop's glyph counts its two turns");
 		click(stopGlyph);
 		settle();
-		expect(chat->isVisible() && chat->parentWidget() == split && split->isAncestorOf(chat) && tabs->currentIndex() == 1, "the stop's chat is the Tour tab's second column");
+		expect(chat->isVisibleTo(drawer) && chats->chat_holder()->isAncestorOf(chat) && chats->page() == core::report_chats_page::chat && tabs->currentIndex() == 1 && chat->in_drawer(), "the stop's chat is the drawer's Tour tab's page");
 		expect(window.findChildren<QWidget*>(QStringLiteral("tourSideChat")).size() == 1, "and there is no chat anywhere else");
 		expect(chat->current() == stopOne && chat->turn_count() == 2U && stopGlyph->isChecked(), "it is the stop's chat, and the stop is marked");
 		auto* const route = editor->findChild<QListWidget*>(QStringLiteral("tourOutline"));
-		expect(route != nullptr && route->item(0)->data(Qt::UserRole + 10).toBool() && !route->item(1)->data(Qt::UserRole + 10).toBool(), "the route marks the stop under discussion and no other");
-		expect(drawer_width(window) >= 700, "the drawer widens to hold the tour and its chat: " + std::to_string(drawer_width(window)));
-		expect(chat->x() > split->widget(0)->x() + split->widget(0)->width() - 2, "the chat is beside the tour, to its right");
+		expect(route != nullptr && route->item(0)->data(Qt::UserRole + 10).toBool() && !route->item(1)->data(Qt::UserRole + 10).toBool(), "the tour marks the stop under discussion and no other");
+		expect(drawer_width(window) == narrow && window.tour_tab_shown(), "the drawer keeps its width and the tour's tab stays in front: " + std::to_string(drawer_width(window)) + " of " + std::to_string(narrow));
 		// [[BPR-1925]] v002, owner on v001: the chat's code was plain again.
 		// In the Tour tab's column, a reply's `cpp` block is in the diff
 		// view's colours and its inline code in the part's language.
 		const auto coloured = [&](const std::string& aWhen) {
 			syntax.deliver(window);
 			auto* const reply = chat->reply(1);
-			expect(reply != nullptr && reply->window() == &window, "the reply is in the window's Tour tab " + aWhen);
+			expect(reply != nullptr && reply->window() == &window, "the reply is in the window's drawer " + aWhen);
 			expect(colours_of(*reply, QStringLiteral("return *Table")).size() >= 2U, "the reply's cpp block is coloured " + aWhen);
 			expect(colours_of(*reply, QStringLiteral("begin_frame()")).size() >= 2U, "the reply's inline code is coloured " + aWhen);
 		};
@@ -481,53 +510,72 @@ namespace {
 		settle();
 		expect(chat->current() == stopOne && chat->turn_count() == 2U, "and back again, the first stop's chat as it was");
 
-		// AC3. Leaving the Tour tab hides the chat; the drawer narrows; the
-		// count stays on the Tour tab. Returning restores it.
-		tabs->setCurrentIndex(0);
+		// [[BPR-2458]]. Workflow belongs to the file's drawer. Keep the tour
+		// document open while switching away so its chat can be restored.
+		showDocument(fileTab);
+		window.author_tabs()->setCurrentIndex(0);
 		settle();
-		expect(!chat->isVisible() && drawer_width(window) <= 420 && badge->isVisible() && badge->text() == QStringLiteral("2"), "on Comments: no chat, the narrow drawer, the count on Tour");
-		draw(window, QStringLiteral("tour-chat-comments"), aTheme);
-		tabs->setCurrentIndex(1);
+		expect(!window.tour_tab_shown() && !chat->isVisibleTo(drawer) && drawer_width(window) == narrow, "beside the file: Workflow, no tour chat, and the same drawer width");
+		draw(window, QStringLiteral("tour-chat-workflow"), aTheme);
+		showDocument(tourTab);
 		settle();
-		expect(chat->isVisible() && chat->current() == stopOne && drawer_width(window) >= 700, "back on Tour, the chat as it was, and the room for it");
+		expect(window.tour_tab_shown() && chat->isVisibleTo(drawer) && chat->current() == stopOne && drawer_width(window) == narrow && badge->text() == QStringLiteral("2"), "returning to the tour restores its chat and count at the same width");
 		coloured("after leaving the Tour tab and coming back");
 		editor->present_tour_session(session, std::nullopt);
 		coloured("after the session is presented again");
 
-		// A drag while the chat shows is the chat's width; the narrow width
-		// stays the drawer's own.
-		auto* const central = window.central_splitter();
-		central->move_handle(3, central->width() - 680 - central->handleWidth());
-		settle();
-		const auto dragged = drawer_width(window);
-		tabs->setCurrentIndex(0);
-		settle();
-		expect(drawer_width(window) <= 420, "the narrow drawer is still its own width");
-		tabs->setCurrentIndex(1);
-		settle();
-		expect(std::abs(drawer_width(window) - dragged) <= 4, "the chat's width is remembered: " + std::to_string(drawer_width(window)) + " for " + std::to_string(dragged));
-
-		// Close gives the narrow drawer back; every chat is kept.
+		// Close comes back to the list; every chat is kept, and the drawer
+		// never changed its width.
 		click(chat->close_button());
-		expect(!chat->isVisible() && !chat->column_open() && drawer_width(window) <= 420 && badge->text() == QStringLiteral("2"), "closed: the narrow drawer, and the chats still counted");
+		settle();
+		expect(!chat->isVisibleTo(drawer) && !chat->column_open() && chats->page() == core::report_chats_page::list && chats->rows().size() == 2U && drawer_width(window) == narrow && badge->text() == QStringLiteral("2"),
+			   "closed: the list of the tour's chats, the same drawer, and the chats still counted");
+		draw(window, QStringLiteral("tour-chats-list"), aTheme);
+		// A row opens its chat again, with its turns.
+		click(chats->row_button(1U));
+		settle();
+		expect(chat->isVisibleTo(drawer) && chat->current() == stopOne && chat->turn_count() == 2U && chats->page() == core::report_chats_page::chat, "the stop's row opens its chat again, with its turns");
+		click(chat->close_button());
+		settle();
+		// An answer that arrives while its chat is not the one shown is new.
+		{
+			auto       later = session;
+			const auto run   = core::begin_tour_ask(later, wholeTour, std::nullopt, "And the order?");
+			editor->present_tour_session(later, std::nullopt);
+			settle();
+			expect(chats->rows()[0].Activity == core::item_chat_activity::answering && chats->rows()[0].ExcerptAsked, "a running turn says Answering and what was asked");
+			static_cast<void>(core::answer_tour_ask(later, *run, "The order reads top down.", { }));
+			editor->present_tour_session(later, std::nullopt);
+			settle();
+			expect(chats->rows()[0].Activity == core::item_chat_activity::unread && chats->rows()[0].Rounds == 2U && chats->rows()[0].Excerpt == "The order reads top down.", "an answer not seen is marked new");
+			draw(window, QStringLiteral("tour-chats-new-answer"), aTheme);
+			click(chats->row_button(0U));
+			settle();
+			expect(chat->current() == wholeTour && chat->isVisibleTo(drawer), "its row opens the whole tour's chat");
+			click(chat->close_button());
+			settle();
+			expect(chats->rows()[0].Activity == core::item_chat_activity::read, "and, read there, it is no longer new");
+			editor->present_tour_session(session, std::nullopt);
+			settle();
+		}
 
-		// A stop's toggle on the route: the next stop's opens its chat and goes
-		// to it; the open stop's own toggle then closes the column.
+		// A stop's toggle on its card: the next stop's opens its chat and
+		// goes to it; the open stop's own toggle then closes it to the list.
 		editor->show_stops();
 		editor->go_to_stop(core::tour_stop_id{ 1 });
 		settle();
-		const auto rowRect = route->visualItemRect(route->item(1));
-		const auto onGlyph = QPoint{ rowRect.right() - 20, rowRect.top() + 8 + 11 };
-		auto       press   = QMouseEvent{ QEvent::MouseButtonPress, QPointF{ onGlyph }, route->viewport()->mapToGlobal(QPointF{ onGlyph }), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier };
-		auto       release = QMouseEvent{ QEvent::MouseButtonRelease, QPointF{ onGlyph }, route->viewport()->mapToGlobal(QPointF{ onGlyph }), Qt::LeftButton, Qt::NoButton, Qt::NoModifier };
-		QApplication::sendEvent(route->viewport(), &press);
-		QApplication::sendEvent(route->viewport(), &release);
+		auto* const nextGlyph = editor->stop_card_at(1) != nullptr ? editor->stop_card_at(1)->findChild<QToolButton*>(QStringLiteral("tourStopCardChat")) : nullptr;
+		expect(nextGlyph != nullptr && nextGlyph->isVisible(), "the next stop's card has its chat toggle");
+		click(nextGlyph);
 		settle();
-		expect(chat->column_open() && chat->current() == core::tour_thread{ .Kind = core::tour_thread_kind::stop, .Stop = core::tour_stop_id{ 2 } } && route->item(1)->data(Qt::UserRole + 10).toBool(), "the next stop's toggle on the route opens its chat");
+		expect(chat->column_open() && chat->current() == core::tour_thread{ .Kind = core::tour_thread_kind::stop, .Stop = core::tour_stop_id{ 2 } } && route->item(1)->data(Qt::UserRole + 10).toBool(), "the next stop's toggle opens its chat");
 		auto* const openStopGlyph = editor->findChild<QToolButton*>(QStringLiteral("tourStopChat"));
-		expect(openStopGlyph != nullptr && openStopGlyph->isVisible() && openStopGlyph->isChecked(), "and the stop it went to has its toggle pressed");
+		expect(openStopGlyph != nullptr && openStopGlyph->isVisible() && openStopGlyph->isChecked() && editor->selected_stop()->Id == core::tour_stop_id{ 2 }, "and the stop it went to has its toggle pressed");
 		click(openStopGlyph);
-		expect(!chat->column_open() && !openStopGlyph->isChecked(), "which closes the column");
+		settle();
+		expect(!chat->column_open() && !openStopGlyph->isChecked() && chats->page() == core::report_chats_page::list, "which closes the chat to the list");
+		editor->go_to_stop(core::tour_stop_id{ 1 });
+		settle();
 
 		// [[BPR-1925]] v002, owner: the blue box on a stop's text "feels
 		// cramping". Edited in place, the text has room inside a quiet edge:

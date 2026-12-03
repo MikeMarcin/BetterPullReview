@@ -44,8 +44,15 @@ namespace bpr::core {
 		/// agent's report, not a file. Empty for a file's tab. A report tab
 		/// never loads, takes no comparison and is not persisted (Q10).
 		std::string Report;
+		/// RFC-BPR-0133 ([[BPR-2445]]). The tab is the pull request's tour,
+		/// where its author writes it. A collection holds at most one. Like
+		/// a report's tab it never loads, takes no comparison and is not
+		/// persisted.
+		bool Tour = false;
 
 		[[nodiscard]] auto report() const noexcept -> bool { return !Report.empty(); }
+		/// \brief A report or the tour: a document, not a file.
+		[[nodiscard]] auto document() const noexcept -> bool { return Tour || report(); }
 
 		auto operator==(const document_tab&) const -> bool = default;
 	};
@@ -195,6 +202,14 @@ namespace bpr::core {
 		auto operator==(const open_report_tab_intent&) const -> bool = default;
 	};
 
+	/// \brief RFC-BPR-0133 ([[BPR-2445]]). An entry point of tour writing:
+	/// the tour's tab, after the active tab, made active; the open tour's
+	/// tab is activated again. A window has one.
+	struct open_tour_tab_intent
+	{
+		auto operator==(const open_tour_tab_intent&) const -> bool = default;
+	};
+
 	using document_tab_intent = std::variant<
 		open_in_active_tab_intent,
 		open_in_new_tab_intent,
@@ -207,7 +222,8 @@ namespace bpr::core {
 		make_tab_comparison_window_intent,
 		select_tab_comparison_intent,
 		set_window_comparison_intent,
-		open_report_tab_intent>;
+		open_report_tab_intent,
+		open_tour_tab_intent>;
 
 	/// \brief Why a tab gesture or observation changed nothing.
 	enum class document_tab_reason : std::uint8_t {
@@ -221,8 +237,8 @@ namespace bpr::core {
 		stale_view,
 		invalid_position,
 		invalid_restoration,
-		/// RFC-BPR-0128. A file's gesture named a report's tab, or a report's
-		/// key is empty.
+		/// RFC-BPR-0128. A file's gesture named a report's tab or the tour's
+		/// (RFC-BPR-0133), or a report's key is empty.
 		report_tab,
 	};
 
@@ -389,7 +405,7 @@ namespace bpr::core {
 	/// file now.
 	///
 	/// \details A file tab takes a selection it does not show. A report's tab
-	/// yields only to a choice still in force (`observe_file_choice`): the
+	/// (or the tour's) yields only to a choice still in force (`observe_file_choice`): the
 	/// report's tab taking the front after the choice retired it, so the
 	/// later of the two gestures stands, whenever the file's own open
 	/// settles. With no active tab, a selection the host has not yet

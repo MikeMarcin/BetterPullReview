@@ -2,6 +2,7 @@
 #include "bpr/qt/agent_feature.hpp"
 
 #include "bpr/qt/quiet_push_button.hpp"
+#include "bpr/qt/text_zoom.hpp"
 
 #include "button_surface.hpp"
 
@@ -51,6 +52,9 @@ namespace bpr::qt {
 		: QWidget{ aParent }
 	{
 		setObjectName(QStringLiteral("agentSuggestions"));
+		// Choices, not conversation: a zoom would cut each to an ellipsis in
+		// a narrow drawer, so they keep the interface's size.
+		keep_interface_size(*this);
 		Column = new QVBoxLayout{ this };
 		// The parent decides the width before the chips fit their labels.
 		Column->setSizeConstraint(QLayout::SetNoConstraint);

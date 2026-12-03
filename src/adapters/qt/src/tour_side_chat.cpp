@@ -215,6 +215,7 @@ namespace bpr::qt {
 										   .History = QStringLiteral("tourChatHistory"),
 										   .Copy    = QStringLiteral("tourSideChatCopy"),
 										   .Close   = QStringLiteral("tourSideChatClose"),
+										   .Expand  = QStringLiteral("tourSideChatExpand"),
 									   },
 									   this };
 		Header->set_tips({
@@ -282,6 +283,15 @@ namespace bpr::qt {
 		// A chat that keeps no sessions (a local draft's discussion) has no
 		// History; core gives its header Copy conversation instead.
 		column->addWidget(Header);
+		// Everything under the header row, which an expanded chat holds to a
+		// readable measure while the row keeps the column's width.
+		auto* const body  = new QWidget{ this };
+		auto* const under = new QVBoxLayout{ body };
+		body->setObjectName(QStringLiteral("tourSideChatBody"));
+		under->setContentsMargins(0, 0, 0, 0);
+		under->setSpacing(column->spacing());
+		column->addWidget(body, 1);
+		Header->set_measured_body(body);
 
 		// The chat (RFC-BPR-0130 stage 4): the one transcript, a turn each run
 		// of the open part, what a turn proposed its attachments. At its end
@@ -341,7 +351,7 @@ namespace bpr::qt {
 		DraftBlock->hide();
 		Transcript->trail()->addWidget(DraftBlock);
 		Transcript->viewport()->installEventFilter(this);
-		column->addWidget(Transcript, 1);
+		under->addWidget(Transcript, 1);
 
 		// [[BPR-1995]], RFC-BPR-0100 AC01, owner 2026-11-10: "The tour side chat
 		// window UX got made ugly, especially at the bottom." Under the
@@ -378,7 +388,7 @@ namespace bpr::qt {
 		CarriedAnswer->hide();
 		noticeBox->addWidget(CarriedAnswer);
 		Notice->hide();
-		column->addWidget(Notice);
+		under->addWidget(Notice);
 		HeadMovedCard->set_dispatch({ .Chose = [this](const core::chat_notice_action aAction) {
 			if (Running || HistoryLoading || !RevisionChoiceRequired) {
 				return;
@@ -399,7 +409,7 @@ namespace bpr::qt {
 		// Agent tab shows its own, above the composer they were typed in.
 		PendingList = new agent_pending_list{ this };
 		PendingList->setObjectName(QStringLiteral("tourSideChatQueue"));
-		column->addWidget(PendingList);
+		under->addWidget(PendingList);
 		// The composer: one field holding the passage it quotes, as a chip,
 		// above the words. [[BPR-2337]] (owner, attended review b64bbc23:
 		// "The send button on both the side chats (report and tour) should be
@@ -448,7 +458,7 @@ namespace bpr::qt {
 					}
 				},
 		});
-		column->addWidget(Field);
+		under->addWidget(Field);
 
 		// Under the composer: Plan a check… for a local draft's whole-change
 		// conversation. RFC-BPR-0130: what a session cost is not on the
@@ -464,7 +474,7 @@ namespace bpr::qt {
 		PlanCheck->setFocusPolicy(Qt::TabFocus);
 		PlanCheck->hide();
 		sessionRow->addWidget(PlanCheck);
-		column->addLayout(sessionRow);
+		under->addLayout(sessionRow);
 
 		connect(PlanCheck, &QPushButton::clicked, this, [this] {
 			if (Checks.Plan && CheckAvailable && !Running) {
@@ -558,6 +568,15 @@ namespace bpr::qt {
 		if (was != ColumnOpen) {
 			changed();
 		}
+	}
+
+	void tour_side_chat::set_in_drawer(const bool aInDrawer)
+	{
+		InDrawer = aInDrawer;
+		// In the drawer the drawer's width is the chat's.
+		setMinimumWidth(aInDrawer ? 0 : 300);
+		updateGeometry();
+		update();
 	}
 
 	void tour_side_chat::changed()
@@ -1078,7 +1097,9 @@ namespace bpr::qt {
 
 	void tour_side_chat::paintEvent(QPaintEvent* /*aEvent*/)
 	{
-		if (!isWindow()) {
+		// A column beside something has a seam; the drawer's page has the
+		// drawer's own edge.
+		if (!isWindow() && !InDrawer) {
 			side_chat::paint_seam(*this);
 		}
 	}
@@ -1145,7 +1166,16 @@ namespace bpr::qt {
 			facts.Place   = place.toStdString();
 			facts.CanShow = true;
 		}
+		facts.Expansion = Expansion;
 		Header->present(core::plan_chat_header(facts));
+	}
+
+	void tour_side_chat::set_expansion(const core::chat_expansion_offer aOffer)
+	{
+		if (Expansion != aOffer) {
+			Expansion = aOffer;
+			refresh_header();
+		}
 	}
 
 	void tour_side_chat::show_passage()

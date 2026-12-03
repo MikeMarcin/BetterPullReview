@@ -596,6 +596,8 @@ namespace bpr::qt {
 		if (ApplyingFileSelection || Drawers[0].Panel->contents() == nullptr) {
 			return;
 		}
+		// A file chosen is the code wanted: a chat expanded over it steps back.
+		chat_expansion_gesture(core::chat_column::agent_tab, core::chat_expansion_gesture::reveal_code);
 		const auto file = Drawers[0].Panel->contents()->file_at(aIndex);
 		if (!file.has_value()) {
 			return;
@@ -610,6 +612,8 @@ namespace bpr::qt {
 				}
 				LocalDraft->open_file(*path, ReviewViewPicker != nullptr && ReviewViewPicker->view() == review_view::edit);
 				apply_local_comparison();
+				// RFC-BPR-0133. The file chosen shows in place of the tour's tab.
+				close_local_tour_tab();
 			}
 			return;
 		}

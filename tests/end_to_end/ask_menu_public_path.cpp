@@ -253,9 +253,14 @@ auto main(int argc, char** argv) -> int
 		// [[BPR-2179]] look prompts-v002: the queue course starts with the
 		// look's seeded prompts, whose conditions nest.
 		options.PromptExamplesLook = course == "queue";
-		auto terminal              = false;
-		auto startup               = access::start(app::detail::github_public_path_fixture::returning_review_v1,
-												   std::move(options), [&](auto aResult) { terminal = true; if (aResult) { application = std::move(*aResult); } });
+		// RFC-BPR-0133. Tour writing is the author's: the tour course's
+		// account opened the pull request.
+		if (course == "tour-queue") {
+			options.PullRequestAuthor = application::github_actor_record{ .Actor = application::github_actor_id{ "U_fixture_jiayin" }, .Login = "jiayin" };
+		}
+		auto terminal = false;
+		auto startup  = access::start(app::detail::github_public_path_fixture::returning_review_v1,
+									  std::move(options), [&](auto aResult) { terminal = true; if (aResult) { application = std::move(*aResult); } });
 		wait([&] { return terminal && startup && startup->is_quiescent(); }, "startup terminal");
 		expect(application != nullptr, "startup succeeds");
 		application->show();
@@ -269,7 +274,13 @@ auto main(int argc, char** argv) -> int
 		auto* const tab        = window.agent_tab();
 		auto* const cards      = window.conversation_panel()->cards();
 		const auto  path       = QStringLiteral("src/engine/renderer.cpp");
-		wait([&] { return window.what_changed_action()->isEnabled(); }, "the returning pull request's commits are read");
+		// RFC-BPR-0133. The tour course's account opened the pull request: it
+		// has no earlier review to return to, and its tour is what is ready.
+		if (course == "tour-queue") {
+			wait([&] { return window.prepare_tour_action()->isEnabled() && !window.tour_editor()->shown().Loading; }, "the author's pull request offers its tour");
+		} else {
+			wait([&] { return window.what_changed_action()->isEnabled(); }, "the returning pull request's commits are read");
+		}
 		if (course == "setup-review") {
 			// [[BPR-2245]] (owner, 2026-11-17): "after I clicked check it did
 			// set up the workspace and the agent and it looks like it did
@@ -613,7 +624,10 @@ auto main(int argc, char** argv) -> int
 			// the draft's answer as the Ask more seed and the proposal in the
 			// request, and revises that proposal.
 			agent_ready(window);
-			window.open_review_tour();
+			// RFC-BPR-0133. The tour is written in its own tab, by the pull
+			// request's author.
+			window.open_tour_tab();
+			wait([&] { return window.tour_tab_shown(); }, "the tour's tab opens");
 			auto* const editor = window.tour_editor();
 			auto* const panel  = editor->tour_agent();
 			auto* const chat   = editor->side_chat();
@@ -1092,28 +1106,13 @@ auto main(int argc, char** argv) -> int
 					   + " column=" + std::to_string(report->column()->width()) + "x" + std::to_string(report->column()->height()));
 			expect(!window.findChild<QToolButton*>(QStringLiteral("workbenchProgressSeenStep"))->isEnabled(), "the file controls are drawn in place and off (Q9)");
 			expect(!window.file_ask_button()->isVisible(), "a report's tab has no file Ask (look ask-v005)");
-			expect(tab->isVisible() && tab->ask_button() != nullptr, "the Agent tab keeps its place beside the report");
-			// AC06: the Tour tab keeps its place and takes input while the
-			// report shows; the Agent tab's question field still takes input.
-			{
-				// As a person does: the drawer's Tour tab.
-				auto* const tray = window.findChild<QTabBar*>(QStringLiteral("workbenchTrayTabs"));
-				for (auto index = 0; tray != nullptr && index < tray->count(); ++index) {
-					if (tray->tabText(index) == QStringLiteral("Tour")) {
-						tray->setCurrentIndex(index);
-					}
-				}
-				QApplication::processEvents();
-			}
-			expect(window.tour_editor() != nullptr && window.tour_editor()->isVisible() && window.tour_editor()->isEnabled() && window.report_shown() && report->isVisible(),
-				   "the Tour tab opens beside the report and takes input: editor " + std::to_string(window.tour_editor() != nullptr) + " visible "
-					   + std::to_string(window.tour_editor() != nullptr && window.tour_editor()->isVisible()) + " report " + std::to_string(window.report_shown()) + " shown " + std::to_string(report->isVisible()));
-			window.open_agent_question();
-			QApplication::processEvents();
-			auto* const typed = window.agent_tab()->question_editor();
-			typed->setPlainText(QStringLiteral("About this report"));
-			expect(typed->isEnabled() && typed->toPlainText() == QStringLiteral("About this report") && window.report_shown(), "the Agent tab's field takes input beside the report");
-			typed->clear();
+			// [[BPR-2458]]. Reports have their own Chats drawer. Agent and
+			// Tour stay with the code document, which the link below reopens.
+			auto* const tray = window.tray_tabs();
+			expect(tray != nullptr && tray->tabText(tray->currentIndex()) == QStringLiteral("Chats")
+					   && window.conversation_panel()->beside_report() && !tab->isVisible()
+					   && (window.tour_editor() == nullptr || !window.tour_editor()->isVisible()),
+				   "the report keeps its own Chats drawer beside it");
 			// A code reference read in the report: its file's tab, at the line.
 			const auto& body = report->body()->original_body();
 			const auto  open = body.find("](");

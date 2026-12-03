@@ -135,6 +135,9 @@ namespace bpr::application {
 		core::agent_web_search           WebSearch  = core::agent_web_search::off;
 		std::string                      SystemInstructions;
 		core::agent_instruction_delivery Instructions = core::agent_instruction_delivery::system_prompt;
+		/// [[BPR-2463]]. The agent's Skills setting; native unless the
+		/// reviewer chose the deprecated copy for it.
+		core::skill_delivery SkillDelivery = core::skill_delivery::native;
 		/// [[BPR-2264]]. The Writing style Feature the launch appends
 		/// (`agent_launch_options::WritingStyle`); empty: none.
 		std::string WritingStyle;

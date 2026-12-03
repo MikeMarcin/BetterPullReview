@@ -2,6 +2,7 @@
 #include "../sqlite_contract/scratch_root.hpp"
 #include "../support/test_expectation.hpp"
 #include "../workspace_contract/workspace_fixture.hpp"
+#include "bpr/application/document_tabs_projection.hpp"
 #include "bpr/application/manual_executor.hpp"
 #include "bpr/core/local_draft_tour.hpp"
 #include "bpr/core/tour_stop_acceptance.hpp"
@@ -173,6 +174,16 @@ namespace {
 					Drafts->present_tour();
 				}
 			});
+			// RFC-BPR-0133. The draft's tour is written in its own tab. This
+			// course has no tab host: the tour's tab is the one tab it shows
+			// once the window asks for it.
+			Window->set_document_tab_dispatch([this](const core::document_tab_intent& aIntent) {
+				auto tabs = application::document_tabs_projection{ };
+				if (std::holds_alternative<core::open_tour_tab_intent>(aIntent)) {
+					tabs.Tabs.push_back({ .Id = core::document_tab_id{ 1 }, .State = core::document_tab_view_state::ready, .Active = true, .Tour = true });
+				}
+				Window->publish(tabs);
+			});
 			settle(Lanes);
 		}
 
@@ -182,6 +193,7 @@ namespace {
 			settle(Lanes);
 			// The window outlives nothing it was lent: its gestures reach nothing now.
 			Window->set_local_draft_observer({ });
+			Window->set_document_tab_dispatch({ });
 			Window->tour_editor()->set_dispatch({ }, { });
 			Window->tour_editor()->set_tour_ask_dispatch({ });
 			Window->tour_editor()->set_writing_dispatch({ }, { });
@@ -277,9 +289,9 @@ try {
 
 		// AC01, AC05: the Tour panel; [[BPR-2274]] a tour is only its stops
 		// and never writes the description.
-		window.choose_modality(qt::review_modality::review);
-		window.tray_tabs()->setCurrentIndex(1);
+		window.open_tour_tab();
 		settle(s.Lanes);
+		expect(window.tour_tab_shown() && tour->mode() == qt::tour_editor_mode::document && window.current_modality() == qt::review_modality::author, "RFC-BPR-0133: the draft's tour is written in its own tab, in Author");
 		expect(page->projection().Draft->Preparation.Description.Body.starts_with("<!-- team-template v3 -->"), "AC05: the tour never writes the description");
 
 		// AC08: a stop on lines selected in Review; Save accepts it.
@@ -307,13 +319,18 @@ try {
 		tour->save_stop_edit();
 		settle(s.Lanes);
 		expect(tour->head().ToAccept == 0U && ring(*tour, 0U) == core::tour_acceptance_state::accepted, "AC08: Save accepts the stop: the green ring");
-		// Arriving at a stop reveals its lines in Review.
+		// RFC-BPR-0133. In the tour's tab choosing a stop moves nothing; its
+		// place reveals its lines in Review, in place of the tab (a draft's
+		// files are not tabs), and the drawer follows the tour.
 		static_cast<void>(window.comparison_surface()->clear_line_selection());
 		tour->go_to_stop(stopId);
 		settle(s.Lanes);
+		expect(window.tour_tab_shown() && !window.comparison_surface()->selected_source_range(), "choosing a stop in the tour's tab leaves the tab in front and the code where it was");
+		tour->trigger(qt::tour_editor_action::navigate_stop);
+		settle(s.Lanes);
 		const auto revealed = window.comparison_surface()->selected_source_range();
-		expect(window.current_modality() == qt::review_modality::review && revealed && revealed->first.Line == 5U && revealed->second.Line == 9U,
-			   "AC08: arrival reveals the stop's lines in Review's diff viewer");
+		expect(window.current_modality() == qt::review_modality::review && !window.tour_tab_shown() && tour->mode() == qt::tour_editor_mode::route && revealed && revealed->first.Line == 5U && revealed->second.Line == 9U,
+			   "AC08: the stop's place reveals its lines in Review's diff viewer, with the tour followed in the drawer");
 		capture(window, QStringLiteral("local-draft-tour-arrival"));
 
 		// AC03: a whole-change question in the panel's side chat. The request
@@ -400,7 +417,7 @@ try {
 		page->refresh_button()->click();
 		settle(s.Lanes);
 		expect(core::latest_candidate(*page->projection().Draft)->Ordinal == 3U, "candidate 3");
-		window.tray_tabs()->setCurrentIndex(1);
+		window.open_tour_tab();
 		settle(s.Lanes);
 		const auto& moved = page->projection().Draft->Preparation.Tour.Stops[0];
 		expect(core::decide_local_stop(moved).Reason == core::local_stop_reason::changed && moved.Source.Candidate == 2U, "AC08: the changed stop keeps its original material");
@@ -435,7 +452,7 @@ try {
 		const auto& prep = page->projection().Draft->Preparation;
 		expect(prep.Description.Body.starts_with("<!-- team-template v3 -->") && prep.Tour.Stops.size() == 1U && prep.Conversations.size() == 2U && prep.Proposals.size() == 4U,
 			   "AC04: description, tour, conversations and proposals resume");
-		window.tray_tabs()->setCurrentIndex(1);
+		window.open_tour_tab();
 		settle(s.Lanes);
 		auto* const tour = window.tour_editor();
 		// The agent is set up (the Agent tab's readiness, which this course has no setup for).

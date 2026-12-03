@@ -7,6 +7,7 @@
 #include "bpr/application/review_tour_source.hpp"
 #include "bpr/application/skill_guidance.hpp"
 #include "bpr/core/diff_compute.hpp"
+#include "bpr/core/tour_authoring.hpp"
 #include "bpr/core/tour_stop_acceptance.hpp"
 #include "bpr/qt/agent_footer.hpp"
 #include "bpr/qt/diff_workbench.hpp"
@@ -16,11 +17,13 @@
 #include "bpr/qt/writing_hooks_panel.hpp"
 #include "tour_observation.hpp"
 #include "tour_owner_service.hpp"
+#include "tour_publication_plan.hpp"
 
 #include <QAction>
 #include <QByteArrayView>
 #include <QComboBox>
 #include <QDesktopServices>
+#include <QStatusBar>
 #include <QTextStream>
 #include <QTimer>
 #include <QVariant>
@@ -168,11 +171,70 @@ namespace bpr::app {
 		Window->tour_editor()->show_notice(placed ? QStringLiteral("Tour source selected. Visiting a stop does not mark code reviewed.") : QStringLiteral("Source lines unavailable. The explanation and original destination are retained."));
 	}
 
+	auto github_application::implementation::tour_tab_in_front() const -> bool
+	{
+		if (!TabHost) {
+			return false;
+		}
+		const auto& tabs   = TabHost->state();
+		const auto* active = tabs.Active ? core::find_tab(tabs, *tabs.Active) : nullptr;
+		return active != nullptr && active->Tour;
+	}
+
+	auto github_application::implementation::epoch_settling() const -> bool
+	{
+		if (!EpochHost) {
+			return false;
+		}
+		// A refresh retires the files it listed before the comparison of the
+		// new head is prepared: with no files read yet, it is still settling.
+		if (WorkbenchHost && !WorkbenchHost->state().Navigation.has_value()) {
+			return true;
+		}
+		switch (EpochHost->state().Status) {
+		case core::epoch_status::loading_catalog:
+		case core::epoch_status::preparing:
+		case core::epoch_status::committing:
+		case core::epoch_status::resolving:       return true;
+		case core::epoch_status::inactive:
+		case core::epoch_status::maintaining:
+		case core::epoch_status::ready:
+		case core::epoch_status::unavailable:
+		case core::epoch_status::failed:
+		case core::epoch_status::cancelled:       return false;
+		}
+		return false;
+	}
+
+	void github_application::implementation::resume_deferred_tour_source()
+	{
+		if (!DeferredTourSource || Closing || epoch_settling()) {
+			return;
+		}
+		const auto source = std::exchange(DeferredTourSource, std::nullopt);
+		// Still asked for only while the tour's tab is the one in front.
+		if (tour_tab_in_front()) {
+			navigate_tour_source(source);
+		}
+	}
+
 	void github_application::implementation::navigate_tour_source(const std::optional<core::tour_code_destination>& aSource)
 	{
 		// [[BPR-1914]] v004. From the Tour tab itself: the step stays open.
-		Window->open_review_tour(true);
+		// RFC-BPR-0133: arriving at a stop shows its code beside the
+		// drawer's follower.
+		Window->follow_tour(true);
 		Window->tour_editor()->show_stops();
+		// RFC-BPR-0133. From the tour's tab the stop's file comes in front as
+		// a tab of its own. While a refresh is still settling on the pull
+		// request's new head, the window's comparison and its files are the
+		// earlier head's or not yet read: the place waits for the refresh and
+		// opens then, at the comparison the window settles on.
+		DeferredTourSource.reset();
+		if (aSource && tour_tab_in_front() && epoch_settling()) {
+			DeferredTourSource = aSource;
+			return;
+		}
 		if (!aSource || !WorkbenchHost || !WorkbenchHost->contains_file(core::file_identity_of(aSource->Path))) {
 			Window->tour_editor()->show_notice(QStringLiteral("Source is unavailable in this comparison. The stop stays editable and the normal file path remains available."));
 			observe_tour_visit();
@@ -185,6 +247,25 @@ namespace bpr::app {
 		if (WorkbenchHost->selected() != file) {
 			WorkbenchHost->apply(core::select_workbench_file_intent{ file });
 		}
+		// RFC-BPR-0133. A stop's place pressed in the tour's tab opens its
+		// file's own tab at those lines, as a report's code reference does:
+		// the tour's tab keeps its place in the strip, one press back.
+		if (TabHost) {
+			const auto& tabs   = TabHost->state();
+			const auto* active = tabs.Active ? core::find_tab(tabs, *tabs.Active) : nullptr;
+			if (active != nullptr && active->document()) {
+				TabHost->apply(core::open_in_active_tab_intent{ .File = file });
+				// A file's tab set aside before the head moved still holds the
+				// earlier pair. A stop's place shows its lines in the window's
+				// comparison, as it does beside the follower, where the active
+				// tab has already moved with the head.
+				const auto& opened = TabHost->state();
+				const auto* shown  = opened.Active ? core::find_tab(opened, *opened.Active) : nullptr;
+				if (shown != nullptr && !shown->document() && opened.WindowComparison && shown->View.Comparison != *opened.WindowComparison) {
+					TabHost->apply(core::return_tab_to_window_comparison_intent{ .Tab = shown->Id });
+				}
+			}
+		}
 		finish_tour_navigation();
 	}
 
@@ -194,6 +275,20 @@ namespace bpr::app {
 			return;
 		}
 		const auto draft = TourHost->presentation().Draft;
+		// RFC-BPR-0133 (question 7). A private draft on a pull request the
+		// account did not open is kept and shown nowhere: nothing is written
+		// to it, not even the head it was last seen at. Whose pull request it
+		// is, is read from the accepted pull request itself, as the window's
+		// Author mode reads it.
+		if (draft) {
+			auto ownCase = std::optional<core::author_case>{ };
+			if (const auto reading = draft_state_reading_now()) {
+				ownCase = core::author_case_of({ .PullRequest = true, .Author = reading->Author, .Viewer = reading->Viewer, .Open = reading->Open, .Draft = reading->Draft });
+			}
+			if (!core::tour_draft_shown(*draft, ownCase)) {
+				return;
+			}
+		}
 		if (draft && draft->ObservedHead.value_or(draft->Head) != TourHead && TourAttentionHead != TourHead) {
 			TourAttentionHead = TourHead;
 			TourHost->dispatch({ .Draft = draft->Id, .Owner = draft->Owner, .ExpectedRevision = draft->Revision, .Kind = core::tour_command_kind::observe_head, .Head = TourHead });
@@ -203,6 +298,7 @@ namespace bpr::app {
 	void github_application::implementation::suspend_review_tour()
 	{
 		PendingTourSource.reset();
+		DeferredTourSource.reset();
 		++TourRepairGeneration;
 		++TourMaterialGeneration;
 		TourMaterialRequests.clear();
@@ -319,12 +415,12 @@ namespace bpr::app {
 			return;
 		}
 		if (!shown.Offered) {
-			Window->open_review_tour();
+			Window->follow_tour();
 			return;
 		}
 		PendingTourStart = true;
 		PendingTourStop  = std::move(aStop);
-		Window->open_review_tour();
+		Window->follow_tour();
 		TourHost->import_selected(0U);
 	}
 
@@ -401,7 +497,7 @@ namespace bpr::app {
 		const auto  replace = draft && (draft->Remote ? draft->Remote->Entity == aRoot.Entity : draft->Stops.empty());
 		PendingTourStart    = replace;
 		PendingTourStop.reset();
-		Window->open_review_tour();
+		Window->follow_tour();
 		TourHost->import_selected(aImport);
 	}
 
@@ -920,7 +1016,7 @@ namespace bpr::app {
 		PendingWriting     = writing_operation{ *request, std::move(sources), { }, false, readOnly, std::nullopt };
 		Window->tour_editor()->show_writing_notice(notice);
 		const auto asked = Window->tour_editor()->request_name(aHook);
-		// [[BPR-1916]]. The skills the hook names, inline. [[BPR-2051]] A
+		// [[BPR-1916]]. The skills the hook names. [[BPR-2051]] A
 		// stop's Enhance sends the stop's Enhance prompt, and its skills.
 		auto skills         = skill_run_for(core::writing_instructions_for(aHook, request->Scope));
 		auto text           = prompt->Message + (upFront ? application::render_up_front_diff(files) : std::string{ }) + skills.Directive;
@@ -1201,6 +1297,9 @@ namespace bpr::app {
 			// [[BPR-2322]]. Each side chat question, proposal and Use is logged,
 			// lengths and outcomes only.
 			FollowUp->set_log(Profile->DiagnosticLog);
+			// [[BPR-2465]]. A move a finding's chat proposes is judged from
+			// what the window knows of the file it names.
+			FollowUp->set_target_facts([this](const core::finding_place& aPlace) { return target_facts_of(aPlace); });
 		}
 		FollowUp->set_launcher([this](const application::follow_up_agent& aAgent, const std::string& aMessage, std::stop_token aStop, application::follow_up_answer aAnswer) {
 			launch_follow_up_round(aAgent, aMessage, std::move(aStop), std::move(aAnswer));
@@ -1913,7 +2012,7 @@ namespace bpr::app {
 																					  : "modified";
 			files.push_back({ file.Path, change, file.HeadHunks });
 		}
-		// [[BPR-1916]]. The skills the question names, inline; an unknown
+		// [[BPR-1916]]. The skills the question names; an unknown
 		// name stays text, said once in the notice. [[BPR-1935]]: the
 		// directive is part of the prompt the bound below is checked on.
 		// RFC-BPR-0125 (AC09): a suggested prompt sent as offered names
@@ -2494,6 +2593,7 @@ namespace bpr::app {
 		core::remember_tour_proposal(TourAgent, TourProposal, std::nullopt);
 		TourProposal.reset();
 		TourDraftPending = true;
+		TourDraftChange  = application::tour_change_size_of(files);
 		Window->tour_editor()->show_writing_notice(tour_context_notice(route, bytes));
 		// [[BPR-2140]]. Its instructions are the system prompt; the message
 		// is the pull request and the tour so far.
@@ -2527,8 +2627,10 @@ namespace bpr::app {
 		}
 		// [[BPR-1900]], owner 2026-11-06: stops strongly prefer the change;
 		// where it is comes from each file's patch.
-		auto       files    = tour_anchor_files(aResult);
-		const auto proposed = core::propose_tour(*aRun, *answer, files, *draft, TourWorkspaceHead);
+		auto files    = tour_anchor_files(aResult);
+		auto proposed = core::propose_tour(*aRun, *answer, files, *draft, TourWorkspaceHead);
+		// [[BPR-2461]]. More stops than the change's budget: kept, with a note.
+		core::note_tour_stop_budget(proposed, TourDraftChange);
 		core::remember_tour_proposal(TourAgent, TourProposal, proposed);
 		// [[BPR-2138]]. What the fresh first draft said, for the whole
 		// tour's next question.
@@ -3025,35 +3127,34 @@ namespace bpr::app {
 		if (!draft || !TourPublication) {
 			return;
 		}
-		const auto anchorFiles = [this] {
-			auto result = std::vector<core::tour_anchor_file>{ };
-			for (const auto& file : WindowRead->accepted_snapshot()->Files) {
-				auto anchor = core::tour_anchor_file{ .Path = file.Path, .OnHead = file.Change != application::github_file_change::removed };
-				if (file.HeadHunks) {
-					anchor.Hunks.emplace();
-					for (const auto& [first, last] : *file.HeadHunks) {
-						anchor.Hunks->push_back({ first, last });
-					}
-				}
-				result.push_back(std::move(anchor));
+		const auto anchorFiles = [this] { return tour_anchor_files_of(*WindowRead->accepted_snapshot()); };
+		// [[BPR-2462]]. The pull request's files as GitHub read them at the
+		// tour's head are what a stop's head lines are checked against, so a
+		// stop Draft Tour proposed publishes with no comparison on this
+		// computer: a linked clone without the pull request's commits, or none.
+		const auto observeGithubFiles = [&] {
+			if (WindowRead && WindowRead->accepted_snapshot() && TourHead == draft->ObservedHead.value_or(draft->Head)) {
+				TourPublication->observe_anchors(TourHead, anchorFiles());
 			}
-			return result;
 		};
 		if (draft->Remote || !EpochHost || !LastAcceptedHandoff || !WindowRead->accepted_snapshot()) {
 			// [[BPR-2116]], RFC-BPR-0100 AC06. An update publishes an edited
 			// stop's references as permalinks, so it needs the pull request's
 			// files as a first publication does; a published tour's stops
 			// keep their destinations, so nothing else is checked here.
-			if (draft->Remote && WindowRead && WindowRead->accepted_snapshot() && TourHead == draft->ObservedHead.value_or(draft->Head)) {
-				TourPublication->observe_anchors(TourHead, anchorFiles());
-			}
+			observeGithubFiles();
 			TourPublication->dispatch(qt::tour_editor_action::preview_publication);
 			return;
 		}
 		const auto authority = workbench_authority(*LastAcceptedHandoff);
 		const auto current   = EpochHost->context(authority);
 		if (!current || TourHead != draft->ObservedHead.value_or(draft->Head)) {
-			Window->tour_editor()->show_notice(QStringLiteral("The current source comparison is not ready. Wait for the pull request to load, then Preview again."));
+			// No comparison here to re-pin earlier heads or count lines with;
+			// GitHub's own file list still places the stops on its head.
+			observeGithubFiles();
+			if (TourHead != draft->ObservedHead.value_or(draft->Head)) {
+				Window->tour_editor()->show_notice(QStringLiteral("The current source comparison is not ready. Wait for the pull request to load, then Preview again."));
+			}
 			TourPublication->dispatch(qt::tour_editor_action::preview_publication);
 			return;
 		}
@@ -3369,7 +3470,9 @@ namespace bpr::app {
 	{
 		if (!Closing && TourHost && current(DraftWindow) && aAction == qt::tour_repair_action::preview_relocation) {
 			Window->tour_editor()->go_to_stop(aStop);
-			Window->open_tour_page(true);
+			// RFC-BPR-0133. The tour's tab, with what GitHub will show open.
+			Window->open_tour_tab();
+			Window->tour_editor()->show_publication(true);
 		}
 		const auto draft = TourHost ? TourHost->presentation().Draft : nullptr;
 		if (Closing || !draft || !TourPublication || !current(DraftWindow) || !TourRepairDraft || TourRepairDraft->Owner != draft->Owner || TourRepairDraft->ObservedHead.value_or(TourRepairDraft->Head) != draft->ObservedHead.value_or(draft->Head)) {
@@ -3586,9 +3689,10 @@ namespace bpr::app {
 				return;
 			}
 			if (!source) {
-				Window->open_review_tour();
-				Window->tour_editor()->show_stops();
-				Window->tour_editor()->show_notice(QStringLiteral("Select a line or contiguous range in an available source pane, then add it to the tour. Your draft remains saved."));
+				// RFC-BPR-0133. The window stays where it is; its status line says why.
+				const auto why = QStringLiteral("Select a line or contiguous range in an available source pane, then add it to the tour. Your draft remains saved.");
+				Window->tour_editor()->show_notice(why);
+				Window->statusBar()->showMessage(why, 8000);
 				return;
 			}
 			if (aAction == qt::tour_editor_action::add_related || aAction == qt::tour_editor_action::retarget_stop) {
@@ -3607,15 +3711,21 @@ namespace bpr::app {
 				TourHost->dispatch({ .Draft = draft->Id, .Owner = draft->Owner, .ExpectedRevision = draft->Revision, .Kind = core::tour_command_kind::edit_stop, .Stop = value.Id, .Value = std::move(value) });
 				return;
 			}
+			// RFC-BPR-0133 ([[BPR-2451]]). Add tour stop, from the code, adds
+			// at the tour's end; Insert a stop after, from a stop's menu, goes
+			// after that stop.
 			auto        position = draft->Stops.size();
-			const auto* selected = Window->tour_editor()->selected_stop();
+			const auto* selected = aAction == qt::tour_editor_action::insert_after ? Window->tour_editor()->selected_stop() : nullptr;
 			if (selected) {
 				const auto found = std::ranges::find(draft->Stops, selected->Id, &core::tour_stop::Id);
 				position         = static_cast<std::size_t>(found - draft->Stops.begin()) + 1U;
 			}
+			// Question 6: B. The tour's tab comes in front, in Author, and the
+			// new stop arrives there with its fields open to write in.
+			Window->open_tour_tab(core::tour_entry_point::add_stop);
 			TourHost->dispatch({ .Draft = draft->Id, .Owner = draft->Owner, .ExpectedRevision = draft->Revision, .Kind = core::tour_command_kind::insert, .Stop = selected ? selected->Id : core::tour_stop_id{ }, .Value = { .Original = source, .Mapping = core::tour_mapping::exact_original, .ReaffirmedHead = draft->ObservedHead.value_or(draft->Head) }, .Position = position });
-			Window->open_review_tour();
 			Window->tour_editor()->show_stops();
+			Window->tour_editor()->reveal_open_stop();
 			return;
 		}
 		}

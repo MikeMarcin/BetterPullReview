@@ -35,6 +35,8 @@ add_library(
         src/commit_filter.cpp
         src/generated_files.cpp
         src/filtered_comment.cpp
+        src/unattachable_comment.cpp
+        src/review_file_comment.cpp
         src/off_hunk_fact.cpp
         src/header_source_navigation.cpp
         src/diff_transition.cpp
@@ -89,6 +91,7 @@ add_library(
         src/review_ledger.cpp
         src/file_progress_mark.cpp
         src/review_role.cpp
+        src/replies_to_me.cpp
         src/review_queue.cpp
         src/release_update.cpp
         src/release_maintenance.cpp
@@ -96,6 +99,7 @@ add_library(
         src/agent_session_management.cpp
         src/chat_history.cpp
         src/chat_header.cpp
+        src/chat_expansion.cpp
         src/chat_notice.cpp
         src/chat_transcript.cpp
         src/agent_live_turn.cpp
@@ -140,6 +144,7 @@ add_library(
         src/workflow_configuration.cpp
         src/workflow_action.cpp
         src/author_mode.cpp
+        src/author_worktree.cpp
         src/local_tour_view.cpp
         src/review_skill.cpp
         src/agent_session.cpp
@@ -176,9 +181,12 @@ add_library(
         src/conversation_mutation_lifecycle.cpp
         src/comment_edit.cpp
         src/overview_tour.cpp
+        src/tour_authoring.cpp
+        src/drawer_tabs.cpp
         src/tour_publication_head.cpp
         src/tour_stop_acceptance.cpp
         src/tour_agent_session.cpp
+        src/skill_delivery.cpp
         src/skill_references.cpp
         src/prompt_features.cpp
         src/prompt_macro.cpp
@@ -193,6 +201,8 @@ add_library(
         src/description_edit.cpp
         src/description_draft.cpp
         src/agent_follow_up.cpp
+        src/finding_edit.cpp
+        src/report_chats.cpp
         src/window_title.cpp
         src/reviewer_request.cpp
         src/draft_state.cpp

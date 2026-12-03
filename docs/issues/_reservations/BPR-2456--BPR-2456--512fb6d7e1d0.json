@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2456"
+  ],
+  "reserve_for": "replies-to-me",
+  "purpose": "Replies to you filter",
+  "created": "2026-12-01T09:32:22.615481+00:00",
+  "base": "b5b474b3859fec89b7b8551189f654b38fa4a234"
+}

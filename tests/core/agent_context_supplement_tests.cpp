@@ -329,13 +329,16 @@ namespace {
 		static_assert(std::is_same_v<decltype(briefSkill), const std::optional<core::brief_review_skill>>);
 		[[maybe_unused]] const auto& [skillSource, skillVersion, skillText] = core::brief_review_skill{ };
 		static_assert(std::is_same_v<decltype(skillText), const std::string>);
-		// [[BPR-1916]]. Skills the prompt named: name, source, origin, the
-		// author's text and the supporting files' names; no argv,
-		// environment or token.
+		// [[BPR-1916]], [[BPR-2463]]. Skills the prompt named: name, source,
+		// origin, the author's text, the supporting files' names and the
+		// bytes of those the host read; no argv, environment or token.
 		static_assert(std::is_same_v<decltype(skills), const std::vector<core::supplement_skill>>);
-		[[maybe_unused]] const auto& [namedSkillName, namedSkillSource, namedSkillOrigin, namedSkillText, namedSkillSupporting] = core::supplement_skill{ };
+		[[maybe_unused]] const auto& [namedSkillName, namedSkillSource, namedSkillOrigin, namedSkillText, namedSkillSupporting, namedSkillFiles] = core::supplement_skill{ };
 		static_assert(std::is_same_v<decltype(namedSkillText), const std::string>);
 		static_assert(std::is_same_v<decltype(namedSkillSupporting), const std::vector<std::string>>);
+		static_assert(std::is_same_v<decltype(namedSkillFiles), const std::vector<core::skill_file>>);
+		[[maybe_unused]] const auto& [skillFilePath, skillFileBytes] = core::skill_file{ };
+		static_assert(std::is_same_v<decltype(skillFileBytes), const std::string>);
 		// [[BPR-1935]]. A tour run's composed prompt: bounded prose, no
 		// argv, environment or token.
 		static_assert(std::is_same_v<decltype(tourPrompt), const std::string>);

@@ -2025,6 +2025,8 @@ namespace bpr::app {
 		bind_commit_asks();
 		// RFC-BPR-0118 ([[BPR-2078]]). Suggest the change on a draft comment.
 		bind_suggest_change();
+		// A comment GitHub cannot attach: Ask the agent to place it.
+		bind_agent_placement();
 		tab->set_ask_more_dispatch([this](const QString& aQuestion, const QString& aAnswer) {
 			AskMoreSeed = std::pair{ aQuestion.toStdString(), aAnswer.toStdString() };
 		});
@@ -2784,6 +2786,8 @@ namespace bpr::app {
 		present_run_settings();
 		present_setup_view();
 		observe_conversation_agent();
+		// [[BPR-2463]]. The prompt preview follows the agent and its setting.
+		present_skill_agent();
 	#if defined(BPR_BUILD_TESTING)
 		// [[BPR-2177]], look ask-v002 (owner, 2026-11-14: "Aren't we supposed
 		// to have a mack agent for testing now?"). A person's session on a

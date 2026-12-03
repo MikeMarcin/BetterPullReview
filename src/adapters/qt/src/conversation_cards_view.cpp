@@ -14,9 +14,11 @@
 #include "bpr/qt/keyboard_shortcuts.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/nested_scroll_latch.hpp"
+#include "bpr/qt/text_zoom.hpp"
 #include "bpr/qt/thread_pick_gestures.hpp"
 
 #include "bpr/core/feedback_conversation.hpp"
+#include "bpr/core/replies_to_me.hpp"
 #include "bpr/core/thread_reply.hpp"
 
 #include "conversation_file_identities.hpp"
@@ -779,6 +781,9 @@ namespace bpr::qt {
 		, CodeFont{ to_presentation_font(default_typography_settings().Code) }
 	{
 		setObjectName(QStringLiteral("conversationCards"));
+		// What the comment cards say reads at the text zoom, in Comments
+		// and in Discuss alike.
+		make_text_zoom_root(*this);
 		// [[BPR-2279]]. A gesture over a field nested in the drawer stays the field's.
 		nested_scroll_latch::install();
 		MarkTheme = default_feedback_mark_theme(palette());
@@ -1119,6 +1124,7 @@ namespace bpr::qt {
 		ReadStateKnown = false;
 		UnreadThreads.reset();
 		UnreadConversations.reset();
+		RepliesIndex.reset();
 		PullRequestCounts.reset();
 		verticalScrollBar()->setValue(0);
 		relayout();
@@ -1128,6 +1134,7 @@ namespace bpr::qt {
 	{
 		UnreadThreads.reset();
 		UnreadConversations.reset();
+		RepliesIndex.reset();
 		PullRequestCounts.reset();
 		RetainedFiles = detail::conversation_file_identities(Retained);
 		RetainedById.clear();
@@ -1449,6 +1456,7 @@ namespace bpr::qt {
 			return;
 		}
 		Viewer = aLogin;
+		RepliesIndex.reset();
 		relayout();
 	}
 
@@ -1857,6 +1865,9 @@ namespace bpr::qt {
 			return resolved(ResolutionsByThread, aNode) != resolved(aByThread, aNode);
 		});
 		ResolutionsByThread = std::move(aByThread);
+		if (changed) {
+			RepliesIndex.reset();
+		}
 		if (changed || OpenCard != nullptr) {
 			relayout();
 			return;
@@ -2120,6 +2131,7 @@ namespace bpr::qt {
 		}
 		UnreadThreads.reset();
 		UnreadConversations.reset();
+		RepliesIndex.reset();
 		PullRequestCounts.reset();
 		relayout_read_state();
 	}
@@ -2141,7 +2153,9 @@ namespace bpr::qt {
 			ReadState.push_back(thread_read_state{ .Thread = aThread, .UnreadPosts = std::move(aUnreadPosts) });
 			ReadStateByThread.emplace(aThread, ReadState.size() - 1U);
 		}
-		ReadStateKnown     = true;
+		ReadStateKnown = true;
+		// Which replies wait follows every post read, not only a thread's last.
+		RepliesIndex.reset();
 		const auto& now    = ReadState[ReadStateByThread.at(aThread)].UnreadPosts;
 		const auto  wasNew = !previous.empty();
 		if (UnreadConversations.has_value() && wasNew && now.empty()) {
@@ -2247,6 +2261,98 @@ namespace bpr::qt {
 		}
 		UnreadConversations = std::move(ids);
 		return *UnreadConversations;
+	}
+
+	auto conversation_cards_view::replies_index() const -> const replies_to_me_index&
+	{
+		if (RepliesIndex.has_value()) {
+			return *RepliesIndex;
+		}
+		auto       index  = replies_to_me_index{ };
+		const auto viewer = Viewer.toStdString();
+		// Only a conversation with a post I have not read can hold a reply
+		// that waits, so only those are read: the roots Discuss lists, in the
+		// forest's order, each with its posts oldest first.
+		auto roots = std::vector<std::size_t>{ };
+		auto posts = std::unordered_map<std::size_t, std::vector<std::size_t>>{ };
+		for (std::size_t at = 0U; at < Retained.size() && !viewer.empty(); ++at) {
+			const auto& node  = Retained[at];
+			const auto  state = node.ParentId.has_value() ? ReadStateByThread.end() : ReadStateByThread.find(node.Id);
+			if (state == ReadStateByThread.end() || ReadState[state->second].UnreadPosts.empty()) {
+				continue;
+			}
+			// [[BPR-1779]]. A review with no body is no comment.
+			if (node.Kind == application::github_conversation_kind::review && !core::review_body_is_comment(node.ReviewerProse.value_or(node.Body))) {
+				continue;
+			}
+			roots.push_back(at);
+			posts.try_emplace(at);
+		}
+		for (std::size_t at = 0U; at < Retained.size() && !roots.empty(); ++at) {
+			const auto& node = Retained[at];
+			// A thread's root is the thread, not a post; any other root is
+			// its conversation's first post.
+			if (node.Deleted || node.Kind == application::github_conversation_kind::review_thread) {
+				continue;
+			}
+			if (const auto found = posts.find(RetainedRoot[at]); found != posts.end()) {
+				found->second.push_back(at);
+			}
+		}
+		auto threads  = std::vector<std::size_t>{ };
+		auto pathless = std::vector<std::size_t>{ };
+		for (const auto root : roots) {
+			const auto& node     = Retained[root];
+			const auto& unread   = ReadState[ReadStateByThread.at(node.Id)].UnreadPosts;
+			const auto  shown    = ResolutionsByThread.find(node.Id);
+			const auto  isThread = node.Kind == application::github_conversation_kind::review_thread;
+			const auto  resolved = isThread && shown != ResolutionsByThread.end() ? shown->second.Resolved : node.Resolved;
+			auto        said     = std::vector<core::reply_post>{ };
+			said.reserve(posts.at(root).size());
+			for (const auto at : posts.at(root)) {
+				const auto& post = Retained[at];
+				said.push_back({ .Author = post.AuthorLogin,
+								 .Body   = post.ReviewerProse.has_value() ? std::string_view{ *post.ReviewerProse } : std::string_view{ post.Body },
+								 .Unread = std::ranges::find(unread, post.Id) != unread.end() });
+			}
+			const auto waiting = core::decide_replies_to_me(viewer, resolved, said);
+			if (waiting.empty()) {
+				continue;
+			}
+			core::tally_replies_to_me(index.Tally, said, waiting);
+			index.ByConversation.emplace(node.Id, waiting.size());
+			(isThread ? threads : pathless).push_back(root);
+		}
+		// As next new comment walks: threads in file order, then what is not
+		// on a file in the forest's order.
+		std::ranges::stable_sort(threads, [this](const std::size_t aLeft, const std::size_t aRight) {
+			return std::pair{ std::string_view{ Retained[aLeft].Path }, Retained[aLeft].Line.value_or(0U) }
+			< std::pair{ std::string_view{ Retained[aRight].Path }, Retained[aRight].Line.value_or(0U) };
+		});
+		for (const auto* const group : { &threads, &pathless }) {
+			for (const auto root : *group) {
+				index.Order.push_back(Retained[root].Id);
+			}
+		}
+		RepliesIndex = std::move(index);
+		return *RepliesIndex;
+	}
+
+	auto conversation_cards_view::replies_to_me() const -> const core::replies_to_me_tally&
+	{
+		return replies_index().Tally;
+	}
+
+	auto conversation_cards_view::replies_to_me_in(const std::string& aConversation) const -> std::size_t
+	{
+		const auto& waiting = replies_index().ByConversation;
+		const auto  found   = waiting.find(aConversation);
+		return found != waiting.end() ? found->second : 0U;
+	}
+
+	auto conversation_cards_view::replies_to_me_in_navigation_order() const -> const std::vector<std::string>&
+	{
+		return replies_index().Order;
 	}
 
 	auto conversation_cards_view::unread_marked_lines(const core::diff_side aSide) const
@@ -2838,10 +2944,11 @@ namespace bpr::qt {
 			if (found == RetainedById.end()) {
 				continue;
 			}
-			auto item     = timeline_item_of(found->second);
-			item.Unread   = card.UnreadCount > 0U;
-			item.Resolved = card.Resolved;
-			item.Kept     = card.Id == Open;
+			auto item        = timeline_item_of(found->second);
+			item.Unread      = card.UnreadCount > 0U;
+			item.Resolved    = card.Resolved;
+			item.RepliesToMe = card.RepliesToMe != 0U;
+			item.Kept        = card.Id == Open;
 			items.push_back(std::move(item));
 		}
 		// The filters act on the comments. [[BPR-1808]]. Overview's Comments
@@ -2851,6 +2958,7 @@ namespace bpr::qt {
 		const auto discuss = Feed && !PullRequestComments;
 		const auto filters = core::timeline_filters{ .UnreadOnly     = Filters.UnreadOnly,
 													 .UnresolvedOnly = Filters.UnresolvedOnly,
+													 .RepliesToMe    = discuss && Filters.RepliesToMe,
 													 .Listed         = PullRequestComments ? std::nullopt : Filters.Listed,
 													 .Files          = true,
 													 .FoldResolved   = discuss,
@@ -3578,6 +3686,11 @@ namespace bpr::qt {
 				.TourNext      = firstPost ? neighbour(index, true) : std::nullopt,
 			});
 		}
+		// The replies to me that wait in each conversation, as the core
+		// decided them for the whole pull request.
+		for (auto& card : Cards) {
+			card.RepliesToMe = replies_to_me_in(card.Id);
+		}
 		// [[BPR-1779]]. In time order the core keeps the comments it lists, in
 		// its order, its filters acting on comments.
 		if (timeline()) {
@@ -3585,11 +3698,15 @@ namespace bpr::qt {
 		}
 		// [[BPR-1290]]. Only new, Hide resolved. The open thread and my draft
 		// are never filtered out.
-		if (!timeline() && !PullRequestComments && (Filters.UnreadOnly || Filters.UnresolvedOnly)) {
-			std::erase_if(Cards, [this](const thread_card& aCard) {
+		// Replies to you is Discuss's: only the threads holding a reply that
+		// waits, with the same two kept.
+		const auto repliesOnly = Feed && Filters.RepliesToMe;
+		if (!timeline() && !PullRequestComments && (Filters.UnreadOnly || Filters.UnresolvedOnly || repliesOnly)) {
+			std::erase_if(Cards, [this, repliesOnly](const thread_card& aCard) {
 				return !aCard.Draft && aCard.Id != Open && !aCard.UnsentReply.has_value()
 					&& ((Filters.UnreadOnly && aCard.UnreadCount == 0U)
-						|| (Filters.UnresolvedOnly && aCard.Resolved));
+						|| (Filters.UnresolvedOnly && aCard.Resolved)
+						|| (repliesOnly && aCard.RepliesToMe == 0U));
 			});
 		}
 		// [[BPR-1089]]. A drill-down lists exactly the counted conversations:
@@ -3920,7 +4037,7 @@ namespace bpr::qt {
 		auto style = open_card_style{
 			.Marks             = MarkTheme,
 			.Colours           = note_colours_of(palette(), Accent, Marker, CodeTheme ? CodeTheme->Variant : core::appearance_variant::light),
-			.CodeFont          = CodeFont,
+			.CodeFont          = at_text_zoom(CodeFont, *this),
 			.Viewer            = Viewer,
 			.ResolutionOffered = ResolutionOffered,
 			.Feed              = Feed || PullRequestComments,
@@ -4260,7 +4377,9 @@ namespace bpr::qt {
 			const auto targetY   = card.TargetY;
 			card.Placed          = false;
 			if (aligned() && Locator && card.Side.has_value() && card.Line.has_value() && *card.Line > 0U && !card.Outdated) {
-				if (const auto y = Locator(*card.Side, *card.Line); y.has_value()) {
+				// A card on several lines aligns with its first line; the edge
+				// mark stays on the last, where GitHub anchors it.
+				if (const auto y = Locator(*card.Side, thread_first_line(card).value_or(*card.Line)); y.has_value()) {
 					card.Placed  = true;
 					card.TargetY = *y;
 				}
@@ -4938,9 +5057,13 @@ namespace bpr::qt {
 		if (Cards.empty()) {
 			painter.setFont(font());
 			painter.setPen(colours.Faint);
-			painter.drawText(QRect{ note_margin + 4, note_margin + 4, width() - 2 * note_margin - 8, 60 },
+			// In Discuss the words start where the band's chips and the notes
+			// do, at the column's edge; elsewhere the column is the whole width.
+			const auto [columnLeft, columnWidth] = column();
+			painter.drawText(QRect{ columnLeft + 4, note_margin + 4, columnWidth - 8, 60 },
 							 Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
-							 Filters.UnreadOnly || Filters.UnresolvedOnly || Filters.Listed
+							 Feed && Filters.RepliesToMe && !Filters.Listed ? QStringLiteral("No new replies to you. Clear filters to show every thread.")
+								 : Filters.UnreadOnly || Filters.UnresolvedOnly || Filters.Listed
 								 ? QStringLiteral("No threads match these filters.")
 								 : Scope == cards_scope::this_file ? QStringLiteral("No threads on this file.")
 																   : QStringLiteral("No threads on this pull request."));

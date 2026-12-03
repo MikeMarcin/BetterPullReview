@@ -20,6 +20,7 @@
 
 #include <QCoreApplication>
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -93,6 +94,29 @@ namespace {
 		return std::nullopt;
 	}
 
+	void expect_exec_folder(const application::agent_run_result& aRun, const std::string& aFolder, const bool aResume)
+	{
+		auto arguments = std::vector<std::string_view>{ };
+		for (const auto& item : aRun.AssistantItems) {
+			if (item.starts_with("argv\t")) {
+				arguments.push_back(std::string_view{ item }.substr(5U));
+			}
+		}
+		const auto cd = std::ranges::find(arguments, "--cd");
+		expect(cd != arguments.end() && cd + 1 != arguments.end() && cd - arguments.begin() >= 2 && *(cd - 2) == "exec" && *(cd - 1) == "--json",
+			   "launcher passes --cd after the real exec --json command and its wrapper arguments");
+		const auto requestedFolder = std::filesystem::path{ *(cd + 1) }.lexically_normal();
+		const auto reportedFolder  = std::filesystem::path{ aFolder }.lexically_normal();
+		// The instructions probe has already removed its folder. Identical paths
+		// need no ancestor lookup, which AppContainer may refuse.
+		expect(requestedFolder == reportedFolder || std::filesystem::weakly_canonical(requestedFolder) == std::filesystem::weakly_canonical(reportedFolder),
+			   "--cd names the actual process working folder");
+		const auto resume = std::ranges::find(arguments, "resume");
+		expect(aResume ? cd < resume && arguments.end() - resume == 3 && *(resume + 1) == "canary-thread" && *(resume + 2) == "-"
+					   : resume == arguments.end(),
+			   "exec cwd stays ahead of the exact resume subcommand and stdin argument");
+	}
+
 	struct fixture
 	{
 		application::manual_executor                       Effects;
@@ -145,7 +169,7 @@ namespace {
 		const auto program = copy_canary(aRoot, "codex-launcher");
 		for (const auto delivery : { core::agent_instruction_delivery::message, core::agent_instruction_delivery::system_prompt }) {
 			auto f = fixture{ };
-			f.Host->add_agent({ .Name = "Launcher Codex", .Protocol = core::agent_protocol::codex_jsonl_exec, .Program = text(program), .Arguments = { "--codex" }, .CheckArguments = { "--version" }, .Instructions = delivery }, true);
+			f.Host->add_agent({ .Name = "Launcher Codex", .Protocol = core::agent_protocol::codex_jsonl_exec, .Program = text(program), .Arguments = { "--wrapper-value", "exec", "--codex" }, .CheckArguments = { "--version" }, .Instructions = delivery }, true);
 			f.settle();
 			expect(f.Process.Requests.size() == 1U && f.Process.Requests.front().Purpose == application::agent_launch_purpose::model_catalog, "adding Codex starts only its catalog probe");
 			f.Host->check();
@@ -158,10 +182,56 @@ namespace {
 			expect(state.CheckedEntry == std::optional{ state.Preferences.Agents.front().Id } && state.CheckStep == application::agent_check_step::instructions_probe, "the result names the entry and its probe");
 			const auto folder = reported(f.Process.Results[2], "cwd");
 			expect(folder.has_value() && !folder->empty(), "the probe reported its working folder");
+			expect_exec_folder(f.Process.Results[2], *folder, false);
+			expect(f.Process.Results[2].WorkingDirectoryUnverified && !state.VerifiedWorkingDirectoryEntry
+					   && qt::agent_check_words(state, QString{ }).contains(QStringLiteral("Working folder unverified")),
+				   "a stock thread.started without cwd keeps the instruction result and discloses the unverified folder");
 			const auto where = std::filesystem::path{ *folder };
 			expect(where.filename().string().starts_with("bpr-writing-"), "the probe ran in a fresh empty folder of its own: " + *folder);
 			expect(!std::filesystem::exists(where), "and that folder is gone once the probe ended");
 		}
+	}
+
+	void test_codex_exec_and_resume_bind_the_working_folder(const std::filesystem::path& aRoot)
+	{
+		const auto program  = copy_canary(aRoot, "codex-ordinary-turn");
+		const auto profiles = core::built_in_agent_profiles();
+		const auto profile  = std::ranges::find(profiles, core::agent_protocol::codex_jsonl_exec, &core::agent_profile::Protocol);
+		expect(profile != profiles.end(), "a Codex JSONL profile is built in");
+		const auto folder = aRoot / "workspace with spaces";
+		std::filesystem::create_directory(folder);
+		auto launcher = adapters::agent::agent_process_launcher{ };
+		auto request  = application::build_codex_instructions_probe(*profile, text(program), { }, core::agent_instruction_delivery::message, [](const std::string&) { return std::optional<std::string>{ }; });
+		std::erase(request.Arguments, "--ephemeral");
+		request.Path             = core::agent_run_path::agent_tab;
+		request.WorkingDirectory = text(folder);
+		request.WritingOnly      = false;
+		const auto fresh         = launcher.run(request, 20'000);
+		expect(fresh.Outcome == application::agent_run_outcome::success && fresh.WorkingDirectoryUnverified, "fresh exec accepts a stock thread.started");
+		expect_exec_folder(fresh, text(folder), false);
+		request.NativeHandle = "canary-thread";
+		request.NativeTurn   = 2U;
+		const auto resumed   = application::prepare_native_agent_turn(request, false);
+		expect(resumed.has_value(), "prepare real exact-ID exec resume arguments");
+		const auto ran = launcher.run(*resumed, 20'000);
+		expect(ran.Outcome == application::agent_run_outcome::success && ran.WorkingDirectoryUnverified, "exec resume accepts a stock thread.started");
+		expect_exec_folder(ran, text(folder), true);
+	}
+
+	void test_codex_check_refuses_reported_wrong_folder(const std::filesystem::path& aRoot)
+	{
+		auto       f       = fixture{ };
+		const auto program = copy_canary(aRoot, "codex-wrong-folder");
+		const auto wrong   = aRoot / "unrelated";
+		f.Host->add_agent({ .Name = "Redirected Codex", .Protocol = core::agent_protocol::codex_jsonl_exec, .Program = text(program), .Arguments = { "--report-codex-cwd", text(wrong) }, .Instructions = core::agent_instruction_delivery::message }, true);
+		f.settle();
+		f.Host->check();
+		f.settle();
+		const auto state = f.state();
+		expect(state.State.AgentCheck.Failure == core::agent_setup_failure::working_directory_mismatch
+				   && f.Process.Results.back().ReportedWorkingDirectory == text(wrong)
+				   && !f.Process.Results.back().WorkingDirectoryUnverified,
+			   "custom JSONL check refuses a launcher that reports a different working folder");
 	}
 
 	/// The launcher still refuses a request that names no folder, before
@@ -274,6 +344,8 @@ try {
 	test_the_result_names_the_checked_entry();
 	test_the_launcher_refuses_a_request_with_no_folder(root);
 	test_a_custom_codex_check_passes_through_the_launcher(root);
+	test_codex_exec_and_resume_bind_the_working_folder(root);
+	test_codex_check_refuses_reported_wrong_folder(root);
 	test_a_custom_claude_check_needs_stream_json(root);
 	std::cout << "custom-agent-check-tests:pass\n";
 	return EXIT_SUCCESS;

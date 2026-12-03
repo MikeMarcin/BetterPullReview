@@ -254,8 +254,10 @@ try {
 	options.ReviewSubmissionServer                   = std::make_shared<app::detail::review_submission_fixture_state>();
 	options.ReviewSubmissionServer->DraftPullRequest = true;
 	const auto approved                              = std::make_shared<std::atomic<bool>>(false);
+	const auto approvalRequested                     = std::make_shared<std::atomic<bool>>(true);
 	const auto approvalRow                           = std::ranges::find(options.PersonalDiscovery->OpenPullRequests, 4003U, &app::detail::github_personal_discovery_fixture::pull_request::Number);
 	approvalRow->ReviewedByViewer                    = approved;
+	approvalRow->ReviewerRequestsPresent             = approvalRequested;
 	const auto awaiting                              = std::make_shared<std::atomic<bool>>(true);
 	const auto authoredRow                           = std::ranges::find(options.PersonalDiscovery->OpenPullRequests, 4001U, &app::detail::github_personal_discovery_fixture::pull_request::Number);
 	authoredRow->ReviewerRequestsPresent             = awaiting;
@@ -1131,6 +1133,9 @@ try {
 	const auto authoredRef   = queue_item(*windowA, 4001)->Ref;
 	expect(windowA->home_list()->select(authoredRef, true), "authored waiting row selected before accepted refresh");
 	expect(queue_item(*windowA, 4001)->Facts.Draft == false && queue_item(*windowA, 4002)->Facts.Draft == false, "unopened discovery shows no draft chip on a ready pull request");
+	// Submitting the approval fulfills the original request. A later open
+	// request and an approval together describe a re-request ([[BPR-2466]]).
+	approvalRequested->store(false);
 	approved->store(true);
 	draftStatus->store(true);
 	awaiting->store(false);
@@ -1153,9 +1158,9 @@ try {
 	expect(evidence().DiscoverySearches == 6U && evidence().DiscoveryDetailReads <= 12U && reads_since(evidence(), beforeRefresh, cliCourse).size() <= 32U
 			   && only_discovery(reads_since(evidence(), beforeRefresh, cliCourse)),
 		   "Refresh reads retained PR metadata and review summaries before the bounded personal searches");
-	// [[BPR-1680]]. #4001, #4002 and #4003 were read as retained pull
-	// requests, so the searches that find them read none of them again.
-	expect(discovery().Statistics.Reused == 3U && evidence().DiscoveryDetailReads == 6U, "the searches reuse the refresh's three retained reads");
+	// [[BPR-1680]]. The searches reuse retained reads for #4001 and #4002.
+	// #4003's retained read establishes that its review request is fulfilled.
+	expect(discovery().Statistics.Reused == 2U && evidence().DiscoveryDetailReads == 6U, "the searches reuse the two matching retained reads");
 	// [[BPR-1680]]. The four retained pull requests of the one repository
 	// are one GraphQL read; #17, the recorded review, has more reviews than a
 	// page there, so it alone is read the REST way.

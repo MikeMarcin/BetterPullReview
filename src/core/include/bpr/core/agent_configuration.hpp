@@ -312,6 +312,9 @@ namespace bpr::core {
 		/// RFC-BPR-0132 ([[BPR-2436]]). A file written before it reads as Off.
 		agent_web_search           WebSearch    = agent_web_search::off;
 		agent_instruction_delivery Instructions = agent_instruction_delivery::system_prompt;
+		/// [[BPR-2463]]. Written only when it is the deprecated copy, so a
+		/// file without it reads native.
+		skill_delivery Skills = skill_delivery::native;
 		/// [[BPR-2307]]. Requested; applied only when accepted, like relaxed
 		/// run checks. Written only when on, so a file without it reads off.
 		bool RelyOnLauncherSandbox = false;
@@ -494,6 +497,8 @@ namespace bpr::core {
 		web_search,
 		instructions,
 		launcher_sandbox,
+		/// [[BPR-2463]].
+		skills,
 	};
 	[[nodiscard]] auto stable_name(agent_field aField) noexcept -> std::string_view;
 

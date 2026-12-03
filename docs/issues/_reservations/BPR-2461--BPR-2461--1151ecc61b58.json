@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2461"
+  ],
+  "reserve_for": "tour-stop-count",
+  "purpose": "Draft tour makes too many stops for small PRs",
+  "created": "2026-12-01T21:08:25.201052+00:00",
+  "base": "f36e9008076082351ba2a6fce0bd7f76083aa7c3"
+}

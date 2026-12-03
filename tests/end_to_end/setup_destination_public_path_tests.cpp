@@ -56,6 +56,7 @@
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QScrollArea>
 #include <QStackedWidget>
 #include <QStatusBar>
@@ -957,9 +958,12 @@ namespace {
 		wait_for([&] { return page->isVisible() && page->presented() && page->new_threads() != 0U; }, "the pull request opens on Overview with its threads' read state");
 		expect(page->role_line()->primary() == QStringLiteral("Reviewer · changes requested") && page->role_line()->chips() == QStringList{ QStringLiteral("Mentioned") },
 			   "my role is decided from the snapshot: my latest review leads, the description's mention follows as a chip");
+		// [[BPR-2456]]. The ledger supplies the waiting replies after the
+		// snapshot. Only one of the fixture's two replies is unresolved.
+		wait_for([&] { return page->attention_rows().size() >= 2; }, "Needs attention shows its check and reply rows");
 		const auto rows = page->attention_rows();
-		expect(rows.size() == 2 && rows[0] == QStringLiteral("2 checks failed\nbuild-linux, lint") && rows[1] == QStringLiteral("2 replies to you"),
-			   "Needs attention names the two failed checks once and the author's two replies to my threads: " + rows.join(QStringLiteral(" | ")).toStdString());
+		expect(rows.size() == 2 && rows[0] == QStringLiteral("2 checks failed\nbuild-linux, lint") && rows[1] == QStringLiteral("1 new reply to you\nFrom fixture-author"),
+			   "Needs attention names the two failed checks and the author's unresolved reply: " + rows.join(QStringLiteral(" | ")).toStdString());
 		expect(page->value_label(qt::overview_value::checks)->text() == QStringLiteral("10 passed, 2 failed, 1 skipped"), "Checks is one bar of passed, failed and skipped");
 		if (qEnvironmentVariable("BPR_SETUP_ARTIFACT_ROOT").isEmpty() == false) {
 			for (const auto& [mode, theme] : { std::pair{ core::appearance_mode::light, "light" }, std::pair{ core::appearance_mode::dark, "dark" } }) {
@@ -1495,6 +1499,29 @@ namespace {
 			// chats) moves an agent chat to another agent, not a review thread.
 			if (word.Where.startsWith(QStringLiteral("QAction agentCarryOver (")) || word.Where.startsWith(QStringLiteral("QAction tourCarryOver (")) || word.Where.startsWith(QStringLiteral("QAction itemChatCarryOver ("))) {
 				text.remove(QStringLiteral("Carry this conversation over to"));
+			}
+			// Copy in the Agent tab and side chats copies the agent transcript.
+			if (word.Where.startsWith(QStringLiteral("QAction agentCopyChat (")) || word.Where.startsWith(QStringLiteral("QAction itemChatCopyChat ("))
+				|| word.Where.startsWith(QStringLiteral("QAction tourChatCopyChat (")) || word.Where.startsWith(QStringLiteral("QToolButton agentCopyConversation ("))
+				|| word.Where.startsWith(QStringLiteral("QToolButton itemSideChatCopy (")) || word.Where.startsWith(QStringLiteral("QToolButton tourSideChatCopy ("))) {
+				text.remove(QStringLiteral("Copy conversation"));
+				text.remove(QStringLiteral("Copy this conversation as text"));
+			}
+			// Appearance describes the text zoom scope across several surfaces.
+			if (word.Where.startsWith(QStringLiteral("QComboBox appearanceCodeZoom (")) || word.Where.startsWith(QStringLiteral("QToolButton appearanceCodeZoomRowGlyph ("))) {
+				text.remove(QStringLiteral("conversations and reports follow Text zoom instead."));
+			}
+			if (word.Where.startsWith(QStringLiteral("QComboBox appearanceTextZoom (")) || word.Where.startsWith(QStringLiteral("QToolButton appearanceTextZoomRowGlyph ("))) {
+				text.remove(QStringLiteral("Scales what you read and write in conversations: the Agent tab, side chats, comments, Discuss and reports."));
+			}
+			// The View commands describe the shared zoom across reading surfaces.
+			if (word.Where.startsWith(QStringLiteral("QAction zoomInCodeAction (")) || word.Where.startsWith(QStringLiteral("QAction zoomOutCodeAction ("))
+				|| word.Where.startsWith(QStringLiteral("QAction actualSizeCodeAction ("))) {
+				static const auto zoom = QRegularExpression{ QStringLiteral(
+					R"(\A(?:Show (?:conversations and reports|the tour and conversations) (?:larger|smaller): [0-9]+%|(?:Conversations and reports|The tour and conversations) are as (?:large|small) as they go: [0-9]+%|(?:Show (?:conversations and reports|the tour and conversations)|(?:Conversations and reports|The tour and conversations) are) at the interface's size, 100%)\.\z)") };
+				if (zoom.match(text).hasMatch()) {
+					text.clear();
+				}
 			}
 			if (text.contains(QStringLiteral("conversation"), Qt::CaseInsensitive)) {
 				found.insert(word.Where + QStringLiteral(": ") + word.Text);

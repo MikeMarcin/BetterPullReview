@@ -199,18 +199,22 @@ namespace bpr::app {
 			return result::pending;
 		}
 		case state_type::phase::awaiting_line_draft: {
-			// The first current-head line no thread is on, chosen in Review.
-			auto line = std::optional<std::uint32_t>{ };
-			for (auto candidate = std::uint32_t{ 0U }; candidate < 32U && !line; ++candidate) {
-				if (window->comparison_surface()->select_conversation_line(core::diff_side::right, candidate)
-					&& window->conversation_panel()->anchor_line().has_value() && model->rowCount() == 0) {
-					line = candidate;
-				}
-			}
+			// The fixture's resize declaration is inside GitHub's diff and
+			// has no thread. Early selection used to race the placement read
+			// and could start a draft on an unrelated line outside the hunk.
+			constexpr auto line       = std::uint32_t{ 9U };
+			auto* const    surface    = window->comparison_surface();
+			const auto     selected   = surface->select_conversation_line(core::diff_side::right, line);
+			const auto     selection  = surface->selection();
+			const auto     source     = implementation->whole_diff_source(std::string{ path });
+			const auto     target     = source ? core::place_whole_diff_comment(*source, core::diff_side::right, line, std::nullopt) : std::nullopt;
+			const auto     attachable = selected && selection && selection->PreferredLine.Side == core::diff_side::right && selection->PreferredLine.Line == line
+				&& target && target->Placement == core::filtered_comment_placement::head;
 			const auto& draft = implementation->ReviewDraft;
-			note("line=" + std::to_string(line.value_or(0U)) + " draft=" + std::to_string(draft.has_value() ? 1 : 0)
+			note("line=" + std::to_string(line + 1U) + " attachable=" + std::to_string(attachable) + " draft=" + std::to_string(draft.has_value() ? 1 : 0)
 				 + " comment=" + std::to_string(window->comment_action()->isEnabled() ? 1 : 0));
-			if (!line || !draft || draft->ReplyToThread || !window->comment_action()->isEnabled()) {
+			if (!attachable || window->conversation_panel()->anchor_line() != std::optional{ selection->PreferredLine } || model->rowCount() != 0
+				|| !draft || draft->Anchor != selection->PreferredLine || draft->ReplyToThread || !window->comment_action()->isEnabled()) {
 				return result::pending;
 			}
 			window->comment_action()->trigger();
@@ -587,15 +591,15 @@ namespace bpr::app {
 													: thread->UnsentReply == std::optional{ core::reply_draft_standing::answerable } && thread->Notice.isEmpty());
 			}
 			const auto& draft = implementation->ReviewDraft;
-			note("ready=" + std::to_string(ready() ? 1 : 0) + " waited=" + std::to_string(probe.Waited) + " server=" + std::to_string(probe.Evidence.ServerShown ? 1 : 0)
+			++probe.Waited;
+			note("awaiting refreshed reply; ready=" + std::to_string(ready() ? 1 : 0) + " waited=" + std::to_string(probe.Waited) + " server=" + std::to_string(probe.Evidence.ServerShown ? 1 : 0)
 				 + " kept=" + std::to_string(probe.Evidence.Kept ? 1 : 0) + " presented=" + std::to_string(probe.Evidence.Presented ? 1 : 0) + " flagged=" + std::to_string(probe.Evidence.Flagged ? 1 : 0)
 				 + " editor=" + (draft ? std::to_string(draft->Id.value()) + ":" + (draft->ReplyToThread ? *draft->ReplyToThread : std::string{ "-" }) : std::string{ "none" })
 				 + " thread=" + std::to_string(thread != nullptr ? 1 : 0) + " keptNote=" + std::to_string(kept != nullptr ? 1 : 0) + " saved=" + (stored ? std::string{ core::name(stored->Draft.State) } : std::string{ "none" }));
-			if (!ready() || (!(probe.Evidence.ServerShown && probe.Evidence.Kept && probe.Evidence.Presented && probe.Evidence.Flagged) && ++probe.Waited < 80U)) {
+			// The snapshot can be ready while the comparison is still resolving.
+			// The run budget bounds that asynchronous wait.
+			if (!ready() || !probe.Evidence.ServerShown || !probe.Evidence.Kept || !probe.Evidence.Presented || !probe.Evidence.Flagged) {
 				return result::pending;
-			}
-			if (!probe.Evidence.ServerShown || !probe.Evidence.Kept || !probe.Evidence.Presented || !probe.Evidence.Flagged) {
-				return fail("after-refresh");
 			}
 			render(QStringLiteral("refreshed-") + (aCourse == course::refresh ? QStringLiteral("refresh") : aCourse == course::edited ? QStringLiteral("edited")
 													   : aCourse == course::resolved                                                  ? QStringLiteral("resolved")

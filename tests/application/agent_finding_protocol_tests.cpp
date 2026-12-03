@@ -705,6 +705,9 @@ namespace {
 				 failure::tool_refused,
 				 failure::helpers_unfinished,
 				 failure::usage_limit,
+				 failure::working_directory_mismatch,
+				 failure::working_directory_unreported,
+				 failure::skills_not_loaded,
 				 failure::option_unavailable,
 				 failure::unsupported_version,
 			 }) {

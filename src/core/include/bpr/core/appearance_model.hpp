@@ -524,6 +524,9 @@ namespace bpr::core {
 		white_space,
 		/// [[BPR-1336]]. The comparison's zoom, a percentage of the code size.
 		code_zoom,
+		/// The text zoom: how large conversations and reports show their
+		/// text, a percentage of the interface's own size.
+		text_zoom,
 	};
 
 	/// \brief Names why one typography value is illegal.
@@ -603,6 +606,12 @@ namespace bpr::core {
 	{
 		font_settings Font;
 		std::uint32_t LineHeightPercent = 100U;
+		/// How large the reading surfaces (every chat's conversation and
+		/// question field, the comment cards and report pages) show their
+		/// text, as a percentage of the interface's own size. A multiplier,
+		/// as the comparison's `code_font_settings::ZoomPercent` is, so Actual
+		/// Size returns to the size the desktop chose.
+		std::uint32_t ZoomPercent = 100U;
 
 		auto operator<=>(const ui_font_settings&) const = default;
 	};
@@ -665,12 +674,18 @@ namespace bpr::core {
 		auto operator<=>(const code_font_settings&) const = default;
 	};
 
-	/// \brief [[BPR-1336]]. One zoom gesture on the comparison.
-	enum class code_zoom_step : std::uint8_t {
+	/// \brief One zoom gesture: Zoom In, Zoom Out or Actual Size.
+	///
+	/// \details [[BPR-1336]] made it for the comparison; the same gesture steps
+	/// the text zoom when `zoom_target_of` says the text is what is zoomed.
+	enum class zoom_step : std::uint8_t {
 		in,
 		out,
 		actual_size,
 	};
+
+	/// \brief [[BPR-1336]]. The comparison's name for one zoom gesture.
+	using code_zoom_step = zoom_step;
 
 	/// \brief The zoom at which the comparison shows the code at its own size.
 	inline constexpr std::uint32_t actual_code_zoom_percent = 100U;
@@ -704,6 +719,69 @@ namespace bpr::core {
 
 	/// \brief Whether a gesture would change what the comparison shows.
 	[[nodiscard]] auto code_zoom_steps_from(const code_font_settings& aCode, code_zoom_step aStep) noexcept -> bool;
+
+	/// \brief The zoom at which conversations and reports show text at the
+	/// interface's own size.
+	inline constexpr std::uint32_t actual_text_zoom_percent = 100U;
+
+	/// \brief The zooms the text zoom steps through, ascending.
+	///
+	/// \details The comparison's ladder between two thirds and twice the
+	/// size. Below two thirds the interface's own text is too small to read;
+	/// twice is the size text must be able to reach without losing content
+	/// (WCAG 1.4.4), and the most a 280 pixel drawer can hold a word at
+	/// without panning sideways. The first and last are the bounds of
+	/// `typography_field::text_zoom`.
+	inline constexpr std::array<std::uint32_t, 10> text_zoom_steps{
+		67U, 75U, 80U, 90U, 100U, 110U, 125U, 150U, 175U, 200U
+	};
+
+	/// \brief The text zoom one gesture leads to from the current one.
+	///
+	/// \details Actual Size is always `actual_text_zoom_percent`; Zoom In the
+	/// next step up and Zoom Out the next step down, so a zoom between two
+	/// steps moves to the nearer step in the gesture's direction. With nowhere
+	/// to go the current zoom is returned unchanged. The interface's size is
+	/// the desktop's and unknown here, so no size bounds a step but the
+	/// ladder's own ends.
+	[[nodiscard]] auto stepped_text_zoom(const ui_font_settings& aUi, zoom_step aStep) noexcept -> std::uint32_t;
+
+	/// \brief Whether a gesture would change the text zoom.
+	[[nodiscard]] auto text_zoom_steps_from(const ui_font_settings& aUi, zoom_step aStep) noexcept -> bool;
+
+	/// \brief What a zoom gesture scales.
+	enum class zoom_target : std::uint8_t {
+		/// The comparison's code: the Diff zoom.
+		code,
+		/// Conversations and reports: the text zoom.
+		text,
+	};
+
+	/// \brief What one part of the window reads as, for zooming.
+	enum class zoom_place : std::uint8_t {
+		/// Neither: Home, Overview, Threads, a tool, or nothing at all.
+		other,
+		/// The comparison and what surrounds it: its panes, Files, the
+		/// review bar.
+		code,
+		/// A conversation or a report: the right drawer, the side chat about
+		/// an item, a report's page, Discuss.
+		text,
+	};
+
+	/// \brief Which zoom a gesture steps.
+	///
+	/// \details The part that holds the keyboard decides, as Zoom In does in
+	/// every application whose window shows more than one document. With the
+	/// keyboard in neither, the page in front decides; a page that is neither
+	/// steps the comparison's zoom, as every zoom did before text had one.
+	[[nodiscard]] constexpr auto zoom_target_of(const zoom_place aKeyboard, const zoom_place aPage) noexcept -> zoom_target
+	{
+		if (aKeyboard != zoom_place::other) {
+			return aKeyboard == zoom_place::text ? zoom_target::text : zoom_target::code;
+		}
+		return aPage == zoom_place::text ? zoom_target::text : zoom_target::code;
+	}
 
 	/// \brief Describes the complete typography settings record.
 	struct typography_settings

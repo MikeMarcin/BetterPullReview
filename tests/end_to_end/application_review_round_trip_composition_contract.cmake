@@ -2846,8 +2846,13 @@ function(bpr_verify_full_application_digest source_variable)
 	# issue_auto_merge grant, ReviewMutationHost->change_auto_merge). The
 	# production compose_review_mutation branch is unchanged; the provider
 	# reaches change_auto_merge through the same erased, diagnosed port.
+	# [[BPR-2460]] reseal: present_draft_state_offer also hands the draft
+	# desktop the viewer's own pull request as read (the read's host, the
+	# repository, number, branches and head), for Author's worktree row.
+	# Read-only: no provider, grant, admission, mutation branch, publication
+	# or source-inventory change.
 	set(bpr_expected_full_application_digest
-        "7ee88b4e721125cb8e5b20ca90423e008f217dc33b08a6db0f2a3daf38c52657"
+        "eebafb647f7fcb07d7bb14cb03c4c808395e62ac3dcdd0634866c3756a5706e7"
 	)
     if(NOT bpr_full_application_digest STREQUAL
         bpr_expected_full_application_digest
@@ -2982,6 +2987,7 @@ function(bpr_compute_production_app_manifest_digest app_source_root out_variable
         "src/github_application/window_skills.cpp"
         "src/github_application/window_suggest_change.cpp"
         "src/github_application/window_tours.cpp"
+        "src/github_application/window_unattachable_comment.cpp"
         "src/github_application/window_workbench.cpp"
         "src/github_application/workbench_composition.cpp"
         "src/github_application/workbench_composition.hpp"
@@ -3166,6 +3172,7 @@ function(bpr_verify_app_source_tree app_source_root)
         "src/github_application/window_skills.cpp"
         "src/github_application/window_suggest_change.cpp"
         "src/github_application/window_tours.cpp"
+        "src/github_application/window_unattachable_comment.cpp"
         "src/github_application/window_workbench.cpp"
         "src/github_application/workbench_composition.cpp"
         "src/github_application/workbench_composition.hpp"
@@ -4214,8 +4221,91 @@ function(bpr_verify_app_source_tree app_source_root)
 	# (window_tours.cpp). The fixture's injected handoff follows every
 	# issued read (fixture access). No provider, grant, write or mutation
 	# branch changes; full application and mutation digests unchanged.
+	# [[BPR-2443]] coordinator reseal at the merge: window_follow_up.cpp passes
+	# every held item chat in brief to the window so a report's side chats live
+	# in the comments drawer beside it, and opens Ask follow-up's chat there.
+	# Presentation and local chat state only; no grant, provider, transport,
+	# mutation or publication path changes; full application and
+	# mutation-branch digests are unchanged.
+	# [[BPR-2444]] coordinator reseal at the merge: window_construction.cpp and
+	# window_workbench.cpp wire Text zoom (a per-profile reading zoom for
+	# chats, comments and reports) beside Diff zoom. Presentation and local
+	# appearance settings only; no grant, provider, transport, mutation or
+	# publication path changes; full application and mutation-branch digests
+	# are unchanged.
+	# [[BPR-2454]] coordinator reseal at the merge: window_construction.cpp
+	# wires the unattachable-line warning's Move / Ask the agent / Post on
+	# the file actions (window_unattachable_comment.cpp). Publication still
+	# goes through the existing drawer Publish and review submission paths;
+	# full application and mutation-branch digests are unchanged.
+	# [[BPR-2454]] coordinator follow-up reseal: inventory names window_unattachable_comment.cpp
+	# [[BPR-2452]] coordinator reseal at the RFC-BPR-0133 merge: window_tours.cpp,
+	# window_navigation.cpp, window_workbench.cpp, window_composition.hpp,
+	# local_draft_desktop.cpp and main.cpp open a tour in its own document tab
+	# with its chats and the follower in the drawer, author-only. Tour
+	# publication, grants and transports are unchanged; full application and
+	# mutation-branch digests are unchanged.
+	# [[BPR-2457]] reseal: window_unattachable_comment.cpp, window_review_drafts.cpp,
+	# window_commit_filter.cpp, window_construction.cpp, window_composition.hpp,
+	# review_submission_workflow.{cpp,hpp} and the tests-only review submission
+	# fixture: Post on file adds a comment to the review in progress as a file
+	# comment, which the review submission session sends through GitHub's
+	# pending review. Grants and transports are unchanged.
+	# [[BPR-2458]] coordinator reseal at the merge: main.cpp gains the tests-on
+	# --attended-drawer-context-look and --attended-tour-follower-look; the
+	# right drawer's tabs follow the document tab in front (core decides,
+	# Qt presents). No grant, provider, transport or publication change; full
+	# application and mutation-branch digests are unchanged.
+	# [[BPR-1862]] release qualification: window_agent_chat.cpp checks
+	# private draft editability after Comment opens the selected line.
+	# Anchor, scope, revision and conflict checks still guard the edit.
+	# [[BPR-2460]] reseal: local_draft_desktop.{cpp,hpp} compose the
+	# author-worktree host (a folder chosen or a worktree set up for the
+	# viewer's own pull request, through the author's own Git on their
+	# press); github_application.cpp hands it the pull request as read;
+	# github_public_path_fixture.cpp, github_application_fixture_access.hpp
+	# and main.cpp gain the tests-on draft reading and the
+	# --attended-author-worktree look. No grant, provider, transport,
+	# mutation or publication path changes; the mutation-branch digests are
+	# unchanged.
+	# [[BPR-2461]] coordinator reseal at the merge: window_tours.cpp and
+	# window_composition.hpp remember the change's size when Draft Tour starts
+	# and attach the core's stop-budget note to the answer. Prompt wording
+	# only; no grant, provider, transport or publication change.
+	# [[BPR-2462]] reseal: tour_publication_plan.{cpp,hpp} give the core
+	# GitHub's file list (tour_anchor_files_of), keep each stop's source gap
+	# and build the refusal banner through the application;
+	# window_tours.cpp observes that list even with no local comparison;
+	# tour_runtime.cpp passes it to `bpr tour` publication. A drafted stop's
+	# head lines now plan like any other; the stops sent and the publication
+	# steps, grants and transports are unchanged; the mutation-branch digests
+	# are unchanged.
+	# [[BPR-2463]] reseal: window_agent_chat.cpp reads the agent's Skills
+	# setting beside its MCP and instructions settings and hands it to the
+	# launch; window_skills.cpp and window_agent_setup.cpp tell the prompt
+	# preview which agent a writing run would use (present_skill_agent,
+	# declared in window_composition.hpp). Comments in skill_runs.hpp,
+	# agent_composition.hpp, window_follow_up.cpp and window_tours.cpp follow.
+	# The launch decides how named skills reach a run; no grant, provider,
+	# transport, mutation or publication path changes.
+	# [[BPR-2466]] coordinator reseal at the merge: window_sign_in.cpp sets
+	# the re-requested-review fact when a pull request opens. Read only; no
+	# grant, provider, transport or publication change.
+	# [[BPR-2465]] reseal: window_follow_up.cpp builds a report finding's item
+	# with the finding as it stands, gives the follow-up host the facts a
+	# proposed move's place is judged from (the pull request's files and
+	# GitHub's own diff lines, read as BPR-1735 reads them), keeps an applied
+	# change as a finding edit and restores one; window_quick_ask.cpp moves a
+	# finding's draft through the line's own draft, as BPR-2454's Move does,
+	# and gives the report its edits; window_construction.cpp and
+	# window_shutdown.cpp compose and stop the finding edit host;
+	# window_commit_filter.cpp judges waiting proposals when a file's lines
+	# are read; window_tours.cpp hands the host the facts;
+	# window_composition.hpp declares them. Private drafts and a local store
+	# only: no grant, provider, transport, mutation or publication path
+	# changes; the mutation-branch digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "2e15de73604ae8389186af4e7c1789e1e2f35e8b6a38669409c951cc82196eba"
+        "3dae3cbd3491c67786137c66e0c0859789b7dd8a56fe3c570e36221e6da02c98"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

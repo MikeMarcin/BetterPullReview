@@ -833,6 +833,11 @@ namespace bpr::qt {
 			} else if (kept && kept->State == core::setup_check_state::passed) {
 				said = entry.Preset && agent != core::setup_agent::plain_text_harness ? (kept->Version.empty() ? tr("Signed in") : tr("Signed in, version %1").arg(text_of(kept->Version)))
 																					  : (kept->Version.empty() ? tr("Works") : tr("Works, version %1").arg(text_of(kept->Version)));
+				if (!entry.Preset && entry.Protocol == core::agent_protocol::codex_jsonl_exec) {
+					said = ShownCheck && ShownCheck->Setup.VerifiedWorkingDirectoryEntry == entry.Id
+						? tr("Instructions passed")
+						: tr("Folder unverified");
+				}
 			} else if (kept && kept->State == core::setup_check_state::failed) {
 				bad              = true;
 				const auto which = kept->Failure.value_or(core::agent_setup_failure::status_unreadable);
@@ -840,11 +845,12 @@ namespace bpr::qt {
 				// it, so it is never "not found"; a result an earlier build
 				// kept for it reads as a failed check.
 				const auto lost = which == core::agent_setup_failure::agent_not_found && (entry.Preset || entry.Program.empty());
-				said            = which == core::agent_setup_failure::not_signed_in ? tr("Not signed in")
-					: lost                                                          ? tr("Not found")
-					: which == core::agent_setup_failure::timed_out                 ? tr("Didn't answer")
-					: which == core::agent_setup_failure::instructions_dropped      ? tr("Ignores developer instructions")
-																					: tr("Check failed");
+				said            = which == core::agent_setup_failure::not_signed_in  ? tr("Not signed in")
+					: lost                                                           ? tr("Not found")
+					: which == core::agent_setup_failure::timed_out                  ? tr("Didn't answer")
+					: which == core::agent_setup_failure::instructions_dropped       ? tr("Ignores developer instructions")
+					: which == core::agent_setup_failure::working_directory_mismatch ? tr("Folder check failed")
+																					 : tr("Check failed");
 				if (which == core::agent_setup_failure::not_signed_in && !sign_in_command(agent).isEmpty()) {
 					under = tr("Run %1 in a terminal, then check again.").arg(sign_in_command(agent));
 				}
@@ -1045,10 +1051,10 @@ namespace bpr::qt {
 
 	void agent_programs_panel::present_check(const agent_check_presentation& aCheck)
 	{
-		Kept     = aCheck.Setup.Preferences.EntryChecks;
-		Checking = aCheck.Setup.Checking ? aCheck.Setup.CheckingEntry : std::nullopt;
+		Kept       = aCheck.Setup.Preferences.EntryChecks;
+		Checking   = aCheck.Setup.Checking ? aCheck.Setup.CheckingEntry : std::nullopt;
+		ShownCheck = aCheck;
 		present_roster();
-		ShownCheck                   = aCheck;
 		const auto& setup            = aCheck.Setup;
 		const auto& state            = setup.State;
 		const auto  saved            = state.Chosen ? state.Chosen : setup.Preferences.Chosen;

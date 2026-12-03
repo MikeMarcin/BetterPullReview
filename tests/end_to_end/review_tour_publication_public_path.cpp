@@ -35,6 +35,7 @@
 #include <QLineEdit>
 #include <QListView>
 #include <QListWidget>
+#include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
@@ -78,7 +79,7 @@ namespace {
 		wait([&] { return window.prepare_tour_action()->isEnabled() && !window.tour_editor()->shown().Loading; }, "ordinary PR open composes tour host");
 		window.prepare_tour_action()->trigger();
 		QApplication::processEvents();
-		expect(window.tray_tabs()->accessibleTabName(window.tray_tabs()->currentIndex()) == QStringLiteral("Tour") && window.tour_editor()->isVisible(), "Prepare review tour opens the composed Tour tray");
+		expect(window.tour_tab_shown() && window.tour_editor()->isVisible() && window.tour_editor()->mode() == qt::tour_editor_mode::document, "RFC-BPR-0133: Prepare review tour opens the composed tour's tab");
 	}
 	void shutdown(app::github_application& aApp)
 	{
@@ -144,6 +145,7 @@ auto main(int argc, char** argv) -> int
 	QTemporaryDir               data;
 	const auto                  dataRoot = e2e::private_data_root(data);
 	if (!dataRoot) {
+		std::cerr << "private data root refused\n";
 		return EXIT_FAILURE;
 	}
 	QTemporaryDir coldData;
@@ -153,7 +155,7 @@ auto main(int argc, char** argv) -> int
 	// [[BPR-2088]]. The home-open course holds the refresh that follows the
 	// publication, so Home's open is asked while it is still under way.
 	auto              delay            = std::make_shared<app::detail::github_read_delay_fixture>();
-	auto              make             = [&] {std::unique_ptr<app::github_application> started;bool terminal=false;auto options=app::detail::github_public_path_fixture_options{.ApplicationDataRoot=currentDataRoot,.ReviewSubmissionServer=server,.RepeatReadSessions=true};if(mode=="home-open"){options.ReadDelay=delay;options.IndependentWindowReads=true;}if(mode=="held-read"){options.ReadDelay=delay;}options.ViewerAuthors=mode=="compat";options.TourDestinationRepairsCourse=mode=="repairs" || mode=="mixed" || mode=="file" || mode=="compat";options.TourPushCourse=mode=="push";if(mode=="push"){options.EpochPhase=app::detail::github_epoch_fixture_phase::seed;options.RepeatReadSessions=false;}cli.configure(options);auto startup=access::start(app::detail::github_public_path_fixture::profile_window_restoration_v1,options,[&](auto aResult){terminal=true;if(aResult){started=std::move(*aResult);
+	auto              make             = [&] {std::unique_ptr<app::github_application> started;bool terminal=false;auto options=app::detail::github_public_path_fixture_options{.ApplicationDataRoot=currentDataRoot,.ReviewSubmissionServer=server,.RepeatReadSessions=true};if(mode=="home-open"){options.ReadDelay=delay;options.IndependentWindowReads=true;}if(mode=="held-read"){options.ReadDelay=delay;}options.ViewerAuthors=true;options.TourDestinationRepairsCourse=mode=="repairs" || mode=="mixed" || mode=="file" || mode=="compat";options.TourPushCourse=mode=="push";if(mode=="push"){options.EpochPhase=app::detail::github_epoch_fixture_phase::seed;options.RepeatReadSessions=false;}cli.configure(options);auto startup=access::start(app::detail::github_public_path_fixture::profile_window_restoration_v1,options,[&](auto aResult){terminal=true;if(aResult){started=std::move(*aResult);
 }});wait([&]{return terminal && startup && startup->is_quiescent();},"publication app starts");expect(started!=nullptr,"publication startup accepted");return started; };
 	const std::string originalTemplate = "# Existing template\r\n\r\nKeep [the ticket](https://example.invalid/123) and this checklist.\r\n- [ ] Original check\r\n";
 	if (mode != "description") {
@@ -259,6 +261,10 @@ auto main(int argc, char** argv) -> int
 			// checks the accepted code against.
 			const auto show = [&](const std::size_t aIndex, const char* aPath) {
 				editor.go_to_stop(editor.shown().Draft->Stops[aIndex].Id);
+				// RFC-BPR-0133. In the tour's tab a stop's place opens its
+				// file; pressed while the refresh is still settling, it opens
+				// once the window is on the pushed head.
+				editor.trigger(qt::tour_editor_action::navigate_stop);
 				wait([&] {
 					const auto comparison = access::epoch_refresh_identity(*application);
 					return comparison.PublishedFile == core::file_identity_of(aPath)
@@ -342,7 +348,8 @@ auto main(int argc, char** argv) -> int
 			auto& fileEditor = *fileWindow.tour_editor();
 			wait([&] { return fileEditor.shown().Draft && fileEditor.shown().Draft->Stops.size() == 2; }, "file draft opens");
 			select_file(fileWindow, "review.cpp");
-			fileWindow.open_tour_page(true);
+			fileWindow.open_tour_tab();
+			fileWindow.tour_editor()->show_publication(true);
 			fileWindow.resize(1200, 760);
 			fileEditor.roadmap()->setCurrentIndex(fileEditor.roadmap()->count() - 1);
 			auto find = [&](const char* aName) { return fileEditor.findChild<QPushButton*>(QString::fromUtf8(aName)); };
@@ -456,7 +463,8 @@ auto main(int argc, char** argv) -> int
 			auto& mixedEditor = *mixedWindow.tour_editor();
 			wait([&] { return mixedEditor.shown().Draft && mixedEditor.shown().Draft->Stops.size() == 3; }, "mixed fixture opens");
 			select_file(mixedWindow, "review.cpp");
-			mixedWindow.open_tour_page(true);
+			mixedWindow.open_tour_tab();
+			mixedWindow.tour_editor()->show_publication(true);
 			mixedWindow.resize(1200, 760);
 			mixedEditor.roadmap()->setCurrentIndex(mixedEditor.roadmap()->count() - 1);
 			auto find = [&](const char* aName) { return mixedEditor.findChild<QPushButton*>(QString::fromUtf8(aName)); };
@@ -555,7 +563,8 @@ auto main(int argc, char** argv) -> int
 			};
 			wait([&] { return repairedEditor.shown().Draft && repairedEditor.shown().Draft->Stops.size() == 10U; }, "ten-stop saved fixture loads");
 			select_file(repairedWindow, "review.cpp");
-			repairedWindow.open_tour_page(true);
+			repairedWindow.open_tour_tab();
+			repairedWindow.tour_editor()->show_publication(true);
 			repairedWindow.resize(1200, 760);
 			accept_every_stop(repairedEditor);
 			find("tourPreparePublication")->click();
@@ -569,7 +578,8 @@ auto main(int argc, char** argv) -> int
 			auto* reason = repairedEditor.findChild<QLabel*>(QStringLiteral("tourRepairReason2"));
 			expect(QMetaObject::invokeMethod(reason, "linkActivated", Q_ARG(QString, QStringLiteral("stop"))), "repair reason's public link activates");
 			expect(repairedEditor.selected_stop() && repairedEditor.selected_stop()->Id == core::tour_stop_id{ 2U }, "reason selects the affected stop");
-			repairedWindow.open_tour_page(true);
+			repairedWindow.open_tour_tab();
+			repairedWindow.tour_editor()->show_publication(true);
 			QApplication::processEvents();
 			if (argc > 2) {
 				expect(repairedWindow.grab().save(QString::fromUtf8(argv[2]) + QStringLiteral("-repairs.png")), "per-stop full-window capture");
@@ -762,7 +772,8 @@ auto main(int argc, char** argv) -> int
 				wait([&] { return !button("tourStop")->isEnabled(); }, "baseline refusal terminates");
 				expect(status->text().contains("Could not read existing pull request comments") && status->text().contains(QStringLiteral("HTTP %1").arg(http)) && status->text().contains("This attempt sent nothing") && server->StagedWrites == 0U, "actual baseline failure keeps its bounded status and zero-write truth");
 				if (http == 403 && argc > 2) {
-					window.open_tour_page(true);
+					window.open_tour_tab();
+					window.tour_editor()->show_publication(true);
 					QApplication::processEvents();
 					expect(window.grab().save(QString::fromUtf8(argv[2]) + "-refused.png"), "baseline failure render saved");
 				}
@@ -859,7 +870,7 @@ auto main(int argc, char** argv) -> int
 				// The tour page, where the head's Details takes the author.
 				button("tourHeadDetails")->click();
 				QApplication::processEvents();
-				expect(window.tour_page_open() && !working->isHidden(), "the tour page shows the working panel");
+				expect(window.tour_tab_shown() && !working->isHidden(), "the tour's tab shows the working panel");
 				expect(window.grab().save(QString::fromUtf8(argv[cliMode ? 3 : 2]) + "-working.png"), "in-flight publication capture saved");
 			}
 			button("tourStop")->click();
@@ -923,9 +934,10 @@ auto main(int argc, char** argv) -> int
 			wait([&] { return restoredStatus->text().startsWith(QStringLiteral("Published:")); }, "Resume completes the original pending review");
 			expect(restored.findChild<QPushButton*>(QStringLiteral("tourPublish"))->text() == QStringLiteral("Published") && !restoredStatus->isHidden() && restored.findChild<QLabel*>(QStringLiteral("tourPublicationLink"))->text().contains(QStringLiteral("#pullrequestreview-")), "resumed success says Published with where GitHub shows it");
 			if (argc > (cliMode ? 3 : 2)) {
-				application->window().open_tour_page(true);
+				application->window().open_tour_tab();
+				application->window().tour_editor()->show_publication(true);
 				QApplication::processEvents();
-				expect(application->window().tour_page_open(), "the tour page shows the published state");
+				expect(application->window().tour_tab_shown(), "the tour's tab shows the published state");
 				expect(application->window().grab().save(QString::fromUtf8(argv[cliMode ? 3 : 2]) + "-done.png"), "published capture saved");
 			}
 		} else if (mode == "conflict") {
@@ -1011,8 +1023,7 @@ auto main(int argc, char** argv) -> int
 				throw std::runtime_error{ "the open asked from Home during the refresh takes" };
 			}
 			expect(!window.showing_home(), "the opened pull request is shown");
-			const auto logs = tests::read_diagnostic_logs(*dataRoot);
-			expect(logs.contains("cancel_cause=superseded"), "the log names the refresh the open superseded");
+			wait([&] { return tests::read_diagnostic_logs(*dataRoot).contains("cancel_cause=superseded"); }, "the log names the refresh the open superseded");
 			std::cout << "home-open: refreshes seen " << refreshesBefore << " -> " << delay->RefreshesSeen.load() << '\n';
 			shutdown(*application);
 			std::cout << "review-tour-publication:home-open:pass\n";
@@ -1326,8 +1337,13 @@ auto main(int argc, char** argv) -> int
 			activeEditor.stop_title()->setPlainText("Later batch insertion");
 			activeEditor.stop_body()->setPlainText("A later idea preserves the original discussion.");
 			saved(activeEditor);
+			// RFC-BPR-0133. Add tour stop from the code adds the stop at the
+			// tour's end; moved up twice it leads the tour.
 			activeEditor.findChild<QAction*>(QStringLiteral("tourMoveUp"))->trigger();
 			saved(activeEditor);
+			activeEditor.findChild<QAction*>(QStringLiteral("tourMoveUp"))->trigger();
+			saved(activeEditor);
+			expect(activeEditor.shown().Draft->Stops.front().Title == "Later batch insertion", "the later stop leads the tour");
 			accept_every_stop(activeEditor);
 			activeButton("tourPreparePublication")->click();
 			expect(activeButton("tourPublish")->isEnabled(), "later insertion has an explicit publication preview");
@@ -1368,11 +1384,31 @@ auto main(int argc, char** argv) -> int
 				expect(std::ranges::any_of(server->PreviousComments, [](const auto& aC) { return aC.Id == 699 && aC.Body == "Website reviewer discussion must survive."; }), "interruption preserves existing reply");
 			}
 			auto& restoredWindow = application->window();
-			restored.outline()->setCurrentRow(0);
+			// RFC-BPR-0133. The stop is written in the tour's tab; its new
+			// lines are chosen in the code, whose menu offers them for the
+			// stop being written and returns to the tab.
+			restoredWindow.open_tour_tab();
+			wait([&] { return restoredWindow.tour_tab_shown() && restored.mode() == qt::tour_editor_mode::document; }, "the tour's tab opens on the restored tour");
+			restored.go_to_stop(restored.shown().Draft->Stops.front().Id);
+			restored.begin_stop_edit();
+			wait([&] { return restored.stop_being_written() == std::optional{ restored.shown().Draft->Stops.front().Id }; }, "the first stop is being written");
 			const auto replacedId = restored.shown().Draft->Stops.front().Remote->DatabaseId;
 			select_file(restoredWindow, "secondary.cpp");
+			wait([&] { return !restoredWindow.tour_tab_shown(); }, "the file's tab comes in front of the tour's");
 			select_range(restoredWindow, core::diff_side::right, 1, 3);
-			restored.findChild<QAction*>(QStringLiteral("tourRetarget"))->trigger();
+			{
+				auto* const surface = restoredWindow.comparison_surface();
+				auto* const pane    = surface->right_pane();
+				auto* const menu    = restoredWindow.code_context_menu(pane, pane->viewport()->mapFrom(surface, surface->line_rect(core::diff_side::right, 2U).center()));
+				const auto  actions = menu->actions();
+				const auto  use     = std::ranges::find_if(actions, [](const QAction* aAction) { return aAction->objectName() == QStringLiteral("useLinesForTourStopAction"); });
+				expect(use != actions.end() && (*use)->text() == QStringLiteral("Use these lines for stop 1"), "the code's menu offers these lines for the stop being written");
+				(*use)->trigger();
+				delete menu;
+			}
+			wait([&] { return restoredWindow.tour_tab_shown(); }, "Use these lines returns to the tour's tab");
+			restored.findChild<QPushButton*>(QStringLiteral("tourStopSave"))->click();
+			QApplication::processEvents();
 			saved(restored);
 			accept_every_stop(restored);
 			restored.findChild<QPushButton*>(QStringLiteral("tourPreparePublication"))->click();

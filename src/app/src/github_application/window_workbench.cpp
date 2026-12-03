@@ -100,6 +100,7 @@ namespace bpr::app {
 			AutoSeenPresentedRequest.reset();
 			TourSourceRequest.reset();
 			PendingTourSource.reset();
+			DeferredTourSource.reset();
 			cancel_review_navigation();
 			cancel_restoration(false, true);
 			abandon_tab_load();
@@ -114,6 +115,7 @@ namespace bpr::app {
 			// A modality entry reuses its admitted source request. It cannot
 			// change whether that request came from ordinary or tour navigation.
 			PendingTourSource.reset();
+			DeferredTourSource.reset();
 			schedule_tab_presentation();
 		}
 #if defined(BPR_BUILD_TESTING)
@@ -1197,6 +1199,8 @@ namespace bpr::app {
 					AppearanceHost->apply(std::move(aValue.Typography));
 				} else if constexpr (std::is_same_v<intent, application::step_code_zoom_intent>) {
 					AppearanceHost->step_code_zoom(aValue.Step);
+				} else if constexpr (std::is_same_v<intent, application::step_text_zoom_intent>) {
+					AppearanceHost->step_text_zoom(aValue.Step);
 				} else if constexpr (std::is_same_v<
 										 intent,
 										 application::preview_appearance_palette_intent>) {
@@ -1385,6 +1389,8 @@ namespace bpr::app {
 			search->adopt_appearance(*AppearanceProfile);
 		}
 		Window->adopt_code_zoom(AppearanceProfile->typography().Code);
+		// Conversations and reports at the text zoom.
+		Window->adopt_text_zoom(AppearanceProfile->typography().Ui);
 		if (auto* const overview = Window->overview_page(); overview != nullptr) {
 			overview->adopt_appearance(*AppearanceProfile);
 		}

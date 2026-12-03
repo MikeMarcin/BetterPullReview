@@ -209,6 +209,60 @@ same words are a polite accessibility announcement. Settings shows the zoom as
 the Diff zoom row under Code size, and the Type card's Reset returns it to
 100%.
 
+### Text zoom
+
+The owner, 2026-11-30: "I want my zoom in controls to work with agent
+tabs/side chats and reports tabs too... right now it seems that cmd= is
+limited to code tabs". Conversations and reports have a zoom of their own,
+**Text zoom**, a percentage of the interface's own size stored per profile
+beside Diff zoom (`ui_font_settings::ZoomPercent`, appearance schema 12). Two
+zooms rather than one: a reviewer who shrinks the diff to see more of it
+keeps the conversation beside it readable, and one who enlarges the
+conversation does not lose the code's width.
+
+- **What it scales.** The reading surfaces, and only they: every chat's
+  conversation and question field (the Agent tab, a tour's chat, the side chat
+  about an item, a local draft's discussion), the comment cards in Comments
+  and in Discuss with the open thread and its reply field, a report's
+  page with its menu, and the tour's tab: its title, stops, explanations,
+  fields, number rings and the agent's proposed parts ([[BPR-2459]]); a
+  native push button there keeps the interface's size and the platform's
+  bezel, which on macOS turns square when its font grows. Code inside them
+  (fenced blocks, inline code, a report's code boxes, a stop's lines)
+  scales with them from Code size. The drawer's tabs, headers, chips and
+  tools stand outside and keep the interface's size, so a 280 pixel drawer
+  stays sound; the tour's route in the drawer is the drawer's. Discuss's
+  column and the reading width of a report and of the tour's tab grow with
+  the zoom, so a line keeps its words.
+- **Which zoom a command steps.** View > Zoom In, Zoom Out and Actual Size
+  (and ⌘= / ⌘+, ⌘−, ⌘0) step the zoom of the part that holds the keyboard:
+  the right drawer, the side chat about an item, a report, the tour's tab or
+  Discuss step Text zoom; the comparison, Files and the review bar step Diff
+  zoom. With the keyboard in neither, the page in front decides: a report,
+  the tour's tab or Discuss is text, and every other page steps Diff zoom as
+  before. The core decides
+  (`core::zoom_target_of`); each command's state and tooltip follow the
+  keyboard as it moves. ⌘-scroll and pinch step Text zoom over a reading
+  surface, as they step Diff zoom over the code.
+- **The ladder.** 67, 75, 80, 90, 100, 110, 125, 150, 175 and 200 percent:
+  the comparison's steps between two thirds and twice the size. Twice is the
+  size text must reach without losing content (WCAG 1.4.4) and the most a
+  280 pixel drawer holds a word at without panning sideways; the composed
+  drawer course judges every chat, Comments, a report and the tour's tab at
+  200%.
+- **Indicator.** A pill like the comparison's, at the top centre of the text
+  that zoomed, says the percentage and "text" for 1.2 seconds, and "Text zoom
+  125%" is a polite accessibility announcement.
+- **Settings.** The Text zoom row under Line height, one item per step; the
+  Type card's Reset returns it to 100%.
+
+A part of a reading surface takes its size from the font it is given (its own
+font made larger, smaller or bolder), never a number of points, because the
+zoom rescales every font the surface draws by the ratio of one step to the
+next; a font a part is handed whole, such as the code font, is taken through
+`qt::at_text_zoom`. The course refuses a part left near the interface's size
+inside a zoomed conversation.
+
 A font change keeps the reader's line in place. When the current line is on
 screen, it stays at its position in the viewport. Otherwise the line at the
 synchronization rail stays. Each pane is scrolled by whole lines of the new
@@ -360,8 +414,8 @@ diagonally, light over dark, by clipping alone — no edge is drawn, so the edge
 is nothing but the change of palette — and their caption names the half in
 effect ("dark now", "light now"); a theme with overrides captions its count
 ("2 colours customised"). The six-way mode combo box is gone: the tiles are
-the control. **Type** is thirteen one-line rows — interface family, size, weight
-and line height; code family, size, diff zoom and weight; tab width as a 2, 4,
+the control. **Type** is fourteen one-line rows — interface family, size, weight,
+line height and text zoom; code family, size, diff zoom and weight; tab width as a 2, 4,
 8 segment; white space; and ligatures, bold and italic syntax emphasis as
 switches — with sizes in
 points rather than hundredths, beside a labelled Preview painted by the review

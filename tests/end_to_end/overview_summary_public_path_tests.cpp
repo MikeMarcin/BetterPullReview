@@ -505,13 +505,18 @@ int main(int aArgc, char** aArgv)
 	wait_for([&] { return window.current_modality() == qt::review_modality::review; }, "Command-2 from the Overview enters Review");
 	// The owner, 2026-11-13: "the other mode's drawers aren't being closed
 	// when going to overview." On a pull request the core closes them with
-	// the choice: Review's Files drawer and its tray, with the Tour tab open.
+	// the choice: Review's Files drawer and its tray, with the Tour tab
+	// open. RFC-BPR-0133: the account opened this pull request and it has no
+	// tour yet, so the Tour tab holds the author's invitation.
 	window.tray_tabs()->setCurrentIndex(1);
-	wait_for([&] { return window.files_drawer()->state() == core::workbench_drawer_state::expanded && window.conversations_drawer()->state() == core::workbench_drawer_state::expanded && window.tour_editor()->isVisible(); },
-			 "Review shows its Files drawer and its tray on the Tour tab");
+	wait_for([&] {
+		return window.files_drawer()->state() == core::workbench_drawer_state::expanded && window.conversations_drawer()->state() == core::workbench_drawer_state::expanded && window.tour_drawer_content() == core::tour_drawer_content::invitation
+			&& window.tour_invitation()->isVisible();
+	},
+			 "Review shows its Files drawer and its tray on the Tour tab, which invites the author to prepare a tour");
 	window.modality()->action(qt::review_modality::overview)->trigger();
 	settle();
-	wait_for([&] { return window.files_drawer()->state() == core::workbench_drawer_state::collapsed && window.conversations_drawer()->state() == core::workbench_drawer_state::collapsed && !window.tour_editor()->isVisible(); },
+	wait_for([&] { return window.files_drawer()->state() == core::workbench_drawer_state::collapsed && window.conversations_drawer()->state() == core::workbench_drawer_state::collapsed && !window.tour_invitation()->isVisible(); },
 			 "Overview closes Review's drawers and its Tour tab");
 	const auto actualFile = page->file_model()->index_for_path(QString::fromStdString(page->projection()->Files.front().Path));
 	expect(actualFile.isValid(), "accepted file model exposes a file under its folder");

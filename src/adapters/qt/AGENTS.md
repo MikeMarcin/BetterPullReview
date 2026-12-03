@@ -75,8 +75,10 @@ themes, rendering mechanics, and event translation.
   been disallowed by our tests."). `application_composed_drawer_fit_scale_100`,
   `_200` and, on macOS, `_cocoa`
   (`tests/end_to_end/composed_drawer_fit_public_path.cpp`) drive the desktop
-  composition with the Fixture agent through Comments, the Agent tab and the
-  Tour tab's chat column, drag the drawer to 280, 300, 340 and 420 pixels in
+  composition with the Fixture agent through Comments, the Agent tab, the
+  tour's tab with its chats in the drawer beside it (RFC-BPR-0133), the
+  drawer's follower and the file's, the report's and the tour's tab in front
+  in turn ([[BPR-2458]]), drag the drawer to 280, 300, 340 and 420 pixels in
   each state, and refuse a horizontal bar, sideways range, content wider than
   its viewport, a control outside the drawer, a button narrower than its
   words, a chip drawn over another, a button's face or a text field cut by
@@ -160,9 +162,15 @@ themes, rendering mechanics, and event translation.
   from `core::plan_chat_header` (RFC-BPR-0130, header A): what the chat is
   about on one line that ends in an ellipsis, its place under it, then Show,
   History where the chat keeps sessions or Copy conversation where it keeps
-  none, and Close. Which of them a chat has is core's decision; no chat builds
-  a header row of its own, shows or hides a tool of the row, or adds a button
-  to it (New session is History's first item). A session's cost and the
+  none, Expand or Restore, and Close. Which of them a chat has is core's
+  decision (Expand's is `core::chat_expansion_offer_for`, which the window
+  hands each chat); no chat builds a header row of its own, shows or hides a
+  tool of the row, or adds a button to it (New session is History's first
+  item). Expanded, the chat covers the code up to the drawers on the left and
+  its body (the part `set_measured_body` names) keeps a readable measure under
+  a row of the column's whole width; the window lays it out
+  (`workbench_window_chat_expansion.cpp`) and Restore puts the splitter back
+  exactly. A session's cost and the
   revision it reads are in History, never on the chat's face. The Agent tab,
   a tour part's chat and the side chat about one review item keep sessions
   (the item's since stage 7, under its own native scope,
@@ -194,6 +202,42 @@ themes, rendering mechanics, and event translation.
   its turn is reached by Tab where it stands. A turn's
   ending line is `core::chat_ending_words` in every chat: who, how long,
   what it cost.
+- The right drawer's tabs follow the document tab in front (owner,
+  2026-12-01: "the drawer's tabs need to get swapped out depending on which
+  document tab is active"; "there should be only tour when the tour document
+  is active"): `core::decide_drawer_tabs` says which tabs it has (the mode's
+  own beside a file, Chats alone beside a report, Tour alone beside the
+  tour's tab) and the window swaps them (`workbench_window_drawer_tabs.cpp`).
+  Turn the drawer with `request_drawer_tab`, never `TrayTabs->setCurrentIndex`
+  from new code: the core routes it (`core::route_drawer_tab`), so a tab the
+  document's drawer does not hold is remembered for the code and only a
+  person's gesture (`drawer_tab_ask::gesture`) brings a file's tab in front.
+  The tray's one change handler is `tray_tab_changed`; do not connect another
+  to its `currentChanged` to choose a page. A swap hides a page and never
+  rebuilds it, so every chat, draft and scroll position is where it was, and
+  it never changes the drawer's width. `qt_drawer_tabs_scale_100/200` and the
+  composed course hold it.
+- With a report in front in Review or Author the drawer holds the report's
+  side chats, never a file's comments (owner, 2026-11-30: "when a report is
+  open maybe the drawer should just contain the side chat sessions"):
+  `report_chats_drawer`, its page and rows from
+  `core::decide_report_chats_page` and `core::plan_report_chats`. The one
+  `item_side_chat` stands in that drawer (`set_in_drawer`, no seam to drag)
+  while it belongs to a report's tab, and is the column beside the code
+  otherwise; the window opens it through `open_item_side_chat`, which
+  decides where, and never by placing it itself.
+- A change to a report's finding that its chat proposes ([[BPR-2465]]) is the
+  chat's own card, an attachment of `core::chat_finding_edit_proposal`: each
+  part that changes as Before and After, what the new place takes
+  (`item_chat_target_words`, in the draft warning's ink where GitHub cannot
+  attach a comment), Finding in the report and Its comment as two choices in
+  a `detail::wrapping_row`, then Apply and Discard. The chat decides nothing:
+  which scopes exist, whether the place can be applied to and what an Apply
+  changes are core's (`finding_edit_scopes`, `finding_target_verdict::applies`,
+  `apply_finding_edit`), and each press leaves as an intent. The report draws
+  an edited finding from `core::edit_report` and says what the reviewer did
+  with `core::finding_history_words` under its keep action, with Restore
+  original; it never rewrites the answer it was given.
 - The Agent tab holds no other widget's control and reads none
   (RFC-BPR-0130 AC07). The window hands it values (`agent_tab_run`, the
   session's `side_chat_projection`, the findings delivered) whenever the
@@ -223,6 +267,16 @@ themes, rendering mechanics, and event translation.
   question is refused in place and a suggested prompt is greyed with what to
   choose first as its tooltip (`agent_suggestion_list::set_usable`), never
   left enabled to be refused after the press.
+- A chat's conversation and question field, the comment cards, a report's
+  page and the tour's tab are reading surfaces (`make_text_zoom_root`,
+  `text_zoom.hpp`; the tour editor only while it is the tab's document,
+  `end_text_zoom_root` hands it back to the drawer's route): Text
+  zoom rescales every font drawn inside them by the ratio of one step to the
+  next. A part inside one takes its size from the font it is given (bolder,
+  larger or smaller than `font()`), never a number of points set after it
+  is shown, and takes a font it is handed whole (the code font) through
+  `at_text_zoom`. The composed course refuses a part left near the
+  interface's size in a zoomed conversation.
 - A `QPlainTextEdit` that wraps at its width can still be given a few pixels
   of sideways range (Qt measures a block it lays out again as its widest
   line and some room more), which shows a horizontal scroll bar under words
@@ -269,14 +323,14 @@ themes, rendering mechanics, and event translation.
   `tests/adapters_qt/github_conversation_panel_tests.cpp` is the pattern. A
   window kept off screen is never made active, so a look that shows keyboard
   focus tells Qt the window is active first.
-- A look of the right drawer (Comments, the Agent tab, the Tour tab and its
-  chat) is drawn by the composed course above, from the application's own
+- A look of the right drawer (Comments, the Agent tab, the Tour tab's chats
+  and follower) or of the tour's tab is drawn by the composed course above, from the application's own
   window with the Fixture agent: `BPR_COMPOSED_DRAWER_RENDER_ROOT`, under
   `BPR_NATIVE_LOOK=1`. The owner, 2026-11-25, of a tour chat drawn as a
   window of its own with canned turns: "No, doesnt look like your
-  screenshots." The real column sits beside the tour in a drawer a person
-  drags, and shows what only a run makes: its activity line, its prompts,
-  its notices.
+  screenshots." The real chat sits in the drawer a person drags, beside the
+  tour's tab, and shows what only a run makes: its activity line, its
+  prompts, its notices.
 - On Windows every Qt test executable of `tests/adapters_qt` runs offscreen
   with the Windows fonts (`QT_QPA_FONTDIR` from `%WINDIR%` unless set) and
   Segoe UI 9 pt (`windows_fonts_startup.cpp`, [[BPR-2200]]). Without them

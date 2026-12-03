@@ -49,8 +49,8 @@ The functional core decides whether an explicit AI action is legal, what local c
   the keyboard. **Keep summary**, under the summary, keeps the verdict, the
   summary and a line a finding as a Local comment on the pull request.
   Nothing is published until the reviewer publishes.
-- A keep action's row fits the report at any width, beside its side chat
-  too. Wide, its buttons and the sentence that says what they do are one
+- A keep action's row fits the report at any width, beside the drawer
+  holding its side chat too. Wide, its buttons and the sentence that says what they do are one
   line. Narrower, the sentence wraps beside the buttons in two lines at
   most; narrower still it stands under them at the row's whole width, and
   the buttons take a second line or a third. A button never wraps its
@@ -261,16 +261,51 @@ Structured findings include severity, confidence, category, path, line range, cl
 Finding actions:
 
 - Open evidence
-- Ask follow-up: a side chat beside the report ([[BPR-2322]]) whose rounds read
+- Ask follow-up: the finding's side chat ([[BPR-2322]]) whose rounds read
   the pull request's workspace with read-only tools, as a tour part's chat
-  does ([[BPR-2370]])
+  does ([[BPR-2370]]). With the report in front it opens in the Comments
+  drawer, which turns to Comments and opens if it was not, and the report
+  keeps its width (the owner, 2026-11-30: "when a report is open maybe the
+  drawer should just contain the side chat sessions"). A chat asked from a
+  file's tab (a draft, a thread, a finding card with no report in front)
+  stays the column beside the code.
+- A report finding's chat can change the finding and its comment
+  ([[BPR-2465]]; the owner, 2026-12-01: "findings should be able to be moved
+  as a result even"). Asked to move a finding, relabel it, retitle it, reword
+  its explanation or rewrite its comment, the agent proposes the change and
+  never applies it. The chat shows the proposal as a card: each part that
+  changes, Before and After; for a move, whether GitHub can attach a comment
+  to the new line; two choices, Finding in the report and Its comment, both
+  on by default; Apply and Discard. The core checks the place
+  (`core::judge_finding_target`): the file must be one the pull request
+  changes and the line one the head has, or Apply waits and the card says
+  why. A line GitHub cannot attach to is a warning, not a refusal: the
+  finding can go there, and its draft shows the unattachable-line warning
+  with Move, Place nearby and Post on file ([[BPR-2454]]). Apply moves the
+  draft the finding already made with it (the new draft is made first, then
+  the old one deleted) and keeps the reviewer's own words where they changed
+  the draft. Nothing is posted.
+- The report keeps its history honest. A finding the reviewer moved or
+  edited is drawn as it stands and says so under its keep action ("Moved
+  from line 3 by you.", "Edited by you.", "Its comment goes on lines
+  14-15."), with Restore original. The agent's answer is never rewritten:
+  what the reviewer applied is kept beside it (`core::finding_edit_record`,
+  in the sessions store) and survives a restart; Restore original drops it,
+  and View source always shows the answer as written.
+- While a report is in front in Review, the Comments drawer holds the
+  report's chats, never a file's comments
+  (`core::decide_comments_drawer_content`; the owner: "we need to not draw
+  comments drawer for another file when on the review tab"). With no chat
+  it says how to start one; then a row for each finding whose chat has said
+  something, in the report's order, with the finding's title, its place,
+  how many questions, the last thing said and what is new (Answering…, New
+  answer, a proposed text waiting) (`core::plan_report_chats`); a row opens
+  its chat, with its header, History and sessions as ever, and the chat's
+  Close comes back to the list (`core::decide_report_chats_page`).
 - Draft comment, or Keep local where no line takes a draft (RFC-BPR-0127:
   one of the two, `core::decide_keep`'s choice). The draft is made behind
-  the report. While a report is in front in Review, the Comments drawer
-  holds no file's comments and says where they are
-  (`core::decide_comments_drawer_content`; the owner: "we need to not draw
-  comments drawer for another file when on the review tab"): Go to draft
-  brings the file's tab in front with the draft open in Comments
+  the report: Go to draft brings the file's tab in front with the draft
+  open in Comments
 - Convert to local draft defect
 - Dismiss
 

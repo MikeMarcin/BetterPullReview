@@ -930,6 +930,7 @@ namespace bpr::app {
 		}
 		const auto& accepted = *epoch.AcceptedComparison;
 		const auto  showsTab = tab_modality(WorkbenchHost->state().Modality);
+		const auto  deferred = qScopeGuard([this] { resume_deferred_tour_source(); });
 		// With no active tab, an epoch gesture still chooses the window's
 		// pair, including in Review. The first file must inherit
 		// that accepted pair rather than restore a remembered earlier one.

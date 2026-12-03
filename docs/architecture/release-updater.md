@@ -243,6 +243,13 @@ starts it under launchd with the login session's environment (`HOME`, `PATH`,
 the bundle executable inherited the helper's empty environment instead: with
 no `HOME` the relaunched application read no `gh` accounts, and with no `PATH`
 it found no Git.
+
+LaunchServices can start the replacement while `open` is still running.
+After publishing the durable `before_launch` journal, the helper releases the
+admission and exclusive running locks so that exact replacement can join
+and write its receipt ([[BPR-2442]]). The active journal still fences ordinary
+and foreign starts, and the helper retains exclusive transaction ownership
+through the launch and its outcome.
 The release tool's existing nested-Mach-O signing and rpath normalization include
 this helper. A local ad-hoc build is compile/link evidence, never production trust.
 

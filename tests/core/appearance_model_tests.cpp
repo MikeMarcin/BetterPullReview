@@ -283,6 +283,7 @@ namespace {
 		case typography_field::tab_width:
 		case typography_field::white_space:
 		case typography_field::code_zoom:
+		case typography_field::text_zoom:
 			expect(false, "only the shared numeric font fields are assignable here");
 			break;
 		}
@@ -679,6 +680,64 @@ namespace {
 				   "a zoom outside the ladder's ends is refused, naming the field");
 		}
 	}
+
+	/// The text zoom: its own ladder, stepped without a size to clamp, and
+	/// its bounds.
+	void test_text_zoom_steps_and_bounds()
+	{
+		auto ui = ui_font_settings{ };
+		expect(ui.ZoomPercent == actual_text_zoom_percent, "a fresh record shows text at the interface's own size");
+		expect(std::ranges::is_sorted(text_zoom_steps) && std::ranges::adjacent_find(text_zoom_steps) == text_zoom_steps.end()
+				   && std::ranges::contains(text_zoom_steps, actual_text_zoom_percent),
+			   "the text ladder ascends without repeats and passes through Actual Size");
+		expect(std::ranges::all_of(text_zoom_steps, [](const std::uint32_t aZoom) { return std::ranges::contains(code_zoom_steps, aZoom); }),
+			   "every text step is a step of the comparison's ladder too");
+		expect(bounds_of(typography_field::text_zoom).Minimum == 67U && bounds_of(typography_field::text_zoom).Maximum == 200U,
+			   "text zooms from two thirds to twice the size");
+
+		auto ladder = std::vector<std::uint32_t>{ ui.ZoomPercent };
+		while (text_zoom_steps_from(ui, zoom_step::in)) {
+			ui.ZoomPercent = stepped_text_zoom(ui, zoom_step::in);
+			ladder.push_back(ui.ZoomPercent);
+		}
+		expect(ladder == std::vector<std::uint32_t>{ 100U, 110U, 125U, 150U, 175U, 200U }, "Zoom In walks the text ladder to twice the size");
+		expect(stepped_text_zoom(ui, zoom_step::in) == 200U, "Zoom In stops at the top");
+		expect(stepped_text_zoom(ui, zoom_step::actual_size) == 100U && text_zoom_steps_from(ui, zoom_step::actual_size), "Actual Size returns to 100%");
+		ui.ZoomPercent = 67U;
+		expect(!text_zoom_steps_from(ui, zoom_step::out), "Zoom Out stops at the bottom");
+		ui.ZoomPercent = 100U;
+		expect(!text_zoom_steps_from(ui, zoom_step::actual_size) && stepped_text_zoom(ui, zoom_step::out) == 90U, "Actual Size at 100% changes nothing; Zoom Out is 90%");
+		ui.ZoomPercent = 115U;
+		expect(stepped_text_zoom(ui, zoom_step::in) == 125U && stepped_text_zoom(ui, zoom_step::out) == 110U, "a text zoom between steps moves to the neighbouring step");
+
+		auto settings             = typography_settings{ };
+		settings.Ui.Font.Family   = "UI";
+		settings.Code.Font.Family = "Code";
+		for (const auto zoom : text_zoom_steps) {
+			settings.Ui.ZoomPercent = zoom;
+			expect(validate_typography(settings).empty(), "every text step is legal");
+		}
+		for (const auto& [zoom, reason] : std::array{ std::pair{ 66U, typography_reason::below_minimum }, std::pair{ 201U, typography_reason::above_maximum } }) {
+			settings.Ui.ZoomPercent = zoom;
+			expect(validate_typography(settings) == std::vector{ typography_rejection{ .Target = typography_target::ui_font, .Field = typography_field::text_zoom, .Reason = reason } },
+				   "a text zoom outside the ladder's ends is refused, naming the field");
+		}
+	}
+
+	/// Which zoom a gesture steps: the keyboard's part, else the page's,
+	/// else the comparison's as before text had a zoom.
+	void test_zoom_follows_the_keyboard_then_the_page()
+	{
+		constexpr auto places = std::array{ zoom_place::other, zoom_place::code, zoom_place::text };
+		for (const auto page : places) {
+			expect(zoom_target_of(zoom_place::text, page) == zoom_target::text, "the keyboard in a conversation zooms text, whatever page is in front");
+			expect(zoom_target_of(zoom_place::code, page) == zoom_target::code, "the keyboard in the comparison zooms code, whatever page is in front");
+		}
+		expect(zoom_target_of(zoom_place::other, zoom_place::text) == zoom_target::text, "with the keyboard elsewhere a report or Discuss in front zooms text");
+		expect(zoom_target_of(zoom_place::other, zoom_place::code) == zoom_target::code, "with the keyboard elsewhere the comparison in front zooms code");
+		expect(zoom_target_of(zoom_place::other, zoom_place::other) == zoom_target::code, "Home, Overview and Threads step the comparison's zoom, as before");
+		static_assert(zoom_target_of(zoom_place::text, zoom_place::code) == zoom_target::text, "the decision is a constant expression");
+	}
 } // namespace
 
 int main()
@@ -695,5 +754,7 @@ int main()
 	test_white_space_drawing_follows_the_choice();
 	test_white_space_vocabulary_is_closed();
 	test_code_zoom_steps_scale_and_clamp();
+	test_text_zoom_steps_and_bounds();
+	test_zoom_follows_the_keyboard_then_the_page();
 	return EXIT_SUCCESS;
 }

@@ -116,8 +116,11 @@ auto main(int aArgc, char** aArgv) -> int
 	auto       options          = app::detail::github_public_path_fixture_options{ };
 	options.ApplicationDataRoot = root;
 	options.Profile             = profile;
-	bool terminal               = false;
-	auto desktop                = access::start_desktop(app::detail::github_public_path_fixture::profile_window_restoration_v1, options, [&](auto aResult) {
+	// RFC-BPR-0133. Tour writing is the author's: the account opened the
+	// pull request.
+	options.ViewerAuthors = true;
+	bool terminal         = false;
+	auto desktop          = access::start_desktop(app::detail::github_public_path_fixture::profile_window_restoration_v1, options, [&](auto aResult) {
 		terminal = true;
 		expect(static_cast<bool>(aResult), "owner startup succeeds");
 	});

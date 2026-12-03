@@ -79,6 +79,13 @@ namespace bpr::qt {
 
 	constexpr int tray_findings_tab = 2;
 
+	/// \brief Author's drawer tabs, in order: Workflow first (the owner,
+	/// v001: "it should become the first tab and become active when we enter
+	/// that mode"). There is no Notes tab (owner, v002).
+	constexpr int author_workflow_tab = 0;
+	constexpr int author_tour_tab     = 1;
+	constexpr int author_agent_tab    = 2;
+
 	/// \brief [[BPR-0775]]. Dif's resting size in the bottom-left corner, in logical pixels.
 	///
 	/// \details [[BPR-1209]]. Hand-back 49 asks for a smaller corner presence.
@@ -110,13 +117,6 @@ namespace bpr::qt {
 	constexpr int conversation_drawer_minimum_width = 280;
 
 	constexpr int conversation_drawer_maximum_width = 760;
-
-	/// \brief [[BPR-1925]]. The drawer's range while the Tour tab shows the
-	/// tour and the chat about its marked part side by side: the owner's
-	/// chosen mockup widened it from about 420 to about 740.
-	constexpr int tour_chat_drawer_minimum_width = 660;
-
-	constexpr int tour_chat_drawer_maximum_width = 960;
 
 	/// \brief [[BPR-1328]]. How long a press at a navigation bound says why
 	/// it did nothing.

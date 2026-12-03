@@ -2,6 +2,7 @@
 #include "bpr/qt/appearance_profile.hpp"
 #include "bpr/qt/destructive_question.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
+#include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/review_submission_editor.hpp"
 
 #include <QAbstractButton>
@@ -674,6 +675,12 @@ auto main(int argc, char** argv) -> int
 	const auto deletes   = editor.pending_list()->findChildren<QToolButton*>(QStringLiteral("wholeReviewPendingDelete"));
 	expect(rowsShown.size() == 2 && deletes.size() == 2, "each pending comment is a row with its own Delete");
 	{
+		// [[BPR-2457]]. A file comment in the review says so where it is.
+		auto       file  = core::review_submission_comment{ .Draft = core::review_draft_id{ 77U }, .DraftRevision = 1U, .Path = "src/app.cpp", .Line = 85U, .Body = "nit: Rename this.", .FileSubject = true };
+		const auto texts = qt::review_comments_copy_text(std::span{ &file, 1U });
+		expect(texts == QStringLiteral("src/app.cpp:86 (file)\nnit: Rename this."), "a file comment's copied header names the line it links and the file");
+	}
+	{
 		// [[BPR-1715]]. While a submission may hold its comments, no row
 		// offers Delete, and a Delete asked for anyway asks nothing.
 		auto held        = finishing;
@@ -880,7 +887,7 @@ auto main(int argc, char** argv) -> int
 		expect(visible(placeReasons) == 1U && visible(publishes) == 1U && publish != nullptr && publish->text() == QStringLiteral("Publish as file comment")
 				   && publish->toolTip().contains(QStringLiteral("on the file with a link to its line, and leaves this review")),
 			   "the held comment's row says why and offers Publish as file comment beside Delete");
-		expect(!verdict->isEnabled() && verdict->toolTip() == QStringLiteral("1 comment GitHub can't place in a review is held. Publish it as a file comment or delete it first."),
+		expect(!verdict->isEnabled() && verdict->toolTip() == QStringLiteral("1 comment GitHub can't attach to its line is held. Move it, post it on the file, or delete it first."),
 			   "every verdict waits while it is held, and says why");
 		expect(!held.submit_action()->isEnabled() && held.submit_action()->toolTip() == verdict->toolTip(),
 			   "Submit advertises the same unplaceable-comment refusal as its verdict");
@@ -895,6 +902,28 @@ auto main(int argc, char** argv) -> int
 		publish->click();
 		QApplication::processEvents();
 		expect(converted == std::vector<core::review_draft_id>{ suggestion.Draft }, "Publish as file comment asks the window for exactly that comment");
+		// The owner, 2026-12-01. Where the core decided why and what to do,
+		// the row shows the comment's own warning with its actions instead.
+		auto acted = std::vector<core::unattachable_action>{ };
+		held.set_pending_unattachable([&acted, &suggestion](const core::review_submission_comment& aComment, const core::unattachable_action aAction) {
+			expect(aComment.Draft == suggestion.Draft, "the warning acts on its own row's comment");
+			acted.push_back(aAction);
+		});
+		const auto warned = qt::unattachable_notice_of(
+			core::unattachable_comment_decision{ .Reason = core::unattachable_reason::outside_changes, .Side = core::diff_side::right, .Line = 85U, .MoveTo = 82U, .Actions = { core::unattachable_action::move_to_line, core::unattachable_action::post_as_file_comment } },
+			QString{ }, QString{ });
+		held.set_held_comments({ { suggestion.Draft, { .Reason = QStringLiteral("old"), .Convert = QStringLiteral("Publish as file comment"), .Kind = qt::review_submission_editor::held_kind::unplaceable_line, .Unattachable = warned } } });
+		QApplication::processEvents();
+		const auto blocks = held.pending_list()->findChildren<QWidget*>(QStringLiteral("wholeReviewPendingUnattachable"));
+		auto*      block  = blocks.isEmpty() ? nullptr : dynamic_cast<qt::unattachable_notice_view*>(*std::ranges::find_if(blocks, [](const QWidget* aWidget) { return aWidget->isVisible(); }));
+		expect(block != nullptr && block->reason_label()->text() == warned.Reason, "the held row shows the warning");
+		expect(visible(held.pending_list()->findChildren<QLabel*>(QStringLiteral("wholeReviewPendingHeld"))) == 0U && visible(held.pending_list()->findChildren<QToolButton*>(QStringLiteral("wholeReviewPendingConvert"))) == 0U,
+			   "and not the old reason and action beside it");
+		expect(block->button_for(core::unattachable_action::move_to_line) != nullptr && block->button_for(core::unattachable_action::move_to_line)->text() == QStringLiteral("Move to line 83"), "its Move names the line");
+		block->button_for(core::unattachable_action::move_to_line)->click();
+		block->button_for(core::unattachable_action::post_as_file_comment)->click();
+		expect(acted == std::vector{ core::unattachable_action::move_to_line, core::unattachable_action::post_as_file_comment }, "each action asks the window for that comment");
+		expect(!held.submit_action()->isEnabled(), "Submit waits while it is held");
 		held.set_held_comments({ });
 		QApplication::processEvents();
 		expect(verdict->isEnabled() == free, "once it leaves the review the verdicts are as they were, and Submit is allowed");

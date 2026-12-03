@@ -120,6 +120,10 @@ namespace bpr::qt {
 		/// [[BPR-1815]]. One pane or two: the comparison's layout.
 		one_pane,
 		hide_drawers,
+		/// Expand a chat with an agent over the code, or restore it.
+		expand_chat,
+		/// Escape in an expanded chat: restore it beside the code.
+		restore_chat,
 		/// [[BPR-1588]]. The Overview's Status drawer.
 		status_drawer,
 		overview,

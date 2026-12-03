@@ -51,7 +51,7 @@ namespace bpr::adapters::agent::detail {
 				&& Template.WorkingDirectory == aRequest.WorkingDirectory && Template.ReadOnlyTools == aRequest.ReadOnlyTools
 				&& Template.WebSearch == aRequest.WebSearch
 				&& Template.RunChecks == aRequest.RunChecks && Template.Qualification == aRequest.Qualification && settingsKept
-				&& Template.Metadata.Configured == aRequest.Metadata.Configured;
+				&& Template.Metadata.Configured == aRequest.Metadata.Configured && Template.SkillStage == aRequest.SkillStage;
 		}
 		[[nodiscard]] auto done() const noexcept -> bool { return Done.load(); }
 		/// \brief Where its agent works.

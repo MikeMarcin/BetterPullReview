@@ -1,4 +1,5 @@
 #include "bpr/core/file_progress_mark.hpp"
+#include "bpr/core/replies_to_me.hpp"
 #include "bpr/qt/draft_state_chip.hpp"
 #include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/identity_avatar.hpp"
@@ -71,6 +72,18 @@ namespace bpr::qt {
 				return QStringLiteral("%1 and %2").arg(text(aNames[0]), text(aNames[1]));
 			}
 			return QStringLiteral("%1, %2 and %3 more").arg(text(aNames[0]), text(aNames[1]), count_text(aNames.size() - 2U));
+		}
+
+		/// \brief Under the waiting replies: in how many threads, when a
+		/// thread holds several, and who wrote them.
+		[[nodiscard]] auto replies_detail(const core::status_attention& aReplies) -> QString
+		{
+			const auto from = name_list(aReplies.Names);
+			if (aReplies.Conversations == 0U || aReplies.Conversations >= aReplies.Count) {
+				return from.isEmpty() ? QString{ } : QStringLiteral("From %1").arg(from);
+			}
+			const auto threads = plural(aReplies.Conversations, QStringLiteral("In 1 thread"), QStringLiteral("In %1 threads"));
+			return from.isEmpty() ? threads : QStringLiteral("%1, from %2").arg(threads, from);
 		}
 
 		[[nodiscard]] auto review_words(const core::my_review_state aState) -> QString
@@ -478,6 +491,25 @@ namespace bpr::qt {
 		present_my_review();
 	}
 
+	void pull_request_overview_page::set_replies_to_me(core::replies_to_me_tally aTally)
+	{
+		if (RepliesToMe == aTally) {
+			return;
+		}
+		RepliesToMe = std::move(aTally);
+		present_attention();
+	}
+
+	void pull_request_overview_page::set_replies_to_me_dispatch(std::function<void()> aDispatch)
+	{
+		RepliesToMeDispatch = std::move(aDispatch);
+	}
+
+	auto pull_request_overview_page::replies_to_me_row() const noexcept -> QAbstractButton*
+	{
+		return RepliesRow;
+	}
+
 	auto pull_request_overview_page::attention_rows() const -> QStringList
 	{
 		auto rows = QStringList{ };
@@ -581,14 +613,19 @@ namespace bpr::qt {
 		}
 		const auto& shown  = *Projection;
 		auto* const header = Sections[static_cast<std::size_t>(overview_status_section::attention)].Header;
-		ConflictsRow       = nullptr;
+		// The rows are made again; the keyboard stays on the replies' row.
+		const auto heldReplies = RepliesRow != nullptr && RepliesRow->hasFocus();
+		ConflictsRow           = nullptr;
+		RepliesRow             = nullptr;
 		AttentionList->removeWidget(SuggestUpdateFromTarget);
 		while (AttentionList->count() != 0) {
 			auto* const item = AttentionList->takeAt(0);
 			delete item->widget();
 			delete item;
 		}
-		const auto& items = shown.Status.Attention;
+		// The accepted read decides the list; which replies to me still wait is
+		// the conversation's to say, and the core lays that over it.
+		const auto items = core::attend_replies_to_me(shown.Status.Attention, RepliesToMe);
 		if (items.empty()) {
 			// Nothing needs me: the section is Merge, and says its state.
 			header->setText(QStringLiteral("Merge"));
@@ -635,8 +672,9 @@ namespace bpr::qt {
 				break;
 			}
 			case core::status_attention_kind::replies_to_me:
-				title = plural(item.Count, QStringLiteral("1 reply to you"), QStringLiteral("%1 replies to you"));
-				tone  = Colours.Unread;
+				title  = plural(item.Count, QStringLiteral("1 new reply to you"), QStringLiteral("%1 new replies to you"));
+				detail = replies_detail(item);
+				tone   = Colours.Unread;
 				break;
 			}
 			// One wrapping label: the tone's dot hangs beside the title and its
@@ -663,6 +701,25 @@ namespace bpr::qt {
 				connect(link, &QAbstractButton::clicked, header, &QAbstractButton::click);
 				ConflictsRow = link;
 				row          = link;
+			} else if (item.Kind == core::status_attention_kind::replies_to_me) {
+				// The owner, 2026-12-01: "I should be able to click on '1
+				// reply to you' in the overview to see the replies to me in
+				// discuss?" The row is the way to them, as the conflicts' is.
+				auto* const link = new drawer_link_row{ parent };
+				link->present(html(false), html(true));
+				link->setToolTip(QStringLiteral("Show these threads in Discuss. A reply waits here until you read it, answer it, or its thread is resolved."));
+				link->setAccessibleDescription(QStringLiteral("Opens Discuss with Replies to you on"));
+				// Queued: what the press sets off may make these rows again.
+				connect(
+					link, &QAbstractButton::clicked, this,
+					[this] {
+						if (RepliesToMeDispatch) {
+							RepliesToMeDispatch();
+						}
+					},
+					Qt::QueuedConnection);
+				RepliesRow = link;
+				row        = link;
 			} else {
 				auto* const label = new QLabel{ parent };
 				label->setTextFormat(Qt::RichText);
@@ -680,6 +737,9 @@ namespace bpr::qt {
 				AttentionList->addWidget(SuggestUpdateFromTarget, 0, Qt::AlignLeft);
 				QWidget::setTabOrder(ConflictsRow, SuggestUpdateFromTarget);
 			}
+		}
+		if (heldReplies && RepliesRow != nullptr) {
+			RepliesRow->setFocus(Qt::OtherFocusReason);
 		}
 	}
 

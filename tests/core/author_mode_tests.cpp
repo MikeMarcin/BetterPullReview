@@ -172,9 +172,35 @@ namespace {
 		draft.Association = core::local_draft_association{ .Host = "github.com", .Owner = "acme", .Name = "engine", .Number = 7U, .HeadRef = "feature/search" };
 		list              = core::decide_author_checklist({ .Case = author_case::draft_pull_request, .Draft = &draft });
 		expect(row(list, "pull-request").Mark == checklist_mark::observed && row(list, "follow").Mark == checklist_mark::not_yet, "the pull request exists: follow-up is ready to run");
+		expect(list.Drafted && list.PullRequest == 7U, "a draft backs the list, and its pull request's number heads it");
+	}
 
-		list = core::decide_author_checklist({ .Case = author_case::open_pull_request });
-		expect(list.Rows.size() == 1U && list.Rows.front().Wait == core::checklist_wait::worktree, "without a worktree the list asks for one");
+	/// [[BPR-2460]]. A pull request read from GitHub (github.com or a GHES
+	/// host: the checklist is told no host) with no worktree here: its
+	/// worktree row waits, the pull request is on GitHub, and nothing offers
+	/// to create it.
+	void test_a_pull_request_without_a_worktree()
+	{
+		for (const auto shown : { author_case::draft_pull_request, author_case::open_pull_request }) {
+			const auto list = core::decide_author_checklist({ .Case = shown, .PullRequest = 128U });
+			expect(list.Rows.size() == 2U && !list.Drafted && list.PullRequest == 128U, "two rows, no draft behind them, the number read");
+			const auto& worktree = row(list, core::worktree_checklist_row_id);
+			expect(worktree.Task == "Your worktree" && worktree.Mark == checklist_mark::waiting && worktree.Wait == core::checklist_wait::worktree
+					   && worktree.Section == core::checklist_section::prepare && worktree.Runner == core::checklist_runner::author,
+				   "the worktree row waits for the author");
+			const auto& hosted = row(list, core::pull_request_checklist_row_id);
+			expect(hosted.Mark == checklist_mark::observed && hosted.Section == core::checklist_section::publish, "the pull request was read from GitHub: it is on GitHub");
+			expect(hosted.Task == (shown == author_case::draft_pull_request ? "The draft pull request is on GitHub" : "The pull request is on GitHub"), "its row says which");
+			expect(std::ranges::none_of(list.Rows, [](const core::checklist_row& aRow) { return aRow.Id == "create" || aRow.Id == "branch"; }),
+				   "no row creates a pull request that exists");
+			expect(!list.Ready, "nothing is ready to hand off without a worktree");
+		}
+		const auto set = core::decide_author_checklist({ .Case = author_case::draft_pull_request, .PullRequest = 128U, .WorktreeSetUp = true });
+		expect(row(set, core::worktree_checklist_row_id).Mark == checklist_mark::observed && row(set, core::worktree_checklist_row_id).Wait == core::checklist_wait::none,
+			   "a worktree already set up for it is seen, not waited for");
+		// A local draft with no draft behind it (still opening) has no pull request to name.
+		const auto opening = core::decide_author_checklist({ .Case = author_case::local_draft });
+		expect(opening.Rows.size() == 1U && opening.PullRequest == 0U, "a local draft is not said to be on GitHub");
 	}
 } // namespace
 
@@ -184,6 +210,7 @@ auto main() -> int
 	test_the_opening_mode_per_case();
 	test_the_handoff();
 	test_the_checklist_marks();
+	test_a_pull_request_without_a_worktree();
 	std::cout << "author-mode-tests:pass\n";
 	return EXIT_SUCCESS;
 }

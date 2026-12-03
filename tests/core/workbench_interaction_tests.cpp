@@ -1656,7 +1656,7 @@ namespace {
 		const auto review = route_workbench_thread(open_workbench_thread_intent{ });
 		expect(review == workbench_thread_route{ .Modality = workbench_modality::review, .OpenComments = true },
 			   "a click or Return opens the thread in Review with Comments open");
-		const auto hidingAll = workbench_discuss_filters{ .OtherFile = true, .OnlyNew = true, .HideResolved = true, .Listing = true };
+		const auto hidingAll = workbench_discuss_filters{ .OtherFile = true, .OnlyNew = true, .HideResolved = true, .Listing = true, .RepliesToMe = true };
 		expect(route_workbench_thread(open_workbench_thread_intent{ .Hiding = hidingAll }).Clear == workbench_discuss_filters{ },
 			   "Review clears none of Discuss's filters");
 
@@ -1665,7 +1665,7 @@ namespace {
 			   "Discuss with nothing hiding the thread changes no filter and opens no drawer");
 		expect(!discuss.Clear.any(), "and clears nothing");
 		for (const auto& hiding : { workbench_discuss_filters{ .OtherFile = true }, workbench_discuss_filters{ .OnlyNew = true },
-									workbench_discuss_filters{ .HideResolved = true }, workbench_discuss_filters{ .Listing = true },
+									workbench_discuss_filters{ .HideResolved = true }, workbench_discuss_filters{ .Listing = true }, workbench_discuss_filters{ .RepliesToMe = true },
 									workbench_discuss_filters{ .OnlyNew = true, .HideResolved = true }, hidingAll }) {
 			const auto route = route_workbench_thread(open_workbench_thread_intent{ .Destination = workbench_thread_destination::discuss, .Hiding = hiding });
 			expect(route.Modality == workbench_modality::discuss && route.Clear == hiding && route.Clear.any() && !route.OpenComments
@@ -1813,19 +1813,6 @@ namespace {
 		expect(choose_workbench_thread_target(inCodeNoLine) == workbench_thread_target{ .Thread = "open", .Post = "open-2" }, "a line with no thread falls back to the open one");
 	}
 
-	/// The owner: the Comments drawer beside a report scrolled a file no one
-	/// sees. In Review with a report in front it holds no file's comments;
-	/// everywhere else it holds what its modality shows.
-	auto test_the_comments_drawer_beside_a_report() -> void
-	{
-		expect(decide_comments_drawer_content(workbench_modality::review, true) == comments_drawer_content::none_beside_report, "Review with a report in front: no file's comments");
-		expect(decide_comments_drawer_content(workbench_modality::review, false) == comments_drawer_content::notes, "Review with a file in front: the file's comments");
-		for (const auto modality : { workbench_modality::overview, workbench_modality::discuss, workbench_modality::threads }) {
-			expect(decide_comments_drawer_content(modality, true) == comments_drawer_content::notes, "another modality keeps its comments whatever tab is active");
-			expect(decide_comments_drawer_content(modality, false) == comments_drawer_content::notes, "another modality keeps its comments");
-		}
-	}
-
 	void test_header_source_command_legality()
 	{
 		auto       state   = workbench_interaction_state{ };
@@ -1873,7 +1860,6 @@ int main()
 	test_a_thread_routes_to_review_or_discuss();
 	test_a_thread_moves_between_review_and_discuss();
 	test_the_thread_a_key_shows();
-	test_the_comments_drawer_beside_a_report();
 	test_a_thread_shows_in_threads();
 	test_the_reading_width();
 	test_reading_surface_overrides();

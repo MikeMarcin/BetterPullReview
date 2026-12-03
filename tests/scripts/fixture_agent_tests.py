@@ -113,6 +113,76 @@ def check_tour_revision(claude: Path) -> None:
     expect(plain["remove_stops"] == [] and plain["stop_texts"] == [] and "Nothing in the tour changes" in plain["reply"], f"any other turn changes nothing: {plain}")
 
 
+def check_staged_skills(claude: Path) -> None:
+    """[[BPR-2463]]. Skills from a staged folder, as Claude Code 2.1.319 was
+    observed to load them: `--plugin-dir` lists its skills as commands in the
+    init frame, a message that leads with one is answered with the skill
+    loaded and, given a Read tool, its named supporting file read from the
+    folder; with slash commands off nothing is listed and nothing loads."""
+    with contained_temporary_directory(prefix="bpr-fixture-agent-skills-") as root:
+        stage = Path(root) / "stage"
+        skill = stage / "skills" / "fixture-voice"
+        (stage / ".claude-plugin").mkdir(parents=True)
+        (skill / "references").mkdir(parents=True)
+        (stage / ".claude-plugin" / "plugin.json").write_text('{"name":"bpr-skills","description":"Staged.","version":"1.0.0"}\n')
+        (skill / "SKILL.md").write_text("---\nname: fixture-voice\ndescription: \"Fixture.\"\ndisable-model-invocation: true\n---\nFIXTURE_STAGED_GUIDANCE. Read references/voice.md first.\n")
+        (skill / "references" / "voice.md").write_text("FIXTURE_STAGED_REFERENCE\n")
+        (skill / "references" / "unnamed.md").write_text("FIXTURE_UNNAMED_REFERENCE\n")
+        message = lambda text: json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text}]}}, separators=(",", ":")) + "\n"
+        stream = ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+        # [[BPR-2467]]. The launch gives each folder as one `OPTION=PATH`
+        # argument; the spaced pair is read as well.
+        spellings = (["-p", f"--add-dir={stage}", f"--plugin-dir={stage}"], ["-p", "--add-dir", str(stage), "--plugin-dir", str(stage)])
+        for base, steerable in [(base, steerable) for base in spellings for steerable in ("0", "1")]:
+            env = {"BPR_FIXTURE_AGENT_STEERABLE": steerable}
+            loaded = run(claude, [*base, "--tools", "Read,Grep,Glob,Bash", *stream], message("/bpr-skills:fixture-voice\nIs the tour in a good order?"), env)
+            expect(loaded.returncode == 0, f"a run with a staged skill answers: {loaded.stderr}")
+            seen = frames(loaded.stdout)
+            init = seen[0]
+            expect(init.get("slash_commands") == ["bpr-skills:fixture-voice"] and init.get("skills") == ["bpr-skills:fixture-voice"] and init.get("plugins") == [{"name": "bpr-skills", "source": "bpr-skills@inline"}]
+                   and "Skill" not in init["tools"], f"the init frame lists the staged skill as a command and gives no Skill tool: {init}")
+            reads = [block["input"]["file_path"] for frame in seen if frame.get("type") == "assistant" for block in frame["message"]["content"] if block.get("type") == "tool_use" and block.get("name") == "Read"]
+            expect(str(skill / "references" / "voice.md") in [str(Path(path)) for path in reads] and not any(path.endswith("unnamed.md") for path in reads),
+                   f"it reads the supporting file SKILL.md names from the staged folder, and no other: {reads}")
+            expect(claude_answer(loaded.stdout).endswith(" Loaded /bpr-skills:fixture-voice from its staged folder. Read references/voice.md there."), f"its answer says what it loaded and read: {claude_answer(loaded.stdout)}")
+            toolless = run(claude, [*base, "--tools", "", *stream], message("/bpr-skills:fixture-voice\nIs the tour in a good order?"), env)
+            expect(claude_answer(toolless.stdout).endswith(" Loaded /bpr-skills:fixture-voice from its staged folder."), f"with no Read tool it loads the skill and reads no file: {claude_answer(toolless.stdout)}")
+            silenced = run(claude, [*base, "--tools", "Read", "--disable-slash-commands", *stream], message("/bpr-skills:fixture-voice\nIs the tour in a good order?"), env)
+            expect("slash_commands" not in frames(silenced.stdout)[0] and "Loaded /" not in claude_answer(silenced.stdout), f"with slash commands off nothing is listed and nothing loads: {silenced.stdout}")
+            plain = run(claude, [*base, "--tools", "Read", *stream], message("Is /bpr-skills:fixture-voice loaded? Is the tour in a good order?"), env)
+            expect("Loaded /" not in claude_answer(plain.stdout), f"a command that does not lead the message loads nothing: {claude_answer(plain.stdout)}")
+
+
+def check_started_in_added_folder(claude: Path) -> None:
+    """[[BPR-2467]]. With BPR_FIXTURE_AGENT_START_IN_ADDED_FOLDER=1 the init
+    frame reports, as a launcher wrapper was seen to start Claude, the first
+    folder given as a separate `--add-dir PATH` pair followed by another
+    option. The `=` spelling, a pair that ends the arguments, and the mode
+    off leave it where it was started."""
+    with contained_temporary_directory(prefix="bpr-fixture-agent-cwd-") as root:
+        first, second = Path(root) / "first", Path(root) / "second"
+        first.mkdir()
+        second.mkdir()
+        here = Path.cwd().as_posix()
+        message = json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "What does this change do?"}]}}) + "\n"
+        stream = ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+        cases = [
+            ("a spaced folder followed by an option", ["-p", "--add-dir", str(first), "--add-dir", str(second), *stream], True, first.as_posix()),
+            ("before -p", ["--add-dir", str(second), "-p", *stream], True, second.as_posix()),
+            ("the = spelling", ["-p", f"--add-dir={first}", f"--plugin-dir={first}", *stream], True, here),
+            ("a spaced folder last", ["-p", *stream, "--add-dir", str(first)], True, here),
+            ("the mode off", ["-p", "--add-dir", str(first), *stream], False, here),
+        ]
+        for steerable in ("0", "1"):
+            for name, arguments, moved, expected in cases:
+                env = {"BPR_FIXTURE_AGENT_STEERABLE": steerable, "BPR_FIXTURE_AGENT_PAUSE_MS": "0"}
+                if moved:
+                    env["BPR_FIXTURE_AGENT_START_IN_ADDED_FOLDER"] = "1"
+                done = run(claude, arguments, message, env)
+                init = frames(done.stdout)[0]
+                expect(done.returncode == 0 and init.get("subtype") == "init" and init.get("cwd") == expected, f"{name}: the init frame reports {expected}: {init}")
+
+
 def check_held_turn(claude: Path) -> None:
     """A course holds a turn open with a file: while `hold-turns` stands
     beside the agent's own executable its turn waits, and it answers once the
@@ -346,6 +416,8 @@ def main() -> int:
     check_tour_revision(claude)
     check_held_turn(claude)
     check_acp(agy)
+    check_staged_skills(claude)
+    check_started_in_added_folder(claude)
     print("fixture-agent-answers:pass")
     return 0
 

@@ -15,6 +15,7 @@ add_library(
         src/suggestion_composer.cpp
         src/local_draft_publication_area.cpp
         src/local_draft_workflow_area.cpp
+        src/author_worktree_dialog.cpp
         src/wrapping_row.cpp
         src/popup_palette.cpp
         src/line_bounded_label.cpp
@@ -82,6 +83,7 @@ add_library(
         src/chat_transcript_view.cpp
         src/chat_composer.cpp
         src/chat_notice_view.cpp
+        src/unattachable_notice_view.cpp
         src/menu_row.cpp
         src/agent_pending_list.cpp
         src/agent_steered_words.cpp
@@ -95,6 +97,7 @@ add_library(
         src/report_page.cpp
         src/reading_width_dialog.cpp
         src/item_side_chat.cpp
+        src/report_chats_drawer.cpp
         src/side_chat_parts.cpp
         src/composer_code_layout.cpp
         src/composer_parts.cpp
@@ -183,6 +186,8 @@ add_library(
 		src/diff_workbench_marks_and_navigation.cpp
 		src/diff_workbench_presentation.cpp
 		src/diff_workbench_support.cpp
+		src/zoom_pill.cpp
+		src/text_zoom.cpp
         src/source_find_bar.cpp
         src/source_search_panel.cpp
         src/line_details_pane.cpp
@@ -214,6 +219,8 @@ add_library(
         src/workbench_window_header_and_queue_settings.cpp
         src/workbench_window_home_landing.cpp
         src/workbench_window_local_draft.cpp
+        src/workbench_window_chat_expansion.cpp
+        src/workbench_window_drawer_tabs.cpp
         src/workbench_window_line_navigation.cpp
         src/workbench_window_home_views.cpp
         src/workbench_window_queue_controls_and_menus.cpp

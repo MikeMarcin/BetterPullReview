@@ -3927,6 +3927,20 @@ namespace bpr::qt {
 		Change = new suggestion_change_view{ Style, Foot };
 		Change->hide();
 		aFoot.addWidget(Change);
+		// The owner, 2026-12-01: a line GitHub cannot attach the comment to is
+		// a warning of its own, apart from the draft's words, with what to do.
+		Unattachable = new unattachable_notice_view{ QStringLiteral("threadDraftUnattachable"), Foot };
+		Unattachable->set_dispatch([this](const core::unattachable_action aAction) {
+			if (!Action) {
+				return;
+			}
+			switch (aAction) {
+			case core::unattachable_action::move_to_line:         Action(card_action::move_unattachable); break;
+			case core::unattachable_action::ask_agent:            Action(card_action::ask_unattachable); break;
+			case core::unattachable_action::post_as_file_comment: Action(card_action::post_unattachable); break;
+			}
+		});
+		aFoot.addWidget(Unattachable);
 		// [[BPR-1345]] v002. One row (owner, discard-review v001: "I don't
 		// like this button layout, stacked buttons is too much space"): who
 		// sees it, Delete, then Add single comment beside the main action.
@@ -4360,6 +4374,14 @@ namespace bpr::qt {
 		}
 		Review = aDraft.has_value() ? aDraft->Review : draft_review_state::none;
 		present_review_state();
+		if (Unattachable != nullptr) {
+			const auto unplaced = aDraft.has_value() && aDraft->Unattachable.says();
+			Unattachable->present(unplaced && !LocalChosen ? aDraft->Unattachable : unattachable_notice_presentation{ });
+			if (unplaced != Unplaced) {
+				Unplaced = unplaced;
+				present_sending();
+			}
+		}
 		if (Publish != nullptr && aDraft.has_value() && aDraft->Retry) {
 			Publish->setText(QStringLiteral("Retry"));
 			Publish->setAccessibleName(QStringLiteral("Retry publishing this comment"));
@@ -4376,6 +4398,30 @@ namespace bpr::qt {
 			Editor->layout()->invalidate();
 			Foot->layout()->invalidate();
 			layout()->invalidate();
+		}
+		if (HeightChanged) {
+			HeightChanged();
+		}
+	}
+
+	void open_thread_card::present_sending()
+	{
+		if (Publish == nullptr || ReviewAction == nullptr || SplitAction == nullptr) {
+			return;
+		}
+		// The warning's actions say where the comment goes; Add single
+		// comment and Start a review would send it nowhere GitHub takes.
+		if (Unplaced || !ConvertWords.isEmpty() || LocalChosen) {
+			Publish->hide();
+			SplitAction->hide();
+			// A pending comment keeps its close.
+			ReviewAction->setVisible(!LocalChosen && ConvertWords.isEmpty() && (!Unplaced || Review == draft_review_state::pending));
+		} else {
+			Publish->show();
+			SplitAction->hide();
+			ReviewAction->show();
+			ReviewAction->set_joined(false);
+			fit_draft_actions();
 		}
 		if (HeightChanged) {
 			HeightChanged();
@@ -4435,14 +4481,18 @@ namespace bpr::qt {
 		}
 		// Local's foot: Delete and Save, and the sentence. Draft's is today's.
 		if (Publish != nullptr && ReviewAction != nullptr && SplitAction != nullptr) {
-			ReviewAction->setVisible(!aLocal && ConvertWords.isEmpty());
+			ReviewAction->setVisible(!aLocal && ConvertWords.isEmpty() && !Unplaced);
 			if (aLocal) {
 				Publish->hide();
 				SplitAction->hide();
 			} else {
-				Publish->setVisible(ConvertWords.isEmpty());
+				Publish->setVisible(ConvertWords.isEmpty() && !Unplaced);
 				SplitAction->hide();
 			}
+		}
+		// A Local comment is never sent: where GitHub would attach it is moot.
+		if (Unattachable != nullptr && aLocal) {
+			Unattachable->hide();
 		}
 		if (ConvertAction != nullptr && aLocal) {
 			ConvertAction->hide();
@@ -4527,7 +4577,7 @@ namespace bpr::qt {
 
 	void open_thread_card::fit_draft_actions()
 	{
-		if (DraftActions == nullptr || Publish == nullptr || ReviewAction == nullptr || SplitAction == nullptr || Foot == nullptr || !ConvertWords.isEmpty() || LocalChosen) {
+		if (DraftActions == nullptr || Publish == nullptr || ReviewAction == nullptr || SplitAction == nullptr || Foot == nullptr || !ConvertWords.isEmpty() || LocalChosen || Unplaced) {
 			return;
 		}
 		// Room for the lock, Delete and both pills side by side, or the

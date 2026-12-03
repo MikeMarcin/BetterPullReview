@@ -83,12 +83,13 @@ namespace bpr::application {
 		{
 			core::operation_process Process = core::operation_process::none;
 			std::optional<int>      ExitCode;
-			std::uint32_t           Runs = 0U;
+			std::uint32_t           Runs                     = 0U;
+			bool                    VerifiedWorkingDirectory = false;
 		};
 
 		[[nodiscard]] auto run_of(const agent_run_result& aResult, const std::uint32_t aRuns) -> check_run
 		{
-			return { .Process = operation_process_of(aResult.Outcome), .ExitCode = aResult.ExitCode, .Runs = aRuns };
+			return { .Process = operation_process_of(aResult.Outcome), .ExitCode = aResult.ExitCode, .Runs = aRuns, .VerifiedWorkingDirectory = aResult.Outcome == agent_run_outcome::success && !aResult.ReportedWorkingDirectory.empty() };
 		}
 
 		/// [[BPR-2305]]. What a custom Codex JSONL agent's instructions probe
@@ -148,6 +149,21 @@ namespace bpr::application {
 			check_run         Run;
 		};
 
+		[[nodiscard]] auto working_directory_refusal_detail(const agent_run_result& aResult) -> std::optional<std::string>
+		{
+			if (aResult.Outcome != agent_run_outcome::protocol_failure) {
+				return std::nullopt;
+			}
+			if (aResult.ProtocolFailure == agent_protocol_failure::working_directory_unreported) {
+				return std::string{ agent_working_directory_unreported_words } + "\n" + detail_of(aResult);
+			}
+			if (aResult.ProtocolFailure == agent_protocol_failure::working_directory_mismatch) {
+				const auto reported = aResult.ReportedWorkingDirectory.empty() ? std::string{ } : "reported_cwd: " + aResult.ReportedWorkingDirectory + "\n";
+				return reported + detail_of(aResult);
+			}
+			return std::nullopt;
+		}
+
 		/// What a check run that did not answer means for the agent row.
 		[[nodiscard]] auto unanswered(const agent_run_outcome aOutcome) -> std::optional<core::agent_setup_failure>
 		{
@@ -180,6 +196,9 @@ namespace bpr::application {
 			};
 			const auto first = run(aProbe.Delivery);
 			auto       ran   = run_of(first, 1U);
+			if (auto directory = working_directory_refusal_detail(first)) {
+				return { .Check = core::fail_check(core::agent_setup_failure::working_directory_mismatch), .Detail = std::move(*directory), .Run = ran };
+			}
 			if (codex_instructions_followed(first)) {
 				return { .Check = core::setup_check{ .State = core::setup_check_state::passed, .Version = aVersion }, .Run = ran };
 			}
@@ -193,6 +212,9 @@ namespace bpr::application {
 			if (aProbe.Delivery == core::agent_instruction_delivery::system_prompt && !aStop.stop_requested()) {
 				const auto second = run(core::agent_instruction_delivery::message);
 				ran               = run_of(second, 2U);
+				if (auto directory = working_directory_refusal_detail(second)) {
+					return { .Check = core::fail_check(core::agent_setup_failure::working_directory_mismatch), .Detail = std::move(*directory), .Run = ran };
+				}
 				if (codex_instructions_followed(second)) {
 					return { .Check = core::fail_check(core::agent_setup_failure::instructions_dropped), .Detail = detail_of(first), .Run = ran };
 				}
@@ -214,6 +236,12 @@ namespace bpr::application {
 				// [[BPR-2178]]. With no check command, or one refused as a `-p`
 				// run, the version is the one Claude's init frame named.
 				return { .Check = core::setup_check{ .State = core::setup_check_state::passed, .Version = aVersion.empty() ? claude_init_version(answer) : aVersion }, .Run = ran };
+			}
+			// [[BPR-2440]]. A launcher that started Claude in another folder
+			// (such as a fixed repository) cannot read a pull request's
+			// checkout; fail Check rather than appearing set up.
+			if (auto directory = working_directory_refusal_detail(answer)) {
+				return { .Check = core::fail_check(core::agent_setup_failure::working_directory_mismatch), .Detail = std::move(*directory), .Run = ran };
 			}
 			// [[BPR-2178]]. A failed sign-in is said as one, not as a turn
 			// that did not start.
@@ -549,6 +577,7 @@ namespace bpr::application {
 			CheckQueue.clear();
 			Projection.CheckingEntry.reset();
 			Projection.CheckedEntry.reset();
+			Projection.VerifiedWorkingDirectoryEntry.reset();
 			Projection.CheckStep        = agent_check_step::unknown;
 			Projection.State.AgentCheck = { };
 			Projection.Checking         = false;
@@ -623,9 +652,13 @@ namespace bpr::application {
 			// [[BPR-2320]]. The result names the entry it checked.
 			Projection.CheckStep = aStep;
 			Projection.CheckedEntry.reset();
+			Projection.VerifiedWorkingDirectoryEntry.reset();
 			if (const auto* const entry = preferred_entry(); entry != nullptr) {
 				keep_entry_check(entry->Id, Projection.State.AgentCheck);
 				Projection.CheckedEntry = entry->Id;
+				if (aRun.VerifiedWorkingDirectory && Projection.State.AgentCheck.State == core::setup_check_state::passed) {
+					Projection.VerifiedWorkingDirectoryEntry = entry->Id;
+				}
 			}
 			if (CheckingOverride) {
 				if (!CheckQueue.empty()) {
@@ -1231,6 +1264,9 @@ namespace bpr::application {
 		}
 		host.Projection.Preferences.Agents = std::move(*updated);
 		if (changedProgram) {
+			if (host.Projection.VerifiedWorkingDirectoryEntry == id) {
+				host.Projection.VerifiedWorkingDirectoryEntry.reset();
+			}
 			host.forget_catalog(id);
 			static_cast<void>(host.start_catalog(id, true));
 		}
@@ -1264,6 +1300,9 @@ namespace bpr::application {
 		const auto* const current          = host.preferred_entry();
 		const auto        preferred        = current != nullptr && current->Id == aId;
 		host.Projection.Preferences.Agents = std::move(*removed);
+		if (host.Projection.VerifiedWorkingDirectoryEntry == aId) {
+			host.Projection.VerifiedWorkingDirectoryEntry.reset();
+		}
 		host.forget_catalog(aId);
 		if (host.Projection.Preferences.PreferredAgent == aId) {
 			host.Projection.Preferences.PreferredAgent = 0U;
@@ -1746,6 +1785,9 @@ namespace bpr::application {
 					if (claude_stream_answered(turn)) {
 						return answer{ .Check = core::apply_status_check({ .Status = core::agent_status::signed_in, .Version = claude_init_version(turn) }), .Detail = detail_of(status), .Run = run };
 					}
+					if (auto directory = working_directory_refusal_detail(turn)) {
+						return answer{ .Check = core::fail_check(core::agent_setup_failure::working_directory_mismatch), .Detail = std::move(*directory), .Run = run };
+					}
 					const auto signedOut = turn.ProtocolFailure == agent_protocol_failure::not_signed_in;
 					return answer{ .Check = core::fail_check(signedOut ? core::agent_setup_failure::not_signed_in : core::agent_setup_failure::status_unreadable), .Detail = detail_of(turn), .Run = run };
 				}
@@ -1754,10 +1796,14 @@ namespace bpr::application {
 					decoded            = decode_agent_status(agent, status, version);
 					run                = run_of(version, 2U);
 					if (probe && decoded.Version.empty() && refused_as_print_run(version) && !stop.stop_requested()) {
-						// Version unknown when this fails too; Check still passes.
+						// Version unknown when this fails too; Check still passes,
+						// unless the launcher ignored the working directory.
 						const auto turn = process->run(*probe, codex_probe_timeout_milliseconds, { }, stop);
-						decoded.Version = claude_init_version(turn);
 						run             = run_of(turn, 3U);
+						if (auto directory = working_directory_refusal_detail(turn)) {
+							return answer{ .Check = core::fail_check(core::agent_setup_failure::working_directory_mismatch), .Detail = std::move(*directory), .Run = run };
+						}
+						decoded.Version = claude_init_version(turn);
 					}
 				}
 				return answer{ .Check = core::apply_status_check(decoded), .Detail = detail_of(status), .Run = run };

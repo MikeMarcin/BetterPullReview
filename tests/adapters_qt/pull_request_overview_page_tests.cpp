@@ -3798,7 +3798,8 @@ namespace {
 		}
 	}
 	/// \brief [[BPR-1589]]. A busy pull request: several roles of mine,
-	/// conflicts, two failed checks, a code owner waited on and replies to me.
+	/// conflicts, two failed checks and a code owner waited on. The replies
+	/// to me are the conversation's to say (`set_replies_to_me`).
 	[[nodiscard]] auto status_projection() -> application::pull_request_overview_projection
 	{
 		auto projected            = projection();
@@ -3818,8 +3819,7 @@ namespace {
 												   { .Kind = core::review_role_kind::mentioned, .Mention = core::mention_place::comment } } };
 		status.Attention      = { { .Kind = core::status_attention_kind::conflicts, .Count = 1U },
 								  { .Kind = core::status_attention_kind::failed_checks, .Count = 2U, .Names = { "build-linux", "lint" } },
-								  { .Kind = core::status_attention_kind::waiting_on, .Count = 2U, .Names = { "EpicGames/render", "tbutler" } },
-								  { .Kind = core::status_attention_kind::replies_to_me, .Count = 1U } };
+								  { .Kind = core::status_attention_kind::waiting_on, .Count = 2U, .Names = { "EpicGames/render", "tbutler" } } };
 		status.OpenConditions = { "Review required" };
 		return projected;
 	}
@@ -4008,6 +4008,7 @@ namespace {
 		auto opened = std::vector<std::string>{ };
 		page.set_new_threads_dispatch([&opened] { opened.emplace_back("threads"); });
 		page.set_new_conversation_dispatch([&opened] { opened.emplace_back("discuss"); });
+		page.set_replies_to_me_dispatch([&opened] { opened.emplace_back("replies"); });
 		page.present(status_projection());
 		page.set_new_threads(4U);
 		page.set_new_conversation_comments(1U);
@@ -4078,8 +4079,64 @@ namespace {
 		press_key(*conflicts, Qt::Key_Space);
 		expect(attention->isChecked() && conditions->isVisible(), "and Space opens it");
 		const auto others = page.findChildren<QLabel*>(QStringLiteral("overviewAttentionRow"));
-		expect(others.size() == 3 && std::ranges::none_of(others, [](const QLabel* aRow) { return aRow->cursor().shape() == Qt::PointingHandCursor; }),
+		expect(others.size() == 2 && std::ranges::none_of(others, [](const QLabel* aRow) { return aRow->cursor().shape() == Qt::PointingHandCursor; }),
 			   "the other attention rows stay words: no hand on what does nothing");
+
+		// The owner, 2026-12-01: "I should be able to click on '1 reply to
+		// you' in the overview to see the replies to me in discuss?" The
+		// replies that wait are a row that goes to them.
+		expect(page.replies_to_me_row() == nullptr, "until the conversation says a reply waits there is no row");
+		page.set_replies_to_me({ .Replies = 3U, .Conversations = 2U, .From = { "jiayin", "tbutler" } });
+		settle();
+		auto* replies = page.replies_to_me_row();
+		expect(replies != nullptr && replies->isVisible() && replies->property("statusText").toString() == QStringLiteral("3 new replies to you\nIn 2 threads, from jiayin and tbutler")
+				   && page.attention_rows().back() == replies->property("statusText").toString() && attention->count() == QStringLiteral("4"),
+			   "the replies that wait are Needs attention's last row: how many, in how many threads, from whom");
+		expect(replies->cursor().shape() == Qt::PointingHandCursor && replies->focusPolicy() == Qt::StrongFocus && !replies->toolTip().isEmpty(), "it is a keyboard stop with the pointing hand, and says what a press does");
+		auto* const repliesReader = QAccessible::queryAccessibleInterface(replies);
+		expect(repliesReader != nullptr && repliesReader->role() == QAccessible::Button && repliesReader->text(QAccessible::Name) == QStringLiteral("3 new replies to you: In 2 threads, from jiayin and tbutler")
+				   && repliesReader->text(QAccessible::Description) == QStringLiteral("Opens Discuss with Replies to you on"),
+			   "a button named for what waits, that says where it goes");
+		auto* const replyWords = static_cast<qt::drawer_link_row*>(replies)->words();
+		const auto  wentBefore = opened.size();
+		expect(press_words(page, *replyWords) == replies && opened.size() == wentBefore + 1U && opened.back() == "replies", "a press on its words goes to them");
+		replies->setFocus(Qt::TabFocusReason);
+		press_key(*replies, Qt::Key_Return);
+		press_key(*replies, Qt::Key_Space);
+		expect(opened.size() == wentBefore + 3U && opened.back() == "replies", "and so do Return and Space");
+		replies->setAttribute(Qt::WA_UnderMouse, true);
+		auto enterReplies = QEnterEvent{ QPointF{ 4.0, 4.0 }, QPointF{ 4.0, 4.0 }, QPointF{ replies->mapToGlobal(QPoint{ 4, 4 }) } };
+		QApplication::sendEvent(replies, &enterReplies);
+		expect(replyWords->text().contains(QStringLiteral("<u>3 new replies to you</u>")), "under the pointer its words are underlined");
+		replies->setAttribute(Qt::WA_UnderMouse, false);
+		auto leaveReplies = QEvent{ QEvent::Leave };
+		QApplication::sendEvent(replies, &leaveReplies);
+		expect(!replyWords->text().contains(QStringLiteral("<u>")), "and not once the pointer leaves");
+		// One read: the row is made again, says less, and keeps the keyboard.
+		replies->setFocus(Qt::TabFocusReason);
+		page.set_replies_to_me({ .Replies = 1U, .Conversations = 1U, .From = { "tbutler" } });
+		settle();
+		replies = page.replies_to_me_row();
+		expect(replies != nullptr && replies->hasFocus() && replies->property("statusText").toString() == QStringLiteral("1 new reply to you\nFrom tbutler"), "one reply left: the row says so and keeps the keyboard");
+		page.set_replies_to_me({ .Replies = 4U, .Conversations = 1U });
+		settle();
+		expect(page.attention_rows().back() == QStringLiteral("4 new replies to you\nIn 1 thread"), "several in one thread, from no one GitHub names: the thread is counted and no name is made up");
+		page.set_replies_to_me({ });
+		settle();
+		expect(page.replies_to_me_row() == nullptr && attention->count() == QStringLiteral("3") && mentions(page.attention_rows(), QStringLiteral("to you")) == 0, "none left: no row, and the section counts one fewer");
+		// A row the read names itself is not drawn: only what waits is.
+		auto named = status_projection();
+		named.Status.Attention.push_back({ .Kind = core::status_attention_kind::replies_to_me, .Count = 7U });
+		page.present(named);
+		settle();
+		expect(page.replies_to_me_row() == nullptr && mentions(page.attention_rows(), QStringLiteral("to you")) == 0, "replies the read counts without knowing what I read are not shown as waiting");
+		page.set_replies_to_me({ .Replies = 2U, .Conversations = 2U, .From = { "jiayin" } });
+		page.clear();
+		page.present(status_projection());
+		settle();
+		expect(page.replies_to_me_row() == nullptr, "a reopened pull request waits for its own conversation instead of keeping the old count");
+		page.set_new_threads(4U);
+		settle();
 
 		// Nothing else in Status wears the link ink without being a link.
 		const auto ink = page.findChild<QLabel*>(QStringLiteral("overviewNewThreadsText"))->palette().color(QPalette::Active, QPalette::WindowText);
@@ -4187,6 +4244,7 @@ namespace {
 		projected.SuggestUpdateFromTarget = true;
 		projected.MergeConflict           = application::overview_merge_conflict{ .Base = "release", .CommandHint = "git merge origin/release" };
 		page.present(projected);
+		page.set_replies_to_me({ .Replies = 1U, .Conversations = 1U, .From = { "jiayin" } });
 		page.show();
 		settle();
 		auto* const overview   = page.findChild<QPushButton*>(QStringLiteral("overviewUpdateFromTarget"));
@@ -4284,6 +4342,7 @@ namespace {
 		page.set_new_threads_dispatch([&opened] { opened.emplace_back("threads"); });
 		page.set_new_conversation_dispatch([&opened] { opened.emplace_back("discuss"); });
 		page.present(status_projection());
+		page.set_replies_to_me({ .Replies = 1U, .Conversations = 1U, .From = { "jiayin" } });
 		page.show();
 		settle();
 		auto* const drawer = page.status_drawer();
@@ -4295,8 +4354,8 @@ namespace {
 			   "[[BPR-1589]] v002: one short label, the other roles as chips, and why GitHub would not say in the tooltip, with no hedge on the line");
 		const auto rows = page.attention_rows();
 		expect(rows.size() == 4 && rows[0].startsWith(QStringLiteral("Conflicts with release")) && rows[1] == QStringLiteral("2 checks failed\nbuild-linux, lint")
-				   && rows[2] == QStringLiteral("Waiting on EpicGames/render and tbutler\nCode-owner review requested") && rows[3] == QStringLiteral("1 reply to you"),
-			   "Needs attention: conflicts, each failed check named, who is waited on, replies to me");
+				   && rows[2] == QStringLiteral("Waiting on EpicGames/render and tbutler\nCode-owner review requested") && rows[3] == QStringLiteral("1 new reply to you\nFrom jiayin"),
+			   "Needs attention: conflicts, each failed check named, who is waited on, the replies to me that wait and who wrote them");
 		auto* const attention = page.status_section_header(section::attention);
 		expect(attention->text() == QStringLiteral("Needs attention") && attention->count() == QStringLiteral("4"), "the section counts what needs me");
 
@@ -4348,6 +4407,10 @@ namespace {
 		quiet.Status.Roles.Roles = { };
 		quiet.MergeState         = "Mergeable";
 		page.present(quiet);
+		settle();
+		expect(page.status_section_header(section::attention)->text() == QStringLiteral("Needs attention") && page.attention_rows() == QStringList{ QStringLiteral("1 new reply to you\nFrom jiayin") },
+			   "a reply that waits needs me, though nothing in the read does");
+		page.set_replies_to_me({ });
 		page.status_section_header(section::my_review)->setChecked(true);
 		settle();
 		expect(page.status_section_header(section::attention)->text() == QStringLiteral("Merge") && page.status_section_header(section::attention)->count() == QStringLiteral("Mergeable")

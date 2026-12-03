@@ -230,6 +230,14 @@ Add agent… and Edit… also set, for each agent:
 - **Instructions**: whether a built-in prompt's instructions go in the system
   prompt (the default) or **In the message**, for a wrapper that ignores the
   system prompt.
+- **Skills**: how a skill a prompt names (`/name`) reaches the agent. **Load
+  natively** (the default): Claude Code loads it itself in runs that have
+  tools, with its supporting files; runs without tools, such as Enhance, get
+  a copy of its `SKILL.md` and the files it names. **Copy into the request
+  (deprecated)** copies for every run; choose it only if the agent's launcher
+  doesn't pass a skills folder on, which a run reports as "didn't load the
+  skills this request names". Codex and plain-text agents always copy, and
+  the line under the choice says so. Only skills a prompt names reach a run.
 - **Strict run checks** (on; only a custom agent may turn it off): stops a
   tour run when the agent loads or uses a tool it was not given. Off, the app
   reports what the agent did instead of stopping it.

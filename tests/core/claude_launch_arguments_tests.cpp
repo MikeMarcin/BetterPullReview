@@ -3,6 +3,7 @@
 /// arguments keep, as the owner's harness audits established them.
 
 #include "bpr/core/agent_run_policy.hpp"
+#include "bpr/core/skill_delivery.hpp"
 
 #include <cstdlib>
 #include <iostream>
@@ -103,6 +104,48 @@ namespace {
 		expect(!problem_of({ "-p" }), "with the agent's own servers nothing is expected");
 	}
 
+	/// [[BPR-2463]]. Named skills load from the one staged folder, by the
+	/// command that leads the request; never through the Skill tool.
+	void test_skills_load_only_from_the_staged_folder()
+	{
+		const auto stage = std::string{ core::skill_stage_placeholder };
+		const auto run   = arguments{ "-p", "--add-dir", stage, "--plugin-dir", stage, "--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Read", "Grep", "--verbose" };
+		expect(!problem_of(run, { .SkillStage = true }), "the staged folder as the one plugin, readable, passes");
+		for (const auto& given : { arguments{ "-p", "--tools", "Read,Skill", "--verbose" }, arguments{ "-p", "--allowedTools", "Read", "Skill", "--verbose" },
+								   arguments{ "-p", "--allowedTools", "Skill(bpr-skills:technical-writer)", "--verbose" }, arguments{ "-p", "--allowed-tools=Read,Skill(x)", "--verbose" } }) {
+			expect(problem_of(given) == core::claude_argument_problem::skill_tool, "no launch gives the Skill tool or allows it: " + given[2]);
+		}
+		expect(!problem_of({ "-p", "--disallowedTools", "Skill", "--verbose" }), "denying it is no problem");
+		expect(problem_of({ "-p", "--plugin-dir", stage, "--add-dir", stage, "--verbose" }) == core::claude_argument_problem::plugin_source, "a plugin folder where nothing is staged is refused");
+		expect(problem_of({ "-p", "--plugin-dir=/tmp/other", "--verbose" }) == core::claude_argument_problem::plugin_source, "in the = spelling too");
+		expect(problem_of({ "-p", "--plugin-url", "https://example.invalid/p.zip", "--verbose" }, { .SkillStage = true }) == core::claude_argument_problem::plugin_source, "a plugin is never fetched");
+		expect(problem_of({ "-p", "--add-dir", "/tmp/other", "--plugin-dir", "/tmp/other", "--verbose" }, { .SkillStage = true }) == core::claude_argument_problem::plugin_source,
+			   "only the folder the adapter stages may be the plugin");
+		expect(problem_of({ "-p", "--add-dir", stage, "--plugin-dir", stage, "--plugin-dir", stage, "--verbose" }, { .SkillStage = true }) == core::claude_argument_problem::plugin_source, "and only once");
+		expect(problem_of({ "-p", "--plugin-dir", stage, "--verbose" }, { .SkillStage = true }) == core::claude_argument_problem::plugin_source, "the file tools are given the staged folder");
+		expect(problem_of({ "-p", "--verbose" }, { .SkillStage = true }) == core::claude_argument_problem::plugin_source, "a staged run names its folder");
+		auto silenced = run;
+		silenced.insert(silenced.end() - 1, "--disable-slash-commands");
+		expect(problem_of(silenced, { .SkillStage = true }) == core::claude_argument_problem::slash_commands, "with slash commands off the leading command could not load the skills");
+		// [[BPR-2467]]. The launch gives each folder as one argument, the
+		// staged folder included.
+		const auto joined = arguments{ "-p", "--add-dir=" + stage, "--plugin-dir=" + stage, "--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Read", "Grep", "--verbose" };
+		expect(!problem_of(joined, { .SkillStage = true }), "the staged folder in the = spelling, readable, passes");
+		expect(!problem_of({ "-p", "--add-dir=/tmp/scratch", "--add-dir=" + stage, "--plugin-dir=" + stage, "--verbose" }, { .SkillStage = true }), "beside a scratch folder given the same way");
+		expect(problem_of({ "-p", "--add-dir=" + stage, "--plugin-dir=" + stage, "--plugin-dir=" + stage, "--verbose" }, { .SkillStage = true }) == core::claude_argument_problem::plugin_source,
+			   "a second plugin folder in the = spelling is refused");
+		expect(problem_of({ "-p", "--add-dir=" + stage, "--plugin-dir=" + stage, "--plugin-dir", stage, "--verbose" }, { .SkillStage = true }) == core::claude_argument_problem::plugin_source,
+			   "and in the spaced spelling beside it");
+		expect(problem_of({ "-p", "--add-dir=/tmp/other", "--plugin-dir=/tmp/other", "--verbose" }, { .SkillStage = true }) == core::claude_argument_problem::plugin_source,
+			   "only the staged folder may be the plugin in the = spelling too");
+		expect(problem_of({ "-p", "--plugin-dir=" + stage, "--verbose" }, { .SkillStage = true }) == core::claude_argument_problem::plugin_source, "and the file tools are given it");
+		expect(problem_of({ "-p", "--verbose" }, { .SlashCommandsOff = true }) == core::claude_argument_problem::slash_commands, "a restricted run that stages nothing keeps slash commands off");
+		expect(!problem_of({ "-p", "--disable-slash-commands", "--verbose" }, { .SlashCommandsOff = true }), "as it always did");
+		expect(core::stable_name(core::claude_argument_problem::skill_tool) == "skill-tool" && core::stable_name(core::claude_argument_problem::plugin_source) == "plugin-source"
+				   && core::stable_name(core::claude_argument_problem::slash_commands) == "slash-commands",
+			   "each new problem has a stable name");
+	}
+
 	void test_the_first_problem_is_reported_deterministically()
 	{
 		const auto broken = arguments{ "--append-system-prompt-file", "/tmp/rules.md", "--allowedTools", "Write(//tmp/x/**)", "-p", "--add-dir", "/tmp/x", "--setting-sources", "project" };
@@ -116,6 +159,7 @@ namespace {
 auto main() -> int
 {
 	test_the_recommended_shape_passes();
+	test_skills_load_only_from_the_staged_folder();
 	test_instructions_are_never_given_as_a_file();
 	test_several_valued_options_are_closed_wherever_they_stand();
 	test_a_scoped_write_carries_its_edit_rule();

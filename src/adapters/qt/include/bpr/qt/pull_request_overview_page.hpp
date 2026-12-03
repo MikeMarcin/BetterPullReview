@@ -9,6 +9,7 @@
 #include "bpr/core/auto_merge.hpp"
 #include "bpr/core/draft_state.hpp"
 #include "bpr/core/github_window_read.hpp"
+#include "bpr/core/replies_to_me.hpp"
 #include "bpr/core/reviewer_request.hpp"
 #include "bpr/qt/feedback_label_marks.hpp"
 #include "bpr/qt/keyboard_shortcuts.hpp"
@@ -696,6 +697,16 @@ namespace bpr::qt {
 		/// \brief [[BPR-2314]]. Needs attention's conflicts row, which opens
 		/// the section to Merge's conditions; null when there is no conflict.
 		[[nodiscard]] auto conflicts_row() const noexcept -> QAbstractButton*;
+		/// \brief The replies to me that still wait, as the conversation
+		/// counts them (`core::decide_replies_to_me`): Needs attention's last
+		/// row, "N new replies to you" with who wrote them, which is itself
+		/// the way to them. None draws no row. Until told, none.
+		void set_replies_to_me(core::replies_to_me_tally aTally);
+		/// \brief The row pressed: open Discuss with Replies to you on.
+		/// Dispatched after the press returns.
+		void set_replies_to_me_dispatch(std::function<void()> aDispatch);
+		/// \brief The row; null while no reply waits.
+		[[nodiscard]] auto replies_to_me_row() const noexcept -> QAbstractButton*;
 		/// \brief [[BPR-2327]]. Resolve on GitHub pressed: open the pull
 		/// request's conflicts page.
 		void set_conflicts_page_dispatch(std::function<void()> aDispatch);
@@ -1057,7 +1068,11 @@ namespace bpr::qt {
 		drawer_meter*        ReadMeter     = nullptr;
 		drawer_meter*        ChecksMeter   = nullptr;
 		/// [[BPR-2314]]. Conflicts with the base, which opens Needs attention.
-		drawer_link_row*           ConflictsRow  = nullptr;
+		drawer_link_row* ConflictsRow = nullptr;
+		/// The replies to me that wait, their row and where its press goes.
+		core::replies_to_me_tally  RepliesToMe;
+		drawer_link_row*           RepliesRow = nullptr;
+		std::function<void()>      RepliesToMeDispatch;
 		QWidget*                   NewThreadsRow = nullptr;
 		drawer_link_row*           NewThreadsGo  = nullptr;
 		std::size_t                NewThreads    = 0U;

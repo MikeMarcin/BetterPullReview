@@ -943,6 +943,47 @@ namespace {
 		const auto* const buildsMeaning = popular.findChild<QLabel*>(QStringLiteral("agentEntryBuildsMeaning"));
 		expect(buildsMeaning != nullptr && buildsMeaning->text().contains(QStringLiteral("never in your own checkout")) && buildsMeaning->text().contains(QStringLiteral("asks before the first build")), "what turning builds on means");
 
+		// [[BPR-2463]] (owner, 2026-12-01). Skills: loaded natively unless
+		// set to the deprecated copy, with what this kind of agent does
+		// right under the choice.
+		expect(popular.skills()->count() == 2 && popular.skills()->currentText() == QStringLiteral("Load natively") && popular.skills()->itemText(1) == QStringLiteral("Copy into the request (deprecated)")
+				   && popular.skills()->isEnabled() && popular.entry().Skills == core::skill_delivery::native,
+			   "a Claude agent loads skills natively by default, with copying offered as deprecated");
+		expect(popular.skills_meaning()->isVisibleTo(&popular) && popular.skills_meaning()->text() == QStringLiteral("Runs with tools load a named skill themselves; runs without tools get a copy."),
+			   "the line under it says which runs load a skill and which get a copy: " + popular.skills_meaning()->text().toStdString());
+		expect(popular.skills()->accessibleDescription().contains(QStringLiteral("loaded by the agent itself in runs that have tools, with its supporting files"))
+				   && popular.skills()->accessibleDescription().contains(QStringLiteral("Runs without tools, such as Enhance, get a copy"))
+				   && popular.skills()->accessibleDescription().endsWith(QStringLiteral("Only skills a prompt names reach a run.")) && popular.skills()->toolTip() == popular.skills()->accessibleDescription(),
+			   "and the choice's description and tooltip give the whole account");
+		popular.skills()->setCurrentIndex(1);
+		expect(popular.entry().Skills == core::skill_delivery::copy && popular.skills_meaning()->text() == QStringLiteral("Every run gets a copy. Only for a launcher that doesn't pass a skills folder on.")
+				   && popular.skills()->accessibleDescription().contains(QStringLiteral("a run then says the skills weren't loaded")),
+			   "set to copy, the entry keeps it and the line says when to choose it");
+		expect(!popularCodex.skills()->isEnabled() && popularCodex.skills()->currentText() == QStringLiteral("Copied into the request") && popularCodex.entry().Skills == core::skill_delivery::native
+				   && popularCodex.skills_meaning()->text() == QStringLiteral("Every run gets a copy: this agent can't load only the skills a prompt names.")
+				   && popularCodex.skills()->accessibleDescription()
+					   == QStringLiteral("Copied into every request: the skill's SKILL.md and the supporting files it names. This agent has no way to load only the skills a prompt names."),
+			   "Codex cannot load a skill, so the choice is not offered and the line says it copies and why: " + popularCodex.skills_meaning()->text().toStdString());
+		// With `BPR_SETUP_RENDER_DIR` set, the dialog as it opens, at its own
+		// size, for each kind of agent.
+		if (const auto folder = qEnvironmentVariable("BPR_SETUP_RENDER_DIR"); !folder.isEmpty()) {
+			QDir{ }.mkpath(folder);
+			popular.skills()->setCurrentIndex(0);
+			for (const auto& [shown, name] : { std::pair{ &popular, QStringLiteral("agent-entry-skills-claude") }, std::pair{ &popularCodex, QStringLiteral("agent-entry-skills-codex") } }) {
+				shown->show();
+				QApplication::processEvents();
+				static_cast<void>(shown->grab().save(folder + QStringLiteral("/") + name + QStringLiteral(".png")));
+				shown->hide();
+			}
+			popular.skills()->setCurrentIndex(1);
+		}
+		dialog.protocol()->setCurrentIndex(dialog.protocol()->findData(static_cast<int>(core::agent_protocol::claude_stream_json)));
+		expect(dialog.skills()->isEnabled() && dialog.skills()->currentText() == QStringLiteral("Load natively")
+				   && dialog.skills_meaning()->text().startsWith(QStringLiteral("Runs with tools load a named skill themselves")),
+			   "a custom agent changed to Claude's protocol is offered the choice");
+		dialog.protocol()->setCurrentIndex(dialog.protocol()->findData(static_cast<int>(core::agent_protocol::codex_jsonl_exec)));
+		expect(!dialog.skills()->isEnabled() && dialog.skills_meaning()->text().startsWith(QStringLiteral("Every run gets a copy: this agent")), "and changed back to Codex's it says it copies");
+
 		auto folders = qt::clone_folders_panel{ };
 		auto asked   = std::vector<std::string>{ };
 		folders.set_dispatch({ .SetFolders =
@@ -1298,6 +1339,13 @@ namespace {
 			   "an unreadable launcher is named with its version and the fix, not a decoder error");
 		expect(!qt::setup_failure_words(core::agent_setup_failure::output_unreadable, QStringLiteral("Launcher Codex"), QStringLiteral("protocol_failure")).contains(QStringLiteral("says it is")),
 			   "with no version printed none is claimed");
+		// [[BPR-2440]]. A launcher that starts in another folder names where it started.
+		const auto wrongFolder = qt::setup_failure_words(core::agent_setup_failure::working_directory_mismatch, QStringLiteral("Sandbox Claude"), QStringLiteral("reported_cwd: /sandbox/other-repo\n"));
+		expect(wrongFolder.contains(QStringLiteral("/sandbox/other-repo")) && wrongFolder.contains(QStringLiteral("working directory")),
+			   "a working-directory mismatch names the reported folder and remedy");
+		const auto wrongFolderPlain = qt::setup_failure_words(core::agent_setup_failure::working_directory_mismatch, QStringLiteral("Sandbox Claude"), QString{ });
+		expect(wrongFolderPlain.contains(QStringLiteral("did not confirm its working folder")) && wrongFolderPlain.contains(QStringLiteral("working directory")),
+			   "without reported_cwd it still explains the mismatch");
 	}
 
 	/// [[BPR-1859]]. Owner, 2026-11-04: "I want to be able to run agent

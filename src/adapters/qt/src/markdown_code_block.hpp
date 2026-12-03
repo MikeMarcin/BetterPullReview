@@ -23,6 +23,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class QTextEdit;
@@ -128,7 +129,10 @@ namespace bpr::qt::detail {
 		/// \brief Rebuilds the boxes for placed fences, retaining per-block Wrap.
 		void create(const markdown_code_store& aCode);
 		void clear();
-		void reset_wrap() { Wrapped.clear(); }
+		void reset_wrap() { Toggled.clear(); }
+		/// \brief [[BPR-2467]]. A fence whose info string holds the word
+		/// `wrap` after its language starts wrapped.
+		[[nodiscard]] static auto wraps_first(std::string_view aInfo) -> bool;
 		/// \brief The line every box made from now on is numbered from.
 		void set_first_line(std::optional<std::uint32_t> aFirst) { FirstLine = aFirst; }
 		void style(const markdown_code_store& aCode, const code_role_colors& aRoles, const QFont& aFont, const QFont& aCodeFont, qreal aTabStopDistance);
@@ -151,9 +155,10 @@ namespace bpr::qt::detail {
 		void                                         reflow(int aOrdinal);
 		QTextEdit&                                   View;
 		std::map<int, QPointer<markdown_code_block>> Boxes;
-		std::set<int>                                Wrapped;
-		bool                                         PlacementQueued = false;
-		std::optional<std::uint32_t>                 FirstLine;
+		/// The blocks whose Wrap was turned from how they started.
+		std::set<int>                Toggled;
+		bool                         PlacementQueued = false;
+		std::optional<std::uint32_t> FirstLine;
 	};
 } // namespace bpr::qt::detail
 

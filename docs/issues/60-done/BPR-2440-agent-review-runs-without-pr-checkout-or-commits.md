@@ -2,13 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2440"
 title: "Investigate and fix Agent tab PR review running where neither base nor head commit is available"
-status: "Ready"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P1"
 platforms: ["mac", "win", "linux"]
 metadata: {"kind":"defect","origin":"owner report, 2026-11-30","reservation":"docs/issues/_reservations/BPR-2440--BPR-2440--a041b14e48d9.json","related_cards":["BPR-2178","BPR-2305","BPR-2307","BPR-2320","BPR-2348","BPR-2364"],"related_rfcs":["RFC-BPR-0092","RFC-BPR-0096","RFC-BPR-0104"]}
-acceptance: []
+acceptance: [{"criterion":"AC1","outcome":"pass","revision":"17fac300408b5e316773ac1d409a50f08f0860c1","evidence":{"kind":"observation","detail":"Confirmed custom sandbox launcher ignored BetterPullReview WorkingDirectory and launched Claude in an unrelated checkout without PR commits while setup Check and runtime ignored system/init cwd."}},{"criterion":"AC2","outcome":"pass","revision":"17fac300408b5e316773ac1d409a50f08f0860c1","evidence":{"kind":"command","detail":"agent_protocol_decoder validates reported cwd on Claude system/init and Codex App Server thread/start, thread/resume, and thread/started before advancing phase or saving native handles; Codex App Server passes explicit cwd; protocol loop terminates immediately with working_directory_mismatch and clear RefusalReason (verified by application_agent_launch, application_agent_protocol_loop, qt_sandbox_wrapper)."}},{"criterion":"AC3","outcome":"pass","revision":"17fac300408b5e316773ac1d409a50f08f0860c1","evidence":{"kind":"command","detail":"agent_process_launcher enforces ExpectedWorkingDirectories on agent_check probes; agent_setup_host, agent_setup_store (with in-place migration), and Qt setup UI surface working_directory_mismatch with reported_cwd and launcher remedy (verified by core_agent_setup, application_agent_setup_host, sqlite_agent_setup_storage, qt_agent_setup_view, qt_sandbox_wrapper)."}},{"criterion":"AC4","outcome":"pass","revision":"17fac300408b5e316773ac1d409a50f08f0860c1","evidence":{"kind":"observation","detail":"Audited materialize_agent_workspace and inspect_agent_workspace_locked in installed_git_process.cpp and epoch_host_materialization.cpp; confirmed HEAD==head, no-worktrees, and retained rev-list/base verification are intact and no workspace materialization defect caused the incident."}},{"criterion":"AC5","outcome":"pass","revision":"17fac300408b5e316773ac1d409a50f08f0860c1","evidence":{"kind":"command","detail":"23/23 focused CTest suites (including architecture_boundaries, core_agent_setup, application_agent_*, sqlite_agent_setup_storage, qt_sandbox_wrapper, qt_agent_setup_view, qt_agent_launch_panel), clang-format 22, clang-tidy 22 (--warnings-as-errors), verify_documentation.py, and verify_documentation_tests.py all passed."}}]
 ---
 
 # BPR-2440: Investigate and fix Agent tab PR review running where neither base nor head commit is available
@@ -76,3 +76,32 @@ Contributing gaps identified in the current launch and setup paths:
 - AC3. Agent setup Check catches a harness/wrapper that ignores BetterPullReview's working directory (or cannot access the PR workspace) instead of reporting the agent as set up.
 - AC4. Any confirmed workspace materialization/base-or-head availability defect uncovered during investigation is fixed with regression tests.
 - AC5. Focused unit/host/launcher/Qt tests, `architecture_boundaries` (if applicable), clang-format 22, and `python3 scripts/verify_documentation.py --root .` pass.
+
+## Resolution
+
+### Root Cause Confirmed (AC1, AC4)
+
+- BetterPullReview's Git workspace layer (`materialize_agent_workspace` at `src/adapters/git/src/installed_git_process.cpp:6113-6195` and `inspect_agent_workspace_locked` at `:6645-6798`) strictly enforces `HEAD == head`, strips remotes/hooks, forbids `.git/worktrees`, and verifies `rev-list` / base availability on retained workspaces. No workspace materialization defect caused the incident.
+- The owner confirmed the review ran Claude Code through a custom sandbox launcher. That launcher ignored BetterPullReview's process working directory (`bpr-agent-...`) and started Claude inside a different repository checkout (`{repo path redacted}` with worktrees and without the PR commits).
+- Because BetterPullReview previously ignored the `cwd` field reported by Claude in its opening `system/init` frame (and by Codex App Server in `thread/start`/`thread/resume`/`thread/started`) during both Setup Check and review runs, Setup Check marked the agent as set up and the review turn ran to completion in the wrong directory, returning a no-verdict report.
+
+### Delivered Changes (AC2, AC3)
+
+- **Core & SQLite setup failure state**: Added `core::agent_setup_failure::working_directory_mismatch` (`stable_name` `"working_directory_mismatch"`, mapped to `core::operation_failure::workspace_unavailable` in `src/application/src/operation_diagnostics.cpp`) and widened `agent_entry_checks` in `src/adapters/sqlite/src/agent_setup_store.cpp` (`CHECK(failure BETWEEN -1 AND 12)`) with an in-place `BEGIN IMMEDIATE` rebuild migration for existing databases.
+- **Protocol CWD verification & explicit CWD propagation**:
+  - Added `agent_protocol_failure::working_directory_mismatch`, `ExpectedWorkingDirectories` on `agent_launch_request`, `ReportedWorkingDirectory` on `agent_run_result`, and `agent_working_directory_mismatch_reason()` (`src/application/include/bpr/application/agent_launch.hpp`, `src/application/src/agent_launch.cpp`).
+  - `agent_protocol_decoder` validates reported `cwd` on Claude `system/init` and Codex App Server `thread/start`/`thread/resume` result and `thread/started` BEFORE advancing phase or recording a native session handle, normalizing slash direction, trailing slashes, and Windows drive-letter case.
+  - Codex App Server `thread/start` and `thread/resume` now pass `"cwd":"<WorkingDirectory>"` explicitly when `WorkingDirectory` is set.
+  - `agent_invocation_host` populates `ExpectedWorkingDirectories` from `agent_checkout_spellings` for PR workspaces; `agent_process_launcher` populates `ExpectedWorkingDirectories` for all non-writing-only runs and for `agent_check` probes (so Setup Check catches CWD-ignoring launchers while tool-free writing runs are unaffected).
+  - `agent_protocol_loop` terminates the child immediately on `working_directory_mismatch`, clears partial output/native handle, and sets `ReportedWorkingDirectory` and `RefusalReason`. Sanitized diagnostics log only the stable enum name `working_directory_mismatch`, never filesystem paths.
+  - `review_agent_runtime` maps `working_directory_mismatch` to `core::queued_finish::refused`.
+- **Agent Setup Check & Qt presentation**:
+  - `agent_setup_host` maps `working_directory_mismatch` to `core::agent_setup_failure::working_directory_mismatch` (recording `reported_cwd:` in `CheckDetail`) across custom Claude probes and wrapped Claude Code fallback probes.
+  - `agent_setup_view`, `agent_setup_settings`, and `agent_launch_panel` present clear user-facing copy naming the wrong folder and launcher CWD remedy.
+- **Fixtures & regression tests**: Updated `agent_canary_main.cpp`, `sandbox_wrapper_stub_main.cpp` (adding `wrong-cwd` variant), and `scripted_claude_helpers_main.cpp` to emit real `current_path()`; added unit, protocol-loop, setup-host, SQLite migration, real process-launcher sandbox wrapper, setup-view, and launch-panel regression tests.
+
+### Verification Evidence (AC5)
+
+- **Focused CTest suites (23/23 passed, `dev` preset)**: `architecture_boundaries`, `core_agent_setup`, `application_agent_launch`, `application_agent_launch_policy`, `application_agent_protocol_loop`, `application_agent_helper_turn`, `application_agent_finding_protocol`, `application_agent_invocation_host`, `application_operation_diagnostics`, `application_host_operation_diagnostics`, `application_claude_process_wrapper`, `application_agent_program_resolution`, `application_agent_setup_host`, `application_agent_queue_handoff`, `application_review_agent_runtime`, `sqlite_agent_setup_storage`, `qt_settings_window`, `qt_agent_launch_panel`, `qt_agent_setup_view`, `qt_agent_launch_canary`, `qt_claude_process_wrapper`, `qt_custom_agent_check`, `qt_sandbox_wrapper`.
+- **Formatting & static analysis**: `_coding-standard/scripts/format.py --dry-run` (LLVM `clang-format 22.1.8`) passed on all 26 modified C++ files; `_coding-standard/scripts/tidy.py --build-dir build/dev --changed --warnings-as-errors --jobs 4` (LLVM 22) passed on all 24 changed translation units.
+- **Documentation gate**: `python3 scripts/verify_documentation.py --root .` (`DOCUMENTATION_OK`) and `python3 tests/scripts/verify_documentation_tests.py` (88 tests, OK) passed.

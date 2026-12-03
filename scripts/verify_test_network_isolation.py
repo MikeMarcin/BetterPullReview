@@ -173,6 +173,10 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     "application_composed_drawer_fit_scale_100": "private-data-root-refused",
     "application_composed_drawer_fit_scale_200": "private-data-root-refused",
     "application_composed_drawer_fit_cocoa": "unmeasured (registered on macOS)",
+    # [[BPR-2462]]. Both host variants passed directly in native Windows
+    # Release at build 120. AppContainer refused the private data root.
+    "application_drafted_tour_publication_github-com": "private-data-root-refused",
+    "application_drafted_tour_publication_ghes": "private-data-root-refused",
     # [[BPR-1933]]. Native Limited interactive Windows Release, source
     # a30ed6f5b, 2026-11-08 UTC: the unchanged course passes normally. The
     # byte-identical image, argv, cwd and configured environment/modifications
@@ -427,6 +431,7 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # (Release; passed directly): "private data root refused".
     "application_window_file_drop_public_path": "private-data-root-refused",
     "application_follow_up_public_path": "unmeasured (registered on macOS)",
+    "application_finding_edit_public_path": "unmeasured (registered on macOS)",
     # [[BPR-1867]]. Automatic activity refresh uses the same fixture desktop root.
     "application_open_pull_request_activity_public_path": "private-desktop-root-refused",
     # [[BPR-1862]]. Draft deletion uses the private fixture profile and store.
@@ -456,6 +461,9 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # but contained fails the first load: "a profile with nothing stored
     # reads defaults" (0.024s). This pin names that observed store refusal.
     "sqlite_agent_setup_storage": "agent-setup-default-read-refused",
+    # Build 121, Windows Release: the exact child passed directly and
+    # AppContainer refused to admit the first session in its scratch store.
+    "sqlite_agent_session_management": "agent-session-admission-refused",
     "sqlite_agent_configuration_storage": "agent-configuration-store-predicate-failed",
     # [[BPR-1573]]. Close review's composed course, registered uncontained like
     # application_review_navigation_entry, with its actual Qt-root refusal now
@@ -948,19 +956,29 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # [[BPR-1237]]. The same benchmark's other courses stop at the same step.
     "application_large_review_timing_control": "dos-volume-name",
     "application_first_tab_comparison": "dos-volume-name",
+    # Native Windows Release build 113: both direct courses passed. AppContainer
+    # refused the private composed course root before either course could proceed.
+    "application_replies_to_me_public_path": "private-test-root-refused",
+    "application_unattachable_comment_public_path": "private-test-root-refused",
     # [[BPR-1237]]. Composed courses that stop at e2e::private_data_root(), the
     # QTemporaryDir's canonicalFilePath: the tour courses exit there silently, the
     # others say "private data root" ("private data root exists" for the drain).
     "application_review_tour_cold_import_public_path": "dos-volume-name",
     # The cold course's sibling: the description's tour link opens the tour.
     "application_review_tour_link_public_path": "private-test-root-refused",
-    # [[BPR-2090]]. Its sibling: Home shows over the Tour page.
-    "application_review_tour_page_home_public_path": "unmeasured (registered on macOS)",
-    # [[BPR-2088]]. Registered without its pin; added with BPR-2090's.
-    "application_review_tour_publication_home-open": "unmeasured (registered on macOS)",
-    # [[BPR-2339]]. The reconciliation course's held-read variant, registered
-    # on macOS without a Windows measurement.
-    "application_review_tour_publication_held-read": "unmeasured (registered on macOS)",
+    # [[BPR-2090]]. Home over the Tour tab. This and the following private
+    # draft course passed directly on Windows Release; AppContainer refused
+    # opening the private test root in both.
+    "application_review_tour_page_home_public_path": "private-test-root-refused",
+    # RFC-BPR-0133 ([[BPR-2450]]). Its sibling: a private draft on someone
+    # else's pull request is kept and shown nowhere.
+    "application_review_tour_others_draft_public_path": "private-test-root-refused",
+    # [[BPR-2088]]. Windows Release passed directly after waiting for the
+    # cancellation log. AppContainer refused at private_data_root.
+    "application_review_tour_publication_home-open": "private-test-root-refused",
+    # [[BPR-2339]]. The held-read variant also stops at private_data_root
+    # inside AppContainer. The unchanged Windows Release registration passes.
+    "application_review_tour_publication_held-read": "private-test-root-refused",
     "application_review_tour_composition_public_path": "dos-volume-name",
     "application_review_tour_composition_scale_125": "dos-volume-name",
     "application_review_tour_composition_scale_200": "dos-volume-name",

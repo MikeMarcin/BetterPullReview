@@ -12,6 +12,7 @@
 #include "bpr/qt/home_filter_field.hpp"
 #include "bpr/qt/home_list.hpp"
 #include "bpr/qt/identity_avatar_pictures.hpp"
+#include "bpr/qt/item_side_chat.hpp"
 #include "bpr/qt/keyboard_shortcuts.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
@@ -19,9 +20,11 @@
 #include "bpr/qt/private_review_panel.hpp"
 #include "bpr/qt/progress_mark.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
+#include "bpr/qt/text_zoom.hpp"
 #include "bpr/qt/type_preview.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "workbench_window_support.hpp"
+#include "zoom_pill.hpp"
 
 #include <QAbstractButton>
 #include <QAbstractListModel>
@@ -1637,6 +1640,147 @@ namespace bpr::qt {
 		apply_code_zoom();
 	}
 
+	void workbench_window::set_text_zoom_dispatch(std::function<void(core::zoom_step)> aDispatch)
+	{
+		if (!TextZoomDispatch) {
+			route_text_zoom_gestures(*this, [this](const core::zoom_step aStep) { dispatch_text_zoom(aStep); });
+		}
+		TextZoomDispatch = std::move(aDispatch);
+		apply_code_zoom();
+	}
+
+	void workbench_window::dispatch_zoom(const core::zoom_step aStep)
+	{
+		if (zoom_target() == core::zoom_target::text) {
+			dispatch_text_zoom(aStep);
+		} else {
+			dispatch_code_zoom(aStep);
+		}
+	}
+
+	void workbench_window::dispatch_text_zoom(const core::zoom_step aStep)
+	{
+		if (TextZoomDispatch && TextZoom && core::text_zoom_steps_from(*TextZoom, aStep)) {
+			TextZoomDispatch(aStep);
+		}
+	}
+
+	void workbench_window::adopt_text_zoom(const core::ui_font_settings& aUi)
+	{
+		const auto moved = TextZoom && TextZoom->ZoomPercent != aUi.ZoomPercent;
+		TextZoom         = aUi;
+		if (set_text_zoom(*this, aUi.ZoomPercent)) {
+			apply_reading_width();
+		}
+		apply_code_zoom();
+		if (moved) {
+			show_text_zoom(aUi.ZoomPercent);
+		}
+	}
+
+	auto workbench_window::text_zoom_indicator() const noexcept -> QWidget* { return TextZoomIndicator; }
+
+	auto workbench_window::zoom_place_of(const QWidget* const aWidget) const -> core::zoom_place
+	{
+		if (aWidget == nullptr || aWidget->window() != this) {
+			return core::zoom_place::other;
+		}
+		const auto inside = [aWidget](const QWidget* const aPart) { return aPart != nullptr && (aPart == aWidget || aPart->isAncestorOf(aWidget)); };
+		if (text_zoom_root_of(*aWidget) != nullptr || inside(Drawers[1].Panel) || inside(ItemSideChat) || inside(ReportView) || inside(TourDocument) || inside(DiscussPage)) {
+			return core::zoom_place::text;
+		}
+		if (inside(ComparisonSurface) || inside(Drawers[0].Panel)) {
+			return core::zoom_place::code;
+		}
+		return core::zoom_place::other;
+	}
+
+	auto workbench_window::zoom_target() const -> core::zoom_target
+	{
+		auto page = core::zoom_place::other;
+		if (CentreStack != nullptr && CentreStack->currentWidget() == DiscussPage && DiscussPage != nullptr) {
+			page = core::zoom_place::text;
+		} else if (CentreStack != nullptr && CentreStack->currentWidget() == ComparisonPage && ComparisonPage != nullptr) {
+			// [[BPR-2459]]. The tour's tab is a document, as a report is.
+			page = ReportShown || TourShown ? core::zoom_place::text : core::zoom_place::code;
+		}
+		return core::zoom_target_of(zoom_place_of(QApplication::focusWidget()), page);
+	}
+
+	auto workbench_window::text_zoom_scales_the_tour() const -> bool
+	{
+		// The keyboard in the tour's tab, or nowhere that decides with the
+		// tab in front.
+		if (!TourShown || TourDocument == nullptr) {
+			return false;
+		}
+		const auto* const focus = QApplication::focusWidget();
+		if (focus != nullptr && (focus == TourDocument || TourDocument->isAncestorOf(focus))) {
+			return true;
+		}
+		return zoom_place_of(focus) == core::zoom_place::other && CentreStack != nullptr && CentreStack->currentWidget() == ComparisonPage;
+	}
+
+	auto workbench_window::text_zoom_anchor() const -> QWidget*
+	{
+		const auto* const focus = QApplication::focusWidget();
+		for (auto* const part : { static_cast<QWidget*>(ItemSideChat), static_cast<QWidget*>(ReportView), TourDocument, DiscussPage, static_cast<QWidget*>(Drawers[1].Panel) }) {
+			if (part != nullptr && part->isVisible() && focus != nullptr && (part == focus || part->isAncestorOf(focus))) {
+				return part;
+			}
+		}
+		if (CentreStack != nullptr && DiscussPage != nullptr && CentreStack->currentWidget() == DiscussPage) {
+			return DiscussPage;
+		}
+		if (ReportShown && ReportView != nullptr && ReportView->isVisible()) {
+			return ReportView;
+		}
+		if (TourShown && TourDocument != nullptr && TourDocument->isVisible()) {
+			return TourDocument;
+		}
+		if (Drawers[1].Panel != nullptr && Drawers[1].Panel->isVisible()) {
+			return Drawers[1].Panel;
+		}
+		return nullptr;
+	}
+
+	/// \brief Shows the text zoom for a moment over the text it scaled, as
+	/// the comparison shows its own, and says it politely.
+	void workbench_window::show_text_zoom(const std::uint32_t aPercent)
+	{
+		if (TextZoomIndicator == nullptr) {
+			auto* const pill = new zoom_pill{ this };
+			pill->setObjectName(QStringLiteral("textZoomIndicator"));
+			pill->set_subject(tr("Text zoom"));
+			TextZoomIndicator      = pill;
+			TextZoomIndicatorTimer = new QTimer{ this };
+			TextZoomIndicatorTimer->setSingleShot(true);
+			TextZoomIndicatorTimer->setInterval(1200);
+			connect(TextZoomIndicatorTimer, &QTimer::timeout, TextZoomIndicator, &QWidget::hide);
+		}
+		const auto percent = QStringLiteral("%1%").arg(aPercent);
+		static_cast<zoom_pill*>(TextZoomIndicator)->set_zoom(percent, tr("text"));
+		if (auto* anchor = text_zoom_anchor(); anchor != nullptr) {
+			// Over the text itself, below the drawer's tabs and headers: the
+			// largest reading surface shown in the part that zoomed.
+			auto area = 0;
+			for (auto* const part : anchor->findChildren<QWidget*>()) {
+				if (part->isVisible() && text_zoom_root_of(*part) == part && part->width() * part->height() > area) {
+					area   = part->width() * part->height();
+					anchor = part;
+				}
+			}
+			const auto at = anchor->mapTo(this, QPoint{ 0, 0 });
+			TextZoomIndicator->move(at.x() + (anchor->width() - TextZoomIndicator->width()) / 2, at.y() + 12);
+			TextZoomIndicator->raise();
+			TextZoomIndicator->show();
+			TextZoomIndicatorTimer->start();
+		}
+		QAccessibleAnnouncementEvent event{ this, tr("Text zoom %1").arg(percent) };
+		event.setPoliteness(QAccessible::AnnouncementPoliteness::Polite);
+		QAccessible::updateAccessibility(&event);
+	}
+
 	void workbench_window::dispatch_code_zoom(const core::code_zoom_step aStep)
 	{
 		if (CodeZoomDispatch && CodeZoom && core::code_zoom_steps_from(*CodeZoom, aStep)) {
@@ -1667,6 +1811,43 @@ namespace bpr::qt {
 	void workbench_window::apply_code_zoom()
 	{
 		if (ZoomInAction == nullptr) {
+			return;
+		}
+		// The text's zoom, when a conversation or report is what the
+		// commands scale now.
+		if (zoom_target() == core::zoom_target::text) {
+			if (!TextZoom || !TextZoomDispatch) {
+				const auto reason = tr("The text size is not loaded yet.");
+				for (auto* const action : { ZoomInAction, ZoomOutAction, ActualSizeAction }) {
+					describe_action(action, false, { }, reason);
+				}
+				return;
+			}
+			const auto& ui      = *TextZoom;
+			const auto  towards = [&ui](const core::zoom_step aStep) { return core::stepped_text_zoom(ui, aStep); };
+			// [[BPR-2459]]. With the tour's tab what the commands scale, they
+			// say so: the tour, and the conversations that share its zoom.
+			if (text_zoom_scales_the_tour()) {
+				describe_action(ZoomInAction, core::text_zoom_steps_from(ui, core::zoom_step::in),
+								tr("Show the tour and conversations larger: %1%.").arg(towards(core::zoom_step::in)),
+								tr("The tour and conversations are as large as they go: %1%.").arg(ui.ZoomPercent));
+				describe_action(ZoomOutAction, core::text_zoom_steps_from(ui, core::zoom_step::out),
+								tr("Show the tour and conversations smaller: %1%.").arg(towards(core::zoom_step::out)),
+								tr("The tour and conversations are as small as they go: %1%.").arg(ui.ZoomPercent));
+				describe_action(ActualSizeAction, core::text_zoom_steps_from(ui, core::zoom_step::actual_size),
+								tr("Show the tour and conversations at the interface's size, 100%."),
+								tr("The tour and conversations are at the interface's size, 100%."));
+				return;
+			}
+			describe_action(ZoomInAction, core::text_zoom_steps_from(ui, core::zoom_step::in),
+							tr("Show conversations and reports larger: %1%.").arg(towards(core::zoom_step::in)),
+							tr("Conversations and reports are as large as they go: %1%.").arg(ui.ZoomPercent));
+			describe_action(ZoomOutAction, core::text_zoom_steps_from(ui, core::zoom_step::out),
+							tr("Show conversations and reports smaller: %1%.").arg(towards(core::zoom_step::out)),
+							tr("Conversations and reports are as small as they go: %1%.").arg(ui.ZoomPercent));
+			describe_action(ActualSizeAction, core::text_zoom_steps_from(ui, core::zoom_step::actual_size),
+							tr("Show conversations and reports at the interface's size, 100%."),
+							tr("Conversations and reports are at the interface's size, 100%."));
 			return;
 		}
 		const auto size = [](const std::uint32_t aCentipoints) {

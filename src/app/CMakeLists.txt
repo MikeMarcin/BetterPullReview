@@ -207,6 +207,7 @@ if(BPR_BUILD_QT)
             src/github_application/window_skills.cpp
             src/github_application/window_suggest_change.cpp
             src/github_application/window_tours.cpp
+            src/github_application/window_unattachable_comment.cpp
             src/github_application/window_workbench.cpp
             src/github_application/workbench_composition.cpp
             src/pane_find_controller.cpp
@@ -641,6 +642,7 @@ if(BPR_BUILD_QT)
 		src/app/src/github_application/window_skills.cpp
 		src/app/src/github_application/window_suggest_change.cpp
 		src/app/src/github_application/window_tours.cpp
+		src/app/src/github_application/window_unattachable_comment.cpp
 		src/app/src/github_application/window_workbench.cpp
 		src/app/src/github_application/workbench_composition.cpp
 		src/app/src/github_application/workbench_composition.hpp

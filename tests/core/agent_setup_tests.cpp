@@ -158,11 +158,12 @@ namespace {
 		for (const auto failure :
 			 { agent_setup_failure::agent_not_found, agent_setup_failure::program_refused, agent_setup_failure::no_program_chosen, agent_setup_failure::not_signed_in,
 			   agent_setup_failure::failed_to_start, agent_setup_failure::status_unreadable, agent_setup_failure::timed_out, agent_setup_failure::workspace_unavailable,
-			   agent_setup_failure::settings_unreadable, agent_setup_failure::instructions_dropped, agent_setup_failure::instructions_not_followed, agent_setup_failure::output_unreadable }) {
+			   agent_setup_failure::settings_unreadable, agent_setup_failure::instructions_dropped, agent_setup_failure::instructions_not_followed, agent_setup_failure::output_unreadable,
+			   agent_setup_failure::working_directory_mismatch }) {
 			failureNames.insert(core::stable_name(failure));
 			expect(core::fail_check(failure).State == setup_check_state::failed && core::fail_check(failure).Failure == failure, "a failure is kept with its reason");
 		}
-		expect(failureNames.size() == 12U, "each failure has its own stable name");
+		expect(failureNames.size() == 13U, "each failure has its own stable name");
 
 		const auto profiles = core::built_in_agent_profiles();
 		auto       state    = core::agent_setup_state{ };

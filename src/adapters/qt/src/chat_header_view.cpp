@@ -1,9 +1,11 @@
 #include "bpr/qt/chat_header_view.hpp"
 
+#include "conversation_glyphs.hpp"
 #include "pull_request_overview_support.hpp"
 #include "side_chat_parts.hpp"
 
 #include "bpr/qt/drawer_parts.hpp"
+#include "bpr/qt/keyboard_shortcuts.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/quiet_tool_button.hpp"
 
@@ -11,8 +13,10 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QResizeEvent>
+#include <QShortcut>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <utility>
 
 namespace bpr::qt {
@@ -68,11 +72,35 @@ namespace bpr::qt {
 		Close = make_drawer_tool(this, drawer_icon(drawer_glyph::close, palette()), tr("Close the chat"), aNames.Close);
 		Close->setFocusPolicy(Qt::TabFocus);
 		Close->hide();
+		// Expand: the app's Expand glyph (the review sheet's Expand to a
+		// page, the Tour tab's Expand to the tour page), and its Restore.
+		Expand = make_drawer_tool(this, conversation_icon(conversation_glyph::maximize, palette()), tr("Expand the chat"), aNames.Expand);
+		Expand->setFocusPolicy(Qt::TabFocus);
+		Expand->hide();
 		Row->addWidget(History, 0, Qt::AlignTop);
 		Row->addWidget(Copy, 0, Qt::AlignTop);
+		Row->addWidget(Expand, 0, Qt::AlignTop);
 		Row->addWidget(Close, 0, Qt::AlignTop);
+		// The keys act wherever the keyboard is in the chat this row heads,
+		// and nowhere else: the drafts bind the same Maximize key in theirs.
+		auto* const chat = aParent != nullptr ? aParent : static_cast<QWidget*>(this);
+		ExpandKey        = new QShortcut{ shortcut_key(shortcut_command::expand_chat), chat };
+		ExpandKey->setObjectName(aNames.Expand + QStringLiteral("Key"));
+		ExpandKey->setContext(Qt::WidgetWithChildrenShortcut);
+		ExpandKey->setEnabled(false);
+		RestoreKey = new QShortcut{ shortcut_key(shortcut_command::restore_chat), chat };
+		RestoreKey->setObjectName(aNames.Expand + QStringLiteral("Escape"));
+		RestoreKey->setContext(Qt::WidgetWithChildrenShortcut);
+		RestoreKey->setEnabled(false);
+		connect(Expand, &QToolButton::clicked, this, [this] { send_expansion(core::chat_expansion_gesture::toggle); });
+		connect(ExpandKey, &QShortcut::activated, this, [this] { send_expansion(core::chat_expansion_gesture::toggle); });
+		connect(RestoreKey, &QShortcut::activated, this, [this] { send_expansion(core::chat_expansion_gesture::restore); });
 
 		connect(Show, &QPushButton::clicked, this, [this] {
+			// Show goes to the code: an expanded chat steps back from it first.
+			if (Header.Expansion == core::chat_expansion_offer::restore) {
+				send_expansion(core::chat_expansion_gesture::reveal_code);
+			}
 			if (Dispatch.Show) {
 				Dispatch.Show();
 			}
@@ -91,6 +119,54 @@ namespace bpr::qt {
 	}
 
 	void chat_header_view::set_dispatch(dispatch aDispatch) { Dispatch = std::move(aDispatch); }
+
+	void chat_header_view::set_expansion_dispatch(std::function<void(core::chat_expansion_gesture)> aDispatch) { ExpansionDispatch = std::move(aDispatch); }
+
+	void chat_header_view::send_expansion(const core::chat_expansion_gesture aGesture) const
+	{
+		if (ExpansionDispatch && Header.Expansion != core::chat_expansion_offer::none) {
+			ExpansionDispatch(aGesture);
+		}
+	}
+
+	void chat_header_view::set_measured_body(QWidget* const aBody)
+	{
+		if (Body != nullptr) {
+			Body->removeEventFilter(this);
+		}
+		Body = aBody;
+		if (Body != nullptr && Body->layout() != nullptr) {
+			BodyMargins = Body->layout()->contentsMargins();
+			Body->installEventFilter(this);
+		}
+		measure_body();
+	}
+
+	auto chat_header_view::readable_measure(const QWidget& aBody) -> int { return std::max(560, aBody.fontMetrics().averageCharWidth() * 100); }
+
+	void chat_header_view::measure_body()
+	{
+		if (Body == nullptr || Body->layout() == nullptr) {
+			return;
+		}
+		// Expanded, the transcript and the question field keep a line a
+		// person can read, centred under the row; at its own width the
+		// column keeps the margins it was built with, and nothing moves.
+		const auto room = Body->width() - BodyMargins.left() - BodyMargins.right();
+		const auto side = Header.Expansion == core::chat_expansion_offer::restore ? std::max(0, (room - readable_measure(*Body)) / 2) : 0;
+		const auto want = QMargins{ BodyMargins.left() + side, BodyMargins.top(), BodyMargins.right() + side, BodyMargins.bottom() };
+		if (Body->layout()->contentsMargins() != want) {
+			Body->layout()->setContentsMargins(want);
+		}
+	}
+
+	auto chat_header_view::eventFilter(QObject* const aWatched, QEvent* const aEvent) -> bool
+	{
+		if (aWatched == Body && (aEvent->type() == QEvent::Resize || aEvent->type() == QEvent::FontChange || aEvent->type() == QEvent::StyleChange)) {
+			measure_body();
+		}
+		return QWidget::eventFilter(aWatched, aEvent);
+	}
 
 	void chat_header_view::set_tips(const tips& aTips)
 	{
@@ -118,6 +194,9 @@ namespace bpr::qt {
 		History->setVisible(Header.Tool == core::chat_header_tool::history && Header.offers(action::history));
 		Copy->setVisible(Header.Tool == core::chat_header_tool::copy_conversation && Header.offers(action::copy_conversation));
 		Close->setVisible(Header.Close);
+		Expand->setVisible(Header.Expansion != core::chat_expansion_offer::none);
+		ExpandKey->setEnabled(Header.Expansion != core::chat_expansion_offer::none);
+		RestoreKey->setEnabled(Header.Expansion == core::chat_expansion_offer::restore);
 
 		History->setToolTip(Header.offers(action::show_every_run) ? tr("History: this chat's sessions, New session and every run") : tr("History: this chat's sessions, and New session"));
 		History->setAccessibleName(tr("History"));
@@ -125,6 +204,12 @@ namespace bpr::qt {
 		Copy->setToolTip(Header.ToolNote.empty() ? copies : copies + QStringLiteral(". ") + QString::fromStdString(Header.ToolNote));
 		Copy->setAccessibleName(tr("Copy conversation"));
 		Close->setAccessibleName(tr("Close the chat"));
+		const auto restores = Header.Expansion == core::chat_expansion_offer::restore;
+		const auto key      = shortcut_key(shortcut_command::expand_chat).toString(QKeySequence::NativeText);
+		Expand->setIcon(conversation_icon(restores ? conversation_glyph::minimize : conversation_glyph::maximize, palette()));
+		Expand->setToolTip(restores ? tr("Restore the chat beside the code  %1 or Esc").arg(key) : tr("Expand the chat over the code  %1").arg(key));
+		Expand->setAccessibleName(restores ? tr("Restore the chat") : tr("Expand the chat"));
+		measure_body();
 		fit();
 	}
 
@@ -137,6 +222,7 @@ namespace bpr::qt {
 		History->setIcon(drawer_icon(drawer_glyph::history, palette()));
 		Copy->setIcon(drawer_icon(drawer_glyph::copy, palette()));
 		Close->setIcon(drawer_icon(drawer_glyph::close, palette()));
+		Expand->setIcon(conversation_icon(Header.Expansion == core::chat_expansion_offer::restore ? conversation_glyph::minimize : conversation_glyph::maximize, palette()));
 	}
 
 	void chat_header_view::resizeEvent(QResizeEvent* const aEvent)
@@ -163,7 +249,7 @@ namespace bpr::qt {
 			return;
 		}
 		auto tools = Show->sizeHint().width();
-		for (const auto* const tool : { static_cast<const QWidget*>(History), static_cast<const QWidget*>(Copy), static_cast<const QWidget*>(Close) }) {
+		for (const auto* const tool : { static_cast<const QWidget*>(History), static_cast<const QWidget*>(Copy), static_cast<const QWidget*>(Expand), static_cast<const QWidget*>(Close) }) {
 			if (!tool->isHidden()) {
 				tools += tool->sizeHint().width() + Row->spacing();
 			}

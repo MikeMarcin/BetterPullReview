@@ -35,11 +35,12 @@
 /// front, the tray turns to Comments, and the Local comment's card is open,
 /// whole in the drawer, holding the keyboard.
 ///
-/// The report narrowed by its side chat. Ask follow-up opens the finding's
+/// The report narrowed by its side chat. Ask follow-up opened the finding's
 /// chat beside the report, and the keep row's sentence ("at renderer.cpp:12-13.
 /// Nothing is published") stood a letter to a line beside its three chips.
-/// At that width, and at each narrower window, no row is wider than the page
-/// and every row's sentence breaks only between words.
+/// The chat now opens in the Comments drawer beside the report, which keeps
+/// its width; at that width, and at each narrower window, no row is wider
+/// than the page and every row's sentence breaks only between words.
 ///
 /// The owner: "Goto draft from a review comment does not always scroll the
 /// comments drawer to that draft comment". Go to draft from every place it
@@ -65,6 +66,7 @@
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
 #include "bpr/qt/item_side_chat.hpp"
+#include "bpr/qt/report_chats_drawer.hpp"
 #include "bpr/qt/review_draft_editor.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "private_data_root.hpp"
@@ -457,9 +459,10 @@ namespace {
 		render(aWindow, QStringLiteral("comments-beside-report"));
 		{
 			// The draft open in the file behind: beside the report the drawer
-			// still holds none of that file's comments.
+			// still holds none of that file's comments. [[BPR-2458]]: its one
+			// tab is Chats.
 			auto* const panel = aWindow.conversation_panel();
-			const auto  none  = tray_on(aWindow, QStringLiteral("Comments")) && panel->isVisible() && panel->beside_report() && panel->beside_report_label()->isVisible() && !cards->isVisible();
+			const auto  none  = tray_on(aWindow, QStringLiteral("Chats")) && panel->isVisible() && panel->beside_report() && aWindow.report_chats()->isVisible() && !cards->isVisible();
 			std::cout << "report-draft-reveal: the report in front of the long file with its draft open: the Comments drawer " << (none ? "holds no file's comments" : "holds the comments of the file behind the report") << '\n';
 			if (!none) {
 				failures += "\n  the report in front of the draft's file: the Comments drawer holds that file's comments";
@@ -498,7 +501,7 @@ namespace {
 			click_link(aReport, QStringLiteral("Draft comment"), "Draft comment on another finding");
 			wait([&] { return aReport.keep_state(outline).Phase == qt::report_keep_phase::kept; }, "the other finding is drafted");
 			settle(1'000);
-			if (auto* const panel = aWindow.conversation_panel(); !(tray_on(aWindow, QStringLiteral("Comments")) && panel->beside_report() && !cards->isVisible())) {
+			if (auto* const panel = aWindow.conversation_panel(); !(tray_on(aWindow, QStringLiteral("Chats")) && panel->beside_report() && !cards->isVisible())) {
 				failures += "\n  Draft comment on another finding: beside the report the Comments drawer holds the comments of the file behind it";
 			}
 			click_link(aReport, QStringLiteral("Go to draft"), "Go to draft on the first finding");
@@ -615,19 +618,24 @@ auto main(int argc, char** argv) -> int
 		// click of the pointer on the report's own link.
 		auto* const page = report->dressed_view();
 		render(window, QStringLiteral("report-draft-offered"));
-		// The report narrowed by its side chat: Ask follow-up opens the
-		// finding's chat beside the report. Its rows are judged there and in
-		// each narrower window, down to the narrowest the window takes.
+		// Ask follow-up opens the finding's chat in the Comments drawer beside
+		// the report (owner, 2026-11-30: "when a report is open maybe the
+		// drawer should just contain the side chat sessions"), and the report
+		// keeps its width. Its rows are judged there and in each narrower
+		// window, down to the narrowest the window takes.
 		{
 			auto* const chat = window.item_side_chat();
 			expect(e2e::report_rows_wrong(*report).empty(), "before its side chat opens the report's rows are whole: " + e2e::report_rows_wrong(*report));
+			const auto fullWidth = report->width();
 			click_link(*report, QStringLiteral("Ask follow-up"), "Ask follow-up");
 			wait([&] { return chat->isVisible() && window.report_shown(); }, "the finding's side chat opens beside the report");
 			settle(500);
+			expect(chat->in_drawer() && chat->parentWidget() == window.report_chats()->chat_holder() && window.conversation_panel()->beside_report(), "the chat is the Comments drawer's, beside the report");
+			expect(report->width() == fullWidth, "the report keeps its width with the chat open: " + std::to_string(report->width()) + " of " + std::to_string(fullWidth));
 			// A chip never wraps its words, so no arrangement fits a page
 			// narrower than its widest chip inside a finding's box (Draft
-			// comment, 152 px). With both drawers and the chat open the window
-			// leaves the report that little only under about 1200 px wide.
+			// comment, 152 px). With both drawers open the window leaves the
+			// report that little only in a narrow window.
 			constexpr auto oneChip = 170;
 			auto           wrong   = std::string{ };
 			auto           judged  = 0;
@@ -670,11 +678,16 @@ auto main(int argc, char** argv) -> int
 		// not draw comments drawer for another file when on the review tab."
 		// The Comments drawer beside the report holds none of the file behind
 		// it: it says where a file's comments are. The draft is made and kept.
-		auto* const cards        = window.conversation_panel()->cards();
-		const auto  onNotes      = [&window] { return window.tray_tabs()->tabText(window.tray_tabs()->currentIndex()).startsWith(QStringLiteral("Comments")); };
-		const auto  besideReport = [&window, &cards, &onNotes](const std::string& aWhen) {
+		auto* const cards   = window.conversation_panel()->cards();
+		const auto  onNotes = [&window] { return window.tray_tabs()->tabText(window.tray_tabs()->currentIndex()).startsWith(QStringLiteral("Comments")); };
+		// [[BPR-2458]]. Beside a report the drawer has one tab, Chats: the
+		// report's chats, and no tab of the code's.
+		const auto onChats = [&window] {
+			return window.drawer_tabs().Context == core::drawer_context::report && window.tray_tabs()->tabText(window.tray_tabs()->currentIndex()) == QStringLiteral("Chats") && !window.tray_tabs()->isTabVisible(1) && !window.tray_tabs()->isTabVisible(2);
+		};
+		const auto besideReport = [&window, &cards, &onChats](const std::string& aWhen) {
 			auto* const panel = window.conversation_panel();
-			const auto  shown = onNotes() && panel->isVisible() && panel->beside_report() && panel->beside_report_label()->isVisible() && !cards->isVisible();
+			const auto  shown = onChats() && panel->isVisible() && panel->beside_report() && window.report_chats()->isVisible() && !cards->isVisible();
 			std::cout << "report-draft-reveal: " << aWhen << ", the report in front: the Comments drawer " << (shown ? "holds no file's comments" : cards->isVisible() ? "holds the comments of the file behind the report"
 																																									   : "is not shown")
 					  << '\n';
@@ -715,7 +728,7 @@ auto main(int argc, char** argv) -> int
 		};
 		const auto goes = [&](const std::string& aFrom, const QString& aRender) {
 			wait([&] { return window.report_shown() && report->isVisible(); }, aFrom + ": the report is in front");
-			expect(onAgent() && !cards->writing_draft(), aFrom + ": the draft is closed and the tray is on the Agent tab before the press");
+			expect(onChats() && window.code_drawer_tab() == core::drawer_tab::agent && !cards->writing_draft(), aFrom + ": the draft is closed, the report's drawer holds its chats and the code's tab is the Agent tab before the press");
 			render(window, aRender + QStringLiteral("-before"));
 			click_link(*report, QStringLiteral("Go to draft"), aFrom);
 			wait([&] { return window.active_document_path() == path && !window.report_shown(); }, aFrom + ": Go to draft shows the file");
@@ -816,7 +829,7 @@ auto main(int argc, char** argv) -> int
 					row->click();
 				}
 				wait([&] { return window.report_shown() && report->isVisible(); }, aFrom + ": the report is in front");
-				expect(onAgent() && !isLocal(), aFrom + ": the Local comment is closed and the tray is on the Agent tab before the press");
+				expect(onChats() && window.code_drawer_tab() == core::drawer_tab::agent && !isLocal(), aFrom + ": the Local comment is closed, the report's drawer holds its chats and the code's tab is the Agent tab before the press");
 				render(window, aRender + QStringLiteral("-before"));
 				click_link(*report, QStringLiteral("Go to comment"), aFrom);
 				const auto there = e2e::wait_until_plain([&] { return window.active_document_path() == notePath && !window.report_shown(); }, std::chrono::seconds{ 10 });

@@ -163,9 +163,6 @@ namespace bpr::core {
 		if (!waiting.empty()) {
 			result.push_back({ .Kind = status_attention_kind::waiting_on, .Count = waiting.size(), .Names = std::move(waiting) });
 		}
-		if (aFacts.RepliesToMe != 0U) {
-			result.push_back({ .Kind = status_attention_kind::replies_to_me, .Count = aFacts.RepliesToMe });
-		}
 		return result;
 	}
 } // namespace bpr::core

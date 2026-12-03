@@ -233,6 +233,10 @@ int main(int aArgc, char** aArgv)
 			&& std::abs(surface->left_pane()->font().pointSizeF() - codeSize * aFactor) < 0.01;
 	};
 
+	// Open in Review can leave focus in the Comments drawer. Focus the
+	// comparison before using the View menu's contextual zoom.
+	right->setFocus(Qt::OtherFocusReason);
+
 	// View > Zoom In, twice.
 	auto writes = application->status().AppearanceDurableWrites;
 	expect(window.zoom_in_action()->isEnabled() && !window.actual_size_action()->isEnabled(), "Zoom In is offered and Actual Size has nothing to do");
@@ -269,8 +273,12 @@ int main(int aArgc, char** aArgv)
 
 	// Actual Size, by its key as the window system delivers it. [[BPR-1535]]:
 	// ⌘0 (Ctrl+0) is Actual Size, not Home, and ⌘⌥0 is no longer bound.
+	// [[BPR-2444]]. Keyboard zoom follows focus. Open in Review left the
+	// reply selected in Comments, so put the keyboard in the code pane.
 	window.activateWindow();
-	wait_for([&] { return window.isActiveWindow(); }, "the window is active for its keys");
+	right->setFocus(Qt::OtherFocusReason);
+	wait_for([&] { return window.isActiveWindow() && right->hasFocus() && window.actual_size_action()->isEnabled(); },
+			 "the code pane is focused and Actual Size can reset its zoom");
 	auto actualSizes = 0;
 	QObject::connect(window.actual_size_action(), &QAction::triggered, &window, [&actualSizes] { ++actualSizes; });
 	writes = application->status().AppearanceDurableWrites;

@@ -833,8 +833,8 @@ namespace {
 		expect(plain.Status.Roles.ViewerKnown && plain.Status.Roles.Roles.size() == 1U && plain.Status.Roles.Roles.front().Kind == kind::reviewed
 				   && plain.Status.Roles.Roles.front().Review == core::my_review_state::changes_requested,
 			   "my latest submitted review is my role when nothing else applies");
-		expect(plain.Status.Attention.size() == 1U && plain.Status.Attention.front().Kind == core::status_attention_kind::replies_to_me && plain.Status.Attention.front().Count == 2U,
-			   "the replies to my thread need me; nothing else applies");
+		expect(plain.Status.Attention.empty() && plain.SinceLastReview.RepliesToMe == 2U,
+			   "nothing in the read needs me: the replies to my thread are counted, and whether they still wait is the conversation's to say");
 
 		review.PullRequest.Body = "Fixes three crashes. cc @Mike";
 		auto direct             = application::github_review_request_record{ };
@@ -862,10 +862,10 @@ namespace {
 				   && busy.Status.Roles.Roles[2].Review == core::my_review_state::changes_requested && busy.Status.Roles.Roles[3].Mention == core::mention_place::description,
 			   "several roles at once, strongest first; a pending review is not my latest; team membership is not observed");
 		const auto& attention = busy.Status.Attention;
-		expect(attention.size() == 4U && attention[0].Kind == core::status_attention_kind::conflicts && attention[1].Kind == core::status_attention_kind::failed_checks
+		expect(attention.size() == 3U && attention[0].Kind == core::status_attention_kind::conflicts && attention[1].Kind == core::status_attention_kind::failed_checks
 				   && attention[1].Names == std::vector<std::string>{ "build-linux", "lint-strict" } && attention[2].Kind == core::status_attention_kind::waiting_on
-				   && attention[2].Names == std::vector<std::string>{ "EpicGames/render" } && attention[3].Kind == core::status_attention_kind::replies_to_me,
-			   "conflicts, each failed check once, the team waited on without me, replies to me");
+				   && attention[2].Names == std::vector<std::string>{ "EpicGames/render" },
+			   "conflicts, each failed check once, the team waited on without me");
 		expect(std::ranges::none_of(busy.Status.OpenConditions, [](const std::string& aCondition) { return aCondition.find(" failed") != std::string::npos; })
 				   && std::ranges::count_if(busy.MergeConditions, [](const std::string& aCondition) { return aCondition.find(" failed") != std::string::npos; }) == 2,
 			   "Merge's other conditions leave the failures to the attention list");

@@ -8,6 +8,13 @@
 /// the pull request's workspace) starts each round on the decision lane, in
 /// place of the runner; its answer, a refusal and a stop settle as the
 /// runner's do.
+/// [[BPR-2465]]: an answer about a report's finding that proposes a change
+/// publishes the proposal, its place judged by the window's facts when it
+/// settles, when the facts change and on Apply; the host applies nothing but
+/// the core's decision, and logs the Apply as `edit_finding`. The findings'
+/// edits are kept by their own host: remembered at once, written in order,
+/// read back once, and forgotten when the finding is restored.
+#include "bpr/application/finding_edit_host.hpp"
 #include "bpr/application/follow_up_host.hpp"
 #include "bpr/core/operation_diagnosis.hpp"
 
@@ -134,6 +141,13 @@ auto main() -> int
 	// Another item: its own follow-up; the first is kept for its key.
 	expect(host.open(suggestion("finding:2")) && published.back().Open->Rounds.empty(), "another item opens its own follow-up");
 	expect(host.open(suggestion("finding:1")) && published.back().Open->Rounds.size() == 1U, "the first comes back with its rounds");
+	// Every chat held is published in brief, open or not, for the list of a
+	// report's chats.
+	{
+		const auto& chats = published.back().Chats;
+		expect(chats.size() == 2U && chats[0].Key == "finding:1" && chats[0].Rounds == 1U && chats[0].Excerpt == "Because it is called from both branches." && chats[1].Key == "finding:2" && chats[1].Rounds == 0U,
+			   "every held chat is published in brief, by key");
+	}
 
 	// A proposal: shown, not applied, until Use.
 	answer = std::expected<std::string, std::string>{ "issue: `step()` runs twice; call it once after the branch." };
@@ -287,6 +301,140 @@ auto main() -> int
 		pending.back()(std::string{ "after" });
 		decided.drain();
 		expect(shown.size() == count && launched.is_quiescent(), "after shutdown nothing is published, and the host is quiescent");
+	}
+	// [[BPR-2465]]. A finding's chat proposes a move; the person applies it.
+	{
+		held_lane  lane;
+		held_lane  decided;
+		auto       shown = std::vector<application::follow_up_projection>{ };
+		auto       edits = application::follow_up_host{ static_cast<application::effect_executor&>(lane), static_cast<application::decision_executor&>(decided),
+														[&shown](const application::follow_up_projection& aProjection) { shown.push_back(aProjection); } };
+		const auto lines = std::make_shared<recording_log>();
+		edits.set_log(lines);
+		auto reply = std::string{ "Line 7 declares it.\n\n```bpr-finding-edit\n{\"schema\":\"bpr.finding-edit.v1\",\"first_line\":7}\n```" };
+		auto sent  = std::vector<std::string>{ };
+		edits.set_runner([&](const application::follow_up_agent&, const std::string& aMessage, std::stop_token) {
+			sent.push_back(aMessage);
+			return std::expected<std::string, std::string>{ reply };
+		});
+		// The window's facts: the file's lines are read on the second asking.
+		auto judged = std::vector<core::finding_place>{ };
+		auto facts  = core::finding_target_facts{ .FileInPullRequest = true, .Reading = true, .BaseToHead = std::nullopt };
+		edits.set_target_facts([&](const core::finding_place& aPlace) {
+			judged.push_back(aPlace);
+			return facts;
+		});
+		auto finding         = core::finding_content{ };
+		finding.Label        = "issue";
+		finding.Title        = "The loop runs twice.";
+		finding.Body         = "Both branches call it.";
+		finding.Place        = { .Path = "src/a.cpp", .First = 3U, .Last = 3U };
+		finding.Comment      = "issue: the loop runs twice.";
+		finding.CommentPlace = finding.Place;
+		auto subject         = suggestion("report:4:2");
+		subject.Finding      = finding;
+		expect(edits.open(subject), "a report's finding opens its chat");
+		expect(edits.ask(agent, "retarget this to line 7") == core::follow_up_refusal::none && shown.back().Open->Phase == core::follow_up_phase::asking, "the question runs");
+		lane.drain();
+		decided.drain();
+		const auto target = core::finding_place{ .Path = "src/a.cpp", .First = 7U, .Last = 7U };
+		expect(!sent.empty() && sent.back().find("bpr.finding-edit.v1") != std::string::npos, "the round's message carries the schema");
+		expect(shown.back().Open->Rounds.size() == 1U && shown.back().Open->Rounds[0].Answer == "Line 7 declares it." && shown.back().Open->Edit && shown.back().Open->Edit->After.Place == target,
+			   "the answer is the round, and its block a proposal waiting");
+		expect(judged == std::vector{ target } && shown.back().Open->Edit->Target.Standing == core::finding_target_standing::reading, "its place is judged by the window's facts when it settles: still being read");
+		expect(!shown.back().Chats.empty() && shown.back().Chats[0].Proposal, "and the chats in brief say a proposal waits");
+		const auto id = shown.back().Open->Edit->Id;
+		expect(edits.apply_edit(id, core::finding_edit_scope::finding_and_comment).Refusal == core::finding_edit_refusal::reading && shown.back().Open->Edit, "Apply waits for the file's lines");
+
+		// The lines arrive: ten at the head, changed around line 7.
+		facts.Reading          = false;
+		facts.BaseToHead       = core::line_correspondence{ .LeftLines = 9U, .RightLines = 10U, .Unchanged = { { .Left = 0U, .Right = 0U, .Length = 6U }, { .Left = 6U, .Right = 7U, .Length = 3U } } };
+		const auto shownBefore = shown.size();
+		edits.judge_edits();
+		expect(shown.size() == shownBefore + 1U && shown.back().Open->Edit->Target.Standing == core::finding_target_standing::attachable, "told the facts changed, the host judges again and publishes");
+		edits.judge_edits();
+		expect(shown.size() == shownBefore + 1U, "and publishes nothing when nothing changed");
+		expect(edits.apply_edit(id + 1U, core::finding_edit_scope::finding_and_comment).Refusal == core::finding_edit_refusal::stale && shown.back().Open->Edit, "another proposal's Apply is refused");
+
+		const auto applied = edits.apply_edit(id, core::finding_edit_scope::finding);
+		expect(applied.Refusal == core::finding_edit_refusal::none && applied.Result.Place == target && applied.Result.CommentPlace == finding.CommentPlace && applied.FindingChanged && !applied.CommentMoved,
+			   "Apply for the finding alone: the core's decision, the comment left where it was");
+		expect(!shown.back().Open->Edit && shown.back().Open->Subject.Finding == std::optional{ applied.Result } && shown.back().Open->Subject.First == 7U && shown.back().Open->Applied == 1U,
+			   "the item is the finding as it stands, and the proposal is gone");
+		const auto ended = lines->ended();
+		expect(ended.size() == 4U && ended.back().Action == core::operation_action::side_chat_apply && ended.back().SideChat && ended.back().SideChat->Apply == std::optional{ core::follow_up_apply::edit_finding }
+				   && ended.back().SideChat->Refusal == core::follow_up_refusal::none && ended[1].SideChat->Refusal == core::follow_up_refusal::not_offered && ended[2].SideChat->Refusal == core::follow_up_refusal::stale,
+			   "each Apply is a side chat line named edit_finding, with its refusal");
+		for (const auto& event : lines->Events) {
+			expect(event.Summary.text().find("line 7") == std::string::npos && event.Summary.text().find("src/a.cpp") == std::string::npos, "and no line holds a word or a path");
+		}
+
+		// A second proposal is discarded; one for a closed chat stays judged.
+		reply = "```bpr-finding-edit\n{\"schema\":\"bpr.finding-edit.v1\",\"label\":\"nitpick\"}\n```";
+		static_cast<void>(edits.ask(agent, "make it a nitpick"));
+		lane.drain();
+		decided.drain();
+		expect(shown.back().Open->Edit && shown.back().Open->Edit->After.Label == "nitpick", "another proposal waits");
+		expect(!edits.discard_edit(id) && edits.discard_edit(shown.back().Open->Edit->Id) && !shown.back().Open->Edit && shown.back().Open->Subject.Finding->Label == "issue", "Discard drops it and changes nothing");
+		expect(edits.apply_edit(id, core::finding_edit_scope::finding).Refusal == core::finding_edit_refusal::no_proposal, "and there is nothing left to apply");
+		edits.close();
+		expect(edits.apply_edit(id, core::finding_edit_scope::finding).Refusal == core::finding_edit_refusal::no_proposal && !edits.discard_edit(id), "a closed chat applies nothing");
+	}
+
+	// [[BPR-2465]]. The findings' edits are kept by their own host.
+	{
+		struct memory_store final : application::finding_edit_store_port
+		{
+			std::optional<std::vector<core::finding_edit_record>> Kept = std::vector<core::finding_edit_record>{ };
+			std::vector<core::finding_edit_record>                Written;
+			[[nodiscard]] auto                                    load() -> std::optional<std::vector<core::finding_edit_record>> override { return Kept; }
+			[[nodiscard]] auto                                    store(const core::finding_edit_record& aRecord) -> bool override
+			{
+				Written.push_back(aRecord);
+				return true;
+			}
+		};
+		auto digest        = core::agent_findings_digest{ };
+		digest[0]          = 9U;
+		auto stored        = core::finding_edit_record{ };
+		stored.Findings    = digest;
+		stored.Ordinal     = 1U;
+		stored.Title       = "Kept from before";
+		auto older         = stored;
+		older.Ordinal      = 2U;
+		older.Place        = core::finding_place{ .Path = "src/a.cpp", .First = 7U, .Last = 7U };
+		older.CommentPlace = older.Place;
+		memory_store store;
+		store.Kept = std::vector{ stored, older };
+		held_lane effects;
+		held_lane lane;
+		auto      loaded = 0;
+		auto      kept   = application::finding_edit_host{ { .Store = &store, .Effects = &effects, .Decision = &lane, .Loaded = [&loaded] { ++loaded; } } };
+		auto      moved  = stored;
+		moved.Title.reset();
+		moved.Label = "nitpick";
+		expect(!kept.is_loaded() && kept.remember(moved) && kept.memory().recall(digest, 1U) == moved, "an edit made before the store answered is remembered at once");
+		kept.load();
+		kept.load();
+		effects.drain();
+		lane.drain();
+		effects.drain();
+		lane.drain();
+		expect(kept.is_loaded() && loaded == 1 && kept.memory().recall(digest, 1U) == moved && kept.memory().recall(digest, 2U) == older, "the store is read once; what it kept is adopted under what was remembered meanwhile");
+		expect(store.Written == std::vector{ moved }, "and what changed is written");
+		expect(!kept.remember(older) && store.Written.size() == 1U, "an edit already kept writes nothing");
+		auto restored     = core::finding_edit_record{ };
+		restored.Findings = digest;
+		restored.Ordinal  = 2U;
+		expect(kept.remember(restored) && kept.memory().recall(digest, 2U).empty(), "an empty record restores the finding as its agent wrote it");
+		auto invalid  = moved;
+		invalid.Label = std::string(core::maximum_finding_edit_label_bytes + 1U, 'x');
+		expect(!kept.remember(invalid) && kept.memory().recall(digest, 1U) == moved, "a record beyond its bounds is not kept");
+		effects.drain();
+		lane.drain();
+		expect(store.Written == std::vector{ moved, restored } && kept.is_quiescent(), "writes go one at a time, in order");
+		kept.shutdown();
+		expect(!kept.remember(stored), "after shutdown nothing is remembered");
 	}
 	std::cout << "follow-up-host-tests:pass\n";
 	return EXIT_SUCCESS;

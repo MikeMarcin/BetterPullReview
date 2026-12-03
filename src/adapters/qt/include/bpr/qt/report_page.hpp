@@ -2,6 +2,7 @@
 #define BPR_SRC_ADAPTERS_QT_INCLUDE_BPR_QT_REPORT_PAGE_HPP
 
 #include "bpr/core/agent_report.hpp"
+#include "bpr/core/finding_edit.hpp"
 
 #include <QColor>
 #include <QString>
@@ -134,6 +135,9 @@ namespace bpr::qt {
 		/// [[BPR-2376]]. Put a finding's updated suggested comment in the
 		/// draft it made, which the reviewer changed since.
 		update_draft,
+		/// [[BPR-2465]]. Take back what the reviewer applied to a finding
+		/// from its chat: the finding as its agent wrote it.
+		restore_original,
 	};
 
 	/// \brief [[BPR-2219]] (docs/design/review-report-v1, A). The page's keep
@@ -173,6 +177,11 @@ namespace bpr::qt {
 		/// reviewer changed before a follow-up updated their suggested
 		/// comment: each says its draft differs and offers Update draft.
 		std::vector<std::uint32_t> Outdated;
+		/// [[BPR-2465]]. The findings the reviewer moved or edited from
+		/// their chats, as they stand: each is drawn so
+		/// (`core::edit_report`), and says under its keep action that it was
+		/// moved or edited by the reviewer, with Restore original.
+		std::vector<core::report_item_edit> Edits;
 	};
 
 	/// \brief [[BPR-2219]], round 2 (owner, look review-report-v001: "redesign

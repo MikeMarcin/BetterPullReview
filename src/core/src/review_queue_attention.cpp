@@ -62,6 +62,7 @@ namespace bpr::core {
 		}
 		switch (aBucket) {
 		case attention_bucket::initial_review_requested:
+		case attention_bucket::review_re_requested:
 		case attention_bucket::changed_since_my_review:
 		case attention_bucket::new_comments_or_author_replies:
 		case attention_bucket::fixes_awaiting_verification:
@@ -222,6 +223,8 @@ namespace bpr::core {
 		switch (aBucket) {
 		case attention_bucket::initial_review_requested:
 			return "initial review requested";
+		case attention_bucket::review_re_requested:
+			return "review re-requested";
 		case attention_bucket::changed_since_my_review:
 			return "changed since my review";
 		case attention_bucket::new_comments_or_author_replies:
@@ -324,6 +327,8 @@ namespace bpr::core {
 		switch (aBucket) {
 		case attention_bucket::initial_review_requested:
 			return "You have been asked to review this and have not yet.";
+		case attention_bucket::review_re_requested:
+			return "Your review was requested again.";
 		case attention_bucket::changed_since_my_review:
 			return "The code moved after you reviewed it.";
 		case attention_bucket::new_comments_or_author_replies:
@@ -358,7 +363,13 @@ namespace bpr::core {
 
 	auto review_followup_for(const queue_item& aItem) noexcept -> review_followup
 	{
-		if (aItem.Membership.authored() || aItem.Bucket != attention_bucket::changed_since_my_review) {
+		if (aItem.Membership.authored()) {
+			return review_followup::none;
+		}
+		if (aItem.Bucket == attention_bucket::review_re_requested) {
+			return review_followup::re_requested;
+		}
+		if (aItem.Bucket != attention_bucket::changed_since_my_review) {
 			return review_followup::none;
 		}
 		switch (aItem.Facts.MyReview.Verdict) {
@@ -371,12 +382,52 @@ namespace bpr::core {
 		return review_followup::none;
 	}
 
+	auto seen_offered(const queue_item& aItem) noexcept -> bool
+	{
+		switch (review_followup_for(aItem)) {
+		case review_followup::seen:          return true;
+		case review_followup::re_requested:  return seen_followup_verdict(aItem.Facts.MyReview.Verdict) && aItem.Facts.MyReview.NewCommits && !aItem.Facts.Waiting.Head.empty();
+		case review_followup::approve_again:
+		case review_followup::none:          break;
+		}
+		return false;
+	}
+
+	namespace {
+		/// [[BPR-2466]]. What a re-requested review says and offers: Approve
+		/// and Comment as ever, "Approve again" over an approval, and Seen
+		/// only while commits since my review are unseen.
+		[[nodiscard]] auto re_requested_words(const queue_item& aItem) noexcept -> review_followup_words
+		{
+			auto       words = review_followup_words{ .Followup = review_followup::re_requested, .Standing = review_standing::review_re_requested };
+			const auto was   = aItem.Facts.MyReview.Verdict;
+			if (was == my_review_verdict::approved || was == my_review_verdict::dismissed) {
+				words.Approve    = "Approve again";
+				words.ApproveTip = "Submits a new approval for the current commits.";
+			}
+			switch (was) {
+			case my_review_verdict::approved:          words.Note = "Your review was requested again. Your approval still stands on GitHub."; break;
+			case my_review_verdict::dismissed:         words.Note = "Your review was requested again. GitHub dismissed your earlier approval."; break;
+			case my_review_verdict::changes_requested: words.Note = "Your review was requested again. Your change request still stands on GitHub."; break;
+			case my_review_verdict::commented:
+			case my_review_verdict::none:              words.Note = "Your review was requested again. Your comments stand as they are."; break;
+			}
+			if (seen_offered(aItem)) {
+				words.Seen    = "Seen";
+				words.SeenTip = "Marks the new commits seen. Nothing is submitted to GitHub; your review is still requested.";
+				words.Stands  = "your review is still requested";
+			}
+			return words;
+		}
+	} // namespace
+
 	auto review_followup_words_for(const queue_item& aItem) noexcept -> review_followup_words
 	{
 		auto       words   = review_followup_words{ };
 		const auto verdict = aItem.Facts.MyReview.Verdict;
 		words.Followup     = review_followup_for(aItem);
 		switch (words.Followup) {
+		case review_followup::re_requested: return re_requested_words(aItem);
 		case review_followup::seen:
 			words.Seen = "Seen";
 			switch (verdict) {
@@ -432,6 +483,15 @@ namespace bpr::core {
 			return attention_bucket::initial_review_requested;
 		}
 
+		// [[BPR-2466]]. But somebody can add them back: a request naming me
+		// that is open while I hold a submitted review was made after it,
+		// whatever my verdict. Seen does not clear it; a new review does,
+		// because GitHub then takes me out of the requests. Never on a pull
+		// request I authored.
+		if (aActivity.RerequestedSinceMyReview && !aMembership.authored()) {
+			return attention_bucket::review_re_requested;
+		}
+
 		// [[BPR-0989]]. Everything below is read from activity. With none read,
 		// the answer is that it is not known, never that it is quiet.
 		if (!aActivity.Known) {
@@ -481,9 +541,9 @@ namespace bpr::core {
 		[[nodiscard]] auto queue_rank(const queue_item& aItem) noexcept -> std::pair<unsigned, unsigned>
 		{
 			if (const auto move = next_move_for(aItem); move && *move != authored_next_move::waiting) {
-				return { 2U * static_cast<unsigned>(attention_bucket::fixes_awaiting_verification) + 1U, static_cast<unsigned>(*move) };
+				return { 2U * attention_rank(attention_bucket::fixes_awaiting_verification) + 1U, static_cast<unsigned>(*move) };
 			}
-			return { 2U * static_cast<unsigned>(aItem.Bucket), 0U };
+			return { 2U * attention_rank(aItem.Bucket), 0U };
 		}
 	} // namespace
 

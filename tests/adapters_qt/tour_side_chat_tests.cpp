@@ -614,7 +614,9 @@ auto main(int argc, char** argv) -> int
 	expect(stopGlyph->isChecked() && chat->turns_about(partThread) == 2U, "Stop 1's glyph is pressed now; Stop 2's chat keeps its turns");
 	auto* const route = editor.findChild<QListWidget*>(QStringLiteral("tourOutline"));
 	expect(route != nullptr && route->item(0)->data(Qt::UserRole + 10).toBool(), "the stop is marked on the route");
-	expect(std::ranges::count(actions, qt::tour_editor_action::navigate_stop) >= 1, "the stop's lines are shown in the code");
+	// RFC-BPR-0133. In the tour's tab a stop shows its own lines on its card:
+	// going to it, or opening its chat, leaves the tab in front.
+	expect(std::ranges::count(actions, qt::tour_editor_action::navigate_stop) == 0, "the stop's chat opens without leaving the tour's tab for the code");
 	expect(chat->subject()->text() == QStringLiteral("Stop 1, Why") && chat->findChild<QLabel*>(QStringLiteral("tourSideChatQuote"))->text() == QStringLiteral("src/item.cpp, lines 4 to 6"), "the top names the stop and its lines");
 	settle();
 	expect(offered()
@@ -622,7 +624,7 @@ auto main(int argc, char** argv) -> int
 		   "AC1 the empty stop chat offers the stop's prompts: " + offered().join(QLatin1Char('|')).toStdString());
 	actions.clear();
 	chat->show_button()->click();
-	expect(chat->show_button()->text() == QStringLiteral("Show in code") && std::ranges::count(actions, qt::tour_editor_action::navigate_stop) >= 1, "Show in code goes to it again");
+	expect(chat->show_button()->text() == QStringLiteral("Show in code") && std::ranges::count(actions, qt::tour_editor_action::navigate_stop) >= 1, "Show in code goes to the stop's code, from the tour's tab too");
 	// [[BPR-1934]] v002. Text selected in the stop's explanation: Explain the
 	// selected block asks about exactly it, quoted, in the stop's chat.
 	{
@@ -824,8 +826,11 @@ auto main(int argc, char** argv) -> int
 		settle();
 		const auto under = [chat] {
 			auto visible = QStringList{ };
-			for (auto* const child : chat->findChildren<QWidget*>(Qt::FindDirectChildrenOnly)) {
-				if (child->isVisibleTo(chat) && child->objectName() != QStringLiteral("tourSideChatScroll") && child->y() > chat->findChild<QWidget*>(QStringLiteral("tourSideChatScroll"))->geometry().bottom()) {
+			// The column's parts under its header row stand in its body,
+			// beside the transcript.
+			auto* const scroll = chat->findChild<QWidget*>(QStringLiteral("tourSideChatScroll"));
+			for (auto* const child : scroll->parentWidget()->findChildren<QWidget*>(Qt::FindDirectChildrenOnly)) {
+				if (child->isVisibleTo(chat) && child != scroll && child->y() > scroll->geometry().bottom()) {
 					visible << child->objectName();
 				}
 			}
@@ -856,7 +861,7 @@ auto main(int argc, char** argv) -> int
 			auto* const row = chat->header();
 			expect(history->parentWidget() == row && chat->close_button()->parentWidget() == row && chat->show_button()->parentWidget() == row && chat->subject()->parentWidget() == row,
 				   "the header's parts are the shared row's own");
-			expect(row->geometry().bottom() < chat->findChild<QWidget*>(QStringLiteral("tourSideChatScroll"))->geometry().top() && history->geometry().right() < chat->close_button()->geometry().left()
+			expect(row->geometry().bottom() < chat->findChild<QWidget*>(QStringLiteral("tourSideChatScroll"))->mapTo(chat, QPoint{ 0, 0 }).y() && history->geometry().right() < chat->close_button()->geometry().left()
 					   && chat->show_button()->geometry().right() < history->geometry().left() && chat->subject()->geometry().right() < chat->show_button()->geometry().left(),
 				   "the header is one row: the part, Show in code, History, close");
 			expect(row->header().Tool == core::chat_header_tool::history && row->header().offers(core::chat_header_action::other_tour_chats) && !row->header().offers(core::chat_header_action::show_every_run)

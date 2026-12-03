@@ -276,6 +276,53 @@ namespace {
 		expect(state.State.AgentCheck.State == core::setup_check_state::failed && state.State.AgentCheck.Failure == core::agent_setup_failure::not_signed_in,
 			   "an added agent's test turn that fails its sign-in fails Check as not signed in: " + state.CheckDetail);
 	}
+
+	/// [[BPR-2440]]. A sandbox launcher that ignores BetterPullReview's
+	/// working directory and starts Claude in another repo fails fast at init
+	/// on both a chat turn and Check (added agent and wrapped Claude Code).
+	void test_wrong_working_directory_is_refused(const std::filesystem::path& aRoot)
+	{
+		const auto stub   = copy_stub(aRoot, "sandbox-wrapper-wrong-cwd");
+		auto       source = std::make_shared<application::claude_process_wrapper_source>();
+		source->set(text(stub));
+		auto       launcher = adapters::agent::agent_process_launcher{ };
+		auto       wrapped  = application::wrapped_claude_process{ launcher, source, &adapters::agent::inspect_claude_process_wrapper };
+		const auto launch   = tests::plain_agent_launch(shipped_claude(), "Please review this pull request.\n", text(aRoot), no_parent);
+		expect(launch.has_value(), "the chat run builds");
+		const auto ran = wrapped.run(*launch, 20'000);
+		expect(ran.Outcome == application::agent_run_outcome::protocol_failure
+				   && ran.ProtocolFailure == application::agent_protocol_failure::working_directory_mismatch,
+			   "a launcher that starts in another folder fails fast with working_directory_mismatch");
+		expect(ran.ReportedWorkingDirectory == "/sandbox/unrelated-repo", "the reported folder is kept on the result");
+		expect(ran.RefusalReason.find("/sandbox/unrelated-repo") != std::string::npos, "the refusal reason names the wrong folder");
+		expect(ran.Events.empty() && ran.AssistantItems.empty() && ran.NativeHandle.empty(),
+			   "no misleading answer or session handle survives a wrong-folder run");
+
+		// Added Claude agent: Check catches the working-directory mismatch.
+		{
+			auto f = setup_fixture{ };
+			f.Host->add_agent({ .Name = "Wrong-Folder Sandbox Claude", .Protocol = core::agent_protocol::claude_stream_json, .Program = text(stub), .CheckArguments = { "--version" } }, true);
+			f.settle();
+			f.check();
+			const auto state = f.state();
+			expect(state.State.AgentCheck.State == core::setup_check_state::failed
+					   && state.State.AgentCheck.Failure == core::agent_setup_failure::working_directory_mismatch,
+				   "Check catches a custom Claude launcher that ignores BetterPullReview's folder: " + state.CheckDetail);
+			expect(state.CheckDetail.find("reported_cwd: /sandbox/unrelated-repo\n") != std::string::npos,
+				   "Check detail names the folder the launcher started in: " + state.CheckDetail);
+		}
+		// Wrapped Claude Code row: Check also catches it when --version falls back to the probe turn.
+		{
+			auto f = setup_fixture{ };
+			f.Host->add_agent(core::preset_agent_entry(core::setup_agent::claude_code, core::codex_protocol_choice::app_server, text(stub)), true);
+			f.settle();
+			f.check();
+			const auto state = f.state();
+			expect(state.State.AgentCheck.State == core::setup_check_state::failed
+					   && state.State.AgentCheck.Failure == core::agent_setup_failure::working_directory_mismatch,
+				   "Check catches a wrapped Claude Code launcher that ignores BetterPullReview's folder: " + state.CheckDetail);
+		}
+	}
 } // namespace
 
 auto main(int argc, char** argv) -> int
@@ -287,6 +334,7 @@ try {
 	test_check_of_the_claude_code_row(root);
 	test_check_of_an_added_claude_agent(root);
 	test_a_failed_sign_in_ends_at_the_first_retry(root);
+	test_wrong_working_directory_is_refused(root);
 	std::cout << "sandbox-wrapper-tests:pass\n";
 	return EXIT_SUCCESS;
 } catch (...) {

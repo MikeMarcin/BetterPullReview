@@ -389,24 +389,32 @@ try {
 	// [[BPR-1305]]. Home hides Hide Drawers in the window's native menu;
 	// the resident bar offers every window command, disabled. Bind its exact
 	// order to the declared View menu, including commands hidden on Home.
-	auto expectedResident = windowed;
-	expectedResident.ViewItems.clear();
-	for (auto* action : initial->window().view_menu()->actions()) {
-		if (!action->isSeparator() && action->menuRole() != QAction::PreferencesRole) {
-			expectedResident.ViewItems.push_back(action->text().remove(QLatin1Char{ '&' }).toStdString());
+	auto       expectedResident     = windowed;
+	const auto expect_declared_menu = [&](const std::string& aMenu, const QMenu& aDeclared, std::vector<std::string>& aItems, const QAction* aContextualComment) {
+		aItems.clear();
+		for (const auto* action : aDeclared.actions()) {
+			if (!action->isSeparator() && action->menuRole() != QAction::PreferencesRole && action != initial->window().draft_state_action()) {
+				aItems.push_back(action == aContextualComment ? "Comment" : action->text().remove(QLatin1Char{ '&' }).toStdString());
+			}
 		}
-	}
-	const auto viewBegin = expectedResident.Description.find("|View[");
-	const auto viewEnd   = expectedResident.Description.find(']', viewBegin);
-	expect(viewBegin != std::string::npos && viewEnd != std::string::npos, "the native description contains View");
-	auto viewCommands = std::string{ };
-	for (const auto& command : expectedResident.ViewItems) {
-		if (!viewCommands.empty()) {
-			viewCommands += ';';
+		const auto prefix = "|" + aMenu + "[";
+		const auto start  = expectedResident.Description.find(prefix);
+		const auto end    = expectedResident.Description.find(']', start);
+		expect(start != std::string::npos && end != std::string::npos, "the native description contains the declared menu");
+		std::string commands;
+		for (const auto& command : aItems) {
+			if (!commands.empty()) {
+				commands += ';';
+			}
+			commands += command;
 		}
-		viewCommands += command;
-	}
-	expectedResident.Description.replace(viewBegin + 6U, viewEnd - viewBegin - 6U, viewCommands);
+		const auto itemsStart = start + prefix.size();
+		expectedResident.Description.replace(itemsStart, end - itemsStart, commands);
+	};
+	expect_declared_menu("View", *initial->window().view_menu(), expectedResident.ViewItems, nullptr);
+	// Home hides the author-only tour actions and gives Comment a contextual label.
+	// The resident bar also keeps the draft-state action hidden.
+	expect_declared_menu("Pull Request", *initial->window().pull_request_menu(), expectedResident.PullRequestItems, initial->window().comment_action());
 	check_update_menu();
 	initial->window().activateWindow();
 	focus(initial->window(), "focus returns after the update dialog");
@@ -488,11 +496,9 @@ try {
 			   && !native::main_menu_item_is_enabled("Pull Request", "Compose review")
 			   && !native::main_menu_item_is_enabled("Pull Request", "Comment"),
 		   "offered and not actionable, because no window's presentation is theirs to change");
-	// [[BPR-1338]]. Pull Request, read from the window's bar before the close
-	// rather than restated: Open on GitHub joined the window's menu and not
-	// this bar, and only the description comparison below saw it missing.
-	expect(!windowed.PullRequestItems.empty() && resident.PullRequestItems == windowed.PullRequestItems,
-		   "every Pull Request command the window offered is offered in order with no window open");
+	// [[BPR-1338]]. Every declared Pull Request command remains present.
+	expect(!expectedResident.PullRequestItems.empty() && resident.PullRequestItems == expectedResident.PullRequestItems,
+		   "every declared Pull Request command is offered in order with no window open");
 	expect(std::ranges::none_of(resident.PullRequestItems,
 								[](const std::string& aItem) { return native::main_menu_item_is_enabled("Pull Request", aItem); }),
 		   "and none of them acts, because no window has a pull request open");

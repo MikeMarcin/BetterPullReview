@@ -65,6 +65,8 @@ namespace bpr::application {
 		/// Bounded text for Show details after a failed check: the run's
 		/// outcome name and its last output.
 		std::string CheckDetail;
+		/// The entry whose current Check received a matching working directory.
+		std::optional<std::uint32_t> VerifiedWorkingDirectoryEntry;
 		/// Bounded, adapter-redacted workspace diagnostic text, local to this
 		/// setup window and separate from the agent's output.
 		std::string WorkspaceDetail;

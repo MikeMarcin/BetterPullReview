@@ -9494,6 +9494,9 @@ namespace bpr::adapters::git {
 					std::string              Name;
 					std::string              Object;
 					std::vector<std::string> Supporting;
+					/// [[BPR-2463]]. The object of each listed file that is
+					/// a regular blob, by its place in `Supporting`.
+					std::vector<std::pair<std::size_t, std::string>> SupportingObjects;
 				};
 				auto folders = std::vector<folder>{ };
 				auto rest    = std::string_view{ *listed };
@@ -9539,9 +9542,31 @@ namespace bpr::adapters::git {
 					if (file == "SKILL.md" && kind == "blob" && (mode == "100644" || mode == "100755")) {
 						found->Object = std::string{ object };
 					} else if (file != "SKILL.md" && found->Supporting.size() < application::maximum_repository_skill_files) {
+						if (kind == "blob" && (mode == "100644" || mode == "100755")) {
+							found->SupportingObjects.emplace_back(found->Supporting.size(), std::string{ object });
+						}
 						found->Supporting.emplace_back(file);
 					}
 				}
+				// [[BPR-2463]]. A blob's bytes when it is at most `aLimit`;
+				// nothing for a larger one. A failed read fails the whole.
+				const auto blob = [&](const std::string& aObject, const std::size_t aLimit) -> application::publication_git_result<std::optional<std::string>> {
+					const auto size = run(*context, { "cat-file", "-s", aObject }, standard_output_limit, aStop);
+					if (!size) {
+						return std::unexpected{ missing_or(size.error()) };
+					}
+					auto       bytes  = std::uint64_t{ 0U };
+					const auto parsed = std::from_chars(size->data(), size->data() + size->size(), bytes);
+					if (parsed.ec != std::errc{ } || bytes > aLimit) {
+						return std::optional<std::string>{ };
+					}
+					auto text = run(*context, { "cat-file", "blob", aObject }, static_cast<std::size_t>(bytes) + 1U, aStop);
+					if (!text) {
+						return std::unexpected{ missing_or(text.error()) };
+					}
+					return std::optional{ std::move(*text) };
+				};
+				auto reads  = application::maximum_repository_skill_file_reads;
 				auto skills = std::vector<application::repository_skill_file>{ };
 				for (auto& entry : folders) {
 					if (entry.Object.empty()) {
@@ -9560,7 +9585,23 @@ namespace bpr::adapters::git {
 					if (!text) {
 						return std::unexpected{ missing_or(text.error()) };
 					}
-					skills.push_back({ .Root = std::move(entry.Root), .Folder = std::move(entry.Name), .Text = std::move(*text), .Supporting = std::move(entry.Supporting) });
+					auto files = std::vector<core::skill_file>{ };
+					auto total = std::size_t{ 0U };
+					for (const auto& [index, object] : entry.SupportingObjects) {
+						if (reads == 0U || !core::valid_skill_file_path(entry.Supporting[index])) {
+							continue;
+						}
+						--reads;
+						auto read = blob(object, std::min(core::maximum_skill_file_bytes, core::maximum_skill_files_bytes - total));
+						if (!read) {
+							return std::unexpected{ read.error() };
+						}
+						if (*read) {
+							total += (*read)->size();
+							files.push_back({ .Path = entry.Supporting[index], .Bytes = std::move(**read) });
+						}
+					}
+					skills.push_back({ .Root = std::move(entry.Root), .Folder = std::move(entry.Name), .Text = std::move(*text), .Supporting = std::move(entry.Supporting), .Files = std::move(files) });
 				}
 				return skills;
 			}

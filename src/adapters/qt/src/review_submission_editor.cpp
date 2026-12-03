@@ -1041,6 +1041,10 @@ namespace bpr::qt {
 			if (comment.Side == core::diff_side::left) {
 				header += QStringLiteral(" (LEFT)");
 			}
+			// [[BPR-2457]]. Posted on the file, linking that line.
+			if (comment.FileSubject) {
+				header += QStringLiteral(" (file)");
+			}
 			auto body = text_of(comment.Body);
 			while (body.endsWith(QLatin1Char{ '\n' }) || body.endsWith(QLatin1Char{ '\r' })) {
 				body.chop(1);
@@ -1821,7 +1825,9 @@ namespace bpr::qt {
 			for (const auto& comment : comments) {
 				const auto name  = text_of(comment.Path).section(QLatin1Char{ '/' }, -1);
 				const auto lines = comment.StartLine ? QStringLiteral("%1–%2").arg(*comment.StartLine + 1U).arg(comment.Line + 1U) : QString::number(comment.Line + 1U);
-				shown.emplace_back(name, comment.Side == core::diff_side::left ? tr("base %1").arg(lines) : lines);
+				// [[BPR-2457]]. A file comment goes on the file and links its line.
+				const auto at = comment.Side == core::diff_side::left ? tr("base %1").arg(lines) : lines;
+				shown.emplace_back(name, comment.FileSubject ? tr("file, %1").arg(at) : at);
 			}
 			const auto theme       = MarkTheme.value_or(default_feedback_mark_theme(palette()));
 			auto       fileColumn  = 0;
@@ -1836,7 +1842,8 @@ namespace bpr::qt {
 				if (first.isEmpty()) {
 					first = tr("(no text yet)");
 				}
-				const auto spoken = comment.Side == core::diff_side::left
+				const auto spoken = comment.FileSubject ? (comment.Side == core::diff_side::left ? tr("%1, on the file, linking base line %2: %3") : tr("%1, on the file, linking line %2: %3"))
+					: comment.Side == core::diff_side::left
 					? (comment.StartLine ? tr("%1, base lines %2: %3") : tr("%1, base line %2: %3"))
 					: (comment.StartLine ? tr("%1, lines %2: %3") : tr("%1, line %2: %3"));
 				const auto said   = spoken.arg(name, lines, first);
@@ -1901,7 +1908,24 @@ namespace bpr::qt {
 				// [[RFC-BPR-0090]]. A held suggestion says why under its row
 				// and offers Convert beside Delete (owner, Q3).
 				const auto held = Held.find(comment.Draft);
-				if (held != Held.end()) {
+				if (held != Held.end() && held->second.Unattachable.says()) {
+					// The comment GitHub cannot attach: the same warning, with
+					// the same actions, as the comment itself shows.
+					auto* const column = new QVBoxLayout{ };
+					column->setContentsMargins(0, 0, 0, 2);
+					column->setSpacing(4);
+					column->addWidget(open);
+					auto* const notice = new unattachable_notice_view{ QStringLiteral("wholeReviewPendingUnattachable"), row };
+					notice->present(held->second.Unattachable);
+					notice->set_dispatch([this, comment](const core::unattachable_action aAction) {
+						if (PendingUnattachable) {
+							PendingUnattachable(comment, aAction);
+						}
+					});
+					column->addWidget(notice);
+					across->addLayout(column, 1);
+					open->setAccessibleDescription(held->second.Unattachable.Reason);
+				} else if (held != Held.end()) {
 					auto* const column = new QVBoxLayout{ };
 					column->setContentsMargins(0, 0, 0, 0);
 					column->setSpacing(1);
@@ -1920,7 +1944,7 @@ namespace bpr::qt {
 				} else {
 					across->addWidget(open, 1);
 				}
-				if (held != Held.end() && !held->second.Convert.isEmpty()) {
+				if (held != Held.end() && !held->second.Unattachable.says() && !held->second.Convert.isEmpty()) {
 					auto* const convert = new quiet_tool_button{ row };
 					convert->setObjectName(QStringLiteral("wholeReviewPendingConvert"));
 					convert->setText(held->second.Convert);
@@ -2020,8 +2044,8 @@ namespace bpr::qt {
 			return found != Held.end() && found->second.Kind == held_kind::unplaceable_line;
 		}))
 												 : 0U;
-		const auto heldWords = placed == held ? (held == 1U ? tr("1 comment GitHub can't place in a review is held. Publish it as a file comment or delete it first.")
-															: tr("%1 comments GitHub can't place in a review are held. Publish them as file comments or delete them first.").arg(held))
+		const auto heldWords = placed == held ? (held == 1U ? tr("1 comment GitHub can't attach to its line is held. Move it, post it on the file, or delete it first.")
+															: tr("%1 comments GitHub can't attach to their lines are held. Move each, post it on the file, or delete it first.").arg(held))
 			: placed == 0U                    ? (held == 1U ? tr("1 suggestion GitHub cannot apply is held. Convert it or delete it first.")
 															: tr("%1 suggestions GitHub cannot apply are held. Convert them or delete them first.").arg(held))
 											  : tr("%1 comments are held. Convert or publish each one, or delete it, first.").arg(held);
@@ -2468,6 +2492,10 @@ namespace bpr::qt {
 	void review_submission_editor::set_pending_convert(std::function<void(const core::review_submission_comment&)> aConvert)
 	{
 		PendingConvert = std::move(aConvert);
+	}
+	void review_submission_editor::set_pending_unattachable(std::function<void(const core::review_submission_comment&, core::unattachable_action)> aAct)
+	{
+		PendingUnattachable = std::move(aAct);
 	}
 	void review_submission_editor::set_discard_observer(std::function<void()> aObserver)
 	{

@@ -15,6 +15,7 @@
 #include "bpr/qt/pending_veil.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/quiet_tool_button.hpp"
+#include "bpr/qt/text_zoom.hpp"
 #include "bpr/qt/tour_publication_surfaces.hpp"
 
 #include "conversation_glyphs.hpp"
@@ -95,15 +96,42 @@ namespace bpr::qt {
 		/// text. [[BPR-2278]]: the card starts at the route's left, the
 		/// drawer's content edge (its border a pixel in), with the grip
 		/// inside it before the circle.
-		constexpr int card_left = 1;
-		constexpr int ring_left = 16;
-		constexpr int ring_size = 22;
-		constexpr int text_left = ring_left + ring_size + 10;
+		constexpr int card_left      = 1;
+		constexpr int ring_left      = 16;
+		constexpr int base_ring_size = 22;
+
+		/// [[BPR-2459]]. The ring a stop's number is drawn in, at \p aPart's
+		/// text zoom: the number grows with the text, and the ring with it.
+		[[nodiscard]] auto ring_size_of(const QWidget* const aPart) -> int
+		{
+			return aPart == nullptr ? base_ring_size : static_cast<int>(std::lround(base_ring_size * text_zoom_factor(*aPart)));
+		}
+
+		/// Where a stop's words start, right of its ring.
+		[[nodiscard]] auto text_left_of(const QWidget* const aPart) -> int { return ring_left + ring_size_of(aPart) + 10; }
+
+		/// A card's words start right of the ring at the zoom it is drawn at.
+		void fit_card_text_left(QWidget& aCard)
+		{
+			if (auto* const column = aCard.layout(); column != nullptr) {
+				auto       margins = column->contentsMargins();
+				const auto left    = text_left_of(&aCard) - 6;
+				if (margins.left() != left) {
+					margins.setLeft(left);
+					column->setContentsMargins(margins);
+				}
+			}
+		}
 		/// [[BPR-1925]] v002. How far a stop's text box reaches round the
 		/// words, into the card's margin: sideways, and up and down (the
 		/// fields are six pixels apart).
 		constexpr qreal stop_text_room          = 8.0;
 		constexpr qreal stop_text_room_vertical = 6.0;
+		/// RFC-BPR-0133. In the tour's tab: the room between two stops' cards,
+		/// and the widest the document's column gets.
+		constexpr int document_card_gap  = 12;
+		constexpr int document_max_width = 860;
+		constexpr int document_margin    = 24;
 
 		[[nodiscard]] auto mixed(const QColor& aFrom, const QColor& aTo, const qreal aShare) -> QColor
 		{
@@ -357,11 +385,18 @@ namespace bpr::qt {
 			{
 				setObjectName(QStringLiteral("tourProposedStop"));
 				auto* const column = new QVBoxLayout{ this };
-				column->setContentsMargins(text_left - 6, 10, 12, 10);
+				column->setContentsMargins(text_left_of(this) - 6, 10, 12, 10);
 			}
 			int Number = 0;
 
 		protected:
+			void changeEvent(QEvent* aEvent) override
+			{
+				QWidget::changeEvent(aEvent);
+				if (aEvent->type() == QEvent::FontChange || aEvent->type() == QEvent::ParentChange) {
+					fit_card_text_left(*this);
+				}
+			}
 			void paintEvent(QPaintEvent* /*aEvent*/) override
 			{
 				auto painter = QPainter{ this };
@@ -381,13 +416,14 @@ namespace bpr::qt {
 					return;
 				}
 				// The rail from the stop before, and the ring.
-				const auto centre = QPointF{ ring_left + ring_size / 2.0, 10.0 + ring_size / 2.0 };
-				auto       rail   = grey;
+				const auto ringSize = ring_size_of(this);
+				const auto centre   = QPointF{ ring_left + ringSize / 2.0, 10.0 + ringSize / 2.0 };
+				auto       rail     = grey;
 				rail.setAlphaF(0.55F);
 				painter.setPen(QPen{ rail, 2.0, Qt::DashLine });
-				painter.drawLine(QPointF{ centre.x(), 0.0 }, QPointF{ centre.x(), centre.y() - ring_size / 2.0 });
-				painter.drawLine(QPointF{ centre.x(), centre.y() + ring_size / 2.0 }, QPointF{ centre.x(), static_cast<qreal>(height()) });
-				const auto ring = QRectF{ centre.x() - ring_size / 2.0, centre.y() - ring_size / 2.0, static_cast<qreal>(ring_size), static_cast<qreal>(ring_size) };
+				painter.drawLine(QPointF{ centre.x(), 0.0 }, QPointF{ centre.x(), centre.y() - ringSize / 2.0 });
+				painter.drawLine(QPointF{ centre.x(), centre.y() + ringSize / 2.0 }, QPointF{ centre.x(), static_cast<qreal>(height()) });
+				const auto ring = QRectF{ centre.x() - ringSize / 2.0, centre.y() - ringSize / 2.0, static_cast<qreal>(ringSize), static_cast<qreal>(ringSize) };
 				painter.setPen(QPen{ grey, 1.6 });
 				painter.setBrush(base);
 				painter.drawEllipse(ring.adjusted(1.0, 1.0, -1.0, -1.0));
@@ -624,7 +660,7 @@ namespace bpr::qt {
 				setAccessibleName(tr("Collapse stop"));
 				setToolTip(tr("Collapse this stop (Space)"));
 			}
-			[[nodiscard]] auto sizeHint() const -> QSize override { return { ring_size + 4, ring_size + 4 }; }
+			[[nodiscard]] auto sizeHint() const -> QSize override { return { ring_size_of(this) + 4, ring_size_of(this) + 4 }; }
 
 		protected:
 			void keyPressEvent(QKeyEvent* aEvent) override
@@ -673,7 +709,7 @@ namespace bpr::qt {
 		protected:
 			void mousePressEvent(QMouseEvent* aEvent) override
 			{
-				const auto bottom = std::max(8 + ring_size + 4, HeaderBottom ? HeaderBottom() : 0);
+				const auto bottom = std::max(8 + ring_size_of(this) + 4, HeaderBottom ? HeaderBottom() : 0);
 				if (aEvent->button() == Qt::LeftButton && aEvent->position().y() <= bottom && Toggle) {
 					aEvent->accept();
 					Toggle();
@@ -685,6 +721,14 @@ namespace bpr::qt {
 			{
 				QWidget::resizeEvent(aEvent);
 				place_ring();
+			}
+			void changeEvent(QEvent* aEvent) override
+			{
+				QWidget::changeEvent(aEvent);
+				if (aEvent->type() == QEvent::FontChange || aEvent->type() == QEvent::ParentChange) {
+					fit_card_text_left(*this);
+					place_ring();
+				}
 			}
 			void contextMenuEvent(QContextMenuEvent* aEvent) override
 			{
@@ -703,19 +747,165 @@ namespace bpr::qt {
 		private:
 			void place_ring()
 			{
-				Ring->setGeometry(ring_left - 2, 8 - 2, ring_size + 4, ring_size + 4);
+				const auto ringSize = ring_size_of(this);
+				Ring->setGeometry(ring_left - 2, 8 - 2, ringSize + 4, ringSize + 4);
 				Ring->raise();
 			}
 			std::function<void()> Toggle;
 			std::function<int()>  HeaderBottom;
 		};
 
+		/// \brief RFC-BPR-0133 ([[BPR-2446]]). A stop of the tour's tab that is
+		/// not the open one: its title, its place, its explanation with its own
+		/// lines under it, and its row. A press on it opens the stop; its
+		/// pencil opens it written.
+		class stop_read_card final : public QWidget
+		{
+		public:
+			explicit stop_read_card(QWidget* aParent = nullptr)
+				: QWidget{ aParent }
+			{
+				setObjectName(QStringLiteral("tourStopReadCard"));
+				setAutoFillBackground(false);
+				auto* const column = new QVBoxLayout{ this };
+				column->setContentsMargins(text_left_of(this) - 6, 10, 12, 10 + document_card_gap);
+				column->setSpacing(6);
+				auto* const titleRow = new QHBoxLayout{ };
+				titleRow->setSpacing(6);
+				Title = new QLabel{ this };
+				Title->setObjectName(QStringLiteral("tourStopCardTitle"));
+				Title->setTextFormat(Qt::PlainText);
+				Title->setWordWrap(true);
+				auto bold = Title->font();
+				bold.setWeight(QFont::DemiBold);
+				Title->setFont(bold);
+				Title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+				titleRow->addWidget(Title, 1);
+				auto* const edit = new quiet_tool_button{ this };
+				edit->set_tinted(true);
+				Edit = edit;
+				Edit->setObjectName(QStringLiteral("tourStopCardEdit"));
+				Edit->setIconSize(QSize{ 16, 16 });
+				Edit->setToolButtonStyle(Qt::ToolButtonIconOnly);
+				Edit->setAutoRaise(true);
+				Edit->setFocusPolicy(Qt::StrongFocus);
+				Edit->setAccessibleName(tr("Edit stop"));
+				Edit->setToolTip(tr("Edit the stop's title and explanation"));
+				titleRow->addWidget(Edit, 0, Qt::AlignTop);
+				Chat = new part_chat_toggle{ tr("this stop"), this };
+				Chat->setObjectName(QStringLiteral("tourStopCardChat"));
+				titleRow->addWidget(Chat, 0, Qt::AlignTop);
+				column->addLayout(titleRow);
+				Place = new QLabel{ this };
+				Place->setObjectName(QStringLiteral("tourStopCardPlace"));
+				Place->setTextFormat(Qt::RichText);
+				Place->setWordWrap(true);
+				Place->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
+				Place->setAccessibleDescription(tr("Shows the stop's lines in the code"));
+				column->addWidget(Place);
+				Reader = new markdown_body_view{ this };
+				Reader->setObjectName(QStringLiteral("tourStopCardReader"));
+				Reader->setAccessibleName(tr("Stop explanation"));
+				Reader->set_in_place(true);
+				Reader->set_context_controls(true);
+				Reader->set_empty_body_text(tr("No explanation yet. Use the pencil to write one."));
+				column->addWidget(Reader);
+				Lines = new markdown_body_view{ this };
+				Lines->setObjectName(QStringLiteral("tourStopCardLines"));
+				Lines->setAccessibleName(tr("The stop's code"));
+				Lines->set_in_place(true);
+				Lines->set_context_controls(true);
+				Lines->hide();
+				column->addWidget(Lines);
+				auto* const foot = new QHBoxLayout{ };
+				foot->setSpacing(6);
+				State = new QLabel{ this };
+				State->setObjectName(QStringLiteral("tourStopCardState"));
+				State->setTextFormat(Qt::PlainText);
+				State->setWordWrap(true);
+				State->setForegroundRole(QPalette::PlaceholderText);
+				State->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+				State->hide();
+				foot->addWidget(State, 100);
+				foot->addStretch(1);
+				// The stop's Accept, as the open stop's is: the default look.
+				Accept = new QPushButton{ tr("Accept"), this };
+				Accept->setObjectName(QStringLiteral("tourStopCardAccept"));
+				Accept->setDefault(true);
+				foot->addWidget(Accept, 0, Qt::AlignTop);
+				column->addLayout(foot);
+			}
+			QLabel*             Title  = nullptr;
+			QToolButton*        Edit   = nullptr;
+			part_chat_toggle*   Chat   = nullptr;
+			QLabel*             Place  = nullptr;
+			markdown_body_view* Reader = nullptr;
+			markdown_body_view* Lines  = nullptr;
+			QLabel*             State  = nullptr;
+			QPushButton*        Accept = nullptr;
+			/// The stop it shows, what its place says and its body and lines
+			/// as last set.
+			core::tour_stop_id                 Stop;
+			QString                            PlaceWords;
+			std::string                        Body;
+			std::string                        Code;
+			std::function<void()>              Open;
+			std::function<void(const QPoint&)> Menu;
+
+		protected:
+			void changeEvent(QEvent* aEvent) override
+			{
+				QWidget::changeEvent(aEvent);
+				if (aEvent->type() == QEvent::FontChange || aEvent->type() == QEvent::ParentChange) {
+					fit_card_text_left(*this);
+				}
+			}
+			void mousePressEvent(QMouseEvent* aEvent) override
+			{
+				if (aEvent->button() == Qt::LeftButton && Open) {
+					aEvent->accept();
+					Open();
+					return;
+				}
+				QWidget::mousePressEvent(aEvent);
+			}
+			void contextMenuEvent(QContextMenuEvent* aEvent) override
+			{
+				if (Menu) {
+					aEvent->accept();
+					Menu(aEvent->globalPos());
+					return;
+				}
+				QWidget::contextMenuEvent(aEvent);
+			}
+		};
+
+		/// \brief RFC-BPR-0133. The ground of the tour's tab's head card: the
+		/// stops' cards' own, so the head reads as the first of them.
+		class document_card final : public QWidget
+		{
+		public:
+			using QWidget::QWidget;
+
+		protected:
+			void paintEvent(QPaintEvent* /*aEvent*/) override
+			{
+				auto painter = QPainter{ this };
+				painter.setRenderHint(QPainter::Antialiasing, true);
+				const auto base = palette().color(QPalette::Active, QPalette::Base);
+				const auto ink  = palette().color(QPalette::Active, QPalette::WindowText);
+				painter.setPen(QPen{ mixed(base, ink, 0.16), 1.0 });
+				painter.setBrush(mixed(base, ink, 0.035));
+				painter.drawRoundedRect(QRectF{ rect() }.adjusted(0.5, 0.5, -0.5, -0.5), 8.0, 8.0);
+			}
+		};
+
 		/// \brief [[BPR-1925]] v002. Where a stop's chat toggle sits in its
 		/// route row: at the right, level with its ring.
-		[[nodiscard]] auto route_chat_box(const QRect& aRow, const QFont& aFont, const std::size_t aTurns) -> QRectF
+		[[nodiscard]] auto route_chat_box(const QRect& aRow, const QFont& aFont, const std::size_t aTurns, const int aRingSize) -> QRectF
 		{
 			const auto size = chat_toggle_size(aFont, aTurns);
-			const auto top  = aRow.top() + 8 + (ring_size - size.height()) / 2;
+			const auto top  = aRow.top() + 8 + (aRingSize - size.height()) / 2;
 			// The open card's own toggle sits 12 in from the right; the rows'
 			// share its edge, so no toggle shifts when a stop opens.
 			return QRectF{ static_cast<qreal>(aRow.right() + 1 - 12 - size.width()), static_cast<qreal>(top), static_cast<qreal>(size.width()), static_cast<qreal>(size.height()) };
@@ -730,7 +920,12 @@ namespace bpr::qt {
 		{
 		public:
 			using QStyledItemDelegate::QStyledItemDelegate;
-			bool Page = false;
+			/// RFC-BPR-0133. The tour's tab: every stop is a card on the base
+			/// ground, with its own widget over its row.
+			bool Document = false;
+			/// RFC-BPR-0133. The drawer's follower: a row has no chat toggle,
+			/// no grip and no waiting part's mark.
+			bool Follow = false;
 
 			[[nodiscard]] auto sizeHint(const QStyleOptionViewItem& aOption, const QModelIndex& aIndex) const -> QSize override
 			{
@@ -749,14 +944,14 @@ namespace bpr::qt {
 				const auto* const view    = qobject_cast<const QAbstractScrollArea*>(aOption.widget);
 				const auto        laidOut = view != nullptr && view->viewport()->width() > 0 ? view->viewport()->width() : 300;
 				const auto        width   = std::max(120, aOption.rect.width() > 0 ? aOption.rect.width() : laidOut);
-				auto              height  = 8 + std::max(ring_size, metrics.height()) + 4 + code.height() + 6;
+				auto              height  = 8 + std::max(ring_size_of(aOption.widget), metrics.height()) + 4 + code.height() + 6;
 				const auto        excerpt = aIndex.data(excerpt_role).toString();
-				if (!Page && !excerpt.isEmpty()) {
+				if (!excerpt.isEmpty()) {
 					// The lines `paint` draws it on: the same words, cut to two
 					// lines' length, wrapped at the same width by whole words.
 					// Its length over the width counts a line too few whenever
 					// a word does not fit the end of the first.
-					const auto room  = std::max(1, width - text_left - 11);
+					const auto room  = std::max(1, width - text_left_of(aOption.widget) - 11);
 					const auto drawn = metrics.boundingRect(QRect{ 0, 0, room, 16'384 }, Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, metrics.elidedText(excerpt, Qt::ElideRight, room * 2 - 20));
 					const auto lines = std::clamp(static_cast<int>(std::ceil(static_cast<double>(drawn.height()) / std::max(1, metrics.lineSpacing()))), 1, 2);
 					height += lines * metrics.lineSpacing() + 2;
@@ -782,23 +977,26 @@ namespace bpr::qt {
 				const auto  last       = aIndex.row() + 1 == model->rowCount();
 				const auto  first      = aIndex.row() == 0;
 				const auto  top        = rect.top();
-				const auto  ringCentre = QPointF{ rect.left() + ring_left + ring_size / 2.0, top + 8.0 + ring_size / 2.0 };
+				const auto  ringSize   = ring_size_of(aOption.widget);
+				const auto  ringCentre = QPointF{ rect.left() + ring_left + ringSize / 2.0, top + 8.0 + ringSize / 2.0 };
+				// A card's ground: in the route it hugs its row; in the tour's
+				// tab the cards stand apart.
+				const auto ground = QRectF{ rect.adjusted(card_left, 2, -2, Document ? -document_card_gap : -2) };
 				// The route line, through every stop.
 				auto line = amber;
 				line.setAlphaF(0.55F);
 				aPainter->setPen(QPen{ line, 2.0 });
 				if (!first) {
-					aPainter->drawLine(QPointF{ ringCentre.x(), static_cast<qreal>(rect.top()) }, QPointF{ ringCentre.x(), ringCentre.y() - ring_size / 2.0 });
+					aPainter->drawLine(QPointF{ ringCentre.x(), static_cast<qreal>(rect.top()) }, QPointF{ ringCentre.x(), ringCentre.y() - ringSize / 2.0 });
 				}
 				if (!last) {
-					aPainter->drawLine(QPointF{ ringCentre.x(), ringCentre.y() + ring_size / 2.0 }, QPointF{ ringCentre.x(), static_cast<qreal>(rect.bottom() + 1) });
+					aPainter->drawLine(QPointF{ ringCentre.x(), ringCentre.y() + ringSize / 2.0 }, QPointF{ ringCentre.x(), static_cast<qreal>(rect.bottom() + 1) });
 				}
 				// [[BPR-1925]]. The stop whose chat is beside the tour: the agent's
 				// rule and a faint wash of its accent, under everything else.
 				const auto agent     = agent_accent(palette);
-				const auto discussed = aIndex.data(discussed_role).toBool();
+				const auto discussed = !Follow && aIndex.data(discussed_role).toBool();
 				if (discussed) {
-					const auto ground = QRectF{ rect.adjusted(card_left, 2, -2, -2) };
 					aPainter->setPen(QPen{ mixed(base, agent, 0.45), 1.0 });
 					aPainter->setBrush(mixed(base, agent, 0.10));
 					aPainter->drawRoundedRect(ground, 8.0, 8.0);
@@ -809,10 +1007,9 @@ namespace bpr::qt {
 				// [[BPR-1930]]. A stop a waiting part would remove, merge, split or
 				// move: the proposal's grey, dashed, as a proposed stop is, until
 				// the part is accepted.
-				const auto revision = current ? 0 : aIndex.data(revision_role).toInt();
+				const auto revision = current || Follow ? 0 : aIndex.data(revision_role).toInt();
 				const auto grey     = route_grey(palette);
 				if (!discussed && revision != 0) {
-					const auto ground = QRectF{ rect.adjusted(card_left, 2, -2, -2) };
 					aPainter->setPen(QPen{ mixed(base, grey, 0.55), 1.0, Qt::DashLine });
 					aPainter->setBrush(hovered || selected ? QBrush{ mixed(window, ink, 0.04) } : QBrush{ Qt::NoBrush });
 					aPainter->drawRoundedRect(ground, 8.0, 8.0);
@@ -821,10 +1018,11 @@ namespace bpr::qt {
 					aPainter->drawRoundedRect(QRectF{ ground.left(), ground.top() + 6.0, 3.0, ground.height() - 12.0 }, 1.5, 1.5);
 				}
 				// The current stop's ground, and the selection's.
-				if (!discussed && revision == 0 && (current || selected || hovered)) {
-					const auto ground = QRectF{ rect.adjusted(card_left, 2, -2, -2) };
-					aPainter->setPen(current ? QPen{ mixed(base, amber, 0.55), 1.0 } : Qt::NoPen);
-					aPainter->setBrush(current ? base : mixed(window, ink, selected ? 0.07 : 0.04));
+				if (!discussed && revision == 0 && (current || selected || hovered || Document)) {
+					aPainter->setPen(current ? QPen{ mixed(base, amber, 0.55), 1.0 } : Document ? QPen{ mixed(base, ink, 0.16), 1.0 }
+																								: QPen{ Qt::NoPen });
+					aPainter->setBrush(current && !Document ? base : Document ? mixed(base, ink, 0.035)
+																			  : mixed(window, ink, selected ? 0.07 : 0.04));
 					aPainter->drawRoundedRect(ground, 8.0, 8.0);
 					if (current) {
 						aPainter->setPen(Qt::NoPen);
@@ -833,7 +1031,7 @@ namespace bpr::qt {
 					}
 				}
 				// The grip, while it can be taken.
-				if (Page || hovered || selected) {
+				if (!Document && !Follow && (hovered || selected)) {
 					aPainter->setPen(Qt::NoPen);
 					aPainter->setBrush(faint);
 					for (int row = -1; row <= 1; ++row) {
@@ -844,7 +1042,7 @@ namespace bpr::qt {
 				}
 				// The ring: its acceptance.
 				const auto acceptance = static_cast<core::tour_acceptance_state>(aIndex.data(acceptance_role).toInt());
-				const auto ring       = QRectF{ ringCentre.x() - ring_size / 2.0, ringCentre.y() - ring_size / 2.0, static_cast<qreal>(ring_size), static_cast<qreal>(ring_size) };
+				const auto ring       = QRectF{ ringCentre.x() - ringSize / 2.0, ringCentre.y() - ringSize / 2.0, static_cast<qreal>(ringSize), static_cast<qreal>(ringSize) };
 				const auto number     = aIndex.data(number_role).toString();
 				auto       small      = aOption.font;
 				small.setWeight(QFont::DemiBold);
@@ -863,10 +1061,11 @@ namespace bpr::qt {
 					aPainter->setPen(QPen{ green, 1.6 });
 					aPainter->setBrush(base);
 					aPainter->drawEllipse(ring.adjusted(1.0, 1.0, -1.0, -1.0));
-					auto tick = QPainterPath{ };
-					tick.moveTo(ring.left() + 6.5, ring.center().y() + 0.5);
-					tick.lineTo(ring.left() + 9.5, ring.center().y() + 3.5);
-					tick.lineTo(ring.right() - 6.0, ring.center().y() - 3.0);
+					auto       tick  = QPainterPath{ };
+					const auto scale = ring.width() / base_ring_size;
+					tick.moveTo(ring.left() + 6.5 * scale, ring.center().y() + 0.5 * scale);
+					tick.lineTo(ring.left() + 9.5 * scale, ring.center().y() + 3.5 * scale);
+					tick.lineTo(ring.right() - 6.0 * scale, ring.center().y() - 3.0 * scale);
 					aPainter->setBrush(Qt::NoBrush);
 					aPainter->drawPath(tick);
 				} else if (revision == 0) {
@@ -891,9 +1090,9 @@ namespace bpr::qt {
 						aPainter->drawPath(warn);
 					}
 				}
-				// The current stop writes its own title, source and words, in its
-				// card over this row.
-				if (current && !Page && aIndex.data(card_role).toBool()) {
+				// A stop with a card over its row (the open stop; in the tour's
+				// tab, every stop) writes its own title, source and words there.
+				if (aIndex.data(card_role).toBool()) {
 					aPainter->restore();
 					return;
 				}
@@ -902,14 +1101,16 @@ namespace bpr::qt {
 				title.setWeight(QFont::DemiBold);
 				// [[BPR-1930]]. A stop proposed for removal reads struck through.
 				title.setStrikeOut(revision == 1);
-				const auto left = rect.left() + text_left;
+				const auto left = rect.left() + text_left_of(aOption.widget);
 				int        right;
 				// [[BPR-1925]] v002. Every stop's chat toggle at the right of its
 				// title: pressed while its chat is in the column. A click on
 				// it is the outline's (`route_chat_box`).
-				{
+				if (Follow) {
+					right = rect.right() - 10;
+				} else {
 					const auto turns = static_cast<std::size_t>(std::max(0, aIndex.data(chat_role).toInt()));
-					const auto box   = route_chat_box(rect, aOption.font, turns);
+					const auto box   = route_chat_box(rect, aOption.font, turns, ringSize);
 					aPainter->setFont(aOption.font);
 					paint_chat_toggle(*aPainter, box, palette, turns, discussed, hovered && box.contains(aOption.widget != nullptr ? QPointF{ aOption.widget->mapFromGlobal(QCursor::pos()) } : QPointF{ }));
 					right = static_cast<int>(box.left()) - 8;
@@ -934,7 +1135,7 @@ namespace bpr::qt {
 					const auto w            = smallMetrics.horizontalAdvance(words);
 					aPainter->setFont(small);
 					aPainter->setPen(amber);
-					aPainter->drawText(QRect{ right - w, static_cast<int>(ring.top()), w + 1, ring_size }, Qt::AlignRight | Qt::AlignVCenter, words);
+					aPainter->drawText(QRect{ right - w, static_cast<int>(ring.top()), w + 1, ringSize }, Qt::AlignRight | Qt::AlignVCenter, words);
 					auto       warn = QPainterPath{ };
 					const auto wx   = right - w - 14.0;
 					warn.moveTo(wx + 5.0, ring.center().y() - 5.0);
@@ -949,7 +1150,7 @@ namespace bpr::qt {
 				aPainter->setFont(title);
 				aPainter->setPen(revision == 1 ? faint : ink);
 				const auto words = QFontMetrics{ title }.elidedText(aIndex.data(Qt::DisplayRole).toString(), Qt::ElideRight, std::max(10, right - left));
-				aPainter->drawText(QRect{ left, static_cast<int>(ring.top()), std::max(10, right - left), ring_size }, Qt::AlignLeft | Qt::AlignVCenter, words);
+				aPainter->drawText(QRect{ left, static_cast<int>(ring.top()), std::max(10, right - left), ringSize }, Qt::AlignLeft | Qt::AlignVCenter, words);
 				// Its source, in the code's figures.
 				auto       y      = static_cast<int>(ring.bottom()) + 4;
 				const auto source = aIndex.data(source_role).toString();
@@ -969,7 +1170,7 @@ namespace bpr::qt {
 				}
 				// A line or two of its explanation, on the route.
 				const auto excerpt = aIndex.data(excerpt_role).toString();
-				if (!Page && !excerpt.isEmpty()) {
+				if (!excerpt.isEmpty()) {
 					aPainter->setFont(aOption.font);
 					aPainter->setPen(mixed(ink, window, 0.3));
 					const auto bounds = QRect{ left, y, rect.right() - 10 - left, rect.bottom() - y - 4 };
@@ -1092,6 +1293,8 @@ namespace bpr::qt {
 			/// [[BPR-1936]]. A press on the current stop's row while its card
 			/// is collapsed, or Space on it, opens or closes its card.
 			std::function<void()> CardToggle;
+			/// RFC-BPR-0133. The follower: no chat toggle to press, no row to drag.
+			bool Follow = false;
 
 		protected:
 			void mousePressEvent(QMouseEvent* aEvent) override
@@ -1128,13 +1331,13 @@ namespace bpr::qt {
 			}
 			void mouseMoveEvent(QMouseEvent* aEvent) override
 			{
-				viewport()->setCursor(on_handle(aEvent->position().toPoint()) ? Qt::OpenHandCursor : Qt::ArrowCursor);
+				viewport()->setCursor(!Follow && on_handle(aEvent->position().toPoint()) ? Qt::OpenHandCursor : Qt::ArrowCursor);
 				QListWidget::mouseMoveEvent(aEvent);
 			}
 			void startDrag(Qt::DropActions) override
 			{
 				Dragged = currentItem() ? currentItem()->data(Qt::UserRole).toULongLong() : 0;
-				if (!Dragged || !DragFromHandle || selectedItems().empty()) {
+				if (Follow || !Dragged || !DragFromHandle || selectedItems().empty()) {
 					return;
 				}
 				// QAbstractItemView's default drag removes source rows after a
@@ -1172,10 +1375,10 @@ namespace bpr::qt {
 			[[nodiscard]] auto chat_toggle_at(const QPoint& aPosition) const -> int
 			{
 				const auto* item = itemAt(aPosition);
-				if (item == nullptr || (item->data(current_role).toBool() && item->data(card_role).toBool())) {
+				if (Follow || item == nullptr || item->data(card_role).toBool()) {
 					return -1;
 				}
-				const auto box = route_chat_box(visualItemRect(item), font(), static_cast<std::size_t>(std::max(0, item->data(chat_role).toInt())));
+				const auto box = route_chat_box(visualItemRect(item), font(), static_cast<std::size_t>(std::max(0, item->data(chat_role).toInt())), ring_size_of(this));
 				return box.contains(QPointF{ aPosition }) ? row(item) : -1;
 			}
 			bool on_handle(const QPoint& aPosition) const
@@ -1373,15 +1576,20 @@ namespace bpr::qt {
 	{
 		setObjectName(QStringLiteral("reviewTourEditor"));
 		setAccessibleName(tr("Prepare review tour"));
+		// [[BPR-2459]]. Zoomed in the tour's tab, a native button would take
+		// the platform's square bezel and stand cut against its card's edge:
+		// each keeps the interface's size and look, as a drawer's do.
+		keep_native_buttons_at_interface_size(*this);
 		connect(qApp, &QGuiApplication::focusWindowChanged, this, [this](QWindow* aWindow) {
 			// [[BPR-1900]]. A drafting run goes on in the background.
 			if (aWindow != window()->windowHandle() && WritingCancel && !RunningHook && !RunningDraft) {
 				WritingCancel();
 			}
 		});
-		// [[BPR-1593]]. RFC-BPR-0085 D4. One tour, two places: the route in
-		// the drawer (layout A) and the tour page (layout C). Every control
-		// is made once and moved between them, so both are the same tour.
+		// RFC-BPR-0085 D4 and RFC-BPR-0133. One tour, two places: the route
+		// in the drawer (layout A) and the document of the tour's own tab in
+		// the main pane. Every control is made once and moved between them,
+		// so both are the same tour.
 		// [[BPR-1991]]. RFC-BPR-0099, three bands: the head, which says where
 		// the tour stands and carries its one publication action; the route,
 		// the only part that scrolls; and the agent bar, at the bottom at
@@ -1392,6 +1600,20 @@ namespace bpr::qt {
 		Head = new tour_head_bar{ QStringLiteral("tourHead"), this };
 		Head->set_dispatch([this](const core::tour_head_action aAction) { trigger_head(aAction); });
 		bands->addWidget(Head);
+		// RFC-BPR-0133 ([[BPR-2448]]). Edit tour, the follower's one way to
+		// the writer's tools: the tour's tab, at the stop the follower is at.
+		EditTour = new quiet_push_button{ tr("Edit tour"), Head };
+		EditTour->setObjectName(QStringLiteral("tourEditTour"));
+		EditTour->setIcon(conversation_icon(conversation_glyph::edit, palette()));
+		EditTour->setToolTip(tr("Open the tour in its tab, at this stop, to write it"));
+		EditTour->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+		connect(EditTour, &QPushButton::clicked, this, [this] {
+			if (EditTourDispatch) {
+				EditTourDispatch();
+			}
+		});
+		Head->set_trailing(EditTour);
+		EditTour->hide();
 		RouteScroll = new QScrollArea{ this };
 		// The name the drawer's own scroll area had, which the route now owns.
 		RouteScroll->setObjectName(QStringLiteral("workbenchTourScroll"));
@@ -1443,6 +1665,52 @@ namespace bpr::qt {
 		DraftFailure = new failure_notice_card{ TourAgentPanel };
 		connect(static_cast<failure_notice_card*>(DraftFailure)->Open, &QPushButton::clicked, this, [this] { open_failed_run(); });
 		TourAgentPanel->set_failure_notice(DraftFailure);
+		// RFC-BPR-0133 ([[BPR-2446]]). The tour's tab: over the stops, the
+		// document's title and one line of state, then the head card, which
+		// takes the agent's row and the head while the tab shows.
+		DocHeader = new QWidget{ routeBody };
+		DocHeader->setObjectName(QStringLiteral("tourDocumentHeader"));
+		{
+			auto* const column = new QVBoxLayout{ DocHeader };
+			column->setContentsMargins(0, 22, 0, 4);
+			column->setSpacing(6);
+			DocTitle = new QLabel{ tr("Tour"), DocHeader };
+			DocTitle->setObjectName(QStringLiteral("tourDocumentTitle"));
+			DocTitle->setTextFormat(Qt::PlainText);
+			DocTitle->setWordWrap(true);
+			DocTitle->setTextInteractionFlags(Qt::TextSelectableByMouse);
+			auto title = DocTitle->font();
+			title.setWeight(QFont::DemiBold);
+			title.setPointSizeF(title.pointSizeF() * 1.6);
+			DocTitle->setFont(title);
+			column->addWidget(DocTitle);
+			auto* const stateRow = new QHBoxLayout{ };
+			stateRow->setSpacing(6);
+			DocMark = new QLabel{ DocHeader };
+			DocMark->setObjectName(QStringLiteral("tourDocumentMark"));
+			DocMark->setFixedSize(16, 16);
+			stateRow->addWidget(DocMark, 0, Qt::AlignTop);
+			DocState = new QLabel{ DocHeader };
+			DocState->setObjectName(QStringLiteral("tourDocumentState"));
+			DocState->setTextFormat(Qt::PlainText);
+			DocState->setWordWrap(true);
+			DocState->setForegroundRole(QPalette::PlaceholderText);
+			DocState->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+			stateRow->addWidget(DocState, 1);
+			column->addLayout(stateRow);
+		}
+		DocHeader->hide();
+		layout->addWidget(DocHeader);
+		HeadCard = new document_card{ routeBody };
+		HeadCard->setObjectName(QStringLiteral("tourDocumentHead"));
+		HeadCard->setAccessibleName(tr("Tour drafting and publication"));
+		{
+			auto* const column = new QVBoxLayout{ HeadCard };
+			column->setContentsMargins(4, 4, 4, 4);
+			column->setSpacing(0);
+		}
+		HeadCard->hide();
+		layout->addWidget(HeadCard);
 		layout->addWidget(TourAgentPanel);
 
 		// What needs saying before the tour: a GitHub tour to load, a save to
@@ -1512,6 +1780,9 @@ namespace bpr::qt {
 		Roadmap->setAccessibleName(tr("Review tour sections"));
 		Roadmap->tabBar()->hide();
 		Roadmap->setDocumentMode(true);
+		// Nothing shows the stack itself: the route and the tour's tab draw
+		// the stops, and what GitHub will show takes the preview.
+		Roadmap->hide();
 
 		// [[BPR-2274]]. A tour is its stops: the route is the tab's one body,
 		// with no steps before it.
@@ -1545,16 +1816,33 @@ namespace bpr::qt {
 		});
 
 		// On GitHub: what publishing sends, and the controls that send it.
-		PublicationPanel = new QWidget{ this };
+		// RFC-BPR-0133: a section of the tour's tab, under its head card,
+		// that Publish… opens and its own Close closes.
+		PublicationPanel = new document_card{ this };
 		PublicationPanel->setObjectName(QStringLiteral("tourPublicationPanel"));
+		PublicationPanel->setAccessibleName(tr("What GitHub will show"));
 		auto* const publication = new QVBoxLayout{ PublicationPanel };
-		publication->setContentsMargins(0, 0, 0, 0);
+		publication->setContentsMargins(14, 12, 14, 12);
 		publication->setSpacing(8);
+		auto* const onGithubRow = new QHBoxLayout{ };
+		onGithubRow->setSpacing(6);
 		auto* const onGithub = new QLabel{ tr("On GitHub"), PublicationPanel };
 		auto        heading  = onGithub->font();
 		heading.setWeight(QFont::DemiBold);
 		onGithub->setFont(heading);
-		publication->addWidget(onGithub);
+		onGithubRow->addWidget(onGithub, 1);
+		auto* const closePublication = new quiet_tool_button{ PublicationPanel };
+		closePublication->set_tinted(true);
+		closePublication->setObjectName(QStringLiteral("tourPublicationClose"));
+		closePublication->setIcon(drawer_icon(drawer_glyph::close, palette()));
+		closePublication->setIconSize(QSize{ 14, 14 });
+		closePublication->setToolButtonStyle(Qt::ToolButtonIconOnly);
+		closePublication->setAutoRaise(true);
+		closePublication->setAccessibleName(tr("Close what GitHub will show"));
+		closePublication->setToolTip(tr("Close what GitHub will show. Publish… opens it again."));
+		connect(closePublication, &QToolButton::clicked, this, [this] { show_publication(false); });
+		onGithubRow->addWidget(closePublication, 0, Qt::AlignTop);
+		publication->addLayout(onGithubRow);
 		// [[BPR-1992]]. A refusal or failure first, in the error role; then
 		// the form the plan chose, with the stops that forced it; then the
 		// steps, which advance as GitHub confirms each.
@@ -1693,9 +1981,10 @@ namespace bpr::qt {
 		repairPreviewLayout->addLayout(repairButtons);
 		RepairPreview->hide();
 		publication->insertWidget(publication->indexOf(RepairList) + 1, RepairPreview);
-		auto* const sendRow = new QHBoxLayout{ };
-		sendRow->setSpacing(6);
-		const auto button = [&](const QString& aLabel, const QString& aName, tour_editor_action aAction) {
+		// Rows that wrap: in a narrow tab each button keeps its words on a
+		// row of its own rather than being squeezed.
+		auto* const sendRow = new detail::wrapping_row{ nullptr, 6, 6 };
+		const auto  button  = [&](const QString& aLabel, const QString& aName, tour_editor_action aAction) {
 			QPushButton* value = aAction == tour_editor_action::preview_publication
 				? static_cast<QPushButton*>(new quiet_push_button{ aLabel, PublicationPanel })
 				: new QPushButton{ aLabel, PublicationPanel };
@@ -1707,11 +1996,9 @@ namespace bpr::qt {
 		PreparePublication = button(tr("Preview"), QStringLiteral("tourPreparePublication"), tour_editor_action::preview_publication);
 		PublishTour        = button(tr("Publish tour"), QStringLiteral("tourPublish"), tour_editor_action::publish_publication);
 		PublishTour->setDefault(true);
-		sendRow->addStretch(1);
 		publication->addLayout(sendRow);
-		auto* const recoverRow = new QHBoxLayout{ };
-		recoverRow->setSpacing(6);
-		const auto recover = [&](const QString& aLabel, const QString& aName, tour_editor_action aAction) {
+		auto* const recoverRow = new detail::wrapping_row{ nullptr, 6, 6 };
+		const auto  recover    = [&](const QString& aLabel, const QString& aName, tour_editor_action aAction) {
 			QPushButton* value = aAction == tour_editor_action::resume_publication ? new QPushButton{ aLabel, PublicationPanel } : static_cast<QPushButton*>(new quiet_push_button{ aLabel, PublicationPanel });
 			value->setObjectName(aName);
 			value->setFlat(true);
@@ -1725,7 +2012,6 @@ namespace bpr::qt {
 		ResumeTour->setToolTip(tr("Resume captured publication"));
 		ReconcileTour->setToolTip(tr("Check publication status"));
 		StopTour->setToolTip(tr("Stop publication"));
-		recoverRow->addStretch(1);
 		publication->addLayout(recoverRow);
 		present_publication({ });
 
@@ -1752,41 +2038,20 @@ namespace bpr::qt {
 		routeLayout->setContentsMargins(10, 8, 10, 6);
 		routeLayout->setSpacing(10);
 		layout->addWidget(RouteColumn, 1);
+		// The stops, placed once: the same column in the drawer and in the
+		// tour's tab, as tall as its stops, scrolled by the area round it.
+		routeLayout->addWidget(Brief);
+		routeLayout->addStretch(1);
+		StopsSlot->layout()->addWidget(ProposedOrder);
+		StopsSlot->layout()->addWidget(Outline);
+		StopsSlot->layout()->addWidget(ProposedStops);
+		StopsSlot->layout()->addWidget(OutlineTools);
+		Outline->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		Outline->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		Outline->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 
-		// The page: the outline, the section, and what GitHub will show.
-		PageColumns = new QWidget{ this };
-		PageColumns->setObjectName(QStringLiteral("tourPage"));
-		auto* const pageRow = new QHBoxLayout{ PageColumns };
-		pageRow->setContentsMargins(0, 0, 0, 0);
-		pageRow->setSpacing(0);
-		PageLeft = new QWidget{ PageColumns };
-		PageLeft->setObjectName(QStringLiteral("tourPageOutline"));
-		PageLeft->setFixedWidth(290);
-		auto* const leftColumn = new QVBoxLayout{ PageLeft };
-		leftColumn->setContentsMargins(14, 14, 10, 14);
-		leftColumn->setSpacing(10);
-		auto* const pageTitle = new QLabel{ tr("Review tour"), PageLeft };
-		pageTitle->setObjectName(QStringLiteral("tourPageTitle"));
-		auto titleFont = pageTitle->font();
-		titleFont.setWeight(QFont::DemiBold);
-		titleFont.setPointSizeF(titleFont.pointSizeF() * 1.15);
-		pageTitle->setFont(titleFont);
-		leftColumn->addWidget(pageTitle);
-		pageRow->addWidget(PageLeft);
-		auto* const centre       = new QWidget{ PageColumns };
-		auto* const centreColumn = new QVBoxLayout{ centre };
-		centreColumn->setContentsMargins(18, 14, 18, 14);
-		centreColumn->addWidget(Roadmap, 1);
-		pageRow->addWidget(centre, 1);
-		auto* const right = new QWidget{ PageColumns };
-		right->setObjectName(QStringLiteral("tourPageGithub"));
-		right->setFixedWidth(360);
-		PageRight               = right;
-		auto* const rightColumn = new QVBoxLayout{ right };
-		rightColumn->setContentsMargins(14, 14, 14, 14);
-		rightColumn->addWidget(PublicationPanel, 1);
-		pageRow->addWidget(right);
-		layout->addWidget(PageColumns, 1);
+		PublicationPanel->hide();
+		layout->insertWidget(layout->indexOf(RouteColumn), PublicationPanel);
 		bands->addWidget(Foot);
 		restyle_agent_features();
 		refresh_agent_features();
@@ -1804,8 +2069,9 @@ namespace bpr::qt {
 				new keyboard_focus_ring{ *widget, QStringLiteral("tourKeyboardFocus") };
 			}
 		}
-		Mode = tour_editor_mode::page;
-		set_mode(tour_editor_mode::route);
+		// The editor is the document until a window stands it in a drawer.
+		Mode = tour_editor_mode::route;
+		set_mode(tour_editor_mode::document);
 		present({ });
 	}
 	void review_tour_editor::set_repair_dispatch(std::function<void(core::tour_stop_id, tour_repair_action)> aDispatch)
@@ -2006,7 +2272,7 @@ namespace bpr::qt {
 		}
 		Selected = aStop;
 		place_stop_card();
-		trigger(tour_editor_action::navigate_stop);
+		arrive_at_stop();
 	}
 
 	void review_tour_editor::present(const application::tour_presentation& aProjection)
@@ -2140,7 +2406,9 @@ namespace bpr::qt {
 	}
 	void review_tour_editor::refresh_preview()
 	{
-		if ((Roadmap->currentIndex() != Roadmap->count() - 1 && Mode != tour_editor_mode::page) || !Shown.Draft) {
+		// The local preview is drawn while something shows it: its hidden
+		// section, or what GitHub will show in the tour's tab.
+		if ((Roadmap->currentIndex() != Roadmap->count() - 1 && !(Mode == tour_editor_mode::document && PublicationOpen)) || !Shown.Draft) {
 			return;
 		}
 		auto body = std::string{ "## Tour stops\n" };
@@ -2224,6 +2492,9 @@ namespace bpr::qt {
 		button->setFocusPolicy(Qt::TabFocus);
 		// [[BPR-1776]]. Raised, as the shared chip: flat it read as a label.
 		aLayout->addWidget(button, 0, Qt::AlignLeft);
+		// Tab from the words reaches their assistance next, before the
+		// stop's own lines the tour's tab shows under them (RFC-BPR-0133).
+		QWidget::setTabOrder(aEditor, button);
 		// [[BPR-1878]]. RFC-BPR-0043's labels: each says what a click does to
 		// this field, and its tooltip says how, and that Undo restores it.
 		const auto label = [this, aEditor, aHook, button] {
@@ -2331,7 +2602,7 @@ namespace bpr::qt {
 				const auto chosen = aEditor->textCursor().selectedText().replace(QChar::ParagraphSeparator, QLatin1Char('\n')).replace(QChar::LineSeparator, QLatin1Char('\n'));
 				if (auto subject = subject_about(aHook, chosen)) {
 					if (subject->Thread.Kind == core::tour_thread_kind::stop) {
-						trigger(tour_editor_action::navigate_stop);
+						arrive_at_stop();
 					}
 					// [[BPR-2138]]. A fresh run; its proposal waits on the part.
 					static_cast<void>(SideChat->enhance(subject->Thread, std::move(subject->Passage)));
@@ -2540,6 +2811,11 @@ namespace bpr::qt {
 	void review_tour_editor::open_side_chat(const core::tour_thread& aThread, std::optional<core::tour_passage> aPassage) { SideChat->open(aThread, std::move(aPassage)); }
 	void review_tour_editor::toggle_side_chat(const core::tour_thread& aThread)
 	{
+		// RFC-BPR-0133. A tour's chats are its writer's, beside the tour's
+		// tab; the window brings the tab in front as the chat opens.
+		if (!WritingOffered) {
+			return;
+		}
 		// [[BPR-1925]] v002. The open part's toggle closes the column; any
 		// other part's opens (or switches to) its chat.
 		if (SideChat->discussed() == aThread) {
@@ -2551,7 +2827,7 @@ namespace bpr::qt {
 			if (const auto* const stop = selected_stop(); stop == nullptr || stop->Id != aThread.Stop) {
 				go_to_stop(aThread.Stop);
 			}
-			trigger(tour_editor_action::navigate_stop);
+			arrive_at_stop();
 		}
 		SideChat->open(aThread);
 		mark_side_chat();
@@ -2575,12 +2851,12 @@ namespace bpr::qt {
 	void review_tour_editor::open_side_chat_about(const core::writing_hook aHook, const QString& aSelected)
 	{
 		auto subject = subject_about(aHook, aSelected);
-		if (!subject) {
+		if (!subject || !WritingOffered) {
 			return;
 		}
 		// A stop's chat opens with its lines shown in the code beside it.
 		if (subject->Thread.Kind == core::tour_thread_kind::stop) {
-			trigger(tour_editor_action::navigate_stop);
+			arrive_at_stop();
 		}
 		SideChat->open(subject->Thread, std::move(subject->Passage));
 	}
@@ -2649,6 +2925,9 @@ namespace bpr::qt {
 				auto* const item   = Outline->item(index);
 				item->setData(chat_role, static_cast<int>(SideChat->turns_about(thread)));
 				item->setData(discussed_role, discussed == thread);
+				if (auto* const card = Outline->itemWidget(item); card != nullptr && card->objectName() == QStringLiteral("tourStopReadCard")) {
+					static_cast<stop_read_card*>(card)->Chat->present(SideChat->turns_about(thread), discussed == thread);
+				}
 			}
 			Outline->viewport()->update();
 		}
@@ -2667,6 +2946,7 @@ namespace bpr::qt {
 		case core::tour_thread_kind::stop:
 			show_stops();
 			go_to_stop(aThread.Stop);
+			// Show in code says where it goes: from the tour's tab too.
 			trigger(tour_editor_action::navigate_stop);
 			return;
 		}
@@ -2674,7 +2954,7 @@ namespace bpr::qt {
 	void review_tour_editor::ask_about_code(const std::optional<core::tour_source_range>& aSelected)
 	{
 		const auto* const stop = selected_stop();
-		if (stop == nullptr || !Shown.Draft) {
+		if (stop == nullptr || !Shown.Draft || !WritingOffered) {
 			return;
 		}
 		const auto& own   = stop->Mapped ? stop->Mapped : stop->Original;
@@ -2711,7 +2991,7 @@ namespace bpr::qt {
 			}
 		}
 		if (!aSelected) {
-			trigger(tour_editor_action::navigate_stop);
+			arrive_at_stop();
 		}
 		SideChat->open(core::tour_thread{ .Kind = core::tour_thread_kind::stop, .Stop = stop->Id }, std::move(code));
 	}
@@ -2727,10 +3007,76 @@ namespace bpr::qt {
 	}
 	auto review_tour_editor::shown_stop_body(const core::tour_stop& aStop) const -> std::string
 	{
-		if (!ReferenceFiles || !ReferenceNavigate) {
-			return aStop.Body;
+		return !ReferenceFiles || !ReferenceNavigate ? aStop.Body : tour_markdown_with_references(aStop.Body, ReferenceFiles(), ReferencePermalink);
+	}
+	auto review_tour_editor::own_lines_permalink(const core::tour_stop& aStop) const -> std::optional<std::string>
+	{
+		if (!ReferencePermalink) {
+			return std::nullopt;
 		}
-		return tour_markdown_with_references(aStop.Body, ReferenceFiles(), ReferencePermalink);
+		// The most lines one box shows; a longer stop shows its first.
+		constexpr auto    most  = std::uint32_t{ 40U };
+		const auto* const range = aStop.Mapping == core::tour_mapping::author_selected && aStop.Mapped ? &*aStop.Mapped : aStop.Original ? &*aStop.Original
+			: aStop.Mapped                                                                                                               ? &*aStop.Mapped
+																																		 : nullptr;
+		if (range != nullptr) {
+			const auto first = range->First.Line + 1U;
+			const auto last  = std::max(first, range->Last.Line + 1U);
+			return ReferencePermalink(range->Path, first, std::min(last, first + most - 1U), range->First.Side == core::diff_side::left);
+		}
+		if (aStop.Destination) {
+			const auto first = aStop.Destination->FirstLine + 1U;
+			const auto last  = std::max(first, aStop.Destination->LastLine + 1U);
+			return ReferencePermalink(aStop.Destination->Path, first, std::min(last, first + most - 1U), aStop.Destination->Side == core::diff_side::left);
+		}
+		return std::nullopt;
+	}
+	auto review_tour_editor::readers() const -> std::vector<markdown_body_view*>
+	{
+		auto all = std::vector<markdown_body_view*>{ };
+		for (auto* const reader : { StopReader, StopLines, Preview, PublicationPreview }) {
+			if (reader != nullptr) {
+				all.push_back(reader);
+			}
+		}
+		for (int index = 0; Outline != nullptr && index < Outline->count(); ++index) {
+			if (auto* const reader = stop_card_reader(index); reader != nullptr && reader != StopReader) {
+				all.push_back(reader);
+			}
+			if (auto* const lines = stop_card_lines(index); lines != nullptr && lines != StopLines) {
+				all.push_back(lines);
+			}
+		}
+		return all;
+	}
+	void review_tour_editor::dress_reader(markdown_body_view& aReader)
+	{
+		const auto code = ReaderCodeFont.value_or(to_presentation_font(default_typography_settings().Code));
+		aReader.set_code_font(code, 4.0 * QFontMetricsF{ code }.horizontalAdvance(QLatin1Char{ ' ' }));
+		if (CodeTheme) {
+			aReader.set_code_theme(*CodeTheme);
+		}
+		aReader.set_code_syntax_dispatch(CodeSyntaxDispatch);
+		aReader.set_permalink_repository(PermalinkRepository);
+		aReader.set_permalink_dispatch(PermalinkDispatch);
+		aReader.set_link_dispatch([this](const std::string& aLink) {
+			if (!follow_agent_reference(this, QString::fromStdString(aLink), ReferenceNavigate) && OtherLink) {
+				OtherLink(aLink);
+			}
+		});
+	}
+	void review_tour_editor::refresh_stop_reader()
+	{
+		const auto* const stop = selected_stop();
+		if (stop == nullptr || StopReader == nullptr) {
+			return;
+		}
+		StopReader->set_body(shown_stop_body(*stop), "tour-stop-" + std::to_string(stop->Id.value()));
+		if (StopLines != nullptr) {
+			const auto lines = Mode == tour_editor_mode::document ? own_lines_permalink(*stop) : std::nullopt;
+			StopLines->set_body(lines ? *lines + "\n" : std::string{ }, "tour-stop-lines-" + std::to_string(stop->Id.value()));
+			StopLines->setVisible(lines.has_value());
+		}
 	}
 	void review_tour_editor::set_reference_links(agent_reference_files_source aFiles, agent_reference_navigation aNavigate, tour_permalink_source aPermalink, std::function<void(const std::string&)> aOtherLink)
 	{
@@ -2745,10 +3091,40 @@ namespace bpr::qt {
 				OtherLink(aLink);
 			}
 		});
+		// The tab's cards read the same links.
+		for (int index = 0; index < Outline->count(); ++index) {
+			if (auto* const reader = stop_card_reader(index); reader != nullptr && reader != StopReader) {
+				dress_reader(*reader);
+			}
+		}
 	}
-	void review_tour_editor::set_permalink_repository(std::optional<core::markdown_repository> aRepository) { StopReader->set_permalink_repository(std::move(aRepository)); }
-	void review_tour_editor::set_permalink_dispatch(std::function<void(std::vector<application::markdown_blob_snippet_request>)> aDispatch) { StopReader->set_permalink_dispatch(std::move(aDispatch)); }
-	void review_tour_editor::apply_permalink_snippet(const application::markdown_blob_snippet_publication& aSnippet) { StopReader->apply_permalink_snippet(aSnippet); }
+	void review_tour_editor::set_permalink_repository(std::optional<core::markdown_repository> aRepository)
+	{
+		PermalinkRepository = std::move(aRepository);
+		for (auto* const reader : readers()) {
+			if (reader != Preview && reader != PublicationPreview) {
+				reader->set_permalink_repository(PermalinkRepository);
+			}
+		}
+	}
+	void review_tour_editor::set_permalink_dispatch(std::function<void(std::vector<application::markdown_blob_snippet_request>)> aDispatch)
+	{
+		PermalinkDispatch = std::move(aDispatch);
+		for (auto* const reader : readers()) {
+			if (reader != Preview && reader != PublicationPreview) {
+				reader->set_permalink_dispatch(PermalinkDispatch);
+			}
+		}
+	}
+	void review_tour_editor::apply_permalink_snippet(const application::markdown_blob_snippet_publication& aSnippet)
+	{
+		// A reader takes lines only for a permalink its body holds.
+		for (auto* const reader : readers()) {
+			if (reader != Preview && reader != PublicationPreview) {
+				reader->apply_permalink_snippet(aSnippet);
+			}
+		}
+	}
 	void review_tour_editor::review_revision(const core::tour_agent_run_id aRun)
 	{
 		if (!ShownProposal || !Shown.Draft) {
@@ -2785,12 +3161,17 @@ namespace bpr::qt {
 	void review_tour_editor::present_tour_session(const core::tour_agent_session& aSession, const std::optional<core::tour_proposal>& aProposal)
 	{
 		ShownProposal = aProposal;
+		ShownSession  = aSession;
 		// [[BPR-1930]]. A structural part names the stops by the tour's numbers.
 		TourAgentPanel->set_draft(Shown.Draft);
 		TourAgentPanel->present(aSession, aProposal);
 		SideChat->present(aSession, aProposal, Shown.Draft);
 		mark_proposed();
 		restyle_agent_features();
+		// The window's list of the tour's chats follows the session.
+		if (SideChatObserver) {
+			SideChatObserver();
+		}
 	}
 	void review_tour_editor::begin_proposals()
 	{
@@ -2963,9 +3344,11 @@ namespace bpr::qt {
 	}
 	void review_tour_editor::mark_proposed()
 	{
-		ProposedStops->setVisible(ProposedStopCount > 0U);
+		// A proposal waits in the tour's tab, on the parts it changes; the
+		// follower shows the tour as it is.
+		ProposedStops->setVisible(writer() && ProposedStopCount > 0U);
 		const auto orders = ProposedOrder->findChildren<QWidget*>(QStringLiteral("tourProposedStop"), Qt::FindDirectChildrenOnly);
-		ProposedOrder->setVisible(std::ranges::any_of(orders, [](const QWidget* aFrame) { return !aFrame->isHidden(); }));
+		ProposedOrder->setVisible(writer() && std::ranges::any_of(orders, [](const QWidget* aFrame) { return !aFrame->isHidden(); }));
 		apply_route_marks();
 		place_stop_text_proposal();
 	}
@@ -2977,7 +3360,7 @@ namespace bpr::qt {
 			if (!box) {
 				continue;
 			}
-			if (stop != nullptr && stop->Id.value() == id) {
+			if (writer() && stop != nullptr && stop->Id.value() == id) {
 				if (box->parentWidget() != StopFields) {
 					// Before the row Ready, next is in: its last row.
 					StopFieldsLayout->insertWidget(StopFieldsLayout->count() - 1, box);
@@ -3017,8 +3400,9 @@ namespace bpr::qt {
 		// primary action, and while its new text is proposed, the proposal's.
 		const auto writing  = StopView.Mode == core::tour_stop_view_mode::edit;
 		const auto decision = stop != nullptr && Shown.Draft ? core::decide_tour_stop_acceptance(*Shown.Draft, *stop) : core::tour_acceptance_decision{ };
-		const auto yellow   = stop != nullptr && Shown.Draft && !Shown.Draft->ReadOnly && decision.State != core::tour_acceptance_state::accepted;
-		const auto offered  = yellow && !ShowsStopProposal && !writing;
+		// RFC-BPR-0133. Accept is the author's, in the tab and in the follower.
+		const auto yellow  = stop != nullptr && Shown.Draft && !Shown.Draft->ReadOnly && (writer() || WritingOffered) && decision.State != core::tour_acceptance_state::accepted;
+		const auto offered = yellow && !ShowsStopProposal && !writing;
 		// Re-review finding 4: the core's own decision, with the changed files it would be given.
 		const auto need = stop != nullptr && Shown.Draft ? core::tour_stop_accept_need(*Shown.Draft, *stop, Shown.ChangedFiles) : core::tour_accept_need::lines;
 		const auto can  = need == core::tour_accept_need::nothing;
@@ -3125,7 +3509,8 @@ namespace bpr::qt {
 
 	void review_tour_editor::show_draft_status()
 	{
-		if (!RunningDraft) {
+		// A running Draft Tour says so where it was asked: the tour's tab.
+		if (!RunningDraft || !writer()) {
 			DraftStatus->settle({ }, true);
 			DraftStatus->hide();
 			settle_notices();
@@ -3323,12 +3708,22 @@ namespace bpr::qt {
 			Action(aAction);
 		}
 	}
+	void review_tour_editor::arrive_at_stop()
+	{
+		// RFC-BPR-0133. In the tour's tab a stop shows its own lines: choosing
+		// it, or opening its chat, leaves the tab in front. Its place, and
+		// Show in code on its chat, are the presses that open its file.
+		if (Mode == tour_editor_mode::document) {
+			return;
+		}
+		trigger(tour_editor_action::navigate_stop);
+	}
 	void review_tour_editor::show_stops()
 	{
 		Roadmap->setCurrentIndex(0);
 		place_stop_card();
 		const auto* stop = selected_stop();
-		auto* const add  = stop == nullptr && Mode == tour_editor_mode::route ? OutlineTools->findChild<QPushButton*>(QStringLiteral("tourAddStop")) : nullptr;
+		auto* const add  = stop == nullptr ? OutlineTools->findChild<QPushButton*>(QStringLiteral("tourAddStop")) : nullptr;
 		if (add != nullptr) {
 			// [[BPR-1784]]. No stop yet: the step's first control adds one.
 			add->setFocus(Qt::OtherFocusReason);
@@ -3455,7 +3850,7 @@ namespace bpr::qt {
 		connect(Outline, &QListWidget::itemSelectionChanged, this, [this] { update_stop_actions(); });
 		StopMenu = menu;
 		connect(Outline, &QListWidget::customContextMenuRequested, this, [this, menu](const QPoint& aPosition) {
-			if (auto* item = Outline->itemAt(aPosition)) {
+			if (auto* item = Outline->itemAt(aPosition); item != nullptr && writer()) {
 				Outline->setCurrentItem(item, item->isSelected() ? QItemSelectionModel::NoUpdate : QItemSelectionModel::ClearAndSelect);
 				update_stop_actions();
 				menu->popup(Outline->viewport()->mapToGlobal(aPosition));
@@ -3585,7 +3980,9 @@ namespace bpr::qt {
 		Source->setTextFormat(Qt::RichText);
 		Source->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
 		Source->setAccessibleDescription(tr("Shows the stop's lines in the code"));
-		connect(Source, &QLabel::linkActivated, this, [this] { trigger(tour_editor_action::navigate_stop); });
+		connect(Source, &QLabel::linkActivated, this, [this] {
+			trigger(tour_editor_action::navigate_stop);
+		});
 		fields->addWidget(Source);
 		Related = new QListWidget{ StopFields };
 		Related->setObjectName(QStringLiteral("tourRelatedSources"));
@@ -3641,6 +4038,32 @@ namespace bpr::qt {
 		});
 		StopReader->rendered_view()->installEventFilter(this);
 		fields->addWidget(StopReader);
+		// The open stop's own lines, in the tour's tab, where no permalink
+		// shows them (a local draft): the code the window has on hand.
+		Excerpt = new excerpt_view{ StopFields };
+		Excerpt->hide();
+		fields->addWidget(Excerpt);
+		// Written in the tour's tab, the stop keeps its own lines under its
+		// fields (RFC-BPR-0133: "the new stop's fields open over its lines").
+		StopLines = new markdown_body_view{ StopFields };
+		StopLines->setObjectName(QStringLiteral("tourStopLines"));
+		StopLines->setAccessibleName(tr("The stop's code"));
+		StopLines->set_in_place(true);
+		StopLines->set_context_controls(true);
+		StopLines->set_height_observer([this] {
+			if (!StopPlacePending) {
+				StopPlacePending = true;
+				QMetaObject::invokeMethod(
+					this,
+					[this] {
+						StopPlacePending = false;
+						place_stop_card();
+					},
+					Qt::QueuedConnection);
+			}
+		});
+		StopLines->hide();
+		fields->addWidget(StopLines);
 		const auto button = [this](const QString& aText, const QString& aName, QHBoxLayout* aRow, auto aCallback) {
 			// [[BPR-1776]]. Every stop action is the shared chip, raised at
 			// rest, so it reads as something to press.
@@ -3725,6 +4148,9 @@ namespace bpr::qt {
 		// [[BPR-1914]] v003. The read stop's own menu opens its side chat,
 		// with the selected words; [[BPR-2013]] then the stop's context menu.
 		StopReader->set_context_menu_builder([this](QMenu& aMenu) {
+			if (!writer()) {
+				return;
+			}
 			aMenu.addSeparator();
 			aMenu.addAction(tr("Open side chat about this stop"), this, [this] {
 				const auto text = StopReader->rendered_view()->textCursor().selectedText().replace(QChar::ParagraphSeparator, QLatin1Char('\n'));
@@ -3743,7 +4169,7 @@ namespace bpr::qt {
 		// on the row in the route too while there is room; More keeps it after.
 		StopActions->yield(addRelated, true);
 		StopActions->yield(removeRelated, false);
-		connect(Related, &QListWidget::currentRowChanged, removeRelated, [this](const int aRow) { StopActions->want(RemoveRelated, aRow >= 0 && Mode == tour_editor_mode::page); });
+		connect(Related, &QListWidget::currentRowChanged, removeRelated, [this](const int aRow) { StopActions->want(RemoveRelated, aRow >= 0 && Mode == tour_editor_mode::document); });
 		Related->setToolTip(tr("Linked code. Double-click one to open it; choose one, then Unlink, to remove it. The stop's file and lines bring its own lines back."));
 		removeRelated->setToolTip(tr("Removes the linked code chosen in the list above. The code itself is not changed."));
 		connect(Related, &QListWidget::itemActivated, this, [this] { trigger(tour_editor_action::navigate_related); });
@@ -3763,6 +4189,17 @@ namespace bpr::qt {
 		StopFieldsLayout = fields;
 		RemoveStop->setParent(StopFields);
 		nav->addWidget(RemoveStop);
+		// Previous and the next stop: the follower's steps (RFC-BPR-0133).
+		Previous = new quiet_push_button{ tr("Previous"), StopFields };
+		Previous->setObjectName(QStringLiteral("tourPrevious"));
+		connect(Previous, &QPushButton::clicked, this, [this] { next_stop(-1); });
+		nav->addWidget(Previous);
+		Next = new quiet_push_button{ tr("Next"), StopFields };
+		Next->setObjectName(QStringLiteral("tourNext"));
+		connect(Next, &QPushButton::clicked, this, [this] { next_stop(1); });
+		nav->addWidget(Next);
+		Previous->hide();
+		Next->hide();
 		AcceptReason = new QLabel{ StopFields };
 		AcceptReason->setObjectName(QStringLiteral("tourAcceptReason"));
 		AcceptReason->setWordWrap(true);
@@ -3841,11 +4278,7 @@ namespace bpr::qt {
 		SaveStop->setAccessibleDescription(tr("Keeps your edit in your private tour draft and accepts the stop. Nothing is sent to GitHub."));
 		SaveStop->setToolTip(tr("Keep this edit and accept the stop (%1)").arg(QKeySequence{ Qt::CTRL | Qt::Key_Return }.toString(QKeySequence::NativeText)));
 		nav->addWidget(SaveStop);
-		{
-			const auto width = std::max(CancelStop->sizeHint().width(), SaveStop->sizeHint().width());
-			CancelStop->setMinimumWidth(width);
-			SaveStop->setMinimumWidth(width);
-		}
+		even_stop_foot();
 		connect(SaveStop, &QPushButton::clicked, this, [this] { save_stop_edit(); });
 		// [[BPR-2014]], RFC-BPR-0106. Accept, the files' word: it accepts
 		// this stop as it is now (its text, its lines and the code at every
@@ -3872,38 +4305,9 @@ namespace bpr::qt {
 			place_stop_card();
 		});
 
-		// The page's stop: its number and title, Previous and Next, its code.
-		StopsHost               = new QWidget{ Roadmap };
-		auto* const stopsColumn = new QVBoxLayout{ StopsHost };
-		stopsColumn->setContentsMargins(0, 0, 0, 0);
-		stopsColumn->setSpacing(10);
-		StopHeader            = new QWidget{ StopsHost };
-		auto* const headerRow = new QHBoxLayout{ StopHeader };
-		headerRow->setContentsMargins(0, 0, 0, 0);
-		StopHeading = new QLabel{ StopHeader };
-		StopHeading->setObjectName(QStringLiteral("tourStopHeading"));
-		auto headingFont = StopHeading->font();
-		headingFont.setWeight(QFont::DemiBold);
-		headingFont.setPointSizeF(headingFont.pointSizeF() * 1.25);
-		StopHeading->setFont(headingFont);
-		StopHeading->setTextFormat(Qt::PlainText);
-		headerRow->addWidget(StopHeading, 1);
-		Previous = new quiet_push_button{ tr("Previous"), StopHeader };
-		Previous->setObjectName(QStringLiteral("tourPrevious"));
-		Previous->setFlat(true);
-		connect(Previous, &QPushButton::clicked, this, [this] { next_stop(-1); });
-		headerRow->addWidget(Previous);
-		Next = new quiet_push_button{ tr("Next"), StopHeader };
-		Next->setObjectName(QStringLiteral("tourNext"));
-		Next->setFlat(true);
-		connect(Next, &QPushButton::clicked, this, [this] { next_stop(1); });
-		headerRow->addWidget(Next);
-		stopsColumn->addWidget(StopHeader);
-		Excerpt = new excerpt_view{ StopsHost };
-		Excerpt->hide();
-		stopsColumn->addWidget(Excerpt);
-		stopsColumn->addStretch(0);
-		Roadmap->addTab(StopsHost, tr("Tour stops"));
+		// The section stack's first page stands for the stops, which the
+		// route and the tour's tab draw themselves.
+		Roadmap->addTab(new QWidget{ Roadmap }, tr("Tour stops"));
 
 		connect(Outline, &QListWidget::currentRowChanged, this, [this](int aRow) {
 			if (Applying || aRow < 0 || !Shown.Draft || static_cast<std::size_t>(aRow) >= Shown.Draft->Stops.size()) {
@@ -3925,15 +4329,15 @@ namespace bpr::qt {
 			hold_scroll();
 			Selected         = Shown.Draft->Stops[static_cast<std::size_t>(aRow)].Id;
 			SelectionChanged = false;
-			Applying         = true;
+			if (WrittenWhenLeft != Selected) {
+				WrittenWhenLeft = { };
+			}
+			Applying = true;
 			present_stops(false);
 			Applying = false;
 			place_stop_card();
 			refresh_excerpt();
-			if (Mode == tour_editor_mode::page) {
-				Roadmap->setCurrentIndex(0);
-			}
-			trigger(tour_editor_action::navigate_stop);
+			arrive_at_stop();
 		});
 	}
 	void review_tour_editor::present_stops(bool aOwnerChanged)
@@ -4042,8 +4446,8 @@ namespace bpr::qt {
 		}
 		const auto* stop = selected_stop();
 		StopFields->setEnabled(stop != nullptr && !Shown.Loading);
-		UndoStructure->setEnabled(Shown.CanUndo);
-		RedoStructure->setEnabled(Shown.CanRedo);
+		UndoStructure->setEnabled(writer() && Shown.CanUndo);
+		RedoStructure->setEnabled(writer() && Shown.CanRedo);
 		update_stop_actions();
 		if (!stop) {
 			{
@@ -4108,7 +4512,7 @@ namespace bpr::qt {
 		} else if (stop->Destination) {
 			StopReader->set_inline_code_selector(stop->Destination->Path);
 		}
-		StopReader->set_body(shown_stop_body(*stop), "tour-stop-" + std::to_string(stop->Id.value()));
+		refresh_stop_reader();
 		view_stop(core::tour_stop_view_event::open);
 		// [[BPR-1783]]. A stop with no title yet, a new one above all, takes
 		// the keyboard in its title; Tab goes on to the body.
@@ -4119,6 +4523,7 @@ namespace bpr::qt {
 				Title->setFocus(Qt::OtherFocusReason);
 			}
 		}
+		settle_new_stop_keyboard();
 		const auto label = [](const core::tour_source_range& aSource) { return QStringLiteral("%1 · %2:%3–%4 · %5").arg(QString::fromStdString(aSource.Path), aSource.First.Side == core::diff_side::left ? QStringLiteral("base") : QStringLiteral("head")).arg(aSource.First.Line + 1U).arg(aSource.Last.Line + 1U).arg(QString::fromStdString(std::string{ core::canonical_hex(aSource.Commit).view() }).left(12)); };
 		for (int index = 0; index < Outline->count(); ++index) {
 			Outline->item(index)->setData(current_role, index == row);
@@ -4156,7 +4561,6 @@ namespace bpr::qt {
 			SourceChip      = chip;
 			paint_source_link();
 			Source->setAccessibleName(chip.isEmpty() ? tr("Source unavailable") : tr("%1, show its lines in the code").arg(chip));
-			StopHeading->setText(tr("Stop %1 of %2").arg(row + 1).arg(Outline->count()));
 			Previous->setEnabled(row > 0);
 			Next->setEnabled(row + 1 < Outline->count());
 			Previous->setText(row > 0 ? tr("Stop %1").arg(row) : tr("Previous"));
@@ -4197,7 +4601,8 @@ namespace bpr::qt {
 	{
 		const auto* const stop  = selected_stop();
 		const auto        title = Title->toPlainText().toUtf8().toStdString();
-		auto              input = core::tour_stop_view_input{ .Stop = stop, .Event = aEvent, .Editable = Shown.Draft && !Shown.Loading && !Shown.Draft->ReadOnly, .Composing = composing() };
+		// RFC-BPR-0133. A stop is written in the tour's tab alone.
+		auto input = core::tour_stop_view_input{ .Stop = stop, .Event = aEvent, .Editable = writer() && Shown.Draft && !Shown.Loading && !Shown.Draft->ReadOnly, .Composing = composing() };
 		if (stop != nullptr && Editing == stop->Id) {
 			input.Held = core::tour_stop_held_text{ .Title = title, .Body = Body->raw() };
 		}
@@ -4245,7 +4650,11 @@ namespace bpr::qt {
 		}
 		ReadTitle->setVisible(!writing);
 		StopReader->setVisible(!writing);
-		EditStop->setVisible(!writing);
+		if (StopLines != nullptr) {
+			// Read or written, the stop keeps its own lines on its card.
+			StopLines->setVisible(writer() && !StopLines->original_body().empty());
+		}
+		EditStop->setVisible(!writing && writer());
 		if (writing && (!EditOrigin || EditOrigin->Stop != StopView.Stop)) {
 			// What Cancel puts back: the stop as the editor opened on it.
 			if (const auto* const stop = selected_stop(); stop != nullptr) {
@@ -4272,7 +4681,7 @@ namespace bpr::qt {
 	}
 	void review_tour_editor::begin_stop_edit()
 	{
-		if (selected_stop() == nullptr) {
+		if (selected_stop() == nullptr || !writer()) {
 			return;
 		}
 		if (StopReader->rendered_view()->hasFocus()) {
@@ -4425,7 +4834,12 @@ namespace bpr::qt {
 		// selected) and after any refused command, such as Ready refused.
 		// Only unsaved text past the limit, a read-only or loading draft,
 		// or no stop at all now holds it back.
-		const bool editable = Shown.Draft && !Shown.Draft->ReadOnly && !Shown.Loading && Shown.Refusal != core::tour_refusal::bounds;
+		// RFC-BPR-0133. The route's operations and their keys are the
+		// writer's: the follower changes nothing.
+		for (auto* const action : Outline->actions()) {
+			action->setEnabled(writer());
+		}
+		const bool editable = writer() && Shown.Draft && !Shown.Draft->ReadOnly && !Shown.Loading && Shown.Refusal != core::tour_refusal::bounds;
 		const bool any      = !selection.empty() || selected_stop() != nullptr;
 		DuplicateStops->setEnabled(editable && any);
 		RemoveStops->setEnabled(editable && any);
@@ -4480,12 +4894,162 @@ namespace bpr::qt {
 	}
 	auto review_tour_editor::minimumSizeHint() const -> QSize { return { 280, 240 }; }
 
-	void review_tour_editor::set_expand_dispatch(std::function<void(bool)> aDispatch) { ExpandDispatch = std::move(aDispatch); }
-	void review_tour_editor::set_collapse_dispatch(std::function<void()> aDispatch) { CollapseDispatch = std::move(aDispatch); }
+	void review_tour_editor::set_publication_dispatch(std::function<void()> aDispatch) { PublicationDispatch = std::move(aDispatch); }
 	void review_tour_editor::set_excerpt_source(std::function<std::optional<tour_excerpt>(const core::tour_source_range&)> aSource)
 	{
 		ExcerptSource = std::move(aSource);
 		refresh_excerpt();
+	}
+
+	void review_tour_editor::set_writing_offered(const bool aOffered)
+	{
+		if (WritingOffered == aOffered) {
+			return;
+		}
+		WritingOffered = aOffered;
+		apply_face();
+	}
+
+	void review_tour_editor::set_edit_tour_dispatch(std::function<void()> aDispatch) { EditTourDispatch = std::move(aDispatch); }
+
+	auto review_tour_editor::stop_being_written() const -> std::optional<core::tour_stop_id>
+	{
+		const auto* const stop = selected_stop();
+		if (stop == nullptr) {
+			return std::nullopt;
+		}
+		if (writer()) {
+			return StopView.Mode == core::tour_stop_view_mode::edit ? std::optional{ stop->Id } : std::nullopt;
+		}
+		return WrittenWhenLeft.value() != 0U && WrittenWhenLeft == stop->Id ? std::optional{ stop->Id } : std::nullopt;
+	}
+
+	void review_tour_editor::reveal_open_stop()
+	{
+		if (!writer() || Outline == nullptr) {
+			return;
+		}
+		// The cards take their sizes over a turn or two of the event loop.
+		for (const auto delay : { 0, 80 }) {
+			QTimer::singleShot(delay, this, [this] {
+				auto* const card = writer() && Outline->currentItem() != nullptr ? Outline->itemWidget(Outline->currentItem()) : nullptr;
+				if (card != nullptr) {
+					HeldScroll.reset();
+					RouteScroll->ensureWidgetVisible(card, 0, 24);
+				}
+			});
+		}
+	}
+
+	void review_tour_editor::apply_face()
+	{
+		// RFC-BPR-0133. What only one face has: the writer's controls are the
+		// document's, and the steps and Edit tour are the follower's.
+		const auto follow                                             = !writer();
+		static_cast<route_delegate*>(Outline->itemDelegate())->Follow = follow;
+		static_cast<tour_outline*>(Outline)->Follow                   = follow;
+		Outline->setDragDropMode(follow ? QAbstractItemView::NoDragDrop : QAbstractItemView::InternalMove);
+		TourAgentPanel->setVisible(!follow);
+		OutlineTools->setVisible(!follow);
+		for (auto* const chat : ChatButtons) {
+			chat->setVisible(!follow);
+		}
+		Previous->setVisible(follow);
+		Next->setVisible(follow);
+		EditTour->setVisible(follow && WritingOffered && Shown.Draft && !Shown.Loading && !Shown.Draft->ReadOnly);
+		// Nothing is written in the follower: what was typed stays, read,
+		// and the stop that was being written is written again when the tab
+		// comes back. An unwritten stop opens to be written there, as ever.
+		if (follow) {
+			WrittenWhenLeft = StopView.Mode == core::tour_stop_view_mode::edit ? StopView.Stop : core::tour_stop_id{ };
+		}
+		const auto resume = !follow && WrittenWhenLeft.value() != 0U && selected_stop() != nullptr && selected_stop()->Id == WrittenWhenLeft;
+		StopView          = { };
+		view_stop(resume ? core::tour_stop_view_event::begin_edit : core::tour_stop_view_event::open);
+		if (!follow) {
+			WrittenWhenLeft = { };
+		}
+		UndoStructure->setEnabled(writer() && Shown.CanUndo);
+		RedoStructure->setEnabled(writer() && Shown.CanRedo);
+		update_stop_actions();
+		mark_proposed();
+		show_draft_status();
+		refresh_foot();
+		Outline->viewport()->update();
+	}
+
+	void review_tour_editor::set_document_title(const QString& aTitle)
+	{
+		if (DocTitle->text() != aTitle) {
+			DocTitle->setText(aTitle);
+			DocHeader->setAccessibleName(aTitle);
+		}
+	}
+
+	void review_tour_editor::show_publication(const bool aShown)
+	{
+		if (PublicationOpen == aShown) {
+			return;
+		}
+		PublicationOpen = aShown;
+		PublicationPanel->setVisible(aShown && Mode == tour_editor_mode::document);
+		if (aShown) {
+			refresh_preview();
+			if (Mode == tour_editor_mode::document) {
+				// It opens under the head card: brought into view there.
+				RouteScroll->ensureWidgetVisible(PublicationPanel, 0, 24);
+			}
+		}
+	}
+
+	auto review_tour_editor::stop_card_at(const int aRow) const -> QWidget*
+	{
+		if (Mode != tour_editor_mode::document || Outline == nullptr || aRow < 0 || aRow >= Outline->count()) {
+			return nullptr;
+		}
+		return Outline->itemWidget(Outline->item(aRow));
+	}
+
+	auto review_tour_editor::stop_card_reader(const int aRow) const -> markdown_body_view*
+	{
+		auto* const card = stop_card_at(aRow);
+		if (card == nullptr) {
+			return nullptr;
+		}
+		if (card->objectName() == QStringLiteral("tourStopReadCard")) {
+			return static_cast<stop_read_card*>(card)->Reader;
+		}
+		return card->isAncestorOf(StopReader) ? StopReader : nullptr;
+	}
+
+	auto review_tour_editor::stop_card_lines(const int aRow) const -> markdown_body_view*
+	{
+		auto* const card = stop_card_at(aRow);
+		if (card == nullptr) {
+			return nullptr;
+		}
+		if (card->objectName() == QStringLiteral("tourStopReadCard")) {
+			return static_cast<stop_read_card*>(card)->Lines;
+		}
+		return card->isAncestorOf(StopLines) ? StopLines : nullptr;
+	}
+
+	void review_tour_editor::clear_stop_cards()
+	{
+		// The stop's fields leave their card before the card goes: removing
+		// an item's widget deletes it.
+		StopFields->setParent(this);
+		StopFields->hide();
+		for (int index = 0; index < Outline->count(); ++index) {
+			// [[BPR-1757]]. A card is deleted later; until then it must not
+			// stand over its row at the other mode's width.
+			if (auto* const card = Outline->itemWidget(Outline->item(index)); card != nullptr) {
+				card->hide();
+			}
+			Outline->removeItemWidget(Outline->item(index));
+			Outline->item(index)->setSizeHint({ });
+			Outline->item(index)->setData(card_role, false);
+		}
 	}
 
 	void review_tour_editor::set_mode(const tour_editor_mode aMode)
@@ -4494,80 +5058,132 @@ namespace bpr::qt {
 			return;
 		}
 		Mode = aMode;
-		// [[BPR-1593]]. The same controls, moved: the brief, the outline and
-		// the stop go where this mode draws them.
-		auto* const delegate = static_cast<route_delegate*>(Outline->itemDelegate());
-		delegate->Page       = aMode == tour_editor_mode::page;
-		// The stop's fields leave the route's card before the card goes:
-		// removing an item's widget deletes it.
-		StopFields->setParent(this);
-		for (int index = 0; index < Outline->count(); ++index) {
-			// [[BPR-1757]]. The card is deleted later; until then it
-			// must not stand in the page's outline at the route's width.
-			if (auto* const card = Outline->itemWidget(Outline->item(index)); card != nullptr) {
-				card->hide();
-			}
-			Outline->removeItemWidget(Outline->item(index));
-			Outline->item(index)->setSizeHint({ });
+		// The same controls, moved: the head, the agent's row and the stops
+		// go where this mode draws them.
+		const auto document                                             = aMode == tour_editor_mode::document;
+		static_cast<route_delegate*>(Outline->itemDelegate())->Document = document;
+		clear_stop_cards();
+		// [[BPR-2459]]. The tab's document reads, as a report's page does:
+		// Text zoom scales it whole, its code from the code font. The
+		// drawer's route is the drawer's chrome and keeps the interface's
+		// size.
+		if (document) {
+			make_text_zoom_root(*this);
+		} else {
+			end_text_zoom_root(*this);
 		}
-		if (aMode == tour_editor_mode::route) {
-			auto* const column = static_cast<QVBoxLayout*>(RouteColumn->layout());
-			column->insertWidget(0, Brief);
-			column->addStretch(1);
-			StopsSlot->show();
-			StopsSlot->layout()->addWidget(ProposedOrder);
-			StopsSlot->layout()->addWidget(Outline);
-			StopsSlot->layout()->addWidget(ProposedStops);
-			StopsSlot->layout()->addWidget(OutlineTools);
-			Outline->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-			Outline->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-			Outline->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-			RouteColumn->show();
-			PageColumns->hide();
-			RouteScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+		auto* const body  = static_cast<QVBoxLayout*>(RouteScroll->widget()->layout());
+		auto* const bands = static_cast<QVBoxLayout*>(layout());
+		if (document) {
+			// The head card: the agent's row over the publication's state.
+			auto* const head = static_cast<QVBoxLayout*>(HeadCard->layout());
+			head->addWidget(TourAgentPanel);
+			head->addWidget(Head);
+			// What GitHub will show: the local preview until one is captured.
+			static_cast<QVBoxLayout*>(PublicationPanel->layout())->insertWidget(1, Preview, 1);
+			Preview->setVisible(PublicationPreview->isHidden());
+		} else {
+			bands->insertWidget(0, Head);
+			body->insertWidget(body->indexOf(HeadCard) + 1, TourAgentPanel);
 			if (auto* const previewPage = Roadmap->widget(Roadmap->count() - 1); previewPage != nullptr && Preview->parentWidget() != previewPage) {
 				static_cast<QVBoxLayout*>(previewPage->layout())->addWidget(Preview, 1);
 				Preview->show();
 			}
-		} else {
-			auto* const left = static_cast<QVBoxLayout*>(PageLeft->layout());
-			// Remove the route's stretch, which the route adds last.
-			if (auto* const column = static_cast<QVBoxLayout*>(RouteColumn->layout()); column->count() > 0 && column->itemAt(column->count() - 1)->spacerItem() != nullptr) {
-				delete column->takeAt(column->count() - 1);
-			}
-			left->insertWidget(1, Brief);
-			left->insertWidget(2, ProposedOrder);
-			left->insertWidget(3, Outline, 1);
-			left->insertWidget(4, ProposedStops);
-			left->insertWidget(5, OutlineTools);
-			StopsSlot->hide();
-			// [[BPR-1991]]. The page's columns scroll themselves; the page
-			// fits the main pane as it did before the route had its own area.
-			RouteScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-			static_cast<QVBoxLayout*>(StopsHost->layout())->insertWidget(2, StopFields, 0);
-			StopFields->show();
-			Outline->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-			Outline->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
-			Outline->setMinimumHeight(0);
-			Outline->setMaximumHeight(QWIDGETSIZE_MAX);
-			RouteColumn->hide();
-			PageColumns->show();
-			static_cast<QVBoxLayout*>(PublicationPanel->layout())->insertWidget(1, Preview, 1);
-			Preview->setVisible(PublicationPreview->isHidden());
-			refresh_preview();
-			Roadmap->setCurrentIndex(0);
 		}
-		StopHeader->setVisible(aMode == tour_editor_mode::page);
+		DocHeader->setVisible(document);
+		HeadCard->setVisible(document);
+		PublicationPanel->setVisible(document && PublicationOpen);
+		// The document stands on the base ground, as a report does; the
+		// route keeps the drawer's.
+		RouteScroll->widget()->setAutoFillBackground(document);
+		RouteScroll->widget()->setBackgroundRole(document ? QPalette::Base : QPalette::Window);
+		// The drawer's parts keep their own left edge; the document's column
+		// gives every part the one edge.
+		RouteColumn->layout()->setContentsMargins(document ? 0 : 10, document ? 0 : 8, document ? 0 : 10, 6);
+		Notices->layout()->setContentsMargins(document ? 0 : 10, document ? 0 : 8, document ? 0 : 10, document ? 0 : 4);
 		// Link selected lines is on the row in both places while there is room.
 		if (StopActions != nullptr) {
 			StopActions->want(AddRelated, true);
-			StopActions->want(RemoveRelated, aMode == tour_editor_mode::page && Related->currentRow() >= 0);
+			StopActions->want(RemoveRelated, document && Related->currentRow() >= 0);
 		}
-		fit_page_columns();
+		// The title's line says the counts; the head card, the state alone.
+		Head->set_brief(document);
+		apply_face();
+		refresh_document_head();
+		fit_document();
+		refresh_stop_reader();
 		place_stop_card();
 		fit_route();
 		refresh_excerpt();
 		refresh_foot();
+		refresh_preview();
+		if (!document) {
+			KeyboardAtNewStop = false;
+		}
+		settle_new_stop_keyboard();
+	}
+
+	void review_tour_editor::take_keyboard_at_new_stop()
+	{
+		KeyboardAtNewStop = true;
+		// The stop may already stand there; if it never comes (its lines were
+		// refused), a later stop does not take the keyboard for it.
+		QTimer::singleShot(0, this, [this] { settle_new_stop_keyboard(); });
+		QTimer::singleShot(3'000, this, [this] { KeyboardAtNewStop = false; });
+	}
+
+	void review_tour_editor::settle_new_stop_keyboard()
+	{
+		if (!KeyboardAtNewStop || !writer() || Title == nullptr) {
+			return;
+		}
+		const auto* const stop = selected_stop();
+		if (stop == nullptr || !stop->Title.empty() || StopView.Mode != core::tour_stop_view_mode::edit || !Title->isVisibleTo(window())) {
+			return;
+		}
+		KeyboardAtNewStop = false;
+		Title->setFocus(Qt::OtherFocusReason);
+	}
+
+	void review_tour_editor::refresh_document_head()
+	{
+		if (DocState == nullptr || Head == nullptr) {
+			return;
+		}
+		// The one line of state: where the tour stands, in the head's words.
+		auto words = tour_head_text(DecidedHead);
+		if (words.isEmpty()) {
+			words = Shown.Loading ? tr("Loading private tour…") : Shown.Draft && Shown.Draft->ReadOnly ? tr("A published tour, read only")
+																									   : tr("No tour yet");
+		} else if (Shown.Draft && !Shown.Draft->Remote) {
+			words += tr(". Nothing is published until you publish it.");
+		}
+		if (DocState->text() != words) {
+			DocState->setText(words);
+		}
+		DocMark->setPixmap(drawer_icon(drawer_glyph::tour, palette()).pixmap(QSize{ 16, 16 }, devicePixelRatioF()));
+	}
+
+	void review_tour_editor::fit_document()
+	{
+		if (RouteScroll == nullptr || RouteScroll->widget() == nullptr) {
+			return;
+		}
+		// The document's column: as wide as the pane, to its widest, centred.
+		auto* const body = static_cast<QVBoxLayout*>(RouteScroll->widget()->layout());
+		auto        side = 0;
+		auto        foot = 0;
+		if (Mode == tour_editor_mode::document) {
+			const auto room = RouteScroll->viewport()->width();
+			// The column grows with the text zoom, so a line keeps its words.
+			const auto widest = static_cast<int>(std::lround(document_max_width * text_zoom_factor(*this)));
+			side              = std::max(room > 520 ? document_margin : 10, (room - widest) / 2);
+			foot              = document_margin;
+		}
+		if (const auto margins = body->contentsMargins(); margins.left() != side || margins.right() != side || margins.bottom() != foot) {
+			body->setContentsMargins(side, 0, side, foot);
+		}
+		body->setSpacing(Mode == tour_editor_mode::document ? 10 : 0);
 	}
 
 	void review_tour_editor::place_stop_card()
@@ -4604,8 +5220,15 @@ namespace bpr::qt {
 		}
 		// [[BPR-1805]]. The read explanation is as tall as it renders at the
 		// stop's width: it reads in place, as a comment does, and never scrolls.
+		if (StopLines != nullptr && StopLines->isVisibleTo(StopFields)) {
+			const auto available = std::max(200, Outline->viewport()->width()) - (text_left_of(this) - 6) - 12;
+			const auto height    = StopLines->heightForWidth(available);
+			if (StopLines->height() != height || StopLines->minimumHeight() != height) {
+				StopLines->setFixedHeight(height);
+			}
+		}
 		if (StopReader->isVisibleTo(StopFields)) {
-			const auto available = Mode == tour_editor_mode::route ? std::max(200, Outline->viewport()->width()) - (text_left - 6) - 12 : StopFields->contentsRect().width();
+			const auto available = std::max(200, Outline->viewport()->width()) - (text_left_of(this) - 6) - 12;
 			if (available > 0) {
 				const auto height = StopReader->heightForWidth(available);
 				if (StopReader->height() != height || StopReader->minimumHeight() != height) {
@@ -4613,27 +5236,36 @@ namespace bpr::qt {
 				}
 			}
 		}
-		if (Mode != tour_editor_mode::route) {
-			fit_route();
-			return;
-		}
 		// The current stop opens in place on the route, under its title.
-		// [[BPR-1936]]. A collapsed stop keeps its row, current, without its card.
-		const auto* const stop = selected_stop();
-		const auto        row  = stop != nullptr && Shown.Draft && !stop_collapsed() ? static_cast<int>(stop - Shown.Draft->Stops.data()) : -1;
+		// [[BPR-1936]]. A collapsed stop keeps its row, current, without its
+		// card. RFC-BPR-0133: in the tour's tab every stop has a card, the
+		// open stop's with its fields and each other one's to read, and none
+		// collapses.
+		const auto        document = Mode == tour_editor_mode::document;
+		const auto        width    = std::max(200, Outline->viewport()->width());
+		const auto* const stop     = selected_stop();
+		const auto        row      = stop != nullptr && Shown.Draft && (document || !stop_collapsed()) ? static_cast<int>(stop - Shown.Draft->Stops.data()) : -1;
 		for (int index = 0; index < Outline->count(); ++index) {
-			auto* const item = Outline->item(index);
-			if (item->data(card_role).toBool() != (index == row)) {
-				item->setData(card_role, index == row);
+			auto* const item   = Outline->item(index);
+			const auto  carded = index == row || document;
+			if (item->data(card_role).toBool() != carded) {
+				item->setData(card_role, carded);
 			}
-			if (index != row && Outline->itemWidget(item) != nullptr) {
-				if (Outline->itemWidget(item)->isAncestorOf(StopFields)) {
+			auto* const widget = Outline->itemWidget(item);
+			const auto  read   = widget != nullptr && widget->objectName() == QStringLiteral("tourStopReadCard");
+			// A card that is no longer this row's kind goes: the open stop's
+			// on a row no longer open, a read card on the row now open.
+			if (widget != nullptr && (index == row ? read : !(document && read))) {
+				if (widget->isAncestorOf(StopFields)) {
 					StopFields->setParent(this);
 					StopFields->hide();
 				}
-				Outline->itemWidget(item)->hide();
+				widget->hide();
 				Outline->removeItemWidget(item);
 				item->setSizeHint({ });
+			}
+			if (document && index != row) {
+				place_read_card(index, width);
 			}
 		}
 		if (row < 0 || row >= Outline->count()) {
@@ -4648,7 +5280,7 @@ namespace bpr::qt {
 																 [this] { return StopTitleRow != nullptr && StopFields->parentWidget() != nullptr ? StopFields->mapToParent(QPoint{ 0, StopTitleRow->geometry().bottom() }).y() : 0; } };
 			static_cast<stop_card*>(card)->Menu = [this](const QPoint& aAt) { popup_stop_menu(aAt); };
 			auto* const column                  = new QVBoxLayout{ card };
-			column->setContentsMargins(text_left - 6, 10, 12, 10);
+			column->setContentsMargins(text_left_of(Outline) - 6, 10, 12, 10);
 			// Owner on the live build, 2026-11-11: "Things are moving around
 			// as I click them". Top-aligned, so the fields never ride on the
 			// card's spare height when Edit opens them.
@@ -4656,7 +5288,11 @@ namespace bpr::qt {
 			StopFields->show();
 			Outline->setItemWidget(item, card);
 		}
-		const auto width = std::max(200, Outline->viewport()->width());
+		// The tour's tab's cards stand apart, and none collapses.
+		static_cast<stop_card*>(card)->Ring->setVisible(!document);
+		if (const auto margins = card->layout()->contentsMargins(); margins.bottom() != (document ? 10 + document_card_gap : 10)) {
+			card->layout()->setContentsMargins(margins.left(), margins.top(), margins.right(), document ? 10 + document_card_gap : 10);
+		}
 		StopFields->show();
 		StopFields->layout()->activate();
 		card->layout()->activate();
@@ -4674,8 +5310,147 @@ namespace bpr::qt {
 		}
 	}
 
+	void review_tour_editor::place_read_card(const int aRow, const int aWidth)
+	{
+		if (!Shown.Draft || aRow < 0 || static_cast<std::size_t>(aRow) >= Shown.Draft->Stops.size()) {
+			return;
+		}
+		const auto& stop = Shown.Draft->Stops[static_cast<std::size_t>(aRow)];
+		auto* const item = Outline->item(aRow);
+		auto*       card = static_cast<stop_read_card*>(Outline->itemWidget(item));
+		if (card == nullptr) {
+			card = new stop_read_card{ };
+			dress_reader(*card->Reader);
+			dress_reader(*card->Lines);
+			card->Lines->set_height_observer([this] {
+				if (!StopPlacePending) {
+					StopPlacePending = true;
+					QMetaObject::invokeMethod(
+						this,
+						[this] {
+							StopPlacePending = false;
+							place_stop_card();
+						},
+						Qt::QueuedConnection);
+				}
+			});
+			card->Edit->setIcon(conversation_icon(conversation_glyph::edit, palette()));
+			card->Place->setFont(code_font_of(font()));
+			// The reader says its new height once its code arrives: the card
+			// is placed again once, after, never from inside itself.
+			card->Reader->set_height_observer([this] {
+				if (!StopPlacePending) {
+					StopPlacePending = true;
+					QMetaObject::invokeMethod(
+						this,
+						[this] {
+							StopPlacePending = false;
+							place_stop_card();
+						},
+						Qt::QueuedConnection);
+				}
+			});
+			const auto open = [this, card] {
+				if (card->Stop.value() != 0U && Shown.Draft) {
+					const auto found = std::ranges::find(Shown.Draft->Stops, card->Stop, &core::tour_stop::Id);
+					if (found != Shown.Draft->Stops.end()) {
+						Outline->setCurrentRow(static_cast<int>(found - Shown.Draft->Stops.begin()), QItemSelectionModel::ClearAndSelect);
+					}
+				}
+			};
+			card->Open = open;
+			card->Menu = [this, open](const QPoint& aAt) {
+				open();
+				popup_stop_menu(aAt);
+			};
+			// A posted press: opening the stop replaces this card.
+			connect(card->Edit, &QToolButton::clicked, this, [this, open] {
+				open();
+				begin_stop_edit(); }, Qt::QueuedConnection);
+			connect(card->Chat, &QToolButton::clicked, this, [this, card] { toggle_side_chat(core::tour_thread{ .Kind = core::tour_thread_kind::stop, .Stop = card->Stop }); }, Qt::QueuedConnection);
+			connect(card->Accept, &QPushButton::clicked, this, [this, card] { accept_stop(card->Stop); }, Qt::QueuedConnection);
+			connect(card->Place, &QLabel::linkActivated, this, [this, open] {
+				open();
+				trigger(tour_editor_action::navigate_stop); }, Qt::QueuedConnection);
+			Outline->setItemWidget(item, card);
+		}
+		card->Stop = stop.Id;
+		card->Title->setText(stop.Title.empty() ? tr("Untitled stop") : QString::fromStdString(stop.Title));
+		card->Title->setForegroundRole(stop.Title.empty() ? QPalette::PlaceholderText : QPalette::WindowText);
+		if (const auto place = item->data(source_role).toString(); card->PlaceWords != place || card->Place->text().isEmpty()) {
+			card->PlaceWords = place;
+			card->Place->setVisible(!place.isEmpty());
+			card->Place->setText(QStringLiteral("<a href=\"stop\" style=\"color:%1;\">%2</a>").arg(readable_link_colour(palette()).name(), place.toHtmlEscaped()));
+			card->Place->setAccessibleName(tr("%1, show its lines in the code").arg(place));
+		}
+		if (const auto& source = stop.Mapped ? stop.Mapped : stop.Original; source) {
+			card->Reader->set_inline_code_selector(source->Path);
+		} else if (stop.Destination) {
+			card->Reader->set_inline_code_selector(stop.Destination->Path);
+		}
+		if (auto body = shown_stop_body(stop); card->Body != body || card->Reader->original_body() != body) {
+			card->Body = body;
+			card->Reader->set_body(std::move(body), "tour-stop-card-" + std::to_string(stop.Id.value()));
+		}
+		// Its own lines: their permalink, shown as the code once it arrives.
+		{
+			const auto lines = own_lines_permalink(stop);
+			auto       code  = lines ? *lines + "\n" : std::string{ };
+			if (card->Code != code || card->Lines->original_body() != code) {
+				card->Code = code;
+				card->Lines->set_body(std::move(code), "tour-stop-card-lines-" + std::to_string(stop.Id.value()));
+			}
+			card->Lines->setVisible(lines.has_value());
+		}
+		// Its row, as the open stop's ([[BPR-2014]]): Accept while the stop is
+		// yellow, with the one line that says why; an accepted stop asks for
+		// nothing, and its ring says it is accepted.
+		const auto editable = !Shown.Loading && !Shown.Draft->ReadOnly;
+		const auto decision = core::decide_tour_stop_acceptance(*Shown.Draft, stop);
+		const auto accepted = decision.State == core::tour_acceptance_state::accepted;
+		const auto need     = core::tour_stop_accept_need(*Shown.Draft, stop, Shown.ChangedFiles);
+		auto       reason   = accepted ? QString{ } : LocalWords && LocalWords->Reason ? LocalWords->Reason(stop.Id)
+																					   : QString{ };
+		if (!accepted && reason.isEmpty()) {
+			reason = acceptance_reason(decision);
+		}
+		card->State->setText(reason);
+		card->State->setVisible(!reason.isEmpty());
+		card->Accept->setVisible(editable && !accepted);
+		card->Accept->setEnabled(need == core::tour_accept_need::nothing);
+		card->Accept->setToolTip(need == core::tour_accept_need::nothing ? tr("Accept this stop as it is now") : tr("Open the stop to see what it needs before it can be accepted."));
+		card->Accept->setAccessibleName(tr("Accept stop %1").arg(aRow + 1));
+		card->Edit->setVisible(editable);
+		const auto thread = core::tour_thread{ .Kind = core::tour_thread_kind::stop, .Stop = stop.Id };
+		card->Chat->present(SideChat != nullptr ? SideChat->turns_about(thread) : 0U, SideChat != nullptr && SideChat->discussed() == thread);
+		card->Chat->setVisible(editable);
+		// As tall as it reads at the document's width.
+		const auto available = aWidth - (text_left_of(this) - 6) - 12;
+		if (available > 0) {
+			const auto height = card->Reader->heightForWidth(available);
+			if (card->Reader->height() != height || card->Reader->minimumHeight() != height) {
+				card->Reader->setFixedHeight(height);
+			}
+			if (!card->Lines->isHidden()) {
+				const auto code = card->Lines->heightForWidth(available);
+				if (card->Lines->height() != code || card->Lines->minimumHeight() != code) {
+					card->Lines->setFixedHeight(code);
+				}
+			}
+		}
+		card->layout()->activate();
+		const auto height = card->layout()->hasHeightForWidth() ? std::max(card->layout()->totalHeightForWidth(aWidth), card->layout()->totalMinimumSize().height()) : card->layout()->totalSizeHint().height();
+		if (item->sizeHint() != QSize{ aWidth, height }) {
+			item->setSizeHint({ aWidth, height });
+		}
+	}
+
 	void review_tour_editor::popup_stop_menu(const QPoint& aGlobal)
 	{
+		// The stop's menu is the writer's: the follower has none.
+		if (!writer()) {
+			return;
+		}
 		// [[BPR-1936]]. The open card's stop, selected, so the menu acts on it.
 		if (const auto* const item = Outline->currentItem(); item != nullptr && !item->isSelected()) {
 			Outline->setCurrentItem(Outline->currentItem(), QItemSelectionModel::ClearAndSelect);
@@ -4708,7 +5483,7 @@ namespace bpr::qt {
 		// [[BPR-2013]], RFC-BPR-0106. Choosing the row that is already
 		// current opens its stop and shows its code, like any other arrival.
 		if (!collapsing) {
-			trigger(tour_editor_action::navigate_stop);
+			arrive_at_stop();
 		}
 		if (collapsing && refocus) {
 			Outline->setFocus(Qt::OtherFocusReason);
@@ -4727,7 +5502,7 @@ namespace bpr::qt {
 
 	void review_tour_editor::fit_route()
 	{
-		if (Mode != tour_editor_mode::route || Outline == nullptr) {
+		if (Outline == nullptr) {
 			return;
 		}
 		// The route is as tall as its stops: the drawer's column scrolls, the
@@ -4754,7 +5529,9 @@ namespace bpr::qt {
 	{
 		auto* const view = static_cast<excerpt_view*>(Excerpt);
 		const auto* stop = selected_stop();
-		if (Mode != tour_editor_mode::page || stop == nullptr || !ExcerptSource) {
+		// The tour's tab alone, and only where the stop's permalink does not
+		// already show its lines under its explanation.
+		if (Mode != tour_editor_mode::document || stop == nullptr || !ExcerptSource || own_lines_permalink(*stop).has_value()) {
 			view->present(std::nullopt);
 			return;
 		}
@@ -4775,17 +5552,26 @@ namespace bpr::qt {
 			head.Actions.clear();
 			head.PublishDisabled = false;
 		}
-		if (head == Head->shown()) {
-			return;
+		const auto changed = head != DecidedHead;
+		DecidedHead        = head;
+		// RFC-BPR-0133. The follower says where the tour stands and offers
+		// nothing of its publication: Publish… is the tour's tab's.
+		if (!writer()) {
+			head.Actions.clear();
+			head.PublishDisabled = false;
 		}
-		Head->present(head);
-		if (HeadObserver) {
+		EditTour->setVisible(!writer() && WritingOffered && Shown.Draft && !Shown.Loading && !Shown.Draft->ReadOnly);
+		if (head != Head->shown()) {
+			Head->present(head);
+		}
+		refresh_document_head();
+		if (changed && HeadObserver) {
 			HeadObserver();
 		}
 	}
 	auto review_tour_editor::head() const -> const core::tour_head&
 	{
-		return Head->shown();
+		return DecidedHead;
 	}
 	void review_tour_editor::set_head_observer(std::function<void()> aObserver)
 	{
@@ -4796,16 +5582,19 @@ namespace bpr::qt {
 		switch (aAction) {
 		case core::tour_head_action::publish:
 		case core::tour_head_action::update:
-			// The tour page with its preview already computed.
-			if (ExpandDispatch) {
-				ExpandDispatch(true);
+			// RFC-BPR-0133. The tour's tab, with what GitHub will show open
+			// and its preview already computed.
+			if (PublicationDispatch) {
+				PublicationDispatch();
 			}
+			show_publication(true);
 			trigger(tour_editor_action::preview_publication);
 			return;
 		case core::tour_head_action::details:
-			if (ExpandDispatch) {
-				ExpandDispatch(true);
+			if (PublicationDispatch) {
+				PublicationDispatch();
 			}
+			show_publication(true);
 			return;
 		case core::tour_head_action::resume:    trigger(tour_editor_action::resume_publication); return;
 		case core::tour_head_action::on_github: trigger(tour_editor_action::open_published); return;
@@ -4830,40 +5619,23 @@ namespace bpr::qt {
 	void review_tour_editor::resizeEvent(QResizeEvent* aEvent)
 	{
 		QWidget::resizeEvent(aEvent);
-		fit_page_columns();
+		fit_document();
 		place_stop_card();
 	}
 
-	void review_tour_editor::fit_page_columns()
+	void review_tour_editor::even_stop_foot()
 	{
-		// [[BPR-1757]]. The outline and On GitHub keep their 290 and
-		// 360 pixels while the section between them has its own 340. In a
-		// narrower page, down to the window's floor, they give way together
-		// in proportion, to 230 and 290 at the least, so no column runs past
-		// the window's edge.
-		if (PageColumns == nullptr || PageLeft == nullptr || PageRight == nullptr) {
+		// Cancel and Accept, one width: the wider's words at the size they are
+		// drawn at now. [[BPR-2459]]: a width taken once, at the interface's
+		// size, cut Cancel to "Cance" at twice the text size.
+		if (CancelStop == nullptr || SaveStop == nullptr) {
 			return;
 		}
-		constexpr auto outline      = 290;
-		constexpr auto panel        = 360;
-		constexpr auto section      = 340;
-		constexpr auto outlineFloor = 230;
-		constexpr auto panelFloor   = 290;
-		constexpr auto give         = (outline - outlineFloor) + (panel - panelFloor);
-		// The page asks for no more than its floors; fixed side widths would
-		// otherwise make the window's layout hold it wider than the window.
-		if (PageColumns->minimumWidth() != section + outlineFloor + panelFloor) {
-			PageColumns->setMinimumWidth(section + outlineFloor + panelFloor);
-		}
-		const auto spare = std::clamp(width() - section - outlineFloor - panelFloor, 0, give);
-		const auto left  = outlineFloor + spare * (outline - outlineFloor) / give;
-		const auto right = panelFloor + spare - (left - outlineFloor);
-		if (PageLeft->minimumWidth() != left || PageLeft->maximumWidth() != left) {
-			PageLeft->setFixedWidth(left);
-		}
-		if (PageRight->minimumWidth() != right || PageRight->maximumWidth() != right) {
-			PageRight->setFixedWidth(right);
-		}
+		CancelStop->setMinimumWidth(0);
+		SaveStop->setMinimumWidth(0);
+		const auto width = std::max(CancelStop->sizeHint().width(), SaveStop->sizeHint().width());
+		CancelStop->setMinimumWidth(width);
+		SaveStop->setMinimumWidth(width);
 	}
 
 	void review_tour_editor::set_code_font(const QFont& aFont)
@@ -4884,10 +5656,8 @@ namespace bpr::qt {
 		// offscreen or unconfigured platform resolves to a small serif.
 		const auto code = ReaderCodeFont.value_or(to_presentation_font(default_typography_settings().Code));
 		const auto tab  = 4.0 * QFontMetricsF{ code }.horizontalAdvance(QLatin1Char{ ' ' });
-		for (auto* const reader : { StopReader, Preview, PublicationPreview }) {
-			if (reader != nullptr) {
-				reader->set_code_font(code, tab);
-			}
+		for (auto* const reader : readers()) {
+			reader->set_code_font(code, tab);
 		}
 		apply_agent_code_style();
 	}
@@ -4912,21 +5682,17 @@ namespace bpr::qt {
 		// [[BPR-1919]]. Fenced code in the tour's rendered text in the panes'
 		// colours for the appearance, as the diff draws the same tokens.
 		CodeTheme = aTheme;
-		for (auto* const reader : { StopReader, Preview, PublicationPreview }) {
-			if (reader != nullptr) {
-				reader->set_code_theme(aTheme);
-			}
+		for (auto* const reader : readers()) {
+			reader->set_code_theme(aTheme);
 		}
 		apply_agent_code_style();
 	}
 
 	void review_tour_editor::set_code_syntax_dispatch(std::function<void(std::vector<application::markdown_code_syntax_request>)> aDispatch)
 	{
-		for (auto* const reader : { StopReader, Preview, PublicationPreview }) {
-			if (reader != nullptr) {
-				reader->set_code_syntax_dispatch(aDispatch);
-				reader->request_code_syntax();
-			}
+		for (auto* const reader : readers()) {
+			reader->set_code_syntax_dispatch(aDispatch);
+			reader->request_code_syntax();
 		}
 		CodeSyntaxDispatch = std::move(aDispatch);
 		apply_agent_code_style();
@@ -4935,10 +5701,8 @@ namespace bpr::qt {
 	void review_tour_editor::apply_code_syntax(const application::markdown_code_syntax_publication& aSpans)
 	{
 		// A reader takes an answer only for code it shows.
-		for (auto* const reader : { StopReader, Preview, PublicationPreview }) {
-			if (reader != nullptr) {
-				reader->apply_code_syntax(aSpans);
-			}
+		for (auto* const reader : readers()) {
+			reader->apply_code_syntax(aSpans);
 		}
 		if (TourAgentPanel != nullptr) {
 			TourAgentPanel->apply_code_syntax(aSpans);
@@ -4958,6 +5722,10 @@ namespace bpr::qt {
 				paint_source_link();
 			}
 			apply_reader_code_font();
+			// Once every part has its new font: a zoom reaches the buttons
+			// after the editor.
+			QTimer::singleShot(0, this, [this] { even_stop_foot(); });
+			fit_document();
 			place_stop_card();
 		}
 		// [[BPR-1776]]. More's glyph is drawn in the palette's ink.
@@ -4970,6 +5738,15 @@ namespace bpr::qt {
 			EditStop->setIcon(conversation_icon(conversation_glyph::edit, palette()));
 			restyle_remove_confirm();
 			refresh_complete();
+			refresh_document_head();
+			for (auto* const edit : findChildren<QToolButton*>(QStringLiteral("tourStopCardEdit"))) {
+				edit->setIcon(conversation_icon(conversation_glyph::edit, palette()));
+			}
+			// The cards' place links wear the theme's link colour.
+			for (auto* const place : findChildren<QLabel*>(QStringLiteral("tourStopCardPlace"))) {
+				place->clear();
+			}
+			place_stop_card();
 		}
 	}
 

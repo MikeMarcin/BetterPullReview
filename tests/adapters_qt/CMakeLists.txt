@@ -2462,6 +2462,42 @@ if(BPR_BUILD_AGENT_INTEGRATIONS)
                 TIMEOUT 60
         )
     endforeach()
+    # Expand and Restore of a chat with an agent: over the code, up to the
+    # drawers on the left, and back exactly.
+    bpr_add_executable(test_chat_expansion chat_expansion_tests.cpp)
+    target_link_libraries(test_chat_expansion PRIVATE BetterPullReview::AdapterQt BetterPullReview::Application)
+    bpr_enable_hardening(test_chat_expansion)
+    bpr_enable_warnings(test_chat_expansion)
+    foreach(bpr_chat_expansion_scale IN ITEMS 100 200)
+        math(EXPR bpr_chat_expansion_whole "${bpr_chat_expansion_scale} / 100")
+        math(EXPR bpr_chat_expansion_fraction "${bpr_chat_expansion_scale} % 100")
+        bpr_add_network_isolated_test(NAME qt_chat_expansion_scale_${bpr_chat_expansion_scale} COMMAND test_chat_expansion)
+        set_tests_properties(
+            qt_chat_expansion_scale_${bpr_chat_expansion_scale}
+            PROPERTIES
+                ENVIRONMENT "${bpr_qt_github_common_environment};QT_SCALE_FACTOR=${bpr_chat_expansion_whole}.${bpr_chat_expansion_fraction}"
+                PASS_REGULAR_EXPRESSION "chat-expansion-tests:pass"
+                TIMEOUT 120
+        )
+    endforeach()
+    # [[BPR-2458]]. The right drawer's tabs follow the document tab in front:
+    # a file's tab, a report's and the tour's, each as it was left.
+    bpr_add_executable(test_drawer_tabs drawer_tabs_tests.cpp)
+    target_link_libraries(test_drawer_tabs PRIVATE BetterPullReview::AdapterQt BetterPullReview::Application)
+    bpr_enable_hardening(test_drawer_tabs)
+    bpr_enable_warnings(test_drawer_tabs)
+    foreach(bpr_drawer_tabs_scale IN ITEMS 100 200)
+        math(EXPR bpr_drawer_tabs_whole "${bpr_drawer_tabs_scale} / 100")
+        math(EXPR bpr_drawer_tabs_fraction "${bpr_drawer_tabs_scale} % 100")
+        bpr_add_network_isolated_test(NAME qt_drawer_tabs_scale_${bpr_drawer_tabs_scale} COMMAND test_drawer_tabs)
+        set_tests_properties(
+            qt_drawer_tabs_scale_${bpr_drawer_tabs_scale}
+            PROPERTIES
+                ENVIRONMENT "${bpr_qt_github_common_environment};QT_SCALE_FACTOR=${bpr_drawer_tabs_whole}.${bpr_drawer_tabs_fraction}"
+                PASS_REGULAR_EXPRESSION "drawer-tabs-tests:pass"
+                TIMEOUT 120
+        )
+    endforeach()
     # RFC-BPR-0125 milestone 2 ([[BPR-2145]]). The Agent tab's chips are the core's offers.
     bpr_add_executable(test_prompt_macro_chips prompt_macro_chips_tests.cpp)
     # [[BPR-2205]]. An owner-private scratch root (tests/support/scratch_directory.hpp).
@@ -2488,6 +2524,15 @@ if(BPR_BUILD_AGENT_INTEGRATIONS)
     bpr_enable_warnings(test_stick_to_bottom)
     bpr_add_network_isolated_test(NAME qt_stick_to_bottom COMMAND test_stick_to_bottom)
     set_tests_properties(qt_stick_to_bottom PROPERTIES ENVIRONMENT "${bpr_qt_github_common_environment}" PASS_REGULAR_EXPRESSION "stick-to-bottom:pass" TIMEOUT 60)
+    # The text zoom scales every font a reading surface draws, in every step
+    # and at Actual Size, and nothing outside one; the Agent tab's
+    # conversation and question field are reading surfaces.
+    bpr_add_executable(test_text_zoom text_zoom_tests.cpp)
+    target_link_libraries(test_text_zoom PRIVATE BetterPullReview::AdapterQt BetterPullReview::Application)
+    bpr_enable_hardening(test_text_zoom)
+    bpr_enable_warnings(test_text_zoom)
+    bpr_add_network_isolated_test(NAME qt_text_zoom COMMAND test_text_zoom)
+    set_tests_properties(qt_text_zoom PROPERTIES ENVIRONMENT "${bpr_qt_github_common_environment}" PASS_REGULAR_EXPRESSION "text-zoom:pass" TIMEOUT 60)
     # A transcript draws its top edge exactly while turns are scrolled under
     # it: the Agent tab's conversation and the tour's side chat.
     bpr_add_executable(test_transcript_edge transcript_edge_tests.cpp)
@@ -3225,6 +3270,15 @@ bpr_enable_hardening(test_agent_configuration_dialogs)
 bpr_enable_warnings(test_agent_configuration_dialogs)
 bpr_add_network_isolated_test(NAME qt_agent_configuration_dialogs COMMAND test_agent_configuration_dialogs)
 set_tests_properties(qt_agent_configuration_dialogs PROPERTIES ENVIRONMENT "${bpr_qt_github_common_environment}" PASS_REGULAR_EXPRESSION "agent-configuration-dialogs:pass" TIMEOUT 60)
+
+# A draft comment GitHub cannot attach to its line (owner, 2026-12-01): the
+# warning block's words, actions and accent, at the drawer's narrowest width.
+bpr_add_executable(test_unattachable_notice_view unattachable_notice_view_tests.cpp)
+target_link_libraries(test_unattachable_notice_view PRIVATE BetterPullReview::AdapterQt)
+bpr_enable_hardening(test_unattachable_notice_view)
+bpr_enable_warnings(test_unattachable_notice_view)
+bpr_add_network_isolated_test(NAME qt_unattachable_notice_view COMMAND test_unattachable_notice_view)
+set_tests_properties(qt_unattachable_notice_view PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" PASS_REGULAR_EXPRESSION "unattachable-notice-view:pass" TIMEOUT 60)
 
 # The owner's look in a render (owner, 2026-11-10: "some kind of theme
 # disparity ... between what I see and your offscreen renders"). On macOS every

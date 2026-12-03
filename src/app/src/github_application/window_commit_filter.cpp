@@ -523,6 +523,11 @@ namespace bpr::app {
 						return;
 					}
 					found->second.Answer = aObservation;
+#if defined(BPR_AGENT_INTEGRATIONS)
+					// [[BPR-2465]]. A move a finding's chat proposed waits on
+					// these lines.
+					judge_finding_edits();
+#endif
 					present_filtered_comment();
 					present_review_comment_holds();
 					present_accepted_outside_diff();
@@ -565,7 +570,17 @@ namespace bpr::app {
 			return std::nullopt;
 		}
 		const auto hex = core::canonical_hex(target->Commit);
-		return qt::filtered_comment_presentation{ .Selection = line, .Target = *target, .Commit = QString::fromUtf8(hex.view().substr(0U, 7U)), .Learned = learned };
+		// The owner, 2026-12-01. Why GitHub takes no comment there, and what
+		// the reviewer can do instead, decided by the core.
+		const auto unattachable = core::decide_unattachable_comment(
+			{ .Target       = *target,
+			  .Side         = line.Side,
+			  .Line         = line.Line,
+			  .StartLine    = start,
+			  .OwnSideLines = source->BaseToHead,
+			  .AgentReady   = agent_ready_now(),
+			  .Occupied     = occupied_lines(line, ReviewDraft && ReviewDraft->Anchor == line ? std::optional{ ReviewDraft->Id } : std::nullopt) });
+		return qt::filtered_comment_presentation{ .Selection = line, .Target = *target, .Commit = QString::fromUtf8(hex.view().substr(0U, 7U)), .Learned = learned, .Unattachable = unattachable };
 	}
 
 	/// \brief [[BPR-1739]]. The native line threads of the accepted read
@@ -647,8 +662,25 @@ namespace bpr::app {
 		auto ids  = std::vector<core::review_draft_id>{ };
 		// [[BPR-1736]]. A review never probes: a line outside the diff rides
 		// it only once GitHub accepted such a comment (decision D3).
-		const auto learned = PendingReviewComments.empty() ? core::off_hunk_creation_capability::unknown : presented_off_hunk_fact(true);
+		const auto learned     = PendingReviewComments.empty() ? core::off_hunk_creation_capability::unknown : presented_off_hunk_fact(true);
+		const auto fileThreads = review_file_threads();
 		for (const auto& comment : PendingReviewComments) {
+			// [[BPR-2457]]. A file comment rides the review as a file thread,
+			// wherever its line is, unless GitHub refused one here.
+			if (comment.FileSubject) {
+				if (core::holds_review_file_comment(fileThreads) && SharedDrafts) {
+					const auto& head = SharedDrafts->authority().Target.ExpectedHead;
+					const auto  hex  = core::canonical_hex(head);
+					held.emplace(comment.Draft, qt::workbench_window::unplaceable_review_comment{
+													.Target    = core::filtered_comment_target{ .Placement = core::filtered_comment_placement::file_comment, .Refusal = core::filtered_comment_refusal::file_subject, .Commit = head, .Side = comment.Side, .Line = comment.Line },
+													.StartLine = std::nullopt,
+													.Commit    = QString::fromUtf8(hex.view().substr(0U, 7U)),
+													.Decision  = core::decide_held_file_comment(comment.Side, comment.Line),
+												});
+					ids.push_back(comment.Draft);
+				}
+				continue;
+			}
 			const auto source = whole_diff_source(comment.Path);
 			if (!source || !core::holds_review_comment(core::place_on_github_diff(source->BaseToHead, comment.Side, comment.Line, comment.StartLine), learned)) {
 				continue;
@@ -658,7 +690,19 @@ namespace bpr::app {
 				continue;
 			}
 			const auto hex = core::canonical_hex(target->Placement == core::filtered_comment_placement::file_comment ? target->Commit : source->Head);
-			held.emplace(comment.Draft, qt::workbench_window::unplaceable_review_comment{ .Target = *target, .StartLine = comment.StartLine, .Commit = QString::fromUtf8(hex.view().substr(0U, 7U)) });
+			// The comment's own anchor names the comparison its neighbours share.
+			auto occupied = std::vector<std::uint32_t>{ };
+			if (SharedDrafts) {
+				if (const auto read = SharedDrafts->read(DraftConsumer, comment.Draft); read.Accepted) {
+					occupied = occupied_lines(read.Accepted->Draft.Anchor, comment.Draft);
+				}
+			}
+			held.emplace(comment.Draft, qt::workbench_window::unplaceable_review_comment{
+											.Target    = *target,
+											.StartLine = comment.StartLine,
+											.Commit    = QString::fromUtf8(hex.view().substr(0U, 7U)),
+											.Decision  = core::decide_unattachable_comment({ .Target = *target, .Side = comment.Side, .Line = comment.Line, .StartLine = comment.StartLine, .OwnSideLines = source->BaseToHead, .AgentReady = agent_ready_now(), .Occupied = std::move(occupied) }),
+										});
 			ids.push_back(comment.Draft);
 		}
 		if (ReviewSubmission) {
@@ -896,10 +940,21 @@ namespace bpr::app {
 				// [[BPR-1706]]. A file comment's permalink names its own
 				// side's commit, which on the left is not the diff's right.
 				const auto hex = core::canonical_hex(target.Placement == core::filtered_comment_placement::file_comment ? target.Commit : source->Diff.Right);
+				// The shown side's document is GitHub's own only on the head or
+				// the merge base: there a line moves by number.
+				const auto own = line.Side == core::diff_side::right ? source->Diff.Right == source->Head : source->Diff.Left == source->MergeBase;
 				placement      = qt::filtered_comment_presentation{
-					.Selection = line,
-					.Target    = target,
-					.Commit    = QString::fromUtf8(hex.view().substr(0U, 7U)),
+					.Selection    = line,
+					.Target       = target,
+					.Commit       = QString::fromUtf8(hex.view().substr(0U, 7U)),
+					.Learned      = std::nullopt,
+					.Unattachable = core::decide_unattachable_comment({ .Target       = target,
+																		.Side         = line.Side,
+																		.Line         = line.Line,
+																		.StartLine    = std::nullopt,
+																		.OwnSideLines = own && source->Lines ? source->Lines->BaseToHead : std::nullopt,
+																		.AgentReady   = agent_ready_now(),
+																		.Occupied     = occupied_lines(line, ReviewDraft && ReviewDraft->Anchor == line ? std::optional{ ReviewDraft->Id } : std::nullopt) }),
 				};
 			}
 			// [[BPR-1732]]. A draft converted to a file comment is one here,

@@ -1754,12 +1754,15 @@ namespace bpr::qt {
 			action->setEnabled(false);
 			addAction(action);
 			ViewMenu->addAction(action);
-			connect(action, &QAction::triggered, this, [this, aStep] { dispatch_code_zoom(aStep); });
+			connect(action, &QAction::triggered, this, [this, aStep] { dispatch_zoom(aStep); });
 			return action;
 		};
 		ZoomInAction     = zoomAction(tr("Zoom In"), QStringLiteral("zoomInCodeAction"), shortcut_command::zoom_in, core::code_zoom_step::in);
 		ZoomOutAction    = zoomAction(tr("Zoom Out"), QStringLiteral("zoomOutCodeAction"), shortcut_command::zoom_out, core::code_zoom_step::out);
 		ActualSizeAction = zoomAction(tr("Actual Size"), QStringLiteral("actualSizeCodeAction"), shortcut_command::actual_size, core::code_zoom_step::actual_size);
+		// The keyboard moving between the code and a conversation changes
+		// what the commands scale, and so whether each can step.
+		connect(qApp, &QApplication::focusChanged, this, [this] { apply_code_zoom(); });
 		apply_code_zoom();
 #if defined(Q_OS_WIN)
 		qApp->installEventFilter(new typed_text_yield{ this });

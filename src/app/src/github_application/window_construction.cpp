@@ -295,6 +295,13 @@ namespace bpr::app {
 			[this](const std::vector<core::review_submission_comment>& aCarried, const core::git_commit_oid& aHead) { discard_review_comments(aCarried, aHead); });
 		ReviewSubmission->set_publication_observer([this] { reread_after_publication(); });
 		ReviewSubmission->set_unplaceable_refusal_observer([this](const application::review_submission_request& aRefused) { demote_off_hunk_fact(aRefused); });
+		// [[BPR-2457]]. Whether this host takes a file comment in a review,
+		// from GitHub's answer to one that carried it.
+		ReviewSubmission->set_file_comment_answer_observer([this](const application::review_submission_request& aRequest, const bool aPublished) {
+			ReviewFileThreads.insert_or_assign(aRequest.Proposal.Target.Host.value(), aPublished ? core::review_file_thread_capability::supported : core::review_file_thread_capability::unsupported);
+			present_review_comment_holds();
+			present_file_comment_destination();
+		});
 		// [[BPR-1739]]. The server cards say what earlier sessions learned.
 		present_off_hunk_server_facts();
 		// [[BPR-2263]]. A refusal the application owns is repaired over the
@@ -311,6 +318,9 @@ namespace bpr::app {
 		Window->set_start_review_dispatch([this] { return start_review_on_shown_draft(); });
 		Window->set_unsent_reply_dispatch([this](const core::review_draft_id aDraft, const qt::workbench_window::unsent_reply_action aAction) { act_on_unsent_reply(aDraft, aAction); });
 		Window->set_pending_comment_delete_dispatch([this](const core::review_draft_id aDraft, const std::uint64_t aRevision) { delete_pending_comment(aDraft, aRevision); });
+		Window->set_unattachable_dispatch([this](const core::review_draft_id aDraft, const core::unattachable_action aAction, const core::unattachable_comment_decision& aDecision) {
+			act_on_unattachable_draft(aDraft, aAction, aDecision);
+		});
 		// [[BPR-2094]]. Finish your review's Add, Add all and Leave out.
 		Window->set_draft_review_dispatch([this](const std::vector<core::review_draft_id>& aDrafts, const bool aAdd) {
 			if (aAdd) {
@@ -1660,6 +1670,22 @@ namespace bpr::app {
 			AgentFindingCards     = std::make_unique<application::agent_finding_card_host>(std::move(dependencies));
 		}
 		AgentFindingCards->load();
+		// [[BPR-2465]]. A finding moved or edited from its chat comes back
+		// after a restart as the reviewer left it.
+		FindingEditStore = adapters::sqlite::make_finding_edit_store(ApplicationDataRoot);
+		{
+			auto dependencies     = application::finding_edit_dependencies{ };
+			dependencies.Store    = FindingEditStore.get();
+			dependencies.Effects  = &WorkbenchEffects;
+			dependencies.Decision = &DecisionLane;
+			dependencies.Loaded   = [this] {
+				if (!Closing && Window != nullptr && Window->report_view() != nullptr) {
+					Window->report_view()->refresh_edits();
+				}
+			};
+			FindingEdits = std::make_unique<application::finding_edit_host>(std::move(dependencies));
+		}
+		FindingEdits->load();
 		// RFC-BPR-0125 (AC07). A suggested prompt's turn keeps its name past
 		// a restart.
 		PromptTurnNameStore = adapters::sqlite::make_prompt_turn_name_store(ApplicationDataRoot);
@@ -2174,6 +2200,11 @@ namespace bpr::app {
 		// profile's zoom through the same host as Settings.
 		Window->set_code_zoom_dispatch([this](const core::code_zoom_step aStep) {
 			dispatch_appearance_intent(application::step_code_zoom_intent{ .Step = aStep });
+		});
+		// The same commands step the text zoom when the keyboard, or the
+		// page in front, is a conversation or a report.
+		Window->set_text_zoom_dispatch([this](const core::zoom_step aStep) {
+			dispatch_appearance_intent(application::step_text_zoom_intent{ .Step = aStep });
 		});
 		if (aConfig.MotionObserver) {
 			const auto weak    = std::weak_ptr<const int>{ WindowLifetime };

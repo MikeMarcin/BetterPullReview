@@ -1502,10 +1502,87 @@ namespace {
 			expect(rows.size() == 1U && rows.front().Path == "/opt/agy/bin/agy" && rows.front().How == core::agent_found_how::saved_program, "a saved agy wins over the one on PATH");
 		}
 	}
+
+	/// \brief [[BPR-2440]]. A launcher whose probe reports another working
+	/// directory fails Check with `working_directory_mismatch` and carries
+	/// `reported_cwd:` in CheckDetail, for both custom Claude entries and
+	/// wrapped Claude Code rows.
+	void test_check_catches_working_directory_mismatch()
+	{
+		const auto mismatch = [] {
+			auto result                     = application::agent_run_result{ };
+			result.Outcome                  = application::agent_run_outcome::protocol_failure;
+			result.ProtocolFailure          = application::agent_protocol_failure::working_directory_mismatch;
+			result.ReportedWorkingDirectory = "/sandbox/unrelated-repo";
+			result.RefusalReason            = application::agent_working_directory_mismatch_reason(result.ReportedWorkingDirectory);
+			return result;
+		};
+		// Custom Claude entry: stream probe fails with working_directory_mismatch.
+		{
+			auto f = fixture{ };
+			f.Host->load();
+			f.settle();
+			f.Host->add_agent({ .Name = "Sandbox Claude", .Protocol = core::agent_protocol::claude_stream_json, .Program = "/opt/corp/bin/sandbox-claude" }, true);
+			f.Host->detect();
+			f.settle();
+			f.Process.Answers = { mismatch() };
+			f.Host->check();
+			f.settle();
+			const auto state = f.state();
+			expect(state.State.AgentCheck.State == setup_check_state::failed
+					   && state.State.AgentCheck.Failure == core::agent_setup_failure::working_directory_mismatch,
+				   "custom Claude check fails with working_directory_mismatch");
+			expect(state.CheckDetail.find("reported_cwd: /sandbox/unrelated-repo\n") != std::string::npos,
+				   "check detail records reported_cwd: " + state.CheckDetail);
+		}
+		// Wrapped Claude Code preset: auth status refused -> printProbe fails with working_directory_mismatch.
+		{
+			auto f = fixture{ };
+			f.Host->load();
+			f.settle();
+			f.Host->add_agent(core::preset_agent_entry(setup_agent::claude_code, core::codex_protocol_choice::app_server, "/opt/corp/bin/sandbox-claude"), true);
+			f.Host->detect();
+			f.settle();
+			auto refusedPrint          = application::agent_run_result{ };
+			refusedPrint.Outcome       = application::agent_run_outcome::nonzero_exit;
+			refusedPrint.ExitCode      = 1;
+			refusedPrint.StandardError = "Error: Input must be provided either through stdin or as a prompt argument when using --print\n";
+			f.Process.Answers          = { refusedPrint, mismatch() };
+			f.Host->check();
+			f.settle();
+			const auto state = f.state();
+			expect(state.State.AgentCheck.State == setup_check_state::failed
+					   && state.State.AgentCheck.Failure == core::agent_setup_failure::working_directory_mismatch,
+				   "wrapped Claude Code check fails with working_directory_mismatch when auth status falls back to probe");
+			expect(state.CheckDetail.find("reported_cwd: /sandbox/unrelated-repo\n") != std::string::npos,
+				   "fallback probe records reported_cwd: " + state.CheckDetail);
+		}
+		// Wrapped Claude Code preset: auth status succeeds, --version refused -> printProbe fails with working_directory_mismatch.
+		{
+			auto f = fixture{ };
+			f.Host->load();
+			f.settle();
+			f.Host->add_agent(core::preset_agent_entry(setup_agent::claude_code, core::codex_protocol_choice::app_server, "/opt/corp/bin/sandbox-claude"), true);
+			f.Host->detect();
+			f.settle();
+			auto refusedPrint          = application::agent_run_result{ };
+			refusedPrint.Outcome       = application::agent_run_outcome::nonzero_exit;
+			refusedPrint.ExitCode      = 1;
+			refusedPrint.StandardError = "Error: Input must be provided either through stdin or as a prompt argument when using --print\n";
+			f.Process.Answers          = { said(application::agent_run_outcome::success, R"({"loggedIn": true})"), refusedPrint, mismatch() };
+			f.Host->check();
+			f.settle();
+			const auto state = f.state();
+			expect(state.State.AgentCheck.State == setup_check_state::failed
+					   && state.State.AgentCheck.Failure == core::agent_setup_failure::working_directory_mismatch,
+				   "wrapped Claude Code check fails with working_directory_mismatch when --version falls back to probe");
+		}
+	}
 }
 
 auto main() -> int
 {
+	test_check_catches_working_directory_mismatch();
 	test_policy_pending_until_observed();
 	test_unreadable_settings();
 	test_catalog_at_load_and_add();

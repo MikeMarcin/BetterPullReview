@@ -1635,6 +1635,30 @@ namespace {
 		expect(view.writing_draft() && view.draft_editor() != nullptr, "my draft opens as its composer again");
 	}
 
+	/// The owner, 2026-12-02: a comment on several lines aligned in the
+	/// drawer with its last line. It aligns with its first line; one on a
+	/// single line keeps its line.
+	auto test_a_comment_on_several_lines_aligns_with_its_first_line() -> void
+	{
+		qt::conversation_cards_view view;
+		view.resize(380, 700);
+		view.show();
+		QApplication::processEvents();
+		view.set_line_locator([](core::diff_side, const std::uint32_t aLine) -> std::optional<int> { return static_cast<int>(aLine) * 20; });
+		view.set_anchor_file(core::file_identity_of("src/a.cpp"));
+		auto ranged      = thread("review-thread:R", "src/a.cpp", 15U);
+		ranged.StartLine = 12U;
+		auto single      = thread("review-thread:S", "src/a.cpp", 30U);
+		view.adopt({ ranged, single });
+		QApplication::processEvents();
+		const auto targetOf = [&view](const std::string& aId) {
+			const auto card = std::ranges::find(view.cards(), aId, &qt::thread_card::Id);
+			return card != view.cards().end() && card->Placed ? std::optional{ card->TargetY } : std::nullopt;
+		};
+		expect(targetOf("review-thread:R") == std::optional{ 240 }, "the thread on lines 12 to 15 aligns with line 12");
+		expect(targetOf("review-thread:S") == std::optional{ 600 }, "the thread on line 30 aligns with line 30");
+	}
+
 	/// \brief [[BPR-2173]]. The owner, on look v007 of RFC-BPR-0127: "going
 	/// from image 2 and clicking the bottom comment gives image 1". A tall
 	/// thread is open at its line and the drawer is scrolled down to the
@@ -5267,6 +5291,7 @@ auto main(int argc, char** argv) -> int
 	test_a_draft_clicked_away_from_paints_its_words();
 	test_a_draft_left_by_the_conversation_keeps_its_words();
 	test_opening_the_card_below_an_open_thread_shows_it_whole();
+	test_a_comment_on_several_lines_aligns_with_its_first_line();
 	test_chips_wheel_and_overflow();
 	test_reply_in_place_and_next_new();
 	test_reply_in_place_has_the_composers_label_controls();

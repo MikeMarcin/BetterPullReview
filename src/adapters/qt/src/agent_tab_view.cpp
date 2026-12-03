@@ -480,6 +480,7 @@ namespace bpr::qt {
 										   .History = QStringLiteral("agentHistory"),
 										   .Copy    = QStringLiteral("agentCopyConversation"),
 										   .Close   = QStringLiteral("agentCloseChat"),
+										   .Expand  = QStringLiteral("agentExpandChat"),
 									   },
 									   this };
 		Header->row()->setContentsMargins(10, 8, 8, 8);
@@ -527,8 +528,17 @@ namespace bpr::qt {
 		// continuation' altogether"); what a session has to say of itself is
 		// a notice on the question field.
 
-		Pages = new QStackedWidget{ this };
-		column->addWidget(Pages, 1);
+		// Everything under the header row: an expanded tab holds it to a
+		// readable measure while the row keeps the drawer's width.
+		auto* const body       = new QWidget{ this };
+		auto* const bodyColumn = new QVBoxLayout{ body };
+		body->setObjectName(QStringLiteral("agentChatBody"));
+		bodyColumn->setContentsMargins(0, 0, 0, 0);
+		bodyColumn->setSpacing(0);
+		Pages = new QStackedWidget{ body };
+		bodyColumn->addWidget(Pages, 1);
+		column->addWidget(body, 1);
+		Header->set_measured_body(body);
 
 		// Not set up: one sentence and one action.
 		auto* const setup = new QAction{ tr("Set up an agent"), this };
@@ -615,7 +625,7 @@ namespace bpr::qt {
 					}
 				},
 			.DressFoot =
-				[this](const core::chat_turn& aTurn, QWidget& aCard, QHBoxLayout& aActions) {
+				[this](const core::chat_turn& aTurn, QWidget& aCard, QLayout& aActions) {
 					if (auto* const kept = record_of(aTurn.Id); kept != nullptr) {
 						dress_foot(*kept, aCard, aActions);
 					}
@@ -1212,6 +1222,7 @@ namespace bpr::qt {
 		PendingReturning  = SendingReturning;
 		PendingExplain    = SendingExplain;
 		PendingSuggest    = SendingSuggest;
+		PendingPlace      = SendingPlace;
 		// [[BPR-1773]]. Where its answer's Draft comment would go is
 		// decided now, while what it was asked on is on screen.
 		PendingDraftTarget = DraftTargetSource ? std::optional{ DraftTargetSource() } : std::nullopt;
@@ -1453,6 +1464,7 @@ namespace bpr::qt {
 				next.ContextFile = next.Explain;
 			}
 			next.SuggestChange = PendingSuggest;
+			next.PlaceComment  = std::exchange(PendingPlace, false);
 			if (!next.SuggestChange.isEmpty()) {
 				next.ContextFile = next.SuggestChange;
 			}
@@ -1870,7 +1882,7 @@ namespace bpr::qt {
 		}
 	}
 
-	void agent_tab_view::dress_foot(turn& aTurn, QWidget& aCard, QHBoxLayout& aActions)
+	void agent_tab_view::dress_foot(turn& aTurn, QWidget& aCard, QLayout& aActions)
 	{
 		auto* const reply = &aCard;
 		// RFC-BPR-0127. One keep action: Keep local where no thread or line
@@ -1897,6 +1909,7 @@ namespace bpr::qt {
 		// the pencil struck through and says why in its tooltip.
 		auto* const draft = new quiet_push_button{ tr("Draft"), reply };
 		draft->setObjectName(QStringLiteral("agentTurnDraftComment"));
+		draft->setAttribute(Qt::WA_LayoutUsesWidgetRect);
 		draft->setFlat(false);
 		draft->setIcon(conversation_icon(conversation_glyph::edit, palette()));
 		draft->hide();
@@ -3145,6 +3158,31 @@ namespace bpr::qt {
 		return send_refusal_text();
 	}
 
+	auto agent_tab_view::ask_place_comment(const QString& aQuestion) -> QString
+	{
+		if (!alive() || aQuestion.isEmpty()) {
+			return tr("Not sent.");
+		}
+		if (State == agent_tab_state::working) {
+			return tr("Not sent. The agent is answering another question.");
+		}
+		auto* const composer = Composer;
+		const auto  draft    = composer->toPlainText();
+		composer->setPlainText(aQuestion);
+		// Sent alone; what the reviewer had typed stays.
+		KeepingDraft = !draft.trimmed().isEmpty();
+		SendingPlace = true;
+		ask();
+		SendingPlace = false;
+		if (KeepingDraft) {
+			composer->setPlainText(draft);
+		} else if (!send_refusal_text().isEmpty()) {
+			composer->clear();
+		}
+		KeepingDraft = false;
+		return send_refusal_text();
+	}
+
 	auto agent_tab_view::turn_suggest_change(const std::size_t aTurn) const -> QString { return aTurn < Turns.size() ? Turns[aTurn].SuggestChange : QString{ }; }
 
 	void agent_tab_view::reveal_turn(const std::size_t aTurn)
@@ -3261,9 +3299,13 @@ namespace bpr::qt {
 		// conversation is too short for both it is the one kept whole.
 		auto* const bar  = scroll->verticalScrollBar();
 		auto* const open = Turns[*at].ReportOpen.data();
-		const auto  both = std::max(0, card->mapTo(scroll->widget(), QPoint{ }).y() - 12);
-		const auto  end  = open != nullptr ? open->mapTo(scroll->widget(), QPoint{ 0, open->height() }).y() : 0;
-		const auto  top  = std::max(both, end + 12 - scroll->viewport()->height());
+		auto        top  = std::max(0, card->mapTo(scroll->widget(), QPoint{ }).y() - 12);
+		if (open != nullptr) {
+			const auto attachmentTop = open->mapTo(scroll->widget(), QPoint{ }).y();
+			const auto paddedEnd     = attachmentTop + open->height() + 12;
+			// The bottom padding can concede space when the viewport is short.
+			top = std::min(attachmentTop, std::max(top, paddedEnd - scroll->viewport()->height()));
+		}
 		if (bar->value() > top) {
 			bar->setValue(top);
 		}
@@ -3458,7 +3500,9 @@ namespace bpr::qt {
 				}
 				said = lines.join(QLatin1Char{ '\n' }).right(1200);
 				said.replace(QStringLiteral("~~~~"), QStringLiteral("~ ~ ~ ~"));
-				answer += QStringLiteral("\n\n") + tr("It wrote:") + QStringLiteral("\n\n~~~~text\n") + said + QStringLiteral("\n~~~~");
+				// [[BPR-2467]]. Its box wraps, so the line it ended at (an
+				// init frame's working folder) reads whole at the card's width.
+				answer += QStringLiteral("\n\n") + tr("It wrote:") + QStringLiteral("\n\n~~~~text wrap\n") + said + QStringLiteral("\n~~~~");
 			}
 			set_answer(current, answer);
 		}
@@ -3546,6 +3590,9 @@ namespace bpr::qt {
 		// RFC-BPR-0118. The window offers the answer to the core.
 		if (!current.SuggestChange.isEmpty() && SuggestObserver) {
 			SuggestObserver(suggest_change_turn{ .Turn = Turns.size() - 1U, .Ended = true, .Answered = succeeded, .AnswerText = current.AnswerText, .Ending = footer });
+		}
+		if (current.PlaceComment && PlaceObserver) {
+			PlaceObserver(suggest_change_turn{ .Turn = Turns.size() - 1U, .Ended = true, .Answered = succeeded, .AnswerText = current.AnswerText, .Ending = footer });
 		}
 		if (ThreadObserver) {
 			ThreadObserver(thread_turns());
@@ -3732,7 +3779,16 @@ namespace bpr::qt {
 			.SessionName  = open ? entry->Name : std::string{ },
 			.RevisionRead = open && entry->Binding.HeadOid != decltype(entry->Binding.HeadOid){ } ? std::string{ core::canonical_hex(entry->Binding.HeadOid).view() } : std::string{ },
 			.Cost         = std::nullopt,
+			.Expansion    = Expansion,
 		}));
+	}
+
+	void agent_tab_view::set_expansion(const core::chat_expansion_offer aOffer)
+	{
+		if (Expansion != aOffer) {
+			Expansion = aOffer;
+			show_session_title();
+		}
 	}
 
 	auto agent_tab_view::read_revision() const -> QString
@@ -5206,7 +5262,7 @@ namespace bpr::qt {
 		// RFC-BPR-0126 Q4/Q5 as answered: while a turn runs or messages wait,
 		// a typed message is a follow-up (Queue by default, Steer by the
 		// setting; Cmd+Return the other for one message).
-		const auto typed = !SendingMacro && !SendingReturning && SendingExplain.isEmpty() && SendingSuggest.isEmpty() && !DraftedMacro && !Releasing;
+		const auto typed = !SendingMacro && !SendingReturning && SendingExplain.isEmpty() && SendingSuggest.isEmpty() && !SendingPlace && !DraftedMacro && !Releasing;
 		// AC10: the core decides, over the run the tab shows and the queue.
 		const auto followUp = core::decide_follow_up({ .TurnShown = State == agent_tab_state::working, .QueueHolds = QueueOccupied, .Empty = text.isEmpty(), .SteerByDefault = FollowUpSteer, .Opposite = Opposite });
 		if (typed && FollowUp && followUp != core::follow_up::send) {
@@ -5441,6 +5497,8 @@ namespace bpr::qt {
 		// RFC-BPR-0118. So does a Suggest the change, in its panel.
 		const auto suggested = !SendingSuggest.isEmpty() || !PendingSuggest.isEmpty();
 		PendingSuggest.clear();
+		const auto placing = SendingPlace || PendingPlace;
+		PendingPlace       = false;
 		// Refused: the question stays in the field, and no turn waits for it.
 		PendingQuestion.reset();
 		PendingAbout.reset();
@@ -5462,6 +5520,9 @@ namespace bpr::qt {
 		}
 		if (suggested && SuggestObserver) {
 			SuggestObserver(suggest_change_turn{ .Turn = Turns.size(), .Ended = true, .Answered = false, .Ending = text });
+		}
+		if (placing && PlaceObserver) {
+			PlaceObserver(suggest_change_turn{ .Turn = Turns.size(), .Ended = true, .Answered = false, .Ending = text });
 		}
 		ShownRefusal = aRefusal;
 		Refusal->present(notice);

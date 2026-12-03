@@ -234,14 +234,19 @@ namespace bpr::qt {
 		[[nodiscard]] auto listing() const noexcept -> const std::optional<std::set<std::string>>&;
 		[[nodiscard]] auto listing_caption() const noexcept -> QLabel*;
 		[[nodiscard]] auto clear_listing_button() const noexcept -> QToolButton*;
-		/// \brief While set, the drawer holds no file's comments and says why
-		/// in their place: Review shows a report, and the file behind it is
-		/// not on screen (`core::decide_comments_drawer_content`). The notes
-		/// are kept as they were and come back when it is cleared.
+		/// \brief While set, the drawer holds no file's comments: Review shows
+		/// a report, and the file behind it is not on screen
+		/// (`core::decide_comments_drawer_content`). It holds the page given
+		/// to `set_beside_report_content` (the report's chats), or says why
+		/// in their place. The notes are kept as they were and come back when
+		/// it is cleared.
 		void               set_beside_report(bool aBeside);
 		[[nodiscard]] auto beside_report() const noexcept -> bool { return BesideReport; }
+		/// \brief What the drawer holds beside a report: `aContent` in place
+		/// of the words that say why no file's comments show.
+		void set_beside_report_content(QWidget& aContent);
 		/// \brief What the drawer says in place of a file's comments beside a
-		/// report.
+		/// report when it is given nothing to hold.
 		[[nodiscard]] auto beside_report_label() const noexcept -> QLabel* { return BesideReportLabel; }
 		/// \brief Told when the reviewer clears the listing.
 		void set_listing_cleared(std::function<void()> aCleared);
@@ -253,13 +258,29 @@ namespace bpr::qt {
 			std::optional<core::file_identity>   File;
 			bool                                 OnlyNew      = false;
 			bool                                 HideResolved = false;
+			bool                                 RepliesToMe  = false;
 			std::optional<std::set<std::string>> Listing;
 		};
 		[[nodiscard]] auto discuss_view() const -> discuss_view_state;
 		/// \brief [[BPR-1356]]. While Discuss shows: the whole pull request
-		/// for `aScope`, Only new and Hide resolved off, the listing cleared;
-		/// each only when asked.
-		void clear_discuss_filters(bool aScope, bool aOnlyNew, bool aHideResolved, bool aListing);
+		/// for `aScope`, Only new and Hide resolved off, the listing cleared,
+		/// Replies to you off; each only when asked.
+		void clear_discuss_filters(bool aScope, bool aOnlyNew, bool aHideResolved, bool aListing, bool aRepliesToMe = false);
+		/// \brief Replies to you, Discuss's chip beside Hide resolved: only
+		/// the threads holding a reply to me that still waits (unread, not
+		/// answered by me, not resolved), with their count for the whole pull
+		/// request. Off until chosen; not remembered for the next pull request.
+		[[nodiscard]] auto filter_replies_button() const noexcept -> QToolButton*;
+		/// \brief The Overview's count pressed, while Discuss shows: the
+		/// whole pull request, no listing, Replies to you on. The window's
+		/// change, so the reviewer's filter memory and notices are not told.
+		void show_replies_to_me();
+		/// \brief Reads the waiting replies again: the chip's count, and the
+		/// observer.
+		void present_replies_to_me();
+		/// \brief Told whenever the notes are laid out, and after
+		/// `present_replies_to_me`: the waiting replies may have changed.
+		void set_replies_to_me_observer(std::function<void()> aObserver);
 		/// \brief [[BPR-1356]]. Told when the reviewer changes a Discuss scope
 		/// or filter by hand.
 		void set_discuss_filters_changed(std::function<void()> aChanged);
@@ -324,6 +345,9 @@ namespace bpr::qt {
 		QToolButton*         FilterUnresolved     = nullptr;
 		/// [[BPR-2171]]. Fold bots, Discuss's quick filter, off until chosen.
 		QToolButton* FilterBots = nullptr;
+		/// Replies to you, Discuss's, and who is told what waits.
+		QToolButton*          FilterReplies = nullptr;
+		std::function<void()> RepliesObserver;
 		/// [[BPR-2171]]. Lines the band's chips up with the list's column.
 		void    align_band();
 		QLabel* DiscussSummary = nullptr;

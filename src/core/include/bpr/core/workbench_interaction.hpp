@@ -631,18 +631,20 @@ namespace bpr::core {
 	/// shows, against one thread. `OtherFile` is the File scope on a file the
 	/// thread is not on; `OnlyNew` is Only new on a thread with nothing new;
 	/// `HideResolved` is Hide resolved on a resolved thread; `Listing` is an
-	/// Overview count's list ([[BPR-1089]]) that leaves the thread out. As a
-	/// decision the same record names the filters to clear.
+	/// Overview count's list ([[BPR-1089]]) that leaves the thread out;
+	/// `RepliesToMe` is Replies to you on a thread with no reply to me that
+	/// waits. As a decision the same record names the filters to clear.
 	struct workbench_discuss_filters
 	{
 		bool OtherFile    = false;
 		bool OnlyNew      = false;
 		bool HideResolved = false;
 		bool Listing      = false;
+		bool RepliesToMe  = false;
 
 		[[nodiscard]] constexpr auto any() const noexcept -> bool
 		{
-			return OtherFile || OnlyNew || HideResolved || Listing;
+			return OtherFile || OnlyNew || HideResolved || Listing || RepliesToMe;
 		}
 
 		auto operator<=>(const workbench_discuss_filters&) const = default;
@@ -941,26 +943,19 @@ namespace bpr::core {
 		/// The comments the modality shows: in Review the file's, hung from
 		/// the lines of the code beside them.
 		notes,
-		/// No file's comments. Review shows a report, not a file; the file
-		/// behind it is not on screen, so its comments would hang from lines
-		/// no one sees and a scroll over them would move a code no one sees.
-		none_beside_report,
+		/// The report's side chats (`report_chats.hpp`), and no file's
+		/// comments. Review shows a report, not a file; the file behind it
+		/// is not on screen, so its comments would hang from lines no one
+		/// sees and a scroll over them would move a code no one sees. The
+		/// owner, 2026-11-30: "Actually I'm thinking now that when a report
+		/// is open maybe the drawer should just contain the side chat
+		/// sessions."
+		report_chats,
 	};
 
-	/// \brief Decides what the Comments drawer holds.
-	///
-	/// \details The owner, of the Comments drawer beside a report: "Scrolling
-	/// comments drawer for another file while on the review tab feels broken
-	/// because it doesn't always move from your gesture with the draft open.
-	/// Either we need to make the drawer always scroll in that scenario when
-	/// you do a scroll gesture or we need to not draw comments drawer for
-	/// another file when on the review tab. Latter is probably easier." In
-	/// Review with a report's tab in front the drawer holds no file's
-	/// comments. Every other modality keeps its own: Discuss and Threads
-	/// list the pull request's, whatever tab is active.
-	/// \param aModality The modality shown.
-	/// \param aReportInFront The active document tab is a report.
-	[[nodiscard]] auto decide_comments_drawer_content(workbench_modality aModality, bool aReportInFront) noexcept -> comments_drawer_content;
+	/// \brief What the Comments drawer holds is decided from the drawer's
+	/// context: `decide_comments_drawer_content` in `drawer_tabs.hpp`
+	/// ([[BPR-2458]]).
 } // namespace bpr::core
 
 #endif // BPR_SRC_CORE_INCLUDE_BPR_CORE_WORKBENCH_INTERACTION_HPP

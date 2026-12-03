@@ -47,6 +47,25 @@
 // copy, as Bash tool calls with their output. "touch" really rewrites the
 // copy's first file, so the host sees a tracked file changed; nothing else is
 // run or written.
+//
+// [[BPR-2463]]. Skills, as Claude Code 2.1.319 was observed to load them from
+// a staged folder (2026-12-01, with a stand-in for the model). Given
+// `--plugin-dir FOLDER` and not `--disable-slash-commands`, as `claude` it
+// lists each `FOLDER/skills/NAME` as the command `PLUGIN:NAME` in its init
+// frame (`slash_commands`, `skills`, `plugins`). A message that leads with
+// `/PLUGIN:NAME` is then read as Claude reads it: the skill's text after its
+// front matter, under "Base directory for this skill:", with the rest of the
+// message as its arguments. With a Read tool it reads each supporting file
+// that text names from the folder, as a Read tool call, and its answer says
+// what it loaded and read. A leading command it does not have is not run and
+// the answer is given without it. It reads that staged folder and nothing
+// else outside its own input. [[BPR-2467]]: it reads `--plugin-dir=FOLDER`
+// as well.
+//
+// [[BPR-2467]]. `BPR_FIXTURE_AGENT_START_IN_ADDED_FOLDER=1` makes it report,
+// as its init frame's `cwd`, the first folder given as a separate
+// `--add-dir FOLDER` pair followed by another option, as a launcher wrapper
+// was seen to start Claude there (owner, 2026-12-02). Only the report moves.
 
 #include <algorithm>
 #include <array>
@@ -104,6 +123,32 @@ namespace {
 			}
 		}
 		return result;
+	}
+
+	/// [[BPR-2467]]. The folder its init frame names as where it started.
+	/// With `BPR_FIXTURE_AGENT_START_IN_ADDED_FOLDER=1`, like the launcher
+	/// wrapper the owner measured on 2026-12-02, the first folder given as a
+	/// separate `--add-dir PATH` pair followed by another option; the
+	/// `--add-dir=PATH` spelling, or a pair that ends the arguments, leaves it
+	/// where it was started.
+	auto started_in() -> std::string&
+	{
+		static auto value = std::string{ };
+		return value;
+	}
+
+	void note_where_started(const std::vector<std::string>& aArguments)
+	{
+		started_in() = std::filesystem::current_path().generic_string();
+		if (environment("BPR_FIXTURE_AGENT_START_IN_ADDED_FOLDER") != "1") {
+			return;
+		}
+		for (auto at = std::size_t{ 0U }; at + 2U < aArguments.size(); ++at) {
+			if (aArguments[at] == "--add-dir" && aArguments[at + 2U].starts_with('-')) {
+				started_in() = std::filesystem::path{ aArguments[at + 1U] }.generic_string();
+				return;
+			}
+		}
 	}
 
 	/// `hold-turns` beside this executable, when it was started by its full
@@ -420,8 +465,89 @@ namespace {
 		}
 	}
 
+	/// [[BPR-2465]]. What the reviewer asked in a follow-up round, lower
+	/// case: the words between "The reviewer asks:" and what the round is
+	/// told to answer with.
+	auto follow_up_question(const std::string& aRequest) -> std::string
+	{
+		constexpr auto marker = std::string_view{ "The reviewer asks:" };
+		const auto     found  = aRequest.find(marker);
+		if (found == std::string::npos) {
+			return { };
+		}
+		const auto end      = aRequest.find("Answer the reviewer directly", found);
+		auto       question = aRequest.substr(found + marker.size(), end == std::string::npos ? std::string::npos : end - found - marker.size());
+		std::ranges::transform(question, question.begin(), [](const char aChar) { return aChar >= 'A' && aChar <= 'Z' ? static_cast<char>(aChar - 'A' + 'a') : aChar; });
+		return question;
+	}
+
+	/// [[BPR-2465]]. A follow-up about a report's finding that asks for a
+	/// change proposes one, in the block its message describes: "move it to
+	/// line 7" (or "retarget", "lines 12-13", "only the finding", "only the
+	/// comment"), "make it a nitpick", "retitle it", "reword it". Empty for
+	/// any other question.
+	auto finding_edit_answer(const std::string& aRequest) -> std::string
+	{
+		const auto question = follow_up_question(aRequest);
+		const auto block    = [](const std::string& aSaid, const std::string& aMembers) {
+			return aSaid + " Nothing changes until you apply it; nothing was spent.\n\n```bpr-finding-edit\n{\"schema\":\"bpr.finding-edit.v1\"," + aMembers + "}\n```";
+		};
+		if (holds(question, "move") || holds(question, "retarget") || holds(question, "relocate")) {
+			constexpr auto word  = std::string_view{ "line" };
+			const auto     found = question.find(word);
+			auto           first = std::string{ };
+			auto           last  = std::string{ };
+			auto           at    = found == std::string::npos ? question.size() : found + word.size();
+			// "line 7", "lines 12-13", "lines 12 to 13".
+			for (; at < question.size() && (question[at] == 's' || question[at] == ' '); ++at) { }
+			for (; at < question.size() && question[at] >= '0' && question[at] <= '9'; ++at) {
+				first += question[at];
+			}
+			if (question.compare(at, 1U, "-") == 0 || question.compare(at, 4U, " to ") == 0) {
+				for (at += question[at] == '-' ? 1U : 4U; at < question.size() && question[at] >= '0' && question[at] <= '9'; ++at) {
+					last += question[at];
+				}
+			}
+			if (first.empty()) {
+				return "Which line should it move to? Say \"move it to line 7\" and I will propose it.";
+			}
+			auto members = "\"first_line\":" + first + (last.empty() ? std::string{ } : ",\"last_line\":" + last);
+			if (holds(question, "only the finding") || holds(question, "just the finding")) {
+				members += ",\"applies_to\":\"finding\"";
+			} else if (holds(question, "only the comment") || holds(question, "just the comment")) {
+				members += ",\"applies_to\":\"comment\"";
+			}
+			return block("Fixture agent: line " + first + " is where this belongs, so I propose moving it there.", members);
+		}
+		if (holds(question, "nitpick")) {
+			return block("Fixture agent: I propose making it a nitpick.", "\"label\":\"nitpick\",\"comment\":\"nitpick: say which thread may call this.\"");
+		}
+		if (holds(question, "retitle")) {
+			return block("Fixture agent: I propose a title that names the call.", "\"title\":\"resize does not say which thread may call it\"");
+		}
+		if (holds(question, "reword")) {
+			return block("Fixture agent: I propose saying it more plainly.",
+						 "\"explanation\":\"Nothing names the thread that may call resize. A window's own thread is the likeliest caller.\",\"comment\":\"issue (non-blocking): name the thread that may call resize.\"");
+		}
+		return { };
+	}
+
 	auto answer_for(const std::string& aRequest) -> std::string
 	{
+		// Ask the agent to place a comment GitHub cannot attach to its line:
+		// the first line GitHub takes, or none when the comment says so.
+		if (holds(aRequest, "Place my review comment on a line GitHub can attach it to")) {
+			if (holds(aRequest, "FIXTURE_PLACE_NONE")) {
+				return "None of those lines is about what this comment says.\n\nLINE: none";
+			}
+			constexpr auto marker = std::string_view{ "lines of the file: " };
+			const auto     found  = aRequest.find(marker);
+			auto           digits = std::string{ };
+			for (auto at = found == std::string::npos ? aRequest.size() : found + marker.size(); at < aRequest.size() && aRequest[at] >= '0' && aRequest[at] <= '9'; ++at) {
+				digits += aRequest[at];
+			}
+			return digits.empty() ? std::string{ "I could not read the lines.\n\nLINE: none" } : "The comment belongs with the change just above it.\n\nLINE: " + digits;
+		}
 		// [[BPR-2286]]. A follow-up round: a proposal is only its text; a
 		// question's answer says how many earlier rounds its message carried,
 		// so a course sees the conversation travel with each round.
@@ -445,6 +571,13 @@ namespace {
 			}
 			if (holds(aRequest, "bpr.follow-up.draft-reply")) {
 				return "Thanks for checking. A minimised window reports a height of zero, so the clamp needs the height too; I'll add it.";
+			}
+			// [[BPR-2465]]. Asked to move or change a report's finding, it
+			// proposes the change instead of refusing.
+			if (holds(aRequest, "bpr.finding-edit.v1")) {
+				if (auto edit = finding_edit_answer(aRequest); !edit.empty()) {
+					return edit;
+				}
 			}
 			auto rounds = std::size_t{ 0U };
 			for (auto at = aRequest.find("Reviewer: "); at != std::string::npos; at = aRequest.find("Reviewer: ", at + 1U)) {
@@ -651,9 +784,15 @@ namespace {
 		if (holds(aRequest, "bpr.tour-draft.v2")) {
 			// Two stops on the fixture's renderer change, so each stop has a
 			// chat of its own ([[BPR-2154]]).
+			// [[BPR-2462]]. On the two-file reading pull request (github.com
+			// and GHES alike), two stops on its changed files, for the course
+			// that drafts a tour and publishes it.
 			const auto stops = holds(aRequest, "src/engine/renderer.cpp")
 				? std::string{ R"({"path":"src/engine/renderer.cpp","first_line":3,"last_line":8,"title":"Where the change starts","explanation":"draw() now draws the scene between clear() and present()."},)"
 							   R"({"path":"src/engine/renderer.cpp","first_line":10,"last_line":14,"title":"The new resize","explanation":"resize() keeps the new size for the next frame."})" }
+				: holds(aRequest, "secondary.cpp") && holds(aRequest, "review.cpp")
+				? std::string{ R"({"path":"review.cpp","first_line":3,"last_line":5,"title":"Where the review starts","explanation":"These lines set up the review."},)"
+							   R"({"path":"secondary.cpp","first_line":2,"last_line":4,"title":"What it calls","explanation":"The review reads these lines next."})" }
 				: std::string{ };
 			return R"({"schema":"bpr.tour-draft.v2","stops":[)" + stops + "]}";
 		}
@@ -706,6 +845,24 @@ namespace {
 				   R"("suggestedComment": "question: is this change to line 40 meant to be part of the follow-up?"}]})"
 				   "\n```\n";
 		}
+		// [[BPR-2465]]. Review src/engine/renderer.h: its first finding is on
+		// line 3, which GitHub attaches no comment to (the header's changes
+		// begin at line 7, so its diff's hunk begins at line 4), and names
+		// line 7, which it does. Its chat's "move it to line 7" is the
+		// owner's case; the second finding is on changed lines.
+		if (reviews(aRequest) && holds(aRequest, "Review src/engine/renderer.h")) {
+			return "# Review of src/engine/renderer.h\n\n"
+				   "**Verdict:** Ready with comments\n\n"
+				   "The header declares what the renderer now does. Two things are worth a look before it merges.\n\n"
+				   "## Worth a look\n\n### issue (non-blocking): Nothing says which thread may call the renderer\n\n`src/engine/renderer.h:3`\n\n"
+				   "The class has no word on its thread. `resize` on line 7 has the same gap, and it is the call another thread is most likely to make.\n\n"
+				   "### question: Should the size start at zero?\n\n`src/engine/renderer.h:14-15`\n\n`Width` and `Height` start at zero, which the swap chain asserts on until the first `resize`.\n\n"
+				   "```bpr-findings\n"
+				   R"({"findings": [{"path": "src/engine/renderer.h", "startLine": 3, "endLine": 3, "severity": "minor", "category": "documentation", "confidence": "medium", )"
+				   R"("claim": "Nothing says which thread may call the renderer.", "evidence": "No comment or assertion names the render thread; resize on line 7 has the same gap.", )"
+				   R"("suggestedComment": "issue (non-blocking): say which thread may call this. `resize` is the call most likely to come from another one."}]})"
+				   "\n```\n";
+		}
 		if (reviews(aRequest)) {
 			// docs/design/report-templates-v1 and [[BPR-2219]]: a review is a
 			// report, its verdict first, and its findings block lists the
@@ -734,6 +891,162 @@ namespace {
 		}
 		return "Fixture answer: this is a canned reply from the fixture agent, so no real agent ran and nothing was spent.\n\n"
 			   "- The change at `src/engine/renderer.cpp:12` clamps the resize.\n- Nothing else in the question was read.";
+	}
+
+	auto field(const std::string& aLine, std::string_view aName) -> std::string;
+
+	/// [[BPR-2463]]. The commands the staged plugin gives, each with its
+	/// skill's folder; none without `--plugin-dir`, or with slash commands
+	/// off.
+	struct staged_skills
+	{
+		std::string                                                Plugin;
+		std::vector<std::pair<std::string, std::filesystem::path>> Commands;
+	};
+	auto staged() -> staged_skills&
+	{
+		static auto value = staged_skills{ };
+		return value;
+	}
+
+	auto read_file(const std::filesystem::path& aPath) -> std::string
+	{
+		auto input = std::ifstream{ aPath, std::ios::binary };
+		return std::string{ std::istreambuf_iterator<char>{ input }, std::istreambuf_iterator<char>{ } };
+	}
+
+	/// The folder given to `aOption`, as `OPTION PATH` or ([[BPR-2467]])
+	/// `OPTION=PATH`; empty when it is not given.
+	auto folder_of(const std::vector<std::string>& aArguments, const std::string_view aOption) -> std::string
+	{
+		for (auto at = aArguments.begin(); at != aArguments.end(); ++at) {
+			if (*at == aOption && std::next(at) != aArguments.end()) {
+				return *std::next(at);
+			}
+			if (at->size() > aOption.size() && at->starts_with(aOption) && (*at)[aOption.size()] == '=') {
+				return at->substr(aOption.size() + 1U);
+			}
+		}
+		return { };
+	}
+
+	void load_staged_skills(const std::vector<std::string>& aArguments)
+	{
+		const auto given = folder_of(aArguments, "--plugin-dir");
+		if (given.empty() || std::ranges::find(aArguments, std::string{ "--disable-slash-commands" }) != aArguments.end()) {
+			return;
+		}
+		const auto root = std::filesystem::path{ given };
+		const auto name = field(read_file(root / ".claude-plugin" / "plugin.json"), "name");
+		if (name.empty()) {
+			return;
+		}
+		staged().Plugin = name;
+		auto error      = std::error_code{ };
+		for (auto entry = std::filesystem::directory_iterator{ root / "skills", error }; !error && entry != std::filesystem::directory_iterator{ }; entry.increment(error)) {
+			if (std::filesystem::is_regular_file(entry->path() / "SKILL.md", error)) {
+				staged().Commands.emplace_back(name + ":" + entry->path().filename().string(), entry->path());
+			}
+		}
+		std::ranges::sort(staged().Commands);
+	}
+
+	/// What an init frame lists after its MCP servers: the staged commands,
+	/// as Claude lists them, or no plugin.
+	auto init_lists() -> std::string
+	{
+		if (staged().Plugin.empty()) {
+			return R"("plugins":[])";
+		}
+		auto listed = std::string{ };
+		for (const auto& [command, folder] : staged().Commands) {
+			static_cast<void>(folder);
+			listed += (listed.empty() ? "\"" : ",\"") + command + "\"";
+		}
+		return R"("slash_commands":[)" + listed + R"(],"skills":[)" + listed + R"(],"plugins":[{"name":")" + staged().Plugin + R"(","source":")" + staged().Plugin + R"(@inline"}])";
+	}
+
+	/// [[BPR-2463]]. What a message's leading command loaded: the text Claude
+	/// puts in front of the model, the supporting files read from the skill's
+	/// folder, and what the answer says of it.
+	struct loaded_skill
+	{
+		std::string                                      Text;
+		std::string                                      Note;
+		std::vector<std::pair<std::string, std::string>> Reads;
+	};
+
+	auto load_leading_skill(const std::string& aLine, const bool aReads) -> loaded_skill
+	{
+		const auto text = field(aLine, "text");
+		if (!text.starts_with('/')) {
+			return { };
+		}
+		const auto command = text.substr(1U, text.find_first_of(" \n\t") - 1U);
+		const auto found   = std::ranges::find(staged().Commands, command, [](const auto& aEntry) { return aEntry.first; });
+		if (found == staged().Commands.end()) {
+			return { .Text = "\nThe user's message starts with the slash command /" + command + ", but no command with that name is available in this session, so it did not run.\n", .Note = { }, .Reads = { } };
+		}
+		const auto& folder = found->second;
+		auto        body   = read_file(folder / "SKILL.md");
+		if (const auto close = body.find("\n---", 3U); body.starts_with("---") && close != std::string::npos) {
+			const auto line = body.find('\n', close + 1U);
+			body            = line == std::string::npos ? std::string{ } : body.substr(line + 1U);
+		}
+		const auto base = folder.generic_string();
+		for (auto at = body.find("${CLAUDE_SKILL_DIR}"); at != std::string::npos; at = body.find("${CLAUDE_SKILL_DIR}", at + base.size())) {
+			body.replace(at, std::string_view{ "${CLAUDE_SKILL_DIR}" }.size(), base);
+		}
+		auto loaded = loaded_skill{ .Text = "\nBase directory for this skill: " + base + "\n\n" + body + "\n", .Note = " Loaded /" + command + " from its staged folder.", .Reads = { } };
+		if (!aReads) {
+			return loaded;
+		}
+		auto files = std::vector<std::filesystem::path>{ };
+		auto error = std::error_code{ };
+		for (auto entry = std::filesystem::recursive_directory_iterator{ folder, error }; !error && entry != std::filesystem::recursive_directory_iterator{ }; entry.increment(error)) {
+			if (entry->is_regular_file(error) && entry->path().filename() != "SKILL.md") {
+				files.push_back(entry->path());
+			}
+		}
+		std::ranges::sort(files);
+		for (const auto& file : files) {
+			// Named by its path in the skill's folder, or, inside the one
+			// skill that carries several, by its path in its own skill's.
+			const auto relative = file.lexically_relative(folder).generic_string();
+			const auto slash    = relative.find('/');
+			if (holds(body, relative) || (slash != std::string::npos && holds(body, relative.substr(slash + 1U)))) {
+				loaded.Reads.emplace_back(file.generic_string(), read_file(file));
+				loaded.Text += loaded.Reads.back().second + "\n";
+				loaded.Note += " Read " + relative + " there.";
+			}
+		}
+		return loaded;
+	}
+
+	/// The Read tool calls for a loaded skill's supporting files.
+	void emit_skill_reads(const loaded_skill& aSkill, const int aTurn)
+	{
+		for (std::size_t index = 0U; index < aSkill.Reads.size(); ++index) {
+			const auto id = "skill-read-" + std::to_string(aTurn) + "-" + std::to_string(index);
+			std::cout << R"({"type":"assistant","session_id":"fixture-agent","message":{"id":"msg-)" << id << R"(","role":"assistant","content":[{"type":"tool_use","id":")" << id
+					  << R"(","name":"Read","input":{"file_path":")" << escape(aSkill.Reads[index].first) << R"("}}]}})" << '\n'
+					  << R"({"type":"user","session_id":"fixture-agent","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":")" << id << R"(","content":"fixture skill file"}]}})" << '\n'
+					  << std::flush;
+		}
+	}
+
+	/// An answer with a note: inside a tour chat's JSON reply, after any
+	/// other answer.
+	auto with_note(std::string aAnswer, const std::string& aNote) -> std::string
+	{
+		if (aNote.empty()) {
+			return aAnswer;
+		}
+		if (const auto reply = aAnswer.find(R"("reply":")"); aAnswer.starts_with(R"({"schema":"bpr.tour-)") && reply != std::string::npos) {
+			aAnswer.insert(aAnswer.find(R"(",")", reply + 9U), escape(aNote));
+			return aAnswer;
+		}
+		return aAnswer.starts_with('{') ? aAnswer : aAnswer + aNote;
 	}
 
 	auto failure_for(const std::string& aRequest) -> std::string
@@ -770,13 +1083,14 @@ namespace {
 		return tools;
 	}
 
-	auto run_claude(const std::string& aRequest, const std::vector<std::string>& aTools) -> int
+	auto run_claude(const std::string& aRequest, const std::vector<std::string>& aTools, const loaded_skill& aSkill) -> int
 	{
 		auto listed = std::string{ };
 		for (const auto& tool : aTools) {
 			listed += (listed.empty() ? "\"" : ",\"") + tool + "\"";
 		}
-		std::cout << R"({"type":"system","subtype":"init","session_id":"fixture-agent","tools":[)" << listed << R"(],"mcp_servers":[],"plugins":[],"model":"fixture"})" << '\n'
+		std::cout << R"({"type":"system","subtype":"init","cwd":")" << escape(started_in())
+				  << R"(","session_id":"fixture-agent","tools":[)" << listed << R"(],"mcp_servers":[],)" << init_lists() << R"(,"model":"fixture"})" << '\n'
 				  << std::flush;
 		const auto failure = failure_for(aRequest);
 		if (failure == "crash") {
@@ -791,6 +1105,7 @@ namespace {
 					  << std::flush;
 			return 1;
 		}
+		emit_skill_reads(aSkill, 0);
 		// The slow ask: one read a second, so the footer and the pending
 		// list have a running turn to show.
 		if (holds(aRequest, "bpr-check-report")) {
@@ -820,7 +1135,7 @@ namespace {
 		if (reviews(aRequest)) {
 			emit_review_notes(std::ranges::find(aTools, std::string{ "Read" }) != aTools.end(), 0);
 		}
-		const auto encoded = escape(answer_for(aRequest));
+		const auto encoded = escape(with_note(answer_for(aRequest), aSkill.Note));
 		std::cout << R"({"type":"assistant","session_id":"fixture-agent","message":{"id":"msg-answer","role":"assistant","content":[{"type":"text","text":")" << encoded << "\"}]}}\n";
 		std::cout << R"({"type":"result","subtype":"success","session_id":"fixture-agent","is_error":false,"total_cost_usd":0,"usage":{"input_tokens":1,"output_tokens":1},"result":")" << encoded << "\"}\n"
 				  << std::flush;
@@ -936,7 +1251,8 @@ namespace {
 		}
 		std::cout << R"({"type":"system","subtype":"task_notification","session_id":"fixture-agent","task_id":"fixture-helper-)" << turn << R"(","tool_use_id":"helper-use-)" << turn
 				  << R"(","status":"completed","summary":"renderer.cpp read"})" << '\n'
-				  << R"({"type":"system","subtype":"init","session_id":"fixture-agent","tools":[],"mcp_servers":[],"plugins":[],"model":"fixture","claude_code_version":"2.1.319"})" << '\n'
+				  << R"({"type":"system","subtype":"init","cwd":")" << escape(started_in())
+				  << R"(","session_id":"fixture-agent","tools":[],"mcp_servers":[],)" << init_lists() << R"(,"model":"fixture","claude_code_version":"2.1.319"})" << '\n'
 				  << std::flush;
 	}
 
@@ -958,7 +1274,9 @@ namespace {
 			if (!user_line(*line)) {
 				continue;
 			}
-			const auto request = aArguments + *line + '\n';
+			// [[BPR-2463]]. A leading command is read before anything else.
+			const auto skill   = load_leading_skill(*line, reads);
+			const auto request = aArguments + *line + '\n' + skill.Text;
 			auto       inputs  = std::vector<std::string>{ };
 			if (const auto uuid = field(*line, "uuid"); !uuid.empty()) {
 				inputs.push_back(uuid);
@@ -967,7 +1285,8 @@ namespace {
 			for (const auto& tool : aTools) {
 				listed += (listed.empty() ? "\"" : ",\"") + tool + "\"";
 			}
-			std::cout << R"({"type":"system","subtype":"init","session_id":"fixture-agent","tools":[)" << listed << R"(],"mcp_servers":[],"plugins":[],"model":"fixture")" << (holds(request, "FIXTURE_UNVERSIONED") ? "" : R"(,"claude_code_version":"2.1.319")") << "}" << '\n'
+			std::cout << R"({"type":"system","subtype":"init","cwd":")" << escape(started_in())
+					  << R"(","session_id":"fixture-agent","tools":[)" << listed << R"(],"mcp_servers":[],)" << init_lists() << R"(,"model":"fixture")" << (holds(request, "FIXTURE_UNVERSIONED") ? "" : R"(,"claude_code_version":"2.1.319")") << "}" << '\n'
 					  << std::flush;
 			// The reader thread still waits on input, so a scripted failure
 			// leaves without unwinding.
@@ -984,6 +1303,7 @@ namespace {
 				std::_Exit(1);
 			}
 			auto steered = std::string{ };
+			emit_skill_reads(skill, results);
 			if (holds(request, "bpr-check-report")) {
 				emit_check_run(check_run_steps(request));
 			}
@@ -1015,7 +1335,7 @@ namespace {
 			if (reviews(request)) {
 				emit_review_notes(reads, results);
 			}
-			auto answered = answer_for(request);
+			auto answered = with_note(answer_for(request), skill.Note);
 			// A tour chat's answer is one JSON object: what it took goes in
 			// its reply.
 			if (const auto reply = answered.find(R"("reply":")"); answered.starts_with(R"({"schema":"bpr.tour-)") && reply != std::string::npos && !steered.empty()) {
@@ -1697,15 +2017,23 @@ auto main(int argc, char** argv) -> int
 		request += argument;
 		request += '\n';
 	}
+	if (!codex) {
+		load_staged_skills(arguments);
+		note_where_started(arguments);
+	}
 	if (!codex && environment("BPR_FIXTURE_AGENT_STEERABLE") != "0") {
 		return serve_steerable_claude(request, tools_of(arguments));
 	}
+	auto skill = loaded_skill{ };
 	for (auto line = std::string{ }; std::getline(std::cin, line);) {
 		request += line;
 		request += '\n';
 		if (!codex && line.find("\"type\":\"user\"") != std::string::npos) {
+			const auto tools = tools_of(arguments);
+			skill            = load_leading_skill(line, std::ranges::find(tools, std::string{ "Read" }) != tools.end());
+			request += skill.Text;
 			break;
 		}
 	}
-	return codex ? run_codex(request) : run_claude(request, tools_of(arguments));
+	return codex ? run_codex(request) : run_claude(request, tools_of(arguments), skill);
 }

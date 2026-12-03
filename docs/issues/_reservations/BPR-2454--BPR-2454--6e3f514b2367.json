@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2454"
+  ],
+  "reserve_for": "unattachable-line",
+  "purpose": "Unattachable-line warning with fixes",
+  "created": "2026-12-01T09:28:24.636259+00:00",
+  "base": "8e0582b64ad667d2d490f52f966c45435cc6d756"
+}

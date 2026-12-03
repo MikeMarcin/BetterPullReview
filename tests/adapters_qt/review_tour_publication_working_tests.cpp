@@ -84,6 +84,10 @@ namespace {
 		draft.LastStopId = 24U;
 		qt::review_tour_editor editor;
 		editor.set_dispatch([](core::tour_command) { }, [](qt::tour_editor_action) { });
+		// RFC-BPR-0133. The drawer's follower keeps the bands: the head says
+		// where the tour stands at the top, outside the scrolling route, and
+		// offers nothing of its publication.
+		editor.set_mode(qt::tour_editor_mode::route);
 		editor.resize(380, 620);
 		editor.show();
 		editor.present({ .Draft = std::make_shared<const core::review_tour>(draft) });
@@ -96,14 +100,23 @@ namespace {
 		expect(head->isVisible() && top(head) == 0 && !scroll->isAncestorOf(head), "AC01: the head is the tab's top band, outside the scrolling route");
 		// [[BPR-2051]]: no agent bar; the route runs to the tab's bottom.
 		expect(editor.findChild<QWidget*>(QStringLiteral("tourAgentBar")) == nullptr, "the agent bar left for the window's footer");
-		auto* const publish = head->button(action::publish);
-		expect(publish != nullptr && publish->isVisible(), "AC01: Publish… is in the head");
+		expect(head->button(action::publish) == nullptr && head->shown_actions().empty(), "the follower's head offers no Publish…");
+		expect(editor.edit_tour_button()->isVisible() && head->isAncestorOf(editor.edit_tour_button()), "its one way to the writer's tools is Edit tour, at the head's right end");
 		const auto headAt = top(head);
 		scroll->verticalScrollBar()->setValue(scroll->verticalScrollBar()->maximum());
 		QApplication::processEvents();
-		expect(top(head) == headAt && head->isVisible() && publish->isVisible(), "AC01: scrolled to the end, the head stays where it was");
+		expect(top(head) == headAt && head->isVisible(), "AC01: scrolled to the end, the head stays where it was");
 		expect(editor.findChild<QPushButton*>(QStringLiteral("tourPreviewAndPublish")) == nullptr, "the bottom Preview and publish is gone");
 		save(editor, aPrefix, "-bands.png");
+		// The tour's tab: the head is the head card's, with Publish…, and
+		// scrolls with the document.
+		editor.set_mode(qt::tour_editor_mode::document);
+		editor.resize(720, 620);
+		QApplication::processEvents();
+		auto* const publish = head->button(action::publish);
+		expect(publish != nullptr && publish->isVisible() && editor.head_card()->isVisible() && editor.head_card()->isAncestorOf(head) && scroll->isAncestorOf(head), "in the tour's tab Publish… is in the head card");
+		expect(!editor.edit_tour_button()->isVisible(), "and Edit tour is the follower's alone");
+		save(editor, aPrefix, "-document.png");
 	}
 
 	/// AC02. The head shows each state of the table, and its action.
@@ -113,7 +126,7 @@ namespace {
 		auto                   triggered = std::vector<qt::tour_editor_action>{ };
 		auto                   expanded  = 0;
 		editor.set_dispatch([](core::tour_command) { }, [&](const qt::tour_editor_action aAction) { triggered.push_back(aAction); });
-		editor.set_expand_dispatch([&](const bool aPublication) { expanded += aPublication ? 1 : 0; });
+		editor.set_publication_dispatch([&] { ++expanded; });
 		editor.resize(420, 640);
 		editor.show();
 		auto draft = tests::review_tour_fixture();
@@ -137,7 +150,8 @@ namespace {
 		QApplication::processEvents();
 		expect(editor.head().State == state::publishable && text() == QStringLiteral("Private draft, 2 stops, all accepted") && head->button(action::publish)->isEnabled(), "publishable: all accepted, Publish… enabled");
 		head->button(action::publish)->click();
-		expect(expanded == 1 && !triggered.empty() && triggered.back() == qt::tour_editor_action::preview_publication, "Publish… opens the tour page and computes its preview");
+		expect(expanded == 1 && !triggered.empty() && triggered.back() == qt::tour_editor_action::preview_publication && editor.publication_open() && editor.publication_panel()->isVisible(),
+			   "Publish… asks for the tour's tab, opens what GitHub will show and computes its preview");
 		editor.present_publication({ .Status = "Stop keeps what GitHub already has.", .Phase = phase::publishing, .Steps = steps({ { "Stops 1 and 2, in the pending review", step::sent }, { "Links for stop 1", step::sending }, { "Links for stop 2", step::waiting }, { "Submit the review as a comment", step::waiting } }), .Step = 2U, .Total = 4U, .Stop = true });
 		QApplication::processEvents();
 		expect(editor.head().State == state::publishing && text() == QStringLiteral("Publishing, step 2 of 4") && head->progress()->isVisible() && head->progress()->maximum() == 4 && head->progress()->value() == 1, "publishing: step N of M with a determinate bar");
@@ -175,7 +189,8 @@ namespace {
 		auto                   triggered = std::vector<qt::tour_editor_action>{ };
 		editor.set_dispatch([](core::tour_command) { }, [&](const qt::tour_editor_action aAction) { triggered.push_back(aAction); });
 		editor.resize(1180, 760);
-		editor.set_mode(qt::tour_editor_mode::page);
+		// RFC-BPR-0133. What GitHub will show is a section of the tour's tab.
+		editor.show_publication(true);
 		editor.present({ .Draft = std::make_shared<const core::review_tour>(tests::review_tour_fixture()) });
 		editor.show();
 		QApplication::processEvents();
@@ -271,6 +286,24 @@ namespace {
 		refused[1]->click();
 		expect(triggered.back() == qt::tour_editor_action::choose_connection, "AC06: Use another connection opens the connection controls");
 		save(editor, aPrefix, "-refused.png");
+
+		// [[BPR-2462]]. Stops whose lines GitHub cannot show: why, and only
+		// the way out that helps; no other connection shows other lines.
+		using gap        = core::tour_source_gap;
+		const auto lines = std::vector<application::tour_refused_stop>{ { .Number = 1U, .Id = core::tour_stop_id{ 1U }, .Problem = core::tour_destination_problem::source_unavailable, .Gap = gap::outside_pull_request }, { .Number = 2U, .Id = core::tour_stop_id{ 2U }, .Problem = core::tour_destination_problem::source_unavailable, .Gap = gap::outside_pull_request } };
+		editor.present_publication({ .Status = "Not published.", .Phase = phase::attention, .Banner = application::tour_publication_refusal(lines, 2U) });
+		QApplication::processEvents();
+		const auto moveOnly = banner->buttons();
+		expect(banner->isVisible() && banner->title()->text() == QStringLiteral("GitHub cannot show these stops' lines") && banner->why()->text() == QStringLiteral("Stops 1 and 2 are on lines this pull request's files do not have at its head.") && banner->on_github()->text() == QStringLiteral("Nothing was sent. None of the two stops can publish as they are."), "BPR-2462: lines GitHub cannot show say why");
+		expect(moveOnly.size() == 1U && moveOnly[0]->text() == QStringLiteral("Move those stops"), "BPR-2462: no other connection is offered for lines");
+		save(editor, aPrefix, "-refused-lines.png");
+		const auto unread = std::vector<application::tour_refused_stop>{ { .Number = 1U, .Id = core::tour_stop_id{ 1U }, .Problem = core::tour_destination_problem::source_unavailable, .Gap = gap::files_unread } };
+		editor.present_publication({ .Status = "Not published.", .Phase = phase::attention, .Banner = application::tour_publication_refusal(unread, 1U) });
+		QApplication::processEvents();
+		const auto again = banner->buttons();
+		expect(again.size() == 1U && again[0]->text() == QStringLiteral("Preview again") && banner->on_github()->text() == QStringLiteral("Nothing was sent. The stop cannot publish as it is."), "BPR-2462: files not read yet ask for another preview");
+		again[0]->click();
+		expect(triggered.back() == qt::tour_editor_action::preview_publication, "BPR-2462: Preview again previews");
 
 		// Success: published, with where GitHub shows it.
 		editor.present_publication({ .Status = "Published: one COMMENT review with verified tour links.", .Markdown = "## Tour\n\nObserved.", .Phase = phase::published, .Link = "https://github.com/octo-org/review-repository/pull/17#pullrequestreview-501", .Reconcile = true });

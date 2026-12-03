@@ -345,6 +345,11 @@ namespace bpr::qt {
 		/// \brief [[BPR-1925]]. Whether the column is open (it shows while the
 		/// Tour tab does), and the part it is about while it is.
 		[[nodiscard]] auto column_open() const noexcept -> bool { return ColumnOpen; }
+		/// \brief RFC-BPR-0133 ([[BPR-2447]]). The chat stands in the
+		/// drawer's Tour tab, beside the tour's tab: it takes the drawer's
+		/// width and has no seam of its own.
+		void               set_in_drawer(bool aInDrawer);
+		[[nodiscard]] auto in_drawer() const noexcept -> bool { return InDrawer; }
 		[[nodiscard]] auto discussed() const -> std::optional<core::tour_thread>;
 		/// \brief Opens or closes the column; closed, every chat is kept.
 		void set_column_open(bool aOpen);
@@ -397,6 +402,10 @@ namespace bpr::qt {
 		/// part and its place, Show in code, History (Copy conversation in a
 		/// chat that keeps no sessions) and close.
 		[[nodiscard]] auto header() const noexcept -> chat_header_view* { return Header; }
+		/// \brief Expand or Restore in the header row, as the window decided
+		/// for the column this chat stands in.
+		void               set_expansion(core::chat_expansion_offer aOffer);
+		[[nodiscard]] auto expansion() const noexcept -> core::chat_expansion_offer { return Expansion; }
 		[[nodiscard]] auto passage_line() const noexcept -> QLabel* { return PassageLine; }
 		[[nodiscard]] auto passage() const -> std::optional<core::tour_passage>;
 		/// \brief How many turns the open chat shows.
@@ -442,7 +451,8 @@ namespace bpr::qt {
 		bool                                                                      CarriedOver    = false;
 		bool                                                                      CannotContinue = false;
 		void                                                                      present_session_notice();
-		chat_header_view*                                                         Header = nullptr;
+		chat_header_view*                                                         Header    = nullptr;
+		core::chat_expansion_offer                                                Expansion = core::chat_expansion_offer::none;
 		/// The open session's name and the revision it reads, as History
 		/// was last told; empty for none.
 		std::string                                   OpenSessionName;
@@ -529,6 +539,7 @@ namespace bpr::qt {
 		QString                                                                     CheckWhy;
 		QPushButton*                                                                PlanCheck  = nullptr;
 		bool                                                                        ColumnOpen = false;
+		bool                                                                        InDrawer   = false;
 		core::tour_agent_session                                                    Session;
 		std::optional<core::tour_proposal>                                          Proposal;
 		std::shared_ptr<const core::review_tour>                                    Draft;

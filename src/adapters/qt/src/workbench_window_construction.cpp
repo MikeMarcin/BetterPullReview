@@ -36,6 +36,7 @@
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSizePolicy>
+#include <QStackedWidget>
 #include <QStatusBar>
 #include <QString>
 #include <QToolBar>
@@ -114,6 +115,7 @@ namespace bpr::qt {
 		build_primary_toolbar();
 		build_central_surface();
 		build_github_header();
+		wire_chat_expansion();
 
 		StatusLabel = new QLabel{ this };
 		StatusLabel->setObjectName(QStringLiteral("workbenchStatus"));
@@ -166,6 +168,11 @@ namespace bpr::qt {
 		// Child settings windows can change focus while QWidget tears down the
 		// already-deleted menu actions. Stop application focus ingress first.
 		disconnect(qApp, &QApplication::focusChanged, this, nullptr);
+		// The centre's pages leave as QWidget tears them down; the zoom
+		// commands must not be asked about a page already gone.
+		if (CentreStack != nullptr) {
+			disconnect(CentreStack, nullptr, this, nullptr);
+		}
 		unmount_settings();
 	}
 
@@ -868,15 +875,29 @@ namespace bpr::qt {
 		PrepareTourAction->setEnabled(false);
 		addAction(PrepareTourAction);
 		PullRequestMenu->addAction(PrepareTourAction);
-		connect(PrepareTourAction, &QAction::triggered, this, [this] { open_review_tour(); });
+		// RFC-BPR-0133. The author's: the tour's tab, in Author.
+		connect(PrepareTourAction, &QAction::triggered, this, [this] { open_tour_tab(core::tour_entry_point::prepare); });
+		PrepareTourAction->setVisible(false);
 		AddTourStopAction = new QAction{ tr("Add tour stop"), this };
 		AddTourStopAction->setObjectName(QStringLiteral("addTourStopAction"));
 		AddTourStopAction->setShortcuts(shortcut_keys(shortcut_command::add_tour_stop));
 		AddTourStopAction->setEnabled(false);
 		addAction(AddTourStopAction);
 		PullRequestMenu->addAction(AddTourStopAction);
-		connect(PrepareTourAction, &QAction::changed, this, [this] { AddTourStopAction->setEnabled(PrepareTourAction->isEnabled()); });
-		connect(AddTourStopAction, &QAction::triggered, this, [this] { TourEditor->trigger(tour_editor_action::add_stop); });
+		AddTourStopAction->setVisible(false);
+		connect(PrepareTourAction, &QAction::changed, this, [this] {
+			if (AddTourStopAction->isVisible()) {
+				AddTourStopAction->setEnabled(PrepareTourAction->isEnabled());
+			}
+		});
+		// RFC-BPR-0133 ([[BPR-2451]]), question 6: B. The stop is added, and
+		// the tour's tab comes in front, in Author, at the new stop with its
+		// fields open. The author's alone.
+		connect(AddTourStopAction, &QAction::triggered, this, [this] {
+			if (core::decide_tour_entry(core::tour_entry_point::add_stop, author_case()).Offered) {
+				TourEditor->trigger(tour_editor_action::add_stop);
+			}
+		});
 		// [[BPR-1212]]. Add comment and Suggest change, on the code's own
 		// menu. Their keys are the code's, Return and Shift+Return, read by
 		// the pane while it has focus (owner's Q1 answer). No window action
