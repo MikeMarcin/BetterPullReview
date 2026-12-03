@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2495"
 title: "Antigravity: the remedies for a folder or agent start failure, Test this agent's Restrictions column, and a question asked through the app"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0134"]
 depends_on: ["BPR-2484", "BPR-2485"]
 priority: "P2"
 platforms: ["mac","linux","win"]
 metadata: {"reservation": "docs/issues/_reservations/BPR-2495--BPR-2495--2f64592ed131.json", "milestone_plan": {"id": "launch-profile-v1", "path": "docs/rfcs/plans/launch-profile-v1/milestone-plan.json"}, "milestone": "antigravity-start-check", "origin": "owner decision 2026-12-03: build the three RFC-BPR-0134 Antigravity pieces BPR-2488 left unbuilt, without waiting on its measurements", "stage": "3", "criteria": ["AC07", "AC09", "AC10", "AC18"]}
+acceptance: [{"criterion":"AC09","outcome":"pass","revision":"20e9bc0bf22d7e0fc0d663b92222a9f29787a5fd","evidence":{"kind":"command","detail":"core_launch_profile (test_antigravity_remedies_and_the_restrictions_check), qt_launch_quirk_courses (course_bpr_2495: folder late + folder-must-follow-acp offers settings_folder_first, agent early + agent-must-be-last offers review_agent_last, Standard offers none), qt_agent_turn_fix (no-fix words), application_agent_antigravity_question_public_path (Try this fix one run, nothing saved; Keep this fix saves Standard) pass"}},{"criterion":"AC10","outcome":"pass","revision":"20e9bc0bf22d7e0fc0d663b92222a9f29787a5fd","evidence":{"kind":"command","detail":"core_launch_profile (settings_not_applied offers nothing), qt_launch_quirk_courses (settings-fail-to-load offers no Fix, report names the fact) pass"}},{"criterion":"AC07","outcome":"pass","revision":"20e9bc0bf22d7e0fc0d663b92222a9f29787a5fd","evidence":{"kind":"command","detail":"qt_agent_setup_view (Antigravity Restrictions column shown, facts line by line, cost stated, Find row offers settings folder first), qt_launch_quirk_courses (Test this agent fails Restrictions, Find passes in one row, Standard passes with Folder/Skills dashes) pass"}},{"criterion":"AC18","outcome":"pass","revision":"20e9bc0bf22d7e0fc0d663b92222a9f29787a5fd","evidence":{"kind":"command","detail":"application_agent_antigravity_question_public_path: fixture agy question checked at start and answered; refused start sends no prompt; 6 consecutive passes"}}]
 ---
 
 # BPR-2495: Antigravity: the remedies for a folder or agent start failure, Test this agent's Restrictions column, and a question asked through the app
