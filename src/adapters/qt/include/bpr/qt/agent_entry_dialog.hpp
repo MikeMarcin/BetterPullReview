@@ -27,7 +27,6 @@ class QListWidget;
 class QPlainTextEdit;
 class QPushButton;
 class QResizeEvent;
-class QStackedWidget;
 class QTableWidget;
 class QToolButton;
 class QTreeWidget;
@@ -231,7 +230,9 @@ namespace bpr::qt {
 		std::optional<core::launch_test_record> LastTest;
 		bool                                    Loading = false;
 
-		QStackedWidget*       Pages                  = nullptr;
+		QWidget*              Pages                  = nullptr;
+		QWidget*              AgentPage              = nullptr;
+		QWidget*              LaunchPage             = nullptr;
 		QAbstractButton*      AgentTab               = nullptr;
 		QAbstractButton*      LaunchTab              = nullptr;
 		QLineEdit*            Name                   = nullptr;

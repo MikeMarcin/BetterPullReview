@@ -34,8 +34,8 @@
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScreen>
+#include <QScrollArea>
 #include <QSignalBlocker>
-#include <QStackedWidget>
 #include <QStyle>
 #include <QTableWidget>
 #include <QTreeWidget>
@@ -372,14 +372,23 @@ namespace bpr::qt {
 			centre->addStretch(1);
 			column->addLayout(centre);
 		}
-		Pages = new QStackedWidget{ this };
+		// The tab not shown is hidden, so the dialog takes the size of the
+		// one that is: a stacked widget sizes to the larger and keeps the
+		// Agent tab as tall as Launch Options.
+		Pages = new QWidget{ this };
 		Pages->setObjectName(QStringLiteral("agentEntryPages"));
+		auto* const pages = new QVBoxLayout{ Pages };
+		pages->setContentsMargins(0, 0, 0, 0);
 		// The arguments editor lives on Launch Options and is read by the
 		// Agent tab's line, so it is made first.
 		Arguments = new argument_list_editor{ this };
 		Arguments->set_arguments(aEntry.Arguments);
-		Pages->addWidget(build_agent_page(aEntry));
-		Pages->addWidget(build_launch_page(aEntry));
+		AgentPage = build_agent_page(aEntry);
+		AgentPage->setObjectName(QStringLiteral("agentEntryAgentPage"));
+		LaunchPage = build_launch_page(aEntry);
+		LaunchPage->setObjectName(QStringLiteral("agentEntryLaunchPage"));
+		pages->addWidget(AgentPage);
+		pages->addWidget(LaunchPage);
 		column->addWidget(Pages, 1);
 		Problem = new QLabel{ this };
 		Problem->setObjectName(QStringLiteral("agentEntryProblem"));
@@ -560,6 +569,7 @@ namespace bpr::qt {
 		auto* const left = new QVBoxLayout{ };
 		left->addWidget(column_heading(tr("Your arguments, always first"), page));
 		Arguments->setParent(page);
+		Arguments->setMinimumWidth(230);
 		left->addWidget(Arguments);
 		left->addSpacing(detail::settings_row_inset);
 		left->addWidget(column_heading(tr("Then, in this order"), page));
@@ -660,7 +670,10 @@ namespace bpr::qt {
 
 		// ── Middle: how options are written, what is sent, then the
 		// settings that are on this tab and not in a launch file.
-		auto* const middle = new QVBoxLayout{ };
+		auto* const middleHost = new QWidget{ page };
+		auto* const middle     = new QVBoxLayout{ middleHost };
+		middle->setContentsMargins(0, 0, 0, 0);
+		middle->setSpacing(detail::settings_card_gap);
 		{
 			auto forms = detail::make_settings_card(page, tr("How options are written"), QStringLiteral("agentEntryFormsCard"));
 			FormsCard  = forms.Frame;
@@ -824,7 +837,15 @@ namespace bpr::qt {
 			LauncherCard->setVisible(!aEntry.Preset);
 		}
 		middle->addStretch(1);
-		columns->addLayout(middle, 4);
+		// The cards scroll rather than crowd when the window is short.
+		auto* const scroll = new QScrollArea{ page };
+		scroll->setObjectName(QStringLiteral("agentEntryLaunchSettings"));
+		scroll->setFrameShape(QFrame::NoFrame);
+		scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		scroll->setWidgetResizable(true);
+		scroll->setWidget(middleHost);
+		scroll->setMinimumWidth(middleHost->sizeHint().width());
+		columns->addWidget(scroll, 4);
 
 		// ── Right: the live argument list, its verdict, and the test.
 		auto* const right = new QVBoxLayout{ };
@@ -886,12 +907,10 @@ namespace bpr::qt {
 		if (Pages == nullptr) {
 			return;
 		}
-		// Each tab takes its own width, as a macOS settings window does
-		// between panes: the Agent tab stays as narrow as it was.
-		for (auto index = 0; index < Pages->count(); ++index) {
-			Pages->widget(index)->setSizePolicy(index == (aLaunch ? 1 : 0) ? QSizePolicy::Preferred : QSizePolicy::Ignored, index == (aLaunch ? 1 : 0) ? QSizePolicy::Preferred : QSizePolicy::Ignored);
-		}
-		Pages->setCurrentIndex(aLaunch ? 1 : 0);
+		// Each tab takes its own size, as a macOS settings window does
+		// between panes: the Agent tab stays as small as it was.
+		AgentPage->setVisible(!aLaunch);
+		LaunchPage->setVisible(aLaunch);
 		if (auto* const tab = aLaunch ? LaunchTab : AgentTab; tab != nullptr && !tab->isChecked()) {
 			tab->setChecked(true);
 		}
@@ -1419,6 +1438,11 @@ namespace bpr::qt {
 		}
 		TestTable->setItem(0, static_cast<int>(core::launch_test_check_count) + 1, new QTableWidgetItem{ tr("In use") });
 		TestTable->resizeColumnsToContents();
+		// The whole row in view: every check's column, no scrolling.
+		TestTable->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		TestTable->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		TestTable->setFixedSize(TestTable->horizontalHeader()->length() + (2 * TestTable->frameWidth()),
+								TestTable->horizontalHeader()->sizeHint().height() + (TestTable->rowCount() * TestTable->rowHeight(0)) + (2 * TestTable->frameWidth()));
 		auto sentence = QString{ };
 		if (aOutcome.Row.passed()) {
 			sentence = tr("%1 works as it is set up. Nothing to change.").arg(name);
@@ -1437,6 +1461,7 @@ namespace bpr::qt {
 			spent += QLatin1Char{ ' ' } + tr("It reported version %1.").arg(text_of(aOutcome.Record.Version));
 		}
 		TestWindow->findChild<QLabel*>(QStringLiteral("agentTestSpent"))->setText(spent);
+		TestWindow->adjustSize();
 		TestWindow->show();
 		settle();
 	}

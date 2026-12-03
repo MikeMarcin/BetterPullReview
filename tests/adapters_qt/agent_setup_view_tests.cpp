@@ -40,7 +40,6 @@
 #include <QRadioButton>
 #include <QScrollBar>
 #include <QSpinBox>
-#include <QStackedWidget>
 #include <QStyleFactory>
 #include <QTableWidget>
 #include <QTemporaryDir>
@@ -49,6 +48,7 @@
 #include <QTreeWidget>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <functional>
@@ -1695,6 +1695,21 @@ namespace {
 		return -1;
 	}
 
+	/// With `BPR_SETUP_RENDER_DIR` set, \p aWidget at its own size.
+	void render_as_shown(QWidget& aWidget, const QString& aName)
+	{
+		const auto folder = qEnvironmentVariable("BPR_SETUP_RENDER_DIR");
+		if (folder.isEmpty()) {
+			return;
+		}
+		QDir{ }.mkpath(folder);
+		aWidget.show();
+		QApplication::processEvents();
+		aWidget.adjustSize();
+		QApplication::processEvents();
+		static_cast<void>(aWidget.grab().save(folder + QStringLiteral("/") + aName + QStringLiteral(".png")));
+	}
+
 	/// RFC-BPR-0134 ([[BPR-2483]], [[BPR-2484]]). Edit agent's two tabs:
 	/// what the agent is on Agent, how it is started on Launch Options, with
 	/// the live argument list, its verdict and Test this agent.
@@ -1706,12 +1721,13 @@ namespace {
 			++tests;
 			aDone(answer);
 		} };
-		auto        dialog = qt::agent_entry_dialog{ core::agent_entry{ .Name = "Work Claude", .Protocol = core::agent_protocol::claude_stream_json, .Program = "/usr/local/bin/work-claude", .Arguments = { "--team" } }, nullptr, host };
-		const auto  ok     = [&dialog] { return dialog.buttons()->button(QDialogButtonBox::Ok)->isEnabled(); };
-		auto* const pages  = dialog.findChild<QStackedWidget*>(QStringLiteral("agentEntryPages"));
-		expect(pages != nullptr && pages->count() == 2 && pages->currentIndex() == 0 && dialog.agent_tab()->isChecked(), "Edit agent opens on its Agent tab");
+		auto       dialog = qt::agent_entry_dialog{ core::agent_entry{ .Name = "Work Claude", .Protocol = core::agent_protocol::claude_stream_json, .Program = "/usr/local/bin/work-claude", .Arguments = { "--team" } }, nullptr, host };
+		const auto ok     = [&dialog] { return dialog.buttons()->button(QDialogButtonBox::Ok)->isEnabled(); };
+		const auto pages  = std::array{ dialog.findChild<QWidget*>(QStringLiteral("agentEntryAgentPage")), dialog.findChild<QWidget*>(QStringLiteral("agentEntryLaunchPage")) };
+		expect(pages[0] != nullptr && pages[1] != nullptr && pages[0]->isVisibleTo(&dialog) && !pages[1]->isVisibleTo(&dialog) && dialog.agent_tab()->isChecked(), "Edit agent opens on its Agent tab");
+		render_as_shown(dialog, QStringLiteral("edit-agent-agent-tab"));
 		// AC17: what the agent is stays on Agent; how it is started moves.
-		const auto on = [pages](const int aPage, const QWidget* aWidget) { return aWidget != nullptr && pages->widget(aPage)->isAncestorOf(aWidget); };
+		const auto on = [pages](const int aPage, const QWidget* aWidget) { return aWidget != nullptr && pages.at(static_cast<std::size_t>(aPage))->isAncestorOf(aWidget); };
 		expect(on(0, dialog.name()) && on(0, dialog.program()) && on(0, dialog.model()) && on(0, dialog.effort()) && on(0, dialog.scratch_starts()) && on(0, dialog.builds()),
 			   "AC17: name, program, model, effort, scratch and builds are on Agent");
 		expect(on(1, dialog.instructions()) && on(1, dialog.skills()) && on(1, dialog.mcp_servers()) && on(1, dialog.web_search()) && on(1, dialog.check()) && on(1, dialog.strict_checks())
@@ -1719,7 +1735,7 @@ namespace {
 			   "AC17: delivery, the agent's own tools and the launcher's checks are on Launch Options");
 		expect(dialog.program_line()->text().contains(QStringLiteral("--team")) && !dialog.launch_tab()->text().contains(QStringLiteral("•")), "the program's line says its own arguments; the tab carries no dot on Standard");
 		dialog.launch_tab()->click();
-		expect(pages->currentIndex() == 1, "Launch Options shows its page");
+		expect(pages[1]->isVisibleTo(&dialog) && !pages[0]->isVisibleTo(&dialog), "Launch Options shows its page and hides Agent's");
 		expect(!dialog.standard_label()->text().isEmpty() && !dialog.reset_button()->isEnabled() && dialog.verdict()->text().startsWith(QStringLiteral("✓")), "on its Standard it passes and there is nothing to reset");
 		expect(dialog.shown_for()->count() == 4, "a Claude agent is shown for review, question, writing and drafting");
 
@@ -1749,6 +1765,7 @@ namespace {
 		expect(dialog.launch_tab()->text().contains(QStringLiteral("•")) && dialog.program_line()->text().contains(QStringLiteral("change")) && dialog.reset_button()->isEnabled() && ok(),
 			   "a changed profile is said on both tabs and may be saved");
 
+		render_as_shown(dialog, QStringLiteral("edit-agent-launch-options"));
 		// AC05: the custom agent's one hardening part.
 		const auto* const writingRow = dialog.findChild<QWidget*>(QStringLiteral("agentEntryWritingSettingsRow"));
 		expect(writingRow != nullptr && writingRow->isVisibleTo(&dialog), "a custom Claude agent may choose whether writing settings are sent");
@@ -1801,6 +1818,8 @@ namespace {
 		expect(dialog.test_table()->item(0, 3)->text() == QStringLiteral("✕") && dialog.test_table()->item(0, 4)->text() == QStringLiteral("–") && !sentence->text().isEmpty()
 				   && sentence->text() != QStringLiteral("Work Claude works as it is set up. Nothing to change."),
 			   "a failed check is marked, the rest not reached, and the sentence names the fix");
+		render_as_shown(*dialog.test_window(), QStringLiteral("edit-agent-test-window"));
+		dialog.hide();
 
 		// AC16: Antigravity's standing.
 		auto antigravity = qt::agent_entry_dialog{ core::preset_agent_entry(core::setup_agent::antigravity_cli, core::codex_protocol_choice::app_server, { }) };
