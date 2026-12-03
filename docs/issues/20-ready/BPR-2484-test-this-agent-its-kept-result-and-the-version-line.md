@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2484"
 title: "Test this agent, its kept result and the version line"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0134"]
 depends_on: ["BPR-2482", "BPR-2483"]
 priority: "P2"
