@@ -356,7 +356,12 @@ library holds every prompt and filters by **All**, **Built-in**, **Yours**,
 library holds at most 64), and a prompt may carry conditions that decide
 where it is offered. **Restore built-ins…** gives every built-in prompt its
 shipped text, turns it on and puts the surfaces back as they shipped; your own
-prompts are kept. **Prompts for** switches between all repositories and one
+prompts are kept. The review prompts (**Review this pull request**, **Review
+{file}** and **Review these commits**) send the review's instructions: what to
+review, the focus, how feature flags are read (an unchanged flag-off path, and
+a test that does not pin a flag the runner sets on and off, are not findings),
+the sections, praise only for uncommonly good work, the labels, the verdict
+and the tone. **Prompts for** switches between all repositories and one
 repository, whose changes apply only to its pull requests. **Ask > Edit Quick
 Asks…** opens this page. Every change saves as it is made.
 
