@@ -143,6 +143,7 @@ namespace bpr::qt {
 			case core::launch_test_check::signed_in:    return QObject::tr("Signed in");
 			case core::launch_test_check::folder:       return QObject::tr("Folder");
 			case core::launch_test_check::skills:       return QObject::tr("Skills");
+			case core::launch_test_check::restrictions: return QObject::tr("Restrictions");
 			case core::launch_test_check::instructions: return QObject::tr("Instructions");
 			case core::launch_test_check::question:     return QObject::tr("Question");
 			}
@@ -157,10 +158,37 @@ namespace bpr::qt {
 			case core::launch_test_check::signed_in:    return QObject::tr("%1 started and said it isn't signed in.").arg(aName);
 			case core::launch_test_check::folder:       return QObject::tr("%1 started in another folder than the one it was given.").arg(aName);
 			case core::launch_test_check::skills:       return QObject::tr("%1 did not load the skills folder it was given.").arg(aName);
+			case core::launch_test_check::restrictions: return QObject::tr("%1 started and was stopped by the check made at every start.").arg(aName);
 			case core::launch_test_check::instructions: return QObject::tr("%1 answered without following the instructions as they were sent.").arg(aName);
 			case core::launch_test_check::question:     return QObject::tr("%1's answer did not hold the whole question.").arg(aName);
 			}
 			return { };
+		}
+
+		/// RFC-BPR-0134 ([[BPR-2495]]). The Restrictions check fact by fact,
+		/// in the order the check at start reads them: each before the one
+		/// that refused passed, that one failed, the rest not reached.
+		[[nodiscard]] auto restriction_facts(const core::launch_test_row& aRow, const core::launch_test_observation& aObserved) -> QStringList
+		{
+			constexpr auto facts = std::array{ core::antigravity_start_refusal::folder_not_used, core::antigravity_start_refusal::settings_not_loaded,
+											   core::antigravity_start_refusal::agent_not_loaded, core::antigravity_start_refusal::auto_mode };
+			const auto     mark  = aRow.Marks.at(static_cast<std::size_t>(core::launch_test_check::restrictions));
+			auto           lines = QStringList{ };
+			auto           after = false;
+			for (const auto fact : facts) {
+				const auto words  = fact == core::antigravity_start_refusal::folder_not_used ? QObject::tr("Used BetterPullReview's settings folder")
+					: fact == core::antigravity_start_refusal::settings_not_loaded           ? QObject::tr("Loaded BetterPullReview's settings")
+					: fact == core::antigravity_start_refusal::agent_not_loaded              ? QObject::tr("Loaded BetterPullReview's review agent")
+																							 : QObject::tr("Started in a mode that asks before it acts");
+				const auto failed = mark == core::launch_test_mark::failed && aObserved.StartRefusal == fact;
+				const auto glyph  = mark == core::launch_test_mark::passed ? QStringLiteral("✓")
+					: failed                                               ? QStringLiteral("✕")
+					: mark == core::launch_test_mark::failed && !after     ? QStringLiteral("✓")
+																		   : QStringLiteral("–");
+				after             = after || failed;
+				lines << glyph + QLatin1Char{ ' ' } + words;
+			}
+			return lines;
 		}
 
 		/// [[BPR-2303]]. Why a chosen or typed app runs nothing, and what to do.
@@ -1438,7 +1466,9 @@ namespace bpr::qt {
 
 	void agent_entry_dialog::show_tested(const core::agent_entry& aEntry)
 	{
-		const auto testable = Host.Test && (aEntry.Protocol == core::agent_protocol::claude_stream_json || aEntry.Protocol == core::agent_protocol::codex_jsonl_exec || aEntry.Protocol == core::agent_protocol::codex_app_server);
+		const auto testable = Host.Test
+			&& (aEntry.Protocol == core::agent_protocol::claude_stream_json || aEntry.Protocol == core::agent_protocol::codex_jsonl_exec || aEntry.Protocol == core::agent_protocol::codex_app_server
+				|| aEntry.Protocol == core::agent_protocol::antigravity_acp);
 		if (!LastTest) {
 			Tested->setText(tr("Not tested."));
 		} else {
@@ -1452,11 +1482,14 @@ namespace bpr::qt {
 			Tested->setText(words);
 		}
 		const auto model = aEntry.Model.empty() ? tr("the agent's own default model") : tr("its model, %1").arg(text_of(aEntry.Model));
-		TestCost->setText(testable                                                       ? tr("At most %1 short request, on %2. Nothing is sent from a pull request, and nothing runs until you press it.").arg(core::launch_test_most_requests).arg(model)
-							  : aEntry.Protocol == core::agent_protocol::antigravity_acp ? tr("Antigravity's test is its check at each start.")
-																						 : tr("This agent can't be tested from here."));
+		TestCost->setText(testable ? tr("At most %1 short request, on %2. Nothing is sent from a pull request, and nothing runs until you press it.").arg(core::launch_test_most_requests).arg(model)
+								   : tr("This agent can't be tested from here."));
 		TestButton->setEnabled(testable && TestButton->text() == tr("Test this agent") && !core::inspect_agent_entry(aEntry) && !ShownRefusal);
-		TestButton->setToolTip(tr("One launch shaped as a review is: an empty workspace, a scratch folder, a skill, instructions with a marker word and a short question. Uses at most %1 short request.").arg(core::launch_test_most_requests));
+		TestButton->setToolTip(aEntry.Protocol == core::agent_protocol::antigravity_acp
+								   ? tr("One launch shaped as an Agent tab question is, in BetterPullReview's own settings folder: the check made at every start, instructions with a marker word and a short question. Uses at most %1 short request.")
+										 .arg(core::launch_test_most_requests)
+								   : tr("One launch shaped as a review is: an empty workspace, a scratch folder, a skill, instructions with a marker word and a short question. Uses at most %1 short request.")
+										 .arg(core::launch_test_most_requests));
 	}
 
 	void agent_entry_dialog::start_test()
@@ -1588,6 +1621,8 @@ namespace bpr::qt {
 			auto* const sentence = meaning_label({ }, QStringLiteral("agentTestSentence"), TestWindow);
 			sentence->setForegroundRole(QPalette::WindowText);
 			column->addWidget(sentence);
+			// [[BPR-2495]]. Antigravity's check at start, fact by fact.
+			column->addWidget(meaning_label({ }, QStringLiteral("agentTestRestrictions"), TestWindow));
 			column->addWidget(meaning_label({ }, QStringLiteral("agentTestSpent"), TestWindow));
 			auto* const row = new QHBoxLayout{ };
 			// [[BPR-2485]]. Find a command line that works: one press, its
@@ -1622,6 +1657,9 @@ namespace bpr::qt {
 		TestTable->clear();
 		TestTable->setColumnCount(static_cast<int>(headers.size()));
 		TestTable->setHorizontalHeaderLabels(headers);
+		// [[BPR-2495]]. Restrictions is Antigravity's seventh column.
+		const auto antigravity = aTested.Protocol == core::agent_protocol::antigravity_acp;
+		TestTable->setColumnHidden(static_cast<int>(core::launch_test_check::restrictions) + 1, !antigravity);
 		const auto edits = Host.Find ? find_edits(aTested, aOutcome) : std::vector<core::launch_remedy>{ };
 		TestTable->setRowCount(1 + static_cast<int>(edits.size()));
 		const auto profile = core::entry_launch_profile(aTested);
@@ -1631,6 +1669,15 @@ namespace bpr::qt {
 			title += QStringLiteral(", ") + changes_words(changes);
 		}
 		fill_test_row(*TestTable, 0, title, aOutcome.Row, tr("In use"), false);
+		auto* const facts = TestWindow->findChild<QLabel*>(QStringLiteral("agentTestRestrictions"));
+		if (antigravity && aOutcome.Observation.RestrictionsAsked) {
+			const auto lines = restriction_facts(aOutcome.Row, aOutcome.Observation);
+			facts->setText(tr("Restrictions, checked at start: %1").arg(lines.join(QStringLiteral("   "))));
+			if (auto* const cell = TestTable->item(0, static_cast<int>(core::launch_test_check::restrictions) + 1); cell != nullptr) {
+				cell->setToolTip(lines.join(QLatin1Char{ '\n' }));
+			}
+		}
+		facts->setVisible(antigravity && aOutcome.Observation.RestrictionsAsked);
 		// The rows Find would try, dimmed until it does.
 		for (auto index = std::size_t{ 0U }; index < edits.size(); ++index) {
 			fill_test_row(*TestTable, static_cast<int>(index) + 1, launch_remedy_setting(edits[index]), core::launch_test_row{ }, QString{ }, true);
@@ -1641,6 +1688,14 @@ namespace bpr::qt {
 			sentence = tr("✓ %1 works as it is set up. Nothing to change.").arg(name);
 		} else {
 			sentence = failure_words(*aOutcome.Row.FirstFailure, name);
+			if (aOutcome.Row.FirstFailure == core::launch_test_check::restrictions && aOutcome.Observation.StartRefusal) {
+				sentence += QLatin1Char{ ' ' } + text_of(core::antigravity_start_refusal_words(*aOutcome.Observation.StartRefusal));
+				if (aOutcome.Row.Remedy == core::launch_remedy::none) {
+					if (const auto failure = core::launch_failure_of_check(core::launch_test_check::restrictions, aOutcome.Observation)) {
+						sentence += QLatin1Char{ ' ' } + launch_failure_without_fix(*failure);
+					}
+				}
+			}
 			if (!aOutcome.Refusal.empty()) {
 				sentence += QLatin1Char{ ' ' } + text_of(aOutcome.Refusal);
 			}

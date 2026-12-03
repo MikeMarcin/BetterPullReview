@@ -20,6 +20,8 @@ namespace bpr::qt {
 		case remedy::work_folder_joined:        return QObject::tr("Write the work folder as  --cd=PATH");
 		case remedy::rely_on_launcher_sandbox:  return QObject::tr("Rely on the launcher's sandbox");
 		case remedy::strict_run_checks:         return QObject::tr("Strict run checks");
+		case remedy::settings_folder_first:     return QObject::tr("Put the settings folder first, right after acp");
+		case remedy::review_agent_last:         return QObject::tr("Put the review agent last");
 		}
 		return { };
 	}
@@ -41,6 +43,28 @@ namespace bpr::qt {
 		case remedy::work_folder_joined:        return QObject::tr("Try How options are written › Work folder › --cd=PATH.");
 		case remedy::rely_on_launcher_sandbox:  return QObject::tr("If its launcher holds the sandbox, see Rely on the launcher's sandbox on Launch Options and its warning.");
 		case remedy::strict_run_checks:         return QObject::tr("If its launcher adds tools of its own, see Strict run checks on Launch Options and its warning.");
+		case remedy::settings_folder_first:     return QObject::tr("Try dragging Settings folder to the top of the order, right under the subcommand.");
+		case remedy::review_agent_last:         return QObject::tr("Try dragging Review agent to the end of the order.");
+		}
+		return { };
+	}
+
+	auto launch_failure_without_fix(const core::launch_failure aFailure) -> QString
+	{
+		using failure = core::launch_failure;
+		switch (aFailure) {
+		case failure::antigravity_folder_not_used:      return QObject::tr("Its launcher does not pass the folder on, or cannot reach it.");
+		case failure::antigravity_agent_not_loaded:     return QObject::tr("Its launcher does not pass the review agent on.");
+		case failure::antigravity_settings_not_applied: return QObject::tr("It used BetterPullReview's settings folder and did not apply what is in it. The launch report says which.");
+		case failure::started_in_launch_folder:
+		case failure::started_elsewhere:
+		case failure::not_signed_in:
+		case failure::skills_not_loaded:
+		case failure::instructions_missing:
+		case failure::question_missing:
+		case failure::work_folder_refused:
+		case failure::granted_write_failed:
+		case failure::tool_refused:                     return { };
 		}
 		return { };
 	}

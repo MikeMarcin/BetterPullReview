@@ -18,6 +18,10 @@ namespace bpr::qt {
 	/// remedy that is not an edit, the setting it points at, in one
 	/// sentence. Empty for `none`.
 	[[nodiscard]] auto launch_remedy_hint(core::launch_remedy aRemedy) -> QString;
+	/// \brief [[BPR-2495]]. What a failure card says beside "No change to
+	/// its command line is known to fix this" when the remedies table has
+	/// no edit left for \p aFailure; empty when it says nothing more.
+	[[nodiscard]] auto launch_failure_without_fix(core::launch_failure aFailure) -> QString;
 	/// \brief [[BPR-2486]]. A built-in profile's name: "Standard for a launcher".
 	[[nodiscard]] auto launch_standard_name(core::launch_standard aStandard) -> QString;
 	/// \brief [[BPR-2486]] (AC04). The rule a profile breaks, in one

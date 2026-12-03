@@ -228,7 +228,12 @@ of the settings below and the agent's command line ([[BPR-2483]]):
   result is kept with the agent (the command line tested, the version the
   agent reported and when); when a later run fails and the agent reports
   another version, the failure says its version changed since it was last
-  tested. Antigravity's test is its check at each start.
+  tested. An Antigravity agent ([[BPR-2495]]) is tested as an Agent tab
+  question in BetterPullReview's own settings folder, and its table has a
+  seventh column, **Restrictions**: the check at each start, listed fact by
+  fact under the table. **Folder** and **Skills** are dashes for it: its
+  protocol is told the folder and reports none, and skills are copied into
+  the request.
 
 The settings, for each agent:
 
@@ -328,6 +333,14 @@ release ships:
   that approves on its own** (`auto`). It costs no request. Only yes-or-no
   facts leave the reader: a start log line can name the signed-in account,
   and none is stored, shown or logged.
+  When the command line's shape could be the cause ([[BPR-2495]]), the
+  failure offers the change as **Fix** with **Try this fix** and **Keep this
+  fix**, and **Find a command line that works** tries it: the settings
+  folder first, right after `acp`, when the folder was not used; the review
+  agent last when it did not load. A command line that already has them (on
+  Standard it does) is offered nothing, and the card says its launcher does
+  not pass the folder or the agent on. Settings that did not load and `auto`
+  mode are never an edit: the folder was used and its contents were not.
 - **Signing in** happens outside BetterPullReview: run `agy acp --login` in
   Terminal. On a Mac, Antigravity CLI keeps its sign-in in your Keychain and
   shares it between folders, so BetterPullReview's reviews use the same

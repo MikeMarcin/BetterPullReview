@@ -1684,7 +1684,12 @@ namespace bpr::application {
 					if (!session.Replay && !result.NativeHandle.empty()) {
 						session.Handle = result.NativeHandle;
 					}
-					session.Pending = !session.Replay && result.NativeHandle.empty() && session.Handle.empty() && result.Outcome != agent_run_outcome::failed_to_start;
+					// [[BPR-2495]]. A start Antigravity's check refused sent
+					// nothing, and its session is not the conversation's: the
+					// next turn opens one, it is not held as maybe sent.
+					const auto unsent = result.Outcome == agent_run_outcome::failed_to_start
+						|| (result.Outcome == agent_run_outcome::protocol_failure && result.ProtocolFailure == agent_protocol_failure::start_refused);
+					session.Pending = !session.Replay && result.NativeHandle.empty() && session.Handle.empty() && !unsent;
 					++session.Turn;
 					auto answer = std::string{ };
 					if (aRequest.ReadOnlyTools && !result.AssistantItems.empty()) {

@@ -5719,6 +5719,21 @@ if(APPLE OR UNIX)
     set_tests_properties(application_agent_antigravity_setup_public_path PROPERTIES
         ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 240 PASS_REGULAR_EXPRESSION "agent-antigravity-setup:pass")
 endif()
+# RFC-BPR-0134 ([[BPR-2495]]). A question to Antigravity through the composed
+# application, checked at start; a launcher's refused start, Try this fix and
+# Keep this fix. The fixture agy only.
+bpr_add_executable(test_agent_antigravity_question_public_path agent_antigravity_question_public_path.cpp)
+target_link_libraries(test_agent_antigravity_question_public_path PRIVATE BetterPullReview::Composition)
+target_compile_definitions(test_agent_antigravity_question_public_path PRIVATE BPR_BUILD_TESTING=1)
+bpr_enable_hardening(test_agent_antigravity_question_public_path)
+bpr_enable_warnings(test_agent_antigravity_question_public_path)
+add_dependencies(test_agent_antigravity_question_public_path bpr_fixture_agent)
+if(APPLE OR UNIX)
+    bpr_add_network_isolated_test(NAME application_agent_antigravity_question_public_path
+        COMMAND test_agent_antigravity_question_public_path "${CMAKE_BINARY_DIR}/fixture-agent")
+    set_tests_properties(application_agent_antigravity_question_public_path PROPERTIES
+        ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 240 PASS_REGULAR_EXPRESSION "agent-antigravity-question:pass")
+endif()
 bpr_add_executable(test_fixture_agent_guard_public_path fixture_agent_guard_public_path.cpp)
 target_link_libraries(test_fixture_agent_guard_public_path PRIVATE BetterPullReview::Composition)
 target_compile_definitions(test_fixture_agent_guard_public_path PRIVATE BPR_BUILD_TESTING=1)

@@ -1357,6 +1357,12 @@ namespace bpr::qt {
 			}
 			// A request that just ended says so, whatever it found.
 			Finished = Run.Outcome == application::agent_run_outcome::success;
+			// [[BPR-2495]]. A turn that settled while the run still counted as
+			// working drew its fix with Try this fix off; the run has ended
+			// now, so the press is offered.
+			if (!Turns.empty() && Turns.back().Fix != turn::fix_stage::none) {
+				show_fix(Turns.back());
+			}
 		}
 		if (State == agent_tab_state::working) {
 			Finished = false;
@@ -1825,6 +1831,11 @@ namespace bpr::qt {
 			});
 		} else {
 			auto words = tr("No change to its command line is known to fix this.");
+			// [[BPR-2495]]. Why, where the table says: Antigravity's check at
+			// start with no move left.
+			if (const auto why = aTurn.Facts && aTurn.Facts->Launch ? launch_failure_without_fix(*aTurn.Facts->Launch) : QString{ }; !why.isEmpty()) {
+				words += QLatin1Char{ ' ' } + why;
+			}
 			if (const auto pointer = std::ranges::find_if(aTurn.Remedies, [](const core::launch_remedy aRemedy) { return !core::launch_remedy_edits(aRemedy); }); pointer != aTurn.Remedies.end()) {
 				words += QLatin1Char{ ' ' } + launch_remedy_hint(*pointer);
 			}

@@ -166,6 +166,22 @@ namespace {
 		expect(shown<QPushButton>(none, QStringLiteral("agentTurnTryFix")) == nullptr && shown<QLabel>(none, QStringLiteral("agentTurnNoFix")) != nullptr
 				   && shown<QPushButton>(none, QStringLiteral("agentTurnOpenLaunchOptions")) != nullptr,
 			   "no edit: no Fix row, plain words, the buttons remain");
+
+		// [[BPR-2495]]: Antigravity's check at start refused a start whose
+		// folder was not used, on a command line that already puts it first:
+		// no edit, and the card says why.
+		offered                 = { };
+		auto refused            = application::agent_run_result{ };
+		refused.Outcome         = application::agent_run_outcome::protocol_failure;
+		refused.ProtocolFailure = application::agent_protocol_failure::start_refused;
+		refused.StartRefusal    = core::antigravity_start_refusal::folder_not_used;
+		refused.RefusalReason   = std::string{ core::antigravity_start_refusal_words(core::antigravity_start_refusal::folder_not_used) };
+		expect(application::launch_failure_of(refused) == core::launch_failure::antigravity_folder_not_used, "the check at start reads as the table's fact");
+		run_turn(window, 4U, refused);
+		auto* const start = tab->turn_fix(tab->turn_count() - 1U);
+		auto* const words = shown<QLabel>(start, QStringLiteral("agentTurnNoFix"));
+		expect(shown<QPushButton>(start, QStringLiteral("agentTurnTryFix")) == nullptr && words != nullptr && words->text().contains(QStringLiteral("does not pass the folder on, or cannot reach it")),
+			   "a refused start with no move left says its launcher does not pass the folder on");
 		window.hide();
 	}
 } // namespace

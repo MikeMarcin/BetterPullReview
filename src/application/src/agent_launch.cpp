@@ -5748,6 +5748,13 @@ namespace bpr::application {
 				const auto mode = std::ranges::find(AcpOptions, std::string_view{ "mode" }, &core::agent_session_option::Id);
 				if (const auto refused = core::admit_antigravity_start(*AcpTurn.Qualification, log, mode == AcpOptions.end() ? std::nullopt : std::optional<std::string_view>{ mode->Current })) {
 					AcpStartRefusal = refused;
+					// [[BPR-2495]]. A session this refused start opened is not
+					// the conversation's: it was opened under settings the
+					// check refused (a fall back to the default folder keeps
+					// it there), so the next start opens its own.
+					if (ExpectedNativeHandle.empty()) {
+						RemoteThread.clear();
+					}
 					return acp_fail(agent_protocol_failure::start_refused, std::string{ core::antigravity_start_refusal_words(*refused) });
 				}
 			}

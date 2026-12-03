@@ -112,6 +112,10 @@
 // that does not pass it on, so no agent loads; `settings-fail-to-load` logs
 // that the settings did not load. Its sessions report a `mode` option, as
 // 1.5.20's do: `default`, or `auto` under `starts-in-auto`.
+// [[BPR-2495]]: `folder-must-follow-acp` is a launcher that passes the
+// folder on only when it stands directly after `acp`, and logs the fall back
+// otherwise; `agent-must-be-last` one that passes `--agent` on only as the
+// last argument.
 //
 // A question holding `FIXTURE_REPORT_MARKER` is answered with whether the
 // request held `FIXTURE_MARKER=WORD`, and the word: a course's instructions
@@ -2121,7 +2125,11 @@ namespace {
 #endif
 			auto out = std::ofstream{ root / "antigravity-cli" / "log" / (name + ".log"), std::ios::app };
 			out << "I acp-server starting, signed in as fixture-account@example.invalid (authenticated via keyring)\n";
-			if (quirk("relative-settings-folder-falls-back")) {
+			// [[BPR-2495]]. A launcher that reads the folder only directly
+			// after `acp`.
+			const auto acp       = std::ranges::find(aArguments, std::string{ "acp" });
+			const auto folderNow = acp != aArguments.end() && std::next(acp) != aArguments.end() && std::next(acp)->starts_with("--gemini-dir");
+			if (quirk("relative-settings-folder-falls-back") || (quirk("folder-must-follow-acp") && !folderNow)) {
 				out << "W Failed to resolve GeminiDir for the language server, falling back to default\n";
 			}
 			if (!quirk("settings-fail-to-load") && present(root / "antigravity-cli" / "settings.json")) {
@@ -2129,7 +2137,8 @@ namespace {
 			} else {
 				out << "E Failed to load CLI settings: no settings file\n";
 			}
-			const auto agent = quirk("drops-agent-option") ? std::string{ } : option_value(aArguments, "--agent");
+			const auto agentLast = !aArguments.empty() && aArguments.back().starts_with("--agent");
+			const auto agent     = quirk("drops-agent-option") || (quirk("agent-must-be-last") && !agentLast) ? std::string{ } : option_value(aArguments, "--agent");
 			if (!agent.empty()) {
 				if (!quirk("unknown-agent-falls-back") && present(root / "config" / "agents" / agent / "agent.md")) {
 					out << "I Loaded custom agent " << agent << " agentScript=true\n";

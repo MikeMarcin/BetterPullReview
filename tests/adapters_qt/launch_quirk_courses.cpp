@@ -225,8 +225,16 @@ namespace {
 		{
 			auto scratch = QTemporaryDir{ };
 			expect(scratch.isValid(), "a scratch folder");
-			const auto folders = application::launch_test_folders{ .Workspace = QDir{ Workspace.path() }.canonicalPath().toStdString(), .Scratch = QDir{ scratch.path() }.canonicalPath().toStdString() };
-			auto       launch  = application::build_launch_test(aEntry, aEntry.Program, folders, "MARIGOLD", "LANTERN", no_parent);
+			const auto folders = application::launch_test_folders{ .Workspace           = QDir{ Workspace.path() }.canonicalPath().toStdString(),
+																   .Scratch             = QDir{ scratch.path() }.canonicalPath().toStdString(),
+																   .AntigravitySettings = settings().string() };
+			// [[BPR-2495]]. An Antigravity test starts under its record, in
+			// the settings BetterPullReview wrote for this start.
+			const auto records = Record ? std::vector{ *Record } : std::vector<core::antigravity_qualification>{ };
+			if (Record) {
+				expect(application::prepare_antigravity_settings_folder(settings()), "the settings folder is written for the test");
+			}
+			auto launch = application::build_launch_test(aEntry, aEntry.Program, folders, "MARIGOLD", "LANTERN", no_parent, records, Record ? Record->Platform : core::agent_host_platform::other);
 			expect(launch.has_value(), "the test launch is built");
 			launch->Request.Environment.emplace_back("BPR_FIXTURE_AGENT_STEERABLE", "0");
 			launch->Request.Environment.emplace_back("BPR_FIXTURE_AGENT_PAUSE_MS", "1");
@@ -769,6 +777,104 @@ namespace {
 		expect(unadmitted.ProtocolFailure == application::agent_protocol_failure::unsupported_version && received().find("session/new") == std::string::npos,
 			   "a version no record names opens no session: " + said(unadmitted));
 	}
+
+	/// RFC-BPR-0134 ([[BPR-2495]]). The remedies for Antigravity's check at
+	/// start, and Test this agent's Restrictions column, through a custom
+	/// agent whose Program is a launcher (the fixture as `agy`) that passes
+	/// the settings folder on only directly after `acp`, or `--agent` only
+	/// last. A command line that moved either is refused at start with the
+	/// fact named; the failure offers the move back (Try this fix answers
+	/// once, Keep this fix keeps it with the agent's identity); the test
+	/// fails Restrictions and Find a command line that works finds the same
+	/// move. On Standard nothing is left to offer.
+	void course_bpr_2495(const fixture_agents& aAgents)
+	{
+		auto copies = QTemporaryDir{ };
+		expect(copies.isValid(), "a folder for the launcher");
+		const auto launcher = std::filesystem::path{ copies.path().toStdString() } / std::filesystem::path{ aAgents.Agy }.filename();
+		std::filesystem::copy_file(aAgents.Agy, launcher);
+		{
+			auto record = std::ofstream{ launcher.parent_path() / "acp-record" };
+			record << "record\n";
+		}
+		const auto received = [&launcher] {
+			auto in = std::ifstream{ launcher.parent_path() / "acp-received.log", std::ios::binary };
+			return std::string{ std::istreambuf_iterator<char>{ in }, std::istreambuf_iterator<char>{ } };
+		};
+		const auto record  = core::antigravity_qualification{ .Platform          = application::current_agent_host_platform(),
+															  .Scope             = core::agent_review_scope::review_context,
+															  .Versions          = { "1.5.20-fixture" },
+															  .LaunchArguments   = { "--fixture-no-customizations", "--agent=bpr-review" },
+															  .OwnSettingsFolder = true };
+		const auto refused = [](const application::agent_run_result& aResult) {
+			return aResult.Outcome == application::agent_run_outcome::protocol_failure && aResult.ProtocolFailure == application::agent_protocol_failure::start_refused;
+		};
+		const auto standard = core::standard_launch_profile(core::launch_standard::antigravity_acp);
+		const auto moved    = [&standard](std::vector<core::launch_part> aOrder) {
+			auto profile  = standard;
+			profile.Order = std::move(aOrder);
+			return profile;
+		};
+		using part = core::launch_part;
+
+		// The folder after the restrictions, through a launcher that reads it
+		// only directly after `acp`.
+		{
+			auto here         = course{ launcher.string(), core::agent_protocol::antigravity_acp, quirk("folder-must-follow-acp") };
+			here.Record       = record;
+			const auto late   = with_launch(here.entry(), moved({ part::subcommand, part::restrictions, part::settings_folder, part::review_agent }));
+			const auto before = here.run(late, { });
+			std::cout << "BPR-2495 folder late: " << said(before) << " refusal=" << before.RefusalReason << '\n';
+			expect(refused(before) && before.StartRefusal == core::antigravity_start_refusal::folder_not_used && received().find("session/prompt") == std::string::npos,
+				   "BPR-2495: the folder written late is not used, refused at start with nothing sent");
+			remedy_step(here, late, { }, application::launch_failure_of(before), core::launch_remedy::settings_folder_first, "BPR-2495 folder", refused);
+			// On Standard the folder is already first: no edit, and the card
+			// says why.
+			expect(application::offered_launch_remedies(here.entry(), core::launch_failure::antigravity_folder_not_used).empty(), "BPR-2495: on Standard nothing is left to offer for the folder");
+
+			// Test this agent: Restrictions fails with the fact, Find finds the move.
+			const auto tested = here.test(late);
+			std::cout << "Test this agent, folder late: " << marks(tested.Row) << ' ' << said(tested.Result) << '\n';
+			expect(tested.Launch.RestrictionsAsked && tested.Row.FirstFailure == core::launch_test_check::restrictions && tested.Row.Remedy == core::launch_remedy::settings_folder_first,
+				   "Test this agent: a start the check refuses fails Restrictions and names the folder first");
+			auto       launches = std::size_t{ 1U };
+			const auto rows     = application::find_working_launch(late, application::observe_launch_test(tested.Result, tested.Launch), [&here, &launches](const core::agent_entry& aTried) {
+				++launches;
+				const auto again = here.test(aTried);
+				return std::optional{ application::observe_launch_test(again.Result, again.Launch) };
+			});
+			expect(rows.size() == 1U && rows.front().Remedy == core::launch_remedy::settings_folder_first && rows.front().Row.passed() && launches <= core::launch_find_most_requests,
+				   "Find a command line that works: the folder first passes and the search stops there");
+			const auto good = here.test(here.entry());
+			std::cout << "Test this agent, Antigravity Standard: " << marks(good.Row) << ' ' << said(good.Result) << '\n';
+			expect(good.Row.passed() && good.Row.Marks.at(static_cast<std::size_t>(core::launch_test_check::restrictions)) == core::launch_test_mark::passed
+					   && good.Row.Marks.at(static_cast<std::size_t>(core::launch_test_check::folder)) == core::launch_test_mark::not_reached,
+				   "Test this agent: on Standard the check at start passes in one launch, the folder a dash");
+		}
+		// The agent before the restrictions, through a launcher that passes
+		// `--agent` on only last.
+		{
+			auto here         = course{ launcher.string(), core::agent_protocol::antigravity_acp, quirk("agent-must-be-last") };
+			here.Record       = record;
+			const auto early  = with_launch(here.entry(), moved({ part::subcommand, part::settings_folder, part::review_agent, part::restrictions }));
+			const auto before = here.run(early, { });
+			std::cout << "BPR-2495 agent early: " << said(before) << " refusal=" << before.RefusalReason << '\n';
+			expect(refused(before) && before.StartRefusal == core::antigravity_start_refusal::agent_not_loaded, "BPR-2495: the agent written early does not load, refused at start");
+			remedy_step(here, early, { }, application::launch_failure_of(before), core::launch_remedy::review_agent_last, "BPR-2495 agent", refused);
+		}
+		// Settings that did not load: not an edit.
+		{
+			auto here         = course{ launcher.string(), core::agent_protocol::antigravity_acp, quirk("settings-fail-to-load") };
+			here.Record       = record;
+			const auto result = here.run(here.entry(), { });
+			const auto fact   = application::launch_failure_of(result);
+			expect(refused(result) && fact == core::launch_failure::antigravity_settings_not_applied && application::offered_launch_remedies(here.entry(), *fact).empty(),
+				   "BPR-2495: settings that did not load offer no Fix");
+			const auto tested = here.test(here.entry());
+			expect(tested.Row.FirstFailure == core::launch_test_check::restrictions && tested.Row.Remedy == core::launch_remedy::none,
+				   "Test this agent: settings that did not load fail Restrictions with nothing to change");
+		}
+	}
 } // namespace
 
 auto main(int argc, char** argv) -> int
@@ -802,6 +908,7 @@ auto main(int argc, char** argv) -> int
 	course_bpr_2348(agents);
 	course_bpr_2429();
 	course_bpr_2488(agents);
+	course_bpr_2495(agents);
 	std::cout << "launch-quirk-courses:pass\n";
 	return EXIT_SUCCESS;
 }
