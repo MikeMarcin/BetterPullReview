@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2489"
 title: "Fold bots folds whenever its chip is on"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0028"]
 depends_on: []
 priority: "P2"
 platforms: ["mac", "win", "linux"]
 metadata: {"kind":"ux","defect":true,"reservation":"docs/issues/_reservations/BPR-2489--BPR-2489--6e75dfba1a33.json","origin":"owner, 2026-12-02: \"When I'm opening a PR and going into discuss (i happened to do it by clicking on the new replies from overview status) with fold bots already on it doesnt seem to apply properly until i toggle it off and on again. Like maybe because the PR was loading still? Not sure.\"","related":["BPR-2171","BPR-2471","BPR-1808"]}
+acceptance: [{"criterion":"AC1","outcome":"pass","revision":"78e2fe0b2","evidence":{"kind":"command","detail":"application_discuss_busy_public_path: Fold bots on, Overview, Discuss through the strip: three bot rows with the chip untouched (FOLD_BOTS_FROM_OVERVIEW checked=1 rows=3); through panel show_replies_to_me with Replies to you then off: three rows. qt_github_conversation_panel test_fold_bots_folds_whenever_its_chip_is_on: back from Overview's Comments the list's FoldBots and two folded comments match the chip"}},{"criterion":"AC2","outcome":"pass","revision":"78e2fe0b2","evidence":{"kind":"command","detail":"qt_github_conversation_panel test_fold_bots_folds_whenever_its_chip_is_on: after clear() for the next pull request, Discuss entered before adopt, the chip is off and nothing folds; turned on, two fold"}},{"criterion":"AC3","outcome":"pass","revision":"78e2fe0b2","evidence":{"kind":"command","detail":"On the old source both fail: panel 'FAILED: back from Overview's Comments, Discuss folds the bots its chip says it folds'; composed 'FOLD_BOTS_FROM_OVERVIEW checked=1 rows=0'. With the fix core_conversation_timeline, qt_github_conversation_panel, qt_composed_github_scale_100/125/200, application_conversation_read_public_path, application_discuss_busy_public_path and application_replies_to_me_public_path pass"}},{"criterion":"AC4","outcome":"pass","revision":"78e2fe0b2","evidence":{"kind":"command","detail":"format_check.py (clang-format 22.1.8) and tidy.py --warnings-as-errors on github_conversation_panel.cpp and both tests; verify_documentation.py --root . DOCUMENTATION_OK"}}]
 ---
 
 # BPR-2489: Fold bots folds whenever its chip is on
