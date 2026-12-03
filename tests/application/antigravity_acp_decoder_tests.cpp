@@ -15,15 +15,18 @@
 #include "bpr/application/antigravity_settings_folder.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <random>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -459,6 +462,113 @@ namespace {
 					  }),
 			   "search_web tool_call carries rawInput.query in doing and tool_activity");
 	}
+
+	/// RFC-BPR-0134 AC18 ([[BPR-2488]]). The check at each start: after the
+	/// session opens and before the prompt, on the start log's booleans and
+	/// the mode the session reported; nothing more is written when it fails.
+	void test_start_check()
+	{
+		auto owned              = qualified();
+		owned.OwnSettingsFolder = true;
+		owned.LaunchArguments   = { "--sandbox", "--agent=bpr-review" };
+		const auto started      = [&owned](const core::antigravity_start_log_facts aLog, const std::string_view aOpened) {
+			auto decoded = application::agent_protocol_decoder{ core::agent_protocol::antigravity_acp };
+			decoded.expect_response(2U);
+			decoded.plan_acp_turn({ .WorkingDirectory = "/work/space", .Prompt = "Review this.", .Wanted = { }, .Qualification = owned });
+			auto reads = std::make_shared<int>(0);
+			decoded.plan_acp_start_check([aLog, reads] {
+				++*reads;
+				return aLog;
+			});
+			static_cast<void>(decoded.push(initialized));
+			expect(*reads == 0, "the log is read only once the session opened");
+			auto events = decoded.push(aOpened);
+			expect(*reads == 1, "and read once");
+			return std::pair{ std::move(decoded), std::move(events) };
+		};
+		const auto good = core::antigravity_start_log_facts{ .Written = true, .AgentLoaded = true };
+		{
+			auto [decoded, events] = started(good, opened);
+			expect(events && writes(*events).size() == 1U && events->back().Item == "prompt" && !decoded.acp_start_refusal(), "a start that says what was set up goes on to its prompt");
+		}
+		const auto refusedWith = [&started](const core::antigravity_start_log_facts aLog, const std::string_view aOpened, const core::antigravity_start_refusal aExpected, const std::string_view aWords) {
+			auto [decoded, events] = started(aLog, aOpened);
+			expect(!events && events.error() == application::agent_protocol_failure::start_refused && decoded.acp_start_refusal() == aExpected && decoded.refusal_reason().starts_with(aWords),
+				   "the start is refused with the fact named: " + std::string{ aWords });
+		};
+		refusedWith({ }, opened, core::antigravity_start_refusal::folder_not_used, "Antigravity did not use BetterPullReview's settings folder");
+		refusedWith({ .Written = true, .FolderFellBack = true, .AgentLoaded = true }, opened, core::antigravity_start_refusal::folder_not_used, "Antigravity did not use BetterPullReview's settings folder");
+		refusedWith({ .Written = true, .SettingsNotLoaded = true, .AgentLoaded = true }, opened, core::antigravity_start_refusal::settings_not_loaded, "Antigravity did not load BetterPullReview's settings");
+		refusedWith({ .Written = true, .AgentLoaded = true, .AgentFellBack = true }, opened, core::antigravity_start_refusal::agent_not_loaded, "Antigravity did not load BetterPullReview's review agent");
+		constexpr auto inAuto = std::string_view{ R"({"jsonrpc":"2.0","id":1,"result":{"sessionId":"s-1","configOptions":[{"id":"mode","category":"mode","currentValue":"auto","options":[{"value":"default","name":"Default"},{"value":"auto","name":"Auto"}]}]}})"
+												  "\n" };
+		refusedWith(good, inAuto, core::antigravity_start_refusal::auto_mode, "Antigravity started in a mode that approves on its own");
+		// No reader planned: a record naming the folder finds no log.
+		auto bare = application::agent_protocol_decoder{ core::agent_protocol::antigravity_acp };
+		bare.plan_acp_turn({ .WorkingDirectory = "/work/space", .Prompt = "Review this.", .Wanted = { }, .Qualification = owned });
+		static_cast<void>(bare.push(initialized));
+		const auto none = bare.push(opened);
+		expect(!none && none.error() == application::agent_protocol_failure::start_refused, "with no reader, nothing is sent");
+		expect(application::name(application::agent_protocol_failure::start_refused) == "start_refused", "the failure has its stable name");
+	}
+
+	/// RFC-BPR-0134 AC18 ([[BPR-2488]]). The host's reader: the start logs in
+	/// the folder written since the launch began, bounded, booleans only.
+	void test_start_log_reader()
+	{
+		const auto root = std::filesystem::temp_directory_path() / ("bpr-antigravity-start-log-" + std::to_string(std::random_device{ }()));
+		std::filesystem::remove_all(root);
+		const auto folder = root / "antigravity-v1";
+		expect(!application::antigravity_launch_began(folder), "no settings: no time the launch began");
+		expect(application::prepare_antigravity_settings_folder(folder), "the folder is prepared");
+		const auto since = application::antigravity_launch_began(folder);
+		expect(since.has_value(), "the settings' writing is when the launch began");
+		expect(application::read_antigravity_start_log(folder, *since) == core::antigravity_start_log_facts{ }, "no log: nothing written");
+		const auto logs = folder / "antigravity-cli" / "log";
+		std::filesystem::create_directories(logs);
+		const auto write = [&logs](const std::string& aName, const std::string_view aText) {
+			auto out = std::ofstream{ logs / aName, std::ios::binary | std::ios::trunc };
+			out << aText;
+		};
+		write("acp-server-1.log", "I signed in as someone@example.invalid\nI Loaded CLI settings\nI Loaded custom agent bpr-review agentScript=true\n");
+		write("other.txt", "Failed to load CLI settings\n");
+		auto facts = application::read_antigravity_start_log(folder, *since);
+		expect(facts == core::antigravity_start_log_facts{ .Written = true, .AgentLoaded = true }, "a good start log reads as one; another file is not a start log");
+		write("acp-server-2.log", "W Custom agent bpr-review not found, falling back to default\n");
+		facts = application::read_antigravity_start_log(folder, *since);
+		expect(facts.AgentFellBack && !facts.FolderFellBack, "an agent's fall back is not the folder's");
+		write("acp-server-3.log", "W Failed to resolve GeminiDir, falling back to default\nE Failed to load CLI settings\n");
+		facts = application::read_antigravity_start_log(folder, *since);
+		expect(facts.FolderFellBack && facts.SettingsNotLoaded, "the folder's fall back and settings that did not load");
+		// A log from before the launch began is not read.
+		const auto old = root / "old";
+		std::filesystem::create_directories(old / "antigravity-cli" / "log");
+		{
+			auto out = std::ofstream{ old / "antigravity-cli" / "log" / "acp-server-0.log" };
+			out << "E Failed to load CLI settings\n";
+		}
+		std::filesystem::last_write_time(old / "antigravity-cli" / "log" / "acp-server-0.log", *since - std::chrono::hours{ 1 });
+		expect(application::read_antigravity_start_log(old, *since) == core::antigravity_start_log_facts{ }, "a log older than the launch is not this start's");
+#if !defined(_WIN32)
+		const auto linked = root / "linked";
+		std::filesystem::create_directories(linked / "antigravity-cli" / "log");
+		std::filesystem::create_symlink(logs / "acp-server-1.log", linked / "antigravity-cli" / "log" / "acp-server-9.log");
+		expect(!application::read_antigravity_start_log(linked, *since).Written, "a linked log is not followed");
+#endif
+		// The observer waits, bounded, for a log that has not settled.
+		auto record              = qualified();
+		record.OwnSettingsFolder = true;
+		record.LaunchArguments   = { "--agent=bpr-review" };
+		const auto empty         = root / "empty";
+		std::filesystem::create_directories(empty);
+		const auto before   = std::chrono::steady_clock::now();
+		const auto observed = application::observe_antigravity_start_log(empty, *since, record, std::chrono::milliseconds{ 200 });
+		expect(!observed.Written && std::chrono::steady_clock::now() - before >= std::chrono::milliseconds{ 200 }, "a log never written is waited for, to the bound");
+		const auto quick = std::chrono::steady_clock::now();
+		expect(application::observe_antigravity_start_log(folder, *since, record, std::chrono::seconds{ 10 }).FolderFellBack && std::chrono::steady_clock::now() - quick < std::chrono::seconds{ 5 },
+			   "a stated fall back answers at once");
+		std::filesystem::remove_all(root);
+	}
 } // namespace
 
 auto main() -> int
@@ -473,6 +583,8 @@ auto main() -> int
 	test_permission_correlation();
 	test_turn_ended_by_a_refusal();
 	test_search_web_query_activity();
+	test_start_check();
+	test_start_log_reader();
 	std::cout << "antigravity-acp-decoder-tests:pass\n";
 	return EXIT_SUCCESS;
 }

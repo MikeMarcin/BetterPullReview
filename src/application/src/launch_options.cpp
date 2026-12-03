@@ -597,14 +597,15 @@ namespace bpr::application {
 
 	auto launch_report_facts_of(const agent_run_result& aResult, const launch_run_kind aKind) -> launch_report_facts
 	{
-		auto facts      = launch_report_facts{ };
-		facts.Kind      = aKind;
-		facts.Outcome   = std::string{ name(aResult.Outcome) };
-		facts.Failure   = aResult.Outcome == agent_run_outcome::protocol_failure && aResult.ProtocolFailure ? std::string{ name(*aResult.ProtocolFailure) } : std::string{ };
-		facts.Launch    = launch_failure_of(aResult);
-		facts.ExitCode  = aResult.ExitCode;
-		facts.StartedIn = aResult.StartedIn;
-		auto version    = reported_version(aResult).substr(0U, core::maximum_launch_test_version_bytes);
+		auto facts         = launch_report_facts{ };
+		facts.Kind         = aKind;
+		facts.Outcome      = std::string{ name(aResult.Outcome) };
+		facts.Failure      = aResult.Outcome == agent_run_outcome::protocol_failure && aResult.ProtocolFailure ? std::string{ name(*aResult.ProtocolFailure) } : std::string{ };
+		facts.Launch       = launch_failure_of(aResult);
+		facts.ExitCode     = aResult.ExitCode;
+		facts.StartedIn    = aResult.StartedIn;
+		facts.StartRefusal = aResult.StartRefusal;
+		auto version       = reported_version(aResult).substr(0U, core::maximum_launch_test_version_bytes);
 		if (std::ranges::all_of(version, [](const char aCharacter) { return (aCharacter >= '0' && aCharacter <= '9') || (aCharacter >= 'a' && aCharacter <= 'z') || (aCharacter >= 'A' && aCharacter <= 'Z') || aCharacter == '.' || aCharacter == '-' || aCharacter == '+'; })) {
 			facts.Version = std::move(version);
 		}
@@ -623,6 +624,16 @@ namespace bpr::application {
 			for (const auto& line : lines) {
 				text += "  " + line + "\n";
 			}
+		}
+		// RFC-BPR-0134 AC16 ([[BPR-2488]]). Whether the launch is the one a
+		// course qualified, as the Launch Options tab says it.
+		if (aEntry.Protocol == core::agent_protocol::antigravity_acp) {
+			const auto standing = preview_entry_launch(aEntry, aFacts.Kind, core::shipped_antigravity_qualifications(), launch_preview_platform());
+			text += "Antigravity launch: "
+				+ (!standing.Standing                                                       ? std::string{ "no qualified launch on this computer" }
+					   : *standing.Standing == core::antigravity_launch_standing::qualified ? "the qualified launch for " + standing.QualifiedVersion
+																							: std::string{ "not qualified as written, checked each time it starts" })
+				+ "\n";
 		}
 		text += "Kind of run: " + std::string{ stable_name(aFacts.Kind) } + "\n";
 		text += "Arguments after the program:\n";
@@ -647,6 +658,9 @@ namespace bpr::application {
 			text += "Exit code: " + std::to_string(*aFacts.ExitCode) + "\n";
 		}
 		text += "Reported version: " + (aFacts.Version.empty() ? std::string{ "none" } : aFacts.Version) + "\n";
+		if (aFacts.StartRefusal) {
+			text += "Check at start: " + std::string{ core::stable_name(*aFacts.StartRefusal) } + "\n";
+		}
 		if (aFacts.StartedIn != agent_start_folder::unknown) {
 			text += "Started in: " + std::string{ stable_name(aFacts.StartedIn) } + "\n";
 		}

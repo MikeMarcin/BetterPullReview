@@ -224,6 +224,9 @@ namespace bpr::application {
 		/// The version the agent reported, bounded; empty: none.
 		std::string        Version;
 		agent_start_folder StartedIn = agent_start_folder::unknown;
+		/// RFC-BPR-0134 AC18 ([[BPR-2488]]). The fact Antigravity's check at
+		/// start refused, if it did.
+		std::optional<core::antigravity_start_refusal> StartRefusal;
 
 		auto operator<=>(const launch_report_facts&) const = default;
 	};
@@ -232,7 +235,9 @@ namespace bpr::application {
 	/// report puts on the clipboard: the protocol and Standard, the
 	/// profile's changes, the argument list for the run's kind with every
 	/// host-made value a placeholder, the failure, the exit code, the
-	/// reported version and which folder it started in. The entry's own
+	/// reported version and which folder it started in; for Antigravity,
+	/// whether the launch is the qualified one or not qualified as written
+	/// (AC16), and the fact its check at start refused (AC18). The entry's own
 	/// arguments and the reviewer's are `‹your fixed argument N›` and
 	/// `‹your argument N›` unless \p aIncludeOwn. Holds no path, prompt or
 	/// instruction text.

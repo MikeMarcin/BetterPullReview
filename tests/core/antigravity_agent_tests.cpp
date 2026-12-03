@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <iostream>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -507,6 +508,46 @@ namespace {
 		const auto checkRecord = core::antigravity_check_qualification(mixed, mac);
 		expect(checkRecord.has_value() && checkRecord->WebSearch == agent_web_search::off, "Check uses the Off record");
 	}
+
+	/// RFC-BPR-0134 AC18 ([[BPR-2488]]). The check at each start: the
+	/// course's own start gates, from booleans and the reported mode.
+	void test_start_check()
+	{
+		using refusal = core::antigravity_start_refusal;
+		auto record   = core::shipped_antigravity_qualifications().front();
+		expect(record.OwnSettingsFolder && std::ranges::contains(record.LaunchArguments, std::string{ "--agent=bpr-review" }), "the shipped record names its folder and agent");
+		const auto good = core::antigravity_start_log_facts{ .Written = true, .AgentLoaded = true };
+		expect(!core::admit_antigravity_start(record, good, std::optional<std::string_view>{ "default" }), "a start that used the folder, loaded the settings and the agent, in Default mode, is admitted");
+		expect(!core::admit_antigravity_start(record, good, std::nullopt), "a session that reports no mode is not in auto");
+		expect(core::admit_antigravity_start(record, { }, std::optional<std::string_view>{ "default" }) == refusal::folder_not_used, "no start log since the launch began: the folder was not used");
+		auto fell           = good;
+		fell.FolderFellBack = true;
+		expect(core::admit_antigravity_start(record, fell, std::nullopt) == refusal::folder_not_used, "a log that says the folder fell back");
+		auto unloaded              = good;
+		unloaded.SettingsNotLoaded = true;
+		expect(core::admit_antigravity_start(record, unloaded, std::nullopt) == refusal::settings_not_loaded, "settings that did not load");
+		expect(core::admit_antigravity_start(record, { .Written = true }, std::nullopt) == refusal::agent_not_loaded, "no line says the agent loaded");
+		auto agentFell          = good;
+		agentFell.AgentFellBack = true;
+		expect(core::admit_antigravity_start(record, agentFell, std::nullopt) == refusal::agent_not_loaded, "the default agent runs instead");
+		expect(core::admit_antigravity_start(record, good, std::optional<std::string_view>{ "auto" }) == refusal::auto_mode, "auto mode approves on its own");
+		auto both              = fell;
+		both.SettingsNotLoaded = true;
+		expect(core::admit_antigravity_start(record, both, std::optional<std::string_view>{ "auto" }) == refusal::folder_not_used, "the first gate that fails is named, in the course's order");
+		auto noAgent            = record;
+		noAgent.LaunchArguments = { "--sandbox" };
+		expect(!core::admit_antigravity_start(noAgent, { .Written = true }, std::nullopt), "a record naming no agent asks no agent of the log");
+		auto noFolder              = record;
+		noFolder.OwnSettingsFolder = false;
+		expect(!core::admit_antigravity_start(noFolder, { }, std::nullopt) && core::admit_antigravity_start(noFolder, { }, std::optional<std::string_view>{ "auto" }) == refusal::auto_mode,
+			   "a record naming no folder of BetterPullReview's reads no log, and its mode is still checked");
+		for (const auto each : { refusal::folder_not_used, refusal::settings_not_loaded, refusal::agent_not_loaded, refusal::auto_mode }) {
+			expect(!core::stable_name(each).empty() && core::antigravity_start_refusal_words(each).ends_with("so nothing was sent."), "each refusal is named and says nothing was sent");
+		}
+		expect(core::antigravity_start_refusal_words(refusal::folder_not_used).starts_with("Antigravity did not use BetterPullReview's settings folder"), "in the RFC's words");
+		const auto phrases = core::antigravity_start_log_phrases_of();
+		expect(phrases.AgentNotFound.ends_with(phrases.FellBack), "an agent's fall back reads as one, and the reader tells it from the folder's");
+	}
 } // namespace
 
 auto main() -> int
@@ -525,6 +566,7 @@ auto main() -> int
 	test_permission_requests();
 	test_turn_ending();
 	test_web_search_scope();
+	test_start_check();
 	std::cout << "antigravity-agent-tests:pass\n";
 	return EXIT_SUCCESS;
 }

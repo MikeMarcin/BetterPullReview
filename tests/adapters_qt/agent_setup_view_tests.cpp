@@ -1853,6 +1853,23 @@ namespace {
 		antigravity.launch_tab()->click();
 		expect(antigravity.standing()->isVisibleTo(&antigravity) && !antigravity.standing()->text().isEmpty() && !antigravity.test_button()->isEnabled(), "AC16: Antigravity's standing is shown; its test is its start check");
 		std::cout << "Antigravity standing: " << antigravity.standing()->text().toStdString() << '\n';
+
+		// RFC-BPR-0134 AC19 ([[BPR-2488]]). Add agent's Speaks offers
+		// Antigravity (ACP): a custom agent on Standard (Antigravity ACP),
+		// never shown as the qualified launch.
+		auto custom = qt::agent_entry_dialog{ core::agent_entry{ } };
+		custom.name()->setText(QStringLiteral("Antigravity launcher"));
+		const auto acp = custom.protocol()->findData(static_cast<int>(core::agent_protocol::antigravity_acp));
+		expect(acp >= 0 && custom.protocol()->itemText(acp) == QStringLiteral("Antigravity (ACP)"), "AC19: Speaks offers Antigravity (ACP) for a new agent");
+		custom.protocol()->setCurrentIndex(acp);
+		custom.program()->setText(QStringLiteral("/opt/work/bin/agy-launcher"));
+		const auto made = custom.entry();
+		expect(made.Protocol == core::agent_protocol::antigravity_acp && !made.Preset && core::entry_launch_profile(made) && core::entry_launch_profile(made)->Base == core::launch_standard::antigravity_acp
+				   && custom.buttons()->button(QDialogButtonBox::Ok)->isEnabled(),
+			   "it may be kept, and starts on Standard (Antigravity ACP)");
+		custom.launch_tab()->click();
+		expect(custom.standing()->isVisibleTo(&custom) && !custom.standing()->text().contains(QStringLiteral("The qualified launch")), "a custom agent's launch is never the qualified one");
+		std::cout << "Custom Antigravity standing: " << custom.standing()->text().toStdString() << '\n';
 	}
 } // namespace
 

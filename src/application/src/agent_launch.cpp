@@ -5325,6 +5325,8 @@ namespace bpr::application {
 	// settles at 4 without a prompt.
 	void agent_protocol_decoder::plan_acp_turn(agent_acp_turn aTurn) { AcpTurn = std::move(aTurn); }
 
+	void agent_protocol_decoder::plan_acp_start_check(std::function<core::antigravity_start_log_facts()> aRead) { AcpStartLog = std::move(aRead); }
+
 	auto agent_protocol_decoder::acp_fail(const agent_protocol_failure aFailure, std::string aWhy) -> std::unexpected<agent_protocol_failure>
 	{
 		Failed = true;
@@ -5737,6 +5739,18 @@ namespace bpr::application {
 				Phase = 5U;
 				return events;
 			}
+			// RFC-BPR-0134 AC18 ([[BPR-2488]]). Every start, qualified as
+			// written or not, is checked before anything of the review is
+			// sent: the start log in BetterPullReview's own folder, read in
+			// booleans, and the mode the session reported.
+			if (AcpTurn.Qualification) {
+				const auto log  = AcpStartLog ? AcpStartLog() : core::antigravity_start_log_facts{ };
+				const auto mode = std::ranges::find(AcpOptions, std::string_view{ "mode" }, &core::agent_session_option::Id);
+				if (const auto refused = core::admit_antigravity_start(*AcpTurn.Qualification, log, mode == AcpOptions.end() ? std::nullopt : std::optional<std::string_view>{ mode->Current })) {
+					AcpStartRefusal = refused;
+					return acp_fail(agent_protocol_failure::start_refused, std::string{ core::antigravity_start_refusal_words(*refused) });
+				}
+			}
 			auto fact         = core::agent_reported_facts{ .Basis = "antigravity_acp.session.sessionId" };
 			fact.RemoteThread = RemoteThread;
 			if (auto appended = core::append_runtime_report(Metadata, fact)) {
@@ -5969,6 +5983,7 @@ namespace bpr::application {
 		case agent_protocol_failure::skills_not_loaded:             return "skills_not_loaded";
 		case agent_protocol_failure::option_unavailable:            return "option_unavailable";
 		case agent_protocol_failure::unsupported_version:           return "unsupported_version";
+		case agent_protocol_failure::start_refused:                 return "start_refused";
 		}
 		return "unknown";
 	}
@@ -5990,6 +6005,14 @@ namespace bpr::application {
 		if (rendered.CodexSandbox
 			&& (core::inspect_codex_sandbox_arguments(own, *rendered.CodexSandbox, aRequest.Protocol == core::agent_protocol::codex_app_server)
 				|| (rendered.Intent.WebSearchOff && core::inspect_codex_web_search_arguments(own, core::agent_web_search::off)))) {
+			return false;
+		}
+		// RFC-BPR-0134 AC16 ([[BPR-2488]]). An Antigravity launch under its
+		// admitted record says what the record says, whatever the entry's
+		// profile, each time it is rendered: the entry process renders it
+		// again with the entry's own.
+		if (aRequest.Protocol == core::agent_protocol::antigravity_acp && aRequest.Qualification
+			&& core::inspect_antigravity_arguments(own, *aRequest.Qualification, rendered.Intent.SettingsFolder.value_or(std::string{ }))) {
 			return false;
 		}
 		aRequest.Arguments = std::move(rendering.Arguments);
@@ -6241,8 +6264,9 @@ namespace bpr::application {
 		for (const auto& argument : aRecord.LaunchArguments) {
 			(argument.starts_with("--agent=") || argument == "--agent" ? intent.ReviewAgent : intent.Restrictions).push_back(argument);
 		}
-		auto launch     = aRequest;
-		launch.Rendered = std::move(rendered);
+		auto launch          = aRequest;
+		launch.Rendered      = std::move(rendered);
+		launch.Qualification = aRecord;
 		if (!render_agent_launch(launch)) {
 			return false;
 		}

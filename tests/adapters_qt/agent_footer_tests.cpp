@@ -677,6 +677,23 @@ auto main(int argc, char** argv) -> int
 				   && tab.review_scope_notice()->text().contains(QStringLiteral("Web search: off."))
 				   && tab.review_scope_notice()->property("reviewScope").toString() == QStringLiteral("review_context"),
 			   "Antigravity Off shows qualified Review context only with Web search: off");
+		expect(tab.review_scope_notice()->property("launchStanding").toString().isEmpty(), "with no standing given, the line says none");
+
+		// RFC-BPR-0134 AC16 ([[BPR-2488]]). The scope line says whether the
+		// launch is the qualified one.
+		agyUnqualified.ScopeStanding         = core::antigravity_launch_standing::qualified;
+		agyUnqualified.ScopeQualifiedVersion = QStringLiteral("1.5.20");
+		tab.present_run_settings({ claudeSearch, codexOwn, agyUnqualified, harness });
+		settle();
+		expect(tab.review_scope_notice()->text().contains(QStringLiteral("The qualified launch for 1.5.20."))
+				   && tab.review_scope_notice()->property("launchStanding").toString() == QStringLiteral("qualified"),
+			   "a qualified launch is said on the scope line");
+		agyUnqualified.ScopeStanding = core::antigravity_launch_standing::not_qualified_as_written;
+		tab.present_run_settings({ claudeSearch, codexOwn, agyUnqualified, harness });
+		settle();
+		expect(tab.review_scope_notice()->text().contains(QStringLiteral("not qualified as written")) && tab.review_scope_notice()->text().contains(QStringLiteral("checked each time it starts"))
+				   && tab.review_scope_notice()->property("launchStanding").toString() == QStringLiteral("not-qualified-as-written"),
+			   "a launch written another way, or a custom agent's, is said as not qualified as written");
 
 		select(4U);
 		expect(!scopePicker.toolTip().contains(QStringLiteral("Web search:")), "plain-text harness omits web search line from tooltip");

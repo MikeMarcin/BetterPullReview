@@ -1,10 +1,13 @@
 #include "agent_protocol_loop.hpp"
 
+#include "bpr/application/antigravity_settings_folder.hpp"
+
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <iterator>
 #include <limits>
 #include <optional>
@@ -60,6 +63,18 @@ namespace bpr::adapters::agent::detail {
 											.Wanted           = { settings.Requested.Model ? settings.Requested.Model : settings.Configured.Model,
 																  settings.Requested.Effort ? settings.Requested.Effort : settings.Configured.Effort },
 											.Qualification    = Request.Qualification });
+					// RFC-BPR-0134 AC18 ([[BPR-2488]]). A new process's start
+					// is checked once its session opens: the log it wrote in
+					// BetterPullReview's own folder since the settings were
+					// written for this launch, in booleans.
+					const auto* const folder = Request.Rendered && Request.Rendered->Intent.SettingsFolder ? &*Request.Rendered->Intent.SettingsFolder : nullptr;
+					if (!Request.NativeConnected && Request.Qualification && folder != nullptr) {
+						const auto path  = std::filesystem::path{ *folder };
+						const auto since = application::antigravity_launch_began(path);
+						Decoder.plan_acp_start_check([path, since, record = *Request.Qualification]() {
+							return since ? application::observe_antigravity_start_log(path, *since, record) : core::antigravity_start_log_facts{ };
+						});
+					}
 				}
 			}
 
@@ -862,6 +877,7 @@ namespace bpr::adapters::agent::detail {
 				if (ProtocolFailure && Result.RefusalReason.empty()) {
 					Result.RefusalReason = Decoder.refusal_reason();
 				}
+				Result.StartRefusal = Decoder.acp_start_refusal();
 				if (ProtocolFailure) {
 					// [[BPR-2320]]. A run that refused no line names the
 					// first it read past: a program's plain text.

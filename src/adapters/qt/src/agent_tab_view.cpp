@@ -2751,6 +2751,7 @@ namespace bpr::qt {
 			ReviewScope->setProperty("reviewScope", QString{ });
 			ReviewScope->setProperty("scopeRefusal", QString{ });
 			ReviewScope->setProperty("webSearch", QString{ });
+			ReviewScope->setProperty("launchStanding", QString{ });
 			ReviewScope->clear();
 			ReviewScope->hide();
 			return;
@@ -2767,6 +2768,7 @@ namespace bpr::qt {
 			ReviewScope->setProperty("reviewScope", QString{ });
 			ReviewScope->setProperty("scopeRefusal", QString{ });
 			ReviewScope->setProperty("webSearch", QString::fromUtf8(core::stable_name(settings->WebSearch).data()));
+			ReviewScope->setProperty("launchStanding", QString{ });
 			ReviewScope->setText(webSearchWords(settings->WebSearch));
 			ReviewScope->show();
 			return;
@@ -2797,6 +2799,14 @@ namespace bpr::qt {
 		} else {
 			words = tr("%1 isn't qualified for review on this computer yet, so nothing is sent to it. Web search: off.").arg(agent);
 		}
+		// RFC-BPR-0134 AC16 ([[BPR-2488]]). Whether the launch is the
+		// qualified one, said where the reviewer decides.
+		if (decision.Record && settings->ScopeStanding) {
+			words += QStringLiteral(" ")
+				+ (*settings->ScopeStanding == core::antigravity_launch_standing::qualified ? tr("The qualified launch for %1.").arg(settings->ScopeQualifiedVersion)
+																							: tr("Its launch is not qualified as written: it says what the qualified launch says, written another way, and is checked each time it starts."));
+		}
+		ReviewScope->setProperty("launchStanding", decision.Record && settings->ScopeStanding ? QString::fromUtf8(core::stable_name(*settings->ScopeStanding).data()) : QString{ });
 		ReviewScope->setProperty("reviewScope", decision.Record ? QString::fromUtf8(core::stable_name(decision.Record->Scope).data()) : QString{ });
 		ReviewScope->setProperty("scopeRefusal", QString::fromUtf8(core::stable_name(decision.Refusal).data()));
 		ReviewScope->setProperty("webSearch", QString::fromUtf8(core::stable_name(settings->WebSearch).data()));

@@ -972,17 +972,22 @@ namespace bpr::application {
 		/// this build does not (Antigravity's `initialize` answered another ACP
 		/// version than 1). Said as an unsupported version, not as a failure.
 		unsupported_version,
+		/// RFC-BPR-0134 AC18 ([[BPR-2488]]). The check made at each
+		/// Antigravity start refused it after its session opened and before
+		/// its first prompt (`core::admit_antigravity_start`): the fact is
+		/// named in the result's `RefusalReason`, and nothing was sent.
+		start_refused,
 	};
 
 	/// \brief The number of declared protocol failures.
 	///
 	/// \details Exists so a sweep over the causes can be exhaustive rather than
 	/// a sample: a new failure that nothing distinguishes fails the count.
-	inline constexpr std::size_t agent_protocol_failure_count = 23U;
+	inline constexpr std::size_t agent_protocol_failure_count = 24U;
 
 	static_assert(
 		static_cast<std::size_t>(
-			agent_protocol_failure::unsupported_version)
+			agent_protocol_failure::start_refused)
 				+ 1U
 			== agent_protocol_failure_count,
 		"agent_protocol_failure_count must cover every declared failure");
@@ -1272,6 +1277,14 @@ namespace bpr::application {
 		/// writes: its session's folder, the message it sends and the model
 		/// and effort it asks for. Set before the first push.
 		void plan_acp_turn(agent_acp_turn aTurn);
+		/// \brief RFC-BPR-0134 AC18 ([[BPR-2488]]). What reads the start log
+		/// of this connection's process, in booleans, once its session opened
+		/// and before its first prompt; the host's (`observe_antigravity_start_log`).
+		/// Without one, a record that names BetterPullReview's own folder
+		/// finds no log, and the start is refused.
+		void plan_acp_start_check(std::function<core::antigravity_start_log_facts()> aRead);
+		/// \brief The refusal of the check at start, when it refused.
+		[[nodiscard]] auto acp_start_refusal() const noexcept -> std::optional<core::antigravity_start_refusal> { return AcpStartRefusal; }
 		/// \brief [[BPR-2425]]. On a kept ACP connection whose last turn
 		/// settled: the turn's first writes, a session option to set or its
 		/// prompt, from the options the session reported last.
@@ -1466,21 +1479,23 @@ namespace bpr::application {
 		// state. Connection-scoped (kept by `continue_native`): the options,
 		// what reopening it offers and the next option request's identity.
 		// Turn-scoped: the rest.
-		[[nodiscard]] auto                      push_acp(std::string_view aBytes) -> std::expected<std::vector<agent_protocol_event>, agent_protocol_failure>;
-		[[nodiscard]] auto                      decode_acp_frame(std::string_view aFrame, bool& aReplay) -> std::expected<std::vector<agent_protocol_event>, agent_protocol_failure>;
-		[[nodiscard]] auto                      continue_acp_options(std::vector<agent_protocol_event>& aEvents) -> std::expected<void, agent_protocol_failure>;
-		[[nodiscard]] auto                      acp_fail(agent_protocol_failure aFailure, std::string aWhy) -> std::unexpected<agent_protocol_failure>;
-		agent_acp_turn                          AcpTurn;
-		std::vector<core::agent_session_option> AcpOptions;
-		std::vector<std::string>                AcpSet;
-		std::vector<std::string>                AcpOpen;
-		std::string                             Refusal;
-		std::size_t                             AcpReplayBytes = 0U;
-		std::uint64_t                           AcpNextRequest = std::uint64_t{ 1U } << 40U;
-		std::uint64_t                           AcpRequest     = 0U;
-		std::uint32_t                           AcpMessageItem = 0U;
-		bool                                    AcpCanResume   = false;
-		bool                                    AcpCanLoad     = false;
+		[[nodiscard]] auto                                 push_acp(std::string_view aBytes) -> std::expected<std::vector<agent_protocol_event>, agent_protocol_failure>;
+		[[nodiscard]] auto                                 decode_acp_frame(std::string_view aFrame, bool& aReplay) -> std::expected<std::vector<agent_protocol_event>, agent_protocol_failure>;
+		[[nodiscard]] auto                                 continue_acp_options(std::vector<agent_protocol_event>& aEvents) -> std::expected<void, agent_protocol_failure>;
+		[[nodiscard]] auto                                 acp_fail(agent_protocol_failure aFailure, std::string aWhy) -> std::unexpected<agent_protocol_failure>;
+		agent_acp_turn                                     AcpTurn;
+		std::function<core::antigravity_start_log_facts()> AcpStartLog;
+		std::optional<core::antigravity_start_refusal>     AcpStartRefusal;
+		std::vector<core::agent_session_option>            AcpOptions;
+		std::vector<std::string>                           AcpSet;
+		std::vector<std::string>                           AcpOpen;
+		std::string                                        Refusal;
+		std::size_t                                        AcpReplayBytes = 0U;
+		std::uint64_t                                      AcpNextRequest = std::uint64_t{ 1U } << 40U;
+		std::uint64_t                                      AcpRequest     = 0U;
+		std::uint32_t                                      AcpMessageItem = 0U;
+		bool                                               AcpCanResume   = false;
+		bool                                               AcpCanLoad     = false;
 		/// [[BPR-2426]]. `initialize` advertised `session/close`.
 		bool AcpCanClose      = false;
 		bool AcpLoading       = false;
@@ -1640,6 +1655,9 @@ namespace bpr::application {
 		std::optional<agent_workspace_unavailable_reason> WorkspaceReason;
 		/// Fixed host-authored pre-dispatch explanation safe to show in chat.
 		std::string RefusalReason;
+		/// RFC-BPR-0134 AC18 ([[BPR-2488]]). Which fact the check made at an
+		/// Antigravity start refused, with `start_refused`.
+		std::optional<core::antigravity_start_refusal> StartRefusal;
 		/// The core's offer when a native conversation pinned to another
 		/// revision refused the turn (`core::offer_pinned_conversation`), and
 		/// the session it would continue under: the conversation's own

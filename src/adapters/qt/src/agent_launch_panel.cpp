@@ -96,6 +96,7 @@ namespace bpr::qt {
 			case failure::skills_not_loaded:             return QStringLiteral("It didn't load the skills this request names. If its launcher doesn't pass a skills folder on, set this agent's Skills to \"Copy into the request\" in Settings > Agents.");
 			case failure::option_unavailable:            return QStringLiteral("The model or thinking level chosen isn't one it offers now, so nothing was sent.");
 			case failure::unsupported_version:           return QStringLiteral("It speaks a protocol version this app doesn't. Update it, then resend.");
+			case failure::start_refused:                 return QStringLiteral("The check made at its start found it did not start as BetterPullReview set it up, so nothing was sent.");
 			}
 			return QStringLiteral("Its output couldn't be read.");
 		}

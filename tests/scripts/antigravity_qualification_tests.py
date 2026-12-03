@@ -184,6 +184,34 @@ def check_course(fixture: Path, scratch: Path) -> None:
            "Review context only runs in the empty folder and is held to no repository tool")
 
 
+def check_start_log(fixture: Path, scratch: Path) -> None:
+    """RFC-BPR-0134 ([[BPR-2488]]). The start-log measurement against the
+    fixture: no prompt is sent, the log is read when session/new answers and
+    again later, and a fall back the fixture logs fails its gate."""
+    folder = scratch / "start-log" / "bin"
+    folder.mkdir(parents=True)
+    agy = folder / "agy"
+    shutil.copy2(fixture, agy)
+    (folder / "acp-record").write_text("", encoding="utf-8")
+    root = scratch / "start-log" / "course"
+    expect(run("prepare", "--root", str(root)).returncode == 0, "prepare for the start log")
+    settings = scratch / "start-log" / "settings"
+    output = scratch / "start-log.json"
+    done = run("start-log", "--root", str(root), "--agy", str(agy), "--settings-folder", str(settings), "--output", str(output), "--launch-arg=--fixture-no-customizations",
+               "--launch-arg=--agent=bpr-review", "--starts", "2", "--settle", "0.2", "--folder-spelling", "separate", "--agent-spelling", "separate")
+    expect(done.returncode == 0 and output.is_file(), f"the measurement runs: {done.stdout} {done.stderr[-800:]}")
+    found = json.loads(output.read_text(encoding="utf-8"))
+    expect(found["summary"] == {"sessions_opened": True, "complete_at_session_new": True, "gates_pass_at_session_new": True, "gates_pass_settled": True},
+           f"the fixture's log is complete at session/new and passes under the separate spellings: {found['summary']}")
+    expect(len(found["starts"]) == 2 and "agent_loaded" in found["starts"][0]["gates_at_session_new"], "each start is measured, the agent among the gates")
+    received = (folder / "acp-received.log").read_text(encoding="utf-8")
+    expect("session/new" in received and "session/prompt" not in received, "no prompt is sent: no model turn is spent")
+    argv = (folder / "acp-argv.log").read_text(encoding="utf-8")
+    expect(f"--gemini-dir {settings}" in argv and "--agent bpr-review" in argv, "the separate spellings reach the program")
+    text = output.read_text(encoding="utf-8")
+    expect("example.invalid" not in text and str(settings) not in text, "no log line or folder path leaves the measurement")
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__, file=sys.stderr)
@@ -193,6 +221,7 @@ def main() -> int:
             check_recorder(Path(scratch))
             if os.name != "nt":
                 check_course(Path(sys.argv[1]) / "agy", Path(scratch))
+                check_start_log(Path(sys.argv[1]) / "agy", Path(scratch))
         finally:
             # The course locks its checkout read-only; open it again so the
             # contained root can be removed.

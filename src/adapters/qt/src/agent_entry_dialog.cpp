@@ -484,7 +484,10 @@ namespace bpr::qt {
 		form->addRow(tr("Name"), Name);
 		Protocol = new QComboBox{ page };
 		Protocol->setObjectName(QStringLiteral("agentEntryProtocol"));
-		for (const auto protocol : { core::agent_protocol::claude_stream_json, core::agent_protocol::codex_app_server, core::agent_protocol::codex_jsonl_exec, core::agent_protocol::external_terminal }) {
+		// RFC-BPR-0134 AC19 ([[BPR-2488]]): a custom agent may speak
+		// Antigravity's ACP, held to its record and checked at each start.
+		for (const auto protocol : { core::agent_protocol::claude_stream_json, core::agent_protocol::codex_app_server, core::agent_protocol::codex_jsonl_exec, core::agent_protocol::antigravity_acp,
+									 core::agent_protocol::external_terminal }) {
 			Protocol->addItem(protocol_words(protocol), static_cast<int>(protocol));
 		}
 		// [[BPR-2422]]. An entry of a protocol not yet offered for a new agent
@@ -493,7 +496,7 @@ namespace bpr::qt {
 			Protocol->addItem(protocol_words(aEntry.Protocol), static_cast<int>(aEntry.Protocol));
 		}
 		Protocol->setCurrentIndex(Protocol->findData(static_cast<int>(aEntry.Protocol)));
-		Protocol->setToolTip(tr("What the program speaks: Claude Code's stream JSON, one of Codex's two protocols, or plain text in and out"));
+		Protocol->setToolTip(tr("What the program speaks: Claude Code's stream JSON, one of Codex's two protocols, Antigravity's ACP, or plain text in and out"));
 		form->addRow(tr("Speaks"), Protocol);
 		auto* const programColumn = new QVBoxLayout{ };
 		auto* const programRow    = new QHBoxLayout{ };

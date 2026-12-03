@@ -154,15 +154,20 @@ namespace bpr::app {
 		// The fixture `agy` reports `1.5.20-fixture`, which no Antigravity
 		// release does; `--fixture-no-customizations` stands in for whatever
 		// launch restrictions BPR-2429 qualifies, and the fixture honours it.
+		// RFC-BPR-0134 AC18 ([[BPR-2488]]): as the shipped records do, they
+		// name BetterPullReview's own settings folder and its review agent,
+		// so a look sees the check made at each start read the fixture's
+		// start log.
 		if (Fixture) {
 			const auto platform = application::current_agent_host_platform();
 			auto       records  = std::vector<core::antigravity_qualification>{ };
 			for (const auto scope : { core::agent_review_scope::checkout, core::agent_review_scope::review_context }) {
-				auto record            = core::antigravity_qualification{ };
-				record.Platform        = platform;
-				record.Scope           = scope;
-				record.Versions        = { "1.5.20-fixture" };
-				record.LaunchArguments = { "--fixture-no-customizations" };
+				auto record              = core::antigravity_qualification{ };
+				record.Platform          = platform;
+				record.Scope             = scope;
+				record.Versions          = { "1.5.20-fixture" };
+				record.LaunchArguments   = { "--fixture-no-customizations", "--agent=bpr-review" };
+				record.OwnSettingsFolder = true;
 				records.push_back(std::move(record));
 			}
 			return records;
@@ -2631,6 +2636,11 @@ namespace bpr::app {
 				settings.ScopeQualified = antigravity_qualified();
 				settings.ScopePlatform  = application::current_agent_host_platform();
 				settings.OwnMcp         = entry.McpServers == core::agent_mcp_servers::own;
+				// RFC-BPR-0134 AC16 ([[BPR-2488]]). The launch's standing, from
+				// the records the reviews run under.
+				const auto standing            = application::preview_entry_launch(entry, application::launch_run_kind::question, settings.ScopeQualified, settings.ScopePlatform);
+				settings.ScopeStanding         = standing.Standing;
+				settings.ScopeQualifiedVersion = QString::fromStdString(standing.QualifiedVersion);
 			}
 			// [[BPR-2007]], [[BPR-2008]], RFC-BPR-0104 as amended 2026-11-11
 			// (owner look e97c6a3d, review findings 4 to 6). The two toggles,

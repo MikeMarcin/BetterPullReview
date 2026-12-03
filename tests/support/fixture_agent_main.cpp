@@ -99,6 +99,20 @@
 // separate `--cd`; `user-web-search-live` ([[BPR-2437]]) reports a completed
 // web search unless both web search overrides are among its arguments.
 //
+// As `agy acp` ([[BPR-2488]], RFC-BPR-0134 AC18): given `--gemini-dir`, it
+// writes the start log a qualified version writes in that folder,
+// `antigravity-cli/log/acp-server-PID.log`, before it reads a request: that
+// its settings loaded (or failed to, when `antigravity-cli/settings.json`
+// is missing) and, given `--agent=NAME`, that the agent loaded from
+// `config/agents/NAME/agent.md` (or was not found and the default one
+// runs). `relative-settings-folder-falls-back` ([[BPR-2429]]) logs the
+// folder falling back to the default, as a folder Antigravity half-accepts
+// or a launcher rewrites; `unknown-agent-falls-back` ([[BPR-2431]]) logs the
+// agent not found; `drops-agent-option` ignores `--agent`, as a launcher
+// that does not pass it on, so no agent loads; `settings-fail-to-load` logs
+// that the settings did not load. Its sessions report a `mode` option, as
+// 1.5.20's do: `default`, or `auto` under `starts-in-auto`.
+//
 // A question holding `FIXTURE_REPORT_MARKER` is answered with whether the
 // request held `FIXTURE_MARKER=WORD`, and the word: a course's instructions
 // carry the marker, so a dropped system prompt shows in the answer.
@@ -1605,10 +1619,11 @@ namespace {
 	// `session/load` (which replays the session's earlier turns first),
 	// `session/set_config_option`, `session/prompt` (a thought, a read tool
 	// call, then the answer in chunks), `session/cancel` and
-	// `session/close`. Its two session options are a model
-	// (`gemini-fixture-pro`, `gemini-fixture-flash`) and a thinking level
+	// `session/close`. Its session options are a model
+	// (`gemini-fixture-pro`, `gemini-fixture-flash`), a thinking level
 	// whose values depend on the model (pro: `low`, `high`; flash:
-	// `minimal`, `low`), so a level a model change invalidates can be shown.
+	// `minimal`, `low`), so a level a model change invalidates can be shown,
+	// and ([[BPR-2488]]) the mode, as 1.5.20 reports it.
 	//
 	// Scripting, by the prompt's words: `FIXTURE_PERMISSION` asks permission
 	// for an edit before answering (`FIXTURE_NO_REJECT`: offering no
@@ -1832,7 +1847,11 @@ namespace {
 			}
 			return R"([{"id":"model","name":"Model","category":"model","type":"select","currentValue":")" + aSession.Model
 				+ R"(","options":[{"value":"gemini-fixture-pro","name":"Gemini Fixture Pro"},{"value":"gemini-fixture-flash","name":"Gemini Fixture Flash"}]},)"
-				+ R"({"id":"thought_level","name":"Thinking level","category":"thought_level","type":"select","currentValue":")" + aSession.Level + R"(","options":[)" + level + "]}]";
+				+ R"({"id":"thought_level","name":"Thinking level","category":"thought_level","type":"select","currentValue":")" + aSession.Level + R"(","options":[)" + level + "]}"
+				// [[BPR-2488]]. The mode a session reports, as 1.5.20 reports
+				// its `mode` option: Default, or Auto under `starts-in-auto`.
+				+ R"(,{"id":"mode","name":"Mode","category":"mode","type":"select","currentValue":")" + (quirk("starts-in-auto") ? "auto" : "default")
+				+ R"(","options":[{"value":"default","name":"Default"},{"value":"accept-edits","name":"Accept edits"},{"value":"auto","name":"Auto"},{"value":"plan","name":"Plan"}]}])";
 		}
 
 		/// Sessions kept beside the executable, when its course made the folder.
@@ -2067,6 +2086,59 @@ namespace {
 																									 : "end_turn");
 		}
 
+		/// [[BPR-2488]]. The value of \p aName, written `NAME=VALUE` or as a
+		/// separate `NAME VALUE` pair; empty when absent.
+		auto option_value(const std::vector<std::string>& aArguments, const std::string_view aName) -> std::string
+		{
+			for (std::size_t at = 0U; at < aArguments.size(); ++at) {
+				const std::string_view argument = aArguments[at];
+				if (argument.starts_with(aName) && argument.size() > aName.size() && argument[aName.size()] == '=') {
+					return std::string{ argument.substr(aName.size() + 1U) };
+				}
+				if (argument == aName && at + 1U < aArguments.size()) {
+					return aArguments[at + 1U];
+				}
+			}
+			return { };
+		}
+
+		/// [[BPR-2488]]. The start log a qualified version writes in its
+		/// settings folder, with the phrases the check at start reads.
+		void write_start_log(const std::vector<std::string>& aArguments)
+		{
+			const auto folder = option_value(aArguments, "--gemini-dir");
+			if (folder.empty()) {
+				return;
+			}
+			const auto root  = std::filesystem::path{ folder };
+			auto       error = std::error_code{ };
+			std::filesystem::create_directories(root / "antigravity-cli" / "log", error);
+			auto name = std::string{ "acp-server-" };
+#if !defined(_WIN32)
+			name += std::to_string(::getpid());
+#else
+			name += std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+#endif
+			auto out = std::ofstream{ root / "antigravity-cli" / "log" / (name + ".log"), std::ios::app };
+			out << "I acp-server starting, signed in as fixture-account@example.invalid (authenticated via keyring)\n";
+			if (quirk("relative-settings-folder-falls-back")) {
+				out << "W Failed to resolve GeminiDir for the language server, falling back to default\n";
+			}
+			if (!quirk("settings-fail-to-load") && present(root / "antigravity-cli" / "settings.json")) {
+				out << "I Loaded CLI settings\n";
+			} else {
+				out << "E Failed to load CLI settings: no settings file\n";
+			}
+			const auto agent = quirk("drops-agent-option") ? std::string{ } : option_value(aArguments, "--agent");
+			if (!agent.empty()) {
+				if (!quirk("unknown-agent-falls-back") && present(root / "config" / "agents" / agent / "agent.md")) {
+					out << "I Loaded custom agent " << agent << " agentScript=true\n";
+				} else {
+					out << "W Custom agent " << agent << " not found, falling back to default\n";
+				}
+			}
+		}
+
 		auto serve(const char* aSelf, const std::vector<std::string>& aArguments) -> int
 		{
 			if (scripted("no-start")) {
@@ -2074,6 +2146,7 @@ namespace {
 				return 3;
 			}
 			const auto discovered = discover(aArguments);
+			write_start_log(aArguments);
 			start_language_server(aSelf);
 			auto input    = input_lines{ };
 			auto sessions = std::vector<session>{ };

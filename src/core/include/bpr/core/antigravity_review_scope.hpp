@@ -304,6 +304,78 @@ namespace bpr::core {
 	/// qualified: its reported version, exactly.
 	[[nodiscard]] auto admit_antigravity_runtime(const antigravity_qualification& aRecord, std::string_view aReportedVersion) -> bool;
 
+	/// \brief RFC-BPR-0134 AC18 ([[BPR-2488]]). What the start log
+	/// Antigravity wrote in BetterPullReview's own settings folder says, as
+	/// the host's reader found it: booleans only. A log line can name the
+	/// signed-in account, so no text of it leaves the reader.
+	struct antigravity_start_log_facts
+	{
+		/// A start log was written in the folder since this launch began.
+		bool Written = false;
+		/// It says the folder, or part of the backend, fell back to the
+		/// default folder ([[BPR-2429]]).
+		bool FolderFellBack = false;
+		/// It says the settings in the folder did not load.
+		bool SettingsNotLoaded = false;
+		/// It says the named review agent loaded.
+		bool AgentLoaded = false;
+		/// It says the named agent was not found and the default one runs
+		/// instead ([[BPR-2431]]).
+		bool AgentFellBack = false;
+
+		auto operator<=>(const antigravity_start_log_facts&) const = default;
+	};
+
+	/// \brief The phrases a qualified version's start log is read for. They
+	/// are the qualification course's own (`folder_log_findings` in
+	/// `scripts/antigravity_qualification.py`), observed on 1.5.20: a version
+	/// that logs differently is a version without a record. Each is matched
+	/// within one line.
+	struct antigravity_start_log_phrases
+	{
+		/// Where the start logs are, under the settings folder, and how
+		/// their names begin and end.
+		std::string_view Folder = "antigravity-cli/log";
+		std::string_view Prefix = "acp-server-";
+		std::string_view Suffix = ".log";
+		/// A fall back of the folder: either phrase.
+		std::string_view FolderUnresolved = "Failed to resolve GeminiDir";
+		std::string_view FellBack         = "falling back to default";
+		/// A fall back of the agent; a line with it is not a folder's.
+		std::string_view AgentNotFound     = "not found, falling back to default";
+		std::string_view SettingsNotLoaded = "Failed to load CLI settings";
+		std::string_view AgentLoaded       = "agentScript=true";
+	};
+	[[nodiscard]] auto antigravity_start_log_phrases_of() noexcept -> antigravity_start_log_phrases;
+
+	/// \brief Why an Antigravity start was refused before its first prompt.
+	enum class antigravity_start_refusal : std::uint8_t {
+		/// No start log in BetterPullReview's folder since the launch began,
+		/// or one that says the folder fell back to the default.
+		folder_not_used,
+		/// The settings in that folder did not load.
+		settings_not_loaded,
+		/// The record names a review agent, and the log does not say it
+		/// loaded, or says the default agent runs instead.
+		agent_not_loaded,
+		/// The session reported `auto` mode, which approves on its own.
+		auto_mode,
+	};
+	[[nodiscard]] auto stable_name(antigravity_start_refusal aRefusal) noexcept -> std::string_view;
+	/// \brief The reviewer's words for \p aRefusal: the fact, and that
+	/// nothing was sent.
+	[[nodiscard]] auto antigravity_start_refusal_words(antigravity_start_refusal aRefusal) noexcept -> std::string_view;
+
+	/// \brief RFC-BPR-0134 AC18 ([[BPR-2488]]). Decides one Antigravity start,
+	/// after its session opened and before its first prompt, whatever the
+	/// launch's standing. The folder facts apply when \p aRecord names
+	/// BetterPullReview's own settings folder, the agent's when it names an
+	/// `--agent`; \p aReportedMode is the session's `mode` option as it
+	/// reported it, none when it reported no mode. The course's own start
+	/// gates, in its order; the first that fails is the refusal.
+	[[nodiscard]] auto admit_antigravity_start(const antigravity_qualification& aRecord, const antigravity_start_log_facts& aLog, std::optional<std::string_view> aReportedMode)
+		-> std::optional<antigravity_start_refusal>;
+
 	/// \brief The record a setup Check or catalog probe on this platform
 	/// starts under: Review context only's where it is qualified (a Check
 	/// runs in an empty folder too), else the checkout's; none when nothing is
