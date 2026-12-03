@@ -40,3 +40,18 @@ cursor 9, served over Tailscale; one Accept/Reject each:
 (revision `launch-options-v001`). Next: read from cursor 9, record the verdicts
 here, rework from any Reject note, stop the host with the attended-review
 `stop` and remove the root with `freeze_attended_build.py remove`.
+
+Handed back 2026-12-03T17:31Z (cursor 36):
+
+- `edit-agent-agent-tab`: **Accept**, no note.
+- `edit-agent-launch-options`: **Reject**: "This right section we need rows 1
+  and 2 to be aligned with everything else in the columns. And it would
+  benefit from some alternating row background color."
+- `edit-agent-test-window`: **Reject**: "This is missing the color from the
+  mockups. It doesnt look as good as the mockups."
+
+Rework in `94647414e`: the argument list is four columns for every line (change
+bar, number, argument, label) with alternating rows, a tinted changed line,
+violet host-made values and a green or red verdict; Test this agent follows
+mockup 4B's colours. Host stopped and the v001 root removed. The two rejected
+questions are asked again at revision `launch-options-v002`.
