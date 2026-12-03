@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2469"
 title: "The review prompt saves praise for uncommon work and understands feature flags"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0128"]
 depends_on: []
 metadata: {"reservation":"docs/issues/_reservations/BPR-2469--BPR-2469--40cdb48ee932.json","origin":"owner, 2026-12-02, about the default Review this pull request prompt"}
+acceptance: [{"criterion":"AC-a","outcome":"pass","revision":"fddf032cf","evidence":{"kind":"command","detail":"core_prompt_macro (test_review_prompts_carry_their_instructions): the three review built-ins say Good is only what is uncommonly clear, efficient or clever, that work meeting expectations goes in the summary not as a finding, and no longer say 'only where it is earned'"}},{"criterion":"AC-b","outcome":"pass","revision":"fddf032cf","evidence":{"kind":"command","detail":"core_prompt_macro: the three review built-ins carry the Feature flags paragraph (fast flags as the example; an unchanged flag-off path is not mentioned; one that differs from the base is an issue)"}},{"criterion":"AC-c","outcome":"pass","revision":"fddf032cf","evidence":{"kind":"command","detail":"core_prompt_macro: the three review built-ins say the runner sets flags on and off and an unpinned flag in a test is not a finding unless the test only works with one value"}},{"criterion":"AC-d","outcome":"pass","revision":"fddf032cf","evidence":{"kind":"command","detail":"core_prompt_macro: the three review built-ins are at shipped revision 2 and a copy edited against revision 1 merges Changed, Outdated and keeps its text; core_prompt_editor, core_prompt_pack, application_prompt_macro_host, sqlite_prompt_pack_storage pass"}},{"criterion":"AC-e","outcome":"pass","revision":"fddf032cf","evidence":{"kind":"command","detail":"core_prompt_macro, qt_prompts_page, qt_prompt_macro_chips pass (dev); clang-format 22 check and clang-tidy (warnings as errors) pass on both touched C++ files; python3 scripts/verify_documentation.py --root . DOCUMENTATION_OK"}}]
 ---
 
 # The review prompt saves praise for uncommon work and understands feature flags
