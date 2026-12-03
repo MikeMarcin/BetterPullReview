@@ -1,7 +1,5 @@
 #include "bpr/application/agent_program_resolution.hpp"
 
-#include <algorithm>
-#include <array>
 #include <utility>
 
 namespace bpr::application {
@@ -19,12 +17,6 @@ namespace bpr::application {
 			return { .Session = aRequest.Session, .Outcome = agent_run_outcome::failed_to_start, .StandardError = std::move(aMessage), .Run = aRequest.Run, .Metadata = aRequest.Metadata };
 		}
 
-		/// [[BPR-2259]]. Takes this app's `--settings` pair out of a launch.
-		void drop_writing_settings(std::vector<std::string>& aArguments)
-		{
-			const auto pair = std::ranges::search(aArguments, std::array<std::string_view, 2>{ "--settings", claude_writing_settings });
-			aArguments.erase(pair.begin(), pair.end());
-		}
 	} // namespace
 
 	auto describe_program_refusal(const core::setup_agent aAgent, const std::string_view aPath, const core::agent_wrapper_refusal aRefusal) -> std::string
@@ -188,12 +180,20 @@ namespace bpr::application {
 		// custom agent's writing and read-only runs keep its own settings, as
 		// its Agent tab runs do; the tool and MCP checks still read Claude's
 		// init frame, and auto-memory stays off through the environment.
-		if (!entry->Preset && launched.Protocol == core::agent_protocol::claude_stream_json) {
-			drop_writing_settings(launched.Arguments);
-		}
-		launched.Arguments.insert(launched.Arguments.begin(), entry->Arguments.begin(), entry->Arguments.end());
-		if (launched.CodexExecArgument) {
-			*launched.CodexExecArgument += entry->Arguments.size();
+		// RFC-BPR-0134 ([[BPR-2480]]): that is now the entry's Standard,
+		// Standard for a launcher, which does not send the writing settings.
+		// The entry's own arguments are the rendering's first part, and the
+		// argument checks read the list as it is started.
+		if (launched.Rendered) {
+			if (const auto standard = core::standard_for(entry->Protocol, !entry->Preset); standard) {
+				launched.Rendered->Profile = core::standard_launch_profile(*standard);
+			}
+			launched.Rendered->Fixed = entry->Arguments;
+			if (!render_agent_launch(launched)) {
+				return refused(aRequest, std::string{ agent_launch_unsafe_message });
+			}
+		} else {
+			launched.Arguments.insert(launched.Arguments.begin(), entry->Arguments.begin(), entry->Arguments.end());
 		}
 		return Direct.run(launched, aTimeoutMilliseconds, aSink, std::move(aStop));
 	}

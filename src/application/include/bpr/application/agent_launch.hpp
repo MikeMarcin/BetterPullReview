@@ -18,6 +18,7 @@
 #include "bpr/core/agent_steering.hpp"
 #include "bpr/core/agent_turn.hpp"
 #include "bpr/core/antigravity_review_scope.hpp"
+#include "bpr/core/launch_profile.hpp"
 #include "bpr/core/review_composition.hpp"
 #include "bpr/core/review_round_trip.hpp"
 
@@ -428,6 +429,28 @@ namespace bpr::application {
 
 	class agent_native_connection_port;
 
+	/// \brief RFC-BPR-0134 ([[BPR-2480]]). How a launch's arguments are
+	/// written: the profile, what the run needs said, the entry's own
+	/// arguments in front, and what the argument checks expect of it.
+	///
+	/// \details Every change to a built launch (a native turn's resume, an
+	/// Antigravity record, an added agent's profile and arguments) changes
+	/// these and renders again through `render_agent_launch`, so the checks
+	/// read the list that is started.
+	struct agent_rendered_launch
+	{
+		core::launch_profile     Profile;
+		core::launch_intent      Intent;
+		std::vector<std::string> Fixed;
+		/// A Claude launch's expectation (`core::inspect_claude_arguments`).
+		std::optional<core::claude_argument_expectation> Claude;
+		/// A Codex launch's sandbox (`core::inspect_codex_sandbox_arguments`)
+		/// and, with the request's `WebSearch`, its web search overrides.
+		std::optional<core::codex_sandbox_mode> CodexSandbox;
+
+		auto operator<=>(const agent_rendered_launch&) const = default;
+	};
+
 	/// \brief What one agent process is started with.
 	struct agent_launch_request
 	{
@@ -435,9 +458,9 @@ namespace bpr::application {
 		core::agent_session_id   Session;
 		std::string              Executable;
 		std::vector<std::string> Arguments;
-		/// Index of the built-in Codex exec subcommand after launcher arguments.
-		/// The process launcher binds --cd there when the final folder is known.
-		std::optional<std::size_t> CodexExecArgument;
+		/// RFC-BPR-0134. How `Arguments` were rendered; none for a launch
+		/// written by hand (a status or version probe).
+		std::optional<agent_rendered_launch> Rendered;
 		/// Explicit accepted workspace; the launcher never inherits host cwd.
 		std::string WorkingDirectory;
 		/// [[BPR-2440]]. Accepted spellings of `WorkingDirectory` (raw,
@@ -662,6 +685,21 @@ namespace bpr::application {
 			aProfile, aSupplement, aParent, agent_launch_options{ .WritingOnly = aWritingOnly });
 	}
 
+	/// \brief RFC-BPR-0134 ([[BPR-2480]]). Writes `aRequest.Arguments` from
+	/// `aRequest.Rendered` and runs the argument checks on the result, after
+	/// the entry's own arguments. False, with the arguments unchanged, when a
+	/// check refuses it; true and unchanged when nothing was rendered.
+	[[nodiscard]] auto render_agent_launch(agent_launch_request& aRequest) -> bool;
+	/// \brief RFC-BPR-0134. Binds the folders a rendered launch left as
+	/// placeholders: `{workspace}` to the folder its process starts in
+	/// (Codex's `--cd`), `{scratch}` to its granted scratch folder. Only
+	/// where a placeholder ends an argument, never in the entry's own. False
+	/// when a placeholder names a folder the launch does not have.
+	[[nodiscard]] auto bind_launch_placeholders(agent_launch_request& aRequest) -> bool;
+	/// \brief The refusal of an added agent's launch whose arguments break a
+	/// rule once its own profile and arguments are in.
+	inline constexpr std::string_view agent_launch_unsafe_message = "BetterPullReview did not start this agent: its command line breaks one of BetterPullReview's launch checks.";
+
 	/// \brief [[BPR-2305]]. The word a Codex instructions probe's rule asks
 	/// for; an answer that holds it followed the rule.
 	inline constexpr std::string_view codex_instructions_canary = "MARIGOLD-4127";
@@ -687,9 +725,11 @@ namespace bpr::application {
 	/// launch, so its check shows the program answers in the protocol rather
 	/// than opening a window or printing text. The run has every tool and
 	/// MCP server off, keeps no session and runs in an empty folder of its
-	/// own; stdin closes after the one message.
+	/// own; stdin closes after the one message. RFC-BPR-0134
+	/// ([[BPR-2480]]): rendered through `aStandard`, the entry's own, as its
+	/// runs are; a launcher's Standard sends no writing settings.
 	[[nodiscard]] auto build_claude_stream_probe(const core::agent_profile& aProfile, std::string aExecutable, std::span<const std::string> aLeading, const environment_reader& aParent,
-												 agent_run_checks aChecks) -> agent_launch_request;
+												 agent_run_checks aChecks, core::launch_standard aStandard = core::launch_standard::claude_code) -> agent_launch_request;
 
 	/// \brief [[BPR-2320]]. Whether a request says where its process runs:
 	/// in its own empty folder (`WritingOnly`) or in a named working folder.

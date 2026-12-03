@@ -2,6 +2,7 @@
 #define BPR_SRC_CORE_INCLUDE_BPR_CORE_AGENT_RUN_POLICY_HPP
 
 #include <array>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -224,6 +225,13 @@ namespace bpr::core {
 		/// [[BPR-2463]]. A tool-free writing or read-only run that stages
 		/// nothing keeps `--disable-slash-commands`, as before.
 		bool SlashCommandsOff = false;
+		/// RFC-BPR-0134 AC15 ([[BPR-2479]]). The run's effective Web search
+		/// (`web_search_for`): Off denies both web tools and Search only
+		/// denies page fetch, with no allow rule undoing either. None asks
+		/// nothing.
+		std::optional<agent_web_search> WebSearch;
+
+		auto operator<=>(const claude_argument_expectation&) const = default;
 	};
 
 	/// \brief [[BPR-2304]]. The first rule a Claude launch's arguments break.
@@ -267,6 +275,9 @@ namespace bpr::core {
 		/// [[BPR-2463]]. Slash commands are on where the run must keep them
 		/// off, or off where the staged skills need the leading command.
 		slash_commands,
+		/// RFC-BPR-0134 AC15. Web access wider than the run's effective
+		/// Web search allows.
+		web_search_wider,
 	};
 	[[nodiscard]] auto stable_name(claude_argument_problem aProblem) noexcept -> std::string_view;
 

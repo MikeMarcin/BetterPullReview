@@ -545,6 +545,13 @@ bpr_enable_warnings(test_better_pull_review_agent_launch_policy_tests)
 bpr_add_network_isolated_test(NAME application_agent_launch_policy COMMAND test_better_pull_review_agent_launch_policy_tests)
 set_tests_properties(application_agent_launch_policy PROPERTIES PASS_REGULAR_EXPRESSION "agent-launch-policy-tests:pass")
 
+bpr_add_executable(test_better_pull_review_agent_launch_equivalence_tests agent_launch_equivalence_tests.cpp)
+target_link_libraries(test_better_pull_review_agent_launch_equivalence_tests PRIVATE BetterPullReview::Application)
+bpr_enable_hardening(test_better_pull_review_agent_launch_equivalence_tests)
+bpr_enable_warnings(test_better_pull_review_agent_launch_equivalence_tests)
+bpr_add_network_isolated_test(NAME application_agent_launch_equivalence COMMAND test_better_pull_review_agent_launch_equivalence_tests)
+set_tests_properties(application_agent_launch_equivalence PROPERTIES PASS_REGULAR_EXPRESSION "agent-launch-equivalence-tests:pass")
+
 # RFC-BPR-0131 ([[BPR-2424]], [[BPR-2425]]). The Antigravity ACP decoder on
 # its own frames.
 bpr_add_executable(test_better_pull_review_antigravity_acp_decoder_tests antigravity_acp_decoder_tests.cpp)

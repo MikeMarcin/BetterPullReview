@@ -1,6 +1,7 @@
 #include "bpr/core/antigravity_review_scope.hpp"
 
 #include <algorithm>
+#include <array>
 
 namespace bpr::core {
 	namespace {
@@ -203,6 +204,101 @@ Follow the user's instructions and answer from the provided review context.
 		}
 		arguments.insert(arguments.end(), aRecord.LaunchArguments.begin(), aRecord.LaunchArguments.end());
 		return arguments;
+	}
+
+	auto stable_name(const antigravity_argument_problem aProblem) noexcept -> std::string_view
+	{
+		switch (aProblem) {
+		case antigravity_argument_problem::no_subcommand:   return "no-subcommand";
+		case antigravity_argument_problem::settings_folder: return "settings-folder";
+		case antigravity_argument_problem::record_option:   return "record-option";
+		case antigravity_argument_problem::contradicts:     return "contradicts";
+		}
+		return { };
+	}
+
+	auto inspect_antigravity_arguments(const std::span<const std::string> aArguments, const antigravity_qualification& aRecord, const std::string_view aFolder)
+		-> std::optional<antigravity_argument_problem>
+	{
+		if (aArguments.empty() || aArguments.front() != "acp") {
+			return antigravity_argument_problem::no_subcommand;
+		}
+		const auto rest = aArguments.subspan(1U);
+		// Each option's value: its `=` spelling's, or the next argument when
+		// that is not an option.
+		const auto valueAt = [&rest](const std::size_t aAt) -> std::optional<std::string_view> {
+			const std::string_view argument = rest[aAt];
+			if (const auto equals = argument.find('='); equals != std::string_view::npos) {
+				return argument.substr(equals + 1U);
+			}
+			if (aAt + 1U < rest.size() && !rest[aAt + 1U].starts_with("-")) {
+				return std::string_view{ rest[aAt + 1U] };
+			}
+			return std::nullopt;
+		};
+		const auto nameOf  = [](const std::string_view aArgument) { return aArgument.substr(0U, aArgument.find('=')); };
+		auto       folders = 0U;
+		for (auto at = std::size_t{ 0U }; at < rest.size(); ++at) {
+			if (!folder_option(rest[at])) {
+				continue;
+			}
+			const auto name = nameOf(rest[at]);
+			if ((name != "--gemini-dir" && name != "--gemini_dir") || !aRecord.OwnSettingsFolder || valueAt(at) != std::optional<std::string_view>{ aFolder } || ++folders > 1U) {
+				return antigravity_argument_problem::settings_folder;
+			}
+		}
+		if (aRecord.OwnSettingsFolder && (folders != 1U || !valid_antigravity_settings_folder(aFolder))) {
+			return antigravity_argument_problem::settings_folder;
+		}
+		for (const std::string_view option : aRecord.LaunchArguments) {
+			const auto name   = nameOf(option);
+			const auto wanted = option.size() > name.size() ? std::optional{ option.substr(name.size() + 1U) } : std::nullopt;
+			auto       found  = 0U;
+			for (auto at = std::size_t{ 0U }; at < rest.size(); ++at) {
+				if (nameOf(rest[at]) != name) {
+					continue;
+				}
+				++found;
+				// A valued option gives the record's value; a flag stands
+				// alone (`--sandbox`, never `--sandbox=false`).
+				if (wanted ? valueAt(at) != wanted : rest[at].size() != name.size()) {
+					return antigravity_argument_problem::contradicts;
+				}
+			}
+			if (found != 1U) {
+				return antigravity_argument_problem::record_option;
+			}
+		}
+		// A second agent, or a restriction's opposite, under a name the
+		// record does not use.
+		constexpr auto guarded = std::array<std::string_view, 3>{ "--agent", "--sandbox", "--include-default-customizations" };
+		for (const std::string_view argument : rest) {
+			const auto name = nameOf(argument);
+			if (std::ranges::contains(guarded, name)
+				&& !std::ranges::any_of(aRecord.LaunchArguments, [&name, &nameOf](const std::string_view aOption) { return nameOf(aOption) == name; })) {
+				return antigravity_argument_problem::contradicts;
+			}
+		}
+		return std::nullopt;
+	}
+
+	auto stable_name(const antigravity_launch_standing aStanding) noexcept -> std::string_view
+	{
+		switch (aStanding) {
+		case antigravity_launch_standing::qualified:                return "qualified";
+		case antigravity_launch_standing::not_qualified_as_written: return "not-qualified-as-written";
+		}
+		return { };
+	}
+
+	auto decide_antigravity_launch_standing(const std::span<const std::string> aArguments, const antigravity_qualification& aRecord, const std::string_view aFolder, const bool aCustom)
+		-> antigravity_launch_standing
+	{
+		const auto qualified = antigravity_launch_arguments(aRecord, aFolder);
+		if (aCustom || !qualified || aArguments.empty() || aArguments.front() != "acp" || !std::ranges::equal(aArguments.subspan(1U), *qualified)) {
+			return antigravity_launch_standing::not_qualified_as_written;
+		}
+		return antigravity_launch_standing::qualified;
 	}
 
 	auto antigravity_sign_in_command(const std::string_view aProgram, const std::string_view aFolder, const agent_host_platform aPlatform) -> std::string

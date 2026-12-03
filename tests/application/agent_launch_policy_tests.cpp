@@ -11,9 +11,11 @@
 #include "bpr/application/tour_agent_drafting.hpp"
 #include "bpr/application/writing_hooks.hpp"
 #include "bpr/core/agent_run_policy.hpp"
+#include "bpr/core/launch_profile.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdlib>
 #include <expected>
 #include <iostream>
@@ -739,6 +741,17 @@ namespace {
 				   && probe.Arguments[index_of(probe.Arguments, "--output-format") + 1U] == "stream-json" && has(probe.Arguments, "--verbose"),
 			   "the turn is tool-free, keeps no session, loads no MCP server and answers in stream JSON");
 		expect(!core::inspect_claude_arguments(probe.Arguments, { .UserSettingsOnly = true, .McpOff = true }), "and keeps every rule a restricted Claude launch keeps");
+		// RFC-BPR-0134 ([[BPR-2480]]). A custom agent's check renders through
+		// its own Standard, as its runs do: a launcher's sends none of this
+		// app's writing settings and keeps every other rule.
+		const auto launcher = application::build_claude_stream_probe(claude, "/opt/tools/launcher", leading, reader(), application::agent_run_checks::strict, core::launch_standard::claude_launcher);
+		expect(has(probe.Arguments, "--settings") && !has(launcher.Arguments, "--settings"), "a launcher's check sends no writing settings");
+		auto withoutSettings = probe.Arguments;
+		if (const auto at = index_of(withoutSettings, "--settings"); at + 1U < withoutSettings.size()) {
+			const auto first = withoutSettings.begin() + static_cast<std::ptrdiff_t>(at);
+			withoutSettings.erase(first, first + 2);
+		}
+		expect(launcher.Arguments == withoutSettings, "and is otherwise the same turn");
 		expect(probe.WritingOnly && application::names_agent_folder(probe) && probe.Path == core::agent_run_path::agent_check, "it runs in an empty folder of its own");
 		expect(probe.Input.starts_with(R"({"type":"user")") && probe.Input.find(application::claude_stream_probe_question) != std::string::npos && probe.Input.ends_with("}}\n"),
 			   "the question is one stream JSON user message");

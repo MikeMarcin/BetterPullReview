@@ -518,16 +518,19 @@ namespace bpr::adapters::agent {
 				writingRequest->ExpectedWorkingDirectories = { writingRequest->WorkingDirectory };
 			}
 		}
-		if (const auto exec = aGiven.CodexExecArgument) {
+		// RFC-BPR-0134 ([[BPR-2480]]). The folders a rendered launch left as
+		// placeholders (Codex's `--cd {workspace}`), now that the folder it
+		// starts in is known. Nothing else of the launch changes. A request
+		// that names no folder is refused below with the launcher's own words.
+		if (const auto& base = writingRequest ? *writingRequest : aGiven;
+			!base.WorkingDirectory.empty()
+			&& std::ranges::any_of(base.Arguments, [](const std::string& aArgument) { return aArgument.ends_with(core::launch_workspace_placeholder) || aArgument.ends_with(core::launch_scratch_placeholder); })) {
 			if (!writingRequest) {
 				writingRequest = aGiven;
 			}
-			auto& arguments = writingRequest->Arguments;
-			if (*exec >= arguments.size() || arguments[*exec] != "exec" || *exec + 1U >= arguments.size() || arguments[*exec + 1U] != "--json") {
-				return { .Session = aGiven.Session, .Outcome = application::agent_run_outcome::failed_to_start, .StandardError = "Codex exec arguments are unavailable", .Run = aGiven.Run };
+			if (!application::bind_launch_placeholders(*writingRequest)) {
+				return { .Session = aGiven.Session, .Outcome = application::agent_run_outcome::failed_to_start, .StandardError = "the folder this launch names is unavailable", .Run = aGiven.Run };
 			}
-			// Preserve the exec --json prefix and keep cwd ahead of resume.
-			arguments.insert(arguments.begin() + static_cast<std::ptrdiff_t>(*exec + 2U), { "--cd", writingRequest->WorkingDirectory });
 		}
 		// [[BPR-2463]]. A run that loads its named skills itself is given a
 		// folder of its own holding only those skills, made here, private to

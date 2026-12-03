@@ -178,6 +178,50 @@ namespace bpr::core {
 	/// not a valid one; `aFolder` is ignored otherwise.
 	[[nodiscard]] auto antigravity_launch_arguments(const antigravity_qualification& aRecord, std::string_view aFolder) -> std::optional<std::vector<std::string>>;
 
+	/// \brief RFC-BPR-0134 AC16 ([[BPR-2479]]). The first thing an
+	/// Antigravity launch's rendering fails to say of what the admitted
+	/// record says.
+	enum class antigravity_argument_problem : std::uint8_t {
+		/// The first argument after the entry's own is not `acp`.
+		no_subcommand,
+		/// Not one settings folder option naming the host's folder, or
+		/// another folder option of Antigravity's.
+		settings_folder,
+		/// A record option missing, given twice, or given another value.
+		record_option,
+		/// An option that names a second agent or the opposite of a
+		/// restriction.
+		contradicts,
+	};
+	[[nodiscard]] auto stable_name(antigravity_argument_problem aProblem) noexcept -> std::string_view;
+
+	/// \brief Checks the arguments after an Antigravity entry's own against
+	/// \p aRecord and the host's \p aFolder. Reads meaning, not position or
+	/// spelling: `acp` first; one settings folder option whose value is the
+	/// folder (`--gemini-dir=F` or `--gemini-dir F`) when the record names
+	/// one, and no other folder option; each record option once with the
+	/// record's value; nothing else naming a record option's name. Other
+	/// arguments (the reviewer's own) pass.
+	[[nodiscard]] auto inspect_antigravity_arguments(std::span<const std::string> aArguments, const antigravity_qualification& aRecord, std::string_view aFolder)
+		-> std::optional<antigravity_argument_problem>;
+
+	/// \brief RFC-BPR-0134. Whether an Antigravity launch is the one a
+	/// course qualified.
+	enum class antigravity_launch_standing : std::uint8_t {
+		/// Antigravity CLI added as itself, and the arguments after its own
+		/// are the record's list exactly (`antigravity_launch_arguments`).
+		qualified,
+		/// The same things said in another order or spelling, with the
+		/// reviewer's arguments between them, or by a custom agent's Program.
+		/// Checked each time it starts.
+		not_qualified_as_written,
+	};
+	[[nodiscard]] auto stable_name(antigravity_launch_standing aStanding) noexcept -> std::string_view;
+	/// \brief The standing of \p aArguments (after the entry's own), which
+	/// `inspect_antigravity_arguments` has accepted.
+	[[nodiscard]] auto decide_antigravity_launch_standing(std::span<const std::string> aArguments, const antigravity_qualification& aRecord, std::string_view aFolder, bool aCustom)
+		-> antigravity_launch_standing;
+
 	/// \brief The command that signs Antigravity CLI in for the folder a
 	/// launch names: `PROGRAM acp --login`, with the folder option when there
 	/// is one, each word quoted for the platform's shell where it needs it.

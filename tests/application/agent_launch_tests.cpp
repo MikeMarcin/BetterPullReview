@@ -683,7 +683,7 @@ namespace {
 		// [[BPR-2139]], [[BPR-2437]]. MCP servers and web search are off unless the agent says otherwise.
 		const auto expectedArguments = std::array{
 			std::vector<std::string>{ "app-server", "-c", "mcp_servers={}", "-c", "tools.web_search=false", "-c", "web_search=\"disabled\"", "-c", "features.apps=false" },
-			std::vector<std::string>{ "exec", "--json", "-c", "mcp_servers={}", "-c", "tools.web_search=false", "-c", "web_search=\"disabled\"", "-c", "features.apps=false", "-" },
+			std::vector<std::string>{ "exec", "--json", "--cd", "{workspace}", "-c", "mcp_servers={}", "-c", "tools.web_search=false", "-c", "web_search=\"disabled\"", "-c", "features.apps=false", "-" },
 			std::vector<std::string>{
 				"-p",
 				"--disallowedTools",
@@ -1432,7 +1432,7 @@ namespace {
 		// a level outside the agent's own vocabulary refuses.
 		{
 			const auto exec = application::build_agent_launch(profile(core::agent_protocol::codex_jsonl_exec), built_supplement(), reader(), { .Requested = { "gpt-5", "high" } });
-			expect(exec && exec->Arguments == std::vector<std::string>{ "exec", "--json", "-m", "gpt-5", "-c", "model_reasoning_effort=\"high\"", "-c", "mcp_servers={}", "-c", "tools.web_search=false", "-c", "web_search=\"disabled\"", "-c", "features.apps=false", "-" }, "Codex exec runs the chosen model at the chosen effort");
+			expect(exec && exec->Arguments == std::vector<std::string>{ "exec", "--json", "--cd", "{workspace}", "-m", "gpt-5", "-c", "model_reasoning_effort=\"high\"", "-c", "mcp_servers={}", "-c", "tools.web_search=false", "-c", "web_search=\"disabled\"", "-c", "features.apps=false", "-" }, "Codex exec runs the chosen model at the chosen effort");
 			// Owner look v006: the harness says its levels, so max and ultra
 			// are Codex's to take; only a word that could read as more than
 			// one argument refuses.
@@ -1814,7 +1814,7 @@ namespace {
 			   "it loads only read, search and shell, and denies edits, writes, the network and subagents");
 		expect(claude && std::ranges::find(claude->Environment, std::pair<std::string, std::string>{ "CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1" }) != claude->Environment.end(), "auto-memory stays off");
 		const auto codex = application::build_agent_launch(profile(core::agent_protocol::codex_jsonl_exec), built_supplement(), reader(), { .ReadOnlyTools = true });
-		expect(codex && codex->Arguments == std::vector<std::string>{ "exec", "--json", "--sandbox", "read-only", "-c", "approval_policy=\"never\"", "-c", "mcp_servers={}", "-c", "tools.web_search=false", "-c", "web_search=\"disabled\"", "-c", "features.apps=false", "-" }, "Codex runs in its own read-only sandbox");
+		expect(codex && codex->Arguments == std::vector<std::string>{ "exec", "--json", "--cd", "{workspace}", "--sandbox", "read-only", "-c", "approval_policy=\"never\"", "-c", "mcp_servers={}", "-c", "tools.web_search=false", "-c", "web_search=\"disabled\"", "-c", "features.apps=false", "-" }, "Codex runs in its own read-only sandbox");
 		expect(!application::build_agent_launch(profile(core::agent_protocol::external_terminal), built_supplement(), reader(), { .ReadOnlyTools = true }), "terminal has no recorded read-only protocol");
 		auto server = application::build_agent_launch(profile(core::agent_protocol::codex_app_server), built_supplement(), reader(), { .ReadOnlyTools = true });
 		expect(server && server->Arguments == std::vector<std::string>{ "app-server", "-c", "mcp_servers={}", "-c", "tools.web_search=false", "-c", "web_search=\"disabled\"", "-c", "features.apps=false" }, "App Server disables MCP and web tools before launch");

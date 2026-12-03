@@ -1286,7 +1286,10 @@ namespace {
 			const auto directory = tests::make_scratch_directory("bpr-native-connection");
 			const auto owned     = tests::scratch_guard{ directory };
 			auto       launch    = request(protocol);
-			launch.Arguments.insert(launch.Arguments.begin(), "--native-session-fixture");
+			// RFC-BPR-0134. Leads as an entry's own argument does, so a
+			// resumed turn's rendering keeps it.
+			launch.Rendered->Fixed = { "--native-session-fixture" };
+			expect(application::render_agent_launch(launch), "the fixture's switch renders in front");
 			launch.WorkingDirectory   = directory.string();
 			launch.NativeConversation = "native-connection-fixture";
 			auto first                = application::agent_run_result{ };
@@ -1325,7 +1328,10 @@ namespace {
 		const auto directory = tests::make_scratch_directory("bpr-native-uuidless");
 		const auto owned     = tests::scratch_guard{ directory };
 		auto       launch    = request(core::agent_protocol::claude_stream_json);
-		launch.Arguments.insert(launch.Arguments.begin(), { "--native-session-fixture", "--uuidless-native-results" });
+		// RFC-BPR-0134. The fixture's switches lead as an entry's own
+		// arguments do, so a resumed turn's rendering keeps them.
+		launch.Rendered->Fixed = { "--native-session-fixture", "--uuidless-native-results" };
+		expect(application::render_agent_launch(launch), "the fixture's switches render in front");
 		launch.WorkingDirectory   = directory.string();
 		launch.NativeConversation = "uuidless-exact-resume";
 		auto launcher             = adapters::agent::agent_process_launcher{ };
@@ -1381,7 +1387,10 @@ namespace {
 			const auto workspace = directory / std::to_string(index);
 			std::filesystem::create_directory(workspace);
 			auto launch = request(core::agent_protocol::claude_stream_json);
-			launch.Arguments.insert(launch.Arguments.begin(), "--native-session-fixture");
+			// RFC-BPR-0134. Leads as an entry's own argument does, so a
+			// resumed turn's rendering keeps it.
+			launch.Rendered->Fixed = { "--native-session-fixture" };
+			expect(application::render_agent_launch(launch), "the fixture's switch renders in front");
 			launch.WorkingDirectory   = workspace.string();
 			launch.NativeConversation = "cache-capacity-" + std::to_string(index);
 			const auto result         = launcher.run(launch, 5000);

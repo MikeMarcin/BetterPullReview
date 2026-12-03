@@ -125,6 +125,8 @@ add_library(
         src/agent_grant.cpp
         src/agent_workspace_expiry.cpp
         src/agent_run_policy.cpp
+        # RFC-BPR-0134. How an agent's command line is written, as data.
+        src/launch_profile.cpp
         src/agent_profile.cpp
         src/agent_wrapper.cpp
         src/terminal_text.cpp

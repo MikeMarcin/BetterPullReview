@@ -25,25 +25,7 @@ namespace bpr::application {
 		/// [[BPR-2007]]. A TOML basic string: a quote, a backslash and every
 		/// control character escaped. Outside the integration
 		/// block: the Codex instructions probe needs it in every build.
-		[[nodiscard]] auto toml_string(const std::string_view aText) -> std::string
-		{
-			auto result = std::string{ "\"" };
-			for (const auto character : aText) {
-				const auto byte = static_cast<unsigned char>(character);
-				if (character == '\\' || character == '"') {
-					result += '\\';
-					result += character;
-				} else if (byte < 0x20U || byte == 0x7FU) {
-					constexpr auto digits = std::string_view{ "0123456789ABCDEF" };
-					result += "\\u00";
-					result += digits[byte >> 4U];
-					result += digits[byte & 0x0FU];
-				} else {
-					result += character;
-				}
-			}
-			return result + "\"";
-		}
+		[[nodiscard]] auto toml_string(const std::string_view aText) -> std::string { return core::toml_basic_string(aText); }
 		/// \brief A native session handle as a harness reports it: 1 to 128
 		/// ASCII letters, digits, `.`, `_` and `-`, starting with a letter or
 		/// digit, so a harness never reads it as an option. ([[BPR-2308]]
@@ -3911,28 +3893,6 @@ namespace bpr::application {
 			}
 			return !aSettings.Model && !aSettings.Effort;
 		}
-		void append_claude_model(std::vector<std::string>& aArguments, const core::agent_setting_facts& aSettings)
-		{
-			if (aSettings.Model) {
-				aArguments.emplace_back("--model");
-				aArguments.push_back(*aSettings.Model);
-			}
-			if (aSettings.Effort) {
-				aArguments.emplace_back("--effort");
-				aArguments.push_back(*aSettings.Effort);
-			}
-		}
-		void append_codex_exec_settings(std::vector<std::string>& aArguments, const core::agent_setting_facts& aSettings)
-		{
-			if (aSettings.Model) {
-				aArguments.emplace_back("-m");
-				aArguments.push_back(*aSettings.Model);
-			}
-			if (aSettings.Effort) {
-				aArguments.emplace_back("-c");
-				aArguments.push_back("model_reasoning_effort=\"" + *aSettings.Effort + "\"");
-			}
-		}
 		/// [[BPR-2140]]. An argument's length once a Windows command line
 		/// quotes it: every quote and backslash may double, plus the quotes.
 		[[nodiscard]] auto quoted_argument_bytes(const std::string_view aArgument) noexcept -> std::size_t
@@ -3956,13 +3916,13 @@ namespace bpr::application {
 		/// (`valid_agent_grant_path`). Building adds its programs. Nothing
 		/// else the reviewer's settings decide is widened: a headless run
 		/// cannot ask, so anything else they would ask about is refused.
-		void append_claude_tool_rules(std::vector<std::string>& aArguments, const std::optional<agent_launch_grant>& aGrant, const core::agent_web_search aWebSearch)
+		void claude_tool_rules(core::launch_intent& aIntent, const std::optional<agent_launch_grant>& aGrant, const core::agent_web_search aWebSearch)
 		{
-			auto rules   = std::vector<std::string>{ };
-			auto denials = std::vector<std::string>{ };
+			auto& rules   = aIntent.AllowedTools;
+			auto& denials = aIntent.DisallowedTools;
 			if (aGrant) {
 				if (!aGrant->ScratchFolder.empty()) {
-					aArguments.push_back(claude_folder_option("--add-dir", aGrant->ScratchFolder));
+					aIntent.ScratchFolder = aGrant->ScratchFolder;
 					// Re-review N6 (2026-11-11): a turn that starts with the
 					// folder full is not watched, and a script Claude runs is not
 					// confined, so a full folder is only read.
@@ -3989,14 +3949,6 @@ namespace bpr::application {
 			} else if (aWebSearch == core::agent_web_search::search_only) {
 				rules.emplace_back("WebSearch");
 				denials.emplace_back("WebFetch");
-			}
-			if (!rules.empty()) {
-				aArguments.emplace_back("--allowedTools");
-				aArguments.insert(aArguments.end(), std::make_move_iterator(rules.begin()), std::make_move_iterator(rules.end()));
-			}
-			if (!denials.empty()) {
-				aArguments.emplace_back("--disallowedTools");
-				aArguments.insert(aArguments.end(), std::make_move_iterator(denials.begin()), std::make_move_iterator(denials.end()));
 			}
 		}
 		/// Established 2026-11-11 against Codex 0.167.0: a permissions profile
@@ -4101,6 +4053,16 @@ namespace bpr::application {
 	}
 
 	namespace {
+		/// RFC-BPR-0134. A launch rendered on \p aStandard, member by member.
+		[[nodiscard]] auto rendered_launch(const core::launch_standard aStandard, core::launch_intent aIntent, std::vector<std::string> aFixed) -> agent_rendered_launch
+		{
+			auto rendered    = agent_rendered_launch{ };
+			rendered.Profile = core::standard_launch_profile(aStandard);
+			rendered.Intent  = std::move(aIntent);
+			rendered.Fixed   = std::move(aFixed);
+			return rendered;
+		}
+
 		/// [[BPR-2463]]. The named skills as a stage holds them, each with
 		/// the description its own front matter gives.
 		[[nodiscard]] auto skill_stage_inputs(const std::span<const core::supplement_skill> aSkills) -> std::vector<core::skill_stage_input>
@@ -4215,7 +4177,6 @@ namespace bpr::application {
 		} catch (const input_limit&) {
 			return std::unexpected(agent_launch_failure::input_too_large);
 		}
-		auto arguments = std::vector<std::string>{ };
 		// [[BPR-2138]]. A fresh path saves no session; [[BPR-2139]] and keeps
 		// MCP off whatever the agent's setting says; [[BPR-2437]] read-only,
 		// writing-only and fresh paths keep web search off.
@@ -4240,154 +4201,103 @@ namespace bpr::application {
 		const auto systemPrompt = !instructions.empty() && aOptions.Instructions == core::agent_instruction_delivery::system_prompt
 			&& (aProfile.Protocol == core::agent_protocol::claude_stream_json || aProfile.Protocol == core::agent_protocol::codex_jsonl_exec)
 			&& quoted_argument_bytes(instructions) <= core::maximum_system_prompt_argument_bytes;
+		// RFC-BPR-0134 ([[BPR-2480]]). What this run needs said; how it is
+		// written is the profile's (`core::render_launch_arguments`).
+		auto       intent     = core::launch_intent{ .Protocol = aProfile.Protocol };
+		const auto restricted = aOptions.WritingOnly || aOptions.ReadOnlyTools;
+		auto       rendered   = agent_rendered_launch{ };
 		switch (aProfile.Protocol) {
 		case core::agent_protocol::codex_app_server:
-			arguments.emplace_back("app-server");
+		case core::agent_protocol::codex_jsonl_exec: {
+			const auto exec = aProfile.Protocol == core::agent_protocol::codex_jsonl_exec;
+			if (exec) {
+				intent.Model  = settings.Model;
+				intent.Effort = settings.Effort;
+			}
 			if (!aOptions.PullRequestCheckout.empty()) {
-				arguments.insert(arguments.end(), { "-c", codex_untrusted_project_argument(aOptions.PullRequestCheckout) });
+				intent.UntrustedProjects = codex_untrusted_project_argument(aOptions.PullRequestCheckout);
 			}
-			if (aOptions.ReadOnlyTools) {
-				arguments.insert(arguments.end(), { "-c", "mcp_servers={}", "-c", "tools.web_search=false", "-c", "web_search=\"disabled\"", "-c", "features.apps=false" });
-			} else {
-				if (mcpOff) {
-					arguments.insert(arguments.end(), { "-c", "mcp_servers={}" });
-				}
-				if (webSearch == core::agent_web_search::off) {
-					arguments.insert(arguments.end(), { "-c", "tools.web_search=false", "-c", "web_search=\"disabled\"", "-c", "features.apps=false" });
-				}
+			// [[BPR-1900]]. A read-only run's sandbox, no approval prompt, no
+			// MCP server and no web search, whatever the agent's settings.
+			if (aOptions.ReadOnlyTools && exec) {
+				intent.Restrictions.assign(codex_read_only_arguments.begin(), codex_read_only_arguments.begin() + 4);
 			}
-			append_codex_sandbox(arguments, codexSandbox, aOptions.Grant, true);
-			break;
-		case core::agent_protocol::codex_jsonl_exec:
-			arguments.emplace_back("exec");
-			arguments.emplace_back("--json");
-			append_codex_exec_settings(arguments, settings);
-			if (!aOptions.PullRequestCheckout.empty()) {
-				arguments.insert(arguments.end(), { "-c", codex_untrusted_project_argument(aOptions.PullRequestCheckout) });
-			}
-			if (aOptions.ReadOnlyTools) {
-				arguments.insert(arguments.end(), codex_read_only_arguments.begin(), codex_read_only_arguments.end());
-			} else {
-				if (mcpOff) {
-					arguments.insert(arguments.end(), { "-c", "mcp_servers={}" });
-				}
-				if (webSearch == core::agent_web_search::off) {
-					arguments.insert(arguments.end(), { "-c", "tools.web_search=false", "-c", "web_search=\"disabled\"", "-c", "features.apps=false" });
-				}
-			}
-			append_codex_sandbox(arguments, codexSandbox, aOptions.Grant, false);
+			intent.McpOff       = aOptions.ReadOnlyTools || mcpOff;
+			intent.WebSearchOff = aOptions.ReadOnlyTools || webSearch == core::agent_web_search::off;
+			append_codex_sandbox(intent.Sandbox, codexSandbox, aOptions.Grant, !exec);
 			// Established 2026-11-12 against Codex 0.167.0 with a canary: a
 			// rule given only in `developer_instructions` is followed.
-			if (systemPrompt) {
-				arguments.insert(arguments.end(), { "-c", "developer_instructions=" + toml_string(instructions) });
+			if (exec && systemPrompt) {
+				intent.Instructions = instructions;
 			}
-			if (fresh) {
-				arguments.emplace_back("--ephemeral");
-			}
-			arguments.emplace_back("-");
+			intent.Fresh          = exec && fresh;
+			rendered.CodexSandbox = codexSandbox;
 			break;
+		}
 		case core::agent_protocol::claude_stream_json:
 			// RFC-BPR-0104 AC11, amended 2026-11-19 ([[BPR-2306]]): `-p`
-			// first, as the owner's harness audit recommends, right after an
-			// added agent's fixed arguments. Each option that takes several
-			// values is followed by another option, so none can take a prompt
-			// or anything a wrapper adds after these as a value.
-			arguments.emplace_back("-p");
-			// [[BPR-2463]]. The staged folder is the run's one plugin, and
-			// the file tools may read it. [[BPR-2467]]: each folder is one
-			// `OPTION=PATH` argument, so a wrapper that starts Claude in a
-			// separate `--add-dir PATH` leaves it in the workspace. Established against Claude Code
-			// 2.1.319 on 2026-12-01 with a loopback stand-in for the model:
-			// the command that leads the request loads the staged skill
-			// with its base directory, with no Skill tool and no skill
-			// listed for the model to choose.
-			if (skillStage) {
-				arguments.insert(arguments.end(), claude_skill_stage_arguments.begin(), claude_skill_stage_arguments.end());
-			}
+			// first, right after an added agent's fixed arguments. Each option
+			// that takes several values is followed by another option.
+			// [[BPR-2463]], [[BPR-2467]]: the staged folder is the run's one
+			// plugin, each folder one `OPTION=PATH` argument.
+			intent.SkillStage = skillStage.has_value();
 			if (aOptions.WritingOnly) {
 				// [[BPR-2138]]. A resumed tool-free conversation (a local
 				// draft's discussion) keeps its session to resume.
-				for (const auto argument : claude_writing_restrictions) {
+				for (const auto argument : std::span{ claude_writing_restrictions }.first(claude_writing_restrictions.size() - 2U)) {
 					if (fresh || argument != "--no-session-persistence") {
-						arguments.emplace_back(argument);
+						intent.Restrictions.emplace_back(argument);
 					}
 				}
 			} else if (aOptions.ReadOnlyTools) {
 				// [[BPR-2463]]. A run that stages its skills leaves slash
 				// commands on: only the user's settings load, so the staged
-				// command, the person's own and Claude's are all there are,
-				// and only the request's first word can call one.
-				for (const auto argument : claude_read_only_restrictions) {
+				// command, the person's own and Claude's are all there are.
+				for (const auto argument : std::span{ claude_read_only_restrictions }.first(claude_read_only_restrictions.size() - 2U)) {
 					if (!skillStage || argument != claude_slash_commands_off) {
-						arguments.emplace_back(argument);
+						intent.Restrictions.emplace_back(argument);
 					}
 				}
 			} else {
-				append_claude_tool_rules(arguments, aOptions.Grant, webSearch);
+				claude_tool_rules(intent, aOptions.Grant, webSearch);
 				// The restrictions already carry an empty strict MCP set.
-				if (mcpOff) {
-					arguments.insert(arguments.end(), claude_mcp_off_arguments.begin(), claude_mcp_off_arguments.end());
-				}
-				if (fresh) {
-					arguments.emplace_back("--no-session-persistence");
-				}
+				intent.McpOff = mcpOff;
+				intent.Fresh  = fresh;
+			}
+			// [[BPR-1896]], [[BPR-2259]]. This app's settings on a restricted
+			// run: the hardening part a custom agent's Standard does not send.
+			if (restricted) {
+				intent.WritingSettings = std::string{ claude_writing_settings };
 			}
 			// [[BPR-2140]]. Inline, never `--append-system-prompt-file`: the
 			// owner's corporate wrapper drops the file form and keeps this one.
 			if (systemPrompt) {
-				arguments.emplace_back("--append-system-prompt");
-				arguments.push_back(instructions);
+				intent.Instructions = instructions;
 			}
-			arguments.emplace_back("--input-format");
-			arguments.emplace_back("stream-json");
-			arguments.emplace_back("--output-format");
-			arguments.emplace_back("stream-json");
-			arguments.emplace_back("--verbose");
-			append_claude_model(arguments, settings);
+			intent.Model  = settings.Model;
+			intent.Effort = settings.Effort;
 			// F1 (third round). Claude Code 2.1.319 skips the workspace
 			// trust dialog under `-p` and loads the working folder's
-			// `.claude/settings.json`, `.claude/settings.local.json` and
-			// `.mcp.json`: a pull request's hooks, MCP servers, API key
-			// helper, skills, agents and commands ran on the first turn
-			// (live, 2026-11-11). Only the user's settings are read there.
-			// A restricted run names the same source in its restrictions
-			// ([[BPR-2242]]: the person's sign-in can live there).
-			if (!aOptions.PullRequestCheckout.empty() && !aOptions.WritingOnly && !aOptions.ReadOnlyTools) {
-				arguments.emplace_back("--setting-sources");
-				arguments.emplace_back(claude_user_setting_source);
-			}
+			// settings: only the user's are read there. A restricted run
+			// names the same source in its restrictions ([[BPR-2242]]).
+			intent.UserSettingsOnly = !aOptions.PullRequestCheckout.empty() && !restricted;
+			// [[BPR-2304]]. The rules the owner's harness audits established
+			// hold for every Claude launch, or it is not started.
+			rendered.Claude = core::claude_argument_expectation{ .UserSettingsOnly = restricted || !aOptions.PullRequestCheckout.empty(),
+																 .McpOff           = restricted || mcpOff,
+																 .SkillStage       = skillStage.has_value(),
+																 .SlashCommandsOff = restricted && !skillStage,
+																 .WebSearch        = webSearch };
 			break;
 		// [[BPR-2424]]. `agy acp`, nothing else: its model and level are
-		// session options, and its sessions name no MCP server (Off).
+		// session options, and its sessions name no MCP server (Off). The
+		// record's arguments join it (`apply_antigravity_qualification`).
 		case core::agent_protocol::antigravity_acp:
-			arguments.emplace_back("acp");
-			break;
-		case core::agent_protocol::external_terminal:
-			break;
+		case core::agent_protocol::external_terminal: break;
 		}
-		// [[BPR-2304]]. The rules the owner's harness audits established hold
-		// for every Claude launch, or it is not started: only the user's
-		// settings in a pull request's checkout and on a restricted run, no
-		// MCP server where MCP is off.
-		if (aProfile.Protocol == core::agent_protocol::claude_stream_json) {
-			const auto restricted = aOptions.WritingOnly || aOptions.ReadOnlyTools;
-			const auto expected   = core::claude_argument_expectation{ .UserSettingsOnly = restricted || !aOptions.PullRequestCheckout.empty(),
-																	   .McpOff           = restricted || mcpOff,
-																	   .SkillStage       = skillStage.has_value(),
-																	   .SlashCommandsOff = restricted && !skillStage };
-			if (core::inspect_claude_arguments(arguments, expected)) {
-				return std::unexpected(agent_launch_failure::unsafe_arguments);
-			}
-		}
-		// [[BPR-2307]]. Codex's own sandbox is off only where the agent relies
-		// on its launcher's and the run is granted; read-only stays read-only.
-		if (codex && core::inspect_codex_sandbox_arguments(arguments, codexSandbox, aProfile.Protocol == core::agent_protocol::codex_app_server)) {
-			return std::unexpected(agent_launch_failure::unsafe_arguments);
-		}
-		if (aOptions.WritingOnly && aProfile.Protocol != core::agent_protocol::claude_stream_json) {
-			arguments.insert(arguments.end(), claude_writing_restrictions.begin(), claude_writing_restrictions.end());
-		}
-		auto pasted = std::optional<core::agent_context_supplement>{ };
+		rendered.Profile = core::standard_launch_profile(core::standard_for(aProfile.Protocol, false).value_or(core::launch_standard::claude_code));
+		rendered.Intent  = std::move(intent);
+		auto pasted      = std::optional<core::agent_context_supplement>{ };
 		// [[BPR-2305]]. Codex `exec` reads its prompt from stdin as text: there
 		// the instructions lead the prompt, after only the fixed protocol line
 		// and ahead of the request, so they stay one cacheable prefix from run
@@ -4431,7 +4341,6 @@ namespace bpr::application {
 			.Protocol    = aProfile.Protocol,
 			.Session     = aSupplement.Session.Id,
 			.Executable  = aProfile.Executable,
-			.Arguments   = std::move(arguments),
 			.Environment = materialize_agent_environment(aProfile, aParent),
 			// [[BPR-2463]]. The staged skills' command leads the request,
 			// alone on its line: Claude Code loads the skill and hands it
@@ -4457,11 +4366,14 @@ namespace bpr::application {
 		request.RunChecks         = aOptions.RunChecks;
 		request.Grant             = aOptions.Grant;
 		request.Profile           = aProfile.Id;
-		if (aProfile.Protocol == core::agent_protocol::codex_jsonl_exec) {
-			request.CodexExecArgument = 0U;
-		}
 		if (aProfile.Protocol == core::agent_protocol::codex_app_server || aProfile.Protocol == core::agent_protocol::antigravity_acp) {
 			request.DeferredContext = payload;
+		}
+		if (aProfile.Protocol != core::agent_protocol::external_terminal) {
+			request.Rendered = std::move(rendered);
+			if (!render_agent_launch(request)) {
+				return std::unexpected(agent_launch_failure::unsafe_arguments);
+			}
 		}
 		request.Metadata     = metadata;
 		request.AdmittedRun  = aOptions.AdmittedRun;
@@ -4766,8 +4678,15 @@ namespace bpr::application {
 			|| core::session_mode_of(aRequest.Path) == core::agent_session_mode::fresh || (!aRequest.NativeHandle.empty() && !native_session_name(aRequest.NativeHandle))) {
 			return std::unexpected(agent_launch_failure::invalid_profile);
 		}
+		// RFC-BPR-0134. A turn that changes what the launch says renders it
+		// again; one that does not leaves its arguments as they are.
+		auto rerender = false;
 		if (aRequest.ReadOnlyTools && aRequest.Protocol == core::agent_protocol::claude_stream_json) {
-			std::erase(aRequest.Arguments, "--no-session-persistence");
+			if (aRequest.Rendered) {
+				rerender = std::erase(aRequest.Rendered->Intent.Restrictions, "--no-session-persistence") > 0U;
+			} else {
+				std::erase(aRequest.Arguments, "--no-session-persistence");
+			}
 		}
 		aRequest.NativeConnected = aConnected;
 		if (aConnected) {
@@ -4786,14 +4705,20 @@ namespace bpr::application {
 			if (aRequest.Protocol == core::agent_protocol::antigravity_acp) {
 				aRequest.Input.clear();
 			}
-		} else if (!aRequest.NativeHandle.empty()) {
-			if (aRequest.Protocol == core::agent_protocol::claude_stream_json) {
-				aRequest.Arguments.insert(aRequest.Arguments.end(), { "--resume", aRequest.NativeHandle });
-			} else if (aRequest.Protocol == core::agent_protocol::codex_jsonl_exec) {
-				// Preserve exec-level sandbox flags before the resume subcommand.
-				aRequest.Arguments.pop_back();
-				aRequest.Arguments.insert(aRequest.Arguments.end(), { "resume", aRequest.NativeHandle, "-" });
-			}
+		} else if (!aRequest.NativeHandle.empty() && aRequest.Rendered
+				   && (aRequest.Protocol == core::agent_protocol::claude_stream_json || aRequest.Protocol == core::agent_protocol::codex_jsonl_exec)) {
+			// RFC-BPR-0134. Claude's `--resume ID` last; Codex's `resume ID`
+			// after the exec-level options, before `-`.
+			aRequest.Rendered->Intent.Resume = aRequest.NativeHandle;
+			rerender                         = true;
+		} else if (!aRequest.NativeHandle.empty() && aRequest.Protocol == core::agent_protocol::claude_stream_json) {
+			aRequest.Arguments.insert(aRequest.Arguments.end(), { "--resume", aRequest.NativeHandle });
+		} else if (!aRequest.NativeHandle.empty() && aRequest.Protocol == core::agent_protocol::codex_jsonl_exec) {
+			aRequest.Arguments.pop_back();
+			aRequest.Arguments.insert(aRequest.Arguments.end(), { "resume", aRequest.NativeHandle, "-" });
+		}
+		if (rerender && !render_agent_launch(aRequest)) {
+			return std::unexpected(agent_launch_failure::unsafe_arguments);
 		}
 		return aRequest;
 	}
@@ -5936,17 +5861,20 @@ namespace bpr::application {
 		request.Protocol   = core::agent_protocol::codex_jsonl_exec;
 		request.Session    = core::agent_session_id{ 1U };
 		request.Executable = std::move(aExecutable);
-		request.Arguments.assign(aLeading.begin(), aLeading.end());
-		request.CodexExecArgument = request.Arguments.size();
-		request.Arguments.insert(request.Arguments.end(), { "exec", "--json", "--skip-git-repo-check", "--ephemeral" });
-		request.Arguments.insert(request.Arguments.end(), codex_read_only_arguments.begin(), codex_read_only_arguments.end());
+		// RFC-BPR-0134. Rendered as a run is: outside a repository, no
+		// session kept, read-only, no MCP server and no web search.
+		auto intent = core::launch_intent{ .Protocol = core::agent_protocol::codex_jsonl_exec, .McpOff = true, .WebSearchOff = true };
+		intent.Restrictions.assign({ "--skip-git-repo-check", "--ephemeral" });
+		intent.Restrictions.insert(intent.Restrictions.end(), codex_read_only_arguments.begin(), codex_read_only_arguments.begin() + 4);
 		if (aDelivery == core::agent_instruction_delivery::system_prompt) {
-			request.Arguments.insert(request.Arguments.end(), { "-c", "developer_instructions=" + toml_string(codex_instructions_probe_rule) });
-			request.Input = std::string{ codex_instructions_probe_question };
+			intent.Instructions = std::string{ codex_instructions_probe_rule };
+			request.Input       = std::string{ codex_instructions_probe_question };
 		} else {
 			request.Input = std::string{ codex_instructions_probe_rule } + "\n\n" + std::string{ codex_instructions_probe_question };
 		}
-		request.Arguments.emplace_back("-");
+		request.Rendered               = rendered_launch(core::launch_standard::codex_jsonl, std::move(intent), { aLeading.begin(), aLeading.end() });
+		request.Rendered->CodexSandbox = core::codex_sandbox_mode::read_only;
+		static_cast<void>(render_agent_launch(request));
 		request.Environment = materialize_agent_environment(aProfile, aParent);
 		request.Path        = core::agent_run_path::agent_check;
 		request.Profile     = aProfile.Id;
@@ -5960,16 +5888,22 @@ namespace bpr::application {
 	auto names_agent_folder(const agent_launch_request& aRequest) noexcept -> bool { return aRequest.WritingOnly || !aRequest.WorkingDirectory.empty(); }
 
 	auto build_claude_stream_probe(const core::agent_profile& aProfile, std::string aExecutable, const std::span<const std::string> aLeading, const environment_reader& aParent,
-								   const agent_run_checks aChecks) -> agent_launch_request
+								   const agent_run_checks aChecks, const core::launch_standard aStandard) -> agent_launch_request
 	{
 		auto request       = agent_launch_request{ };
 		request.Protocol   = core::agent_protocol::claude_stream_json;
 		request.Session    = core::agent_session_id{ 1U };
 		request.Executable = std::move(aExecutable);
-		request.Arguments.assign(aLeading.begin(), aLeading.end());
-		request.Arguments.emplace_back("-p");
-		request.Arguments.insert(request.Arguments.end(), claude_writing_restrictions.begin(), claude_writing_restrictions.end());
-		request.Arguments.insert(request.Arguments.end(), { "--input-format", "stream-json", "--output-format", "stream-json", "--verbose" });
+		// RFC-BPR-0134. Rendered as a fresh tool-free writing run is.
+		auto intent = core::launch_intent{ .Protocol = core::agent_protocol::claude_stream_json, .WritingSettings = std::string{ claude_writing_settings } };
+		intent.Restrictions.assign(claude_writing_restrictions.begin(), claude_writing_restrictions.end() - 2);
+		request.Rendered                           = rendered_launch(aStandard, std::move(intent), { aLeading.begin(), aLeading.end() });
+		request.Rendered->Claude                   = core::claude_argument_expectation{ };
+		request.Rendered->Claude->UserSettingsOnly = true;
+		request.Rendered->Claude->McpOff           = true;
+		request.Rendered->Claude->SlashCommandsOff = true;
+		request.Rendered->Claude->WebSearch        = core::agent_web_search::off;
+		static_cast<void>(render_agent_launch(request));
 		// The question holds nothing JSON escapes.
 		request.Input       = std::string{ R"({"type":"user","message":{"role":"user","content":[{"type":"text","text":")" } + std::string{ claude_stream_probe_question } + "\"}]}}\n";
 		request.Environment = materialize_agent_environment(aProfile, aParent);
@@ -6030,6 +5964,50 @@ namespace bpr::application {
 		case agent_protocol_failure::unsupported_version:           return "unsupported_version";
 		}
 		return "unknown";
+	}
+
+	auto render_agent_launch(agent_launch_request& aRequest) -> bool
+	{
+		if (!aRequest.Rendered) {
+			return true;
+		}
+		const auto& rendered  = *aRequest.Rendered;
+		auto        rendering = core::render_launch_arguments(rendered.Profile, rendered.Intent, rendered.Fixed);
+		// [[BPR-2304]], [[BPR-2307]], RFC-BPR-0134 AC15. The checks read the
+		// rendering after the entry's own arguments, which stay the
+		// reviewer's and unchecked.
+		const auto own = std::span{ rendering.Arguments }.subspan(std::min(rendered.Fixed.size(), rendering.Arguments.size()));
+		if (rendered.Claude && core::inspect_claude_arguments(own, *rendered.Claude)) {
+			return false;
+		}
+		if (rendered.CodexSandbox
+			&& (core::inspect_codex_sandbox_arguments(own, *rendered.CodexSandbox, aRequest.Protocol == core::agent_protocol::codex_app_server)
+				|| (rendered.Intent.WebSearchOff && core::inspect_codex_web_search_arguments(own, core::agent_web_search::off)))) {
+			return false;
+		}
+		aRequest.Arguments = std::move(rendering.Arguments);
+		return true;
+	}
+
+	auto bind_launch_placeholders(agent_launch_request& aRequest) -> bool
+	{
+		if (!aRequest.Rendered) {
+			return true;
+		}
+		const auto scratch = aRequest.Grant ? std::string_view{ aRequest.Grant->ScratchFolder } : std::string_view{ };
+		const auto skip    = std::min(aRequest.Rendered->Fixed.size(), aRequest.Arguments.size());
+		for (auto& argument : std::span{ aRequest.Arguments }.subspan(skip)) {
+			for (const auto& [placeholder, folder] : { std::pair{ core::launch_workspace_placeholder, std::string_view{ aRequest.WorkingDirectory } }, std::pair{ core::launch_scratch_placeholder, scratch } }) {
+				if (!argument.ends_with(placeholder)) {
+					continue;
+				}
+				if (folder.empty()) {
+					return false;
+				}
+				argument.replace(argument.size() - placeholder.size(), placeholder.size(), folder);
+			}
+		}
+		return true;
 	}
 
 	auto claude_folder_option(const std::string_view aOption, const std::string_view aPath) -> std::string
@@ -6163,13 +6141,14 @@ namespace bpr::application {
 
 	auto build_agent_model_catalog_launch(const core::agent_profile& aProfile, std::string aProgram, std::vector<std::string> aFixed, const environment_reader& aParent) -> agent_launch_request
 	{
-		auto request       = agent_launch_request{ };
-		request.Protocol   = core::agent_protocol::codex_app_server;
-		request.Purpose    = agent_launch_purpose::model_catalog;
-		request.Session    = core::agent_session_id{ 1U };
-		request.Executable = std::move(aProgram);
-		request.Arguments  = std::move(aFixed);
-		request.Arguments.emplace_back("app-server");
+		auto request                   = agent_launch_request{ };
+		request.Protocol               = core::agent_protocol::codex_app_server;
+		request.Purpose                = agent_launch_purpose::model_catalog;
+		request.Session                = core::agent_session_id{ 1U };
+		request.Executable             = std::move(aProgram);
+		request.Rendered               = rendered_launch(core::launch_standard::codex_app_server, core::launch_intent{ .Protocol = core::agent_protocol::codex_app_server }, std::move(aFixed));
+		request.Rendered->CodexSandbox = core::codex_sandbox_mode::configured;
+		static_cast<void>(render_agent_launch(request));
 		// Not a review: no workspace, no context, an empty folder of its own.
 		request.WritingOnly = true;
 		request.Path        = core::agent_run_path::agent_check;
@@ -6212,13 +6191,33 @@ namespace bpr::application {
 		if (!arguments) {
 			return false;
 		}
-		// `acp` is the last argument the launch was built with, after any
-		// fixed ones of a wrapper; the record's restrictions follow it.
-		const auto acp = std::find(aRequest.Arguments.rbegin(), aRequest.Arguments.rend(), std::string_view{ "acp" });
-		if (acp == aRequest.Arguments.rend()) {
+		// RFC-BPR-0134. The record's arguments are parts of the launch: the
+		// settings folder, its restrictions and its review agent, rendered
+		// in the record's order on Standard.
+		if (!aRequest.Rendered) {
 			return false;
 		}
-		aRequest.Arguments.insert(acp.base(), arguments->begin(), arguments->end());
+		auto  rendered = *aRequest.Rendered;
+		auto& intent   = rendered.Intent;
+		intent.SettingsFolder.reset();
+		intent.Restrictions.clear();
+		intent.ReviewAgent.clear();
+		if (aRecord.OwnSettingsFolder) {
+			intent.SettingsFolder = std::string{ aSettingsFolder };
+		}
+		for (const auto& argument : aRecord.LaunchArguments) {
+			(argument.starts_with("--agent=") || argument == "--agent" ? intent.ReviewAgent : intent.Restrictions).push_back(argument);
+		}
+		auto launch     = aRequest;
+		launch.Rendered = std::move(rendered);
+		if (!render_agent_launch(launch)) {
+			return false;
+		}
+		const auto own = std::span{ launch.Arguments }.subspan(launch.Rendered->Fixed.size());
+		if (core::inspect_antigravity_arguments(own, aRecord, aSettingsFolder)) {
+			return false;
+		}
+		aRequest               = std::move(launch);
 		aRequest.Qualification = aRecord;
 		return true;
 	}
@@ -6231,8 +6230,8 @@ namespace bpr::application {
 		request.Purpose    = agent_launch_purpose::session_check;
 		request.Session    = core::agent_session_id{ 1U };
 		request.Executable = std::move(aProgram);
-		request.Arguments  = std::move(aFixed);
-		request.Arguments.emplace_back("acp");
+		request.Rendered   = rendered_launch(core::launch_standard::antigravity_acp, core::launch_intent{ .Protocol = core::agent_protocol::antigravity_acp }, std::move(aFixed));
+		static_cast<void>(render_agent_launch(request));
 		// Not a review: no workspace, no context, an empty folder of its own,
 		// made and removed by the launcher.
 		request.WritingOnly = true;
