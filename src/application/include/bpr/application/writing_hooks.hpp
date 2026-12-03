@@ -109,7 +109,7 @@ namespace bpr::application {
 	/// \brief [[BPR-2270]]. Version of the Comment labels Feature's shipped
 	/// text, `resources/review-preparation/comment-labels.md`.
 	/// [[BPR-2276]] v2: only `issue` blocks on its own.
-	/// [[BPR-2469]] v3: `suggestion` only for an optional improvement;
+	/// [[BPR-2469]] v3: a defect is an `issue`, not a `suggestion`;
 	/// `praise` only for uncommon work.
 	inline constexpr std::string_view comment_labels_hook_version            = "comment-labels-v3";
 	inline constexpr std::string_view review_update_from_target_hook_version = "review-update-from-target-v1";

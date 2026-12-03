@@ -85,7 +85,13 @@ so a review asked in the reviewer's own words gets it. The skill gains
 The owner: reviews reach for `suggestion` too quickly where `issue` or
 another label fits; `nitpick` and `question` are used well. The review
 prompt asks for the label that names what the finding is, a defect being an
-`issue`, and keeps `suggestion` for an improvement the author may reasonably
-decline. The Comment labels Feature says the same and gives `praise` the
+`issue` however small its fix, and an improvement to code that works a
+`suggestion`. (The owner: suggestion is still the most common finding on a
+decently written pull request, so the wording targets mislabelled defects,
+not suggestions as such.) Following conventionalcomments.org, the review
+prompt also offers `todo` (a small change to make) and `chore` (a process
+step such as a changelog entry), `typo` and `polish` (a small quality
+improvement, leaving `suggestion` for a larger change of approach), none
+blocking on its own. The Comment labels Feature says the same and gives `praise` the
 uncommon-work bar (`comment-labels-v3`). `core_prompt_macro` and
 `application_writing_delivery` pin the wording.

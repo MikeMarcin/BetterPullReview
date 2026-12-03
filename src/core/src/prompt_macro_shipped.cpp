@@ -122,11 +122,11 @@ namespace bpr::core {
 						  "- Good: only what is uncommonly clear, efficient or clever. Work that meets expectations belongs in the summary.\n"
 						  "- Questions for the author: what only they can answer.\n"
 						  "- Not reviewed: each thing not read or not checked, named, then why. Write it about the thing, not about yourself.\n\n"
-						  "Severity: head each finding with a Conventional Comments label: issue, suggestion, question, nitpick or praise. The label carries the weight: an issue "
-						  "blocks the merge; a suggestion, nitpick or praise does not. Add (blocking) or (non-blocking) only when the weight differs from the label's: "
+						  "Severity: head each finding with a Conventional Comments label: issue, suggestion, todo, chore, polish, typo, question, nitpick or praise. The label carries the weight: an issue "
+						  "blocks the merge; a suggestion, todo, chore, polish, typo, nitpick or praise does not. Add (blocking) or (non-blocking) only when the weight differs from the label's: "
 						  "suggestion (blocking) for a suggestion that must be taken before merging, issue (non-blocking) for a problem that can wait. "
 						  "An issue, and anything marked (blocking), goes under Must fix. "
-						  "Choose the label that names what the finding is: a defect is an issue; keep suggestion for an improvement the author may reasonably decline.\n\n"
+						  "Choose the label that names what the finding is: a defect is an issue however small its fix, a small change to make is a todo, a process step such as a changelog entry is a chore, a spelling or wording mistake is a typo, a small quality improvement is polish, and a larger change of approach to code that works is a suggestion.\n\n"
 						  "Verdict: Needs changes when anything stands under Must fix, Ready with comments when only smaller things do, Ready to merge when nothing does.\n\n"
 						  "Tone: plain and specific, as one engineer writes to another. No hedging.";
 		}
