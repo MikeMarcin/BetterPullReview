@@ -2,8 +2,8 @@
 id: "RFC-BPR-0134"
 title: "An agent's command line is an editable launch profile, so a launcher's rule change is a setting and not a release"
 status: "Proposed"
-metadata: {"origin":"owner mandate 2026-12-02 (verbatim below), after BPR-2467","inspected_revision":"9f6735f7f","design_skill":"frontend-design:frontend-design loaded for the surfaces and their wording","attended_review":{"session":"86704c210ea3044ee5c13c78e9e8b97e","state":"~/.mask/attended-review-sessions/bpr-launch-profile-mockups-20261202","status":"prepared 2026-12-02; twelve questions ready, none answered","design_copy":"design/ inside the state directory: the mockup sources, their HTML and the rendered images"},"cards":"none allocated; the proposed breakdown uses DRAFT ids","open_questions":8}
-depends_on: ["RFC-BPR-0011", "RFC-BPR-0092", "RFC-BPR-0104", "RFC-BPR-0107"]
+metadata: {"origin":"owner mandate 2026-12-02 (verbatim below), after BPR-2467","inspected_revision":"9f6735f7f; Antigravity CLI (RFC-BPR-0131) and web search (RFC-BPR-0132) read at bc9ab314d after they merged","design_skill":"frontend-design:frontend-design loaded for the surfaces, for the mockups the owner chose between and for the two-tab follow-up","attended_review":{"session":"86704c210ea3044ee5c13c78e9e8b97e","state":"~/.mask/attended-review-sessions/bpr-launch-profile-mockups-20261202","status":"handed back 2026-12-03T02:35Z; twelve verdicts recorded","design_copy":"design/ inside the state directory: the mockup sources, their HTML and the rendered images"},"decided":"owner, 2026-12-03, attended review 86704c210ea3044ee5c13c78e9e8b97e: surface 1 C, with the note \"I think I like C if it simplifies the basic agent settings. Although instead of command line maybe it's called Launch Options or similar\"; surface 2 A; surface 3 A; surface 4 B; open questions 1 to 8 accepted as recommended, with no note on question 5's test model","follow_up_review":{"session":"13219bff8f0b04ee9555a217aa10e4fa","state":"~/.mask/attended-review-sessions/bpr-launch-options-tab-20261202","status":"prepared 2026-12-02; four questions ready, none answered","design_copy":"design/ inside the state directory: the two-tab mockup sources, their HTML and the rendered images"},"cards":"none allocated; the proposed breakdown uses DRAFT ids","open_questions":4}
+depends_on: ["RFC-BPR-0011", "RFC-BPR-0092", "RFC-BPR-0104", "RFC-BPR-0107", "RFC-BPR-0131", "RFC-BPR-0132"]
 ---
 
 # An agent's command line is an editable launch profile, so a launcher's rule change is a setting and not a release
@@ -17,10 +17,14 @@ The owner, 2026-12-02, verbatim:
 > regressions in a clean way and that will still be easy to set up for the
 > current known behavior
 
-This is a draft. It changes no product source. Every observation was read at
-`9f6735f7f`; code is named by function rather than by line. Eight questions
-for the owner are listed under [Open questions](#open-questions-for-the-owner);
-the parts of the design each one decides are marked where they appear.
+This is a draft. It changes no product source. The first draft's
+observations were read at `9f6735f7f`; Antigravity CLI (RFC-BPR-0131) and web
+search (RFC-BPR-0132) were read at `bc9ab314d`, after they merged. Code is
+named by function rather than by line. The owner chose between mockups of the
+four surfaces and answered the eight questions on 2026-12-03
+([Decided by the owner](#decided-by-the-owner)); the parts of the design each
+answer decides are marked where they appear. Four things are still open
+([Open questions](#open-questions-for-the-owner)).
 
 ## Problem and grounded current behavior
 
@@ -35,15 +39,15 @@ always add `-p`, some replace `--settings`, and they change between versions.
 
 ### The command line is compiled
 
-How BetterPullReview writes its arguments is C++ in three places, and the
-final list exists only after all three have run:
+How BetterPullReview writes its arguments is C++ in four places, and the
+final list exists only after all of them have run:
 
 - `application::build_agent_launch`
   ([agent_launch.cpp](../../src/application/src/agent_launch.cpp)) writes the
   protocol's arguments in one fixed order, with fixed spellings
   (`claude_writing_restrictions`, `claude_read_only_restrictions`,
   `codex_read_only_arguments`, `claude_skill_stage_arguments`,
-  `append_claude_grant`, `claude_folder_option` in
+  `append_claude_tool_rules`, `claude_folder_option` in
   [agent_launch.hpp](../../src/application/include/bpr/application/agent_launch.hpp)).
 - `application::agent_entry_process::run`
   ([agent_program_resolution.cpp](../../src/application/src/agent_program_resolution.cpp))
@@ -55,6 +59,11 @@ final list exists only after all three have run:
   replaces `{bpr-skill-stage}` where it ends an argument and inserts Codex's
   `--cd PATH` at an index counted from the `exec` subcommand
   (`agent_launch_request::CodexExecArgument`).
+- For Antigravity CLI, `application::apply_antigravity_qualification` finds
+  the last `acp` in the list and inserts after it what
+  `core::antigravity_launch_arguments` returns: `--gemini-dir=FOLDER` and the
+  exact tokens of a qualification record
+  ([antigravity_review_scope.cpp](../../src/core/src/antigravity_review_scope.cpp)).
 
 The core checks the result of the first step only
 (`core::inspect_claude_arguments`, `core::inspect_codex_sandbox_arguments`,
@@ -62,7 +71,8 @@ The core checks the result of the first step only
 are semantic: `values_of` and `plugins_as_expected` read `--add-dir PATH` and
 `--add-dir=PATH` alike, and since [[BPR-2306]] the several-values rule does not
 depend on where `-p` stands. So the core already does not care how the line is
-shaped. Only the builder does.
+shaped. Only the builder does. Neither check reads the **Web search** setting:
+what a launch says about web tools is, today, the builder's word alone.
 
 ### The check launches a different command line from a run
 
@@ -81,7 +91,43 @@ The **Edit agent** dialog
 has grown a control per launcher lesson: **Instructions** (System prompt or In
 the message, [[BPR-2140]]), **Skills** (Load natively or Copy,
 [[BPR-2463]]), **Strict run checks** ([[BPR-1918]]), **Rely on the launcher's
-sandbox** ([[BPR-2307]]). Everything else needed a build.
+sandbox** ([[BPR-2307]]). Everything else needed a build. With **Arguments**
+and **Check**, six of the dialog's controls are about how the program is
+started; they sit on one page among the eight that say what the agent is and
+what it may do (twelve rows and two ticks for a custom Claude agent, a third
+tick for a custom Codex one).
+
+### Antigravity CLI and web search, merged since the first draft
+
+Both are on `main` at `bc9ab314d` and both write launch arguments.
+
+- **Antigravity CLI** (`agent_protocol::antigravity_acp`, RFC-BPR-0131) is
+  started as `agy acp --gemini-dir=FOLDER --include-default-customizations=false
+  --sandbox --agent=bpr-review`, after the entry's fixed arguments. The folder
+  is BetterPullReview's own, made by the host
+  (`application::prepare_antigravity_settings_folder`). The three options
+  after it are not the builder's choice: they are the `LaunchArguments` of a
+  **qualification record** (`core::shipped_antigravity_qualifications`), one
+  per platform, review scope and exact version, written from a course that
+  passed with those arguments. A launch with no admitted record is refused
+  before anything is sent. The model and thinking level are session options,
+  MCP Off is `mcpServers: []` on each session request, and the instructions go
+  in the message; none of the three reaches an argument.
+  `core::protocol_capabilities` gives it no grant, no personal MCP and no
+  system prompt yet, and `build_agent_launch` refuses a granted, read-only,
+  writing-only or launcher-sandbox launch for it.
+- **Web search** (`agent_entry::WebSearch`, RFC-BPR-0132) is a per-agent
+  setting beside MCP servers: Off, Search only, or the agent's own
+  configuration, with the values each protocol offers decided by
+  `core::web_search_supported`. `core::web_search_for` makes it Off on every
+  read-only, writing-only and one-off run whatever the setting says. Claude
+  gets its rules merged into the grant's (`append_claude_tool_rules`:
+  `--disallowedTools WebSearch,WebFetch`, or `--allowedTools WebSearch` with
+  `WebFetch` denied). Codex gets `-c tools.web_search=false -c
+  web_search="disabled" -c features.apps=false`, and the same keys in the
+  App Server's thread configuration. Antigravity gets a different agent file
+  (`--agent=bpr-review-search`), which needs a qualification record of its
+  own.
 
 ### Inventory
 
@@ -119,6 +165,9 @@ says where the rule lives:
 | [[BPR-2307]] | 11-19 | Codex's sandbox nested in the launcher's: Rely on the launcher's sandbox | Capability |
 | [[BPR-2320]] | 11-20 | A custom Codex agent's Check probe had no working folder and never started | One path |
 | [[BPR-2348]] | 11-21 | Check ran a shim found on `PATH`, not the entry's Program; the launcher got its own options twice ("must be the first argument") | One path |
+| [[BPR-2429]] | 11-29 | Antigravity applied the user's own settings before asking the client: under `--include-default-customizations=false --sandbox` it still ran commands unasked. A settings folder of BetterPullReview's own (`--gemini-dir`) joined the launch. A relative folder made part of Antigravity fall back to the user's default folder without failing, and the course that had passed under it was void | Capability, Shape (option value) |
+| [[BPR-2431]] | 11-30 | Antigravity's built-in web search asked no permission under any rule. `--agent=bpr-review` removes the tool; a misnamed agent falls back to the default one without failing | Capability, Reading |
+| [[BPR-2437]] | 11-30 | Codex went on searching under `-c tools.web_search=false` when the user's configuration said `web_search = "live"`: Off needs both overrides. Claude's web rules had to join the grant's in one allow list and one deny list, each still closed by another option | Shape (hardening option), Shape (order) |
 | [[BPR-2440]] | 11-30 | A sandbox launcher ran Claude in another folder; the review had no code and nothing noticed | Reading (a check was added) |
 | [[BPR-2441]] | 11-30 | Codex JSONL needs the folder as `--cd`, which a launcher must pass on | Shape (option) |
 | [[BPR-2463]] | 12-01 | Skills loaded by the agent from `--add-dir F --plugin-dir F`; Copy kept as the fallback | Shape (delivery) |
@@ -152,6 +201,13 @@ Three things follow, and they are the RFC:
 3. A failure whose cause is the command line's shape names the setting and
    offers the change as one press.
 
+Two names are used from here on. The **launch profile** is the data: order,
+spelling, delivery, the reviewer's own arguments between parts. **Launch
+Options** is the tab of **Edit agent** that shows it (owner, 2026-12-03),
+together with the entry's other settings about starting the program. A setting
+can be on that tab without being in the profile, and the difference matters
+when a profile is shared: only the profile travels in a profile file.
+
 ### What a profile can say
 
 The core keeps one **catalogue** per protocol: the parts a launch is made of,
@@ -168,7 +224,7 @@ A **part** is one unit of meaning. For Claude stream JSON the catalogue is
 | `print` | `-p` | move it; write `--print` |
 | `skills-folder` | `--add-dir=F --plugin-dir=F` | move it; choose the folder spelling |
 | `scratch-folder` | `--add-dir=F` | move it; choose the folder spelling |
-| `grant-rules` | `--allowedTools R…`, `--disallowedTools D…` | move it; write the rules one per argument or joined by commas; `--allowed-tools` |
+| `tool-rules` | `--allowedTools R…`, `--disallowedTools D…`: the grant's rules and the Web search setting's, merged into one allow list and one deny list | move it; write the rules one per argument or joined by commas; `--allowed-tools`. Never what the lists say |
 | `restrictions` | The tool-free or read-only set (`--tools`, the allow and deny lists, `--permission-mode`, `--disable-slash-commands`) | move it; list form |
 | `mcp-off` | `--strict-mcp-config --mcp-config {…}` | move it; spelling |
 | `settings-read` | `--setting-sources user` | move it; spelling |
@@ -177,21 +233,32 @@ A **part** is one unit of meaning. For Claude stream JSON the catalogue is
 | `instructions` | `--append-system-prompt TEXT` | move it; spelling; deliver in the message instead |
 | `format` | `--input-format stream-json --output-format stream-json --verbose` | move it; spelling |
 | `model` | `--model M`, `--effort E` | move it; spelling |
-| `yours` | nothing | up to 4 more groups of arguments the reviewer writes, placed between any two parts (question 3) |
+| `yours` | nothing | up to 4 more groups of arguments the reviewer writes, placed between any two parts (decision 3) |
 
 Codex JSONL has `fixed`, `subcommand` (`exec --json`), `work-folder`
 (`--cd PATH`; also `-C PATH`, `--cd=PATH`, or not sent), `model`,
-`untrusted-project`, `restrictions`, `mcp-off`, `sandbox`, `instructions`,
-`session` and `stdin-marker` (`-`, always last). Codex App Server has
-`fixed`, `subcommand`, `untrusted-project`, `mcp-off` and `sandbox`; the rest
-of its launch is protocol messages, which a profile does not touch.
+`untrusted-project`, `restrictions`, `mcp-off`, `web-search` (the three `-c`
+overrides, rendered whenever the run's web search is Off), `sandbox`,
+`instructions`, `session` and `stdin-marker` (`-`, always last). Codex App
+Server has `fixed`, `subcommand`, `untrusted-project`, `mcp-off`, `web-search`
+and `sandbox`; the rest of its launch is protocol messages, which a profile
+does not touch.
+
+Antigravity ACP has `fixed`, `subcommand` (`acp`), `settings-folder`
+(`--gemini-dir=FOLDER`) and `qualified` (the admitted record's tokens, in the
+record's order). The last three are **locked**: a profile may not move,
+respell or drop them, because a record is evidence for exactly the arguments
+its course ran, and [[BPR-2429]] showed how a small difference (a relative
+folder) voids one. What a profile may do for Antigravity is add `yours`. The
+Web search setting chooses which record is admitted, and so which
+`--agent=` the `qualified` part holds; no profile does.
 
 A profile holds, all optional, each overriding its base:
 
 ```text
 launch_profile
   Schema        1
-  Protocol      claude_stream_json | codex_jsonl_exec | codex_app_server
+  Protocol      claude_stream_json | codex_jsonl_exec | codex_app_server | antigravity_acp
   Base          the built-in it starts from, and that built-in's revision
   Order         part ids, first to last
   Options       option id -> { name: one of the catalogue's names,
@@ -211,9 +278,9 @@ from the built-in's order; a profile never has to know it.
 
 **The question never moves.** The prompt and the pull request's material go
 to the agent's standard input, as today. No profile can put them on the
-command line (question 8).
+command line (decision 8).
 
-**`yours` and placeholders (question 3).** A reviewer's own arguments may hold
+**`yours` and placeholders (decision 3).** A reviewer's own arguments may hold
 `{workspace}` or `{scratch}` where one ends an argument
 (`--workdir={workspace}`). The agent adapter replaces them at launch the way it
 replaces `{bpr-skill-stage}` today; Codex's `--cd` becomes the same
@@ -229,17 +296,20 @@ one way to tell a launcher that ignores the process's working folder
 | Standard (Claude Code) | Claude Code added as itself | in nothing |
 | Standard for a launcher (Claude) | every custom Claude agent | in nothing: it is Standard with `writing-settings` not sent, which is what `drop_writing_settings` does today |
 | Standard (Codex JSONL), Standard (Codex App Server) | Codex entries, popular and custom | in nothing |
-| Standard (Antigravity ACP) | Antigravity CLI added as itself (RFC-BPR-0131) | in nothing |
+| Standard (Antigravity ACP) | Antigravity CLI added as itself, and a custom agent that speaks its ACP (RFC-BPR-0131) | in nothing: `acp`, the settings folder, then the admitted record's arguments, all locked |
 
-A new or carried-over entry is on its Standard and its dialog shows one quiet
-row. Nothing has to be read, chosen or tested. Each built-in has a revision
-number; the release that changes one says so in its notes.
+A new or carried-over entry is on its Standard, and its Launch Options tab
+shows every choice at its Standard value. Nothing has to be read, chosen or
+tested, and the Agent tab does not mention any of it beyond one line. Each
+built-in has a revision number; the release that changes one says so in its
+notes.
 
 Standard launches are, argument for argument, what the build before this RFC
-writes, for every kind of run. Where one order cannot reproduce two kinds of
-run (today `--setting-sources user` stands before the format options on a
-restricted run and last on an Agent tab run in a checkout), the catalogue is
-split until it can. No launch's order changes as a side effect of this RFC.
+writes, for every kind of run and every Web search value. Where one order
+cannot reproduce two kinds of run (today `--setting-sources user` stands
+before the format options on a restricted run and last on an Agent tab run in
+a checkout), the catalogue is split until it can. No launch's order changes
+as a side effect of this RFC.
 
 ### What a profile cannot do
 
@@ -256,15 +326,38 @@ split until it can. No launch's order changes as a side effect of this RFC.
   granted, the grant's rules, the restrictions, MCP off where MCP is off and
   the user-only settings source are rendered whatever the profile says. Only
   a part the catalogue marks as hardening may be not sent, only by a custom
-  agent (question 6), and the choice is listed wherever the profile is shown.
+  agent (decision 6), and the choice is listed wherever the profile is shown.
+- **It cannot widen web search.** The entry's Web search setting and the kind
+  of run decide what the web rules say (`core::web_search_for`); the profile
+  decides only where they stand and how the list is written. They are a
+  required part for every agent, custom or not, never a hardening part that
+  can be not sent: the setting already has an explicit value for "send
+  nothing", the agent's own configuration. The argument checks gain what
+  RFC-BPR-0132 left to the builder. For a run whose web search is Off the
+  rendered list must deny both web tools (Claude) or carry both overrides
+  (Codex) and nothing after them may undo it; for Search only it must deny
+  page fetch. A `yours` argument that allows a web tool or turns Codex's
+  search on is refused for every setting, because a profile's arguments are
+  the same for every kind of run and a read-only or one-off run is always
+  Off. One that only tightens (`-c web_search="disabled"`) is accepted.
+- **It cannot leave a qualification record (Antigravity).** The rendered list
+  after `fixed` must be `acp`, the settings folder and the admitted record's
+  tokens in the record's order, with `yours` groups only between or after
+  them, and no `yours` argument may name an option a record or the settings
+  folder uses, or another folder option of Antigravity's (`--gemini-dir`,
+  `--app-data-dir`, `--agent`, `--sandbox`,
+  `--include-default-customizations`). A launcher rule that touches those
+  arguments is answered by a new record, which is a release. That is a limit
+  of this design, kept on purpose.
 - **Its own arguments are checked too.** Arguments under `yours` are part of
   the checked list: `--setting-sources project` written there is refused as
   it would be from the builder. The leading `fixed` part stays the reviewer's
   and unchecked, as today.
-- **It does not hold a capability.** MCP servers, Strict run checks, Rely on
-  the launcher's sandbox, Build and run tests, web search (RFC-BPR-0132)
-  stay the entry's own settings with their own warnings and their own ticks
-  on import. A profile cannot carry or change them.
+- **It does not hold a capability.** Scratch folder starts, Build and run
+  tests, MCP servers, Web search (RFC-BPR-0132), Strict run checks and Rely
+  on the launcher's sandbox stay the entry's own settings with their own
+  warnings and their own ticks on import. A profile cannot carry or change
+  them, whichever tab shows them.
 - **It does not touch what is read back.** The init-frame checks (tools, MCP
   servers, the working folder, the staged skills), the read-only tool
   decisions and the decoders are the core's and the host's, compiled, and the
@@ -281,157 +374,249 @@ calls it. `agent_entry_process` resolves the entry's profile and passes the
 placeholders. Check, the model catalogue request, the preview and every run
 kind go through that path with the entry's own Program.
 
+The intent carries the run's effective web search value and, for Antigravity,
+the admitted record and the host's settings folder. The renderer places the
+record's arguments as a part, so `apply_antigravity_qualification` no longer
+has to search the list for `acp`.
+
 ### The surfaces
 
-`frontend-design:frontend-design` was loaded for these. They use the
-application's own palette, type and controls (RFC-BPR-0085); nothing here asks
-for a new look. The one thing given weight is the **argument list**: every
-argument on its own numbered line, because where one argument ends and the
-next begins is exactly what a launcher trips over, and a wrapped command
-string hides it. Everything around it stays quiet. An action keeps one name
-from button to result (Test this agent, Tested; Try this fix, Keep this fix).
-A failure says what happened and what to change, in that order.
+`frontend-design:frontend-design` was loaded for these: for the first draft,
+for the mockups the owner chose between, and for the two tabs below. They use
+the application's own palette, type and controls (RFC-BPR-0085); nothing here
+asks for a new look. The one thing given weight is the **argument list**:
+every argument on its own numbered line, because where one argument ends and
+the next begins is exactly what a launcher trips over, and a wrapped command
+string hides it. Everything around it stays quiet. A failure says what
+happened and what to change, in that order.
 
-The wireframes below draw one arrangement of each surface. Which arrangement
-is built is the owner's choice between rendered mockups, asked in attended
-review `86704c210ea3044ee5c13c78e9e8b97e` (state
+**What the owner chose.** Rendered mockups, three alternatives for each
+surface, each drawn with no configuration and with the [[BPR-2467]] fix as one
+change (attended review `86704c210ea3044ee5c13c78e9e8b97e`, state
 `~/.mask/attended-review-sessions/bpr-launch-profile-mockups-20261202`,
-prepared 2026-12-02, not yet answered). Each mockup shows the surface with no
-configuration and with the [[BPR-2467]] fix as one change. The eight open
-questions are asked in the same review, one each.
+handed back 2026-12-03):
 
-| Surface | Alternatives | Recommended |
+| Surface | Chosen | Not chosen |
 |---|---|---|
-| Where the setting lives in Edit agent | A one row; B a "Through a launcher" fold; C a Command line tab inside the dialog | A |
-| The command line editor | A parts list with a live argument list; B one template line with filled-in slots; C a guided form of what the launcher needs | A |
-| A failed run offers the fix | A try the fix, then keep it; B one press fixes and asks again; C explain and link to the setting | A |
-| Test this agent | A a checklist, one command line at a time; B a table of the command lines tried; C guided steps of test, fix and keep | B |
+| Where the setting lives in Edit agent | **C**, a tab inside the dialog | A, one row (the recommendation); B, a "Through a launcher" fold |
+| The editor | **A**, a parts list with a live argument list | B, one template line with filled-in slots; C, a guided form |
+| A failed run offers the fix | **A**, try the fix, then keep it | B, one press fixes and asks again; C, explain and link to the setting |
+| Test this agent | **B**, a table of the command lines tried | A, a checklist; C, guided steps |
 
-Wireframes 1, 2 and 4 below draw the recommended alternative. Wireframe 3
-draws the checklist; the recommendation for that surface is the table, which
-shows the same six checks as columns and each command line tried as a row. An
-answer that differs from a wireframe replaces it here before cards are
-allocated.
+The owner's note on the first, verbatim: "I think I like C if it simplifies
+the basic agent settings. Although instead of command line maybe it's called
+Launch Options or similar".
 
-**1. Edit agent: one row.** Between Arguments and Check.
+- **The name** is taken as given: **Launch Options**. It names what the tab
+  is for without calling everything on it a command line, which the setup
+  check and the two launcher ticks are not. On the tab, "command line" stays
+  the word for what the argument list shows.
+- **The condition** is met, and item 1 below counts it: six controls leave
+  the basic page and one read-only line is added.
+- **Joining C with A** made a tab the owner has not seen: the chosen tab drew
+  a short list of choices, the chosen editor a full one in a window of its
+  own. Here the editor is the tab. That, the Agent tab and Antigravity's
+  locked arguments are drawn and asked in attended review
+  `13219bff8f0b04ee9555a217aa10e4fa` (state
+  `~/.mask/attended-review-sessions/bpr-launch-options-tab-20261202`,
+  prepared 2026-12-02, not yet answered), one question each
+  ([Open questions](#open-questions-for-the-owner)).
+
+**1. Edit agent has two tabs: Agent and Launch Options.**
 
 ```text
  Edit agent
  ─────────────────────────────────────────────────────────────────
-  Name           [ Work Claude                                  ]
-  Speaks         [ Claude Code (stream JSON)                  ▾ ]
-  Program        [ /opt/acme/bin/sandbox-run        ] [ Choose… ]
-  Arguments      [ --no-extra-output                            ]
-                 [ --skip-skills-upgrade                        ]
+                   [ Agent ]  [ Launch Options ]
 
-  Command line   Standard for a launcher              [ Change… ]
-                 Tested today at 14:02 with Claude Code 2.1.322.
-                                               [ Test this agent ]
+  Name                  [ Work Claude                           ]
+  Speaks                [ Claude Code (stream JSON)           ▾ ]
+  Program               [ /opt/acme/bin/sandbox-run ] [ Choose… ]
+                        Run with --no-extra-output --skip-skills-upgrade,
+                        Standard for a launcher.
+  Model                 [ Empty: the agent's own default        ]
+  Effort                [ The agent's own default             ▾ ]
+                        ─────────────────────────────────────────
+  Scratch folder starts [ On                                  ▾ ]
+  MCP servers           [ Off                                 ▾ ]
+  Web search            [ Off                                 ▾ ]
+                        [ ] Build and run tests
 
-  Check          [ --version                                    ]
-  Model          [ Empty: the agent's own default               ]
-  …
+                                               [ Cancel ]  [ OK ]
 ```
 
-With changes the row reads `Standard for a launcher, 2 changes`. When a
-hardening part is not sent it adds `BetterPullReview's writing settings are
-not sent.` Instructions and Skills leave the dialog for the editor below
-(question 2).
+The Agent tab says what the agent is, then what it may do. Every agent
+setting on `main` at `bc9ab314d`, where it goes, and whether the launch
+profile holds it:
 
-**2. Command line editor.** Choices on the left, the live argument list on the
-right. Selecting a part on the left marks its lines on the right; a changed
-line carries a bar in the margin.
+| Setting (`agent_entry` field) | Shown on | In the profile? | Why |
+|---|---|---|---|
+| Name, Speaks, Program | Agent | No | They say which agent this is. Program is also line 1 of the argument list |
+| Model, Effort | Agent | No. The profile spells the `model` part; the values are the entry's and the turn's | Chosen per agent and per turn. For Antigravity they are session options and reach no argument |
+| Scratch folder starts | Agent | No: a capability | What the agent may write. The grant decides whether the folder and rule parts are rendered at all |
+| Build and run tests | Agent | No: a capability | It runs the pull request's code and asks once per pull request |
+| MCP servers | Agent | No: a capability | Off renders the `mcp-off` part, which a profile may move and never drop |
+| Web search | Agent | No: a capability | It decides what the web rules say; the profile decides only where they stand |
+| Arguments | **Launch Options**, "Your arguments" | The entry's `fixed` part. It travels with the agent, not with a profile applied to another agent | They are the first lines of the command line. The Agent tab shows them read-only under Program |
+| Check | **Launch Options**, "Setup check" | No | It is how setup starts the program: a launch setting of a custom agent, next to the test that supersedes most of its use |
+| Instructions | **Launch Options**, "What is sent" | Yes: Delivery (decision 2) | A launcher decides whether a system prompt survives |
+| Skills | **Launch Options**, "What is sent" | Yes: Delivery (decision 2) | A launcher decides whether a skills folder is passed on |
+| Strict run checks | **Launch Options**, "The launcher itself" | No: a capability, a custom agent's only | It exists because a launcher's own settings let tools through ([[BPR-1918]]). A shared profile never changes it |
+| Rely on the launcher's sandbox | **Launch Options**, "The launcher itself" | No: a capability, a custom Codex agent's only | [[BPR-2307]]. The same |
+
+Counted for a custom Claude agent: today one page holds twelve rows and two
+ticks (a custom Codex agent has a third). After, the Agent tab holds eight
+rows and one tick. Arguments, Check, Instructions, Skills, Strict run checks
+and Rely on the launcher's sandbox move; nothing moves the other way. The one
+addition is the line under Program, which keeps two agents that differ only
+in their arguments ("Work Claude" and "Work Codex" on one launcher) telling
+themselves apart on the first tab. The cost, stated plainly: such an agent is
+set up on two tabs.
+
+Not per-agent settings, unchanged and on neither tab: Antigravity's settings
+folder (the host makes it), its qualification records (compiled), its review
+scope (`core::decide_antigravity_scope`, per conversation), and the run time
+limit in Settings › Agents.
+
+With changes, the Launch Options tab carries a dot and the line under Program
+reads `Standard for a launcher, 2 changes`. The dialog takes each tab's own
+width, as a macOS settings window does between panes, so the Agent tab stays
+as narrow as today's dialog.
+
+**2. The Launch Options tab.** The parts editor the owner chose, as the tab.
+Choices on the left and in the middle, the live argument list on the right.
+Selecting a part marks its lines; a changed line carries a bar in the margin.
 
 ```text
- Command line for Work Claude
- ──────────────────────────────────────────────────────────────────────────────────────────────
-  Starts from  [ Standard for a launcher ▾ ]     2 changes        [ Reset to Standard ]
+ Edit agent
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                                        [ Agent ]  [ Launch Options • ]
 
-  Order                                 │  Shown for  [ A review with a scratch folder and skills ▾ ]
-   ⠿ Your arguments           first     │
-   ⠿ Print mode                         │    1  /opt/acme/bin/sandbox-run
-   ⠿ Skills folder                      │    2  --no-extra-output                 Your arguments
-   ⠿ Scratch folder                     │    3  --skip-skills-upgrade
-   ⠿ Scratch rules                      │    4  -p                                Print mode
-   ⠿ MCP servers off                    │  ▌ 5  --add-dir=‹skills folder›         Skills folder
-   ⠿ Instructions                       │  ▌ 6  --plugin-dir=‹skills folder›
-   ⠿ Stream format                      │  ▌ 7  --add-dir=‹scratch folder›        Scratch folder
-   ⠿ Model and effort                   │    8  --allowedTools                    Scratch rules
-   ⠿ Settings read                      │    9  Write(/‹scratch folder›/**)
-   [ Add arguments of your own… ]       │   10  Edit(/‹scratch folder›/**)
-                                        │    …
-  How options are written               │   27  --append-system-prompt            Instructions
-   Folders         (•) --add-dir=PATH   │   28  ‹instructions, 3.1 KiB›
-                   ( ) --add-dir PATH   │   29  --input-format                    Stream format
-   Lists of rules  (•) one per argument │    …
-                   ( ) joined by commas │   36  --setting-sources                 Settings read
-   Other values    (•) --model NAME     │   37  user
-                   ( ) --model=NAME     │
-                                        │  The question goes to the agent's input, never here.
-  What is sent                          │
-   Instructions      [ System prompt ▾ ]│
-   Skills            [ By the agent  ▾ ]│  ✓ Passes BetterPullReview's launch checks
-   Writing settings  [ Not sent      ▾ ]│  [ Copy as a terminal command ]
+  Command line starts from  [ Standard for a launcher ▾ ]   1 change                                        [ Reset to Standard ]
 
-  [ Import… ]  [ Export… ]                [ Test this agent ]            [ Cancel ]  [ Save ]
+  Your arguments   always first  │ How options are written                │ Shown for  [ A review with a scratch folder and skills ▾ ]
+   [ --no-extra-output         ] │  Folders         (•) --add-dir=PATH    │    1  /opt/acme/bin/sandbox-run
+   [ --skip-skills-upgrade     ] │                  ( ) --add-dir PATH    │    2  --no-extra-output              Your arguments
+   [ Add argument ]              │  Lists of rules  (•) one per argument  │    3  --skip-skills-upgrade
+                                 │                  ( ) joined by commas  │    4  -p                             Print mode
+  Then, in this order            │  Other values    (•) --model NAME      │  ▌ 5  --add-dir=‹skills folder›      Skills folder
+   ⠿ Print mode                  │                  ( ) --model=NAME      │  ▌ 6  --plugin-dir=‹skills folder›
+   ⠿ Skills folder               │                                        │  ▌ 7  --add-dir=‹scratch folder›     Scratch folder
+   ⠿ Scratch folder              │ What is sent                           │    8  --allowedTools                 Tool rules
+   ⠿ Tool rules                  │  Instructions      [ System prompt ▾ ] │    9  Write(/‹scratch folder›/**)
+   ⠿ MCP servers off             │  Skills            [ By the agent  ▾ ] │    …
+   ⠿ Instructions                │  Writing settings  [ Not sent      ▾ ] │   20  --disallowedTools
+   ⠿ Stream format               │                                        │   21  WebSearch,WebFetch             Web search: Off
+   ⠿ Model and effort            │ The launcher itself                    │   22  --strict-mcp-config            MCP servers: Off
+   ⠿ Settings read               │  Setup check  [ --version          ]   │    …
+   [ Add arguments between… ]    │  [x] Strict run checks                 │   37  --setting-sources              Settings read
+                                 │                                        │   38  user
+                                 │                                        │
+                                 │                                        │  ✓ Passes BetterPullReview's launch checks
+                                 │                                        │  Tested today 14:02, version 2.1.322   [ Test this agent ]
+
+  [ Import… ]  [ Export… ]  [ Copy as a terminal command ]                                                    [ Cancel ]  [ OK ]
 ```
 
+- **Your arguments** are the entry's Arguments, moved here: always first,
+  written as typed. **Add arguments between…** adds a `yours` group after a
+  part the reviewer picks (decision 3).
 - **Shown for** lists the kinds of run whose arguments differ: an Agent tab
   question, a review with a scratch folder and skills, a tool-free writing
   run (Enhance), a read-only drafting run, the test. Values the host makes at
   launch show as named placeholders; no path, prompt or instruction text is
   shown or stored by the preview.
+- **Capabilities show and cannot be changed here.** The lines a capability
+  setting decides carry its name and value (`Web search: Off`, `MCP servers:
+  Off`). Their part can be dragged; what it says is the Agent tab's.
 - **What is sent** holds the two deliveries and, for a custom agent only, each
   hardening part. Choosing Not sent puts what then depends on the launcher
   under the row: `Hooks, auto-memory and Claude's built-in plugins are then
   whatever the launcher sets.`
+- **The launcher itself** holds the setup check and the ticks that are about
+  trusting a launcher. It is ruled off from the rest and says why: `Not part
+  of the command line. A shared launch file never changes these.`
 - The three **How options are written** rows cover the common cases. A single
   option is changed from its line's menu (`Write as --model=NAME`,
   `Write as --allowed-tools`), which lists only what the catalogue allows.
 - A profile the core refuses shows the rule beside the offending line
-  (`37  project   ✕ Only your own settings may be read here`) and Save is off.
+  (`38  project   ✕ Only your own settings may be read here`) and OK is off.
 - **Copy as a terminal command** quotes the list for the platform's shell with
   empty temporary folders in place of the placeholders, for running the
   launcher by hand as the owner did for [[BPR-2467]]'s table.
-- A drag that cannot be honoured (anything before `Your arguments`) does not
-  land; the row says why.
+- A drag that cannot be honoured does not land; the row says why.
+
+For **Antigravity CLI** the same tab shows the locked parts and offers only
+the reviewer's own arguments:
+
+```text
+  Then, in this order                     1  ~/.local/bin/agy
+   🔒 Subcommand        acp               2  acp                                      Subcommand
+   🔒 Settings folder   the app's own     3  --gemini-dir=‹its settings folder›       Settings folder
+   🔒 Restrictions      as qualified      4  --include-default-customizations=false   Restrictions
+                                          5  --sandbox
+  How options are written                 6  --agent=bpr-review                       Web search: Off
+   Nothing to choose for this agent.
+                                          ✓ Matches the qualified launch for 1.5.20
+```
+
+Under the list: `The model, the thinking level and MCP servers off are sent in
+the session, not on the command line.` Instructions and Skills show their only
+values for this protocol (in the message; copied) and are disabled. With Web
+search set to Search only, line 6 reads `--agent=bpr-review-search` and the
+verdict says whether a record qualifies it.
 
 **3. Test this agent.** One launch of the run's real shape: the entry's
 Program and fixed arguments, a temporary empty workspace, a temporary scratch
 folder with the grant's rules, a staged skill holding one marker, instructions
 that carry a marker word, and a one-line question that carries a nonce. It
-sends no pull request text.
+sends no pull request text. The result is a table: a row for each command
+line tried, a column for each check.
 
 ```text
- Test this agent                                           one short request to Work Claude's model
- ──────────────────────────────────────────────────────────────────────────────────────────────
-  ✓  Starts and answers in stream JSON          Claude Code 2.1.322
-  ✓  Signed in
-  ✕  Starts in the folder it is given           It started in its scratch folder.
-  –  Loads a skills folder                      not reached
-  –  Follows instructions sent as the system prompt
-  –  Receives the question whole
+ Test Work Claude
+ ─────────────────────────────────────────────────────────────────────────────────────────────────
+  Command line                Starts  Signed in  Folder  Skills  Instructions  Question
+  Standard for a launcher       ✓        ✓         ✕       –          –           –     In use
+  Folders as --add-dir=PATH     ✓        ✓         ✓       ✓          ✓           ✓     [ Use this ]
+  Print mode first              –        –         –       –          –           –     not needed
+  Rules joined by commas        –        –         –       –          –           –     not needed
 
-  Its launcher treats a folder written as  --add-dir PATH  as where to start.
-  Fix   Write folders as  --add-dir=PATH              [ Try this fix ]   one more short request
+  On Standard, Work Claude started in its scratch folder: its launcher treats a folder written
+  as  --add-dir PATH  as where to start.
+  2 short requests used of at most 4. It stopped at the first that passed. Claude Code 2.1.322.
 
-  [ Find a command line that works ]   Tries up to 4 known variations, one short request each,
-                                       and stops at the first that passes.
-  [ Test every kind of run ]           3 short requests: a question, a writing run, a drafting run.
+  [ Copy launch report ]                                                               [ Close ]
 ```
 
+- **Test this agent** fills one row, the command line in use, for one short
+  request. When every check passes that row is the whole result: `Work Claude
+  works as it is set up. Nothing to change.`
+- When a check fails and the core has remedies for it, the sentence under the
+  table says what happened and **Find a command line that works** tries the
+  remedies in order, a row each, one short request each, at most four in all,
+  and stops at the first row that passes. Rows it never needed stay dimmed.
+- **Use this** saves that row's change to the agent, as **Keep this fix**
+  does on a failure card. Nothing is saved by testing.
+- The columns are the six checks: it starts and answers in its protocol; it is
+  signed in; it starts in the folder it is given; it loads a skills folder; it
+  follows instructions as they are sent; it receives the question whole. A
+  check after the first failure in a row is not reached and shows a dash.
+  There is no web search column: testing one would send a query off the
+  machine.
 - Every button that can spend the agent's usage says how many requests, at
   most, before it is pressed. Nothing here runs unasked: not on save, not on
-  import, not at startup.
+  import, not at startup (decision 5).
 - A check judged from the startup report alone (the folder, the skills, the
   tools, MCP) stops the agent as soon as that report is in, as a run does
   today for a wrong folder. Whether a harness has already spent a request by
-  then is measured for stock Claude and Codex and stated in the words
-  (question 5).
+  then is measured for stock Claude and Codex and stated in the words.
 - The result is kept with the entry: the profile tested, the agent's reported
   version and the time. A later run whose startup report names another
   version adds one line to a failure: `Its version changed since it was last
   tested (2.1.322 to 2.1.330).` That costs nothing and is usually the news.
+- **Test every kind of run** (three short requests: a question, a writing
+  run, a drafting run) adds a row per kind for the command line in use.
 - Tests-on builds test the fixture agent, as every look does.
 
 **4. A failed run offers the change.** The existing failure card, with a
@@ -444,7 +629,7 @@ remedy when the core has one.
   Fix    Write folders as  --add-dir=PATH
          [ Try this fix ]      Asks your question again with this one change.
 
-  [ Open command line… ]   [ Copy launch report ]   [ Show details ]
+  [ Open Launch Options… ]   [ Copy launch report ]   [ Show details ]
 ```
 
 then, when the retried run answers:
@@ -457,7 +642,8 @@ then, when the retried run answers:
 - **Try this fix** is Ask again ([[BPR-1876]]) with one profile edit applied
   to that run only. It costs what asking again costs and nothing is saved
   until **Keep this fix**.
-- Keeping a fix keeps the agent's identity and its conversations (question 7).
+- Keeping a fix keeps the agent's identity and its conversations (decision 7).
+- **Open Launch Options…** opens Edit agent on that tab with the part marked.
 - **Copy launch report** puts on the clipboard the argument list with every
   value as a placeholder, the profile and its changes, the failure, the exit
   code, the reported version and which folder it started in (workspace,
@@ -466,7 +652,7 @@ then, when the retried run answers:
   not logged today; diagnostics gain only the profile's base, its count of
   changes and a remedy's stable name.
 - A failure with no shape remedy shows no Fix row and says so plainly: the
-  two buttons remain.
+  buttons remain.
 
 **5. Importing a profile.** Inside a Profile Settings file's agent, or on its
 own (see Sharing). The preview lists each change in words and asks for a tick
@@ -495,7 +681,7 @@ first table it holds is the inventory's:
 | What the run reported | Offered, in order |
 |---|---|
 | Started in a folder this launch gave it (`working_directory_mismatch`, the scratch or skills folder) | Write folders joined; then move the folders last |
-| Started in some other folder | No one-press fix. "If its launcher has an option for the folder to start in, add it under Command line with `{workspace}`." |
+| Started in some other folder | No one-press fix. "If its launcher has an option for the folder to start in, add it on Launch Options with `{workspace}`." |
 | Not signed in at once, on a kind of run where another kind answers | Put Print mode first; then don't send the writing settings |
 | The named skills were not loaded (`skills_not_loaded`) | Skills copied into the request |
 | The test's instruction marker is missing from the answer | Instructions in the message (Codex: at the start of the prompt) |
@@ -504,10 +690,16 @@ first table it holds is the inventory's:
 | Codex reports another folder, or refuses `--cd` | `-C PATH`; `--cd=PATH`; then not sent, with the folder shown as unverified |
 | A granted write failed inside a launcher (Codex) | Not an edit: a link to Rely on the launcher's sandbox and its warning |
 | A tool or MCP server the run may not have, on a custom agent | Not an edit: a link to Strict run checks and its warning |
+| Antigravity: no qualified launch for this version, platform or Web search value | Not an edit: no profile can supply a qualification record. Today's refusal and its words stay, and name Web search when Search only is what has no record |
 
 An edit is the same typed value the editor produces, so a remedy can only do
 what a person could do by hand, and it passes the same checks before it is
 offered. A capability setting is never applied by a press here.
+
+No remedy is about web search. What the web rules say is the Web search
+setting's and the catalogue's, so the table has no row that could loosen
+them, and a search that runs while the setting is Off is a fault in the
+catalogue ([[BPR-2437]]), answered by a release.
 
 ### Each regression under this design
 
@@ -524,17 +716,29 @@ offered. A capability setting is never applied by a press here.
 | [[BPR-2441]] | Work folder: `--cd PATH`, `-C PATH`, joined, or not sent | Codex reports another folder, or exits naming `--cd` |
 | [[BPR-2440]] | Your own arguments with `{workspace}`, where the launcher has such an option. The folder check stays compiled | The test fails "Starts in the folder it is given" at setup, before any review |
 | [[BPR-1769]], [[BPR-2320]], [[BPR-2348]], [[BPR-2178]] finding 2 | None needed: Check and the test run the entry's own Program, fixed arguments and working folder through the run's path | The preview shows the exact list Check runs |
+| [[BPR-2437]], Codex | A stopgap only: `-c web_search="disabled"` as one of the reviewer's own arguments, accepted because it only tightens. What the `web-search` part says is the catalogue's, so the lasting fix is still a release | Tool activity shows the search with its query (RFC-BPR-0132) while the argument list reads `Web search: Off`. No Fix is offered |
+| [[BPR-2437]], Claude | None needed: the renderer writes one allow list and one deny list from the grant and the Web search setting together, and the several-values rule covers both in every order a profile can give | The editor refuses an order that leaves either list open |
 | [[BPR-2307]] | Rely on the launcher's sandbox, unchanged and outside the profile | A granted write that fails links to it |
 | [[BPR-1912]], [[BPR-1918]] | Strict run checks, unchanged and outside the profile | A refused tool on a custom agent links to it |
-| [[BPR-1827]], [[BPR-1891]], [[BPR-1896]], [[BPR-1899]], [[BPR-2305]] warnings | **None.** What BetterPullReview accepts in a reply is where its safety checks are, and stays compiled (question 1) | The launch report and the version line shorten the next one; the fixture quirks below keep these from coming back |
+| [[BPR-2429]] | **None.** The settings folder is a locked part whose value the host makes and the core checks as absolute. Which options keep the user's own settings out is a qualification record's, and a record is a release | The tab reads "Matches the qualified launch for 1.5.20"; with no record the launch is refused before anything is sent, as today |
+| [[BPR-2431]] | **None.** `--agent=` is the record's, chosen by the Web search setting. A rule Antigravity changes there is a new record | The same; the fixture quirks below keep both from coming back |
+| [[BPR-1827]], [[BPR-1891]], [[BPR-1896]], [[BPR-1899]], [[BPR-2305]] warnings | **None.** What BetterPullReview accepts in a reply is where its safety checks are, and stays compiled (decision 1) | The launch report and the version line shorten the next one; the fixture quirks below keep these from coming back |
 
 Counted plainly, leaving out [[BPR-1301]] and [[BPR-2304]], which are
-context: of 23 cards, 12 are answered by a setting, three of them within the
-limits their rows state ([[BPR-1375]], [[BPR-2242]], [[BPR-2440]]); 3 cannot
-happen once there is one launch path; 3 are existing capability settings the
-diagnostics now reach; and 5 stay code, counting [[BPR-2305]], whose config
-warnings are the part that stays. [[BPR-2178]] and [[BPR-2305]] each also
-have a part in another row.
+context: of 26 cards, 13 are answered by a setting, four of them within the
+limits their rows state ([[BPR-1375]], [[BPR-2242]], [[BPR-2440]],
+[[BPR-2437]]); 3 cannot happen once there is one launch path; 3 are existing
+capability settings the diagnostics now reach; and 7 stay code: the five
+reply-side cards, counting [[BPR-2305]], whose config warnings are the part
+that stays, and Antigravity's two. [[BPR-2178]], [[BPR-2305]] and
+[[BPR-2437]] each also have a part in another row.
+
+The two Antigravity cards are the plain case this design does not reach.
+Antigravity's launch arguments are evidence, not preference: a record says "these exact
+arguments passed this course on this version". Making them editable would let
+a profile start a launch no course has passed, which is what the records exist
+to prevent. The three cards merged since the first draft therefore add one
+card a setting half-answers and two it does not.
 
 ### Sharing and versions
 
@@ -547,31 +751,38 @@ have a part in another row.
   section. Import applies one to an agent of the same protocol the reviewer
   picks. This is how an updated rule reaches a team: one file, no build.
 - **Checked on the way in.** An imported profile is validated against the
-  catalogue and rendered for every kind of run before it is offered. A part,
-  option or form the catalogue does not have is reported as written by a
-  newer BetterPullReview and nothing of that profile is applied. A hardening
-  part not sent needs its tick, as relaxed checks do
+  catalogue and rendered for every kind of run and every Web search value
+  before it is offered. A part, option or form the catalogue does not have is
+  reported as written by a newer BetterPullReview and nothing of that profile
+  is applied. A hardening part not sent needs its tick, as relaxed checks do
   (`agent_import_choice::AcceptRelaxedChecks`).
 - **Exact text.** A profile's own arguments are shown in full before export
   and before import, as an agent's fixed arguments are.
-- **No fetching.** BetterPullReview does not download profiles (question 4).
+- **What does not travel.** A profile applied to another agent brings its
+  order, spelling, delivery and `yours` groups. It does not bring Arguments
+  (the `fixed` part is that agent's), Check, or any capability: Web search,
+  MCP servers, Strict run checks and Rely on the launcher's sandbox stay as
+  the receiving agent has them. An Antigravity profile can hold `yours`
+  groups and nothing else.
+- **No fetching.** BetterPullReview does not download profiles (decision 4).
 - **Schema.** `Schema` is 1. A profile of a higher schema is refused whole.
 
 ### Carrying over what exists
 
 - Every entry starts on its Standard: Claude Code added as itself on
-  Standard, a custom Claude agent on Standard for a launcher, Codex entries on
-  theirs.
+  Standard, a custom Claude agent on Standard for a launcher, Codex and
+  Antigravity entries on theirs.
 - An entry's **Instructions** and **Skills** values move into its profile's
-  Delivery (question 2). An entry that had System prompt and native skills
+  Delivery (decision 2). An entry that had System prompt and native skills
   differs from Standard in nothing. The Profile Settings file keeps writing
   `instructions` and `skills` beside `launch` for readers of version 5.
 - The store gains one row per entry that differs from its Standard. A row
   that cannot be read leaves that entry on Standard and marks it Not tested;
   it never refuses the agent list ([[BPR-2254]], [[BPR-2307]]).
-- Check arguments, Model, Effort, MCP servers, Strict run checks, Rely on the
-  launcher's sandbox, Scratch folder starts and Build and run tests are
-  untouched.
+- Arguments, Check arguments, Model, Effort, MCP servers, Web search, Strict
+  run checks, Rely on the launcher's sandbox, Scratch folder starts and Build
+  and run tests keep their values and their meaning. Four of them are shown
+  on another tab; none is stored differently.
 
 ### The fixture agent emulates each rule
 
@@ -595,6 +806,8 @@ requires first, as a launcher would). They fold in
 | `own-option-first` | [[BPR-2348]] | Exits 2 unless its own option is first and given once |
 | `enters-its-own-folder` | [[BPR-2440]] | Reports an unrelated folder unless given `--workdir=PATH` |
 | `refuses-cd`, `ignores-cd` | [[BPR-2441]] | Codex mode: exits on `--cd`, or reports another folder |
+| `user-web-search-live` | [[BPR-2437]] | Codex mode: reports a completed search unless both web overrides are among its arguments |
+| `relative-settings-folder-falls-back`, `unknown-agent-falls-back` | [[BPR-2429]], [[BPR-2431]] | Antigravity mode: reports the user's own settings, or the default agent with its search tool, when the folder is relative or the agent file is not found. Kept as plain regression courses: the record check refuses both before a session |
 | `warnings-before-turn`, `init-plugin`, `thinking-block`, `banner-line` | [[BPR-2305]], [[BPR-1891]], [[BPR-1899]], [[BPR-1827]] | The reply-side cases, kept as plain regression courses |
 
 For each Shape row of the inventory one course runs the profile that shipped
@@ -631,7 +844,19 @@ the failure and the fix without spending a request.
   programs whose names do not belong in a public build.
 - **Profiles fetched from the release site.** Fixes reach everyone without a
   file being passed around, at the price of an unattended network read that
-  changes how local programs are started. Left to the owner (question 4).
+  changes how local programs are started. The owner chose files only
+  (decision 4).
+- **Antigravity's arguments editable like Claude's.** One rule for every
+  agent, and a launcher that needs `--sandbox` written another way could be
+  answered without a release. Refused because a qualification record is
+  evidence for exact arguments, and the two Antigravity cards in the
+  inventory were both silent fallbacks from a small difference. Asked of the
+  owner as the third open question.
+- **Web search as a part a custom agent may not send.** It would mirror
+  `writing-settings`. Refused: the setting already has the value that sends
+  nothing (the agent's own configuration), shown where the reviewer chose
+  it; a second way to reach the same launch from a shared file would let a
+  profile change what the scope line promises.
 
 ### Proposed amendments to adopted documents
 
@@ -647,6 +872,12 @@ Named here and made only when the cards that need them land:
 - RFC-BPR-0107: the agent item's `launch`, the launch profiles section, file
   version 5 and the tick for a hardening part.
 - RFC-BPR-0092: Check runs the run's own path.
+- RFC-BPR-0132: the argument checks gain the web search expectation, which
+  that RFC left to the builder; its table of what each value writes is
+  unchanged.
+- RFC-BPR-0131: the launch is rendered through the catalogue; the records,
+  the settings folder and the refusals are unchanged.
+- `docs/development/settings.md`: Edit agent's two tabs and what each holds.
 - RFC-BPR-0104 AC11 is not amended: "each option that takes several values is
   followed by another option" stays the core's rule for every profile.
 
@@ -657,67 +888,102 @@ Named here and made only when the cards that need them land:
 - No change to any decoder or to any check on what an agent reports.
 - No profile for the plain-text harness, which is given no arguments.
   Antigravity CLI (RFC-BPR-0131) is on `main` and is a plain entry: it has
-  its Standard catalogue like the others; web search (RFC-BPR-0132) adds its
-  options as a part.
+  its Standard catalogue like the others, with its qualified arguments
+  locked; web search (RFC-BPR-0132) adds its options as a required part.
+- No change to a qualification record, to what admits one, or to which Web
+  search values a protocol offers.
+- No setting changes its meaning or its stored form by moving to another tab.
 - No automatic test, probe or download.
 
 ### Architectural allocation
 
 | Layer | Owns |
 |---|---|
-| `src/core/` | The catalogues; `launch_profile`, its validation and its portable form; `launch_intent`; `render_launch_arguments`; the existing argument checks, run on the rendering; `launch_remedies` and applying an edit; the preview's projection; the test's verdict from what was observed |
+| `src/core/` | The catalogues, Antigravity's locked parts among them; `launch_profile`, its validation and its portable form; `launch_intent`; `render_launch_arguments`; the existing argument checks, run on the rendering, with the web search expectation and the match against the admitted record added; `launch_remedies` and applying an edit; the preview's projection; the test's verdict from what was observed |
 | `src/application/` | Filling the intent for each run kind; the one launch path; running a test or a tried fix through the agent process port and posting its typed completion; reading and writing profiles through the store port; import and export |
 | `src/adapters/agent/` | Binding the closed list of placeholders at launch. It decides nothing about order or spelling |
 | `src/adapters/sqlite/` | One table of per-entry differences |
-| `src/adapters/qt/` | The row, the editor, the argument list, the test panel, the failure card's fix, the import preview. No process, file or store effect |
+| `src/adapters/qt/` | Edit agent's two tabs, the Launch Options editor and its argument list, the test table, the failure card's fix, the import preview. No process, file or store effect |
 | `tests/` | The fixture agent's quirks; the equivalence lists; the regression courses |
+
+## Decided by the owner
+
+All twelve on 2026-12-03, in attended review
+`86704c210ea3044ee5c13c78e9e8b97e` (state
+`~/.mask/attended-review-sessions/bpr-launch-profile-mockups-20261202`). The
+eight decisions were each accepted as recommended, with no note. The text
+refers to them as "decision N".
+
+The four surfaces:
+
+| Surface | Decided |
+|---|---|
+| Where the setting lives | A tab inside Edit agent (alternative C), named **Launch Options**, on the condition that it simplifies the basic agent settings. How it does is under [The surfaces](#the-surfaces), item 1 |
+| The editor | A parts list with a live argument list (alternative A) |
+| A failed run | Try the fix, then keep it (alternative A) |
+| Test this agent | A table of the command lines tried (alternative B) |
+
+The eight decisions:
+
+1. **What BetterPullReview accepts in a reply stays compiled.** Five
+   inventory cards stay code fixes; in exchange no file can relax a safety
+   check.
+2. **Instructions and Skills move into the profile**, so everything a
+   launcher can break is in one place and one shared file can fix it.
+3. **A profile may hold the reviewer's own arguments between parts, with
+   `{workspace}` and `{scratch}`**, checked like the application's own.
+4. **Updated profiles arrive only as a file someone imports.** Nothing is
+   fetched.
+5. **A test costs one short request on the entry's own model; Find a command
+   line that works at most four.** Each is stated before the press and none
+   is automatic. The sub-question about a cheaper test model got no note and
+   is open question 4 below.
+6. **Claude Code, Codex and Antigravity CLI added as themselves may be
+   customised in order and spelling; not sending a hardening part stays a
+   custom agent's.** For Antigravity this RFC now proposes less than was
+   accepted: its qualified parts are locked for every entry, which leaves the
+   reviewer's own arguments only. That narrowing is open question 3.
+7. **Changing a profile keeps the agent's identity and its conversations**,
+   as [[BPR-2307]] reasoned for the launcher's sandbox.
+8. **The question stays on standard input for every profile.**
 
 ## Open questions for the owner
 
-Each has a recommendation. None is answered; the scope each decides is not
-ready until it is.
+Four, each with a recommendation, asked one question each in attended review
+`13219bff8f0b04ee9555a217aa10e4fa` (state
+`~/.mask/attended-review-sessions/bpr-launch-options-tab-20261202`, prepared
+2026-12-02). None is answered. The first three are about what joining the
+owner's choices produced, which the owner has not seen drawn; the fourth is
+what decision 5 left.
 
-1. **Does what BetterPullReview accepts in a reply stay compiled?**
-   Recommended: yes. Five inventory cards stay code fixes; in exchange no
-   file can relax a safety check. The alternative is a small list of reading
-   tolerances a custom agent's profile may turn on.
-2. **Do Instructions and Skills move into the profile?** Recommended: yes, so
-   everything a launcher can break is in one place and one shared file can
-   fix it. The alternative keeps them as dialog fields and the profile to
-   order and spelling only.
-3. **May a profile hold the reviewer's own arguments between parts, with
-   `{workspace}` and `{scratch}`?** Recommended: yes, checked like the app's
-   own. It is the only setting-level answer to a launcher that ignores the
-   working folder. The alternative defers it until one is needed.
-4. **Do updated profiles arrive only as a file someone imports?** Recommended:
-   yes. The alternative lets the application offer a newer built-in set from
-   the release site between releases.
-5. **What may a test cost?** Recommended: Test this agent is one short request
-   on the entry's own model, Find a command line that works at most four,
-   each stated before the press, none automatic. Open: whether a cheaper
-   model may be named for tests, which a launcher's own model names make hard
-   to guess.
-6. **May Claude Code, Codex and Antigravity CLI added as themselves be
-   customised?**
-   Recommended: order and spelling yes; not sending a hardening part stays a
-   custom agent's.
-7. **Does changing a profile keep the agent's identity and conversations?**
-   Recommended: yes, as [[BPR-2307]] reasoned for the launcher's sandbox: it
-   changes how the same agent is told the same things. Without it Keep this
-   fix would end the conversation it just repaired.
-8. **Does the question stay on standard input for every profile?**
-   Recommended: yes. A command line is visible to other processes and bounded
-   on Windows. The alternative offers "as the last argument" for a launcher
-   that passes no input, which no launcher seen so far needs.
+1. **Is the Agent tab now simple enough?** Shown beside today's dialog.
+   Recommended: yes, eight rows and one tick with the six launch controls
+   gone. If the answer is no, the tab does not meet the owner's condition and
+   the home of the setting is open again.
+2. **Is this the Launch Options tab?** The parts editor as the tab, with the
+   setup check and the two launcher ticks ruled off under "The launcher
+   itself". Recommended: yes. The alternatives are a short tab that opens the
+   editor in its own window, or the two ticks staying on the Agent tab.
+3. **Are Antigravity's launch arguments locked?** Recommended: yes. A profile
+   adds the reviewer's own arguments and nothing else, and a launcher rule
+   that touches the qualified arguments still needs a release. The
+   alternative lets a profile respell them and has a course qualify the
+   result on the reviewer's machine, which is a larger design than this RFC.
+4. **Do tests always use the agent's own model?** Recommended: yes, with no
+   test-model setting. A launcher's model names cannot be guessed, a test on
+   another model does not show that the agent's own model starts, and the
+   cost is one short request. The alternative is an optional "Model for
+   tests" on Launch Options.
 
 ## Acceptance
 
-- **AC01:** With no profile changed, every kind of Claude and Codex launch
+- **AC01:** With no profile changed, every kind of Claude, Codex and
+  Antigravity launch, under every Web search value its protocol offers,
   writes the same arguments in the same order as the build before this RFC,
   shown by lists captured from that build.
 - **AC02:** An entry's order, an option's spelling, a list's form, a delivery
-  and a hardening part's sending can each be changed in Settings, and the next
-  launch of that entry is written that way without a restart.
+  and a hardening part's sending can each be changed on Launch Options, and
+  the next launch of that entry is written that way without a restart.
 - **AC03:** Check, the test, the preview and a run of one entry start the same
   Program with the same fixed arguments and the same rendering for the same
   kind of run; the preview's list for a kind of run is the list that run is
@@ -727,7 +993,7 @@ ready until it is.
   applied, and the editor names the rule and the argument.
 - **AC05:** A required part is rendered whatever a profile says; a hardening
   part can be not sent only by a custom agent, and that is shown on the
-  entry's row, in the preview and in an import's preview.
+  Launch Options tab, in the argument list and in an import's preview.
 - **AC06:** A profile's own arguments are covered by the same checks as the
   application's; `{workspace}` and `{scratch}` are replaced only by folders
   the host made for that launch.
@@ -737,7 +1003,9 @@ ready until it is.
 - **AC08:** For each Shape card of the inventory, a fixture course runs the
   command line that shipped before its fix against the matching quirk, sees
   the failure name the setting, applies the offered edit and sees the run
-  answer.
+  answer. For [[BPR-2437]]'s Codex half the edit is the reviewer's own
+  tightening argument; for [[BPR-2429]] the course shows the launch refused
+  before a session, since no edit is offered.
 - **AC09:** Try this fix changes one run only; Keep this fix saves the edit
   and the agent's conversation continues.
 - **AC10:** A failure with no shape remedy offers no Fix, and the launch
@@ -748,12 +1016,30 @@ ready until it is.
   before; a profile naming something the catalogue lacks is refused whole
   with the reason.
 - **AC12:** An entry carried over from the build before this RFC keeps its
-  Instructions and Skills behaviour and needs no action.
+  Arguments, Check, Instructions and Skills behaviour and needs no action.
 - **AC13:** The owner, on a frozen tests-on build with the fixture agent
-  entries, accepts the row, the editor, the test panel and the fix flow
-  (attended review, one question per surface).
+  entries, accepts the Agent tab, the Launch Options tab, the test table and
+  the fix flow (attended review, one question per surface).
 - **AC14:** `architecture_boundaries`, the `core-only` preset and
   `python3 scripts/verify_documentation.py --root .` pass.
+- **AC15:** No profile, edited or imported, makes a launch whose web access
+  is wider than the entry's Web search setting and the kind of run allow: for
+  an effective Off the rendered list denies search and fetch (Claude) or
+  carries both overrides (Codex) with nothing later undoing them, for Search
+  only it denies fetch, and an argument of the reviewer's that allows a web
+  tool is refused at save. A profile that only moves or respells the web
+  rules is accepted.
+- **AC16:** An Antigravity launch is started only when its rendered arguments
+  after the fixed ones are `acp`, the host's settings folder and the admitted
+  record's arguments in the record's order, with the reviewer's own groups
+  between or after them; a profile that would move, respell, drop or repeat
+  one cannot be saved, and the tab says which record the launch matches.
+- **AC17:** The Agent tab holds Name, Speaks, Program, Model, Effort, Scratch
+  folder starts, MCP servers, Web search and Build and run tests, and shows
+  the entry's arguments and its profile's name read-only under Program.
+  Arguments, Check, Instructions, Skills, Strict run checks and Rely on the
+  launcher's sandbox are on Launch Options with the values and the warnings
+  they have today.
 
 ## Proposed cards
 
@@ -761,11 +1047,11 @@ Not filed. Ids are provisional.
 
 | Card | Scope | Stage |
 |---|---|---|
-| DRAFT-0001 | Core: catalogues, `launch_profile`, `launch_intent`, the renderer, the equivalence lists (AC01) | 1: no visible change |
+| DRAFT-0001 | Core: catalogues (Claude, both Codex, Antigravity's locked parts), `launch_profile`, `launch_intent`, the renderer, the web search and qualified-record expectations, the equivalence lists (AC01, AC15, AC16) | 1: no visible change |
 | DRAFT-0002 | Application and agent adapter: the one launch path; placeholders replace the `--cd` index and `drop_writing_settings`; Check through it (AC03) | 1 |
 | DRAFT-0003 | Store and carry-over: the differences table, Instructions and Skills into Delivery (AC12) | 1 |
 | DRAFT-0004 | Fixture agent quirks and the regression courses (AC08) | 1 |
-| DRAFT-0005 | Qt: the Command line row, the editor and the argument list (AC02, AC04, AC05) | 2 |
+| DRAFT-0005 | Qt: Edit agent's two tabs, the Launch Options editor and the argument list (AC02, AC04, AC05, AC17) | 2 |
 | DRAFT-0006 | Test this agent, its kept result and the version line (AC07) | 2 |
 | DRAFT-0007 | Core remedies; Try this fix and Keep this fix on the failure card; Find a command line that works; the launch report (AC09, AC10) | 3 |
 | DRAFT-0008 | Sharing: file version 5, launch profiles on their own, the import preview (AC06, AC11) | 3 |
