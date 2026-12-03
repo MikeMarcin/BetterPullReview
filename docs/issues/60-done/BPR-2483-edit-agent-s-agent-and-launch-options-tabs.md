@@ -55,3 +55,15 @@ bar, number, argument, label) with alternating rows, a tinted changed line,
 violet host-made values and a green or red verdict; Test this agent follows
 mockup 4B's colours. Host stopped and the v001 root removed. The two rejected
 questions are asked again at revision `launch-options-v002`.
+
+Second round: `880fb360d` also keeps the labels in view (the argument column
+stretches and elides) and marks only lines outside the longest run shared with
+the Standard. Frozen tests-on build at
+`/Users/jaeger/bpr-2483-launch-options-v002.2i5edx17` (launcher `--check`
+reached `ATTENDED_LAUNCH_OPTIONS_SHOWN`; the root's view test passes and
+rendered the Now images). Attended session `bb296fecd24dfc492c789ee7293d9ee2`,
+state `/Users/jaeger/.attended-review-state/launch-options-v002-2026-12-03/state`,
+cursor 6, served over Tailscale; revision `launch-options-v002`, one
+Accept/Reject each for `edit-agent-launch-options` and `edit-agent-test-window`,
+each beside the mockup the owner chose. Next: read from cursor 6, record the
+verdicts here, stop the host and remove the root.
