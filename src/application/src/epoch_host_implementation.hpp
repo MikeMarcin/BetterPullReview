@@ -289,6 +289,8 @@ namespace bpr::application {
 		struct actor_blob_read final
 		{
 			explicit actor_blob_read(const diff_blob_request& aRequest);
+			/// Called under the actor's BlobAuthorityMutex before remote reads and publication.
+			[[nodiscard]] auto authorized_by(const authority_effect_actor& aActor, const blob_authority& aAuthority, std::uint64_t aGeneration) const -> bool;
 
 			actor_blob_read(const actor_blob_read&)                    = delete;
 			auto operator=(const actor_blob_read&) -> actor_blob_read& = delete;
@@ -296,16 +298,13 @@ namespace bpr::application {
 			auto operator=(actor_blob_read&&) -> actor_blob_read&      = delete;
 			~actor_blob_read()                                         = default;
 
-			const diff_blob_request&                                   Request;
-			diff_blob_observation                                      Observation;
-			bool                                                       Opened = false;
-			std::optional<git_cache_result<std::vector<std::uint8_t>>> Cached;
-			std::optional<std::vector<std::uint8_t>>                   Bytes;
-			std::optional<std::uint64_t>                               SelectedGrantSequence;
-			std::optional<std::uint64_t>                               PreparedGrantSequence;
-			std::optional<workbench_selected_diff_observation>         PinnedSource;
-			bool                                                       FetchedRemotely   = false;
-			bool                                                       RetainedOverLimit = false;
+			const diff_blob_request&                           Request;
+			diff_blob_observation                              Observation;
+			std::optional<std::vector<std::uint8_t>>           Bytes;
+			std::optional<std::uint64_t>                       SelectedGrantSequence;
+			std::optional<std::uint64_t>                       PreparedGrantSequence;
+			std::optional<workbench_selected_diff_observation> PinnedSource;
+			bool                                               FetchedRemotely = false;
 			/// [[BPR-1359]]. Held from admission until the network read ends.
 			std::optional<prepared_read_registration>   PreparedRead;
 			git_smart_transport                         Transport;
@@ -1320,7 +1319,6 @@ namespace bpr::application {
 
 		void finish_actor_blob_read(actor_blob_read&                               aRead,
 									const std::shared_ptr<authority_effect_actor>& aActor,
-									const std::shared_ptr<authority_context>&      aSelected,
 									const blob_authority&                          aAuthorization,
 									const std::uint64_t                            aAdmittedGeneration,
 									const std::stop_token                          aStop,

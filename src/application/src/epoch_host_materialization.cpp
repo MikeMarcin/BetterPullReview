@@ -154,6 +154,14 @@ namespace bpr::application {
 		aRead.PreparedRead.reset();
 	}
 
+	auto epoch_application_host::implementation::actor_blob_read::authorized_by(const authority_effect_actor& aActor, const blob_authority& aAuthority, const std::uint64_t aGeneration) const -> bool
+	{
+		return aActor.BlobAuthority == std::optional{ aAuthority } && aActor.BlobAuthorityGeneration == aGeneration
+			&& (!PinnedSource || aActor.RealignmentAuthority == std::optional{ selected_diff_authority{ .Workbench = PinnedSource->Request.WorkbenchAuthority, .Diff = PinnedSource->Request.Diff } })
+			&& (!SelectedGrantSequence || (aActor.SelectedBlobGrantSequence == *SelectedGrantSequence && aActor.SelectedBlobGrant && exact_selected_blob_request(*aActor.SelectedBlobGrant, Request)))
+			&& (!PreparedGrantSequence || (aActor.PreparedGrantSequence == *PreparedGrantSequence && std::ranges::any_of(aActor.PreparedGrants, [this](const workbench_selected_diff_observation& aGrant) { return exact_selected_blob_request(aGrant, Request); })));
+	}
+
 	/// \brief Publishes a blob read under the actor's authority lock.
 	/// [[BPR-1360]]
 	///
@@ -162,58 +170,32 @@ namespace bpr::application {
 	/// invalidation can intervene.
 	void epoch_application_host::implementation::finish_actor_blob_read(actor_blob_read&                               aRead,
 																		const std::shared_ptr<authority_effect_actor>& aActor,
-																		const std::shared_ptr<authority_context>&      aSelected,
 																		const blob_authority&                          aAuthorization,
 																		const std::uint64_t                            aAdmittedGeneration,
 																		const std::stop_token                          aStop,
 																		std::unique_lock<std::mutex>&                  aPublicationLock)
 	{
-		if (!aRead.Opened) {
+		if (!aRead.Bytes) {
 			return;
 		}
 		const auto& request = aRead.Request;
-		const auto& cached  = *aRead.Cached;
-		if (aRead.Bytes.has_value()) {
-			if (!aPublicationLock.owns_lock()) {
-				aPublicationLock = std::unique_lock{ aActor->BlobAuthorityMutex };
-			}
-			if (aStop.stop_requested() || !Consumer->active() || BlobIngressClosing.load(std::memory_order_acquire)) {
-				aRead.Observation.Status = diff_blob_status::cancelled;
-			} else if (aActor->BlobAuthority != std::optional{ aAuthorization }
-					   || aActor->BlobAuthorityGeneration != aAdmittedGeneration
-					   || (aRead.PinnedSource && aActor->RealignmentAuthority != std::optional{ selected_diff_authority{ .Workbench = aRead.PinnedSource->Request.WorkbenchAuthority, .Diff = aRead.PinnedSource->Request.Diff } })
-					   || (aRead.SelectedGrantSequence
-						   && (aActor->SelectedBlobGrantSequence != *aRead.SelectedGrantSequence
-							   || !aActor->SelectedBlobGrant
-							   || !exact_selected_blob_request(*aActor->SelectedBlobGrant, request)))
-					   || (aRead.PreparedGrantSequence
-						   && (aActor->PreparedGrantSequence != *aRead.PreparedGrantSequence
-							   || std::ranges::none_of(aActor->PreparedGrants,
-													   [&request](const workbench_selected_diff_observation& aGrant) {
-														   return exact_selected_blob_request(aGrant, request);
-													   })))) {
-				aRead.Observation.Status = diff_blob_status::failure;
-			} else {
-				if (aRead.FetchedRemotely) {
-					try {
-						retain_blob(*aActor, request.Blob, *aRead.Bytes);
-					} catch (...) {
-						// Retention is an optimization; the read stands.
-					}
-				}
-				if (aRead.SelectedGrantSequence) {
-					retain_blob(*aActor, request.Blob, *aRead.Bytes);
-				}
-				aRead.Observation.Status = diff_blob_status::available;
-				aRead.Observation.Bytes  = std::move(*aRead.Bytes);
-			}
-		} else if (!aRead.RetainedOverLimit && cached.error() == git_cache_failure::cancelled) {
+		if (!aPublicationLock.owns_lock()) {
+			aPublicationLock = std::unique_lock{ aActor->BlobAuthorityMutex };
+		}
+		if (aStop.stop_requested() || !Consumer->active() || BlobIngressClosing.load(std::memory_order_acquire)) {
 			aRead.Observation.Status = diff_blob_status::cancelled;
-		} else if (aRead.RetainedOverLimit || cached.error() == git_cache_failure::quota_exceeded) {
-			aRead.Observation.Status = diff_blob_status::materialization_limit;
-		} else if (cached.error() == git_cache_failure::object_mismatch
-				   && !sparse_review(*aSelected)) {
-			aRead.Observation.Status = diff_blob_status::missing;
+		} else if (!aRead.authorized_by(*aActor, aAuthorization, aAdmittedGeneration)) {
+			aRead.Observation.Status = diff_blob_status::failure;
+		} else {
+			if (aRead.FetchedRemotely || aRead.SelectedGrantSequence) {
+				try {
+					retain_blob(*aActor, request.Blob, *aRead.Bytes);
+				} catch (...) {
+					// Retention is an optimization; the read stands.
+				}
+			}
+			aRead.Observation.Status = diff_blob_status::available;
+			aRead.Observation.Bytes  = std::move(*aRead.Bytes);
 		}
 	}
 
@@ -349,7 +331,7 @@ namespace bpr::application {
 						begin_actor_blob_read(read, actor, selectedContext, authorization, admittedGeneration, expected,
 											  control->Stop);
 						read_remote_blob(read, workStop);
-						finish_actor_blob_read(read, actor, selectedContext, authorization, admittedGeneration, workStop,
+						finish_actor_blob_read(read, actor, authorization, admittedGeneration, workStop,
 											   publicationAuthorityLock);
 					} catch (...) {
 						read.Observation.Status = diff_blob_status::failure;
@@ -541,9 +523,9 @@ namespace bpr::application {
 							right.Observation.Status = diff_blob_status::cancelled;
 						}
 						read_both_remote_blobs(*waiter, left, right, workStop);
-						finish_actor_blob_read(left, actor, selectedContext, authorization, admittedGeneration, workStop,
+						finish_actor_blob_read(left, actor, authorization, admittedGeneration, workStop,
 											   publicationAuthorityLock);
-						finish_actor_blob_read(right, actor, selectedContext, authorization, admittedGeneration,
+						finish_actor_blob_read(right, actor, authorization, admittedGeneration,
 											   workStop, publicationAuthorityLock);
 					} catch (...) {
 						left.Observation.Status  = diff_blob_status::failure;

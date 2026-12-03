@@ -6727,13 +6727,33 @@ namespace {
 				   && batches.front().Context.Authority == *value.Host->state().Authority
 				   && batches.front().MaximumBytes == application::maximum_git_exact_blob_batch_bytes,
 			   "only the selected tree entries are requested under the active authority and batch limit");
+		value.State.BlobRequests.clear();
 		for (const auto side : { core::diff_side::left, core::diff_side::right }) {
 			const auto again = read_blob(value, prepared_blob_request(value.Host->state(), resolved, side));
 			expect(again.Status == application::diff_blob_status::available
 					   && std::string(again.Bytes.begin(), again.Bytes.end()) == (side == core::diff_side::left ? "left a\n" : "right a\n"),
 				   "each reopened side returns its own verified bytes");
 		}
-		expect(batches.size() == 1U && value.State.ExactBlobRequests.empty(), "reopening verified sides stays local");
+		auto small         = prepared_blob_request(value.Host->state(), resolved, core::diff_side::left);
+		small.MaximumBytes = 2U;
+		const auto limited = read_blob(value, small);
+		expect(limited.Status == application::diff_blob_status::materialization_limit && limited.Bytes.empty(), "a smaller read cannot publish retained bytes over its limit");
+		expect(value.State.BlobRequests.empty() && batches.size() == 1U && value.State.ExactBlobRequests.empty(), "reopening verified sides needs zero disk or network blob reads");
+	}
+
+	void changing_the_selected_file_during_a_disk_miss_prevents_the_remote_read()
+	{
+		fixture value;
+		establish_sparse_three_files(value);
+		const auto first = file_request(value, "a.cpp");
+		expect(prepare_window(value, { first }).Observations.size() == 1U, "the other file can be selected from its prepared grant");
+		const auto selected                   = open_file(value, file_request(value, "b.cpp", core::request_id{ 902U }));
+		const auto side                       = prepared_blob_request(value.Host->state(), selected, core::diff_side::left);
+		value.State.DuringBlobMaterialization = [&](std::stop_token) {
+			expect(value.Host->resolve(first, { }).Status == application::workbench_selected_diff_status::available, "the selection changes while the old file is being checked on disk");
+		};
+		const auto again = read_blob(value, side);
+		expect(again.Status == application::diff_blob_status::failure && again.Bytes.empty() && value.State.ExactBlobRequests.empty(), "the old selection cannot start its remote read after the disk miss");
 	}
 
 	void a_cold_open_reads_only_the_side_missing_from_the_batch()
@@ -7058,12 +7078,11 @@ namespace {
 		const auto preparation       = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - preparedAt).count();
 		const auto afterFirst        = open(after, "a.cpp", core::request_id{ 912U });
 		const auto afterLater        = open(after, "b.cpp", core::request_id{ 913U });
-		expect(prepared.RemoteBlobs == 6U && after.State.ExactBlobRequests.empty()
-				   && afterFirst < static_cast<double>(single.count()) && afterLater < static_cast<double>(single.count()),
-			   "prepared opens perform no network read");
+		expect(prepared.RemoteBlobs == 6U && after.State.ExactBlobRequests.empty(), "prepared opens perform no network read");
 		std::cout << "BPR-1327 live-shaped open ms: single_blob=" << single.count() << " batch=" << batch.count()
 				  << " before_first=" << beforeFirst << " before_later=" << beforeLater << " preparation=" << preparation
 				  << " after_first=" << afterFirst << " after_later=" << afterLater << '\n';
+		expect(afterFirst < static_cast<double>(single.count()) && afterLater < static_cast<double>(single.count()), "both prepared opens finish within a single simulated network read");
 	}
 
 	void sparse_capability_applies_independently_of_pull_request_size()
@@ -11222,6 +11241,7 @@ int main(int argc, char** argv)
 	a_reviewer_selection_stops_preparations_exact_read();
 	a_failed_batch_backs_off_preparations_single_reads();
 	a_cold_open_reads_the_selected_blobs_in_one_batch();
+	changing_the_selected_file_during_a_disk_miss_prevents_the_remote_read();
 	a_cold_open_reads_only_the_side_missing_from_the_batch();
 	a_selected_batch_obeys_both_limits_and_refuses_invalid_answers();
 	a_one_sided_file_uses_one_exact_read();

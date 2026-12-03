@@ -1282,55 +1282,52 @@ namespace bpr::application {
 		if (!open_actor_cache(*aActor, Caches, aExpected, workStop).has_value()) {
 			return;
 		}
-		aRead.Opened = true;
-		aRead.Cached = aActor->Cache->materialize_blob(
-			git_cache_blob_request{
-				.Blob         = request.Blob,
-				.MaximumBytes = request.MaximumBytes,
-			},
-			workStop);
-		if (*aRead.Cached) {
-			aRead.Bytes = std::move(**aRead.Cached);
-			return;
-		}
-		if (aRead.Cached->error() != git_cache_failure::object_mismatch
-			|| !sparse_review(*aSelected) || blob_authority_for(*aSelected) != aAuthorization
-			|| blob_authorization_generation(aActor, aAuthorization) != aAdmittedGeneration) {
-			return;
-		}
-		auto selectedPair = std::optional<core::comparison_pair>{ };
-		{
+		const bool sparse       = sparse_review(*aSelected);
+		auto       selectedPair = std::optional<core::comparison_pair>{ };
+		if (sparse && blob_authority_for(*aSelected) == aAuthorization) {
 			std::scoped_lock lock{ aActor->BlobAuthorityMutex };
+			if (aActor->BlobAuthority != std::optional{ aAuthorization } || aActor->BlobAuthorityGeneration != aAdmittedGeneration) {
+				return;
+			}
 			if (aRead.PinnedSource) {
-				if (aActor->RealignmentAuthority != std::optional{ selected_diff_authority{ .Workbench = aRead.PinnedSource->Request.WorkbenchAuthority, .Diff = aRead.PinnedSource->Request.Diff } }) {
-					return;
+				if (aActor->RealignmentAuthority == std::optional{ selected_diff_authority{ .Workbench = aRead.PinnedSource->Request.WorkbenchAuthority, .Diff = aRead.PinnedSource->Request.Diff } }) {
+					selectedPair = aRead.PinnedSource->Request.Diff.Comparison;
 				}
-				selectedPair = aRead.PinnedSource->Request.Diff.Comparison;
 			} else if (aActor->SelectedBlobGrant && exact_selected_blob_request(*aActor->SelectedBlobGrant, request)) {
 				aRead.SelectedGrantSequence = aActor->SelectedBlobGrantSequence;
 				selectedPair                = aActor->SelectedBlobGrant->Request.Diff.Comparison;
-			} else if (const auto prepared = std::ranges::find_if(
-						   aActor->PreparedGrants,
-						   [&request](const workbench_selected_diff_observation& aGrant) {
-							   return exact_selected_blob_request(aGrant, request);
-						   });
+			} else if (const auto prepared = std::ranges::find_if(aActor->PreparedGrants, [&request](const workbench_selected_diff_observation& aGrant) {
+						   return exact_selected_blob_request(aGrant, request);
+					   });
 					   prepared != aActor->PreparedGrants.end()) {
-				// [[BPR-1327]]. A prepared file's own blob.
 				aRead.PreparedGrantSequence = aActor->PreparedGrantSequence;
 				selectedPair                = prepared->Request.Diff.Comparison;
 			}
 			if (selectedPair) {
-				// Bytes already read and verified for this authority need
-				// no second network read.
-				aRead.Bytes = retained_blob(*aActor, request.Blob);
-				if (aRead.Bytes && aRead.Bytes->size() > request.MaximumBytes) {
-					aRead.Bytes.reset();
-					aRead.RetainedOverLimit = true;
+				const auto retained = std::ranges::find(aActor->RetainedBlobs, request.Blob, &retained_sparse_blob::Blob);
+				if (retained != aActor->RetainedBlobs.end()) {
+					if (retained->Bytes.size() > request.MaximumBytes) {
+						aRead.Observation.Status = diff_blob_status::materialization_limit;
+					} else {
+						aRead.Bytes = retained->Bytes;
+					}
+					return;
 				}
 			}
 		}
-		if (aRead.Bytes || aRead.RetainedOverLimit || !selectedPair
-			|| (!aRead.PinnedSource && !aRead.SelectedGrantSequence && !aRead.PreparedGrantSequence)) {
+		auto cached = aActor->Cache->materialize_blob({ .Blob = request.Blob, .MaximumBytes = request.MaximumBytes }, workStop);
+		if (cached) {
+			aRead.Bytes = std::move(*cached);
+			return;
+		}
+		if (cached.error() == git_cache_failure::cancelled) {
+			aRead.Observation.Status = diff_blob_status::cancelled;
+		} else if (cached.error() == git_cache_failure::quota_exceeded) {
+			aRead.Observation.Status = diff_blob_status::materialization_limit;
+		} else if (!sparse && cached.error() == git_cache_failure::object_mismatch) {
+			aRead.Observation.Status = diff_blob_status::missing;
+		}
+		if (cached.error() != git_cache_failure::object_mismatch || !selectedPair) {
 			return;
 		}
 		if (aRead.PinnedSource) {
@@ -1346,6 +1343,12 @@ namespace bpr::application {
 		} else if (!durably_sparse_anchor(*aActor, *aSelected,
 										  request.Side == core::diff_side::left ? selectedPair->Left : selectedPair->Right, workStop, aInspectedPair)) {
 			return;
+		}
+		{
+			std::scoped_lock lock{ aActor->BlobAuthorityMutex };
+			if (!aRead.authorized_by(*aActor, aAuthorization, aAdmittedGeneration)) {
+				return;
+			}
 		}
 		// [[BPR-1359]]. A prepared file's blob read for preparation alone:
 		// it yields to reviewer work on this actor, and is not spent at all
