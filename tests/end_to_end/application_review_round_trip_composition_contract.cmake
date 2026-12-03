@@ -4304,8 +4304,23 @@ function(bpr_verify_app_source_tree app_source_root)
 	# window_composition.hpp declares them. Private drafts and a local store
 	# only: no grant, provider, transport, mutation or publication path
 	# changes; the mutation-branch digests are unchanged.
+	# Main reseal over last-matching ebb827837..09ad8a8d3. Pinned-scope
+	# commits, each reviewed against its done card: [[BPR-2422]] 72c1b34f7,
+	# [[BPR-2423]] bfee204c3, [[BPR-2426]] 213a78076, [[BPR-2427]] 602cb10d9,
+	# [[BPR-2429]] 0a46c9f55, [[BPR-2437]] 7f5965201, [[BPR-2438]] c9cea3005
+	# and their merge 171d347d1 (Antigravity CLI and the per-agent web
+	# search setting: agent setup, discovery, qualification records, the
+	# tests-on fixture `agy` and its strict admission; the merge keeps
+	# main's skill delivery beside the lane's web search); [[BPR-2471]]
+	# 92e508da4 (main.cpp and profile_hosts.hpp gain the tests-on
+	# threads-im-in-v1 fixture); [[BPR-2476]] 6cf8d6b98 (a kept Seen marks
+	# the window's accepted read's comments read in the local ledger, and
+	# Home's unseen count follows the window's own pull request). Agent
+	# launch and local read state only: no grant, provider, transport,
+	# mutation or publication path changes; full-application and
+	# mutation-branch digests and the source inventory are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "3dae3cbd3491c67786137c66e0c0859789b7dd8a56fe3c570e36221e6da02c98"
+        "24fdd4b188438780ebfea8eae1630a9355ab35bc1718bbac10fca1784325df9f"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
