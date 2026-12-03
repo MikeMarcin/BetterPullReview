@@ -321,7 +321,7 @@ namespace bpr::qt {
 			case step::unknown:
 			case step::sign_in:
 			case step::acp_session:
-			case step::program:            break;
+			case step::program:        break;
 			}
 			return QObject::tr("%1's program can run").arg(name);
 		}

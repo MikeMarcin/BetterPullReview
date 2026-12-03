@@ -4801,12 +4801,12 @@ namespace bpr::application {
 	void agent_protocol_decoder::continue_native(std::string aHandle, const std::uint64_t aTurn)
 	{
 		// Preserve connection identities, but reset every bounded turn carrier.
-		auto       identities      = std::move(NativeFrameTurns);
-		auto       expectedCwd     = std::move(ExpectedWorkingDirectories);
-		auto       expectedSkills  = std::move(ExpectedSkillCommand);
-		auto       reportedCwd     = std::move(ReportedWorkingDirectory);
-		const auto reporting       = ReportActivity;
-		auto       version         = observed_tool_version();
+		auto       identities     = std::move(NativeFrameTurns);
+		auto       expectedCwd    = std::move(ExpectedWorkingDirectories);
+		auto       expectedSkills = std::move(ExpectedSkillCommand);
+		auto       reportedCwd    = std::move(ReportedWorkingDirectory);
+		const auto reporting      = ReportActivity;
+		auto       version        = observed_tool_version();
 		// [[BPR-2425]]. An ACP connection keeps its session's options, what
 		// reopening offered and its request identities.
 		auto       options         = std::move(AcpOptions);

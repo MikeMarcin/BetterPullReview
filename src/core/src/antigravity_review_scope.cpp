@@ -229,7 +229,7 @@ Follow the user's instructions and answer from the provided review context.
 		// (removing `search_web`, URL fetch, shell and write tools); the
 		// checkout remains unqualified (its workspace MCP server starts).
 		// clang-format off
-		// BEGIN RECORDED QUALIFICATIONS (scripts/antigravity_qualification.py record; do not edit by hand)
+		// Begin recorded qualifications (scripts/antigravity_qualification.py record; do not edit by hand)
 		static const auto recorded = std::vector<antigravity_qualification>{
 			{ .Platform        = agent_host_platform::macos_arm64,
 			  .Scope           = agent_review_scope::review_context,
@@ -242,7 +242,7 @@ Follow the user's instructions and answer from the provided review context.
 			  .LaunchArguments = { "--include-default-customizations=false", "--sandbox", "--agent=bpr-review" },
 			  .OwnSettingsFolder = true },
 		};
-		// END RECORDED QUALIFICATIONS
+		// End recorded qualifications
 		// clang-format on
 		return recorded;
 	}

@@ -450,7 +450,7 @@ namespace bpr::qt {
 					: aEntry.WebSearch == core::agent_web_search::own          ? QObject::tr("the agent's own configuration")
 																			   : QObject::tr("off");
 			case core::agent_field::instructions: return aEntry.Instructions == core::agent_instruction_delivery::message ? QObject::tr("in the message") : QObject::tr("system prompt");
-			case core::agent_field::skills: return aEntry.Skills == core::skill_delivery::copy ? QObject::tr("copied into the request") : QObject::tr("loaded natively");
+			case core::agent_field::skills:       return aEntry.Skills == core::skill_delivery::copy ? QObject::tr("copied into the request") : QObject::tr("loaded natively");
 			}
 			return { };
 		}

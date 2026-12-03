@@ -18,13 +18,15 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts" / "antigravity_qualification.py"
 sys.path.insert(0, str(REPO / "scripts"))
 import antigravity_qualification as course  # noqa: E402
+
+sys.path.insert(0, str(REPO))
+from scripts.contained_temporary_support import contained_temporary_directory  # noqa: E402
 
 
 def expect(condition: bool, message: str) -> None:
@@ -186,10 +188,16 @@ def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__, file=sys.stderr)
         return 2
-    with tempfile.TemporaryDirectory(prefix="bpr-agy-qualification-") as scratch:
-        check_recorder(Path(scratch))
-        if os.name != "nt":
-            check_course(Path(sys.argv[1]) / "agy", Path(scratch))
+    with contained_temporary_directory(prefix="bpr-agy-qualification-") as scratch:
+        try:
+            check_recorder(Path(scratch))
+            if os.name != "nt":
+                check_course(Path(sys.argv[1]) / "agy", Path(scratch))
+        finally:
+            # The course locks its checkout read-only; open it again so the
+            # contained root can be removed.
+            for folder, _, _ in os.walk(scratch):
+                os.chmod(folder, 0o700)
     print("antigravity-qualification:pass")
     return 0
 
