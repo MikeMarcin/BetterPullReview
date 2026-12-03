@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2497"
+  ],
+  "reserve_for": "agent-delta-size-limit",
+  "purpose": "",
+  "created": "2026-12-03T22:33:03.055399+00:00",
+  "base": "afaf3770d878c7b0dbac51f82e498911e7f3d4ab"
+}
