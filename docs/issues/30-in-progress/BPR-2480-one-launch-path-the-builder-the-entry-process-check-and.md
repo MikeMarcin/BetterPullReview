@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2480"
 title: "One launch path: the builder, the entry process, Check and the agent adapter render through the profile"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0134"]
 depends_on: ["BPR-2479"]
 priority: "P2"
