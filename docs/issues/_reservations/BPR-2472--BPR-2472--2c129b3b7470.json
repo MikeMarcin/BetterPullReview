@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2472"
+  ],
+  "reserve_for": "cli-tool-qualification",
+  "purpose": "Qualify the GitHub CLI executable once per connection",
+  "created": "2026-12-03T05:54:44.070011+00:00",
+  "base": "8453e1d9e7dd64d60823dd1114e1c5d61bb582c6"
+}
