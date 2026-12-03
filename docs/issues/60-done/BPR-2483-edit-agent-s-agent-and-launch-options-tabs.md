@@ -25,3 +25,18 @@ Qt: Edit agent's two tabs built from the Settings pages' rows, switches and segm
 - **AC04:** No profile, edited, imported or damaged on disk, starts a launch the core's argument checks refuse today; such a profile cannot be saved or applied, and the editor names the rule and the argument.
 - **AC05:** A required part is rendered whatever a profile says; a hardening part can be not sent only by a custom agent, and that is shown on the Launch Options tab, in the argument list and in an import's preview.
 - **AC17:** The Agent tab holds Name, Speaks, Program, Model, Effort, Scratch folder starts and Build and run tests, and shows the entry's arguments and its profile's name read-only under Program. Arguments, Check, MCP servers, Web search, Instructions, Skills, Strict run checks and Rely on the launcher's sandbox are on Launch Options with the values and the warnings they have today. On both tabs an on/off setting is the Settings pages' switch row and a choice among named values is their segmented choice.
+
+## Early owner look (checkpoint)
+
+Offered ahead of [[BPR-2487]]'s AC13, not a gate on this card. Frozen tests-on
+build of `597019b4b` at `/Users/jaeger/bpr-2483-launch-options-v001.f3_vzsql`
+(`--attended-launch-options-look` with the fixture agent as Work Claude, a
+launcher that drops the system prompt, two changes from its Standard; the
+launcher `--check` reached `ATTENDED_LAUNCH_OPTIONS_SHOWN` and started no real
+agent). Attended session `7d9b50de2deec6dbff4fd04cbef858db`, state
+`/Users/jaeger/.attended-review-state/launch-options-v001-2026-12-03/state`,
+cursor 9, served over Tailscale; one Accept/Reject each:
+`edit-agent-agent-tab`, `edit-agent-launch-options`, `edit-agent-test-window`
+(revision `launch-options-v001`). Next: read from cursor 9, record the verdicts
+here, rework from any Reject note, stop the host with the attended-review
+`stop` and remove the root with `freeze_attended_build.py remove`.
