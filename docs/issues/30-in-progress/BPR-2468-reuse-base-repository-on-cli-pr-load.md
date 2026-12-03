@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2468"
 title: "Open a GitHub CLI pull request with its embedded base repository"
-status: "Ready"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P2"
