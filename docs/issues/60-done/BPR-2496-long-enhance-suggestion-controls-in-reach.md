@@ -7,7 +7,7 @@ rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["mac", "windows", "linux"]
-metadata: {"kind":"defect","found_by":"owner, 2026-12-03: drafting a comment, Enhance's long suggestion pushed its controls off the bottom of the window and the drawer could not be scrolled to reach them","related_cards":["BPR-2051","BPR-2158","BPR-2273","BPR-1740"],"related_rfcs":[],"revision":"b219e0b55","id_reservation":"docs/issues/_reservations/BPR-2496--BPR-2496--bb95cbed732c.json","acceptance":["AC1","AC2","AC3","AC4"]}
+metadata: {"kind":"defect","found_by":"owner, 2026-12-03: drafting a comment, Enhance's long suggestion pushed its controls off the bottom of the window and the drawer could not be scrolled to reach them","related_cards":["BPR-2051","BPR-2158","BPR-2273","BPR-1740"],"related_rfcs":[],"revision":"b219e0b55","reservation":"docs/issues/_reservations/BPR-2496--BPR-2496--bb95cbed732c.json","acceptance":["AC1","AC2","AC3","AC4"]}
 acceptance: []
 ---
 
