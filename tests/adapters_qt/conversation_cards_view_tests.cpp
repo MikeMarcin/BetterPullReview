@@ -2771,6 +2771,87 @@ namespace {
 } // namespace
 
 namespace {
+	// [[BPR-2493]]. The owner, 2026-12-03: a review thread whose anchored
+	// code has changed since it was posted shows a clear Outdated mark on its
+	// card in Discuss. Only GitHub's outdated state wears it; a thread the
+	// shown comparison cannot place, or one on the whole file, does not. The
+	// mark is words in an outline, says what it means on hover, and is named
+	// to assistive technology; a resolved thread keeps it beside its check.
+	void test_an_outdated_thread_wears_the_outdated_mark(const QString& aDirectory = { })
+	{
+		using availability = application::github_conversation_anchor_availability;
+		auto outdated      = [](const std::string& aId, const std::string& aPath, const bool aResolved) {
+			auto value               = thread(aId, aPath, 4U, true, aResolved);
+			value.Line               = std::nullopt;
+			value.OriginalLine       = 4U;
+			value.AnchorAvailability = availability::outdated_revision;
+			value.Outdated           = true;
+			return value;
+		};
+		auto elsewhere               = thread("t-elsewhere", "src/c.cpp", 7U);
+		elsewhere.AnchorAvailability = availability::selected_comparison_mismatch;
+		auto whole                   = thread("t-whole", "src/d.cpp", 0U);
+		whole.Line                   = std::nullopt;
+		whole.AnchorAvailability     = availability::file_level;
+
+		qt::conversation_cards_view view;
+		view.resize(520, 900);
+		view.set_feed(true);
+		view.show();
+		QApplication::processEvents();
+		view.adopt({ thread("t-current", "src/a.cpp", 10U), reply("c-current", "t-current", "ana", "This still reads the old field."),
+					 outdated("t-outdated", "src/b.cpp", false), reply("c-outdated", "t-outdated", "ben", "Does the retry still need the lock?"),
+					 outdated("t-done", "src/b.cpp", true), reply("c-done", "t-done", "ana", "Fixed in the next commit."),
+					 elsewhere, reply("c-elsewhere", "t-elsewhere", "ben", "Placed on another comparison."),
+					 whole, reply("c-whole", "t-whole", "ana", "On the whole file.") });
+		view.set_scope(qt::cards_scope::whole_pull_request);
+		// Discuss folds a file's resolved threads into its row; opened, the
+		// resolved one is listed.
+		view.reveal_folded("t-done");
+		QApplication::processEvents();
+		const auto card = [&view](const std::string& aId) -> const qt::thread_card* {
+			const auto found = std::ranges::find(view.cards(), aId, &qt::thread_card::Id);
+			return found == view.cards().end() ? nullptr : &*found;
+		};
+		const auto marked = [&](const std::string& aId) {
+			const auto* const value = card(aId);
+			return value != nullptr && value->OutdatedMark && !view.closed_meta(*value).Outdated.isEmpty();
+		};
+		expect(marked("t-outdated"), "GitHub's outdated thread wears the Outdated mark on its closed card");
+		expect(marked("t-done"), "a resolved outdated thread keeps the mark");
+		for (const auto* id : { "t-current", "t-elsewhere", "t-whole" }) {
+			const auto* const value = card(id);
+			expect(value != nullptr && !value->OutdatedMark && view.closed_meta(*value).Outdated.isEmpty(), std::string{ "no mark on a thread GitHub does not call outdated: " } + id);
+		}
+		if (const auto* const done = card("t-done"); done != nullptr) {
+			const auto meta = view.closed_meta(*done);
+			expect(!meta.Resolved.isEmpty() && meta.Outdated.right() < meta.Resolved.left() && meta.Replies <= meta.Outdated.left(),
+				   "the mark stands left of the resolved check, and the replies start left of it");
+			const auto rect = QRectF{ done->Rect.translated(0, -view.verticalScrollBar()->value()) };
+			expect(rect.contains(meta.Outdated), "the mark is inside its card");
+			const auto words = QFontMetrics{ view.font() }.horizontalAdvance(QStringLiteral("Outdated"));
+			expect(meta.Outdated.width() > words * 0.8, "the mark is wide enough for its word");
+		}
+		// The word's meaning on hover, anchored to the mark.
+		if (const auto* const value = card("t-outdated"); value != nullptr) {
+			const auto centre = view.closed_meta(*value).Outdated.center().toPoint();
+			qt::hide_anchored_tooltip();
+			auto help = QHelpEvent{ QEvent::ToolTip, centre, view.viewport()->mapToGlobal(centre) };
+			QApplication::sendEvent(view.viewport(), &help);
+			const auto* const tip = qobject_cast<const QLabel*>(qt::anchored_tooltip());
+			expect(tip != nullptr && tip->text() == QStringLiteral("Outdated: this thread's line has changed since it was written"), "hovering the mark says what it means");
+			qt::hide_anchored_tooltip();
+		}
+		if (!aDirectory.isEmpty()) {
+			expect(view.grab().save(aDirectory + QStringLiteral("/bpr-2493-outdated-mark.png")), "render: the Outdated mark");
+		}
+		// Open, the card's header says so in words, as before.
+		view.open_thread("t-outdated");
+		QApplication::processEvents();
+		auto* const state = view.open_card() != nullptr ? view.open_card()->findChild<QWidget*>(QStringLiteral("threadState")) : nullptr;
+		expect(state != nullptr && state->accessibleName() == QStringLiteral("Outdated"), "the open card names its state Outdated");
+	}
+
 	// [[BPR-1084]]. The reply written in place shows a small mark when its
 	// body carries a suggested change: native in a thread on a current head
 	// line, text only in an outdated thread, a file comment or on the base
@@ -5214,6 +5295,11 @@ auto main(int argc, char** argv) -> int
 		std::cout << "render-line-numbers:pass\n";
 		return EXIT_SUCCESS;
 	}
+	if (argc > 2 && std::string_view{ argv[1] } == "--render-outdated-mark") {
+		test_an_outdated_thread_wears_the_outdated_mark(QString::fromLocal8Bit(argv[2]));
+		std::cout << "render-outdated-mark:pass\n";
+		return EXIT_SUCCESS;
+	}
 	if (argc > 2 && std::string_view{ argv[1] } == "--render-closed-drafts") {
 		test_my_closed_draft_reads_as_a_draft(QString::fromLocal8Bit(argv[2]));
 		std::cout << "render-closed-drafts:pass\n";
@@ -5297,6 +5383,7 @@ auto main(int argc, char** argv) -> int
 	test_reply_in_place_has_the_composers_label_controls();
 	test_a_reply_suggestion_is_marked_native_or_text_only();
 	test_an_outdated_thread_takes_a_reply_with_a_quiet_note();
+	test_an_outdated_thread_wears_the_outdated_mark();
 	test_a_thread_github_refuses_offers_no_reply();
 	test_published_suggestions_show_against_their_lines();
 	test_endpoint_changes_retain_exact_body_annotations();

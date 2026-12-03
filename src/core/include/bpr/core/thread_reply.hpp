@@ -86,6 +86,33 @@ namespace bpr::core {
 	/// ([[BPR-1746]]).
 	[[nodiscard]] auto decide_thread_reply(const thread_reply_facts& aFacts) noexcept -> thread_reply_decision;
 
+	/// \brief [[BPR-2493]]. What decides whether a conversation's card
+	/// wears the Outdated mark.
+	struct thread_outdated_mark_facts
+	{
+		/// A review thread on a file, not a pull request comment or a
+		/// review's summary.
+		bool ReviewThread = false;
+		/// Posted on GitHub: not my draft, my unsent reply or my Local
+		/// comment, which say where they stand in their own notice.
+		bool Published = false;
+		/// GitHub's `isOutdated`: the code the thread was written on has
+		/// changed since, and its position no longer maps to the head.
+		bool Outdated = false;
+
+		auto operator<=>(const thread_outdated_mark_facts&) const = default;
+	};
+
+	/// \brief [[BPR-2493]]. Whether a card shows the Outdated mark.
+	/// \details The owner, 2026-12-03: a review thread whose anchored code
+	/// has changed since it was posted shows a clear Outdated mark on its
+	/// card in Discuss. Only GitHub's own outdated state counts. A thread the
+	/// shown comparison cannot place (another comparison selected, a
+	/// whole-file thread, a missing side or line) is not outdated on GitHub
+	/// and wears no mark. A resolved thread keeps the mark beside its check,
+	/// as GitHub's web interface shows both.
+	[[nodiscard]] auto decide_thread_outdated_mark(const thread_outdated_mark_facts& aFacts) noexcept -> bool;
+
 	/// \brief [[BPR-1745]]. The saved reply a thread's Reply opens
 	/// again: the latest thread-bound reply to `aThread` still being written
 	/// or being published, wherever it was written.

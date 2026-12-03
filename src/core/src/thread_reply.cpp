@@ -28,6 +28,11 @@ namespace bpr::core {
 		return { .Route = thread_reply_route::on_line, .Refusal = thread_reply_refusal::none };
 	}
 
+	auto decide_thread_outdated_mark(const thread_outdated_mark_facts& aFacts) noexcept -> bool
+	{
+		return aFacts.ReviewThread && aFacts.Published && aFacts.Outdated;
+	}
+
 	auto reopen_thread_reply(const std::span<const review_comment_draft> aDrafts, const std::string_view aThread) -> std::optional<review_draft_id>
 	{
 		// The latest, as `reopen_draft_at` picks: a store lists drafts in the

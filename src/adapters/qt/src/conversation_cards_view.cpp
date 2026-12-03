@@ -230,6 +230,21 @@ namespace bpr::qt {
 		constexpr int resolved_size = 14;
 		constexpr int resolved_slot = resolved_size + 6;
 
+		/// [[BPR-2493]]. The Outdated mark: GitHub's word for the state, in
+		/// a hairline outline as GitHub draws its label, so it reads as a
+		/// state and not as a name; its words say it without the colour.
+		constexpr int outdated_padding = 6;
+
+		[[nodiscard]] auto outdated_mark_words() -> QString
+		{
+			return QStringLiteral("Outdated");
+		}
+
+		[[nodiscard]] auto outdated_mark_sentence() -> QString
+		{
+			return QStringLiteral("Outdated: this thread's line has changed since it was written");
+		}
+
 		[[nodiscard]] auto text(const std::string& aValue) -> QString
 		{
 			return QString::fromUtf8(aValue.data(), static_cast<qsizetype>(aValue.size()));
@@ -3652,6 +3667,8 @@ namespace bpr::qt {
 
 			card.AnchorUnavailable = !node.Path.empty() && node.AnchorAvailability != application::github_conversation_anchor_availability::current;
 			card.Outdated          = node.Outdated || card.AnchorUnavailable;
+			// [[BPR-2493]]. Only GitHub's outdated state wears the mark.
+			card.OutdatedMark = core::decide_thread_outdated_mark({ .ReviewThread = isThread && !node.Path.empty(), .Published = !card.Draft, .Outdated = node.Outdated });
 			// [[BPR-1745]]. The core decides where a reply to the thread
 			// goes; an outdated one takes it without a line, as GitHub does.
 			// [[BPR-1746]]. GitHub's `viewerCanReply` and the lock,
@@ -4740,7 +4757,7 @@ namespace bpr::qt {
 					first.replace(QLatin1Char{ '`' }, QString{ });
 					first.replace(QLatin1Char{ '\n' }, QLatin1Char{ ' ' });
 					set_if_changed(chip->toolTip(), [chip](const QString& aValue) { chip->setToolTip(aValue); }, QStringLiteral("Line %1, %2: %3").arg(card.Line.value_or(0U)).arg(author, first.size() > 70 ? first.left(70) + QChar{ 0x2026 } : first));
-					set_if_changed(chip->accessibleName(), [chip](const QString& aValue) { chip->setAccessibleName(aValue); }, QStringLiteral("Thread on line %1, %2%3, %4").arg(card.Line.value_or(0U)).arg(author).arg(card.UnreadCount > 0U ? QStringLiteral(", %1 new").arg(card.UnreadCount) : QString{ }).arg(aDown ? QStringLiteral("below") : QStringLiteral("above")));
+					set_if_changed(chip->accessibleName(), [chip](const QString& aValue) { chip->setAccessibleName(aValue); }, QStringLiteral("Thread on line %1, %2%3%4, %5").arg(card.Line.value_or(0U)).arg(author).arg(card.OutdatedMark ? QStringLiteral(", outdated") : QString{ }).arg(card.UnreadCount > 0U ? QStringLiteral(", %1 new").arg(card.UnreadCount) : QString{ }).arg(aDown ? QStringLiteral("below") : QStringLiteral("above")));
 				}
 				chip->updateGeometry();
 				const auto size = chip->sizeHint();
@@ -4880,6 +4897,19 @@ namespace bpr::qt {
 				aPainter.setPen(colours.SignalInk);
 				aPainter.drawText(meta.UnsentReply.adjusted(16.0, 0.0, 1.0, 0.0), Qt::AlignRight | Qt::AlignVCenter, words);
 				paint_conversation_glyph(aPainter, QRectF{ meta.UnsentReply.left(), top + (nameH - 12) / 2.0, 12.0, 12.0 }, conversation_glyph::edit, colours.SignalInk);
+				aPainter.restore();
+			}
+			// [[BPR-2493]]. The owner, 2026-12-03: an outdated thread shows a
+			// clear Outdated mark on its card. Quiet ink in a hairline
+			// outline; on a resolved card it fades with the card.
+			if (!meta.Outdated.isEmpty()) {
+				const auto pill = meta.Outdated.adjusted(0.5, 0.5, -0.5, -0.5);
+				aPainter.save();
+				aPainter.setPen(QPen{ colours.Faint, 1.0 });
+				aPainter.setBrush(Qt::NoBrush);
+				aPainter.drawRoundedRect(pill, pill.height() / 2.0, pill.height() / 2.0);
+				aPainter.setPen(colours.Ink2);
+				aPainter.drawText(meta.Outdated, Qt::AlignCenter, outdated_mark_words());
 				aPainter.restore();
 			}
 			if (!meta.NewCount.isEmpty()) {
@@ -5198,6 +5228,13 @@ namespace bpr::qt {
 			meta.UnsentReply = QRectF{ static_cast<qreal>(right - w - 16), top, static_cast<qreal>(w + 16), static_cast<qreal>(nameH) };
 			right -= w + 16 + 8;
 		}
+		if (aCard.OutdatedMark) {
+			const auto metrics = QFontMetrics{ scaled(font(), 0.92) };
+			const auto w       = metrics.horizontalAdvance(outdated_mark_words()) + (2 * outdated_padding);
+			const auto h       = std::min(nameH, metrics.height() + 2);
+			meta.Outdated      = QRectF{ static_cast<qreal>(right - w), top + ((nameH - h) / 2.0), static_cast<qreal>(w), static_cast<qreal>(h) };
+			right -= w + 8;
+		}
 		meta.Replies = right;
 		return meta;
 	}
@@ -5244,6 +5281,11 @@ namespace bpr::qt {
 				}
 				// The name sits right below the mark it names ([[BPR-1083]]
 				// v004), also when the rail is hovered.
+				// [[BPR-2493]]. The Outdated mark says what it means.
+				if (const auto outdated = closed_meta(card).Outdated; !outdated.isEmpty() && outdated.contains(QPointF{ point })) {
+					show_anchored_tooltip(*viewport(), outdated.toAlignedRect(), outdated_mark_sentence());
+					return true;
+				}
 				const auto mark = mark_rect(card);
 				if (mark.contains(point) || rail_rect(card).adjusted(-3.0, 0.0, 3.0, 0.0).contains(QPointF{ point })) {
 					show_anchored_tooltip(*viewport(), mark.isEmpty() ? rail_rect(card).toAlignedRect() : mark, card.Posts.front().Name);

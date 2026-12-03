@@ -434,6 +434,9 @@ namespace bpr::qt {
 		bool ResolutionPermitted = true;
 		bool Outdated            = false;
 		bool AnchorUnavailable   = false;
+		/// [[BPR-2493]]. The closed card wears the Outdated mark:
+		/// `core::decide_thread_outdated_mark` on GitHub's own outdated state.
+		bool OutdatedMark = false;
 		/// [[BPR-1745]]. GitHub reports the thread outdated, and the
 		/// core answers it by the thread (`core::thread_reply_route::on_thread`):
 		/// Reply is offered without a line, and the reply field says quietly
@@ -532,6 +535,9 @@ namespace bpr::qt {
 		QRectF NewCount;
 		/// "Draft reply" and its pencil, left of the count; empty without one.
 		QRectF UnsentReply;
+		/// [[BPR-2493]]. The outlined "Outdated" mark, left of the draft
+		/// reply; empty when the thread is not outdated.
+		QRectF Outdated;
 		/// The right edge the reply count and the repliers' faces start from.
 		int Replies = 0;
 	};

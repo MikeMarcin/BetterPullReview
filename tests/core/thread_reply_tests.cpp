@@ -150,6 +150,19 @@ namespace {
 		expect(apply(saved, publish).Accepted.Draft.State == review_draft_state::publishing, "it can be published");
 	}
 
+	void outdated_mark()
+	{
+		// [[BPR-2493]]. The owner, 2026-12-03: an outdated thread's card in
+		// Discuss shows a clear Outdated mark.
+		Scenario = "outdated_mark";
+		expect(decide_thread_outdated_mark({ .ReviewThread = true, .Published = true, .Outdated = true }), "a posted review thread GitHub reports outdated wears the mark");
+		expect(!decide_thread_outdated_mark({ .ReviewThread = true, .Published = true, .Outdated = false }),
+			   "a current thread wears none, also when the comparison shown cannot place it");
+		expect(!decide_thread_outdated_mark({ .ReviewThread = false, .Published = true, .Outdated = true }), "a pull request comment or review summary is never outdated");
+		expect(!decide_thread_outdated_mark({ .ReviewThread = true, .Published = false, .Outdated = true }), "my draft or Local comment says where it stands in its own notice");
+		expect(!decide_thread_outdated_mark({ }), "nothing known, no mark");
+	}
+
 	void standing()
 	{
 		Scenario         = "standing";
@@ -170,6 +183,7 @@ auto main() -> int
 	reopen();
 	reducer();
 	standing();
+	outdated_mark();
 	if (Failures != 0) {
 		std::cerr << Failures << " expectation(s) failed\n";
 		return EXIT_FAILURE;

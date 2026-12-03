@@ -179,6 +179,12 @@ try {
 		expect(listed().contains(id), "an outdated thread of mine is listed: " + id);
 	}
 	expect(!listed().contains(t430), "a thread I never wrote in is not");
+	// [[BPR-2493]]. Each outdated one wears the Outdated mark on its card,
+	// from GitHub's own state; no other card of mine does.
+	for (const auto& card : cards->cards()) {
+		expect(card.OutdatedMark == outdated.contains(card.Id), "the Outdated mark follows GitHub's outdated state: " + card.Id);
+		expect(!card.OutdatedMark || card.Id == cards->open_thread_id() || !cards->closed_meta(card).Outdated.isEmpty(), "an outdated closed card draws its mark: " + card.Id);
+	}
 	render(QStringLiteral("after-threads-youre-in"));
 
 	// ---- With Hide resolved: what I am in that is still open ---------------

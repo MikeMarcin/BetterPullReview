@@ -390,7 +390,15 @@ the gesture's origin): the thread opens at the post, selected, in view and
 holding the keyboard, Discuss's hiding filters turned off and said as above.
 On arrival the post's amber wash is drawn stronger with an amber ring, held
 for 0.7 seconds, then dissolves over 0.65 seconds to the pick's resting wash:
-a dissolve, not motion. An outdated thread is listed in Discuss, and Open in
+a dissolve, not motion. An outdated thread is listed in Discuss, and its
+closed card wears an **Outdated** mark ([[BPR-2493]], the owner, 2026-12-03):
+the word in a hairline outline, in the secondary ink, at the right of the
+author row left of the new count and the resolved check, faded with a
+resolved card. Only GitHub's own outdated state (`isOutdated`) wears it
+(`core::decide_thread_outdated_mark`); a thread the shown comparison cannot
+place, or one on the whole file, does not. Hovering the mark says
+"Outdated: this thread's line has changed since it was written", and a
+thread's chip names it outdated. Open in
 Review now opens it among its file's threads without a line, as a Threads
 pick does, saying so in the status bar. A pull request comment or review
 summary is not on a file: Review has no place for it, so its Open in Review
