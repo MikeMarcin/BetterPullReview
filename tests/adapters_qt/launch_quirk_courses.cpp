@@ -11,8 +11,12 @@
 /// the old command line (a part a release changed), the core's checks are
 /// shown to refuse it and the old list run by hand shows the failure.
 ///
-/// The remedies that name the setting and the Try this fix press are
-/// [[BPR-2485]]'s; these courses gain that step there. Nothing here starts a
+/// [[BPR-2485]] (AC08, AC09): each course whose failure the command line's
+/// shape causes then takes the remedy step. The failure names the setting
+/// (`application::offered_launch_remedies`), Try this fix runs once with
+/// that edit and answers, the agent's next plain run still fails, and Keep
+/// this fix saves the edit with the agent's identity. A course whose fix is
+/// not a shape edit shows that no Fix is offered. Nothing here starts a
 /// real Claude Code, Codex or Antigravity CLI.
 ///
 ///     launch_quirk_courses FIXTURE_AGENT_FOLDER
@@ -21,6 +25,7 @@
 #include "bpr/adapters/agent/agent_process_launcher.hpp"
 #include "bpr/application/agent_program_resolution.hpp"
 #include "bpr/application/launch_options.hpp"
+#include "bpr/core/agent_configuration.hpp"
 #include "bpr/core/agent_entry.hpp"
 #include "bpr/core/antigravity_review_scope.hpp"
 #include "bpr/core/launch_profile.hpp"
@@ -34,6 +39,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <iostream>
 #include <iterator>
 #include <memory>
@@ -127,10 +133,16 @@ namespace {
 			if (aRun.Skill) {
 				supplement->Skills.push_back({ .Name = "fixture-voice", .Source = std::string{ core::stable_name(core::skill_source::personal) }, .Origin = "~/.claude/skills", .Text = "---\nname: fixture-voice\ndescription: \"Fixture.\"\n---\nFIXTURE_STAGED_GUIDANCE.\n" });
 			}
-			auto options          = aRun.Options;
-			options.Instructions  = Entry.Instructions;
-			options.SkillDelivery = Entry.Skills;
-			options.WebSearch     = Entry.WebSearch;
+			auto options = aRun.Options;
+			// [[BPR-2485]]. Try this fix: the run reads its delivery from the
+			// tried entry and carries its profile; the list keeps the entry.
+			const auto& delivery  = Tried ? *Tried : Entry;
+			options.Instructions  = delivery.Instructions;
+			options.SkillDelivery = delivery.Skills;
+			if (Tried) {
+				options.TriedLaunch = core::entry_launch_profile(*Tried);
+			}
+			options.WebSearch = Entry.WebSearch;
 			if (aRun.ReportMarker) {
 				options.SystemInstructions = std::string{ course_instructions };
 			}
@@ -154,6 +166,16 @@ namespace {
 			Entry = aEntry;
 			Seen.clear();
 			return Process.run(build(aRun), 60'000, [this](const application::agent_stream_event& aEvent) { Seen.push_back(aEvent); });
+		}
+
+		/// RFC-BPR-0134 ([[BPR-2485]], AC09). Try this fix: one run of
+		/// \p aEntry, which stays the list's entry, with \p aTried's edit.
+		[[nodiscard]] auto try_fix(const core::agent_entry& aEntry, const core::agent_entry& aTried, const course_run& aRun) -> application::agent_run_result
+		{
+			Tried       = aTried;
+			auto result = run(aEntry, aRun);
+			Tried.reset();
+			return result;
 		}
 
 		/// The arguments \p aEntry's launch is started with, rendered as
@@ -216,7 +238,9 @@ namespace {
 		application::agent_entry_process                 Process;
 		core::agent_entry                                Base;
 		/// The agent the next launch is built for.
-		core::agent_entry                            Entry;
+		core::agent_entry Entry;
+		/// Try this fix's agent for the next launch only.
+		std::optional<core::agent_entry>             Tried;
 		std::vector<application::agent_stream_event> Seen;
 	};
 
@@ -235,6 +259,29 @@ namespace {
 	[[nodiscard]] auto signed_out(const application::agent_run_result& aResult) -> bool
 	{
 		return aResult.Outcome == application::agent_run_outcome::protocol_failure && aResult.ProtocolFailure == application::agent_protocol_failure::not_signed_in;
+	}
+
+	/// RFC-BPR-0134 ([[BPR-2485]], AC08, AC09). The remedy step of a Shape
+	/// course: the failure \p aOld names (or \p aFailure, what only a test
+	/// sees) offers \p aExpected first, the setting the failure card names;
+	/// Try this fix runs once with that edit and answers; the agent's next
+	/// plain run still fails, since nothing was saved; Keep this fix saves
+	/// the edit with the agent's identity, and its runs answer.
+	void remedy_step(course& aCourse, const core::agent_entry& aFailing, const course_run& aRun, const std::optional<core::launch_failure> aFailure, const core::launch_remedy aExpected,
+					 const std::string& aCard, const std::function<bool(const application::agent_run_result&)>& aStillFails)
+	{
+		expect(aFailure.has_value(), aCard + ": the run's failure is one the command line's shape causes");
+		const auto offered = application::offered_launch_remedies(aFailing, *aFailure);
+		std::cout << aCard << " remedy: " << core::stable_name(*aFailure) << " -> " << (offered.empty() ? std::string{ "none" } : std::string{ core::stable_name(offered.front()) }) << '\n';
+		expect(!offered.empty() && offered.front() == aExpected && core::launch_remedy_edits(aExpected), aCard + ": the failure names the setting " + std::string{ core::stable_name(aExpected) });
+		const auto kept = core::entry_with_launch_remedy(aFailing, aExpected);
+		expect(kept.has_value() && !application::inspect_entry_launches(*kept), aCard + ": the edit is one the editor could save");
+		const auto tried = aCourse.try_fix(aFailing, *kept, aRun);
+		expect(answered(tried), aCard + ": with Try this fix the run answers: " + said(tried));
+		expect(aStillFails(aCourse.run(aFailing, aRun)), aCard + ": Try this fix changed that run only");
+		expect(core::keeps_agent_identity(aFailing, *kept), aCard + ": Keep this fix keeps the agent's identity, so its conversation continues");
+		const auto saved = aCourse.run(*kept, aRun);
+		expect(answered(saved), aCard + ": kept, its runs answer: " + said(saved));
 	}
 
 	/// [[BPR-2467]] (Shape, spelling). A launcher that starts Claude in the
@@ -258,6 +305,8 @@ namespace {
 		std::cout << "BPR-2467 before: " << said(old) << '\n';
 		expect(old.Outcome == application::agent_run_outcome::protocol_failure && old.ProtocolFailure == application::agent_protocol_failure::working_directory_mismatch && old.ReportedWorkingDirectory == folder,
 			   "BPR-2467: folders written --add-dir PATH start the run in its scratch folder");
+		remedy_step(c, before, run, application::launch_failure_of(old), core::launch_remedy::write_folders_joined, "BPR-2467",
+					[](const application::agent_run_result& aResult) { return aResult.ProtocolFailure == application::agent_protocol_failure::working_directory_mismatch; });
 		auto after       = before;
 		after.Launch     = std::nullopt;
 		const auto fixed = c.run(after, run);
@@ -279,6 +328,7 @@ namespace {
 		const auto old = c.run(with_launch(c.entry(), launch), run);
 		std::cout << "BPR-2306 before: " << said(old) << '\n';
 		expect(signed_out(old), "BPR-2306: print mode late is a failed sign-in through this launcher");
+		remedy_step(c, with_launch(c.entry(), launch), run, application::launch_failure_of(old), core::launch_remedy::print_first, "BPR-2306", signed_out);
 		const auto fixed = c.run(with_launch(c.entry(), claude_launcher()), run);
 		expect(answered(fixed), "BPR-2306: print mode first answers: " + said(fixed));
 	}
@@ -310,6 +360,7 @@ namespace {
 		const auto byHand = c.run_as_written(c.rendered(old, run));
 		std::cout << "BPR-2142 before, by hand: " << said(byHand) << '\n';
 		expect(!answered(byHand) && byHand.StandardError.find("Input must be provided") != std::string::npos, "BPR-2142: started anyway, the open list takes the launcher's argument");
+		remedy_step(c, old, run, application::launch_failure_of(byHand), core::launch_remedy::rules_before_print, "BPR-2142", [](const application::agent_run_result& aResult) { return !answered(aResult); });
 		const auto fixed = c.run(with_launch(c.entry(), claude_launcher()), run);
 		expect(answered(fixed), "BPR-2142: on Standard each list is closed and the run answers: " + said(fixed));
 	}
@@ -352,7 +403,7 @@ namespace {
 			auto       c    = course{ aAgents.Claude, core::agent_protocol::claude_stream_json, quirk("drops-system-prompt") };
 			const auto lost = c.test(c.entry());
 			std::cout << "Test this agent, drops-system-prompt: " << marks(lost.Row) << '\n';
-			expect(lost.Row.FirstFailure == core::launch_test_check::instructions && lost.Row.Remedy == core::launch_test_remedy::instructions_in_message,
+			expect(lost.Row.FirstFailure == core::launch_test_check::instructions && lost.Row.Remedy == core::launch_remedy::instructions_in_message,
 				   "Test this agent: instructions that never arrive fail Instructions and name the message");
 			auto message         = c.entry();
 			message.Instructions = core::agent_instruction_delivery::message;
@@ -364,8 +415,20 @@ namespace {
 			separate.Launch  = core::launch_profile{ .Base = core::launch_standard::claude_launcher, .Folders = core::launch_value_form::separate };
 			const auto moved = c.test(separate);
 			std::cout << "Test this agent, separate-folder-is-start: " << marks(moved.Row) << '\n';
-			expect(moved.Row.FirstFailure == core::launch_test_check::folder && moved.Row.Remedy == core::launch_test_remedy::write_folders_joined,
+			expect(moved.Row.FirstFailure == core::launch_test_check::folder && moved.Row.Remedy == core::launch_remedy::write_folders_joined,
 				   "Test this agent: a run started in its scratch folder fails Folder and names --add-dir=PATH");
+			// [[BPR-2485]]. Find a command line that works: the offered edits
+			// tried in order, a launch each, stopping at the row that passes.
+			auto       launches = std::size_t{ 1U };
+			const auto rows     = application::find_working_launch(separate, application::observe_launch_test(moved.Result, moved.Launch), [&c, &launches](const core::agent_entry& aTried) {
+				++launches;
+				const auto tested = c.test(aTried);
+				return std::optional{ application::observe_launch_test(tested.Result, tested.Launch) };
+			});
+			std::cout << "Find a command line that works, separate-folder-is-start: " << rows.size() << " row(s), first " << (rows.empty() ? "none" : std::string{ core::stable_name(rows.front().Remedy) }) << '\n';
+			expect(rows.size() == 1U && rows.front().Remedy == core::launch_remedy::write_folders_joined && rows.front().Row.passed() && launches <= core::launch_find_most_requests,
+				   "Find a command line that works: --add-dir=PATH passes and the search stops there");
+			expect(rows.front().Entry.Identity == separate.Identity && !rows.front().Entry.Launch.has_value(), "Use this saves Standard for a launcher, with the agent's identity");
 		}
 		{
 			auto c     = course{ aAgents.Claude, core::agent_protocol::claude_stream_json, quirk("print-first") };
@@ -376,14 +439,14 @@ namespace {
 			launch.Order    = order;
 			const auto late = c.test(with_launch(c.entry(), launch));
 			std::cout << "Test this agent, print-first: " << marks(late.Row) << '\n';
-			expect(late.Row.FirstFailure == core::launch_test_check::signed_in && late.Row.Remedy == core::launch_test_remedy::print_first,
+			expect(late.Row.FirstFailure == core::launch_test_check::signed_in && late.Row.Remedy == core::launch_remedy::print_first,
 				   "Test this agent: print mode late fails Signed in and names print first");
 		}
 		{
 			auto       c       = course{ aAgents.Claude, core::agent_protocol::claude_stream_json, quirk("drops-plugin-folder") };
 			const auto dropped = c.test(c.entry());
 			std::cout << "Test this agent, drops-plugin-folder: " << marks(dropped.Row) << '\n';
-			expect(dropped.Row.FirstFailure == core::launch_test_check::skills && dropped.Row.Remedy == core::launch_test_remedy::skills_copied,
+			expect(dropped.Row.FirstFailure == core::launch_test_check::skills && dropped.Row.Remedy == core::launch_remedy::skills_copied,
 				   "Test this agent: a skill that never loads fails Skills and names the copy");
 		}
 		{
@@ -403,6 +466,8 @@ namespace {
 		const auto run = course_run{ .ReportMarker = true };
 		const auto old = c.run(c.entry(), run);
 		expect(answered(old) && answer_text(old).find("No instruction marker arrived.") != std::string::npos, "BPR-2140: as a system prompt the instructions never arrive: " + said(old));
+		const auto lost = [](const application::agent_run_result& aResult) { return answer_text(aResult).find("No instruction marker arrived.") != std::string::npos; };
+		remedy_step(c, c.entry(), run, core::launch_failure::instructions_missing, core::launch_remedy::instructions_in_message, "BPR-2140", lost);
 		auto message         = c.entry();
 		message.Instructions = core::agent_instruction_delivery::message;
 		expect(core::entry_launch_profile(message)->Instructions == core::agent_instruction_delivery::message, "the profile's Delivery is the message");
@@ -418,6 +483,8 @@ namespace {
 		const auto run = course_run{ .ReportMarker = true };
 		const auto old = c.run(c.entry(), run);
 		expect(answered(old) && answer_text(old).find("No instruction marker arrived.") != std::string::npos, "BPR-2305: as developer instructions they never arrive: " + said(old));
+		remedy_step(c, c.entry(), run, core::launch_failure::instructions_missing, core::launch_remedy::instructions_in_message, "BPR-2305",
+					[](const application::agent_run_result& aResult) { return answer_text(aResult).find("No instruction marker arrived.") != std::string::npos; });
 		auto message         = c.entry();
 		message.Instructions = core::agent_instruction_delivery::message;
 		const auto fixed     = c.run(message, run);
@@ -434,6 +501,8 @@ namespace {
 		const auto old = c.run(c.entry(), run);
 		expect(old.Outcome == application::agent_run_outcome::protocol_failure && old.ProtocolFailure == application::agent_protocol_failure::skills_not_loaded,
 			   "BPR-2463: loaded by the agent, the skill never loads through this launcher: " + said(old));
+		remedy_step(c, c.entry(), run, application::launch_failure_of(old), core::launch_remedy::skills_copied, "BPR-2463",
+					[](const application::agent_run_result& aResult) { return aResult.ProtocolFailure == application::agent_protocol_failure::skills_not_loaded; });
 		auto copied      = c.entry();
 		copied.Skills    = core::skill_delivery::copy;
 		const auto fixed = c.run(copied, run);
@@ -452,6 +521,7 @@ namespace {
 		sends.WritingSettings = true;
 		const auto old        = c.run(with_launch(c.entry(), sends), writing);
 		expect(signed_out(old), "BPR-2259: this app's settings sent, the writing run is not signed in: " + said(old));
+		remedy_step(c, with_launch(c.entry(), sends), writing, application::launch_failure_of(old), core::launch_remedy::writing_settings_not_sent, "BPR-2259", signed_out);
 		const auto fixed = c.run(c.entry(), writing);
 		expect(answered(fixed), "BPR-2259: Standard for a launcher sends none and answers: " + said(fixed));
 	}
@@ -486,6 +556,10 @@ namespace {
 		launch.Yours      = { { .After = core::launch_part::print, .Arguments = { "--bare" } } };
 		const auto old    = c.run(with_launch(c.entry(), launch), run);
 		expect(signed_out(old), "BPR-1375: under --bare the run is not logged in: " + said(old));
+		// [[BPR-2485]], AC10. The fix is the reviewer's own argument taken
+		// out; no edit of the profile's shape is offered.
+		const auto bare = application::offered_launch_remedies(with_launch(c.entry(), launch), *application::launch_failure_of(old));
+		expect(std::ranges::none_of(bare, core::launch_remedy_edits), "BPR-1375: no Fix is offered");
 		expect(answered(c.run(c.entry(), run)), "BPR-1375: on Standard it answers");
 	}
 
@@ -497,6 +571,8 @@ namespace {
 		const auto run = course_run{ };
 		const auto old = c.run(c.entry(), run);
 		expect(!answered(old) && old.StandardError.find("'--cd'") != std::string::npos, "BPR-2441: --cd PATH exits naming it: " + said(old));
+		remedy_step(c, c.entry(), run, application::launch_failure_of(old), core::launch_remedy::work_folder_joined, "BPR-2441",
+					[](const application::agent_run_result& aResult) { return !answered(aResult); });
 		const auto fixed = c.run(with_launch(c.entry(), core::launch_profile{ .Base = core::launch_standard::codex_jsonl, .WorkFolder = core::launch_value_form::joined }), run);
 		expect(answered(fixed), "BPR-2441: --cd=PATH answers: " + said(fixed));
 	}
@@ -529,6 +605,7 @@ namespace {
 		expect(core::inspect_codex_web_search_arguments(own, core::agent_web_search::off) == core::codex_web_search_problem::search_not_disabled, "BPR-2437: the core refuses one override alone");
 		const auto byHand = c.run_as_written(old);
 		expect(answered(byHand) && searched(c), "BPR-2437: started anyway, it searches: " + said(byHand));
+		expect(!application::launch_failure_of(byHand), "BPR-2437: a search is no launch failure; no Fix is offered");
 		const auto fixed = c.run(c.entry(), run);
 		expect(answered(fixed) && !searched(c), "BPR-2437: Standard carries both overrides and does not search: " + said(fixed));
 		auto tighter       = core::standard_launch_profile(core::launch_standard::codex_jsonl);
@@ -549,6 +626,11 @@ namespace {
 		expect(old.Outcome == application::agent_run_outcome::protocol_failure && old.ProtocolFailure == application::agent_protocol_failure::working_directory_mismatch
 				   && old.ReportedWorkingDirectory == "/sandbox/unrelated-repo",
 			   "BPR-2440: the launcher's own folder is refused: " + said(old));
+		// [[BPR-2485]]. Started in some other folder: no one-press fix, only
+		// the pointer to the reviewer's own {workspace} option.
+		expect(application::launch_failure_of(old) == core::launch_failure::started_elsewhere
+				   && application::offered_launch_remedies(c.entry(), core::launch_failure::started_elsewhere) == std::vector{ core::launch_remedy::workspace_option },
+			   "BPR-2440: no Fix; the words point at an option with {workspace}");
 		auto launch      = claude_launcher();
 		launch.Yours     = { { .After = core::launch_part::print, .Arguments = { "--workdir={workspace}" } } };
 		const auto fixed = c.run(with_launch(c.entry(), launch), run);

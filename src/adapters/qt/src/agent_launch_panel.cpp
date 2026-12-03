@@ -628,8 +628,12 @@ namespace bpr::qt {
 		// kept for the turn.
 		LastFailure    = aResult.Outcome == application::agent_run_outcome::protocol_failure ? aResult.ProtocolFailure : std::nullopt;
 		LastUnfinished = aResult.UnfinishedHelpers;
-		KeptText       = aResult.Outcome == application::agent_run_outcome::cancelled || LastFailure == application::agent_protocol_failure::helpers_unfinished ? Output->toPlainText() : QString{ };
-		Activity       = core::end_agent_activity(std::move(Activity), static_cast<std::uint64_t>(qMax(qint64{ 0 }, agent_activity_clock_ms() - ActivityStartedMs)));
+		// RFC-BPR-0134 ([[BPR-2485]]). What the failure card's Fix row and
+		// launch report read: typed facts, never a path or the agent's text.
+		LastLaunchFailure = application::launch_failure_of(aResult);
+		LastLaunchFacts   = aResult.Outcome == application::agent_run_outcome::success ? std::nullopt : std::optional{ application::launch_report_facts_of(aResult, application::launch_run_kind::question) };
+		KeptText          = aResult.Outcome == application::agent_run_outcome::cancelled || LastFailure == application::agent_protocol_failure::helpers_unfinished ? Output->toPlainText() : QString{ };
+		Activity          = core::end_agent_activity(std::move(Activity), static_cast<std::uint64_t>(qMax(qint64{ 0 }, agent_activity_clock_ms() - ActivityStartedMs)));
 		// [[BPR-2007]]. The host found these written in the scratch folder.
 		Activity.ScratchFiles = aResult.ScratchFiles;
 		// [[BPR-2305]]. The runtime's warnings fold with the turn, and a

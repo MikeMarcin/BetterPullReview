@@ -225,6 +225,14 @@ namespace bpr::core {
 	/// part (decision 6), and a profile left saying nothing is none.
 	[[nodiscard]] auto fit_entry_launch(agent_entry aEntry) -> agent_entry;
 
+	/// \brief RFC-BPR-0134 ([[BPR-2485]], AC09). \p aEntry with
+	/// \p aRemedy's edit made, as Keep this fix saves it: a delivery remedy
+	/// becomes its Instructions or Skills setting, any other its `Launch`,
+	/// fitted (`fit_entry_launch`). Its identity, and so its conversations,
+	/// are kept. None when the remedy is not an edit or not one for it, or
+	/// the result is refused (`inspect_agent_entry`).
+	[[nodiscard]] auto entry_with_launch_remedy(agent_entry aEntry, launch_remedy aRemedy) -> std::optional<agent_entry>;
+
 	/// \brief Why one entry may not be kept, or nothing.
 	[[nodiscard]] auto inspect_agent_entry(const agent_entry& aEntry) -> std::optional<agent_entry_refusal>;
 	/// \brief Why a list may not be kept: an entry it refuses, a name twice,

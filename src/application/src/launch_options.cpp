@@ -488,7 +488,8 @@ namespace bpr::application {
 			if (failure == agent_protocol_failure::not_signed_in || names_agent_sign_in_failure(aResult.StandardError)) {
 				observation.Stopped = stop::not_signed_in;
 			} else if (failure == agent_protocol_failure::working_directory_mismatch) {
-				observation.Stopped = stop::wrong_folder;
+				observation.Stopped      = stop::wrong_folder;
+				observation.LaunchFolder = aResult.StartedIn == agent_start_folder::scratch || aResult.StartedIn == agent_start_folder::skills;
 			} else if (failure == agent_protocol_failure::skills_not_loaded) {
 				observation.Stopped = stop::skills_not_loaded;
 			} else {
@@ -524,4 +525,180 @@ namespace bpr::application {
 
 	auto observe_launch_test(const agent_run_result&, const launch_test_launch&) -> core::launch_test_observation { return { }; }
 #endif
+
+	namespace {
+		/// The agent's own sign-in failure words, and the version it
+		/// reported; neither is read in a graph without agent integrations.
+		[[nodiscard]] auto says_signed_out([[maybe_unused]] const std::string_view aErrors) noexcept -> bool
+		{
+#if defined(BPR_AGENT_INTEGRATIONS)
+			return names_agent_sign_in_failure(aErrors);
+#else
+			return false;
+#endif
+		}
+
+		[[nodiscard]] auto reported_version([[maybe_unused]] const agent_run_result& aResult) -> std::string
+		{
+#if defined(BPR_AGENT_INTEGRATIONS)
+			return claude_init_version(aResult);
+#else
+			return { };
+#endif
+		}
+	} // namespace
+
+	auto launch_failure_of(const agent_run_result& aResult) -> std::optional<core::launch_failure>
+	{
+		if (aResult.Outcome == agent_run_outcome::success || aResult.Outcome == agent_run_outcome::cancelled) {
+			return writes_all_failed(aResult) ? std::optional{ core::launch_failure::granted_write_failed } : std::nullopt;
+		}
+		const auto failure = aResult.Outcome == agent_run_outcome::protocol_failure ? aResult.ProtocolFailure : std::nullopt;
+		if (failure == agent_protocol_failure::working_directory_mismatch) {
+			return aResult.StartedIn == agent_start_folder::scratch || aResult.StartedIn == agent_start_folder::skills ? core::launch_failure::started_in_launch_folder
+																													   : core::launch_failure::started_elsewhere;
+		}
+		if (failure == agent_protocol_failure::not_signed_in || says_signed_out(aResult.StandardError)) {
+			return core::launch_failure::not_signed_in;
+		}
+		if (failure == agent_protocol_failure::skills_not_loaded) {
+			return core::launch_failure::skills_not_loaded;
+		}
+		if (failure == agent_protocol_failure::tool_refused) {
+			return core::launch_failure::tool_refused;
+		}
+		// [[BPR-2142]]. The launcher's own argument taken into an open list.
+		if (aResult.StandardError.find("Input must be provided") != std::string::npos) {
+			return core::launch_failure::question_missing;
+		}
+		// [[BPR-2441]]. A launcher that refuses Codex's `--cd`.
+		if (aResult.StandardError.find("'--cd'") != std::string::npos) {
+			return core::launch_failure::work_folder_refused;
+		}
+		return std::nullopt;
+	}
+
+	auto offered_launch_remedies(const core::agent_entry& aEntry, const core::launch_failure aFailure) -> std::vector<core::launch_remedy>
+	{
+		const auto profile = core::entry_launch_profile(aEntry);
+		if (!profile) {
+			return { };
+		}
+		auto offered = core::launch_remedies(aFailure, *profile, !aEntry.Preset.has_value());
+		std::erase_if(offered, [&aEntry](const core::launch_remedy aRemedy) {
+			if (!core::launch_remedy_edits(aRemedy)) {
+				return false;
+			}
+			const auto edited = core::entry_with_launch_remedy(aEntry, aRemedy);
+			return !edited || inspect_entry_launches(*edited).has_value();
+		});
+		return offered;
+	}
+
+	auto launch_report_facts_of(const agent_run_result& aResult, const launch_run_kind aKind) -> launch_report_facts
+	{
+		auto facts      = launch_report_facts{ };
+		facts.Kind      = aKind;
+		facts.Outcome   = std::string{ name(aResult.Outcome) };
+		facts.Failure   = aResult.Outcome == agent_run_outcome::protocol_failure && aResult.ProtocolFailure ? std::string{ name(*aResult.ProtocolFailure) } : std::string{ };
+		facts.Launch    = launch_failure_of(aResult);
+		facts.ExitCode  = aResult.ExitCode;
+		facts.StartedIn = aResult.StartedIn;
+		auto version    = reported_version(aResult).substr(0U, core::maximum_launch_test_version_bytes);
+		if (std::ranges::all_of(version, [](const char aCharacter) { return (aCharacter >= '0' && aCharacter <= '9') || (aCharacter >= 'a' && aCharacter <= 'z') || (aCharacter >= 'A' && aCharacter <= 'Z') || aCharacter == '.' || aCharacter == '-' || aCharacter == '+'; })) {
+			facts.Version = std::move(version);
+		}
+		return facts;
+	}
+
+	auto launch_report(const core::agent_entry& aEntry, const launch_report_facts& aFacts, const bool aIncludeOwn) -> std::string
+	{
+		auto       text    = std::string{ "BetterPullReview launch report\n" };
+		const auto profile = core::entry_launch_profile(aEntry);
+		text += "Speaks: " + std::string{ core::stable_name(aEntry.Protocol) } + (aEntry.Preset ? ", added as itself\n" : ", a custom agent\n");
+		if (profile) {
+			const auto lines = core::launch_profile_change_lines(*profile, aIncludeOwn);
+			text += "Command line: " + std::string{ core::stable_name(profile->Base) } + ", revision " + std::to_string(profile->BaseRevision) + ", " + std::to_string(lines.size())
+				+ (lines.size() == 1U ? " change\n" : " changes\n");
+			for (const auto& line : lines) {
+				text += "  " + line + "\n";
+			}
+		}
+		text += "Kind of run: " + std::string{ stable_name(aFacts.Kind) } + "\n";
+		text += "Arguments after the program:\n";
+		const auto preview = preview_entry_launch(aEntry, aFacts.Kind);
+		auto       fixed   = std::size_t{ 0U };
+		auto       yours   = std::size_t{ 0U };
+		for (auto index = std::size_t{ 0U }; index < preview.Arguments.size(); ++index) {
+			const auto kind     = index < preview.Origins.size() ? preview.Origins[index].Kind : core::launch_origin::kind::part;
+			auto       argument = preview.Arguments[index];
+			if (kind == core::launch_origin::kind::fixed && !aIncludeOwn) {
+				argument = "\u2039your fixed argument " + std::to_string(++fixed) + "\u203a";
+			} else if (kind == core::launch_origin::kind::yours && !aIncludeOwn) {
+				argument = "\u2039your argument " + std::to_string(++yours) + "\u203a";
+			}
+			text += "  " + std::to_string(index + 1U) + "  " + argument + "\n";
+		}
+		text += "Ended: " + aFacts.Outcome + (aFacts.Failure.empty() ? std::string{ } : " (" + aFacts.Failure + ")") + "\n";
+		if (aFacts.Launch) {
+			text += "Launch failure: " + std::string{ core::stable_name(*aFacts.Launch) } + "\n";
+		}
+		if (aFacts.ExitCode) {
+			text += "Exit code: " + std::to_string(*aFacts.ExitCode) + "\n";
+		}
+		text += "Reported version: " + (aFacts.Version.empty() ? std::string{ "none" } : aFacts.Version) + "\n";
+		if (aFacts.StartedIn != agent_start_folder::unknown) {
+			text += "Started in: " + std::string{ stable_name(aFacts.StartedIn) } + "\n";
+		}
+		return text;
+	}
+
+	auto find_working_launch(const core::agent_entry& aEntry, const core::launch_test_observation& aFirst, const launch_test_runner& aRun) -> std::vector<launch_find_row>
+	{
+		struct candidate
+		{
+			core::launch_remedy Remedy = core::launch_remedy::none;
+			core::agent_entry   Entry;
+		};
+		auto       queue = std::vector<candidate>{ };
+		const auto offer = [&queue](const core::agent_entry& aFrom, const core::launch_test_row& aRow, const core::launch_test_observation& aObserved) {
+			if (!aRow.FirstFailure) {
+				return;
+			}
+			const auto failure = core::launch_failure_of_check(*aRow.FirstFailure, aObserved);
+			if (!failure) {
+				return;
+			}
+			for (const auto remedy : offered_launch_remedies(aFrom, *failure)) {
+				if (auto edited = core::entry_with_launch_remedy(aFrom, remedy); edited && core::launch_remedy_edits(remedy)) {
+					queue.push_back({ .Remedy = remedy, .Entry = std::move(*edited) });
+				}
+			}
+		};
+		const auto first = core::entry_launch_profile(aEntry);
+		if (!first || !aRun) {
+			return { };
+		}
+		offer(aEntry, core::decide_launch_test(aFirst, *first), aFirst);
+		auto rows = std::vector<launch_find_row>{ };
+		for (auto next = std::size_t{ 0U }; next < queue.size() && rows.size() + 1U < core::launch_find_most_requests; ++next) {
+			// NOLINTNEXTLINE(performance-unnecessary-copy-initialization): `offer` may grow the queue, which would leave a reference dangling.
+			const auto tried    = queue[next];
+			const auto observed = aRun(tried.Entry);
+			if (!observed) {
+				break;
+			}
+			auto row = launch_find_row{ .Remedy = tried.Remedy, .Entry = tried.Entry, .Row = core::decide_launch_test(*observed, *core::entry_launch_profile(tried.Entry)) };
+			rows.push_back(row);
+			if (row.Row.passed()) {
+				break;
+			}
+			// Past the first failure and stopped at a later check: its edits
+			// on top of this row's.
+			if (row.Row.FirstFailure > core::decide_launch_test(aFirst, *first).FirstFailure) {
+				offer(tried.Entry, row.Row, *observed);
+			}
+		}
+		return rows;
+	}
 } // namespace bpr::application

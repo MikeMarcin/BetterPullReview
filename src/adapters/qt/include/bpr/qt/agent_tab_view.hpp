@@ -326,6 +326,10 @@ namespace bpr::qt {
 		void present_findings(const application::agent_finding_delivery& aDelivery);
 		/// \brief Where the tab's gestures go.
 		void set_intents(agent_tab_intents aIntents);
+		/// \brief RFC-BPR-0134 ([[BPR-2485]]). Where a failed run's fix box
+		/// goes: the agent list's remedies, Try and Keep this fix, Launch
+		/// Options and the launch report.
+		void set_fix_intents(agent_tab_fix_intents aIntents) { FixIntents = std::move(aIntents); }
 		/// \brief The private history Show every run… shows, with the way
 		/// back to the conversation. The tab owns it from then on.
 		void adopt_every_run(QWidget& aRuns);
@@ -860,6 +864,10 @@ namespace bpr::qt {
 		[[nodiscard]] auto turn_recovery_button(std::size_t aTurn) const -> QPushButton*;
 		/// \brief [[BPR-1876]], [[BPR-1880]]. Delete, on every error turn.
 		[[nodiscard]] auto turn_delete_button(std::size_t aTurn) const -> QPushButton*;
+		/// \brief RFC-BPR-0134 ([[BPR-2485]]). A failed run's fix box
+		/// (`agentTurnFix`): Try this fix, Keep this fix, Not now, Open
+		/// Launch Options… and Copy launch report, as its stage offers.
+		[[nodiscard]] auto turn_fix(std::size_t aTurn) const -> QWidget*;
 		[[nodiscard]] auto turn_reply(std::size_t aTurn) const -> QWidget*;
 		[[nodiscard]] auto turn_outcome(std::size_t aTurn) const -> std::optional<core::agent_turn_outcome>;
 		/// \brief [[BPR-1847]]. What stands in for the suggestions while the
@@ -1042,6 +1050,7 @@ namespace bpr::qt {
 		std::optional<side_chat_projection>                ChatShown;
 		std::optional<application::agent_finding_delivery> FindingsShown;
 		agent_tab_intents                                  Intents;
+		agent_tab_fix_intents                              FixIntents;
 		/// The question field's words, and what Send says while a turn runs.
 		QPlainTextEdit* Composer = nullptr;
 		QString         SendWords;
@@ -1210,6 +1219,23 @@ namespace bpr::qt {
 			/// one made since; and the line that says it is fixed since.
 			bool             CauseRechecked = false;
 			QPointer<QLabel> FixedNote;
+			/// RFC-BPR-0134 ([[BPR-2485]]). A failed run of an added agent:
+			/// the agent, the remedies offered (edits first), the launch
+			/// report's facts, and where the fix flow stands. A turn that
+			/// ran with Try this fix keeps the edit it tried.
+			enum class fix_stage : std::uint8_t {
+				none,
+				offered,
+				worked,
+				kept,
+				dismissed,
+			};
+			std::optional<core::agent_profile_id>           FixAgent;
+			std::vector<core::launch_remedy>                Remedies;
+			std::optional<application::launch_report_facts> Facts;
+			std::optional<core::launch_remedy>              Tried;
+			fix_stage                                       Fix = fix_stage::none;
+			QPointer<QWidget>                               FixBox;
 			/// RFC-BPR-0096, owner continue-at-latest amendment: "maybe drop a
 			/// notice in the transcript that it happened".
 			QPointer<QLabel> MoveNotice;
@@ -1271,7 +1297,12 @@ namespace bpr::qt {
 		/// Ask more.
 		void dress_question(turn& aTurn, QWidget& aBubble, QVBoxLayout& aColumn, QLabel& aQuestion);
 		void dress_card(turn& aTurn, const chat_transcript_view::card_slots& aSlots);
-		void dress_foot(turn& aTurn, QWidget& aCard, QLayout& aActions);
+		/// RFC-BPR-0134 ([[BPR-2485]]). Draws a turn's Fix row, That
+		/// worked line and launch report buttons as its fix stage says.
+		void show_fix(turn& aTurn);
+		/// The edit the next turn runs once with (Try this fix).
+		std::optional<core::launch_remedy> PendingTry;
+		void                               dress_foot(turn& aTurn, QWidget& aCard, QLayout& aActions);
 		/// RFC-BPR-0130 stage 5. What the tab hangs on a turn, as the
 		/// projector says it holds it (the verdict over the reply; the
 		/// report's row, Draft all and the finding cards under it), made by

@@ -1,4 +1,5 @@
 #include "bpr/qt/agent_entry_dialog.hpp"
+#include "bpr/qt/launch_remedy_words.hpp"
 
 #include "bpr/core/antigravity_review_scope.hpp"
 #include "bpr/qt/info_glyph.hpp"
@@ -158,20 +159,6 @@ namespace bpr::qt {
 			case core::launch_test_check::skills:       return QObject::tr("%1 did not load the skills folder it was given.").arg(aName);
 			case core::launch_test_check::instructions: return QObject::tr("%1 answered without following the instructions as they were sent.").arg(aName);
 			case core::launch_test_check::question:     return QObject::tr("%1's answer did not hold the whole question.").arg(aName);
-			}
-			return { };
-		}
-
-		[[nodiscard]] auto remedy_words(const core::launch_test_remedy aRemedy) -> QString
-		{
-			switch (aRemedy) {
-			case core::launch_test_remedy::none:                    return { };
-			case core::launch_test_remedy::write_folders_joined:    return QObject::tr("Try How options are written › Folders › --add-dir=PATH.");
-			case core::launch_test_remedy::workspace_option:        return QObject::tr("If its launcher has an option for the folder to start in, add it under Your arguments with {workspace}.");
-			case core::launch_test_remedy::print_first:             return QObject::tr("Try dragging Print mode to the top of the order.");
-			case core::launch_test_remedy::skills_copied:           return QObject::tr("Try What is sent › Skills › Copy into the request.");
-			case core::launch_test_remedy::instructions_in_message: return QObject::tr("Try What is sent › Instructions › In the message.");
-			case core::launch_test_remedy::rules_joined:            return QObject::tr("Try How options are written › Lists of rules › Joined by commas.");
 			}
 			return { };
 		}
@@ -1484,12 +1471,98 @@ namespace bpr::qt {
 		});
 	}
 
+	namespace {
+		/// One row of the test table: its command line, a mark per check and
+		/// what the last column says.
+		void fill_test_row(QTableWidget& aTable, const int aRow, const QString& aTitle, const core::launch_test_row& aMarks, const QString& aLast, const bool aDimmed)
+		{
+			const auto  green = tone_color(aTable, mark_tone::passed);
+			const auto  red   = tone_color(aTable, mark_tone::failed);
+			const auto  dim   = aTable.palette().color(QPalette::PlaceholderText);
+			auto* const title = new QTableWidgetItem{ aTitle };
+			title->setTextAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+			aTable.setItem(aRow, 0, title);
+			for (auto index = std::size_t{ 0U }; index < core::launch_test_check_count; ++index) {
+				const auto  mark  = aMarks.Marks.at(index);
+				const auto  glyph = aDimmed ? QStringLiteral("–") : mark == core::launch_test_mark::passed ? QStringLiteral("✓")
+					: mark == core::launch_test_mark::failed                                               ? QStringLiteral("✕")
+																										   : QStringLiteral("–");
+				auto* const cell  = new QTableWidgetItem{ glyph };
+				cell->setTextAlignment(Qt::AlignCenter);
+				auto strong = cell->font();
+				strong.setWeight(QFont::Bold);
+				strong.setPointSizeF(strong.pointSizeF() * 1.15);
+				cell->setFont(strong);
+				cell->setForeground(aDimmed ? dim : mark == core::launch_test_mark::passed ? green
+										: mark == core::launch_test_mark::failed           ? red
+																						   : dim);
+				cell->setData(Qt::AccessibleTextRole, aDimmed ? QObject::tr("not tried") : mark == core::launch_test_mark::passed ? QObject::tr("passed")
+								  : mark == core::launch_test_mark::failed                                                        ? QObject::tr("failed")
+																																  : QObject::tr("not reached"));
+				aTable.setItem(aRow, static_cast<int>(index) + 1, cell);
+			}
+			auto* const last = new QTableWidgetItem{ aLast };
+			last->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+			last->setForeground(dim);
+			aTable.setItem(aRow, static_cast<int>(core::launch_test_check_count) + 1, last);
+			// A row that passed every check is tinted as the mockup drew it.
+			for (auto column = 0; !aDimmed && aMarks.passed() && column < aTable.columnCount(); ++column) {
+				if (auto* const item = aTable.item(aRow, column); item != nullptr) {
+					item->setBackground(wash(aTable, green));
+				}
+			}
+			if (aDimmed) {
+				for (auto column = 0; column < aTable.columnCount(); ++column) {
+					if (auto* const item = aTable.item(aRow, column); item != nullptr) {
+						item->setForeground(aTable.palette().brush(QPalette::Disabled, QPalette::Text));
+					}
+				}
+			}
+		}
+
+		/// The table's size, whole: every check's column, no scrolling.
+		void fit_test_table(QTableWidget& aTable)
+		{
+			aTable.resizeColumnsToContents();
+			for (auto column = 0; column < aTable.columnCount(); ++column) {
+				aTable.setColumnWidth(column, aTable.columnWidth(column) + 16);
+			}
+			if (auto* const first = aTable.horizontalHeaderItem(0); first != nullptr) {
+				first->setTextAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+			}
+			aTable.setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+			aTable.setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+			auto height = aTable.horizontalHeader()->sizeHint().height() + (2 * aTable.frameWidth());
+			for (auto row = 0; row < aTable.rowCount(); ++row) {
+				height += aTable.rowHeight(row);
+			}
+			aTable.setFixedSize(aTable.horizontalHeader()->length() + (2 * aTable.frameWidth()), height);
+		}
+
+		/// The edits Find would try for a test's first failure.
+		[[nodiscard]] auto find_edits(const core::agent_entry& aTested, const application::launch_test_outcome& aOutcome) -> std::vector<core::launch_remedy>
+		{
+			if (aOutcome.Row.passed() || aOutcome.Requests == 0U) {
+				return { };
+			}
+			const auto failure = core::launch_failure_of_check(*aOutcome.Row.FirstFailure, aOutcome.Observation);
+			if (!failure) {
+				return { };
+			}
+			auto edits = application::offered_launch_remedies(aTested, *failure);
+			std::erase_if(edits, [](const core::launch_remedy aRemedy) { return !core::launch_remedy_edits(aRemedy); });
+			return edits;
+		}
+	} // namespace
+
 	void agent_entry_dialog::take_test(const application::launch_test_outcome& aOutcome, const core::agent_entry& aTested)
 	{
 		TestButton->setText(tr("Test this agent"));
 		if (aOutcome.Requests > 0U) {
 			LastTest = aOutcome.Record;
 		}
+		LastOutcome     = aOutcome;
+		LastTested      = aTested;
 		const auto name = text_of(aTested.Name.empty() ? std::string{ "This agent" } : aTested.Name);
 		if (TestWindow == nullptr) {
 			TestWindow = new QDialog{ this };
@@ -1513,9 +1586,29 @@ namespace bpr::qt {
 			sentence->setForegroundRole(QPalette::WindowText);
 			column->addWidget(sentence);
 			column->addWidget(meaning_label({ }, QStringLiteral("agentTestSpent"), TestWindow));
+			auto* const row = new QHBoxLayout{ };
+			// [[BPR-2485]]. Find a command line that works: one press, its
+			// largest number of requests said on it before it is pressed.
+			FindButton = new QPushButton{ TestWindow };
+			FindButton->setObjectName(QStringLiteral("agentTestFind"));
+			connect(FindButton, &QPushButton::clicked, this, [this] {
+				if (!Host.Find || !LastOutcome) {
+					return;
+				}
+				FindButton->setEnabled(false);
+				FindButton->setText(tr("Trying…"));
+				Host.Find(LastTested, LastOutcome->Observation, [guard = QPointer<agent_entry_dialog>{ this }](std::vector<application::launch_find_row> aRows) {
+					if (guard) {
+						guard->take_find(aRows);
+					}
+				});
+			});
+			row->addWidget(FindButton);
+			row->addStretch(1);
 			auto* const close = new QDialogButtonBox{ QDialogButtonBox::Close, TestWindow };
 			connect(close, &QDialogButtonBox::rejected, TestWindow, &QDialog::close);
-			column->addWidget(close);
+			row->addWidget(close);
+			column->addLayout(row);
 		}
 		TestWindow->setWindowTitle(tr("Test %1").arg(name));
 		auto headers = QStringList{ tr("Command line") };
@@ -1526,78 +1619,104 @@ namespace bpr::qt {
 		TestTable->clear();
 		TestTable->setColumnCount(static_cast<int>(headers.size()));
 		TestTable->setHorizontalHeaderLabels(headers);
-		TestTable->setRowCount(1);
+		const auto edits = Host.Find ? find_edits(aTested, aOutcome) : std::vector<core::launch_remedy>{ };
+		TestTable->setRowCount(1 + static_cast<int>(edits.size()));
 		const auto profile = core::entry_launch_profile(aTested);
 		const auto changes = change_count(aTested);
 		auto       title   = profile ? standard_words(profile->Base) : tr("Its command line");
 		if (changes > 0) {
 			title += QStringLiteral(", ") + changes_words(changes);
 		}
-		const auto passed  = aOutcome.Row.passed();
-		const auto green   = tone_color(*TestWindow, mark_tone::passed);
-		const auto red     = tone_color(*TestWindow, mark_tone::failed);
-		const auto dim     = TestWindow->palette().color(QPalette::PlaceholderText);
-		auto*      command = new QTableWidgetItem{ title };
-		command->setTextAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-		TestTable->setItem(0, 0, command);
-		if (auto* const first = TestTable->horizontalHeaderItem(0); first != nullptr) {
-			first->setTextAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+		fill_test_row(*TestTable, 0, title, aOutcome.Row, tr("In use"), false);
+		// The rows Find would try, dimmed until it does.
+		for (auto index = std::size_t{ 0U }; index < edits.size(); ++index) {
+			fill_test_row(*TestTable, static_cast<int>(index) + 1, launch_remedy_setting(edits[index]), core::launch_test_row{ }, QString{ }, true);
 		}
-		for (auto index = std::size_t{ 0U }; index < core::launch_test_check_count; ++index) {
-			const auto  mark  = aOutcome.Row.Marks.at(index);
-			const auto  glyph = mark == core::launch_test_mark::passed ? QStringLiteral("✓") : mark == core::launch_test_mark::failed ? QStringLiteral("✕")
-																																	  : QStringLiteral("–");
-			auto* const cell  = new QTableWidgetItem{ glyph };
-			cell->setTextAlignment(Qt::AlignCenter);
-			auto strong = cell->font();
-			strong.setWeight(QFont::Bold);
-			strong.setPointSizeF(strong.pointSizeF() * 1.15);
-			cell->setFont(strong);
-			cell->setForeground(mark == core::launch_test_mark::passed ? green : mark == core::launch_test_mark::failed ? red
-																														: dim);
-			cell->setData(Qt::AccessibleTextRole, mark == core::launch_test_mark::passed ? tr("passed") : mark == core::launch_test_mark::failed ? tr("failed")
-																																				 : tr("not reached"));
-			TestTable->setItem(0, static_cast<int>(index) + 1, cell);
-		}
-		auto* const inUse = new QTableWidgetItem{ tr("In use") };
-		inUse->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
-		inUse->setForeground(dim);
-		TestTable->setItem(0, static_cast<int>(core::launch_test_check_count) + 1, inUse);
-		// A row that passed every check is tinted as the mockup drew it.
-		for (auto column = 0; passed && column < TestTable->columnCount(); ++column) {
-			TestTable->item(0, column)->setBackground(wash(*TestWindow, green));
-		}
-		TestTable->resizeColumnsToContents();
-		for (auto column = 0; column < TestTable->columnCount(); ++column) {
-			TestTable->setColumnWidth(column, TestTable->columnWidth(column) + 16);
-		}
-		// The whole row in view: every check's column, no scrolling.
-		TestTable->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-		TestTable->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-		TestTable->setFixedSize(TestTable->horizontalHeader()->length() + (2 * TestTable->frameWidth()),
-								TestTable->horizontalHeader()->sizeHint().height() + (TestTable->rowCount() * TestTable->rowHeight(0)) + (2 * TestTable->frameWidth()));
+		fit_test_table(*TestTable);
 		auto sentence = QString{ };
-		if (passed) {
+		if (aOutcome.Row.passed()) {
 			sentence = tr("✓ %1 works as it is set up. Nothing to change.").arg(name);
 		} else {
 			sentence = failure_words(*aOutcome.Row.FirstFailure, name);
 			if (!aOutcome.Refusal.empty()) {
 				sentence += QLatin1Char{ ' ' } + text_of(aOutcome.Refusal);
 			}
-			if (const auto remedy = remedy_words(aOutcome.Row.Remedy); !remedy.isEmpty()) {
+			if (const auto remedy = launch_remedy_hint(aOutcome.Row.Remedy); !remedy.isEmpty()) {
 				sentence += QLatin1Char{ ' ' } + remedy;
 			}
 		}
 		auto* const said = TestWindow->findChild<QLabel*>(QStringLiteral("agentTestSentence"));
 		said->setText(sentence);
-		set_text_color(*said, passed ? green : TestWindow->palette().color(QPalette::WindowText));
+		set_text_color(*said, aOutcome.Row.passed() ? tone_color(*TestWindow, mark_tone::passed) : TestWindow->palette().color(QPalette::WindowText));
 		auto spent = aOutcome.Requests == 1U ? tr("1 short request used of at most %1.").arg(core::launch_test_most_requests) : tr("No request used.");
 		if (!aOutcome.Record.Version.empty()) {
 			spent += QLatin1Char{ ' ' } + tr("It reported version %1.").arg(text_of(aOutcome.Record.Version));
 		}
 		TestWindow->findChild<QLabel*>(QStringLiteral("agentTestSpent"))->setText(spent);
+		const auto more = std::min<std::size_t>(edits.size(), core::launch_find_most_requests - 1U);
+		FindButton->setText(tr("Find a command line that works"));
+		FindButton->setToolTip(tr("Tries each change in order, one short request each, and stops at the first that passes. Uses at most %n more short request(s); nothing is saved.", nullptr, static_cast<int>(more)));
+		FindButton->setAccessibleDescription(FindButton->toolTip());
+		FindButton->setVisible(!edits.empty());
+		FindButton->setEnabled(!edits.empty());
 		TestWindow->adjustSize();
 		TestWindow->show();
+		settle();
+	}
+
+	void agent_entry_dialog::take_find(const std::vector<application::launch_find_row>& aRows)
+	{
+		if (TestWindow == nullptr || TestTable == nullptr || !LastOutcome) {
+			return;
+		}
+		const auto name = text_of(LastTested.Name.empty() ? std::string{ "This agent" } : LastTested.Name);
+		FindButton->setText(tr("Find a command line that works"));
+		FindButton->setVisible(false);
+		// The first row is the test; then each row tried, then the edits it
+		// never needed, dimmed.
+		auto       edits = find_edits(LastTested, *LastOutcome);
+		const auto tried = static_cast<int>(aRows.size());
+		std::erase_if(edits, [&aRows](const core::launch_remedy aRemedy) { return std::ranges::any_of(aRows, [aRemedy](const application::launch_find_row& aRow) { return aRow.Remedy == aRemedy; }); });
+		TestTable->setRowCount(1 + tried + static_cast<int>(edits.size()));
+		const auto passed = std::ranges::find_if(aRows, [](const application::launch_find_row& aRow) { return aRow.Row.passed(); });
+		for (auto index = 0; index < tried; ++index) {
+			const auto& row = aRows[static_cast<std::size_t>(index)];
+			fill_test_row(*TestTable, index + 1, launch_remedy_setting(row.Remedy), row.Row, QString{ }, false);
+			if (row.Row.passed()) {
+				auto* const use = new QPushButton{ tr("Use this"), TestTable };
+				use->setObjectName(QStringLiteral("agentTestUseThis"));
+				use->setAccessibleDescription(tr("Sets this command line on Launch Options. Saved when you press OK."));
+				connect(use, &QPushButton::clicked, this, [this, entry = row.Entry] {
+					use_launch(entry);
+					if (TestWindow != nullptr) {
+						TestWindow->close();
+					}
+				});
+				TestTable->setCellWidget(index + 1, static_cast<int>(core::launch_test_check_count) + 1, use);
+			}
+		}
+		for (auto index = std::size_t{ 0U }; index < edits.size(); ++index) {
+			fill_test_row(*TestTable, tried + 1 + static_cast<int>(index), launch_remedy_setting(edits[index]), core::launch_test_row{ }, tr("not needed"), true);
+		}
+		fit_test_table(*TestTable);
+		auto        sentence = passed != aRows.end() ? tr("%1 works with this change: %2.").arg(name, launch_remedy_setting(passed->Remedy))
+			: aRows.empty()                          ? tr("Nothing more could be tried.")
+													 : tr("None of the command lines tried passed. Copy the test's words into a report for the launcher's owner.");
+		auto* const said     = TestWindow->findChild<QLabel*>(QStringLiteral("agentTestSentence"));
+		said->setText(sentence);
+		set_text_color(*said, passed != aRows.end() ? tone_color(*TestWindow, mark_tone::passed) : TestWindow->palette().color(QPalette::WindowText));
+		const auto used = 1U + static_cast<std::uint32_t>(aRows.size());
+		TestWindow->findChild<QLabel*>(QStringLiteral("agentTestSpent"))
+			->setText(tr("%1 short requests used of at most %2.").arg(used).arg(core::launch_find_most_requests) + (passed != aRows.end() ? QLatin1Char{ ' ' } + tr("It stopped at the first that passed.") : QString{ }));
+		TestWindow->adjustSize();
+	}
+
+	void agent_entry_dialog::use_launch(const core::agent_entry& aEntry)
+	{
+		Instructions->setCurrentIndex(aEntry.Instructions == core::agent_instruction_delivery::message ? 1 : 0);
+		Skills->setCurrentIndex(aEntry.Skills == core::skill_delivery::copy ? 1 : 0);
+		load_profile(core::entry_launch_profile(aEntry).value_or(core::launch_profile{ }));
+		show_launch_options(true);
 		settle();
 	}
 

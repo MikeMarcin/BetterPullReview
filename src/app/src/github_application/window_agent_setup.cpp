@@ -5,12 +5,15 @@
 #include "bpr/application/antigravity_settings_folder.hpp"
 #include "bpr/application/device_authorization_application_host.hpp"
 #include "bpr/application/git_smart_transport_port.hpp"
+#include "bpr/application/launch_options.hpp"
 #include "bpr/core/diff_compute.hpp"
 #include "bpr/core/local_comment.hpp"
 #include "bpr/core/note_placement.hpp"
 #include "bpr/core/prompt_surfaces.hpp"
 #include "bpr/core/quick_ask.hpp"
 #include "bpr/qt/agent_configuration_dialogs.hpp"
+#include "bpr/qt/agent_entry_dialog.hpp"
+#include "bpr/qt/agent_tab_view.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/window_file_drop.hpp"
@@ -2283,8 +2286,65 @@ namespace bpr::app {
 					AgentSetup->stop_test();
 				}
 			};
+			// RFC-BPR-0134 ([[BPR-2485]]). Find a command line that works,
+			// on the same launcher and lane, only when pressed.
+			host.Find = [this](const core::agent_entry& aEntry, const core::launch_test_observation& aFirst, std::function<void(std::vector<application::launch_find_row>)> aDone) {
+				if (!Closing && AgentSetup) {
+					AgentSetup->find_command_line(aEntry, aFirst, std::move(aDone));
+				}
+			};
 			Window->agent_programs()->set_editor(qt::default_agent_entry_editor(host));
 			Window->agent_setup()->set_entry_editor(qt::default_agent_entry_editor(host));
+			// RFC-BPR-0134 ([[BPR-2485]]). A failed run's fix box reaches the
+			// agent list here: what the core offers, Try this fix for the
+			// next question only, Keep this fix with the agent's identity,
+			// Edit agent on Launch Options, and the launch report.
+			const auto entryOf = [this](const core::agent_profile_id aProfile) -> std::optional<core::agent_entry> {
+				if (Closing || !AgentSetup) {
+					return std::nullopt;
+				}
+				const auto        agents = AgentSetup->projection().Preferences.Agents;
+				const auto* const entry  = core::entry_of_profile(agents, aProfile);
+				return entry != nullptr ? std::optional{ *entry } : std::nullopt;
+			};
+			Window->agent_tab()->set_fix_intents(qt::agent_tab_fix_intents{
+				.Remedies =
+					[entryOf](const core::agent_profile_id aProfile, const core::launch_failure aFailure) {
+						const auto entry = entryOf(aProfile);
+						return entry ? application::offered_launch_remedies(*entry, aFailure) : std::vector<core::launch_remedy>{ };
+					},
+				.TryFix = [this](const core::agent_profile_id aProfile, const core::launch_remedy aRemedy) { PendingLaunchFix = std::pair{ aProfile, aRemedy }; },
+				.KeepFix =
+					[this, entryOf](const core::agent_profile_id aProfile, const core::launch_remedy aRemedy) {
+						const auto entry = entryOf(aProfile);
+						auto       kept  = entry ? core::entry_with_launch_remedy(*entry, aRemedy) : std::nullopt;
+						if (!kept || application::inspect_entry_launches(*kept) || !AgentSetup) {
+							return false;
+						}
+						auto taken = true;
+						AgentSetup->update_agent(std::move(*kept), [&taken](const std::optional<core::agent_entry_refusal> aRefusal) { taken = !aRefusal; });
+						return taken;
+					},
+				.OpenLaunchOptions =
+					[this, entryOf, host](const core::agent_profile_id aProfile) {
+						const auto entry = entryOf(aProfile);
+						if (!entry || Window == nullptr) {
+							return;
+						}
+						auto dialog = qt::agent_entry_dialog{ *entry, Window.get(), host };
+						dialog.show_launch_options(true);
+						if (dialog.exec() == QDialog::Accepted) {
+							if (!Closing && AgentSetup) {
+								AgentSetup->update_agent(dialog.entry());
+							}
+						} else if (host.StopTest) {
+							host.StopTest();
+						}
+					},
+				.LaunchReport = [entryOf](const core::agent_profile_id aProfile, const application::launch_report_facts& aFacts, const bool aIncludeOwn) {
+					const auto entry = entryOf(aProfile);
+					return entry ? QString::fromStdString(application::launch_report(*entry, aFacts, aIncludeOwn)) : QString{ }; },
+			});
 		}
 		Window->agent_programs()->set_dispatch(qt::agent_programs_panel::dispatch{
 			// [[BPR-1859]]. Check agent is the setup's check, and its Stop

@@ -4370,7 +4370,8 @@ namespace bpr::application {
 			request.DeferredContext = payload;
 		}
 		if (aProfile.Protocol != core::agent_protocol::external_terminal) {
-			request.Rendered = std::move(rendered);
+			request.Rendered        = std::move(rendered);
+			request.Rendered->Tried = aOptions.TriedLaunch;
 			if (!render_agent_launch(request)) {
 				return std::unexpected(agent_launch_failure::unsafe_arguments);
 			}
@@ -6022,6 +6023,32 @@ namespace bpr::application {
 		argument += '=';
 		argument += aPath;
 		return argument;
+	}
+
+	auto stable_name(const agent_start_folder aFolder) noexcept -> std::string_view
+	{
+		switch (aFolder) {
+		case agent_start_folder::unknown:   return "unknown";
+		case agent_start_folder::workspace: return "workspace";
+		case agent_start_folder::scratch:   return "scratch";
+		case agent_start_folder::skills:    return "skills";
+		case agent_start_folder::other:     return "other";
+		}
+		return { };
+	}
+
+	auto agent_start_folder_of(const std::string_view aReported, const std::string_view aScratchFolder, const std::string_view aSkillFolder) -> agent_start_folder
+	{
+		const auto given = [&aReported](const std::string_view aFolder) {
+			return !aReported.empty() && !aFolder.empty() && normalize_working_directory(aReported) == normalize_working_directory(aFolder);
+		};
+		if (given(aScratchFolder)) {
+			return agent_start_folder::scratch;
+		}
+		if (given(aSkillFolder)) {
+			return agent_start_folder::skills;
+		}
+		return agent_start_folder::other;
 	}
 
 	auto agent_working_directory_mismatch_reason(const std::string_view aReported, const std::string_view aScratchFolder, const std::string_view aSkillFolder) -> std::string

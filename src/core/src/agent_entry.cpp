@@ -203,6 +203,28 @@ namespace bpr::core {
 		return aEntry;
 	}
 
+	auto entry_with_launch_remedy(agent_entry aEntry, const launch_remedy aRemedy) -> std::optional<agent_entry>
+	{
+		const auto profile = entry_launch_profile(aEntry);
+		if (!profile) {
+			return std::nullopt;
+		}
+		auto edited = apply_launch_remedy(*profile, aRemedy);
+		if (!edited) {
+			return std::nullopt;
+		}
+		aEntry.Instructions = edited->Instructions.value_or(agent_instruction_delivery::system_prompt);
+		aEntry.Skills       = edited->Skills.value_or(skill_delivery::native);
+		edited->Instructions.reset();
+		edited->Skills.reset();
+		aEntry.Launch = std::move(*edited);
+		aEntry        = fit_entry_launch(std::move(aEntry));
+		if (inspect_agent_entry(aEntry)) {
+			return std::nullopt;
+		}
+		return aEntry;
+	}
+
 	auto inspect_agent_entry(const agent_entry& aEntry) -> std::optional<agent_entry_refusal>
 	{
 		if (aEntry.Name.empty() || aEntry.Name.size() > maximum_agent_entry_name_bytes || !plain_text(aEntry.Name)

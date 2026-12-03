@@ -5,11 +5,13 @@
 /// timeout end it, and the choice is kept.
 
 #include "bpr/application/agent_setup_host.hpp"
+#include "bpr/application/launch_options.hpp"
 #include "bpr/application/manual_executor.hpp"
 #include "bpr/core/operation_diagnosis.hpp"
 
 #include <algorithm>
 #include <cstdlib>
+#include <functional>
 #include <iostream>
 #include <iterator>
 #include <memory>
@@ -48,7 +50,9 @@ namespace {
 			}
 			auto& answers = catalog ? CatalogAnswers : Answers;
 			auto  result  = application::agent_run_result{ };
-			if (!answers.empty()) {
+			if (Respond && !catalog) {
+				result = Respond(aRequest);
+			} else if (!answers.empty()) {
 				result = answers.front();
 				answers.erase(answers.begin());
 			}
@@ -57,12 +61,14 @@ namespace {
 		}
 		void cancel() noexcept override { ++Cancels; }
 
-		std::vector<application::agent_launch_request> Requests;
-		std::vector<int>                               Timeouts;
-		std::vector<application::agent_run_result>     Answers;
-		std::vector<application::agent_launch_request> CatalogRequests;
-		std::vector<application::agent_run_result>     CatalogAnswers;
-		int                                            Cancels = 0;
+		/// Answers each run from the request itself, when set.
+		std::function<application::agent_run_result(const application::agent_launch_request&)> Respond;
+		std::vector<application::agent_launch_request>                                         Requests;
+		std::vector<int>                                                                       Timeouts;
+		std::vector<application::agent_run_result>                                             Answers;
+		std::vector<application::agent_launch_request>                                         CatalogRequests;
+		std::vector<application::agent_run_result>                                             CatalogAnswers;
+		int                                                                                    Cancels = 0;
 	};
 
 	[[nodiscard]] auto said(const application::agent_run_outcome aOutcome, const std::string& aText, std::optional<int> aExit = 0) -> application::agent_run_result
@@ -1578,6 +1584,59 @@ namespace {
 				   "wrapped Claude Code check fails with working_directory_mismatch when --version falls back to probe");
 		}
 	}
+
+	/// RFC-BPR-0134 ([[BPR-2484]], [[BPR-2485]]). Test this agent and Find
+	/// a command line that works run on the checks lane through the process
+	/// port, on the entry's own program, and answer on the decision lane;
+	/// nothing answers before the lanes run. A launcher that needs print
+	/// mode first fails Signed in; Find tries print mode first, one more
+	/// request, and stops at the row that passes. Nothing is saved.
+	void test_test_this_agent_and_find_run_on_the_lanes()
+	{
+		auto f = fixture{ };
+		f.Host->load();
+		f.settle();
+		auto entry        = core::agent_entry{ .Name = "Work Claude", .Protocol = core::agent_protocol::claude_stream_json, .Program = "/opt/corp/bin/claude-launcher" };
+		auto late         = core::standard_launch_profile(core::launch_standard::claude_launcher);
+		late.Order        = { core::launch_part::model, core::launch_part::print };
+		entry.Launch      = late;
+		f.Process.Respond = [](const application::agent_launch_request& aRequest) {
+			auto result = application::agent_run_result{ };
+			if (aRequest.Arguments.empty() || aRequest.Arguments.front() != "-p") {
+				result.Outcome         = application::agent_run_outcome::protocol_failure;
+				result.ProtocolFailure = application::agent_protocol_failure::not_signed_in;
+				return result;
+			}
+			// Says back every marker word it was given.
+			auto given = aRequest.Input;
+			for (const auto& argument : aRequest.Arguments) {
+				given += " " + argument;
+			}
+			auto words = std::string{ };
+			for (const auto lead : { std::string_view{ "MARIGOLD-" }, std::string_view{ "LANTERN-" } }) {
+				if (const auto at = given.find(lead); at != std::string::npos) {
+					words += given.substr(at, lead.size() + 5U) + " ";
+				}
+			}
+			result.Outcome        = application::agent_run_outcome::success;
+			result.AssistantItems = { words };
+			return result;
+		};
+		auto tested = std::optional<application::launch_test_outcome>{ };
+		f.Host->test_entry(entry, [&tested](application::launch_test_outcome aOutcome) { tested = std::move(aOutcome); });
+		expect(!tested && f.Checks.pending() != 0U && f.Process.Requests.empty(), "the test waits for the checks lane");
+		f.settle();
+		expect(tested && tested->Requests == 1U && f.Process.Requests.size() == 1U && f.Process.Requests.front().Executable == entry.Program, "one request, on the entry's own program");
+		expect(tested->Row.FirstFailure == core::launch_test_check::signed_in && tested->Row.Remedy == core::launch_remedy::print_first, "print mode late fails Signed in and names print mode first");
+		auto rows = std::optional<std::vector<application::launch_find_row>>{ };
+		f.Host->find_command_line(entry, tested->Observation, [&rows](std::vector<application::launch_find_row> aRows) { rows = std::move(aRows); });
+		expect(!rows, "Find waits for the checks lane");
+		f.settle();
+		expect(rows && rows->size() == 1U && rows->front().Remedy == core::launch_remedy::print_first && rows->front().Row.passed(), "Find tries print mode first and stops at the row that passes");
+		expect(f.Process.Requests.size() == 2U && f.Process.Requests.back().Arguments.front() == "-p" && f.Process.Requests.back().Executable == entry.Program, "the row's launch is the entry with its edit");
+		expect(core::resolved_launch_order(*core::entry_launch_profile(rows->front().Entry)).front() == core::launch_part::print, "Use this would save print mode first");
+		expect(f.state().Preferences.Agents.empty(), "nothing is saved by testing");
+	}
 }
 
 auto main() -> int
@@ -1607,6 +1666,7 @@ auto main() -> int
 	test_a_custom_codex_check_proves_its_instructions_arrive();
 	test_a_custom_claude_check_proves_it_answers_in_stream_json();
 	test_antigravity_check();
+	test_test_this_agent_and_find_run_on_the_lanes();
 	std::cout << "agent-setup-host-tests:pass\n";
 	return EXIT_SUCCESS;
 }

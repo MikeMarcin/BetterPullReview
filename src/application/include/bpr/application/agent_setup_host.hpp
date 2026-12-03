@@ -268,6 +268,16 @@ namespace bpr::application {
 		/// check runs; `stop_test` ends it.
 		using launch_test_answer = std::function<void(launch_test_outcome)>;
 		void test_entry(core::agent_entry aEntry, launch_test_answer aAnswered);
+		/// \brief RFC-BPR-0134 ([[BPR-2485]], decision 5). Find a command
+		/// line that works, after a failed test of \p aEntry that showed
+		/// \p aFirst: the offered edits tried in order, one short request
+		/// each, at most `core::launch_find_most_requests` in all with the
+		/// failed test, stopping at the first row that passes
+		/// (`find_working_launch`). Only when asked; nothing is saved.
+		/// Answers on the decision lane with the rows tried (none when
+		/// nothing could run).
+		using launch_find_answer = std::function<void(std::vector<launch_find_row>)>;
+		void find_command_line(core::agent_entry aEntry, core::launch_test_observation aFirst, launch_find_answer aAnswered);
 		void stop_test();
 		void remove_agent(std::uint32_t aId);
 		void move_agent(std::uint32_t aId, int aDelta);
@@ -315,6 +325,9 @@ namespace bpr::application {
 		[[nodiscard]] auto is_quiescent() const noexcept -> bool;
 
 	private:
+		/// The program a test of \p aEntry starts, or none after answering
+		/// \p aAnswered why nothing can be tested now.
+		[[nodiscard]] auto test_program(const core::agent_entry& aEntry, launch_test_answer& aAnswered) -> std::optional<std::string>;
 		struct implementation;
 		std::shared_ptr<implementation> Implementation;
 	};

@@ -899,6 +899,7 @@ namespace bpr::app {
 		auto webSearch    = core::agent_web_search::off;
 		auto instructions = core::agent_instruction_delivery::system_prompt;
 		auto skills       = core::skill_delivery::native;
+		auto triedLaunch  = std::optional<core::launch_profile>{ };
 		if (AgentSetup) {
 			const auto agents = AgentSetup->projection().Preferences.Agents;
 			if (const auto* const entry = core::entry_of_profile(agents, aProfile); entry != nullptr) {
@@ -908,6 +909,15 @@ namespace bpr::app {
 				instructions = entry->Instructions;
 				// [[BPR-2463]] (owner, 2026-12-01).
 				skills = entry->Skills;
+				// RFC-BPR-0134 ([[BPR-2485]], AC09). Try this fix: this one
+				// Agent tab question runs with the edit; the entry is unchanged.
+				if (const auto fix = std::exchange(PendingLaunchFix, std::nullopt); fix && fix->first == aProfile && !aWritingOnly) {
+					if (const auto tried = core::entry_with_launch_remedy(*entry, fix->second)) {
+						instructions = tried->Instructions;
+						skills       = tried->Skills;
+						triedLaunch  = core::entry_launch_profile(*tried);
+					}
+				}
 				// [[BPR-1918]]. A custom agent may opt out of strict run checks.
 				if (!entry->StrictRunChecks && !entry->Preset) {
 					checks = application::agent_run_checks::relaxed;
@@ -944,6 +954,7 @@ namespace bpr::app {
 		invocation.WebSearch     = webSearch;
 		invocation.Instructions  = instructions;
 		invocation.SkillDelivery = skills;
+		invocation.TriedLaunch   = std::move(triedLaunch);
 		// [[BPR-2264]]. A person reads every answer a turn from this window
 		// gives: the Agent tab's answers, reports and suggested comments, the
 		// comment workshop, the returning questions, Explain this file,

@@ -1465,6 +1465,7 @@ namespace bpr::application {
 				options.Instructions       = aRequest.Instructions;
 				options.SkillDelivery      = aRequest.SkillDelivery;
 				options.WritingStyle       = aRequest.WritingStyle;
+				options.TriedLaunch        = aRequest.TriedLaunch;
 				// [[BPR-2307]]. Matters only to a granted Codex turn.
 				options.RelyOnLauncherSandbox = aRequest.RelyOnLauncherSandbox && (aProfile.Protocol == core::agent_protocol::codex_jsonl_exec || aProfile.Protocol == core::agent_protocol::codex_app_server);
 				// [[BPR-1752]]. The brief says what the workspace that

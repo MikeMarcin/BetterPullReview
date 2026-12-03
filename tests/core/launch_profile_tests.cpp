@@ -425,31 +425,87 @@ namespace {
 		using mark        = core::launch_test_mark;
 		const auto claude = core::standard_launch_profile(core::launch_standard::claude_launcher);
 		const auto good   = core::decide_launch_test({ .SkillsAsked = true, .MarkerSeen = true, .NonceSeen = true }, claude);
-		expect(good.passed() && std::ranges::all_of(good.Marks, [](const mark aMark) { return aMark == mark::passed; }) && good.Remedy == core::launch_test_remedy::none, "every check passes");
+		expect(good.passed() && std::ranges::all_of(good.Marks, [](const mark aMark) { return aMark == mark::passed; }) && good.Remedy == core::launch_remedy::none, "every check passes");
 		auto separate    = claude;
 		separate.Folders = core::launch_value_form::separate;
-		const auto moved = core::decide_launch_test({ .Stopped = stop::wrong_folder, .SkillsAsked = true }, separate);
+		const auto moved = core::decide_launch_test({ .Stopped = stop::wrong_folder, .LaunchFolder = true, .SkillsAsked = true }, separate);
 		expect(moved.FirstFailure == core::launch_test_check::folder && moved.Marks[0] == mark::passed && moved.Marks[1] == mark::passed && moved.Marks[2] == mark::failed
-				   && moved.Marks[3] == mark::not_reached && moved.Marks[5] == mark::not_reached && moved.Remedy == core::launch_test_remedy::write_folders_joined,
+				   && moved.Marks[3] == mark::not_reached && moved.Marks[5] == mark::not_reached && moved.Remedy == core::launch_remedy::write_folders_joined,
 			   "BPR-2467: started in another folder fails Folder, offers folders joined, and reaches nothing after it");
-		expect(core::decide_launch_test({ .Stopped = stop::wrong_folder }, claude).Remedy == core::launch_test_remedy::workspace_option, "joined already: the reviewer's own {workspace} option");
+		expect(core::decide_launch_test({ .Stopped = stop::wrong_folder }, claude).Remedy == core::launch_remedy::workspace_option, "joined already: the reviewer's own {workspace} option");
 		auto late  = claude;
 		late.Order = { core::launch_part::model, core::launch_part::print };
-		expect(core::decide_launch_test({ .Stopped = stop::not_signed_in }, late).Remedy == core::launch_test_remedy::print_first, "not signed in with print mode late: print mode first");
-		expect(core::decide_launch_test({ .Stopped = stop::not_signed_in }, claude).Remedy == core::launch_test_remedy::none, "print mode already first: nothing on Launch Options");
+		expect(core::decide_launch_test({ .Stopped = stop::not_signed_in }, late).Remedy == core::launch_remedy::print_first, "not signed in with print mode late: print mode first");
+		expect(core::decide_launch_test({ .Stopped = stop::not_signed_in }, claude).Remedy == core::launch_remedy::none, "print mode already first: nothing on Launch Options");
 		const auto unasked = core::decide_launch_test({ .MarkerSeen = true, .NonceSeen = true }, core::standard_launch_profile(core::launch_standard::codex_jsonl));
 		expect(unasked.passed() && unasked.Marks[3] == mark::not_reached, "an agent that cannot load skills is not asked: a dash, not a failure");
 		const auto marker = core::decide_launch_test({ .SkillsAsked = true, .NonceSeen = true }, claude);
-		expect(marker.FirstFailure == core::launch_test_check::instructions && marker.Remedy == core::launch_test_remedy::instructions_in_message && marker.Marks[5] == mark::not_reached,
+		expect(marker.FirstFailure == core::launch_test_check::instructions && marker.Remedy == core::launch_remedy::instructions_in_message && marker.Marks[5] == mark::not_reached,
 			   "BPR-2140: the marker missing fails Instructions and offers them in the message");
 		const auto nonce = core::decide_launch_test({ .SkillsAsked = true, .MarkerSeen = true }, claude);
-		expect(nonce.FirstFailure == core::launch_test_check::question && nonce.Remedy == core::launch_test_remedy::rules_joined, "BPR-2142: the nonce missing offers rules joined");
+		expect(nonce.FirstFailure == core::launch_test_check::question && nonce.Remedy == core::launch_remedy::rules_joined, "BPR-2142: the nonce missing offers rules joined");
 		const auto dead = core::decide_launch_test({ .Stopped = stop::did_not_start }, claude);
-		expect(dead.Marks[0] == mark::failed && dead.Remedy == core::launch_test_remedy::none, "did not start: Starts fails with no setting to offer");
+		expect(dead.Marks[0] == mark::failed && dead.Remedy == core::launch_remedy::none, "did not start: Starts fails with no setting to offer");
 		const auto kept = core::launch_test_record{ .Profile = claude, .Version = "2.1.322", .TestedAt = 1, .Passed = true };
 		expect(core::launch_test_version_changed(kept, "2.1.330") && !core::launch_test_version_changed(kept, "2.1.322") && !core::launch_test_version_changed(kept, ""),
 			   "a later run's other version is news; the same or none is not");
 		expect(core::launch_test_most_requests == 1U, "one short request, stated before the press");
+	}
+
+	/// [[BPR-2485]], AC09 and AC10. The remedies table: each failure the
+	/// RFC names maps to its ordered edits, an edit is offered only when it
+	/// changes what the profile writes and passes the profile check, a
+	/// capability is only pointed at, and a failure with no shape remedy
+	/// offers nothing.
+	void test_the_remedies_table()
+	{
+		using failure          = core::launch_failure;
+		using remedy           = core::launch_remedy;
+		const auto launcher    = core::standard_launch_profile(core::launch_standard::claude_launcher);
+		const auto claudeCode  = core::standard_launch_profile(core::launch_standard::claude_code);
+		const auto codex       = core::standard_launch_profile(core::launch_standard::codex_jsonl);
+		const auto antigravity = core::standard_launch_profile(core::launch_standard::antigravity_acp);
+		auto       separate    = launcher;
+		separate.Folders       = core::launch_value_form::separate;
+		expect(core::launch_remedies(failure::started_in_launch_folder, separate, true) == std::vector{ remedy::write_folders_joined, remedy::folders_last, remedy::workspace_option },
+			   "BPR-2467: started in a folder it was given: folders joined, then folders last, then the reviewer's own option");
+		expect(core::launch_remedies(failure::started_in_launch_folder, launcher, true) == std::vector{ remedy::folders_last, remedy::workspace_option }, "joined already: folders last is what is left");
+		expect(core::launch_remedies(failure::started_elsewhere, launcher, true) == std::vector{ remedy::workspace_option }, "BPR-2440: another folder has no one-press fix");
+		auto late  = launcher;
+		late.Order = { core::launch_part::model, core::launch_part::print };
+		expect(core::launch_remedies(failure::not_signed_in, late, true) == std::vector{ remedy::print_first }, "BPR-2306: print mode first");
+		auto sends            = launcher;
+		sends.WritingSettings = true;
+		expect(core::launch_remedies(failure::not_signed_in, sends, true) == std::vector{ remedy::writing_settings_not_sent }, "BPR-2259: a custom agent stops sending the writing settings");
+		expect(core::launch_remedies(failure::not_signed_in, claudeCode, false).empty(), "Claude Code added as itself on its Standard: no shape remedy, no Fix");
+		expect(core::launch_remedies(failure::skills_not_loaded, launcher, true) == std::vector{ remedy::skills_copied }, "BPR-2463: skills copied");
+		expect(core::launch_remedies(failure::instructions_missing, codex, false) == std::vector{ remedy::instructions_in_message }, "BPR-2305: instructions in the message");
+		expect(core::launch_remedies(failure::question_missing, launcher, true) == std::vector{ remedy::rules_joined, remedy::rules_before_print }, "BPR-2142: rules joined, then before print mode");
+		expect(core::launch_remedies(failure::work_folder_refused, codex, false) == std::vector{ remedy::work_folder_joined }, "BPR-2441: --cd=PATH");
+		expect(core::launch_remedies(failure::started_elsewhere, codex, false) == std::vector{ remedy::work_folder_joined, remedy::workspace_option }, "Codex in another folder: --cd=PATH first");
+		expect(core::launch_remedies(failure::granted_write_failed, codex, true) == std::vector{ remedy::rely_on_launcher_sandbox } && core::launch_remedies(failure::granted_write_failed, codex, false).empty(),
+			   "BPR-2307: a pointer to the launcher's sandbox, for a custom Codex agent only");
+		expect(core::launch_remedies(failure::tool_refused, launcher, true) == std::vector{ remedy::strict_run_checks } && core::launch_remedies(failure::tool_refused, claudeCode, false).empty(),
+			   "BPR-1912: a pointer to Strict run checks, for a custom agent only");
+		expect(core::launch_remedies(failure::skills_not_loaded, antigravity, false).empty() && core::launch_remedies(failure::not_signed_in, antigravity, false).empty(), "Antigravity's rows are its check at start");
+		// Each edit is the value the editor makes, and passes its check.
+		const auto joined = core::apply_launch_remedy(separate, remedy::write_folders_joined);
+		expect(joined && joined->Folders == core::launch_value_form::joined && !core::inspect_launch_profile(*joined), "folders joined is the editor's value");
+		const auto last  = core::apply_launch_remedy(launcher, remedy::folders_last);
+		const auto order = core::resolved_launch_order(*last);
+		expect(order.at(order.size() - 3U) == core::launch_part::skills_folder && order.at(order.size() - 2U) == core::launch_part::scratch_folder && order.back() == core::launch_part::resume,
+			   "folders last stand before a resumed session");
+		const auto first = core::apply_launch_remedy(late, remedy::print_first);
+		expect(first && core::resolved_launch_order(*first).front() == core::launch_part::print, "print mode first");
+		const auto before = core::apply_launch_remedy(launcher, remedy::rules_before_print);
+		const auto rules  = core::resolved_launch_order(*before);
+		expect(std::ranges::find(rules, core::launch_part::tool_rules) < std::ranges::find(rules, core::launch_part::print), "the rules before print mode");
+		expect(!core::apply_launch_remedy(claudeCode, remedy::writing_settings_not_sent), "an agent added as itself cannot not send a hardening part");
+		expect(!core::apply_launch_remedy(launcher, remedy::strict_run_checks) && !core::launch_remedy_edits(remedy::rely_on_launcher_sandbox), "a capability is never applied by a press");
+		for (auto index = std::size_t{ 0U }; index < core::launch_remedy_count; ++index) {
+			const auto value = static_cast<remedy>(index);
+			expect(core::parse_launch_remedy(core::stable_name(value)) == value, "every remedy's stable name reads back");
+		}
 	}
 } // namespace
 
@@ -470,6 +526,7 @@ auto main() -> int
 	test_an_edit_fits_the_profile_to_the_entry();
 	test_a_pinned_part_stays_where_it_is();
 	test_the_test_table_marks_each_check();
+	test_the_remedies_table();
 	std::cout << "launch-profile-tests:pass\n";
 	return EXIT_SUCCESS;
 }

@@ -75,6 +75,10 @@ namespace bpr::qt {
 		std::function<void(const core::agent_entry& aEntry, std::function<void(application::launch_test_outcome)> aDone)> Test;
 		/// Stops a test that runs.
 		std::function<void()> StopTest;
+		/// RFC-BPR-0134 ([[BPR-2485]]). Find a command line that works after
+		/// a failed test that showed the observation; answers with the rows
+		/// tried. Empty: the test window offers no search.
+		std::function<void(const core::agent_entry& aEntry, const core::launch_test_observation& aFirst, std::function<void(std::vector<application::launch_find_row>)> aDone)> Find;
 	};
 
 	/// \brief [[BPR-1753]], owner amendment 2026-10-23; RFC-BPR-0134
@@ -175,6 +179,14 @@ namespace bpr::qt {
 		[[nodiscard]] auto test_window() const noexcept -> QDialog* { return TestWindow; }
 		/// Takes \p aOutcome as a test's answer, as the host gives it.
 		void take_test(const application::launch_test_outcome& aOutcome, const core::agent_entry& aTested);
+		/// [[BPR-2485]]. Find a command line that works, in the test window,
+		/// while its last test failed with an edit to try.
+		[[nodiscard]] auto find_button() const noexcept -> QPushButton* { return FindButton; }
+		/// Takes \p aRows as Find's answer, as the host gives it.
+		void take_find(const std::vector<application::launch_find_row>& aRows);
+		/// [[BPR-2485]]. Shows \p aEntry's launch profile and delivery on
+		/// Launch Options, as Use this and Keep this fix do; saved with OK.
+		void use_launch(const core::agent_entry& aEntry);
 
 	protected:
 		auto event(QEvent* aEvent) -> bool override;
@@ -287,9 +299,13 @@ namespace bpr::qt {
 		QLabel*               TestCost               = nullptr;
 		QDialog*              TestWindow             = nullptr;
 		QTableWidget*         TestTable              = nullptr;
-		QLabel*               Problem                = nullptr;
-		QDialogButtonBox*     Buttons                = nullptr;
-		QPushButton*          ChooseButton           = nullptr;
+		QPushButton*          FindButton             = nullptr;
+		/// The last test's answer and the agent it tested, for Find.
+		std::optional<application::launch_test_outcome> LastOutcome;
+		core::agent_entry                               LastTested;
+		QLabel*                                         Problem      = nullptr;
+		QDialogButtonBox*                               Buttons      = nullptr;
+		QPushButton*                                    ChooseButton = nullptr;
 	};
 
 	/// \brief How a view asks for an entry to be added or edited: the entry

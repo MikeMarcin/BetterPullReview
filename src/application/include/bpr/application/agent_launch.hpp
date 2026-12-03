@@ -376,6 +376,11 @@ namespace bpr::application {
 		/// protocol and the run's tools: a run that cannot load a skill
 		/// copies it whatever this says.
 		core::skill_delivery SkillDelivery = core::skill_delivery::native;
+		/// RFC-BPR-0134 ([[BPR-2485]], AC09). Try this fix: the added
+		/// agent's launch profile with one remedy's edit, for this run only.
+		/// `agent_entry_process` renders with it in place of the entry's
+		/// when it is of the entry's own Standard; nothing is saved.
+		std::optional<core::launch_profile> TriedLaunch;
 	};
 
 	/// \brief [[BPR-2140]]. How a launch delivered its instructions, as the
@@ -447,6 +452,9 @@ namespace bpr::application {
 		/// A Codex launch's sandbox (`core::inspect_codex_sandbox_arguments`)
 		/// and, with the request's `WebSearch`, its web search overrides.
 		std::optional<core::codex_sandbox_mode> CodexSandbox;
+		/// RFC-BPR-0134 ([[BPR-2485]], AC09). Try this fix's profile for this
+		/// run only (`agent_launch_options::TriedLaunch`).
+		std::optional<core::launch_profile> Tried;
 
 		auto operator<=>(const agent_rendered_launch&) const = default;
 	};
@@ -1604,6 +1612,21 @@ namespace bpr::application {
 		auto operator<=>(const agent_conversation_move&) const = default;
 	};
 
+	/// \brief RFC-BPR-0134 ([[BPR-2485]]). Which folder a run reported
+	/// starting in, by kind, never by path.
+	enum class agent_start_folder : std::uint8_t {
+		unknown,
+		workspace,
+		scratch,
+		skills,
+		other,
+	};
+	[[nodiscard]] auto stable_name(agent_start_folder aFolder) noexcept -> std::string_view;
+	/// \brief RFC-BPR-0134 ([[BPR-2485]]). Which of the folders a launch
+	/// gave the agent \p aReported names: the scratch folder, the staged
+	/// skills, or another.
+	[[nodiscard]] auto agent_start_folder_of(std::string_view aReported, std::string_view aScratchFolder, std::string_view aSkillFolder) -> agent_start_folder;
+
 	struct agent_run_result
 	{
 		core::agent_session_id          Session;
@@ -1685,6 +1708,10 @@ namespace bpr::application {
 		/// init/thread frame (for the reviewer's UI/check detail only; never
 		/// written to sanitized diagnostic summaries).
 		std::string ReportedWorkingDirectory;
+		/// RFC-BPR-0134 ([[BPR-2485]]). Where a run refused for starting
+		/// in another folder started: a folder this launch gave it, or
+		/// another. For the remedies and the launch report; never a path.
+		agent_start_folder StartedIn = agent_start_folder::unknown;
 		/// A Codex JSONL turn was given a working folder and supplied no usable
 		/// startup cwd report.
 		bool WorkingDirectoryUnverified = false;

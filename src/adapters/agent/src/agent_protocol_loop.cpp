@@ -920,6 +920,9 @@ namespace bpr::adapters::agent::detail {
 					if (*ProtocolFailure == application::agent_protocol_failure::usage_limit && Result.RefusalReason.empty()) {
 						Result.RefusalReason = std::string{ application::agent_usage_limit_words };
 					}
+					if (*ProtocolFailure == application::agent_protocol_failure::working_directory_mismatch) {
+						Result.StartedIn = application::agent_start_folder_of(Result.ReportedWorkingDirectory, Request.Grant ? std::string_view{ Request.Grant->ScratchFolder } : std::string_view{ }, Request.SkillStageFolder);
+					}
 					if (*ProtocolFailure == application::agent_protocol_failure::working_directory_mismatch && Result.RefusalReason.empty()) {
 						Result.RefusalReason = application::agent_working_directory_mismatch_reason(Result.ReportedWorkingDirectory, Request.Grant ? std::string_view{ Request.Grant->ScratchFolder } : std::string_view{ }, Request.SkillStageFolder);
 					}

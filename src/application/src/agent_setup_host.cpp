@@ -1308,7 +1308,69 @@ namespace bpr::application {
 		}
 	}
 
-	void agent_setup_host::test_entry(core::agent_entry aEntry, launch_test_answer aAnswered)
+	namespace {
+		/// RFC-BPR-0134 ([[BPR-2484]]). One test launch of \p aEntry as
+		/// \p aPath, in temporary folders of its own removed afterwards, on
+		/// the lane that runs checks.
+		[[nodiscard]] auto run_launch_test(agent_process_port& aProcess, const agent_wrapper_inspector& aInspect, const environment_reader& aParent, const core::agent_entry& aEntry,
+										   const std::string& aPath, const std::stop_token& aStop) -> launch_test_outcome
+		{
+			auto       random  = std::random_device{ };
+			auto       digits  = std::uniform_int_distribution<int>{ 10000, 99999 };
+			const auto marker  = "MARIGOLD-" + std::to_string(digits(random));
+			const auto nonce   = "LANTERN-" + std::to_string(digits(random));
+			auto       outcome = launch_test_outcome{ };
+			const auto now     = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+			outcome.Record     = core::launch_test_record{ .Profile = core::entry_launch_profile(aEntry).value_or(core::launch_profile{ }), .TestedAt = now };
+			const auto fail    = [&outcome](std::string aWhy) {
+				outcome.Observation = { .Stopped = core::launch_test_observation::stop::did_not_start };
+				outcome.Row         = core::decide_launch_test(outcome.Observation, outcome.Record.Profile);
+				outcome.Refusal     = std::move(aWhy);
+				return outcome;
+			};
+			if (!aEntry.Program.empty()) {
+				auto refusal = std::optional{ core::agent_wrapper_refusal::missing };
+				try {
+					if (aInspect) {
+						refusal = aInspect(aPath);
+					}
+				} catch (...) { }
+				if (refusal) {
+					return fail(aEntry.Name + " program " + aPath + ": " + std::string{ core::describe(*refusal) });
+				}
+			}
+			// Temporary folders of its own, outside any repository.
+			auto error = std::error_code{ };
+			auto root  = std::filesystem::temp_directory_path(error) / ("bpr-agent-test-" + nonce);
+			std::filesystem::create_directories(root / "workspace", error);
+			std::filesystem::create_directories(root / "scratch", error);
+			if (error) {
+				return fail("Its temporary folders could not be made.");
+			}
+			const auto canonical = std::filesystem::canonical(root, error);
+			const auto folders   = launch_test_folders{ .Workspace = (canonical / "workspace").string(), .Scratch = (canonical / "scratch").string() };
+			auto       launch    = build_launch_test(aEntry, aPath, folders, marker, nonce, aParent);
+			if (!launch) {
+				std::filesystem::remove_all(root, error);
+				return fail(launch.error() == agent_launch_failure::unsafe_arguments ? std::string{ agent_launch_unsafe_message } : std::string{ "Its test launch could not be made from this agent's settings." });
+			}
+			const auto result = aProcess.run(launch->Request, codex_probe_timeout_milliseconds, { }, aStop);
+			std::filesystem::remove_all(root, error);
+			outcome.Requests       = result.Outcome == agent_run_outcome::failed_to_start ? 0U : 1U;
+			outcome.Observation    = observe_launch_test(result, *launch);
+			outcome.Row            = core::decide_launch_test(outcome.Observation, outcome.Record.Profile);
+			outcome.Record.Version = claude_init_version(result).substr(0U, core::maximum_launch_test_version_bytes);
+			outcome.Record.Passed  = outcome.Row.passed();
+			if (result.Outcome == agent_run_outcome::cancelled) {
+				outcome.Refusal = "Stopped.";
+			} else if (outcome.Row.FirstFailure == core::launch_test_check::starts) {
+				outcome.Refusal = result.RefusalReason.empty() ? std::string{ name(result.Outcome) } : result.RefusalReason;
+			}
+			return outcome;
+		}
+	} // namespace
+
+	auto agent_setup_host::test_program(const core::agent_entry& aEntry, launch_test_answer& aAnswered) -> std::optional<std::string>
 	{
 		auto& host   = *Implementation;
 		auto  refuse = [&aAnswered](std::string aWhy) {
@@ -1316,14 +1378,13 @@ namespace bpr::application {
 				aAnswered(launch_test_outcome{ .Row     = core::decide_launch_test({ .Stopped = core::launch_test_observation::stop::did_not_start }, core::standard_launch_profile(core::launch_standard::claude_code)),
 											   .Refusal = std::move(aWhy) });
 			}
+			return std::nullopt;
 		};
 		if (host.Testing || host.Projection.Checking) {
-			refuse("Another check or test is running. Try again when it ends.");
-			return;
+			return refuse("Another check or test is running. Try again when it ends.");
 		}
 		if (host.Dependencies.Process == nullptr || host.Dependencies.Checks == nullptr) {
-			refuse("Agents can't be started here.");
-			return;
+			return refuse("Agents can't be started here.");
 		}
 		// The entry's own Program, or the program found for its kind, as
 		// its runs and its check take it.
@@ -1335,71 +1396,64 @@ namespace bpr::application {
 			}
 		}
 		if (program.empty()) {
-			refuse("This agent's program wasn't found on this computer.");
+			return refuse("This agent's program wasn't found on this computer.");
+		}
+		return program;
+	}
+
+	void agent_setup_host::test_entry(core::agent_entry aEntry, launch_test_answer aAnswered)
+	{
+		auto& host    = *Implementation;
+		auto  program = test_program(aEntry, aAnswered);
+		if (!program) {
 			return;
 		}
-		auto       random = std::random_device{ };
-		auto       digits = std::uniform_int_distribution<int>{ 10000, 99999 };
-		const auto marker = "MARIGOLD-" + std::to_string(digits(random));
-		const auto nonce  = "LANTERN-" + std::to_string(digits(random));
-		host.Testing      = true;
-		host.TestStop     = std::stop_source{ };
+		host.Testing  = true;
+		host.TestStop = std::stop_source{ };
 		host.off_lane(
 			host.Dependencies.Checks,
-			[process = host.Dependencies.Process, inspect = host.Dependencies.Inspect, parent = host.Dependencies.Parent, entry = std::move(aEntry), path = std::move(program), marker, nonce,
-			 stop = host.TestStop.get_token()]() {
-				auto       outcome = launch_test_outcome{ };
-				const auto now     = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-				outcome.Record     = core::launch_test_record{ .Profile = core::entry_launch_profile(entry).value_or(core::launch_profile{ }), .TestedAt = now };
-				const auto fail    = [&outcome, &entry](std::string aWhy) {
-					outcome.Row     = core::decide_launch_test({ .Stopped = core::launch_test_observation::stop::did_not_start }, outcome.Record.Profile);
-					outcome.Refusal = std::move(aWhy);
-					static_cast<void>(entry);
-					return outcome;
-				};
-				if (!entry.Program.empty()) {
-					auto refusal = std::optional{ core::agent_wrapper_refusal::missing };
-					try {
-						if (inspect) {
-							refusal = inspect(path);
-						}
-					} catch (...) { }
-					if (refusal) {
-						return fail(entry.Name + " program " + path + ": " + std::string{ core::describe(*refusal) });
-					}
-				}
-				// Temporary folders of its own, outside any repository.
-				auto error = std::error_code{ };
-				auto root  = std::filesystem::temp_directory_path(error) / ("bpr-agent-test-" + nonce);
-				std::filesystem::create_directories(root / "workspace", error);
-				std::filesystem::create_directories(root / "scratch", error);
-				if (error) {
-					return fail("Its temporary folders could not be made.");
-				}
-				const auto canonical = std::filesystem::canonical(root, error);
-				const auto folders   = launch_test_folders{ .Workspace = (canonical / "workspace").string(), .Scratch = (canonical / "scratch").string() };
-				auto       launch    = build_launch_test(entry, path, folders, marker, nonce, parent);
-				if (!launch) {
-					std::filesystem::remove_all(root, error);
-					return fail(launch.error() == agent_launch_failure::unsafe_arguments ? std::string{ agent_launch_unsafe_message } : std::string{ "Its test launch could not be made from this agent's settings." });
-				}
-				const auto result = process->run(launch->Request, codex_probe_timeout_milliseconds, { }, stop);
-				std::filesystem::remove_all(root, error);
-				outcome.Requests       = result.Outcome == agent_run_outcome::failed_to_start ? 0U : 1U;
-				outcome.Row            = core::decide_launch_test(observe_launch_test(result, *launch), outcome.Record.Profile);
-				outcome.Record.Version = claude_init_version(result).substr(0U, core::maximum_launch_test_version_bytes);
-				outcome.Record.Passed  = outcome.Row.passed();
-				if (result.Outcome == agent_run_outcome::cancelled) {
-					outcome.Refusal = "Stopped.";
-				} else if (outcome.Row.FirstFailure == core::launch_test_check::starts) {
-					outcome.Refusal = result.RefusalReason.empty() ? std::string{ name(result.Outcome) } : result.RefusalReason;
-				}
-				return outcome;
-			},
+			[process = host.Dependencies.Process, inspect = host.Dependencies.Inspect, parent = host.Dependencies.Parent, entry = std::move(aEntry), path = std::move(*program),
+			 stop = host.TestStop.get_token()]() { return run_launch_test(*process, inspect, parent, entry, path, stop); },
 			[self = Implementation, answered = std::move(aAnswered)](launch_test_outcome aOutcome) {
 				self->Testing = false;
 				if (answered) {
 					answered(std::move(aOutcome));
+				}
+			});
+	}
+
+	void agent_setup_host::find_command_line(core::agent_entry aEntry, core::launch_test_observation aFirst, launch_find_answer aAnswered)
+	{
+		auto& host       = *Implementation;
+		auto  unanswered = launch_test_answer{ };
+		auto  program    = test_program(aEntry, unanswered);
+		if (!program) {
+			if (aAnswered) {
+				aAnswered({ });
+			}
+			return;
+		}
+		host.Testing  = true;
+		host.TestStop = std::stop_source{ };
+		host.off_lane(
+			host.Dependencies.Checks,
+			[process = host.Dependencies.Process, inspect = host.Dependencies.Inspect, parent = host.Dependencies.Parent, entry = std::move(aEntry), path = std::move(*program), first = aFirst,
+			 stop = host.TestStop.get_token()]() {
+				return find_working_launch(entry, first, [&](const core::agent_entry& aTried) -> std::optional<core::launch_test_observation> {
+					if (stop.stop_requested()) {
+						return std::nullopt;
+					}
+					const auto outcome = run_launch_test(*process, inspect, parent, aTried, path, stop);
+					if (outcome.Requests == 0U || stop.stop_requested()) {
+						return std::nullopt;
+					}
+					return outcome.Observation;
+				});
+			},
+			[self = Implementation, answered = std::move(aAnswered)](std::vector<launch_find_row> aRows) {
+				self->Testing = false;
+				if (answered) {
+					answered(std::move(aRows));
 				}
 			});
 	}

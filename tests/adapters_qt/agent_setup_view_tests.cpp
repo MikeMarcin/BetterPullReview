@@ -1717,10 +1717,16 @@ namespace {
 	{
 		auto tests  = 0;
 		auto answer = application::launch_test_outcome{ };
+		auto finds  = 0;
+		auto found  = std::vector<application::launch_find_row>{ };
 		auto host   = qt::agent_program_host{ .Test = [&tests, &answer](const core::agent_entry&, const std::function<void(application::launch_test_outcome)>& aDone) {
 			++tests;
 			aDone(answer);
 		} };
+		host.Find = [&finds, &found](const core::agent_entry&, const core::launch_test_observation&, const std::function<void(std::vector<application::launch_find_row>)>& aDone) {
+			++finds;
+			aDone(found);
+		};
 		auto       dialog = qt::agent_entry_dialog{ core::agent_entry{ .Name = "Work Claude", .Protocol = core::agent_protocol::claude_stream_json, .Program = "/usr/local/bin/work-claude", .Arguments = { "--team" } }, nullptr, host };
 		const auto ok     = [&dialog] { return dialog.buttons()->button(QDialogButtonBox::Ok)->isEnabled(); };
 		const auto pages  = std::array{ dialog.findChild<QWidget*>(QStringLiteral("agentEntryAgentPage")), dialog.findChild<QWidget*>(QStringLiteral("agentEntryLaunchPage")) };
@@ -1812,13 +1818,34 @@ namespace {
 		expect(sentence != nullptr && sentence->text().contains(QStringLiteral("Nothing to change")) && dialog.tested()->text().contains(QStringLiteral("every check passed"))
 				   && dialog.tested()->text().contains(QStringLiteral("2.1.3")) && dialog.entry().LastTest.has_value(),
 			   "a passed test says so and is kept with the version");
-		answer.Row           = core::decide_launch_test({ .Stopped = core::launch_test_observation::stop::wrong_folder }, core::launch_profile{ .Base = core::launch_standard::claude_launcher, .Folders = core::launch_value_form::separate });
+		// [[BPR-2485]]: started in the folder the launch gave it, with the
+		// folders written apart.
+		dialog.folders()->option(static_cast<int>(core::launch_value_form::separate))->click();
+		answer.Observation   = { .Stopped = core::launch_test_observation::stop::wrong_folder, .LaunchFolder = true };
+		answer.Row           = core::decide_launch_test(answer.Observation, *core::entry_launch_profile(dialog.entry()));
 		answer.Record.Passed = false;
 		dialog.test_button()->click();
 		expect(dialog.test_table()->item(0, 3)->text() == QStringLiteral("✕") && dialog.test_table()->item(0, 4)->text() == QStringLiteral("–") && !sentence->text().isEmpty()
 				   && sentence->text() != QStringLiteral("Work Claude works as it is set up. Nothing to change."),
 			   "a failed check is marked, the rest not reached, and the sentence names the fix");
 		render_as_shown(*dialog.test_window(), QStringLiteral("edit-agent-test-window"));
+
+		// [[BPR-2485]]: Find a command line that works, then Use this.
+		auto* const find = dialog.test_window()->findChild<QPushButton*>(QStringLiteral("agentTestFind"));
+		expect(find != nullptr && find->isVisibleTo(dialog.test_window()) && find->isEnabled() && find->toolTip().contains(QStringLiteral("at most")),
+			   "a failure with an edit offers Find, saying what it may cost");
+		const auto joined = core::entry_with_launch_remedy(dialog.entry(), core::launch_remedy::write_folders_joined);
+		expect(joined.has_value(), "writing the folders joined is an edit of this entry");
+		found = { { .Remedy = core::launch_remedy::write_folders_joined,
+					.Entry  = *joined,
+					.Row    = core::decide_launch_test({ .SkillsAsked = true, .MarkerSeen = true, .NonceSeen = true }, *core::entry_launch_profile(*joined)) } };
+		find->click();
+		auto* const use = dialog.test_window()->findChild<QPushButton*>(QStringLiteral("agentTestUseThis"));
+		expect(finds == 1 && dialog.test_table()->rowCount() >= 2 && use != nullptr && !find->isVisibleTo(dialog.test_window()),
+			   "the row that passed is listed under the test with Use this");
+		render_as_shown(*dialog.test_window(), QStringLiteral("edit-agent-test-find"));
+		use->click();
+		expect(dialog.entry().Launch == joined->Launch && !dialog.test_window()->isVisible() && ok(), "Use this sets that command line on Launch Options, kept when OK is pressed");
 		dialog.hide();
 
 		// AC16: Antigravity's standing.

@@ -2983,6 +2983,9 @@ namespace bpr::app {
 		std::unique_ptr<adapters::agent::agent_process_launcher> AgentSetupLauncher;
 		std::unique_ptr<worker_executor>                         AgentSetupLane;
 		std::unique_ptr<application::agent_setup_host>           AgentSetup;
+		/// RFC-BPR-0134 ([[BPR-2485]], AC09). Try this fix: the agent and
+		/// the edit the next Agent tab question to it runs once with.
+		std::optional<std::pair<core::agent_profile_id, core::launch_remedy>> PendingLaunchFix;
 		/// [[BPR-1750]]. Clone folders and links: store, then host.
 		std::unique_ptr<application::clone_link_store_port> CloneLinkStore;
 		std::unique_ptr<application::clone_link_host>       CloneLinks;

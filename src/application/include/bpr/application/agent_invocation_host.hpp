@@ -124,6 +124,10 @@ namespace bpr::application {
 		/// [[BPR-2307]]. The custom Codex agent relies on its launcher's
 		/// sandbox (`agent_launch_options::RelyOnLauncherSandbox`).
 		bool RelyOnLauncherSandbox = false;
+		/// RFC-BPR-0134 ([[BPR-2485]], AC09). Try this fix: this turn only,
+		/// the added agent's profile with one remedy's edit
+		/// (`agent_launch_options::TriedLaunch`).
+		std::optional<core::launch_profile> TriedLaunch;
 		/// RFC-BPR-0104 as amended 2026-11-11. The scratch folder's limit as
 		/// set; a turn that passes it is stopped.
 		std::uint32_t ScratchLimitMiB = core::default_agent_scratch_limit_mib;

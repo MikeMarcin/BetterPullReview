@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -168,7 +169,74 @@ namespace bpr::application {
 		std::string Refusal;
 		/// The requests it spent: 0 when nothing started, else 1.
 		std::uint32_t Requests = 0U;
+		/// [[BPR-2485]]. What the launch showed, for Find a command line
+		/// that works.
+		core::launch_test_observation Observation;
 	};
+
+	/// \brief RFC-BPR-0134 ([[BPR-2485]]). One row Find a command line that
+	/// works tried: the remedy it adds, the agent as it would be with it
+	/// (what Use this saves) and the row its launch made.
+	struct launch_find_row
+	{
+		core::launch_remedy   Remedy = core::launch_remedy::none;
+		core::agent_entry     Entry;
+		core::launch_test_row Row;
+	};
+	/// \brief Runs one test launch of an agent; none when nothing started
+	/// (or it was stopped), which ends the search.
+	using launch_test_runner = std::function<std::optional<core::launch_test_observation>(const core::agent_entry&)>;
+	/// \brief RFC-BPR-0134 ([[BPR-2485]], decision 5). Find a command line
+	/// that works: after a failed test of \p aEntry that showed \p aFirst,
+	/// tries the offered edits for its first failure in order, one launch
+	/// each, and stops at the first row that passes. A row that gets past
+	/// the failure and stops at a later one queues that one's edits on top
+	/// of its own. At most `core::launch_find_most_requests` launches in
+	/// all, the failed test among them. Nothing is saved.
+	[[nodiscard]] auto find_working_launch(const core::agent_entry& aEntry, const core::launch_test_observation& aFirst, const launch_test_runner& aRun) -> std::vector<launch_find_row>;
+
+	/// \brief RFC-BPR-0134 ([[BPR-2485]]). The fact the remedies table
+	/// reads from how a run ended, or none for a run that answered or ended
+	/// for a reason a command line's shape does not cause. Reads only the
+	/// outcome, the decoder's refusal, the folder kind it started in and
+	/// whether its errors name a known launcher message.
+	[[nodiscard]] auto launch_failure_of(const agent_run_result& aResult) -> std::optional<core::launch_failure>;
+	/// \brief RFC-BPR-0134 ([[BPR-2485]], AC10). What \p aEntry's failure
+	/// card offers for \p aFailure, in the table's order: each edit only
+	/// when the entry it makes (`core::entry_with_launch_remedy`) may be
+	/// saved and renders, for every kind of run and Web search value, a
+	/// list the argument checks take (`inspect_entry_launches`); then the
+	/// pointers. Empty: no Fix.
+	[[nodiscard]] auto offered_launch_remedies(const core::agent_entry& aEntry, core::launch_failure aFailure) -> std::vector<core::launch_remedy>;
+
+	/// \brief RFC-BPR-0134 ([[BPR-2485]], AC10). What a launch report says
+	/// of a run beside its command line: never a path, a prompt, an answer
+	/// or the agent's error text.
+	struct launch_report_facts
+	{
+		launch_run_kind Kind = launch_run_kind::question;
+		/// `name(agent_run_outcome)`.
+		std::string Outcome;
+		/// The decoder's refusal (`name(agent_protocol_failure)`), or empty.
+		std::string                         Failure;
+		std::optional<core::launch_failure> Launch;
+		std::optional<int>                  ExitCode;
+		/// The version the agent reported, bounded; empty: none.
+		std::string        Version;
+		agent_start_folder StartedIn = agent_start_folder::unknown;
+
+		auto operator<=>(const launch_report_facts&) const = default;
+	};
+	[[nodiscard]] auto launch_report_facts_of(const agent_run_result& aResult, launch_run_kind aKind) -> launch_report_facts;
+	/// \brief RFC-BPR-0134 ([[BPR-2485]], AC10). The text Copy launch
+	/// report puts on the clipboard: the protocol and Standard, the
+	/// profile's changes, the argument list for the run's kind with every
+	/// host-made value a placeholder, the failure, the exit code, the
+	/// reported version and which folder it started in. The entry's own
+	/// arguments and the reviewer's are `‹your fixed argument N›` and
+	/// `‹your argument N›` unless \p aIncludeOwn. Holds no path, prompt or
+	/// instruction text.
+	[[nodiscard]] auto launch_report(const core::agent_entry& aEntry, const launch_report_facts& aFacts, bool aIncludeOwn) -> std::string;
 } // namespace bpr::application
 
 #endif

@@ -221,6 +221,16 @@ namespace bpr::core {
 	/// does not. An entry whose profile does not is stored as no row.
 	[[nodiscard]] auto launch_profile_differs(const launch_profile& aProfile) -> bool;
 
+	/// \brief RFC-BPR-0134 ([[BPR-2485]], [[BPR-2486]]). What \p aProfile
+	/// changes from its Standard, one plain sentence each, in a fixed order:
+	/// the order, each form, the hardening part, the delivery, then each
+	/// group of the reviewer's own arguments. With \p aShowYours false a
+	/// group's arguments are written `‹your argument N›`, numbered across
+	/// the groups. A hardening part not sent is always listed, its
+	/// Standard's or not (AC05); otherwise empty when it differs in nothing.
+	/// For the import preview and the launch report.
+	[[nodiscard]] auto launch_profile_change_lines(const launch_profile& aProfile, bool aShowYours) -> std::vector<std::string>;
+
 	/// \brief The first thing a profile says that it may not.
 	enum class launch_profile_problem : std::uint8_t {
 		/// Made from a later revision of its Standard than this build has.
@@ -380,6 +390,9 @@ namespace bpr::core {
 			skills_not_loaded,
 		};
 		stop Stopped = stop::none;
+		/// [[BPR-2485]]. With `wrong_folder`: the folder it started in is
+		/// one this launch gave it (the scratch or the skills folder).
+		bool LaunchFolder = false;
 		/// Whether the launch staged a skill for it to load: an agent that
 		/// cannot load one is not asked (a dash, never a failure).
 		bool SkillsAsked = false;
@@ -400,16 +413,18 @@ namespace bpr::core {
 		not_reached,
 	};
 
-	/// \brief What the core can offer for a row's first failure. Words are
-	/// the presentation's; each names a Launch Options setting a person can
-	/// change by hand ([[BPR-2485]] makes them one press).
-	enum class launch_test_remedy : std::uint8_t {
+	/// \brief RFC-BPR-0134 ([[BPR-2485]]). What the core can offer for a
+	/// failure whose cause is the command line's shape: a profile edit a
+	/// person could make by hand on Launch Options, made one press, or a
+	/// pointer to a capability setting that is never applied by a press.
+	/// Words are the presentation's.
+	enum class launch_remedy : std::uint8_t {
 		/// Nothing on Launch Options is known to help.
 		none,
 		/// Folders written `--add-dir=PATH` ([[BPR-2467]]).
 		write_folders_joined,
-		/// The reviewer's own `{workspace}` option, for a launcher that
-		/// ignores the working folder ([[BPR-2440]]).
+		/// Not an edit: the reviewer's own `{workspace}` option, for a
+		/// launcher that ignores the working folder ([[BPR-2440]]).
 		workspace_option,
 		/// Print mode first ([[BPR-2306]], [[BPR-2178]]).
 		print_first,
@@ -419,8 +434,73 @@ namespace bpr::core {
 		instructions_in_message,
 		/// Rules joined by commas ([[BPR-2142]]).
 		rules_joined,
+		/// Claude's folder parts moved last, before a resumed session
+		/// ([[BPR-2467]], the second remedy).
+		folders_last,
+		/// A custom Claude agent does not send this app's writing settings
+		/// ([[BPR-2259]]): the one hardening part.
+		writing_settings_not_sent,
+		/// The several-valued parts (the restrictions and the rules) moved
+		/// before Print mode, which then closes their lists ([[BPR-2142]]).
+		rules_before_print,
+		/// Codex `exec`'s work folder written `--cd=PATH` ([[BPR-2441]]).
+		work_folder_joined,
+		/// Not an edit: Rely on the launcher's sandbox ([[BPR-2307]]).
+		rely_on_launcher_sandbox,
+		/// Not an edit: Strict run checks ([[BPR-1912]], [[BPR-1918]]).
+		strict_run_checks,
 	};
-	[[nodiscard]] auto stable_name(launch_test_remedy aRemedy) noexcept -> std::string_view;
+	inline constexpr std::size_t launch_remedy_count = 13U;
+	static_assert(static_cast<std::size_t>(launch_remedy::strict_run_checks) + 1U == launch_remedy_count, "launch_remedy_count must cover every remedy");
+	[[nodiscard]] auto stable_name(launch_remedy aRemedy) noexcept -> std::string_view;
+	[[nodiscard]] auto parse_launch_remedy(std::string_view aName) noexcept -> std::optional<launch_remedy>;
+	/// \brief Whether \p aRemedy is a profile edit, which Try this fix and
+	/// Keep this fix apply; the others only point at a setting.
+	[[nodiscard]] auto launch_remedy_edits(launch_remedy aRemedy) noexcept -> bool;
+
+	/// \brief RFC-BPR-0134 ([[BPR-2485]]). What a run reported, as the
+	/// typed fact the remedies table reads. Never a path or an answer's text.
+	enum class launch_failure : std::uint8_t {
+		/// It started in a folder this launch gave it: the scratch or the
+		/// skills folder (`working_directory_mismatch`).
+		started_in_launch_folder,
+		/// It started in some other folder, or Codex reported another one.
+		started_elsewhere,
+		/// It said it is not signed in.
+		not_signed_in,
+		/// It did not load the named skills (`skills_not_loaded`).
+		skills_not_loaded,
+		/// The instructions' marker word is missing from its answer.
+		instructions_missing,
+		/// "Input must be provided…", or the question's nonce is missing.
+		question_missing,
+		/// Codex exited naming `--cd`.
+		work_folder_refused,
+		/// A granted write failed inside a launcher (Codex).
+		granted_write_failed,
+		/// A tool or MCP server the run may not have.
+		tool_refused,
+	};
+	inline constexpr std::size_t launch_failure_count = 9U;
+	static_assert(static_cast<std::size_t>(launch_failure::tool_refused) + 1U == launch_failure_count, "launch_failure_count must cover every failure");
+	[[nodiscard]] auto stable_name(launch_failure aFailure) noexcept -> std::string_view;
+
+	/// \brief RFC-BPR-0134 ([[BPR-2485]]). \p aProfile with \p aRemedy's
+	/// edit made, as the editor would make it; none for a remedy that is not
+	/// an edit, one of another protocol, or an edit `inspect_launch_profile`
+	/// refuses (a hardening part not sent by an agent added as itself).
+	[[nodiscard]] auto apply_launch_remedy(launch_profile aProfile, launch_remedy aRemedy) -> std::optional<launch_profile>;
+	/// \brief RFC-BPR-0134 ([[BPR-2485]]). The remedies table: what is
+	/// offered for \p aFailure under \p aProfile, in order. An edit is
+	/// listed only when it changes what \p aProfile writes and passes the
+	/// profile check; a pointer to a capability setting follows the edits,
+	/// and only for a custom agent (\p aCustom). Empty: no shape remedy.
+	/// Pure; the host still renders each edit's launches and drops one the
+	/// argument checks refuse.
+	[[nodiscard]] auto launch_remedies(launch_failure aFailure, const launch_profile& aProfile, bool aCustom) -> std::vector<launch_remedy>;
+	/// \brief The most launches Find a command line that works makes, the
+	/// failed test among them (decision 5).
+	inline constexpr std::uint32_t launch_find_most_requests = 4U;
 
 	/// \brief A row of the test table.
 	struct launch_test_row
@@ -428,7 +508,7 @@ namespace bpr::core {
 		std::array<launch_test_mark, launch_test_check_count> Marks{ };
 		/// The first check that failed; none when every check reached passed.
 		std::optional<launch_test_check> FirstFailure;
-		launch_test_remedy               Remedy = launch_test_remedy::none;
+		launch_remedy                    Remedy = launch_remedy::none;
 
 		[[nodiscard]] auto passed() const noexcept -> bool { return !FirstFailure.has_value(); }
 		auto               operator<=>(const launch_test_row&) const = default;
@@ -439,6 +519,11 @@ namespace bpr::core {
 	/// first failure not reached, and the remedy for that failure the
 	/// profile has not already taken. Pure.
 	[[nodiscard]] auto decide_launch_test(const launch_test_observation& aObserved, const launch_profile& aProfile) -> launch_test_row;
+
+	/// \brief RFC-BPR-0134 ([[BPR-2485]]). The remedies table's fact for
+	/// a test row whose first failure is \p aCheck; none for Starts, which
+	/// no setting on Launch Options is known to fix.
+	[[nodiscard]] auto launch_failure_of_check(launch_test_check aCheck, const launch_test_observation& aObserved) noexcept -> std::optional<launch_failure>;
 
 	/// \brief The kept result of Test this agent: the profile it tested, the
 	/// version the agent reported (empty: none) and when, in seconds since

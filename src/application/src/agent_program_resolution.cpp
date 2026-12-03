@@ -187,6 +187,15 @@ namespace bpr::application {
 		// the argument checks read the list as it is started.
 		if (launched.Rendered) {
 			if (auto launch = core::entry_launch_profile(*entry); launch && core::protocol_of(launch->Base) == launched.Protocol) {
+				// RFC-BPR-0134 ([[BPR-2485]], AC09). Try this fix: one run on
+				// the entry's own Standard with one edit, checked as a
+				// saved profile is; the entry is not changed.
+				if (const auto& tried = launched.Rendered->Tried; tried && tried->Base == launch->Base) {
+					if (core::inspect_launch_profile(*tried)) {
+						return refused(aRequest, std::string{ agent_launch_unsafe_message });
+					}
+					launch = *tried;
+				}
 				launched.Rendered->Profile = std::move(*launch);
 			}
 			launched.Rendered->Fixed = entry->Arguments;

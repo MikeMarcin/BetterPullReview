@@ -6,6 +6,7 @@
 #include <array>
 #include <initializer_list>
 #include <ranges>
+#include <string>
 
 namespace bpr::core {
 	namespace {
@@ -587,6 +588,53 @@ namespace bpr::core {
 		return differences != standard_launch_profile(aProfile.Base);
 	}
 
+	auto launch_profile_change_lines(const launch_profile& aProfile, const bool aShowYours) -> std::vector<std::string>
+	{
+		const auto differences = launch_profile_differences(aProfile);
+		const auto standard    = standard_launch_profile(aProfile.Base);
+		auto       lines       = std::vector<std::string>{ };
+		if (!differences.Order.empty()) {
+			auto order = std::string{ "The parts are in this order:" };
+			for (const auto part : resolved_launch_order(differences)) {
+				order += " " + std::string{ stable_name(part) };
+			}
+			lines.push_back(order + ".");
+		}
+		if (differences.Folders == launch_value_form::separate) {
+			lines.emplace_back("Folders are written as --add-dir PATH.");
+		}
+		if (differences.WorkFolder == launch_value_form::joined) {
+			lines.emplace_back("The work folder is written as --cd=PATH.");
+		}
+		if (differences.Rules == launch_list_form::commas) {
+			lines.emplace_back("The rules are joined by commas.");
+		}
+		if (differences.LongPrint.value_or(false)) {
+			lines.emplace_back("Print mode is written --print.");
+		}
+		if (differences.WritingSettings) {
+			lines.emplace_back(*differences.WritingSettings ? "BetterPullReview's writing settings are sent." : "BetterPullReview's writing settings are not sent.");
+		} else if (!sends_writing_settings(standard) && protocol_of(aProfile.Base) == agent_protocol::claude_stream_json) {
+			lines.emplace_back("BetterPullReview's writing settings are not sent.");
+		}
+		if (differences.Instructions == agent_instruction_delivery::message) {
+			lines.emplace_back("Instructions go in the message.");
+		}
+		if (differences.Skills == skill_delivery::copy) {
+			lines.emplace_back("Skills are copied into the request.");
+		}
+		auto number = std::size_t{ 0U };
+		for (const auto& group : differences.Yours) {
+			auto line = "Adds your own arguments after " + std::string{ stable_name(group.After) } + ":";
+			for (const auto& argument : group.Arguments) {
+				++number;
+				line += " " + (aShowYours ? argument : "\u2039your argument " + std::to_string(number) + "\u203a");
+			}
+			lines.push_back(std::move(line));
+		}
+		return lines;
+	}
+
 	auto resolved_launch_order(const launch_profile& aProfile) -> std::vector<launch_part>
 	{
 		const auto catalogue = launch_catalogue(protocol_of(aProfile.Base));
@@ -785,40 +833,235 @@ namespace bpr::core {
 		return { };
 	}
 
-	auto stable_name(const launch_test_remedy aRemedy) noexcept -> std::string_view
+	namespace {
+		constexpr auto remedy_names = std::array<std::string_view, launch_remedy_count>{
+			"none",
+			"write-folders-joined",
+			"workspace-option",
+			"print-first",
+			"skills-copied",
+			"instructions-in-message",
+			"rules-joined",
+			"folders-last",
+			"writing-settings-not-sent",
+			"rules-before-print",
+			"work-folder-joined",
+			"rely-on-launcher-sandbox",
+			"strict-run-checks",
+		};
+		constexpr auto failure_names = std::array<std::string_view, launch_failure_count>{
+			"started-in-launch-folder",
+			"started-elsewhere",
+			"not-signed-in",
+			"skills-not-loaded",
+			"instructions-missing",
+			"question-missing",
+			"work-folder-refused",
+			"granted-write-failed",
+			"tool-refused",
+		};
+
+		/// What \p aProfile writes, whatever its revision and however its
+		/// differences are kept.
+		[[nodiscard]] auto writing_of(const launch_profile& aProfile) -> launch_profile
+		{
+			auto differences         = launch_profile_differences(aProfile);
+			differences.BaseRevision = launch_standard_revision(aProfile.Base);
+			return differences;
+		}
+
+		/// \p aOrder with \p aParts taken out and put back, in their order,
+		/// before \p aBefore (or last when it is not there).
+		[[nodiscard]] auto moved_before(std::vector<launch_part> aOrder, const std::initializer_list<launch_part> aParts, const std::optional<launch_part> aBefore) -> std::vector<launch_part>
+		{
+			for (const auto part : aParts) {
+				std::erase(aOrder, part);
+			}
+			auto place = aBefore ? std::ranges::find(aOrder, *aBefore) : aOrder.end();
+			aOrder.insert(place, aParts.begin(), aParts.end());
+			return aOrder;
+		}
+	} // namespace
+
+	auto stable_name(const launch_remedy aRemedy) noexcept -> std::string_view
+	{
+		const auto index = static_cast<std::size_t>(aRemedy);
+		return index < remedy_names.size() ? remedy_names.at(index) : std::string_view{ };
+	}
+
+	auto parse_launch_remedy(const std::string_view aName) noexcept -> std::optional<launch_remedy>
+	{
+		const auto found = std::ranges::find(remedy_names, aName);
+		if (found == remedy_names.end()) {
+			return std::nullopt;
+		}
+		return static_cast<launch_remedy>(found - remedy_names.begin());
+	}
+
+	auto launch_remedy_edits(const launch_remedy aRemedy) noexcept -> bool
 	{
 		switch (aRemedy) {
-		case launch_test_remedy::none:                    return "none";
-		case launch_test_remedy::write_folders_joined:    return "write-folders-joined";
-		case launch_test_remedy::workspace_option:        return "workspace-option";
-		case launch_test_remedy::print_first:             return "print-first";
-		case launch_test_remedy::skills_copied:           return "skills-copied";
-		case launch_test_remedy::instructions_in_message: return "instructions-in-message";
-		case launch_test_remedy::rules_joined:            return "rules-joined";
+		case launch_remedy::none:
+		case launch_remedy::workspace_option:
+		case launch_remedy::rely_on_launcher_sandbox:
+		case launch_remedy::strict_run_checks:         return false;
+		case launch_remedy::write_folders_joined:
+		case launch_remedy::print_first:
+		case launch_remedy::skills_copied:
+		case launch_remedy::instructions_in_message:
+		case launch_remedy::rules_joined:
+		case launch_remedy::folders_last:
+		case launch_remedy::writing_settings_not_sent:
+		case launch_remedy::rules_before_print:
+		case launch_remedy::work_folder_joined:        return true;
 		}
-		return { };
+		return false;
+	}
+
+	auto stable_name(const launch_failure aFailure) noexcept -> std::string_view
+	{
+		const auto index = static_cast<std::size_t>(aFailure);
+		return index < failure_names.size() ? failure_names.at(index) : std::string_view{ };
+	}
+
+	auto apply_launch_remedy(launch_profile aProfile, const launch_remedy aRemedy) -> std::optional<launch_profile>
+	{
+		const auto protocol = protocol_of(aProfile.Base);
+		const auto claude   = protocol == agent_protocol::claude_stream_json;
+		switch (aRemedy) {
+		case launch_remedy::write_folders_joined:
+			if (!claude) {
+				return std::nullopt;
+			}
+			aProfile.Folders = launch_value_form::joined;
+			break;
+		case launch_remedy::folders_last:
+			if (!claude) {
+				return std::nullopt;
+			}
+			aProfile.Order = moved_before(resolved_launch_order(aProfile), { launch_part::skills_folder, launch_part::scratch_folder }, launch_part::resume);
+			break;
+		case launch_remedy::print_first:
+			if (!claude) {
+				return std::nullopt;
+			}
+			aProfile.Order = resolved_launch_order(aProfile);
+			std::erase(aProfile.Order, launch_part::print);
+			aProfile.Order.insert(aProfile.Order.begin(), launch_part::print);
+			break;
+		case launch_remedy::writing_settings_not_sent:
+			if (!claude) {
+				return std::nullopt;
+			}
+			aProfile.WritingSettings = false;
+			break;
+		case launch_remedy::skills_copied:
+			if (!claude && protocol != agent_protocol::codex_jsonl_exec && protocol != agent_protocol::codex_app_server) {
+				return std::nullopt;
+			}
+			aProfile.Skills = skill_delivery::copy;
+			break;
+		case launch_remedy::instructions_in_message:
+			if (!claude && protocol != agent_protocol::codex_jsonl_exec && protocol != agent_protocol::codex_app_server) {
+				return std::nullopt;
+			}
+			aProfile.Instructions = agent_instruction_delivery::message;
+			break;
+		case launch_remedy::rules_joined:
+			if (!claude) {
+				return std::nullopt;
+			}
+			aProfile.Rules = launch_list_form::commas;
+			break;
+		case launch_remedy::rules_before_print:
+			if (!claude) {
+				return std::nullopt;
+			}
+			aProfile.Order = moved_before(resolved_launch_order(aProfile), { launch_part::restrictions, launch_part::tool_rules }, launch_part::print);
+			break;
+		case launch_remedy::work_folder_joined:
+			if (protocol != agent_protocol::codex_jsonl_exec) {
+				return std::nullopt;
+			}
+			aProfile.WorkFolder = launch_value_form::joined;
+			break;
+		case launch_remedy::none:
+		case launch_remedy::workspace_option:
+		case launch_remedy::rely_on_launcher_sandbox:
+		case launch_remedy::strict_run_checks:        return std::nullopt;
+		}
+		if (inspect_launch_profile(aProfile)) {
+			return std::nullopt;
+		}
+		return aProfile;
+	}
+
+	auto launch_remedies(const launch_failure aFailure, const launch_profile& aProfile, const bool aCustom) -> std::vector<launch_remedy>
+	{
+		const auto protocol = protocol_of(aProfile.Base);
+		auto       table    = std::vector<launch_remedy>{ };
+		switch (aFailure) {
+		case launch_failure::started_in_launch_folder:
+			table = protocol == agent_protocol::claude_stream_json ? std::vector{ launch_remedy::write_folders_joined, launch_remedy::folders_last, launch_remedy::workspace_option }
+																   : std::vector{ launch_remedy::work_folder_joined, launch_remedy::workspace_option };
+			break;
+		case launch_failure::started_elsewhere:    table = { launch_remedy::work_folder_joined, launch_remedy::workspace_option }; break;
+		case launch_failure::not_signed_in:        table = { launch_remedy::print_first, launch_remedy::writing_settings_not_sent }; break;
+		case launch_failure::skills_not_loaded:    table = { launch_remedy::skills_copied }; break;
+		case launch_failure::instructions_missing: table = { launch_remedy::instructions_in_message }; break;
+		case launch_failure::question_missing:     table = { launch_remedy::rules_joined, launch_remedy::rules_before_print }; break;
+		case launch_failure::work_folder_refused:  table = { launch_remedy::work_folder_joined }; break;
+		case launch_failure::granted_write_failed:
+			if (aCustom && (protocol == agent_protocol::codex_jsonl_exec || protocol == agent_protocol::codex_app_server)) {
+				table = { launch_remedy::rely_on_launcher_sandbox };
+			}
+			break;
+		case launch_failure::tool_refused:
+			if (aCustom) {
+				table = { launch_remedy::strict_run_checks };
+			}
+			break;
+		}
+		const auto writes  = writing_of(aProfile);
+		auto       offered = std::vector<launch_remedy>{ };
+		for (const auto remedy : table) {
+			if (!launch_remedy_edits(remedy)) {
+				offered.push_back(remedy);
+				continue;
+			}
+			if (const auto edited = apply_launch_remedy(aProfile, remedy); edited && writing_of(*edited) != writes) {
+				offered.push_back(remedy);
+			}
+		}
+		// The edits first, then the pointers.
+		std::ranges::stable_partition(offered, launch_remedy_edits);
+		return offered;
+	}
+
+	auto launch_failure_of_check(const launch_test_check aCheck, const launch_test_observation& aObserved) noexcept -> std::optional<launch_failure>
+	{
+		switch (aCheck) {
+		case launch_test_check::starts:       return std::nullopt;
+		case launch_test_check::signed_in:    return launch_failure::not_signed_in;
+		case launch_test_check::folder:       return aObserved.LaunchFolder ? launch_failure::started_in_launch_folder : launch_failure::started_elsewhere;
+		case launch_test_check::skills:       return launch_failure::skills_not_loaded;
+		case launch_test_check::instructions: return launch_failure::instructions_missing;
+		case launch_test_check::question:     return launch_failure::question_missing;
+		}
+		return std::nullopt;
 	}
 
 	namespace {
-		/// The remedy for \p aCheck failing under \p aProfile that the
-		/// profile has not already taken.
-		[[nodiscard]] auto remedy_for(const launch_test_check aCheck, const launch_profile& aProfile) -> launch_test_remedy
+		/// The first remedy for \p aCheck failing, under \p aProfile, that
+		/// the profile has not already taken.
+		[[nodiscard]] auto remedy_for(const launch_test_check aCheck, const launch_test_observation& aObserved, const launch_profile& aProfile) -> launch_remedy
 		{
-			const auto claude = protocol_of(aProfile.Base) == agent_protocol::claude_stream_json;
-			switch (aCheck) {
-			case launch_test_check::starts: return launch_test_remedy::none;
-			case launch_test_check::signed_in:
-				return claude && resolved_launch_order(aProfile).front() != launch_part::print ? launch_test_remedy::print_first : launch_test_remedy::none;
-			case launch_test_check::folder:
-				return claude && aProfile.Folders == launch_value_form::separate ? launch_test_remedy::write_folders_joined : launch_test_remedy::workspace_option;
-			case launch_test_check::skills:
-				return aProfile.Skills == skill_delivery::copy ? launch_test_remedy::none : launch_test_remedy::skills_copied;
-			case launch_test_check::instructions:
-				return aProfile.Instructions == agent_instruction_delivery::message ? launch_test_remedy::none : launch_test_remedy::instructions_in_message;
-			case launch_test_check::question:
-				return claude && aProfile.Rules != launch_list_form::commas ? launch_test_remedy::rules_joined : launch_test_remedy::none;
+			const auto failure = launch_failure_of_check(aCheck, aObserved);
+			if (!failure) {
+				return launch_remedy::none;
 			}
-			return launch_test_remedy::none;
+			const auto offered = launch_remedies(*failure, aProfile, aProfile.Base == launch_standard::claude_launcher);
+			return offered.empty() ? launch_remedy::none : offered.front();
 		}
 	} // namespace
 
@@ -853,7 +1096,7 @@ namespace bpr::core {
 			} else if (*failed) {
 				row.Marks.at(index) = launch_test_mark::failed;
 				row.FirstFailure    = check;
-				row.Remedy          = remedy_for(check, aProfile);
+				row.Remedy          = remedy_for(check, aObserved, aProfile);
 			} else {
 				row.Marks.at(index) = launch_test_mark::passed;
 			}

@@ -163,6 +163,8 @@ namespace bpr::qt {
 			run.StopReason        = aLaunch.stop_reason_text();
 			run.Kept              = aLaunch.kept_text();
 			run.Failure           = aLaunch.last_failure();
+			run.LaunchFailure     = aLaunch.last_launch_failure();
+			run.LaunchFacts       = aLaunch.last_launch_facts();
 			run.UnfinishedHelpers = aLaunch.unfinished_helpers();
 			run.FailedWrites      = aLaunch.failed_writes();
 			run.FailedWriteCount  = aLaunch.failed_write_count();
