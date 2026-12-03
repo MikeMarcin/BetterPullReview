@@ -302,6 +302,48 @@ namespace {
 			   "nothing follows the trace");
 	}
 
+	/// [[BPR-2497]]. A failed clone's Git words are a fixed class, and a
+	/// workspace whose delta was not used says why, with that class; a line
+	/// with no failed delta is unchanged.
+	void test_workspace_delta_trace()
+	{
+		// The owner's case: real Git's only words when `index-pack` dies at
+		// the per-file limit.
+		expect(classify_git_clone_error("fatal: fetch-pack: invalid index-pack output\n") == git_clone_error::pack_not_stored, "a pack Git could not store");
+		expect(classify_git_clone_error("error: index-pack died of signal 25\n") == git_clone_error::pack_not_stored, "a pack index-pack died writing");
+		expect(classify_git_clone_error("error: RPC failed; curl 92 HTTP/2 stream 5 was not closed cleanly\nfatal: early EOF\nfatal: index-pack failed\n") == git_clone_error::connection,
+			   "a cut connection, though index-pack failed after it");
+		expect(classify_git_clone_error("remote: Repository not found.\nfatal: repository 'https://github.com/o/r.git/' not found\n") == git_clone_error::authentication,
+			   "a repository the account cannot see");
+		expect(classify_git_clone_error("fatal: unable to access 'https://github.com/o/r.git/': The requested URL returned error: 403\n") == git_clone_error::authentication,
+			   "a refused account, though the URL could not be reached");
+		expect(classify_git_clone_error("fatal: reference repository '/clone' is shallow\n") == git_clone_error::reference_refused, "a refused reference");
+		expect(classify_git_clone_error("fatal: remote error: upload-pack: not our ref 0123abcd\n") == git_clone_error::object_not_served, "an unserved commit");
+		expect(classify_git_clone_error("fatal: remote did not send all necessary objects\n") == git_clone_error::incomplete_pack, "an incomplete pack");
+		expect(classify_git_clone_error("fatal: something else\n") == git_clone_error::other, "anything else");
+		expect(classify_git_clone_error("\n") == git_clone_error::none, "nothing written");
+		expect(name(git_clone_error::pack_not_stored) == "pack_not_stored" && name(workspace_delta_failure::too_large) == "too_large", "stable names");
+
+		const auto fellBack = operation_diagnosis{ .Action = operation_action::workspace_materialize, .DurationMilliseconds = 9U, .Workspace = workspace_trace{ .Source = workspace_source::pull_request_files, .Sparse = true, .CloneGiven = true, .CloneHeldHead = false, .DeltaFailure = workspace_delta_failure::too_large, .DeltaGit = git_clone_error::pack_not_stored } };
+		expect(describe(fellBack) == "action=workspace_materialize failure=none process=none exit=none duration_ms=9 count=0 written=0 read_back=0 source=pull_request_files sparse=1 clone=1 clone_head=0 git=none git_error=none delta_failure=too_large delta_git=pack_not_stored",
+			   "a workspace made from the pull request's files because the delta was too large says so, with Git's class");
+		expect(parse_operation_diagnosis(describe(fellBack)) == fellBack, "and reads back");
+		auto withLoading               = fellBack;
+		withLoading.Workspace->Loading = review_loading_trace{ .SelectedObjects = true, .LoadedSparse = true, .SparseCapable = true, .CacheHasParent = false };
+		expect(parse_operation_diagnosis(describe(withLoading)) == withLoading, "with the review's loading after it");
+		auto noClass                    = fellBack;
+		noClass.Workspace->DeltaGit     = git_clone_error::none;
+		noClass.Workspace->DeltaFailure = workspace_delta_failure::connection;
+		expect(describe(noClass).ends_with("delta_failure=connection delta_git=none") && parse_operation_diagnosis(describe(noClass)) == noClass, "a failure Git said nothing about");
+		auto stray                    = fellBack;
+		stray.Workspace->DeltaFailure = workspace_delta_failure::none;
+		expect(describe(stray).empty(), "Git's class only beside a delta failure");
+		expect(!parse_operation_diagnosis("action=workspace_materialize failure=none process=none exit=none duration_ms=9 count=0 written=0 read_back=0 source=pull_request_files sparse=1 clone=1 clone_head=0 git=none git_error=none delta_failure=none delta_git=none"),
+			   "a delta failure of none is never written");
+		expect(!parse_operation_diagnosis("action=workspace_materialize failure=none process=none exit=none duration_ms=9 count=0 written=0 read_back=0 source=pull_request_files sparse=1 clone=1 clone_head=0 git=none git_error=none delta_failure=too_large"),
+			   "a delta failure always names Git's class");
+	}
+
 	/// [[BPR-2321]]. A seed from the linked clone names its outcome, each
 	/// step's time and its counts; a line with no seed is unchanged.
 	/// [[BPR-2345]]. A failed seed names its step, and a fallback its own
@@ -409,6 +451,7 @@ int main()
 	test_side_chat_lines();
 	test_line();
 	test_workspace_trace();
+	test_workspace_delta_trace();
 	test_workspace_seed_trace();
 	test_review_submission_lines();
 	test_tour_publication_trace();

@@ -804,9 +804,36 @@ namespace bpr::application {
 			// fetched, off the actor, under the review's own lease, into a
 			// private store; it lives until the workspace made from it is
 			// done. Nothing is written to the clone.
-			auto acquired = acquire_workspace_delta(actor, *context, expected, aRequest.Session.Binding.HeadOid, *aRequest.HistoryClone, aStop);
+			auto gitError = core::git_clone_error::none;
+			auto acquired = acquire_workspace_delta(actor, *context, expected, aRequest.Session.Binding.HeadOid, *aRequest.HistoryClone, gitError, aStop);
 			if (!acquired) {
-				return std::unexpected{ std::move(acquired.error()) };
+				// [[BPR-2497]], owner 2026-12-03 ("had to pull manually outside
+				// the app and delete caches"). A delta that cannot be fetched (a
+				// clone far behind the head sends more than the per-file limit
+				// holds) no longer stops the question until the reviewer pulls:
+				// the agent gets the pull request's files, as with no clone, the
+				// turn says it sees only those, and the log says why. A cancel,
+				// or a head the review's copy lost, still stops it; when the
+				// files cannot be read either, the delta's own failure is said.
+				auto& refused = acquired.error();
+				if (aStop.stop_requested() || refused.Code != agent_workspace_failure::unavailable || refused.Reason == agent_workspace_unavailable_reason::copy_failed) {
+					return std::unexpected{ std::move(refused) };
+				}
+				using delta_failure_reason = core::workspace_delta_failure;
+				trace.DeltaFailure         = refused.Reason == agent_workspace_unavailable_reason::too_large ? delta_failure_reason::too_large
+					: refused.Reason == agent_workspace_unavailable_reason::connection_failed                ? delta_failure_reason::connection
+					: refused.Reason == agent_workspace_unavailable_reason::sign_in_refused                  ? delta_failure_reason::sign_in
+																											 : delta_failure_reason::failed;
+				trace.DeltaGit             = gitError;
+				auto files                 = read_pull_request_files(actor, *context, expected, aRequest.Session.Binding, aStop);
+				if (!files) {
+					return std::unexpected{ aStop.stop_requested() ? agent_workspace_error{ agent_workspace_failure::cancelled } : std::move(refused) };
+				}
+				auto alone                = aRequest;
+				alone.HistoryClone        = std::nullopt;
+				alone.HistoryCloneManaged = false;
+				cloneLacksHead            = false;
+				return materialize_on_actor(actor, authorization, *authorizationGeneration, expected, alone, nullptr, cloneLacksHead, trace, aStop, std::move(*files));
 			}
 			delta = std::move(*acquired);
 		}

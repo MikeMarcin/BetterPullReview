@@ -4,6 +4,7 @@
 #include <array>
 #include <charconv>
 #include <cstddef>
+#include <initializer_list>
 #include <limits>
 #include <system_error>
 #include <utility>
@@ -59,6 +60,11 @@ namespace bpr::core {
 		static_assert(workspace_command_names.size() == static_cast<std::size_t>(workspace_git_command::other) + 1U);
 		constexpr auto workspace_error_names = std::array<std::string_view, 5>{ "none", "could_not_read", "failed_to_traverse_parents", "missing_object", "other" };
 		static_assert(workspace_error_names.size() == static_cast<std::size_t>(workspace_git_error::other) + 1U);
+		// [[BPR-2497]].
+		constexpr auto git_clone_error_names = std::array<std::string_view, 8>{ "none", "reference_refused", "authentication", "connection", "object_not_served", "pack_not_stored", "incomplete_pack", "other" };
+		static_assert(git_clone_error_names.size() == static_cast<std::size_t>(git_clone_error::other) + 1U);
+		constexpr auto workspace_delta_failure_names = std::array<std::string_view, 5>{ "none", "too_large", "connection", "sign_in", "failed" };
+		static_assert(workspace_delta_failure_names.size() == static_cast<std::size_t>(workspace_delta_failure::failed) + 1U);
 		// [[BPR-2321]].
 		constexpr auto workspace_seed_names = std::array<std::string_view, 5>{ "none", "seeded", "too_spread", "refused", "failed" };
 		static_assert(workspace_seed_names.size() == static_cast<std::size_t>(workspace_seed_outcome::failed) + 1U);
@@ -393,6 +399,50 @@ namespace bpr::core {
 		return workspace_git_error::other;
 	}
 
+	auto name(const git_clone_error aError) noexcept -> std::string_view
+	{
+		return named(git_clone_error_names, aError);
+	}
+
+	auto name(const workspace_delta_failure aFailure) noexcept -> std::string_view
+	{
+		return named(workspace_delta_failure_names, aFailure);
+	}
+
+	auto classify_git_clone_error(const std::string_view aStandardError) noexcept -> git_clone_error
+	{
+		if (aStandardError.find_first_not_of(" \t\r\n") == std::string_view::npos) {
+			return git_clone_error::none;
+		}
+		const auto any = [aStandardError](const std::initializer_list<std::string_view> aNeedles) {
+			return std::ranges::any_of(aNeedles, [aStandardError](const std::string_view aNeedle) { return aStandardError.find(aNeedle) != std::string_view::npos; });
+		};
+		// A refused reference names itself. A refused account and a cut
+		// connection are asked before the pack: Git ends both with
+		// `index-pack failed`.
+		if (any({ "reference repository" })) {
+			return git_clone_error::reference_refused;
+		}
+		if (any({ "Authentication failed", "could not read Username", "terminal prompts disabled", "error: 401", "error: 403", "HTTP 401", "HTTP 403", "Repository not found",
+				  "Permission denied" })) {
+			return git_clone_error::authentication;
+		}
+		if (any({ "Could not resolve host", "Failed to connect", "Connection refused", "Connection reset", "timed out", "early EOF", "the remote end hung up", "RPC failed", "SSL",
+				  "unable to access" })) {
+			return git_clone_error::connection;
+		}
+		if (any({ "not our ref", "unadvertised object", "not found in upstream", "couldn't find remote ref", "Remote revision" })) {
+			return git_clone_error::object_not_served;
+		}
+		if (any({ "index-pack", "File too large" })) {
+			return git_clone_error::pack_not_stored;
+		}
+		if (any({ "did not send all necessary objects", "missing", "bad object", "unable to read", "Could not read" })) {
+			return git_clone_error::incomplete_pack;
+		}
+		return git_clone_error::other;
+	}
+
 	auto valid(const operation_diagnosis& aDiagnosis) noexcept -> bool
 	{
 		if (name(aDiagnosis.Action).empty() || name(aDiagnosis.Failure).empty() || name(aDiagnosis.Process).empty()) {
@@ -432,6 +482,8 @@ namespace bpr::core {
 		if (aDiagnosis.Workspace
 			&& (aDiagnosis.Action != operation_action::workspace_materialize || name(aDiagnosis.Workspace->Source).empty() || name(aDiagnosis.Workspace->Command).empty()
 				|| name(aDiagnosis.Workspace->GitError).empty() || name(aDiagnosis.Workspace->Seed.Outcome).empty()
+				|| name(aDiagnosis.Workspace->DeltaFailure).empty() || name(aDiagnosis.Workspace->DeltaGit).empty()
+				|| (aDiagnosis.Workspace->DeltaFailure == workspace_delta_failure::none && aDiagnosis.Workspace->DeltaGit != git_clone_error::none)
 				|| (aDiagnosis.Workspace->Seed.Outcome == workspace_seed_outcome::none && aDiagnosis.Workspace->Seed != workspace_seed_trace{ }) || !valid(aDiagnosis.Workspace->Seed))) {
 			return false;
 		}
@@ -511,6 +563,13 @@ namespace bpr::core {
 			text += name(trace.Command);
 			text += " git_error=";
 			text += name(trace.GitError);
+			// [[BPR-2497]]. Why the delta was not used, only when it was not.
+			if (trace.DeltaFailure != workspace_delta_failure::none) {
+				text += " delta_failure=";
+				text += name(trace.DeltaFailure);
+				text += " delta_git=";
+				text += name(trace.DeltaGit);
+			}
 			if (trace.Loading) {
 				text += ' ';
 				text += describe(*trace.Loading);
@@ -627,6 +686,16 @@ namespace bpr::core {
 				return std::nullopt;
 			}
 			result.Workspace = workspace_trace{ .Source = *source, .Sparse = *sparse, .CloneGiven = *clone, .CloneHeldHead = *cloneHead, .Command = *command, .GitError = *error };
+			// [[BPR-2497]]. The delta's failure, when the line carries one.
+			if (aText.starts_with("delta_failure=")) {
+				const auto delta      = enumerated<workspace_delta_failure>(aText, "delta_failure", workspace_delta_failure_names);
+				const auto cloneError = delta ? enumerated<git_clone_error>(aText, "delta_git", git_clone_error_names) : std::nullopt;
+				if (!cloneError || *delta == workspace_delta_failure::none) {
+					return std::nullopt;
+				}
+				result.Workspace->DeltaFailure = *delta;
+				result.Workspace->DeltaGit     = *cloneError;
+			}
 			if (aText.starts_with("loading=")) {
 				const auto loading       = word(aText, "loading");
 				const auto loadedSparse  = word(aText, "loaded_sparse");

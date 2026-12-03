@@ -29,7 +29,10 @@ the functional core or Qt presentation adapter.
   exit code so the adapter can normalize an HTTP error. The closed local
   `git clone -h` capability probe may preserve its bounded completed stdout
   and documented help exit 129; it carries no credentials or repository input.
-  No other local Git request opts into nonzero output. Crashes, cancellation,
+  No other local Git request opts into nonzero output. A completed
+  `gh repo clone` opts in (`ClassifyCloneError`) to one fixed class of Git's
+  standard error, `core::git_clone_error` ([[BPR-2497]]): the runner
+  classifies the words and wipes them, and only the class leaves. Crashes, cancellation,
   timeouts, limits and unrelated process requests expose fixed categories, not
   stderr, `QProcess::errorString()`, arguments, environment, paths, exit
   diagnostics, or partial output. No raw response is logged.

@@ -93,6 +93,13 @@ namespace bpr::adapters::github::detail {
 			return false;
 		}
 
+		/// [[BPR-2497]]. A clone `gh` ran to its end, which Git ended non-zero:
+		/// unavailable, carrying the class of what Git wrote for the log.
+		[[nodiscard]] auto clone_exit(const github_cli_process_success& aCloned) -> git_smart_transport_error
+		{
+			return git_smart_transport_error{ .Failure = failure::unavailable, .GitError = aCloned.CloneError };
+		}
+
 		/// [[BPR-1879]]. The bytes of the regular files under \p aRoot, without
 		/// following a link: how much a kept clone has received so far.
 		[[nodiscard]] auto received_bytes(const std::filesystem::path& aRoot) -> std::uint64_t
@@ -1211,7 +1218,7 @@ namespace bpr::adapters::github::detail {
 						return std::unexpected{ git_smart_transport_error{ process_error(cloned.error()) } };
 					}
 					if (cloned->ExitCode != 0) {
-						return std::unexpected{ git_smart_transport_error{ failure::unavailable } };
+						return std::unexpected{ clone_exit(*cloned) };
 					}
 					aStep            = git_smart_transport_step::identity_after;
 					const auto after = viewer(identity, aStop);
@@ -1366,7 +1373,19 @@ namespace bpr::adapters::github::detail {
 					}
 					if (cloned->ExitCode != 0) {
 						// A pack stopped at the per-file limit is a size wall.
-						return std::unexpected{ git_smart_transport_error{ reached_file_limit(root) ? failure::response_limit : failure::unavailable } };
+						// [[BPR-2497]]. Real Git removes the clone it was writing
+						// when `index-pack` dies, the oversize pack with it, so
+						// no file is left to say so: Git's own words do. A cut
+						// connection or a refused account is said as such.
+						auto error = clone_exit(*cloned);
+						if (reached_file_limit(root) || error.GitError == core::git_clone_error::pack_not_stored) {
+							error.Failure = failure::response_limit;
+						} else if (error.GitError == core::git_clone_error::connection) {
+							error.Failure = failure::network;
+						} else if (error.GitError == core::git_clone_error::authentication) {
+							error.Failure = failure::authentication;
+						}
+						return std::unexpected{ error };
 					}
 					aStep            = git_smart_transport_step::identity_after;
 					const auto after = viewer(identity, aStop);
@@ -1526,7 +1545,7 @@ namespace bpr::adapters::github::detail {
 						return std::unexpected{ git_smart_transport_error{ aStop.stop_requested() ? failure::cancelled : process_error(cloned.error()) } };
 					}
 					if (cloned->ExitCode != 0) {
-						return std::unexpected{ git_smart_transport_error{ failure::unavailable } };
+						return std::unexpected{ clone_exit(*cloned) };
 					}
 					aStep            = git_smart_transport_step::identity_after;
 					const auto after = viewer(identity, aStop);
@@ -1735,7 +1754,7 @@ namespace bpr::adapters::github::detail {
 							return std::unexpected{ git_smart_transport_error{ aStop.stop_requested() ? failure::cancelled : process_error(cloned.error()) } };
 						}
 						if (cloned->ExitCode != 0) {
-							return std::unexpected{ git_smart_transport_error{ aStop.stop_requested() ? failure::cancelled : failure::unavailable } };
+							return std::unexpected{ aStop.stop_requested() ? git_smart_transport_error{ failure::cancelled } : clone_exit(*cloned) };
 						}
 						aStep             = git_smart_transport_step::object_check;
 						const auto hex    = std::string{ core::canonical_hex(aWanted[index]).view() };
@@ -1934,7 +1953,7 @@ namespace bpr::adapters::github::detail {
 						return std::unexpected{ git_smart_transport_error{ aStop.stop_requested() ? failure::cancelled : process_error(result.error()) } };
 					}
 					if (result->ExitCode != 0) {
-						return std::unexpected{ git_smart_transport_error{ failure::unavailable } };
+						return std::unexpected{ clone_exit(*result) };
 					}
 					if (Context.AcquisitionMode == git_smart_acquisition_mode::sparse_commit_trees) {
 						aStep             = git_smart_transport_step::object_check;

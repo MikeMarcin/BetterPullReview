@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <cstdlib>
 #include <deque>
 #include <fcntl.h>
@@ -32,6 +33,7 @@
 #include <stop_token>
 #include <sys/stat.h>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 namespace {
@@ -605,14 +607,28 @@ namespace {
 					}
 					return 1;
 				}
+				// [[BPR-2497]]. As real Git does when `index-pack` dies at the
+				// per-file limit: it removes the clone it was writing, oversize
+				// pack and all, and leaves only its words.
+				if (std::filesystem::exists(root / "limit-removed")) {
+					std::cerr << "fatal: fetch-pack: invalid index-pack output\n";
+					return 128;
+				}
+				// As Git does when the connection is cut part way.
+				if (std::filesystem::exists(root / "connection-cut")) {
+					std::cerr << "error: RPC failed; curl 92 HTTP/2 stream 5 was not closed cleanly\nfatal: early EOF\nfatal: index-pack failed\n";
+					return 128;
+				}
 				// Real Git clones the fixture source with the same flags, so the
-				// negotiation and the objects received are Git's own.
+				// negotiation and the objects received are Git's own, and its
+				// words reach the caller as stock gh passes them on.
 				auto arguments = QStringList{ "clone" };
 				arguments << aArguments.mid(7);
 				arguments << QStringLiteral("file://%1").arg(QString::fromStdString((root / "source.git").string())) << aArguments[4];
 				auto environment = QProcessEnvironment::systemEnvironment();
 				environment.insert("GIT_ALLOW_PROTOCOL", "file");
 				QProcess process;
+				process.setProcessChannelMode(QProcess::ForwardedErrorChannel);
 				process.setProcessEnvironment(environment);
 				process.start("/usr/bin/git", arguments);
 				if (!process.waitForFinished(30000) || process.exitStatus() != QProcess::NormalExit) {
@@ -1841,6 +1857,56 @@ namespace {
 				expect(!walled && walled.error().Failure == application::git_smart_transport_failure::response_limit
 						   && walled.error().Step == application::git_smart_transport_step::clone,
 					   "a delta over the per-file limit is reported as a size limit at the clone, never as unreadable");
+			}
+			// [[BPR-2497]], owner 2026-12-03: "transport failure 1, step 9".
+			// Real Git removes the clone it was writing when `index-pack` dies,
+			// so no oversize file is left: the wall is still a size wall, and
+			// Git's words are kept by class. A cut connection is a network
+			// failure, not an unreadable head.
+			for (const auto& [mode, expectedFailure, expectedGit] : std::array{
+					 std::tuple{ "limit-removed", application::git_smart_transport_failure::response_limit, core::git_clone_error::pack_not_stored },
+					 std::tuple{ "connection-cut", application::git_smart_transport_failure::network, core::git_clone_error::connection },
+				 }) {
+				write(root / mode, "1");
+				const auto refused = (*sparseTransport)->acquire_workspace_delta(request, { });
+				std::filesystem::remove(root / mode);
+				expect(!refused && refused.error().Failure == expectedFailure && refused.error().Step == application::git_smart_transport_step::clone
+						   && refused.error().GitError == expectedGit,
+					   "a clone Git ended with only its words is classified by them, and its class is kept for the log");
+			}
+			{
+				// The owner's case, with real Git under the runner's real
+				// per-file limit: the clone lacks everything since its own
+				// commit, here one incompressible 40 MiB file. Git's
+				// `index-pack` is stopped by the limit and Git removes its clone.
+				// Incompressible and the same on every run: xorshift64.
+				auto state = std::uint64_t{ 0x9E3779B97F4A7C15U };
+				auto large = QByteArray(40 * 1024 * 1024, '\0');
+				for (auto& byte : large) {
+					state ^= state << 13U;
+					state ^= state >> 7U;
+					state ^= state << 17U;
+					byte = static_cast<char>(state & 0xFFU);
+				}
+				const auto largeBlob = git(root, { scope, "hash-object", "-w", "--stdin" }, large);
+				const auto largeTree = git(root, { scope, "mktree" }, "100644 blob " + changedBlob + "\tfile.txt\n100644 blob " + largeBlob + "\tlarge.bin\n");
+				const auto largeHead = git(root, { scope, "commit-tree", largeTree, "-p", head }, "large\n");
+				git(root, { scope, "update-ref", QString::fromUtf8(defaultBranch), largeHead });
+				auto largeRequest = request;
+				largeRequest.Head = commitOf(largeHead);
+				const auto walled = (*sparseTransport)->acquire_workspace_delta(largeRequest, { });
+				git(root, { scope, "update-ref", QString::fromUtf8(defaultBranch), head });
+				// Later clones copy the source whole, under the same limit.
+				const auto largeHex = largeBlob.toStdString();
+				expect(std::filesystem::remove(source / "objects" / largeHex.substr(0U, 2U) / largeHex.substr(2U)), "the large object is removed from the source");
+				expect(!walled && walled.error().Failure == application::git_smart_transport_failure::response_limit
+						   && walled.error().Step == application::git_smart_transport_step::clone,
+					   "a delta larger than the per-file limit, cut off by real Git, is a size limit, never transport failure 1");
+				// The runner's own sampler may see the pack first; otherwise only
+				// Git's words say what happened.
+				expect(!walled
+						   && (walled.error().GitError == core::git_clone_error::pack_not_stored || walled.error().GitError == core::git_clone_error::none),
+					   "and Git's words, when they decide it, are classified as a pack Git could not store");
 			}
 			expect(reviewerFiles() == before, "and the clone is still untouched");
 			{

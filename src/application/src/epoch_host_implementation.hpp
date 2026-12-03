@@ -948,9 +948,11 @@ namespace bpr::application {
 
 		[[nodiscard]] static auto delta_failure(const git_smart_transport_error& aError) -> agent_workspace_error;
 
+		/// \details [[BPR-2497]]. `aGitError` receives the class of what Git
+		/// wrote when the clone failed.
 		[[nodiscard]] auto acquire_workspace_delta(const std::shared_ptr<authority_effect_actor>& aActor, const authority_context& aContext,
 												   const git_cache_open_request& aExpected, const core::git_commit_oid& aHead,
-												   const std::filesystem::path& aClone, const std::stop_token aStop)
+												   const std::filesystem::path& aClone, core::git_clone_error& aGitError, const std::stop_token aStop)
 			-> std::expected<std::shared_ptr<git_workspace_delta>, agent_workspace_error>;
 
 		[[nodiscard]] auto refresh_managed_clone(const authority_context& aContext, const std::filesystem::path& aClone, const std::stop_token aStop) -> bool;

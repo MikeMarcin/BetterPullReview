@@ -193,6 +193,8 @@ namespace bpr::adapters::github::detail {
 				|| aRequest.Timeout <= std::chrono::milliseconds::zero()
 				|| aRequest.IdleTimeout < std::chrono::milliseconds::zero()
 				|| aRequest.IdleTimeout > aRequest.Timeout
+				// [[BPR-2497]]. Standard error is kept only from completed output.
+				|| (aRequest.ClassifyCloneError && !aRequest.PreserveCompletedOutput)
 				// [[BPR-2291]]. A progress-bounded request's total is only its
 				// ceiling, which may be longer.
 				|| (aRequest.IdleTimeout == std::chrono::milliseconds::zero()
@@ -722,13 +724,22 @@ namespace bpr::adapters::github::detail {
 				}
 				std::size_t standardOutputBytes = 0;
 				std::size_t standardErrorBytes  = 0;
+				// [[BPR-2497]]. A clone's standard error, held only to classify
+				// it, filtered for the credential as standard output is.
+				std::string                             standardError;
+				std::optional<credential_output_filter> errorFilter;
+				if (aRequest.ClassifyCloneError && aCredential) {
+					errorFilter.emplace(aCredential);
+				}
 
-				const auto discardOutput = [&standardOutput]() noexcept {
+				const auto discardOutput = [&standardOutput, &standardError]() noexcept {
 					std::fill(
 						standardOutput.begin(),
 						standardOutput.end(),
 						'\0');
 					standardOutput.clear();
+					std::fill(standardError.begin(), standardError.end(), '\0');
+					standardError.clear();
 				};
 				const auto failed =
 					[&](const github_cli_process_failure aFailure)
@@ -766,7 +777,7 @@ namespace bpr::adapters::github::detail {
 							process_stream::standard_error,
 							aRequest.StandardErrorLimit,
 							standardErrorBytes,
-							nullptr);
+							aRequest.ClassifyCloneError ? &standardError : nullptr, nullptr, errorFilter ? &*errorFilter : nullptr);
 						failure.has_value()) {
 						return failure;
 					}
@@ -972,11 +983,19 @@ namespace bpr::adapters::github::detail {
 				if (outputFilter) {
 					outputFilter->finish(aFileLimits.DiscardStandardOutput ? nullptr : &standardOutput);
 				}
+				if (errorFilter) {
+					errorFilter->finish(&standardError);
+				}
+				// [[BPR-2497]]. Only the class leaves; the words are wiped.
+				const auto cloneError = aRequest.ClassifyCloneError ? core::classify_git_clone_error(standardError) : core::git_clone_error::none;
+				std::fill(standardError.begin(), standardError.end(), '\0');
+				standardError.clear();
 				kill_process_group(*processGroupId);
 				return {
 					.Result = github_cli_process_success{
 						.StandardOutput = std::move(standardOutput),
 						.ExitCode       = process->exitCode(),
+						.CloneError     = cloneError,
 					},
 					.AwaitingReap   = nullptr,
 					.ProcessGroupId = 0,

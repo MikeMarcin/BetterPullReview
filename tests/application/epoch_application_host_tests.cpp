@@ -33,6 +33,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -485,6 +486,10 @@ namespace {
 		std::optional<application::owned_agent_workspace>           WorkspaceResult;
 		std::vector<application::git_smart_workspace_delta_request> DeltaRequests;
 		std::optional<application::git_smart_transport_failure>     DeltaFailure;
+		/// [[BPR-2497]]. The class of what Git wrote, on that failure, and
+		/// the clone each workspace request named.
+		core::git_clone_error                             DeltaGit = core::git_clone_error::none;
+		std::vector<std::optional<std::filesystem::path>> WorkspaceHistoryClones;
 		/// [[BPR-1884]]. What the kept clone's maintenance fetch was asked, and
 		/// how it ends; a fetch that succeeds leaves the clone holding the head.
 		std::vector<application::git_smart_managed_clone_refresh_request> RefreshRequests;
@@ -1854,6 +1859,7 @@ namespace {
 			State.WorkspaceDeltas.push_back(aSource.Delta);
 			State.WorkspacePullRequestFiles.push_back(aSource.PullRequestFiles);
 			State.WorkspaceHeadFromClone.push_back(aRequest.HeadFromClone);
+			State.WorkspaceHistoryClones.push_back(aRequest.HistoryClone);
 			// [[BPR-2295]]. The branch installed Git would take, as it writes it.
 			const auto trace = [&aSource](const core::workspace_source aWhere, const bool aHeld = false, const core::workspace_git_command aCommand = core::workspace_git_command::none,
 										  const core::workspace_git_error aError = core::workspace_git_error::none) {
@@ -2207,7 +2213,10 @@ namespace {
 		{
 			State.DeltaRequests.push_back(aRequest);
 			if (State.DeltaFailure) {
-				return std::unexpected{ application::git_smart_transport_error{ *State.DeltaFailure } };
+				auto error     = application::git_smart_transport_error{ *State.DeltaFailure };
+				error.Step     = application::git_smart_transport_step::clone;
+				error.GitError = State.DeltaGit;
+				return std::unexpected{ error };
 			}
 			return std::make_shared<fake_workspace_delta>(aRequest.Head);
 		}
@@ -9053,18 +9062,70 @@ namespace {
 			 }) {
 			fixture value;
 			establish_sparse_three_files(value);
-			value.State.DeltaFailure = failure;
-			const auto materialized  = run(value, clone);
+			// [[BPR-2497]]. The pull request's files cannot be read either, so
+			// the question stops with the delta's own failure.
+			value.State.CatalogueEntries = { { .Left = std::nullopt, .Right = application::git_cache_changed_side{ .Path = "large", .Object = sha1_blob("exact selected blob"), .Mode = 0100644U }, .Change = 'A' } };
+			value.State.ExactBlobFailure = application::git_smart_transport_failure::network;
+			value.State.DeltaFailure     = failure;
+			value.State.DeltaGit         = core::git_clone_error::pack_not_stored;
+			const auto materialized      = run(value, clone);
 			expect(!materialized.has_value() && materialized.error() == application::agent_workspace_failure::unavailable
 					   && materialized.error().Reason == reason && !materialized.error().Detail.empty()
 					   && value.State.WorkspaceHeadFromClone == std::vector{ true },
 				   "a delta that cannot be fetched says why, keeps the transport's words for the log, and copies nothing");
+			expect(materialized.has_value() || materialized.error().Detail.find("step 9, git pack_not_stored)") != std::string::npos,
+				   "the log names the clone's step and Git's error by its class");
 			if (reason == application::agent_workspace_unavailable_reason::too_large) {
 				// AC7: a size wall names the pull request's new objects.
 				expect(materialized.error().Detail.find("new objects") != std::string::npos
 						   && materialized.error().Detail.find("could not be read") == std::string::npos,
 					   "a delta over a bound names the pull request's new objects, never an unreadable head");
 			}
+		}
+		// [[BPR-2497]], owner 2026-12-03: "The linked clone is missing head
+		// 1cbd4c082a09, and fetching the pull request's new objects for the
+		// agent failed … transport failure 1, step 9"; only a manual pull got
+		// past it. A delta that cannot be fetched no longer stops the
+		// question: the agent gets the pull request's files, as with no
+		// clone, and the log says why the delta was not used.
+		for (const auto& [failure, gitError, logged] : std::array{
+				 std::tuple{ application::git_smart_transport_failure::response_limit, core::git_clone_error::pack_not_stored, "delta_failure=too_large delta_git=pack_not_stored" },
+				 std::tuple{ application::git_smart_transport_failure::unavailable, core::git_clone_error::reference_refused, "delta_failure=failed delta_git=reference_refused" },
+				 std::tuple{ application::git_smart_transport_failure::network, core::git_clone_error::connection, "delta_failure=connection delta_git=connection" },
+			 }) {
+			auto    log = std::make_shared<recording_epoch_log>();
+			fixture value{ { }, log };
+			establish_sparse_three_files(value);
+			const auto workspace         = owned_workspace_for(value.Host->state());
+			value.State.WorkspaceResult  = workspace;
+			value.State.CatalogueEntries = { { .Left = std::nullopt, .Right = application::git_cache_changed_side{ .Path = "a", .Object = sha1_blob("right a\n"), .Mode = 0100644U }, .Change = 'M' } };
+			value.State.DeltaFailure     = failure;
+			value.State.DeltaGit         = gitError;
+			const auto materialized      = run(value, clone);
+			expect(materialized.has_value() && *materialized == workspace && value.State.DeltaRequests.size() == 1U,
+				   "a delta that cannot be fetched still answers the question, with no manual pull");
+			expect(value.State.WorkspaceHeadFromClone == std::vector{ true, false } && value.State.WorkspaceDeltas.size() == 2U && !value.State.WorkspaceDeltas.back()
+					   && value.State.WorkspacePullRequestFiles.size() == 2U && value.State.WorkspacePullRequestFiles.back()
+					   && value.State.WorkspacePullRequestFiles.back()->size() == 1U && value.State.WorkspaceHistoryClones.size() == 2U
+					   && value.State.WorkspaceHistoryClones.back() == std::nullopt,
+				   "the workspace is made from the pull request's files alone, borrowing no clone, as with no clone");
+			expect(std::ranges::any_of(log->Events,
+									   [logged](const application::diagnostic_event& aEvent) {
+										   const auto text = aEvent.Summary.text();
+										   return text.find("source=pull_request_files sparse=1 clone=1 clone_head=0 git=none git_error=none") != std::string_view::npos
+											   && text.find(logged) != std::string_view::npos;
+									   }),
+				   "the log says the delta was not used, why, and Git's error by its class");
+		}
+		{
+			// A cancel still stops the question.
+			fixture value;
+			establish_sparse_three_files(value);
+			value.State.WorkspaceResult = owned_workspace_for(value.Host->state());
+			value.State.DeltaFailure    = application::git_smart_transport_failure::cancelled;
+			const auto materialized     = run(value, clone);
+			expect(!materialized.has_value() && materialized.error() == application::agent_workspace_failure::cancelled && value.State.WorkspacePullRequestFiles.size() == 1U,
+				   "a cancelled delta makes no workspace from the pull request's files");
 		}
 		{
 			fixture value;

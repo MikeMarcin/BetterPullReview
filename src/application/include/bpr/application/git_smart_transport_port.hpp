@@ -3,6 +3,7 @@
 
 #include "bpr/application/managed_clone.hpp"
 #include "bpr/core/epoch_model.hpp"
+#include "bpr/core/operation_diagnosis.hpp"
 
 #include <algorithm>
 #include <array>
@@ -127,6 +128,9 @@ namespace bpr::application {
 	{
 		git_smart_transport_failure Failure = git_smart_transport_failure::unavailable;
 		git_smart_transport_step    Step    = git_smart_transport_step::none;
+		/// [[BPR-2497]]. The class of what Git wrote when a clone failed;
+		/// `none` for every other failure.
+		core::git_clone_error GitError = core::git_clone_error::none;
 
 		auto operator<=>(const git_smart_transport_error&) const = default;
 	};

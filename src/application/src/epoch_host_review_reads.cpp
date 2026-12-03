@@ -470,7 +470,12 @@ namespace bpr::application {
 		}
 		auto detail = std::string{ "What the linked clone lacks of the head was not fetched for the agent: " };
 		detail.append(cause).append(" (transport failure ").append(std::to_string(static_cast<unsigned>(aError.Failure)));
-		detail.append(", step ").append(std::to_string(static_cast<unsigned>(aError.Step))).append(").\n");
+		detail.append(", step ").append(std::to_string(static_cast<unsigned>(aError.Step)));
+		// [[BPR-2497]]. What Git said, by its class.
+		if (aError.GitError != core::git_clone_error::none) {
+			detail.append(", git ").append(core::name(aError.GitError));
+		}
+		detail.append(").\n");
 		return agent_workspace_error{ agent_workspace_failure::unavailable, std::move(detail), reason };
 	}
 
@@ -483,7 +488,7 @@ namespace bpr::application {
 	/// clone is read and never written.
 	auto epoch_application_host::implementation::acquire_workspace_delta(const std::shared_ptr<authority_effect_actor>& aActor, const authority_context& aContext,
 																		 const git_cache_open_request& aExpected, const core::git_commit_oid& aHead,
-																		 const std::filesystem::path& aClone, const std::stop_token aStop)
+																		 const std::filesystem::path& aClone, core::git_clone_error& aGitError, const std::stop_token aStop)
 		-> std::expected<std::shared_ptr<git_workspace_delta>, agent_workspace_error>
 	{
 		const auto held = run_on_actor<bool>(
@@ -523,6 +528,7 @@ namespace bpr::application {
 		}
 		auto delta = (*transport)->acquire_workspace_delta(request, aStop);
 		if (!delta) {
+			aGitError = delta.error().GitError;
 			return std::unexpected{ delta_failure(delta.error()) };
 		}
 		if (!*delta || (*delta)->head() != aHead) {
