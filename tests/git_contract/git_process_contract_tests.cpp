@@ -993,11 +993,20 @@ namespace {
 				if (input.empty() || input.back() != '\n') {
 					return 4;
 				}
+				const auto overrideOutput = fake_isolation_root() / "commit-inspection-output";
+				if (std::filesystem::exists(overrideOutput)) {
+					std::cout << read_text(overrideOutput);
+					return 0;
+				}
 				auto names = std::string_view{ input };
 				while (!names.empty()) {
 					const auto end  = names.find('\n');
 					const auto name = names.substr(0U, end);
-					std::cout << name << (name.ends_with("^1") ? " missing\n" : " commit\n");
+					if (name.ends_with("^{tree}")) {
+						std::cout << (name.size() == sha1_commit_hex.size() + 7U ? sha1_tree_hex : sha256_tree_hex) << " tree\n";
+					} else {
+						std::cout << name << (name.ends_with("^1") ? " missing\n" : " commit\n");
+					}
 					names.remove_prefix(end + 1U);
 				}
 			}
@@ -1753,6 +1762,33 @@ namespace {
 				== application::git_process_failure::invalid_repository,
 			"hostile repository config rejected before Git");
 		adapter.reset();
+	}
+
+	auto run_commit_inspection_batch_contract() -> void
+	{
+		temporary_root root{ "git-commit-inspection" };
+		auto           adapter    = make_adapter(make_fake_git_executable(root.Path), root.Path);
+		const auto     repository = repository_path(root.Path, '3');
+		initialize_repository(*adapter, repository, application::git_hash_algorithm::sha1);
+		const auto commit  = object<application::git_commit_id>(sha1_commit_hex, application::git_hash_algorithm::sha1);
+		const auto inspect = [&] { return adapter->inspect_commit({ .Repository = repository, .Commit = commit }, { }); };
+		const auto log     = root.Path / "invocations.log";
+		write_text(log, "");
+		const auto result   = inspect();
+		const auto launches = read_text(log);
+		require(result && !result->HasFirstParent && result->Tree == object<application::git_tree_id>(sha1_tree_hex, application::git_hash_algorithm::sha1)
+					&& launches.starts_with("BEGIN\n") && launches.find("BEGIN\n", 1U) == std::string::npos
+					&& launches.find("arg=--batch-check=%(objectname) %(objecttype)\n") != std::string::npos,
+				"one batch process verifies the exact commit and present root tree");
+		const auto prefix = std::string{ sha1_commit_hex } + " commit\n" + std::string{ sha1_commit_hex } + "^1 missing\n";
+		for (const auto& output : { prefix, prefix + std::string{ sha1_tree_hex } + " blob\n",
+									prefix + "invalid tree\n", prefix + std::string{ sha1_tree_hex } + " tree",
+									prefix + std::string{ sha1_tree_hex } + " tree\nextra\n" }) {
+			write_text(root.Path / "commit-inspection-output", output);
+			const auto invalid = inspect();
+			require(!invalid && invalid.error() == application::git_process_failure::malformed_output,
+					"a truncated, extra, malformed or wrongly typed tree record is refused");
+		}
 	}
 
 	auto run_comparison_parser_contract() -> void
@@ -6487,6 +6523,7 @@ try {
 
 	run_real_git_contract();
 	run_comparison_base_contract();
+	run_commit_inspection_batch_contract();
 	run_comparison_parser_contract();
 	run_connectivity_contract();
 	run_changed_catalogue_parser_contract();

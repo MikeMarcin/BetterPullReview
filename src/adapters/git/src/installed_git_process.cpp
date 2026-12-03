@@ -5183,80 +5183,41 @@ namespace bpr::adapters::git {
 					arguments,
 					"cat-file",
 					"--batch-check=%(objectname) %(objecttype)");
-				const auto exists = submit(
-					process_request{
-						.Arguments = std::move(arguments),
-						.Input     = memory_input{ commit + "\n" + commit + "^1\n" },
-					},
-					aStop);
-				if (!exists.has_value()) {
-					return std::unexpected{ exists.error() };
+				const auto checked = submit(process_request{
+												.Arguments           = std::move(arguments),
+												.Input               = memory_input{ commit + "\n" + commit + "^1\n" + commit + "^{tree}\n" },
+												.StandardOutputLimit = 256U,
+											},
+											aStop);
+				if (!checked) {
+					return std::unexpected{ checked.error() };
 				}
-				if (exists->StandardOutput.starts_with(commit + " missing\n")) {
-					return std::unexpected{
-						git_process_failure::object_unavailable
-					};
-				}
-				const auto commitLine = commit + " commit\n";
-				if (!exists->StandardOutput.starts_with(commitLine)) {
-					return std::unexpected{
-						git_process_failure::malformed_output
-					};
-				}
-
-				const auto parent    = std::string_view{ exists->StandardOutput }.substr(commitLine.size());
-				const auto hasParent = parent.ends_with(" commit\n")
-					&& parse_object<application::git_commit_id>(parent.substr(0U, parent.size() - 8U), aRequest.Commit.Algorithm).has_value();
-				if (!hasParent && parent != commit + "^1 missing\n") {
+				const auto lines = split_fields(checked->StandardOutput, '\n');
+				if (lines.size() != 3U || !checked->StandardOutput.ends_with('\n')) {
 					return std::unexpected{ git_process_failure::malformed_output };
 				}
-
-				arguments = common_git_arguments(aRequest.Repository, HooksRoot);
-				append_arguments(
-					arguments,
-					"rev-parse",
-					"--verify",
-					"--end-of-options",
-					commit + "^{tree}");
-				const auto tree = submit(
-					process_request{ .Arguments = std::move(arguments) },
-					aStop);
-				if (!tree.has_value()) {
-					return std::unexpected{ tree.error() };
+				if (lines[0] == commit + " missing" && lines[1] == commit + "^1 missing" && lines[2] == commit + "^{tree} missing") {
+					return std::unexpected{ git_process_failure::object_unavailable };
 				}
-				if (
-					tree->StandardOutput.empty()
-					|| tree->StandardOutput.back() != '\n') {
-					return std::unexpected{
-						git_process_failure::malformed_output
-					};
+				if (lines[0] != commit + " commit") {
+					return std::unexpected{ git_process_failure::malformed_output };
 				}
-				const auto parsed = parse_object<git_tree_id>(
-					std::string_view{ tree->StandardOutput }.substr(
-						0U,
-						tree->StandardOutput.size() - 1U),
-					aRequest.Commit.Algorithm);
-				if (!parsed.has_value()) {
-					return std::unexpected{
-						git_process_failure::malformed_output
-					};
+				constexpr auto commitSuffix = std::string_view{ " commit" };
+				const auto     hasParent    = lines[1].ends_with(commitSuffix)
+					&& parse_object<application::git_commit_id>(lines[1].substr(0U, lines[1].size() - commitSuffix.size()), aRequest.Commit.Algorithm).has_value();
+				if (!hasParent && lines[1] != commit + "^1 missing") {
+					return std::unexpected{ git_process_failure::malformed_output };
 				}
-				arguments = common_git_arguments(aRequest.Repository, HooksRoot);
-				append_arguments(
-					arguments,
-					"cat-file",
-					"-e",
-					object_text(*parsed) + "^{tree}");
-				const auto treeExists = submit(
-					process_request{ .Arguments = std::move(arguments) },
-					aStop);
-				if (!treeExists.has_value()) {
-					return std::unexpected{ treeExists.error() };
+				// A present commit with a missing root is corruption, distinct from an absent commit.
+				if (lines[2] == commit + "^{tree} missing") {
+					return std::unexpected{ git_process_failure::nonzero_exit };
 				}
-				if (!treeExists->StandardOutput.empty()) {
-					return std::unexpected{
-						git_process_failure::malformed_output
-					};
+				constexpr auto treeSuffix = std::string_view{ " tree" };
+				const auto     parsed     = lines[2].ends_with(treeSuffix)
+					? parse_object<git_tree_id>(lines[2].substr(0U, lines[2].size() - treeSuffix.size()), aRequest.Commit.Algorithm)
+					: std::nullopt;
+				if (!parsed) {
+					return std::unexpected{ git_process_failure::malformed_output };
 				}
 				return application::git_commit_inspection{
 					.Tree           = *parsed,

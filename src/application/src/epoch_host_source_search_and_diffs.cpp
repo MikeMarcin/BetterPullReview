@@ -67,14 +67,7 @@ namespace bpr::application {
 				}
 				retained = *observed;
 			}
-			if ((aAnchor.Identity.Kind == core::comparison_anchor_kind::epoch_base ? retained->Base : retained->Head) != aAnchor.Commit) {
-				return false;
-			}
-			const auto inspected = aActor.Cache->inspect_sparse_commit_object(
-				aAnchor.Commit, aStop);
-			return inspected && application::valid(*inspected)
-				&& inspected->Commit == aAnchor.Commit
-				&& inspected->Residency == git_revision_residency::sparse_commit_trees;
+			return (aAnchor.Identity.Kind == core::comparison_anchor_kind::epoch_base ? retained->Base : retained->Head) == aAnchor.Commit;
 		};
 		return exactSparseAnchor(aAnchorToProve);
 	}
@@ -1136,7 +1129,7 @@ namespace bpr::application {
 													  std::vector<core::git_blob_oid>&         aSide) {
 				if (aBlob && std::ranges::find(left, *aBlob) == left.end()
 					&& std::ranges::find(right, *aBlob) == right.end()
-					&& !retained_blob(*actor, *aBlob)) {
+					&& std::ranges::find(actor->RetainedBlobs, *aBlob, &retained_sparse_blob::Blob) == actor->RetainedBlobs.end()) {
 					aSide.push_back(*aBlob);
 				}
 			};
@@ -1158,9 +1151,10 @@ namespace bpr::application {
 				.ObjectFormat       = comparison.Left.Commit.algorithm(),
 			},
 			[actor, context, comparison](const std::stop_token aWorkStop) {
+				std::optional<git_retained_ref_pair> inspected;
 				return std::pair{
-					durably_sparse_anchor(*actor, *context, comparison.Left, aWorkStop),
-					durably_sparse_anchor(*actor, *context, comparison.Right, aWorkStop),
+					durably_sparse_anchor(*actor, *context, comparison.Left, aWorkStop, &inspected),
+					durably_sparse_anchor(*actor, *context, comparison.Right, aWorkStop, &inspected),
 				};
 			},
 			aStop);

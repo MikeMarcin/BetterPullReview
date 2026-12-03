@@ -1802,6 +1802,10 @@ namespace {
 				|| found->Residency != application::git_revision_residency::sparse_commit_trees) {
 				return std::unexpected{ application::git_cache_failure::ref_conflict };
 			}
+			if (!State.SparseObjects || std::ranges::find(State.MissingCommits, found->Base) != State.MissingCommits.end()
+				|| std::ranges::find(State.MissingCommits, found->Head) != State.MissingCommits.end()) {
+				return std::unexpected{ application::git_cache_failure::object_mismatch };
+			}
 			return *found;
 		}
 
@@ -6293,6 +6297,7 @@ namespace {
 	{
 		fixture value;
 		establish_sparse_three_files(value);
+		value.State.Calls.clear();
 		const auto window   = std::vector{ file_request(value, "a.cpp"), file_request(value, "b.cpp"), file_request(value, "c.cpp") };
 		const auto prepared = prepare_window(value, window);
 		expect(prepared.Observations.size() == 3U && prepared.RemoteBatches == 1U && prepared.RemoteBlobs == 6U,
@@ -6301,6 +6306,9 @@ namespace {
 				   && value.State.ExactBlobBatches.front().MaximumBytes == application::maximum_git_exact_blob_batch_bytes
 				   && value.State.ExactBlobRequests.empty(),
 			   "one batched read and no single read");
+		expect(std::ranges::count(value.State.Calls, "cache.inspect-sparse-retained") == 1
+				   && std::ranges::count(value.State.Calls, "cache.inspect-sparse-commit") == 0,
+			   "both sides of the prepared window share one inspection of their retained pair");
 		const auto lookups = value.State.TreeEntryRequests.size();
 		expect(lookups == 6U, "each prepared file looked up its two endpoints once");
 
@@ -6719,8 +6727,8 @@ namespace {
 		}
 		const auto& batches = value.State.ExactBlobBatches;
 		expect(std::ranges::count(value.State.Calls, "cache.inspect-sparse-retained") == 1
-				   && std::ranges::count(value.State.Calls, "cache.inspect-sparse-commit") == 2,
-			   "both sides of one epoch share a retained-ref inspection and each commit is verified");
+				   && std::ranges::count(value.State.Calls, "cache.inspect-sparse-commit") == 0,
+			   "one retained-pair inspection verifies both commits and their root trees for the cold open");
 		expect(batches.size() == 1U && value.State.ExactBlobRequests.empty(),
 			   "the selected file's two cold text sides take one batch and zero single reads");
 		expect(batches.front().ExpectedBlobs == std::vector{ *resolved.LeftBlob, *resolved.RightBlob }
@@ -6842,6 +6850,24 @@ namespace {
 		expect(value.State.ExactBlobBatches.empty()
 				   && std::ranges::none_of(value.State.ExactBlobRequests, [&](const auto& aRead) { return aRead.ExpectedBlob == *resolved.RightBlob; }),
 			   "the base's valid sparse evidence does not authorize a read of the mismatched head");
+	}
+
+	void a_missing_retained_endpoint_prevents_the_remote_file_read()
+	{
+		for (const auto side : { core::diff_side::left, core::diff_side::right }) {
+			fixture value;
+			establish_sparse_three_files(value);
+			value.State.SupportsSelectedBlobBatch = true;
+			const auto  resolved                  = open_file(value, file_request(value, "a.cpp"));
+			const auto& pair                      = value.State.RetainedPairs.front();
+			value.State.MissingCommits.push_back(side == core::diff_side::left ? pair.Base : pair.Head);
+			{
+				cold_open_rig rig{ value };
+				static_cast<void>(rig.open(resolved));
+				expect(rig.Outcomes.Published.empty() && rig.Outcomes.Failed.size() == 1U, "a missing endpoint prevents publication");
+			}
+			expect(value.State.ExactBlobRequests.empty() && value.State.ExactBlobBatches.empty(), "neither side is fetched without verified retained trees");
+		}
 	}
 
 	void a_combined_response_limit_retries_each_side_at_its_own_limit()
@@ -11246,6 +11272,7 @@ int main(int argc, char** argv)
 	a_selected_batch_obeys_both_limits_and_refuses_invalid_answers();
 	a_one_sided_file_uses_one_exact_read();
 	a_shared_retained_pair_must_match_each_selected_commit();
+	a_missing_retained_endpoint_prevents_the_remote_file_read();
 	a_combined_response_limit_retries_each_side_at_its_own_limit();
 	a_cold_open_reads_both_sides_at_once(LiveSingleBlob);
 	preparation_cannot_stop_or_delay_either_concurrent_reviewer_read();

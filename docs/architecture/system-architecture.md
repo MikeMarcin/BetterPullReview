@@ -1234,8 +1234,10 @@ opened comparison belong to the reviewer's selected grant, the diff worker asks
 for them together (`diff_blob_port::materialize_both`), and the epoch host does
 both sides' cache and grant work in one job on the repository actor. For two
 sparse endpoints in the same epoch, one retained-ref inspection verifies
-both refs and root trees. Each side still checks its own catalog anchor,
-residency and commit. Through the GitHub CLI, two cold blobs share one
+both refs and root trees. The same observation serves both sides when preparing
+files. Each side checks its own catalog anchor, durable residency and exact
+commit against that pair. Installed Git verifies the commit, its resident first
+parent if present, and its root tree in one bounded `cat-file` batch ([[BPR-2477]]). Through the GitHub CLI, two cold blobs share one
 viewer-checked GraphQL request, bounded to 512 KiB per blob and by both
 callers' byte limits ([[BPR-2470]]). The host verifies each returned blob's
 object ID. A side absent from the batch takes its exact REST fallback.
