@@ -914,12 +914,18 @@ namespace bpr::qt {
 		ArgumentList->setSelectionMode(QAbstractItemView::MultiSelection);
 		ArgumentList->setFocusPolicy(Qt::StrongFocus);
 		ArgumentList->setMinimumWidth(420);
-		ArgumentList->header()->setStretchLastSection(true);
+		// The argument takes the room left after its label, so the labels
+		// stay in view at the right; a long argument is elided and whole in
+		// its tooltip.
+		ArgumentList->setTextElideMode(Qt::ElideMiddle);
+		ArgumentList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		ArgumentList->header()->setStretchLastSection(false);
 		ArgumentList->header()->setMinimumSectionSize(4);
 		ArgumentList->header()->setSectionResizeMode(0, QHeaderView::Fixed);
 		ArgumentList->header()->resizeSection(0, 6);
 		ArgumentList->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-		ArgumentList->header()->setSectionResizeMode(2, QHeaderView::Interactive);
+		ArgumentList->header()->setSectionResizeMode(2, QHeaderView::Stretch);
+		ArgumentList->header()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
 		right->addWidget(ArgumentList, 1);
 		Verdict = new QLabel{ page };
 		Verdict->setObjectName(QStringLiteral("agentEntryVerdict"));
@@ -1328,6 +1334,7 @@ namespace bpr::qt {
 			item->setForeground(1, dim);
 			item->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
 			item->setFont(2, mono);
+			item->setToolTip(2, aArgument);
 			if (aArgument.contains(QChar{ 0x2039 })) {
 				item->setForeground(2, hostTone);
 			}
@@ -1342,10 +1349,35 @@ namespace bpr::qt {
 			return item;
 		};
 		static_cast<void>(line(QStringLiteral("1"), program, tr("Program"), false));
+		// A line is changed when it is not in the longest run the Standard's
+		// list and this one share, so a line inserted or moved marks itself
+		// and not every line after it.
+		const auto& was  = standard.Arguments;
+		const auto& now  = preview.Arguments;
+		auto        kept = std::vector<bool>(now.size(), false);
+		{
+			auto table = std::vector<std::vector<std::size_t>>(was.size() + 1U, std::vector<std::size_t>(now.size() + 1U, 0U));
+			for (auto i = was.size(); i-- > 0U;) {
+				for (auto j = now.size(); j-- > 0U;) {
+					table[i][j] = was[i] == now[j] ? table[i + 1U][j + 1U] + 1U : std::max(table[i + 1U][j], table[i][j + 1U]);
+				}
+			}
+			for (auto i = std::size_t{ 0U }, j = std::size_t{ 0U }; i < was.size() && j < now.size();) {
+				if (was[i] == now[j]) {
+					kept[j] = true;
+					++i;
+					++j;
+				} else if (table[i + 1U][j] >= table[i][j + 1U]) {
+					++i;
+				} else {
+					++j;
+				}
+			}
+		}
 		auto lastLabel = std::optional<core::launch_origin>{ };
 		for (auto index = std::size_t{ 0U }; index < preview.Arguments.size(); ++index) {
 			const auto& origin  = preview.Origins[index];
-			const auto  changed = index >= standard.Arguments.size() || standard.Arguments[index] != preview.Arguments[index];
+			const auto  changed = !kept[index];
 			auto        label   = QString{ };
 			if (origin != lastLabel) {
 				switch (origin.Kind) {
@@ -1381,7 +1413,7 @@ namespace bpr::qt {
 			}
 		}
 		ArgumentList->resizeColumnToContents(1);
-		ArgumentList->resizeColumnToContents(2);
+		ArgumentList->resizeColumnToContents(3);
 		// Selecting a part marks its lines.
 		if (const auto* const selected = Order->currentItem(); selected != nullptr && selected->data(order_kind).toInt() == 0) {
 			const auto part = selected->data(order_value).toInt();
@@ -1517,6 +1549,10 @@ namespace bpr::qt {
 																																	  : QStringLiteral("–");
 			auto* const cell  = new QTableWidgetItem{ glyph };
 			cell->setTextAlignment(Qt::AlignCenter);
+			auto strong = cell->font();
+			strong.setWeight(QFont::Bold);
+			strong.setPointSizeF(strong.pointSizeF() * 1.15);
+			cell->setFont(strong);
 			cell->setForeground(mark == core::launch_test_mark::passed ? green : mark == core::launch_test_mark::failed ? red
 																														: dim);
 			cell->setData(Qt::AccessibleTextRole, mark == core::launch_test_mark::passed ? tr("passed") : mark == core::launch_test_mark::failed ? tr("failed")
