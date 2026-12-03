@@ -1905,9 +1905,9 @@ namespace {
 	{
 		temporary_layout            layout;
 		const auto                  configuration = validate_gh_cli_configuration(configuration_candidate(layout));
-		const auto                  pin           = [&] { const auto fresh = pin_gh_cli_configuration(*configuration, "github.com", "fixture-reviewer"); return *fresh; };
-		const auto                  connection    = pin();
-		const auto                  otherLane     = connection;
+		const auto                  pin           = [&] { return pin_gh_cli_configuration(*configuration, "github.com", "fixture-reviewer"); };
+		const auto                  pinned        = pin();
+		const auto&                 connection    = *pinned;
 		successful_counting_process first, next;
 		first.EnableAcquisition = next.EnableAcquisition = true;
 		std::promise<void> started, release;
@@ -1921,15 +1921,15 @@ namespace {
 		auto checking = std::async(std::launch::async, [&] { return qualify_gh_cli(first, connection, { }); });
 		started.get_future().wait();
 		std::stop_source stop;
-		auto             stopped = std::async(std::launch::async, [&] { return qualify_gh_cli(next, otherLane, stop.get_token()); });
+		auto             stopped = std::async(std::launch::async, [&, connection] { return qualify_gh_cli(next, connection, stop.get_token()); });
 		stop.request_stop();
 		const auto cancelled = stopped.get();
 		expect(!cancelled && cancelled.error().Failure == github_cli_process_failure::cancelled && next.Probes == 0U, "a waiting lane can cancel without disturbing the running qualification");
-		auto concurrent = std::async(std::launch::async, [&] { return qualify_gh_cli(next, otherLane, { }); });
+		auto concurrent = std::async(std::launch::async, [&, connection] { return qualify_gh_cli(next, connection, { }); });
 		release.set_value();
 		expect(checking.get() && concurrent.get() && first.Probes == 5U && next.Probes == 0U, "two lanes share one completed set of probes");
-		expect(acquire_gh_cli_credential(next, otherLane, { }).has_value() && acquire_gh_cli_credential(next, otherLane, { }).has_value() && next.Acquisitions == 2U && next.Probes == 0U, "each warm operation still looks up its own named credential");
-		expect(qualify_gh_cli(next, pin(), { }).has_value() && next.Probes == 5U, "a separate connection qualifies independently");
+		expect(acquire_gh_cli_credential(next, connection, { }).has_value() && acquire_gh_cli_credential(next, connection, { }).has_value() && next.Acquisitions == 2U && next.Probes == 0U, "each warm operation still looks up its own named credential");
+		expect(qualify_gh_cli(next, *pin(), { }).has_value() && next.Probes == 5U, "a separate connection qualifies independently");
 
 		const auto originalTime = std::filesystem::last_write_time(layout.Executable);
 		std::filesystem::rename(layout.Executable, layout.Root / "previous-tool");
