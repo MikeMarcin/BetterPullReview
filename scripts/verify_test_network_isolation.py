@@ -149,6 +149,9 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # paths, registered on macOS without their pins until now.
     "application_agent_steer_sent_public_path": "unmeasured (registered on macOS)",
     "application_agent_steer_unavailable_public_path": "unmeasured (registered on macOS)",
+    # [[BPR-2471]], [[BPR-2429]]. Native Windows measurements are pending.
+    "application_threads_im_in_public_path": "unmeasured (registered on macOS)",
+    "antigravity_qualification_course": "unmeasured (registered on macOS)",
     # The pinned-session implementer's report, 2026-11-24: a send after the
     # head moved is asked under the comparison the window settled on.
     # Build 104, Windows interactive Release: direct passes. AppContainer

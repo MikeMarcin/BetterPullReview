@@ -39,6 +39,8 @@ __pycache__/
 /.claude/skills/grill-me
 /.agents/skills/remote-station
 /.claude/skills/remote-station
+/.agents/skills/writing-for-agents
+/.claude/skills/writing-for-agents
 /.claude/agents/rfc-*.md
 /.codex/agents/rfc-*.toml
 /.mask/bootstrap-retired/
