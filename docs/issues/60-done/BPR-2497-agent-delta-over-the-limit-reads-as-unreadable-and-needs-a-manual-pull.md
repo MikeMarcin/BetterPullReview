@@ -7,7 +7,7 @@ rfcs: []
 depends_on: []
 priority: "P1"
 platforms: ["mac", "windows", "linux"]
-metadata: {"kind":"defect","found_by":"owner, 2026-12-03, on macOS: opening the Agent tab on a pull request said the linked clone was missing head 1cbd4c082a09 and fetching the pull request's new objects failed; the log said transport failure 1, step 9; only a manual pull outside the app and deleting caches got past it","related_cards":["BPR-1772","BPR-1873","BPR-1879","BPR-1884","BPR-2295"],"related_rfcs":["RFC-BPR-0092"],"acceptance":["AC1","AC2","AC3","AC4","AC5"]}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2497--BPR-2497--75d6c35dc27b.json","kind":"defect","found_by":"owner, 2026-12-03, on macOS: opening the Agent tab on a pull request said the linked clone was missing head 1cbd4c082a09 and fetching the pull request's new objects failed; the log said transport failure 1, step 9; only a manual pull outside the app and deleting caches got past it","related_cards":["BPR-1772","BPR-1873","BPR-1879","BPR-1884","BPR-2295"],"related_rfcs":["RFC-BPR-0092"],"acceptance":["AC1","AC2","AC3","AC4","AC5"]}
 acceptance: []
 ---
 
