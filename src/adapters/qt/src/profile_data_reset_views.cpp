@@ -272,9 +272,11 @@ namespace bpr::qt {
 		case reset::agent_sessions:
 			return { QStringLiteral("Agent sessions"),
 					 QStringLiteral("Transcripts, names, costs and queued follow-ups"),
-					 QStringLiteral("BetterPullReview’s agent sessions with their transcripts, names and costs, the follow-ups queued for them, the workspaces they keep, and the Antigravity CLI settings and conversations BetterPullReview keeps for them. Claude Code’s, Codex’s and Antigravity CLI’s own sessions, logs and sign-ins stay."),
+					 QStringLiteral("BetterPullReview clears its agent sessions with their transcripts, names and costs, plus queued follow-ups and retained workspaces. "
+									"It also clears the Antigravity CLI settings, session files and logs stored in this profile. "
+									"Claude Code’s, Codex’s and Antigravity CLI’s own sessions, logs and sign-ins stay."),
 					 { QStringLiteral("Agent sessions: transcripts, names, costs and finding cards"), QStringLiteral("Follow-up messages queued to send next"),
-					   QStringLiteral("BetterPullReview’s Antigravity CLI settings and the conversations kept with them") } };
+					   QStringLiteral("This profile’s Antigravity CLI settings, session files and logs") } };
 		case reset::agent_workspaces:
 			return { QStringLiteral("Agent workspaces"),
 					 QStringLiteral("Idle workspaces and unpublished changes"),

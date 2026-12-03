@@ -149,7 +149,8 @@ namespace {
 		expect(panel->check_box(reset::settings)->accessibleDescription().contains(QStringLiteral("Agent sessions are kept")), "Settings says it keeps agent conversations");
 		const auto agentLine = panel->check_box(reset::agent_sessions)->accessibleDescription();
 		expect(agentLine.contains(QStringLiteral("agent sessions with their transcripts")) && agentLine.contains(QStringLiteral("Claude Code’s, Codex’s and Antigravity CLI’s own sessions, logs and sign-ins stay")),
-			   "Agent sessions says it clears conversations, and leaves the agents' own files");
+			   "the reset description distinguishes BetterPullReview's transcripts from the agents' own data");
+		expect(agentLine.contains(QStringLiteral("Antigravity CLI settings, session files and logs stored in this profile")), "Agent sessions names this profile's Antigravity CLI data");
 		expect(panel->check_box(reset::agent_setup)->accessibleDescription().contains(QStringLiteral("review skill")), "Agent setup says what Reset agents did");
 		expect(!panel->clear_button()->isEnabled() && panel->checked().empty(), "nothing is checked and Clear waits");
 		// A measured size is shown beside its category.
@@ -368,6 +369,8 @@ namespace {
 		expect(agents->copy_box() != nullptr && agents->acknowledge_box() != nullptr && agents->acknowledge_box()->text().contains(QStringLiteral("my agent sessions")),
 			   "agent sessions may copy its store and asks the acknowledgement");
 		expect(agents->wording().Removes.join(QLatin1Char{ '\n' }).contains(QStringLiteral("Agent workspaces: retained agent workspaces")), "it says it removes the retained workspaces");
+		expect(agents->wording().Removes.contains(QStringLiteral("Agent sessions: this profile’s Antigravity CLI settings, session files and logs")),
+			   "the confirmation lists this profile's Antigravity CLI files under Removes");
 		agents->acknowledge_box()->setChecked(true);
 		agents->copy_box()->setChecked(false);
 		agents->confirm_button()->click();
