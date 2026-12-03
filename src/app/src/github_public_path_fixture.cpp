@@ -1811,6 +1811,19 @@ namespace bpr::app::detail {
 			auto denied = *repository;
 			replace_all(denied.Request.Path, "/review-repository", "/inaccessible-repository");
 			result.push_back(std::move(denied));
+			// [[BPR-2490]]. A read through the GitHub CLI asks for the pull
+			// request first ([[BPR-2468]]), so the inaccessible repository's
+			// pull request is a request too; both are refused below.
+			const auto pullRequest = std::ranges::find_if(result, [](const auto& aExchange) {
+				return aExchange.Request.Operation == read_operation::get_pull_request
+					&& aExchange.Request.Path.ends_with("/octo-org/review-repository/pulls/17");
+			});
+			if (pullRequest == result.end()) {
+				throw std::runtime_error{ "Independent review recording must contain its pull request" };
+			}
+			auto deniedPullRequest = *pullRequest;
+			replace_all(deniedPullRequest.Request.Path, "/review-repository", "/inaccessible-repository");
+			result.push_back(std::move(deniedPullRequest));
 			return result;
 		}
 
@@ -1850,8 +1863,9 @@ namespace bpr::app::detail {
 			}
 			// The strict recording validates successful response shapes. Overlay
 			// this refusal only after its exact outbound request has passed replay.
-			if (response && aRequest.Operation == read_operation::get_repository
-				&& aRequest.Path == "/repos/octo-org/inaccessible-repository") {
+			if (response
+				&& ((aRequest.Operation == read_operation::get_repository && aRequest.Path == "/repos/octo-org/inaccessible-repository")
+					|| (aRequest.Operation == read_operation::get_pull_request && aRequest.Path == "/repos/octo-org/inaccessible-repository/pulls/17"))) {
 				response->Status = 403;
 				response->Body   = R"({"message":"Resource not accessible"})";
 			}
