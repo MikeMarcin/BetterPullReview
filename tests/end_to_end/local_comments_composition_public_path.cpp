@@ -9,6 +9,7 @@
 #include "../../src/app/src/review_submission_fixture.hpp"
 #include "../support/test_expectation.hpp"
 #include "bpr/core/draft_roster.hpp"
+#include "bpr/core/private_thread_lineage.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/conversation_finder.hpp"
 #include "bpr/qt/destructive_question.hpp"
@@ -182,15 +183,60 @@ int main(int aArgc, char** aArgv)
 	// N and Save: a Local comment on the thread's line.
 	wait_for([&] { return window.comparison_surface()->select_conversation_line(side, line - 1U); }, "the thread's line is selected");
 	window.local_comment_action()->trigger();
-	wait_for([&] { return cards->writing_draft() && window.composing_local() && cards->draft_editor() != nullptr; }, "N opens the composer on Local");
+	wait_for([&] {
+		const auto& draft = window.review_editor()->shown_draft();
+		return cards->writing_draft() && window.composing_local() && cards->draft_editor() != nullptr && draft && draft->Id.value() > core::maximum_private_identity;
+	},
+			 "N opens the composer on Local with an unstored draft");
+	// The ordinary Save can land while the first automatic Draft write is
+	// still queued. Hold that effect, leaving the Local ledger free to answer.
+	const auto releaseDraftSave = access::hold_private_review_effects(*application);
 	cards->draft_editor()->setPlainText(QStringLiteral("LOCAL-ONLY: on the line, never sent."));
 	wait_for([&] { auto* const save = open_button(*cards, "threadSaveLocal"); return save != nullptr && save->isVisible() && save->isEnabled(); }, "Save is offered for Local");
+	expect(window.review_editor()->rejected_candidate().has_value(), "the first draft edit is still waiting on storage");
 	open_button(*cards, "threadSaveLocal")->click();
+	open_button(*cards, "threadSaveLocal")->click();
+	wait_for([&] { return access::review_ledger_settled(*application); }, "the Local ledger settles while draft storage is held");
+	releaseDraftSave();
+	wait_for([&] { return !window.review_editor()->rejected_candidate(); }, "the held draft edit settles");
 	wait_for([&] { return card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Local && aCard.Line == std::optional{ line } && !aCard.Posts.empty() && aCard.Posts.front().Body.startsWith(QStringLiteral("LOCAL-ONLY: on the line")); }).has_value(); },
 			 "the Local comment is a card at the thread's line");
 
+	wait_for([&] { return !cards->writing_draft(); }, "the composer has closed");
+	const auto& closedDraft = window.review_editor()->shown_draft();
+	expect(!closedDraft || closedDraft->Body.empty(), "Save Local leaves no accepted draft body");
+	expect(std::ranges::count_if(cards->local_comments(), [](const qt::local_comment_card& aCard) { return aCard.Body == QStringLiteral("LOCAL-ONLY: on the line, never sent."); }) == 1,
+		   "repeated Save while storage is held keeps one Local comment");
+
+	const auto pendingLine = line + 2U;
+	// Changing lines before an admitted Save settles retains that Save's
+	// own anchor without selecting its old draft again.
+	wait_for([&] { return window.comparison_surface()->select_conversation_line(side, line - 1U); }, "the first Local comment's line is selected again");
+	window.local_comment_action()->trigger();
+	wait_for([&] {
+		const auto& draft = window.review_editor()->shown_draft();
+		return cards->writing_draft() && window.composing_local() && cards->draft_editor() != nullptr && draft && draft->Id.value() > core::maximum_private_identity;
+	},
+			 "another Local composer has an unstored draft");
+	const auto releaseEarlierSave = access::hold_private_review_effects(*application);
+	const auto earlierWords       = QStringLiteral("LOCAL-ONLY: saved at the earlier line.");
+	cards->draft_editor()->setPlainText(earlierWords);
+	wait_for([&] { auto* const save = open_button(*cards, "threadSaveLocal"); return save != nullptr && save->isVisible() && save->isEnabled(); }, "Save is offered on the earlier line");
+	expect(window.review_editor()->rejected_candidate().has_value(), "the earlier edit is waiting on storage");
+	open_button(*cards, "threadSaveLocal")->click();
+	wait_for([&] { return window.comparison_surface()->select_conversation_line(side, pendingLine - 1U); }, "another line is selected before Save settles");
+	releaseEarlierSave();
+	wait_for([&] {
+		return std::ranges::any_of(cards->local_comments(), [&](const qt::local_comment_card& aCard) { return aCard.Body == earlierWords && aCard.Line == line && aCard.Side == side; });
+	},
+			 "the late Save keeps the Local comment at its original line");
+	const auto& laterSelection = window.comparison_surface()->selection();
+	expect(laterSelection && laterSelection->PreferredLine.Line == pendingLine - 1U, "the late Save cannot reselect its original line");
+	expect(std::ranges::none_of(window.draft_roster().Entries, [&](const core::draft_roster_entry& aEntry) { return aEntry.Body == earlierWords.toStdString(); }),
+		   "the late Save leaves no publishable draft on the earlier line");
+	wait_for([&] { return window.comparison_surface()->select_conversation_line(side, line - 1U); }, "the thread line is selected for the Local reply");
+
 	// A Local reply from the thread's reply field: Local, then Save.
-	wait_for([&] { const auto& draft = window.review_editor()->shown_draft(); return !cards->writing_draft() && (!draft || draft->Body.empty()); }, "the composer has closed");
 	wait_for([&] {
 		if (cards->open_thread_id() != threadId) {
 			cards->open_thread(threadId);
@@ -403,7 +449,6 @@ int main(int aArgc, char** aArgv)
 	window.close_drawer_composer(false);
 
 	// AC04: a draft in the review, kept local, then made a draft again.
-	const auto pendingLine = line + 2U;
 	wait_for([&] { return window.comparison_surface()->select_conversation_line(side, pendingLine - 1U); }, "another line is selected");
 	wait_for([&] { return window.comment_action()->isEnabled(); }, "Comment is offered there");
 	window.comment_action()->trigger();
@@ -569,6 +614,7 @@ int main(int aArgc, char** aArgv)
 		std::cout << "LOCAL_COMMENTS_STILL " << card.Body.toStdString() << '\n';
 	}
 	expect(settled, "AC03: the Local reply, the file's, the pull request's and the line's Local comments are all still Local after every send");
+
 	application->begin_shutdown();
 	wait_for([&] { return application->status().ShutdownComplete; }, "shutdown completes");
 	application.reset();

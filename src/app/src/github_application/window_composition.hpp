@@ -1674,14 +1674,14 @@ namespace bpr::app {
 		std::optional<std::string> ChatSkillText;
 		/// [[BPR-2002]]. Composes a chat question's subject and where the
 		/// reviewer is looking into `aObservation`.
-		void                      compose_question_subject(application::agent_context_observation& aObservation, const core::agent_question& aQuestion);
-		core::agent_setting_facts PrivateRequested;
-		bool                      PrivateDraftsReady           = false;
-		bool                      PrivateDraftSelectionPending = false;
-		bool                      PrivateDraftCommandPending   = false;
-		void                      observe_private_review();
-		void                      adopt_private_drafts(const application::durable_draft_commit& aCommit, bool aOpen);
-		[[nodiscard]] auto        insights_capture(const application::accepted_pull_request_handoff& aHandoff) const -> application::insights_review_capture;
+		void                                 compose_question_subject(application::agent_context_observation& aObservation, const core::agent_question& aQuestion);
+		core::agent_setting_facts            PrivateRequested;
+		bool                                 PrivateDraftsReady           = false;
+		bool                                 PrivateDraftSelectionPending = false;
+		std::optional<core::review_draft_id> PrivateDraftCommandPending;
+		void                                 observe_private_review();
+		void                                 adopt_private_drafts(const application::durable_draft_commit& aCommit, bool aOpen);
+		[[nodiscard]] auto                   insights_capture(const application::accepted_pull_request_handoff& aHandoff) const -> application::insights_review_capture;
 
 		/// The owner, 2026-11-11. The draft owner this window has read the
 		/// saved drafts into. Until it is the current one, the pending
@@ -2297,7 +2297,15 @@ namespace bpr::app {
 		[[nodiscard]] auto make_draft_input_of(const application::local_comment_record& aComment) const -> core::make_draft_input;
 		void               present_local_comments();
 		void               reload_local_comments();
-		void               dispatch_comment_state(const qt::comment_state_gesture& aGesture);
+		void               dispatch_comment_state(const qt::comment_state_gesture& aGesture, std::optional<core::git_blob_oid> aSaveBlob = std::nullopt);
+		struct pending_local_comment_save
+		{
+			qt::comment_state_gesture         Gesture;
+			core::review_draft_scope_id       Scope;
+			std::optional<core::git_blob_oid> Blob;
+		};
+		std::optional<pending_local_comment_save> PendingLocalCommentSave;
+		void                                      settle_local_comment_save(core::review_draft_id aDraft, const core::revisioned_review_draft* aAccepted);
 #if defined(BPR_BUILD_TESTING)
 		[[nodiscard]] auto seed_local_replies_for_look(const std::string& aThread, core::source_line_ref aLine) -> bool;
 		[[nodiscard]] auto seed_local_comment(const std::string& aBody, bool aWholeFile) -> bool;

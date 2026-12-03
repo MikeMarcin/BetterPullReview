@@ -4328,8 +4328,12 @@ function(bpr_verify_app_source_tree app_source_root)
 	# saving it, and passes the selected launch profiles to the existing
 	# settings importer. The GitHub grant, provider, mutation and publication
 	# paths are outside these changes. The other two digests still match.
+	# [[BPR-2158]] macOS 0.5.5 review from 8ad0e1010 through this change.
+	# Save Local waits for the exact pending draft edit and then uses the
+	# transaction that retires the draft and writes its Local comment.
+	# Its late answer closes only the composer displaying that draft.
 	set(bpr_expected_production_app_manifest_digest
-        "1bab3847e840c1cc4033e1e5a6570ad50d34e8644068f0311f23783d2ec202ff"
+        "84242be6b6b2eb5d2b2b608eb54abe6662506033a63e8eebc2fcbd352ee61f62"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

@@ -201,3 +201,17 @@ worktree because the lane held another implementer's unbuilt work):
 `qt_workbench_window_scale_{100,125,200}`, `qt_prompts_page`,
 `qt_drawer_parts_scale_{100,125,200}` and
 `qt_drawer_surfaces_fit_scale_{100,125,200}`.
+
+## Follow-up for macOS 0.5.5 (2026-12-03)
+
+The build 130 course timed out waiting for the composer and editor to clear
+after the Local card appeared. The controlled course held first-draft
+persistence during the real N and Save gestures on `8ad0e1010`. The Local
+card and the accepted Draft both held the same text after storage resumed.
+
+Save Local now waits for the exact draft edit to settle. Composition keeps
+the original anchor, range, reply target and body. The existing transaction
+writes the Local comment and retires the durable draft together. Repeating
+Save during that edit keeps one comment. Moving to another line keeps the
+original intent and leaves the new selection in place. The composed course
+covers both schedules and checks the draft roster after the late save.
