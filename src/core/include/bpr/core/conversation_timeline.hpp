@@ -71,6 +71,8 @@ namespace bpr::core {
 		bool Resolved = false;
 		/// It holds a reply to me that still waits (`decide_replies_to_me`).
 		bool RepliesToMe = false;
+		/// [[BPR-2471]]. I am in it: I posted in it (`decide_posted_in`).
+		bool Mine = false;
 		/// Never filtered out: the open thread, one holding my unsent reply.
 		bool Kept = false;
 		/// [[BPR-2171]]. Its author is a bot, as `author_is_bot` decided.
@@ -87,14 +89,18 @@ namespace bpr::core {
 		/// Only comments holding a reply to me that still waits. While it is
 		/// on, no fold holds one of them.
 		bool RepliesToMe = false;
+		/// [[BPR-2471]]. Only the comments I am in, resolved or not; Hide
+		/// resolved still hides the resolved ones. While it is on, no fold
+		/// holds one of them: the list is what I asked for.
+		bool Mine = false;
 		/// [[BPR-1089]]. Exactly these comments, by identity.
 		std::optional<std::set<std::string>> Listed;
 		/// [[BPR-2171]]. Name each file once, on a `file` row over its
 		/// threads, rather than leaving the file to each thread.
 		bool Files = false;
 		/// [[BPR-2171]]. With `Files`, a file's resolved threads fold into a
-		/// count on its row. A thread with a post I have not read, and a
-		/// kept one, never fold.
+		/// count on its row. A thread with a post I have not read, a kept
+		/// one, and one that `Mine` lists never fold.
 		bool FoldResolved = false;
 		/// [[BPR-2171]]. Runs of bot comments fold to one `bots` row. A kept
 		/// comment never folds and ends the run.
@@ -238,6 +244,14 @@ namespace bpr::core {
 		no_match,
 		/// No comment holds a reply to me that still waits.
 		no_replies_to_me,
+		/// [[BPR-2471]]. I am in no comment of the conversation.
+		no_mine,
+		/// [[BPR-2471]]. Every comment I am in is a resolved thread, and Hide
+		/// resolved is on.
+		no_mine_unresolved,
+		/// [[BPR-2471]]. I am in comments, and Only new leaves none of them:
+		/// I have read everything in them.
+		no_mine_new,
 	};
 
 	/// \brief [[BPR-1808]]. What the conversation's filters leave, counted
@@ -250,6 +264,8 @@ namespace bpr::core {
 		std::size_t Unread = 0U;
 		/// Of those, resolved threads.
 		std::size_t Resolved = 0U;
+		/// [[BPR-2471]]. Of those, the ones I am in.
+		std::size_t Mine = 0U;
 		/// Comment rows the filters leave, kept items included.
 		std::size_t Shown = 0U;
 		/// Why nothing is listed; `none` when something is, or when the

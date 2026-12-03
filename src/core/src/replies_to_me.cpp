@@ -37,6 +37,11 @@ namespace bpr::core {
 		return waiting;
 	}
 
+	auto decide_posted_in(const std::string_view aViewer, const std::span<const reply_post> aPosts) -> bool
+	{
+		return !aViewer.empty() && std::ranges::any_of(aPosts, [aViewer](const reply_post& aPost) { return !aPost.Pending && same_login(aPost.Author, aViewer); });
+	}
+
 	void tally_replies_to_me(replies_to_me_tally& aTally, const std::span<const reply_post> aPosts, const std::span<const std::size_t> aWaiting)
 	{
 		if (aWaiting.empty()) {

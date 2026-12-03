@@ -22,7 +22,8 @@
 /// What is remembered is Only new and Hide resolved. A view's search, the
 /// Threads label filter, Discuss's scope and file, its Replies to you and an
 /// Overview count's listing name things in one pull request and are not
-/// carried to the next.
+/// carried to the next. Neither are Discuss's Fold bots and [[BPR-2471]]
+/// Threads you're in, which the stored choice does not hold.
 namespace bpr::core {
 	/// \brief The views whose filters are remembered.
 	enum class filter_view : std::uint8_t {

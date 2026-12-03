@@ -42,6 +42,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -281,6 +282,9 @@ namespace bpr::qt {
 		/// Discuss's Replies to you: only threads holding a reply to me that
 		/// still waits (`core::decide_replies_to_me`).
 		bool RepliesToMe = false;
+		/// [[BPR-2471]]. Discuss's Threads you're in: only the conversations
+		/// I posted in (`core::decide_posted_in`), resolved or not.
+		bool Mine = false;
 
 		auto operator<=>(const discuss_filters&) const = default;
 	};
@@ -487,6 +491,8 @@ namespace bpr::qt {
 		/// How many of the posts are replies to me that still wait: unread,
 		/// not answered by me, in a thread that is not resolved.
 		std::size_t RepliesToMe = 0U;
+		/// [[BPR-2471]]. I posted in it.
+		bool Mine = false;
 		/// The code at the thread's line, when Discuss can read it
 		/// ([[BPR-0649]]); empty otherwise.
 		QString Excerpt;
@@ -1084,6 +1090,15 @@ namespace bpr::qt {
 		/// \brief The conversations holding them, as next new comment walks:
 		/// file threads in file order, then what is not on a file.
 		[[nodiscard]] auto replies_to_me_in_navigation_order() const -> const std::vector<std::string>&;
+		/// \brief [[BPR-2471]]. Whether I am in a conversation, by its root's
+		/// identity: I posted in it (`core::decide_posted_in`).
+		/// \details Decided once for the retained forest and the viewer, over
+		/// the whole pull request whatever the scope and filters show.
+		[[nodiscard]] auto posted_in(const std::string& aConversation) const -> bool;
+		/// \brief [[BPR-2471]]. How many conversations I am in, and how many
+		/// of them are not resolved, as shown.
+		[[nodiscard]] auto posted_in_count() const -> std::size_t;
+		[[nodiscard]] auto posted_in_unresolved_count() const -> std::size_t;
 		/// \brief The zero-based lines of the threads whose first post is unread.
 		[[nodiscard]] auto unread_marked_lines(core::diff_side aSide) const -> std::vector<std::uint32_t>;
 		[[nodiscard]] auto unread_post_count() const noexcept -> std::size_t;
@@ -1454,7 +1469,11 @@ namespace bpr::qt {
 			std::unordered_map<std::string, std::size_t> ByConversation;
 			std::vector<std::string>                     Order;
 		};
-		mutable std::optional<replies_to_me_index>                                           RepliesIndex;
+		mutable std::optional<replies_to_me_index> RepliesIndex;
+		/// [[BPR-2471]]. The conversations I posted in, for the retained
+		/// forest and the viewer.
+		mutable std::optional<std::unordered_set<std::string>>                               PostedIn;
+		[[nodiscard]] auto                                                                   posted_in_index() const -> const std::unordered_set<std::string>&;
 		[[nodiscard]] auto                                                                   replies_index() const -> const replies_to_me_index&;
 		mutable std::optional<std::vector<std::string>>                                      UnreadThreads;
 		mutable std::optional<std::vector<std::string>>                                      UnreadConversations;

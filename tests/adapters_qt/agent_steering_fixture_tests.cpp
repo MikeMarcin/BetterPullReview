@@ -219,8 +219,11 @@ namespace {
 		if (aSkills) {
 			supplement->Skills.push_back({ .Name = "fixture-voice", .Source = std::string{ core::stable_name(core::skill_source::personal) }, .Origin = "~/.claude/skills", .Text = "---\nname: fixture-voice\ndescription: \"Fixture.\"\n---\nFIXTURE_STAGED_GUIDANCE.\n" });
 		}
-		aScratch    = QDir{ scratch.path() }.canonicalPath().toStdString();
-		auto launch = application::build_agent_launch(profile, *supplement, [](const std::string&) { return std::optional<std::string>{ }; }, { .Grant = application::agent_launch_grant{ .ScratchFolder = aScratch } });
+		aScratch = QDir{ scratch.path() }.canonicalPath().toStdString();
+		// Use the same grant admission as the host. Native Windows paths
+		// do not fit the permission rule, but staged skills still load.
+		const auto grant  = application::valid_agent_grant_path(aScratch) ? std::optional{ application::agent_launch_grant{ .ScratchFolder = aScratch } } : std::nullopt;
+		auto       launch = application::build_agent_launch(profile, *supplement, [](const std::string&) { return std::optional<std::string>{ }; }, { .Grant = grant });
 		expect(launch.has_value() && launch->SkillStage.has_value() == aSkills, "the fixture's launch is built as Claude's");
 		expect(std::ranges::none_of(launch->Arguments, [](const std::string& aArgument) { return aArgument == "--add-dir" || aArgument == "--plugin-dir"; }), "AC2: no folder is a separate argument");
 		if (aSpaced) {
@@ -246,13 +249,16 @@ namespace {
 		const auto staged  = run_with_folders(aClaude, true, false, scratch);
 		expect(staged.Outcome == application::agent_run_outcome::success && answer_text(staged).find("Loaded /bpr-skills:fixture-voice from its staged folder.") != std::string::npos,
 			   "AC1: with staged skills and the scratch grant, the run starts in the workspace, loads the staged skill and answers");
-		const auto granted = run_with_folders(aClaude, false, false, scratch);
-		expect(granted.Outcome == application::agent_run_outcome::success, "with the scratch grant alone it answers too");
 		// The regression, without the wrapper: the folders given the spaced way.
 		const auto movedToSkills = run_with_folders(aClaude, true, true, scratch);
 		expect(movedToSkills.Outcome == application::agent_run_outcome::protocol_failure && movedToSkills.ProtocolFailure == application::agent_protocol_failure::working_directory_mismatch
 				   && movedToSkills.RefusalReason.starts_with("The agent started in the folder BetterPullReview gave it for this request's skills,"),
 			   "the spaced form starts the run in the staged skills folder, and the reason says the launcher started it there");
+		if (!application::valid_agent_grant_path(scratch)) {
+			return;
+		}
+		const auto granted = run_with_folders(aClaude, false, false, scratch);
+		expect(granted.Outcome == application::agent_run_outcome::success, "with the scratch grant alone it answers too");
 		const auto movedToScratch = run_with_folders(aClaude, false, true, scratch);
 		expect(movedToScratch.Outcome == application::agent_run_outcome::protocol_failure && movedToScratch.ProtocolFailure == application::agent_protocol_failure::working_directory_mismatch
 				   && movedToScratch.ReportedWorkingDirectory == scratch

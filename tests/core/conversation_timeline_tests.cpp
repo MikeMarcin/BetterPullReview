@@ -167,6 +167,42 @@ namespace {
 			   "and the summary says why: no reply to me waits");
 	}
 
+	/// [[BPR-2471]]. Threads you're in: the comments I posted in, whatever
+	/// else is true of them, and why such a list is empty.
+	void threads_im_in()
+	{
+		Scenario   = "threads I'm in";
+		auto items = owner_186();
+		items.push_back(comment("c-mine", "2026-10-24T00:00:00Z"));
+		items.push_back(comment("c-other", "2026-10-25T00:00:00Z"));
+		// t-cpp: mine, read, outdated or not, nothing new; t-h: not mine;
+		// c-mine: my pull request comment.
+		items[1].Mine   = true;
+		items[7].Mine   = true;
+		const auto mine = arrange_conversation_timeline(items, { .Mine = true });
+		expect(ids(mine) == std::vector<std::string>{ "bundle:r-dos", "t-cpp", "c-mine" } && mine.Comments == 2U && mine.Verdicts == 0U,
+			   "Threads you're in lists my thread and my comment, read and with nothing new, and no verdict line");
+		expect(ids(arrange_conversation_timeline(items, { .UnreadOnly = true, .Mine = true })).empty(), "with Only new as well, a thread of mine with nothing new is not listed");
+		items[1].Resolved = true;
+		expect(ids(arrange_conversation_timeline(items, { .Mine = true })) == ids(mine), "a resolved thread of mine is listed while Hide resolved is off");
+		expect(ids(arrange_conversation_timeline(items, { .UnresolvedOnly = true, .Mine = true })) == std::vector<std::string>{ "c-mine" }, "and Hide resolved takes it out");
+		items[2].Kept = true;
+		expect(ids(arrange_conversation_timeline(items, { .Mine = true })) == std::vector<std::string>{ "bundle:r-dos", "t-h", "t-cpp", "c-mine" }, "the open thread is kept beside them");
+		items[2].Kept = false;
+
+		const auto summary = summarize_conversation_timeline(items, { .Mine = true });
+		expect(summary.Mine == 2U && summary.Shown == 2U && summary.Empty == timeline_empty::none, "the summary counts the comments I am in");
+		expect(summarize_conversation_timeline(owner_186(), { .Mine = true }).Empty == timeline_empty::no_mine, "I am in none: no_mine");
+		auto resolved      = items;
+		resolved[7].Mine   = false;
+		const auto allDone = summarize_conversation_timeline(resolved, { .UnresolvedOnly = true, .Mine = true });
+		expect(allDone.Shown == 0U && allDone.Empty == timeline_empty::no_mine_unresolved, "every thread I am in is resolved: no_mine_unresolved");
+		expect(summarize_conversation_timeline(items, { .UnreadOnly = true, .Mine = true }).Empty == timeline_empty::no_mine_new, "nothing new in what I am in: no_mine_new");
+		expect(summarize_conversation_timeline(items, { .UnreadOnly = true, .UnresolvedOnly = true, .Mine = true }).Empty == timeline_empty::no_mine_new,
+			   "my unresolved comment has nothing new: no_mine_new");
+		expect(arrange_conversation_timeline(items, { .Mine = true }) == arrange_conversation_timeline(items, { .Mine = true }), "equal items and filters arrange equally");
+	}
+
 	/// [[BPR-1808]]. Overview's Comments counts the whole conversation and
 	/// says why a filtered list is empty.
 	void filter_summary()
@@ -298,6 +334,18 @@ namespace {
 		expect(rows_of(arrange_conversation_timeline(asked, { .RepliesToMe = true, .FoldBots = true })) == std::vector<std::string>{ "c-cov" }, "Replies to you lists a waiting reply a bots row would hold");
 		expect(rows_of(arrange_conversation_timeline(asked, { .FoldBots = true })).size() == rows_of(arrange_conversation_timeline(items, { .FoldBots = true })).size(),
 			   "with the filter off it folds as before");
+		// [[BPR-2471]]. Threads you're in lists my resolved threads rather
+		// than folding them, and my bots' threads rather than folding the run.
+		auto mine    = items;
+		mine[4].Mine = true;
+		mine[8].Mine = true;
+		mine[2].Mine = true;
+		expect(rows_of(arrange_conversation_timeline(mine, { .Mine = true, .Files = true, .FoldResolved = true, .FoldBots = true }))
+				   == std::vector<std::string>{ "bundle:r-j", "file:a.cpp", "t-a1", "file:b.cpp", "t-b2", "c-cov" },
+			   "Threads you're in lists my threads, a resolved one and a bot's included, and folds none");
+		expect(rows_of(arrange_conversation_timeline(mine, { .UnresolvedOnly = true, .Mine = true, .Files = true, .FoldResolved = true, .FoldBots = true }))
+				   == std::vector<std::string>{ "bundle:r-j", "file:a.cpp", "t-a1", "c-cov" },
+			   "Hide resolved, still its own control, takes my resolved thread out");
 		const auto onlyNew = arrange_conversation_timeline(items, { .UnreadOnly = true, .Files = true, .FoldResolved = true, .FoldBots = true });
 		expect(onlyNew.Rows.empty(), "folding acts after the filters");
 		expect(arrange_conversation_timeline(items, { .Files = true, .FoldResolved = true, .FoldBots = true }) == arrange_conversation_timeline(items, { .Files = true, .FoldResolved = true, .FoldBots = true }),
@@ -322,6 +370,7 @@ auto main() -> int
 	lone();
 	filters();
 	filter_summary();
+	threads_im_in();
 	body_is_comment();
 	files_and_folds();
 	if (Failures != 0) {

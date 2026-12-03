@@ -1457,9 +1457,11 @@ namespace bpr::qt {
 		/// \brief [[BPR-2258]], owner 2026-11-18: "I'd rather stay on the
 		/// report". While held, the report on screen stays there and the
 		/// files' strip stays as it was last drawn, whichever tab the host
-		/// makes active underneath to put a finding's draft at its line.
-		/// Released, the window draws the tabs as they are. Holds only while
-		/// a report is shown.
+		/// makes active underneath to put a finding's draft at its line;
+		/// [[BPR-2475]] so does the drawer beside it, the report's chat open
+		/// there included. Released, the window draws the tabs as they are
+		/// and places the chat by the tab then active. Holds only while a
+		/// report is shown.
 		void               hold_report(bool aHeld);
 		[[nodiscard]] auto report_held() const noexcept -> bool { return ReportHeld; }
 		[[nodiscard]] auto review_ask_button() const noexcept -> ask_menu_button* { return ReviewAskButton; }

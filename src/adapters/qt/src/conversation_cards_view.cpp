@@ -1125,6 +1125,7 @@ namespace bpr::qt {
 		UnreadThreads.reset();
 		UnreadConversations.reset();
 		RepliesIndex.reset();
+		PostedIn.reset();
 		PullRequestCounts.reset();
 		verticalScrollBar()->setValue(0);
 		relayout();
@@ -1135,6 +1136,7 @@ namespace bpr::qt {
 		UnreadThreads.reset();
 		UnreadConversations.reset();
 		RepliesIndex.reset();
+		PostedIn.reset();
 		PullRequestCounts.reset();
 		RetainedFiles = detail::conversation_file_identities(Retained);
 		RetainedById.clear();
@@ -1457,6 +1459,7 @@ namespace bpr::qt {
 		}
 		Viewer = aLogin;
 		RepliesIndex.reset();
+		PostedIn.reset();
 		relayout();
 	}
 
@@ -2338,6 +2341,71 @@ namespace bpr::qt {
 		return *RepliesIndex;
 	}
 
+	auto conversation_cards_view::posted_in_index() const -> const std::unordered_set<std::string>&
+	{
+		if (PostedIn.has_value()) {
+			return *PostedIn;
+		}
+		auto       mine   = std::unordered_set<std::string>{ };
+		const auto viewer = Viewer.toStdString();
+		// [[BPR-2471]]. Each conversation's posts, by its root: a thread's
+		// comments, or the one post of a pull request comment or a review's
+		// summary. A deleted post is left out, and a review with no body is no
+		// comment ([[BPR-1779]]). A post of a review still pending on GitHub
+		// is not yet said; my drafts are not in the forest at all.
+		auto pending = std::unordered_set<std::string_view>{ };
+		for (const auto& node : Retained) {
+			if (node.Kind == application::github_conversation_kind::review && node.ReviewState == application::github_review_state_projection::pending) {
+				pending.insert(node.Id);
+			}
+		}
+		auto posts = std::unordered_map<std::size_t, std::vector<core::reply_post>>{ };
+		for (std::size_t at = 0U; at < Retained.size() && !viewer.empty(); ++at) {
+			const auto& node = Retained[at];
+			if (node.Deleted || node.Kind == application::github_conversation_kind::review_thread || at >= RetainedRoot.size()) {
+				continue;
+			}
+			const auto& root = Retained[RetainedRoot[at]];
+			if (root.Kind == application::github_conversation_kind::review && !core::review_body_is_comment(root.ReviewerProse.value_or(root.Body))) {
+				continue;
+			}
+			const auto ownReview = node.Kind == application::github_conversation_kind::review ? node.Id : node.ReviewId;
+			posts[RetainedRoot[at]].push_back({ .Author = node.AuthorLogin, .Body = node.Body, .Pending = !ownReview.empty() && pending.contains(ownReview) });
+		}
+		for (const auto& [root, said] : posts) {
+			if (core::decide_posted_in(viewer, said)) {
+				mine.insert(Retained[root].Id);
+			}
+		}
+		PostedIn = std::move(mine);
+		return *PostedIn;
+	}
+
+	auto conversation_cards_view::posted_in(const std::string& aConversation) const -> bool
+	{
+		return posted_in_index().contains(aConversation);
+	}
+
+	auto conversation_cards_view::posted_in_count() const -> std::size_t
+	{
+		return posted_in_index().size();
+	}
+
+	auto conversation_cards_view::posted_in_unresolved_count() const -> std::size_t
+	{
+		// The resolution shown, my own unanswered resolve included.
+		return static_cast<std::size_t>(std::ranges::count_if(posted_in_index(), [this](const std::string& aConversation) {
+			const auto found = RetainedById.find(aConversation);
+			if (found == RetainedById.end()) {
+				return false;
+			}
+			const auto& node     = Retained[found->second];
+			const auto  shown    = ResolutionsByThread.find(node.Id);
+			const auto  isThread = node.Kind == application::github_conversation_kind::review_thread;
+			return !(isThread && shown != ResolutionsByThread.end() ? shown->second.Resolved : node.Resolved);
+		}));
+	}
+
 	auto conversation_cards_view::replies_to_me() const -> const core::replies_to_me_tally&
 	{
 		return replies_index().Tally;
@@ -2948,6 +3016,7 @@ namespace bpr::qt {
 			item.Unread      = card.UnreadCount > 0U;
 			item.Resolved    = card.Resolved;
 			item.RepliesToMe = card.RepliesToMe != 0U;
+			item.Mine        = card.Mine;
 			item.Kept        = card.Id == Open;
 			items.push_back(std::move(item));
 		}
@@ -2959,6 +3028,7 @@ namespace bpr::qt {
 		const auto filters = core::timeline_filters{ .UnreadOnly     = Filters.UnreadOnly,
 													 .UnresolvedOnly = Filters.UnresolvedOnly,
 													 .RepliesToMe    = discuss && Filters.RepliesToMe,
+													 .Mine           = discuss && Filters.Mine,
 													 .Listed         = PullRequestComments ? std::nullopt : Filters.Listed,
 													 .Files          = true,
 													 .FoldResolved   = discuss,
@@ -3690,6 +3760,7 @@ namespace bpr::qt {
 		// decided them for the whole pull request.
 		for (auto& card : Cards) {
 			card.RepliesToMe = replies_to_me_in(card.Id);
+			card.Mine        = posted_in(card.Id);
 		}
 		// [[BPR-1779]]. In time order the core keeps the comments it lists, in
 		// its order, its filters acting on comments.
@@ -3700,13 +3771,16 @@ namespace bpr::qt {
 		// are never filtered out.
 		// Replies to you is Discuss's: only the threads holding a reply that
 		// waits, with the same two kept.
+		// [[BPR-2471]]. Threads you're in too: only those I posted in.
 		const auto repliesOnly = Feed && Filters.RepliesToMe;
-		if (!timeline() && !PullRequestComments && (Filters.UnreadOnly || Filters.UnresolvedOnly || repliesOnly)) {
-			std::erase_if(Cards, [this, repliesOnly](const thread_card& aCard) {
+		const auto mineOnly    = Feed && Filters.Mine;
+		if (!timeline() && !PullRequestComments && (Filters.UnreadOnly || Filters.UnresolvedOnly || repliesOnly || mineOnly)) {
+			std::erase_if(Cards, [this, repliesOnly, mineOnly](const thread_card& aCard) {
 				return !aCard.Draft && aCard.Id != Open && !aCard.UnsentReply.has_value()
 					&& ((Filters.UnreadOnly && aCard.UnreadCount == 0U)
 						|| (Filters.UnresolvedOnly && aCard.Resolved)
-						|| (repliesOnly && aCard.RepliesToMe == 0U));
+						|| (repliesOnly && aCard.RepliesToMe == 0U)
+						|| (mineOnly && !aCard.Mine));
 			});
 		}
 		// [[BPR-1089]]. A drill-down lists exactly the counted conversations:
@@ -5060,9 +5134,17 @@ namespace bpr::qt {
 			// In Discuss the words start where the band's chips and the notes
 			// do, at the column's edge; elsewhere the column is the whole width.
 			const auto [columnLeft, columnWidth] = column();
+			// [[BPR-2471]]. Threads you're in says which of its threads the
+			// other filters left out, as the core decided.
+			const auto mineReason = timeline() ? TimelineSummary.Empty : core::timeline_empty::none;
+			const auto mineWords  = mineReason == core::timeline_empty::no_mine ? QStringLiteral("You have not commented in any thread here. Clear filters to show every thread.")
+				: mineReason == core::timeline_empty::no_mine_unresolved        ? QStringLiteral("Every thread you're in is resolved. Turn off Hide resolved to show them.")
+				: mineReason == core::timeline_empty::no_mine_new               ? QStringLiteral("Nothing new in the threads you're in.")
+																				: QStringLiteral("No threads you're in match these filters.");
 			painter.drawText(QRect{ columnLeft + 4, note_margin + 4, columnWidth - 8, 60 },
 							 Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
 							 Feed && Filters.RepliesToMe && !Filters.Listed ? QStringLiteral("No new replies to you. Clear filters to show every thread.")
+								 : Feed && Filters.Mine && !Filters.Listed  ? mineWords
 								 : Filters.UnreadOnly || Filters.UnresolvedOnly || Filters.Listed
 								 ? QStringLiteral("No threads match these filters.")
 								 : Scope == cards_scope::this_file ? QStringLiteral("No threads on this file.")

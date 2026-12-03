@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2471"
 title: "Discuss lists the threads I posted in, outdated and resolved ones included"
-status: "In Progress"
+status: "Parked"
 rfcs: []
 depends_on: ["BPR-2456", "BPR-2171", "BPR-1356", "BPR-1808"]
 priority: "P2"
 platforms: ["mac", "win", "linux"]
-metadata: {"kind":"feature","reservation":"docs/issues/_reservations/BPR-2471--BPR-2471--5b77a584a0e2.json","origin":"owner, 2026-12-02: \"We had in a recent change added a filter to discuss that shows replies to you. That may be useful but I think more ocmmonly what I want to see is all threads i commented on, even if there are no new replies sometimes my comments get outdated because people make changes without posting replies and those are hard to find. Or sometimes I can't recall if I have open questions that havent been addressed. I think a combination of hide resolved (which stays a separate control) and filter to discussions with my posts or however the implementer wants to call it would solve concerns.\"","related":["BPR-2456","BPR-2171","BPR-1844"],"related_rfcs":["RFC-BPR-0028"],"acceptance":["AC1","AC2","AC3","AC4","AC5","AC6"]}
+parked_on: "human-review"
+metadata: {"kind":"feature","reservation":"docs/issues/_reservations/BPR-2471--BPR-2471--5b77a584a0e2.json","origin":"owner, 2026-12-02: \"We had in a recent change added a filter to discuss that shows replies to you. That may be useful but I think more ocmmonly what I want to see is all threads i commented on, even if there are no new replies sometimes my comments get outdated because people make changes without posting replies and those are hard to find. Or sometimes I can't recall if I have open questions that havent been addressed. I think a combination of hide resolved (which stays a separate control) and filter to discussions with my posts or however the implementer wants to call it would solve concerns.\"","related":["BPR-2456","BPR-2171","BPR-1844"],"related_rfcs":["RFC-BPR-0028"],"acceptance":["AC1","AC2","AC3","AC4","AC5","AC6"],"candidate":"92e508da44b97a1dbfc2c483c0a1b8ade0f3c59f","attended_session":"3420c44d5d57eb8a2f18f1a948797b70"}
 ---
 
 # BPR-2471: Discuss lists the threads I posted in, outdated and resolved ones included
@@ -105,3 +106,31 @@ card follows it.
   boundary checks and the documentation gate pass.
 - AC6. Owner look (attended): the chip and its combination with Hide resolved
   answer the request. Pending.
+
+## Verification
+
+macOS arm64, dev preset (Debug) and core-only, through CTest, on main
+`92e508da4`.
+
+| Criterion | Check | Result |
+|---|---|---|
+| AC1 | `core_replies_to_me` (`posted_in`: my own thread with no reply, one I answered in, case-folded login, read or not; a mention alone, a pending post, a pending post beside a posted one, no viewer, an empty conversation, an unauthored post), dev and core-only | pass |
+| AC2 | `core_conversation_timeline` (`threads_im_in`: lists mine read and with nothing new; with Only new; resolved listed, then removed by Hide resolved; the open thread kept; the summary's `Mine` and `no_mine`, `no_mine_unresolved`, `no_mine_new`. `files_and_folds`: a resolved thread and a bot's comment of mine are listed, not folded). `core_workbench_interaction` (the route clears `Mine` alone and with every other filter). Both presets | pass |
+| AC3 | `qt_github_conversation_panel` (`test_threads_youre_in_lists_mine`: which conversations are mine, a pending review's comment and summary not; counts and description; on lists exactly five; with Hide resolved, Only new, Replies to you; the open thread kept; the Overview's replies press, Clear filters, the route and a drill-down turn it off; not remembered; Discuss's alone; another viewer's empty list and `no_mine`; all resolved with Hide resolved and `no_mine_unresolved`; another pull request. The band test: reading order, one row, Tab order, the narrow band wraps) | pass |
+| AC4 | `application_threads_im_in_public_path` on threads-im-in-v1 with its read state: chip pressed by pointer lists the thirteen, the three outdated among them; Hide resolved pressed leaves the eleven open; next new opens one of mine with both filters on; Show in Discuss on t430 turns the chip off with "To show this thread, Discuss turned off Threads you're in." and keeps Hide resolved | pass |
+| AC5 | `qt_drawer_surfaces_fit_scale_100`, `qt_workbench_window_scale_100`, `qt_composed_github_scale_100`, `qt_conversation_cards_view`, `qt_button_faces`, `qt_view_filter_memory_window`, `application_replies_to_me_public_path`, `application_discuss_busy_public_path`, `application_conversation_read_public_path`; `_coding-standard/scripts/format.py` (clang-format 22.1.8) on the 23 changed C++ files; `_coding-standard/scripts/tidy.py --warnings-as-errors` on the 15 changed translation units; `architecture_boundaries` and `architecture_boundary_contract` (dev and core-only); `tests/scripts/github_contract_fixture_security_tests.py`; `scripts/verify_documentation.py` (`DOCUMENTATION_OK`) | pass |
+| AC6 | Owner look, attended session `3420c44d5d57eb8a2f18f1a948797b70` (state `/Users/jaeger/.attended-review-state/threads-youre-in-v001-2026-12-02/state`, candidate `threads-youre-in-filter` revision `threads-youre-in-v001`, ready and protected; serve host not started). Frozen root `/Users/jaeger/threads-youre-in-v001.1qp3h4s6`: "Frozen from 92e508da44b9 “Discuss lists the threads I posted in (BPR-2471)” (2026-12-02T22:37:02-08:00), HEAD of main at freeze."; its `--check` showed the file on threads-im-in-v1 with the fixture agent only | pending |
+
+Not resealed here: the manifest pin and the case inventories, which the new
+test `application_threads_im_in_public_path` joins.
+
+## Limits
+
+- Discuss's card head says nothing of a thread being outdated: `thread_card::Outdated`
+  also covers a thread with no placeable line, so a mark needs its own flag.
+  The look names this as not in this round; it is the likeliest follow-up.
+- Not remembered across pull requests; carrying it needs the stored filter
+  choice ([[BPR-1844]]) widened.
+- A comment of a review pending on GitHub is decided from the pending review
+  node in the forest; the fixtures serve no pending review, so this is proved
+  in the panel test only.

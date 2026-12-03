@@ -1,12 +1,12 @@
 {
   "packages": [
     {
-      "commit": "d80672f30aab860fea4c7ce1ab204b7bffa91c07",
+      "commit": "68e77b8ffc6440236f745334c73ff25eedf02c13",
       "git_object_format": "sha1",
       "id": "attended-review",
       "metadata_digest": "sha256:74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "path": "skills/attended-review",
-      "payload_digest": "sha256:f0d5ac16b425f5cf557dff376a0fd9374fdfc8a76c97a7457885539a4a912607",
+      "payload_digest": "sha256:c363315c103586fd20ca3252becbe4da090ceebfb78feb454d3add6addb4edeb",
       "repository": "https://github.com/MikeMarcin/AgentSkills.git",
       "selector": {
         "ref": "refs/heads/main"
@@ -14,12 +14,12 @@
       "source": "agentskills"
     },
     {
-      "commit": "34a74d4bf6e7a5ace84340a1dd14d068a5335b49",
+      "commit": "cc19b194f134e4c42fc07ecb470d0bbac242ccf7",
       "git_object_format": "sha1",
       "id": "author-rfc",
       "metadata_digest": "sha256:74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "path": "skills/author-rfc",
-      "payload_digest": "sha256:a71c842ae224fb7cd9588305625825dcd277d5f5d74ab2330fbd04e07d53d27c",
+      "payload_digest": "sha256:7d8b2e45ede1a6b3b7514b6011d55d965f31a9011c6d2011d47875faddc3d028",
       "repository": "https://github.com/MikeMarcin/AgentSkills.git",
       "selector": {
         "ref": "refs/heads/main"
@@ -27,12 +27,12 @@
       "source": "agentskills"
     },
     {
-      "commit": "c85be25596b5c981107e8b09af27ee52119bd8bf",
+      "commit": "cc19b194f134e4c42fc07ecb470d0bbac242ccf7",
       "git_object_format": "sha1",
       "id": "grill-me",
       "metadata_digest": "sha256:74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "path": "skills/grill-me",
-      "payload_digest": "sha256:1ba64280875913588b7df7cb1597cf516d1a568a42a213b2d25f87bab1d0dd9f",
+      "payload_digest": "sha256:435b076a405b3af34dac9b6b5f702d672e52ec9b9db9a9e58beab2f104fe0521",
       "repository": "https://github.com/MikeMarcin/AgentSkills.git",
       "selector": {
         "ref": "refs/heads/main"
@@ -53,12 +53,12 @@
       "source": "agentskills"
     },
     {
-      "commit": "d80672f30aab860fea4c7ce1ab204b7bffa91c07",
+      "commit": "68e77b8ffc6440236f745334c73ff25eedf02c13",
       "git_object_format": "sha1",
       "id": "implement-rfc",
       "metadata_digest": "sha256:74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "path": "skills/implement-rfc",
-      "payload_digest": "sha256:02d48e9469d6445503f9f6767542ff17ab26bf5ce34aa09b9b25a6ed5b12da5a",
+      "payload_digest": "sha256:bb763afa469a4066df10998343355188a20a06afce0830e24b92f9ce4b8a8095",
       "repository": "https://github.com/MikeMarcin/AgentSkills.git",
       "selector": {
         "ref": "refs/heads/main"
@@ -105,12 +105,25 @@
       "source": "agentskills"
     },
     {
-      "commit": "c85be25596b5c981107e8b09af27ee52119bd8bf",
+      "commit": "68e77b8ffc6440236f745334c73ff25eedf02c13",
       "git_object_format": "sha1",
       "id": "wizard",
       "metadata_digest": "sha256:74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "path": "skills/wizard",
-      "payload_digest": "sha256:b8808e3527c4dce2b3daa02bc2d27701db0b660a75c738e58e8ebe5ef9dad0ac",
+      "payload_digest": "sha256:049ecc689f8357f7f529cd6014d1cf7001aa4582011f5299e9b179ff4f08d83f",
+      "repository": "https://github.com/MikeMarcin/AgentSkills.git",
+      "selector": {
+        "ref": "refs/heads/main"
+      },
+      "source": "agentskills"
+    },
+    {
+      "commit": "68e77b8ffc6440236f745334c73ff25eedf02c13",
+      "git_object_format": "sha1",
+      "id": "writing-for-agents",
+      "metadata_digest": "sha256:74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "path": "skills/writing-for-agents",
+      "payload_digest": "sha256:39b2f0c710b51253d5ed55e38964cc9381f5d6e412cb86e2a8c8f3e52897ff33",
       "repository": "https://github.com/MikeMarcin/AgentSkills.git",
       "selector": {
         "ref": "refs/heads/main"
@@ -120,5 +133,5 @@
   ],
   "resolver": "mask-lock-v1",
   "schema_version": 1,
-  "selection_digest": "sha256:8f714961880c58b0489c34ba279c6273d9c9cc018751a017909bcfe6adafc273"
+  "selection_digest": "sha256:6b2d41b2375ae2411866ac8f8ddf35a821905241531fc6d228056a15a55e5212"
 }

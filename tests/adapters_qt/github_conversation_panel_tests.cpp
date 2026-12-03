@@ -864,6 +864,7 @@ namespace {
 			{ unread, QStringLiteral("Unread only") },
 			{ unresolved, QStringLiteral("Unresolved only") },
 			{ panel.filter_replies_button(), QStringLiteral("Replies to you") },
+			{ panel.filter_mine_button(), QStringLiteral("Threads you're in") },
 			{ clear, QStringLiteral("Clear filters") },
 			{ panel.clear_listing_button(), QStringLiteral("Show every thread") },
 			{ summary, QStringLiteral("Threads summary") },
@@ -874,6 +875,7 @@ namespace {
 		}
 		auto* const bots    = panel.fold_bots_button();
 		auto* const replies = panel.filter_replies_button();
+		auto* const mine    = panel.filter_mine_button();
 		expect(unread->toolButtonStyle() == Qt::ToolButtonIconOnly && unresolved->toolButtonStyle() == Qt::ToolButtonIconOnly
 				   && clear->toolButtonStyle() == Qt::ToolButtonIconOnly && file->isCheckable() && !whole->isVisibleTo(&panel) && bots->isVisibleTo(&panel) && !bots->isChecked(),
 			   "[[BPR-2171]]: the scope is one toggle, Only this file, and Fold bots sits beside Hide resolved, off");
@@ -882,12 +884,13 @@ namespace {
 		// the right end, every control centred on the same line.
 		expect(whole->isChecked() && !choice->isVisibleTo(&panel), "the whole pull request is in scope and the file choice is hidden");
 		const auto row = in_band(*band, *file).center().y();
-		for (auto* const control : std::vector<QWidget*>{ file, unread, unresolved, bots, replies, summary, clear }) {
+		for (auto* const control : std::vector<QWidget*>{ file, unread, unresolved, bots, mine, replies, summary, clear }) {
 			expect(std::abs(in_band(*band, *control).center().y() - row) <= 1, "the band is one row");
 		}
 		expect(in_band(*band, *file).right() < in_band(*band, *unread).left()
 				   && in_band(*band, *unread).right() < in_band(*band, *unresolved).left() && in_band(*band, *unresolved).right() < in_band(*band, *bots).left()
-				   && in_band(*band, *bots).right() < in_band(*band, *replies).left() && in_band(*band, *replies).left() - in_band(*band, *bots).right() <= 8
+				   && in_band(*band, *bots).right() < in_band(*band, *mine).left() && in_band(*band, *mine).left() - in_band(*band, *bots).right() <= 8
+				   && in_band(*band, *mine).right() < in_band(*band, *replies).left() && in_band(*band, *replies).left() - in_band(*band, *mine).right() <= 8
 				   && in_band(*band, *replies).right() < in_band(*band, *summary).left() && in_band(*band, *summary).right() < in_band(*band, *clear).left(),
 			   "scope, filters, counts and Clear read left to right");
 		const auto [columnLeft, columnWidth] = panel.cards()->column();
@@ -933,12 +936,12 @@ namespace {
 				expect(QApplication::focusWidget() == next, "Tab walks scope, file, filters and Clear in reading order, then the notes");
 			}
 		};
-		walk({ unread, unresolved, bots, replies, clear, panel.cards() });
+		walk({ unread, unresolved, bots, mine, replies, clear, panel.cards() });
 		file->setFocus(Qt::TabFocusReason);
 		file->click();
 		process_events();
 		expect(file->isChecked() && choice->isVisibleTo(&panel), "on, it shows the file choice");
-		walk({ choice, unread, unresolved, bots, replies, clear, panel.cards() });
+		walk({ choice, unread, unresolved, bots, mine, replies, clear, panel.cards() });
 		file->click();
 		process_events();
 		expect(whole->isChecked() && !choice->isVisibleTo(&panel), "off, the whole pull request again");
@@ -951,13 +954,13 @@ namespace {
 				   && pill->isAncestorOf(panel.listing_caption()) && pill->isAncestorOf(panel.clear_listing_button()),
 			   "the drill-down is a pill after the filters, holding its caption and its ×");
 		unresolved->setFocus(Qt::TabFocusReason);
-		walk({ bots, replies, panel.clear_listing_button(), clear, panel.cards() });
+		walk({ bots, mine, replies, panel.clear_listing_button(), clear, panel.cards() });
 		// Leaving Discuss and coming back keeps that order.
 		panel.set_discuss(false);
 		panel.set_discuss(true);
 		process_events();
 		file->setFocus(Qt::TabFocusReason);
-		walk({ unread, unresolved, bots, replies, panel.clear_listing_button(), clear, panel.cards() });
+		walk({ unread, unresolved, bots, mine, replies, panel.clear_listing_button(), clear, panel.cards() });
 		panel.clear_listing_button()->click();
 		process_events();
 
@@ -1182,6 +1185,184 @@ namespace {
 		panel.close();
 	}
 
+	/// \brief [[BPR-2471]]. Threads you're in, Discuss's chip: every thread I
+	/// posted in, with or without a reply, outdated, read and resolved ones
+	/// included; never a thread I am only mentioned in, nor one where only my
+	/// pending review speaks. It combines with Hide resolved and Only new,
+	/// and is this pull request's, not remembered.
+	void test_threads_youre_in_lists_mine()
+	{
+		auto panel = qt::github_conversation_panel{ };
+		panel.resize(1400, 900);
+		const auto thread = [](std::string aId, std::string aPath, const std::uint32_t aLine, std::string aAuthor, std::string aBody = "a remark") {
+			auto node        = root(std::move(aId), std::move(aPath));
+			node.Line        = aLine;
+			node.AuthorLogin = std::move(aAuthor);
+			node.Body        = std::move(aBody);
+			return node;
+		};
+		const auto post = [](std::string aId, std::string aParent, std::string aAuthor, std::string aBody = "a reply") {
+			auto node        = reply(std::move(aId), std::move(aParent));
+			node.AuthorLogin = std::move(aAuthor);
+			node.Body        = std::move(aBody);
+			return node;
+		};
+		auto outdated               = thread("outdated", "src/b.cpp", 9U, "mona");
+		outdated.Outdated           = true;
+		outdated.AnchorAvailability = application::github_conversation_anchor_availability::outdated_revision;
+		auto settled                = thread("settled", "src/c.cpp", 4U, "mona");
+		settled.Resolved            = true;
+		auto draft                  = post("p1", "pending", "mona", "Not sent yet");
+		draft.ReviewId              = "pending-review";
+		const auto data             = std::vector<conversation>{
+			thread("asked", "src/a.cpp", 3U, "mona"),
+			post("q1", "asked", "mona", "Why a copy here?"),
+			outdated,
+			post("o1", "outdated", "mona", "This leaks on the error path."),
+			settled,
+			post("c1", "settled", "mona", "Rename?"),
+			post("c2", "settled", "octo", "Done."),
+			thread("joined", "src/d.cpp", 7U, "octo"),
+			post("j1", "joined", "octo", "Should this lock?"),
+			post("j2", "joined", "mona", "Yes, see below."),
+			post("j3", "joined", "octo", "Fixed."),
+			thread("stranger", "src/e.cpp", 2U, "octo"),
+			post("s1", "stranger", "octo"),
+			post("s2", "stranger", "hubot"),
+			thread("mentioned", "src/f.cpp", 5U, "octo"),
+			post("m1", "mentioned", "octo", "@mona can you look?"),
+			thread("pending", "src/g.cpp", 6U, "mona"),
+			draft,
+			conversation{ .Id = "pending-review", .Kind = application::github_conversation_kind::review, .AuthorLogin = "mona", .Body = "My pending summary", .ReviewState = application::github_review_state_projection::pending },
+			conversation{ .Id = "said", .Kind = application::github_conversation_kind::issue_comment, .AuthorLogin = "mona", .Body = "Is the migration reversible?" },
+			conversation{ .Id = "chatter", .Kind = application::github_conversation_kind::issue_comment, .AuthorLogin = "octo", .Body = "Rebased." },
+		};
+		auto* const cards = panel.cards();
+		cards->set_viewer_login(QStringLiteral("mona"));
+		panel.adopt(data, QStringLiteral("7 review threads available."));
+		panel.set_discuss(true);
+		panel.show();
+		process_events();
+		cards->set_read_state({
+			{ .Thread = "joined", .UnreadPosts = { "j3" } },
+			{ .Thread = "stranger", .UnreadPosts = { "s2" } },
+		});
+		process_events();
+		auto remembered = 0;
+		auto changed    = 0;
+		panel.set_filter_choice_dispatch([&](core::filter_view, core::view_filter_choice) { ++remembered; });
+		panel.set_discuss_filters_changed([&] { ++changed; });
+		auto* const chip       = panel.filter_mine_button();
+		auto* const unread     = panel.filter_unread_button();
+		auto* const unresolved = panel.filter_unresolved_button();
+		const auto  ids        = [cards] {
+			auto result = std::set<std::string>{ };
+			for (const auto& card : cards->cards()) {
+				result.insert(card.Id);
+			}
+			return result;
+		};
+
+		expect(cards->posted_in("asked") && cards->posted_in("outdated") && cards->posted_in("settled") && cards->posted_in("joined") && cards->posted_in("said"),
+			   "a thread I asked in with no reply, an outdated one, a resolved one, one I joined and my pull request comment are mine");
+		expect(!cards->posted_in("stranger") && !cards->posted_in("mentioned") && !cards->posted_in("pending") && !cards->posted_in("chatter") && !cards->posted_in("pending-review"),
+			   "a stranger's thread, a mention, my pending review's comment and its summary are not");
+		expect(cards->posted_in_count() == 5U && cards->posted_in_unresolved_count() == 4U, "five threads are mine, four of them open");
+		expect(chip->isVisibleTo(&panel) && chip->isCheckable() && !chip->isChecked() && chip->text() == QStringLiteral("Threads you're in")
+				   && chip->toolButtonStyle() == Qt::ToolButtonTextBesideIcon
+				   && chip->toolTip() == QStringLiteral("Only threads you have commented in, outdated and resolved ones included: off")
+				   && chip->accessibleDescription() == QStringLiteral("You have commented in 5 threads, 4 not resolved. Shows only those threads, outdated and resolved ones included"),
+			   "Threads you're in is a chip in Discuss's band, off, saying how many threads are mine");
+
+		// On: exactly mine, the resolved one listed rather than folded.
+		chip->click();
+		process_events();
+		expect(chip->isChecked() && cards->filters().Mine && panel.discuss_view().Mine && ids() == std::set<std::string>{ "asked", "outdated", "settled", "joined", "said" }
+				   && chip->toolTip().endsWith(QStringLiteral(": on")) && changed == 1 && remembered == 0,
+			   "on, Discuss lists exactly my threads, resolved and outdated ones included; the choice is not remembered");
+		// With Hide resolved, the owner's pair: what I asked that is still open.
+		unresolved->click();
+		process_events();
+		expect(ids() == std::set<std::string>{ "asked", "outdated", "joined", "said" }, "Hide resolved, its own control, takes my resolved thread out");
+		unread->click();
+		process_events();
+		expect(ids() == std::set<std::string>{ "joined" }, "and Only new leaves the one with something new");
+		unread->click();
+		unresolved->click();
+		process_events();
+		// With Replies to you as well, both must hold.
+		panel.filter_replies_button()->setChecked(true);
+		process_events();
+		expect(ids() == std::set<std::string>{ "joined" }, "with Replies to you as well, only my thread with a reply that waits");
+		panel.filter_replies_button()->setChecked(false);
+		process_events();
+
+		// The open thread is kept, as every filter keeps it.
+		chip->setChecked(false);
+		process_events();
+		cards->open_thread("stranger");
+		chip->setChecked(true);
+		process_events();
+		expect(ids().contains("stranger"), "the open thread is kept beside them");
+		cards->close_thread();
+		process_events();
+		expect(!ids().contains("stranger"), "closed, it leaves");
+
+		// The Overview's replies to me turn it off: a mention may wait where I
+		// never posted.
+		panel.show_replies_to_me();
+		process_events();
+		expect(!chip->isChecked() && panel.filter_replies_button()->isChecked(), "the Overview's Replies to you turns Threads you're in off");
+		panel.filter_replies_button()->setChecked(false);
+
+		// Clear filters, the route and a drill-down turn it off.
+		chip->setChecked(true);
+		panel.findChild<QToolButton*>(QStringLiteral("conversationClearFilters"))->click();
+		process_events();
+		expect(!chip->isChecked(), "Clear filters turns it off");
+		chip->setChecked(true);
+		panel.clear_discuss_filters(false, false, false, false, false, true);
+		process_events();
+		expect(!chip->isChecked() && !panel.discuss_view().Mine, "the window clears it when a thread it would hide is asked for");
+		chip->setChecked(true);
+		panel.list_conversations({ "chatter" }, QStringLiteral("Not counted"), QStringLiteral("Listed from the Overview"));
+		process_events();
+		expect(!chip->isChecked() && ids() == std::set<std::string>{ "chatter" }, "a drill-down lists exactly its conversations");
+		panel.clear_listing_button()->click();
+		process_events();
+
+		// Discuss's alone, and as it was when Discuss shows again.
+		chip->setChecked(true);
+		panel.set_discuss(false);
+		process_events();
+		expect(!chip->isVisibleTo(&panel) && !cards->filters().Mine && panel.discuss_view().Mine, "beside the code there is no such filter, and Discuss's waits");
+		panel.set_discuss(true);
+		process_events();
+		expect(chip->isVisibleTo(&panel) && chip->isChecked() && cards->filters().Mine, "back in Discuss it is on as it was left");
+
+		// Someone who posted nowhere: the list says so.
+		cards->set_viewer_login(QStringLiteral("nobody"));
+		process_events();
+		expect(ids().empty() && cards->posted_in_count() == 0U && cards->timeline_summary().Empty == core::timeline_empty::no_mine
+				   && chip->accessibleDescription().startsWith(QStringLiteral("You have not commented")),
+			   "with no thread of mine nothing is listed, and the core says why");
+		cards->set_viewer_login(QStringLiteral("mona"));
+		unresolved->setChecked(true);
+		auto allSettled = data;
+		for (auto& node : allSettled) {
+			node.Resolved = node.Kind == application::github_conversation_kind::review_thread;
+		}
+		allSettled.erase(std::ranges::find(allSettled, std::string{ "said" }, &conversation::Id));
+		panel.adopt(allSettled, QStringLiteral("7 review threads available."));
+		process_events();
+		expect(ids().empty() && cards->timeline_summary().Empty == core::timeline_empty::no_mine_unresolved, "every thread I am in resolved, with Hide resolved: the core says so");
+		panel.clear(QStringLiteral("No pull request."));
+		panel.set_discuss(true);
+		process_events();
+		expect(!chip->isChecked(), "another pull request starts with it off");
+		panel.close();
+	}
+
 	/// \brief [[BPR-1337]]. Beside the composer the list is narrow: the band
 	/// wraps rather than clipping, and every control stays whole inside it.
 	void test_discuss_top_wraps_when_narrow()
@@ -1198,7 +1379,7 @@ namespace {
 		process_events();
 		const auto controls = std::vector<QWidget*>{ panel.scope_this_file_button(),
 													 panel.findChild<QComboBox*>(QStringLiteral("conversationFileScope")), panel.filter_unread_button(),
-													 panel.filter_unresolved_button(), panel.filter_replies_button(), panel.fold_bots_button(), panel.findChild<QToolButton*>(QStringLiteral("conversationClearFilters")),
+													 panel.filter_unresolved_button(), panel.filter_mine_button(), panel.filter_replies_button(), panel.fold_bots_button(), panel.findChild<QToolButton*>(QStringLiteral("conversationClearFilters")),
 													 panel.discuss_summary() };
 		auto       rows     = std::set<int>{ };
 		for (auto* const control : controls) {
@@ -1881,6 +2062,7 @@ auto main(int argc, char** argv) -> int
 	test_discuss_top_is_one_named_band();
 	test_discuss_top_wraps_when_narrow();
 	test_replies_to_you_lists_what_waits();
+	test_threads_youre_in_lists_mine();
 	test_discuss_top_follows_the_theme();
 	test_drawer_filters_read_off_when_off();
 	test_a_new_comment_is_written_under_the_conversation();

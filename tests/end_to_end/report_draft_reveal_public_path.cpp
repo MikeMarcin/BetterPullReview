@@ -74,15 +74,20 @@
 #include "report_page_rows.hpp"
 
 #include <QAbstractButton>
+#include <QAbstractScrollArea>
 #include <QAction>
 #include <QApplication>
 #include <QElapsedTimer>
+#include <QEvent>
 #include <QLineEdit>
 #include <QMenu>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QStatusBar>
+#include <QStringList>
 #include <QTabBar>
 #include <QTemporaryDir>
 #include <QTextBlock>
@@ -100,6 +105,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace {
 	using namespace bpr;
@@ -196,6 +202,127 @@ namespace {
 			}
 		}
 		return "card top " + std::to_string(open->geometry().top()) + ", foot " + std::to_string(open->geometry().bottom() + 1) + " of a " + std::to_string(aCards.viewport()->height()) + " px drawer" + line + ", the notes' own scroll " + std::to_string(aCards.overflow());
+	}
+
+	/// What the window shows outside the report, as a reader sees it: the
+	/// tray's tab, and every visible scrolled area by its path of object
+	/// names with where it is scrolled to.
+	[[nodiscard]] auto outside_report(qt::workbench_window& aWindow, qt::agent_report_view& aReport) -> std::vector<std::string>
+	{
+		auto seen = std::vector<std::string>{ };
+		seen.push_back("tray on " + aWindow.tray_tabs()->tabText(aWindow.tray_tabs()->currentIndex()).toStdString());
+		for (auto* const area : aWindow.findChildren<QAbstractScrollArea*>()) {
+			if (!area->isVisible() || aReport.isAncestorOf(area)) {
+				continue;
+			}
+			auto parts = QStringList{ };
+			for (const QWidget* each = area; each != nullptr && each != &aWindow; each = each->parentWidget()) {
+				parts.prepend(each->objectName().isEmpty() ? QString::fromLatin1(each->metaObject()->className()) : each->objectName());
+			}
+			seen.push_back(QStringLiteral("%1 at %2").arg(parts.join(QLatin1Char{ '/' })).arg(area->verticalScrollBar()->value()).toStdString());
+		}
+		std::ranges::sort(seen);
+		return seen;
+	}
+
+	/// [[BPR-2475]]. Counts the times a shown widget is hidden, however
+	/// briefly: a hide and a show inside one event are never sampled, yet
+	/// the widget is laid out again and loses what it scrolled to.
+	class hide_watch final : public QObject
+	{
+	public:
+		explicit hide_watch(QWidget& aWatched)
+			: Watched{ &aWatched }
+		{
+			aWatched.installEventFilter(this);
+		}
+
+		~hide_watch() override
+		{
+			if (Watched) {
+				Watched->removeEventFilter(this);
+			}
+		}
+
+		hide_watch(const hide_watch&)                    = delete;
+		auto operator=(const hide_watch&) -> hide_watch& = delete;
+		hide_watch(hide_watch&&)                         = delete;
+		auto operator=(hide_watch&&) -> hide_watch&      = delete;
+
+		[[nodiscard]] auto hidden() const noexcept -> int { return Hidden; }
+
+	protected:
+		auto eventFilter(QObject* aObject, QEvent* aEvent) -> bool override
+		{
+			if (aObject == Watched && aEvent->type() == QEvent::Hide) {
+				++Hidden;
+			}
+			return QObject::eventFilter(aObject, aEvent);
+		}
+
+	private:
+		QPointer<QWidget> Watched;
+		int               Hidden = 0;
+	};
+
+	/// [[BPR-2475]]. Runs `aDraft`, a Draft comment pressed on the report,
+	/// until `aDone` and a moment after, and says what showed outside the
+	/// report at any moment that was not there before, or went; empty when
+	/// nothing.
+	template <typename Draft, typename Done>
+	[[nodiscard]] auto outside_report_while(qt::workbench_window& aWindow, qt::agent_report_view& aReport, const std::string& aWhen, Draft aDraft, Done aDone) -> std::string
+	{
+		settle(500);
+		const auto still   = outside_report(aWindow, aReport);
+		auto       changed = std::vector<std::string>{ };
+		// The finding's chat open beside the report is never hidden, not
+		// even inside one event.
+		auto* const chat  = aWindow.item_side_chat();
+		const auto  shown = chat->isVisible();
+		const auto  watch = hide_watch{ *chat };
+		const auto  look  = [&] {
+			const auto now  = outside_report(aWindow, aReport);
+			const auto note = [&changed](const std::string& aWhat) {
+				if (std::ranges::find(changed, aWhat) == changed.end()) {
+					changed.push_back(aWhat);
+				}
+			};
+			for (const auto& each : now) {
+				if (std::ranges::find(still, each) == still.end()) {
+					note("shown: " + each);
+				}
+			}
+			for (const auto& each : still) {
+				if (std::ranges::find(now, each) == now.end()) {
+					note("gone: " + each);
+				}
+			}
+		};
+		aDraft();
+		wait([&] {
+			look();
+			return aDone();
+		},
+			 aWhen + ": Draft comment is answered");
+		auto clock = QElapsedTimer{ };
+		clock.start();
+		while (clock.elapsed() < 1'500) {
+			QApplication::processEvents(QEventLoop::AllEvents, 5);
+			look();
+		}
+		if (shown && watch.hidden() != 0) {
+			changed.push_back("the finding's chat hidden " + std::to_string(watch.hidden()) + " times");
+		}
+		auto before = std::string{ };
+		for (const auto& each : still) {
+			before += "\n    " + each;
+		}
+		auto during = std::string{ };
+		for (const auto& each : changed) {
+			during += "\n    " + each;
+		}
+		std::cout << "report-draft-reveal: " << aWhen << ", beside the report before Draft comment:" << before << "\nreport-draft-reveal: " << aWhen << ", what changed beside it while it drafted:" << (during.empty() ? std::string{ " nothing" } : during) << '\n';
+		return during;
 	}
 
 	/// The tray's current tab starts with `aWords`.
@@ -498,8 +625,12 @@ namespace {
 			});
 			expect(offered != aReport.findings().end(), "the report still offers Draft comment on a finding");
 			const auto outline = offered->Outline;
-			click_link(aReport, QStringLiteral("Draft comment"), "Draft comment on another finding");
-			wait([&] { return aReport.keep_state(outline).Phase == qt::report_keep_phase::kept; }, "the other finding is drafted");
+			const auto during  = outside_report_while(
+				aWindow, aReport, "Draft comment on another finding", [&] { click_link(aReport, QStringLiteral("Draft comment"), "Draft comment on another finding"); },
+				[&] { return aReport.keep_state(outline).Phase == qt::report_keep_phase::kept; });
+			if (!during.empty()) {
+				failures += "\n  Draft comment on another finding changed what is beside the report:" + during;
+			}
 			settle(1'000);
 			if (auto* const panel = aWindow.conversation_panel(); !(tray_on(aWindow, QStringLiteral("Chats")) && panel->beside_report() && !cards->isVisible())) {
 				failures += "\n  Draft comment on another finding: beside the report the Comments drawer holds the comments of the file behind it";
@@ -661,16 +792,25 @@ auto main(int argc, char** argv) -> int
 			window.resize(1'440, 720);
 			settle(400);
 			expect(wrong.empty(), "beside its side chat every row of the report is inside the page and its sentence breaks between words; " + wrong);
+		}
+		// The owner: "When we're in a review report and I click draft
+		// comment, it seems to do something with the drawer like it's
+		// scrolling a conversation [...] that conversation has nothing to do
+		// with the comment I just drafted". The draft is made behind the
+		// report; nothing outside the report changes while it is made, at any
+		// moment, nor after.
+		const auto besideChat = outside_report_while(
+			window, *report, "Draft comment, its chat open", [&] { click_link(*report, QStringLiteral("Draft comment"), "Draft comment"); },
+			[&] {
+				const auto phase = report->keep_state(issue.Outline).Phase;
+				return phase == qt::report_keep_phase::kept || phase == qt::report_keep_phase::refused;
+			});
+		{
+			auto* const chat = window.item_side_chat();
 			chat->close_button()->click();
 			wait([&] { return !chat->isVisible(); }, "the side chat closes");
 			settle(300);
 		}
-		click_link(*report, QStringLiteral("Draft comment"), "Draft comment");
-		wait([&] {
-			const auto phase = report->keep_state(issue.Outline).Phase;
-			return phase == qt::report_keep_phase::kept || phase == qt::report_keep_phase::refused;
-		},
-			 "Draft comment is answered");
 		expect(report->keep_state(issue.Outline).Phase == qt::report_keep_phase::kept, "the finding is drafted: " + report->keep_state(issue.Outline).Why.toStdString());
 		// The report in front. The owner: "Scrolling comments drawer for
 		// another file while on the review tab feels broken because it doesn't
@@ -860,6 +1000,7 @@ auto main(int argc, char** argv) -> int
 		// settles, and a smaller window. Each time the whole draft ends in the
 		// drawer's view.
 		go_to_draft_everywhere(window, *report, *row, first);
+		expect(besideChat.empty(), "Draft comment with the finding's chat open changes nothing beside the report; while it drafted the window showed:" + besideChat);
 		const auto after = access::review_mutation_evidence(*application);
 		expect(after.Submissions == mutation.Submissions && after.StoredComments == mutation.StoredComments && after.NativePosts == mutation.NativePosts && after.FilePosts == mutation.FilePosts, "nothing is published");
 

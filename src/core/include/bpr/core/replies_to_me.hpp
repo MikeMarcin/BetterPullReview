@@ -40,6 +40,10 @@ namespace bpr::core {
 		std::string_view Body;
 		/// Newer than what I have read, as the ledger decided.
 		bool Unread = false;
+		/// [[BPR-2471]]. Not posted yet: a comment of a review still pending
+		/// on GitHub, which only its author sees. `decide_posted_in` does not
+		/// count it; `decide_replies_to_me` reads it as any other post.
+		bool Pending = false;
 	};
 
 	/// \brief Which posts of one conversation are replies to me that wait.
@@ -58,6 +62,23 @@ namespace bpr::core {
 	/// Logins compare as GitHub compares them (`same_login`). My own posts
 	/// never wait, read or not.
 	[[nodiscard]] auto decide_replies_to_me(std::string_view aViewer, bool aResolved, std::span<const reply_post> aPosts) -> std::vector<std::size_t>;
+
+	/// \brief [[BPR-2471]]. Whether I am in the conversation: I posted in it.
+	///
+	/// \details The owner, 2026-12-02: "more commonly what I want to see is
+	/// all threads i commented on, even if there are no new replies sometimes
+	/// my comments get outdated because people make changes without posting
+	/// replies and those are hard to find. Or sometimes I can't recall if I
+	/// have open questions that havent been addressed."
+	///
+	/// So a conversation is mine when any post of \p aPosts is mine and is
+	/// posted, read or not, answered or not, resolved or not: whether it is
+	/// resolved is Hide resolved's to say. An outdated thread counts as any
+	/// other. A pending post is not yet said to anyone, so it does not count;
+	/// nor does a draft of mine, which is no post (the caller leaves drafts
+	/// and deleted posts out). A mention of me alone does not make a
+	/// conversation mine: I did not post in it. No viewer: none is mine.
+	[[nodiscard]] auto decide_posted_in(std::string_view aViewer, std::span<const reply_post> aPosts) -> bool;
 
 	/// \brief What the Overview says of a pull request's waiting replies.
 	struct replies_to_me_tally

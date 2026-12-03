@@ -572,9 +572,13 @@ namespace bpr::app::detail {
 				};
 			// [[BPR-1293]]. Constructed by `scripts/build_conversations_fixture.py`:
 			// prototype v2's ten files and twenty-one conversations, one head.
+			// [[BPR-2471]]. threads-im-in-v1 is the same pull request, pack
+			// and identity alike, with its viewer's outdated threads and open
+			// questions (`scripts/build_threads_im_in_fixture.py`).
 			case github_public_path_fixture::conversations_v1:
+			case github_public_path_fixture::threads_im_in_v1:
 				return {
-					.ContractDirectory   = "conversations-v1",
+					.ContractDirectory   = aFixture == github_public_path_fixture::threads_im_in_v1 ? "threads-im-in-v1" : "conversations-v1",
 					.CapabilityDirectory = "github-com",
 					.Server              = server_contract::github_com,
 					.AccountId           = core::github_account_id{ 1U },

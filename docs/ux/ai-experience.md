@@ -305,7 +305,9 @@ Finding actions:
 - Draft comment, or Keep local where no line takes a draft (RFC-BPR-0127:
   one of the two, `core::decide_keep`'s choice). The draft is made behind
   the report: Go to draft brings the file's tab in front with the draft
-  open in Comments
+  open in Comments. While it is made nothing beside the report moves: the
+  drawer stays on the page the reader left, a finding's chat open there
+  included ([[BPR-2475]])
 - Convert to local draft defect
 - Dismiss
 
