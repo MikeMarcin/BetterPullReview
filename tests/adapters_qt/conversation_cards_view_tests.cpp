@@ -4343,6 +4343,140 @@ namespace {
 		return QWheelEvent{ centre, aTarget.mapToGlobal(centre), aPixels, aAngle, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false };
 	}
 
+	/// \brief The owner: "while drafting a comment, clicking Enhance
+	/// produces a suggestion; when the suggestion is long, the suggestion's
+	/// controls are pushed off the bottom of the window, and the drawer
+	/// cannot be scrolled to reach them." In a small drawer, with the
+	/// composer's line scrolled above the drawer's top, the suggested text
+	/// stands no taller than its share and scrolls inside; the wheel over
+	/// the drawer brings Use suggestion and Discard into view and back;
+	/// Tab to them brings them into view too; and Use writes the
+	/// suggestion.
+	auto test_a_long_enhance_suggestion_keeps_its_controls_in_reach(const QString& aDirectory) -> void
+	{
+		qt::conversation_cards_view view;
+		view.resize(340, 380);
+		view.show();
+		view.activateWindow();
+		QApplication::processEvents();
+		auto offset = 0;
+		view.set_line_locator([&offset](core::diff_side, const std::uint32_t aLine) -> std::optional<int> { return (static_cast<int>(aLine) * 20) - offset; });
+		// The code takes the wheel, a long file's worth, and the drawer
+		// follows its lines, as the comparison's scroll places the notes.
+		view.set_scroll_forward([&offset, &view](QWheelEvent& aEvent) {
+			if (offset >= 4'000) {
+				return false;
+			}
+			offset -= aEvent.angleDelta().y();
+			view.refresh_geometry();
+			return true;
+		});
+		view.set_anchor_file(core::file_identity_of("src/a.cpp"));
+		view.adopt({ });
+		const auto comparison = core::file_comparison_digest{ };
+		view.set_draft(core::review_comment_draft{ .Id = core::review_draft_id{ 1U }, .Anchor = core::source_line_ref{ .Comparison = comparison, .Side = core::diff_side::right, .Line = 3U } }, comparison);
+		QApplication::processEvents();
+		view.begin_draft();
+		auto body = QString{ };
+		for (auto line = 0; line < 14; ++line) {
+			body += QStringLiteral("The frame budget is reset on every call, so the work per frame is never bounded (%1).\n").arg(line);
+		}
+		view.present_draft(qt::draft_composer_presentation{ .Body = body, .Publishable = true, .Editable = true, .Lines = QStringLiteral("Line 3") });
+		settle_for(400);
+		auto asked = std::vector<qt::enhance_request>{ };
+		view.set_enhance_dispatch([&asked](qt::enhance_request aRequest) { asked.push_back(std::move(aRequest)); }, [](std::uint64_t) { });
+		settle_card();
+		auto* const card    = view.open_card();
+		auto* const editor  = view.draft_editor();
+		auto* const enhance = view.enhance_control();
+		auto* const panel   = view.enhance_panel();
+		expect(card != nullptr && editor != nullptr && enhance != nullptr && panel != nullptr && enhance->isVisible() && enhance->isEnabled(), "the composer offers Enhance");
+		enhance->click();
+		settle_card();
+		expect(asked.size() == 1U, "Enhance asks once");
+		auto suggestion = QString{ };
+		for (auto line = 0; line < 40; ++line) {
+			suggestion += QStringLiteral("Reset the budget once per frame, not on every call, so the frame's work stays bounded (%1). ").arg(line);
+		}
+		expect(view.present_enhancement(qt::enhance_outcome{ .Id = asked.front().Id, .Replacement = suggestion.toStdString() }), "the suggestion is the press's answer");
+		settle_for(300);
+		auto* const use     = panel->use_button();
+		auto* const discard = panel->discard_button();
+		auto* const area    = panel->text_area();
+		expect(use != nullptr && discard != nullptr && area != nullptr && use->isVisible() && discard->isVisible() && panel->suggestion_text() == suggestion, "the suggestion shows with Use suggestion and Discard");
+		const auto said = [&] {
+			const auto at = QRect{ use->mapTo(view.viewport(), QPoint{ }), use->size() };
+			return "card top " + std::to_string(card->geometry().top()) + ", foot " + std::to_string(card->geometry().bottom() + 1) + ", Use at " + std::to_string(at.top()) + ".." + std::to_string(at.bottom() + 1) + " of "
+				+ std::to_string(view.viewport()->height()) + ", text " + std::to_string(area->height()) + " of max " + std::to_string(panel->text_maximum()) + ", code moved " + std::to_string(offset);
+		};
+		std::cout << "long enhance suggestion: " << said() << '\n';
+		// The text stands in its share and scrolls inside it; the buttons sit
+		// right under it.
+		expect(area->height() <= panel->text_maximum() && panel->text_maximum() <= view.viewport()->height() / 3 && area->verticalScrollBar()->maximum() > 0,
+			   "a long suggestion stands no taller than its share of the drawer and scrolls inside: " + said());
+		const auto under = QRect{ area->mapTo(panel, QPoint{ }), area->size() };
+		expect(use->geometry().top() >= under.bottom() && use->geometry().top() - under.bottom() < 40, "Use suggestion sits right under the suggested text: " + said());
+		const auto inView = [&view](const QWidget* aWidget) {
+			const auto at = QRect{ aWidget->mapTo(view.viewport(), QPoint{ }), aWidget->size() };
+			return aWidget->isVisible() && view.viewport()->rect().contains(at);
+		};
+		// A wheel over the suggested text scrolls it first.
+		{
+			const auto before = area->verticalScrollBar()->value();
+			auto       wheel  = wheel_at(*area->viewport(), QPoint{ }, QPoint{ 0, -120 });
+			QApplication::sendEvent(area->viewport(), &wheel);
+			expect(area->verticalScrollBar()->value() > before, "a wheel over the suggestion scrolls it");
+			area->verticalScrollBar()->setValue(0);
+		}
+		if (!aDirectory.isEmpty()) {
+			expect(view.grab().save(aDirectory + QStringLiteral("/enhance-suggestion-arrived.png")), "render the suggestion as it arrives");
+		}
+		expect(card->height() > view.viewport()->height() && !inView(use) && !inView(discard),
+			   "negative control: the composer is taller than the drawer and the suggestion's controls arrive below its foot: " + said());
+		// The reader's wheel reaches them: the code moves until the
+		// composer's line is above the drawer's top, where the composer is
+		// held, and then the composer moves up under the wheel. Before the
+		// fix it stayed held with its head at the top and the code took
+		// every notch.
+		for (auto step = 0; step < 40 && !inView(use); ++step) {
+			auto wheel = wheel_at(*view.viewport(), QPoint{ }, QPoint{ 0, -120 });
+			QApplication::sendEvent(view.viewport(), &wheel);
+			settle_card();
+		}
+		if (!aDirectory.isEmpty()) {
+			expect(view.grab().save(aDirectory + QStringLiteral("/enhance-suggestion-reached.png")), "render the reached controls");
+		}
+		expect(inView(use) && inView(discard), "scrolling the drawer brings Use suggestion and Discard into view: " + said());
+		expect(offset < 1'000, "long before the code's end, which was the only way they came into view: " + said());
+		// Further down, the code moves on and the controls stay in view.
+		const auto codeAt = offset;
+		for (auto step = 0; step < 10 && offset == codeAt; ++step) {
+			auto more = wheel_at(*view.viewport(), QPoint{ }, QPoint{ 0, -120 });
+			QApplication::sendEvent(view.viewport(), &more);
+			settle_card();
+			expect(inView(use) && inView(discard), "the controls stay in view as the drawer scrolls on: " + said());
+		}
+		expect(offset > codeAt && card->geometry().bottom() + 1 <= view.viewport()->height(), "with its foot in view the code takes the wheel again: " + said());
+		// Back up, the composer's head comes back before the code moves.
+		const auto heldAt = offset;
+		for (auto step = 0; step < 40 && card->geometry().top() < 0; ++step) {
+			auto wheel = wheel_at(*view.viewport(), QPoint{ }, QPoint{ 0, 120 });
+			QApplication::sendEvent(view.viewport(), &wheel);
+			settle_card();
+		}
+		expect(inView(editor) && card->geometry().top() >= 0 && offset == heldAt, "scrolling back up brings the composer's head back first, the code unmoved: " + said());
+		expect(!inView(use), "with its head in view its controls are below again: " + said());
+		// The keyboard reaches them as well.
+		use->setFocus(Qt::TabFocusReason);
+		settle_card();
+		expect(use->hasFocus() && inView(use), "Tab to Use suggestion brings it into view: " + said());
+		expect(discard->accessibleName() == QStringLiteral("Discard suggestion"), "Discard keeps its accessible name");
+		use->click();
+		settle_card();
+		expect(editor->toPlainText() == suggestion && !panel->isVisible(), "Use writes the suggestion and the panel goes");
+		view.hide();
+	}
+
 	/// \brief [[BPR-2271]]. The owner: "Suggested changes diffs in the
 	/// comments drawer should scroll like code blocks there do". What a
 	/// suggestion changes keeps its long line whole and scrolls sideways in
@@ -5231,6 +5365,11 @@ auto main(int argc, char** argv) -> int
 		std::cout << "render-code-box:pass\n";
 		return EXIT_SUCCESS;
 	}
+	if (argc > 2 && std::string_view{ argv[1] } == "--render-enhance-reach") {
+		test_a_long_enhance_suggestion_keeps_its_controls_in_reach(QString::fromLocal8Bit(argv[2]));
+		std::cout << "render-enhance-reach:pass\n";
+		return EXIT_SUCCESS;
+	}
 	if (argc > 2 && std::string_view{ argv[1] } == "--render-bpr-2273") {
 		test_a_long_draft_grows_then_scrolls(QString::fromLocal8Bit(argv[2]));
 		std::cout << "render-bpr-2273:pass\n";
@@ -5294,6 +5433,7 @@ auto main(int argc, char** argv) -> int
 	test_my_comments_are_edited_in_place();
 	test_a_suggested_change_scrolls_sideways_in_its_box({ });
 	test_a_long_draft_grows_then_scrolls({ });
+	test_a_long_enhance_suggestion_keeps_its_controls_in_reach({ });
 	test_a_fenced_block_styles_only_its_own_lines({ });
 	test_a_code_block_is_its_own_box({ });
 	test_a_revealed_draft_shows_its_first_column({ });

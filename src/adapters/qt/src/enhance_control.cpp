@@ -5,17 +5,24 @@
 #include "painted_glyph_icon.hpp"
 
 #include <QAbstractButton>
+#include <QApplication>
 #include <QEvent>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPlainTextEdit>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QTextCursor>
 #include <QTransform>
 #include <QVBoxLayout>
+#include <QWheelEvent>
 
+#include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <utility>
 
 namespace bpr::qt {
@@ -114,6 +121,62 @@ namespace bpr::qt {
 		}
 
 		[[nodiscard]] auto utf8_offset(const QString& aText, const int aPosition) -> std::size_t { return static_cast<std::size_t>(aText.left(aPosition).toUtf8().size()); }
+
+		/// The owner: a long suggestion pushed Use suggestion and Discard off
+		/// the bottom of the window. The suggested text stands as tall as it
+		/// is at its width, up to the panel's maximum; past it the text
+		/// scrolls inside, as the comment field above it does, and the two
+		/// buttons stay right under it.
+		class suggestion_scroller final : public QScrollArea
+		{
+		public:
+			suggestion_scroller(QLabel& aText, QWidget* aParent)
+				: QScrollArea{ aParent }
+				, Text{ &aText }
+			{
+				setObjectName(QStringLiteral("enhanceTextScroll"));
+				setFrameShape(QFrame::NoFrame);
+				setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+				setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+				// The text takes the keyboard; the scroller is not a stop of its own.
+				setFocusPolicy(Qt::NoFocus);
+				setWidgetResizable(true);
+				setWidget(&aText);
+				// The panel's own wash shows through.
+				viewport()->setAutoFillBackground(false);
+				aText.setAutoFillBackground(false);
+			}
+
+			void set_maximum(const int aPixels)
+			{
+				if (Maximum == aPixels) {
+					return;
+				}
+				Maximum = aPixels;
+				updateGeometry();
+			}
+
+			[[nodiscard]] auto hasHeightForWidth() const -> bool override { return true; }
+
+			[[nodiscard]] auto heightForWidth(const int aWidth) const -> int override
+			{
+				// At most the maximum; a text that fits shows no scroll bar, so
+				// its wrap at this width is the one measured.
+				return std::min(Text->heightForWidth(std::max(1, aWidth)), Maximum);
+			}
+
+			[[nodiscard]] auto sizeHint() const -> QSize override
+			{
+				const auto width = Text->sizeHint().width();
+				return { width, heightForWidth(this->width() > 0 ? this->width() : width) };
+			}
+
+			[[nodiscard]] auto minimumSizeHint() const -> QSize override { return { 0, std::min(Maximum, fontMetrics().lineSpacing()) }; }
+
+		private:
+			QLabel* Text;
+			int     Maximum = 0;
+		};
 	} // namespace
 
 	auto enhance_glyph_style_name(const enhance_glyph_style aStyle) -> QString
@@ -251,13 +314,17 @@ namespace bpr::qt {
 		bold.setWeight(QFont::DemiBold);
 		Heading->setFont(bold);
 		column->addWidget(Heading);
-		Text = new QLabel{ this };
+		Text = new QLabel{ };
 		Text->setObjectName(QStringLiteral("enhanceText"));
 		Text->setTextFormat(Qt::PlainText);
 		Text->setWordWrap(true);
+		Text->setAlignment(Qt::AlignLeft | Qt::AlignTop);
 		Text->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
 		Text->setAccessibleName(tr("Suggested text"));
-		column->addWidget(Text);
+		Text->installEventFilter(this);
+		TextArea = new suggestion_scroller{ *Text, this };
+		column->addWidget(TextArea);
+		set_text_maximum(12 * fontMetrics().lineSpacing());
 		Notice = new QLabel{ this };
 		Notice->setObjectName(QStringLiteral("enhanceNotice"));
 		Notice->setTextFormat(Qt::PlainText);
@@ -287,7 +354,7 @@ namespace bpr::qt {
 	{
 		Heading->setText(tr("Enhancing…"));
 		Text->clear();
-		Text->hide();
+		TextArea->hide();
 		Notice->setText(tr("The agent is improving your %1. It stays as it is; you choose whether to use what comes back.").arg(noun(Surface)));
 		Notice->show();
 		if (Use != nullptr) {
@@ -302,7 +369,8 @@ namespace bpr::qt {
 	{
 		Heading->setText(aSelection ? tr("Suggested rewrite of your selection") : tr("Suggested %1").arg(noun(Surface)));
 		Text->setText(aText);
-		Text->show();
+		TextArea->verticalScrollBar()->setValue(0);
+		TextArea->show();
 		Notice->clear();
 		Notice->hide();
 		if (Use != nullptr) {
@@ -320,7 +388,7 @@ namespace bpr::qt {
 		Notice->setVisible(!aText.isEmpty());
 		if (Text->text().isEmpty()) {
 			Heading->setText(tr("Enhance"));
-			Text->hide();
+			TextArea->hide();
 			if (Use != nullptr) {
 				Use->hide();
 				Discard->show();
@@ -339,6 +407,66 @@ namespace bpr::qt {
 
 	auto enhance_suggestion::suggestion_text() const -> QString { return Text->text(); }
 	auto enhance_suggestion::notice_text() const -> QString { return Notice->text(); }
+
+	void enhance_suggestion::set_text_maximum(const int aPixels)
+	{
+		TextMaximum = std::max(aPixels, 3 * fontMetrics().lineSpacing());
+		static_cast<suggestion_scroller*>(TextArea)->set_maximum(TextMaximum);
+	}
+
+	auto enhance_suggestion::holds_text(const QObject* const aWatched) const -> bool
+	{
+		return aWatched != nullptr && (aWatched == Text || aWatched == TextArea || aWatched == TextArea->viewport());
+	}
+
+	auto enhance_suggestion::scroll_text(const QObject* const aWatched, QWheelEvent& aEvent) -> bool
+	{
+		if (!holds_text(aWatched)) {
+			return false;
+		}
+		const auto pixels = aEvent.pixelDelta();
+		const auto delta  = pixels.isNull() ? aEvent.angleDelta() : pixels;
+		if (delta.y() == 0 || std::abs(delta.x()) > std::abs(delta.y())) {
+			return false;
+		}
+		auto* const bar  = TextArea->verticalScrollBar();
+		const auto  down = delta.y() < 0;
+		if (bar->maximum() <= bar->minimum() || (down ? bar->value() >= bar->maximum() : bar->value() <= bar->minimum())) {
+			return false;
+		}
+		// The bar counts pixels: a trackpad's are taken as they come, and a
+		// wheel's notches step the platform's lines each.
+		const auto step = pixels.isNull() ? delta.y() * QApplication::wheelScrollLines() * Text->fontMetrics().lineSpacing() / 120 : delta.y();
+		bar->setValue(bar->value() - step);
+		aEvent.accept();
+		return true;
+	}
+
+	auto enhance_suggestion::eventFilter(QObject* const aWatched, QEvent* const aEvent) -> bool
+	{
+		// The keyboard reads a long suggestion too: in the text, the arrows
+		// and Page Up and Down move it while it can move that way.
+		if (aWatched == Text && aEvent->type() == QEvent::KeyPress) {
+			const auto* const key = static_cast<QKeyEvent*>(aEvent);
+			auto* const       bar = TextArea->verticalScrollBar();
+			auto              by  = 0;
+			if (key->modifiers() == Qt::NoModifier || key->modifiers() == Qt::KeypadModifier) {
+				switch (key->key()) {
+				case Qt::Key_Up:       by = -bar->singleStep(); break;
+				case Qt::Key_Down:     by = bar->singleStep(); break;
+				case Qt::Key_PageUp:   by = -bar->pageStep(); break;
+				case Qt::Key_PageDown: by = bar->pageStep(); break;
+				default:               break;
+				}
+			}
+			if (by != 0) {
+				const auto before = bar->value();
+				bar->setValue(before + by);
+				return bar->value() != before;
+			}
+		}
+		return QFrame::eventFilter(aWatched, aEvent);
+	}
 
 	void enhance_suggestion::paintEvent(QPaintEvent* /*aEvent*/)
 	{
