@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2471"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Discuss filter: threads I posted in",
+  "created": "2026-12-03T05:46:16.758228+00:00",
+  "base": "7806a44375ea454e427378d8e31280c6cb9e654e"
+}
