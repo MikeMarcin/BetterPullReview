@@ -67,3 +67,7 @@ cursor 6, served over Tailscale; revision `launch-options-v002`, one
 Accept/Reject each for `edit-agent-launch-options` and `edit-agent-test-window`,
 each beside the mockup the owner chose. Next: read from cursor 6, record the
 verdicts here, stop the host and remove the root.
+
+Handed back 2026-12-03T18:23:38Z (cursor 11): `edit-agent-launch-options`
+**Accept** and `edit-agent-test-window` **Accept**, no notes. Host stopped and
+the v002 root removed with `freeze_attended_build.py remove`.
