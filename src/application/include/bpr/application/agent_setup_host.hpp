@@ -6,6 +6,7 @@
 #include "bpr/application/agent_setup_preferences.hpp"
 #include "bpr/application/claude_process_wrapper.hpp"
 #include "bpr/application/diagnostic_log_port.hpp"
+#include "bpr/application/launch_options.hpp"
 #include "bpr/application/port.hpp"
 #include "bpr/core/agent_entry.hpp"
 #include "bpr/core/agent_profile.hpp"
@@ -258,6 +259,16 @@ namespace bpr::application {
 		using agent_entry_answer = std::function<void(std::optional<core::agent_entry_refusal>)>;
 		void add_agent(core::agent_entry aEntry, bool aPrefer = false, agent_entry_answer aAnswered = { });
 		void update_agent(core::agent_entry aEntry, agent_entry_answer aAnswered = { });
+		/// \brief RFC-BPR-0134 ([[BPR-2484]], AC07). Test this agent: one
+		/// launch of a review's real shape for \p aEntry as it stands in Edit
+		/// agent (saved or not), on its own Program and model, in temporary
+		/// folders removed afterwards. Answers on the decision lane with the
+		/// row and the kept result; nothing is saved. Only when asked: never
+		/// on save, import or startup. One test at a time, and none while a
+		/// check runs; `stop_test` ends it.
+		using launch_test_answer = std::function<void(launch_test_outcome)>;
+		void test_entry(core::agent_entry aEntry, launch_test_answer aAnswered);
+		void stop_test();
 		void remove_agent(std::uint32_t aId);
 		void move_agent(std::uint32_t aId, int aDelta);
 		void prefer_agent(std::uint32_t aId);

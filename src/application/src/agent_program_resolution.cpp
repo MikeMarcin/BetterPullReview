@@ -196,7 +196,21 @@ namespace bpr::application {
 		} else {
 			launched.Arguments.insert(launched.Arguments.begin(), entry->Arguments.begin(), entry->Arguments.end());
 		}
-		return Direct.run(launched, aTimeoutMilliseconds, aSink, std::move(aStop));
+		auto result = Direct.run(launched, aTimeoutMilliseconds, aSink, std::move(aStop));
+		// RFC-BPR-0134 ([[BPR-2484]]). A failure whose startup report names
+		// another version than the agent's last test adds one line: it costs
+		// nothing and is usually the news.
+		if (entry->LastTest && result.Outcome != agent_run_outcome::success && result.Outcome != agent_run_outcome::cancelled && !result.RefusalReason.empty()) {
+			if (const auto reported = claude_init_version(result); core::launch_test_version_changed(*entry->LastTest, reported)) {
+				result.RefusalReason += " " + agent_version_changed_words(entry->LastTest->Version, reported);
+			}
+		}
+		return result;
+	}
+
+	auto agent_version_changed_words(const std::string_view aTested, const std::string_view aReported) -> std::string
+	{
+		return "Its version changed since it was last tested (" + std::string{ aTested } + " to " + std::string{ aReported } + ").";
 	}
 
 	void agent_entry_process::cancel() noexcept { Others.cancel(); }

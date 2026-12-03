@@ -818,6 +818,21 @@ try {
 		listed.Agents[1].Launch.reset();
 		listed.Agents[0].Instructions = core::agent_instruction_delivery::system_prompt;
 		expect(store->store(listed) && adapters::sqlite::make_agent_setup_store(scratch.path())->load() == listed, "and set back to Standard");
+
+		// RFC-BPR-0134 ([[BPR-2484]]). Test this agent's kept result: the
+		// profile tested, with its Delivery, the version and the time.
+		auto tested               = core::launch_profile{ .Base = core::launch_standard::claude_launcher, .Folders = core::launch_value_form::separate, .Instructions = core::agent_instruction_delivery::message };
+		listed.Agents[0].LastTest = core::launch_test_record{ .Profile = tested, .Version = "2.1.322", .TestedAt = 1'796'000'000, .Passed = false };
+		listed.Agents[1].LastTest = core::launch_test_record{ .Profile = core::standard_launch_profile(core::launch_standard::codex_jsonl), .TestedAt = 1'796'000'100, .Passed = true };
+		expect(store->store(listed) && adapters::sqlite::make_agent_setup_store(scratch.path())->load() == listed, "AC07: each agent's kept test reads back after a restart");
+		expect(sqlite3_open_v2(path.string().c_str(), &database, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK, "the file opens directly");
+		expect(sqlite3_exec(database, "UPDATE agent_entry_launch_test SET delivery='instructions=sideways' WHERE id=1", nullptr, nullptr, nullptr) == SQLITE_OK, "one kept test is damaged");
+		sqlite3_close_v2(database);
+		const auto unread = adapters::sqlite::make_agent_setup_store(scratch.path())->load();
+		expect(unread && !unread->Agents[0].LastTest && unread->Agents[1].LastTest == listed.Agents[1].LastTest, "a kept test that cannot be read is none; the other stays");
+		listed.Agents[0].LastTest.reset();
+		listed.Agents[1].LastTest.reset();
+		expect(store->store(listed) && adapters::sqlite::make_agent_setup_store(scratch.path())->load() == listed, "and none is kept once cleared");
 	}
 	// AC09. The choice made in one pull request is that pull request's and
 	// that agent's alone; the build answer is the pull request's.

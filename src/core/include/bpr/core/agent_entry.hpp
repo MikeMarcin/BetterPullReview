@@ -107,6 +107,11 @@ namespace bpr::core {
 		/// capability: Scratch folder starts, MCP servers, Web search, Strict
 		/// run checks and Rely on the launcher's sandbox stay the entry's own.
 		std::optional<launch_profile> Launch;
+		/// RFC-BPR-0134 ([[BPR-2484]]). The kept result of Test this agent:
+		/// the profile it tested, the version the agent reported and when.
+		/// None until tested. Not a setting: a Profile Settings file never
+		/// carries it.
+		std::optional<launch_test_record> LastTest;
 		/// Host-minted incarnation; replacement/reset never inherits a reused slot.
 		std::string Identity;
 
@@ -144,6 +149,11 @@ namespace bpr::core {
 		/// `inspect_launch_profile` refuses (a reviewer's argument that
 		/// widens web search among them). It cannot be saved.
 		invalid_launch_profile,
+		/// RFC-BPR-0134 ([[BPR-2483]], AC04). Rendered for some kind of run,
+		/// the entry's command line breaks one of the argument checks
+		/// (`application::inspect_entry_launches` names which). It cannot be
+		/// saved.
+		launch_breaks_checks,
 	};
 	[[nodiscard]] auto stable_name(agent_entry_refusal aRefusal) noexcept -> std::string_view;
 	/// \brief One line for the reviewer.

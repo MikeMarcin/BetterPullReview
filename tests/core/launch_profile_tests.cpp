@@ -394,6 +394,63 @@ namespace {
 		plain.Launch = core::launch_profile{ .Base = core::launch_standard::claude_launcher, .Instructions = core::agent_instruction_delivery::message };
 		expect(!core::fit_entry_launch(plain).Launch, "a profile left saying nothing is none");
 	}
+	/// [[BPR-2483]]. The subcommand stays first and Codex's `-` last, so a
+	/// drag in the editor cannot move them.
+	void test_a_pinned_part_stays_where_it_is()
+	{
+		expect(core::launch_part_pinned(core::agent_protocol::codex_jsonl_exec, core::launch_part::subcommand) == core::launch_pin::first
+				   && core::launch_part_pinned(core::agent_protocol::codex_jsonl_exec, core::launch_part::stdin_marker) == core::launch_pin::last
+				   && core::launch_part_pinned(core::agent_protocol::antigravity_acp, core::launch_part::subcommand) == core::launch_pin::first
+				   && core::launch_part_pinned(core::agent_protocol::claude_stream_json, core::launch_part::print) == core::launch_pin::none,
+			   "the subcommand and Codex's - are pinned; Claude's parts are not");
+		auto codex  = core::standard_launch_profile(core::launch_standard::codex_jsonl);
+		codex.Order = { core::launch_part::work_folder, core::launch_part::subcommand };
+		expect(core::inspect_launch_profile(codex) == core::launch_profile_problem::pinned_part, "the subcommand moved after another part is refused");
+		codex.Order = { core::launch_part::subcommand, core::launch_part::stdin_marker, core::launch_part::work_folder };
+		expect(core::inspect_launch_profile(codex) == core::launch_profile_problem::pinned_part, "a part after - is refused");
+		codex.Order = { };
+		codex.Yours = { { .After = core::launch_part::stdin_marker, .Arguments = { "--late" } } };
+		expect(core::inspect_launch_profile(codex) == core::launch_profile_problem::pinned_part, "the reviewer's arguments after - are refused");
+		auto agy  = core::standard_launch_profile(core::launch_standard::antigravity_acp);
+		agy.Order = { core::launch_part::subcommand, core::launch_part::review_agent, core::launch_part::restrictions, core::launch_part::settings_folder };
+		expect(!core::inspect_launch_profile(agy), "Antigravity's parts move freely after acp");
+	}
+
+	/// [[BPR-2484]], AC07. Each check is marked on its own; after the first
+	/// failure the rest are not reached, and the remedy is one the profile
+	/// has not taken.
+	void test_the_test_table_marks_each_check()
+	{
+		using stop        = core::launch_test_observation::stop;
+		using mark        = core::launch_test_mark;
+		const auto claude = core::standard_launch_profile(core::launch_standard::claude_launcher);
+		const auto good   = core::decide_launch_test({ .SkillsAsked = true, .MarkerSeen = true, .NonceSeen = true }, claude);
+		expect(good.passed() && std::ranges::all_of(good.Marks, [](const mark aMark) { return aMark == mark::passed; }) && good.Remedy == core::launch_test_remedy::none, "every check passes");
+		auto separate    = claude;
+		separate.Folders = core::launch_value_form::separate;
+		const auto moved = core::decide_launch_test({ .Stopped = stop::wrong_folder, .SkillsAsked = true }, separate);
+		expect(moved.FirstFailure == core::launch_test_check::folder && moved.Marks[0] == mark::passed && moved.Marks[1] == mark::passed && moved.Marks[2] == mark::failed
+				   && moved.Marks[3] == mark::not_reached && moved.Marks[5] == mark::not_reached && moved.Remedy == core::launch_test_remedy::write_folders_joined,
+			   "BPR-2467: started in another folder fails Folder, offers folders joined, and reaches nothing after it");
+		expect(core::decide_launch_test({ .Stopped = stop::wrong_folder }, claude).Remedy == core::launch_test_remedy::workspace_option, "joined already: the reviewer's own {workspace} option");
+		auto late  = claude;
+		late.Order = { core::launch_part::model, core::launch_part::print };
+		expect(core::decide_launch_test({ .Stopped = stop::not_signed_in }, late).Remedy == core::launch_test_remedy::print_first, "not signed in with print mode late: print mode first");
+		expect(core::decide_launch_test({ .Stopped = stop::not_signed_in }, claude).Remedy == core::launch_test_remedy::none, "print mode already first: nothing on Launch Options");
+		const auto unasked = core::decide_launch_test({ .MarkerSeen = true, .NonceSeen = true }, core::standard_launch_profile(core::launch_standard::codex_jsonl));
+		expect(unasked.passed() && unasked.Marks[3] == mark::not_reached, "an agent that cannot load skills is not asked: a dash, not a failure");
+		const auto marker = core::decide_launch_test({ .SkillsAsked = true, .NonceSeen = true }, claude);
+		expect(marker.FirstFailure == core::launch_test_check::instructions && marker.Remedy == core::launch_test_remedy::instructions_in_message && marker.Marks[5] == mark::not_reached,
+			   "BPR-2140: the marker missing fails Instructions and offers them in the message");
+		const auto nonce = core::decide_launch_test({ .SkillsAsked = true, .MarkerSeen = true }, claude);
+		expect(nonce.FirstFailure == core::launch_test_check::question && nonce.Remedy == core::launch_test_remedy::rules_joined, "BPR-2142: the nonce missing offers rules joined");
+		const auto dead = core::decide_launch_test({ .Stopped = stop::did_not_start }, claude);
+		expect(dead.Marks[0] == mark::failed && dead.Remedy == core::launch_test_remedy::none, "did not start: Starts fails with no setting to offer");
+		const auto kept = core::launch_test_record{ .Profile = claude, .Version = "2.1.322", .TestedAt = 1, .Passed = true };
+		expect(core::launch_test_version_changed(kept, "2.1.330") && !core::launch_test_version_changed(kept, "2.1.322") && !core::launch_test_version_changed(kept, ""),
+			   "a later run's other version is news; the same or none is not");
+		expect(core::launch_test_most_requests == 1U, "one short request, stated before the press");
+	}
 } // namespace
 
 auto main() -> int
@@ -411,6 +468,8 @@ auto main() -> int
 	test_a_profile_differs_only_in_what_it_changes();
 	test_an_entry_with_a_profile_the_core_refuses_cannot_be_saved();
 	test_an_edit_fits_the_profile_to_the_entry();
+	test_a_pinned_part_stays_where_it_is();
+	test_the_test_table_marks_each_check();
 	std::cout << "launch-profile-tests:pass\n";
 	return EXIT_SUCCESS;
 }

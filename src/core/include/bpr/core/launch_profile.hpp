@@ -5,6 +5,7 @@
 #include "bpr/core/agent_run_policy.hpp"
 #include "bpr/core/skill_delivery.hpp"
 
+#include <array>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
@@ -128,6 +129,18 @@ namespace bpr::core {
 	/// \brief A protocol's parts in its Standard order; empty for the
 	/// plain-text harness.
 	[[nodiscard]] auto launch_catalogue(agent_protocol aProtocol) noexcept -> std::span<const launch_part_spec>;
+	/// \brief [[BPR-2483]]. Where a part always stands, whatever a profile
+	/// says.
+	enum class launch_pin : std::uint8_t {
+		/// A profile may move it.
+		none,
+		/// First after the entry's own arguments: Codex's and Antigravity's
+		/// subcommand.
+		first,
+		/// Last, with nothing after it: Codex `exec`'s `-`.
+		last,
+	};
+	[[nodiscard]] auto launch_part_pinned(agent_protocol aProtocol, launch_part aPart) noexcept -> launch_pin;
 
 	/// \brief How an option and its value are written.
 	enum class launch_value_form : std::uint8_t {
@@ -232,6 +245,11 @@ namespace bpr::core {
 		/// One of the reviewer's arguments names an option a required
 		/// Antigravity part uses, or another folder option of Antigravity's.
 		antigravity_option,
+		/// [[BPR-2483]]. A part that always stands where it is moved, or a
+		/// group of the reviewer's arguments put after Codex's `-`: the
+		/// subcommand first after the entry's own arguments, Codex `exec`'s
+		/// `-` last (`launch_part_pinned`).
+		pinned_part,
 	};
 	[[nodiscard]] auto stable_name(launch_profile_problem aProblem) noexcept -> std::string_view;
 	/// \brief Checks a profile on its own. Pure: the first problem in the
@@ -320,6 +338,125 @@ namespace bpr::core {
 	/// \brief RFC-BPR-0134 AC15. Checks a Codex launch against the run's
 	/// effective web search. Only Off asks anything of the arguments.
 	[[nodiscard]] auto inspect_codex_web_search_arguments(std::span<const std::string> aArguments, agent_web_search aEffective) -> std::optional<codex_web_search_problem>;
+	/// \brief RFC-BPR-0134 ([[BPR-2484]], AC07). The checks Test this
+	/// agent makes of one launch, in the order a run meets them. There is no
+	/// web search check: testing one would send a query off the machine.
+	enum class launch_test_check : std::uint8_t {
+		/// It starts and answers in its protocol.
+		starts,
+		/// It is signed in.
+		signed_in,
+		/// It starts in the folder it is given.
+		folder,
+		/// It loads a skills folder.
+		skills,
+		/// It follows instructions as they are sent.
+		instructions,
+		/// It receives the question whole.
+		question,
+	};
+	inline constexpr std::size_t launch_test_check_count = 6U;
+	static_assert(static_cast<std::size_t>(launch_test_check::question) + 1U == launch_test_check_count, "launch_test_check_count must cover every check");
+	[[nodiscard]] auto stable_name(launch_test_check aCheck) noexcept -> std::string_view;
+
+	/// \brief The most short requests Test this agent spends, stated before
+	/// it is pressed (decision 5): one launch, one question.
+	inline constexpr std::uint32_t launch_test_most_requests = 1U;
+
+	/// \brief What one test launch showed, as the host observed it. Never a
+	/// path, an answer's text or a version string beyond the reported one.
+	struct launch_test_observation
+	{
+		/// Why the run ended before it answered; none: it answered.
+		enum class stop : std::uint8_t {
+			none,
+			/// It did not start, exited, or wrote nothing its protocol reads.
+			did_not_start,
+			/// It said it is not signed in.
+			not_signed_in,
+			/// It reported starting in another folder (`working_directory_mismatch`).
+			wrong_folder,
+			/// It did not load the staged skill (`skills_not_loaded`).
+			skills_not_loaded,
+		};
+		stop Stopped = stop::none;
+		/// Whether the launch staged a skill for it to load: an agent that
+		/// cannot load one is not asked (a dash, never a failure).
+		bool SkillsAsked = false;
+		/// The instructions' marker word is in its answer.
+		bool MarkerSeen = false;
+		/// The question's nonce is in its answer.
+		bool NonceSeen = false;
+
+		auto operator<=>(const launch_test_observation&) const = default;
+	};
+
+	/// \brief One check's mark in a row of the test table.
+	enum class launch_test_mark : std::uint8_t {
+		passed,
+		failed,
+		/// After the first failure in the row, or not asked of this agent:
+		/// a dash.
+		not_reached,
+	};
+
+	/// \brief What the core can offer for a row's first failure. Words are
+	/// the presentation's; each names a Launch Options setting a person can
+	/// change by hand ([[BPR-2485]] makes them one press).
+	enum class launch_test_remedy : std::uint8_t {
+		/// Nothing on Launch Options is known to help.
+		none,
+		/// Folders written `--add-dir=PATH` ([[BPR-2467]]).
+		write_folders_joined,
+		/// The reviewer's own `{workspace}` option, for a launcher that
+		/// ignores the working folder ([[BPR-2440]]).
+		workspace_option,
+		/// Print mode first ([[BPR-2306]], [[BPR-2178]]).
+		print_first,
+		/// Skills copied into the request ([[BPR-2463]]).
+		skills_copied,
+		/// Instructions in the message ([[BPR-2140]], [[BPR-2305]]).
+		instructions_in_message,
+		/// Rules joined by commas ([[BPR-2142]]).
+		rules_joined,
+	};
+	[[nodiscard]] auto stable_name(launch_test_remedy aRemedy) noexcept -> std::string_view;
+
+	/// \brief A row of the test table.
+	struct launch_test_row
+	{
+		std::array<launch_test_mark, launch_test_check_count> Marks{ };
+		/// The first check that failed; none when every check reached passed.
+		std::optional<launch_test_check> FirstFailure;
+		launch_test_remedy               Remedy = launch_test_remedy::none;
+
+		[[nodiscard]] auto passed() const noexcept -> bool { return !FirstFailure.has_value(); }
+		auto               operator<=>(const launch_test_row&) const = default;
+	};
+
+	/// \brief RFC-BPR-0134 AC07. The row \p aObserved makes for a launch
+	/// written by \p aProfile: each check marked, every check after the
+	/// first failure not reached, and the remedy for that failure the
+	/// profile has not already taken. Pure.
+	[[nodiscard]] auto decide_launch_test(const launch_test_observation& aObserved, const launch_profile& aProfile) -> launch_test_row;
+
+	/// \brief The kept result of Test this agent: the profile it tested, the
+	/// version the agent reported (empty: none) and when, in seconds since
+	/// the epoch, as the host's clock said.
+	struct launch_test_record
+	{
+		launch_profile Profile;
+		std::string    Version;
+		std::int64_t   TestedAt = 0;
+		bool           Passed   = false;
+
+		auto operator<=>(const launch_test_record&) const = default;
+	};
+	/// \brief The bound on a kept version, which is never interpreted.
+	inline constexpr std::size_t maximum_launch_test_version_bytes = 64U;
+	/// \brief Whether a later run's \p aReported version is another than the
+	/// one \p aKept was tested on: both known and different.
+	[[nodiscard]] auto launch_test_version_changed(const launch_test_record& aKept, std::string_view aReported) noexcept -> bool;
 } // namespace bpr::core
 
 #endif

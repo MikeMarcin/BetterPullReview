@@ -499,6 +499,24 @@ namespace bpr::adapters::sqlite {
 									"parts TEXT NOT NULL CHECK(length(CAST(parts AS BLOB)) <= 1024),"
 									"forms TEXT NOT NULL CHECK(length(CAST(forms AS BLOB)) <= 1024),"
 									"yours TEXT NOT NULL CHECK(length(CAST(yours AS BLOB)) <= 70000)) STRICT")
+				// RFC-BPR-0134 ([[BPR-2484]]). Each added agent's kept Test this
+				// agent result: the profile it tested (the columns above, and
+				// its Delivery), the version the agent reported and when. Keyed
+				// to the incarnation as the profile is; a row this build cannot
+				// read is no kept result.
+				|| !detail::execute(db,
+									"CREATE TABLE IF NOT EXISTS agent_entry_launch_test("
+									"id INTEGER PRIMARY KEY CHECK(id BETWEEN 1 AND 64),"
+									"identity TEXT NOT NULL CHECK(length(CAST(identity AS BLOB)) <= 64),"
+									"base TEXT NOT NULL CHECK(length(CAST(base AS BLOB)) <= 64),"
+									"revision INTEGER NOT NULL,"
+									"parts TEXT NOT NULL CHECK(length(CAST(parts AS BLOB)) <= 1024),"
+									"forms TEXT NOT NULL CHECK(length(CAST(forms AS BLOB)) <= 1024),"
+									"yours TEXT NOT NULL CHECK(length(CAST(yours AS BLOB)) <= 70000),"
+									"delivery TEXT NOT NULL CHECK(length(CAST(delivery AS BLOB)) <= 128),"
+									"version TEXT NOT NULL CHECK(length(CAST(version AS BLOB)) <= 64),"
+									"tested_at INTEGER NOT NULL,"
+									"passed INTEGER NOT NULL CHECK(passed IN (0,1))) STRICT")
 				// The scratch folder choice made in one pull request for one
 				// agent, and the pull request's answer to the build question.
 				|| !detail::execute(db,
@@ -1371,6 +1389,37 @@ namespace bpr::adapters::sqlite {
 			return profile;
 		}
 
+		/// [[BPR-2484]]. A tested profile's Delivery as `name=value` words.
+		[[nodiscard]] auto launch_delivery_text(const core::launch_profile& aProfile) -> std::string
+		{
+			auto text = std::string{ };
+			if (aProfile.Instructions) {
+				text += *aProfile.Instructions == core::agent_instruction_delivery::message ? "instructions=message" : "instructions=system-prompt";
+			}
+			if (aProfile.Skills) {
+				text += text.empty() ? "" : " ";
+				text += *aProfile.Skills == core::skill_delivery::copy ? "skills=copy" : "skills=native";
+			}
+			return text;
+		}
+
+		[[nodiscard]] auto read_launch_delivery(const std::string_view aText, core::launch_profile& aProfile) -> bool
+		{
+			for (auto rest = aText; !rest.empty();) {
+				const auto space = rest.find(' ');
+				const auto word  = rest.substr(0U, space);
+				rest             = space == std::string_view::npos ? std::string_view{ } : rest.substr(space + 1U);
+				if (word == "instructions=message" || word == "instructions=system-prompt") {
+					aProfile.Instructions = word == "instructions=message" ? core::agent_instruction_delivery::message : core::agent_instruction_delivery::system_prompt;
+				} else if (word == "skills=copy" || word == "skills=native") {
+					aProfile.Skills = word == "skills=copy" ? core::skill_delivery::copy : core::skill_delivery::native;
+				} else {
+					return false;
+				}
+			}
+			return true;
+		}
+
 		/// The agent list, replaced whole in one transaction.
 		/// The agent list's rows, inside a transaction the caller holds.
 		[[nodiscard]] auto write_agents(sqlite3* const aDatabase, const application::agent_setup_preferences& aPreferences) -> bool
@@ -1494,6 +1543,38 @@ namespace bpr::adapters::sqlite {
 					bind_text(row->Value, 6, forms);
 					const auto yours = launch_yours_text(entry.Launch->Yours);
 					bind_text(row->Value, 7, yours);
+					committed = sqlite3_step(row->Value) == SQLITE_DONE;
+				}
+			}
+			if (committed) {
+				committed = detail::execute(aDatabase, "DELETE FROM agent_entry_launch_test").has_value();
+			}
+			for (std::size_t index = 0U; committed && index < aPreferences.Agents.size(); ++index) {
+				const auto& entry = aPreferences.Agents[index];
+				if (!entry.LastTest) {
+					continue;
+				}
+				const auto& tested = entry.LastTest->Profile;
+				auto        row    = detail::prepare(aDatabase, "INSERT INTO agent_entry_launch_test VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)");
+				committed          = row.has_value();
+				if (committed) {
+					sqlite3_bind_int64(row->Value, 1, entry.Id);
+					bind_text(row->Value, 2, entry.Identity);
+					const auto base = std::string{ core::stable_name(tested.Base) };
+					bind_text(row->Value, 3, base);
+					sqlite3_bind_int64(row->Value, 4, tested.BaseRevision);
+					const auto parts = launch_parts_text(tested.Order);
+					bind_text(row->Value, 5, parts);
+					const auto forms = launch_forms_text(tested);
+					bind_text(row->Value, 6, forms);
+					const auto yours = launch_yours_text(tested.Yours);
+					bind_text(row->Value, 7, yours);
+					const auto delivery = launch_delivery_text(tested);
+					bind_text(row->Value, 8, delivery);
+					const auto version = entry.LastTest->Version.substr(0U, core::maximum_launch_test_version_bytes);
+					bind_text(row->Value, 9, version);
+					sqlite3_bind_int64(row->Value, 10, entry.LastTest->TestedAt);
+					sqlite3_bind_int64(row->Value, 11, entry.LastTest->Passed ? 1 : 0);
 					committed = sqlite3_step(row->Value) == SQLITE_DONE;
 				}
 			}
@@ -2015,6 +2096,27 @@ namespace bpr::adapters::sqlite {
 								} else if (core::launch_profile_differs(*candidate.Launch)) {
 									entry.Launch = std::move(candidate.Launch);
 								}
+							}
+						}
+					}
+					// RFC-BPR-0134 ([[BPR-2484]]). Each agent's kept test, unless
+					// its profile could not be read: that agent is Not tested.
+					if (auto tests = detail::prepare(store->Database.get(), "SELECT id,identity,base,revision,parts,forms,yours,delivery,version,tested_at,passed FROM agent_entry_launch_test"); tests) {
+						while (sqlite3_step(tests->Value) == SQLITE_ROW) {
+							const auto id       = sqlite3_column_int64(tests->Value, 0);
+							const auto identity = column_text(tests->Value, 1).value_or(std::string{ });
+							for (auto& entry : loaded.Agents) {
+								if (entry.Id != id || entry.Identity != identity || std::ranges::find(untested, entry.Id) != untested.end()) {
+									continue;
+								}
+								auto tested = read_launch_profile(tests->Value);
+								if (!tested || !read_launch_delivery(column_text(tests->Value, 7).value_or(std::string{ }), *tested)) {
+									continue;
+								}
+								entry.LastTest = core::launch_test_record{ .Profile  = std::move(*tested),
+																		   .Version  = column_text(tests->Value, 8).value_or(std::string{ }),
+																		   .TestedAt = sqlite3_column_int64(tests->Value, 9),
+																		   .Passed   = sqlite3_column_int64(tests->Value, 10) == 1 };
 							}
 						}
 					}

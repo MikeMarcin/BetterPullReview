@@ -720,6 +720,22 @@ namespace {
 			const auto end   = aRequest.find_first_of(" \"\\\n\t.", start);
 			return "Instruction marker arrived: " + aRequest.substr(start, end == std::string::npos ? std::string::npos : end - start) + ".";
 		}
+		// RFC-BPR-0134 ([[BPR-2484]]). Test this agent: the question's word,
+		// and the instructions' word where the instructions arrived.
+		if (holds(aRequest, "This is a test from BetterPullReview.")) {
+			const auto wordAfter = [&aRequest](const std::string_view aLead) {
+				const auto found = aRequest.find(aLead);
+				if (found == std::string::npos) {
+					return std::string{ };
+				}
+				const auto start = found + aLead.size();
+				const auto end   = aRequest.find_first_of(" \"\\\n\t.", start);
+				return aRequest.substr(start, end == std::string::npos ? std::string::npos : end - start);
+			};
+			const auto nonce  = wordAfter("includes the word ");
+			const auto marker = wordAfter("End your answer with the word ");
+			return "Ready: " + nonce + "." + (marker.empty() ? std::string{ } : "\n" + marker);
+		}
 		// Ask the agent to place a comment GitHub cannot attach to its line:
 		// the first line GitHub takes, or none when the comment says so.
 		if (holds(aRequest, "Place my review comment on a line GitHub can attach it to")) {

@@ -179,7 +179,48 @@ nothing. The footer's picker shows and sets each agent's model
 and effort; `/model` and `/effort` in the Agent tab's question field set them
 too. BetterPullReview never handles an agent's sign-in.
 
-Add agent… and Edit… also set, for each agent:
+Add agent… and Edit… have two tabs ([RFC-BPR-0134](../rfcs/RFC-BPR-0134-an-agents-command-line-is-an-editable-launch-profile.md)).
+**Agent** holds the name, what the program speaks, the program, the model,
+the effort, **Scratch folder starts** and **Build and run tests**; a line
+under Program says the agent's own arguments, the Standard its command line
+starts from and how many changes it has. **Launch Options** holds the rest
+of the settings below and the agent's command line ([[BPR-2483]]):
+
+- **Then, in this order**: the parts BetterPullReview writes, dragged into
+  another order. Subcommands stay first and the stdin marker last ("always
+  here"). **Add arguments between…** puts arguments of your own after a part.
+- **How options are written**: for Claude Code, folders as `--add-dir=PATH`
+  or `--add-dir PATH`, lists of rules one per argument or joined by commas,
+  and print mode as `-p` or `--print`; for Codex JSONL, the work folder as
+  `--cd PATH` or `--cd=PATH`.
+- **What is sent**: Instructions, Skills and, for a custom Claude agent on
+  the launcher Standard only, whether BetterPullReview's writing settings are
+  sent on a writing or drafting run.
+- **The agent's own tools** (MCP servers, Web search) and, for a custom
+  agent, **The launcher itself** (Check, Strict run checks, Rely on the
+  launcher's sandbox), under a rule saying they are never in a shared launch
+  file.
+- The command line itself, one argument per line, **Shown for** each kind of
+  run the agent makes (a review, an Agent tab question, a writing run, a
+  draft), with the folders and instructions the host makes at launch shown
+  as `‹scratch folder›` and the like. A line that differs from the Standard
+  is marked. Every kind of run under every Web search value is checked as
+  the run checks it; a command line one of them refuses names the rule beside
+  the argument and cannot be saved. **Reset to Standard** drops every change.
+  An Antigravity agent shows whether its launch is the qualified one.
+- **Test this agent** ([[BPR-2484]]) runs the agent once, as a review runs
+  it, in an empty folder with a scratch folder, a small skill, instructions
+  asking for a marker word and a one-line question carrying another word, on
+  the agent's own model. It sends nothing from a pull request, uses at most
+  one short request, and runs only when pressed. It reports **Starts**,
+  **Signed in**, **Folder**, **Skills**, **Instructions** and **Question**
+  separately and names the setting that fixes the first that failed. The
+  result is kept with the agent (the command line tested, the version the
+  agent reported and when); when a later run fails and the agent reports
+  another version, the failure says its version changed since it was last
+  tested. Antigravity's test is its check at each start.
+
+The settings, for each agent:
 
 - **Arguments**: one per row, five rows shown and the rest scrolled. **Add
   argument** adds a row to type into; a double-click edits one; a row's grip

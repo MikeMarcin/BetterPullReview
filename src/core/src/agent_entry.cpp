@@ -77,6 +77,7 @@ namespace bpr::core {
 		case agent_entry_refusal::unsupported_web_search:            return "unsupported_web_search";
 		case agent_entry_refusal::settings_unreadable:               return "settings_unreadable";
 		case agent_entry_refusal::invalid_launch_profile:            return "invalid_launch_profile";
+		case agent_entry_refusal::launch_breaks_checks:              return "launch_breaks_checks";
 		}
 		return "invalid_name";
 	}
@@ -99,6 +100,7 @@ namespace bpr::core {
 		case agent_entry_refusal::unsupported_web_search:            return "That agent doesn't take that Web search setting.";
 		case agent_entry_refusal::settings_unreadable:               return "Your saved agents couldn't be read, so this change can't be saved.";
 		case agent_entry_refusal::invalid_launch_profile:            return "This agent's launch options say something its command line can't, so they can't be saved.";
+		case agent_entry_refusal::launch_breaks_checks:              return "This agent's command line breaks one of BetterPullReview's launch checks, so it can't be saved. Launch Options names the rule and the argument.";
 		}
 		return "That agent cannot be kept.";
 	}

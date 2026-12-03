@@ -171,6 +171,10 @@ namespace bpr::application {
 		claude_locator                            Claude;
 		agent_program_locator                     Locate;
 	};
+	/// \brief RFC-BPR-0134 ([[BPR-2484]]). The line a failed run of an
+	/// agent gains when its startup report names another version than its
+	/// last test: `Its version changed since it was last tested (A to B).`
+	[[nodiscard]] auto agent_version_changed_words(std::string_view aTested, std::string_view aReported) -> std::string;
 } // namespace bpr::application
 
 #endif // BPR_SRC_APPLICATION_INCLUDE_BPR_APPLICATION_AGENT_PROGRAM_RESOLUTION_HPP

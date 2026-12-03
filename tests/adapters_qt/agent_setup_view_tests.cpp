@@ -8,6 +8,7 @@
 /// a dark PNG for review.
 
 #include "bpr/adapters/workspace/app_bundle_read.hpp"
+#include "bpr/application/launch_options.hpp"
 #include "bpr/qt/agent_entry_dialog.hpp"
 #include "bpr/qt/agent_footer.hpp"
 #include "bpr/qt/agent_launch_panel.hpp"
@@ -39,10 +40,13 @@
 #include <QRadioButton>
 #include <QScrollBar>
 #include <QSpinBox>
+#include <QStackedWidget>
 #include <QStyleFactory>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QToolButton>
+#include <QTreeWidget>
 
 #include <algorithm>
 #include <cstdint>
@@ -866,6 +870,8 @@ namespace {
 		expect(popular.strict_checks() == nullptr && popular.entry().StrictRunChecks, "a popular agent shows no switch and keeps strict checks");
 		// [[BPR-2307]]. Rely on the launcher's sandbox: a custom Codex agent's
 		// own, off by default, with what it means right under it.
+		// RFC-BPR-0134 AC17: it is on Launch Options.
+		dialog.show_launch_options(true);
 		expect(dialog.launcher_sandbox() != nullptr && dialog.launcher_sandbox()->isVisibleTo(&dialog) && !dialog.launcher_sandbox()->isChecked() && !dialog.entry().RelyOnLauncherSandbox,
 			   "a custom Codex agent shows the switch, off");
 		const auto* const sandboxMeaning = dialog.findChild<QLabel*>(QStringLiteral("agentEntryLauncherSandboxMeaning"));
@@ -893,16 +899,16 @@ namespace {
 					   && !antigravity.findChild<QWidget*>(QStringLiteral("agentEntryInstructions"))->isEnabled(),
 				   "its deferred settings are not");
 			expect(antigravity.web_search() != nullptr && antigravity.web_search()->isEnabled() && antigravity.web_search()->count() == 2
-					   && antigravity.web_search()->findData(static_cast<int>(core::agent_web_search::off)) >= 0
-					   && antigravity.web_search()->findData(static_cast<int>(core::agent_web_search::search_only)) >= 0
-					   && antigravity.web_search()->findData(static_cast<int>(core::agent_web_search::own)) < 0,
+					   && antigravity.web_search()->option(static_cast<int>(core::agent_web_search::off)) != nullptr
+					   && antigravity.web_search()->option(static_cast<int>(core::agent_web_search::search_only)) != nullptr
+					   && antigravity.web_search()->option(static_cast<int>(core::agent_web_search::own)) == nullptr,
 				   "Antigravity CLI offers Off and Search only for web search, never own configuration");
 			expect(antigravity.launcher_sandbox() == nullptr, "nor is the launcher's sandbox");
 			const auto kept = antigravity.entry();
 			expect(kept.Protocol == core::agent_protocol::antigravity_acp && kept.Preset == core::setup_agent::antigravity_cli && kept.Effort == "THINKING_HIGH"
 					   && kept.WebSearch == core::agent_web_search::off,
 				   "editing keeps its protocol, its reported thinking level, and default Off web search");
-			antigravity.web_search()->setCurrentIndex(antigravity.web_search()->findData(static_cast<int>(core::agent_web_search::search_only)));
+			antigravity.web_search()->set_value(static_cast<int>(core::agent_web_search::search_only));
 			expect(antigravity.entry().WebSearch == core::agent_web_search::search_only && antigravity.buttons()->button(QDialogButtonBox::Ok)->isEnabled(),
 				   "Antigravity CLI keeps Search only when chosen");
 		}
@@ -913,19 +919,19 @@ namespace {
 			expect(popular.web_search() != nullptr && popular.web_search()->isEnabled() && popular.web_search()->count() == 3
 					   && popular.entry().WebSearch == core::agent_web_search::off,
 				   "Claude Code starts with Web search Off and offers all three values");
-			popular.web_search()->setCurrentIndex(popular.web_search()->findData(static_cast<int>(core::agent_web_search::search_only)));
+			popular.web_search()->set_value(static_cast<int>(core::agent_web_search::search_only));
 			expect(popular.entry().WebSearch == core::agent_web_search::search_only, "Claude Code keeps Search only");
-			popular.web_search()->setCurrentIndex(popular.web_search()->findData(static_cast<int>(core::agent_web_search::own)));
+			popular.web_search()->set_value(static_cast<int>(core::agent_web_search::own));
 			expect(popular.entry().WebSearch == core::agent_web_search::own, "Claude Code keeps own configuration");
 			expect(popularCodex.web_search() != nullptr && popularCodex.web_search()->isEnabled() && popularCodex.web_search()->count() == 2
-					   && popularCodex.web_search()->findData(static_cast<int>(core::agent_web_search::search_only)) < 0
-					   && popularCodex.web_search()->findData(static_cast<int>(core::agent_web_search::own)) >= 0
+					   && popularCodex.web_search()->option(static_cast<int>(core::agent_web_search::search_only)) == nullptr
+					   && popularCodex.web_search()->option(static_cast<int>(core::agent_web_search::own)) != nullptr
 					   && popularCodex.entry().WebSearch == core::agent_web_search::off,
 				   "Codex offers only Off and own configuration");
 			// Switching from Claude Search only to Codex falls back to Off;
 			// switching to plain-text harness disables the control.
 			dialog.protocol()->setCurrentIndex(dialog.protocol()->findData(static_cast<int>(core::agent_protocol::claude_stream_json)));
-			dialog.web_search()->setCurrentIndex(dialog.web_search()->findData(static_cast<int>(core::agent_web_search::search_only)));
+			dialog.web_search()->set_value(static_cast<int>(core::agent_web_search::search_only));
 			expect(dialog.entry().WebSearch == core::agent_web_search::search_only, "custom Claude selects Search only");
 			dialog.protocol()->setCurrentIndex(dialog.protocol()->findData(static_cast<int>(core::agent_protocol::codex_app_server)));
 			expect(dialog.web_search()->count() == 2 && dialog.entry().WebSearch == core::agent_web_search::off, "switching to Codex drops unsupported Search only back to Off");
@@ -935,9 +941,9 @@ namespace {
 		}
 		// [[BPR-2007]], [[BPR-2008]]. Scratch folder starts On and Build and
 		// run tests off, beside the model and effort, and both are kept.
-		expect(popular.scratch_starts()->currentText() == QStringLiteral("On") && !popular.builds()->isChecked() && popular.entry().ScratchStarts && !popular.entry().BuildsAndTests,
+		expect(popular.scratch_starts()->isChecked() && !popular.builds()->isChecked() && popular.entry().ScratchStarts && !popular.entry().BuildsAndTests,
 			   "a new agent's scratch folder starts on; builds are off");
-		popular.scratch_starts()->setCurrentIndex(1);
+		popular.scratch_starts()->setChecked(false);
 		popular.builds()->setChecked(true);
 		expect(!popular.entry().ScratchStarts && popular.entry().BuildsAndTests, "both settings are the agent's own");
 		const auto* const buildsMeaning = popular.findChild<QLabel*>(QStringLiteral("agentEntryBuildsMeaning"));
@@ -946,6 +952,7 @@ namespace {
 		// [[BPR-2463]] (owner, 2026-12-01). Skills: loaded natively unless
 		// set to the deprecated copy, with what this kind of agent does
 		// right under the choice.
+		popular.show_launch_options(true);
 		expect(popular.skills()->count() == 2 && popular.skills()->currentText() == QStringLiteral("Load natively") && popular.skills()->itemText(1) == QStringLiteral("Copy into the request (deprecated)")
 				   && popular.skills()->isEnabled() && popular.entry().Skills == core::skill_delivery::native,
 			   "a Claude agent loads skills natively by default, with copying offered as deprecated");
@@ -1161,7 +1168,8 @@ namespace {
 	void test_arguments_editor()
 	{
 		auto dialog = qt::agent_entry_dialog{ core::agent_entry{ .Name = "Work", .Protocol = core::agent_protocol::claude_stream_json, .Program = "/opt/work/bin/claude", .Arguments = { "--one", "--two", "--three" } } };
-		dialog.resize(560, 900);
+		dialog.show_launch_options(true);
+		dialog.resize(1200, 900);
 		dialog.show();
 		QApplication::processEvents();
 		auto* const editor = dialog.arguments();
@@ -1236,6 +1244,7 @@ namespace {
 				arguments.push_back("--argument-" + std::to_string(at + 1U));
 			}
 			auto dialog = qt::agent_entry_dialog{ core::agent_entry{ .Name = "Work", .Protocol = core::agent_protocol::claude_stream_json, .Program = "/opt/work/bin/claude", .Arguments = arguments } };
+			dialog.show_launch_options(true);
 			dialog.show();
 			clearOfRows(dialog, "when the dialog opens");
 			if (count >= 2U) {
@@ -1664,6 +1673,141 @@ namespace {
 		expect(reads == before + 1 && ok(), "a path that names no app is never read");
 #endif
 	}
+
+	/// The rows of Edit agent's argument list after the program.
+	[[nodiscard]] auto listed(const qt::agent_entry_dialog& aDialog) -> std::vector<std::string>
+	{
+		auto arguments = std::vector<std::string>{ };
+		for (auto row = 1; row < aDialog.argument_list()->topLevelItemCount(); ++row) {
+			arguments.push_back(aDialog.argument_list()->topLevelItem(row)->text(1).toStdString());
+		}
+		return arguments;
+	}
+
+	[[nodiscard]] auto order_row(const qt::agent_entry_dialog& aDialog, const core::launch_part aPart) -> int
+	{
+		for (auto row = 0; row < aDialog.order()->count(); ++row) {
+			const auto* const item = aDialog.order()->item(row);
+			if (item->data(Qt::UserRole).toInt() == 0 && item->data(Qt::UserRole + 1).toInt() == static_cast<int>(aPart)) {
+				return row;
+			}
+		}
+		return -1;
+	}
+
+	/// RFC-BPR-0134 ([[BPR-2483]], [[BPR-2484]]). Edit agent's two tabs:
+	/// what the agent is on Agent, how it is started on Launch Options, with
+	/// the live argument list, its verdict and Test this agent.
+	void test_launch_options_tab()
+	{
+		auto tests  = 0;
+		auto answer = application::launch_test_outcome{ };
+		auto host   = qt::agent_program_host{ .Test = [&tests, &answer](const core::agent_entry&, const std::function<void(application::launch_test_outcome)>& aDone) {
+			++tests;
+			aDone(answer);
+		} };
+		auto        dialog = qt::agent_entry_dialog{ core::agent_entry{ .Name = "Work Claude", .Protocol = core::agent_protocol::claude_stream_json, .Program = "/usr/local/bin/work-claude", .Arguments = { "--team" } }, nullptr, host };
+		const auto  ok     = [&dialog] { return dialog.buttons()->button(QDialogButtonBox::Ok)->isEnabled(); };
+		auto* const pages  = dialog.findChild<QStackedWidget*>(QStringLiteral("agentEntryPages"));
+		expect(pages != nullptr && pages->count() == 2 && pages->currentIndex() == 0 && dialog.agent_tab()->isChecked(), "Edit agent opens on its Agent tab");
+		// AC17: what the agent is stays on Agent; how it is started moves.
+		const auto on = [pages](const int aPage, const QWidget* aWidget) { return aWidget != nullptr && pages->widget(aPage)->isAncestorOf(aWidget); };
+		expect(on(0, dialog.name()) && on(0, dialog.program()) && on(0, dialog.model()) && on(0, dialog.effort()) && on(0, dialog.scratch_starts()) && on(0, dialog.builds()),
+			   "AC17: name, program, model, effort, scratch and builds are on Agent");
+		expect(on(1, dialog.instructions()) && on(1, dialog.skills()) && on(1, dialog.mcp_servers()) && on(1, dialog.web_search()) && on(1, dialog.check()) && on(1, dialog.strict_checks())
+				   && on(1, dialog.launcher_sandbox()),
+			   "AC17: delivery, the agent's own tools and the launcher's checks are on Launch Options");
+		expect(dialog.program_line()->text().contains(QStringLiteral("--team")) && !dialog.launch_tab()->text().contains(QStringLiteral("•")), "the program's line says its own arguments; the tab carries no dot on Standard");
+		dialog.launch_tab()->click();
+		expect(pages->currentIndex() == 1, "Launch Options shows its page");
+		expect(!dialog.standard_label()->text().isEmpty() && !dialog.reset_button()->isEnabled() && dialog.verdict()->text().startsWith(QStringLiteral("✓")), "on its Standard it passes and there is nothing to reset");
+		expect(dialog.shown_for()->count() == 4, "a Claude agent is shown for review, question, writing and drafting");
+
+		// AC03: the list is the one each kind of run starts with.
+		const auto review = dialog.shown_for()->findData(static_cast<int>(application::launch_run_kind::review));
+		dialog.shown_for()->setCurrentIndex(review);
+		const auto shown = [&dialog](const application::launch_run_kind aKind) { return application::preview_entry_launch(dialog.entry(), aKind).Arguments; };
+		expect(listed(dialog) == shown(application::launch_run_kind::review) && listed(dialog).front() == "--team", "AC03: the review's list is the run's, the entry's own first");
+
+		// AC02: spelling, list form and delivery.
+		dialog.folders()->option(static_cast<int>(core::launch_value_form::separate))->click();
+		dialog.rules()->option(static_cast<int>(core::launch_list_form::commas))->click();
+		dialog.print_spelling()->option(1)->click();
+		dialog.instructions()->setCurrentIndex(1);
+		const auto changed = dialog.entry();
+		expect(changed.Launch && changed.Launch->Folders == core::launch_value_form::separate && changed.Launch->Rules == core::launch_list_form::commas && changed.Launch->LongPrint == true
+				   && changed.Instructions == core::agent_instruction_delivery::message,
+			   "AC02: spelling, list form and delivery are kept in the profile and the entry");
+		const auto now = listed(dialog);
+		expect(now == shown(application::launch_run_kind::review) && std::ranges::find(now, std::string{ "--print" }) != now.end() && std::ranges::find(now, std::string{ "--add-dir" }) != now.end(),
+			   "AC03: the list follows each change as it is made");
+		auto marked = 0;
+		for (auto row = 0; row < dialog.argument_list()->topLevelItemCount(); ++row) {
+			marked += dialog.argument_list()->topLevelItem(row)->text(0).startsWith(QStringLiteral("▌")) ? 1 : 0;
+		}
+		expect(marked > 0, "lines changed from the Standard are marked");
+		expect(dialog.launch_tab()->text().contains(QStringLiteral("•")) && dialog.program_line()->text().contains(QStringLiteral("change")) && dialog.reset_button()->isEnabled() && ok(),
+			   "a changed profile is said on both tabs and may be saved");
+
+		// AC05: the custom agent's one hardening part.
+		const auto* const writingRow = dialog.findChild<QWidget*>(QStringLiteral("agentEntryWritingSettingsRow"));
+		expect(writingRow != nullptr && writingRow->isVisibleTo(&dialog), "a custom Claude agent may choose whether writing settings are sent");
+		expect(dialog.writing_settings()->currentIndex() == 1 && dialog.writing_settings_meaning()->isVisibleTo(&dialog),
+			   "a launcher's Standard does not send them, and says what that leaves to the launcher");
+		dialog.writing_settings()->setCurrentIndex(0);
+		expect(dialog.entry().Launch && dialog.entry().Launch->WritingSettings == true && !dialog.writing_settings_meaning()->isVisibleTo(&dialog), "Sent is kept as a change");
+		dialog.shown_for()->setCurrentIndex(dialog.shown_for()->findData(static_cast<int>(application::launch_run_kind::writing)));
+		expect(listed(dialog) == shown(application::launch_run_kind::writing), "the writing run's list is shown without them");
+
+		// AC04: a rendering that breaks a check names the rule and argument
+		// and cannot be saved.
+		dialog.reset_button()->click();
+		expect(!dialog.entry().Launch && !dialog.launch_tab()->text().contains(QStringLiteral("•")), "Reset to Standard leaves no difference");
+		auto rules = order_row(dialog, core::launch_part::tool_rules);
+		for (auto guard = 0; rules >= 0 && rules + 1 < dialog.order()->count() && guard < 40; ++guard) {
+			static_cast<void>(dialog.move_order_row(rules, 1));
+			rules = order_row(dialog, core::launch_part::tool_rules);
+			if (rules > order_row(dialog, core::launch_part::resume)) {
+				break;
+			}
+		}
+		const auto refusal = application::inspect_entry_launches(dialog.entry());
+		expect(refusal.has_value() && !ok() && dialog.problem()->text().contains(QStringLiteral("can't be saved")) && dialog.verdict()->text().startsWith(QStringLiteral("✕")),
+			   "AC04: rules moved last are refused and OK is off");
+		auto named = false;
+		for (auto row = 0; row < dialog.argument_list()->topLevelItemCount(); ++row) {
+			named = named || dialog.argument_list()->topLevelItem(row)->text(2).startsWith(QStringLiteral("✕"));
+		}
+		expect(named && dialog.shown_for()->currentData().toInt() == static_cast<int>(refusal->Kind) && !dialog.test_button()->isEnabled(), "the refused line is named, its kind is shown, and it can't be tested");
+		dialog.reset_button()->click();
+		expect(ok() && dialog.test_button()->isEnabled(), "Reset to Standard makes it saveable again");
+
+		// AC07: Test this agent answers in one row and keeps what it found.
+		expect(dialog.tested()->text() == QStringLiteral("Not tested.") && dialog.test_cost()->text().contains(QStringLiteral("At most 1 short request")), "an untested agent says what a test costs");
+		answer.Requests = 1U;
+		answer.Row      = core::decide_launch_test({ .SkillsAsked = true, .MarkerSeen = true, .NonceSeen = true }, core::standard_launch_profile(core::launch_standard::claude_launcher));
+		answer.Record   = { .Profile = core::standard_launch_profile(core::launch_standard::claude_launcher), .Version = "2.1.3", .TestedAt = 1'800'000'000, .Passed = true };
+		dialog.test_button()->click();
+		expect(tests == 1 && dialog.test_window() != nullptr && dialog.test_window()->isVisible() && dialog.test_table()->rowCount() == 1
+				   && dialog.test_table()->columnCount() == static_cast<int>(core::launch_test_check_count) + 2,
+			   "Test this agent shows one row with every check");
+		const auto* const sentence = dialog.test_window()->findChild<QLabel*>(QStringLiteral("agentTestSentence"));
+		expect(sentence != nullptr && sentence->text().contains(QStringLiteral("Nothing to change")) && dialog.tested()->text().contains(QStringLiteral("every check passed"))
+				   && dialog.tested()->text().contains(QStringLiteral("2.1.3")) && dialog.entry().LastTest.has_value(),
+			   "a passed test says so and is kept with the version");
+		answer.Row           = core::decide_launch_test({ .Stopped = core::launch_test_observation::stop::wrong_folder }, core::launch_profile{ .Base = core::launch_standard::claude_launcher, .Folders = core::launch_value_form::separate });
+		answer.Record.Passed = false;
+		dialog.test_button()->click();
+		expect(dialog.test_table()->item(0, 3)->text() == QStringLiteral("✕") && dialog.test_table()->item(0, 4)->text() == QStringLiteral("–") && !sentence->text().isEmpty()
+				   && sentence->text() != QStringLiteral("Work Claude works as it is set up. Nothing to change."),
+			   "a failed check is marked, the rest not reached, and the sentence names the fix");
+
+		// AC16: Antigravity's standing.
+		auto antigravity = qt::agent_entry_dialog{ core::preset_agent_entry(core::setup_agent::antigravity_cli, core::codex_protocol_choice::app_server, { }) };
+		antigravity.launch_tab()->click();
+		expect(antigravity.standing()->isVisibleTo(&antigravity) && !antigravity.standing()->text().isEmpty() && !antigravity.test_button()->isEnabled(), "AC16: Antigravity's standing is shown; its test is its start check");
+		std::cout << "Antigravity standing: " << antigravity.standing()->text().toStdString() << '\n';
+	}
 } // namespace
 
 auto main(int argc, char** argv) -> int
@@ -1688,6 +1832,7 @@ auto main(int argc, char** argv) -> int
 	test_settings_offers_the_prompt_form();
 	test_settings_unreadable();
 	test_program_from_an_app_bundle();
+	test_launch_options_tab();
 	std::cout << "agent-setup-view-tests:pass\n";
 	return EXIT_SUCCESS;
 }

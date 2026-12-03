@@ -1,6 +1,7 @@
 #ifndef BPR_SRC_ADAPTERS_QT_INCLUDE_BPR_QT_AGENT_ENTRY_DIALOG_HPP
 #define BPR_SRC_ADAPTERS_QT_INCLUDE_BPR_QT_AGENT_ENTRY_DIALOG_HPP
 
+#include "bpr/application/launch_options.hpp"
 #include "bpr/core/agent_entry.hpp"
 #include "bpr/core/agent_program_bundle.hpp"
 #include "bpr/qt/argument_list_editor.hpp"
@@ -12,18 +13,52 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <vector>
 
+class QAbstractButton;
+class QButtonGroup;
 class QCheckBox;
 class QComboBox;
 class QDialogButtonBox;
 class QEvent;
 class QLabel;
 class QLineEdit;
+class QListWidget;
 class QPlainTextEdit;
 class QPushButton;
 class QResizeEvent;
+class QStackedWidget;
+class QTableWidget;
+class QToolButton;
+class QTreeWidget;
+class QWidget;
 
 namespace bpr::qt {
+	/// \brief [[BPR-2483]]. A choice among two or three named values, drawn
+	/// as the Settings pages draw one: Overview's segmented chips
+	/// (`counts_mode_button`), one checked at a time. Each option carries an
+	/// integer value.
+	class segmented_choice final : public QWidget
+	{
+	public:
+		explicit segmented_choice(QWidget* aParent = nullptr);
+		/// Adds an option named \p aText for \p aValue, its object name
+		/// `objectName()` + \p aSuffix.
+		void add_option(const QString& aText, int aValue, const QString& aSuffix);
+		void clear();
+		/// Checks the option for \p aValue; the first when there is none.
+		void               set_value(int aValue);
+		[[nodiscard]] auto value() const -> int;
+		[[nodiscard]] auto count() const -> int;
+		/// The option for \p aValue, or null.
+		[[nodiscard]] auto option(int aValue) const -> QAbstractButton*;
+		void               set_change(std::function<void()> aChange);
+
+	private:
+		QButtonGroup*         Group = nullptr;
+		std::function<void()> Change;
+	};
+
 	/// \brief [[BPR-2303]]. What the program field's Choose… asks of the host.
 	struct agent_program_host
 	{
@@ -35,16 +70,30 @@ namespace bpr::qt {
 		/// accepts, or none when it is not a folder. Empty: a `.app` path is
 		/// kept as written, as on Windows and Linux.
 		std::function<std::optional<core::app_bundle_listing>(const std::string& aBundle)> ReadBundle;
+		/// RFC-BPR-0134 ([[BPR-2484]]). Runs Test this agent for the entry
+		/// as Edit agent shows it and answers on the window's thread. Empty:
+		/// the tab offers no test.
+		std::function<void(const core::agent_entry& aEntry, std::function<void(application::launch_test_outcome)> aDone)> Test;
+		/// Stops a test that runs.
+		std::function<void()> StopTest;
 	};
 
-	/// \brief [[BPR-1753]], owner amendment 2026-10-23. Adds or edits
-	/// one agent: its name, the protocol it speaks, its program, its fixed
-	/// arguments one per row ([[BPR-2318]]), and its default model and effort.
+	/// \brief [[BPR-1753]], owner amendment 2026-10-23; RFC-BPR-0134
+	/// ([[BPR-2483]]). Adds or edits one agent on two tabs. **Agent** says
+	/// which agent this is and what a review grants it: Name, Speaks,
+	/// Program with its arguments and launch profile read-only under it,
+	/// Model, Effort, Scratch folder starts and Build and run tests.
+	/// **Launch Options** says how its program is started: its arguments,
+	/// the order and spelling of its command line, what is sent, the agent's
+	/// own tools and the launcher's settings, beside the live argument list
+	/// for each kind of run and Test this agent.
 	///
-	/// \details Presentation only: `core::inspect_agent_entry` says whether
-	/// the entry may be kept, and OK waits until it may. The arguments are
-	/// taken as written, one per row, and are never split or quoted further;
-	/// nothing runs them through a shell.
+	/// \details Presentation only: `core::inspect_agent_entry` and
+	/// `application::inspect_entry_launches` say whether the entry may be
+	/// kept, and OK waits until it may; a refused command line names its rule
+	/// beside the argument. The arguments are taken as written, one per row,
+	/// and are never split or quoted further; nothing runs them through a
+	/// shell. A test runs only through the host, only when pressed.
 	class agent_entry_dialog final : public QDialog
 	{
 	public:
@@ -54,7 +103,10 @@ namespace bpr::qt {
 		[[nodiscard]] auto name() const noexcept -> QLineEdit* { return Name; }
 		[[nodiscard]] auto protocol() const noexcept -> QComboBox* { return Protocol; }
 		[[nodiscard]] auto program() const noexcept -> QLineEdit* { return Program; }
-		/// [[BPR-2318]]. The arguments, one per row.
+		/// [[BPR-2483]]. The line under Program: the entry's arguments and
+		/// its launch profile's name, read-only.
+		[[nodiscard]] auto program_line() const noexcept -> QLabel* { return ProgramLine; }
+		/// [[BPR-2318]]. The arguments, one per row (Launch Options).
 		[[nodiscard]] auto arguments() const noexcept -> argument_list_editor* { return Arguments; }
 		[[nodiscard]] auto model() const noexcept -> QLineEdit* { return Model; }
 		[[nodiscard]] auto check() const noexcept -> QPlainTextEdit* { return Check; }
@@ -64,11 +116,12 @@ namespace bpr::qt {
 		/// [[BPR-2307]]. Rely on the launcher's sandbox; none for a popular
 		/// agent, hidden unless the protocol is a Codex one.
 		[[nodiscard]] auto launcher_sandbox() const noexcept -> QCheckBox* { return LauncherSandbox; }
-		/// [[BPR-2007]], [[BPR-2008]]. Scratch folder starts; Build and run tests.
-		[[nodiscard]] auto scratch_starts() const noexcept -> QComboBox* { return ScratchStarts; }
-		[[nodiscard]] auto mcp_servers() const noexcept -> QComboBox* { return McpServers; }
+		/// [[BPR-2007]], [[BPR-2008]]. Scratch folder starts and Build and
+		/// run tests: the Settings pages' switches.
+		[[nodiscard]] auto scratch_starts() const noexcept -> QCheckBox* { return ScratchStarts; }
+		[[nodiscard]] auto mcp_servers() const noexcept -> segmented_choice* { return McpServers; }
 		/// [[BPR-2438]], RFC-BPR-0132. Per-agent web search setting.
-		[[nodiscard]] auto web_search() const noexcept -> QComboBox* { return WebSearch; }
+		[[nodiscard]] auto web_search() const noexcept -> segmented_choice* { return WebSearch; }
 		[[nodiscard]] auto instructions() const noexcept -> QComboBox* { return Instructions; }
 		/// [[BPR-2463]]. How a skill a prompt names reaches this agent, and
 		/// the line under it that says what this kind of agent does.
@@ -79,16 +132,59 @@ namespace bpr::qt {
 		[[nodiscard]] auto buttons() const noexcept -> QDialogButtonBox* { return Buttons; }
 		[[nodiscard]] auto choose_button() const noexcept -> QPushButton* { return ChooseButton; }
 
+		/// RFC-BPR-0134 ([[BPR-2483]]). The two tabs.
+		[[nodiscard]] auto agent_tab() const noexcept -> QAbstractButton* { return AgentTab; }
+		[[nodiscard]] auto launch_tab() const noexcept -> QAbstractButton* { return LaunchTab; }
+		/// Shows the Launch Options tab (true) or the Agent tab.
+		void show_launch_options(bool aLaunch);
+		/// The parts in their order, the reviewer's groups among them.
+		[[nodiscard]] auto order() const noexcept -> QListWidget* { return Order; }
+		/// Moves the order's row \p aRow by \p aDelta, as a drag does; false
+		/// when it cannot land, and the note says why.
+		auto move_order_row(int aRow, int aDelta) -> bool;
+		/// Adds a group of the reviewer's arguments after the selected part.
+		[[nodiscard]] auto add_between_button() const noexcept -> QPushButton* { return AddBetween; }
+		/// The selected group's arguments.
+		[[nodiscard]] auto yours_editor() const noexcept -> argument_list_editor* { return YoursEditor; }
+		[[nodiscard]] auto order_note() const noexcept -> QLabel* { return OrderNote; }
+		/// How options are written; each null where the protocol has none.
+		[[nodiscard]] auto folders() const noexcept -> segmented_choice* { return Folders; }
+		[[nodiscard]] auto rules() const noexcept -> segmented_choice* { return Rules; }
+		[[nodiscard]] auto print_spelling() const noexcept -> segmented_choice* { return PrintSpelling; }
+		[[nodiscard]] auto work_folder() const noexcept -> segmented_choice* { return WorkFolder; }
+		/// A custom Claude agent's writing settings, Sent or Not sent.
+		[[nodiscard]] auto writing_settings() const noexcept -> QComboBox* { return WritingSettings; }
+		[[nodiscard]] auto writing_settings_meaning() const noexcept -> QLabel* { return WritingSettingsMeaning; }
+		[[nodiscard]] auto standard_label() const noexcept -> QLabel* { return StandardLabel; }
+		[[nodiscard]] auto reset_button() const noexcept -> QPushButton* { return ResetButton; }
+		/// Shown for: the kind of run the argument list is for.
+		[[nodiscard]] auto shown_for() const noexcept -> QComboBox* { return ShownFor; }
+		/// The live argument list: line, argument, the part it is.
+		[[nodiscard]] auto argument_list() const noexcept -> QTreeWidget* { return ArgumentList; }
+		/// Passes the checks, or the rule it breaks.
+		[[nodiscard]] auto verdict() const noexcept -> QLabel* { return Verdict; }
+		/// Antigravity's standing; hidden for another protocol.
+		[[nodiscard]] auto standing() const noexcept -> QLabel* { return Standing; }
+		/// The kept test result.
+		[[nodiscard]] auto tested() const noexcept -> QLabel* { return Tested; }
+		[[nodiscard]] auto test_button() const noexcept -> QPushButton* { return TestButton; }
+		/// What a test costs, said before it is pressed.
+		[[nodiscard]] auto test_cost() const noexcept -> QLabel* { return TestCost; }
+		/// The last test's table, while its window is open.
+		[[nodiscard]] auto test_table() const noexcept -> QTableWidget* { return TestTable; }
+		/// The window that shows a test's result, while open.
+		[[nodiscard]] auto test_window() const noexcept -> QDialog* { return TestWindow; }
+		/// Takes \p aOutcome as a test's answer, as the host gives it.
+		void take_test(const application::launch_test_outcome& aOutcome, const core::agent_entry& aTested);
+
 	protected:
 		auto event(QEvent* aEvent) -> bool override;
 		void resizeEvent(QResizeEvent* aEvent) override;
 
 	private:
 		/// Owner, 0.5.0 build 75: Add argument drew over the second argument
-		/// row. The wrapped words need more height than the dialog's own
-		/// minimum says, and a window opens at most two thirds of the screen
-		/// tall, so the rows were squeezed. The dialog is kept at least as
-		/// tall as its contents need at its width, within the screen.
+		/// row. The dialog is kept at least as tall as its contents need at
+		/// its width, within the screen.
 		void fit_height();
 		void settle();
 		void offer_efforts();
@@ -100,36 +196,99 @@ namespace bpr::qt {
 		void read_bundle();
 		/// Puts the bundle's program in the field once it is known.
 		void show_bundle_program();
+		/// Builds the Agent tab.
+		auto build_agent_page(const core::agent_entry& aEntry) -> QWidget*;
+		/// Builds the Launch Options tab.
+		auto build_launch_page(const core::agent_entry& aEntry) -> QWidget*;
+		/// Shows \p aProfile's order, forms and groups for the protocol shown.
+		void load_profile(const core::launch_profile& aProfile);
+		/// The profile the tab shows, Delivery aside.
+		[[nodiscard]] auto shown_profile() const -> core::launch_profile;
+		/// Refills the order list from \p aOrder and \p aYours.
+		void fill_order(const std::vector<core::launch_part>& aOrder, const std::vector<core::launch_yours>& aYours);
+		/// The argument list for the kind shown, its verdict and standing.
+		void show_preview(const core::agent_entry& aEntry, const std::optional<application::launch_check_refusal>& aRefusal);
+		void show_tested(const core::agent_entry& aEntry);
+		void show_group_editor();
+		void start_test();
 
 		agent_program_host Host;
 		/// The program a `.app` in the field runs, or why it runs none; none
 		/// while the field names no bundle the host could read.
 		std::optional<std::expected<std::string, core::app_bundle_refusal>> Bundle;
 
-		core::agent_entry     Base;
+		core::agent_entry Base;
+		/// The protocol the Launch Options tab was built for.
+		core::agent_protocol LoadedProtocol = core::agent_protocol::claude_stream_json;
+		/// The profile the tab last showed that could stand: a drag that
+		/// cannot land goes back to it.
+		core::launch_profile ShownProfile;
+		/// The refusal last shown, so a new one brings its kind into view.
+		std::optional<application::launch_check_refusal> ShownRefusal;
+		/// The groups of the reviewer's own arguments, by index.
+		std::vector<std::vector<std::string>> Groups;
+		/// The kept test, as the last test left it.
+		std::optional<core::launch_test_record> LastTest;
+		bool                                    Loading = false;
+
+		QStackedWidget*       Pages                  = nullptr;
+		QAbstractButton*      AgentTab               = nullptr;
+		QAbstractButton*      LaunchTab              = nullptr;
 		QLineEdit*            Name                   = nullptr;
 		QComboBox*            Protocol               = nullptr;
 		QLineEdit*            Program                = nullptr;
+		QLabel*               ProgramLine            = nullptr;
 		argument_list_editor* Arguments              = nullptr;
 		QPlainTextEdit*       Check                  = nullptr;
+		QWidget*              CheckRow               = nullptr;
 		QLineEdit*            Model                  = nullptr;
 		QComboBox*            Effort                 = nullptr;
 		QCheckBox*            StrictChecks           = nullptr;
 		QCheckBox*            LauncherSandbox        = nullptr;
+		QWidget*              LauncherSandboxRow     = nullptr;
 		QLabel*               LauncherSandboxMeaning = nullptr;
-		QComboBox*            ScratchStarts          = nullptr;
-		/// [[BPR-2139]], [[BPR-2140]] (owner, 2026-11-12).
-		QComboBox* McpServers = nullptr;
-		/// [[BPR-2438]], RFC-BPR-0132.
-		QComboBox*        WebSearch     = nullptr;
-		QComboBox*        Instructions  = nullptr;
-		QComboBox*        Skills        = nullptr;
-		QLabel*           SkillsMeaning = nullptr;
-		QCheckBox*        Builds        = nullptr;
-		QLabel*           BuildsMeaning = nullptr;
-		QLabel*           Problem       = nullptr;
-		QDialogButtonBox* Buttons       = nullptr;
-		QPushButton*      ChooseButton  = nullptr;
+		QWidget*              LauncherCard           = nullptr;
+		QCheckBox*            ScratchStarts          = nullptr;
+		segmented_choice*     McpServers             = nullptr;
+		segmented_choice*     WebSearch              = nullptr;
+		QComboBox*            Instructions           = nullptr;
+		QComboBox*            Skills                 = nullptr;
+		QLabel*               SkillsMeaning          = nullptr;
+		QComboBox*            WritingSettings        = nullptr;
+		QWidget*              WritingSettingsRow     = nullptr;
+		QLabel*               WritingSettingsMeaning = nullptr;
+		QCheckBox*            Builds                 = nullptr;
+		QLabel*               BuildsMeaning          = nullptr;
+		QLabel*               StandardLabel          = nullptr;
+		QLabel*               ChangesLabel           = nullptr;
+		QPushButton*          ResetButton            = nullptr;
+		QListWidget*          Order                  = nullptr;
+		QPushButton*          AddBetween             = nullptr;
+		QPushButton*          RemoveGroup            = nullptr;
+		argument_list_editor* YoursEditor            = nullptr;
+		QLabel*               OrderNote              = nullptr;
+		QWidget*              FormsCard              = nullptr;
+		QLabel*               FormsNone              = nullptr;
+		segmented_choice*     Folders                = nullptr;
+		segmented_choice*     Rules                  = nullptr;
+		segmented_choice*     PrintSpelling          = nullptr;
+		segmented_choice*     WorkFolder             = nullptr;
+		QWidget*              FoldersRow             = nullptr;
+		QWidget*              RulesRow               = nullptr;
+		QWidget*              PrintRow               = nullptr;
+		QWidget*              WorkFolderRow          = nullptr;
+		QComboBox*            ShownFor               = nullptr;
+		QTreeWidget*          ArgumentList           = nullptr;
+		QLabel*               Verdict                = nullptr;
+		QLabel*               Standing               = nullptr;
+		QLabel*               Tested                 = nullptr;
+		QPushButton*          TestButton             = nullptr;
+		QLabel*               TestCost               = nullptr;
+		QDialog*              TestWindow             = nullptr;
+		QTableWidget*         TestTable              = nullptr;
+		QLabel*               Problem                = nullptr;
+		QDialogButtonBox*     Buttons                = nullptr;
+		QPushButton*          ChooseButton           = nullptr;
 	};
 
 	/// \brief How a view asks for an entry to be added or edited: the entry

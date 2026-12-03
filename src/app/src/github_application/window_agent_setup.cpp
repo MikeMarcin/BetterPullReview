@@ -2263,15 +2263,29 @@ namespace bpr::app {
 											if (Window != nullptr) {
 												Window->statusBar()->showMessage(aText, 8000);
 											} } } };
-	#if defined(__APPLE__)
-		// [[BPR-2303]]. On macOS an app chosen or typed as an agent's program
-		// runs its main program; the bundle is read here, never in a widget.
 		{
-			const auto host = qt::agent_program_host{ .Choose = { }, .ReadBundle = [](const std::string& aBundle) { return adapters::workspace::read_app_bundle(aBundle); } };
+			auto host = qt::agent_program_host{ };
+	#if defined(__APPLE__)
+			// [[BPR-2303]]. On macOS an app chosen or typed as an agent's program
+			// runs its main program; the bundle is read here, never in a widget.
+			host.ReadBundle = [](const std::string& aBundle) { return adapters::workspace::read_app_bundle(aBundle); };
+	#endif
+			// RFC-BPR-0134 ([[BPR-2484]]). Test this agent runs on the agent
+			// setup's own launcher and lane, only when pressed, and answers on
+			// the window's thread.
+			host.Test = [this](const core::agent_entry& aEntry, std::function<void(application::launch_test_outcome)> aDone) {
+				if (!Closing && AgentSetup) {
+					AgentSetup->test_entry(aEntry, std::move(aDone));
+				}
+			};
+			host.StopTest = [this] {
+				if (!Closing && AgentSetup) {
+					AgentSetup->stop_test();
+				}
+			};
 			Window->agent_programs()->set_editor(qt::default_agent_entry_editor(host));
 			Window->agent_setup()->set_entry_editor(qt::default_agent_entry_editor(host));
 		}
-	#endif
 		Window->agent_programs()->set_dispatch(qt::agent_programs_panel::dispatch{
 			// [[BPR-1859]]. Check agent is the setup's check, and its Stop
 			// the setup's Stop.

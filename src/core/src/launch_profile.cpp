@@ -527,6 +527,17 @@ namespace bpr::core {
 		return { };
 	}
 
+	auto launch_part_pinned(const agent_protocol aProtocol, const launch_part aPart) noexcept -> launch_pin
+	{
+		if (!in_catalogue(aProtocol, aPart)) {
+			return launch_pin::none;
+		}
+		if (aPart == launch_part::subcommand) {
+			return launch_pin::first;
+		}
+		return aPart == launch_part::stdin_marker ? launch_pin::last : launch_pin::none;
+	}
+
 	auto standard_launch_profile(const launch_standard aStandard) -> launch_profile
 	{
 		return { .Base = aStandard, .BaseRevision = launch_standard_revision(aStandard) };
@@ -617,6 +628,7 @@ namespace bpr::core {
 		case launch_profile_problem::placeholder:          return "placeholder";
 		case launch_profile_problem::widens_web_search:    return "widens-web-search";
 		case launch_profile_problem::antigravity_option:   return "antigravity-option";
+		case launch_profile_problem::pinned_part:          return "pinned-part";
 		}
 		return { };
 	}
@@ -634,6 +646,19 @@ namespace bpr::core {
 		for (auto at = aProfile.Order.begin(); at != aProfile.Order.end(); ++at) {
 			if (std::find(at + 1, aProfile.Order.end(), *at) != aProfile.Order.end()) {
 				return launch_profile_problem::repeated_part;
+			}
+		}
+		// [[BPR-2483]]. The subcommand stays first and Codex's `-` last.
+		{
+			const auto order = resolved_launch_order(aProfile);
+			for (auto at = std::size_t{ 0U }; at < order.size(); ++at) {
+				const auto pin = launch_part_pinned(protocol, order[at]);
+				if ((pin == launch_pin::first && at != 0U) || (pin == launch_pin::last && at + 1U != order.size())) {
+					return launch_profile_problem::pinned_part;
+				}
+			}
+			if (std::ranges::any_of(aProfile.Yours, [protocol](const launch_yours& aGroup) { return launch_part_pinned(protocol, aGroup.After) == launch_pin::last; })) {
+				return launch_profile_problem::pinned_part;
 			}
 		}
 		const auto claude = protocol == agent_protocol::claude_stream_json;
@@ -743,5 +768,101 @@ namespace bpr::core {
 			return codex_web_search_problem::search_not_disabled;
 		}
 		return std::nullopt;
+	}
+} // namespace bpr::core
+
+namespace bpr::core {
+	auto stable_name(const launch_test_check aCheck) noexcept -> std::string_view
+	{
+		switch (aCheck) {
+		case launch_test_check::starts:       return "starts";
+		case launch_test_check::signed_in:    return "signed-in";
+		case launch_test_check::folder:       return "folder";
+		case launch_test_check::skills:       return "skills";
+		case launch_test_check::instructions: return "instructions";
+		case launch_test_check::question:     return "question";
+		}
+		return { };
+	}
+
+	auto stable_name(const launch_test_remedy aRemedy) noexcept -> std::string_view
+	{
+		switch (aRemedy) {
+		case launch_test_remedy::none:                    return "none";
+		case launch_test_remedy::write_folders_joined:    return "write-folders-joined";
+		case launch_test_remedy::workspace_option:        return "workspace-option";
+		case launch_test_remedy::print_first:             return "print-first";
+		case launch_test_remedy::skills_copied:           return "skills-copied";
+		case launch_test_remedy::instructions_in_message: return "instructions-in-message";
+		case launch_test_remedy::rules_joined:            return "rules-joined";
+		}
+		return { };
+	}
+
+	namespace {
+		/// The remedy for \p aCheck failing under \p aProfile that the
+		/// profile has not already taken.
+		[[nodiscard]] auto remedy_for(const launch_test_check aCheck, const launch_profile& aProfile) -> launch_test_remedy
+		{
+			const auto claude = protocol_of(aProfile.Base) == agent_protocol::claude_stream_json;
+			switch (aCheck) {
+			case launch_test_check::starts: return launch_test_remedy::none;
+			case launch_test_check::signed_in:
+				return claude && resolved_launch_order(aProfile).front() != launch_part::print ? launch_test_remedy::print_first : launch_test_remedy::none;
+			case launch_test_check::folder:
+				return claude && aProfile.Folders == launch_value_form::separate ? launch_test_remedy::write_folders_joined : launch_test_remedy::workspace_option;
+			case launch_test_check::skills:
+				return aProfile.Skills == skill_delivery::copy ? launch_test_remedy::none : launch_test_remedy::skills_copied;
+			case launch_test_check::instructions:
+				return aProfile.Instructions == agent_instruction_delivery::message ? launch_test_remedy::none : launch_test_remedy::instructions_in_message;
+			case launch_test_check::question:
+				return claude && aProfile.Rules != launch_list_form::commas ? launch_test_remedy::rules_joined : launch_test_remedy::none;
+			}
+			return launch_test_remedy::none;
+		}
+	} // namespace
+
+	auto decide_launch_test(const launch_test_observation& aObserved, const launch_profile& aProfile) -> launch_test_row
+	{
+		using stop       = launch_test_observation::stop;
+		auto       row   = launch_test_row{ };
+		const auto fails = [&aObserved](const launch_test_check aCheck) -> std::optional<bool> {
+			switch (aCheck) {
+			case launch_test_check::starts:    return aObserved.Stopped == stop::did_not_start;
+			case launch_test_check::signed_in: return aObserved.Stopped == stop::not_signed_in;
+			case launch_test_check::folder:    return aObserved.Stopped == stop::wrong_folder;
+			case launch_test_check::skills:
+				if (!aObserved.SkillsAsked) {
+					return std::nullopt;
+				}
+				return aObserved.Stopped == stop::skills_not_loaded;
+			case launch_test_check::instructions: return !aObserved.MarkerSeen;
+			case launch_test_check::question:     return !aObserved.NonceSeen;
+			}
+			return std::nullopt;
+		};
+		for (auto index = std::size_t{ 0U }; index < launch_test_check_count; ++index) {
+			const auto check = static_cast<launch_test_check>(index);
+			if (row.FirstFailure) {
+				row.Marks.at(index) = launch_test_mark::not_reached;
+				continue;
+			}
+			const auto failed = fails(check);
+			if (!failed) {
+				row.Marks.at(index) = launch_test_mark::not_reached;
+			} else if (*failed) {
+				row.Marks.at(index) = launch_test_mark::failed;
+				row.FirstFailure    = check;
+				row.Remedy          = remedy_for(check, aProfile);
+			} else {
+				row.Marks.at(index) = launch_test_mark::passed;
+			}
+		}
+		return row;
+	}
+
+	auto launch_test_version_changed(const launch_test_record& aKept, const std::string_view aReported) noexcept -> bool
+	{
+		return !aKept.Version.empty() && !aReported.empty() && aKept.Version != aReported;
 	}
 } // namespace bpr::core

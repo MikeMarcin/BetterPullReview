@@ -20,6 +20,7 @@
 #include "../support/plain_agent_launch.hpp"
 #include "bpr/adapters/agent/agent_process_launcher.hpp"
 #include "bpr/application/agent_program_resolution.hpp"
+#include "bpr/application/launch_options.hpp"
 #include "bpr/core/agent_entry.hpp"
 #include "bpr/core/antigravity_review_scope.hpp"
 #include "bpr/core/launch_profile.hpp"
@@ -30,6 +31,7 @@
 #include <QTemporaryDir>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -177,6 +179,30 @@ namespace {
 			return Launcher.run(aRequest, 60'000, [this](const application::agent_stream_event& aEvent) { Seen.push_back(aEvent); });
 		}
 
+		/// RFC-BPR-0134 ([[BPR-2484]]). Test this agent for \p aEntry, as
+		/// the setup host makes it: one launch of a review's shape in an
+		/// empty workspace and a scratch folder, its row decided by the core.
+		struct tested
+		{
+			application::launch_test_launch Launch;
+			application::agent_run_result   Result;
+			core::launch_test_row           Row;
+		};
+		[[nodiscard]] auto test(const core::agent_entry& aEntry) -> tested
+		{
+			auto scratch = QTemporaryDir{ };
+			expect(scratch.isValid(), "a scratch folder");
+			const auto folders = application::launch_test_folders{ .Workspace = QDir{ Workspace.path() }.canonicalPath().toStdString(), .Scratch = QDir{ scratch.path() }.canonicalPath().toStdString() };
+			auto       launch  = application::build_launch_test(aEntry, aEntry.Program, folders, "MARIGOLD", "LANTERN", no_parent);
+			expect(launch.has_value(), "the test launch is built");
+			launch->Request.Environment.emplace_back("BPR_FIXTURE_AGENT_STEERABLE", "0");
+			launch->Request.Environment.emplace_back("BPR_FIXTURE_AGENT_PAUSE_MS", "1");
+			Seen.clear();
+			auto result = Launcher.run(launch->Request, 60'000, [this](const application::agent_stream_event& aEvent) { Seen.push_back(aEvent); });
+			auto row    = core::decide_launch_test(application::observe_launch_test(result, *launch), *core::entry_launch_profile(aEntry));
+			return { .Launch = std::move(*launch), .Result = std::move(result), .Row = row };
+		}
+
 		/// The agent as the course made it: on its Standard.
 		[[nodiscard]] auto entry() const -> const core::agent_entry& { return Base; }
 		[[nodiscard]] auto workspace() const -> std::string { return Workspace.path().toStdString(); }
@@ -274,11 +300,98 @@ namespace {
 		const auto kept = c.run(old, run);
 		expect(kept.Outcome == application::agent_run_outcome::failed_to_start && kept.StandardError == application::agent_launch_unsafe_message,
 			   "BPR-2142: the rules left open last are refused before the launch starts: " + said(kept));
+		// RFC-BPR-0134 AC04 ([[BPR-2483]]). Edit agent refuses to save it:
+		// rendered for every kind of run, the rule and the argument are named.
+		const auto refusal = application::inspect_entry_launches(old);
+		expect(refusal.has_value() && !refusal->Rule.empty() && !refusal->Words.empty() && refusal->Argument.has_value(),
+			   "BPR-2142: the profile cannot be saved; the refusal names the rule and the argument");
+		std::cout << "BPR-2142 save refused: " << refusal->Rule << " at argument " << *refusal->Argument << " (" << application::stable_name(refusal->Kind) << "): " << refusal->Words << '\n';
+		expect(!application::inspect_entry_launches(with_launch(c.entry(), claude_launcher())).has_value(), "BPR-2142: its Standard may be saved");
 		const auto byHand = c.run_as_written(c.rendered(old, run));
 		std::cout << "BPR-2142 before, by hand: " << said(byHand) << '\n';
 		expect(!answered(byHand) && byHand.StandardError.find("Input must be provided") != std::string::npos, "BPR-2142: started anyway, the open list takes the launcher's argument");
 		const auto fixed = c.run(with_launch(c.entry(), claude_launcher()), run);
 		expect(answered(fixed), "BPR-2142: on Standard each list is closed and the run answers: " + said(fixed));
+	}
+
+	[[nodiscard]] auto marks(const core::launch_test_row& aRow) -> std::string
+	{
+		auto words = std::string{ };
+		for (auto index = std::size_t{ 0U }; index < core::launch_test_check_count; ++index) {
+			const auto mark = aRow.Marks.at(index);
+			words += std::string{ core::stable_name(static_cast<core::launch_test_check>(index)) } + (mark == core::launch_test_mark::passed ? "=pass " : mark == core::launch_test_mark::failed ? "=fail "
+																																																 : "=- ");
+		}
+		return words + "remedy=" + std::string{ core::stable_name(aRow.Remedy) };
+	}
+
+	/// RFC-BPR-0134 AC07 ([[BPR-2484]]). Test this agent through the
+	/// fixture agent: on Standard every check passes in one launch; through
+	/// a launcher of each Shape card it stops at the check the launcher
+	/// breaks and names the setting that fixes it. AC03: the launch it makes
+	/// is the review the Launch Options tab shows, host-made values aside.
+	void course_test_this_agent(const fixture_agents& aAgents)
+	{
+		{
+			auto       c      = course{ aAgents.Claude, core::agent_protocol::claude_stream_json, { } };
+			const auto passed = c.test(c.entry());
+			std::cout << "Test this agent, Standard: " << marks(passed.Row) << ' ' << said(passed.Result) << '\n';
+			expect(passed.Row.passed() && passed.Launch.SkillsAsked, "Test this agent: on Standard every check passes, the skill among them");
+			const auto  preview = application::preview_entry_launch(c.entry(), application::launch_run_kind::review);
+			const auto& ran     = passed.Launch.Request.Arguments;
+			auto        same    = preview.Arguments.size() == ran.size() && !preview.Refusal;
+			for (auto index = std::size_t{ 0U }; same && index < ran.size(); ++index) {
+				same = preview.Arguments[index] == ran[index] || preview.Arguments[index].find("\u2039") != std::string::npos;
+				if (!same) {
+					std::cout << "preview differs at " << index << ": " << preview.Arguments[index] << " / " << ran[index] << '\n';
+				}
+			}
+			expect(same, "AC03: the tab's review is the list the test started, host-made values aside");
+		}
+		{
+			auto       c    = course{ aAgents.Claude, core::agent_protocol::claude_stream_json, quirk("drops-system-prompt") };
+			const auto lost = c.test(c.entry());
+			std::cout << "Test this agent, drops-system-prompt: " << marks(lost.Row) << '\n';
+			expect(lost.Row.FirstFailure == core::launch_test_check::instructions && lost.Row.Remedy == core::launch_test_remedy::instructions_in_message,
+				   "Test this agent: instructions that never arrive fail Instructions and name the message");
+			auto message         = c.entry();
+			message.Instructions = core::agent_instruction_delivery::message;
+			expect(c.test(message).Row.passed(), "Test this agent: in the message every check passes");
+		}
+		{
+			auto c           = course{ aAgents.Claude, core::agent_protocol::claude_stream_json, quirk("separate-folder-is-start") };
+			auto separate    = c.entry();
+			separate.Launch  = core::launch_profile{ .Base = core::launch_standard::claude_launcher, .Folders = core::launch_value_form::separate };
+			const auto moved = c.test(separate);
+			std::cout << "Test this agent, separate-folder-is-start: " << marks(moved.Row) << '\n';
+			expect(moved.Row.FirstFailure == core::launch_test_check::folder && moved.Row.Remedy == core::launch_test_remedy::write_folders_joined,
+				   "Test this agent: a run started in its scratch folder fails Folder and names --add-dir=PATH");
+		}
+		{
+			auto c     = course{ aAgents.Claude, core::agent_protocol::claude_stream_json, quirk("print-first") };
+			auto order = core::resolved_launch_order(claude_launcher());
+			std::erase(order, core::launch_part::print);
+			order.insert(std::ranges::find(order, core::launch_part::settings_read), core::launch_part::print);
+			auto launch     = claude_launcher();
+			launch.Order    = order;
+			const auto late = c.test(with_launch(c.entry(), launch));
+			std::cout << "Test this agent, print-first: " << marks(late.Row) << '\n';
+			expect(late.Row.FirstFailure == core::launch_test_check::signed_in && late.Row.Remedy == core::launch_test_remedy::print_first,
+				   "Test this agent: print mode late fails Signed in and names print first");
+		}
+		{
+			auto       c       = course{ aAgents.Claude, core::agent_protocol::claude_stream_json, quirk("drops-plugin-folder") };
+			const auto dropped = c.test(c.entry());
+			std::cout << "Test this agent, drops-plugin-folder: " << marks(dropped.Row) << '\n';
+			expect(dropped.Row.FirstFailure == core::launch_test_check::skills && dropped.Row.Remedy == core::launch_test_remedy::skills_copied,
+				   "Test this agent: a skill that never loads fails Skills and names the copy");
+		}
+		{
+			auto       c     = course{ aAgents.Codex, core::agent_protocol::codex_jsonl_exec, { } };
+			const auto codex = c.test(c.entry());
+			std::cout << "Test this agent, Codex: " << marks(codex.Row) << ' ' << said(codex.Result) << '\n';
+			expect(codex.Row.passed(), "Test this agent: Codex on its Standard passes");
+		}
 	}
 
 	/// [[BPR-2140]] (Shape, delivery). A launcher that drops the system
@@ -496,6 +609,7 @@ auto main(int argc, char** argv) -> int
 	course_bpr_2467(agents);
 	course_bpr_2306(agents);
 	course_bpr_2142(agents);
+	course_test_this_agent(agents);
 	course_bpr_2140(agents);
 	course_bpr_2305(agents);
 	course_bpr_2463(agents);
