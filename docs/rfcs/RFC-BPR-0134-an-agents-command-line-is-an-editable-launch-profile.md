@@ -1,8 +1,8 @@
 ---
 id: "RFC-BPR-0134"
 title: "An agent's command line is an editable launch profile, so a launcher's rule change is a setting and not a release"
-status: "Proposed"
-metadata: {"origin":"owner mandate 2026-12-02 (verbatim below), after BPR-2467","inspected_revision":"9f6735f7f; Antigravity CLI (RFC-BPR-0131) and web search (RFC-BPR-0132) read at bc9ab314d after they merged","design_skill":"frontend-design:frontend-design loaded for the surfaces, for the mockups the owner chose between, for the two-tab follow-up and for folding its answers in","attended_review":{"session":"86704c210ea3044ee5c13c78e9e8b97e","state":"~/.mask/attended-review-sessions/bpr-launch-profile-mockups-20261202","status":"handed back 2026-12-03T02:35Z; twelve verdicts recorded","design_copy":"design/ inside the state directory: the mockup sources, their HTML and the rendered images"},"decided":"owner, 2026-12-03, attended review 86704c210ea3044ee5c13c78e9e8b97e: surface 1 C, with the note \"I think I like C if it simplifies the basic agent settings. Although instead of command line maybe it's called Launch Options or similar\"; surface 2 A; surface 3 A; surface 4 B; open questions 1 to 8 accepted as recommended, with no note on question 5's test model","follow_up_review":{"session":"13219bff8f0b04ee9555a217aa10e4fa","state":"~/.mask/attended-review-sessions/bpr-launch-options-tab-20261202","status":"handed back 2026-12-03T05:10Z; four verdicts recorded","design_copy":"design/ inside the state directory: the two-tab mockup sources, their HTML and the rendered images"},"decided_follow_up":"owner, 2026-12-03, attended review 13219bff8f0b04ee9555a217aa10e4fa: all four accepted. Agent tab, with the note \"It's simple enough but those toggle options are ugly, can we use the same toggle style from other settings menu settings? Actually shouldn't those MCP and Web Search be in Agent or Launch Options?\"; the Launch Options tab, no note; Antigravity, with the note \"It should work the same as the codex/claude launch otpions. Includng allowing custom agents with the ACP options.\", which is taken as the decision over the press; tests on the agent's own model, no note","cards":"none allocated; the proposed breakdown uses DRAFT ids","open_questions":0}
+status: "In Progress"
+metadata: {"origin":"owner mandate 2026-12-02 (verbatim below), after BPR-2467","inspected_revision":"9f6735f7f; Antigravity CLI (RFC-BPR-0131) and web search (RFC-BPR-0132) read at bc9ab314d after they merged","design_skill":"frontend-design:frontend-design loaded for the surfaces, for the mockups the owner chose between, for the two-tab follow-up and for folding its answers in","attended_review":{"session":"86704c210ea3044ee5c13c78e9e8b97e","state":"~/.mask/attended-review-sessions/bpr-launch-profile-mockups-20261202","status":"handed back 2026-12-03T02:35Z; twelve verdicts recorded","design_copy":"design/ inside the state directory: the mockup sources, their HTML and the rendered images"},"decided":"owner, 2026-12-03, attended review 86704c210ea3044ee5c13c78e9e8b97e: surface 1 C, with the note \"I think I like C if it simplifies the basic agent settings. Although instead of command line maybe it's called Launch Options or similar\"; surface 2 A; surface 3 A; surface 4 B; open questions 1 to 8 accepted as recommended, with no note on question 5's test model","follow_up_review":{"session":"13219bff8f0b04ee9555a217aa10e4fa","state":"~/.mask/attended-review-sessions/bpr-launch-options-tab-20261202","status":"handed back 2026-12-03T05:10Z; four verdicts recorded","design_copy":"design/ inside the state directory: the two-tab mockup sources, their HTML and the rendered images"},"decided_follow_up":"owner, 2026-12-03, attended review 13219bff8f0b04ee9555a217aa10e4fa: all four accepted. Agent tab, with the note \"It's simple enough but those toggle options are ugly, can we use the same toggle style from other settings menu settings? Actually shouldn't those MCP and Web Search be in Agent or Launch Options?\"; the Launch Options tab, no note; Antigravity, with the note \"It should work the same as the codex/claude launch otpions. Includng allowing custom agents with the ACP options.\", which is taken as the decision over the press; tests on the agent's own model, no note","cards":"BPR-2479..BPR-2488 filed 2026-12-02 (reservation docs/issues/_reservations/BPR-2479--BPR-2488--a04f75b82e4e.json)","milestone_plan":{"id":"launch-profile-v1","path":"docs/rfcs/plans/launch-profile-v1/milestone-plan.json"},"open_questions":0,"milestone_plan":{"id":"launch-profile-v1","path":"docs/rfcs/plans/launch-profile-v1/milestone-plan.json"}}
 depends_on: ["RFC-BPR-0011", "RFC-BPR-0092", "RFC-BPR-0104", "RFC-BPR-0107", "RFC-BPR-0131", "RFC-BPR-0132"]
 ---
 
@@ -17,7 +17,8 @@ The owner, 2026-12-02, verbatim:
 > regressions in a clean way and that will still be easy to set up for the
 > current known behavior
 
-This is a draft. It changes no product source. The first draft's
+Adopted 2026-12-02 (the owner: "yes" to implementing it) and in progress
+through [[BPR-2479]]..[[BPR-2488]]. The first draft's
 observations were read at `9f6735f7f`; Antigravity CLI (RFC-BPR-0131) and web
 search (RFC-BPR-0132) were read at `bc9ab314d`, after they merged. Code is
 named by function rather than by line. The owner chose between mockups of the
@@ -1249,25 +1250,25 @@ before it proceeds. Neither is the owner's to choose.
   written, and is held to AC16, AC18 and the version admission that
   Antigravity CLI added as itself has.
 
-## Proposed cards
+## Cards
 
-Not filed. Ids are provisional.
+Filed 2026-12-02. The [milestone plan](plans/launch-profile-v1/MILESTONES.md) groups them.
 
 | Card | Scope | Stage |
 |---|---|---|
-| DRAFT-0001 | Core: catalogues (Claude, both Codex, Antigravity), `launch_profile`, `launch_intent`, the renderer, the web search expectation, `inspect_antigravity_arguments` and the launch standing, the equivalence lists (AC01, AC15, AC16) | 1: no visible change |
-| DRAFT-0002 | Application and agent adapter: the one launch path; placeholders replace the `--cd` index and `drop_writing_settings`; Check through it (AC03) | 1 |
-| DRAFT-0003 | Store and carry-over: the differences table, Instructions and Skills into Delivery (AC12) | 1 |
-| DRAFT-0004 | Fixture agent quirks and the regression courses (AC08) | 1 |
-| DRAFT-0005 | Qt: Edit agent's two tabs from the Settings pages' rows, switches and segmented choices; the Launch Options editor and the argument list (AC02, AC04, AC05, AC17) | 2 |
-| DRAFT-0006 | Test this agent, its kept result and the version line (AC07) | 2 |
-| DRAFT-0007 | Core remedies; Try this fix and Keep this fix on the failure card; Find a command line that works; the launch report (AC09, AC10) | 3 |
-| DRAFT-0008 | Sharing: file version 5, launch profiles on their own, the import preview (AC06, AC11) | 3 |
-| DRAFT-0009 | The owner's look on a frozen fixture build; the amendments named above; closeout (AC13, AC14) | 4 |
-| DRAFT-0010 | Antigravity: the check at each start and the fixture's start log; **Speaks** offers Antigravity (ACP) for a custom agent; the standing on the tab, the scope line and the launch report (AC18, AC19) | 2 |
+| [[BPR-2479]] | Core: catalogues (Claude, both Codex, Antigravity), `launch_profile`, `launch_intent`, the renderer, the web search expectation, `inspect_antigravity_arguments` and the launch standing, the equivalence lists (AC01, AC15, AC16) | 1: no visible change |
+| [[BPR-2480]] | Application and agent adapter: the one launch path; placeholders replace the `--cd` index and `drop_writing_settings`; Check through it (AC03) | 1 |
+| [[BPR-2481]] | Store and carry-over: the differences table, Instructions and Skills into Delivery (AC12) | 1 |
+| [[BPR-2482]] | Fixture agent quirks and the regression courses (AC08) | 1 |
+| [[BPR-2483]] | Qt: Edit agent's two tabs from the Settings pages' rows, switches and segmented choices; the Launch Options editor and the argument list (AC02, AC04, AC05, AC17) | 2 |
+| [[BPR-2484]] | Test this agent, its kept result and the version line (AC07) | 2 |
+| [[BPR-2485]] | Core remedies; Try this fix and Keep this fix on the failure card; Find a command line that works; the launch report (AC09, AC10) | 3 |
+| [[BPR-2486]] | Sharing: file version 5, launch profiles on their own, the import preview (AC06, AC11) | 3 |
+| [[BPR-2487]] | The owner's look on a frozen fixture build; the amendments named above; closeout (AC13, AC14) | 4 |
+| [[BPR-2488]] | Antigravity: the check at each start and the fixture's start log; **Speaks** offers Antigravity (ACP) for a custom agent; the standing on the tab, the scope line and the launch report (AC18, AC19) | 2 |
 
 A custom agent that speaks Antigravity's ACP cannot be made on `main` today
-(it can only arrive in an import). DRAFT-0010 is the card that adds it. It
+(it can only arrive in an import). [[BPR-2488]] is the card that adds it. It
 starts by establishing the first point under
 [Open questions](#open-questions-for-the-owner).
 
