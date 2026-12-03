@@ -229,6 +229,7 @@ one way to tell a launcher that ignores the process's working folder
 | Standard (Claude Code) | Claude Code added as itself | in nothing |
 | Standard for a launcher (Claude) | every custom Claude agent | in nothing: it is Standard with `writing-settings` not sent, which is what `drop_writing_settings` does today |
 | Standard (Codex JSONL), Standard (Codex App Server) | Codex entries, popular and custom | in nothing |
+| Standard (Antigravity ACP) | Antigravity CLI added as itself (RFC-BPR-0131) | in nothing |
 
 A new or carried-over entry is on its Standard and its dialog shows one quiet
 row. Nothing has to be read, chosen or tested. Each built-in has a revision
@@ -655,8 +656,9 @@ Named here and made only when the cards that need them land:
   environment allowlist.
 - No change to any decoder or to any check on what an agent reports.
 - No profile for the plain-text harness, which is given no arguments.
-  Antigravity CLI (RFC-BPR-0131) gets a catalogue when its launch lands on
-  `main`; web search (RFC-BPR-0132) adds its options as a part.
+  Antigravity CLI (RFC-BPR-0131) is on `main` and is a plain entry: it has
+  its Standard catalogue like the others; web search (RFC-BPR-0132) adds its
+  options as a part.
 - No automatic test, probe or download.
 
 ### Architectural allocation
@@ -695,7 +697,8 @@ ready until it is.
    each stated before the press, none automatic. Open: whether a cheaper
    model may be named for tests, which a launcher's own model names make hard
    to guess.
-6. **May Claude Code and Codex added as themselves be customised?**
+6. **May Claude Code, Codex and Antigravity CLI added as themselves be
+   customised?**
    Recommended: order and spelling yes; not sending a hardening part stays a
    custom agent's.
 7. **Does changing a profile keep the agent's identity and conversations?**
