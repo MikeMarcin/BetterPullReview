@@ -276,7 +276,7 @@ decides (`decide_posted_in`).
   on. The Overview's replies-to-you row turns it off, since a reply that
   mentions me may wait where I never posted.
 - It is off when a pull request opens and is not remembered for the next one,
-  as Fold bots and Replies to you are not. Clear filters, an Overview count's
+  as Replies to you is not. Clear filters, an Overview count's
   drill-down and a thread asked for that it would hide turn it off; the last
   says so ("To show this thread, Discuss turned off Threads you're in.").
 - Emptied, the list says why: "You have not commented in any thread here.",
@@ -3511,7 +3511,9 @@ hairline under the band. From the left: the scope as two segments, **Pull
 request** and **File**, with the file chosen in a menu right after File while
 File is on (hidden otherwise); Only new as a chip with the ring-and-dot glyph
 and the count of threads with new posts in blue; Hide resolved as a chip with
-the struck ring; Fold bots; Threads you're in, with a person's head and
+the struck ring; Fold bots (remembered for the next pull request with Only
+new and Hide resolved, [[BPR-1844]] and [[BPR-2492]]; owner, 2026-12-03:
+"same as all other filter options"); Threads you're in, with a person's head and
 shoulders and its words ([[BPR-2471]], the band's own item like Replies to
 you); Replies to you, with the reply arrow, its words and
 the count of replies to me that still wait in blue (the band's own item, so a

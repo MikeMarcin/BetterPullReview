@@ -1,6 +1,7 @@
 // [[BPR-1844]]. Two windows over one profile memory: each pull request opens
 // with the last filters chosen in any window, and a choice never reaches a
-// window that is already open.
+// window that is already open. [[BPR-2492]]: Discuss's Fold bots too.
+#include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/conversation_finder.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
 #include "bpr/qt/workbench_window.hpp"
@@ -161,6 +162,58 @@ namespace {
 		unread->click();
 		expect(memory.Defaults.ReviewComments == core::view_filter_choice{ .OnlyNew = true, .HideResolved = false }, "choosing the first filter in Settings is remembered for Review's Comments");
 	}
+
+	/// \brief [[BPR-2492]]. The owner, 2026-12-03: Fold bots is remembered
+	/// between pull requests, "same as all other filter options", and the
+	/// next pull request's Discuss folds with it, entered while it loads too.
+	void test_fold_bots_is_remembered_for_the_next_pull_request()
+	{
+		auto                 memory = profile_memory{ };
+		qt::workbench_window window;
+		qt::workbench_window other;
+		memory.attach(window);
+		memory.attach(other);
+		open_pull_request(window);
+		open_pull_request(other);
+		window.choose_modality(qt::review_modality::discuss);
+		process_events();
+		auto* const panel = window.conversation_panel();
+		auto* const bots  = panel->fold_bots_button();
+		expect(!bots->isChecked(), "a fresh profile opens with Fold bots off");
+		bots->click();
+		process_events();
+		expect(memory.Defaults.Discuss == core::view_filter_choice{ .FoldBots = true } && window.view_filters().Discuss.FoldBots, "pressing Fold bots is remembered as Discuss's choice");
+		other.choose_modality(qt::review_modality::discuss);
+		process_events();
+		expect(!other.conversation_panel()->fold_bots_button()->isChecked(), "a window already open keeps its own");
+
+		// The next pull request, Discuss shown as it opens.
+		open_pull_request(window);
+		process_events();
+		expect(bots->isChecked() && panel->cards()->filters().FoldBots, "the next pull request opens with Fold bots on, the list folding with it");
+		expect(window.view_filters().Discuss == core::view_filter_choice{ .FoldBots = true }, "the window's state is the memory it opened with");
+
+		// Review's Comments has no Fold bots: a press there leaves it remembered.
+		window.choose_modality(qt::review_modality::review);
+		process_events();
+		panel->filter_unread_button()->click();
+		process_events();
+		expect(memory.Defaults.Discuss->FoldBots && !memory.Defaults.ReviewComments->FoldBots, "a Review's Comments choice holds no Fold bots and leaves Discuss's");
+
+		// Another window chooses last: off. The first window's next pull
+		// request takes that.
+		open_pull_request(other);
+		other.choose_modality(qt::review_modality::discuss);
+		process_events();
+		expect(other.conversation_panel()->fold_bots_button()->isChecked(), "the other window's next pull request opens with it on");
+		other.conversation_panel()->fold_bots_button()->click();
+		process_events();
+		expect(!memory.Defaults.Discuss->FoldBots, "turned off there, it is remembered off");
+		window.choose_modality(qt::review_modality::discuss);
+		open_pull_request(window);
+		process_events();
+		expect(!bots->isChecked() && !panel->cards()->filters().FoldBots, "and the first window's next pull request opens with it off");
+	}
 }
 
 auto main(int argc, char** argv) -> int
@@ -168,6 +221,7 @@ auto main(int argc, char** argv) -> int
 	QApplication application{ argc, argv };
 	test_two_windows_diverge_and_the_next_pull_request_opens_with_the_memory();
 	test_the_first_filter_preference_seeds_review_comments_and_a_settings_choice_is_remembered();
+	test_fold_bots_is_remembered_for_the_next_pull_request();
 	std::cout << "view-filter-memory-window:pass\n";
 	return EXIT_SUCCESS;
 }

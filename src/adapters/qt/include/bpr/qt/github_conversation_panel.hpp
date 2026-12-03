@@ -194,10 +194,10 @@ namespace bpr::qt {
 		/// \brief [[BPR-0661]]. Sets the drawer's first filter as the preference names it.
 		void apply_first_filter(application::review_comments_filter aFilter);
 		/// \brief [[BPR-1844]]. The filters a pull request opens with: Discuss's
-		/// Only new and Hide resolved, shown when Discuss is next entered (or
-		/// now, while it shows), and Review's Comments'. Each place keeps its
-		/// own, as it does for a reviewer's change; Overview's Comments is
-		/// untouched.
+		/// Only new, Hide resolved and Fold bots ([[BPR-2492]]), shown when
+		/// Discuss is next entered (or now, while it shows), and Review's
+		/// Comments' Only new and Hide resolved. Each place keeps its own, as
+		/// it does for a reviewer's change; Overview's Comments is untouched.
 		void open_with_filters(core::view_filter_choice aDiscuss, core::view_filter_choice aReviewComments);
 		/// \brief [[BPR-1844]]. Told when the reviewer, by hand, changes Only
 		/// new or Hide resolved in Discuss or Review's Comments, or clears
@@ -351,7 +351,8 @@ namespace bpr::qt {
 		QComboBox*           DiscussFileChoice    = nullptr;
 		QToolButton*         FilterUnread         = nullptr;
 		QToolButton*         FilterUnresolved     = nullptr;
-		/// [[BPR-2171]]. Fold bots, Discuss's quick filter, off until chosen.
+		/// [[BPR-2171]]. Fold bots, Discuss's quick filter, remembered with
+		/// Only new and Hide resolved ([[BPR-2492]]).
 		QToolButton* FilterBots = nullptr;
 		/// Replies to you, Discuss's, and who is told what waits.
 		QToolButton* FilterReplies = nullptr;
@@ -394,7 +395,7 @@ namespace bpr::qt {
 		/// the Discuss filters a pull request opens with.
 		std::function<void(core::filter_view, core::view_filter_choice)> FilterChoiceDispatch;
 		core::view_filter_choice                                         DiscussOpening;
-		void                                                             tell_filter_choice() const;
+		void                                                             tell_filter_choice();
 		/// [[BPR-1808]]. Overview's Comments: shown, its filters while it does
 		/// not show, and its filtered-empty message.
 		bool            Conversation = false;

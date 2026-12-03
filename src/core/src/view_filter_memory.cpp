@@ -101,15 +101,15 @@ namespace bpr::core {
 
 	auto stored_view_filter(const view_filter_choice aChoice) noexcept -> std::int64_t
 	{
-		return (aChoice.OnlyNew ? 1 : 0) | (aChoice.HideResolved ? 2 : 0);
+		return (aChoice.OnlyNew ? 1 : 0) | (aChoice.HideResolved ? 2 : 0) | (aChoice.FoldBots ? 4 : 0);
 	}
 
 	auto read_stored_view_filter(const std::int64_t aStored) noexcept -> std::optional<view_filter_choice>
 	{
-		if (aStored < 0 || aStored > 3) {
+		if (aStored < 0 || aStored > 7) {
 			return std::nullopt;
 		}
-		return view_filter_choice{ .OnlyNew = (aStored & 1) != 0, .HideResolved = (aStored & 2) != 0 };
+		return view_filter_choice{ .OnlyNew = (aStored & 1) != 0, .HideResolved = (aStored & 2) != 0, .FoldBots = (aStored & 4) != 0 };
 	}
 
 	auto read_view_filter_memory(const std::optional<stored_view_filter_row>& aRow) noexcept -> view_filter_memory_read

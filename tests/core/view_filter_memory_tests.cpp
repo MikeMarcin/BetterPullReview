@@ -1,6 +1,6 @@
 // [[BPR-1844]]. Discuss, Threads and Review's Comments open with the profile's
 // last choice; each window keeps its own filters; the stored row degrades
-// view by view.
+// view by view. [[BPR-2492]]. Discuss's Fold bots is remembered with them.
 #include "bpr/core/view_filter_memory.hpp"
 
 #include <cstdlib>
@@ -21,6 +21,8 @@ namespace {
 	constexpr auto only_new = view_filter_choice{ .OnlyNew = true, .HideResolved = false };
 	constexpr auto hide     = view_filter_choice{ .OnlyNew = false, .HideResolved = true };
 	constexpr auto both     = view_filter_choice{ .OnlyNew = true, .HideResolved = true };
+	constexpr auto bots     = view_filter_choice{ .FoldBots = true };
+	constexpr auto all      = view_filter_choice{ .OnlyNew = true, .HideResolved = true, .FoldBots = true };
 
 	void test_opening()
 	{
@@ -87,13 +89,29 @@ namespace {
 		expect(c.Discuss == only_new && c.Threads == both && c.ReviewComments == view_filter_choice{ }, "the next pull request opens with the memory");
 	}
 
+	/// [[BPR-2492]]. The owner, 2026-12-03: Fold bots is remembered between
+	/// pull requests, "same as all other filter options".
+	void test_fold_bots_is_remembered()
+	{
+		const auto chosen = choose_view_filter(open_view_filters({ }, { }), filter_view::discuss, view_filter_choice{ .HideResolved = true, .FoldBots = true });
+		expect(chosen.State.Discuss.FoldBots && chosen.Remember && chosen.Remember->Choice.FoldBots, "choosing Fold bots in Discuss shows it and remembers it");
+		const auto memory = remember({ }, *chosen.Remember);
+		const auto next   = open_view_filters(memory, { });
+		expect(next.Discuss == view_filter_choice{ .HideResolved = true, .FoldBots = true }, "the next pull request opens with Fold bots on");
+		const auto read = read_view_filter_memory(stored_view_filter_memory(memory));
+		expect(read.Defaults == memory && !read.Recovered, "and so does a relaunch");
+		const auto off = remember(memory, *choose_view_filter(next, filter_view::discuss, view_filter_choice{ .HideResolved = true }).Remember);
+		expect(!open_view_filters(off, { }).Discuss.FoldBots, "turned off, it is remembered off");
+	}
+
 	void test_stored_form()
 	{
-		for (const auto choice : { view_filter_choice{ }, only_new, hide, both }) {
+		for (const auto choice : { view_filter_choice{ }, only_new, hide, both, bots, all, view_filter_choice{ .HideResolved = true, .FoldBots = true } }) {
 			expect(read_stored_view_filter(stored_view_filter(choice)) == choice, "every choice round-trips through its stored value");
 		}
-		expect(stored_view_filter(both) == 3 && stored_view_filter(hide) == 2, "the stored bits are fixed");
-		expect(!read_stored_view_filter(4) && !read_stored_view_filter(-1), "a value no version wrote is unknown");
+		expect(stored_view_filter(both) == 3 && stored_view_filter(hide) == 2 && stored_view_filter(bots) == 4 && stored_view_filter(all) == 7, "the stored bits are fixed");
+		expect(read_stored_view_filter(3) == both, "a value written before Fold bots was remembered reads with it off");
+		expect(!read_stored_view_filter(8) && !read_stored_view_filter(-1), "a value no version wrote is unknown");
 
 		auto defaults           = view_filter_defaults{ };
 		defaults.Discuss        = both;
@@ -110,7 +128,7 @@ namespace {
 		expect(none == view_filter_memory_read{ }, "nothing stored reads as nothing remembered, writable");
 
 		auto damaged     = stored_view_filter_row{ };
-		damaged.Discuss  = 7;
+		damaged.Discuss  = 8;
 		damaged.Threads  = 1;
 		const auto mixed = read_view_filter_memory(damaged);
 		expect(!mixed.Defaults.Discuss && mixed.Defaults.Threads == only_new && mixed.Recovered && mixed.Writable,
@@ -131,6 +149,7 @@ auto main() -> int
 	test_opening();
 	test_choosing();
 	test_memory_is_per_view_last_writer();
+	test_fold_bots_is_remembered();
 	test_stored_form();
 	test_damaged_and_versioned_rows();
 	std::cout << "view filter memory: ok\n";

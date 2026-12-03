@@ -2029,8 +2029,9 @@ namespace {
 	/// overview status) with fold bots already on it doesnt seem to apply
 	/// properly until i toggle it off and on again." Whenever Discuss shows,
 	/// what it folds is what its chip says: coming from Overview's Comments,
-	/// on the next pull request (which opens with it off) while its
-	/// conversation is still loading, and through the Overview's replies row.
+	/// on the next pull request while its conversation is still loading, and
+	/// through the Overview's replies row. [[BPR-2492]]: the next pull
+	/// request opens with Fold bots as last chosen.
 	void test_fold_bots_folds_whenever_its_chip_is_on()
 	{
 		auto panel = qt::github_conversation_panel{ };
@@ -2066,21 +2067,47 @@ namespace {
 		expect(folds(), "back from Overview's Comments, Discuss folds the bots its chip says it folds");
 
 		// The next pull request opens on Overview and Discuss is entered
-		// before its conversation arrives.
-		panel.set_discuss(false);
-		panel.set_pull_request_conversation(true);
-		panel.clear(QStringLiteral("Loading"));
+		// before its conversation arrives. [[BPR-2492]]: the reviewer's
+		// Fold bots is remembered, so it opens on and folds.
+		const auto nextPullRequest = [&](const std::optional<core::view_filter_choice> aRemembered) {
+			panel.set_discuss(false);
+			panel.set_pull_request_conversation(true);
+			panel.clear(QStringLiteral("Loading"));
+			process_events();
+			panel.set_pull_request_conversation(false);
+			panel.set_discuss(true);
+			process_events();
+			panel.adopt(data, QStringLiteral("4 comments"));
+			// The window opens it with the profile's memory once it arrives.
+			if (aRemembered) {
+				panel.open_with_filters(*aRemembered, { });
+			}
+			process_events();
+		};
+		auto told = std::vector<std::pair<core::filter_view, core::view_filter_choice>>{ };
+		panel.set_filter_choice_dispatch([&told](const core::filter_view aView, const core::view_filter_choice aChoice) { told.emplace_back(aView, aChoice); });
+		bots->click();
+		bots->click();
 		process_events();
-		panel.set_pull_request_conversation(false);
-		panel.set_discuss(true);
-		process_events();
-		panel.adopt(data, QStringLiteral("4 comments"));
-		process_events();
+		expect(told.size() == 2U && told.back().first == core::filter_view::discuss && told.back().second.FoldBots, "pressing Fold bots is told as Discuss's choice, to be remembered");
+		nextPullRequest(std::nullopt);
+		expect(folds(), "entered while it loaded, the next pull request's Discuss folds as the reviewer last chose");
+		nextPullRequest(core::view_filter_choice{ .FoldBots = true });
+		expect(folds(), "and folds still once the window opens it with the remembered Fold bots");
+		nextPullRequest(core::view_filter_choice{ });
 		expect(!bots->isChecked() && !cards->filters().FoldBots && cards->folded_count() == 0U,
-			   "the next pull request opens with Fold bots off, as the chip says, though Discuss was entered while it loaded");
+			   "remembered off (another window chose last), it opens off, the chip and the list agreeing");
 		bots->click();
 		process_events();
 		expect(folds(), "turned on there, it folds");
+		told.clear();
+		panel.clear_filters_button()->click();
+		process_events();
+		expect(!told.empty() && !told.back().second.FoldBots && cards->folded_count() == 0U, "Clear filters turns it off and that is remembered");
+		bots->click();
+		process_events();
+		expect(folds(), "on again");
+		panel.set_filter_choice_dispatch({ });
 
 		// The Overview's replies row: Replies to you lists what waits, which
 		// no fold holds; off again, the bots fold without Fold bots touched.

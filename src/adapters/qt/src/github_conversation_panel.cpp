@@ -621,8 +621,8 @@ namespace bpr::qt {
 			apply_filters();
 			filtersChanged();
 		});
-		// [[BPR-2471]]. Nor is Threads you're in, for now: Fold bots is not
-		// either, and the stored choice holds Only new and Hide resolved.
+		// [[BPR-2471]]. Nor is Threads you're in, for now: the stored choice
+		// holds Only new, Hide resolved and Fold bots.
 		connect(FilterMine, &QToolButton::toggled, this, [this, filtersChanged](bool) {
 			apply_filters();
 			filtersChanged();
@@ -632,6 +632,9 @@ namespace bpr::qt {
 		// only the reviewer's own change is told, and so remembered.
 		connect(FilterUnread, &QToolButton::clicked, this, [this] { tell_filter_choice(); });
 		connect(FilterUnresolved, &QToolButton::clicked, this, [this] { tell_filter_choice(); });
+		// [[BPR-2492]]. Fold bots is remembered as they are (owner,
+		// 2026-12-03: "same as all other filter options").
+		connect(FilterBots, &QToolButton::clicked, this, [this] { tell_filter_choice(); });
 		// The notes laid out anew may hold my draft where the snapshot has
 		// nothing: the page follows them once the pull request is adopted.
 		Cards->set_layout_observer([this] {
@@ -1323,8 +1326,9 @@ namespace bpr::qt {
 		FilterUnresolved->setChecked(false);
 		FilterReplies->setChecked(false);
 		FilterMine->setChecked(false);
-		// [[BPR-2489]]. Off when a pull request opens, as the specification
-		// and [[BPR-2171]] say: it had stayed checked into the next one.
+		// [[BPR-2489]]. Off until the pull request opens with the remembered
+		// choice ([[BPR-2492]], `open_with_filters`): it had stayed checked
+		// into the next one, which then folded nothing.
 		FilterBots->setChecked(false);
 		(Discuss ? ScopeWholePr : ScopeThisFile)->setChecked(true);
 		Retained.clear();
@@ -1641,6 +1645,7 @@ namespace bpr::qt {
 				FilterUnresolved->setChecked(DiscussOpening.HideResolved);
 				FilterReplies->setChecked(false);
 				FilterMine->setChecked(false);
+				FilterBots->setChecked(DiscussOpening.FoldBots);
 				DiscussInitialized = true;
 			} else {
 				(DiscussScope == cards_scope::whole_pull_request ? ScopeWholePr : ScopeThisFile)->setChecked(true);
@@ -1716,10 +1721,13 @@ namespace bpr::qt {
 		};
 		if (Discuss) {
 			present(aDiscuss);
+			// [[BPR-2492]]. Discuss's alone; its toggle applies it to the list.
+			FilterBots->setChecked(aDiscuss.FoldBots);
 			DiscussInitialized = true;
 		} else if (DiscussInitialized) {
 			DiscussFilters.UnreadOnly     = aDiscuss.OnlyNew;
 			DiscussFilters.UnresolvedOnly = aDiscuss.HideResolved;
+			DiscussFilters.FoldBots       = aDiscuss.FoldBots;
 		}
 		// Review's Comments waits in its kept filters while another place
 		// holds the panel, as the first-filter preference does.
@@ -1737,14 +1745,22 @@ namespace bpr::qt {
 		FilterChoiceDispatch = std::move(aDispatch);
 	}
 
-	void github_conversation_panel::tell_filter_choice() const
+	void github_conversation_panel::tell_filter_choice()
 	{
 		// Overview's Comments keeps its filters for itself ([[BPR-1808]]).
-		if (!FilterChoiceDispatch || Conversation) {
+		if (Conversation) {
 			return;
 		}
-		FilterChoiceDispatch(Discuss ? core::filter_view::discuss : core::filter_view::review_comments,
-							 core::view_filter_choice{ .OnlyNew = FilterUnread->isChecked(), .HideResolved = FilterUnresolved->isChecked() });
+		const auto choice = core::view_filter_choice{ .OnlyNew = FilterUnread->isChecked(), .HideResolved = FilterUnresolved->isChecked(), .FoldBots = Discuss && FilterBots->isChecked() };
+		// [[BPR-2492]]. The next pull request opens with this choice unless
+		// another window chooses later; Discuss entered while it loads shows
+		// it already, and the remembered choice is applied once it opens.
+		if (Discuss) {
+			DiscussOpening = choice;
+		}
+		if (FilterChoiceDispatch) {
+			FilterChoiceDispatch(Discuss ? core::filter_view::discuss : core::filter_view::review_comments, choice);
+		}
 	}
 
 	auto github_conversation_panel::filter_unread_button() const noexcept -> QToolButton*
