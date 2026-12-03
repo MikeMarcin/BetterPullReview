@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2496"
+  ],
+  "reserve_for": "enhance-suggestion-reach",
+  "purpose": "",
+  "created": "2026-12-03T22:12:38.052224+00:00",
+  "base": "55f5369108a805448261fb443b71d432dc63c84d"
+}
