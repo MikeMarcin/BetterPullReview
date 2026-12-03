@@ -51,8 +51,7 @@ Prompts.
   path behaving as the base does is expected; an unchanged flag-off path is
   not mentioned, and one that differs from the base is an issue.
 - **AC-c. An unpinned flag in a test is not a finding.** The review
-  built-ins say the test runner sets flags from outside and runs tests with
-  them on and off, so a test that does not pin a flag is raised only when the
+  built-ins say tests can run with flags on and off, so a test that does not pin a flag is raised only when the
   test needs one particular value of the flag to work.
 - **AC-d. Edited copies are told.** The three review built-ins move to
   shipped revision 2, so a reviewer's edited copy written against revision 1
@@ -66,3 +65,9 @@ Prompts.
 Whether a real agent's reviews actually praise less and stop raising flag
 noise is a judgement on real-agent output; it is not run here (looks never
 spend the owner's agent usage) and stays the owner's to observe in use.
+
+## Owner revision, 2026-12-03
+
+The owner: the test-runner wording was context, not something every
+project's runner does. The prompt now says "Tests can run with flags on and
+off" instead.

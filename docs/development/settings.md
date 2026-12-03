@@ -358,8 +358,8 @@ where it is offered. **Restore built-ins…** gives every built-in prompt its
 shipped text, turns it on and puts the surfaces back as they shipped; your own
 prompts are kept. The review prompts (**Review this pull request**, **Review
 {file}** and **Review these commits**) send the review's instructions: what to
-review, the focus, how feature flags are read (an unchanged flag-off path, and
-a test that does not pin a flag the runner sets on and off, are not findings),
+review, the focus, how feature flags are read (an unchanged flag-off path is
+not a finding, nor is a test that leaves a flag unpinned and works either way),
 the sections, praise only for uncommonly good work, the labels, the verdict
 and the tone. **Prompts for** switches between all repositories and one
 repository, whose changes apply only to its pull requests. **Ask > Edit Quick

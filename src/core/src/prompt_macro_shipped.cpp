@@ -115,7 +115,7 @@ namespace bpr::core {
 						  "Focus: correctness first, then security, then what will be hard to maintain or test. Leave formatting to the formatter unless it hides a defect.\n\n"
 						  "Feature flags: new behaviour behind a flag set from outside the code (Roblox's fast flags, for example) must leave the flag-off path behaving as the base does. "
 						  "That is expected, so do not mention a flag-off path that is unchanged; one that differs from the base is an issue. "
-						  "The test runner sets flags from outside and runs the tests with them on and off, so a test that does not pin a flag is not a finding unless it only works with "
+						  "Tests can run with flags on and off, so a test that does not pin a flag is not a finding unless it only works with "
 						  "one value of that flag.\n\n"
 						  "Sections, in this order, leaving out any that would be empty:\n"
 						  "- Must fix: what has to change before this merges.\n"
