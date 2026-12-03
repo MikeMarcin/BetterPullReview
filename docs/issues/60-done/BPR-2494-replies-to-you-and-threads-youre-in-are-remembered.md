@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2494"
 title: "Replies to you and Threads you're in are remembered across pull requests, as Discuss's other filters are"
-status: "In Progress"
+status: "Done"
 rfcs: []
 depends_on: ["BPR-2492"]
 priority: "P2"
 platforms: ["mac", "win", "linux"]
 metadata: {"kind":"ux","reservation":"docs/issues/_reservations/BPR-2494--BPR-2494--d8417703c386.json","origin":"owner, 2026-12-03: Discuss's filters remembered between pull requests, \"same as all other filter options\"; coordinator follow-up to BPR-2492 extending it to Replies to you and Threads you're in","related":["BPR-1844","BPR-2492","BPR-2471","BPR-2171"],"frontend_design":"not loaded: no layout, wording or colour changes; only what Discuss opens with"}
+acceptance: [{"criterion":"AC1","outcome":"pass","revision":"54e9d8dba","evidence":{"kind":"command","command":"ctest --preset dev -R '^core_view_filter_memory$'","detail":"test_replies_and_mine_are_remembered: chosen in Discuss, remembered, opens the next pull request, round-trips the stored row. Bits 8, 16 and 31 fixed; 7 reads with both off; 32 and -1 unknown; damaged 32 degrades only Discuss."}},{"criterion":"AC2","outcome":"pass","revision":"54e9d8dba","evidence":{"kind":"command","command":"ctest --preset dev -R '^sqlite_view_filter_memory_store$'","detail":"Hide resolved, Fold bots, Replies to you and Threads you're in round-trip through view-filters.sqlite3; discuss=64 degrades only Discuss and is repaired."}},{"criterion":"AC3","outcome":"pass","revision":"54e9d8dba","evidence":{"kind":"command","command":"ctest --preset dev -R '^qt_github_conversation_panel$|^qt_view_filter_memory_window$'","detail":"Panel: a press of Replies to you or Threads you're in is told with the flag; off is told; show_replies_to_me tells nothing; open_with_filters with either on opens it on with the list filtered and tells nothing. Window: two presses remembered as Discuss's choice; the next pull request opens with both on and the list filtered; Replies to you turned off is remembered and the next opens so."}},{"criterion":"AC4","outcome":"pass","revision":"54e9d8dba","evidence":{"kind":"command","command":"ctest --preset dev -R '^(qt_composed_github_scale_100|application_profile_multi_window_public_path|application_discuss_busy_public_path|application_replies_to_me_public_path|application_threads_im_in_public_path)$'; format_check.py; tidy.py --warnings-as-errors; verify_documentation.py --root .","detail":"Five composed courses pass; clang-format 22.1.8 check passed; clang-tidy passed on the six changed TUs; DOCUMENTATION_OK."}}]
 ---
 
 # BPR-2494: Replies to you and Threads you're in are remembered
