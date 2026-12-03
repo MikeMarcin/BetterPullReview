@@ -4796,6 +4796,10 @@ namespace bpr::adapters::git {
 							invalid_repository
 					};
 				}
+				if (!application::valid(baseInspection->Tree) || baseInspection->Tree.Algorithm != pair->first.Algorithm
+					|| !application::valid(headInspection->Tree) || headInspection->Tree.Algorithm != pair->second.Algorithm) {
+					return std::unexpected{ application::git_cache_failure::object_mismatch };
+				}
 				auto connected = application::git_process_result<void>{ };
 				if (!aSparse) {
 					connected = State->Process->verify_connectivity(

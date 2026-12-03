@@ -292,7 +292,7 @@ namespace bpr::qt {
 		const auto title = QString::fromStdString(found->Title).simplified();
 		auto*      ask   = new destructive_question(Owner, QStringLiteral("deleteAgentSession"), tr("Delete “%1”?").arg(title.left(60)),
 													tr("BetterPullReview forgets this session: its transcript, name and cost. Its agent workspace is removed too, unless another session of this pull request uses it. "
-													   "The agent’s own session files, such as Claude Code’s or Codex’s, are left alone. This cannot be undone."),
+													   "The agent’s own session files, such as Claude Code’s, Codex’s or Antigravity CLI’s, are left alone. This cannot be undone."),
 													tr("Delete session"));
 		connect(ask, &QDialog::finished, ask, &QObject::deleteLater);
 		connect(ask, &QDialog::accepted, this, [this, aId] {

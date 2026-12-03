@@ -139,7 +139,15 @@ namespace bpr::core {
 	enum class agent_program : std::uint8_t {
 		claude,
 		codex,
+		/// RFC-BPR-0131 ([[BPR-2422]]). Antigravity CLI, `agy` (`agy.exe`
+		/// on Windows).
+		antigravity,
 	};
+
+	/// \brief [[BPR-2422]]. The longest Antigravity session option value a
+	/// model or effort may name. ACP option values are opaque tokens the
+	/// agent reports in its `configOptions`, not words BPR chooses.
+	inline constexpr std::size_t maximum_acp_option_token_bytes = 64U;
 
 	/// \brief [[BPR-1753]], owner look v002 ("Not having a model/effort
 	/// picker in this window bothers the hell out of me"). Whether text can
@@ -148,11 +156,19 @@ namespace bpr::core {
 	/// look v006 ("its effort is missing max"): which words a harness takes
 	/// is the harness's to say (Codex's `model/list`, Claude Code's
 	/// `--help`), not a list kept here.
+	///
+	/// \details [[BPR-2422]]. Antigravity's thinking level is an ACP option
+	/// value, sent in a JSON request and never on a command line: an opaque
+	/// token of at most `maximum_acp_option_token_bytes`, a letter or digit
+	/// followed by letters, digits, `.`, `_`, `-` or `:`, kept as reported
+	/// rather than folded into Claude's and Codex's one-word form.
 	[[nodiscard]] auto valid_agent_effort(agent_program aProgram, std::string_view aEffort) noexcept -> bool;
 
 	/// \brief The effort levels offered before a harness has said its own:
 	/// Claude Code 2.1's `--effort` levels and Codex's reasoning efforts as
-	/// its 0.163 catalog lists them, lowest first.
+	/// its 0.163 catalog lists them, lowest first. None for Antigravity
+	/// ([[BPR-2422]]): its thinking levels come only from the signed-in
+	/// session's options.
 	[[nodiscard]] auto known_agent_efforts(agent_program aProgram) -> std::vector<std::string>;
 
 	/// \brief Where a searched-for program was found. One answer for every
@@ -173,11 +189,22 @@ namespace bpr::core {
 	/// runs. A `HOME` folder is left out when `aHome` is not absolute.
 	[[nodiscard]] auto usual_codex_folders(std::string_view aHome, agent_wrapper_platform aPlatform) -> std::vector<std::string>;
 
+	/// \brief RFC-BPR-0131 ([[BPR-2426]]). The usual install folder an
+	/// Antigravity CLI launch searches after `PATH`: where Google's installer
+	/// puts `agy`.
+	///
+	/// \details On POSIX `HOME/.local/bin`. On Windows
+	/// `LOCALAPPDATA\agy\bin`, the official `install.ps1`'s folder, or
+	/// `HOME\AppData\Local\agy\bin` when `aLocalAppData` is empty or not
+	/// absolute (existing discovery is given only the home folder). A folder
+	/// whose base is not absolute is left out.
+	[[nodiscard]] auto usual_antigravity_folders(std::string_view aHome, std::string_view aLocalAppData, agent_wrapper_platform aPlatform) -> std::vector<std::string>;
+
 	/// \brief [[BPR-1748]]. The ordered places a launch of `aProgram`
 	/// with no saved path looks for it: `aPathVariable`'s entries, then
 	/// `aUsualFolders`, under exactly the rules `claude_search_candidates`
-	/// states, with the program's own name (`codex`, or `codex.exe` on
-	/// Windows).
+	/// states, with the program's own name (`claude`, `codex` or `agy`, with
+	/// `.exe` on Windows).
 	[[nodiscard]] auto agent_search_candidates(agent_program aProgram, std::string_view aPathVariable, std::span<const std::string> aUsualFolders,
 											   agent_wrapper_platform aPlatform) -> std::vector<agent_search_candidate>;
 } // namespace bpr::core

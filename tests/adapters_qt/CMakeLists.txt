@@ -1199,6 +1199,33 @@ if(TARGET bpr_fixture_agent)
         ENVIRONMENT "${bpr_qt_github_common_environment}"
         PASS_REGULAR_EXPRESSION "agent-steering-fixture-tests:pass"
         TIMEOUT 120)
+    # RFC-BPR-0131 ([[BPR-2424]], [[BPR-2425]]). The Antigravity ACP driver
+    # through the real launcher against the fixture agent run as `agy acp`.
+    bpr_add_executable(test_better_pull_review_qt_agent_antigravity_fixture_tests agent_antigravity_fixture_tests.cpp)
+    target_link_libraries(test_better_pull_review_qt_agent_antigravity_fixture_tests PRIVATE BetterPullReview::AdapterAgent BetterPullReview::Platform Qt6::Core $<$<PLATFORM_ID:Windows>:Advapi32>)
+    add_dependencies(test_better_pull_review_qt_agent_antigravity_fixture_tests bpr_fixture_agent)
+    bpr_enable_hardening(test_better_pull_review_qt_agent_antigravity_fixture_tests)
+    bpr_enable_warnings(test_better_pull_review_qt_agent_antigravity_fixture_tests)
+    bpr_add_network_isolated_test(NAME qt_agent_antigravity_fixture
+        COMMAND test_better_pull_review_qt_agent_antigravity_fixture_tests "${CMAKE_BINARY_DIR}/fixture-agent")
+    set_tests_properties(qt_agent_antigravity_fixture PROPERTIES
+        ENVIRONMENT "${bpr_qt_github_common_environment}"
+        PASS_REGULAR_EXPRESSION "agent-antigravity-fixture-tests:pass"
+        TIMEOUT 180)
+    # RFC-BPR-0134 ([[BPR-2482]], AC08). A course per Shape card: an added
+    # agent running the fixture agent with a launcher quirk, through the
+    # entry process and the real launcher.
+    bpr_add_executable(test_better_pull_review_qt_launch_quirk_courses launch_quirk_courses.cpp)
+    target_link_libraries(test_better_pull_review_qt_launch_quirk_courses PRIVATE BetterPullReview::AdapterAgent BetterPullReview::Platform Qt6::Core $<$<PLATFORM_ID:Windows>:Advapi32>)
+    add_dependencies(test_better_pull_review_qt_launch_quirk_courses bpr_fixture_agent)
+    bpr_enable_hardening(test_better_pull_review_qt_launch_quirk_courses)
+    bpr_enable_warnings(test_better_pull_review_qt_launch_quirk_courses)
+    bpr_add_network_isolated_test(NAME qt_launch_quirk_courses
+        COMMAND test_better_pull_review_qt_launch_quirk_courses "${CMAKE_BINARY_DIR}/fixture-agent")
+    set_tests_properties(qt_launch_quirk_courses PROPERTIES
+        ENVIRONMENT "${bpr_qt_github_common_environment}"
+        PASS_REGULAR_EXPRESSION "launch-quirk-courses:pass"
+        TIMEOUT 180)
 endif()
 
 # [[BPR-1301]]. The Claude process wrapper through the real launcher: path
@@ -2372,6 +2399,13 @@ if(BPR_BUILD_AGENT_INTEGRATIONS)
     bpr_enable_warnings(test_agent_codex_launcher_turn)
     bpr_add_network_isolated_test(NAME qt_agent_codex_launcher_turn COMMAND test_agent_codex_launcher_turn)
     set_tests_properties(qt_agent_codex_launcher_turn PROPERTIES ENVIRONMENT "${bpr_qt_github_common_environment}" PASS_REGULAR_EXPRESSION "agent-codex-launcher-turn:pass" TIMEOUT 60)
+    # RFC-BPR-0134 ([[BPR-2485]]). The failure card's Fix row, Try this fix and Keep this fix.
+    bpr_add_executable(test_agent_turn_fix agent_turn_fix_tests.cpp)
+    target_link_libraries(test_agent_turn_fix PRIVATE BetterPullReview::AdapterQt BetterPullReview::Application)
+    bpr_enable_hardening(test_agent_turn_fix)
+    bpr_enable_warnings(test_agent_turn_fix)
+    bpr_add_network_isolated_test(NAME qt_agent_turn_fix COMMAND test_agent_turn_fix)
+    set_tests_properties(qt_agent_turn_fix PROPERTIES ENVIRONMENT "${bpr_qt_github_common_environment}" PASS_REGULAR_EXPRESSION "agent-turn-fix:pass" TIMEOUT 60)
     # [[BPR-2241]]. A restored report's byline says how its turn ended.
     bpr_add_executable(test_agent_restored_byline agent_restored_byline_tests.cpp)
     target_link_libraries(test_agent_restored_byline PRIVATE BetterPullReview::AdapterQt BetterPullReview::Application)

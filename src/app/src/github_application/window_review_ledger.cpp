@@ -1132,7 +1132,10 @@ namespace bpr::app {
 
 		if (aChanges.Conversations && !own) {
 			ReviewLedgerHost->invalidate_conversation_receipts();
-			publish_read_state();
+			// [[BPR-2476]]. Read in another window is read on Home too.
+			if (const auto unseen = publish_read_state(); unseen.has_value()) {
+				refresh_queue_unseen(*unseen);
+			}
 		}
 		if (aChanges.PrivateRecords) {
 			// A sibling may be reading a different file or epoch. Reload

@@ -11,9 +11,11 @@
 #include "bpr/application/tour_agent_drafting.hpp"
 #include "bpr/application/writing_hooks.hpp"
 #include "bpr/core/agent_run_policy.hpp"
+#include "bpr/core/launch_profile.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdlib>
 #include <expected>
 #include <iostream>
@@ -151,6 +153,130 @@ namespace {
 			expect(codexOwn && !has(codexOwn->Arguments, "mcp_servers={}"), "Codex with its own configuration is given no MCP override");
 		}
 		expect(core::parse_agent_mcp_servers("own") == core::agent_mcp_servers::own && !core::parse_agent_mcp_servers("on"), "the setting's names read back");
+	}
+
+	/// RFC-BPR-0132 ([[BPR-2437]], AC01). Web search follows the per-agent
+	/// setting in conversations, merges cleanly with grants on Claude, refuses
+	/// Codex Search only, and stays Off on read-only, Enhance, and fresh runs.
+	void test_web_search_follows_the_agents_setting()
+	{
+		const auto contains = [](const std::vector<std::string>& aArguments, const std::vector<std::string>& aRun) {
+			return std::ranges::search(aArguments, aRun).begin() != aArguments.end();
+		};
+		const auto claude           = profile(core::agent_protocol::claude_stream_json);
+		const auto claudeOff        = application::build_agent_launch(claude, supplement(), reader(), { .Path = core::agent_run_path::agent_tab, .WebSearch = core::agent_web_search::off });
+		const auto claudeSearchOnly = application::build_agent_launch(claude, supplement(), reader(), { .Path = core::agent_run_path::agent_tab, .WebSearch = core::agent_web_search::search_only });
+		const auto claudeOwn        = application::build_agent_launch(claude, supplement(), reader(), { .Path = core::agent_run_path::agent_tab, .WebSearch = core::agent_web_search::own });
+		expect(claudeOff && contains(claudeOff->Arguments, { "--disallowedTools", "WebSearch,WebFetch" }) && !has(claudeOff->Arguments, "--allowedTools"),
+			   "Claude Off passes --disallowedTools WebSearch,WebFetch");
+		expect(claudeSearchOnly && contains(claudeSearchOnly->Arguments, { "--allowedTools", "WebSearch" }) && contains(claudeSearchOnly->Arguments, { "--disallowedTools", "WebFetch" }),
+			   "Claude Search only allows WebSearch and disallows WebFetch");
+		expect(claudeOwn && !has(claudeOwn->Arguments, "--allowedTools") && !has(claudeOwn->Arguments, "--disallowedTools"),
+			   "Claude own configuration passes no web tool flags");
+
+		// With a scratch grant, web search rules merge into single --allowedTools
+		// and --disallowedTools options without leaving a variadic open.
+		const auto grantedSearch = application::build_agent_launch(
+			claude, supplement(), reader(),
+			{ .Grant               = application::agent_launch_grant{ .ScratchFolder = "/tmp/bpr-scratch/run-1" },
+			  .PullRequestCheckout = { "/tmp/bpr-checkout" },
+			  .Path                = core::agent_run_path::agent_tab,
+			  .WebSearch           = core::agent_web_search::search_only });
+		expect(grantedSearch.has_value()
+				   && std::ranges::count(grantedSearch->Arguments, std::string{ "--allowedTools" }) == 1
+				   && std::ranges::count(grantedSearch->Arguments, std::string{ "--disallowedTools" }) == 1
+				   && has(grantedSearch->Arguments, "WebSearch") && has(grantedSearch->Arguments, "WebFetch"),
+			   "Claude Search only merges cleanly with scratch grant tool lists");
+
+		// Codex: Off disables both tools.web_search and top-level web_search;
+		// own passes nothing; search_only is refused (Codex bundles open_page).
+		for (const auto protocol : { core::agent_protocol::codex_app_server, core::agent_protocol::codex_jsonl_exec }) {
+			const auto codexOff        = application::build_agent_launch(profile(protocol), supplement(), reader(), { .Path = core::agent_run_path::agent_tab, .WebSearch = core::agent_web_search::off });
+			const auto codexOwn        = application::build_agent_launch(profile(protocol), supplement(), reader(), { .Path = core::agent_run_path::agent_tab, .WebSearch = core::agent_web_search::own });
+			const auto codexSearchOnly = application::build_agent_launch(profile(protocol), supplement(), reader(), { .Path = core::agent_run_path::agent_tab, .WebSearch = core::agent_web_search::search_only });
+			expect(codexOff && contains(codexOff->Arguments, { "-c", "tools.web_search=false", "-c", "web_search=\"disabled\"", "-c", "features.apps=false" }), "Codex Off passes all web_search overrides");
+			expect(codexOwn && !has(codexOwn->Arguments, "tools.web_search=false") && !has(codexOwn->Arguments, "web_search=\"disabled\"") && !has(codexOwn->Arguments, "features.apps=false"), "Codex own passes no web_search override");
+			expect(!codexSearchOnly && codexSearchOnly.error() == application::agent_launch_failure::invalid_profile, "Codex refuses search_only");
+		}
+
+		// Read-only, Enhance, and every fresh one-off run keep web search Off
+		// under every configured setting.
+		for (const auto setting : { core::agent_web_search::off, core::agent_web_search::search_only, core::agent_web_search::own }) {
+			const auto claudeReadOnly = application::build_agent_launch(claude, supplement(), reader(), { .ReadOnlyTools = true, .Path = core::agent_run_path::tour_field_draft, .WebSearch = setting });
+			expect(claudeReadOnly && claudeReadOnly->WebSearch == core::agent_web_search::off && has(claudeReadOnly->Arguments, "Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"),
+				   "Claude read-only keeps web search off");
+			const auto claudeEnhance = application::build_agent_launch(claude, supplement(), reader(), { .WritingOnly = true, .Path = core::agent_run_path::enhance_writing, .WebSearch = setting });
+			expect(claudeEnhance && claudeEnhance->WebSearch == core::agent_web_search::off && contains(claudeEnhance->Arguments, { "--tools", "" }),
+				   "Claude Enhance keeps web search off");
+			const auto claudeFresh = application::build_agent_launch(claude, supplement(), reader(), { .Path = core::agent_run_path::assistance_first_answer, .WebSearch = setting });
+			expect(claudeFresh && claudeFresh->WebSearch == core::agent_web_search::off && contains(claudeFresh->Arguments, { "--disallowedTools", "WebSearch,WebFetch" }),
+				   "Claude fresh one-off keeps web search off");
+		}
+		for (const auto protocol : { core::agent_protocol::codex_app_server, core::agent_protocol::codex_jsonl_exec }) {
+			for (const auto setting : { core::agent_web_search::off, core::agent_web_search::own }) {
+				const auto codexReadOnly = application::build_agent_launch(profile(protocol), supplement(), reader(), { .ReadOnlyTools = true, .Path = core::agent_run_path::draft_tour_first_draft, .WebSearch = setting });
+				expect(codexReadOnly && codexReadOnly->WebSearch == core::agent_web_search::off && has(codexReadOnly->Arguments, "tools.web_search=false") && has(codexReadOnly->Arguments, "web_search=\"disabled\""),
+					   "Codex read-only keeps web search off");
+				const auto codexFresh = application::build_agent_launch(profile(protocol), supplement(), reader(), { .Path = core::agent_run_path::tour_enhance, .WebSearch = setting });
+				expect(codexFresh && codexFresh->WebSearch == core::agent_web_search::off && has(codexFresh->Arguments, "tools.web_search=false") && has(codexFresh->Arguments, "web_search=\"disabled\""),
+					   "Codex fresh Enhance keeps web search off");
+			}
+		}
+
+		// Turn activity decoding: Claude WebSearch/WebFetch, Codex app-server
+		// webSearch, and Codex exec web_search all report the query.
+		{
+			auto claudeDecoder = application::agent_protocol_decoder{ core::agent_protocol::claude_stream_json };
+			claudeDecoder.report_activity(true);
+			expect(claudeDecoder.push(R"({"type":"system","subtype":"init","session_id":"ws-1","tools":["WebSearch","WebFetch"],"mcp_servers":[]})"
+									  "\n")
+					   .has_value(),
+				   "claude init");
+			const auto wsFrame = claudeDecoder.push(R"({"type":"assistant","session_id":"ws-1","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"t1","name":"WebSearch","input":{"query":"OpenSSL CVE-2026-1234"}},{"type":"tool_use","id":"t2","name":"WebFetch","input":{"url":"https://example.invalid/doc"}}]}})"
+													"\n");
+			expect(wsFrame.has_value()
+					   && std::ranges::any_of(*wsFrame, [](const application::agent_protocol_event& aEvent) { return aEvent.Kind == application::agent_protocol_event_kind::activity && aEvent.Activity && aEvent.Activity->Doing == core::agent_doing::searching && aEvent.Activity->Subject == "OpenSSL CVE-2026-1234"; })
+					   && std::ranges::any_of(*wsFrame, [](const application::agent_protocol_event& aEvent) { return aEvent.Kind == application::agent_protocol_event_kind::activity && aEvent.Activity && aEvent.Activity->Doing == core::agent_doing::reading && aEvent.Activity->Subject == "https://example.invalid/doc"; }),
+				   "Claude WebSearch reports searching with query and WebFetch reports reading with url");
+		}
+		{
+			auto codexApp = application::agent_protocol_decoder{ core::agent_protocol::codex_app_server };
+			codexApp.report_activity(true);
+			expect(codexApp.push(R"({"id":0,"result":{}})"
+								 "\n")
+					   .has_value(),
+				   "init");
+			expect(codexApp.acknowledge_followup(application::agent_protocol_event_kind::initialization_complete).has_value(), "ack init");
+			expect(codexApp.push(R"({"id":1,"result":{"thread":{"id":"th-1"}}})"
+								 "\n")
+					   .has_value(),
+				   "thread");
+			expect(codexApp.acknowledge_followup(application::agent_protocol_event_kind::context_channel_ready).has_value(), "ack thread");
+			expect(codexApp.push(R"({"id":2,"result":{"turn":{"id":"tu-1","status":"inProgress","items":[]}}})"
+								 "\n")
+					   .has_value(),
+				   "turn");
+			const auto ws = codexApp.push(R"({"method":"item/started","params":{"threadId":"th-1","turnId":"tu-1","item":{"id":"ws1","type":"webSearch","query":"Qt 6.12 changelog"}}})"
+										  "\n");
+			expect(ws.has_value() && std::ranges::any_of(*ws, [](const application::agent_protocol_event& aEvent) { return aEvent.Kind == application::agent_protocol_event_kind::activity && aEvent.Activity && aEvent.Activity->Doing == core::agent_doing::searching && aEvent.Activity->Subject == "Qt 6.12 changelog"; }),
+				   "Codex app-server webSearch reports searching with query");
+		}
+		{
+			auto codexExec = application::agent_protocol_decoder{ core::agent_protocol::codex_jsonl_exec };
+			codexExec.report_activity(true);
+			expect(codexExec.push(R"({"type":"thread.started","thread_id":"th-2"})"
+								  "\n")
+					   .has_value(),
+				   "thread");
+			expect(codexExec.push(R"({"type":"turn.started"})"
+								  "\n")
+					   .has_value(),
+				   "turn");
+			const auto ws = codexExec.push(R"({"type":"item.completed","item":{"id":"ws2","type":"web_search","action":{"type":"search","query":"SQLite STRICT tables"}}})"
+										   "\n");
+			expect(ws.has_value() && std::ranges::any_of(*ws, [](const application::agent_protocol_event& aEvent) { return aEvent.Kind == application::agent_protocol_event_kind::activity && aEvent.Activity && aEvent.Activity->Doing == core::agent_doing::searching && aEvent.Activity->Subject == "SQLite STRICT tables"; }),
+				   "Codex exec web_search reports searching with action query");
+		}
 	}
 
 	/// RFC-BPR-0104 AC11 (amended 2026-11-19, [[BPR-2306]]). In every Claude
@@ -615,6 +741,17 @@ namespace {
 				   && probe.Arguments[index_of(probe.Arguments, "--output-format") + 1U] == "stream-json" && has(probe.Arguments, "--verbose"),
 			   "the turn is tool-free, keeps no session, loads no MCP server and answers in stream JSON");
 		expect(!core::inspect_claude_arguments(probe.Arguments, { .UserSettingsOnly = true, .McpOff = true }), "and keeps every rule a restricted Claude launch keeps");
+		// RFC-BPR-0134 ([[BPR-2480]]). A custom agent's check renders through
+		// its own Standard, as its runs do: a launcher's sends none of this
+		// app's writing settings and keeps every other rule.
+		const auto launcher = application::build_claude_stream_probe(claude, "/opt/tools/launcher", leading, reader(), application::agent_run_checks::strict, core::standard_launch_profile(core::launch_standard::claude_launcher));
+		expect(has(probe.Arguments, "--settings") && !has(launcher.Arguments, "--settings"), "a launcher's check sends no writing settings");
+		auto withoutSettings = probe.Arguments;
+		if (const auto at = index_of(withoutSettings, "--settings"); at + 1U < withoutSettings.size()) {
+			const auto first = withoutSettings.begin() + static_cast<std::ptrdiff_t>(at);
+			withoutSettings.erase(first, first + 2);
+		}
+		expect(launcher.Arguments == withoutSettings, "and is otherwise the same turn");
 		expect(probe.WritingOnly && application::names_agent_folder(probe) && probe.Path == core::agent_run_path::agent_check, "it runs in an empty folder of its own");
 		expect(probe.Input.starts_with(R"({"type":"user")") && probe.Input.find(application::claude_stream_probe_question) != std::string::npos && probe.Input.ends_with("}}\n"),
 			   "the question is one stream JSON user message");
@@ -865,6 +1002,7 @@ auto main(const int aCount, char** aArguments) -> int
 	test_every_launch_path_has_the_owners_session_mode();
 	test_each_launch_path_launches_in_its_session_mode();
 	test_mcp_servers_follow_the_agents_setting();
+	test_web_search_follows_the_agents_setting();
 	test_options_with_several_values_are_followed_by_another_option();
 	test_every_claude_launch_keeps_the_audited_rules();
 	test_every_claude_launch_kind_gives_p_first();

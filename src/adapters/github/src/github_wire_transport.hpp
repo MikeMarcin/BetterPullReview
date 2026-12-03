@@ -13,10 +13,15 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <variant>
 #include <vector>
+
+namespace bpr::application {
+	struct personal_discovery_request;
+}
 
 namespace bpr::adapters::github::detail {
 	/// \brief The request a wire exchange belongs to.
@@ -170,6 +175,11 @@ namespace bpr::adapters::github::detail {
 	public:
 		/// \brief Fresh operation authority; a null owner means this transport has no scoped credential.
 		[[nodiscard]] virtual auto begin_operation(std::stop_token) -> github_wire_operation { return std::shared_ptr<github_wire_transport_port>{ }; }
+		/// \brief Opens a foreground PR snapshot read under its request's authority.
+		[[nodiscard]] virtual auto begin_pull_request(const application::github_pull_request_provider_request&, std::stop_token aStop) -> github_wire_operation
+		{
+			return begin_operation(aStop);
+		}
 		/// \brief [[BPR-1680]]. How many background lanes this transport has:
 		/// lanes whose requests run beside the ones it performs itself, each
 		/// its own serialized lane. Zero, the default, means every request of
@@ -182,6 +192,11 @@ namespace bpr::adapters::github::detail {
 		[[nodiscard]] virtual auto begin_background_operation(std::size_t, std::stop_token) -> github_wire_operation
 		{
 			return std::unexpected{ application::github_provider_error{ .Failure = application::github_provider_failure::unavailable } };
+		}
+		/// Opens one Home discovery operation on its assigned lane.
+		[[nodiscard]] virtual auto begin_personal_discovery(const application::personal_discovery_request&, std::optional<std::size_t> aLane, std::stop_token aStop) -> github_wire_operation
+		{
+			return aLane ? begin_background_operation(*aLane, aStop) : begin_operation(aStop);
 		}
 		[[nodiscard]] virtual auto strict_cli() const noexcept -> bool { return false; }
 		/// \brief [[BPR-1846]]. Fetches avatars API addresses through the

@@ -258,12 +258,19 @@ namespace bpr::core {
 	};
 	[[nodiscard]] auto stable_name(brief_file_status aStatus) noexcept -> std::string_view;
 
+	/// \brief RFC-BPR-0131 ([[BPR-2427]]). All the changed files' patches
+	/// one brief carries together, for Review context only.
+	inline constexpr std::size_t maximum_brief_patch_bytes = 512U * 1024U;
+
 	/// \brief One changed file of the pull request.
 	struct brief_changed_file
 	{
 		std::string                Path;
 		std::optional<std::string> PreviousPath;
 		brief_file_status          Status = brief_file_status::modified;
+		/// [[BPR-2427]]. Its patch at the head, GitHub's unified diff hunks;
+		/// sent only to a Review context only run, which has no files.
+		std::optional<std::string> Patch;
 
 		auto operator<=>(const brief_changed_file&) const = default;
 	};
@@ -308,6 +315,10 @@ namespace bpr::core {
 		/// [[BPR-1873]]. Only the pull request's files at the head: a sparse
 		/// review with no linked clone. The name is kept for the brief's wire.
 		private_snapshot,
+		/// RFC-BPR-0131 ([[BPR-2427]]). Review context only: no checkout and
+		/// no repository tools, an empty folder; the brief carries the
+		/// changed files' patches as text.
+		review_context_only,
 	};
 	[[nodiscard]] auto stable_name(brief_workspace aWorkspace) noexcept -> std::string_view;
 
@@ -363,12 +374,15 @@ namespace bpr::core {
 	/// already read on GitHub, plus the skill; no field holds a credential.
 	struct supplement_brief
 	{
-		std::string                       Title;
-		std::string                       Description;
-		std::size_t                       DescriptionCutBytes = 0U;
-		std::string                       BaseBranch;
-		std::vector<brief_changed_file>   Files;
-		std::size_t                       FilesOmitted = 0U;
+		std::string                     Title;
+		std::string                     Description;
+		std::size_t                     DescriptionCutBytes = 0U;
+		std::string                     BaseBranch;
+		std::vector<brief_changed_file> Files;
+		std::size_t                     FilesOmitted = 0U;
+		/// [[BPR-2427]]. Patches left out, each whole, to keep the files'
+		/// patches within `maximum_brief_patch_bytes`.
+		std::size_t                       PatchesOmitted = 0U;
 		std::vector<brief_thread>         Threads;
 		std::size_t                       ThreadsOmitted = 0U;
 		brief_workspace                   Workspace      = brief_workspace::private_copy;

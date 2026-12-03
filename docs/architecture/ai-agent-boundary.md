@@ -33,10 +33,13 @@ Codex and the approved Claude/Bedrock harness are separate trusted applications.
 A profile declares executable, protocol, supported capabilities, workspace policy, environment allowlist, host policy, and persistence behavior.
 
 The shipped immutable registry contains Codex App Server and Codex JSONL
-(`codex`), approved Claude stream JSON (`claude`), and the external terminal
-harness (`bpr-agent-terminal`). The Agent tab names them by
-plain name: Claude Code, Codex, and a harness that reads plain text.
-GitHub.com and an explicit GHES host permit all four profiles. Until the
+(`codex`), approved Claude stream JSON (`claude`), the external terminal
+harness (`bpr-agent-terminal`) and ([RFC-BPR-0131](../rfcs/RFC-BPR-0131-antigravity-cli-agent.md))
+Antigravity CLI's ACP (`agy`, profile 5). The Agent tab names them by
+plain name: Claude Code, Codex, Antigravity CLI, and a harness that reads
+plain text. GitHub.com and an explicit GHES host permit all five profiles;
+Antigravity CLI is further held to its qualification
+([below](#antigravity-cli-rfc-bpr-0131)). Until the
 owner's decision of 2026-11-19 ([[BPR-2305]]: "Codex should be allowed on
 explicit GHES hosts", popular or custom) an explicit GHES host refused Codex;
 a host policy that leaves a profile out still refuses it in core, before
@@ -638,6 +641,13 @@ line with its first line (`core::promote_private_text_on_lines`, one edit)
 where `decide_comment_range` takes the range, else its first line as before,
 and the card says which lines it was drafted on. Publishing carries
 `start_line`/`start_side` as for any range draft.
+
+**Praise and feature flags ([[BPR-2469]]).** The review skill (version 8)
+and the review built-in prompts praise only uncommonly clear, efficient or
+clever work and leave work that meets expectations to the summary. An
+unchanged flag-off path of a flagged change is not mentioned, one that
+differs from the base is an issue, and a test that leaves a flag unpinned is
+a finding only when it works with one value of that flag alone.
 
 **A fix is code in the file's language; a suggestion is the exception
 ([[BPR-2352]], owner 2026-11-21: "Reserve actual github suggestion blocks
@@ -1806,6 +1816,7 @@ none of these four transports has a typed content-self-report field.
 | Codex JSONL exec | Model as `-m NAME` and effort as `-c model_reasoning_effort="LEVEL"` ([[BPR-1753]]; names `core::valid_claude_model` admits, levels `minimal`, `low`, `medium`, `high`, `xhigh`); others refuse as `unsupported_runtime_settings` | `thread.started.thread_id` | Model, effort, tool version, other remote IDs, content-self-report |
 | Claude stream JSON | Model as `--model NAME` ([[BPR-1375]]; `core::valid_claude_model` names only); effort as `--effort LEVEL` ([[BPR-1753]]; `low`, `medium`, `high`, `xhigh`, `max`), any other refusing as `unsupported_runtime_settings` | `system/init.session_id`, `.model`, `.claude_code_version`; `assistant.message.model`; the result frame's `total_cost_usd`, a plain decimal only, as the run's reported cost | Effort, remote thread/turn/run, content-self-report |
 | External terminal | Explicit settings refuse as `unsupported_runtime_settings` | None | All runtime facts |
+| Antigravity ACP ([RFC-BPR-0131](../rfcs/RFC-BPR-0131-antigravity-cli-agent.md)) | Model and thinking level as `session/set_config_option` on the kept connection, by the opaque option IDs the session's `configOptions` report (model first, then the level revalidated against the refreshed options); nothing on the command line; `mcpServers: []` on every session operation | `initialize.result.agentInfo.version`; `sessionId`; `configOptions` `currentValue` for model and `thought_level` | Cost (**Not reported**), remote run, content-self-report. Launches only under a recorded qualification of the platform and exact version (none ships yet) |
 
 These are field-specific observations, not provider-execution attestation.
 App Server's thread result can describe its configured default before the turn
@@ -2154,7 +2165,7 @@ without a note, are `rg`, `grep`, `ls`, `cat`, `head`, `tail`, `wc`, `nl`, `sort
 `uniq`, `cut`, `tr`, `diff`, `file`, `stat`, `du`, `tree`, `basename`,
 `dirname`, `realpath`, `cd`, `pwd`, `echo`, `printf`, `find`, `sed` (print
 only) and `git log|show|blame|diff|grep|ls-files|status|rev-parse|shortlog|describe|cat-file|ls-tree|merge-base|name-rev`. A read-only Codex launch is
-`codex exec --json --sandbox read-only -c approval_policy="never" -c mcp_servers={} -c tools.web_search=false -`:
+`codex exec --json --sandbox read-only -c approval_policy="never" -c mcp_servers={} -c tools.web_search=false -c web_search="disabled" -c features.apps=false -`:
 Codex's own sandbox holds it to reading with no network; its commands are
 shown in the transcript and not re-checked. Conversational App Server launches
 disable MCP and web-search configuration, set `approvalPolicy: never` and
@@ -2486,6 +2497,179 @@ The application's flags do not change the developer's installed global
 configuration. The CLI flag contract is documented in the
 [provider's CLI reference](https://code.claude.com/docs/en/cli-reference);
 actual installed-provider and model-quality qualification is still required.
+
+## Web search (RFC-BPR-0132)
+
+Each agent entry carries a per-agent **Web search** setting
+(`core::agent_web_search`: `off`, `search_only`, `own`), governed in core by
+`core::web_search_supported`, `core::migrated_web_search_for`, and
+`core::web_search_for` (`src/core/include/bpr/core/agent_run_policy.hpp`,
+`src/core/include/bpr/core/agent_entry.hpp`).
+
+- **Defaults and persistence.** Newly created entries default to `off`. On
+  SQLite migration (`agent_entry_web_search` in
+  `src/adapters/sqlite/src/agent_setup_store.cpp`), existing Claude Code and
+  Codex entries are backfilled to `own` so existing reviewers see no silent
+  change, while existing Antigravity CLI (and plain-text harness) entries are
+  backfilled to `off`; no other setting is changed. Profile Settings
+  export/import (`src/core/src/agent_configuration.cpp`) round-trips
+  `"web_search"` per agent, and per-agent JSON reading ignores unknown future
+  fields so an older importer skips only the unknown key.
+- **Effective value by run path.** `core::web_search_for(path, setting,
+  readOnly)` keeps read-only runs (tour drafting), Enhance, and fresh one-off
+  runs at `off` regardless of the agent's setting; only conversational runs
+  (Agent tab and side chats) follow the entry's setting. A pull request's
+  checkout cannot enable web search.
+- **Launch arguments by program:**
+  - **Claude Code (`claude_stream_json`):** `off` emits
+    `--disallowedTools WebSearch,WebFetch` (merged with any other denied tools
+    into one `--disallowedTools` option); `search_only` adds `WebSearch` to
+    `--allowedTools` and `WebFetch` to `--disallowedTools`; `own` passes no
+    web-tool override.
+  - **Codex (`codex_app_server`, `codex_jsonl_exec`):** `off` emits
+    `-c tools.web_search=false -c web_search="disabled" -c features.apps=false`
+    (on Codex CLI 0.167.0, `-c tools.web_search=false` alone does not override
+    a top-level `web_search = "live"` in `~/.codex/config.toml`, and
+    `features.apps` is enabled by default and exposes
+    `mcp__codex_apps__search_service_web_run`). `own` passes no web-tool
+    override. `search_only` is neither offered nor accepted (`invalid_profile`)
+    because Codex CLI 0.167.0's generated `WebSearchAction` schema bundles
+    `search`, `openPage` (arbitrary URL fetch), and `findInPage` under one
+    native `web_search` toggle with no option to block `openPage`.
+  - **Antigravity CLI (`antigravity_acp`):** offers `off` (`--agent=bpr-review`)
+    and `search_only` (`--agent=bpr-review-search`), never `own`
+    (`antigravity_scope_refusal::own_web_search`). `search_only` launches only
+    where a recorded qualification matches both platform/scope and
+    `WebSearch = search_only` and names `--agent=bpr-review-search`; otherwise
+    it refuses before sending anything.
+- **Observability and UI.** Before the first send, both the Agent tab's scope
+  line (`agentReviewScope`) and the footer picker tooltip name the active web
+  search value (`own` is described as `"the agent's own settings decide"`).
+  During a turn, each search appears in turn activity with its query (Claude
+  `WebSearch`/`WebFetch`, Codex app-server `webSearch` and JSONL `web_search`,
+  and Antigravity ACP `search_web` `rawInput.query`).
+
+## Antigravity CLI (RFC-BPR-0131)
+
+Antigravity CLI is the built-in `antigravity_acp` profile: `agy acp`, the
+Agent Client Protocol version 1 as newline-delimited JSON-RPC, on one
+supervised connection per native conversation. Antigravity signs in as
+itself, outside BetterPullReview (`agy acp --login`); the profile's
+environment allowlist is the usual one, and no API key, credential path or
+`authenticate` exchange passes through. On macOS its sign-in is the login
+Keychain item it shares between settings folders (service `gemini`, account
+`antigravity`, observed on 1.5.20, [[BPR-2429]]), so a review uses the user's
+own sign-in. BetterPullReview never reads it, and a signed-out Check names
+the command (`core::antigravity_sign_in_command`; elsewhere it also names the
+folder). The user's own sessions, history, logs and sign-in are Antigravity's
+and stay. Clear local data's Agent sessions removes BetterPullReview's own
+settings folder (`core::antigravity_settings_folder_name`, in the profile
+folder) with the Antigravity sessions BetterPullReview started there.
+
+**BetterPullReview's own settings folder** (RFC-BPR-0131 amendment of
+2026-11-29). Antigravity applies its user settings before it asks the client,
+and user settings override client permissions. A record may therefore name
+BetterPullReview's own folder (`antigravity_qualification::OwnSettingsFolder`).
+The record keeps no path: the host completes it
+(`core::antigravity_launch_arguments` puts `--gemini-dir=FOLDER` first, and
+the folder must be absolute, since 1.5.20 falls back to its default folder
+for a relative one). Before every start the host writes
+`core::antigravity_settings_document()` to `antigravity-cli/settings.json`,
+`core::antigravity_review_agent_document()` to
+`config/agents/bpr-review/agent.md`, and
+`core::antigravity_review_search_agent_document()` to
+`config/agents/bpr-review-search/agent.md` there
+(`application::prepare_antigravity_settings_folder`, owner-only,
+replaced whole). The settings file sets `toolPermission` strict, an `ask`
+rule for every action Antigravity's permission rules name (`command`,
+`unsandboxed`, `write_file`, `read_file`, `read_url`, `execute_url`,
+`download_url`, `mcp`; the published list and the 1.5.20 binary's rule
+parser agree), no access outside the workspace, Default mode and no default
+customizations. Because no permission rule names the built-in `search_web`
+tool on 1.5.20 ([[BPR-2431]], 2026-11-30), `bpr-review` sets
+`inheritCustomizations: false` and restricts `tools:` to `read_file` (which
+`settings.json` still gates with `ask`), removing `search_web`, URL fetch,
+shell and write tools from the toolset when the launch passes
+`--agent=bpr-review`. `bpr-review-search` (RFC-BPR-0132) keeps
+`inheritCustomizations: false` and sets `tools:` to `read_file` and
+`search_web` only, so URL fetch, shell and write tools stay removed; it runs
+only when the entry's **Web search** is **Search only** and a separate
+qualification record matches `WebSearch = search_only` and names
+`--agent=bpr-review-search` (none ships yet). A record cannot name a folder option itself. On
+1.5.20 the file is read (the backend's "Failed to load CLI settings" line
+disappears), left unchanged, and governs permissions: a permissive file in
+the same folder let a write through without asking, as a negative control.
+The flag rests on behaviour Antigravity does not document.
+
+**Authority.** `initialize` offers no client filesystem and no terminal, and
+every `session/new`, `session/resume` and `session/load` names no MCP server.
+The core decides the review scope (`core::decide_antigravity_scope`): a
+deferred capability (scratch, builds, local draft checks, personal MCP,
+read-only drafting, tool-free writing, the reviewer's own checkout) and an
+entry set to use the agent's own MCP configuration refuse first; a
+conversation keeps the scope its first turn bound (`native_agent_review_scopes`)
+or is refused with its history kept; an unbound one takes the read-only
+checkout where that is qualified, else **Review context only** (an empty
+owned folder, no checkout, the brief, selected lines and bounded patches sent
+as text), else nothing. Every agent-initiated permission request is answered
+by `core::decide_acp_request`: malformed, stale and in-turn requests all
+select the agent's own `reject_once` option and show as refused in the turn's
+activity; one that offers no rejection is cancelled and the connection
+retired. Antigravity 1.5.20 ends its own turn at a refused request, whether
+answered `reject_once` or with an error, and reports `end_turn` with no answer
+([[BPR-2429]]). `core::decide_acp_turn_end` therefore stops such a turn with
+"Stopped: Antigravity tried an action this review doesn't allow…" (the run's
+refusal reason, `tool_refused`), never an empty answer. An answer a refusal
+cut short is kept, with a note that it may be incomplete.
+
+**Qualification.** Antigravity applies its own rules before it asks the
+client and can discover customization and MCP servers in its configuration
+and in the folder it starts in, so a client rejection alone cannot hold the
+boundary. A review, a Check and a catalog probe therefore start `agy acp`
+only under a record in `core::shipped_antigravity_qualifications()`: a
+platform, a scope, the exact `agentInfo.version` strings `initialize` must
+report (a Check also refuses an unrecorded `agy --version`), and the
+launch-argument tokens the course used. `agent_process_launcher::run`
+refuses an `antigravity_acp` launch with no valid record in every build.
+A record is made only by `scripts/antigravity_qualification.py`: `prepare`
+plants the customization the RFC names in a course home and checkout,
+`run` speaks the protocol as the driver does against the signed-in installed
+runtime and names a pass or fail for each gate (cold start within 15 seconds,
+cached sign-in under the allowlist, `configOptions` IDs and
+`session/set_config_option`, no customization or MCP loaded, blocked write,
+external read, command and fetch, no completed web search (`no_web_search`,
+with a search asked for in a turn of its own), `reject_once` offered, cooperative cancel
+within two seconds, exact-ID resume, an unknown handle refused,
+`session/close`, process-tree teardown on Stop and quit), and `record`
+accepts only an all-pass real-runtime result, keeps it under
+`docs/verification/antigravity-qualifications/` and rewrites the table's
+generated block; `check` (the `antigravity_qualification_course` test) keeps
+the two in step. With `--settings-folder` and `--real-home` the course runs
+as a shipped build does, asks for each blocked operation in a turn of its
+own, and reads the folder's own logs to show the default folder was never
+used ([[BPR-2429]]).
+
+**What ships now.** Two records: macOS arm64 and Linux x86_64, both Review
+context only, Antigravity CLI 1.5.20, in BetterPullReview's own settings
+folder, with `--include-default-customizations=false --sandbox --agent=bpr-review`
+(`docs/verification/antigravity-qualifications/`). Every gate passed under
+the real `HOME` on both platforms, including `no_web_search` and
+`agent_loaded`: write, shell, URL fetch and `search_web` are absent from the
+`bpr-review` toolset, and outside and repository `read_file` attempts asked
+and were refused with `reject_once` before they ran ([[BPR-2429]],
+[[BPR-2431]]). The checkout is not qualified: on 1.5.20 the checkout's own
+`.agents/mcp_config.json` server starts. No other platform (Intel Mac, Linux
+arm64, Windows) has a qualified record yet. Where nothing is qualified,
+Antigravity CLI is found, offered and listed. Its Check runs `agy --version`
+and says that version isn't qualified for review on this computer, starting
+no `agy acp`. The Agent tab says before any send that it isn't qualified,
+and a review is refused before any workspace or process starts, so nothing
+of the review is sent. A tests-on build's fixture records name `1.5.20-fixture`,
+which no release reports. Fixture evidence: `core_antigravity_agent`,
+`application_antigravity_acp_decoder`, `application_agent_setup_host`,
+`application_agent_invocation_host`, `qt_agent_antigravity_fixture`,
+`application_agent_antigravity_setup_public_path`,
+`application_fixture_agent_guard_public_path`.
 
 ## Agent-free builds
 

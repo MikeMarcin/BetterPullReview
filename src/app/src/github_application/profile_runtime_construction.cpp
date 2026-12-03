@@ -271,22 +271,24 @@ namespace bpr::app {
 				= aFixtureOptions.DisableFindingQueueComposition;
 			ExternalAgentExecutable
 				= aFixtureOptions.ExternalAgentExecutable;
-			CodexAgentExecutable    = aFixtureOptions.CodexAgentExecutable;
-			SparseAgentSetupLook    = aFixtureOptions.SparseAgentSetupLook;
-			PromptExamplesLook      = aFixtureOptions.PromptExamplesLook;
-			ClaudeAgentExecutable   = aFixtureOptions.ClaudeAgentExecutable;
-			PersonalSkillHome       = aFixtureOptions.PersonalSkillHome;
-			ClaudeSearch            = aFixtureOptions.ClaudeSearch;
-			CodexSearch             = aFixtureOptions.CodexSearch;
-			RegisteredDeviceCourse  = aFixtureOptions.RegisteredDeviceCourse;
-			DeviceRefreshCourse     = aFixtureOptions.DeviceRefreshCourse;
-			RememberDeviceSignIn    = aFixtureOptions.PersistDeviceBindings;
-			DeviceWallOffsetSeconds = aFixtureOptions.DeviceWallOffsetSeconds;
-			DiscoveryWallOffset     = aFixtureOptions.DiscoveryWallOffsetSeconds;
-			SuppressDeviceBrowser   = aFixtureOptions.SuppressDeviceBrowser;
-			AttendedWindowBrowser   = aFixtureOptions.AttendedWindowBrowser;
-			AttendedAgentSearch     = aFixtureOptions.AttendedAgentSearch;
-			FixtureAgentSession     = aFixtureOptions.FixtureAgentSession;
+			CodexAgentExecutable       = aFixtureOptions.CodexAgentExecutable;
+			SparseAgentSetupLook       = aFixtureOptions.SparseAgentSetupLook;
+			PromptExamplesLook         = aFixtureOptions.PromptExamplesLook;
+			ClaudeAgentExecutable      = aFixtureOptions.ClaudeAgentExecutable;
+			AntigravityAgentExecutable = aFixtureOptions.AntigravityAgentExecutable;
+			PersonalSkillHome          = aFixtureOptions.PersonalSkillHome;
+			ClaudeSearch               = aFixtureOptions.ClaudeSearch;
+			CodexSearch                = aFixtureOptions.CodexSearch;
+			AntigravitySearch          = aFixtureOptions.AntigravitySearch;
+			RegisteredDeviceCourse     = aFixtureOptions.RegisteredDeviceCourse;
+			DeviceRefreshCourse        = aFixtureOptions.DeviceRefreshCourse;
+			RememberDeviceSignIn       = aFixtureOptions.PersistDeviceBindings;
+			DeviceWallOffsetSeconds    = aFixtureOptions.DeviceWallOffsetSeconds;
+			DiscoveryWallOffset        = aFixtureOptions.DiscoveryWallOffsetSeconds;
+			SuppressDeviceBrowser      = aFixtureOptions.SuppressDeviceBrowser;
+			AttendedWindowBrowser      = aFixtureOptions.AttendedWindowBrowser;
+			AttendedAgentSearch        = aFixtureOptions.AttendedAgentSearch;
+			FixtureAgentSession        = aFixtureOptions.FixtureAgentSession;
 	#if defined(BPR_FIXTURE_AGENT_DIRECTORY)
 			// [[BPR-2177]] (owner, 2026-11-14: "we need a fixture agent for
 			// testing"). A person's session on a tests-on build runs the
@@ -311,6 +313,15 @@ namespace bpr::app {
 					CodexAgentExecutable = folder / "codex.exe";
 		#else
 					CodexAgentExecutable = folder / "codex";
+		#endif
+				}
+				// [[BPR-2423]]. Antigravity CLI is the fixture agent too,
+				// answering ACP as `agy acp`; it is never searched for.
+				if (!AntigravityAgentExecutable) {
+		#if defined(_WIN32)
+					AntigravityAgentExecutable = folder / "agy.exe";
+		#else
+					AntigravityAgentExecutable = folder / "agy";
 		#endif
 				}
 				if (!ClaudeSearch) {

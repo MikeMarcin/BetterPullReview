@@ -5,6 +5,7 @@
 #include "bpr/core/agent_run_policy.hpp"
 #include "bpr/core/agent_setup.hpp"
 #include "bpr/core/agent_wrapper.hpp"
+#include "bpr/core/launch_profile.hpp"
 #include "bpr/core/skill_delivery.hpp"
 
 #include <cstddef>
@@ -74,6 +75,10 @@ namespace bpr::core {
 		/// [[BPR-2139]], RFC-BPR-0104 (owner, 2026-11-12). Off for a new
 		/// agent and one carried over.
 		agent_mcp_servers McpServers = agent_mcp_servers::off;
+		/// RFC-BPR-0132 ([[BPR-2436]], owner, 2026-11-30). Off for a new
+		/// agent and a carried-over Antigravity CLI entry; own configuration
+		/// for a carried-over Claude Code or Codex entry.
+		agent_web_search WebSearch = agent_web_search::off;
 		/// [[BPR-2140]], RFC-BPR-0107. Where a built-in prompt's
 		/// instructions go; the message is the fallback for a wrapper that
 		/// drops the system prompt.
@@ -93,6 +98,20 @@ namespace bpr::core {
 		/// read-only run stays read-only. A popular agent, and any agent that
 		/// does not speak a Codex protocol, may not turn it on.
 		bool RelyOnLauncherSandbox = false;
+		/// RFC-BPR-0134 ([[BPR-2481]]). How this entry's command line is
+		/// written where it differs from its Standard (`standard_for` its
+		/// protocol, custom or not); none for an entry on its Standard, which
+		/// is every new and every carried-over one. Its Delivery is
+		/// `Instructions` and `Skills` above, never held here twice
+		/// (`entry_launch_profile` joins them). A launch profile is not a
+		/// capability: Scratch folder starts, MCP servers, Web search, Strict
+		/// run checks and Rely on the launcher's sandbox stay the entry's own.
+		std::optional<launch_profile> Launch;
+		/// RFC-BPR-0134 ([[BPR-2484]]). The kept result of Test this agent:
+		/// the profile it tested, the version the agent reported and when.
+		/// None until tested. Not a setting: a Profile Settings file never
+		/// carries it.
+		std::optional<launch_test_record> LastTest;
 		/// Host-minted incarnation; replacement/reset never inherits a reused slot.
 		std::string Identity;
 
@@ -118,17 +137,101 @@ namespace bpr::core {
 		/// [[BPR-2307]]. Only a custom Codex agent may rely on its
 		/// launcher's sandbox.
 		launcher_sandbox_not_custom_codex,
+		/// RFC-BPR-0132 ([[BPR-2436]]). This protocol does not offer that
+		/// Web search setting (for example own configuration on Antigravity
+		/// CLI, or Search only on Codex).
+		unsupported_web_search,
 		/// [[BPR-2254]]. The saved agents could not be read, so no change to
 		/// them can be kept.
 		settings_unreadable,
+		/// RFC-BPR-0134 ([[BPR-2481]], AC15). The entry's launch profile is
+		/// not its Standard's, holds its Delivery twice, or says something
+		/// `inspect_launch_profile` refuses (a reviewer's argument that
+		/// widens web search among them). It cannot be saved.
+		invalid_launch_profile,
+		/// RFC-BPR-0134 ([[BPR-2483]], AC04). Rendered for some kind of run,
+		/// the entry's command line breaks one of the argument checks
+		/// (`application::inspect_entry_launches` names which). It cannot be
+		/// saved.
+		launch_breaks_checks,
 	};
 	[[nodiscard]] auto stable_name(agent_entry_refusal aRefusal) noexcept -> std::string_view;
 	/// \brief One line for the reviewer.
 	[[nodiscard]] auto describe(agent_entry_refusal aRefusal) noexcept -> std::string_view;
 
 	/// \brief Which program's model and effort names a protocol takes:
-	/// Claude's, Codex's, or none (the plain-text harness takes neither).
+	/// Claude's, Codex's, Antigravity's, or none (the plain-text harness
+	/// takes neither).
+	///
+	/// \details Only the model and effort pickers follow this. Whether a
+	/// protocol takes BetterPullReview's other per-agent settings is
+	/// `protocol_capabilities`' to say ([[BPR-2422]]).
 	[[nodiscard]] auto entry_settings_program(agent_protocol aProtocol) noexcept -> std::optional<agent_program>;
+
+	/// \brief RFC-BPR-0131 ([[BPR-2422]]). The per-agent settings a
+	/// protocol's launches carry, each decided apart, so enabling one never
+	/// enables another.
+	///
+	/// \details Claude's stream JSON and both Codex protocols take all four;
+	/// the plain-text harness takes none. Antigravity's ACP takes a model and
+	/// effort and nothing else yet: scratch writes, builds, the agent's own MCP
+	/// servers and system-prompt delivery are deferred until each qualifies
+	/// against its workspace, grant, MCP and run-mode contracts, so a stored
+	/// setting for one of them never applies. Its instructions go in the
+	/// message.
+	struct agent_protocol_capabilities
+	{
+		/// Whose model and effort names it takes (`entry_settings_program`).
+		std::optional<agent_program> Settings;
+		/// The scratch folder and Build and run tests grants (RFC-BPR-0104),
+		/// for this program; none when no grant applies.
+		std::optional<agent_program> Grants;
+		/// The agent's own MCP servers when its setting says so.
+		bool PersonalMcp = false;
+		/// A built-in prompt's instructions as a system prompt or developer
+		/// instructions, when the setting says so.
+		bool SystemPrompt = false;
+
+		auto operator<=>(const agent_protocol_capabilities&) const = default;
+	};
+
+	[[nodiscard]] auto protocol_capabilities(agent_protocol aProtocol) noexcept -> agent_protocol_capabilities;
+
+	/// \brief RFC-BPR-0132 ([[BPR-2436]]). Whether `aProtocol` offers
+	/// `aWebSearch`: Claude Code offers Off, Search only and own
+	/// configuration; Codex offers Off and own configuration (its native
+	/// web_search tool bundles open_page page fetches); Antigravity CLI offers
+	/// Off and Search only (never own configuration); the plain-text harness
+	/// offers Off only.
+	[[nodiscard]] auto web_search_supported(agent_protocol aProtocol, agent_web_search aWebSearch) noexcept -> bool;
+
+	/// \brief RFC-BPR-0132 ([[BPR-2436]]). The Web search value assigned to an
+	/// entry carried over from before RFC-BPR-0132: own configuration for
+	/// Claude Code and Codex, Off for Antigravity CLI and the plain-text
+	/// harness.
+	[[nodiscard]] auto migrated_web_search_for(agent_protocol aProtocol) noexcept -> agent_web_search;
+
+	/// \brief RFC-BPR-0134 ([[BPR-2481]]). The launch profile \p aEntry
+	/// launches with: its `Launch`, or its Standard, with its Instructions
+	/// and Skills settings as the profile's Delivery. None for the
+	/// plain-text harness, which is given no arguments. An entry with the
+	/// system prompt and native skills on its Standard gives a profile that
+	/// differs in nothing (`launch_profile_differs`).
+	[[nodiscard]] auto entry_launch_profile(const agent_entry& aEntry) -> std::optional<launch_profile>;
+	/// \brief RFC-BPR-0134 ([[BPR-2481]]). \p aEntry with its `Launch` kept
+	/// to what its protocol and kind allow, after an edit changed either: a
+	/// profile of another protocol is dropped, one of the same protocol moves
+	/// to the entry's Standard, an agent added as itself sends the hardening
+	/// part (decision 6), and a profile left saying nothing is none.
+	[[nodiscard]] auto fit_entry_launch(agent_entry aEntry) -> agent_entry;
+
+	/// \brief RFC-BPR-0134 ([[BPR-2485]], AC09). \p aEntry with
+	/// \p aRemedy's edit made, as Keep this fix saves it: a delivery remedy
+	/// becomes its Instructions or Skills setting, any other its `Launch`,
+	/// fitted (`fit_entry_launch`). Its identity, and so its conversations,
+	/// are kept. None when the remedy is not an edit or not one for it, or
+	/// the result is refused (`inspect_agent_entry`).
+	[[nodiscard]] auto entry_with_launch_remedy(agent_entry aEntry, launch_remedy aRemedy) -> std::optional<agent_entry>;
 
 	/// \brief Why one entry may not be kept, or nothing.
 	[[nodiscard]] auto inspect_agent_entry(const agent_entry& aEntry) -> std::optional<agent_entry_refusal>;
@@ -212,7 +315,8 @@ namespace bpr::core {
 	/// is what the step shows. An entry with a program of its own shows that
 	/// program; a popular agent's entry shows where `Located` found its
 	/// program, or none. After the entries come the popular agents in
-	/// `Located` that have no entry yet (picking one adds it), then a saved
+	/// `Located` that have no entry yet (picking one adds it), Claude Code,
+	/// Codex then Antigravity CLI ([[BPR-2426]]), then a saved
 	/// plain-text harness in `Found` that no entry runs. Each card carries the
 	/// verdict for its protocol's built-in profile; one with no such profile is
 	/// refused as unknown. The chosen card is the `Preferred` entry when it is

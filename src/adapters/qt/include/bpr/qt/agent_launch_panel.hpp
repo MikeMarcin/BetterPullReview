@@ -2,6 +2,7 @@
 #define BPR_SRC_ADAPTERS_QT_INCLUDE_BPR_QT_AGENT_LAUNCH_PANEL_HPP
 
 #include "bpr/application/agent_invocation_host.hpp"
+#include "bpr/application/launch_options.hpp"
 #include "bpr/core/agent_chat_scope.hpp"
 
 #include <QString>
@@ -198,6 +199,10 @@ namespace bpr::qt {
 		/// stopped or its runtime ended under its helpers: kept.
 		[[nodiscard]] auto kept_text() const -> QString { return KeptText; }
 		[[nodiscard]] auto last_failure() const noexcept -> std::optional<application::agent_protocol_failure> { return LastFailure; }
+		/// RFC-BPR-0134 ([[BPR-2485]]). The last run's launch failure and
+		/// its launch report's facts; none after a run that answered.
+		[[nodiscard]] auto last_launch_failure() const noexcept -> std::optional<core::launch_failure> { return LastLaunchFailure; }
+		[[nodiscard]] auto last_launch_facts() const -> std::optional<application::launch_report_facts> { return LastLaunchFacts; }
 		[[nodiscard]] auto unfinished_helpers() const -> const std::vector<std::string>& { return LastUnfinished; }
 		/// \brief [[BPR-2305]]. When every file change of the last turn
 		/// failed, the paths (bounded) and how many failed; otherwise none.
@@ -306,6 +311,8 @@ namespace bpr::qt {
 		/// read again with the next; dropped when the run ends.
 		std::string                                        TerminalCarry;
 		std::optional<application::agent_protocol_failure> LastFailure;
+		std::optional<core::launch_failure>                LastLaunchFailure;
+		std::optional<application::launch_report_facts>    LastLaunchFacts;
 		std::vector<std::string>                           LastUnfinished;
 		std::vector<std::string>                           LastFailedWrites;
 		std::uint32_t                                      LastFailedWriteCount = 0U;

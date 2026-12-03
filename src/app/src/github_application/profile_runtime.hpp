@@ -606,11 +606,15 @@ namespace bpr::app {
 		bool                                 PromptExamplesLook = false;
 		std::optional<std::filesystem::path> CodexAgentExecutable;
 		std::optional<std::filesystem::path> ClaudeAgentExecutable;
+		/// [[BPR-2423]]. Antigravity CLI's fixture `agy`.
+		std::optional<std::filesystem::path> AntigravityAgentExecutable;
 		/// [[BPR-1916]]. A fixture home whose skill folders are read instead
 		/// of none: a fixture never reads the person's own skills.
 		std::optional<std::filesystem::path>             PersonalSkillHome;
 		std::optional<detail::claude_search_environment> ClaudeSearch;
 		std::optional<detail::claude_search_environment> CodexSearch;
+		/// [[BPR-2426]]. Where a course's `agy` is looked for.
+		std::optional<detail::claude_search_environment> AntigravitySearch;
 #endif
 #if defined(BPR_BUILD_TESTING)
 		bool UseGrantedNotificationSink = false;

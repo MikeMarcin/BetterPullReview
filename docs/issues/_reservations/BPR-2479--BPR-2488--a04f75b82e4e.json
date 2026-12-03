@@ -1,0 +1,19 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2479",
+    "BPR-2480",
+    "BPR-2481",
+    "BPR-2482",
+    "BPR-2483",
+    "BPR-2484",
+    "BPR-2485",
+    "BPR-2486",
+    "BPR-2487",
+    "BPR-2488"
+  ],
+  "reserve_for": "launch-profile-v1",
+  "purpose": "RFC-BPR-0134 launch profile cards DRAFT-0001..DRAFT-0010",
+  "created": "2026-12-03T06:53:54.199392+00:00",
+  "base": "53eac88e852c3bd283b0e10c1736f366ba057176"
+}

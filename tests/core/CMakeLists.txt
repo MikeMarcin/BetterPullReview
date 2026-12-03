@@ -1844,6 +1844,14 @@ bpr_enable_hardening(test_better_pull_review_agent_entry_core_tests)
 bpr_enable_warnings(test_better_pull_review_agent_entry_core_tests)
 bpr_add_network_isolated_test(NAME core_agent_entry COMMAND test_better_pull_review_agent_entry_core_tests)
 set_tests_properties(core_agent_entry PROPERTIES PASS_REGULAR_EXPRESSION "agent-entry-tests:pass")
+# RFC-BPR-0131 ([[BPR-2422]]). Antigravity CLI in the core vocabulary: its
+# names, identities, entries and the deferred settings that never apply.
+bpr_add_executable(test_better_pull_review_antigravity_agent_core_tests antigravity_agent_tests.cpp)
+target_link_libraries(test_better_pull_review_antigravity_agent_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_antigravity_agent_core_tests)
+bpr_enable_warnings(test_better_pull_review_antigravity_agent_core_tests)
+bpr_add_network_isolated_test(NAME core_antigravity_agent COMMAND test_better_pull_review_antigravity_agent_core_tests)
+set_tests_properties(core_antigravity_agent PROPERTIES PASS_REGULAR_EXPRESSION "antigravity-agent-tests:pass")
 # [[BPR-2303]]. An app bundle's program, from its listing.
 bpr_add_executable(test_better_pull_review_agent_program_bundle_core_tests agent_program_bundle_tests.cpp)
 target_link_libraries(test_better_pull_review_agent_program_bundle_core_tests PRIVATE BetterPullReview::Core)
@@ -2105,3 +2113,12 @@ bpr_enable_hardening(test_better_pull_review_author_worktree_core_tests)
 bpr_enable_warnings(test_better_pull_review_author_worktree_core_tests)
 bpr_add_network_isolated_test(NAME core_author_worktree COMMAND test_better_pull_review_author_worktree_core_tests)
 set_tests_properties(core_author_worktree PROPERTIES PASS_REGULAR_EXPRESSION "author-worktree-tests:pass")
+
+# RFC-BPR-0134 ([[BPR-2479]]). The launch profile renderer, its checks and
+# Antigravity's check and standing.
+bpr_add_executable(test_better_pull_review_launch_profile_core_tests launch_profile_tests.cpp)
+target_link_libraries(test_better_pull_review_launch_profile_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_launch_profile_core_tests)
+bpr_enable_warnings(test_better_pull_review_launch_profile_core_tests)
+bpr_add_network_isolated_test(NAME core_launch_profile COMMAND test_better_pull_review_launch_profile_core_tests)
+set_tests_properties(core_launch_profile PROPERTIES PASS_REGULAR_EXPRESSION "launch-profile-tests:pass")

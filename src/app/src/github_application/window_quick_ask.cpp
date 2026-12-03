@@ -805,6 +805,8 @@ namespace bpr::app {
 			.Private       = { },
 			.ScratchRoot   = AgentScratchRoot,
 		};
+		seed.AntigravityQualified      = antigravity_qualified();
+		seed.AntigravitySettingsFolder = antigravity_settings_folder();
 		if (LastAcceptedHandoff) {
 			const auto& handoff = *LastAcceptedHandoff;
 			seed.Ledger         = adapters::sqlite::review_ledger_configuration{
@@ -818,7 +820,8 @@ namespace bpr::app {
 		}
 	#if defined(BPR_BUILD_TESTING)
 		if (Fixture) {
-			seed.Admission = fixture_agent_admission();
+			seed.Admission       = fixture_agent_admission();
+			seed.StrictAdmission = fixture_agent_admission(true);
 		}
 	#endif
 		return seed;

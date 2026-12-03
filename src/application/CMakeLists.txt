@@ -178,6 +178,7 @@ add_library(
         src/manual_executor.cpp
         src/workbench_application_host.cpp
         src/workbench_preferences_host.cpp
+        src/launch_options.cpp
 )
 add_library(BetterPullReview::Application ALIAS better_pull_review_application)
 # [[BPR-1179]]. The hosts that run an agent and supervise the MCP context
@@ -214,6 +215,7 @@ if(BPR_BUILD_AGENT_INTEGRATIONS)
             src/agent_finding_host.cpp
             src/agent_invocation_host.cpp
             src/agent_scratch_folder.cpp
+            src/antigravity_settings_folder.cpp
             src/local_check_copies.cpp
             src/agent_realignment.cpp
             src/mcp_context_helper_supervisor.cpp

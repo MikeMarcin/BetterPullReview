@@ -3,6 +3,7 @@
 #include "bpr/adapters/sqlite/review_mutation_recovery_store.hpp"
 #include "bpr/adapters/sqlite/storage_root.hpp"
 #include "bpr/application/manual_executor.hpp"
+#include "bpr/application/personal_discovery_port.hpp"
 #include "bpr/application/review_mutation_application_host.hpp"
 #include "bpr/application/review_mutation_coordinator.hpp"
 #include "bpr/core/comment_edit.hpp"
@@ -18,6 +19,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <iostream>
 #include <iterator>
 #include <map>
@@ -547,8 +549,14 @@ namespace {
 			const std::stop_token             aStop) -> github_cli_process_result override
 		{
 			const auto arguments = gh_arguments(aRequest);
-			if (EnableAcquisition && ProbeFailure && (arguments == std::vector<std::string>{ "--version" } || (!arguments.empty() && arguments.back() == "--help"))) {
-				return std::unexpected{ *ProbeFailure };
+			if (EnableAcquisition && (arguments == std::vector<std::string>{ "--version" } || (!arguments.empty() && arguments.back() == "--help"))) {
+				++Probes;
+				if (OnProbe) {
+					OnProbe();
+				}
+				if (ProbeFailure) {
+					return std::unexpected{ *ProbeFailure };
+				}
 			}
 			if (EnableAcquisition && arguments == std::vector<std::string>{ "--version" }) {
 				return github_cli_process_success{ .StandardOutput = "gh version 2.101.0 (fixture)\n" };
@@ -602,6 +610,8 @@ namespace {
 		bool                                      MissingCredential   = false;
 		std::optional<github_cli_process_failure> AcquisitionFailure;
 		std::optional<github_cli_process_failure> ProbeFailure;
+		std::size_t                               Probes = 0U;
+		std::function<void()>                     OnProbe;
 		std::weak_ptr<const cli_sensitive_bytes>  AcquiredCredential;
 		github_cli_process_result                 Result = github_cli_process_success{ .StandardOutput = "HTTP/2.0 200 OK\nContent-Type: application/json\r\n\r\n{}" };
 		std::function<void()>                     OnRun;
@@ -1755,15 +1765,19 @@ namespace {
 													: "{}";
 				process.Result   = github_cli_process_success{ .StandardOutput = "HTTP/2.0 200 OK\nContent-Type: application/json\r\nX-RateLimit-Limit: 5000\r\nX-RateLimit-Remaining: 4000\r\nX-RateLimit-Reset: 1999999999\r\nX-RateLimit-Resource: core\r\n\r\n" + body };
 			};
+			expect(qualify_gh_cli(process, *pin, { }).has_value() && process.Probes == 5U, "the fixture connection qualifies its CLI once");
 			auto inner = std::make_shared<gh_cli_transport>(*profile, *pin, process);
 			auto root  = std::dynamic_pointer_cast<github_wire_transport_port>(make_cli_observed_account_transport_for_testing(inner, context, candidate.CliAccountLogin));
-			auto op    = begin_github_pull_request_operation(*root, request, { });
+			auto op    = root->begin_pull_request(request, { });
 			expect(op && *op && process.Acquisitions == 1 && endpoints == std::vector<std::string>{ "user" }, "a fresh PR operation verifies its named credential once");
-			const auto wire = wire_request_for(*profile, read_operation::get_repository);
-			for (int i = 0; i < 2; ++i) {
-				expect(std::holds_alternative<github_wire_success>((*op)->perform(wire, { })), "same credential serves successive scoped PR reads");
-			}
-			expect(endpoints == std::vector<std::string>{ "user", "repos/octo-org/review-repository", "repos/octo-org/review-repository" }, "verified reads have no duplicate viewer checks");
+			const auto wire     = wire_request_for(*profile, read_operation::get_repository);
+			const auto overview = wire_request_for(*profile, read_operation::get_pull_request);
+			expect(std::holds_alternative<github_wire_success>((*op)->perform(overview, { })) && process.Acquisitions == 1U && process.Probes == 5U
+					   && endpoints == std::vector<std::string>{ "user", "repos/octo-org/review-repository/pulls/17" },
+				   "the first PR metadata uses three gh children after connection setup: named credential, viewer and pull request");
+			expect(std::holds_alternative<github_wire_success>((*op)->perform(wire, { }))
+					   && endpoints.size() == 3U && endpoints.back() == "repos/octo-org/review-repository",
+				   "later PR pages share the verified credential");
 			for (int changed = 0; changed < 4; ++changed) {
 				auto  foreign = wire;
 				auto& parent  = std::get<core::pull_request_request_context>(foreign.Correlation.Parent);
@@ -1787,9 +1801,61 @@ namespace {
 				wrongId    = mismatch == 0;
 				wrongLogin = mismatch == 1;
 				endpoints.clear();
-				auto refused = begin_github_pull_request_operation(*root, request, { });
+				auto refused = root->begin_pull_request(request, { });
 				expect(!refused && refused.error().Failure == application::github_provider_failure::authentication && endpoints == std::vector<std::string>{ "user" }, "misbound fresh credential refuses before PR data");
 			}
+			application::personal_discovery_request home;
+			home.Context          = repository_parent(*profile);
+			home.ProfileAuthority = request.ProfileAuthority;
+			home.Viewer.Account   = home.Context.Account;
+			home.Viewer.Login     = candidate.CliAccountLogin;
+			const auto search     = wire_request_for(*profile, read_operation::search_personal_pull_requests);
+			const auto batch      = wire_request_for(*profile, read_operation::list_home_pull_requests);
+			const auto detail     = wire_request_for(*profile, read_operation::get_pull_request);
+			for (const auto reason : { application::personal_discovery_reason::authored, application::personal_discovery_reason::requested, application::personal_discovery_reason::retained }) {
+				home.Reason         = reason;
+				const bool retained = reason == application::personal_discovery_reason::retained;
+				home.Numbers        = retained ? std::vector{ core::pull_request_number{ 17 }, core::pull_request_number{ 18 } } : std::vector<core::pull_request_number>{ };
+				home.Number         = retained ? std::optional{ home.Numbers.front() } : std::nullopt;
+				const core::repository_locator secondary{ "octo-org", "second-saved" };
+				home.Repositories = retained ? std::vector<core::repository_locator>{ } : std::vector{ home.Context.Repository, secondary };
+				wrongId = wrongLogin = false;
+				endpoints.clear();
+				const auto lookups   = process.Acquisitions;
+				auto       discovery = root->begin_personal_discovery(home, std::nullopt, { });
+				expect(discovery && *discovery && endpoints == std::vector<std::string>{ "user" } && process.Acquisitions == lookups + 1U, "each Home operation begins with its own named credential and viewer check");
+				const auto& firstPage = retained ? batch : search;
+				expect(std::holds_alternative<github_wire_success>((*discovery)->perform(firstPage, { }))
+						   && std::holds_alternative<github_wire_success>((*discovery)->perform(detail, { }))
+						   && endpoints.size() == 3U && std::ranges::count(endpoints, "user") == 1 && process.Acquisitions == lookups + 1U,
+					   "Home search, retained batch and PR detail use one identity read for the operation");
+				expect(std::holds_alternative<github_wire_error>((*discovery)->perform(wire, { })) && endpoints.size() == 3U, "a Home credential scope refuses an unrelated operation");
+				if (retained) {
+					auto outside                                                                    = detail;
+					std::get<core::pull_request_request_context>(outside.Correlation.Parent).Number = core::pull_request_number{ 19 };
+					expect(std::holds_alternative<github_wire_error>((*discovery)->perform(outside, { })) && endpoints.size() == 3U, "a retained Home read refuses a number outside its batch");
+				}
+				auto foreign                                                                             = detail;
+				std::get<core::pull_request_request_context>(foreign.Correlation.Parent).Repository.Name = "unrequested";
+				expect(std::holds_alternative<github_wire_error>((*discovery)->perform(foreign, { })) && endpoints.size() == 3U, "Home cannot reuse the observation for another repository");
+				foreign                                   = firstPage;
+				foreign.Correlation.AuthenticationSession = core::application_session_id{ 999 };
+				expect(std::holds_alternative<github_wire_error>((*discovery)->perform(foreign, { })) && endpoints.size() == 3U, "a different Home authentication session cannot dispatch");
+				std::stop_source stop;
+				stop.request_stop();
+				expect(std::holds_alternative<github_wire_cancelled>((*discovery)->perform(firstPage, stop.get_token())) && endpoints.size() == 3U, "a cancelled Home page launches nothing");
+				if (!retained) {
+					auto other                                                                        = detail;
+					std::get<core::pull_request_request_context>(other.Correlation.Parent).Repository = secondary;
+					auto page                                                                         = semantic(read_operation::get_pull_request, enterprise ? server_contract::ghes_3_18 : server_contract::github_com);
+					page.Repository                                                                   = secondary.Name;
+					other.Wire                                                                        = *compile_read_request(page);
+					expect(std::holds_alternative<github_wire_success>((*discovery)->perform(other, { })) && endpoints.size() == 4U && std::ranges::count(endpoints, "user") == 1, "a detail page from the second saved repository shares the same viewer proof");
+				}
+			}
+			wrongId = true;
+			endpoints.clear();
+			expect(!root->begin_personal_discovery(home, std::nullopt, { }) && endpoints == std::vector<std::string>{ "user" }, "a mismatched Home credential refuses before fetching private rows");
 			// An already credentialed object returned no fresh scope. It still
 			// needs observations around each read through its unverified wrapper.
 			wrongId    = false;
@@ -1797,11 +1863,16 @@ namespace {
 			endpoints.clear();
 			auto preheld         = std::make_shared<gh_cli_transport>(*profile, *pin, process, synthetic_operation_credential());
 			auto legacy          = std::dynamic_pointer_cast<github_wire_transport_port>(make_cli_observed_account_transport_for_testing(preheld, context, candidate.CliAccountLogin));
-			auto noScope         = begin_github_pull_request_operation(*legacy, request, { });
+			auto noScope         = legacy->begin_pull_request(request, { });
 			process.Acquisitions = 0; // A separate test credential was supplied above.
 			expect(noScope && !*noScope && std::holds_alternative<github_wire_success>(legacy->perform(wire, { }))
 					   && endpoints == std::vector<std::string>{ "user", "repos/octo-org/review-repository", "user" },
 				   "unverified transport retains both account observations");
+			endpoints.clear();
+			const auto unverifiedHome = legacy->begin_personal_discovery(home, std::nullopt, { });
+			expect(unverifiedHome && !*unverifiedHome && std::holds_alternative<github_wire_success>(legacy->perform(search, { }))
+					   && endpoints.size() == 3U && endpoints.front() == "user" && endpoints.back() == "user",
+				   "unverified Home reads retain both account observations");
 		}
 	}
 
@@ -1830,6 +1901,49 @@ namespace {
 			expect(entry.Name != "GH_TOKEN" && entry.Name != "GITHUB_TOKEN" && entry.Name != "GH_ENTERPRISE_TOKEN" && entry.Name != "GITHUB_ENTERPRISE_TOKEN", "generic environment cannot override the separately supplied enterprise credential");
 		}
 	}
+	void test_connection_tool_qualification()
+	{
+		temporary_layout            layout;
+		const auto                  configuration = validate_gh_cli_configuration(configuration_candidate(layout));
+		const auto                  pin           = [&] { return pin_gh_cli_configuration(*configuration, "github.com", "fixture-reviewer"); };
+		const auto                  pinned        = pin();
+		const auto&                 connection    = *pinned;
+		successful_counting_process first, next;
+		first.EnableAcquisition = next.EnableAcquisition = true;
+		std::promise<void> started, release;
+		const auto         resume = release.get_future();
+		first.OnProbe             = [&] {
+			if (first.Probes == 1U) {
+				started.set_value();
+				resume.wait();
+			}
+		};
+		auto checking = std::async(std::launch::async, [&] { return qualify_gh_cli(first, connection, { }); });
+		started.get_future().wait();
+		std::stop_source stop;
+		auto             stopped = std::async(std::launch::async, [&, connection] { return qualify_gh_cli(next, connection, stop.get_token()); });
+		stop.request_stop();
+		const auto cancelled = stopped.get();
+		expect(!cancelled && cancelled.error().Failure == github_cli_process_failure::cancelled && next.Probes == 0U, "a waiting lane can cancel without disturbing the running qualification");
+		auto concurrent = std::async(std::launch::async, [&, connection] { return qualify_gh_cli(next, connection, { }); });
+		release.set_value();
+		expect(checking.get() && concurrent.get() && first.Probes == 5U && next.Probes == 0U, "two lanes share one completed set of probes");
+		expect(acquire_gh_cli_credential(next, connection, { }).has_value() && acquire_gh_cli_credential(next, connection, { }).has_value() && next.Acquisitions == 2U && next.Probes == 0U, "each warm operation still looks up its own named credential");
+		expect(qualify_gh_cli(next, *pin(), { }).has_value() && next.Probes == 5U, "a separate connection qualifies independently");
+
+		const auto originalTime = std::filesystem::last_write_time(layout.Executable);
+		std::filesystem::rename(layout.Executable, layout.Root / "previous-tool");
+		create_regular_file(layout.Executable, true);
+		std::filesystem::last_write_time(layout.Executable, originalTime);
+		next.OnProbe = [&] {
+			if (next.Probes == 6U) {
+				std::filesystem::last_write_time(layout.Executable, originalTime + std::chrono::seconds{ 1 });
+			}
+		};
+		expect(!acquire_gh_cli_credential(next, connection, { }) && next.Probes == 10U && next.Acquisitions == 2U, "a replacement with the same timestamp must qualify and a change during its probes cannot authorize a credential");
+		expect(acquire_gh_cli_credential(next, connection, { }).has_value() && next.Probes == 15U && next.Acquisitions == 3U, "a stable replacement qualifies on retry");
+	}
+
 	[[maybe_unused]] void test_strict_acquisition_failures()
 	{
 		temporary_layout layout;
@@ -1868,7 +1982,8 @@ namespace {
 			successful_counting_process process;
 			process.EnableAcquisition = true;
 			process.ProbeFailure      = failure;
-			gh_cli_transport transport{ *profile, *pinned, process };
+			const auto       fresh    = pin_gh_cli_configuration(*configuration, profile->hostname(), candidate.CliAccountLogin);
+			gh_cli_transport transport{ *profile, *fresh, process };
 			const auto       read  = transport.perform(wire_request_for(*profile, read_operation::get_repository), { });
 			const auto*      error = std::get_if<github_wire_error>(&read);
 			expect(error && !error->Error.CliCredentialUnavailable && error->Error.Failure != application::github_provider_failure::authentication
@@ -3097,6 +3212,7 @@ try {
 	// every host runs pinned dispatch, strict acquisition and recovery.
 	test_verified_cli_pr_scope();
 	test_named_enterprise_read();
+	test_connection_tool_qualification();
 	test_strict_acquisition_failures();
 	test_cli_mutation_session_recovery();
 	test_thread_replies_publish_over_the_cli_connection();

@@ -40,7 +40,8 @@ under a review: "yes it needs them" (their author name and avatar).
 - **Folding.** A file's resolved threads fold into a count on its row, which
   opens them. Runs of bot comments fold to one row, but only while the
   **Fold bots** quick filter is on: off by default, beside Hide resolved,
-  which stays. The frames' Folded menu is not built.
+  which stays. It is remembered for the next pull request as Only new and
+  Hide resolved are ([[BPR-2492]]). The frames' Folded menu is not built.
 - **Bots.** GitHub's author type decides automatically (an App's login,
   held as `<name>[bot]`). Any author can be marked "Mark as bot" or
   "Not a bot"; the mark is kept per repository on this computer.

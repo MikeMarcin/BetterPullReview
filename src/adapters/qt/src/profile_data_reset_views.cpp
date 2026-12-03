@@ -272,8 +272,9 @@ namespace bpr::qt {
 		case reset::agent_sessions:
 			return { QStringLiteral("Agent sessions"),
 					 QStringLiteral("Transcripts, names, costs and queued follow-ups"),
-					 QStringLiteral("BetterPullReview’s agent sessions with their transcripts, names and costs, the follow-ups queued for them, and the workspaces they keep. Claude Code’s and Codex’s own session files stay."),
-					 { QStringLiteral("Agent sessions: transcripts, names, costs and finding cards"), QStringLiteral("Follow-up messages queued to send next") } };
+					 QStringLiteral("BetterPullReview’s agent sessions with their transcripts, names and costs, the follow-ups queued for them, the workspaces they keep, and the Antigravity CLI settings and conversations BetterPullReview keeps for them. Claude Code’s, Codex’s and Antigravity CLI’s own sessions, logs and sign-ins stay."),
+					 { QStringLiteral("Agent sessions: transcripts, names, costs and finding cards"), QStringLiteral("Follow-up messages queued to send next"),
+					   QStringLiteral("BetterPullReview’s Antigravity CLI settings and the conversations kept with them") } };
 		case reset::agent_workspaces:
 			return { QStringLiteral("Agent workspaces"),
 					 QStringLiteral("Idle workspaces and unpublished changes"),
@@ -324,7 +325,7 @@ namespace bpr::qt {
 			}
 		}
 		words.Keeps.append({ QStringLiteral("Everything posted on GitHub"), QStringLiteral("GitHub CLI’s own sign-in, which other tools use"),
-							 QStringLiteral("Claude Code’s and Codex’s own session files"), QStringLiteral("Your Git checkouts and exported files"),
+							 QStringLiteral("Claude Code’s, Codex’s and Antigravity CLI’s own sessions, logs and sign-ins"), QStringLiteral("Your Git checkouts and exported files"),
 							 QStringLiteral("Diagnostic logs"), QStringLiteral("Other profiles") });
 		const auto single = plan.Selection.single();
 		const auto action = single == reset::everything ? QStringLiteral("Reset everything")

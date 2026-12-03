@@ -1,5 +1,6 @@
 #include "bpr/application/agent_configuration_exchange.hpp"
 
+#include "bpr/application/launch_options.hpp"
 #include "bpr/application/writing_hooks.hpp"
 #include "bpr/core/review_queue_attention.hpp"
 #include "bpr/core/review_skill.hpp"
@@ -205,7 +206,8 @@ namespace bpr::application {
 	auto export_agent_configuration(const agent_configuration_snapshot& aSnapshot, const std::span<const std::uint32_t> aAgents, const std::span<const exported_prompt> aPrompts,
 									std::string aLabel, std::string aExportedBy, const std::span<const std::string> aWorkflows,
 									const core::portable_identity* const aIdentity, const std::span<const core::portable_repository> aRepositories,
-									const core::prompt_pack_export* const aPack, const core::portable_theme* const aTheme, const core::portable_review* const aReview) -> std::optional<std::string>
+									const core::prompt_pack_export* const aPack, const core::portable_theme* const aTheme, const core::portable_review* const aReview,
+									const std::span<const std::uint32_t> aLaunchProfiles) -> std::optional<std::string>
 	{
 		// [[BPR-2032]]. A chosen workflow's agents travel with it.
 		auto workflows = std::vector<const core::local_workflow*>{ };
@@ -243,6 +245,15 @@ namespace bpr::application {
 		}
 		for (std::size_t index = 0U; index < chosen.size(); ++index) {
 			configuration.Agents.push_back(core::portable_agent_of(*chosen[index], ids[index]));
+		}
+		// RFC-BPR-0134 ([[BPR-2486]]). Each chosen agent's launch profile on
+		// its own, under the agent's name, in the profile's order.
+		for (const auto& entry : aSnapshot.Agents.Agents) {
+			if (std::ranges::contains(aLaunchProfiles, entry.Id)) {
+				if (auto profile = core::portable_launch_profile_of(entry)) {
+					configuration.LaunchProfiles.push_back(std::move(*profile));
+				}
+			}
 		}
 		const auto local = local_prompts(aSnapshot);
 		for (const auto& prompt : local) {
@@ -436,6 +447,30 @@ namespace bpr::application {
 								 });
 	}
 
+	void check_imported_launches(core::decoded_configuration& aFile)
+	{
+		for (auto& item : aFile.Agents) {
+			if (item.Problem || !item.Agent.Launch) {
+				continue;
+			}
+			const auto entry = core::imported_entry(item.Agent, { .Program = "/bound-on-import", .AcceptHardening = true }, nullptr);
+			if (inspect_entry_launches(entry)) {
+				item.Problem = core::configuration_item_problem::refused_launch_profile;
+			}
+		}
+		for (auto& item : aFile.LaunchProfiles) {
+			if (item.Problem) {
+				continue;
+			}
+			const auto protocol = core::protocol_of(item.Item.Profile.Base);
+			const auto host     = core::agent_entry{ .Name = "Launch profile", .Protocol = protocol, .Program = "/bound-on-import" };
+			const auto applied  = core::entry_with_launch_profile(host, item.Item.Profile, true);
+			if (!applied || inspect_entry_launches(*applied)) {
+				item.Problem = core::configuration_item_problem::refused_launch_profile;
+			}
+		}
+	}
+
 	void agent_configuration_host::read(std::string aPath, std::function<void(std::expected<agent_configuration_preview, agent_configuration_read_error>)> aAnswered)
 	{
 		auto* const store  = Implementation->Dependencies.Store;
@@ -457,6 +492,7 @@ namespace bpr::application {
 					return std::unexpected(agent_configuration_read_error{ .Refusal = decoded.error() });
 				}
 				preview.File = std::move(*decoded);
+				check_imported_launches(preview.File);
 				return preview;
 			},
 			[answered = std::move(aAnswered)](std::expected<agent_configuration_preview, agent_configuration_read_error> aPreview) {
@@ -467,14 +503,28 @@ namespace bpr::application {
 	}
 
 	void agent_configuration_host::apply(const agent_configuration_preview& aPreview, std::vector<core::agent_import_choice> aAgents, std::vector<std::size_t> aPrompts,
-										 std::function<void(applied)> aAnswered, std::vector<core::workflow_import_choice> aWorkflows, core::prompt_pack_choices aPack)
+										 std::function<void(applied)> aAnswered, std::vector<core::workflow_import_choice> aWorkflows, core::prompt_pack_choices aPack,
+										 std::vector<core::launch_profile_import_choice> aLaunchProfiles)
 	{
-		auto result = core::apply_agent_configuration(aPreview.Snapshot.Agents.Agents, aPreview.Prompts, aPreview.File, aAgents, aPrompts);
+		auto result = core::apply_agent_configuration(aPreview.Snapshot.Agents.Agents, aPreview.Prompts, aPreview.File, aAgents, aPrompts, aLaunchProfiles);
 		if (!result) {
 			if (aAnswered) {
 				aAnswered(std::unexpected(result.error()));
 			}
 			return;
+		}
+		// RFC-BPR-0134 ([[BPR-2486]], AC04). An entry whose launch the import
+		// changed is rendered with its own fixed arguments before anything is
+		// written.
+		for (const auto& entry : result->Agents) {
+			const auto before  = std::ranges::find(aPreview.Snapshot.Agents.Agents, entry.Id, &core::agent_entry::Id);
+			const auto changed = before == aPreview.Snapshot.Agents.Agents.end() || core::entry_launch_profile(*before) != core::entry_launch_profile(entry) || before->Arguments != entry.Arguments;
+			if (changed && entry.Launch && inspect_entry_launches(entry)) {
+				if (aAnswered) {
+					aAnswered(std::unexpected(core::configuration_apply_error{ .Refusal = core::configuration_apply_refusal::refused_list, .Entry = core::agent_entry_refusal::launch_breaks_checks }));
+				}
+				return;
+			}
 		}
 		// [[BPR-2032]]. Workflows apply with the same choice, all or none.
 		for (auto& choice : aWorkflows) {

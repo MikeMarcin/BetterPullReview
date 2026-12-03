@@ -79,7 +79,16 @@ namespace bpr::application {
 	[[nodiscard]] auto export_agent_configuration(const agent_configuration_snapshot& aSnapshot, std::span<const std::uint32_t> aAgents, std::span<const exported_prompt> aPrompts,
 												  std::string aLabel, std::string aExportedBy, std::span<const std::string> aWorkflows = { }, const core::portable_identity* aIdentity = nullptr,
 												  std::span<const core::portable_repository> aRepositories = { }, const core::prompt_pack_export* aPack = nullptr,
-												  const core::portable_theme* aTheme = nullptr, const core::portable_review* aReview = nullptr) -> std::optional<std::string>;
+												  const core::portable_theme* aTheme = nullptr, const core::portable_review* aReview = nullptr,
+												  std::span<const std::uint32_t> aLaunchProfiles = { }) -> std::optional<std::string>;
+	/// \brief RFC-BPR-0134 ([[BPR-2486]], AC04). Each agent's launch profile
+	/// and each launch profile on its own in \p aFile, rendered for every
+	/// kind of run and every Web search value its protocol offers
+	/// (`inspect_entry_launches`); one whose rendering breaks a rule is
+	/// marked `refused_launch_profile` and cannot be applied. A profile on
+	/// its own is rendered on a custom agent of its protocol with no
+	/// arguments of its own.
+	void check_imported_launches(core::decoded_configuration& aFile);
 
 	/// \brief [[BPR-2301]]. The Review section an export of `aSettings`
 	/// carries: every Settings › Review preference, and nothing a load
@@ -225,8 +234,12 @@ namespace bpr::application {
 		/// and, where none is given, `default_workflow_agents`.
 		/// RFC-BPR-0125 AC24: `aPack`, the prompt pack's choices, merged into
 		/// the profile's suggested prompts in the same write.
+		/// RFC-BPR-0134 ([[BPR-2486]]): `aLaunchProfiles`, each launch profile
+		/// on its own applied to the agent chosen for it. An entry whose
+		/// launch the import changes and whose rendering then breaks a rule
+		/// refuses the whole import (`launch_breaks_checks`).
 		void apply(const agent_configuration_preview& aPreview, std::vector<core::agent_import_choice> aAgents, std::vector<std::size_t> aPrompts, std::function<void(applied)> aAnswered,
-				   std::vector<core::workflow_import_choice> aWorkflows = { }, core::prompt_pack_choices aPack = { });
+				   std::vector<core::workflow_import_choice> aWorkflows = { }, core::prompt_pack_choices aPack = { }, std::vector<core::launch_profile_import_choice> aLaunchProfiles = { });
 		/// \brief RFC-BPR-0125 AC24. Records an export's prompt pack (`aAfter`
 		/// from `snapshot_after_export`) if the stored settings still equal
 		/// `aBefore`.

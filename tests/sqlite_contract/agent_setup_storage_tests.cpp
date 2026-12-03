@@ -332,6 +332,73 @@ namespace {
 			expect_profile(root.path(), seeded, "a store with earlier queue entries opens");
 			expect(count_directly(file, "SELECT count(*) FROM sqlite_schema WHERE name='agent_queue_entries' AND sql LIKE '%prompt TEXT%' AND sql LIKE '%claim TEXT%'") == 1, "and its entries have both columns");
 		}
+		// RFC-BPR-0131 AC07 ([[BPR-2422]]). A store from before Antigravity
+		// CLI: the agent choice, the agent list and the kept checks in their
+		// narrow form, holding a choice, both agents and a check.
+		{
+			tests::sqlite_contract::scratch_root root{ "agent-setup-before-antigravity" };
+			const auto                           file   = root.path() / "state/v1/agent-setup.sqlite3";
+			auto                                 seeded = seed_profile(root.path(), true);
+			seeded.Preferences.Chosen                   = core::setup_agent::codex;
+			seeded.Preferences.EntryChecks              = { { .Id = seeded.Preferences.Agents[0].Id, .Check = core::fail_check(core::agent_setup_failure::timed_out) },
+															{ .Id = seeded.Preferences.Agents[1].Id, .Check = { .State = core::setup_check_state::passed, .Version = "codex-cli 0.167.0" } } };
+			expect(adapters::sqlite::make_agent_setup_store(root.path())->store(seeded.Preferences), "a choice and kept checks are stored");
+			run_directly(file,
+						 "BEGIN;"
+						 "CREATE TABLE narrow_setup(singleton INTEGER PRIMARY KEY CHECK(singleton=1),version INTEGER NOT NULL CHECK(version=1),chosen INTEGER NOT NULL CHECK(chosen BETWEEN -1 AND 2),"
+						 "codex_protocol INTEGER NOT NULL CHECK(codex_protocol BETWEEN 0 AND 1),codex_program TEXT NOT NULL CHECK(length(CAST(codex_program AS BLOB)) <= 1024),"
+						 "harness_program TEXT NOT NULL CHECK(length(CAST(harness_program AS BLOB)) <= 1024)) STRICT;"
+						 "INSERT INTO narrow_setup SELECT * FROM agent_setup; DROP TABLE agent_setup; ALTER TABLE narrow_setup RENAME TO agent_setup;"
+						 "CREATE TABLE narrow_entries(position INTEGER PRIMARY KEY CHECK(position BETWEEN 0 AND 15),id INTEGER NOT NULL UNIQUE CHECK(id BETWEEN 1 AND 64),"
+						 "name TEXT NOT NULL CHECK(length(CAST(name AS BLOB)) BETWEEN 1 AND 64),protocol INTEGER NOT NULL CHECK(protocol BETWEEN 0 AND 3),"
+						 "program TEXT NOT NULL CHECK(length(CAST(program AS BLOB)) <= 1024),arguments TEXT NOT NULL CHECK(length(CAST(arguments AS BLOB)) <= 4200),"
+						 "model TEXT NOT NULL CHECK(length(CAST(model AS BLOB)) <= 128),effort TEXT NOT NULL CHECK(length(CAST(effort AS BLOB)) <= 16),"
+						 "preset INTEGER NOT NULL CHECK(preset BETWEEN -1 AND 1),check_arguments TEXT NOT NULL CHECK(length(CAST(check_arguments AS BLOB)) <= 4200)) STRICT;"
+						 "INSERT INTO narrow_entries SELECT * FROM agent_entries; DROP TABLE agent_entries; ALTER TABLE narrow_entries RENAME TO agent_entries;"
+						 "CREATE TABLE narrow_checks(id INTEGER PRIMARY KEY CHECK(id BETWEEN 1 AND 64),state INTEGER NOT NULL CHECK(state IN (2,3)),"
+						 "failure INTEGER NOT NULL CHECK(failure BETWEEN -1 AND 7),version TEXT NOT NULL CHECK(length(CAST(version AS BLOB)) <= 128)) STRICT;"
+						 "INSERT INTO narrow_checks SELECT * FROM agent_entry_checks; DROP TABLE agent_entry_checks; ALTER TABLE narrow_checks RENAME TO agent_entry_checks;"
+						 "COMMIT;",
+						 "the tables as builds before RFC-BPR-0131 made them are put back");
+			expect(count_directly(file, "SELECT count(*) FROM sqlite_schema WHERE sql LIKE '%protocol BETWEEN 0 AND 3)%' OR sql LIKE '%chosen BETWEEN -1 AND 2)%' OR sql LIKE '%failure BETWEEN -1 AND 7)%'") == 3
+					   && count_directly(file, "SELECT count(*) FROM agent_entries") == 2 && count_directly(file, "SELECT count(*) FROM agent_entry_checks") == 2,
+				   "the three tables are narrow and keep their rows");
+			expect_profile(root.path(), seeded, "a store from before Antigravity CLI opens");
+			const auto loaded = adapters::sqlite::make_agent_setup_store(root.path())->load();
+			expect(loaded && loaded->Chosen == core::setup_agent::codex && loaded->EntryChecks == seeded.Preferences.EntryChecks
+					   && loaded->Agents[0].Identity == std::string(32U, 'c') && loaded->Agents[1].Preset == core::setup_agent::codex,
+				   "the choice, the kept checks and each entry's identity read back unchanged");
+			expect(count_directly(file, "SELECT count(*) FROM sqlite_schema WHERE name='agent_setup' AND sql LIKE '%chosen BETWEEN -1 AND 3)%'") == 1
+					   && count_directly(file, "SELECT count(*) FROM sqlite_schema WHERE name='agent_entries' AND sql LIKE '%protocol BETWEEN 0 AND 4)%' AND sql LIKE '%preset IN (-1,0,1,3))%' AND sql LIKE '%effort AS BLOB)) <= 64)%'") == 1
+					   && count_directly(file, "SELECT count(*) FROM sqlite_schema WHERE name='agent_entry_checks' AND sql LIKE '%failure BETWEEN -1 AND 13)%'") == 1
+					   && count_directly(file, "SELECT count(*) FROM sqlite_schema WHERE name LIKE 'widened_%'") == 0,
+				   "all three are widened, and nothing is left over");
+
+			// The widened tables hold Antigravity CLI: chosen, added as itself
+			// with a model and an ACP thinking level, and checked.
+			auto next   = *loaded;
+			next.Chosen = core::setup_agent::antigravity_cli;
+			auto agy    = core::preset_agent_entry(core::setup_agent::antigravity_cli, core::codex_protocol_choice::app_server, { });
+			agy.Model   = "gemini-3-pro-preview";
+			agy.Effort  = std::string(core::maximum_acp_option_token_bytes - 6U, 'T') + "_HIGH:";
+			next.Agents = *core::add_agent_entry(next.Agents, agy);
+			next.EntryChecks.push_back({ .Id = next.Agents[2].Id, .Check = core::fail_check(core::agent_setup_failure::unsupported_version) });
+			// [[BPR-2305]]'s kept Codex failures, refused by the narrow check.
+			next.EntryChecks[1].Check = core::fail_check(core::agent_setup_failure::instructions_dropped);
+			expect(adapters::sqlite::make_agent_setup_store(root.path())->store(next), "an Antigravity entry, its choice and its check are stored");
+			const auto again = adapters::sqlite::make_agent_setup_store(root.path())->load();
+			expect(again == std::optional{ next } && again->Agents[2].Protocol == core::agent_protocol::antigravity_acp && again->Agents[2].Effort.size() == 64U
+					   && again->EntryChecks[2].Check.Failure == core::agent_setup_failure::unsupported_version,
+				   "and read back whole after a restart");
+			expect(count_directly(file, "SELECT count(*) FROM agent_entries WHERE protocol=4 AND preset=3") == 1 && count_directly(file, "SELECT chosen FROM agent_setup") == 3,
+				   "stored as protocol 4, preset 3 and choice 3");
+			sqlite3* database = nullptr;
+			expect(sqlite3_open_v2(file.string().c_str(), &database, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK, "the file opens directly");
+			const auto harnessPreset = sqlite3_exec(database, "UPDATE agent_entries SET preset=2 WHERE protocol=4", nullptr, nullptr, nullptr);
+			const auto laterProtocol = sqlite3_exec(database, "UPDATE agent_entries SET protocol=5 WHERE protocol=4", nullptr, nullptr, nullptr);
+			sqlite3_close_v2(database);
+			expect(harnessPreset != SQLITE_OK && laterProtocol != SQLITE_OK, "the plain-text harness is never a preset, and no protocol past Antigravity's is kept");
+		}
 		// A rebuild that fails part-way is rolled back: the file is as it was.
 		{
 			tests::sqlite_contract::scratch_root root{ "agent-queue-rollback" };
@@ -690,6 +757,82 @@ try {
 			   "and read back per agent after a restart");
 		listed.Agents[1].Skills = core::skill_delivery::native;
 		expect(store->store(listed) && adapters::sqlite::make_agent_setup_store(scratch.path())->load() == listed, "and set back to native");
+	}
+	// RFC-BPR-0134 ([[BPR-2481]]), AC12. Each agent's launch profile, where
+	// it differs from its Standard, is one row. A profile written before the
+	// table reads back every agent on its Standard with its Instructions and
+	// Skills as the profile's Delivery; a row that cannot be read leaves its
+	// agent on its Standard and Not tested, and never refuses the list.
+	{
+		sqlite3* database = nullptr;
+		expect(sqlite3_open_v2(path.string().c_str(), &database, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK, "the file opens directly");
+		expect(sqlite3_exec(database, "DROP TABLE agent_entry_launch_profile", nullptr, nullptr, nullptr) == SQLITE_OK, "a profile from before launch profiles");
+		sqlite3_close_v2(database);
+		listed.Agents[0].Instructions = core::agent_instruction_delivery::message;
+		expect(store->store(listed), "an agent with its instructions in the message is stored");
+		store              = adapters::sqlite::make_agent_setup_store(scratch.path());
+		const auto carried = store->load();
+		expect(carried && carried->Agents.size() == 2U && std::ranges::none_of(carried->Agents, [](const core::agent_entry& aEntry) { return aEntry.Launch.has_value(); }),
+			   "agents carried over are on their Standards and need no action");
+		const auto carriedLaunch = core::entry_launch_profile(carried->Agents[0]);
+		expect(carriedLaunch && carriedLaunch->Base == core::launch_standard::claude_launcher && carriedLaunch->Instructions == core::agent_instruction_delivery::message && !carriedLaunch->Skills,
+			   "a custom Claude agent is on Standard for a launcher, its Instructions setting the profile's Delivery");
+		expect(core::entry_launch_profile(carried->Agents[1]) == core::standard_launch_profile(core::launch_standard::codex_jsonl), "a Codex agent with the system prompt and native skills differs in nothing");
+		expect(carried->Agents[1].Arguments == listed.Agents[1].Arguments && carried->Agents[1].CheckArguments == listed.Agents[1].CheckArguments
+				   && carried->Agents[1].WebSearch == listed.Agents[1].WebSearch && carried->Agents[1].McpServers == listed.Agents[1].McpServers,
+			   "and keeps its arguments, check, web search and MCP servers");
+
+		listed.Agents[0].Launch = core::launch_profile{ .Base    = core::launch_standard::claude_launcher,
+														.Order   = { core::launch_part::skills_folder, core::launch_part::print },
+														.Folders = core::launch_value_form::separate,
+														.Rules   = core::launch_list_form::commas,
+														.Yours   = { { .After = core::launch_part::model, .Arguments = { "--workdir={workspace}" } } } };
+		listed.Agents[1].Launch = core::launch_profile{ .Base = core::launch_standard::codex_jsonl, .WorkFolder = core::launch_value_form::joined };
+		expect(store->store(listed), "two launch profiles are stored");
+		store = adapters::sqlite::make_agent_setup_store(scratch.path());
+		expect(store->load() == listed, "and read back after a restart, order, forms and the reviewer's own arguments");
+		auto widening             = listed;
+		widening.Agents[1].Launch = core::launch_profile{ .Base = core::launch_standard::codex_jsonl, .Yours = { { .After = core::launch_part::model, .Arguments = { "-c", "web_search=\"live\"" } } } };
+		expect(!store->store(widening) && store->load() == listed, "AC15: a profile with an argument that turns web search on is refused at save, and nothing changes");
+
+		expect(sqlite3_open_v2(path.string().c_str(), &database, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK, "the file opens directly");
+		expect(sqlite3_exec(database, "UPDATE agent_entry_launch_profile SET forms='folders=sideways' WHERE id=1", nullptr, nullptr, nullptr) == SQLITE_OK, "one row is damaged");
+		sqlite3_close_v2(database);
+		store            = adapters::sqlite::make_agent_setup_store(scratch.path());
+		const auto after = store->load();
+		expect(after && after->Agents.size() == 2U && !after->Agents[0].Launch && after->Agents[1].Launch == listed.Agents[1].Launch, "the damaged agent is on its Standard and the list is read");
+		expect(after->EntryChecks.size() == 1U && after->EntryChecks[0].Id == listed.Agents[1].Id, "and it is Not tested; the other agent keeps its check");
+
+		expect(store->store(listed), "the profile is stored again");
+		expect(sqlite3_open_v2(path.string().c_str(), &database, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK, "the file opens directly");
+		expect(sqlite3_exec(database, "UPDATE agent_entry_launch_profile SET base='claude-code' WHERE id=1", nullptr, nullptr, nullptr) == SQLITE_OK, "a row names another Standard");
+		expect(sqlite3_exec(database, "UPDATE agent_entry_launch_profile SET identity='bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' WHERE id=2", nullptr, nullptr, nullptr) == SQLITE_OK,
+			   "a row left for an earlier agent in a reused slot");
+		sqlite3_close_v2(database);
+		store            = adapters::sqlite::make_agent_setup_store(scratch.path());
+		const auto mixed = store->load();
+		expect(mixed && mixed->Agents.size() == 2U && !mixed->Agents[0].Launch && !mixed->Agents[1].Launch, "neither applies");
+		expect(mixed->EntryChecks.size() == 1U && mixed->EntryChecks[0].Id == listed.Agents[1].Id, "the refused profile's agent is Not tested; the slot's new agent keeps its check");
+
+		listed.Agents[0].Launch.reset();
+		listed.Agents[1].Launch.reset();
+		listed.Agents[0].Instructions = core::agent_instruction_delivery::system_prompt;
+		expect(store->store(listed) && adapters::sqlite::make_agent_setup_store(scratch.path())->load() == listed, "and set back to Standard");
+
+		// RFC-BPR-0134 ([[BPR-2484]]). Test this agent's kept result: the
+		// profile tested, with its Delivery, the version and the time.
+		auto tested               = core::launch_profile{ .Base = core::launch_standard::claude_launcher, .Folders = core::launch_value_form::separate, .Instructions = core::agent_instruction_delivery::message };
+		listed.Agents[0].LastTest = core::launch_test_record{ .Profile = tested, .Version = "2.1.322", .TestedAt = 1'796'000'000, .Passed = false };
+		listed.Agents[1].LastTest = core::launch_test_record{ .Profile = core::standard_launch_profile(core::launch_standard::codex_jsonl), .TestedAt = 1'796'000'100, .Passed = true };
+		expect(store->store(listed) && adapters::sqlite::make_agent_setup_store(scratch.path())->load() == listed, "AC07: each agent's kept test reads back after a restart");
+		expect(sqlite3_open_v2(path.string().c_str(), &database, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK, "the file opens directly");
+		expect(sqlite3_exec(database, "UPDATE agent_entry_launch_test SET delivery='instructions=sideways' WHERE id=1", nullptr, nullptr, nullptr) == SQLITE_OK, "one kept test is damaged");
+		sqlite3_close_v2(database);
+		const auto unread = adapters::sqlite::make_agent_setup_store(scratch.path())->load();
+		expect(unread && !unread->Agents[0].LastTest && unread->Agents[1].LastTest == listed.Agents[1].LastTest, "a kept test that cannot be read is none; the other stays");
+		listed.Agents[0].LastTest.reset();
+		listed.Agents[1].LastTest.reset();
+		expect(store->store(listed) && adapters::sqlite::make_agent_setup_store(scratch.path())->load() == listed, "and none is kept once cleared");
 	}
 	// AC09. The choice made in one pull request is that pull request's and
 	// that agent's alone; the build answer is the pull request's.
@@ -1178,6 +1321,82 @@ try {
 		expect(legacyStore->store("session", queue), "and saves again over itself");
 		const auto again = legacyStore->load();
 		expect(again && again->size() == 1U && again->begin()->second.Entries.size() == 1U && again->begin()->second.Paused == core::queue_pause::lost_access, "and reads back");
+	}
+	// RFC-BPR-0132 ([[BPR-2436]], AC05): carried-over Claude Code and Codex
+	// entries migrate to own configuration, carried-over Antigravity CLI
+	// entries migrate to Off, their other settings stay unchanged, and a
+	// newly added agent starts with Off.
+	{
+		tests::sqlite_contract::scratch_root webSearchRoot{ "agent-web-search-migration" };
+		auto                                 wsStore = adapters::sqlite::make_agent_setup_store(webSearchRoot.path());
+		auto                                 seeded  = application::agent_setup_preferences{ };
+		seeded.AgentsMoved                           = true;
+		auto claude                                  = core::preset_agent_entry(core::setup_agent::claude_code, core::codex_protocol_choice::app_server, "");
+		claude.Id                                    = 1U;
+		claude.Model                                 = "claude-sonnet-5-5";
+		claude.McpServers                            = core::agent_mcp_servers::own;
+		claude.Identity                              = "11111111111111111111111111111111";
+		auto codexApp                                = core::preset_agent_entry(core::setup_agent::codex, core::codex_protocol_choice::app_server, "");
+		codexApp.Id                                  = 2U;
+		codexApp.Effort                              = "high";
+		codexApp.Identity                            = "22222222222222222222222222222222";
+		auto codexExec                               = core::agent_entry{ };
+		codexExec.Id                                 = 3U;
+		codexExec.Name                               = "Work Codex";
+		codexExec.Protocol                           = core::agent_protocol::codex_jsonl_exec;
+		codexExec.Program                            = "/usr/local/bin/work-codex";
+		codexExec.Identity                           = "33333333333333333333333333333333";
+		auto agy                                     = core::preset_agent_entry(core::setup_agent::antigravity_cli, core::codex_protocol_choice::app_server, "");
+		agy.Id                                       = 4U;
+		agy.Model                                    = "gemini-3-pro";
+		agy.Identity                                 = "44444444444444444444444444444444";
+		expect(claude.WebSearch == core::agent_web_search::off && codexApp.WebSearch == core::agent_web_search::off
+				   && codexExec.WebSearch == core::agent_web_search::off && agy.WebSearch == core::agent_web_search::off,
+			   "newly constructed entries start with Web search Off");
+		seeded.Agents = { claude, codexApp, codexExec, agy };
+		expect(wsStore->store(seeded), "seeded entries store cleanly");
+		// Drop agent_entry_web_search to simulate a pre-RFC-BPR-0132 database.
+		wsStore.reset();
+		{
+			sqlite3* database = nullptr;
+			expect(sqlite3_open_v2((webSearchRoot.path() / "state/v1/agent-setup.sqlite3").string().c_str(), &database, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK, "pre-migration db opens");
+			expect(sqlite3_exec(database, "DROP TABLE agent_entry_web_search;", nullptr, nullptr, nullptr) == SQLITE_OK, "agent_entry_web_search dropped");
+			sqlite3_close_v2(database);
+		}
+		wsStore             = adapters::sqlite::make_agent_setup_store(webSearchRoot.path());
+		const auto migrated = wsStore->load();
+		expect(migrated && migrated->Agents.size() == 4U, "all four entries survive migration");
+		expect(migrated->Agents[0].WebSearch == core::agent_web_search::own && migrated->Agents[0].Model == "claude-sonnet-5-5"
+				   && migrated->Agents[0].McpServers == core::agent_mcp_servers::own && migrated->Agents[0].Identity == claude.Identity,
+			   "carried-over Claude Code migrates to own with other settings unchanged");
+		expect(migrated->Agents[1].WebSearch == core::agent_web_search::own && migrated->Agents[1].Effort == "high" && migrated->Agents[1].Identity == codexApp.Identity,
+			   "carried-over Codex app-server migrates to own with other settings unchanged");
+		expect(migrated->Agents[2].WebSearch == core::agent_web_search::own && migrated->Agents[2].Program == "/usr/local/bin/work-codex",
+			   "carried-over custom Codex exec migrates to own");
+		expect(migrated->Agents[3].WebSearch == core::agent_web_search::off && migrated->Agents[3].Model == "gemini-3-pro" && migrated->Agents[3].Identity == agy.Identity,
+			   "carried-over Antigravity CLI stays Off with other settings unchanged");
+		// Adding a brand-new agent starts with Off and persists across restart,
+		// and changing existing entries persists their chosen values.
+		auto updated                = *migrated;
+		updated.Agents[0].WebSearch = core::agent_web_search::search_only;
+		updated.Agents[3].WebSearch = core::agent_web_search::search_only;
+		auto added                  = core::agent_entry{ };
+		added.Id                    = 5U;
+		added.Name                  = "Fresh Claude";
+		added.Protocol              = core::agent_protocol::claude_stream_json;
+		added.Program               = "/usr/local/bin/fresh-claude";
+		added.Identity              = "55555555555555555555555555555555";
+		expect(added.WebSearch == core::agent_web_search::off, "newly added agent starts with Off");
+		updated.Agents.push_back(added);
+		expect(wsStore->store(updated), "updated web_search values save");
+		wsStore            = adapters::sqlite::make_agent_setup_store(webSearchRoot.path());
+		const auto reload2 = wsStore->load();
+		expect(reload2 && reload2->Agents.size() == 5U
+				   && reload2->Agents[0].WebSearch == core::agent_web_search::search_only
+				   && reload2->Agents[1].WebSearch == core::agent_web_search::own
+				   && reload2->Agents[3].WebSearch == core::agent_web_search::search_only
+				   && reload2->Agents[4].WebSearch == core::agent_web_search::off,
+			   "saved web_search values survive restart");
 	}
 	{
 		// [[BPR-2440]]. An older agent_entry_checks table whose CHECK only

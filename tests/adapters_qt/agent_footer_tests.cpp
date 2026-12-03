@@ -21,6 +21,7 @@
 #include "bpr/qt/agent_footer.hpp"
 #include "bpr/qt/agent_launch_panel.hpp"
 #include "bpr/qt/agent_run_settings_picker.hpp"
+#include "bpr/qt/agent_tab_view.hpp"
 
 #include <QAction>
 #include <QApplication>
@@ -592,6 +593,94 @@ auto main(int argc, char** argv) -> int
 		later->present({ claude });
 		settle();
 		expect(early->picker()->isVisible() && !early->settings_button()->isVisible(), "once the agent is known the picker shows and Set up an agent… goes");
+	}
+	// [[BPR-2438]], RFC-BPR-0132 AC04: the Agent tab's scope line and the
+	// footer picker tooltip name the current web search value before the first
+	// send (and describe own configuration as "the agent's own settings decide").
+	{
+		qt::agent_launch_panel scopePanel;
+		const auto             scopeProfiles = std::array{
+			core::agent_profile{ .Id = core::agent_profile_id{ 1U }, .DisplayName = "Claude Code" },
+			core::agent_profile{ .Id = core::agent_profile_id{ 2U }, .DisplayName = "Codex" },
+			core::agent_profile{ .Id = core::agent_profile_id{ 3U }, .DisplayName = "Antigravity CLI" },
+			core::agent_profile{ .Id = core::agent_profile_id{ 4U }, .DisplayName = "Plain harness" },
+		};
+		scopePanel.offer_profiles(scopeProfiles);
+		auto scopeSource = std::make_shared<qt::agent_run_settings_source>(scopePanel);
+		auto scopePicker = qt::agent_run_settings_picker{ scopeSource };
+		auto tab         = qt::agent_tab_view{ scopeSource };
+		tab.present_run(qt::agent_tab_run{ .Offered = 4U }, qt::agent_tab_run_change::agent);
+		tab.show();
+		settle();
+
+		auto claudeSearch             = claude;
+		claudeSearch.Profile          = 1U;
+		claudeSearch.WebSearchApplies = true;
+		claudeSearch.WebSearch        = core::agent_web_search::search_only;
+
+		auto codexOwn             = codex;
+		codexOwn.Profile          = 2U;
+		codexOwn.WebSearchApplies = true;
+		codexOwn.WebSearch        = core::agent_web_search::own;
+
+		auto agyUnqualified             = qt::agent_run_settings{ };
+		agyUnqualified.Profile          = 3U;
+		agyUnqualified.Agent            = QStringLiteral("Antigravity CLI");
+		agyUnqualified.ReviewScoped     = true;
+		agyUnqualified.ScopePlatform    = core::agent_host_platform::macos_arm64;
+		agyUnqualified.ScopeQualified   = { core::antigravity_qualification{
+			.Platform          = core::agent_host_platform::macos_arm64,
+			.Scope             = core::agent_review_scope::review_context,
+			.Versions          = { "1.5.20" },
+			.LaunchArguments   = { "--include-default-customizations=false", "--sandbox", "--agent=bpr-review" },
+			.OwnSettingsFolder = true,
+			.WebSearch         = core::agent_web_search::off,
+		} };
+		agyUnqualified.WebSearchApplies = true;
+		agyUnqualified.WebSearch        = core::agent_web_search::search_only;
+
+		auto harness             = qt::agent_run_settings{ };
+		harness.Profile          = 4U;
+		harness.Agent            = QStringLiteral("Plain harness");
+		harness.WebSearchApplies = false;
+
+		const auto select = [&](const std::uint64_t aId) {
+			scopePanel.profile_selector()->setCurrentIndex(scopePanel.profile_selector()->findData(QVariant::fromValue<qulonglong>(aId)));
+			tab.refresh();
+			settle();
+		};
+		tab.present_run_settings({ claudeSearch, codexOwn, agyUnqualified, harness });
+		select(1U);
+		expect(scopePicker.toolTip().contains(QStringLiteral("Web search: search only")), "footer tooltip names Search only for Claude");
+		expect(tab.review_scope_notice()->isVisible() && tab.review_scope_notice()->text().contains(QStringLiteral("Web search: search only."))
+				   && tab.review_scope_notice()->property("webSearch").toString() == QStringLiteral("search_only"),
+			   "Agent tab scope line names Search only before first send");
+
+		select(2U);
+		expect(scopePicker.toolTip().contains(QStringLiteral("Web search: the agent's own settings decide")), "footer tooltip describes own configuration for Codex");
+		expect(tab.review_scope_notice()->isVisible() && tab.review_scope_notice()->text().contains(QStringLiteral("the agent's own settings decide"))
+				   && tab.review_scope_notice()->property("webSearch").toString() == QStringLiteral("own"),
+			   "Agent tab scope line describes own configuration before first send");
+
+		select(3U);
+		expect(scopePicker.toolTip().contains(QStringLiteral("Web search: search only")), "footer tooltip names Search only for Antigravity");
+		expect(tab.review_scope_notice()->isVisible() && tab.review_scope_notice()->text().contains(QStringLiteral("isn't qualified for web search"))
+				   && tab.review_scope_notice()->text().contains(QStringLiteral("Web search: search only."))
+				   && tab.review_scope_notice()->property("scopeRefusal").toString() == QStringLiteral("not_qualified"),
+			   "Antigravity Search only without a search qualification record says so before first send");
+
+		agyUnqualified.WebSearch = core::agent_web_search::off;
+		tab.present_run_settings({ claudeSearch, codexOwn, agyUnqualified, harness });
+		settle();
+		expect(scopePicker.toolTip().contains(QStringLiteral("Web search: off")), "footer tooltip names Off for Antigravity");
+		expect(tab.review_scope_notice()->isVisible() && tab.review_scope_notice()->text().contains(QStringLiteral("Review context only"))
+				   && tab.review_scope_notice()->text().contains(QStringLiteral("Web search: off."))
+				   && tab.review_scope_notice()->property("reviewScope").toString() == QStringLiteral("review_context"),
+			   "Antigravity Off shows qualified Review context only with Web search: off");
+
+		select(4U);
+		expect(!scopePicker.toolTip().contains(QStringLiteral("Web search:")), "plain-text harness omits web search line from tooltip");
+		expect(!tab.review_scope_notice()->isVisible(), "plain-text harness hides scope line");
 	}
 	std::cout << "agent-footer:pass\n";
 	return EXIT_SUCCESS;

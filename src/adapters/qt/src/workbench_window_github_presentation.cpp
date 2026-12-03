@@ -817,7 +817,7 @@ namespace bpr::qt {
 		[[nodiscard]] auto seen_said(const core::queue_item& aItem) -> QString
 		{
 			const auto stands = core::review_followup_words_for(aItem).Stands;
-			return QStringLiteral("Marked the new commits on %1#%2 seen; %3. Nothing changed on GitHub.")
+			return QStringLiteral("Marked the new commits and comments on %1#%2 seen; %3. Nothing changed on GitHub.")
 				.arg(QString::fromStdString(aItem.Ref.Repository))
 				.arg(aItem.Ref.Number)
 				.arg(QString::fromUtf8(stands.data(), static_cast<qsizetype>(stands.size())));

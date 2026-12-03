@@ -2,6 +2,7 @@
 #include "bpr/application/agent_conversation_host.hpp"
 #include "bpr/application/agent_scratch_folder.hpp"
 #include "bpr/application/agent_session_management.hpp"
+#include "bpr/application/antigravity_settings_folder.hpp"
 #include "bpr/application/operation_diagnostics.hpp"
 #include "bpr/application/tour_agent_conversation.hpp"
 
@@ -13,6 +14,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -159,6 +161,62 @@ namespace bpr::application {
 		[[nodiscard]] auto agent_words(const core::agent_profile& aProfile) -> std::string
 		{
 			return aProfile.DisplayName.empty() ? std::string{ "The agent" } : aProfile.DisplayName;
+		}
+
+		/// RFC-BPR-0131 ([[BPR-2427]]). How a review scope is said.
+		[[nodiscard]] auto scope_words(const core::agent_review_scope aScope) -> std::string
+		{
+			return aScope == core::agent_review_scope::checkout ? "this pull request's read-only checkout" : "Review context only";
+		}
+
+		/// [[BPR-2427]]. Why an Antigravity review may not run, as the chat
+		/// says it. Nothing was sent in any of these.
+		[[nodiscard]] auto antigravity_refusal_words(const core::antigravity_scope_decision& aDecision, const std::optional<core::agent_review_scope> aBound) -> std::string
+		{
+			using refusal = core::antigravity_scope_refusal;
+			switch (aDecision.Refusal) {
+			case refusal::deferred_capability:
+				return "Antigravity CLI runs private review chats only in this release: scratch folders, builds, local draft checks, read-only drafting, writing "
+					   "runs and your own checkout aren't available with it. Nothing was sent.";
+			case refusal::own_mcp_configuration:
+				return "This agent is set to use Antigravity CLI's own MCP servers, but Antigravity CLI runs with MCP Off. Set MCP servers to Off for it in "
+					   "Settings › Agents & context, then send again. Nothing was sent.";
+			case refusal::own_web_search:
+				return "Antigravity CLI doesn't offer Use the agent's own configuration for web search. Set Web search to Off or Search only for it in "
+					   "Settings › Agents & context, then send again. Nothing was sent.";
+			case refusal::bound_unavailable:
+				return "This conversation runs in " + scope_words(aBound.value_or(core::agent_review_scope::checkout)) + ", which Antigravity CLI isn't qualified for on this computer now. "
+					+ (aDecision.Available ? "Its history is kept. Choose New session to ask in " + scope_words(*aDecision.Available) + " instead." : std::string{ "Its history is kept." })
+					+ " Nothing was sent.";
+			case refusal::not_qualified:
+			case refusal::none:
+				break;
+			}
+			return "Antigravity CLI hasn't been qualified for review on this computer yet, so BetterPullReview doesn't start it. Nothing was sent.";
+		}
+
+		/// [[BPR-2427]]. The empty folder Review context only runs in, which
+		/// BetterPullReview owns: made when missing, private to this user, and
+		/// refused unless it is a real, empty folder. The same folder serves
+		/// every such run, so a kept connection keeps its working folder.
+		[[nodiscard]] auto review_context_folder(const std::filesystem::path& aParent) -> std::expected<std::filesystem::path, std::string>
+		{
+			if (aParent.empty() || !aParent.is_absolute()) {
+				return std::unexpected(std::string{ "BetterPullReview has no folder of its own for Review context only here. Nothing was sent." });
+			}
+			auto folder = aParent / "review-context";
+			auto error  = std::error_code{ };
+			std::filesystem::create_directories(folder, error);
+			const auto status = std::filesystem::symlink_status(folder, error);
+			if (error || status.type() != std::filesystem::file_type::directory) {
+				return std::unexpected(std::string{ "The empty folder Review context only runs in could not be made. Nothing was sent." });
+			}
+			std::filesystem::permissions(folder, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace, error);
+			if (const auto entries = std::filesystem::directory_iterator{ folder, error }; error || entries != std::filesystem::directory_iterator{ }) {
+				return std::unexpected("The folder Review context only runs in should be empty and is not, so something wrote there. Nothing was sent; it is kept for you to look at: "
+									   + folder.string());
+			}
+			return folder;
 		}
 
 		// Read only this selected catalog generation, never an in-memory cache of other chats.
@@ -1249,8 +1307,45 @@ namespace bpr::application {
 						aSupplement.Replay = prose_replay(*history, aRequest.ReadOnlyTools);
 					}
 				}
-				auto workspace     = std::optional<prepared_workspace>{ };
-				auto lifetimeGuard = std::optional<agent_workspace_lifetime_guard>{ };
+				// RFC-BPR-0131 ([[BPR-2427]]). An Antigravity turn runs only under
+				// a scope a recorded qualification admits here, and a conversation
+				// only in the scope its first turn bound it to. Refused, nothing
+				// is made, started or sent, and the conversation's history is kept.
+				auto qualification = std::optional<core::antigravity_qualification>{ };
+				if (aProfile.Protocol == core::agent_protocol::antigravity_acp) {
+					auto bound = std::optional<core::agent_review_scope>{ };
+					if (aInvocation->Native) {
+						const auto& kept = *aInvocation->Native;
+						// A conversation from before scopes were recorded ran in a checkout.
+						bound = kept.ReviewScope                                       ? kept.ReviewScope
+							: kept.Workspace || !kept.Handle.empty() || kept.Turn > 2U ? std::optional{ core::agent_review_scope::checkout }
+																					   : std::nullopt;
+					}
+					const auto decision = core::decide_antigravity_scope({
+						.Platform            = Platform,
+						.Qualified           = AntigravityQualifications,
+						.Bound               = bound,
+						.OwnMcpConfiguration = aRequest.McpServers == core::agent_mcp_servers::own,
+						.DeferredCapability  = aRequest.WritingOnly || aRequest.ReadOnlyTools || aRequest.ExistingCheckoutChosen || aRequest.ScratchFolder || aRequest.BuildsAndTests
+							|| aRequest.RelyOnLauncherSandbox || aRequest.RunChecks != agent_run_checks::strict,
+						.WebSearch = core::web_search_for(aRequest.Path, aRequest.WebSearch, aRequest.ReadOnlyTools),
+					});
+					if (!decision.Record) {
+						const auto words = antigravity_refusal_words(decision, bound);
+						if (aInvocation->Native) {
+							record_operation(Log, { .Action = core::operation_action::native_continuation, .Failure = core::operation_failure::unsupported });
+						}
+						finish_run({ .Session = aInvocation->Identity.Session.Id, .Outcome = agent_run_outcome::failed_to_start, .StandardError = words, .RefusalReason = words }, aInvocation);
+						return;
+					}
+					qualification = decision.Record;
+					if (aInvocation->Native) {
+						aInvocation->Native->ReviewScope = qualification->Scope;
+					}
+				}
+				const auto contextOnly   = qualification && qualification->Scope == core::agent_review_scope::review_context;
+				auto       workspace     = std::optional<prepared_workspace>{ };
+				auto       lifetimeGuard = std::optional<agent_workspace_lifetime_guard>{ };
 				if (aInvocation->Stop->stop_requested()) {
 					finish_run(
 						{ .Session = aInvocation->Identity.Session.Id,
@@ -1258,7 +1353,17 @@ namespace bpr::application {
 						aInvocation);
 					return;
 				}
-				if (aInvocation->Native && aInvocation->Native->Workspace) {
+				if (contextOnly) {
+					// [[BPR-2427]]. No checkout is made or reattached: an empty
+					// folder of BetterPullReview's own, and nothing else.
+					auto folder = review_context_folder(WorkspaceParent);
+					if (!folder) {
+						finish_run({ .Session = aInvocation->Identity.Session.Id, .Outcome = agent_run_outcome::failed_to_start, .StandardError = folder.error(), .RefusalReason = folder.error() }, aInvocation);
+						return;
+					}
+					workspace       = prepared_workspace{ };
+					workspace->Path = folder->string();
+				} else if (aInvocation->Native && aInvocation->Native->Workspace) {
 					auto retained               = *aInvocation->Native->Workspace;
 					retained.Authority          = aRequest.Authority;
 					retained.ApplicationSession = aRequest.ApplicationSession;
@@ -1355,10 +1460,12 @@ namespace bpr::application {
 				auto options               = aInvocation->PrivateAdmission ? aInvocation->PrivateAdmission->Launch : agent_launch_options{ .Requested = aRequest.RequestedSettings, .EntryPoint = aRequest.Context.EntryPoint, .WritingOnly = aRequest.WritingOnly, .ReadOnlyTools = aRequest.ReadOnlyTools, .RunChecks = aRequest.RunChecks };
 				options.Path               = aRequest.Path;
 				options.McpServers         = aRequest.McpServers;
+				options.WebSearch          = aRequest.WebSearch;
 				options.SystemInstructions = aRequest.SystemInstructions;
 				options.Instructions       = aRequest.Instructions;
 				options.SkillDelivery      = aRequest.SkillDelivery;
 				options.WritingStyle       = aRequest.WritingStyle;
+				options.TriedLaunch        = aRequest.TriedLaunch;
 				// [[BPR-2307]]. Matters only to a granted Codex turn.
 				options.RelyOnLauncherSandbox = aRequest.RelyOnLauncherSandbox && (aProfile.Protocol == core::agent_protocol::codex_jsonl_exec || aProfile.Protocol == core::agent_protocol::codex_app_server);
 				// [[BPR-1752]]. The brief says what the workspace that
@@ -1367,9 +1474,17 @@ namespace bpr::application {
 				auto framed = std::optional<core::agent_context_supplement>{ };
 				if (aSupplement.Brief && workspace) {
 					framed                   = aSupplement;
-					framed->Brief->Workspace = workspace->Shallow ? core::brief_workspace::private_snapshot
-						: workspace->BorrowsHistory               ? core::brief_workspace::linked_clone_history
-																  : core::brief_workspace::private_copy;
+					framed->Brief->Workspace = contextOnly ? core::brief_workspace::review_context_only
+						: workspace->Shallow               ? core::brief_workspace::private_snapshot
+						: workspace->BorrowsHistory        ? core::brief_workspace::linked_clone_history
+														   : core::brief_workspace::private_copy;
+					// [[BPR-2427]]. The patches go only where there are no files.
+					if (!contextOnly) {
+						for (auto& file : framed->Brief->Files) {
+							file.Patch.reset();
+						}
+						framed->Brief->PatchesOmitted = 0U;
+					}
 				}
 				// [[BPR-2007]], [[BPR-2008]], RFC-BPR-0104. The grant this
 				// turn launches with: a scratch folder kept with a native
@@ -1389,7 +1504,7 @@ namespace bpr::application {
 				// spelling's canonical path is not, so the opened folder's
 				// path is named too; a checkout that cannot be resolved is
 				// never launched in (it failed open before).
-				if (!aRequest.ExistingCheckoutChosen && workspace) {
+				if (!aRequest.ExistingCheckoutChosen && workspace && !contextOnly) {
 					auto spellings = agent_checkout_spellings(workspace->Path);
 					if (!spellings) {
 						finish_run(
@@ -1435,7 +1550,12 @@ namespace bpr::application {
 				if (aInvocation->PrivateAdmission) {
 					aInvocation->PrivateAdmission->Launch.PrivateSources.clear();
 				}
-				if (!launch.has_value() || !workspace.has_value()) {
+				// RFC-BPR-0131 amendment of 2026-11-29 ([[BPR-2429]]). A record
+				// that names BetterPullReview's own settings folder starts only
+				// once that folder holds the settings BetterPullReview wrote.
+				const auto settingsReady = !qualification || !qualification->OwnSettingsFolder || prepare_antigravity_settings_folder(AntigravitySettingsFolder);
+				if (!launch.has_value() || !workspace.has_value() || !settingsReady
+					|| (qualification && !apply_antigravity_qualification(*launch, *qualification, AntigravitySettingsFolder.string()))) {
 					finish_run(
 						{ .Session = aInvocation->Identity.Session.Id,
 						  .Outcome = agent_run_outcome::failed_to_start },
@@ -1504,7 +1624,7 @@ namespace bpr::application {
 				}
 				// [[BPR-1900]]. The head lines a proposed stop is checked
 				// against, counted before the agent can touch anything.
-				auto measured = aRequest.MeasurePaths.empty() ? std::vector<std::pair<std::string, std::uint32_t>>{ } : measure_workspace_lines(std::filesystem::path{ workspace->Path }, aRequest.MeasurePaths);
+				auto measured = aRequest.MeasurePaths.empty() || contextOnly ? std::vector<std::pair<std::string, std::uint32_t>>{ } : measure_workspace_lines(std::filesystem::path{ workspace->Path }, aRequest.MeasurePaths);
 				post_start(aInvocation, *workspace);
 				++ProcessStarts;
 				const auto weak = weak_from_this();
@@ -2115,15 +2235,20 @@ namespace bpr::application {
 		std::shared_ptr<const agent_host_policy_source> Policies;
 		std::filesystem::path                           WorkspaceParent;
 		std::filesystem::path                           ScratchRoot;
-		agent_session_catalog_port&                     Sessions;
-		agent_workspace_port&                           Workspaces;
-		agent_process_port&                             Processes;
-		environment_reader                              Environment;
-		effect_executor&                                Effects;
-		decision_executor&                              DecisionLane;
-		agent_invocation_projection_port&               Projection;
-		private_agent_run_port*                         PrivateRuns;
-		void                                            restore_native(const core::agent_profile_id aProfile, std::string aAgentIdentity, std::string aScope, std::optional<std::string> aChoice)
+		/// RFC-BPR-0131 ([[BPR-2427]]). What an Antigravity review may run
+		/// under here (`set_antigravity_qualifications`).
+		std::vector<core::antigravity_qualification> AntigravityQualifications{ core::shipped_antigravity_qualifications().begin(), core::shipped_antigravity_qualifications().end() };
+		core::agent_host_platform                    Platform = current_agent_host_platform();
+		std::filesystem::path                        AntigravitySettingsFolder;
+		agent_session_catalog_port&                  Sessions;
+		agent_workspace_port&                        Workspaces;
+		agent_process_port&                          Processes;
+		environment_reader                           Environment;
+		effect_executor&                             Effects;
+		decision_executor&                           DecisionLane;
+		agent_invocation_projection_port&            Projection;
+		private_agent_run_port*                      PrivateRuns;
+		void                                         restore_native(const core::agent_profile_id aProfile, std::string aAgentIdentity, std::string aScope, std::optional<std::string> aChoice)
 		{
 			const auto self = shared_from_this();
 			if (self->Closing || !self->NativeSessions || aAgentIdentity.empty() || !self->Authority || !self->Binding || !self->ApplicationSession) {
@@ -2556,6 +2681,19 @@ namespace bpr::application {
 	void agent_invocation_host::set_scratch_root(std::filesystem::path aRoot)
 	{
 		Implementation->ScratchRoot = std::move(aRoot);
+	}
+
+	void agent_invocation_host::set_antigravity_qualifications(std::vector<core::antigravity_qualification> aQualified, const core::agent_host_platform aPlatform)
+	{
+		Implementation->AntigravityQualifications = std::move(aQualified);
+		Implementation->Platform                  = aPlatform;
+	}
+
+	void agent_invocation_host::set_antigravity_qualifications(std::vector<core::antigravity_qualification> aQualified, const core::agent_host_platform aPlatform,
+															   std::filesystem::path aSettingsFolder)
+	{
+		set_antigravity_qualifications(std::move(aQualified), aPlatform);
+		Implementation->AntigravitySettingsFolder = std::move(aSettingsFolder);
 	}
 
 	void agent_invocation_host::retry_cleanup()

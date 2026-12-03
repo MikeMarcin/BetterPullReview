@@ -51,7 +51,7 @@ namespace bpr::app {
 	#if defined(BPR_BUILD_TESTING)
 		self.Probe = std::make_unique<composition_agent_process_launcher_probe>(*self.Launcher);
 		if (self.Seed.Admission) {
-			self.Probe->set_admission(self.Seed.Admission);
+			self.Probe->set_admission(self.Seed.Admission, self.Seed.StrictAdmission);
 		}
 		base = self.Probe.get();
 	#endif
@@ -109,6 +109,7 @@ namespace bpr::app {
 		if (!self.Seed.ScratchRoot.empty()) {
 			self.Agent->set_scratch_root(self.Seed.ScratchRoot);
 		}
+		self.Agent->set_antigravity_qualifications(self.Seed.AntigravityQualified, application::current_agent_host_platform(), self.Seed.AntigravitySettingsFolder);
 		self.Agent->set_retired_observer([alive = std::weak_ptr<bool>{ self.Alive }, &self] {
 			if (const auto live = alive.lock(); live && *live) {
 				// [[BPR-2193]]. A loan that waited for this run goes in first,

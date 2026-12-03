@@ -19,10 +19,11 @@ namespace bpr::application {
 	/// out of `materialize` for [[BPR-1327]], whose batched read for
 	/// prepared files requires exactly the same proof.
 	auto epoch_application_host::implementation::durably_sparse_anchor(
-		authority_effect_actor&        aActor,
-		authority_context&             aContext,
-		const core::comparison_anchor& aAnchorToProve,
-		const std::stop_token          aStop) -> bool
+		authority_effect_actor&               aActor,
+		authority_context&                    aContext,
+		const core::comparison_anchor&        aAnchorToProve,
+		const std::stop_token                 aStop,
+		std::optional<git_retained_ref_pair>* aInspectedPair) -> bool
 	{
 		const auto snapshot = aContext.Catalog->snapshot(aStop);
 		if (!snapshot || !snapshot->LatestLive
@@ -54,23 +55,19 @@ namespace bpr::application {
 			if (!recorded || *recorded != git_revision_residency::sparse_commit_trees) {
 				return false;
 			}
-			const auto retained = aActor.Cache->inspect_sparse_retained(
-				aAnchor.Identity.Epoch, aStop);
-			if (!retained || !application::valid(*retained)
-				|| retained->Residency != git_revision_residency::sparse_commit_trees
-				|| retained->Scope != aContext.Authority.Scope
-				|| retained->Ordinal != aAnchor.Identity.Epoch
-				|| (aAnchor.Identity.Kind == core::comparison_anchor_kind::epoch_base
-						? retained->Base
-						: retained->Head)
-					!= aAnchor.Commit) {
-				return false;
+			// Inspecting an epoch verifies both retained refs and both root
+			// trees. Reuse that observation only within this file's actor job.
+			std::optional<git_retained_ref_pair> localPair;
+			auto&                                retained = aInspectedPair ? *aInspectedPair : localPair;
+			if (!retained || retained->Ordinal != aAnchor.Identity.Epoch || retained->Scope != aContext.Authority.Scope) {
+				const auto observed = aActor.Cache->inspect_sparse_retained(aAnchor.Identity.Epoch, aStop);
+				if (!observed || !application::valid(*observed) || observed->Residency != git_revision_residency::sparse_commit_trees
+					|| observed->Scope != aContext.Authority.Scope || observed->Ordinal != aAnchor.Identity.Epoch) {
+					return false;
+				}
+				retained = *observed;
 			}
-			const auto inspected = aActor.Cache->inspect_sparse_commit_object(
-				aAnchor.Commit, aStop);
-			return inspected && application::valid(*inspected)
-				&& inspected->Commit == aAnchor.Commit
-				&& inspected->Residency == git_revision_residency::sparse_commit_trees;
+			return (aAnchor.Identity.Kind == core::comparison_anchor_kind::epoch_base ? retained->Base : retained->Head) == aAnchor.Commit;
 		};
 		return exactSparseAnchor(aAnchorToProve);
 	}
@@ -1132,7 +1129,7 @@ namespace bpr::application {
 													  std::vector<core::git_blob_oid>&         aSide) {
 				if (aBlob && std::ranges::find(left, *aBlob) == left.end()
 					&& std::ranges::find(right, *aBlob) == right.end()
-					&& !retained_blob(*actor, *aBlob)) {
+					&& std::ranges::find(actor->RetainedBlobs, *aBlob, &retained_sparse_blob::Blob) == actor->RetainedBlobs.end()) {
 					aSide.push_back(*aBlob);
 				}
 			};
@@ -1154,9 +1151,10 @@ namespace bpr::application {
 				.ObjectFormat       = comparison.Left.Commit.algorithm(),
 			},
 			[actor, context, comparison](const std::stop_token aWorkStop) {
+				std::optional<git_retained_ref_pair> inspected;
 				return std::pair{
-					durably_sparse_anchor(*actor, *context, comparison.Left, aWorkStop),
-					durably_sparse_anchor(*actor, *context, comparison.Right, aWorkStop),
+					durably_sparse_anchor(*actor, *context, comparison.Left, aWorkStop, &inspected),
+					durably_sparse_anchor(*actor, *context, comparison.Right, aWorkStop, &inspected),
 				};
 			},
 			aStop);
@@ -1210,22 +1208,26 @@ namespace bpr::application {
 			}
 			actor->PreparedReadsSuspended = false;
 			for (std::size_t index = 0U; index < count; ++index) {
-				const auto& answer = (*read)[index];
-				if (!answer || answer->size() > maximum_git_exact_blob_batch_bytes) {
-					continue;
+				if (auto bytes = verified_batch_blob(request.ExpectedBlobs[index], (*read)[index], request.MaximumBytes)) {
+					retain_blob(*actor, request.ExpectedBlobs[index], *bytes);
+					++aResult.RemoteBlobs;
 				}
-				auto bytes = std::vector<std::uint8_t>{ };
-				bytes.reserve(answer->size());
-				for (const auto byte : *answer) {
-					bytes.push_back(std::to_integer<std::uint8_t>(byte));
-				}
-				if (blob_matches(request.ExpectedBlobs[index], bytes) != blob_check::matches) {
-					continue;
-				}
-				retain_blob(*actor, request.ExpectedBlobs[index], bytes);
-				++aResult.RemoteBlobs;
 			}
 		}
+	}
+
+	auto epoch_application_host::implementation::verified_batch_blob(const core::git_blob_oid& aBlob, const std::optional<std::vector<std::byte>>& aAnswer,
+																	 const std::size_t aMaximumBytes) -> std::optional<std::vector<std::uint8_t>>
+	{
+		if (!aAnswer || aAnswer->size() > aMaximumBytes) {
+			return std::nullopt;
+		}
+		auto bytes = std::vector<std::uint8_t>(aAnswer->size());
+		std::ranges::transform(*aAnswer, bytes.begin(), [](const std::byte aByte) { return std::to_integer<std::uint8_t>(aByte); });
+		if (blob_matches(aBlob, bytes) != blob_check::matches) {
+			return std::nullopt;
+		}
+		return bytes;
 	}
 
 	/// The host's own check that bytes are the blob they claim to be,
@@ -1258,7 +1260,8 @@ namespace bpr::application {
 																	   const blob_authority&                          aAuthorization,
 																	   const std::uint64_t                            aAdmittedGeneration,
 																	   const git_cache_open_request&                  aExpected,
-																	   const std::stop_source&                        aJobStop)
+																	   const std::stop_source&                        aJobStop,
+																	   std::optional<git_retained_ref_pair>*          aInspectedPair)
 	{
 		const auto& request  = aRead.Request;
 		const auto  workStop = aJobStop.get_token();
@@ -1273,55 +1276,52 @@ namespace bpr::application {
 		if (!open_actor_cache(*aActor, Caches, aExpected, workStop).has_value()) {
 			return;
 		}
-		aRead.Opened = true;
-		aRead.Cached = aActor->Cache->materialize_blob(
-			git_cache_blob_request{
-				.Blob         = request.Blob,
-				.MaximumBytes = request.MaximumBytes,
-			},
-			workStop);
-		if (*aRead.Cached) {
-			aRead.Bytes = std::move(**aRead.Cached);
-			return;
-		}
-		if (aRead.Cached->error() != git_cache_failure::object_mismatch
-			|| !sparse_review(*aSelected) || blob_authority_for(*aSelected) != aAuthorization
-			|| blob_authorization_generation(aActor, aAuthorization) != aAdmittedGeneration) {
-			return;
-		}
-		auto selectedPair = std::optional<core::comparison_pair>{ };
-		{
+		const bool sparse       = sparse_review(*aSelected);
+		auto       selectedPair = std::optional<core::comparison_pair>{ };
+		if (sparse && blob_authority_for(*aSelected) == aAuthorization) {
 			std::scoped_lock lock{ aActor->BlobAuthorityMutex };
+			if (aActor->BlobAuthority != std::optional{ aAuthorization } || aActor->BlobAuthorityGeneration != aAdmittedGeneration) {
+				return;
+			}
 			if (aRead.PinnedSource) {
-				if (aActor->RealignmentAuthority != std::optional{ selected_diff_authority{ .Workbench = aRead.PinnedSource->Request.WorkbenchAuthority, .Diff = aRead.PinnedSource->Request.Diff } }) {
-					return;
+				if (aActor->RealignmentAuthority == std::optional{ selected_diff_authority{ .Workbench = aRead.PinnedSource->Request.WorkbenchAuthority, .Diff = aRead.PinnedSource->Request.Diff } }) {
+					selectedPair = aRead.PinnedSource->Request.Diff.Comparison;
 				}
-				selectedPair = aRead.PinnedSource->Request.Diff.Comparison;
 			} else if (aActor->SelectedBlobGrant && exact_selected_blob_request(*aActor->SelectedBlobGrant, request)) {
 				aRead.SelectedGrantSequence = aActor->SelectedBlobGrantSequence;
 				selectedPair                = aActor->SelectedBlobGrant->Request.Diff.Comparison;
-			} else if (const auto prepared = std::ranges::find_if(
-						   aActor->PreparedGrants,
-						   [&request](const workbench_selected_diff_observation& aGrant) {
-							   return exact_selected_blob_request(aGrant, request);
-						   });
+			} else if (const auto prepared = std::ranges::find_if(aActor->PreparedGrants, [&request](const workbench_selected_diff_observation& aGrant) {
+						   return exact_selected_blob_request(aGrant, request);
+					   });
 					   prepared != aActor->PreparedGrants.end()) {
-				// [[BPR-1327]]. A prepared file's own blob.
 				aRead.PreparedGrantSequence = aActor->PreparedGrantSequence;
 				selectedPair                = prepared->Request.Diff.Comparison;
 			}
 			if (selectedPair) {
-				// Bytes already read and verified for this authority need
-				// no second network read.
-				aRead.Bytes = retained_blob(*aActor, request.Blob);
-				if (aRead.Bytes && aRead.Bytes->size() > request.MaximumBytes) {
-					aRead.Bytes.reset();
-					aRead.RetainedOverLimit = true;
+				const auto retained = std::ranges::find(aActor->RetainedBlobs, request.Blob, &retained_sparse_blob::Blob);
+				if (retained != aActor->RetainedBlobs.end()) {
+					if (retained->Bytes.size() > request.MaximumBytes) {
+						aRead.Observation.Status = diff_blob_status::materialization_limit;
+					} else {
+						aRead.Bytes = retained->Bytes;
+					}
+					return;
 				}
 			}
 		}
-		if (aRead.Bytes || aRead.RetainedOverLimit || !selectedPair
-			|| (!aRead.PinnedSource && !aRead.SelectedGrantSequence && !aRead.PreparedGrantSequence)) {
+		auto cached = aActor->Cache->materialize_blob({ .Blob = request.Blob, .MaximumBytes = request.MaximumBytes }, workStop);
+		if (cached) {
+			aRead.Bytes = std::move(*cached);
+			return;
+		}
+		if (cached.error() == git_cache_failure::cancelled) {
+			aRead.Observation.Status = diff_blob_status::cancelled;
+		} else if (cached.error() == git_cache_failure::quota_exceeded) {
+			aRead.Observation.Status = diff_blob_status::materialization_limit;
+		} else if (!sparse && cached.error() == git_cache_failure::object_mismatch) {
+			aRead.Observation.Status = diff_blob_status::missing;
+		}
+		if (cached.error() != git_cache_failure::object_mismatch || !selectedPair) {
 			return;
 		}
 		if (aRead.PinnedSource) {
@@ -1335,8 +1335,14 @@ namespace bpr::application {
 				return;
 			}
 		} else if (!durably_sparse_anchor(*aActor, *aSelected,
-										  request.Side == core::diff_side::left ? selectedPair->Left : selectedPair->Right, workStop)) {
+										  request.Side == core::diff_side::left ? selectedPair->Left : selectedPair->Right, workStop, aInspectedPair)) {
 			return;
+		}
+		{
+			std::scoped_lock lock{ aActor->BlobAuthorityMutex };
+			if (!aRead.authorized_by(*aActor, aAuthorization, aAdmittedGeneration)) {
+				return;
+			}
 		}
 		// [[BPR-1359]]. A prepared file's blob read for preparation alone:
 		// it yields to reviewer work on this actor, and is not spent at all

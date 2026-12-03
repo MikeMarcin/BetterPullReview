@@ -361,6 +361,14 @@ FIXTURES = {
         "mirrors": None,
         "response_fields": {"ListReviewThreads": "synthetic"},
     },
+    # [[BPR-2471]]. conversations-v1 with its viewer's outdated threads and
+    # open questions, written by scripts/build_threads_im_in_fixture.py.
+    "threads-im-in-v1": {
+        "host": HOSTS["github-com"],
+        "identity": Identity("bpr-fixtures", "conversations", 418),
+        "mirrors": None,
+        "response_fields": {"ListReviewThreads": "synthetic"},
+    },
     # [[BPR-1676]]. The promotional captures' pull request, written by
     # scripts/build_promo_fixture.py.
     "promo-v1": {

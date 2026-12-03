@@ -680,12 +680,14 @@ namespace {
 			core::agent_protocol::claude_stream_json,
 			core::agent_protocol::external_terminal,
 		};
-		// [[BPR-2139]]. MCP servers are off unless the agent says otherwise.
+		// [[BPR-2139]], [[BPR-2437]]. MCP servers and web search are off unless the agent says otherwise.
 		const auto expectedArguments = std::array{
-			std::vector<std::string>{ "app-server", "-c", "mcp_servers={}" },
-			std::vector<std::string>{ "exec", "--json", "-c", "mcp_servers={}", "-" },
+			std::vector<std::string>{ "app-server", "-c", "mcp_servers={}", "-c", "tools.web_search=false", "-c", "web_search=\"disabled\"", "-c", "features.apps=false" },
+			std::vector<std::string>{ "exec", "--json", "--cd", "{workspace}", "-c", "mcp_servers={}", "-c", "tools.web_search=false", "-c", "web_search=\"disabled\"", "-c", "features.apps=false", "-" },
 			std::vector<std::string>{
 				"-p",
+				"--disallowedTools",
+				"WebSearch,WebFetch",
 				"--strict-mcp-config",
 				"--mcp-config",
 				R"({"mcpServers":{}})",
@@ -1430,7 +1432,7 @@ namespace {
 		// a level outside the agent's own vocabulary refuses.
 		{
 			const auto exec = application::build_agent_launch(profile(core::agent_protocol::codex_jsonl_exec), built_supplement(), reader(), { .Requested = { "gpt-5", "high" } });
-			expect(exec && exec->Arguments == std::vector<std::string>{ "exec", "--json", "-m", "gpt-5", "-c", "model_reasoning_effort=\"high\"", "-c", "mcp_servers={}", "-" }, "Codex exec runs the chosen model at the chosen effort");
+			expect(exec && exec->Arguments == std::vector<std::string>{ "exec", "--json", "--cd", "{workspace}", "-m", "gpt-5", "-c", "model_reasoning_effort=\"high\"", "-c", "mcp_servers={}", "-c", "tools.web_search=false", "-c", "web_search=\"disabled\"", "-c", "features.apps=false", "-" }, "Codex exec runs the chosen model at the chosen effort");
 			// Owner look v006: the harness says its levels, so max and ultra
 			// are Codex's to take; only a word that could read as more than
 			// one argument refuses.
@@ -1455,7 +1457,7 @@ namespace {
 	{
 		const auto claude   = profile(core::agent_protocol::claude_stream_json);
 		const auto launched = application::build_agent_launch(claude, built_supplement(), reader(), { .Requested = { "claude-sonnet-5-5", { } } });
-		expect(launched && launched->Arguments == std::vector<std::string>{ "-p", "--strict-mcp-config", "--mcp-config", R"({"mcpServers":{}})", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", "claude-sonnet-5-5" }
+		expect(launched && launched->Arguments == std::vector<std::string>{ "-p", "--disallowedTools", "WebSearch,WebFetch", "--strict-mcp-config", "--mcp-config", R"({"mcpServers":{}})", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", "claude-sonnet-5-5" }
 				   && launched->Metadata.Requested.Model == "claude-sonnet-5-5",
 			   "a requested Claude model is one argument after --model and is recorded as requested");
 		auto configured                  = claude;
@@ -1812,10 +1814,10 @@ namespace {
 			   "it loads only read, search and shell, and denies edits, writes, the network and subagents");
 		expect(claude && std::ranges::find(claude->Environment, std::pair<std::string, std::string>{ "CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1" }) != claude->Environment.end(), "auto-memory stays off");
 		const auto codex = application::build_agent_launch(profile(core::agent_protocol::codex_jsonl_exec), built_supplement(), reader(), { .ReadOnlyTools = true });
-		expect(codex && codex->Arguments == std::vector<std::string>{ "exec", "--json", "--sandbox", "read-only", "-c", "approval_policy=\"never\"", "-c", "mcp_servers={}", "-c", "tools.web_search=false", "-" }, "Codex runs in its own read-only sandbox");
+		expect(codex && codex->Arguments == std::vector<std::string>{ "exec", "--json", "--cd", "{workspace}", "--sandbox", "read-only", "-c", "approval_policy=\"never\"", "-c", "mcp_servers={}", "-c", "tools.web_search=false", "-c", "web_search=\"disabled\"", "-c", "features.apps=false", "-" }, "Codex runs in its own read-only sandbox");
 		expect(!application::build_agent_launch(profile(core::agent_protocol::external_terminal), built_supplement(), reader(), { .ReadOnlyTools = true }), "terminal has no recorded read-only protocol");
 		auto server = application::build_agent_launch(profile(core::agent_protocol::codex_app_server), built_supplement(), reader(), { .ReadOnlyTools = true });
-		expect(server && server->Arguments == std::vector<std::string>{ "app-server", "-c", "mcp_servers={}", "-c", "tools.web_search=false" }, "App Server disables MCP and web tools before launch");
+		expect(server && server->Arguments == std::vector<std::string>{ "app-server", "-c", "mcp_servers={}", "-c", "tools.web_search=false", "-c", "web_search=\"disabled\"", "-c", "features.apps=false" }, "App Server disables MCP and web tools before launch");
 		const auto started = application::build_agent_protocol_followup(*server, { .Kind = application::agent_protocol_event_kind::initialization_complete });
 		expect(started && started->find("\"sandbox\":\"read-only\"") != std::string::npos && started->find("\"approvalPolicy\":\"never\"") != std::string::npos, "new tour thread sets read-only and never approvals");
 		server->NativeHandle = "exact-tour-thread";
@@ -2493,8 +2495,9 @@ namespace {
 		for (const auto runner : application::claude_scratch_runners) {
 			expected.push_back("Bash(" + std::string{ runner } + " */..*)");
 		}
-		expect(none->Arguments.front() == "-p", "off: -p comes first");
-		expected.insert(expected.end(), std::next(none->Arguments.begin()), none->Arguments.end());
+		expected.emplace_back("WebSearch,WebFetch");
+		expect(none->Arguments.size() >= 3U && none->Arguments[0] == "-p" && none->Arguments[1] == "--disallowedTools" && none->Arguments[2] == "WebSearch,WebFetch", "off: -p and default web search denial come first");
+		expected.insert(expected.end(), std::next(none->Arguments.begin(), 3), none->Arguments.end());
 		expect(claude->Arguments == expected, "Claude: the folder, write and edit under it, running files in it with an interpreter, and no parent step; nothing else");
 		// Review finding 2 (2026-11-11): no rule runs a file directly or
 		// changes a mode; both matched commands that wrote the workspace.
@@ -2509,20 +2512,21 @@ namespace {
 			   "AC03: a full folder gives no write allowance, and the agent is told why");
 		// Re-review N6: a turn starting full is not watched, so Claude (whose
 		// scripts are not confined) gets no run rule there: only reading.
-		expect(has(full, "--add-dir=" + folder) && !has(full, "--add-dir") && !has(full, "Bash(python3 " + folder + "/*)") && !has(full, "--allowedTools") && !has(full, "--disallowedTools"), "full: Claude reads the folder only");
+		expect(has(full, "--add-dir=" + folder) && !has(full, "--add-dir") && !has(full, "Bash(python3 " + folder + "/*)") && !has(full, "--allowedTools") && !has(full, "Bash(python3 */..*)"), "full: Claude reads the folder only");
 
 		const auto codexNone = application::build_agent_launch(profile(core::agent_protocol::codex_app_server), built_supplement(), reader(), { });
 		const auto codex     = application::build_agent_launch(profile(core::agent_protocol::codex_app_server), built_supplement(), reader(), { .Grant = application::agent_launch_grant{ .ScratchFolder = folder }, .PullRequestCheckout = { ws } });
-		expect(codexNone && codex && codexNone->Arguments == std::vector<std::string>{ "app-server", "-c", "mcp_servers={}" }, "Codex off: as before, MCP off");
+		expect(codexNone && codex && codexNone->Arguments == std::vector<std::string>{ "app-server", "-c", "mcp_servers={}", "-c", "tools.web_search=false", "-c", "web_search=\"disabled\"", "-c", "features.apps=false" }, "Codex off: MCP and web search off");
 		expect(codex->Arguments
-				   == std::vector<std::string>{ "app-server", "-c", "projects={\"" + ws + "\"={trust_level=\"untrusted\"}}", "-c", "mcp_servers={}", "-c", "permissions.betterpullreview_grant.filesystem={\":root\"=\"read\",\"" + folder + "\"=\"write\"}", "-c",
+				   == std::vector<std::string>{ "app-server", "-c", "projects={\"" + ws + "\"={trust_level=\"untrusted\"}}", "-c", "mcp_servers={}", "-c", "tools.web_search=false", "-c", "web_search=\"disabled\"", "-c", "features.apps=false", "-c",
+												"permissions.betterpullreview_grant.filesystem={\":root\"=\"read\",\"" + folder + "\"=\"write\"}", "-c",
 												"default_permissions=\"betterpullreview_grant\"", "-c", "approval_policy=\"never\"" },
 			   "Codex: a profile that reads everything and writes only the folder, network unset (off)");
 		const auto builds = application::build_agent_launch(profile(core::agent_protocol::codex_jsonl_exec), built_supplement(), reader(), { .Grant = application::agent_launch_grant{ .ScratchFolder = folder, .BuildWorkspace = ws }, .PullRequestCheckout = { ws } });
 		expect(builds && builds->Arguments.back() == "-" && has(builds, "permissions.betterpullreview_grant.filesystem={\":root\"=\"read\",\"" + folder + "\"=\"write\",\"" + ws + "\"=\"write\",\":tmpdir\"=\"write\"}"),
 			   "AC04: builds add the disposable checkout and the temporary folder, before exec's stdin marker");
 		const auto claudeBuilds = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), built_supplement(), reader(), { .Grant = application::agent_launch_grant{ .BuildWorkspace = ws }, .PullRequestCheckout = { ws } });
-		expect(claudeBuilds && has(claudeBuilds, "Bash(cmake:*)") && has(claudeBuilds, "Bash(ctest:*)") && std::ranges::none_of(claudeBuilds->Arguments, [](const std::string& aArgument) { return aArgument.starts_with("--add-dir"); }) && !has(claudeBuilds, "--disallowedTools"), "Claude builds: the build programs only, and `cmake ../..` is not denied (re-review N5)");
+		expect(claudeBuilds && has(claudeBuilds, "Bash(cmake:*)") && has(claudeBuilds, "Bash(ctest:*)") && std::ranges::none_of(claudeBuilds->Arguments, [](const std::string& aArgument) { return aArgument.starts_with("--add-dir"); }) && !has(claudeBuilds, "Bash(python3 */..*)"), "Claude builds: the build programs only, and `cmake ../..` is not denied (re-review N5)");
 		const auto both = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), built_supplement(), reader(), { .Grant = application::agent_launch_grant{ .ScratchFolder = folder, .BuildWorkspace = ws }, .PullRequestCheckout = { ws } });
 		expect(both && has(both, "Bash(cmake:*)") && has(both, "Bash(python3 */..*)") && !has(both, "Bash(*/..*)"), "both: the denial still names only the runners");
 		scratch.ScratchFull     = false;
@@ -2568,7 +2572,7 @@ namespace {
 
 		const auto app = application::build_agent_launch(profile(core::agent_protocol::codex_app_server), built_supplement(), reader(),
 														 { .Grant = grant, .RelyOnLauncherSandbox = true, .PullRequestCheckout = { ws } });
-		expect(app && app->Arguments == std::vector<std::string>{ "app-server", "-c", untrusted, "-c", "mcp_servers={}", "-c", "sandbox_mode=\"danger-full-access\"", "-c", "approval_policy=\"never\"" },
+		expect(app && app->Arguments == std::vector<std::string>{ "app-server", "-c", untrusted, "-c", "mcp_servers={}", "-c", "tools.web_search=false", "-c", "web_search=\"disabled\"", "-c", "features.apps=false", "-c", "sandbox_mode=\"danger-full-access\"", "-c", "approval_policy=\"never\"" },
 			   "App Server: the same as configuration, nothing else changed");
 
 		// Off (the default), the grant profile as before.

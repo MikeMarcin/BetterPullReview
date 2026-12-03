@@ -1,5 +1,7 @@
 #include "bpr/core/profile_data_reset.hpp"
 
+#include "bpr/core/antigravity_review_scope.hpp"
+
 #include <array>
 #include <utility>
 
@@ -46,6 +48,10 @@ namespace bpr::core {
 			std::pair{ std::string_view{ "mcp-snapshot" }, area::caches },
 			std::pair{ std::string_view{ "publication-git-v1" }, area::review_data },
 			std::pair{ std::string_view{ "local-draft-git-v1" }, area::review_data },
+			// [[BPR-2429]]. BetterPullReview's own Antigravity settings folder
+			// and the Antigravity conversations it holds; on macOS the sign-in
+			// is the user's shared Keychain entry and stays.
+			std::pair{ antigravity_settings_folder_name, area::agent_sessions },
 		};
 
 		constexpr std::array names{

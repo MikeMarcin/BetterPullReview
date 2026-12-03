@@ -394,7 +394,9 @@ namespace {
 		/// simulated round trips of the single and batched reads.
 		std::vector<application::git_smart_exact_blobs_request> ExactBlobBatches;
 		std::vector<std::pair<core::git_blob_oid, std::string>> BatchContents;
-		bool                                                    BatchUnsupported = false;
+		bool                                                    BatchUnsupported          = false;
+		bool                                                    SupportsSelectedBlobBatch = false;
+		std::optional<application::git_smart_transport_failure> BatchFailure;
 		std::chrono::milliseconds                               ExactBlobLatency{ 0 };
 		std::chrono::milliseconds                               BatchLatency{ 0 };
 		/// [[BPR-1359]]. A single read that ends early when stopped, as the
@@ -1800,6 +1802,10 @@ namespace {
 				|| found->Residency != application::git_revision_residency::sparse_commit_trees) {
 				return std::unexpected{ application::git_cache_failure::ref_conflict };
 			}
+			if (!State.SparseObjects || std::ranges::find(State.MissingCommits, found->Base) != State.MissingCommits.end()
+				|| std::ranges::find(State.MissingCommits, found->Head) != State.MissingCommits.end()) {
+				return std::unexpected{ application::git_cache_failure::object_mismatch };
+			}
 			return *found;
 		}
 
@@ -2297,6 +2303,8 @@ namespace {
 			return bytes("exact selected blob");
 		}
 
+		auto supports_exact_blob_batches() const noexcept -> bool override { return State.SupportsSelectedBlobBatch; }
+
 		[[nodiscard]] auto read_exact_blobs(
 			const application::git_smart_exact_blobs_request& aRequest,
 			const std::stop_token                             aStop)
@@ -2314,6 +2322,9 @@ namespace {
 				return std::unexpected{ application::git_smart_transport_error{
 					.Failure = application::git_smart_transport_failure::unavailable,
 				} };
+			}
+			if (State.BatchFailure) {
+				return std::unexpected{ application::git_smart_transport_error{ .Failure = *State.BatchFailure } };
 			}
 			auto result = application::git_smart_exact_blobs{ };
 			for (const auto& blob : aRequest.ExpectedBlobs) {
@@ -6286,6 +6297,7 @@ namespace {
 	{
 		fixture value;
 		establish_sparse_three_files(value);
+		value.State.Calls.clear();
 		const auto window   = std::vector{ file_request(value, "a.cpp"), file_request(value, "b.cpp"), file_request(value, "c.cpp") };
 		const auto prepared = prepare_window(value, window);
 		expect(prepared.Observations.size() == 3U && prepared.RemoteBatches == 1U && prepared.RemoteBlobs == 6U,
@@ -6294,6 +6306,9 @@ namespace {
 				   && value.State.ExactBlobBatches.front().MaximumBytes == application::maximum_git_exact_blob_batch_bytes
 				   && value.State.ExactBlobRequests.empty(),
 			   "one batched read and no single read");
+		expect(std::ranges::count(value.State.Calls, "cache.inspect-sparse-retained") == 1
+				   && std::ranges::count(value.State.Calls, "cache.inspect-sparse-commit") == 0,
+			   "both sides of the prepared window share one inspection of their retained pair");
 		const auto lookups = value.State.TreeEntryRequests.size();
 		expect(lookups == 6U, "each prepared file looked up its two endpoints once");
 
@@ -6698,6 +6713,185 @@ namespace {
 		aValue.State.ExactBlobLatencyObservesStop = aObservesStop;
 	}
 
+	void a_cold_open_reads_the_selected_blobs_in_one_batch()
+	{
+		fixture value;
+		establish_sparse_three_files(value);
+		value.State.SupportsSelectedBlobBatch = true;
+		const auto resolved                   = open_file(value, file_request(value, "a.cpp"));
+		value.State.Calls.clear();
+		{
+			cold_open_rig rig{ value };
+			static_cast<void>(rig.open(resolved));
+			expect(rig.Outcomes.Published.size() == 1U && rig.Outcomes.Failed.empty(), "the batched cold open publishes its comparison");
+		}
+		const auto& batches = value.State.ExactBlobBatches;
+		expect(std::ranges::count(value.State.Calls, "cache.inspect-sparse-retained") == 1
+				   && std::ranges::count(value.State.Calls, "cache.inspect-sparse-commit") == 0,
+			   "one retained-pair inspection verifies both commits and their root trees for the cold open");
+		expect(batches.size() == 1U && value.State.ExactBlobRequests.empty(),
+			   "the selected file's two cold text sides take one batch and zero single reads");
+		expect(batches.front().ExpectedBlobs == std::vector{ *resolved.LeftBlob, *resolved.RightBlob }
+				   && batches.front().Context.Authority == *value.Host->state().Authority
+				   && batches.front().MaximumBytes == application::maximum_git_exact_blob_batch_bytes,
+			   "only the selected tree entries are requested under the active authority and batch limit");
+		value.State.BlobRequests.clear();
+		for (const auto side : { core::diff_side::left, core::diff_side::right }) {
+			const auto again = read_blob(value, prepared_blob_request(value.Host->state(), resolved, side));
+			expect(again.Status == application::diff_blob_status::available
+					   && std::string(again.Bytes.begin(), again.Bytes.end()) == (side == core::diff_side::left ? "left a\n" : "right a\n"),
+				   "each reopened side returns its own verified bytes");
+		}
+		auto small         = prepared_blob_request(value.Host->state(), resolved, core::diff_side::left);
+		small.MaximumBytes = 2U;
+		const auto limited = read_blob(value, small);
+		expect(limited.Status == application::diff_blob_status::materialization_limit && limited.Bytes.empty(), "a smaller read cannot publish retained bytes over its limit");
+		expect(value.State.BlobRequests.empty() && batches.size() == 1U && value.State.ExactBlobRequests.empty(), "reopening verified sides needs zero disk or network blob reads");
+	}
+
+	void changing_the_selected_file_during_a_disk_miss_prevents_the_remote_read()
+	{
+		fixture value;
+		establish_sparse_three_files(value);
+		const auto first = file_request(value, "a.cpp");
+		expect(prepare_window(value, { first }).Observations.size() == 1U, "the other file can be selected from its prepared grant");
+		const auto selected                   = open_file(value, file_request(value, "b.cpp", core::request_id{ 902U }));
+		const auto side                       = prepared_blob_request(value.Host->state(), selected, core::diff_side::left);
+		value.State.DuringBlobMaterialization = [&](std::stop_token) {
+			expect(value.Host->resolve(first, { }).Status == application::workbench_selected_diff_status::available, "the selection changes while the old file is being checked on disk");
+		};
+		const auto again = read_blob(value, side);
+		expect(again.Status == application::diff_blob_status::failure && again.Bytes.empty() && value.State.ExactBlobRequests.empty(), "the old selection cannot start its remote read after the disk miss");
+	}
+
+	void a_cold_open_reads_only_the_side_missing_from_the_batch()
+	{
+		for (const auto index : { 0U, 1U }) {
+			fixture value;
+			establish_sparse_three_files(value);
+			value.State.SupportsSelectedBlobBatch = true;
+			const auto missing                    = sha1_blob("exact selected blob");
+			value.State.TreeEntryResults[index]   = missing;
+			const auto resolved                   = open_file(value, file_request(value, "a.cpp"));
+			{
+				cold_open_rig rig{ value };
+				static_cast<void>(rig.open(resolved));
+				expect(rig.Outcomes.Published.size() == 1U && rig.Outcomes.Failed.empty(), "a partial batch still publishes the comparison");
+			}
+			const auto& singles = value.State.ExactBlobRequests;
+			expect(value.State.ExactBlobBatches.size() == 1U && singles.size() == 1U && singles.front().ExpectedBlob == missing
+					   && singles.front().BatchAlreadyAttempted && singles.front().MaximumBytes > application::maximum_git_exact_blob_batch_bytes,
+				   "only the omitted side takes the exact fallback with its full individual limit");
+		}
+	}
+
+	void a_selected_batch_obeys_both_limits_and_refuses_invalid_answers()
+	{
+		using application::diff_blob_status;
+		using application::git_smart_transport_failure;
+		for (const auto failure : { std::optional<git_smart_transport_failure>{ }, std::optional{ git_smart_transport_failure::authentication },
+									std::optional{ git_smart_transport_failure::cancelled } }) {
+			fixture value;
+			establish_sparse_three_files(value);
+			value.State.SupportsSelectedBlobBatch = true;
+			value.State.BatchFailure              = failure;
+			value.State.BatchContents[1].second   = "forged\n";
+			const auto resolved                   = open_file(value, file_request(value, "a.cpp"));
+			auto       left                       = prepared_blob_request(value.Host->state(), resolved, core::diff_side::left);
+			auto       right                      = prepared_blob_request(value.Host->state(), resolved, core::diff_side::right);
+			left.MaximumBytes                     = 7U;
+			std::optional<std::pair<application::diff_blob_observation, application::diff_blob_observation>> result;
+			auto                                                                                             worker = std::jthread{ [&] { result = value.Host->materialize_both(left, right, { }); } };
+			value.Effects.wait_for_pending();
+			value.Effects.run_next();
+			worker.join();
+			expect(result && value.State.ExactBlobBatches.size() == 1U && value.State.ExactBlobBatches.front().MaximumBytes == left.MaximumBytes
+					   && value.State.ExactBlobRequests.empty(),
+				   "the tighter side bounds the query and a refusal starts no further read");
+			const auto refused = failure == git_smart_transport_failure::cancelled ? diff_blob_status::cancelled : diff_blob_status::failure;
+			expect(result->first.Status == (failure ? refused : diff_blob_status::available)
+					   && result->second.Status == refused && result->second.Bytes.empty(),
+				   "wrong bytes and refused authority cannot publish blob data");
+		}
+	}
+
+	void a_one_sided_file_uses_one_exact_read()
+	{
+		fixture value;
+		establish_sparse_three_files(value);
+		value.State.SupportsSelectedBlobBatch = true;
+		value.State.TreeEntryResults.front()  = std::nullopt;
+		value.State.TreeEntryResults[1]       = sha1_blob("exact selected blob");
+		auto request                          = file_request(value, "a.cpp");
+		request.File.Change                   = application::workbench_file_change_kind::added;
+		const auto resolved                   = open_file(value, request);
+		{
+			cold_open_rig rig{ value };
+			static_cast<void>(rig.open(resolved));
+			expect(rig.Outcomes.Published.size() == 1U && rig.Outcomes.Failed.empty(), "an added file opens through its one existing side");
+		}
+		expect(value.State.ExactBlobBatches.empty() && value.State.ExactBlobRequests.size() == 1U
+				   && value.State.ExactBlobRequests.front().ExpectedBlob == *resolved.RightBlob && !value.State.ExactBlobRequests.front().BatchAlreadyAttempted,
+			   "a one-sided file goes straight to its normal exact read");
+	}
+
+	void a_shared_retained_pair_must_match_each_selected_commit()
+	{
+		fixture value;
+		establish_sparse_three_files(value);
+		value.State.SupportsSelectedBlobBatch  = true;
+		const auto resolved                    = open_file(value, file_request(value, "a.cpp"));
+		value.State.RetainedPairs.front().Head = oid<core::git_commit_oid>(99U);
+		{
+			cold_open_rig rig{ value };
+			static_cast<void>(rig.open(resolved));
+			expect(rig.Outcomes.Published.empty() && rig.Outcomes.Failed.size() == 1U, "the mismatched head cannot produce a comparison");
+		}
+		expect(value.State.ExactBlobBatches.empty()
+				   && std::ranges::none_of(value.State.ExactBlobRequests, [&](const auto& aRead) { return aRead.ExpectedBlob == *resolved.RightBlob; }),
+			   "the base's valid sparse evidence does not authorize a read of the mismatched head");
+	}
+
+	void a_missing_retained_endpoint_prevents_the_remote_file_read()
+	{
+		for (const auto side : { core::diff_side::left, core::diff_side::right }) {
+			fixture value;
+			establish_sparse_three_files(value);
+			value.State.SupportsSelectedBlobBatch = true;
+			const auto  resolved                  = open_file(value, file_request(value, "a.cpp"));
+			const auto& pair                      = value.State.RetainedPairs.front();
+			value.State.MissingCommits.push_back(side == core::diff_side::left ? pair.Base : pair.Head);
+			{
+				cold_open_rig rig{ value };
+				static_cast<void>(rig.open(resolved));
+				expect(rig.Outcomes.Published.empty() && rig.Outcomes.Failed.size() == 1U, "a missing endpoint prevents publication");
+			}
+			expect(value.State.ExactBlobRequests.empty() && value.State.ExactBlobBatches.empty(), "neither side is fetched without verified retained trees");
+		}
+	}
+
+	void a_combined_response_limit_retries_each_side_at_its_own_limit()
+	{
+		fixture value;
+		establish_sparse_three_files(value);
+		value.State.SupportsSelectedBlobBatch = true;
+		value.State.BatchFailure              = application::git_smart_transport_failure::response_limit;
+		value.State.ExactBlobFailure          = application::git_smart_transport_failure::response_limit;
+		const auto resolved                   = open_file(value, file_request(value, "a.cpp"));
+		{
+			cold_open_rig rig{ value };
+			static_cast<void>(rig.open(resolved));
+			expect(rig.Outcomes.Published.empty(), "a single side exceeding its own limit prevents publication");
+		}
+		const auto& singles = value.State.ExactBlobRequests;
+		expect(value.State.ExactBlobBatches.size() == 1U && singles.size() == 2U
+				   && singles[0].ExpectedBlob != singles[1].ExpectedBlob
+				   && std::ranges::all_of(singles, [](const auto& aRead) {
+						  return aRead.BatchAlreadyAttempted && aRead.MaximumBytes > application::maximum_git_exact_blob_batch_bytes;
+					  }),
+			   "both omitted sides retry once when the combined response exceeds the transport limit");
+	}
+
 	/// [[BPR-1360]]. Live on macOS a cold open of a modified file waited for
 	/// two exact reads, one per side, one after the other (about 2.1 s each).
 	/// The two reads are now on the wire together: the open waits for the
@@ -6910,12 +7104,11 @@ namespace {
 		const auto preparation       = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - preparedAt).count();
 		const auto afterFirst        = open(after, "a.cpp", core::request_id{ 912U });
 		const auto afterLater        = open(after, "b.cpp", core::request_id{ 913U });
-		expect(prepared.RemoteBlobs == 6U && after.State.ExactBlobRequests.empty()
-				   && afterFirst < static_cast<double>(single.count()) && afterLater < static_cast<double>(single.count()),
-			   "prepared opens perform no network read");
+		expect(prepared.RemoteBlobs == 6U && after.State.ExactBlobRequests.empty(), "prepared opens perform no network read");
 		std::cout << "BPR-1327 live-shaped open ms: single_blob=" << single.count() << " batch=" << batch.count()
 				  << " before_first=" << beforeFirst << " before_later=" << beforeLater << " preparation=" << preparation
 				  << " after_first=" << afterFirst << " after_later=" << afterLater << '\n';
+		expect(afterFirst < static_cast<double>(single.count()) && afterLater < static_cast<double>(single.count()), "both prepared opens finish within a single simulated network read");
 	}
 
 	void sparse_capability_applies_independently_of_pull_request_size()
@@ -11073,6 +11266,14 @@ int main(int argc, char** argv)
 	preparation_without_a_batching_transport_reads_nothing_ahead();
 	a_reviewer_selection_stops_preparations_exact_read();
 	a_failed_batch_backs_off_preparations_single_reads();
+	a_cold_open_reads_the_selected_blobs_in_one_batch();
+	changing_the_selected_file_during_a_disk_miss_prevents_the_remote_read();
+	a_cold_open_reads_only_the_side_missing_from_the_batch();
+	a_selected_batch_obeys_both_limits_and_refuses_invalid_answers();
+	a_one_sided_file_uses_one_exact_read();
+	a_shared_retained_pair_must_match_each_selected_commit();
+	a_missing_retained_endpoint_prevents_the_remote_file_read();
+	a_combined_response_limit_retries_each_side_at_its_own_limit();
 	a_cold_open_reads_both_sides_at_once(LiveSingleBlob);
 	preparation_cannot_stop_or_delay_either_concurrent_reviewer_read();
 	a_superseded_cold_open_stops_both_reads();

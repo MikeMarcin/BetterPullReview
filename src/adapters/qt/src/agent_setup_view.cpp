@@ -152,6 +152,7 @@ namespace bpr::qt {
 		switch (aAgent) {
 		case core::setup_agent::claude_code:        return QStringLiteral("claude auth login");
 		case core::setup_agent::codex:              return QStringLiteral("codex login");
+		case core::setup_agent::antigravity_cli:    return QStringLiteral("agy acp --login");
 		case core::setup_agent::plain_text_harness: break;
 		}
 		return { };
@@ -163,6 +164,8 @@ namespace bpr::qt {
 		case core::setup_agent::claude_code:        return QStringLiteral("claude auth status");
 		case core::setup_agent::codex:              return QStringLiteral("codex login status");
 		case core::setup_agent::plain_text_harness: return QStringLiteral("--version");
+		// [[BPR-2426]]. Its version, then a short ACP session it closes.
+		case core::setup_agent::antigravity_cli: return QStringLiteral("agy --version");
 		}
 		return { };
 	}
@@ -235,6 +238,17 @@ namespace bpr::qt {
 				? QObject::tr("%1's startup report did not confirm its working folder. Configure its launcher to report the working directory BetterPullReview sets.").arg(aAgent)
 				: QObject::tr("%1 started in \"%2\" instead of the folder BetterPullReview gave it, so it won't be able to read a pull request's code. Configure its launcher to use the working directory BetterPullReview sets.").arg(aAgent, reported);
 		}
+		// RFC-BPR-0131 ([[BPR-2422]]).
+		case failure::unsupported_version:
+			// RFC-BPR-0131 ([[BPR-2427]]). Installed, but not qualified for
+			// review here: the Check started no `agy acp`.
+			if (aDetail.startsWith(QStringLiteral("qualification: "))) {
+				const auto version = aDetail.mid(15).left(64);
+				return (version == QStringLiteral("unknown") ? QObject::tr("This version of %1 hasn't been qualified for review on this computer yet.").arg(aAgent)
+															 : QObject::tr("%1 %2 hasn't been qualified for review on this computer yet.").arg(aAgent, version))
+					+ QStringLiteral(" ") + QObject::tr("BetterPullReview doesn't start it, and sends it nothing, until a release qualifies it.");
+			}
+			return QObject::tr("%1 is a version BetterPullReview doesn't support. Update it, then check again.").arg(aAgent) + (aDetail.isEmpty() ? QString{ } : QStringLiteral(" ") + aDetail);
 		}
 		return { };
 	}
@@ -292,6 +306,10 @@ namespace bpr::qt {
 		using step              = application::agent_check_step;
 		const auto* const entry = checked_entry(aSetup);
 		const auto        name  = entry != nullptr ? text_of(entry->Name) : aAgent;
+		// RFC-BPR-0131 ([[BPR-2426]]). What Antigravity's check shows: a session opens.
+		if ((entry != nullptr && entry->Protocol == core::agent_protocol::antigravity_acp) || (entry == nullptr && aSetup.CheckStep == step::acp_session)) {
+			return QObject::tr("%1 opens a session").arg(name);
+		}
 		if (entry != nullptr && !entry->Preset) {
 			switch (custom_step(aSetup, *entry)) {
 			case step::instructions_probe:
@@ -302,6 +320,7 @@ namespace bpr::qt {
 			case step::check_command:  return QObject::tr("%1's check command passes").arg(name);
 			case step::unknown:
 			case step::sign_in:
+			case step::acp_session:
 			case step::program:        break;
 			}
 			return QObject::tr("%1's program can run").arg(name);
@@ -328,6 +347,22 @@ namespace bpr::qt {
 		const auto        name   = entry != nullptr ? text_of(entry->Name) : aFallback;
 		const auto        detail = text_of(core::plain_terminal_text(aSetup.CheckDetail));
 		const auto        output = [&detail] { return detail.isEmpty() ? QString{ } : QStringLiteral(" ") + detail; };
+		// RFC-BPR-0131 ([[BPR-2426]]). Antigravity's sign-in is its own, done
+		// outside BetterPullReview; an answer it cannot use is a protocol error.
+		if ((entry != nullptr && entry->Protocol == core::agent_protocol::antigravity_acp) || aSetup.CheckStep == step::acp_session) {
+			switch (*at.Failure) {
+			case failure::not_signed_in:
+				// [[BPR-2429]]. The host names the exact command for the folder
+				// the review uses.
+				if (detail.startsWith(QStringLiteral("sign in: "))) {
+					return QObject::tr("%1 isn't signed in. In Terminal, run %2 and sign in with Google, then check again.").arg(name, detail.section(QLatin1Char{ '\n' }, 0, 0).mid(9));
+				}
+				return QObject::tr("%1 isn't signed in. In a terminal, run agy or agy acp --login to sign in, then check again.").arg(name);
+			case failure::status_unreadable: return QObject::tr("%1 started, but its session answered in a way BetterPullReview can't use. Show the details, update Antigravity CLI, then check again.").arg(name);
+			default:                         break;
+			}
+			return setup_failure_words(*at.Failure, name, detail);
+		}
 		if (entry == nullptr || entry->Preset) {
 			return setup_failure_words(*at.Failure, name, detail);
 		}
@@ -740,10 +775,14 @@ namespace bpr::qt {
 					searched << plain(agent);
 				}
 			}
-			aBody.addWidget(muted(tr("Looked for %1 on PATH and in the usual install folders. Nothing was run.").arg(searched.join(tr(" and "))), parent));
+			// [[BPR-2426]]. "A and B", or "A, B and C".
+			auto named = searched.size() < 2 ? searched.join(QString{ }) : QStringList{ searched.mid(0, searched.size() - 1) }.join(tr(", ")) + tr(" and ") + searched.back();
+			aBody.addWidget(muted(tr("Looked for %1 on PATH and in the usual install folders. Nothing was run.").arg(named), parent));
 			auto* const installs = new QHBoxLayout{ };
+			// RFC-BPR-0131 ([[BPR-2426]]). Antigravity CLI after Claude Code and Codex.
 			for (const auto& [label, agent, name] : { std::tuple{ tr("Install Claude Code"), core::setup_agent::claude_code, QStringLiteral("agentSetupInstallClaude") },
-													  std::tuple{ tr("Install Codex"), core::setup_agent::codex, QStringLiteral("agentSetupInstallCodex") } }) {
+													  std::tuple{ tr("Install Codex"), core::setup_agent::codex, QStringLiteral("agentSetupInstallCodex") },
+													  std::tuple{ tr("Install Antigravity CLI"), core::setup_agent::antigravity_cli, QStringLiteral("agentSetupInstallAntigravity") } }) {
 				auto* const button = new quiet_push_button{ label, parent };
 				button->setObjectName(name);
 				const auto target = agent;
@@ -1240,12 +1279,15 @@ namespace bpr::qt {
 		auto* const parent    = aBody.parentWidget();
 		const auto  agent     = Setup.State.Chosen.value_or(core::setup_agent::claude_code);
 		const auto  name      = name_for(agent);
-		const auto  introText = !Setup.ChecksSignIn
-			? tr("BetterPullReview checks your program and runs its configured check, if any, then makes the workspace once. This does not check sign-in. No code is sent; a custom Codex JSONL agent is asked one short question to see where its instructions arrive, and a custom Claude agent one to see it answers in stream JSON.")
-			: Setup.ChecksWrapper
-			? tr("BetterPullReview asks your Claude process wrapper for auth status --json and --version, using its saved arguments, and makes the workspace once. Sign-in is reported by your wrapper for its configured provider. No question or code is sent.")
-			: tr("Before your first question, BetterPullReview runs %1, which sends no question and no code, and makes the agent's workspace once.")
-				  .arg(agent == core::setup_agent::plain_text_harness ? tr("your harness with --version") : status_command(agent));
+		const auto  introText = agent == core::setup_agent::antigravity_cli
+			// RFC-BPR-0131 ([[BPR-2426]]).
+			? tr("Before your first question, BetterPullReview runs agy --version, opens one Antigravity session in an empty folder and closes it again. It sends no question and no code, and makes the agent's workspace once.")
+			: !Setup.ChecksSignIn
+				? tr("BetterPullReview checks your program and runs its configured check, if any, then makes the workspace once. This does not check sign-in. No code is sent; a custom Codex JSONL agent is asked one short question to see where its instructions arrive, and a custom Claude agent one to see it answers in stream JSON.")
+				: Setup.ChecksWrapper
+				? tr("BetterPullReview asks your Claude process wrapper for auth status --json and --version, using its saved arguments, and makes the workspace once. Sign-in is reported by your wrapper for its configured provider. No question or code is sent.")
+				: tr("Before your first question, BetterPullReview runs %1, which sends no question and no code, and makes the agent's workspace once.")
+					  .arg(agent == core::setup_agent::plain_text_harness ? tr("your harness with --version") : status_command(agent));
 		auto* const intro     = words(introText, parent);
 		aBody.addWidget(intro);
 		auto* const card = new choice_card{ parent };

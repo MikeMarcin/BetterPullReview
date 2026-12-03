@@ -327,6 +327,7 @@ namespace {
 		bpr::app::command_line_option{ .Name = "attended-queue-windows" },
 		bpr::app::command_line_option{ .Name = "attended-share-look" },
 		bpr::app::command_line_option{ .Name = "attended-profiles-look" },
+		bpr::app::command_line_option{ .Name = "attended-launch-options-look", .TakesValue = true },
 		bpr::app::command_line_option{ .Name = "attended-read-state" },
 		bpr::app::command_line_option{ .Name = "attended-tour-stop" },
 		bpr::app::command_line_option{ .Name = "attended-workshop-agent", .TakesValue = true },
@@ -5707,6 +5708,7 @@ namespace {
 	void          schedule_attended_prompt_editor_look(bpr::app::github_application& aApplication);
 	void          schedule_attended_share_look(bpr::app::github_application& aApplication);
 	void          schedule_attended_profiles_look(bpr::app::github_application& aApplication);
+	void          schedule_attended_launch_options_look(bpr::app::github_application& aApplication);
 	void          schedule_attended_tour_look(bpr::app::github_application& aApplication, bool aBriefOnly = false, std::function<void()> aThen = { });
 	void          schedule_attended_drawer_context_look(bpr::app::github_application& aApplication);
 	void          schedule_attended_tour_follower_look(bpr::app::github_application& aApplication);
@@ -5993,6 +5995,8 @@ namespace {
 						schedule_attended_share_look(aApplication);
 					} else if (look == "profiles") {
 						schedule_attended_profiles_look(aApplication);
+					} else if (look == "launch-options") {
+						schedule_attended_launch_options_look(aApplication);
 	#if defined(BPR_AGENT_INTEGRATIONS)
 					} else if (look == "agent") {
 						schedule_attended_agent_look(aApplication);
@@ -6235,6 +6239,89 @@ namespace {
 			}
 			hooks->ensurePolished();
 			finish(QStringLiteral("ATTENDED_PROMPT_EDITOR_SHOWN:skills=%1").arg(skills->text()));
+		});
+		timer->start();
+	}
+
+	// RFC-BPR-0134 ([[BPR-2483]], [[BPR-2484]]). `--attended-launch-options-look
+	// PROGRAM`: once the file shows, Settings opens on Agents with a custom
+	// agent, Work Claude, whose program is the fixture agent at PROGRAM acting
+	// as a launcher that drops the system prompt, and whose command line is
+	// two changes from its Standard; Edit agent then opens on its Launch
+	// Options tab. Test this agent runs that fixture agent, never a real one.
+	// One line says it is shown. An agent already there is opened as it is.
+	/// The fixture agent the look's agent runs.
+	std::string AttendedLaunchOptionsAgent;
+
+	void schedule_attended_launch_options_look(bpr::app::github_application& aApplication)
+	{
+		auto* const timer   = new QTimer{ &aApplication.window() };
+		const auto  started = automated_clock::now();
+		timer->setInterval(50);
+		QObject::connect(timer, &QTimer::timeout, timer, [&aApplication, timer, started, step = 0, alive = aApplication.liveness()]() mutable {
+			if (alive.expired()) {
+				return;
+			}
+			auto&       window = aApplication.window();
+			auto* const agents = window.agent_programs();
+			const auto  finish = [timer](const QString& aLine) {
+				QTextStream{ stdout } << aLine << '\n';
+				QTextStream{ stdout }.flush();
+				timer->stop();
+				timer->deleteLater();
+			};
+			if (automated_clock::now() - started > std::chrono::seconds{ 30 }) {
+				finish(QStringLiteral("ATTENDED_LAUNCH_OPTIONS_FAILED:timeout:step=%1").arg(step));
+				return;
+			}
+			if (agents == nullptr) {
+				finish(QStringLiteral("ATTENDED_LAUNCH_OPTIONS_FAILED:surfaces"));
+				return;
+			}
+			const auto row = [agents] {
+				for (auto index = 0; index < agents->agent_list()->count(); ++index) {
+					if (agents->roster_row_text(index).startsWith(QStringLiteral("Work Claude"))) {
+						return index;
+					}
+				}
+				return -1;
+			};
+			if (step == 0) {
+				window.settings_action()->trigger();
+				window.settings()->present(bpr::qt::settings_page::agents_and_context);
+				if (row() < 0) {
+					auto entry       = bpr::core::agent_entry{ .Name = "Work Claude", .Protocol = bpr::core::agent_protocol::claude_stream_json, .Program = AttendedLaunchOptionsAgent };
+					entry.Arguments  = { "--fixture-quirk", "drops-system-prompt" };
+					auto launch      = bpr::core::standard_launch_profile(bpr::core::launch_standard::claude_launcher);
+					launch.Rules     = bpr::core::launch_list_form::commas;
+					launch.LongPrint = true;
+					entry.Launch     = bpr::core::launch_profile_differences(std::move(launch));
+					const auto kept  = agents->entry_editor();
+					agents->set_editor([entry](const bpr::core::agent_entry&, QWidget*) { return std::optional{ entry }; });
+					agents->add_agent(std::nullopt);
+					agents->set_editor(kept);
+				}
+				step = 1;
+				return;
+			}
+			if (step == 1) {
+				const auto found = row();
+				if (found < 0) {
+					return;
+				}
+				agents->agent_list()->setCurrentRow(found);
+				step = 2;
+				QTimer::singleShot(0, agents->edit_button(), &QAbstractButton::click);
+				return;
+			}
+			for (auto* const widget : QApplication::topLevelWidgets()) {
+				if (widget->objectName() == QStringLiteral("agentEntryDialog") && widget->isVisible()) {
+					auto* const dialog = static_cast<bpr::qt::agent_entry_dialog*>(widget);
+					dialog->show_launch_options(true);
+					finish(QStringLiteral("ATTENDED_LAUNCH_OPTIONS_SHOWN:%1").arg(dialog->launch_tab()->text()));
+					return;
+				}
+			}
 		});
 		timer->start();
 	}
@@ -12931,6 +13018,22 @@ auto main(int argc, char** argv) -> int
 					.ExpectedConversationRows = 21,
 					.ExpectedThreadId         = std::nullopt,
 				};
+			} else if (*fixture == "threads-im-in-v1") {
+				// [[BPR-2471]]. conversations-v1 with its viewer's outdated
+				// threads and open questions; see
+				// `scripts/build_threads_im_in_fixture.py`.
+				selectedFixture        = bpr::app::detail::github_public_path_fixture::threads_im_in_v1;
+				fixtureName            = "threads-im-in-v1";
+				expectedActiveHostText = "github.com";
+				fixtureExpectations    = {
+					.Owner                    = "bpr-fixtures",
+					.Repository               = "conversations",
+					.Number                   = 418,
+					.ExpectedTitle            = "Keep the selected conversation across a rebuild",
+					.ExpectedAccountText      = "fixture-author (@fixture-author)",
+					.ExpectedConversationRows = 23,
+					.ExpectedThreadId         = std::nullopt,
+				};
 			} else if (*fixture == "promo-v1") {
 				// [[BPR-1676]]. The promotional captures' pull request; see
 				// `scripts/build_promo_fixture.py`.
@@ -13514,7 +13617,7 @@ auto main(int argc, char** argv) -> int
 		}
 		fixtureOptions.RepeatReadSessions = fixtureOptions.RepeatReadSessions || attendedUnknownReviewLook || attendedFinishReviewLook;
 		// [[BPR-1293]]. On conversations-v1 after the file, its read state;
-		// [[BPR-1676]] on promo-v1 too.
+		// [[BPR-1676]] on promo-v1 too, and [[BPR-2471]] threads-im-in-v1.
 		const auto attendedReadState = launch.has("--attended-read-state");
 		// [[BPR-1086]]. On conventional-comments-v1 after the file, renderer.cpp's
 		// line 12 thread as a published tour stop whose narrative is labelled.
@@ -13692,7 +13795,7 @@ auto main(int argc, char** argv) -> int
 			|| (attendedPreflightLook.has_value()
 				&& (!attendedOpenFile.has_value() || fixtureName != "conventional-comments-v1"
 					|| (*attendedPreflightLook != "native" && *attendedPreflightLook != "text-only" && *attendedPreflightLook != "review")))
-			|| (attendedReadState && (!attendedOpenFile.has_value() || (fixtureName != "conversations-v1" && fixtureName != "promo-v1")))
+			|| (attendedReadState && (!attendedOpenFile.has_value() || (fixtureName != "conversations-v1" && fixtureName != "promo-v1" && fixtureName != "threads-im-in-v1")))
 			|| (attendedUnknownReviewLook && (!attendedOpenFile.has_value() || fixtureName != "conventional-comments-v1" || attendedPreflightLook.has_value() || attendedTourStop))
 			|| (attendedFinishReviewLook && (!attendedOpenFile.has_value() || fixtureName != "conventional-comments-v1" || attendedPreflightLook.has_value() || attendedTourStop || attendedUnknownReviewLook))
 			|| (attendedConversationLook && (!attendedOpenFile.has_value() || fixtureName != "conventional-comments-v1" || attendedTourLook || attendedUnknownReviewLook || attendedFinishReviewLook || attendedPreflightLook.has_value()))
@@ -14183,6 +14286,10 @@ auto main(int argc, char** argv) -> int
 					}
 					if (launch.has("--attended-profiles-look")) {
 						look = std::string{ "profiles" };
+					}
+					if (const auto agent = launch.value("--attended-launch-options-look"); agent.has_value() && !agent->empty()) {
+						AttendedLaunchOptionsAgent = std::string{ *agent };
+						look                       = std::string{ "launch-options" };
 					}
 					if (attendedUnknownReviewLook) {
 						look = std::string{ "unknown-review" };

@@ -28,6 +28,11 @@ namespace bpr::application {
 	inline constexpr std::string_view codex_not_found_message
 		= "codex was not found on PATH or in the usual install folders; set a Codex program in Settings > Agents.";
 
+	/// \brief [[BPR-2423]]. The line an Antigravity CLI launch with no saved
+	/// program ends with when no `agy` was found.
+	inline constexpr std::string_view antigravity_not_found_message
+		= "agy was not found on PATH or in the usual install folders; set an Antigravity CLI program in Settings > Agents.";
+
 	/// \brief The line a plain-text harness launch ends with when the reviewer
 	/// has chosen no program for it. It is never searched for.
 	inline constexpr std::string_view plain_text_harness_unset_message
@@ -69,6 +74,8 @@ namespace bpr::application {
 	///   now, and refused as `failed_to_start` naming it when it cannot run;
 	///   else the `codex` the locator finds now on `PATH` or in a usual
 	///   folder; else `failed_to_start` with `codex_not_found_message`.
+	/// - Antigravity CLI ([[BPR-2423]]): the `agy` the locator finds now;
+	///   else `failed_to_start` with `antigravity_not_found_message`.
 	/// - The plain-text harness: only the saved program, inspected again now;
 	///   with none saved, `failed_to_start` with
 	///   `plain_text_harness_unset_message`. It is never searched for.
@@ -164,6 +171,10 @@ namespace bpr::application {
 		claude_locator                            Claude;
 		agent_program_locator                     Locate;
 	};
+	/// \brief RFC-BPR-0134 ([[BPR-2484]]). The line a failed run of an
+	/// agent gains when its startup report names another version than its
+	/// last test: `Its version changed since it was last tested (A to B).`
+	[[nodiscard]] auto agent_version_changed_words(std::string_view aTested, std::string_view aReported) -> std::string;
 } // namespace bpr::application
 
 #endif // BPR_SRC_APPLICATION_INCLUDE_BPR_APPLICATION_AGENT_PROGRAM_RESOLUTION_HPP

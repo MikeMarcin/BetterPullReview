@@ -464,6 +464,61 @@ namespace {
 		expect(authorHead->isVisibleTo(&window) && author->currentIndex() == 2 && window.agent_tab()->isVisibleTo(&window), where + "and the file comes back on the Agent tab");
 		window.hide();
 	}
+
+	/// [[BPR-2475]] (owner, 2026-12-02: "When we're in a review report and I
+	/// click draft comment, it seems to do something with the drawer like
+	/// it's scrolling a conversation [...] that conversation has nothing to do
+	/// with the comment I just drafted"). Draft comment on a report makes its
+	/// draft behind the report ([[BPR-2258]]): the host makes the finding's
+	/// file the active tab under a held report and then the report again.
+	/// Beside the held report its drawer stays as the reader left it: the
+	/// finding's chat open there stays open, at every moment, and after.
+	void test_a_held_report_keeps_its_drawer(const int aWidth)
+	{
+		qt::workbench_window window;
+		open_review(window, aWidth);
+		const auto where = "at " + std::to_string(aWidth) + ": ";
+		auto       tabs  = strip{ .Window = window };
+		tabs.Tabs.push_back({ .Id = core::document_tab_id{ file_tab }, .State = core::document_tab_view_state::ready, .Active = true });
+		window.set_document_tab_dispatch([&tabs](const core::document_tab_intent& aIntent) { tabs.take(aIntent); });
+		tabs.publish();
+		auto report     = qt::agent_report_document{ };
+		report.Turn     = 1U;
+		report.Title    = QStringLiteral("Review of #21");
+		report.Markdown = QStringLiteral("# Review of #21\n\nPlaceholder summary.\n");
+		window.open_report("turn:1", report);
+		tabs.Tabs.push_back({ .Id = core::document_tab_id{ report_tab }, .State = core::document_tab_view_state::ready, .Report = "turn:1" });
+		tabs.front(report_tab);
+		auto* const item = window.item_side_chat();
+		item->present(core::open_follow_up(suggestion()), QStringLiteral("Fixture agent"), { });
+		expect(window.open_item_side_chat(), where + "the report's finding's chat opens");
+		wait(50);
+		auto* const chats = window.report_chats();
+		const auto  still = [&] { return window.report_shown() && item->in_drawer() && item->isVisibleTo(&window) && chats->page() == core::report_chats_page::chat && window.tray_tabs()->tabText(window.tray_tabs()->currentIndex()) == QStringLiteral("Chats"); };
+		expect(still(), where + "the finding's chat is open beside the report");
+
+		// Draft comment: the report held, a new tab for the finding's file
+		// active under it, then the report again and the new tab closed.
+		window.hold_report(true);
+		constexpr auto behind = std::uint64_t{ 4U };
+		tabs.Tabs.push_back({ .Id = core::document_tab_id{ behind }, .State = core::document_tab_view_state::ready });
+		tabs.front(behind);
+		expect(still(), where + "with the finding's file active under the held report, its chat stays open beside it; the drawer shows the " + std::string{ chats->page() == core::report_chats_page::chat ? "chat page" : "list of chats" } + ", the chat " + (item->isVisibleTo(&window) ? "shown" : "hidden"));
+		tabs.front(report_tab);
+		std::erase_if(tabs.Tabs, [](const application::document_tab_entry& aTab) { return aTab.Id == core::document_tab_id{ behind }; });
+		tabs.publish();
+		expect(still(), where + "the report active again, still held: its chat is open");
+		window.hold_report(false);
+		settle();
+		expect(still(), where + "released: the finding's chat is open beside the report as it was");
+
+		// The chat still belongs to the report's tab: it goes with it.
+		tabs.front(file_tab);
+		expect(!item->isVisibleTo(&window), where + "the file's tab in front: the report's chat is not beside it");
+		tabs.front(report_tab);
+		expect(still(), where + "the report in front again: its chat is open");
+		window.hide();
+	}
 } // namespace
 
 auto main(int argc, char** argv) -> int
@@ -479,6 +534,7 @@ auto main(int argc, char** argv) -> int
 	test_the_tabs_follow_the_document_in_front(1680, QStringLiteral("wide"));
 	test_a_reviewer(1000);
 	test_author_comes_back_as_it_was_left(1280);
+	test_a_held_report_keeps_its_drawer(1280);
 	std::cout << "drawer-tabs-tests:pass\n";
 	return EXIT_SUCCESS;
 }

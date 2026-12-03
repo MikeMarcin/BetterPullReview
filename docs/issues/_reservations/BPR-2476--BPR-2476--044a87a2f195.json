@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2476"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "",
+  "created": "2026-12-03T06:31:08.768683+00:00",
+  "base": "b1eb83d5c87bdcae7bdc2734b0b9d75a7112d8da"
+}

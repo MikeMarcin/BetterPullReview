@@ -1985,9 +1985,10 @@ class ArchitectureBoundaryTests(unittest.TestCase):
             wait_start,
         )
         wait_body = AGENT_PROCESS_RUNNER_SOURCE[wait_start:wait_end]
+        # [[BPR-2424]]. Cancellation is read through Stop's ACP grace.
         self.assertLess(
             wait_body.index("QProcess::NotRunning"),
-            wait_body.index("Cancelled()"),
+            wait_body.index("cancelled_now()"),
         )
         self.assertLess(
             wait_body.index("QProcess::NotRunning"),

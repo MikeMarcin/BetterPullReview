@@ -1,5 +1,7 @@
 #include "bpr/application/agent_launch.hpp"
 
+#include "bpr/core/agent_entry.hpp"
+
 #include "bpr/application/tour_writing_style.hpp"
 #include "bpr/application/writing_hooks.hpp"
 #include "bpr/core/agent_answer_findings.hpp"
@@ -23,25 +25,7 @@ namespace bpr::application {
 		/// [[BPR-2007]]. A TOML basic string: a quote, a backslash and every
 		/// control character escaped. Outside the integration
 		/// block: the Codex instructions probe needs it in every build.
-		[[nodiscard]] auto toml_string(const std::string_view aText) -> std::string
-		{
-			auto result = std::string{ "\"" };
-			for (const auto character : aText) {
-				const auto byte = static_cast<unsigned char>(character);
-				if (character == '\\' || character == '"') {
-					result += '\\';
-					result += character;
-				} else if (byte < 0x20U || byte == 0x7FU) {
-					constexpr auto digits = std::string_view{ "0123456789ABCDEF" };
-					result += "\\u00";
-					result += digits[byte >> 4U];
-					result += digits[byte & 0x0FU];
-				} else {
-					result += character;
-				}
-			}
-			return result + "\"";
-		}
+		[[nodiscard]] auto toml_string(const std::string_view aText) -> std::string { return core::toml_basic_string(aText); }
 		/// \brief A native session handle as a harness reports it: 1 to 128
 		/// ASCII letters, digits, `.`, `_` and `-`, starting with a letter or
 		/// digit, so a harness never reads it as an option. ([[BPR-2308]]
@@ -203,6 +187,12 @@ namespace bpr::application {
 			case core::agent_protocol::external_terminal:
 				return "BPR-CONTEXT/2 EXTERNAL-TERMINAL\n"
 					+ std::string{ aPayload };
+			// RFC-BPR-0131 ([[BPR-2424]]). ACP v1, with no filesystem and no
+			// terminal offered: the message follows once a session is open.
+			case core::agent_protocol::antigravity_acp:
+				return "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,"
+					   "\"clientCapabilities\":{\"fs\":{\"readTextFile\":false,\"writeTextFile\":false},\"terminal\":false},"
+					   "\"clientInfo\":{\"name\":\"betterpullreview\",\"title\":\"BetterPullReview\",\"version\":\"1\"}}}\n";
 			}
 			return { };
 		}
@@ -846,10 +836,35 @@ namespace bpr::application {
 			if (aTool == "Grep" || aTool == "Glob") {
 				return { core::agent_doing::searching, text("pattern") };
 			}
+			if (aTool == "WebSearch") {
+				return { core::agent_doing::searching, text("query") };
+			}
+			if (aTool == "WebFetch") {
+				return { core::agent_doing::reading, text("url") };
+			}
 			if (aTool == "Edit" || aTool == "Write" || aTool == "MultiEdit" || aTool == "NotebookEdit") {
 				return { core::agent_doing::editing, text("file_path") };
 			}
 			return { core::agent_doing::using_tool, first_line(aTool) };
+		}
+
+		/// RFC-BPR-0132 ([[BPR-2437]]). What a Codex `webSearch` / `web_search`
+		/// item searched for: its top-level `query`, or `action.query` /
+		/// `action.url`, bounded to one line.
+		[[nodiscard]] auto codex_web_search_subject(const json_value& aItem) -> std::string
+		{
+			if (const auto* query = string_member(aItem, "query"); query != nullptr && !query->empty()) {
+				return first_line(*query);
+			}
+			if (const auto* action = object_member(aItem, "action"); action != nullptr) {
+				if (const auto* query = string_member(*action, "query"); query != nullptr && !query->empty()) {
+					return first_line(*query);
+				}
+				if (const auto* url = string_member(*action, "url"); url != nullptr && !url->empty()) {
+					return first_line(*url);
+				}
+			}
+			return { };
 		}
 
 		/// A helper's ending, as a Claude task status says it.
@@ -1178,6 +1193,9 @@ namespace bpr::application {
 						const auto* tool = string_member(*item, "tool");
 						return std::vector<agent_protocol_event>{ doing_event(core::agent_doing::using_tool, tool == nullptr ? std::string{ } : first_line(*tool)) };
 					}
+					if (*type == "webSearch") {
+						return std::vector<agent_protocol_event>{ doing_event(core::agent_doing::searching, codex_web_search_subject(*item)) };
+					}
 				}
 			}
 			if (*method == "item/agentMessage/delta") {
@@ -1210,6 +1228,11 @@ namespace bpr::application {
 						return std::unexpected(agent_protocol_failure::malformed_frame);
 					}
 					return std::vector<agent_protocol_event>{ { .Kind = agent_protocol_event_kind::output, .Text = *text, .Item = *id } };
+				}
+				if (type && *type == "webSearch" && aPhase == 5U) {
+					if (auto subject = codex_web_search_subject(*item); !subject.empty()) {
+						return std::vector<agent_protocol_event>{ doing_event(core::agent_doing::searching, std::move(subject)) };
+					}
 				}
 				return no_protocol_events();
 			}
@@ -1320,6 +1343,160 @@ namespace bpr::application {
 			}
 			aPhase = 6U;
 			return std::vector<agent_protocol_event>{ { .Kind = agent_protocol_event_kind::model_catalog, .Text = std::string{ aFrame.substr(result->Begin, result->End - result->Begin) } } };
+		}
+
+		// RFC-BPR-0131 ([[BPR-2424]], [[BPR-2425]]). Antigravity CLI's `agy
+		// acp`: the Agent Client Protocol, version 1, as newline-delimited
+		// JSON-RPC 2.0. BetterPullReview offers it no filesystem and no
+		// terminal, and every session operation names no MCP server.
+		// https://agentclientprotocol.com/protocol/v1/overview
+
+		/// The request identity of `initialize` and of the session operation.
+		constexpr auto acp_initialize_id = std::string_view{ "0" };
+		constexpr auto acp_session_id    = std::string_view{ "1" };
+
+		[[nodiscard]] auto acp_request(const std::string_view aId, const std::string_view aMethod, const std::string& aParams) -> std::string
+		{
+			return "{\"jsonrpc\":\"2.0\",\"id\":" + std::string{ aId } + ",\"method\":\"" + std::string{ aMethod } + "\",\"params\":" + aParams + "}\n";
+		}
+
+		[[nodiscard]] auto acp_session_operation(const std::string_view aMethod, const std::string& aHandle, const std::string& aWorkingDirectory) -> std::string
+		{
+			auto params = std::string{ "{" };
+			if (!aHandle.empty()) {
+				params += "\"sessionId\":\"" + json_escape(aHandle) + "\",";
+			}
+			params += "\"cwd\":\"" + json_escape(aWorkingDirectory) + "\",\"mcpServers\":[]}";
+			return acp_request(acp_session_id, aMethod, params);
+		}
+
+		[[nodiscard]] auto acp_prompt(const std::uint64_t aId, const std::string& aSession, const std::string_view aText) -> std::string
+		{
+			return acp_request(std::to_string(aId), "session/prompt", "{\"sessionId\":\"" + json_escape(aSession) + "\",\"prompt\":[{\"type\":\"text\",\"text\":\"" + json_escape(aText) + "\"}]}");
+		}
+
+		/// The identity a server request was sent with, as JSON, to answer it.
+		[[nodiscard]] auto acp_identity(const json_value& aId) -> std::optional<std::string>
+		{
+			if (aId.Kind == json_kind::number_value && !aId.Text.empty() && aId.Text.size() <= 32U) {
+				return aId.Text;
+			}
+			if (aId.Kind == json_kind::string_value && aId.Text.size() <= core::maximum_remote_run_id_bytes) {
+				return "\"" + json_escape(aId.Text) + "\"";
+			}
+			return std::nullopt;
+		}
+
+		[[nodiscard]] auto acp_answer(const std::string& aIdentity, const std::string& aResult) -> agent_protocol_event
+		{
+			return { .Kind = agent_protocol_event_kind::protocol_write, .Text = "{\"jsonrpc\":\"2.0\",\"id\":" + aIdentity + ",\"result\":" + aResult + "}\n", .Item = "answer:" + aIdentity };
+		}
+
+		[[nodiscard]] auto acp_refusal_answer(const std::string& aIdentity) -> agent_protocol_event
+		{
+			return { .Kind = agent_protocol_event_kind::protocol_write, .Text = "{\"jsonrpc\":\"2.0\",\"id\":" + aIdentity + ",\"error\":{\"code\":-32601,\"message\":\"BetterPullReview does not offer this to the agent\"}}\n", .Item = "answer:" + aIdentity };
+		}
+
+		[[nodiscard]] auto acp_cancelled_permission(const std::string& aIdentity) -> agent_protocol_event
+		{
+			return acp_answer(aIdentity, "{\"outcome\":{\"outcome\":\"cancelled\"}}");
+		}
+
+		/// What a refused request was, for the turn's activity: bounded, one line.
+		[[nodiscard]] auto acp_refused(const std::string_view aWhat) -> std::vector<agent_protocol_event>
+		{
+			auto subject = "Refused: " + first_line(aWhat);
+			if (subject.size() > maximum_agent_harness_warning_bytes) {
+				subject.resize(maximum_agent_harness_warning_bytes);
+			}
+			auto events = std::vector<agent_protocol_event>{ { .Kind = agent_protocol_event_kind::harness_warning, .Text = subject } };
+			events.push_back(doing_event(core::agent_doing::using_tool, std::move(subject)));
+			return events;
+		}
+
+		[[nodiscard]] auto acp_option_kind(const json_value& aOption) -> core::agent_session_option_kind
+		{
+			const auto* category = string_member(aOption, "category");
+			const auto* id       = string_member(aOption, "id");
+			const auto  named    = [&](const std::string_view aName) { return (category != nullptr && *category == aName) || (category == nullptr && id != nullptr && *id == aName); };
+			return named("model") ? core::agent_session_option_kind::model : named("thought_level") ? core::agent_session_option_kind::thinking_level
+																									: core::agent_session_option_kind::other;
+		}
+
+		/// The values one option offers, its groups flattened.
+		[[nodiscard]] auto acp_option_values(const json_value& aOffered, core::agent_session_option& aOption, const bool aGrouped) -> bool
+		{
+			if (aOffered.Kind != json_kind::array_value) {
+				return false;
+			}
+			for (const auto& offered : aOffered.Elements) {
+				if (const auto* group = member(offered, "options"); group != nullptr && !aGrouped) {
+					if (!acp_option_values(*group, aOption, true)) {
+						return false;
+					}
+					continue;
+				}
+				const auto* value = string_member(offered, "value");
+				const auto* name  = string_member(offered, "name");
+				if (value == nullptr || aOption.Values.size() >= core::maximum_agent_session_option_values) {
+					return false;
+				}
+				aOption.Values.push_back({ .Value = *value, .Name = name == nullptr ? *value : *name });
+			}
+			return true;
+		}
+
+		/// [[BPR-2425]]. A result's `configOptions`, bounded, or none when it
+		/// reports none.
+		[[nodiscard]] auto acp_config_options(const json_value& aResult) -> std::expected<std::optional<std::vector<core::agent_session_option>>, agent_protocol_failure>
+		{
+			const auto* listed = member(aResult, "configOptions");
+			if (listed == nullptr || listed->Kind == json_kind::null_value) {
+				return std::nullopt;
+			}
+			if (listed->Kind != json_kind::array_value || listed->Elements.size() > core::maximum_agent_session_options) {
+				return std::unexpected(agent_protocol_failure::malformed_frame);
+			}
+			auto options = std::vector<core::agent_session_option>{ };
+			for (const auto& reported : listed->Elements) {
+				const auto* id      = string_member(reported, "id");
+				const auto* current = string_member(reported, "currentValue");
+				const auto* offered = member(reported, "options");
+				auto        option  = core::agent_session_option{ };
+				if (id == nullptr || (offered != nullptr && !acp_option_values(*offered, option, false))) {
+					return std::unexpected(agent_protocol_failure::malformed_frame);
+				}
+				option.Id      = *id;
+				option.Kind    = acp_option_kind(reported);
+				option.Current = current == nullptr ? std::string{ } : *current;
+				options.push_back(std::move(option));
+			}
+			if (!core::valid_agent_session_options(options)) {
+				return std::unexpected(agent_protocol_failure::malformed_frame);
+			}
+			return options;
+		}
+
+		/// [[BPR-2424]]. A failed sign-in, as `agy acp` 1.5.20 answered a
+		/// signed-out `session/new`: -32000, "Authentication required".
+		[[nodiscard]] auto acp_names_sign_in(const json_value& aError) -> bool
+		{
+			const auto* code    = member(aError, "code");
+			const auto* message = string_member(aError, "message");
+			return (code != nullptr && code->Kind == json_kind::number_value && code->Text == "-32000")
+				|| (message != nullptr && (message->find("Authentication required") != std::string::npos || message->find("auth_required") != std::string::npos));
+		}
+
+		[[nodiscard]] auto acp_tool_doing(const std::string* aKind) -> core::agent_doing
+		{
+			if (aKind == nullptr) {
+				return core::agent_doing::using_tool;
+			}
+			return *aKind == "read" ? core::agent_doing::reading : *aKind == "search" ? core::agent_doing::searching
+				: *aKind == "execute"                                                 ? core::agent_doing::running
+				: *aKind == "edit" || *aKind == "delete" || *aKind == "move"          ? core::agent_doing::editing
+				: *aKind == "think"                                                   ? core::agent_doing::thinking
+																					  : core::agent_doing::using_tool;
 		}
 
 		/// [[BPR-2305]]. A Codex `error` item: a warning (a configuration
@@ -1436,6 +1613,10 @@ namespace bpr::application {
 					events.push_back(doing_event(core::agent_doing::thinking));
 				} else if (*type == "item.started" && *itemType == "file_change") {
 					events.push_back(doing_event(core::agent_doing::editing));
+				} else if (*itemType == "web_search") {
+					if (auto subject = codex_web_search_subject(*item); !subject.empty() || *type == "item.started") {
+						events.push_back(doing_event(core::agent_doing::searching, std::move(subject)));
+					}
 				}
 				// [[BPR-1900]]. A read-only tour run's commands, for its
 				// transcript. Codex's own read-only sandbox is what holds
@@ -1495,6 +1676,8 @@ namespace bpr::application {
 			const auto* input = object_member(aBlock, "input");
 			const auto  text  = [input](const std::string_view aKey) { const auto* value = input == nullptr ? nullptr : string_member(*input, aKey); return value == nullptr ? std::string{ } : *value; };
 			auto        asked = aName == "Bash" ? text("command") : aName == "Read" ? text("file_path")
+				: aName == "WebSearch"                                              ? text("query")
+				: aName == "WebFetch"                                               ? text("url")
 																					: text("pattern");
 			if (aName == "Grep" && !text("path").empty()) {
 				asked += " in " + text("path");
@@ -2581,7 +2764,8 @@ namespace bpr::application {
 				events = decode_claude_frame(
 					*parsed, aFrame, aPhase, aSawAssistant, aSession, aWritingOnly, aReadOnly, aHeld, aChecks, aFrameTurns, aTurnResponse, aConnectedNative, aIdentifiedResult, aHelpers);
 				break;
-			case core::agent_protocol::external_terminal: break;
+			case core::agent_protocol::external_terminal:
+			case core::agent_protocol::antigravity_acp:   break;
 			}
 			if (events) {
 				const auto metadata = capture_runtime_metadata(*parsed, aProtocol, aMetadata);
@@ -3154,11 +3338,20 @@ namespace bpr::application {
 			append_field(aResult, "brief.workspace", core::stable_name(aBrief.Workspace));
 			// The diff is named rather than copied; a snapshot has no base to
 			// compare with, and says so by naming none.
-			auto diff = std::string{ };
-			if (aBrief.Workspace != core::brief_workspace::private_snapshot) {
+			// RFC-BPR-0131 ([[BPR-2427]]). Review context only has no files to
+			// diff: each file's patch is carried instead, and the agent is told
+			// to answer from what it was given.
+			const auto contextOnly = aBrief.Workspace == core::brief_workspace::review_context_only;
+			auto       diff        = std::string{ };
+			if (aBrief.Workspace != core::brief_workspace::private_snapshot && !contextOnly) {
 				diff = "git diff " + std::string{ core::canonical_hex(aBinding.BaseOid).view() } + "..." + std::string{ core::canonical_hex(aBinding.HeadOid).view() };
 			}
 			append_field(aResult, "brief.diff", diff);
+			if (contextOnly) {
+				append_field(aResult, "brief.scope",
+							 "Review context only: you have no checkout, no files and no repository tools. Answer from this review context alone: the description, "
+							 "the changed files' patches below, the review threads and any lines the reviewer selected. Do not ask to read, run or fetch anything.");
+			}
 			append_number(aResult, "brief.file.count", aBrief.Files.size());
 			for (auto index = std::size_t{ 0U }; index < aBrief.Files.size(); ++index) {
 				const auto  prefix = "brief.file." + std::to_string(index);
@@ -3166,8 +3359,14 @@ namespace bpr::application {
 				append_field(aResult, prefix + ".path", file.Path);
 				append_field(aResult, prefix + ".status", core::stable_name(file.Status));
 				append_field(aResult, prefix + ".previous_path", file.PreviousPath.value_or(std::string{ }));
+				if (contextOnly) {
+					append_field(aResult, prefix + ".patch", file.Patch.value_or(std::string{ }));
+				}
 			}
 			append_number(aResult, "brief.file.omitted", aBrief.FilesOmitted);
+			if (contextOnly) {
+				append_number(aResult, "brief.patch.omitted", aBrief.PatchesOmitted);
+			}
 			append_number(aResult, "brief.thread.count", aBrief.Threads.size());
 			for (auto index = std::size_t{ 0U }; index < aBrief.Threads.size(); ++index) {
 				const auto  prefix = "brief.thread." + std::to_string(index);
@@ -3686,29 +3885,13 @@ namespace bpr::application {
 				return (!aSettings.Effort || core::valid_agent_effort(core::agent_program::codex, *aSettings.Effort))
 					&& (!aSettings.Model || core::valid_claude_model(*aSettings.Model));
 			}
+			// RFC-BPR-0131 ([[BPR-2425]]). Antigravity takes both as session
+			// option values in JSON, never on its command line.
+			if (aProtocol == core::agent_protocol::antigravity_acp) {
+				return (!aSettings.Effort || core::valid_agent_effort(core::agent_program::antigravity, *aSettings.Effort))
+					&& (!aSettings.Model || core::valid_claude_model(*aSettings.Model));
+			}
 			return !aSettings.Model && !aSettings.Effort;
-		}
-		void append_claude_model(std::vector<std::string>& aArguments, const core::agent_setting_facts& aSettings)
-		{
-			if (aSettings.Model) {
-				aArguments.emplace_back("--model");
-				aArguments.push_back(*aSettings.Model);
-			}
-			if (aSettings.Effort) {
-				aArguments.emplace_back("--effort");
-				aArguments.push_back(*aSettings.Effort);
-			}
-		}
-		void append_codex_exec_settings(std::vector<std::string>& aArguments, const core::agent_setting_facts& aSettings)
-		{
-			if (aSettings.Model) {
-				aArguments.emplace_back("-m");
-				aArguments.push_back(*aSettings.Model);
-			}
-			if (aSettings.Effort) {
-				aArguments.emplace_back("-c");
-				aArguments.push_back("model_reasoning_effort=\"" + *aSettings.Effort + "\"");
-			}
 		}
 		/// [[BPR-2140]]. An argument's length once a Windows command line
 		/// quotes it: every quote and backslash may double, plus the quotes.
@@ -3733,36 +3916,39 @@ namespace bpr::application {
 		/// (`valid_agent_grant_path`). Building adds its programs. Nothing
 		/// else the reviewer's settings decide is widened: a headless run
 		/// cannot ask, so anything else they would ask about is refused.
-		void append_claude_grant(std::vector<std::string>& aArguments, const agent_launch_grant& aGrant)
+		void claude_tool_rules(core::launch_intent& aIntent, const std::optional<agent_launch_grant>& aGrant, const core::agent_web_search aWebSearch)
 		{
-			auto rules   = std::vector<std::string>{ };
-			auto denials = std::vector<std::string>{ };
-			if (!aGrant.ScratchFolder.empty()) {
-				aArguments.push_back(claude_folder_option("--add-dir", aGrant.ScratchFolder));
-				// Re-review N6 (2026-11-11): a turn that starts with the
-				// folder full is not watched, and a script Claude runs is not
-				// confined, so a full folder is only read.
-				if (!aGrant.ScratchFull) {
-					rules.push_back("Write(/" + aGrant.ScratchFolder + "/**)");
-					rules.push_back("Edit(/" + aGrant.ScratchFolder + "/**)");
-					for (const auto runner : claude_scratch_runners) {
-						rules.push_back("Bash(" + std::string{ runner } + " " + aGrant.ScratchFolder + "/*)");
-						denials.push_back(claude_grant_denial(runner));
+			auto& rules   = aIntent.AllowedTools;
+			auto& denials = aIntent.DisallowedTools;
+			if (aGrant) {
+				if (!aGrant->ScratchFolder.empty()) {
+					aIntent.ScratchFolder = aGrant->ScratchFolder;
+					// Re-review N6 (2026-11-11): a turn that starts with the
+					// folder full is not watched, and a script Claude runs is not
+					// confined, so a full folder is only read.
+					if (!aGrant->ScratchFull) {
+						rules.push_back("Write(/" + aGrant->ScratchFolder + "/**)");
+						rules.push_back("Edit(/" + aGrant->ScratchFolder + "/**)");
+						for (const auto runner : claude_scratch_runners) {
+							rules.push_back("Bash(" + std::string{ runner } + " " + aGrant->ScratchFolder + "/*)");
+							denials.push_back(claude_grant_denial(runner));
+						}
+					}
+				}
+				if (!aGrant->BuildWorkspace.empty()) {
+					for (const auto program : claude_build_programs) {
+						rules.push_back("Bash(" + std::string{ program } + ":*)");
 					}
 				}
 			}
-			if (!aGrant.BuildWorkspace.empty()) {
-				for (const auto program : claude_build_programs) {
-					rules.push_back("Bash(" + std::string{ program } + ":*)");
-				}
-			}
-			if (!rules.empty()) {
-				aArguments.emplace_back("--allowedTools");
-				aArguments.insert(aArguments.end(), std::make_move_iterator(rules.begin()), std::make_move_iterator(rules.end()));
-			}
-			if (!denials.empty()) {
-				aArguments.emplace_back("--disallowedTools");
-				aArguments.insert(aArguments.end(), std::make_move_iterator(denials.begin()), std::make_move_iterator(denials.end()));
+			// RFC-BPR-0132 ([[BPR-2437]]). Merge web search rules into the
+			// same --allowedTools / --disallowedTools options so nothing is
+			// shadowed and both remain closed by the options that follow.
+			if (aWebSearch == core::agent_web_search::off) {
+				denials.emplace_back("WebSearch,WebFetch");
+			} else if (aWebSearch == core::agent_web_search::search_only) {
+				rules.emplace_back("WebSearch");
+				denials.emplace_back("WebFetch");
 			}
 		}
 		/// Established 2026-11-11 against Codex 0.167.0: a permissions profile
@@ -3835,6 +4021,12 @@ namespace bpr::application {
 				bytes += app_server_thread_start(aMetadata).size() + app_server_turn_input("", "", aMetadata).size()
 					+ 6U * core::maximum_remote_run_id_bytes;
 			}
+			// [[BPR-2424]]. The session operation (its folder at the most a
+			// path may be), the option requests and the prompt's framing.
+			if (aProtocol == core::agent_protocol::antigravity_acp) {
+				bytes += acp_session_operation("session/resume", { }, { }).size() + acp_prompt(0U, { }, "").size() + 4096U
+					+ 8U * core::maximum_remote_run_id_bytes + 4U * core::maximum_agent_session_option_bytes;
+			}
 			return bytes;
 		}
 
@@ -3861,6 +4053,16 @@ namespace bpr::application {
 	}
 
 	namespace {
+		/// RFC-BPR-0134. A launch rendered on \p aStandard, member by member.
+		[[nodiscard]] auto rendered_launch(const core::launch_standard aStandard, core::launch_intent aIntent, std::vector<std::string> aFixed) -> agent_rendered_launch
+		{
+			auto rendered    = agent_rendered_launch{ };
+			rendered.Profile = core::standard_launch_profile(aStandard);
+			rendered.Intent  = std::move(aIntent);
+			rendered.Fixed   = std::move(aFixed);
+			return rendered;
+		}
+
 		/// [[BPR-2463]]. The named skills as a stage holds them, each with
 		/// the description its own front matter gives.
 		[[nodiscard]] auto skill_stage_inputs(const std::span<const core::supplement_skill> aSkills) -> std::vector<core::skill_stage_input>
@@ -3895,6 +4097,12 @@ namespace bpr::application {
 				agent_launch_failure::unsupported_supplement_schema);
 		}
 		if (aOptions.WritingOnly && aProfile.Protocol != core::agent_protocol::claude_stream_json) {
+			return std::unexpected(agent_launch_failure::invalid_profile);
+		}
+		// RFC-BPR-0131 ([[BPR-2424]]). Antigravity's first release reviews
+		// only: no scratch folder, build, launcher sandbox, tool-free writing or
+		// read-only drafting applies to it (RFC-BPR-0131, deferred).
+		if (aProfile.Protocol == core::agent_protocol::antigravity_acp && (aOptions.Grant || aOptions.ReadOnlyTools || aOptions.WritingOnly || aOptions.RelyOnLauncherSandbox)) {
 			return std::unexpected(agent_launch_failure::invalid_profile);
 		}
 		// [[BPR-1900]]. Read-only drafting has a recorded allowlist for
@@ -3957,7 +4165,7 @@ namespace bpr::application {
 		}
 		const auto skillEncoding = skillStage ? core::skill_delivery::native : core::skill_delivery::copy;
 		try {
-			auto counter = input_counter{ .Json = aProfile.Protocol == core::agent_protocol::codex_app_server || aProfile.Protocol == core::agent_protocol::claude_stream_json };
+			auto counter = input_counter{ .Json = aProfile.Protocol == core::agent_protocol::codex_app_server || aProfile.Protocol == core::agent_protocol::claude_stream_json || aProfile.Protocol == core::agent_protocol::antigravity_acp };
 			encode_supplement_into(counter, aSupplement, skillEncoding);
 			encode_private_into(counter, aOptions);
 			if (!aSupplement.TourPrompt.empty() && aSupplement.Replay && counter.Bytes > core::maximum_tour_prompt_bytes) {
@@ -3969,11 +4177,15 @@ namespace bpr::application {
 		} catch (const input_limit&) {
 			return std::unexpected(agent_launch_failure::input_too_large);
 		}
-		auto arguments = std::vector<std::string>{ };
 		// [[BPR-2138]]. A fresh path saves no session; [[BPR-2139]] and keeps
-		// MCP off whatever the agent's setting says.
-		const auto fresh  = core::session_mode_of(aOptions.Path) == core::agent_session_mode::fresh;
-		const auto mcpOff = core::mcp_servers_for(aOptions.Path, aOptions.McpServers) == core::agent_mcp_servers::off;
+		// MCP off whatever the agent's setting says; [[BPR-2437]] read-only,
+		// writing-only and fresh paths keep web search off.
+		const auto fresh     = core::session_mode_of(aOptions.Path) == core::agent_session_mode::fresh;
+		const auto mcpOff    = core::mcp_servers_for(aOptions.Path, aOptions.McpServers) == core::agent_mcp_servers::off;
+		const auto webSearch = core::web_search_for(aOptions.Path, aOptions.WebSearch, aOptions.ReadOnlyTools || aOptions.WritingOnly);
+		if (!core::web_search_supported(aProfile.Protocol, webSearch)) {
+			return std::unexpected(agent_launch_failure::invalid_profile);
+		}
 		// [[BPR-2140]]. Where the instructions go: the system prompt when the
 		// agent takes one there (Claude inline, Codex `exec`), the switch
 		// allows it and it fits a Windows command line; otherwise the message.
@@ -3989,141 +4201,103 @@ namespace bpr::application {
 		const auto systemPrompt = !instructions.empty() && aOptions.Instructions == core::agent_instruction_delivery::system_prompt
 			&& (aProfile.Protocol == core::agent_protocol::claude_stream_json || aProfile.Protocol == core::agent_protocol::codex_jsonl_exec)
 			&& quoted_argument_bytes(instructions) <= core::maximum_system_prompt_argument_bytes;
+		// RFC-BPR-0134 ([[BPR-2480]]). What this run needs said; how it is
+		// written is the profile's (`core::render_launch_arguments`).
+		auto       intent     = core::launch_intent{ .Protocol = aProfile.Protocol };
+		const auto restricted = aOptions.WritingOnly || aOptions.ReadOnlyTools;
+		auto       rendered   = agent_rendered_launch{ };
 		switch (aProfile.Protocol) {
 		case core::agent_protocol::codex_app_server:
-			arguments.emplace_back("app-server");
+		case core::agent_protocol::codex_jsonl_exec: {
+			const auto exec = aProfile.Protocol == core::agent_protocol::codex_jsonl_exec;
+			if (exec) {
+				intent.Model  = settings.Model;
+				intent.Effort = settings.Effort;
+			}
 			if (!aOptions.PullRequestCheckout.empty()) {
-				arguments.insert(arguments.end(), { "-c", codex_untrusted_project_argument(aOptions.PullRequestCheckout) });
+				intent.UntrustedProjects = codex_untrusted_project_argument(aOptions.PullRequestCheckout);
 			}
-			if (aOptions.ReadOnlyTools) {
-				arguments.insert(arguments.end(), { "-c", "mcp_servers={}", "-c", "tools.web_search=false" });
-			} else if (mcpOff) {
-				arguments.insert(arguments.end(), { "-c", "mcp_servers={}" });
+			// [[BPR-1900]]. A read-only run's sandbox, no approval prompt, no
+			// MCP server and no web search, whatever the agent's settings.
+			if (aOptions.ReadOnlyTools && exec) {
+				intent.Restrictions.assign(codex_read_only_arguments.begin(), codex_read_only_arguments.begin() + 4);
 			}
-			append_codex_sandbox(arguments, codexSandbox, aOptions.Grant, true);
-			break;
-		case core::agent_protocol::codex_jsonl_exec:
-			arguments.emplace_back("exec");
-			arguments.emplace_back("--json");
-			append_codex_exec_settings(arguments, settings);
-			if (!aOptions.PullRequestCheckout.empty()) {
-				arguments.insert(arguments.end(), { "-c", codex_untrusted_project_argument(aOptions.PullRequestCheckout) });
-			}
-			if (aOptions.ReadOnlyTools) {
-				arguments.insert(arguments.end(), codex_read_only_arguments.begin(), codex_read_only_arguments.end());
-			} else if (mcpOff) {
-				arguments.insert(arguments.end(), { "-c", "mcp_servers={}" });
-			}
-			append_codex_sandbox(arguments, codexSandbox, aOptions.Grant, false);
+			intent.McpOff       = aOptions.ReadOnlyTools || mcpOff;
+			intent.WebSearchOff = aOptions.ReadOnlyTools || webSearch == core::agent_web_search::off;
+			append_codex_sandbox(intent.Sandbox, codexSandbox, aOptions.Grant, !exec);
 			// Established 2026-11-12 against Codex 0.167.0 with a canary: a
 			// rule given only in `developer_instructions` is followed.
-			if (systemPrompt) {
-				arguments.insert(arguments.end(), { "-c", "developer_instructions=" + toml_string(instructions) });
+			if (exec && systemPrompt) {
+				intent.Instructions = instructions;
 			}
-			if (fresh) {
-				arguments.emplace_back("--ephemeral");
-			}
-			arguments.emplace_back("-");
+			intent.Fresh          = exec && fresh;
+			rendered.CodexSandbox = codexSandbox;
 			break;
+		}
 		case core::agent_protocol::claude_stream_json:
 			// RFC-BPR-0104 AC11, amended 2026-11-19 ([[BPR-2306]]): `-p`
-			// first, as the owner's harness audit recommends, right after an
-			// added agent's fixed arguments. Each option that takes several
-			// values is followed by another option, so none can take a prompt
-			// or anything a wrapper adds after these as a value.
-			arguments.emplace_back("-p");
-			// [[BPR-2463]]. The staged folder is the run's one plugin, and
-			// the file tools may read it. [[BPR-2467]]: each folder is one
-			// `OPTION=PATH` argument, so a wrapper that starts Claude in a
-			// separate `--add-dir PATH` leaves it in the workspace. Established against Claude Code
-			// 2.1.319 on 2026-12-01 with a loopback stand-in for the model:
-			// the command that leads the request loads the staged skill
-			// with its base directory, with no Skill tool and no skill
-			// listed for the model to choose.
-			if (skillStage) {
-				arguments.insert(arguments.end(), claude_skill_stage_arguments.begin(), claude_skill_stage_arguments.end());
-			}
-			if (aOptions.Grant) {
-				append_claude_grant(arguments, *aOptions.Grant);
-			}
+			// first, right after an added agent's fixed arguments. Each option
+			// that takes several values is followed by another option.
+			// [[BPR-2463]], [[BPR-2467]]: the staged folder is the run's one
+			// plugin, each folder one `OPTION=PATH` argument.
+			intent.SkillStage = skillStage.has_value();
 			if (aOptions.WritingOnly) {
 				// [[BPR-2138]]. A resumed tool-free conversation (a local
 				// draft's discussion) keeps its session to resume.
-				for (const auto argument : claude_writing_restrictions) {
+				for (const auto argument : std::span{ claude_writing_restrictions }.first(claude_writing_restrictions.size() - 2U)) {
 					if (fresh || argument != "--no-session-persistence") {
-						arguments.emplace_back(argument);
+						intent.Restrictions.emplace_back(argument);
 					}
 				}
 			} else if (aOptions.ReadOnlyTools) {
 				// [[BPR-2463]]. A run that stages its skills leaves slash
 				// commands on: only the user's settings load, so the staged
-				// command, the person's own and Claude's are all there are,
-				// and only the request's first word can call one.
-				for (const auto argument : claude_read_only_restrictions) {
+				// command, the person's own and Claude's are all there are.
+				for (const auto argument : std::span{ claude_read_only_restrictions }.first(claude_read_only_restrictions.size() - 2U)) {
 					if (!skillStage || argument != claude_slash_commands_off) {
-						arguments.emplace_back(argument);
+						intent.Restrictions.emplace_back(argument);
 					}
 				}
 			} else {
+				claude_tool_rules(intent, aOptions.Grant, webSearch);
 				// The restrictions already carry an empty strict MCP set.
-				if (mcpOff) {
-					arguments.insert(arguments.end(), claude_mcp_off_arguments.begin(), claude_mcp_off_arguments.end());
-				}
-				if (fresh) {
-					arguments.emplace_back("--no-session-persistence");
-				}
+				intent.McpOff = mcpOff;
+				intent.Fresh  = fresh;
+			}
+			// [[BPR-1896]], [[BPR-2259]]. This app's settings on a restricted
+			// run: the hardening part a custom agent's Standard does not send.
+			if (restricted) {
+				intent.WritingSettings = std::string{ claude_writing_settings };
 			}
 			// [[BPR-2140]]. Inline, never `--append-system-prompt-file`: the
 			// owner's corporate wrapper drops the file form and keeps this one.
 			if (systemPrompt) {
-				arguments.emplace_back("--append-system-prompt");
-				arguments.push_back(instructions);
+				intent.Instructions = instructions;
 			}
-			arguments.emplace_back("--input-format");
-			arguments.emplace_back("stream-json");
-			arguments.emplace_back("--output-format");
-			arguments.emplace_back("stream-json");
-			arguments.emplace_back("--verbose");
-			append_claude_model(arguments, settings);
+			intent.Model  = settings.Model;
+			intent.Effort = settings.Effort;
 			// F1 (third round). Claude Code 2.1.319 skips the workspace
 			// trust dialog under `-p` and loads the working folder's
-			// `.claude/settings.json`, `.claude/settings.local.json` and
-			// `.mcp.json`: a pull request's hooks, MCP servers, API key
-			// helper, skills, agents and commands ran on the first turn
-			// (live, 2026-11-11). Only the user's settings are read there.
-			// A restricted run names the same source in its restrictions
-			// ([[BPR-2242]]: the person's sign-in can live there).
-			if (!aOptions.PullRequestCheckout.empty() && !aOptions.WritingOnly && !aOptions.ReadOnlyTools) {
-				arguments.emplace_back("--setting-sources");
-				arguments.emplace_back(claude_user_setting_source);
-			}
+			// settings: only the user's are read there. A restricted run
+			// names the same source in its restrictions ([[BPR-2242]]).
+			intent.UserSettingsOnly = !aOptions.PullRequestCheckout.empty() && !restricted;
+			// [[BPR-2304]]. The rules the owner's harness audits established
+			// hold for every Claude launch, or it is not started.
+			rendered.Claude = core::claude_argument_expectation{ .UserSettingsOnly = restricted || !aOptions.PullRequestCheckout.empty(),
+																 .McpOff           = restricted || mcpOff,
+																 .SkillStage       = skillStage.has_value(),
+																 .SlashCommandsOff = restricted && !skillStage,
+																 .WebSearch        = webSearch };
 			break;
-		case core::agent_protocol::external_terminal:
-			break;
+		// [[BPR-2424]]. `agy acp`, nothing else: its model and level are
+		// session options, and its sessions name no MCP server (Off). The
+		// record's arguments join it (`apply_antigravity_qualification`).
+		case core::agent_protocol::antigravity_acp:
+		case core::agent_protocol::external_terminal: break;
 		}
-		// [[BPR-2304]]. The rules the owner's harness audits established hold
-		// for every Claude launch, or it is not started: only the user's
-		// settings in a pull request's checkout and on a restricted run, no
-		// MCP server where MCP is off.
-		if (aProfile.Protocol == core::agent_protocol::claude_stream_json) {
-			const auto restricted = aOptions.WritingOnly || aOptions.ReadOnlyTools;
-			const auto expected   = core::claude_argument_expectation{ .UserSettingsOnly = restricted || !aOptions.PullRequestCheckout.empty(),
-																	   .McpOff           = restricted || mcpOff,
-																	   .SkillStage       = skillStage.has_value(),
-																	   .SlashCommandsOff = restricted && !skillStage };
-			if (core::inspect_claude_arguments(arguments, expected)) {
-				return std::unexpected(agent_launch_failure::unsafe_arguments);
-			}
-		}
-		// [[BPR-2307]]. Codex's own sandbox is off only where the agent relies
-		// on its launcher's and the run is granted; read-only stays read-only.
-		if (codex && core::inspect_codex_sandbox_arguments(arguments, codexSandbox, aProfile.Protocol == core::agent_protocol::codex_app_server)) {
-			return std::unexpected(agent_launch_failure::unsafe_arguments);
-		}
-		if (aOptions.WritingOnly && aProfile.Protocol != core::agent_protocol::claude_stream_json) {
-			arguments.insert(arguments.end(), claude_writing_restrictions.begin(), claude_writing_restrictions.end());
-		}
-		auto pasted = std::optional<core::agent_context_supplement>{ };
+		rendered.Profile = core::standard_launch_profile(core::standard_for(aProfile.Protocol, false).value_or(core::launch_standard::claude_code));
+		rendered.Intent  = std::move(intent);
+		auto pasted      = std::optional<core::agent_context_supplement>{ };
 		// [[BPR-2305]]. Codex `exec` reads its prompt from stdin as text: there
 		// the instructions lead the prompt, after only the fixed protocol line
 		// and ahead of the request, so they stay one cacheable prefix from run
@@ -4167,7 +4341,6 @@ namespace bpr::application {
 			.Protocol    = aProfile.Protocol,
 			.Session     = aSupplement.Session.Id,
 			.Executable  = aProfile.Executable,
-			.Arguments   = std::move(arguments),
 			.Environment = materialize_agent_environment(aProfile, aParent),
 			// [[BPR-2463]]. The staged skills' command leads the request,
 			// alone on its line: Claude Code loads the skill and hands it
@@ -4186,17 +4359,22 @@ namespace bpr::application {
 		}
 		request.ReadOnlyTools     = aOptions.ReadOnlyTools;
 		request.Path              = aOptions.Path;
+		request.WebSearch         = webSearch;
 		request.InstructionsRoute = instructions.empty() ? agent_instructions_route::none
 			: systemPrompt                               ? agent_instructions_route::system_prompt
 														 : agent_instructions_route::pasted;
 		request.RunChecks         = aOptions.RunChecks;
 		request.Grant             = aOptions.Grant;
 		request.Profile           = aProfile.Id;
-		if (aProfile.Protocol == core::agent_protocol::codex_jsonl_exec) {
-			request.CodexExecArgument = 0U;
-		}
-		if (aProfile.Protocol == core::agent_protocol::codex_app_server) {
+		if (aProfile.Protocol == core::agent_protocol::codex_app_server || aProfile.Protocol == core::agent_protocol::antigravity_acp) {
 			request.DeferredContext = payload;
+		}
+		if (aProfile.Protocol != core::agent_protocol::external_terminal) {
+			request.Rendered        = std::move(rendered);
+			request.Rendered->Tried = aOptions.TriedLaunch;
+			if (!render_agent_launch(request)) {
+				return std::unexpected(agent_launch_failure::unsafe_arguments);
+			}
 		}
 		request.Metadata     = metadata;
 		request.AdmittedRun  = aOptions.AdmittedRun;
@@ -4410,6 +4588,17 @@ namespace bpr::application {
 				counter.Bytes += 6U * core::maximum_remote_run_id_bytes;
 				counter.Json = true;
 				counter += aRequest.DeferredContext;
+			} else if (aRequest.Protocol == core::agent_protocol::antigravity_acp) {
+				// [[BPR-2424]]. The session operation, the option requests and
+				// the prompt's framing, with the message as JSON text.
+				counter += acp_session_operation("session/resume", { }, aRequest.WorkingDirectory);
+				counter += acp_prompt(0U, { }, "");
+				if (8U * core::maximum_remote_run_id_bytes + 4U * core::maximum_agent_session_option_bytes > maximum_agent_input_bytes - counter.Bytes) {
+					throw input_limit{ };
+				}
+				counter.Bytes += 8U * core::maximum_remote_run_id_bytes + 4U * core::maximum_agent_session_option_bytes;
+				counter.Json = true;
+				counter += aRequest.DeferredContext;
 			} else if (!aRequest.DeferredContext.empty()) {
 				return std::unexpected(agent_launch_failure::invalid_run_snapshot);
 			}
@@ -4440,12 +4629,12 @@ namespace bpr::application {
 			if (!aRequest.NativeHandle.empty()) {
 				return "{\"method\":\"initialized\"}\n{\"method\":\"thread/resume\",\"id\":1,\"params\":{\"threadId\":\"" + json_escape(aRequest.NativeHandle) + "\",\"excludeTurns\":true"
 					+ (aRequest.WorkingDirectory.empty() ? std::string{ } : ",\"cwd\":\"" + json_escape(aRequest.WorkingDirectory) + "\"")
-					+ (aRequest.ReadOnlyTools ? ",\"approvalPolicy\":\"never\",\"sandbox\":\"read-only\",\"config\":{\"mcp_servers\":{},\"tools.web_search\":false}" : "") + "}}\n";
+					+ (aRequest.ReadOnlyTools ? ",\"approvalPolicy\":\"never\",\"sandbox\":\"read-only\",\"config\":{\"mcp_servers\":{},\"tools.web_search\":false,\"web_search\":\"disabled\"}" : "") + "}}\n";
 			}
 			auto input = app_server_thread_start(aRequest.Metadata, aRequest.WorkingDirectory);
 			if (aRequest.ReadOnlyTools) {
 				const auto hasParam = effective_settings(aRequest.Metadata).Model.has_value() || !aRequest.WorkingDirectory.empty();
-				input.insert(input.size() - 3U, (hasParam ? "," : "") + std::string{ "\"approvalPolicy\":\"never\",\"sandbox\":\"read-only\",\"config\":{\"mcp_servers\":{},\"tools.web_search\":false}" });
+				input.insert(input.size() - 3U, (hasParam ? "," : "") + std::string{ "\"approvalPolicy\":\"never\",\"sandbox\":\"read-only\",\"config\":{\"mcp_servers\":{},\"tools.web_search\":false,\"web_search\":\"disabled\"}" });
 			}
 			return input;
 		}
@@ -4474,7 +4663,8 @@ namespace bpr::application {
 		case agent_protocol_event_kind::check_relaxed:
 		case agent_protocol_event_kind::activity:
 		case agent_protocol_event_kind::harness_warning:
-		case agent_protocol_event_kind::file_change_result:   break;
+		case agent_protocol_event_kind::file_change_result:
+		case agent_protocol_event_kind::protocol_write:       break;
 		}
 		return std::unexpected(agent_protocol_failure::malformed_frame);
 	}
@@ -4489,8 +4679,15 @@ namespace bpr::application {
 			|| core::session_mode_of(aRequest.Path) == core::agent_session_mode::fresh || (!aRequest.NativeHandle.empty() && !native_session_name(aRequest.NativeHandle))) {
 			return std::unexpected(agent_launch_failure::invalid_profile);
 		}
+		// RFC-BPR-0134. A turn that changes what the launch says renders it
+		// again; one that does not leaves its arguments as they are.
+		auto rerender = false;
 		if (aRequest.ReadOnlyTools && aRequest.Protocol == core::agent_protocol::claude_stream_json) {
-			std::erase(aRequest.Arguments, "--no-session-persistence");
+			if (aRequest.Rendered) {
+				rerender = std::erase(aRequest.Rendered->Intent.Restrictions, "--no-session-persistence") > 0U;
+			} else {
+				std::erase(aRequest.Arguments, "--no-session-persistence");
+			}
 		}
 		aRequest.NativeConnected = aConnected;
 		if (aConnected) {
@@ -4504,14 +4701,25 @@ namespace bpr::application {
 				}
 				aRequest.Input = std::move(*input);
 			}
-		} else if (!aRequest.NativeHandle.empty()) {
-			if (aRequest.Protocol == core::agent_protocol::claude_stream_json) {
-				aRequest.Arguments.insert(aRequest.Arguments.end(), { "--resume", aRequest.NativeHandle });
-			} else if (aRequest.Protocol == core::agent_protocol::codex_jsonl_exec) {
-				// Preserve exec-level sandbox flags before the resume subcommand.
-				aRequest.Arguments.pop_back();
-				aRequest.Arguments.insert(aRequest.Arguments.end(), { "resume", aRequest.NativeHandle, "-" });
+			// [[BPR-2425]]. A kept ACP connection is initialized: its turn's
+			// writes come from the session's options (`start_acp_turn`).
+			if (aRequest.Protocol == core::agent_protocol::antigravity_acp) {
+				aRequest.Input.clear();
 			}
+		} else if (!aRequest.NativeHandle.empty() && aRequest.Rendered
+				   && (aRequest.Protocol == core::agent_protocol::claude_stream_json || aRequest.Protocol == core::agent_protocol::codex_jsonl_exec)) {
+			// RFC-BPR-0134. Claude's `--resume ID` last; Codex's `resume ID`
+			// after the exec-level options, before `-`.
+			aRequest.Rendered->Intent.Resume = aRequest.NativeHandle;
+			rerender                         = true;
+		} else if (!aRequest.NativeHandle.empty() && aRequest.Protocol == core::agent_protocol::claude_stream_json) {
+			aRequest.Arguments.insert(aRequest.Arguments.end(), { "--resume", aRequest.NativeHandle });
+		} else if (!aRequest.NativeHandle.empty() && aRequest.Protocol == core::agent_protocol::codex_jsonl_exec) {
+			aRequest.Arguments.pop_back();
+			aRequest.Arguments.insert(aRequest.Arguments.end(), { "resume", aRequest.NativeHandle, "-" });
+		}
+		if (rerender && !render_agent_launch(aRequest)) {
+			return std::unexpected(agent_launch_failure::unsafe_arguments);
 		}
 		return aRequest;
 	}
@@ -4519,12 +4727,18 @@ namespace bpr::application {
 	void agent_protocol_decoder::continue_native(std::string aHandle, const std::uint64_t aTurn)
 	{
 		// Preserve connection identities, but reset every bounded turn carrier.
-		auto       identities      = std::move(NativeFrameTurns);
-		auto       expectedCwd     = std::move(ExpectedWorkingDirectories);
-		auto       expectedSkills  = std::move(ExpectedSkillCommand);
-		auto       reportedCwd     = std::move(ReportedWorkingDirectory);
-		const auto reporting       = ReportActivity;
-		auto       version         = observed_tool_version();
+		auto       identities     = std::move(NativeFrameTurns);
+		auto       expectedCwd    = std::move(ExpectedWorkingDirectories);
+		auto       expectedSkills = std::move(ExpectedSkillCommand);
+		auto       reportedCwd    = std::move(ReportedWorkingDirectory);
+		const auto reporting      = ReportActivity;
+		auto       version        = observed_tool_version();
+		// [[BPR-2425]]. An ACP connection keeps its session's options, what
+		// reopening offered and its request identities.
+		auto       options         = std::move(AcpOptions);
+		const auto resume          = AcpCanResume;
+		const auto load            = AcpCanLoad;
+		const auto request         = AcpNextRequest;
 		*this                      = agent_protocol_decoder{ Protocol, WritingOnly, Purpose, ReadOnlyTools, Checks };
 		NativeFrameTurns           = std::move(identities);
 		ExpectedWorkingDirectories = std::move(expectedCwd);
@@ -4532,6 +4746,10 @@ namespace bpr::application {
 		ReportedWorkingDirectory   = std::move(reportedCwd);
 		ReportActivity             = reporting;
 		ToolVersion                = std::move(version);
+		AcpOptions                 = std::move(options);
+		AcpCanResume               = resume;
+		AcpCanLoad                 = load;
+		AcpNextRequest             = request;
 		ExpectedNativeHandle       = aHandle;
 		NativeTurn                 = aTurn;
 		ConnectedNative            = true;
@@ -4540,7 +4758,9 @@ namespace bpr::application {
 		if (Protocol == core::agent_protocol::claude_stream_json) {
 			RemoteSession = std::move(aHandle);
 			Phase         = 1U;
-		} else if (Protocol == core::agent_protocol::codex_app_server) {
+		} else if (Protocol == core::agent_protocol::codex_app_server || Protocol == core::agent_protocol::antigravity_acp) {
+			// [[BPR-2424]]. An ACP connection resumes in its settled phase:
+			// `start_acp_turn` writes the turn.
 			RemoteThread = std::move(aHandle);
 			Phase        = 4U;
 		}
@@ -4550,7 +4770,9 @@ namespace bpr::application {
 	{
 		// [[BPR-2153]]. An App Server turn is not over while a `turn/steer`
 		// it was sent is unanswered: the answer says whether it was taken.
-		return !Failed && Pending.empty() && !awaiting_steer_reply() && ((Protocol == core::agent_protocol::claude_stream_json && Phase == 2U) || (Protocol == core::agent_protocol::codex_app_server && Phase == 6U) || (Protocol == core::agent_protocol::codex_jsonl_exec && Phase == 3U));
+		return !Failed && Pending.empty() && !awaiting_steer_reply()
+			&& ((Protocol == core::agent_protocol::claude_stream_json && Phase == 2U) || (Protocol == core::agent_protocol::codex_app_server && Phase == 6U) || (Protocol == core::agent_protocol::codex_jsonl_exec && Phase == 3U)
+				|| (Protocol == core::agent_protocol::antigravity_acp && Phase == 4U));
 	}
 
 	auto agent_protocol_decoder::observed_tool_version() const -> std::string
@@ -4821,6 +5043,9 @@ namespace bpr::application {
 		if (Failed) {
 			return std::unexpected(agent_protocol_failure::malformed_frame);
 		}
+		if (Protocol == core::agent_protocol::antigravity_acp && (Purpose == agent_launch_purpose::conversation || Purpose == agent_launch_purpose::session_check)) {
+			return push_acp(aBytes);
+		}
 		if (Purpose == agent_launch_purpose::model_catalog) {
 			// Owner look v006. A catalog run carries no conversation, so the
 			// causal order its two follow-ups protect does not apply; the
@@ -4957,12 +5182,16 @@ namespace bpr::application {
 
 	auto agent_protocol_decoder::frame_limit() const noexcept -> std::size_t
 	{
-		return Protocol == core::agent_protocol::claude_stream_json ? maximum_claude_frame_bytes : maximum_agent_frame_bytes;
+		return Protocol == core::agent_protocol::claude_stream_json ? maximum_claude_frame_bytes
+			: Protocol == core::agent_protocol::antigravity_acp     ? maximum_acp_frame_bytes
+																	: maximum_agent_frame_bytes;
 	}
 
 	auto agent_protocol_decoder::stream_limit() const noexcept -> std::size_t
 	{
-		return Protocol == core::agent_protocol::claude_stream_json ? maximum_claude_stdout_bytes : maximum_agent_stdout_bytes;
+		return Protocol == core::agent_protocol::claude_stream_json ? maximum_claude_stdout_bytes
+			: Protocol == core::agent_protocol::antigravity_acp     ? maximum_acp_stdout_bytes
+																	: maximum_agent_stdout_bytes;
 	}
 
 	void agent_protocol_decoder::reject_line(const std::string_view aLine)
@@ -5054,6 +5283,7 @@ namespace bpr::application {
 		const auto complete
 			= (Protocol == core::agent_protocol::codex_app_server && Phase == 6U)
 			|| (Protocol == core::agent_protocol::codex_jsonl_exec && Phase == 3U)
+			|| (Protocol == core::agent_protocol::antigravity_acp && Phase == 4U)
 			|| (Protocol == core::agent_protocol::claude_stream_json && (Phase == 2U || (Phase == 3U && Helpers.Running.empty())));
 		if (!complete) {
 			Failed = true;
@@ -5085,6 +5315,503 @@ namespace bpr::application {
 		}
 		Phase = followsInitialization ? 2U : 4U;
 		return { };
+	}
+	// RFC-BPR-0131 ([[BPR-2424]], [[BPR-2425]]). An Antigravity ACP
+	// connection, by phase: 0 `initialize` was sent; 1 the session operation
+	// (`session/new`, `session/resume` or `session/load`); 2 a
+	// `session/set_config_option`; 3 the prompt; 4 the prompt settled, and the
+	// connection may take another turn. [[BPR-2426]]: a session check goes
+	// from 1 to 5, its `session/close`, when the agent advertised one, and
+	// settles at 4 without a prompt.
+	void agent_protocol_decoder::plan_acp_turn(agent_acp_turn aTurn) { AcpTurn = std::move(aTurn); }
+
+	auto agent_protocol_decoder::acp_fail(const agent_protocol_failure aFailure, std::string aWhy) -> std::unexpected<agent_protocol_failure>
+	{
+		Failed = true;
+		if (Refusal.empty()) {
+			Refusal = std::move(aWhy);
+		}
+		return std::unexpected(aFailure);
+	}
+
+	auto agent_protocol_decoder::acp_prompt_open() const noexcept -> bool { return Protocol == core::agent_protocol::antigravity_acp && Phase == 3U && AcpPromptWritten && !Failed; }
+
+	void agent_protocol_decoder::acp_written(const std::string_view aItem)
+	{
+		if (aItem == "prompt") {
+			AcpPromptWritten = true;
+		} else if (aItem.starts_with("answer:")) {
+			std::erase(AcpOpen, std::string{ aItem.substr(7U) });
+		}
+	}
+
+	auto agent_protocol_decoder::begin_acp_cancel() -> std::vector<agent_protocol_event>
+	{
+		auto events = std::vector<agent_protocol_event>{ };
+		if (!acp_prompt_open() || AcpCancelling) {
+			return events;
+		}
+		AcpCancelling = true;
+		// ACP: every pending permission request is answered cancelled.
+		for (const auto& identity : AcpOpen) {
+			events.push_back(acp_cancelled_permission(identity));
+		}
+		events.push_back({ .Kind = agent_protocol_event_kind::protocol_write, .Text = "{\"jsonrpc\":\"2.0\",\"method\":\"session/cancel\",\"params\":{\"sessionId\":\"" + json_escape(RemoteThread) + "\"}}\n" });
+		return events;
+	}
+
+	auto agent_protocol_decoder::continue_acp_options(std::vector<agent_protocol_event>& aEvents) -> std::expected<void, agent_protocol_failure>
+	{
+		const auto step = core::plan_agent_session_options(AcpOptions, AcpTurn.Wanted, AcpSet);
+		if (step.Kind == core::agent_session_option_step_kind::refused) {
+			return acp_fail(agent_protocol_failure::option_unavailable, step.Refusal);
+		}
+		if (step.Kind == core::agent_session_option_step_kind::set) {
+			AcpSet.push_back(step.Option);
+			AcpRequest = AcpNextRequest++;
+			aEvents.push_back({ .Kind = agent_protocol_event_kind::protocol_write,
+								.Text = acp_request(std::to_string(AcpRequest), "session/set_config_option",
+													"{\"sessionId\":\"" + json_escape(RemoteThread) + "\",\"configId\":\"" + json_escape(step.Option) + "\",\"value\":\"" + json_escape(step.Value) + "\"}") });
+			Phase = 2U;
+			return { };
+		}
+		// The model and level the session runs the turn with, as it reports
+		// them: kept apart from the configured and the requested ones. Only a
+		// fact the provenance bounds admit is kept.
+		auto report = core::agent_reported_facts{ .Basis = "antigravity_acp.configOptions.currentValue: model,thought_level" };
+		if (auto model = core::current_agent_session_option(AcpOptions, core::agent_session_option_kind::model); model && core::valid_claude_model(*model)) {
+			report.Settings.Model = std::move(model);
+		}
+		if (auto level = core::current_agent_session_option(AcpOptions, core::agent_session_option_kind::thinking_level); level && core::valid_agent_effort(core::agent_program::antigravity, *level)) {
+			report.Settings.Effort = std::move(level);
+		}
+		if (report.Settings != core::agent_setting_facts{ }) {
+			if (auto appended = core::append_runtime_report(Metadata, report)) {
+				Metadata = std::move(*appended);
+			}
+		}
+		aEvents.push_back({ .Kind = agent_protocol_event_kind::protocol_write, .Text = acp_prompt(NativeTurn, RemoteThread, AcpTurn.Prompt), .Item = "prompt" });
+		AcpAnswered      = false;
+		AcpRefusedInTurn = false;
+		Phase            = 3U;
+		return { };
+	}
+
+	auto agent_protocol_decoder::start_acp_turn() -> std::expected<std::vector<agent_protocol_event>, agent_protocol_failure>
+	{
+		if (Failed || Protocol != core::agent_protocol::antigravity_acp || !ConnectedNative || Phase != 4U || RemoteThread.empty()) {
+			Failed = true;
+			return std::unexpected(agent_protocol_failure::causal_violation);
+		}
+		auto events = std::vector<agent_protocol_event>{ };
+		if (const auto continued = continue_acp_options(events); !continued) {
+			return std::unexpected(continued.error());
+		}
+		return events;
+	}
+
+	auto agent_protocol_decoder::push_acp(const std::string_view aBytes) -> std::expected<std::vector<agent_protocol_event>, agent_protocol_failure>
+	{
+		// A replayed frame counts toward the replay bound, any other toward
+		// the stream's; both are known only once a whole frame is read.
+		if (aBytes.size() > stream_limit() + maximum_acp_replay_bytes - TotalBytes - AcpReplayBytes) {
+			Failed = true;
+			return std::unexpected(agent_protocol_failure::output_too_large);
+		}
+		auto scanFrom = Pending.size();
+		Pending.append(aBytes);
+		auto messages = std::vector<agent_protocol_event>{ };
+		while (true) {
+			const auto newline = Pending.find('\n', scanFrom);
+			scanFrom           = 0U;
+			if (newline == std::string::npos) {
+				break;
+			}
+			if (newline > frame_limit()) {
+				reject_line(Pending);
+				Failed = true;
+				return std::unexpected(agent_protocol_failure::frame_too_large);
+			}
+			auto frame = Pending.substr(0U, newline);
+			Pending.erase(0U, newline + 1U);
+			auto  replay  = false;
+			auto  decoded = decode_acp_frame(frame, replay);
+			auto& total   = replay ? AcpReplayBytes : TotalBytes;
+			if (frame.size() + 1U > (replay ? maximum_acp_replay_bytes : stream_limit()) - total) {
+				reject_line(frame);
+				Failed = true;
+				return std::unexpected(agent_protocol_failure::output_too_large);
+			}
+			total += frame.size() + 1U;
+			if (!decoded) {
+				reject_line(frame);
+				Failed = true;
+				return std::unexpected(decoded.error());
+			}
+			if (!ReportActivity) {
+				std::erase_if(*decoded, [](const agent_protocol_event& aEvent) { return aEvent.Kind == agent_protocol_event_kind::activity; });
+			}
+			if (!retain_output(*decoded)) {
+				reject_line(frame);
+				Failed = true;
+				return std::unexpected(agent_protocol_failure::output_too_large);
+			}
+			for (auto& event : *decoded) {
+				if (event.Kind == agent_protocol_event_kind::output) {
+					event.Item.clear();
+					event.CompleteItem = true;
+				}
+			}
+			messages.insert(messages.end(), std::make_move_iterator(decoded->begin()), std::make_move_iterator(decoded->end()));
+		}
+		if (Pending.size() > frame_limit()) {
+			reject_line(Pending);
+			Failed = true;
+			return std::unexpected(agent_protocol_failure::frame_too_large);
+		}
+		Answered = Answered || (Phase == 4U && !AcpCancelSettled);
+		return messages;
+	}
+
+	auto agent_protocol_decoder::decode_acp_frame(const std::string_view aFrame, bool& aReplay) -> std::expected<std::vector<agent_protocol_event>, agent_protocol_failure>
+	{
+		auto parsed = bounded_json_parser{ aFrame }.parse();
+		if (!parsed || parsed->Kind != json_kind::object_value) {
+			return std::unexpected(agent_protocol_failure::malformed_frame);
+		}
+		const auto* id     = member(*parsed, "id");
+		const auto* method = string_member(*parsed, "method");
+		const auto* params = member(*parsed, "params");
+		auto        events = std::vector<agent_protocol_event>{ };
+		// A notification: what the session is doing.
+		if (method != nullptr && id == nullptr) {
+			if (*method != "session/update") {
+				note_read_past(Helpers, "acp:" + *method);
+				return events;
+			}
+			const auto* session = params == nullptr ? nullptr : string_member(*params, "sessionId");
+			const auto* update  = params == nullptr ? nullptr : object_member(*params, "update");
+			const auto* kind    = update == nullptr ? nullptr : string_member(*update, "sessionUpdate");
+			if (session == nullptr || update == nullptr || kind == nullptr) {
+				return std::unexpected(agent_protocol_failure::malformed_frame);
+			}
+			// Replay while `session/load` reopens the session: read past,
+			// never the turn's, and bounded apart.
+			if (Phase == 1U) {
+				aReplay = AcpLoading;
+				note_read_past(Helpers, AcpLoading ? "acp:replay" : "acp:" + *kind);
+				return events;
+			}
+			if (*session != RemoteThread) {
+				return std::unexpected(agent_protocol_failure::malformed_frame);
+			}
+			if (*kind == "config_option_update") {
+				if (auto options = acp_config_options(*update); !options) {
+					return std::unexpected(options.error());
+				} else if (*options) {
+					AcpOptions = std::move(**options);
+				}
+				return events;
+			}
+			// Between turns, or before the prompt: nothing is the turn's.
+			if (Phase != 3U) {
+				note_read_past(Helpers, "acp:" + *kind);
+				return events;
+			}
+			if (*kind == "agent_message_chunk") {
+				const auto* content = object_member(*update, "content");
+				const auto* type    = content == nullptr ? nullptr : string_member(*content, "type");
+				const auto* text    = content == nullptr ? nullptr : string_member(*content, "text");
+				if (type == nullptr || *type != "text" || text == nullptr) {
+					note_read_past(Helpers, "acp:agent_message_chunk:other");
+					return events;
+				}
+				if (AcpThinking) {
+					AcpThinking = false;
+					events.push_back(doing_event(core::agent_doing::writing));
+				}
+				if (std::ranges::any_of(*text, [](const char aCharacter) { return aCharacter != ' ' && aCharacter != '\n' && aCharacter != '\r' && aCharacter != '\t'; })) {
+					AcpAnswered = true;
+				}
+				events.push_back({ .Kind = agent_protocol_event_kind::output, .Text = *text, .Item = "acp-" + std::to_string(NativeTurn) + "-" + std::to_string(AcpMessageItem), .CompleteItem = false });
+				return events;
+			}
+			if (*kind == "agent_thought_chunk") {
+				// The thought itself is never kept: that one was written.
+				if (!AcpThinking) {
+					AcpThinking = true;
+					events.push_back({ .Kind = agent_protocol_event_kind::thinking_reported });
+					events.push_back(doing_event(core::agent_doing::thinking));
+				}
+				return events;
+			}
+			if (*kind == "tool_call") {
+				const auto* call  = string_member(*update, "toolCallId");
+				const auto* title = string_member(*update, "title");
+				if (call == nullptr || call->empty() || call->size() > core::maximum_remote_run_id_bytes) {
+					return std::unexpected(agent_protocol_failure::malformed_frame);
+				}
+				// Words after a tool call open a paragraph of their own.
+				++AcpMessageItem;
+				AcpThinking  = false;
+				auto subject = title == nullptr ? std::string{ } : first_line(*title);
+				// RFC-BPR-0132 ([[BPR-2437]]). Ensure web search queries appear
+				// in turn activity even when `title` only names the tool.
+				if (const auto* rawInput = object_member(*update, "rawInput"); rawInput != nullptr) {
+					if (const auto* query = string_member(*rawInput, "query"); query != nullptr && !query->empty()) {
+						const auto oneLine = first_line(*query);
+						if (!oneLine.empty() && subject.find(oneLine) == std::string::npos) {
+							subject = subject.empty() ? oneLine : subject + ": " + oneLine;
+						}
+					}
+				}
+				events.push_back(doing_event(acp_tool_doing(string_member(*update, "kind")), subject));
+				events.push_back({ .Kind = agent_protocol_event_kind::tool_activity, .Text = subject.substr(0U, maximum_agent_tool_activity_bytes), .Item = *call });
+				return events;
+			}
+			// A tool call's progress, the agent's plan, its commands, mode,
+			// session title and usage, the reviewer's own echoed message, and
+			// any update a later version declares: read past.
+			note_read_past(Helpers, "acp:" + *kind);
+			return events;
+		}
+		// A request from the agent: answered at once, by policy.
+		if (method != nullptr) {
+			const auto identity = acp_identity(*id);
+			if (!identity) {
+				return std::unexpected(agent_protocol_failure::malformed_frame);
+			}
+			if (*method != "session/request_permission") {
+				// BPR offered no filesystem and no terminal: such a request,
+				// and any other, is out of scope.
+				events = acp_refused(*method);
+				events.push_back(acp_refusal_answer(*identity));
+				return events;
+			}
+			// RFC-BPR-0131 ([[BPR-2427]]). Correlated with this connection's
+			// session and open prompt, then refused by policy: the agent's
+			// own `reject_once`, or, offering none, cancelled with the
+			// connection retired. Each refusal is in the turn's activity.
+			const auto* session = params == nullptr ? nullptr : string_member(*params, "sessionId");
+			const auto* call    = params == nullptr ? nullptr : object_member(*params, "toolCall");
+			const auto* offered = params == nullptr ? nullptr : member(*params, "options");
+			const auto* title   = call == nullptr ? nullptr : string_member(*call, "title");
+			const auto  listed  = offered != nullptr && offered->Kind == json_kind::array_value;
+			const auto* reject  = static_cast<const std::string*>(nullptr);
+			if (listed) {
+				const auto found = std::ranges::find_if(offered->Elements, [](const json_value& aOption) {
+					const auto* kind = string_member(aOption, "kind");
+					return kind != nullptr && *kind == "reject_once" && string_member(aOption, "optionId") != nullptr;
+				});
+				reject           = found == offered->Elements.end() ? nullptr : string_member(*found, "optionId");
+			}
+			const auto decision = core::decide_acp_request({
+				.WellFormed     = session != nullptr && call != nullptr && listed,
+				.SessionMatches = session != nullptr && !RemoteThread.empty() && *session == RemoteThread,
+				.TurnOpen       = acp_prompt_open(),
+				.Cancelling     = AcpCancelling,
+				.RejectOffered  = reject != nullptr,
+			});
+			const auto asked    = title == nullptr ? std::string{ "a permission request" } : first_line(*title);
+			events              = acp_refused(decision.Reason == core::acp_request_reason::malformed   ? "a malformed permission request (" + asked + ")"
+												  : decision.Reason == core::acp_request_reason::stale ? asked + " (not this turn's)"
+																									   : asked);
+			switch (decision.Verdict) {
+			case core::acp_request_verdict::reject_once:
+				// Antigravity 1.5.20 ends its turn on a refusal of its own
+				// request (RFC-BPR-0131 amendment of 2026-11-29).
+				if (decision.Reason == core::acp_request_reason::out_of_scope) {
+					AcpRefusedInTurn = true;
+				}
+				events.push_back(acp_answer(*identity, "{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"" + json_escape(*reject) + "\"}}"));
+				AcpOpen.push_back(*identity);
+				return events;
+			case core::acp_request_verdict::cancelled:
+				events.push_back(acp_cancelled_permission(*identity));
+				AcpOpen.push_back(*identity);
+				return events;
+			case core::acp_request_verdict::cancel_and_retire:
+				break;
+			}
+			// No way to refuse: the turn ends with the reason said, and its
+			// connection is retired with its process tree, which cancels the
+			// request with everything else the agent had open.
+			return acp_fail(agent_protocol_failure::tool_refused, "Antigravity asked to " + asked + " and offered no way to refuse it, so the turn was stopped.");
+		}
+		// A response, to the one request outstanding.
+		if (id == nullptr || id->Kind != json_kind::number_value) {
+			return std::unexpected(agent_protocol_failure::malformed_frame);
+		}
+		const auto  expected = Phase == 0U ? std::string{ acp_initialize_id } : Phase == 1U ? std::string{ acp_session_id }
+			: Phase == 2U || Phase == 5U                                                    ? std::to_string(AcpRequest)
+			: Phase == 3U                                                                   ? std::to_string(NativeTurn)
+																							: std::string{ };
+		const auto* error    = object_member(*parsed, "error");
+		const auto* result   = object_member(*parsed, "result");
+		if (expected.empty() || id->Text != expected) {
+			return std::unexpected(agent_protocol_failure::causal_violation);
+		}
+		if (error == nullptr && result == nullptr) {
+			return std::unexpected(agent_protocol_failure::malformed_frame);
+		}
+		if (Phase == 0U) {
+			if (error != nullptr) {
+				return acp_fail(agent_protocol_failure::remote_failed, "Antigravity did not start its ACP connection.");
+			}
+			const auto* version = member(*result, "protocolVersion");
+			if (version == nullptr || version->Kind != json_kind::number_value || version->Text != "1") {
+				// [[BPR-2426]]. Said as a version this build does not support.
+				return acp_fail(agent_protocol_failure::unsupported_version, "This Antigravity CLI speaks another version of ACP than 1, the one BetterPullReview speaks.");
+			}
+			const auto* capabilities = object_member(*result, "agentCapabilities");
+			const auto* load         = capabilities == nullptr ? nullptr : member(*capabilities, "loadSession");
+			const auto* session      = capabilities == nullptr ? nullptr : object_member(*capabilities, "sessionCapabilities");
+			AcpCanLoad               = load != nullptr && load->Kind == json_kind::boolean_value && load->Boolean;
+			AcpCanResume             = session != nullptr && object_member(*session, "resume") != nullptr;
+			AcpCanClose              = session != nullptr && object_member(*session, "close") != nullptr;
+			const auto* agent        = object_member(*result, "agentInfo");
+			const auto* reported     = agent == nullptr ? nullptr : string_member(*agent, "version");
+			if (reported != nullptr && !reported->empty() && reported->size() <= 64U) {
+				auto fact        = core::agent_reported_facts{ .Basis = "antigravity_acp.initialize.result.agentInfo.version" };
+				fact.ToolVersion = *reported;
+				if (auto appended = core::append_runtime_report(Metadata, fact)) {
+					Metadata = std::move(*appended);
+				}
+			}
+			// RFC-BPR-0131 ([[BPR-2427]]). Only a runtime a recorded
+			// qualification names runs on: no session is opened, so no review
+			// content is sent, for any other.
+			if (!AcpTurn.Qualification || reported == nullptr || !core::admit_antigravity_runtime(*AcpTurn.Qualification, *reported)) {
+				const auto named = reported == nullptr || reported->empty() || reported->size() > 64U ? std::string{ "This Antigravity CLI" } : "Antigravity CLI " + first_line(*reported);
+				return acp_fail(agent_protocol_failure::unsupported_version,
+								named + " is not a version BetterPullReview has qualified for review on this computer, so nothing was sent. Check it again in Settings › Agents & context.");
+			}
+			Phase = 1U;
+			if (ExpectedNativeHandle.empty()) {
+				events.push_back({ .Kind = agent_protocol_event_kind::protocol_write, .Text = acp_session_operation("session/new", { }, AcpTurn.WorkingDirectory) });
+				return events;
+			}
+			// A kept conversation reopens its own session, by its handle, or
+			// not at all: never a new or a most-recent one.
+			if (!AcpCanResume && !AcpCanLoad) {
+				return acp_fail(agent_protocol_failure::remote_failed, "This Antigravity CLI cannot reopen a conversation, so this one was not continued. Start a new session; nothing was sent.");
+			}
+			AcpLoading   = !AcpCanResume;
+			RemoteThread = ExpectedNativeHandle;
+			events.push_back({ .Kind = agent_protocol_event_kind::protocol_write, .Text = acp_session_operation(AcpCanResume ? "session/resume" : "session/load", ExpectedNativeHandle, AcpTurn.WorkingDirectory) });
+			return events;
+		}
+		if (Phase == 1U) {
+			AcpLoading = false;
+			if (error != nullptr) {
+				if (!ExpectedNativeHandle.empty()) {
+					return acp_fail(agent_protocol_failure::remote_failed, "Antigravity no longer has this conversation's session, so it was not continued. Start a new session; nothing was sent.");
+				}
+				return acp_names_sign_in(*error) ? acp_fail(agent_protocol_failure::not_signed_in, std::string{ agent_sign_in_failure_words })
+												 : acp_fail(agent_protocol_failure::remote_failed, "Antigravity did not open a session.");
+			}
+			if (ExpectedNativeHandle.empty()) {
+				const auto* session = string_member(*result, "sessionId");
+				if (session == nullptr || !native_session_name(*session)) {
+					return std::unexpected(agent_protocol_failure::malformed_frame);
+				}
+				RemoteThread = *session;
+			}
+			auto options = acp_config_options(*result);
+			if (!options) {
+				return std::unexpected(options.error());
+			}
+			if (*options) {
+				AcpOptions = std::move(**options);
+			}
+			// [[BPR-2426]]. A session check keeps what the session offers,
+			// closes the session when it can, and sends no prompt.
+			if (Purpose == agent_launch_purpose::session_check) {
+				events.push_back({ .Kind = agent_protocol_event_kind::model_catalog, .Text = std::string{ aFrame.substr(result->Begin, result->End - result->Begin) } });
+				if (!AcpCanClose) {
+					Phase = 4U;
+					return events;
+				}
+				AcpRequest = AcpNextRequest++;
+				events.push_back({ .Kind = agent_protocol_event_kind::protocol_write, .Text = acp_request(std::to_string(AcpRequest), "session/close", "{\"sessionId\":\"" + json_escape(RemoteThread) + "\"}") });
+				Phase = 5U;
+				return events;
+			}
+			auto fact         = core::agent_reported_facts{ .Basis = "antigravity_acp.session.sessionId" };
+			fact.RemoteThread = RemoteThread;
+			if (auto appended = core::append_runtime_report(Metadata, fact)) {
+				Metadata = std::move(*appended);
+			}
+			// The handle is stored before anything else is written.
+			events.push_back({ .Kind = agent_protocol_event_kind::context_channel_ready, .Text = RemoteThread });
+			if (const auto continued = continue_acp_options(events); !continued) {
+				return std::unexpected(continued.error());
+			}
+			return events;
+		}
+		// [[BPR-2426]]. The check's session closed, or could not be: either
+		// way the check has its answer, and its process is ended.
+		if (Phase == 5U) {
+			if (error != nullptr) {
+				note_read_past(Helpers, "acp:session/close:error");
+			}
+			Phase = 4U;
+			return events;
+		}
+		if (Phase == 2U) {
+			if (error != nullptr) {
+				return acp_fail(agent_protocol_failure::option_unavailable, "Antigravity refused the model or thinking level this turn asked for. Choose another, or the agent's default; nothing was sent.");
+			}
+			auto options = acp_config_options(*result);
+			if (!options) {
+				return std::unexpected(options.error());
+			}
+			if (*options) {
+				AcpOptions = std::move(**options);
+			}
+			if (const auto continued = continue_acp_options(events); !continued) {
+				return std::unexpected(continued.error());
+			}
+			return events;
+		}
+		// Phase 3: the prompt settles on its own response, by its stop reason.
+		if (error != nullptr) {
+			if (names_usage_limit(error)) {
+				return std::unexpected(agent_protocol_failure::usage_limit);
+			}
+			return acp_names_sign_in(*error) ? acp_fail(agent_protocol_failure::not_signed_in, std::string{ agent_sign_in_failure_words })
+											 : std::unexpected(agent_protocol_failure::remote_failed);
+		}
+		const auto* reason = string_member(*result, "stopReason");
+		if (reason == nullptr) {
+			return std::unexpected(agent_protocol_failure::malformed_frame);
+		}
+		if (*reason == "cancelled") {
+			if (!AcpCancelling) {
+				return std::unexpected(agent_protocol_failure::remote_interrupted);
+			}
+			AcpCancelSettled = true;
+		} else if (*reason == "max_tokens" || *reason == "max_turn_requests") {
+			events.push_back({ .Kind = agent_protocol_event_kind::harness_warning,
+							   .Text = *reason == "max_tokens" ? "Antigravity ended the turn at its token limit (max_tokens)." : "Antigravity ended the turn at its limit of model requests (max_turn_requests)." });
+		} else if (*reason == "refusal") {
+			return acp_fail(agent_protocol_failure::remote_failed, "Antigravity refused to answer this request.");
+		} else if (*reason != "end_turn") {
+			return std::unexpected(agent_protocol_failure::malformed_frame);
+		} else {
+			// A turn that ended after a refusal says so: never a silent
+			// empty answer (RFC-BPR-0131 amendment of 2026-11-29).
+			const auto ending = core::decide_acp_turn_end({ .Answered = AcpAnswered, .Refused = AcpRefusedInTurn });
+			if (ending == core::acp_turn_ending::stopped_after_refusal) {
+				return acp_fail(agent_protocol_failure::tool_refused, std::string{ core::acp_turn_ending_words(ending) });
+			}
+			if (ending == core::acp_turn_ending::cut_short_after_refusal) {
+				events.push_back({ .Kind = agent_protocol_event_kind::harness_warning, .Text = std::string{ core::acp_turn_ending_words(ending) } });
+			}
+		}
+		Phase = 4U;
+		AcpOpen.clear();
+		return events;
 	}
 #endif
 
@@ -5129,23 +5856,29 @@ namespace bpr::application {
 	}
 
 	auto build_codex_instructions_probe(const core::agent_profile& aProfile, std::string aExecutable, const std::span<const std::string> aLeading,
-										const core::agent_instruction_delivery aDelivery, const environment_reader& aParent) -> agent_launch_request
+										const core::agent_instruction_delivery aDelivery, const environment_reader& aParent, const std::optional<core::launch_profile>& aLaunch) -> agent_launch_request
 	{
 		auto request       = agent_launch_request{ };
 		request.Protocol   = core::agent_protocol::codex_jsonl_exec;
 		request.Session    = core::agent_session_id{ 1U };
 		request.Executable = std::move(aExecutable);
-		request.Arguments.assign(aLeading.begin(), aLeading.end());
-		request.CodexExecArgument = request.Arguments.size();
-		request.Arguments.insert(request.Arguments.end(), { "exec", "--json", "--skip-git-repo-check", "--ephemeral" });
-		request.Arguments.insert(request.Arguments.end(), codex_read_only_arguments.begin(), codex_read_only_arguments.end());
+		// RFC-BPR-0134. Rendered as a run is: outside a repository, no
+		// session kept, read-only, no MCP server and no web search.
+		auto intent = core::launch_intent{ .Protocol = core::agent_protocol::codex_jsonl_exec, .McpOff = true, .WebSearchOff = true };
+		intent.Restrictions.assign({ "--skip-git-repo-check", "--ephemeral" });
+		intent.Restrictions.insert(intent.Restrictions.end(), codex_read_only_arguments.begin(), codex_read_only_arguments.begin() + 4);
 		if (aDelivery == core::agent_instruction_delivery::system_prompt) {
-			request.Arguments.insert(request.Arguments.end(), { "-c", "developer_instructions=" + toml_string(codex_instructions_probe_rule) });
-			request.Input = std::string{ codex_instructions_probe_question };
+			intent.Instructions = std::string{ codex_instructions_probe_rule };
+			request.Input       = std::string{ codex_instructions_probe_question };
 		} else {
 			request.Input = std::string{ codex_instructions_probe_rule } + "\n\n" + std::string{ codex_instructions_probe_question };
 		}
-		request.Arguments.emplace_back("-");
+		request.Rendered               = rendered_launch(core::launch_standard::codex_jsonl, std::move(intent), { aLeading.begin(), aLeading.end() });
+		request.Rendered->CodexSandbox = core::codex_sandbox_mode::read_only;
+		if (aLaunch && core::protocol_of(aLaunch->Base) == core::agent_protocol::codex_jsonl_exec) {
+			request.Rendered->Profile = *aLaunch;
+		}
+		static_cast<void>(render_agent_launch(request));
 		request.Environment = materialize_agent_environment(aProfile, aParent);
 		request.Path        = core::agent_run_path::agent_check;
 		request.Profile     = aProfile.Id;
@@ -5159,16 +5892,25 @@ namespace bpr::application {
 	auto names_agent_folder(const agent_launch_request& aRequest) noexcept -> bool { return aRequest.WritingOnly || !aRequest.WorkingDirectory.empty(); }
 
 	auto build_claude_stream_probe(const core::agent_profile& aProfile, std::string aExecutable, const std::span<const std::string> aLeading, const environment_reader& aParent,
-								   const agent_run_checks aChecks) -> agent_launch_request
+								   const agent_run_checks aChecks, const std::optional<core::launch_profile>& aLaunch) -> agent_launch_request
 	{
 		auto request       = agent_launch_request{ };
 		request.Protocol   = core::agent_protocol::claude_stream_json;
 		request.Session    = core::agent_session_id{ 1U };
 		request.Executable = std::move(aExecutable);
-		request.Arguments.assign(aLeading.begin(), aLeading.end());
-		request.Arguments.emplace_back("-p");
-		request.Arguments.insert(request.Arguments.end(), claude_writing_restrictions.begin(), claude_writing_restrictions.end());
-		request.Arguments.insert(request.Arguments.end(), { "--input-format", "stream-json", "--output-format", "stream-json", "--verbose" });
+		// RFC-BPR-0134. Rendered as a fresh tool-free writing run is.
+		auto intent = core::launch_intent{ .Protocol = core::agent_protocol::claude_stream_json, .WritingSettings = std::string{ claude_writing_settings } };
+		intent.Restrictions.assign(claude_writing_restrictions.begin(), claude_writing_restrictions.end() - 2);
+		request.Rendered = rendered_launch(core::launch_standard::claude_code, std::move(intent), { aLeading.begin(), aLeading.end() });
+		if (aLaunch && core::protocol_of(aLaunch->Base) == core::agent_protocol::claude_stream_json) {
+			request.Rendered->Profile = *aLaunch;
+		}
+		request.Rendered->Claude                   = core::claude_argument_expectation{ };
+		request.Rendered->Claude->UserSettingsOnly = true;
+		request.Rendered->Claude->McpOff           = true;
+		request.Rendered->Claude->SlashCommandsOff = true;
+		request.Rendered->Claude->WebSearch        = core::agent_web_search::off;
+		static_cast<void>(render_agent_launch(request));
 		// The question holds nothing JSON escapes.
 		request.Input       = std::string{ R"({"type":"user","message":{"role":"user","content":[{"type":"text","text":")" } + std::string{ claude_stream_probe_question } + "\"}]}}\n";
 		request.Environment = materialize_agent_environment(aProfile, aParent);
@@ -5225,8 +5967,54 @@ namespace bpr::application {
 		case agent_protocol_failure::working_directory_mismatch:    return "working_directory_mismatch";
 		case agent_protocol_failure::working_directory_unreported:  return "working_directory_unreported";
 		case agent_protocol_failure::skills_not_loaded:             return "skills_not_loaded";
+		case agent_protocol_failure::option_unavailable:            return "option_unavailable";
+		case agent_protocol_failure::unsupported_version:           return "unsupported_version";
 		}
 		return "unknown";
+	}
+
+	auto render_agent_launch(agent_launch_request& aRequest) -> bool
+	{
+		if (!aRequest.Rendered) {
+			return true;
+		}
+		const auto& rendered  = *aRequest.Rendered;
+		auto        rendering = core::render_launch_arguments(rendered.Profile, rendered.Intent, rendered.Fixed);
+		// [[BPR-2304]], [[BPR-2307]], RFC-BPR-0134 AC15. The checks read the
+		// rendering after the entry's own arguments, which stay the
+		// reviewer's and unchecked.
+		const auto own = std::span{ rendering.Arguments }.subspan(std::min(rendered.Fixed.size(), rendering.Arguments.size()));
+		if (rendered.Claude && core::inspect_claude_arguments(own, *rendered.Claude)) {
+			return false;
+		}
+		if (rendered.CodexSandbox
+			&& (core::inspect_codex_sandbox_arguments(own, *rendered.CodexSandbox, aRequest.Protocol == core::agent_protocol::codex_app_server)
+				|| (rendered.Intent.WebSearchOff && core::inspect_codex_web_search_arguments(own, core::agent_web_search::off)))) {
+			return false;
+		}
+		aRequest.Arguments = std::move(rendering.Arguments);
+		return true;
+	}
+
+	auto bind_launch_placeholders(agent_launch_request& aRequest) -> bool
+	{
+		if (!aRequest.Rendered) {
+			return true;
+		}
+		const auto scratch = aRequest.Grant ? std::string_view{ aRequest.Grant->ScratchFolder } : std::string_view{ };
+		const auto skip    = std::min(aRequest.Rendered->Fixed.size(), aRequest.Arguments.size());
+		for (auto& argument : std::span{ aRequest.Arguments }.subspan(skip)) {
+			for (const auto& [placeholder, folder] : { std::pair{ core::launch_workspace_placeholder, std::string_view{ aRequest.WorkingDirectory } }, std::pair{ core::launch_scratch_placeholder, scratch } }) {
+				if (!argument.ends_with(placeholder)) {
+					continue;
+				}
+				if (folder.empty()) {
+					return false;
+				}
+				argument.replace(argument.size() - placeholder.size(), placeholder.size(), folder);
+			}
+		}
+		return true;
 	}
 
 	auto claude_folder_option(const std::string_view aOption, const std::string_view aPath) -> std::string
@@ -5235,6 +6023,32 @@ namespace bpr::application {
 		argument += '=';
 		argument += aPath;
 		return argument;
+	}
+
+	auto stable_name(const agent_start_folder aFolder) noexcept -> std::string_view
+	{
+		switch (aFolder) {
+		case agent_start_folder::unknown:   return "unknown";
+		case agent_start_folder::workspace: return "workspace";
+		case agent_start_folder::scratch:   return "scratch";
+		case agent_start_folder::skills:    return "skills";
+		case agent_start_folder::other:     return "other";
+		}
+		return { };
+	}
+
+	auto agent_start_folder_of(const std::string_view aReported, const std::string_view aScratchFolder, const std::string_view aSkillFolder) -> agent_start_folder
+	{
+		const auto given = [&aReported](const std::string_view aFolder) {
+			return !aReported.empty() && !aFolder.empty() && normalize_working_directory(aReported) == normalize_working_directory(aFolder);
+		};
+		if (given(aScratchFolder)) {
+			return agent_start_folder::scratch;
+		}
+		if (given(aSkillFolder)) {
+			return agent_start_folder::skills;
+		}
+		return agent_start_folder::other;
 	}
 
 	auto agent_working_directory_mismatch_reason(const std::string_view aReported, const std::string_view aScratchFolder, const std::string_view aSkillFolder) -> std::string
@@ -5336,7 +6150,9 @@ namespace bpr::application {
 	auto build_agent_status_launches(const core::setup_agent aAgent, const core::agent_profile& aProfile, std::string aProgram, const environment_reader& aParent)
 		-> std::optional<agent_status_launches>
 	{
-		if (aAgent == core::setup_agent::plain_text_harness || aProgram.empty() || core::setup_agent_of(aProfile.Protocol) != aAgent) {
+		// [[BPR-2422]]. Antigravity has no status command: its check is an
+		// ACP exchange of its own.
+		if (aAgent == core::setup_agent::plain_text_harness || aAgent == core::setup_agent::antigravity_cli || aProgram.empty() || core::setup_agent_of(aProfile.Protocol) != aAgent) {
 			return std::nullopt;
 		}
 		auto status       = agent_launch_request{ };
@@ -5358,13 +6174,14 @@ namespace bpr::application {
 
 	auto build_agent_model_catalog_launch(const core::agent_profile& aProfile, std::string aProgram, std::vector<std::string> aFixed, const environment_reader& aParent) -> agent_launch_request
 	{
-		auto request       = agent_launch_request{ };
-		request.Protocol   = core::agent_protocol::codex_app_server;
-		request.Purpose    = agent_launch_purpose::model_catalog;
-		request.Session    = core::agent_session_id{ 1U };
-		request.Executable = std::move(aProgram);
-		request.Arguments  = std::move(aFixed);
-		request.Arguments.emplace_back("app-server");
+		auto request                   = agent_launch_request{ };
+		request.Protocol               = core::agent_protocol::codex_app_server;
+		request.Purpose                = agent_launch_purpose::model_catalog;
+		request.Session                = core::agent_session_id{ 1U };
+		request.Executable             = std::move(aProgram);
+		request.Rendered               = rendered_launch(core::launch_standard::codex_app_server, core::launch_intent{ .Protocol = core::agent_protocol::codex_app_server }, std::move(aFixed));
+		request.Rendered->CodexSandbox = core::codex_sandbox_mode::configured;
+		static_cast<void>(render_agent_launch(request));
 		// Not a review: no workspace, no context, an empty folder of its own.
 		request.WritingOnly = true;
 		request.Path        = core::agent_run_path::agent_check;
@@ -5372,6 +6189,132 @@ namespace bpr::application {
 		request.Input       = frame_agent_input(core::agent_protocol::codex_app_server, { });
 		request.Profile     = aProfile.Id;
 		return request;
+	}
+
+	auto current_agent_host_platform() noexcept -> core::agent_host_platform
+	{
+	#if defined(__APPLE__) && (defined(__aarch64__) || defined(__arm64__))
+		return core::agent_host_platform::macos_arm64;
+	#elif defined(__APPLE__) && defined(__x86_64__)
+		return core::agent_host_platform::macos_x86_64;
+	#elif defined(__linux__) && defined(__x86_64__)
+		return core::agent_host_platform::linux_x86_64;
+	#elif defined(__linux__) && defined(__aarch64__)
+		return core::agent_host_platform::linux_arm64;
+	#elif defined(_WIN32) && defined(_M_ARM64)
+		return core::agent_host_platform::windows_arm64;
+	#elif defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
+		return core::agent_host_platform::windows_x86_64;
+	#else
+		return core::agent_host_platform::other;
+	#endif
+	}
+
+	auto apply_antigravity_qualification(agent_launch_request& aRequest, const core::antigravity_qualification& aRecord) -> bool
+	{
+		return apply_antigravity_qualification(aRequest, aRecord, std::string_view{ });
+	}
+
+	auto apply_antigravity_qualification(agent_launch_request& aRequest, const core::antigravity_qualification& aRecord, const std::string_view aSettingsFolder) -> bool
+	{
+		if (aRequest.Protocol != core::agent_protocol::antigravity_acp) {
+			return false;
+		}
+		const auto arguments = core::antigravity_launch_arguments(aRecord, aSettingsFolder);
+		if (!arguments) {
+			return false;
+		}
+		// RFC-BPR-0134. The record's arguments are parts of the launch: the
+		// settings folder, its restrictions and its review agent, rendered
+		// in the record's order on Standard.
+		if (!aRequest.Rendered) {
+			return false;
+		}
+		auto  rendered = *aRequest.Rendered;
+		auto& intent   = rendered.Intent;
+		intent.SettingsFolder.reset();
+		intent.Restrictions.clear();
+		intent.ReviewAgent.clear();
+		if (aRecord.OwnSettingsFolder) {
+			intent.SettingsFolder = std::string{ aSettingsFolder };
+		}
+		for (const auto& argument : aRecord.LaunchArguments) {
+			(argument.starts_with("--agent=") || argument == "--agent" ? intent.ReviewAgent : intent.Restrictions).push_back(argument);
+		}
+		auto launch     = aRequest;
+		launch.Rendered = std::move(rendered);
+		if (!render_agent_launch(launch)) {
+			return false;
+		}
+		const auto own = std::span{ launch.Arguments }.subspan(launch.Rendered->Fixed.size());
+		if (core::inspect_antigravity_arguments(own, aRecord, aSettingsFolder)) {
+			return false;
+		}
+		aRequest               = std::move(launch);
+		aRequest.Qualification = aRecord;
+		return true;
+	}
+
+	auto build_antigravity_session_check_launch(const core::agent_profile& aProfile, std::string aProgram, std::vector<std::string> aFixed, const environment_reader& aParent)
+		-> agent_launch_request
+	{
+		auto request       = agent_launch_request{ };
+		request.Protocol   = core::agent_protocol::antigravity_acp;
+		request.Purpose    = agent_launch_purpose::session_check;
+		request.Session    = core::agent_session_id{ 1U };
+		request.Executable = std::move(aProgram);
+		request.Rendered   = rendered_launch(core::launch_standard::antigravity_acp, core::launch_intent{ .Protocol = core::agent_protocol::antigravity_acp }, std::move(aFixed));
+		static_cast<void>(render_agent_launch(request));
+		// Not a review: no workspace, no context, an empty folder of its own,
+		// made and removed by the launcher.
+		request.WritingOnly = true;
+		request.Path        = core::agent_run_path::agent_check;
+		request.Environment = materialize_agent_environment(aProfile, aParent);
+		request.Input       = frame_agent_input(core::agent_protocol::antigravity_acp, { });
+		request.Profile     = aProfile.Id;
+		return request;
+	}
+
+	auto decode_antigravity_session_catalog(const agent_run_result& aResult) -> agent_harness_catalog
+	{
+		auto catalog = agent_harness_catalog{ };
+		if (aResult.Outcome != agent_run_outcome::success || !aResult.ModelCatalog) {
+			return catalog;
+		}
+		const auto parsed = bounded_json_parser{ *aResult.ModelCatalog }.parse();
+		if (!parsed || parsed->Kind != json_kind::object_value) {
+			return catalog;
+		}
+		const auto options = acp_config_options(*parsed);
+		if (!options || !*options) {
+			return catalog;
+		}
+		const auto& listed = **options;
+		const auto  option = [&listed](const core::agent_session_option_kind aKind) -> const core::agent_session_option* {
+			const auto found = std::ranges::find(listed, aKind, &core::agent_session_option::Kind);
+			return found == listed.end() ? nullptr : &*found;
+		};
+		if (const auto* const levels = option(core::agent_session_option_kind::thinking_level); levels != nullptr) {
+			for (const auto& level : levels->Values) {
+				if (core::valid_agent_effort(core::agent_program::antigravity, level.Value) && catalog.Efforts.size() < maximum_catalog_efforts && !std::ranges::contains(catalog.Efforts, level.Value)) {
+					catalog.Efforts.push_back(level.Value);
+				}
+			}
+		}
+		if (const auto* const models = option(core::agent_session_option_kind::model); models != nullptr) {
+			for (const auto& model : models->Values) {
+				if (catalog.Models.size() >= maximum_catalog_models || !core::valid_claude_model(model.Value) || std::ranges::contains(catalog.Models, model.Value, &agent_model_option::Model)) {
+					continue;
+				}
+				auto offered      = agent_model_option{ .Model = model.Value, .DisplayName = model.Name.empty() || model.Name.size() > 80U ? model.Value : model.Name };
+				offered.IsDefault = model.Value == models->Current;
+				if (offered.IsDefault) {
+					offered.Efforts = catalog.Efforts;
+				}
+				catalog.Models.push_back(std::move(offered));
+			}
+		}
+		return catalog;
 	}
 
 	namespace {

@@ -49,9 +49,12 @@ namespace bpr::adapters::agent {
 		-> std::optional<core::agent_search_candidate>;
 
 	/// \brief The same over this platform's usual folders for `aProgram`
-	/// (`core::usual_claude_folders` or `core::usual_codex_folders`) under the
-	/// home folder `aHome`.
-	[[nodiscard]] auto locate_agent_program(core::agent_program aProgram, std::string_view aPathVariable, std::string_view aHome)
+	/// (`core::usual_claude_folders`, `core::usual_codex_folders` or
+	/// `core::usual_antigravity_folders`) under the home folder `aHome`.
+	/// RFC-BPR-0131 ([[BPR-2426]]): on Windows Antigravity's folder is under
+	/// `aLocalAppData` (`%LOCALAPPDATA%`), or `aHome\AppData\Local` when
+	/// that is empty; the caller reads it, as it reads `PATH`.
+	[[nodiscard]] auto locate_agent_program(core::agent_program aProgram, std::string_view aPathVariable, std::string_view aHome, std::string_view aLocalAppData = { })
 		-> std::optional<core::agent_search_candidate>;
 
 	/// \brief Owns one bounded child-process and protocol lifecycle.

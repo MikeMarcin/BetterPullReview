@@ -5,6 +5,7 @@
 #include "bpr/core/agent_session.hpp"
 #include "bpr/core/agent_steering.hpp"
 #include "bpr/core/agent_turn.hpp"
+#include "bpr/core/antigravity_review_scope.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -101,6 +102,9 @@ namespace bpr::application {
 		/// conversation of the pull request asked, until its own next turn is
 		/// told; none otherwise.
 		std::optional<std::pair<core::git_commit_oid, core::git_commit_oid>> SelectedMove;
+		/// RFC-BPR-0131 ([[BPR-2427]]). The review scope the selected
+		/// conversation's first Antigravity turn bound it to; none otherwise.
+		std::optional<core::agent_review_scope> SelectedScope;
 	};
 
 	/// \brief RFC-BPR-0130 stage 7. The native scope of the side chat about

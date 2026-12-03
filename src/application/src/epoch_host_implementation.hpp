@@ -289,6 +289,8 @@ namespace bpr::application {
 		struct actor_blob_read final
 		{
 			explicit actor_blob_read(const diff_blob_request& aRequest);
+			/// Called under the actor's BlobAuthorityMutex before remote reads and publication.
+			[[nodiscard]] auto authorized_by(const authority_effect_actor& aActor, const blob_authority& aAuthority, std::uint64_t aGeneration) const -> bool;
 
 			actor_blob_read(const actor_blob_read&)                    = delete;
 			auto operator=(const actor_blob_read&) -> actor_blob_read& = delete;
@@ -296,16 +298,13 @@ namespace bpr::application {
 			auto operator=(actor_blob_read&&) -> actor_blob_read&      = delete;
 			~actor_blob_read()                                         = default;
 
-			const diff_blob_request&                                   Request;
-			diff_blob_observation                                      Observation;
-			bool                                                       Opened = false;
-			std::optional<git_cache_result<std::vector<std::uint8_t>>> Cached;
-			std::optional<std::vector<std::uint8_t>>                   Bytes;
-			std::optional<std::uint64_t>                               SelectedGrantSequence;
-			std::optional<std::uint64_t>                               PreparedGrantSequence;
-			std::optional<workbench_selected_diff_observation>         PinnedSource;
-			bool                                                       FetchedRemotely   = false;
-			bool                                                       RetainedOverLimit = false;
+			const diff_blob_request&                           Request;
+			diff_blob_observation                              Observation;
+			std::optional<std::vector<std::uint8_t>>           Bytes;
+			std::optional<std::uint64_t>                       SelectedGrantSequence;
+			std::optional<std::uint64_t>                       PreparedGrantSequence;
+			std::optional<workbench_selected_diff_observation> PinnedSource;
+			bool                                               FetchedRemotely = false;
 			/// [[BPR-1359]]. Held from admission until the network read ends.
 			std::optional<prepared_read_registration>   PreparedRead;
 			git_smart_transport                         Transport;
@@ -1164,10 +1163,11 @@ namespace bpr::application {
 			github_base_numbering_completion aCompletion) -> bool;
 
 		[[nodiscard]] static auto durably_sparse_anchor(
-			authority_effect_actor&        aActor,
-			authority_context&             aContext,
-			const core::comparison_anchor& aAnchorToProve,
-			const std::stop_token          aStop) -> bool;
+			authority_effect_actor&               aActor,
+			authority_context&                    aContext,
+			const core::comparison_anchor&        aAnchorToProve,
+			const std::stop_token                 aStop,
+			std::optional<git_retained_ref_pair>* aInspectedPair = nullptr) -> bool;
 
 		[[nodiscard]] auto resolve_selected_diff(
 			const workbench_selected_diff_request& aRequest,
@@ -1301,19 +1301,24 @@ namespace bpr::application {
 		[[nodiscard]] static auto blob_matches(const core::git_blob_oid&        aBlob,
 											   const std::vector<std::uint8_t>& aBytes) noexcept -> blob_check;
 
+		[[nodiscard]] static auto verified_batch_blob(const core::git_blob_oid& aBlob, const std::optional<std::vector<std::byte>>& aAnswer,
+													  std::size_t aMaximumBytes) -> std::optional<std::vector<std::uint8_t>>;
+
 		void begin_actor_blob_read(actor_blob_read&                               aRead,
 								   const std::shared_ptr<authority_effect_actor>& aActor,
 								   const std::shared_ptr<authority_context>&      aSelected,
 								   const blob_authority&                          aAuthorization,
 								   const std::uint64_t                            aAdmittedGeneration,
 								   const git_cache_open_request&                  aExpected,
-								   const std::stop_source&                        aJobStop);
+								   const std::stop_source&                        aJobStop,
+								   std::optional<git_retained_ref_pair>*          aInspectedPair = nullptr);
 
 		static void read_remote_blob(actor_blob_read& aRead, const std::stop_token aStop) noexcept;
 
+		static void read_selected_blob_batch(actor_blob_read& aLeft, actor_blob_read& aRight, std::stop_token aStop);
+
 		void finish_actor_blob_read(actor_blob_read&                               aRead,
 									const std::shared_ptr<authority_effect_actor>& aActor,
-									const std::shared_ptr<authority_context>&      aSelected,
 									const blob_authority&                          aAuthorization,
 									const std::uint64_t                            aAdmittedGeneration,
 									const std::stop_token                          aStop,
@@ -1332,7 +1337,7 @@ namespace bpr::application {
 		static void read_both_remote_blobs(blob_pair_waiter&     aWaiter,
 										   actor_blob_read&      aLeft,
 										   actor_blob_read&      aRight,
-										   const std::stop_token aStop) noexcept;
+										   const std::stop_token aStop);
 
 		/// \details [[BPR-2295]]. \p aTrace, when given, receives how the
 		/// workspace was made or why not, for the log.

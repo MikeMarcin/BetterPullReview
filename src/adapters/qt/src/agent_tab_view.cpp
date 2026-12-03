@@ -2,10 +2,12 @@
 
 #include "agent_card_frame.hpp"
 
+#include "bpr/core/agent_entry.hpp"
 #include "bpr/core/agent_report.hpp"
 #include "bpr/qt/agent_pending_list.hpp"
 #include "bpr/qt/agent_steered_words.hpp"
 #include "bpr/qt/ask_menu.hpp"
+#include "bpr/qt/launch_remedy_words.hpp"
 
 #include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/quiet_tool_button.hpp"
@@ -46,6 +48,7 @@
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
+#include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
 #include <QDateTime>
@@ -1061,6 +1064,14 @@ namespace bpr::qt {
 		ConversationMoved->setTextFormat(Qt::PlainText);
 		ConversationMoved->hide();
 		askCol->addWidget(ConversationMoved);
+		// RFC-BPR-0131 ([[BPR-2427]]). What an Antigravity agent may see,
+		// said before the first send.
+		ReviewScope = side_chat::quiet(side_chat::small(new QLabel{ ask }));
+		ReviewScope->setObjectName(QStringLiteral("agentReviewScope"));
+		ReviewScope->setWordWrap(true);
+		ReviewScope->setTextFormat(Qt::PlainText);
+		ReviewScope->hide();
+		askCol->addWidget(ReviewScope);
 		askCol->addWidget(Refusal);
 		askCol->addWidget(field);
 		// [[BPR-2002]]. What is true about what the agent reads, said once:
@@ -1316,8 +1327,10 @@ namespace bpr::qt {
 		for (const auto& entry : CardEntries) {
 			show_card_keep(entry);
 		}
-		// The agent the tab asks may have changed: the notice names it.
+		// The agent the tab asks may have changed: the notice names it, and
+		// ([[BPR-2427]]) the scope line says what it may see.
 		present_session_notice();
+		present_review_scope();
 		const auto setUp      = Run.Offered > 0U;
 		const auto running    = Run.Stoppable;
 		const auto status     = Run.Status;
@@ -1477,6 +1490,8 @@ namespace bpr::qt {
 		FindingsAtTurn = FindingsPresented;
 		next.AskedAt   = QDateTime::currentDateTime();
 		next.Serial    = NextSerial++;
+		// [[BPR-2485]]. The question Try this fix asked again runs with it.
+		next.Tried = std::exchange(PendingTry, std::nullopt);
 		Turns.push_back(std::move(next));
 		present_transcript();
 		if (!Turns.back().Explain.isEmpty()) {
@@ -1691,6 +1706,158 @@ namespace bpr::qt {
 		claim->hide();
 		before->addWidget(claim);
 		aTurn.Claim = claim;
+		// RFC-BPR-0134 ([[BPR-2485]]). Under a failed run: the fix the core
+		// offers, then the launch report.
+		auto* const fix = new QWidget{ reply };
+		fix->setObjectName(QStringLiteral("agentTurnFix"));
+		fix->setAccessibleName(tr("Launch fix"));
+		auto* const fixColumn = new QVBoxLayout{ fix };
+		fixColumn->setContentsMargins(0, 6, 0, 0);
+		fixColumn->setSpacing(6);
+		fix->hide();
+		aSlots.AfterReply->addWidget(fix);
+		aTurn.FixBox = fix;
+		show_fix(aTurn);
+	}
+
+	void agent_tab_view::show_fix(turn& aTurn)
+	{
+		auto* const box = aTurn.FixBox.data();
+		if (box == nullptr) {
+			return;
+		}
+		auto* const column = static_cast<QVBoxLayout*>(box->layout());
+		while (auto* const item = column->takeAt(0)) {
+			if (auto* const widget = item->widget(); widget != nullptr) {
+				widget->deleteLater();
+			} else if (auto* const inner = item->layout(); inner != nullptr) {
+				while (auto* const child = inner->takeAt(0)) {
+					if (child->widget() != nullptr) {
+						child->widget()->deleteLater();
+					}
+					delete child;
+				}
+			}
+			delete item;
+		}
+		if (aTurn.Fix == turn::fix_stage::none || aTurn.Fix == turn::fix_stage::dismissed || !aTurn.FixAgent) {
+			box->hide();
+			return;
+		}
+		const auto agent  = aTurn.FixAgent;
+		const auto serial = aTurn.Serial;
+		const auto name   = agent_short_name(Run.Agent.isEmpty() ? tr("The agent") : Run.Agent);
+		const auto line   = [box, column](const QString& aText, const QString& aObject, const bool aQuiet) {
+			auto* const label = new QLabel{ aText, box };
+			label->setObjectName(aObject);
+			label->setTextFormat(Qt::PlainText);
+			label->setWordWrap(true);
+			if (aQuiet) {
+				label->setForegroundRole(QPalette::PlaceholderText);
+			}
+			column->addWidget(label);
+			return label;
+		};
+		const auto edit = std::ranges::find_if(aTurn.Remedies, core::launch_remedy_edits);
+		if (aTurn.Fix == turn::fix_stage::worked && aTurn.Tried) {
+			line(tr("That worked: %1 answered with this change: %2.").arg(name, launch_remedy_setting(*aTurn.Tried)), QStringLiteral("agentTurnFixWorked"), false);
+			auto* const row  = new QHBoxLayout{ };
+			auto* const keep = new QPushButton{ tr("Keep this fix for %1").arg(name), box };
+			keep->setObjectName(QStringLiteral("agentTurnKeepFix"));
+			keep->setAccessibleDescription(tr("Saves the change to the agent. Its conversations continue."));
+			auto* const later = new quiet_push_button{ tr("Not now"), box };
+			later->setObjectName(QStringLiteral("agentTurnFixNotNow"));
+			row->addWidget(keep);
+			row->addWidget(later);
+			row->addStretch(1);
+			column->addLayout(row);
+			connect(keep, &QPushButton::clicked, this, [this, serial, agent] {
+				const auto found = std::ranges::find(Turns, serial, &turn::Serial);
+				if (found == Turns.end() || !found->Tried || !FixIntents.KeepFix) {
+					return;
+				}
+				if (FixIntents.KeepFix(*agent, *found->Tried)) {
+					found->Fix = turn::fix_stage::kept;
+				}
+				show_fix(*found);
+			});
+			connect(later, &QPushButton::clicked, this, [this, serial] {
+				const auto found = std::ranges::find(Turns, serial, &turn::Serial);
+				if (found != Turns.end()) {
+					found->Fix = turn::fix_stage::dismissed;
+					show_fix(*found);
+				}
+			});
+			box->show();
+			return;
+		}
+		if (aTurn.Fix == turn::fix_stage::kept && aTurn.Tried) {
+			line(tr("Kept: %1 now runs with this change: %2.").arg(name, launch_remedy_setting(*aTurn.Tried)), QStringLiteral("agentTurnFixKept"), true);
+			box->show();
+			return;
+		}
+		// Offered: the Fix row, or plainly none, then the buttons.
+		if (edit != aTurn.Remedies.end()) {
+			auto* const row   = new QHBoxLayout{ };
+			auto* const label = new QLabel{ box };
+			label->setObjectName(QStringLiteral("agentTurnFixSetting"));
+			label->setTextFormat(Qt::RichText);
+			label->setWordWrap(true);
+			label->setText(QStringLiteral("<b>%1</b>&nbsp;&nbsp;%2").arg(tr("Fix").toHtmlEscaped(), launch_remedy_setting(*edit).toHtmlEscaped()));
+			row->addWidget(label, 1);
+			auto* const tryFix = new QPushButton{ tr("Try this fix"), box };
+			tryFix->setObjectName(QStringLiteral("agentTurnTryFix"));
+			tryFix->setAccessibleDescription(tr("Asks your question again with this one change. Nothing is saved."));
+			tryFix->setEnabled(State != agent_tab_state::working && &aTurn == &Turns.back());
+			row->addWidget(tryFix);
+			column->addLayout(row);
+			line(tr("Asks your question again with this one change. Nothing is saved until you keep it."), QStringLiteral("agentTurnFixCost"), true);
+			connect(tryFix, &QPushButton::clicked, this, [this, serial, agent, remedy = *edit] {
+				const auto found = std::ranges::find(Turns, serial, &turn::Serial);
+				if (found == Turns.end() || State == agent_tab_state::working || !FixIntents.TryFix) {
+					return;
+				}
+				FixIntents.TryFix(*agent, remedy);
+				// The turn the resend makes carries it, as the window's next
+				// question to this agent does.
+				PendingTry = remedy;
+				resend(*found);
+			});
+		} else {
+			auto words = tr("No change to its command line is known to fix this.");
+			if (const auto pointer = std::ranges::find_if(aTurn.Remedies, [](const core::launch_remedy aRemedy) { return !core::launch_remedy_edits(aRemedy); }); pointer != aTurn.Remedies.end()) {
+				words += QLatin1Char{ ' ' } + launch_remedy_hint(*pointer);
+			}
+			line(words, QStringLiteral("agentTurnNoFix"), true);
+		}
+		auto* const buttons = new QHBoxLayout{ };
+		auto* const open    = new quiet_push_button{ tr("Open Launch Options…"), box };
+		open->setObjectName(QStringLiteral("agentTurnOpenLaunchOptions"));
+		connect(open, &QPushButton::clicked, this, [this, agent] {
+			if (FixIntents.OpenLaunchOptions) {
+				FixIntents.OpenLaunchOptions(*agent);
+			}
+		});
+		buttons->addWidget(open);
+		if (aTurn.Facts) {
+			auto* const copy = new quiet_push_button{ tr("Copy launch report"), box };
+			copy->setObjectName(QStringLiteral("agentTurnCopyLaunchReport"));
+			auto* const own = new QCheckBox{ tr("Include my own arguments"), box };
+			own->setObjectName(QStringLiteral("agentTurnReportOwnArguments"));
+			own->setToolTip(tr("Off, your agent's arguments are written as ‹your argument 1› and so on. No path, prompt or instructions are ever in the report."));
+			connect(copy, &QPushButton::clicked, this, [this, serial, agent, own] {
+				const auto found = std::ranges::find(Turns, serial, &turn::Serial);
+				if (found == Turns.end() || !found->Facts || !FixIntents.LaunchReport) {
+					return;
+				}
+				QGuiApplication::clipboard()->setText(FixIntents.LaunchReport(*agent, *found->Facts, own->isChecked()));
+			});
+			buttons->addWidget(copy);
+			buttons->addWidget(own);
+		}
+		buttons->addStretch(1);
+		column->addLayout(buttons);
+		box->show();
 	}
 
 	auto agent_tab_view::make_attachment(turn& aTurn, const core::chat_attachment& aAttachment, QWidget* const aParent) -> QWidget*
@@ -2574,6 +2741,69 @@ namespace bpr::qt {
 		SessionLine->present(core::plan_session_notice(core::chat_continuation_of(view.Replay, view.NativeSupported), agent_name().toStdString(), tip.toStdString()));
 	}
 
+	void agent_tab_view::present_review_scope()
+	{
+		if (ReviewScope == nullptr) {
+			return;
+		}
+		const auto* const settings = RunSettingsSource->current();
+		if (settings == nullptr || (!settings->ReviewScoped && !settings->WebSearchApplies)) {
+			ReviewScope->setProperty("reviewScope", QString{ });
+			ReviewScope->setProperty("scopeRefusal", QString{ });
+			ReviewScope->setProperty("webSearch", QString{ });
+			ReviewScope->clear();
+			ReviewScope->hide();
+			return;
+		}
+		const auto webSearchWords = [](const core::agent_web_search aWebSearch) {
+			switch (aWebSearch) {
+			case core::agent_web_search::off:         return tr("Web search: off.");
+			case core::agent_web_search::search_only: return tr("Web search: search only.");
+			case core::agent_web_search::own:         return tr("Web search: the agent's own settings decide.");
+			}
+			return QString{ };
+		};
+		if (!settings->ReviewScoped) {
+			ReviewScope->setProperty("reviewScope", QString{ });
+			ReviewScope->setProperty("scopeRefusal", QString{ });
+			ReviewScope->setProperty("webSearch", QString::fromUtf8(core::stable_name(settings->WebSearch).data()));
+			ReviewScope->setText(webSearchWords(settings->WebSearch));
+			ReviewScope->show();
+			return;
+		}
+		// The core decides, from the same facts a turn's launch is decided
+		// from; the line only says it.
+		const auto bound    = NativeHistoryView.Loading ? std::nullopt : NativeHistoryView.SelectedScope;
+		const auto decision = core::decide_antigravity_scope({ .Platform = settings->ScopePlatform, .Qualified = settings->ScopeQualified, .Bound = bound, .OwnMcpConfiguration = settings->OwnMcp, .WebSearch = settings->WebSearch });
+		const auto agent    = settings->Agent.isEmpty() ? agent_name() : settings->Agent;
+		const auto scope    = [](const core::agent_review_scope aScope) { return aScope == core::agent_review_scope::checkout ? tr("this pull request's read-only checkout") : tr("Review context only"); };
+		auto       words    = QString{ };
+		if (decision.Record && decision.Record->Scope == core::agent_review_scope::checkout) {
+			words = settings->WebSearch == core::agent_web_search::search_only
+				? tr("%1 reads this pull request's checkout, read-only. It can't change files, run commands or fetch pages. Web search: search only.").arg(agent)
+				: tr("%1 reads this pull request's checkout, read-only. It can't change files, run commands or reach the network. Web search: off.").arg(agent);
+		} else if (decision.Record) {
+			words = tr("Review context only: %1 answers from the description, the changed files' diffs, the review threads and the lines you select. It can't open files or run anything.").arg(agent) + QStringLiteral(" ")
+				+ webSearchWords(settings->WebSearch);
+		} else if (decision.Refusal == core::antigravity_scope_refusal::own_mcp_configuration) {
+			words = tr("%1 runs with MCP Off. Set this agent's MCP servers to Off in Settings › Agents & context before you ask.").arg(agent) + QStringLiteral(" ") + webSearchWords(settings->WebSearch);
+		} else if (decision.Refusal == core::antigravity_scope_refusal::own_web_search) {
+			words = tr("%1 doesn't use its own web search configuration. Set Web search to Off or Search only in Settings › Agents & context before you ask.").arg(agent) + QStringLiteral(" ") + webSearchWords(settings->WebSearch);
+		} else if (decision.Refusal == core::antigravity_scope_refusal::bound_unavailable) {
+			words = tr("This conversation runs in %1, which %2 isn't qualified for on this computer now. Its history is kept.").arg(scope(bound.value_or(core::agent_review_scope::checkout)), agent)
+				+ (decision.Available ? QStringLiteral(" ") + tr("Start a new session to ask in %1.").arg(scope(*decision.Available)) : QString{ }) + QStringLiteral(" ") + webSearchWords(settings->WebSearch);
+		} else if (settings->WebSearch == core::agent_web_search::search_only) {
+			words = tr("%1 isn't qualified for web search on this computer yet, so nothing is sent to it. Web search: search only.").arg(agent);
+		} else {
+			words = tr("%1 isn't qualified for review on this computer yet, so nothing is sent to it. Web search: off.").arg(agent);
+		}
+		ReviewScope->setProperty("reviewScope", decision.Record ? QString::fromUtf8(core::stable_name(decision.Record->Scope).data()) : QString{ });
+		ReviewScope->setProperty("scopeRefusal", QString::fromUtf8(core::stable_name(decision.Refusal).data()));
+		ReviewScope->setProperty("webSearch", QString::fromUtf8(core::stable_name(settings->WebSearch).data()));
+		ReviewScope->setText(words);
+		ReviewScope->show();
+	}
+
 	void agent_tab_view::present_native_history(const application::native_agent_history_projection& aView)
 	{
 		NativeHistoryView = aView;
@@ -2589,6 +2819,7 @@ namespace bpr::qt {
 		}
 		ConversationMoved->setVisible(aView.SelectedMove.has_value());
 		present_session_notice();
+		present_review_scope();
 		// [[BPR-2377]], RFC-BPR-0130. The sessions, in the one History menu.
 		HistoryItems->present(aView);
 		refresh_history();
@@ -3482,6 +3713,22 @@ namespace bpr::qt {
 		current.Line    = footer;
 		current.LineTip = detail;
 		current.Ending  = parts.front();
+		// RFC-BPR-0134 ([[BPR-2485]]). A run Try this fix asked again that
+		// answered offers to keep the fix; a failed run of an added agent
+		// whose cause is its launch offers what the core has.
+		if (const auto profile = Run.Profile; profile && core::is_agent_entry_profile(*profile)) {
+			const auto launched = Run.Outcome == application::agent_run_outcome::failed_to_start || Run.Outcome == application::agent_run_outcome::nonzero_exit || Run.LaunchFailure.has_value();
+			if (succeeded && current.Tried) {
+				current.FixAgent = profile;
+				current.Fix      = turn::fix_stage::worked;
+			} else if (!succeeded && launched && Run.Outcome != application::agent_run_outcome::cancelled) {
+				current.FixAgent = profile;
+				current.Facts    = Run.LaunchFacts;
+				current.Remedies = Run.LaunchFailure && FixIntents.Remedies ? FixIntents.Remedies(*profile, *Run.LaunchFailure) : std::vector<core::launch_remedy>{ };
+				current.Fix      = turn::fix_stage::offered;
+			}
+			show_fix(current);
+		}
 		// [[BPR-2051]]. The window's footer says how it ended, for a moment,
 		// after where it started: "answered in 1:12 · $0.41 · 2 findings".
 		// RFC-BPR-0126: a settled turn may release the next queued input.
@@ -4375,6 +4622,8 @@ namespace bpr::qt {
 	}
 
 	auto agent_tab_view::turn_note_button(const std::size_t aTurn) const -> QPushButton* { return aTurn < Turns.size() ? Turns[aTurn].SaveNote.data() : nullptr; }
+
+	auto agent_tab_view::turn_fix(const std::size_t aTurn) const -> QWidget* { return aTurn < Turns.size() ? Turns[aTurn].FixBox.data() : nullptr; }
 
 	auto agent_tab_view::turn_recovery_button(const std::size_t aTurn) const -> QPushButton* { return aTurn < Turns.size() ? Transcript->recovery(aTurn) : nullptr; }
 
@@ -5467,13 +5716,21 @@ namespace bpr::qt {
 
 	auto agent_tab_view::send_refusal_text() const -> QString { return Refusal != nullptr && !Refusal->isHidden() ? RefusalText->text() : QString{ }; }
 
-	void agent_tab_view::present_run_settings(std::vector<agent_run_settings> aSettings) { RunSettingsSource->present(std::move(aSettings)); }
+	void agent_tab_view::present_run_settings(std::vector<agent_run_settings> aSettings)
+	{
+		RunSettingsSource->present(std::move(aSettings));
+		present_review_scope();
+	}
 
 	void agent_tab_view::set_run_settings_dispatch(agent_run_settings_dispatch aDispatch) { RunSettingsDispatch = std::move(aDispatch); }
 
 	auto agent_tab_view::current_run_settings() const -> const agent_run_settings* { return RunSettingsSource->current(); }
 
-	void agent_tab_view::present_run_settings_button() { RunSettingsSource->refresh(); }
+	void agent_tab_view::present_run_settings_button()
+	{
+		RunSettingsSource->refresh();
+		present_review_scope();
+	}
 
 	auto agent_tab_view::choose_agent(const std::uint64_t aProfile) -> bool
 	{

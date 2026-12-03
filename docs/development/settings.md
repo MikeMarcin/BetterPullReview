@@ -29,7 +29,7 @@ because no profile is open to import into.
 **Share profile settings** holds **Import Profile Settings…** and **Export
 Profile Settings…**: a `.bprsettings` file with this profile's agents,
 prompts, workflows and theme, to move to another computer or share. The file
-has six sections, each ticked or unticked as a whole or item by item:
+has eight sections, each ticked or unticked as a whole or item by item:
 
 - **Agents**, **Prompts** and **Workflows**: what each is set to. A
   program's location on this computer is never written; an imported custom
@@ -43,8 +43,17 @@ has six sections, each ticked or unticked as a whole or item by item:
   theme's colours on the theme on screen here. **Settings › Appearance**'s
   Export… writes a file holding only this section, and its Import… is this
   import.
+- **Review** (ticked): Settings › Review's preferences ([[BPR-2301]]).
+- **Launch profiles** (unticked to begin with): how an agent's command line
+  is written, on its own, for a teammate to apply to an agent of theirs of
+  the same kind ([[BPR-2486]]). An exported agent already carries its own
+  launch profile. The import preview lists each change in words, the
+  reviewer's own arguments in full, and asks for a tick before
+  BetterPullReview's writing settings are left unsent. A profile this
+  version cannot read, or one that breaks a launch check for any kind of
+  run, is listed under Cannot be imported with the reason.
 
-Every export is a `.bprsettings` file, and only a version 3 file is read: an
+Every export is a version 5 `.bprsettings` file. Versions 3 to 5 are read; an
 older Profile Settings `.json` export or a `.bprtheme` theme is not Profile
 Settings ([[BPR-2283]], owner, 2026-11-19: "don't keep legacy support").
 
@@ -152,8 +161,8 @@ Under **Agents**:
 - **Agents** is the list the agent picker in a pull request's footer offers,
   in its order; an agent you
   have not added is never offered (owner amendment, 2026-10-23). **Add
-  agent…** offers Claude Code and Codex when they are found on this computer
-  and not yet added, and **Custom agent…**: a name, what the program speaks
+  agent…** offers Claude Code, Codex and Antigravity CLI when they are found
+  on this computer and not yet added, and **Custom agent…**: a name, what the program speaks
   (Claude Code's stream JSON, Codex App Server or JSONL, or plain text), the
   program's full path, fixed arguments one per row (such as `--codex`), and
   a default model and effort. Two agents may run the same program: a work
@@ -164,7 +173,7 @@ Under **Agents**:
   opens it to edit. Each row has a grip at its left to drag it to another
   place (Alt+Up and Alt+Down move the selected one) and a trash at its right
   that removes it after asking (Delete asks too). Every agent can be removed;
-  Add agent… offers Claude Code or Codex again while it is found
+  Add agent… offers Claude Code, Codex or Antigravity CLI again while it is found
   ([[BPR-2318]]). The row's menu also has Edit…, Move up, Move down and
   Remove. The first time, a profile's earlier Claude process wrapper and
   Codex program settings move into the list (the chosen agent first) and are not
@@ -179,7 +188,48 @@ nothing. The footer's picker shows and sets each agent's model
 and effort; `/model` and `/effort` in the Agent tab's question field set them
 too. BetterPullReview never handles an agent's sign-in.
 
-Add agent… and Edit… also set, for each agent:
+Add agent… and Edit… have two tabs ([RFC-BPR-0134](../rfcs/RFC-BPR-0134-an-agents-command-line-is-an-editable-launch-profile.md)).
+**Agent** holds the name, what the program speaks, the program, the model,
+the effort, **Scratch folder starts** and **Build and run tests**; a line
+under Program says the agent's own arguments, the Standard its command line
+starts from and how many changes it has. **Launch Options** holds the rest
+of the settings below and the agent's command line ([[BPR-2483]]):
+
+- **Then, in this order**: the parts BetterPullReview writes, dragged into
+  another order. Subcommands stay first and the stdin marker last ("always
+  here"). **Add arguments between…** puts arguments of your own after a part.
+- **How options are written**: for Claude Code, folders as `--add-dir=PATH`
+  or `--add-dir PATH`, lists of rules one per argument or joined by commas,
+  and print mode as `-p` or `--print`; for Codex JSONL, the work folder as
+  `--cd PATH` or `--cd=PATH`.
+- **What is sent**: Instructions, Skills and, for a custom Claude agent on
+  the launcher Standard only, whether BetterPullReview's writing settings are
+  sent on a writing or drafting run.
+- **The agent's own tools** (MCP servers, Web search) and, for a custom
+  agent, **The launcher itself** (Check, Strict run checks, Rely on the
+  launcher's sandbox), under a rule saying they are never in a shared launch
+  file.
+- The command line itself, one argument per line, **Shown for** each kind of
+  run the agent makes (a review, an Agent tab question, a writing run, a
+  draft), with the folders and instructions the host makes at launch shown
+  as `‹scratch folder›` and the like. A line that differs from the Standard
+  is marked. Every kind of run under every Web search value is checked as
+  the run checks it; a command line one of them refuses names the rule beside
+  the argument and cannot be saved. **Reset to Standard** drops every change.
+  An Antigravity agent shows whether its launch is the qualified one.
+- **Test this agent** ([[BPR-2484]]) runs the agent once, as a review runs
+  it, in an empty folder with a scratch folder, a small skill, instructions
+  asking for a marker word and a one-line question carrying another word, on
+  the agent's own model. It sends nothing from a pull request, uses at most
+  one short request, and runs only when pressed. It reports **Starts**,
+  **Signed in**, **Folder**, **Skills**, **Instructions** and **Question**
+  separately and names the setting that fixes the first that failed. The
+  result is kept with the agent (the command line tested, the version the
+  agent reported and when); when a later run fails and the agent reports
+  another version, the failure says its version changed since it was last
+  tested. Antigravity's test is its check at each start.
+
+The settings, for each agent:
 
 - **Arguments**: one per row, five rows shown and the rest scrolled. **Add
   argument** adds a row to type into; a double-click edits one; a row's grip
@@ -188,7 +238,8 @@ Add agent… and Edit… also set, for each agent:
 
 - **Check** (a custom agent only): optional fixed arguments setup runs the
   program with, which must exit 0. Empty, setup checks only that the program
-  can be launched. Claude Code and Codex keep their sign-in status check.
+  can be launched. Claude Code, Codex and Antigravity CLI keep their own
+  checks (Antigravity CLI's is below).
 - **Scratch folder starts** (on by default): whether a pull request starts
   with the agent's scratch folder, a folder of its own outside your repository
   where it may write and run scripts. A pull request remembers a change made
@@ -202,6 +253,30 @@ Add agent… and Edit… also set, for each agent:
   **Use the agent's own configuration** loads the servers its own
   configuration names in conversations. A pull request's own servers never
   load, and one-off runs such as Enhance keep them off.
+- **Web search** ([RFC-BPR-0132](../rfcs/RFC-BPR-0132-agent-web-search-setting.md)):
+  controls whether the agent may search the web in conversations (the Agent tab
+  and side chats). A newly added agent starts with **Off**; a Claude Code or
+  Codex entry carried over from an older version starts with **Use the agent's
+  own configuration** so existing behaviour stays unchanged, and a carried-over
+  Antigravity CLI entry starts with **Off**.
+  - **Off:** no web search and no page fetch. Claude Code receives
+    `--disallowedTools WebSearch,WebFetch`; Codex disables `tools.web_search`,
+    `web_search`, and `features.apps`; Antigravity CLI launches with
+    `--agent=bpr-review`.
+  - **Search only:** web search is allowed while fetching arbitrary pages stays
+    off. Offered for Claude Code (`WebSearch` allowed, `WebFetch` disallowed)
+    and Antigravity CLI (`--agent=bpr-review-search`, which runs only where a
+    qualification record covers it). Not offered for Codex because Codex's
+    `web_search` tool bundles page fetching with search.
+  - **Use the agent's own configuration:** BetterPullReview passes no web-tool
+    override, so the agent's own settings decide. Offered for Claude Code and
+    Codex, never Antigravity CLI.
+  - Read-only runs (tour drafting), Enhance, and fresh one-off runs keep web
+    search off under every setting, and a pull request's checkout can never
+    turn it on. The Agent tab's scope line and the footer picker tooltip name
+    the active value before the first send, each search appears in turn
+    activity with its query, and Profile Settings exports and imports the
+    setting (an older importer skips only the unknown field).
 - **Instructions**: whether a built-in prompt's instructions go in the system
   prompt (the default) or **In the message**, for a wrapper that ignores the
   system prompt.
@@ -216,6 +291,88 @@ Add agent… and Edit… also set, for each agent:
 - **Strict run checks** (on; only a custom agent may turn it off): stops a
   tour run when the agent loads or uses a tool it was not given. Off, the app
   reports what the agent did instead of stopping it.
+
+### Antigravity CLI
+
+Antigravity CLI ([RFC-BPR-0131](../rfcs/RFC-BPR-0131-antigravity-cli-agent.md))
+reviews with the Gemini models your Antigravity account offers. What this
+release ships:
+
+- **Finding it.** A saved program path, then `PATH`, then `~/.local/bin/agy`
+  (`%LOCALAPPDATA%\agy\bin\agy.exe` on Windows). **Install Antigravity
+  CLI** opens Google's installation instructions. A custom agent cannot be
+  made to speak Antigravity's protocol; an imported Antigravity agent keeps
+  it.
+- **Signing in** happens outside BetterPullReview: run `agy acp --login` in
+  Terminal. On a Mac, Antigravity CLI keeps its sign-in in your Keychain and
+  shares it between folders, so BetterPullReview's reviews use the same
+  sign-in as your own Antigravity CLI. On Linux it tries the desktop keyring
+  (Secret Service) first. Without an unlocked one, as in a headless
+  session or a fresh virtual machine, the sign-in stays in the folder, so
+  BetterPullReview's folder needs a sign-in of its own:
+  `agy acp --login '--gemini-dir=FOLDER'`. When Check finds no sign-in it
+  names the exact command, with the folder everywhere but on a Mac. BetterPullReview passes no API key or credential file,
+  never reads the sign-in and never takes part in it; the agent gets only the
+  usual environment names (`HOME`, `PATH`, the language and temporary-folder
+  names).
+- **BetterPullReview's own Antigravity folder.** Antigravity applies its own
+  settings before it asks BetterPullReview, so a review runs with a settings
+  folder of BetterPullReview's own: `antigravity-v1` in the profile folder,
+  named to `agy acp` as `--gemini-dir`. Before every start BetterPullReview
+  writes its `antigravity-cli/settings.json` (every tool asks first,
+  nothing outside the review's folder, Default mode, and no default
+  customizations) and its review agents (`config/agents/bpr-review/agent.md`,
+  loaded with `--agent=bpr-review` for **Web search: Off**, removing built-in
+  web search, URL fetch, shell and file-write tools; and
+  `config/agents/bpr-review-search/agent.md`, loaded with
+  `--agent=bpr-review-search` for **Web search: Search only**, adding only
+  `search_web`, both with customization inheritance off).
+  Your own `~/.gemini` settings, rules, MCP servers and trust
+  decisions are not read for a review and are never changed. `--gemini-dir`
+  appears in `agy acp --help` but not in Antigravity's published
+  documentation.
+- **Qualified versions only.** BetterPullReview starts `agy acp` for a
+  review, or for Check, only for an Antigravity CLI version that a recorded
+  qualification on this kind of computer covers, and only in the scope that
+  qualification passed: a read-only checkout of the pull request, or
+  **Review context only** (an empty folder; the agent answers from the
+  description, the changed files' diffs, the review threads and the lines you
+  select, and cannot open files or run anything). The Agent tab names the
+  scope before your first message. **In this release, Antigravity CLI 1.5.20
+  on macOS (Apple silicon) and Linux (x86_64) is qualified for Review
+  context only.** No version is qualified for a checkout, and none on
+  Windows, Intel Mac or Linux arm64 yet. Where nothing is qualified,
+  Antigravity CLI is still found, offered and listed. **Check** runs
+  `agy --version` and then says that version hasn't
+  been qualified for review on this computer. The Agent tab says it isn't
+  qualified, and a question sent to it is refused before anything of the
+  review is sent.
+- **When Antigravity tries an action a review doesn't allow,** it ends its
+  turn there. The Agent tab then says "Stopped: Antigravity tried an action
+  this review doesn't allow…" instead of showing an empty answer, and nothing
+  it asked for runs.
+- **Check**, where a version is qualified, runs `agy --version`, then opens
+  one Antigravity session in an empty folder, under BetterPullReview's own
+  Antigravity folder, and closes it. It sends no question
+  and no code; it tells a ready session from a sign-in Antigravity asks for
+  and from a version BetterPullReview can't use.
+- **Model and thinking level** come from the options the signed-in account
+  reports for a session, and change between turns without restarting the
+  agent; a level the new model doesn't offer is not applied silently.
+- **MCP servers must be Off, and Web search cannot use own configuration.** An
+  Antigravity agent set to **Use the agent's own configuration** for MCP
+  servers or Web search is refused until changed (**Off** for MCP; **Off** or
+  **Search only** for Web search). **Search only** requires its own
+  qualification record naming `--agent=bpr-review-search` (none ships yet);
+  until one exists, the Agent tab says it isn't qualified for web search and
+  refuses before sending anything. **Scratch folder starts**, **Build and run
+  tests**, local PR draft checks and writing assistance do not apply to it.
+- **What Antigravity keeps.** The sessions of reviews BetterPullReview
+  started, and their logs, are in BetterPullReview's own Antigravity folder.
+  **Clear local data** > **Agent sessions** removes that folder with
+  BetterPullReview's records and workspaces. Deleting one conversation keeps
+  Antigravity's copy there until then. Your own Antigravity sessions,
+  history, logs and sign-in stay where Antigravity keeps them.
 
 The rest of the page applies to every agent:
 
@@ -249,7 +406,12 @@ library holds every prompt and filters by **All**, **Built-in**, **Yours**,
 library holds at most 64), and a prompt may carry conditions that decide
 where it is offered. **Restore built-ins…** gives every built-in prompt its
 shipped text, turns it on and puts the surfaces back as they shipped; your own
-prompts are kept. **Prompts for** switches between all repositories and one
+prompts are kept. The review prompts (**Review this pull request**, **Review
+{file}** and **Review these commits**) send the review's instructions: what to
+review, the focus, how feature flags are read (an unchanged flag-off path is
+not a finding, nor is a test that leaves a flag unpinned and works either way),
+the sections, praise only for uncommonly good work, the labels, the verdict
+and the tone. **Prompts for** switches between all repositories and one
 repository, whose changes apply only to its pull requests. **Ask > Edit Quick
 Asks…** opens this page. Every change saves as it is made.
 

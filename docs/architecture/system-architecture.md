@@ -344,7 +344,10 @@ presentation: Qt reads the body through the open card's GitHub-dialect import
 and keeps the first paragraph's words and one word per kind of block.
 
 BPR-1844 remembers the Only new and Hide resolved filters of Discuss, Threads
-and Review's Comments for the profile, in its own
+and Review's Comments, BPR-2492 Discuss's Fold bots and BPR-2494 its Replies
+to you and Threads you're in (bits 2, 3 and 4 of Discuss's stored value
+within version 1, so an older build reads that view as unknown and repairs
+it), for the profile, in its own
 `state/v1/view-filters.sqlite3` (one versioned row, a nullable value per view;
 Reset settings removes it). `core/view_filter_memory.hpp` owns the window's
 filter state, the open and choice transitions, the per-view last-writer-wins
@@ -952,8 +955,15 @@ Qt event or QAction
 
 No widget may call GitHub, Git, SQLite, or an agent directly. No provider completion may mutate a widget or core state directly.
 Home's profile-owned personal discovery scheduler refreshes retained PR metadata
-before running the saved-repository searches ([[BPR-1379]]). It reads at most 30
-enrolled PRs per cycle, prioritizing missing titles, with two reads in flight.
+before running the saved-repository searches ([[BPR-1379]]). Each CLI discovery
+operation verifies its own named credential once. Its search, retained batch and
+PR detail pages share that proof for the same request, session and saved repositories
+([[BPR-2473]]). A newly discovered authored row takes its reviewer count from
+the PR metadata that Home reads for its summary. Both reviewer arrays must be
+complete, within bounds, and bound to the row’s host, repository and PR. Home
+uses the dedicated reviewer read when that proof is unavailable ([[BPR-2478]]).
+The scheduler reads at most 30 enrolled PRs per cycle, prioritizing missing
+titles, with two reads in flight.
 Each retained read obtains the title, author, current head, requested reviewers
 and at most four pages of submitted review summaries (400 reviews); it reads no
 diff, changed files, commit history or conversations. Complete review evidence
@@ -1229,23 +1239,28 @@ close stops it, and shutdown waits for it.
 [[BPR-1360]] A cold open reads its two sides at once. When both blobs of the
 opened comparison belong to the reviewer's selected grant, the diff worker asks
 for them together (`diff_blob_port::materialize_both`), and the epoch host does
-both sides' cache and grant work in one job on the repository actor. When both
-must be read exactly from the network, the actor lends the left side's read to
-the diff worker, which is only waiting for the result, and makes the right
-side's read itself. The open then waits for the longer round trip rather than
-both, without another thread. The lent read touches no cache session. Both
-answers are rechecked and published under the actor's authority lock, and the
-diff worker checks them left first, as before. Both reads are the reviewer's
+both sides' cache and grant work in one job on the repository actor. For two
+sparse endpoints in the same epoch, one retained-ref inspection verifies
+both refs and root trees. The same observation serves both sides when preparing
+files. Each side checks its own catalog anchor, durable residency and exact
+commit against that pair. Installed Git verifies the commit, its resident first
+parent if present, and its root tree in one bounded `cat-file` batch ([[BPR-2477]]). Through the GitHub CLI, two cold blobs share one
+viewer-checked GraphQL request, bounded to 512 KiB per blob and by both
+callers' byte limits ([[BPR-2470]]). The host verifies each returned blob's
+object ID. A side absent from the batch takes its exact REST fallback.
+When two individual reads are due, the actor lends the left read to the
+waiting diff worker and makes the right read itself. The lent read touches
+no cache session. The actor rechecks and publishes both answers under its
+authority lock. The diff worker checks the left side first. Both reads are the reviewer's
 ([[BPR-1359]]): the job stops a prepared exact read in flight, and none is
 admitted while the job is queued or running. Only the reviewer's own stop (a
 superseded selection) or shutdown stops either read. Any other pair, including
 preparation's, is read one side at a time.
 
-[[BPR-1370]] Through the connected GitHub CLI, an exact read of a text blob is
-one `gh` process: a GraphQL read whose answer also names the account that made
-it, held to the lease's bound account as an account observation is. A blob
-that GraphQL cannot carry as text keeps the REST read between its account
-observations ([GitHub host implementation](github-host-implementation.md#connected-cli-destination-routing)).
+[[BPR-1370]] Through the connected GitHub CLI, the GraphQL response for an
+exact text read names the account that made it. The transport checks the
+account against the lease. A blob that GraphQL cannot carry as text takes
+the REST read between its account observations ([GitHub host implementation](github-host-implementation.md#connected-cli-destination-routing)).
 
 Composition forwards every accepted epoch projection unchanged to Qt, then
 replays the retained workbench selection only after an available comparison is
@@ -1453,6 +1468,27 @@ the file. The application maps the section onto its record
 against the core's names at compile time; Import applies the result through
 the workbench preferences host's own write. A version-3 file, which has no
 Review, still reads.
+
+Version 5 of the file (RFC-BPR-0134, [[BPR-2486]]) adds launch profiles. An
+agent item gains `launch`, its launch profile's differences from its Standard,
+written only when there are any; its delivery stays in `instructions` and
+`skills`. An eighth section, `launch_profiles`, holds profiles on their own by
+name, each with its delivery. The core reads each profile strictly and on its
+own: a member, part, option, form, schema or Standard revision it does not
+have makes the profile a newer BetterPullReview's, and one that
+`inspect_launch_profile` refuses is refused with its rule. Either refuses
+the agent or the profile whole, never the file. The host then renders every
+agent's profile and every profile on its own for each kind of run and each
+Web search value (`check_imported_launches`, `inspect_entry_launches`), and
+at apply it renders each entry whose launch changed with its own fixed
+arguments before anything is written. A profile on its own applies
+(`entry_with_launch_profile`) to an agent of its protocol that the reviewer
+picks. It brings order, spelling, delivery and the reviewer's own arguments,
+and leaves the agent's fixed arguments, Check, capabilities and identity as
+they were. A hardening part a profile leaves unsent is sent unless the import
+ticks it (`AcceptHardening`). A version 4 file reads as before, and a
+`launch` or `launch_profiles` in one makes it malformed. An older build
+refuses a version 5 file as newer.
 
 Migration files the version-6 palette under exactly the variant that row
 recorded, keeping its document bytes, and leaves the other three uncustomized,
@@ -2096,6 +2132,13 @@ and epochs cannot borrow an authenticated account's namespace.
 
 ## GitHub CLI read milestone
 
+On a foreground CLI read, the pager requests the exact pull request first.
+Its `base.repo` can supply the repository identity, visibility, default branch
+and size in the same response. The pager checks the requested locator and any
+expected repository and pull request IDs before publishing the overview. When
+the embedded metadata is incomplete, it fetches the repository once and checks
+the pull request's base against that record ([[BPR-2468]]).
+
 RFC-BPR-0015's amended first read milestone has a qualified macOS fixture
 path. Native HTTPS remains the default. The tests-disabled macOS composition
 has explicit
@@ -2120,8 +2163,10 @@ change global authentication. Full Git comparison requires `gh` 2.96 or later
 (RFC-BPR-0015's account and API floor) and Git 2.49 or later
 (`clone --revision`), not one exact vendor or banner. Before any credentialed
 `gh` use, bounded write-denied local `gh api --help`, `gh repo clone --help`
-and `gh auth git-credential --help` probes must show the flags and usage the
-app invokes, and `git clone -h` must show the required clone options. A failed
+`gh auth git-credential --help` and `gh auth token --help` probes must show
+the flags and usage the app invokes. One connection shares the successful
+version and help checks across its lanes while the executable identity is
+unchanged. Git’s `clone -h` must show the options required for the acquisition. A failed
 check and an unsupported tool reach the comparison as distinct typed reasons.
 Capability admission retains actual clone and exact-object validation. Native
 qualification evidence remains installation-specific. The 32 MiB per-file

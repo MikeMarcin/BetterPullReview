@@ -132,6 +132,32 @@ namespace bpr::core {
 			const auto reachable = values_of(aArguments, "--add-dir");
 			return named == 1 && folders.size() == 1U && folders.front() == skill_stage_placeholder && std::ranges::find(reachable, skill_stage_placeholder) != reachable.end();
 		}
+
+		/// RFC-BPR-0134 AC15. Off denies WebSearch and WebFetch (or every
+		/// tool) and allows neither; Search only denies WebFetch and does
+		/// not allow it.
+		[[nodiscard]] auto web_search_within(const std::span<const std::string> aArguments, const agent_web_search aEffective) -> bool
+		{
+			if (aEffective == agent_web_search::own) {
+				return true;
+			}
+			auto denied = std::vector<std::string_view>{ };
+			for (const auto name : { std::string_view{ "--disallowedTools" }, std::string_view{ "--disallowed-tools" } }) {
+				for (const auto value : values_of(aArguments, name)) {
+					split_rules(value, denied);
+				}
+			}
+			const auto allowed = allowed_rules(aArguments);
+			const auto denies  = [&denied](const std::string_view aTool) { return std::ranges::find(denied, "*") != denied.end() || std::ranges::find(denied, aTool) != denied.end(); };
+			const auto allows  = [&allowed](const std::string_view aTool) {
+				return std::ranges::any_of(allowed, [aTool](const std::string_view aRule) { return aRule == aTool || (aRule.starts_with(aTool) && aRule.size() > aTool.size() && aRule[aTool.size()] == '('); });
+			};
+			const auto fetchOff = denies("WebFetch") && !allows("WebFetch");
+			if (aEffective == agent_web_search::search_only) {
+				return fetchOff;
+			}
+			return fetchOff && denies("WebSearch") && !allows("WebSearch");
+		}
 	} // namespace
 
 	auto stable_name(const agent_session_mode aMode) noexcept -> std::string_view
@@ -186,6 +212,40 @@ namespace bpr::core {
 		return std::nullopt;
 	}
 
+	auto stable_name(const agent_web_search aWebSearch) noexcept -> std::string_view
+	{
+		switch (aWebSearch) {
+		case agent_web_search::off:         return "off";
+		case agent_web_search::search_only: return "search_only";
+		case agent_web_search::own:         return "own";
+		}
+		return { };
+	}
+
+	auto parse_agent_web_search(const std::string_view aName) noexcept -> std::optional<agent_web_search>
+	{
+		if (aName == "off") {
+			return agent_web_search::off;
+		}
+		if (aName == "search_only") {
+			return agent_web_search::search_only;
+		}
+		if (aName == "own") {
+			return agent_web_search::own;
+		}
+		return std::nullopt;
+	}
+
+	auto agent_web_search_of(const std::uint8_t aOrdinal) noexcept -> std::optional<agent_web_search>
+	{
+		switch (aOrdinal) {
+		case 0U: return agent_web_search::off;
+		case 1U: return agent_web_search::search_only;
+		case 2U: return agent_web_search::own;
+		default: return std::nullopt;
+		}
+	}
+
 	auto stable_name(const agent_instruction_delivery aDelivery) noexcept -> std::string_view
 	{
 		switch (aDelivery) {
@@ -219,6 +279,7 @@ namespace bpr::core {
 		case claude_argument_problem::skill_tool:              return "skill-tool";
 		case claude_argument_problem::plugin_source:           return "plugin-source";
 		case claude_argument_problem::slash_commands:          return "slash-commands";
+		case claude_argument_problem::web_search_wider:        return "web-search-wider";
 		}
 		return { };
 	}
@@ -263,6 +324,9 @@ namespace bpr::core {
 		const auto slashOff = std::ranges::find(aArguments, "--disable-slash-commands") != aArguments.end();
 		if ((aExpected.SlashCommandsOff && !slashOff) || (aExpected.SkillStage && slashOff)) {
 			return claude_argument_problem::slash_commands;
+		}
+		if (aExpected.WebSearch && !web_search_within(aArguments, *aExpected.WebSearch)) {
+			return claude_argument_problem::web_search_wider;
 		}
 		return std::nullopt;
 	}

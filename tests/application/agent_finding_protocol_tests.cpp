@@ -323,6 +323,7 @@ namespace {
 				   "\"session_id\":\"session-7\""
 				+ member + "}\n";
 		case core::agent_protocol::external_terminal:
+		case core::agent_protocol::antigravity_acp:
 			break;
 		}
 		return "BPR-FINDINGS/1 " + aPayload + "\n";
@@ -707,6 +708,8 @@ namespace {
 				 failure::working_directory_mismatch,
 				 failure::working_directory_unreported,
 				 failure::skills_not_loaded,
+				 failure::option_unavailable,
+				 failure::unsupported_version,
 			 }) {
 			values.push_back(static_cast<std::uint8_t>(existing));
 		}

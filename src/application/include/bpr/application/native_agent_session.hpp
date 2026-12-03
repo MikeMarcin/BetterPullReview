@@ -43,6 +43,10 @@ namespace bpr::application {
 		/// at before another conversation's turn moved their shared checkout
 		/// to `Binding`'s; its own next turn is told, then it is forgotten.
 		std::optional<core::git_commit_oid> MovedFrom;
+		/// RFC-BPR-0131 ([[BPR-2427]]). The review scope its first
+		/// Antigravity turn ran in. It never changes: a turn in another scope
+		/// is refused, and starting in one takes a new conversation.
+		std::optional<core::agent_review_scope> ReviewScope;
 	};
 
 	enum class native_agent_storage_failure { unavailable,

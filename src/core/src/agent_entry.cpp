@@ -38,6 +38,7 @@ namespace bpr::core {
 			agent_protocol::codex_jsonl_exec,
 			agent_protocol::claude_stream_json,
 			agent_protocol::external_terminal,
+			agent_protocol::antigravity_acp,
 		};
 
 		[[nodiscard]] auto built_in_for(const agent_protocol aProtocol) -> agent_profile
@@ -73,7 +74,10 @@ namespace bpr::core {
 		case agent_entry_refusal::unknown_entry:                     return "unknown_entry";
 		case agent_entry_refusal::relaxed_popular_agent:             return "relaxed_popular_agent";
 		case agent_entry_refusal::launcher_sandbox_not_custom_codex: return "launcher_sandbox_not_custom_codex";
+		case agent_entry_refusal::unsupported_web_search:            return "unsupported_web_search";
 		case agent_entry_refusal::settings_unreadable:               return "settings_unreadable";
+		case agent_entry_refusal::invalid_launch_profile:            return "invalid_launch_profile";
+		case agent_entry_refusal::launch_breaks_checks:              return "launch_breaks_checks";
 		}
 		return "invalid_name";
 	}
@@ -93,7 +97,10 @@ namespace bpr::core {
 		case agent_entry_refusal::unknown_entry:                     return "That agent is no longer in the list.";
 		case agent_entry_refusal::relaxed_popular_agent:             return "Only a custom agent can turn off strict run checks.";
 		case agent_entry_refusal::launcher_sandbox_not_custom_codex: return "Only a custom Codex agent can rely on its launcher's sandbox.";
+		case agent_entry_refusal::unsupported_web_search:            return "That agent doesn't take that Web search setting.";
 		case agent_entry_refusal::settings_unreadable:               return "Your saved agents couldn't be read, so this change can't be saved.";
+		case agent_entry_refusal::invalid_launch_profile:            return "This agent's launch options say something its command line can't, so they can't be saved.";
+		case agent_entry_refusal::launch_breaks_checks:              return "This agent's command line breaks one of BetterPullReview's launch checks, so it can't be saved. Launch Options names the rule and the argument.";
 		}
 		return "That agent cannot be kept.";
 	}
@@ -104,9 +111,118 @@ namespace bpr::core {
 		case agent_protocol::claude_stream_json: return agent_program::claude;
 		case agent_protocol::codex_app_server:
 		case agent_protocol::codex_jsonl_exec:   return agent_program::codex;
+		case agent_protocol::antigravity_acp:    return agent_program::antigravity;
 		case agent_protocol::external_terminal:  break;
 		}
 		return std::nullopt;
+	}
+
+	auto protocol_capabilities(const agent_protocol aProtocol) noexcept -> agent_protocol_capabilities
+	{
+		switch (aProtocol) {
+		case agent_protocol::claude_stream_json:
+		case agent_protocol::codex_app_server:
+		case agent_protocol::codex_jsonl_exec:
+			return { .Settings = entry_settings_program(aProtocol), .Grants = entry_settings_program(aProtocol), .PersonalMcp = true, .SystemPrompt = true };
+		case agent_protocol::antigravity_acp:   return { .Settings = agent_program::antigravity };
+		case agent_protocol::external_terminal: break;
+		}
+		return { };
+	}
+
+	auto web_search_supported(const agent_protocol aProtocol, const agent_web_search aWebSearch) noexcept -> bool
+	{
+		switch (aProtocol) {
+		case agent_protocol::claude_stream_json:
+			return aWebSearch == agent_web_search::off || aWebSearch == agent_web_search::search_only || aWebSearch == agent_web_search::own;
+		case agent_protocol::codex_app_server:
+		case agent_protocol::codex_jsonl_exec:
+			// Codex's native Responses web_search tool bundles open_page
+			// page fetches under one switch; Search only is not offered.
+			return aWebSearch == agent_web_search::off || aWebSearch == agent_web_search::own;
+		case agent_protocol::antigravity_acp:
+			// RFC-BPR-0131 requires BPR's own settings folder and agent file,
+			// so own configuration is never offered.
+			return aWebSearch == agent_web_search::off || aWebSearch == agent_web_search::search_only;
+		case agent_protocol::external_terminal:
+			return aWebSearch == agent_web_search::off;
+		}
+		return false;
+	}
+
+	auto migrated_web_search_for(const agent_protocol aProtocol) noexcept -> agent_web_search
+	{
+		switch (aProtocol) {
+		case agent_protocol::claude_stream_json:
+		case agent_protocol::codex_app_server:
+		case agent_protocol::codex_jsonl_exec:   return agent_web_search::own;
+		case agent_protocol::antigravity_acp:
+		case agent_protocol::external_terminal:  return agent_web_search::off;
+		}
+		return agent_web_search::off;
+	}
+
+	auto entry_launch_profile(const agent_entry& aEntry) -> std::optional<launch_profile>
+	{
+		const auto standard = standard_for(aEntry.Protocol, !aEntry.Preset);
+		if (!standard) {
+			return std::nullopt;
+		}
+		auto profile = aEntry.Launch && aEntry.Launch->Base == *standard ? *aEntry.Launch : standard_launch_profile(*standard);
+		if (aEntry.Instructions != agent_instruction_delivery::system_prompt) {
+			profile.Instructions = aEntry.Instructions;
+		} else {
+			profile.Instructions.reset();
+		}
+		if (aEntry.Skills != skill_delivery::native) {
+			profile.Skills = aEntry.Skills;
+		} else {
+			profile.Skills.reset();
+		}
+		return profile;
+	}
+
+	auto fit_entry_launch(agent_entry aEntry) -> agent_entry
+	{
+		const auto standard = standard_for(aEntry.Protocol, !aEntry.Preset);
+		if (!aEntry.Launch || !standard || protocol_of(aEntry.Launch->Base) != protocol_of(*standard)) {
+			aEntry.Launch.reset();
+			return aEntry;
+		}
+		aEntry.Launch->Base         = *standard;
+		aEntry.Launch->BaseRevision = std::min(aEntry.Launch->BaseRevision, launch_standard_revision(*standard));
+		aEntry.Launch->Instructions.reset();
+		aEntry.Launch->Skills.reset();
+		if (aEntry.Preset) {
+			aEntry.Launch->WritingSettings.reset();
+		}
+		aEntry.Launch = launch_profile_differences(std::move(*aEntry.Launch));
+		if (!launch_profile_differs(*aEntry.Launch)) {
+			aEntry.Launch.reset();
+		}
+		return aEntry;
+	}
+
+	auto entry_with_launch_remedy(agent_entry aEntry, const launch_remedy aRemedy) -> std::optional<agent_entry>
+	{
+		const auto profile = entry_launch_profile(aEntry);
+		if (!profile) {
+			return std::nullopt;
+		}
+		auto edited = apply_launch_remedy(*profile, aRemedy);
+		if (!edited) {
+			return std::nullopt;
+		}
+		aEntry.Instructions = edited->Instructions.value_or(agent_instruction_delivery::system_prompt);
+		aEntry.Skills       = edited->Skills.value_or(skill_delivery::native);
+		edited->Instructions.reset();
+		edited->Skills.reset();
+		aEntry.Launch = std::move(*edited);
+		aEntry        = fit_entry_launch(std::move(aEntry));
+		if (inspect_agent_entry(aEntry)) {
+			return std::nullopt;
+		}
+		return aEntry;
 	}
 
 	auto inspect_agent_entry(const agent_entry& aEntry) -> std::optional<agent_entry_refusal>
@@ -116,6 +232,10 @@ namespace bpr::core {
 			return agent_entry_refusal::invalid_name;
 		}
 		if (static_cast<std::size_t>(aEntry.Protocol) >= agent_protocol_count) {
+			return agent_entry_refusal::invalid_name;
+		}
+		// [[BPR-2422]]. Antigravity CLI added as itself speaks only its ACP.
+		if (aEntry.Preset == setup_agent::antigravity_cli && aEntry.Protocol != agent_protocol::antigravity_acp) {
 			return agent_entry_refusal::invalid_name;
 		}
 		if (aEntry.Program.empty()) {
@@ -148,12 +268,24 @@ namespace bpr::core {
 		if (aEntry.RelyOnLauncherSandbox && (aEntry.Preset || (aEntry.Protocol != agent_protocol::codex_jsonl_exec && aEntry.Protocol != agent_protocol::codex_app_server))) {
 			return agent_entry_refusal::launcher_sandbox_not_custom_codex;
 		}
+		if (!web_search_supported(aEntry.Protocol, aEntry.WebSearch)) {
+			return agent_entry_refusal::unsupported_web_search;
+		}
 		const auto program = entry_settings_program(aEntry.Protocol);
 		if (!aEntry.Model.empty() && (!program || !valid_claude_model(aEntry.Model))) {
 			return agent_entry_refusal::invalid_model;
 		}
 		if (!aEntry.Effort.empty() && (!program || !valid_agent_effort(*program, aEntry.Effort))) {
 			return agent_entry_refusal::invalid_effort;
+		}
+		// RFC-BPR-0134 ([[BPR-2481]], AC15). A launch profile is saved only
+		// on the entry's own Standard, with its Delivery in the entry's
+		// settings, and only when the core's profile check takes it.
+		if (aEntry.Launch) {
+			const auto standard = standard_for(aEntry.Protocol, !aEntry.Preset);
+			if (!standard || aEntry.Launch->Base != *standard || aEntry.Launch->Instructions || aEntry.Launch->Skills || inspect_launch_profile(*aEntry.Launch)) {
+				return agent_entry_refusal::invalid_launch_profile;
+			}
 		}
 		return std::nullopt;
 	}
@@ -291,6 +423,7 @@ namespace bpr::core {
 		entry.Preset   = aPreset;
 		entry.Protocol = aPreset == setup_agent::claude_code ? agent_protocol::claude_stream_json
 			: aPreset == setup_agent::codex                  ? (aCodex == codex_protocol_choice::jsonl ? agent_protocol::codex_jsonl_exec : agent_protocol::codex_app_server)
+			: aPreset == setup_agent::antigravity_cli        ? agent_protocol::antigravity_acp
 															 : agent_protocol::external_terminal;
 		if (aPreset == setup_agent::plain_text_harness) {
 			entry.Preset.reset();
@@ -364,7 +497,7 @@ namespace bpr::core {
 		auto choices = std::vector<agent_setup_choice>{ };
 		std::ranges::transform(aFacts.Entries, std::back_inserter(choices), [&aFacts](const agent_entry& aEntry) { return entry_choice(aFacts, aEntry); });
 		// Popular agents found and not added: picking one adds it.
-		for (const auto agent : { setup_agent::claude_code, setup_agent::codex }) {
+		for (const auto agent : { setup_agent::claude_code, setup_agent::codex, setup_agent::antigravity_cli }) {
 			const auto* const located = found_of(aFacts.Located, agent);
 			if (located == nullptr || find_preset_entry(aFacts.Entries, agent) != nullptr) {
 				continue;

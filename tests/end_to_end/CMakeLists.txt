@@ -5356,6 +5356,25 @@ set_tests_properties(application_replies_to_me_public_path PROPERTIES
     ENVIRONMENT "${bpr_public_path_fixture_environment};BPR_REPLIES_RENDER_ROOT=${PROJECT_BINARY_DIR}/replies-to-me-renders" TIMEOUT 180
     PASS_REGULAR_EXPRESSION "REPLIES_TO_ME_PUBLIC_PATH_OK")
 
+# [[BPR-2471]]. threads-im-in-v1: Discuss's Threads you're in lists exactly the
+# viewer's threads, outdated and resolved ones included; Hide resolved beside
+# it leaves the open ones; next new keeps both; a stranger's thread asked for
+# turns it off with a notice. Renders into BPR_THREADS_IM_IN_RENDER_ROOT.
+bpr_add_executable(test_threads_im_in_public_path threads_im_in_public_path.cpp)
+if(APPLE)
+    target_sources(test_threads_im_in_public_path PRIVATE "${PROJECT_SOURCE_DIR}/tests/adapters_qt/native_look_startup.cpp")
+endif()
+target_link_libraries(test_threads_im_in_public_path PRIVATE BetterPullReview::Composition)
+target_compile_definitions(test_threads_im_in_public_path PRIVATE BPR_BUILD_TESTING=1)
+target_compile_features(test_threads_im_in_public_path PRIVATE cxx_std_23)
+bpr_enable_hardening(test_threads_im_in_public_path)
+bpr_enable_warnings(test_threads_im_in_public_path)
+bpr_add_network_isolated_test(NAME application_threads_im_in_public_path WINDOWS_UNCONTAINED
+    COMMAND test_threads_im_in_public_path)
+set_tests_properties(application_threads_im_in_public_path PROPERTIES
+    ENVIRONMENT "${bpr_public_path_fixture_environment};BPR_THREADS_IM_IN_RENDER_ROOT=${PROJECT_BINARY_DIR}/threads-im-in-renders" TIMEOUT 180
+    PASS_REGULAR_EXPRESSION "THREADS_IM_IN_PUBLIC_PATH_OK")
+
 # RFC-BPR-0127 ([[BPR-2157]], [[BPR-2158]]): Local comments through the
 # composed window and the Comments drawer; the sends that must not carry them.
 bpr_add_executable(test_local_comments_composition_public_path local_comments_composition_public_path.cpp)
@@ -5685,6 +5704,21 @@ if(APPLE OR UNIX)
     set_tests_properties(application_agent_policy_second_enterprise_public_path PROPERTIES
         ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 240 PASS_REGULAR_EXPRESSION "agent-policy-second-enterprise:pass")
 endif()
+# RFC-BPR-0131 ([[BPR-2426]]). Antigravity CLI in the composed setup, Settings
+# and the pickers: found on a search path of its own, checked by one ACP
+# session against the fixture `agy`, its catalog from the session's options.
+bpr_add_executable(test_agent_antigravity_setup_public_path agent_antigravity_setup_public_path.cpp)
+target_link_libraries(test_agent_antigravity_setup_public_path PRIVATE BetterPullReview::Composition)
+target_compile_definitions(test_agent_antigravity_setup_public_path PRIVATE BPR_BUILD_TESTING=1)
+bpr_enable_hardening(test_agent_antigravity_setup_public_path)
+bpr_enable_warnings(test_agent_antigravity_setup_public_path)
+add_dependencies(test_agent_antigravity_setup_public_path bpr_fixture_agent)
+if(APPLE OR UNIX)
+    bpr_add_network_isolated_test(NAME application_agent_antigravity_setup_public_path
+        COMMAND test_agent_antigravity_setup_public_path "${CMAKE_BINARY_DIR}/fixture-agent")
+    set_tests_properties(application_agent_antigravity_setup_public_path PROPERTIES
+        ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 240 PASS_REGULAR_EXPRESSION "agent-antigravity-setup:pass")
+endif()
 bpr_add_executable(test_fixture_agent_guard_public_path fixture_agent_guard_public_path.cpp)
 target_link_libraries(test_fixture_agent_guard_public_path PRIVATE BetterPullReview::Composition)
 target_compile_definitions(test_fixture_agent_guard_public_path PRIVATE BPR_BUILD_TESTING=1)
@@ -5712,6 +5746,15 @@ endif()
 bpr_add_network_isolated_test(NAME fixture_agent_answers
     COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tests/scripts/fixture_agent_tests.py" "${CMAKE_BINARY_DIR}/fixture-agent")
 set_tests_properties(fixture_agent_answers PROPERTIES PASS_REGULAR_EXPRESSION "fixture-agent-answers:pass" ENVIRONMENT "BPR_FIXTURE_AGENT_PAUSE_MS=1")
+# RFC-BPR-0131 ([[BPR-2429]]). The installed-Antigravity qualification course
+# run against the fixture `agy` (its protocol steps, refusals, Stop's teardown
+# and a planted-customization negative control; a fixture run never qualifies)
+# and its recorder, which writes the shipped table only from a passing
+# real-runtime result and refuses a table that does not match the kept ones.
+bpr_add_network_isolated_test(NAME antigravity_qualification_course
+    WINDOWS_UNCONTAINED
+    COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tests/scripts/antigravity_qualification_tests.py" "${CMAKE_BINARY_DIR}/fixture-agent")
+set_tests_properties(antigravity_qualification_course PROPERTIES PASS_REGULAR_EXPRESSION "antigravity-qualification:pass" TIMEOUT 300)
 # RFC-BPR-0125 milestone 3 ([[BPR-2146]] AC11 to AC13), through the window.
 bpr_add_network_isolated_test(NAME application_prompt_macros_public_path
     WINDOWS_UNCONTAINED

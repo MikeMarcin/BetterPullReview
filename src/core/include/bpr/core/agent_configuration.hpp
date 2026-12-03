@@ -47,13 +47,25 @@
 /// [[BPR-2301]] (owner, 2026-11-19: "I think the review settings should be
 /// in exported bprsettings as an optional group"). Version 4 adds a Review
 /// section; a version 3 file, which has none, still reads.
+///
+/// RFC-BPR-0134 ([[BPR-2486]]). Version 5 adds an agent's `launch`, its
+/// launch profile where it differs from its Standard, and a Launch profiles
+/// section of profiles on their own. A version 4 file reads as before; an
+/// older build refuses a version 5 file as newer rather than dropping the
+/// profile and importing an agent that then fails (RFC-BPR-0107).
 namespace bpr::core {
 	/// [[BPR-2198]]. The one format marker and the version written; a file of
 	/// a version above it is refused as newer, and one below
 	/// `oldest_agent_configuration_version` ([[BPR-2283]]) as not Profile
 	/// Settings.
 	inline constexpr std::string_view agent_configuration_format  = "bpr.profile-settings";
-	inline constexpr std::uint32_t    agent_configuration_version = 4U;
+	inline constexpr std::uint32_t    agent_configuration_version = 5U;
+	/// [[BPR-2486]]. The newest version without launch profiles.
+	inline constexpr std::uint32_t last_agent_configuration_version_without_launch = 4U;
+	/// [[BPR-2486]]. The one launch profile schema; a higher one is refused whole.
+	inline constexpr std::uint32_t launch_profile_schema = 1U;
+	/// [[BPR-2486]]. Launch profiles on their own one file may list.
+	inline constexpr std::size_t maximum_configuration_launch_profiles = 64U;
 	/// [[BPR-2301]]. Version 3 is version 4 without the Review section.
 	inline constexpr std::uint32_t oldest_agent_configuration_version = 3U;
 	/// [[BPR-2283]]. The file name extension every export is written with.
@@ -92,11 +104,14 @@ namespace bpr::core {
 		theme,
 		/// [[BPR-2301]]. The profile's Settings › Review preferences.
 		review,
+		/// RFC-BPR-0134 ([[BPR-2486]]). Launch profiles on their own, by name:
+		/// one applies to an agent of the same protocol the reviewer picks.
+		launch_profiles,
 	};
-	inline constexpr std::size_t profile_settings_section_count = 7U;
+	inline constexpr std::size_t profile_settings_section_count = 8U;
 	[[nodiscard]] auto           stable_name(profile_settings_section aSection) noexcept -> std::string_view;
 	/// \brief Whether Export starts with a section ticked: every section but
-	/// Identity, which a reviewer shares only on purpose.
+	/// Identity and Launch profiles, which a reviewer shares only on purpose.
 	[[nodiscard]] auto exported_by_default(profile_settings_section aSection) noexcept -> bool;
 
 	/// \brief One account a profile uses: the host and the login there.
@@ -308,7 +323,9 @@ namespace bpr::core {
 		bool BuildsAndTests = false;
 		/// [[BPR-2139]], [[BPR-2140]] (owner, 2026-11-12). A file written
 		/// before them reads as Off and the system prompt.
-		agent_mcp_servers          McpServers   = agent_mcp_servers::off;
+		agent_mcp_servers McpServers = agent_mcp_servers::off;
+		/// RFC-BPR-0132 ([[BPR-2436]]). A file written before it reads as Off.
+		agent_web_search           WebSearch    = agent_web_search::off;
 		agent_instruction_delivery Instructions = agent_instruction_delivery::system_prompt;
 		/// [[BPR-2463]]. Written only when it is the deprecated copy, so a
 		/// file without it reads native.
@@ -316,8 +333,24 @@ namespace bpr::core {
 		/// [[BPR-2307]]. Requested; applied only when accepted, like relaxed
 		/// run checks. Written only when on, so a file without it reads off.
 		bool RelyOnLauncherSandbox = false;
+		/// RFC-BPR-0134 ([[BPR-2486]]). How its command line is written where
+		/// it differs from its Standard: the entry's `Launch`, written only
+		/// when there is one. Its Delivery is `Instructions` and `Skills`
+		/// above, never held here twice.
+		std::optional<launch_profile> Launch;
 
 		auto operator<=>(const portable_agent&) const = default;
+	};
+
+	/// \brief RFC-BPR-0134 ([[BPR-2486]]). A launch profile on its own, by
+	/// name: its order, spelling, delivery and the reviewer's own arguments,
+	/// never an agent's fixed arguments, Check or capabilities.
+	struct portable_launch_profile
+	{
+		std::string    Name;
+		launch_profile Profile;
+
+		auto operator<=>(const portable_launch_profile&) const = default;
 	};
 
 	/// \brief Whether a prompt item is the exporter's edited text or the
@@ -344,10 +377,12 @@ namespace bpr::core {
 
 	struct agent_configuration
 	{
-		std::string                  Label;
-		std::string                  ExportedBy;
-		std::vector<portable_agent>  Agents;
-		std::vector<portable_prompt> Prompts;
+		std::string                 Label;
+		std::string                 ExportedBy;
+		std::vector<portable_agent> Agents;
+		/// [[BPR-2486]]. The Launch profiles section.
+		std::vector<portable_launch_profile> LaunchProfiles;
+		std::vector<portable_prompt>         Prompts;
 		/// [[BPR-2032]]. Each agent action names an agent in `Agents`.
 		std::vector<workflow_configuration> Workflows;
 		/// [[BPR-2198]]. Absent unless Identity was chosen.
@@ -396,6 +431,10 @@ namespace bpr::core {
 
 	/// \brief An entry as the file carries it, under `aPortableId`.
 	[[nodiscard]] auto portable_agent_of(const agent_entry& aEntry, std::string aPortableId) -> portable_agent;
+	/// \brief [[BPR-2486]]. An entry's launch profile on its own, under its
+	/// name, with its Delivery; none for an entry with no command line (the
+	/// plain-text harness).
+	[[nodiscard]] auto portable_launch_profile_of(const agent_entry& aEntry) -> std::optional<portable_launch_profile>;
 	/// \brief A prompt as the file carries it: its edited text, or with
 	/// `aBuiltIn` its shipped default whatever the profile has.
 	[[nodiscard]] auto portable_prompt_of(const local_prompt& aPrompt, bool aBuiltIn) -> portable_prompt;
@@ -429,6 +468,14 @@ namespace bpr::core {
 		/// Prompt text over its bound, not UTF-8, empty, or a review skill
 		/// that `inspect_review_skill` refuses.
 		invalid_prompt,
+		/// [[BPR-2486]]. A launch profile naming a part, option, form,
+		/// schema or revision this version does not have: written by a newer
+		/// BetterPullReview. Nothing of it is applied.
+		newer_launch_profile,
+		/// [[BPR-2486]] (AC04). A launch profile this version reads and
+		/// refuses: `LaunchProblem` says why, or its rendering breaks a rule
+		/// of the argument checks for some kind of run.
+		refused_launch_profile,
 	};
 	[[nodiscard]] auto stable_name(configuration_item_problem aProblem) noexcept -> std::string_view;
 	[[nodiscard]] auto describe(configuration_item_problem aProblem) noexcept -> std::string_view;
@@ -440,8 +487,20 @@ namespace bpr::core {
 		std::optional<agent_entry_refusal>        Refusal;
 		/// The protocol or preset text as the file has it, for an unsupported one.
 		std::string Unsupported;
+		/// [[BPR-2486]]. Why its launch profile is refused, when a rule of the
+		/// profile's own says.
+		std::optional<launch_profile_problem> LaunchProblem;
 
 		auto operator<=>(const decoded_agent&) const = default;
+	};
+	/// \brief [[BPR-2486]]. One profile of the Launch profiles section.
+	struct decoded_launch_profile
+	{
+		portable_launch_profile                   Item;
+		std::optional<configuration_item_problem> Problem;
+		std::optional<launch_profile_problem>     LaunchProblem;
+
+		auto operator<=>(const decoded_launch_profile&) const = default;
 	};
 	struct decoded_prompt
 	{
@@ -470,6 +529,8 @@ namespace bpr::core {
 		std::optional<decoded_theme> Theme;
 		/// [[BPR-2301]].
 		std::optional<decoded_review> Review;
+		/// [[BPR-2486]].
+		std::vector<decoded_launch_profile> LaunchProfiles;
 
 		auto operator<=>(const decoded_configuration&) const = default;
 	};
@@ -492,10 +553,13 @@ namespace bpr::core {
 		scratch_starts,
 		builds_and_tests,
 		mcp_servers,
+		web_search,
 		instructions,
 		launcher_sandbox,
 		/// [[BPR-2463]].
 		skills,
+		/// [[BPR-2486]]. The launch profile.
+		launch,
 	};
 	[[nodiscard]] auto stable_name(agent_field aField) noexcept -> std::string_view;
 
@@ -539,6 +603,9 @@ namespace bpr::core {
 		bool AcceptBuilds        = false;
 		/// [[BPR-2307]]. Codex's own sandbox off for this custom Codex agent.
 		bool AcceptLauncherSandbox = false;
+		/// [[BPR-2486]] (AC05). A hardening part its launch profile does not
+		/// send, accepted; unaccepted, the part is sent.
+		bool AcceptHardening = false;
 
 		auto operator<=>(const agent_import_choice&) const = default;
 	};
@@ -551,6 +618,25 @@ namespace bpr::core {
 	/// a popular agent stays strict. Scratch folder starts follows a
 	/// requested Off, and otherwise the target's value (replace) or on (add).
 	[[nodiscard]] auto imported_entry(const portable_agent& aAgent, const agent_import_choice& aChoice, const agent_entry* aTarget) -> agent_entry;
+
+	/// \brief [[BPR-2486]]. Whether a launch profile leaves a hardening part
+	/// not sent, which an import asks a tick for (AC05).
+	[[nodiscard]] auto launch_needs_tick(const launch_profile& aProfile) -> bool;
+	/// \brief [[BPR-2486]]. \p aEntry with \p aProfile applied: its order,
+	/// spelling, delivery and the reviewer's own arguments. Its fixed
+	/// arguments, Check, capabilities and identity stay. A hardening part
+	/// not sent stays so only when \p aAcceptHardening. None when the
+	/// protocols differ or the result is refused (`inspect_agent_entry`).
+	[[nodiscard]] auto entry_with_launch_profile(agent_entry aEntry, const launch_profile& aProfile, bool aAcceptHardening) -> std::optional<agent_entry>;
+	/// \brief [[BPR-2486]]. A launch profile of the file applied to an agent.
+	struct launch_profile_import_choice
+	{
+		std::size_t   Item            = 0U;
+		std::uint32_t Target          = 0U;
+		bool          AcceptHardening = false;
+
+		auto operator<=>(const launch_profile_import_choice&) const = default;
+	};
 
 	/// \brief The profile's agents and prompts after the choices, and what
 	/// they change.
@@ -567,6 +653,8 @@ namespace bpr::core {
 		std::vector<local_prompt> Prompts;
 		std::size_t               AgentsApplied  = 0U;
 		std::size_t               PromptsApplied = 0U;
+		/// [[BPR-2486]].
+		std::size_t LaunchProfilesApplied = 0U;
 
 		auto operator<=>(const agent_configuration_result&) const = default;
 	};
@@ -602,8 +690,8 @@ namespace bpr::core {
 	/// all or none. Items not chosen, and every prompt not in `aPrompts`, are
 	/// left as they are; the order of existing entries is kept.
 	[[nodiscard]] auto apply_agent_configuration(std::span<const agent_entry> aAgents, std::span<const local_prompt> aLocal, const decoded_configuration& aFile,
-												 std::span<const agent_import_choice> aAgentChoices, std::span<const std::size_t> aPrompts)
-		-> std::expected<agent_configuration_result, configuration_apply_error>;
+												 std::span<const agent_import_choice> aAgentChoices, std::span<const std::size_t> aPrompts,
+												 std::span<const launch_profile_import_choice> aLaunchProfiles = { }) -> std::expected<agent_configuration_result, configuration_apply_error>;
 
 	/// \brief [[BPR-2032]] (design workflow-import-v1, B, the owner's choice
 	/// of 2026-11-15). What one item of the file is on this computer.
@@ -724,6 +812,16 @@ namespace bpr::core {
 	/// profile's settings are its own); updated otherwise.
 	[[nodiscard]] auto plan_review_import(const decoded_review& aFile, std::size_t aChanges) noexcept -> review_import_plan;
 
+	/// \brief [[BPR-2486]]. One launch profile of the file: added when it
+	/// can be applied, and the agents it may be applied to, in profile order.
+	/// None starts chosen.
+	struct launch_profile_import_plan
+	{
+		import_standing            Standing = import_standing::refused;
+		std::vector<std::uint32_t> Targets;
+
+		auto operator<=>(const launch_profile_import_plan&) const = default;
+	};
 	struct configuration_import_plan
 	{
 		std::vector<agent_import_plan>      Agents;
@@ -731,6 +829,8 @@ namespace bpr::core {
 		std::vector<workflow_import_plan>   Workflows;
 		std::optional<identity_import_plan> Identity;
 		std::vector<repository_import_plan> Repositories;
+		/// [[BPR-2486]].
+		std::vector<launch_profile_import_plan> LaunchProfiles;
 
 		auto operator<=>(const configuration_import_plan&) const = default;
 	};

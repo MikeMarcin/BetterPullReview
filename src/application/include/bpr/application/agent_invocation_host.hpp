@@ -124,6 +124,10 @@ namespace bpr::application {
 		/// [[BPR-2307]]. The custom Codex agent relies on its launcher's
 		/// sandbox (`agent_launch_options::RelyOnLauncherSandbox`).
 		bool RelyOnLauncherSandbox = false;
+		/// RFC-BPR-0134 ([[BPR-2485]], AC09). Try this fix: this turn only,
+		/// the added agent's profile with one remedy's edit
+		/// (`agent_launch_options::TriedLaunch`).
+		std::optional<core::launch_profile> TriedLaunch;
 		/// RFC-BPR-0104 as amended 2026-11-11. The scratch folder's limit as
 		/// set; a turn that passes it is stopped.
 		std::uint32_t ScratchLimitMiB = core::default_agent_scratch_limit_mib;
@@ -132,6 +136,7 @@ namespace bpr::application {
 		/// prompt's instructions with where they go (`agent_launch_options`).
 		core::agent_run_path             Path       = core::agent_run_path::agent_tab;
 		core::agent_mcp_servers          McpServers = core::agent_mcp_servers::off;
+		core::agent_web_search           WebSearch  = core::agent_web_search::off;
 		std::string                      SystemInstructions;
 		core::agent_instruction_delivery Instructions = core::agent_instruction_delivery::system_prompt;
 		/// [[BPR-2463]]. The agent's Skills setting; native unless the
@@ -356,6 +361,18 @@ namespace bpr::application {
 		/// session (kept with it) or per turn (removed when it ends). Set once
 		/// at composition, before any dispatch; empty grants none.
 		void set_scratch_root(std::filesystem::path aRoot);
+		/// \brief RFC-BPR-0131 ([[BPR-2427]]). The recorded qualifications an
+		/// Antigravity review runs under, read for \p aPlatform. Set once at
+		/// composition, before any dispatch. Until it is set: the shipped
+		/// table (`core::shipped_antigravity_qualifications`, empty until
+		/// BPR-2429) and this build's platform, so no Antigravity review runs.
+		void set_antigravity_qualifications(std::vector<core::antigravity_qualification> aQualified, core::agent_host_platform aPlatform);
+		/// \brief RFC-BPR-0131 amendment of 2026-11-29 ([[BPR-2429]]). The
+		/// same, with BetterPullReview's own Antigravity settings folder for a
+		/// record that names one: prepared before each such launch
+		/// (`prepare_antigravity_settings_folder`). With none, or one that
+		/// cannot be prepared, such a record starts nothing.
+		void set_antigravity_qualifications(std::vector<core::antigravity_qualification> aQualified, core::agent_host_platform aPlatform, std::filesystem::path aSettingsFolder);
 
 		/// \brief [[BPR-1751]], RFC-BPR-0092 Check it works. Makes the
 		/// workspace an Ask on this binding would make, through the same

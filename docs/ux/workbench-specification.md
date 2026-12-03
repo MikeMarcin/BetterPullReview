@@ -206,7 +206,8 @@ window reports the destination asked for, whether the row is my draft, and
 which of Discuss's filters would hide the thread (File scope on another
 file, Only new on a thread with nothing new, Hide resolved on a resolved
 thread, an Overview count's list that leaves it out, Replies to you on a
-thread with no reply to me that waits). Discuss turns off
+thread with no reply to me that waits, Threads you're in on a thread I never
+posted in). Discuss turns off
 exactly those and no other, and its notice says so: "To show this thread,
 Discuss turned off File scope, Only new and Hide resolved." The notice goes
 when the reviewer changes a filter or picks again. My draft is written beside
@@ -243,12 +244,45 @@ the Status drawer and Discuss both show that one decision:
   count in blue. On, Discuss lists only the conversations holding such a reply;
   the open thread is kept while it is read, as with Only new. Up, Down and next
   new comment move among what is listed, and next new comment leaves the chip
-  on. It is off when a pull request opens and is not remembered for the next
-  one. Clear filters and an Overview count's drill-down turn it off.
+  on. A press of it is remembered for the next pull request, as Only new and
+  Hide resolved are ([[BPR-2494]]); the Overview's replies row turning it on
+  is not. Clear filters and an Overview count's drill-down turn it off.
 - Reading a reply, answering it or resolving its thread takes it out of the
   count and, once the thread is closed, out of the list, without a refresh.
   With the chip on and nothing left the list says "No new replies to you.
   Clear filters to show every thread."
+
+**Threads you're in** ([[BPR-2471]]; owner, 2026-12-02: "more commonly what I
+want to see is all threads i commented on, even if there are no new replies
+sometimes my comments get outdated because people make changes without
+posting replies and those are hard to find. Or sometimes I can't recall if I
+have open questions that havent been addressed."). A conversation is mine when
+I posted in it: a thread I started or replied in, a pull request comment or a
+review summary of mine. Read or not, answered or not, outdated or not; whether
+it is resolved is Hide resolved's to say, so the two are separate controls
+that combine. A mention alone does not make a thread mine, nor does a draft or
+a comment of a review still pending on GitHub: none of them is posted. The core
+decides (`decide_posted_in`).
+
+- Discuss's band has the chip **Threads you're in**, a person's head and
+  shoulders and its words, after Fold bots and before Replies to you. It
+  carries no count; its accessible description says how many threads are mine
+  and how many of them are not resolved. On, Discuss lists only my
+  conversations, and none of them folds (a resolved one is listed under its
+  file rather than counted on the file's row, and a bot's thread I answered
+  is not folded with the bots), so Hide resolved alone decides whether a
+  resolved one shows. The open thread is kept, as with every filter.
+- With Only new, Hide resolved or Replies to you it narrows further: each
+  must hold. Next new comment walks the new threads among mine and leaves it
+  on. The Overview's replies-to-you row turns it off, since a reply that
+  mentions me may wait where I never posted.
+- A press of it is remembered for the next pull request, as Only new and Hide
+  resolved are ([[BPR-2494]]). Clear filters, an Overview count's
+  drill-down and a thread asked for that it would hide turn it off; the last
+  says so ("To show this thread, Discuss turned off Threads you're in.").
+- Emptied, the list says why: "You have not commented in any thread here.",
+  "Every thread you're in is resolved. Turn off Hide resolved to show them."
+  or "Nothing new in the threads you're in."
 
 [[BPR-1667]] distinguishes an empty overall review comment from that review's
 file comments. Approved and Commented summaries without prose say “No overall
@@ -357,7 +391,15 @@ the gesture's origin): the thread opens at the post, selected, in view and
 holding the keyboard, Discuss's hiding filters turned off and said as above.
 On arrival the post's amber wash is drawn stronger with an amber ring, held
 for 0.7 seconds, then dissolves over 0.65 seconds to the pick's resting wash:
-a dissolve, not motion. An outdated thread is listed in Discuss, and Open in
+a dissolve, not motion. An outdated thread is listed in Discuss, and its
+closed card wears an **Outdated** mark ([[BPR-2493]], the owner, 2026-12-03):
+the word in a hairline outline, in the secondary ink, at the right of the
+author row left of the new count and the resolved check, faded with a
+resolved card. Only GitHub's own outdated state (`isOutdated`) wears it
+(`core::decide_thread_outdated_mark`); a thread the shown comparison cannot
+place, or one on the whole file, does not. Hovering the mark says
+"Outdated: this thread's line has changed since it was written", and a
+thread's chip names it outdated. Open in
 Review now opens it among its file's threads without a line, as a Threads
 pick does, saying so in the status bar. A pull request comment or review
 summary is not on a file: Review has no place for it, so its Open in Review
@@ -3478,16 +3520,22 @@ hairline under the band. From the left: the scope as two segments, **Pull
 request** and **File**, with the file chosen in a menu right after File while
 File is on (hidden otherwise); Only new as a chip with the ring-and-dot glyph
 and the count of threads with new posts in blue; Hide resolved as a chip with
-the struck ring; Fold bots; Replies to you, with the reply arrow, its words and
+the struck ring; Fold bots; Threads you're in, with a person's head and
+shoulders and its words ([[BPR-2471]], the band's own item like Replies to
+you); Replies to you, with the reply arrow, its words and
 the count of replies to me that still wait in blue (the band's own item, so a
 narrow band wraps it onto a row of its own); an Overview count's drill-down
 ([[BPR-1089]]) as a pill with
 the count's mark, its caption and a ×. At the right end are the counts, in
 semibold numbers with quieter words ("39 threads  27 unresolved"), and
 Clear filters as a funnel icon. The band wraps onto more rows when the list is
-narrow, as it is beside the composer ([[BPR-1212]]). Every control keeps its
+narrow, as it is beside the composer ([[BPR-1212]]). Every filter chip in the band (Only new, Hide resolved, Fold bots,
+Threads you're in and Replies to you) opens the next pull request as the
+reviewer last pressed it ([[BPR-1844]], [[BPR-2492]], [[BPR-2494]]; owner,
+2026-12-03: "same as all other filter options"); the scope, the file and a
+drill-down are not remembered. Every control keeps its
 accessible name ("Whole pull request", "File scope", "Thread file
-scope", "Unread only", "Unresolved only", "Replies to you", "Clear filters",
+scope", "Unread only", "Unresolved only", "Threads you're in", "Replies to you", "Clear filters",
 "Show every thread", "Threads summary") and has a tooltip. The counts' accessible
 text is the whole sentence, with the pathless-content note in File scope. Tab
 walks scope, file, filters, the drill-down's ×, Clear, then the notes. The two

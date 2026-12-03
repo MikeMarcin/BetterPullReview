@@ -20,6 +20,7 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -3261,6 +3262,191 @@ namespace {
 	}
 }
 
+namespace {
+	/// RFC-BPR-0131 ([[BPR-2427]]). An Antigravity review runs only under a
+	/// scope a recorded qualification admits here. With none nothing is made,
+	/// started or sent. Review context only makes no checkout: an empty folder
+	/// of BetterPullReview's own, the brief's patches as text and the
+	/// record's launch arguments after `acp`. A conversation keeps the scope
+	/// its first turn bound it to, so one whose scope is no longer qualified
+	/// is refused with its history kept, and a deferred mode or the agent's
+	/// own MCP configuration is refused before anything starts.
+	void test_antigravity_review_scope()
+	{
+		const auto root     = tests::make_scratch_directory("bpr-antigravity-scope");
+		auto       cleanup  = tests::scratch_guard{ root };
+		const auto platform = application::current_agent_host_platform();
+		const auto record   = [platform](const core::agent_review_scope aScope) {
+			auto made            = core::antigravity_qualification{ };
+			made.Platform        = platform;
+			made.Scope           = aScope;
+			made.Versions        = { "1.5.20-fixture" };
+			made.LaunchArguments = { "--fixture-no-customizations" };
+			return made;
+		};
+		const auto turn = [] {
+			auto input                = request(core::git_host_id{ 1U }, core::antigravity_acp_profile_id);
+			input.NativeAgentIdentity = "incarnation";
+			input.NativeScope         = "agent-tab";
+			auto brief                = core::review_brief_input{ .Title = "Bound the retry" };
+			auto file                 = core::brief_changed_file{ };
+			file.Path                 = "src/retry.cpp";
+			file.Patch                = "@@ -1,2 +1,3 @@\n int attempts;\n+int limit;\n";
+			brief.Files.push_back(std::move(file));
+			input.Context.Brief = core::bound_review_brief(std::move(brief));
+			return input;
+		};
+		const auto sent    = [](const application::agent_launch_request& aLaunch) { return aLaunch.Input + aLaunch.DeferredContext; };
+		const auto refused = [](const harness& aTest, const std::string_view aWords) {
+			return !aTest.Projection.Finished.empty() && aTest.Projection.Finished.back().Outcome == application::agent_run_outcome::failed_to_start
+				&& aTest.Projection.Finished.back().RefusalReason.find(aWords) != std::string::npos && aTest.Projection.Finished.back().RefusalReason.find("Nothing was sent.") != std::string::npos;
+		};
+
+		// No qualified scope: nothing is made or started.
+		{
+			std::filesystem::create_directories(root / "shipped");
+			auto test = harness{ root / "shipped" };
+			test.Host.set_antigravity_qualifications({ }, platform);
+			test.Host.observe(core::application_session_id{ 1U }, authority(core::git_host_id{ 1U }), binding(core::git_host_id{ 1U }));
+			test.Host.dispatch(turn());
+			test.settle();
+			expect(test.Processes.Starts == 0U && test.Workspaces.Starts == 0U && refused(test, "hasn't been qualified for review on this computer"),
+				   "with no qualified scope nothing is made or started, and no review content is sent");
+		}
+
+		// [[BPR-2429]]. A record naming BetterPullReview's own settings folder:
+		// with no folder nothing starts; with one, the settings are written
+		// first and the folder is named first after `acp`.
+		{
+			auto owned              = record(core::agent_review_scope::review_context);
+			owned.OwnSettingsFolder = true;
+			std::filesystem::create_directories(root / "unowned");
+			auto bare = harness{ root / "unowned" };
+			bare.Host.set_antigravity_qualifications({ owned }, platform);
+			bare.Host.observe(core::application_session_id{ 1U }, authority(core::git_host_id{ 1U }), binding(core::git_host_id{ 1U }));
+			bare.Host.dispatch(turn());
+			bare.settle();
+			expect(bare.Processes.Starts == 0U, "a record naming a folder starts nothing when the host has none");
+
+			std::filesystem::create_directories(root / "owned");
+			const auto folder = root / "owned" / "Profile Data" / "antigravity-v1";
+			auto       test   = harness{ root / "owned" };
+			test.Host.set_antigravity_qualifications({ owned }, platform, folder);
+			test.Host.observe(core::application_session_id{ 1U }, authority(core::git_host_id{ 1U }), binding(core::git_host_id{ 1U }));
+			test.Host.dispatch(turn());
+			test.settle();
+			expect(test.Processes.Starts == 1U, "under its own folder the review starts");
+			const auto& launched = *test.Processes.LastRequest;
+			const auto  acp      = std::ranges::find(launched.Arguments, std::string{ "acp" });
+			expect(acp != launched.Arguments.end() && std::next(acp) != launched.Arguments.end() && *std::next(acp) == "--gemini-dir=" + folder.string(),
+				   "the folder is named first after acp");
+			auto in = std::ifstream{ folder / "antigravity-cli" / "settings.json", std::ios::binary };
+			expect(std::string{ std::istreambuf_iterator<char>{ in }, std::istreambuf_iterator<char>{ } } == core::antigravity_settings_document(),
+				   "BetterPullReview's settings are in the folder before the start");
+		}
+
+		// Review context only: no checkout, an empty folder, the patches as text.
+		std::filesystem::create_directories(root / "context");
+		auto test = harness{ root / "context" };
+		test.Host.set_antigravity_qualifications({ record(core::agent_review_scope::review_context) }, platform);
+		test.Host.observe(core::application_session_id{ 1U }, authority(core::git_host_id{ 1U }), binding(core::git_host_id{ 1U }));
+		test.Host.dispatch(turn());
+		test.settle();
+		expect(test.Processes.Starts == 1U && test.Workspaces.Starts == 0U, "Review context only materializes no checkout");
+		const auto& launched = *test.Processes.LastRequest;
+		const auto  folder   = root / "context" / "review-context";
+		expect(std::filesystem::path{ launched.WorkingDirectory } == folder && std::filesystem::is_directory(folder) && std::filesystem::is_empty(folder),
+			   "it runs in an empty folder BetterPullReview owns: " + launched.WorkingDirectory);
+		expect(launched.Qualification == record(core::agent_review_scope::review_context) && std::ranges::contains(launched.Arguments, std::string{ "--fixture-no-customizations" }),
+			   "under its record, whose launch arguments it carries");
+		expect(sent(launched).find("brief.workspace\treview_context_only\n") != std::string::npos && sent(launched).find("+int limit;") != std::string::npos
+				   && sent(launched).find("brief.scope\tReview context only: you have no checkout") != std::string::npos && sent(launched).find("git diff ") == std::string::npos,
+			   "the brief says Review context only and carries each file's patch; no diff command is named");
+		const auto scope = application::native_scope_key(authority(core::git_host_id{ 1U }), "incarnation", "agent-tab");
+		expect(test.NativeSessions.Records.contains(scope) && test.NativeSessions.Records.at(scope).ReviewScope == core::agent_review_scope::review_context && !test.NativeSessions.Records.at(scope).Workspace,
+			   "the conversation is bound to Review context only, with no workspace");
+
+		// The same conversation where only a checkout is qualified now: refused, history kept.
+		test.Host.set_antigravity_qualifications({ record(core::agent_review_scope::checkout) }, platform);
+		test.Host.dispatch(turn());
+		test.settle();
+		expect(test.Processes.Starts == 1U && test.Workspaces.Starts == 0U && refused(test, "This conversation runs in Review context only")
+				   && refused(test, "Choose New session to ask in this pull request's read-only checkout instead"),
+			   "a conversation whose scope is no longer qualified is refused, naming the scope that is");
+		expect(test.NativeSessions.Records.contains(scope) && test.NativeSessions.Records.at(scope).ReviewScope == core::agent_review_scope::review_context,
+			   "and keeps its binding and history");
+
+		// A checkout conversation runs in the checkout; the patches stay home.
+		{
+			std::filesystem::create_directories(root / "checkout");
+			auto checkout = harness{ root / "checkout" };
+			checkout.Host.set_antigravity_qualifications({ record(core::agent_review_scope::review_context), record(core::agent_review_scope::checkout) }, platform);
+			checkout.Host.observe(core::application_session_id{ 1U }, authority(core::git_host_id{ 1U }), binding(core::git_host_id{ 1U }));
+			checkout.Host.dispatch(turn());
+			checkout.settle();
+			expect(checkout.Processes.Starts == 1U && checkout.Workspaces.Starts == 1U && checkout.Processes.LastRequest->Qualification->Scope == core::agent_review_scope::checkout
+					   && sent(*checkout.Processes.LastRequest).find("+int limit;") == std::string::npos && sent(*checkout.Processes.LastRequest).find("brief.workspace\treview_context_only") == std::string::npos,
+				   "where the checkout is qualified it is preferred, and the brief carries no patch");
+			expect(checkout.NativeSessions.Records.at(scope).ReviewScope == core::agent_review_scope::checkout, "and the conversation is bound to it");
+		}
+
+		// The agent's own MCP configuration, and a deferred grant, refuse first.
+		{
+			std::filesystem::create_directories(root / "mcp");
+			auto own = harness{ root / "mcp" };
+			own.Host.set_antigravity_qualifications({ record(core::agent_review_scope::review_context) }, platform);
+			own.Host.observe(core::application_session_id{ 1U }, authority(core::git_host_id{ 1U }), binding(core::git_host_id{ 1U }));
+			auto asked       = turn();
+			asked.McpServers = core::agent_mcp_servers::own;
+			own.Host.dispatch(std::move(asked));
+			own.settle();
+			expect(own.Processes.Starts == 0U && refused(own, "Set MCP servers to Off"), "an entry using the agent's own MCP configuration must select Off first");
+			auto granted          = turn();
+			granted.ScratchFolder = true;
+			own.Host.dispatch(std::move(granted));
+			own.settle();
+			expect(own.Processes.Starts == 0U && refused(own, "scratch folders, builds"), "a deferred grant cannot launch");
+			// RFC-BPR-0132 AC03: Antigravity refuses own web search, refuses
+			// unqualified Search only before starting anything, and launches
+			// with --agent=bpr-review-search only where a record qualifies it.
+			auto ownSearch      = turn();
+			ownSearch.WebSearch = core::agent_web_search::own;
+			own.Host.dispatch(std::move(ownSearch));
+			own.settle();
+			expect(own.Processes.Starts == 0U && refused(own, "doesn't offer Use the agent's own configuration"), "Antigravity refuses own web search before starting");
+			auto unqualifiedSearch      = turn();
+			unqualifiedSearch.WebSearch = core::agent_web_search::search_only;
+			own.Host.dispatch(std::move(unqualifiedSearch));
+			own.settle();
+			expect(own.Processes.Starts == 0U && refused(own, "hasn't been qualified for review"), "Antigravity Search only refuses when only an Off record exists");
+			auto searchRecord              = record(core::agent_review_scope::review_context);
+			searchRecord.LaunchArguments   = { "--include-default-customizations=false", "--sandbox", "--agent=bpr-review-search" };
+			searchRecord.OwnSettingsFolder = true;
+			searchRecord.WebSearch         = core::agent_web_search::search_only;
+			own.Host.set_antigravity_qualifications({ record(core::agent_review_scope::review_context), searchRecord }, platform, root / "search-settings");
+			auto qualifiedSearch      = turn();
+			qualifiedSearch.WebSearch = core::agent_web_search::search_only;
+			own.Host.dispatch(std::move(qualifiedSearch));
+			own.settle();
+			expect(own.Processes.Starts == 1U && own.Processes.LastRequest
+					   && std::ranges::contains(own.Processes.LastRequest->Arguments, std::string{ "--agent=bpr-review-search" })
+					   && std::filesystem::exists(root / "search-settings" / "config/agents/bpr-review-search/agent.md"),
+				   "qualified Search only writes bpr-review-search/agent.md and launches with --agent=bpr-review-search");
+		}
+
+		// The folder Review context only runs in must be empty.
+		std::ofstream{ folder / "left-behind.txt" } << "written\n";
+		auto fresh                         = turn();
+		fresh.NativeStartAtCurrentRevision = true;
+		test.NativeSessions.Records.erase(scope);
+		test.Host.set_antigravity_qualifications({ record(core::agent_review_scope::review_context) }, platform);
+		test.Host.dispatch(std::move(fresh));
+		test.settle();
+		expect(test.Processes.Starts == 1U && !test.Projection.Finished.empty() && test.Projection.Finished.back().RefusalReason.find("should be empty and is not") != std::string::npos,
+			   "a folder something wrote in is refused, kept for the reviewer to look at");
+	}
+} // namespace
+
 auto main(const int aCount, char** aArguments) -> int
 {
 	if (aCount == 2 && std::string_view{ aArguments[1] } == "--large-entry-project") {
@@ -3317,6 +3503,7 @@ auto main(const int aCount, char** aArguments) -> int
 	test_the_brief_names_the_workspace_that_was_made();
 	test_a_run_has_no_time_limit_unless_one_is_set();
 	test_a_tour_prompt_past_the_chat_bound_reaches_the_agent_once();
+	test_antigravity_review_scope();
 	std::cout << "agent-invocation-host-tests:pass\n";
 	return EXIT_SUCCESS;
 }

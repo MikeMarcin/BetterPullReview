@@ -30,12 +30,16 @@ namespace bpr::core {
 		codex_jsonl_exec,
 		claude_stream_json,
 		external_terminal,
+		/// RFC-BPR-0131 ([[BPR-2422]]). Antigravity CLI's `agy acp`: the
+		/// Agent Client Protocol, version 1. Appended, so every stored
+		/// protocol value and entry profile identity keeps its meaning.
+		antigravity_acp,
 	};
 
-	inline constexpr std::size_t agent_protocol_count = 4U;
+	inline constexpr std::size_t agent_protocol_count = 5U;
 
 	static_assert(
-		static_cast<std::size_t>(agent_protocol::external_terminal) + 1U
+		static_cast<std::size_t>(agent_protocol::antigravity_acp) + 1U
 			== agent_protocol_count,
 		"agent_protocol_count must cover every declared protocol");
 
@@ -117,7 +121,8 @@ namespace bpr::core {
 
 	/// \brief [[BPR-1282]]. The harness a profile runs, as a person names it:
 	/// "Claude" for Claude's stream protocol, "Codex" for either Codex
-	/// protocol, and a custom harness by its profile's own display name.
+	/// protocol, "Antigravity" for Antigravity's ACP ([[BPR-2422]]), and a
+	/// custom harness by its profile's own display name.
 	/// Words about a send name this, never a fixed harness.
 	[[nodiscard]] auto harness_name(const agent_profile& aProfile) -> std::string;
 
@@ -126,6 +131,8 @@ namespace bpr::core {
 	inline constexpr agent_profile_id codex_jsonl_profile_id{ 2U };
 	inline constexpr agent_profile_id claude_stream_json_profile_id{ 3U };
 	inline constexpr agent_profile_id external_terminal_profile_id{ 4U };
+	/// RFC-BPR-0131 ([[BPR-2422]]).
+	inline constexpr agent_profile_id antigravity_acp_profile_id{ 5U };
 
 	/// \brief Returns the immutable profiles shipped with BetterPullReview.
 	///

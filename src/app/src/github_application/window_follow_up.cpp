@@ -94,7 +94,7 @@ namespace bpr::app {
 		FollowUpProcessProbe = std::make_unique<composition_agent_process_launcher_probe>(*FollowUpProcess);
 		// [[BPR-2177]]. A tests-on build's rounds keep to the fixture agent.
 		if (Fixture) {
-			FollowUpProcessProbe->set_admission(fixture_agent_admission());
+			FollowUpProcessProbe->set_admission(fixture_agent_admission(), fixture_agent_admission(true));
 		}
 		auto& launcher = static_cast<application::agent_process_port&>(*FollowUpProcessProbe);
 	#else
@@ -122,6 +122,7 @@ namespace bpr::app {
 				return qEnvironmentVariable(aName.c_str()).toStdString();
 			},
 			*FollowUpEffects, DecisionLane, *FollowUpProjection, nullptr, NativeAgentSessions.get(), DiagnosticLog.get());
+		FollowUpSession->set_antigravity_qualifications(antigravity_qualified(), application::current_agent_host_platform(), antigravity_settings_folder());
 		// A round asked while the last one retired starts once it has.
 		FollowUpSession->set_retired_observer([this] {
 			if (!Closing) {

@@ -7,6 +7,7 @@
 #include "bpr/adapters/sqlite/agent_setup_store.hpp"
 #include "bpr/adapters/sqlite/workbench_settings_store.hpp"
 #include "bpr/application/agent_configuration_exchange.hpp"
+#include "bpr/application/launch_options.hpp"
 #include "bpr/application/writing_hooks.hpp"
 #include "bpr/core/prompt_features.hpp"
 #include "scratch_root.hpp"
@@ -160,11 +161,17 @@ try {
 	work.BuildsAndTests          = true;
 	work.ScratchStarts           = false;
 	work.Identity                = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-	auto claude                  = core::preset_agent_entry(core::setup_agent::claude_code, core::codex_protocol_choice::app_server, { });
-	claude.Id                    = 2U;
-	claude.Identity              = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-	senderAgents.Agents          = { work, claude };
-	senderAgents.PreferredAgent  = 2U;
+	// RFC-BPR-0134 ([[BPR-2486]], AC11). Its command line written its own way.
+	work.Launch                 = core::launch_profile{ .Base    = core::launch_standard::claude_launcher,
+														.Folders = core::launch_value_form::separate,
+														.Rules   = core::launch_list_form::commas,
+														.Yours   = { { .After = core::launch_part::print, .Arguments = { "--acme-workdir={workspace}" } } } };
+	work                        = core::fit_entry_launch(work);
+	auto claude                 = core::preset_agent_entry(core::setup_agent::claude_code, core::codex_protocol_choice::app_server, { });
+	claude.Id                   = 2U;
+	claude.Identity             = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+	senderAgents.Agents         = { work, claude };
+	senderAgents.PreferredAgent = 2U;
 	expect(adapters::sqlite::make_agent_setup_store(sender)->store(senderAgents), "the sender's agents are stored");
 	store_hook(sender, core::writing_hook::comment, "State the problem in two sentences. /team-style");
 	const auto senderStore = adapters::sqlite::make_agent_configuration_store(sender);
@@ -228,7 +235,7 @@ try {
 	// AC01: bind the custom agent to this computer's program; Claude Code is
 	// found by setup. Relaxed checks and builds are not accepted.
 	const auto choices = std::vector<core::agent_import_choice>{
-		{ .Item = 0U, .Action = core::agent_import_action::add, .Program = "/opt/recipient/claude-wrapper" },
+		{ .Item = 0U, .Action = core::agent_import_action::add, .Program = "/opt/recipient/claude-wrapper", .AcceptHardening = true },
 		{ .Item = 1U, .Action = core::agent_import_action::add },
 	};
 	auto outcome = std::optional<application::agent_configuration_host::applied>{ };
@@ -244,6 +251,19 @@ try {
 	const auto& added = after->Agents[1];
 	expect(added.Name == "Work Claude" && added.Program == "/opt/recipient/claude-wrapper" && added.Arguments == work.Arguments && added.Model == "opus", "equivalent configured behaviour");
 	expect(added.StrictRunChecks && !added.BuildsAndTests && !added.ScratchStarts, "strict, no builds, scratch Off as requested");
+	// RFC-BPR-0134 ([[BPR-2486]], AC11). Stored and read back, the imported
+	// profile renders the sender's arguments for every kind of run.
+	expect(added.Launch == work.Launch, "the launch profile is stored as the sender had it");
+	// The capabilities stay the recipient's choice; the profile is compared.
+	auto senderShape            = work;
+	senderShape.StrictRunChecks = added.StrictRunChecks;
+	senderShape.BuildsAndTests  = added.BuildsAndTests;
+	senderShape.ScratchStarts   = added.ScratchStarts;
+	for (const auto kind : { application::launch_run_kind::question, application::launch_run_kind::review, application::launch_run_kind::writing, application::launch_run_kind::drafting }) {
+		const auto theirs = application::preview_entry_launch(senderShape, kind);
+		const auto ours   = application::preview_entry_launch(added, kind);
+		expect(!ours.Arguments.empty() && ours.Arguments == theirs.Arguments, std::string{ "AC11: the same arguments for a " } + std::string{ application::stable_name(kind) } + " run");
+	}
 	expect(added.Identity.size() == 32U && added.Identity != work.Identity && after->Agents[2].Identity != claude.Identity, "new identities, none carried over");
 	expect(after->Agents[2].Preset == core::setup_agent::claude_code && after->Agents[2].Program.empty(), "Claude Code is the recipient's own, looked for at launch");
 	expect(after->RunLimitMinutes == 5U && after->ScratchLimitMiB == 512U && after->PreferredAgent == 0U, "unrelated agent settings are kept");

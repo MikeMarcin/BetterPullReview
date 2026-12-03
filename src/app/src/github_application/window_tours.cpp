@@ -1057,7 +1057,7 @@ namespace bpr::app {
 		TourProcessProbe = std::make_unique<composition_agent_process_launcher_probe>(*TourProcess);
 		// [[BPR-2177]]. The tour's runs keep to the fixture agent too.
 		if (Fixture) {
-			TourProcessProbe->set_admission(fixture_agent_admission());
+			TourProcessProbe->set_admission(fixture_agent_admission(), fixture_agent_admission(true));
 		}
 		auto& launcher = static_cast<application::agent_process_port&>(*TourProcessProbe);
 	#else
@@ -1086,6 +1086,7 @@ namespace bpr::app {
 				return qEnvironmentVariable(aName.c_str()).toStdString();
 			},
 			TourAgentEffects, DecisionLane, *TourProjection, nullptr, NativeAgentSessions.get(), DiagnosticLog.get());
+		TourSession->set_antigravity_qualifications(antigravity_qualified(), application::current_agent_host_platform(), antigravity_settings_folder());
 		// [[BPR-2181]]. The tour session's retirement event releases the
 		// feedback queued for its draft.
 		TourSession->set_retired_observer([this] { tour_runtime_retired(); });

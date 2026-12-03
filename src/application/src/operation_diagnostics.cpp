@@ -153,6 +153,7 @@ namespace bpr::application {
 		case core::agent_setup_failure::instructions_not_followed:  return failure::unsupported;
 		case core::agent_setup_failure::output_unreadable:          return failure::status_unreadable;
 		case core::agent_setup_failure::working_directory_mismatch: return failure::workspace_unavailable;
+		case core::agent_setup_failure::unsupported_version:        return failure::unsupported;
 		}
 		return failure::failed_to_start;
 	}

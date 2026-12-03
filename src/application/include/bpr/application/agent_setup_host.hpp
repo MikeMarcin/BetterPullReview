@@ -6,12 +6,14 @@
 #include "bpr/application/agent_setup_preferences.hpp"
 #include "bpr/application/claude_process_wrapper.hpp"
 #include "bpr/application/diagnostic_log_port.hpp"
+#include "bpr/application/launch_options.hpp"
 #include "bpr/application/port.hpp"
 #include "bpr/core/agent_entry.hpp"
 #include "bpr/core/agent_profile.hpp"
 #include "bpr/core/agent_setup.hpp"
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
@@ -35,6 +37,9 @@ namespace bpr::application {
 		instructions_probe,
 		/// A custom Claude agent's one short stream JSON turn.
 		protocol_probe,
+		/// RFC-BPR-0131 ([[BPR-2426]]). Antigravity CLI's version command and
+		/// its bounded ACP `initialize` and `session/new`; no prompt.
+		acp_session,
 	};
 
 	/// \brief What the presentation is given, as values.
@@ -161,6 +166,23 @@ namespace bpr::application {
 		/// Optional process admission for review-free catalog probes. Applies
 		/// the host's configured executable boundary on the check lane.
 		std::function<std::optional<std::string>(const std::string&)> AdmitCatalogProgram;
+		/// RFC-BPR-0131 ([[BPR-2426]]). Optional admission for every program
+		/// Antigravity CLI's Check and catalog probe start (its version
+		/// command and `agy acp`): the program to run, or none, and nothing
+		/// starts. A tests-on build admits only its fixture `agy`.
+		std::function<std::optional<std::string>(const std::string&)> AdmitAntigravityProgram;
+		/// RFC-BPR-0131 ([[BPR-2427]]). The recorded qualifications Antigravity
+		/// CLI's Check and catalog probe start under, read for `Platform`
+		/// (`core::antigravity_check_qualification`). With none for the
+		/// platform no `agy acp` starts: the Check says it is not qualified
+		/// here. A shipped build carries the shipped table, empty until
+		/// BPR-2429; a tests-on composition, its fixture's.
+		std::vector<core::antigravity_qualification> AntigravityQualifications{ core::shipped_antigravity_qualifications().begin(), core::shipped_antigravity_qualifications().end() };
+		core::agent_host_platform                    Platform = current_agent_host_platform();
+		/// RFC-BPR-0131 amendment of 2026-11-29 ([[BPR-2429]]). The profile's
+		/// own Antigravity settings folder, for a record that names one. A
+		/// signed-out Check's detail starts `sign in: ` and the command.
+		std::filesystem::path AntigravitySettingsFolder;
 	};
 
 	/// \brief [[BPR-1749]], RFC-BPR-0092 M2. The host half of agent
@@ -173,7 +195,12 @@ namespace bpr::application {
 	/// (Q3 A) runs the chosen agent's own status command and `--version` on
 	/// the check lane through the host's own process port, each bounded by
 	/// `agent_status_timeout_milliseconds`, with no review context; Stop
-	/// cancels it. The plain-text harness has no status command: its check
+	/// cancels it. RFC-BPR-0131 ([[BPR-2426]]): Antigravity CLI is found at
+	/// its saved program, else on `PATH`, else in its installer's folder, and
+	/// its check runs `agy --version` and a bounded ACP `initialize` and
+	/// `session/new` (closed when advertised) in an empty folder of its own,
+	/// all within that one bound and never a prompt; the session's options
+	/// are its catalog. The plain-text harness has no status command: its check
 	/// passes when its program can be run. The core decides rows, the choice
 	/// and the step; this host never rewrites a verdict.
 	///
@@ -232,6 +259,26 @@ namespace bpr::application {
 		using agent_entry_answer = std::function<void(std::optional<core::agent_entry_refusal>)>;
 		void add_agent(core::agent_entry aEntry, bool aPrefer = false, agent_entry_answer aAnswered = { });
 		void update_agent(core::agent_entry aEntry, agent_entry_answer aAnswered = { });
+		/// \brief RFC-BPR-0134 ([[BPR-2484]], AC07). Test this agent: one
+		/// launch of a review's real shape for \p aEntry as it stands in Edit
+		/// agent (saved or not), on its own Program and model, in temporary
+		/// folders removed afterwards. Answers on the decision lane with the
+		/// row and the kept result; nothing is saved. Only when asked: never
+		/// on save, import or startup. One test at a time, and none while a
+		/// check runs; `stop_test` ends it.
+		using launch_test_answer = std::function<void(launch_test_outcome)>;
+		void test_entry(core::agent_entry aEntry, launch_test_answer aAnswered);
+		/// \brief RFC-BPR-0134 ([[BPR-2485]], decision 5). Find a command
+		/// line that works, after a failed test of \p aEntry that showed
+		/// \p aFirst: the offered edits tried in order, one short request
+		/// each, at most `core::launch_find_most_requests` in all with the
+		/// failed test, stopping at the first row that passes
+		/// (`find_working_launch`). Only when asked; nothing is saved.
+		/// Answers on the decision lane with the rows tried (none when
+		/// nothing could run).
+		using launch_find_answer = std::function<void(std::vector<launch_find_row>)>;
+		void find_command_line(core::agent_entry aEntry, core::launch_test_observation aFirst, launch_find_answer aAnswered);
+		void stop_test();
 		void remove_agent(std::uint32_t aId);
 		void move_agent(std::uint32_t aId, int aDelta);
 		void prefer_agent(std::uint32_t aId);
@@ -278,6 +325,9 @@ namespace bpr::application {
 		[[nodiscard]] auto is_quiescent() const noexcept -> bool;
 
 	private:
+		/// The program a test of \p aEntry starts, or none after answering
+		/// \p aAnswered why nothing can be tested now.
+		[[nodiscard]] auto test_program(const core::agent_entry& aEntry, launch_test_answer& aAnswered) -> std::optional<std::string>;
 		struct implementation;
 		std::shared_ptr<implementation> Implementation;
 	};

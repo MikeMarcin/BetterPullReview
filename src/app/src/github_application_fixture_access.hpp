@@ -91,6 +91,10 @@ namespace bpr::app::detail {
 		/// in ten files, one of them branching, for judging Threads
 		/// against its prototype.
 		conversations_v1,
+		/// [[BPR-2471]]. conversations-v1 with two of its viewer's threads
+		/// outdated and two questions of the viewer's nobody answered, for
+		/// judging Discuss's Threads you're in.
+		threads_im_in_v1,
 		/// [[BPR-1676]]. A made-up game engine pull request whose code changes
 		/// in place, with eight labelled threads on the changed lines, for the
 		/// promotional captures.
@@ -652,6 +656,10 @@ namespace bpr::app::detail {
 		/// on; the external terminal has none and refuses one by design.
 		std::optional<std::filesystem::path> CodexAgentExecutable;
 		std::optional<std::filesystem::path> ClaudeAgentExecutable;
+		/// [[BPR-2423]]. Points Antigravity CLI's built-in profile at a
+		/// fixture `agy`; a person's session on a tests-on build sets the
+		/// fixture agent's own.
+		std::optional<std::filesystem::path> AntigravityAgentExecutable;
 		/// [[BPR-1916]]. The home folder whose `.claude/skills`,
 		/// `.agents/skills` and `.codex/skills` stand in for the person's.
 		std::optional<std::filesystem::path> PersonalSkillHome;
@@ -670,6 +678,10 @@ namespace bpr::app::detail {
 		/// as `ClaudeSearch` is for `claude`. Absent, the application's
 		/// environment and Codex's usual folders are searched, as shipped.
 		std::optional<claude_search_environment> CodexSearch;
+		/// RFC-BPR-0131 ([[BPR-2426]]). Where `agy` is looked for, as
+		/// `CodexSearch` is for `codex`. Absent, a fixture course finds no
+		/// Antigravity CLI.
+		std::optional<claude_search_environment> AntigravitySearch;
 		std::optional<std::filesystem::path>     GitExecutable;
 		// RFC-BPR-0016. Composes a registered device capability against the
 		// recorded BPR-0276 grant so the enrollment reaches the real vault.
@@ -2729,7 +2741,7 @@ namespace bpr::app::detail {
 			-> application::mcp_helper_refusal;
 		/// \brief [[BPR-2177]]. Whether this run's launch guard admits a program.
 		/// The program it would start, or none when it refuses.
-		[[nodiscard]] static auto fixture_agent_admits(const github_application& aApplication, const std::string& aExecutable) -> std::optional<std::string>;
+		[[nodiscard]] static auto fixture_agent_admits(const github_application& aApplication, const std::string& aExecutable, bool aStrict = false) -> std::optional<std::string>;
 		[[nodiscard]] static auto agent_host_policies(const github_application& aApplication) -> agent_host_policy_evidence;
 		[[nodiscard]] static auto agent_invocation_evidence(
 			const github_application& aApplication) noexcept

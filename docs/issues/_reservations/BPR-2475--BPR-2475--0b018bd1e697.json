@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2475"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Draft comment from a report moves the drawer",
+  "created": "2026-12-03T06:00:55.852899+00:00",
+  "base": "061fc92b31b192fbb7652c31ac1d8836a7f53ed9"
+}

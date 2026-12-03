@@ -160,6 +160,14 @@ review does, because GitHub then drops the request. The verdict pill keeps
 saying what the earlier review was. Never on a pull request the viewer
 authored.
 
+**Seen is the pull request as it stands** ([[BPR-2049]], [[BPR-2476]]).
+Seen on the current head takes the row out of `changed since my review`
+until the next push, and the host marks every comment there is then read,
+as Mark all comments as read does. So a reply that came with the commits
+does not hold the row in `new comments or author replies`; a reply after
+Seen does. Nothing is written to GitHub. Home's unread count follows the
+read state whenever the open pull request's cards are republished.
+
 **Authored comes after the reviewer-facing buckets.** Waiting on somebody else
 is not work this reviewer can do, so it must not displace work they can.
 

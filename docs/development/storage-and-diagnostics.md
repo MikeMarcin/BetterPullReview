@@ -102,9 +102,14 @@ in two steps that each finish or leave nothing changed, so a stop part-way
 finishes at the next start. Agent workspaces are removed first, through their
 exact ownership records, while the conversations that name them still exist.
 One another app holds, or whose ownership cannot be verified, stays, and so
-do the conversations that record it; the notice says so. No category touches
-Claude Code's or Codex's own session files under their home folders: they
-belong to those tools.
+do the conversations that record it; the notice says so. **Agent sessions**
+also removes `antigravity-v1` in the profile folder: the Antigravity CLI
+settings BetterPullReview writes and the Antigravity sessions of the reviews
+it started. No category touches Claude Code's, Codex's or Antigravity CLI's
+own sessions, history, logs or sign-in under their home folders: they belong
+to those tools, and the notice lists them among what stays. On macOS
+Antigravity CLI's sign-in is its own Keychain entry, which it shares with
+BetterPullReview's folder, and that stays too.
 
 **Connections** signs this profile out and opens at **Sign in to GitHub**; the
 app connects through gh again only when you choose **Use GitHub CLI**. It

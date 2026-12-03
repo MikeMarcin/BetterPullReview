@@ -642,18 +642,33 @@ namespace bpr::app {
 					}
 					return;
 				}
+				// [[BPR-2476]]. A kept Seen also reads the comments it was
+				// pressed over, so Home counts none of them as new.
+				auto pressed = aIntent;
 				if (!aAnswer) {
-					QueueHost->apply(std::move(aIntent));
+					QueueHost->apply(std::move(aIntent), [this, weak = std::weak_ptr<const int>{ WindowLifetime }, seen = std::move(pressed)](const application::queue_seen_outcome aOutcome) {
+						if (!weak.expired() && !Closing && aOutcome == application::queue_seen_outcome::recorded) {
+							read_conversations_seen(seen, { });
+						}
+					});
 					return;
 				}
-				QueueHost->apply(std::move(aIntent), [this, weak = std::weak_ptr<const int>{ WindowLifetime }, answer = std::move(aAnswer)](const application::queue_seen_outcome aOutcome) {
+				QueueHost->apply(std::move(aIntent), [this, weak = std::weak_ptr<const int>{ WindowLifetime }, answer = std::move(aAnswer), seen = std::move(pressed)](const application::queue_seen_outcome aOutcome) {
 					if (weak.expired() || Closing) {
 						return;
 					}
-					const auto* const preferences = Profile->WorkbenchPreferences.get();
-					const auto&       accepted    = preferences != nullptr ? preferences->accepted() : std::optional<application::workbench_profile_preferences>{ };
-					answer(core::decide_seen_finish(accepted ? accepted->Behaviour.FinishReview : core::review_finish_settings{ },
-													aOutcome == application::queue_seen_outcome::recorded));
+					const auto finish = [this, answer, recorded = aOutcome == application::queue_seen_outcome::recorded] {
+						const auto* const preferences = Profile->WorkbenchPreferences.get();
+						const auto&       accepted    = preferences != nullptr ? preferences->accepted() : std::optional<application::workbench_profile_preferences>{ };
+						answer(core::decide_seen_finish(accepted ? accepted->Behaviour.FinishReview : core::review_finish_settings{ }, recorded));
+					};
+					// The review closes once its comments are read: closing it
+					// closes the ledger, which cancels a write still queued.
+					if (aOutcome == application::queue_seen_outcome::recorded) {
+						read_conversations_seen(seen, finish);
+						return;
+					}
+					finish();
 				});
 			});
 		// [[BPR-1407]]. Home's row ages are measured to discovery's clock.
@@ -944,6 +959,18 @@ namespace bpr::app {
 			}
 			BuiltInProfilesOffered = true;
 		}
+		// [[BPR-2423]]. A fixture `agy` stands for Antigravity CLI, so its
+		// built-in profile is offered (`offered_agent_profiles`).
+		if (AntigravityAgentExecutable.has_value()) {
+			const auto antigravity = std::ranges::find(agentProfiles, core::antigravity_acp_profile_id, &core::agent_profile::Id);
+			if (antigravity != agentProfiles.end()) {
+				antigravity->Executable = AntigravityAgentExecutable->string();
+				if (FixtureAgentSession) {
+					antigravity->DisplayName = "Fixture agent (Antigravity)";
+				}
+			}
+			BuiltInProfilesOffered = true;
+		}
 	#endif
 	#if defined(BPR_BUILD_TESTING)
 		if (!DisableAgentProcessLauncherComposition) {
@@ -961,7 +988,7 @@ namespace bpr::app {
 			// fixture agent's, a course's stub, a search path it set); in a
 			// person's session every program must be one of those.
 			if (Fixture) {
-				AgentProcessProbe->set_admission(fixture_agent_admission());
+				AgentProcessProbe->set_admission(fixture_agent_admission(), fixture_agent_admission(true));
 			}
 		}
 		if (AgentProcessProbe != nullptr) {
@@ -1012,6 +1039,7 @@ namespace bpr::app {
 			// [[BPR-2377]]. A deleted session's own workspace is removed the
 			// way the expiry sweep removes one.
 			AgentHost->set_retained_workspace_files(RetainedWorkspaceFiles.get());
+			AgentHost->set_antigravity_qualifications(antigravity_qualified(), application::current_agent_host_platform(), antigravity_settings_folder());
 			// [[BPR-2007]], RFC-BPR-0104. Scratch folders sit beside the
 			// profile's data. Claude cannot match a rule to a quoted path, so a
 			// root whose path has a space (macOS's "Application Support") moves
@@ -1539,6 +1567,9 @@ namespace bpr::app {
 	#if defined(BPR_BUILD_TESTING)
 			if (Fixture) {
 				dependencies.AdmitCatalogProgram = fixture_agent_admission();
+				// [[BPR-2426]], AC08. Antigravity's Check and catalog start
+				// only the fixture `agy`, as its review does.
+				dependencies.AdmitAntigravityProgram = fixture_agent_admission(true);
 			}
 			// [[BPR-2177]], look ask-v003 (owner, 2026-11-14: "The footer does
 			// not say fixture agent"): the setup, Check and Settings name it.
@@ -1546,7 +1577,10 @@ namespace bpr::app {
 				dependencies.Names = { { core::setup_agent::claude_code, "Fixture agent" }, { core::setup_agent::codex, "Fixture agent (Codex)" } };
 			}
 	#endif
-			AgentSetup = std::make_unique<application::agent_setup_host>(std::move(dependencies));
+			// RFC-BPR-0131 ([[BPR-2427]]).
+			dependencies.AntigravityQualifications = antigravity_qualified();
+			dependencies.AntigravitySettingsFolder = antigravity_settings_folder();
+			AgentSetup                             = std::make_unique<application::agent_setup_host>(std::move(dependencies));
 		}
 		AgentSetup->load();
 		// [[BPR-1750]], RFC-BPR-0092 D2. The profile's clone folders

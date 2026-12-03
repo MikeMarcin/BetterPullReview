@@ -70,7 +70,7 @@ namespace {
 		expect(core::setup_profile(setup_agent::codex, codex_protocol_choice::jsonl) == core::codex_jsonl_profile_id, "JSONL when chosen in Settings");
 		expect(core::setup_profile(setup_agent::claude_code, codex_protocol_choice::jsonl) == core::claude_stream_json_profile_id, "the Codex choice leaves Claude alone");
 		auto names = std::set<std::string_view>{ };
-		for (const auto agent : { setup_agent::claude_code, setup_agent::codex, setup_agent::plain_text_harness }) {
+		for (const auto agent : { setup_agent::claude_code, setup_agent::codex, setup_agent::plain_text_harness, setup_agent::antigravity_cli }) {
 			names.insert(core::stable_name(agent));
 		}
 		expect(names.size() == core::setup_agent_count, "each setup agent has its own stable name");
@@ -136,10 +136,11 @@ namespace {
 		const auto onGhes = core::agent_setup_rows(std::vector{ claude, codex }, profiles, ghes(), codex_protocol_choice::app_server);
 		expect(core::choose_setup_agent(onGhes, setup_agent::codex) == setup_agent::codex, "a saved Codex choice is taken on explicit GHES");
 
-		expect(core::searched_setup_agents(profiles, github_com(), codex_protocol_choice::app_server) == std::vector{ setup_agent::claude_code, setup_agent::codex },
-			   "github.com looks for Claude and Codex");
-		expect(core::searched_setup_agents(profiles, ghes(), codex_protocol_choice::app_server) == std::vector{ setup_agent::claude_code, setup_agent::codex },
-			   "explicit GHES looks for Claude and Codex too");
+		// [[BPR-2426]]. Antigravity CLI is looked for after them.
+		expect(core::searched_setup_agents(profiles, github_com(), codex_protocol_choice::app_server) == std::vector{ setup_agent::claude_code, setup_agent::codex, setup_agent::antigravity_cli },
+			   "github.com looks for Claude, Codex and Antigravity");
+		expect(core::searched_setup_agents(profiles, ghes(), codex_protocol_choice::app_server) == std::vector{ setup_agent::claude_code, setup_agent::codex, setup_agent::antigravity_cli },
+			   "explicit GHES looks for all three too");
 		expect(core::searched_setup_agents(profiles, without_codex(), codex_protocol_choice::app_server) == std::vector{ setup_agent::claude_code },
 			   "a host looks only for what it permits");
 	}

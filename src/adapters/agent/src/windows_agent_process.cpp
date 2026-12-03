@@ -620,6 +620,7 @@ namespace bpr::adapters::agent::detail {
 				, Deadline{ aDeadline }
 				, Cancelled{ aCancelled }
 				, SupervisorOwner{ aSupervisorOwner }
+				, CancelledNow{ [this] { return Cancelled() && !(GraceEnd && clock::now() < *GraceEnd); } }
 			{
 			}
 
@@ -632,7 +633,7 @@ namespace bpr::adapters::agent::detail {
 				// then waits on it for good. The child's output is read into
 				// order-keeping buffers while the request is written, as the
 				// POSIX transport reads while it writes.
-				return write_all(Input.get(), Process, aBytes, Deadline, Cancelled, [this] {
+				return write_all(Input.get(), Process, aBytes, Deadline, CancelledNow, [this] {
 					park_available(
 						Output.get(),
 						OutputBatchRemaining,
@@ -674,7 +675,7 @@ namespace bpr::adapters::agent::detail {
 
 			[[nodiscard]] auto wait() -> agent_protocol_wait_result override
 			{
-				if (Cancelled()) {
+				if (CancelledNow()) {
 					return { .Status = agent_protocol_wait_status::cancelled };
 				}
 				if (clock::now() >= Deadline) {
@@ -708,19 +709,29 @@ namespace bpr::adapters::agent::detail {
 					Job, Process, Input.get(), Output.get(), Error.get());
 			}
 
+			/// [[BPR-2424]]. Stop's cooperative grace for an ACP prompt.
+			[[nodiscard]] auto begin_grace(const int aMilliseconds) -> bool override
+			{
+				GraceEnd = clock::now() + std::chrono::milliseconds{ std::max(aMilliseconds, 0) };
+				return true;
+			}
+			void end_grace() noexcept override { GraceEnd.reset(); }
+
 		private:
-			unique_handle&            Input;
-			unique_handle&            Output;
-			unique_handle&            Error;
-			HANDLE                    Process;
-			HANDLE                    Job;
-			clock::time_point         Deadline;
-			const cancellation_probe& Cancelled;
-			unique_handle*            SupervisorOwner      = nullptr;
-			std::size_t               OutputBatchRemaining = 0U;
-			std::size_t               ErrorBatchRemaining  = 0U;
-			parked_output             ParkedOutput;
-			parked_output             ParkedError;
+			unique_handle&                   Input;
+			unique_handle&                   Output;
+			unique_handle&                   Error;
+			HANDLE                           Process;
+			HANDLE                           Job;
+			clock::time_point                Deadline;
+			const cancellation_probe&        Cancelled;
+			unique_handle*                   SupervisorOwner = nullptr;
+			std::optional<clock::time_point> GraceEnd;
+			cancellation_probe               CancelledNow;
+			std::size_t                      OutputBatchRemaining = 0U;
+			std::size_t                      ErrorBatchRemaining  = 0U;
+			parked_output                    ParkedOutput;
+			parked_output                    ParkedError;
 		};
 		[[nodiscard]] auto supervisor_executable() -> std::wstring
 		{

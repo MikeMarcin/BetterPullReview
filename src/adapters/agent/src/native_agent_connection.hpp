@@ -39,12 +39,18 @@ namespace bpr::adapters::agent::detail {
 		native_agent_connection(const native_agent_connection&)                    = delete;
 		auto operator=(const native_agent_connection&) -> native_agent_connection& = delete;
 
+		/// \brief Whether \p aRequest's turn may run on this process.
+		/// \details RFC-BPR-0131 AC06 ([[BPR-2425]]): an Antigravity ACP
+		/// connection is kept across a requested model or effort change; the
+		/// turn applies it with `session/set_config_option` before its prompt.
 		[[nodiscard]] auto matches(const application::agent_launch_request& aRequest) const -> bool
 		{
+			const auto settingsKept = Template.Protocol == core::agent_protocol::antigravity_acp || Template.Metadata.Requested == aRequest.Metadata.Requested;
 			return !Stopping.load() && Template.Protocol == aRequest.Protocol && Template.Executable == aRequest.Executable
 				&& Template.Arguments == aRequest.Arguments && Template.Environment == aRequest.Environment
 				&& Template.WorkingDirectory == aRequest.WorkingDirectory && Template.ReadOnlyTools == aRequest.ReadOnlyTools
-				&& Template.RunChecks == aRequest.RunChecks && Template.Metadata.Requested == aRequest.Metadata.Requested
+				&& Template.WebSearch == aRequest.WebSearch
+				&& Template.RunChecks == aRequest.RunChecks && Template.Qualification == aRequest.Qualification && settingsKept
 				&& Template.Metadata.Configured == aRequest.Metadata.Configured && Template.SkillStage == aRequest.SkillStage;
 		}
 		[[nodiscard]] auto done() const noexcept -> bool { return Done.load(); }

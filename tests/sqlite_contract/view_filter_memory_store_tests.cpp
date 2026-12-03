@@ -1,6 +1,7 @@
 // [[BPR-1844]]. `view-filters.sqlite3`: the remembered view filters round-trip
 // through a relaunch, damaged values degrade view by view, and a newer
-// build's row is left for that build.
+// build's row is left for that build. [[BPR-2492]], [[BPR-2494]]: Discuss's Fold
+// bots, Replies to you and Threads you're in too.
 #include "../support/test_expectation.hpp"
 #include "bpr/adapters/sqlite/storage_diagnostics.hpp"
 #include "bpr/adapters/sqlite/view_filter_memory_store.hpp"
@@ -59,8 +60,19 @@ try {
 	expect(adapters::sqlite::store_view_filter_memory(root, defaults), "a later write replaces the row");
 	expect(adapters::sqlite::load_view_filter_memory(root).Defaults == defaults, "and reads back whole");
 
+	// [[BPR-2492]]. Discuss's Fold bots round-trips as bit 2 of the same column.
+	{
+		auto withBots    = defaults;
+		withBots.Discuss = core::view_filter_choice{ .HideResolved = true, .FoldBots = true, .RepliesToMe = true, .Mine = true };
+		expect(adapters::sqlite::store_view_filter_memory(root, withBots), "Fold bots, Replies to you and Threads you're in are written with the other filters");
+		const auto bots = adapters::sqlite::load_view_filter_memory(root);
+		expect(bots.Defaults == withBots && !bots.Recovered && bots.Writable, "and a relaunch reads it back");
+		expect(adapters::sqlite::store_view_filter_memory(root, defaults), "turned off again, it is written off");
+		expect(adapters::sqlite::load_view_filter_memory(root).Defaults == defaults, "and reads back off");
+	}
+
 	// One damaged value: only its view is lost.
-	tamper(root, "UPDATE view_filters SET discuss=9 WHERE singleton=1");
+	tamper(root, "UPDATE view_filters SET discuss=64 WHERE singleton=1");
 	const auto damaged = adapters::sqlite::load_view_filter_memory(root);
 	expect(!damaged.Defaults.Discuss && damaged.Defaults.Threads == only_new && damaged.Defaults.ReviewComments == core::view_filter_choice{ } && damaged.Recovered && damaged.Writable,
 		   "an unknown value degrades its own view to nothing remembered and is reported");

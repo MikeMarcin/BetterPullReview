@@ -2638,9 +2638,15 @@ namespace {
 					expect(aWire.Correlation == viewerCorrelation, "private viewer check retains original session correlation");
 					return viewerHandler(aWire, aStop);
 				}
-				if (aWire.Correlation.Operation == read_operation::get_repository) {
+				if (aWire.Correlation.Operation == read_operation::get_pull_request) {
 					auto response = viewer_response();
-					response.Body = R"({"id":2001,"node_id":"R_repository","name":"review-repository","full_name":"octo-org/review-repository","owner":{"id":1001,"login":"octo-org","node_id":"O_organization"},"default_branch":"main","private":false,"visibility":"public","html_url":"https://github.com/octo-org/review-repository","archive_url":"https://api.github.com/repos/octo-org/review-repository/{archive_format}{/ref}"})";
+					response.Body = R"({
+						"id":3001,"node_id":"PR_17","number":17,"state":"open","title":"Fixture PR","body":null,
+						"changed_files":1,"commits":1,"draft":false,"merged":false,"user":null,
+						"base":{"ref":"main","sha":"1111111111111111111111111111111111111111","repo":{
+							"id":2001,"node_id":"R_repository","name":"review-repository","full_name":"octo-org/review-repository",
+							"owner":{"login":"octo-org"},"default_branch":"main","private":false,"size":0}},
+						"head":{"ref":"feature","sha":"2222222222222222222222222222222222222222","repo":null}})";
 					return github_wire_success{ .Correlation = aWire.Correlation, .Response = std::move(response) };
 				}
 				return github_wire_cancelled{ .Correlation = aWire.Correlation };
@@ -2652,12 +2658,13 @@ namespace {
 					progress.push_back(aProgress);
 					throw std::runtime_error{"observational subscriber failure"}; });
 			fixture.Effects.run_next();
-			static_cast<void>(require_one<application::github_pull_request_cancelled>(reads, "CLI PR read accepts repository success then reaches next read"));
+			static_cast<void>(require_one<application::github_pull_request_cancelled>(reads, "CLI PR metadata arrives before the cancelled files read"));
 			expect(progress.size() == 3U && progress[0] == application::github_read_progress{ .Phase = application::github_read_phase::metadata, .PagesReceived = 0U, .Sequence = 1U }
 					   && progress[1].PagesReceived == 1U && progress[1].Sequence == 2U
-					   && progress[2].PagesReceived == 1U && progress[2].Sequence == 3U,
+					   && progress[2] == application::github_read_progress{ .Phase = application::github_read_phase::files, .PagesReceived = 1U, .Sequence = 3U },
 				   "provider emits monotone start/received progress without counting private viewer preflights or altering completion");
-			expect(fixture.Transport->ReadRequests.size() == 24U, "repository read has preflight and postflight before next read preflight and dispatch");
+			expect(fixture.Transport->ReadRequests.size() == 24U && fixture.Transport->ReadRequests.back().Wire.Operation == read_operation::list_pull_request_files,
+				   "the observed CLI lease checks its account around the PR read and before dispatching the files read");
 			fixture.Transport->ReadHandler       = viewerHandler;
 			const auto before                    = fixture.Transport->CapabilityRequests.size();
 			changed                              = !postflight;

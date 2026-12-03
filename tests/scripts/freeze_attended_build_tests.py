@@ -107,7 +107,7 @@ def frozen_root(directory: Path, name: str, *, required: list[str], next_push: b
     executable.chmod(executable.stat().st_mode | stat.S_IXUSR)
     agents = root / "src" / freeze.BUILD / "fixture-agent"
     agents.mkdir(parents=True)
-    for name in ("claude", "codex"):
+    for name in ("claude", "codex", "agy"):
         (agents / name).write_text("#!/bin/sh\nexit 0\n")
     (root / "src/tests/fixtures/github/contracts/v1/conventional-comments-v1").mkdir(parents=True)
     (root / "launch.py").write_text(freeze.render_launcher(
@@ -181,6 +181,16 @@ def main() -> int:
         reaching = frozen_root(directory, "reaching", required=[], next_push=False, stand_in=STAND_IN.replace('echo "ATTENDED_HEAD', 'claude --version >/dev/null 2>&1\necho "ATTENDED_HEAD'))
         checked = launch(reaching, "--check")
         expect(checked.returncode == 1 and "REAL_AGENT_STARTED" in checked.stdout, f"an image that starts a real agent fails its check: {checked.stdout!r}")
+        # [[BPR-2423]], RFC-BPR-0131 AC08. So does one that starts a real
+        # Antigravity CLI found on PATH, and one whose build lacks the
+        # fixture `agy`.
+        antigravity = frozen_root(directory, "antigravity", required=[], next_push=False, stand_in=STAND_IN.replace('echo "ATTENDED_HEAD', 'agy acp </dev/null >/dev/null 2>&1\necho "ATTENDED_HEAD'))
+        checked = launch(antigravity, "--check")
+        expect(checked.returncode == 1 and "REAL_AGENT_STARTED" in checked.stdout and "agy acp" in checked.stdout, f"an image that starts a real agy fails its check: {checked.stdout!r}")
+        unbuilt = frozen_root(directory, "unbuilt", required=[], next_push=False)
+        (unbuilt / "src" / freeze.BUILD / "fixture-agent" / "agy").unlink()
+        checked = launch(unbuilt, "--check")
+        expect(checked.returncode == 1 and "FIXTURE_AGENT_MISSING" in checked.stdout and checked.stdout.rstrip().endswith("agy"), f"an image without the fixture agy fails its check: {checked.stdout!r}")
 
         # Look ask-v003. An image whose footer names another agent fails.
         misnamed = frozen_root(directory, "misnamed", required=[], next_push=False, stand_in=STAND_IN.replace("footer=Fixture agent", "footer=Claude Code"))

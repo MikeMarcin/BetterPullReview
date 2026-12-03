@@ -162,21 +162,15 @@ namespace bpr::adapters::github::detail {
 			std::uint32_t Awaited     = 0U;
 		};
 
-		/// [[BPR-0988]]. The users and teams a pull request still awaits, and
-		/// whether the viewer is one of the users.
-		[[nodiscard]] auto parse_requested_reviewers(const parsed_page& aPage, const std::string_view aLogin, const github_paged_read_limits& aLimits)
+		[[nodiscard]] auto parse_reviewer_arrays(const page_json_value& aUsers, const page_json_value& aTeams,
+												 std::string_view aLogin, const github_paged_read_limits& aLimits)
 			-> std::expected<requested_reviewers, github_paged_read_failure>
 		{
-			if (!singleton_complete(aPage) || !json_is_object(aPage.Document)
-				|| !has_required_keys(json_object(aPage.Document), { "teams", "users" })) {
+			if (!json_is_array(aUsers) || !json_is_array(aTeams)) {
 				return failed(application::github_provider_failure::malformed_response);
 			}
-			const auto object = json_object(aPage.Document);
-			if (!json_is_array(json_member(object, "users")) || !json_is_array(json_member(object, "teams"))) {
-				return failed(application::github_provider_failure::malformed_response);
-			}
-			const auto users = json_array(json_member(object, "users"));
-			const auto teams = json_array(json_member(object, "teams"));
+			const auto users = json_array(aUsers);
+			const auto teams = json_array(aTeams);
 			if (users.size() + teams.size() > aLimits.MaximumPageRecords) {
 				return failed(application::github_provider_failure::response_limit);
 			}
@@ -191,6 +185,46 @@ namespace bpr::adapters::github::detail {
 				return failed(application::github_provider_failure::malformed_response);
 			}
 			return result;
+		}
+
+		[[nodiscard]] auto parse_requested_reviewers(const parsed_page& aPage, std::string_view aLogin, const github_paged_read_limits& aLimits)
+			-> std::expected<requested_reviewers, github_paged_read_failure>
+		{
+			if (!singleton_complete(aPage) || !json_is_object(aPage.Document)) {
+				return failed(application::github_provider_failure::malformed_response);
+			}
+			const auto object = json_object(aPage.Document);
+			return parse_reviewer_arrays(json_member(object, "users"), json_member(object, "teams"), aLogin, aLimits);
+		}
+
+		/// Both Home reads bind a REST metadata roster to its exact host, repository and PR.
+		[[nodiscard]] auto home_metadata_repository(const page_json_object& aObject, const validated_github_host_profile& aProfile,
+													const core::pull_request_request_context& aContext) -> std::optional<core::repository_id>
+		{
+			const auto repository = json_object(json_member(json_object(json_member(aObject, "base")), "repo"));
+			const auto id         = json_member(repository, "id");
+			const auto name       = aContext.Repository.Owner + "/" + aContext.Repository.Name;
+			const auto expected   = std::string{ aProfile.rest_root() } + "/repos/" + name + "/pulls/" + std::to_string(aContext.Number.value());
+			if (uint32(json_member(aObject, "number")) != aContext.Number.value() || !exact_integer(id, true)
+				|| !application::detail::ascii_equal_fold(text(json_member(aObject, "url")), expected)
+				|| !application::detail::ascii_equal_fold(text(json_member(repository, "full_name")), name)) {
+				return std::nullopt;
+			}
+			return core::repository_id{ integer(id) };
+		}
+
+		/// Index the single PR document once for its roster, change counts and waiting summary.
+		[[nodiscard]] auto read_home_metadata(production_read_execution& aExecution, server_contract aServer,
+											  const core::pull_request_request_context& aContext) -> std::expected<page_json_object, github_paged_read_failure>
+		{
+			const auto page = aExecution.fetch(semantic_request_for(aServer, aContext, read_operation::get_pull_request));
+			if (!page) {
+				return std::unexpected{ page.error() };
+			}
+			if (!singleton_complete(*page) || !json_is_object(page->Document)) {
+				return aExecution.terminal_failure(application::github_provider_failure::malformed_response);
+			}
+			return json_object(page->Document);
 		}
 
 		[[nodiscard]] auto requested_reviewers_parent(const core::repository_request_context& aContext, const core::pull_request_number aNumber)
@@ -420,19 +454,15 @@ namespace bpr::adapters::github::detail {
 			return result;
 		}
 
-		[[nodiscard]] auto read_home_summary(production_read_execution& aExecution, const validated_github_host_profile& aProfile, const application::personal_discovery_request& aRequest, server_contract aServer, const core::pull_request_request_context& aContext, const parsed_page& aPage, const github_paged_read_limits& aLimits, bool* aLimited = nullptr) -> std::expected<core::queue_waiting_facts, github_paged_read_failure>
+		[[nodiscard]] auto read_home_summary(production_read_execution& aExecution, const validated_github_host_profile& aProfile, const application::personal_discovery_request& aRequest, server_contract aServer, const core::pull_request_request_context& aContext, const page_json_object& aMetadata, const github_paged_read_limits& aLimits, bool* aLimited = nullptr) -> std::expected<core::queue_waiting_facts, github_paged_read_failure>
 		{
-			if (!json_is_object(aPage.Document)) {
+			if (!json_is_object(json_member(aMetadata, "base")) || !json_is_object(json_member(aMetadata, "head")) || !json_is_object(json_member(json_object(json_member(aMetadata, "base")), "repo"))) {
 				return core::queue_waiting_facts{ };
 			}
-			const auto object = json_object(aPage.Document);
-			if (!json_is_object(json_member(object, "base")) || !json_is_object(json_member(object, "head")) || !json_is_object(json_member(json_object(json_member(object, "base")), "repo"))) {
-				return core::queue_waiting_facts{ };
-			}
-			const auto base = json_object(json_member(object, "base"));
-			const auto head = json_object(json_member(object, "head"));
+			const auto base = json_object(json_member(aMetadata, "base"));
+			const auto head = json_object(json_member(aMetadata, "head"));
 			const auto repo = json_object(json_member(base, "repo"));
-			if (integer(json_member(object, "number")) != aContext.Number.value() || !application::detail::ascii_equal_fold(text(json_member(repo, "full_name")), aContext.Repository.Owner + "/" + aContext.Repository.Name)) {
+			if (integer(json_member(aMetadata, "number")) != aContext.Number.value() || !application::detail::ascii_equal_fold(text(json_member(repo, "full_name")), aContext.Repository.Owner + "/" + aContext.Repository.Name)) {
 				return aExecution.terminal_failure(application::github_provider_failure::malformed_response);
 			}
 			auto snapshot                  = application::github_pull_request_snapshot{ };
@@ -442,7 +472,7 @@ namespace bpr::adapters::github::detail {
 			snapshot.Repository.Node       = application::github_node_id{ text(json_member(repo, "node_id")) };
 			snapshot.Repository.Owner      = aContext.Repository.Owner;
 			snapshot.Repository.Name       = aContext.Repository.Name;
-			snapshot.PullRequest.Node      = application::github_node_id{ text(json_member(object, "node_id")) };
+			snapshot.PullRequest.Node      = application::github_node_id{ text(json_member(aMetadata, "node_id")) };
 			snapshot.PullRequest.Number    = aContext.Number;
 			snapshot.PullRequest.HeadOid   = application::commit_oid{ text(json_member(head, "sha")) };
 			snapshot.PullRequest.BaseOid   = application::commit_oid{ text(json_member(base, "sha")) };
@@ -523,30 +553,25 @@ namespace bpr::adapters::github::detail {
 			const auto                context    = requested_reviewers_parent(aRequest.Context, *aRequest.Number);
 			auto                      homeBudget = shared_home_budget{ };
 			production_read_execution execution{ aTransport, aProfile, context, limits, aStop, aRates, aRequest.AuthenticationSession, nullptr, &homeBudget };
-			const auto                page = execution.fetch(semantic_request_for(aServer, context, read_operation::get_pull_request));
-			if (!page) {
-				return std::unexpected{ page.error() };
+			const auto                metadata = read_home_metadata(execution, aServer, context);
+			if (!metadata) {
+				return std::unexpected{ metadata.error() };
 			}
-			if (!singleton_complete(*page) || !json_is_object(page->Document)
-				|| !has_required_keys(json_object(page->Document), { "base", "head", "number", "requested_reviewers", "requested_teams", "state", "title", "url", "user" })) {
+			const auto& object = *metadata;
+			if (!has_required_keys(object, { "base", "head", "number", "requested_reviewers", "requested_teams", "state", "title", "url", "user" })) {
 				return execution.terminal_failure(application::github_provider_failure::malformed_response);
 			}
-			const auto object   = json_object(page->Document);
-			const auto number   = uint32(json_member(object, "number"));
-			const auto title    = json_member(object, "title");
-			const auto draft    = json_member(object, "draft");
-			const auto head     = json_member(object, "head");
-			const auto users    = json_member(object, "requested_reviewers");
-			const auto teams    = json_member(object, "requested_teams");
-			const auto author   = optional_rest_actor(json_member(object, "user"));
-			const auto expected = std::string{ aProfile.rest_root() } + "/repos/" + context.Repository.Owner + "/"
-				+ context.Repository.Name + "/pulls/" + std::to_string(context.Number.value());
-			if (!number || *number != context.Number.value() || !json_is_string(title)
+			const auto repository = home_metadata_repository(object, aProfile, context);
+			const auto title      = json_member(object, "title");
+			const auto draft      = json_member(object, "draft");
+			const auto head       = json_member(object, "head");
+			const auto users      = json_member(object, "requested_reviewers");
+			const auto teams      = json_member(object, "requested_teams");
+			const auto author     = optional_rest_actor(json_member(object, "user"));
+			if (!repository || !json_is_string(title)
 				|| !bounded_text(text(title), limits.Records.MaximumTitleBytes, true)
 				|| (has_required_keys(object, { "draft" }) && !json_is_bool(draft))
 				|| !one_of(json_member(object, "state"), { "open", "closed" })
-				|| !json_is_string(json_member(object, "url"))
-				|| !application::detail::ascii_equal_fold(text(json_member(object, "url")), expected)
 				|| !json_is_object(head) || !hexadecimal_oid(json_member(json_object(head), "sha"))
 				|| !author.Valid || !json_is_array(users) || !json_is_array(teams)) {
 				return execution.terminal_failure(application::github_provider_failure::malformed_response);
@@ -557,15 +582,7 @@ namespace bpr::adapters::github::detail {
 			if (!closed && json_array(users).size() + json_array(teams).size() > limits.MaximumPageRecords) {
 				return execution.terminal_failure(application::github_provider_failure::response_limit);
 			}
-			const auto base = json_member(object, "base");
-			if (!json_is_object(base)) {
-				return execution.terminal_failure(application::github_provider_failure::malformed_response);
-			}
-			const auto repository = json_member(json_object(base), "repo");
-			if (!json_is_object(repository) || !exact_integer(json_member(json_object(repository), "id"), true)
-				|| !nonempty_string(json_member(json_object(repository), "full_name"))
-				|| !application::detail::ascii_equal_fold(text(json_member(json_object(repository), "full_name")), context.Repository.Owner + "/" + context.Repository.Name)
-				|| !execution.bind_repository(core::repository_id{ integer(json_member(json_object(repository), "id")) })) {
+			if (!execution.bind_repository(*repository)) {
 				return execution.terminal_failure(application::github_provider_failure::malformed_response);
 			}
 			auto budget = application::detail::github_text_budget{ limits.Records };
@@ -637,7 +654,7 @@ namespace bpr::adapters::github::detail {
 			if (!reviews) {
 				return std::unexpected{ execution.enrich(reviews.error()) };
 			}
-			const auto summary = read_home_summary(execution, aProfile, aRequest, aServer, context, *page, limits, &row.WaitingLimited);
+			const auto summary = read_home_summary(execution, aProfile, aRequest, aServer, context, object, limits, &row.WaitingLimited);
 			if (!summary) {
 				return std::unexpected{ summary.error() };
 			}
@@ -1307,6 +1324,9 @@ namespace bpr::adapters::github::detail {
 				}
 			}
 
+			auto summaryLimits                          = aLimits;
+			summaryLimits.MaximumTotalPages             = std::min(summaryLimits.MaximumTotalPages, std::size_t{ 32 });
+			summaryLimits.MaximumAggregateResponseBytes = std::min(summaryLimits.MaximumAggregateResponseBytes, std::size_t{ 8U * 1024U * 1024U });
 			for (auto& row : result.Rows) {
 				// [[BPR-1680]]. Read in full by this refresh's retained read:
 				// no requested-reviewers, pull request or summary read again,
@@ -1327,13 +1347,36 @@ namespace bpr::adapters::github::detail {
 				}
 				++details;
 				// Each row's detail is read under its own repository.
-				auto rowContext       = aRequest.Context;
-				rowContext.Repository = row.Repository;
-				production_read_execution detail{ aTransport, aProfile, requested_reviewers_parent(rowContext, row.Number), limits, aStop, rates, aRequest.AuthenticationSession, nullptr };
-				auto                      parsed = std::expected<requested_reviewers, github_paged_read_failure>{ };
-				const auto                found  = membership.find(std::make_pair(row.Repository, row.Number));
-				if (found != membership.end()) {
-					parsed = found->second;
+				auto rowContext                                 = aRequest.Context;
+				rowContext.Repository                           = row.Repository;
+				const auto                              context = requested_reviewers_parent(rowContext, row.Number);
+				production_read_execution               detail{ aTransport, aProfile, context, limits, aStop, rates, aRequest.AuthenticationSession, nullptr };
+				production_read_execution               summaryExecution{ aTransport, aProfile, context, summaryLimits, aStop, rates, aRequest.AuthenticationSession, nullptr, &homeBudget };
+				const auto                              readMetadata = [&] { return read_home_metadata(summaryExecution, *server, context); };
+				std::optional<decltype(readMetadata())> authoredMetadata;
+				std::optional<requested_reviewers>      roster;
+				if (!requested) {
+					// The PR metadata used for the summary also carries its requested users and teams.
+					authoredMetadata     = readMetadata();
+					const auto& response = *authoredMetadata;
+					if (response && home_metadata_repository(*response, aProfile, context) && one_of(json_member(*response, "state"), { "open" })) {
+						const auto embedded = parse_reviewer_arrays(json_member(*response, "requested_reviewers"), json_member(*response, "requested_teams"), aRequest.Viewer.Login, aLimits);
+						if (embedded) {
+							roster = *embedded;
+						}
+					} else if (!response) {
+						const auto* error = std::get_if<application::github_provider_error>(&response.error());
+						if (fatal_optional_read_failure(response.error()) || (error && error->Failure == application::github_provider_failure::rate_limit)) {
+							return std::unexpected{ response.error() };
+						}
+					}
+				} else if (const auto found = membership.find(std::make_pair(row.Repository, row.Number)); found != membership.end()) {
+					roster = found->second;
+				}
+
+				auto parsed = std::expected<requested_reviewers, github_paged_read_failure>{ };
+				if (roster) {
+					parsed = *roster;
 				} else {
 					const auto reviewers = detail.fetch(semantic_read_request{
 						.Server            = *server,
@@ -1352,7 +1395,7 @@ namespace bpr::adapters::github::detail {
 						return std::unexpected{ detail.enrich(parsed.error()) };
 					}
 					++work.RosterRecoveries;
-					parsed = recover_discovery_reviewers(aTransport, aProfile, aRequest, requested_reviewers_parent(rowContext, row.Number), *server, aStop, aLimits, rates, recoveryBudget);
+					parsed = recover_discovery_reviewers(aTransport, aProfile, aRequest, context, *server, aStop, aLimits, rates, recoveryBudget);
 					if (!parsed) {
 						const auto* recoveryError = std::get_if<application::github_provider_error>(&parsed.error());
 						if (!recoveryError || recoveryError->Failure != application::github_provider_failure::response_limit) {
@@ -1381,51 +1424,39 @@ namespace bpr::adapters::github::detail {
 				row.Detailed         = true;
 				row.ReviewersAwaited = parsed->Awaited;
 				row.Waiting.Requests = parsed->Awaited;
-				if (homeBudget.Pages < 32) {
-					auto summaryLimits                          = aLimits;
-					summaryLimits.MaximumTotalPages             = std::min(summaryLimits.MaximumTotalPages, std::size_t{ 32 });
-					summaryLimits.MaximumAggregateResponseBytes = std::min(summaryLimits.MaximumAggregateResponseBytes, std::size_t{ 8U * 1024U * 1024U });
-					const auto                context           = requested_reviewers_parent(rowContext, row.Number);
-					production_read_execution summaryExecution{ aTransport, aProfile, context, summaryLimits, aStop, rates, aRequest.AuthenticationSession, nullptr, &homeBudget };
-					const auto                metadata = summaryExecution.fetch(semantic_request_for(*server, context, read_operation::get_pull_request));
-					if (metadata && json_is_object(metadata->Document)) {
-						// The summary is optional, so a malformed change fact
-						// leaves the row's change unknown rather than failing it.
-						row.Change         = parse_change_facts(json_object(metadata->Document)).value_or(core::queue_change_facts{ });
-						auto       limited = false;
-						const auto summary = read_home_summary(summaryExecution, aProfile, aRequest, *server, context, *metadata, summaryLimits, &limited);
-						if (limited) {
-							if (result.Completeness == application::personal_discovery_completeness::complete) {
-								result.Completeness = application::personal_discovery_completeness::detail_limit;
-							}
-							note(core::discovery_completeness_reason::summary_limit);
+				const auto metadata  = authoredMetadata ? std::move(*authoredMetadata) : readMetadata();
+				if (metadata) {
+					// The summary is optional, so a malformed change fact
+					// leaves the row's change unknown rather than failing it.
+					row.Change         = parse_change_facts(*metadata).value_or(core::queue_change_facts{ });
+					auto       limited = false;
+					const auto summary = read_home_summary(summaryExecution, aProfile, aRequest, *server, context, *metadata, summaryLimits, &limited);
+					if (limited) {
+						if (result.Completeness == application::personal_discovery_completeness::complete) {
+							result.Completeness = application::personal_discovery_completeness::detail_limit;
 						}
-						if (summary) {
-							application::merge_queue_waiting(row.Waiting, *summary);
-							if (!summary->Requests) {
-								// Optional names do not revoke the complete REST count.
-								row.Waiting.RequestsStale = false;
-							}
-						} else if (fatal_optional_read_failure(summary.error())) {
-							return std::unexpected{ summary.error() };
+						note(core::discovery_completeness_reason::summary_limit);
+					}
+					if (summary) {
+						application::merge_queue_waiting(row.Waiting, *summary);
+						if (!summary->Requests) {
+							// Optional names do not revoke the complete REST count.
+							row.Waiting.RequestsStale = false;
 						}
-					} else if (!metadata) {
-						if (fatal_optional_read_failure(metadata.error())) {
-							return std::unexpected{ metadata.error() };
-						}
-						const auto* error = std::get_if<application::github_provider_error>(&metadata.error());
-						if (error && error->Failure == application::github_provider_failure::response_limit) {
-							if (result.Completeness == application::personal_discovery_completeness::complete) {
-								result.Completeness = application::personal_discovery_completeness::detail_limit;
-							}
-							note(core::discovery_completeness_reason::summary_limit);
-						}
+					} else if (fatal_optional_read_failure(summary.error())) {
+						return std::unexpected{ summary.error() };
 					}
 				} else {
-					if (result.Completeness == application::personal_discovery_completeness::complete) {
-						result.Completeness = application::personal_discovery_completeness::detail_limit;
+					if (fatal_optional_read_failure(metadata.error())) {
+						return std::unexpected{ metadata.error() };
 					}
-					note(core::discovery_completeness_reason::summary_limit);
+					const auto* error = std::get_if<application::github_provider_error>(&metadata.error());
+					if (error && error->Failure == application::github_provider_failure::response_limit) {
+						if (result.Completeness == application::personal_discovery_completeness::complete) {
+							result.Completeness = application::personal_discovery_completeness::detail_limit;
+						}
+						note(core::discovery_completeness_reason::summary_limit);
+					}
 				}
 				kept.push_back(std::move(row));
 			}

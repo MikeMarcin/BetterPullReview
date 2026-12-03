@@ -46,11 +46,13 @@
 #include <QTimer>
 #include <QToolButton>
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <functional>
 #include <iostream>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -462,6 +464,14 @@ try {
 		refreshAfterOpen();
 		owner->begin_shutdown();
 		wait_for([&] { return owner->status().ShutdownComplete; }, "the course drains");
+		{
+			const std::scoped_lock lock{ delay->ReadLogMutex };
+			const auto&            reads = delay->ReadLog;
+			using logged_read            = app::detail::github_read_delay_fixture::logged_read;
+			expect(std::ranges::count(reads, "GetPullRequest", &logged_read::Operation) >= 2
+					   && std::ranges::count(reads, "GetRepository", &logged_read::Operation) == 0,
+				   "both CLI opens use the embedded base repository while Home refreshes");
+		}
 		desktop.reset();
 		expect(cancel_causes(root).empty(), "no pull request read was cancelled");
 		expect(e2e::remove_course_root(temporary), "the course removes its private root");

@@ -194,14 +194,15 @@ namespace bpr::qt {
 		/// \brief [[BPR-0661]]. Sets the drawer's first filter as the preference names it.
 		void apply_first_filter(application::review_comments_filter aFilter);
 		/// \brief [[BPR-1844]]. The filters a pull request opens with: Discuss's
-		/// Only new and Hide resolved, shown when Discuss is next entered (or
-		/// now, while it shows), and Review's Comments'. Each place keeps its
-		/// own, as it does for a reviewer's change; Overview's Comments is
-		/// untouched.
+		/// Only new, Hide resolved, Fold bots ([[BPR-2492]]), Replies to you and
+		/// Threads you're in ([[BPR-2494]]), shown when
+		/// Discuss is next entered (or now, while it shows), and Review's
+		/// Comments' Only new and Hide resolved. Each place keeps its own, as
+		/// it does for a reviewer's change; Overview's Comments is untouched.
 		void open_with_filters(core::view_filter_choice aDiscuss, core::view_filter_choice aReviewComments);
 		/// \brief [[BPR-1844]]. Told when the reviewer, by hand, changes Only
-		/// new or Hide resolved in Discuss or Review's Comments, or clears
-		/// them: the view and what it shows now. A change the window makes is
+		/// new or Hide resolved in Discuss or Review's Comments, or Discuss's
+		/// Fold bots, Replies to you or Threads you're in, or clears them: the view and what it shows now. A change the window makes is
 		/// not told.
 		void set_filter_choice_dispatch(std::function<void(core::filter_view, core::view_filter_choice)> aDispatch);
 		/// \brief Only new.
@@ -254,22 +255,30 @@ namespace bpr::qt {
 		/// while Discuss shows and as it will restore them while it does not.
 		struct discuss_view_state
 		{
-			cards_scope                          Scope = cards_scope::whole_pull_request;
-			std::optional<core::file_identity>   File;
-			bool                                 OnlyNew      = false;
-			bool                                 HideResolved = false;
-			bool                                 RepliesToMe  = false;
+			cards_scope                        Scope = cards_scope::whole_pull_request;
+			std::optional<core::file_identity> File;
+			bool                               OnlyNew      = false;
+			bool                               HideResolved = false;
+			bool                               RepliesToMe  = false;
+			/// [[BPR-2471]]. Threads you're in.
+			bool                                 Mine = false;
 			std::optional<std::set<std::string>> Listing;
 		};
 		[[nodiscard]] auto discuss_view() const -> discuss_view_state;
 		/// \brief [[BPR-1356]]. While Discuss shows: the whole pull request
 		/// for `aScope`, Only new and Hide resolved off, the listing cleared,
-		/// Replies to you off; each only when asked.
-		void clear_discuss_filters(bool aScope, bool aOnlyNew, bool aHideResolved, bool aListing, bool aRepliesToMe = false);
+		/// Replies to you and [[BPR-2471]] Threads you're in off; each only
+		/// when asked.
+		void clear_discuss_filters(bool aScope, bool aOnlyNew, bool aHideResolved, bool aListing, bool aRepliesToMe = false, bool aMine = false);
+		/// \brief [[BPR-2471]]. Threads you're in, Discuss's chip before
+		/// Replies to you: only the threads I posted in, resolved, outdated
+		/// and answered ones included, so it combines with Hide resolved.
+		/// Remembered for the next pull request ([[BPR-2494]]).
+		[[nodiscard]] auto filter_mine_button() const noexcept -> QToolButton*;
 		/// \brief Replies to you, Discuss's chip beside Hide resolved: only
 		/// the threads holding a reply to me that still waits (unread, not
 		/// answered by me, not resolved), with their count for the whole pull
-		/// request. Off until chosen; not remembered for the next pull request.
+		/// request. Remembered for the next pull request ([[BPR-2494]]).
 		[[nodiscard]] auto filter_replies_button() const noexcept -> QToolButton*;
 		/// \brief The Overview's count pressed, while Discuss shows: the
 		/// whole pull request, no listing, Replies to you on. The window's
@@ -343,10 +352,13 @@ namespace bpr::qt {
 		QComboBox*           DiscussFileChoice    = nullptr;
 		QToolButton*         FilterUnread         = nullptr;
 		QToolButton*         FilterUnresolved     = nullptr;
-		/// [[BPR-2171]]. Fold bots, Discuss's quick filter, off until chosen.
+		/// [[BPR-2171]]. Fold bots, Discuss's quick filter, remembered with
+		/// Only new and Hide resolved ([[BPR-2492]]).
 		QToolButton* FilterBots = nullptr;
 		/// Replies to you, Discuss's, and who is told what waits.
-		QToolButton*          FilterReplies = nullptr;
+		QToolButton* FilterReplies = nullptr;
+		/// [[BPR-2471]]. Threads you're in, Discuss's.
+		QToolButton*          FilterMine = nullptr;
 		std::function<void()> RepliesObserver;
 		/// [[BPR-2171]]. Lines the band's chips up with the list's column.
 		void    align_band();
@@ -384,7 +396,7 @@ namespace bpr::qt {
 		/// the Discuss filters a pull request opens with.
 		std::function<void(core::filter_view, core::view_filter_choice)> FilterChoiceDispatch;
 		core::view_filter_choice                                         DiscussOpening;
-		void                                                             tell_filter_choice() const;
+		void                                                             tell_filter_choice();
 		/// [[BPR-1808]]. Overview's Comments: shown, its filters while it does
 		/// not show, and its filtered-empty message.
 		bool            Conversation = false;

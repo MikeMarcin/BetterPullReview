@@ -3,7 +3,7 @@ name: bpr-pr-review
 description: "Review one GitHub pull request that BetterPullReview hands you with a review brief and a workspace at its exact head: read the brief, follow the change through the code, verify each finding before reporting it, say whether the pull request introduced it, and say what you could not verify. Use when a BetterPullReview review request names this skill."
 compatibility: Works in any harness BetterPullReview starts (Claude Code, Codex or a plain-text harness). Needs only the brief on standard input and the workspace as the working directory; no BetterPullReview command, network access or credential.
 metadata:
-  bpr-version: 7
+  bpr-version: 8
   role: review-method
 ---
 
@@ -61,6 +61,12 @@ Start from `brief.diff` (the diff, named rather than copied) and the changed fil
 ## Verify before you report
 
 Report a finding only after checking it against the code: name the file and line at the head, what goes wrong, and how you know (the path through the code, a test you ran, a value you traced). A suspicion you could not confirm is a question, and says so. Compare with the base to say whether the pull request introduced a problem or only touches code that already had it.
+
+## Keep findings to what matters
+
+Praise only what is uncommonly clear, efficient or clever. Work that meets expectations belongs in the summary.
+
+New behaviour behind a flag set from outside the code (Roblox's fast flags, for example) must leave the flag-off path behaving as the base does. That is expected: mention the flag-off path only when it differs from the base, and then as an issue. Tests can run with flags on and off, so raise a test that leaves a flag unpinned only when it works with one value of that flag alone.
 
 ## Say what you could not verify
 

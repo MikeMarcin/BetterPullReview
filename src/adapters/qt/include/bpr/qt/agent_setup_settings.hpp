@@ -118,6 +118,8 @@ namespace bpr::qt {
 		void show_answer(core::setup_agent aAgent, const std::optional<core::agent_wrapper_refusal>& aRefusal);
 		/// \brief How Add and Edit ask for the entry; a test answers itself.
 		void set_editor(agent_entry_editor aEditor);
+		/// \brief The editor Add and Edit use now.
+		[[nodiscard]] auto entry_editor() const -> const agent_entry_editor& { return Editor; }
 		/// \brief Opens Add agent… for one preset (Claude Code or Codex), or
 		/// for a custom agent with none.
 		void add_agent(std::optional<core::setup_agent> aPreset);

@@ -1,0 +1,11 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2473",
+    "BPR-2474"
+  ],
+  "reserve_for": "codex-cli-file-loading",
+  "purpose": "",
+  "created": "2026-12-03T06:00:07.963458+00:00",
+  "base": "a10cdbda9fd851f864f57dbfabb5292a10665b4c"
+}

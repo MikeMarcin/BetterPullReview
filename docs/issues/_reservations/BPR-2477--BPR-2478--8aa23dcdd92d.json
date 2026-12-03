@@ -1,0 +1,11 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2477",
+    "BPR-2478"
+  ],
+  "reserve_for": "codex-cli-file-loading",
+  "purpose": "Reduce local Git checks for PR files and redundant Home reviewer reads",
+  "created": "2026-12-03T06:34:45.800091+00:00",
+  "base": "300c1d5069fde2c9ffce914cd0e83bc7baa0207b"
+}

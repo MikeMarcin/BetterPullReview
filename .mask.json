@@ -24,7 +24,7 @@
             "source": "agentskills"
           }
         ],
-        "commit": "34a74d4bf6e7a5ace84340a1dd14d068a5335b49",
+        "commit": "cc19b194f134e4c42fc07ecb470d0bbac242ccf7",
         "definition_digest": "sha256:c7d8bd2001499727fa475026632901ffbf192cfefa70eaf171b026cb6e4fc0f1",
         "repository": "https://github.com/MikeMarcin/AgentSkills.git"
       }
@@ -34,7 +34,8 @@
       "agentskills/implement-rfc",
       "agentskills/pr-tour",
       "agentskills/sprite-sheet-animation-updater",
-      "agentskills/wizard"
+      "agentskills/wizard",
+      "agentskills/writing-for-agents"
     ]
   },
   "default_agents": [
@@ -92,6 +93,10 @@
     },
     {
       "id": "wizard",
+      "source": "agentskills"
+    },
+    {
+      "id": "writing-for-agents",
       "source": "agentskills"
     }
   ],

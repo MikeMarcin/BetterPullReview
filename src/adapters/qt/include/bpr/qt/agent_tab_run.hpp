@@ -3,10 +3,12 @@
 
 #include "bpr/application/agent_conversation.hpp"
 #include "bpr/application/agent_launch.hpp"
+#include "bpr/application/launch_options.hpp"
 #include "bpr/core/agent_activity.hpp"
 #include "bpr/core/agent_cost.hpp"
 #include "bpr/core/agent_question.hpp"
 #include "bpr/core/agent_session.hpp"
+#include "bpr/core/launch_profile.hpp"
 
 #include <QString>
 
@@ -79,6 +81,11 @@ namespace bpr::qt {
 		std::optional<core::pinned_conversation_offer>      Pinned;
 		std::optional<core::conversation_move_decision>     MoveRefusal;
 		std::optional<application::agent_conversation_move> Move;
+		/// RFC-BPR-0134 ([[BPR-2485]]). The last run's failure as the
+		/// remedies table reads it, none when its shape did not cause it,
+		/// and what its launch report says beside the command line.
+		std::optional<core::launch_failure>             LaunchFailure;
+		std::optional<application::launch_report_facts> LaunchFacts;
 		/// The session cannot be continued: its history is gone.
 		bool StoppedForGood = false;
 		/// How many requests were refused, and the words of the last.
@@ -128,6 +135,26 @@ namespace bpr::qt {
 		/// [[BPR-2051]]. Open the one agent, model and effort picker (the
 		/// window's footer holds it), for a bare /model or /effort.
 		std::function<void()> OpenRunSettings;
+	};
+	/// \brief RFC-BPR-0134 ([[BPR-2485]]). What a failed run's fix box asks
+	/// of the window, which reaches the agent list: the composition sets
+	/// them, since the agents are the setup host's.
+	struct agent_tab_fix_intents
+	{
+		/// RFC-BPR-0134 ([[BPR-2485]]). What the failure card offers for
+		/// a run of the agent that ended so, in order (empty: no Fix).
+		std::function<std::vector<core::launch_remedy>(core::agent_profile_id, core::launch_failure)> Remedies;
+		/// Try this fix: the next question to that agent runs once with the
+		/// edit; nothing is saved.
+		std::function<void(core::agent_profile_id, core::launch_remedy)> TryFix;
+		/// Keep this fix: saves the edit to the agent, keeping its identity
+		/// and conversations; answers whether it was kept.
+		std::function<bool(core::agent_profile_id, core::launch_remedy)> KeepFix;
+		/// Opens Edit agent on its Launch Options tab.
+		std::function<void(core::agent_profile_id)> OpenLaunchOptions;
+		/// The launch report's text, with the reviewer's own arguments when
+		/// asked.
+		std::function<QString(core::agent_profile_id, const application::launch_report_facts&, bool aIncludeOwn)> LaunchReport;
 	};
 } // namespace bpr::qt
 

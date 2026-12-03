@@ -136,7 +136,8 @@ namespace bpr::app {
 	{
 		// [[BPR-2177]]. A fixture build never starts a real agent program.
 		if (Admit) {
-			const auto admitted = Admit(aRequest.Executable);
+			const auto& admit    = aRequest.Protocol == core::agent_protocol::antigravity_acp && Strict ? Strict : Admit;
+			const auto  admitted = admit(aRequest.Executable);
 			if (!admitted) {
 				Refusals.fetch_add(1U, std::memory_order_relaxed);
 				auto refused          = application::agent_run_result{ };

@@ -75,8 +75,8 @@ data behind; secure erasure is not claimed. See
   worktree.
 - **`gh`** (optional): may start Git and its credential helper.
 - **AI agents** (optional): Claude Code (`claude`), Codex (`codex`),
-  `bpr-agent-terminal`, or a custom agent program the user names by absolute
-  path. A custom agent's fixed arguments are passed exactly as written; no
+  Antigravity CLI (`agy`), `bpr-agent-terminal`, or a custom agent program
+  the user names by absolute path. A custom agent's fixed arguments are passed exactly as written; no
   shell runs them.
 - **Agent supervisor:** cleans up agent processes; it is not a sandbox.
 - **MCP helper:** read-only context over stdio.
@@ -113,6 +113,49 @@ web engine or Node runtime.
   configuration and Codex an empty server list. Per agent, the user may let
   the servers in the agent's own configuration load; a pull request's
   checkout's servers never load.
+- **Web search** ([RFC-BPR-0132](../rfcs/RFC-BPR-0132-agent-web-search-setting.md))
+  is a per-agent setting for conversations that defaults to **Off** on newly
+  added agents (existing Claude Code and Codex entries carried over from an
+  older version default to **Use the agent's own configuration**; carried-over
+  Antigravity CLI entries default to **Off**). With **Off**, Claude Code
+  disallows `WebSearch` and `WebFetch`, Codex disables `tools.web_search`,
+  `web_search`, and `features.apps`, and Antigravity CLI uses
+  `--agent=bpr-review`. **Search only** allows web search while keeping page
+  fetching off (offered for Claude Code, and for Antigravity CLI only where a
+  qualification record covers `--agent=bpr-review-search`; not offered for
+  Codex because Codex's `web_search` tool bundles page fetches). **Use the
+  agent's own configuration** passes no web-tool override (offered for Claude
+  Code and Codex, never Antigravity CLI). Read-only runs, Enhance, and one-off
+  runs keep web search off under every setting, a pull request's checkout can
+  never turn it on, the Agent tab scope line and footer tooltip name the
+  setting before the first send, and each search query appears in turn
+  activity so the reviewer sees what left the machine.
+- **Antigravity CLI** signs in as itself, outside the app; no API key,
+  credential file or sign-in exchange passes through BetterPullReview. On
+  macOS that sign-in is Antigravity's own Keychain entry, shared with the
+  user's Antigravity CLI; the app never reads it. A review runs with a
+  settings folder of the app's own, in the profile folder, whose
+  `settings.json` and review agent (`config/agents/bpr-review/agent.md`,
+  loaded with `--agent=bpr-review`) the app writes before every start: every
+  tool action Antigravity's permission rules name asks, built-in web search,
+  URL fetch, shell and write tools are removed from the agent's toolset,
+  customization inheritance is off, and there is no access outside the
+  review folder and no default customizations. The user's
+  own Antigravity settings, sessions, history, logs and sign-in are not used
+  for a review and stay; Clear local data's Agent sessions removes the app's
+  folder. The app starts `agy acp` only for a version
+  a recorded qualification covers on that platform, with that
+  qualification's launch restrictions, in its scope (a read-only checkout,
+  or Review context only: an empty folder with the review material sent as
+  text). The launch offers the agent no client file or terminal access and
+  names no MCP server; MCP must be Off. The app refuses every permission
+  request the agent makes, with the agent's own "reject once" choice, and no
+  scratch folder, build, local draft check or writing assistance applies.
+  **This release qualifies Antigravity CLI 1.5.20 on macOS (Apple silicon)
+  and Linux (x86_64) for Review context only with Web search Off**, and nothing
+  for **Search only** (`--agent=bpr-review-search`), for a checkout, or on any
+  other platform yet. Where nothing is qualified, Antigravity CLI is found and
+  listed, but the app starts no `agy acp` and sends it no review content.
 
 See the [AI boundary](../architecture/ai-agent-boundary.md).
 

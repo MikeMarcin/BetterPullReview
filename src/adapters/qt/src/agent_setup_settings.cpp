@@ -289,14 +289,17 @@ namespace bpr::qt {
 		connect(AddButton->menu(), &QMenu::aboutToShow, this, [this] {
 			auto* const menu = AddButton->menu();
 			menu->clear();
-			// Claude Code and Codex when found here and not added yet.
-			for (const auto preset : { core::setup_agent::claude_code, core::setup_agent::codex }) {
+			// Claude Code, Codex and ([[BPR-2426]]) Antigravity CLI when found
+			// here and not added yet, in that order.
+			for (const auto preset : { core::setup_agent::claude_code, core::setup_agent::codex, core::setup_agent::antigravity_cli }) {
 				const auto found = std::ranges::find(Found, preset, &core::agent_detection::Agent);
 				if (found == Found.end() || core::find_preset_entry(Agents, preset) != nullptr) {
 					continue;
 				}
 				auto* const item = menu->addAction(tr("%1 (found at %2)").arg(text_of(core::plain_name(preset)), QDir::toNativeSeparators(text_of(found->Path))));
-				item->setObjectName(preset == core::setup_agent::claude_code ? QStringLiteral("settingsAddClaude") : QStringLiteral("settingsAddCodex"));
+				item->setObjectName(preset == core::setup_agent::claude_code ? QStringLiteral("settingsAddClaude")
+										: preset == core::setup_agent::codex ? QStringLiteral("settingsAddCodex")
+																			 : QStringLiteral("settingsAddAntigravity"));
 				connect(item, &QAction::triggered, this, [this, preset] { add_agent(preset); });
 			}
 			if (!menu->actions().isEmpty()) {
@@ -1076,7 +1079,10 @@ namespace bpr::qt {
 			said             = !setup.Detected ? tr("Looks for your agents, then checks the chosen one as the setup does. No question or code is sent.")
 				: !setup.ChecksSignIn          ? tr("Checks that %1's program can run, and runs its own check if it names one. No code is sent; a custom Codex JSONL agent is asked one short question to see where its instructions arrive, and a custom Claude agent one to see it answers in stream JSON.").arg(name)
 				: setup.ChecksWrapper          ? tr("Asks your Claude process wrapper for its sign-in status and version. No question or code is sent.")
-											   : tr("Runs %1, which sends no question and no code.").arg(status_command(agent));
+				: agent == core::setup_agent::antigravity_cli
+				// RFC-BPR-0131 ([[BPR-2426]]).
+				? tr("Runs agy --version, then opens one Antigravity session in an empty folder and closes it. No question or code is sent.")
+				: tr("Runs %1, which sends no question and no code.").arg(status_command(agent));
 			said += QStringLiteral(" ")
 				+ (aCheck.Decision.ChecksWorkspace ? tr("It also checks the open pull request's workspace: the one kept for it, or one made once and removed.") : tr("Open a pull request to check its workspace too."));
 			break;

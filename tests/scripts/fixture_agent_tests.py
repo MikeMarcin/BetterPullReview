@@ -3,7 +3,8 @@
 
 Runs the built fixture agent as `claude` and as `codex` on a request of each
 kind the window sends and checks it answers in kind, in more than one step,
-and fails or hits a usage limit when asked to. No network, no cost.
+and fails or hits a usage limit when asked to; and ([[BPR-2423]]) as `agy acp`
+through an ACP v1 exchange. No network, no cost.
 
     fixture_agent_tests.py FIXTURE_AGENT_FOLDER
 """
@@ -153,11 +154,12 @@ def check_staged_skills(claude: Path) -> None:
 
 
 def check_started_in_added_folder(claude: Path) -> None:
-    """[[BPR-2467]]. With BPR_FIXTURE_AGENT_START_IN_ADDED_FOLDER=1 the init
-    frame reports, as a launcher wrapper was seen to start Claude, the first
-    folder given as a separate `--add-dir PATH` pair followed by another
-    option. The `=` spelling, a pair that ends the arguments, and the mode
-    off leave it where it was started."""
+    """[[BPR-2467]], RFC-BPR-0134 ([[BPR-2482]]). With the
+    `separate-folder-is-start` quirk the init frame reports, as a launcher
+    wrapper was seen to start Claude, the first folder given as a separate
+    `--add-dir PATH` pair followed by another option. The `=` spelling, a
+    pair that ends the arguments, and no quirk leave it where it was
+    started."""
     with contained_temporary_directory(prefix="bpr-fixture-agent-cwd-") as root:
         first, second = Path(root) / "first", Path(root) / "second"
         first.mkdir()
@@ -170,16 +172,100 @@ def check_started_in_added_folder(claude: Path) -> None:
             ("before -p", ["--add-dir", str(second), "-p", *stream], True, second.as_posix()),
             ("the = spelling", ["-p", f"--add-dir={first}", f"--plugin-dir={first}", *stream], True, here),
             ("a spaced folder last", ["-p", *stream, "--add-dir", str(first)], True, here),
-            ("the mode off", ["-p", "--add-dir", str(first), *stream], False, here),
+            ("no quirk", ["-p", "--add-dir", str(first), *stream], False, here),
         ]
         for steerable in ("0", "1"):
             for name, arguments, moved, expected in cases:
                 env = {"BPR_FIXTURE_AGENT_STEERABLE": steerable, "BPR_FIXTURE_AGENT_PAUSE_MS": "0"}
-                if moved:
-                    env["BPR_FIXTURE_AGENT_START_IN_ADDED_FOLDER"] = "1"
-                done = run(claude, arguments, message, env)
+                quirk = ["--fixture-quirk", "separate-folder-is-start"] if moved else []
+                done = run(claude, [*quirk, *arguments], message, env)
                 init = frames(done.stdout)[0]
                 expect(done.returncode == 0 and init.get("subtype") == "init" and init.get("cwd") == expected, f"{name}: the init frame reports {expected}: {init}")
+
+
+def check_launcher_quirks(claude: Path, codex: Path) -> None:
+    """RFC-BPR-0134 ([[BPR-2482]]). Each launcher quirk, on the agent itself:
+    the command line that shipped before a fix fails as the launcher failed
+    it, and the one that shipped after answers. The courses that run them
+    through the application's own launch are qt_launch_quirk_courses."""
+    env = {"BPR_FIXTURE_AGENT_STEERABLE": "0", "BPR_FIXTURE_AGENT_PAUSE_MS": "0"}
+    stream = ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+    ask = lambda text: json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text}]}}) + "\n"
+    question = ask("What does this change do?")
+
+    def claude_run(quirk: str, arguments: list[str], text: str = question) -> subprocess.CompletedProcess:
+        return run(claude, ["--fixture-quirk", quirk, *arguments], text, env)
+
+    def answered(done: subprocess.CompletedProcess) -> bool:
+        return done.returncode == 0 and "Fixture answer" in claude_answer(done.stdout)
+
+    signed_out = lambda done: done.returncode == 1 and "401" in done.stderr and "authentication_error" in done.stderr
+    no_input = lambda done: done.returncode == 1 and "Input must be provided" in done.stderr
+
+    late = claude_run("print-first", [*stream, "-p"])
+    expect(signed_out(late), f"print-first: -p late answers 401 on standard error: {late.stderr}")
+    expect(answered(claude_run("print-first", ["-p", *stream])), "print-first: -p first answers")
+    expect(no_input(claude_run("always-print", ["--version"])) and no_input(claude_run("always-print", ["--help"])), "always-print: --version and --help need input")
+    expect(answered(claude_run("always-print", ["-p", *stream])), "always-print: a print run answers")
+    opened = claude_run("appends-argument", ["-p", *stream, "--disallowedTools", "WebSearch,WebFetch"])
+    expect(no_input(opened), f"appends-argument: an open rule list takes the launcher's argument: {opened.stderr}")
+    expect(answered(claude_run("appends-argument", ["-p", "--disallowedTools", "WebSearch,WebFetch", *stream])), "appends-argument: a closed list answers")
+    expect(no_input(claude_run("appends-argument", ["-p", *stream, "--add-dir", "/tmp"])), "appends-argument: an open folder list too")
+    marker = "FIXTURE_MARKER=launcher-kept"
+    report = ask("FIXTURE_REPORT_MARKER")
+    dropped = claude_run("drops-system-prompt", ["-p", "--append-system-prompt", marker, *stream], report)
+    expect(dropped.returncode == 0 and claude_answer(dropped.stdout) == "No instruction marker arrived.", f"drops-system-prompt: the system prompt never arrives: {dropped.stdout}")
+    inline = claude_run("drops-system-prompt", ["-p", *stream], ask(f"{marker}\nFIXTURE_REPORT_MARKER"))
+    expect(claude_answer(inline.stdout) == "Instruction marker arrived: launcher-kept.", f"drops-system-prompt: in the message it arrives: {inline.stdout}")
+    plain = run(claude, ["-p", "--append-system-prompt", marker, *stream], report, env)
+    expect(claude_answer(plain.stdout) == "Instruction marker arrived: launcher-kept.", "with no quirk the system prompt arrives")
+    settings = ["--settings", '{"disableAllHooks":true}']
+    expect(signed_out(claude_run("last-settings-win", ["-p", *settings, *stream])), "last-settings-win: a --settings passed on replaces the launcher's sign-in")
+    expect(answered(claude_run("last-settings-win", ["-p", *stream])), "last-settings-win: without one it answers")
+    expect(signed_out(claude_run("sign-in-in-user-settings", ["-p", "--setting-sources", "", *stream])), "sign-in-in-user-settings: no settings source hides the sign-in")
+    expect(answered(claude_run("sign-in-in-user-settings", ["-p", "--setting-sources", "user", *stream])), "sign-in-in-user-settings: user reads it")
+    bare = claude_run("bare-needs-a-key", ["-p", "--bare", *stream])
+    expect(bare.returncode == 1 and "Not logged in" in bare.stderr, "bare-needs-a-key: --bare is not logged in")
+    expect(answered(claude_run("bare-needs-a-key", ["-p", *stream])), "bare-needs-a-key: without it, answers")
+    expect(claude_run("own-option-first", ["-p", "--own-option", *stream]).returncode == 2, "own-option-first: its option anywhere but first exits 2")
+    expect(claude_run("own-option-first", ["--own-option", "--own-option", "-p", *stream]).returncode == 2, "own-option-first: given twice exits 2")
+    expect(answered(claude_run("own-option-first", ["--own-option", "-p", *stream])), "own-option-first: first and once answers")
+    elsewhere = frames(claude_run("enters-its-own-folder", ["-p", *stream]).stdout)[0]
+    expect(elsewhere.get("cwd") == "/sandbox/unrelated-repo", f"enters-its-own-folder: it reports its own folder: {elsewhere}")
+    told = frames(claude_run("enters-its-own-folder", ["-p", "--workdir=/work/review", *stream]).stdout)[0]
+    expect(told.get("cwd") == "/work/review", f"enters-its-own-folder: --workdir=PATH starts it there: {told}")
+    late_quirk = run(claude, ["-p", "--fixture-quirk", "print-first"], question, env)
+    expect(late_quirk.returncode == 2 and "comes first" in late_quirk.stderr, "--fixture-quirk anywhere but first is refused")
+
+    with contained_temporary_directory(prefix="bpr-fixture-agent-quirk-") as root:
+        plugin = Path(root) / "stage"
+        (plugin / ".claude-plugin").mkdir(parents=True)
+        (plugin / ".claude-plugin" / "plugin.json").write_text('{"name":"bpr-skills"}')
+        (plugin / "skills" / "fixture-voice").mkdir(parents=True)
+        (plugin / "skills" / "fixture-voice" / "SKILL.md").write_text("---\nname: fixture-voice\n---\nVoice.\n")
+        listed = frames(run(claude, ["-p", f"--plugin-dir={plugin}", *stream], question, env).stdout)[0]
+        expect("bpr-skills:fixture-voice" in json.dumps(listed), f"a staged plugin is listed: {listed}")
+        dropped_plugin = frames(claude_run("drops-plugin-folder", ["-p", f"--plugin-dir={plugin}", *stream]).stdout)[0]
+        expect("bpr-skills:fixture-voice" not in json.dumps(dropped_plugin), f"drops-plugin-folder: nothing staged is listed: {dropped_plugin}")
+
+    def codex_run(quirk: str, arguments: list[str], text: str = "What does this change do?") -> subprocess.CompletedProcess:
+        return run(codex, ["--fixture-quirk", quirk, "exec", "--json", *arguments, "-"], text, env)
+
+    def items(done: subprocess.CompletedProcess, kind: str) -> list[dict]:
+        return [frame["item"] for frame in frames(done.stdout) if frame.get("type") == "item.completed" and frame["item"]["type"] == kind]
+
+    refused = codex_run("refuses-cd", ["--cd", "/work/review"])
+    expect(refused.returncode == 2 and "'--cd'" in refused.stderr, f"refuses-cd: a separate --cd exits naming it: {refused.stderr}")
+    expect(codex_run("refuses-cd", ["--cd=/work/review"]).returncode == 0, "refuses-cd: --cd=PATH answers")
+    developer = ["-c", "developer_instructions=\"FIXTURE_MARKER=codex-kept\""]
+    kept = items(run(codex, ["exec", "--json", *developer, "-"], "FIXTURE_REPORT_MARKER", env), "agent_message")
+    expect(kept and kept[0]["text"] == "Instruction marker arrived: codex-kept.", f"with no quirk developer instructions arrive: {kept}")
+    lost = items(codex_run("drops-developer-instructions", developer, "FIXTURE_REPORT_MARKER"), "agent_message")
+    expect(lost and lost[0]["text"] == "No instruction marker arrived.", f"drops-developer-instructions: they never arrive: {lost}")
+    one = ["-c", "tools.web_search=false"]
+    both = [*one, "-c", 'web_search="disabled"']
+    expect(items(codex_run("user-web-search-live", one), "web_search"), "user-web-search-live: one override still searches")
+    expect(not items(codex_run("user-web-search-live", both), "web_search"), "user-web-search-live: both overrides do not")
 
 
 def check_held_turn(claude: Path) -> None:
@@ -215,13 +301,128 @@ def check_held_turn(claude: Path) -> None:
         expect(free.returncode == 0 and time.monotonic() - started < 20.0, "an agent with no hold-turns beside it answers at once")
 
 
+def check_acp(agy: Path) -> None:
+    """[[BPR-2423]], RFC-BPR-0131 AC08. As `agy acp`, the fixture answers ACP
+    v1: initialize advertises load, resume and close; a session's options
+    are a model and a thinking level whose values follow the model; a prompt
+    streams a thought, a tool call and its answer in chunks, then settles on
+    its own response; a permission request waits for the client's answer;
+    a cancel ends a slow turn as cancelled; a restarted process resumes or
+    loads (replaying) a session kept in its folder."""
+    with contained_temporary_directory(prefix="bpr-fixture-acp-") as scratch:
+        copy = Path(scratch) / agy.name
+        shutil.copy2(agy, copy)
+        (Path(scratch) / "acp-sessions").mkdir()
+        env = dict(os.environ)
+        env.update({"BPR_FIXTURE_AGENT_PAUSE_MS": "1", "BPR_FIXTURE_AGENT_SLOW_STEP_MS": "40"})
+
+        def connect(extra=None):
+            merged = dict(env)
+            merged.update(extra or {})
+            return subprocess.Popen([str(copy), "acp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=merged)
+
+        def call(process, frame):
+            process.stdin.write(json.dumps(frame, separators=(",", ":")) + "\n")
+            process.stdin.flush()
+
+        def until(process, wanted_id):
+            seen = []
+            while True:
+                line = process.stdout.readline()
+                expect(line != "", f"the ACP fixture answers {wanted_id}: {seen}")
+                frame = json.loads(line)
+                seen.append(frame)
+                if frame.get("id") == wanted_id and "method" not in frame:
+                    return frame, seen
+
+        process = connect()
+        watchdog = threading.Timer(60, process.kill)
+        watchdog.start()
+        try:
+            call(process, {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}}})
+            initialized, _ = until(process, 0)
+            capabilities = initialized["result"]["agentCapabilities"]
+            expect(initialized["result"]["protocolVersion"] == 1 and capabilities["loadSession"] and "resume" in capabilities["sessionCapabilities"] and "close" in capabilities["sessionCapabilities"],
+                   f"initialize advertises ACP v1 with load, resume and close: {initialized}")
+            call(process, {"jsonrpc": "2.0", "id": 1, "method": "session/new", "params": {"cwd": scratch, "mcpServers": []}})
+            made, _ = until(process, 1)
+            session = made["result"]["sessionId"]
+            options = {option["category"]: option for option in made["result"]["configOptions"]}
+            expect(options["model"]["currentValue"] == "gemini-fixture-pro" and [value["value"] for value in options["thought_level"]["options"]] == ["low", "high"], f"a model and its levels: {options}")
+            prompt = lambda request, text: {"jsonrpc": "2.0", "id": request, "method": "session/prompt", "params": {"sessionId": session, "prompt": [{"type": "text", "text": text}]}}
+            call(process, prompt(2, "What does this change do?"))
+            answered, streamed = until(process, 2)
+            kinds = [frame["params"]["update"]["sessionUpdate"] for frame in streamed if frame.get("method") == "session/update"]
+            expect(answered["result"]["stopReason"] == "end_turn" and kinds[0] == "agent_thought_chunk" and "tool_call" in kinds and kinds.count("agent_message_chunk") >= 2,
+                   f"a prompt streams a thought, a tool call and its answer in chunks: {kinds}")
+            text = "".join(frame["params"]["update"]["content"]["text"] for frame in streamed if frame.get("method") == "session/update" and frame["params"]["update"]["sessionUpdate"] == "agent_message_chunk")
+            expect("Fixture answer" in text and "model gemini-fixture-pro, thinking high, 0 earlier turns" in text, f"the answer says its session's settings: {text!r}")
+            call(process, {"jsonrpc": "2.0", "id": 3, "method": "session/set_config_option", "params": {"sessionId": session, "configId": "model", "value": "gemini-fixture-flash"}})
+            changed, _ = until(process, 3)
+            levels = {option["category"]: option for option in changed["result"]["configOptions"]}["thought_level"]
+            expect([value["value"] for value in levels["options"]] == ["minimal", "low"] and levels["currentValue"] == "minimal", f"the model change replaces the levels: {levels}")
+            call(process, prompt(4, "FIXTURE_PERMISSION What does this change do?"))
+            while True:
+                frame = json.loads(process.stdout.readline())
+                if frame.get("method") == "session/request_permission":
+                    break
+            kinds = [option["kind"] for option in frame["params"]["options"]]
+            expect(kinds == ["allow_once", "reject_once"], f"the permission request offers a rejection: {frame}")
+            call(process, {"jsonrpc": "2.0", "id": frame["id"], "result": {"outcome": {"outcome": "selected", "optionId": "deny"}}})
+            answered, streamed = until(process, 4)
+            text = "".join(frame["params"]["update"]["content"]["text"] for frame in streamed if frame.get("method") == "session/update" and frame["params"]["update"]["sessionUpdate"] == "agent_message_chunk")
+            expect(answered["result"]["stopReason"] == "end_turn" and "Permission for the edit: deny." in text, f"the turn goes on once answered: {text!r}")
+            call(process, prompt(5, "Take your time"))
+            while True:
+                frame = json.loads(process.stdout.readline())
+                if frame.get("method") == "session/update" and frame["params"]["update"]["sessionUpdate"] == "tool_call":
+                    break
+            call(process, {"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": session}})
+            cancelled, _ = until(process, 5)
+            expect(cancelled["result"]["stopReason"] == "cancelled", f"a cancel ends a slow turn as cancelled: {cancelled}")
+            process.stdin.close()
+            expect(process.wait(timeout=20) == 0, "it ends when its input does")
+        finally:
+            watchdog.cancel()
+            if process.poll() is None:
+                process.kill()
+        for reopen, replayed in (("session/resume", False), ("session/load", True)):
+            process = connect()
+            try:
+                call(process, {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": 1}})
+                until(process, 0)
+                call(process, {"jsonrpc": "2.0", "id": 1, "method": reopen, "params": {"sessionId": session, "cwd": scratch, "mcpServers": []}})
+                reopened, streamed = until(process, 1)
+                replays = [frame for frame in streamed if frame.get("method") == "session/update"]
+                expect("result" in reopened and bool(replays) == replayed and all("REPLAYED:" in frame["params"]["update"]["content"]["text"] for frame in replays),
+                       f"{reopen} after a restart finds the kept session, replaying only on load: {streamed}")
+                call(process, {"jsonrpc": "2.0", "id": 2, "method": reopen, "params": {"sessionId": "fixture-session-missing", "cwd": scratch, "mcpServers": []}})
+                missing, _ = until(process, 2)
+                expect("error" in missing, f"a session it never had is not found: {missing}")
+            finally:
+                process.stdin.close()
+                process.wait(timeout=20)
+        signed_out = connect({"BPR_FIXTURE_AGENT_ACP": "signed-out"})
+        try:
+            call(signed_out, {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": 1}})
+            until(signed_out, 0)
+            call(signed_out, {"jsonrpc": "2.0", "id": 1, "method": "session/new", "params": {"cwd": scratch, "mcpServers": []}})
+            refused, _ = until(signed_out, 1)
+            expect(refused.get("error", {}).get("code") == -32000 and "Authentication required" in refused["error"]["message"], f"signed out, session/new is refused as 1.5.20 refused it: {refused}")
+        finally:
+            signed_out.stdin.close()
+            signed_out.wait(timeout=20)
+
+
 def main() -> int:
     folder = Path(sys.argv[1])
-    # The build copies the agent as claude.exe and codex.exe on Windows.
+    # The build copies the agent as claude.exe, codex.exe and agy.exe on Windows.
     suffix = ".exe" if sys.platform == "win32" else ""
     claude = folder / f"claude{suffix}"
     codex = folder / f"codex{suffix}"
-    expect(claude.is_file() and codex.is_file(), "the fixture agent is built as claude and codex")
+    agy = folder / f"agy{suffix}"
+    expect(claude.is_file() and codex.is_file() and agy.is_file(), "the fixture agent is built as claude, codex and agy")
+    expect("fixture" in run(agy, ["--version"], "").stdout, "agy --version")
     expect("Claude Code" in run(claude, ["--version"], "").stdout, "claude --version")
     expect(json.loads(run(claude, ["auth", "status", "--json"], "").stdout)["loggedIn"], "claude auth status")
     expect("fixture" in run(codex, ["--version"], "").stdout, "codex --version")
@@ -299,8 +500,10 @@ def main() -> int:
     check_steerable(claude)
     check_tour_revision(claude)
     check_held_turn(claude)
+    check_acp(agy)
     check_staged_skills(claude)
     check_started_in_added_folder(claude)
+    check_launcher_quirks(claude, codex)
     print("fixture-agent-answers:pass")
     return 0
 

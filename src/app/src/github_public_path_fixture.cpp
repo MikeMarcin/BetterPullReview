@@ -572,9 +572,13 @@ namespace bpr::app::detail {
 				};
 			// [[BPR-1293]]. Constructed by `scripts/build_conversations_fixture.py`:
 			// prototype v2's ten files and twenty-one conversations, one head.
+			// [[BPR-2471]]. threads-im-in-v1 is the same pull request, pack
+			// and identity alike, with its viewer's outdated threads and open
+			// questions (`scripts/build_threads_im_in_fixture.py`).
 			case github_public_path_fixture::conversations_v1:
+			case github_public_path_fixture::threads_im_in_v1:
 				return {
-					.ContractDirectory   = "conversations-v1",
+					.ContractDirectory   = aFixture == github_public_path_fixture::threads_im_in_v1 ? "threads-im-in-v1" : "conversations-v1",
 					.CapabilityDirectory = "github-com",
 					.Server              = server_contract::github_com,
 					.AccountId           = core::github_account_id{ 1U },
@@ -1807,6 +1811,19 @@ namespace bpr::app::detail {
 			auto denied = *repository;
 			replace_all(denied.Request.Path, "/review-repository", "/inaccessible-repository");
 			result.push_back(std::move(denied));
+			// [[BPR-2490]]. A read through the GitHub CLI asks for the pull
+			// request first ([[BPR-2468]]), so the inaccessible repository's
+			// pull request is a request too; both are refused below.
+			const auto pullRequest = std::ranges::find_if(result, [](const auto& aExchange) {
+				return aExchange.Request.Operation == read_operation::get_pull_request
+					&& aExchange.Request.Path.ends_with("/octo-org/review-repository/pulls/17");
+			});
+			if (pullRequest == result.end()) {
+				throw std::runtime_error{ "Independent review recording must contain its pull request" };
+			}
+			auto deniedPullRequest = *pullRequest;
+			replace_all(deniedPullRequest.Request.Path, "/review-repository", "/inaccessible-repository");
+			result.push_back(std::move(deniedPullRequest));
 			return result;
 		}
 
@@ -1828,10 +1845,27 @@ namespace bpr::app::detail {
 														   ? std::vector<recorded_exchange>{ }
 														   : std::vector<recorded_exchange>{ *found } };
 			auto response = replay.perform(aRequest);
+			// [[BPR-2468]]. The original recording has only the base repository's
+			// ID and full name. Serve its complete recorded repository after the
+			// strict replay has validated the original request and response.
+			if (response && aRequest.Operation == read_operation::get_pull_request) {
+				const auto path       = std::string_view{ aRequest.Path }.substr(0, aRequest.Path.rfind("/pulls/"));
+				const auto repository = std::ranges::find_if(aExchanges, [&](const recorded_exchange& aExchange) {
+					return aExchange.Request.Operation == read_operation::get_repository && aExchange.Request.Path == path;
+				});
+				if (repository != aExchanges.end()) {
+					auto pull = QJsonDocument::fromJson(QByteArray::fromStdString(response->Body)).object();
+					auto base = pull.value(QStringLiteral("base")).toObject();
+					base.insert(QStringLiteral("repo"), QJsonDocument::fromJson(QByteArray::fromStdString(repository->Response.Body)).object());
+					pull.insert(QStringLiteral("base"), base);
+					response->Body = QJsonDocument{ pull }.toJson(QJsonDocument::Compact).toStdString();
+				}
+			}
 			// The strict recording validates successful response shapes. Overlay
 			// this refusal only after its exact outbound request has passed replay.
-			if (response && aRequest.Operation == read_operation::get_repository
-				&& aRequest.Path == "/repos/octo-org/inaccessible-repository") {
+			if (response
+				&& ((aRequest.Operation == read_operation::get_repository && aRequest.Path == "/repos/octo-org/inaccessible-repository")
+					|| (aRequest.Operation == read_operation::get_pull_request && aRequest.Path == "/repos/octo-org/inaccessible-repository/pulls/17"))) {
 				response->Status = 403;
 				response->Body   = R"({"message":"Resource not accessible"})";
 			}
@@ -2489,12 +2523,11 @@ namespace bpr::app::detail {
 			std::size_t                                      DiscoverySearches    = 0U;
 			std::size_t                                      DiscoveryDetailReads = 0U;
 			/// [[BPR-1680]]. Account reads being served now, and the most at once.
-			std::atomic<std::uint32_t>                                        ActiveAccountReads{ 0U };
-			std::atomic<std::uint32_t>                                        MaximumActiveAccountReads{ 0U };
-			std::vector<std::string>                                          DiscoverySearchTerms;
-			std::vector<std::string>                                          AccountReadOperations;
-			std::vector<adapters::github::detail::github_wire_parent_context> SnapshotReads;
-			mutable std::mutex                                                Mutex;
+			std::atomic<std::uint32_t> ActiveAccountReads{ 0U };
+			std::atomic<std::uint32_t> MaximumActiveAccountReads{ 0U };
+			std::vector<std::string>   DiscoverySearchTerms;
+			std::vector<std::string>   AccountReadOperations;
+			mutable std::mutex         Mutex;
 		};
 
 		/// [[BPR-0990]]. One answer of the fixture server to a personal
@@ -3427,12 +3460,19 @@ namespace bpr::app::detail {
 		public:
 			explicit fixture_recorded_wire_transport(
 				std::shared_ptr<fixture_recording_state> aState,
-				const fixture_transport_role             aRole)
+				const fixture_transport_role aRole, bool aSnapshotRead = false)
 				: State{ std::move(aState) }
 				, Role{ aRole }
+				, SnapshotRead{ aSnapshotRead }
 			{
 			}
 
+			[[nodiscard]] auto begin_pull_request(const application::github_pull_request_provider_request&, std::stop_token) -> adapters::github::detail::github_wire_operation override
+			{
+				auto scope = std::make_shared<fixture_recorded_wire_transport>(State, Role, true);
+				scope->set_insights_channel(insights_channel());
+				return scope;
+			}
 			[[nodiscard]] auto strict_cli() const noexcept -> bool override
 			{
 				return State->CliEnabled && Role == fixture_transport_role::account
@@ -3478,7 +3518,7 @@ namespace bpr::app::detail {
 				// [[BPR-1842]]. What a pull request's load reads, in order, and a
 				// round trip's cost for each read.
 				// [[BPR-1848]]. Or every account read, Home's included.
-				const auto loading = std::holds_alternative<core::pull_request_request_context>(aRequest.Correlation.Parent);
+				const auto loading = SnapshotRead && std::holds_alternative<core::pull_request_request_context>(aRequest.Correlation.Parent);
 				if (State->ReadDelay && (loading || (Role == fixture_transport_role::account && State->ReadDelay->EveryReadEverywhere.load()))) {
 					auto& delay = *State->ReadDelay;
 					{
@@ -3799,7 +3839,7 @@ namespace bpr::app::detail {
 				// served, unless the race course moves its recorded base between
 				// the reads.
 				if (const auto served = std::ranges::find(State->ServedPullRequests, aRequest.Correlation.Parent, [](const auto& aServed) { return aServed.first; });
-					aRequest.Wire.Operation == read_operation::get_pull_request && served != State->ServedPullRequests.end()) {
+					SnapshotRead && aRequest.Wire.Operation == read_operation::get_pull_request && served != State->ServedPullRequests.end()) {
 					auto again = std::move(served->second);
 					State->ServedPullRequests.erase(served);
 					if (!adapters::github::detail::validate_github_wire_request(State->Profile, aRequest).has_value()) {
@@ -3851,14 +3891,9 @@ namespace bpr::app::detail {
 					append_rate_limit_headers(batched, aRequest.Wire.Operation);
 					return github_wire_success{ .Correlation = aRequest.Correlation, .Response = std::move(batched) };
 				}
-				// [[BPR-1387]]. Snapshot reads start with get_repository; Home's
-				// bounded metadata reads start at get_pull_request. Both carry
-				// PR parent contexts, so keep the exact snapshot request identity
-				// to avoid feeding a partial body to an open or advancing its
-				// ordered recording for an unrelated Home refresh.
-				const auto retainedMetadata = Role == fixture_transport_role::account
-					&& (aRequest.Wire.Operation == read_operation::get_pull_request || aRequest.Wire.Operation == read_operation::list_reviews)
-					&& std::ranges::find(State->SnapshotReads, aRequest.Correlation.Parent) == State->SnapshotReads.end();
+				// Home refreshes and snapshot reads use the same endpoint and can overlap.
+				const auto retainedMetadata = Role == fixture_transport_role::account && !SnapshotRead
+					&& (aRequest.Wire.Operation == read_operation::get_pull_request || aRequest.Wire.Operation == read_operation::list_reviews);
 				if (retainedMetadata && !State->PersonalDiscovery) {
 					if (!adapters::github::detail::validate_github_wire_request(State->Profile, aRequest)) {
 						State->RecordingFailure = -5;
@@ -3947,10 +3982,6 @@ namespace bpr::app::detail {
 				if (Role == fixture_transport_role::account) {
 					++State->AccountReadCalls;
 					State->LastReadOperation = static_cast<int>(aRequest.Wire.Operation);
-					if (aRequest.Wire.Operation == read_operation::get_repository
-						&& std::ranges::find(State->SnapshotReads, aRequest.Correlation.Parent) == State->SnapshotReads.end()) {
-						State->SnapshotReads.push_back(aRequest.Correlation.Parent);
-					}
 				}
 				// The strict recording predates GitHub's size field. The fixture
 				// owns the complete packs, so it can report their combined KiB.
@@ -4320,6 +4351,7 @@ namespace bpr::app::detail {
 		private:
 			std::shared_ptr<fixture_recording_state> State;
 			fixture_transport_role                   Role;
+			bool                                     SnapshotRead;
 		};
 
 		class fixture_transport_factory final

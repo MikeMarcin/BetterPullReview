@@ -2,14 +2,18 @@
 
 #include "bpr/adapters/workspace/app_bundle_read.hpp"
 #include "bpr/application/agent_scratch_folder.hpp"
+#include "bpr/application/antigravity_settings_folder.hpp"
 #include "bpr/application/device_authorization_application_host.hpp"
 #include "bpr/application/git_smart_transport_port.hpp"
+#include "bpr/application/launch_options.hpp"
 #include "bpr/core/diff_compute.hpp"
 #include "bpr/core/local_comment.hpp"
 #include "bpr/core/note_placement.hpp"
 #include "bpr/core/prompt_surfaces.hpp"
 #include "bpr/core/quick_ask.hpp"
 #include "bpr/qt/agent_configuration_dialogs.hpp"
+#include "bpr/qt/agent_entry_dialog.hpp"
+#include "bpr/qt/agent_tab_view.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/window_file_drop.hpp"
@@ -95,6 +99,19 @@ namespace bpr::app {
 		};
 	}
 
+	#if defined(Q_OS_WIN)
+	namespace {
+		/// RFC-BPR-0131 ([[BPR-2426]]). An absolute directory the session
+		/// names, in native separators, or empty. Discovery only: nothing
+		/// here builds a child's environment.
+		[[nodiscard]] auto environment_directory(const char* aName) -> QString
+		{
+			const auto value = qEnvironmentVariable(aName);
+			return QDir::isAbsolutePath(value) ? QDir::toNativeSeparators(QDir::cleanPath(value)) : QString{ };
+		}
+	}
+	#endif
+
 	/// [[BPR-1748]], RFC-BPR-0092 Q5 (owner, 2026-10-22). Finds the
 	/// `codex` a Codex launch with no saved program runs, exactly as
 	/// `locate_claude` finds `claude`: this application's own `PATH` and
@@ -105,9 +122,11 @@ namespace bpr::app {
 		// A fixture course finds only what it put on its own search PATH,
 		// never the developer's own `codex`; an attended look is a person's
 		// session and finds theirs ([[BPR-1755]]).
-		if (!AttendedAgentSearch && (CodexSearch || ClaudeSearch || Fixture)) {
-			return [codex = CodexSearch, claude = ClaudeSearch](const core::agent_program aProgram) -> std::optional<core::agent_search_candidate> {
-				const auto& search = aProgram == core::agent_program::codex ? codex : claude;
+		if (!AttendedAgentSearch && (CodexSearch || ClaudeSearch || AntigravitySearch || Fixture)) {
+			return [codex = CodexSearch, claude = ClaudeSearch, antigravity = AntigravitySearch](const core::agent_program aProgram) -> std::optional<core::agent_search_candidate> {
+				// [[BPR-2426]]. A course finds `agy` only on its own search.
+				const auto& search = aProgram == core::agent_program::codex ? codex : aProgram == core::agent_program::antigravity ? antigravity
+																																   : claude;
 				if (!search) {
 					return std::nullopt;
 				}
@@ -118,8 +137,47 @@ namespace bpr::app {
 		return [](const core::agent_program aProgram) {
 			const auto path = qEnvironmentVariable(std::string{ core::agent_search_path_variable() }.c_str()).toStdString();
 			const auto home = QDir::toNativeSeparators(QDir::homePath()).toStdString();
-			return adapters::agent::locate_agent_program(aProgram, path, std::string_view{ home });
+			// RFC-BPR-0131 ([[BPR-2426]]). Antigravity's Windows installer puts
+			// `agy.exe` under %LOCALAPPDATA%; elsewhere it is not read.
+	#if defined(Q_OS_WIN)
+			const auto local = environment_directory("LOCALAPPDATA").toStdString();
+	#else
+			const auto local = std::string{ };
+	#endif
+			return adapters::agent::locate_agent_program(aProgram, path, std::string_view{ home }, std::string_view{ local });
 		};
+	}
+
+	auto github_application::implementation::antigravity_qualified() const -> std::vector<core::antigravity_qualification>
+	{
+	#if defined(BPR_BUILD_TESTING)
+		// The fixture `agy` reports `1.5.20-fixture`, which no Antigravity
+		// release does; `--fixture-no-customizations` stands in for whatever
+		// launch restrictions BPR-2429 qualifies, and the fixture honours it.
+		if (Fixture) {
+			const auto platform = application::current_agent_host_platform();
+			auto       records  = std::vector<core::antigravity_qualification>{ };
+			for (const auto scope : { core::agent_review_scope::checkout, core::agent_review_scope::review_context }) {
+				auto record            = core::antigravity_qualification{ };
+				record.Platform        = platform;
+				record.Scope           = scope;
+				record.Versions        = { "1.5.20-fixture" };
+				record.LaunchArguments = { "--fixture-no-customizations" };
+				records.push_back(std::move(record));
+			}
+			return records;
+		}
+	#endif
+		const auto shipped = core::shipped_antigravity_qualifications();
+		return { shipped.begin(), shipped.end() };
+	}
+
+	auto github_application::implementation::antigravity_settings_folder() const -> std::filesystem::path
+	{
+		// RFC-BPR-0131 amendment of 2026-11-29 ([[BPR-2429]]). Inside the
+		// profile folder: Clear local data and profile removal take it, and
+		// Antigravity's own conversations for this profile stay with it.
+		return application::antigravity_settings_folder_of(ApplicationDataRoot);
 	}
 
 	#if defined(BPR_BUILD_TESTING)
@@ -127,18 +185,22 @@ namespace bpr::app {
 	/// agents: the fixture agent's, each executable a course set, and each
 	/// search path. A program named `claude` or `codex` elsewhere (the person's
 	/// own) is refused; in a person's session, so is any program elsewhere.
-	auto github_application::implementation::fixture_agent_admission() const -> std::function<std::optional<std::string>(const std::string&)>
+	/// [[BPR-2423]], RFC-BPR-0131 AC08. So is a program named `agy` (or
+	/// `agy.exe`): a real Antigravity CLI found by a search, a saved path or a
+	/// custom entry. \p aStrict (an Antigravity launch's) refuses any program
+	/// elsewhere, whatever its name, as a person's session does.
+	auto github_application::implementation::fixture_agent_admission(const bool aStrict) const -> std::function<std::optional<std::string>(const std::string&)>
 	{
 		auto folders = std::vector<std::filesystem::path>{ };
 		#if defined(BPR_FIXTURE_AGENT_DIRECTORY)
 		folders.emplace_back(BPR_FIXTURE_AGENT_DIRECTORY);
 		#endif
-		for (const auto& executable : { ClaudeAgentExecutable, CodexAgentExecutable, ExternalAgentExecutable }) {
+		for (const auto& executable : { ClaudeAgentExecutable, CodexAgentExecutable, ExternalAgentExecutable, AntigravityAgentExecutable }) {
 			if (executable) {
 				folders.push_back(executable->parent_path());
 			}
 		}
-		for (const auto& search : { ClaudeSearch, CodexSearch }) {
+		for (const auto& search : { ClaudeSearch, CodexSearch, AntigravitySearch }) {
 			if (!search) {
 				continue;
 			}
@@ -161,10 +223,10 @@ namespace bpr::app {
 				folder = std::move(canonical);
 			}
 		}
-		return [allowed = std::move(folders), person = FixtureAgentSession](const std::string& aExecutable) -> std::optional<std::string> {
+		return [allowed = std::move(folders), person = FixtureAgentSession || aStrict](const std::string& aExecutable) -> std::optional<std::string> {
 			const auto program = std::filesystem::path{ aExecutable };
 			const auto stem    = program.stem().string();
-			const auto agent   = stem == "claude" || stem == "codex";
+			const auto agent   = stem == "claude" || stem == "codex" || stem == "agy";
 			if (!agent && !person) {
 				return aExecutable;
 			}
@@ -955,8 +1017,15 @@ namespace bpr::app {
 			}
 		}
 		if (BuiltInProfilesOffered) {
+			auto standIn = false;
+	#if defined(BPR_BUILD_TESTING)
+			standIn = AntigravityAgentExecutable.has_value();
+	#endif
 			for (const auto& profile : HostOfferedProfiles) {
-				if (!core::is_agent_entry_profile(profile.Id)) {
+				// [[BPR-2422]]. Antigravity's built-in profile names `agy`: it is
+				// offered where a fixture `agy` stands for it ([[BPR-2423]]);
+				// setup offers the real one as an added agent ([[BPR-2426]]).
+				if (!core::is_agent_entry_profile(profile.Id) && (profile.Id != core::antigravity_acp_profile_id || standIn)) {
 					offered.push_back(profile);
 				}
 			}
@@ -2118,7 +2187,10 @@ namespace bpr::app {
 					if (Profile->WindowBrowser == nullptr) {
 						return;
 					}
-					const auto* const address = aAgent == core::setup_agent::codex ? "https://github.com/openai/codex" : "https://docs.anthropic.com/en/docs/claude-code/setup";
+					// RFC-BPR-0131 ([[BPR-2426]]). Google's own install guide.
+					const auto* const address = aAgent == core::setup_agent::codex ? "https://github.com/openai/codex"
+						: aAgent == core::setup_agent::antigravity_cli             ? "https://antigravity.google/docs/getting-started?tab=cli"
+																				   : "https://docs.anthropic.com/en/docs/claude-code/setup";
 					try {
 						static_cast<void>(Profile->WindowBrowser->open(address));
 					} catch (...) { }
@@ -2194,15 +2266,86 @@ namespace bpr::app {
 											if (Window != nullptr) {
 												Window->statusBar()->showMessage(aText, 8000);
 											} } } };
-	#if defined(__APPLE__)
-		// [[BPR-2303]]. On macOS an app chosen or typed as an agent's program
-		// runs its main program; the bundle is read here, never in a widget.
 		{
-			const auto host = qt::agent_program_host{ .Choose = { }, .ReadBundle = [](const std::string& aBundle) { return adapters::workspace::read_app_bundle(aBundle); } };
+			auto host = qt::agent_program_host{ };
+	#if defined(__APPLE__)
+			// [[BPR-2303]]. On macOS an app chosen or typed as an agent's program
+			// runs its main program; the bundle is read here, never in a widget.
+			host.ReadBundle = [](const std::string& aBundle) { return adapters::workspace::read_app_bundle(aBundle); };
+	#endif
+			// RFC-BPR-0134 ([[BPR-2484]]). Test this agent runs on the agent
+			// setup's own launcher and lane, only when pressed, and answers on
+			// the window's thread.
+			host.Test = [this](const core::agent_entry& aEntry, std::function<void(application::launch_test_outcome)> aDone) {
+				if (!Closing && AgentSetup) {
+					AgentSetup->test_entry(aEntry, std::move(aDone));
+				}
+			};
+			host.StopTest = [this] {
+				if (!Closing && AgentSetup) {
+					AgentSetup->stop_test();
+				}
+			};
+			// RFC-BPR-0134 ([[BPR-2485]]). Find a command line that works,
+			// on the same launcher and lane, only when pressed.
+			host.Find = [this](const core::agent_entry& aEntry, const core::launch_test_observation& aFirst, std::function<void(std::vector<application::launch_find_row>)> aDone) {
+				if (!Closing && AgentSetup) {
+					AgentSetup->find_command_line(aEntry, aFirst, std::move(aDone));
+				}
+			};
 			Window->agent_programs()->set_editor(qt::default_agent_entry_editor(host));
 			Window->agent_setup()->set_entry_editor(qt::default_agent_entry_editor(host));
+			// RFC-BPR-0134 ([[BPR-2485]]). A failed run's fix box reaches the
+			// agent list here: what the core offers, Try this fix for the
+			// next question only, Keep this fix with the agent's identity,
+			// Edit agent on Launch Options, and the launch report.
+			const auto entryOf = [this](const core::agent_profile_id aProfile) -> std::optional<core::agent_entry> {
+				if (Closing || !AgentSetup) {
+					return std::nullopt;
+				}
+				const auto        agents = AgentSetup->projection().Preferences.Agents;
+				const auto* const entry  = core::entry_of_profile(agents, aProfile);
+				return entry != nullptr ? std::optional{ *entry } : std::nullopt;
+			};
+			Window->agent_tab()->set_fix_intents(qt::agent_tab_fix_intents{
+				.Remedies =
+					[entryOf](const core::agent_profile_id aProfile, const core::launch_failure aFailure) {
+						const auto entry = entryOf(aProfile);
+						return entry ? application::offered_launch_remedies(*entry, aFailure) : std::vector<core::launch_remedy>{ };
+					},
+				.TryFix = [this](const core::agent_profile_id aProfile, const core::launch_remedy aRemedy) { PendingLaunchFix = std::pair{ aProfile, aRemedy }; },
+				.KeepFix =
+					[this, entryOf](const core::agent_profile_id aProfile, const core::launch_remedy aRemedy) {
+						const auto entry = entryOf(aProfile);
+						auto       kept  = entry ? core::entry_with_launch_remedy(*entry, aRemedy) : std::nullopt;
+						if (!kept || application::inspect_entry_launches(*kept) || !AgentSetup) {
+							return false;
+						}
+						auto taken = true;
+						AgentSetup->update_agent(std::move(*kept), [&taken](const std::optional<core::agent_entry_refusal> aRefusal) { taken = !aRefusal; });
+						return taken;
+					},
+				.OpenLaunchOptions =
+					[this, entryOf, host](const core::agent_profile_id aProfile) {
+						const auto entry = entryOf(aProfile);
+						if (!entry || Window == nullptr) {
+							return;
+						}
+						auto dialog = qt::agent_entry_dialog{ *entry, Window.get(), host };
+						dialog.show_launch_options(true);
+						if (dialog.exec() == QDialog::Accepted) {
+							if (!Closing && AgentSetup) {
+								AgentSetup->update_agent(dialog.entry());
+							}
+						} else if (host.StopTest) {
+							host.StopTest();
+						}
+					},
+				.LaunchReport = [entryOf](const core::agent_profile_id aProfile, const application::launch_report_facts& aFacts, const bool aIncludeOwn) {
+					const auto entry = entryOf(aProfile);
+					return entry ? QString::fromStdString(application::launch_report(*entry, aFacts, aIncludeOwn)) : QString{ }; },
+			});
 		}
-	#endif
 		Window->agent_programs()->set_dispatch(qt::agent_programs_panel::dispatch{
 			// [[BPR-1859]]. Check agent is the setup's check, and its Stop
 			// the setup's Stop.
@@ -2442,12 +2585,18 @@ namespace bpr::app {
 				settings.Models  = claude_models();
 				settings.Efforts = catalog != nullptr && !catalog->Efforts.empty() ? catalog->Efforts : core::known_agent_efforts(core::agent_program::claude);
 				break;
-			case core::agent_program::codex: {
-				settings.Efforts = core::known_agent_efforts(core::agent_program::codex);
+			// [[BPR-2422]]. Antigravity's models and thinking levels come only
+			// from its session's options: none are known before it says them.
+			case core::agent_program::antigravity:
+			case core::agent_program::codex:       {
+				settings.Efforts = core::known_agent_efforts(*core::entry_settings_program(entry.Protocol));
 				if (catalog == nullptr) {
-					settings.Listing = setup.CatalogFailures.contains(entry.Id) && !std::ranges::contains(setup.Cataloguing, entry.Id)
-						? qt::agent_model_listing::failed
-						: qt::agent_model_listing::asking;
+					// [[BPR-2426]]. Antigravity's session is asked when its
+					// picker opens (`not_offered` asks), or by Check.
+					const auto asking = std::ranges::contains(setup.Cataloguing, entry.Id);
+					settings.Listing  = setup.CatalogFailures.contains(entry.Id) && !asking  ? qt::agent_model_listing::failed
+						: entry.Protocol == core::agent_protocol::antigravity_acp && !asking ? qt::agent_model_listing::not_offered
+																							 : qt::agent_model_listing::asking;
 					break;
 				}
 				settings.Listing = qt::agent_model_listing::ready;
@@ -2469,11 +2618,24 @@ namespace bpr::app {
 			}
 			}
 			// [[BPR-2139]]. Said in the tooltip when the agent's MCP servers load.
-			settings.McpOn = entry.McpServers == core::agent_mcp_servers::own && core::entry_settings_program(entry.Protocol).has_value();
+			// [[BPR-2422]]. Only where the protocol takes the agent's own servers.
+			settings.McpOn = entry.McpServers == core::agent_mcp_servers::own && core::protocol_capabilities(entry.Protocol).PersonalMcp;
+			// [[BPR-2438]], RFC-BPR-0132. Named in the footer tooltip and Agent
+			// tab scope line before the first send.
+			settings.WebSearchApplies = entry.Protocol != core::agent_protocol::external_terminal;
+			settings.WebSearch        = entry.WebSearch;
+			// RFC-BPR-0131 ([[BPR-2427]]). The scope the tab says before the
+			// first send, from the records its reviews run under.
+			if (entry.Protocol == core::agent_protocol::antigravity_acp) {
+				settings.ReviewScoped   = true;
+				settings.ScopeQualified = antigravity_qualified();
+				settings.ScopePlatform  = application::current_agent_host_platform();
+				settings.OwnMcp         = entry.McpServers == core::agent_mcp_servers::own;
+			}
 			// [[BPR-2007]], [[BPR-2008]], RFC-BPR-0104 as amended 2026-11-11
 			// (owner look e97c6a3d, review findings 4 to 6). The two toggles,
 			// decided from the facts the launch is decided from.
-			if (const auto grantProgram = core::entry_settings_program(entry.Protocol); grantProgram && AgentReview) {
+			if (const auto grantProgram = core::protocol_capabilities(entry.Protocol).Grants; grantProgram && AgentReview) {
 				const auto* const own    = Window->agent_panel()->existing_checkout_action();
 				const auto        grant  = agent_grant_for(entry, own != nullptr && own->isChecked());
 				settings.GrantApplies    = grant.Applies;
@@ -2495,7 +2657,9 @@ namespace bpr::app {
 			// whose own arguments do not set the model or effort already.
 			if (const auto runtime = core::entry_settings_program(entry.Protocol); runtime) {
 				const auto name       = std::filesystem::path{ entry.Program }.filename().string();
-				const auto runsItself = entry.Program.empty() || name == (*runtime == core::agent_program::codex ? "codex" : "claude");
+				const auto ownName    = *runtime == core::agent_program::codex ? "codex" : *runtime == core::agent_program::antigravity ? "agy"
+																																		: "claude";
+				const auto runsItself = entry.Program.empty() || name == ownName;
 				const auto sets       = [&entry](const std::initializer_list<std::string_view> aKeys) {
 					return std::ranges::any_of(entry.Arguments, [&aKeys](const std::string& aArgument) {
 						return std::ranges::any_of(aKeys, [&aArgument](const std::string_view aKey) { return aArgument == aKey || aArgument.starts_with(std::string{ aKey } + "=") || aArgument.find(aKey) != std::string::npos; });
@@ -2532,34 +2696,52 @@ namespace bpr::app {
 			const auto found = setup.Names.find(aAgent);
 			return found == setup.Names.end() ? aPlain : QString::fromStdString(found->second);
 		};
-		auto claude            = qt::agent_run_settings{ };
-		claude.Profile         = core::claude_stream_json_profile_id.value();
-		claude.Agent           = named(core::setup_agent::claude_code, QStringLiteral("Claude Code"));
-		claude.Program         = program(core::setup_agent::claude_code);
-		claude.ModelChoosable  = true;
-		claude.EffortChoosable = true;
-		claude.Model           = ClaudeModel;
-		claude.Effort          = setup.Preferences.ClaudeEffort;
-		claude.Models          = claude_models();
-		claude.Efforts         = core::known_agent_efforts(core::agent_program::claude);
-		auto codex             = qt::agent_run_settings{ };
-		codex.Agent            = named(core::setup_agent::codex, QStringLiteral("Codex"));
-		codex.Program          = program(core::setup_agent::codex);
-		codex.ModelChoosable   = true;
-		codex.EffortChoosable  = true;
-		codex.Model            = setup.Preferences.CodexModel;
-		codex.Effort           = setup.Preferences.CodexEffort;
-		codex.Efforts          = core::known_agent_efforts(core::agent_program::codex);
-		auto appServer         = codex;
-		appServer.Profile      = core::codex_app_server_profile_id.value();
-		auto jsonl             = codex;
-		jsonl.Profile          = core::codex_jsonl_profile_id.value();
-		auto harness           = qt::agent_run_settings{ };
-		harness.Profile        = core::external_terminal_profile_id.value();
-		harness.Agent          = QStringLiteral("The plain-text harness");
-		harness.Program        = QString::fromStdString(setup.Preferences.HarnessProgram);
-		harness.Note           = QStringLiteral("A plain-text harness chooses its own model and effort.");
-		for (auto& builtIn : { claude, appServer, jsonl, harness }) {
+		auto claude             = qt::agent_run_settings{ };
+		claude.Profile          = core::claude_stream_json_profile_id.value();
+		claude.Agent            = named(core::setup_agent::claude_code, QStringLiteral("Claude Code"));
+		claude.Program          = program(core::setup_agent::claude_code);
+		claude.ModelChoosable   = true;
+		claude.EffortChoosable  = true;
+		claude.Model            = ClaudeModel;
+		claude.Effort           = setup.Preferences.ClaudeEffort;
+		claude.Models           = claude_models();
+		claude.Efforts          = core::known_agent_efforts(core::agent_program::claude);
+		claude.WebSearchApplies = true;
+		claude.WebSearch        = core::agent_web_search::off;
+		auto codex              = qt::agent_run_settings{ };
+		codex.Agent             = named(core::setup_agent::codex, QStringLiteral("Codex"));
+		codex.Program           = program(core::setup_agent::codex);
+		codex.ModelChoosable    = true;
+		codex.EffortChoosable   = true;
+		codex.Model             = setup.Preferences.CodexModel;
+		codex.Effort            = setup.Preferences.CodexEffort;
+		codex.Efforts           = core::known_agent_efforts(core::agent_program::codex);
+		codex.WebSearchApplies  = true;
+		codex.WebSearch         = core::agent_web_search::off;
+		auto appServer          = codex;
+		appServer.Profile       = core::codex_app_server_profile_id.value();
+		auto jsonl              = codex;
+		jsonl.Profile           = core::codex_jsonl_profile_id.value();
+		auto harness            = qt::agent_run_settings{ };
+		harness.Profile         = core::external_terminal_profile_id.value();
+		harness.Agent           = QStringLiteral("The plain-text harness");
+		harness.Program         = QString::fromStdString(setup.Preferences.HarnessProgram);
+		harness.Note            = QStringLiteral("A plain-text harness chooses its own model and effort.");
+		// RFC-BPR-0131 ([[BPR-2427]]). A built-in Antigravity CLI (a tests-on
+		// run's fixture `agy`) says its scope before the first send, as an
+		// added one does; its models come from its session's options.
+		auto antigravity             = qt::agent_run_settings{ };
+		antigravity.Profile          = core::antigravity_acp_profile_id.value();
+		antigravity.Agent            = named(core::setup_agent::antigravity_cli, QStringLiteral("Antigravity CLI"));
+		antigravity.Program          = program(core::setup_agent::antigravity_cli);
+		antigravity.Listing          = qt::agent_model_listing::ready;
+		antigravity.Note             = QStringLiteral("Antigravity CLI's models are listed once it is added in Settings › Agents & context.");
+		antigravity.ReviewScoped     = true;
+		antigravity.WebSearchApplies = true;
+		antigravity.WebSearch        = core::agent_web_search::off;
+		antigravity.ScopeQualified   = antigravity_qualified();
+		antigravity.ScopePlatform    = application::current_agent_host_platform();
+		for (auto& builtIn : { claude, appServer, jsonl, harness, antigravity }) {
 			shown.push_back(builtIn);
 		}
 		Window->agent_tab()->present_run_settings(std::move(shown));
@@ -2721,8 +2903,9 @@ namespace bpr::app {
 
 	auto github_application::implementation::agent_grant_for(const core::agent_entry& aEntry, const bool aOwnCheckout) const -> core::agent_grant
 	{
-		auto facts          = core::agent_grant_facts{ };
-		facts.Program       = core::entry_settings_program(aEntry.Protocol);
+		auto facts = core::agent_grant_facts{ };
+		// [[BPR-2422]]. None where the protocol takes no grant, so it never applies.
+		facts.Program       = core::protocol_capabilities(aEntry.Protocol).Grants;
 		facts.ScratchStarts = aEntry.ScratchStarts;
 		facts.Builds        = aEntry.BuildsAndTests;
 		facts.OwnCheckout   = aOwnCheckout;
@@ -3334,7 +3517,7 @@ namespace bpr::app {
 			case application::agent_configuration_outcome::storage_failed:
 				say(QObject::tr("The import could not be saved. Nothing changed."));
 				break;
-			} }, aDialog.workflow_choices(), aDialog.prompt_pack_choices());
+			} }, aDialog.workflow_choices(), aDialog.prompt_pack_choices(), aDialog.launch_profile_choices());
 	}
 #endif
 }

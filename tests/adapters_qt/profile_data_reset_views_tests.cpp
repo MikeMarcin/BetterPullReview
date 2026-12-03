@@ -148,7 +148,7 @@ namespace {
 		}
 		expect(panel->check_box(reset::settings)->accessibleDescription().contains(QStringLiteral("Agent sessions are kept")), "Settings says it keeps agent conversations");
 		const auto agentLine = panel->check_box(reset::agent_sessions)->accessibleDescription();
-		expect(agentLine.contains(QStringLiteral("agent sessions with their transcripts")) && agentLine.contains(QStringLiteral("Claude Code’s and Codex’s own session files stay")),
+		expect(agentLine.contains(QStringLiteral("agent sessions with their transcripts")) && agentLine.contains(QStringLiteral("Claude Code’s, Codex’s and Antigravity CLI’s own sessions, logs and sign-ins stay")),
 			   "Agent sessions says it clears conversations, and leaves the agents' own files");
 		expect(panel->check_box(reset::agent_setup)->accessibleDescription().contains(QStringLiteral("review skill")), "Agent setup says what Reset agents did");
 		expect(!panel->clear_button()->isEnabled() && panel->checked().empty(), "nothing is checked and Clear waits");
@@ -337,7 +337,7 @@ namespace {
 		expect(settingsRemoves.contains(QStringLiteral("Settings: agents you added")) && !settingsRemoves.contains(QStringLiteral("Agent sessions:")),
 			   "Settings says it removes the agent setup, and no conversation");
 		expect(settings->wording().Lead.contains(QStringLiteral("Included with Settings, which removes the agent setup")), "the lead says why Agent setup is included");
-		expect(settings->wording().Keeps.contains(QStringLiteral("Agent sessions")) && settings->wording().Keeps.contains(QStringLiteral("Claude Code’s and Codex’s own session files")),
+		expect(settings->wording().Keeps.contains(QStringLiteral("Agent sessions")) && settings->wording().Keeps.contains(QStringLiteral("Claude Code’s, Codex’s and Antigravity CLI’s own sessions, logs and sign-ins")),
 			   "Settings keeps agent sessions and the agents' own session files");
 		expect(settings->acknowledge_box() == nullptr, "Settings asks no acknowledgement");
 		settings->cancel_button()->click();

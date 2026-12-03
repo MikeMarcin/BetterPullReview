@@ -296,7 +296,7 @@ namespace bpr::adapters::agent {
 			[[nodiscard]] auto write(const std::string_view aBytes)
 				-> detail::agent_protocol_write_status override
 			{
-				if (Cancelled()) {
+				if (cancelled_now()) {
 					return detail::agent_protocol_write_status::cancelled;
 				}
 				const auto bytes = QByteArray{
@@ -309,7 +309,7 @@ namespace bpr::adapters::agent {
 				// QProcess::write only queues bytes. Keep the source claim until Qt
 				// has drained its buffer into the child pipe or the child is stopped.
 				while (State.Process.bytesToWrite() > 0) {
-					if (Cancelled()) {
+					if (cancelled_now()) {
 						static_cast<void>(end_process_tree(State));
 						return detail::agent_protocol_write_status::cancelled;
 					}
@@ -369,7 +369,7 @@ namespace bpr::adapters::agent {
 							== QProcess::NormalExit,
 					};
 				}
-				if (Cancelled()) {
+				if (cancelled_now()) {
 					return { .Status = detail::agent_protocol_wait_status::cancelled };
 				}
 				if (Elapsed.elapsed() >= TimeoutMilliseconds) {
@@ -385,7 +385,21 @@ namespace bpr::adapters::agent {
 				return end_process_tree(State);
 			}
 
+			/// [[BPR-2424]]. Stop's cooperative grace for an ACP prompt.
+			[[nodiscard]] auto begin_grace(const int aMilliseconds) -> bool override
+			{
+				Grace.start();
+				GraceMilliseconds = aMilliseconds;
+				return true;
+			}
+			void end_grace() noexcept override { GraceMilliseconds.reset(); }
+
 		private:
+			[[nodiscard]] auto cancelled_now() const -> bool
+			{
+				return Cancelled() && !(GraceMilliseconds && Grace.elapsed() < *GraceMilliseconds);
+			}
+
 			[[nodiscard]] auto read_available(
 				const QProcess::ProcessChannel aChannel,
 				qint64&                        aBatchRemaining,
@@ -422,6 +436,8 @@ namespace bpr::adapters::agent {
 			QElapsedTimer&               Elapsed;
 			int                          TimeoutMilliseconds;
 			const std::function<bool()>& Cancelled;
+			QElapsedTimer                Grace;
+			std::optional<int>           GraceMilliseconds;
 			qint64                       StandardOutputBatchRemaining = 0;
 			qint64                       StandardErrorBatchRemaining  = 0;
 		};
@@ -449,6 +465,19 @@ namespace bpr::adapters::agent {
 		const std::stop_token                    aStop)
 		-> application::agent_run_result
 	{
+		// RFC-BPR-0131 ([[BPR-2424]], [[BPR-2427]]). `agy` starts only under
+		// a recorded qualification of its scope on this platform, in every
+		// build: the review host and the setup Check put each launch under
+		// one (`apply_antigravity_qualification`), and a shipped build's table
+		// (`core::shipped_antigravity_qualifications`) holds only what a
+		// recorded course passed (empty since BPR-2431 withdrew the macOS
+		// record: 1.5.20's web search runs unasked). A tests-on build's
+		// records name only its fixture's version.
+		if (aGiven.Protocol == core::agent_protocol::antigravity_acp && (!aGiven.Qualification || !core::valid_antigravity_qualification(*aGiven.Qualification))) {
+			auto refused          = application::agent_run_result{ .Session = aGiven.Session, .Outcome = application::agent_run_outcome::failed_to_start, .Run = aGiven.Run };
+			refused.RefusalReason = "Antigravity CLI is not qualified for review on this computer, so it was not started and nothing was sent.";
+			return refused;
+		}
 		if (!aGiven.NativeConversation.empty() && aGiven.NativeConnection == nullptr
 			&& aGiven.Protocol != core::agent_protocol::codex_jsonl_exec) {
 			return Implementation->native_run(aGiven, aTimeoutMilliseconds, aSink, aStop);
@@ -489,16 +518,19 @@ namespace bpr::adapters::agent {
 				writingRequest->ExpectedWorkingDirectories = { writingRequest->WorkingDirectory };
 			}
 		}
-		if (const auto exec = aGiven.CodexExecArgument) {
+		// RFC-BPR-0134 ([[BPR-2480]]). The folders a rendered launch left as
+		// placeholders (Codex's `--cd {workspace}`), now that the folder it
+		// starts in is known. Nothing else of the launch changes. A request
+		// that names no folder is refused below with the launcher's own words.
+		if (const auto& base = writingRequest ? *writingRequest : aGiven;
+			!base.WorkingDirectory.empty()
+			&& std::ranges::any_of(base.Arguments, [](const std::string& aArgument) { return aArgument.ends_with(core::launch_workspace_placeholder) || aArgument.ends_with(core::launch_scratch_placeholder); })) {
 			if (!writingRequest) {
 				writingRequest = aGiven;
 			}
-			auto& arguments = writingRequest->Arguments;
-			if (*exec >= arguments.size() || arguments[*exec] != "exec" || *exec + 1U >= arguments.size() || arguments[*exec + 1U] != "--json") {
-				return { .Session = aGiven.Session, .Outcome = application::agent_run_outcome::failed_to_start, .StandardError = "Codex exec arguments are unavailable", .Run = aGiven.Run };
+			if (!application::bind_launch_placeholders(*writingRequest)) {
+				return { .Session = aGiven.Session, .Outcome = application::agent_run_outcome::failed_to_start, .StandardError = "the folder this launch names is unavailable", .Run = aGiven.Run };
 			}
-			// Preserve the exec --json prefix and keep cwd ahead of resume.
-			arguments.insert(arguments.begin() + static_cast<std::ptrdiff_t>(*exec + 2U), { "--cd", writingRequest->WorkingDirectory });
 		}
 		// [[BPR-2463]]. A run that loads its named skills itself is given a
 		// folder of its own holding only those skills, made here, private to
@@ -857,10 +889,12 @@ namespace bpr::adapters::agent {
 		return std::nullopt;
 	}
 
-	auto locate_agent_program(const core::agent_program aProgram, const std::string_view aPathVariable, const std::string_view aHome)
+	auto locate_agent_program(const core::agent_program aProgram, const std::string_view aPathVariable, const std::string_view aHome, const std::string_view aLocalAppData)
 		-> std::optional<core::agent_search_candidate>
 	{
-		const auto folders = aProgram == core::agent_program::claude ? core::usual_claude_folders(aHome, wrapper_platform) : core::usual_codex_folders(aHome, wrapper_platform);
+		const auto folders = aProgram == core::agent_program::claude ? core::usual_claude_folders(aHome, wrapper_platform)
+			: aProgram == core::agent_program::codex                 ? core::usual_codex_folders(aHome, wrapper_platform)
+																	 : core::usual_antigravity_folders(aHome, aLocalAppData, wrapper_platform);
 		return locate_agent_program(aProgram, aPathVariable, std::span<const std::string>{ folders });
 	}
 

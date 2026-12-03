@@ -39,6 +39,7 @@
 #include <iostream>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 	using namespace bpr;
@@ -451,7 +452,7 @@ namespace {
 		expect(workflowRow != nullptr && workflowRow->checkState(0) == Qt::Checked, "a workflow is offered for export, ticked with its section");
 		workflowRow->setCheckState(0, Qt::Checked);
 		const auto bytes = exporter.bytes();
-		expect(bytes.find("\"version\": 4") != std::string::npos && bytes.find("\"Work Claude\"") != std::string::npos && bytes.find("/opt/org") == std::string::npos,
+		expect(bytes.find("\"version\": 5") != std::string::npos && bytes.find("\"Work Claude\"") != std::string::npos && bytes.find("/opt/org") == std::string::npos,
 			   "the workflow travels with the agent it asks, without its program path");
 		render(exporter, aRoot, QStringLiteral("export-workflow"));
 
@@ -688,7 +689,7 @@ namespace {
 		snapshot.PromptMacros.Differences.Own = { suggested("own.0123456789abcdef0123456789abcdef", "Look again", "Look again at {pr.title}."),
 												  linked_to_pack(a_uuid, "Risks", "What could this break?", 2U) };
 		auto dialog                           = qt::agent_configuration_export_dialog{ snapshot, { }, "BetterPullReview test" };
-		expect(dialog.suggested_prompts().empty() && dialog.bytes().find("\"version\": 4") != std::string::npos && dialog.bytes().find("prompt_pack") == std::string::npos,
+		expect(dialog.suggested_prompts().empty() && dialog.bytes().find("\"version\": 5") != std::string::npos && dialog.bytes().find("prompt_pack") == std::string::npos,
 			   "no suggested prompt starts ticked, so the file holds no pack");
 		dialog.set_minted_identities(std::string{ pack_uuid }.replace(0U, 1U, "1"), { std::string{ fresh_uuid } });
 		auto* section = static_cast<QTreeWidgetItem*>(nullptr);
@@ -925,6 +926,79 @@ namespace {
 		auto none = qt::agent_configuration_import_dialog{ previewOf(mine, R"({"format":"bpr.profile-settings","version":3,"exported_by":"","agents":[],"prompts":[]})"), { } };
 		expect(!none.review_plan() && row_named(none, QStringLiteral("Review settings")) == nullptr, "a file without Review lists none");
 	}
+	/// RFC-BPR-0134 ([[BPR-2486]], AC05, AC11). Export offers each agent's
+	/// launch profile on its own, unticked; the import preview lists an
+	/// agent's profile in words with its hardening tick, and a launch profile
+	/// on its own goes to an agent of its kind the reviewer picks.
+	void test_launch_profiles(const std::string& aRoot)
+	{
+		auto  snapshot = sender();
+		auto& work     = snapshot.Agents.Agents[0];
+		work.Launch    = core::launch_profile{ .Base    = core::launch_standard::claude_launcher,
+											   .Folders = core::launch_value_form::separate,
+											   .Rules   = core::launch_list_form::commas,
+											   .Yours   = { { .After = core::launch_part::print, .Arguments = { "--acme-workdir={workspace}" } } } };
+		work           = core::fit_entry_launch(work);
+
+		auto        exporter = qt::agent_configuration_export_dialog{ snapshot, { }, "BetterPullReview test" };
+		auto* const section  = exporter.section(core::profile_settings_section::launch_profiles);
+		expect(section != nullptr && section->childCount() == 1 && section->child(0)->checkState(0) == Qt::Unchecked && exporter.launch_profiles().empty(),
+			   "Export lists the agent whose command line differs, unticked");
+		expect(exporter.bytes().find("\"launch\": {") != std::string::npos && exporter.bytes().find("--acme-workdir={workspace}") != std::string::npos,
+			   "the exported agent carries its launch profile, its own arguments in full");
+		section->child(0)->setCheckState(0, Qt::Checked);
+		expect(exporter.launch_profiles() == std::vector<std::uint32_t>{ 1U } && exporter.bytes().find("\"launch_profiles\"") != std::string::npos, "ticked, the profile goes on its own too");
+		render(exporter, aRoot, QStringLiteral("export-launch-profiles"));
+
+		auto receiver          = application::agent_configuration_snapshot{ };
+		auto team              = core::agent_entry{ .Id = 5U, .Name = "Team Claude", .Protocol = core::agent_protocol::claude_stream_json, .Program = "/opt/team/claude" };
+		team.Identity          = "cccccccccccccccccccccccccccccccc";
+		receiver.Agents.Agents = { team };
+		auto preview           = application::agent_configuration_preview{ .Snapshot = receiver, .Prompts = application::local_prompts(receiver) };
+		preview.File           = core::decode_agent_configuration(exporter.bytes(), preview.Prompts).value();
+		application::check_imported_launches(preview.File);
+		expect(preview.File.LaunchProfiles.size() == 1U && !preview.File.LaunchProfiles[0].Problem, "the profile passes the launch checks for every kind of run");
+
+		auto importer = qt::agent_configuration_import_dialog{ preview, { } };
+		importer.set_program_chooser([](const QString&) { return QStringLiteral("/opt/team/work-claude"); });
+		importer.select_agent(0U);
+		settle();
+		expect(importer.program_button() != nullptr, "the custom agent asks for its program");
+		importer.program_button()->click();
+		settle();
+		expect(!importer.findChildren<QLabel*>(QStringLiteral("agentConfigurationLaunchLine")).isEmpty() && importer.hardening() != nullptr && !importer.hardening()->isChecked(),
+			   "AC05: the agent's profile is listed in words with an unticked hardening tick");
+		importer.hardening()->click();
+		settle();
+		expect(!importer.agent_choices().empty() && importer.agent_choices().front().AcceptHardening, "ticked, the writing settings stay unsent");
+
+		auto* const row = row_named(importer, QStringLiteral("Work Claude"));
+		expect(row != nullptr, "the agent is listed");
+		auto* const profileRow = [&importer]() -> QListWidgetItem* {
+			for (int index = 0; index < importer.items()->count(); ++index) {
+				if (importer.items()->item(index)->text().startsWith(QStringLiteral("Work Claude")) && importer.items()->item(index)->text().contains(QStringLiteral("Left out"))) {
+					return importer.items()->item(index);
+				}
+			}
+			return nullptr;
+		}();
+		expect(profileRow != nullptr && profileRow->checkState() == Qt::Unchecked, "the launch profile on its own is listed, left out to begin with");
+		importer.select_launch_profile(0U);
+		settle();
+		expect(importer.apply_to() != nullptr && importer.apply_to()->count() == 1 && importer.apply_to()->currentText() == QStringLiteral("Team Claude"), "it may go to the agent of its kind here");
+		auto* const apply = part(importer, QStringLiteral("Apply"));
+		expect(apply != nullptr, "it can be applied");
+		press_space(apply);
+		settle();
+		importer.hardening()->click();
+		settle();
+		const auto choices = importer.launch_profile_choices();
+		expect(choices.size() == 1U && choices[0].Target == 5U && choices[0].AcceptHardening && importer.summary()->text().contains(QStringLiteral("command line")),
+			   "Apply to Team Claude, ticked, and the footer says it");
+		render(importer, aRoot, QStringLiteral("import-launch-profile"));
+		const auto applied = core::apply_agent_configuration(receiver.Agents.Agents, preview.Prompts, preview.File, { }, { }, choices);
+		expect(applied && applied->Agents[0].Launch == work.Launch && applied->Agents[0].Arguments == team.Arguments, "AC11: Team Claude now writes its command line as Work Claude does");
+	}
 } // namespace
 
 auto main(int argc, char** argv) -> int
@@ -939,6 +1013,7 @@ auto main(int argc, char** argv) -> int
 	test_import_prompt_pack(root);
 	test_theme_section(root);
 	test_review_section(root);
+	test_launch_profiles(root);
 	std::cout << "agent-configuration-dialogs:pass\n";
 	return EXIT_SUCCESS;
 }

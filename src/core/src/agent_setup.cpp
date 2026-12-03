@@ -2,10 +2,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 
 namespace bpr::core {
 	namespace {
-		constexpr auto setup_order = std::array{ setup_agent::claude_code, setup_agent::codex, setup_agent::plain_text_harness };
+		constexpr auto setup_order = std::array{ setup_agent::claude_code, setup_agent::codex, setup_agent::antigravity_cli, setup_agent::plain_text_harness };
 
 		[[nodiscard]] auto find_profile(const std::span<const agent_profile> aProfiles, const agent_profile_id aId) noexcept -> const agent_profile*
 		{
@@ -20,6 +21,7 @@ namespace bpr::core {
 		case setup_agent::claude_code:        return "claude_code";
 		case setup_agent::codex:              return "codex";
 		case setup_agent::plain_text_harness: return "plain_text_harness";
+		case setup_agent::antigravity_cli:    return "antigravity_cli";
 		}
 		return "claude_code";
 	}
@@ -30,6 +32,7 @@ namespace bpr::core {
 		case setup_agent::claude_code:        return "Claude Code";
 		case setup_agent::codex:              return "Codex";
 		case setup_agent::plain_text_harness: return "A harness that reads plain text";
+		case setup_agent::antigravity_cli:    return "Antigravity CLI";
 		}
 		return "Claude Code";
 	}
@@ -41,6 +44,7 @@ namespace bpr::core {
 		case agent_protocol::codex_app_server:
 		case agent_protocol::codex_jsonl_exec:   return setup_agent::codex;
 		case agent_protocol::external_terminal:  return setup_agent::plain_text_harness;
+		case agent_protocol::antigravity_acp:    return setup_agent::antigravity_cli;
 		}
 		return setup_agent::plain_text_harness;
 	}
@@ -51,6 +55,7 @@ namespace bpr::core {
 		case setup_agent::claude_code:        return claude_stream_json_profile_id;
 		case setup_agent::codex:              return aCodex == codex_protocol_choice::jsonl ? codex_jsonl_profile_id : codex_app_server_profile_id;
 		case setup_agent::plain_text_harness: return external_terminal_profile_id;
+		case setup_agent::antigravity_cli:    return antigravity_acp_profile_id;
 		}
 		return claude_stream_json_profile_id;
 	}
@@ -121,13 +126,70 @@ namespace bpr::core {
 		-> std::vector<setup_agent>
 	{
 		auto searched = std::vector<setup_agent>{ };
-		for (const auto agent : { setup_agent::claude_code, setup_agent::codex }) {
+		for (const auto agent : { setup_agent::claude_code, setup_agent::codex, setup_agent::antigravity_cli }) {
 			const auto* profile = find_profile(aProfiles, setup_profile(agent, aCodex));
 			if (profile != nullptr && decide_agent_invocation(*profile, aPolicy).Permitted) {
 				searched.push_back(agent);
 			}
 		}
 		return searched;
+	}
+
+	namespace {
+		[[nodiscard]] constexpr auto digit(const char aByte) noexcept -> bool { return aByte >= '0' && aByte <= '9'; }
+
+		/// The number at the front of \p aText, which is consumed; 0 when none.
+		[[nodiscard]] auto leading_number(std::string_view& aText) noexcept -> std::uint64_t
+		{
+			auto value = std::uint64_t{ 0U };
+			while (!aText.empty() && digit(aText.front())) {
+				value = std::min<std::uint64_t>(value * 10U + static_cast<std::uint64_t>(aText.front() - '0'), 1'000'000'000U);
+				aText.remove_prefix(1U);
+			}
+			return value;
+		}
+	} // namespace
+
+	auto antigravity_version_of(const std::string_view aText) -> std::optional<std::string>
+	{
+		const auto space = [](const char aByte) { return aByte == ' ' || aByte == '\t' || aByte == '\n' || aByte == '\r'; };
+		for (auto rest = aText; !rest.empty();) {
+			while (!rest.empty() && space(rest.front())) {
+				rest.remove_prefix(1U);
+			}
+			const auto end  = std::ranges::find_if(rest, space) - rest.begin();
+			auto       word = rest.substr(0U, static_cast<std::size_t>(end));
+			rest.remove_prefix(word.size());
+			if (word.size() > 1U && (word.front() == 'v' || word.front() == 'V') && digit(word[1])) {
+				word.remove_prefix(1U);
+			}
+			// A dotted number: digits, a dot, then a digit.
+			const auto digits = std::ranges::find_if_not(word, digit) - word.begin();
+			const auto dotted = digits > 0 && word.size() > static_cast<std::size_t>(digits) + 1U && word[static_cast<std::size_t>(digits)] == '.' && digit(word[static_cast<std::size_t>(digits) + 1U]);
+			if (dotted && word.size() <= maximum_agent_version_bytes) {
+				return std::string{ word };
+			}
+		}
+		return std::nullopt;
+	}
+
+	auto antigravity_version_supported(const std::string_view aVersion) noexcept -> bool
+	{
+		const auto parts = [](std::string_view aText) {
+			auto numbers = std::array<std::uint64_t, 3U>{ };
+			for (auto& number : numbers) {
+				number = leading_number(aText);
+				if (aText.size() < 2U || aText.front() != '.' || !digit(aText[1])) {
+					break;
+				}
+				aText.remove_prefix(1U);
+			}
+			return numbers;
+		};
+		if (aVersion.empty() || !digit(aVersion.front())) {
+			return false;
+		}
+		return parts(aVersion) >= parts(minimum_antigravity_version);
 	}
 
 	auto stable_name(const agent_status aStatus) noexcept -> std::string_view
@@ -156,6 +218,7 @@ namespace bpr::core {
 		case agent_setup_failure::instructions_not_followed:  return "instructions_not_followed";
 		case agent_setup_failure::output_unreadable:          return "output_unreadable";
 		case agent_setup_failure::working_directory_mismatch: return "working_directory_mismatch";
+		case agent_setup_failure::unsupported_version:        return "unsupported_version";
 		}
 		return "failed_to_start";
 	}

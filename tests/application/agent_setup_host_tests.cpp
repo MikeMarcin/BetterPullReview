@@ -5,11 +5,13 @@
 /// timeout end it, and the choice is kept.
 
 #include "bpr/application/agent_setup_host.hpp"
+#include "bpr/application/launch_options.hpp"
 #include "bpr/application/manual_executor.hpp"
 #include "bpr/core/operation_diagnosis.hpp"
 
 #include <algorithm>
 #include <cstdlib>
+#include <functional>
 #include <iostream>
 #include <iterator>
 #include <memory>
@@ -48,7 +50,9 @@ namespace {
 			}
 			auto& answers = catalog ? CatalogAnswers : Answers;
 			auto  result  = application::agent_run_result{ };
-			if (!answers.empty()) {
+			if (Respond && !catalog) {
+				result = Respond(aRequest);
+			} else if (!answers.empty()) {
 				result = answers.front();
 				answers.erase(answers.begin());
 			}
@@ -57,12 +61,14 @@ namespace {
 		}
 		void cancel() noexcept override { ++Cancels; }
 
-		std::vector<application::agent_launch_request> Requests;
-		std::vector<int>                               Timeouts;
-		std::vector<application::agent_run_result>     Answers;
-		std::vector<application::agent_launch_request> CatalogRequests;
-		std::vector<application::agent_run_result>     CatalogAnswers;
-		int                                            Cancels = 0;
+		/// Answers each run from the request itself, when set.
+		std::function<application::agent_run_result(const application::agent_launch_request&)> Respond;
+		std::vector<application::agent_launch_request>                                         Requests;
+		std::vector<int>                                                                       Timeouts;
+		std::vector<application::agent_run_result>                                             Answers;
+		std::vector<application::agent_launch_request>                                         CatalogRequests;
+		std::vector<application::agent_run_result>                                             CatalogAnswers;
+		int                                                                                    Cancels = 0;
 	};
 
 	[[nodiscard]] auto said(const application::agent_run_outcome aOutcome, const std::string& aText, std::optional<int> aExit = 0) -> application::agent_run_result
@@ -136,19 +142,37 @@ namespace {
 		std::shared_ptr<application::agent_program_source> Programs = std::make_shared<application::agent_program_source>();
 		std::optional<core::agent_search_candidate>        Claude   = core::agent_search_candidate{ .Path = "/opt/homebrew/bin/claude" };
 		std::optional<core::agent_search_candidate>        Codex;
-		std::optional<core::agent_wrapper_refusal>         Refusal;
-		std::vector<std::string>                           Inspected;
-		std::vector<application::agent_setup_projection>   Published;
-		std::unique_ptr<application::agent_setup_host>     Host;
-		std::int64_t                                       Now = 40'000;
+		/// [[BPR-2426]]. Where `agy` is found; none by default.
+		std::optional<core::agent_search_candidate>      Antigravity;
+		std::optional<std::vector<std::string>>          AntigravityAdmitted;
+		std::optional<core::agent_wrapper_refusal>       Refusal;
+		std::vector<std::string>                         Inspected;
+		std::vector<application::agent_setup_projection> Published;
+		std::unique_ptr<application::agent_setup_host>   Host;
+		std::int64_t                                     Now = 40'000;
+		/// [[BPR-2423]]. The catalog programs admitted; none set admits all.
+		std::optional<std::vector<std::string>> Admitted;
+		std::vector<std::string>                AdmissionAsked;
 
-		explicit fixture(const bool aObservePolicy = true)
+		/// [[BPR-2427]]. What Antigravity's Check runs under: a record of
+		/// this platform naming the version the scripted command says.
+		[[nodiscard]] static auto qualified() -> std::vector<core::antigravity_qualification>
+		{
+			auto record     = core::antigravity_qualification{ };
+			record.Platform = application::current_agent_host_platform();
+			record.Scope    = core::agent_review_scope::review_context;
+			record.Versions = { "1.5.20" };
+			return { record };
+		}
+
+		explicit fixture(const bool aObservePolicy = true, std::vector<core::antigravity_qualification> aQualified = qualified())
 		{
 			Host = std::make_unique<application::agent_setup_host>(application::agent_setup_dependencies{
 				.Store     = &Store,
 				.StoreFile = std::string{ unreadable_file },
 				.Process   = &Process,
-				.Locate    = [this](const core::agent_program aProgram) { return aProgram == core::agent_program::claude ? Claude : Codex; },
+				.Locate    = [this](const core::agent_program aProgram) { return aProgram == core::agent_program::claude ? Claude : aProgram == core::agent_program::codex ? Codex
+																																										   : Antigravity; },
 				.Inspect =
 					[this](const std::string_view aPath) {
 						Inspected.emplace_back(aPath);
@@ -165,6 +189,18 @@ namespace {
 				.Publish            = [this](const application::agent_setup_projection& aProjection) { Published.push_back(aProjection); },
 				.Log                = Log,
 				.SteadyMilliseconds = [this] { return Now; },
+				.AdmitCatalogProgram =
+					[this](const std::string& aProgram) -> std::optional<std::string> {
+					AdmissionAsked.push_back(aProgram);
+					return !Admitted || std::ranges::contains(*Admitted, aProgram) ? std::optional{ aProgram } : std::nullopt;
+				},
+				.AdmitAntigravityProgram =
+					[this](const std::string& aProgram) -> std::optional<std::string> {
+					AdmissionAsked.push_back(aProgram);
+					return !AntigravityAdmitted || std::ranges::contains(*AntigravityAdmitted, aProgram) ? std::optional{ aProgram } : std::nullopt;
+				},
+				.AntigravityQualifications = std::move(aQualified),
+				.Platform                  = application::current_agent_host_platform(),
 			});
 			if (aObservePolicy) {
 				Host->observe_policy(core::built_in_agent_policy(core::git_host_id{ 1U }, core::built_in_agent_host_kind::github_com));
@@ -198,7 +234,7 @@ namespace {
 		expect(state.State.Rows.size() == 1U && state.State.Rows.front().Agent == setup_agent::claude_code, "the found claude is the one row");
 		expect(state.State.Chosen == setup_agent::claude_code, "one found agent is chosen without asking");
 		expect(state.Step == core::setup_step::repository, "with an agent chosen the step is Repository");
-		expect(state.Searched == std::vector{ setup_agent::claude_code, setup_agent::codex }, "github.com looked for Claude and Codex");
+		expect(state.Searched == std::vector{ setup_agent::claude_code, setup_agent::codex, setup_agent::antigravity_cli }, "github.com looked for Claude, Codex and Antigravity");
 		expect(f.Store.Loads == 1, "preferences are read once");
 
 		f.Claude = std::nullopt;
@@ -992,6 +1028,36 @@ namespace {
 			   "Reset agents clears every agent and setting, keeps the list from moving back in, and setup starts at Agent");
 	}
 
+	/// [[BPR-2423]], RFC-BPR-0131 AC08. A tests-on build's admission is asked
+	/// for every catalog program, not only Codex's: a refused one (a real
+	/// agent's) starts nothing. [[BPR-2426]]: Antigravity's catalog is its
+	/// ACP session's options, asked through its own (strict) admission.
+	void test_catalog_programs_pass_the_admission()
+	{
+		auto f                 = fixture{ };
+		f.Codex                = core::agent_search_candidate{ .Path = "/opt/bin/codex" };
+		f.Admitted             = std::vector<std::string>{ };
+		f.AntigravityAdmitted  = std::vector<std::string>{ };
+		f.Store.Stored->Agents = { };
+		f.Host->load();
+		f.settle();
+		f.Host->add_agent({ .Name = "Claude Code", .Protocol = core::agent_protocol::claude_stream_json, .Program = "/opt/homebrew/bin/claude" });
+		f.Host->add_agent({ .Name = "Work Codex", .Protocol = core::agent_protocol::codex_jsonl_exec, .Program = "/opt/work/bin/codex" });
+		f.Host->add_agent({ .Name = "Antigravity", .Protocol = core::agent_protocol::antigravity_acp, .Program = "/opt/homebrew/bin/agy" });
+		f.settle();
+		const auto agents = f.state().Preferences.Agents;
+		expect(agents.size() == 3U, "three agents are added");
+		for (const auto& agent : agents) {
+			f.Host->load_catalog(agent.Id);
+		}
+		f.settle();
+		auto asked = f.AdmissionAsked;
+		std::ranges::sort(asked);
+		expect(asked == std::vector<std::string>{ "/opt/homebrew/bin/agy", "/opt/homebrew/bin/claude", "/opt/work/bin/codex" },
+			   "Claude's catalog program is admitted as Codex's is, and ([[BPR-2426]]) so is Antigravity's session probe");
+		expect(f.Process.CatalogRequests.empty() && f.Process.Requests.empty(), "a refused catalog program starts nothing");
+	}
+
 	void test_catalog_failures_retry_on_request()
 	{
 		auto f                   = fixture{ };
@@ -1291,6 +1357,158 @@ namespace {
 		expect(f.state().PolicyPending && std::ranges::none_of(f.state().State.Rows, [](const core::agent_setup_row& aRow) { return aRow.Verdict.Permitted; }), "with no review the setup is pending again");
 	}
 
+	/// RFC-BPR-0131 ([[BPR-2426]]), AC01. Antigravity CLI is found by file
+	/// metadata, and Check runs `agy --version` and one bounded ACP session,
+	/// never a prompt, telling a ready session, a sign-in, an unsupported
+	/// version, a program that did not start and a protocol error apart. The
+	/// session's options are the entry's catalog.
+	void test_antigravity_check()
+	{
+		constexpr auto offered = std::string_view{ R"({"sessionId":"s-1","configOptions":[{"id":"model","category":"model","currentValue":"gemini-pro","options":[{"value":"gemini-pro","name":"Gemini Pro"},{"value":"gemini-flash","name":"Gemini Flash"}]},{"id":"thought_level","category":"thought_level","currentValue":"high","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}]})" };
+		const auto     session = [&](const application::agent_run_outcome aOutcome, const std::optional<application::agent_protocol_failure> aFailure = std::nullopt) {
+			auto ran            = said(aOutcome, { });
+			ran.ProtocolFailure = aFailure;
+			if (aOutcome == application::agent_run_outcome::success) {
+				ran.ModelCatalog = std::string{ offered };
+			}
+			return ran;
+		};
+		const auto chosen = [](fixture& aFixture) {
+			aFixture.Claude      = std::nullopt;
+			aFixture.Antigravity = core::agent_search_candidate{ .Path = "/home/me/.local/bin/agy", .Origin = core::agent_found_in::usual_folder };
+			aFixture.Host->load();
+			aFixture.Host->detect();
+			aFixture.settle();
+		};
+		{
+			auto f = fixture{ };
+			chosen(f);
+			const auto found = f.state();
+			expect(f.Process.Requests.empty() && found.State.Rows.size() == 1U && found.State.Rows.front().Agent == setup_agent::antigravity_cli
+					   && found.State.Rows.front().How == core::agent_found_how::usual_folder && found.State.Chosen == setup_agent::antigravity_cli,
+				   "agy in the installer's folder is found by metadata alone, and chosen as the only agent");
+			expect(found.Choices.size() == 1U && found.Choices.front().Name == "Antigravity CLI", "its card");
+			f.Host->choose(setup_agent::antigravity_cli);
+			f.settle();
+			const auto entry = f.state().Preferences.Agents.front();
+			expect(entry.Preset == setup_agent::antigravity_cli && entry.Protocol == core::agent_protocol::antigravity_acp && entry.Program.empty(), "picking it adds Antigravity CLI to the list");
+			f.Process.Answers = { said(application::agent_run_outcome::success, "1.5.20\n"), session(application::agent_run_outcome::success) };
+			f.Host->check();
+			f.settle();
+			const auto checked = f.state();
+			expect(f.Process.Requests.size() == 2U && f.Process.Requests[0].Executable == "/home/me/.local/bin/agy" && f.Process.Requests[0].Arguments == std::vector<std::string>{ "--version" }
+					   && f.Process.Requests[0].WritingOnly,
+				   "the version command first, in a folder of its own");
+			const auto& probe = f.Process.Requests[1];
+			expect(probe.Protocol == core::agent_protocol::antigravity_acp && probe.Purpose == application::agent_launch_purpose::session_check && probe.Arguments == std::vector<std::string>{ "acp" }
+					   && probe.WritingOnly && probe.DeferredContext.empty() && probe.Path == core::agent_run_path::agent_check && probe.Qualification == fixture::qualified().front(),
+				   "then one ACP session check: no context, no prompt, an empty folder, under the platform's record ([[BPR-2427]])");
+			expect(f.Process.Timeouts.size() == 2U && f.Process.Timeouts[0] <= application::agent_status_timeout_milliseconds && f.Process.Timeouts[1] <= application::agent_status_timeout_milliseconds,
+				   "both within the 15-second bound");
+			expect(f.AdmissionAsked == std::vector<std::string>{ "/home/me/.local/bin/agy" }, "the program passes the host's admission first");
+			expect(checked.State.AgentCheck.State == setup_check_state::passed && checked.State.AgentCheck.Version == "1.5.20" && checked.CheckStep == application::agent_check_step::acp_session
+					   && checked.CheckedEntry == entry.Id,
+				   "a session that opens passes, with its version");
+			const auto catalog = checked.Catalogs.find(entry.Id);
+			expect(catalog != checked.Catalogs.end() && catalog->second.Models.size() == 2U && catalog->second.Models.front().Model == "gemini-pro" && catalog->second.Efforts == std::vector<std::string>{ "low", "high" },
+				   "and its options feed the model and effort pickers");
+
+			// The picker asks again, by the same session: no version command.
+			f.Process.Requests.clear();
+			f.Process.Answers = { session(application::agent_run_outcome::success) };
+			auto edited       = entry;
+			edited.Arguments  = { "--quiet" };
+			f.Host->update_agent(edited);
+			f.settle();
+			f.Host->load_catalog(entry.Id);
+			f.settle();
+			expect(f.Process.Requests.size() == 1U && f.Process.Requests.front().Purpose == application::agent_launch_purpose::session_check
+					   && f.Process.Requests.front().Arguments == std::vector<std::string>{ "--quiet", "acp" } && f.state().Catalogs.contains(entry.Id),
+				   "an edited entry's catalog is asked of its session again, with its fixed arguments");
+		}
+		const auto failed = [&](std::vector<application::agent_run_result> aAnswers, const core::agent_setup_failure aFailure, const std::size_t aRuns, const std::string_view aWhat) {
+			auto f = fixture{ };
+			chosen(f);
+			f.Host->choose(setup_agent::antigravity_cli);
+			f.settle();
+			f.Process.Answers = std::move(aAnswers);
+			f.Host->check();
+			f.settle();
+			const auto state = f.state();
+			expect(state.State.AgentCheck.State == setup_check_state::failed && state.State.AgentCheck.Failure == aFailure && f.Process.Requests.size() == aRuns && state.Catalogs.empty(),
+				   std::string{ aWhat } + ": " + std::string{ core::stable_name(state.State.AgentCheck.Failure.value_or(core::agent_setup_failure::agent_not_found)) } + " " + state.CheckDetail);
+			return state;
+		};
+		const auto version = said(application::agent_run_outcome::success, "agy 1.5.20\n");
+		failed({ version, session(application::agent_run_outcome::protocol_failure, application::agent_protocol_failure::not_signed_in) }, core::agent_setup_failure::not_signed_in, 2U, "signed out");
+		const auto old = failed({ said(application::agent_run_outcome::success, "1.4.9\n") }, core::agent_setup_failure::unsupported_version, 1U, "a version before ACP");
+		expect(old.CheckDetail.find("1.4.9") != std::string::npos && old.CheckDetail.find("1.5.0") != std::string::npos, "the detail names its version and the one needed");
+		failed({ version, session(application::agent_run_outcome::protocol_failure, application::agent_protocol_failure::unsupported_version) }, core::agent_setup_failure::unsupported_version, 2U,
+			   "another ACP version");
+		auto refused          = session(application::agent_run_outcome::failed_to_start);
+		refused.RefusalReason = "Antigravity CLI is not yet qualified for review in this build, so it was not started.";
+		refused.StandardError = "token=secret-value /home/me/.config";
+		const auto notStarted = failed({ version, refused }, core::agent_setup_failure::failed_to_start, 2U, "a program that does not start");
+		expect(notStarted.CheckDetail.find("not yet qualified") != std::string::npos && notStarted.CheckDetail.find("secret-value") == std::string::npos
+				   && notStarted.CheckDetail.find(".config") == std::string::npos,
+			   "the detail says why, redacted: no standard error is shown");
+		failed({ said(application::agent_run_outcome::nonzero_exit, { }, 3) }, core::agent_setup_failure::failed_to_start, 1U, "a version command that fails");
+		failed({ version, session(application::agent_run_outcome::protocol_failure, application::agent_protocol_failure::malformed_frame) }, core::agent_setup_failure::status_unreadable, 2U,
+			   "a protocol error");
+		failed({ version, session(application::agent_run_outcome::timeout) }, core::agent_setup_failure::timed_out, 2U, "a session past its bound");
+		{
+			auto f                = fixture{ };
+			f.AntigravityAdmitted = std::vector<std::string>{ };
+			chosen(f);
+			f.Host->choose(setup_agent::antigravity_cli);
+			f.settle();
+			f.Host->check();
+			f.settle();
+			expect(f.Process.Requests.empty() && f.state().State.AgentCheck.Failure == core::agent_setup_failure::failed_to_start, "a program the admission refuses never starts");
+		}
+		{
+			// [[BPR-2427]]. Nothing qualified here: the version is said, and
+			// no `agy acp` starts.
+			auto f = fixture{ true, { } };
+			chosen(f);
+			f.Host->choose(setup_agent::antigravity_cli);
+			f.settle();
+			f.Process.Answers = { version };
+			f.Host->check();
+			f.settle();
+			const auto state = f.state();
+			expect(f.Process.Requests.size() == 1U && f.Process.Requests.front().Arguments == std::vector<std::string>{ "--version" }
+					   && state.State.AgentCheck.Failure == core::agent_setup_failure::unsupported_version && state.CheckDetail == "qualification: 1.5.20",
+				   "with no record for this platform the Check starts no agy acp: " + state.CheckDetail);
+		}
+		{
+			// A version the record does not name starts none either.
+			auto f = fixture{ };
+			chosen(f);
+			f.Host->choose(setup_agent::antigravity_cli);
+			f.settle();
+			f.Process.Answers = { said(application::agent_run_outcome::success, "1.6.0\n") };
+			f.Host->check();
+			f.settle();
+			expect(f.Process.Requests.size() == 1U && f.state().CheckDetail == "qualification: 1.6.0", "an unrecorded version starts no agy acp: " + f.state().CheckDetail);
+		}
+		{
+			// The saved program comes first: no search.
+			auto f                      = fixture{ };
+			auto saved                  = core::preset_agent_entry(setup_agent::antigravity_cli, core::codex_protocol_choice::app_server, "/opt/agy/bin/agy");
+			saved.Id                    = 1U;
+			f.Store.Stored->Agents      = { saved };
+			f.Store.Stored->AgentsMoved = true;
+			f.Claude                    = std::nullopt;
+			f.Antigravity               = core::agent_search_candidate{ .Path = "/usr/local/bin/agy" };
+			f.Host->load();
+			f.Host->detect();
+			f.settle();
+			const auto rows = f.state().State.Rows;
+			expect(rows.size() == 1U && rows.front().Path == "/opt/agy/bin/agy" && rows.front().How == core::agent_found_how::saved_program, "a saved agy wins over the one on PATH");
+		}
+	}
+
 	/// \brief [[BPR-2440]]. A launcher whose probe reports another working
 	/// directory fails Check with `working_directory_mismatch` and carries
 	/// `reported_cwd:` in CheckDetail, for both custom Claude entries and
@@ -1366,6 +1584,59 @@ namespace {
 				   "wrapped Claude Code check fails with working_directory_mismatch when --version falls back to probe");
 		}
 	}
+
+	/// RFC-BPR-0134 ([[BPR-2484]], [[BPR-2485]]). Test this agent and Find
+	/// a command line that works run on the checks lane through the process
+	/// port, on the entry's own program, and answer on the decision lane;
+	/// nothing answers before the lanes run. A launcher that needs print
+	/// mode first fails Signed in; Find tries print mode first, one more
+	/// request, and stops at the row that passes. Nothing is saved.
+	void test_test_this_agent_and_find_run_on_the_lanes()
+	{
+		auto f = fixture{ };
+		f.Host->load();
+		f.settle();
+		auto entry        = core::agent_entry{ .Name = "Work Claude", .Protocol = core::agent_protocol::claude_stream_json, .Program = "/opt/corp/bin/claude-launcher" };
+		auto late         = core::standard_launch_profile(core::launch_standard::claude_launcher);
+		late.Order        = { core::launch_part::model, core::launch_part::print };
+		entry.Launch      = late;
+		f.Process.Respond = [](const application::agent_launch_request& aRequest) {
+			auto result = application::agent_run_result{ };
+			if (aRequest.Arguments.empty() || aRequest.Arguments.front() != "-p") {
+				result.Outcome         = application::agent_run_outcome::protocol_failure;
+				result.ProtocolFailure = application::agent_protocol_failure::not_signed_in;
+				return result;
+			}
+			// Says back every marker word it was given.
+			auto given = aRequest.Input;
+			for (const auto& argument : aRequest.Arguments) {
+				given += " " + argument;
+			}
+			auto words = std::string{ };
+			for (const auto lead : { std::string_view{ "MARIGOLD-" }, std::string_view{ "LANTERN-" } }) {
+				if (const auto at = given.find(lead); at != std::string::npos) {
+					words += given.substr(at, lead.size() + 5U) + " ";
+				}
+			}
+			result.Outcome        = application::agent_run_outcome::success;
+			result.AssistantItems = { words };
+			return result;
+		};
+		auto tested = std::optional<application::launch_test_outcome>{ };
+		f.Host->test_entry(entry, [&tested](application::launch_test_outcome aOutcome) { tested = std::move(aOutcome); });
+		expect(!tested && f.Checks.pending() != 0U && f.Process.Requests.empty(), "the test waits for the checks lane");
+		f.settle();
+		expect(tested && tested->Requests == 1U && f.Process.Requests.size() == 1U && f.Process.Requests.front().Executable == entry.Program, "one request, on the entry's own program");
+		expect(tested->Row.FirstFailure == core::launch_test_check::signed_in && tested->Row.Remedy == core::launch_remedy::print_first, "print mode late fails Signed in and names print mode first");
+		auto rows = std::optional<std::vector<application::launch_find_row>>{ };
+		f.Host->find_command_line(entry, tested->Observation, [&rows](std::vector<application::launch_find_row> aRows) { rows = std::move(aRows); });
+		expect(!rows, "Find waits for the checks lane");
+		f.settle();
+		expect(rows && rows->size() == 1U && rows->front().Remedy == core::launch_remedy::print_first && rows->front().Row.passed(), "Find tries print mode first and stops at the row that passes");
+		expect(f.Process.Requests.size() == 2U && f.Process.Requests.back().Arguments.front() == "-p" && f.Process.Requests.back().Executable == entry.Program, "the row's launch is the entry with its edit");
+		expect(core::resolved_launch_order(*core::entry_launch_profile(rows->front().Entry)).front() == core::launch_part::print, "Use this would save print mode first");
+		expect(f.state().Preferences.Agents.empty(), "nothing is saved by testing");
+	}
 }
 
 auto main() -> int
@@ -1375,6 +1646,7 @@ auto main() -> int
 	test_unreadable_settings();
 	test_catalog_at_load_and_add();
 	test_catalog_failures_retry_on_request();
+	test_catalog_programs_pass_the_admission();
 	test_catalog_command_changes();
 	test_detection_starts_nothing();
 	test_saved_programs_win();
@@ -1393,6 +1665,8 @@ auto main() -> int
 	test_the_setup_follows_the_list();
 	test_a_custom_codex_check_proves_its_instructions_arrive();
 	test_a_custom_claude_check_proves_it_answers_in_stream_json();
+	test_antigravity_check();
+	test_test_this_agent_and_find_run_on_the_lanes();
 	std::cout << "agent-setup-host-tests:pass\n";
 	return EXIT_SUCCESS;
 }

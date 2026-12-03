@@ -136,6 +136,9 @@ themes, rendering mechanics, and event translation.
   copy, every turn waits (`course::hold_turns`, `release_turns`). A look is
   then as long as it takes, at any scale, and the turn ends when the course
   says so.
+  The fixture `agy` is scripted the same way ([[BPR-2426]]): an `acp-script`
+  file beside its copy names its answer (`signed-out`, `old-version`,
+  `acp-v2`, `no-close`, `no-start`), which a setup Check reaches.
 - A row of a part's quiet choices that ends in its one worded action is a
   `detail::wrapping_row` with `set_last_trails(true)`: the action keeps the
   row's right end on one row and when the row wraps. Icon tools the app

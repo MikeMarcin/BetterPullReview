@@ -1653,12 +1653,16 @@ namespace bpr::application {
 			// [[BPR-1407]]. An open does not read the pull request's age, size
 			// or comment count; they stay what discovery last read. Nor
 			// ([[BPR-1718]]) does it decide my verdict.
+			// [[BPR-2476]]. Nor does it undo my Seen: the seen head is mine,
+			// not the read's, and dropping it put a seen row back in Needs me.
 			if (found != ActivityIndex.end()) {
 				facts.Change   = Activity[found->second].Facts.Change;
 				facts.MyReview = Activity[found->second].Facts.MyReview;
+				facts.SeenHead = Activity[found->second].Facts.SeenHead;
 			} else if (const auto retained = Enrollments.record_for(aRef); retained && retained->FactsAccount == Scheduler.session().ViewerAccount) {
 				facts.Change   = retained->LastFacts.Change;
 				facts.MyReview = retained->LastFacts.MyReview;
+				facts.SeenHead = retained->LastFacts.SeenHead;
 			}
 			if (found == ActivityIndex.end()) {
 				ActivityIndex.emplace(aRef, Activity.size());

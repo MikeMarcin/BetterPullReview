@@ -219,6 +219,12 @@ namespace {
 		file << aValue;
 		expect(file.good(), "fixture file");
 	}
+	// A scripted change to the fixture's reported capabilities represents a new executable.
+	void change_fixture_gh(const std::filesystem::path& aRoot)
+	{
+		const auto executable = aRoot / "gh";
+		std::filesystem::last_write_time(executable, std::filesystem::last_write_time(executable) + std::chrono::seconds{ 1 });
+	}
 	/// [[BPR-1370]]. The sandboxed fake may not write a file, but it may post
 	/// a named semaphore, so the course counts every gh process it launches.
 	void count_launch(const std::filesystem::path& aRoot)
@@ -957,20 +963,27 @@ namespace {
 		launch_counter launches{ aRoot };
 		{
 			cli_account_lease lease{ aProfile, aConfiguration, aSession };
-			const auto        signIn    = launches.take();
-			auto              transport = lease.Git->acquire(aContext);
+			const auto        signIn = launches.take();
+			expect(signIn == 7U, "a new connection launches its five qualification probes, named credential lookup and viewer read");
+			auto transport = lease.Git->acquire(aContext);
 			expect(transport.has_value(), "the lease acquires an exact Git transport");
+			expect((*transport)->supports_exact_blob_batches(), "the signed-in CLI transport offers exact blob batching to the file opener");
 			const auto leftBytes  = read(*transport, left);
 			const auto rightBytes = read(*transport, right);
 			const auto open       = launches.take();
-			std::cout << "cold open of a text file: sign-in " << signIn << " gh processes, both sides " << open << " gh processes\n";
 			expect(leftBytes && asText(*leftBytes) == leftText && rightBytes && asText(*rightBytes) == rightText,
 				   "both sides of a cold open read their verified text through the account lease");
-			expect(open == 14U, "each side acquires its exact credential after five local probes, then makes one self-identifying GraphQL read");
+			expect(open == 4U, "each side uses one named credential and one self-identifying GraphQL read");
+			const application::git_smart_exact_blobs_request pair{ aContext, { left, right }, application::maximum_git_exact_blob_batch_bytes };
+			const auto                                       both         = (*transport)->read_exact_blobs(pair, { });
+			const auto                                       pairLaunches = launches.take();
+			std::cout << "cold open of a text file: sign-in " << signIn << " gh processes, separate reads " << open << ", paired read " << pairLaunches << '\n';
+			expect(both && both->size() == 2U && both->front() == *leftBytes && both->back() == *rightBytes && pairLaunches == 2U,
+				   "the same two verified texts take one credential acquisition and one API process together");
 			write(aRoot / "fail-viewer", "1");
 			const auto unobserved = read(*transport, left);
 			std::filesystem::remove(aRoot / "fail-viewer");
-			expect(unobserved && asText(*unobserved) == leftText && launches.take() == 7U,
+			expect(unobserved && asText(*unobserved) == leftText && launches.take() == 2U,
 				   "a text read makes no separate account observation: it reads while every gh api user call fails");
 
 			// A binary side keeps the REST read and both pairs of observations.
@@ -979,13 +992,19 @@ namespace {
 			const auto binary         = read(*transport, right);
 			const auto binaryLaunches = launches.take();
 			std::cout << "binary side: " << binaryLaunches << " gh processes\n";
-			expect(binary && asText(*binary) == rightText && binaryLaunches == 10U,
+			expect(binary && asText(*binary) == rightText && binaryLaunches == 5U,
 				   "a binary blob falls back to the REST read: one GraphQL attempt, then the read between its "
 				   "account observations, sharing the one acquisition across GraphQL and REST");
+			const auto mixed = (*transport)->read_exact_blobs(pair, { });
+			expect(mixed && mixed->size() == 2U && mixed->front() == *leftBytes && !mixed->back() && launches.take() == 2U,
+				   "a mixed batch returns the complete text side");
+			const application::git_smart_exact_blob_request fallback{ aContext, right, application::maximum_git_exact_blob_bytes, true };
+			const auto                                      exact = (*transport)->read_exact_blob(fallback, { });
+			expect(exact == binary && launches.take() == 4U, "the omitted side takes checked REST without repeating its text query");
 			write(aRoot / "fail-viewer", "1");
-			const auto binaryUnobserved = read(*transport, right);
+			const auto binaryUnobserved = (*transport)->read_exact_blob(fallback, { });
 			std::filesystem::remove(aRoot / "fail-viewer");
-			expect(!binaryUnobserved && launches.take() == 8U, "the REST fallback is still refused when its account cannot be observed");
+			expect(!binaryUnobserved && launches.take() == 2U, "the post-batch REST fallback still refuses an unobserved account");
 			std::filesystem::remove(aRoot / ("binary-" + aRight.toStdString()));
 			write(aRoot / ("text-" + aRight.toStdString()), rightText);
 		}
@@ -999,7 +1018,7 @@ namespace {
 			std::filesystem::remove(aRoot / "graphql-viewer");
 			expect(!refused && refused.error().Failure == application::git_smart_transport_failure::authentication && (*transport)->revoked(),
 				   "a text read whose answer names another account or login is refused and revokes the read");
-			expect(launches.take() == 7U, "the refused read acquired once and made one API process and did not fall back to REST");
+			expect(launches.take() == 2U, "the refused read acquired once and made one API process and did not fall back to REST");
 			const auto again = read(*transport, left);
 			expect(!again && launches.take() == 0U, "the refused lease reads nothing more, even with the account back");
 			expect(!lease.Git->supports_sparse_commit_trees() && !lease.Git->acquire(aContext).has_value(),
@@ -1098,12 +1117,12 @@ namespace {
 			const auto fallback = read(*transport);
 			expect(!fallback && fallback.error().Failure == application::git_smart_transport_failure::authentication,
 				   "missing named acquisition refuses the read without trying the usable active credential");
-			expect(launches.take() == 6U, "missing selected credential launches only five local probes and named acquisition, with zero API or helper launches");
+			expect(launches.take() == 1U, "missing selected credential launches only the named lookup");
 			const auto  signIn = lease.sign_in(*profile, aSession);
 			const auto* error  = signIn ? std::get_if<application::github_viewer_error>(&*signIn) : nullptr;
 			expect(error && error->Error.Failure == application::github_provider_failure::authentication && error->Error.CliCredentialUnavailable,
 				   "signing in again reports selected credential unavailable without using the active account");
-			expect(launches.take() == 6U, "failed connection validation makes no API request after named acquisition fails");
+			expect(launches.take() == 1U, "failed connection validation makes no API request after named acquisition fails");
 			write(aRoot / "keychain-tester", canaries[0]);
 			const auto  mislabelled = lease.sign_in(*profile, aSession);
 			const auto* wrongSecret = mislabelled ? std::get_if<application::github_viewer_error>(&*mislabelled) : nullptr;
@@ -1195,6 +1214,7 @@ namespace {
 		expect(application::acquire_git_protocol_v2_pack(**sparseTransport, sparseContext, { }, admittedSink, limits, { }).has_value() && admittedSink.Finished,
 			   "the deadline course's gh is admitted before its help probe is held");
 		write(root / "wait-gh-help", "1");
+		change_fixture_gh(root);
 		{
 			std::stop_source    stop;
 			std::jthread        cancel{ [&] { std::this_thread::sleep_for(std::chrono::milliseconds{ 400 }); stop.request_stop(); } };
@@ -1466,7 +1486,7 @@ namespace {
 			expect(!cancelledBlob && cancelledBlob.error().Failure == application::git_smart_transport_failure::cancelled, "blob child cancelled and reaped");
 		}
 		std::filesystem::remove(root / "wait-blob");
-		cold_open_course(root, *profile, *configuration, session, context, blob, changedBlob);
+		cold_open_course(root, *profile, *pin_gh_cli_configuration(*unpinnedConfiguration, "github.com", "fixture"), session, context, blob, changedBlob);
 		pinned_account_course(root, *profile, *unpinnedConfiguration, session, context, blob);
 		{
 			// [[BPR-1327]]. A batch is one GraphQL read; each answer is checked
@@ -1668,7 +1688,7 @@ namespace {
 				const auto          linkedResult = application::acquire_git_protocol_v2_historical_pack(**linkedTransport, linkedContext, commitOf(head), std::span{ &have, 1U }, linkedSink, limits, { });
 				expect(linkedResult && linkedSink.Finished && (*linkedTransport)->last_fetch_source() == application::git_smart_fetch_source::linked_clone,
 					   "a commit the linked clone holds is read from it");
-				expect(launches.take() == 1U + gh_cli_required_help_topics.size(), "only gh's local qualification runs: no clone, token or API process");
+				expect(launches.take() == 0U, "linked local objects need no further gh process");
 				const auto objects = received(linkedSink, "linked-verify.git");
 				expect(objects.contains(head) && objects.contains(tree) && objects.contains(changedBlob) && !objects.contains(base) && !objects.contains(blob) && !objects.contains(ancestor),
 					   "the pack holds what the head adds to the cache's have, not the history");
@@ -2032,6 +2052,7 @@ namespace {
 			git(root, { scope, "update-ref", "-d", QString::fromUtf8(defaultBranch) });
 		}
 		const auto expectCliRefusal = [&](std::string_view aWhy, application::git_smart_transport_step aStep, application::git_smart_transport_failure aFailure) {
+			change_fixture_gh(root);
 			// The sandboxed fake cannot record calls, so a viewer read or clone
 			// reached before refusal would fail and change the reported step.
 			write(root / "fail-viewer", "1");
@@ -2052,6 +2073,7 @@ namespace {
 		for (const std::string_view banner : { "gh version 2.96.0 (fixture)\n", "gh version 2.101.0 (2026-09-15)\n", "gh version 2.120.0 (2027-03-01)\n",
 											   "gh version 3.0.0 (future)\n", "gh version 2.130.1-rc.1\n" }) {
 			write(root / "version", banner);
+			change_fixture_gh(root);
 			recording_pack_sink admitted{ core::git_hash_algorithm::sha1 };
 			expect(application::acquire_git_protocol_v2_pack(**sparseTransport, sparseContext, { }, admitted, limits, { }).has_value() && admitted.Finished,
 				   "the minimum, the owner's 2.101.0 and newer or later-major gh are admitted once their operations are proven");

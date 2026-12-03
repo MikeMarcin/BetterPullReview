@@ -44,6 +44,7 @@ namespace {
 		}
 		expect(profile_data_folder_area("publication-git-v1") == area::review_data, "the publication store is review data");
 		expect(profile_data_folder_area("local-draft-git-v1") == area::review_data, "RFC-BPR-0108: the local draft reader's store is review data");
+		expect(profile_data_folder_area("antigravity-v1") == area::agent_sessions, "BPR-2429: BetterPullReview's own Antigravity folder goes with the agent sessions");
 		for (const auto folder : { "logs", "state", "profiles", "updates", "agent-workspace-ownership-v1", "home", "templates", "hooks", "work" }) {
 			expect(profile_data_folder_area(folder) == area::kept, "logs, shared folders and Git isolation are kept");
 		}

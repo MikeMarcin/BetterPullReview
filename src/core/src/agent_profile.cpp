@@ -178,6 +178,18 @@ namespace bpr::core {
 				.Workspace          = agent_workspace_policy::disposable_review_workspace,
 				.AllowedEnvironment = { "HOME", "PATH", "LANG", "LC_ALL", "TMPDIR", "TEMP", "TMP" },
 			},
+			// RFC-BPR-0131 ([[BPR-2422]]). Antigravity signs in as itself:
+			// no API key, credential path or `authenticate` exchange passes
+			// through BetterPullReview. A name its cached sign-in needs on a
+			// platform is added here, by name, once qualification shows it.
+			{
+				.Id                 = antigravity_acp_profile_id,
+				.DisplayName        = "Antigravity CLI",
+				.Executable         = "agy",
+				.Protocol           = agent_protocol::antigravity_acp,
+				.Workspace          = agent_workspace_policy::disposable_review_workspace,
+				.AllowedEnvironment = { "HOME", "PATH", "LANG", "LC_ALL", "TMPDIR", "TEMP", "TMP" },
+			},
 		};
 	}
 
@@ -215,6 +227,7 @@ namespace bpr::core {
 		case agent_protocol::codex_app_server:
 		case agent_protocol::codex_jsonl_exec:   return "Codex";
 		case agent_protocol::claude_stream_json: return "Claude";
+		case agent_protocol::antigravity_acp:    return "Antigravity";
 		case agent_protocol::external_terminal:  break;
 		}
 		return aProfile.DisplayName;
@@ -231,6 +244,8 @@ namespace bpr::core {
 			return "claude_stream_json";
 		case agent_protocol::external_terminal:
 			return "external_terminal";
+		case agent_protocol::antigravity_acp:
+			return "antigravity_acp";
 		}
 		return { };
 	}

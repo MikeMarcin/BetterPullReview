@@ -88,12 +88,14 @@ namespace bpr::qt {
 			case failure::invalid_runtime_metadata:      return QStringLiteral("What it reported about its model or session isn't readable.");
 			case failure::input_too_large:               return QStringLiteral("The question and its context are larger than an agent may be sent.");
 			case failure::not_signed_in:                 return QStringLiteral("It isn't signed in.");
-			case failure::tool_refused:                  return QStringLiteral("It tried a tool a drafting run may not use, so the run was stopped.");
+			case failure::tool_refused:                  return QStringLiteral("It tried a tool or action this run may not use, so the run was stopped.");
 			case failure::helpers_unfinished:            return QStringLiteral("It stopped before the helpers it started finished.");
 			case failure::usage_limit:                   return QStringLiteral("Its account has reached its usage limit.");
 			case failure::working_directory_mismatch:    return QStringLiteral("It started in a different folder than this pull request's workspace.");
 			case failure::working_directory_unreported:  return QStringLiteral("Its startup report lacks a valid working directory.");
 			case failure::skills_not_loaded:             return QStringLiteral("It didn't load the skills this request names. If its launcher doesn't pass a skills folder on, set this agent's Skills to \"Copy into the request\" in Settings > Agents.");
+			case failure::option_unavailable:            return QStringLiteral("The model or thinking level chosen isn't one it offers now, so nothing was sent.");
+			case failure::unsupported_version:           return QStringLiteral("It speaks a protocol version this app doesn't. Update it, then resend.");
 			}
 			return QStringLiteral("Its output couldn't be read.");
 		}
@@ -626,8 +628,12 @@ namespace bpr::qt {
 		// kept for the turn.
 		LastFailure    = aResult.Outcome == application::agent_run_outcome::protocol_failure ? aResult.ProtocolFailure : std::nullopt;
 		LastUnfinished = aResult.UnfinishedHelpers;
-		KeptText       = aResult.Outcome == application::agent_run_outcome::cancelled || LastFailure == application::agent_protocol_failure::helpers_unfinished ? Output->toPlainText() : QString{ };
-		Activity       = core::end_agent_activity(std::move(Activity), static_cast<std::uint64_t>(qMax(qint64{ 0 }, agent_activity_clock_ms() - ActivityStartedMs)));
+		// RFC-BPR-0134 ([[BPR-2485]]). What the failure card's Fix row and
+		// launch report read: typed facts, never a path or the agent's text.
+		LastLaunchFailure = application::launch_failure_of(aResult);
+		LastLaunchFacts   = aResult.Outcome == application::agent_run_outcome::success ? std::nullopt : std::optional{ application::launch_report_facts_of(aResult, application::launch_run_kind::question) };
+		KeptText          = aResult.Outcome == application::agent_run_outcome::cancelled || LastFailure == application::agent_protocol_failure::helpers_unfinished ? Output->toPlainText() : QString{ };
+		Activity          = core::end_agent_activity(std::move(Activity), static_cast<std::uint64_t>(qMax(qint64{ 0 }, agent_activity_clock_ms() - ActivityStartedMs)));
 		// [[BPR-2007]]. The host found these written in the scratch folder.
 		Activity.ScratchFiles = aResult.ScratchFiles;
 		// [[BPR-2305]]. The runtime's warnings fold with the turn, and a

@@ -38,14 +38,20 @@ namespace {
 		std::ifstream input{ BPR_TEST_REVIEW_SKILL, std::ios::binary };
 		const auto    text  = std::string{ std::istreambuf_iterator<char>{ input }, std::istreambuf_iterator<char>{ } };
 		const auto    facts = core::inspect_review_skill(text);
-		expect(!text.empty() && facts.has_value() && facts->Version == 7U && facts->Description.starts_with("Review one GitHub pull request"),
-			   "the shipped bpr-pr-review is a review skill of version 7");
+		expect(!text.empty() && facts.has_value() && facts->Version == 8U && facts->Description.starts_with("Review one GitHub pull request"),
+			   "the shipped bpr-pr-review is a review skill of version 8");
 		// [[BPR-1753]], owner decision (a) 2026-10-23: every review
 		// prompt answers with a summary, even with no finding; and decision
 		// (b): the conversation so far is the agent's to continue.
 		expect(text.find("brief.conversation") != std::string::npos && text.find("summary") != std::string::npos,
 			   "the shipped skill reads the conversation and always ends with a summary");
 		expect(text.find(")BPR\"") == std::string::npos, "the shipped text can be embedded as a raw string");
+		// [[BPR-2469]]. Version 8: praise only uncommon work; an unchanged
+		// flag-off path or an unpinned flag in a test is raised only when it matters.
+		expect(text.find("Praise only what is uncommonly clear, efficient or clever.") != std::string::npos
+				   && text.find("mention the flag-off path only when it differs from the base") != std::string::npos
+				   && text.find("Tests can run with flags on and off") != std::string::npos,
+			   "the shipped skill saves praise for uncommon work and reads feature flags");
 		// [[BPR-2352]] (owner, 2026-11-21: "Reserve actual github suggestion
 		// blocks for very clear and obviously correct fixes"). Version 7.
 		expect(text.find("Write a fix in `suggestedComment` as a fenced block in the file's language.") != std::string::npos

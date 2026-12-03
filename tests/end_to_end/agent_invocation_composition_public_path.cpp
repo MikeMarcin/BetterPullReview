@@ -3742,7 +3742,7 @@ auto main(int argc, char** argv) -> int
 			// [[BPR-2140]]. The skill's text rides the system prompt where the
 			// agent takes one, and the brief says so; otherwise the brief has it.
 			// [[BPR-2298]] made the shipped skill version 6.
-			&& field("brief.skill.version") == "7"
+			&& field("brief.skill.version") == "8"
 			&& (field("brief.skill.text").find("name: bpr-pr-review") != std::string::npos || (field("brief.skill.text") == "<absent>" && field("brief.skill.location") == "system_prompt"))
 			// [[BPR-2059]]. The shipped suggested-comment format rides the brief.
 			&& field("brief.comment_format.source") == "shipped" && field("brief.comment_format.version") == "suggested-comment-v4"
@@ -3754,7 +3754,7 @@ auto main(int argc, char** argv) -> int
 			// this agent takes no system prompt, so it is the last field.
 			// [[BPR-2270]]: Comment labels comes first in it, since an Agent
 			// tab answer may hold comments for the reviewer to post.
-			&& field("writing_style").starts_with("Comment labels (the /bpr:comment-labels Feature).") && field("writing_style").find("`suggestion`: a proposed improvement") != std::string::npos
+			&& field("writing_style").starts_with("Comment labels (the /bpr:comment-labels Feature).") && field("writing_style").find("`suggestion`: an improvement to code that works") != std::string::npos
 			&& field("writing_style").find("Writing style (the /bpr:writing-style Feature).") > field("writing_style").find("`typo`") && field("writing_style").find("Put the point first") != std::string::npos;
 		for (const auto& [name, value] : *actualFields) {
 			if (name.starts_with("brief.") || name == "writing_style") {

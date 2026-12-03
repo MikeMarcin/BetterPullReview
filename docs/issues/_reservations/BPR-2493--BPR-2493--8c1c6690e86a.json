@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2493"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Outdated mark on Discuss cards",
+  "created": "2026-12-03T15:18:07.703132+00:00",
+  "base": "09ad8a8d3a7cb6d124d02a2970b21a3d8e26725c"
+}

@@ -1996,6 +1996,8 @@ namespace bpr::app {
 
 		void mark_conversations_read(const std::optional<std::string>& aAuthor);
 
+		void read_conversations_seen(const application::queue_seen_intent& aSeen, std::function<void()> aDone);
+
 		void mark_conversation_unread(const std::string& aThread);
 
 		void request_conversation_receipts();
@@ -2623,12 +2625,14 @@ namespace bpr::app {
 		bool                                                                      PromptExamplesSeeded                   = false;
 		decltype(github_profile_runtime::CodexAgentExecutable)&                   CodexAgentExecutable                   = Profile->CodexAgentExecutable;
 		decltype(github_profile_runtime::ClaudeAgentExecutable)&                  ClaudeAgentExecutable                  = Profile->ClaudeAgentExecutable;
+		decltype(github_profile_runtime::AntigravityAgentExecutable)&             AntigravityAgentExecutable             = Profile->AntigravityAgentExecutable;
 		decltype(github_profile_runtime::ClaudeSearch)&                           ClaudeSearch                           = Profile->ClaudeSearch;
 		decltype(github_profile_runtime::CodexSearch)&                            CodexSearch                            = Profile->CodexSearch;
+		decltype(github_profile_runtime::AntigravitySearch)&                      AntigravitySearch                      = Profile->AntigravitySearch;
 		const bool&                                                               AttendedAgentSearch                    = Profile->AttendedAgentSearch;
 		const bool&                                                               FixtureAgentSession                    = Profile->FixtureAgentSession;
 		/// [[BPR-2177]]. Which agent programs a fixture build may start.
-		[[nodiscard]] auto fixture_agent_admission() const -> std::function<std::optional<std::string>(const std::string&)>;
+		[[nodiscard]] auto fixture_agent_admission(bool aStrict = false) const -> std::function<std::optional<std::string>(const std::string&)>;
 		/// [[BPR-2177]], look ask-v002. The fixture agent's Check ran once.
 		bool FixtureSetupChecked = false;
 		/// [[BPR-2153]]. Adding the fixture agent's entry is under way.
@@ -2637,6 +2641,12 @@ namespace bpr::app {
 		bool ReviewLedgerRoundTripPassed       = false;
 		bool FixtureReviewMutationHostComposed = false;
 #endif
+		/// RFC-BPR-0131 ([[BPR-2427]]). The recorded qualifications this run's
+		/// Antigravity reviews and Checks start under: the shipped table, or in
+		/// a tests-on fixture run the fixture `agy`'s own records.
+		[[nodiscard]] auto antigravity_qualified() const -> std::vector<core::antigravity_qualification>;
+		/// [[BPR-2429]]. This profile's own Antigravity settings folder.
+		[[nodiscard]] auto                                  antigravity_settings_folder() const -> std::filesystem::path;
 		decltype(github_profile_runtime::OwnedVault)&       OwnedVault       = Profile->OwnedVault;
 		decltype(github_profile_runtime::TransportFactory)& TransportFactory = Profile->TransportFactory;
 		// [[BPR-0316]]. What the anonymous provider was constructed with, kept
@@ -2973,6 +2983,9 @@ namespace bpr::app {
 		std::unique_ptr<adapters::agent::agent_process_launcher> AgentSetupLauncher;
 		std::unique_ptr<worker_executor>                         AgentSetupLane;
 		std::unique_ptr<application::agent_setup_host>           AgentSetup;
+		/// RFC-BPR-0134 ([[BPR-2485]], AC09). Try this fix: the agent and
+		/// the edit the next Agent tab question to it runs once with.
+		std::optional<std::pair<core::agent_profile_id, core::launch_remedy>> PendingLaunchFix;
 		/// [[BPR-1750]]. Clone folders and links: store, then host.
 		std::unique_ptr<application::clone_link_store_port> CloneLinkStore;
 		std::unique_ptr<application::clone_link_host>       CloneLinks;

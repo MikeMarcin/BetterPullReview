@@ -85,6 +85,9 @@ namespace bpr::qt {
 		[[nodiscard]] auto theme_chosen() const -> bool;
 		/// \brief [[BPR-2301]]. Whether Review is ticked.
 		[[nodiscard]] auto review_chosen() const -> bool;
+		/// \brief RFC-BPR-0134 ([[BPR-2486]]). The agents whose launch profile
+		/// is ticked to go on its own, by entry id.
+		[[nodiscard]] auto launch_profiles() const -> std::vector<std::uint32_t>;
 		/// \brief A section's row; ticking it ticks the section.
 		[[nodiscard]] auto section(core::profile_settings_section aSection) const -> QTreeWidgetItem*;
 		/// \brief The exact bytes the current choice writes; empty when over the bound.
@@ -184,6 +187,9 @@ namespace bpr::qt {
 		/// one) and the choices made: prompts taken and dropped ones removed.
 		[[nodiscard]] auto pack_plan() const -> const core::prompt_pack_import_plan& { return PackPlan; }
 		[[nodiscard]] auto prompt_pack_choices() const -> core::prompt_pack_choices;
+		/// \brief RFC-BPR-0134 ([[BPR-2486]]). Each launch profile on its own
+		/// that is chosen, with the agent it goes to and its tick.
+		[[nodiscard]] auto launch_profile_choices() const -> std::vector<core::launch_profile_import_choice>;
 
 		/// \brief Shows one file item, as clicking its row does.
 		void select_agent(std::size_t aItem);
@@ -198,6 +204,8 @@ namespace bpr::qt {
 		/// RFC-BPR-0125 AC24. One suggested prompt of the file; one the pack dropped.
 		void select_suggested(std::size_t aItem);
 		void select_dropped(std::size_t aItem);
+		/// [[BPR-2486]]. One launch profile on its own.
+		void select_launch_profile(std::size_t aItem);
 
 		[[nodiscard]] auto items() const noexcept -> QListWidget* { return Items; }
 		/// \brief The shown item's choice, one button per part (Add, Use …,
@@ -212,6 +220,11 @@ namespace bpr::qt {
 		/// on its launcher's sandbox.
 		[[nodiscard]] auto launcher_sandbox() const noexcept -> QCheckBox* { return LauncherSandbox; }
 		[[nodiscard]] auto builds() const noexcept -> QCheckBox* { return Builds; }
+		/// [[BPR-2486]]. Shown when the shown agent's or launch profile's
+		/// profile leaves a hardening part unsent; the agent a launch profile
+		/// goes to.
+		[[nodiscard]] auto hardening() const noexcept -> QCheckBox* { return Hardening; }
+		[[nodiscard]] auto apply_to() const noexcept -> QComboBox* { return ApplyTo; }
 		/// \brief What the shown item's choice does, in a sentence or two.
 		[[nodiscard]] auto outcome() const noexcept -> QLabel* { return Outcome; }
 		/// \brief The shown agent's settings: what it is set to, or yours
@@ -244,6 +257,8 @@ namespace bpr::qt {
 			theme,
 			/// [[BPR-2301]]. The file's Review.
 			review,
+			/// RFC-BPR-0134 ([[BPR-2486]]). A launch profile on its own.
+			launch_profile,
 		};
 		struct agent_state
 		{
@@ -254,8 +269,18 @@ namespace bpr::qt {
 			bool                      AcceptBuilds  = false;
 			/// [[BPR-2307]].
 			bool AcceptLauncherSandbox = false;
+			/// [[BPR-2486]]. Its launch profile's hardening part left unsent.
+			bool AcceptHardening = false;
 			/// The choice a tick brings back.
 			core::agent_import_action Ticked = core::agent_import_action::leave;
+		};
+		/// [[BPR-2486]]. A launch profile on its own: whether it is applied,
+		/// to which agent, and its hardening tick.
+		struct launch_profile_state
+		{
+			bool          Chosen          = false;
+			std::uint32_t Target          = 0U;
+			bool          AcceptHardening = false;
 		};
 		/// [[BPR-2032]]. Each file workflow's choice and the programs bound for it.
 		struct workflow_state
@@ -263,19 +288,23 @@ namespace bpr::qt {
 			core::workflow_import_action        Action = core::workflow_import_action::leave;
 			std::vector<core::workflow_program> Programs;
 		};
-		void               fill_list();
-		void               refresh_rows();
-		void               show_selected();
-		void               show_agent(std::size_t aItem, QWidget& aPage);
-		void               show_prompt(std::size_t aItem, QWidget& aPage);
-		void               show_workflow(std::size_t aItem, QWidget& aPage);
-		void               show_refused(const QString& aName, const QString& aWhy, QWidget& aPage);
-		void               show_identity(QWidget& aPage);
-		void               show_repository(std::size_t aItem, QWidget& aPage);
-		void               show_suggested(std::size_t aItem, QWidget& aPage);
-		void               show_dropped(std::size_t aItem, QWidget& aPage);
-		void               show_theme(QWidget& aPage);
-		void               show_review(QWidget& aPage);
+		void fill_list();
+		void refresh_rows();
+		void show_selected();
+		void show_agent(std::size_t aItem, QWidget& aPage);
+		void show_prompt(std::size_t aItem, QWidget& aPage);
+		void show_workflow(std::size_t aItem, QWidget& aPage);
+		void show_refused(const QString& aName, const QString& aWhy, QWidget& aPage);
+		void show_identity(QWidget& aPage);
+		void show_repository(std::size_t aItem, QWidget& aPage);
+		void show_suggested(std::size_t aItem, QWidget& aPage);
+		void show_dropped(std::size_t aItem, QWidget& aPage);
+		void show_theme(QWidget& aPage);
+		void show_review(QWidget& aPage);
+		void show_launch_profile(std::size_t aItem, QWidget& aPage);
+		/// [[BPR-2486]]. A profile's words: what it changes, in full, and its
+		/// hardening tick when it leaves a part unsent (AC05).
+		void               show_launch_lines(const core::launch_profile& aProfile, const QString& aAgent, bool aTicked, QWidget& aPage, const std::function<void(bool)>& aToggled);
 		void               choice_row(item_kind aKind, std::size_t aItem, const QString& aTake, QWidget& aPage, const QString& aLeave = { });
 		[[nodiscard]] auto tag(item_kind aKind, std::size_t aItem) const -> QString;
 		[[nodiscard]] auto tone(item_kind aKind, std::size_t aItem) const -> int;
@@ -306,8 +335,10 @@ namespace bpr::qt {
 		std::optional<core::theme_import_plan> ThemePlan;
 		bool                                   ThemeChosen = false;
 		/// [[BPR-2301]].
-		std::optional<core::review_import_plan>          ReviewPlan;
-		bool                                             ReviewChosen = false;
+		std::optional<core::review_import_plan> ReviewPlan;
+		bool                                    ReviewChosen = false;
+		/// [[BPR-2486]].
+		std::vector<launch_profile_state>                LaunchProfiles;
 		std::optional<std::pair<item_kind, std::size_t>> Shown;
 		/// [[BPR-2204]]. The item the detail was last built for.
 		std::optional<std::pair<item_kind, std::size_t>> Built;
@@ -322,14 +353,17 @@ namespace bpr::qt {
 		QCheckBox*                                       Relaxed         = nullptr;
 		QCheckBox*                                       LauncherSandbox = nullptr;
 		QCheckBox*                                       Builds          = nullptr;
-		QLabel*                                          Outcome         = nullptr;
-		QWidget*                                         Settings        = nullptr;
-		QWidget*                                         Comparison      = nullptr;
-		QPlainTextEdit*                                  Yours           = nullptr;
-		QPlainTextEdit*                                  Theirs          = nullptr;
-		QLabel*                                          Summary         = nullptr;
-		QLabel*                                          Problem         = nullptr;
-		QPushButton*                                     ApplyButton     = nullptr;
+		/// [[BPR-2486]].
+		QCheckBox*      Hardening   = nullptr;
+		QComboBox*      ApplyTo     = nullptr;
+		QLabel*         Outcome     = nullptr;
+		QWidget*        Settings    = nullptr;
+		QWidget*        Comparison  = nullptr;
+		QPlainTextEdit* Yours       = nullptr;
+		QPlainTextEdit* Theirs      = nullptr;
+		QLabel*         Summary     = nullptr;
+		QLabel*         Problem     = nullptr;
+		QPushButton*    ApplyButton = nullptr;
 	};
 } // namespace bpr::qt
 

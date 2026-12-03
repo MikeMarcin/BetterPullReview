@@ -154,6 +154,14 @@ namespace bpr::application {
 		aRead.PreparedRead.reset();
 	}
 
+	auto epoch_application_host::implementation::actor_blob_read::authorized_by(const authority_effect_actor& aActor, const blob_authority& aAuthority, const std::uint64_t aGeneration) const -> bool
+	{
+		return aActor.BlobAuthority == std::optional{ aAuthority } && aActor.BlobAuthorityGeneration == aGeneration
+			&& (!PinnedSource || aActor.RealignmentAuthority == std::optional{ selected_diff_authority{ .Workbench = PinnedSource->Request.WorkbenchAuthority, .Diff = PinnedSource->Request.Diff } })
+			&& (!SelectedGrantSequence || (aActor.SelectedBlobGrantSequence == *SelectedGrantSequence && aActor.SelectedBlobGrant && exact_selected_blob_request(*aActor.SelectedBlobGrant, Request)))
+			&& (!PreparedGrantSequence || (aActor.PreparedGrantSequence == *PreparedGrantSequence && std::ranges::any_of(aActor.PreparedGrants, [this](const workbench_selected_diff_observation& aGrant) { return exact_selected_blob_request(aGrant, Request); })));
+	}
+
 	/// \brief Publishes a blob read under the actor's authority lock.
 	/// [[BPR-1360]]
 	///
@@ -162,58 +170,32 @@ namespace bpr::application {
 	/// invalidation can intervene.
 	void epoch_application_host::implementation::finish_actor_blob_read(actor_blob_read&                               aRead,
 																		const std::shared_ptr<authority_effect_actor>& aActor,
-																		const std::shared_ptr<authority_context>&      aSelected,
 																		const blob_authority&                          aAuthorization,
 																		const std::uint64_t                            aAdmittedGeneration,
 																		const std::stop_token                          aStop,
 																		std::unique_lock<std::mutex>&                  aPublicationLock)
 	{
-		if (!aRead.Opened) {
+		if (!aRead.Bytes) {
 			return;
 		}
 		const auto& request = aRead.Request;
-		const auto& cached  = *aRead.Cached;
-		if (aRead.Bytes.has_value()) {
-			if (!aPublicationLock.owns_lock()) {
-				aPublicationLock = std::unique_lock{ aActor->BlobAuthorityMutex };
-			}
-			if (aStop.stop_requested() || !Consumer->active() || BlobIngressClosing.load(std::memory_order_acquire)) {
-				aRead.Observation.Status = diff_blob_status::cancelled;
-			} else if (aActor->BlobAuthority != std::optional{ aAuthorization }
-					   || aActor->BlobAuthorityGeneration != aAdmittedGeneration
-					   || (aRead.PinnedSource && aActor->RealignmentAuthority != std::optional{ selected_diff_authority{ .Workbench = aRead.PinnedSource->Request.WorkbenchAuthority, .Diff = aRead.PinnedSource->Request.Diff } })
-					   || (aRead.SelectedGrantSequence
-						   && (aActor->SelectedBlobGrantSequence != *aRead.SelectedGrantSequence
-							   || !aActor->SelectedBlobGrant
-							   || !exact_selected_blob_request(*aActor->SelectedBlobGrant, request)))
-					   || (aRead.PreparedGrantSequence
-						   && (aActor->PreparedGrantSequence != *aRead.PreparedGrantSequence
-							   || std::ranges::none_of(aActor->PreparedGrants,
-													   [&request](const workbench_selected_diff_observation& aGrant) {
-														   return exact_selected_blob_request(aGrant, request);
-													   })))) {
-				aRead.Observation.Status = diff_blob_status::failure;
-			} else {
-				if (aRead.FetchedRemotely) {
-					try {
-						retain_blob(*aActor, request.Blob, *aRead.Bytes);
-					} catch (...) {
-						// Retention is an optimization; the read stands.
-					}
-				}
-				if (aRead.SelectedGrantSequence) {
-					retain_blob(*aActor, request.Blob, *aRead.Bytes);
-				}
-				aRead.Observation.Status = diff_blob_status::available;
-				aRead.Observation.Bytes  = std::move(*aRead.Bytes);
-			}
-		} else if (!aRead.RetainedOverLimit && cached.error() == git_cache_failure::cancelled) {
+		if (!aPublicationLock.owns_lock()) {
+			aPublicationLock = std::unique_lock{ aActor->BlobAuthorityMutex };
+		}
+		if (aStop.stop_requested() || !Consumer->active() || BlobIngressClosing.load(std::memory_order_acquire)) {
 			aRead.Observation.Status = diff_blob_status::cancelled;
-		} else if (aRead.RetainedOverLimit || cached.error() == git_cache_failure::quota_exceeded) {
-			aRead.Observation.Status = diff_blob_status::materialization_limit;
-		} else if (cached.error() == git_cache_failure::object_mismatch
-				   && !sparse_review(*aSelected)) {
-			aRead.Observation.Status = diff_blob_status::missing;
+		} else if (!aRead.authorized_by(*aActor, aAuthorization, aAdmittedGeneration)) {
+			aRead.Observation.Status = diff_blob_status::failure;
+		} else {
+			if (aRead.FetchedRemotely || aRead.SelectedGrantSequence) {
+				try {
+					retain_blob(*aActor, request.Blob, *aRead.Bytes);
+				} catch (...) {
+					// Retention is an optimization; the read stands.
+				}
+			}
+			aRead.Observation.Status = diff_blob_status::available;
+			aRead.Observation.Bytes  = std::move(*aRead.Bytes);
 		}
 	}
 
@@ -349,7 +331,7 @@ namespace bpr::application {
 						begin_actor_blob_read(read, actor, selectedContext, authorization, admittedGeneration, expected,
 											  control->Stop);
 						read_remote_blob(read, workStop);
-						finish_actor_blob_read(read, actor, selectedContext, authorization, admittedGeneration, workStop,
+						finish_actor_blob_read(read, actor, authorization, admittedGeneration, workStop,
 											   publicationAuthorityLock);
 					} catch (...) {
 						read.Observation.Status = diff_blob_status::failure;
@@ -415,10 +397,9 @@ namespace bpr::application {
 	/// [[BPR-1360]]
 	///
 	/// \details One job on the actor does both sides' cache and grant
-	/// work, as two `materialize` calls would. When both sides must be
-	/// read from the network, the actor lends the left side's read to this
-	/// caller, which is only waiting, and reads the right side itself, so
-	/// the open waits about one round trip rather than two. Both are the
+	/// work, as two `materialize` calls would. When both sides need the
+	/// network, they can share a batch. If both still need individual
+	/// reads, the waiting caller and the actor make them concurrently. Both are the
 	/// reviewer's reads ([[BPR-1359]]): the job stops a prepared read in
 	/// flight and none is admitted while it is queued or running, and
 	/// only this caller's stop or the host's closing stops either read.
@@ -528,12 +509,13 @@ namespace bpr::application {
 						auto forwardCallerStop = std::stop_callback{
 							aStop, [control] { static_cast<void>(control->Stop.request_stop()); }
 						};
-						const auto workStop = control->Stop.get_token();
+						const auto                           workStop = control->Stop.get_token();
+						std::optional<git_retained_ref_pair> inspectedPair;
 						begin_actor_blob_read(left, actor, selectedContext, authorization, admittedGeneration, expected,
-											  control->Stop);
+											  control->Stop, &inspectedPair);
 						if (left.Bytes || left.Remote) {
 							begin_actor_blob_read(right, actor, selectedContext, authorization, admittedGeneration,
-												  expected, control->Stop);
+												  expected, control->Stop, &inspectedPair);
 						} else {
 							// The left side has already failed, and the
 							// diff host reports the left side first: the
@@ -541,9 +523,9 @@ namespace bpr::application {
 							right.Observation.Status = diff_blob_status::cancelled;
 						}
 						read_both_remote_blobs(*waiter, left, right, workStop);
-						finish_actor_blob_read(left, actor, selectedContext, authorization, admittedGeneration, workStop,
+						finish_actor_blob_read(left, actor, authorization, admittedGeneration, workStop,
 											   publicationAuthorityLock);
-						finish_actor_blob_read(right, actor, selectedContext, authorization, admittedGeneration,
+						finish_actor_blob_read(right, actor, authorization, admittedGeneration,
 											   workStop, publicationAuthorityLock);
 					} catch (...) {
 						left.Observation.Status  = diff_blob_status::failure;
@@ -610,8 +592,48 @@ namespace bpr::application {
 		return result;
 	}
 
-	/// \brief Makes both sides' owed network reads, at once when both owe
-	/// one. [[BPR-1360]]
+	/// \brief Reads the two selected, independently authorized blobs together. [[BPR-2470]]
+	void epoch_application_host::implementation::read_selected_blob_batch(actor_blob_read& aLeft, actor_blob_read& aRight, const std::stop_token aStop)
+	{
+		const git_smart_exact_blobs_request request{
+			.Context       = aLeft.Remote->Context,
+			.ExpectedBlobs = { aLeft.Remote->ExpectedBlob, aRight.Remote->ExpectedBlob },
+			.MaximumBytes  = std::min({ aLeft.Remote->MaximumBytes, aRight.Remote->MaximumBytes, maximum_git_exact_blob_batch_bytes }),
+		};
+		const auto read      = aLeft.Transport->read_exact_blobs(request, aStop);
+		const auto revoked   = aLeft.Transport->revoked() || aRight.Transport->revoked();
+		const auto cancelled = aStop.stop_requested() || (!read && read.error().Failure == git_smart_transport_failure::cancelled);
+		if (!read || cancelled || revoked || read->size() != 2U) {
+			// A server may refuse a combined text response even though each
+			// exact object can be read separately within its original limit.
+			if (!read && !cancelled && !revoked
+				&& (read.error().Failure == git_smart_transport_failure::unavailable
+					|| read.error().Failure == git_smart_transport_failure::malformed_response
+					|| read.error().Failure == git_smart_transport_failure::response_limit)) {
+				aLeft.Remote->BatchAlreadyAttempted  = true;
+				aRight.Remote->BatchAlreadyAttempted = true;
+				return;
+			}
+			aLeft.Observation.Status  = cancelled ? diff_blob_status::cancelled : diff_blob_status::failure;
+			aRight.Observation.Status = aLeft.Observation.Status;
+			aLeft.Remote.reset();
+			aRight.Remote.reset();
+			return;
+		}
+		const auto accept = [&](actor_blob_read& aRead, const std::optional<std::vector<std::byte>>& aAnswer) {
+			if (!aAnswer) {
+				aRead.Remote->BatchAlreadyAttempted = true;
+				return;
+			}
+			aRead.Bytes           = verified_batch_blob(aRead.Remote->ExpectedBlob, aAnswer, request.MaximumBytes);
+			aRead.FetchedRemotely = aRead.Bytes.has_value();
+			aRead.Remote.reset();
+		};
+		accept(aLeft, (*read)[0]);
+		accept(aRight, (*read)[1]);
+	}
+
+	/// \brief Completes outstanding network reads for the selected file. [[BPR-1360]]
 	///
 	/// \details Runs on the actor. The left side's read is lent to the
 	/// caller waiting in `materialize_both`, and the right side's is made
@@ -621,8 +643,12 @@ namespace bpr::application {
 	void epoch_application_host::implementation::read_both_remote_blobs(blob_pair_waiter&     aWaiter,
 																		actor_blob_read&      aLeft,
 																		actor_blob_read&      aRight,
-																		const std::stop_token aStop) noexcept
+																		const std::stop_token aStop)
 	{
+		if (aLeft.Remote && aRight.Remote && aLeft.Remote->Context == aRight.Remote->Context
+			&& aLeft.Transport->supports_exact_blob_batches()) {
+			read_selected_blob_batch(aLeft, aRight, aStop);
+		}
 		auto lent = false;
 		if (aLeft.Remote && aRight.Remote) {
 			try {

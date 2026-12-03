@@ -31,20 +31,22 @@ namespace bpr::core {
 			if (aFilters.Listed.has_value() && !aFilters.Listed->contains(aItem.Id)) {
 				return false;
 			}
-			return !(aFilters.UnreadOnly && !aItem.Unread) && !(aFilters.UnresolvedOnly && aItem.Resolved) && !(aFilters.RepliesToMe && !aItem.RepliesToMe);
+			return !(aFilters.UnreadOnly && !aItem.Unread) && !(aFilters.UnresolvedOnly && aItem.Resolved) && !(aFilters.RepliesToMe && !aItem.RepliesToMe)
+				&& !(aFilters.Mine && !aItem.Mine);
 		}
 
 		/// \brief Whether any filter narrows the comments.
 		[[nodiscard]] auto narrows(const timeline_filters& aFilters) noexcept -> bool
 		{
-			return aFilters.UnreadOnly || aFilters.UnresolvedOnly || aFilters.RepliesToMe || aFilters.Listed.has_value();
+			return aFilters.UnreadOnly || aFilters.UnresolvedOnly || aFilters.RepliesToMe || aFilters.Mine || aFilters.Listed.has_value();
 		}
 
-		/// \brief Whether no fold may hold the item: it is kept, or Replies to
-		/// you lists it for a reply that waits.
+		/// \brief Whether no fold may hold the item: it is kept, Replies to
+		/// you lists it for a reply that waits, or [[BPR-2471]] Threads
+		/// you're in lists it.
 		[[nodiscard]] auto never_folds(const timeline_item& aItem, const timeline_filters& aFilters) noexcept -> bool
 		{
-			return aItem.Kept || (aFilters.RepliesToMe && aItem.RepliesToMe);
+			return aItem.Kept || (aFilters.RepliesToMe && aItem.RepliesToMe) || (aFilters.Mine && aItem.Mine);
 		}
 	}
 
@@ -226,7 +228,7 @@ namespace bpr::core {
 				   && pieces[end].Context == current.Context && pieces[end].Item->Path == item.Path) {
 				++end;
 			}
-			const auto folds = [&aFilters](const timeline_item& aThread) { return aFilters.FoldResolved && aThread.Resolved && !aThread.Unread && !aThread.Kept; };
+			const auto folds = [&aFilters](const timeline_item& aThread) { return aFilters.FoldResolved && aThread.Resolved && !aThread.Unread && !never_folds(aThread, aFilters); };
 			auto       row   = timeline_row{ .Kind = timeline_row_kind::file, .Id = item.Id, .Review = current.Review, .Path = item.Path };
 			for (auto member = at; member < end; ++member) {
 				if (folds(*pieces[member].Item)) {
@@ -257,6 +259,7 @@ namespace bpr::core {
 		auto summary      = timeline_filter_summary{ };
 		auto resolvedById = std::unordered_map<std::string_view, bool>{ };
 		resolvedById.reserve(aItems.size());
+		auto mineUnresolved = std::size_t{ 0U };
 		// The unfiltered timeline lists every comment once, in any bundle.
 		// Verdict-only reviews add no comment. Resolution uses the first item
 		// of each identity, as when matching the arranged rows back to items.
@@ -268,6 +271,8 @@ namespace bpr::core {
 			++summary.Comments;
 			summary.Unread += item.Unread ? 1U : 0U;
 			summary.Resolved += resolved->second ? 1U : 0U;
+			summary.Mine += item.Mine ? 1U : 0U;
+			mineUnresolved += item.Mine && !resolved->second ? 1U : 0U;
 		}
 		const auto filtering = narrows(aFilters);
 		summary.Shown        = filtering ? arrange_conversation_timeline(aItems, aFilters).Comments : summary.Comments;
@@ -278,6 +283,11 @@ namespace bpr::core {
 			summary.Empty = timeline_empty::no_match;
 		} else if (aFilters.RepliesToMe) {
 			summary.Empty = timeline_empty::no_replies_to_me;
+		} else if (aFilters.Mine) {
+			// [[BPR-2471]]. Which of my threads the other filters left out.
+			summary.Empty = summary.Mine == 0U                    ? timeline_empty::no_mine
+				: aFilters.UnresolvedOnly && mineUnresolved == 0U ? timeline_empty::no_mine_unresolved
+																  : timeline_empty::no_mine_new;
 		} else if (aFilters.UnreadOnly && aFilters.UnresolvedOnly) {
 			summary.Empty = summary.Unread == 0U ? timeline_empty::no_new : timeline_empty::no_new_unresolved;
 		} else if (aFilters.UnreadOnly) {

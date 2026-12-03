@@ -13,9 +13,12 @@
 #include "bpr/core/agent_profile.hpp"
 #include "bpr/core/agent_run_policy.hpp"
 #include "bpr/core/agent_session.hpp"
+#include "bpr/core/agent_session_options.hpp"
 #include "bpr/core/agent_setup.hpp"
 #include "bpr/core/agent_steering.hpp"
 #include "bpr/core/agent_turn.hpp"
+#include "bpr/core/antigravity_review_scope.hpp"
+#include "bpr/core/launch_profile.hpp"
 #include "bpr/core/review_composition.hpp"
 #include "bpr/core/review_round_trip.hpp"
 
@@ -350,6 +353,10 @@ namespace bpr::application {
 		/// [[BPR-2139]], RFC-BPR-0104. The agent's MCP servers setting; a
 		/// fresh path keeps MCP off whatever it says.
 		core::agent_mcp_servers McpServers = core::agent_mcp_servers::off;
+		/// RFC-BPR-0132 ([[BPR-2437]]). The agent's Web search setting;
+		/// read-only, Enhance, and fresh one-off runs keep web search off
+		/// whatever it says.
+		core::agent_web_search WebSearch = core::agent_web_search::off;
 		/// [[BPR-2140]], RFC-BPR-0107. A built-in prompt's instructions, kept
 		/// apart from the run's material: Claude's inline
 		/// `--append-system-prompt`, Codex `exec`'s `developer_instructions`,
@@ -369,6 +376,11 @@ namespace bpr::application {
 		/// protocol and the run's tools: a run that cannot load a skill
 		/// copies it whatever this says.
 		core::skill_delivery SkillDelivery = core::skill_delivery::native;
+		/// RFC-BPR-0134 ([[BPR-2485]], AC09). Try this fix: the added
+		/// agent's launch profile with one remedy's edit, for this run only.
+		/// `agent_entry_process` renders with it in place of the entry's
+		/// when it is of the entry's own Standard; nothing is saved.
+		std::optional<core::launch_profile> TriedLaunch;
 	};
 
 	/// \brief [[BPR-2140]]. How a launch delivered its instructions, as the
@@ -413,9 +425,39 @@ namespace bpr::application {
 	enum class agent_launch_purpose : std::uint8_t {
 		conversation,
 		model_catalog,
+		/// RFC-BPR-0131 ([[BPR-2426]]). An Antigravity ACP session check:
+		/// `initialize`, `session/new`, then `session/close` when the agent
+		/// advertises it, and nothing else; never a prompt. The session's
+		/// options are the run's `ModelCatalog`.
+		session_check,
 	};
 
 	class agent_native_connection_port;
+
+	/// \brief RFC-BPR-0134 ([[BPR-2480]]). How a launch's arguments are
+	/// written: the profile, what the run needs said, the entry's own
+	/// arguments in front, and what the argument checks expect of it.
+	///
+	/// \details Every change to a built launch (a native turn's resume, an
+	/// Antigravity record, an added agent's profile and arguments) changes
+	/// these and renders again through `render_agent_launch`, so the checks
+	/// read the list that is started.
+	struct agent_rendered_launch
+	{
+		core::launch_profile     Profile;
+		core::launch_intent      Intent;
+		std::vector<std::string> Fixed;
+		/// A Claude launch's expectation (`core::inspect_claude_arguments`).
+		std::optional<core::claude_argument_expectation> Claude;
+		/// A Codex launch's sandbox (`core::inspect_codex_sandbox_arguments`)
+		/// and, with the request's `WebSearch`, its web search overrides.
+		std::optional<core::codex_sandbox_mode> CodexSandbox;
+		/// RFC-BPR-0134 ([[BPR-2485]], AC09). Try this fix's profile for this
+		/// run only (`agent_launch_options::TriedLaunch`).
+		std::optional<core::launch_profile> Tried;
+
+		auto operator<=>(const agent_rendered_launch&) const = default;
+	};
 
 	/// \brief What one agent process is started with.
 	struct agent_launch_request
@@ -424,9 +466,9 @@ namespace bpr::application {
 		core::agent_session_id   Session;
 		std::string              Executable;
 		std::vector<std::string> Arguments;
-		/// Index of the built-in Codex exec subcommand after launcher arguments.
-		/// The process launcher binds --cd there when the final folder is known.
-		std::optional<std::size_t> CodexExecArgument;
+		/// RFC-BPR-0134. How `Arguments` were rendered; none for a launch
+		/// written by hand (a status or version probe).
+		std::optional<agent_rendered_launch> Rendered;
 		/// Explicit accepted workspace; the launcher never inherits host cwd.
 		std::string WorkingDirectory;
 		/// [[BPR-2440]]. Accepted spellings of `WorkingDirectory` (raw,
@@ -457,10 +499,18 @@ namespace bpr::application {
 		bool ReadOnlyTools = false;
 		/// [[BPR-2138]]. The launch path; a fresh one is never resumed.
 		core::agent_run_path Path = core::agent_run_path::agent_tab;
+		/// RFC-BPR-0132 ([[BPR-2437]]). Effective Web search policy for this
+		/// launch (always Off for read-only, writing-only, or fresh runs).
+		core::agent_web_search WebSearch = core::agent_web_search::off;
 		/// [[BPR-2140]]. Where the instructions went.
 		agent_instructions_route InstructionsRoute = agent_instructions_route::none;
 		/// [[BPR-1918]]. How the decoder treats what a wrapper can trip.
 		agent_run_checks RunChecks = agent_run_checks::strict;
+		/// RFC-BPR-0131 ([[BPR-2427]]). The recorded qualification an
+		/// Antigravity launch runs under: its scope, the runtime versions it
+		/// admits and the launch arguments it used. An Antigravity launch with
+		/// none is never started (`agent_process_launcher::run`).
+		std::optional<core::antigravity_qualification> Qualification;
 		/// [[BPR-2463]]. How the skills the prompt named reach this run, and
 		/// why they are copied when they are; absent when it named none.
 		std::optional<core::skill_delivery_decision> Skills;
@@ -620,8 +670,8 @@ namespace bpr::application {
 	/// `codex exec --json`, before its `-`: Codex's own read-only sandbox (no
 	/// writes, no network), no approval prompts, no MCP server and no web
 	/// search.
-	inline constexpr std::array<std::string_view, 8> codex_read_only_arguments = {
-		"--sandbox", "read-only", "-c", "approval_policy=\"never\"", "-c", "mcp_servers={}", "-c", "tools.web_search=false"
+	inline constexpr std::array<std::string_view, 12> codex_read_only_arguments = {
+		"--sandbox", "read-only", "-c", "approval_policy=\"never\"", "-c", "mcp_servers={}", "-c", "tools.web_search=false", "-c", "web_search=\"disabled\"", "-c", "features.apps=false"
 	};
 
 	/// \brief Builds one protocol-specific process request.
@@ -643,6 +693,21 @@ namespace bpr::application {
 			aProfile, aSupplement, aParent, agent_launch_options{ .WritingOnly = aWritingOnly });
 	}
 
+	/// \brief RFC-BPR-0134 ([[BPR-2480]]). Writes `aRequest.Arguments` from
+	/// `aRequest.Rendered` and runs the argument checks on the result, after
+	/// the entry's own arguments. False, with the arguments unchanged, when a
+	/// check refuses it; true and unchanged when nothing was rendered.
+	[[nodiscard]] auto render_agent_launch(agent_launch_request& aRequest) -> bool;
+	/// \brief RFC-BPR-0134. Binds the folders a rendered launch left as
+	/// placeholders: `{workspace}` to the folder its process starts in
+	/// (Codex's `--cd`), `{scratch}` to its granted scratch folder. Only
+	/// where a placeholder ends an argument, never in the entry's own. False
+	/// when a placeholder names a folder the launch does not have.
+	[[nodiscard]] auto bind_launch_placeholders(agent_launch_request& aRequest) -> bool;
+	/// \brief The refusal of an added agent's launch whose arguments break a
+	/// rule once its own profile and arguments are in.
+	inline constexpr std::string_view agent_launch_unsafe_message = "BetterPullReview did not start this agent: its command line breaks one of BetterPullReview's launch checks.";
+
 	/// \brief [[BPR-2305]]. The word a Codex instructions probe's rule asks
 	/// for; an answer that holds it followed the rule.
 	inline constexpr std::string_view codex_instructions_canary = "MARIGOLD-4127";
@@ -656,9 +721,11 @@ namespace bpr::application {
 	/// its question on stdin. `aLeading` are the custom agent's own fixed
 	/// arguments (a launcher's), put first as at every launch. The run is
 	/// read-only, keeps no session, loads no MCP server and works outside a
-	/// repository.
+	/// repository. RFC-BPR-0134 ([[BPR-2481]]): rendered through `aLaunch`,
+	/// the entry's own launch profile (none: Standard), as its runs are.
 	[[nodiscard]] auto build_codex_instructions_probe(const core::agent_profile& aProfile, std::string aExecutable, std::span<const std::string> aLeading,
-													  core::agent_instruction_delivery aDelivery, const environment_reader& aParent) -> agent_launch_request;
+													  core::agent_instruction_delivery aDelivery, const environment_reader& aParent,
+													  const std::optional<core::launch_profile>& aLaunch = std::nullopt) -> agent_launch_request;
 
 	/// \brief [[BPR-2320]]. The question a custom Claude agent's check asks.
 	inline constexpr std::string_view claude_stream_probe_question = "Reply with one short sentence saying that you are ready.";
@@ -668,9 +735,12 @@ namespace bpr::application {
 	/// launch, so its check shows the program answers in the protocol rather
 	/// than opening a window or printing text. The run has every tool and
 	/// MCP server off, keeps no session and runs in an empty folder of its
-	/// own; stdin closes after the one message.
+	/// own; stdin closes after the one message. RFC-BPR-0134
+	/// ([[BPR-2480]], [[BPR-2481]]): rendered through `aLaunch`, the entry's
+	/// own launch profile (none: Claude Code's Standard), as its runs are; a
+	/// launcher's Standard sends no writing settings.
 	[[nodiscard]] auto build_claude_stream_probe(const core::agent_profile& aProfile, std::string aExecutable, std::span<const std::string> aLeading, const environment_reader& aParent,
-												 agent_run_checks aChecks) -> agent_launch_request;
+												 agent_run_checks aChecks, const std::optional<core::launch_profile>& aLaunch = std::nullopt) -> agent_launch_request;
 
 	/// \brief [[BPR-2320]]. Whether a request says where its process runs:
 	/// in its own empty folder (`WritingOnly`) or in a named working folder.
@@ -893,17 +963,26 @@ namespace bpr::application {
 		/// dropped the staged folder, or the agent does not take one. The
 		/// run stops before a turn is spent answering without them.
 		skills_not_loaded,
+		/// RFC-BPR-0131 AC06 ([[BPR-2425]]). The model or thinking level the
+		/// turn asks for is not one the Antigravity session offers now (a
+		/// level a model change invalidated, say): named in the result's
+		/// `RefusalReason`, and the prompt was never sent.
+		option_unavailable,
+		/// RFC-BPR-0131 ([[BPR-2426]]). The agent speaks a protocol version
+		/// this build does not (Antigravity's `initialize` answered another ACP
+		/// version than 1). Said as an unsupported version, not as a failure.
+		unsupported_version,
 	};
 
 	/// \brief The number of declared protocol failures.
 	///
 	/// \details Exists so a sweep over the causes can be exhaustive rather than
 	/// a sample: a new failure that nothing distinguishes fails the count.
-	inline constexpr std::size_t agent_protocol_failure_count = 21U;
+	inline constexpr std::size_t agent_protocol_failure_count = 23U;
 
 	static_assert(
 		static_cast<std::size_t>(
-			agent_protocol_failure::skills_not_loaded)
+			agent_protocol_failure::unsupported_version)
 				+ 1U
 			== agent_protocol_failure_count,
 		"agent_protocol_failure_count must cover every declared failure");
@@ -963,6 +1042,13 @@ namespace bpr::application {
 		/// [[BPR-2305]]. A Codex file change ended: `Text` is one path it
 		/// named and `Item` is `completed` or `failed`.
 		file_change_result,
+		/// RFC-BPR-0131 ([[BPR-2424]]). Bytes the loop writes to an
+		/// Antigravity ACP connection, exactly once and in order: a request
+		/// (`Item` is `prompt` for the turn's own `session/prompt`, which
+		/// carries the review material and its input claim) or the answer to
+		/// one of the agent's requests (`Item` is `answer:` and the request's
+		/// JSON identity, settled by `agent_protocol_decoder::acp_written`).
+		protocol_write,
 	};
 
 	struct agent_protocol_event
@@ -1140,6 +1226,40 @@ namespace bpr::application {
 		std::string Frame;
 	};
 
+	/// \brief RFC-BPR-0131 ([[BPR-2424]]). What one Antigravity ACP turn
+	/// writes besides its `initialize`: the session's folder (`cwd`, with no
+	/// MCP server), the message, and the model and effort it asks for.
+	struct agent_acp_turn
+	{
+		std::string               WorkingDirectory;
+		std::string               Prompt;
+		core::agent_setting_facts Wanted;
+		/// [[BPR-2427]]. The record the launch was admitted under; the
+		/// runtime that answers `initialize` must be one of its versions, or
+		/// nothing more is written.
+		std::optional<core::antigravity_qualification> Qualification;
+
+		auto operator<=>(const agent_acp_turn&) const = default;
+	};
+
+	/// \brief [[BPR-2424]]. An ACP connection streams its answer in many small
+	/// `session/update` frames, so its stream is bounded as Claude's is
+	/// rather than as a one-shot run's, and a frame (an option list, a tool
+	/// call's content) at `maximum_acp_frame_bytes`. The answer it keeps is
+	/// still `maximum_agent_stdout_bytes`.
+	inline constexpr std::size_t maximum_acp_frame_bytes  = 1U * 1024U * 1024U;
+	inline constexpr std::size_t maximum_acp_stdout_bytes = 64U * 1024U * 1024U;
+
+	/// \brief [[BPR-2424]]. The most bytes `session/load` may replay before
+	/// its answer. Replay is read past, never part of the turn, and bounded
+	/// apart from the turn's own output.
+	inline constexpr std::size_t maximum_acp_replay_bytes = 16U * 1024U * 1024U;
+
+	/// \brief [[BPR-2424]], RFC-BPR-0131. How long Stop waits for an ACP
+	/// prompt to settle after `session/cancel` before the connection is
+	/// retired and its process tree ended.
+	inline constexpr int acp_cancel_grace_milliseconds = 2'000;
+
 	class agent_protocol_decoder final
 	{
 	public:
@@ -1147,6 +1267,35 @@ namespace bpr::application {
 
 		/// \brief Starts a turn on an already initialized native connection.
 		void continue_native(std::string aHandle, std::uint64_t aTurn);
+
+		/// \brief RFC-BPR-0131 ([[BPR-2424]]). What an Antigravity ACP turn
+		/// writes: its session's folder, the message it sends and the model
+		/// and effort it asks for. Set before the first push.
+		void plan_acp_turn(agent_acp_turn aTurn);
+		/// \brief [[BPR-2425]]. On a kept ACP connection whose last turn
+		/// settled: the turn's first writes, a session option to set or its
+		/// prompt, from the options the session reported last.
+		[[nodiscard]] auto start_acp_turn() -> std::expected<std::vector<agent_protocol_event>, agent_protocol_failure>;
+		/// \brief [[BPR-2424]]. The prompt was written (`acp_written`) and has
+		/// not settled.
+		[[nodiscard]] auto acp_prompt_open() const noexcept -> bool;
+		/// \brief [[BPR-2424]]. Stop: from now on a permission request is
+		/// answered `cancelled`. Returns what cancels the turn, in order: the
+		/// cancelled answer of every permission request not yet answered,
+		/// then one `session/cancel` for the turn's session.
+		[[nodiscard]] auto begin_acp_cancel() -> std::vector<agent_protocol_event>;
+		/// \brief [[BPR-2424]]. Whether the prompt settled as `cancelled`
+		/// after `begin_acp_cancel`: a cooperative stop.
+		[[nodiscard]] auto acp_cancel_settled() const noexcept -> bool { return AcpCancelSettled; }
+		/// \brief [[BPR-2424]]. The `protocol_write` answering \p aItem
+		/// reached the agent: that request is no longer open.
+		void acp_written(std::string_view aItem);
+		/// \brief [[BPR-2424]]. The ACP session's options as last reported.
+		[[nodiscard]] auto acp_options() const noexcept -> const std::vector<core::agent_session_option>& { return AcpOptions; }
+		/// \brief [[BPR-2424]]. Why the decoder refused, in words for the
+		/// reviewer, when its failure has more to say than its kind; empty
+		/// otherwise.
+		[[nodiscard]] auto refusal_reason() const noexcept -> const std::string& { return Refusal; }
 		/// \brief Complete result frame received, independently of process exit.
 		[[nodiscard]] auto turn_complete() const noexcept -> bool;
 		/// A UUID-less Claude terminal cannot fence another turn on this stream.
@@ -1312,6 +1461,37 @@ namespace bpr::application {
 		std::string                                      ExpectedSkillCommand;
 		std::string                                      ReportedWorkingDirectory;
 		std::uint64_t                                    NativeTurn = 2U;
+
+		// RFC-BPR-0131 ([[BPR-2424]], [[BPR-2425]]). An ACP connection's
+		// state. Connection-scoped (kept by `continue_native`): the options,
+		// what reopening it offers and the next option request's identity.
+		// Turn-scoped: the rest.
+		[[nodiscard]] auto                      push_acp(std::string_view aBytes) -> std::expected<std::vector<agent_protocol_event>, agent_protocol_failure>;
+		[[nodiscard]] auto                      decode_acp_frame(std::string_view aFrame, bool& aReplay) -> std::expected<std::vector<agent_protocol_event>, agent_protocol_failure>;
+		[[nodiscard]] auto                      continue_acp_options(std::vector<agent_protocol_event>& aEvents) -> std::expected<void, agent_protocol_failure>;
+		[[nodiscard]] auto                      acp_fail(agent_protocol_failure aFailure, std::string aWhy) -> std::unexpected<agent_protocol_failure>;
+		agent_acp_turn                          AcpTurn;
+		std::vector<core::agent_session_option> AcpOptions;
+		std::vector<std::string>                AcpSet;
+		std::vector<std::string>                AcpOpen;
+		std::string                             Refusal;
+		std::size_t                             AcpReplayBytes = 0U;
+		std::uint64_t                           AcpNextRequest = std::uint64_t{ 1U } << 40U;
+		std::uint64_t                           AcpRequest     = 0U;
+		std::uint32_t                           AcpMessageItem = 0U;
+		bool                                    AcpCanResume   = false;
+		bool                                    AcpCanLoad     = false;
+		/// [[BPR-2426]]. `initialize` advertised `session/close`.
+		bool AcpCanClose      = false;
+		bool AcpLoading       = false;
+		bool AcpThinking      = false;
+		bool AcpCancelling    = false;
+		bool AcpCancelSettled = false;
+		bool AcpPromptWritten = false;
+		/// This turn wrote answer text, and refused one of its own permission
+		/// requests: what `core::decide_acp_turn_end` reads at `end_turn`.
+		bool AcpAnswered      = false;
+		bool AcpRefusedInTurn = false;
 	};
 
 	/// \brief Every terminal condition the host exposes distinctly.
@@ -1432,6 +1612,21 @@ namespace bpr::application {
 		auto operator<=>(const agent_conversation_move&) const = default;
 	};
 
+	/// \brief RFC-BPR-0134 ([[BPR-2485]]). Which folder a run reported
+	/// starting in, by kind, never by path.
+	enum class agent_start_folder : std::uint8_t {
+		unknown,
+		workspace,
+		scratch,
+		skills,
+		other,
+	};
+	[[nodiscard]] auto stable_name(agent_start_folder aFolder) noexcept -> std::string_view;
+	/// \brief RFC-BPR-0134 ([[BPR-2485]]). Which of the folders a launch
+	/// gave the agent \p aReported names: the scratch folder, the staged
+	/// skills, or another.
+	[[nodiscard]] auto agent_start_folder_of(std::string_view aReported, std::string_view aScratchFolder, std::string_view aSkillFolder) -> agent_start_folder;
+
 	struct agent_run_result
 	{
 		core::agent_session_id          Session;
@@ -1513,6 +1708,10 @@ namespace bpr::application {
 		/// init/thread frame (for the reviewer's UI/check detail only; never
 		/// written to sanitized diagnostic summaries).
 		std::string ReportedWorkingDirectory;
+		/// RFC-BPR-0134 ([[BPR-2485]]). Where a run refused for starting
+		/// in another folder started: a folder this launch gave it, or
+		/// another. For the remedies and the launch report; never a path.
+		agent_start_folder StartedIn = agent_start_folder::unknown;
 		/// A Codex JSONL turn was given a working folder and supplied no usable
 		/// startup cwd report.
 		bool WorkingDirectoryUnverified = false;
@@ -1816,6 +2015,37 @@ namespace bpr::application {
 	/// name, display name, efforts and default, bounded; none when the run
 	/// did not answer.
 	[[nodiscard]] auto decode_agent_model_catalog(const agent_run_result& aResult) -> std::vector<agent_model_option>;
+	/// \brief RFC-BPR-0131 ([[BPR-2426]]). Antigravity CLI's Check and
+	/// catalog probe of `aProgram`, after `aFixed`: `acp`, then `initialize`,
+	/// `session/new` and, when advertised, `session/close`. No prompt, no
+	/// workspace and no context: an empty folder of its own, the profile's
+	/// environment allowlist.
+	[[nodiscard]] auto build_antigravity_session_check_launch(const core::agent_profile& aProfile, std::string aProgram, std::vector<std::string> aFixed,
+															  const environment_reader& aParent) -> agent_launch_request;
+	/// \brief RFC-BPR-0131 ([[BPR-2427]]). The platform this build runs on,
+	/// as a recorded qualification names it.
+	[[nodiscard]] auto current_agent_host_platform() noexcept -> core::agent_host_platform;
+	/// \brief [[BPR-2427]]. Puts an Antigravity launch under a recorded
+	/// qualification: the launcher and the decoder hold it to the record, and
+	/// the record's launch arguments follow `acp`. False, and the request
+	/// unchanged, for a launch that is not Antigravity's or a record that is
+	/// not valid.
+	[[nodiscard]] auto apply_antigravity_qualification(agent_launch_request& aRequest, const core::antigravity_qualification& aRecord) -> bool;
+	/// \brief RFC-BPR-0131 amendment of 2026-11-29 ([[BPR-2429]]). The same,
+	/// for a record that names BetterPullReview's own settings folder: the
+	/// folder the host prepared (`prepare_antigravity_settings_folder`) is
+	/// named first (`core::antigravity_launch_arguments`). False, and the
+	/// request unchanged, when the record names a folder and `aSettingsFolder`
+	/// is not a valid one.
+	[[nodiscard]] auto apply_antigravity_qualification(agent_launch_request& aRequest, const core::antigravity_qualification& aRecord, std::string_view aSettingsFolder) -> bool;
+	/// \brief [[BPR-2426]]. What an Antigravity session check's session
+	/// offered: each value of its model option, by value and name, the
+	/// current one the default, carrying the levels its thinking-level option
+	/// offers (for the current model only: the levels of another are known
+	/// once it is chosen), and those levels as the catalog's own. A model or
+	/// level `valid_claude_model` or `valid_agent_effort` would not take is
+	/// left out. None when the run did not succeed or reported no options.
+	[[nodiscard]] auto decode_antigravity_session_catalog(const agent_run_result& aResult) -> agent_harness_catalog;
 	/// \brief Claude Code's `--help` run of `aProgram`, after `aFixed`.
 	[[nodiscard]] auto build_agent_help_launch(const core::agent_profile& aProfile, std::string aProgram, std::vector<std::string> aFixed, const environment_reader& aParent)
 		-> agent_launch_request;

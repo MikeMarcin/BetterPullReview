@@ -184,6 +184,13 @@ namespace bpr::qt {
 		if (settings->McpOn) {
 			line(tr("MCP servers: on, from the agent's own configuration"));
 		}
+		if (settings->WebSearchApplies) {
+			switch (settings->WebSearch) {
+			case core::agent_web_search::off:         line(tr("Web search: off")); break;
+			case core::agent_web_search::search_only: line(tr("Web search: search only")); break;
+			case core::agent_web_search::own:         line(tr("Web search: the agent's own settings decide")); break;
+			}
+		}
 		if (!settings->Note.isEmpty()) {
 			line(settings->Note);
 		}

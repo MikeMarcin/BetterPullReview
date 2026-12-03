@@ -14,6 +14,7 @@
 #include "bpr/core/review_preparation.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
@@ -77,6 +78,51 @@ namespace bpr::adapters::sqlite {
 		static_assert(longest_conditions <= conditions_column_bytes, "the conditions column holds a tree at core's limits");
 		static_assert(core::maximum_prompt_condition_depth == 3U && core::maximum_prompt_condition_leaves == 12U && core::maximum_prompt_patterns == 8U && core::maximum_prompt_pattern_bytes == 128U,
 					  "the bound above counts these limits");
+		static_assert(static_cast<int>(core::agent_protocol::codex_app_server) == 0 && static_cast<int>(core::agent_protocol::codex_jsonl_exec) == 1
+						  && static_cast<int>(core::agent_protocol::claude_stream_json) == 2 && static_cast<int>(core::agent_protocol::external_terminal) == 3
+						  && static_cast<int>(core::agent_protocol::antigravity_acp) == 4,
+					  "agent_entry_web_search migration relies on these protocol ordinals");
+		static_assert(static_cast<int>(core::agent_web_search::off) == 0 && static_cast<int>(core::agent_web_search::search_only) == 1
+						  && static_cast<int>(core::agent_web_search::own) == 2,
+					  "agent_entry_web_search column relies on these web_search ordinals");
+
+		/// RFC-BPR-0131 ([[BPR-2422]]). The agent choice, the agent list and
+		/// the kept checks, in the form that holds Antigravity CLI: the chosen
+		/// setup agent -1 to 3, an entry's protocol 0 to 4, its preset none, Claude
+		/// Code, Codex or Antigravity CLI (the plain-text harness, 2, is never a
+		/// preset), an effort up to an ACP option token, and every check failure
+		/// a check keeps. A file an earlier build made is widened in place by
+		/// `widen_agent_tables`.
+		constexpr auto agent_setup_columns = std::string_view{
+			"singleton INTEGER PRIMARY KEY CHECK(singleton=1),"
+			"version INTEGER NOT NULL CHECK(version=1),"
+			"chosen INTEGER NOT NULL CHECK(chosen BETWEEN -1 AND 3),"
+			"codex_protocol INTEGER NOT NULL CHECK(codex_protocol BETWEEN 0 AND 1),"
+			"codex_program TEXT NOT NULL CHECK(length(CAST(codex_program AS BLOB)) <= 1024),"
+			"harness_program TEXT NOT NULL CHECK(length(CAST(harness_program AS BLOB)) <= 1024)"
+		};
+		constexpr auto agent_entries_columns = std::string_view{
+			"position INTEGER PRIMARY KEY CHECK(position BETWEEN 0 AND 15),"
+			"id INTEGER NOT NULL UNIQUE CHECK(id BETWEEN 1 AND 64),"
+			"name TEXT NOT NULL CHECK(length(CAST(name AS BLOB)) BETWEEN 1 AND 64),"
+			"protocol INTEGER NOT NULL CHECK(protocol BETWEEN 0 AND 4),"
+			"program TEXT NOT NULL CHECK(length(CAST(program AS BLOB)) <= 1024),"
+			"arguments TEXT NOT NULL CHECK(length(CAST(arguments AS BLOB)) <= 4200),"
+			"model TEXT NOT NULL CHECK(length(CAST(model AS BLOB)) <= 128),"
+			"effort TEXT NOT NULL CHECK(length(CAST(effort AS BLOB)) <= 64),"
+			"preset INTEGER NOT NULL CHECK(preset IN (-1,0,1,3)),"
+			"check_arguments TEXT NOT NULL CHECK(length(CAST(check_arguments AS BLOB)) <= 4200)"
+		};
+		constexpr auto agent_entry_checks_columns = std::string_view{
+			"id INTEGER PRIMARY KEY CHECK(id BETWEEN 1 AND 64),"
+			"state INTEGER NOT NULL CHECK(state IN (2,3)),"
+			"failure INTEGER NOT NULL CHECK(failure BETWEEN -1 AND 13),"
+			"version TEXT NOT NULL CHECK(length(CAST(version AS BLOB)) <= 128)"
+		};
+		static_assert(core::setup_agent_count == 4U && static_cast<int>(core::setup_agent::antigravity_cli) == 3, "agent_setup's chosen and agent_entries' preset CHECKs name the last setup agent");
+		static_assert(core::agent_protocol_count == 5U, "agent_entries' protocol CHECK names the last protocol");
+		static_assert(core::maximum_acp_option_token_bytes == 64U, "agent_entries' effort CHECK holds an ACP option token");
+		static_assert(static_cast<int>(core::agent_setup_failure::unsupported_version) == 13, "agent_entry_checks' failure CHECK names the last failure");
 
 		constexpr auto prompt_macro_packs_columns = std::string_view{
 			"id TEXT PRIMARY KEY CHECK(length(CAST(id AS BLOB)) BETWEEN 1 AND 128),"
@@ -252,6 +298,71 @@ namespace bpr::adapters::sqlite {
 			return *current != 0 || rebuild_table(aDatabase, "agent_conversation_outcomes", agent_conversation_outcomes_columns, "host,owner,name,number,agent,position,outcome");
 		}
 
+		/// RFC-BPR-0131 ([[BPR-2422]]). Widens `agent_setup`, `agent_entries`
+		/// and `agent_entry_checks` to the form that holds Antigravity CLI, all
+		/// three in one transaction, keeping every row, identity and setting:
+		/// each is rebuilt with the same columns in the same order and its rows
+		/// copied whole. A table already in that form is left alone. On any
+		/// failure everything is rolled back and the file is as it was.
+		[[nodiscard]] auto widen_agent_tables(sqlite3* const aDatabase) -> bool
+		{
+			constexpr auto tables = std::array{
+				std::tuple{ std::string_view{ "agent_setup" }, agent_setup_columns, std::string_view{ "%chosen BETWEEN -1 AND 3)%" } },
+				std::tuple{ std::string_view{ "agent_entries" }, agent_entries_columns, std::string_view{ "%preset IN (-1,0,1,3))%" } },
+				std::tuple{ std::string_view{ "agent_entry_checks" }, agent_entry_checks_columns, std::string_view{ "%failure BETWEEN -1 AND 13)%" } },
+			};
+			const auto narrow = [aDatabase](const std::string_view aTable, const std::string_view aCurrent) -> std::optional<bool> {
+				auto query = std::string{ "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='" };
+				query.append(aTable).append("' AND sql NOT LIKE '").append(aCurrent).append("'");
+				const auto count = detail::scalar_integer(aDatabase, query);
+				return count ? std::optional{ *count != 0 } : std::nullopt;
+			};
+			auto any = false;
+			for (const auto& [table, columns, current] : tables) {
+				const auto old = narrow(table, current);
+				if (!old) {
+					return false;
+				}
+				any = any || *old;
+			}
+			if (!any) {
+				return true;
+			}
+			const auto rollback = [aDatabase] {
+				static_cast<void>(detail::execute(aDatabase, "ROLLBACK"));
+				return false;
+			};
+			if (!detail::execute(aDatabase, "BEGIN IMMEDIATE")) {
+				return false;
+			}
+			for (const auto& [table, columns, current] : tables) {
+				// Asked again inside the transaction: another process may
+				// have widened it first.
+				const auto old = narrow(table, current);
+				if (!old) {
+					return rollback();
+				}
+				if (!*old) {
+					continue;
+				}
+				const auto statement = [table](const std::initializer_list<std::string_view> aParts) {
+					auto text = std::string{ };
+					for (const auto part : aParts) {
+						text.append(part.empty() ? table : part);
+					}
+					return text;
+				};
+				// An empty part is the table's name.
+				for (const auto& step : { statement({ "CREATE TABLE widened_", { }, "(", columns, ") STRICT" }), statement({ "INSERT INTO widened_", { }, " SELECT * FROM ", { } }),
+										  statement({ "DROP TABLE ", { } }), statement({ "ALTER TABLE widened_", { }, " RENAME TO ", { } }) }) {
+					if (!detail::execute(aDatabase, step)) {
+						return rollback();
+					}
+				}
+			}
+			return detail::execute(aDatabase, "COMMIT") || rollback();
+		}
+
 		void bind_seconds(sqlite3_stmt* const aRow, const int aColumn, const std::optional<std::uint32_t> aSeconds)
 		{
 			if (aSeconds) {
@@ -293,14 +404,7 @@ namespace bpr::adapters::sqlite {
 				return { };
 			}
 			if (!detail::execute(db, "PRAGMA application_id=" + std::to_string(agent_setup_application_id))
-				|| !detail::execute(db,
-									"CREATE TABLE IF NOT EXISTS agent_setup("
-									"singleton INTEGER PRIMARY KEY CHECK(singleton=1),"
-									"version INTEGER NOT NULL CHECK(version=1),"
-									"chosen INTEGER NOT NULL CHECK(chosen BETWEEN -1 AND 2),"
-									"codex_protocol INTEGER NOT NULL CHECK(codex_protocol BETWEEN 0 AND 1),"
-									"codex_program TEXT NOT NULL CHECK(length(CAST(codex_program AS BLOB)) <= 1024),"
-									"harness_program TEXT NOT NULL CHECK(length(CAST(harness_program AS BLOB)) <= 1024)) STRICT")
+				|| !detail::execute(db, std::string{ "CREATE TABLE IF NOT EXISTS agent_setup(" } + std::string{ agent_setup_columns } + ") STRICT")
 				// [[BPR-1750]]. The listed clone folders, in order, and each
 				// repository's remembered clone or private copy.
 				|| !detail::execute(db,
@@ -335,18 +439,7 @@ namespace bpr::adapters::sqlite {
 				// [[BPR-1753]], owner amendment 2026-10-23. The agents the
 				// reviewer added, in order, and whether the single settings above
 				// were moved into them.
-				|| !detail::execute(db,
-									"CREATE TABLE IF NOT EXISTS agent_entries("
-									"position INTEGER PRIMARY KEY CHECK(position BETWEEN 0 AND 15),"
-									"id INTEGER NOT NULL UNIQUE CHECK(id BETWEEN 1 AND 64),"
-									"name TEXT NOT NULL CHECK(length(CAST(name AS BLOB)) BETWEEN 1 AND 64),"
-									"protocol INTEGER NOT NULL CHECK(protocol BETWEEN 0 AND 3),"
-									"program TEXT NOT NULL CHECK(length(CAST(program AS BLOB)) <= 1024),"
-									"arguments TEXT NOT NULL CHECK(length(CAST(arguments AS BLOB)) <= 4200),"
-									"model TEXT NOT NULL CHECK(length(CAST(model AS BLOB)) <= 128),"
-									"effort TEXT NOT NULL CHECK(length(CAST(effort AS BLOB)) <= 16),"
-									"preset INTEGER NOT NULL CHECK(preset BETWEEN -1 AND 1),"
-									"check_arguments TEXT NOT NULL CHECK(length(CAST(check_arguments AS BLOB)) <= 4200)) STRICT")
+				|| !detail::execute(db, std::string{ "CREATE TABLE IF NOT EXISTS agent_entries(" } + std::string{ agent_entries_columns } + ") STRICT")
 				// [[BPR-1918]]. The custom agents whose strict run checks are
 				// off, by entry id; an entry with no row keeps them on.
 				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS agent_entry_identity(id INTEGER PRIMARY KEY, identity TEXT NOT NULL CHECK(length(identity)=32)) STRICT")
@@ -380,6 +473,50 @@ namespace bpr::adapters::sqlite {
 									"id INTEGER PRIMARY KEY CHECK(id BETWEEN 1 AND 64),"
 									"mcp_own INTEGER NOT NULL CHECK(mcp_own IN (0,1)),"
 									"instructions_in_message INTEGER NOT NULL CHECK(instructions_in_message IN (0,1))) STRICT")
+				// RFC-BPR-0132 ([[BPR-2436]], owner, 2026-11-30). Each added
+				// agent's Web search setting: 0 off, 1 search_only, 2 own.
+				// Carried-over Claude Code and Codex entries migrate to own;
+				// Antigravity CLI and harness entries migrate to off.
+				|| !detail::execute(db,
+									"CREATE TABLE IF NOT EXISTS agent_entry_web_search("
+									"id INTEGER PRIMARY KEY CHECK(id BETWEEN 1 AND 64),"
+									"web_search INTEGER NOT NULL CHECK(web_search BETWEEN 0 AND 2)) STRICT")
+				// RFC-BPR-0134 ([[BPR-2481]]). Each added agent whose launch
+				// profile differs from its Standard, apart from its Delivery,
+				// which is the Instructions and Skills settings above. An agent
+				// with no row (a new one, and every one carried over) is on its
+				// Standard. The row names the entry's incarnation, so a row an
+				// earlier build left behind for a slot it reused never applies
+				// to the agent now in that slot. The columns are read as text
+				// (`read_launch_profile`): a row this build cannot read leaves
+				// its agent on its Standard and Not tested.
+				|| !detail::execute(db,
+									"CREATE TABLE IF NOT EXISTS agent_entry_launch_profile("
+									"id INTEGER PRIMARY KEY CHECK(id BETWEEN 1 AND 64),"
+									"identity TEXT NOT NULL CHECK(length(CAST(identity AS BLOB)) <= 64),"
+									"base TEXT NOT NULL CHECK(length(CAST(base AS BLOB)) <= 64),"
+									"revision INTEGER NOT NULL,"
+									"parts TEXT NOT NULL CHECK(length(CAST(parts AS BLOB)) <= 1024),"
+									"forms TEXT NOT NULL CHECK(length(CAST(forms AS BLOB)) <= 1024),"
+									"yours TEXT NOT NULL CHECK(length(CAST(yours AS BLOB)) <= 70000)) STRICT")
+				// RFC-BPR-0134 ([[BPR-2484]]). Each added agent's kept Test this
+				// agent result: the profile it tested (the columns above, and
+				// its Delivery), the version the agent reported and when. Keyed
+				// to the incarnation as the profile is; a row this build cannot
+				// read is no kept result.
+				|| !detail::execute(db,
+									"CREATE TABLE IF NOT EXISTS agent_entry_launch_test("
+									"id INTEGER PRIMARY KEY CHECK(id BETWEEN 1 AND 64),"
+									"identity TEXT NOT NULL CHECK(length(CAST(identity AS BLOB)) <= 64),"
+									"base TEXT NOT NULL CHECK(length(CAST(base AS BLOB)) <= 64),"
+									"revision INTEGER NOT NULL,"
+									"parts TEXT NOT NULL CHECK(length(CAST(parts AS BLOB)) <= 1024),"
+									"forms TEXT NOT NULL CHECK(length(CAST(forms AS BLOB)) <= 1024),"
+									"yours TEXT NOT NULL CHECK(length(CAST(yours AS BLOB)) <= 70000),"
+									"delivery TEXT NOT NULL CHECK(length(CAST(delivery AS BLOB)) <= 128),"
+									"version TEXT NOT NULL CHECK(length(CAST(version AS BLOB)) <= 64),"
+									"tested_at INTEGER NOT NULL,"
+									"passed INTEGER NOT NULL CHECK(passed IN (0,1))) STRICT")
 				// The scratch folder choice made in one pull request for one
 				// agent, and the pull request's answer to the build question.
 				|| !detail::execute(db,
@@ -412,12 +549,16 @@ namespace bpr::adapters::sqlite {
 									"PRIMARY KEY(host, owner, name, number)) STRICT")
 				// [[BPR-2051]], [[BPR-2440]]. Each added agent's last check:
 				// passed (2) with the version it read, or failed (3) with why.
+				|| !detail::execute(db, std::string{ "CREATE TABLE IF NOT EXISTS agent_entry_checks(" } + std::string{ agent_entry_checks_columns } + ") STRICT")
+				// RFC-BPR-0131 ([[BPR-2422]]), [[BPR-2440]]. An earlier build's
+				// three tables are widened together.
+				|| !widen_agent_tables(db)
+				// RFC-BPR-0132 ([[BPR-2436]]). Migrate carried-over entries
+				// without disturbing existing rows: Claude Code and Codex get
+				// own configuration (2), Antigravity CLI and harness get Off (0).
 				|| !detail::execute(db,
-									"CREATE TABLE IF NOT EXISTS agent_entry_checks("
-									"id INTEGER PRIMARY KEY CHECK(id BETWEEN 1 AND 64),"
-									"state INTEGER NOT NULL CHECK(state IN (2,3)),"
-									"failure INTEGER NOT NULL CHECK(failure BETWEEN -1 AND 12),"
-									"version TEXT NOT NULL CHECK(length(CAST(version AS BLOB)) <= 128)) STRICT")
+									"INSERT OR IGNORE INTO agent_entry_web_search(id,web_search) "
+									"SELECT id, CASE WHEN protocol IN (0,1,2) THEN 2 ELSE 0 END FROM agent_entries")
 				// [[BPR-2261]]. The pull request workspaces whose check passed,
 				// by the key their retained workspace is kept under, latest last.
 				|| !detail::execute(db,
@@ -615,44 +756,6 @@ namespace bpr::adapters::sqlite {
 					|| !detail::execute(db, copy) || !detail::execute(db, statement("DROP TABLE narrow_", { }, { })) || !detail::execute(db, "COMMIT")) {
 					static_cast<void>(detail::execute(db, "ROLLBACK"));
 					return { };
-				}
-			}
-			// [[BPR-2440]]. Earlier builds created `agent_entry_checks` with
-			// `failure BETWEEN -1 AND 7`; rebuild in place so setup failures
-			// added later (9..12, including `working_directory_mismatch`) save.
-			{
-				const auto query  = std::string{ "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='agent_entry_checks' AND sql NOT LIKE '%failure BETWEEN -1 AND 12)%'" };
-				const auto narrow = detail::scalar_integer(db, query);
-				if (!narrow) {
-					return { };
-				}
-				if (*narrow != 0) {
-					if (!detail::execute(db, "BEGIN IMMEDIATE")) {
-						return { };
-					}
-					const auto current = detail::scalar_integer(db, query);
-					if (!current) {
-						static_cast<void>(detail::execute(db, "ROLLBACK"));
-						return { };
-					}
-					if (*current == 0) {
-						if (!detail::execute(db, "COMMIT")) {
-							static_cast<void>(detail::execute(db, "ROLLBACK"));
-							return { };
-						}
-					} else if (!detail::execute(db, "ALTER TABLE agent_entry_checks RENAME TO narrow_agent_entry_checks")
-							   || !detail::execute(db,
-												   "CREATE TABLE agent_entry_checks("
-												   "id INTEGER PRIMARY KEY CHECK(id BETWEEN 1 AND 64),"
-												   "state INTEGER NOT NULL CHECK(state IN (2,3)),"
-												   "failure INTEGER NOT NULL CHECK(failure BETWEEN -1 AND 12),"
-												   "version TEXT NOT NULL CHECK(length(CAST(version AS BLOB)) <= 128)) STRICT")
-							   || !detail::execute(db, "INSERT INTO agent_entry_checks(id,state,failure,version) SELECT id,state,failure,version FROM narrow_agent_entry_checks")
-							   || !detail::execute(db, "DROP TABLE narrow_agent_entry_checks")
-							   || !detail::execute(db, "COMMIT")) {
-						static_cast<void>(detail::execute(db, "ROLLBACK"));
-						return { };
-					}
 				}
 			}
 			// [[BPR-2185]] (review N6). A prompt table an earlier build made
@@ -928,6 +1031,10 @@ namespace bpr::adapters::sqlite {
 				// 2026-11-24: "a session in the same PR? yes single checkout").
 				// A conversation whose checkout another conversation's turn
 				// moved, and the head it was at: its own next turn is told.
+				// RFC-BPR-0131 ([[BPR-2427]]). The review scope an Antigravity
+				// conversation's first turn bound it to (0 checkout, 1 Review
+				// context only); a conversation with no row has none.
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS native_agent_review_scopes(conversation TEXT PRIMARY KEY REFERENCES native_agent_sessions(id), scope INTEGER NOT NULL CHECK(scope IN (0,1))) STRICT")
 				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS native_agent_moved_conversations(conversation TEXT PRIMARY KEY REFERENCES native_agent_sessions(id), previous TEXT NOT NULL CHECK(length(previous) IN (40,64))) STRICT")
 				// [[BPR-2293]]. When each retained workspace was last used by a
 				// turn, by its path, in seconds since the epoch.
@@ -1117,6 +1224,202 @@ namespace bpr::adapters::sqlite {
 			return arguments;
 		}
 
+		/// RFC-BPR-0134 ([[BPR-2481]]). A launch profile's order: its part
+		/// names, one space between each.
+		[[nodiscard]] auto launch_parts_text(const std::span<const core::launch_part> aParts) -> std::string
+		{
+			auto text = std::string{ };
+			for (const auto part : aParts) {
+				if (!text.empty()) {
+					text += ' ';
+				}
+				text += core::stable_name(part);
+			}
+			return text;
+		}
+
+		[[nodiscard]] auto read_launch_parts(const std::string_view aText) -> std::optional<std::vector<core::launch_part>>
+		{
+			auto parts = std::vector<core::launch_part>{ };
+			for (auto rest = aText; !rest.empty();) {
+				const auto space = rest.find(' ');
+				const auto part  = core::parse_launch_part(rest.substr(0U, space));
+				if (!part) {
+					return std::nullopt;
+				}
+				parts.push_back(*part);
+				rest = space == std::string_view::npos ? std::string_view{ } : rest.substr(space + 1U);
+			}
+			return parts;
+		}
+
+		/// The forms a profile chose, as `name=value` words. A word this
+		/// build does not know makes the row unreadable, never ignored.
+		[[nodiscard]] auto launch_forms_text(const core::launch_profile& aProfile) -> std::string
+		{
+			auto       words = std::vector<std::string>{ };
+			const auto form  = [](const core::launch_value_form aForm) { return aForm == core::launch_value_form::joined ? std::string{ "joined" } : std::string{ "separate" }; };
+			if (aProfile.Folders) {
+				words.push_back("folders=" + form(*aProfile.Folders));
+			}
+			if (aProfile.WorkFolder) {
+				words.push_back("work-folder=" + form(*aProfile.WorkFolder));
+			}
+			if (aProfile.Rules) {
+				words.emplace_back(*aProfile.Rules == core::launch_list_form::commas ? "rules=commas" : "rules=one-per-argument");
+			}
+			if (aProfile.LongPrint) {
+				words.emplace_back(*aProfile.LongPrint ? "print=long" : "print=short");
+			}
+			if (aProfile.WritingSettings) {
+				words.emplace_back(*aProfile.WritingSettings ? "writing-settings=sent" : "writing-settings=not-sent");
+			}
+			auto text = std::string{ };
+			for (const auto& word : words) {
+				text += text.empty() ? "" : " ";
+				text += word;
+			}
+			return text;
+		}
+
+		[[nodiscard]] auto read_launch_forms(const std::string_view aText, core::launch_profile& aProfile) -> bool
+		{
+			const auto form = [](const std::string_view aValue) -> std::optional<core::launch_value_form> {
+				if (aValue == "joined") {
+					return core::launch_value_form::joined;
+				}
+				if (aValue == "separate") {
+					return core::launch_value_form::separate;
+				}
+				return std::nullopt;
+			};
+			for (auto rest = aText; !rest.empty();) {
+				const auto space  = rest.find(' ');
+				const auto word   = rest.substr(0U, space);
+				rest              = space == std::string_view::npos ? std::string_view{ } : rest.substr(space + 1U);
+				const auto equals = word.find('=');
+				if (equals == std::string_view::npos) {
+					return false;
+				}
+				const auto name  = word.substr(0U, equals);
+				const auto value = word.substr(equals + 1U);
+				if (name == "folders" && form(value)) {
+					aProfile.Folders = form(value);
+				} else if (name == "work-folder" && form(value)) {
+					aProfile.WorkFolder = form(value);
+				} else if (name == "rules" && (value == "commas" || value == "one-per-argument")) {
+					aProfile.Rules = value == "commas" ? core::launch_list_form::commas : core::launch_list_form::one_per_argument;
+				} else if (name == "print" && (value == "long" || value == "short")) {
+					aProfile.LongPrint = value == "long";
+				} else if (name == "writing-settings" && (value == "sent" || value == "not-sent")) {
+					aProfile.WritingSettings = value == "sent";
+				} else {
+					return false;
+				}
+			}
+			return true;
+		}
+
+		/// The reviewer's own groups, one per line: the part it follows, then
+		/// each argument after a tab. An argument holds no control
+		/// character (`core::inspect_launch_profile`).
+		[[nodiscard]] auto launch_yours_text(const std::span<const core::launch_yours> aGroups) -> std::string
+		{
+			auto text = std::string{ };
+			for (const auto& group : aGroups) {
+				if (!text.empty()) {
+					text += '\n';
+				}
+				text += core::stable_name(group.After);
+				for (const auto& argument : group.Arguments) {
+					text += '\t';
+					text += argument;
+				}
+			}
+			return text;
+		}
+
+		[[nodiscard]] auto read_launch_yours(const std::string_view aText) -> std::optional<std::vector<core::launch_yours>>
+		{
+			auto groups = std::vector<core::launch_yours>{ };
+			for (auto rest = aText; !rest.empty();) {
+				const auto end   = rest.find('\n');
+				auto       line  = rest.substr(0U, end);
+				rest             = end == std::string_view::npos ? std::string_view{ } : rest.substr(end + 1U);
+				const auto tab   = line.find('\t');
+				const auto after = core::parse_launch_part(line.substr(0U, tab));
+				if (!after || tab == std::string_view::npos) {
+					return std::nullopt;
+				}
+				auto group = core::launch_yours{ .After = *after };
+				for (line = line.substr(tab + 1U);;) {
+					const auto next = line.find('\t');
+					group.Arguments.emplace_back(line.substr(0U, next));
+					if (next == std::string_view::npos) {
+						break;
+					}
+					line = line.substr(next + 1U);
+				}
+				groups.push_back(std::move(group));
+			}
+			return groups;
+		}
+
+		/// RFC-BPR-0134 ([[BPR-2481]]). One `agent_entry_launch_profile`
+		/// row's profile, or none when any column is not one this build
+		/// writes. Whether the entry may launch with it is
+		/// `core::inspect_agent_entry`'s to say.
+		[[nodiscard]] auto read_launch_profile(sqlite3_stmt* const aRow) -> std::optional<core::launch_profile>
+		{
+			const auto base     = column_text(aRow, 2);
+			const auto standard = base ? core::parse_launch_standard(*base) : std::nullopt;
+			const auto revision = sqlite3_column_int64(aRow, 3);
+			if (!standard || revision < 1 || revision > std::numeric_limits<std::uint32_t>::max()) {
+				return std::nullopt;
+			}
+			auto profile         = core::standard_launch_profile(*standard);
+			profile.BaseRevision = static_cast<std::uint32_t>(revision);
+			const auto parts     = read_launch_parts(column_text(aRow, 4).value_or(std::string{ }));
+			const auto yours     = read_launch_yours(column_text(aRow, 6).value_or(std::string{ }));
+			if (!parts || !yours || !read_launch_forms(column_text(aRow, 5).value_or(std::string{ }), profile)) {
+				return std::nullopt;
+			}
+			profile.Order = *parts;
+			profile.Yours = *yours;
+			return profile;
+		}
+
+		/// [[BPR-2484]]. A tested profile's Delivery as `name=value` words.
+		[[nodiscard]] auto launch_delivery_text(const core::launch_profile& aProfile) -> std::string
+		{
+			auto text = std::string{ };
+			if (aProfile.Instructions) {
+				text += *aProfile.Instructions == core::agent_instruction_delivery::message ? "instructions=message" : "instructions=system-prompt";
+			}
+			if (aProfile.Skills) {
+				text += text.empty() ? "" : " ";
+				text += *aProfile.Skills == core::skill_delivery::copy ? "skills=copy" : "skills=native";
+			}
+			return text;
+		}
+
+		[[nodiscard]] auto read_launch_delivery(const std::string_view aText, core::launch_profile& aProfile) -> bool
+		{
+			for (auto rest = aText; !rest.empty();) {
+				const auto space = rest.find(' ');
+				const auto word  = rest.substr(0U, space);
+				rest             = space == std::string_view::npos ? std::string_view{ } : rest.substr(space + 1U);
+				if (word == "instructions=message" || word == "instructions=system-prompt") {
+					aProfile.Instructions = word == "instructions=message" ? core::agent_instruction_delivery::message : core::agent_instruction_delivery::system_prompt;
+				} else if (word == "skills=copy" || word == "skills=native") {
+					aProfile.Skills = word == "skills=copy" ? core::skill_delivery::copy : core::skill_delivery::native;
+				} else {
+					return false;
+				}
+			}
+			return true;
+		}
+
 		/// The agent list, replaced whole in one transaction.
 		/// The agent list's rows, inside a transaction the caller holds.
 		[[nodiscard]] auto write_agents(sqlite3* const aDatabase, const application::agent_setup_preferences& aPreferences) -> bool
@@ -1215,6 +1518,76 @@ namespace bpr::adapters::sqlite {
 					sqlite3_bind_int64(row->Value, 1, entry.Id);
 					sqlite3_bind_int64(row->Value, 2, entry.McpServers == core::agent_mcp_servers::own ? 1 : 0);
 					sqlite3_bind_int64(row->Value, 3, entry.Instructions == core::agent_instruction_delivery::message ? 1 : 0);
+					committed = sqlite3_step(row->Value) == SQLITE_DONE;
+				}
+			}
+			if (committed) {
+				committed = detail::execute(aDatabase, "DELETE FROM agent_entry_launch_profile").has_value();
+			}
+			for (std::size_t index = 0U; committed && index < aPreferences.Agents.size(); ++index) {
+				const auto& entry = aPreferences.Agents[index];
+				if (!entry.Launch || !core::launch_profile_differs(*entry.Launch)) {
+					continue;
+				}
+				auto row  = detail::prepare(aDatabase, "INSERT INTO agent_entry_launch_profile VALUES(?1,?2,?3,?4,?5,?6,?7)");
+				committed = row.has_value();
+				if (committed) {
+					sqlite3_bind_int64(row->Value, 1, entry.Id);
+					bind_text(row->Value, 2, entry.Identity);
+					const auto base = std::string{ core::stable_name(entry.Launch->Base) };
+					bind_text(row->Value, 3, base);
+					sqlite3_bind_int64(row->Value, 4, entry.Launch->BaseRevision);
+					const auto parts = launch_parts_text(entry.Launch->Order);
+					bind_text(row->Value, 5, parts);
+					const auto forms = launch_forms_text(*entry.Launch);
+					bind_text(row->Value, 6, forms);
+					const auto yours = launch_yours_text(entry.Launch->Yours);
+					bind_text(row->Value, 7, yours);
+					committed = sqlite3_step(row->Value) == SQLITE_DONE;
+				}
+			}
+			if (committed) {
+				committed = detail::execute(aDatabase, "DELETE FROM agent_entry_launch_test").has_value();
+			}
+			for (std::size_t index = 0U; committed && index < aPreferences.Agents.size(); ++index) {
+				const auto& entry = aPreferences.Agents[index];
+				if (!entry.LastTest) {
+					continue;
+				}
+				const auto& tested = entry.LastTest->Profile;
+				auto        row    = detail::prepare(aDatabase, "INSERT INTO agent_entry_launch_test VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)");
+				committed          = row.has_value();
+				if (committed) {
+					sqlite3_bind_int64(row->Value, 1, entry.Id);
+					bind_text(row->Value, 2, entry.Identity);
+					const auto base = std::string{ core::stable_name(tested.Base) };
+					bind_text(row->Value, 3, base);
+					sqlite3_bind_int64(row->Value, 4, tested.BaseRevision);
+					const auto parts = launch_parts_text(tested.Order);
+					bind_text(row->Value, 5, parts);
+					const auto forms = launch_forms_text(tested);
+					bind_text(row->Value, 6, forms);
+					const auto yours = launch_yours_text(tested.Yours);
+					bind_text(row->Value, 7, yours);
+					const auto delivery = launch_delivery_text(tested);
+					bind_text(row->Value, 8, delivery);
+					const auto version = entry.LastTest->Version.substr(0U, core::maximum_launch_test_version_bytes);
+					bind_text(row->Value, 9, version);
+					sqlite3_bind_int64(row->Value, 10, entry.LastTest->TestedAt);
+					sqlite3_bind_int64(row->Value, 11, entry.LastTest->Passed ? 1 : 0);
+					committed = sqlite3_step(row->Value) == SQLITE_DONE;
+				}
+			}
+			if (committed) {
+				committed = detail::execute(aDatabase, "DELETE FROM agent_entry_web_search").has_value();
+			}
+			for (std::size_t index = 0U; committed && index < aPreferences.Agents.size(); ++index) {
+				const auto& entry = aPreferences.Agents[index];
+				auto        row   = detail::prepare(aDatabase, "INSERT INTO agent_entry_web_search VALUES(?1,?2)");
+				committed         = row.has_value();
+				if (committed) {
+					sqlite3_bind_int64(row->Value, 1, entry.Id);
+					sqlite3_bind_int64(row->Value, 2, static_cast<std::int64_t>(entry.WebSearch));
 					committed = sqlite3_step(row->Value) == SQLITE_DONE;
 				}
 			}
@@ -1589,7 +1962,7 @@ namespace bpr::adapters::sqlite {
 					auto       codex    = column_text(row->Value, 2);
 					auto       harness  = column_text(row->Value, 3);
 					auto       loaded   = application::agent_setup_preferences{ };
-					if (chosen < no_agent || chosen > 2 || protocol < 0 || protocol > 1 || !codex || !harness) {
+					if (chosen < no_agent || chosen >= static_cast<std::int64_t>(core::setup_agent_count) || protocol < 0 || protocol > 1 || !codex || !harness) {
 						return loaded;
 					}
 					if (chosen != no_agent) {
@@ -1616,7 +1989,8 @@ namespace bpr::adapters::sqlite {
 							auto entry      = core::agent_entry{ };
 							entry.Id        = static_cast<std::uint32_t>(std::clamp<std::int64_t>(sqlite3_column_int64(rows->Value, 0), 0, 64));
 							entry.Name      = column_text(rows->Value, 1).value_or(std::string{ });
-							entry.Protocol  = static_cast<core::agent_protocol>(std::clamp<std::int64_t>(sqlite3_column_int64(rows->Value, 2), 0, 3));
+							entry.Protocol  = static_cast<core::agent_protocol>(std::clamp<std::int64_t>(sqlite3_column_int64(rows->Value, 2), 0, static_cast<std::int64_t>(core::agent_protocol_count) - 1));
+							entry.WebSearch = core::migrated_web_search_for(entry.Protocol);
 							entry.Program   = column_text(rows->Value, 3).value_or(std::string{ });
 							entry.Arguments = split_arguments(column_text(rows->Value, 4).value_or(std::string{ }));
 							entry.Model     = column_text(rows->Value, 5).value_or(std::string{ });
@@ -1689,6 +2063,63 @@ namespace bpr::adapters::sqlite {
 							}
 						}
 					}
+					if (auto webSearch = detail::prepare(store->Database.get(), "SELECT id,web_search FROM agent_entry_web_search"); webSearch) {
+						while (sqlite3_step(webSearch->Value) == SQLITE_ROW) {
+							const auto id    = sqlite3_column_int64(webSearch->Value, 0);
+							const auto raw   = sqlite3_column_int64(webSearch->Value, 1);
+							const auto value = (raw >= 0 && raw <= 2) ? core::agent_web_search_of(static_cast<std::uint8_t>(raw)) : std::nullopt;
+							for (auto& entry : loaded.Agents) {
+								if (entry.Id == id && value && core::web_search_supported(entry.Protocol, *value)) {
+									entry.WebSearch = *value;
+								}
+							}
+						}
+					}
+					// RFC-BPR-0134 ([[BPR-2481]]). Each agent's launch profile,
+					// where it differs from its Standard. A row that cannot be
+					// read, or that the agent may not launch with, leaves that
+					// agent on its Standard and Not tested: it never refuses
+					// the list ([[BPR-2254]], [[BPR-2307]]).
+					auto untested = std::vector<std::uint32_t>{ };
+					if (auto profiles = detail::prepare(store->Database.get(), "SELECT id,identity,base,revision,parts,forms,yours FROM agent_entry_launch_profile"); profiles) {
+						while (sqlite3_step(profiles->Value) == SQLITE_ROW) {
+							const auto id       = sqlite3_column_int64(profiles->Value, 0);
+							const auto identity = column_text(profiles->Value, 1).value_or(std::string{ });
+							for (auto& entry : loaded.Agents) {
+								if (entry.Id != id || entry.Identity != identity) {
+									continue;
+								}
+								auto candidate   = entry;
+								candidate.Launch = read_launch_profile(profiles->Value);
+								if (!candidate.Launch || core::inspect_agent_entry(candidate)) {
+									untested.push_back(entry.Id);
+								} else if (core::launch_profile_differs(*candidate.Launch)) {
+									entry.Launch = std::move(candidate.Launch);
+								}
+							}
+						}
+					}
+					// RFC-BPR-0134 ([[BPR-2484]]). Each agent's kept test, unless
+					// its profile could not be read: that agent is Not tested.
+					if (auto tests = detail::prepare(store->Database.get(), "SELECT id,identity,base,revision,parts,forms,yours,delivery,version,tested_at,passed FROM agent_entry_launch_test"); tests) {
+						while (sqlite3_step(tests->Value) == SQLITE_ROW) {
+							const auto id       = sqlite3_column_int64(tests->Value, 0);
+							const auto identity = column_text(tests->Value, 1).value_or(std::string{ });
+							for (auto& entry : loaded.Agents) {
+								if (entry.Id != id || entry.Identity != identity || std::ranges::find(untested, entry.Id) != untested.end()) {
+									continue;
+								}
+								auto tested = read_launch_profile(tests->Value);
+								if (!tested || !read_launch_delivery(column_text(tests->Value, 7).value_or(std::string{ }), *tested)) {
+									continue;
+								}
+								entry.LastTest = core::launch_test_record{ .Profile  = std::move(*tested),
+																		   .Version  = column_text(tests->Value, 8).value_or(std::string{ }),
+																		   .TestedAt = sqlite3_column_int64(tests->Value, 9),
+																		   .Passed   = sqlite3_column_int64(tests->Value, 10) == 1 };
+							}
+						}
+					}
 					if (core::inspect_agent_entries(loaded.Agents)) {
 						loaded.Agents.clear();
 					}
@@ -1699,16 +2130,17 @@ namespace bpr::adapters::sqlite {
 							record.Id          = static_cast<std::uint32_t>(std::clamp<std::int64_t>(sqlite3_column_int64(checks->Value, 0), 0, 64));
 							record.Check.State = sqlite3_column_int64(checks->Value, 1) == 2 ? core::setup_check_state::passed : core::setup_check_state::failed;
 							if (const auto failure = sqlite3_column_int64(checks->Value, 2); failure >= 0 && record.Check.State == core::setup_check_state::failed) {
-								// [[BPR-2305]], [[BPR-2440]]. 9 to 12 are the Codex
-								// instruction/output and working-directory checks; 8
-								// (unreadable settings) is never kept.
-								record.Check.Failure = failure >= 9 && failure <= 12 ? static_cast<core::agent_setup_failure>(failure)
+								// [[BPR-2305]], [[BPR-2440]], [[BPR-2422]]. 9 to 11 are
+								// the Codex instruction and output checks, 12 the
+								// working-directory check, 13 an unsupported version;
+								// 8 (unreadable settings) is never kept.
+								record.Check.Failure = failure >= 9 && failure <= 13 ? static_cast<core::agent_setup_failure>(failure)
 																					 : static_cast<core::agent_setup_failure>(std::clamp<std::int64_t>(failure, 0, 7));
 							} else if (record.Check.State == core::setup_check_state::failed) {
 								record.Check.Failure = core::agent_setup_failure::status_unreadable;
 							}
 							record.Check.Version = column_text(checks->Value, 3).value_or(std::string{ });
-							if (std::ranges::find(loaded.Agents, record.Id, &core::agent_entry::Id) != loaded.Agents.end()) {
+							if (std::ranges::find(loaded.Agents, record.Id, &core::agent_entry::Id) != loaded.Agents.end() && std::ranges::find(untested, record.Id) == untested.end()) {
 								loaded.EntryChecks.push_back(std::move(record));
 							}
 						}
@@ -1828,6 +2260,49 @@ namespace bpr::adapters::sqlite {
 			sqlite3_bind_blob(row->Value, 4, aSession.Workspace->DirectoryIdentity.Opaque.data(), 32, SQLITE_TRANSIENT);
 			bind_text(row->Value, 5, std::string{ core::canonical_hex(aSession.Binding.HeadOid).view() });
 			return sqlite3_step(row->Value) == SQLITE_ROW;
+		}
+
+		/// [[BPR-2427]]. The review scope a conversation is bound to: none
+		/// when it has no row, or no value when the row cannot be read.
+		[[nodiscard]] auto read_review_scope(sqlite3* aDatabase, const std::string& aId) -> std::optional<std::optional<core::agent_review_scope>>
+		{
+			auto row = detail::prepare(aDatabase, "SELECT scope FROM native_agent_review_scopes WHERE conversation=?1");
+			if (!row) {
+				return std::nullopt;
+			}
+			bind_text(row->Value, 1, aId);
+			const auto status = sqlite3_step(row->Value);
+			if (status == SQLITE_DONE) {
+				return std::optional<core::agent_review_scope>{ };
+			}
+			if (status != SQLITE_ROW) {
+				return std::nullopt;
+			}
+			const auto scope = core::agent_review_scope_of(static_cast<std::uint8_t>(sqlite3_column_int(row->Value, 0)));
+			if (!scope) {
+				return std::nullopt;
+			}
+			return std::optional<std::optional<core::agent_review_scope>>{ scope };
+		}
+
+		/// [[BPR-2427]]. Binds a conversation to its scope, once: a row is
+		/// never changed to another scope.
+		[[nodiscard]] auto write_review_scope(sqlite3* aDatabase, const std::string& aId, const std::optional<core::agent_review_scope> aScope) -> bool
+		{
+			if (!aScope) {
+				return true;
+			}
+			auto row = detail::prepare(aDatabase, "INSERT INTO native_agent_review_scopes(conversation,scope) VALUES(?1,?2) ON CONFLICT(conversation) DO NOTHING");
+			if (!row) {
+				return false;
+			}
+			bind_text(row->Value, 1, aId);
+			sqlite3_bind_int(row->Value, 2, static_cast<int>(*aScope));
+			if (sqlite3_step(row->Value) != SQLITE_DONE) {
+				return false;
+			}
+			const auto kept = read_review_scope(aDatabase, aId);
+			return kept && *kept == aScope;
 		}
 
 		/// RFC-BPR-0096, owner continue-at-latest amendment. The head a
@@ -2189,8 +2664,13 @@ namespace bpr::adapters::sqlite {
 					if (!movedFrom) {
 						return std::unexpected(failure::unavailable);
 					}
-					value.MovedFrom = *movedFrom;
-					const auto cost = read_native_cost(db, value.Id);
+					value.MovedFrom   = *movedFrom;
+					const auto scoped = read_review_scope(db, value.Id);
+					if (!scoped) {
+						return std::unexpected(failure::unavailable);
+					}
+					value.ReviewScope = *scoped;
+					const auto cost   = read_native_cost(db, value.Id);
 					if (!cost) {
 						return std::unexpected(failure::unavailable);
 					}
@@ -2376,6 +2856,11 @@ namespace bpr::adapters::sqlite {
 						if (*movedFrom) {
 							view.SelectedMove = std::pair{ **movedFrom, entry.Binding.HeadOid };
 						}
+						const auto scoped = read_review_scope(db, entry.Id);
+						if (!scoped) {
+							return std::unexpected(failure::unavailable);
+						}
+						view.SelectedScope = *scoped;
 					}
 					view.Entries.push_back(std::move(entry));
 				}
@@ -2535,7 +3020,7 @@ namespace bpr::adapters::sqlite {
 				if (workspace.SparseMissingObjects && workspace.SparseMissingObjects->size() > 64U * 1024U * 1024U) {
 					return false;
 				}
-				if (!write_native_cost(connection->Database.get(), aSession.Id, aSession.Cost)) {
+				if (!write_native_cost(connection->Database.get(), aSession.Id, aSession.Cost) || !write_review_scope(connection->Database.get(), aSession.Id, aSession.ReviewScope)) {
 					return false;
 				}
 				auto sparse = detail::prepare(connection->Database.get(), "INSERT INTO native_agent_sparse_objects(conversation,missing) VALUES(?1,?2) ON CONFLICT(conversation) DO UPDATE SET missing=excluded.missing");
@@ -3089,6 +3574,7 @@ namespace bpr::adapters::sqlite {
 						 "DELETE FROM native_agent_sparse_objects WHERE conversation=?1",
 						 "DELETE FROM native_agent_session_names WHERE conversation=?1",
 						 "DELETE FROM native_agent_moved_conversations WHERE conversation=?1",
+						 "DELETE FROM native_agent_review_scopes WHERE conversation=?1",
 						 unused,
 						 "DELETE FROM native_agent_sessions WHERE id=?1",
 					 }) {
@@ -3113,7 +3599,7 @@ namespace bpr::adapters::sqlite {
 				for (const auto* const statement : {
 						 "DELETE FROM native_agent_workspaces", "DELETE FROM native_agent_selection", "DELETE FROM native_agent_turn_steers", "DELETE FROM native_agent_turns",
 						 "DELETE FROM native_agent_replays", "DELETE FROM native_agent_costs", "DELETE FROM native_agent_sparse_objects", "DELETE FROM native_agent_session_names",
-						 "DELETE FROM native_agent_moved_conversations",
+						 "DELETE FROM native_agent_moved_conversations", "DELETE FROM native_agent_review_scopes",
 						 "DELETE FROM native_agent_workspace_use", "DELETE FROM native_agent_kept_workspaces", "DELETE FROM native_agent_sessions",
 						 // The conversations kept before native sessions, and what
 						 // they recorded beside their turns.

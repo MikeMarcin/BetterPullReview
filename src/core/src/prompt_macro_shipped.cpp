@@ -1,5 +1,7 @@
 #include "bpr/core/prompt_macro.hpp"
 
+#include <cstdint>
+
 /// \file
 /// \brief RFC-BPR-0125. The shipped suggested prompts: the Agent tab's
 /// ([[BPR-1872]], [[BPR-1773]]) and the tour chats' ([[BPR-1934]]), as
@@ -31,6 +33,14 @@ namespace bpr::core {
 			return aBuiltin;
 		}
 
+		/// A built-in whose shipped text changed `aRevision - 1` times: a
+		/// reviewer's copy written against an older text is Outdated.
+		auto revised(prompt_builtin aBuiltin, const std::uint32_t aRevision) -> prompt_builtin
+		{
+			aBuiltin.Revision = aRevision;
+			return aBuiltin;
+		}
+
 		/// RFC-BPR-0128. A built-in listed in the Ask menus at `aScopes`.
 		auto quick(prompt_builtin aBuiltin, const prompt_scopes aScopes) -> prompt_builtin
 		{
@@ -49,7 +59,9 @@ namespace bpr::core {
 			return builtin;
 		}
 
-		constexpr auto at_thread       = prompt_scopes{ .Thread = true };
+		constexpr auto at_thread = prompt_scopes{ .Thread = true };
+		/// The review built-ins' shipped revision ([[BPR-2469]]).
+		constexpr auto review_revision = std::uint32_t{ 2U };
 		constexpr auto at_file         = prompt_scopes{ .File = true };
 		constexpr auto at_pull_request = prompt_scopes{ .PullRequest = true };
 		constexpr auto everywhere      = prompt_scopes{ .Thread = true, .File = true, .PullRequest = true };
@@ -89,6 +101,11 @@ namespace bpr::core {
 		/// tone. The form the application reads (the title, the verdict
 		/// line, a finding's place) is not here: it is the application's,
 		/// always added, and shown read-only under the editor.
+		///
+		/// [[BPR-2469]] (owner, 2026-12-02), revision 2: praise only for
+		/// uncommon work, routine good work in the summary; a flag-off path
+		/// is mentioned only when it differs from the base, and an unpinned
+		/// flag in a test only when the test needs one value of it.
 		auto review_body(const std::string& aSubject, const std::string& aWhat) -> std::string
 		{
 			return "Review " + aSubject + " as a careful colleague would, and answer with a review report.\n\n"
@@ -96,18 +113,22 @@ namespace bpr::core {
 				+ aWhat + " Follow what changed into its callers, the types it relies on and the tests that cover it, and check every finding against the code before you report it. "
 						  "Say whether the pull request introduced a problem or only touches code that already had it.\n\n"
 						  "Focus: correctness first, then security, then what will be hard to maintain or test. Leave formatting to the formatter unless it hides a defect.\n\n"
+						  "Feature flags: new behaviour behind a flag set from outside the code (Roblox's fast flags, for example) must leave the flag-off path behaving as the base does. "
+						  "That is expected: mention the flag-off path only when it differs from the base, and then as an issue. "
+						  "Tests can run with flags on and off, so raise a test that leaves a flag unpinned only when it works with one value of that flag alone.\n\n"
 						  "Sections, in this order, leaving out any that would be empty:\n"
 						  "- Must fix: what has to change before this merges.\n"
 						  "- Worth a look: everything else worth saying.\n"
-						  "- Good: what was done well, only where it is earned.\n"
+						  "- Good: only what is uncommonly clear, efficient or clever. Work that meets expectations belongs in the summary.\n"
 						  "- Questions for the author: what only they can answer.\n"
 						  "- Not reviewed: each thing not read or not checked, named, then why. Write it about the thing, not about yourself.\n\n"
-						  "Severity: head each finding with a Conventional Comments label: issue, suggestion, question, nitpick or praise. The label carries the weight: an issue "
-						  "blocks the merge; a suggestion, nitpick or praise does not. Add (blocking) or (non-blocking) only when the weight differs from the label's: "
+						  "Severity: head each finding with a Conventional Comments label: issue, suggestion, todo, chore, polish, typo, question, nitpick or praise. The label carries the weight: an issue "
+						  "blocks the merge; a suggestion, todo, chore, polish, typo, nitpick or praise does not. Add (blocking) or (non-blocking) only when the weight differs from the label's: "
 						  "suggestion (blocking) for a suggestion that must be taken before merging, issue (non-blocking) for a problem that can wait. "
-						  "An issue, and anything marked (blocking), goes under Must fix.\n\n"
+						  "An issue, and anything marked (blocking), goes under Must fix. "
+						  "Choose the label that names what the finding is: a defect is an issue however small its fix, a small change to make is a todo, a process step such as a changelog entry is a chore, a spelling or wording mistake is a typo, a small quality improvement is polish, and a larger change of approach to code that works is a suggestion.\n\n"
 						  "Verdict: Needs changes when anything stands under Must fix, Ready with comments when only smaller things do, Ready to merge when nothing does.\n\n"
-						  "Tone: plain and specific, as one engineer writes to another. No praise that is not earned, and no hedging.";
+						  "Tone: plain and specific, as one engineer writes to another. No hedging.";
 		}
 
 	} // namespace
@@ -121,12 +142,14 @@ namespace bpr::core {
 			// and v005 (a block says so, and names its file and lines).
 			// [[BPR-2219]]. Shown by their names; what they send is their
 			// body, the review's instructions.
-			quick(named(plain("agent-tab.review-pull-request", prompt_place::agent_tab, review_body("this pull request", "the change, then the code around it."), pull_request, { }, prompt_ask::review),
-						"Review this pull request"),
+			quick(revised(named(plain("agent-tab.review-pull-request", prompt_place::agent_tab, review_body("this pull request", "the change, then the code around it."), pull_request, { }, prompt_ask::review),
+								"Review this pull request"),
+						  review_revision),
 				  at_pull_request),
-			quick(named(plain("agent-tab.review-open-file", prompt_place::agent_tab, review_body("{file}", "this file's change in the pull request, then the code around it; the rest of the pull request is context."), open_file, { },
-							  prompt_ask::review),
-						"Review {file}"),
+			quick(revised(named(plain("agent-tab.review-open-file", prompt_place::agent_tab, review_body("{file}", "this file's change in the pull request, then the code around it; the rest of the pull request is context."), open_file,
+									  { }, prompt_ask::review),
+								"Review {file}"),
+						  review_revision),
 				  at_file),
 			quick(plain("agent-tab.what-could-break", prompt_place::agent_tab, "What could this change break?", pull_request), at_pull_request),
 			// [[BPR-2281]] (owner, 2026-11-19). The pull request's description
@@ -149,10 +172,11 @@ namespace bpr::core {
 						"Merges of the base branch are named, not explained.",
 						selected_commits),
 				  "Explain these commits"),
-			named(plain("commits.review", prompt_place::agent_tab,
-						review_body("commits {commits}", "only the changes these commits make, given commit by commit; the rest of the pull request is context, not under review. Merges of the base branch are left out."),
-						selected_commits, { }, prompt_ask::review),
-				  "Review these commits"),
+			revised(named(plain("commits.review", prompt_place::agent_tab,
+								review_body("commits {commits}", "only the changes these commits make, given commit by commit; the rest of the pull request is context, not under review. Merges of the base branch are left out."),
+								selected_commits, { }, prompt_ask::review),
+						  "Review these commits"),
+					review_revision),
 			// [[BPR-1773]]: a reply only where one can be written.
 			quick(plain("conversation.summarize", prompt_place::conversation, "Summarize this conversation", prompt_subject::conversation), at_thread),
 			quick(plain("conversation.concern-right", prompt_place::conversation, "Is the concern raised here right?", prompt_subject::conversation), at_thread),

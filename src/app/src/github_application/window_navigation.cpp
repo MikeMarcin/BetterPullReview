@@ -1420,7 +1420,13 @@ DefectThreadNames.reset();
 				Profile->yield_discovery();
 				Host->observe_attached_read(WindowRead, aUpdate.Transition.AcceptedSnapshot.has_value());
 				observe_restoration_read(aUpdate);
-				if (aUpdate.Presentation.PullRequest) { publish_overview(); publish_read_state(); }
+				// [[BPR-2476]]. Home counts what the cards show as new.
+				if (aUpdate.Presentation.PullRequest) {
+					publish_overview();
+					if (const auto unseen = publish_read_state(); unseen.has_value()) {
+						refresh_queue_unseen(*unseen);
+					}
+				}
 				schedule_link_location();
 				schedule_publication_reread(); }, this, PublicPreviewComposed ? static_cast<application::github_pull_request_port*>(CountedAnonymousPullRequests.get()) : nullptr, PublicPreviewComposed ? static_cast<application::git_smart_transport_factory_port*>(AnonymousSmartGit.get()) : nullptr, Profile->DiagnosticLog.get(), Profile->CachedOverviews.get(), &Profile->WorkbenchEffects, this, Profile->ReadAdmission, &Profile->BodyDigests, Profile->Images.get(), Profile->Provider.get());
 		// [[BPR-2191]]. A file asked for from a first read's reported files

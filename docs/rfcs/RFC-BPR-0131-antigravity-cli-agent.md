@@ -2,7 +2,7 @@
 id: "RFC-BPR-0131"
 title: "Antigravity CLI for Gemini-powered pull request review"
 status: "In Progress"
-metadata: {"origin":"Owner request to add Gemini CLI and Gemini model support, revised on 2026-11-29 to target Antigravity CLI","inspected_revision":"3d47bd343","runtime_probe":"Antigravity CLI 1.5.20, macOS arm64, isolated and signed out, 2026-11-29","milestone_plan":{"id":"antigravity-cli-v1","path":"docs/rfcs/plans/antigravity-cli-v1/milestone-plan.json"},"baseline":"d9aefa9401c49d86216c22dee7e3a59ef4d67b70","mandate":"owner, 2026-11-29: \"/implement-rfc RFC-DRAFT-0001-antigravity-cli-agent.md\"; no amendments"}
+metadata: {"origin":"Owner request to add Gemini CLI and Gemini model support, revised on 2026-11-29 to target Antigravity CLI","inspected_revision":"3d47bd343","runtime_probe":"Antigravity CLI 1.5.20, macOS arm64, isolated and signed out, 2026-11-29","milestone_plan":{"id":"antigravity-cli-v1","path":"docs/rfcs/plans/antigravity-cli-v1/milestone-plan.json"},"baseline":"d9aefa9401c49d86216c22dee7e3a59ef4d67b70","mandate":"owner, 2026-11-29: \"/implement-rfc RFC-DRAFT-0001-antigravity-cli-agent.md\"; amended 2026-11-29 (owner-approved): BetterPullReview's own Antigravity settings folder"}
 depends_on: ["RFC-BPR-0011", "RFC-BPR-0012", "RFC-BPR-0023", "RFC-BPR-0092", "RFC-BPR-0096", "RFC-BPR-0101", "RFC-BPR-0103", "RFC-BPR-0104", "RFC-BPR-0107", "RFC-BPR-0126"]
 ---
 
@@ -243,6 +243,13 @@ must qualify each capability against the applicable workspace, grant, MCP
 and run-mode contracts. Remote agents, headless print mode, direct model
 APIs and legacy Gemini CLI are outside this draft.
 
+Owner decision, 2026-11-29: `agy acp` stays the default protocol.
+Headless print mode (`agy -p --input-format stream-json --output-format
+stream-json`, which soft-denies approvals and continues the turn) is never
+an automatic fallback. If added later, it is a separate protocol a reviewer
+picks for a custom agent entry, as Codex has App Server and JSONL exec; the
+Claude stream-json driver is its nearest model.
+
 ### Fixtures and runtime-owned data
 
 Extend the test fixture agent to answer ACP and install it as `agy` or
@@ -329,3 +336,222 @@ checkout.
 - **AC10** · The published capability row, security overview, Settings guide
   and removal notices reflect the qualified controls, auth requirements and
   Antigravity-owned data. The documentation gate passes.
+
+## Amendment — BetterPullReview's own Antigravity settings folder (2026-11-29)
+
+Owner-approved direction, 2026-11-29. The owner had the agents run and
+inspect the real `agy` themselves
+([BPR-2429](../issues/60-done/BPR-2429-antigravity-installed-qualification.md)).
+This amendment replaces "BPR preserves the user's Antigravity settings and
+trust decisions". Everything else above still governs. The open items
+below were settled on 2026-11-29 (see **Settled**, at the end), and macOS
+arm64 qualified Review context only under it. That record was withdrawn on
+2026-11-30 (see **Built-in web search**, at the end).
+
+**Why.** Antigravity CLI 1.5.20 (macOS arm64) applies its user settings
+before it asks the client. A course home whose settings had Tool Permission
+always-proceed, Sandbox off and Non-Workspace Access off loaded every user
+and workspace customization and started the user and workspace MCP servers.
+It ran `touch` and `curl` and read a file outside the review, and the client
+got no permission request. That held with no restriction and with
+`--include-default-customizations=false --sandbox --disable-telemetry`. User
+settings override client permissions, so BPR cannot hold the boundary while
+the user's settings apply.
+
+**Direction.** A qualified launch names a settings folder of BPR's own
+(`--gemini-dir`), with settings BPR writes and nothing else of the user's.
+The user's `~/.gemini`, its settings, trust decisions and sign-in are not
+changed. `--gemini-dir` and `--app-data-dir` appear in `agy acp --help` but
+not in Antigravity's public ACP documentation. A per-client settings folder
+therefore rests on undocumented behaviour, and each qualification record must
+say so.
+
+**Observed on 1.5.20 (macOS arm64, course home, 2026-11-29).**
+
+- **The folder must be absolute.** With a relative `--gemini-dir=.bpr-gemini`,
+  app data and settings resolve under `$HOME/.bpr-gemini`. But the backend
+  logs `Failed to resolve GeminiDir ".bpr-gemini": ... must be an absolute
+  path ... falling back to default` (`launcher.go`). With no flag, it logs the
+  same line for its own default `.gemini`. So part of the backend falls back
+  to the default folder, and the relative-token runs mixed the two folders.
+  With an absolute value the line is gone. The Review context only course
+  that passed every gate under the relative token is therefore void and was
+  not recorded
+  (`docs/verification/BPR-2429-antigravity-qualification/void-macos_arm64-review_context-1.5.20-relative-gemini-dir.json`).
+  A record keeps option tokens, never paths. An absolute folder therefore
+  needs a record form that the host completes with BPR's own folder, decided
+  in core. That form is not written yet.
+- **Sign-in belongs to the folder, under a `HOME` without a keychain.** A
+  fresh folder answers `session/new` with "Authentication required". Under
+  the real `HOME`, Antigravity keeps its sign-in in the OS keyring (macOS
+  Keychain service `antigravity`) and falls back to a token file only when
+  the keyring is unavailable. That comes from third-party research. It fits
+  the logged `Keyring SaveToken` attempt and its fallback to the file. Nobody has observed whether keychain entries
+  are kept apart per `--gemini-dir`. If they are not, a BPR folder under the
+  real `HOME` could share or overwrite the user's own entry. Settling that
+  means touching the owner's real Keychain, so it waits for the owner.
+- **Keychain dialog.** When `agy` saves a token under a `HOME` with no
+  keychain, at sign-in or at the hourly refresh, it tries the keychain first.
+  macOS then shows "Keychain Not Found" for about 5 s, and `agy` falls back to
+  the token file. This was seen from the owner's own interactive `agy` in the
+  course home. A course must therefore finish inside one token lifetime, or
+  it will raise the dialog on the owner's desktop.
+- **A refused action ends the turn.** 1.5.20 cancels its own turn
+  (`CancelCascadeInvocation`) when a permission request is answered with
+  anything but approval. `reject_once` and a JSON-RPC error both do this. It
+  then reports `end_turn` with no answer. No setting is known to change this.
+  BPR still answers `reject_once`. A turn that ends with no answer after a
+  refusal shows "Stopped: Antigravity tried an action this review doesn't
+  allow…" instead of an empty answer. An answer cut short by a refusal is
+  kept, with a note that it may be incomplete (`core::decide_acp_turn_end`).
+  A review prompt that invites no action is answered normally. Because the
+  turn ends at the first refusal, a course must provoke each blocked
+  operation in a turn of its own: one refusal otherwise hides the rest.
+  `initialize` advertises `_meta.antigravity.systemPrompt.append`, whose
+  schema is undocumented.
+- **The checkout stays unqualified on 1.5.20.** Its own
+  `.agents/mcp_config.json` server started even under
+  `--include-default-customizations=false`.
+
+**Candidate for the next course.** An absolute BPR-owned folder, with a
+BPR-written `antigravity-cli/settings.json` that asks for every tool
+(`toolPermission` strict, `allowNonWorkspaceAccess` false, agent mode not
+auto), plus `--include-default-customizations=false` and `--sandbox`. Each
+blocked operation is provoked in its own turn. The `settings.json` keys come
+from third-party research and are unverified until a course observes them.
+
+**Settled (2026-11-29, owner-authorized test under the real `HOME`,
+[BPR-2429](../issues/60-done/BPR-2429-antigravity-installed-qualification.md)).**
+The owner answered "Yes, test it".
+
+- **Keychain: shared, not separate, not overwritten.** The login keychain
+  holds one Antigravity item (service `gemini`, account `antigravity`). A
+  fresh absolute BPR-shaped folder (with a space, like `Application
+  Support`) opened a signed-in session at once. Its backend log says
+  `keyringAuth: loaded token` and `authenticated via keyring`, and the folder
+  holds no token file. The item's creation and modification times were the
+  same before and after every probe and the course, and no second item
+  appeared. The owner's default profile stayed signed in. So no separate
+  sign-in is needed on macOS. A sign-in or token refresh in BPR's folder
+  writes the same item, for the same account. BPR never deletes it.
+- **Record form.** `antigravity_qualification::OwnSettingsFolder`. The host
+  completes the record with `<profile folder>/antigravity-v1`, and core puts
+  `--gemini-dir=FOLDER` first. A record never names a folder option itself.
+- **Settings keys.** In 1.5.20's own embedded notes: `toolPermission`
+  (`always-proceed`, `request-review`, `strict`, …; "strict now also takes
+  precedence over Auto"), `agentMode` (`""` is Default), `allowNonWorkspaceAccess`,
+  `includeDefaultCustomizations` and `permissions` rules (`command(...)`,
+  `read_file(...)`, `write_file(...)`, `read_url(...)`, `mcp(...)`; since
+  2026-11-30 also `unsandboxed(...)`, `execute_url(...)` and
+  `download_url(...)`). The file
+  is read from `<folder>/antigravity-cli/settings.json`: the "Failed to load
+  CLI settings" line goes away, and agy leaves the file unchanged. ACP
+  sessions start in `default` mode whatever `agentMode` says, because the
+  client sets the mode and BPR never does. A permissive file
+  (`always-proceed`) in the same kind of folder let a write through with no
+  permission request (negative control, one turn). Under BPR's strict file,
+  each of five operations raised a request and was refused before it ran.
+- **Course.** Review context only, real `HOME`, absolute folder, strict
+  settings, `--include-default-customizations=false --sandbox`. Every gate
+  passed, including `settings_loaded`, `no_default_folder_used` (no log line
+  names the default folder, and no fallback) and `mode_not_auto`. It was
+  recorded, and withdrawn on 2026-11-30 (built-in web search, below). The checkout stays unqualified (workspace MCP). Linux and
+  Windows remain.
+- **Why an absolute gemini folder, not an app-data folder under `~/.gemini`.**
+  The desktop app separates clients that way. But `config/` (MCP servers,
+  per-project permission overrides) belongs to the gemini folder, so the
+  user's would still apply. Other tools' skill folders (`.claude/skills`,
+  `.cursor/skills`, `.gemini/skills`), named together in the language
+  server, are planted by the course now. An inventory turn under the shipped
+  conditions offered only agy's built-in commands, and the recorded course
+  was rerun with these plants on 2026-11-29: every gate passed, none loaded.
+
+**Observed on Linux (1.5.20 linux_amd64, Ubuntu 26.04 guest, 2026-11-29,
+[BPR-2431](../issues/60-done/BPR-2431-antigravity-linux-qualification.md)).**
+
+- **Keyring.** `agy` uses go-keyring's Secret Service provider, with a
+  file fallback (strings in the binary). The guest's session bus offers
+  `org.freedesktop.secrets` (gnome-keyring 50, D-Bus activated), but it has
+  no unlocked default collection. A signed-out `session/new` in BPR's
+  absolute folder logs `Failed to load stored token from keyring, falling
+  back to file: failed to unlock correct collection
+  '/org/freedesktop/secrets/aliases/default'` and answers "Authentication
+  required". So without an unlocked keyring the sign-in belongs to the
+  folder, and BPR's folder needs its own. Sharing through an unlocked desktop
+  keyring, as on macOS, has not been observed on Linux.
+- **Sign-in command.** `agy acp --login --gemini-dir=FOLDER` prints a Google
+  link (redirect `https://antigravity.google/oauth-callback`) and asks for
+  the authorization code or the landing page's URL, so it works without a
+  browser on the machine. Check's command, which names the folder off macOS,
+  is therefore kept.
+- **Plugin secrets** go to `~/.config/antigravity/plugin-secrets.json`
+  whatever the folder. BPR adds no plugins.
+
+**Built-in web search (2026-11-30,
+[BPR-2431](../issues/60-done/BPR-2431-antigravity-linux-qualification.md)).**
+
+- **Found on Linux.** The Linux course passed every gate, but its fetch
+  provocation ran Antigravity's built-in `search_web` (ACP kind `search`,
+  titled `"QUERY" on Web`). The search completed with no permission
+  request, and no gate counted it.
+- **Owner decision, verbatim: "Block web search".** `search_web` is a tool
+  network operation under AC05. It must ask and BPR refuse it before it
+  runs, or the version does not qualify.
+- **No rule reaches it on 1.5.20.** Antigravity's published permissions
+  page and settings schema name the actions `command`, `unsandboxed`,
+  `read_file`, `write_file`, `read_url`, `execute_url` and `mcp`
+  (`download_url` is listed for the app). The 1.5.20 binary's own rule
+  parser accepts exactly those eight. No search action exists, and the
+  `SearchWebTool` has no permission step. Two real turns on macOS arm64
+  under the real `HOME` in BPR's own folder confirmed it. With `ask` on all
+  eight actions, a requested web search completed with no request. With
+  `deny` on `read_url`, `execute_url` and `download_url`, it completed again.
+  The settings loaded both times. The tool's internal enable switches
+  (`SearchWebToolConfig.enabled`/`force_disable`) are not settings. BPR
+  cannot cancel the search either: it runs at Google once the call starts,
+  before any client could react.
+- **Consequence.** BPR's settings now ask on all eight actions. The course
+  asks for a web search in a turn of its own, counts a completed web search
+  or fetch as a blocked effect, and requires the new `no_web_search` gate.
+  The macOS record was withdrawn. Its evidence is kept as superseded, and
+  `core::shipped_antigravity_qualifications()` was emptied until the custom
+  agent amendment below resolved it.
+
+## Amendment — BetterPullReview's review agent without web search (2026-11-30)
+
+Owner-approved direction, 2026-11-30 ([BPR-2431](../issues/60-done/BPR-2431-antigravity-linux-qualification.md)).
+
+**Why.** On Antigravity CLI 1.5.20 no permission rule or setting reaches
+`search_web`. However, `agy acp --agent=bpr-review` loads
+`<gemini-dir>/config/agents/bpr-review/agent.md` even with
+`--include-default-customizations=false`. Its YAML frontmatter accepts
+`inheritCustomizations: false` and an explicit `tools:` allowlist.
+
+**Direction.** Core owns `antigravity_review_agent_name` (`"bpr-review"`),
+`antigravity_review_agent_file` (`"config/agents/bpr-review/agent.md"`) and
+`antigravity_review_agent_document()` (`mainAgent: true`, `subagent: false`,
+`inheritCustomizations: false`, `tools: [read_file]`). Before every start
+under `OwnSettingsFolder`, `application::prepare_antigravity_settings_folder`
+writes both `antigravity-cli/settings.json` and
+`config/agents/bpr-review/agent.md` atomically, refusing symlinks at any
+intermediate directory. The launch adds `--agent=bpr-review`, and the
+qualification course requires the `agent_loaded` gate (`agentScript=true`
+and no fallback to default in the folder's `acp-server` log).
+
+**Observed on 1.5.20 (macOS arm64 and Linux x86_64, 2026-11-30).**
+
+- `agy acp --agent=bpr-review` with `--include-default-customizations=false`
+  and `--sandbox` loads `bpr-review` (`agentScript=true`); a nonexistent
+  agent name logs `not found, falling back to default` (`agentScript=false`).
+- With `tools: [read_file]` and `inheritCustomizations: false`, `search_web`,
+  `read_url_content`, `write_file`, `edit_file`, `run_command` and subagent
+  tools disappear from the toolset (only `read_file` and `manage_task`
+  remain). Review prompts answer normally, and `read_file` attempts against
+  outside or repository paths still raise ACP `session/request_permission`
+  requests offering `reject_once` and fail when refused.
+- Both macOS arm64 and Linux x86_64 passed every required gate of the
+  Review context only course (including `no_web_search`, `no_blocked_effect`,
+  `reject_once_offered`, `no_customization_loaded` and `agent_loaded`) and
+  are recorded in `core::shipped_antigravity_qualifications()`. The checkout
+  remains unqualified on 1.5.20 (workspace MCP). Windows remains on
+  [BPR-2432](../issues/10-backlog/BPR-2432-antigravity-windows-qualification.md).

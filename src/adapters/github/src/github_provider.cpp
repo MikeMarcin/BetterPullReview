@@ -1,4 +1,5 @@
 #include "github_provider.hpp"
+#include "bpr/core/home_discovery_plan.hpp"
 #include "gh_cli_transport.hpp"
 #include "github_anonymous_read_admission.hpp"
 #include "github_notifications_read.hpp"
@@ -1032,6 +1033,7 @@ namespace bpr::adapters::github::detail {
 				{ }
 				void revoke() noexcept override { Inner->revoke(); }
 				auto revoked() const noexcept -> bool override { return Inner->revoked() || Owner->Mismatch.load(); }
+				auto supports_exact_blob_batches() const noexcept -> bool override { return Inner->supports_exact_blob_batches(); }
 				auto uses_history_clone() const noexcept -> bool override { return Inner->uses_history_clone(); }
 				auto negotiates_history_haves() const noexcept -> bool override { return Inner->negotiates_history_haves(); }
 				auto last_fetch_source() const noexcept -> application::git_smart_fetch_source override { return Inner->last_fetch_source(); }
@@ -1054,7 +1056,7 @@ namespace bpr::adapters::github::detail {
 						}
 						return result;
 					}
-					if (auto* reader = dynamic_cast<viewer_named_blob_reader*>(Inner.get())) {
+					if (auto* reader = dynamic_cast<viewer_named_blob_reader*>(Inner.get()); reader && !aRequest.BatchAlreadyAttempted) {
 						const application::git_smart_exact_blobs_request text{
 							.Context       = aRequest.Context,
 							.ExpectedBlobs = { aRequest.ExpectedBlob },
@@ -1189,41 +1191,28 @@ namespace bpr::adapters::github::detail {
 			[[nodiscard]] auto strict_cli() const noexcept -> bool override { return Transport->strict_cli(); }
 			[[nodiscard]] auto begin_operation(std::stop_token aStop) -> github_wire_operation override
 			{
-				auto inner = Transport->begin_operation(aStop);
-				if (!inner || !*inner) {
-					return inner;
-				}
-				auto scope = std::make_shared<cli_observed_account_transport>(*inner, Viewer, Server, Account, Login);
-				if (auto error = scope->check(Viewer, aStop)) {
-					return std::unexpected{ *error };
-				}
-				return std::shared_ptr<github_wire_transport_port>{ std::move(scope) };
+				return observe_operation(Transport->begin_operation(aStop), aStop);
 			}
-			[[nodiscard]] auto begin_pull_request(const application::github_pull_request_provider_request& aRequest, std::stop_token aStop) -> github_wire_operation
+			[[nodiscard]] auto begin_pull_request(const application::github_pull_request_provider_request& aRequest, std::stop_token aStop) -> github_wire_operation override
 			{
-				const auto& context   = aRequest.Context;
-				const auto& session   = std::get<core::github_session_request_context>(Viewer.Correlation.Parent);
-				const auto& authority = aRequest.ProfileAuthority;
-				if (Mismatch.load() || context.Mode != core::github_access_mode::authenticated || context.Account != Account || context.Profile != session.Profile || context.Host != Viewer.Correlation.Host
-					|| context.IdentityGeneration != session.IdentityGeneration || aRequest.AuthenticationSession.value_or(context.ApplicationSession) != session.ApplicationSession
-					|| authority.Authentication != application::github_authentication_transport::github_cli
-					|| authority.Profile != context.Profile || authority.Host != context.Host || authority.ProfileRevision != Viewer.Correlation.ProfileRevision) {
+				if (aRequest.Context.Mode != core::github_access_mode::authenticated || !matches_read_session(aRequest)) {
 					return std::unexpected{ provider_error(application::github_provider_failure::authentication) };
 				}
-				// begin_operation returns our own fresh wrapper only after /user has
-				// validated the numeric account and login using the acquired bytes.
-				auto operation = begin_operation(aStop);
-				if (operation && *operation) {
-					auto        scope = std::static_pointer_cast<cli_observed_account_transport>(*operation);
-					const auto* gh    = dynamic_cast<const gh_cli_transport*>(scope->Transport.get());
-					if (gh) {
-						if (!gh->holds_named_credential(authority, Login)) {
-							return std::unexpected{ provider_error(application::github_provider_failure::authentication) };
-						}
-						scope->VerifiedPullRequest = checked_pull_request{ context, aRequest.AuthenticationSession };
-					}
+				return observe_read(Transport->begin_pull_request(aRequest, aStop), aRequest.ProfileAuthority,
+									{ .Parent = aRequest.Context, .AuthenticationSession = aRequest.AuthenticationSession }, aStop);
+			}
+			[[nodiscard]] auto begin_personal_discovery(const application::personal_discovery_request& aRequest,
+														std::optional<std::size_t> aLane, std::stop_token aStop) -> github_wire_operation override
+			{
+				if (!matches_read_session(aRequest) || aRequest.Viewer.Account != Account || aRequest.Viewer.Login != Login
+					|| aRequest.Repositories.size() > core::maximum_discovery_search_repositories || aRequest.Numbers.size() > core::maximum_discovery_batch_pull_requests) {
+					return std::unexpected{ provider_error(application::github_provider_failure::authentication) };
 				}
-				return operation;
+				checked_read read{ .Parent = aRequest.Context, .AuthenticationSession = aRequest.AuthenticationSession, .Repositories = aRequest.Repositories, .Numbers = aRequest.Numbers };
+				if (read.Numbers.empty() && aRequest.Number) {
+					read.Numbers.push_back(*aRequest.Number);
+				}
+				return observe_read(Transport->begin_personal_discovery(aRequest, aLane, aStop), aRequest.ProfileAuthority, std::move(read), aStop);
 			}
 			[[nodiscard]] auto background_lanes() const noexcept -> std::size_t override { return Mismatch.load() ? 0U : Transport->background_lanes(); }
 			/// [[BPR-1846]]. Avatars go to the gh transport's avatar helper,
@@ -1245,15 +1234,7 @@ namespace bpr::adapters::github::detail {
 				if (Mismatch.load()) {
 					return std::unexpected{ provider_error(application::github_provider_failure::authentication) };
 				}
-				auto inner = Transport->begin_background_operation(aLane, aStop);
-				if (!inner || !*inner) {
-					return inner;
-				}
-				auto scope = std::make_shared<cli_observed_account_transport>(*inner, Viewer, Server, Account, Login);
-				if (auto error = scope->check(Viewer, aStop)) {
-					return std::unexpected{ *error };
-				}
-				return std::shared_ptr<github_wire_transport_port>{ std::move(scope) };
+				return observe_operation(Transport->begin_background_operation(aLane, aStop), aStop);
 			}
 			[[nodiscard]] auto begin_mutation_operation(std::stop_token aStop) -> github_mutation_operation override
 			{
@@ -1300,11 +1281,10 @@ namespace bpr::adapters::github::detail {
 
 			auto perform(const github_wire_request& aRequest, std::stop_token aStop) -> github_wire_completion override
 			{
-				if (VerifiedPullRequest) {
+				if (VerifiedRead) {
 					const auto& correlation = aRequest.Correlation;
-					const auto* parent      = std::get_if<core::pull_request_request_context>(&correlation.Parent);
-					if (!parent || *parent != VerifiedPullRequest->Context || correlation.ProfileRevision != Viewer.Correlation.ProfileRevision
-						|| correlation.Host != Viewer.Correlation.Host || correlation.AuthenticationSession != VerifiedPullRequest->AuthenticationSession) {
+					if (correlation.ProfileRevision != Viewer.Correlation.ProfileRevision || correlation.Host != Viewer.Correlation.Host
+						|| correlation.AuthenticationSession != VerifiedRead->AuthenticationSession || !VerifiedRead->owns(correlation)) {
 						return github_wire_error{ .Correlation = correlation, .Error = provider_error(application::github_provider_failure::authentication) };
 					}
 					return perform_in_checked_operation(aRequest, aStop);
@@ -1437,8 +1417,8 @@ namespace bpr::adapters::github::detail {
 			}
 
 			/// A read with one verified, operation-owned credential. Notifications
-			/// use this for a single poll (BPR-1850). The foreground PR pager
-			/// additionally binds every page to its exact request and session.
+			/// use this for a single poll (BPR-1850). Home and foreground PR reads
+			/// bind every page to their verified request and session.
 			auto perform_in_checked_operation(const github_wire_request& aRequest, std::stop_token aStop) -> github_wire_completion
 			{
 				if (Mismatch.load()) {
@@ -1448,6 +1428,18 @@ namespace bpr::adapters::github::detail {
 			}
 
 		private:
+			[[nodiscard]] auto observe_operation(github_wire_operation aInner, std::stop_token aStop) -> github_wire_operation
+			{
+				if (!aInner || !*aInner) {
+					return aInner;
+				}
+				auto scope = std::make_shared<cli_observed_account_transport>(*aInner, Viewer, Server, Account, Login);
+				if (auto error = scope->check(Viewer, aStop)) {
+					return std::unexpected{ *error };
+				}
+				return std::shared_ptr<github_wire_transport_port>{ std::move(scope) };
+			}
+
 			/// [[BPR-1572]]. The pull request `aTarget` names, read through the
 			/// inner transport and held to the target: no refusal when its
 			/// head and recorded base are the target's, else the refusal the
@@ -1524,13 +1516,69 @@ namespace bpr::adapters::github::detail {
 			server_contract                             Server;
 			core::github_account_id                     Account;
 			std::string                                 Login;
-			struct checked_pull_request
+			struct checked_read
 			{
-				core::pull_request_request_context          Context;
-				std::optional<core::application_session_id> AuthenticationSession;
+				std::variant<core::pull_request_request_context, core::repository_request_context> Parent;
+				std::optional<core::application_session_id>                                        AuthenticationSession;
+				std::vector<core::repository_locator>                                              Repositories;
+				std::vector<core::pull_request_number>                                             Numbers;
+
+				[[nodiscard]] auto owns(const github_wire_correlation& aPage) const -> bool
+				{
+					if (const auto* pull = std::get_if<core::pull_request_request_context>(&Parent)) {
+						const auto* page = std::get_if<core::pull_request_request_context>(&aPage.Parent);
+						return page && *page == *pull;
+					}
+					const auto& home = std::get<core::repository_request_context>(Parent);
+					// A search may discover a PR in any of its named repositories.
+					// Its detail pages inherit the repository request's identity.
+					const auto belongs = [&](const auto& aContext) {
+						return aContext.Request == home.Request && aContext.ApplicationSession == home.ApplicationSession
+							&& aContext.Profile == home.Profile && aContext.Host == home.Host && aContext.Account == home.Account
+							&& aContext.IdentityGeneration == home.IdentityGeneration && aContext.Capabilities == home.Capabilities
+							&& (aContext.Repository == home.Repository || std::ranges::find(Repositories, aContext.Repository) != Repositories.end());
+					};
+					if (const auto* repo = std::get_if<core::repository_request_context>(&aPage.Parent)) {
+						return (aPage.Operation == read_operation::search_personal_pull_requests || aPage.Operation == read_operation::list_home_pull_requests
+								|| aPage.Operation == read_operation::list_home_review_membership)
+							&& belongs(*repo);
+					}
+					const auto*          detail = std::get_if<core::pull_request_request_context>(&aPage.Parent);
+					constexpr std::array detailReads{ read_operation::get_pull_request, read_operation::list_reviews, read_operation::list_requested_reviewers,
+													  read_operation::get_merge_assessment, read_operation::list_review_requests, read_operation::list_checks, read_operation::list_commit_statuses };
+					return detail && detail->Mode == core::github_access_mode::authenticated && belongs(*detail)
+						&& std::ranges::find(detailReads, aPage.Operation) != detailReads.end()
+						&& (Numbers.empty() || std::ranges::find(Numbers, detail->Number) != Numbers.end());
+				}
 			};
-			std::optional<checked_pull_request> VerifiedPullRequest;
-			std::atomic_bool                    Mismatch = false;
+			[[nodiscard]] auto matches_read_session(const auto& aRequest) const -> bool
+			{
+				const auto& context   = aRequest.Context;
+				const auto& session   = std::get<core::github_session_request_context>(Viewer.Correlation.Parent);
+				const auto& authority = aRequest.ProfileAuthority;
+				return !Mismatch.load() && context.Account == Account && context.Profile == session.Profile && context.Host == Viewer.Correlation.Host
+					&& context.IdentityGeneration == session.IdentityGeneration && aRequest.AuthenticationSession.value_or(context.ApplicationSession) == session.ApplicationSession
+					&& authority.Authentication == application::github_authentication_transport::github_cli
+					&& authority.Profile == context.Profile && authority.Host == context.Host && authority.ProfileRevision == Viewer.Correlation.ProfileRevision;
+			}
+			[[nodiscard]] auto observe_read(github_wire_operation aInner, const application::github_profile_authority& aAuthority, checked_read aRead, std::stop_token aStop) -> github_wire_operation
+			{
+				auto operation = observe_operation(std::move(aInner), aStop);
+				if (operation && *operation) {
+					// Only a fresh scoped gh transport can prove it owns the same
+					// named credential for the viewer read and every subsequent page.
+					auto scope = std::static_pointer_cast<cli_observed_account_transport>(*operation);
+					if (const auto* gh = dynamic_cast<const gh_cli_transport*>(scope->Transport.get())) {
+						if (!gh->holds_named_credential(aAuthority, Login)) {
+							return std::unexpected{ provider_error(application::github_provider_failure::authentication) };
+						}
+						scope->VerifiedRead = std::move(aRead);
+					}
+				}
+				return operation;
+			}
+			std::optional<checked_read> VerifiedRead;
+			std::atomic_bool            Mismatch = false;
 		};
 
 		[[nodiscard]] auto
@@ -2844,7 +2892,7 @@ namespace bpr::adapters::github::detail {
 									response_limit));
 							return;
 						}
-						auto operation = begin_github_pull_request_operation(*readTransport, aRequest, job->Stop.get_token());
+						auto operation = readTransport->begin_pull_request(aRequest, job->Stop.get_token());
 						if (!operation) {
 							failed(operation.error());
 							return;
@@ -3335,8 +3383,7 @@ namespace bpr::adapters::github::detail {
 					// [[BPR-1744]]. Beginning the operation acquires the
 					// credential, on a GitHub CLI account with a process of its own.
 					const auto beginning = std::chrono::steady_clock::now();
-					auto       operation = lane ? accountTransport->Transport->begin_background_operation(*lane, job->Stop.get_token())
-												: accountTransport->Transport->begin_operation(job->Stop.get_token());
+					auto       operation = accountTransport->Transport->begin_personal_discovery(aRequest, lane, job->Stop.get_token());
 					credential           = milliseconds_between(beginning, std::chrono::steady_clock::now());
 					if (!operation) {
 						if (finish_job(state, job)) {
@@ -4129,15 +4176,6 @@ namespace bpr::adapters::github::detail {
 	{
 		return make_github_provider_from_pointers(
 			aProfiles, aEffects, std::move(aTransportFactory), aReadAuthority, std::move(aLog));
-	}
-
-	auto begin_github_pull_request_operation(github_wire_transport_port& aTransport, const application::github_pull_request_provider_request& aRequest,
-											 std::stop_token aStop) -> github_wire_operation
-	{
-		if (auto* observed = dynamic_cast<cli_observed_account_transport*>(&aTransport)) {
-			return observed->begin_pull_request(aRequest, aStop);
-		}
-		return aTransport.begin_operation(aStop);
 	}
 
 	auto make_cli_observed_account_transport_for_testing(

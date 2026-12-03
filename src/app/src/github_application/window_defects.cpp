@@ -259,7 +259,10 @@ namespace bpr::app {
 		// [[BPR-1898]]. File progress need not queue behind conversation
 		// receipts or private records. Every operation stays on its store lane.
 		publish_overview();
-		publish_read_state();
+		// [[BPR-2476]]. Home counts what the cards show as new.
+		if (const auto unseen = publish_read_state(); unseen.has_value()) {
+			refresh_queue_unseen(*unseen);
+		}
 		reload_private_records(true);
 	}
 

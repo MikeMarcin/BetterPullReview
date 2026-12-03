@@ -274,6 +274,32 @@ try {
 	press(qt::review_modality::discuss);
 	wait_for([&] { return cards->feed() && cards->open_thread_id() == carried; }, "and Command-3 again opens it in Discuss");
 
+	// The owner, 2026-12-02: "When I'm opening a PR and going into discuss
+	// (i happened to do it by clicking on the new replies from overview
+	// status) with fold bots already on it doesnt seem to apply properly
+	// until i toggle it off and on again." Fold bots on, Overview, then
+	// Discuss again through the strip and through the Overview's replies
+	// row: the bots fold without the chip being touched.
+	cards->close_thread();
+	settle();
+	const auto botRowCount = [&] { return std::ranges::count_if(cards->timeline_lines(), [](const qt::timeline_line& aLine) { return aLine.Kind == qt::timeline_line::kind::bots; }); };
+	bots->click();
+	settle();
+	expect(bots->isChecked() && botRowCount() == 3, "Fold bots is on again: three bot rows");
+	press(qt::review_modality::overview);
+	press(qt::review_modality::discuss);
+	wait_for([&] { return cards->feed() && !cards->timeline_lines().empty(); }, "Discuss again from Overview");
+	std::cout << "FOLD_BOTS_FROM_OVERVIEW checked=" << bots->isChecked() << " rows=" << botRowCount() << '\n';
+	expect(bots->isChecked() && botRowCount() == 3, "from Overview, Discuss folds the bots its chip says it folds");
+	press(qt::review_modality::overview);
+	press(qt::review_modality::discuss);
+	panel->show_replies_to_me();
+	settle();
+	panel->filter_replies_button()->click();
+	settle();
+	std::cout << "FOLD_BOTS_FROM_REPLIES checked=" << bots->isChecked() << " rows=" << botRowCount() << '\n';
+	expect(bots->isChecked() && botRowCount() == 3, "through the replies row, and Replies to you off, the bots fold");
+
 	application->begin_shutdown();
 	application.reset();
 	std::cout << "DISCUSS_BUSY_PUBLIC_PATH_OK\n";

@@ -1657,7 +1657,12 @@ namespace bpr::qt {
 		resume_private_note_open();
 		update_older_pair_notice();
 		update_comment_target();
-		place_item_side_chat();
+		// [[BPR-2475]]. Under a held report the active tab is the finding's
+		// file only while its draft is made: the report's chat stays shown
+		// beside the report, and is placed again once the report is let go.
+		if (!ReportHeld) {
+			place_item_side_chat();
+		}
 		refresh_report_chats();
 	}
 
@@ -1893,6 +1898,8 @@ namespace bpr::qt {
 		ReportHeld = held;
 		if (!held) {
 			present_document_tabs();
+			place_item_side_chat();
+			refresh_report_chats();
 		}
 	}
 

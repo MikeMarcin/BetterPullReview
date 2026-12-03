@@ -526,6 +526,29 @@ namespace {
 				   std::string{ id } + " leaves the form the application reads to the application");
 			expect(found->Body.Template.size() <= maximum_prompt_template_bytes && prompt_macro_valid(*found), std::string{ id } + " is a valid prompt");
 		}
+		// [[BPR-2469]] (owner, 2026-12-02). Praise only for uncommon work,
+		// routine good work in the summary; a flag-off path that matches the
+		// base goes unmentioned; an unpinned flag in a test is no finding.
+		// The text moved, so an edited copy of revision 1 is Outdated.
+		const auto shipped = shipped_prompt_macros();
+		for (const auto* const id : { "agent-tab.review-pull-request", "agent-tab.review-open-file", "commits.review" }) {
+			const auto found = std::ranges::find_if(shipped, [id](const prompt_builtin& aBuiltin) { return aBuiltin.Macro.Id == id; });
+			expect(found != shipped.end() && found->Revision == 2U, std::string{ id } + " is at shipped revision 2");
+			if (found == shipped.end()) {
+				continue;
+			}
+			const auto& text = found->Macro.Body.Template;
+			for (const auto* const part : { "- Good: only what is uncommonly clear, efficient or clever", "Work that meets expectations belongs in the summary",
+											"Feature flags:", "fast flags", "mention the flag-off path only when it differs from the base, and then as an issue",
+											"Tests can run with flags on and off", "a defect is an issue however small its fix, a small change to make is a todo, a process step such as a changelog entry is a chore", "raise a test that leaves a flag unpinned only when it works with one value of that flag alone" }) {
+				expect(text.find(part) != std::string::npos, std::string{ id } + " says " + part);
+			}
+			expect(text.find("only where it is earned") == std::string::npos && text.find("No praise that is not earned") == std::string::npos, std::string{ id } + " no longer invites praise for what merely meets the bar");
+			const auto edited = prompt_macro_differences{ .Changes = { { .Id = id, .Body = prompt_macro_body{ .Name = "Mine", .Template = "Mine", .Kind = prompt_ask::review }, .WrittenAgainst = 1U } } };
+			const auto merged = merge_prompt_macros(shipped, edited);
+			const auto entry  = std::ranges::find_if(merged.Entries, [id](const prompt_set_entry& aEntry) { return aEntry.Macro.Id == id; });
+			expect(entry != merged.Entries.end() && entry->Changed && entry->Outdated && entry->Macro.Body.Template == "Mine", std::string{ id } + " edited against revision 1 keeps its text and is Outdated");
+		}
 	}
 	/// [[BPR-2237]]. A prompt's text sent as it was put in the field is the
 	/// prompt's own; any change to it is the reviewer's.

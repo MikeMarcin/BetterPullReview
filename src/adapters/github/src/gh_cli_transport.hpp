@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -180,6 +181,12 @@ namespace bpr::adapters::github::detail {
 	};
 	using gh_cli_credential_result = std::expected<cli_transient_credential, gh_cli_credential_error>;
 
+	struct gh_cli_qualification_error
+	{
+		github_cli_process_failure            Failure;
+		application::git_smart_transport_step Step;
+	};
+
 	/// \brief The one `gh` account a pinned configuration's launches use.
 	/// \details [[BPR-1373]]. Carries no credential. Every `gh` launch of a
 	/// pinned configuration runs through `run_gh_cli`, which hands the child a
@@ -240,6 +247,8 @@ namespace bpr::adapters::github::detail {
 		std::filesystem::path                             NeutralWorkingDirectory;
 		std::vector<github_cli_process_environment_entry> Environment;
 		std::optional<gh_cli_account_pin>                 Pin;
+		struct tool_qualification;
+		std::shared_ptr<tool_qualification> Qualification;
 
 		friend auto pin_gh_cli_configuration(
 			const validated_gh_cli_configuration& aConfiguration,
@@ -250,6 +259,7 @@ namespace bpr::adapters::github::detail {
 			github_cli_process_request aRequest, std::stop_token aStop, cli_transient_credential aCredential)
 			-> github_cli_process_result;
 		friend auto acquire_gh_cli_credential(github_cli_process_port&, const validated_gh_cli_configuration&, std::stop_token) -> gh_cli_credential_result;
+		friend auto qualify_gh_cli(github_cli_process_port&, const validated_gh_cli_configuration&, std::stop_token) -> std::expected<void, gh_cli_qualification_error>;
 		friend auto compile_gh_cli_auth_inventory_request(
 			const validated_gh_cli_configuration& aConfiguration)
 			-> github_cli_process_request;
@@ -333,6 +343,10 @@ namespace bpr::adapters::github::detail {
 
 	/// \brief Acquires only the named account under token-free private configuration.
 	[[nodiscard]] auto acquire_gh_cli_credential(github_cli_process_port&, const validated_gh_cli_configuration&, std::stop_token) -> gh_cli_credential_result;
+
+	/// \brief Checks the executable's version and command shapes once for this pinned connection.
+	[[nodiscard]] auto qualify_gh_cli(github_cli_process_port&, const validated_gh_cli_configuration&, std::stop_token)
+		-> std::expected<void, gh_cli_qualification_error>;
 	/// \brief Stock-gh hostname classification, independent of BPR's server-contract enum.
 	[[nodiscard]] auto gh_cli_credential_environment(std::string_view) noexcept -> cli_credential_environment;
 

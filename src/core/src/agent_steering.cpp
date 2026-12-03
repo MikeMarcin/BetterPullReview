@@ -42,7 +42,9 @@ namespace bpr::core {
 
 	auto agent_steer_support_of(const agent_protocol aProtocol, const bool aConnected, const std::string_view aToolVersion) noexcept -> agent_steer_support
 	{
-		if (aProtocol == agent_protocol::codex_jsonl_exec || aProtocol == agent_protocol::external_terminal) {
+		// RFC-BPR-0131 ([[BPR-2422]]): Antigravity's ACP turn takes no
+		// correction; a follow-up queues.
+		if (aProtocol == agent_protocol::codex_jsonl_exec || aProtocol == agent_protocol::external_terminal || aProtocol == agent_protocol::antigravity_acp) {
 			return agent_steer_support::protocol;
 		}
 		if (!aConnected) {

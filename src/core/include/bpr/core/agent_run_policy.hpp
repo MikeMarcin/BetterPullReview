@@ -2,6 +2,7 @@
 #define BPR_SRC_CORE_INCLUDE_BPR_CORE_AGENT_RUN_POLICY_HPP
 
 #include <array>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -149,6 +150,30 @@ namespace bpr::core {
 		return session_mode_of(aPath) == agent_session_mode::fresh ? agent_mcp_servers::off : aSetting;
 	}
 
+	/// \brief RFC-BPR-0132 ([[BPR-2436]], owner 2026-11-30). Whether a review
+	/// agent may search the web in conversations.
+	enum class agent_web_search : std::uint8_t {
+		/// No web search and no web fetch. The default for new agents and for
+		/// carried-over Antigravity CLI entries.
+		off = 0U,
+		/// Web search allowed; fetching arbitrary pages stays off.
+		search_only = 1U,
+		/// BetterPullReview passes nothing about web tools; the agent's own
+		/// configuration decides. Default for carried-over Claude Code and
+		/// Codex entries; never offered on Antigravity CLI.
+		own = 2U,
+	};
+	[[nodiscard]] auto stable_name(agent_web_search aWebSearch) noexcept -> std::string_view;
+	[[nodiscard]] auto parse_agent_web_search(std::string_view aName) noexcept -> std::optional<agent_web_search>;
+	[[nodiscard]] auto agent_web_search_of(std::uint8_t aOrdinal) noexcept -> std::optional<agent_web_search>;
+
+	/// \brief Read-only, Enhance, and fresh one-off runs keep web search off
+	/// whatever the agent's setting says.
+	[[nodiscard]] constexpr auto web_search_for(const agent_run_path aPath, const agent_web_search aSetting, const bool aReadOnlyTools = false) noexcept -> agent_web_search
+	{
+		return (aReadOnlyTools || session_mode_of(aPath) == agent_session_mode::fresh) ? agent_web_search::off : aSetting;
+	}
+
 	/// \brief [[BPR-2140]], P02 settled 2026-11-12. Where a built-in prompt's
 	/// instructions go.
 	enum class agent_instruction_delivery : std::uint8_t {
@@ -200,6 +225,13 @@ namespace bpr::core {
 		/// [[BPR-2463]]. A tool-free writing or read-only run that stages
 		/// nothing keeps `--disable-slash-commands`, as before.
 		bool SlashCommandsOff = false;
+		/// RFC-BPR-0134 AC15 ([[BPR-2479]]). The run's effective Web search
+		/// (`web_search_for`): Off denies both web tools and Search only
+		/// denies page fetch, with no allow rule undoing either. None asks
+		/// nothing.
+		std::optional<agent_web_search> WebSearch;
+
+		auto operator<=>(const claude_argument_expectation&) const = default;
 	};
 
 	/// \brief [[BPR-2304]]. The first rule a Claude launch's arguments break.
@@ -243,6 +275,9 @@ namespace bpr::core {
 		/// [[BPR-2463]]. Slash commands are on where the run must keep them
 		/// off, or off where the staged skills need the leading command.
 		slash_commands,
+		/// RFC-BPR-0134 AC15. Web access wider than the run's effective
+		/// Web search allows.
+		web_search_wider,
 	};
 	[[nodiscard]] auto stable_name(claude_argument_problem aProblem) noexcept -> std::string_view;
 

@@ -20,17 +20,22 @@ namespace bpr::core {
 	/// the two protocols it speaks is `codex_protocol_choice`, a setting. The
 	/// plain-text harness (the external terminal protocol) is the third, and
 	/// is offered only once the reviewer has chosen its program.
+	///
+	/// RFC-BPR-0131 ([[BPR-2422]]): Antigravity CLI is appended after the
+	/// plain-text harness, so every stored choice keeps its value.
 	enum class setup_agent : std::uint8_t {
 		claude_code,
 		codex,
 		plain_text_harness,
+		antigravity_cli,
 	};
 
-	inline constexpr std::size_t setup_agent_count = 3U;
+	inline constexpr std::size_t setup_agent_count = 4U;
 
 	[[nodiscard]] auto stable_name(setup_agent aAgent) noexcept -> std::string_view;
 
-	/// \brief "Claude Code", "Codex", or "A harness that reads plain text".
+	/// \brief "Claude Code", "Codex", "Antigravity CLI", or "A harness that
+	/// reads plain text".
 	[[nodiscard]] auto plain_name(setup_agent aAgent) noexcept -> std::string_view;
 
 	/// \brief The setup agent a protocol belongs to.
@@ -84,7 +89,8 @@ namespace bpr::core {
 	/// \brief The Agent step's rows, from what the host found.
 	///
 	/// \details One row per setup agent, from its first detection, in a fixed
-	/// order: Claude Code, Codex, then the plain-text harness. A plain-text
+	/// order: Claude Code, Codex, Antigravity CLI ([[BPR-2426]]), then the
+	/// plain-text harness. A plain-text
 	/// harness found any way but by its saved program is dropped: it is never
 	/// searched for. An agent whose profile is not in `aProfiles` is dropped.
 	/// Each row carries the host policy's verdict for its profile, so a row the
@@ -101,8 +107,9 @@ namespace bpr::core {
 	[[nodiscard]] auto choose_setup_agent(std::span<const agent_setup_row> aRows, std::optional<setup_agent> aSaved) noexcept -> std::optional<setup_agent>;
 
 	/// \brief The agents a search looked for under a host's policy: Claude
-	/// Code and Codex where the policy permits their profiles. The none-found
-	/// state names exactly these.
+	/// Code, Codex and Antigravity CLI ([[BPR-2426]]), in that order, where
+	/// the policy permits their profiles. The none-found state names exactly
+	/// these.
 	[[nodiscard]] auto searched_setup_agents(std::span<const agent_profile> aProfiles, const std::optional<agent_host_policy>& aPolicy,
 											 codex_protocol_choice aCodex) -> std::vector<setup_agent>;
 
@@ -119,6 +126,22 @@ namespace bpr::core {
 
 	/// \brief The longest version text a check keeps.
 	inline constexpr std::size_t maximum_agent_version_bytes = 64U;
+
+	/// \brief RFC-BPR-0131 ([[BPR-2426]]). The oldest Antigravity CLI whose
+	/// `agy acp` speaks the Agent Client Protocol: ACP mode came in 1.5.0.
+	inline constexpr std::string_view minimum_antigravity_version = "1.5.0";
+
+	/// \brief [[BPR-2426]]. The version an `agy --version` answer names:
+	/// its first word that is a dotted number (`1.5.20`, `v1.5.20`,
+	/// `1.5.20-fixture`), without a leading `v`; none when no word is one or
+	/// the word is longer than `maximum_agent_version_bytes`.
+	[[nodiscard]] auto antigravity_version_of(std::string_view aText) -> std::optional<std::string>;
+
+	/// \brief [[BPR-2426]]. Whether a version `antigravity_version_of` read
+	/// is at least `minimum_antigravity_version`, comparing its major, minor
+	/// and patch numbers (a missing one is 0; any suffix after them is not
+	/// compared). A version that does not start with a number is not.
+	[[nodiscard]] auto antigravity_version_supported(std::string_view aVersion) noexcept -> bool;
 
 	/// \brief One status check's decoded answer.
 	struct agent_status_check
@@ -167,6 +190,9 @@ namespace bpr::core {
 		/// the one BetterPullReview launched it in (e.g., a sandbox launcher
 		/// overriding CWD to a fixed repository).
 		working_directory_mismatch,
+		/// RFC-BPR-0131 ([[BPR-2422]]). The agent ran but is a version, or
+		/// speaks a protocol version, this build does not support.
+		unsupported_version,
 	};
 
 	[[nodiscard]] auto stable_name(agent_setup_failure aFailure) noexcept -> std::string_view;
