@@ -18,6 +18,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <map>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -270,6 +271,56 @@ namespace bpr::adapters::github::detail {
 			return extension == L".exe";
 #else
 			return ::access(aPath.c_str(), X_OK) == 0;
+#endif
+		}
+
+		struct executable_stamp
+		{
+			std::uint64_t Volume;
+			std::uint64_t File;
+			std::uint64_t Size;
+			std::int64_t  Modified;
+			std::int64_t  Changed;
+			long          ModifiedNanos                                     = 0;
+			long          ChangedNanos                                      = 0;
+			auto          operator==(const executable_stamp&) const -> bool = default;
+		};
+
+		[[nodiscard]] auto observe_gh_executable(const std::filesystem::path& aPath) -> std::optional<executable_stamp>
+		{
+			std::error_code error;
+			if (std::filesystem::canonical(aPath, error) != aPath || error || !executable_permissions(aPath)) {
+				return std::nullopt;
+			}
+#if defined(_WIN32)
+			const auto file = ::CreateFileW(aPath.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+											nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+			if (file == INVALID_HANDLE_VALUE) {
+				return std::nullopt;
+			}
+			BY_HANDLE_FILE_INFORMATION info{ };
+			FILE_BASIC_INFO            basic{ };
+			const auto                 observed = ::GetFileInformationByHandle(file, &info) && ::GetFileInformationByHandleEx(file, FileBasicInfo, &basic, sizeof(basic));
+			::CloseHandle(file);
+			if (!observed || (info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) != 0U) {
+				return std::nullopt;
+			}
+			return executable_stamp{ info.dwVolumeSerialNumber, (static_cast<std::uint64_t>(info.nFileIndexHigh) << 32U) | info.nFileIndexLow,
+									 (static_cast<std::uint64_t>(info.nFileSizeHigh) << 32U) | info.nFileSizeLow, basic.LastWriteTime.QuadPart, basic.ChangeTime.QuadPart };
+#else
+			struct stat info{ };
+			if (::lstat(aPath.c_str(), &info) != 0 || !S_ISREG(info.st_mode)) {
+				return std::nullopt;
+			}
+	#if defined(__APPLE__)
+			const auto modified = info.st_mtimespec;
+			const auto changed  = info.st_ctimespec;
+	#else
+			const auto modified = info.st_mtim;
+			const auto changed  = info.st_ctim;
+	#endif
+			return executable_stamp{ static_cast<std::uint64_t>(info.st_dev), static_cast<std::uint64_t>(info.st_ino), static_cast<std::uint64_t>(info.st_size),
+									 modified.tv_sec, changed.tv_sec, modified.tv_nsec, changed.tv_nsec };
 #endif
 		}
 
@@ -875,6 +926,12 @@ namespace bpr::adapters::github::detail {
 #endif
 	}
 
+	struct validated_gh_cli_configuration::tool_qualification
+	{
+		std::timed_mutex                Mutex;
+		std::optional<executable_stamp> Accepted;
+	};
+
 	validated_gh_cli_configuration::validated_gh_cli_configuration(
 		std::filesystem::path                             aExecutable,
 		std::filesystem::path                             aNeutralWorkingDirectory,
@@ -911,8 +968,9 @@ namespace bpr::adapters::github::detail {
 			|| !valid_cli_account_login(aLogin)) {
 			return std::nullopt;
 		}
-		auto pinned = aConfiguration;
-		pinned.Pin  = gh_cli_account_pin{ .Hostname = std::string{ aHostname }, .Login = std::string{ aLogin } };
+		auto pinned          = aConfiguration;
+		pinned.Pin           = gh_cli_account_pin{ .Hostname = std::string{ aHostname }, .Login = std::string{ aLogin } };
+		pinned.Qualification = std::make_shared<validated_gh_cli_configuration::tool_qualification>();
 		return std::optional<validated_gh_cli_configuration>{ pinned };
 	}
 
@@ -964,26 +1022,56 @@ namespace bpr::adapters::github::detail {
 			: cli_credential_environment::enterprise;
 	}
 
-	auto acquire_gh_cli_credential(github_cli_process_port& aProcess, const validated_gh_cli_configuration& aConfiguration, std::stop_token aStop) -> gh_cli_credential_result
+	auto qualify_gh_cli(github_cli_process_port& aProcess, const validated_gh_cli_configuration& aConfiguration, std::stop_token aStop)
+		-> std::expected<void, gh_cli_qualification_error>
 	{
-		if (!aConfiguration.Pin) {
-			return std::unexpected{ gh_cli_credential_error{ github_cli_process_failure::invalid_request } };
+		using step = application::git_smart_transport_step;
+		if (!aConfiguration.Qualification) {
+			return std::unexpected{ gh_cli_qualification_error{ github_cli_process_failure::invalid_request, step::cli_qualification } };
+		}
+		auto&            cache = *aConfiguration.Qualification;
+		std::unique_lock lock{ cache.Mutex, std::defer_lock };
+		while (!aStop.stop_requested() && !lock.try_lock_for(std::chrono::milliseconds{ 10 })) {
+			// A different lane is qualifying the tool. This caller can still cancel.
+		}
+		if (aStop.stop_requested()) {
+			return std::unexpected{ gh_cli_qualification_error{ github_cli_process_failure::cancelled, step::cli_version } };
+		}
+		const auto before = observe_gh_executable(aConfiguration.Executable);
+		if (before && cache.Accepted == before) {
+			return { };
+		}
+		cache.Accepted.reset();
+		if (!before) {
+			return std::unexpected{ gh_cli_qualification_error{ github_cli_process_failure::start_failure, step::cli_version } };
 		}
 		const auto version = run_gh_cli(aProcess, aConfiguration, compile_gh_cli_version_request(aConfiguration), aStop);
 		if (!version) {
-			return std::unexpected{ gh_cli_credential_error{ version.error() } };
+			return std::unexpected{ gh_cli_qualification_error{ version.error(), step::cli_version } };
 		}
-		if (!supported_gh_cli_version(version->StandardOutput)) {
-			return std::unexpected{ gh_cli_credential_error{ github_cli_process_failure::start_failure } };
+		if (version->ExitCode != 0 || !supported_gh_cli_version(version->StandardOutput)) {
+			return std::unexpected{ gh_cli_qualification_error{ github_cli_process_failure::start_failure, step::cli_qualification } };
 		}
 		for (const auto topic : gh_cli_required_help_topics) {
 			const auto help = run_gh_cli(aProcess, aConfiguration, compile_gh_cli_help_request(aConfiguration, topic), aStop);
 			if (!help) {
-				return std::unexpected{ gh_cli_credential_error{ help.error() } };
+				return std::unexpected{ gh_cli_qualification_error{ help.error(), step::cli_capability_probe } };
 			}
-			if (!gh_cli_help_admits(topic, help->StandardOutput)) {
-				return std::unexpected{ gh_cli_credential_error{ github_cli_process_failure::start_failure } };
+			if (help->ExitCode != 0 || !gh_cli_help_admits(topic, help->StandardOutput)) {
+				return std::unexpected{ gh_cli_qualification_error{ github_cli_process_failure::start_failure, step::cli_qualification } };
 			}
+		}
+		if (aStop.stop_requested() || before != observe_gh_executable(aConfiguration.Executable)) {
+			return std::unexpected{ gh_cli_qualification_error{ aStop.stop_requested() ? github_cli_process_failure::cancelled : github_cli_process_failure::start_failure, step::cli_qualification } };
+		}
+		cache.Accepted = before;
+		return { };
+	}
+
+	auto acquire_gh_cli_credential(github_cli_process_port& aProcess, const validated_gh_cli_configuration& aConfiguration, std::stop_token aStop) -> gh_cli_credential_result
+	{
+		if (const auto qualification = qualify_gh_cli(aProcess, aConfiguration, aStop); !qualification) {
+			return std::unexpected{ gh_cli_credential_error{ qualification.error().Failure } };
 		}
 		const auto directory = std::make_shared<private_account_directory>(aConfiguration.NeutralWorkingDirectory, *aConfiguration.Pin);
 		if (!directory->valid()) {

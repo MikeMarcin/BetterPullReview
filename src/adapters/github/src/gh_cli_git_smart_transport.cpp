@@ -1824,35 +1824,15 @@ namespace bpr::adapters::github::detail {
 			auto qualify(github_cli_process_port& aProcess, const std::filesystem::path& aRoot, std::stop_token aStop,
 						 git_smart_transport_step& aStep, const bool aDeepen = false, const bool aReference = false, const bool aKept = false) -> git_smart_transport_result<void>
 			{
-				auto*       process  = &aProcess;
-				const auto& root     = aRoot;
-				aStep                = git_smart_transport_step::cli_version;
-				const auto ghVersion = run_gh_cli(*process, Configuration, compile_gh_cli_version_request(Configuration), aStop);
-				if (!ghVersion) {
-					return std::unexpected{ git_smart_transport_error{ process_error(ghVersion.error()) } };
-				}
-				aStep = git_smart_transport_step::cli_qualification;
-				if (!supported_gh_cli_version(ghVersion->StandardOutput)) {
-					return std::unexpected{ git_smart_transport_error{ failure::unavailable } };
-				}
-				// Local help proves each gh operation this path invokes before any
-				// credentialed gh use; only a completed zero exit returns its text.
-				for (const auto topic : gh_cli_required_help_topics) {
-					aStep            = git_smart_transport_step::cli_capability_probe;
-					const auto probe = run_gh_cli(*process, Configuration, compile_gh_cli_help_request(Configuration, topic), aStop);
-					if (!probe) {
-						return std::unexpected{ git_smart_transport_error{ process_error(probe.error()) } };
-					}
-					aStep = git_smart_transport_step::cli_qualification;
-					if (!gh_cli_help_admits(topic, probe->StandardOutput)) {
-						return std::unexpected{ git_smart_transport_error{ failure::unavailable } };
-					}
+				if (const auto qualified = qualify_gh_cli(aProcess, Configuration, aStop); !qualified) {
+					aStep = qualified.error().Step;
+					return std::unexpected{ git_smart_transport_error{ process_error(qualified.error().Failure) } };
 				}
 				aStep                              = git_smart_transport_step::git_version;
-				auto versionRequest                = local_request(root, { "--version" });
+				auto versionRequest                = local_request(aRoot, { "--version" });
 				versionRequest.StandardOutputLimit = 4096U;
 				versionRequest.Timeout             = std::chrono::seconds{ 10 };
-				const auto gitVersion              = process->run(versionRequest, aStop);
+				const auto gitVersion              = aProcess.run(versionRequest, aStop);
 				if (!gitVersion) {
 					return std::unexpected{ git_smart_transport_error{ process_error(gitVersion.error()) } };
 				}
@@ -1861,13 +1841,13 @@ namespace bpr::adapters::github::detail {
 					return std::unexpected{ git_smart_transport_error{ failure::unavailable } };
 				}
 				aStep                                 = git_smart_transport_step::git_capability_probe;
-				auto capabilityRequest                = local_request(root, { "clone", "-h" });
+				auto capabilityRequest                = local_request(aRoot, { "clone", "-h" });
 				capabilityRequest.StandardOutputLimit = 16U * 1024U;
 				capabilityRequest.Timeout             = std::chrono::seconds{ 10 };
 				// clone -h conventionally returns 129. Only this completed local help probe
 				// opts in; failure/timeout/cancellation/limit paths never expose partial output.
 				capabilityRequest.PreserveCompletedOutput = true;
-				const auto capability                     = process->run(capabilityRequest, aStop);
+				const auto capability                     = aProcess.run(capabilityRequest, aStop);
 				if (!capability) {
 					return std::unexpected{ git_smart_transport_error{ process_error(capability.error()) } };
 				}

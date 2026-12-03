@@ -385,7 +385,7 @@ namespace bpr::app {
 				}
 				auto process = make_github_cli_process_runner();
 				if (!process
-					|| !probe_supported_gh_cli_version(*process, *configuration)) {
+					|| !qualify_gh_cli(*process, *configuration, { })) {
 					return unavailable();
 				}
 				return std::shared_ptr<github_wire_transport_port>{

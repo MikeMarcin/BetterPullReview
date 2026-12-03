@@ -2130,8 +2130,10 @@ change global authentication. Full Git comparison requires `gh` 2.96 or later
 (RFC-BPR-0015's account and API floor) and Git 2.49 or later
 (`clone --revision`), not one exact vendor or banner. Before any credentialed
 `gh` use, bounded write-denied local `gh api --help`, `gh repo clone --help`
-and `gh auth git-credential --help` probes must show the flags and usage the
-app invokes, and `git clone -h` must show the required clone options. A failed
+`gh auth git-credential --help` and `gh auth token --help` probes must show
+the flags and usage the app invokes. One connection shares the successful
+version and help checks across its lanes while the executable identity is
+unchanged. Git’s `clone -h` must show the options required for the acquisition. A failed
 check and an unsupported tool reach the comparison as distinct typed reasons.
 Capability admission retains actual clone and exact-object validation. Native
 qualification evidence remains installation-specific. The 32 MiB per-file

@@ -227,7 +227,9 @@ non-atomic, and an optional description edit is a separately named operation.
 These Tour operations remain unavailable on an unqualified host/transport.
 
 RFC-BPR-0078's `strict-cli-publication-r2` amendment permits one transient
-credential inside the GitHub adapter for each chosen-account operation. Stock
+credential inside the GitHub adapter for each chosen-account operation. The connection
+checks its installed `gh` version and four required help topics once. Its lanes
+share a successful check while the executable identity is unchanged. Stock
 `gh auth token --hostname HOST --user LOGIN` runs under write denial and a private,
 token-free configuration; its bounded sensitive output never enters a generic
 process result. Missing or inaccessible named credentials share the fixed

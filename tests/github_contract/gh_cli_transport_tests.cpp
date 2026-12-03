@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <iostream>
 #include <iterator>
 #include <map>
@@ -547,8 +548,14 @@ namespace {
 			const std::stop_token             aStop) -> github_cli_process_result override
 		{
 			const auto arguments = gh_arguments(aRequest);
-			if (EnableAcquisition && ProbeFailure && (arguments == std::vector<std::string>{ "--version" } || (!arguments.empty() && arguments.back() == "--help"))) {
-				return std::unexpected{ *ProbeFailure };
+			if (EnableAcquisition && (arguments == std::vector<std::string>{ "--version" } || (!arguments.empty() && arguments.back() == "--help"))) {
+				++Probes;
+				if (OnProbe) {
+					OnProbe();
+				}
+				if (ProbeFailure) {
+					return std::unexpected{ *ProbeFailure };
+				}
 			}
 			if (EnableAcquisition && arguments == std::vector<std::string>{ "--version" }) {
 				return github_cli_process_success{ .StandardOutput = "gh version 2.101.0 (fixture)\n" };
@@ -602,6 +609,8 @@ namespace {
 		bool                                      MissingCredential   = false;
 		std::optional<github_cli_process_failure> AcquisitionFailure;
 		std::optional<github_cli_process_failure> ProbeFailure;
+		std::size_t                               Probes = 0U;
+		std::function<void()>                     OnProbe;
 		std::weak_ptr<const cli_sensitive_bytes>  AcquiredCredential;
 		github_cli_process_result                 Result = github_cli_process_success{ .StandardOutput = "HTTP/2.0 200 OK\nContent-Type: application/json\r\n\r\n{}" };
 		std::function<void()>                     OnRun;
@@ -1830,6 +1839,49 @@ namespace {
 			expect(entry.Name != "GH_TOKEN" && entry.Name != "GITHUB_TOKEN" && entry.Name != "GH_ENTERPRISE_TOKEN" && entry.Name != "GITHUB_ENTERPRISE_TOKEN", "generic environment cannot override the separately supplied enterprise credential");
 		}
 	}
+	void test_connection_tool_qualification()
+	{
+		temporary_layout            layout;
+		const auto                  configuration = validate_gh_cli_configuration(configuration_candidate(layout));
+		const auto                  pin           = [&] { const auto fresh = pin_gh_cli_configuration(*configuration, "github.com", "fixture-reviewer"); return *fresh; };
+		const auto                  connection    = pin();
+		const auto                  otherLane     = connection;
+		successful_counting_process first, next;
+		first.EnableAcquisition = next.EnableAcquisition = true;
+		std::promise<void> started, release;
+		const auto         resume = release.get_future();
+		first.OnProbe             = [&] {
+			if (first.Probes == 1U) {
+				started.set_value();
+				resume.wait();
+			}
+		};
+		auto checking = std::async(std::launch::async, [&] { return qualify_gh_cli(first, connection, { }); });
+		started.get_future().wait();
+		std::stop_source stop;
+		auto             stopped = std::async(std::launch::async, [&] { return qualify_gh_cli(next, otherLane, stop.get_token()); });
+		stop.request_stop();
+		const auto cancelled = stopped.get();
+		expect(!cancelled && cancelled.error().Failure == github_cli_process_failure::cancelled && next.Probes == 0U, "a waiting lane can cancel without disturbing the running qualification");
+		auto concurrent = std::async(std::launch::async, [&] { return qualify_gh_cli(next, otherLane, { }); });
+		release.set_value();
+		expect(checking.get() && concurrent.get() && first.Probes == 5U && next.Probes == 0U, "two lanes share one completed set of probes");
+		expect(acquire_gh_cli_credential(next, otherLane, { }).has_value() && acquire_gh_cli_credential(next, otherLane, { }).has_value() && next.Acquisitions == 2U && next.Probes == 0U, "each warm operation still looks up its own named credential");
+		expect(qualify_gh_cli(next, pin(), { }).has_value() && next.Probes == 5U, "a separate connection qualifies independently");
+
+		const auto originalTime = std::filesystem::last_write_time(layout.Executable);
+		std::filesystem::rename(layout.Executable, layout.Root / "previous-tool");
+		create_regular_file(layout.Executable, true);
+		std::filesystem::last_write_time(layout.Executable, originalTime);
+		next.OnProbe = [&] {
+			if (next.Probes == 6U) {
+				std::filesystem::last_write_time(layout.Executable, originalTime + std::chrono::seconds{ 1 });
+			}
+		};
+		expect(!acquire_gh_cli_credential(next, connection, { }) && next.Probes == 10U && next.Acquisitions == 2U, "a replacement with the same timestamp must qualify and a change during its probes cannot authorize a credential");
+		expect(acquire_gh_cli_credential(next, connection, { }).has_value() && next.Probes == 15U && next.Acquisitions == 3U, "a stable replacement qualifies on retry");
+	}
+
 	[[maybe_unused]] void test_strict_acquisition_failures()
 	{
 		temporary_layout layout;
@@ -1868,7 +1920,8 @@ namespace {
 			successful_counting_process process;
 			process.EnableAcquisition = true;
 			process.ProbeFailure      = failure;
-			gh_cli_transport transport{ *profile, *pinned, process };
+			const auto       fresh    = pin_gh_cli_configuration(*configuration, profile->hostname(), candidate.CliAccountLogin);
+			gh_cli_transport transport{ *profile, *fresh, process };
 			const auto       read  = transport.perform(wire_request_for(*profile, read_operation::get_repository), { });
 			const auto*      error = std::get_if<github_wire_error>(&read);
 			expect(error && !error->Error.CliCredentialUnavailable && error->Error.Failure != application::github_provider_failure::authentication
@@ -3097,6 +3150,7 @@ try {
 	// every host runs pinned dispatch, strict acquisition and recovery.
 	test_verified_cli_pr_scope();
 	test_named_enterprise_read();
+	test_connection_tool_qualification();
 	test_strict_acquisition_failures();
 	test_cli_mutation_session_recovery();
 	test_thread_replies_publish_over_the_cli_connection();
