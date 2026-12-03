@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2470"
 title: "Read both sides of a selected file together on a cold CLI open"
-status: "Ready"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P2"
