@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2472"
 title: "Qualify the installed GitHub CLI once per connection"
-status: "Ready"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P2"
