@@ -2,7 +2,7 @@
 id: "RFC-BPR-0134"
 title: "An agent's command line is an editable launch profile, so a launcher's rule change is a setting and not a release"
 status: "Proposed"
-metadata: {"origin":"owner mandate 2026-12-02 (verbatim below), after BPR-2467","inspected_revision":"9f6735f7f","design_skill":"frontend-design:frontend-design loaded for the surfaces and their wording","cards":"none allocated; the proposed breakdown uses DRAFT ids","open_questions":8}
+metadata: {"origin":"owner mandate 2026-12-02 (verbatim below), after BPR-2467","inspected_revision":"9f6735f7f","design_skill":"frontend-design:frontend-design loaded for the surfaces and their wording","attended_review":{"session":"86704c210ea3044ee5c13c78e9e8b97e","state":"~/.mask/attended-review-sessions/bpr-launch-profile-mockups-20261202","status":"prepared 2026-12-02; twelve questions ready, none answered","design_copy":"design/ inside the state directory: the mockup sources, their HTML and the rendered images"},"cards":"none allocated; the proposed breakdown uses DRAFT ids","open_questions":8}
 depends_on: ["RFC-BPR-0011", "RFC-BPR-0092", "RFC-BPR-0104", "RFC-BPR-0107"]
 ---
 
@@ -290,6 +290,27 @@ next begins is exactly what a launcher trips over, and a wrapped command
 string hides it. Everything around it stays quiet. An action keeps one name
 from button to result (Test this agent, Tested; Try this fix, Keep this fix).
 A failure says what happened and what to change, in that order.
+
+The wireframes below draw one arrangement of each surface. Which arrangement
+is built is the owner's choice between rendered mockups, asked in attended
+review `86704c210ea3044ee5c13c78e9e8b97e` (state
+`~/.mask/attended-review-sessions/bpr-launch-profile-mockups-20261202`,
+prepared 2026-12-02, not yet answered). Each mockup shows the surface with no
+configuration and with the [[BPR-2467]] fix as one change. The eight open
+questions are asked in the same review, one each.
+
+| Surface | Alternatives | Recommended |
+|---|---|---|
+| Where the setting lives in Edit agent | A one row; B a "Through a launcher" fold; C a Command line tab inside the dialog | A |
+| The command line editor | A parts list with a live argument list; B one template line with filled-in slots; C a guided form of what the launcher needs | A |
+| A failed run offers the fix | A try the fix, then keep it; B one press fixes and asks again; C explain and link to the setting | A |
+| Test this agent | A a checklist, one command line at a time; B a table of the command lines tried; C guided steps of test, fix and keep | B |
+
+Wireframes 1, 2 and 4 below draw the recommended alternative. Wireframe 3
+draws the checklist; the recommendation for that surface is the table, which
+shows the same six checks as columns and each command line tried as a row. An
+answer that differs from a wireframe replaces it here before cards are
+allocated.
 
 **1. Edit agent: one row.** Between Arguments and Check.
 
