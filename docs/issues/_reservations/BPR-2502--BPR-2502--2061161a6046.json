@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2502"
+  ],
+  "reserve_for": "unreachable-account-not-first-run",
+  "purpose": "",
+  "created": "2026-12-04T06:58:01.006233+00:00",
+  "base": "30763d2bf4290bcc75ac3fed1e2736d11141cc56"
+}
