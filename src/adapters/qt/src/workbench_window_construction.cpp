@@ -864,6 +864,32 @@ namespace bpr::qt {
 		addAction(FinishReviewAction);
 		connect(FinishReviewAction, &QAction::triggered, this, [this] { open_review_composition(false); });
 		ReviewBar->addAction(ComposeReviewAction);
+		// [[BPR-NNNN]]. The owner, 2026-12-04: "move seen out of the approve
+		// or a one comment dialog and instead just put it on the bar next to
+		// the approve or comment button ... So it is a one-click operation to
+		// Mark the PR as seen and close it instead of two clicks." Words only,
+		// beside Compose review; shown only while the core offers Seen.
+		ReviewSeenAction = new QAction{ tr("Seen"), this };
+		ReviewSeenAction->setObjectName(QStringLiteral("reviewSeenAction"));
+		ReviewSeenAction->setVisible(false);
+		connect(ReviewSeenAction, &QAction::triggered, this, [this] {
+			const auto ref  = open_queue_ref();
+			const auto item = ref && QueueLanding != nullptr ? QueueLanding->item_for(*ref) : std::nullopt;
+			if (item) {
+				see_new_commits_from_review(*item);
+			}
+			update_pull_request_queue_actions();
+		});
+		ReviewBar->addAction(ReviewSeenAction);
+		if (auto* const button = qobject_cast<QToolButton*>(ReviewBar->widgetForAction(ReviewSeenAction)); button != nullptr) {
+			button->setObjectName(QStringLiteral("reviewBarSeenButton"));
+			button->setToolButtonStyle(Qt::ToolButtonTextOnly);
+			// Its name says which Seen it is: the progress track's Seen step
+			// on the same bar is the file's. The core's tip replaces the
+			// description while it is offered.
+			button->setAccessibleName(tr("Seen: mark the new commits seen"));
+			button->setAccessibleDescription(tr("Offered when commits follow my standing review; marks them seen and closes the review. Nothing is submitted to GitHub."));
+		}
 		// [[BPR-2176]] (owner, 2026-11-14). Comment has no button of its own:
 		// Option-C, Return in the code, the gutter's + and Reply say it
 		// better. The Pull Request menu names what it would start.

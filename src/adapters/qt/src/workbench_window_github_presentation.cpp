@@ -873,18 +873,9 @@ namespace bpr::qt {
 	void workbench_window::set_home_seen_dispatch(workbench_home_seen_dispatch aDispatch)
 	{
 		HomeSeenDispatch = std::move(aDispatch);
-		// [[BPR-2217]]. The review's Seen, on the pull request it shows.
-		if (ReviewSubmissionEditor != nullptr) {
-			ReviewSubmissionEditor->set_seen_dispatch(HomeSeenDispatch ? std::function<void()>{ [this] {
-				const auto ref  = open_queue_ref();
-				const auto item = ref ? QueueLanding->item_for(*ref) : std::nullopt;
-				if (item) {
-					see_new_commits_from_review(*item);
-				}
-				update_pull_request_queue_actions();
-			} }
-																	   : std::function<void()>{ });
-		}
+		// [[BPR-2217]] [[BPR-NNNN]]. The review bar's Seen, on the pull
+		// request it shows.
+		present_review_seen();
 	}
 
 	void workbench_window::set_home_ignore_dispatch(workbench_home_ignore_dispatch aDispatch)
@@ -1836,12 +1827,14 @@ namespace bpr::qt {
 			QueueLanding->set_reviewing(reviewing_queue_ref());
 		}
 		// [[BPR-2217]]. The review says where my approval stands, in the
-		// core's words, and offers Seen beside Approve when the core does.
+		// core's words. [[BPR-NNNN]]. Its Seen is the review bar's, beside
+		// Compose review, one press.
 		if (ReviewSubmissionEditor != nullptr) {
 			const auto open  = QueueLanding != nullptr ? open_queue_ref() : std::nullopt;
 			const auto shown = open ? QueueLanding->item_for(*open) : std::nullopt;
 			ReviewSubmissionEditor->set_followup(shown ? core::review_followup_words_for(*shown) : core::review_followup_words{ });
 		}
+		present_review_seen();
 		if (FollowPullRequest == nullptr || SavePullRequestRepository == nullptr) {
 			return;
 		}
@@ -1874,6 +1867,44 @@ namespace bpr::qt {
 											  : QStringLiteral("Keep this repository so my pull requests in it are found; nothing changes on GitHub.");
 		SavePullRequestRepository->setToolTip(saveTip);
 		SavePullRequestRepository->setStatusTip(saveTip);
+	}
+
+	void workbench_window::present_review_seen()
+	{
+		if (ReviewSeenAction == nullptr) {
+			return;
+		}
+		// [[BPR-NNNN]]. The core decides whether Seen is offered and what it
+		// says; the bar shows it while the reviewer's controls show. A review
+		// GitHub may hold (submitting or submitted) is not the place to say
+		// the commits are seen, as the review page's Seen was not.
+		const auto  ref      = QueueLanding != nullptr ? open_queue_ref() : std::nullopt;
+		const auto  item     = ref ? QueueLanding->item_for(*ref) : std::nullopt;
+		const auto  words    = item ? core::review_followup_words_for(*item) : core::review_followup_words{ };
+		const auto  shown    = ReviewSubmissionEditor != nullptr ? ReviewSubmissionEditor->shown_draft() : std::optional<core::review_submission_draft>{ };
+		const auto  drafting = !shown.has_value() || shown->State == core::review_submission_state::drafting;
+		const auto  reviewer = !LocalDraftShown && !AuthorShown;
+		const auto  offered  = item && core::seen_offered(*item) && !words.Seen.empty() && static_cast<bool>(HomeSeenDispatch);
+		const auto  visible  = offered && drafting && reviewer;
+		const auto  text     = QString::fromUtf8(words.Seen.data(), static_cast<qsizetype>(words.Seen.size()));
+		const auto  tip      = QString::fromUtf8(words.SeenTip.data(), static_cast<qsizetype>(words.SeenTip.size()));
+		auto* const button   = review_seen_button();
+		const auto  changed  = ReviewSeenAction->isVisible() != visible;
+		if (visible) {
+			ReviewSeenAction->setText(text);
+			ReviewSeenAction->setIconText(text);
+			ReviewSeenAction->setToolTip(tip);
+			ReviewSeenAction->setStatusTip(tip);
+			// Its accessible name, set where it is made, stays.
+			if (button != nullptr) {
+				button->setAccessibleDescription(tip);
+			}
+		}
+		ReviewSeenAction->setEnabled(visible);
+		if (changed) {
+			ReviewSeenAction->setVisible(visible);
+			apply_review_bar_width();
+		}
 	}
 
 	auto workbench_window::show_review_threads_action() const noexcept -> QAction*

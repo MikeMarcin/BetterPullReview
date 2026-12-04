@@ -747,6 +747,8 @@ namespace bpr::qt {
 			}
 			append(barPresenter(HeaderSourceAction));
 			append(barPresenter(ComposeReviewAction));
+			// [[BPR-NNNN]]. Seen, beside Compose review, where it sits.
+			append(barPresenter(ReviewSeenAction));
 			append(barPresenter(CommentAction));
 		}
 		// The review header sits under the toolbars and above the workbench, so

@@ -1443,20 +1443,9 @@ namespace bpr::qt {
 			decision->addWidget(button);
 			Decisions[index] = button;
 			connect(button, &QToolButton::clicked, this, [this, index] { submit_as(decision_order[index]); });
-			// [[BPR-2217]]. Seen sits beside Approve: the other answer to
-			// commits that followed my approval.
-			if (decision_order[index] == core::review_disposition::approve) {
-				SeenButton = new verdict_button{ this };
-				SeenButton->setObjectName(QStringLiteral("wholeReviewSeen"));
-				SeenButton->hide();
-				decision->addWidget(SeenButton);
-				connect(SeenButton, &QToolButton::clicked, this, [this] {
-					if (SeenDispatch && !Followup.Seen.empty()) {
-						SeenDispatch();
-					}
-				});
-			}
 		}
+		// [[BPR-NNNN]]. Seen is not a verdict here: it is the review bar's,
+		// beside Compose review, one press (owner, 2026-12-04).
 		decision->addStretch();
 		Submit    = new QAction{ tr("Submit review"), this };
 		Discard   = new QAction{ tr("Discard"), this };
@@ -2113,17 +2102,6 @@ namespace bpr::qt {
 		return Followup;
 	}
 
-	void review_submission_editor::set_seen_dispatch(std::function<void()> aDispatch)
-	{
-		SeenDispatch = std::move(aDispatch);
-		present_followup();
-	}
-
-	auto review_submission_editor::seen_button() const noexcept -> QToolButton*
-	{
-		return SeenButton;
-	}
-
 	auto review_submission_editor::followup_label() const noexcept -> QLabel*
 	{
 		return FollowupNote;
@@ -2138,19 +2116,9 @@ namespace bpr::qt {
 			approve->setAccessibleName(name);
 			approve->updateGeometry();
 		}
-		// Only while a review is being written: a review GitHub may hold is
-		// not the place to say the commits are seen.
-		const auto drafting = Draft.has_value() && Draft->State == core::review_submission_state::drafting;
-		const auto note     = words(Followup.Note);
+		const auto note = words(Followup.Note);
 		FollowupNote->setText(note);
 		FollowupNote->setVisible(Draft.has_value() && !note.isEmpty());
-		const auto seen = words(Followup.Seen);
-		SeenButton->setText(seen);
-		SeenButton->setAccessibleName(seen);
-		SeenButton->setToolTip(words(Followup.SeenTip));
-		SeenButton->setAccessibleDescription(SeenButton->toolTip());
-		SeenButton->updateGeometry();
-		SeenButton->setVisible(drafting && !seen.isEmpty() && static_cast<bool>(SeenDispatch));
 	}
 
 	void review_submission_editor::submit_as(const core::review_disposition aDisposition)

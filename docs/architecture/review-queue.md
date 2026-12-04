@@ -166,7 +166,12 @@ until the next push, and the host marks every comment there is then read,
 as Mark all comments as read does. So a reply that came with the commits
 does not hold the row in `new comments or author replies`; a reply after
 Seen does. Nothing is written to GitHub. Home's unread count follows the
-read state whenever the open pull request's cards are republished.
+read state whenever the open pull request's cards are republished. On an
+open pull request Seen is one press on the review bar, beside Compose
+review, shown exactly while `core::seen_offered` holds and no review of it
+is being submitted; once the queue has recorded it the review closes as a
+confirmed Approve does ([[BPR-2249]], [[BPR-NNNN]]). The review page offers
+no Seen.
 
 **Authored comes after the reviewer-facing buckets.** Waiting on somebody else
 is not work this reviewer can do, so it must not displace work they can.

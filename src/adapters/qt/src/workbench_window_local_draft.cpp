@@ -463,6 +463,8 @@ namespace bpr::qt {
 			if (ReviewChipAction != nullptr && local) {
 				ReviewChipAction->setVisible(false);
 			}
+			// [[BPR-NNNN]]. A draft has no queue row to say Seen on.
+			present_review_seen();
 		}
 		// Author state's third view, and why it may be refused. [[BPR-2196]]:
 		// the Edit view is Author's; Review is for reading again.
