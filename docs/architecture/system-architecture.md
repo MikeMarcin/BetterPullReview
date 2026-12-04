@@ -1864,8 +1864,11 @@ port. A missing or mismatched object is omitted from negotiation or projected
 as unavailable; the host never upgrades catalog metadata into object residency.
 
 The host stages request-scoped Git objects/refs and a bounded candidate before
-the core issues `CommitEpochCatalogRequest`. The request carries the expected
-catalog revision. Ref/catalog publication is failure-atomic and recoverable:
+the core issues `CommitEpochCatalogRequest`. If a stop arrives while Git is
+writing the two staging refs, the bounded transaction settles before the cache
+reports cancellation. The host can then abort the complete pair under the
+recorded installation. The request carries the expected catalog revision.
+Ref/catalog publication is failure-atomic and recoverable:
 the core changes accepted epoch/catalog/comparison state only after an exact
 durable success terminal. A compare-and-swap conflict commits nothing and
 requires a fresh bounded catalog observation.
