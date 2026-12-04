@@ -659,7 +659,7 @@ namespace bpr::qt {
 			} else if (ReviewChipAction != nullptr && !authoring) {
 				update_review_chip();
 			}
-			// [[BPR-NNNN]]. The review bar's Seen is the reviewer's too.
+			// [[BPR-2503]]. The review bar's Seen is the reviewer's too.
 			present_review_seen();
 		}
 		// The left drawer: This update in Author, Files and Search elsewhere.

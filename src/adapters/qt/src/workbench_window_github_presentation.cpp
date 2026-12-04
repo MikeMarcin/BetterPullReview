@@ -873,7 +873,7 @@ namespace bpr::qt {
 	void workbench_window::set_home_seen_dispatch(workbench_home_seen_dispatch aDispatch)
 	{
 		HomeSeenDispatch = std::move(aDispatch);
-		// [[BPR-2217]] [[BPR-NNNN]]. The review bar's Seen, on the pull
+		// [[BPR-2217]] [[BPR-2503]]. The review bar's Seen, on the pull
 		// request it shows.
 		present_review_seen();
 	}
@@ -1827,7 +1827,7 @@ namespace bpr::qt {
 			QueueLanding->set_reviewing(reviewing_queue_ref());
 		}
 		// [[BPR-2217]]. The review says where my approval stands, in the
-		// core's words. [[BPR-NNNN]]. Its Seen is the review bar's, beside
+		// core's words. [[BPR-2503]]. Its Seen is the review bar's, beside
 		// Compose review, one press.
 		if (ReviewSubmissionEditor != nullptr) {
 			const auto open  = QueueLanding != nullptr ? open_queue_ref() : std::nullopt;
@@ -1874,7 +1874,7 @@ namespace bpr::qt {
 		if (ReviewSeenAction == nullptr) {
 			return;
 		}
-		// [[BPR-NNNN]]. The core decides whether Seen is offered and what it
+		// [[BPR-2503]]. The core decides whether Seen is offered and what it
 		// says; the bar shows it while the reviewer's controls show. A review
 		// GitHub may hold (submitting or submitted) is not the place to say
 		// the commits are seen, as the review page's Seen was not.

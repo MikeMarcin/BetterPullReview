@@ -170,7 +170,7 @@ read state whenever the open pull request's cards are republished. On an
 open pull request Seen is one press on the review bar, beside Compose
 review, shown exactly while `core::seen_offered` holds and no review of it
 is being submitted; once the queue has recorded it the review closes as a
-confirmed Approve does ([[BPR-2249]], [[BPR-NNNN]]). The review page offers
+confirmed Approve does ([[BPR-2249]], [[BPR-2503]]). The review page offers
 no Seen.
 
 **Authored comes after the reviewer-facing buckets.** Waiting on somebody else

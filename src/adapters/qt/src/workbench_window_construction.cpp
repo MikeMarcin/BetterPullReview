@@ -864,7 +864,7 @@ namespace bpr::qt {
 		addAction(FinishReviewAction);
 		connect(FinishReviewAction, &QAction::triggered, this, [this] { open_review_composition(false); });
 		ReviewBar->addAction(ComposeReviewAction);
-		// [[BPR-NNNN]]. The owner, 2026-12-04: "move seen out of the approve
+		// [[BPR-2503]]. The owner, 2026-12-04: "move seen out of the approve
 		// or a one comment dialog and instead just put it on the bar next to
 		// the approve or comment button ... So it is a one-click operation to
 		// Mark the PR as seen and close it instead of two clicks." Words only,

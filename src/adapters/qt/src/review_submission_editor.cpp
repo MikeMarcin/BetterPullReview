@@ -1444,7 +1444,7 @@ namespace bpr::qt {
 			Decisions[index] = button;
 			connect(button, &QToolButton::clicked, this, [this, index] { submit_as(decision_order[index]); });
 		}
-		// [[BPR-NNNN]]. Seen is not a verdict here: it is the review bar's,
+		// [[BPR-2503]]. Seen is not a verdict here: it is the review bar's,
 		// beside Compose review, one press (owner, 2026-12-04).
 		decision->addStretch();
 		Submit    = new QAction{ tr("Submit review"), this };

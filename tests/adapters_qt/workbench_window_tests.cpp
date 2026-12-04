@@ -964,7 +964,7 @@ namespace {
 		// comparison's menu and a rule, the file pair and its position, the
 		// change pair and its position, a gap, the progress track (Seen, Read,
 		// Accept and the private-progress menu, [[BPR-1578]]), a spacer,
-		// Compose review and Seen ([[BPR-NNNN]], shown only while offered).
+		// Compose review and Seen ([[BPR-2503]], shown only while offered).
 		// A local draft's candidate and publish slots (RFC-BPR-0108 as amended,
 		// 2026-11-13) are hidden in a review; the review's order is the rest.
 		auto barActions = bar->actions();
@@ -1008,7 +1008,7 @@ namespace {
 				&& ordered[16] == window.review_chip_action()
 				// [[BPR-2176]]: Comment has no button.
 				&& ordered[17] == window.compose_review_action()
-				// [[BPR-NNNN]]. Seen, last, just after Compose review; shown
+				// [[BPR-2503]]. Seen, last, just after Compose review; shown
 				// only while the core offers it.
 				&& ordered[18] == window.review_seen_action();
 		};

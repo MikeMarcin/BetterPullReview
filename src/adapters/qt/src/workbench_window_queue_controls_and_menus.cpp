@@ -747,7 +747,7 @@ namespace bpr::qt {
 			}
 			append(barPresenter(HeaderSourceAction));
 			append(barPresenter(ComposeReviewAction));
-			// [[BPR-NNNN]]. Seen, beside Compose review, where it sits.
+			// [[BPR-2503]]. Seen, beside Compose review, where it sits.
 			append(barPresenter(ReviewSeenAction));
 			append(barPresenter(CommentAction));
 		}

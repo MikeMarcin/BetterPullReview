@@ -14,7 +14,7 @@
 // [[BPR-2217]] Seen and Approve again are the review's (owner, 2026-11-16:
 // "its dumb to put that on home, I'm going to look at the new commits from
 // within the review"). `--seen` opens #17, approved before commits were
-// pushed: the review bar offers Seen beside Compose review ([[BPR-NNNN]];
+// pushed: the review bar offers Seen beside Compose review ([[BPR-2503]];
 // the review page offers none), Seen asks GitHub for nothing and, recorded,
 // one press leaves the review as a confirmed Approve does ([[BPR-2249]]):
 // Home by default, the pull request with Approve unticked (`--seen-stays`); a
@@ -251,7 +251,7 @@ try {
 			window->github_refresh_action()->trigger();
 			wait_for([&] { return unread() == fresh && homeWhy().contains(QStringLiteral("1 new comment")); }, "the author's edit is new again, and Home counts it", 20'000, counts);
 		}
-		// [[BPR-NNNN]]. Seen is the review bar's, beside Compose review: one
+		// [[BPR-2503]]. Seen is the review bar's, beside Compose review: one
 		// press, no review page. The page offers no Seen.
 		auto* const barSeen = window->review_seen_button();
 		expect(barSeen != nullptr, "the review bar has a Seen presenter");

@@ -1,18 +1,18 @@
 ---
 schema: "implement-rfc.card.v1"
-id: "BPR-NNNN"
+id: "BPR-2503"
 title: "Seen is one press on the review bar, beside Compose review, and leaves the review page"
 status: "Parked"
 rfcs: []
 depends_on: []
 priority: "P1"
 platforms: ["mac", "win", "linux"]
-metadata: {"kind":"change","origin":"owner request, 2026-12-04","related":["BPR-2049","BPR-2217","BPR-2249","BPR-2466"],"acceptance":["BPR-NNNN:bar","BPR-NNNN:one-press","BPR-NNNN:not-offered","BPR-NNNN:page","BPR-NNNN:owner-look"]}
-acceptance: [{"criterion":"BPR-NNNN:owner-look","outcome":"pending","revision":"623032688","evidence":{"kind":"observation","detail":"Owner look on a frozen tests-on build (fixture github-com, --attended-home-look --attended-home-approvals): open #17 from Home, Seen shows on the review bar beside Approve or comment..., one press marks it seen and closes it to Home."}}]
+metadata: {"reservation":"docs/issues/_reservations/BPR-2503--BPR-2503--1a3067c61743.json","kind":"change","origin":"owner request, 2026-12-04","related":["BPR-2049","BPR-2217","BPR-2249","BPR-2466"],"acceptance":["BPR-2503:bar","BPR-2503:one-press","BPR-2503:not-offered","BPR-2503:page","BPR-2503:owner-look"]}
+acceptance: [{"criterion":"BPR-2503:owner-look","outcome":"pending","revision":"623032688","evidence":{"kind":"observation","detail":"Owner look on a frozen tests-on build (fixture github-com, --attended-home-look --attended-home-approvals): open #17 from Home, Seen shows on the review bar beside Approve or comment..., one press marks it seen and closes it to Home."}}]
 parked_on: "human-review"
 ---
 
-# BPR-NNNN: Seen is one press on the review bar
+# BPR-2503: Seen is one press on the review bar
 
 ## Report
 
@@ -43,7 +43,7 @@ none.
 
 ## Scope and acceptance
 
-- **BPR-NNNN:bar.** The review bar shows a Seen button just after Compose
+- **BPR-2503:bar.** The review bar shows a Seen button just after Compose
   review ("Approve or comment…"), words only, in the bar's own button style,
   exactly when the core offers Seen on the open pull request
   (`core::seen_offered`: a `seen` follow-up, or a re-request with unseen
@@ -55,15 +55,15 @@ none.
   accessible name is "Seen: mark the new commits seen", distinct from the
   progress track's file Seen step on the same bar. It is a Tab stop right
   after Compose review. No new shortcut.
-- **BPR-NNNN:one-press.** One press does what the page's Seen did, through
+- **BPR-2503:one-press.** One press does what the page's Seen did, through
   the same `see_new_commits_from_review` / `finish_seen` /
   `leave_review_page` path, with the review page open or not.
-- **BPR-NNNN:not-offered.** A pull request the core does not offer Seen on
+- **BPR-2503:not-offered.** A pull request the core does not offer Seen on
   (a dismissed approval, up to date, my own) shows no bar Seen.
-- **BPR-NNNN:page.** The review page offers no Seen; its line about where my
+- **BPR-2503:page.** The review page offers no Seen; its line about where my
   review stands and Approve's own name ("Approve again") are unchanged. The
   Pull Request menu's Mark New Commits Seen is unchanged.
-- **BPR-NNNN:owner-look.** The owner judges the bar.
+- **BPR-2503:owner-look.** The owner judges the bar.
 
 ## Evidence
 
@@ -103,7 +103,7 @@ Freeze from the lane's clean HEAD (tests-on, Fixture agent only; the
     python3 scripts/freeze_attended_build.py freeze --name bprNNNN-bar-seen-v001 \
         --fixture github-com --open-file review.cpp --ready ATTENDED_HOME_SHOWN \
         --argument=--attended-home-look --argument=--attended-home-approvals \
-        --title "BPR-NNNN: Seen on the review bar"
+        --title "BPR-2503: Seen on the review bar"
 
 On Home, open #17: Seen shows on the review bar just right of "Approve or
 comment…"; one press marks it seen and closes it to Home, where #17 has

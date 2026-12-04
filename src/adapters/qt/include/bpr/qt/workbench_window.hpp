@@ -1269,7 +1269,7 @@ namespace bpr::qt {
 		/// \brief [[BPR-1129]]. Compose review: Option-R (Alt+R), window-owned,
 		/// marked while a review draft is kept.
 		[[nodiscard]] auto compose_review_action() const noexcept -> QAction*;
-		/// \brief [[BPR-NNNN]]. The review bar's Seen, beside Compose review:
+		/// \brief [[BPR-2503]]. The review bar's Seen, beside Compose review:
 		/// shown while the core offers Seen on the open pull request and no
 		/// review of it is being submitted. One press marks the new commits
 		/// seen and, once the queue has recorded it, closes the review as a
@@ -2599,7 +2599,7 @@ namespace bpr::qt {
 		/// in progress and the bar has room, its icon otherwise; its name and
 		/// description to match.
 		void present_compose_entry();
-		/// \brief [[BPR-NNNN]]. Shows the review bar's Seen exactly when the
+		/// \brief [[BPR-2503]]. Shows the review bar's Seen exactly when the
 		/// core offers Seen on the open pull request, a Seen dispatch is
 		/// wired, no review of it is being submitted, and the reviewer's own
 		/// controls show (not Author, not a local draft); its words and tip
@@ -3097,7 +3097,7 @@ namespace bpr::qt {
 		/// new commits, from its review or the Pull Request menu, when the
 		/// core offers it. Nothing is submitted to GitHub.
 		void mark_new_commits_seen(const core::queue_item& aItem);
-		/// \brief [[BPR-2249]] [[BPR-NNNN]]. The review bar's Seen: once the
+		/// \brief [[BPR-2249]] [[BPR-2503]]. The review bar's Seen: once the
 		/// queue has recorded it, the review leaves exactly as a confirmed
 		/// Approve does.
 		void see_new_commits_from_review(const core::queue_item& aItem);
@@ -3217,7 +3217,7 @@ namespace bpr::qt {
 		updates_disclosure* UpdatesDisclosure   = nullptr;
 		QAction*            UpdatesLineAction   = nullptr;
 		QAction*            ComposeReviewAction = nullptr;
-		/// [[BPR-NNNN]]. Seen, beside Compose review.
+		/// [[BPR-2503]]. Seen, beside Compose review.
 		QAction* ReviewSeenAction = nullptr;
 		QAction* CommentAction    = nullptr;
 		/// [[BPR-1345]]. The review in progress: its chip, the action that

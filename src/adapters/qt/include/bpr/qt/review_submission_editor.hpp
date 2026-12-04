@@ -332,7 +332,7 @@ namespace bpr::qt {
 		/// \brief [[BPR-2217]]. Where my approval stands against the commits
 		/// since it, in the core's words: a line above the verdicts and
 		/// Approve's own name ("Approve again" once GitHub dismissed it). The
-		/// default says nothing. [[BPR-NNNN]]. The review offers no Seen: Seen
+		/// default says nothing. [[BPR-2503]]. The review offers no Seen: Seen
 		/// is the review bar's, beside Compose review.
 		void               set_followup(const core::review_followup_words& aWords);
 		[[nodiscard]] auto followup() const noexcept -> const core::review_followup_words&;
