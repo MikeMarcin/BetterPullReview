@@ -803,14 +803,11 @@ namespace bpr::application {
 			// [[BPR-1873]]. The clone lacks the head: only what it lacks is
 			// fetched, off the actor, under the review's own lease, into a
 			// private store; it lives until the workspace made from it is
-			// done. Nothing is written to the clone.
-			// [[BPR-2498]]. What the reviewer's Fetch the full head holds for
-			// this head and clone is used instead, and nothing is fetched.
+			// done. Nothing is written to the clone. [[BPR-NNNN]]. After the
+			// reviewer's Fetch the full head the clone holds the head, so the
+			// clone lent it above and nothing is fetched here.
 			auto gitError = core::git_clone_error::none;
-			auto acquired = std::expected<std::shared_ptr<git_workspace_delta>, agent_workspace_error>{ held_full_head(authorization, aRequest.Session.Binding.HeadOid, *aRequest.HistoryClone) };
-			if (!*acquired) {
-				acquired = acquire_workspace_delta(actor, *context, expected, aRequest.Session.Binding.HeadOid, *aRequest.HistoryClone, gitError, aStop);
-			}
+			auto acquired = acquire_workspace_delta(actor, *context, expected, aRequest.Session.Binding.HeadOid, *aRequest.HistoryClone, gitError, aStop);
 			if (!acquired) {
 				// [[BPR-2497]], owner 2026-12-03 ("had to pull manually outside
 				// the app and delete caches"). A delta that cannot be fetched (a

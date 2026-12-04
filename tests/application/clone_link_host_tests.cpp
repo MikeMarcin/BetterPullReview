@@ -346,6 +346,20 @@ namespace {
 		failed.Host->fetch_full_head();
 		expect(failed.wait([&failed] { return failed.view().FullHead == state::failed; }), "a failed fetch says so");
 
+		// [[BPR-NNNN]]. A linked clone another Git command holds a lock in,
+		// and one that cannot take the head, each say so.
+		for (const auto& [outcome, said] : std::array{ std::pair{ application::managed_clone_failure::clone_busy, state::busy },
+													   std::pair{ application::managed_clone_failure::clone_unsuitable, state::unsuitable } }) {
+			auto into    = fixture{ };
+			into.Outcome = outcome;
+			into.Release = true;
+			into.Host->load();
+			into.Host->observe_repository(keepable());
+			into.settle();
+			into.Host->fetch_full_head();
+			expect(into.wait([&into, said] { return into.view().FullHead == said; }), "a busy or unsuitable clone says which");
+		}
+
 		auto stopped = fixture{ };
 		stopped.Host->load();
 		stopped.Host->observe_repository(keepable());

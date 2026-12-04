@@ -1166,7 +1166,10 @@ namespace bpr::qt {
 					case application::managed_clone_failure::too_large:         return tr("Too large to keep.");
 					case application::managed_clone_failure::unavailable:       return tr("Needs a GitHub CLI sign-in.");
 					case application::managed_clone_failure::cancelled:
-					case application::managed_clone_failure::failed:            break;
+					case application::managed_clone_failure::failed:
+					// [[BPR-NNNN]]. Only Fetch the full head says these.
+					case application::managed_clone_failure::clone_busy:
+					case application::managed_clone_failure::clone_unsuitable: break;
 					}
 					return tr("Download failed.");
 				}(*Clones.Keeping.Failure);

@@ -156,10 +156,12 @@ namespace bpr::application {
 			std::stop_token                 aStop) -> std::expected<void, managed_clone_error>;
 		/// \brief [[BPR-2498]]. The reviewer's Fetch the full head: what the
 		/// linked clone lacks of the review's head, through the review's own
-		/// `gh` lease, without the per-file limit, held for the agent's next
-		/// copies of that head. The clone is never written. Synchronous and
-		/// long: run it on its own worker, with a stop the reviewer's Stop
-		/// and shutdown request. Logged as `head_fetch`.
+		/// `gh` lease, without the per-file limit. [[BPR-NNNN]]. Into the
+		/// linked clone's object store, named by `refs/bpr/pull/<number>/head`
+		/// and nothing else of the clone, so the agent's next copies find the
+		/// head there. Synchronous and long: run it on its own worker, with a
+		/// stop the reviewer's Stop and shutdown request. Logged as
+		/// `head_fetch`.
 		[[nodiscard]] auto fetch_full_head(const full_head_fetch_request& aRequest, std::stop_token aStop) -> std::expected<void, managed_clone_error>;
 		[[nodiscard]] auto context(
 			const workbench_pull_request_authority& aAuthority) const

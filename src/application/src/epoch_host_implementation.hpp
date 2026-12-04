@@ -952,18 +952,13 @@ namespace bpr::application {
 		/// wrote when the clone failed.
 		[[nodiscard]] auto acquire_workspace_delta(const std::shared_ptr<authority_effect_actor>& aActor, const authority_context& aContext,
 												   const git_cache_open_request& aExpected, const core::git_commit_oid& aHead,
-												   const std::filesystem::path& aClone, core::git_clone_error& aGitError, const std::stop_token aStop,
-												   bool aWithoutFileLimit = false)
+												   const std::filesystem::path& aClone, core::git_clone_error& aGitError, const std::stop_token aStop)
 			-> std::expected<std::shared_ptr<git_workspace_delta>, agent_workspace_error>;
 
-		/// \brief [[BPR-2498]]. The reviewer's Fetch the full head: the delta
-		/// without the per-file limit, held for later copies of that head.
+		/// \brief [[BPR-2498]]. The reviewer's Fetch the full head, without
+		/// the per-file limit. [[BPR-NNNN]]. Into the linked clone's object
+		/// store, where later copies of that head find it.
 		[[nodiscard]] auto fetch_full_head(const full_head_fetch_request& aRequest, std::stop_token aStop) -> std::expected<void, managed_clone_error>;
-
-		/// \brief [[BPR-2498]]. The delta Fetch the full head holds for this
-		/// review, head and clone; null when there is none.
-		[[nodiscard]] auto held_full_head(const blob_authority& aAuthorization, const core::git_commit_oid& aHead, const std::filesystem::path& aClone) const
-			-> std::shared_ptr<git_workspace_delta>;
 
 		[[nodiscard]] auto refresh_managed_clone(const authority_context& aContext, const std::filesystem::path& aClone, const std::stop_token aStop) -> bool;
 
@@ -1459,23 +1454,10 @@ namespace bpr::application {
 		std::shared_ptr<actor_work_state> ActorWork = std::make_shared<actor_work_state>();
 		std::vector<
 			std::pair<cache_actor_key, std::shared_ptr<authority_effect_actor>>>
-						   CacheActors;
-		mutable std::mutex CacheActorsMutex;
-		/// [[BPR-2498]]. The one delta the reviewer's Fetch the full head
-		/// holds: for which review, head and clone. A later fetch replaces
-		/// it; it lives with the host, in the transport's private temporary
-		/// root, and the clone is never written.
-		struct held_full_head_delta
-		{
-			blob_authority                       Authorization;
-			core::git_commit_oid                 Head;
-			std::filesystem::path                Clone;
-			std::shared_ptr<git_workspace_delta> Delta;
-		};
-		std::optional<held_full_head_delta> FullHead;
-		mutable std::mutex                  FullHeadMutex;
-		mutable std::mutex                  JobsMutex;
-		std::shared_ptr<authority_context>  Active;
+										   CacheActors;
+		mutable std::mutex                 CacheActorsMutex;
+		mutable std::mutex                 JobsMutex;
+		std::shared_ptr<authority_context> Active;
 		/// [[BPR-1733]]. Heads this host accepted for a pull request before the
 		/// one it shows, newest last, at most `maximum_earlier_heads` of them:
 		/// the commits a kept suggestion may be carried from.

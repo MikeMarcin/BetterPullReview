@@ -254,9 +254,11 @@ namespace bpr::core {
 		/// [[BPR-2329]]. One Disable auto-merge, and its outcome.
 		disable_auto_merge,
 		/// [[BPR-2498]]. The reviewer's fetch of a pull request's head,
-		/// without the per-file limit, for the agent's copy; a clone-scan
-		/// line (`connection_failed`, `sign_in_refused` or `fetch_failed`
-		/// when it fails).
+		/// without the per-file limit; a clone-scan line
+		/// (`connection_failed`, `sign_in_refused` or `fetch_failed` when it
+		/// fails). [[BPR-NNNN]]. Into the linked clone's object store:
+		/// `locked` when another Git command holds a lock there, `unsupported`
+		/// for a shallow, partial or otherwise unsuitable clone.
 		head_fetch,
 	};
 
@@ -648,6 +650,9 @@ namespace bpr::core {
 		incomplete_pack,
 		/// Anything else Git wrote.
 		other,
+		/// [[BPR-NNNN]]. Another Git command holds a lock the command needed
+		/// (`Unable to create '….lock': File exists`, `cannot lock ref`).
+		locked,
 	};
 
 	/// \brief [[BPR-2497]]. Why the delta an agent workspace asked for was

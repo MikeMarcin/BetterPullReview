@@ -2176,8 +2176,19 @@ clone (BPR-1879, BPR-1884) and the reviewer's Fetch the full head
 ([[BPR-2498]]) run without them: after an agent question whose workspace
 delta was over the per-file limit, the Agent tab's card offers a cancellable
 fetch of that head's delta on the kept clone's runner, logged as
-`head_fetch`; the host holds the pack and later copies of that head for that
-clone use it. The linked clone is never written. Local refs reflect the accepted
+`head_fetch`. [[BPR-NNNN]] (owner, 2026-12-03: "A fetch isn't the same as changing the actual checked out code tree, it's just adding stuff to the .git folder which should be fine"): that
+fetch is the one write BetterPullReview makes to a reviewer's linked clone.
+The received pack, self-contained, is added to the clone's object store,
+index last, and named by `refs/bpr/pull/<number>/head`, with the clone's
+hooks, reflogs and automatic maintenance off. It survives a restart, later
+copies of that head find it in the clone through the read-only path, and the
+reviewer's own fetches offer it as a have. The working tree, index, `HEAD`,
+branches, remote-tracking refs and configuration are never written. A lock
+another Git command holds over the ref, packed refs or reftable refuses the
+fetch as busy (`locked` in the log) and is never removed; a shallow or
+partial clone, another object format or a folder that is not a clone's top
+is refused as `unsupported`. Every other path leaves the linked clone
+unwritten. Local refs reflect the accepted
 API snapshot, not fresh remote advertisement. [[BPR-2290]]: a complete
 acquisition reads a wanted commit the reviewer's linked clone holds from that
 clone, read only, with no clone, token or API process; a commit the clone

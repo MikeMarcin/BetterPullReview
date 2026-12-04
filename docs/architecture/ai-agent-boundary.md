@@ -412,7 +412,10 @@ When the pull request's repository is linked to the reviewer's own clone, the
 disposable workspace gets one `objects/info/alternates` line naming that
 clone's objects folder, the only alternate the topology check then admits.
 The agent reads the clone's history and blame through it; nothing is written
-to the clone, and the workspace still has no remote. Only what the clone lacks
+to the clone, and the workspace still has no remote. The one exception is the
+reviewer's own Fetch the full head ([[BPR-NNNN]]; owner, 2026-12-03:
+"A fetch isn't the same as changing the actual checked out code tree, it's just adding stuff to the .git folder which should be fine"), which adds a head's objects to the clone's
+object store under `refs/bpr/pull/<number>/head` and writes nothing else. Only what the clone lacks
 is copied, from the application's own cache and never through the reviewer's
 remote or credentials: nothing when the clone holds the head, the head's
 objects without the base's when it holds the base. Otherwise the private copy

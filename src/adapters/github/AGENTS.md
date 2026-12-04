@@ -29,10 +29,14 @@ the functional core or Qt presentation adapter.
   exit code so the adapter can normalize an HTTP error. The closed local
   `git clone -h` capability probe may preserve its bounded completed stdout
   and documented help exit 129; it carries no credentials or repository input.
-  No other local Git request opts into nonzero output. A completed
+  No other local Git request opts into nonzero output, but for the two
+  requests of the reviewer's Fetch the full head into a linked clone
+  ([[BPR-NNNN]]): its `rev-parse` of the clone's shape and its `update-ref`
+  of the private ref. A completed
   `gh repo clone` opts in (`ClassifyCloneError`) to one fixed class of Git's
   standard error, `core::git_clone_error` ([[BPR-2497]]): the runner
-  classifies the words and wipes them, and only the class leaves. Crashes, cancellation,
+  classifies the words and wipes them, and only the class leaves. That
+  `update-ref` opts in too, so a lock another Git command holds is `locked`. Crashes, cancellation,
   timeouts, limits and unrelated process requests expose fixed categories, not
   stderr, `QProcess::errorString()`, arguments, environment, paths, exit
   diagnostics, or partial output. No raw response is logged.
@@ -122,15 +126,29 @@ the functional core or Qt presentation adapter.
   clone's runner instead, which has no per-file, store or time limit and is
   stopped only by its cancel: the kept clone's download and maintenance fetch
   (BPR-1879, BPR-1884), and the reviewer's own Fetch the full head
-  ([[BPR-2498]]). The latter is the workspace delta with
-  `WithoutFileLimit`, asked for only by the host's `fetch_full_head` after a
+  ([[BPR-2498]]), asked for only by the host's `fetch_full_head` after a
   question whose delta was over the limit, because the owner asked for a
   manual repair ("At least give me the option to fetch without limits
   manually to repair it", 2026-12-03): a clone far behind the head otherwise
   leaves the agent only the pull request's files until it is pulled. Every
-  question's own delta keeps the limit, the delta's pack is held by the host
-  and the linked clone is never written. `architecture_boundaries` refuses any
-  other caller of that runner. Snapshot-derived local refs do not
+  question's own delta keeps the limit.
+- [[BPR-NNNN]]. `fetch_into_linked_clone` is the one write to a reviewer's
+  linked clone (owner, 2026-12-03: "A fetch isn't the same as changing the
+  actual checked out code tree, it's just adding stuff to the .git folder
+  which should be fine"). The `gh` clone still writes only its temporary
+  root; this process then copies the received, self-contained pack into the
+  clone's object store, index last, and credential-free local Git names it by
+  `refs/bpr/pull/<number>/head` with an empty folder as `core.hooksPath`,
+  `core.logAllRefUpdates=false`, `gc.auto=0` and `maintenance.auto=false`. A
+  private ref, not unreferenced objects, so Git's pruning keeps the head and
+  the reviewer's own fetches offer it as a have. Never the working tree,
+  index, `HEAD`, a branch, a remote-tracking ref or the configuration. A lock
+  over the ref, packed refs or reftable is `clone_busy` and is never removed;
+  a shallow or partial clone, another object format or a folder that is not a
+  clone's top is `clone_unsuitable`. Every other path still only reads the
+  linked clone. `architecture_boundaries` refuses any other caller of the kept
+  clone's runner or of `fetch_into_linked_clone`, any `WithoutFileLimit`, and
+  any `update-ref` the transport makes outside `refs/bpr/pull/`. Snapshot-derived local refs do not
   establish fresh remote refs; keep accepted-revision and pack verification.
 - Keep the CLI trust gaps as real evidence, not telemetry-only assumptions.
   The [threat model](../../../docs/architecture/security-threat-model.md)

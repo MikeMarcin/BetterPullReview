@@ -100,6 +100,12 @@ namespace bpr::application {
 		/// SHA-1 collision detection refused a fetched object's bytes; they
 		/// are not returned ([[BPR-1450]]).
 		collision_detected,
+		/// [[BPR-NNNN]]. Another Git command holds a lock in the linked clone
+		/// a fetch into it would take; nothing was written to the clone.
+		clone_busy,
+		/// [[BPR-NNNN]]. The linked clone cannot take a fetched head: it is
+		/// shallow, partial, of another object format, or not a clone's top.
+		clone_unsuitable,
 	};
 
 	/// \brief Closed diagnostic location within object acquisition; never grants authority or changes failure policy.
@@ -323,16 +329,40 @@ namespace bpr::application {
 		core::git_commit_oid      Head;
 		/// The linked clone's absolute folder, read and never written.
 		std::filesystem::path Clone;
-		/// [[BPR-2498]]. Only the reviewer's Fetch the full head: the clone
-		/// runs on the kept clone's runner, with no per-file or time limit
-		/// (owner, 2026-12-03: "At least give me the option to fetch without
-		/// limits manually to repair it"), and the pack it received is handed
-		/// on whole. Every question's own delta keeps the limit.
-		bool WithoutFileLimit = false;
 	};
 
 	/// \brief Checks the request's own shape; it does not check authority.
 	[[nodiscard]] inline auto valid(const git_smart_workspace_delta_request& aRequest) noexcept -> bool
+	{
+		return aRequest.Head.valid() && aRequest.Head.algorithm() == core::git_hash_algorithm::sha1
+			&& aRequest.Context.AcquisitionMode == git_smart_acquisition_mode::sparse_commit_trees && aRequest.Clone.is_absolute()
+			&& aRequest.Clone == aRequest.Clone.lexically_normal();
+	}
+
+	/// \brief [[BPR-NNNN]]. The reviewer's Fetch the full head: fetch one
+	/// head, without the per-file limit, into the linked clone's own object
+	/// store, and name it there by `refs/bpr/pull/<number>/head`.
+	///
+	/// \details The one write BetterPullReview makes to a reviewer's linked
+	/// clone. The owner, 2026-12-03: "A fetch isn't the same as changing the
+	/// actual checked out code tree, it's just adding stuff to the .git
+	/// folder which should be fine". Only objects and that one private ref
+	/// are added: never the working tree, the index, `HEAD`, a branch, a
+	/// remote-tracking ref or the configuration; Git's automatic maintenance
+	/// and hooks do not run. A lock another Git command holds is
+	/// `clone_busy` and is never removed; a shallow, partial or otherwise
+	/// unsuitable clone is `clone_unsuitable`. Asked for only by the host's
+	/// `fetch_full_head`; `architecture_boundaries` keeps it there.
+	struct git_smart_linked_clone_fetch_request
+	{
+		git_smart_request_context Context;
+		core::git_commit_oid      Head;
+		/// The linked clone's absolute top folder.
+		std::filesystem::path Clone;
+	};
+
+	/// \brief Checks the request's own shape; it does not check authority.
+	[[nodiscard]] inline auto valid(const git_smart_linked_clone_fetch_request& aRequest) noexcept -> bool
 	{
 		return aRequest.Head.valid() && aRequest.Head.algorithm() == core::git_hash_algorithm::sha1
 			&& aRequest.Context.AcquisitionMode == git_smart_acquisition_mode::sparse_commit_trees && aRequest.Clone.is_absolute()
@@ -491,6 +521,14 @@ namespace bpr::application {
 		/// head for an agent workspace; transports without this capability refuse.
 		[[nodiscard]] virtual auto acquire_workspace_delta(const git_smart_workspace_delta_request&, std::stop_token)
 			-> git_smart_transport_result<std::shared_ptr<git_workspace_delta>>
+		{
+			return std::unexpected{ git_smart_transport_error{ git_smart_transport_failure::unavailable } };
+		}
+
+		/// \brief [[BPR-NNNN]]. Fetches one head into the reviewer's linked
+		/// clone's object store and names it by a private ref; transports
+		/// without this capability refuse.
+		[[nodiscard]] virtual auto fetch_into_linked_clone(const git_smart_linked_clone_fetch_request&, std::stop_token) -> git_smart_transport_result<void>
 		{
 			return std::unexpected{ git_smart_transport_error{ git_smart_transport_failure::unavailable } };
 		}

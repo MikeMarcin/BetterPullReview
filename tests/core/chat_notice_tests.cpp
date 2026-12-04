@@ -107,14 +107,16 @@ namespace {
 				   && offered.Title == "The agent saw only this pull request's files",
 			   "the answer's card says what the agent saw");
 		expect(offered.Choices.size() == 1U && offered.Choices[0].Action == chat_notice_action::fetch_full_head && offered.Choices[0].Words == "Fetch the full head" && !offered.Choices[0].Starts
-				   && offered.Choices[0].Tip.find("Your clone is not changed") != std::string::npos,
-			   "Fetch the full head, which starts no run and leaves the clone alone");
+				   && offered.Choices[0].Tip.find("into your linked clone's Git objects") != std::string::npos
+				   && offered.Choices[0].Tip.find("Your files, branches and settings are not changed") != std::string::npos,
+			   "Fetch the full head, which starts no run and adds only objects to the clone");
 		const auto fetching = plan_full_head_notice({ .Delta = workspace_delta_failure::too_large, .State = state::fetching });
 		expect(fetching.Title == "Fetching the full head" && !fetching.Dismissable && fetching.Choices.size() == 1U && fetching.Choices[0].Action == chat_notice_action::stop_full_head_fetch,
 			   "while it fetches, only Stop");
 		const auto fetched = plan_full_head_notice({ .Delta = workspace_delta_failure::too_large, .State = state::fetched });
 		expect(fetched.Tone == chat_notice_tone::ready && fetched.Title == "The full head is fetched" && fetched.Choices.empty() && fetched.Words.find("Ask again") != std::string::npos,
 			   "fetched: ask again");
+		expect(fetched.Words.find("Your linked clone holds it now") != std::string::npos, "the clone keeps what was fetched");
 		const auto failed = plan_full_head_notice({ .Delta = workspace_delta_failure::too_large, .State = state::failed });
 		expect(failed.Tone == chat_notice_tone::danger && failed.Choices.size() == 1U && failed.Choices[0].Action == chat_notice_action::fetch_full_head
 				   && failed.Choices[0].Words == "Fetch the full head again",
@@ -130,6 +132,22 @@ namespace {
 		expect(ready.Choices[0].Action == chat_notice_action::resend && ready.Choices[0].Starts, "Resend once it is fetched");
 		const auto again = plan_stopped_notice({ .Agent = "Codex", .FullHead = { .Delta = workspace_delta_failure::too_large, .State = state::failed } });
 		expect(again.Choices[0].Action == chat_notice_action::fetch_full_head && again.Words.find("not fetched") != std::string::npos, "and again after a failure");
+
+		// [[BPR-NNNN]]. A clone another Git command holds a lock in offers the
+		// fetch again; one that cannot take the head offers nothing to fetch.
+		const auto busy = plan_full_head_notice({ .Delta = workspace_delta_failure::too_large, .State = state::busy });
+		expect(busy.Tone == chat_notice_tone::danger && busy.Title == "Your linked clone is busy" && busy.Words.find("nothing was written") != std::string::npos
+				   && busy.Choices.size() == 1U && busy.Choices[0].Action == chat_notice_action::fetch_full_head && busy.Choices[0].Words == "Fetch the full head again",
+			   "busy: nothing was written, fetch again");
+		const auto unsuitable = plan_full_head_notice({ .Delta = workspace_delta_failure::too_large, .State = state::unsuitable });
+		expect(unsuitable.Tone == chat_notice_tone::danger && unsuitable.Title == "Your linked clone cannot take the head" && unsuitable.Choices.empty()
+				   && unsuitable.Words.find("shallow or partial") != std::string::npos,
+			   "unsuitable: says why, and offers no fetch that would end the same way");
+		const auto busyStop = plan_stopped_notice({ .Agent = "Codex", .FullHead = { .Delta = workspace_delta_failure::too_large, .State = state::busy } });
+		expect(busyStop.Choices[0].Action == chat_notice_action::fetch_full_head && busyStop.Words.find("busy") != std::string::npos, "a stop offers the fetch again while the clone was busy");
+		const auto unsuitableStop = plan_stopped_notice({ .Agent = "Codex", .FullHead = { .Delta = workspace_delta_failure::too_large, .State = state::unsuitable } });
+		expect(unsuitableStop.Choices[0].Action == chat_notice_action::resend && unsuitableStop.Words.find("unshallow") != std::string::npos,
+			   "and Resend, for after the clone is repaired, when it cannot take the head");
 	}
 
 	void test_session()

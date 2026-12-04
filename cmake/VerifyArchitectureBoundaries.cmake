@@ -4606,11 +4606,19 @@ endif()
 # maintenance fetch (BPR-1879, BPR-1884), and one more: the reviewer's own
 # Fetch the full head, after an agent question whose delta was over the 32 MiB
 # per-file limit (owner, 2026-12-03: "At least give me the option to fetch
-# without limits manually to repair it"). That delta takes the runner only
-# behind its request's `WithoutFileLimit`, which the transport passes from the
-# request alone; every question's own delta keeps the limit. Matched over code
-# with comments removed. Only the GitHub CLI Git transport may call the
-# factory, at most three times, and its delta call must keep that guard.
+# without limits manually to repair it"). Only the GitHub CLI Git transport may
+# call the factory, at most three times, and a question's own delta keeps the
+# limited runner. Matched over code with comments removed.
+#
+# [[BPR-NNNN]] Fetch the full head now fetches into the reviewer's linked
+# clone's object store (owner, 2026-12-03: "A fetch isn't the same as changing
+# the actual checked out code tree, it's just adding stuff to the .git folder
+# which should be fine"), the one write BetterPullReview makes to a linked
+# clone. So no delta asks without the limit any more (`WithoutFileLimit` is
+# gone); only the host's `fetch_full_head` (epoch_host_review_reads.cpp) calls
+# `fetch_into_linked_clone`, which only the port declares, the provider's guard
+# forwards and the transport implements; and the transport names a head only
+# by a `refs/bpr/pull/` ref, with hooks, reflogs and automatic maintenance off.
 file(GLOB_RECURSE kept_runner_sources LIST_DIRECTORIES false "${BPR_ROOT}/src/*.cpp" "${BPR_ROOT}/src/*.hpp" "${BPR_ROOT}/src/*.mm")
 foreach(kept_runner_source IN LISTS kept_runner_sources)
     if(kept_runner_source MATCHES "/src/adapters/github/src/github_cli_process_runner\\.(cpp|hpp)$")
@@ -4620,17 +4628,52 @@ foreach(kept_runner_source IN LISTS kept_runner_sources)
     string(REGEX REPLACE "/\\*([^*]|\\*+[^*/])*\\*+/" " " kept_runner_code "${kept_runner_contents}")
     string(REGEX REPLACE "//[^\r\n]*" " " kept_runner_code "${kept_runner_code}")
     string(REGEX REPLACE "[ \t\r\n]+" " " kept_runner_code "${kept_runner_code}")
-    # The host asks for the unlimited delta only from `fetch_full_head`.
+    if(kept_runner_code MATCHES "WithoutFileLimit")
+        message(
+            FATAL_ERROR
+            "A workspace delta always keeps the per-file limit: the reviewer's "
+            "Fetch the full head fetches into the linked clone instead ([[BPR-NNNN]])"
+        )
+    endif()
+    string(REGEX MATCHALL "fetch_into_linked_clone ?\\(" linked_fetch_calls "${kept_runner_code}")
+    list(LENGTH linked_fetch_calls linked_fetch_call_count)
     if(
-        kept_runner_code MATCHES "WithoutFileLimit ?= ?true"
-        OR (kept_runner_code MATCHES "acquire_workspace_delta\\([^;{]*, ?true\\)"
-            AND NOT kept_runner_source MATCHES "/src/application/src/epoch_host_review_reads\\.cpp$")
+        linked_fetch_call_count GREATER 0
+        AND NOT kept_runner_source MATCHES "/src/application/include/bpr/application/git_smart_transport_port\\.hpp$"
+        AND NOT kept_runner_source MATCHES "/src/adapters/github/src/(github_provider|gh_cli_git_smart_transport)\\.cpp$"
+        AND NOT (kept_runner_source MATCHES "/src/application/src/epoch_host_review_reads\\.cpp$" AND linked_fetch_call_count EQUAL 1)
     )
         message(
             FATAL_ERROR
-            "Only the reviewer's Fetch the full head may ask for a workspace "
-            "delta without the per-file limit"
+            "Only the reviewer's Fetch the full head (the host's fetch_full_head) "
+            "may write to a reviewer's linked clone ([[BPR-NNNN]])"
         )
+    endif()
+    if(kept_runner_source MATCHES "/src/adapters/github/src/gh_cli_git_smart_transport\\.cpp$")
+        string(REGEX MATCHALL "\"update-ref\"[^}]*}" linked_ref_updates "${kept_runner_code}")
+        foreach(linked_ref_update IN LISTS linked_ref_updates)
+            if(NOT linked_ref_update MATCHES "\"refs/bpr/pull/\"" AND NOT linked_ref_update MATCHES "\"--no-deref\", linked_clone_ref\\(\\)")
+                message(
+                    FATAL_ERROR
+                    "The GitHub CLI Git transport names a fetched head only by a "
+                    "refs/bpr/pull/ ref ([[BPR-NNNN]])"
+                )
+            endif()
+        endforeach()
+        if(
+            kept_runner_code MATCHES "fetch_into_linked_clone ?\\("
+            AND (NOT kept_runner_code MATCHES "auto linked_clone_ref\\(\\) const -> std::string \\{ return \"refs/bpr/pull/\" \\+"
+                OR NOT kept_runner_code MATCHES "\"core\\.hooksPath=\""
+                OR NOT kept_runner_code MATCHES "\"core\\.logAllRefUpdates=false\""
+                OR NOT kept_runner_code MATCHES "\"gc\\.auto=0\""
+                OR NOT kept_runner_code MATCHES "\"maintenance\\.auto=false\"")
+        )
+            message(
+                FATAL_ERROR
+                "The fetch into a linked clone names the head under refs/bpr/pull/ "
+                "with hooks, reflogs and automatic maintenance off ([[BPR-NNNN]])"
+            )
+        endif()
     endif()
     string(REGEX MATCHALL "make_github_cli_managed_clone_process_runner ?\\(" kept_runner_calls "${kept_runner_code}")
     list(LENGTH kept_runner_calls kept_runner_call_count)
@@ -4642,10 +4685,7 @@ foreach(kept_runner_source IN LISTS kept_runner_sources)
         OR kept_runner_call_count GREATER 3
         OR NOT kept_runner_code
             MATCHES
-                "auto cloneProcess = aWithoutFileLimit \\? make_github_cli_managed_clone_process_runner\\(Git\\) : make_github_cli_git_acquisition_process_runner\\("
-        OR NOT kept_runner_code
-            MATCHES
-                "acquire_delta\\(aRequest\\.Head, aRequest\\.Clone, stop\\.get_token\\(\\), step, aRequest\\.WithoutFileLimit\\)"
+                "auto cloneProcess = make_github_cli_git_acquisition_process_runner\\(\\{ pack_limit, root, 96U \\* 1024U \\* 1024U, 128U, \\{ \\}, true, Git \\}\\);"
     )
         message(
             FATAL_ERROR
