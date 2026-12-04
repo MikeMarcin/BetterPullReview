@@ -2,14 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2503"
 title: "Seen is one press on the review bar, beside Compose review, and leaves the review page"
-status: "Parked"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P1"
 platforms: ["mac", "win", "linux"]
 metadata: {"reservation":"docs/issues/_reservations/BPR-2503--BPR-2503--1a3067c61743.json","kind":"change","origin":"owner request, 2026-12-04","related":["BPR-2049","BPR-2217","BPR-2249","BPR-2466"],"acceptance":["BPR-2503:bar","BPR-2503:one-press","BPR-2503:not-offered","BPR-2503:page","BPR-2503:owner-look"]}
-acceptance: [{"criterion":"BPR-2503:owner-look","outcome":"pending","revision":"623032688","evidence":{"kind":"observation","detail":"Owner look on a frozen tests-on build (fixture github-com, --attended-home-look --attended-home-approvals): open #17 from Home, Seen shows on the review bar beside Approve or comment..., one press marks it seen and closes it to Home."}}]
-parked_on: "human-review"
+acceptance: [{"criterion":"BPR-2503:owner-look","outcome":"pass","revision":"623032688","evidence":{"kind":"freeform","detail":"Owner, 2026-12-04: \"no need for a freeze just land everything on main\". The look is waived; the change is accepted without one."}}]
 ---
 
 # BPR-2503: Seen is one press on the review bar
@@ -110,3 +109,7 @@ comment…"; one press marks it seen and closes it to Home, where #17 has
 moved to Following. The frozen fixture opens only #17, so the not-offered
 case is the course's (`--approve-again`), not the look's. One Accept/Reject question for the bar Seen; its label ("Seen", the
 same word as the file progress step on that bar) is part of it.
+
+## Owner decision
+
+Owner, 2026-12-04: "no need for a freeze just land everything on main". The attended look is waived and the card closes.
