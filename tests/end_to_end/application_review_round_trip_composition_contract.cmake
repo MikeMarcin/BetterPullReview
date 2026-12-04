@@ -4319,8 +4319,20 @@ function(bpr_verify_app_source_tree app_source_root)
 	# launch and local read state only: no grant, provider, transport,
 	# mutation or publication path changes; full-application and
 	# mutation-branch digests and the source inventory are unchanged.
+	# Main reseal over 5d68908f8..30763d2bf for [[BPR-2487]]'s full run.
+	# Pinned-scope commits, each reviewed against its done or claimed card:
+	# [[BPR-2483]] and [[BPR-2484]] 01d2aaebb (Edit agent's two tabs and
+	# Test this agent), [[BPR-2485]] deb25286b (the failure card's Fix, Try
+	# this fix and Keep this fix, Find a command line that works),
+	# [[BPR-2486]] fef2ca5f5 (Profile Settings version 5's launch profiles),
+	# [[BPR-2488]] 2bd8ca6e6 (Antigravity's check at each start),
+	# [[BPR-2498]] 7e4c72ecc and 5f824f750 (the full head fetched for an
+	# agent delta's repair), and [[BPR-2487]] a18dcb7bf, 2e6dc9e5c and
+	# 30763d2bf (main.cpp's tests-on launch fix look). Agent launch, local
+	# settings, a read and tests-on looks only: no grant, provider,
+	# transport, mutation or publication path changes.
 	set(bpr_expected_production_app_manifest_digest
-        "24fdd4b188438780ebfea8eae1630a9355ab35bc1718bbac10fca1784325df9f"
+        "d15b11e55c7f03dd490997d6707f3efa99d4ad59524622afcdbe7fe3ecd4d4ca"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
