@@ -535,9 +535,11 @@ callbacks submit that bounded summary and fixed operation facts without changing
 request acceptance, retries or terminal delivery. Quill is pinned centrally and
 excluded from core-only builds. BPR-1215 frames those same admitted fields as bounded JSONL before Quill
 receives them, with adapter-owned clocks, opaque per-logger session, sequence,
-closed severity/category and source/toolchain build identity. Existing metadata
-export admits canonical v2/v3 and legacy v1 while discarding every free-text or
-identity field. BPR-1216 adds the adapter-owned native session-file owner:
+closed severity/category and source/toolchain build identity. The file sink
+follows the successfully enqueued sequence across Quill's producer queues.
+Buffered records retain their event and byte charges until delivery or discard.
+Existing metadata export admits canonical v2/v3 and legacy v1 and discards all
+free-text and identity fields. BPR-1216 adds the adapter-owned native session-file owner:
 exclusive creation, current-file lifetime locks, a shared retention transaction,
 5 MiB segments, 50 MiB aggregate, 64 files and 30-day inactive age retention.
 Normal record inventory/pruning/writes run on the backend. Producer contention and

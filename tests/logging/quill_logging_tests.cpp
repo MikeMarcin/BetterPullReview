@@ -199,6 +199,36 @@ namespace {
 		std::print(stderr, "deferred-record:pass frame_bytes={} inline_handle_bytes={} holder_bytes={} framing_bytes={} owned_capacity={} normal_events={} priority_reserve={} normal_bytes={} priority_bytes={} actual_fallback=1\n", frame, sizeof(queued_diagnostic_record), sizeof(diagnostic_record_bytes), charge.size(), transport.size(), normal, priority, normalBytes, priorityBytes);
 	}
 
+	void ordered_file_delivery()
+	{
+		using namespace bpr::adapters::logging::detail;
+		auto       order     = diagnostic_file_order{ };
+		auto       pending   = pending_diagnostic_records{ };
+		auto       delivered = std::vector<std::string>{ };
+		const auto deliver   = [&](const std::uint64_t aGeneration, const std::size_t aCharge, const std::string_view aJson) {
+			expect(aGeneration == 1U && pending.release(aCharge), "ordered delivery releases exactly its own original reservation");
+			delivered.emplace_back(aJson);
+		};
+		const auto receive = [&](const std::string_view aTransport) {
+			const auto prefix = encode_record_charge(aTransport.size());
+			const auto wire   = std::string{ prefix.data(), prefix.size() } + std::string{ aTransport } + '\n';
+			const auto record = decode_file_record(wire);
+			expect(record && pending.reserve(record->Charge, false) && order.receive(*record, deliver), "valid transport frame enters its original admission order");
+		};
+		receive("1|5|8|{\"sequence\":8}");
+		receive("1|2|5|{\"sequence\":5}");
+		expect(delivered.empty() && pending.Events == 2U, "two future deliveries wait with their original event and byte charges");
+		receive("1|0|2|{\"sequence\":2}");
+		expect(delivered == std::vector<std::string>{ "{\"sequence\":2}\n", "{\"sequence\":5}\n", "{\"sequence\":8}\n" }
+				   && pending.Events == 0U && pending.Bytes == 0U,
+			   "physical order follows successful enqueues across legitimate sequence gaps and leaves no charge");
+		receive("1|9|10|{\"sequence\":10}");
+		order.reset(10U, [&](const std::size_t aCharge) { expect(pending.release(aCharge), "clear releases the buffered event"); });
+		expect(delivered.size() == 3U && pending.Events == 0U && pending.Bytes == 0U, "reset discards unavailable predecessors and their successors");
+		receive("1|10|11|{\"sequence\":11}");
+		expect(delivered.size() == 4U && delivered.back() == "{\"sequence\":11}\n", "the next event follows the cleared prefix");
+	}
+
 	struct accounting_frontend_options : quill::FrontendOptions
 	{
 		static constexpr auto        queue_type             = quill::QueueType::BoundedDropping;
@@ -676,6 +706,7 @@ try {
 		return audit_content_policy(root);
 	}
 	deferred_record_ownership();
+	ordered_file_delivery();
 	sink_failure_retirement_conservation();
 	physical_priority_reserve(private_root(root / "physical-priority-reserve"));
 	below_budget_tour_burst(private_root(root / "tour-queue-burst"));
