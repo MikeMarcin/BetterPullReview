@@ -68,6 +68,15 @@ environment allowlist, no review context and a 15-second bound, and then makes
 and removes the workspace an Ask would make (below). It sends no question, no
 code and no model request.
 
+RFC-BPR-0134 ([[BPR-2480]]). Check starts the entry's own Program, fixed
+arguments and working folder through the path a run takes: its arguments are
+rendered from the entry's launch profile by the renderer every run uses, so
+Check cannot pass on a command line no run writes ([[BPR-2467]],
+[[BPR-2320]], [[BPR-2348]]). **Test this agent**, on Edit agent, is the
+run-shaped check: one tool-free launch of a review's shape on the entry's own
+model, its cost stated first, reporting each check separately with the first
+failure's remedy ([Launch profiles](#launch-profiles-rfc-bpr-0134)).
+
 [[BPR-2178]] (the owner's sandbox-launcher audit, 2026-11-13). A launcher
 that always runs Claude with `-p` fails `--version` and `--help` with
 Claude's "Input must be provided either through stdin or as a prompt argument
@@ -123,6 +132,15 @@ program that prepares a provider (Bedrock, a gateway, credentials it fetches
 itself) and then runs Claude. The registry names the bare `claude`, which no
 launcher starts as it is; with no wrapper saved the launch searches for it
 (below).
+
+How a launcher's command line is written (the order of its parts, each
+option's spelling, how the instructions and skills are delivered, the
+reviewer's own arguments between parts) is the entry's launch profile, on
+Edit agent's Launch Options tab ([Launch profiles](#launch-profiles-rfc-bpr-0134)).
+The launcher rules this document records by card ([[BPR-2140]],
+[[BPR-2142]], [[BPR-2178]], [[BPR-2259]], [[BPR-2305]], [[BPR-2306]],
+[[BPR-2440]], [[BPR-2463]], [[BPR-2467]]) are each a setting there and a
+fixture course (`qt_launch_quirk_courses`), not a release.
 
 - **A path, never a command line.** The text is not split, quoted or expanded
   (`~` and variables included) and no shell runs it. It is accepted only as an
@@ -572,7 +590,10 @@ starts a slot as its entry says: the entry's program, inspected again at each
 launch under the wrapper rules (a popular agent with none has its own program
 looked for again), and the entry's fixed arguments before the protocol's
 own. Nothing from a pull request, a question or a setting is put into the
-arguments, no shell runs them, the environment allowlist is the protocol's,
+arguments: the only values the host puts there are the two folders it made
+for that launch, `{workspace}` and `{scratch}`, in place of the placeholders
+an entry's launch profile may hold ([Launch profiles](#launch-profiles-rfc-bpr-0134)).
+No shell runs them, the environment allowlist is the protocol's,
 and no credential is involved. A pull request's conversation is kept per
 agent (`agent_conversation_key::Agent`), so a follow-up carries only its own
 agent's earlier turns.
@@ -2673,6 +2694,74 @@ which no release reports. Fixture evidence: `core_antigravity_agent`,
 `application_agent_invocation_host`, `qt_agent_antigravity_fixture`,
 `application_agent_antigravity_setup_public_path`,
 `application_fixture_agent_guard_public_path`.
+
+## Launch profiles (RFC-BPR-0134)
+
+An agent's command line is rendered from data. The core decides **what** a
+launch must say (print mode, the granted folders and their rules, the
+restrictions, MCP off, the instructions, the model, the web rules for the
+entry's Web search value and the kind of run); the entry's **launch profile**
+decides only **how it is written**: the order of the parts its protocol's
+catalogue lists, each option's spelling and value form, the delivery of
+instructions and skills, whether a hardening part is sent, and the reviewer's
+own arguments (`yours`) between parts. `core::render_launch_arguments`
+renders one list from the two, and every launch goes through it: a run of each
+kind, Check, Test this agent, the model catalogue request and the Launch
+Options preview ([[BPR-2479]], [[BPR-2480]]). An entry keeps only what
+differs from its Standard; one that differs in nothing follows its Standard.
+
+- **The checks run on the rendering.** `core::inspect_claude_arguments`,
+  `core::inspect_codex_sandbox_arguments`, the web search expectation and
+  `core::inspect_antigravity_arguments` read meaning, not position or
+  spelling, on the rendered list after the `fixed` part, for every kind of run
+  and every Web search value. A profile that breaks one cannot be saved or
+  imported and the editor names the rule and the argument; a launch that
+  breaks one is not started (`unsafe_arguments`).
+- **No required part can be dropped.** Print mode, the granted folders, their
+  rules, the restrictions, MCP off, the settings source and the web rules are
+  rendered whatever a profile says. Only a part the catalogue marks as
+  hardening (Claude's writing settings) may be not sent, only by a custom
+  agent, and the choice is shown on the Launch Options tab, in the argument
+  list and in an import's preview, where it needs its own tick.
+- **No pull request text reaches an argument.** The question and the pull
+  request's material go to standard input. `{workspace}` and `{scratch}` in
+  a `yours` argument are bound by the agent adapter at launch to the folders
+  the host made for that launch, and to nothing else; the adapter decides
+  nothing about order or spelling.
+- **A failure of shape names the setting.** `core::launch_remedies` maps a
+  typed launch failure to the profile edits that could fix it. The failure
+  card offers **Fix**: **Try this fix** asks again with one edit for that run
+  only, and **Keep this fix** saves it with the agent's identity, so the
+  agent's conversation continues. **Find a command line that works** on Test
+  this agent tries the offered edits in order, at most
+  `core::launch_find_most_requests` launches. A failure with no shape remedy
+  offers no Fix; its launch report holds placeholders, not paths, prompts,
+  instruction text or the fixed arguments, unless the reviewer includes theirs
+  ([[BPR-2485]]).
+- **Antigravity.** A profile may move or respell `acp`, the settings folder,
+  the record's restrictions and the review agent and never drop, repeat or
+  contradict one; a `yours` argument may not name a folder, agent, sandbox or
+  customization option of Antigravity's. A launch whose rendering is not the
+  admitted record's own list is shown as *not qualified as written* on the
+  Launch Options tab, the review's scope line and the launch report. Every
+  Antigravity start, qualified or not, is checked before the first prompt is
+  sent: the host reads the start log Antigravity wrote in BetterPullReview's
+  own settings folder, bounded, and passes on booleans only, and
+  `core::admit_antigravity_start` refuses a start whose folder fell back to the
+  default, whose settings did not load, whose review agent did not load or
+  whose session mode is `auto`, naming the fact and sending nothing
+  ([[BPR-2488]], [[BPR-2495]]). A custom agent may speak Antigravity's ACP; it
+  is always not qualified as written and is held to the same checks and the
+  same version admission.
+- **Sharing.** A Profile Settings file of version 5 carries an agent's
+  `launch` and launch profiles on their own; an imported profile is checked
+  against the catalogue for every kind of run before it is offered, and one
+  naming something the catalogue lacks is refused whole ([[BPR-2486]]).
+
+The profile holds no capability: Scratch folder starts, Build and run tests,
+MCP servers, Web search, Strict run checks and Rely on the launcher's sandbox
+stay the entry's own settings. No decoder, init-frame check, environment
+allowlist or launcher trust changes.
 
 ## Agent-free builds
 

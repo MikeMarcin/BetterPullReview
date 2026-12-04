@@ -555,3 +555,32 @@ and no fallback to default in the folder's `acp-server` log).
   are recorded in `core::shipped_antigravity_qualifications()`. The checkout
   remains unqualified on 1.5.20 (workspace MCP). Windows remains on
   [BPR-2432](../issues/10-backlog/BPR-2432-antigravity-windows-qualification.md).
+
+## Amendment — launch profiles and the check at each start (2026-12-03)
+
+[RFC-BPR-0134](RFC-BPR-0134-an-agents-command-line-is-an-editable-launch-profile.md),
+owner, 2026-12-03: "It should work the same as the codex/claude launch
+otpions. Includng allowing custom agents with the ACP options."
+
+- **Rendered through the catalogue.** An Antigravity launch is rendered from
+  its entry's launch profile on the Standard (Antigravity ACP) catalogue
+  ([[BPR-2479]]). A record's arguments become what a launch must say, where
+  before they were the only list that could be started:
+  `core::inspect_antigravity_arguments` requires `acp`, the host's settings
+  folder once, and each of the record's options once with its value, in any
+  order and spelling the catalogue allows, and nothing that contradicts them.
+  A launch that is not the record's own list is shown as *not qualified as
+  written*.
+- **The check at each start joins the run.** Before the first prompt, the
+  host reads the start log in BetterPullReview's own settings folder, bounded,
+  and passes on booleans; `core::admit_antigravity_start` refuses a start whose
+  folder fell back, whose settings or review agent did not load, or whose
+  mode is `auto`, naming the fact and sending nothing ([[BPR-2488]]). A refused
+  start whose cause is the profile's shape offers the move as a fix
+  ([[BPR-2495]]).
+- **A custom agent may speak Antigravity's ACP.** Add agent's **Speaks** offers
+  Antigravity (ACP); such an entry is always not qualified as written and is
+  held to the same checks and the same version admission.
+
+The records, the qualification course, the settings folder and the version
+admission are unchanged.

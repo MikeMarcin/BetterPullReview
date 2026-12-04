@@ -117,6 +117,17 @@ does today.
 - **No per-turn approval.** Each run takes the setting as it stands when the
   turn starts.
 
+### Amendment (2026-12-03, [RFC-BPR-0134](RFC-BPR-0134-an-agents-command-line-is-an-editable-launch-profile.md)): the web search expectation is checked
+
+The argument checks gain the web search expectation this RFC left to the
+builder ([[BPR-2479]]). Every launch is rendered from the entry's launch
+profile and checked: for an effective Off the rendered list denies search and
+fetch (Claude) or carries both overrides (Codex) with nothing later undoing
+them, and for Search only it denies fetch. A reviewer's own argument in a
+profile that allows a web tool or turns Codex's search on is refused at save;
+one that only tightens is accepted. The table of what each value writes is
+unchanged.
+
 ## Acceptance criteria
 
 - **AC01:** For Claude Code and Codex, each of the offered values produces the

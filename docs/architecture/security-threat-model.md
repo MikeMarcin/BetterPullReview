@@ -1677,6 +1677,57 @@ rule is not started.
   rights for a granted turn. The setting's words, the grant tooltips and the
   import question say so.
 
+## Launch profiles (RFC-BPR-0134)
+
+An agent entry's launch profile decides how its command line is written: the
+order of its parts, each option's spelling, the delivery of instructions and
+skills, whether a hardening part is sent, and the reviewer's own arguments
+between parts. It can be edited on Launch Options or imported in a version 5
+Profile Settings file ([[BPR-2483]], [[BPR-2486]]).
+
+- **Form, never meaning.** The core renders every launch from the profile and
+  what the run needs, then runs the existing argument checks on the rendering
+  for every kind of run and every Web search value
+  (`core::inspect_claude_arguments`, `core::inspect_codex_sandbox_arguments`,
+  the web search expectation, `core::inspect_antigravity_arguments`). They read
+  meaning, not position or spelling, over every name the catalogue has, so a
+  profile changes how the checked meaning is written and never the meaning. A
+  profile that breaks a check cannot be saved or imported; a launch that breaks
+  one is not started. The reviewer's own arguments in the profile are checked
+  with the rest; the leading fixed arguments stay the reviewer's and
+  unchecked, as before. No profile widens web access beyond the entry's Web
+  search setting and the kind of run.
+- **Only host-made folders reach an argument.** `{workspace}` and `{scratch}`
+  are bound at launch to folders the host made for that launch. No pull
+  request text, question, instruction or model output is put on a command
+  line; the question goes to standard input.
+- **Residual: a hardening part not sent.** A custom Claude agent on the
+  launcher Standard may leave BetterPullReview's writing settings unsent.
+  Hooks, auto-memory and Claude's built-in plugins are then whatever the
+  launcher sets, the same residual [[BPR-2259]] accepted for a custom agent's
+  `--settings`. It is shown on the Launch Options tab and in the argument
+  list, and an import applies it only when the reviewer ticks it. No other
+  part is hardening; no Antigravity part is.
+- **Residual: Antigravity not qualified as written.** An Antigravity launch
+  whose rendering is not the admitted record's own list (another order or
+  spelling, the reviewer's own arguments, or a custom agent's Program) is
+  shown as not qualified as written. The compiled argument check, the version
+  admission and the check at every start still hold: before the first prompt
+  the host reads, bounded, the start log Antigravity wrote in BetterPullReview's
+  own settings folder and passes on booleans only, and a start whose folder
+  fell back, whose settings or review agent did not load, or whose mode is
+  `auto` is refused with nothing sent ([[BPR-2488]]). What such a launch has not
+  had observed are the qualification course's turn gates: that no planted
+  customization loads, that no blocked effect or web search completes, and
+  that every permission request offers a refusal. Those are observed for the
+  record's own list on the stock program and inferred for another form from
+  the same options having loaded. During a run the client still refuses each
+  permission request itself.
+- **No fetching, no automatic run.** BetterPullReview downloads no profile.
+  Test this agent and Find a command line that works run only when asked,
+  send no pull request content, and state their largest number of requests
+  first.
+
 ## Skills a prompt names (BPR-1916)
 
 A `/skill-name` in a prompt brings that skill into the run: loaded by the

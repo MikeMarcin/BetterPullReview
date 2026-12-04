@@ -224,7 +224,10 @@ of the settings below and the agent's command line ([[BPR-2483]]):
   the agent's own model. It sends nothing from a pull request, uses at most
   one short request, and runs only when pressed. It reports **Starts**,
   **Signed in**, **Folder**, **Skills**, **Instructions** and **Question**
-  separately and names the setting that fixes the first that failed. The
+  separately and names the setting that fixes the first that failed.
+  **Find a command line that works** ([[BPR-2485]]) then tries the changes
+  that could fix it, one launch each and at most four, and stops at the first
+  that passes; **Use this** keeps it. The
   result is kept with the agent (the command line tested, the version the
   agent reported and when); when a later run fails and the agent reports
   another version, the failure says its version changed since it was last
@@ -234,6 +237,14 @@ of the settings below and the agent's command line ([[BPR-2483]]):
   fact under the table. **Folder** and **Skills** are dashes for it: its
   protocol is told the folder and reports none, and skills are copied into
   the request.
+
+When a run on the Agent tab fails because of how the agent's command line is
+written ([[BPR-2485]]), its failure card names the setting as **Fix**.
+**Try this fix** asks again with that one change, for that run only; when it
+answers, **Keep this fix** saves the change and the conversation goes on. A
+failure no setting can fix offers no Fix and says so. **Copy launch report**
+copies what was launched with the folders and instructions as placeholders,
+and your own arguments only if you include them.
 
 The settings, for each agent:
 
