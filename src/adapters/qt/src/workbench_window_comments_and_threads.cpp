@@ -1502,19 +1502,16 @@ namespace bpr::qt {
 
 	void workbench_window::reset_review_surface()
 	{
-		// The tray and the tour's chat are window state; an opened pull
+		// The drawers and the tour's chat are window state; an opened pull
 		// request does not inherit the last review's.
 		if (TourEditor != nullptr) {
 			TourEditor->show_publication(false);
 			TourEditor->side_chat()->set_column_open(false);
 		}
 		TourChatLeftOpen.reset();
-		if (TrayTabs != nullptr) {
-			TrayTabs->setCurrentIndex(tray_comments_tab);
-		}
-		// Beside a document still in front the row did not turn: the code's
-		// context opens on Comments all the same.
-		CodeDrawerTab = core::drawer_tab::comments;
+		// [[BPR-2505]]. The owner, 2026-12-04: "When I open a new PR I would
+		// like it to always start at the status on overview."
+		open_drawers_on(core::decide_review_open_tabs());
 	}
 
 	void workbench_window::begin_review_open()

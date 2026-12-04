@@ -37,6 +37,7 @@
 #include "bpr/core/release_maintenance.hpp"
 #include "bpr/core/report_chats.hpp"
 #include "bpr/core/review_comment_range.hpp"
+#include "bpr/core/review_open_tabs.hpp"
 #include "bpr/core/review_round_trip.hpp"
 #include "bpr/core/suggest_change.hpp"
 #include "bpr/core/tour_authoring.hpp"
@@ -166,7 +167,7 @@ namespace bpr::qt {
 
 	class review_tour_editor;
 	enum class dif_clip_id : std::size_t;
-	enum class overview_drawer_tab : std::uint8_t;
+	using overview_drawer_tab = core::overview_drawer_tab;
 	enum class overview_tour_gesture : std::uint8_t;
 	class dif_catalog_provider;
 	class identity_avatar_pictures;
@@ -1313,6 +1314,9 @@ namespace bpr::qt {
 		/// in this window, from Home, a link or a restored review: the review
 		/// surface returns to its default now, so a tab chosen while the pull
 		/// request loads is kept, and a refresh never resets it.
+		/// \details [[BPR-2505]]. Overview's drawer opens on Status too, never
+		/// on the tab the last pull request was left on. A link's or a
+		/// command's place (a comment, the Agent) is applied after this.
 		void begin_review_open();
 		/// \brief RFC-BPR-0133 ([[BPR-2446]], [[BPR-2449]]). An entry point of
 		/// tour writing, as the core decides it (`core::decide_tour_entry`):
@@ -3568,10 +3572,16 @@ namespace bpr::qt {
 		/// [[BPR-2051]]. The footer's setup state, from the Agent tab's setup.
 		void present_agent_footer_setup();
 		/// \brief [[RFC-BPR-0105]]. A pull request opened in this window
-		/// starts on the default review surface: the tray on Comments, the
-		/// tour's side chat and page closed. Filters, drawer widths, sessions
-		/// and drafts are kept.
+		/// starts on the default review surface: the tour's side chat and
+		/// page closed, and the drawers on the tabs the core decides
+		/// (`core::decide_review_open_tabs`, [[BPR-2505]]: Overview's Status
+		/// and the tray's Comments). Filters, drawer widths and collapsed
+		/// states, sessions and drafts are kept.
 		void reset_review_surface();
+		/// [[BPR-2505]]. Puts the drawers on `aTabs` for an opening: the tray
+		/// on its Code tab where the drawer has it, Overview's drawer on its
+		/// Overview tab, without opening a collapsed drawer.
+		void open_drawers_on(const core::review_open_tabs& aTabs);
 		/// [[BPR-1594]]. The Agent tab, and its keys.
 		agent_tab_view* AgentTab        = nullptr;
 		agent_footer*   AgentFooter     = nullptr;

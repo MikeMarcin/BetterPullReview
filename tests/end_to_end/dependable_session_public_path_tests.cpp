@@ -8,7 +8,9 @@
 #include "../support/diagnostic_files.hpp"
 #include "../support/test_expectation.hpp"
 #include "bpr/app/profile_desktop.hpp"
+#include "bpr/qt/agent_tab_view.hpp"
 #include "bpr/qt/home_list.hpp"
+#include "bpr/qt/overview_status_drawer.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
 #include "bpr/qt/review_landing_model.hpp"
 #include "bpr/qt/review_submission_editor.hpp"
@@ -363,6 +365,50 @@ try {
 	open(second);
 	QApplication::processEvents();
 	fresh("the same pull request reopened from Home opens on Comments with no tour's tab and no tour chat");
+
+	// 7. [[BPR-2505]]. The owner, 2026-12-04: "When I open a new PR I would
+	// like it to always start at the status on overview. Right now it seems
+	// to go back to agent if I was on agent in the previous pr I was looking
+	// at." Opened from Home on the opening preference (Overview), a pull
+	// request shows Overview's drawer on Status whatever the last one was
+	// left on, the same one again included (RFC-BPR-0105); while one stays
+	// shown it keeps its tab, and a command that asks for a place goes there.
+	auto* const statusDrawer   = overview->status_drawer();
+	const auto  openOnOverview = [&](const QString& aIdentity) {
+		window->choose_home(true);
+		wait_for([&] { return window->showing_home() && row_of(*window, aIdentity).View != nullptr; }, "Home lists the pull request before it is opened");
+		double_click(row_of(*window, aIdentity));
+		wait_for([&] { return !window->showing_home() && overview->projection().has_value() && window->showing_overview(); }, "the review is accepted on Overview", 120'000);
+		QApplication::processEvents();
+	};
+	const auto onStatus = [&](const char* aWhat) {
+		std::cout << "dependable-session:observe overview_tab=" << core::stable_name(statusDrawer->current_tab()) << " code_tab=" << core::stable_name(window->code_drawer_tab()) << '\n';
+		expect(window->showing_overview() && statusDrawer->current_tab() == qt::overview_drawer_tab::status && statusDrawer->content()->isVisibleTo(window)
+				   && window->code_drawer_tab() == core::drawer_tab::comments,
+			   aWhat);
+	};
+	openOnOverview(first);
+	onStatus("a pull request opened from Home shows Overview's Status");
+	// The reviewer turns Overview's drawer to the Agent by its tab.
+	statusDrawer->tabs()->setCurrentIndex(static_cast<int>(qt::overview_drawer_tab::agent));
+	QApplication::processEvents();
+	expect(statusDrawer->current_tab() == qt::overview_drawer_tab::agent && window->agent_tab()->isVisibleTo(window), "Overview's drawer shows the Agent");
+	window->choose_home(true);
+	QApplication::processEvents();
+	window->choose_home(false);
+	QApplication::processEvents();
+	expect(window->showing_overview() && statusDrawer->current_tab() == qt::overview_drawer_tab::agent, "Home and back to the pull request still shown keeps its Agent tab");
+	openOnOverview(second);
+	onStatus("another pull request opens on Overview's Status, not on the Agent the last one was left on");
+	window->ask_agent_action()->trigger();
+	QApplication::processEvents();
+	expect(statusDrawer->current_tab() == qt::overview_drawer_tab::agent, "a command that asks for the Agent still opens it");
+	openOnOverview(first);
+	onStatus("the first pull request opened again starts on Status too");
+	// What a link to the pull request's conversation page does (`pull_request_link_route::conversation_page`).
+	window->open_overview_tab(qt::overview_drawer_tab::comments);
+	QApplication::processEvents();
+	expect(statusDrawer->current_tab() == qt::overview_drawer_tab::comments, "a link to the pull request's conversation still opens Comments");
 
 	// 5. AC05: the log says where each submission waited and how it ended.
 	const auto logs = tests::read_diagnostic_logs(root);
