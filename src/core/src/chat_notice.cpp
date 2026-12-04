@@ -24,8 +24,11 @@ namespace bpr::core {
 				.Action     = chat_notice_action::fetch_full_head,
 				.Words      = aAgain ? "Fetch the full head again" : "Fetch the full head",
 				.ShortWords = "Fetch full head",
-				.Tip        = "Fetch this pull request's head from GitHub without the 32 MiB per-file limit, for the agent's copy only. Your clone is not changed. A clone far behind "
-							  "can take minutes.",
+				// [[BPR-2499]]. Into the linked clone's objects (owner,
+				// 2026-12-03: "A fetch isn't the same as changing the actual
+				// checked out code tree").
+				.Tip = "Fetch this pull request's head from GitHub into your linked clone's Git objects, without the 32 MiB per-file limit. Your files, branches and "
+					   "settings are not changed. A clone far behind can take minutes.",
 			};
 		}
 
@@ -52,13 +55,13 @@ namespace bpr::core {
 			break;
 		case full_head_fetch_state::fetching:
 			notice.Title = "Fetching the full head";
-			notice.Words = "From GitHub, without the per-file limit, for the agent's copy only. Your clone is not changed.";
+			notice.Words = "From GitHub into your linked clone's Git objects, without the per-file limit. Your files, branches and settings are not changed.";
 			notice.Choices.push_back(stop_full_head_choice());
 			break;
 		case full_head_fetch_state::fetched:
 			notice.Tone        = chat_notice_tone::ready;
 			notice.Title       = "The full head is fetched";
-			notice.Words       = "Ask again, and the agent reads all of the head and its history.";
+			notice.Words       = "Your linked clone holds it now. Ask again, and the agent reads all of the head and its history.";
 			notice.Dismissable = true;
 			break;
 		case full_head_fetch_state::failed:
@@ -67,6 +70,21 @@ namespace bpr::core {
 			notice.Words       = "The log says why. Fetch it again, or pull your clone.";
 			notice.Dismissable = true;
 			notice.Choices.push_back(fetch_full_head_choice(true));
+			break;
+		// [[BPR-2499]]. A lock is another Git command's: it is never removed,
+		// and the fetch is offered again for when that command is done.
+		case full_head_fetch_state::busy:
+			notice.Tone        = chat_notice_tone::danger;
+			notice.Title       = "Your linked clone is busy";
+			notice.Words       = "Another Git command holds a lock in your clone, so nothing was written. Fetch again once it is done.";
+			notice.Dismissable = true;
+			notice.Choices.push_back(fetch_full_head_choice(true));
+			break;
+		case full_head_fetch_state::unsuitable:
+			notice.Tone        = chat_notice_tone::danger;
+			notice.Title       = "Your linked clone cannot take the head";
+			notice.Words       = "It is shallow or partial, or not a clone of this repository, so nothing was written. Pull or unshallow your clone, then ask again.";
+			notice.Dismissable = true;
 			break;
 		}
 		return notice;
@@ -147,11 +165,19 @@ namespace bpr::core {
 				if (aFacts.ResendOffered) {
 					notice.Choices.push_back({ .Action = chat_notice_action::resend, .Words = "Resend", .Tip = "Send your message to the agent again, with the full head", .Starts = true });
 				}
+			} else if (state == full_head_fetch_state::unsuitable) {
+				// [[BPR-2499]]. Fetching again changes nothing.
+				notice.Words += " Your linked clone cannot take the head: it is shallow or partial. Pull or unshallow it, then resend.";
+				if (aFacts.ResendOffered) {
+					notice.Choices.push_back({ .Action = chat_notice_action::resend, .Words = "Resend", .Tip = "Send your message to the agent again", .Starts = true });
+				}
 			} else {
 				if (state == full_head_fetch_state::failed) {
 					notice.Words += " The full head was not fetched; the log says why.";
+				} else if (state == full_head_fetch_state::busy) {
+					notice.Words += " Your linked clone is busy with another Git command; nothing was written.";
 				}
-				notice.Choices.push_back(fetch_full_head_choice(state == full_head_fetch_state::failed));
+				notice.Choices.push_back(fetch_full_head_choice(state != full_head_fetch_state::none));
 			}
 		} else if (aFacts.ResendOffered) {
 			// A stop that would stop the same way again is not offered a

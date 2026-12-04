@@ -119,6 +119,8 @@ namespace bpr::adapters::logging {
 			case application::git_smart_transport_failure::malformed_response: return "malformed_response";
 			case application::git_smart_transport_failure::consumer_rejected:  return "consumer_rejected";
 			case application::git_smart_transport_failure::collision_detected: return "collision_detected";
+			case application::git_smart_transport_failure::clone_busy:         return "clone_busy";
+			case application::git_smart_transport_failure::clone_unsuitable:   return "clone_unsuitable";
 			}
 			return "unknown";
 		}

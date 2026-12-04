@@ -1896,25 +1896,125 @@ namespace {
 				largeRequest.Head = commitOf(largeHead);
 				const auto walled = (*sparseTransport)->acquire_workspace_delta(largeRequest, { });
 				// [[BPR-2498]], owner 2026-12-03: "At least give me the option to
-				// fetch without limits manually to repair it". The reviewer's
-				// Fetch the full head runs the same delta on the kept clone's
-				// runner: real Git, no per-file limit, the whole pack handed on.
-				auto unlimited             = largeRequest;
-				unlimited.WithoutFileLimit = true;
+				// fetch without limits manually to repair it". [[BPR-2499]], owner
+				// the same day: "A fetch isn't the same as changing the actual
+				// checked out code tree, it's just adding stuff to the .git folder
+				// which should be fine". The reviewer's Fetch the full head runs
+				// on the kept clone's runner, real Git, no per-file limit, and adds
+				// what the clone lacks to the clone's own object store, named by
+				// refs/bpr/pull/17/head; nothing else of the clone changes.
+				const auto linkedFull  = std::filesystem::canonical(root) / "linked-full";
+				const auto linkedText  = QString::fromStdString(linkedFull.string());
+				const auto linkedScope = "--git-dir=" + QString::fromStdString((linkedFull / ".git").string());
+				git(root, { "init", "--quiet", linkedText });
+				git(root, { scope, "pack-objects", "--revs", "--quiet", QString::fromStdString((linkedFull / ".git" / "objects" / "pack" / "pack").string()) }, base + "\n");
+				git(root, { linkedScope, "update-ref", "refs/heads/main", base });
+				git(root, { linkedScope, "update-ref", "refs/remotes/origin/main", base });
+				git(root, { linkedScope, "symbolic-ref", "HEAD", "refs/heads/main" });
+				git(root, { "-C", linkedText, "read-tree", "-u", "--reset", "HEAD" });
+				// The reviewer's own edits, a hook that would say it ran, and a
+				// configuration that would log every ref update.
+				write(linkedFull / "file.txt", "the reviewer's own edit\n");
+				write(linkedFull / "untracked.txt", "the reviewer's own file\n");
+				const auto hookRan = std::filesystem::canonical(root) / "hook-ran";
+				write(linkedFull / ".git" / "hooks" / "reference-transaction", "#!/bin/sh\ntouch '" + hookRan.string() + "'\n");
+				std::filesystem::permissions(linkedFull / ".git" / "hooks" / "reference-transaction", std::filesystem::perms::owner_all);
+				git(root, { "-C", linkedText, "config", "core.logAllRefUpdates", "always" });
+				const auto hookTarget = linkedFull / ".git" / "hooks" / "reference-transaction";
+				// Everything but the objects and BetterPullReview's own refs.
+				const auto linkedFiles = [&linkedFull] {
+					auto files = std::map<std::string, std::string>{ };
+					for (const auto& entry : std::filesystem::recursive_directory_iterator{ linkedFull }) {
+						const auto relative = std::filesystem::relative(entry.path(), linkedFull).generic_string();
+						if (entry.is_regular_file() && !relative.starts_with(".git/objects/") && !relative.starts_with(".git/refs/bpr/")) {
+							std::ifstream input{ entry.path(), std::ios::binary };
+							files.emplace(relative, std::string{ std::istreambuf_iterator<char>{ input }, std::istreambuf_iterator<char>{ } });
+						}
+					}
+					return files;
+				};
+				const auto objectCount   = [&root, &linkedScope] { return git(root, { linkedScope, "count-objects", "-v" }); };
+				const auto linkedBefore  = linkedFiles();
+				const auto objectsBefore = objectCount();
+				const auto bprRef        = linkedFull / ".git" / "refs" / "bpr" / "pull" / "17" / "head";
+				auto       intoLinked    = application::git_smart_linked_clone_fetch_request{ .Context = sparseContext, .Head = commitOf(largeHead), .Clone = linkedFull };
 				{
 					std::stop_source stopped;
 					stopped.request_stop();
-					const auto cancelled = (*sparseTransport)->acquire_workspace_delta(unlimited, stopped.get_token());
+					const auto cancelled = (*sparseTransport)->fetch_into_linked_clone(intoLinked, stopped.get_token());
 					expect(!cancelled && cancelled.error().Failure == application::git_smart_transport_failure::cancelled, "a stopped fetch of the full head is cancelled");
+					expect(linkedFiles() == linkedBefore && objectCount() == objectsBefore && !std::filesystem::exists(bprRef), "and writes nothing to the clone");
 				}
 				{
-					const auto full = (*sparseTransport)->acquire_workspace_delta(unlimited, { });
-					expect(full.has_value() && *full && (*full)->head() == largeRequest.Head, "without the limit, the delta over it is fetched");
-					std::error_code sized;
-					expect(full.has_value() && *full && (*full)->pack_bytes() > 40U * 1024U * 1024U && std::filesystem::file_size((*full)->pack(), sized) == (*full)->pack_bytes() && !sized,
-						   "its pack holds the whole 40 MiB the clone lacks, larger than the per-file limit");
-					const auto mode = std::filesystem::status((*full)->pack(), sized).permissions();
-					expect(!sized && (mode & (std::filesystem::perms::group_all | std::filesystem::perms::others_all)) == std::filesystem::perms::none, "and is owner-private");
+					// A lock another Git command holds is refused as busy, before
+					// anything is fetched or written, and is never removed.
+					for (const auto& lock : { bprRef.string() + ".lock", (linkedFull / ".git" / "packed-refs.lock").string() }) {
+						std::filesystem::create_directories(std::filesystem::path{ lock }.parent_path());
+						write(lock, "");
+						const auto busy = (*sparseTransport)->fetch_into_linked_clone(intoLinked, { });
+						if (busy || busy.error().Failure != application::git_smart_transport_failure::clone_busy) {
+							std::cerr << "busy failure " << (busy ? -1 : static_cast<int>(busy.error().Failure)) << " step " << (busy ? -1 : static_cast<int>(busy.error().Step)) << '\n';
+						}
+						expect(!busy && busy.error().Failure == application::git_smart_transport_failure::clone_busy && busy.error().Step == application::git_smart_transport_step::local_store,
+							   "a clone another Git command holds a lock in is busy");
+						expect(std::filesystem::exists(lock) && objectCount() == objectsBefore && !std::filesystem::exists(bprRef), "the lock is kept and nothing is written");
+						std::filesystem::remove(lock);
+					}
+				}
+				{
+					// A clone that cannot take the head: shallow, partial, or a
+					// folder inside it rather than its top.
+					write(linkedFull / ".git" / "shallow", base.toStdString() + "\n");
+					const auto shallow = (*sparseTransport)->fetch_into_linked_clone(intoLinked, { });
+					std::filesystem::remove(linkedFull / ".git" / "shallow");
+					expect(!shallow && shallow.error().Failure == application::git_smart_transport_failure::clone_unsuitable, "a shallow clone cannot take the head");
+					const auto config = linkedFull / ".git" / "config";
+					auto       saved  = std::string{ };
+					{
+						std::ifstream input{ config, std::ios::binary };
+						saved = std::string{ std::istreambuf_iterator<char>{ input }, std::istreambuf_iterator<char>{ } };
+					}
+					git(root, { "-C", linkedText, "config", "extensions.partialclone", "origin" });
+					const auto partial = (*sparseTransport)->fetch_into_linked_clone(intoLinked, { });
+					write(config, saved);
+					expect(!partial && partial.error().Failure == application::git_smart_transport_failure::clone_unsuitable, "nor can a partial clone");
+					std::filesystem::create_directory(linkedFull / "inner");
+					auto inner        = intoLinked;
+					inner.Clone       = linkedFull / "inner";
+					const auto inside = (*sparseTransport)->fetch_into_linked_clone(inner, { });
+					std::filesystem::remove(linkedFull / "inner");
+					expect(!inside && inside.error().Failure == application::git_smart_transport_failure::clone_unsuitable, "nor a folder that is not a clone's top");
+					expect(linkedFiles() == linkedBefore && objectCount() == objectsBefore && !std::filesystem::exists(bprRef), "none of them writes anything");
+				}
+				{
+					const auto full = (*sparseTransport)->fetch_into_linked_clone(intoLinked, { });
+					if (!full) {
+						std::cerr << "linked fetch failure " << static_cast<int>(full.error().Failure) << " step " << static_cast<int>(full.error().Step) << '\n';
+					}
+					expect(full.has_value(), "without the limit, the head over it is fetched into the linked clone");
+					expect(git(root, { linkedScope, "rev-parse", "refs/bpr/pull/17/head" }) == largeHead && git(root, { linkedScope, "cat-file", "-t", largeBlob }) == "blob"
+							   && git(root, { linkedScope, "cat-file", "-t", largeHead + "^{tree}" }) == "tree",
+						   "the clone holds the head, its tree and the 40 MiB file, named by its private ref");
+					git(root, { linkedScope, "fsck", "--connectivity-only", "--no-dangling" });
+					auto packBytes = std::uintmax_t{ 0U };
+					for (const auto& entry : std::filesystem::directory_iterator{ linkedFull / ".git" / "objects" / "pack" }) {
+						expect(!entry.path().filename().string().starts_with("tmp_bpr_"), "no staged part is left");
+						if (entry.path().extension() == ".pack") {
+							packBytes = std::max(packBytes, entry.file_size());
+						}
+					}
+					expect(packBytes > 40U * 1024U * 1024U, "one pack in the clone holds what it lacked, larger than the per-file limit");
+					expect(linkedFiles() == linkedBefore, "the working tree, index, HEAD, branches, remote-tracking refs and configuration are byte-identical");
+					expect(git(root, { linkedScope, "rev-parse", "HEAD" }) == base && git(root, { linkedScope, "rev-parse", "refs/remotes/origin/main" }) == base
+							   && git(root, { linkedScope, "symbolic-ref", "HEAD" }) == "refs/heads/main",
+						   "HEAD, the branch and the remote-tracking ref still name the base");
+					expect(!std::filesystem::exists(hookRan) && !std::filesystem::exists(linkedFull / ".git" / "logs" / "refs" / "bpr") && !std::filesystem::exists(linkedFull / ".git" / "gc.pid"),
+						   "no hook ran, no reflog was written and no maintenance started");
+					expect(std::filesystem::exists(hookTarget), "the clone's hook is left as it was");
+					// Again, once the clone holds the head: nothing to fetch, and
+					// the ref still names it.
+					const auto again = (*sparseTransport)->fetch_into_linked_clone(intoLinked, { });
+					expect(again.has_value() && git(root, { linkedScope, "rev-parse", "refs/bpr/pull/17/head" }) == largeHead, "a head the clone holds is named again");
 				}
 				git(root, { scope, "update-ref", QString::fromUtf8(defaultBranch), head });
 				// Later clones copy the source whole, under the same limit.

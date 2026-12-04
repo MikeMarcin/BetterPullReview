@@ -1599,15 +1599,15 @@ class ArchitectureBoundaryTests(unittest.TestCase):
 
     def test_only_kept_clone_and_full_head_fetch_drop_the_file_limit(self) -> None:
         # [[BPR-2498]]. The kept clone's runner has no per-file limit: only
-        # the GitHub CLI Git transport launches on it, its delta only behind
-        # the request's WithoutFileLimit, and only the host's Fetch the full
-        # head asks for that.
+        # the GitHub CLI Git transport launches on it, at most three times,
+        # and a question's own delta keeps the limited runner. [[BPR-2499]].
+        # No delta asks without the limit any more.
         transport = (
             "auto a = make_github_cli_managed_clone_process_runner(Git);\n"
             "auto b = make_github_cli_managed_clone_process_runner(Git);\n"
-            "auto result = acquire_delta(aRequest.Head, aRequest.Clone, stop.get_token(), step, aRequest.WithoutFileLimit);\n"
-            "auto cloneProcess = aWithoutFileLimit ? make_github_cli_managed_clone_process_runner(Git)\n"
-            "    : make_github_cli_git_acquisition_process_runner({ });\n"
+            "auto c = make_github_cli_managed_clone_process_runner(Git);\n"
+            "auto cloneProcess = make_github_cli_git_acquisition_process_runner("
+            "{ pack_limit, root, 96U * 1024U * 1024U, 128U, { }, true, Git });\n"
         )
         path = "src/adapters/github/src/gh_cli_git_smart_transport.cpp"
         result = self.run_check({path: transport})
@@ -1615,19 +1615,73 @@ class ArchitectureBoundaryTests(unittest.TestCase):
         runner = "Only the kept clone and the reviewer's Fetch the full head"
         for sources in (
             {"src/adapters/github/src/other.cpp": "auto p = make_github_cli_managed_clone_process_runner(Git);\n"},
-            {path: transport.replace("aWithoutFileLimit ? ", "")},
-            {path: transport.replace(", aRequest.WithoutFileLimit)", ")")},
-            {path: transport + "auto c = make_github_cli_managed_clone_process_runner(Git);\n"},
+            {path: transport.replace(", true, Git }", ", true, Other }")},
+            {path: transport + "auto d = make_github_cli_managed_clone_process_runner(Git);\n"},
         ):
             with self.subTest(sources=sources):
                 self.assert_failure(runner, sources)
-        unlimited = "Only the reviewer's Fetch the full head may ask"
+        unlimited = "A workspace delta always keeps the per-file limit"
         for sources in (
-            {"src/application/src/other.cpp": "auto d = acquire_workspace_delta(actor, context, expected, head, clone, error, stop, true);\n"},
+            {"src/application/src/epoch_host_review_reads.cpp": "request.WithoutFileLimit = false;\n"},
             {"src/app/src/other.cpp": "request.WithoutFileLimit = true;\n"},
         ):
             with self.subTest(sources=sources):
                 self.assert_failure(unlimited, sources)
+
+    def test_only_full_head_fetch_writes_the_linked_clone(self) -> None:
+        # [[BPR-2499]], owner 2026-12-03: "A fetch isn't the same as changing
+        # the actual checked out code tree, it's just adding stuff to the .git
+        # folder which should be fine". Only the host's fetch_full_head asks
+        # the transport to write a reviewer's linked clone, and the transport
+        # names the head only under refs/bpr/pull/, hooks, reflogs and
+        # automatic maintenance off.
+        transport = (
+            "auto fetch_into_linked_clone(const request& aRequest, std::stop_token aStop) -> result override\n"
+            "[[nodiscard]] auto linked_clone_ref() const -> std::string "
+            "{ return \"refs/bpr/pull/\" + std::to_string(number) + \"/head\"; }\n"
+            "auto kept = local_request(root, { scope, \"update-ref\", \"refs/bpr/pull/\" + number, hex });\n"
+            "auto named = local_request(root, { \"-c\", \"core.hooksPath=\" + empty, "
+            "\"-c\", \"core.logAllRefUpdates=false\", \"-c\", \"gc.auto=0\", "
+            "\"-c\", \"maintenance.auto=false\", scope, \"update-ref\", \"--no-deref\", linked_clone_ref(), hex });\n"
+        )
+        transport_path = "src/adapters/github/src/gh_cli_git_smart_transport.cpp"
+        host_path = "src/application/src/epoch_host_review_reads.cpp"
+        host = "auto fetched = (*transport)->fetch_into_linked_clone(request, aStop);\n"
+        allowed = {
+            transport_path: transport,
+            host_path: host,
+            "src/application/include/bpr/application/git_smart_transport_port.hpp":
+                "virtual auto fetch_into_linked_clone(const request&, std::stop_token) -> result;\n",
+            "src/adapters/github/src/github_provider.cpp":
+                "return Inner->fetch_into_linked_clone(aRequest, aStop);\n",
+        }
+        result = self.run_check(allowed)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        writer = "Only the reviewer's Fetch the full head (the host's fetch_full_head)"
+        for sources in (
+            {"src/application/src/epoch_host_materialization.cpp": host},
+            {"src/app/src/other.cpp": host},
+            {host_path: host + host},
+        ):
+            with self.subTest(sources=sources):
+                self.assert_failure(writer, sources)
+        named = "The GitHub CLI Git transport names a fetched head only by a"
+        for replaced in (
+            ("\"--no-deref\", linked_clone_ref()", "\"--no-deref\", \"refs/heads/main\""),
+            ("\"refs/bpr/pull/\" + number", "\"refs/remotes/origin/main\""),
+        ):
+            with self.subTest(replaced=replaced):
+                self.assert_failure(named, {transport_path: transport.replace(*replaced)})
+        settings = "The fetch into a linked clone names the head"
+        for removed in (
+            "\"core.hooksPath=\" + empty, ",
+            "\"core.logAllRefUpdates=false\", ",
+            "\"gc.auto=0\", ",
+            "\"maintenance.auto=false\", ",
+        ):
+            with self.subTest(removed=removed):
+                self.assert_failure(settings, {transport_path: transport.replace(removed, "")})
+        self.assert_failure(settings, {transport_path: transport.replace("return \"refs/bpr/pull/\"", "return \"refs/heads/\"")})
 
     def test_sha1_identities_have_one_collision_detecting_owner(self) -> None:
         # [[BPR-1450]]. Qt's plain SHA-1 serves only the pack checksum, and

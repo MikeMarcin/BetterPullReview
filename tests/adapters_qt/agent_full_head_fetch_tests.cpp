@@ -148,11 +148,27 @@ namespace {
 		settle();
 		expect(first_choice(window) != nullptr && first_choice(window)->text() == QStringLiteral("Fetch the full head again"), "a failed fetch is offered again");
 
+		// [[BPR-2499]]. The fetch goes into the linked clone: a clone another
+		// Git command holds a lock in offers it again, and one that cannot
+		// take the head offers nothing to press.
+		tab->present_full_head(core::full_head_fetch_state::busy);
+		settle();
+		expect(title(window) == QStringLiteral("Your linked clone is busy") && first_choice(window) != nullptr
+				   && first_choice(window)->text() == QStringLiteral("Fetch the full head again"),
+			   "a busy clone says so and offers the fetch again");
+		first_choice(window)->click();
+		settle();
+		expect(fetches == 2, "and pressing it asks the window again");
+		tab->present_full_head(core::full_head_fetch_state::unsuitable);
+		settle();
+		expect(title(window) == QStringLiteral("Your linked clone cannot take the head") && first_choice(window) == nullptr,
+			   "a clone that cannot take the head says so, with no fetch to press");
+
 		tab->present_full_head(core::full_head_fetch_state::fetched);
 		settle();
 		expect(banner(window) != nullptr && title(window) == QStringLiteral("The full head is fetched") && first_choice(window) == nullptr, "a fetched head says to ask again");
 
-		// The next question reads the held head: its delta was used.
+		// The next question finds the head in the linked clone.
 		answer(window, 3U, core::workspace_delta_failure::none);
 		expect(banner(window) == nullptr || title(window) != QStringLiteral("The full head is fetched"), "an answer from the whole head offers nothing more");
 	}

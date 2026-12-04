@@ -322,6 +322,12 @@ namespace {
 		expect(classify_git_clone_error("fatal: remote did not send all necessary objects\n") == git_clone_error::incomplete_pack, "an incomplete pack");
 		expect(classify_git_clone_error("fatal: something else\n") == git_clone_error::other, "anything else");
 		expect(classify_git_clone_error("\n") == git_clone_error::none, "nothing written");
+		// [[BPR-2499]]. A lock another Git command holds, by its file.
+		expect(classify_git_clone_error("fatal: Unable to create '/clone/.git/refs/bpr/pull/7/head.lock': File exists.\n\nAnother git process seems to be running in this repository\n")
+				   == git_clone_error::locked,
+			   "a lock another Git command holds");
+		expect(classify_git_clone_error("error: cannot lock ref 'refs/bpr/pull/7/head': is at 0123 but expected 4567\n") == git_clone_error::locked, "a ref Git could not lock");
+		expect(name(git_clone_error::locked) == "locked", "named by its class");
 		expect(name(git_clone_error::pack_not_stored) == "pack_not_stored" && name(workspace_delta_failure::too_large) == "too_large", "stable names");
 
 		const auto fellBack = operation_diagnosis{ .Action = operation_action::workspace_materialize, .DurationMilliseconds = 9U, .Workspace = workspace_trace{ .Source = workspace_source::pull_request_files, .Sparse = true, .CloneGiven = true, .CloneHeldHead = false, .DeltaFailure = workspace_delta_failure::too_large, .DeltaGit = git_clone_error::pack_not_stored } };
@@ -353,6 +359,12 @@ namespace {
 			expect(valid(operation_diagnosis{ .Action = operation_action::head_fetch, .Failure = failure }), "each way it ends is a clone line");
 		}
 		expect(!valid(operation_diagnosis{ .Action = operation_action::head_fetch, .Failure = operation_failure::too_large }), "it has no size limit to reach");
+		// [[BPR-2499]]. Into the linked clone: a lock another Git command
+		// holds, and a clone that cannot take the head, by their own names.
+		for (const auto failure : { operation_failure::locked, operation_failure::unsupported }) {
+			const auto line = operation_diagnosis{ .Action = operation_action::head_fetch, .Failure = failure, .DurationMilliseconds = 3U };
+			expect(valid(line) && parse_operation_diagnosis(describe(line)) == line, "a busy or unsuitable clone is a clone line that reads back");
+		}
 	}
 
 	/// [[BPR-2321]]. A seed from the linked clone names its outcome, each

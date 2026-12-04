@@ -494,6 +494,11 @@ namespace {
 		/// how it ends; a fetch that succeeds leaves the clone holding the head.
 		std::vector<application::git_smart_managed_clone_refresh_request> RefreshRequests;
 		std::optional<application::git_smart_transport_failure>           RefreshFailure;
+		/// [[BPR-2499]]. What the reviewer's Fetch the full head asked of the
+		/// linked clone, and how it ends; one that succeeds leaves the clone
+		/// holding the head.
+		std::vector<application::git_smart_linked_clone_fetch_request> LinkedFetchRequests;
+		std::optional<application::git_smart_transport_failure>        LinkedFetchFailure;
 		/// [[BPR-1772]]. Whether each workspace asked for the linked clone's
 		/// head only, and whether the clone holds it.
 		std::vector<bool>                                   WorkspaceHeadFromClone;
@@ -2219,6 +2224,20 @@ namespace {
 				return std::unexpected{ error };
 			}
 			return std::make_shared<fake_workspace_delta>(aRequest.Head);
+		}
+
+		[[nodiscard]] auto fetch_into_linked_clone(const application::git_smart_linked_clone_fetch_request& aRequest, std::stop_token aStop)
+			-> application::git_smart_transport_result<void> override
+		{
+			State.LinkedFetchRequests.push_back(aRequest);
+			if (aStop.stop_requested()) {
+				return std::unexpected{ application::git_smart_transport_error{ application::git_smart_transport_failure::cancelled } };
+			}
+			if (State.LinkedFetchFailure) {
+				return std::unexpected{ application::git_smart_transport_error{ *State.LinkedFetchFailure } };
+			}
+			State.CloneHoldsHead = true;
+			return { };
 		}
 
 		[[nodiscard]] auto refresh_managed_clone(const application::git_smart_managed_clone_refresh_request& aRequest, std::stop_token)
@@ -9108,8 +9127,8 @@ namespace {
 			said.Workspace.DeltaFailure = failure == application::git_smart_transport_failure::response_limit ? core::workspace_delta_failure::too_large
 				: failure == application::git_smart_transport_failure::network                                ? core::workspace_delta_failure::connection
 																											  : core::workspace_delta_failure::failed;
-			expect(materialized.has_value() && *materialized == said && value.State.DeltaRequests.size() == 1U && !value.State.DeltaRequests.front().WithoutFileLimit,
-				   "a delta that cannot be fetched still answers the question, with no manual pull, and says why; a question's delta keeps the limit");
+			expect(materialized.has_value() && *materialized == said && value.State.DeltaRequests.size() == 1U && value.State.LinkedFetchRequests.empty(),
+				   "a delta that cannot be fetched still answers the question, with no manual pull, and says why; a question never writes the clone");
 			expect(value.State.WorkspaceHeadFromClone == std::vector{ true, false } && value.State.WorkspaceDeltas.size() == 2U && !value.State.WorkspaceDeltas.back()
 					   && value.State.WorkspacePullRequestFiles.size() == 2U && value.State.WorkspacePullRequestFiles.back()
 					   && value.State.WorkspacePullRequestFiles.back()->size() == 1U && value.State.WorkspaceHistoryClones.size() == 2U
@@ -9134,10 +9153,12 @@ namespace {
 				   "a cancelled delta makes no workspace from the pull request's files");
 		}
 		// [[BPR-2498]], owner 2026-12-03: "At least give me the option to fetch
-		// without limits manually to repair it". The reviewer's Fetch the full
-		// head asks the transport for the delta without the per-file limit,
-		// through the review's lease, and holds it: the next copy of that head
-		// for that clone uses it and fetches nothing. The clone is not written.
+		// without limits manually to repair it". [[BPR-2499]], owner the same
+		// day: "A fetch isn't the same as changing the actual checked out code
+		// tree, it's just adding stuff to the .git folder which should be fine".
+		// The reviewer's Fetch the full head asks the transport to fetch the
+		// head into the linked clone, through the review's lease; the next copy
+		// of that head finds it in the clone and fetches nothing.
 		{
 			const auto fetch = [](fixture& aValue, const std::filesystem::path& aClone, const std::stop_token aStop = { }) {
 				auto fetched = std::optional<std::expected<void, application::managed_clone_error>>{ };
@@ -9166,29 +9187,39 @@ namespace {
 			value.State.WorkspaceResult = workspace;
 			const auto head             = workspace_request_for(value.Host->state()).Session.Binding.HeadOid;
 			const auto fetched          = fetch(value, clone);
-			expect(fetched.has_value() && value.State.DeltaRequests.size() == 1U && value.State.DeltaRequests.front().WithoutFileLimit
-					   && value.State.DeltaRequests.front().Head == head && value.State.DeltaRequests.front().Clone == clone,
-				   "Fetch the full head asks for the session's head and the linked clone without the per-file limit");
+			expect(fetched.has_value() && value.State.LinkedFetchRequests.size() == 1U && value.State.LinkedFetchRequests.front().Head == head
+					   && value.State.LinkedFetchRequests.front().Clone == clone
+					   && value.State.LinkedFetchRequests.front().Context.AcquisitionMode == application::git_smart_acquisition_mode::sparse_commit_trees
+					   && value.State.DeltaRequests.empty(),
+				   "Fetch the full head asks the transport to fetch the session's head into the linked clone, and asks for no delta");
 			const auto logged = [&log](const std::string_view aLine) {
 				return std::ranges::any_of(log->Events, [aLine](const application::diagnostic_event& aEvent) { return aEvent.Summary.text().starts_with(aLine); });
 			};
 			expect(logged("action=head_fetch failure=none"), "the log says the fetch ended, and nothing more");
 			const auto materialized = run(value, clone);
-			expect(materialized.has_value() && *materialized == workspace && value.State.DeltaRequests.size() == 1U && value.State.WorkspaceDeltas.size() == 2U
-					   && value.State.WorkspaceDeltas.back() && value.State.WorkspaceDeltas.back()->Head == head,
-				   "the next copy of that head for that clone indexes the held delta and fetches nothing");
-			const auto other = run(value, workspace_parent_directory() / "another-clone");
-			expect(other.has_value() && value.State.DeltaRequests.size() == 2U && !value.State.DeltaRequests.back().WithoutFileLimit,
-				   "another clone is not lent the held delta: its question fetches its own, with the limit");
+			expect(materialized.has_value() && *materialized == workspace && value.State.DeltaRequests.empty() && value.State.WorkspaceHeadFromClone == std::vector{ true }
+					   && value.State.WorkspaceDeltas.size() == 1U && !value.State.WorkspaceDeltas.back(),
+				   "the next copy of that head finds it in the linked clone, through the read-only path, and fetches nothing");
 
-			value.State.DeltaFailure = application::git_smart_transport_failure::network;
-			const auto failed        = fetch(value, clone);
-			expect(!failed && failed.error().Failure == application::managed_clone_failure::connection_failed && logged("action=head_fetch failure=connection_failed"),
-				   "a fetch that fails says why, by its class");
+			// Each way it ends, by its class, in the result and the log.
+			for (const auto& [transportFailure, failure, line] : std::array{
+					 std::tuple{ application::git_smart_transport_failure::network, application::managed_clone_failure::connection_failed, "action=head_fetch failure=connection_failed" },
+					 std::tuple{ application::git_smart_transport_failure::authentication, application::managed_clone_failure::sign_in_refused, "action=head_fetch failure=sign_in_refused" },
+					 std::tuple{ application::git_smart_transport_failure::clone_busy, application::managed_clone_failure::clone_busy, "action=head_fetch failure=locked" },
+					 std::tuple{ application::git_smart_transport_failure::clone_unsuitable, application::managed_clone_failure::clone_unsuitable, "action=head_fetch failure=unsupported" },
+					 std::tuple{ application::git_smart_transport_failure::malformed_response, application::managed_clone_failure::failed, "action=head_fetch failure=fetch_failed" },
+				 }) {
+				value.State.LinkedFetchFailure = transportFailure;
+				const auto failed              = fetch(value, clone);
+				expect(!failed && failed.error().Failure == failure && logged(line) && failed.error().Detail.find(clone.string()) == std::string::npos,
+					   "a fetch that fails says why, by its class, and never names the clone's path");
+			}
+			value.State.LinkedFetchFailure = std::nullopt;
 			std::stop_source stopped;
 			stopped.request_stop();
 			const auto cancelled = fetch(value, clone, stopped.get_token());
-			expect(!cancelled && cancelled.error().Failure == application::managed_clone_failure::cancelled, "a stopped fetch is cancelled");
+			expect(!cancelled && cancelled.error().Failure == application::managed_clone_failure::cancelled && logged("action=head_fetch failure=cancelled"),
+				   "a stopped fetch is cancelled");
 		}
 		{
 			fixture value;
