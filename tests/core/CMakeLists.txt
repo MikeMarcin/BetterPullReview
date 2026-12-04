@@ -504,7 +504,7 @@ bpr_add_network_isolated_test(
     COMMAND test_better_pull_review_drawer_tabs_core_tests
 )
 
-# [[BPR-NNNN]]. The tabs a pull request opens on: Overview's Status and the
+# [[BPR-2505]]. The tabs a pull request opens on: Overview's Status and the
 # code's Comments, never the ones the last pull request was left on.
 bpr_add_executable(
     test_better_pull_review_review_open_tabs_core_tests

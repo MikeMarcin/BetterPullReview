@@ -408,7 +408,7 @@ namespace {
 		drawer.show_tab(qt::overview_drawer_tab::comments);
 		settle();
 		expect(!drawer.rail()->isVisible() && drawer.current_tab() == qt::overview_drawer_tab::comments, "a collapsed drawer opens on the tab asked for");
-		// [[BPR-NNNN]]. A pull request being opened puts the drawer on the
+		// [[BPR-2505]]. A pull request being opened puts the drawer on the
 		// tab the core decided: Status. A tab the drawer has not now gives
 		// way to Status, and a collapsed drawer stays collapsed.
 		drawer.show_tab(qt::overview_drawer_tab::agent);

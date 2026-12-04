@@ -28,7 +28,7 @@ namespace bpr::qt {
 	/// \brief [[BPR-1781]]. The drawer's tabs, in their order: Status and
 	/// Commits are Overview's own; Comments, Tour and Agent are the
 	/// conversation tabs Review's tray has. RFC-BPR-0127: Notes is gone, a
-	/// pull request's Local comments are in Comments. [[BPR-NNNN]]: the core
+	/// pull request's Local comments are in Comments. [[BPR-2505]]: the core
 	/// names them, since it decides which one a pull request opens on.
 	using overview_drawer_tab                      = core::overview_drawer_tab;
 	inline constexpr int overview_drawer_tab_count = static_cast<int>(core::overview_drawer_tab_count);
@@ -85,7 +85,7 @@ namespace bpr::qt {
 		void show_commits();
 		/// \brief [[BPR-1781]]. Shows `aTab`, expanding a collapsed drawer.
 		void show_tab(overview_drawer_tab aTab);
-		/// \brief [[BPR-NNNN]]. Puts `aTab` in front for a pull request
+		/// \brief [[BPR-2505]]. Puts `aTab` in front for a pull request
 		/// being opened, Status when the drawer has not that tab now, and
 		/// leaves a collapsed drawer collapsed: its width and state are the
 		/// window's layout, not the pull request's.

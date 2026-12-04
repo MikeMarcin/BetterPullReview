@@ -5197,7 +5197,7 @@ set_tests_properties(application_home_return_public_path PROPERTIES
 
 # [[RFC-BPR-0105]]. A long session opening pull requests from Home in one
 # window: a submission always ends in a stated condition, another pull
-# request's work does not hold it, and each review opens fresh: [[BPR-NNNN]],
+# request's work does not hold it, and each review opens fresh: [[BPR-2505]],
 # on Overview's Status, never the tab the last pull request was left on.
 bpr_add_executable(test_dependable_session_public_path dependable_session_public_path_tests.cpp)
 target_link_libraries(test_dependable_session_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)

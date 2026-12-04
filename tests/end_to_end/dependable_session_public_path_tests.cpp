@@ -366,7 +366,7 @@ try {
 	QApplication::processEvents();
 	fresh("the same pull request reopened from Home opens on Comments with no tour's tab and no tour chat");
 
-	// 7. [[BPR-NNNN]]. The owner, 2026-12-04: "When I open a new PR I would
+	// 7. [[BPR-2505]]. The owner, 2026-12-04: "When I open a new PR I would
 	// like it to always start at the status on overview. Right now it seems
 	// to go back to agent if I was on agent in the previous pr I was looking
 	// at." Opened from Home on the opening preference (Overview), a pull

@@ -1,4 +1,4 @@
-// [[BPR-NNNN]]. The tabs a pull request opens on: Overview's Status and the
+// [[BPR-2505]]. The tabs a pull request opens on: Overview's Status and the
 // code's Comments, whatever the window showed before. Without Qt.
 #include "bpr/core/review_open_tabs.hpp"
 

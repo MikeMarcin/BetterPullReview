@@ -1314,7 +1314,7 @@ namespace bpr::qt {
 		/// in this window, from Home, a link or a restored review: the review
 		/// surface returns to its default now, so a tab chosen while the pull
 		/// request loads is kept, and a refresh never resets it.
-		/// \details [[BPR-NNNN]]. Overview's drawer opens on Status too, never
+		/// \details [[BPR-2505]]. Overview's drawer opens on Status too, never
 		/// on the tab the last pull request was left on. A link's or a
 		/// command's place (a comment, the Agent) is applied after this.
 		void begin_review_open();
@@ -3574,11 +3574,11 @@ namespace bpr::qt {
 		/// \brief [[RFC-BPR-0105]]. A pull request opened in this window
 		/// starts on the default review surface: the tour's side chat and
 		/// page closed, and the drawers on the tabs the core decides
-		/// (`core::decide_review_open_tabs`, [[BPR-NNNN]]: Overview's Status
+		/// (`core::decide_review_open_tabs`, [[BPR-2505]]: Overview's Status
 		/// and the tray's Comments). Filters, drawer widths and collapsed
 		/// states, sessions and drafts are kept.
 		void reset_review_surface();
-		/// [[BPR-NNNN]]. Puts the drawers on `aTabs` for an opening: the tray
+		/// [[BPR-2505]]. Puts the drawers on `aTabs` for an opening: the tray
 		/// on its Code tab where the drawer has it, Overview's drawer on its
 		/// Overview tab, without opening a collapsed drawer.
 		void open_drawers_on(const core::review_open_tabs& aTabs);

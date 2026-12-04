@@ -1509,7 +1509,7 @@ namespace bpr::qt {
 			TourEditor->side_chat()->set_column_open(false);
 		}
 		TourChatLeftOpen.reset();
-		// [[BPR-NNNN]]. The owner, 2026-12-04: "When I open a new PR I would
+		// [[BPR-2505]]. The owner, 2026-12-04: "When I open a new PR I would
 		// like it to always start at the status on overview."
 		open_drawers_on(core::decide_review_open_tabs());
 	}

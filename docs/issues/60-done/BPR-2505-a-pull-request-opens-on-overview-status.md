@@ -1,17 +1,17 @@
 ---
 schema: "implement-rfc.card.v1"
-id: "BPR-NNNN"
+id: "BPR-2505"
 title: "A pull request opened in a window starts on Overview's Status, never on the drawer tab (the Agent) the last pull request was left on"
 status: "Done"
 rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["mac", "windows", "linux"]
-metadata: {"reservation":"docs/issues/_reservations/BPR-NNNN--BPR-NNNN--placeholder.json","kind":"defect","found_by":"owner, 2026-12-04: \"When I open a new PR I would like it to always start at the status on overview. Right now it seems to go back to agent if I was on agent in the previous pr I was looking at.\"","related_cards":["BPR-1781","BPR-2458"],"related_rfcs":["RFC-BPR-0105","RFC-BPR-0085"],"acceptance":["AC1","AC2","AC3","AC4"]}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2505--BPR-2505--placeholder.json","kind":"defect","found_by":"owner, 2026-12-04: \"When I open a new PR I would like it to always start at the status on overview. Right now it seems to go back to agent if I was on agent in the previous pr I was looking at.\"","related_cards":["BPR-1781","BPR-2458"],"related_rfcs":["RFC-BPR-0105","RFC-BPR-0085"],"acceptance":["AC1","AC2","AC3","AC4"]}
 acceptance: []
 ---
 
-# BPR-NNNN: A pull request opens on Overview's Status
+# BPR-2505: A pull request opens on Overview's Status
 
 ## Why
 

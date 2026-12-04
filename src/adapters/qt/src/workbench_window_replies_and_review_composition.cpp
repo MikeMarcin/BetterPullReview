@@ -381,7 +381,7 @@ namespace bpr::qt {
 			// have the agent tab open"): Overview's Agent tab, open when the
 			// reviewer moves to Review (or opens a report there), is the
 			// tray's open tab. Within one pull request; every one opened
-			// starts on Status and Comments ([[BPR-NNNN]]).
+			// starts on Status and Comments ([[BPR-2505]]).
 			// [[BPR-2458]]. With the report in front the drawer holds its
 			// chats; the Agent tab is the one the code's context comes back to.
 			if (drawer->current_tab() == overview_drawer_tab::agent && TrayTabs != nullptr) {

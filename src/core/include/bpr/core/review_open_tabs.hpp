@@ -8,7 +8,7 @@
 #include <string_view>
 
 /// \file
-/// \brief [[BPR-NNNN]]. The tabs a pull request opens on.
+/// \brief [[BPR-2505]]. The tabs a pull request opens on.
 ///
 /// \details The owner, 2026-12-04: "When I open a new PR I would like it to
 /// always start at the status on overview. Right now it seems to go back to
