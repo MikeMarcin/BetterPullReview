@@ -918,6 +918,10 @@ namespace bpr::qt {
 		/// \brief [[BPR-2171]]. Who this repository's marks say is a bot or
 		/// not; GitHub decides the rest.
 		void set_author_bots(core::author_bot_marks aMarks);
+		/// \brief [[BPR-NNNN]]. Whether Fold bots treats the login as a bot:
+		/// `core::author_is_bot` with the marks it holds, the rule Threads'
+		/// Hide bot threads shares.
+		[[nodiscard]] auto treats_as_bot(std::string_view aLogin) const -> bool;
 		/// \brief [[BPR-2171]]. Mark as bot (true) or Not a bot, by login.
 		void set_author_bot_dispatch(std::function<void(const std::string&, bool)> aDispatch);
 		/// \brief [[BPR-2171]]. Discuss's centred column, in logical pixels;

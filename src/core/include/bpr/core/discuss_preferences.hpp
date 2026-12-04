@@ -15,12 +15,17 @@
 /// Discuss's list is a centred column as wide as the Reading width
 /// ([[BPR-2299]]); the column setting it had of its own is gone.
 ///
+/// [[BPR-NNNN]]. Threads asks the same question, by the same rule, of every
+/// post in a thread: whether no author but bots wrote in it (`bots_alone`),
+/// for its Hide bot threads filter.
+///
 /// Pure: equal inputs give equal answers.
 
 #include <cstdint>
 #include <functional>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -44,6 +49,17 @@ namespace bpr::core {
 	/// \brief Whether Discuss treats the author as a bot: the repository's
 	/// mark when there is one, otherwise what GitHub says.
 	[[nodiscard]] auto author_is_bot(std::string_view aLogin, const author_bot_marks& aMarks) -> bool;
+
+	/// \brief [[BPR-NNNN]]. Whether a thread is the bots' alone: it has a
+	/// post, and every post's author is a bot by `author_is_bot`.
+	/// \details The owner, 2026-12-04: "hide bot threads with no human
+	/// comments", and then: Threads uses exactly the rule Discuss folds bot
+	/// comments by, so the two never drift. Nothing is added to that rule:
+	/// one post by an author it does not call a bot keeps the thread. A post
+	/// GitHub gives no author login for (a deleted account, shown as `ghost`)
+	/// is not a bot by it, nor is the login `ghost`, a User. A thread with no
+	/// post is no bot's.
+	[[nodiscard]] auto bots_alone(std::span<const std::string_view> aAuthors, const author_bot_marks& aMarks) -> bool;
 
 	/// \brief The profile's Discuss preferences.
 	struct discuss_preferences

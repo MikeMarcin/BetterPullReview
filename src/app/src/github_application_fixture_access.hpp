@@ -95,6 +95,10 @@ namespace bpr::app::detail {
 		/// outdated and two questions of the viewer's nobody answered, for
 		/// judging Discuss's Threads you're in.
 		threads_im_in_v1,
+		/// [[BPR-NNNN]]. conversations-v1 with five threads by two GitHub
+		/// Apps: three the bots' alone, one a person answered and one a
+		/// deleted account answered, for judging Threads' Hide bot threads.
+		bot_threads_v1,
 		/// [[BPR-1676]]. A made-up game engine pull request whose code changes
 		/// in place, with eight labelled threads on the changed lines, for the
 		/// promotional captures.

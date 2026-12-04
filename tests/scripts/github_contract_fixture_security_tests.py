@@ -369,6 +369,14 @@ FIXTURES = {
         "mirrors": None,
         "response_fields": {"ListReviewThreads": "synthetic"},
     },
+    # [[BPR-NNNN]]. conversations-v1 with threads by two GitHub Apps, written
+    # by scripts/build_bot_threads_fixture.py.
+    "bot-threads-v1": {
+        "host": HOSTS["github-com"],
+        "identity": Identity("bpr-fixtures", "conversations", 418),
+        "mirrors": None,
+        "response_fields": {"ListReviewThreads": "synthetic"},
+    },
     # [[BPR-1676]]. The promotional captures' pull request, written by
     # scripts/build_promo_fixture.py.
     "promo-v1": {

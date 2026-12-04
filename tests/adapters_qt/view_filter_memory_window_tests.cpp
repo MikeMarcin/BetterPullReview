@@ -247,6 +247,72 @@ namespace {
 		process_events();
 		expect(mine->isChecked() && !replies->isChecked() && !panel->cards()->filters().RepliesToMe, "and the next pull request opens so");
 	}
+
+	/// \brief [[BPR-NNNN]]. Threads' Hide bot threads is remembered as the
+	/// other filters are, and a fresh profile shows bot threads.
+	void test_hide_bot_threads_is_remembered_for_the_next_pull_request()
+	{
+		auto                 memory = profile_memory{ };
+		qt::workbench_window window;
+		memory.attach(window);
+		open_pull_request(window);
+		window.choose_modality(qt::review_modality::threads);
+		process_events();
+		auto* const chip = threads_chip(window, "threadFinderHideBots");
+		expect(!chip->isChecked() && !window.finder()->filters().HideBots, "a fresh profile shows bot threads");
+		chip->click();
+		process_events();
+		expect(memory.Defaults.Threads == core::view_filter_choice{ .HideBots = true } && window.view_filters().Threads.HideBots, "a press is remembered as Threads' choice");
+		expect(!memory.Defaults.Discuss && !memory.Defaults.ReviewComments, "and as no other view's");
+		open_pull_request(window);
+		window.choose_modality(qt::review_modality::threads);
+		process_events();
+		expect(chip->isChecked() && window.finder()->filters().HideBots, "the next pull request opens with it on");
+		chip->click();
+		process_events();
+		expect(memory.Defaults.Threads == core::view_filter_choice{ }, "turned off, it is remembered off");
+		open_pull_request(window);
+		window.choose_modality(qt::review_modality::threads);
+		process_events();
+		expect(!chip->isChecked() && !window.finder()->filters().HideBots, "and the next pull request opens with it off");
+	}
+
+	/// \brief [[BPR-NNNN]]. The owner: Threads' Hide bot threads uses the rule
+	/// Discuss folds bots by. Through one window, with the repository's marks
+	/// the window hands both, Discuss and Threads call the same authors bots,
+	/// before and after a mark.
+	void test_discuss_and_threads_classify_the_same_authors()
+	{
+		auto                 memory = profile_memory{ };
+		qt::workbench_window window;
+		memory.attach(window);
+		auto preferences = core::discuss_preferences{ };
+		window.set_discuss_preferences([&preferences] { return preferences; },
+									   [&preferences](const std::string& aRepository, const std::string& aLogin, const bool aBot) {
+										   preferences = core::mark_author(std::move(preferences), aRepository, aLogin, aBot);
+									   });
+		auto pullRequest           = application::github_pull_request_projection{ .ReviewThreadsAvailable = true };
+		pullRequest.Hostname       = "github.com";
+		pullRequest.Owner          = "bpr-fixtures";
+		pullRequest.RepositoryName = "conversations";
+		window.publish(application::github_presentation_update{ .PullRequest = pullRequest });
+		process_events();
+		const auto  repository = core::repository_mark_key("github.com", "bpr-fixtures", "conversations");
+		auto* const discuss    = window.conversation_panel()->cards();
+		auto* const threads    = window.finder();
+		const auto  agree      = [&](const std::string_view aWhen) {
+			for (const auto login : { "github-actions[bot]", "Fixture-Lint[BOT]", "[bot]", "botanist", "jiayin", "ghost", "", "release-helper", "codecov[bot]" }) {
+				expect(discuss->treats_as_bot(login) == threads->treats_as_bot(login), std::string{ "Discuss and Threads agree on " } + login + " " + std::string{ aWhen });
+			}
+		};
+		agree("by GitHub alone");
+		expect(threads->treats_as_bot("codecov[bot]") && !threads->treats_as_bot("release-helper") && !threads->treats_as_bot(""), "GitHub's Apps are bots, a person or a deleted account is not");
+		preferences = core::mark_author(core::mark_author(std::move(preferences), repository, "release-helper", true), repository, "codecov[bot]", false);
+		window.set_discuss_preferences([&preferences] { return preferences; }, { });
+		process_events();
+		agree("after the repository's marks");
+		expect(threads->treats_as_bot("release-helper") && !threads->treats_as_bot("codecov[bot]"), "both take the marks");
+	}
 }
 
 auto main(int argc, char** argv) -> int
@@ -256,6 +322,8 @@ auto main(int argc, char** argv) -> int
 	test_the_first_filter_preference_seeds_review_comments_and_a_settings_choice_is_remembered();
 	test_fold_bots_is_remembered_for_the_next_pull_request();
 	test_replies_and_threads_youre_in_are_remembered_for_the_next_pull_request();
+	test_hide_bot_threads_is_remembered_for_the_next_pull_request();
+	test_discuss_and_threads_classify_the_same_authors();
 	std::cout << "view-filter-memory-window:pass\n";
 	return EXIT_SUCCESS;
 }

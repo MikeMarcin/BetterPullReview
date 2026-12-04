@@ -13304,6 +13304,21 @@ auto main(int argc, char** argv) -> int
 					.ExpectedConversationRows = 23,
 					.ExpectedThreadId         = std::nullopt,
 				};
+			} else if (*fixture == "bot-threads-v1") {
+				// [[BPR-NNNN]]. conversations-v1 with threads by two GitHub
+				// Apps; see `scripts/build_bot_threads_fixture.py`.
+				selectedFixture        = bpr::app::detail::github_public_path_fixture::bot_threads_v1;
+				fixtureName            = "bot-threads-v1";
+				expectedActiveHostText = "github.com";
+				fixtureExpectations    = {
+					.Owner                    = "bpr-fixtures",
+					.Repository               = "conversations",
+					.Number                   = 418,
+					.ExpectedTitle            = "Keep the selected conversation across a rebuild",
+					.ExpectedAccountText      = "fixture-author (@fixture-author)",
+					.ExpectedConversationRows = 26,
+					.ExpectedThreadId         = std::nullopt,
+				};
 			} else if (*fixture == "promo-v1") {
 				// [[BPR-1676]]. The promotional captures' pull request; see
 				// `scripts/build_promo_fixture.py`.
@@ -13887,7 +13902,8 @@ auto main(int argc, char** argv) -> int
 		}
 		fixtureOptions.RepeatReadSessions = fixtureOptions.RepeatReadSessions || attendedUnknownReviewLook || attendedFinishReviewLook;
 		// [[BPR-1293]]. On conversations-v1 after the file, its read state;
-		// [[BPR-1676]] on promo-v1 too, and [[BPR-2471]] threads-im-in-v1.
+		// [[BPR-1676]] on promo-v1 too, [[BPR-2471]] threads-im-in-v1 and
+		// [[BPR-NNNN]] bot-threads-v1.
 		const auto attendedReadState = launch.has("--attended-read-state");
 		// [[BPR-1086]]. On conventional-comments-v1 after the file, renderer.cpp's
 		// line 12 thread as a published tour stop whose narrative is labelled.
@@ -14065,7 +14081,7 @@ auto main(int argc, char** argv) -> int
 			|| (attendedPreflightLook.has_value()
 				&& (!attendedOpenFile.has_value() || fixtureName != "conventional-comments-v1"
 					|| (*attendedPreflightLook != "native" && *attendedPreflightLook != "text-only" && *attendedPreflightLook != "review")))
-			|| (attendedReadState && (!attendedOpenFile.has_value() || (fixtureName != "conversations-v1" && fixtureName != "promo-v1" && fixtureName != "threads-im-in-v1")))
+			|| (attendedReadState && (!attendedOpenFile.has_value() || (fixtureName != "conversations-v1" && fixtureName != "promo-v1" && fixtureName != "threads-im-in-v1" && fixtureName != "bot-threads-v1")))
 			|| (attendedUnknownReviewLook && (!attendedOpenFile.has_value() || fixtureName != "conventional-comments-v1" || attendedPreflightLook.has_value() || attendedTourStop))
 			|| (attendedFinishReviewLook && (!attendedOpenFile.has_value() || fixtureName != "conventional-comments-v1" || attendedPreflightLook.has_value() || attendedTourStop || attendedUnknownReviewLook))
 			|| (attendedConversationLook && (!attendedOpenFile.has_value() || fixtureName != "conventional-comments-v1" || attendedTourLook || attendedUnknownReviewLook || attendedFinishReviewLook || attendedPreflightLook.has_value()))

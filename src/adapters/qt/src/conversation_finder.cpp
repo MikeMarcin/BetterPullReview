@@ -1312,10 +1312,17 @@ namespace bpr::qt {
 		HideResolved->setObjectName(QStringLiteral("threadFinderHideResolved"));
 		HideResolved->setToolTip(QStringLiteral("Hide resolved threads"));
 		HideResolved->setAccessibleName(HideResolved->toolTip());
+		// [[BPR-NNNN]]. The owner, 2026-12-04: "hide bot threads with no
+		// human comments as a filter option". Beside Hide resolved, off until
+		// chosen; a bot is who Discuss folds as one.
+		HideBots = new finder_chip{ conversation_glyph::bot, false, Bar };
+		HideBots->setObjectName(QStringLiteral("threadFinderHideBots"));
+		HideBots->setAccessibleDescription(QStringLiteral("A bot is a GitHub App, or an author you marked as one in this repository."));
 		LabelChip = new finder_chip{ conversation_glyph::tag, true, Bar };
 		LabelChip->setObjectName(QStringLiteral("threadFinderLabel"));
 		bar->addWidget(OnlyNew);
 		bar->addWidget(HideResolved);
+		bar->addWidget(HideBots);
 		bar->addWidget(LabelChip);
 		// [[BPR-2092]]. My drafts: only my drafts, with how many.
 		// RFC-BPR-0127 ([[BPR-2159]]). It became the state filter: All,
@@ -1414,10 +1421,17 @@ namespace bpr::qt {
 				apply_filters();
 			}
 		});
+		QObject::connect(HideBots, &QAbstractButton::toggled, this, [this](const bool aOn) {
+			if (Filters.HideBots != aOn) {
+				Filters.HideBots = aOn;
+				apply_filters();
+			}
+		});
 		// [[BPR-1844]]. A press or a key, never `set_filters`: only the
 		// reviewer's own change is told, and so remembered.
 		QObject::connect(OnlyNew, &QAbstractButton::clicked, this, [this] { tell_filter_choice(); });
 		QObject::connect(HideResolved, &QAbstractButton::clicked, this, [this] { tell_filter_choice(); });
+		QObject::connect(HideBots, &QAbstractButton::clicked, this, [this] { tell_filter_choice(); });
 		QObject::connect(LabelChip, &QAbstractButton::clicked, this, [this] { open_label_menu(); });
 		QObject::connect(DraftsChip, &QAbstractButton::clicked, this, [this] { open_state_menu(); });
 		QObject::connect(List->selectionModel(), &QItemSelectionModel::currentChanged, this, [this](const QModelIndex& aCurrent) {
@@ -1538,6 +1552,39 @@ namespace bpr::qt {
 		Dirty  = true;
 		if (isVisible()) {
 			refresh();
+		}
+	}
+
+	void conversation_finder::set_author_bots(core::author_bot_marks aMarks)
+	{
+		if (BotMarks == aMarks) {
+			return;
+		}
+		BotMarks = std::move(aMarks);
+		if (Dirty) {
+			// The next rebuild decides with them.
+			return;
+		}
+		decide_bots();
+		apply_filters();
+	}
+
+	auto conversation_finder::treats_as_bot(const std::string_view aLogin) const -> bool
+	{
+		return core::author_is_bot(aLogin, BotMarks);
+	}
+
+	void conversation_finder::decide_bots()
+	{
+		auto authors = std::vector<std::string>{ };
+		auto views   = std::vector<std::string_view>{ };
+		for (auto& conversation : Conversations) {
+			authors.clear();
+			for (const auto& post : conversation.Posts) {
+				authors.push_back(post.Author.toStdString());
+			}
+			views.assign(authors.begin(), authors.end());
+			conversation.BotsAlone = !conversation.Draft && core::bots_alone(views, BotMarks);
 		}
 	}
 
@@ -1801,9 +1848,11 @@ namespace bpr::qt {
 			const QSignalBlocker search{ Search };
 			const QSignalBlocker onlyNew{ OnlyNew };
 			const QSignalBlocker hideResolved{ HideResolved };
+			const QSignalBlocker hideBots{ HideBots };
 			Search->setText(Filters.Search);
 			OnlyNew->setChecked(Filters.OnlyNew);
 			HideResolved->setChecked(Filters.HideResolved);
+			HideBots->setChecked(Filters.HideBots);
 		}
 		apply_filters();
 	}
@@ -1816,7 +1865,7 @@ namespace bpr::qt {
 	void conversation_finder::tell_filter_choice() const
 	{
 		if (FilterChoiceDispatch) {
-			FilterChoiceDispatch(core::view_filter_choice{ .OnlyNew = Filters.OnlyNew, .HideResolved = Filters.HideResolved });
+			FilterChoiceDispatch(core::view_filter_choice{ .OnlyNew = Filters.OnlyNew, .HideResolved = Filters.HideResolved, .HideBots = Filters.HideBots });
 		}
 	}
 
@@ -1990,6 +2039,11 @@ namespace bpr::qt {
 		return HideResolved;
 	}
 
+	auto conversation_finder::hide_bots_button() const noexcept -> QAbstractButton*
+	{
+		return HideBots;
+	}
+
 	auto conversation_finder::label_button() const noexcept -> QAbstractButton*
 	{
 		return LabelChip;
@@ -2084,6 +2138,7 @@ namespace bpr::qt {
 				conversation.Resolved = projected->second;
 			}
 		}
+		decide_bots();
 		// [[BPR-2092]]. Every saved draft of mine, in its file's group, which
 		// it opens when no thread does. The draft open in the drawer is its
 		// saved row when it has one.
@@ -2210,6 +2265,9 @@ namespace bpr::qt {
 			if (Filters.HideResolved && aConversation.Resolved) {
 				return false;
 			}
+			if (Filters.HideBots && aConversation.BotsAlone) {
+				return false;
+			}
 			if (const auto* const members = label_members(); members != nullptr && !members->contains(aConversation.Id)) {
 				return false;
 			}
@@ -2279,6 +2337,12 @@ namespace bpr::qt {
 		const auto onlyNew = QStringLiteral("Only threads with new replies (%1)").arg(fresh);
 		OnlyNew->setToolTip(onlyNew);
 		OnlyNew->setAccessibleName(onlyNew);
+		// [[BPR-NNNN]]. How many threads it hides, as Only new says how many
+		// it shows.
+		const auto bots     = static_cast<std::size_t>(std::ranges::count_if(Conversations, &finder_conversation::BotsAlone));
+		const auto hideBots = QStringLiteral("Hide bot threads with no human comment (%1)").arg(bots);
+		HideBots->setToolTip(hideBots);
+		HideBots->setAccessibleName(hideBots);
 		LabelChip->set_mark(Filters.Label);
 		LabelChip->set_on(Filters.Label.has_value());
 		const auto label = Filters.Label.has_value() ? QStringLiteral("Only threads with a %1").arg(feedback_label_text(*Filters.Label))
@@ -2306,7 +2370,7 @@ namespace bpr::qt {
 	void conversation_finder::refresh_colours()
 	{
 		const auto colours = note_colours_of(palette(), New, Route);
-		for (auto* const chip : { OnlyNew, HideResolved, LabelChip, DraftsChip }) {
+		for (auto* const chip : { OnlyNew, HideResolved, HideBots, LabelChip, DraftsChip }) {
 			if (chip != nullptr) {
 				chip->set_colours(colours, MarkTheme);
 			}

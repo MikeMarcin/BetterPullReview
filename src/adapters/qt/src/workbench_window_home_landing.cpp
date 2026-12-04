@@ -240,6 +240,7 @@ namespace bpr::qt {
 			auto filters         = Finder->filters();
 			filters.OnlyNew      = ViewFilters.Threads.OnlyNew;
 			filters.HideResolved = ViewFilters.Threads.HideResolved;
+			filters.HideBots     = ViewFilters.Threads.HideBots;
 			Finder->set_filters(std::move(filters));
 		}
 	}
@@ -281,6 +282,11 @@ namespace bpr::qt {
 		const auto preferences = DiscussPreferencesRead ? DiscussPreferencesRead() : core::discuss_preferences{ };
 		if (ConversationPanel != nullptr && ConversationPanel->cards() != nullptr) {
 			ConversationPanel->cards()->set_author_bots(core::marks_of(preferences, DiscussRepository));
+		}
+		// [[BPR-NNNN]]. Threads' Hide bot threads asks who is a bot by the
+		// same marks, so Threads and Discuss never disagree.
+		if (Finder != nullptr) {
+			Finder->set_author_bots(core::marks_of(preferences, DiscussRepository));
 		}
 	}
 

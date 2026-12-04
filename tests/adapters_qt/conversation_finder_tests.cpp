@@ -1121,6 +1121,94 @@ namespace {
 		}
 	}
 
+	/// \brief [[BPR-NNNN]]. Hide bot threads: beside Hide resolved, off at
+	/// first, it hides exactly the threads no person wrote in, by the rule
+	/// and marks Discuss folds bots by, and is told when pressed.
+	void test_hide_bot_threads()
+	{
+		const auto path = std::string{ "src/engine/renderer.cpp" };
+		auto       made = std::vector<conversation>{ };
+		add_flat(made, "b1", path, 10, { { "fixture-lint[bot]", "warning: `<vector>` is included and unused." } });
+		add_flat(made, "b2", path, 20, { { "fixture-lint[bot]", "warning: a long line." }, { "Fixture-Coverage[BOT]", "Coverage of this line fell to 40%." } });
+		add_flat(made, "m1", path, 30, { { "fixture-lint[bot]", "warning: shadowed `width`." }, { "jiayin", "Renamed it." } });
+		add_flat(made, "h1", path, 40, { { "tbutler", "question: Why clear twice?" } });
+		add_flat(made, "g1", path, 50, { { "fixture-lint[bot]", "warning: magic number." }, { "", "It is the frame budget." } });
+		add_flat(made, "k1", path, 60, { { "release-helper", "Release notes updated." } });
+		auto issue        = conversation{ };
+		issue.Id          = "issue-comment:bot";
+		issue.Kind        = application::github_conversation_kind::issue_comment;
+		issue.AuthorLogin = "fixture-coverage[bot]";
+		issue.Body        = "Coverage report: 81%.";
+		made.push_back(issue);
+
+		auto finder = qt::conversation_finder{ };
+		auto told   = std::vector<core::view_filter_choice>{ };
+		finder.set_filter_choice_dispatch([&told](const core::view_filter_choice aChoice) { told.push_back(aChoice); });
+		finder.resize(900, 600);
+		finder.adopt(made);
+		finder.show();
+		QApplication::processEvents();
+		auto* const chip = finder.hide_bots_button();
+		expect(chip != nullptr && chip->objectName() == QStringLiteral("threadFinderHideBots") && chip->isCheckable() && !chip->isChecked() && chip->isVisible(),
+			   "Hide bot threads is a chip on the bar, off at first");
+		expect(chip->focusPolicy() == Qt::StrongFocus && chip->accessibleName() == QStringLiteral("Hide bot threads with no human comment (3)") && chip->toolTip() == chip->accessibleName()
+				   && chip->accessibleDescription().contains(QStringLiteral("GitHub App")),
+			   "it names itself and how many threads it hides, to the pointer and to a screen reader");
+		const auto all = std::vector<std::string>{ "b1", "b2", "m1", "h1", "g1", "k1" };
+		expect(std::ranges::all_of(all, [&finder](const std::string& aId) { return has_row_of(finder, aId); }), "off, every thread is listed");
+
+		chip->click();
+		QApplication::processEvents();
+		expect(finder.filters().HideBots && !told.empty() && told.back() == core::view_filter_choice{ .HideBots = true }, "a press hides them and is told, to be remembered");
+		expect(!has_row_of(finder, "b1") && !has_row_of(finder, "b2"), "a thread only bots wrote in is hidden, one bot or two, in any case");
+		expect(has_row_of(finder, "m1") && has_row_of(finder, "h1"), "a bot's thread a person answered stays, as does a person's");
+		expect(has_row_of(finder, "g1"), "a reply from a deleted account counts as a person's");
+		expect(has_row_of(finder, "k1"), "an author GitHub does not call a bot stays");
+		if (const auto prefix = qEnvironmentVariable("BPR_QT_FINDER_RENDER_PATH"); !prefix.isEmpty()) {
+			expect(finder.grab().toImage().save(prefix + QStringLiteral("-hide-bots.png")), "the Hide bot threads render is saved");
+		}
+		const auto pathless = finder.shown_keys();
+		expect(std::ranges::none_of(pathless, [](const std::string& aKey) { return aKey.starts_with("row:issue-comment:bot/"); }), "a bot's pull request comment is hidden under Not on a file too");
+
+		// Discuss's marks: an author marked as a bot is one here too.
+		const auto repository = core::repository_mark_key("github.com", "bpr-fixtures", "engine");
+		const auto marked     = core::mark_author({ }, repository, "release-helper", true);
+		finder.set_author_bots(core::marks_of(marked, repository));
+		QApplication::processEvents();
+		expect(finder.treats_as_bot("release-helper") && !has_row_of(finder, "k1") && chip->accessibleName().endsWith(QStringLiteral("(4)")), "Mark as bot in Discuss hides that author's threads here");
+		finder.set_author_bots({ });
+		QApplication::processEvents();
+		expect(has_row_of(finder, "k1"), "and the mark undone lists them again");
+
+		// The keyboard toggles it as it does the other chips.
+		chip->setFocus(Qt::OtherFocusReason);
+		key(*chip, Qt::Key_Space, QStringLiteral(" "));
+		auto release = QKeyEvent{ QEvent::KeyRelease, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" ") };
+		QApplication::sendEvent(chip, &release);
+		QApplication::processEvents();
+		expect(!chip->isChecked() && !finder.filters().HideBots && has_row_of(finder, "b1") && told.back() == core::view_filter_choice{ }, "Space turns it off and that is told");
+
+		// Nothing left: the empty page's Show all threads turns it off too.
+		auto filters     = finder.filters();
+		filters.HideBots = true;
+		filters.Search   = QStringLiteral("Coverage of this line");
+		finder.set_filters(filters);
+		QApplication::processEvents();
+		auto* const pages = finder.findChild<QStackedWidget*>(QStringLiteral("threadFinderPages"));
+		expect(chip->isChecked() && pages != nullptr && pages->currentWidget()->objectName() == QStringLiteral("threadFinderEmpty"), "a search only a hidden bot thread matches shows the empty page");
+		auto* const reset = finder.findChild<QAbstractButton*>(QStringLiteral("threadFinderEmptyReset"));
+		expect(reset != nullptr, "the empty page offers Show all threads");
+		reset->click();
+		QApplication::processEvents();
+		expect(!chip->isChecked() && !finder.filters().HideBots && has_row_of(finder, "b2") && told.back() == core::view_filter_choice{ }, "Show all threads shows the bots' threads again");
+
+		// A thread a link asks for is shown even when the filter hid it.
+		finder.set_filters({ .HideBots = true });
+		QApplication::processEvents();
+		auto cleared = false;
+		expect(finder.reveal("review-thread:b1", { }, &cleared) && cleared && !finder.filters().HideBots, "revealing a hidden bot thread clears the filter");
+	}
+
 	/// \brief Nothing on a file: the page says so and where the rest is read.
 	void test_nothing_on_a_file()
 	{
@@ -1276,6 +1364,7 @@ int main(int aArgc, char** aArgv)
 	test_rows_fill_the_reading_width();
 	test_rows_show_one_clean_line();
 	test_renders();
+	test_hide_bot_threads();
 	test_nothing_on_a_file();
 	test_a_projected_resolution_changes_the_row_without_a_rebuild();
 	std::cout << "conversation-finder-tests:pass\n";

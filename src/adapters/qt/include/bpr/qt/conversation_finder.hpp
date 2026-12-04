@@ -4,6 +4,7 @@
 #include "bpr/application/github_projection.hpp"
 #include "bpr/application/overview_feedback.hpp"
 #include "bpr/core/diff_model.hpp"
+#include "bpr/core/discuss_preferences.hpp"
 #include "bpr/core/view_filter_memory.hpp"
 #include "bpr/core/workbench_interaction.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
@@ -129,6 +130,10 @@ namespace bpr::qt {
 		/// RFC-BPR-0127 ([[BPR-2159]]). One of my Local comments: `Draft` is
 		/// also set (it is mine and unsent); its `Id` is `local:<identity>`.
 		bool Local = false;
+		/// [[BPR-NNNN]]. Every post is a bot's, by the rule Discuss folds
+		/// bots by (`core::bots_alone`) and this repository's marks. Never
+		/// set on one of mine.
+		bool BotsAlone = false;
 	};
 
 	/// \brief The rows a conversation draws as.
@@ -172,6 +177,9 @@ namespace bpr::qt {
 		bool OnlyNew = false;
 		/// Hide resolved conversations.
 		bool HideResolved = false;
+		/// [[BPR-NNNN]]. Hide bot threads with no human comment
+		/// (`finder_conversation::BotsAlone`).
+		bool HideBots = false;
 		/// Only conversations whose label this is ([[BPR-1087]]'s counting).
 		std::optional<core::feedback_label> Label;
 		/// RFC-BPR-0127 ([[BPR-2159]]), from [[BPR-2092]]'s My drafts. Which
@@ -295,6 +303,12 @@ namespace bpr::qt {
 		/// place and filters again; it is not rebuilt.
 		void present_thread_resolutions(std::map<std::string, bool> aResolved);
 		void set_viewer_login(const QString& aLogin);
+		/// \brief [[BPR-NNNN]]. This repository's bot marks, the ones Discuss
+		/// folds by; a built list decides its threads again and filters.
+		void set_author_bots(core::author_bot_marks aMarks);
+		/// \brief [[BPR-NNNN]]. Whether Threads treats the login as a bot:
+		/// `core::author_is_bot` with the marks it holds.
+		[[nodiscard]] auto treats_as_bot(std::string_view aLogin) const -> bool;
 		/// \brief [[BPR-1087]]'s conversations per label; none before counts.
 		void set_labels(std::optional<application::conversation_labels_projection> aLabels);
 		void set_label_marks(const feedback_mark_theme& aTheme);
@@ -409,6 +423,8 @@ namespace bpr::qt {
 		[[nodiscard]] auto search_field() const noexcept -> QLineEdit*;
 		[[nodiscard]] auto only_new_button() const noexcept -> QAbstractButton*;
 		[[nodiscard]] auto hide_resolved_button() const noexcept -> QAbstractButton*;
+		/// \brief [[BPR-NNNN]]. Hide bot threads, beside Hide resolved.
+		[[nodiscard]] auto hide_bots_button() const noexcept -> QAbstractButton*;
 		/// \brief RFC-BPR-0127 ([[BPR-2159]]), once My drafts: the state
 		/// filter, naming its choice and its count; it opens the four choices.
 		[[nodiscard]] auto drafts_button() const noexcept -> QAbstractButton*;
@@ -442,7 +458,9 @@ namespace bpr::qt {
 		struct row_geometry;
 		struct bead;
 
-		void               rebuild();
+		void rebuild();
+		/// [[BPR-NNNN]]. Each conversation's `BotsAlone`, from the marks.
+		void               decide_bots();
 		void               apply_filters(bool aKeepCursor = true);
 		[[nodiscard]] auto matches(const finder_conversation& aConversation) const -> bool;
 		[[nodiscard]] auto label_members() const -> const std::set<std::string>*;
@@ -483,6 +501,7 @@ namespace bpr::qt {
 		std::map<std::string, bool>                                ProjectedResolutions;
 		bool                                                       ReadStateKnown = false;
 		QString                                                    Viewer;
+		core::author_bot_marks                                     BotMarks;
 		std::optional<application::conversation_labels_projection> Labels;
 		std::map<core::feedback_label, std::set<std::string>>      LabelMembers;
 		feedback_mark_theme                                        MarkTheme;
@@ -538,6 +557,7 @@ namespace bpr::qt {
 		QLineEdit*            Search       = nullptr;
 		finder_chip*          OnlyNew      = nullptr;
 		finder_chip*          HideResolved = nullptr;
+		finder_chip*          HideBots     = nullptr;
 		finder_chip*          LabelChip    = nullptr;
 		finder_chip*          DraftsChip   = nullptr;
 		std::optional<QColor> Attention;
