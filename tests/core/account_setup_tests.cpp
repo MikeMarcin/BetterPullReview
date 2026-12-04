@@ -320,6 +320,54 @@ namespace {
 		expect(closed.State.Phase == account_setup_phase::idle && !closed.State.Automatic, "finishing clears how it began");
 	}
 
+	/// [[BPR-2502]]. A chosen account the server cannot be reached for is not
+	/// the first run: Home keeps it, says why, and checks again by itself only
+	/// when the network was the cause.
+	void test_unreachable_account_is_not_first_run()
+	{
+		using core::account_unreachable_cause;
+		using core::github_reason_code;
+		using core::github_status;
+		using core::home_account_presence;
+		const auto decide = [](const github_status aStatus, const bool aChosen, const github_reason_code aReason = github_reason_code::none, const bool aPreview = false) {
+			auto facts          = core::home_account_facts{ };
+			facts.Status        = aStatus;
+			facts.AccountChosen = aChosen;
+			facts.Reason        = aReason;
+			facts.PublicPreview = aPreview;
+			return core::decide_home_account(facts);
+		};
+		const auto fresh = decide(github_status::no_profile, false);
+		expect(fresh.Presence == home_account_presence::signed_out && fresh.BeginsSetup && !fresh.KeepsAccountSurface, "a window with no account is the first run");
+		const auto checking = decide(github_status::establishing_session, true);
+		expect(checking.Presence == home_account_presence::connecting && !checking.BeginsSetup, "a remembered account being checked is not the first run");
+		const auto offline = decide(github_status::session_failed, true, github_reason_code::network_unavailable);
+		expect(offline.Presence == home_account_presence::unreachable && offline.Cause == account_unreachable_cause::network, "an unreachable server keeps the configured account, said as the network");
+		expect(!offline.BeginsSetup && offline.KeepsAccountSurface && offline.RechecksAutomatically, "unreachable is not unconfigured: no first run, the lists stay, and Home checks again");
+		const auto pending = decide(github_status::session_failed, true);
+		expect(pending.Presence == home_account_presence::unreachable && pending.Cause == account_unreachable_cause::unknown && !pending.BeginsSetup,
+			   "before its reason arrives a failure is still never the first run");
+		const auto slow = decide(github_status::session_failed, true, github_reason_code::timed_out);
+		expect(slow.Cause == account_unreachable_cause::network && slow.RechecksAutomatically, "a timeout is the network");
+		const auto refused = decide(github_status::session_failed, true, github_reason_code::authentication_failed);
+		expect(refused.Presence == home_account_presence::unreachable && refused.Cause == account_unreachable_cause::authentication && !refused.RechecksAutomatically && !refused.BeginsSetup,
+			   "a refused account is said as authentication and not checked again by itself");
+		const auto missing = decide(github_status::session_failed, true, github_reason_code::cli_unavailable);
+		expect(missing.Cause == account_unreachable_cause::github_cli && !missing.RechecksAutomatically && missing.KeepsAccountSurface, "gh missing is said as gh");
+		const auto garbled = decide(github_status::session_failed, true, github_reason_code::malformed_response);
+		expect(garbled.Cause == account_unreachable_cause::server && !garbled.BeginsSetup, "an unusable answer is the server's");
+		const auto stopped = decide(github_status::session_cancelled, true, github_reason_code::network_unavailable);
+		expect(stopped.Presence == home_account_presence::unreachable && stopped.Cause == account_unreachable_cause::interrupted && !stopped.RechecksAutomatically, "a stopped check keeps the account");
+		const auto nobody = decide(github_status::session_failed, false, github_reason_code::network_unavailable);
+		expect(nobody.Presence == home_account_presence::signed_out && nobody.BeginsSetup, "a failure with no account chosen is still signed out");
+		const auto preview = decide(github_status::session_ready, true, github_reason_code::none, true);
+		expect(preview.Presence == home_account_presence::signed_out && preview.BeginsSetup && !preview.KeepsAccountSurface, "a public preview has no account");
+		const auto ready = decide(github_status::pull_request_failed, true);
+		expect(ready.Presence == home_account_presence::signed_in && ready.KeepsAccountSurface && !ready.BeginsSetup, "a refused pull request leaves the account signed in");
+		expect(decide(github_status::session_failed, true, github_reason_code::network_unavailable) == offline, "equal facts decide equally");
+		expect(core::stable_name(home_account_presence::unreachable) == "unreachable" && core::stable_name(account_unreachable_cause::github_cli) == "github_cli", "presence and cause have stable names");
+	}
+
 	void test_determinism_and_names()
 	{
 		const auto state = apply(at_github_com(), core::choose_account_setup_way{ .Way = account_setup_way::github_cli }).State;
@@ -346,6 +394,7 @@ auto main() -> int
 	test_github_cli_way();
 	test_restart_finish_and_sessions();
 	test_automatic_setup_is_superseded();
+	test_unreachable_account_is_not_first_run();
 	test_determinism_and_names();
 	std::cout << "account-setup-tests:pass\n";
 	return EXIT_SUCCESS;

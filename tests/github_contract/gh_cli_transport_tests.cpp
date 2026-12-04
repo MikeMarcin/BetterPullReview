@@ -1453,6 +1453,16 @@ namespace {
 		process.Result = github_cli_process_success{ .StandardOutput = "fixed synthetic process failure without framing", .ExitCode = 1 };
 		expect(std::get<github_wire_error>(transport.perform(request, { })).Error.Failure == application::github_provider_failure::malformed_response, "unframed nonzero output is redacted malformed response");
 		expect(std::get<github_capability_probe_wire_error>(transport.perform_capability_probe(probe, { })).Error.Failure == application::github_provider_failure::malformed_response, "probe also rejects unframed nonzero output");
+
+		// [[BPR-2502]]. gh that cannot reach its host (offline, off the VPN, an
+		// Enterprise server down for maintenance) fails with nothing on
+		// standard output. That is the network, never a malformed answer, so
+		// Home can say the server could not be reached.
+		process.Result = github_cli_process_success{ .StandardOutput = std::string{ }, .ExitCode = 1 };
+		expect(std::get<github_wire_error>(transport.perform(request, { })).Error.Failure == application::github_provider_failure::network, "a gh run with no answer at all is the network");
+		expect(std::get<github_capability_probe_wire_error>(transport.perform_capability_probe(probe, { })).Error.Failure == application::github_provider_failure::network, "the probe says the same");
+		process.Result = github_cli_process_success{ .StandardOutput = std::string{ }, .ExitCode = 0 };
+		expect(std::get<github_wire_error>(transport.perform(request, { })).Error.Failure == application::github_provider_failure::malformed_response, "an empty answer from a successful run stays malformed");
 	}
 
 	auto test_nonzero_graphql_errors() -> void

@@ -427,7 +427,9 @@ namespace bpr::qt {
 		connect(AccountAction, &QAction::triggered, this, [this] {
 			// RFC-BPR-0032 amendment r1. Signed out, the account button opens the
 			// account setup; with an account, the page that manages it.
-			if (!session_signed_in() && AccountSetupDispatch) {
+			// [[BPR-2502]]. An unreachable account is still an account: the
+			// button opens its page, not the first run.
+			if (!session_signed_in() && home_account().Presence != core::home_account_presence::unreachable && AccountSetupDispatch) {
 				begin_account_setup();
 				return;
 			}

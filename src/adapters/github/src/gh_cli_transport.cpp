@@ -2240,6 +2240,9 @@ namespace bpr::adapters::github::detail {
 		if (!result) {
 			return wire_error(aRequest, process_failure(result.error()));
 		}
+		if (gh_cli_unanswered(result->StandardOutput, result->ExitCode)) {
+			return wire_error(aRequest, application::github_provider_failure::network);
+		}
 		auto response = parse_gh_cli_response(result->StandardOutput, false, aRequest.Wire.Operation == read_operation::list_notifications);
 		if (insights_channel()) {
 			insights_channel()->request(insights_resource_for(aRequest.Wire.Operation), insights_category_for(aRequest.Wire.Operation), response ? &*response : nullptr, 0);
@@ -2595,6 +2598,9 @@ namespace bpr::adapters::github::detail {
 		}
 		if (!result) {
 			return error(process_failure(result.error()));
+		}
+		if (gh_cli_unanswered(result->StandardOutput, result->ExitCode)) {
+			return error(application::github_provider_failure::network);
 		}
 		auto parsed = parse_gh_cli_response(result->StandardOutput);
 		if (insights_channel()) {

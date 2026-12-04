@@ -550,6 +550,11 @@ namespace bpr::qt {
 		return CurrentStatus;
 	}
 
+	auto github_session_panel::diagnostic_reason() const noexcept -> core::github_reason_code
+	{
+		return LastDiagnosticReason.value_or(core::github_reason_code::none);
+	}
+
 	void github_session_panel::apply_kept_grant(const core::github_reason_code aReason, const bool aAccountMismatch)
 	{
 		if (CurrentStatus != core::github_status::session_failed) {

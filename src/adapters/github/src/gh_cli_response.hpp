@@ -46,6 +46,19 @@ namespace bpr::adapters::github::detail {
 			|| aName == "x-ratelimit-resource" || aName == "retry-after";
 	}
 
+	/// \brief [[BPR-2502]]. Whether `gh api --include` failed without
+	/// printing any response at all.
+	///
+	/// \details gh prints the status line of every answer it receives, an
+	/// error status included. A failed run with nothing on standard output
+	/// never had an answer: the host could not be reached (offline, off the
+	/// VPN, a server down for maintenance), and gh said so only on standard
+	/// error. That is the network, not a malformed response.
+	[[nodiscard]] inline auto gh_cli_unanswered(const std::string_view aOutput, const int aExitCode) noexcept -> bool
+	{
+		return aExitCode != 0 && aOutput.empty();
+	}
+
 	// gh 2.96.0 processResponse prints an LF status line, CRLF headers and
 	// a CRLF separator, then copies the uncolored body without HTTP framing.
 	/// \details [[BPR-1736]]. With `aServerVersion`, for a review mutation's
