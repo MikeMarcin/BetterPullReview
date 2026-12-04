@@ -31,7 +31,7 @@ the functional core or Qt presentation adapter.
   and documented help exit 129; it carries no credentials or repository input.
   No other local Git request opts into nonzero output, but for the two
   requests of the reviewer's Fetch the full head into a linked clone
-  ([[BPR-NNNN]]): its `rev-parse` of the clone's shape and its `update-ref`
+  ([[BPR-2499]]): its `rev-parse` of the clone's shape and its `update-ref`
   of the private ref. A completed
   `gh repo clone` opts in (`ClassifyCloneError`) to one fixed class of Git's
   standard error, `core::git_clone_error` ([[BPR-2497]]): the runner
@@ -132,7 +132,7 @@ the functional core or Qt presentation adapter.
   manually to repair it", 2026-12-03): a clone far behind the head otherwise
   leaves the agent only the pull request's files until it is pulled. Every
   question's own delta keeps the limit.
-- [[BPR-NNNN]]. `fetch_into_linked_clone` is the one write to a reviewer's
+- [[BPR-2499]]. `fetch_into_linked_clone` is the one write to a reviewer's
   linked clone (owner, 2026-12-03: "A fetch isn't the same as changing the
   actual checked out code tree, it's just adding stuff to the .git folder
   which should be fine"). The `gh` clone still writes only its temporary

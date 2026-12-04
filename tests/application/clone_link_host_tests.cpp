@@ -346,7 +346,7 @@ namespace {
 		failed.Host->fetch_full_head();
 		expect(failed.wait([&failed] { return failed.view().FullHead == state::failed; }), "a failed fetch says so");
 
-		// [[BPR-NNNN]]. A linked clone another Git command holds a lock in,
+		// [[BPR-2499]]. A linked clone another Git command holds a lock in,
 		// and one that cannot take the head, each say so.
 		for (const auto& [outcome, said] : std::array{ std::pair{ application::managed_clone_failure::clone_busy, state::busy },
 													   std::pair{ application::managed_clone_failure::clone_unsuitable, state::unsuitable } }) {

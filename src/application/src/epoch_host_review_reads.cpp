@@ -466,7 +466,7 @@ namespace bpr::application {
 		case failure::malformed_response:
 		case failure::consumer_rejected:
 		case failure::collision_detected:
-		// [[BPR-NNNN]]. Only the fetch into the linked clone says these.
+		// [[BPR-2499]]. Only the fetch into the linked clone says these.
 		case failure::clone_busy:
 		case failure::clone_unsuitable:
 			break;
@@ -548,7 +548,7 @@ namespace bpr::application {
 	/// \details What the linked clone lacks of the head, through the
 	/// review's own lease and under its identity checks, on the kept clone's
 	/// runner: no per-file or time limit, cancelled by `aStop`. Only a head
-	/// the review's copy holds is fetched. [[BPR-NNNN]], owner 2026-12-03:
+	/// the review's copy holds is fetched. [[BPR-2499]], owner 2026-12-03:
 	/// "A fetch isn't the same as changing the actual checked out code tree,
 	/// it's just adding stuff to the .git folder which should be fine". The
 	/// pack goes into the linked clone's object store, named by a private
@@ -645,7 +645,7 @@ namespace bpr::application {
 		if (!transport || !*transport) {
 			return refused(managed_clone_failure::unavailable, "The review's connection is unavailable. Reopen the review and fetch again.\n");
 		}
-		// [[BPR-NNNN]]. The one write to a reviewer's linked clone.
+		// [[BPR-2499]]. The one write to a reviewer's linked clone.
 		if (auto fetched = (*transport)->fetch_into_linked_clone(request, aStop); !fetched) {
 			const auto& error   = fetched.error();
 			const auto  failure = error.Failure == git_smart_transport_failure::cancelled || aStop.stop_requested() ? managed_clone_failure::cancelled

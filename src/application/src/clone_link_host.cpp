@@ -533,7 +533,7 @@ namespace bpr::application {
 						if (self->Closing || generation != self->FullHeadGeneration) {
 							return;
 						}
-						// A stop offers the fetch again. [[BPR-NNNN]]. A busy
+						// A stop offers the fetch again. [[BPR-2499]]. A busy
 						// clone and one that cannot take the head say so.
 						self->Projection.FullHead = !ended                      ? core::full_head_fetch_state::fetched
 							: *ended == managed_clone_failure::cancelled        ? core::full_head_fetch_state::none

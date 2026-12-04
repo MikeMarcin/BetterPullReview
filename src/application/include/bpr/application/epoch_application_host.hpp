@@ -156,7 +156,7 @@ namespace bpr::application {
 			std::stop_token                 aStop) -> std::expected<void, managed_clone_error>;
 		/// \brief [[BPR-2498]]. The reviewer's Fetch the full head: what the
 		/// linked clone lacks of the review's head, through the review's own
-		/// `gh` lease, without the per-file limit. [[BPR-NNNN]]. Into the
+		/// `gh` lease, without the per-file limit. [[BPR-2499]]. Into the
 		/// linked clone's object store, named by `refs/bpr/pull/<number>/head`
 		/// and nothing else of the clone, so the agent's next copies find the
 		/// head there. Synchronous and long: run it on its own worker, with a

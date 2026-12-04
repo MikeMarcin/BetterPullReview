@@ -24,7 +24,7 @@ namespace bpr::core {
 				.Action     = chat_notice_action::fetch_full_head,
 				.Words      = aAgain ? "Fetch the full head again" : "Fetch the full head",
 				.ShortWords = "Fetch full head",
-				// [[BPR-NNNN]]. Into the linked clone's objects (owner,
+				// [[BPR-2499]]. Into the linked clone's objects (owner,
 				// 2026-12-03: "A fetch isn't the same as changing the actual
 				// checked out code tree").
 				.Tip = "Fetch this pull request's head from GitHub into your linked clone's Git objects, without the 32 MiB per-file limit. Your files, branches and "
@@ -71,7 +71,7 @@ namespace bpr::core {
 			notice.Dismissable = true;
 			notice.Choices.push_back(fetch_full_head_choice(true));
 			break;
-		// [[BPR-NNNN]]. A lock is another Git command's: it is never removed,
+		// [[BPR-2499]]. A lock is another Git command's: it is never removed,
 		// and the fetch is offered again for when that command is done.
 		case full_head_fetch_state::busy:
 			notice.Tone        = chat_notice_tone::danger;
@@ -166,7 +166,7 @@ namespace bpr::core {
 					notice.Choices.push_back({ .Action = chat_notice_action::resend, .Words = "Resend", .Tip = "Send your message to the agent again, with the full head", .Starts = true });
 				}
 			} else if (state == full_head_fetch_state::unsuitable) {
-				// [[BPR-NNNN]]. Fetching again changes nothing.
+				// [[BPR-2499]]. Fetching again changes nothing.
 				notice.Words += " Your linked clone cannot take the head: it is shallow or partial. Pull or unshallow it, then resend.";
 				if (aFacts.ResendOffered) {
 					notice.Choices.push_back({ .Action = chat_notice_action::resend, .Words = "Resend", .Tip = "Send your message to the agent again", .Starts = true });

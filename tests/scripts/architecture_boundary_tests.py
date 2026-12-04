@@ -1600,7 +1600,7 @@ class ArchitectureBoundaryTests(unittest.TestCase):
     def test_only_kept_clone_and_full_head_fetch_drop_the_file_limit(self) -> None:
         # [[BPR-2498]]. The kept clone's runner has no per-file limit: only
         # the GitHub CLI Git transport launches on it, at most three times,
-        # and a question's own delta keeps the limited runner. [[BPR-NNNN]].
+        # and a question's own delta keeps the limited runner. [[BPR-2499]].
         # No delta asks without the limit any more.
         transport = (
             "auto a = make_github_cli_managed_clone_process_runner(Git);\n"
@@ -1629,7 +1629,7 @@ class ArchitectureBoundaryTests(unittest.TestCase):
                 self.assert_failure(unlimited, sources)
 
     def test_only_full_head_fetch_writes_the_linked_clone(self) -> None:
-        # [[BPR-NNNN]], owner 2026-12-03: "A fetch isn't the same as changing
+        # [[BPR-2499]], owner 2026-12-03: "A fetch isn't the same as changing
         # the actual checked out code tree, it's just adding stuff to the .git
         # folder which should be fine". Only the host's fetch_full_head asks
         # the transport to write a reviewer's linked clone, and the transport

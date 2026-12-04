@@ -2176,7 +2176,7 @@ clone (BPR-1879, BPR-1884) and the reviewer's Fetch the full head
 ([[BPR-2498]]) run without them: after an agent question whose workspace
 delta was over the per-file limit, the Agent tab's card offers a cancellable
 fetch of that head's delta on the kept clone's runner, logged as
-`head_fetch`. [[BPR-NNNN]] (owner, 2026-12-03: "A fetch isn't the same as changing the actual checked out code tree, it's just adding stuff to the .git folder which should be fine"): that
+`head_fetch`. [[BPR-2499]] (owner, 2026-12-03: "A fetch isn't the same as changing the actual checked out code tree, it's just adding stuff to the .git folder which should be fine"): that
 fetch is the one write BetterPullReview makes to a reviewer's linked clone.
 The received pack, self-contained, is added to the clone's object store,
 index last, and named by `refs/bpr/pull/<number>/head`, with the clone's

@@ -255,7 +255,7 @@ namespace bpr::application {
 		/// [[BPR-1879]]. Stops the download; nothing is left behind.
 		void cancel_keeping();
 		/// [[BPR-2498]]. Fetches the review's head for the agent without the
-		/// per-file limit, in the background. [[BPR-NNNN]]. Into the linked
+		/// per-file limit, in the background. [[BPR-2499]]. Into the linked
 		/// clone's object store, under a private ref; nothing else of the
 		/// clone is written.
 		void fetch_full_head();

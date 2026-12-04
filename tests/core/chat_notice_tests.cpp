@@ -133,7 +133,7 @@ namespace {
 		const auto again = plan_stopped_notice({ .Agent = "Codex", .FullHead = { .Delta = workspace_delta_failure::too_large, .State = state::failed } });
 		expect(again.Choices[0].Action == chat_notice_action::fetch_full_head && again.Words.find("not fetched") != std::string::npos, "and again after a failure");
 
-		// [[BPR-NNNN]]. A clone another Git command holds a lock in offers the
+		// [[BPR-2499]]. A clone another Git command holds a lock in offers the
 		// fetch again; one that cannot take the head offers nothing to fetch.
 		const auto busy = plan_full_head_notice({ .Delta = workspace_delta_failure::too_large, .State = state::busy });
 		expect(busy.Tone == chat_notice_tone::danger && busy.Title == "Your linked clone is busy" && busy.Words.find("nothing was written") != std::string::npos

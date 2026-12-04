@@ -148,7 +148,7 @@ namespace {
 		settle();
 		expect(first_choice(window) != nullptr && first_choice(window)->text() == QStringLiteral("Fetch the full head again"), "a failed fetch is offered again");
 
-		// [[BPR-NNNN]]. The fetch goes into the linked clone: a clone another
+		// [[BPR-2499]]. The fetch goes into the linked clone: a clone another
 		// Git command holds a lock in offers it again, and one that cannot
 		// take the head offers nothing to press.
 		tab->present_full_head(core::full_head_fetch_state::busy);

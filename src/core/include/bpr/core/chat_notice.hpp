@@ -75,7 +75,7 @@ namespace bpr::core {
 		/// Stop the running turn.
 		stop,
 		/// [[BPR-2498]]. Fetch the pull request's head for the agent's copy
-		/// without the per-file limit; [[BPR-NNNN]] into the linked clone.
+		/// without the per-file limit; [[BPR-2499]] into the linked clone.
 		fetch_full_head,
 		/// [[BPR-2498]]. Stop that fetch.
 		stop_full_head_fetch,
@@ -153,7 +153,7 @@ namespace bpr::core {
 	[[nodiscard]] auto chat_moved_head_wait_words(std::string_view aRead, bool aContinueOffered = true) -> std::string;
 
 	/// \brief [[BPR-2498]]. Where the reviewer's fetch of the pull
-	/// request's head without the per-file limit stands. [[BPR-NNNN]]. It
+	/// request's head without the per-file limit stands. [[BPR-2499]]. It
 	/// fetches into the linked clone's object store.
 	enum class full_head_fetch_state : std::uint8_t {
 		/// Not asked for, or stopped.
@@ -164,10 +164,10 @@ namespace bpr::core {
 		fetched,
 		/// The last fetch failed.
 		failed,
-		/// [[BPR-NNNN]]. Another Git command holds a lock in the linked
+		/// [[BPR-2499]]. Another Git command holds a lock in the linked
 		/// clone: nothing was written, and the fetch can be asked again.
 		busy,
-		/// [[BPR-NNNN]]. The linked clone cannot take the head (shallow,
+		/// [[BPR-2499]]. The linked clone cannot take the head (shallow,
 		/// partial, another object format, or not a clone): asking again
 		/// changes nothing.
 		unsuitable,

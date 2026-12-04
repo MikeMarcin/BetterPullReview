@@ -48,7 +48,7 @@ namespace bpr::application {
 			case git_smart_transport_failure::cancelled:
 			case git_smart_transport_failure::malformed_response:
 			case git_smart_transport_failure::consumer_rejected:
-			// [[BPR-NNNN]]. Only the reviewer's Fetch the full head says these.
+			// [[BPR-2499]]. Only the reviewer's Fetch the full head says these.
 			case git_smart_transport_failure::clone_busy:
 			case git_smart_transport_failure::clone_unsuitable:
 				break;

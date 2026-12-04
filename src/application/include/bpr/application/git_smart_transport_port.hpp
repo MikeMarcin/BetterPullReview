@@ -100,10 +100,10 @@ namespace bpr::application {
 		/// SHA-1 collision detection refused a fetched object's bytes; they
 		/// are not returned ([[BPR-1450]]).
 		collision_detected,
-		/// [[BPR-NNNN]]. Another Git command holds a lock in the linked clone
+		/// [[BPR-2499]]. Another Git command holds a lock in the linked clone
 		/// a fetch into it would take; nothing was written to the clone.
 		clone_busy,
-		/// [[BPR-NNNN]]. The linked clone cannot take a fetched head: it is
+		/// [[BPR-2499]]. The linked clone cannot take a fetched head: it is
 		/// shallow, partial, of another object format, or not a clone's top.
 		clone_unsuitable,
 	};
@@ -339,7 +339,7 @@ namespace bpr::application {
 			&& aRequest.Clone == aRequest.Clone.lexically_normal();
 	}
 
-	/// \brief [[BPR-NNNN]]. The reviewer's Fetch the full head: fetch one
+	/// \brief [[BPR-2499]]. The reviewer's Fetch the full head: fetch one
 	/// head, without the per-file limit, into the linked clone's own object
 	/// store, and name it there by `refs/bpr/pull/<number>/head`.
 	///
@@ -525,7 +525,7 @@ namespace bpr::application {
 			return std::unexpected{ git_smart_transport_error{ git_smart_transport_failure::unavailable } };
 		}
 
-		/// \brief [[BPR-NNNN]]. Fetches one head into the reviewer's linked
+		/// \brief [[BPR-2499]]. Fetches one head into the reviewer's linked
 		/// clone's object store and names it by a private ref; transports
 		/// without this capability refuse.
 		[[nodiscard]] virtual auto fetch_into_linked_clone(const git_smart_linked_clone_fetch_request&, std::stop_token) -> git_smart_transport_result<void>

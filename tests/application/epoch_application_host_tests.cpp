@@ -494,7 +494,7 @@ namespace {
 		/// how it ends; a fetch that succeeds leaves the clone holding the head.
 		std::vector<application::git_smart_managed_clone_refresh_request> RefreshRequests;
 		std::optional<application::git_smart_transport_failure>           RefreshFailure;
-		/// [[BPR-NNNN]]. What the reviewer's Fetch the full head asked of the
+		/// [[BPR-2499]]. What the reviewer's Fetch the full head asked of the
 		/// linked clone, and how it ends; one that succeeds leaves the clone
 		/// holding the head.
 		std::vector<application::git_smart_linked_clone_fetch_request> LinkedFetchRequests;
@@ -9153,7 +9153,7 @@ namespace {
 				   "a cancelled delta makes no workspace from the pull request's files");
 		}
 		// [[BPR-2498]], owner 2026-12-03: "At least give me the option to fetch
-		// without limits manually to repair it". [[BPR-NNNN]], owner the same
+		// without limits manually to repair it". [[BPR-2499]], owner the same
 		// day: "A fetch isn't the same as changing the actual checked out code
 		// tree, it's just adding stuff to the .git folder which should be fine".
 		// The reviewer's Fetch the full head asks the transport to fetch the

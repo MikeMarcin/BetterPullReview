@@ -322,7 +322,7 @@ namespace {
 		expect(classify_git_clone_error("fatal: remote did not send all necessary objects\n") == git_clone_error::incomplete_pack, "an incomplete pack");
 		expect(classify_git_clone_error("fatal: something else\n") == git_clone_error::other, "anything else");
 		expect(classify_git_clone_error("\n") == git_clone_error::none, "nothing written");
-		// [[BPR-NNNN]]. A lock another Git command holds, by its file.
+		// [[BPR-2499]]. A lock another Git command holds, by its file.
 		expect(classify_git_clone_error("fatal: Unable to create '/clone/.git/refs/bpr/pull/7/head.lock': File exists.\n\nAnother git process seems to be running in this repository\n")
 				   == git_clone_error::locked,
 			   "a lock another Git command holds");
@@ -359,7 +359,7 @@ namespace {
 			expect(valid(operation_diagnosis{ .Action = operation_action::head_fetch, .Failure = failure }), "each way it ends is a clone line");
 		}
 		expect(!valid(operation_diagnosis{ .Action = operation_action::head_fetch, .Failure = operation_failure::too_large }), "it has no size limit to reach");
-		// [[BPR-NNNN]]. Into the linked clone: a lock another Git command
+		// [[BPR-2499]]. Into the linked clone: a lock another Git command
 		// holds, and a clone that cannot take the head, by their own names.
 		for (const auto failure : { operation_failure::locked, operation_failure::unsupported }) {
 			const auto line = operation_diagnosis{ .Action = operation_action::head_fetch, .Failure = failure, .DurationMilliseconds = 3U };

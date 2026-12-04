@@ -1,17 +1,17 @@
 ---
 schema: "implement-rfc.card.v1"
-id: "BPR-NNNN"
+id: "BPR-2499"
 title: "Fetch the full head goes into the reviewer's linked clone's object store, under a private ref, so it survives a restart and the agent's next copy finds the head in the clone"
 status: "Done"
 rfcs: []
 depends_on: ["BPR-2498"]
 priority: "P1"
 platforms: ["mac", "windows", "linux"]
-metadata: {"kind":"feature","found_by":"owner, 2026-12-03, after BPR-2498: \"A fetch isn't the same as changing the actual checked out code tree, it's just adding stuff to the .git folder which should be fine.\"","related_cards":["BPR-1873","BPR-1884","BPR-2497","BPR-2498"],"related_rfcs":["RFC-BPR-0092"],"acceptance":["AC1","AC2","AC3","AC4","AC5","AC6"]}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2499--BPR-2499--12cefe953778.json","kind":"feature","found_by":"owner, 2026-12-03, after BPR-2498: \"A fetch isn't the same as changing the actual checked out code tree, it's just adding stuff to the .git folder which should be fine.\"","related_cards":["BPR-1873","BPR-1884","BPR-2497","BPR-2498"],"related_rfcs":["RFC-BPR-0092"],"acceptance":["AC1","AC2","AC3","AC4","AC5","AC6"]}
 acceptance: []
 ---
 
-# BPR-NNNN: Fetch the full head into the linked clone
+# BPR-2499: Fetch the full head into the linked clone
 
 ## Why
 
@@ -133,5 +133,5 @@ Not required for acceptance: the visible change is two card states and
 wording on BPR-2498's card, and no committed fixture yet serves a review whose
 delta is over the limit.
 
-The ID BPR-NNNN is a placeholder: the integrator reserves an ID on main with
-its counter and receipt and renames this card and its `[[BPR-NNNN]]` tags.
+The ID BPR-2499 is a placeholder: the integrator reserves an ID on main with
+its counter and receipt and renames this card and its `[[BPR-2499]]` tags.

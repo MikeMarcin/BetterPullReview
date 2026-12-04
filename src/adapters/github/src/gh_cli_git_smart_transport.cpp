@@ -896,7 +896,7 @@ namespace bpr::adapters::github::detail {
 				}
 			}
 
-			/// \brief [[BPR-NNNN]]. The reviewer's Fetch the full head, into the
+			/// \brief [[BPR-2499]]. The reviewer's Fetch the full head, into the
 			/// linked clone's object store, under the same qualification and
 			/// identity observations as every sparse acquisition, but outside
 			/// its size limits.
@@ -1823,7 +1823,7 @@ namespace bpr::adapters::github::detail {
 			/// the pack folder \p aTarget: the pack and its reverse index under
 			/// temporary names, then renamed, the index last, so Git sees a pack
 			/// only once all of it is there. A pack \p aTarget already indexes
-			/// is left as it is. [[BPR-NNNN]]. Shared by the kept clone and the
+			/// is left as it is. [[BPR-2499]]. Shared by the kept clone and the
 			/// reviewer's Fetch the full head into the linked clone.
 			auto add_received_packs(const std::filesystem::path& aStore, const std::filesystem::path& aTarget) -> git_smart_transport_result<void>
 			{
@@ -1876,7 +1876,7 @@ namespace bpr::adapters::github::detail {
 				return { };
 			}
 
-			/// \brief [[BPR-NNNN]]. Where a reviewer's linked clone keeps its
+			/// \brief [[BPR-2499]]. Where a reviewer's linked clone keeps its
 			/// objects and refs, when it can take a fetched head.
 			struct linked_clone_store
 			{
@@ -1886,7 +1886,7 @@ namespace bpr::adapters::github::detail {
 				bool HoldsHead = false;
 			};
 
-			/// \brief [[BPR-NNNN]]. The ref that names the head Fetch the full
+			/// \brief [[BPR-2499]]. The ref that names the head Fetch the full
 			/// head brought into a linked clone: one per pull request, under
 			/// BetterPullReview's own `refs/bpr/` namespace, as the kept clone's
 			/// are. It keeps the objects from Git's pruning and offers them as
@@ -1894,7 +1894,7 @@ namespace bpr::adapters::github::detail {
 			/// remote-tracking ref is ever written.
 			[[nodiscard]] auto linked_clone_ref() const -> std::string { return "refs/bpr/pull/" + std::to_string(Context.Authority.Number.value()) + "/head"; }
 
-			/// \brief [[BPR-NNNN]]. A lock another Git command holds over what
+			/// \brief [[BPR-2499]]. A lock another Git command holds over what
 			/// the fetch writes: the ref, the packed refs or the reftable. It is
 			/// never removed; the fetch says the clone is busy.
 			[[nodiscard]] auto linked_clone_locked(const std::filesystem::path& aCommon) const -> bool
@@ -1909,7 +1909,7 @@ namespace bpr::adapters::github::detail {
 				return false;
 			}
 
-			/// \brief [[BPR-NNNN]]. Reads, with credential-free local Git and no
+			/// \brief [[BPR-2499]]. Reads, with credential-free local Git and no
 			/// write, whether \p aClone can take \p aHead: the top of a clone
 			/// that is neither shallow nor partial, of SHA-1 objects, with an
 			/// object store and no lock over what the fetch writes.
@@ -1984,7 +1984,7 @@ namespace bpr::adapters::github::detail {
 				return linked_clone_store{ .Common = common, .HoldsHead = present->StandardOutput == "commit\n" };
 			}
 
-			/// \brief [[BPR-NNNN]]. The reviewer's Fetch the full head, into
+			/// \brief [[BPR-2499]]. The reviewer's Fetch the full head, into
 			/// the linked clone's own object store (owner, 2026-12-03: "A fetch
 			/// isn't the same as changing the actual checked out code tree, it's
 			/// just adding stuff to the .git folder which should be fine").

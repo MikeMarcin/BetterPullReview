@@ -956,7 +956,7 @@ namespace bpr::application {
 			-> std::expected<std::shared_ptr<git_workspace_delta>, agent_workspace_error>;
 
 		/// \brief [[BPR-2498]]. The reviewer's Fetch the full head, without
-		/// the per-file limit. [[BPR-NNNN]]. Into the linked clone's object
+		/// the per-file limit. [[BPR-2499]]. Into the linked clone's object
 		/// store, where later copies of that head find it.
 		[[nodiscard]] auto fetch_full_head(const full_head_fetch_request& aRequest, std::stop_token aStop) -> std::expected<void, managed_clone_error>;
 

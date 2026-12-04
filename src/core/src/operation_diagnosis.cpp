@@ -64,7 +64,7 @@ namespace bpr::core {
 		static_assert(workspace_error_names.size() == static_cast<std::size_t>(workspace_git_error::other) + 1U);
 		// [[BPR-2497]].
 		constexpr auto git_clone_error_names = std::array<std::string_view, 9>{ "none", "reference_refused", "authentication", "connection", "object_not_served", "pack_not_stored", "incomplete_pack", "other",
-																				// [[BPR-NNNN]].
+																				// [[BPR-2499]].
 																				"locked" };
 		static_assert(git_clone_error_names.size() == static_cast<std::size_t>(git_clone_error::locked) + 1U);
 		constexpr auto workspace_delta_failure_names = std::array<std::string_view, 5>{ "none", "too_large", "connection", "sign_in", "failed" };
@@ -201,7 +201,7 @@ namespace bpr::core {
 			case operation_diagnosis_family::clone_scan:
 				return within(aFailure, operation_failure::not_a_clone, operation_failure::store_unreadable) || aFailure == operation_failure::keep_failed || aFailure == operation_failure::refresh_failed
 					|| aFailure == operation_failure::connection_failed || aFailure == operation_failure::sign_in_refused || aFailure == operation_failure::fetch_failed
-					// [[BPR-NNNN]]. A linked clone that is busy or cannot take the head.
+					// [[BPR-2499]]. A linked clone that is busy or cannot take the head.
 					|| aFailure == operation_failure::locked || aFailure == operation_failure::unsupported;
 			case operation_diagnosis_family::source_search:
 				return aFailure == operation_failure::unavailable || aFailure == operation_failure::identity_exhausted || within(aFailure, operation_failure::search_failed, operation_failure::resource_limit);
@@ -430,7 +430,7 @@ namespace bpr::core {
 		const auto any = [aStandardError](const std::initializer_list<std::string_view> aNeedles) {
 			return std::ranges::any_of(aNeedles, [aStandardError](const std::string_view aNeedle) { return aStandardError.find(aNeedle) != std::string_view::npos; });
 		};
-		// [[BPR-NNNN]]. A lock another Git command holds names its file.
+		// [[BPR-2499]]. A lock another Git command holds names its file.
 		if (any({ ".lock': File exists", "cannot lock ref", "Another git process seems to be running" })) {
 			return git_clone_error::locked;
 		}

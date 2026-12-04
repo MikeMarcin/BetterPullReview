@@ -192,7 +192,7 @@ ceiling and supervised 96 MiB/128-entry temporary-store abort threshold
 remain; the aggregate threshold is not a hard disk quota. The reviewer's
 Fetch the full head after an agent's delta over that limit is the one
 exception and the one write to a reviewer's linked clone ([[BPR-2498]],
-[[BPR-NNNN]]; owner, 2026-12-03: "A fetch isn't the same as changing the actual checked out code tree, it's just adding stuff to the .git folder which should be fine"): it adds the
+[[BPR-2499]]; owner, 2026-12-03: "A fetch isn't the same as changing the actual checked out code tree, it's just adding stuff to the .git folder which should be fine"): it adds the
 head's objects to the clone's object store under `refs/bpr/pull/<number>/head`
 and nothing else, and refuses a busy, shallow or partial clone. For every validated PR shape, a
 sparse-capable CLI connection retains the exact base/head commit trees and

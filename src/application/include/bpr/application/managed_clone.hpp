@@ -32,10 +32,10 @@ namespace bpr::application {
 		too_large,
 		/// The download or the move into the profile's folder failed.
 		failed,
-		/// [[BPR-NNNN]]. Fetch the full head only: another Git command holds
+		/// [[BPR-2499]]. Fetch the full head only: another Git command holds
 		/// a lock in the linked clone; nothing was written.
 		clone_busy,
-		/// [[BPR-NNNN]]. Fetch the full head only: the linked clone is
+		/// [[BPR-2499]]. Fetch the full head only: the linked clone is
 		/// shallow, partial or otherwise cannot take the head.
 		clone_unsuitable,
 	};
@@ -78,7 +78,7 @@ namespace bpr::application {
 
 	/// \brief [[BPR-2498]]. The reviewer's Fetch the full head: what the
 	/// linked clone lacks of the review's head, fetched through the review's
-	/// own lease without the per-file limit. [[BPR-NNNN]]. Into the linked
+	/// own lease without the per-file limit. [[BPR-2499]]. Into the linked
 	/// clone's own object store, named by a private ref, so the agent's next
 	/// copies find the head there and it survives a restart; nothing else of
 	/// the clone is written.

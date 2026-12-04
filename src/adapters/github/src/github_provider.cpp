@@ -1099,7 +1099,7 @@ namespace bpr::adapters::github::detail {
 				{
 					return perform_guarded<std::shared_ptr<application::git_workspace_delta>>(aStop, [&] { return Inner->acquire_workspace_delta(aRequest, aStop); });
 				}
-				/// [[BPR-NNNN]]. The reviewer's Fetch the full head into the
+				/// [[BPR-2499]]. The reviewer's Fetch the full head into the
 				/// linked clone, under the same guard.
 				auto fetch_into_linked_clone(const application::git_smart_linked_clone_fetch_request& aRequest, std::stop_token aStop)
 					-> application::git_smart_transport_result<void> override

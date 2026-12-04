@@ -4610,7 +4610,7 @@ endif()
 # call the factory, at most three times, and a question's own delta keeps the
 # limited runner. Matched over code with comments removed.
 #
-# [[BPR-NNNN]] Fetch the full head now fetches into the reviewer's linked
+# [[BPR-2499]] Fetch the full head now fetches into the reviewer's linked
 # clone's object store (owner, 2026-12-03: "A fetch isn't the same as changing
 # the actual checked out code tree, it's just adding stuff to the .git folder
 # which should be fine"), the one write BetterPullReview makes to a linked
@@ -4632,7 +4632,7 @@ foreach(kept_runner_source IN LISTS kept_runner_sources)
         message(
             FATAL_ERROR
             "A workspace delta always keeps the per-file limit: the reviewer's "
-            "Fetch the full head fetches into the linked clone instead ([[BPR-NNNN]])"
+            "Fetch the full head fetches into the linked clone instead ([[BPR-2499]])"
         )
     endif()
     string(REGEX MATCHALL "fetch_into_linked_clone ?\\(" linked_fetch_calls "${kept_runner_code}")
@@ -4646,7 +4646,7 @@ foreach(kept_runner_source IN LISTS kept_runner_sources)
         message(
             FATAL_ERROR
             "Only the reviewer's Fetch the full head (the host's fetch_full_head) "
-            "may write to a reviewer's linked clone ([[BPR-NNNN]])"
+            "may write to a reviewer's linked clone ([[BPR-2499]])"
         )
     endif()
     if(kept_runner_source MATCHES "/src/adapters/github/src/gh_cli_git_smart_transport\\.cpp$")
@@ -4656,7 +4656,7 @@ foreach(kept_runner_source IN LISTS kept_runner_sources)
                 message(
                     FATAL_ERROR
                     "The GitHub CLI Git transport names a fetched head only by a "
-                    "refs/bpr/pull/ ref ([[BPR-NNNN]])"
+                    "refs/bpr/pull/ ref ([[BPR-2499]])"
                 )
             endif()
         endforeach()
@@ -4671,7 +4671,7 @@ foreach(kept_runner_source IN LISTS kept_runner_sources)
             message(
                 FATAL_ERROR
                 "The fetch into a linked clone names the head under refs/bpr/pull/ "
-                "with hooks, reflogs and automatic maintenance off ([[BPR-NNNN]])"
+                "with hooks, reflogs and automatic maintenance off ([[BPR-2499]])"
             )
         endif()
     endif()

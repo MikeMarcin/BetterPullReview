@@ -256,7 +256,7 @@ namespace bpr::core {
 		/// [[BPR-2498]]. The reviewer's fetch of a pull request's head,
 		/// without the per-file limit; a clone-scan line
 		/// (`connection_failed`, `sign_in_refused` or `fetch_failed` when it
-		/// fails). [[BPR-NNNN]]. Into the linked clone's object store:
+		/// fails). [[BPR-2499]]. Into the linked clone's object store:
 		/// `locked` when another Git command holds a lock there, `unsupported`
 		/// for a shallow, partial or otherwise unsuitable clone.
 		head_fetch,
@@ -650,7 +650,7 @@ namespace bpr::core {
 		incomplete_pack,
 		/// Anything else Git wrote.
 		other,
-		/// [[BPR-NNNN]]. Another Git command holds a lock the command needed
+		/// [[BPR-2499]]. Another Git command holds a lock the command needed
 		/// (`Unable to create '….lock': File exists`, `cannot lock ref`).
 		locked,
 	};

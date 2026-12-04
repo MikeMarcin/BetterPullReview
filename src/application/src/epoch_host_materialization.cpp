@@ -803,7 +803,7 @@ namespace bpr::application {
 			// [[BPR-1873]]. The clone lacks the head: only what it lacks is
 			// fetched, off the actor, under the review's own lease, into a
 			// private store; it lives until the workspace made from it is
-			// done. Nothing is written to the clone. [[BPR-NNNN]]. After the
+			// done. Nothing is written to the clone. [[BPR-2499]]. After the
 			// reviewer's Fetch the full head the clone holds the head, so the
 			// clone lent it above and nothing is fetched here.
 			auto gitError = core::git_clone_error::none;

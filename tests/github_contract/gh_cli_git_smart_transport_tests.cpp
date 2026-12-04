@@ -1896,7 +1896,7 @@ namespace {
 				largeRequest.Head = commitOf(largeHead);
 				const auto walled = (*sparseTransport)->acquire_workspace_delta(largeRequest, { });
 				// [[BPR-2498]], owner 2026-12-03: "At least give me the option to
-				// fetch without limits manually to repair it". [[BPR-NNNN]], owner
+				// fetch without limits manually to repair it". [[BPR-2499]], owner
 				// the same day: "A fetch isn't the same as changing the actual
 				// checked out code tree, it's just adding stuff to the .git folder
 				// which should be fine". The reviewer's Fetch the full head runs
