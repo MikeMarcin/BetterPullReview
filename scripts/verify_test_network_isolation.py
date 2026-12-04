@@ -1106,6 +1106,10 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # application_header_source_navigation does; pinned by that shape, not yet
     # measured contained on Windows.
     "application_syntax_delivery": "dos-volume-name",
+    # [[BPR-2471]] and [[BPR-2429]] registered these on main without an
+    # entry; pinned by [[BPR-2487]]'s full run.
+    "application_threads_im_in_public_path": "unmeasured (registered on macOS)",
+    "antigravity_qualification_course": "unmeasured (registered on macOS)",
 }
 # BPR-0573 integration audit at 0ff88046 listed source registrations with no
 # measured Windows exception, counted only as pending source inventory so they
