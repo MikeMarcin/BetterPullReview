@@ -2334,7 +2334,7 @@ namespace {
 		expect(!limited && limited.error().Failure == application::git_smart_transport_failure::response_limit && consumer.Calls == 0, "wire budget refuses before consumer");
 		write(root / "fail-viewer", "1");
 		auto failed = (*transport)->fetch({ context, *request, 1048576 }, consumer, { });
-		expect(!failed && failed.error().Failure == application::git_smart_transport_failure::unavailable, "viewer transport failure is not account mismatch");
+		expect(!failed && failed.error().Failure == application::git_smart_transport_failure::network, "viewer transport failure is not account mismatch: a gh exit with no answer reads as network ([[BPR-2502]])");
 		expect(failed.error().Step == application::git_smart_transport_step::identity_before, "viewer refusal is distinguished from clone and version qualification");
 		std::filesystem::remove(root / "fail-viewer");
 		write(root / "fail-clone", "1");
