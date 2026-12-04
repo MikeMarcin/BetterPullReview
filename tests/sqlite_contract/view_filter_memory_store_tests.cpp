@@ -61,9 +61,11 @@ try {
 	expect(adapters::sqlite::load_view_filter_memory(root).Defaults == defaults, "and reads back whole");
 
 	// [[BPR-2492]]. Discuss's Fold bots round-trips as bit 2 of the same column.
+	// [[BPR-2504]]. Threads' Hide bot threads, as bit 5.
 	{
 		auto withBots    = defaults;
 		withBots.Discuss = core::view_filter_choice{ .HideResolved = true, .FoldBots = true, .RepliesToMe = true, .Mine = true };
+		withBots.Threads = core::view_filter_choice{ .HideResolved = true, .HideBots = true };
 		expect(adapters::sqlite::store_view_filter_memory(root, withBots), "Fold bots, Replies to you and Threads you're in are written with the other filters");
 		const auto bots = adapters::sqlite::load_view_filter_memory(root);
 		expect(bots.Defaults == withBots && !bots.Recovered && bots.Writable, "and a relaunch reads it back");

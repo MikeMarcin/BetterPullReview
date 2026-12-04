@@ -222,6 +222,7 @@ namespace bpr::app {
 			};
 		case detail::github_public_path_fixture::conversations_v1:
 		case detail::github_public_path_fixture::threads_im_in_v1:
+		case detail::github_public_path_fixture::bot_threads_v1:
 			return {
 				.Profile = core::host_profile_id{ 1U },
 				.Host    = core::git_host_id{ 1U },
