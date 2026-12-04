@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2487"
 title: "Launch profile owner look, adopted-document amendments and closeout"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0134"]
 depends_on: ["BPR-2485", "BPR-2486", "BPR-2488", "BPR-2495"]
 priority: "P2"
