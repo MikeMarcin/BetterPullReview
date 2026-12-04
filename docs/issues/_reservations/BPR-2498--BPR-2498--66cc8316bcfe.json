@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2498"
+  ],
+  "reserve_for": "agent-full-head-fetch",
+  "purpose": "",
+  "created": "2026-12-04T00:04:46.126919+00:00",
+  "base": "b9e1db1e707603c3db3f6dcdd740aae57edd21d1"
+}
