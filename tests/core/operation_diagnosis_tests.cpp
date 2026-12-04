@@ -343,7 +343,7 @@ namespace {
 		expect(!parse_operation_diagnosis("action=workspace_materialize failure=none process=none exit=none duration_ms=9 count=0 written=0 read_back=0 source=pull_request_files sparse=1 clone=1 clone_head=0 git=none git_error=none delta_failure=too_large"),
 			   "a delta failure always names Git's class");
 
-		// [[BPR-NNNN]]. The reviewer's Fetch the full head is a clone line that
+		// [[BPR-2498]]. The reviewer's Fetch the full head is a clone line that
 		// names how it ended, never a path or Git's words.
 		const auto fetched = operation_diagnosis{ .Action = operation_action::head_fetch, .Failure = operation_failure::connection_failed, .DurationMilliseconds = 5U };
 		expect(family(operation_action::head_fetch) == operation_diagnosis_family::clone_scan && describe(fetched).starts_with("action=head_fetch failure=connection_failed")

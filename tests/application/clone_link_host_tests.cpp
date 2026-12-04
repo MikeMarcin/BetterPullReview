@@ -142,7 +142,7 @@ namespace {
 					return { };
 				};
 			};
-			// [[BPR-NNNN]]. Fetch the full head, scripted the same way.
+			// [[BPR-2498]]. Fetch the full head, scripted the same way.
 			dependencies.FetchFullHead = [this]() -> std::optional<application::clone_link_dependencies::prepared_full_head> {
 				++Prepared;
 				auto prepared = application::clone_link_dependencies::prepared_full_head{ .Job = { }, .Head = core::git_commit_oid{ } };
@@ -320,7 +320,7 @@ namespace {
 		expect(moved.wait([&moved] { return moved.Host->is_quiescent(); }) && moved.Store.Links.empty(), "and the stopped download links nothing");
 	}
 
-	/// \brief [[BPR-NNNN]]. Fetch the full head runs on its own worker:
+	/// \brief [[BPR-2498]]. Fetch the full head runs on its own worker:
 	/// fetching at once, one at a time, fetched, failed, stopped (offered
 	/// again), refused before it starts, and stopped by another repository.
 	void test_full_head_fetch()

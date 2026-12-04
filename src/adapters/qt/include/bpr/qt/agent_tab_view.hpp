@@ -330,9 +330,9 @@ namespace bpr::qt {
 		/// goes: the agent list's remedies, Try and Keep this fix, Launch
 		/// Options and the launch report.
 		void set_fix_intents(agent_tab_fix_intents aIntents) { FixIntents = std::move(aIntents); }
-		/// \brief [[BPR-NNNN]]. Where Fetch the full head and its Stop go.
+		/// \brief [[BPR-2498]]. Where Fetch the full head and its Stop go.
 		void set_full_head_intents(agent_tab_full_head_intents aIntents) { FullHeadIntents = std::move(aIntents); }
-		/// \brief [[BPR-NNNN]]. Where the reviewer's fetch of the full head
+		/// \brief [[BPR-2498]]. Where the reviewer's fetch of the full head
 		/// stands, as the clone link host says; the card follows it.
 		void               present_full_head(core::full_head_fetch_state aState);
 		[[nodiscard]] auto full_head_state() const noexcept -> core::full_head_fetch_state { return FullHead; }

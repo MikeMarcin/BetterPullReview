@@ -1598,7 +1598,7 @@ class ArchitectureBoundaryTests(unittest.TestCase):
                 })
 
     def test_only_kept_clone_and_full_head_fetch_drop_the_file_limit(self) -> None:
-        # [[BPR-NNNN]]. The kept clone's runner has no per-file limit: only
+        # [[BPR-2498]]. The kept clone's runner has no per-file limit: only
         # the GitHub CLI Git transport launches on it, its delta only behind
         # the request's WithoutFileLimit, and only the host's Fetch the full
         # head asks for that.

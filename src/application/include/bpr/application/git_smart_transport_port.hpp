@@ -323,7 +323,7 @@ namespace bpr::application {
 		core::git_commit_oid      Head;
 		/// The linked clone's absolute folder, read and never written.
 		std::filesystem::path Clone;
-		/// [[BPR-NNNN]]. Only the reviewer's Fetch the full head: the clone
+		/// [[BPR-2498]]. Only the reviewer's Fetch the full head: the clone
 		/// runs on the kept clone's runner, with no per-file or time limit
 		/// (owner, 2026-12-03: "At least give me the option to fetch without
 		/// limits manually to repair it"), and the pack it received is handed

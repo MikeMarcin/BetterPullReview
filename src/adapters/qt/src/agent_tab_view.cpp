@@ -4175,7 +4175,7 @@ namespace bpr::qt {
 		case agent_tab_state::not_set_up:
 		case agent_tab_state::setting_up: Banner->hide(); return;
 		case agent_tab_state::idle:       {
-			// [[BPR-NNNN]]. An answer from only the pull request's files,
+			// [[BPR-2498]]. An answer from only the pull request's files,
 			// because the delta was over the per-file limit, offers the fetch
 			// of the full head on the question field until it is dismissed.
 			if (auto full = core::plan_full_head_notice({ .Delta = Run.DeltaFailure, .State = FullHead }); full.says() && !StoppedDismissed && Finished) {
@@ -4353,7 +4353,7 @@ namespace bpr::qt {
 			present_banner();
 			return;
 		case core::chat_notice_action::stop: stop_run(); return;
-		// [[BPR-NNNN]]. The window reaches the clone link host, which runs
+		// [[BPR-2498]]. The window reaches the clone link host, which runs
 		// the fetch and says how it stands (`present_full_head`).
 		case core::chat_notice_action::fetch_full_head:
 			if (FullHeadIntents.Fetch) {

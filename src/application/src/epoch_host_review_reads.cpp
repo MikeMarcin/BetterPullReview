@@ -538,7 +538,7 @@ namespace bpr::application {
 		return std::move(*delta);
 	}
 
-	/// \brief [[BPR-NNNN]]. The reviewer's Fetch the full head, after a
+	/// \brief [[BPR-2498]]. The reviewer's Fetch the full head, after a
 	/// question whose delta was over the per-file limit (owner, 2026-12-03:
 	/// "At least give me the option to fetch without limits manually to
 	/// repair it").

@@ -9102,7 +9102,7 @@ namespace {
 			value.State.DeltaFailure     = failure;
 			value.State.DeltaGit         = gitError;
 			const auto materialized      = run(value, clone);
-			// [[BPR-NNNN]]. The workspace says why its delta was not used, so a
+			// [[BPR-2498]]. The workspace says why its delta was not used, so a
 			// turn over the limit can offer Fetch the full head.
 			auto said                   = workspace;
 			said.Workspace.DeltaFailure = failure == application::git_smart_transport_failure::response_limit ? core::workspace_delta_failure::too_large
@@ -9133,7 +9133,7 @@ namespace {
 			expect(!materialized.has_value() && materialized.error() == application::agent_workspace_failure::cancelled && value.State.WorkspacePullRequestFiles.size() == 1U,
 				   "a cancelled delta makes no workspace from the pull request's files");
 		}
-		// [[BPR-NNNN]], owner 2026-12-03: "At least give me the option to fetch
+		// [[BPR-2498]], owner 2026-12-03: "At least give me the option to fetch
 		// without limits manually to repair it". The reviewer's Fetch the full
 		// head asks the transport for the delta without the per-file limit,
 		// through the review's lease, and holds it: the next copy of that head

@@ -233,7 +233,7 @@ namespace bpr::qt {
 		/// \brief [[BPR-1873]]. Whether the running or last run's workspace
 		/// holds only the pull request's files (a sparse review with no clone).
 		[[nodiscard]] auto pull_request_files_only() const noexcept -> bool { return PullRequestFilesOnly; }
-		/// \brief [[BPR-NNNN]]. Why the last run's copy did not use the
+		/// \brief [[BPR-2498]]. Why the last run's copy did not use the
 		/// delta the linked clone needed: `too_large` when it was over the
 		/// per-file limit, whether the agent then answered from the pull
 		/// request's files or the run stopped.

@@ -1895,7 +1895,7 @@ namespace {
 				auto largeRequest = request;
 				largeRequest.Head = commitOf(largeHead);
 				const auto walled = (*sparseTransport)->acquire_workspace_delta(largeRequest, { });
-				// [[BPR-NNNN]], owner 2026-12-03: "At least give me the option to
+				// [[BPR-2498]], owner 2026-12-03: "At least give me the option to
 				// fetch without limits manually to repair it". The reviewer's
 				// Fetch the full head runs the same delta on the kept clone's
 				// runner: real Git, no per-file limit, the whole pack handed on.

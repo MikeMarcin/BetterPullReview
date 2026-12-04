@@ -956,11 +956,11 @@ namespace bpr::application {
 												   bool aWithoutFileLimit = false)
 			-> std::expected<std::shared_ptr<git_workspace_delta>, agent_workspace_error>;
 
-		/// \brief [[BPR-NNNN]]. The reviewer's Fetch the full head: the delta
+		/// \brief [[BPR-2498]]. The reviewer's Fetch the full head: the delta
 		/// without the per-file limit, held for later copies of that head.
 		[[nodiscard]] auto fetch_full_head(const full_head_fetch_request& aRequest, std::stop_token aStop) -> std::expected<void, managed_clone_error>;
 
-		/// \brief [[BPR-NNNN]]. The delta Fetch the full head holds for this
+		/// \brief [[BPR-2498]]. The delta Fetch the full head holds for this
 		/// review, head and clone; null when there is none.
 		[[nodiscard]] auto held_full_head(const blob_authority& aAuthorization, const core::git_commit_oid& aHead, const std::filesystem::path& aClone) const
 			-> std::shared_ptr<git_workspace_delta>;
@@ -1461,7 +1461,7 @@ namespace bpr::application {
 			std::pair<cache_actor_key, std::shared_ptr<authority_effect_actor>>>
 						   CacheActors;
 		mutable std::mutex CacheActorsMutex;
-		/// [[BPR-NNNN]]. The one delta the reviewer's Fetch the full head
+		/// [[BPR-2498]]. The one delta the reviewer's Fetch the full head
 		/// holds: for which review, head and clone. A later fetch replaces
 		/// it; it lives with the host, in the transport's private temporary
 		/// root, and the clone is never written.

@@ -68,7 +68,7 @@ namespace bpr::application {
 			&& aRequest.Destination == aRequest.Destination.lexically_normal() && aRequest.Destination.has_filename();
 	}
 
-	/// \brief [[BPR-NNNN]]. The reviewer's Fetch the full head: what the
+	/// \brief [[BPR-2498]]. The reviewer's Fetch the full head: what the
 	/// linked clone lacks of the review's head, fetched through the review's
 	/// own lease without the per-file limit, and held by the host for the
 	/// agent's next copies of that head. The clone is read, never written.

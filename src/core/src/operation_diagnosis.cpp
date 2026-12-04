@@ -34,7 +34,7 @@ namespace bpr::core {
 																  "tabs_restore",
 																  // [[BPR-2329]].
 																  "change_draft_state", "enable_auto_merge", "disable_auto_merge",
-																  // [[BPR-NNNN]].
+																  // [[BPR-2498]].
 																  "head_fetch" };
 		constexpr std::array<std::string_view, 140> failure_names{ "none", "cancelled", "unavailable", "agent_not_found", "program_refused", "no_program_chosen", "not_signed_in", "failed_to_start", "status_unreadable", "timed_out", "workspace_unavailable", "invalid_request", "stale", "cleanup_failed", "copy_failed", "download_failed", "connection_failed", "sign_in_refused", "too_large", "clone_needed", "refused_by_server", "undesignated_target", "target_moved", "stale_head", "unsupported", "target_unavailable", "malformed_response", "incompatible_body", "credential_unavailable", "credential_tool_failed", "unplaceable_line", "refused_not_published", "settled_not_published", "off_hunk_refused", "not_confirmed", "conflict", "authorization_denied", "authorization_expired", "device_flow_disabled", "device_flow_unavailable", "network_unavailable", "certificate_rejected", "redirect_rejected", "response_too_large", "vault_unavailable", "refresh_absent", "refresh_rejected", "transport_failed", "storage_failed", "no_session", "locked", "access_denied", "corrupt", "operation_failed", "allocation_failure", "policy_refused", "access_required", "unauthenticated", "forbidden", "inaccessible", "offline", "rate_limited", "malformed_release", "invalid_version", "unstable_release", "no_compatible_asset", "ambiguous_asset", "invalid_digest", "size_limit", "unsafe_archive", "invalid_bundle", "wrong_architecture", "wrong_signer", "digest_mismatch", "changed_candidate", "busy", "stale_completion", "invalid_progress", "identity_exhausted", "installer_unavailable", "flush_failed", "quit_refused", "recovery_required", "shutdown",
 																   // [[BPR-1831]].
@@ -195,7 +195,7 @@ namespace bpr::core {
 			// [[BPR-1831]].
 			case operation_diagnosis_family::storage:
 				return aFailure == operation_failure::unavailable || aFailure == operation_failure::busy || aFailure == operation_failure::locked || within(aFailure, operation_failure::invalid_path, operation_failure::sql_error);
-			// [[BPR-NNNN]]. And a fetch of the full head that failed.
+			// [[BPR-2498]]. And a fetch of the full head that failed.
 			case operation_diagnosis_family::clone_scan:
 				return within(aFailure, operation_failure::not_a_clone, operation_failure::store_unreadable) || aFailure == operation_failure::keep_failed || aFailure == operation_failure::refresh_failed
 					|| aFailure == operation_failure::connection_failed || aFailure == operation_failure::sign_in_refused || aFailure == operation_failure::fetch_failed;
@@ -244,7 +244,7 @@ namespace bpr::core {
 
 	auto family(const operation_action aAction) noexcept -> operation_diagnosis_family
 	{
-		// [[BPR-NNNN]]. Appended last, but a clone line.
+		// [[BPR-2498]]. Appended last, but a clone line.
 		if (aAction == operation_action::head_fetch) {
 			return operation_diagnosis_family::clone_scan;
 		}

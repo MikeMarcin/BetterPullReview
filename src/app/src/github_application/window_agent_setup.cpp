@@ -1769,7 +1769,7 @@ namespace bpr::app {
 		};
 	}
 
-	/// [[BPR-NNNN]]. Fetch the full head, bound now to the review on screen,
+	/// [[BPR-2498]]. Fetch the full head, bound now to the review on screen,
 	/// its accepted head and the linked clone its questions borrow; run later
 	/// on the clone link host's own worker, without the per-file limit.
 	auto github_application::implementation::prepare_full_head_fetch() -> std::optional<application::clone_link_dependencies::prepared_full_head>
@@ -2374,7 +2374,7 @@ namespace bpr::app {
 				const auto* const entry  = core::entry_of_profile(agents, aProfile);
 				return entry != nullptr ? std::optional{ *entry } : std::nullopt;
 			};
-			// [[BPR-NNNN]]. Fetch the full head reaches the clone link host.
+			// [[BPR-2498]]. Fetch the full head reaches the clone link host.
 			Window->agent_tab()->set_full_head_intents(qt::agent_tab_full_head_intents{
 				.Fetch =
 					[this] {

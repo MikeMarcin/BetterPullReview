@@ -804,7 +804,7 @@ namespace bpr::application {
 			// fetched, off the actor, under the review's own lease, into a
 			// private store; it lives until the workspace made from it is
 			// done. Nothing is written to the clone.
-			// [[BPR-NNNN]]. What the reviewer's Fetch the full head holds for
+			// [[BPR-2498]]. What the reviewer's Fetch the full head holds for
 			// this head and clone is used instead, and nothing is fetched.
 			auto gitError = core::git_clone_error::none;
 			auto acquired = std::expected<std::shared_ptr<git_workspace_delta>, agent_workspace_error>{ held_full_head(authorization, aRequest.Session.Binding.HeadOid, *aRequest.HistoryClone) };
@@ -839,7 +839,7 @@ namespace bpr::application {
 				alone.HistoryCloneManaged = false;
 				cloneLacksHead            = false;
 				auto made                 = materialize_on_actor(actor, authorization, *authorizationGeneration, expected, alone, nullptr, cloneLacksHead, trace, aStop, std::move(*files));
-				// [[BPR-NNNN]]. The turn can then offer Fetch the full head
+				// [[BPR-2498]]. The turn can then offer Fetch the full head
 				// when the limit was the cause.
 				if (made) {
 					made->Workspace.DeltaFailure = trace.DeltaFailure;

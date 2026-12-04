@@ -2173,7 +2173,7 @@ qualification evidence remains installation-specific. The 32 MiB per-file
 ceiling and supervised 96 MiB/128-entry temporary-store abort threshold
 remain; the aggregate threshold is not a hard disk quota. Only the kept
 clone (BPR-1879, BPR-1884) and the reviewer's Fetch the full head
-([[BPR-NNNN]]) run without them: after an agent question whose workspace
+([[BPR-2498]]) run without them: after an agent question whose workspace
 delta was over the per-file limit, the Agent tab's card offers a cancellable
 fetch of that head's delta on the kept clone's runner, logged as
 `head_fetch`; the host holds the pack and later copies of that head for that

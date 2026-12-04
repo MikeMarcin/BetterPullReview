@@ -658,7 +658,7 @@ namespace bpr::qt {
 		}
 		LastOutcome         = aResult.Outcome;
 		LastWorkspaceReason = aResult.WorkspaceReason;
-		// [[BPR-NNNN]]. A copy that stopped over the per-file limit offers
+		// [[BPR-2498]]. A copy that stopped over the per-file limit offers
 		// the fetch of the full head, as one that fell back does.
 		if (aResult.Outcome == application::agent_run_outcome::workspace_unavailable) {
 			DeltaFailure = aResult.WorkspaceReason == application::agent_workspace_unavailable_reason::too_large ? core::workspace_delta_failure::too_large : core::workspace_delta_failure::none;

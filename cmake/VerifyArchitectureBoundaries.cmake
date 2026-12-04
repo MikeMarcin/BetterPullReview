@@ -4602,7 +4602,7 @@ if(
     )
 endif()
 
-# [[BPR-NNNN]] Who may launch on that runner. The kept clone's download and its
+# [[BPR-2498]] Who may launch on that runner. The kept clone's download and its
 # maintenance fetch (BPR-1879, BPR-1884), and one more: the reviewer's own
 # Fetch the full head, after an agent question whose delta was over the 32 MiB
 # per-file limit (owner, 2026-12-03: "At least give me the option to fetch

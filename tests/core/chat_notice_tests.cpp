@@ -86,7 +86,7 @@ namespace {
 		expect(plan_stopped_notice({ }).Title == "The agent stopped before answering", "an agent not known is the agent");
 	}
 
-	/// [[BPR-NNNN]], owner 2026-12-03: "At least give me the option to fetch
+	/// [[BPR-2498]], owner 2026-12-03: "At least give me the option to fetch
 	/// without limits manually to repair it". Only a delta over the per-file
 	/// limit offers Fetch the full head; the card follows the fetch.
 	void test_full_head()

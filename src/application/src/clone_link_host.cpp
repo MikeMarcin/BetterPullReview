@@ -295,7 +295,7 @@ namespace bpr::application {
 		std::uint64_t           KeepGeneration = 0U;
 		std::atomic_bool        ProgressPending{ false };
 		std::atomic_uint64_t    ProgressBytes{ 0U };
-		// [[BPR-NNNN]]. Fetch the full head: its stop and generation.
+		// [[BPR-2498]]. Fetch the full head: its stop and generation.
 		std::stop_source         FullHeadStop;
 		std::uint64_t            FullHeadGeneration = 0U;
 		std::vector<std::string> Existing;
@@ -368,7 +368,7 @@ namespace bpr::application {
 			host.Keeping.request_stop();
 			++host.KeepGeneration;
 			host.Projection.Keeping = { };
-			// [[BPR-NNNN]]. And a fetch of another repository's head.
+			// [[BPR-2498]]. And a fetch of another repository's head.
 			host.FullHeadStop.request_stop();
 			++host.FullHeadGeneration;
 			host.Projection.FullHead   = core::full_head_fetch_state::none;
@@ -494,7 +494,7 @@ namespace bpr::application {
 		}
 	}
 
-	/// [[BPR-NNNN]]. Like the kept clone's download: on its own worker, its
+	/// [[BPR-2498]]. Like the kept clone's download: on its own worker, its
 	/// end posted to the decision lane, quiescence waiting for it, and a
 	/// later generation, another repository or shutdown making it moot.
 	void clone_link_host::fetch_full_head()
@@ -687,7 +687,7 @@ namespace bpr::application {
 		Implementation->Closing = true;
 		// [[BPR-1879]]. A download stops; quiescence waits for its worker.
 		Implementation->Keeping.request_stop();
-		// [[BPR-NNNN]]. So does a fetch of the full head.
+		// [[BPR-2498]]. So does a fetch of the full head.
 		Implementation->FullHeadStop.request_stop();
 	}
 

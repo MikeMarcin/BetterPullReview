@@ -1,6 +1,6 @@
 ---
 schema: "implement-rfc.card.v1"
-id: "BPR-NNNN"
+id: "BPR-2498"
 title: "An agent question whose delta was over the per-file limit offers Fetch the full head: the reviewer's own cancellable fetch of that head without the limit, held for the agent's next copies"
 status: "Done"
 rfcs: []
@@ -11,7 +11,7 @@ metadata: {"kind":"feature","found_by":"owner, 2026-12-03, after BPR-2497: \"At 
 acceptance: []
 ---
 
-# BPR-NNNN: Fetch the full head when the agent's delta was over the limit
+# BPR-2498: Fetch the full head when the agent's delta was over the limit
 
 ## Why
 
@@ -125,5 +125,5 @@ head runs about three seconds and ends fetched unless stopped), but no
 committed fixture yet serves a review whose delta is over the limit, so a
 look needs that fixture first.
 
-The ID BPR-NNNN is a placeholder: the integrator reserves an ID on main with
-its counter and receipt and renames this card and its `[[BPR-NNNN]]` tags.
+The ID BPR-2498 is a placeholder: the integrator reserves an ID on main with
+its counter and receipt and renames this card and its `[[BPR-2498]]` tags.

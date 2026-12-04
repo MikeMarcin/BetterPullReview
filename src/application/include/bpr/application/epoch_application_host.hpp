@@ -154,7 +154,7 @@ namespace bpr::application {
 			const managed_clone_request&    aRequest,
 			const git_smart_clone_progress& aProgress,
 			std::stop_token                 aStop) -> std::expected<void, managed_clone_error>;
-		/// \brief [[BPR-NNNN]]. The reviewer's Fetch the full head: what the
+		/// \brief [[BPR-2498]]. The reviewer's Fetch the full head: what the
 		/// linked clone lacks of the review's head, through the review's own
 		/// `gh` lease, without the per-file limit, held for the agent's next
 		/// copies of that head. The clone is never written. Synchronous and

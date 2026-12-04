@@ -68,7 +68,7 @@ namespace bpr::qt {
 		bool ActivityReported = false;
 		/// It reads only the pull request's files.
 		bool FilesOnly = false;
-		/// [[BPR-NNNN]]. Why the last copy did not use the delta the linked
+		/// [[BPR-2498]]. Why the last copy did not use the delta the linked
 		/// clone needed (`too_large`: over the per-file limit).
 		core::workspace_delta_failure DeltaFailure = core::workspace_delta_failure::none;
 		/// How the last run ended, and what it kept.
@@ -140,7 +140,7 @@ namespace bpr::qt {
 		/// window's footer holds it), for a bare /model or /effort.
 		std::function<void()> OpenRunSettings;
 	};
-	/// \brief [[BPR-NNNN]]. What the Agent tab's Fetch the full head asks of
+	/// \brief [[BPR-2498]]. What the Agent tab's Fetch the full head asks of
 	/// the window, which reaches the clone link host.
 	struct agent_tab_full_head_intents
 	{

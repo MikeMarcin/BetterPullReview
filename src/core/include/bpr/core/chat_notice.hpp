@@ -74,10 +74,10 @@ namespace bpr::core {
 		toggle_log,
 		/// Stop the running turn.
 		stop,
-		/// [[BPR-NNNN]]. Fetch the pull request's head for the agent's copy
+		/// [[BPR-2498]]. Fetch the pull request's head for the agent's copy
 		/// without the per-file limit.
 		fetch_full_head,
-		/// [[BPR-NNNN]]. Stop that fetch.
+		/// [[BPR-2498]]. Stop that fetch.
 		stop_full_head_fetch,
 	};
 
@@ -152,7 +152,7 @@ namespace bpr::core {
 	/// its choices by the words on them.
 	[[nodiscard]] auto chat_moved_head_wait_words(std::string_view aRead, bool aContinueOffered = true) -> std::string;
 
-	/// \brief [[BPR-NNNN]]. Where the reviewer's fetch of the pull
+	/// \brief [[BPR-2498]]. Where the reviewer's fetch of the pull
 	/// request's head without the per-file limit stands.
 	enum class full_head_fetch_state : std::uint8_t {
 		/// Not asked for, or stopped.
@@ -165,7 +165,7 @@ namespace bpr::core {
 		failed,
 	};
 
-	/// \brief [[BPR-NNNN]]. What a chat observed of the last question's
+	/// \brief [[BPR-2498]]. What a chat observed of the last question's
 	/// copy and of the reviewer's fetch of the full head.
 	struct chat_full_head_facts
 	{
@@ -179,14 +179,14 @@ namespace bpr::core {
 		auto operator==(const chat_full_head_facts&) const -> bool = default;
 	};
 
-	/// \brief [[BPR-NNNN]]. Whether the fetch of the full head, or its Stop,
+	/// \brief [[BPR-2498]]. Whether the fetch of the full head, or its Stop,
 	/// is offered: only after a delta over the per-file limit (owner,
 	/// 2026-12-03: "At least give me the option to fetch without limits
 	/// manually to repair it"). Lifting the limit repairs no connection,
 	/// sign-in or other failure, so nothing is offered for one.
 	[[nodiscard]] auto full_head_fetch_offered(const chat_full_head_facts& aFacts) noexcept -> bool;
 
-	/// \brief [[BPR-NNNN]]. The card of a question the agent answered from
+	/// \brief [[BPR-2498]]. The card of a question the agent answered from
 	/// only the pull request's files because the delta was over the limit:
 	/// Fetch the full head, Stop while it runs, and what came of it. Says
 	/// nothing when no fetch is offered.
@@ -204,12 +204,12 @@ namespace bpr::core {
 		bool ResendOffered = true;
 		/// What the run wrote is shown under the card.
 		bool LogShown = false;
-		/// [[BPR-NNNN]]. The stop's delta and the fetch of the full head.
+		/// [[BPR-2498]]. The stop's delta and the fetch of the full head.
 		chat_full_head_facts FullHead;
 	};
 
 	/// \brief The card of a run that stopped before answering: Resend, and
-	/// Show the log beside it. [[BPR-NNNN]]. A stop over the per-file limit
+	/// Show the log beside it. [[BPR-2498]]. A stop over the per-file limit
 	/// offers Fetch the full head in Resend's place, Stop while it runs, and
 	/// Resend again once the head is fetched.
 	[[nodiscard]] auto plan_stopped_notice(const chat_stopped_facts& aFacts) -> chat_notice;

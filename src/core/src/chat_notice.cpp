@@ -17,7 +17,7 @@ namespace bpr::core {
 			};
 		}
 
-		/// [[BPR-NNNN]]. The one name the fetch goes by, on every card.
+		/// [[BPR-2498]]. The one name the fetch goes by, on every card.
 		[[nodiscard]] auto fetch_full_head_choice(const bool aAgain) -> chat_notice_choice
 		{
 			return {
@@ -134,7 +134,7 @@ namespace bpr::core {
 			.Words       = aFacts.Reason.empty() ? std::string{ "Your message is kept." } : aFacts.Reason + " Your message is kept.",
 			.Dismissable = true,
 		};
-		// [[BPR-NNNN]]. A stop over the per-file limit stops the same way on
+		// [[BPR-2498]]. A stop over the per-file limit stops the same way on
 		// a Resend until the head is fetched whole: the fetch takes Resend's
 		// place, and Resend comes back once it is done.
 		if (full_head_fetch_offered(aFacts.FullHead)) {

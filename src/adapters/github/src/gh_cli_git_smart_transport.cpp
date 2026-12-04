@@ -1317,7 +1317,7 @@ namespace bpr::adapters::github::detail {
 			/// handed on holds exactly the objects reachable from the head and
 			/// from no ref of the clone, and is self-contained.
 			///
-			/// [[BPR-NNNN]]. `aWithoutFileLimit` is the reviewer's Fetch the
+			/// [[BPR-2498]]. `aWithoutFileLimit` is the reviewer's Fetch the
 			/// full head, after a delta over the per-file limit (owner,
 			/// 2026-12-03: "At least give me the option to fetch without limits
 			/// manually to repair it"). The clone runs on the kept clone's
@@ -1342,7 +1342,7 @@ namespace bpr::adapters::github::detail {
 					return std::unexpected{ git_smart_transport_error{ failure::unavailable } };
 				}
 				std::filesystem::create_directory(root / "empty");
-				// [[BPR-NNNN]]. Without the limit, the bounded launches watch
+				// [[BPR-2498]]. Without the limit, the bounded launches watch
 				// their own empty folder: the whole root would count the clone.
 				const auto supervised = aWithoutFileLimit ? root / "control" : root;
 				if (aWithoutFileLimit) {
@@ -1378,7 +1378,7 @@ namespace bpr::adapters::github::detail {
 					if (!invocation) {
 						return std::unexpected{ git_smart_transport_error{ failure::invalid_request } };
 					}
-					// [[BPR-NNNN]]. The reviewer's Fetch the full head is the one
+					// [[BPR-2498]]. The reviewer's Fetch the full head is the one
 					// delta on the kept clone's runner: no per-file bound.
 					auto cloneProcess = aWithoutFileLimit ? make_github_cli_managed_clone_process_runner(Git)
 														  : make_github_cli_git_acquisition_process_runner({ pack_limit, root, 96U * 1024U * 1024U, 128U, { }, true, Git });
@@ -1484,7 +1484,7 @@ namespace bpr::adapters::github::detail {
 				return std::make_shared<gh_cli_workspace_delta>(std::move(directory), aHead, spool, bytes);
 			}
 
-			/// \brief [[BPR-NNNN]]. The one pack a `--reference` clone in
+			/// \brief [[BPR-2498]]. The one pack a `--reference` clone in
 			/// \p aStore received, which Git completed and so holds every
 			/// object the clone lacks of \p aHead, handed on as the delta: an
 			/// owner-private file in the same temporary root, kept with it.

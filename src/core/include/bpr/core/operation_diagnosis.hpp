@@ -253,7 +253,7 @@ namespace bpr::core {
 		enable_auto_merge,
 		/// [[BPR-2329]]. One Disable auto-merge, and its outcome.
 		disable_auto_merge,
-		/// [[BPR-NNNN]]. The reviewer's fetch of a pull request's head,
+		/// [[BPR-2498]]. The reviewer's fetch of a pull request's head,
 		/// without the per-file limit, for the agent's copy; a clone-scan
 		/// line (`connection_failed`, `sign_in_refused` or `fetch_failed`
 		/// when it fails).

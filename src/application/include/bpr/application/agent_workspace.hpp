@@ -78,7 +78,7 @@ namespace bpr::application {
 		/// history. [[BPR-1873]]: only a sparse review with no linked clone,
 		/// whose workspace holds just the pull request's files.
 		bool Shallow = false;
-		/// [[BPR-NNNN]]. Why the delta a sparse review's copy asked of the
+		/// [[BPR-2498]]. Why the delta a sparse review's copy asked of the
 		/// linked clone was not used, when it was not: `too_large` lets the
 		/// reviewer fetch the full head without the per-file limit. Not
 		/// kept with a retained workspace; `none` everywhere else.

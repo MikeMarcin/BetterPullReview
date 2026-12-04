@@ -122,7 +122,7 @@ the functional core or Qt presentation adapter.
   clone's runner instead, which has no per-file, store or time limit and is
   stopped only by its cancel: the kept clone's download and maintenance fetch
   (BPR-1879, BPR-1884), and the reviewer's own Fetch the full head
-  ([[BPR-NNNN]]). The latter is the workspace delta with
+  ([[BPR-2498]]). The latter is the workspace delta with
   `WithoutFileLimit`, asked for only by the host's `fetch_full_head` after a
   question whose delta was over the limit, because the owner asked for a
   manual repair ("At least give me the option to fetch without limits

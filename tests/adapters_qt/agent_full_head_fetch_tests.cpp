@@ -1,5 +1,5 @@
 /// \file
-/// \brief [[BPR-NNNN]]. The Agent tab's Fetch the full head: a question the
+/// \brief [[BPR-2498]]. The Agent tab's Fetch the full head: a question the
 /// agent answered from only the pull request's files because what the linked
 /// clone lacks was over the per-file limit, or one that stopped for it, offers
 /// the fetch on its card; pressing it asks the window, Stop asks it to stop,
