@@ -2,12 +2,12 @@
 #define BPR_SRC_ADAPTERS_QT_INCLUDE_BPR_QT_OVERVIEW_STATUS_DRAWER_HPP
 
 #include "bpr/application/workbench_runtime_ports.hpp"
+#include "bpr/core/review_open_tabs.hpp"
 
 #include <QSplitter>
 #include <QSplitterHandle>
 #include <QWidget>
 
-#include <cstdint>
 #include <functional>
 
 class QAction;
@@ -28,15 +28,10 @@ namespace bpr::qt {
 	/// \brief [[BPR-1781]]. The drawer's tabs, in their order: Status and
 	/// Commits are Overview's own; Comments, Tour and Agent are the
 	/// conversation tabs Review's tray has. RFC-BPR-0127: Notes is gone, a
-	/// pull request's Local comments are in Comments.
-	enum class overview_drawer_tab : std::uint8_t {
-		status,
-		commits,
-		comments,
-		tour,
-		agent,
-	};
-	inline constexpr int overview_drawer_tab_count = 5;
+	/// pull request's Local comments are in Comments. [[BPR-NNNN]]: the core
+	/// names them, since it decides which one a pull request opens on.
+	using overview_drawer_tab                      = core::overview_drawer_tab;
+	inline constexpr int overview_drawer_tab_count = static_cast<int>(core::overview_drawer_tab_count);
 
 	/// \brief The Overview's right column as a real drawer.
 	///
@@ -89,7 +84,12 @@ namespace bpr::qt {
 		/// its rail does, and puts the keyboard on its list.
 		void show_commits();
 		/// \brief [[BPR-1781]]. Shows `aTab`, expanding a collapsed drawer.
-		void               show_tab(overview_drawer_tab aTab);
+		void show_tab(overview_drawer_tab aTab);
+		/// \brief [[BPR-NNNN]]. Puts `aTab` in front for a pull request
+		/// being opened, Status when the drawer has not that tab now, and
+		/// leaves a collapsed drawer collapsed: its width and state are the
+		/// window's layout, not the pull request's.
+		void               open_on(overview_drawer_tab aTab);
 		[[nodiscard]] auto current_tab() const -> overview_drawer_tab;
 		/// \brief The page a borrowed panel is put in: Comments or Agent.
 		[[nodiscard]] auto holder(overview_drawer_tab aTab) const -> QWidget*;

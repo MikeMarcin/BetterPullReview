@@ -408,6 +408,26 @@ namespace {
 		drawer.show_tab(qt::overview_drawer_tab::comments);
 		settle();
 		expect(!drawer.rail()->isVisible() && drawer.current_tab() == qt::overview_drawer_tab::comments, "a collapsed drawer opens on the tab asked for");
+		// [[BPR-NNNN]]. A pull request being opened puts the drawer on the
+		// tab the core decided: Status. A tab the drawer has not now gives
+		// way to Status, and a collapsed drawer stays collapsed.
+		drawer.show_tab(qt::overview_drawer_tab::agent);
+		drawer.open_on(qt::overview_drawer_tab::status);
+		settle();
+		expect(drawer.current_tab() == qt::overview_drawer_tab::status && drawer.content()->isVisible(), "an opening turns the drawer from the Agent to Status");
+		drawer.open_on(qt::overview_drawer_tab::tour);
+		expect(drawer.current_tab() == qt::overview_drawer_tab::status, "an opening on a hidden tab stays on Status");
+		drawer.show_tab(qt::overview_drawer_tab::agent);
+		drawer.hide_button()->click();
+		settle();
+		drawer.open_on(qt::overview_drawer_tab::status);
+		settle();
+		expect(drawer.rail()->isVisible() && drawer.drawer().State != core::workbench_drawer_state::expanded && drawer.current_tab() == qt::overview_drawer_tab::status,
+			   "a collapsed drawer stays collapsed, on Status for when it is opened");
+		drawer.toggle();
+		settle();
+		drawer.show_tab(qt::overview_drawer_tab::comments);
+		settle();
 		expect(qt::drawer_principle_violations(drawer, { .EmptyValueRows = false }).isEmpty(), "five tabs keep the principles");
 		drawer.resize(560, drawer.height());
 		fixture.Split->setSizes({ 640, 560 });

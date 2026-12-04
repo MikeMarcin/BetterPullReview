@@ -18,6 +18,7 @@
 #include "bpr/qt/dif_runtime.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
+#include "bpr/qt/overview_status_drawer.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "drawer_tab_bar.hpp"
 #include "workbench_window_support.hpp"
@@ -236,6 +237,22 @@ namespace bpr::qt {
 		update_dif_presentation();
 		if (AiToolsSelected && showing_ai_tools()) {
 			play_dif_cue(DifCues->reveal_findings(DifCueClock->elapsed()));
+		}
+	}
+
+	void workbench_window::open_drawers_on(const core::review_open_tabs& aTabs)
+	{
+		// Beside the code the drawer turns to the tab the pull request opens
+		// on where it has it (a Tour tab waits for a tour), and to Comments
+		// otherwise. Beside a document still in front its one tab stays; the
+		// code's context comes back on the pull request's own tab all the
+		// same.
+		if (DrawerTabs.Context == core::drawer_context::code) {
+			request_drawer_tab(DrawerTabs.holds(aTabs.Code) ? aTabs.Code : core::drawer_tab::comments, core::drawer_tab_ask::turn);
+		}
+		CodeDrawerTab = aTabs.Code;
+		if (OverviewPage != nullptr && OverviewPage->status_drawer() != nullptr) {
+			OverviewPage->status_drawer()->open_on(aTabs.Overview);
 		}
 	}
 
