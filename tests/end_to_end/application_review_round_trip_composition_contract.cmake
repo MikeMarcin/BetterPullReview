@@ -4319,21 +4319,26 @@ function(bpr_verify_app_source_tree app_source_root)
 	# launch and local read state only: no grant, provider, transport,
 	# mutation or publication path changes; full-application and
 	# mutation-branch digests and the source inventory are unchanged.
-	# Release 0.5.5 merge review over 5d68908f8..f7cb55f76. The three
-	# commits in the manifest scope are 01d2aaebb ([[BPR-2483]], [[BPR-2484]]),
-	# deb25286b ([[BPR-2485]]) and fef2ca5f5 ([[BPR-2486]]). main.cpp
-	# adds the tests-only Launch Options look. The window delegates Test
-	# and Find to Agent Setup on an explicit press, applies Try this fix
-	# to one matching review question, validates Keep this fix before
-	# saving it, and passes the selected launch profiles to the existing
-	# settings importer. The GitHub grant, provider, mutation and publication
-	# paths are outside these changes. The other two digests still match.
-	# [[BPR-2158]] macOS 0.5.5 review from 8ad0e1010 through this change.
-	# Save Local waits for the exact pending draft edit and then uses the
-	# transaction that retires the draft and writes its Local comment.
-	# Its late answer closes only the composer displaying that draft.
+	# Main reseal over 5d68908f8..30763d2bf for [[BPR-2487]]'s full run.
+	# Pinned-scope commits, each reviewed against its done or claimed card:
+	# [[BPR-2483]] and [[BPR-2484]] 01d2aaebb (Edit agent's two tabs and
+	# Test this agent), [[BPR-2485]] deb25286b (the failure card's Fix, Try
+	# this fix and Keep this fix, Find a command line that works),
+	# [[BPR-2486]] fef2ca5f5 (Profile Settings version 5's launch profiles),
+	# [[BPR-2488]] 2bd8ca6e6 (Antigravity's check at each start),
+	# [[BPR-2498]] 7e4c72ecc and 5f824f750 (the full head fetched for an
+	# agent delta's repair), and [[BPR-2487]] a18dcb7bf, 2e6dc9e5c and
+	# 30763d2bf (main.cpp's tests-on launch fix look). Agent launch, local
+	# settings, a read and tests-on looks only: no grant, provider,
+	# transport, mutation or publication path changes.
+	# Release 0.5.5 integration of main 623032688 and build 134 d4cdaa251.
+	# The release adds [[BPR-2158]] at 356ad4361: Save Local waits for
+	# the exact pending draft edit and retires it in the transaction that
+	# writes its Local comment. Its late answer closes only that draft's
+	# composer. The source inventory, full-application and production
+	# mutation-branch checks retain their previous values.
 	set(bpr_expected_production_app_manifest_digest
-        "84242be6b6b2eb5d2b2b608eb54abe6662506033a63e8eebc2fcbd352ee61f62"
+        "3a26cfb4cdb0860fd3c07f93418a3d8458e59e07b9e1b32714b03696d3c96abd"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

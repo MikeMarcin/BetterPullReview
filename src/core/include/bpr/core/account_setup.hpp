@@ -181,6 +181,86 @@ namespace bpr::core {
 	/// asked for (Add account, Use another account) is never superseded.
 	[[nodiscard]] auto account_setup_superseded(const account_setup_state& aState) noexcept -> bool;
 
+	/// \brief [[BPR-2502]]. What Home says about the window's account.
+	enum class home_account_presence : std::uint8_t {
+		/// No account was chosen: the first run, which begins the setup.
+		signed_out,
+		/// A chosen account is being checked with its server.
+		connecting,
+		signed_in,
+		/// A chosen account could not be reached or was refused. It is still
+		/// the window's account: Home says so and offers Try again, and never
+		/// the first run.
+		unreachable,
+	};
+
+	[[nodiscard]] auto stable_name(home_account_presence aPresence) noexcept -> std::string_view;
+
+	/// \brief [[BPR-2502]]. Why a chosen account is unreachable, a closed set
+	/// so Home says what happened and what to do.
+	enum class account_unreachable_cause : std::uint8_t {
+		/// Not decided yet: the failure's reason has not arrived.
+		unknown,
+		/// The server did not answer: offline, VPN, maintenance, a timeout.
+		network,
+		/// The server answered and refused the account, or its credential
+		/// could not be read.
+		authentication,
+		/// gh is not installed where it was, or could not be run.
+		github_cli,
+		/// The server answered with something this build cannot use.
+		server,
+		/// The check was stopped before it finished.
+		interrupted,
+	};
+
+	[[nodiscard]] auto stable_name(account_unreachable_cause aCause) noexcept -> std::string_view;
+
+	/// \brief [[BPR-2502]]. The cause a session failure's reason names.
+	[[nodiscard]] auto account_unreachable_cause_of(github_reason_code aReason) noexcept -> account_unreachable_cause;
+
+	/// \brief [[BPR-2502]]. How long Home waits before checking an account
+	/// the network could not reach again by itself.
+	inline constexpr std::uint32_t account_reachability_recheck_seconds = 60U;
+
+	/// \brief [[BPR-2502]]. What the window knows about its session.
+	struct home_account_facts
+	{
+		github_status Status = github_status::no_profile;
+		/// The session names an account profile: one remembered and restored,
+		/// or one chosen to connect. It stays named through a failure.
+		bool AccountChosen = false;
+		/// A public preview: signed in for reading, with no account.
+		bool PublicPreview = false;
+		/// The failure's reason, once the session has said it.
+		github_reason_code Reason = github_reason_code::none;
+
+		auto operator<=>(const home_account_facts&) const = default;
+	};
+
+	struct home_account_decision
+	{
+		home_account_presence     Presence = home_account_presence::signed_out;
+		account_unreachable_cause Cause    = account_unreachable_cause::unknown;
+		/// Home begins the account setup by itself (the first run).
+		bool BeginsSetup = false;
+		/// Home's lists, saved repositories and kept rows stand: the window
+		/// has an account, reachable or not.
+		bool KeepsAccountSurface = false;
+		/// Home checks the account again by itself every
+		/// `account_reachability_recheck_seconds`.
+		bool RechecksAutomatically = false;
+
+		auto operator<=>(const home_account_decision&) const = default;
+	};
+
+	/// \brief [[BPR-2502]]. Decides Home's account presence.
+	///
+	/// \details Deterministic. A failure to connect an account that was chosen
+	/// is never the first run: it keeps the account, says why it could not be
+	/// reached and, when the network was the cause, checks again by itself.
+	[[nodiscard]] auto decide_home_account(const home_account_facts& aFacts) noexcept -> home_account_decision;
+
 	/// \brief Every way in begins (or begins again) the one setup: Home's
 	/// first run, Settings' Add account, Use another account, a server card's
 	/// Sign in, and a pasted link that needs an account. A server, its host

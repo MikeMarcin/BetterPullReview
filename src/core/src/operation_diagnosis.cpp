@@ -4,13 +4,14 @@
 #include <array>
 #include <charconv>
 #include <cstddef>
+#include <initializer_list>
 #include <limits>
 #include <system_error>
 #include <utility>
 
 namespace bpr::core {
 	namespace {
-		constexpr std::array<std::string_view, 88>  action_names{ "agent_status_check", "agent_program_check", "agent_custom_check", "workspace_materialize", "workspace_cleanup", "observe_target", "publish_comment", "reconcile_publication", "repair_publications", "resolve_thread", "unresolve_thread", "add_reaction", "remove_reaction", "edit_description", "edit_comment", "search_reviewers", "request_reviewer", "device_sign_in", "token_renewal", "sign_out", "account_change", "vault_store", "vault_load", "vault_delete", "refresh_store", "refresh_load", "refresh_delete", "update_check", "update_download", "update_verify", "update_refresh", "update_apply",
+		constexpr std::array<std::string_view, 89>  action_names{ "agent_status_check", "agent_program_check", "agent_custom_check", "workspace_materialize", "workspace_cleanup", "observe_target", "publish_comment", "reconcile_publication", "repair_publications", "resolve_thread", "unresolve_thread", "add_reaction", "remove_reaction", "edit_description", "edit_comment", "search_reviewers", "request_reviewer", "device_sign_in", "token_renewal", "sign_out", "account_change", "vault_store", "vault_load", "vault_delete", "refresh_store", "refresh_load", "refresh_delete", "update_check", "update_download", "update_verify", "update_refresh", "update_apply",
 																  // [[BPR-1831]].
 																  "storage_open", "storage_migrate", "storage_read", "storage_write", "storage_statement", "clone_scan", "clone_verify", "clone_load", "source_search", "image_fetch", "avatar_fetch", "notification_deliver", "notification_permission", "notification_activate",
 																  // [[BPR-1830]].
@@ -32,7 +33,9 @@ namespace bpr::core {
 																  // [[BPR-2324]].
 																  "tabs_restore",
 																  // [[BPR-2329]].
-																  "change_draft_state", "enable_auto_merge", "disable_auto_merge" };
+																  "change_draft_state", "enable_auto_merge", "disable_auto_merge",
+																  // [[BPR-2498]].
+																  "head_fetch" };
 		constexpr std::array<std::string_view, 140> failure_names{ "none", "cancelled", "unavailable", "agent_not_found", "program_refused", "no_program_chosen", "not_signed_in", "failed_to_start", "status_unreadable", "timed_out", "workspace_unavailable", "invalid_request", "stale", "cleanup_failed", "copy_failed", "download_failed", "connection_failed", "sign_in_refused", "too_large", "clone_needed", "refused_by_server", "undesignated_target", "target_moved", "stale_head", "unsupported", "target_unavailable", "malformed_response", "incompatible_body", "credential_unavailable", "credential_tool_failed", "unplaceable_line", "refused_not_published", "settled_not_published", "off_hunk_refused", "not_confirmed", "conflict", "authorization_denied", "authorization_expired", "device_flow_disabled", "device_flow_unavailable", "network_unavailable", "certificate_rejected", "redirect_rejected", "response_too_large", "vault_unavailable", "refresh_absent", "refresh_rejected", "transport_failed", "storage_failed", "no_session", "locked", "access_denied", "corrupt", "operation_failed", "allocation_failure", "policy_refused", "access_required", "unauthenticated", "forbidden", "inaccessible", "offline", "rate_limited", "malformed_release", "invalid_version", "unstable_release", "no_compatible_asset", "ambiguous_asset", "invalid_digest", "size_limit", "unsafe_archive", "invalid_bundle", "wrong_architecture", "wrong_signer", "digest_mismatch", "changed_candidate", "busy", "stale_completion", "invalid_progress", "identity_exhausted", "installer_unavailable", "flush_failed", "quit_refused", "recovery_required", "shutdown",
 																   // [[BPR-1831]].
 																   "invalid_path", "invalid_permissions", "schema_mismatch", "integrity_failure", "quota_exceeded", "platform_unsupported", "io_error", "read_only", "constraint", "not_a_database", "cannot_open", "sql_error", "not_a_clone", "no_matching_remote", "scan_failed", "store_unreadable", "search_failed", "resource_limit", "fetch_failed", "blocked", "over_limit", "permission_refused", "unattributable_activation",
@@ -48,7 +51,7 @@ namespace bpr::core {
 
 		constexpr auto tour_stage_names = std::array<std::string_view, 36>{ "preview", "admission", "discovery", "recovery", "publish", "factory", "identity_check", "request_preparation", "baseline_read", "journal", "verification", "terminal", "stop", "list_reviews", "read_review", "list_comments", "create_pending", "update_comment", "update_summary", "submit_comment", "discard_pending", "update_description", "list_issue_comments", "create_issue_comment", "update_issue_comment", "update_pending_comment", "plan_validation", "recovery_open", "lease", "configuration", "binding", "journal_read", "credential_scope", "journal_save", "create_file_comment", "list_file_comments" };
 		constexpr auto tour_state_names = std::array<std::string_view, 9>{ "none", "unavailable", "ready", "staged", "outcome_unknown", "conflict", "published", "description_attention", "partial" };
-		static_assert(action_names.size() == static_cast<std::size_t>(operation_action::disable_auto_merge) + 1U);
+		static_assert(action_names.size() == static_cast<std::size_t>(operation_action::head_fetch) + 1U);
 		constexpr auto submission_note_names = std::array<std::string_view, 12>{ "none", "pending_comments", "review_lane", "superseded", "retired", "published", "not_published", "outcome_unknown", "wait_expired", "repairing", "repaired", "repair_failed" };
 		static_assert(submission_note_names.size() == static_cast<std::size_t>(review_submission_note::repair_failed) + 1U);
 		static_assert(failure_names.size() == static_cast<std::size_t>(operation_failure::history_missing) + 1U);
@@ -59,6 +62,13 @@ namespace bpr::core {
 		static_assert(workspace_command_names.size() == static_cast<std::size_t>(workspace_git_command::other) + 1U);
 		constexpr auto workspace_error_names = std::array<std::string_view, 5>{ "none", "could_not_read", "failed_to_traverse_parents", "missing_object", "other" };
 		static_assert(workspace_error_names.size() == static_cast<std::size_t>(workspace_git_error::other) + 1U);
+		// [[BPR-2497]].
+		constexpr auto git_clone_error_names = std::array<std::string_view, 9>{ "none", "reference_refused", "authentication", "connection", "object_not_served", "pack_not_stored", "incomplete_pack", "other",
+																				// [[BPR-2499]].
+																				"locked" };
+		static_assert(git_clone_error_names.size() == static_cast<std::size_t>(git_clone_error::locked) + 1U);
+		constexpr auto workspace_delta_failure_names = std::array<std::string_view, 5>{ "none", "too_large", "connection", "sign_in", "failed" };
+		static_assert(workspace_delta_failure_names.size() == static_cast<std::size_t>(workspace_delta_failure::failed) + 1U);
 		// [[BPR-2321]].
 		constexpr auto workspace_seed_names = std::array<std::string_view, 5>{ "none", "seeded", "too_spread", "refused", "failed" };
 		static_assert(workspace_seed_names.size() == static_cast<std::size_t>(workspace_seed_outcome::failed) + 1U);
@@ -187,7 +197,12 @@ namespace bpr::core {
 			// [[BPR-1831]].
 			case operation_diagnosis_family::storage:
 				return aFailure == operation_failure::unavailable || aFailure == operation_failure::busy || aFailure == operation_failure::locked || within(aFailure, operation_failure::invalid_path, operation_failure::sql_error);
-			case operation_diagnosis_family::clone_scan: return within(aFailure, operation_failure::not_a_clone, operation_failure::store_unreadable) || aFailure == operation_failure::keep_failed || aFailure == operation_failure::refresh_failed;
+			// [[BPR-2498]]. And a fetch of the full head that failed.
+			case operation_diagnosis_family::clone_scan:
+				return within(aFailure, operation_failure::not_a_clone, operation_failure::store_unreadable) || aFailure == operation_failure::keep_failed || aFailure == operation_failure::refresh_failed
+					|| aFailure == operation_failure::connection_failed || aFailure == operation_failure::sign_in_refused || aFailure == operation_failure::fetch_failed
+					// [[BPR-2499]]. A linked clone that is busy or cannot take the head.
+					|| aFailure == operation_failure::locked || aFailure == operation_failure::unsupported;
 			case operation_diagnosis_family::source_search:
 				return aFailure == operation_failure::unavailable || aFailure == operation_failure::identity_exhausted || within(aFailure, operation_failure::search_failed, operation_failure::resource_limit);
 			case operation_diagnosis_family::image_fetch:
@@ -233,7 +248,11 @@ namespace bpr::core {
 
 	auto family(const operation_action aAction) noexcept -> operation_diagnosis_family
 	{
-		// [[BPR-2329]]. Appended last, but review mutation lines.
+		// [[BPR-2498]]. Appended last, but a clone line.
+		if (aAction == operation_action::head_fetch) {
+			return operation_diagnosis_family::clone_scan;
+		}
+		// [[BPR-2329]]. Appended, but review mutation lines.
 		if (aAction >= operation_action::change_draft_state) {
 			return operation_diagnosis_family::review_mutation;
 		}
@@ -393,6 +412,54 @@ namespace bpr::core {
 		return workspace_git_error::other;
 	}
 
+	auto name(const git_clone_error aError) noexcept -> std::string_view
+	{
+		return named(git_clone_error_names, aError);
+	}
+
+	auto name(const workspace_delta_failure aFailure) noexcept -> std::string_view
+	{
+		return named(workspace_delta_failure_names, aFailure);
+	}
+
+	auto classify_git_clone_error(const std::string_view aStandardError) noexcept -> git_clone_error
+	{
+		if (aStandardError.find_first_not_of(" \t\r\n") == std::string_view::npos) {
+			return git_clone_error::none;
+		}
+		const auto any = [aStandardError](const std::initializer_list<std::string_view> aNeedles) {
+			return std::ranges::any_of(aNeedles, [aStandardError](const std::string_view aNeedle) { return aStandardError.find(aNeedle) != std::string_view::npos; });
+		};
+		// [[BPR-2499]]. A lock another Git command holds names its file.
+		if (any({ ".lock': File exists", "cannot lock ref", "Another git process seems to be running" })) {
+			return git_clone_error::locked;
+		}
+		// A refused reference names itself. A refused account and a cut
+		// connection are asked before the pack: Git ends both with
+		// `index-pack failed`.
+		if (any({ "reference repository" })) {
+			return git_clone_error::reference_refused;
+		}
+		if (any({ "Authentication failed", "could not read Username", "terminal prompts disabled", "error: 401", "error: 403", "HTTP 401", "HTTP 403", "Repository not found",
+				  "Permission denied" })) {
+			return git_clone_error::authentication;
+		}
+		if (any({ "Could not resolve host", "Failed to connect", "Connection refused", "Connection reset", "timed out", "early EOF", "the remote end hung up", "RPC failed", "SSL",
+				  "unable to access" })) {
+			return git_clone_error::connection;
+		}
+		if (any({ "not our ref", "unadvertised object", "not found in upstream", "couldn't find remote ref", "Remote revision" })) {
+			return git_clone_error::object_not_served;
+		}
+		if (any({ "index-pack", "File too large" })) {
+			return git_clone_error::pack_not_stored;
+		}
+		if (any({ "did not send all necessary objects", "missing", "bad object", "unable to read", "Could not read" })) {
+			return git_clone_error::incomplete_pack;
+		}
+		return git_clone_error::other;
+	}
+
 	auto valid(const operation_diagnosis& aDiagnosis) noexcept -> bool
 	{
 		if (name(aDiagnosis.Action).empty() || name(aDiagnosis.Failure).empty() || name(aDiagnosis.Process).empty()) {
@@ -432,6 +499,8 @@ namespace bpr::core {
 		if (aDiagnosis.Workspace
 			&& (aDiagnosis.Action != operation_action::workspace_materialize || name(aDiagnosis.Workspace->Source).empty() || name(aDiagnosis.Workspace->Command).empty()
 				|| name(aDiagnosis.Workspace->GitError).empty() || name(aDiagnosis.Workspace->Seed.Outcome).empty()
+				|| name(aDiagnosis.Workspace->DeltaFailure).empty() || name(aDiagnosis.Workspace->DeltaGit).empty()
+				|| (aDiagnosis.Workspace->DeltaFailure == workspace_delta_failure::none && aDiagnosis.Workspace->DeltaGit != git_clone_error::none)
 				|| (aDiagnosis.Workspace->Seed.Outcome == workspace_seed_outcome::none && aDiagnosis.Workspace->Seed != workspace_seed_trace{ }) || !valid(aDiagnosis.Workspace->Seed))) {
 			return false;
 		}
@@ -511,6 +580,13 @@ namespace bpr::core {
 			text += name(trace.Command);
 			text += " git_error=";
 			text += name(trace.GitError);
+			// [[BPR-2497]]. Why the delta was not used, only when it was not.
+			if (trace.DeltaFailure != workspace_delta_failure::none) {
+				text += " delta_failure=";
+				text += name(trace.DeltaFailure);
+				text += " delta_git=";
+				text += name(trace.DeltaGit);
+			}
 			if (trace.Loading) {
 				text += ' ';
 				text += describe(*trace.Loading);
@@ -627,6 +703,16 @@ namespace bpr::core {
 				return std::nullopt;
 			}
 			result.Workspace = workspace_trace{ .Source = *source, .Sparse = *sparse, .CloneGiven = *clone, .CloneHeldHead = *cloneHead, .Command = *command, .GitError = *error };
+			// [[BPR-2497]]. The delta's failure, when the line carries one.
+			if (aText.starts_with("delta_failure=")) {
+				const auto delta      = enumerated<workspace_delta_failure>(aText, "delta_failure", workspace_delta_failure_names);
+				const auto cloneError = delta ? enumerated<git_clone_error>(aText, "delta_git", git_clone_error_names) : std::nullopt;
+				if (!cloneError || *delta == workspace_delta_failure::none) {
+					return std::nullopt;
+				}
+				result.Workspace->DeltaFailure = *delta;
+				result.Workspace->DeltaGit     = *cloneError;
+			}
 			if (aText.starts_with("loading=")) {
 				const auto loading       = word(aText, "loading");
 				const auto loadedSparse  = word(aText, "loaded_sparse");

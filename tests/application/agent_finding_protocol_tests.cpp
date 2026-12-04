@@ -710,6 +710,7 @@ namespace {
 				 failure::skills_not_loaded,
 				 failure::option_unavailable,
 				 failure::unsupported_version,
+				 failure::start_refused,
 			 }) {
 			values.push_back(static_cast<std::uint8_t>(existing));
 		}

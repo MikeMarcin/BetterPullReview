@@ -1099,6 +1099,13 @@ namespace bpr::adapters::github::detail {
 				{
 					return perform_guarded<std::shared_ptr<application::git_workspace_delta>>(aStop, [&] { return Inner->acquire_workspace_delta(aRequest, aStop); });
 				}
+				/// [[BPR-2499]]. The reviewer's Fetch the full head into the
+				/// linked clone, under the same guard.
+				auto fetch_into_linked_clone(const application::git_smart_linked_clone_fetch_request& aRequest, std::stop_token aStop)
+					-> application::git_smart_transport_result<void> override
+				{
+					return perform_guarded<void>(aStop, [&] { return Inner->fetch_into_linked_clone(aRequest, aStop); });
+				}
 				/// [[BPR-1879]]. The clone BetterPullReview keeps for a
 				/// repository's agent questions, under the same guard.
 				auto acquire_managed_clone(const application::git_smart_managed_clone_request& aRequest, const application::git_smart_clone_progress& aProgress, std::stop_token aStop)

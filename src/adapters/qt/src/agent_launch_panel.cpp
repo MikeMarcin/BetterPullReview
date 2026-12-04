@@ -57,7 +57,7 @@ namespace bpr::qt {
 			case reason::sign_in_refused:
 				return QStringLiteral("The linked clone is missing head %1, and GitHub refused to send the pull request's new objects to the signed-in account. Check that gh is signed in with access to this repository, then resend.").arg(aHead);
 			case reason::too_large:
-				return QStringLiteral("The linked clone is missing head %1, and the pull request's new objects are larger than the agent's private copy may fetch. Once your clone has the head, resend.").arg(aHead);
+				return QStringLiteral("The linked clone is missing head %1, and the pull request's new objects are larger than the agent's private copy may fetch. Fetch the full head, or pull your clone, then resend.").arg(aHead);
 			case reason::clone_needed:
 				return QStringLiteral("This review holds only the files it shows, and the agent works in a clone of the repository. Link your clone in Settings › Repositories, then resend.");
 			// [[BPR-2295]]. Deterministic: a resend stops the same way, so
@@ -96,6 +96,7 @@ namespace bpr::qt {
 			case failure::skills_not_loaded:             return QStringLiteral("It didn't load the skills this request names. If its launcher doesn't pass a skills folder on, set this agent's Skills to \"Copy into the request\" in Settings > Agents.");
 			case failure::option_unavailable:            return QStringLiteral("The model or thinking level chosen isn't one it offers now, so nothing was sent.");
 			case failure::unsupported_version:           return QStringLiteral("It speaks a protocol version this app doesn't. Update it, then resend.");
+			case failure::start_refused:                 return QStringLiteral("The check made at its start found it did not start as BetterPullReview set it up, so nothing was sent.");
 			}
 			return QStringLiteral("Its output couldn't be read.");
 		}
@@ -551,6 +552,7 @@ namespace bpr::qt {
 			QStringLiteral("Running in %1")
 				.arg(QString::fromStdString(aWorkspace.Path)));
 		PullRequestFilesOnly = aWorkspace.Shallow;
+		DeltaFailure         = aWorkspace.DeltaFailure;
 		Phase                = phase::running;
 		WorkspaceChecking    = false;
 		// [[BPR-2005]]. The block's times count from the agent's start.
@@ -656,6 +658,11 @@ namespace bpr::qt {
 		}
 		LastOutcome         = aResult.Outcome;
 		LastWorkspaceReason = aResult.WorkspaceReason;
+		// [[BPR-2498]]. A copy that stopped over the per-file limit offers
+		// the fetch of the full head, as one that fell back does.
+		if (aResult.Outcome == application::agent_run_outcome::workspace_unavailable) {
+			DeltaFailure = aResult.WorkspaceReason == application::agent_workspace_unavailable_reason::too_large ? core::workspace_delta_failure::too_large : core::workspace_delta_failure::none;
+		}
 		LastModel.clear();
 		for (const auto& report : aResult.Metadata.ProtocolReported) {
 			if (report.Settings.Model) {

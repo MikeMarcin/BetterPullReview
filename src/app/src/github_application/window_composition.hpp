@@ -1185,6 +1185,14 @@ namespace bpr::app {
 
 		[[nodiscard]] auto prepare_kept_clone(const application::clone_repository& aRepository, const std::string& aDestination) -> application::clone_link_dependencies::keep_job;
 
+		/// \brief [[BPR-2498]]. Fetch the full head for the review on screen
+		/// and its linked clone, bound now; none when that review cannot.
+		[[nodiscard]] auto prepare_full_head_fetch() -> std::optional<application::clone_link_dependencies::prepared_full_head>;
+
+		/// \brief [[BPR-2498]]. The fetch's state for the head under review:
+		/// one for another head is no longer this review's.
+		void present_full_head(const application::clone_link_projection& aProjection);
+
 		[[nodiscard]] auto linked_history_clone(const bool aWritingOnly) const -> std::optional<std::filesystem::path>;
 
 		[[nodiscard]] auto linked_history_clone_managed(const bool aWritingOnly) const -> bool;

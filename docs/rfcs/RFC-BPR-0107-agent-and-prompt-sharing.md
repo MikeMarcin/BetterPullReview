@@ -339,6 +339,31 @@ section's contents and starting choice (`core::exported_by_default`,
 `core::plan_configuration_import`, `core::profile_changes`); every other
 obligation here stands.
 
+### Amendment (2026-12-03, [RFC-BPR-0134](RFC-BPR-0134-an-agents-command-line-is-an-editable-launch-profile.md)): launch profiles
+
+An agent's command line is written from its **launch profile** (RFC-BPR-0134).
+Profile Settings becomes **version 5** ([[BPR-2486]]):
+
+- An agent item gains `launch`: the entry's profile as differences from its
+  Standard, written only when it differs. `instructions` and `skills` are
+  still written beside it for readers of version 5.
+- A **Launch profiles** section holds profiles on their own by name (unticked
+  on export). Import applies one to an agent of the same protocol the
+  reviewer picks under **Apply to**; it brings order, spelling, delivery and
+  the reviewer's own arguments, never that agent's fixed arguments, Check or
+  capabilities.
+- An imported profile is checked against the catalogue and rendered for
+  every kind of run and every Web search value before it is offered. One
+  naming a part, option, form, schema or revision this version lacks is
+  refused whole as written by a newer BetterPullReview.
+- A profile that leaves a **hardening part** unsent (a custom Claude agent's
+  writing settings) is applied only with its own tick, as relaxed checks are
+  (`agent_import_choice::AcceptHardening`).
+- A version 4 file imports as before; an older application refuses a version
+  5 file as newer rather than dropping the profile.
+
+Every other obligation here stands.
+
 ## Acceptance criteria
 
 - **AC01:** A user exports selected custom agents and existing prompt overrides, imports them into another profile, and obtains equivalent configured behavior after explicit local binding without any local-PR or enterprise feature installed.

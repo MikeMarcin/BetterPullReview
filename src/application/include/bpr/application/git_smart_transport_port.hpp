@@ -3,6 +3,7 @@
 
 #include "bpr/application/managed_clone.hpp"
 #include "bpr/core/epoch_model.hpp"
+#include "bpr/core/operation_diagnosis.hpp"
 
 #include <algorithm>
 #include <array>
@@ -99,6 +100,12 @@ namespace bpr::application {
 		/// SHA-1 collision detection refused a fetched object's bytes; they
 		/// are not returned ([[BPR-1450]]).
 		collision_detected,
+		/// [[BPR-2499]]. Another Git command holds a lock in the linked clone
+		/// a fetch into it would take; nothing was written to the clone.
+		clone_busy,
+		/// [[BPR-2499]]. The linked clone cannot take a fetched head: it is
+		/// shallow, partial, of another object format, or not a clone's top.
+		clone_unsuitable,
 	};
 
 	/// \brief Closed diagnostic location within object acquisition; never grants authority or changes failure policy.
@@ -127,6 +134,9 @@ namespace bpr::application {
 	{
 		git_smart_transport_failure Failure = git_smart_transport_failure::unavailable;
 		git_smart_transport_step    Step    = git_smart_transport_step::none;
+		/// [[BPR-2497]]. The class of what Git wrote when a clone failed;
+		/// `none` for every other failure.
+		core::git_clone_error GitError = core::git_clone_error::none;
 
 		auto operator<=>(const git_smart_transport_error&) const = default;
 	};
@@ -329,6 +339,36 @@ namespace bpr::application {
 			&& aRequest.Clone == aRequest.Clone.lexically_normal();
 	}
 
+	/// \brief [[BPR-2499]]. The reviewer's Fetch the full head: fetch one
+	/// head, without the per-file limit, into the linked clone's own object
+	/// store, and name it there by `refs/bpr/pull/<number>/head`.
+	///
+	/// \details The one write BetterPullReview makes to a reviewer's linked
+	/// clone. The owner, 2026-12-03: "A fetch isn't the same as changing the
+	/// actual checked out code tree, it's just adding stuff to the .git
+	/// folder which should be fine". Only objects and that one private ref
+	/// are added: never the working tree, the index, `HEAD`, a branch, a
+	/// remote-tracking ref or the configuration; Git's automatic maintenance
+	/// and hooks do not run. A lock another Git command holds is
+	/// `clone_busy` and is never removed; a shallow, partial or otherwise
+	/// unsuitable clone is `clone_unsuitable`. Asked for only by the host's
+	/// `fetch_full_head`; `architecture_boundaries` keeps it there.
+	struct git_smart_linked_clone_fetch_request
+	{
+		git_smart_request_context Context;
+		core::git_commit_oid      Head;
+		/// The linked clone's absolute top folder.
+		std::filesystem::path Clone;
+	};
+
+	/// \brief Checks the request's own shape; it does not check authority.
+	[[nodiscard]] inline auto valid(const git_smart_linked_clone_fetch_request& aRequest) noexcept -> bool
+	{
+		return aRequest.Head.valid() && aRequest.Head.algorithm() == core::git_hash_algorithm::sha1
+			&& aRequest.Context.AcquisitionMode == git_smart_acquisition_mode::sparse_commit_trees && aRequest.Clone.is_absolute()
+			&& aRequest.Clone == aRequest.Clone.lexically_normal();
+	}
+
 	/// \brief [[BPR-1879]], RFC-BPR-0092. A full clone of a sparse review's
 	/// repository that BetterPullReview keeps for its agent's questions.
 	///
@@ -481,6 +521,14 @@ namespace bpr::application {
 		/// head for an agent workspace; transports without this capability refuse.
 		[[nodiscard]] virtual auto acquire_workspace_delta(const git_smart_workspace_delta_request&, std::stop_token)
 			-> git_smart_transport_result<std::shared_ptr<git_workspace_delta>>
+		{
+			return std::unexpected{ git_smart_transport_error{ git_smart_transport_failure::unavailable } };
+		}
+
+		/// \brief [[BPR-2499]]. Fetches one head into the reviewer's linked
+		/// clone's object store and names it by a private ref; transports
+		/// without this capability refuse.
+		[[nodiscard]] virtual auto fetch_into_linked_clone(const git_smart_linked_clone_fetch_request&, std::stop_token) -> git_smart_transport_result<void>
 		{
 			return std::unexpected{ git_smart_transport_error{ git_smart_transport_failure::unavailable } };
 		}

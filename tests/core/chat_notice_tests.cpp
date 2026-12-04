@@ -86,6 +86,70 @@ namespace {
 		expect(plan_stopped_notice({ }).Title == "The agent stopped before answering", "an agent not known is the agent");
 	}
 
+	/// [[BPR-2498]], owner 2026-12-03: "At least give me the option to fetch
+	/// without limits manually to repair it". Only a delta over the per-file
+	/// limit offers Fetch the full head; the card follows the fetch.
+	void test_full_head()
+	{
+		using state = full_head_fetch_state;
+		for (const auto delta : { workspace_delta_failure::none, workspace_delta_failure::connection, workspace_delta_failure::sign_in, workspace_delta_failure::failed }) {
+			expect(!full_head_fetch_offered({ .Delta = delta }) && !plan_full_head_notice({ .Delta = delta, .State = state::fetched }).says(),
+				   "lifting the limit repairs no connection, sign-in or other failure");
+			const auto stopped = plan_stopped_notice({ .Agent = "Codex", .FullHead = { .Delta = delta } });
+			expect(stopped.Choices.front().Action == chat_notice_action::resend, "and a stop for one keeps its Resend");
+		}
+		const auto over = chat_full_head_facts{ .Delta = workspace_delta_failure::too_large };
+		expect(full_head_fetch_offered(over), "a delta over the limit offers the fetch");
+
+		// Answered from only the pull request's files.
+		const auto offered = plan_full_head_notice(over);
+		expect(offered.says() && offered.Form == chat_notice_form::card && offered.Tone == chat_notice_tone::callout && offered.Dismissable
+				   && offered.Title == "The agent saw only this pull request's files",
+			   "the answer's card says what the agent saw");
+		expect(offered.Choices.size() == 1U && offered.Choices[0].Action == chat_notice_action::fetch_full_head && offered.Choices[0].Words == "Fetch the full head" && !offered.Choices[0].Starts
+				   && offered.Choices[0].Tip.find("into your linked clone's Git objects") != std::string::npos
+				   && offered.Choices[0].Tip.find("Your files, branches and settings are not changed") != std::string::npos,
+			   "Fetch the full head, which starts no run and adds only objects to the clone");
+		const auto fetching = plan_full_head_notice({ .Delta = workspace_delta_failure::too_large, .State = state::fetching });
+		expect(fetching.Title == "Fetching the full head" && !fetching.Dismissable && fetching.Choices.size() == 1U && fetching.Choices[0].Action == chat_notice_action::stop_full_head_fetch,
+			   "while it fetches, only Stop");
+		const auto fetched = plan_full_head_notice({ .Delta = workspace_delta_failure::too_large, .State = state::fetched });
+		expect(fetched.Tone == chat_notice_tone::ready && fetched.Title == "The full head is fetched" && fetched.Choices.empty() && fetched.Words.find("Ask again") != std::string::npos,
+			   "fetched: ask again");
+		expect(fetched.Words.find("Your linked clone holds it now") != std::string::npos, "the clone keeps what was fetched");
+		const auto failed = plan_full_head_notice({ .Delta = workspace_delta_failure::too_large, .State = state::failed });
+		expect(failed.Tone == chat_notice_tone::danger && failed.Choices.size() == 1U && failed.Choices[0].Action == chat_notice_action::fetch_full_head
+				   && failed.Choices[0].Words == "Fetch the full head again",
+			   "failed: fetch again");
+
+		// A question that stopped over the limit.
+		const auto stopped = plan_stopped_notice({ .Agent = "Codex", .Reason = "Too large.", .FullHead = over });
+		expect(stopped.Choices.size() == 2U && stopped.Choices[0].Action == chat_notice_action::fetch_full_head && stopped.Choices[1].Action == chat_notice_action::toggle_log,
+			   "a stop over the limit offers the fetch in Resend's place, with the log beside it");
+		const auto stopping = plan_stopped_notice({ .Agent = "Codex", .FullHead = { .Delta = workspace_delta_failure::too_large, .State = state::fetching } });
+		expect(stopping.Choices[0].Action == chat_notice_action::stop_full_head_fetch && stopping.Words.find("Fetching the full head") != std::string::npos, "Stop while it fetches");
+		const auto ready = plan_stopped_notice({ .Agent = "Codex", .FullHead = { .Delta = workspace_delta_failure::too_large, .State = state::fetched } });
+		expect(ready.Choices[0].Action == chat_notice_action::resend && ready.Choices[0].Starts, "Resend once it is fetched");
+		const auto again = plan_stopped_notice({ .Agent = "Codex", .FullHead = { .Delta = workspace_delta_failure::too_large, .State = state::failed } });
+		expect(again.Choices[0].Action == chat_notice_action::fetch_full_head && again.Words.find("not fetched") != std::string::npos, "and again after a failure");
+
+		// [[BPR-2499]]. A clone another Git command holds a lock in offers the
+		// fetch again; one that cannot take the head offers nothing to fetch.
+		const auto busy = plan_full_head_notice({ .Delta = workspace_delta_failure::too_large, .State = state::busy });
+		expect(busy.Tone == chat_notice_tone::danger && busy.Title == "Your linked clone is busy" && busy.Words.find("nothing was written") != std::string::npos
+				   && busy.Choices.size() == 1U && busy.Choices[0].Action == chat_notice_action::fetch_full_head && busy.Choices[0].Words == "Fetch the full head again",
+			   "busy: nothing was written, fetch again");
+		const auto unsuitable = plan_full_head_notice({ .Delta = workspace_delta_failure::too_large, .State = state::unsuitable });
+		expect(unsuitable.Tone == chat_notice_tone::danger && unsuitable.Title == "Your linked clone cannot take the head" && unsuitable.Choices.empty()
+				   && unsuitable.Words.find("shallow or partial") != std::string::npos,
+			   "unsuitable: says why, and offers no fetch that would end the same way");
+		const auto busyStop = plan_stopped_notice({ .Agent = "Codex", .FullHead = { .Delta = workspace_delta_failure::too_large, .State = state::busy } });
+		expect(busyStop.Choices[0].Action == chat_notice_action::fetch_full_head && busyStop.Words.find("busy") != std::string::npos, "a stop offers the fetch again while the clone was busy");
+		const auto unsuitableStop = plan_stopped_notice({ .Agent = "Codex", .FullHead = { .Delta = workspace_delta_failure::too_large, .State = state::unsuitable } });
+		expect(unsuitableStop.Choices[0].Action == chat_notice_action::resend && unsuitableStop.Words.find("unshallow") != std::string::npos,
+			   "and Resend, for after the clone is repaired, when it cannot take the head");
+	}
+
 	void test_session()
 	{
 		const auto carried = plan_session_notice(chat_continuation::carried_over, "Codex", "Two turns were left out.");
@@ -112,6 +176,7 @@ auto main() -> int
 	test_moved_head_after_a_refused_question();
 	test_wait_words();
 	test_stopped();
+	test_full_head();
 	test_session();
 	std::cout << "chat-notice:pass\n";
 	return EXIT_SUCCESS;

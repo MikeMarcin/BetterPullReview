@@ -2,9 +2,13 @@
 
 #include "bpr/core/antigravity_review_scope.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <string>
+#include <string_view>
 #include <system_error>
+#include <thread>
+#include <vector>
 
 namespace bpr::application {
 	namespace {
@@ -78,5 +82,89 @@ namespace bpr::application {
 		return write_private_file(aFolder, core::antigravity_settings_file, core::antigravity_settings_document(), "settings.json.bpr-partial")
 			&& write_private_file(aFolder, core::antigravity_review_agent_file, core::antigravity_review_agent_document(), "agent.md.bpr-partial")
 			&& write_private_file(aFolder, core::antigravity_review_search_agent_file, core::antigravity_review_search_agent_document(), "agent.md.bpr-partial");
+	}
+
+	auto antigravity_launch_began(const std::filesystem::path& aFolder) -> std::optional<std::filesystem::file_time_type>
+	{
+		auto       error  = std::error_code{ };
+		const auto file   = aFolder / std::filesystem::path{ std::string{ core::antigravity_settings_file } };
+		const auto status = std::filesystem::symlink_status(file, error);
+		if (error || !std::filesystem::is_regular_file(status)) {
+			return std::nullopt;
+		}
+		const auto written = std::filesystem::last_write_time(file, error);
+		return error ? std::nullopt : std::optional{ written };
+	}
+
+	auto read_antigravity_start_log(const std::filesystem::path& aFolder, const std::filesystem::file_time_type aSince) -> core::antigravity_start_log_facts
+	{
+		const auto phrases = core::antigravity_start_log_phrases_of();
+		auto       facts   = core::antigravity_start_log_facts{ };
+		auto       error   = std::error_code{ };
+		const auto logs    = aFolder / std::filesystem::path{ std::string{ phrases.Folder } };
+		const auto status  = std::filesystem::symlink_status(logs, error);
+		if (error || !std::filesystem::is_directory(status)) {
+			return facts;
+		}
+		auto found = std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>>{ };
+		for (auto it = std::filesystem::directory_iterator{ logs, error }; !error && it != std::filesystem::directory_iterator{ }; it.increment(error)) {
+			const auto name = it->path().filename().string();
+			if (!name.starts_with(phrases.Prefix) || !name.ends_with(phrases.Suffix)) {
+				continue;
+			}
+			auto       entryError = std::error_code{ };
+			const auto kind       = it->symlink_status(entryError);
+			if (entryError || !std::filesystem::is_regular_file(kind)) {
+				continue;
+			}
+			const auto written = std::filesystem::last_write_time(it->path(), entryError);
+			if (!entryError && written >= aSince) {
+				found.emplace_back(written, it->path());
+			}
+		}
+		// The newest first, at most the bound.
+		std::ranges::sort(found, std::ranges::greater{ }, &std::pair<std::filesystem::file_time_type, std::filesystem::path>::first);
+		if (found.size() > maximum_antigravity_start_logs) {
+			found.resize(maximum_antigravity_start_logs);
+		}
+		auto text = std::string{ };
+		for (const auto& [written, path] : found) {
+			auto in = std::ifstream{ path, std::ios::binary };
+			if (!in) {
+				continue;
+			}
+			facts.Written = true;
+			text.assign(maximum_antigravity_start_log_bytes, '\0');
+			in.read(text.data(), static_cast<std::streamsize>(text.size()));
+			text.resize(static_cast<std::size_t>(std::max<std::streamsize>(in.gcount(), 0)));
+			for (auto from = std::size_t{ 0U }; from < text.size();) {
+				const auto end           = std::min(text.find('\n', from), text.size());
+				const auto line          = std::string_view{ text }.substr(from, end - from);
+				from                     = end + 1U;
+				const auto agentFellBack = line.find(phrases.AgentNotFound) != std::string_view::npos;
+				facts.AgentFellBack      = facts.AgentFellBack || agentFellBack;
+				facts.FolderFellBack     = facts.FolderFellBack || line.find(phrases.FolderUnresolved) != std::string_view::npos
+					|| (!agentFellBack && line.find(phrases.FellBack) != std::string_view::npos);
+				facts.SettingsNotLoaded = facts.SettingsNotLoaded || line.find(phrases.SettingsNotLoaded) != std::string_view::npos;
+				facts.AgentLoaded       = facts.AgentLoaded || line.find(phrases.AgentLoaded) != std::string_view::npos;
+			}
+		}
+		// What was read is cleared before the facts leave.
+		std::ranges::fill(text, '\0');
+		return facts;
+	}
+
+	auto observe_antigravity_start_log(const std::filesystem::path& aFolder, const std::filesystem::file_time_type aSince, const core::antigravity_qualification& aRecord,
+									   const std::chrono::milliseconds aWait) -> core::antigravity_start_log_facts
+	{
+		const auto deadline = std::chrono::steady_clock::now() + aWait;
+		while (true) {
+			const auto facts   = read_antigravity_start_log(aFolder, aSince);
+			const auto settled = facts.FolderFellBack || facts.SettingsNotLoaded || facts.AgentFellBack || !core::admit_antigravity_start(aRecord, facts, std::nullopt);
+			if (settled || std::chrono::steady_clock::now() >= deadline) {
+				return facts;
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds{ 50 });
+		}
 	}
 } // namespace bpr::application

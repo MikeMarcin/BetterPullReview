@@ -14,8 +14,10 @@
 #include <string>
 
 class QAbstractButton;
+class QAbstractScrollArea;
 class QLabel;
 class QPlainTextEdit;
+class QWheelEvent;
 
 /// \file
 /// \brief [[BPR-2051]]. Enhance on a draft comment and a private note: the
@@ -132,17 +134,33 @@ namespace bpr::qt {
 		[[nodiscard]] auto notice_text() const -> QString;
 		[[nodiscard]] auto use_button() const noexcept -> QAbstractButton* { return Use; }
 		[[nodiscard]] auto discard_button() const noexcept -> QAbstractButton* { return Discard; }
+		/// \brief The tallest the suggested text stands, in
+		/// pixels; a longer suggestion scrolls inside it, so Use suggestion
+		/// and Discard stay right under what can be read. At least three lines.
+		void               set_text_maximum(int aPixels);
+		[[nodiscard]] auto text_maximum() const noexcept -> int { return TextMaximum; }
+		/// \brief The scroller the suggested text stands in.
+		[[nodiscard]] auto text_area() const noexcept -> QAbstractScrollArea* { return TextArea; }
+		/// \brief Whether `aWatched` is the suggested text or its scroller.
+		[[nodiscard]] auto holds_text(const QObject* aWatched) const -> bool;
+		/// \brief A vertical wheel over the suggested text: moves it while it
+		/// can move that way, and answers whether it did. At its end the
+		/// drawer takes the wheel, as at a comment field's.
+		auto scroll_text(const QObject* aWatched, QWheelEvent& aEvent) -> bool;
 
 	protected:
+		auto eventFilter(QObject* aWatched, QEvent* aEvent) -> bool override;
 		void paintEvent(QPaintEvent* aEvent) override;
 
 	private:
-		enhance_surface  Surface;
-		QLabel*          Heading = nullptr;
-		QLabel*          Text    = nullptr;
-		QLabel*          Notice  = nullptr;
-		QAbstractButton* Use     = nullptr;
-		QAbstractButton* Discard = nullptr;
+		enhance_surface      Surface;
+		QLabel*              Heading     = nullptr;
+		QAbstractScrollArea* TextArea    = nullptr;
+		QLabel*              Text        = nullptr;
+		QLabel*              Notice      = nullptr;
+		QAbstractButton*     Use         = nullptr;
+		QAbstractButton*     Discard     = nullptr;
+		int                  TextMaximum = 0;
 	};
 
 	/// \brief Keeps one editor, its Enhance control and its suggestion panel

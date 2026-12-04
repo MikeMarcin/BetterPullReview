@@ -32,6 +32,12 @@ namespace bpr::application {
 		too_large,
 		/// The download or the move into the profile's folder failed.
 		failed,
+		/// [[BPR-2499]]. Fetch the full head only: another Git command holds
+		/// a lock in the linked clone; nothing was written.
+		clone_busy,
+		/// [[BPR-2499]]. Fetch the full head only: the linked clone is
+		/// shallow, partial or otherwise cannot take the head.
+		clone_unsuitable,
 	};
 
 	[[nodiscard]] constexpr auto stable_name(const managed_clone_failure aFailure) noexcept -> std::string_view
@@ -43,6 +49,8 @@ namespace bpr::application {
 		case managed_clone_failure::connection_failed: return "connection_failed";
 		case managed_clone_failure::too_large:         return "too_large";
 		case managed_clone_failure::failed:            return "failed";
+		case managed_clone_failure::clone_busy:        return "clone_busy";
+		case managed_clone_failure::clone_unsuitable:  return "clone_unsuitable";
 		}
 		return "failed";
 	}
@@ -66,6 +74,30 @@ namespace bpr::application {
 	{
 		return aRequest.ApplicationSession.value() != 0U && core::valid(aRequest.Authority) && aRequest.Head.valid() && aRequest.Destination.is_absolute()
 			&& aRequest.Destination == aRequest.Destination.lexically_normal() && aRequest.Destination.has_filename();
+	}
+
+	/// \brief [[BPR-2498]]. The reviewer's Fetch the full head: what the
+	/// linked clone lacks of the review's head, fetched through the review's
+	/// own lease without the per-file limit. [[BPR-2499]]. Into the linked
+	/// clone's own object store, named by a private ref, so the agent's next
+	/// copies find the head there and it survives a restart; nothing else of
+	/// the clone is written.
+	struct full_head_fetch_request
+	{
+		core::application_session_id ApplicationSession;
+		core::pull_request_authority Authority;
+		/// The review's accepted head, which the review's copy holds.
+		core::git_commit_oid Head;
+		/// The linked clone's absolute folder, as a workspace borrows it.
+		std::filesystem::path Clone;
+
+		auto operator<=>(const full_head_fetch_request&) const = default;
+	};
+
+	[[nodiscard]] inline auto valid(const full_head_fetch_request& aRequest) noexcept -> bool
+	{
+		return aRequest.ApplicationSession.value() != 0U && core::valid(aRequest.Authority) && aRequest.Head.valid() && aRequest.Clone.is_absolute()
+			&& aRequest.Clone == aRequest.Clone.lexically_normal();
 	}
 
 	/// \brief Why a kept clone was not made, with the transport's own words

@@ -1851,8 +1851,62 @@ namespace {
 		// AC16: Antigravity's standing.
 		auto antigravity = qt::agent_entry_dialog{ core::preset_agent_entry(core::setup_agent::antigravity_cli, core::codex_protocol_choice::app_server, { }) };
 		antigravity.launch_tab()->click();
-		expect(antigravity.standing()->isVisibleTo(&antigravity) && !antigravity.standing()->text().isEmpty() && !antigravity.test_button()->isEnabled(), "AC16: Antigravity's standing is shown; its test is its start check");
+		expect(antigravity.standing()->isVisibleTo(&antigravity) && !antigravity.standing()->text().isEmpty() && !antigravity.test_button()->isEnabled(), "AC16: Antigravity's standing is shown; with no test host it can't be tested");
 		std::cout << "Antigravity standing: " << antigravity.standing()->text().toStdString() << '\n';
+
+		// RFC-BPR-0134 AC19 ([[BPR-2488]]). Add agent's Speaks offers
+		// Antigravity (ACP): a custom agent on Standard (Antigravity ACP),
+		// never shown as the qualified launch.
+		auto custom = qt::agent_entry_dialog{ core::agent_entry{ } };
+		custom.name()->setText(QStringLiteral("Antigravity launcher"));
+		const auto acp = custom.protocol()->findData(static_cast<int>(core::agent_protocol::antigravity_acp));
+		expect(acp >= 0 && custom.protocol()->itemText(acp) == QStringLiteral("Antigravity (ACP)"), "AC19: Speaks offers Antigravity (ACP) for a new agent");
+		custom.protocol()->setCurrentIndex(acp);
+		custom.program()->setText(QStringLiteral("/opt/work/bin/agy-launcher"));
+		const auto made = custom.entry();
+		expect(made.Protocol == core::agent_protocol::antigravity_acp && !made.Preset && core::entry_launch_profile(made) && core::entry_launch_profile(made)->Base == core::launch_standard::antigravity_acp
+				   && custom.buttons()->button(QDialogButtonBox::Ok)->isEnabled(),
+			   "it may be kept, and starts on Standard (Antigravity ACP)");
+		custom.launch_tab()->click();
+		expect(custom.standing()->isVisibleTo(&custom) && !custom.standing()->text().contains(QStringLiteral("The qualified launch")), "a custom agent's launch is never the qualified one");
+		std::cout << "Custom Antigravity standing: " << custom.standing()->text().toStdString() << '\n';
+
+		// RFC-BPR-0134 AC07 ([[BPR-2495]]). Test this agent for an
+		// Antigravity launcher whose command line puts the settings folder
+		// late: the seventh column, Restrictions, fails with the fact named,
+		// the facts are listed one by one, and Find offers the folder first.
+		auto late  = core::standard_launch_profile(core::launch_standard::antigravity_acp);
+		late.Order = { core::launch_part::subcommand, core::launch_part::restrictions, core::launch_part::settings_folder, core::launch_part::review_agent };
+		auto agy   = qt::agent_entry_dialog{
+			core::agent_entry{ .Name = "Antigravity launcher", .Protocol = core::agent_protocol::antigravity_acp, .Program = "/opt/work/bin/agy-launcher", .Launch = late }, nullptr, host
+		};
+		expect(agy.test_button()->isEnabled() && agy.test_cost()->text().contains(QStringLiteral("At most 1 short request")), "AC07: an Antigravity agent can be tested, its cost said first");
+		answer.Observation = { .Stopped           = core::launch_test_observation::stop::start_refused,
+							   .RestrictionsAsked = true,
+							   .FolderAsked       = false,
+							   .StartRefusal      = core::antigravity_start_refusal::folder_not_used };
+		answer.Row         = core::decide_launch_test(answer.Observation, late);
+		answer.Record      = { .Profile = late, .Version = "1.5.20", .TestedAt = 1'800'000'000, .Passed = false };
+		answer.Requests    = 1U;
+		agy.test_button()->click();
+		const auto column = static_cast<int>(core::launch_test_check::restrictions) + 1;
+		expect(agy.test_window() != nullptr && !agy.test_table()->isColumnHidden(column) && agy.test_table()->horizontalHeaderItem(column)->text() == QStringLiteral("Restrictions")
+				   && agy.test_table()->item(0, column)->text() == QStringLiteral("✕") && agy.test_table()->item(0, 3)->text() == QStringLiteral("–"),
+			   "Restrictions is the seventh column and fails; Folder is a dash, its protocol not reporting one");
+		const auto* const facts = agy.test_window()->findChild<QLabel*>(QStringLiteral("agentTestRestrictions"));
+		const auto* const said  = agy.test_window()->findChild<QLabel*>(QStringLiteral("agentTestSentence"));
+		expect(facts != nullptr && facts->isVisibleTo(agy.test_window()) && facts->text().contains(QStringLiteral("✕ Used BetterPullReview's settings folder"))
+				   && facts->text().contains(QStringLiteral("– Loaded BetterPullReview's review agent")),
+			   "the check at start is reported fact by fact: " + facts->text().toStdString());
+		expect(said->text().contains(QStringLiteral("did not use BetterPullReview's settings folder")) && said->text().contains(QStringLiteral("right under the subcommand")),
+			   "the sentence names the fact and where to make the change: " + said->text().toStdString());
+		auto* const findAgy = agy.test_window()->findChild<QPushButton*>(QStringLiteral("agentTestFind"));
+		expect(findAgy != nullptr && findAgy->isVisibleTo(agy.test_window()) && agy.test_table()->rowCount() == 2
+				   && agy.test_table()->item(1, 0)->text() == QStringLiteral("Put the settings folder first, right after acp"),
+			   "Find a command line that works offers the folder first after acp");
+		render_as_shown(*agy.test_window(), QStringLiteral("edit-agent-test-antigravity"));
+		std::cout << "Antigravity test: " << said->text().toStdString() << " | " << facts->text().toStdString() << '\n';
+		agy.test_window()->close();
 	}
 } // namespace
 

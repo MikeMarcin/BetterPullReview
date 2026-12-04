@@ -1889,6 +1889,8 @@ namespace bpr::adapters::github::detail {
 									   .ReapTimeout             = process_reap_timeout,
 									   .IdleTimeout             = managed ? std::chrono::milliseconds{ } : std::chrono::milliseconds{ gh_cli_clone_stall_bound },
 									   .PreserveCompletedOutput = true,
+									   // [[BPR-2497]]. A failed clone's log names Git's error.
+									   .ClassifyCloneError = true,
 								   },
 								   path_bytes(root));
 	}
@@ -2237,6 +2239,9 @@ namespace bpr::adapters::github::detail {
 		}
 		if (!result) {
 			return wire_error(aRequest, process_failure(result.error()));
+		}
+		if (gh_cli_unanswered(result->StandardOutput, result->ExitCode)) {
+			return wire_error(aRequest, application::github_provider_failure::network);
 		}
 		auto response = parse_gh_cli_response(result->StandardOutput, false, aRequest.Wire.Operation == read_operation::list_notifications);
 		if (insights_channel()) {
@@ -2593,6 +2598,9 @@ namespace bpr::adapters::github::detail {
 		}
 		if (!result) {
 			return error(process_failure(result.error()));
+		}
+		if (gh_cli_unanswered(result->StandardOutput, result->ExitCode)) {
+			return error(application::github_provider_failure::network);
 		}
 		auto parsed = parse_gh_cli_response(result->StandardOutput);
 		if (insights_channel()) {

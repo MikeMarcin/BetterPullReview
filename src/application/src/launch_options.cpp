@@ -438,12 +438,20 @@ namespace bpr::application {
 	}
 
 	auto build_launch_test(const core::agent_entry& aEntry, std::string aProgram, const launch_test_folders& aFolders, std::string aMarker, std::string aNonce,
-						   const environment_reader& aParent) -> std::expected<launch_test_launch, agent_launch_failure>
+						   const environment_reader& aParent, const std::span<const core::antigravity_qualification> aRecords, const core::agent_host_platform aPlatform)
+		-> std::expected<launch_test_launch, agent_launch_failure>
 	{
-		// Antigravity's test reads its check at start ([[BPR-2488]]); the
-		// plain-text harness has no command line to test.
-		if (aEntry.Protocol == core::agent_protocol::antigravity_acp || aEntry.Protocol == core::agent_protocol::external_terminal) {
+		// The plain-text harness has no command line to test.
+		if (aEntry.Protocol == core::agent_protocol::external_terminal) {
 			return std::unexpected(agent_launch_failure::invalid_profile);
+		}
+		// [[BPR-2495]]. Antigravity is tested as its runs start: an Agent tab
+		// question under the record admitted here, in BetterPullReview's own
+		// settings folder, so the check at start is one of the test's checks.
+		const auto        antigravity = aEntry.Protocol == core::agent_protocol::antigravity_acp;
+		const auto* const record      = antigravity ? antigravity_record(aRecords, aPlatform, aEntry.WebSearch) : nullptr;
+		if (antigravity && (record == nullptr || (record->OwnSettingsFolder && !core::valid_antigravity_settings_folder(aFolders.AntigravitySettings)))) {
+			return std::unexpected(agent_launch_failure::unsupported_runtime_settings);
 		}
 		const auto launch = core::entry_launch_profile(aEntry);
 		if (!launch) {
@@ -451,7 +459,7 @@ namespace bpr::application {
 		}
 		const auto profile         = core::entry_profile(aEntry);
 		auto       question        = std::string{ launch_test_question_lead } + " Reply with one short sentence that includes the word " + aNonce + ".";
-		auto       options         = kind_options(aEntry, launch_run_kind::review, aEntry.WebSearch, aFolders.Scratch, aFolders.Workspace);
+		auto       options         = kind_options(aEntry, antigravity ? launch_run_kind::question : launch_run_kind::review, aEntry.WebSearch, aFolders.Scratch, aFolders.Workspace);
 		options.SystemInstructions = std::string{ launch_test_question_lead } + " End your answer with the word " + aMarker + ".";
 		const auto supplement      = launch_supplement(profile.Id, std::move(question), marker_skill(launch_test_skill_name));
 		if (!supplement) {
@@ -472,20 +480,33 @@ namespace bpr::application {
 		request.ExpectedWorkingDirectories = { aFolders.Workspace };
 		request.Profile                    = profile.Id;
 		request.Run                        = core::agent_run_id{ 1U };
-		if (!render_agent_launch(request)) {
+		if (record != nullptr) {
+			if (!apply_antigravity_qualification(request, *record, record->OwnSettingsFolder ? std::string_view{ aFolders.AntigravitySettings } : std::string_view{ })) {
+				return std::unexpected(agent_launch_failure::unsafe_arguments);
+			}
+		} else if (!render_agent_launch(request)) {
 			return std::unexpected(agent_launch_failure::unsafe_arguments);
 		}
 		const auto staged = request.SkillStage.has_value();
-		return launch_test_launch{ .Request = std::move(request), .Marker = std::move(aMarker), .Nonce = std::move(aNonce), .SkillsAsked = staged };
+		return launch_test_launch{ .Request           = std::move(request),
+								   .Marker            = std::move(aMarker),
+								   .Nonce             = std::move(aNonce),
+								   .SkillsAsked       = staged,
+								   .RestrictionsAsked = record != nullptr,
+								   .FolderAsked       = !antigravity };
 	}
 
 	auto observe_launch_test(const agent_run_result& aResult, const launch_test_launch& aLaunch) -> core::launch_test_observation
 	{
 		using stop       = core::launch_test_observation::stop;
-		auto observation = core::launch_test_observation{ .SkillsAsked = aLaunch.SkillsAsked };
+		auto observation = core::launch_test_observation{ .SkillsAsked = aLaunch.SkillsAsked, .RestrictionsAsked = aLaunch.RestrictionsAsked, .FolderAsked = aLaunch.FolderAsked };
 		if (aResult.Outcome != agent_run_outcome::success) {
 			const auto failure = aResult.Outcome == agent_run_outcome::protocol_failure ? aResult.ProtocolFailure : std::nullopt;
-			if (failure == agent_protocol_failure::not_signed_in || names_agent_sign_in_failure(aResult.StandardError)) {
+			if (failure == agent_protocol_failure::start_refused && aLaunch.RestrictionsAsked) {
+				// [[BPR-2495]]. The check at start refused it: which fact.
+				observation.Stopped      = stop::start_refused;
+				observation.StartRefusal = aResult.StartRefusal;
+			} else if (failure == agent_protocol_failure::not_signed_in || names_agent_sign_in_failure(aResult.StandardError)) {
 				observation.Stopped = stop::not_signed_in;
 			} else if (failure == agent_protocol_failure::working_directory_mismatch) {
 				observation.Stopped      = stop::wrong_folder;
@@ -517,8 +538,8 @@ namespace bpr::application {
 
 	auto inspect_entry_launches(const core::agent_entry&) -> std::optional<launch_check_refusal> { return std::nullopt; }
 
-	auto build_launch_test(const core::agent_entry&, std::string, const launch_test_folders&, std::string, std::string, const environment_reader&)
-		-> std::expected<launch_test_launch, agent_launch_failure>
+	auto build_launch_test(const core::agent_entry&, std::string, const launch_test_folders&, std::string, std::string, const environment_reader&, std::span<const core::antigravity_qualification>,
+						   core::agent_host_platform) -> std::expected<launch_test_launch, agent_launch_failure>
 	{
 		return std::unexpected(agent_launch_failure::invalid_profile);
 	}
@@ -567,6 +588,10 @@ namespace bpr::application {
 		if (failure == agent_protocol_failure::tool_refused) {
 			return core::launch_failure::tool_refused;
 		}
+		// [[BPR-2495]]. Antigravity's check at start: the fact it refused.
+		if (failure == agent_protocol_failure::start_refused && aResult.StartRefusal) {
+			return core::launch_failure_of_start_refusal(*aResult.StartRefusal);
+		}
 		// [[BPR-2142]]. The launcher's own argument taken into an open list.
 		if (aResult.StandardError.find("Input must be provided") != std::string::npos) {
 			return core::launch_failure::question_missing;
@@ -597,14 +622,15 @@ namespace bpr::application {
 
 	auto launch_report_facts_of(const agent_run_result& aResult, const launch_run_kind aKind) -> launch_report_facts
 	{
-		auto facts      = launch_report_facts{ };
-		facts.Kind      = aKind;
-		facts.Outcome   = std::string{ name(aResult.Outcome) };
-		facts.Failure   = aResult.Outcome == agent_run_outcome::protocol_failure && aResult.ProtocolFailure ? std::string{ name(*aResult.ProtocolFailure) } : std::string{ };
-		facts.Launch    = launch_failure_of(aResult);
-		facts.ExitCode  = aResult.ExitCode;
-		facts.StartedIn = aResult.StartedIn;
-		auto version    = reported_version(aResult).substr(0U, core::maximum_launch_test_version_bytes);
+		auto facts         = launch_report_facts{ };
+		facts.Kind         = aKind;
+		facts.Outcome      = std::string{ name(aResult.Outcome) };
+		facts.Failure      = aResult.Outcome == agent_run_outcome::protocol_failure && aResult.ProtocolFailure ? std::string{ name(*aResult.ProtocolFailure) } : std::string{ };
+		facts.Launch       = launch_failure_of(aResult);
+		facts.ExitCode     = aResult.ExitCode;
+		facts.StartedIn    = aResult.StartedIn;
+		facts.StartRefusal = aResult.StartRefusal;
+		auto version       = reported_version(aResult).substr(0U, core::maximum_launch_test_version_bytes);
 		if (std::ranges::all_of(version, [](const char aCharacter) { return (aCharacter >= '0' && aCharacter <= '9') || (aCharacter >= 'a' && aCharacter <= 'z') || (aCharacter >= 'A' && aCharacter <= 'Z') || aCharacter == '.' || aCharacter == '-' || aCharacter == '+'; })) {
 			facts.Version = std::move(version);
 		}
@@ -623,6 +649,16 @@ namespace bpr::application {
 			for (const auto& line : lines) {
 				text += "  " + line + "\n";
 			}
+		}
+		// RFC-BPR-0134 AC16 ([[BPR-2488]]). Whether the launch is the one a
+		// course qualified, as the Launch Options tab says it.
+		if (aEntry.Protocol == core::agent_protocol::antigravity_acp) {
+			const auto standing = preview_entry_launch(aEntry, aFacts.Kind, core::shipped_antigravity_qualifications(), launch_preview_platform());
+			text += "Antigravity launch: "
+				+ (!standing.Standing                                                       ? std::string{ "no qualified launch on this computer" }
+					   : *standing.Standing == core::antigravity_launch_standing::qualified ? "the qualified launch for " + standing.QualifiedVersion
+																							: std::string{ "not qualified as written, checked each time it starts" })
+				+ "\n";
 		}
 		text += "Kind of run: " + std::string{ stable_name(aFacts.Kind) } + "\n";
 		text += "Arguments after the program:\n";
@@ -647,6 +683,9 @@ namespace bpr::application {
 			text += "Exit code: " + std::to_string(*aFacts.ExitCode) + "\n";
 		}
 		text += "Reported version: " + (aFacts.Version.empty() ? std::string{ "none" } : aFacts.Version) + "\n";
+		if (aFacts.StartRefusal) {
+			text += "Check at start: " + std::string{ core::stable_name(*aFacts.StartRefusal) } + "\n";
+		}
 		if (aFacts.StartedIn != agent_start_folder::unknown) {
 			text += "Started in: " + std::string{ stable_name(aFacts.StartedIn) } + "\n";
 		}

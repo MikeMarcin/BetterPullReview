@@ -827,6 +827,7 @@ namespace bpr::core {
 		case launch_test_check::signed_in:    return "signed-in";
 		case launch_test_check::folder:       return "folder";
 		case launch_test_check::skills:       return "skills";
+		case launch_test_check::restrictions: return "restrictions";
 		case launch_test_check::instructions: return "instructions";
 		case launch_test_check::question:     return "question";
 		}
@@ -848,6 +849,8 @@ namespace bpr::core {
 			"work-folder-joined",
 			"rely-on-launcher-sandbox",
 			"strict-run-checks",
+			"settings-folder-first",
+			"review-agent-last",
 		};
 		constexpr auto failure_names = std::array<std::string_view, launch_failure_count>{
 			"started-in-launch-folder",
@@ -859,6 +862,9 @@ namespace bpr::core {
 			"work-folder-refused",
 			"granted-write-failed",
 			"tool-refused",
+			"antigravity-folder-not-used",
+			"antigravity-agent-not-loaded",
+			"antigravity-settings-not-applied",
 		};
 
 		/// What \p aProfile writes, whatever its revision and however its
@@ -913,7 +919,9 @@ namespace bpr::core {
 		case launch_remedy::folders_last:
 		case launch_remedy::writing_settings_not_sent:
 		case launch_remedy::rules_before_print:
-		case launch_remedy::work_folder_joined:        return true;
+		case launch_remedy::work_folder_joined:
+		case launch_remedy::settings_folder_first:
+		case launch_remedy::review_agent_last:         return true;
 		}
 		return false;
 	}
@@ -985,6 +993,21 @@ namespace bpr::core {
 			}
 			aProfile.WorkFolder = launch_value_form::joined;
 			break;
+		case launch_remedy::settings_folder_first:
+			// [[BPR-2495]]. Directly after `acp`, which always stands first.
+			if (protocol != agent_protocol::antigravity_acp) {
+				return std::nullopt;
+			}
+			aProfile.Order = resolved_launch_order(aProfile);
+			std::erase(aProfile.Order, launch_part::settings_folder);
+			aProfile.Order.insert(std::ranges::find(aProfile.Order, launch_part::subcommand) + 1, launch_part::settings_folder);
+			break;
+		case launch_remedy::review_agent_last:
+			if (protocol != agent_protocol::antigravity_acp) {
+				return std::nullopt;
+			}
+			aProfile.Order = moved_before(resolved_launch_order(aProfile), { launch_part::review_agent }, std::nullopt);
+			break;
 		case launch_remedy::none:
 		case launch_remedy::workspace_option:
 		case launch_remedy::rely_on_launcher_sandbox:
@@ -1021,6 +1044,12 @@ namespace bpr::core {
 				table = { launch_remedy::strict_run_checks };
 			}
 			break;
+		// [[BPR-2495]]. Each other spelling the catalogue has for the option
+		// comes first once a course has passed one ([[BPR-2488]]); today it
+		// has none, so the moves alone. With none left, not an edit.
+		case launch_failure::antigravity_folder_not_used:      table = { launch_remedy::settings_folder_first }; break;
+		case launch_failure::antigravity_agent_not_loaded:     table = { launch_remedy::review_agent_last }; break;
+		case launch_failure::antigravity_settings_not_applied: break;
 		}
 		const auto writes  = writing_of(aProfile);
 		auto       offered = std::vector<launch_remedy>{ };
@@ -1041,14 +1070,27 @@ namespace bpr::core {
 	auto launch_failure_of_check(const launch_test_check aCheck, const launch_test_observation& aObserved) noexcept -> std::optional<launch_failure>
 	{
 		switch (aCheck) {
-		case launch_test_check::starts:       return std::nullopt;
-		case launch_test_check::signed_in:    return launch_failure::not_signed_in;
-		case launch_test_check::folder:       return aObserved.LaunchFolder ? launch_failure::started_in_launch_folder : launch_failure::started_elsewhere;
-		case launch_test_check::skills:       return launch_failure::skills_not_loaded;
+		case launch_test_check::starts:    return std::nullopt;
+		case launch_test_check::signed_in: return launch_failure::not_signed_in;
+		case launch_test_check::folder:    return aObserved.LaunchFolder ? launch_failure::started_in_launch_folder : launch_failure::started_elsewhere;
+		case launch_test_check::skills:    return launch_failure::skills_not_loaded;
+		case launch_test_check::restrictions:
+			return aObserved.StartRefusal ? std::optional{ launch_failure_of_start_refusal(*aObserved.StartRefusal) } : std::nullopt;
 		case launch_test_check::instructions: return launch_failure::instructions_missing;
 		case launch_test_check::question:     return launch_failure::question_missing;
 		}
 		return std::nullopt;
+	}
+
+	auto launch_failure_of_start_refusal(const antigravity_start_refusal aRefusal) noexcept -> launch_failure
+	{
+		switch (aRefusal) {
+		case antigravity_start_refusal::folder_not_used:     return launch_failure::antigravity_folder_not_used;
+		case antigravity_start_refusal::agent_not_loaded:    return launch_failure::antigravity_agent_not_loaded;
+		case antigravity_start_refusal::settings_not_loaded:
+		case antigravity_start_refusal::auto_mode:           return launch_failure::antigravity_settings_not_applied;
+		}
+		return launch_failure::antigravity_settings_not_applied;
 	}
 
 	namespace {
@@ -1073,12 +1115,21 @@ namespace bpr::core {
 			switch (aCheck) {
 			case launch_test_check::starts:    return aObserved.Stopped == stop::did_not_start;
 			case launch_test_check::signed_in: return aObserved.Stopped == stop::not_signed_in;
-			case launch_test_check::folder:    return aObserved.Stopped == stop::wrong_folder;
+			case launch_test_check::folder:
+				if (!aObserved.FolderAsked) {
+					return std::nullopt;
+				}
+				return aObserved.Stopped == stop::wrong_folder;
 			case launch_test_check::skills:
 				if (!aObserved.SkillsAsked) {
 					return std::nullopt;
 				}
 				return aObserved.Stopped == stop::skills_not_loaded;
+			case launch_test_check::restrictions:
+				if (!aObserved.RestrictionsAsked) {
+					return std::nullopt;
+				}
+				return aObserved.Stopped == stop::start_refused;
 			case launch_test_check::instructions: return !aObserved.MarkerSeen;
 			case launch_test_check::question:     return !aObserved.NonceSeen;
 			}

@@ -1399,6 +1399,19 @@ namespace bpr::qt {
 		/// grows while the reader types in it, when it was whole in view
 		/// before it grew.
 		void keep_grown_draft(const QRect& aBefore);
+		/// \brief The owner: a long Enhance suggestion pushed its Use and
+		/// Discard off the bottom, and the drawer would not scroll to them.
+		/// The composer being written is held at the drawer's top while its
+		/// line is above it; one taller than the drawer moves up under a
+		/// wheel (`aDelta` as a wheel's, negative down) until its foot is in
+		/// view, and back down before the code moves again. Whether it moved.
+		auto reach_into_draft(int aDelta) -> bool;
+		/// \brief How far the held composer is moved up: none, up to its
+		/// foot at the drawer's foot.
+		[[nodiscard]] auto draft_reach_limit(int aHeight) const -> int;
+		int                DraftReach = 0;
+		/// The card `DraftReach` was taken in; another starts at none.
+		const QWidget* DraftReachOf = nullptr;
 		/// \brief Brings a control of the open thread into view, or a text's
 		/// caret rather than all of it.
 		void               reveal_focus(QWidget& aWidget);

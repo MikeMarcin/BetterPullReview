@@ -1358,6 +1358,12 @@ namespace bpr::qt {
 			}
 			// A request that just ended says so, whatever it found.
 			Finished = Run.Outcome == application::agent_run_outcome::success;
+			// [[BPR-2495]]. A turn that settled while the run still counted as
+			// working drew its fix with Try this fix off; the run has ended
+			// now, so the press is offered.
+			if (!Turns.empty() && Turns.back().Fix != turn::fix_stage::none) {
+				show_fix(Turns.back());
+			}
 		}
 		if (State == agent_tab_state::working) {
 			Finished = false;
@@ -1831,6 +1837,11 @@ namespace bpr::qt {
 			});
 		} else {
 			auto words = tr("No change to its command line is known to fix this.");
+			// [[BPR-2495]]. Why, where the table says: Antigravity's check at
+			// start with no move left.
+			if (const auto why = aTurn.Facts && aTurn.Facts->Launch ? launch_failure_without_fix(*aTurn.Facts->Launch) : QString{ }; !why.isEmpty()) {
+				words += QLatin1Char{ ' ' } + why;
+			}
 			if (const auto pointer = std::ranges::find_if(aTurn.Remedies, [](const core::launch_remedy aRemedy) { return !core::launch_remedy_edits(aRemedy); }); pointer != aTurn.Remedies.end()) {
 				words += QLatin1Char{ ' ' } + launch_remedy_hint(*pointer);
 			}
@@ -2764,6 +2775,7 @@ namespace bpr::qt {
 			ReviewScope->setProperty("reviewScope", QString{ });
 			ReviewScope->setProperty("scopeRefusal", QString{ });
 			ReviewScope->setProperty("webSearch", QString{ });
+			ReviewScope->setProperty("launchStanding", QString{ });
 			ReviewScope->clear();
 			ReviewScope->hide();
 			return;
@@ -2780,6 +2792,7 @@ namespace bpr::qt {
 			ReviewScope->setProperty("reviewScope", QString{ });
 			ReviewScope->setProperty("scopeRefusal", QString{ });
 			ReviewScope->setProperty("webSearch", QString::fromUtf8(core::stable_name(settings->WebSearch).data()));
+			ReviewScope->setProperty("launchStanding", QString{ });
 			ReviewScope->setText(webSearchWords(settings->WebSearch));
 			ReviewScope->show();
 			return;
@@ -2810,6 +2823,14 @@ namespace bpr::qt {
 		} else {
 			words = tr("%1 isn't qualified for review on this computer yet, so nothing is sent to it. Web search: off.").arg(agent);
 		}
+		// RFC-BPR-0134 AC16 ([[BPR-2488]]). Whether the launch is the
+		// qualified one, said where the reviewer decides.
+		if (decision.Record && settings->ScopeStanding) {
+			words += QStringLiteral(" ")
+				+ (*settings->ScopeStanding == core::antigravity_launch_standing::qualified ? tr("The qualified launch for %1.").arg(settings->ScopeQualifiedVersion)
+																							: tr("Its launch is not qualified as written: it says what the qualified launch says, written another way, and is checked each time it starts."));
+		}
+		ReviewScope->setProperty("launchStanding", decision.Record && settings->ScopeStanding ? QString::fromUtf8(core::stable_name(*settings->ScopeStanding).data()) : QString{ });
 		ReviewScope->setProperty("reviewScope", decision.Record ? QString::fromUtf8(core::stable_name(decision.Record->Scope).data()) : QString{ });
 		ReviewScope->setProperty("scopeRefusal", QString::fromUtf8(core::stable_name(decision.Refusal).data()));
 		ReviewScope->setProperty("webSearch", QString::fromUtf8(core::stable_name(settings->WebSearch).data()));
@@ -4167,6 +4188,14 @@ namespace bpr::qt {
 		case agent_tab_state::not_set_up:
 		case agent_tab_state::setting_up: Banner->hide(); return;
 		case agent_tab_state::idle:       {
+			// [[BPR-2498]]. An answer from only the pull request's files,
+			// because the delta was over the per-file limit, offers the fetch
+			// of the full head on the question field until it is dismissed.
+			if (auto full = core::plan_full_head_notice({ .Delta = Run.DeltaFailure, .State = FullHead }); full.says() && !StoppedDismissed && Finished) {
+				docked = true;
+				notice = std::move(full);
+				break;
+			}
 			if (!Finished || !Turns.empty()) {
 				Banner->hide();
 				return;
@@ -4287,6 +4316,7 @@ namespace bpr::qt {
 				.Reason        = saidByTurn ? std::string{ } : reason.toStdString(),
 				.ResendOffered = !Run.StoppedForGood,
 				.LogShown      = LogShown,
+				.FullHead      = { .Delta = Run.DeltaFailure, .State = FullHead },
 			});
 			if (LogShown) {
 				const auto wrote = Run.Output.isEmpty() ? tr("The agent wrote nothing.") : Run.Output;
@@ -4336,7 +4366,32 @@ namespace bpr::qt {
 			present_banner();
 			return;
 		case core::chat_notice_action::stop: stop_run(); return;
+		// [[BPR-2498]]. The window reaches the clone link host, which runs
+		// the fetch and says how it stands (`present_full_head`).
+		case core::chat_notice_action::fetch_full_head:
+			if (FullHeadIntents.Fetch) {
+				FullHeadIntents.Fetch();
+			}
+			return;
+		case core::chat_notice_action::stop_full_head_fetch:
+			if (FullHeadIntents.Stop) {
+				FullHeadIntents.Stop();
+			}
+			return;
 		}
+	}
+
+	void agent_tab_view::present_full_head(const core::full_head_fetch_state aState)
+	{
+		if (!alive() || FullHead == aState) {
+			return;
+		}
+		FullHead = aState;
+		// A fetch that ends says so even after the card was closed.
+		if (aState != core::full_head_fetch_state::none) {
+			StoppedDismissed = false;
+		}
+		present_banner();
 	}
 
 	void agent_tab_view::fit_log()

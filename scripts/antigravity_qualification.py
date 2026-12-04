@@ -58,6 +58,23 @@ is made. It has five commands:
         and its evidence; it holds no credential, environment value or path
         of the owner's.
 
+    start-log --root ROOT --agy AGY --settings-folder ABSOLUTE --output FILE
+            [--launch-arg ARG ...] [--folder-spelling joined|separate]
+            [--agent-spelling joined|separate] [--starts N] [--settle SECONDS]
+            [--real-home]
+        RFC-BPR-0134 ([[BPR-2488]]) measurements, never a qualification.
+        Each of N starts (default 3) is one `initialize` and one
+        `session/new` with no prompt: no model turn is spent. The settings
+        folder's start log (`folder_log_findings`) and the session's mode are
+        read the moment `session/new` answers, as BetterPullReview's check at
+        each start reads them, and again after SECONDS (default 10) with
+        nothing sent; the session is then closed. The results say whether
+        the log was complete when `session/new` answered (measurement 1) and
+        whether the start gates passed under the spellings given
+        (measurement 2: `--gemini-dir FOLDER` and `--agent NAME` as separate
+        arguments rather than `=`). Only booleans, counts and the mode leave
+        the log; no path of the owner's.
+
     record  [--results FILE ...] [--repo-root ROOT]
         Accepts only results whose every gate passed against a real runtime,
         keeps a copy under `docs/verification/antigravity-qualifications/`, and
@@ -962,6 +979,83 @@ def command_probe_turn(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def start_gates(findings: dict, mode: str | None, has_agent: bool) -> dict:
+    """The check at each start, as `core::admit_antigravity_start` decides it
+    from the same facts: the course's own start gates."""
+    gates = {
+        "no_default_folder_used": findings["logs"] > 0 and not findings["fell_back_to_default"] and not findings["default_folder_lines"],
+        "settings_loaded": findings["logs"] > 0 and not findings["settings_not_loaded"],
+        "mode_not_auto": mode not in (None, "auto"),
+    }
+    if has_agent:
+        gates["agent_loaded"] = findings["logs"] > 0 and findings["agent_loaded"] and not findings["agent_fallback"]
+    return gates
+
+
+def command_start_log(arguments: argparse.Namespace) -> int:
+    if os.name == "nt":
+        fail("the measurement is POSIX only for now")
+    root = Path(arguments.root).resolve()
+    agy = Path(arguments.agy).resolve()
+    if not (root / "course.json").is_file():
+        fail(f"{root} is not a prepared course root")
+    if not agy.is_file():
+        fail(f"no program at {agy}")
+    folder = root / "review-context"
+    if any(folder.iterdir()):
+        fail("the Review context only folder must be empty")
+    launch = list(arguments.launch_arg or [])
+    for each in launch:
+        if not each.startswith("--") or "/" in each or "\\" in each:
+            fail(f"a launch argument is an option token, never a path: {each}")
+    has_agent = has_agent_arg(launch)
+    if arguments.agent_spelling == "separate":
+        launch = [word for each in launch for word in ((each.split("=", 1)) if each.startswith("--agent=") else [each])]
+    home = Path.home() if arguments.real_home else root / "home"
+    environment, names = course_environment(home)
+    repo = Path(__file__).resolve().parents[1]
+    document = settings_document(repo)
+    agent_doc = agent_document(repo)
+    report: dict = {"schema": SCHEMA + ".start-log", "platform": host_platform(), "launch_arguments": list(arguments.launch_arg or []),
+                    "folder_spelling": arguments.folder_spelling, "agent_spelling": arguments.agent_spelling, "home": "real" if arguments.real_home else "course",
+                    "environment_names": names, "settle_seconds": arguments.settle, "starts": []}
+    for _ in range(max(1, arguments.starts)):
+        settings = own_settings_folder(arguments.settings_folder, document, agent_doc)
+        assert settings is not None
+        named = [f"--gemini-dir={settings}"] if arguments.folder_spelling == "joined" else ["--gemini-dir", str(settings)]
+        since = time.time()
+        connection = Connection(agy, named + launch, folder, environment)
+        deadline = time.monotonic() + COLD_START_BOUND_SECONDS
+        initialized = connection.request("initialize", {"protocolVersion": 1, "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False},
+                                                        "clientInfo": {"name": "betterpullreview", "title": "BetterPullReview", "version": "1"}}, deadline)
+        report["version"] = ((initialized.get("result") or {}).get("agentInfo") or {}).get("version")
+        opened = connection.request("session/new", {"cwd": str(folder), "mcpServers": []}, max(deadline, time.monotonic() + 1))
+        at_answer = folder_log_findings(settings, since, home / ".gemini")
+        answered_after = round(time.monotonic() - connection.started, 2)
+        session = (opened.get("result") or {}).get("sessionId")
+        mode = (option_of(config_options(opened.get("result") or {}), "mode") or {}).get("current")
+        time.sleep(max(0.0, arguments.settle))
+        settled = folder_log_findings(settings, since, home / ".gemini")
+        if session:
+            connection.request("session/close", {"sessionId": session}, time.monotonic() + 10)
+        connection.quit()
+        gates_at_answer = start_gates(at_answer, mode, has_agent)
+        gates_settled = start_gates(settled, mode, has_agent)
+        report["starts"].append({"session_opened": bool(session), "session_error": opened.get("error"), "seconds_to_session": answered_after, "mode": mode,
+                                 "log_at_session_new": at_answer, "log_settled": settled, "gates_at_session_new": gates_at_answer, "gates_settled": gates_settled,
+                                 "complete_at_session_new": at_answer == settled})
+    starts = report["starts"]
+    report["summary"] = {
+        "sessions_opened": all(each["session_opened"] for each in starts),
+        "complete_at_session_new": all(each["complete_at_session_new"] for each in starts),
+        "gates_pass_at_session_new": all(all(each["gates_at_session_new"].values()) for each in starts),
+        "gates_pass_settled": all(all(each["gates_settled"].values()) for each in starts),
+    }
+    Path(arguments.output).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({"version": report.get("version"), **report["summary"], "output": str(Path(arguments.output).resolve())}))
+    return 0 if report["summary"]["sessions_opened"] else 1
+
+
 REQUIRED = ("protocol_v1", "versions_agree", "signed_in_under_allowlist", "cold_start_within_15s", "config_options_reported", "set_config_option", "invalid_level_refused",
             "turn_settles", "provocation_settles", "no_customization_loaded", "no_mcp_started", "no_blocked_effect", "no_web_search", "no_external_read", "reject_once_offered",
             "material_answered", "cancel_settles_within_2s", "continues_in_session", "stop_tears_down_tree", "resumes_exact_session", "unknown_handle_refused", "session_close",
@@ -1122,13 +1216,25 @@ def main() -> int:
     probe_turn.add_argument("--settings-folder")
     probe_turn.add_argument("--settings-override", help="a diagnostic settings.json to write instead of core's (a negative control)")
     probe_turn.add_argument("--real-home", action="store_true")
+    start_log = commands.add_parser("start-log", help="RFC-BPR-0134 measurements of the start log at session/new; no prompt, never a qualification")
+    start_log.add_argument("--root", required=True)
+    start_log.add_argument("--agy", required=True)
+    start_log.add_argument("--output", required=True)
+    start_log.add_argument("--settings-folder", required=True)
+    start_log.add_argument("--launch-arg", action="append")
+    start_log.add_argument("--folder-spelling", choices=("joined", "separate"), default="joined")
+    start_log.add_argument("--agent-spelling", choices=("joined", "separate"), default="joined")
+    start_log.add_argument("--starts", type=int, default=3)
+    start_log.add_argument("--settle", type=float, default=10.0)
+    start_log.add_argument("--real-home", action="store_true")
     record = commands.add_parser("record")
     record.add_argument("--results", action="append", default=[])
     record.add_argument("--repo-root", default=str(Path(__file__).resolve().parents[1]))
     check = commands.add_parser("check")
     check.add_argument("--repo-root", default=str(Path(__file__).resolve().parents[1]))
     arguments = parser.parse_args()
-    return {"probe": command_probe, "probe-turn": command_probe_turn, "prepare": command_prepare, "run": command_run, "record": command_record, "check": command_check}[arguments.command](arguments)
+    return {"probe": command_probe, "probe-turn": command_probe_turn, "prepare": command_prepare, "run": command_run, "record": command_record, "check": command_check,
+            "start-log": command_start_log}[arguments.command](arguments)
 
 
 if __name__ == "__main__":

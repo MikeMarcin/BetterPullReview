@@ -159,6 +159,7 @@ namespace bpr::qt {
 			run.ActivityStartedMs = aLaunch.activity_started_ms();
 			run.ActivityReported  = aLaunch.activity_reported();
 			run.FilesOnly         = aLaunch.pull_request_files_only();
+			run.DeltaFailure      = aLaunch.workspace_delta_failure();
 			run.Outcome           = aLaunch.last_outcome();
 			run.StopReason        = aLaunch.stop_reason_text();
 			run.Kept              = aLaunch.kept_text();
@@ -478,11 +479,20 @@ namespace bpr::qt {
 			}
 			if (HomeLanding->state() == landing_state::sign_in) {
 				begin_selected_sign_in();
+				return;
+			}
+			// [[BPR-2502]]. Try again: the same account, connected again.
+			if (HomeLanding->state() == landing_state::account_unreachable) {
+				retry_unreachable_account();
 			}
 		});
 		HomeLanding->set_secondary_dispatch([this] {
 			if (HomeLanding->state() == landing_state::sign_in) {
 				begin_github_cli_from_home();
+				return;
+			}
+			if (HomeLanding->state() == landing_state::account_unreachable) {
+				open_settings(settings_page::accounts_and_hosts);
 			}
 		});
 		HomeLanding->set_tertiary_dispatch([this] {

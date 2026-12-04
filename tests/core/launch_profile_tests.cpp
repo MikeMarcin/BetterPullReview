@@ -425,7 +425,8 @@ namespace {
 		using mark        = core::launch_test_mark;
 		const auto claude = core::standard_launch_profile(core::launch_standard::claude_launcher);
 		const auto good   = core::decide_launch_test({ .SkillsAsked = true, .MarkerSeen = true, .NonceSeen = true }, claude);
-		expect(good.passed() && std::ranges::all_of(good.Marks, [](const mark aMark) { return aMark == mark::passed; }) && good.Remedy == core::launch_remedy::none, "every check passes");
+		expect(good.passed() && std::ranges::count(good.Marks, mark::passed) == std::ssize(good.Marks) - 1 && good.Marks[4] == mark::not_reached && good.Remedy == core::launch_remedy::none,
+			   "every check passes; Restrictions, Antigravity's, is a dash");
 		auto separate    = claude;
 		separate.Folders = core::launch_value_form::separate;
 		const auto moved = core::decide_launch_test({ .Stopped = stop::wrong_folder, .LaunchFolder = true, .SkillsAsked = true }, separate);
@@ -440,7 +441,7 @@ namespace {
 		const auto unasked = core::decide_launch_test({ .MarkerSeen = true, .NonceSeen = true }, core::standard_launch_profile(core::launch_standard::codex_jsonl));
 		expect(unasked.passed() && unasked.Marks[3] == mark::not_reached, "an agent that cannot load skills is not asked: a dash, not a failure");
 		const auto marker = core::decide_launch_test({ .SkillsAsked = true, .NonceSeen = true }, claude);
-		expect(marker.FirstFailure == core::launch_test_check::instructions && marker.Remedy == core::launch_remedy::instructions_in_message && marker.Marks[5] == mark::not_reached,
+		expect(marker.FirstFailure == core::launch_test_check::instructions && marker.Remedy == core::launch_remedy::instructions_in_message && marker.Marks[6] == mark::not_reached,
 			   "BPR-2140: the marker missing fails Instructions and offers them in the message");
 		const auto nonce = core::decide_launch_test({ .SkillsAsked = true, .MarkerSeen = true }, claude);
 		expect(nonce.FirstFailure == core::launch_test_check::question && nonce.Remedy == core::launch_remedy::rules_joined, "BPR-2142: the nonce missing offers rules joined");
@@ -507,6 +508,57 @@ namespace {
 			expect(core::parse_launch_remedy(core::stable_name(value)) == value, "every remedy's stable name reads back");
 		}
 	}
+
+	/// [[BPR-2495]]. Antigravity's rows of the remedies table and Test this
+	/// agent's Restrictions column: a start that did not use the folder
+	/// offers the folder first after `acp`, one that did not load the agent
+	/// the agent last, each only when the profile has not already made it;
+	/// settings that did not apply offer nothing. The check at start is a
+	/// column of its own, a dash for every other agent.
+	void test_antigravity_remedies_and_the_restrictions_check()
+	{
+		using failure          = core::launch_failure;
+		using remedy           = core::launch_remedy;
+		using stop             = core::launch_test_observation::stop;
+		using mark             = core::launch_test_mark;
+		const auto antigravity = core::standard_launch_profile(core::launch_standard::antigravity_acp);
+		expect(core::launch_remedies(failure::antigravity_folder_not_used, antigravity, true).empty() && core::launch_remedies(failure::antigravity_agent_not_loaded, antigravity, true).empty(),
+			   "on Standard the folder is first after acp and the agent last: nothing left to offer");
+		expect(core::launch_remedies(failure::antigravity_settings_not_applied, antigravity, true).empty(), "settings that did not apply are not an edit");
+		auto late  = antigravity;
+		late.Order = { core::launch_part::subcommand, core::launch_part::restrictions, core::launch_part::review_agent, core::launch_part::settings_folder };
+		expect(core::launch_remedies(failure::antigravity_folder_not_used, late, true) == std::vector{ remedy::settings_folder_first }, "BPR-2429: the folder first after acp");
+		expect(core::launch_remedies(failure::antigravity_agent_not_loaded, late, true) == std::vector{ remedy::review_agent_last }, "BPR-2431: the agent last");
+		const auto first = core::apply_launch_remedy(late, remedy::settings_folder_first);
+		expect(first && core::resolved_launch_order(*first) == std::vector{ core::launch_part::subcommand, core::launch_part::settings_folder, core::launch_part::restrictions, core::launch_part::review_agent },
+			   "the folder moves directly after acp, the rest keep their order");
+		expect(!core::inspect_launch_profile(*first) && core::launch_profile_differences(*first) == core::launch_profile_differences(antigravity), "and the result is Standard again");
+		const auto last = core::apply_launch_remedy(late, remedy::review_agent_last);
+		expect(last && core::resolved_launch_order(*last).back() == core::launch_part::review_agent, "the agent moves last");
+		expect(!core::apply_launch_remedy(core::standard_launch_profile(core::launch_standard::claude_launcher), remedy::settings_folder_first)
+				   && !core::apply_launch_remedy(core::standard_launch_profile(core::launch_standard::codex_jsonl), remedy::review_agent_last),
+			   "the moves are Antigravity's only");
+		expect(core::launch_failure_of_start_refusal(core::antigravity_start_refusal::folder_not_used) == failure::antigravity_folder_not_used
+				   && core::launch_failure_of_start_refusal(core::antigravity_start_refusal::agent_not_loaded) == failure::antigravity_agent_not_loaded
+				   && core::launch_failure_of_start_refusal(core::antigravity_start_refusal::settings_not_loaded) == failure::antigravity_settings_not_applied
+				   && core::launch_failure_of_start_refusal(core::antigravity_start_refusal::auto_mode) == failure::antigravity_settings_not_applied,
+			   "each fact of the check at start reads as the table's fact");
+
+		const auto restrictions = static_cast<std::size_t>(core::launch_test_check::restrictions);
+		const auto passed       = core::decide_launch_test({ .RestrictionsAsked = true, .FolderAsked = false, .MarkerSeen = true, .NonceSeen = true }, antigravity);
+		expect(passed.passed() && passed.Marks[restrictions] == mark::passed && passed.Marks[2] == mark::not_reached && passed.Marks[3] == mark::not_reached,
+			   "Antigravity passes Restrictions; its folder and skills are not asked, dashes");
+		const auto refused = core::decide_launch_test({ .Stopped = stop::start_refused, .RestrictionsAsked = true, .FolderAsked = false, .StartRefusal = core::antigravity_start_refusal::folder_not_used }, late);
+		expect(refused.FirstFailure == core::launch_test_check::restrictions && refused.Remedy == remedy::settings_folder_first && refused.Marks[restrictions + 1U] == mark::not_reached,
+			   "a start the check refused fails Restrictions, names the move, and nothing after it is reached");
+		const auto standard = core::decide_launch_test({ .Stopped = stop::start_refused, .RestrictionsAsked = true, .FolderAsked = false, .StartRefusal = core::antigravity_start_refusal::auto_mode }, antigravity);
+		expect(standard.FirstFailure == core::launch_test_check::restrictions && standard.Remedy == remedy::none, "auto mode: no edit");
+		const auto claude = core::decide_launch_test({ .SkillsAsked = true, .MarkerSeen = true, .NonceSeen = true }, core::standard_launch_profile(core::launch_standard::claude_launcher));
+		expect(claude.passed() && claude.Marks[restrictions] == mark::not_reached, "another agent's Restrictions is a dash");
+		expect(core::stable_name(core::launch_test_check::restrictions) == "restrictions" && core::stable_name(remedy::settings_folder_first) == "settings-folder-first"
+				   && core::stable_name(remedy::review_agent_last) == "review-agent-last" && core::stable_name(failure::antigravity_folder_not_used) == "antigravity-folder-not-used",
+			   "the new names are stable");
+	}
 } // namespace
 
 auto main() -> int
@@ -527,6 +579,7 @@ auto main() -> int
 	test_a_pinned_part_stays_where_it_is();
 	test_the_test_table_marks_each_check();
 	test_the_remedies_table();
+	test_antigravity_remedies_and_the_restrictions_check();
 	std::cout << "launch-profile-tests:pass\n";
 	return EXIT_SUCCESS;
 }

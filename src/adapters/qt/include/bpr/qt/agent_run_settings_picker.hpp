@@ -88,6 +88,11 @@ namespace bpr::qt {
 		std::vector<core::antigravity_qualification> ScopeQualified;
 		core::agent_host_platform                    ScopePlatform = core::agent_host_platform::other;
 		bool                                         OwnMcp        = false;
+		/// RFC-BPR-0134 AC16 ([[BPR-2488]]). Whether its launch is the one a
+		/// course qualified, and for which version; none where no record
+		/// admits it here. The scope line says it.
+		std::optional<core::antigravity_launch_standing> ScopeStanding;
+		QString                                          ScopeQualifiedVersion;
 	};
 
 	/// \brief Where a model or effort chosen in the picker goes; answers

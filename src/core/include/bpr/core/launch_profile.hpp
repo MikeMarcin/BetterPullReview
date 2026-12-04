@@ -3,6 +3,7 @@
 
 #include "bpr/core/agent_profile.hpp"
 #include "bpr/core/agent_run_policy.hpp"
+#include "bpr/core/antigravity_review_scope.hpp"
 #include "bpr/core/skill_delivery.hpp"
 
 #include <array>
@@ -360,12 +361,16 @@ namespace bpr::core {
 		folder,
 		/// It loads a skills folder.
 		skills,
+		/// RFC-BPR-0134 ([[BPR-2495]]). Antigravity only: the check made at
+		/// every start (`admit_antigravity_start`), after its session opened
+		/// and before its first prompt. A dash for every other agent.
+		restrictions,
 		/// It follows instructions as they are sent.
 		instructions,
 		/// It receives the question whole.
 		question,
 	};
-	inline constexpr std::size_t launch_test_check_count = 6U;
+	inline constexpr std::size_t launch_test_check_count = 7U;
 	static_assert(static_cast<std::size_t>(launch_test_check::question) + 1U == launch_test_check_count, "launch_test_check_count must cover every check");
 	[[nodiscard]] auto stable_name(launch_test_check aCheck) noexcept -> std::string_view;
 
@@ -388,6 +393,9 @@ namespace bpr::core {
 			wrong_folder,
 			/// It did not load the staged skill (`skills_not_loaded`).
 			skills_not_loaded,
+			/// [[BPR-2495]]. Antigravity's check at start refused it
+			/// (`start_refused`); `StartRefusal` names the fact.
+			start_refused,
 		};
 		stop Stopped = stop::none;
 		/// [[BPR-2485]]. With `wrong_folder`: the folder it started in is
@@ -396,6 +404,15 @@ namespace bpr::core {
 		/// Whether the launch staged a skill for it to load: an agent that
 		/// cannot load one is not asked (a dash, never a failure).
 		bool SkillsAsked = false;
+		/// [[BPR-2495]]. Whether the launch was checked at start (an
+		/// Antigravity launch under its record); otherwise Restrictions is a
+		/// dash.
+		bool RestrictionsAsked = false;
+		/// [[BPR-2495]]. Whether its protocol reports the folder it started
+		/// in; Antigravity's ACP is told it and reports none, a dash.
+		bool FolderAsked = true;
+		/// With `start_refused`: the fact the check refused.
+		std::optional<antigravity_start_refusal> StartRefusal;
 		/// The instructions' marker word is in its answer.
 		bool MarkerSeen = false;
 		/// The question's nonce is in its answer.
@@ -449,9 +466,14 @@ namespace bpr::core {
 		rely_on_launcher_sandbox,
 		/// Not an edit: Strict run checks ([[BPR-1912]], [[BPR-1918]]).
 		strict_run_checks,
+		/// [[BPR-2495]]. Antigravity's settings folder first after `acp`
+		/// ([[BPR-2429]]).
+		settings_folder_first,
+		/// [[BPR-2495]]. Antigravity's review agent last ([[BPR-2431]]).
+		review_agent_last,
 	};
-	inline constexpr std::size_t launch_remedy_count = 13U;
-	static_assert(static_cast<std::size_t>(launch_remedy::strict_run_checks) + 1U == launch_remedy_count, "launch_remedy_count must cover every remedy");
+	inline constexpr std::size_t launch_remedy_count = 15U;
+	static_assert(static_cast<std::size_t>(launch_remedy::review_agent_last) + 1U == launch_remedy_count, "launch_remedy_count must cover every remedy");
 	[[nodiscard]] auto stable_name(launch_remedy aRemedy) noexcept -> std::string_view;
 	[[nodiscard]] auto parse_launch_remedy(std::string_view aName) noexcept -> std::optional<launch_remedy>;
 	/// \brief Whether \p aRemedy is a profile edit, which Try this fix and
@@ -480,9 +502,20 @@ namespace bpr::core {
 		granted_write_failed,
 		/// A tool or MCP server the run may not have.
 		tool_refused,
+		/// [[BPR-2495]]. Antigravity's check at start: it did not use
+		/// BetterPullReview's settings folder.
+		antigravity_folder_not_used,
+		/// [[BPR-2495]]. It did not load BetterPullReview's review agent.
+		antigravity_agent_not_loaded,
+		/// [[BPR-2495]]. The folder was used and its contents were not: the
+		/// settings did not load, or it started in `auto` mode. Not an edit.
+		antigravity_settings_not_applied,
 	};
-	inline constexpr std::size_t launch_failure_count = 9U;
-	static_assert(static_cast<std::size_t>(launch_failure::tool_refused) + 1U == launch_failure_count, "launch_failure_count must cover every failure");
+	inline constexpr std::size_t launch_failure_count = 12U;
+	static_assert(static_cast<std::size_t>(launch_failure::antigravity_settings_not_applied) + 1U == launch_failure_count, "launch_failure_count must cover every failure");
+	/// \brief [[BPR-2495]]. The remedies table's fact for a refusal of
+	/// Antigravity's check at start.
+	[[nodiscard]] auto launch_failure_of_start_refusal(antigravity_start_refusal aRefusal) noexcept -> launch_failure;
 	[[nodiscard]] auto stable_name(launch_failure aFailure) noexcept -> std::string_view;
 
 	/// \brief RFC-BPR-0134 ([[BPR-2485]]). \p aProfile with \p aRemedy's

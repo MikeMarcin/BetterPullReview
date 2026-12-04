@@ -307,6 +307,19 @@ namespace bpr::application {
 		/// recorded qualification here, or one that does not name the version
 		/// its command reported. `agent_setup_view` says it from this prefix.
 		constexpr auto antigravity_unqualified_detail = std::string_view{ "qualification: " };
+		/// [[BPR-2495]]. No record admits an Antigravity test here.
+		constexpr auto antigravity_unqualified_test
+			= std::string_view{ "No qualified launch of Antigravity CLI on this computer covers this agent's Web search setting, so it wasn't started." };
+
+		/// [[BPR-2495]]. What an Antigravity test starts under: the records
+		/// this build carries, this platform and BetterPullReview's own
+		/// settings folder, the one its runs use.
+		struct launch_test_antigravity
+		{
+			std::vector<core::antigravity_qualification> Records;
+			core::agent_host_platform                    Platform = core::agent_host_platform::other;
+			std::filesystem::path                        SettingsFolder;
+		};
 		/// The first line of a signed-out Check's detail: the sign-in command.
 		constexpr auto antigravity_sign_in_detail = std::string_view{ "sign in: " };
 
@@ -417,6 +430,12 @@ namespace bpr::application {
 			: Dependencies{ std::move(aDependencies) }
 		{
 			Projection.PolicyPending = true;
+		}
+
+		/// [[BPR-2495]]. What an Antigravity test starts under here.
+		[[nodiscard]] auto test_antigravity() const -> launch_test_antigravity
+		{
+			return { .Records = Dependencies.AntigravityQualifications, .Platform = Dependencies.Platform, .SettingsFolder = Dependencies.AntigravitySettingsFolder };
 		}
 
 		/// Runs `aTask` on `aLane`, then `aSettle` with its answer on the
@@ -1313,7 +1332,7 @@ namespace bpr::application {
 		/// \p aPath, in temporary folders of its own removed afterwards, on
 		/// the lane that runs checks.
 		[[nodiscard]] auto run_launch_test(agent_process_port& aProcess, const agent_wrapper_inspector& aInspect, const environment_reader& aParent, const core::agent_entry& aEntry,
-										   const std::string& aPath, const std::stop_token& aStop) -> launch_test_outcome
+										   const std::string& aPath, const launch_test_antigravity& aAntigravity, const std::stop_token& aStop) -> launch_test_outcome
 		{
 			auto       random  = std::random_device{ };
 			auto       digits  = std::uniform_int_distribution<int>{ 10000, 99999 };
@@ -1348,18 +1367,36 @@ namespace bpr::application {
 				return fail("Its temporary folders could not be made.");
 			}
 			const auto canonical = std::filesystem::canonical(root, error);
-			const auto folders   = launch_test_folders{ .Workspace = (canonical / "workspace").string(), .Scratch = (canonical / "scratch").string() };
-			auto       launch    = build_launch_test(aEntry, aPath, folders, marker, nonce, aParent);
+			const auto folders   = launch_test_folders{ .Workspace           = (canonical / "workspace").string(),
+														.Scratch             = (canonical / "scratch").string(),
+														.AntigravitySettings = aAntigravity.SettingsFolder.string() };
+			auto       launch    = build_launch_test(aEntry, aPath, folders, marker, nonce, aParent, aAntigravity.Records, aAntigravity.Platform);
+			// [[BPR-2495]]. An Antigravity launch starts in the settings
+			// BetterPullReview wrote for this start, as a review's does.
+			const auto settings = launch && launch->Request.Rendered && launch->Request.Rendered->Intent.SettingsFolder;
+			if (launch && settings && !prepare_antigravity_settings_folder(aAntigravity.SettingsFolder)) {
+				std::filesystem::remove_all(root, error);
+				return fail("BetterPullReview's settings folder for Antigravity could not be written.");
+			}
 			if (!launch) {
 				std::filesystem::remove_all(root, error);
-				return fail(launch.error() == agent_launch_failure::unsafe_arguments ? std::string{ agent_launch_unsafe_message } : std::string{ "Its test launch could not be made from this agent's settings." });
+				return fail(launch.error() == agent_launch_failure::unsafe_arguments                   ? std::string{ agent_launch_unsafe_message }
+								: launch.error() == agent_launch_failure::unsupported_runtime_settings ? std::string{ antigravity_unqualified_test }
+																									   : std::string{ "Its test launch could not be made from this agent's settings." });
 			}
 			const auto result = aProcess.run(launch->Request, codex_probe_timeout_milliseconds, { }, aStop);
 			std::filesystem::remove_all(root, error);
-			outcome.Requests       = result.Outcome == agent_run_outcome::failed_to_start ? 0U : 1U;
-			outcome.Observation    = observe_launch_test(result, *launch);
-			outcome.Row            = core::decide_launch_test(outcome.Observation, outcome.Record.Profile);
-			outcome.Record.Version = claude_init_version(result).substr(0U, core::maximum_launch_test_version_bytes);
+			outcome.Requests    = result.Outcome == agent_run_outcome::failed_to_start ? 0U : 1U;
+			outcome.Observation = observe_launch_test(result, *launch);
+			outcome.Row         = core::decide_launch_test(outcome.Observation, outcome.Record.Profile);
+			auto version        = claude_init_version(result);
+			// [[BPR-2495]]. Antigravity reports its version in `initialize`.
+			for (const auto& reported : result.Metadata.ProtocolReported) {
+				if (version.empty() && reported.Basis.starts_with("antigravity_acp") && reported.ToolVersion) {
+					version = *reported.ToolVersion;
+				}
+			}
+			outcome.Record.Version = version.substr(0U, core::maximum_launch_test_version_bytes);
 			outcome.Record.Passed  = outcome.Row.passed();
 			if (result.Outcome == agent_run_outcome::cancelled) {
 				outcome.Refusal = "Stopped.";
@@ -1413,7 +1450,7 @@ namespace bpr::application {
 		host.off_lane(
 			host.Dependencies.Checks,
 			[process = host.Dependencies.Process, inspect = host.Dependencies.Inspect, parent = host.Dependencies.Parent, entry = std::move(aEntry), path = std::move(*program),
-			 stop = host.TestStop.get_token()]() { return run_launch_test(*process, inspect, parent, entry, path, stop); },
+			 antigravity = host.test_antigravity(), stop = host.TestStop.get_token()]() { return run_launch_test(*process, inspect, parent, entry, path, antigravity, stop); },
 			[self = Implementation, answered = std::move(aAnswered)](launch_test_outcome aOutcome) {
 				self->Testing = false;
 				if (answered) {
@@ -1438,12 +1475,12 @@ namespace bpr::application {
 		host.off_lane(
 			host.Dependencies.Checks,
 			[process = host.Dependencies.Process, inspect = host.Dependencies.Inspect, parent = host.Dependencies.Parent, entry = std::move(aEntry), path = std::move(*program), first = aFirst,
-			 stop = host.TestStop.get_token()]() {
+			 antigravity = host.test_antigravity(), stop = host.TestStop.get_token()]() {
 				return find_working_launch(entry, first, [&](const core::agent_entry& aTried) -> std::optional<core::launch_test_observation> {
 					if (stop.stop_requested()) {
 						return std::nullopt;
 					}
-					const auto outcome = run_launch_test(*process, inspect, parent, aTried, path, stop);
+					const auto outcome = run_launch_test(*process, inspect, parent, aTried, path, antigravity, stop);
 					if (outcome.Requests == 0U || stop.stop_requested()) {
 						return std::nullopt;
 					}

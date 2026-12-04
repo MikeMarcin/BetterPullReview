@@ -4,6 +4,8 @@
 #include "cli_sensitive_bytes.hpp"
 #include "github_insights.hpp"
 
+#include "bpr/core/operation_diagnosis.hpp"
+
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -69,7 +71,13 @@ namespace bpr::adapters::github::detail {
 
 		// Only gh API response parsing and the bounded local Git clone-help probe
 		// opt in to completed nonzero output. Failed/partial output remains unavailable.
-		bool                                            PreserveCompletedOutput = false;
+		bool PreserveCompletedOutput = false;
+		/// [[BPR-2497]]. A completed Git clone's standard error, read within
+		/// `StandardErrorLimit`, is classified in the runner and only its
+		/// fixed class is returned; the text never leaves the runner. Only
+		/// with `PreserveCompletedOutput`; a credential in it fails the launch,
+		/// as one in its standard output does.
+		bool                                            ClassifyCloneError = false;
 		std::shared_ptr<github_cli_process_observation> Observation{ };
 
 		std::shared_ptr<github_insights_channel> Insights;
@@ -82,6 +90,8 @@ namespace bpr::adapters::github::detail {
 	{
 		std::string StandardOutput;
 		int         ExitCode = 0;
+		/// [[BPR-2497]]. `none` unless the request asked for it.
+		core::git_clone_error CloneError = core::git_clone_error::none;
 
 		auto operator==(const github_cli_process_success&) const -> bool = default;
 	};

@@ -124,6 +124,10 @@ namespace bpr::application {
 	{
 		std::string Workspace;
 		std::string Scratch;
+		/// [[BPR-2495]]. Antigravity: BetterPullReview's own settings
+		/// folder, absolute, as a review starts it. The caller writes it
+		/// (`prepare_antigravity_settings_folder`) before the launch.
+		std::string AntigravitySettings;
 	};
 
 	/// \brief RFC-BPR-0134 ([[BPR-2484]]). Test this agent's one launch.
@@ -136,6 +140,12 @@ namespace bpr::application {
 		std::string Nonce;
 		/// Whether the launch staged a skill for the agent to load.
 		bool SkillsAsked = false;
+		/// [[BPR-2495]]. Whether the launch is checked at start: an
+		/// Antigravity launch under its record.
+		bool RestrictionsAsked = false;
+		/// [[BPR-2495]]. Whether its protocol reports the folder it started
+		/// in; Antigravity's ACP is told the folder and reports none.
+		bool FolderAsked = true;
 	};
 	/// \brief The name of the staged marker skill.
 	inline constexpr std::string_view launch_test_skill_name = "bpr-launch-test";
@@ -149,8 +159,13 @@ namespace bpr::application {
 	/// one-line question carrying \p aNonce, on the entry's own model. No
 	/// pull request content. Rendered as `agent_entry_process` renders a
 	/// run, so the checks read what is started; refused when they refuse.
+	/// [[BPR-2495]]: an Antigravity entry is tested as an Agent tab question
+	/// under the record of \p aRecords for \p aPlatform and its Web search
+	/// setting, in `aFolders.AntigravitySettings`, so its check at start is
+	/// made; refused when no record admits it.
 	[[nodiscard]] auto build_launch_test(const core::agent_entry& aEntry, std::string aProgram, const launch_test_folders& aFolders, std::string aMarker, std::string aNonce,
-										 const environment_reader& aParent) -> std::expected<launch_test_launch, agent_launch_failure>;
+										 const environment_reader& aParent, std::span<const core::antigravity_qualification> aRecords = { },
+										 core::agent_host_platform aPlatform = core::agent_host_platform::other) -> std::expected<launch_test_launch, agent_launch_failure>;
 
 	/// \brief What \p aResult showed of \p aLaunch, as typed facts for
 	/// `core::decide_launch_test`. Reads only the run's outcome and whether
@@ -224,6 +239,9 @@ namespace bpr::application {
 		/// The version the agent reported, bounded; empty: none.
 		std::string        Version;
 		agent_start_folder StartedIn = agent_start_folder::unknown;
+		/// RFC-BPR-0134 AC18 ([[BPR-2488]]). The fact Antigravity's check at
+		/// start refused, if it did.
+		std::optional<core::antigravity_start_refusal> StartRefusal;
 
 		auto operator<=>(const launch_report_facts&) const = default;
 	};
@@ -232,7 +250,9 @@ namespace bpr::application {
 	/// report puts on the clipboard: the protocol and Standard, the
 	/// profile's changes, the argument list for the run's kind with every
 	/// host-made value a placeholder, the failure, the exit code, the
-	/// reported version and which folder it started in. The entry's own
+	/// reported version and which folder it started in; for Antigravity,
+	/// whether the launch is the qualified one or not qualified as written
+	/// (AC16), and the fact its check at start refused (AC18). The entry's own
 	/// arguments and the reviewer's are `‹your fixed argument N›` and
 	/// `‹your argument N›` unless \p aIncludeOwn. Holds no path, prompt or
 	/// instruction text.

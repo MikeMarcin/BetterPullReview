@@ -163,7 +163,8 @@ Under **Agents**:
   have not added is never offered (owner amendment, 2026-10-23). **Add
   agent…** offers Claude Code, Codex and Antigravity CLI when they are found
   on this computer and not yet added, and **Custom agent…**: a name, what the program speaks
-  (Claude Code's stream JSON, Codex App Server or JSONL, or plain text), the
+  (Claude Code's stream JSON, Codex App Server or JSONL, Antigravity's ACP,
+  or plain text), the
   program's full path, fixed arguments one per row (such as `--codex`), and
   a default model and effort. Two agents may run the same program: a work
   wrapper given nothing for Claude models is "Work Claude", and given
@@ -223,11 +224,27 @@ of the settings below and the agent's command line ([[BPR-2483]]):
   the agent's own model. It sends nothing from a pull request, uses at most
   one short request, and runs only when pressed. It reports **Starts**,
   **Signed in**, **Folder**, **Skills**, **Instructions** and **Question**
-  separately and names the setting that fixes the first that failed. The
+  separately and names the setting that fixes the first that failed.
+  **Find a command line that works** ([[BPR-2485]]) then tries the changes
+  that could fix it, one launch each and at most four, and stops at the first
+  that passes; **Use this** keeps it. The
   result is kept with the agent (the command line tested, the version the
   agent reported and when); when a later run fails and the agent reports
   another version, the failure says its version changed since it was last
-  tested. Antigravity's test is its check at each start.
+  tested. An Antigravity agent ([[BPR-2495]]) is tested as an Agent tab
+  question in BetterPullReview's own settings folder, and its table has a
+  seventh column, **Restrictions**: the check at each start, listed fact by
+  fact under the table. **Folder** and **Skills** are dashes for it: its
+  protocol is told the folder and reports none, and skills are copied into
+  the request.
+
+When a run on the Agent tab fails because of how the agent's command line is
+written ([[BPR-2485]]), its failure card names the setting as **Fix**.
+**Try this fix** asks again with that one change, for that run only; when it
+answers, **Keep this fix** saves the change and the conversation goes on. A
+failure no setting can fix offers no Fix and says so. **Copy launch report**
+copies what was launched with the folders and instructions as placeholders,
+and your own arguments only if you include them.
 
 The settings, for each agent:
 
@@ -300,9 +317,41 @@ release ships:
 
 - **Finding it.** A saved program path, then `PATH`, then `~/.local/bin/agy`
   (`%LOCALAPPDATA%\agy\bin\agy.exe` on Windows). **Install Antigravity
-  CLI** opens Google's installation instructions. A custom agent cannot be
-  made to speak Antigravity's protocol; an imported Antigravity agent keeps
-  it.
+  CLI** opens Google's installation instructions.
+- **A custom agent that speaks Antigravity's ACP** ([[BPR-2488]]): **Custom
+  agent…** offers **Antigravity (ACP)** under Speaks, for a launcher that
+  starts `agy`. It starts on **Standard (Antigravity ACP)**, has the same
+  Launch Options, and is shown as **not qualified as written**: a launcher is
+  not the program a course ran. It is held to everything Antigravity CLI
+  added as itself is held to: the same qualified versions, a command line
+  that says what the qualification says, and the check at each start.
+- **Qualified, or not qualified as written.** Launch Options, the Agent tab's
+  scope line before your first message and the launch report say whether a
+  launch is **the qualified launch** for its version (Antigravity CLI added
+  as itself, on Standard) or **not qualified as written** (its parts moved,
+  your own arguments between them, or a custom agent's launcher). The second
+  is not a warning to click through: such a launch says the same things and
+  is checked each time it starts.
+- **The check at each start** ([RFC-BPR-0134](../rfcs/RFC-BPR-0134-an-agents-command-line-is-an-editable-launch-profile.md) AC18).
+  After Antigravity opens its session and before anything of the review is
+  sent, BetterPullReview reads the start log Antigravity wrote in
+  BetterPullReview's own folder since the launch began, and the mode the
+  session reports. A start is stopped, with the fact named and nothing sent,
+  when Antigravity **did not use BetterPullReview's settings folder** (no
+  start log there, or one saying it fell back to the default folder), **did
+  not load BetterPullReview's settings**, **did not load BetterPullReview's
+  review agent** (or runs the default agent instead), or **started in a mode
+  that approves on its own** (`auto`). It costs no request. Only yes-or-no
+  facts leave the reader: a start log line can name the signed-in account,
+  and none is stored, shown or logged.
+  When the command line's shape could be the cause ([[BPR-2495]]), the
+  failure offers the change as **Fix** with **Try this fix** and **Keep this
+  fix**, and **Find a command line that works** tries it: the settings
+  folder first, right after `acp`, when the folder was not used; the review
+  agent last when it did not load. A command line that already has them (on
+  Standard it does) is offered nothing, and the card says its launcher does
+  not pass the folder or the agent on. Settings that did not load and `auto`
+  mode are never an edit: the folder was used and its contents were not.
 - **Signing in** happens outside BetterPullReview: run `agy acp --login` in
   Terminal. On a Mac, Antigravity CLI keeps its sign-in in your Keychain and
   shares it between folders, so BetterPullReview's reviews use the same

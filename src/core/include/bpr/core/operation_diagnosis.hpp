@@ -253,6 +253,13 @@ namespace bpr::core {
 		enable_auto_merge,
 		/// [[BPR-2329]]. One Disable auto-merge, and its outcome.
 		disable_auto_merge,
+		/// [[BPR-2498]]. The reviewer's fetch of a pull request's head,
+		/// without the per-file limit; a clone-scan line
+		/// (`connection_failed`, `sign_in_refused` or `fetch_failed` when it
+		/// fails). [[BPR-2499]]. Into the linked clone's object store:
+		/// `locked` when another Git command holds a lock there, `unsupported`
+		/// for a shallow, partial or otherwise unsuitable clone.
+		head_fetch,
 	};
 
 	/// \brief [[RFC-BPR-0105]]. What a review submission line is about: what
@@ -616,6 +623,53 @@ namespace bpr::core {
 		other,
 	};
 
+	/// \brief [[BPR-2497]]. Git's own words on a failed `gh repo clone`, as
+	/// a fixed class: the log names the error, never an object, path or host
+	/// message.
+	enum class git_clone_error : std::uint8_t {
+		/// Git wrote nothing.
+		none,
+		/// The borrowed clone was refused as a reference (shallow, grafted,
+		/// a linked worktree, or not a repository).
+		reference_refused,
+		/// GitHub refused the account (`Authentication failed`, HTTP 401 or
+		/// 403, `Repository not found`).
+		authentication,
+		/// The connection failed or was cut (`Could not resolve host`,
+		/// `early EOF`, `the remote end hung up`, `RPC failed`).
+		connection,
+		/// GitHub would not send the asked-for commit (`not our ref`, an
+		/// unadvertised object, a revision not found).
+		object_not_served,
+		/// Git could not store the pack it received: `index-pack` died or
+		/// failed, as it does when the per-file limit stops it, and the clone
+		/// removed what it had written.
+		pack_not_stored,
+		/// GitHub's pack lacked objects Git needed (`did not send all
+		/// necessary objects`, `missing`, `bad object`, `unable to read`).
+		incomplete_pack,
+		/// Anything else Git wrote.
+		other,
+		/// [[BPR-2499]]. Another Git command holds a lock the command needed
+		/// (`Unable to create '….lock': File exists`, `cannot lock ref`).
+		locked,
+	};
+
+	/// \brief [[BPR-2497]]. Why the delta an agent workspace asked for was
+	/// not used. The workspace then holds only the pull request's files.
+	enum class workspace_delta_failure : std::uint8_t {
+		/// No delta was asked for, or it was fetched.
+		none,
+		/// It was larger than the fetch may hold.
+		too_large,
+		/// The connection to GitHub failed.
+		connection,
+		/// GitHub refused the signed-in account.
+		sign_in,
+		/// Anything else: Git's class says what.
+		failed,
+	};
+
 	/// \brief [[BPR-2321]]. What became of seeding a workspace from the
 	/// linked clone's working tree ([[BPR-2294]]).
 	enum class workspace_seed_outcome : std::uint8_t {
@@ -718,6 +772,10 @@ namespace bpr::core {
 		bool                  CloneHeldHead = false;
 		workspace_git_command Command       = workspace_git_command::none;
 		workspace_git_error   GitError      = workspace_git_error::none;
+		/// [[BPR-2497]]. Written only when a delta was asked for and not
+		/// used; the clone's Git error is `none` otherwise.
+		workspace_delta_failure DeltaFailure = workspace_delta_failure::none;
+		git_clone_error         DeltaGit     = git_clone_error::none;
 		/// [[BPR-2321]]. Written only when a seed was tried.
 		workspace_seed_trace                Seed;
 		std::optional<review_loading_trace> Loading;
@@ -734,6 +792,15 @@ namespace bpr::core {
 	/// \brief [[BPR-2295]]. The class of Git's standard error on a failed
 	/// workspace command: its first recognized line, never its text.
 	[[nodiscard]] auto classify_workspace_git_error(std::string_view aStandardError) noexcept -> workspace_git_error;
+
+	[[nodiscard]] auto name(git_clone_error aError) noexcept -> std::string_view;
+	[[nodiscard]] auto name(workspace_delta_failure aFailure) noexcept -> std::string_view;
+
+	/// \brief [[BPR-2497]]. The class of Git's standard error on a failed
+	/// clone: the first class, in a fixed order, any of its lines names. A
+	/// cut connection also fails `index-pack`, so the connection is asked
+	/// before the pack.
+	[[nodiscard]] auto classify_git_clone_error(std::string_view aStandardError) noexcept -> git_clone_error;
 
 	/// \brief [[BPR-2322]]. What a side chat line is about, without any of
 	/// its words: the item's kind, the round, the apply action and the

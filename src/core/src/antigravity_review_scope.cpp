@@ -400,6 +400,51 @@ Follow the user's instructions and answer from the provided review context.
 		return valid_antigravity_qualification(aRecord) && std::ranges::contains(aRecord.Versions, aReportedVersion);
 	}
 
+	auto antigravity_start_log_phrases_of() noexcept -> antigravity_start_log_phrases { return { }; }
+
+	auto stable_name(const antigravity_start_refusal aRefusal) noexcept -> std::string_view
+	{
+		switch (aRefusal) {
+		case antigravity_start_refusal::folder_not_used:     return "folder-not-used";
+		case antigravity_start_refusal::settings_not_loaded: return "settings-not-loaded";
+		case antigravity_start_refusal::agent_not_loaded:    return "agent-not-loaded";
+		case antigravity_start_refusal::auto_mode:           return "auto-mode";
+		}
+		return { };
+	}
+
+	auto antigravity_start_refusal_words(const antigravity_start_refusal aRefusal) noexcept -> std::string_view
+	{
+		switch (aRefusal) {
+		case antigravity_start_refusal::folder_not_used:     return "Antigravity did not use BetterPullReview's settings folder, so nothing was sent.";
+		case antigravity_start_refusal::settings_not_loaded: return "Antigravity did not load BetterPullReview's settings, so nothing was sent.";
+		case antigravity_start_refusal::agent_not_loaded:    return "Antigravity did not load BetterPullReview's review agent, so nothing was sent.";
+		case antigravity_start_refusal::auto_mode:           return "Antigravity started in a mode that approves on its own, so nothing was sent.";
+		}
+		return { };
+	}
+
+	auto admit_antigravity_start(const antigravity_qualification& aRecord, const antigravity_start_log_facts& aLog, const std::optional<std::string_view> aReportedMode)
+		-> std::optional<antigravity_start_refusal>
+	{
+		if (aRecord.OwnSettingsFolder) {
+			if (!aLog.Written || aLog.FolderFellBack) {
+				return antigravity_start_refusal::folder_not_used;
+			}
+			if (aLog.SettingsNotLoaded) {
+				return antigravity_start_refusal::settings_not_loaded;
+			}
+			const auto named = std::ranges::any_of(aRecord.LaunchArguments, [](const std::string_view aOption) { return aOption == "--agent" || aOption.starts_with("--agent="); });
+			if (named && (!aLog.AgentLoaded || aLog.AgentFellBack)) {
+				return antigravity_start_refusal::agent_not_loaded;
+			}
+		}
+		if (aReportedMode == std::optional<std::string_view>{ "auto" }) {
+			return antigravity_start_refusal::auto_mode;
+		}
+		return std::nullopt;
+	}
+
 	auto antigravity_check_qualification(const std::span<const antigravity_qualification> aQualified, const agent_host_platform aPlatform)
 		-> std::optional<antigravity_qualification>
 	{

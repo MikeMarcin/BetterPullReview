@@ -1699,6 +1699,15 @@ when ticked. On, a run that carries a scratch folder or build grant turns
 Codex's own sandbox off instead of passing the grant profile; a read-only run
 keeps `--sandbox read-only`. Every other launch rule stands.
 
+### Amendment (2026-12-03, [RFC-BPR-0134](RFC-BPR-0134-an-agents-command-line-is-an-editable-launch-profile.md)): Check runs the run's own path
+
+Check starts the entry's own Program, fixed arguments and working folder
+through the path a run takes, its arguments rendered from the entry's launch
+profile by the renderer every run uses ([[BPR-2480]]). It no longer assembles
+its own command line, so it cannot pass on one no run writes ([[BPR-2467]],
+[[BPR-2320]], [[BPR-2348]]). Edit agent's **Test this agent** is the
+run-shaped check ([[BPR-2484]]). Every other obligation here stands.
+
 ## Acceptance criteria
 
 - **AC01:** With no agent chosen for the profile, opening the Agent tab on a

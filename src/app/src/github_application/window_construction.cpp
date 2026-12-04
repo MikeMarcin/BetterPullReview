@@ -1613,7 +1613,9 @@ namespace bpr::app {
 			dependencies.Keep = [this](const application::clone_repository& aRepository, const std::string& aDestination) -> application::clone_link_dependencies::keep_job {
 				return prepare_kept_clone(aRepository, aDestination);
 			};
-			CloneLinks = std::make_unique<application::clone_link_host>(std::move(dependencies));
+			// [[BPR-2498]]. The Agent tab's Fetch the full head.
+			dependencies.FetchFullHead = [this] { return prepare_full_head_fetch(); };
+			CloneLinks                 = std::make_unique<application::clone_link_host>(std::move(dependencies));
 		}
 		CloneLinks->load();
 		observe_clone_repository();

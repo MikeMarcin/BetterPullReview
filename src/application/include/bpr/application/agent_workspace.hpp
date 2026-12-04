@@ -5,6 +5,7 @@
 #include "bpr/core/agent_profile.hpp"
 #include "bpr/core/agent_session.hpp"
 #include "bpr/core/epoch_model.hpp"
+#include "bpr/core/operation_diagnosis.hpp"
 
 #include <array>
 #include <compare>
@@ -77,6 +78,11 @@ namespace bpr::application {
 		/// history. [[BPR-1873]]: only a sparse review with no linked clone,
 		/// whose workspace holds just the pull request's files.
 		bool Shallow = false;
+		/// [[BPR-2498]]. Why the delta a sparse review's copy asked of the
+		/// linked clone was not used, when it was not: `too_large` lets the
+		/// reviewer fetch the full head without the per-file limit. Not
+		/// kept with a retained workspace; `none` everywhere else.
+		core::workspace_delta_failure DeltaFailure = core::workspace_delta_failure::none;
 
 		auto operator<=>(const prepared_workspace&) const = default;
 	};
