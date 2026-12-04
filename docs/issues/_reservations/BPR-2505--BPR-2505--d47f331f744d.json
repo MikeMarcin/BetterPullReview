@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2505"
+  ],
+  "reserve_for": "pr-opens-on-overview-status",
+  "purpose": "",
+  "created": "2026-12-04T21:51:57.490133+00:00",
+  "base": "b6ff45121cc2891af76b5ab529ba483484c6cf66"
+}
