@@ -6396,9 +6396,9 @@ namespace {
 		const auto idle = [tab] { return tab->turn_count() > 0U && tab->state() != bpr::qt::agent_tab_state::working && tab->turn_outcome(tab->turn_count() - 1U).has_value(); };
 		// Steps 0-5: Team Claude, then Antigravity launcher, on Edit agent.
 		const auto testOf = [&](const QString& aAgent, const QString& aName, const bool aFind) -> bool {
-			const auto base = aAgent == QStringLiteral("Team Claude") ? 0 : 10;
+			const auto base = aAgent == QStringLiteral("Fixture agent (Team Claude)") ? 0 : 10;
 			if (aStep == base) {
-				if (waited(aAgent == QStringLiteral("Team Claude") ? 3000 : 500) && agents->stop_check_button()->isHidden()) {
+				if (waited(aAgent == QStringLiteral("Fixture agent (Team Claude)") ? 3000 : 500) && agents->stop_check_button()->isHidden()) {
 					edit(aAgent);
 					next();
 				}
@@ -6432,11 +6432,11 @@ namespace {
 			return false;
 		};
 		if (aStep < 10) {
-			static_cast<void>(testOf(QStringLiteral("Team Claude"), QStringLiteral("team-claude"), true));
+			static_cast<void>(testOf(QStringLiteral("Fixture agent (Team Claude)"), QStringLiteral("team-claude"), true));
 			return false;
 		}
 		if (aStep < 20) {
-			static_cast<void>(testOf(QStringLiteral("Antigravity launcher"), QStringLiteral("antigravity"), true));
+			static_cast<void>(testOf(QStringLiteral("Fixture agent (Antigravity launcher)"), QStringLiteral("antigravity"), true));
 			return false;
 		}
 		// Steps 20-: a question to each launcher on the Agent tab.
@@ -6469,11 +6469,11 @@ namespace {
 			}
 		};
 		if (aStep < 30) {
-			cardOf(20, QStringLiteral("Work Claude"), QStringLiteral("work-claude"));
+			cardOf(20, QStringLiteral("Fixture agent (Work Claude)"), QStringLiteral("work-claude"));
 			return false;
 		}
 		if (aStep < 40) {
-			cardOf(30, QStringLiteral("Antigravity launcher"), QStringLiteral("antigravity"));
+			cardOf(30, QStringLiteral("Fixture agent (Antigravity launcher)"), QStringLiteral("antigravity"));
 			return false;
 		}
 		return true;
@@ -6525,7 +6525,7 @@ namespace {
 				return entry;
 			};
 			const auto folderLate = [&folder] {
-				auto entry      = bpr::core::agent_entry{ .Name = "Antigravity launcher", .Protocol = bpr::core::agent_protocol::antigravity_acp, .Program = (folder / "agy").string() };
+				auto entry      = bpr::core::agent_entry{ .Name = "Fixture agent (Antigravity launcher)", .Protocol = bpr::core::agent_protocol::antigravity_acp, .Program = (folder / "agy").string() };
 				entry.Arguments = { "--fixture-quirk", "folder-must-follow-acp" };
 				auto launch     = bpr::core::standard_launch_profile(bpr::core::launch_standard::antigravity_acp);
 				launch.Order    = { bpr::core::launch_part::subcommand, bpr::core::launch_part::restrictions, bpr::core::launch_part::settings_folder, bpr::core::launch_part::review_agent };
@@ -6539,7 +6539,7 @@ namespace {
 				agents->set_editor(kept);
 			};
 			// One agent a step, each once the one before is listed.
-			const auto names = std::array{ QStringLiteral("Work Claude"), QStringLiteral("Team Claude"), QStringLiteral("Antigravity launcher") };
+			const auto names = std::array{ QStringLiteral("Fixture agent (Work Claude)"), QStringLiteral("Fixture agent (Team Claude)"), QStringLiteral("Fixture agent (Antigravity launcher)") };
 			if (step == 0) {
 				window.settings_action()->trigger();
 				window.settings()->present(bpr::qt::settings_page::agents_and_context);
@@ -6549,7 +6549,7 @@ namespace {
 			if (step >= 1 && step <= 3) {
 				const auto& name = names.at(static_cast<std::size_t>(step - 1));
 				if (!listed(name)) {
-					add(step == 3 ? folderLate() : printLate(step == 1 ? "Work Claude" : "Team Claude"));
+					add(step == 3 ? folderLate() : printLate(step == 1 ? "Fixture agent (Work Claude)" : "Fixture agent (Team Claude)"));
 					step += 10;
 					return;
 				}
