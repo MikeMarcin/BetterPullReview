@@ -9,7 +9,10 @@
 /// folder after the restrictions: the next question is refused at start with
 /// the fact named and no prompt sent, the failure card offers "Put the
 /// settings folder first", Try this fix answers, and Keep this fix keeps the
-/// move. No real agent, no network, no cost.
+/// move. Last, a custom Claude agent whose launcher is signed in only with
+/// `-p` first, written with print mode late ([[BPR-2306]]), gets the same card:
+/// "Put Print mode first", tried and kept ([[BPR-2485]]). No real agent, no
+/// network, no cost.
 ///
 ///     test_agent_antigravity_question_public_path FIXTURE_AGENT_FOLDER
 #include "../../src/app/src/github_application_fixture_access.hpp"
@@ -277,6 +280,57 @@ namespace {
 				return it != kept.end() && (!it->Launch || !core::launch_profile_differs(*it->Launch));
 			},
 				 "Keep this fix saves the folder first, its Standard");
+
+			// [[BPR-2485]], [[BPR-2487]]. The same card for a Claude launcher
+			// that is signed in only with `-p` first ([[BPR-2306]]), written
+			// with print mode late: the owner's look adds this agent.
+			const auto claude = agents / "claude";
+			std::filesystem::copy_file(aAgy.parent_path() / "claude", claude);
+			programs->set_editor([&claude](const core::agent_entry& aStart, QWidget*) -> std::optional<core::agent_entry> {
+				auto added      = aStart;
+				added.Name      = "Work Claude";
+				added.Protocol  = core::agent_protocol::claude_stream_json;
+				added.Preset    = std::nullopt;
+				added.Program   = claude.string();
+				added.Arguments = { "--fixture-quirk", "print-first" };
+				auto launch     = core::standard_launch_profile(core::launch_standard::claude_launcher);
+				auto order      = core::resolved_launch_order(launch);
+				std::erase(order, core::launch_part::print);
+				order.insert(std::ranges::find(order, core::launch_part::settings_read), core::launch_part::print);
+				launch.Order = order;
+				added.Launch = launch;
+				return added;
+			});
+			programs->add_agent(std::nullopt);
+			wait([&] { return std::ranges::any_of(setup->projection().Preferences.Agents, [](const core::agent_entry& aEntry) { return aEntry.Name == "Work Claude"; }); }, "Work Claude is added");
+			choose(QStringLiteral("Work Claude"));
+			const auto signedOut = ask(QStringLiteral("Which file changes most?"), "the question through the Claude launcher");
+			expect(tab->turn_outcome(signedOut) != core::agent_turn_outcome::answered, "print mode late is not signed in");
+			auto* const printFix = tab->turn_fix(signedOut);
+			wait([&] { return printFix != nullptr && printFix->isVisibleTo(&window) && printFix->findChild<QPushButton*>(QStringLiteral("agentTurnTryFix")) != nullptr; }, "the Claude failure card offers a fix");
+			const auto printSetting = label_text(printFix, QStringLiteral("agentTurnFixSetting"));
+			std::cout << "Claude failure card: " << printSetting.toStdString() << " | " << tab->turn_answer(signedOut).left(300).toStdString() << '\n';
+			expect(printSetting.contains(QStringLiteral("Put Print mode first")), "the fix is print mode first: " + printSetting.toStdString());
+			wait([&] { return printFix->findChild<QPushButton*>(QStringLiteral("agentTurnTryFix"))->isEnabled(); }, "Claude: Try this fix can be pressed");
+			printFix->findChild<QPushButton*>(QStringLiteral("agentTurnTryFix"))->click();
+			const auto printSettled = [&] {
+				const auto count = tab->turn_count();
+				return count > signedOut + 1U && tab->state() != qt::agent_tab_state::working && tab->turn_outcome(count - 1U).has_value() && access::agent_invocation_evidence(*application).Quiescent;
+			};
+			if (!e2e::wait_until_plain(printSettled, e2e::extended_agent_budget)) {
+				throw std::runtime_error{ "timed out: Claude Try this fix; turns=" + std::to_string(tab->turn_count()) + " last=" + tab->turn_answer(tab->turn_count() - 1U).left(300).toStdString() };
+			}
+			const auto printTried = tab->turn_count() - 1U;
+			expect(tab->turn_outcome(printTried) == core::agent_turn_outcome::answered, "Claude: with print mode first it answers: " + tab->turn_answer(printTried).toStdString());
+			auto* const printWorked = tab->turn_fix(printTried);
+			wait([&] { return printWorked != nullptr && printWorked->findChild<QPushButton*>(QStringLiteral("agentTurnKeepFix")) != nullptr; }, "Claude: the answer offers Keep this fix");
+			printWorked->findChild<QPushButton*>(QStringLiteral("agentTurnKeepFix"))->click();
+			wait([&] {
+				const auto& kept = setup->projection().Preferences.Agents;
+				const auto  it   = std::ranges::find(kept, std::string{ "Work Claude" }, &core::agent_entry::Name);
+				return it != kept.end() && (!it->Launch || !core::launch_profile_differs(*it->Launch));
+			},
+				 "Claude: Keep this fix saves print mode first, its Standard");
 			stop();
 		} catch (...) {
 			stop();

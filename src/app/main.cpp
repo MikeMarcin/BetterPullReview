@@ -49,6 +49,7 @@
 	#include "bpr/core/review_tour_markdown.hpp"
 	#include "bpr/qt/agent_feature.hpp"
 	#include "bpr/qt/agent_footer.hpp"
+	#include "bpr/qt/agent_launch_panel.hpp"
 	#include "bpr/qt/agent_report_view.hpp"
 	#include "bpr/qt/agent_setup_view.hpp"
 	#include "bpr/qt/agent_tab_view.hpp"
@@ -328,6 +329,7 @@ namespace {
 		bpr::app::command_line_option{ .Name = "attended-share-look" },
 		bpr::app::command_line_option{ .Name = "attended-profiles-look" },
 		bpr::app::command_line_option{ .Name = "attended-launch-options-look", .TakesValue = true },
+		bpr::app::command_line_option{ .Name = "attended-launch-fix-look", .TakesValue = true },
 		bpr::app::command_line_option{ .Name = "attended-read-state" },
 		bpr::app::command_line_option{ .Name = "attended-tour-stop" },
 		bpr::app::command_line_option{ .Name = "attended-workshop-agent", .TakesValue = true },
@@ -5709,6 +5711,7 @@ namespace {
 	void          schedule_attended_share_look(bpr::app::github_application& aApplication);
 	void          schedule_attended_profiles_look(bpr::app::github_application& aApplication);
 	void          schedule_attended_launch_options_look(bpr::app::github_application& aApplication);
+	void          schedule_attended_launch_fix_look(bpr::app::github_application& aApplication);
 	void          schedule_attended_tour_look(bpr::app::github_application& aApplication, bool aBriefOnly = false, std::function<void()> aThen = { });
 	void          schedule_attended_drawer_context_look(bpr::app::github_application& aApplication);
 	void          schedule_attended_tour_follower_look(bpr::app::github_application& aApplication);
@@ -5997,6 +6000,8 @@ namespace {
 						schedule_attended_profiles_look(aApplication);
 					} else if (look == "launch-options") {
 						schedule_attended_launch_options_look(aApplication);
+					} else if (look == "launch-fix") {
+						schedule_attended_launch_fix_look(aApplication);
 	#if defined(BPR_AGENT_INTEGRATIONS)
 					} else if (look == "agent") {
 						schedule_attended_agent_look(aApplication);
@@ -6322,6 +6327,261 @@ namespace {
 					return;
 				}
 			}
+		});
+		timer->start();
+	}
+
+	// RFC-BPR-0134 ([[BPR-2487]]). `--attended-launch-fix-look FOLDER`: once
+	// the file shows, Settings opens on Agents with three custom agents whose
+	// programs are the fixture agents in FOLDER, each a launcher with a rule
+	// its command line breaks: Work Claude and Team Claude are signed in only
+	// with `-p` first and are written with print mode late ([[BPR-2306]]);
+	// Antigravity launcher passes its settings folder on only directly after
+	// `acp` and is written with the folder after the restrictions
+	// ([[BPR-2495]]). The failure card's Fix, Test this agent and Find a
+	// command line that works then have something to offer. Check all runs
+	// once, on the fixture agents only. One line says it is shown. An agent
+	// already there is left as it is.
+	/// The folder holding the fixture `claude` and `agy` the look's agents run.
+	std::string AttendedLaunchFixAgents;
+
+	/// One step of the launch fix look's capture: Test this agent and Find a
+	/// command line that works for Team Claude, Test this agent for
+	/// Antigravity launcher, then a question to Work Claude and to
+	/// Antigravity launcher on the Agent tab, each failure card and its Try
+	/// this fix. True once every image is saved.
+	auto attended_launch_fix_capture(bpr::qt::workbench_window& aWindow, const QString& aFolder, int& aStep, automated_clock::time_point& aSince, std::size_t& aTurns) -> bool
+	{
+		auto* const agents = aWindow.agent_programs();
+		const auto  save   = [&aFolder](QWidget* aWidget, const QString& aName) {
+			QDir{ }.mkpath(aFolder);
+			QApplication::processEvents();
+			static_cast<void>(aWidget->grab().save(aFolder + QStringLiteral("/") + aName + QStringLiteral(".png")));
+			QTextStream{ stdout } << "ATTENDED_LAUNCH_FIX_CAPTURED:" << aName << '\n';
+			QTextStream{ stdout }.flush();
+		};
+		const auto next = [&aStep, &aSince] {
+			++aStep;
+			aSince = automated_clock::now();
+		};
+		const auto waited = [&aSince](const int aMilliseconds) { return automated_clock::now() - aSince > std::chrono::milliseconds{ aMilliseconds }; };
+		const auto dialog = []() -> bpr::qt::agent_entry_dialog* {
+			for (auto* const widget : QApplication::topLevelWidgets()) {
+				if (widget->objectName() == QStringLiteral("agentEntryDialog") && widget->isVisible()) {
+					return static_cast<bpr::qt::agent_entry_dialog*>(widget);
+				}
+			}
+			return nullptr;
+		};
+		const auto edit = [agents](const QString& aName) {
+			for (auto index = 0; index < agents->agent_list()->count(); ++index) {
+				if (agents->roster_row_text(index).startsWith(aName)) {
+					agents->agent_list()->setCurrentRow(index);
+					QTimer::singleShot(0, agents->edit_button(), &QAbstractButton::click);
+					return;
+				}
+			}
+		};
+		auto* const tab = aWindow.agent_tab();
+		const auto  ask = [&aWindow, tab, &aTurns](const QString& aAgent) {
+			aTurns               = tab->turn_count();
+			auto* const selector = aWindow.agent_panel()->profile_selector();
+			selector->setCurrentIndex(selector->findText(aAgent));
+			QApplication::processEvents();
+			tab->question_editor()->setPlainText(QStringLiteral("Which file changes most?"));
+			QApplication::processEvents();
+			tab->ask_button()->click();
+		};
+		const auto last = [tab] { return tab->turn_count() == 0U ? nullptr : tab->turn_fix(tab->turn_count() - 1U); };
+		const auto idle = [tab] { return tab->turn_count() > 0U && tab->state() != bpr::qt::agent_tab_state::working && tab->turn_outcome(tab->turn_count() - 1U).has_value(); };
+		// Steps 0-5: Team Claude, then Antigravity launcher, on Edit agent.
+		const auto testOf = [&](const QString& aAgent, const QString& aName, const bool aFind) -> bool {
+			const auto base = aAgent == QStringLiteral("Team Claude") ? 0 : 10;
+			if (aStep == base) {
+				if (waited(aAgent == QStringLiteral("Team Claude") ? 3000 : 500) && agents->stop_check_button()->isHidden()) {
+					edit(aAgent);
+					next();
+				}
+				return false;
+			}
+			auto* const shown = dialog();
+			if (aStep == base + 1 && shown != nullptr) {
+				shown->show_launch_options(true);
+				shown->test_button()->click();
+				next();
+				return false;
+			}
+			if (aStep == base + 2 && shown != nullptr && shown->test_window() != nullptr && shown->test_window()->isVisible() && shown->test_button()->text() == QStringLiteral("Test this agent")) {
+				save(shown->test_window(), aName + QStringLiteral("-test"));
+				if (aFind && shown->find_button()->isVisible()) {
+					shown->find_button()->click();
+				}
+				next();
+				return false;
+			}
+			if (aStep == base + 3 && shown != nullptr && (!aFind || !shown->find_button()->isVisible())) {
+				if (aFind) {
+					save(shown->test_window(), aName + QStringLiteral("-find"));
+				}
+				shown->test_window()->close();
+				shown->reject();
+				aStep  = base + 10;
+				aSince = automated_clock::now();
+				return true;
+			}
+			return false;
+		};
+		if (aStep < 10) {
+			static_cast<void>(testOf(QStringLiteral("Team Claude"), QStringLiteral("team-claude"), true));
+			return false;
+		}
+		if (aStep < 20) {
+			static_cast<void>(testOf(QStringLiteral("Antigravity launcher"), QStringLiteral("antigravity"), true));
+			return false;
+		}
+		// Steps 20-: a question to each launcher on the Agent tab.
+		const auto cardOf = [&](const int aBase, const QString& aAgent, const QString& aName) {
+			if (aStep == aBase && waited(500) && dialog() == nullptr) {
+				aWindow.settings()->close();
+				aWindow.open_agent_question();
+				next();
+			} else if (aStep == aBase + 1 && aWindow.agent_panel()->profile_selector()->findText(aAgent) >= 0 && waited(1000)) {
+				ask(aAgent);
+				next();
+			} else if (aStep == aBase + 2) {
+				// A send before the window lent the session its authority is
+				// refused; it is sent again.
+				if (tab->state() == bpr::qt::agent_tab_state::working || tab->turn_count() > aTurns) {
+					next();
+				} else if (waited(2000)) {
+					ask(aAgent);
+					aSince = automated_clock::now();
+				}
+			} else if (aStep == aBase + 3 && idle() && last() != nullptr && last()->findChild<QPushButton*>(QStringLiteral("agentTurnTryFix")) != nullptr
+					   && last()->findChild<QPushButton*>(QStringLiteral("agentTurnTryFix"))->isEnabled()) {
+				save(&aWindow, aName + QStringLiteral("-fix"));
+				last()->findChild<QPushButton*>(QStringLiteral("agentTurnTryFix"))->click();
+				next();
+			} else if (aStep == aBase + 4 && waited(1500) && idle() && last() != nullptr && last()->findChild<QPushButton*>(QStringLiteral("agentTurnKeepFix")) != nullptr) {
+				save(&aWindow, aName + QStringLiteral("-keep"));
+				aStep  = aBase + 10;
+				aSince = automated_clock::now();
+			}
+		};
+		if (aStep < 30) {
+			cardOf(20, QStringLiteral("Work Claude"), QStringLiteral("work-claude"));
+			return false;
+		}
+		if (aStep < 40) {
+			cardOf(30, QStringLiteral("Antigravity launcher"), QStringLiteral("antigravity"));
+			return false;
+		}
+		return true;
+	}
+
+	void schedule_attended_launch_fix_look(bpr::app::github_application& aApplication)
+	{
+		auto* const timer   = new QTimer{ &aApplication.window() };
+		const auto  started = automated_clock::now();
+		timer->setInterval(50);
+		QObject::connect(timer, &QTimer::timeout, timer, [&aApplication, timer, started, step = 0, captureStep = 0, captureSince = automated_clock::now(), captureTurns = std::size_t{ 0U }, alive = aApplication.liveness()]() mutable {
+			if (alive.expired()) {
+				return;
+			}
+			auto&       window = aApplication.window();
+			auto* const agents = window.agent_programs();
+			const auto  finish = [timer](const QString& aLine) {
+				QTextStream{ stdout } << aLine << '\n';
+				QTextStream{ stdout }.flush();
+				timer->stop();
+				timer->deleteLater();
+			};
+			if (automated_clock::now() - started > std::chrono::seconds{ 240 }) {
+				finish(QStringLiteral("ATTENDED_LAUNCH_FIX_FAILED:timeout:step=%1:capture=%2").arg(step).arg(captureStep));
+				return;
+			}
+			if (agents == nullptr) {
+				finish(QStringLiteral("ATTENDED_LAUNCH_FIX_FAILED:surfaces"));
+				return;
+			}
+			const auto listed = [agents](const QString& aName) {
+				for (auto index = 0; index < agents->agent_list()->count(); ++index) {
+					if (agents->roster_row_text(index).startsWith(aName)) {
+						return true;
+					}
+				}
+				return false;
+			};
+			const auto folder    = std::filesystem::path{ AttendedLaunchFixAgents };
+			const auto printLate = [&folder](const char* aName) {
+				auto entry      = bpr::core::agent_entry{ .Name = aName, .Protocol = bpr::core::agent_protocol::claude_stream_json, .Program = (folder / "claude").string() };
+				entry.Arguments = { "--fixture-quirk", "print-first" };
+				auto launch     = bpr::core::standard_launch_profile(bpr::core::launch_standard::claude_launcher);
+				auto order      = bpr::core::resolved_launch_order(launch);
+				std::erase(order, bpr::core::launch_part::print);
+				order.insert(std::ranges::find(order, bpr::core::launch_part::settings_read), bpr::core::launch_part::print);
+				launch.Order = std::move(order);
+				entry.Launch = bpr::core::launch_profile_differences(std::move(launch));
+				return entry;
+			};
+			const auto folderLate = [&folder] {
+				auto entry      = bpr::core::agent_entry{ .Name = "Antigravity launcher", .Protocol = bpr::core::agent_protocol::antigravity_acp, .Program = (folder / "agy").string() };
+				entry.Arguments = { "--fixture-quirk", "folder-must-follow-acp" };
+				auto launch     = bpr::core::standard_launch_profile(bpr::core::launch_standard::antigravity_acp);
+				launch.Order    = { bpr::core::launch_part::subcommand, bpr::core::launch_part::restrictions, bpr::core::launch_part::settings_folder, bpr::core::launch_part::review_agent };
+				entry.Launch    = bpr::core::launch_profile_differences(std::move(launch));
+				return entry;
+			};
+			const auto add = [agents](const bpr::core::agent_entry& aEntry) {
+				const auto kept = agents->entry_editor();
+				agents->set_editor([aEntry](const bpr::core::agent_entry&, QWidget*) { return std::optional{ aEntry }; });
+				agents->add_agent(std::nullopt);
+				agents->set_editor(kept);
+			};
+			// One agent a step, each once the one before is listed.
+			const auto names = std::array{ QStringLiteral("Work Claude"), QStringLiteral("Team Claude"), QStringLiteral("Antigravity launcher") };
+			if (step == 0) {
+				window.settings_action()->trigger();
+				window.settings()->present(bpr::qt::settings_page::agents_and_context);
+				step = 1;
+				return;
+			}
+			if (step >= 1 && step <= 3) {
+				const auto& name = names.at(static_cast<std::size_t>(step - 1));
+				if (!listed(name)) {
+					add(step == 3 ? folderLate() : printLate(step == 1 ? "Work Claude" : "Team Claude"));
+					step += 10;
+					return;
+				}
+				step += 1;
+				return;
+			}
+			if (step >= 11 && step <= 13) {
+				if (listed(names.at(static_cast<std::size_t>(step - 11)))) {
+					step -= 9;
+				}
+				return;
+			}
+			if (step == 4) {
+				if (agents->check_button() != nullptr && agents->check_button()->isEnabled()) {
+					agents->check_button()->click();
+				}
+				step = 5;
+				return;
+			}
+			auto count = 0;
+			for (const auto& name : names) {
+				count += listed(name) ? 1 : 0;
+			}
+			// `BPR_ATTENDED_LAUNCH_FIX_CAPTURE=DIR` (the driver's launch check,
+			// offscreen on a scratch profile): before the line, each surface
+			// the owner is asked about is reached as they would reach it and
+			// saved as an image in DIR. The owner's own launch sets nothing.
+			const auto capture = qEnvironmentVariable("BPR_ATTENDED_LAUNCH_FIX_CAPTURE");
+			if (!capture.isEmpty() && !attended_launch_fix_capture(window, capture, captureStep, captureSince, captureTurns)) {
+				return;
+			}
+			finish(QStringLiteral("ATTENDED_LAUNCH_FIX_SHOWN:agents=%1%2").arg(count).arg(capture.isEmpty() ? QString{ } : QStringLiteral(":captured")));
 		});
 		timer->start();
 	}
@@ -14290,6 +14550,10 @@ auto main(int argc, char** argv) -> int
 					if (const auto agent = launch.value("--attended-launch-options-look"); agent.has_value() && !agent->empty()) {
 						AttendedLaunchOptionsAgent = std::string{ *agent };
 						look                       = std::string{ "launch-options" };
+					}
+					if (const auto folder = launch.value("--attended-launch-fix-look"); folder.has_value() && !folder->empty()) {
+						AttendedLaunchFixAgents = std::string{ *folder };
+						look                    = std::string{ "launch-fix" };
 					}
 					if (attendedUnknownReviewLook) {
 						look = std::string{ "unknown-review" };

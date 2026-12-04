@@ -36,7 +36,9 @@
 
 #include <array>
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -999,6 +1001,40 @@ namespace {
 		const auto applied = core::apply_agent_configuration(receiver.Agents.Agents, preview.Prompts, preview.File, { }, { }, choices);
 		expect(applied && applied->Agents[0].Launch == work.Launch && applied->Agents[0].Arguments == team.Arguments, "AC11: Team Claude now writes its command line as Work Claude does");
 	}
+
+	/// [[BPR-2487]]. The committed file the owner's look imports: an agent
+	/// whose launch leaves the writing settings unsent, and the same launch
+	/// on its own, which may go to either of the two custom Claude agents
+	/// here, each with its hardening tick.
+	void test_look_fixture(const std::string& aRoot)
+	{
+		auto       in          = std::ifstream{ BPR_TEAM_LAUNCH_PROFILE_FIXTURE, std::ios::binary };
+		const auto bytes       = std::string{ std::istreambuf_iterator<char>{ in }, std::istreambuf_iterator<char>{ } };
+		auto       receiver    = application::agent_configuration_snapshot{ };
+		auto       work        = core::agent_entry{ .Id = 4U, .Name = "Work Claude", .Protocol = core::agent_protocol::claude_stream_json, .Program = "/opt/work/claude" };
+		work.Identity          = "dddddddddddddddddddddddddddddddd";
+		auto team              = core::agent_entry{ .Id = 5U, .Name = "Team Claude", .Protocol = core::agent_protocol::claude_stream_json, .Program = "/opt/team/claude" };
+		team.Identity          = "cccccccccccccccccccccccccccccccc";
+		receiver.Agents.Agents = { work, team };
+		auto preview           = application::agent_configuration_preview{ .Snapshot = receiver, .Prompts = application::local_prompts(receiver) };
+		auto decoded           = core::decode_agent_configuration(bytes, preview.Prompts);
+		expect(decoded.has_value(), "the look's file decodes");
+		preview.File = std::move(*decoded);
+		application::check_imported_launches(preview.File);
+		expect(preview.File.Agents.size() == 1U && preview.File.LaunchProfiles.size() == 1U && !preview.File.LaunchProfiles[0].Problem, "one agent and one launch profile, each passing the launch checks");
+
+		auto importer = qt::agent_configuration_import_dialog{ preview, { } };
+		importer.set_program_chooser([](const QString&) { return QStringLiteral("/opt/team/platform-claude"); });
+		importer.select_agent(0U);
+		settle();
+		importer.program_button()->click();
+		settle();
+		expect(importer.hardening() != nullptr && !importer.hardening()->isChecked(), "the agent's launch carries the hardening tick, unticked");
+		importer.select_launch_profile(0U);
+		settle();
+		expect(importer.apply_to() != nullptr && importer.apply_to()->count() == 2 && importer.hardening() != nullptr, "the launch profile may go to either Claude agent, with its tick");
+		render(importer, aRoot, QStringLiteral("import-look-fixture"));
+	}
 } // namespace
 
 auto main(int argc, char** argv) -> int
@@ -1014,6 +1050,7 @@ auto main(int argc, char** argv) -> int
 	test_theme_section(root);
 	test_review_section(root);
 	test_launch_profiles(root);
+	test_look_fixture(root);
 	std::cout << "agent-configuration-dialogs:pass\n";
 	return EXIT_SUCCESS;
 }

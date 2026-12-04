@@ -1,0 +1,45 @@
+{
+  "format": "bpr.profile-settings",
+  "version": 5,
+  "label": "Platform team launcher",
+  "exported_by": "BetterPullReview fixture",
+  "agents": [
+    {
+      "id": "platform-claude",
+      "name": "Platform Claude",
+      "protocol": "claude_stream_json",
+      "program_name": "platform-claude",
+      "arguments": ["--team", "platform"],
+      "check_arguments": [],
+      "model": "sonnet",
+      "effort": "medium",
+      "strict_run_checks": true,
+      "scratch_starts": true,
+      "builds_and_tests": false,
+      "mcp_servers": "off",
+      "instructions": "system-prompt",
+      "launch": {
+         "schema": 1,
+         "base": "claude-launcher",
+         "revision": 1,
+         "folders": "separate",
+         "rules": "commas",
+         "writing_settings": "not_sent"
+      }
+    }
+  ],
+  "prompts": [],
+  "launch_profiles": [
+    {
+      "name": "Platform launcher",
+      "launch": {
+         "schema": 1,
+         "base": "claude-launcher",
+         "revision": 1,
+         "folders": "separate",
+         "rules": "commas",
+         "writing_settings": "not_sent"
+      }
+    }
+  ]
+}

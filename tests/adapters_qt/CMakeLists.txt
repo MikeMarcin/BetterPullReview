@@ -3296,6 +3296,9 @@ bpr_add_executable(test_agent_configuration_dialogs agent_configuration_dialogs_
 target_link_libraries(test_agent_configuration_dialogs PRIVATE BetterPullReview::AdapterQt)
 bpr_enable_hardening(test_agent_configuration_dialogs)
 bpr_enable_warnings(test_agent_configuration_dialogs)
+# [[BPR-2487]]. The launch profile file the owner's look imports.
+target_compile_definitions(test_agent_configuration_dialogs PRIVATE
+    "BPR_TEAM_LAUNCH_PROFILE_FIXTURE=\"${PROJECT_SOURCE_DIR}/tests/fixtures/agent-configuration/team-launch-profile.bprsettings\"")
 bpr_add_network_isolated_test(NAME qt_agent_configuration_dialogs COMMAND test_agent_configuration_dialogs)
 set_tests_properties(qt_agent_configuration_dialogs PROPERTIES ENVIRONMENT "${bpr_qt_github_common_environment}" PASS_REGULAR_EXPRESSION "agent-configuration-dialogs:pass" TIMEOUT 60)
 
