@@ -7,7 +7,7 @@ rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["mac", "windows", "linux"]
-metadata: {"reservation":"docs/issues/_reservations/BPR-2505--BPR-2505--placeholder.json","kind":"defect","found_by":"owner, 2026-12-04: \"When I open a new PR I would like it to always start at the status on overview. Right now it seems to go back to agent if I was on agent in the previous pr I was looking at.\"","related_cards":["BPR-1781","BPR-2458"],"related_rfcs":["RFC-BPR-0105","RFC-BPR-0085"],"acceptance":["AC1","AC2","AC3","AC4"]}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2505--BPR-2505--d47f331f744d.json","kind":"defect","found_by":"owner, 2026-12-04: \"When I open a new PR I would like it to always start at the status on overview. Right now it seems to go back to agent if I was on agent in the previous pr I was looking at.\"","related_cards":["BPR-1781","BPR-2458"],"related_rfcs":["RFC-BPR-0105","RFC-BPR-0085"],"acceptance":["AC1","AC2","AC3","AC4"]}
 acceptance: []
 ---
 
