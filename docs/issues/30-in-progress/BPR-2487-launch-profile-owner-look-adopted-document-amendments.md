@@ -24,3 +24,47 @@ The owner's attended look on a frozen tests-on build with the fixture agent entr
 
 - **AC13:** The owner, on a frozen tests-on build with the fixture agent entries, accepts the Agent tab, the Launch Options tab, the test table and the fix flow (attended review, one question per surface).
 - **AC14:** `architecture_boundaries`, the `core-only` preset and `python3 scripts/verify_documentation.py --root .` pass.
+
+## Checkpoint (2026-12-03)
+
+frontend-design:frontend-design loaded for the look. The owner had already
+accepted the Agent tab, the Launch Options tab and the test window in
+[[BPR-2483]]'s early look (revisions launch-options-v001/v002); "Test every
+kind of run" was dropped by RFC amendment `076b39af0`. This look asks what no
+one has seen yet, one Accept/Reject each.
+
+- **Amendments (AC14):** `a4002618d` amends `ai-agent-boundary.md` (the
+  host-made folder placeholders, Check through the run's path, a Launch
+  profiles section), `security-threat-model.md` (form, never meaning; the
+  hardening and "not qualified as written" residuals), RFC-BPR-0107
+  (version 5), RFC-BPR-0092 (Check), RFC-BPR-0132 (the web search
+  expectation), RFC-BPR-0131 (rendered through the catalogue, the check at
+  each start, a custom agent speaking its ACP) and `settings.md` (Fix, Find).
+  `verify_documentation.py` passes.
+- **Look:** `--attended-launch-fix-look FOLDER` (`a18dcb7bf`, `2e6dc9e5c`,
+  `30763d2bf`) adds Fixture agent (Work Claude) and (Team Claude), launchers
+  that need `-p` first written with print mode late, and Fixture agent
+  (Antigravity launcher), the folder after the restrictions through
+  `--fixture-quirk folder-must-follow-acp`; `team-launch-profile.bprsettings`
+  is the import file. `BPR_ATTENDED_LAUNCH_FIX_CAPTURE` drives every surface
+  offscreen and saves it.
+- **Found and fixed on the way:** the failure card was wider than a 280 px
+  drawer (`qt_drawer_surfaces_fit`, `application_composed_drawer_fit`), and
+  Try this fix after a sign-in failure was refused as "may have been sent"
+  (`a9c5ff21f`); the Antigravity public path now also runs the Claude card,
+  tried and kept. Two unpinned Windows-uncontained registrations
+  (`957cf0a0b`) and the production app manifest pin (`9147c5445`) were
+  repaired from the full run.
+- **Frozen build:** `/Users/jaeger/bpr-2487-launch-fix-v001.sptn8u0y` from
+  `30763d2bf`; its `--check` and a capture `--check` both reached
+  `ATTENDED_LAUNCH_FIX_SHOWN:agents=3`, fixture agents only.
+- **Attended session** `70b579ad105310bd95febac4d4ac53ef`, state
+  `/Users/jaeger/.attended-review-state/launch-fix-v001-2026-12-03/state`,
+  cursor 10, served over Tailscale (host pid 17196); revision
+  `launch-fix-v001`: `failure-card-fix`, `find-a-command-line`,
+  `import-launch-profile`, `antigravity-test-table`, `antigravity-fix-flow`.
+
+Next: read from cursor 10, record each verdict here, rework any Reject in a
+new revision, stop the host with the attended-review `stop`, remove the root
+with `freeze_attended_build.py remove`, then finish the card and close
+RFC-BPR-0134 (status, index) on the full evidence.
