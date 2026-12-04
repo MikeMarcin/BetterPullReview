@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2499"
+  ],
+  "reserve_for": "full-head-into-linked-clone",
+  "purpose": "",
+  "created": "2026-12-04T03:52:35.667333+00:00",
+  "base": "5510cfba98c4bf96f5f7ec059dcc3803da2adb14"
+}
