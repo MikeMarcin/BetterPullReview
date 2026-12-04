@@ -390,7 +390,7 @@ namespace bpr::qt {
 		// window's chrome but has no account: no queue, no picker, and the
 		// same card and bar as before the session, since the bar is what
 		// opened it.
-		// [[BPR-NNNN]]. The core decides. An account the server could not be
+		// [[BPR-2502]]. The core decides. An account the server could not be
 		// reached for is still the window's: its lists stay, and Home says
 		// it is unreachable rather than showing the first run.
 		const auto decided   = home_account();

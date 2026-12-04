@@ -478,7 +478,7 @@ namespace bpr::qt {
 				begin_selected_sign_in();
 				return;
 			}
-			// [[BPR-NNNN]]. Try again: the same account, connected again.
+			// [[BPR-2502]]. Try again: the same account, connected again.
 			if (HomeLanding->state() == landing_state::account_unreachable) {
 				retry_unreachable_account();
 			}

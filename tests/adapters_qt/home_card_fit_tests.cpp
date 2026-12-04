@@ -263,7 +263,7 @@ auto main(int argc, char** argv) -> int
 	expect(landing.body_label()->height() > QFontMetrics{ landing.body_label()->font() }.height() * 3 / 2,
 		   where + " narrow: the sentence wraps onto further lines");
 
-	// [[BPR-NNNN]]. The unreachable account card: the same card, its account
+	// [[BPR-2502]]. The unreachable account card: the same card, its account
 	// named and why, Try again and the account's settings, no first-run ways.
 	landing.set_account_problem(QStringLiteral("Can't reach ghe.example.invalid"),
 								QStringLiteral("Your GitHub CLI account on ghe.example.invalid is still set up here, but the server didn't answer. "

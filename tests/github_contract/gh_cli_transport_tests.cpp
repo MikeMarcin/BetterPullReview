@@ -1444,7 +1444,7 @@ namespace {
 		expect(std::get<github_wire_error>(transport.perform(request, { })).Error.Failure == application::github_provider_failure::malformed_response, "unframed nonzero output is redacted malformed response");
 		expect(std::get<github_capability_probe_wire_error>(transport.perform_capability_probe(probe, { })).Error.Failure == application::github_provider_failure::malformed_response, "probe also rejects unframed nonzero output");
 
-		// [[BPR-NNNN]]. gh that cannot reach its host (offline, off the VPN, an
+		// [[BPR-2502]]. gh that cannot reach its host (offline, off the VPN, an
 		// Enterprise server down for maintenance) fails with nothing on
 		// standard output. That is the network, never a malformed answer, so
 		// Home can say the server could not be reached.

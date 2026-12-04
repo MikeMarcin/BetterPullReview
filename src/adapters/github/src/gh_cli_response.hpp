@@ -46,7 +46,7 @@ namespace bpr::adapters::github::detail {
 			|| aName == "x-ratelimit-resource" || aName == "retry-after";
 	}
 
-	/// \brief [[BPR-NNNN]]. Whether `gh api --include` failed without
+	/// \brief [[BPR-2502]]. Whether `gh api --include` failed without
 	/// printing any response at all.
 	///
 	/// \details gh prints the status line of every answer it receives, an

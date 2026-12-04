@@ -320,7 +320,7 @@ namespace {
 		expect(closed.State.Phase == account_setup_phase::idle && !closed.State.Automatic, "finishing clears how it began");
 	}
 
-	/// [[BPR-NNNN]]. A chosen account the server cannot be reached for is not
+	/// [[BPR-2502]]. A chosen account the server cannot be reached for is not
 	/// the first run: Home keeps it, says why, and checks again by itself only
 	/// when the network was the cause.
 	void test_unreachable_account_is_not_first_run()

@@ -347,7 +347,7 @@ namespace bpr::qt {
 			setAccessibleDescription(Title->text() + QStringLiteral(" ") + Body->text());
 			break;
 		case landing_state::account_unreachable:
-			// [[BPR-NNNN]]. The card that stood while the account was checked
+			// [[BPR-2502]]. The card that stood while the account was checked
 			// stays in place and says what became of it: the account is still
 			// the window's, so the way forward is to try again, not to sign in.
 			Title->setText(ProblemTitle.isEmpty() ? QStringLiteral("Can't reach GitHub") : ProblemTitle);

@@ -198,7 +198,7 @@ namespace {
 		options.Offline->Offline.store(true);
 		released->store(true);
 		wait_for([&] { return application->window().session_panel()->status() == core::github_status::session_failed; }, "delayed network refusal reaches its terminal");
-		// [[BPR-NNNN]]. A remembered account the network refused is still the
+		// [[BPR-2502]]. A remembered account the network refused is still the
 		// window's: Home says it is unreachable, never the first run.
 		wait_for([&] { return application->window().home_account().Cause == core::account_unreachable_cause::network; }, "the refusal's reason reaches Home");
 		wait_for([&] { return application->window().account_setup()->projection().State.Phase == core::account_setup_phase::idle; }, "no first-run setup stands over the account");
@@ -343,7 +343,7 @@ namespace {
 		expect(application->window().session_panel()->status() == core::github_status::no_profile, "Forget leaves the next launch signed out");
 		stop(application);
 	}
-	/// [[BPR-NNNN]]. A gh account on a GitHub Enterprise server, remembered
+	/// [[BPR-2502]]. A gh account on a GitHub Enterprise server, remembered
 	/// with its server kept, launched while the server cannot be reached (down
 	/// for maintenance, or off the VPN). Home shows the account unreachable
 	/// with the network as the cause, never the first run; nothing saved

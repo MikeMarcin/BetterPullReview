@@ -1,17 +1,17 @@
 ---
 schema: "implement-rfc.card.v1"
-id: "BPR-NNNN"
+id: "BPR-2502"
 title: "An account the server cannot be reached for looks like a new install: a failed connection collapses Home to the first-run setup"
 status: "Done"
 rfcs: []
 depends_on: []
 priority: "P1"
 platforms: ["mac", "windows", "linux"]
-metadata: {"kind":"defect","found_by":"owner: a gh CLI account on a GitHub Enterprise server, launched while the server was down for maintenance or the Mac was off the VPN, opened as if nothing were configured","related_cards":["BPR-1514","BPR-0644","BPR-0776","BPR-1373"],"related_rfcs":["RFC-BPR-0032","RFC-BPR-0071","RFC-BPR-0015"],"acceptance":["AC1","AC2","AC3","AC4","AC5","AC6"]}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2502--BPR-2502--2061161a6046.json","kind":"defect","found_by":"owner: a gh CLI account on a GitHub Enterprise server, launched while the server was down for maintenance or the Mac was off the VPN, opened as if nothing were configured","related_cards":["BPR-1514","BPR-0644","BPR-0776","BPR-1373"],"related_rfcs":["RFC-BPR-0032","RFC-BPR-0071","RFC-BPR-0015"],"acceptance":["AC1","AC2","AC3","AC4","AC5","AC6"]}
 acceptance: []
 ---
 
-# BPR-NNNN: An account the server cannot be reached for looks like a new install
+# BPR-2502: An account the server cannot be reached for looks like a new install
 
 ## Observed
 

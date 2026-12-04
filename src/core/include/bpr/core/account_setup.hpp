@@ -181,7 +181,7 @@ namespace bpr::core {
 	/// asked for (Add account, Use another account) is never superseded.
 	[[nodiscard]] auto account_setup_superseded(const account_setup_state& aState) noexcept -> bool;
 
-	/// \brief [[BPR-NNNN]]. What Home says about the window's account.
+	/// \brief [[BPR-2502]]. What Home says about the window's account.
 	enum class home_account_presence : std::uint8_t {
 		/// No account was chosen: the first run, which begins the setup.
 		signed_out,
@@ -196,7 +196,7 @@ namespace bpr::core {
 
 	[[nodiscard]] auto stable_name(home_account_presence aPresence) noexcept -> std::string_view;
 
-	/// \brief [[BPR-NNNN]]. Why a chosen account is unreachable, a closed set
+	/// \brief [[BPR-2502]]. Why a chosen account is unreachable, a closed set
 	/// so Home says what happened and what to do.
 	enum class account_unreachable_cause : std::uint8_t {
 		/// Not decided yet: the failure's reason has not arrived.
@@ -216,14 +216,14 @@ namespace bpr::core {
 
 	[[nodiscard]] auto stable_name(account_unreachable_cause aCause) noexcept -> std::string_view;
 
-	/// \brief [[BPR-NNNN]]. The cause a session failure's reason names.
+	/// \brief [[BPR-2502]]. The cause a session failure's reason names.
 	[[nodiscard]] auto account_unreachable_cause_of(github_reason_code aReason) noexcept -> account_unreachable_cause;
 
-	/// \brief [[BPR-NNNN]]. How long Home waits before checking an account
+	/// \brief [[BPR-2502]]. How long Home waits before checking an account
 	/// the network could not reach again by itself.
 	inline constexpr std::uint32_t account_reachability_recheck_seconds = 60U;
 
-	/// \brief [[BPR-NNNN]]. What the window knows about its session.
+	/// \brief [[BPR-2502]]. What the window knows about its session.
 	struct home_account_facts
 	{
 		github_status Status = github_status::no_profile;
@@ -254,7 +254,7 @@ namespace bpr::core {
 		auto operator<=>(const home_account_decision&) const = default;
 	};
 
-	/// \brief [[BPR-NNNN]]. Decides Home's account presence.
+	/// \brief [[BPR-2502]]. Decides Home's account presence.
 	///
 	/// \details Deterministic. A failure to connect an account that was chosen
 	/// is never the first run: it keeps the account, says why it could not be

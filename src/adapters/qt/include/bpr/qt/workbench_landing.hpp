@@ -32,7 +32,7 @@ namespace bpr::qt {
 		back_to_review,
 		/// A connection is being validated; no enrollment is offered yet.
 		connecting,
-		/// [[BPR-NNNN]]. The window's account could not be reached or was
+		/// [[BPR-2502]]. The window's account could not be reached or was
 		/// refused: the card names the account and why, with Try again and
 		/// the account's settings. Never the first-launch card.
 		account_unreachable,
@@ -71,7 +71,7 @@ namespace bpr::qt {
 		/// offered: the place the Active review card held while another pull
 		/// request opens from Home. Zero keeps none.
 		void set_held_height(int aHeight);
-		/// \brief [[BPR-NNNN]]. What the unreachable account card says: its
+		/// \brief [[BPR-2502]]. What the unreachable account card says: its
 		/// heading ("Can't reach ghe.example.com") and its sentence, which
 		/// names the account, the cause and what to do.
 		void set_account_problem(const QString& aTitle, const QString& aBody);
