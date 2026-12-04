@@ -886,7 +886,7 @@ namespace bpr::adapters::github::detail {
 				std::stop_callback external{ aStop, [&] { stop.request_stop(); } };
 				std::stop_callback revoked{ Revocation.get_token(), [&] { stop.request_stop(); } };
 				try {
-					auto result = acquire_delta(aRequest.Head, aRequest.Clone, stop.get_token(), step);
+					auto result = acquire_delta(aRequest.Head, aRequest.Clone, stop.get_token(), step, aRequest.WithoutFileLimit);
 					if (!result) {
 						result.error().Step = step;
 					}
@@ -1316,8 +1316,19 @@ namespace bpr::adapters::github::detail {
 			/// the clone's `gh` may write only inside the temporary root. The pack
 			/// handed on holds exactly the objects reachable from the head and
 			/// from no ref of the clone, and is self-contained.
+			///
+			/// [[BPR-NNNN]]. `aWithoutFileLimit` is the reviewer's Fetch the
+			/// full head, after a delta over the per-file limit (owner,
+			/// 2026-12-03: "At least give me the option to fetch without limits
+			/// manually to repair it"). The clone runs on the kept clone's
+			/// runner, with no per-file, store or time limit, cancelled only by
+			/// `aStop`; qualification, identity and the object check keep their
+			/// bounds over their own empty folder, as the kept clone's do. The
+			/// pack Git received, completed and self-contained, is handed on
+			/// whole: repacking it would need a spool, and every spool keeps
+			/// the limit.
 			auto acquire_delta(const core::git_commit_oid& aHead, const std::filesystem::path& aClone, std::stop_token aStop,
-							   git_smart_transport_step& aStep) -> git_smart_transport_result<std::shared_ptr<git_workspace_delta>>
+							   git_smart_transport_step& aStep, const bool aWithoutFileLimit = false) -> git_smart_transport_result<std::shared_ptr<git_workspace_delta>>
 			{
 				aStep = git_smart_transport_step::temporary_store;
 				std::error_code cloneError;
@@ -1331,8 +1342,14 @@ namespace bpr::adapters::github::detail {
 					return std::unexpected{ git_smart_transport_error{ failure::unavailable } };
 				}
 				std::filesystem::create_directory(root / "empty");
+				// [[BPR-NNNN]]. Without the limit, the bounded launches watch
+				// their own empty folder: the whole root would count the clone.
+				const auto supervised = aWithoutFileLimit ? root / "control" : root;
+				if (aWithoutFileLimit) {
+					std::filesystem::create_directory(supervised);
+				}
 				aStep        = git_smart_transport_step::process_runner;
-				auto process = make_github_cli_git_acquisition_process_runner({ pack_limit, root, 96U * 1024U * 1024U, 128U, { }, false, Git });
+				auto process = make_github_cli_git_acquisition_process_runner({ pack_limit, supervised, 96U * 1024U * 1024U, 128U, { }, false, Git });
 				if (!process) {
 					return std::unexpected{ git_smart_transport_error{ failure::unavailable } };
 				}
@@ -1361,15 +1378,21 @@ namespace bpr::adapters::github::detail {
 					if (!invocation) {
 						return std::unexpected{ git_smart_transport_error{ failure::invalid_request } };
 					}
-					auto cloneProcess = make_github_cli_git_acquisition_process_runner({ pack_limit, root, 96U * 1024U * 1024U, 128U, { }, true, Git });
+					// [[BPR-NNNN]]. The reviewer's Fetch the full head is the one
+					// delta on the kept clone's runner: no per-file bound.
+					auto cloneProcess = aWithoutFileLimit ? make_github_cli_managed_clone_process_runner(Git)
+														  : make_github_cli_git_acquisition_process_runner({ pack_limit, root, 96U * 1024U * 1024U, 128U, { }, true, Git });
 					if (!cloneProcess) {
 						return std::unexpected{ git_smart_transport_error{ failure::unavailable } };
 					}
 					cloneProcess->set_insights_channel(Insights);
 					const auto cloned = run_gh_cli(*cloneProcess, Configuration, *invocation, aStop, *credential);
 					if (!cloned) {
-						const auto ended = process_error(cloned.error());
-						return std::unexpected{ git_smart_transport_error{ ended == failure::unavailable && reached_file_limit(root) ? failure::response_limit : ended } };
+						const auto ended = aWithoutFileLimit && aStop.stop_requested() ? failure::cancelled : process_error(cloned.error());
+						return std::unexpected{ git_smart_transport_error{ ended == failure::unavailable && !aWithoutFileLimit && reached_file_limit(root) ? failure::response_limit : ended } };
+					}
+					if (aWithoutFileLimit && cloned->ExitCode != 0 && aStop.stop_requested()) {
+						return std::unexpected{ git_smart_transport_error{ failure::cancelled } };
 					}
 					if (cloned->ExitCode != 0) {
 						// A pack stopped at the per-file limit is a size wall.
@@ -1378,7 +1401,7 @@ namespace bpr::adapters::github::detail {
 						// no file is left to say so: Git's own words do. A cut
 						// connection or a refused account is said as such.
 						auto error = clone_exit(*cloned);
-						if (reached_file_limit(root) || error.GitError == core::git_clone_error::pack_not_stored) {
+						if (!aWithoutFileLimit && (reached_file_limit(root) || error.GitError == core::git_clone_error::pack_not_stored)) {
 							error.Failure = failure::response_limit;
 						} else if (error.GitError == core::git_clone_error::connection) {
 							error.Failure = failure::network;
@@ -1408,6 +1431,9 @@ namespace bpr::adapters::github::detail {
 				}
 				if (commit->ExitCode != 0 || tree->ExitCode != 0 || commit->StandardOutput != "commit\n" || tree->StandardOutput != "tree\n") {
 					return std::unexpected{ git_smart_transport_error{ failure::malformed_response } };
+				}
+				if (aWithoutFileLimit) {
+					return received_delta(std::move(directory), store, aHead, aStop, aStep);
 				}
 				// What the clone lacks: the objects reachable from the head and
 				// from no ref of the clone. The received pack is not handed on
@@ -1456,6 +1482,46 @@ namespace bpr::adapters::github::detail {
 					return std::unexpected{ git_smart_transport_error{ failure::unavailable } };
 				}
 				return std::make_shared<gh_cli_workspace_delta>(std::move(directory), aHead, spool, bytes);
+			}
+
+			/// \brief [[BPR-NNNN]]. The one pack a `--reference` clone in
+			/// \p aStore received, which Git completed and so holds every
+			/// object the clone lacks of \p aHead, handed on as the delta: an
+			/// owner-private file in the same temporary root, kept with it.
+			auto received_delta(std::unique_ptr<QTemporaryDir> aDirectory, const std::filesystem::path& aStore, const core::git_commit_oid& aHead, const std::stop_token aStop,
+								git_smart_transport_step& aStep) -> git_smart_transport_result<std::shared_ptr<git_workspace_delta>>
+			{
+				aStep = git_smart_transport_step::pack_read;
+				if (aStop.stop_requested()) {
+					return std::unexpected{ git_smart_transport_error{ failure::cancelled } };
+				}
+				std::error_code walked;
+				auto            packs = std::vector<std::filesystem::path>{ };
+				for (auto entries = std::filesystem::directory_iterator{ aStore / "objects" / "pack", walked }; !walked && entries != std::filesystem::directory_iterator{ };
+					 entries.increment(walked)) {
+					std::error_code kind;
+					if (entries->path().extension() == ".pack" && !entries->is_symlink(kind) && !kind && entries->is_regular_file(kind) && !kind) {
+						packs.push_back(entries->path());
+					}
+				}
+				if (walked || packs.size() != 1U) {
+					return std::unexpected{ git_smart_transport_error{ failure::malformed_response } };
+				}
+				std::error_code     sizeError;
+				const auto          bytes = std::filesystem::file_size(packs.front(), sizeError);
+				std::array<char, 4> magic{ };
+				{
+					std::ifstream pack{ packs.front(), std::ios::binary };
+					pack.read(magic.data(), magic.size());
+					if (sizeError || bytes < 32U || !pack || std::string_view{ magic.data(), magic.size() } != "PACK") {
+						return std::unexpected{ git_smart_transport_error{ failure::malformed_response } };
+					}
+				}
+				std::filesystem::permissions(packs.front(), std::filesystem::perms::owner_read | std::filesystem::perms::owner_write, std::filesystem::perm_options::replace, sizeError);
+				if (sizeError) {
+					return std::unexpected{ git_smart_transport_error{ failure::unavailable } };
+				}
+				return std::make_shared<gh_cli_workspace_delta>(std::move(aDirectory), aHead, packs.front(), bytes);
 			}
 
 			/// \brief [[BPR-1879]]. The kept clone: `gh repo clone` of every

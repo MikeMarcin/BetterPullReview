@@ -16,7 +16,61 @@ namespace bpr::core {
 				.Starts     = aStarts,
 			};
 		}
+
+		/// [[BPR-NNNN]]. The one name the fetch goes by, on every card.
+		[[nodiscard]] auto fetch_full_head_choice(const bool aAgain) -> chat_notice_choice
+		{
+			return {
+				.Action     = chat_notice_action::fetch_full_head,
+				.Words      = aAgain ? "Fetch the full head again" : "Fetch the full head",
+				.ShortWords = "Fetch full head",
+				.Tip        = "Fetch this pull request's head from GitHub without the 32 MiB per-file limit, for the agent's copy only. Your clone is not changed. A clone far behind "
+							  "can take minutes.",
+			};
+		}
+
+		[[nodiscard]] auto stop_full_head_choice() -> chat_notice_choice
+		{
+			return { .Action = chat_notice_action::stop_full_head_fetch, .Words = "Stop fetching", .Tip = "Stop fetching the full head; nothing is kept" };
+		}
 	} // namespace
+
+	auto full_head_fetch_offered(const chat_full_head_facts& aFacts) noexcept -> bool { return aFacts.Delta == workspace_delta_failure::too_large; }
+
+	auto plan_full_head_notice(const chat_full_head_facts& aFacts) -> chat_notice
+	{
+		if (!full_head_fetch_offered(aFacts)) {
+			return { .Form = chat_notice_form::card };
+		}
+		auto notice = chat_notice{ .Kind = chat_notice_kind::said, .Form = chat_notice_form::card, .Tone = chat_notice_tone::callout };
+		switch (aFacts.State) {
+		case full_head_fetch_state::none:
+			notice.Title       = "The agent saw only this pull request's files";
+			notice.Words       = "What your linked clone lacks of the head is larger than the agent's fetch may take. Fetch the full head, then ask again.";
+			notice.Dismissable = true;
+			notice.Choices.push_back(fetch_full_head_choice(false));
+			break;
+		case full_head_fetch_state::fetching:
+			notice.Title = "Fetching the full head";
+			notice.Words = "From GitHub, without the per-file limit, for the agent's copy only. Your clone is not changed.";
+			notice.Choices.push_back(stop_full_head_choice());
+			break;
+		case full_head_fetch_state::fetched:
+			notice.Tone        = chat_notice_tone::ready;
+			notice.Title       = "The full head is fetched";
+			notice.Words       = "Ask again, and the agent reads all of the head and its history.";
+			notice.Dismissable = true;
+			break;
+		case full_head_fetch_state::failed:
+			notice.Tone        = chat_notice_tone::danger;
+			notice.Title       = "The full head was not fetched";
+			notice.Words       = "The log says why. Fetch it again, or pull your clone.";
+			notice.Dismissable = true;
+			notice.Choices.push_back(fetch_full_head_choice(true));
+			break;
+		}
+		return notice;
+	}
 
 	auto plan_send_refused_notice(const std::string_view aWhy, const std::string_view aDetail) -> chat_notice
 	{
@@ -80,9 +134,28 @@ namespace bpr::core {
 			.Words       = aFacts.Reason.empty() ? std::string{ "Your message is kept." } : aFacts.Reason + " Your message is kept.",
 			.Dismissable = true,
 		};
-		// A stop that would stop the same way again is not offered a Resend
-		// as its fix; the reason says what would change it.
-		if (aFacts.ResendOffered) {
+		// [[BPR-NNNN]]. A stop over the per-file limit stops the same way on
+		// a Resend until the head is fetched whole: the fetch takes Resend's
+		// place, and Resend comes back once it is done.
+		if (full_head_fetch_offered(aFacts.FullHead)) {
+			const auto state = aFacts.FullHead.State;
+			if (state == full_head_fetch_state::fetching) {
+				notice.Words += " Fetching the full head from GitHub, without the per-file limit.";
+				notice.Choices.push_back(stop_full_head_choice());
+			} else if (state == full_head_fetch_state::fetched) {
+				notice.Words += " The full head is fetched: resend, and the agent reads all of it.";
+				if (aFacts.ResendOffered) {
+					notice.Choices.push_back({ .Action = chat_notice_action::resend, .Words = "Resend", .Tip = "Send your message to the agent again, with the full head", .Starts = true });
+				}
+			} else {
+				if (state == full_head_fetch_state::failed) {
+					notice.Words += " The full head was not fetched; the log says why.";
+				}
+				notice.Choices.push_back(fetch_full_head_choice(state == full_head_fetch_state::failed));
+			}
+		} else if (aFacts.ResendOffered) {
+			// A stop that would stop the same way again is not offered a
+			// Resend as its fix; the reason says what would change it.
 			notice.Choices.push_back({ .Action = chat_notice_action::resend, .Words = "Resend", .Tip = "Send your message to the agent again", .Starts = true });
 		}
 		notice.Choices.push_back({

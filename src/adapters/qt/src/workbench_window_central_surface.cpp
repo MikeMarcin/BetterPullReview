@@ -159,6 +159,7 @@ namespace bpr::qt {
 			run.ActivityStartedMs = aLaunch.activity_started_ms();
 			run.ActivityReported  = aLaunch.activity_reported();
 			run.FilesOnly         = aLaunch.pull_request_files_only();
+			run.DeltaFailure      = aLaunch.workspace_delta_failure();
 			run.Outcome           = aLaunch.last_outcome();
 			run.StopReason        = aLaunch.stop_reason_text();
 			run.Kept              = aLaunch.kept_text();

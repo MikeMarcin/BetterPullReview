@@ -2171,7 +2171,13 @@ check and an unsupported tool reach the comparison as distinct typed reasons.
 Capability admission retains actual clone and exact-object validation. Native
 qualification evidence remains installation-specific. The 32 MiB per-file
 ceiling and supervised 96 MiB/128-entry temporary-store abort threshold
-remain; the aggregate threshold is not a hard disk quota. Local refs reflect the accepted
+remain; the aggregate threshold is not a hard disk quota. Only the kept
+clone (BPR-1879, BPR-1884) and the reviewer's Fetch the full head
+([[BPR-NNNN]]) run without them: after an agent question whose workspace
+delta was over the per-file limit, the Agent tab's card offers a cancellable
+fetch of that head's delta on the kept clone's runner, logged as
+`head_fetch`; the host holds the pack and later copies of that head for that
+clone use it. The linked clone is never written. Local refs reflect the accepted
 API snapshot, not fresh remote advertisement. [[BPR-2290]]: a complete
 acquisition reads a wanted commit the reviewer's linked clone holds from that
 clone, read only, with no clone, token or API process; a commit the clone

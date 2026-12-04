@@ -1895,6 +1895,27 @@ namespace {
 				auto largeRequest = request;
 				largeRequest.Head = commitOf(largeHead);
 				const auto walled = (*sparseTransport)->acquire_workspace_delta(largeRequest, { });
+				// [[BPR-NNNN]], owner 2026-12-03: "At least give me the option to
+				// fetch without limits manually to repair it". The reviewer's
+				// Fetch the full head runs the same delta on the kept clone's
+				// runner: real Git, no per-file limit, the whole pack handed on.
+				auto unlimited             = largeRequest;
+				unlimited.WithoutFileLimit = true;
+				{
+					std::stop_source stopped;
+					stopped.request_stop();
+					const auto cancelled = (*sparseTransport)->acquire_workspace_delta(unlimited, stopped.get_token());
+					expect(!cancelled && cancelled.error().Failure == application::git_smart_transport_failure::cancelled, "a stopped fetch of the full head is cancelled");
+				}
+				{
+					const auto full = (*sparseTransport)->acquire_workspace_delta(unlimited, { });
+					expect(full.has_value() && *full && (*full)->head() == largeRequest.Head, "without the limit, the delta over it is fetched");
+					std::error_code sized;
+					expect(full.has_value() && *full && (*full)->pack_bytes() > 40U * 1024U * 1024U && std::filesystem::file_size((*full)->pack(), sized) == (*full)->pack_bytes() && !sized,
+						   "its pack holds the whole 40 MiB the clone lacks, larger than the per-file limit");
+					const auto mode = std::filesystem::status((*full)->pack(), sized).permissions();
+					expect(!sized && (mode & (std::filesystem::perms::group_all | std::filesystem::perms::others_all)) == std::filesystem::perms::none, "and is owner-private");
+				}
 				git(root, { scope, "update-ref", QString::fromUtf8(defaultBranch), head });
 				// Later clones copy the source whole, under the same limit.
 				const auto largeHex = largeBlob.toStdString();

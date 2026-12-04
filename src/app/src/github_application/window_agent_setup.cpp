@@ -1769,6 +1769,67 @@ namespace bpr::app {
 		};
 	}
 
+	/// [[BPR-NNNN]]. Fetch the full head, bound now to the review on screen,
+	/// its accepted head and the linked clone its questions borrow; run later
+	/// on the clone link host's own worker, without the per-file limit.
+	auto github_application::implementation::prepare_full_head_fetch() -> std::optional<application::clone_link_dependencies::prepared_full_head>
+	{
+		if (Closing || EpochHost == nullptr || !AgentReview || !AgentReview->Sparse) {
+			return std::nullopt;
+		}
+		const auto& state = EpochHost->state();
+		if (!state.Authority || !state.AcceptedRevision) {
+			return std::nullopt;
+		}
+		const auto head = state.AcceptedRevision->Head;
+	#if defined(BPR_BUILD_TESTING)
+		// A fixture course has no `gh` lease: the fetch is a rehearsal of a
+		// few seconds that ends fetched unless stopped. Nothing is fetched.
+		if (Fixture != nullptr) {
+			return application::clone_link_dependencies::prepared_full_head{
+				.Job =
+					[](const std::stop_token aStop) -> std::expected<void, application::managed_clone_error> {
+					for (auto tick = 0; tick < 12; ++tick) {
+						if (aStop.stop_requested()) {
+							return std::unexpected{ application::managed_clone_error{ application::managed_clone_failure::cancelled, { } } };
+						}
+						std::this_thread::sleep_for(std::chrono::milliseconds{ 250 });
+					}
+					return { };
+				},
+				.Head = head,
+			};
+		}
+	#endif
+		const auto clone = linked_history_clone(false);
+		if (!clone) {
+			return application::clone_link_dependencies::prepared_full_head{ .Job = { }, .Head = head };
+		}
+		auto request = application::full_head_fetch_request{
+			.ApplicationSession = state.ApplicationSession,
+			.Authority          = *state.Authority,
+			.Head               = head,
+			.Clone              = clone->lexically_normal(),
+		};
+		if (!application::valid(request)) {
+			return application::clone_link_dependencies::prepared_full_head{ .Job = { }, .Head = head };
+		}
+		return application::clone_link_dependencies::prepared_full_head{
+			.Job = [host = EpochHost.get(), bound = std::move(request)](const std::stop_token aStop) { return host->fetch_full_head(bound, aStop); },
+			.Head = head,
+		};
+	}
+
+	void github_application::implementation::present_full_head(const application::clone_link_projection& aProjection)
+	{
+		if (Closing || Window == nullptr || EpochHost == nullptr) {
+			return;
+		}
+		const auto& state   = EpochHost->state();
+		const auto  current = state.AcceptedRevision && aProjection.FullHeadOf == std::optional{ state.AcceptedRevision->Head };
+		Window->agent_tab()->present_full_head(current ? aProjection.FullHead : core::full_head_fetch_state::none);
+	}
+
 	/// [[BPR-1749]], RFC-BPR-0092. What setup decided reaches the
 	/// window: the saved or chosen agent is the one the Agent tab and Send to
 	/// Agent offer first.
@@ -1945,6 +2006,7 @@ namespace bpr::app {
 		if (Window != nullptr) {
 			Window->clone_folders()->present(aProjection);
 		}
+		present_full_head(aProjection);
 		// [[BPR-1879]], owner look v006. A review that holds every file needs
 		// no clone: its Repository step is done without one, never a question.
 		AgentSetup->set_repository_chosen(CloneLinks->repository_chosen() || (AgentReview && !AgentReview->Sparse));
@@ -2312,6 +2374,21 @@ namespace bpr::app {
 				const auto* const entry  = core::entry_of_profile(agents, aProfile);
 				return entry != nullptr ? std::optional{ *entry } : std::nullopt;
 			};
+			// [[BPR-NNNN]]. Fetch the full head reaches the clone link host.
+			Window->agent_tab()->set_full_head_intents(qt::agent_tab_full_head_intents{
+				.Fetch =
+					[this] {
+						if (!Closing && CloneLinks) {
+							CloneLinks->fetch_full_head();
+						}
+					},
+				.Stop =
+					[this] {
+						if (!Closing && CloneLinks) {
+							CloneLinks->stop_full_head_fetch();
+						}
+					},
+			});
 			Window->agent_tab()->set_fix_intents(qt::agent_tab_fix_intents{
 				.Remedies =
 					[entryOf](const core::agent_profile_id aProfile, const core::launch_failure aFailure) {

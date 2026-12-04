@@ -289,12 +289,15 @@ namespace bpr::application {
 			return true;
 		}
 
-		clone_link_dependencies  Dependencies;
-		clone_link_projection    Projection;
-		std::stop_source         Keeping;
-		std::uint64_t            KeepGeneration = 0U;
-		std::atomic_bool         ProgressPending{ false };
-		std::atomic_uint64_t     ProgressBytes{ 0U };
+		clone_link_dependencies Dependencies;
+		clone_link_projection   Projection;
+		std::stop_source        Keeping;
+		std::uint64_t           KeepGeneration = 0U;
+		std::atomic_bool        ProgressPending{ false };
+		std::atomic_uint64_t    ProgressBytes{ 0U };
+		// [[BPR-NNNN]]. Fetch the full head: its stop and generation.
+		std::stop_source         FullHeadStop;
+		std::uint64_t            FullHeadGeneration = 0U;
 		std::vector<std::string> Existing;
 		std::uint64_t            VerifyGeneration   = 0U;
 		std::uint64_t            DiscoverGeneration = 0U;
@@ -365,6 +368,11 @@ namespace bpr::application {
 			host.Keeping.request_stop();
 			++host.KeepGeneration;
 			host.Projection.Keeping = { };
+			// [[BPR-NNNN]]. And a fetch of another repository's head.
+			host.FullHeadStop.request_stop();
+			++host.FullHeadGeneration;
+			host.Projection.FullHead   = core::full_head_fetch_state::none;
+			host.Projection.FullHeadOf = std::nullopt;
 		}
 		host.Projection.Repository      = std::move(aRepository);
 		host.Projection.ManagedLocation = host.Projection.Repository && host.Projection.Repository->CanKeep ? host.kept_location() : std::string{ };
@@ -483,6 +491,70 @@ namespace bpr::application {
 		auto& host = *Implementation;
 		if (host.Projection.Keeping.State == managed_clone_state::downloading) {
 			host.Keeping.request_stop();
+		}
+	}
+
+	/// [[BPR-NNNN]]. Like the kept clone's download: on its own worker, its
+	/// end posted to the decision lane, quiescence waiting for it, and a
+	/// later generation, another repository or shutdown making it moot.
+	void clone_link_host::fetch_full_head()
+	{
+		auto& host = *Implementation;
+		if (host.Closing || !host.Dependencies.FetchFullHead || host.Dependencies.Decision == nullptr || host.Projection.FullHead == core::full_head_fetch_state::fetching) {
+			return;
+		}
+		auto prepared = host.Dependencies.FetchFullHead();
+		if (!prepared || !prepared->Job) {
+			host.Projection.FullHead   = core::full_head_fetch_state::failed;
+			host.Projection.FullHeadOf = prepared ? std::optional{ prepared->Head } : std::nullopt;
+			host.publish();
+			return;
+		}
+		host.FullHeadStop          = std::stop_source{ };
+		const auto generation      = ++host.FullHeadGeneration;
+		const auto stop            = host.FullHeadStop.get_token();
+		host.Projection.FullHead   = core::full_head_fetch_state::fetching;
+		host.Projection.FullHeadOf = prepared->Head;
+		host.publish();
+		++host.Outstanding;
+		try {
+			std::thread{ [self = Implementation, generation, stop, job = std::move(prepared->Job)]() mutable {
+				auto ended = std::optional<managed_clone_failure>{ };
+				try {
+					if (auto fetched = job(stop); !fetched) {
+						ended = fetched.error().Failure;
+					}
+				} catch (...) {
+					ended = managed_clone_failure::failed;
+				}
+				try {
+					self->Dependencies.Decision->post([self, generation, ended] {
+						--self->Outstanding;
+						if (self->Closing || generation != self->FullHeadGeneration) {
+							return;
+						}
+						// A stop leaves nothing, and offers the fetch again.
+						self->Projection.FullHead = !ended               ? core::full_head_fetch_state::fetched
+							: *ended == managed_clone_failure::cancelled ? core::full_head_fetch_state::none
+																		 : core::full_head_fetch_state::failed;
+						self->publish();
+					});
+				} catch (...) {
+					--self->Outstanding;
+				}
+			} }.detach();
+		} catch (...) {
+			--host.Outstanding;
+			host.Projection.FullHead = core::full_head_fetch_state::failed;
+			host.publish();
+		}
+	}
+
+	void clone_link_host::stop_full_head_fetch()
+	{
+		auto& host = *Implementation;
+		if (host.Projection.FullHead == core::full_head_fetch_state::fetching) {
+			host.FullHeadStop.request_stop();
 		}
 	}
 
@@ -615,6 +687,8 @@ namespace bpr::application {
 		Implementation->Closing = true;
 		// [[BPR-1879]]. A download stops; quiescence waits for its worker.
 		Implementation->Keeping.request_stop();
+		// [[BPR-NNNN]]. So does a fetch of the full head.
+		Implementation->FullHeadStop.request_stop();
 	}
 
 	auto clone_link_host::is_quiescent() const noexcept -> bool { return Implementation->Outstanding == 0U; }

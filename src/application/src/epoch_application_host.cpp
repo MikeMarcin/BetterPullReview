@@ -210,6 +210,11 @@ namespace bpr::application {
 		return Implementation->keep_managed_clone(aRequest, aProgress, aStop);
 	}
 
+	auto epoch_application_host::fetch_full_head(const full_head_fetch_request& aRequest, const std::stop_token aStop) -> std::expected<void, managed_clone_error>
+	{
+		return Implementation->fetch_full_head(aRequest, aStop);
+	}
+
 	auto epoch_application_host::inspect_agent_workspace(const owned_agent_workspace& aWorkspace, const std::stop_token aStop)
 		-> std::expected<owned_agent_workspace, agent_workspace_error>
 	{

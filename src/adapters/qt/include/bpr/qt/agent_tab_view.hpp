@@ -330,6 +330,12 @@ namespace bpr::qt {
 		/// goes: the agent list's remedies, Try and Keep this fix, Launch
 		/// Options and the launch report.
 		void set_fix_intents(agent_tab_fix_intents aIntents) { FixIntents = std::move(aIntents); }
+		/// \brief [[BPR-NNNN]]. Where Fetch the full head and its Stop go.
+		void set_full_head_intents(agent_tab_full_head_intents aIntents) { FullHeadIntents = std::move(aIntents); }
+		/// \brief [[BPR-NNNN]]. Where the reviewer's fetch of the full head
+		/// stands, as the clone link host says; the card follows it.
+		void               present_full_head(core::full_head_fetch_state aState);
+		[[nodiscard]] auto full_head_state() const noexcept -> core::full_head_fetch_state { return FullHead; }
 		/// \brief The private history Show every run… shows, with the way
 		/// back to the conversation. The tab owns it from then on.
 		void adopt_every_run(QWidget& aRuns);
@@ -1051,6 +1057,8 @@ namespace bpr::qt {
 		std::optional<application::agent_finding_delivery> FindingsShown;
 		agent_tab_intents                                  Intents;
 		agent_tab_fix_intents                              FixIntents;
+		agent_tab_full_head_intents                        FullHeadIntents;
+		core::full_head_fetch_state                        FullHead = core::full_head_fetch_state::none;
 		/// The question field's words, and what Send says while a turn runs.
 		QPlainTextEdit* Composer = nullptr;
 		QString         SendWords;

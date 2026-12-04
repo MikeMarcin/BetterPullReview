@@ -5,6 +5,7 @@
 #include "bpr/application/git_smart_transport_port.hpp"
 #include "bpr/application/managed_clone.hpp"
 #include "bpr/application/port.hpp"
+#include "bpr/core/chat_notice.hpp"
 #include "bpr/core/clone_discovery.hpp"
 
 #include <algorithm>
@@ -162,7 +163,12 @@ namespace bpr::application {
 		/// would live; empty with no repository or no folder of kept clones.
 		std::string              ManagedLocation;
 		managed_clone_projection Keeping;
-		std::uint64_t            Generation = 0U;
+		/// [[BPR-NNNN]]. The reviewer's Fetch the full head for the agent:
+		/// where it stands, and the head it was for (none while none was
+		/// asked). A head the review moved on from is no longer fetched.
+		core::full_head_fetch_state         FullHead = core::full_head_fetch_state::none;
+		std::optional<core::git_commit_oid> FullHeadOf;
+		std::uint64_t                       Generation = 0U;
 
 		auto operator<=>(const clone_link_projection&) const = default;
 	};
@@ -197,6 +203,17 @@ namespace bpr::application {
 		/// returns runs on its own worker, long, reporting bytes received.
 		using keep_job = std::function<std::expected<void, managed_clone_error>(const git_smart_clone_progress&, std::stop_token)>;
 		std::function<keep_job(const clone_repository&, const std::string&)> Keep;
+		/// [[BPR-NNNN]]. Prepares, on the decision lane, Fetch the full head
+		/// for the review on screen and its linked clone, and the head it
+		/// fetches; empty when that review cannot. The job runs on its own
+		/// worker, long, with no per-file limit, until done or stopped.
+		using full_head_job = std::function<std::expected<void, managed_clone_error>(std::stop_token)>;
+		struct prepared_full_head
+		{
+			full_head_job        Job;
+			core::git_commit_oid Head;
+		};
+		std::function<std::optional<prepared_full_head>()> FetchFullHead;
 	};
 
 	/// \brief [[BPR-1750]], RFC-BPR-0092 M3. Finds the reviewer's clone
@@ -237,6 +254,11 @@ namespace bpr::application {
 		void keep_clone();
 		/// [[BPR-1879]]. Stops the download; nothing is left behind.
 		void cancel_keeping();
+		/// [[BPR-NNNN]]. Fetches the review's head for the agent without the
+		/// per-file limit, in the background; the clone is not written.
+		void fetch_full_head();
+		/// [[BPR-NNNN]]. Stops that fetch; nothing is kept.
+		void stop_full_head_fetch();
 		void forget(const repository_link& aLink);
 
 		/// The observed repository has a link that serves or the private copy.

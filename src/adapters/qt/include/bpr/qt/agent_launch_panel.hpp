@@ -4,6 +4,7 @@
 #include "bpr/application/agent_invocation_host.hpp"
 #include "bpr/application/launch_options.hpp"
 #include "bpr/core/agent_chat_scope.hpp"
+#include "bpr/core/operation_diagnosis.hpp"
 
 #include <QString>
 #include <QWidget>
@@ -232,6 +233,11 @@ namespace bpr::qt {
 		/// \brief [[BPR-1873]]. Whether the running or last run's workspace
 		/// holds only the pull request's files (a sparse review with no clone).
 		[[nodiscard]] auto pull_request_files_only() const noexcept -> bool { return PullRequestFilesOnly; }
+		/// \brief [[BPR-NNNN]]. Why the last run's copy did not use the
+		/// delta the linked clone needed: `too_large` when it was over the
+		/// per-file limit, whether the agent then answered from the pull
+		/// request's files or the run stopped.
+		[[nodiscard]] auto workspace_delta_failure() const noexcept -> core::workspace_delta_failure { return DeltaFailure; }
 		/// [[BPR-1817]]. How many refusals the host has named here, and the
 		/// last one. Counted even while a turn runs, when the status line
 		/// keeps saying it runs, so the composer can say a send was refused.
@@ -296,6 +302,7 @@ namespace bpr::qt {
 		std::optional<application::agent_run_outcome>                  LastOutcome;
 		std::optional<application::agent_workspace_unavailable_reason> LastWorkspaceReason;
 		bool                                                           PullRequestFilesOnly = false;
+		core::workspace_delta_failure                                  DeltaFailure         = core::workspace_delta_failure::none;
 		std::uint64_t                                                  Refusals             = 0U;
 		QString                                                        LastRefusal;
 		QString                                                        LastModel;
