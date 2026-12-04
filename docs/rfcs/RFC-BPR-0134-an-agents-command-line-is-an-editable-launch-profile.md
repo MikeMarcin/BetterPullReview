@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0134"
 title: "An agent's command line is an editable launch profile, so a launcher's rule change is a setting and not a release"
-status: "In Progress"
+status: "Auto-Verified"
 metadata: {"origin":"owner mandate 2026-12-02 (verbatim below), after BPR-2467","inspected_revision":"9f6735f7f; Antigravity CLI (RFC-BPR-0131) and web search (RFC-BPR-0132) read at bc9ab314d after they merged","design_skill":"frontend-design:frontend-design loaded for the surfaces, for the mockups the owner chose between, for the two-tab follow-up and for folding its answers in","attended_review":{"session":"86704c210ea3044ee5c13c78e9e8b97e","state":"~/.mask/attended-review-sessions/bpr-launch-profile-mockups-20261202","status":"handed back 2026-12-03T02:35Z; twelve verdicts recorded","design_copy":"design/ inside the state directory: the mockup sources, their HTML and the rendered images"},"decided":"owner, 2026-12-03, attended review 86704c210ea3044ee5c13c78e9e8b97e: surface 1 C, with the note \"I think I like C if it simplifies the basic agent settings. Although instead of command line maybe it's called Launch Options or similar\"; surface 2 A; surface 3 A; surface 4 B; open questions 1 to 8 accepted as recommended, with no note on question 5's test model","follow_up_review":{"session":"13219bff8f0b04ee9555a217aa10e4fa","state":"~/.mask/attended-review-sessions/bpr-launch-options-tab-20261202","status":"handed back 2026-12-03T05:10Z; four verdicts recorded","design_copy":"design/ inside the state directory: the two-tab mockup sources, their HTML and the rendered images"},"decided_follow_up":"owner, 2026-12-03, attended review 13219bff8f0b04ee9555a217aa10e4fa: all four accepted. Agent tab, with the note \"It's simple enough but those toggle options are ugly, can we use the same toggle style from other settings menu settings? Actually shouldn't those MCP and Web Search be in Agent or Launch Options?\"; the Launch Options tab, no note; Antigravity, with the note \"It should work the same as the codex/claude launch otpions. Includng allowing custom agents with the ACP options.\", which is taken as the decision over the press; tests on the agent's own model, no note","cards":"BPR-2479..BPR-2488 filed 2026-12-02 (reservation docs/issues/_reservations/BPR-2479--BPR-2488--a04f75b82e4e.json)","milestone_plan":{"id":"launch-profile-v1","path":"docs/rfcs/plans/launch-profile-v1/milestone-plan.json"},"open_questions":0,"milestone_plan":{"id":"launch-profile-v1","path":"docs/rfcs/plans/launch-profile-v1/milestone-plan.json"}}
 depends_on: ["RFC-BPR-0011", "RFC-BPR-0092", "RFC-BPR-0104", "RFC-BPR-0107", "RFC-BPR-0131", "RFC-BPR-0132"]
 ---
@@ -26,6 +26,14 @@ four surfaces, answered the eight questions and then the four that followed,
 all on 2026-12-03 ([Decided by the owner](#decided-by-the-owner)); the parts
 of the design each answer decides are marked where they appear. No question
 for the owner is open.
+
+Closed 2026-12-04 by [[BPR-2487]]: every criterion passes on the done cards'
+recorded evidence. The owner accepted the Agent tab, the Launch Options tab
+and the test window in [[BPR-2483]]'s early look, and the failure card's fix,
+Find a command line that works, the import screen and Antigravity's test table
+and fix flow in attended review `70b579ad105310bd95febac4d4ac53ef` (AC13). The
+adopted-document amendments named below are made (AC14). [[BPR-2500]] and
+[[BPR-2501]] are follow-ups, not criteria.
 
 ## Problem and grounded current behavior
 
