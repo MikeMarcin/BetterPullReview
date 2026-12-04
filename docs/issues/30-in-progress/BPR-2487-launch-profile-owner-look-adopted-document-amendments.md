@@ -64,6 +64,23 @@ one has seen yet, one Accept/Reject each.
   `launch-fix-v001`: `failure-card-fix`, `find-a-command-line`,
   `import-launch-profile`, `antigravity-test-table`, `antigravity-fix-flow`.
 
+Full runs (owner request, before the look): `ctest --preset dev` at
+`e164b0b97`..`a4002618d` (mixed tree, -j 6 under the jobserver), 1140/1153;
+`ctest --preset core-only` 416/417 (`designated_live_macos_capsule_contract`
+failed under load, passed alone). Real failures fixed and rerun green:
+`test_network_isolation_manifest` (`957cf0a0b`), the drawer fit courses
+(`a9c5ff21f`), `application_review_round_trip_composition_contract`
+(`9147c5445`), `application_thread_words_public_path` (`0bd3c52ae`, BPR-2429's
+Reset row said "conversations"); `live_mutation_isolation` timed out under
+load and passed on the rerun. A 210-test rerun over agent, drawer, launch,
+reset, contract and isolation selectors after the rebuild: 204 pass. Debug
+timing courses, nongating and not credited:
+`application_large_review_responsiveness`, `_launch`, `_active_work`,
+`_pathological`, `_history`. `application_agent_finding_dif_context_contract`
+is intermittent ("dif-showed-comparison", 2 failures in 8 runs; it passed in
+the full run before these changes). `architecture_boundaries`, clang-format 22
+and clang-tidy on the changed files pass.
+
 Next: read from cursor 10, record each verdict here, rework any Reject in a
 new revision, stop the host with the attended-review `stop`, remove the root
 with `freeze_attended_build.py remove`, then finish the card and close
