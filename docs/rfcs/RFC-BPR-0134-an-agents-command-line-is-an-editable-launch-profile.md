@@ -1172,6 +1172,14 @@ before it proceeds. Neither is the owner's to choose.
   it. Until one is added, a profile can reorder Antigravity's parts and add
   its own arguments, and has no spelling to choose.
 
+Both were measured on 2026-12-03 ([[BPR-2488]],
+`docs/verification/BPR-2488-antigravity-start-log/`). The start log is
+complete by the time `session/new` answers on macOS arm64 (1.5.20) and Linux
+x86_64 (1.5.23, the only release its installer offers), so the check stays
+after `session/new` and before the first prompt and nothing here is amended.
+Separate `--gemini-dir PATH` and `--agent NAME` start cleanly on macOS 1.5.20;
+measured at start only, they do not enter the catalogue without a full course.
+
 ## Acceptance
 
 - **AC01:** With no profile changed, every kind of Claude, Codex and

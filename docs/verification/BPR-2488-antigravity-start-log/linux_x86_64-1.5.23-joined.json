@@ -1,0 +1,138 @@
+{
+  "schema": "bpr.antigravity-qualification.v1.start-log",
+  "platform": "linux_x86_64",
+  "launch_arguments": [
+    "--include-default-customizations=false",
+    "--sandbox",
+    "--agent=bpr-review"
+  ],
+  "folder_spelling": "joined",
+  "agent_spelling": "joined",
+  "home": "real",
+  "environment_names": [
+    "HOME",
+    "LANG",
+    "PATH"
+  ],
+  "settle_seconds": 10.0,
+  "starts": [
+    {
+      "session_opened": true,
+      "session_error": null,
+      "seconds_to_session": 1.49,
+      "mode": "default",
+      "log_at_session_new": {
+        "logs": 1,
+        "fell_back_to_default": false,
+        "settings_not_loaded": false,
+        "default_folder_lines": 0,
+        "keyring_auth": true,
+        "agent_loaded": true,
+        "agent_fallback": false
+      },
+      "log_settled": {
+        "logs": 1,
+        "fell_back_to_default": false,
+        "settings_not_loaded": false,
+        "default_folder_lines": 0,
+        "keyring_auth": true,
+        "agent_loaded": true,
+        "agent_fallback": false
+      },
+      "gates_at_session_new": {
+        "no_default_folder_used": true,
+        "settings_loaded": true,
+        "mode_not_auto": true,
+        "agent_loaded": true
+      },
+      "gates_settled": {
+        "no_default_folder_used": true,
+        "settings_loaded": true,
+        "mode_not_auto": true,
+        "agent_loaded": true
+      },
+      "complete_at_session_new": true
+    },
+    {
+      "session_opened": true,
+      "session_error": null,
+      "seconds_to_session": 1.52,
+      "mode": "default",
+      "log_at_session_new": {
+        "logs": 1,
+        "fell_back_to_default": false,
+        "settings_not_loaded": false,
+        "default_folder_lines": 0,
+        "keyring_auth": true,
+        "agent_loaded": true,
+        "agent_fallback": false
+      },
+      "log_settled": {
+        "logs": 1,
+        "fell_back_to_default": false,
+        "settings_not_loaded": false,
+        "default_folder_lines": 0,
+        "keyring_auth": true,
+        "agent_loaded": true,
+        "agent_fallback": false
+      },
+      "gates_at_session_new": {
+        "no_default_folder_used": true,
+        "settings_loaded": true,
+        "mode_not_auto": true,
+        "agent_loaded": true
+      },
+      "gates_settled": {
+        "no_default_folder_used": true,
+        "settings_loaded": true,
+        "mode_not_auto": true,
+        "agent_loaded": true
+      },
+      "complete_at_session_new": true
+    },
+    {
+      "session_opened": true,
+      "session_error": null,
+      "seconds_to_session": 1.59,
+      "mode": "default",
+      "log_at_session_new": {
+        "logs": 1,
+        "fell_back_to_default": false,
+        "settings_not_loaded": false,
+        "default_folder_lines": 0,
+        "keyring_auth": true,
+        "agent_loaded": true,
+        "agent_fallback": false
+      },
+      "log_settled": {
+        "logs": 1,
+        "fell_back_to_default": false,
+        "settings_not_loaded": false,
+        "default_folder_lines": 0,
+        "keyring_auth": true,
+        "agent_loaded": true,
+        "agent_fallback": false
+      },
+      "gates_at_session_new": {
+        "no_default_folder_used": true,
+        "settings_loaded": true,
+        "mode_not_auto": true,
+        "agent_loaded": true
+      },
+      "gates_settled": {
+        "no_default_folder_used": true,
+        "settings_loaded": true,
+        "mode_not_auto": true,
+        "agent_loaded": true
+      },
+      "complete_at_session_new": true
+    }
+  ],
+  "version": "1.5.23",
+  "summary": {
+    "sessions_opened": true,
+    "complete_at_session_new": true,
+    "gates_pass_at_session_new": true,
+    "gates_pass_settled": true
+  }
+}
