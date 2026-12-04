@@ -4337,8 +4337,13 @@ function(bpr_verify_app_source_tree app_source_root)
 	# writes its Local comment. Its late answer closes only that draft's
 	# composer. The source inventory, full-application and production
 	# mutation-branch checks retain their previous values.
+	# Release 0.5.5 integration of main 254172146 and build 136 82cf89cd6.
+	# The two commits in the manifest scope are 782527746 and 2f21f20ec
+	# ([[BPR-2504]]). They register bot-threads-v1 in the tests-only fixture
+	# entry point, host selection and fixture loader. Production authority,
+	# source inventory and both other digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "3a26cfb4cdb0860fd3c07f93418a3d8458e59e07b9e1b32714b03696d3c96abd"
+        "b0c5411a04942427f3d7387f5ea2d12bb1d4117afbb8fcf9ebb1a518f5d9eb1f"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

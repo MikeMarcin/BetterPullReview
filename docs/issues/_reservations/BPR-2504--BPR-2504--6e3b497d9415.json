@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2504"
+  ],
+  "reserve_for": "hide-bot-threads",
+  "purpose": "",
+  "created": "2026-12-04T21:48:25.916341+00:00",
+  "base": "105950a86f33a9359bf8585bfaa41811ff86ea42"
+}

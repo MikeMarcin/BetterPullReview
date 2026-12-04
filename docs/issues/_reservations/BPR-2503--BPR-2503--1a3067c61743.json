@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2503"
+  ],
+  "reserve_for": "seen-on-review-bar",
+  "purpose": "",
+  "created": "2026-12-04T21:44:52.133052+00:00",
+  "base": "6230326883ddaef446b305f3e08d79985d465040"
+}

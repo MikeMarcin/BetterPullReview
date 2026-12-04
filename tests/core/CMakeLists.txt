@@ -504,6 +504,26 @@ bpr_add_network_isolated_test(
     COMMAND test_better_pull_review_drawer_tabs_core_tests
 )
 
+# [[BPR-2505]]. The tabs a pull request opens on: Overview's Status and the
+# code's Comments, never the ones the last pull request was left on.
+bpr_add_executable(
+    test_better_pull_review_review_open_tabs_core_tests
+    review_open_tabs_tests.cpp
+)
+
+target_link_libraries(
+    test_better_pull_review_review_open_tabs_core_tests
+    PRIVATE
+        BetterPullReview::Core
+)
+bpr_enable_hardening(test_better_pull_review_review_open_tabs_core_tests)
+bpr_enable_warnings(test_better_pull_review_review_open_tabs_core_tests)
+
+bpr_add_network_isolated_test(
+    NAME core_review_open_tabs
+    COMMAND test_better_pull_review_review_open_tabs_core_tests
+)
+
 # [[BPR-1991]]. RFC-BPR-0099's head: where the tour stands and its action.
 bpr_add_executable(
     test_better_pull_review_tour_publication_head_core_tests

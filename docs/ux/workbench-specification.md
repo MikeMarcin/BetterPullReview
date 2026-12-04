@@ -152,7 +152,7 @@ file, with its line, its first post's label mark, its first words, an avatar
 per post in posting order and its new count, resolved tick or draft lock; a
 row branches only where a post has two or more replies that have replies of
 their own. Search takes words, a person, a file or a line number; the filters
-are Only new, Hide resolved and one label. A click on a row or an avatar
+are Only new, Hide resolved, Hide bot threads and one label. A click on a row or an avatar
 selects it and opens nothing, as everywhere else ([[BPR-1582]]); a double
 click, Return or the row's Review button picks it. Picking a row or an avatar
 enters Review on that file, opens the Comments drawer if it is closed, and opens the
@@ -166,7 +166,8 @@ drawers included, and Discuss's preset is not applied. Its segment's tooltip
 names both keys ("Find a thread in the pull request (⌘4, ⌘J)"); the
 drawer toggle is named the Comments drawer, so only the modality is called
 Threads. The finder's own words follow: its search reads "Find a thread", its
-filters "Only threads with new replies" and "Hide resolved threads", and its
+filters "Only threads with new replies", "Hide resolved threads" and "Hide bot
+threads with no human comment", and its
 View menu item, on the window and on the empty desktop's menu bar, is Threads. Every other segment's tooltip names
 its key too ("Read the pull request overview, with every drawer closed (⌘1).",
 [[BPR-1324]]), so a segment that has dropped the key beside its name still
@@ -174,6 +175,27 @@ offers it. The segments drop those keys below 1100 points wide, and on Windows
 below 1300, where the title row also holds the menu control and the caption
 buttons: the whole pull request name, title included, fits at 1280 on every
 platform.
+
+**Hide bot threads** ([[BPR-2504]], the owner, 2026-12-04: "In the threads
+view, I would like to be able to hide bot threads with no human comments as a
+filter option."). A chip with the bot glyph sits right of Hide resolved, off
+until pressed. On, it hides every thread whose every post is a bot's: a single
+post by anyone else keeps the thread. A bot is exactly who Discuss's Fold bots
+folds ([[BPR-2171]]): the core's `author_is_bot`, a GitHub App's account
+(`<name>[bot]`) unless this repository marks the author otherwise, with the
+same marks, so the two views never disagree; `bots_alone` asks it of every
+post. A post whose author GitHub no longer names (a deleted account, shown as
+ghost) is not a bot's, so a bot's thread a deleted account answered stays.
+Its tooltip and accessible name carry the count it hides ("Hide bot threads
+with no human comment (3)"), as Only new's carry the count it shows, and its
+accessible description says what a bot is. It takes focus and Space as the
+other chips do; "Show all threads" on the empty page turns it off with the
+rest, and a link to a thread it hides clears the filters as for any other
+filter. It is remembered for the next pull request as the other Threads
+filters are ([[BPR-1844]]), and a fresh profile shows bot threads. Drafts and
+Local comments are mine and never hidden by it. The fixture `bot-threads-v1`
+holds a pull request with bot-only, answered and human threads for looking at
+it.
 
 **Open in Discuss from Threads** ([[BPR-1356]], the owner, 2026-10-09: "Do
 it"). A double click or Return opens a thread in Review ([[BPR-1582]]: a

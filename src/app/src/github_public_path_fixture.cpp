@@ -576,9 +576,14 @@ namespace bpr::app::detail {
 			// and identity alike, with its viewer's outdated threads and open
 			// questions (`scripts/build_threads_im_in_fixture.py`).
 			case github_public_path_fixture::conversations_v1:
+			// [[BPR-2504]]. bot-threads-v1 too, with its bots' threads
+			// (`scripts/build_bot_threads_fixture.py`).
 			case github_public_path_fixture::threads_im_in_v1:
+			case github_public_path_fixture::bot_threads_v1:
 				return {
-					.ContractDirectory   = aFixture == github_public_path_fixture::threads_im_in_v1 ? "threads-im-in-v1" : "conversations-v1",
+					.ContractDirectory   = aFixture == github_public_path_fixture::threads_im_in_v1 ? "threads-im-in-v1"
+						: aFixture == github_public_path_fixture::bot_threads_v1                    ? "bot-threads-v1"
+																									: "conversations-v1",
 					.CapabilityDirectory = "github-com",
 					.Server              = server_contract::github_com,
 					.AccountId           = core::github_account_id{ 1U },

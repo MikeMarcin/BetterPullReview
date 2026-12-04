@@ -330,16 +330,12 @@ namespace bpr::qt {
 		[[nodiscard]] auto local_show_button() const noexcept -> QToolButton*;
 
 		/// \brief [[BPR-2217]]. Where my approval stands against the commits
-		/// since it, in the core's words: a line above the verdicts, Seen
-		/// beside Approve while my approval stands, and Approve's own name
-		/// ("Approve again" once GitHub dismissed it). The default says
-		/// nothing and offers no Seen.
+		/// since it, in the core's words: a line above the verdicts and
+		/// Approve's own name ("Approve again" once GitHub dismissed it). The
+		/// default says nothing. [[BPR-2503]]. The review offers no Seen: Seen
+		/// is the review bar's, beside Compose review.
 		void               set_followup(const core::review_followup_words& aWords);
 		[[nodiscard]] auto followup() const noexcept -> const core::review_followup_words&;
-		/// \brief [[BPR-2217]]. Where Seen goes: marks the new commits seen.
-		/// It submits nothing to GitHub. Without it Seen is not offered.
-		void               set_seen_dispatch(std::function<void()> aDispatch);
-		[[nodiscard]] auto seen_button() const noexcept -> QToolButton*;
 		[[nodiscard]] auto followup_label() const noexcept -> QLabel*;
 
 	protected:
@@ -371,8 +367,6 @@ namespace bpr::qt {
 		/// [[BPR-2217]].
 		void                        present_followup();
 		core::review_followup_words Followup;
-		std::function<void()>       SeenDispatch;
-		QToolButton*                SeenButton   = nullptr;
 		QLabel*                     FollowupNote = nullptr;
 		/// [[BPR-2094]].
 		std::vector<outside_draft>                                                                      OutsideDrafts;

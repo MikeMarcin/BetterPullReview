@@ -1607,6 +1607,8 @@ namespace bpr::qt {
 		// [[BPR-1129]]. The kept-draft mark follows what the workflow presents.
 		ReviewSubmissionEditor->set_presentation_observer([this] {
 			update_compose_mark();
+			// [[BPR-2503]]. A review being submitted withdraws the bar's Seen.
+			present_review_seen();
 			// [[BPR-2217]]. The lightbox is as tall as its content: a review
 			// read after it opened (its draft, the line about my approval)
 			// grows it, so it fits again once the layout settles.

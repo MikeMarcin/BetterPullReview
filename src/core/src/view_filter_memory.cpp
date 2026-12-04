@@ -101,12 +101,12 @@ namespace bpr::core {
 
 	auto stored_view_filter(const view_filter_choice aChoice) noexcept -> std::int64_t
 	{
-		return (aChoice.OnlyNew ? 1 : 0) | (aChoice.HideResolved ? 2 : 0) | (aChoice.FoldBots ? 4 : 0) | (aChoice.RepliesToMe ? 8 : 0) | (aChoice.Mine ? 16 : 0);
+		return (aChoice.OnlyNew ? 1 : 0) | (aChoice.HideResolved ? 2 : 0) | (aChoice.FoldBots ? 4 : 0) | (aChoice.RepliesToMe ? 8 : 0) | (aChoice.Mine ? 16 : 0) | (aChoice.HideBots ? 32 : 0);
 	}
 
 	auto read_stored_view_filter(const std::int64_t aStored) noexcept -> std::optional<view_filter_choice>
 	{
-		if (aStored < 0 || aStored > 31) {
+		if (aStored < 0 || aStored > 63) {
 			return std::nullopt;
 		}
 		return view_filter_choice{
@@ -115,6 +115,7 @@ namespace bpr::core {
 			.FoldBots     = (aStored & 4) != 0,
 			.RepliesToMe  = (aStored & 8) != 0,
 			.Mine         = (aStored & 16) != 0,
+			.HideBots     = (aStored & 32) != 0,
 		};
 	}
 

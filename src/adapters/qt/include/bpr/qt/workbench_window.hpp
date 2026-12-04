@@ -37,6 +37,7 @@
 #include "bpr/core/release_maintenance.hpp"
 #include "bpr/core/report_chats.hpp"
 #include "bpr/core/review_comment_range.hpp"
+#include "bpr/core/review_open_tabs.hpp"
 #include "bpr/core/review_round_trip.hpp"
 #include "bpr/core/suggest_change.hpp"
 #include "bpr/core/tour_authoring.hpp"
@@ -166,7 +167,7 @@ namespace bpr::qt {
 
 	class review_tour_editor;
 	enum class dif_clip_id : std::size_t;
-	enum class overview_drawer_tab : std::uint8_t;
+	using overview_drawer_tab = core::overview_drawer_tab;
 	enum class overview_tour_gesture : std::uint8_t;
 	class dif_catalog_provider;
 	class identity_avatar_pictures;
@@ -1269,6 +1270,13 @@ namespace bpr::qt {
 		/// \brief [[BPR-1129]]. Compose review: Option-R (Alt+R), window-owned,
 		/// marked while a review draft is kept.
 		[[nodiscard]] auto compose_review_action() const noexcept -> QAction*;
+		/// \brief [[BPR-2503]]. The review bar's Seen, beside Compose review:
+		/// shown while the core offers Seen on the open pull request and no
+		/// review of it is being submitted. One press marks the new commits
+		/// seen and, once the queue has recorded it, closes the review as a
+		/// confirmed Approve does ([[BPR-2249]]).
+		[[nodiscard]] auto review_seen_action() const noexcept -> QAction*;
+		[[nodiscard]] auto review_seen_button() const noexcept -> QToolButton*;
 		/// \brief [[BPR-1345]]. The review bar's "Review · N pending" chip
 		/// with Finish review; hidden with no review in progress.
 		[[nodiscard]] auto review_chip() const noexcept -> QToolButton*;
@@ -1306,6 +1314,9 @@ namespace bpr::qt {
 		/// in this window, from Home, a link or a restored review: the review
 		/// surface returns to its default now, so a tab chosen while the pull
 		/// request loads is kept, and a refresh never resets it.
+		/// \details [[BPR-2505]]. Overview's drawer opens on Status too, never
+		/// on the tab the last pull request was left on. A link's or a
+		/// command's place (a comment, the Agent) is applied after this.
 		void begin_review_open();
 		/// \brief RFC-BPR-0133 ([[BPR-2446]], [[BPR-2449]]). An entry point of
 		/// tour writing, as the core decides it (`core::decide_tour_entry`):
@@ -2592,6 +2603,12 @@ namespace bpr::qt {
 		/// in progress and the bar has room, its icon otherwise; its name and
 		/// description to match.
 		void present_compose_entry();
+		/// \brief [[BPR-2503]]. Shows the review bar's Seen exactly when the
+		/// core offers Seen on the open pull request, a Seen dispatch is
+		/// wired, no review of it is being submitted, and the reviewer's own
+		/// controls show (not Author, not a local draft); its words and tip
+		/// are the core's.
+		void present_review_seen();
 		/// \brief Compose review is a toggle: it opens the review sheet while
 		/// no review composer shows and closes the sheet, or the expanded
 		/// review page, while one does. Closing only hides; the draft stays.
@@ -3084,8 +3101,9 @@ namespace bpr::qt {
 		/// new commits, from its review or the Pull Request menu, when the
 		/// core offers it. Nothing is submitted to GitHub.
 		void mark_new_commits_seen(const core::queue_item& aItem);
-		/// \brief [[BPR-2249]]. The review's Seen: once the queue has recorded
-		/// it, the review leaves exactly as a confirmed Approve does.
+		/// \brief [[BPR-2249]] [[BPR-2503]]. The review bar's Seen: once the
+		/// queue has recorded it, the review leaves exactly as a confirmed
+		/// Approve does.
 		void see_new_commits_from_review(const core::queue_item& aItem);
 		/// \brief [[BPR-2249]]. What Seen's answer does to the review it was
 		/// pressed in, named by its identity line.
@@ -3203,7 +3221,9 @@ namespace bpr::qt {
 		updates_disclosure* UpdatesDisclosure   = nullptr;
 		QAction*            UpdatesLineAction   = nullptr;
 		QAction*            ComposeReviewAction = nullptr;
-		QAction*            CommentAction       = nullptr;
+		/// [[BPR-2503]]. Seen, beside Compose review.
+		QAction* ReviewSeenAction = nullptr;
+		QAction* CommentAction    = nullptr;
 		/// [[BPR-1345]]. The review in progress: its chip, the action that
 		/// shows it in the bar, Start a review's sink, and how many of my
 		/// saved drafts are pending in it or held by its submission.
@@ -3552,10 +3572,16 @@ namespace bpr::qt {
 		/// [[BPR-2051]]. The footer's setup state, from the Agent tab's setup.
 		void present_agent_footer_setup();
 		/// \brief [[RFC-BPR-0105]]. A pull request opened in this window
-		/// starts on the default review surface: the tray on Comments, the
-		/// tour's side chat and page closed. Filters, drawer widths, sessions
-		/// and drafts are kept.
+		/// starts on the default review surface: the tour's side chat and
+		/// page closed, and the drawers on the tabs the core decides
+		/// (`core::decide_review_open_tabs`, [[BPR-2505]]: Overview's Status
+		/// and the tray's Comments). Filters, drawer widths and collapsed
+		/// states, sessions and drafts are kept.
 		void reset_review_surface();
+		/// [[BPR-2505]]. Puts the drawers on `aTabs` for an opening: the tray
+		/// on its Code tab where the drawer has it, Overview's drawer on its
+		/// Overview tab, without opening a collapsed drawer.
+		void open_drawers_on(const core::review_open_tabs& aTabs);
 		/// [[BPR-1594]]. The Agent tab, and its keys.
 		agent_tab_view* AgentTab        = nullptr;
 		agent_footer*   AgentFooter     = nullptr;

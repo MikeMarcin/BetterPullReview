@@ -55,6 +55,12 @@ namespace bpr::core {
 		return github_bot_login(aLogin);
 	}
 
+	auto bots_alone(const std::span<const std::string_view> aAuthors, const author_bot_marks& aMarks) -> bool
+	{
+		return !aAuthors.empty()
+			&& std::ranges::all_of(aAuthors, [&aMarks](const std::string_view aLogin) { return author_is_bot(aLogin, aMarks); });
+	}
+
 	auto marks_of(const discuss_preferences& aPreferences, const std::string_view aRepository) -> const author_bot_marks&
 	{
 		static const auto none  = author_bot_marks{ };

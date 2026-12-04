@@ -14,11 +14,13 @@
 // [[BPR-2217]] Seen and Approve again are the review's (owner, 2026-11-16:
 // "its dumb to put that on home, I'm going to look at the new commits from
 // within the review"). `--seen` opens #17, approved before commits were
-// pushed: its review offers Seen beside Approve, Seen asks GitHub for nothing
-// and, recorded, leaves the review as a confirmed Approve does ([[BPR-2249]]):
+// pushed: the review bar offers Seen beside Compose review ([[BPR-2503]];
+// the review page offers none), Seen asks GitHub for nothing and, recorded,
+// one press leaves the review as a confirmed Approve does ([[BPR-2249]]):
 // Home by default, the pull request with Approve unticked (`--seen-stays`); a
-// Seen the store does not keep stays open and says so (`--seen-fails`). `--approve-again` opens #17 with its
-// approval dismissed: its review's Approve reads Approve again.
+// Seen the store does not keep stays open and says so (`--seen-fails`).
+// `--approve-again` opens #17 with its approval dismissed: its review's
+// Approve reads Approve again and the bar offers no Seen.
 // With `--attended` the window stays open for the owner's look.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
@@ -33,6 +35,7 @@
 #include "bpr/qt/workbench_window.hpp"
 #include "private_data_root.hpp"
 
+#include <QAbstractButton>
 #include <QApplication>
 #include <QCheckBox>
 #include <QElapsedTimer>
@@ -48,6 +51,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <functional>
 #include <iostream>
 #include <memory>
@@ -247,6 +251,14 @@ try {
 			window->github_refresh_action()->trigger();
 			wait_for([&] { return unread() == fresh && homeWhy().contains(QStringLiteral("1 new comment")); }, "the author's edit is new again, and Home counts it", 20'000, counts);
 		}
+		// [[BPR-2503]]. Seen is the review bar's, beside Compose review: one
+		// press, no review page. The page offers no Seen.
+		auto* const barSeen = window->review_seen_button();
+		expect(barSeen != nullptr, "the review bar has a Seen presenter");
+		const auto  composeButtons = window->findChildren<QToolButton*>();
+		const auto  composeAt      = std::ranges::find_if(composeButtons, [&](QToolButton* const aButton) { return aButton->defaultAction() == window->compose_review_action(); });
+		auto* const compose        = composeAt == composeButtons.end() ? nullptr : *composeAt;
+		expect(compose != nullptr && compose->isVisible(), "Compose review shows on the review bar");
 		window->compose_review_action()->trigger();
 		wait_for([&] { return window->review_sheet_open(); }, "its review opens");
 		auto* const approve = editor->disposition_button(core::review_disposition::approve);
@@ -262,6 +274,12 @@ try {
 		}
 		wait_for([&] { return approve != nullptr && approve->isVisible(); }, "the review's draft is read and its Approve shows", 20'000);
 		const auto settled = [&](const QString& aApprove) { return approve->text() == aApprove && editor->followup_label()->isVisible(); };
+		// The review page offers no Seen, in any state.
+		const auto pageSeen = [&] {
+			const auto buttons = editor->findChildren<QAbstractButton*>();
+			return editor->findChild<QWidget*>(QStringLiteral("wholeReviewSeen")) != nullptr
+				|| std::ranges::any_of(buttons, [](const QAbstractButton* const aButton) { return aButton->isVisible() && aButton->text() == QStringLiteral("Seen"); });
+		};
 		// A review whose Approve stays disabled says why: the editor's status,
 		// the button's own tooltip and the window's status line name what it
 		// waits for or what refused the pull request's read.
@@ -273,7 +291,8 @@ try {
 		if (approveAgain) {
 			wait_for([&] { return settled(QStringLiteral("Approve again")); }, "a dismissed approval's review reads Approve again", 20'000);
 			expect(editor->followup_label()->text().contains(QStringLiteral("dismissed")), "the review says GitHub dismissed my approval: " + editor->followup_label()->text().toStdString());
-			expect(!editor->seen_button()->isVisible(), "a dismissed approval cannot be seen away");
+			expect(!barSeen->isVisible() && !window->review_seen_action()->isEnabled(), "a dismissed approval cannot be seen away: the bar offers no Seen");
+			expect(!pageSeen(), "and the review page offers none");
 			wait_for([&] { return approve->isEnabled(); }, "Approve again can be submitted once the review's comments are read", 20'000, approveSays);
 			expect(approve->toolTip().contains(QStringLiteral("new approval")) && approve->accessibleName() == QStringLiteral("Approve again"),
 				   "Approve again says it submits a new approval: " + approve->toolTip().toStdString());
@@ -281,14 +300,36 @@ try {
 				window->grab().save(arguments.value(renderAt + 1) + QStringLiteral("/review-approve-again.png"));
 			}
 		} else {
-			auto* const seen = editor->seen_button();
-			wait_for([&] { return settled(QStringLiteral("Approve")) && seen->isVisible(); }, "a standing approval's review offers Seen", 20'000);
-			expect(seen->text() == QStringLiteral("Seen") && seen->toolTip().contains(QStringLiteral("Nothing is submitted to GitHub")), "Seen says it submits nothing");
-			expect(seen->geometry().top() == approve->geometry().top() && seen->geometry().left() > approve->geometry().right()
-					   && seen->geometry().left() - approve->geometry().right() < 24,
-				   "Seen sits beside Approve");
+			wait_for([&] { return settled(QStringLiteral("Approve")) && barSeen->isVisible(); }, "a standing approval's review bar offers Seen", 20'000);
+			expect(!pageSeen(), "the review page offers no Seen");
+			expect(barSeen->text() == QStringLiteral("Seen") && barSeen->toolTip().contains(QStringLiteral("Nothing is submitted to GitHub")), "the bar's Seen says it submits nothing");
+			expect(barSeen->accessibleName() == QStringLiteral("Seen: mark the new commits seen") && barSeen->accessibleDescription() == barSeen->toolTip(),
+				   "its accessible name says which Seen it is: " + barSeen->accessibleName().toStdString());
+			expect(barSeen->focusPolicy() != Qt::NoFocus, "it takes keyboard focus");
+			const auto composeAtBar = compose->mapTo(window, QPoint{ 0, 0 });
+			const auto seenAtBar    = barSeen->mapTo(window, QPoint{ 0, 0 });
+			const auto composeEnd   = composeAtBar.x() + compose->width();
+			expect(compose->parentWidget() == barSeen->parentWidget() && seenAtBar.x() >= composeEnd && seenAtBar.x() - composeEnd < 24
+					   && std::abs((seenAtBar.y() + (barSeen->height() / 2)) - (composeAtBar.y() + (compose->height() / 2))) <= 2,
+				   "Seen sits on the review bar just after Compose review");
 			wait_for([&] { return approve->isEnabled(); }, "the review's comments are read", 20'000, approveSays);
 			expect(editor->followup_label()->text().contains(QStringLiteral("still stands")), "the review says my approval stands: " + editor->followup_label()->text().toStdString());
+			// One press, with no review page open.
+			window->compose_review_action()->trigger();
+			wait_for([&] { return !window->review_sheet_open(); }, "Compose review closes the review page again");
+			expect(barSeen->isVisible(), "the bar's Seen stays while the review page is closed");
+			// At the window's narrowest the bar still holds Seen whole: the
+			// floor follows the bar, so nothing folds into an overflow.
+			const auto wide = window->width();
+			window->resize(window->minimumWidth(), window->height());
+			for (auto turn = 0; turn < 20; ++turn) {
+				QApplication::processEvents(QEventLoop::AllEvents, 10);
+			}
+			const auto seenEnd = barSeen->mapTo(window, QPoint{ barSeen->width(), 0 }).x();
+			expect(barSeen->isVisible() && compose->isVisible() && seenEnd <= window->width(),
+				   "at the window's narrowest (" + std::to_string(window->width()) + ") Seen and Compose review stay whole on the bar; Seen ends at " + std::to_string(seenEnd));
+			window->resize(wide, window->height());
+			QApplication::processEvents();
 			if (renderAt >= 0) {
 				window->grab().save(arguments.value(renderAt + 1) + QStringLiteral("/review-seen.png"));
 			}
@@ -297,10 +338,10 @@ try {
 			if (seenFails) {
 				// ---- BPR-2249: a Seen the store does not keep stays open ----
 				access::refuse_queue_store_writes(*owner, true);
-				seen->click();
+				barSeen->click();
 				wait_for([&] { return window->statusBar()->currentMessage().contains(QStringLiteral("not marked seen")); }, "a Seen the store refused says so", 10'000);
 				QApplication::processEvents();
-				expect(!window->finishing_at_home() && !window->showing_home() && window->review_sheet_open(), "the review stays open on its page");
+				expect(!window->finishing_at_home() && !window->showing_home(), "the pull request stays open");
 				expect(window->statusBar()->currentMessage() == QStringLiteral("The new commits were not marked seen. The review stays open; try Seen again."),
 					   "and says the commits were not marked seen: " + window->statusBar()->currentMessage().toStdString());
 				// The queue reads unavailable until its store keeps a write again;
@@ -309,26 +350,27 @@ try {
 				expect(discovery().Statistics.Submitted == reads, "Seen asks GitHub for nothing");
 				access::refuse_queue_store_writes(*owner, false);
 			} else if (seenStays) {
-				// ---- BPR-2249: Approve unticked, Seen returns to the pull request
+				// ---- BPR-2249: Approve unticked, Seen stays on the pull request
 				auto* const box = window->finish_review_switch(core::review_disposition::approve);
 				expect(box != nullptr && box->isChecked(), "Approve goes Home by default");
 				box->click();
 				wait_for([&] { return window->behaviour().FinishReview.Approve == core::review_finish_return::pull_request; }, "Approve's finish choice is accepted");
 				window->settings()->hide();
-				seen->click();
-				wait_for([&] { return !window->review_sheet_open(); }, "a recorded Seen closes the review page", 10'000);
+				barSeen->click();
+				wait_for([&] { return window->statusBar()->currentMessage() == said; }, "a recorded Seen says so", 10'000);
 				QApplication::processEvents();
-				expect(!window->finishing_at_home() && !window->showing_home() && window->statusBar()->currentMessage() == said,
-					   "with Approve unticked, Seen returns to the pull request and says so: " + window->statusBar()->currentMessage().toStdString());
+				expect(!window->finishing_at_home() && !window->showing_home() && !window->review_sheet_open(),
+					   "with Approve unticked, Seen stays on the pull request: " + window->statusBar()->currentMessage().toStdString());
 				expect(!window->open_pull_request_seen_head().empty(), "the head I said Seen on is recorded");
 				expect(discovery().Statistics.Submitted == reads, "Seen asks GitHub for nothing");
+				wait_for([&] { return !barSeen->isVisible(); }, "and the bar offers Seen no more", 10'000);
 				// [[BPR-2476]]. Seen is everything here as it stands, the
 				// author's reply included: Home counts nothing before it.
 				wait_for([&] { return unread() == 0U && row_of(*window, 17).Group == qt::home_group::following; }, "Seen reads every comment, and Home has it in Following", 10'000, counts);
 				expect(!homeWhy().contains(QStringLiteral("new comment")), "and counts no comment from before Seen as new: " + counts());
 			} else {
-				seen->click();
-				wait_for([&] { return window->finishing_at_home() || window->showing_home(); }, "a recorded Seen leaves the review as Approve does", 10'000);
+				barSeen->click();
+				wait_for([&] { return window->finishing_at_home() || window->showing_home(); }, "one press on a recorded Seen leaves the review as Approve does", 10'000);
 				wait_for([&] { return !window->finishing_at_home(); }, "the close runs on the next turn");
 				expect(window->showing_home() && !window->review_sheet_open()
 						   && window->statusBar()->currentMessage() == said + QStringLiteral(". Closed the review of octo-org/review-repository#17."),

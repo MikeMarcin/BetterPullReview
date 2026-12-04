@@ -220,6 +220,16 @@ namespace bpr::qt {
 		Tabs->setCurrentIndex(index_of(aTab));
 	}
 
+	void overview_status_drawer::open_on(const overview_drawer_tab aTab)
+	{
+		const auto wanted = index_of(aTab);
+		const auto status = index_of(overview_drawer_tab::status);
+		const auto target = Tabs->isTabVisible(wanted) ? wanted : status;
+		if (Tabs->isTabVisible(target) && Tabs->currentIndex() != target) {
+			Tabs->setCurrentIndex(target);
+		}
+	}
+
 	auto overview_status_drawer::current_tab() const -> overview_drawer_tab
 	{
 		return static_cast<overview_drawer_tab>(std::max(0, Tabs->currentIndex()));

@@ -3337,6 +3337,11 @@ namespace bpr::qt {
 		relayout();
 	}
 
+	auto conversation_cards_view::treats_as_bot(const std::string_view aLogin) const -> bool
+	{
+		return core::author_is_bot(aLogin, BotMarks);
+	}
+
 	void conversation_cards_view::set_author_bot_dispatch(std::function<void(const std::string&, bool)> aDispatch)
 	{
 		AuthorBotDispatch = std::move(aDispatch);
