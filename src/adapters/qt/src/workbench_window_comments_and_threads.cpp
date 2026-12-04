@@ -1632,6 +1632,16 @@ namespace bpr::qt {
 		return ComposeReviewAction;
 	}
 
+	auto workbench_window::review_seen_action() const noexcept -> QAction*
+	{
+		return ReviewSeenAction;
+	}
+
+	auto workbench_window::review_seen_button() const noexcept -> QToolButton*
+	{
+		return ReviewBar != nullptr && ReviewSeenAction != nullptr ? qobject_cast<QToolButton*>(ReviewBar->widgetForAction(ReviewSeenAction)) : nullptr;
+	}
+
 	auto workbench_window::comment_action() const noexcept -> QAction*
 	{
 		return CommentAction;
