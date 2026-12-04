@@ -1,7 +1,7 @@
 // [[BPR-1844]]. Discuss, Threads and Review's Comments open with the profile's
 // last choice; each window keeps its own filters; the stored row degrades
 // view by view. [[BPR-2492]], [[BPR-2494]]. Discuss's Fold bots, Replies to
-// you and Threads you're in are remembered with them, and [[BPR-NNNN]]
+// you and Threads you're in are remembered with them, and [[BPR-2504]]
 // Threads' Hide bot threads.
 #include "bpr/core/view_filter_memory.hpp"
 
@@ -117,7 +117,7 @@ namespace {
 		expect(read_view_filter_memory(stored_view_filter_memory(memory)).Defaults == memory, "and so does a relaunch");
 	}
 
-	/// [[BPR-NNNN]]. Threads' Hide bot threads is remembered as the other
+	/// [[BPR-2504]]. Threads' Hide bot threads is remembered as the other
 	/// filters are, for Threads alone.
 	void test_hide_bot_threads_is_remembered()
 	{

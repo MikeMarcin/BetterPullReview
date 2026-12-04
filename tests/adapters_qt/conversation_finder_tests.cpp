@@ -1121,7 +1121,7 @@ namespace {
 		}
 	}
 
-	/// \brief [[BPR-NNNN]]. Hide bot threads: beside Hide resolved, off at
+	/// \brief [[BPR-2504]]. Hide bot threads: beside Hide resolved, off at
 	/// first, it hides exactly the threads no person wrote in, by the rule
 	/// and marks Discuss folds bots by, and is told when pressed.
 	void test_hide_bot_threads()

@@ -176,7 +176,7 @@ below 1300, where the title row also holds the menu control and the caption
 buttons: the whole pull request name, title included, fits at 1280 on every
 platform.
 
-**Hide bot threads** ([[BPR-NNNN]], the owner, 2026-12-04: "In the threads
+**Hide bot threads** ([[BPR-2504]], the owner, 2026-12-04: "In the threads
 view, I would like to be able to hide bot threads with no human comments as a
 filter option."). A chip with the bot glyph sits right of Hide resolved, off
 until pressed. On, it hides every thread whose every post is a bot's: a single

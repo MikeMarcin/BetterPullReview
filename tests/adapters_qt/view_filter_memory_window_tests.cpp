@@ -248,7 +248,7 @@ namespace {
 		expect(mine->isChecked() && !replies->isChecked() && !panel->cards()->filters().RepliesToMe, "and the next pull request opens so");
 	}
 
-	/// \brief [[BPR-NNNN]]. Threads' Hide bot threads is remembered as the
+	/// \brief [[BPR-2504]]. Threads' Hide bot threads is remembered as the
 	/// other filters are, and a fresh profile shows bot threads.
 	void test_hide_bot_threads_is_remembered_for_the_next_pull_request()
 	{
@@ -277,7 +277,7 @@ namespace {
 		expect(!chip->isChecked() && !window.finder()->filters().HideBots, "and the next pull request opens with it off");
 	}
 
-	/// \brief [[BPR-NNNN]]. The owner: Threads' Hide bot threads uses the rule
+	/// \brief [[BPR-2504]]. The owner: Threads' Hide bot threads uses the rule
 	/// Discuss folds bots by. Through one window, with the repository's marks
 	/// the window hands both, Discuss and Threads call the same authors bots,
 	/// before and after a mark.

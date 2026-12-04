@@ -95,7 +95,7 @@ namespace bpr::app::detail {
 		/// outdated and two questions of the viewer's nobody answered, for
 		/// judging Discuss's Threads you're in.
 		threads_im_in_v1,
-		/// [[BPR-NNNN]]. conversations-v1 with five threads by two GitHub
+		/// [[BPR-2504]]. conversations-v1 with five threads by two GitHub
 		/// Apps: three the bots' alone, one a person answered and one a
 		/// deleted account answered, for judging Threads' Hide bot threads.
 		bot_threads_v1,

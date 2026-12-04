@@ -1312,7 +1312,7 @@ namespace bpr::qt {
 		HideResolved->setObjectName(QStringLiteral("threadFinderHideResolved"));
 		HideResolved->setToolTip(QStringLiteral("Hide resolved threads"));
 		HideResolved->setAccessibleName(HideResolved->toolTip());
-		// [[BPR-NNNN]]. The owner, 2026-12-04: "hide bot threads with no
+		// [[BPR-2504]]. The owner, 2026-12-04: "hide bot threads with no
 		// human comments as a filter option". Beside Hide resolved, off until
 		// chosen; a bot is who Discuss folds as one.
 		HideBots = new finder_chip{ conversation_glyph::bot, false, Bar };
@@ -2337,7 +2337,7 @@ namespace bpr::qt {
 		const auto onlyNew = QStringLiteral("Only threads with new replies (%1)").arg(fresh);
 		OnlyNew->setToolTip(onlyNew);
 		OnlyNew->setAccessibleName(onlyNew);
-		// [[BPR-NNNN]]. How many threads it hides, as Only new says how many
+		// [[BPR-2504]]. How many threads it hides, as Only new says how many
 		// it shows.
 		const auto bots     = static_cast<std::size_t>(std::ranges::count_if(Conversations, &finder_conversation::BotsAlone));
 		const auto hideBots = QStringLiteral("Hide bot threads with no human comment (%1)").arg(bots);

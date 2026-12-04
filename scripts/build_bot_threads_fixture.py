@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes the constructed bot-threads contract the product can serve.
 
-BPR-NNNN. The owner, 2026-12-04: "In the threads view, I would like to be able
+BPR-2504. The owner, 2026-12-04: "In the threads view, I would like to be able
 to hide bot threads with no human comments as a filter option."
 
 conversations-v1 (BPR-1293, `bpr-fixtures/conversations#418`, read by

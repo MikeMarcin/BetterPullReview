@@ -22,7 +22,7 @@
 /// What is remembered is Only new and Hide resolved, Discuss's Fold bots
 /// ([[BPR-2492]]), Replies to you and Threads you're in ([[BPR-2494]]; owner,
 /// 2026-12-03: "same as all other filter options"), and Threads' Hide bot
-/// threads ([[BPR-NNNN]]). A view's search, the
+/// threads ([[BPR-2504]]). A view's search, the
 /// Threads label filter, Discuss's scope and file and an Overview count's
 /// listing name things in one pull request and are not carried to the next.
 namespace bpr::core {
@@ -53,7 +53,7 @@ namespace bpr::core {
 		/// [[BPR-2494]]. Only conversations I posted in (Threads you're in).
 		/// Discuss's alone.
 		bool Mine = false;
-		/// [[BPR-NNNN]]. Hide threads no person wrote in (`bots_alone`).
+		/// [[BPR-2504]]. Hide threads no person wrote in (`bots_alone`).
 		/// Threads' alone: Discuss folds bots instead.
 		bool HideBots = false;
 
@@ -129,7 +129,7 @@ namespace bpr::core {
 	/// bit 2 Fold bots, bit 3 Replies to you, bit 4 Threads you're in, bit 5
 	/// Hide bot threads.
 	/// \details [[BPR-2492]] added bit 2, [[BPR-2494]] bits 3 and 4 and
-	/// [[BPR-NNNN]] bit 5 within version 1: a build before them reads a value
+	/// [[BPR-2504]] bit 5 within version 1: a build before them reads a value
 	/// with them as unknown, leaves only that view unremembered and repairs it
 	/// on its next write.
 	[[nodiscard]] auto stored_view_filter(view_filter_choice aChoice) noexcept -> std::int64_t;

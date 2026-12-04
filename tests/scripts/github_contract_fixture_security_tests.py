@@ -369,7 +369,7 @@ FIXTURES = {
         "mirrors": None,
         "response_fields": {"ListReviewThreads": "synthetic"},
     },
-    # [[BPR-NNNN]]. conversations-v1 with threads by two GitHub Apps, written
+    # [[BPR-2504]]. conversations-v1 with threads by two GitHub Apps, written
     # by scripts/build_bot_threads_fixture.py.
     "bot-threads-v1": {
         "host": HOSTS["github-com"],

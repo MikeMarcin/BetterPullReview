@@ -283,7 +283,7 @@ namespace bpr::qt {
 		if (ConversationPanel != nullptr && ConversationPanel->cards() != nullptr) {
 			ConversationPanel->cards()->set_author_bots(core::marks_of(preferences, DiscussRepository));
 		}
-		// [[BPR-NNNN]]. Threads' Hide bot threads asks who is a bot by the
+		// [[BPR-2504]]. Threads' Hide bot threads asks who is a bot by the
 		// same marks, so Threads and Discuss never disagree.
 		if (Finder != nullptr) {
 			Finder->set_author_bots(core::marks_of(preferences, DiscussRepository));

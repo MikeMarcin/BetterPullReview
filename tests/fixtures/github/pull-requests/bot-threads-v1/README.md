@@ -1,6 +1,6 @@
 # Constructed bot-threads pull request, version 1
 
-Synthetic public test data, written for [[BPR-NNNN]]. Nothing was fetched from
+Synthetic public test data, written for [[BPR-2504]]. Nothing was fetched from
 GitHub, no identity is real, and none of the source is built or run.
 
 This is [conversations-v1](../conversations-v1/README.md)'s pull request,

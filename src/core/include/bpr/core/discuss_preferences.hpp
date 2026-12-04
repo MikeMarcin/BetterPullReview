@@ -15,7 +15,7 @@
 /// Discuss's list is a centred column as wide as the Reading width
 /// ([[BPR-2299]]); the column setting it had of its own is gone.
 ///
-/// [[BPR-NNNN]]. Threads asks the same question, by the same rule, of every
+/// [[BPR-2504]]. Threads asks the same question, by the same rule, of every
 /// post in a thread: whether no author but bots wrote in it (`bots_alone`),
 /// for its Hide bot threads filter.
 ///
@@ -50,7 +50,7 @@ namespace bpr::core {
 	/// mark when there is one, otherwise what GitHub says.
 	[[nodiscard]] auto author_is_bot(std::string_view aLogin, const author_bot_marks& aMarks) -> bool;
 
-	/// \brief [[BPR-NNNN]]. Whether a thread is the bots' alone: it has a
+	/// \brief [[BPR-2504]]. Whether a thread is the bots' alone: it has a
 	/// post, and every post's author is a bot by `author_is_bot`.
 	/// \details The owner, 2026-12-04: "hide bot threads with no human
 	/// comments", and then: Threads uses exactly the rule Discuss folds bot

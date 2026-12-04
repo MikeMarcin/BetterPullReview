@@ -1,5 +1,5 @@
 // [[BPR-2171]]. Who Discuss treats as a bot, the per-repository marks, and
-// the column's width, with their stored form. [[BPR-NNNN]]: which threads are
+// the column's width, with their stored form. [[BPR-2504]]: which threads are
 // the bots' alone, for Threads' Hide bot threads.
 #include "bpr/core/discuss_preferences.hpp"
 
@@ -39,7 +39,7 @@ namespace {
 		expect(mark_author({ }, "", "jiayin", true).Marks.empty() && mark_author({ }, repository, "", true).Marks.empty(), "no repository or login changes nothing");
 	}
 
-	/// [[BPR-NNNN]]. A thread is hidden only when no person wrote in it.
+	/// [[BPR-2504]]. A thread is hidden only when no person wrote in it.
 	void threads_by_bots_alone()
 	{
 		const auto none = author_bot_marks{ };

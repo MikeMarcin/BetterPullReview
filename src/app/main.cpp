@@ -13305,7 +13305,7 @@ auto main(int argc, char** argv) -> int
 					.ExpectedThreadId         = std::nullopt,
 				};
 			} else if (*fixture == "bot-threads-v1") {
-				// [[BPR-NNNN]]. conversations-v1 with threads by two GitHub
+				// [[BPR-2504]]. conversations-v1 with threads by two GitHub
 				// Apps; see `scripts/build_bot_threads_fixture.py`.
 				selectedFixture        = bpr::app::detail::github_public_path_fixture::bot_threads_v1;
 				fixtureName            = "bot-threads-v1";
@@ -13903,7 +13903,7 @@ auto main(int argc, char** argv) -> int
 		fixtureOptions.RepeatReadSessions = fixtureOptions.RepeatReadSessions || attendedUnknownReviewLook || attendedFinishReviewLook;
 		// [[BPR-1293]]. On conversations-v1 after the file, its read state;
 		// [[BPR-1676]] on promo-v1 too, [[BPR-2471]] threads-im-in-v1 and
-		// [[BPR-NNNN]] bot-threads-v1.
+		// [[BPR-2504]] bot-threads-v1.
 		const auto attendedReadState = launch.has("--attended-read-state");
 		// [[BPR-1086]]. On conventional-comments-v1 after the file, renderer.cpp's
 		// line 12 thread as a published tour stop whose narrative is labelled.
