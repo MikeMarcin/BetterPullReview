@@ -1767,10 +1767,12 @@ namespace bpr::qt {
 		const auto edit = std::ranges::find_if(aTurn.Remedies, core::launch_remedy_edits);
 		if (aTurn.Fix == turn::fix_stage::worked && aTurn.Tried) {
 			line(tr("That worked: %1 answered with this change: %2.").arg(name, launch_remedy_setting(*aTurn.Tried)), QStringLiteral("agentTurnFixWorked"), false);
-			auto* const row  = new QHBoxLayout{ };
-			auto* const keep = new QPushButton{ tr("Keep this fix for %1").arg(name), box };
+			auto* const row = new QHBoxLayout{ };
+			// [[BPR-2487]]. The line above names the agent: a name in the
+			// button widened the card past a narrow drawer.
+			auto* const keep = new QPushButton{ tr("Keep this fix"), box };
 			keep->setObjectName(QStringLiteral("agentTurnKeepFix"));
-			keep->setAccessibleDescription(tr("Saves the change to the agent. Its conversations continue."));
+			keep->setAccessibleDescription(tr("Saves the change to %1. Its conversations continue.").arg(name));
 			auto* const later = new quiet_push_button{ tr("Not now"), box };
 			later->setObjectName(QStringLiteral("agentTurnFixNotNow"));
 			row->addWidget(keep);
@@ -1841,15 +1843,22 @@ namespace bpr::qt {
 			}
 			line(words, QStringLiteral("agentTurnNoFix"), true);
 		}
-		auto* const buttons = new QHBoxLayout{ };
-		auto* const open    = new quiet_push_button{ tr("Open Launch Options…"), box };
+		// [[BPR-2487]]. One control a row: side by side they made the card
+		// wider than a 280 px drawer (qt_drawer_surfaces_fit).
+		const auto alone = [column](QWidget* aControl) {
+			auto* const row = new QHBoxLayout{ };
+			row->addWidget(aControl);
+			row->addStretch(1);
+			column->addLayout(row);
+		};
+		auto* const open = new quiet_push_button{ tr("Open Launch Options…"), box };
 		open->setObjectName(QStringLiteral("agentTurnOpenLaunchOptions"));
 		connect(open, &QPushButton::clicked, this, [this, agent] {
 			if (FixIntents.OpenLaunchOptions) {
 				FixIntents.OpenLaunchOptions(*agent);
 			}
 		});
-		buttons->addWidget(open);
+		alone(open);
 		if (aTurn.Facts) {
 			auto* const copy = new quiet_push_button{ tr("Copy launch report"), box };
 			copy->setObjectName(QStringLiteral("agentTurnCopyLaunchReport"));
@@ -1863,11 +1872,9 @@ namespace bpr::qt {
 				}
 				QGuiApplication::clipboard()->setText(FixIntents.LaunchReport(*agent, *found->Facts, own->isChecked()));
 			});
-			buttons->addWidget(copy);
-			buttons->addWidget(own);
+			alone(copy);
+			alone(own);
 		}
-		buttons->addStretch(1);
-		column->addLayout(buttons);
 		box->show();
 	}
 

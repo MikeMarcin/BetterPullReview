@@ -3,6 +3,7 @@
 #include "bpr/application/agent_scratch_folder.hpp"
 #include "bpr/application/agent_session_management.hpp"
 #include "bpr/application/antigravity_settings_folder.hpp"
+#include "bpr/application/launch_options.hpp"
 #include "bpr/application/operation_diagnostics.hpp"
 #include "bpr/application/tour_agent_conversation.hpp"
 
@@ -1687,8 +1688,13 @@ namespace bpr::application {
 					// [[BPR-2495]]. A start Antigravity's check refused sent
 					// nothing, and its session is not the conversation's: the
 					// next turn opens one, it is not held as maybe sent.
+					// [[BPR-2487]]. Nor did a run that was not signed in (a
+					// launcher that needs print mode first answers 401 before
+					// any model request): Try this fix asks again in the same
+					// conversation.
 					const auto unsent = result.Outcome == agent_run_outcome::failed_to_start
-						|| (result.Outcome == agent_run_outcome::protocol_failure && result.ProtocolFailure == agent_protocol_failure::start_refused);
+						|| (result.Outcome == agent_run_outcome::protocol_failure && result.ProtocolFailure == agent_protocol_failure::start_refused)
+						|| (result.NativeHandle.empty() && launch_failure_of(result) == core::launch_failure::not_signed_in);
 					session.Pending = !session.Replay && result.NativeHandle.empty() && session.Handle.empty() && !unsent;
 					++session.Turn;
 					auto answer = std::string{ };
