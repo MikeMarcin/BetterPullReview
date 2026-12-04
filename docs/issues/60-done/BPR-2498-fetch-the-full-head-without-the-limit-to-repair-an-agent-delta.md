@@ -7,7 +7,7 @@ rfcs: []
 depends_on: ["BPR-2497"]
 priority: "P1"
 platforms: ["mac", "windows", "linux"]
-metadata: {"kind":"feature","found_by":"owner, 2026-12-03, after BPR-2497: \"At least give me the option to fetch without limits manually to repair it.\"","related_cards":["BPR-1873","BPR-1879","BPR-1884","BPR-2497"],"related_rfcs":["RFC-BPR-0092","RFC-BPR-0130"],"acceptance":["AC1","AC2","AC3","AC4","AC5","AC6"]}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2498--BPR-2498--66cc8316bcfe.json","kind":"feature","found_by":"owner, 2026-12-03, after BPR-2497: \"At least give me the option to fetch without limits manually to repair it.\"","related_cards":["BPR-1873","BPR-1879","BPR-1884","BPR-2497"],"related_rfcs":["RFC-BPR-0092","RFC-BPR-0130"],"acceptance":["AC1","AC2","AC3","AC4","AC5","AC6"]}
 acceptance: []
 ---
 
