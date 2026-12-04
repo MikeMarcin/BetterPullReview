@@ -4175,6 +4175,14 @@ namespace bpr::qt {
 		case agent_tab_state::not_set_up:
 		case agent_tab_state::setting_up: Banner->hide(); return;
 		case agent_tab_state::idle:       {
+			// [[BPR-NNNN]]. An answer from only the pull request's files,
+			// because the delta was over the per-file limit, offers the fetch
+			// of the full head on the question field until it is dismissed.
+			if (auto full = core::plan_full_head_notice({ .Delta = Run.DeltaFailure, .State = FullHead }); full.says() && !StoppedDismissed && Finished) {
+				docked = true;
+				notice = std::move(full);
+				break;
+			}
 			if (!Finished || !Turns.empty()) {
 				Banner->hide();
 				return;
@@ -4295,6 +4303,7 @@ namespace bpr::qt {
 				.Reason        = saidByTurn ? std::string{ } : reason.toStdString(),
 				.ResendOffered = !Run.StoppedForGood,
 				.LogShown      = LogShown,
+				.FullHead      = { .Delta = Run.DeltaFailure, .State = FullHead },
 			});
 			if (LogShown) {
 				const auto wrote = Run.Output.isEmpty() ? tr("The agent wrote nothing.") : Run.Output;
@@ -4344,7 +4353,32 @@ namespace bpr::qt {
 			present_banner();
 			return;
 		case core::chat_notice_action::stop: stop_run(); return;
+		// [[BPR-NNNN]]. The window reaches the clone link host, which runs
+		// the fetch and says how it stands (`present_full_head`).
+		case core::chat_notice_action::fetch_full_head:
+			if (FullHeadIntents.Fetch) {
+				FullHeadIntents.Fetch();
+			}
+			return;
+		case core::chat_notice_action::stop_full_head_fetch:
+			if (FullHeadIntents.Stop) {
+				FullHeadIntents.Stop();
+			}
+			return;
 		}
+	}
+
+	void agent_tab_view::present_full_head(const core::full_head_fetch_state aState)
+	{
+		if (!alive() || FullHead == aState) {
+			return;
+		}
+		FullHead = aState;
+		// A fetch that ends says so even after the card was closed.
+		if (aState != core::full_head_fetch_state::none) {
+			StoppedDismissed = false;
+		}
+		present_banner();
 	}
 
 	void agent_tab_view::fit_log()

@@ -342,6 +342,17 @@ namespace {
 			   "a delta failure of none is never written");
 		expect(!parse_operation_diagnosis("action=workspace_materialize failure=none process=none exit=none duration_ms=9 count=0 written=0 read_back=0 source=pull_request_files sparse=1 clone=1 clone_head=0 git=none git_error=none delta_failure=too_large"),
 			   "a delta failure always names Git's class");
+
+		// [[BPR-NNNN]]. The reviewer's Fetch the full head is a clone line that
+		// names how it ended, never a path or Git's words.
+		const auto fetched = operation_diagnosis{ .Action = operation_action::head_fetch, .Failure = operation_failure::connection_failed, .DurationMilliseconds = 5U };
+		expect(family(operation_action::head_fetch) == operation_diagnosis_family::clone_scan && describe(fetched).starts_with("action=head_fetch failure=connection_failed")
+				   && parse_operation_diagnosis(describe(fetched)) == fetched,
+			   "a fetch of the full head says how it ended, and reads back");
+		for (const auto failure : { operation_failure::sign_in_refused, operation_failure::fetch_failed, operation_failure::cancelled, operation_failure::none }) {
+			expect(valid(operation_diagnosis{ .Action = operation_action::head_fetch, .Failure = failure }), "each way it ends is a clone line");
+		}
+		expect(!valid(operation_diagnosis{ .Action = operation_action::head_fetch, .Failure = operation_failure::too_large }), "it has no size limit to reach");
 	}
 
 	/// [[BPR-2321]]. A seed from the linked clone names its outcome, each

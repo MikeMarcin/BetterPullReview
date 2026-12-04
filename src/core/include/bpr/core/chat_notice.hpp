@@ -2,6 +2,7 @@
 #define BPR_SRC_CORE_INCLUDE_BPR_CORE_CHAT_NOTICE_HPP
 
 #include "bpr/core/chat_header.hpp"
+#include "bpr/core/operation_diagnosis.hpp"
 
 #include <cstdint>
 #include <string>
@@ -73,6 +74,11 @@ namespace bpr::core {
 		toggle_log,
 		/// Stop the running turn.
 		stop,
+		/// [[BPR-NNNN]]. Fetch the pull request's head for the agent's copy
+		/// without the per-file limit.
+		fetch_full_head,
+		/// [[BPR-NNNN]]. Stop that fetch.
+		stop_full_head_fetch,
 	};
 
 	/// \brief One choice on a notice.
@@ -146,6 +152,46 @@ namespace bpr::core {
 	/// its choices by the words on them.
 	[[nodiscard]] auto chat_moved_head_wait_words(std::string_view aRead, bool aContinueOffered = true) -> std::string;
 
+	/// \brief [[BPR-NNNN]]. Where the reviewer's fetch of the pull
+	/// request's head without the per-file limit stands.
+	enum class full_head_fetch_state : std::uint8_t {
+		/// Not asked for, or stopped.
+		none,
+		/// Fetching, with Stop.
+		fetching,
+		/// Fetched: the next question's copy holds the whole head.
+		fetched,
+		/// The last fetch failed.
+		failed,
+	};
+
+	/// \brief [[BPR-NNNN]]. What a chat observed of the last question's
+	/// copy and of the reviewer's fetch of the full head.
+	struct chat_full_head_facts
+	{
+		/// Why the delta the copy asked for was not used: `too_large` when
+		/// what the linked clone lacks of the head is over the per-file
+		/// limit, and the copy then held only the pull request's files or
+		/// the question stopped.
+		workspace_delta_failure Delta = workspace_delta_failure::none;
+		full_head_fetch_state   State = full_head_fetch_state::none;
+
+		auto operator==(const chat_full_head_facts&) const -> bool = default;
+	};
+
+	/// \brief [[BPR-NNNN]]. Whether the fetch of the full head, or its Stop,
+	/// is offered: only after a delta over the per-file limit (owner,
+	/// 2026-12-03: "At least give me the option to fetch without limits
+	/// manually to repair it"). Lifting the limit repairs no connection,
+	/// sign-in or other failure, so nothing is offered for one.
+	[[nodiscard]] auto full_head_fetch_offered(const chat_full_head_facts& aFacts) noexcept -> bool;
+
+	/// \brief [[BPR-NNNN]]. The card of a question the agent answered from
+	/// only the pull request's files because the delta was over the limit:
+	/// Fetch the full head, Stop while it runs, and what came of it. Says
+	/// nothing when no fetch is offered.
+	[[nodiscard]] auto plan_full_head_notice(const chat_full_head_facts& aFacts) -> chat_notice;
+
 	/// \brief What a chat observed of a run that stopped before answering.
 	struct chat_stopped_facts
 	{
@@ -158,10 +204,14 @@ namespace bpr::core {
 		bool ResendOffered = true;
 		/// What the run wrote is shown under the card.
 		bool LogShown = false;
+		/// [[BPR-NNNN]]. The stop's delta and the fetch of the full head.
+		chat_full_head_facts FullHead;
 	};
 
 	/// \brief The card of a run that stopped before answering: Resend, and
-	/// Show the log beside it.
+	/// Show the log beside it. [[BPR-NNNN]]. A stop over the per-file limit
+	/// offers Fetch the full head in Resend's place, Stop while it runs, and
+	/// Resend again once the head is fetched.
 	[[nodiscard]] auto plan_stopped_notice(const chat_stopped_facts& aFacts) -> chat_notice;
 
 	/// \brief What the chat says of its open session: nothing when it goes

@@ -142,6 +142,28 @@ namespace {
 					return { };
 				};
 			};
+			// [[BPR-NNNN]]. Fetch the full head, scripted the same way.
+			dependencies.FetchFullHead = [this]() -> std::optional<application::clone_link_dependencies::prepared_full_head> {
+				++Prepared;
+				auto prepared = application::clone_link_dependencies::prepared_full_head{ .Job = { }, .Head = core::git_commit_oid{ } };
+				if (!CanPrepare) {
+					return prepared;
+				}
+				prepared.Job = [this](const std::stop_token aStop) -> std::expected<void, application::managed_clone_error> {
+					++Runs;
+					while (!Release && !aStop.stop_requested()) {
+						std::this_thread::sleep_for(std::chrono::milliseconds{ 2 });
+					}
+					if (aStop.stop_requested()) {
+						return std::unexpected{ application::managed_clone_error{ application::managed_clone_failure::cancelled, { } } };
+					}
+					if (Outcome) {
+						return std::unexpected{ application::managed_clone_error{ *Outcome, { } } };
+					}
+					return { };
+				};
+				return prepared;
+			};
 			Host = std::make_unique<application::clone_link_host>(std::move(dependencies));
 		}
 
@@ -298,6 +320,62 @@ namespace {
 		expect(moved.wait([&moved] { return moved.Host->is_quiescent(); }) && moved.Store.Links.empty(), "and the stopped download links nothing");
 	}
 
+	/// \brief [[BPR-NNNN]]. Fetch the full head runs on its own worker:
+	/// fetching at once, one at a time, fetched, failed, stopped (offered
+	/// again), refused before it starts, and stopped by another repository.
+	void test_full_head_fetch()
+	{
+		using state = core::full_head_fetch_state;
+		auto f      = fixture{ };
+		f.Host->load();
+		f.Host->observe_repository(keepable());
+		f.settle();
+		f.Host->fetch_full_head();
+		expect(f.view().FullHead == state::fetching && f.view().FullHeadOf.has_value(), "it starts fetching at once, for the head it names");
+		f.Host->fetch_full_head();
+		expect(f.wait([&f] { return f.Runs == 1; }) && f.Prepared == 1, "a second press starts no other");
+		f.Release = true;
+		expect(f.wait([&f] { return f.view().FullHead == state::fetched; }), "it ends fetched");
+
+		auto failed    = fixture{ };
+		failed.Outcome = application::managed_clone_failure::connection_failed;
+		failed.Release = true;
+		failed.Host->load();
+		failed.Host->observe_repository(keepable());
+		failed.settle();
+		failed.Host->fetch_full_head();
+		expect(failed.wait([&failed] { return failed.view().FullHead == state::failed; }), "a failed fetch says so");
+
+		auto stopped = fixture{ };
+		stopped.Host->load();
+		stopped.Host->observe_repository(keepable());
+		stopped.settle();
+		stopped.Host->fetch_full_head();
+		expect(stopped.wait([&stopped] { return stopped.Runs == 1; }), "the fetch runs");
+		stopped.Host->stop_full_head_fetch();
+		expect(stopped.wait([&stopped] { return stopped.view().FullHead == state::none; }), "Stop ends it, and the fetch is offered again");
+
+		auto refused       = fixture{ };
+		refused.CanPrepare = false;
+		refused.Host->load();
+		refused.Host->observe_repository(keepable());
+		refused.settle();
+		refused.Host->fetch_full_head();
+		expect(refused.view().FullHead == state::failed && refused.Runs == 0, "a review that cannot fetch says so without starting");
+
+		auto moved = fixture{ };
+		moved.Host->load();
+		moved.Host->observe_repository(keepable());
+		moved.settle();
+		moved.Host->fetch_full_head();
+		expect(moved.wait([&moved] { return moved.Runs == 1; }), "the fetch runs again");
+		auto other       = keepable();
+		other.Repository = 43U;
+		moved.Host->observe_repository(other);
+		expect(moved.view().FullHead == state::none && !moved.view().FullHeadOf, "another repository stops it");
+		expect(moved.wait([&moved] { return moved.Host->is_quiescent(); }) && moved.view().FullHead == state::none, "and its end is not shown for it");
+	}
+
 	void test_folders_and_discovery()
 	{
 		auto f                                      = fixture{ };
@@ -395,6 +473,7 @@ auto main() -> int
 	test_folders_and_discovery();
 	test_choice_private_copy_and_checks();
 	test_kept_clone();
+	test_full_head_fetch();
 	std::cout << "clone-link-host-tests:pass\n";
 	return EXIT_SUCCESS;
 }

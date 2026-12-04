@@ -9102,8 +9102,14 @@ namespace {
 			value.State.DeltaFailure     = failure;
 			value.State.DeltaGit         = gitError;
 			const auto materialized      = run(value, clone);
-			expect(materialized.has_value() && *materialized == workspace && value.State.DeltaRequests.size() == 1U,
-				   "a delta that cannot be fetched still answers the question, with no manual pull");
+			// [[BPR-NNNN]]. The workspace says why its delta was not used, so a
+			// turn over the limit can offer Fetch the full head.
+			auto said                   = workspace;
+			said.Workspace.DeltaFailure = failure == application::git_smart_transport_failure::response_limit ? core::workspace_delta_failure::too_large
+				: failure == application::git_smart_transport_failure::network                                ? core::workspace_delta_failure::connection
+																											  : core::workspace_delta_failure::failed;
+			expect(materialized.has_value() && *materialized == said && value.State.DeltaRequests.size() == 1U && !value.State.DeltaRequests.front().WithoutFileLimit,
+				   "a delta that cannot be fetched still answers the question, with no manual pull, and says why; a question's delta keeps the limit");
 			expect(value.State.WorkspaceHeadFromClone == std::vector{ true, false } && value.State.WorkspaceDeltas.size() == 2U && !value.State.WorkspaceDeltas.back()
 					   && value.State.WorkspacePullRequestFiles.size() == 2U && value.State.WorkspacePullRequestFiles.back()
 					   && value.State.WorkspacePullRequestFiles.back()->size() == 1U && value.State.WorkspaceHistoryClones.size() == 2U
@@ -9126,6 +9132,63 @@ namespace {
 			const auto materialized     = run(value, clone);
 			expect(!materialized.has_value() && materialized.error() == application::agent_workspace_failure::cancelled && value.State.WorkspacePullRequestFiles.size() == 1U,
 				   "a cancelled delta makes no workspace from the pull request's files");
+		}
+		// [[BPR-NNNN]], owner 2026-12-03: "At least give me the option to fetch
+		// without limits manually to repair it". The reviewer's Fetch the full
+		// head asks the transport for the delta without the per-file limit,
+		// through the review's lease, and holds it: the next copy of that head
+		// for that clone uses it and fetches nothing. The clone is not written.
+		{
+			const auto fetch = [](fixture& aValue, const std::filesystem::path& aClone, const std::stop_token aStop = { }) {
+				auto fetched = std::optional<std::expected<void, application::managed_clone_error>>{ };
+				auto done    = std::atomic_bool{ false };
+				{
+					auto caller = std::jthread{ [&] {
+						const auto request = workspace_request_for(aValue.Host->state());
+						fetched            = aValue.Host->fetch_full_head(
+							{ .ApplicationSession = request.ApplicationSession, .Authority = request.Authority, .Head = request.Session.Binding.HeadOid, .Clone = aClone }, aStop);
+						done.store(true);
+					} };
+					while (!done.load()) {
+						if (aValue.Effects.pending() != 0U) {
+							aValue.Effects.run_next();
+						} else {
+							std::this_thread::yield();
+						}
+					}
+				}
+				return *fetched;
+			};
+			auto    log = std::make_shared<recording_epoch_log>();
+			fixture value{ { }, log };
+			establish_sparse_three_files(value);
+			const auto workspace        = owned_workspace_for(value.Host->state());
+			value.State.WorkspaceResult = workspace;
+			const auto head             = workspace_request_for(value.Host->state()).Session.Binding.HeadOid;
+			const auto fetched          = fetch(value, clone);
+			expect(fetched.has_value() && value.State.DeltaRequests.size() == 1U && value.State.DeltaRequests.front().WithoutFileLimit
+					   && value.State.DeltaRequests.front().Head == head && value.State.DeltaRequests.front().Clone == clone,
+				   "Fetch the full head asks for the session's head and the linked clone without the per-file limit");
+			const auto logged = [&log](const std::string_view aLine) {
+				return std::ranges::any_of(log->Events, [aLine](const application::diagnostic_event& aEvent) { return aEvent.Summary.text().starts_with(aLine); });
+			};
+			expect(logged("action=head_fetch failure=none"), "the log says the fetch ended, and nothing more");
+			const auto materialized = run(value, clone);
+			expect(materialized.has_value() && *materialized == workspace && value.State.DeltaRequests.size() == 1U && value.State.WorkspaceDeltas.size() == 2U
+					   && value.State.WorkspaceDeltas.back() && value.State.WorkspaceDeltas.back()->Head == head,
+				   "the next copy of that head for that clone indexes the held delta and fetches nothing");
+			const auto other = run(value, workspace_parent_directory() / "another-clone");
+			expect(other.has_value() && value.State.DeltaRequests.size() == 2U && !value.State.DeltaRequests.back().WithoutFileLimit,
+				   "another clone is not lent the held delta: its question fetches its own, with the limit");
+
+			value.State.DeltaFailure = application::git_smart_transport_failure::network;
+			const auto failed        = fetch(value, clone);
+			expect(!failed && failed.error().Failure == application::managed_clone_failure::connection_failed && logged("action=head_fetch failure=connection_failed"),
+				   "a fetch that fails says why, by its class");
+			std::stop_source stopped;
+			stopped.request_stop();
+			const auto cancelled = fetch(value, clone, stopped.get_token());
+			expect(!cancelled && cancelled.error().Failure == application::managed_clone_failure::cancelled, "a stopped fetch is cancelled");
 		}
 		{
 			fixture value;

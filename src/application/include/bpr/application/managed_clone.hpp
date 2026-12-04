@@ -68,6 +68,28 @@ namespace bpr::application {
 			&& aRequest.Destination == aRequest.Destination.lexically_normal() && aRequest.Destination.has_filename();
 	}
 
+	/// \brief [[BPR-NNNN]]. The reviewer's Fetch the full head: what the
+	/// linked clone lacks of the review's head, fetched through the review's
+	/// own lease without the per-file limit, and held by the host for the
+	/// agent's next copies of that head. The clone is read, never written.
+	struct full_head_fetch_request
+	{
+		core::application_session_id ApplicationSession;
+		core::pull_request_authority Authority;
+		/// The review's accepted head, which the review's copy holds.
+		core::git_commit_oid Head;
+		/// The linked clone's absolute folder, as a workspace borrows it.
+		std::filesystem::path Clone;
+
+		auto operator<=>(const full_head_fetch_request&) const = default;
+	};
+
+	[[nodiscard]] inline auto valid(const full_head_fetch_request& aRequest) noexcept -> bool
+	{
+		return aRequest.ApplicationSession.value() != 0U && core::valid(aRequest.Authority) && aRequest.Head.valid() && aRequest.Clone.is_absolute()
+			&& aRequest.Clone == aRequest.Clone.lexically_normal();
+	}
+
 	/// \brief Why a kept clone was not made, with the transport's own words
 	/// for the log; never a path or a credential.
 	struct managed_clone_error

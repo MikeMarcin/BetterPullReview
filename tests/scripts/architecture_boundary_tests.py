@@ -1597,6 +1597,38 @@ class ArchitectureBoundaryTests(unittest.TestCase):
                     "src/adapters/update/src/other.cpp": expression,
                 })
 
+    def test_only_kept_clone_and_full_head_fetch_drop_the_file_limit(self) -> None:
+        # [[BPR-NNNN]]. The kept clone's runner has no per-file limit: only
+        # the GitHub CLI Git transport launches on it, its delta only behind
+        # the request's WithoutFileLimit, and only the host's Fetch the full
+        # head asks for that.
+        transport = (
+            "auto a = make_github_cli_managed_clone_process_runner(Git);\n"
+            "auto b = make_github_cli_managed_clone_process_runner(Git);\n"
+            "auto result = acquire_delta(aRequest.Head, aRequest.Clone, stop.get_token(), step, aRequest.WithoutFileLimit);\n"
+            "auto cloneProcess = aWithoutFileLimit ? make_github_cli_managed_clone_process_runner(Git)\n"
+            "    : make_github_cli_git_acquisition_process_runner({ });\n"
+        )
+        path = "src/adapters/github/src/gh_cli_git_smart_transport.cpp"
+        result = self.run_check({path: transport})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        runner = "Only the kept clone and the reviewer's Fetch the full head"
+        for sources in (
+            {"src/adapters/github/src/other.cpp": "auto p = make_github_cli_managed_clone_process_runner(Git);\n"},
+            {path: transport.replace("aWithoutFileLimit ? ", "")},
+            {path: transport.replace(", aRequest.WithoutFileLimit)", ")")},
+            {path: transport + "auto c = make_github_cli_managed_clone_process_runner(Git);\n"},
+        ):
+            with self.subTest(sources=sources):
+                self.assert_failure(runner, sources)
+        unlimited = "Only the reviewer's Fetch the full head may ask"
+        for sources in (
+            {"src/application/src/other.cpp": "auto d = acquire_workspace_delta(actor, context, expected, head, clone, error, stop, true);\n"},
+            {"src/app/src/other.cpp": "request.WithoutFileLimit = true;\n"},
+        ):
+            with self.subTest(sources=sources):
+                self.assert_failure(unlimited, sources)
+
     def test_sha1_identities_have_one_collision_detecting_owner(self) -> None:
         # [[BPR-1450]]. Qt's plain SHA-1 serves only the pack checksum, and
         # only the core's sha1collisiondetection wrapper names a SHA-1 API.

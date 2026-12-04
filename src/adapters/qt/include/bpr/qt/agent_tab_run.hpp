@@ -9,6 +9,7 @@
 #include "bpr/core/agent_question.hpp"
 #include "bpr/core/agent_session.hpp"
 #include "bpr/core/launch_profile.hpp"
+#include "bpr/core/operation_diagnosis.hpp"
 
 #include <QString>
 
@@ -67,6 +68,9 @@ namespace bpr::qt {
 		bool ActivityReported = false;
 		/// It reads only the pull request's files.
 		bool FilesOnly = false;
+		/// [[BPR-NNNN]]. Why the last copy did not use the delta the linked
+		/// clone needed (`too_large`: over the per-file limit).
+		core::workspace_delta_failure DeltaFailure = core::workspace_delta_failure::none;
 		/// How the last run ended, and what it kept.
 		std::optional<application::agent_run_outcome>       Outcome;
 		QString                                             StopReason;
@@ -135,6 +139,15 @@ namespace bpr::qt {
 		/// [[BPR-2051]]. Open the one agent, model and effort picker (the
 		/// window's footer holds it), for a bare /model or /effort.
 		std::function<void()> OpenRunSettings;
+	};
+	/// \brief [[BPR-NNNN]]. What the Agent tab's Fetch the full head asks of
+	/// the window, which reaches the clone link host.
+	struct agent_tab_full_head_intents
+	{
+		/// Fetch the review's head for the agent without the per-file limit.
+		std::function<void()> Fetch;
+		/// Stop that fetch.
+		std::function<void()> Stop;
 	};
 	/// \brief RFC-BPR-0134 ([[BPR-2485]]). What a failed run's fix box asks
 	/// of the window, which reaches the agent list: the composition sets

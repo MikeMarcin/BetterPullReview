@@ -2406,6 +2406,13 @@ if(BPR_BUILD_AGENT_INTEGRATIONS)
     bpr_enable_warnings(test_agent_turn_fix)
     bpr_add_network_isolated_test(NAME qt_agent_turn_fix COMMAND test_agent_turn_fix)
     set_tests_properties(qt_agent_turn_fix PROPERTIES ENVIRONMENT "${bpr_qt_github_common_environment}" PASS_REGULAR_EXPRESSION "agent-turn-fix:pass" TIMEOUT 60)
+    # [[BPR-NNNN]]. Fetch the full head on the card of a question over the per-file limit.
+    bpr_add_executable(test_agent_full_head_fetch agent_full_head_fetch_tests.cpp)
+    target_link_libraries(test_agent_full_head_fetch PRIVATE BetterPullReview::AdapterQt BetterPullReview::Application)
+    bpr_enable_hardening(test_agent_full_head_fetch)
+    bpr_enable_warnings(test_agent_full_head_fetch)
+    bpr_add_network_isolated_test(NAME qt_agent_full_head_fetch COMMAND test_agent_full_head_fetch)
+    set_tests_properties(qt_agent_full_head_fetch PROPERTIES ENVIRONMENT "${bpr_qt_github_common_environment}" PASS_REGULAR_EXPRESSION "agent-full-head-fetch:pass" TIMEOUT 60)
     # [[BPR-2241]]. A restored report's byline says how its turn ended.
     bpr_add_executable(test_agent_restored_byline agent_restored_byline_tests.cpp)
     target_link_libraries(test_agent_restored_byline PRIVATE BetterPullReview::AdapterQt BetterPullReview::Application)

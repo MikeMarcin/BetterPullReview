@@ -488,7 +488,8 @@ namespace bpr::application {
 	/// clone is read and never written.
 	auto epoch_application_host::implementation::acquire_workspace_delta(const std::shared_ptr<authority_effect_actor>& aActor, const authority_context& aContext,
 																		 const git_cache_open_request& aExpected, const core::git_commit_oid& aHead,
-																		 const std::filesystem::path& aClone, core::git_clone_error& aGitError, const std::stop_token aStop)
+																		 const std::filesystem::path& aClone, core::git_clone_error& aGitError, const std::stop_token aStop,
+																		 const bool aWithoutFileLimit)
 		-> std::expected<std::shared_ptr<git_workspace_delta>, agent_workspace_error>
 	{
 		const auto held = run_on_actor<bool>(
@@ -513,7 +514,7 @@ namespace bpr::application {
 			.BaseRef            = aContext.Handoff.BaseRef,
 			.AcquisitionMode    = git_smart_acquisition_mode::sparse_commit_trees,
 		};
-		const auto request = git_smart_workspace_delta_request{ .Context = context, .Head = aHead, .Clone = aClone };
+		const auto request = git_smart_workspace_delta_request{ .Context = context, .Head = aHead, .Clone = aClone, .WithoutFileLimit = aWithoutFileLimit };
 		if (!aContext.Handoff.SmartGit || aContext.Handoff.SmartGit->revoked()) {
 			return std::unexpected{ agent_workspace_error{ agent_workspace_failure::unavailable,
 														   "BetterPullReview could not fetch the missing objects because the review's connection is unavailable. Reopen the review and resend.\n",
@@ -535,6 +536,102 @@ namespace bpr::application {
 			return std::unexpected{ delta_failure(git_smart_transport_error{ git_smart_transport_failure::malformed_response }) };
 		}
 		return std::move(*delta);
+	}
+
+	/// \brief [[BPR-NNNN]]. The reviewer's Fetch the full head, after a
+	/// question whose delta was over the per-file limit (owner, 2026-12-03:
+	/// "At least give me the option to fetch without limits manually to
+	/// repair it").
+	///
+	/// \details The same delta a question fetches, through the review's own
+	/// lease and under its identity checks, but on the kept clone's runner:
+	/// no per-file or time limit, cancelled by `aStop`. Only a head the
+	/// review's copy holds is fetched. The pack is held by the host, not
+	/// written to the clone, since a reviewer's clone is never written; the
+	/// next copy of that head for that clone indexes it instead of fetching.
+	/// Runs off the actor, on the caller's own worker; one log line says how
+	/// it ended, never a path or Git's words.
+	auto epoch_application_host::implementation::fetch_full_head(const full_head_fetch_request& aRequest, const std::stop_token aStop)
+		-> std::expected<void, managed_clone_error>
+	{
+		const auto watch  = operation_stopwatch{ };
+		const auto record = [this, &watch](const core::operation_failure aFailure) {
+			record_operation(DiagnosticLog.get(), { .Action = core::operation_action::head_fetch, .Failure = aFailure, .DurationMilliseconds = watch.milliseconds() });
+		};
+		record_operation(DiagnosticLog.get(), { .Action = core::operation_action::head_fetch }, true);
+		const auto refused = [&record](const managed_clone_failure aFailure, std::string aDetail) {
+			record(aFailure == managed_clone_failure::cancelled               ? core::operation_failure::cancelled
+					   : aFailure == managed_clone_failure::connection_failed ? core::operation_failure::connection_failed
+					   : aFailure == managed_clone_failure::sign_in_refused   ? core::operation_failure::sign_in_refused
+																			  : core::operation_failure::fetch_failed);
+			return std::unexpected{ managed_clone_error{ aFailure, std::move(aDetail) } };
+		};
+		if (!application::valid(aRequest)) {
+			return refused(managed_clone_failure::unavailable, "The request does not name a review and a clone.\n");
+		}
+		if (!begin_blob_call()) {
+			return refused(managed_clone_failure::cancelled, { });
+		}
+		struct fetch_call_guard final
+		{
+			implementation& Host;
+
+			~fetch_call_guard() { Host.finish_blob_call(); }
+		} call{ *this };
+		const auto key = cache_actor_key{
+			.Profile         = aRequest.Authority.Profile,
+			.ProfileRevision = aRequest.Authority.ProfileRevision,
+			.Host            = aRequest.Authority.Host,
+			.HostAuthority   = aRequest.Authority.HostAuthority,
+			.Account         = aRequest.Authority.Account,
+			.Repository      = aRequest.Authority.Repository,
+			.ObjectFormat    = aRequest.Head.algorithm(),
+			.Mode            = aRequest.Authority.Mode,
+		};
+		auto actor = std::shared_ptr<authority_effect_actor>{ };
+		{
+			std::scoped_lock lock{ CacheActorsMutex };
+			const auto       found = std::ranges::find(CacheActors, key, &decltype(CacheActors)::value_type::first);
+			if (found != CacheActors.end()) {
+				actor = found->second;
+			}
+		}
+		auto context = std::shared_ptr<authority_context>{ };
+		if (actor) {
+			std::scoped_lock lock{ actor->BlobAuthorityMutex };
+			context = actor->BlobContext.lock();
+		}
+		const auto authorization = blob_authority{ .ApplicationSession = aRequest.ApplicationSession, .Authority = aRequest.Authority };
+		if (!context || blob_authority_for(*context) != authorization || !sparse_review(*context)) {
+			return refused(managed_clone_failure::unavailable, "The review on screen cannot fetch its head: it is not read through GitHub CLI's sparse reads.\n");
+		}
+		const auto expected = git_cache_open_request{ .ApplicationSession = aRequest.ApplicationSession, .Authority = aRequest.Authority, .ObjectFormat = aRequest.Head.algorithm() };
+		auto       gitError = core::git_clone_error::none;
+		auto       fetched  = acquire_workspace_delta(actor, *context, expected, aRequest.Head, aRequest.Clone, gitError, aStop, true);
+		if (!fetched) {
+			const auto& error   = fetched.error();
+			const auto  failure = error.Code == agent_workspace_failure::cancelled || aStop.stop_requested() ? managed_clone_failure::cancelled
+				: error.Reason == agent_workspace_unavailable_reason::connection_failed                      ? managed_clone_failure::connection_failed
+				: error.Reason == agent_workspace_unavailable_reason::sign_in_refused                        ? managed_clone_failure::sign_in_refused
+																											 : managed_clone_failure::failed;
+			return refused(failure, error.Detail);
+		}
+		{
+			std::scoped_lock lock{ FullHeadMutex };
+			FullHead = held_full_head_delta{ .Authorization = authorization, .Head = aRequest.Head, .Clone = aRequest.Clone, .Delta = std::move(*fetched) };
+		}
+		record(core::operation_failure::none);
+		return { };
+	}
+
+	auto epoch_application_host::implementation::held_full_head(const blob_authority& aAuthorization, const core::git_commit_oid& aHead, const std::filesystem::path& aClone) const
+		-> std::shared_ptr<git_workspace_delta>
+	{
+		std::scoped_lock lock{ FullHeadMutex };
+		if (!FullHead || FullHead->Authorization != aAuthorization || FullHead->Head != aHead || FullHead->Clone != aClone.lexically_normal()) {
+			return nullptr;
+		}
+		return FullHead->Delta;
 	}
 
 	/// \brief [[BPR-1884]]. Fetches the pull request's head and base

@@ -118,7 +118,19 @@ the functional core or Qt presentation adapter.
   qualification.
 - The Git-object path keeps a 32 MiB per-file ceiling and supervises a
   96 MiB/128-entry temporary-store abort threshold. The latter
-  is not a hard aggregate disk quota. Snapshot-derived local refs do not
+  is not a hard aggregate disk quota. Two acquisitions run on the kept
+  clone's runner instead, which has no per-file, store or time limit and is
+  stopped only by its cancel: the kept clone's download and maintenance fetch
+  (BPR-1879, BPR-1884), and the reviewer's own Fetch the full head
+  ([[BPR-NNNN]]). The latter is the workspace delta with
+  `WithoutFileLimit`, asked for only by the host's `fetch_full_head` after a
+  question whose delta was over the limit, because the owner asked for a
+  manual repair ("At least give me the option to fetch without limits
+  manually to repair it", 2026-12-03): a clone far behind the head otherwise
+  leaves the agent only the pull request's files until it is pulled. Every
+  question's own delta keeps the limit, the delta's pack is held by the host
+  and the linked clone is never written. `architecture_boundaries` refuses any
+  other caller of that runner. Snapshot-derived local refs do not
   establish fresh remote refs; keep accepted-revision and pack verification.
 - Keep the CLI trust gaps as real evidence, not telemetry-only assumptions.
   The [threat model](../../../docs/architecture/security-threat-model.md)
