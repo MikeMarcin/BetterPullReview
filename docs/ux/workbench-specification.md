@@ -3900,7 +3900,9 @@ refused such a comment there, and "GitHub may not place a comment on this line.
 If it refuses, the comment is posted as a file comment that links to the line."
 while nothing is learned; a line GitHub accepted carries no mark. A published
 native thread at a line the core places outside the diff says in its Support
-details "GitHub accepted a comment outside the diff on this server." The server
+details "GitHub accepted a comment outside the diff on this server." When the
+placement arrives, the open card updates that note and keeps the reader's text
+selection, context menu and position. The server
 card's Details say, for the profile the card speaks for, the newest entry on its
 host that the core finds current, in any repository: "Comments outside the
 diff: accepted (learned 22 Oct from owner/repo, GitHub Enterprise Server

@@ -1363,7 +1363,7 @@ namespace bpr::qt {
 		void               paint_timeline(QPainter& aPainter, const QRect& aClip);
 		[[nodiscard]] auto timeline_path_at(QPoint aViewportPoint) const -> const timeline_line*;
 		void               rebuild_open_card();
-		void               relayout_read_state();
+		void               relayout_preserving_reader();
 		void               measure_cards();
 		bool               GeometryPending = false;
 		void               choose(std::size_t aCard, bool aOpen);

@@ -155,8 +155,9 @@ int main(int aArgc, char** aArgv)
 	expect(static_cast<bool>(releaseRead), "the durable read completion can be held while opening the reply menu");
 	notes->open_thread(thread.Id);
 	QApplication::processEvents();
-	auto* const lineButton = notes->open_card()->findChild<QToolButton*>(QStringLiteral("threadShowLine"));
-	expect(lineButton != nullptr && lineButton->isEnabled(), "the Discuss thread offers its line button");
+	const auto heldCard   = QPointer<QWidget>{ notes->open_card() };
+	const auto lineButton = QPointer<QToolButton>{ heldCard->findChild<QToolButton*>(QStringLiteral("threadShowLine")) };
+	expect(lineButton && lineButton->isEnabled(), "the Discuss thread offers its line button");
 	const auto artifactRoot = qEnvironmentVariable("BPR_SETUP_ARTIFACT_ROOT");
 	if (!artifactRoot.isEmpty()) {
 		expect(QDir{ }.mkpath(artifactRoot) && window.grab().save(artifactRoot + QStringLiteral("/discuss-review-button.png")), "the visible Discuss controls are saved");
@@ -164,25 +165,25 @@ int main(int aArgc, char** aArgv)
 	// [[BPR-1384]]. Right-click the comment itself, where the reader
 	// owns the event; its menu was separate from the thread's menu.
 	auto readers = std::vector<qt::markdown_body_view*>{ };
-	for (auto* const widget : notes->open_card()->findChildren<QWidget*>()) {
+	for (auto* const widget : heldCard->findChildren<QWidget*>()) {
 		if (auto* const reader = dynamic_cast<qt::markdown_body_view*>(widget)) {
 			readers.push_back(reader);
 		}
 	}
 	const auto reply = std::ranges::find_if(readers, [&](const qt::markdown_body_view* aReader) { return aReader->original_body() == thread.Posts[1U].Body.toStdString(); });
 	expect(reply != readers.end(), "the reply has its real Markdown reader");
-	auto* const replyBody = (*reply)->rendered_view();
-	auto        context   = QContextMenuEvent{ QContextMenuEvent::Mouse, QPoint{ 5, 5 }, replyBody->viewport()->mapToGlobal(QPoint{ 5, 5 }) };
-	QApplication::sendEvent(replyBody->viewport(), &context);
+	const auto  heldBody = QPointer<QTextEdit>{ (*reply)->rendered_view() };
+	auto* const viewport = heldBody->viewport();
+	auto        context  = QContextMenuEvent{ QContextMenuEvent::Mouse, QPoint{ 5, 5 }, viewport->mapToGlobal(QPoint{ 5, 5 }) };
+	QApplication::sendEvent(viewport, &context);
 	QApplication::processEvents();
-	auto* const replyMenu = (*reply)->findChild<QMenu*>(QStringLiteral("markdownReaderContextMenu"));
+	expect(heldCard && heldCard == notes->open_card() && heldBody, "opening the reply menu keeps the current reader");
+	auto* const replyMenu = heldBody->findChild<QMenu*>(QStringLiteral("markdownReaderContextMenu"));
 	expect(replyMenu != nullptr, "right-clicking the reply opens the reader's context menu");
 	expect(replyMenu->isVisible(), "the immediate reply menu is visible before the read completes");
-	const auto heldCard     = QPointer<QWidget>{ notes->open_card() };
 	const auto heldMenu     = QPointer<QMenu>{ replyMenu };
-	const auto heldBody     = QPointer<QTextEdit>{ replyBody };
-	const auto heldCursor   = replyBody->textCursor();
-	const auto heldPosition = replyBody->mapTo(notes->viewport(), QPoint{ });
+	const auto heldCursor   = heldBody->textCursor();
+	const auto heldPosition = heldBody->mapTo(notes->viewport(), QPoint{ });
 	releaseRead();
 	wait_for([&] {
 		const auto card = std::ranges::find(notes->cards(), thread.Id, &qt::thread_card::Id);
@@ -201,7 +202,7 @@ int main(int aArgc, char** aArgv)
 		expect(replyMenu->grab().save(artifactRoot + QStringLiteral("/discuss-reply-context-menu.png")), "the reply's actual context menu is saved");
 	}
 	expect(inReview != menuActions.end() && (*inReview)->isEnabled(), "the reply's own context menu offers Open in Review");
-	expect(lineButton->text() == QStringLiteral("Open in Review") && lineButton->isVisible(), "the Discuss button explicitly names Open in Review");
+	expect(lineButton && lineButton->text() == QStringLiteral("Open in Review") && lineButton->isVisible(), "the Discuss button explicitly names Open in Review");
 	replyMenu->hide();
 	(*inReview)->trigger();
 	QApplication::processEvents();

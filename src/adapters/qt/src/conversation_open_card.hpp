@@ -441,6 +441,8 @@ namespace bpr::qt {
 		std::function<void()> EditNewer;
 		/// \brief Updates durable read marks without replacing readers or their menus.
 		void present_read_state(const thread_card& aCard);
+		/// \brief Updates the support note when the GitHub diff observation arrives.
+		void present_support_note(const thread_card& aCard);
 		/// \brief RFC-BPR-0127, owner look v003. My draft reply in this
 		/// thread, shown in its Reply field with its words and the state
 		/// control; nothing when none stands. Updated in place.
@@ -538,6 +540,7 @@ namespace bpr::qt {
 		QBoxLayout*              HeaderRow           = nullptr;
 		QWidget*                 NewPill             = nullptr;
 		QWidget*                 NewRule             = nullptr;
+		QLabel*                  SupportNote         = nullptr;
 		QToolButton*             MarkRead            = nullptr;
 		int                      NewPillPosition     = 0;
 		std::size_t              UnreadCount         = 0U;
