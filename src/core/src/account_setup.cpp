@@ -611,6 +611,100 @@ namespace bpr::core {
 		return aState.Automatic && (aState.Phase == account_setup_phase::choosing_server || aState.Phase == account_setup_phase::choosing_way);
 	}
 
+	auto stable_name(const home_account_presence aPresence) noexcept -> std::string_view
+	{
+		switch (aPresence) {
+		case home_account_presence::signed_out:  return "signed_out";
+		case home_account_presence::connecting:  return "connecting";
+		case home_account_presence::signed_in:   return "signed_in";
+		case home_account_presence::unreachable: return "unreachable";
+		}
+		return "signed_out";
+	}
+
+	auto stable_name(const account_unreachable_cause aCause) noexcept -> std::string_view
+	{
+		switch (aCause) {
+		case account_unreachable_cause::unknown:        return "unknown";
+		case account_unreachable_cause::network:        return "network";
+		case account_unreachable_cause::authentication: return "authentication";
+		case account_unreachable_cause::github_cli:     return "github_cli";
+		case account_unreachable_cause::server:         return "server";
+		case account_unreachable_cause::interrupted:    return "interrupted";
+		}
+		return "unknown";
+	}
+
+	auto account_unreachable_cause_of(const github_reason_code aReason) noexcept -> account_unreachable_cause
+	{
+		switch (aReason) {
+		case github_reason_code::none:                          return account_unreachable_cause::unknown;
+		case github_reason_code::network_unavailable:
+		case github_reason_code::timed_out:                     return account_unreachable_cause::network;
+		case github_reason_code::authentication_failed:
+		case github_reason_code::permission_denied:
+		case github_reason_code::vault_unavailable:
+		case github_reason_code::completion_identity_mismatch:  return account_unreachable_cause::authentication;
+		case github_reason_code::cli_unavailable:               return account_unreachable_cause::github_cli;
+		case github_reason_code::cancelled:                     return account_unreachable_cause::interrupted;
+		case github_reason_code::invalid_profile:
+		case github_reason_code::session_in_progress:
+		case github_reason_code::session_required:
+		case github_reason_code::invalid_repository:
+		case github_reason_code::invalid_pull_request_number:
+		case github_reason_code::pull_request_load_in_progress:
+		case github_reason_code::no_active_pull_request:
+		case github_reason_code::capability_unknown:
+		case github_reason_code::capability_unsupported:
+		case github_reason_code::stale_completion:
+		case github_reason_code::api_version_unsupported:
+		case github_reason_code::capability_unavailable:
+		case github_reason_code::rate_limited:
+		case github_reason_code::malformed_response:
+		case github_reason_code::response_too_large:
+		case github_reason_code::certificate_rejected:
+		case github_reason_code::redirect_rejected:             return account_unreachable_cause::server;
+		}
+		return account_unreachable_cause::server;
+	}
+
+	auto decide_home_account(const home_account_facts& aFacts) noexcept -> home_account_decision
+	{
+		auto decision = home_account_decision{ };
+		switch (aFacts.Status) {
+		case github_status::establishing_session:
+			decision.Presence = home_account_presence::connecting;
+			return decision;
+		case github_status::session_ready:
+		case github_status::loading_pull_request:
+		case github_status::pull_request_ready:
+		case github_status::pull_request_failed:
+		case github_status::pull_request_cancelled:
+			if (aFacts.PublicPreview) {
+				decision.BeginsSetup = true;
+				return decision;
+			}
+			decision.Presence            = home_account_presence::signed_in;
+			decision.KeepsAccountSurface = true;
+			return decision;
+		case github_status::session_failed:
+		case github_status::session_cancelled:
+			if (!aFacts.AccountChosen || aFacts.PublicPreview) {
+				decision.BeginsSetup = true;
+				return decision;
+			}
+			decision.Presence              = home_account_presence::unreachable;
+			decision.Cause                 = aFacts.Status == github_status::session_cancelled ? account_unreachable_cause::interrupted : account_unreachable_cause_of(aFacts.Reason);
+			decision.KeepsAccountSurface   = true;
+			decision.RechecksAutomatically = decision.Cause == account_unreachable_cause::network;
+			return decision;
+		case github_status::no_profile:
+			break;
+		}
+		decision.BeginsSetup = true;
+		return decision;
+	}
+
 	auto transition_account_setup(const account_setup_state& aState, const account_setup_event& aEvent) -> account_setup_transition
 	{
 		return std::visit(

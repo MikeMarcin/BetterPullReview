@@ -2246,8 +2246,18 @@ namespace bpr::qt {
 
 		void open_settings(settings_page aPage);
 		/// \brief Opens the account setup for a host (empty: from its first step).
-		void               open_sign_in(std::string aHostname = { }, bool aCliOnly = false);
-		void               connect_github_profile(core::host_profile_id aProfile);
+		void open_sign_in(std::string aHostname = { }, bool aCliOnly = false);
+		void connect_github_profile(core::host_profile_id aProfile);
+		/// \brief [[BPR-NNNN]]. What the core decided Home says about the
+		/// window's account: signed out, connecting, signed in, or chosen but
+		/// unreachable, with the cause.
+		[[nodiscard]] auto home_account() const -> core::home_account_decision;
+		/// \brief [[BPR-NNNN]]. Connects the unreachable account again, as Try
+		/// again and Home's own recheck do. Does nothing while it is not.
+		void retry_unreachable_account();
+		/// \brief [[BPR-NNNN]]. Home's own recheck of an account the network
+		/// could not reach; inactive otherwise.
+		[[nodiscard]] auto account_recheck_timer() const noexcept -> QTimer*;
 		[[nodiscard]] auto settings() const noexcept -> settings_window*;
 		[[nodiscard]] auto settings_action() const noexcept -> QAction*;
 		/// \brief [[BPR-1567]]. Help → Keyboard Shortcuts, on Command-/ (Ctrl+/).
@@ -2624,6 +2634,8 @@ namespace bpr::qt {
 		[[nodiscard]] auto comparing_off_current_head() const -> bool;
 		void               apply_review_details_visibility();
 		void               update_home_landing();
+		/// \brief [[BPR-NNNN]]. The unreachable account card's words and Home's recheck.
+		void present_unreachable_account(const core::home_account_decision& aAccount);
 		/// \brief [[BPR-0775]]. Puts the landing above the bar as the return row,
 		/// or under it as the first-launch card.
 		void place_home_landing();
@@ -3763,18 +3775,20 @@ namespace bpr::qt {
 		workbench_central_splitter*                      CentralSplitter = nullptr;
 		pending_panes                                    PendingPanes;
 		/// [[BPR-1575]]. Both refreshes and what their presentation holds.
-		core::refresh_state                                          PullRefresh;
-		core::refresh_state                                          HomeRefresh;
-		core::pull_request_refresh_observation                       RefreshBaseline;
-		core::pull_request_refresh_observation                       RefreshLatest;
-		std::optional<core::pull_request_read_delta>                 RefreshEnded;
-		std::optional<core::provider_snapshot_id>                    RefreshSnapshot;
-		std::optional<std::uint32_t>                                 RefreshRetryAfter;
-		std::vector<core::pull_request_ref>                          HomeRefs;
-		std::vector<core::pull_request_ref>                          HomeBaseline;
-		std::optional<core::refresh_cause>                           AutomaticRefreshCause;
-		bool                                                         RefreshReadSeen = false;
-		std::optional<core::refresh_changes>                         ElsewhereChanges;
+		core::refresh_state                          PullRefresh;
+		core::refresh_state                          HomeRefresh;
+		core::pull_request_refresh_observation       RefreshBaseline;
+		core::pull_request_refresh_observation       RefreshLatest;
+		std::optional<core::pull_request_read_delta> RefreshEnded;
+		std::optional<core::provider_snapshot_id>    RefreshSnapshot;
+		std::optional<std::uint32_t>                 RefreshRetryAfter;
+		std::vector<core::pull_request_ref>          HomeRefs;
+		std::vector<core::pull_request_ref>          HomeBaseline;
+		std::optional<core::refresh_cause>           AutomaticRefreshCause;
+		bool                                         RefreshReadSeen = false;
+		std::optional<core::refresh_changes>         ElsewhereChanges;
+		/// [[BPR-NNNN]]. Checks an unreachable account again by itself.
+		QTimer*                                                      AccountRecheckTimer = nullptr;
 		QTimer*                                                      HomeSlowTimer       = nullptr;
 		bool                                                         HomeRefreshAsked    = false;
 		bool                                                         PullSettledCue      = false;

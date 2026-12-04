@@ -169,6 +169,9 @@ namespace bpr::qt {
 		/// authenticated", or the display name and login.
 		[[nodiscard]] auto active_account_text() const -> std::string;
 		[[nodiscard]] auto status() const noexcept -> core::github_status;
+		/// \brief [[BPR-NNNN]]. The reason the presented diagnostic was given
+		/// for; none while none is presented.
+		[[nodiscard]] auto diagnostic_reason() const noexcept -> core::github_reason_code;
 		/// \brief The failure a remembered grant was kept through, while the
 		/// session it failed is the one presented; none otherwise.
 		[[nodiscard]] auto kept_grant_reason() const noexcept

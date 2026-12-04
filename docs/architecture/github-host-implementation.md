@@ -2415,3 +2415,14 @@ revalidation event, so native grant rotation can restart validation without
 being confused with a repeated connection gesture.
 Failure restores ordinary setup/retry; Quit drains cancelled validation without
 changing the remembered choice ([BPR-1514](../issues/60-done/BPR-1514-home-cli-loading-add-connection-race.md)).
+A failed or cancelled session on a chosen account is not the first run
+([BPR-NNNN](../issues/60-done/BPR-NNNN-unreachable-account-is-not-first-run.md)):
+`core::decide_home_account` keeps the account (Home's lists stay, the
+automatic first-run setup is not begun, and one Home began before the check
+finished is ended) and names the cause from the session's reason: the
+network (unreachable server or timeout), authentication, gh, the server's
+answer, or an interrupted check. Home's card offers Try again, which
+reactivates the same profile, and, for the network, checks again by itself
+every `account_reachability_recheck_seconds`. Nothing remembered is written on
+a failure. A `gh api --include` run that fails with nothing on standard output
+never had an answer and is classified as the network, not a malformed response.

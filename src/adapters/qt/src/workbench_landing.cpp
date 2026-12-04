@@ -346,6 +346,25 @@ namespace bpr::qt {
 			set_close_idle();
 			setAccessibleDescription(Title->text() + QStringLiteral(" ") + Body->text());
 			break;
+		case landing_state::account_unreachable:
+			// [[BPR-NNNN]]. The card that stood while the account was checked
+			// stays in place and says what became of it: the account is still
+			// the window's, so the way forward is to try again, not to sign in.
+			Title->setText(ProblemTitle.isEmpty() ? QStringLiteral("Can't reach GitHub") : ProblemTitle);
+			Body->setText(ProblemBody);
+			Primary->setText(QStringLiteral("Try again"));
+			Primary->setAccessibleName(QStringLiteral("Try again"));
+			Primary->setAccessibleDescription(QStringLiteral("Connects the same account again."));
+			Secondary->setText(QStringLiteral("Accounts && hosts"));
+			Secondary->setAccessibleName(QStringLiteral("Accounts and hosts"));
+			Secondary->setAccessibleDescription(QStringLiteral(
+				"Opens the account's settings, where it can be signed out or another account added."));
+			Tertiary->setText({ });
+			Tertiary->setAccessibleName({ });
+			Tertiary->setAccessibleDescription({ });
+			set_close_idle();
+			setAccessibleDescription(Title->text() + QStringLiteral(" ") + Body->text());
+			break;
 		case landing_state::choose_pull_request:
 			// Nothing is offered; the hidden buttons carry no stale names a
 			// reader or a selector could find.
@@ -390,9 +409,10 @@ namespace bpr::qt {
 
 	void workbench_landing::apply_arrangement()
 	{
-		const auto signingIn = State == landing_state::sign_in;
-		const auto card      = signingIn || State == landing_state::connecting;
-		const auto review    = State == landing_state::back_to_review;
+		const auto signingIn   = State == landing_state::sign_in;
+		const auto unreachable = State == landing_state::account_unreachable;
+		const auto card        = signingIn || unreachable || State == landing_state::connecting;
+		const auto review      = State == landing_state::back_to_review;
 		// The first-launch card holds the primary under its sentence; the
 		// Active review card holds it, then its ×, at its right ([[BPR-1843]]).
 		Aside->removeWidget(Primary);
@@ -423,8 +443,8 @@ namespace bpr::qt {
 		ReviewTitleLabel->setVisible(review && !ReviewTitle.isEmpty());
 		Body->setVisible(card || review);
 		Title->setWordWrap(!review);
-		Primary->setVisible(signingIn || review);
-		Secondary->setVisible(signingIn && GithubCliAvailable);
+		Primary->setVisible(signingIn || unreachable || review);
+		Secondary->setVisible((signingIn && GithubCliAvailable) || unreachable);
 		Tertiary->setVisible(signingIn);
 		Close->setVisible(review);
 		Column->setSpacing(review ? 2 : 8);
@@ -534,6 +554,18 @@ namespace bpr::qt {
 		}
 		ReviewIdentity = aIdentity;
 		if (State == landing_state::back_to_review) {
+			set_state(State);
+		}
+	}
+
+	void workbench_landing::set_account_problem(const QString& aTitle, const QString& aBody)
+	{
+		if (ProblemTitle == aTitle && ProblemBody == aBody) {
+			return;
+		}
+		ProblemTitle = aTitle;
+		ProblemBody  = aBody;
+		if (State == landing_state::account_unreachable) {
 			set_state(State);
 		}
 	}
@@ -711,7 +743,7 @@ namespace bpr::qt {
 			return;
 		}
 		// Only the first-launch card is drawn otherwise.
-		if (State != landing_state::sign_in && State != landing_state::connecting) {
+		if (State != landing_state::sign_in && State != landing_state::connecting && State != landing_state::account_unreachable) {
 			return;
 		}
 		// A card on the window's ground: Base inside a Mid rule, one 8-point radius.

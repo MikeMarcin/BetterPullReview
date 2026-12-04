@@ -5,6 +5,7 @@
 #include "bpr/adapters/sqlite/remembered_connection_store.hpp"
 #include "bpr/qt/device_authorization_panel.hpp"
 #include "bpr/qt/github_session_panel.hpp"
+#include "bpr/qt/home_list.hpp"
 #include "bpr/qt/server_card.hpp"
 #include "bpr/qt/workbench_landing.hpp"
 #include "bpr/qt/workbench_window.hpp"
@@ -197,8 +198,12 @@ namespace {
 		options.Offline->Offline.store(true);
 		released->store(true);
 		wait_for([&] { return application->window().session_panel()->status() == core::github_status::session_failed; }, "delayed network refusal reaches its terminal");
-		expect(application->window().home_landing()->state() == qt::landing_state::sign_in && application->window().github_connect_action()->isEnabled(),
-			   "failed validation restores connection recovery controls");
+		// [[BPR-NNNN]]. A remembered account the network refused is still the
+		// window's: Home says it is unreachable, never the first run.
+		wait_for([&] { return application->window().home_account().Cause == core::account_unreachable_cause::network; }, "the refusal's reason reaches Home");
+		wait_for([&] { return application->window().account_setup()->projection().State.Phase == core::account_setup_phase::idle; }, "no first-run setup stands over the account");
+		expect(application->window().home_landing()->state() == qt::landing_state::account_unreachable && application->window().github_connect_action()->isEnabled(),
+			   "failed validation shows the unreachable account with its recovery controls, not the first run");
 		const auto refused = core::select_remembered_connection(*store->load({ }));
 		expect(refused && refused->Profile == row.Profile && refused->Account == row.Account, "failed load keeps the exact remembered choice");
 		options.Offline->Offline.store(false);
@@ -338,6 +343,113 @@ namespace {
 		expect(application->window().session_panel()->status() == core::github_status::no_profile, "Forget leaves the next launch signed out");
 		stop(application);
 	}
+	/// [[BPR-NNNN]]. A gh account on a GitHub Enterprise server, remembered
+	/// with its server kept, launched while the server cannot be reached (down
+	/// for maintenance, or off the VPN). Home shows the account unreachable
+	/// with the network as the cause, never the first run; nothing saved
+	/// changes; Try again and Home's own recheck reconnect it once the
+	/// server answers.
+	void unreachable_enterprise_cli()
+	{
+		QTemporaryDir temporary;
+		auto          options              = app::detail::github_public_path_fixture_options{ };
+		options.ApplicationDataRoot        = e2e::private_data_root(temporary);
+		options.IndependentWindowReads     = true;
+		options.RepeatReadSessions         = true;
+		options.Offline                    = std::make_shared<app::detail::github_offline_fixture>();
+		options.GithubCliDiscoveryAccounts = std::vector<app::detail::github_public_path_fixture_options::github_cli_discovery_account>{ { .Hostname = "ghe.example.invalid", .Login = "octo-reviewer" } };
+		QTimer consent;
+		refuse_questions(consent);
+		auto  application = start(options, app::detail::github_public_path_fixture::ghes_3_18);
+		auto& window      = application->window();
+		window.show();
+		window.home_action()->trigger();
+		QApplication::processEvents();
+		auto plan     = e2e::account_setup_driver::plan{ };
+		plan.Server   = core::account_setup_server::enterprise;
+		plan.Hostname = "ghe.example.invalid";
+		auto driver   = e2e::account_setup_driver{ window, std::move(plan) };
+		driver.begin();
+		wait_for([&] { return window.session_panel()->status() == core::github_status::session_ready && !window.account_setup()->isVisible(); }, "the enterprise gh account connects");
+		window.open_settings(qt::settings_page::accounts_and_hosts);
+		QApplication::processEvents();
+		{
+			const auto cards = window.server_cards();
+			auto*      card  = *std::ranges::find_if(cards, [](const auto* aCard) { return aCard->hostname() == "ghe.example.invalid"; });
+			if (!card->remember_switch()->isChecked()) {
+				card->remember_switch()->click();
+			}
+			wait_for([&] { return card->forget_button()->isVisibleTo(card); }, "the enterprise server is kept");
+		}
+		auto store = adapters::sqlite::make_remembered_connection_store(*options.ApplicationDataRoot, core::default_bpr_profile_id);
+		wait_for([&] { auto saved=store->load({}); return saved && core::select_remembered_connection(*saved).has_value(); }, "the gh account is remembered");
+		stop(application);
+		const auto before = *store->load({ });
+		const auto row    = *core::select_remembered_connection(before);
+
+		// The server is down: every request fails on the network.
+		options.Offline->Offline.store(true);
+		options.GithubCliDiscoveryAccounts->clear();
+		application   = start(options, app::detail::github_public_path_fixture::ghes_3_18);
+		auto& offline = application->window();
+		offline.resize(1280, 820);
+		offline.show();
+		if (!offline.showing_home()) {
+			offline.home_action()->trigger();
+		}
+		wait_for([&] { return offline.session_panel()->status() == core::github_status::session_failed; }, "the remembered account's check fails on the network");
+		wait_for([&] { return offline.home_account().Cause == core::account_unreachable_cause::network; }, "Home is told the network was the cause");
+		wait_for([&] { return offline.account_setup()->projection().State.Phase == core::account_setup_phase::idle; }, "no first-run setup stands over the account");
+		if (!offline.showing_home()) {
+			offline.home_action()->trigger();
+		}
+		QApplication::processEvents();
+		const auto* landing = offline.home_landing();
+		expect(offline.home_account().Presence == core::home_account_presence::unreachable && !offline.home_account().BeginsSetup,
+			   "the core decides unreachable, not unconfigured");
+		expect(offline.showing_home() && landing->isVisible() && landing->state() == qt::landing_state::account_unreachable
+				   && landing->title_label()->text() == QStringLiteral("Can't reach ghe.example.invalid")
+				   && landing->body_label()->text().contains(QStringLiteral("GitHub CLI account on ghe.example.invalid"))
+				   && landing->primary_button()->isVisible() && landing->primary_button()->text() == QStringLiteral("Try again")
+				   && landing->secondary_button()->isVisible() && !landing->tertiary_button()->isVisible()
+				   && !offline.account_setup()->isVisible(),
+			   "Home shows the enterprise account unreachable with Try again, never the first-run Sign in");
+		expect(offline.home_list()->queue_shown(), "Home's lists stay for the unreachable account");
+		expect(offline.session_panel()->active_profile() == row.Profile, "the unreachable account is the remembered one");
+		expect(offline.account_recheck_timer() != nullptr && offline.account_recheck_timer()->isActive(), "Home will check the account again by itself");
+		const auto capture = qEnvironmentVariable("BPR_UNREACHABLE_ACCOUNT_CAPTURE");
+		if (!capture.isEmpty()) {
+			expect(offline.grab().save(capture, "PNG"), "offscreen unreachable capture is written");
+		}
+
+		// Try again while the server is still down fails the same way.
+		const auto refusals = options.Offline->WireRefusals.load();
+		landing->primary_button()->click();
+		wait_for([&] { return options.Offline->WireRefusals.load() > refusals && offline.session_panel()->status() == core::github_status::session_failed && offline.home_account().Cause == core::account_unreachable_cause::network; },
+				 "Try again checks the server again");
+		expect(landing->state() == qt::landing_state::account_unreachable, "a second failure stays unreachable");
+		const auto kept = store->load({ });
+		expect(kept && *kept == before, "a failed connection changes nothing saved");
+
+		// The server answers again; Home's own recheck reconnects it.
+		options.Offline->Offline.store(false);
+		wait_for([&] { return offline.account_recheck_timer()->isActive(); }, "the recheck is waiting");
+		offline.account_recheck_timer()->start(1);
+		wait_for([&] { return offline.session_panel()->status() == core::github_status::session_ready; }, "Home's recheck reconnects the account once the server answers");
+		QApplication::processEvents();
+		expect(offline.session_panel()->active_profile() == row.Profile && landing->state() == qt::landing_state::choose_pull_request && !offline.account_recheck_timer()->isActive(),
+			   "the same account is back, signed in, and the recheck stops");
+		offline.open_settings(qt::settings_page::accounts_and_hosts);
+		QApplication::processEvents();
+		{
+			const auto cards = offline.server_cards();
+			auto*      card  = *std::ranges::find_if(cards, [](const auto* aCard) { return aCard->hostname() == "ghe.example.invalid"; });
+			expect(card->remember_switch()->isChecked(), "the kept enterprise server is still kept");
+		}
+		stop(application);
+		consent.stop();
+	}
+
 	void native_replacement_and_legacy()
 	{
 		QTemporaryDir temporary;
@@ -606,6 +718,7 @@ try {
 	run();
 	failed_cli_connect();
 	forget_server();
+	unreachable_enterprise_cli();
 	native_replacement_and_legacy();
 	reset_everything_disconnects_github_cli();
 	reset_signs_out_a_native_sign_in(core::profile_data_reset::connections);

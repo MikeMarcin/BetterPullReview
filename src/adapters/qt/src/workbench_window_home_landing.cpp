@@ -1,3 +1,4 @@
+#include "bpr/core/account_setup.hpp"
 #include "bpr/core/file_progress_mark.hpp"
 #include "bpr/core/home_filter.hpp"
 #include "bpr/core/review_comment_range.hpp"
@@ -85,6 +86,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <functional>
 #include <initializer_list>
@@ -383,13 +385,16 @@ namespace bpr::qt {
 		}
 		// Home hosts the empty state. Which way in it
 		// offers follows the session: an account first, then a pull request.
-		const auto status   = SessionPanel->status();
-		const auto signedIn = session_signed_in();
+		const auto status = SessionPanel->status();
 		// [[BPR-0732]]. A public-preview session is signed in for the
 		// window's chrome but has no account: no queue, no picker, and the
 		// same card and bar as before the session, since the bar is what
 		// opened it.
-		const auto account   = signedIn && !PublicPreviewSignedOut;
+		// [[BPR-NNNN]]. The core decides. An account the server could not be
+		// reached for is still the window's: its lists stay, and Home says
+		// it is unreachable rather than showing the first run.
+		const auto decided   = home_account();
+		const auto account   = decided.KeepsAccountSurface;
 		const auto comparing = ComparisonSurface != nullptr
 			&& ComparisonSurface->current_result() != nullptr;
 		const auto loading = status == core::github_status::loading_pull_request;
@@ -419,7 +424,8 @@ namespace bpr::qt {
 				: QString{ });
 		const auto landing = status == core::github_status::establishing_session ? landing_state::connecting
 			: opened                                                             ? landing_state::back_to_review
-			: account                                                            ? landing_state::choose_pull_request
+			: decided.Presence == core::home_account_presence::signed_in         ? landing_state::choose_pull_request
+			: decided.Presence == core::home_account_presence::unreachable       ? landing_state::account_unreachable
 																				 : landing_state::sign_in;
 		// [[BPR-1843]]. Opening another pull request from Home lets the open
 		// review go before the new one arrives. Its card's place is held,
@@ -447,11 +453,12 @@ namespace bpr::qt {
 			HomeLandingHold = 0;
 		}
 		HomeLanding->set_held_height(HomeLandingHold);
+		present_unreachable_account(decided);
 		HomeLanding->set_state(landing);
 		// RFC-BPR-0032 amendment r1. Signed out, Home begins the account setup
 		// in place of the first-launch card. Beginning asks the host for
 		// nothing; the setup's first step is the reviewer's choice.
-		if (landing == landing_state::sign_in && AccountSetupDispatch && !AccountSetupBeginning && AccountSetup != nullptr
+		if (landing == landing_state::sign_in && decided.BeginsSetup && AccountSetupDispatch && !AccountSetupBeginning && AccountSetup != nullptr
 			&& AccountSetup->projection().State.Phase == core::account_setup_phase::idle) {
 			AccountSetupBeginning = true;
 			auto automatic        = core::begin_account_setup{ };
@@ -1008,6 +1015,104 @@ namespace bpr::qt {
 			|| status == core::github_status::pull_request_cancelled;
 	}
 
+	auto workbench_window::home_account() const -> core::home_account_decision
+	{
+		auto facts = core::home_account_facts{ };
+		if (SessionPanel != nullptr) {
+			facts.Status        = SessionPanel->status();
+			facts.AccountChosen = SessionPanel->active_profile().has_value();
+			facts.Reason        = SessionPanel->diagnostic_reason();
+		}
+		facts.PublicPreview = PublicPreviewSignedOut;
+		return core::decide_home_account(facts);
+	}
+
+	void workbench_window::present_unreachable_account(const core::home_account_decision& aAccount)
+	{
+		const auto unreachable = aAccount.Presence == core::home_account_presence::unreachable;
+		if (unreachable && SessionPanel != nullptr && HomeLanding != nullptr) {
+			const auto  host    = QString::fromStdString(SessionPanel->active_host_text());
+			const auto  active  = SessionPanel->active_profile();
+			const auto* option  = active.has_value() ? SessionPanel->profile_option(*active) : nullptr;
+			const auto  cli     = option != nullptr && option->Transport == application::github_profile_transport::github_cli;
+			const auto  named   = host.isEmpty() ? QStringLiteral("GitHub") : host;
+			const auto  account = cli ? QStringLiteral("Your GitHub CLI account on %1").arg(named) : QStringLiteral("Your account on %1").arg(named);
+			auto        title   = QStringLiteral("Can't connect to %1").arg(named);
+			auto        body    = QStringLiteral("%1 could not be connected. It is still set up here; try again.").arg(account);
+			switch (aAccount.Cause) {
+			case core::account_unreachable_cause::network:
+				title = QStringLiteral("Can't reach %1").arg(named);
+				body  = QStringLiteral("%1 is still set up here, but the server didn't answer. Check your network or VPN; "
+									   "Home tries again every minute.")
+							.arg(account);
+				break;
+			case core::account_unreachable_cause::authentication:
+				title = QStringLiteral("%1 didn't accept your account").arg(named);
+				body  = cli ? QStringLiteral("%1 was refused, or gh could not give its sign-in. Run gh auth status to check it, then try again.").arg(account)
+							: QStringLiteral("%1 was refused, or its sign-in could not be read. Try again, or sign in again in Accounts & hosts.").arg(account);
+				break;
+			case core::account_unreachable_cause::github_cli:
+				title = QStringLiteral("GitHub CLI isn't available");
+				body  = QStringLiteral("%1 is still set up here, but gh could not be run. Check that GitHub CLI is installed, then try again.").arg(account);
+				break;
+			case core::account_unreachable_cause::server:
+				body = QStringLiteral("%1 is still set up here, but the server's answer could not be used. Try again later; "
+									  "Accounts & hosts has the details.")
+						   .arg(account);
+				break;
+			case core::account_unreachable_cause::interrupted:
+				title = QStringLiteral("Not connected to %1").arg(named);
+				body  = QStringLiteral("%1 is still set up here. Checking it was stopped before it finished; try again.").arg(account);
+				break;
+			case core::account_unreachable_cause::unknown:
+				break;
+			}
+			HomeLanding->set_account_problem(title, body);
+			// Home began the first run by itself before the account's check
+			// finished. The account is the window's after all, so that setup
+			// ends; one the reviewer asked for stays.
+			if (AccountSetupDispatch && AccountSetup != nullptr && !AccountSetupBeginning
+				&& core::account_setup_superseded(AccountSetup->projection().State)) {
+				AccountSetupBeginning = true;
+				AccountSetupDispatch(core::finish_account_setup{ });
+				AccountSetupBeginning = false;
+			}
+		}
+		if (AccountRecheckTimer == nullptr) {
+			AccountRecheckTimer = new QTimer{ this };
+			AccountRecheckTimer->setObjectName(QStringLiteral("workbenchAccountRecheckTimer"));
+			AccountRecheckTimer->setSingleShot(true);
+			connect(AccountRecheckTimer, &QTimer::timeout, this, [this] {
+				// A window hidden or in the reviewer's setup waits another round.
+				if (isVisible() && !account_setup_shown()) {
+					retry_unreachable_account();
+				} else if (home_account().RechecksAutomatically) {
+					AccountRecheckTimer->start(std::chrono::seconds{ core::account_reachability_recheck_seconds });
+				}
+			});
+		}
+		if (!aAccount.RechecksAutomatically) {
+			AccountRecheckTimer->stop();
+		} else if (!AccountRecheckTimer->isActive()) {
+			AccountRecheckTimer->start(std::chrono::seconds{ core::account_reachability_recheck_seconds });
+		}
+	}
+
+	void workbench_window::retry_unreachable_account()
+	{
+		if (SessionPanel == nullptr || home_account().Presence != core::home_account_presence::unreachable || !SessionPanel->connect_enabled()) {
+			return;
+		}
+		if (const auto profile = SessionPanel->active_profile(); profile.has_value()) {
+			connect_github_profile(*profile);
+		}
+	}
+
+	auto workbench_window::account_recheck_timer() const noexcept -> QTimer*
+	{
+		return AccountRecheckTimer;
+	}
+
 	auto workbench_window::home_session_line() const -> QString
 	{
 		// [[BPR-0775]]. RFC-BPR-0032's session line. The session projection
@@ -1032,6 +1137,10 @@ namespace bpr::qt {
 		if (SessionPanel != nullptr && SessionPanel->status() == core::github_status::establishing_session) {
 			return host.isEmpty() ? QStringLiteral("Connecting.")
 								  : QStringLiteral("Connecting to %1.").arg(host);
+		}
+		if (home_account().Presence == core::home_account_presence::unreachable) {
+			return host.isEmpty() ? QStringLiteral("Not connected. The account is kept.")
+								  : QStringLiteral("Not connected to %1. The account is kept.").arg(host);
 		}
 		return QStringLiteral("Not signed in. Public pull requests open read-only.");
 	}

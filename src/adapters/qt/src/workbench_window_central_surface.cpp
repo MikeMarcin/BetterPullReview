@@ -476,11 +476,20 @@ namespace bpr::qt {
 			}
 			if (HomeLanding->state() == landing_state::sign_in) {
 				begin_selected_sign_in();
+				return;
+			}
+			// [[BPR-NNNN]]. Try again: the same account, connected again.
+			if (HomeLanding->state() == landing_state::account_unreachable) {
+				retry_unreachable_account();
 			}
 		});
 		HomeLanding->set_secondary_dispatch([this] {
 			if (HomeLanding->state() == landing_state::sign_in) {
 				begin_github_cli_from_home();
+				return;
+			}
+			if (HomeLanding->state() == landing_state::account_unreachable) {
+				open_settings(settings_page::accounts_and_hosts);
 			}
 		});
 		HomeLanding->set_tertiary_dispatch([this] {
