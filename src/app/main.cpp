@@ -6393,6 +6393,14 @@ namespace {
 			tab->ask_button()->click();
 		};
 		const auto last = [tab] { return tab->turn_count() == 0U ? nullptr : tab->turn_fix(tab->turn_count() - 1U); };
+		// The card's Fix row scrolled into view, a little above its top.
+		const auto reveal = [tab](QWidget* aBox) {
+			auto* const scroll = tab->findChild<QScrollArea*>(QStringLiteral("agentConversationScroll"));
+			if (scroll != nullptr && scroll->widget() != nullptr && aBox != nullptr) {
+				scroll->verticalScrollBar()->setValue(std::max(0, aBox->mapTo(scroll->widget(), QPoint{ 0, 0 }).y() - 96));
+				QApplication::processEvents();
+			}
+		};
 		const auto idle = [tab] { return tab->turn_count() > 0U && tab->state() != bpr::qt::agent_tab_state::working && tab->turn_outcome(tab->turn_count() - 1U).has_value(); };
 		// Steps 0-5: Team Claude, then Antigravity launcher, on Edit agent.
 		const auto testOf = [&](const QString& aAgent, const QString& aName, const bool aFind) -> bool {
@@ -6459,10 +6467,12 @@ namespace {
 				}
 			} else if (aStep == aBase + 3 && idle() && last() != nullptr && last()->findChild<QPushButton*>(QStringLiteral("agentTurnTryFix")) != nullptr
 					   && last()->findChild<QPushButton*>(QStringLiteral("agentTurnTryFix"))->isEnabled()) {
+				reveal(last());
 				save(&aWindow, aName + QStringLiteral("-fix"));
 				last()->findChild<QPushButton*>(QStringLiteral("agentTurnTryFix"))->click();
 				next();
 			} else if (aStep == aBase + 4 && waited(1500) && idle() && last() != nullptr && last()->findChild<QPushButton*>(QStringLiteral("agentTurnKeepFix")) != nullptr) {
+				reveal(last());
 				save(&aWindow, aName + QStringLiteral("-keep"));
 				aStep  = aBase + 10;
 				aSince = automated_clock::now();
