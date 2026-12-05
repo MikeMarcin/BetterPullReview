@@ -95,6 +95,12 @@ namespace bpr::app {
 		/// branches and head); none otherwise. Author's worktree row is
 		/// offered from it.
 		void set_pull_request_checkout(std::optional<core::pull_request_checkout> aPullRequest);
+		/// \brief [[BPR-NNNN]]. Where agent setup's clone links and folders are
+		/// read, so Author's worktree row finds the clone the same way.
+		void set_clone_lookup(std::function<std::optional<application::clone_lookup>()> aClones);
+		/// \brief [[BPR-NNNN]]. The clone links or folders changed: the pull
+		/// request's worktree is looked for again.
+		void clone_links_changed();
 		/// \brief [[BPR-2460]]. The worktree host, for a course.
 		[[nodiscard]] auto worktrees() noexcept -> application::author_worktree_host&;
 

@@ -4,11 +4,17 @@
 #include <atomic>
 #include <mutex>
 #include <utility>
+#include <vector>
 
 namespace bpr::application {
 	namespace {
 		/// The most of Git's own words an outcome carries to the window.
 		constexpr std::size_t maximum_outcome_message_bytes = 2000U;
+		/// [[BPR-NNNN]]. The most clones found for a repository whose
+		/// worktrees are listed: the linked one and the first few scanned.
+		constexpr std::size_t maximum_listed_clones = 4U;
+		/// The most bytes of a worktree's `HEAD` read to check it.
+		constexpr std::uint64_t maximum_head_bytes = 4096U;
 
 		[[nodiscard]] auto refusal_for(const local_draft_open_error& aError) noexcept -> core::worktree_refusal
 		{
@@ -92,6 +98,26 @@ namespace bpr::application {
 			return core::same_hosted_repository(repository, aPullRequest.Repository);
 		}
 
+		/// [[BPR-NNNN]]. What the checked-out branch's upstream is to the pull
+		/// request, read with the author's own Git; none when it cannot be read.
+		[[nodiscard]] auto tracking_of(author_git_port* const aAuthorGit, const local_draft_discovery& aDiscovery, const core::pull_request_checkout& aPullRequest, const std::stop_token aStop)
+			-> core::branch_tracking
+		{
+			if (aAuthorGit == nullptr || aDiscovery.Branch.empty()) {
+				return core::branch_tracking::none;
+			}
+			const auto branches = aAuthorGit->branch_upstreams(aDiscovery.Root.Location, aStop);
+			if (!branches) {
+				return core::branch_tracking::none;
+			}
+			const auto branch = std::ranges::find(*branches, aDiscovery.Branch, &core::local_branch_upstream::Name);
+			if (branch == branches->end()) {
+				return core::branch_tracking::none;
+			}
+			const auto remotes = aDiscovery.Chain ? std::span<const core::hosted_destination>{ aDiscovery.Chain->Destinations } : std::span<const core::hosted_destination>{ };
+			return core::branch_tracking_of(aPullRequest, remotes, *branch);
+		}
+
 		[[nodiscard]] auto git_refusal(const author_git_error& aError, const core::worktree_refusal aOtherwise, author_worktree_outcome aOutcome) -> author_worktree_outcome
 		{
 			switch (aError.Failure) {
@@ -109,8 +135,8 @@ namespace bpr::application {
 	} // namespace
 
 	auto adopt_pull_request_worktree(local_draft_store& aStore, workspace_source_port& aSource, local_draft_git_port& aGit, const std::string_view aLocation,
-									 const core::pull_request_checkout& aPullRequest, core::local_draft_id aNewId, const std::int64_t aNow, const std::stop_token aStop)
-		-> author_worktree_outcome
+									 const core::pull_request_checkout& aPullRequest, core::local_draft_id aNewId, const std::int64_t aNow, const std::stop_token aStop,
+									 author_git_port* const aAuthorGit) -> author_worktree_outcome
 	{
 		auto outcome      = author_worktree_outcome{ };
 		outcome.Location  = std::string{ aLocation };
@@ -140,6 +166,7 @@ namespace bpr::application {
 			if (outcome.Refusal != core::worktree_refusal::none) {
 				return outcome;
 			}
+			facts.Tracking = tracking_of(aAuthorGit, discovery, aPullRequest, aStop);
 		}
 		const auto verdict = core::decide_worktree_choice(aPullRequest, facts);
 		outcome.Relation   = verdict.Relation;
@@ -184,7 +211,7 @@ namespace bpr::application {
 				}
 				draft = std::move(*retargeted);
 			}
-			auto associated = core::associate_draft(draft, draft.Version, association, aPullRequest.BaseRef, aNow);
+			auto associated = core::associate_renamed_draft(draft, draft.Version, association, aPullRequest.BaseRef, aNow);
 			if (!associated || !aStore.put(*associated, existing.Version, { })) {
 				return refuse(core::worktree_refusal::store);
 			}
@@ -208,7 +235,7 @@ namespace bpr::application {
 		if (!created) {
 			return refuse(core::worktree_refusal::store);
 		}
-		auto associated = core::associate_draft(*created, created->Version, association, aPullRequest.BaseRef, aNow);
+		auto associated = core::associate_renamed_draft(*created, created->Version, association, aPullRequest.BaseRef, aNow);
 		if (!associated || !aStore.put(*associated, std::nullopt, capture->Objects)) {
 			return refuse(core::worktree_refusal::store);
 		}
@@ -260,7 +287,8 @@ namespace bpr::application {
 				return git_refusal(fetched.error(), core::worktree_refusal::fetch_failed, std::move(outcome));
 			}
 		}
-		const auto hosted = aGit.ref_tip(aPlan.Clone, "refs/remotes/" + aPlan.HeadRemote + "/" + aPlan.Branch, aStop);
+		const auto tracking = aPlan.HeadTracking.empty() ? "refs/remotes/" + aPlan.HeadRemote + "/" + aPlan.Branch : aPlan.HeadTracking;
+		const auto hosted   = aGit.ref_tip(aPlan.Clone, tracking, aStop);
 		if (!hosted) {
 			return git_refusal(hosted.error(), core::worktree_refusal::fetch_failed, std::move(outcome));
 		}
@@ -304,6 +332,68 @@ namespace bpr::application {
 		return outcome;
 	}
 
+	auto list_clone_worktrees(author_git_port& aGit, const core::clone_candidate& aClone, const std::stop_token aStop) -> std::optional<core::clone_worktree_facts>
+	{
+		auto worktrees = aGit.list_worktrees(aClone.Path, aStop);
+		if (!worktrees) {
+			return std::nullopt;
+		}
+		auto branches = aGit.branch_upstreams(aClone.Path, aStop);
+		if (!branches) {
+			return std::nullopt;
+		}
+		return core::clone_worktree_facts{ .Clone = aClone.Path, .Remotes = aClone.Remotes, .Worktrees = std::move(*worktrees), .Branches = std::move(*branches) };
+	}
+
+	auto stable_name(const stale_worktree_reason aReason) noexcept -> std::string_view
+	{
+		switch (aReason) {
+		case stale_worktree_reason::missing:      return "missing";
+		case stale_worktree_reason::other_branch: return "other_branch";
+		}
+		return "missing";
+	}
+
+	auto recheck_associated_worktree(workspace_source_port& aSource, const associated_worktree& aWorktree, const std::stop_token aStop) -> std::optional<stale_worktree>
+	{
+		const auto stale = [&aWorktree](const stale_worktree_reason aReason, std::string aFound = { }) {
+			return std::optional{ stale_worktree{ .Worktree = aWorktree, .Reason = aReason, .Found = std::move(aFound) } };
+		};
+		auto session = aSource.open(aWorktree.Location, aStop);
+		if (!session) {
+			return session.error() == workspace_failure::missing ? stale(stale_worktree_reason::missing) : std::nullopt;
+		}
+		const auto& root = (*session)->observation();
+		if (root.Kind != core::workspace_root_kind::git_checkout && root.Kind != core::workspace_root_kind::git_linked_worktree) {
+			return stale(stale_worktree_reason::missing);
+		}
+		const auto head = (*session)->read_git(workspace_git_area::worktree, "HEAD", maximum_head_bytes, aStop);
+		if (!head) {
+			return std::nullopt;
+		}
+		auto branch = core::head_branch(std::string_view{ reinterpret_cast<const char*>(head->data()), head->size() });
+		if (branch != aWorktree.Branch) {
+			return stale(stale_worktree_reason::other_branch, std::move(branch));
+		}
+		return std::nullopt;
+	}
+
+	namespace {
+		/// The clone's remotes, read from its configuration as data.
+		[[nodiscard]] auto clone_remotes(workspace_source_port& aSource, const std::string_view aClone, const std::stop_token aStop) -> std::optional<std::vector<core::git_remote>>
+		{
+			auto session = aSource.open(aClone, aStop);
+			if (!session) {
+				return std::nullopt;
+			}
+			const auto config = (*session)->read_git(workspace_git_area::common, "config", core::maximum_clone_config_bytes, aStop);
+			if (!config) {
+				return std::nullopt;
+			}
+			return core::parse_git_config_remotes(std::string_view{ reinterpret_cast<const char*>(config->data()), config->size() });
+		}
+	} // namespace
+
 	struct author_worktree_host::implementation : std::enable_shared_from_this<implementation>
 	{
 		implementation(author_worktree_services aServices, effect_executor& aEffects, effect_executor& aAuthorGitLane, decision_executor& aDecisions, author_worktree_port& aPort)
@@ -326,10 +416,15 @@ namespace bpr::application {
 		/// The pull request the running work is for; another one drops its answer.
 		std::uint64_t Generation = 0U;
 		/// The newest plan asked for; an older answer is dropped.
-		std::uint64_t      PlanGeneration = 0U;
-		bool               Stopped        = false;
-		std::stop_source   Stop;
-		std::atomic_size_t Outstanding{ 0U };
+		std::uint64_t PlanGeneration = 0U;
+		/// [[BPR-NNNN]]. The newest look for the worktree, and the newest
+		/// check of the associated drafts; an older answer is dropped.
+		std::uint64_t                    DiscoveryGeneration   = 0U;
+		std::uint64_t                    AssociationGeneration = 0U;
+		std::vector<associated_worktree> AssociatedAsked;
+		bool                             Stopped = false;
+		std::stop_source                 Stop;
+		std::atomic_size_t               Outstanding{ 0U };
 
 		// Effect lane only.
 		std::mutex                            EffectMutex;
@@ -338,10 +433,12 @@ namespace bpr::application {
 
 		void publish()
 		{
+			const auto found = Projection.Discovery && Projection.Discovery->Selection.State != core::worktree_selection_state::none;
 			Projection.Offer = core::decide_worktree_offer({ .PullRequest  = Projection.PullRequest.has_value() && core::valid(*Projection.PullRequest),
 															 .Associated   = Projection.Associated.has_value(),
 															 .GitAvailable = Projection.GitAvailable,
-															 .Activity     = Projection.Activity });
+															 .Activity     = Projection.Activity,
+															 .Found        = found });
 			++Projection.Revision;
 			Port.publish(Projection);
 		}
@@ -387,7 +484,73 @@ namespace bpr::application {
 				none.Refusal = core::worktree_refusal::git_unavailable;
 				return none;
 			}
-			return adopt_pull_request_worktree(*Store, *Services.Source, *Reader, aLocation, aPullRequest, std::move(aNewId), aNow, aStop);
+			return adopt_pull_request_worktree(*Store, *Services.Source, *Reader, aLocation, aPullRequest, std::move(aNewId), aNow, aStop, Services.AuthorGit);
+		}
+
+		/// [[BPR-NNNN]]. Looks for the shown pull request's worktree: the
+		/// clones agent setup finds for its repository (effect lane), then
+		/// their worktrees through the author's Git (its lane), then the
+		/// core's pick. The caller publishes the start.
+		void discover()
+		{
+			const auto asked = ++DiscoveryGeneration;
+			Projection.Discovery.reset();
+			if (!Projection.PullRequest || !core::valid(*Projection.PullRequest) || !Services.Clones) {
+				return;
+			}
+			auto lookup = Services.Clones();
+			if (!lookup) {
+				return;
+			}
+			const auto& pullRequest = *Projection.PullRequest;
+			auto        repository  = clone_repository{ };
+			repository.Host         = pullRequest.Repository.Host;
+			repository.Owner        = pullRequest.Repository.Owner;
+			repository.Name         = pullRequest.Repository.Name;
+			Projection.Discovery    = author_worktree_discovery{ };
+			run(
+				Effects,
+				[asking = std::move(repository), clones = std::move(*lookup)](implementation&, const std::stop_token aStop) {
+					auto found = locate_repository_clones(asking, clones, aStop);
+					if (found.size() > maximum_listed_clones) {
+						found.resize(maximum_listed_clones);
+					}
+					return found;
+				},
+				[asked](implementation& aSelf, std::vector<located_clone> aFound) {
+					if (asked != aSelf.DiscoveryGeneration || !aSelf.Projection.Discovery || !aSelf.Projection.PullRequest) {
+						return;
+					}
+					auto& discovery = *aSelf.Projection.Discovery;
+					if (!aFound.empty()) {
+						discovery.Clone  = aFound.front().Clone.Path;
+						discovery.Linked = aFound.front().Linked;
+					}
+					if (aFound.empty() || aSelf.Services.AuthorGit == nullptr) {
+						discovery.State = worktree_discovery_state::done;
+						aSelf.publish();
+						return;
+					}
+					aSelf.run(
+						aSelf.AuthorGitLane,
+						[located = std::move(aFound), shown = *aSelf.Projection.PullRequest](implementation& aLane, const std::stop_token aStop) {
+							auto listed = std::vector<core::clone_worktree_facts>{ };
+							for (const auto& clone : located) {
+								if (auto facts = list_clone_worktrees(*aLane.Services.AuthorGit, clone.Clone, aStop)) {
+									listed.push_back(std::move(*facts));
+								}
+							}
+							return core::select_pull_request_worktree(shown, listed);
+						},
+						[asked](implementation& aLane, core::worktree_selection aSelection) {
+							if (asked != aLane.DiscoveryGeneration || !aLane.Projection.Discovery) {
+								return;
+							}
+							aLane.Projection.Discovery->Selection = std::move(aSelection);
+							aLane.Projection.Discovery->State     = worktree_discovery_state::done;
+							aLane.publish();
+						});
+				});
 		}
 
 		void finished(const std::uint64_t aGeneration, author_worktree_outcome aOutcome)
@@ -449,21 +612,77 @@ namespace bpr::application {
 		if (!same) {
 			++self.Generation;
 			++self.PlanGeneration;
+			++self.AssociationGeneration;
+			self.AssociatedAsked.clear();
 			self.Projection.Activity = core::worktree_activity::idle;
 			self.Projection.Associated.reset();
+			self.Projection.Stale.reset();
 			self.Projection.Planning.reset();
 			self.Projection.Outcome.reset();
 		}
+		// [[BPR-NNNN]]. A new pull request, or a new head (a commit match may
+		// change), is looked for again.
+		self.discover();
 		self.publish();
 	}
 
-	void author_worktree_host::set_associated(std::optional<core::local_draft_id> aDraft)
+	void author_worktree_host::set_associated(std::vector<associated_worktree> aWorktrees)
 	{
 		auto& self = *Implementation;
-		if (self.Stopped || self.Projection.Associated == aDraft) {
+		if (self.Stopped || (aWorktrees == self.AssociatedAsked && (!aWorktrees.empty() || !self.Projection.Associated))) {
 			return;
 		}
-		self.Projection.Associated = std::move(aDraft);
+		self.AssociatedAsked = aWorktrees;
+		const auto asked     = ++self.AssociationGeneration;
+		if (aWorktrees.empty() || self.Services.Source == nullptr) {
+			self.Projection.Associated = aWorktrees.empty() ? std::nullopt : std::optional{ aWorktrees.front().Draft };
+			self.Projection.Stale.reset();
+			self.publish();
+			return;
+		}
+		// [[BPR-NNNN]]. Each is checked before it is offered: still there, on
+		// its branch. The first that serves is the one opened.
+		self.run(
+			self.Effects,
+			[worktrees = aWorktrees](implementation& aSelf, const std::stop_token aStop) {
+				auto checks = std::vector<std::optional<stale_worktree>>{ };
+				for (const auto& worktree : worktrees) {
+					checks.push_back(recheck_associated_worktree(*aSelf.Services.Source, worktree, aStop));
+				}
+				return checks;
+			},
+			[asked, worktrees = aWorktrees](implementation& aSelf, std::vector<std::optional<stale_worktree>> aChecks) {
+				if (asked != aSelf.AssociationGeneration) {
+					return;
+				}
+				const auto serving = std::ranges::find_if(aChecks, [](const std::optional<stale_worktree>& aCheck) { return !aCheck.has_value(); });
+				if (serving != aChecks.end()) {
+					aSelf.Projection.Associated = worktrees[static_cast<std::size_t>(serving - aChecks.begin())].Draft;
+					aSelf.Projection.Stale.reset();
+				} else {
+					aSelf.Projection.Associated.reset();
+					aSelf.Projection.Stale = aChecks.front();
+					if (!aSelf.Projection.Discovery || aSelf.Projection.Discovery->State == worktree_discovery_state::done) {
+						aSelf.discover();
+					}
+				}
+				aSelf.publish();
+			});
+	}
+
+	void author_worktree_host::set_clone_lookup(std::function<std::optional<clone_lookup>()> aClones)
+	{
+		Implementation->Services.Clones = std::move(aClones);
+		look_again();
+	}
+
+	void author_worktree_host::look_again()
+	{
+		auto& self = *Implementation;
+		if (self.Stopped) {
+			return;
+		}
+		self.discover();
 		self.publish();
 	}
 
@@ -508,8 +727,35 @@ namespace bpr::application {
 				if (asked != aSelf.PlanGeneration) {
 					return;
 				}
-				aSelf.Projection.Planning = std::move(aPlanning);
-				aSelf.publish();
+				if (aPlanning.Refusal != core::worktree_refusal::none || aSelf.Services.AuthorGit == nullptr || !aSelf.Projection.PullRequest) {
+					aSelf.Projection.Planning = std::move(aPlanning);
+					aSelf.publish();
+					return;
+				}
+				// [[BPR-NNNN]]. A clone that already has a worktree on the pull
+				// request offers that one, and no plan for a second.
+				aSelf.run(
+					aSelf.AuthorGitLane,
+					[planning = std::move(aPlanning), pullRequest = *aSelf.Projection.PullRequest](implementation& aLane, const std::stop_token aStop) mutable {
+						const auto remotes = aLane.Services.Source != nullptr ? clone_remotes(*aLane.Services.Source, planning.Clone, aStop) : std::nullopt;
+						if (remotes) {
+							const auto clone = core::clone_candidate{ .Path = planning.Clone, .Folder = { }, .Remotes = *remotes, .Branch = { } };
+							if (auto facts = list_clone_worktrees(*aLane.Services.AuthorGit, clone, aStop)) {
+								planning.Existing = core::select_pull_request_worktree(pullRequest, std::vector{ std::move(*facts) });
+							}
+						}
+						if (planning.Existing.State != core::worktree_selection_state::none) {
+							planning.Plan.reset();
+						}
+						return planning;
+					},
+					[asked](implementation& aLane, author_worktree_planning aListed) {
+						if (asked != aLane.PlanGeneration) {
+							return;
+						}
+						aLane.Projection.Planning = std::move(aListed);
+						aLane.publish();
+					});
 			});
 	}
 

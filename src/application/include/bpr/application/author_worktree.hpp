@@ -2,6 +2,7 @@
 #define BPR_SRC_APPLICATION_INCLUDE_BPR_APPLICATION_AUTHOR_WORKTREE_HPP
 
 #include "bpr/application/author_git_port.hpp"
+#include "bpr/application/clone_link_host.hpp"
 #include "bpr/application/local_draft_discovery.hpp"
 #include "bpr/application/local_draft_store.hpp"
 #include "bpr/application/port.hpp"
@@ -15,6 +16,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <vector>
 
 /// \file
 /// \brief [[BPR-2460]]. Author's worktree for a pull request read from
@@ -58,9 +60,58 @@ namespace bpr::application {
 	/// worktree and branch, targeting the pull request's base and associated
 	/// with the pull request. Nothing in the folder changes.
 	/// \param aNewId A fresh 32-hex identity, used only if a draft is created.
+	/// \param aAuthorGit [[BPR-NNNN]]. The author's own Git, which reads the
+	/// branch's upstream so a branch tracking the head under another name is
+	/// the pull request's; null reads none.
 	[[nodiscard]] auto adopt_pull_request_worktree(local_draft_store& aStore, workspace_source_port& aSource, local_draft_git_port& aGit, std::string_view aLocation,
-												   const core::pull_request_checkout& aPullRequest, core::local_draft_id aNewId, std::int64_t aNow, std::stop_token aStop)
-		-> author_worktree_outcome;
+												   const core::pull_request_checkout& aPullRequest, core::local_draft_id aNewId, std::int64_t aNow, std::stop_token aStop,
+												   author_git_port* aAuthorGit = nullptr) -> author_worktree_outcome;
+
+	/// \brief [[BPR-NNNN]]. Lists a clone's worktrees and branches with the
+	/// author's own Git (read-only: `worktree list --porcelain` and
+	/// `for-each-ref`), with the remotes already read from its configuration.
+	/// None when Git could not answer.
+	[[nodiscard]] auto list_clone_worktrees(author_git_port& aGit, const core::clone_candidate& aClone, std::stop_token aStop) -> std::optional<core::clone_worktree_facts>;
+
+	/// \brief [[BPR-NNNN]]. Why a remembered worktree no longer serves its
+	/// pull request.
+	enum class stale_worktree_reason : std::uint8_t {
+		/// The folder is gone or holds no Git checkout.
+		missing,
+		/// It is checked out on another branch, or on none.
+		other_branch,
+	};
+	[[nodiscard]] auto stable_name(stale_worktree_reason aReason) noexcept -> std::string_view;
+
+	/// \brief [[BPR-NNNN]]. A draft associated with the shown pull request, as
+	/// Home's marks name it, to check before it is offered again.
+	struct associated_worktree
+	{
+		core::local_draft_id Draft;
+		std::string          Location;
+		/// The branch the draft prepares.
+		std::string Branch;
+
+		auto operator<=>(const associated_worktree&) const = default;
+	};
+
+	/// \brief [[BPR-NNNN]]. A remembered worktree that was checked and no
+	/// longer serves: what it was and what was found there.
+	struct stale_worktree
+	{
+		associated_worktree   Worktree;
+		stale_worktree_reason Reason = stale_worktree_reason::missing;
+		/// The branch found there; empty when none.
+		std::string Found;
+
+		auto operator<=>(const stale_worktree&) const = default;
+	};
+
+	/// \brief [[BPR-NNNN]]. Reads the worktree's `HEAD` (through the read-only
+	/// workspace port, no Git run) and says why it is stale, or none when it
+	/// is still on the draft's branch. A folder that cannot be read now is
+	/// not called stale.
+	[[nodiscard]] auto recheck_associated_worktree(workspace_source_port& aSource, const associated_worktree& aWorktree, std::stop_token aStop) -> std::optional<stale_worktree>;
 
 	/// \brief A set-up plan for a chosen clone, or why it cannot be one.
 	struct author_worktree_planning
@@ -72,6 +123,9 @@ namespace bpr::application {
 		std::string                              Clone;
 		std::string                              Parent;
 		std::optional<core::worktree_setup_plan> Plan;
+		/// [[BPR-NNNN]]. The clone's worktrees already on the pull request.
+		/// While any is, there is no plan: one is used, never a second made.
+		core::worktree_selection Existing;
 
 		auto operator<=>(const author_worktree_planning&) const = default;
 	};
@@ -85,6 +139,30 @@ namespace bpr::application {
 	/// `worktree add` (on the clone's own branch when it already has one that
 	/// is GitHub's or ahead of it). Stops at the first refusal.
 	[[nodiscard]] auto set_up_pull_request_worktree(author_git_port& aGit, const core::worktree_setup_plan& aPlan, std::stop_token aStop) -> author_worktree_outcome;
+
+	/// \brief [[BPR-NNNN]]. Where looking for the pull request's worktree stands.
+	enum class worktree_discovery_state : std::uint8_t {
+		/// The clones and their worktrees are being read.
+		looking,
+		done,
+	};
+
+	/// \brief [[BPR-NNNN]]. The pull request's worktree, looked for the way
+	/// agent setup looks for the repository's clone.
+	struct author_worktree_discovery
+	{
+		worktree_discovery_state State = worktree_discovery_state::looking;
+		/// The first clone found: the one linked for agent setup when it
+		/// still serves, else the first in the listed clone folders. Empty
+		/// when none was found.
+		std::string Clone;
+		bool        Linked = false;
+		/// Its worktrees (and those of any other clone found) already on the
+		/// pull request; none when the author's Git could not list them.
+		core::worktree_selection Selection;
+
+		auto operator<=>(const author_worktree_discovery&) const = default;
+	};
 
 	/// \brief The row and the set-up dialog, as the window shows them.
 	struct author_worktree_projection
@@ -100,7 +178,12 @@ namespace bpr::application {
 		std::optional<author_worktree_planning> Planning;
 		/// What the last Choose Existing… or Set Up came to.
 		std::optional<author_worktree_outcome> Outcome;
-		std::uint64_t                          Revision = 0U;
+		/// [[BPR-NNNN]]. What looking for the worktree found, once asked.
+		std::optional<author_worktree_discovery> Discovery;
+		/// [[BPR-NNNN]]. The worktree remembered for this pull request that
+		/// no longer serves; it is not offered, and the row says why.
+		std::optional<stale_worktree> Stale;
+		std::uint64_t                 Revision = 0U;
 
 		auto operator==(const author_worktree_projection&) const -> bool = default;
 	};
@@ -129,6 +212,9 @@ namespace bpr::application {
 		std::function<core::local_draft_id()> NewId;
 		/// Seconds since the epoch.
 		std::function<std::int64_t()> Now;
+		/// [[BPR-NNNN]]. The clone links and folders agent setup keeps, taken
+		/// on the decision lane; none when there is no such state.
+		std::function<std::optional<clone_lookup>()> Clones;
 	};
 
 	class author_worktree_host final
@@ -146,8 +232,17 @@ namespace bpr::application {
 		/// \brief The pull request the window shows, or none; another pull
 		/// request drops the plan and the last outcome.
 		void set_pull_request(std::optional<core::pull_request_checkout> aPullRequest);
-		/// \brief The draft already associated with the shown pull request, or none.
-		void set_associated(std::optional<core::local_draft_id> aDraft);
+		/// \brief [[BPR-NNNN]]. The drafts associated with the shown pull
+		/// request, in Home's order: each is checked (its folder still there,
+		/// on its branch) before the first that serves is offered. When none
+		/// does, the row says why and the worktree is looked for again.
+		void set_associated(std::vector<associated_worktree> aWorktrees);
+		/// \brief [[BPR-NNNN]]. Where agent setup's clone links and folders
+		/// are read from. Looks again for the shown pull request.
+		void set_clone_lookup(std::function<std::optional<clone_lookup>()> aClones);
+		/// \brief [[BPR-NNNN]]. Looks for the pull request's worktree again: the
+		/// clone links or folders changed.
+		void look_again();
 		/// \brief Choose Existing…: reads the folder and judges it.
 		void choose_existing(std::string aLocation);
 		/// \brief The set-up dialog's clone and destination: asks for the plan.

@@ -109,6 +109,7 @@
 #include <QPointer>
 #include <QProxyStyle>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QRectF>
 #include <QScreen>
 #include <QScrollArea>
@@ -2075,6 +2076,104 @@ namespace {
 		aWindow.author_worktree_setup()->cancel_button()->click();
 		process_events();
 		expect(aWindow.author_worktree_setup() == nullptr && dismissed == 1, "Cancel closes it and tells the host");
+
+		// [[BPR-NNNN]]. Found the way agent setup finds the clone: the row
+		// offers the found worktree in place of a set-up, and the dialog opens
+		// on that clone, says how it was found and lists the worktree.
+		const auto found   = core::worktree_candidate{ .Path   = "/work/engine-ranking",
+													   .Clone  = "/work/engine",
+													   .Branch = "ranking-local",
+													   .Head   = pullRequest.Head,
+													   .Basis  = core::worktree_match_basis::tracking_branch };
+		worktree.Discovery = application::author_worktree_discovery{ .State = application::worktree_discovery_state::looking };
+		worktree.Offer     = offered;
+		aWindow.present_author_worktree(worktree);
+		process_events();
+		expect(workflow->text().contains(QStringLiteral("Looking in your clones…")), "while it looks the row says so");
+		worktree.Discovery = application::author_worktree_discovery{ .State     = application::worktree_discovery_state::done,
+																	 .Clone     = "/work/engine",
+																	 .Linked    = true,
+																	 .Selection = { .State = core::worktree_selection_state::found, .Candidates = { found } } };
+		worktree.Offer     = core::decide_worktree_offer({ .PullRequest = true, .GitAvailable = true, .Found = true });
+		aWindow.present_author_worktree(worktree);
+		process_events();
+		expect(shown(row("authorUseFoundWorktree")) && row("authorUseFoundWorktree")->text() == QStringLiteral("Use Found Worktree…") && row("authorSetUpWorktree") == nullptr
+				   && shown(row("authorChooseWorktree")) && shownAsk(asked("workbenchAuthorUseFoundWorktree")) && !shownAsk(asked("workbenchAuthorSetUpWorktree")),
+			   "a worktree found in the clone is offered instead of a set-up, in the row and the ask");
+		expect(plain(workflow->text()).contains(QStringLiteral("Checked out at /work/engine-ranking")), "the row says where it is: " + plain(workflow->text()).toStdString());
+		planned.clear();
+		row("authorUseFoundWorktree")->click();
+		process_events();
+		auto* const prefilled = aWindow.author_worktree_setup();
+		expect(prefilled != nullptr && prefilled->clone_field()->text() == QStringLiteral("/work/engine") && planned == std::vector<std::pair<std::string, std::string>>{ { "/work/engine", "" } },
+			   "the dialog opens on the found clone and asks for its plan at once");
+		expect(prefilled->found_label()->isVisible() && prefilled->found_label()->text() == QStringLiteral("Found: the clone you linked for the agent's review of this repository."),
+			   "and says how it was found: " + prefilled->found_label()->text().toStdString());
+		auto existing     = application::author_worktree_planning{ };
+		existing.Clone    = "/work/engine";
+		existing.Existing = worktree.Discovery->Selection;
+		worktree.Planning = existing;
+		aWindow.present_author_worktree(worktree);
+		process_events();
+		auto* const choice = prefilled->candidates()->findChild<QRadioButton*>(QStringLiteral("authorWorktreeCandidate"));
+		expect(prefilled->candidates()->isVisible() && choice != nullptr && choice->isChecked()
+				   && plain(choice->text()) == QStringLiteral("/work/engine-ranking, on ranking-local, which tracks the pull request's branch"),
+			   "its worktree on the pull request is listed and chosen: " + (choice != nullptr ? plain(choice->text()).toStdString() : std::string{ }));
+		expect(prefilled->use_button()->isVisible() && prefilled->use_button()->isEnabled() && !prefilled->set_up_button()->isVisible() && !prefilled->commands()->isVisible()
+				   && !prefilled->parent_field()->isVisible(),
+			   "Use This Worktree stands in place of the set-up: no second worktree is offered");
+		chosen.clear();
+		prefilled->use_button()->click();
+		expect(chosen == std::vector<std::string>{ "/work/engine-ranking" }, "Use This Worktree adopts the one chosen");
+
+		// Two: the author chooses; nothing is chosen for them.
+		auto second       = found;
+		second.Path       = "/work/engine-other";
+		second.Branch     = "agent/search-ranking";
+		second.Basis      = core::worktree_match_basis::head_branch;
+		existing.Existing = { .State = core::worktree_selection_state::ambiguous, .Candidates = { found, second } };
+		worktree.Planning = existing;
+		worktree.Activity = core::worktree_activity::idle;
+		aWindow.present_author_worktree(worktree);
+		process_events();
+		const auto choices = prefilled->candidates()->findChildren<QRadioButton*>(QStringLiteral("authorWorktreeCandidate"));
+		expect(choices.size() == 2 && !prefilled->use_button()->isEnabled() && prefilled->clone_state()->text() == QStringLiteral("This clone has 2 worktrees on this pull request. Choose the one to use."),
+			   "two are listed, and Use waits for the author's choice");
+		choices[1]->click();
+		process_events();
+		expect(prefilled->use_button()->isEnabled(), "choosing one enables Use");
+
+		// The author names another clone: its own plan, with the set-up back.
+		prefilled->clone_field()->setText(QStringLiteral("/work/other"));
+		emit prefilled->clone_field()->editingFinished();
+		auto other        = application::author_worktree_planning{ };
+		other.Clone       = "/work/other";
+		other.Plan        = *core::plan_worktree_setup(pullRequest, "/work/other", remotes, "/work");
+		worktree.Planning = other;
+		aWindow.present_author_worktree(worktree);
+		process_events();
+		expect(!prefilled->found_label()->isVisible() && !prefilled->candidates()->isVisible() && prefilled->set_up_button()->isVisible() && prefilled->set_up_button()->isEnabled()
+				   && !prefilled->use_button()->isVisible(),
+			   "another clone the author names is planned as before, and can be set up");
+		prefilled->cancel_button()->click();
+		process_events();
+
+		// A remembered worktree that no longer serves says so, in plain ink.
+		worktree.Planning.reset();
+		worktree.Outcome.reset();
+		worktree.Stale = application::stale_worktree{ .Worktree = { .Draft = core::local_draft_id{ std::string(32U, '7') }, .Location = "/trees/engine-pr-7", .Branch = "agent/search-ranking" },
+													  .Reason   = application::stale_worktree_reason::other_branch,
+													  .Found    = "main" };
+		aWindow.present_author_worktree(worktree);
+		process_events();
+		reason = workflow->findChild<QLabel*>(QStringLiteral("authorWorktreeReason"));
+		expect(shown(reason)
+				   && plain(reason->text())
+					   == QStringLiteral("The worktree set up for this pull request, /trees/engine-pr-7, is on main now, not agent/search-ranking, so your clones were looked in again."),
+			   "a stale worktree says what was found there: " + (reason != nullptr ? plain(reason->text()).toStdString() : std::string{ }));
+		expect(shownAsk(aAsk.findChild<QLabel*>(QStringLiteral("workbenchAuthorAskReason"))), "and the ask says the same");
+		worktree.Stale.reset();
+		worktree.Discovery.reset();
 
 		// With the gestures gone, so are the buttons.
 		aWindow.set_author_worktree_dispatch({ });

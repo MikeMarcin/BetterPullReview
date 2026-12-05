@@ -1885,9 +1885,10 @@ if(EXISTS "${BPR_ROOT}/${author_git_runner_relative}")
     if(author_git_contents MATCHES "\"(--force|--force-with-lease|--force-if-includes|stash|checkout|switch|reset|rebase|merge|tag|branch|clean|gc|prune)\"")
         message(FATAL_ERROR "The author-Git runner may not name a force, stash, checkout, reset, rebase, merge, tag, branch or clean operation")
     endif()
-    foreach(required_author_boundary "GIT_TERMINAL_PROMPT" "CreateNewSession" "unix_descriptor_sweep::bound()" "kill_process_group_and_reap" "core::make_push_command(aCommand.Directory, aCommand.Url, aCommand.Branch)" "*rebuilt != aCommand"
-        "core::make_worktree_fetch_command(aCommand.Directory, aCommand.Remote, aCommand.Branches)"
-        "core::make_worktree_add_command(aCommand.Directory, aCommand.Path, aCommand.Branch, aCommand.Remote, aCommand.Create)")
+    foreach(required_author_boundary "GIT_TERMINAL_PROMPT" "CreateNewSession" "unix_descriptor_sweep::bound()" "kill_process_group_and_reap" "core::make_push_command(aCommand.Directory, aCommand.Url, aCommand.Branch, aCommand.Destination)" "*rebuilt != aCommand"
+        "core::make_worktree_fetch_command(aCommand.Directory, aCommand.Remote, aCommand.Branches, aCommand.PullRequest)"
+        "core::make_worktree_add_command(aCommand.Directory, aCommand.Path, aCommand.Branch, aCommand.Remote, aCommand.Create, aCommand.Start)"
+        "read_flags(core::worktree_list_arguments())")
         string(FIND "${author_git_contents}" "${required_author_boundary}" author_boundary_found)
         if(author_boundary_found LESS 0)
             message(FATAL_ERROR "The author-Git runner lost its ${required_author_boundary} boundary")
@@ -1897,6 +1898,7 @@ if(EXISTS "${BPR_ROOT}/${author_git_runner_relative}")
     # one `worktree add`. The runner names neither: it runs only the argument
     # vector the core rebuilds from the command's own clone, remote, branches
     # and folder, so it cannot be handed a clone, a pull or an added option.
+    # [[BPR-NNNN]]. Listing a clone's worktrees is the core's read too.
     if(author_git_contents MATCHES "\"(fetch|worktree|clone|pull|-b|-B|--detach)\"")
         message(FATAL_ERROR "The author-Git runner may not name a fetch, worktree, clone or pull itself; it runs the core's commands")
     endif()

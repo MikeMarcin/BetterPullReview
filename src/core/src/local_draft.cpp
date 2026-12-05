@@ -813,6 +813,22 @@ namespace bpr::core {
 		return draft;
 	}
 
+	auto associate_renamed_draft(const local_draft& aDraft, const std::uint64_t aExpectedVersion, local_draft_association aAssociation, const std::string_view aBaseRef,
+								 const std::int64_t aNow) -> std::expected<local_draft, draft_refusal>
+	{
+		if (aAssociation.HeadRef.empty() || aAssociation.HeadRef == aDraft.Branch) {
+			return associate_draft(aDraft, aExpectedVersion, std::move(aAssociation), aBaseRef, aNow);
+		}
+		// Judged against the draft's own branch, then given the head's name.
+		auto headRef         = std::move(aAssociation.HeadRef);
+		aAssociation.HeadRef = aDraft.Branch;
+		auto associated      = associate_draft(aDraft, aExpectedVersion, std::move(aAssociation), aBaseRef, aNow);
+		if (associated) {
+			associated->Association->HeadRef = std::move(headRef);
+		}
+		return associated;
+	}
+
 	auto drafts_in_preparation(const std::span<const local_draft> aDrafts) -> std::vector<std::size_t>
 	{
 		auto indexes = std::vector<std::size_t>{ };

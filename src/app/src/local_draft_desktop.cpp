@@ -922,15 +922,18 @@ namespace bpr::app {
 		const auto* const latest     = core::latest_candidate(*draft);
 		const auto&       repository = draft->Target.Target.Repository;
 		auto              subject    = application::local_changes_subject{
-			.Worktree    = draft->Worktree.Location,
-			.Branch      = draft->Branch,
-			.Clone       = draft->Chain.empty() ? draft->Worktree.Location : draft->Chain.back().Location,
-			.Remote      = draft->Target.Target.Remote,
-			.FallbackUrl = "https://" + repository.Host + "/" + repository.Owner + "/" + repository.Name + ".git",
-			.Target      = draft->Target.Target.Branch,
-			.Base        = latest != nullptr ? std::optional{ latest->Base } : std::nullopt,
-			.PullRequest = draft->Association ? std::optional{ draft->Association->Number } : std::nullopt,
-			.ConsentKey  = draft->Id.Value,
+			.Worktree = draft->Worktree.Location,
+			.Branch   = draft->Branch,
+			// [[BPR-NNNN]]. A pull request's head checked out under another
+			// local name is compared with, and pushed to, the head's own name.
+			.HostedBranch = draft->Association && draft->Association->HeadRef != draft->Branch ? draft->Association->HeadRef : std::string{ },
+			.Clone        = draft->Chain.empty() ? draft->Worktree.Location : draft->Chain.back().Location,
+			.Remote       = draft->Target.Target.Remote,
+			.FallbackUrl  = "https://" + repository.Host + "/" + repository.Owner + "/" + repository.Name + ".git",
+			.Target       = draft->Target.Target.Branch,
+			.Base         = latest != nullptr ? std::optional{ latest->Base } : std::nullopt,
+			.PullRequest  = draft->Association ? std::optional{ draft->Association->Number } : std::nullopt,
+			.ConsentKey   = draft->Id.Value,
 		};
 		if (!Changes->projection().Active || Changes->projection().Subject != subject) {
 			Changes->open(std::move(subject));
@@ -1029,7 +1032,9 @@ namespace bpr::app {
 		}
 		// A draft already associated with the shown pull request, on its own
 		// host: the row opens it instead of offering to set one up again.
-		auto        associated  = std::optional<core::local_draft_id>{ };
+		// [[BPR-NNNN]]. Every such draft, in Home's order: the host checks
+		// each is still there, on its branch, before it is offered.
+		auto        associated  = std::vector<application::associated_worktree>{ };
 		const auto& pullRequest = Worktrees->projection().PullRequest;
 		if (pullRequest) {
 			for (const auto& mark : HomeSeen.Marks) {
@@ -1038,12 +1043,25 @@ namespace bpr::app {
 				repository.Owner = mark.Owner;
 				repository.Name  = mark.Name;
 				if (mark.Number == pullRequest->Number && core::same_hosted_repository(repository, pullRequest->Repository)) {
-					associated = mark.Id;
-					break;
+					associated.push_back({ .Draft = mark.Id, .Location = mark.Location, .Branch = mark.Branch });
 				}
 			}
 		}
 		Worktrees->set_associated(std::move(associated));
+	}
+
+	void local_draft_desktop::set_clone_lookup(std::function<std::optional<application::clone_lookup>()> aClones)
+	{
+		if (!Closing && Worktrees) {
+			Worktrees->set_clone_lookup(std::move(aClones));
+		}
+	}
+
+	void local_draft_desktop::clone_links_changed()
+	{
+		if (!Closing && Worktrees) {
+			Worktrees->look_again();
+		}
 	}
 
 	auto local_draft_desktop::worktrees() noexcept -> application::author_worktree_host&

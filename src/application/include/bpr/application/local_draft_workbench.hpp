@@ -114,8 +114,12 @@ namespace bpr::application {
 		std::string          Host;
 		std::string          Owner;
 		std::string          Name;
-		std::uint64_t        Number                                     = 0;
-		auto                 operator<=>(const local_draft_mark&) const = default;
+		std::uint64_t        Number = 0;
+		/// [[BPR-NNNN]]. The draft's worktree and branch, so the pull
+		/// request's row can check it is still there before offering it.
+		std::string Location;
+		std::string Branch;
+		auto        operator<=>(const local_draft_mark&) const = default;
 	};
 	struct local_draft_home_projection
 	{

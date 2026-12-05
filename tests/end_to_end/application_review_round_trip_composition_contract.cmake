@@ -4351,8 +4351,15 @@ function(bpr_verify_app_source_tree app_source_root)
 	# main.cpp's tests-on worktree set-up probe also reports the
 	# publication area and whether a check started. No grant, provider,
 	# transport, mutation or publication path is added.
+	# [[BPR-NNNN]]: Author finds the pull request's clone through agent
+	# setup's lookup (window_construction.cpp hands the draft desktop the
+	# clone links and folders, window_agent_setup.cpp tells it when they
+	# change, window_composition.hpp holds what it last told) and main.cpp
+	# gains the tests-on `--author-clone-folder` look. Reads of local clones
+	# and the author's own Git only: no grant, provider, transport, mutation
+	# or publication path changes.
 	set(bpr_expected_production_app_manifest_digest
-        "0a293c0130cab5e577a6c0567e0595483cc98955ef0f68747abe46fb4761f2e7"
+        "bef87bd30dad0491a58cf23d48922b3845a3f8a3f0f971d5cda771ed8b47c970"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

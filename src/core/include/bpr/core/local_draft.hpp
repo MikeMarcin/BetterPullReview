@@ -514,6 +514,12 @@ namespace bpr::core {
 	/// branch as its head and the target's repository and branch as its base.
 	[[nodiscard]] auto associate_draft(const local_draft& aDraft, std::uint64_t aExpectedVersion, local_draft_association aAssociation, std::string_view aBaseRef,
 									   std::int64_t aNow) -> std::expected<local_draft, draft_refusal>;
+	/// \brief [[BPR-NNNN]]. The same for a draft whose branch is the pull
+	/// request's head under another local name: the author's worktree was
+	/// judged the pull request's (`decide_worktree_choice`), by its upstream
+	/// or its head. The association keeps the head's own name.
+	[[nodiscard]] auto associate_renamed_draft(const local_draft& aDraft, std::uint64_t aExpectedVersion, local_draft_association aAssociation, std::string_view aBaseRef,
+											   std::int64_t aNow) -> std::expected<local_draft, draft_refusal>;
 
 	/// \brief The title a new draft starts with: the branch, words separated.
 	[[nodiscard]] auto default_draft_title(std::string_view aBranch) -> std::string;

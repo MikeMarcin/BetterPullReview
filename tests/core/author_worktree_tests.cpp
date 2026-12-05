@@ -226,6 +226,184 @@ namespace {
 		expect(core::plan_worktree_setup(fork, "/work/engine", std::vector{ both.front() }, "/work").error() == worktree_refusal::base_repository_missing, "a fork's clone with no upstream");
 	}
 
+	/// [[BPR-NNNN]]. What `git worktree list --porcelain` and the branch
+	/// listing say, read as data.
+	void test_the_listings_are_read()
+	{
+		const auto head   = std::string(40U, 'a');
+		const auto other  = std::string(40U, 'b');
+		const auto listed = core::parse_worktree_list("worktree /work/engine\nHEAD " + other + "\nbranch refs/heads/main\n\nworktree /work/engine-pr-128\nHEAD " + head
+													  + "\nbranch refs/heads/agent/search-ranking\nlocked\n\nworktree /work/loose\nHEAD " + head + "\ndetached\n\nworktree /gone\nHEAD " + head
+													  + "\nbranch refs/heads/old\nprunable gitdir file points to non-existent location\n\n");
+		expect(listed.has_value() && listed->size() == 4U, "four worktrees are listed");
+		expect((*listed)[0].Path == "/work/engine" && (*listed)[0].Branch == "main" && (*listed)[0].Head == commit('b'), "the clone's own, on main");
+		expect((*listed)[1].Branch == "agent/search-ranking" && !(*listed)[1].Prunable, "a locked one is read past its lock");
+		expect((*listed)[2].Detached && (*listed)[2].Branch.empty(), "a detached one");
+		expect((*listed)[3].Prunable, "one whose folder is gone");
+		expect(core::parse_worktree_list("worktree /bare.git\nbare\n")->front().Bare, "a bare repository's entry");
+		expect(!core::parse_worktree_list("HEAD " + head + "\n"), "an attribute outside a record is malformed");
+		expect(!core::parse_worktree_list("worktree relative\n"), "a relative path is malformed");
+		expect(!core::parse_worktree_list("worktree /a\nHEAD nothex\n"), "a head that is no commit is malformed");
+		expect(core::parse_worktree_list("")->empty(), "nothing listed is nothing");
+
+		const auto line = [](const std::string& aRef, const std::string& aOid, const std::string& aRemote, const std::string& aMerge) {
+			return aRef + std::string(1U, '\0') + aOid + std::string(1U, '\0') + aRemote + std::string(1U, '\0') + aMerge + "\n";
+		};
+		const auto branches = core::parse_branch_upstreams(line("refs/heads/main", other, "origin", "refs/heads/main") + line("refs/heads/mine", head, "", ""));
+		expect(branches.has_value() && branches->size() == 2U && (*branches)[0].Name == "main" && (*branches)[0].Remote == "origin" && (*branches)[0].Merge == "refs/heads/main"
+				   && (*branches)[1].Name == "mine" && (*branches)[1].Remote.empty() && (*branches)[1].Tip == commit('a'),
+			   "each branch, its tip and its upstream");
+		expect(!core::parse_branch_upstreams("refs/heads/x\n"), "a line without its fields is malformed");
+		expect(!core::parse_branch_upstreams(line("refs/tags/v1", head, "", "")), "only branches are read");
+	}
+
+	/// [[BPR-NNNN]]. The worktree a clone already has for the pull request.
+	void test_the_worktree_is_selected()
+	{
+		const auto request = pull_request();
+		const auto remotes = std::vector<core::git_remote>{ { .Name = "origin", .Url = "git@ghe.example.test:acme/engine.git" } };
+		const auto tree    = [](std::string aPath, std::string aBranch, const char aHead) {
+			return core::listed_worktree{ .Path = std::move(aPath), .Head = commit(aHead), .Branch = std::move(aBranch) };
+		};
+		const auto tracks = [](std::string aName, std::string aRemote, std::string aMerge) {
+			return core::local_branch_upstream{ .Name = std::move(aName), .Tip = std::nullopt, .Remote = std::move(aRemote), .Merge = std::move(aMerge) };
+		};
+		auto clone      = core::clone_worktree_facts{ };
+		clone.Clone     = "/work/engine";
+		clone.Remotes   = remotes;
+		clone.Worktrees = { tree("/work/engine", "main", 'b'), tree("/work/engine-pr-128", "agent/search-ranking", 'c') };
+		clone.Branches  = { tracks("main", "origin", "refs/heads/main"), tracks("agent/search-ranking", "origin", "refs/heads/agent/search-ranking") };
+
+		// On the head branch by name, even behind GitHub's head.
+		auto selection = core::select_pull_request_worktree(request, std::vector{ clone });
+		expect(selection.State == core::worktree_selection_state::found && selection.Candidates.size() == 1U && selection.Candidates.front().Path == "/work/engine-pr-128"
+				   && selection.Candidates.front().Basis == core::worktree_match_basis::head_branch && selection.Candidates.front().Clone == "/work/engine",
+			   "the worktree on the pull request's branch is found");
+
+		// A renamed local branch that tracks the head.
+		auto renamed      = clone;
+		renamed.Worktrees = { tree("/work/engine", "main", 'b'), tree("/work/ranking", "ranking-local", 'c') };
+		renamed.Branches  = { tracks("main", "origin", "refs/heads/main"), tracks("ranking-local", "origin", "refs/heads/agent/search-ranking") };
+		selection         = core::select_pull_request_worktree(request, std::vector{ renamed });
+		expect(selection.State == core::worktree_selection_state::found && selection.Candidates.front().Path == "/work/ranking"
+				   && selection.Candidates.front().Basis == core::worktree_match_basis::tracking_branch,
+			   "a branch tracking the head under another name is found");
+		// The same tracking written as the remote's URL.
+		renamed.Branches.back().Remote = "https://ghe.example.test/acme/engine.git";
+		expect(core::select_pull_request_worktree(request, std::vector{ renamed }).State == core::worktree_selection_state::found, "an upstream named by URL tracks the same");
+
+		// The head branch's name tracking something else is not it.
+		auto impostor     = clone;
+		impostor.Branches = { tracks("agent/search-ranking", "origin", "refs/heads/elsewhere") };
+		expect(core::select_pull_request_worktree(request, std::vector{ impostor }).State == core::worktree_selection_state::none, "a branch of that name tracking another branch is not found");
+
+		// Exactly at the head, on an untracked branch of another name.
+		auto atHead      = clone;
+		atHead.Worktrees = { tree("/work/engine", "main", 'b'), tree("/work/try", "try-it", 'a') };
+		atHead.Branches  = { tracks("main", "origin", "refs/heads/main") };
+		selection        = core::select_pull_request_worktree(request, std::vector{ atHead });
+		expect(selection.State == core::worktree_selection_state::found && selection.Candidates.front().Path == "/work/try"
+				   && selection.Candidates.front().Basis == core::worktree_match_basis::head_commit,
+			   "a branch exactly at the pull request's head is found when none is on its branch");
+		auto mainAtHead      = clone;
+		mainAtHead.Worktrees = { tree("/work/engine", "main", 'a') };
+		mainAtHead.Branches  = { };
+		expect(core::select_pull_request_worktree(request, std::vector{ mainAtHead }).State == core::worktree_selection_state::none,
+			   "the base branch at the head (a pull request with no commits yet) is never its worktree");
+		auto both      = atHead;
+		both.Worktrees = { tree("/work/try", "try-it", 'a'), tree("/work/engine-pr-128", "agent/search-ranking", 'c') };
+		both.Branches  = { };
+		selection      = core::select_pull_request_worktree(request, std::vector{ both });
+		expect(selection.State == core::worktree_selection_state::found && selection.Candidates.front().Path == "/work/engine-pr-128", "a branch match outranks a commit match");
+
+		// Two equally good: the author chooses.
+		auto twice      = clone;
+		twice.Worktrees = { tree("/work/a", "agent/search-ranking", 'a'), tree("/work/b", "ranking-local", 'a') };
+		twice.Branches  = { tracks("ranking-local", "origin", "refs/heads/agent/search-ranking") };
+		selection       = core::select_pull_request_worktree(request, std::vector{ twice });
+		expect(selection.State == core::worktree_selection_state::ambiguous && selection.Candidates.size() == 2U && selection.Candidates[0].Path == "/work/a"
+				   && selection.Candidates[1].Path == "/work/b",
+			   "two worktrees on the pull request's branches are ambiguous, in the listing's order, never guessed between");
+
+		// None usable.
+		auto none      = clone;
+		none.Worktrees = { tree("/work/engine", "main", 'b'), core::listed_worktree{ .Path = "/work/loose", .Head = commit('a'), .Detached = true },
+						   core::listed_worktree{ .Path = "/gone", .Head = commit('a'), .Branch = "agent/search-ranking", .Prunable = true } };
+		none.Branches  = { };
+		expect(core::select_pull_request_worktree(request, std::vector{ none }).State == core::worktree_selection_state::none,
+			   "no worktree on its branch or at its head (detached and gone ones are never used): none");
+		expect(core::select_pull_request_worktree(request, std::vector<core::clone_worktree_facts>{ }).State == core::worktree_selection_state::none, "no clone, none");
+
+		// The linked clone first; the same worktree listed by two clones once.
+		auto second      = clone;
+		second.Clone     = "/work/engine-2";
+		second.Worktrees = { tree("/work/engine-pr-128", "agent/search-ranking", 'c'), tree("/work/engine-2-pr", "agent/search-ranking", 'c') };
+		selection        = core::select_pull_request_worktree(request, std::vector{ clone, second });
+		expect(selection.State == core::worktree_selection_state::ambiguous && selection.Candidates.size() == 2U && selection.Candidates[0].Clone == "/work/engine"
+				   && selection.Candidates[1].Path == "/work/engine-2-pr",
+			   "clones in the order given, each worktree once");
+
+		// A fork: the clone has only the base remote, and a branch tracking refs/pull/N/head.
+		auto fork                 = request;
+		fork.HeadRepository.Owner = "octo";
+		auto forked               = clone;
+		forked.Worktrees          = { tree("/work/engine", "main", 'b'), tree("/work/pr-128", "pr-128", 'c') };
+		forked.Branches           = { tracks("pr-128", "origin", "refs/pull/128/head") };
+		selection                 = core::select_pull_request_worktree(fork, std::vector{ forked });
+		expect(selection.State == core::worktree_selection_state::found && selection.Candidates.front().Path == "/work/pr-128"
+				   && selection.Candidates.front().Basis == core::worktree_match_basis::tracking_branch,
+			   "a fork's pull request checked out from the base's refs/pull/N/head is found");
+		forked.Branches = { tracks("pr-128", "origin", "refs/pull/129/head") };
+		expect(core::select_pull_request_worktree(fork, std::vector{ forked }).State == core::worktree_selection_state::none, "another pull request's ref is not it");
+	}
+
+	/// [[BPR-NNNN]]. The verdict follows the same branch rule, and a fork
+	/// needs only its base remote.
+	void test_the_verdict_on_found_worktrees()
+	{
+		const auto request = pull_request();
+		auto       renamed = checkout(head_relation::behind);
+		renamed.Branch     = "ranking-local";
+		expect(core::decide_worktree_choice(request, renamed).Refusal == worktree_refusal::other_branch, "a branch of another name that tracks nothing is another branch");
+		renamed.Tracking = core::branch_tracking::pull_request;
+		expect(core::decide_worktree_choice(request, renamed).Refusal == worktree_refusal::behind, "tracking the head, it is the pull request's, and behind is still refused by name");
+		renamed.Relation = head_relation::ahead;
+		expect(core::decide_worktree_choice(request, renamed).accepted(), "tracking the head and ahead of it: accepted");
+		auto atHead   = checkout(head_relation::same);
+		atHead.Branch = "try-it";
+		expect(core::decide_worktree_choice(request, atHead).accepted(), "an untracked branch exactly at the head is accepted");
+		atHead.Tracking = core::branch_tracking::other;
+		expect(core::decide_worktree_choice(request, atHead).Refusal == worktree_refusal::other_branch, "unless it tracks something else");
+		auto named     = checkout(head_relation::same);
+		named.Tracking = core::branch_tracking::other;
+		expect(core::decide_worktree_choice(request, named).Refusal == worktree_refusal::other_branch, "the head branch's name tracking another branch is another branch");
+
+		auto fork                 = request;
+		fork.HeadRepository.Owner = "octo";
+		auto       onlyBase       = checkout();
+		const auto verdict        = core::decide_worktree_choice(fork, onlyBase);
+		expect(verdict.accepted() && verdict.HeadRemote.empty() && verdict.BaseRemote == "origin", "a fork's checkout with only the base remote is accepted: the head is fetched from the base");
+		auto diverged = checkout(head_relation::diverged);
+		expect(core::decide_worktree_choice(fork, diverged).Refusal == worktree_refusal::diverged, "and diverged is still refused by name");
+
+		// The plan for such a clone fetches refs/pull/N/head from the base.
+		const auto baseOnly = std::vector<core::git_remote>{ { .Name = "upstream", .Url = "https://ghe.example.test/acme/engine.git" } };
+		const auto plan     = core::plan_worktree_setup(fork, "/work/engine", baseOnly, "/work");
+		expect(plan.has_value() && plan->FromPullRef && plan->HeadRemote == "upstream" && plan->BaseRemote == "upstream" && plan->HeadTracking == "refs/remotes/upstream/pull/128/head",
+			   "a fork's clone with only the base remote fetches the head from the base");
+		expect(plan->Fetches.size() == 1U
+				   && plan->Fetches.front().Arguments
+					   == std::vector<std::string>{ "-c", "core.hooksPath=/dev/null", "fetch", "--no-tags", "--no-recurse-submodules", "upstream",
+													"+refs/pull/128/head:refs/remotes/upstream/pull/128/head", "+refs/heads/main:refs/remotes/upstream/main" },
+			   "one fetch: the pull request's head ref, then the base branch");
+		expect(plan->Add.Arguments
+				   == std::vector<std::string>{ "-c", "core.hooksPath=/dev/null", "worktree", "add", "--no-track", "-b", "agent/search-ranking", "/work/engine-pr-128", "refs/remotes/upstream/pull/128/head" },
+			   "the worktree starts on the head's branch name from the fetched pull ref, with no guessed upstream: " + plan->Add.Text);
+		const auto rebuilt = core::make_worktree_fetch_command("/work/engine", "upstream", plan->Fetches.front().Branches, 128U);
+		expect(rebuilt == plan->Fetches.front(), "the runner can rebuild it exactly");
+		expect(!core::make_worktree_add_command("/work/engine", "/work/x", "b", "upstream", true, "refs/heads/main"), "a start that is not a remote-tracking ref is refused");
+	}
+
 	void test_the_offer()
 	{
 		auto offer = core::decide_worktree_offer({ .PullRequest = true, .GitAvailable = true });
@@ -238,6 +416,11 @@ namespace {
 		expect(offer == core::worktree_offer{ }, "nothing is offered while it is busy");
 		offer = core::decide_worktree_offer({ .PullRequest = false, .GitAvailable = true });
 		expect(offer == core::worktree_offer{ }, "nothing is offered before the pull request is read");
+		// [[BPR-NNNN]]. A worktree found in a clone is used, never duplicated.
+		offer = core::decide_worktree_offer({ .PullRequest = true, .GitAvailable = true, .Found = true });
+		expect(offer.UseFound && !offer.SetUp && offer.ChooseExisting && !offer.Open, "one found: Use Found and Choose Existing, and no Set Up");
+		offer = core::decide_worktree_offer({ .PullRequest = true, .Associated = true, .GitAvailable = true, .Found = true });
+		expect(offer.Open && !offer.UseFound, "one already set up is opened");
 	}
 } // namespace
 
@@ -249,6 +432,9 @@ auto main() -> int
 	test_the_verdict_on_a_chosen_checkout();
 	test_the_commands_exactly();
 	test_the_plan();
+	test_the_listings_are_read();
+	test_the_worktree_is_selected();
+	test_the_verdict_on_found_worktrees();
 	test_the_offer();
 	std::cout << "author-worktree-tests:pass\n";
 	return EXIT_SUCCESS;

@@ -5,6 +5,7 @@
 #include "bpr/adapters/git/installed_git_publication.hpp"
 #include "bpr/adapters/sqlite/local_draft_store.hpp"
 #include "bpr/adapters/sqlite/storage_root.hpp"
+#include "bpr/adapters/workspace/clone_folder_scan.hpp"
 #include "bpr/adapters/workspace/local_workspace_source.hpp"
 #include "bpr/application/author_worktree.hpp"
 #include "workspace_fixture.hpp"
@@ -71,6 +72,13 @@ namespace {
 		[[nodiscard]] auto adopt(const std::filesystem::path& aLocation, const core::pull_request_checkout& aPullRequest) -> application::author_worktree_outcome
 		{
 			return application::adopt_pull_request_worktree(*Store, *Source, *Reader, aLocation.string(), aPullRequest, new_id(), 1'000, { });
+		}
+
+		/// [[BPR-NNNN]]. Adopted as the host does: the author's Git reads the
+		/// branch's upstream.
+		[[nodiscard]] auto adopt_tracked(const std::filesystem::path& aLocation, const core::pull_request_checkout& aPullRequest) -> application::author_worktree_outcome
+		{
+			return application::adopt_pull_request_worktree(*Store, *Source, *Reader, aLocation.string(), aPullRequest, new_id(), 1'000, { }, Author.get());
 		}
 
 		/// A clone of the hosted repository on `main`, its origin named for the GHES host.
@@ -248,6 +256,79 @@ namespace {
 			   "a clone that has the branch at GitHub's gets a worktree on it: " + made.Message);
 	}
 
+	/// [[BPR-NNNN]]. A clone's worktrees, listed by the author's Git and
+	/// picked by the core: on the head branch by name, under another name
+	/// tracking it, at its head, and more than one.
+	void test_finding_a_worktree(fixture& aFixture, const core::pull_request_checkout& aPullRequest)
+	{
+		const auto finder = aFixture.clone("finder");
+		aFixture.Git(finder, { "fetch", "--quiet", "origin", "+refs/heads/" + aPullRequest.HeadRef + ":refs/remotes/origin/" + aPullRequest.HeadRef });
+		const auto candidate = *adapters::workspace::read_clone(finder.string());
+		const auto select    = [&] {
+			const auto listed = application::list_clone_worktrees(*aFixture.Author, candidate, { });
+			expect(listed.has_value(), "the author's Git lists the clone's worktrees and branches");
+			return core::select_pull_request_worktree(aPullRequest, std::vector{ *listed });
+		};
+		expect(select().State == core::worktree_selection_state::none, "a clone with no worktree on the pull request has none to use");
+
+		// A worktree on a branch of another name that tracks the head.
+		const auto renamed = aFixture.Root / "finder-ranking";
+		aFixture.Git(finder, { "worktree", "add", "--quiet", "--track", "-b", "ranking-local", renamed.string(), "refs/remotes/origin/" + aPullRequest.HeadRef });
+		auto selection = select();
+		expect(selection.State == core::worktree_selection_state::found && selection.Candidates.front().Path == renamed.string()
+				   && selection.Candidates.front().Basis == core::worktree_match_basis::tracking_branch && selection.Candidates.front().Branch == "ranking-local",
+			   "the worktree whose branch tracks the head under another name is found");
+		const auto untracked = aFixture.adopt(renamed, aPullRequest);
+		expect(untracked.Refusal == core::worktree_refusal::other_branch, "ahead of the head under another name, it is not known as the pull request's until its upstream is read: " + std::string{ core::stable_name(untracked.Refusal) });
+		const auto adopted = aFixture.adopt_tracked(renamed, aPullRequest);
+		expect(adopted.accepted() && adopted.Branch == "ranking-local" && adopted.Relation == core::head_relation::ahead, "with it read: accepted as ahead, its own branch name kept: " + std::string{ core::stable_name(adopted.Refusal) } + " " + std::string{ core::stable_name(adopted.Relation) });
+		const auto draft = aFixture.Store->find(*adopted.Draft);
+		expect(draft && draft->Branch == "ranking-local" && draft->Association && draft->Association->HeadRef == aPullRequest.HeadRef,
+			   "its draft prepares the local branch and is associated with the head branch by its own name");
+
+		// An untracked branch at the head ranks below it.
+		const auto atHead = aFixture.Root / "finder-try";
+		aFixture.Git(finder, { "worktree", "add", "--quiet", "-b", "try-it", atHead.string(), std::string{ core::canonical_hex(*aPullRequest.Head).view() } });
+		selection = select();
+		expect(selection.State == core::worktree_selection_state::found && selection.Candidates.front().Path == renamed.string(), "a branch match outranks a commit match");
+
+		// A second on the pull request's branch: the author chooses.
+		const auto named = aFixture.Root / "finder-named";
+		aFixture.Git(finder, { "worktree", "add", "--quiet", "--track", "-b", aPullRequest.HeadRef, named.string(), "refs/remotes/origin/" + aPullRequest.HeadRef });
+		selection = select();
+		expect(selection.State == core::worktree_selection_state::ambiguous && selection.Candidates.size() == 2U, "two on its branches are ambiguous, never guessed between");
+
+		// A worktree whose folder is gone is never offered.
+		std::filesystem::remove_all(named);
+		selection = select();
+		expect(selection.State == core::worktree_selection_state::found && selection.Candidates.front().Path == renamed.string(), "a worktree whose folder is gone is not one");
+		aFixture.Git(finder, { "worktree", "prune" });
+	}
+
+	/// [[BPR-NNNN]]. A fork's pull request in a clone with only the base
+	/// remote: refs/pull/N/head is fetched from the base and the worktree
+	/// starts there, tracking it.
+	void test_a_fork_from_its_base(fixture& aFixture, const core::pull_request_checkout& aPullRequest)
+	{
+		auto fork                 = aPullRequest;
+		fork.Number               = 140U;
+		fork.HeadRepository.Owner = "octo";
+		aFixture.Git(aFixture.Hosted, { "update-ref", "refs/pull/140/head", std::string{ core::canonical_hex(*aPullRequest.Head).view() } });
+		const auto base     = aFixture.clone("forked");
+		const auto planning = application::plan_pull_request_worktree(*aFixture.Source, base.string(), { }, fork, { });
+		expect(planning.Plan && planning.Plan->FromPullRef && planning.Plan->HeadRemote == "origin", "a clone with only the base remote plans the fork's head from the base");
+		const auto made = application::set_up_pull_request_worktree(*aFixture.Author, *planning.Plan, { });
+		expect(made.Refusal == core::worktree_refusal::none && made.Created, "the fork's head is fetched as refs/pull/140/head and the worktree made: " + made.Message);
+		expect(aFixture.out(std::filesystem::path{ planning.Plan->Path }, { "rev-parse", "HEAD" }) == std::string{ core::canonical_hex(*aPullRequest.Head).view() },
+			   "at the pull request's head");
+		expect(aFixture.Git.status(base, { "config", "--get", "branch." + aPullRequest.HeadRef + ".merge" }, std::nullopt, aFixture.Root / "none.txt") != 0,
+			   "its branch has the head's own name and no guessed upstream");
+		const auto adopted = aFixture.adopt_tracked(std::filesystem::path{ planning.Plan->Path }, fork);
+		expect(adopted.accepted(), "and is accepted as the fork's pull request's worktree with no remote for the fork");
+		const auto listed = application::list_clone_worktrees(*aFixture.Author, *adapters::workspace::read_clone(base.string()), { });
+		expect(listed && core::select_pull_request_worktree(fork, std::vector{ *listed }).State == core::worktree_selection_state::found, "and found as such again");
+	}
+
 	class queue final : public application::effect_executor, public application::decision_executor
 	{
 	public:
@@ -340,6 +421,121 @@ namespace {
 		expect(!port.Last.Outcome && !port.Last.Associated && !port.Last.Planning && port.Last.Offer.SetUp, "another pull request shows none of the last one's state");
 		host.shutdown();
 	}
+
+	/// [[BPR-NNNN]]. The host looks for the pull request's worktree the way
+	/// agent setup looks for its clone (the linked clone, then the clone
+	/// folders), offers the one found instead of a set-up, and checks a
+	/// remembered worktree before offering it again.
+	void test_the_host_finds_and_rechecks(fixture& aFixture, const std::filesystem::path& aProfile, const std::filesystem::path& aGit)
+	{
+		const auto head        = aFixture.agent_commit("agent/fourth", "src/fourth.cpp", "int fourth;\n");
+		const auto pullRequest = pull_request(131U, "agent/fourth", head);
+		const auto folder      = aFixture.Root / "discover";
+		std::filesystem::create_directories(folder);
+		const auto first  = aFixture.clone("discover/alpha");
+		const auto linked = aFixture.clone("discover/beta");
+		aFixture.Git(linked, { "fetch", "--quiet", "origin", "+refs/heads/agent/fourth:refs/remotes/origin/agent/fourth" });
+		const auto worktree = aFixture.Root / "beta-fourth";
+		aFixture.Git(linked, { "worktree", "add", "--quiet", "--track", "-b", "agent/fourth", worktree.string(), "refs/remotes/origin/agent/fourth" });
+
+		auto effects    = queue{ };
+		auto authorLane = queue{ };
+		auto decisions  = queue{ };
+		auto port       = recorder{ };
+		auto ids        = std::uint64_t{ 700U };
+		auto services   = application::author_worktree_services{ };
+		services.Store  = [aProfile] { return adapters::sqlite::open_local_draft_store(aProfile); };
+		services.Source = aFixture.Source.get();
+		services.Reader = [&aFixture, aGit](std::stop_token) -> application::publication_git_result<std::unique_ptr<application::local_draft_git_port>> {
+			auto made = adapters::git::make_installed_git_local_draft_reader(
+				{ .GitExecutable = aGit, .IsolationRoot = std::filesystem::canonical(aFixture.Root / "host-reader"), .WindowsSystemRoot = tests::git_contract::windows_system_root() });
+			if (!made) {
+				return std::unexpected{ application::publication_git_error{ .Failure = application::publication_git_failure::unavailable } };
+			}
+			return std::move(*made);
+		};
+		services.AuthorGit = aFixture.Author.get();
+		services.NewId     = [&ids] { return core::local_draft_id{ std::string(29U, '0') + std::to_string(ids++) }; };
+		services.Now       = [] { return std::int64_t{ 3'000 }; };
+		auto links         = std::vector<application::repository_link>{ };
+		services.Clones    = [&links, &folder]() -> std::optional<application::clone_lookup> {
+			auto lookup       = application::clone_lookup{ .Links = links, .Folders = { folder.string() }, .Reads = { } };
+			lookup.Reads.Scan = [](const std::span<const std::string> aFolders, std::stop_token aStop) { return adapters::workspace::scan_clone_folders(aFolders, std::move(aStop)); };
+			lookup.Reads.Read = [](const std::string& aPath) { return adapters::workspace::read_clone(aPath); };
+			return lookup;
+		};
+		auto       host  = application::author_worktree_host{ std::move(services), effects, authorLane, decisions, port };
+		const auto drain = [&] {
+			while (!effects.Tasks.empty() || !authorLane.Tasks.empty() || !decisions.Tasks.empty()) {
+				for (auto* const lane : { &effects, &authorLane, &decisions }) {
+					while (!lane->Tasks.empty()) {
+						auto task = std::move(lane->Tasks.front());
+						lane->Tasks.pop_front();
+						task();
+					}
+				}
+			}
+		};
+
+		// The clone folders: both clones name the repository; beta's worktree is on the branch.
+		host.set_pull_request(pullRequest);
+		expect(port.Last.Discovery && port.Last.Discovery->State == application::worktree_discovery_state::looking, "a pull request read starts the look");
+		drain();
+		expect(port.Last.Discovery && port.Last.Discovery->State == application::worktree_discovery_state::done && port.Last.Discovery->Clone == first.string()
+				   && !port.Last.Discovery->Linked,
+			   "the first clone in the folders is the dialog's, found in the clone folders");
+		expect(port.Last.Discovery->Selection.State == core::worktree_selection_state::found && port.Last.Discovery->Selection.Candidates.front().Path == worktree.string()
+				   && port.Last.Discovery->Selection.Candidates.front().Clone == linked.string(),
+			   "the worktree on the pull request's branch is found in whichever clone has it");
+		expect(port.Last.Offer.UseFound && !port.Last.Offer.SetUp && port.Last.Offer.ChooseExisting, "found: Use Found Worktree…, and no Set Up");
+
+		// Linked for agent setup: that clone first.
+		links = { application::repository_link{ .Host = "ghe.example.test", .Repository = 0U, .Owner = "acme", .Name = "engine", .Path = linked.string(), .Remote = "origin" } };
+		host.look_again();
+		drain();
+		expect(port.Last.Discovery && port.Last.Discovery->Clone == linked.string() && port.Last.Discovery->Linked, "the clone linked for agent setup comes first, and says so");
+		links.front().Path = (aFixture.Root / "absent").string();
+		host.look_again();
+		drain();
+		expect(port.Last.Discovery && port.Last.Discovery->Clone == first.string() && !port.Last.Discovery->Linked, "a link that no longer serves is passed over for the folders'");
+
+		// The dialog's clone: its worktree on the pull request, and no plan for a second.
+		host.plan(linked.string(), { });
+		drain();
+		expect(port.Last.Planning && port.Last.Planning->Clone == linked.string() && !port.Last.Planning->Plan
+				   && port.Last.Planning->Existing.State == core::worktree_selection_state::found,
+			   "a clone that already has the worktree offers it and plans no set-up");
+		host.plan(first.string(), { });
+		drain();
+		expect(port.Last.Planning && port.Last.Planning->Plan && port.Last.Planning->Existing.State == core::worktree_selection_state::none,
+			   "another clone the author names still plans one");
+
+		// Use This Worktree: the found folder is adopted.
+		host.choose_existing(worktree.string());
+		drain();
+		expect(port.Last.Outcome && port.Last.Outcome->accepted() && port.Adopted.size() == 1U, "the found worktree is used: " + std::string{ core::stable_name(port.Last.Outcome->Refusal) });
+		const auto draft = port.Adopted.front();
+
+		// Remembered: checked before it is offered again.
+		host.set_associated({ application::associated_worktree{ .Draft = draft, .Location = worktree.string(), .Branch = "agent/fourth" } });
+		drain();
+		expect(port.Last.Associated == std::optional{ draft } && !port.Last.Stale && port.Last.Offer.Open, "a remembered worktree still on its branch is opened");
+		aFixture.Git(worktree, { "checkout", "--quiet", "-b", "elsewhere" });
+		host.set_associated({ application::associated_worktree{ .Draft = draft, .Location = worktree.string(), .Branch = "agent/fourth" },
+							  application::associated_worktree{ .Draft = core::local_draft_id{ std::string(32U, '9') }, .Location = (aFixture.Root / "gone").string(), .Branch = "agent/fourth" } });
+		drain();
+		expect(!port.Last.Associated && port.Last.Stale && port.Last.Stale->Reason == application::stale_worktree_reason::other_branch && port.Last.Stale->Found == "elsewhere"
+				   && !port.Last.Offer.Open,
+			   "one on another branch now is not offered, and says what it found");
+		expect(port.Last.Discovery && port.Last.Discovery->State == application::worktree_discovery_state::done
+				   && port.Last.Discovery->Selection.State == core::worktree_selection_state::found && port.Last.Discovery->Selection.Candidates.front().Basis == core::worktree_match_basis::head_commit,
+			   "and the worktree is looked for again: still at the pull request's head, on a branch of its own");
+		host.set_associated({ application::associated_worktree{ .Draft = draft, .Location = (aFixture.Root / "gone").string(), .Branch = "agent/fourth" } });
+		drain();
+		expect(port.Last.Stale && port.Last.Stale->Reason == application::stale_worktree_reason::missing, "a remembered folder that is gone is missing");
+		expect(host.is_quiescent(), "nothing is left running");
+		host.shutdown();
+	}
 }
 
 auto main(int argc, char** argv) -> int
@@ -399,6 +595,9 @@ try {
 	test_moved_heads(f, engine, pullRequest);
 	test_a_clone_with_the_branch(f, pullRequest);
 	test_the_host(f, profile, executable);
+	test_finding_a_worktree(f, pullRequest);
+	test_a_fork_from_its_base(f, pullRequest);
+	test_the_host_finds_and_rechecks(f, profile, executable);
 	std::cout << "author-worktree:pass\n";
 #endif
 	return EXIT_SUCCESS;

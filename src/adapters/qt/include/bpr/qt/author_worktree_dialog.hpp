@@ -8,11 +8,14 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
+class QButtonGroup;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
+class QWidget;
 
 namespace bpr::qt {
 	/// \brief [[BPR-2460]]. The gestures of Author's worktree row and its
@@ -44,6 +47,15 @@ namespace bpr::qt {
 	/// worktree…" or "Set up on this Mac".
 	[[nodiscard]] auto author_worktree_state_text(const application::author_worktree_projection& aProjection) -> QString;
 
+	/// \brief [[BPR-NNNN]]. What the row says under its state: why the last
+	/// folder was refused, or that the worktree remembered for the pull
+	/// request no longer serves and was looked for again. Empty otherwise.
+	[[nodiscard]] auto author_worktree_notice_text(const application::author_worktree_projection& aProjection) -> QString;
+
+	/// \brief [[BPR-NNNN]]. How the dialog's clone was found, in the author's
+	/// words: linked for agent setup, or in their clone folders.
+	[[nodiscard]] auto author_worktree_found_text(const application::author_worktree_discovery& aDiscovery) -> QString;
+
 	/// \brief Why a folder was refused or a set-up stopped, and what to do
 	/// about it, in plain words; empty for an accepted outcome. Git's own
 	/// words follow a refused fetch or add.
@@ -65,7 +77,11 @@ namespace bpr::qt {
 	/// folder's name, the commands) and the host answers each change of the
 	/// two folders with a projection; the dialog shows the plan or the reason
 	/// there is none, and enables Set Up Worktree only while a plan is shown.
-	/// It closes itself when a set-up is accepted.
+	/// It closes itself when a set-up is accepted. [[BPR-NNNN]]. It opens on
+	/// the clone the host found for the pull request, saying how it was
+	/// found; while that clone already has a worktree on the pull request the
+	/// dialog lists it (or each, to choose among) with Use This Worktree in
+	/// place of the set-up. The author can still name another clone.
 	class author_worktree_dialog final : public QDialog
 	{
 	public:
@@ -75,7 +91,8 @@ namespace bpr::qt {
 		void set_folder_chooser(author_folder_chooser aChooser);
 		/// \brief The host's latest word: the plan, the activity, the outcome.
 		void present(const application::author_worktree_projection& aProjection);
-		/// \brief Opens on a pull request with both folders empty.
+		/// \brief Opens on a pull request: its clone the one the host found,
+		/// if any, and the destination empty.
 		void begin(const application::author_worktree_projection& aProjection);
 
 		[[nodiscard]] auto clone_field() const noexcept -> QLineEdit* { return Clone; }
@@ -86,6 +103,11 @@ namespace bpr::qt {
 		[[nodiscard]] auto result_label() const noexcept -> QLabel* { return Result; }
 		[[nodiscard]] auto set_up_button() const noexcept -> QPushButton* { return SetUp; }
 		[[nodiscard]] auto cancel_button() const noexcept -> QPushButton* { return Cancel; }
+		/// [[BPR-NNNN]]. How the clone was found, the worktrees already on
+		/// the pull request, and Use This Worktree.
+		[[nodiscard]] auto found_label() const noexcept -> QLabel* { return Found; }
+		[[nodiscard]] auto candidates() const noexcept -> QWidget* { return Candidates; }
+		[[nodiscard]] auto use_button() const noexcept -> QPushButton* { return Use; }
 		/// \brief Everything the dialog says, as one block for a course.
 		[[nodiscard]] auto text() const -> QString;
 
@@ -95,6 +117,10 @@ namespace bpr::qt {
 	private:
 		void ask_plan();
 		void choose(QLineEdit& aField, const QString& aTitle);
+		/// [[BPR-NNNN]]. Lists the clone's worktrees on the pull request, one
+		/// choice each; the only one is chosen already.
+		void present_existing(const core::worktree_selection& aExisting);
+		void use_chosen();
 
 		author_worktree_dispatch                Dispatch;
 		author_folder_chooser                   Chooser;
@@ -103,6 +129,11 @@ namespace bpr::qt {
 		QLabel*                                 CloneLabel  = nullptr;
 		QLineEdit*                              Clone       = nullptr;
 		QLabel*                                 CloneState  = nullptr;
+		QLabel*                                 Found       = nullptr;
+		QWidget*                                Candidates  = nullptr;
+		QButtonGroup*                           Choices     = nullptr;
+		QLabel*                                 ParentLabel = nullptr;
+		QPushButton*                            ParentPick  = nullptr;
 		QLineEdit*                              Parent      = nullptr;
 		QLabel*                                 Destination = nullptr;
 		QLabel*                                 RunsCaption = nullptr;
@@ -110,7 +141,10 @@ namespace bpr::qt {
 		QLabel*                                 RunsNote    = nullptr;
 		QLabel*                                 Result      = nullptr;
 		QPushButton*                            SetUp       = nullptr;
+		QPushButton*                            Use         = nullptr;
 		QPushButton*                            Cancel      = nullptr;
+		/// [[BPR-NNNN]]. The worktrees the choices stand for, in their order.
+		std::vector<std::string> Listed;
 		/// The folders the last plan was asked for.
 		QString AskedClone;
 		QString AskedParent;

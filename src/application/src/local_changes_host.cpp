@@ -232,7 +232,7 @@ namespace bpr::application {
 			if (aUrl.empty() || aSubject.Branch.empty()) {
 				return { branch, std::nullopt };
 			}
-			auto tip = Git.hosted_tip(aSubject.Worktree, aUrl, aSubject.Branch, aStop);
+			auto tip = Git.hosted_tip(aSubject.Worktree, aUrl, aSubject.HostedBranch.empty() ? aSubject.Branch : aSubject.HostedBranch, aStop);
 			if (!tip) {
 				return { branch, local_changes_failure{ .Operation = local_changes_operation::checking, .Failure = tip.error().Failure, .Message = tip.error().Message } };
 			}
@@ -361,7 +361,7 @@ namespace bpr::application {
 			Projection.Push               = core::decide_push(Projection.Status, Projection.Hosted);
 			Projection.HeadOnHost         = core::head_on_host(Projection.Status, Projection.Hosted);
 			Projection.AmendOffered       = core::amend_offered(Projection.Status, Projection.HeadOnHost);
-			Projection.Command            = Url.empty() ? std::nullopt : core::make_push_command(Projection.Subject.Worktree, Url, Projection.Subject.Branch);
+			Projection.Command            = Url.empty() ? std::nullopt : core::make_push_command(Projection.Subject.Worktree, Url, Projection.Subject.Branch, Projection.Subject.HostedBranch);
 			if (aFound.Failure) {
 				Projection.Failure = aFound.Failure;
 			} else if (aAfter) {

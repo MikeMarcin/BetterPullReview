@@ -69,6 +69,60 @@ namespace bpr::application {
 		}
 	} // namespace
 
+	auto link_for_repository(const std::span<const repository_link> aLinks, const clone_repository& aRepository) -> std::optional<repository_link>
+	{
+		const auto found = std::ranges::find_if(aLinks, [&aRepository](const repository_link& aLink) { return belongs(aLink, aRepository); });
+		return found == aLinks.end() ? std::nullopt : std::optional{ *found };
+	}
+
+	auto recheck_link(const repository_link& aLink, const std::optional<core::clone_candidate>& aRead, const clone_repository& aRepository, const std::span<const std::string> aFolders)
+		-> std::expected<repository_link, clone_link_problem>
+	{
+		if (!aRead) {
+			return std::unexpected{ clone_link_problem::not_a_clone };
+		}
+		const auto candidates = std::vector{ *aRead };
+		auto       matches    = core::match_clones(candidates, target_of(aRepository), aFolders, aLink.Path);
+		if (matches.empty()) {
+			// A renamed repository: its clone's remote still names the name
+			// it was linked under, which GitHub redirects.
+			matches = core::match_clones(candidates, core::clone_target{ .Host = aLink.Host, .Owner = aLink.Owner, .Name = aLink.Name }, aFolders, aLink.Path);
+		}
+		if (matches.empty()) {
+			return std::unexpected{ clone_link_problem::no_matching_remote };
+		}
+		auto link   = aLink;
+		link.Remote = matches.front().Remote;
+		return link;
+	}
+
+	auto locate_repository_clones(const clone_repository& aRepository, const clone_lookup& aLookup, const std::stop_token aStop) -> std::vector<located_clone>
+	{
+		auto located = std::vector<located_clone>{ };
+		auto linked  = std::string{ };
+		if (const auto link = link_for_repository(aLookup.Links, aRepository); link && !link->PrivateCopy && aLookup.Reads.Read) {
+			auto read = aLookup.Reads.Read(link->Path);
+			if (recheck_link(*link, read, aRepository, aLookup.Folders)) {
+				linked = read->Path;
+				located.push_back({ .Clone = std::move(*read), .Linked = true });
+			}
+		}
+		if (aLookup.Folders.empty() || !aLookup.Reads.Scan || aStop.stop_requested()) {
+			return located;
+		}
+		const auto scanned = aLookup.Reads.Scan(aLookup.Folders, aStop);
+		for (const auto& match : core::match_clones(scanned, target_of(aRepository), aLookup.Folders, linked)) {
+			if (match.Path == linked) {
+				continue;
+			}
+			const auto candidate = std::ranges::find(scanned, match.Path, &core::clone_candidate::Path);
+			if (candidate != scanned.end()) {
+				located.push_back({ .Clone = *candidate, .Linked = false });
+			}
+		}
+		return located;
+	}
+
 	struct clone_link_host::implementation final : std::enable_shared_from_this<implementation>
 	{
 		explicit implementation(clone_link_dependencies aDependencies)
@@ -133,11 +187,7 @@ namespace bpr::application {
 			off_lane([store = Dependencies.Store, folders = Projection.Folders] { return store->store_clone_folders(folders); }, [](bool) { });
 		}
 
-		[[nodiscard]] auto link_for(const clone_repository& aRepository) const -> std::optional<repository_link>
-		{
-			const auto found = std::ranges::find_if(Projection.Links, [&aRepository](const repository_link& aLink) { return belongs(aLink, aRepository); });
-			return found == Projection.Links.end() ? std::nullopt : std::optional{ *found };
-		}
+		[[nodiscard]] auto link_for(const clone_repository& aRepository) const -> std::optional<repository_link> { return link_for_repository(Projection.Links, aRepository); }
 
 		/// Checks the observed repository's link again, by the same metadata
 		/// read as discovery.
@@ -174,22 +224,11 @@ namespace bpr::application {
 																		 .DurationMilliseconds = watch.milliseconds() });
 					};
 					self->Projection.Verifying = false;
-					if (!aRead) {
-						self->Projection.Problem = clone_link_problem::not_a_clone;
+					// [[BPR-NNNN]]. The same check Author's worktree lookup makes.
+					if (auto checked = recheck_link(link, aRead, *self->Projection.Repository, self->Projection.Folders)) {
+						self->Projection.Linked = std::move(*checked);
 					} else {
-						const auto candidates = std::vector{ std::move(*aRead) };
-						auto       matches    = core::match_clones(candidates, target_of(*self->Projection.Repository), self->Projection.Folders, link.Path);
-						if (matches.empty()) {
-							// A renamed repository: its clone's remote still names
-							// the name it was linked under, which GitHub redirects.
-							matches = core::match_clones(candidates, core::clone_target{ .Host = link.Host, .Owner = link.Owner, .Name = link.Name }, self->Projection.Folders, link.Path);
-						}
-						if (matches.empty()) {
-							self->Projection.Problem = clone_link_problem::no_matching_remote;
-						} else {
-							link.Remote             = matches.front().Remote;
-							self->Projection.Linked = std::move(link);
-						}
+						self->Projection.Problem = checked.error();
 					}
 					recordCheck();
 					self->publish();
