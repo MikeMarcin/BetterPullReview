@@ -23,21 +23,26 @@ namespace bpr::application {
 			.Authority          = *CredentialAuthority,
 			.IdentityGeneration = CredentialSessionContext->IdentityGeneration,
 		};
-		RefreshProbeContext = probe;
-		const auto  token   = ++RefreshProbeToken;
-		const auto  gate    = std::weak_ptr<completion_gate>{ CompletionGate };
-		auto* const lane    = &DecisionLane;
+		const auto phase  = std::make_shared<std::atomic<refresh_probe_phase>>(refresh_probe_phase::pending);
+		RefreshProbe      = refresh_probe{ .Context = probe, .Phase = phase };
+		const auto  token = ++RefreshProbeToken;
+		const auto  gate  = std::weak_ptr<completion_gate>{ CompletionGate };
+		auto* const lane  = &DecisionLane;
 		const auto  callback =
-			[gate, lane, token, probe, reportAbsent = RestoredDeviceBinding](
+			[gate, lane, token, probe, phase, reportAbsent = RestoredDeviceBinding](
 				github_credential_retrieve_completion aCompletion) noexcept {
 				auto* const retrieved = std::get_if<
 					github_credential_retrieve_success>(&aCompletion);
 				const auto present = retrieved != nullptr && valid(aCompletion) && completion_context(aCompletion) == probe;
-				if (retrieved == nullptr && !reportAbsent) {
-					return;
-				}
 				if (retrieved != nullptr) {
 					retrieved->Credential.reset();
+				}
+				const auto previous = phase->exchange(refresh_probe_phase::finished);
+				// An absent read for a fresh grant changes no presentation.
+				// It still wakes shutdown if cleanup is waiting for this read.
+				if (previous == refresh_probe_phase::finished
+					|| (retrieved == nullptr && !reportAbsent && previous != refresh_probe_phase::awaiting_erasure)) {
+					return;
 				}
 				const auto callbackTarget = gate.lock();
 				if (!callbackTarget) {
@@ -47,27 +52,31 @@ namespace bpr::application {
 				if (callbackTarget->Host.load(std::memory_order_acquire) == nullptr) {
 					return;
 				}
+				const auto deliver = [gate, token, probe, present]() {
+					const auto locked = gate.lock();
+					if (!locked) {
+						return;
+					}
+					const std::lock_guard completionBarrier{ locked->Barrier };
+					auto* const           host = locked->Host.load(std::memory_order_acquire);
+					if (host != nullptr) {
+						host->handle_refresh_probe(token, probe, present);
+					}
+				};
 				try {
-					lane->post([gate, token, probe, present]() {
-						const auto locked = gate.lock();
-						if (!locked) {
-							return;
-						}
-						const std::lock_guard completionBarrier{
-							locked->Barrier
-						};
-						auto* const host = locked->Host.load(std::memory_order_acquire);
-						if (host != nullptr) {
-							host->handle_refresh_probe(token, probe, present);
-						}
-					});
+					lane->post(deliver);
 				} catch (...) {
+					// Cleanup may be waiting for this terminal on the decision lane.
+					try {
+						lane->post(deliver);
+					} catch (...) {
+					}
 				}
 			};
 		try {
 			Credentials.retrieve_refresh(probe, callback);
 		} catch (...) {
-			RefreshProbeContext.reset();
+			RefreshProbe.reset();
 		}
 	}
 
@@ -84,16 +93,21 @@ namespace bpr::application {
 		const std::uint64_t                        aToken,
 		const github_credential_operation_context& aExpectedProbe, const bool aPresent)
 	{
-		if (aToken != RefreshProbeToken || !RefreshProbeContext.has_value()
-			|| *RefreshProbeContext != aExpectedProbe) {
+		if (aToken != RefreshProbeToken || !RefreshProbe || RefreshProbe->Context != aExpectedProbe) {
 			return;
 		}
-		RefreshProbeContext.reset();
+		RefreshProbe.reset();
+		if (Closing) {
+			// Shutdown keeps this probe identity only while the exact credential
+			// cleanup is waiting to start.
+			start_delete(aExpectedProbe.IdentityGeneration, std::nullopt);
+			return;
+		}
 		// Anything that invalidated the identity while the vault was
 		// answering makes the answer about a session that no longer
 		// exists, and a stale `true` here would arm renewal under a key
 		// this host has already forgotten.
-		if (Closing || !AcceptedSession.has_value()
+		if (!AcceptedSession.has_value()
 			|| !CredentialAuthority.has_value()
 			|| *CredentialAuthority != aExpectedProbe.Authority) {
 			return;

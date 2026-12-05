@@ -255,16 +255,13 @@ namespace bpr::application {
 		ActiveVaultContext.reset();
 	}
 
-	// Not cancelled at the vault, deliberately. Only an affirmative answer
-	// is ever carried back, so the host cannot tell an outstanding probe
-	// from a finished one, and cancelling on that guess would submit a
-	// cancellation for work that already ended. There is nothing to
-	// reclaim either way: the probe holds no material past its own
-	// callback, and the completion gate drops a late one.
+	// Invalidating the answer does not cancel the vault read. The probe
+	// releases any material in its callback, and the changed token drops
+	// the old answer on the decision lane.
 	void github_application_host::implementation::cancel_refresh_probe()
 	{
 		++RefreshProbeToken;
-		RefreshProbeContext.reset();
+		RefreshProbe.reset();
 		AcceptedCredentialRenewable = false;
 		RefreshSlotMissing          = false;
 	}
@@ -332,7 +329,16 @@ namespace bpr::application {
 		}
 		invalidate_epoch_authority();
 		cancel_provider();
-		cancel_refresh_probe();
+		const auto cleanupNeedsCredential = requires_shutdown_credential_cleanup();
+		// The probe and cleanup name the same vault context. A queued probe
+		// owns it until the vault answers, including when the slot is absent.
+		auto       pendingProbe = refresh_probe_phase::pending;
+		const auto waitForProbe = cleanupNeedsCredential && RefreshProbe
+			&& ActiveVaultOperation == vault_operation::none && !BindingErasePending
+			&& RefreshProbe->Phase->compare_exchange_strong(pendingProbe, refresh_probe_phase::awaiting_erasure);
+		if (!waitForProbe) {
+			cancel_refresh_probe();
+		}
 		if ((ActiveVaultOperation == vault_operation::store
 			 || ActiveVaultOperation == vault_operation::retrieve)
 			&& ActiveVaultContext.has_value()) {
@@ -340,11 +346,10 @@ namespace bpr::application {
 				Credentials.cancel(*ActiveVaultContext);
 			} catch (...) {
 			}
-		} else if (BindingErasePending
+		} else if (waitForProbe || BindingErasePending
 				   || (ActiveVaultOperation == vault_operation::delete_credential && ActiveVaultContext.has_value())) {
-			// The durable barrier or exact vault cleanup already owns the
-			// terminal required for shutdown quiescence.
-		} else if (requires_shutdown_credential_cleanup()) {
+			// A pending terminal owns the next step of shutdown cleanup.
+		} else if (cleanupNeedsCredential) {
 			start_delete(CredentialSessionContext->IdentityGeneration,
 						 std::nullopt);
 		} else {
