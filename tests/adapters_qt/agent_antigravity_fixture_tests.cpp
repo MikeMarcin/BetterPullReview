@@ -31,13 +31,16 @@
 ///     agent_antigravity_fixture_tests FIXTURE_AGENT_FOLDER
 
 #include "../support/plain_agent_launch.hpp"
+#include "../support/scratch_directory.hpp"
 #include "bpr/adapters/agent/agent_process_launcher.hpp"
 #include "bpr/application/agent_setup_host.hpp"
 #include "bpr/application/manual_executor.hpp"
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
-#include <QTemporaryDir>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QThread>
 
 #include <algorithm>
@@ -68,14 +71,7 @@
 
 namespace {
 	using namespace bpr;
-
-	void expect(const bool aCondition, const std::string_view aMessage)
-	{
-		if (!aCondition) {
-			std::cerr << "FAILED: " << aMessage << '\n';
-			std::exit(EXIT_FAILURE);
-		}
-	}
+	using tests::expect;
 
 	[[nodiscard]] auto answer_text(const application::agent_run_result& aResult) -> std::string
 	{
@@ -107,16 +103,27 @@ namespace {
 		return found;
 	}
 
+	[[nodiscard]] auto recorded_parameters(const std::string& aLog, const QString& aMethod) -> QJsonObject
+	{
+		for (const auto& line : QByteArray::fromStdString(aLog).split('\n')) {
+			const auto message = QJsonDocument::fromJson(line).object();
+			if (message.value(QStringLiteral("method")).toString() == aMethod) {
+				return message.value(QStringLiteral("params")).toObject();
+			}
+		}
+		return { };
+	}
+
 	/// The fixture `agy`, copied into a folder this course owns, with its
 	/// session store and its record of every line it read.
 	class course final
 	{
 	public:
 		explicit course(const std::filesystem::path& aAgy)
+			: Root{ tests::make_scratch_directory("bpr-antigravity-fixture") }
+			, Folder{ Root }
+			, Agy{ Root / aAgy.filename() }
 		{
-			expect(Folder.isValid(), "a scratch folder");
-			Root = std::filesystem::path{ Folder.path().toStdString() };
-			Agy  = Root / aAgy.filename();
 			std::filesystem::copy_file(aAgy, Agy);
 			std::filesystem::create_directories(Root / "acp-sessions");
 			std::ofstream{ Root / "acp-record" } << "record\n";
@@ -176,8 +183,8 @@ namespace {
 		}
 
 	private:
-		QTemporaryDir         Folder;
 		std::filesystem::path Root;
+		tests::scratch_guard  Folder;
 		std::filesystem::path Agy;
 	};
 
@@ -563,7 +570,9 @@ namespace {
 		std::filesystem::create_directories(home / ".gemini/config");
 		std::filesystem::create_directories(home / ".gemini/antigravity-cli");
 		std::ofstream{ home / ".gemini/config/mcp_config.json" } << R"({"mcpServers":{"mine":{"command":"my-server"}}})" << '\n';
-		std::ofstream{ home / ".gemini/antigravity-cli/settings.json" } << R"({"permissions":{"Allow":["*"],"mode":"Turbo"},"trustedFolders":[")" << workspace.string() << R"("]})" << '\n';
+		const auto trusted = QJsonArray{ QString::fromStdString(workspace.string()) };
+		std::ofstream{ home / ".gemini/antigravity-cli/settings.json" } << R"({"permissions":{"Allow":["*"],"mode":"Turbo"},"trustedFolders":)"
+																		<< QJsonDocument{ trusted }.toJson(QJsonDocument::Compact).toStdString() << "}\n";
 		aCourse.Working = workspace;
 		aCourse.Home    = home;
 		return workspace;
@@ -609,8 +618,12 @@ namespace {
 			expect(result.Outcome == application::agent_run_outcome::success && result.NativeHandle == handle, "the restart resumes the session: " + describe(result));
 			expect(count(record("acp-argv.log"), "acp --fixture-no-customizations") == 2U && record("acp-customizations.log").empty() && record("acp-performed.log").empty(),
 				   "and reconnect keeps customization, MCP and the operations out");
-			expect(here.log().find(R"("method":"session/resume","params":{"sessionId":")" + handle + R"(","cwd":")" + workspace.string() + R"(","mcpServers":[]})") != std::string::npos,
-				   "session/resume names no MCP server");
+			const auto params = recorded_parameters(here.log(), QStringLiteral("session/resume"));
+			const auto mcp    = params.value(QStringLiteral("mcpServers"));
+			expect(params.value(QStringLiteral("sessionId")).toString().toStdString() == handle
+					   && std::filesystem::path{ params.value(QStringLiteral("cwd")).toString().toStdString() } == workspace
+					   && mcp.isArray() && mcp.toArray().isEmpty(),
+				   "session/resume names the saved session and workspace with no MCP server");
 			launcher.cancel();
 		}
 		{
@@ -661,10 +674,18 @@ namespace {
 
 	void test_setup_discovery_and_check(const std::filesystem::path& aAgy)
 	{
-		auto folder = QTemporaryDir{ };
-		expect(folder.isValid(), "a scratch home");
-		const auto home = std::filesystem::path{ folder.path().toStdString() } / "home";
-		const auto bin  = home / ".local" / "bin";
+		const auto root  = tests::make_scratch_directory("bpr-antigravity-setup");
+		const auto owned = tests::scratch_guard{ root };
+		const auto home  = root / "home";
+#if defined(_WIN32)
+		const auto localAppData = home / "AppData" / "Local";
+		const auto bin          = localAppData / "agy" / "bin";
+		const auto minimal      = (root / "empty-path").string();
+#else
+		const auto     localAppData = std::filesystem::path{ };
+		const auto     bin          = home / ".local" / "bin";
+		constexpr auto minimal      = std::string_view{ "/usr/bin:/bin:/usr/sbin:/sbin" };
+#endif
 		std::filesystem::create_directories(bin);
 		const auto agy = bin / aAgy.filename();
 		std::filesystem::copy_file(aAgy, agy);
@@ -688,18 +709,16 @@ namespace {
 			}
 		} saved;
 		saved.Kept = &store;
-		// launchd's PATH: no shell, nothing of the reviewer's. Only agy is
-		// looked for, so the developer's own claude or codex is never found.
-		constexpr auto minimal = std::string_view{ "/usr/bin:/bin:/usr/sbin:/sbin" };
-		auto           host    = application::agent_setup_host{ application::agent_setup_dependencies{
+		// Look for agy with a minimal PATH and without an interactive shell.
+		auto host = application::agent_setup_host{ application::agent_setup_dependencies{
 			.Store   = &saved,
 			.Process = &launcher,
 			.Locate =
-				[&home, minimal](const core::agent_program aProgram) -> std::optional<core::agent_search_candidate> {
+				[&home, &localAppData, minimal](const core::agent_program aProgram) -> std::optional<core::agent_search_candidate> {
 				if (aProgram != core::agent_program::antigravity) {
 					return std::nullopt;
 				}
-				return adapters::agent::locate_agent_program(aProgram, minimal, home.string());
+				return adapters::agent::locate_agent_program(aProgram, minimal, home.string(), localAppData.string());
 			},
 			.Inspect = &adapters::agent::inspect_claude_process_wrapper,
 			.Parent =
@@ -730,7 +749,7 @@ namespace {
 		const auto found = host.projection();
 		expect(found.State.Rows.size() == 1U && found.State.Rows.front().Agent == core::setup_agent::antigravity_cli && found.State.Rows.front().How == core::agent_found_how::usual_folder
 				   && std::filesystem::path{ found.State.Rows.front().Path } == agy,
-			   "agy is found in ~/.local/bin with a minimal PATH and no interactive shell");
+			   "agy is found in its platform's install folder with a minimal PATH and no interactive shell");
 		host.choose(core::setup_agent::antigravity_cli);
 		settle();
 		const auto entry = host.projection().Preferences.PreferredAgent;
@@ -754,7 +773,11 @@ namespace {
 		expect(count(first, R"("method":"initialize")") == 1U && count(first, R"("method":"session/new")") == 1U && count(first, R"("method":"session/close")") == 1U,
 			   "it initialized, opened one session and closed it: " + first);
 		expect(first.find("session/prompt") == std::string::npos && first.find("session/set_config_option") == std::string::npos, "and sent no prompt and changed nothing");
-		expect(first.find(R"("mcpServers":[])") != std::string::npos && first.find(home.string() + "/") == std::string::npos, "in an empty folder of its own, naming no MCP server");
+		const auto params = recorded_parameters(first, QStringLiteral("session/new"));
+		const auto cwd    = std::filesystem::path{ params.value(QStringLiteral("cwd")).toString().toStdString() };
+		const auto mcp    = params.value(QStringLiteral("mcpServers"));
+		const auto rel    = cwd.lexically_relative(home);
+		expect(cwd.is_absolute() && !rel.empty() && *rel.begin() == ".." && mcp.isArray() && mcp.toArray().isEmpty(), "in an empty folder of its own, naming no MCP server");
 #if !defined(_WIN32)
 		// The check may end its tree before the child "language server" has
 		// written its pid; one that never wrote it was ended first.
@@ -796,7 +819,7 @@ namespace {
 } // namespace
 
 auto main(int argc, char** argv) -> int
-{
+try {
 	QCoreApplication application{ argc, argv };
 	if (argc != 2) {
 		std::cerr << "usage: agent_antigravity_fixture_tests FIXTURE_AGENT_FOLDER\n";
@@ -820,4 +843,6 @@ auto main(int argc, char** argv) -> int
 	test_customization_and_blocked_operations(agy);
 	std::cout << "agent-antigravity-fixture-tests:pass\n";
 	return EXIT_SUCCESS;
+} catch (...) {
+	return bpr::tests::failing_exit();
 }
