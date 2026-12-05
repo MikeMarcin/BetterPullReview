@@ -1880,6 +1880,21 @@ namespace {
 		// authority: a pasted public link with no account opens signed out.
 		options.PublicPreviewEnabledCourse = !aEnterprise;
 		options.RepeatReadSessions         = true;
+		// [[BPR-2228]]. Let the first Enterprise attempt acquire its bootstrap
+		// transport, then hold the viewer request until Cancel reaches it.
+		const auto bootstrapStarted   = std::make_shared<std::atomic_bool>(false);
+		const auto bootstrapCancelled = std::make_shared<std::atomic_bool>(false);
+		if (aEnterprise) {
+			options.BeforeViewerIdentity = [bootstrapStarted, bootstrapCancelled](const std::stop_token aStop) {
+				if (bootstrapStarted->exchange(true)) {
+					return;
+				}
+				while (!aStop.stop_requested()) {
+					QThread::msleep(1);
+				}
+				bootstrapCancelled->store(true);
+			};
+		}
 		std::unique_ptr<bpr::app::github_application> application;
 		auto                                          startupTerminal = false;
 		auto                                          startup         = github_application_fixture_access::start(aEnterprise ? app::detail::github_public_path_fixture::ghes_3_18 : app::detail::github_public_path_fixture::github_com, options, [&](auto aResult) {
@@ -1978,7 +1993,10 @@ namespace {
 
 		if (aEnterprise) {
 			connect_native(window);
+			wait_for([&] { return bootstrapStarted->load(); }, "first Enterprise sign-in reaches the recorded viewer");
 			cancel_setup(window);
+			wait_for([&] { return bootstrapCancelled->load(); }, "Cancel reaches the first Enterprise viewer");
+			expect(github_application_fixture_access::evidence(*application).VaultStores == 0U, "the cancelled viewer never stores credentials");
 			submit(window, url);
 			connect_native(window);
 			submit(window, QStringLiteral("https://replacement.example.invalid/o/r/pull/99"));
@@ -1992,12 +2010,14 @@ namespace {
 			std::cerr << "accepted exact setup: status=" << static_cast<int>(window.session_panel()->status()) << " text=" << window.session_panel()->status_text()
 					  << " diagnostic=" << window.session_panel()->diagnostic_text() << " home=" << window.showing_home() << " enterprise=" << aEnterprise
 					  << " setup-phase=" << static_cast<int>(window.account_setup()->projection().State.Phase) << " setup-visible=" << window.account_setup()->isVisible()
-					  << " connect-enabled=" << window.github_connect_action()->isEnabled() << " account-factory=" << opened.AccountFactoryCalls
+					  << " connect-enabled=" << window.github_connect_action()->isEnabled() << " bootstrap-factory=" << opened.BootstrapFactoryCalls
+					  << " bootstrap-attempts=" << opened.BootstrapFactoryAttempts << " account-factory=" << opened.AccountFactoryCalls
 					  << " vault-stores=" << opened.VaultStores << '\n';
 		};
 		wait_for([&] { return window.session_panel()->status() == core::github_status::pull_request_ready; }, "accepted exact setup opens the recorded pull request", describeOpen);
 		evidence = github_application_fixture_access::evidence(*application);
-		expect(evidence.VaultStores == 1U && evidence.BootstrapTransportSelected && evidence.AccountTransportSelected && evidence.RecordingConsumed, "public setup traverses one exact recorded authenticated read course");
+		expect(evidence.BootstrapFactoryCalls >= 2U, "the cancelled attempt and the accepted attempt each select a recorded bootstrap transport");
+		expect(evidence.VaultStores == 1U && evidence.AccountTransportSelected && evidence.RecordingConsumed, "only accepted setup stores credentials and consumes the exact authenticated read recording");
 		expect(window.home_open_bar()->text().isEmpty(), "accepted opening clears input");
 		expect(window.session_panel()->active_host_text().find(aEnterprise ? "ghe.example.invalid" : "github.com") != std::string::npos, "accepted review belongs to exact requested host");
 

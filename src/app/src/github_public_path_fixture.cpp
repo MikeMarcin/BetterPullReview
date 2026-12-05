@@ -2403,6 +2403,7 @@ namespace bpr::app::detail {
 			// recorded transports serve each of them. The counts are still
 			// kept, so a course that reads them still reads the truth.
 			bool                                             RepeatSessions          = false;
+			bool                                             RepeatSetupBootstrap    = false;
 			bool                                             LargeReviewForeignPosts = false;
 			bool                                             ReviewTourCourse        = false;
 			bool                                             AuthorsPublishedTour    = false;
@@ -3950,8 +3951,14 @@ namespace bpr::app::detail {
 					? State->AnonymousRecording
 					: State->Recording;
 				// [[BPR-0657]], [[BPR-0932]]. Refresh and Recent reopen start at
-				// the repository on either read authority. Bootstrap stays one-shot;
-				// replay still validates the complete exact recorded request below.
+				// the repository on either read authority. Replay still validates
+				// the complete exact recorded request below.
+				// [[BPR-2228]]. A cancelled Enterprise setup may already have run
+				// its viewer read. Replay that exchange under the recording lock
+				// so the next setup can read it in either worker order.
+				if (Role == fixture_transport_role::bootstrap && State->RepeatSetupBootstrap && aRequest.Wire.Operation == read_operation::get_viewer_identity) {
+					recording.rewind();
+				}
 				if (Role != fixture_transport_role::bootstrap && State->RepeatReads
 					&& aRequest.Wire.Operation == read_operation::get_repository) {
 					const auto* context = std::get_if<core::pull_request_request_context>(&aRequest.Correlation.Parent);
@@ -4410,7 +4417,7 @@ namespace bpr::app::detail {
 					 && (!State->RepeatSessions || aProfile.hostname() != State->Profile.hostname() || aProfile.host() != State->Profile.host() || aProfile.server_contract() != State->Profile.server_contract()))
 					|| aContext.Profile != aProfile.profile()
 					|| !application::valid(aCredential)
-					|| (!State->RepeatSessions
+					|| (!State->RepeatSessions && !State->RepeatSetupBootstrap
 						&& State->BootstrapFactoryCalls != 0U)) {
 					return std::unexpected{ provider_error(
 						application::github_provider_failure::unavailable) };
@@ -6411,7 +6418,8 @@ namespace bpr::app::detail {
 			Recording->RepeatSessions              = aOptions.DeviceRefreshCourse
 				|| aOptions.PersistDeviceBindings
 				|| aOptions.IndependentWindowReads;
-			Recording->RepeatReads = aOptions.RepeatReadSessions || aOptions.LoseFirstReviewMutationResult;
+			Recording->RepeatSetupBootstrap = aOptions.SetupUnconfiguredEnterprise;
+			Recording->RepeatReads          = aOptions.RepeatReadSessions || aOptions.LoseFirstReviewMutationResult;
 			// [[BPR-1741]]. Two others gave the first thread's first post
 			// a thumbs up.
 			Recording->ReactionsServed    = aOptions.ServesReactions;
