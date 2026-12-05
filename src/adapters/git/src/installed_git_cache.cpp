@@ -60,7 +60,24 @@
 #endif
 
 namespace bpr::adapters::git {
+#if defined(BPR_INSTALLED_GIT_CACHE_FAULT_INJECTION)
+	namespace detail {
+		auto test_update_staging_refs(application::git_process_port& aProcess, const application::git_update_refs_request& aRequest, std::stop_token aStop)
+			-> application::git_process_result<void>;
+	}
+#endif
+
 	namespace {
+		auto update_staging_refs(application::git_process_port& aProcess, const application::git_update_refs_request& aRequest, const std::stop_token aStop)
+			-> application::git_process_result<void>
+		{
+#if defined(BPR_INSTALLED_GIT_CACHE_FAULT_INJECTION)
+			return detail::test_update_staging_refs(aProcess, aRequest, aStop);
+#else
+			return aProcess.update_refs(aRequest, aStop);
+#endif
+		}
+
 		namespace application = bpr::application;
 		namespace core        = bpr::core;
 
@@ -4435,28 +4452,35 @@ namespace bpr::adapters::git {
 					return std::unexpected{ application::git_cache_failure::repair_required };
 				}
 				const std::array<application::git_ref_mutation, 2U>
-						   staging{
-							   application::git_ref_write{
-								   .Ref = staging_ref(
-									   aRequest.Receipt.Operation,
-									   application::git_private_ref_endpoint::base),
-								   .DesiredObject = *base,
-								   .ExpectedOld   = application::git_ref_expected_absent{ },
-							   },
-							   application::git_ref_write{
-								   .Ref = staging_ref(
-									   aRequest.Receipt.Operation,
-									   application::git_private_ref_endpoint::head),
-								   .DesiredObject = *head,
-								   .ExpectedOld   = application::git_ref_expected_absent{ },
-							   },
-						   };
-				const auto staged = State->Process->update_refs(
+					staging{
+						application::git_ref_write{
+							.Ref = staging_ref(
+								aRequest.Receipt.Operation,
+								application::git_private_ref_endpoint::base),
+							.DesiredObject = *base,
+							.ExpectedOld   = application::git_ref_expected_absent{ },
+						},
+						application::git_ref_write{
+							.Ref = staging_ref(
+								aRequest.Receipt.Operation,
+								application::git_private_ref_endpoint::head),
+							.DesiredObject = *head,
+							.ExpectedOld   = application::git_ref_expected_absent{ },
+						},
+					};
+				if (aStop.stop_requested()) {
+					return std::unexpected{ application::git_cache_failure::cancelled };
+				}
+				// Git can be killed between the two loose-ref renames. Let the
+				// bounded staging transaction finish so cancellation leaves a
+				// complete pair that the installed operation can abort exactly.
+				const auto staged = update_staging_refs(
+					*State->Process,
 					application::git_update_refs_request{
 						.Repository = State->Repository,
 						.Mutations  = staging,
 					},
-					aStop);
+					{ });
 				if (!State->active_boundary_still_owned()) {
 					if (
 						!staged.has_value()
@@ -4472,13 +4496,15 @@ namespace bpr::adapters::git {
 					};
 				}
 				if (!staged.has_value()) {
-					// A cancelled or failed update-ref child may have crossed its
-					// commit point before its terminal output was observed. Retain
-					// the admitted pack and completed spool for exact recovery;
-					// deleting either here could strand staging refs.
+					// A failed child may have written refs before reporting its
+					// failure. Keep the installed pack and completed spool for
+					// exact recovery.
 					return std::unexpected{
 						State->process_failure(staged.error())
 					};
+				}
+				if (aStop.stop_requested()) {
+					return std::unexpected{ application::git_cache_failure::cancelled };
 				}
 				if (
 					!remove_exact_private_file(

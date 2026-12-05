@@ -291,7 +291,7 @@ namespace bpr::app {
 				return;
 			}
 			if (ReviewDraft->Id.value() > core::maximum_private_identity) {
-				if (aCommand.Kind == core::review_draft_command_kind::discard && PrivateDraftCommandPending) {
+				if (aCommand.Kind == core::review_draft_command_kind::discard && PrivateDraftCommandPending == aCommand.Id) {
 					refuseDelete(QStringLiteral("Not deleted: your comment is still being saved. Delete it after saving completes."));
 					settle(false);
 					return;
@@ -305,15 +305,16 @@ namespace bpr::app {
 					settle(false);
 					return;
 				}
-				PrivateDraftCommandPending = true;
+				PrivateDraftCommandPending = aCommand.Id;
 				const auto owner           = SharedDrafts;
 				const auto placeholder     = core::revisioned_review_draft{ *ReviewDraft, ReviewDraftRevision, DraftScope };
 				PrivateReview->materialize_draft(placeholder, aRevisionedCommand, [this, owner, placeholder, aRevisionedCommand, settled = std::move(aSettled)](auto aCommit) {
-					PrivateDraftCommandPending = false;
-					const auto accepted        = !Closing && owner == SharedDrafts && aCommit && owner->adopt(owner->authority(), *aCommit);
+					PrivateDraftCommandPending.reset();
+					const auto accepted     = !Closing && owner == SharedDrafts && aCommit && owner->adopt(owner->authority(), *aCommit);
+					auto       materialized = std::optional<core::revisioned_review_draft>{ };
 					if (accepted && !aCommit->records().empty()) {
 						present_saved_drafts();
-						const auto saved = owner->read(DraftConsumer, aCommit->records().front().Draft.Draft.Id);
+						auto saved = owner->read(DraftConsumer, aCommit->records().front().Draft.Draft.Id);
 						if (saved.Accepted) {
 							const auto shown = ReviewDraft && ReviewDraft->Id == placeholder.Draft.Id;
 							if (shown) {
@@ -327,6 +328,7 @@ namespace bpr::app {
 							if (shown && !Window->review_editor()->rejected_candidate()) {
 								accept_shared_draft(*saved.Accepted);
 							}
+							materialized = std::move(saved.Accepted);
 						}
 					} else if (!Closing && owner == SharedDrafts && ReviewDraft && ReviewDraft->Id == placeholder.Draft.Id) {
 						Window->review_editor()->present_conflict({ .Accepted = placeholder, .Refusal = core::revisioned_draft_refusal::conflict });
@@ -338,6 +340,7 @@ namespace bpr::app {
 					// Also settle a refused, retired or empty first save.
 					settle_materialized_comment_workshop(placeholder, std::nullopt);
 #endif
+					settle_local_comment_save(placeholder.Draft.Id, materialized ? &*materialized : nullptr);
 					if (settled) {
 						settled(accepted);
 					}
@@ -362,11 +365,11 @@ namespace bpr::app {
 				settle(false);
 				return;
 			}
-			PrivateDraftCommandPending = true;
+			PrivateDraftCommandPending = aCommand.Id;
 			const auto owner           = SharedDrafts;
 			PrivateReview->change_draft(aRevisionedCommand, [this, owner, aRevisionedCommand, priorOutcome, refuseDelete, settled = std::move(aSettled)](auto aCommit) {
-				PrivateDraftCommandPending = false;
-				const auto answer          = [&settled](const bool aAccepted) {
+				PrivateDraftCommandPending.reset();
+				const auto answer = [&settled](const bool aAccepted) {
 					if (settled) {
 						settled(aAccepted);
 					}
@@ -378,6 +381,7 @@ namespace bpr::app {
 					if (!Closing && owner == SharedDrafts) {
 						refuseDelete(QStringLiteral("Not deleted: the comment could not be removed from storage. It is kept; delete it again."));
 					}
+					settle_local_comment_save(aRevisionedCommand.Command.Id, nullptr);
 					answer(false);
 					return;
 				}
@@ -386,7 +390,9 @@ namespace bpr::app {
 				if (accepted.Accepted) {
 					finish_review_draft_command(aRevisionedCommand, accepted, priorOutcome);
 				}
-				answer(accepted.Accepted.has_value() && !accepted.Failure);
+				const auto applied = accepted.Accepted.has_value() && !accepted.Failure;
+				settle_local_comment_save(aRevisionedCommand.Command.Id, applied ? &*accepted.Accepted : nullptr);
+				answer(applied);
 			});
 			return;
 		}
@@ -856,6 +862,7 @@ namespace bpr::app {
 	void github_application::implementation::retire_review_ledger(const bool aKeepPrivateReview)
 	{
 		if (!aKeepPrivateReview) {
+			PendingLocalCommentSave.reset();
 			if (PrivateReview) {
 				PrivateReview->invalidate();
 			}

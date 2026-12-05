@@ -35,6 +35,7 @@
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/side_chat_panel.hpp"
 #include "bpr/qt/stick_to_bottom.hpp"
+#include "bpr/qt/text_zoom.hpp"
 #include "bpr/qt/transcript_edge.hpp"
 #include "conversation_glyphs.hpp"
 #include "pull_request_overview_support.hpp"
@@ -1767,17 +1768,18 @@ namespace bpr::qt {
 		const auto edit = std::ranges::find_if(aTurn.Remedies, core::launch_remedy_edits);
 		if (aTurn.Fix == turn::fix_stage::worked && aTurn.Tried) {
 			line(tr("That worked: %1 answered with this change: %2.").arg(name, launch_remedy_setting(*aTurn.Tried)), QStringLiteral("agentTurnFixWorked"), false);
-			auto* const row = new QHBoxLayout{ };
-			// [[BPR-2487]]. The line above names the agent: a name in the
-			// button widened the card past a narrow drawer.
-			auto* const keep = new QPushButton{ tr("Keep this fix"), box };
+			auto* const row  = new detail::wrapping_row{ };
+			auto* const keep = new quiet_push_button{ tr("Keep this fix for %1").arg(name), box };
 			keep->setObjectName(QStringLiteral("agentTurnKeepFix"));
-			keep->setAccessibleDescription(tr("Saves the change to %1. Its conversations continue.").arg(name));
+			keep->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+			keep->set_short_text(tr("Keep this fix"));
+			keep->setToolTip(keep->text());
+			keep->setAccessibleDescription(tr("Saves the change to the agent. Its conversations continue."));
 			auto* const later = new quiet_push_button{ tr("Not now"), box };
 			later->setObjectName(QStringLiteral("agentTurnFixNotNow"));
+			later->setAttribute(Qt::WA_LayoutUsesWidgetRect);
 			row->addWidget(keep);
 			row->addWidget(later);
-			row->addStretch(1);
 			column->addLayout(row);
 			connect(keep, &QPushButton::clicked, this, [this, serial, agent] {
 				const auto found = std::ranges::find(Turns, serial, &turn::Serial);
@@ -1806,13 +1808,15 @@ namespace bpr::qt {
 		}
 		// Offered: the Fix row, or plainly none, then the buttons.
 		if (edit != aTurn.Remedies.end()) {
-			auto* const row   = new QHBoxLayout{ };
+			auto* const row = new detail::wrapping_row{ };
+			row->set_last_trails(true);
 			auto* const label = new QLabel{ box };
 			label->setObjectName(QStringLiteral("agentTurnFixSetting"));
 			label->setTextFormat(Qt::RichText);
 			label->setWordWrap(true);
+			label->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 			label->setText(QStringLiteral("<b>%1</b>&nbsp;&nbsp;%2").arg(tr("Fix").toHtmlEscaped(), launch_remedy_setting(*edit).toHtmlEscaped()));
-			row->addWidget(label, 1);
+			row->addWidget(label);
 			auto* const tryFix = new QPushButton{ tr("Try this fix"), box };
 			tryFix->setObjectName(QStringLiteral("agentTurnTryFix"));
 			tryFix->setAccessibleDescription(tr("Asks your question again with this one change. Nothing is saved."));
@@ -1843,27 +1847,28 @@ namespace bpr::qt {
 			}
 			line(words, QStringLiteral("agentTurnNoFix"), true);
 		}
-		// [[BPR-2487]]. One control a row: side by side they made the card
-		// wider than a 280 px drawer (qt_drawer_surfaces_fit).
-		const auto alone = [column](QWidget* aControl) {
-			auto* const row = new QHBoxLayout{ };
-			row->addWidget(aControl);
-			row->addStretch(1);
-			column->addLayout(row);
-		};
-		auto* const open = new quiet_push_button{ tr("Open Launch Options…"), box };
+		// Let each control keep its label without widening the transcript.
+		auto* const buttons = new detail::wrapping_row{ };
+		auto* const open    = new quiet_push_button{ tr("Open Launch Options…"), box };
 		open->setObjectName(QStringLiteral("agentTurnOpenLaunchOptions"));
+		open->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+		open->set_word_wrap(true);
 		connect(open, &QPushButton::clicked, this, [this, agent] {
 			if (FixIntents.OpenLaunchOptions) {
 				FixIntents.OpenLaunchOptions(*agent);
 			}
 		});
-		alone(open);
+		buttons->addWidget(open);
 		if (aTurn.Facts) {
 			auto* const copy = new quiet_push_button{ tr("Copy launch report"), box };
 			copy->setObjectName(QStringLiteral("agentTurnCopyLaunchReport"));
+			copy->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+			copy->set_word_wrap(true);
 			auto* const own = new QCheckBox{ tr("Include my own arguments"), box };
 			own->setObjectName(QStringLiteral("agentTurnReportOwnArguments"));
+			own->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+			// The native check box cannot wrap its caption at larger text zoom.
+			keep_interface_size(*own);
 			own->setToolTip(tr("Off, your agent's arguments are written as ‹your argument 1› and so on. No path, prompt or instructions are ever in the report."));
 			connect(copy, &QPushButton::clicked, this, [this, serial, agent, own] {
 				const auto found = std::ranges::find(Turns, serial, &turn::Serial);
@@ -1872,9 +1877,10 @@ namespace bpr::qt {
 				}
 				QGuiApplication::clipboard()->setText(FixIntents.LaunchReport(*agent, *found->Facts, own->isChecked()));
 			});
-			alone(copy);
-			alone(own);
+			buttons->addWidget(copy);
+			buttons->addWidget(own);
 		}
+		column->addLayout(buttons);
 		box->show();
 	}
 

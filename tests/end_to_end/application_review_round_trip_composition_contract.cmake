@@ -4331,8 +4331,23 @@ function(bpr_verify_app_source_tree app_source_root)
 	# 30763d2bf (main.cpp's tests-on launch fix look). Agent launch, local
 	# settings, a read and tests-on looks only: no grant, provider,
 	# transport, mutation or publication path changes.
+	# Release 0.5.5 integration of main 623032688 and build 134 d4cdaa251.
+	# The release adds [[BPR-2158]] at 356ad4361: Save Local waits for
+	# the exact pending draft edit and retires it in the transaction that
+	# writes its Local comment. Its late answer closes only that draft's
+	# composer. The source inventory, full-application and production
+	# mutation-branch checks retain their previous values.
+	# Release 0.5.5 integration of main 254172146 and build 136 82cf89cd6.
+	# The two commits in the manifest scope are 782527746 and 2f21f20ec
+	# ([[BPR-2504]]). They register bot-threads-v1 in the tests-only fixture
+	# entry point, host selection and fixture loader. Production authority,
+	# source inventory and both other digests are unchanged.
+	# Release 0.5.5 review of the [[BPR-2503]] fixture correction over
+	# bf45ba66: the UIforETW capture includes Seen after Compose review
+	# in its exact review-bar order. Tests-only observation, with the
+	# source inventory and both other digests unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "d15b11e55c7f03dd490997d6707f3efa99d4ad59524622afcdbe7fe3ecd4d4ca"
+        "58e5979667c2f8bc98beb17bcdba4bad6296c0e787188e17e7e18bb019d2bc17"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

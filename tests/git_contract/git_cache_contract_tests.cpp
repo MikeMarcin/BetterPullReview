@@ -4,6 +4,7 @@
 #include "../support/scratch_directory.hpp"
 #include "../support/test_expectation.hpp"
 #include "bpr/application/git_cache_port.hpp"
+#include "bpr/application/git_process_port.hpp"
 #include "bpr/application/git_protocol_v2.hpp"
 #include "bpr/core/epoch_model.hpp"
 #include "bpr/core/epoch_transition.hpp"
@@ -35,6 +36,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <stop_token>
@@ -60,6 +62,29 @@
 #if defined(Q_OS_WIN)
 	#include <qt_windows.h>
 #endif
+
+namespace bpr::adapters::git::detail {
+	namespace {
+		thread_local std::stop_source* StageCancellation = nullptr;
+	}
+
+	// Exercise the same physical state as an interrupted loose-ref transaction,
+	// using real Git for both writes and requesting stop between them.
+	auto test_update_staging_refs(application::git_process_port& aProcess, const application::git_update_refs_request& aRequest, const std::stop_token aStop)
+		-> application::git_process_result<void>
+	{
+		auto* const stop = std::exchange(StageCancellation, nullptr);
+		if (!stop) {
+			return aProcess.update_refs(aRequest, aStop);
+		}
+		const auto first = aProcess.update_refs({ .Repository = aRequest.Repository, .Mutations = aRequest.Mutations.first(1U) }, aStop);
+		if (!first) {
+			return first;
+		}
+		stop->request_stop();
+		return aProcess.update_refs({ .Repository = aRequest.Repository, .Mutations = aRequest.Mutations.last(1U) }, aStop);
+	}
+}
 
 namespace {
 	namespace application = bpr::application;
@@ -1342,7 +1367,7 @@ namespace {
 	}
 #endif
 
-	auto verify_refused_installation_witness(
+	auto verify_installation_witness_and_cancellation(
 		application::git_cache_port& aCache,
 		const std::filesystem::path& aRoot,
 		const std::filesystem::path& aExecutable) -> void
@@ -1397,6 +1422,66 @@ namespace {
 					&& std::filesystem::file_size(index) > 0U,
 				"refusal preserves possibly journaled spool and install artifacts without staging refs");
 		require(session.abort_operation(operation, { }).has_value(), "clean exact refusal fixture operation after inspection");
+
+		const auto interruptedOperation = identity<core::epoch_operation_id>(0xb8U);
+		auto       interruptedSink      = session.create_pack_sink(interruptedOperation, sha1_pack.size(), { });
+		require(interruptedSink.has_value(), "create the staging cancellation spool");
+		append_pack(**interruptedSink, sha1_pack);
+		const auto interruptedReceipt = (*interruptedSink)->finish({ });
+		require(interruptedReceipt.has_value(), "finish the staging cancellation spool");
+		interruptedSink->reset();
+		const auto interruptedInventory = session.observe_preimport(*interruptedReceipt, { });
+		require(interruptedInventory && interruptedInventory->ExpectedPackPreexisting,
+				"staging cancellation observes the retained installation");
+		auto interruptedRequest                             = prepareRequest;
+		interruptedRequest.Receipt                          = *interruptedReceipt;
+		interruptedRequest.Inventory                        = *interruptedInventory;
+		interruptedRequest.Authorization.Operation          = interruptedOperation;
+		interruptedRequest.Authorization.ReceiptToken       = interruptedReceipt->OpaqueToken;
+		interruptedRequest.Authorization.InventoryToken     = interruptedInventory->OpaqueToken;
+		interruptedRequest.Authorization.DurableRecordToken = token(0xb8U);
+
+		std::optional<application::git_prepared_revision> installation;
+		auto                                              stop = std::stop_source{ };
+		git_adapter::detail::StageCancellation                 = &stop;
+		const auto cancelled                                   = session.prepare_revision(interruptedRequest, stop.get_token(), [&](const auto& aInstallation) {
+			installation = aInstallation;
+			return true;
+		});
+		git_adapter::detail::StageCancellation                 = nullptr;
+		require(installation && stop.stop_requested() && !cancelled && cancelled.error() == application::git_cache_failure::cancelled,
+				"stop while writing the staging pair returns cancellation after the durable install");
+		const auto recovery = application::git_operation_recovery_request{
+			.Operation = interruptedOperation,
+			.Scope     = cacheRequest.Authority.Scope,
+			.Ordinal   = core::epoch_ordinal{ 1 },
+			.Base      = *commit,
+			.Head      = *commit,
+			.Spool     = application::git_recovery_spool_expectation{
+				.ExpectedPack             = interruptedReceipt->ExpectedPack,
+				.CompletedSpool           = interruptedReceipt->Spool,
+				.PreimportPacks           = interruptedInventory->Packs,
+				.PreimportRepositoryBytes = interruptedInventory->RepositoryBytes,
+				.ExpectedPackPreexisting  = interruptedInventory->ExpectedPackPreexisting,
+			},
+			.Install = application::git_recovery_install_expectation{
+				.Pack           = installation->Pack,
+				.InstalledPack  = installation->InstalledPack,
+				.InstalledIndex = installation->InstalledIndex,
+				.BaseTree       = installation->BaseTree,
+				.HeadTree       = installation->HeadTree,
+			},
+		};
+		const auto cancelledState = session.inspect_operation_recovery(recovery, { });
+		require(cancelledState && cancelledState->Spool == application::git_recovery_match::exact
+					&& cancelledState->Refs == application::git_recovery_ref_topology::staging,
+				"staging cancellation leaves a complete ref pair and an exact spool");
+		require(session.abort_recovered_operation(recovery, { }).has_value(), "abort the cancelled staging transaction");
+		const auto abortedState = session.inspect_operation_recovery(recovery, { });
+		require(abortedState && abortedState->Refs == application::git_recovery_ref_topology::absent
+					&& abortedState->Spool == application::git_recovery_match::absent
+					&& abortedState->Installed == application::git_recovery_match::exact,
+				"the abort removes only staging refs and the spool");
 		opened->reset();
 		require(aCache.delete_cache(cacheRequest, {
 													  .ApplicationSession = cacheRequest.ApplicationSession,
@@ -2119,7 +2204,7 @@ namespace {
 		});
 		require(cache.has_value(), "construct installed Git cache");
 		verify_descendant_lineage(**cache, descendant);
-		verify_refused_installation_witness(**cache, root.Path, executable);
+		verify_installation_witness_and_cancellation(**cache, root.Path, executable);
 		verify_receiving_ownership_recovery(**cache, root.Path);
 #if defined(Q_OS_LINUX)
 		verify_unavailable_artifact_generation(executable);

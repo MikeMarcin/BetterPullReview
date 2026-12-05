@@ -871,7 +871,7 @@ namespace bpr::qt {
 			return;
 		}
 		AcceptedOutsideDiff = std::move(aThreads);
-		relayout();
+		relayout_preserving_reader();
 	}
 
 	void conversation_cards_view::set_defect_badges(defect_badges aBadges)
@@ -2151,7 +2151,7 @@ namespace bpr::qt {
 		UnreadConversations.reset();
 		RepliesIndex.reset();
 		PullRequestCounts.reset();
-		relayout_read_state();
+		relayout_preserving_reader();
 	}
 
 	auto conversation_cards_view::set_thread_read_state(const std::string& aThread, std::vector<std::string> aUnreadPosts)
@@ -2192,12 +2192,12 @@ namespace bpr::qt {
 			PullRequestCounts.reset();
 		}
 		if (std::ranges::any_of(Cards, [&aThread](const thread_card& aCard) { return aCard.Id == aThread; })) {
-			relayout_read_state();
+			relayout_preserving_reader();
 		}
 		return previous;
 	}
 
-	void conversation_cards_view::relayout_read_state()
+	void conversation_cards_view::relayout_preserving_reader()
 	{
 		auto anchor = QPointer<QWidget>{ };
 		auto before = 0;
@@ -4081,11 +4081,11 @@ namespace bpr::qt {
 			return;
 		}
 		const auto& card = Cards[*index];
-		// A signature of everything the open card draws: an unchanged thread
-		// keeps its widgets, its focus and the reply being typed.
+		// The open card keeps its widgets, focus and the reply being typed
+		// while its structure stays the same. Update the mutable details in place.
 		auto key = QString::fromStdString(card.Id) + QChar{ 0x1f } + card.DefectBadge + QChar{ 0x1f }
 			+ QString::number(static_cast<int>(card.Resolved)) + QString::number(static_cast<int>(card.Outdated)) + QString::number(static_cast<int>(card.ReplyOnThread)) + QString::number(static_cast<int>(card.ReplyRefusal))
-			+ QString::number(static_cast<int>(card.ResolutionPending)) + QString::number(static_cast<int>(card.ResolutionPermitted)) + QString::number(static_cast<int>(card.AcceptedOutsideDiff))
+			+ QString::number(static_cast<int>(card.ResolutionPending)) + QString::number(static_cast<int>(card.ResolutionPermitted))
 
 			+ QString::number(static_cast<int>(ResolutionOffered)) + QString::number(static_cast<int>(Feed))
 			+ card.Excerpt + card.Verdict + Viewer + QChar{ 0x1f } + QString::fromStdString(Picked) + QString::number(static_cast<int>(card.Writing))
@@ -4113,6 +4113,7 @@ namespace bpr::qt {
 		}
 		if (OpenCard != nullptr && OpenCard->property("threadKey").toString() == key) {
 			OpenCard->present_read_state(card);
+			OpenCard->present_support_note(card);
 			OpenCard->present_unsent_reply(card);
 			OpenCard->present_reactions([this](const std::string& aPost) { return reactions_of(aPost); });
 			present_comment_edit();

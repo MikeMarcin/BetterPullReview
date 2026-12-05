@@ -5,12 +5,15 @@
 
 #include "bpr/core/local_comment.hpp"
 #include "bpr/core/note_placement.hpp"
+#include "bpr/core/private_thread_lineage.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 
+#include <QPlainTextEdit>
 #include <QString>
 
 #include <algorithm>
+#include <utility>
 #include <vector>
 
 namespace bpr::app {
@@ -150,7 +153,33 @@ namespace bpr::app {
 		ReviewLedgerHost->load_private(ledger_answer([this](const std::expected<void, application::ledger_store_failure>&) { refresh_agent_private_context_choices(); }));
 	}
 
-	void github_application::implementation::dispatch_comment_state(const qt::comment_state_gesture& aGesture)
+	void github_application::implementation::settle_local_comment_save(
+		const core::review_draft_id aDraft, const core::revisioned_review_draft* aAccepted)
+	{
+		if (!PendingLocalCommentSave || PendingLocalCommentSave->Gesture.Draft != aDraft) {
+			return;
+		}
+		auto pending = std::exchange(PendingLocalCommentSave, std::nullopt);
+		if (Closing || Window == nullptr || pending->Scope != DraftScope) {
+			return;
+		}
+		if (aAccepted == nullptr || aAccepted->Scope != pending->Scope || aAccepted->Draft.Anchor != pending->Gesture.Anchor
+			|| aAccepted->Draft.StartLine != pending->Gesture.StartLine || aAccepted->Draft.ReplyToThread != pending->Gesture.ReplyToThread) {
+			Window->refuse_comment_state(QStringLiteral("The local comment was not saved. Your text is kept."));
+			return;
+		}
+		const auto* const editor  = Window->review_editor();
+		auto&             gesture = pending->Gesture;
+		if (editor != nullptr && editor->shown_draft() && editor->shown_draft()->Id == aAccepted->Draft.Id
+			&& editor->body_editor()->toPlainText().toStdString() != gesture.Body) {
+			Window->refuse_comment_state(QStringLiteral("The local comment was not saved. Your text is kept."));
+			return;
+		}
+		gesture.Draft = aAccepted->Draft.Id;
+		dispatch_comment_state(gesture, pending->Blob);
+	}
+
+	void github_application::implementation::dispatch_comment_state(const qt::comment_state_gesture& aGesture, std::optional<core::git_blob_oid> aSaveBlob)
 	{
 		if (Window == nullptr || Closing) {
 			return;
@@ -225,6 +254,20 @@ namespace bpr::app {
 				refuse(QStringLiteral("There is no draft to keep local. Nothing changed."));
 				return;
 			}
+			// A first edit can still be making the durable draft. Save waits
+			// for that exact edit so the resulting draft and its Local
+			// comment can move in the same transaction.
+			if (aGesture.Action == qt::card_action::save_local && aGesture.Draft == PrivateDraftCommandPending) {
+				auto pending = pending_local_comment_save{ aGesture, DraftScope, aSaveBlob };
+				if (const auto* alignment = shown_alignment(); aGesture.Anchor && alignment != nullptr && alignment->Digest == aGesture.Anchor->Comparison && SelectedDiffPublication) {
+					pending.Gesture.Path = SelectedDiffPublication->Request.File.PresentationPath;
+					if (const auto line = core::note_line_anchor_at(*alignment, aGesture.Anchor->Side, aGesture.Anchor->Line)) {
+						pending.Blob = line->Blob;
+					}
+				}
+				PendingLocalCommentSave = std::move(pending);
+				return;
+			}
 			const auto drafts = SharedDrafts ? SharedDrafts->recovery_snapshot() : std::vector<core::revisioned_review_draft>{ };
 			const auto draft  = std::ranges::find(drafts, *aGesture.Draft, [](const core::revisioned_review_draft& aDraft) { return aDraft.Draft.Id; });
 			const auto shown  = current_note_attachment();
@@ -232,7 +275,7 @@ namespace bpr::app {
 			// comment at the composer's lines (or in its thread), and the
 			// composer's unsaved draft, which nothing else knows, goes. A draft the store holds, even one still
 			// empty there, moves instead (below), so its identity is kept.
-			if (aGesture.Action == qt::card_action::save_local && aGesture.Anchor && draft == drafts.end()) {
+			if (aGesture.Action == qt::card_action::save_local && aGesture.Anchor && aGesture.Draft->value() > core::maximum_private_identity && draft == drafts.end()) {
 				const auto* const alignment = shown_alignment();
 				if (!shown || shown->Comparison != aGesture.Anchor->Comparison || alignment == nullptr || alignment->Digest != aGesture.Anchor->Comparison) {
 					refuse(QStringLiteral("Return to the comment's comparison to save it. Your text is kept."));
@@ -246,12 +289,12 @@ namespace bpr::app {
 				auto attachment  = application::local_comment_attachment{ .File = shown->File, .Comparison = shown->Comparison, .Line = core::note_line_anchor_at(*alignment, aGesture.Anchor->Side, aGesture.Anchor->Line) };
 				auto comment     = application::local_comment_record{ .Attachment = attachment, .Body = aGesture.Body, .StartLine = aGesture.StartLine, .ReplyToThread = aGesture.ReplyToThread };
 				comment.FilePath = SelectedDiffPublication ? std::optional{ SelectedDiffPublication->Request.File.PresentationPath } : std::nullopt;
-				ReviewLedgerHost->persist(comment, std::nullopt, ledger_answer([this, refuse](const std::expected<application::local_comment_record, application::local_comment_failure>& aStored) {
+				ReviewLedgerHost->persist(comment, std::nullopt, ledger_answer([this, refuse, draftId = *aGesture.Draft](const std::expected<application::local_comment_record, application::local_comment_failure>& aStored) {
 											  if (!aStored) {
 												  refuse(QStringLiteral("The local comment was not saved. Your text is kept."));
 												  return;
 											  }
-											  if (Window != nullptr) {
+											  if (Window != nullptr && ReviewDraft && ReviewDraft->Id == draftId) {
 												  Window->close_drawer_composer(true);
 											  }
 											  refresh_agent_private_context_choices();
@@ -266,7 +309,8 @@ namespace bpr::app {
 			// Threads) the draft's comparison need not be shown: its file is
 			// the roster's path, and it keeps its comparison, outdated
 			// elsewhere ("unmatched") until that comparison shows it.
-			const auto onShown = shown.has_value() && shown->Comparison == draft->Draft.Anchor.Comparison;
+			const auto onShown = shown.has_value() && shown->Comparison == draft->Draft.Anchor.Comparison
+				&& (aGesture.Path.empty() || (SelectedDiffPublication && SelectedDiffPublication->Request.File.PresentationPath == aGesture.Path));
 			if (!onShown && aGesture.Path.empty()) {
 				refuse(QStringLiteral("Return to the draft's comparison to keep it local. Nothing changed."));
 				return;
@@ -274,7 +318,7 @@ namespace bpr::app {
 			const auto file     = onShown ? shown->File : core::file_identity_of(aGesture.Path);
 			const auto filePath = onShown ? (SelectedDiffPublication ? std::optional{ SelectedDiffPublication->Request.File.PresentationPath } : std::nullopt)
 										  : std::optional{ aGesture.Path };
-			auto       input    = core::keep_local_input{ .Draft = draft->Draft, .File = file };
+			auto       input    = core::keep_local_input{ .Draft = draft->Draft, .File = file, .ShownBlob = aSaveBlob };
 			if (aGesture.Action == qt::card_action::save_local && !aGesture.Body.empty()) {
 				input.Draft.Body = aGesture.Body;
 			}
@@ -301,8 +345,9 @@ namespace bpr::app {
 			// them with the move, in its one transaction. The composer
 			// closes once the store has answered, and stays open with its
 			// words when it refuses.
-			const auto saving = aGesture.Action == qt::card_action::save_local;
-			PrivateReview->keep_local(draft->Draft.Id, draft->Revision, comment, input.Draft.Body != draft->Draft.Body, [this, refuse, saving](auto aKept) {
+			const auto saving  = aGesture.Action == qt::card_action::save_local;
+			const auto draftId = draft->Draft.Id;
+			PrivateReview->keep_local(draftId, draft->Revision, comment, input.Draft.Body != draft->Draft.Body, [this, refuse, saving, draftId](auto aKept) {
 				if (!aKept) {
 					refuse(QStringLiteral("Keep local was refused: the draft changed or is being sent. Nothing changed."));
 				}
@@ -310,7 +355,7 @@ namespace bpr::app {
 				// As after Delete ([[BPR-1862]]): the kept draft ended
 				// discarded, so it is no longer its line's draft, and a new
 				// comment there is a new draft.
-				if (aKept) {
+				if (aKept && ReviewDraft && ReviewDraft->Id == draftId) {
 					if (saving && Window != nullptr) {
 						Window->close_drawer_composer(false);
 					}

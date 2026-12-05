@@ -10,6 +10,7 @@
 #include <QAccessible>
 #include <QApplication>
 #include <QComboBox>
+#include <QContextMenuEvent>
 #include <QDir>
 #include <QGuiApplication>
 #include <QIcon>
@@ -20,6 +21,7 @@
 #include <QPalette>
 #include <QPixmap>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QRectF>
 #include <QScrollBar>
@@ -29,6 +31,7 @@
 #include <QStyleHints>
 #include <QStyleOptionViewItem>
 #include <QTabBar>
+#include <QTextEdit>
 #include <QToolButton>
 #include <QTreeView>
 #include <QWheelEvent>
@@ -723,8 +726,10 @@ namespace {
 		panel.resize(1000, 700);
 		const auto thread = root("native-thread", "src/file.cpp");
 		const auto post   = reply("native-comment", "native-thread");
-		panel.adopt({ thread, post }, QStringLiteral("available"));
+		const auto answer = reply("native-reply", "native-comment");
+		panel.adopt({ thread, post, answer }, QStringLiteral("available"));
 		panel.set_anchor_file(core::file_identity_of("src/file.cpp"));
+		panel.set_discuss(true);
 		panel.show();
 		process_events();
 		panel.cards()->open_thread("native-thread");
@@ -735,23 +740,35 @@ namespace {
 			return label != nullptr && label->isVisible() ? label->text() : QString{ };
 		};
 		expect(panel.cards()->open_card() != nullptr && note().isEmpty(), "a native thread inside the diff has no support note");
+		const auto card    = QPointer<QWidget>{ panel.cards()->open_card() };
+		const auto readers = card->findChildren<QTextEdit*>(QStringLiteral("threadPostBody"));
+		expect(readers.size() == 2, "the native thread has a root and reply reader");
+		const auto  reader   = QPointer<QTextEdit>{ readers.back() };
+		auto* const viewport = reader->viewport();
+		auto        context  = QContextMenuEvent{ QContextMenuEvent::Mouse, QPoint{ 5, 5 }, viewport->mapToGlobal(QPoint{ 5, 5 }) };
+		QApplication::sendEvent(viewport, &context);
+		process_events();
+		const auto menu = QPointer<QMenu>{ reader->findChild<QMenu*>(QStringLiteral("markdownReaderContextMenu")) };
+		expect(menu && menu->isVisible(), "the reply's context menu is open before the diff observation");
+		const auto cursor       = reader->textCursor();
+		const auto expectReader = [&] {
+			QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+			expect(card && card == panel.cards()->open_card() && reader && menu && menu->isVisible()
+					   && reader->textCursor().position() == cursor.position() && reader->textCursor().anchor() == cursor.anchor(),
+				   "a diff observation preserves the active reply reader and context menu");
+		};
 		panel.cards()->present_accepted_outside_diff({ "native-thread" });
 		process_events();
-		if (panel.cards()->open_card() == nullptr) {
-			panel.cards()->open_thread("native-thread");
-			process_events();
-		}
+		expectReader();
 		expect(note() == QStringLiteral("GitHub accepted a comment outside the diff on this server."), "one the core places outside the diff says GitHub accepted it there");
 		if (const auto path = qEnvironmentVariable("BPR_QT_RENDER_PATH"); !path.isEmpty()) {
 			expect(panel.grab().save(path + QStringLiteral("-accepted-outside-diff.png")), "the accepted thread's support note rendered for inspection");
 		}
 		panel.cards()->present_accepted_outside_diff({ });
 		process_events();
-		if (panel.cards()->open_card() == nullptr) {
-			panel.cards()->open_thread("native-thread");
-			process_events();
-		}
+		expectReader();
 		expect(note().isEmpty(), "and the note goes once the core no longer places it outside");
+		menu->hide();
 	}
 
 	void test_compatibility_anchor_refresh()

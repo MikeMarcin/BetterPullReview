@@ -3157,17 +3157,15 @@ namespace bpr::qt {
 		}
 		// [[BPR-1739]]. A native thread the core places outside the diff
 		// says, in the same quiet note, that GitHub took it there.
-		if (aCard.FileLevel || aCard.AcceptedOutsideDiff) {
-			auto* const support = new QLabel{ this };
-			support->setObjectName(QStringLiteral("threadSupportNote"));
-			support->setTextFormat(Qt::PlainText);
-			support->setWordWrap(true);
-			support->setFont(scaled(font(), 0.9));
-			support->setText(aCard.FileLevel ? QStringLiteral("GitHub stores this as a file review comment. The code link in its first post places the thread at this line.")
-											 : QStringLiteral("GitHub accepted a comment outside the diff on this server."));
-			support->setContentsMargins(text_left, 6, text_right, 0);
-			column->addWidget(support);
-		}
+		SupportNote = new QLabel{ this };
+		SupportNote->setObjectName(QStringLiteral("threadSupportNote"));
+		SupportNote->setTextFormat(Qt::PlainText);
+		SupportNote->setWordWrap(true);
+		SupportNote->setFont(scaled(font(), 0.9));
+		SupportNote->setContentsMargins(text_left, 6, text_right, 0);
+		SupportNote->hide();
+		column->addWidget(SupportNote);
+		present_support_note(aCard);
 		if (Style.Feed && !aCard.Excerpt.isEmpty()) {
 			auto* const excerpt = new QLabel{ this };
 			excerpt->setObjectName(QStringLiteral("threadExcerpt"));
@@ -5109,6 +5107,18 @@ namespace bpr::qt {
 		column->invalidate();
 		column->activate();
 		updateGeometry();
+	}
+
+	void open_thread_card::present_support_note(const thread_card& aCard)
+	{
+		const auto words = aCard.FileLevel ? QStringLiteral("GitHub stores this as a file review comment. The code link in its first post places the thread at this line.")
+			: aCard.AcceptedOutsideDiff    ? QStringLiteral("GitHub accepted a comment outside the diff on this server.")
+										   : QString{ };
+		if (SupportNote->text() == words) {
+			return;
+		}
+		SupportNote->setText(words);
+		SupportNote->setVisible(!words.isEmpty());
 	}
 
 	auto open_thread_card::is_reading(const QObject* const aWatched) const -> bool

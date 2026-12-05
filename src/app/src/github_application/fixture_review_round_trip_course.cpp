@@ -187,7 +187,7 @@ namespace bpr::app {
 					<< " off_hunk_anchor=" << present(probe.OffHunkAnchor.has_value())
 					<< " private_ready=" << present(implementation->PrivateDraftsReady)
 					<< " private_selection_pending=" << present(implementation->PrivateDraftSelectionPending)
-					<< " private_command_pending=" << present(implementation->PrivateDraftCommandPending)
+					<< " private_command_pending=" << present(implementation->PrivateDraftCommandPending.has_value())
 					<< " current_generation=" << present(implementation->SelectedDiffPublication && implementation->WorkbenchHost && implementation->WorkbenchHost->generation() == implementation->SelectedDiffPublication->Request.Context.Generation)
 					<< " current_file=" << present(implementation->SelectedDiffPublication && implementation->WorkbenchHost && implementation->WorkbenchHost->selected() == std::optional{ implementation->SelectedDiffPublication->Request.File.File })
 					<< " fallback_input_ready=" << present(fallbackInputReady())

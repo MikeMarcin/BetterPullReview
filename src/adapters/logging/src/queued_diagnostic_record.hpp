@@ -7,15 +7,19 @@
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <quill/DeferredFormatCodec.h>
 #include <quill/bundled/fmt/format.h>
+#include <string>
 #include <string_view>
 #include <type_traits>
 
 namespace bpr::adapters::logging::detail {
-	inline constexpr std::size_t maximum_queued_record_bytes = 16U * 1024U - 1U + 21U;
+	// The JSON payload's cap is unchanged; three decimal counters and their
+	// delimiters are stripped before it reaches the file.
+	inline constexpr std::size_t maximum_queued_record_bytes = 16U * 1024U - 1U + 3U * 21U;
 	using diagnostic_record_charge                           = std::array<char, 16U>;
 
 	// A fixed private transport field, never part of the persisted JSON. Its
@@ -46,6 +50,101 @@ namespace bpr::adapters::logging::detail {
 		}
 		return value;
 	}
+
+	struct diagnostic_file_record
+	{
+		std::uint64_t    Generation       = 0U;
+		std::uint64_t    PreviousSequence = 0U;
+		std::uint64_t    Sequence         = 0U;
+		std::size_t      Charge           = 0U;
+		std::string_view Json;
+	};
+
+	inline auto decode_file_record(std::string_view aStatement) noexcept -> std::optional<diagnostic_file_record>
+	{
+		const auto charge = decode_record_charge(aStatement);
+		if (!charge) {
+			return std::nullopt;
+		}
+		auto record = diagnostic_file_record{ .Charge = *charge, .Json = aStatement.substr(diagnostic_record_charge{ }.size()) };
+		if (record.Json.size() != *charge + 1U || !record.Json.ends_with('\n')) {
+			return std::nullopt;
+		}
+		for (auto* const field : { &record.Generation, &record.PreviousSequence, &record.Sequence }) {
+			const auto end = record.Json.find('|');
+			if (end == std::string_view::npos) {
+				return std::nullopt;
+			}
+			const auto* const begin  = record.Json.data();
+			const auto* const limit  = begin + end;
+			const auto        parsed = std::from_chars(begin, limit, *field);
+			if (parsed.ec != std::errc{ } || parsed.ptr != limit) {
+				return std::nullopt;
+			}
+			record.Json.remove_prefix(end + 1U);
+		}
+		return record.Json.starts_with('{') && record.Json.ends_with("}\n") ? std::optional{ record } : std::nullopt;
+	}
+
+	// Quill may deliver different producer queues out of order. Each admitted
+	// frame names its actual predecessor, so intentional sequence gaps never
+	// hold later writes. The pending byte and event charge follows a buffered
+	// frame until file delivery or explicit discard.
+	class diagnostic_file_order
+	{
+	public:
+		[[nodiscard]] auto has_delivered_through(const std::uint64_t aSequence) const noexcept -> bool
+		{
+			return Delivered >= aSequence;
+		}
+
+		template <typename TDeliver>
+		auto receive(const diagnostic_file_record& aRecord, TDeliver aDeliver) -> bool
+		{
+			if (aRecord.Sequence <= aRecord.PreviousSequence || aRecord.PreviousSequence < Delivered) {
+				return false;
+			}
+			if (aRecord.PreviousSequence > Delivered) {
+				return Waiting.try_emplace(aRecord.PreviousSequence, aRecord).second;
+			}
+			aDeliver(aRecord.Generation, aRecord.Charge, aRecord.Json);
+			Delivered = aRecord.Sequence;
+			while (auto next = Waiting.extract(Delivered)) {
+				const auto& record = next.mapped();
+				aDeliver(record.Generation, record.Charge, record.Json);
+				Delivered = record.Sequence;
+			}
+			return true;
+		}
+
+		template <typename TDiscard>
+		void reset(const std::uint64_t aThrough, TDiscard aDiscard)
+		{
+			for (const auto& [previous, record] : Waiting) {
+				aDiscard(record.Charge);
+			}
+			Waiting.clear();
+			Delivered = aThrough;
+		}
+
+	private:
+		struct waiting_record
+		{
+			explicit waiting_record(const diagnostic_file_record& aRecord)
+				: Generation{ aRecord.Generation }
+				, Sequence{ aRecord.Sequence }
+				, Charge{ aRecord.Charge }
+				, Json{ aRecord.Json }
+			{ }
+
+			std::uint64_t Generation;
+			std::uint64_t Sequence;
+			std::size_t   Charge;
+			std::string   Json;
+		};
+		std::map<std::uint64_t, waiting_record> Waiting;
+		std::uint64_t                           Delivered = 0U;
+	};
 
 	inline auto copy_record_bytes(std::string_view aBytes) -> std::unique_ptr<const char[]>
 	{

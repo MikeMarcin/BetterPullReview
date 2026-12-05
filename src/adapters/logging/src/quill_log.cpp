@@ -16,6 +16,7 @@
 #include <cassert>
 #include <charconv>
 #include <chrono>
+#include <condition_variable>
 #include <deque>
 #include <functional>
 #include <limits>
@@ -335,7 +336,24 @@ namespace bpr::adapters::logging {
 				State->Status      = Files.failure() == diagnostic_file_failure::none ? status_type::available : status_type::unavailable;
 			}
 
-			auto clear() -> application::diagnostic_clear_result { return Files.clear(); }
+			auto clear(const std::uint64_t aThrough) -> application::diagnostic_clear_result
+			{
+				const std::lock_guard lock{ OrderMutex };
+				const auto            result = Files.clear();
+				if (result == application::diagnostic_clear_result::cleared) {
+					ClearedThrough = aThrough;
+					Order.reset(aThrough, [this](const std::size_t aCharge) { drop_charged(aCharge); });
+					OrderFailed = false;
+				}
+				return result;
+			}
+			auto await_delivery(const std::uint64_t aThrough) -> bool
+			{
+				std::unique_lock lock{ OrderMutex };
+				return OrderChanged.wait_for(lock, std::chrono::seconds{ 2 }, [this, aThrough] {
+					return OrderFailed || Order.has_delivered_through(aThrough);
+				}) && !OrderFailed;
+			}
 			void stop_context_maintenance()
 			{
 				const std::lock_guard lock{ MaintenanceMutex };
@@ -345,35 +363,28 @@ namespace bpr::adapters::logging {
 		protected:
 			void write_log(const quill::MacroMetadata*, std::uint64_t, std::string_view, std::string_view, const std::string&, std::string_view, quill::LogLevel, std::string_view, std::string_view, const std::vector<std::pair<std::string, std::string>>*, std::string_view, const std::string_view aStatement) override
 			{
-				const auto consumed = detail::consume_record_for_sink(State->Pending, State->Dropped, aStatement);
-				if (!consumed) {
-					State->fail(status_type::unavailable);
+				const std::lock_guard lock{ OrderMutex };
+				const auto            record = detail::decode_file_record(aStatement);
+				if (OrderFailed || (record && record->Sequence <= ClearedThrough)) {
+					drop_statement(aStatement);
 					return;
 				}
-				const auto    statement  = *consumed;
-				const auto    separator  = statement.find('|');
-				std::uint64_t generation = 0U;
-				if (separator == std::string_view::npos) {
-					State->drop();
-					return;
-				}
-				const auto prefix = statement.substr(0U, separator);
-				const auto parsed = std::from_chars(prefix.data(), prefix.data() + prefix.size(), generation);
-				if (parsed.ec != std::errc{ } || parsed.ptr != statement.data() + separator || generation != State->Generation.load()) {
-					State->drop();
-					return;
-				}
-				if (State->Status != status_type::available) {
-					State->drop();
-					return;
-				}
-				const auto result = Files.write(statement.substr(separator + 1U));
-				if (result != status_type::available) {
-					State->drop();
-					if (result != status_type::dropped) {
-						State->fail(result);
+				try {
+					if (record && Order.receive(*record, [this](const std::uint64_t aGeneration, const std::size_t aCharge, const std::string_view aJson) {
+							write_record(aGeneration, aCharge, aJson);
+						})) {
+						OrderChanged.notify_all();
+						return;
 					}
+				} catch (...) {
+					// Failing to buffer an out-of-order frame leaves no safe
+					// predecessor for its successors.
 				}
+				drop_statement(aStatement);
+				Order.reset(0U, [this](const std::size_t aCharge) { drop_charged(aCharge); });
+				OrderFailed = true;
+				State->fail(status_type::unavailable);
+				OrderChanged.notify_all();
 			}
 			// Native writes reach the kernel before the directory lock is released.
 			// There is no userspace file buffer and no crash-durability promise.
@@ -392,8 +403,46 @@ namespace bpr::adapters::logging {
 			}
 
 		private:
+			void drop_statement(const std::string_view aStatement) noexcept
+			{
+				if (detail::consume_record_for_sink(State->Pending, State->Dropped, aStatement)) {
+					State->drop();
+				}
+			}
+
+			void drop_charged(const std::size_t aCharge) noexcept
+			{
+				if (State->Pending.release(aCharge)) {
+					State->drop();
+				}
+			}
+
+			void write_record(const std::uint64_t aGeneration, const std::size_t aCharge, const std::string_view aJson) noexcept
+			{
+				if (!State->Pending.release(aCharge)) {
+					State->fail(status_type::unavailable);
+					return;
+				}
+				if (aGeneration != State->Generation.load() || State->Status != status_type::available) {
+					State->drop();
+					return;
+				}
+				const auto result = Files.write(aJson);
+				if (result != status_type::available) {
+					State->drop();
+					if (result != status_type::dropped) {
+						State->fail(result);
+					}
+				}
+			}
+
 			std::shared_ptr<sink_state>           State;
 			session_files                         Files;
+			std::mutex                            OrderMutex;
+			std::condition_variable               OrderChanged;
+			detail::diagnostic_file_order         Order;
+			std::uint64_t                         ClearedThrough = 0U;
+			bool                                  OrderFailed    = false;
 			std::mutex                            MaintenanceMutex;
 			std::function<void()>                 MaintainContext;
 			std::chrono::steady_clock::time_point NextMaintenance = std::chrono::steady_clock::now() + std::chrono::milliseconds{ 100 };
@@ -767,8 +816,9 @@ namespace bpr::adapters::logging {
 				if (verbose && Preferences.Detail == application::diagnostic_detail::standard) {
 					return status_type::available;
 				}
-				// The generation prefix is transport-only and is stripped before file I/O.
-				const auto transport = std::to_string(ContextGeneration) + "|" + std::string{ bytes };
+				// Private framing names the preceding successful enqueue.
+				// Refused and recent-only events leave gaps in the JSON sequence.
+				const auto transport = std::to_string(ContextGeneration) + "|" + std::to_string(LastEnqueued) + "|" + std::to_string(Sequence) + "|" + std::string{ bytes };
 				const auto charge    = transport.size();
 				if (!priority && !normal_queue_has_priority_reserve()) {
 					State->drop();
@@ -796,6 +846,7 @@ namespace bpr::adapters::logging {
 					State->drop();
 					return status_type::dropped;
 				}
+				LastEnqueued = Sequence;
 				return status_type::available;
 			} catch (...) {
 				State->drop();
@@ -848,7 +899,7 @@ namespace bpr::adapters::logging {
 				State->Generation.fetch_add(1U);
 				refresh_context();
 				flush();
-				const auto cleared = Sink ? Sink->clear() : result::unavailable;
+				const auto cleared = Sink ? Sink->clear(LastEnqueued) : result::unavailable;
 				if (cleared == result::cleared) {
 					State->Status = status_type::available;
 				}
@@ -888,6 +939,11 @@ namespace bpr::adapters::logging {
 			std::lock_guard lock{ Mutex };
 			refresh_context();
 			flush();
+			// A Quill flush is timestamp-ordered. Bind the export to the
+			// adapter's admitted prefix even if a producer arrived later.
+			if (Sink && !Sink->await_delivery(LastEnqueued)) {
+				return std::nullopt;
+			}
 			application::diagnostic_export_capture result{ Session, Sequence, { }, std::string{ diagnostic_build_fingerprint } };
 			if (aIncludeRecent) {
 				result.Recent.reserve(Recent.size());
@@ -982,8 +1038,9 @@ namespace bpr::adapters::logging {
 		std::shared_ptr<backend_status>             BackendStatus;
 		const std::chrono::steady_clock::time_point Started = std::chrono::steady_clock::now();
 		std::string                                 Session;
-		std::uint64_t                               Sequence = 0U;
-		bool                                        Closed   = false;
+		std::uint64_t                               Sequence     = 0U;
+		std::uint64_t                               LastEnqueued = 0U;
+		bool                                        Closed       = false;
 	};
 	quill_log::quill_log(const std::filesystem::path& aRoot, const diagnostic_file_limits aLimits, application::diagnostic_preferences aPreferences) noexcept
 	{

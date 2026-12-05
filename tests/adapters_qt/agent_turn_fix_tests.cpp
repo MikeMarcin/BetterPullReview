@@ -13,6 +13,7 @@
 #include "bpr/qt/agent_launch_panel.hpp"
 #include "bpr/qt/agent_tab_run.hpp"
 #include "bpr/qt/agent_tab_view.hpp"
+#include "bpr/qt/text_zoom.hpp"
 #include "bpr/qt/workbench_window.hpp"
 
 #include <QApplication>
@@ -21,6 +22,8 @@
 #include <QComboBox>
 #include <QLabel>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QTabWidget>
 
 #include <cstdlib>
@@ -60,7 +63,7 @@ namespace {
 		}
 		opened.Commands = commands;
 		opened.Drawers  = core::workbench_drawer_delta{ .Files = core::workbench_drawer_state::expanded, .Conversations = core::workbench_drawer_state::expanded };
-		opened.Layout   = application::workbench_layout_delta{ .FilesWidth = 260U, .ConversationsWidth = 520U };
+		opened.Layout   = application::workbench_layout_delta{ .FilesWidth = 260U, .ConversationsWidth = 280U };
 		aWindow.publish(opened);
 		settle();
 		aWindow.choose_modality(qt::review_modality::review);
@@ -137,11 +140,29 @@ namespace {
 		auto* const setting = shown<QLabel>(box, QStringLiteral("agentTurnFixSetting"));
 		auto* const tryFix  = shown<QPushButton>(box, QStringLiteral("agentTurnTryFix"));
 		expect(setting != nullptr && setting->text().contains(QStringLiteral("Fix")) && tryFix != nullptr && tryFix->isEnabled(), "the Fix row names the setting with Try this fix");
-		expect(shown<QPushButton>(box, QStringLiteral("agentTurnOpenLaunchOptions")) != nullptr && shown<QPushButton>(box, QStringLiteral("agentTurnCopyLaunchReport")) != nullptr,
-			   "Open Launch Options and Copy launch report stay");
-		shown<QPushButton>(box, QStringLiteral("agentTurnCopyLaunchReport"))->click();
+		auto* const options = shown<QPushButton>(box, QStringLiteral("agentTurnOpenLaunchOptions"));
+		auto* const copy    = shown<QPushButton>(box, QStringLiteral("agentTurnCopyLaunchReport"));
+		auto* const include = shown<QCheckBox>(box, QStringLiteral("agentTurnReportOwnArguments"));
+		expect(options != nullptr && copy != nullptr && include != nullptr, "Open Launch Options, Copy launch report and the opt-in stay");
+		auto* const scroll = tab->findChild<QScrollArea*>(QStringLiteral("agentConversationScroll"));
+		expect(scroll != nullptr && scroll->widget() != nullptr, "the Agent tab has its transcript");
+		const auto fits = [&] {
+			return window.conversations_drawer()->width() == 280 && scroll->horizontalScrollBar()->maximum() == 0 && scroll->widget()->width() <= scroll->viewport()->width()
+				&& box->rect().contains(options->geometry()) && box->rect().contains(copy->geometry()) && box->rect().contains(include->geometry());
+		};
+		expect(fits(), "the launch fix and report controls fit the narrow drawer");
+		expect(qt::set_text_zoom(window, 200U), "the conversation text zooms");
+		settle();
+		expect(fits(), "the launch fix and report controls fit with text at 200%");
+		expect(qt::set_text_zoom(window, core::actual_text_zoom_percent), "the conversation returns to actual size");
+		settle();
+		expect(!include->isChecked(), "including arguments is off by default");
+		copy->click();
 		expect(own == false && QGuiApplication::clipboard()->text() == QStringLiteral("launch report"), "AC10: the report leaves the reviewer's own arguments out unless asked");
-		shown<QPushButton>(box, QStringLiteral("agentTurnOpenLaunchOptions"))->click();
+		include->click();
+		copy->click();
+		expect(own == true, "AC10: explicitly including arguments reaches the report intent");
+		options->click();
 		expect(opened == 1, "Open Launch Options asks for the agent's editor");
 
 		tryFix->click();
