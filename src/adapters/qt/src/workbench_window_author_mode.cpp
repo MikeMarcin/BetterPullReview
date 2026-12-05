@@ -12,6 +12,7 @@
 /// (`bpr/core/author_mode.hpp`); this file presents them.
 
 #include "bpr/core/author_mode.hpp"
+#include "bpr/core/local_draft_publication.hpp"
 #include "bpr/core/tour_authoring.hpp"
 #include "bpr/qt/author_description_editor.hpp"
 #include "bpr/qt/drawer_parts.hpp"
@@ -70,7 +71,7 @@ namespace bpr::qt {
 		[[nodiscard]] auto local_linked(const local_draft_parts& aParts) -> bool
 		{
 			const auto& draft = aParts.projection().Draft;
-			return draft && (draft->Association.has_value() || (draft->Publication && draft->Publication->Journal.Phase == core::local_publication_phase::linked));
+			return draft && core::draft_on_github(*draft);
 		}
 	} // namespace
 
@@ -601,7 +602,8 @@ namespace bpr::qt {
 																 .Draft         = local ? &*view.Draft : nullptr,
 																 .Branch        = view.Publishing.Branch,
 																 .PullRequest   = pullRequest,
-																 .WorktreeSetUp = !local && WorktreeShown.Associated.has_value() });
+																 .WorktreeSetUp = !local && WorktreeShown.Associated.has_value(),
+																 .Push          = local && LocalDraft->local_projection().Active ? std::optional{ LocalDraft->local_projection().Push } : std::nullopt });
 		// RFC-BPR-0133 ([[BPR-2449]]). The Review tour row, under Prepare:
 		// Author always shows one way to the tour's tab.
 		if (TourEditor != nullptr) {

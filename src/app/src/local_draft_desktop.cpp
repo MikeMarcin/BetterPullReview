@@ -10,6 +10,7 @@
 #include "bpr/core/diff_line_matcher.hpp"
 #include "bpr/core/git_objects.hpp"
 #include "bpr/core/hex.hpp"
+#include "bpr/core/local_draft_publication.hpp"
 #include "bpr/qt/agent_report_view.hpp"
 #include "bpr/qt/agent_run_status.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
@@ -827,7 +828,10 @@ namespace bpr::app {
 		}
 		Window.show_local_publication();
 		const auto& view = View->projection().Publishing;
-		if (!view.Checking && !view.Creating) {
+		// [[BPR-2507]]. A draft on GitHub already (associated with a pull
+		// request opened from GitHub, or linked) has nothing to check.
+		const auto& draft = View->projection().Draft;
+		if (!view.Checking && !view.Creating && draft && !core::draft_on_github(*draft)) {
 			Host->check_publication(!View->projection().Draft->Preparation.Tour.Stops.empty());
 		}
 	}

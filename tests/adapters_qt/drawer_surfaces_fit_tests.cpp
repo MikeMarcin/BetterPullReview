@@ -48,6 +48,7 @@
 #include "../support/review_tour_fixture.hpp"
 
 #include "bpr/application/document_tabs_projection.hpp"
+#include "bpr/application/local_changes_host.hpp"
 #include "bpr/application/local_draft_workbench.hpp"
 #include "bpr/application/review_tour_projection.hpp"
 #include "bpr/application/workbench_runtime_ports.hpp"
@@ -56,6 +57,7 @@
 #include "bpr/core/appearance_model.hpp"
 #include "bpr/core/author_mode.hpp"
 #include "bpr/core/epoch_model.hpp"
+#include "bpr/core/local_changes.hpp"
 #include "bpr/core/local_draft.hpp"
 #include "bpr/core/review_preflight.hpp"
 #include "bpr/core/review_submission.hpp"
@@ -89,6 +91,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
@@ -1126,6 +1129,29 @@ namespace {
 						save(window, QStringLiteral("author-workflow-worktree-set-up-%1-%2").arg(QString::fromLatin1(name)).arg(width));
 					}
 					if (local) {
+						// [[BPR-2508]]. The branch row with Push and, the author
+						// having declined BetterPullReview's Git, the push to
+						// run by hand opened under Show command.
+						auto changes             = application::local_changes_projection{ };
+						changes.Active           = true;
+						changes.Observed         = true;
+						changes.Subject.Worktree = "/work/engine";
+						changes.Subject.Branch   = "feature/renderer-resize-budget-with-a-long-branch-name";
+						changes.Push.State       = core::local_push_state::missing;
+						changes.Push.Offered     = true;
+						changes.Declined         = true;
+						changes.Command          = core::local_push_command{ .Text = "git push https://github.com/synthetic-owner/synthetic-repository.git "
+																					 "feature/renderer-resize-budget-with-a-long-branch-name:refs/heads/feature/renderer-resize-budget-with-a-long-branch-name" };
+						window.present_local_changes(changes);
+						tabs->setCurrentIndex(0);
+						settle();
+						auto* const workflow = window.local_draft()->workflow();
+						auto* const show     = workflow->findChild<QPushButton*>(QStringLiteral("localDraftWorkflowShowPush"));
+						expect(show != nullptr && workflow->findChild<QPushButton*>(QStringLiteral("localDraftWorkflowPush")) != nullptr, "the branch row offers Push and Show command" + at);
+						show->click();
+						settle();
+						expect(workflow->findChild<QLineEdit*>(QStringLiteral("localDraftWorkflowPushCommand")) != nullptr, "Show command shows the push" + at);
+						require_drawer(*drawer, "Author's Workflow with the push to run by hand" + at);
 						// The local draft in Review: Comments (its notes), Tour and Agent.
 						window.choose_modality(qt::review_modality::review);
 						settle();

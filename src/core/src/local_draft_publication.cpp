@@ -395,6 +395,27 @@ namespace bpr::core {
 		return "not_linked";
 	}
 
+	auto draft_on_github(const local_draft& aDraft) noexcept -> bool
+	{
+		return aDraft.Association.has_value() || (aDraft.Publication && aDraft.Publication->Journal.Phase == local_publication_phase::linked);
+	}
+
+	auto draft_pull_request_number(const local_draft& aDraft) noexcept -> std::uint64_t
+	{
+		if (aDraft.Association) {
+			return aDraft.Association->Number;
+		}
+		if (aDraft.Publication && aDraft.Publication->Journal.Phase == local_publication_phase::linked && aDraft.Publication->Journal.Link) {
+			return aDraft.Publication->Journal.Link->Number;
+		}
+		return 0U;
+	}
+
+	auto draft_associated_only(const local_draft& aDraft) noexcept -> bool
+	{
+		return aDraft.Association.has_value() && !(aDraft.Publication && aDraft.Publication->Journal.Phase == local_publication_phase::linked);
+	}
+
 	auto decide_hosted_branch(const local_draft_candidate& aCandidate, const bool aObserved, const std::optional<git_commit_oid>& aHead) -> hosted_branch_state
 	{
 		if (!aCandidate.Included.empty() || std::ranges::find(aCandidate.Qualifications, candidate_qualification::includes_working_files) != aCandidate.Qualifications.end()) {

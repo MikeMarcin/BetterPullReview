@@ -5855,11 +5855,17 @@ namespace {
 			if (!aWindow.showing_local_draft() || !draft || !draft->Association || aWindow.author_worktree_setup() != nullptr) {
 				return false;
 			}
-			aFinish(QStringLiteral("ATTENDED_AUTHOR_WORKTREE_SET_UP:location=%1:branch=%2:pull-request=%3/%4/%5#%6:mode=%7:publish-steps=%8")
+			// [[BPR-2507]]. The publication area under the checklist is judged
+			// too: an associated draft is offered no push, check or creation.
+			const auto* const publication = aWindow.local_draft()->publication();
+			const auto        offered     = publication->isVisibleTo(aWindow.local_draft()->workflow_page()) || workflow->text().contains(QStringLiteral("Not on GitHub"))
+				|| workflow->text().contains(QStringLiteral("Create draft pull request"));
+			aFinish(QStringLiteral("ATTENDED_AUTHOR_WORKTREE_SET_UP:location=%1:branch=%2:pull-request=%3/%4/%5#%6:mode=%7:publish-steps=%8:checked=%9")
 						.arg(text(draft->Worktree.Location), text(draft->Branch), text(draft->Association->Host), text(draft->Association->Owner), text(draft->Association->Name))
 						.arg(draft->Association->Number)
 						.arg(aWindow.current_modality() == bpr::qt::review_modality::author ? QStringLiteral("author") : QStringLiteral("other"))
-						.arg(workflow->text().contains(QStringLiteral("Not on GitHub")) ? QStringLiteral("not-on-github") : QStringLiteral("on-github")));
+						.arg(offered ? QStringLiteral("not-on-github") : QStringLiteral("on-github"))
+						.arg(aWindow.local_draft()->projection().Publishing.Checked || aWindow.local_draft()->projection().Publishing.Checking ? 1 : 0));
 			return true;
 		}
 		}

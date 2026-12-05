@@ -3,6 +3,7 @@
 #include "bpr/core/agent_grant.hpp"
 #include "bpr/core/diff_compute.hpp"
 #include "bpr/core/hex.hpp"
+#include "bpr/core/local_draft_publication.hpp"
 #include "bpr/core/utf8.hpp"
 
 #include <algorithm>
@@ -1821,6 +1822,12 @@ namespace bpr::application {
 
 		void check_publication(const bool aTour)
 		{
+			// [[BPR-2507]]. A draft on GitHub already is not checked for
+			// creation: the pull request exists, so no provider is asked and
+			// no "cannot create pull requests on this host" can come back.
+			if (Projection.Draft && core::draft_on_github(*Projection.Draft)) {
+				return;
+			}
 			auto signedIn = account();
 			publishing(
 				[chosen = std::move(signedIn), aTour](local_draft_store& aStore, const core::local_draft& aDraft, const std::int64_t aNow, std::stop_token aStop) {
