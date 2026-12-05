@@ -111,7 +111,7 @@ namespace bpr::app {
 		Insights->present(aOpener);
 	}
 
-	void github_profile_runtime::present_settings(core::bpr_window_context aContext, qt::settings_page aPage)
+	void github_profile_runtime::present_settings(core::bpr_window_context aContext, std::optional<qt::settings_page> aPage)
 	{
 		if (!current_window(aContext)) {
 			return;

@@ -22,6 +22,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <iterator>
+#include <optional>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -213,9 +214,9 @@ namespace {
 		auto*               firstLocal  = first->settings();
 		auto                firstPanel  = QPointer<qt::appearance_settings_panel>{ first->appearance_settings() };
 		auto                secondPanel = QPointer<qt::appearance_settings_panel>{ second->appearance_settings() };
-		first->set_settings_presenter([&first, &shell](const qt::settings_page aPage) {
+		first->set_settings_presenter([&first, &shell](const std::optional<qt::settings_page> aPage) {
 			first->mount_settings(shell);
-			shell.present(aPage);
+			shell.present(aPage.value_or(qt::settings_page::general));
 		});
 		first->open_settings(qt::settings_page::accounts_and_hosts);
 		expect(first->settings() == &shell && shell.current_page() == qt::settings_page::accounts_and_hosts

@@ -4363,8 +4363,13 @@ function(bpr_verify_app_source_tree app_source_root)
 	# local_draft_parts.cpp tells it when the author must push by hand.
 	# Presentation only: no grant, provider, transport, mutation or
 	# publication path changes.
+	# [[BPR-2514]] reseal: profile_runtime.{hpp,cpp} and window_navigation.cpp
+	# carry an optional Settings page, so Settings… (no page) presents the
+	# shared shell's last shown page and a named page still presents itself.
+	# Presentation only: no grant, provider, transport, mutation or
+	# publication change; the mutation-branch digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "c249366f390fdd23a0374a6b1e79404568739d9de31cde3db58d167829d3e27b"
+        "1411bb287d8ef77ffbff6fc7c79a1cdcae4db2263d5a93f925e37c6da440fd39"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
