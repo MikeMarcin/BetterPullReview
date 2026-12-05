@@ -224,29 +224,37 @@ namespace bpr::qt {
 		Steps->setObjectName(QStringLiteral("localDraftPublicationSteps"));
 		column->addWidget(Steps);
 
-		Push = new QLineEdit{ this };
-		Push->setObjectName(QStringLiteral("localDraftPublicationPush"));
-		Push->setReadOnly(true);
-		Push->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-		Push->setAccessibleName(tr("The push to run"));
-		Push->setToolTip(tr("Run this in a terminal to push the candidate."));
-		column->addWidget(Push);
-
 		// The buttons wrap inside the drawer rather than widen it.
+		// [[BPR-2511]]. The push to run is drawn as the Workflow row's
+		// ([[BPR-2508]]): no git command shows until Show command is pressed,
+		// and Show command is offered only when the author must push by hand.
 		auto* const actions = new detail::wrapping_row{ nullptr, 6, 4 };
-		Copy                = new quiet_push_button{ tr("Copy"), this };
-		Copy->setObjectName(QStringLiteral("localDraftPublicationCopy"));
-		Copy->setToolTip(tr("Copy the push."));
+		ShowPush            = new QPushButton{ tr("Show command"), this };
+		ShowPush->setObjectName(QStringLiteral("localDraftPublicationShowPush"));
+		ShowPush->setToolTip(tr("The push to run in your terminal."));
 		Check = new quiet_push_button{ tr("Check GitHub"), this };
 		Check->setObjectName(QStringLiteral("localDraftPublicationCheck"));
 		Check->setToolTip(tr("Check that the pushed branch is this candidate."));
 		Create = new QPushButton{ tr("Create Draft PR"), this };
 		Create->setObjectName(QStringLiteral("localDraftPublicationCreate"));
 		Create->setToolTip(tr("Create the draft pull request as shown under What is sent."));
-		actions->addWidget(Copy);
+		actions->addWidget(ShowPush);
 		actions->addWidget(Check);
 		actions->addWidget(Create);
 		column->addLayout(actions);
+
+		auto* const commandRow = new detail::wrapping_row{ nullptr, 6, 4 };
+		Push                   = new QLineEdit{ this };
+		Push->setObjectName(QStringLiteral("localDraftPublicationPush"));
+		Push->setAccessibleName(tr("Push command to run in your terminal"));
+		Push->setReadOnly(true);
+		Push->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+		Push->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+		commandRow->addWidget(Push);
+		Copy = new QPushButton{ tr("Copy"), this };
+		Copy->setObjectName(QStringLiteral("localDraftPublicationCopy"));
+		commandRow->addWidget(Copy);
+		column->addLayout(commandRow);
 
 		Existing           = new QWidget{ this };
 		auto* const exists = new QHBoxLayout{ Existing };
@@ -301,6 +309,10 @@ namespace bpr::qt {
 				Dispatch.Create(Projection.Publishing.Digest);
 			}
 		});
+		connect(ShowPush, &QPushButton::clicked, this, [this] {
+			PushShown = !PushShown;
+			present_push();
+		});
 		connect(Copy, &QPushButton::clicked, this, [this] {
 			if (Dispatch.Copy && !Push->text().isEmpty()) {
 				Dispatch.Copy(Push->text().toStdString());
@@ -328,6 +340,34 @@ namespace bpr::qt {
 	void local_draft_publication_area::set_dispatch(local_draft_publication_dispatch aDispatch)
 	{
 		Dispatch = std::move(aDispatch);
+	}
+
+	void local_draft_publication_area::set_push_by_hand(const bool aByHand)
+	{
+		if (PushByHand == aByHand) {
+			return;
+		}
+		PushByHand = aByHand;
+		present_push();
+	}
+
+	void local_draft_publication_area::present_push()
+	{
+		const auto& view   = Projection.Publishing;
+		const auto* draft  = Projection.Draft ? &*Projection.Draft : nullptr;
+		const auto  needed = view.Push.has_value() && draft != nullptr && !core::draft_on_github(*draft);
+		const auto  offer  = needed && PushByHand;
+		if (!offer) {
+			PushShown = false;
+		}
+		if (const auto command = needed ? text_of(view.Push->Command) : QString{ }; Push->text() != command) {
+			Push->setText(command);
+			Push->setCursorPosition(0);
+		}
+		ShowPush->setVisible(offer);
+		ShowPush->setText(PushShown ? tr("Hide command") : tr("Show command"));
+		Push->setVisible(offer && PushShown);
+		Copy->setVisible(offer && PushShown);
 	}
 
 	auto local_draft_publication_area::sent_text() const -> QString
@@ -362,13 +402,11 @@ namespace bpr::qt {
 							  : link != nullptr                 ? tr("Draft pull request #%1").arg(number)
 																: tr("Pull request #%1").arg(number));
 		State->setText(local_publication_state_text(aProjection));
-		const auto pushNeeded = view.Push.has_value() && !linked;
-		Push->setVisible(pushNeeded);
-		if (const auto command = view.Push ? text_of(view.Push->Command) : QString{ }; Push->text() != command) {
-			Push->setText(command);
-			Push->setCursorPosition(0);
+		if (auto id = draft != nullptr ? draft->Id.Value : std::string{ }; id != PushDraft) {
+			PushDraft = std::move(id);
+			PushShown = false;
 		}
-		Copy->setVisible(pushNeeded);
+		present_push();
 		Check->setText(view.Checked ? tr("Check Again") : tr("Check GitHub"));
 		Check->setVisible(!linked);
 		Check->setEnabled(draft != nullptr && !busy && phase != core::local_publication_phase::uncertain);

@@ -323,6 +323,66 @@ namespace {
 		std::cout << "associated-draft-on-github:pass\n";
 	}
 
+	/// [[BPR-2511]]. An unpublished local draft's publish steps print no git
+	/// command by default. When the window pushes for the author (its Git
+	/// allowed and commits to push) the area offers no command at all; when
+	/// the author must push by hand it is behind Show command, as the
+	/// Workflow row's is ([[BPR-2508]]), and shows with Copy when pressed.
+	void an_unpublished_drafts_push_is_behind_show_command()
+	{
+		auto window = qt::workbench_window{ };
+		window.resize(1600, 900);
+		window.show();
+		QApplication::processEvents();
+		auto* const parts  = window.local_draft();
+		auto* const area   = parts->publication();
+		auto* const page   = parts->workflow_page();
+		auto        copied = std::string{ };
+		area->set_dispatch({ .Copy = [&copied](const std::string& aText) { copied = aText; } });
+
+		auto projected               = draft_projection();
+		projected.Publishing.Checked = true;
+		projected.Publishing.Branch  = core::hosted_branch_state::missing;
+		projected.Publishing.Push    = core::named_push{ .Directory  = "/work/engine",
+														 .Repository = "https://ghe.example.test/acme/engine.git",
+														 .Command    = "git -C /work/engine push https://ghe.example.test/acme/engine.git " + std::string(40U, 'a') + ":refs/heads/feature/search" };
+		window.show_local_draft(QStringLiteral("Search ranking"));
+		window.present_local_draft(projected);
+		window.choose_modality(qt::review_modality::author);
+		QApplication::processEvents();
+		expect(window.current_modality() == qt::review_modality::author && area->isVisibleTo(page) && visible_words(*page).contains(QStringLiteral("Not on GitHub")),
+			   "the unpublished draft shows its publish steps");
+
+		// No worktree read: the push is the author's, behind Show command.
+		auto said = visible_words(*page);
+		expect(!said.contains(QStringLiteral("git ")) && !area->push_command()->isVisibleTo(page) && !area->copy_button()->isVisibleTo(page), "no git command is visible by default: " + said.toStdString());
+		expect(area->show_push_button()->isVisibleTo(page) && area->show_push_button()->text() == QStringLiteral("Show command"), "the push to run by hand is behind Show command");
+		area->show_push_button()->click();
+		QApplication::processEvents();
+		expect(area->push_command()->isVisibleTo(page) && area->push_command()->isReadOnly() && area->push_command()->text().startsWith(QStringLiteral("git -C "))
+				   && area->copy_button()->isVisibleTo(page) && area->copy_button()->text() == QStringLiteral("Copy") && area->show_push_button()->text() == QStringLiteral("Hide command"),
+			   "Show command shows the read-only push with Copy");
+		area->copy_button()->click();
+		expect(copied == area->push_command()->text().toStdString(), "Copy hands the exact push");
+		area->show_push_button()->click();
+		QApplication::processEvents();
+		expect(!area->push_command()->isVisibleTo(page) && !visible_words(*page).contains(QStringLiteral("git ")), "Hide command hides it again");
+
+		// Commits wait and BetterPullReview's Git may push: the row's Push is the push; no command here.
+		window.present_local_changes(worktree_changes(core::local_push_state::missing));
+		QApplication::processEvents();
+		said = visible_words(*page);
+		expect(!area->show_push_button()->isVisibleTo(page) && !said.contains(QStringLiteral("git ")) && parts->workflow()->findChild<QPushButton*>(QStringLiteral("localDraftWorkflowPush")) != nullptr,
+			   "the window pushes: the branch row offers Push and the publish steps offer no command: " + said.toStdString());
+
+		// Declined: the push is the author's again, still hidden until asked for.
+		window.present_local_changes(worktree_changes(core::local_push_state::missing, true));
+		QApplication::processEvents();
+		said = visible_words(*page);
+		expect(area->show_push_button()->isVisibleTo(page) && !area->push_command()->isVisibleTo(page) && !said.contains(QStringLiteral("git ")), "declined: Show command, no command text: " + said.toStdString());
+		std::cout << "unpublished-push-behind-show-command:pass\n";
+	}
+
 	void home_selects_one_row()
 	{
 		auto window = qt::workbench_window{ };
@@ -364,6 +424,7 @@ auto main(int argc, char** argv) -> int
 	the_draft_parts_stand_in_the_window();
 	home_selects_one_row();
 	an_associated_draft_is_on_github();
+	an_unpublished_drafts_push_is_behind_show_command();
 	std::cout << "local-draft-window:pass\n";
 	return EXIT_SUCCESS;
 }

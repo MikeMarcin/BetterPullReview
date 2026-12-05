@@ -986,11 +986,18 @@ namespace {
 		projected.Source         = core::source_state::branch;
 		projected.Draft          = draft;
 		projected.AgentAvailable = true;
-		auto& workflow           = projected.Workflow;
-		auto  option             = application::local_draft_workflow_option{ };
-		option.Id                = "synthetic-organization-platform";
-		option.Name              = long_workflow().Name;
-		option.Origin            = long_workflow().Origin;
+		// [[BPR-2511]]. The publish steps' push, behind Show command.
+		projected.Publishing.Checked = true;
+		projected.Publishing.Branch  = core::hosted_branch_state::missing;
+		projected.Publishing.Push    = core::named_push{ .Directory  = "/work/engine",
+														 .Repository = "https://github.com/synthetic-owner/synthetic-repository.git",
+														 .Command    = "git -C /work/engine push https://github.com/synthetic-owner/synthetic-repository.git " + std::string(40U, 'a')
+															 + ":refs/heads/feature/renderer-resize-budget-with-a-long-branch-name" };
+		auto& workflow               = projected.Workflow;
+		auto  option                 = application::local_draft_workflow_option{ };
+		option.Id                    = "synthetic-organization-platform";
+		option.Name                  = long_workflow().Name;
+		option.Origin                = long_workflow().Origin;
 		workflow.Available.push_back(std::move(option));
 		workflow.UpdateAvailable = true;
 		for (const auto& action : draft.Workflow->Workflow.Actions) {
@@ -1152,6 +1159,14 @@ namespace {
 						settle();
 						expect(workflow->findChild<QLineEdit*>(QStringLiteral("localDraftWorkflowPushCommand")) != nullptr, "Show command shows the push" + at);
 						require_drawer(*drawer, "Author's Workflow with the push to run by hand" + at);
+						// [[BPR-2511]]. And the publish steps' push opened too.
+						auto* const area = window.local_draft()->publication();
+						expect(area->isVisibleTo(drawer) && area->show_push_button()->isVisibleTo(drawer) && !area->push_command()->isVisibleTo(drawer), "the publish steps' push is behind Show command" + at);
+						area->show_push_button()->click();
+						settle();
+						expect(area->push_command()->isVisibleTo(drawer) && area->copy_button()->isVisibleTo(drawer), "Show command shows the publish steps' push with Copy" + at);
+						require_drawer(*drawer, "Author's Workflow with the publish steps' push shown" + at);
+						save(window, QStringLiteral("author-workflow-publication-push-%1-%2").arg(QString::fromLatin1(name)).arg(width));
 						// The local draft in Review: Comments (its notes), Tour and Agent.
 						window.choose_modality(qt::review_modality::review);
 						settle();
