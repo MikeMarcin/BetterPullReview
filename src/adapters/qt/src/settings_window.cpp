@@ -1,6 +1,7 @@
 #include "bpr/qt/settings_window.hpp"
 
 #include "bpr/core/fuzzy_match.hpp"
+#include "bpr/core/settings_navigation.hpp"
 #include "bpr/qt/info_glyph.hpp"
 #include "bpr/qt/keyboard_shortcuts.hpp"
 #include "bpr/qt/resident_filter.hpp"
@@ -634,7 +635,11 @@ namespace bpr::qt {
 			Search->setFocus(Qt::ShortcutFocusReason);
 			Search->selectAll();
 		});
-		Sidebar->setCurrentRow(page_index(settings_page::appearance));
+		// [[BPR-2514]]. Until a page is shown, the first page is current; it
+		// is not remembered, so a page withdrawn before Settings is first
+		// shown cannot become its starting page.
+		Sidebar->setCurrentRow(opening_row(std::nullopt));
+		LastShown.reset();
 	}
 
 	settings_window::~settings_window() = default;
@@ -692,14 +697,37 @@ namespace bpr::qt {
 
 	void settings_window::present(const settings_page aPage)
 	{
+		present_row(opening_row(aPage));
+	}
+
+	void settings_window::present_last_shown()
+	{
+		present_row(opening_row(std::nullopt));
+	}
+
+	void settings_window::present_row(const int aRow)
+	{
 		if (!isVisible()) {
 			ReturnFocus = QApplication::focusWidget();
 		}
-		const auto* const item = Sidebar->item(page_index(aPage));
-		Sidebar->setCurrentRow(item != nullptr && item->isHidden() ? first_listed_row() : page_index(aPage));
+		Sidebar->setCurrentRow(aRow);
 		show();
 		raise();
 		activateWindow();
+	}
+
+	auto settings_window::opening_row(const std::optional<settings_page> aRequested) const -> int
+	{
+		auto listed = std::array<bool, settings_page_count>{ };
+		for (const auto page : page_order) {
+			const auto* const item                             = Sidebar->item(page_index(page));
+			listed[static_cast<std::size_t>(page_index(page))] = item != nullptr && !item->isHidden();
+		}
+		const auto rowOf = [](const std::optional<settings_page> aPage) -> std::optional<std::size_t> {
+			return aPage ? std::optional{ static_cast<std::size_t>(page_index(*aPage)) } : std::nullopt;
+		};
+		const auto row = core::settings_page_to_open(rowOf(aRequested), rowOf(LastShown), listed);
+		return row ? static_cast<int>(*row) : first_listed_row();
 	}
 
 	auto settings_window::first_listed_row() const -> int
@@ -997,5 +1025,6 @@ namespace bpr::qt {
 			return;
 		}
 		Pages->setCurrentIndex(aRow);
+		LastShown = page_order[static_cast<std::size_t>(aRow)];
 	}
 } // namespace bpr::qt

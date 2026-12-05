@@ -303,7 +303,7 @@ namespace bpr::qt {
 
 	void workbench_window::set_insights_presenter(std::function<void()> aPresenter) { InsightsPresenter = std::move(aPresenter); }
 
-	void workbench_window::set_settings_presenter(std::function<void(settings_page)> aPresenter)
+	void workbench_window::set_settings_presenter(std::function<void(std::optional<settings_page>)> aPresenter)
 	{
 		SettingsPresenter = std::move(aPresenter);
 	}
@@ -393,12 +393,14 @@ namespace bpr::qt {
 		begin_account_setup(server, std::move(aHostname), aCliOnly ? std::optional{ core::account_setup_way::github_cli } : std::nullopt);
 	}
 
-	void workbench_window::open_settings(const settings_page aPage)
+	void workbench_window::open_settings(const std::optional<settings_page> aPage)
 	{
 		if (SettingsPresenter) {
 			SettingsPresenter(aPage);
+		} else if (SettingsWindow != nullptr && aPage) {
+			SettingsWindow->present(*aPage);
 		} else if (SettingsWindow != nullptr) {
-			SettingsWindow->present(aPage);
+			SettingsWindow->present_last_shown();
 		}
 	}
 

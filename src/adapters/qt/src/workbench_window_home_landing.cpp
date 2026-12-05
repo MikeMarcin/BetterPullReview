@@ -131,6 +131,12 @@ namespace bpr::qt {
 		/// sliver of it.
 		constexpr int identity_title_minimum = 80;
 
+		/// \brief [[BPR-2512]]. The title the name keeps before the mode
+		/// switcher gives up its modes' names: enough to read what the pull
+		/// request is about. A longer title elides past it, so a long title
+		/// does not fold the switcher on a wide window.
+		constexpr int identity_title_share = 240;
+
 		/// \brief Least width the repository keeps beside the number when elided.
 		constexpr int identity_fragment_width = 24;
 
@@ -1434,39 +1440,32 @@ namespace bpr::qt {
 		return width() - (PrimaryToolbar->sizeHint().width() - identity) - slack;
 	}
 
-	auto workbench_window::strip_identity_whole_width() const -> int
+	auto workbench_window::strip_identity_name_widths() const -> switcher_name_widths
 	{
 		if (IdentityLabel == nullptr || IdentityAction == nullptr || !IdentityAction->isVisible()) {
-			return 0;
+			return { };
 		}
-		const auto  margins = IdentityLabel->contentsMargins();
+		const auto  margins = IdentityLabel->contentsMargins().left() + IdentityLabel->contentsMargins().right();
 		const auto& metrics = IdentityLabel->fontMetrics();
 		if (LocalDraftShown && !showing_home()) {
-			const auto badge = QStringLiteral("  ·  Local draft");
-			return metrics.horizontalAdvance(LocalPageTitle + badge) + margins.left() + margins.right();
-		}
-		const auto loading = IdentityText.isEmpty() && LoadingIdentity.has_value();
-		return metrics.horizontalAdvance(loading ? LoadingIdentity->Text : IdentityText) + margins.left() + margins.right();
-	}
-
-	auto workbench_window::strip_identity_titled_width() const -> int
-	{
-		if (IdentityLabel == nullptr || IdentityAction == nullptr || !IdentityAction->isVisible()) {
-			return 0;
-		}
-		const auto  margins = IdentityLabel->contentsMargins();
-		const auto& metrics = IdentityLabel->fontMetrics();
-		if (LocalDraftShown && !showing_home()) {
-			const auto badge = QStringLiteral("  ·  Local draft");
-			const auto title = std::min(metrics.horizontalAdvance(LocalPageTitle), identity_title_minimum);
-			return metrics.horizontalAdvance(badge) + title + margins.left() + margins.right();
+			const auto badge = metrics.horizontalAdvance(QStringLiteral("  ·  Local draft"));
+			const auto title = metrics.horizontalAdvance(LocalPageTitle);
+			return {
+				.Whole  = title + badge + margins,
+				.Shared = std::min(title, identity_title_share) + badge + margins,
+				.Titled = std::min(title, identity_title_minimum) + badge + margins,
+			};
 		}
 		const auto  loading = IdentityText.isEmpty() && LoadingIdentity.has_value();
 		const auto& owner   = loading ? LoadingIdentity->Owner : IdentityOwner;
 		const auto& repo    = loading ? LoadingIdentity->Repository : IdentityRepository;
 		const auto& number  = loading ? LoadingIdentity->Number : IdentityNumber;
-		const auto  owned   = QStringLiteral("%1/%2  #%3").arg(owner, repo, number);
-		return metrics.horizontalAdvance(owned) + identity_title_minimum + margins.left() + margins.right();
+		const auto  owned   = metrics.horizontalAdvance(QStringLiteral("%1/%2  #%3").arg(owner, repo, number)) + margins;
+		return {
+			.Whole  = metrics.horizontalAdvance(loading ? LoadingIdentity->Text : IdentityText) + margins,
+			.Shared = owned + identity_title_share,
+			.Titled = owned + identity_title_minimum,
+		};
 	}
 
 	auto workbench_window::strip_identity_minimum() const -> int
@@ -2102,6 +2101,9 @@ namespace bpr::qt {
 			// what was named decide the page again.
 			if (!wasAnswered && ReadProgress->PagesReceived >= minimum_answered_pages) {
 				update_home_landing();
+				// [[BPR-2513]]. A typed name's opening is the window's own from
+				// here: its row's reviewing mark and the bar's Seen follow.
+				update_pull_request_queue_actions();
 			}
 			// [[BPR-1357]]. The step a waiting opening names.
 			if (HomeOpen.has_value() && HomeOpen->State.has_value() && HomeOpen->State->Phase == core::home_open_phase::waiting) {
@@ -2171,6 +2173,7 @@ namespace bpr::qt {
 					apply_strip_width();
 				}
 				update_home_landing();
+				update_pull_request_queue_actions();
 			}
 		}
 		if (aUpdate.CachedOverview && !HasGithubPullRequest) {

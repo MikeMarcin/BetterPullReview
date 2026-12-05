@@ -239,7 +239,7 @@ namespace bpr::app {
 			std::function<void(const application::public_preview_presentation&)>                      Preview;
 			std::function<void(core::host_profile_id)>                                                SignIn;
 			std::function<bool(const core::pull_request_ref&)>                                        SelectQueue;
-			std::function<void(qt::settings_window&, qt::settings_page)>                              Settings;
+			std::function<void(qt::settings_window&, std::optional<qt::settings_page>)>               Settings;
 			std::function<void()>                                                                     UnmountSettings;
 			std::function<void(const core::window_review_open_request&)>                              RestoreReview;
 			std::function<void(const QString&)>                                                       RestoreNotice;
@@ -315,7 +315,7 @@ namespace bpr::app {
 		release_maintenance_retirement                        MaintenanceRetirement;
 		std::optional<profile_data_reset_report>              DataResetReport;
 		std::optional<core::bpr_window_context>               SettingsOwner;
-		void                                                  present_settings(core::bpr_window_context aContext, qt::settings_page aPage);
+		void                                                  present_settings(core::bpr_window_context aContext, std::optional<qt::settings_page> aPage);
 		void                                                  present_diagnostic_export(core::bpr_window_context aContext, core::diagnostic_export_policy aPolicy);
 		std::optional<core::bpr_window_context>               Focused;
 		[[nodiscard]] auto                                    current(const core::bpr_window_context& aContext) const noexcept -> bool override;

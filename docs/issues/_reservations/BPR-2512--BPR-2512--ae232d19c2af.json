@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2512"
+  ],
+  "reserve_for": "long-title-leaves-modes-names",
+  "purpose": "",
+  "created": "2026-12-05T23:07:11.246695+00:00",
+  "base": "c41c89dcd3d608f4479a854889385774162abfc7"
+}

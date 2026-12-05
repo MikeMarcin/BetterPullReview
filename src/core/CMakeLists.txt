@@ -217,6 +217,7 @@ add_library(
         src/thread_reply.cpp
         src/conversation_timeline.cpp
         src/discuss_preferences.cpp
+        src/settings_navigation.cpp
         src/local_comment.cpp
         src/note_placement.cpp
         src/comment_steps.cpp

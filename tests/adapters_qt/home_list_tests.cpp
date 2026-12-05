@@ -422,18 +422,21 @@ namespace {
 		expect(inWord > 0, "the reason word is drawn in its state's colour");
 		expect(stray == 0, "no identity, title, sentence, hairline or ground carries colour");
 
-		// Selected, the row keeps the style's own selection and its words its ink.
+		// [[BPR-2515]]. Selected, the row is a wash of the selection colour and
+		// its reason word keeps its state's colour.
+		home.List.activateWindow();
+		view->setFocus(Qt::OtherFocusReason);
 		view->setCurrentIndex(view->model()->index(0, 0));
-		QApplication::processEvents();
+		settle(30);
 		const auto rowRect = view->visualRect(view->model()->index(0, 0));
 		const auto image   = panel->grab().toImage();
 		const auto ratio   = image.devicePixelRatio();
 		const auto sample  = view->viewport()->mapTo(panel, QPoint{ rowRect.left() + 6, rowRect.top() + (rowRect.height() / 2) });
 		expect(close_to(image.pixelColor(static_cast<int>(sample.x() * ratio), static_cast<int>(sample.y() * ratio)),
-						grey_palette().color(QPalette::Highlight), 24),
-			   "the selected row is filled with the palette's selection by the style");
+						qt::home_selection_ground(grey_palette(), QPalette::Active, view->hasFocus(), delegate->state_colours()), 6),
+			   "the selected row is the selection colour washed over Base");
 		const auto [selectedInWord, selectedStray] = measure();
-		static_cast<void>(selectedInWord);
+		expect(selectedInWord > 0, "the selected row's reason word keeps its state's colour");
 		expect(selectedStray == 0, "nothing else takes colour when a row is selected");
 	}
 
@@ -1779,7 +1782,6 @@ namespace {
 				return image.pixelColor(static_cast<int>(at.x() * ratio), static_cast<int>(at.y() * ratio));
 			};
 			const auto alternate = palette.color(QPalette::Active, QPalette::AlternateBase);
-			const auto highlight = palette.color(QPalette::Active, QPalette::Highlight);
 			expect(close_to(ground(*view, first), alternate, 6), "the open review's queue row is on the quiet tint" + where);
 			expect(!close_to(ground(*recent, recent->model()->index(0, 0)), alternate, 2) && !close_to(ground(*recent, recent->model()->index(1, 0)), alternate, 2),
 				   "no Recently viewed row is tinted as the one being reviewed" + where);
@@ -1797,11 +1799,13 @@ namespace {
 			}
 			expect(inked > 20, "the tag's word and outline are drawn" + where);
 
-			// Selected, the open review is the style's selection, in its colour.
+			// Selected, the open review is the selection's wash, as any row.
 			view->setFocus(Qt::OtherFocusReason);
 			view->setCurrentIndex(first);
 			settle(30);
-			expect(close_to(ground(*view, first), highlight, 24), "a selected row, open or not, is the native selection" + where);
+			const auto selection = qt::home_selection_ground(palette, QPalette::Active, true, delegate->state_colours());
+			expect(close_to(ground(*view, first), selection, 6), "a selected row, open or not, is the selection's wash" + where);
+			expect(!close_to(selection, alternate, 6), "the selection's wash is not the open review's tint" + where);
 			if (!aRenderPath.isEmpty()) {
 				auto path = QString{ aRenderPath }.replace(QStringLiteral(".png"), QStringLiteral("-reviewing-%1.png").arg(QString::fromLatin1(name)));
 				expect(home.List.grab().save(path), "the reviewing render is saved" + where);
@@ -1836,6 +1840,103 @@ namespace {
 		const auto one   = relative_luminance(aOne);
 		const auto other = relative_luminance(aOther);
 		return (std::max(one, other) + 0.05) / (std::min(one, other) + 0.05);
+	}
+
+	/// [[BPR-2515]]. The owner: "On the home screen I dont like that we lose
+	/// all color when we select a PR." A selected row keeps its state word's
+	/// colour, the green and red of its size, its verdict's mark and its ink;
+	/// the selection is a wash of the selection colour under them, stronger
+	/// with the keyboard, and the keyboard's row has a ring in the selection
+	/// colour. In every theme. `aRenderPath` names each theme's render.
+	void test_a_selected_row_keeps_its_colours(const QString& aRenderPath)
+	{
+		const auto modes = std::array{
+			std::pair{ core::appearance_mode::light, "light" },
+			std::pair{ core::appearance_mode::dark, "dark" },
+			std::pair{ core::appearance_mode::high_contrast_light, "high-contrast-light" },
+			std::pair{ core::appearance_mode::high_contrast_dark, "high-contrast-dark" },
+		};
+		for (const auto& [mode, name] : modes) {
+			const auto where   = std::string{ " (" } + name + ")";
+			auto       profile = qt::appearance_profile{ };
+			profile.select_mode(mode);
+			const auto palette = profile.derive(QApplication::palette());
+
+			home_fixture home;
+			home.List.setPalette(palette);
+			home.List.set_state_colours(qt::home_state_colours_for(profile));
+			auto font = home.List.font();
+			font.setStyleStrategy(QFont::NoSubpixelAntialias);
+			home.List.setFont(font);
+			auto first         = item(1, bucket::initial_review_requested, 0U, "A title long enough to read");
+			first.Facts.Change = { .Additions = 120U, .Deletions = 45U };
+			home.Source.apply(std::array{ first, item(2, bucket::changed_since_my_review) });
+			home.List.set_queue_status(true, true);
+			home.List.show();
+			home.List.activateWindow();
+			settle(200);
+
+			auto* const view     = home.List.state_view(qt::home_group::needs_you);
+			auto* const delegate = home.List.row_delegate();
+			const auto  row      = view->model()->index(0, 0);
+			const auto  tone     = delegate->state_colours().for_group(qt::home_group::needs_you);
+			const auto  added    = delegate->state_colours().Added;
+			const auto  removed  = delegate->state_colours().Removed;
+			const auto  pixels   = [&home](const QAbstractItemView& aView, const QRect& aRect, const QColor& aColour, const int aTolerance) {
+				const auto image  = home.List.grab().toImage();
+				const auto ratio  = image.devicePixelRatio();
+				const auto origin = aView.viewport()->mapTo(&home.List, aRect.topLeft());
+				auto       count  = 0;
+				for (auto y = static_cast<int>(origin.y() * ratio); y < static_cast<int>((origin.y() + aRect.height()) * ratio); ++y) {
+					for (auto x = static_cast<int>(origin.x() * ratio); x < static_cast<int>((origin.x() + aRect.width()) * ratio); ++x) {
+						count += close_to(image.pixelColor(x, y), aColour, aTolerance) ? 1 : 0;
+					}
+				}
+				return count;
+			};
+			const auto at = [&home, view](const QPoint& aPoint) {
+				const auto image = home.List.grab().toImage();
+				const auto ratio = image.devicePixelRatio();
+				const auto point = view->viewport()->mapTo(&home.List, aPoint);
+				return image.pixelColor(static_cast<int>(point.x() * ratio), static_cast<int>(point.y() * ratio));
+			};
+			const auto reason = delegate->reason_rect(option_for(*view, row), row);
+			const auto facts  = delegate->facts_rect(option_for(*view, row), row);
+
+			view->setFocus(Qt::OtherFocusReason);
+			view->setCurrentIndex(row);
+			settle(30);
+			const auto rect    = view->visualRect(row);
+			const auto focused = qt::home_selection_ground(palette, QPalette::Active, true, delegate->state_colours());
+			const auto base    = palette.color(QPalette::Active, QPalette::Base);
+			const auto ring    = qt::home_focus_ring(palette, QPalette::Active, focused);
+			expect(view->hasFocus() && view->selectionModel()->isSelected(row), "the row is selected and its list has the keyboard" + where);
+			expect(close_to(at(QPoint{ rect.left() + 6, rect.center().y() }), focused, 6), "the selected row is the selection's wash" + where);
+			expect(!close_to(focused, base, 8), "the wash stands apart from the list's ground" + where);
+			expect(contrast_of(palette.color(QPalette::Active, QPalette::Text), focused) >= 4.5,
+				   "the row's text reads on the wash at 4.5:1" + where);
+			expect(contrast_of(tone, focused) >= 3.0, "the state's colour reads on the wash at 3:1" + where);
+			expect(pixels(*view, reason, tone, 40) > 0, "the selected row's reason word keeps its state's colour" + where);
+			expect(!facts.isEmpty() && pixels(*view, facts, added, 40) > 0 && pixels(*view, facts, removed, 40) > 0,
+				   "the selected row's size keeps its green and red" + where);
+			expect(contrast_of(ring, focused) >= 3.0 && close_to(at(QPoint{ rect.center().x(), rect.top() + 2 }), ring, 24),
+				   "the keyboard's row carries a ring in the selection colour, at 3:1 on the selection" + where);
+			if (!aRenderPath.isEmpty()) {
+				auto path = QString{ aRenderPath }.replace(QStringLiteral(".png"), QStringLiteral("-selected-%1.png").arg(QString::fromLatin1(name)));
+				expect(home.List.grab().save(path), "the selected render is saved" + where);
+			}
+
+			// Without the keyboard the row stays selected on a fainter ground,
+			// with no ring.
+			view->clearFocus();
+			settle(30);
+			const auto resting = qt::home_selection_ground(palette, QPalette::Active, false, delegate->state_colours());
+			expect(!view->hasFocus() && view->selectionModel()->isSelected(row), "the row stays selected without the keyboard" + where);
+			expect(close_to(at(QPoint{ rect.left() + 6, rect.center().y() }), resting, 6) && !close_to(resting, focused, 6),
+				   "without the keyboard the selected row is the fainter ground" + where);
+			expect(!close_to(at(QPoint{ rect.center().x(), rect.top() + 2 }), ring, 24), "and carries no ring" + where);
+			expect(pixels(*view, reason, tone, 40) > 0, "and keeps its state's colour" + where);
+		}
 	}
 
 	/// \brief [[BPR-1843]]. The Active review card in every theme: what it
@@ -2310,6 +2411,7 @@ auto main(int argc, char** argv) -> int
 	// [[BPR-1365]]. The open review is quiet; Home shows one selection.
 	test_change_facts_keep_their_own_column();
 	test_the_open_review_is_quiet_and_never_the_selection(renderPath);
+	test_a_selected_row_keeps_its_colours(renderPath);
 	test_my_review_verdict_on_rows(renderPath);
 	// [[BPR-1843]]. The Active review card.
 	test_active_review_card_reads_in_every_theme(renderPath);

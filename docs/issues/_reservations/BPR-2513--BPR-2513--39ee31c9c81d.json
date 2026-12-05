@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2513"
+  ],
+  "reserve_for": "seen-shows-early",
+  "purpose": "",
+  "created": "2026-12-05T23:08:08.628535+00:00",
+  "base": "510e3e7b15248c0729d26a226f1b73d0e217860c"
+}

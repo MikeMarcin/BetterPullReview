@@ -1274,8 +1274,11 @@ namespace bpr::qt {
 		/// shown while the core offers Seen on the open pull request and no
 		/// review of it is being submitted. One press marks the new commits
 		/// seen and, once the queue has recorded it, closes the review as a
-		/// confirmed Approve does ([[BPR-2249]]).
+		/// confirmed Approve does ([[BPR-2249]]). [[BPR-2513]]. Shown from the
+		/// opening request on; a press before the review is read waits for it.
 		[[nodiscard]] auto review_seen_action() const noexcept -> QAction*;
+		/// \brief [[BPR-2513]]. Whether a Seen press waits for the review.
+		[[nodiscard]] auto review_seen_held() const noexcept -> bool;
 		[[nodiscard]] auto review_seen_button() const noexcept -> QToolButton*;
 		/// \brief [[BPR-1345]]. The review bar's "Review · N pending" chip
 		/// with Finish review; hidden with no review in progress.
@@ -2248,7 +2251,7 @@ namespace bpr::qt {
 		/// \brief Shows the Settings window on a page; a no-op before composition.
 		/// \brief Lets the profile owner route every Settings gesture to its single shell.
 		void set_insights_presenter(std::function<void()> aPresenter);
-		void set_settings_presenter(std::function<void(settings_page)> aPresenter);
+		void set_settings_presenter(std::function<void(std::optional<settings_page>)> aPresenter);
 		/// \brief Routes direct Help exports to the profile-owned maintenance host.
 		void set_diagnostic_exporter(std::function<void(core::diagnostic_export_policy)> aExporter);
 		/// \brief Mounts this live window's pages into a profile-owned shell.
@@ -2257,7 +2260,9 @@ namespace bpr::qt {
 		void mount_settings(settings_window& aSettings);
 		void unmount_settings();
 
-		void open_settings(settings_page aPage);
+		/// \brief Opens Settings on a page, or with none on the page it last
+		/// showed ([[BPR-2514]]; `settings_window::present_last_shown`).
+		void open_settings(std::optional<settings_page> aPage);
 		/// \brief Opens the account setup for a host (empty: from its first step).
 		void open_sign_in(std::string aHostname = { }, bool aCliOnly = false);
 		void connect_github_profile(core::host_profile_id aProfile);
@@ -2607,8 +2612,16 @@ namespace bpr::qt {
 		/// core offers Seen on the open pull request, a Seen dispatch is
 		/// wired, no review of it is being submitted, and the reviewer's own
 		/// controls show (not Author, not a local draft); its words and tip
-		/// are the core's.
+		/// are the core's. [[BPR-2513]]. From the opening request on, by the
+		/// Home row's facts (`reviewing_queue_ref`); a press before the
+		/// review is read waits for it (`core::decide_review_seen_bar`).
 		void present_review_seen();
+		/// \brief [[BPR-2513]]. Presses the review bar's Seen: records it, or
+		/// keeps the press until the review is read.
+		void press_review_seen();
+		/// \brief [[BPR-2513]]. Records a waiting press once the core says so,
+		/// on the next turn, if it still waits on the same pull request.
+		void release_held_review_seen(const core::pull_request_ref& aRef);
 		/// \brief Compose review is a toggle: it opens the review sheet while
 		/// no review composer shows and closes the sheet, or the expanded
 		/// review page, while one does. Closing only hides; the draft stays.
@@ -2701,12 +2714,10 @@ namespace bpr::qt {
 		[[nodiscard]] auto strip_identity_budget() const -> int;
 		/// [[BPR-0722]]. Least width the identity's number-and-fragment form needs.
 		[[nodiscard]] auto strip_identity_minimum() const -> int;
-		/// [[BPR-2197]]. Width the identity needs for the whole name, title
-		/// included; none while it is hidden.
-		[[nodiscard]] auto strip_identity_whole_width() const -> int;
-		/// [[BPR-2197]]. Width the identity needs for the name with a title
-		/// of the row's minimum; none while it is hidden.
-		[[nodiscard]] auto strip_identity_titled_width() const -> int;
+		/// [[BPR-2197]], [[BPR-2512]]. Widths the identity needs for the whole
+		/// name, for the name with the title's share and with the row's
+		/// minimum title; none while it is hidden.
+		[[nodiscard]] auto strip_identity_name_widths() const -> switcher_name_widths;
 		/// \brief Shows the overview or the comparison for the current modality.
 		void apply_modality_surface();
 		/// \brief [[BPR-1599]]. Enters the modality an opening pull request
@@ -3223,7 +3234,11 @@ namespace bpr::qt {
 		QAction*            ComposeReviewAction = nullptr;
 		/// [[BPR-2503]]. Seen, beside Compose review.
 		QAction* ReviewSeenAction = nullptr;
-		QAction* CommentAction    = nullptr;
+		/// [[BPR-2513]]. The pull request a Seen pressed before its review
+		/// was read waits on, and whether its release is already scheduled.
+		std::optional<core::pull_request_ref> HeldReviewSeen;
+		bool                                  HeldReviewSeenReleasing = false;
+		QAction*                              CommentAction           = nullptr;
 		/// [[BPR-1345]]. The review in progress: its chip, the action that
 		/// shows it in the bar, Start a review's sink, and how many of my
 		/// saved drafts are pending in it or held by its submission.
@@ -4365,7 +4380,7 @@ namespace bpr::qt {
 		clone_folders_panel*                               CloneFolders     = nullptr;
 		review_skill_panel*                                ReviewSkill      = nullptr;
 		std::function<void()>                              InsightsPresenter;
-		std::function<void(settings_page)>                 SettingsPresenter;
+		std::function<void(std::optional<settings_page>)>  SettingsPresenter;
 		settings_window*                                   SettingsWindow          = nullptr;
 		QWidget*                                           AccountsPanel           = nullptr;
 		QAction*                                           SettingsAction          = nullptr;

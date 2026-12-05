@@ -149,9 +149,6 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # paths, registered on macOS without their pins until now.
     "application_agent_steer_sent_public_path": "unmeasured (registered on macOS)",
     "application_agent_steer_unavailable_public_path": "unmeasured (registered on macOS)",
-    # [[BPR-2471]]. Build 144 Windows Debug passed directly and reported
-    # "FAILED: private composed course root" in the AppContainer.
-    "application_threads_im_in_public_path": "private-course-root-refused",
     # The pinned-session implementer's report, 2026-11-24: a send after the
     # head moved is asked under the comparison the window settled on.
     # Build 104, Windows interactive Release: direct passes. AppContainer
@@ -410,6 +407,9 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # only off Windows.
     "application_review_seen_stays_public_path": "private-desktop-root-refused",
     "application_review_seen_fails_public_path": "private-desktop-root-refused",
+    # [[BPR-2513]]. The early Seen course awaits its Windows AppContainer
+    # measurement.
+    "application_review_seen_early_public_path": "unmeasured (registered on macOS)",
     "application_commit_asks_public_path": "unmeasured (registered on macOS)",
     # [[BPR-2149]]. The prompt-pack store's course, measured contained at
     # fb60e393e: "FAILED: the sender's prompts are stored".
@@ -1112,6 +1112,9 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # application_header_source_navigation does; pinned by that shape, not yet
     # measured contained on Windows.
     "application_syntax_delivery": "dos-volume-name",
+    # [[BPR-2471]]. Build 144 Windows Debug passed directly and reported
+    # "FAILED: private composed course root" in the AppContainer.
+    "application_threads_im_in_public_path": "private-course-root-refused",
 }
 # BPR-0573 integration audit at 0ff88046 listed source registrations with no
 # measured Windows exception, counted only as pending source inventory so they

@@ -1878,18 +1878,32 @@ namespace bpr::qt {
 		// says; the bar shows it while the reviewer's controls show. A review
 		// GitHub may hold (submitting or submitted) is not the place to say
 		// the commits are seen, as the review page's Seen was not.
-		const auto  ref      = QueueLanding != nullptr ? open_queue_ref() : std::nullopt;
-		const auto  item     = ref ? QueueLanding->item_for(*ref) : std::nullopt;
-		const auto  words    = item ? core::review_followup_words_for(*item) : core::review_followup_words{ };
-		const auto  shown    = ReviewSubmissionEditor != nullptr ? ReviewSubmissionEditor->shown_draft() : std::optional<core::review_submission_draft>{ };
-		const auto  drafting = !shown.has_value() || shown->State == core::review_submission_state::drafting;
-		const auto  reviewer = !LocalDraftShown && !AuthorShown;
-		const auto  offered  = item && core::seen_offered(*item) && !words.Seen.empty() && static_cast<bool>(HomeSeenDispatch);
-		const auto  visible  = offered && drafting && reviewer;
-		const auto  text     = QString::fromUtf8(words.Seen.data(), static_cast<qsizetype>(words.Seen.size()));
-		const auto  tip      = QString::fromUtf8(words.SeenTip.data(), static_cast<qsizetype>(words.SeenTip.size()));
-		auto* const button   = review_seen_button();
-		const auto  changed  = ReviewSeenAction->isVisible() != visible;
+		// [[BPR-2513]]. The owner, 2026-12-05: "Seen shows up very late in PR
+		// loading". The pull request being read is the Home row's from the
+		// opening request on (reviewing_queue_ref, [[BPR-2216]]), and the row
+		// already knows my review and the commits since it: Seen shows then,
+		// not once the whole review has been read (open_queue_ref).
+		const auto ref  = QueueLanding != nullptr ? reviewing_queue_ref() : std::nullopt;
+		const auto item = ref ? QueueLanding->item_for(*ref) : std::nullopt;
+		if (HeldReviewSeen && HeldReviewSeen != ref) {
+			// The opening it waited on failed, was closed or gave way.
+			HeldReviewSeen.reset();
+		}
+		const auto  words   = item ? core::review_followup_words_for(*item) : core::review_followup_words{ };
+		const auto  shown   = ReviewSubmissionEditor != nullptr ? ReviewSubmissionEditor->shown_draft() : std::optional<core::review_submission_draft>{ };
+		const auto  bar     = core::decide_review_seen_bar(core::review_seen_bar_facts{
+			.Offered  = item && core::seen_offered(*item) && !words.Seen.empty() && static_cast<bool>(HomeSeenDispatch),
+			.Reviewer = !LocalDraftShown && !AuthorShown,
+			.Drafting = !shown.has_value() || shown->State == core::review_submission_state::drafting,
+			.Read     = HasGithubPullRequest && ref.has_value() && open_queue_ref() == ref,
+			.Held     = HeldReviewSeen.has_value(),
+		});
+		const auto  visible = bar.Shown;
+		const auto  text    = QString::fromUtf8(words.Seen.data(), static_cast<qsizetype>(words.Seen.size()));
+		const auto  tip     = bar.HeldTip.empty() ? QString::fromUtf8(words.SeenTip.data(), static_cast<qsizetype>(words.SeenTip.size()))
+												  : QString::fromUtf8(bar.HeldTip.data(), static_cast<qsizetype>(bar.HeldTip.size()));
+		auto* const button  = review_seen_button();
+		const auto  changed = ReviewSeenAction->isVisible() != visible;
 		if (visible) {
 			ReviewSeenAction->setText(text);
 			ReviewSeenAction->setIconText(text);
@@ -1900,11 +1914,56 @@ namespace bpr::qt {
 				button->setAccessibleDescription(tip);
 			}
 		}
-		ReviewSeenAction->setEnabled(visible);
+		ReviewSeenAction->setEnabled(bar.Enabled);
 		if (changed) {
 			ReviewSeenAction->setVisible(visible);
 			apply_review_bar_width();
 		}
+		if (bar.Waiting == core::review_seen_step::drop) {
+			HeldReviewSeen.reset();
+		} else if (bar.Waiting == core::review_seen_step::record && ref && !HeldReviewSeenReleasing) {
+			// The review has just been adopted; its read is settled on the
+			// next turn, where Seen reads the comments it was pressed over.
+			HeldReviewSeenReleasing = true;
+			QTimer::singleShot(0, this, [this, held = *ref] { release_held_review_seen(held); });
+		}
+	}
+
+	void workbench_window::press_review_seen()
+	{
+		const auto ref  = QueueLanding != nullptr ? reviewing_queue_ref() : std::nullopt;
+		const auto item = ref ? QueueLanding->item_for(*ref) : std::nullopt;
+		if (!item || !ReviewSeenAction->isVisible() || !ReviewSeenAction->isEnabled()) {
+			update_pull_request_queue_actions();
+			return;
+		}
+		if (HasGithubPullRequest && open_queue_ref() == ref) {
+			see_new_commits_from_review(*item);
+		} else {
+			// [[BPR-2513]]. Pressed before the review is read: the press waits,
+			// so Seen still reads every comment it is pressed over.
+			HeldReviewSeen  = ref;
+			const auto said = tr("Seen: marking the new commits on %1#%2 seen once its comments are read.").arg(QString::fromStdString(ref->Repository)).arg(ref->Number);
+			statusBar()->showMessage(said, 8000);
+			QAccessibleAnnouncementEvent event{ this, said };
+			event.setPoliteness(QAccessible::AnnouncementPoliteness::Polite);
+			QAccessible::updateAccessibility(&event);
+		}
+		update_pull_request_queue_actions();
+	}
+
+	void workbench_window::release_held_review_seen(const core::pull_request_ref& aRef)
+	{
+		HeldReviewSeenReleasing = false;
+		if (HeldReviewSeen != aRef || !HasGithubPullRequest || open_queue_ref() != aRef || QueueLanding == nullptr) {
+			present_review_seen();
+			return;
+		}
+		HeldReviewSeen.reset();
+		if (const auto item = QueueLanding->item_for(aRef); item) {
+			see_new_commits_from_review(*item);
+		}
+		update_pull_request_queue_actions();
 	}
 
 	auto workbench_window::show_review_threads_action() const noexcept -> QAction*
