@@ -149,9 +149,9 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # paths, registered on macOS without their pins until now.
     "application_agent_steer_sent_public_path": "unmeasured (registered on macOS)",
     "application_agent_steer_unavailable_public_path": "unmeasured (registered on macOS)",
-    # [[BPR-2471]], [[BPR-2429]]. Native Windows measurements are pending.
-    "application_threads_im_in_public_path": "unmeasured (registered on macOS)",
-    "antigravity_qualification_course": "unmeasured (registered on macOS)",
+    # [[BPR-2471]]. Build 144 Windows Debug passed directly and reported
+    # "FAILED: private composed course root" in the AppContainer.
+    "application_threads_im_in_public_path": "private-course-root-refused",
     # The pinned-session implementer's report, 2026-11-24: a send after the
     # head moved is asked under the comparison the window settled on.
     # Build 104, Windows interactive Release: direct passes. AppContainer
@@ -396,9 +396,9 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # only off Windows (`if(APPLE OR UNIX)`), so Windows never measures it.
     "application_review_seen_public_path": "private-desktop-root-refused",
     "application_local_draft_check_desktop_public_path": "fixture-git-command-failed",
-    # [[BPR-2509]]. A local draft's Draft Tour feedback, on the same Git
-    # worktree fixture as the check course above.
-    "application_local_draft_tour_draft_feedback_public_path": "unmeasured (registered on macOS)",
+    # [[BPR-2509]]. Build 144 Windows Debug passed directly and reported
+    # "FAILED: fixture git command" in the AppContainer.
+    "application_local_draft_tour_draft_feedback_public_path": "fixture-git-command-failed",
     "application_home_open_responsive_public_path": "private-desktop-root-refused",
     "application_prompt_facts_public_path": "private-data-root-refused",
     "application_review_report_public_path": "unmeasured (registered on macOS)",
