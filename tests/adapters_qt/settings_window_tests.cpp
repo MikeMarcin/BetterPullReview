@@ -77,8 +77,8 @@ namespace {
 			expect(window.sidebar()->item(index)->text() == qt::settings_page_title(page),
 				   "sidebar rows carry the page titles");
 		}
-		expect(window.current_page() == qt::settings_page::appearance,
-			   "the window opens on Appearance");
+		expect(window.current_page() == qt::settings_page::general,
+			   "[[BPR-NNNN]] the window starts on its first page, not Appearance");
 	}
 
 	void test_adopting_a_panel_replaces_the_notice()
@@ -247,8 +247,62 @@ namespace {
 			   "hosts page, as the design places them");
 		action->trigger();
 		QApplication::processEvents();
-		expect(settings->isVisible() && settings->current_page() == qt::settings_page::appearance,
-			   "the action presents Settings on Appearance");
+		expect(settings->isVisible() && settings->current_page() == qt::settings_page::general,
+			   "[[BPR-NNNN]] first opened, the action presents Settings on its first page");
+	}
+
+	/// \brief [[BPR-NNNN]]. Settings… reopens on the page last shown; a way in
+	/// that names a page still opens on it.
+	void test_settings_reopens_where_it_was_left()
+	{
+		qt::workbench_window workbench;
+		auto* const          settings = workbench.settings();
+		auto* const          action   = workbench.settings_action();
+		action->trigger();
+		QApplication::processEvents();
+		settings->sidebar()->setCurrentRow(static_cast<int>(qt::settings_page::comments));
+		settings->close();
+		QApplication::processEvents();
+		action->trigger();
+		QApplication::processEvents();
+		expect(settings->isVisible() && settings->current_page() == qt::settings_page::comments,
+			   "the action reopens Settings on the page the reviewer chose");
+		settings->search_field()->setText(QStringLiteral("Appearance"));
+		QApplication::processEvents();
+		auto pageResult = -1;
+		for (auto row = 0; row < settings->search_results()->count() && pageResult < 0; ++row) {
+			const auto* const item = settings->search_results()->item(row);
+			if (item->text().section(QLatin1Char('\n'), 0, 0) == qt::settings_page_title(qt::settings_page::appearance)
+				&& item->data(qt::settings_search_location_role).toString().isEmpty()) {
+				pageResult = row;
+			}
+		}
+		expect(pageResult >= 0, "search lists the Appearance page");
+		settings->go_to_search_result(pageResult);
+		settings->search_field()->clear();
+		settings->close();
+		action->trigger();
+		QApplication::processEvents();
+		expect(settings->current_page() == qt::settings_page::appearance,
+			   "a page reached through search is the one Settings reopens on");
+		settings->close();
+		workbench.open_settings(qt::settings_page::repositories);
+		QApplication::processEvents();
+		expect(settings->isVisible() && settings->current_page() == qt::settings_page::repositories,
+			   "a way in that names a page opens on that page, whatever was remembered");
+		settings->close();
+		action->trigger();
+		QApplication::processEvents();
+		expect(settings->current_page() == qt::settings_page::repositories,
+			   "and Settings… then reopens where that left it");
+		settings->close();
+		settings->withdraw_page(qt::settings_page::repositories);
+		settings->withdraw_page(qt::settings_page::general);
+		action->trigger();
+		QApplication::processEvents();
+		expect(settings->current_page() == qt::settings_page::profiles,
+			   "a remembered page withdrawn gives way to the first page still listed");
+		settings->close();
 	}
 
 	/// \brief [[BPR-1289]]. The results' first lines, the settings they name.
@@ -875,6 +929,7 @@ auto main(int argc, char** argv) -> int
 
 	test_adopting_a_panel_replaces_the_notice();
 	test_the_workbench_mounts_settings_with_the_preferences_shortcut();
+	test_settings_reopens_where_it_was_left();
 	test_settings_shortcut_selects_the_active_workbench();
 	test_settings_search_finds_and_goes_to_a_setting();
 	test_settings_search_reads_the_pages_as_shown();

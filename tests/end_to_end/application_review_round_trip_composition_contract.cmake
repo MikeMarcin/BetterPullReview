@@ -4304,8 +4304,13 @@ function(bpr_verify_app_source_tree app_source_root)
 	# window_composition.hpp declares them. Private drafts and a local store
 	# only: no grant, provider, transport, mutation or publication path
 	# changes; the mutation-branch digests are unchanged.
+	# [[BPR-NNNN]] reseal: profile_runtime.{hpp,cpp} and window_navigation.cpp
+	# carry an optional Settings page, so Settings… (no page) presents the
+	# shared shell's last shown page and a named page still presents itself.
+	# Presentation only: no grant, provider, transport, mutation or
+	# publication change; the mutation-branch digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "d6602c0237e467c5944f72497a9cf9eb50ffbc5d6cef3cad25dbca095b95cbce"
+        "9e657e1cf02c3b346965d9110e9f7359be65f2d50bb928d09f6ef7d6da08ef25"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

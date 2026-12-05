@@ -1521,8 +1521,8 @@ DefectThreadNames.reset();
 } }, .Preview = [this, weak](const application::public_preview_presentation& aPresentation) {
 				if (!weak.expired() && !Closing){ Window->publish(aPresentation);
 } }, .SignIn = [this, weak](core::host_profile_id aProfile) { if (!weak.expired() && !Closing){ begin_public_preview_sign_in(aProfile);
-} }, .SelectQueue = [this, weak](const core::pull_request_ref& aRef) { return !weak.expired() && !Closing && Window->select_queue_item(aRef); }, .Settings = [this, weak](qt::settings_window& aShell, qt::settings_page aPage) {
-				if (!weak.expired() && !Closing) { Window->mount_settings(aShell); aShell.present(aPage); } }, .UnmountSettings = [this, weak] { if (!weak.expired() && Window){ Window->unmount_settings();
+} }, .SelectQueue = [this, weak](const core::pull_request_ref& aRef) { return !weak.expired() && !Closing && Window->select_queue_item(aRef); }, .Settings = [this, weak](qt::settings_window& aShell, std::optional<qt::settings_page> aPage) {
+				if (!weak.expired() && !Closing) { Window->mount_settings(aShell); if (aPage) { aShell.present(*aPage); } else { aShell.present_last_shown(); } } }, .UnmountSettings = [this, weak] { if (!weak.expired() && Window){ Window->unmount_settings();
 } }, .RestoreReview = [this, weak](const core::window_review_open_request& aRequest) { if (!weak.expired() && !Closing) { restore_review(aRequest); } }, .RestoreNotice = [this, weak](const QString& aText) { if (!weak.expired() && !Closing) { restoration_notice(aText); } }, .RecentChanged = [this, weak] { if (!weak.expired() && !Closing) { publish_recent(); } }, .Ledger = [this, weak](const application::workbench_pull_request_authority& aAuthority, ledger_changes aChanges) { if (!weak.expired() && !Closing) { refresh_shared_ledger(aAuthority, aChanges); } }, .SetupProfile = [this, weak](const application::github_profile_option& aOption) { if (!weak.expired() && !Closing) { Window->add_setup_profile(aOption); } }, .RetireServerSetup = [this, weak](std::string_view aHostname) { if (!weak.expired() && !Closing && SetupDestination && SetupDestination->pending() && SetupDestination->pending()->Destination.Hostname == aHostname) { retire_setup_effects(); SetupOwner = next_setup_owner(); SetupDestination->cancel(); } }, .AgentWorkspaceRepair = [this, weak] { if (!weak.expired()) { present_agent_workspace_repair(); } } });
 		// What this window's read lane waits on, for Home's discovery to give
 		// way to (`core::home_loading_yields`).
@@ -1607,7 +1607,7 @@ DefectThreadNames.reset();
 			}
 		});
 		Window->set_insights_presenter([this, weak] { if (!weak.expired() && !Closing) { Profile->present_insights(DraftWindow, Window.get(), AppearanceProfile.get()); } });
-		Window->set_settings_presenter([this, weak](qt::settings_page aPage) { if (!weak.expired() && !Closing){ Profile->present_settings(DraftWindow, aPage);
+		Window->set_settings_presenter([this, weak](std::optional<qt::settings_page> aPage) { if (!weak.expired() && !Closing){ Profile->present_settings(DraftWindow, aPage);
 } });
 		auto queue = QueueHost->attach(DraftWindow, std::make_shared<window_queue_projection>([this, weak](const core::bpr_window_context& aContext, const application::queue_landing_projection& aProjection) {
 										   if (!weak.expired() && !Closing && aContext == DraftWindow) {

@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <vector>
 
 class QAction;
@@ -105,7 +106,20 @@ namespace bpr::qt {
 		void withdraw_page(settings_page aPage);
 
 		/// \brief Shows the window, raises it, and selects a page.
+		///
+		/// \details For a way in that names its page, such as an Open
+		/// settings button. A withdrawn page presents the first listed page.
 		void present(settings_page aPage);
+
+		/// \brief [[BPR-NNNN]]. Shows the window, raises it, and selects the
+		/// page it last showed.
+		///
+		/// \details For a way in that names no page: the Settings… menu item
+		/// and Command-comma. Before any page has been shown, or when the last
+		/// one is withdrawn, it selects the first listed page
+		/// (`core::settings_page_to_open`). The page is remembered for this
+		/// window's life only.
+		void present_last_shown();
 		void set_close_handler(std::function<void()> aHandler);
 
 		[[nodiscard]] auto current_page() const noexcept -> settings_page;
@@ -141,6 +155,9 @@ namespace bpr::qt {
 		};
 
 		void select_page(int aRow);
+		void present_row(int aRow);
+		/// \brief The row to open: `aRequested`'s, or with none the last shown.
+		[[nodiscard]] auto opening_row(std::optional<settings_page> aRequested) const -> int;
 		/// \brief The first sidebar row not withdrawn.
 		[[nodiscard]] auto first_listed_row() const -> int;
 		/// \brief Lists what matches the search field, or the page list when empty.
@@ -161,6 +178,8 @@ namespace bpr::qt {
 		filter_empty_notice*    SearchNotice  = nullptr;
 		QStackedWidget*         Pages         = nullptr;
 		std::vector<search_hit> Hits;
+		/// [[BPR-NNNN]]. The page last shown, by any way in; none until one is.
+		std::optional<settings_page> LastShown;
 	};
 
 	[[nodiscard]] auto settings_page_title(settings_page aPage) -> QString;

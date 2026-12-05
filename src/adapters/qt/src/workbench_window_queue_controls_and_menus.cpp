@@ -1858,8 +1858,10 @@ namespace bpr::qt {
 		addAction(SettingsAction);
 		ViewMenu->addSeparator();
 		ViewMenu->addAction(SettingsAction);
+		// [[BPR-NNNN]]. Names no page: Settings opens where it was left, or
+		// on its first page.
 		connect(SettingsAction, &QAction::triggered, this, [this] {
-			open_settings(settings_page::appearance);
+			open_settings(std::nullopt);
 		});
 	}
 }

@@ -2235,7 +2235,7 @@ namespace bpr::qt {
 		/// \brief Shows the Settings window on a page; a no-op before composition.
 		/// \brief Lets the profile owner route every Settings gesture to its single shell.
 		void set_insights_presenter(std::function<void()> aPresenter);
-		void set_settings_presenter(std::function<void(settings_page)> aPresenter);
+		void set_settings_presenter(std::function<void(std::optional<settings_page>)> aPresenter);
 		/// \brief Routes direct Help exports to the profile-owned maintenance host.
 		void set_diagnostic_exporter(std::function<void(core::diagnostic_export_policy)> aExporter);
 		/// \brief Mounts this live window's pages into a profile-owned shell.
@@ -2244,7 +2244,9 @@ namespace bpr::qt {
 		void mount_settings(settings_window& aSettings);
 		void unmount_settings();
 
-		void open_settings(settings_page aPage);
+		/// \brief Opens Settings on a page, or with none on the page it last
+		/// showed ([[BPR-NNNN]]; `settings_window::present_last_shown`).
+		void open_settings(std::optional<settings_page> aPage);
 		/// \brief Opens the account setup for a host (empty: from its first step).
 		void               open_sign_in(std::string aHostname = { }, bool aCliOnly = false);
 		void               connect_github_profile(core::host_profile_id aProfile);
@@ -4321,7 +4323,7 @@ namespace bpr::qt {
 		clone_folders_panel*                               CloneFolders     = nullptr;
 		review_skill_panel*                                ReviewSkill      = nullptr;
 		std::function<void()>                              InsightsPresenter;
-		std::function<void(settings_page)>                 SettingsPresenter;
+		std::function<void(std::optional<settings_page>)>  SettingsPresenter;
 		settings_window*                                   SettingsWindow          = nullptr;
 		QWidget*                                           AccountsPanel           = nullptr;
 		QAction*                                           SettingsAction          = nullptr;
