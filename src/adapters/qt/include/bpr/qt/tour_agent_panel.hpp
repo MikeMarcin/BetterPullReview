@@ -185,6 +185,12 @@ namespace bpr::qt {
 		/// \brief Puts BPR-1892's failure notice for Draft the tour under the
 		/// button.
 		void set_failure_notice(QWidget* aNotice);
+		/// \brief [[BPR-2509]]. Puts Draft Tour's progress row under the
+		/// button, over its failure notice.
+		void set_progress_row(QWidget* aRow);
+		/// \brief [[BPR-2509]]. Stop was pressed and the draft has not ended:
+		/// the control says Stopping… and takes no second press.
+		void set_stopping(bool aStopping);
 		/// \brief Opens the transcript window at `aRun`, or at the newest
 		/// run; with `aEntry`, scrolled to that entry of the run.
 		void open_transcript(std::optional<core::tour_agent_run_id> aRun = std::nullopt, std::optional<std::size_t> aEntry = std::nullopt);
@@ -282,6 +288,7 @@ namespace bpr::qt {
 		std::optional<core::tour_agent_run_id>                                      ShownRun;
 		bool                                                                        RunningDraft = false;
 		bool                                                                        RunningAny   = false;
+		bool                                                                        Stopping     = false;
 		bool                                                                        Ready        = true;
 		QString                                                                     Why;
 		QPushButton*                                                                Draft            = nullptr;

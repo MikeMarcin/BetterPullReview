@@ -5490,6 +5490,25 @@ if(TARGET Git::Git)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/local-draft-check-desktop"
         PASS_REGULAR_EXPRESSION "local-draft-check-desktop-public-path:pass"
         TIMEOUT 240)
+    # [[BPR-2509]]. A local draft's Draft Tour says, in the tour's tab under
+    # its control, that it drafts from the click, then what it proposed, a
+    # failure with Try again, or that Stop stopped it; with the fixture agent.
+    bpr_add_executable(test_local_draft_tour_draft_feedback_public_path local_draft_tour_draft_feedback_public_path.cpp "${PROJECT_SOURCE_DIR}/tests/adapters_qt/native_look_startup.cpp")
+    target_link_libraries(test_local_draft_tour_draft_feedback_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
+    target_include_directories(test_local_draft_tour_draft_feedback_public_path PRIVATE "${PROJECT_SOURCE_DIR}/src/app/src")
+    target_compile_features(test_local_draft_tour_draft_feedback_public_path PRIVATE cxx_std_23)
+    bpr_enable_hardening(test_local_draft_tour_draft_feedback_public_path)
+    if(WIN32)
+        target_link_libraries(test_local_draft_tour_draft_feedback_public_path PRIVATE advapi32 BetterPullReview::Platform)
+    endif()
+    bpr_enable_warnings(test_local_draft_tour_draft_feedback_public_path)
+    add_dependencies(test_local_draft_tour_draft_feedback_public_path bpr_fixture_agent)
+    bpr_add_network_isolated_test(NAME application_local_draft_tour_draft_feedback_public_path WINDOWS_UNCONTAINED
+        COMMAND test_local_draft_tour_draft_feedback_public_path --git "$<TARGET_FILE:Git::Git>" --agent "$<TARGET_FILE:bpr_fixture_agent>")
+    set_tests_properties(application_local_draft_tour_draft_feedback_public_path PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/local-draft-tour-draft-feedback"
+        PASS_REGULAR_EXPRESSION "local-draft-tour-draft-feedback-public-path:pass"
+        TIMEOUT 180)
     # RFC-BPR-0111 ([[BPR-2029]], [[BPR-2030]]).
     bpr_add_executable(test_local_draft_publication_desktop_public_path local_draft_publication_desktop_public_path.cpp)
     target_link_libraries(test_local_draft_publication_desktop_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
