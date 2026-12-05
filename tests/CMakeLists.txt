@@ -1625,10 +1625,15 @@ if(WIN32 AND bpr_standard_correctness_inputs AND BPR_WINDOWS_RELEASE_GUI_OVERLAP
             application_review_submission_composition_scale_125
             application_review_submission_composition_scale_200
             # Build 145 failed these during overlap and passed the serial control.
+            application_defect_composition_contract
+            application_header_source_navigation
             application_profile_window_restart_public_path
             application_queue_composition_contract
+            application_review_ledger_composition_contract
             application_start_review_contract
             application_uiforetw_selected_diff_contract
+            application_unattachable_comment_public_path
+            application_update_from_target_public_path
             # Builds a nested Release tree up to eight jobs wide.
             application_composition_contract
             # Courses that enforce first-paint or interaction timing.
