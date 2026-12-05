@@ -91,5 +91,5 @@ Light 0.65 (`#ACCCF0`), Dark 0.95, both high-contrast themes 1.0.
 
 ## Owner step
 
-Pending: an attended look at the frozen build, Light and Dark, with a row
-selected by click and by keyboard, Accept or Reject.
+None. The owner waived attended looks for this round (2026-12-05: "no need
+for a freeze just land everything on main"); they judge it in their own build.
