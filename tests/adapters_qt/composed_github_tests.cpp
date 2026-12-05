@@ -5690,9 +5690,11 @@ namespace {
 			   "a click on a queue row is Home's one selection");
 		const auto selectedGround = row_ground(window, *queue, queue->visualRect(row));
 		const auto openGround     = row_ground(window, *recent, recent->visualItemRect(recent->item(0)));
-		const auto highlight      = palette.color(QPalette::Active, QPalette::Highlight);
-		expect(near_colour(selectedGround, highlight, 24), "the selected row keeps the native selection colour");
-		expect(!near_colour(openGround, highlight, 24), "the open review is not painted with the selection colour");
+		// [[BPR-NNNN]]. The selection is a wash of the selection colour, so the
+		// row keeps its state colours on it.
+		const auto selection = qt::home_selection_ground(palette, QPalette::Active, queue->hasFocus(), window.home_list()->row_delegate()->state_colours());
+		expect(near_colour(selectedGround, selection), "the selected row is the selection's wash");
+		expect(!near_colour(openGround, selection), "the open review is not painted with the selection's wash");
 		expect(near_colour(openGround, recent->palette().color(QPalette::Active, QPalette::Base)),
 			   "the open review's Recently viewed row keeps the list's ground ([[BPR-1843]])");
 		const auto restingGround = row_ground(window, *recent, recent->visualItemRect(recent->item(1)));

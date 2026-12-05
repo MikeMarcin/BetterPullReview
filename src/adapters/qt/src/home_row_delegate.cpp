@@ -71,10 +71,24 @@ namespace bpr::qt {
 		constexpr auto mark_selected_strength = 0.22F;
 		constexpr auto mark_radius            = 3.0;
 		constexpr auto mark_pad_x             = 1.0;
+		/// [[BPR-NNNN]]. The keyboard's ring on the current row: its pen, how
+		/// far inside the row it is drawn, and its corner.
+		constexpr auto focus_ring_width  = 2.0;
+		constexpr auto focus_ring_inset  = 1.0;
+		constexpr auto focus_ring_radius = 4.0;
+		/// The least contrast a selected row's text, and its quiet and state
+		/// inks, keep on the selection (WCAG's normal and large text).
+		constexpr auto selection_text_contrast   = 4.5;
+		constexpr auto selection_colour_contrast = 3.0;
 		/// [[BPR-0783]]. The one host a chip never repeats.
 		constexpr auto default_host = QLatin1StringView{ "github.com" };
 		/// Between a login and the host it is not on by default.
 		constexpr auto chip_host_separator = QLatin1StringView{ " on " };
+
+		[[nodiscard]] auto contrast(const QColor& aOne, const QColor& aOther) -> double
+		{
+			return contrast_ratio(to_appearance_color(aOne), to_appearance_color(aOther));
+		}
 
 		[[nodiscard]] auto secondary_font(const QFont& aFont) -> QFont
 		{
@@ -702,6 +716,59 @@ namespace bpr::qt {
 			ground.alphaF());
 	}
 
+	auto home_focus_ring(const QPalette& aPalette, const QPalette::ColorGroup aGroup, const QColor& aGround) -> QColor
+	{
+		const auto highlight = aPalette.color(aGroup, QPalette::Highlight);
+		const auto text      = aPalette.color(aGroup, QPalette::Text);
+		const auto steps     = static_cast<int>(std::lround(1.0 / home_strength::selection_step));
+		for (auto step = 0; step <= steps; ++step) {
+			const auto candidate = mix_colour(text, highlight, step * home_strength::selection_step);
+			if (contrast(candidate, aGround) >= selection_colour_contrast) {
+				return candidate;
+			}
+		}
+		return text;
+	}
+
+	auto home_selection_ground(
+		const QPalette&            aPalette,
+		const QPalette::ColorGroup aGroup,
+		const bool                 aFocused,
+		const home_state_colours&  aColours) -> QColor
+	{
+		const auto highlight = aPalette.color(aGroup, QPalette::Highlight);
+		const auto base      = aPalette.color(aGroup, QPalette::Base);
+		const auto inks      = std::array{
+			std::pair{ aPalette.color(aGroup, QPalette::Text), selection_text_contrast },
+			std::pair{ aPalette.color(aGroup, QPalette::PlaceholderText), selection_colour_contrast },
+			std::pair{ aColours.NeedsMe, selection_colour_contrast },
+			std::pair{ aColours.WaitingOnOthers, selection_colour_contrast },
+			std::pair{ aColours.Following, selection_colour_contrast },
+			std::pair{ aColours.MyPullRequests, selection_colour_contrast },
+			std::pair{ aColours.Failure, selection_colour_contrast },
+			std::pair{ aColours.Added, selection_colour_contrast },
+			std::pair{ aColours.Removed, selection_colour_contrast },
+			std::pair{ aColours.Confirmed, selection_colour_contrast },
+		};
+		const auto legible = [&](const QColor& aGround) {
+			return std::ranges::all_of(inks, [&](const auto& aInk) {
+				const auto& [ink, least] = aInk;
+				return !ink.isValid() || contrast(ink, aGround) >= std::min(least, contrast(ink, base));
+			});
+		};
+		// Whole steps down from full strength, so equal palettes give equal grounds.
+		const auto steps    = static_cast<int>(std::lround((1.0 - home_strength::selection_least) / home_strength::selection_step));
+		auto       strength = home_strength::selection_least;
+		for (auto step = 0; step <= steps; ++step) {
+			const auto candidate = 1.0 - (step * home_strength::selection_step);
+			if (legible(mix_colour(highlight, base, candidate))) {
+				strength = candidate;
+				break;
+			}
+		}
+		return mix_colour(highlight, base, aFocused ? strength : strength * home_strength::selection_unfocused);
+	}
+
 	auto home_chip_ink_for(
 		const QPalette& aPalette, const QPalette::ColorGroup aGroup, const bool aSelected) -> home_chip_ink
 	{
@@ -879,38 +946,62 @@ namespace bpr::qt {
 	{
 		auto option = aOption;
 		initStyleOption(&option, aIndex);
-		const auto       selected  = option.state.testFlag(QStyle::State_Selected);
-		const auto       group     = !option.state.testFlag(QStyle::State_Enabled) ? QPalette::Disabled
-			: option.state.testFlag(QStyle::State_Active)                          ? QPalette::Active
-																				   : QPalette::Inactive;
-		const auto&      colours   = option.palette;
-		const auto       tone      = state_colour(aIndex);
-		const auto       reasonInk = selected ? colours.color(group, QPalette::HighlightedText) : tone;
-		const auto       authorInk = colours.color(group, selected ? QPalette::HighlightedText : QPalette::Text);
+		const auto  selected = option.state.testFlag(QStyle::State_Selected);
+		const auto  group    = !option.state.testFlag(QStyle::State_Enabled) ? QPalette::Disabled
+			: option.state.testFlag(QStyle::State_Active)                    ? QPalette::Active
+																			 : QPalette::Inactive;
+		const auto& colours  = option.palette;
+		const auto  tone     = state_colour(aIndex);
+		const auto  focused  = option.state.testFlag(QStyle::State_HasFocus);
+		// [[BPR-NNNN]]. A selected row keeps every ink it has at rest: the
+		// state's word, the verdict's mark, the size's green and red. The
+		// selection is a wash of the palette's selection colour under them,
+		// not the style's solid fill, whose one selected-text ink would
+		// flatten them all.
+		const auto       reasonInk = tone;
+		const auto       authorInk = colours.color(group, QPalette::Text);
 		const row_layout layout{ option, aIndex, Marks, reasonInk, &Open, authorInk };
+		const auto       ground = QRect{ option.rect.left(), option.rect.top(), layout.Width, layout.RowHeight };
 
 		// [[BPR-1365]]. The open review's quiet ground, under the style's: the
 		// theme's current-line tint, never its selection. A selected row is the
 		// style's to fill.
 		if (!selected && !layout.Tag.isEmpty()) {
-			aPainter->fillRect(QRect{ option.rect.left(), option.rect.top(), layout.Width, layout.RowHeight },
-							   colours.color(group, QPalette::AlternateBase));
+			aPainter->fillRect(ground, colours.color(group, QPalette::AlternateBase));
 		}
-		// The style draws the row's ground: hover, selection and focus, natively.
-		auto native = option;
+		// The style draws the row's ground: hover, selection and focus,
+		// natively. Its selection is the row's own selection ground, given as
+		// the option's Highlight, so the row's inks stay legible on it.
+		const auto selection = home_selection_ground(colours, group, focused, Colours);
+		auto       native    = option;
 		native.text.clear();
 		native.icon = QIcon{ };
 		native.features &= ~(QStyleOptionViewItem::HasDisplay | QStyleOptionViewItem::HasDecoration);
+		for (const auto each : { QPalette::Active, QPalette::Inactive, QPalette::Disabled }) {
+			native.palette.setColor(each, QPalette::Highlight, selection);
+		}
 		native.rect.setHeight(layout.RowHeight);
 		style_of(option)->drawControl(QStyle::CE_ItemViewItem, &native, aPainter, option.widget);
+		if (focused) {
+			// The keyboard's row also carries a ring in the selection colour,
+			// deepened until it shows on the ground, inside the row so the
+			// hairline stays its own: the selection alone is now a tint.
+			aPainter->save();
+			aPainter->setRenderHint(QPainter::Antialiasing, true);
+			aPainter->setPen(QPen{ home_focus_ring(colours, group, selected ? selection : colours.color(group, QPalette::Base)), focus_ring_width });
+			aPainter->setBrush(Qt::NoBrush);
+			const auto edge = focus_ring_inset + (focus_ring_width / 2.0);
+			aPainter->drawRoundedRect(QRectF{ ground }.adjusted(edge, edge, -edge, -edge), focus_ring_radius, focus_ring_radius);
+			aPainter->restore();
+		}
 
 		aPainter->save();
 		aPainter->translate(option.rect.topLeft());
 		if (Marks && tone.isValid()) {
 			aPainter->fillRect(QRect{ 0, 0, mark_width, layout.RowHeight }, tone);
 		}
-		const auto ink   = colours.color(group, selected ? QPalette::HighlightedText : QPalette::Text);
-		const auto quiet = colours.color(group, selected ? QPalette::HighlightedText : QPalette::PlaceholderText);
+		const auto ink   = colours.color(group, QPalette::Text);
+		const auto quiet = colours.color(group, QPalette::PlaceholderText);
 		if (const auto marks = layout.mark_rects(); !marks.empty()) {
 			// [[BPR-1865]]. A faint plate of the row's own ink under each run the
 			// filter matched, drawn before the text so the letters stay crisp.
@@ -931,7 +1022,7 @@ namespace bpr::qt {
 			const auto chip = QRect{ layout.TextLeft, layout.ContentTop, layout.DraftWidth, layout.DraftHeight };
 			aPainter->save();
 			aPainter->setRenderHint(QPainter::Antialiasing, true);
-			aPainter->setPen(QPen{ selected ? ink : colours.color(group, QPalette::PlaceholderText), 1.0 });
+			aPainter->setPen(QPen{ quiet, 1.0 });
 			aPainter->setBrush(Qt::NoBrush);
 			aPainter->drawRoundedRect(QRectF{ chip }.adjusted(0.5, 0.5, -0.5, -0.5), tag_radius, tag_radius);
 			aPainter->setFont(option.font);
@@ -942,11 +1033,10 @@ namespace bpr::qt {
 		if (layout.Opening) {
 			// [[BPR-1357]]. The line the reviewer waits on, in full ink behind
 			// its mark; a failure in the failure ink, which every theme holds at
-			// text strength. A selected row keeps the style's selected ink.
+			// text strength, selected or not.
 			const auto failed  = Open.Phase == home_row_open_phase::failed;
 			const auto failure = Colours.Failure.isValid() ? Colours.Failure : ink;
-			const auto lineInk = selected ? ink : failed ? failure
-														 : ink;
+			const auto lineInk = failed ? failure : ink;
 			const auto mark    = QRect{ layout.TextLeft, layout.SecondTop, layout.MarkExtent, layout.MarkExtent };
 			if (failed) {
 				draw_home_failure_mark(*aPainter, mark, option.font, lineInk);
@@ -963,10 +1053,9 @@ namespace bpr::qt {
 			if (!layout.Verdict.isEmpty()) {
 				// [[BPR-1718]]. My verdict: a thin neutral outline, as the
 				// Draft chip's; the mark in the accepted or defect ink while the
-				// verdict is on the current head, else quiet. A selected row
-				// keeps the style's selected ink.
+				// verdict is on the current head, else quiet, selected or not.
 				const auto chip      = QRect{ layout.TextLeft, layout.SecondTop, layout.VerdictWidth, layout.VerdictHeight };
-				const auto current   = !layout.VerdictStale && !selected;
+				const auto current   = !layout.VerdictStale;
 				const auto accepted  = Colours.Added.isValid() ? Colours.Added : ink;
 				const auto defect    = Colours.Removed.isValid() ? Colours.Removed : ink;
 				const auto markInk   = current && layout.VerdictState == core::my_review_verdict::approved ? accepted
@@ -975,7 +1064,7 @@ namespace bpr::qt {
 				const auto dismissed = layout.VerdictState == core::my_review_verdict::dismissed;
 				aPainter->save();
 				aPainter->setRenderHint(QPainter::Antialiasing, true);
-				aPainter->setPen(QPen{ selected ? ink : colours.color(group, QPalette::PlaceholderText), 1.0 });
+				aPainter->setPen(QPen{ quiet, 1.0 });
 				aPainter->setBrush(Qt::NoBrush);
 				aPainter->drawRoundedRect(QRectF{ chip }.adjusted(0.5, 0.5, -0.5, -0.5), tag_radius, tag_radius);
 				auto left = chip.left() + tag_pad_x;
@@ -1007,7 +1096,7 @@ namespace bpr::qt {
 		// [[BPR-1407]]. Beside the title, lines added in green and removed in
 		// red with a quiet "/" between (the owner's exception to colour meaning
 		// state); beside the reason, the age and the comment icon and count in
-		// the quiet ink. A selected row keeps the style's selected ink.
+		// the quiet ink, selected or not.
 		aPainter->setFont(layout.FactsFont);
 		const auto factsMetrics = QFontMetrics{ layout.FactsFont };
 		const auto factsRight   = layout.FactsLeft + layout.FactsWidth;
@@ -1015,9 +1104,9 @@ namespace bpr::qt {
 			const auto separator = QStringLiteral(" / ");
 			const auto at        = layout.Size.indexOf(separator);
 			const auto runs      = at < 0 ? std::array{ std::pair{ layout.Size, ink }, std::pair{ QString{ }, ink }, std::pair{ QString{ }, ink } }
-										  : std::array{ std::pair{ layout.Size.left(at), selected || !Colours.Added.isValid() ? ink : Colours.Added },
+										  : std::array{ std::pair{ layout.Size.left(at), !Colours.Added.isValid() ? ink : Colours.Added },
 														std::pair{ separator, quiet },
-														std::pair{ layout.Size.mid(at + separator.size()), selected || !Colours.Removed.isValid() ? ink : Colours.Removed } };
+														std::pair{ layout.Size.mid(at + separator.size()), !Colours.Removed.isValid() ? ink : Colours.Removed } };
 			auto       x         = factsRight - factsMetrics.horizontalAdvance(layout.Size);
 			for (const auto& [run, pen] : runs) {
 				aPainter->setPen(pen);
@@ -1045,15 +1134,14 @@ namespace bpr::qt {
 						   QRect{ layout.ChipLeft, (layout.RowHeight - layout.ChipHeight) / 2, layout.ChipWidth, layout.ChipHeight },
 						   layout.Chip,
 						   layout.SideFont,
-						   home_chip_ink_for(colours, group, selected),
+						   home_chip_ink_for(colours, group, false),
 						   identity_avatar_grounds_of(colours));
 		}
 		if (!layout.Tag.isEmpty()) {
 			// [[BPR-1365]]. A word in neutral ink in a thin outline: on Home colour
-			// means state, so the tag claims none. A selected row keeps the
-			// style's selected ink, as the chip does.
-			const auto tagInk  = selected ? colours.color(group, QPalette::HighlightedText) : colours.color(group, QPalette::Text);
-			const auto outline = selected ? tagInk : colours.color(group, QPalette::PlaceholderText);
+			// means state, so the tag claims none, selected or not.
+			const auto tagInk  = colours.color(group, QPalette::Text);
+			const auto outline = colours.color(group, QPalette::PlaceholderText);
 			const auto tag     = QRect{ layout.TagLeft, (layout.RowHeight - layout.TagHeight) / 2, layout.TagWidth, layout.TagHeight };
 			aPainter->save();
 			aPainter->setRenderHint(QPainter::Antialiasing, true);

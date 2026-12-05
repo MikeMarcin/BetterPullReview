@@ -165,10 +165,40 @@ namespace bpr::qt {
 		inline constexpr qreal rail = 0.6;
 		/// A neutral header: Mid over Base.
 		inline constexpr qreal neutral_header = 0.35;
+		/// [[BPR-NNNN]]. A selected row: the palette's selection colour over
+		/// Base at the most strength its inks stay legible on, never under
+		/// `selection_least`, lowered by `selection_step` at a time; without
+		/// the keyboard, `selection_unfocused` of that.
+		inline constexpr qreal selection_least     = 0.2;
+		inline constexpr qreal selection_step      = 0.05;
+		inline constexpr qreal selection_unfocused = 0.6;
 	} // namespace home_strength
 
 	/// \brief Mixes one colour over a ground at the given strength, channel by channel.
 	[[nodiscard]] auto mix_colour(const QColor& aTone, const QColor& aGround, qreal aStrength)
+		-> QColor;
+
+	/// \brief [[BPR-NNNN]]. A selected Home row's ground, on which the row
+	/// keeps the inks it has at rest.
+	///
+	/// \details The palette's selection colour over Base at the greatest
+	/// strength, from full down to `home_strength::selection_least`, on which
+	/// Text keeps 4.5:1 and the quiet ink and every state colour 3:1 (or what
+	/// it has on Base, where that is less). A theme whose selection colour is
+	/// made to carry text keeps it whole; a saturated system accent becomes a
+	/// wash. Without the keyboard, `home_strength::selection_unfocused` of
+	/// that strength.
+	[[nodiscard]] auto home_selection_ground(
+		const QPalette&           aPalette,
+		QPalette::ColorGroup      aGroup,
+		bool                      aFocused,
+		const home_state_colours& aColours) -> QColor;
+
+	/// \brief [[BPR-NNNN]]. The ring on the row that has the keyboard: the
+	/// selection colour, moved toward Text by `home_strength::selection_step`
+	/// at a time until it holds 3:1 against `aGround`, so focus shows where the
+	/// selection colour is the ground itself.
+	[[nodiscard]] auto home_focus_ring(const QPalette& aPalette, QPalette::ColorGroup aGroup, const QColor& aGround)
 		-> QColor;
 
 	/// \brief [[BPR-0783]]. The ink an account chip's outline and login, or a
