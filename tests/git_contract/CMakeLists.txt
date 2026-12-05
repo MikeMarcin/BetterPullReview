@@ -128,7 +128,11 @@ set_tests_properties(
 # (timed out at 69e55ae10 and 5c0a5c902 after reaching it). The whole contract
 # took 214.65 s in Release at 6d2ceba96; twice that bounds a hang.
 if(WIN32)
-    set_tests_properties(git_process_contract PROPERTIES TIMEOUT 430)
+    # The clone fixture's Git child was still running after repeated failures
+    # with co-runners in Release. The build 145 serial control passed.
+    set_tests_properties(git_process_contract PROPERTIES
+        TIMEOUT 430
+        RUN_SERIAL "$<CONFIG:Release>")
 endif()
 
 bpr_add_executable(
