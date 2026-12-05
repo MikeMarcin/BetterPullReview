@@ -21,6 +21,8 @@ DARWIN_PID_MAX = (1 << 31) - 1
 DARWIN_CHILD_PID_LIMIT = 1024
 PRIVATE_DATA_ROOT_SWITCH = "--private-data-root"
 NATIVE_PLATFORM_SWITCH = "--native-platform"
+PRIVATE_DATA_ROOT_WAIT_SECONDS = 5.0
+PRIVATE_DATA_ROOT_POLL_SECONDS = 0.05
 USAGE = f"usage: verify_runtime_surface.py [{PRIVATE_DATA_ROOT_SWITCH}] [{NATIVE_PLATFORM_SWITCH}] <executable>"
 
 DarwinChildPidQuery = Callable[[int, ctypes.Array, int], int]
@@ -334,7 +336,8 @@ def application_command(executable: Path, data_root: Path | None) -> list[str]:
 
 def inspect_application(command: list[str], *, native_platform: bool = False,
                         environment: dict[str, str] | None = None,
-                        package_root: Path | None = None) -> int:
+                        package_root: Path | None = None,
+                        data_root: Path | None = None) -> int:
     process = subprocess.Popen(
         command,
         env=launch_environment(native_platform, environment),
@@ -343,6 +346,17 @@ def inspect_application(command: list[str], *, native_platform: bool = False,
         text=True,
     )
     try:
+        if data_root is not None:
+            # Observe startup before sampling the idle process. A slow launch
+            # must get a bounded chance to compose its own private root.
+            deadline = time.monotonic() + PRIVATE_DATA_ROOT_WAIT_SECONDS
+            while process.poll() is None and not data_root.is_dir():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    print(f"private data root was not composed: {data_root}", file=sys.stderr)
+                    return 1
+                time.sleep(min(remaining, PRIVATE_DATA_ROOT_POLL_SECONDS))
+
         time.sleep(2 if native_platform else 0.5)
         if process.poll() is not None:
             print("application exited before runtime inspection", file=sys.stderr)
@@ -393,7 +407,11 @@ def inspect_with_private_data_root(executable: Path, *, native_platform: bool = 
     parent = Path(tempfile.mkdtemp(prefix="bpr-runtime-surface-")).resolve(strict=True)
     data_root = parent / "data"
     try:
-        result = inspect_application(application_command(executable, data_root), native_platform=native_platform)
+        result = inspect_application(
+            application_command(executable, data_root),
+            native_platform=native_platform,
+            data_root=data_root,
+        )
         if result == 0 and not data_root.is_dir():
             print(f"private data root was not composed: {data_root}", file=sys.stderr)
             result = 1
