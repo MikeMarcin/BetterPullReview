@@ -143,13 +143,14 @@
         "test_accepted_credential_renewability_is_answered_by_the_vault",
         "test_refresh_material_shares_the_credential_erasure_path",
         "test_an_occasion_never_has_two_operations_pending_under_one_context",
+        "test_shutdown_waits_for_a_queued_refresh_probe_before_deleting_credentials",
         "test_a_rotation_keeps_the_material_it_just_stored",
         "test_a_retained_slot_leaves_when_another_account_arrives",
         "test_a_retained_slot_stays_when_the_same_account_arrives",
         "test_a_retained_slot_does_not_survive_a_failure_or_a_shutdown",
         "test_sign_out_and_account_change_diagnostics"
       ],
-      "source_sha256": "bfbcc8845f4af0ecf9697a9d9405ddb8c3f92046c3d077d6f4519828712d078a"
+      "source_sha256": "7b8dd03dc1cb4a3b308678b0e6fa8afe45004a65c69f8c02af7c6e205eb02b6a"
     },
     {
       "name": "qt_composed_inline_drawer_scale_100",
