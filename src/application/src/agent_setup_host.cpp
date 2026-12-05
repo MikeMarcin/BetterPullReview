@@ -1,5 +1,6 @@
 #include "bpr/application/agent_setup_host.hpp"
 #include "bpr/application/agent_run_diagnosis.hpp"
+#include "bpr/application/agent_scratch_folder.hpp"
 #include "bpr/application/antigravity_settings_folder.hpp"
 #include "bpr/application/operation_diagnostics.hpp"
 
@@ -1328,6 +1329,17 @@ namespace bpr::application {
 	}
 
 	namespace {
+		struct launch_test_root
+		{
+			const std::filesystem::path& Path;
+
+			~launch_test_root()
+			{
+				auto ignored = std::error_code{ };
+				std::filesystem::remove_all(Path, ignored);
+			}
+		};
+
 		/// RFC-BPR-0134 ([[BPR-2484]]). One test launch of \p aEntry as
 		/// \p aPath, in temporary folders of its own removed afterwards, on
 		/// the lane that runs checks.
@@ -1358,38 +1370,59 @@ namespace bpr::application {
 					return fail(aEntry.Name + " program " + aPath + ": " + std::string{ core::describe(*refusal) });
 				}
 			}
-			// Temporary folders of its own, outside any repository.
-			auto error = std::error_code{ };
-			auto root  = std::filesystem::temp_directory_path(error) / ("bpr-agent-test-" + nonce);
-			std::filesystem::create_directories(root / "workspace", error);
-			std::filesystem::create_directories(root / "scratch", error);
-			if (error) {
+			// Own a fresh temporary root before creating or removing anything.
+			auto       error = std::error_code{ };
+			const auto temp  = std::filesystem::temp_directory_path(error);
+			const auto root  = temp / ("bpr-agent-test-" + nonce + "-" + marker);
+			if (error || !temp.is_absolute() || !std::filesystem::create_directory(root, error)) {
 				return fail("Its temporary folders could not be made.");
 			}
-			const auto canonical = std::filesystem::canonical(root, error);
-			const auto folders   = launch_test_folders{ .Workspace           = (canonical / "workspace").string(),
-														.Scratch             = (canonical / "scratch").string(),
-														.AntigravitySettings = aAntigravity.SettingsFolder.string() };
-			auto       launch    = build_launch_test(aEntry, aPath, folders, marker, nonce, aParent, aAntigravity.Records, aAntigravity.Platform);
+			const auto owned   = launch_test_root{ root };
+			const auto windows = aAntigravity.Platform == core::agent_host_platform::windows_x86_64 || aAntigravity.Platform == core::agent_host_platform::windows_arm64;
+#if !defined(_WIN32)
+			std::filesystem::permissions(root, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace, error);
+			if (error) {
+				return fail("Its temporary folders could not be made private.");
+			}
+#endif
+			if (!std::filesystem::create_directory(root / "workspace", error)) {
+				return fail("Its temporary folders could not be made.");
+			}
+			if (!windows && !std::filesystem::create_directory(root / "scratch", error)) {
+				return fail("Its temporary folders could not be made.");
+			}
+			auto canonical = std::filesystem::canonical(root, error);
+			if (error && !windows) {
+				return fail("Its temporary folders could not be resolved.");
+			}
+			// The handle-based path check below also works when a Windows
+			// AppContainer cannot canonicalize its temporary path's ancestors.
+			const auto workspace = ((error ? root : canonical) / "workspace").string();
+			auto       spellings = agent_checkout_spellings(workspace);
+			if (!spellings) {
+				return fail("Its temporary workspace could not be resolved.");
+			}
+			const auto folders = launch_test_folders{ .Workspace           = workspace,
+													  .Scratch             = windows ? std::string{ } : (canonical / "scratch").string(),
+													  .AntigravitySettings = aAntigravity.SettingsFolder.string() };
+			auto       launch  = build_launch_test(aEntry, aPath, folders, marker, nonce, aParent, aAntigravity.Records, aAntigravity.Platform);
 			// [[BPR-2495]]. An Antigravity launch starts in the settings
 			// BetterPullReview wrote for this start, as a review's does.
 			const auto settings = launch && launch->Request.Rendered && launch->Request.Rendered->Intent.SettingsFolder;
 			if (launch && settings && !prepare_antigravity_settings_folder(aAntigravity.SettingsFolder)) {
-				std::filesystem::remove_all(root, error);
 				return fail("BetterPullReview's settings folder for Antigravity could not be written.");
 			}
 			if (!launch) {
-				std::filesystem::remove_all(root, error);
 				return fail(launch.error() == agent_launch_failure::unsafe_arguments                   ? std::string{ agent_launch_unsafe_message }
 								: launch.error() == agent_launch_failure::unsupported_runtime_settings ? std::string{ antigravity_unqualified_test }
 																									   : std::string{ "Its test launch could not be made from this agent's settings." });
 			}
-			const auto result = aProcess.run(launch->Request, codex_probe_timeout_milliseconds, { }, aStop);
-			std::filesystem::remove_all(root, error);
-			outcome.Requests    = result.Outcome == agent_run_outcome::failed_to_start ? 0U : 1U;
-			outcome.Observation = observe_launch_test(result, *launch);
-			outcome.Row         = core::decide_launch_test(outcome.Observation, outcome.Record.Profile);
-			auto version        = claude_init_version(result);
+			launch->Request.ExpectedWorkingDirectories = std::move(*spellings);
+			const auto result                          = aProcess.run(launch->Request, codex_probe_timeout_milliseconds, { }, aStop);
+			outcome.Requests                           = result.Outcome == agent_run_outcome::failed_to_start ? 0U : 1U;
+			outcome.Observation                        = observe_launch_test(result, *launch);
+			outcome.Row                                = core::decide_launch_test(outcome.Observation, outcome.Record.Profile);
+			auto version                               = claude_init_version(result);
 			// [[BPR-2495]]. Antigravity reports its version in `initialize`.
 			for (const auto& reported : result.Metadata.ProtocolReported) {
 				if (version.empty() && reported.Basis.starts_with("antigravity_acp") && reported.ToolVersion) {

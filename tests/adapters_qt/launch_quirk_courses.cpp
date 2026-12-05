@@ -22,6 +22,7 @@
 ///     launch_quirk_courses FIXTURE_AGENT_FOLDER
 
 #include "../support/plain_agent_launch.hpp"
+#include "../support/scratch_directory.hpp"
 #include "bpr/adapters/agent/agent_process_launcher.hpp"
 #include "bpr/application/agent_program_resolution.hpp"
 #include "bpr/application/antigravity_settings_folder.hpp"
@@ -33,8 +34,6 @@
 #include "bpr/core/skill_references.hpp"
 
 #include <QCoreApplication>
-#include <QDir>
-#include <QTemporaryDir>
 
 #include <algorithm>
 #include <cstddef>
@@ -53,14 +52,7 @@
 
 namespace {
 	using namespace bpr;
-
-	void expect(const bool aCondition, const std::string_view aMessage)
-	{
-		if (!aCondition) {
-			std::cerr << "FAILED: " << aMessage << '\n';
-			std::exit(EXIT_FAILURE);
-		}
-	}
+	using tests::expect;
 
 	[[nodiscard]] auto no_parent(const std::string&) -> std::optional<std::string> { return std::nullopt; }
 
@@ -111,7 +103,6 @@ namespace {
 		{
 			Base  = { .Id = 1U, .Name = "Fixture launcher", .Protocol = aProtocol, .Program = std::move(aProgram), .Arguments = std::move(aOwn) };
 			Entry = Base;
-			expect(Workspace.isValid(), "a workspace");
 		}
 		course(const course&)                    = delete;
 		auto operator=(const course&) -> course& = delete;
@@ -161,7 +152,7 @@ namespace {
 			}
 			if (!options.WritingOnly) {
 				built->WorkingDirectory           = workspace();
-				built->ExpectedWorkingDirectories = { workspace(), QDir{ Workspace.path() }.canonicalPath().toStdString() };
+				built->ExpectedWorkingDirectories = { workspace() };
 			}
 			built->Run = core::agent_run_id{ 7U };
 			built->Environment.emplace_back("BPR_FIXTURE_AGENT_STEERABLE", "0");
@@ -223,10 +214,15 @@ namespace {
 		};
 		[[nodiscard]] auto test(const core::agent_entry& aEntry) -> tested
 		{
-			auto scratch = QTemporaryDir{ };
-			expect(scratch.isValid(), "a scratch folder");
-			const auto folders = application::launch_test_folders{ .Workspace           = QDir{ Workspace.path() }.canonicalPath().toStdString(),
-																   .Scratch             = QDir{ scratch.path() }.canonicalPath().toStdString(),
+			const auto platform = application::current_agent_host_platform();
+#if defined(_WIN32)
+			const auto scratch = std::filesystem::path{ };
+#else
+			const auto scratch = tests::make_scratch_directory("bpr-launch-test");
+#endif
+			const auto owned   = tests::scratch_guard{ scratch };
+			const auto folders = application::launch_test_folders{ .Workspace           = workspace(),
+																   .Scratch             = scratch.string(),
 																   .AntigravitySettings = settings().string() };
 			// [[BPR-2495]]. An Antigravity test starts under its record, in
 			// the settings BetterPullReview wrote for this start.
@@ -234,7 +230,7 @@ namespace {
 			if (Record) {
 				expect(application::prepare_antigravity_settings_folder(settings()), "the settings folder is written for the test");
 			}
-			auto launch = application::build_launch_test(aEntry, aEntry.Program, folders, "MARIGOLD", "LANTERN", no_parent, records, Record ? Record->Platform : core::agent_host_platform::other);
+			auto launch = application::build_launch_test(aEntry, aEntry.Program, folders, "MARIGOLD", "LANTERN", no_parent, records, platform);
 			expect(launch.has_value(), "the test launch is built");
 			launch->Request.Environment.emplace_back("BPR_FIXTURE_AGENT_STEERABLE", "0");
 			launch->Request.Environment.emplace_back("BPR_FIXTURE_AGENT_PAUSE_MS", "1");
@@ -246,16 +242,17 @@ namespace {
 
 		/// [[BPR-2488]]. The record an Antigravity launch runs under.
 		std::optional<core::antigravity_qualification> Record;
-		[[nodiscard]] auto                             settings() const -> std::filesystem::path { return std::filesystem::path{ Workspace.path().toStdString() } / ".bpr-antigravity-v1"; }
+		[[nodiscard]] auto                             settings() const -> std::filesystem::path { return Workspace / ".bpr-antigravity-v1"; }
 
 		/// The agent as the course made it: on its Standard.
 		[[nodiscard]] auto entry() const -> const core::agent_entry& { return Base; }
-		[[nodiscard]] auto workspace() const -> std::string { return Workspace.path().toStdString(); }
+		[[nodiscard]] auto workspace() const -> std::string { return Workspace.generic_string(); }
 		/// What the last run streamed.
 		[[nodiscard]] auto seen() const -> const std::vector<application::agent_stream_event>& { return Seen; }
 
 	private:
-		QTemporaryDir                                    Workspace;
+		const std::filesystem::path                      Workspace = tests::make_scratch_directory("bpr-launch-quirks");
+		const tests::scratch_guard                       Owned{ Workspace };
 		adapters::agent::agent_process_launcher          Launcher;
 		std::shared_ptr<application::agent_entry_source> Entries;
 		application::agent_entry_process                 Process;
@@ -313,10 +310,10 @@ namespace {
 	/// (Standard) answers.
 	void course_bpr_2467(const fixture_agents& aAgents)
 	{
-		auto c       = course{ aAgents.Claude, core::agent_protocol::claude_stream_json, quirk("separate-folder-is-start") };
-		auto scratch = QTemporaryDir{ };
-		expect(scratch.isValid(), "a scratch folder");
-		const auto folder = QDir{ scratch.path() }.canonicalPath().toStdString();
+		auto       c       = course{ aAgents.Claude, core::agent_protocol::claude_stream_json, quirk("separate-folder-is-start") };
+		const auto scratch = tests::make_scratch_directory("bpr-launch-grant");
+		const auto owned   = tests::scratch_guard{ scratch };
+		const auto folder  = scratch.generic_string();
 		if (!application::valid_agent_grant_path(folder)) {
 			std::cout << "BPR-2467: skipped, the scratch folder cannot be named in a grant here\n";
 			return;
@@ -411,7 +408,7 @@ namespace {
 			const auto passed = c.test(c.entry());
 			std::cout << "Test this agent, Standard: " << marks(passed.Row) << ' ' << said(passed.Result) << '\n';
 			expect(passed.Row.passed() && passed.Launch.SkillsAsked, "Test this agent: on Standard every check passes, the skill among them");
-			const auto  preview = application::preview_entry_launch(c.entry(), application::launch_run_kind::review);
+			const auto  preview = application::preview_entry_launch(c.entry(), application::launch_run_kind::review, { }, application::current_agent_host_platform());
 			const auto& ran     = passed.Launch.Request.Arguments;
 			auto        same    = preview.Arguments.size() == ran.size() && !preview.Refusal;
 			for (auto index = std::size_t{ 0U }; same && index < ran.size(); ++index) {
@@ -432,6 +429,24 @@ namespace {
 			message.Instructions = core::agent_instruction_delivery::message;
 			expect(c.test(message).Row.passed(), "Test this agent: in the message every check passes");
 		}
+#if defined(_WIN32)
+		{
+			auto       c     = course{ aAgents.Claude, core::agent_protocol::claude_stream_json, quirk("enters-its-own-folder") };
+			const auto moved = c.test(c.entry());
+			expect(moved.Launch.Request.ReadOnlyTools && !moved.Launch.Request.Grant
+					   && moved.Launch.Request.ExpectedWorkingDirectories == std::vector{ c.workspace() }
+					   && moved.Row.FirstFailure == core::launch_test_check::folder
+					   && moved.Result.ProtocolFailure == application::agent_protocol_failure::working_directory_mismatch,
+				   "Test this agent: the Windows read-only launch fails Folder when the launcher reports a different workspace");
+			auto needsScratch          = c.entry();
+			needsScratch.Launch        = claude_launcher();
+			needsScratch.Launch->Yours = { { .After = core::launch_part::print, .Arguments = { "--workdir={scratch}" } } };
+			const auto refused         = c.test(needsScratch);
+			expect(refused.Result.Outcome == application::agent_run_outcome::failed_to_start
+					   && refused.Result.StandardError == "the folder this launch names is unavailable",
+				   "Test this agent: a Windows launch requiring a scratch grant is refused before it starts");
+		}
+#else
 		{
 			auto c           = course{ aAgents.Claude, core::agent_protocol::claude_stream_json, quirk("separate-folder-is-start") };
 			auto separate    = c.entry();
@@ -453,6 +468,7 @@ namespace {
 				   "Find a command line that works: --add-dir=PATH passes and the search stops there");
 			expect(rows.front().Entry.Identity == separate.Identity && !rows.front().Entry.Launch.has_value(), "Use this saves Standard for a launcher, with the agent's identity");
 		}
+#endif
 		{
 			auto c     = course{ aAgents.Claude, core::agent_protocol::claude_stream_json, quirk("print-first") };
 			auto order = core::resolved_launch_order(claude_launcher());
@@ -703,9 +719,9 @@ namespace {
 	/// checked after its session opens and before anything is sent.
 	void course_bpr_2488(const fixture_agents& aAgents)
 	{
-		auto copies = QTemporaryDir{ };
-		expect(copies.isValid(), "a folder for the launcher");
-		const auto launcher = std::filesystem::path{ copies.path().toStdString() } / std::filesystem::path{ aAgents.Agy }.filename();
+		const auto copies   = tests::make_scratch_directory("bpr-launch-antigravity");
+		const auto owned    = tests::scratch_guard{ copies };
+		const auto launcher = copies / std::filesystem::path{ aAgents.Agy }.filename();
 		std::filesystem::copy_file(aAgents.Agy, launcher);
 		{
 			auto record = std::ofstream{ launcher.parent_path() / "acp-record" };
@@ -789,9 +805,9 @@ namespace {
 	/// move. On Standard nothing is left to offer.
 	void course_bpr_2495(const fixture_agents& aAgents)
 	{
-		auto copies = QTemporaryDir{ };
-		expect(copies.isValid(), "a folder for the launcher");
-		const auto launcher = std::filesystem::path{ copies.path().toStdString() } / std::filesystem::path{ aAgents.Agy }.filename();
+		const auto copies   = tests::make_scratch_directory("bpr-antigravity-launch-test");
+		const auto owned    = tests::scratch_guard{ copies };
+		const auto launcher = copies / std::filesystem::path{ aAgents.Agy }.filename();
 		std::filesystem::copy_file(aAgents.Agy, launcher);
 		{
 			auto record = std::ofstream{ launcher.parent_path() / "acp-record" };
@@ -878,7 +894,7 @@ namespace {
 } // namespace
 
 auto main(int argc, char** argv) -> int
-{
+try {
 	QCoreApplication application{ argc, argv };
 	if (argc != 2) {
 		std::cerr << "usage: launch_quirk_courses FIXTURE_AGENT_FOLDER\n";
@@ -911,4 +927,6 @@ auto main(int argc, char** argv) -> int
 	course_bpr_2495(agents);
 	std::cout << "launch-quirk-courses:pass\n";
 	return EXIT_SUCCESS;
+} catch (...) {
+	return bpr::tests::failing_exit();
 }

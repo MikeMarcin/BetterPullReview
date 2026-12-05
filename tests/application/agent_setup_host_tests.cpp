@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <filesystem>
 #include <functional>
 #include <iostream>
 #include <iterator>
@@ -1601,6 +1602,10 @@ namespace {
 		late.Order        = { core::launch_part::model, core::launch_part::print };
 		entry.Launch      = late;
 		f.Process.Respond = [](const application::agent_launch_request& aRequest) {
+			const auto workspace = std::filesystem::path{ aRequest.WorkingDirectory };
+			expect(workspace.is_absolute() && std::filesystem::is_empty(workspace)
+					   && std::ranges::contains(aRequest.ExpectedWorkingDirectories, aRequest.WorkingDirectory),
+				   "the launch names the same freshly made empty workspace as its working and expected folder");
 			auto result = application::agent_run_result{ };
 			if (aRequest.Arguments.empty() || aRequest.Arguments.front() != "-p") {
 				result.Outcome         = application::agent_run_outcome::protocol_failure;
@@ -1626,7 +1631,12 @@ namespace {
 		f.Host->test_entry(entry, [&tested](application::launch_test_outcome aOutcome) { tested = std::move(aOutcome); });
 		expect(!tested && f.Checks.pending() != 0U && f.Process.Requests.empty(), "the test waits for the checks lane");
 		f.settle();
-		expect(tested && tested->Requests == 1U && f.Process.Requests.size() == 1U && f.Process.Requests.front().Executable == entry.Program, "one request, on the entry's own program");
+		expect(tested && tested->Requests == 1U && f.Process.Requests.size() == 1U && f.Process.Requests.front().Executable == entry.Program,
+			   "one request, on the entry's own program" + (tested ? ": " + tested->Refusal : std::string{ }));
+		expect(!std::filesystem::exists(f.Process.Requests.front().WorkingDirectory), "the test's workspace is removed when the run finishes");
+#if defined(_WIN32)
+		expect(f.Process.Requests.front().ReadOnlyTools && !f.Process.Requests.front().Grant, "Windows runs with read-only tools and no grant");
+#endif
 		expect(tested->Row.FirstFailure == core::launch_test_check::signed_in && tested->Row.Remedy == core::launch_remedy::print_first, "print mode late fails Signed in and names print mode first");
 		auto rows = std::optional<std::vector<application::launch_find_row>>{ };
 		f.Host->find_command_line(entry, tested->Observation, [&rows](std::vector<application::launch_find_row> aRows) { rows = std::move(aRows); });
@@ -1636,6 +1646,25 @@ namespace {
 		expect(f.Process.Requests.size() == 2U && f.Process.Requests.back().Arguments.front() == "-p" && f.Process.Requests.back().Executable == entry.Program, "the row's launch is the entry with its edit");
 		expect(core::resolved_launch_order(*core::entry_launch_profile(rows->front().Entry)).front() == core::launch_part::print, "Use this would save print mode first");
 		expect(f.state().Preferences.Agents.empty(), "nothing is saved by testing");
+	}
+
+	void test_windows_launch_does_not_request_a_scratch_grant()
+	{
+		const auto folders = application::launch_test_folders{ .Workspace = "C:/bpr-fixture/workspace", .Scratch = "C:/bpr-fixture/scratch" };
+		for (const auto platform : { core::agent_host_platform::windows_x86_64, core::agent_host_platform::windows_arm64 }) {
+			for (const auto protocol : { core::agent_protocol::claude_stream_json, core::agent_protocol::codex_jsonl_exec }) {
+				const auto entry  = core::agent_entry{ .Name = "Fixture agent", .Protocol = protocol, .Program = "C:/bpr-fixture/agent.exe", .RelyOnLauncherSandbox = protocol == core::agent_protocol::codex_jsonl_exec };
+				const auto launch = application::build_launch_test(entry, entry.Program, folders, "MARIGOLD", "LANTERN", { }, { }, platform);
+				expect(launch && launch->Request.ReadOnlyTools && !launch->Request.Grant && launch->Request.WorkingDirectory == folders.Workspace
+						   && launch->Request.ExpectedWorkingDirectories == std::vector{ folders.Workspace },
+					   "the Windows test stays read-only in the workspace named by the host, with no scratch grant");
+				if (protocol == core::agent_protocol::codex_jsonl_exec) {
+					expect(launch->Request.Rendered->CodexSandbox == core::codex_sandbox_mode::read_only
+							   && std::ranges::contains(launch->Request.Arguments, std::string{ "read-only" }),
+						   "Windows Codex keeps the read-only sandbox even when ordinary runs rely on the launcher's sandbox");
+				}
+			}
+		}
 	}
 }
 
@@ -1667,6 +1696,7 @@ auto main() -> int
 	test_a_custom_claude_check_proves_it_answers_in_stream_json();
 	test_antigravity_check();
 	test_test_this_agent_and_find_run_on_the_lanes();
+	test_windows_launch_does_not_request_a_scratch_grant();
 	std::cout << "agent-setup-host-tests:pass\n";
 	return EXIT_SUCCESS;
 }

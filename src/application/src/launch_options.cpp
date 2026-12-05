@@ -120,7 +120,7 @@ namespace bpr::application {
 
 		/// What a run of \p aKind is given, as the paths that launch it give it.
 		[[nodiscard]] auto kind_options(const core::agent_entry& aEntry, const launch_run_kind aKind, const core::agent_web_search aWebSearch, std::string aScratch,
-										std::string aCheckout) -> agent_launch_options
+										std::string aCheckout, const core::agent_host_platform aPlatform) -> agent_launch_options
 		{
 			auto options                  = agent_launch_options{ };
 			options.Requested.Model       = aEntry.Model.empty() ? std::nullopt : std::optional{ aEntry.Model };
@@ -140,7 +140,6 @@ namespace bpr::application {
 			case launch_run_kind::review:
 				options.Path                = core::agent_run_path::agent_tab;
 				options.PullRequestCheckout = { std::move(aCheckout) };
-				options.Grant               = agent_launch_grant{ .ScratchFolder = std::move(aScratch) };
 				break;
 			case launch_run_kind::writing:
 				options.Path        = core::agent_run_path::enhance_writing;
@@ -151,11 +150,16 @@ namespace bpr::application {
 				options.ReadOnlyTools = true;
 				break;
 			}
-			// A launch the protocol cannot take a grant or a checkout for is
-			// asked without one, as its runs are.
 			const auto capabilities = core::protocol_capabilities(aEntry.Protocol);
-			if (!capabilities.Grants) {
-				options.Grant.reset();
+			if (capabilities.Grants && aKind == launch_run_kind::review) {
+				// RFC-BPR-0104. Windows paths cannot be named in a scratch
+				// grant. Use the read-only launch with the same real workspace.
+				if (aPlatform == core::agent_host_platform::windows_x86_64 || aPlatform == core::agent_host_platform::windows_arm64) {
+					options.ReadOnlyTools         = true;
+					options.RelyOnLauncherSandbox = false;
+				} else {
+					options.Grant = agent_launch_grant{ .ScratchFolder = std::move(aScratch) };
+				}
 			}
 			if (aEntry.Protocol == core::agent_protocol::antigravity_acp) {
 				options.PullRequestCheckout.clear();
@@ -347,7 +351,7 @@ namespace bpr::application {
 		if (!supplement) {
 			return preview;
 		}
-		const auto options = kind_options(aEntry, aKind, aWebSearch, std::string{ preview_scratch }, std::string{ preview_workspace });
+		const auto options = kind_options(aEntry, aKind, aWebSearch, std::string{ preview_scratch }, std::string{ preview_workspace }, aPlatform);
 		auto       built   = build_agent_launch(profile, *supplement, no_parent, options);
 		if (!built || !built->Rendered) {
 			return preview;
@@ -459,7 +463,7 @@ namespace bpr::application {
 		}
 		const auto profile         = core::entry_profile(aEntry);
 		auto       question        = std::string{ launch_test_question_lead } + " Reply with one short sentence that includes the word " + aNonce + ".";
-		auto       options         = kind_options(aEntry, antigravity ? launch_run_kind::question : launch_run_kind::review, aEntry.WebSearch, aFolders.Scratch, aFolders.Workspace);
+		auto       options         = kind_options(aEntry, antigravity ? launch_run_kind::question : launch_run_kind::review, aEntry.WebSearch, aFolders.Scratch, aFolders.Workspace, aPlatform);
 		options.SystemInstructions = std::string{ launch_test_question_lead } + " End your answer with the word " + aMarker + ".";
 		const auto supplement      = launch_supplement(profile.Id, std::move(question), marker_skill(launch_test_skill_name));
 		if (!supplement) {
@@ -662,7 +666,7 @@ namespace bpr::application {
 		}
 		text += "Kind of run: " + std::string{ stable_name(aFacts.Kind) } + "\n";
 		text += "Arguments after the program:\n";
-		const auto preview = preview_entry_launch(aEntry, aFacts.Kind);
+		const auto preview = preview_entry_launch(aEntry, aFacts.Kind, { }, launch_preview_platform());
 		auto       fixed   = std::size_t{ 0U };
 		auto       yours   = std::size_t{ 0U };
 		for (auto index = std::size_t{ 0U }; index < preview.Arguments.size(); ++index) {
