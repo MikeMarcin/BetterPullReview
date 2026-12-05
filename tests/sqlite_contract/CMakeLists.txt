@@ -229,6 +229,14 @@ set_tests_properties(
         PASS_REGULAR_EXPRESSION "workbench-settings-storage-tests:pass"
         TIMEOUT 60
 )
+if(WIN32)
+    # Both build 145 Release rows timed out with co-runners and passed serially.
+    set_tests_properties(
+        sqlite_review_mutation_recovery_storage
+        sqlite_workbench_settings_storage
+        PROPERTIES RUN_SERIAL "$<CONFIG:Release>"
+    )
+endif()
 
 bpr_add_executable(
     test_better_pull_review_appearance_settings_tests
