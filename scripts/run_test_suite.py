@@ -482,6 +482,13 @@ def failure_priority(manifest: dict, expected: list[str], preset: str, previous:
                 policy="Collect all selected results, failures first then normal remainder; no prior verdict reuse")
 
 
+def write_ctest_selection(path: Path, names: list[str]) -> None:
+    """Write exact CTest names in manifest order without expanding the command line."""
+    if any("\n" in name or "\r" in name for name in names):
+        raise ValueError("CTest selection names must fit one line")
+    path.write_text("\n".join(names) + "\n", encoding="utf-8")
+
+
 def run_failure_first_batches(ctest: str, preset: str, jobs: int, root: Path, output: Path,
                               priority: dict, reused: list[str]) -> tuple[dict, int]:
     """Keep CTest's locks, native ordering and cleanup; collect both batches even on failure."""
@@ -494,10 +501,8 @@ def run_failure_first_batches(ctest: str, preset: str, jobs: int, root: Path, ou
         if not names:
             continue
         junit, log = output / (label + "-junit.xml"), output / (label + "-ctest.log")
-        if any("\n" in name or "\r" in name for name in names):
-            raise ValueError("Failure-first test names must fit one line")
         selection_file = output / (label + "-tests.txt")
-        selection_file.write_text("\n".join(names) + "\n", encoding="utf-8")
+        write_ctest_selection(selection_file, names)
         command = [ctest, "--preset", preset, "--parallel", str(jobs), "--output-on-failure", "--no-tests=error",
                    "--tests-from-file", str(selection_file),
                    "--output-log", str(log), "--output-junit", str(junit)]
@@ -612,15 +617,17 @@ def run_locked_suite(preset: str, jobs: int, output: Path, ctest: str, root: Pat
     command = [ctest, "--preset", preset, "--parallel", str(jobs), "--output-on-failure",
                "--no-tests=error", "--output-log", str(output / "ctest.log"),
                "--output-junit", str(output / "junit.xml")]
-    if set(expected) != set(all_names):
-        command.extend(["--tests-regex", "^(" + "|".join(re.escape(name) for name in expected) + ")$"])
-    if reused:
-        command.extend(["--exclude-regex", "^(" + "|".join(re.escape(name) for name in reused) + ")$"])
     started = time.monotonic()
     if priority is not None and priority["first"]:
         report, batch_code = run_failure_first_batches(ctest, preset, jobs, root, output, priority, reused)
         completed = subprocess.CompletedProcess(command, batch_code)
     elif fresh:
+        if set(expected) != set(all_names):
+            selection_file = output / "selected-tests.txt"
+            write_ctest_selection(selection_file, expected)
+            command.extend(["--tests-from-file", str(selection_file)])
+        if reused:
+            command.extend(["--exclude-regex", "^(" + "|".join(re.escape(name) for name in reused) + ")$"])
         completed = subprocess.run(command, cwd=root, check=False)
         report = read_junit(output / "junit.xml", time.monotonic() - started)
     else:
