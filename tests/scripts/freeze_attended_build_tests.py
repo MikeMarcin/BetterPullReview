@@ -38,9 +38,9 @@ if [ "$BPR_ATTENDED_FIXTURE_AGENT_CHECK" = file ]; then echo "ATTENDED_FIXTURE_A
 exec sleep 30
 """
 
-# [[BPR-2239]]. The first start leaves a helper in a session of its own that
-# outlives it by two seconds and then writes `first-done` into the review
-# data; the next push refuses to start while that helper may still write.
+# [[BPR-2239]]. The first start reports readiness only after its helper
+# enters its own session. The helper writes `first-done` two seconds after
+# the first start exits. The next push refuses to start before that write.
 LINGERING_STAND_IN = """#!/bin/sh
 data=
 phase=
@@ -55,7 +55,29 @@ if [ "$phase" = reuse ]; then
   echo "ATTENDED_HEAD:2222222222222222222222222222222222222222"
 else
   mkdir -p "$data"
-  python3 -c 'import os, sys, time; os.setsid(); time.sleep(2); open(sys.argv[1], "w").write("done")' "$data/first-done" &
+  python3 -c '
+import os
+import sys
+import time
+from pathlib import Path
+
+data = Path(sys.argv[1])
+parent = int(sys.argv[2])
+os.setsid()
+(data / "first-ready").touch()
+while os.getppid() == parent:
+    time.sleep(0.05)
+time.sleep(2)
+(data / "first-done").touch()
+' "$data" "$$" &
+  helper=$!
+  while [ ! -f "$data/first-ready" ]; do
+    if ! kill -0 "$helper" 2>/dev/null; then
+      echo "ATTENDED_FILE_FAILED:the first start's helper exited before it was ready"
+      exit 1
+    fi
+    sleep 0.05
+  done
   echo "ATTENDED_HEAD:1111111111111111111111111111111111111111"
 fi
 echo "ATTENDED_FILE_SHOWN:src/engine/renderer.cpp"
