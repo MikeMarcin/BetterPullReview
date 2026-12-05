@@ -262,7 +262,7 @@ the agent, in the background, to read the pull request in the review's
 workspace with read-only tools and propose the Problem, the Solution and the
 stops (files, lines, order and explanations). While it runs the button says
 **Stop drafting** and stops it; the author keeps writing, and leaving the
-window does not stop it. Since [[BPR-NNNN]] (owner, 2026-12-04: "when we click
+window does not stop it. Since [[BPR-2509]] (owner, 2026-12-04: "when we click
 draft tour there is currently no feedback") the row under the button says
 where it stands, from `core::draft_tour_progress` and its typed transitions
 (`advance_draft_tour`), the same for a pull request's tour and a local

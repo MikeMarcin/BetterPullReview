@@ -5490,7 +5490,7 @@ if(TARGET Git::Git)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/local-draft-check-desktop"
         PASS_REGULAR_EXPRESSION "local-draft-check-desktop-public-path:pass"
         TIMEOUT 240)
-    # [[BPR-NNNN]]. A local draft's Draft Tour says, in the tour's tab under
+    # [[BPR-2509]]. A local draft's Draft Tour says, in the tour's tab under
     # its control, that it drafts from the click, then what it proposed, a
     # failure with Try again, or that Stop stopped it; with the fixture agent.
     bpr_add_executable(test_local_draft_tour_draft_feedback_public_path local_draft_tour_draft_feedback_public_path.cpp "${PROJECT_SOURCE_DIR}/tests/adapters_qt/native_look_startup.cpp")

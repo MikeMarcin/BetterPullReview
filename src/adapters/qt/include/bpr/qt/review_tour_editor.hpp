@@ -259,7 +259,7 @@ namespace bpr::qt {
 		/// control of `aHook` (Draft from PR context, Suggest an outline), or
 		/// by Draft the tour. Its control says Stop drafting and stops it;
 		/// nothing else waits on it, and leaving the window does not stop it.
-		/// [[BPR-NNNN]]. `aDraftInChat`: the draft is itself a turn of the
+		/// [[BPR-2509]]. `aDraftInChat`: the draft is itself a turn of the
 		/// whole tour's chat (a local draft's), which says it runs there, so
 		/// the chat draws no Draft Tour run of its own.
 		void set_tour_running(std::optional<core::writing_hook> aHook, bool aDraftTour, bool aAsking = false, bool aDraftInChat = false);
@@ -271,7 +271,7 @@ namespace bpr::qt {
 		/// notice, with the Agent tab's live line.
 		void               present_run_status(std::optional<agent_run_status> aStatus);
 		[[nodiscard]] auto draft_status_line() const noexcept -> agent_run_status_line* { return DraftStatus; }
-		/// \brief [[BPR-NNNN]], owner 2026-12-04: "when we click draft tour
+		/// \brief [[BPR-2509]], owner 2026-12-04: "when we click draft tour
 		/// there is currently no feedback". Where Draft Tour stands, as the
 		/// core decided it, said under its control in the tab: drafting with
 		/// the live line and Open the conversation; Stopping…; what it
@@ -720,7 +720,7 @@ namespace bpr::qt {
 		std::function<void(const QString&)>          NoticeDispatch;
 		void                                         settle_notices();
 		agent_run_status_line*                       DraftStatus = nullptr;
-		/// [[BPR-NNNN]]. Draft Tour's row under its control, its link to the
+		/// [[BPR-2509]]. Draft Tour's row under its control, its link to the
 		/// whole tour's conversation, its Try again, its state and what was
 		/// last announced.
 		QWidget*                        DraftProgressRow  = nullptr;

@@ -784,7 +784,7 @@ namespace bpr::qt {
 	{
 		RunningDraft = aDraftTour;
 		RunningAny   = aAny;
-		// [[BPR-NNNN]]. Stop pressed: it says so until the run ends.
+		// [[BPR-2509]]. Stop pressed: it says so until the run ends.
 		const auto stopping = aDraftTour && Stopping;
 		Draft->setText(stopping ? tr("Stopping…") : aDraftTour ? tr("Stop drafting")
 															   : tr("Draft Tour"));

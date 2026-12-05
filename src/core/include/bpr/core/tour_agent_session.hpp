@@ -422,7 +422,7 @@ namespace bpr::core {
 	[[nodiscard]] auto running_tour_run(const tour_agent_session& aSession) noexcept -> std::optional<tour_agent_run_id>;
 	[[nodiscard]] auto find_tour_run(const tour_agent_session& aSession, tour_agent_run_id aRun) noexcept -> const tour_agent_run*;
 
-	/// \brief [[BPR-NNNN]]. Where Draft Tour stands, as the tour's tab says it
+	/// \brief [[BPR-2509]]. Where Draft Tour stands, as the tour's tab says it
 	/// beside the control that asked. The owner, 2026-12-04: "when we click
 	/// draft tour there is currently no feedback". One state for a pull
 	/// request's tour and for a local draft's, whose request is a question of
@@ -445,7 +445,7 @@ namespace bpr::core {
 	};
 	[[nodiscard]] auto draft_tour_phase_name(draft_tour_phase aPhase) noexcept -> std::string_view;
 
-	/// \brief [[BPR-NNNN]]. What happened to Draft Tour's request.
+	/// \brief [[BPR-2509]]. What happened to Draft Tour's request.
 	enum class draft_tour_event : std::uint8_t {
 		/// It went to the agent.
 		started,
@@ -462,7 +462,7 @@ namespace bpr::core {
 		put_away,
 	};
 
-	/// \brief [[BPR-NNNN]]. Draft Tour's state: its phase, how many parts its
+	/// \brief [[BPR-2509]]. Draft Tour's state: its phase, how many parts its
 	/// answer proposed, and why it failed, in the author's words.
 	struct draft_tour_progress
 	{
@@ -474,7 +474,7 @@ namespace bpr::core {
 	/// \brief The most of a failure's words the state keeps.
 	inline constexpr std::size_t maximum_draft_tour_failure_bytes = 1024U;
 
-	/// \brief [[BPR-NNNN]]. The state after `aEvent`, or nullopt when the
+	/// \brief [[BPR-2509]]. The state after `aEvent`, or nullopt when the
 	/// event does not apply in `aState` (a second start while one runs, an
 	/// answer after it ended, a stop with nothing running): the caller keeps
 	/// the state it had. A failure after Stop is the stop. A failure's words

@@ -767,7 +767,7 @@ namespace {
 		expect(!note_tour_steered(full, *busy, { .Text = "one too many" }), "no more than one run may take");
 	}
 
-	/// [[BPR-NNNN]], owner 2026-12-04: "when we click draft tour there is
+	/// [[BPR-2509]], owner 2026-12-04: "when we click draft tour there is
 	/// currently no feedback". Draft Tour's state, as its control and the line
 	/// beside it say it.
 	void draft_tour_progress_transitions()

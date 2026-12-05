@@ -495,7 +495,7 @@ auto main(int argc, char** argv) -> int
 	expect(stopped == 1 && drafted == 1, "pressing it again stops it, from its own control");
 	editor.set_tour_running(std::nullopt, false);
 
-	// [[BPR-NNNN]], owner 2026-12-04: "when we click draft tour there is
+	// [[BPR-2509]], owner 2026-12-04: "when we click draft tour there is
 	// currently no feedback". Where Draft Tour stands, said under its
 	// control as the core decided it, and announced once for each change.
 	{

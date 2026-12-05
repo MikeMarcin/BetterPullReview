@@ -815,7 +815,7 @@ namespace {
 			}
 			return answer;
 		}
-		// [[BPR-NNNN]]. A local draft's Draft Tour: a new stop on the first
+		// [[BPR-2509]]. A local draft's Draft Tour: a new stop on the first
 		// lines of the first file the request carries, as a `bpr-proposals`
 		// block, so a course and a look see a proposal wait in the tour.
 		if (holds(aRequest, "Draft the tour: propose stops on this candidate's lines.")) {

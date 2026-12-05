@@ -1900,7 +1900,7 @@ namespace bpr::app {
 			[this] {
 				if (local_tour_shown()) {
 					// Draft the tour, for a local draft: a whole-change question
-					// whose proposals wait in the tour ([[BPR-NNNN]]: and says
+					// whose proposals wait in the tour ([[BPR-2509]]: and says
 					// so under its control while it drafts).
 					DraftDesktop->tour_draft();
 					return;

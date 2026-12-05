@@ -184,7 +184,7 @@ namespace bpr::qt {
 				Open->setObjectName(QStringLiteral("tourAgentFailureOpen"));
 				Open->setToolTip(tr("Opens the tour session's transcript at this run: what it read and how it ended."));
 				Open->setAttribute(Qt::WA_LayoutUsesWidgetRect);
-				// [[BPR-NNNN]]. Its actions wrap in a narrow drawer: Try
+				// [[BPR-2509]]. Its actions wrap in a narrow drawer: Try
 				// again, where the request offers it, and Show the run.
 				auto* const actions = new QWidget{ this };
 				Actions             = new detail::wrapping_row{ actions };
@@ -194,7 +194,7 @@ namespace bpr::qt {
 				connect(Dismiss, &QToolButton::clicked, this, &QWidget::hide);
 				hide();
 			}
-			/// \brief [[BPR-NNNN]]. Offers `aButton` first among its actions.
+			/// \brief [[BPR-2509]]. Offers `aButton` first among its actions.
 			void offer(QPushButton* aButton)
 			{
 				aButton->setParent(Open->parentWidget());
@@ -1683,7 +1683,7 @@ namespace bpr::qt {
 		TourAgentPanel->set_proposal_placer([this] { begin_proposals(); }, [this](const std::size_t aIndex, const core::tour_proposal_item& aItem, QWidget* aBox) { return place_proposal(aIndex, aItem, aBox); });
 		DraftFailure = new failure_notice_card{ TourAgentPanel };
 		connect(static_cast<failure_notice_card*>(DraftFailure)->Open, &QPushButton::clicked, this, [this] { open_failed_run(); });
-		// [[BPR-NNNN]]. Draft Tour's failure is asked again from where it
+		// [[BPR-2509]]. Draft Tour's failure is asked again from where it
 		// is read: Try again is the draft's own control, pressed.
 		DraftRetry = new quiet_push_button{ tr("Try again"), DraftFailure };
 		DraftRetry->setObjectName(QStringLiteral("tourDraftRetry"));
@@ -1694,7 +1694,7 @@ namespace bpr::qt {
 				draft->click();
 			}
 		});
-		// [[BPR-NNNN]], owner 2026-12-04: "when we click draft tour there is
+		// [[BPR-2509]], owner 2026-12-04: "when we click draft tour there is
 		// currently no feedback". Under the control that asked: what the
 		// agent is doing and for how long while it drafts (the Agent tab's
 		// live line), then how it ended; and the way to the whole tour's
@@ -1829,7 +1829,7 @@ namespace bpr::qt {
 		notes->addWidget(WritingStatus);
 		WritingStatus->hide();
 		// [[BPR-1941]]. A running Draft Tour says what the agent is doing and
-		// for how long, with the Agent tab's live line: since [[BPR-NNNN]]
+		// for how long, with the Agent tab's live line: since [[BPR-2509]]
 		// in its own row under the control (`DraftProgressRow`).
 		layout->addWidget(Notices);
 
@@ -3549,7 +3549,7 @@ namespace bpr::qt {
 			DraftSeconds.reset();
 			DraftAgent.clear();
 		} else if (!aDraftTour) {
-			// [[BPR-NNNN]]. How long it ran and who ran it, for the line
+			// [[BPR-2509]]. How long it ran and who ran it, for the line
 			// that says how it ended.
 			if (wasDrafting && DraftClock.isValid()) {
 				DraftSeconds = DraftClock.elapsed() / 1000;
@@ -3618,7 +3618,7 @@ namespace bpr::qt {
 	void review_tour_editor::show_draft_status()
 	{
 		// A running Draft Tour says so where it was asked: the tour's tab,
-		// under its control ([[BPR-NNNN]]), and then how it ended.
+		// under its control ([[BPR-2509]]), and then how it ended.
 		using phase       = core::draft_tour_phase;
 		const auto ended  = DraftProgress.Phase == phase::proposed || DraftProgress.Phase == phase::nothing_proposed || DraftProgress.Phase == phase::stopped;
 		const auto agent  = agent_short_name(DraftAgent.isEmpty() ? tr("The agent") : DraftAgent);

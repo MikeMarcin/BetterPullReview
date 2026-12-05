@@ -1426,7 +1426,7 @@ namespace bpr::app {
 		}
 		TourRun        = *run;
 		TourRunStarted = std::chrono::steady_clock::now();
-		// [[BPR-NNNN]]. Another request of the tour puts Draft Tour's last
+		// [[BPR-2509]]. Another request of the tour puts Draft Tour's last
 		// outcome away.
 		if (aKind != core::tour_agent_request::draft_tour) {
 			advance_tour_draft(core::draft_tour_event::put_away);
@@ -2612,7 +2612,7 @@ namespace bpr::app {
 			Window->tour_editor()->show_tour_draft_failure(QStringLiteral("The tour session could not start this request."));
 			return;
 		}
-		// [[BPR-NNNN]]. The click says at once, under it, that it drafts.
+		// [[BPR-2509]]. The click says at once, under it, that it drafts.
 		advance_tour_draft(core::draft_tour_event::started);
 	}
 
@@ -2822,7 +2822,7 @@ namespace bpr::app {
 					return aRun.ConversationScope != key || (selected != TourSelectedConversations.end() && aRun.Conversation != selected->second);
 				});
 			}
-			// [[BPR-NNNN]]. A proposal decided to its last part puts Draft
+			// [[BPR-2509]]. A proposal decided to its last part puts Draft
 			// Tour's line away.
 			if (TourDraftProgress.Phase == core::draft_tour_phase::proposed
 				&& (!TourProposal || std::ranges::none_of(TourProposal->Items, [](const core::tour_proposal_item& aItem) { return aItem.Decision == core::tour_proposal_decision::pending; }))) {
@@ -2849,7 +2849,7 @@ namespace bpr::app {
 			return;
 		}
 		if (TourSession && TourRun) {
-			// [[BPR-NNNN]]. Stop says Stopping… until the run has ended.
+			// [[BPR-2509]]. Stop says Stopping… until the run has ended.
 			if (TourDraftPending) {
 				advance_tour_draft(core::draft_tour_event::stop_asked);
 			}

@@ -1,17 +1,17 @@
 ---
 schema: "implement-rfc.card.v1"
-id: "BPR-NNNN"
+id: "BPR-2509"
 title: "Draft Tour says, in the tour's tab under its control, that it is drafting, how it ended, and offers Stop, Try again and the conversation"
 status: "Done"
 rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["mac", "windows", "linux"]
-metadata: {"kind":"defect","found_by":"owner, 2026-12-04: \"From the prepare this tour document tab window when we click draft tour there is currently no feedback. Anything is happening other than something showing up as a one on the conversation badge.\"","look":"waived by the owner for this fix","related_cards":["BPR-1900","BPR-1941","BPR-1892","BPR-2446","BPR-2448"],"related_rfcs":["RFC-BPR-0133","RFC-BPR-0110","RFC-BPR-0100"],"acceptance":["AC1","AC2","AC3","AC4","AC5"]}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2509--BPR-2509--d8861787c12b.json","kind":"defect","found_by":"owner, 2026-12-04: \"From the prepare this tour document tab window when we click draft tour there is currently no feedback. Anything is happening other than something showing up as a one on the conversation badge.\"","look":"waived by the owner for this fix","related_cards":["BPR-1900","BPR-1941","BPR-1892","BPR-2446","BPR-2448"],"related_rfcs":["RFC-BPR-0133","RFC-BPR-0110","RFC-BPR-0100"],"acceptance":["AC1","AC2","AC3","AC4","AC5"]}
 acceptance: []
 ---
 
-# BPR-NNNN: Draft Tour says that it is drafting
+# BPR-2509: Draft Tour says that it is drafting
 
 ## Why
 

@@ -369,7 +369,7 @@ namespace bpr::app {
 		});
 		editor->present(shown);
 		editor->present_tour_session(view.Session, view.Proposal);
-		// [[BPR-NNNN]], owner 2026-12-04: "when we click draft tour there is
+		// [[BPR-2509]], owner 2026-12-04: "when we click draft tour there is
 		// currently no feedback". Draft Tour's question started, ended (how
 		// it ended), or another question put its outcome away.
 		// Another draft shown: its own Draft Tour, never this one's line.
@@ -850,7 +850,7 @@ namespace bpr::app {
 	{
 		if (tour_shown()) {
 			StopAsked = Host->projection().Asking;
-			// [[BPR-NNNN]]. Stopping… until the question has ended.
+			// [[BPR-2509]]. Stopping… until the question has ended.
 			if (StopAsked && core::draft_tour_stoppable(DraftProgress)) {
 				advance_draft(core::draft_tour_event::stop_asked);
 				if (auto* const editor = Window.tour_editor(); editor != nullptr) {

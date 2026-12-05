@@ -185,10 +185,10 @@ namespace bpr::qt {
 		/// \brief Puts BPR-1892's failure notice for Draft the tour under the
 		/// button.
 		void set_failure_notice(QWidget* aNotice);
-		/// \brief [[BPR-NNNN]]. Puts Draft Tour's progress row under the
+		/// \brief [[BPR-2509]]. Puts Draft Tour's progress row under the
 		/// button, over its failure notice.
 		void set_progress_row(QWidget* aRow);
-		/// \brief [[BPR-NNNN]]. Stop was pressed and the draft has not ended:
+		/// \brief [[BPR-2509]]. Stop was pressed and the draft has not ended:
 		/// the control says Stopping… and takes no second press.
 		void set_stopping(bool aStopping);
 		/// \brief Opens the transcript window at `aRun`, or at the newest

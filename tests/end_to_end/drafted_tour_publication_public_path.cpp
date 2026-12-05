@@ -163,7 +163,7 @@ auto main(int argc, char** argv) -> int
 		auto* const tour = editor.tour_agent();
 		wait([&] { return tour->draft_button()->isVisible() && tour->draft_button()->isEnabled(); }, "Draft Tour is offered");
 		tour->draft_button()->click();
-		// [[BPR-NNNN]]. The click alone says, under it in the tour's tab,
+		// [[BPR-2509]]. The click alone says, under it in the tour's tab,
 		// that the tour is being drafted, before the agent has answered.
 		expect(editor.draft_tour_progress().Phase == core::draft_tour_phase::drafting && tour->draft_button()->text() == QStringLiteral("Stop drafting"), "the click turns Draft Tour into Stop drafting at once");
 		expect(editor.draft_progress_row()->isVisible() && editor.draft_status_line()->isVisible() && editor.draft_conversation_button()->isVisible(), "the tab says it drafts, with the live line and Open the conversation");
