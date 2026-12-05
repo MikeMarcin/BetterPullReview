@@ -2102,6 +2102,9 @@ namespace bpr::qt {
 			// what was named decide the page again.
 			if (!wasAnswered && ReadProgress->PagesReceived >= minimum_answered_pages) {
 				update_home_landing();
+				// [[BPR-NNNN]]. A typed name's opening is the window's own from
+				// here: its row's reviewing mark and the bar's Seen follow.
+				update_pull_request_queue_actions();
 			}
 			// [[BPR-1357]]. The step a waiting opening names.
 			if (HomeOpen.has_value() && HomeOpen->State.has_value() && HomeOpen->State->Phase == core::home_open_phase::waiting) {
@@ -2171,6 +2174,7 @@ namespace bpr::qt {
 					apply_strip_width();
 				}
 				update_home_landing();
+				update_pull_request_queue_actions();
 			}
 		}
 		if (aUpdate.CachedOverview && !HasGithubPullRequest) {

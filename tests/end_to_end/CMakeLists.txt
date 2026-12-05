@@ -5277,6 +5277,12 @@ bpr_add_network_isolated_test(NAME application_review_seen_fails_public_path WIN
 set_tests_properties(application_review_seen_fails_public_path PROPERTIES
     ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 300
     PASS_REGULAR_EXPRESSION "home-oversized-public-path:pass")
+# [[BPR-NNNN]]. The bar's Seen shows while the pull request opened from Home is
+# still loading; a press then waits for the review and finishes as Seen does.
+bpr_add_network_isolated_test(NAME application_review_seen_early_public_path WINDOWS_UNCONTAINED COMMAND test_home_oversized_public_path --seen-early)
+set_tests_properties(application_review_seen_early_public_path PROPERTIES
+    ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "home-oversized-public-path:pass")
 
 # [[BPR-1575]]. Refresh made visible on the pull request and on Home, through
 # the composed application with slow, changed, unchanged, offline and
