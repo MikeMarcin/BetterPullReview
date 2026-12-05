@@ -1079,10 +1079,11 @@ namespace bpr::app {
 		// hidden rule and the view picker (owner, 2026-11-12), Go to
 		// header/source ([[BPR-1815]]), a spacer, the local draft's publish
 		// controls (hidden over a pull request), the review chip ([[BPR-1345]],
-		// hidden with no review in progress) and Compose review. [[BPR-2176]]
-		// took Comment off the bar. Review details is the comparison's menu's.
+		// hidden with no review in progress), Compose review and Seen
+		// ([[BPR-2503]], hidden when it is not offered). [[BPR-2176]] took
+		// Comment off the bar. Review details is in the comparison menu.
 		const auto* const acceptFile          = window->findChild<QToolButton*>(QStringLiteral("workbenchAcceptFileButton"));
-		const auto        exactReviewBarOrder = reviewBarActions.size() == 21
+		const auto        exactReviewBarOrder = reviewBarActions.size() == 22
 			&& widgetActionNamed(reviewBarActions, 0, "reviewBarInsetAction")
 			&& widgetActionNamed(reviewBarActions, 1, "reviewBarLocalDraftAction")
 			&& widgetActionNamed(reviewBarActions, 2, "reviewBarUpdatesAction")
@@ -1107,6 +1108,7 @@ namespace bpr::app {
 			&& widgetActionNamed(reviewBarActions, 18, "reviewBarLocalPublishAction")
 			&& reviewBarActions[19] == window->review_chip_action()
 			&& reviewBarActions[20] == window->compose_review_action()
+			&& reviewBarActions[21] == window->review_seen_action()
 			&& window->epoch_selectors()->comparing_button()->menu()->actions().contains(reviewDetails);
 		if (!exactRowOrder || !exactReviewBarOrder) {
 			// [[BPR-0859]]. An exact row order that no longer holds names the

@@ -4342,8 +4342,12 @@ function(bpr_verify_app_source_tree app_source_root)
 	# ([[BPR-2504]]). They register bot-threads-v1 in the tests-only fixture
 	# entry point, host selection and fixture loader. Production authority,
 	# source inventory and both other digests are unchanged.
+	# Release 0.5.5 review of the [[BPR-2503]] fixture correction over
+	# bf45ba66: the UIforETW capture includes Seen after Compose review
+	# in its exact review-bar order. Tests-only observation, with the
+	# source inventory and both other digests unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "b0c5411a04942427f3d7387f5ea2d12bb1d4117afbb8fcf9ebb1a518f5d9eb1f"
+        "58e5979667c2f8bc98beb17bcdba4bad6296c0e787188e17e7e18bb019d2bc17"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
