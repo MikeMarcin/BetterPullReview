@@ -338,6 +338,11 @@ namespace bpr::adapters::agent::detail {
 			const cancellation_probe&    aCancelled,
 			const std::function<void()>& aWhileWriting) -> agent_protocol_write_status
 		{
+			// Stop can arrive in the activity callback that precedes this
+			// write. Check before creating a worker that could send the bytes.
+			if (aCancelled()) {
+				return agent_protocol_write_status::cancelled;
+			}
 			auto completed = std::atomic_bool{ false };
 			auto succeeded = std::atomic_bool{ false };
 			auto writer    = std::jthread{ [&] {
