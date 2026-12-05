@@ -440,8 +440,15 @@ try {
 		static_cast<void>(review_store(root));
 		const auto removed = identities(root, [] { auto all = review_stores(); all.merge(cache_stores()); return all; }());
 		const auto kept    = identities(root, [] { auto all = settings_stores(); all.merge(kept_stores()); return all; }());
+#if !defined(_WIN32)
+		// [[BPR-2099]]. Reopening can recreate a selected store immediately.
+		const auto held = hold_removed_stores(root, removed);
+#endif
 		run.reset_from_settings(core::profile_data_reset_selection{ reset::caches }.with(reset::review_data), QStringLiteral("Cleared: Caches, Review data."));
 		for (const auto& [store, before] : removed) {
+#if !defined(_WIN32)
+			expect(!before || held.at(store).unlinked(), "the combined reset unlinks each retained selected store");
+#endif
 			expect(!before || identity(root / "state/v1" / (store + ".sqlite3")) != before, "the two checked categories were both removed");
 		}
 		for (const auto& [store, before] : kept) {
