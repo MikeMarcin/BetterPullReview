@@ -1,0 +1,11 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2507",
+    "BPR-2508"
+  ],
+  "reserve_for": "associated-draft-and-push-row",
+  "purpose": "",
+  "created": "2026-12-05T05:53:57.788102+00:00",
+  "base": "c6a3f90a4bbb5a0cfbcc5080d7b4eba6da22af2c"
+}
