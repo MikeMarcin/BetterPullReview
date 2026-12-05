@@ -1597,7 +1597,7 @@ namespace {
 		auto f = fixture{ };
 		f.Host->load();
 		f.settle();
-		auto entry        = core::agent_entry{ .Name = "Work Claude", .Protocol = core::agent_protocol::claude_stream_json, .Program = "/opt/corp/bin/claude-launcher" };
+		auto entry        = core::agent_entry{ .Name = "Work Claude", .Protocol = core::agent_protocol::claude_stream_json, .Program = "/opt/corp/bin/claude-launcher", .Model = "fixture-model" };
 		auto late         = core::standard_launch_profile(core::launch_standard::claude_launcher);
 		late.Order        = { core::launch_part::model, core::launch_part::print };
 		entry.Launch      = late;
