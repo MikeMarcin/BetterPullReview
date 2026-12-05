@@ -219,6 +219,19 @@ namespace {
 				&& label->width() < label->minimumSizeHint().width()) {
 				found.push_back(QStringLiteral("%1 is %2 wide, needs %3").arg(describe(*label)).arg(label->width()).arg(label->minimumSizeHint().width()));
 			}
+			// [[BPR-2506]]. A wrapped label is as tall as its words at its
+			// width: shorter, Qt centres them and cuts the first and last
+			// lines. A label that bounds its own lines says so with a maximum.
+			if (const auto* const label = qobject_cast<const QLabel*>(child);
+				label != nullptr && label->wordWrap() && !label->text().isEmpty() && label->pixmap().isNull() && label->maximumHeight() == QWIDGETSIZE_MAX
+				&& (label->height() < label->heightForWidth(label->width()) || !label->hasHeightForWidth())) {
+				found.push_back(QStringLiteral("%1 is %2 tall at %3 wide, its words need %4%5")
+									.arg(describe(*label))
+									.arg(label->height())
+									.arg(label->width())
+									.arg(label->heightForWidth(label->width()))
+									.arg(label->hasHeightForWidth() ? QString{ } : QStringLiteral(" (its height does not follow its width)")));
+			}
 			if (const auto* const bar = qobject_cast<const QTabBar*>(child); bar != nullptr) {
 				for (int index = 0; index < bar->count(); ++index) {
 					if (bar->isTabVisible(index) && bar->tabRect(index).right() >= bar->width()) {
@@ -336,6 +349,16 @@ namespace {
 		settle();
 		expect(!clipped(surface).isEmpty(), "negative control: an unwrapped label narrower than its words is caught");
 		delete label;
+		auto* const wrapped = new QLabel{ QStringLiteral("A wrapped label given two lines' height for words that need four lines at this width"), &surface };
+		wrapped->setWordWrap(true);
+		wrapped->setGeometry(10, 10, 90, 2 * wrapped->fontMetrics().lineSpacing());
+		wrapped->show();
+		settle();
+		expect(!clipped(surface).isEmpty(), "negative control: a wrapped label shorter than its words is caught");
+		wrapped->setGeometry(10, 10, 90, wrapped->heightForWidth(90));
+		settle();
+		expect(clipped(surface).isEmpty(), "and a wrapped label as tall as its words is whole");
+		delete wrapped;
 		auto* const bar = new QTabBar{ &surface };
 		bar->setUsesScrollButtons(true);
 		for (const auto* name : { "Comments", "Tour", "Agent", "Another tab" }) {
@@ -1134,6 +1157,87 @@ namespace {
 		}
 	}
 
+	/// \brief [[BPR-2506]]. A wrapped sentence that opens a drawer tab is as
+	/// tall as its words at the drawer's width, sits below the tab bar and
+	/// ends above what follows it. The owner's Author Tour tab with no tour
+	/// cut the invitation's first and last lines in half: its label had two
+	/// lines' height for three.
+	void require_sentence_whole(const QWidget& aTabs, const QLabel* aSentence, const QWidget* aBelow, const std::string& aWhere)
+	{
+		if (aSentence == nullptr || !aSentence->isVisible()) {
+			failures.push_back(aWhere + ": the sentence is not shown");
+			return;
+		}
+		const auto* const window = aSentence->window();
+		const auto        top    = aSentence->mapTo(window, QPoint{ 0, 0 }).y();
+		const auto        under  = aTabs.mapTo(window, QPoint{ 0, aTabs.height() }).y();
+		const auto        needs  = aSentence->heightForWidth(aSentence->width());
+		if (!aSentence->hasHeightForWidth() || aSentence->height() < needs) {
+			failures.push_back(aWhere + ": the sentence is " + std::to_string(aSentence->height()) + " px tall at " + std::to_string(aSentence->width()) + " wide, its words need " + std::to_string(needs)
+							   + (aSentence->hasHeightForWidth() ? "" : " (its height does not follow its width)"));
+		}
+		if (top < under) {
+			failures.push_back(aWhere + ": the sentence starts at " + std::to_string(top) + ", under the tab bar ending at " + std::to_string(under));
+		}
+		if (aBelow != nullptr && aBelow->isVisible()) {
+			const auto next = aBelow->mapTo(window, QPoint{ 0, 0 }).y();
+			if (top + aSentence->height() > next) {
+				failures.push_back(aWhere + ": the sentence ends at " + std::to_string(top + aSentence->height()) + ", over " + describe(*aBelow).toStdString() + " at " + std::to_string(next));
+			}
+		}
+	}
+
+	/// \brief [[BPR-2506]]. Author's Tour tab with no tour yet, and its Agent
+	/// tab: each opening sentence whole at the narrowest drawer and wider.
+	void test_the_author_opening_sentences_are_whole()
+	{
+		for (const auto& [mode, name] : themes) {
+			auto profile = profile_for(mode);
+			for (const auto width : { 280U, 340U, 760U }) {
+				qt::workbench_window window;
+				open_review(window, profile, width == 760U ? 1'920 : 1'280, width);
+				window.set_pull_request_author_case(core::author_case::open_pull_request);
+				author_with_tour_tab(window);
+				window.tour_editor()->set_dispatch([](core::tour_command) { }, [](qt::tour_editor_action) { });
+				{
+					application::tour_presentation none;
+					none.Draft = std::make_shared<const core::review_tour>(core::review_tour{ .Id = core::tour_draft_id{ 1 } });
+					window.tour_editor()->present(none);
+				}
+				window.choose_modality(qt::review_modality::author);
+				settle();
+				const auto  at     = std::string{ " " } + name + " at " + std::to_string(width);
+				auto* const tabs   = window.author_tabs();
+				auto* const drawer = window.conversations_drawer();
+				expect(tabs != nullptr && tabs->isVisible() && tabs->count() == 3, "Author's tabs show" + at);
+				tabs->setCurrentIndex(1);
+				settle();
+				expect(window.tour_drawer_content() == core::tour_drawer_content::invitation && window.tour_invitation()->isVisibleTo(drawer), "Author's Tour tab invites the author with no tour to prepare one" + at);
+				require_sentence_whole(*tabs, window.tour_invitation()->findChild<QLabel*>(QStringLiteral("workbenchTourInvitationText")),
+									   window.tour_invitation()->findChild<QPushButton*>(QStringLiteral("workbenchTourInvitationPrepare")), "Author's Tour invitation" + at);
+				require_drawer(*drawer, "Author's Tour invitation" + at);
+				save(window, QStringLiteral("author-tour-invitation-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+				// Its siblings: every wrapped sentence the Workflow, Tour and
+				// Agent tabs show is whole and below the tabs.
+				for (int index = 0; index < tabs->count(); ++index) {
+					tabs->setCurrentIndex(index);
+					settle();
+					const auto where   = "Author's " + tabs->tabText(index).toStdString() + at;
+					auto       wrapped = 0;
+					for (const auto* const label : drawer->findChildren<QLabel*>()) {
+						if (label->isVisible() && label->wordWrap() && !label->text().isEmpty() && label->maximumHeight() == QWIDGETSIZE_MAX) {
+							++wrapped;
+							require_sentence_whole(*tabs, label, nullptr, where + " " + describe(*label).toStdString());
+						}
+					}
+					expect(wrapped > 0, where + " shows a wrapped sentence to judge");
+					require_drawer(*drawer, where);
+				}
+				window.hide();
+			}
+		}
+	}
+
 	void test_the_sheet_and_pages_fit()
 	{
 		for (const auto& [mode, name] : themes) {
@@ -1618,6 +1722,7 @@ auto main(int argc, char** argv) -> int
 	test_the_pinned_revision_card_fits();
 	test_the_overview_conversation_tabs_fit();
 	test_the_author_drawer_fits();
+	test_the_author_opening_sentences_are_whole();
 	test_the_sheet_and_pages_fit();
 	for (const auto& failure : failures) {
 		std::cerr << "CLIPPED: " << failure << '\n';

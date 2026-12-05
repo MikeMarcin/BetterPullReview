@@ -270,6 +270,10 @@ namespace bpr::qt {
 		SentRows->setHorizontalSpacing(14);
 		SentRows->setVerticalSpacing(4);
 		SentRows->setLabelAlignment(Qt::AlignLeft);
+		// [[BPR-2506]]. Each value wraps at the row's width and is as tall as
+		// its words there. The macOS style keeps a form's fields at their size
+		// hint, and a wrapped value then got one line's height for two or three.
+		SentRows->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 		column->addWidget(Sent);
 
 		Link = new QLabel{ this };

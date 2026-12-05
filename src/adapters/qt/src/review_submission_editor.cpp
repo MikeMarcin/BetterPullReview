@@ -62,6 +62,17 @@ namespace bpr::qt {
 		constexpr int  pending_placeholder_rows = 3;
 		constexpr auto decision_order           = std::array{ core::review_disposition::comment, core::review_disposition::approve, core::review_disposition::request_changes };
 
+		/// [[BPR-2506]]. A wrapped line that takes no width of its own and is
+		/// as tall as its words at the width it is given. A policy set after
+		/// word wrap without this drops the label's height for width, and the
+		/// label keeps its size hint's height however it wraps.
+		[[nodiscard]] auto wrapped_line_policy() -> QSizePolicy
+		{
+			auto policy = QSizePolicy{ QSizePolicy::Ignored, QSizePolicy::Preferred };
+			policy.setHeightForWidth(true);
+			return policy;
+		}
+
 		[[nodiscard]] auto decision_index(const core::review_disposition aDisposition) noexcept -> std::size_t
 		{
 			switch (aDisposition) {
@@ -1417,7 +1428,7 @@ namespace bpr::qt {
 		RevealHint->setForegroundRole(QPalette::PlaceholderText);
 		RevealHint->setWordWrap(true);
 		RevealHint->setMinimumWidth(0);
-		RevealHint->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+		RevealHint->setSizePolicy(wrapped_line_policy());
 		RevealHint->hide();
 		RightColumn->addWidget(RevealHint);
 		// [[BPR-2217]]. Where my approval stands, said once, above the
@@ -1461,7 +1472,7 @@ namespace bpr::qt {
 		Purpose->setForegroundRole(QPalette::PlaceholderText);
 		Purpose->setWordWrap(true);
 		Purpose->setMinimumWidth(0);
-		Purpose->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+		Purpose->setSizePolicy(wrapped_line_policy());
 		after->addWidget(Purpose, 1);
 		// [[BPR-1345]] v003. Discard review deletes, so it is drawn as the
 		// question's deleting button is, quieter: red words, no fill at rest
