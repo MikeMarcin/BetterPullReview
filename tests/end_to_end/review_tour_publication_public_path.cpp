@@ -7,6 +7,7 @@
 #include "bpr/application/release_diagnostic_snapshot.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/document_tab_strip.hpp"
+#include "bpr/qt/files_tree.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
 #include "bpr/qt/review_submission_editor.hpp"
@@ -1387,12 +1388,37 @@ auto main(int argc, char** argv) -> int
 			}
 			auto&       restoredWindow = application->window();
 			auto* const strip          = restoredWindow.document_tabs();
-			const auto  fileTab        = [&] {
-				const auto file = std::ranges::find(strip->tabs(), QStringLiteral("secondary.cpp"), &qt::document_tab_presentation::Path);
-				return file == strip->tabs().end() ? std::nullopt : strip->index_of(file->Id);
-			};
+			const auto  source         = QStringLiteral("secondary.cpp");
+			const auto  file           = core::file_identity_of("secondary.cpp");
+			// Open the file's own tab through Review's visible Files drawer.
+			// A comparison restored underneath Tour may have no file tab yet.
+			auto step  = app::detail::course_modality_step{ };
+			step.Needs = app::detail::course_surfaces{ .FilesDrawer = true };
+			wait([&] { return access::enter_course_modality(*application, step) != app::detail::course_modality_result::pending; }, "the course enters Review");
+			expect(step.Result == app::detail::course_modality_result::entered, "Review shows the Files drawer");
+			auto* const files = restoredWindow.files_tree();
+			wait([&] { return files->tree_model()->index_for_file(file).isValid(); }, "the secondary file is listed");
 			select_file(restoredWindow, "secondary.cpp");
-			wait([&] { return fileTab().has_value(); }, "the secondary file has its own tab");
+			const auto lastTab = [&] {
+				const auto tab = std::ranges::max_element(strip->tabs(), { }, &qt::document_tab_presentation::Id);
+				return tab == strip->tabs().end() ? core::document_tab_id{ } : tab->Id;
+			}();
+			{
+				const auto menu = std::unique_ptr<QMenu>{ files->make_file_menu(files->tree_model()->index_for_file(file), &restoredWindow) };
+				expect(menu != nullptr, "the secondary file has a menu");
+				auto* const openTab = menu->findChild<QAction*>(QStringLiteral("filesTreeOpenInNewTab"));
+				expect(openTab != nullptr && openTab->isEnabled(), "the file's menu can open a new tab");
+				openTab->trigger();
+			}
+			std::optional<core::document_tab_id> fileTab;
+			wait([&] {
+				const auto tab = std::ranges::find_if(strip->tabs(), [&](const qt::document_tab_presentation& aTab) { return aTab.Id > lastTab && aTab.Path == source; });
+				if (tab != strip->tabs().end()) {
+					fileTab = tab->Id;
+				}
+				return fileTab.has_value();
+			},
+				 "the Files menu opens a new tab for the secondary file");
 			// RFC-BPR-0133. The stop is written in the tour's tab; its new
 			// lines are chosen in the code, whose menu offers them for the
 			// stop being written and returns to the tab.
@@ -1405,7 +1431,7 @@ auto main(int argc, char** argv) -> int
 			// The authored draft's file tab is one press back from the tour.
 			// The comparison underneath can already hold this same file.
 			auto* const bar   = strip->tab_bar();
-			const auto  index = fileTab();
+			const auto  index = strip->index_of(*fileTab);
 			expect(index && bar->isVisible() && bar->currentIndex() != *index, "the file's tab remains visible beside the tour");
 			const auto centre = QPointF{ bar->tabRect(*index).center() };
 			strip->scroll_area()->ensureVisible(centre.toPoint().x(), centre.toPoint().y());
@@ -1418,8 +1444,8 @@ auto main(int argc, char** argv) -> int
 			QApplication::sendEvent(bar, &lift);
 			wait([&] {
 				const auto* comparison = restoredWindow.comparison_surface();
-				return !restoredWindow.tour_tab_shown() && restoredWindow.active_document_path() == QStringLiteral("secondary.cpp") && comparison->isVisible()
-					&& comparison->current_context() && comparison->current_context()->Key.File == core::file_identity_of("secondary.cpp")
+				return !restoredWindow.tour_tab_shown() && restoredWindow.active_document_path() == source && comparison->isVisible()
+					&& comparison->current_context() && comparison->current_context()->Key.File == file
 					&& comparison->current_result() && comparison->current_semantic_index() && !comparison->geometry_pending();
 			},
 				 "the file's tab comes in front of the tour's");
