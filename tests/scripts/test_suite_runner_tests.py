@@ -370,6 +370,57 @@ if name == 'cleanup': (root/'fixture').unlink()
             self.assertEqual(report["qualification_scope"]["fresh"], ["selected"])
             self.assertEqual(len(calls), 3)
 
+    def test_large_filtered_debug_selection_fits_windows_command_line(self):
+        with ContainedTemporaryDirectory() as temporary:
+            root = Path(temporary)
+            output = root / "results"
+            bootstrap = sorted(suite.TOOLING_PREFLIGHT)
+            fresh = [f"windows_debug_storage_and_application_contract_{number:04d}" for number in range(1098 - len(bootstrap))]
+            expected = bootstrap + fresh
+            omitted = [f"omitted_perf_{number}" for number in range(8)]
+            configured = omitted[:4] + bootstrap + fresh[:500] + omitted[4:] + fresh[500:]
+
+            def run(command, **kwargs):
+                units = len(subprocess.list2cmdline(command).encode("utf-16-le")) // 2 + 1
+                if units > 32767:
+                    raise OSError(206, f"Windows command line has {units} UTF-16 code units")
+                if "--show-only=json-v1" in command:
+                    manifest = {"tests": [{"name": name, "config": "Debug"} for name in configured]}
+                    return subprocess.CompletedProcess(command, 0, json.dumps(manifest))
+                junit = Path(command[command.index("--output-junit") + 1])
+                if junit.name == "preflight-junit.xml":
+                    executed = bootstrap
+                else:
+                    self.assertIn("--tests-from-file", command)
+                    self.assertNotIn("--tests-regex", command)
+                    self.assertEqual(command[command.index("--parallel") + 1], "4")
+                    self.assertEqual(command[command.index("--preset") + 1], "windows-dev")
+                    selection_file = Path(command[command.index("--tests-from-file") + 1])
+                    selected = selection_file.read_text(encoding="utf-8").splitlines()
+                    self.assertEqual(selected, expected)
+                    exclusion = command[command.index("--exclude-regex") + 1]
+                    self.assertEqual(exclusion, "^(" + "|".join(bootstrap) + ")$")
+                    executed = [name for name in selected if name not in bootstrap]
+                junit.write_text('<testsuite>' + ''.join(f'<testcase name="{name}"/>' for name in executed)
+                                 + '</testsuite>', encoding="utf-8")
+                return subprocess.CompletedProcess(command, 0)
+
+            with patch.object(suite, "committed_tooling_pin", return_value={"fixture": "pin"}), \
+                 patch.object(suite.subprocess, "run", side_effect=run), redirect_stdout(io.StringIO()):
+                self.assertEqual(suite.run_suite("windows-dev", 4, output, root=root,
+                                                 tests_regex="^(?!omitted_perf_)"), 0)
+
+            report = json.loads((output / "timings.json").read_text(encoding="utf-8"))
+            self.assertTrue(report["complete"])
+            self.assertFalse(report["full_graph_selected"])
+            self.assertEqual(report["profile_selection"]["selected"], expected)
+            self.assertEqual(report["profile_selection"]["omitted"], sorted(omitted))
+            self.assertEqual(report["qualification_scope"]["fresh"], fresh)
+            self.assertEqual(report["qualification_scope"]["reused"], bootstrap)
+            self.assertEqual(report["counts"], {"passed": 1098})
+            self.assertEqual(report["missing"], [])
+            self.assertEqual(report["unexpected"], [])
+
     def test_actual_source_helper_tool_environment_and_manifest_identity_changes(self):
         # Exercise the real seal; no prior whole-source receipt is promoted.
         self.inputs.stop()
