@@ -18,6 +18,8 @@ namespace bpr::adapters::sqlite {
 	namespace {
 		constexpr std::uint64_t mib = 1024U * 1024U;
 		constexpr std::array    sidecars{ std::string_view{ "" }, std::string_view{ "-wal" }, std::string_view{ "-shm" }, std::string_view{ "-journal" }, std::string_view{ "-super-journal" } };
+		constexpr std::int64_t  insightsApplicationId = 1112557902;
+		constexpr std::int64_t  insightsSchemaVersion = 5;
 
 		auto add_bytes(std::uint64_t& aTotal, const std::uint64_t aValue) -> bool
 		{
@@ -116,7 +118,7 @@ namespace bpr::adapters::sqlite {
 			detail::state_directory                               Directory;
 			std::unique_ptr<sqlite3, decltype(&sqlite3_close_v2)> Database{ nullptr, sqlite3_close_v2 };
 		};
-		auto open_database(const std::filesystem::path& aRoot) -> std::unique_ptr<connection>
+		auto open_connection(const std::filesystem::path& aRoot, const int aAccess) -> std::unique_ptr<connection>
 		{
 			if (!detail::sqlite_runtime_ready()) {
 				return { };
@@ -125,15 +127,23 @@ namespace bpr::adapters::sqlite {
 			if (!directory) {
 				return { };
 			}
-			auto handle = detail::open_private_store_database(*directory, "insights.sqlite3", SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOMUTEX | SQLITE_OPEN_EXRESCODE | SQLITE_OPEN_NOFOLLOW);
+			auto handle = detail::open_private_store_database(*directory, "insights.sqlite3", aAccess | SQLITE_OPEN_NOMUTEX | SQLITE_OPEN_EXRESCODE | SQLITE_OPEN_NOFOLLOW);
 			if (!handle) {
 				return { };
 			}
-			auto       opened   = std::make_unique<connection>(connection{ std::move(*directory), { *handle, sqlite3_close_v2 } });
+			return std::make_unique<connection>(connection{ std::move(*directory), { *handle, sqlite3_close_v2 } });
+		}
+
+		auto open_database(const std::filesystem::path& aRoot) -> std::unique_ptr<connection>
+		{
+			auto opened = open_connection(aRoot, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE);
+			if (!opened) {
+				return { };
+			}
 			auto*      db       = opened->Database.get();
 			const auto identity = detail::scalar_integer(db, "PRAGMA application_id");
 			const auto version  = detail::scalar_integer(db, "PRAGMA user_version");
-			if (!identity || (*identity != 0 && *identity != 1112557902) || !version || *version > 5) {
+			if (!identity || (*identity != 0 && *identity != insightsApplicationId) || !version || *version > insightsSchemaVersion) {
 				return { };
 			}
 			if (!detail::configure_connection(db)) {
@@ -776,18 +786,29 @@ namespace bpr::adapters::sqlite {
 
 	auto insights_storage_export(const std::filesystem::path& aRoot) -> std::string
 	{
+		constexpr auto unavailable = "{\"section\":\"insights\",\"storage_available\":false}\n";
 		try {
-			auto connection = open_database(aRoot);
+			auto connection = open_connection(aRoot, SQLITE_OPEN_READONLY);
 			if (!connection) {
-				return "{\"section\":\"insights\",\"storage_available\":false}\n";
+				return unavailable;
 			}
-			auto query = detail::prepare(connection->Database.get(), "SELECT bytes,git_bytes FROM insights_storage_summary WHERE singleton=1");
+			auto* db = connection->Database.get();
+			// Install SQLite's bounded busy handler before the first schema read.
+			if (!detail::configure_connection(db, true)) {
+				return unavailable;
+			}
+			const auto identity = detail::scalar_integer(db, "PRAGMA application_id");
+			const auto version  = detail::scalar_integer(db, "PRAGMA user_version");
+			if (identity != insightsApplicationId || !version || *version < 1 || *version > insightsSchemaVersion) {
+				return unavailable;
+			}
+			auto query = detail::prepare(db, "SELECT bytes,git_bytes FROM insights_storage_summary WHERE singleton=1");
 			if (!query || sqlite3_step(query->Value) != SQLITE_ROW || sqlite3_column_type(query->Value, 0) != SQLITE_INTEGER || sqlite3_column_type(query->Value, 1) != SQLITE_INTEGER) {
-				return "{\"section\":\"insights\",\"storage_available\":false}\n";
+				return unavailable;
 			}
 			return "{\"section\":\"insights\",\"local_store_bytes\":" + std::to_string(sqlite3_column_int64(query->Value, 0)) + ",\"git_cache_bytes\":" + std::to_string(sqlite3_column_int64(query->Value, 1)) + "}\n";
 		} catch (...) {
-			return "{\"section\":\"insights\",\"storage_available\":false}\n";
+			return unavailable;
 		}
 	}
 }

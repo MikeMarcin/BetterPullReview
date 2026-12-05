@@ -170,7 +170,10 @@ namespace {
 		store->record_energy({ energy });
 		expect(store->energy(now).Ranges[0][0].CpuMicroseconds == 12345, "Energy durations and wakeups reach their private family");
 		expect(adapters::sqlite::store_insights_repository_label(aRoot, std::string(64, 'c'), review.Repository), "private cache display label is stored");
-		expect(store->measure().TotalBytes > 0, "measured byte totals exist before export");
+		const auto measured = store->measure();
+		expect(measured.TotalBytes > 0 && measured.GitBytes == 6789, "the fixture measures both byte totals before export");
+		expect(adapters::sqlite::insights_storage_export(aRoot) == "{\"section\":\"insights\",\"local_store_bytes\":" + std::to_string(measured.TotalBytes.value()) + ",\"git_cache_bytes\":6789}\n",
+			   "the fixture commits both measured byte totals before the desktop starts");
 		const auto persisted = read(aRoot / "state/v1/insights.sqlite3") + read(aRoot / "state/v1/insights.sqlite3-wal");
 		for (const auto canary : { "BPR_INSIGHTS_ACCOUNT_84D2", "BPR_INSIGHTS_REPOSITORY_61B9", "BPR_INSIGHTS_BODY_93C7", "BPR_INSIGHTS_HEAD_2AE6", "BPR_INSIGHTS_PATH_05F8" }) {
 			expect(persisted.find(canary) != std::string::npos, "every identifying text canary is present in the selected persisted fixture store");
