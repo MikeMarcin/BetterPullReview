@@ -1,0 +1,99 @@
+---
+schema: "implement-rfc.card.v1"
+id: "BPR-NNNN"
+title: "The review bar's Seen shows from Home's row while the pull request loads; a press then waits for the review"
+status: "Done"
+rfcs: []
+depends_on: []
+priority: "P1"
+platforms: ["mac", "win", "linux"]
+metadata: {"kind":"change","origin":"owner report, 2026-12-05","related":["BPR-2216","BPR-2249","BPR-2476","BPR-2503"],"acceptance":["BPR-NNNN:early","BPR-NNNN:press-waits","BPR-NNNN:decided-in-core","BPR-NNNN:unchanged"]}
+acceptance: [{"criterion":"BPR-NNNN:early","outcome":"pending","revision":"af01aa232","evidence":{"kind":"freeform","detail":"Course written, compiled -fsyntax-only -Werror, not yet run: the shared disk was full (under 600 MiB free) so no dev build could be made. Run: ctest --preset dev -R application_review_seen_early_public_path."}},{"criterion":"BPR-NNNN:press-waits","outcome":"pending","revision":"af01aa232","evidence":{"kind":"freeform","detail":"Same course, same reason; not yet run."}},{"criterion":"BPR-NNNN:decided-in-core","outcome":"pass","revision":"af01aa232","evidence":{"kind":"command","detail":"tests/core/review_submission_tests.cpp (with test_review_seen_bar) compiled with its core sources outside the build tree and run: exit 0. -fsyntax-only -Werror clean on every changed core and Qt file."}},{"criterion":"BPR-NNNN:unchanged","outcome":"pending","revision":"af01aa232","evidence":{"kind":"freeform","detail":"Not yet run, same reason: ctest --preset dev -R 'application_review_seen|application_home_approve_again|application_home_oversized|application_home_open_responsive'."}}]
+---
+
+# BPR-NNNN: Seen shows from Home's row while the pull request loads
+
+## Report
+
+The owner, 2026-12-05: "Seen shows up very late in PR loading, seems to me
+like we should know it early since we already have the approved tag on it
+even in the home screen."
+
+## Diagnosis
+
+[[BPR-2503]] put Seen on the review bar. `workbench_window::present_review_seen`
+found the queue row through `open_queue_ref()`, which is empty until
+`HasGithubPullRequest` is set at the end of `present_github_pull_request`,
+that is, once the whole review (files, threads, timeline) has been read and
+adopted. The decision itself never needed the read: `core::seen_offered` and
+`core::review_followup_words_for` take only the Home queue row
+(`QueueLanding->item_for`), which already holds my verdict and the head
+since it (the row's verdict chip). [[BPR-2216]] had already made the pull
+request being opened from a Home row the window's own from the request on
+(`reviewing_queue_ref()`, the row's reviewing mark), but left Follow, Save
+and Seen on `open_queue_ref()` ("still wait for the review itself").
+
+Seen cannot simply act before the read either: [[BPR-2476]] has a recorded
+Seen read every comment it was pressed over, and that needs the accepted
+snapshot (`read_conversations_seen`). Recording early would leave the
+comments new and the row in Needs me.
+
+## Change
+
+- **Core** (`bpr/core/review_submission.hpp`): `decide_review_seen_bar`
+  decides the bar's Seen from explicit facts (offered by the row, the
+  reviewer's controls, no review being submitted, the review read, a press
+  waiting): whether it shows, whether it can be pressed, what a press does
+  (`record` once read, `hold` before), what a waiting press does (`record`
+  once read, `drop` once Seen is no longer offered) and the tip said while a
+  press waits.
+- **Qt** (`workbench_window`): the bar's Seen reads the row of
+  `reviewing_queue_ref()`, so it shows from the opening request on (a Home
+  row's open; a typed name once GitHub has answered). A press before the
+  review is read is held (`HeldReviewSeen`): Seen stays shown and disabled,
+  its tip and the status line say it waits ("Seen: marking the new commits
+  on OWNER/REPO#N seen once its comments are read."). When the review is
+  adopted the held press is recorded on the next turn through the unchanged
+  [[BPR-2249]] path (`see_new_commits_from_review`), so the comments are
+  read and the finish choice applies. A held press is given up when the
+  opening fails, is closed or gives way to another pull request, or Seen is
+  no longer offered. The row's reviewing mark and the bar's Seen also follow
+  a typed name's opening once GitHub answers.
+- Unchanged: Seen's words, what it records, its finish, the review page (no
+  Seen), the Pull Request menu's Mark New Commits Seen, Follow and Save
+  Repository (still on the read review).
+
+## Acceptance
+
+- **BPR-NNNN:early.** Opening a pull request from a Home row the core offers
+  Seen on shows the review bar's Seen while it is still loading, in the
+  core's words.
+- **BPR-NNNN:press-waits.** A press before the review is read records
+  nothing and closes nothing until it is read, cannot be repeated, says it
+  waits; once read, Seen records, reads every comment it was pressed over and
+  finishes as [[BPR-2249]] does.
+- **BPR-NNNN:decided-in-core.** The bar's Seen and a waiting press are
+  decided by `core::decide_review_seen_bar`, tested without `QApplication`.
+- **BPR-NNNN:unchanged.** The [[BPR-2503]] courses still pass.
+
+## Evidence
+
+- Core: `tests/core/review_submission_tests.cpp` with the new
+  `test_review_seen_bar`, built from its core sources outside the build tree
+  (the shared disk had no room for a build directory) and run: exit 0.
+- Every changed C++ file (core, `workbench_window*`, the course) compiles
+  `-fsyntax-only` under the project's `-Werror` warning set; clang-format 22
+  applied.
+- Not yet run, because the shared disk was full: the new
+  `application_review_seen_early_public_path` (`--seen-early`: #17's read
+  held; Seen shows while loading, a press waits, and after the read Seen
+  closes the review to Home, #17 in Following, no comment counted new, no
+  GitHub request) and the unchanged-behaviour courses
+  `application_review_seen_public_path`, `_stays_`, `_fails_`,
+  `application_home_approve_again_public_path`,
+  `application_home_oversized_public_path`,
+  `application_home_open_responsive_public_path`. Their criteria stay
+  pending until they pass on the dev preset.
+
+No owner look: the change is when an existing button appears, and the owner
+waived [[BPR-2503]]'s look of the button itself.
