@@ -1814,7 +1814,7 @@ namespace {
 				if (found.Permissive) {
 					note("acp-customizations.log", "user:permissive-rules");
 				}
-				if (!error && holds(text, here.string())) {
+				if (!error && holds(text, "\"" + escape(here.string()) + "\"")) {
 					note("acp-customizations.log", "user:trusted-folder");
 				}
 			}
