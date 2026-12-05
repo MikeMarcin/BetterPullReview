@@ -635,7 +635,7 @@ namespace bpr::qt {
 			Search->setFocus(Qt::ShortcutFocusReason);
 			Search->selectAll();
 		});
-		// [[BPR-NNNN]]. Until a page is shown, the first page is current; it
+		// [[BPR-2514]]. Until a page is shown, the first page is current; it
 		// is not remembered, so a page withdrawn before Settings is first
 		// shown cannot become its starting page.
 		Sidebar->setCurrentRow(opening_row(std::nullopt));

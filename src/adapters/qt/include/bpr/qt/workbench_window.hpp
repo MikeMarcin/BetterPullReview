@@ -2245,7 +2245,7 @@ namespace bpr::qt {
 		void unmount_settings();
 
 		/// \brief Opens Settings on a page, or with none on the page it last
-		/// showed ([[BPR-NNNN]]; `settings_window::present_last_shown`).
+		/// showed ([[BPR-2514]]; `settings_window::present_last_shown`).
 		void open_settings(std::optional<settings_page> aPage);
 		/// \brief Opens the account setup for a host (empty: from its first step).
 		void               open_sign_in(std::string aHostname = { }, bool aCliOnly = false);

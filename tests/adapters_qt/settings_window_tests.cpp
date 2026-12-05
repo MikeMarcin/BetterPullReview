@@ -78,7 +78,7 @@ namespace {
 				   "sidebar rows carry the page titles");
 		}
 		expect(window.current_page() == qt::settings_page::general,
-			   "[[BPR-NNNN]] the window starts on its first page, not Appearance");
+			   "[[BPR-2514]] the window starts on its first page, not Appearance");
 	}
 
 	void test_adopting_a_panel_replaces_the_notice()
@@ -248,10 +248,10 @@ namespace {
 		action->trigger();
 		QApplication::processEvents();
 		expect(settings->isVisible() && settings->current_page() == qt::settings_page::general,
-			   "[[BPR-NNNN]] first opened, the action presents Settings on its first page");
+			   "[[BPR-2514]] first opened, the action presents Settings on its first page");
 	}
 
-	/// \brief [[BPR-NNNN]]. Settings… reopens on the page last shown; a way in
+	/// \brief [[BPR-2514]]. Settings… reopens on the page last shown; a way in
 	/// that names a page still opens on it.
 	void test_settings_reopens_where_it_was_left()
 	{

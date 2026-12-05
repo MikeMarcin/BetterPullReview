@@ -2,7 +2,7 @@
 #define BPR_CORE_SETTINGS_NAVIGATION_HPP
 
 /// \file
-/// \brief [[BPR-NNNN]]. Which page the Settings window opens on.
+/// \brief [[BPR-2514]]. Which page the Settings window opens on.
 ///
 /// \details The owner, 2026-12-05: "It's weird that settings doesn't open to
 /// the first menu or last selected menu. It seems to just be hard coded to

@@ -111,7 +111,7 @@ namespace bpr::qt {
 		/// settings button. A withdrawn page presents the first listed page.
 		void present(settings_page aPage);
 
-		/// \brief [[BPR-NNNN]]. Shows the window, raises it, and selects the
+		/// \brief [[BPR-2514]]. Shows the window, raises it, and selects the
 		/// page it last showed.
 		///
 		/// \details For a way in that names no page: the Settings… menu item
@@ -178,7 +178,7 @@ namespace bpr::qt {
 		filter_empty_notice*    SearchNotice  = nullptr;
 		QStackedWidget*         Pages         = nullptr;
 		std::vector<search_hit> Hits;
-		/// [[BPR-NNNN]]. The page last shown, by any way in; none until one is.
+		/// [[BPR-2514]]. The page last shown, by any way in; none until one is.
 		std::optional<settings_page> LastShown;
 	};
 

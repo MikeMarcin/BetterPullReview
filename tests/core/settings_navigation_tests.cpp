@@ -1,4 +1,4 @@
-// [[BPR-NNNN]]. Which page the Settings window opens on.
+// [[BPR-2514]]. Which page the Settings window opens on.
 #include "bpr/core/settings_navigation.hpp"
 
 #include <array>

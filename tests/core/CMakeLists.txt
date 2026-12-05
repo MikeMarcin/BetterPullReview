@@ -1878,7 +1878,7 @@ bpr_enable_warnings(test_discuss_preferences)
 bpr_add_network_isolated_test(NAME core_discuss_preferences COMMAND test_discuss_preferences)
 set_tests_properties(core_discuss_preferences PROPERTIES PASS_REGULAR_EXPRESSION "DISCUSS_PREFERENCES_OK")
 
-# [[BPR-NNNN]]. Which page the Settings window opens on.
+# [[BPR-2514]]. Which page the Settings window opens on.
 bpr_add_executable(test_settings_navigation settings_navigation_tests.cpp)
 target_link_libraries(test_settings_navigation PRIVATE BetterPullReview::Core)
 bpr_enable_hardening(test_settings_navigation)
