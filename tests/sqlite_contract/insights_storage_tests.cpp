@@ -15,13 +15,16 @@ namespace {
 	}
 }
 
-int main()
-{
+auto main() -> int
+try {
 	using namespace bpr;
 	using tests::expect;
 	namespace fs = std::filesystem;
 	tests::sqlite_contract::scratch_root scratch{ "insights-storage" };
-	auto                                 store = adapters::sqlite::make_insights_storage(scratch.path(), [] { return std::vector<application::insights_storage_row>{ { "repository-canary", 6789, 65536, true } }; });
+	expect(adapters::sqlite::insights_storage_export(scratch.path()) == "{\"section\":\"insights\",\"storage_available\":false}\n",
+		   "without a stored measurement the export reports that storage is unavailable");
+	expect(!fs::exists(scratch.path() / "state/v1/insights.sqlite3"), "an export cannot initialize the Insights store");
+	auto store = adapters::sqlite::make_insights_storage(scratch.path(), [] { return std::vector<application::insights_storage_row>{ { "repository-canary", 6789, 65536, true } }; });
 	expect(fs::is_regular_file(scratch.path() / "state/v1/insights.sqlite3"), "first launch creates the private lifetime store");
 	const auto state = scratch.path() / "state/v1";
 	write(state / "repository-canary.sqlite3", "ACCOUNT_CANARY PR_CANARY PATH_CANARY BODY_CANARY");
@@ -62,7 +65,8 @@ int main()
 	expect(named("markdown-images.sqlite3").Budget == 128ULL * 1024 * 1024 && named("review-cycles.sqlite3").Budget == 768ULL * 1024 * 1024 && named("Diagnostic logs").Budget == 50ULL * 1024 * 1024, "every existing fixed budget is shown");
 	expect(named("Agent clones").Bytes == 5678U, "Storage shows the clones BetterPullReview keeps, measured whole");
 	const auto exported = adapters::sqlite::insights_storage_export(scratch.path());
-	expect(exported.find("\"section\":\"insights\"") != std::string::npos && exported.find("local_store_bytes") != std::string::npos, "anonymized export has the byte section");
+	expect(exported == "{\"section\":\"insights\",\"local_store_bytes\":" + std::to_string(walked) + ",\"git_cache_bytes\":6789}\n",
+		   "anonymized export contains exactly the two previously measured totals");
 	for (const auto canary : { "repository-canary", "ACCOUNT_CANARY", "PR_CANARY", "PATH_CANARY", "BODY_CANARY", "state/v1" }) {
 		expect(exported.find(canary) == std::string::npos, "no identity, path or body reaches the export");
 	}
@@ -211,4 +215,7 @@ int main()
 	expect(privateExport.find("PRIVATE_WORK_PATH_CANARY") == std::string::npos, "Work paths never enter the numeric diagnostic export");
 
 	std::cout << "insights-storage:pass\n";
+	return 0;
+} catch (...) {
+	return bpr::tests::failing_exit();
 }
