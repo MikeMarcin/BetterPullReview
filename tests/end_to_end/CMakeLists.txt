@@ -5786,8 +5786,8 @@ set_tests_properties(fixture_agent_answers PROPERTIES PASS_REGULAR_EXPRESSION "f
 # and a planted-customization negative control; a fixture run never qualifies)
 # and its recorder, which writes the shipped table only from a passing
 # real-runtime result and refuses a table that does not match the kept ones.
+# The Windows course runs the recorder in the normal AppContainer.
 bpr_add_network_isolated_test(NAME antigravity_qualification_course
-    WINDOWS_UNCONTAINED
     COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tests/scripts/antigravity_qualification_tests.py" "${CMAKE_BINARY_DIR}/fixture-agent")
 set_tests_properties(antigravity_qualification_course PROPERTIES PASS_REGULAR_EXPRESSION "antigravity-qualification:pass" TIMEOUT 300)
 # RFC-BPR-0125 milestone 3 ([[BPR-2146]] AC11 to AC13), through the window.

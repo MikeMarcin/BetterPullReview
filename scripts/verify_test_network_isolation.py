@@ -393,9 +393,9 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # only off Windows (`if(APPLE OR UNIX)`), so Windows never measures it.
     "application_review_seen_public_path": "private-desktop-root-refused",
     "application_local_draft_check_desktop_public_path": "fixture-git-command-failed",
-    # [[BPR-2509]]. A local draft's Draft Tour feedback, on the same Git
-    # worktree fixture as the check course above.
-    "application_local_draft_tour_draft_feedback_public_path": "unmeasured (registered on macOS)",
+    # [[BPR-2509]]. Build 144 Windows Debug passed directly and reported
+    # "FAILED: fixture git command" in the AppContainer.
+    "application_local_draft_tour_draft_feedback_public_path": "fixture-git-command-failed",
     "application_home_open_responsive_public_path": "private-desktop-root-refused",
     "application_prompt_facts_public_path": "private-data-root-refused",
     "application_review_report_public_path": "unmeasured (registered on macOS)",
@@ -1109,10 +1109,9 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # application_header_source_navigation does; pinned by that shape, not yet
     # measured contained on Windows.
     "application_syntax_delivery": "dos-volume-name",
-    # [[BPR-2471]] and [[BPR-2429]] registered these on main without an
-    # entry; pinned by [[BPR-2487]]'s full run.
-    "application_threads_im_in_public_path": "unmeasured (registered on macOS)",
-    "antigravity_qualification_course": "unmeasured (registered on macOS)",
+    # [[BPR-2471]]. Build 144 Windows Debug passed directly and reported
+    # "FAILED: private composed course root" in the AppContainer.
+    "application_threads_im_in_public_path": "private-course-root-refused",
 }
 # BPR-0573 integration audit at 0ff88046 listed source registrations with no
 # measured Windows exception, counted only as pending source inventory so they
