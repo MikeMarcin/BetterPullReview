@@ -205,7 +205,7 @@ namespace {
 		expect(opening.Rows.size() == 1U && opening.PullRequest == 0U, "a local draft is not said to be on GitHub");
 	}
 
-	/// [[BPR-NNNN]]. One rule for "this draft is on GitHub": an association
+	/// [[BPR-2507]]. One rule for "this draft is on GitHub": an association
 	/// (a pull request opened from GitHub into this worktree) or a linked
 	/// publication. Only the association alone hides the publish steps.
 	void test_a_draft_on_github()
@@ -237,7 +237,7 @@ namespace {
 		expect(!core::draft_associated_only(linked) && core::draft_pull_request_number(linked) == 41U, "linked and associated: the linked view stays");
 	}
 
-	/// [[BPR-NNNM]]. The worktree's push state is one Workflow row on a pull
+	/// [[BPR-2508]]. The worktree's push state is one Workflow row on a pull
 	/// request, offering Push only while commits wait; no row without the
 	/// author's own worktree.
 	void test_the_push_row()

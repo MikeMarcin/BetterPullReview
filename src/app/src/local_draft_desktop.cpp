@@ -828,7 +828,7 @@ namespace bpr::app {
 		}
 		Window.show_local_publication();
 		const auto& view = View->projection().Publishing;
-		// [[BPR-NNNN]]. A draft on GitHub already (associated with a pull
+		// [[BPR-2507]]. A draft on GitHub already (associated with a pull
 		// request opened from GitHub, or linked) has nothing to check.
 		const auto& draft = View->projection().Draft;
 		if (!view.Checking && !view.Creating && draft && !core::draft_on_github(*draft)) {

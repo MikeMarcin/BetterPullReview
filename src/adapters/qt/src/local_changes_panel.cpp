@@ -283,7 +283,7 @@ namespace bpr::qt {
 		Banner->setTextInteractionFlags(Qt::TextSelectableByMouse);
 		Banner->hide();
 		boxColumn->addWidget(Banner);
-		// [[BPR-NNNM]]. Where the branch stands against GitHub's, and Push,
+		// [[BPR-2508]]. Where the branch stands against GitHub's, and Push,
 		// are the Workflow drawer's push row now: this corner once held a
 		// second status line, Check Again and the raw push command, which
 		// read as a second publication area. The controls stay, unshown, as

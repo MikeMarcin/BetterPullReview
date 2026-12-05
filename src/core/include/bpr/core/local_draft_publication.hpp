@@ -34,7 +34,7 @@ namespace bpr::core {
 
 	// --- On GitHub ----------------------------------------------------------------
 
-	/// \brief [[BPR-NNNN]]. The draft is on GitHub: it is associated with a
+	/// \brief [[BPR-2507]]. The draft is on GitHub: it is associated with a
 	/// pull request (one opened from GitHub into this worktree, or one the
 	/// author chose), or BetterPullReview's own creation linked it.
 	/// \details The one rule the checklist, the publication area and the
@@ -42,12 +42,12 @@ namespace bpr::core {
 	/// pull request.
 	[[nodiscard]] auto draft_on_github(const local_draft& aDraft) noexcept -> bool;
 
-	/// \brief [[BPR-NNNN]]. The draft's pull request by number: its
+	/// \brief [[BPR-2507]]. The draft's pull request by number: its
 	/// association's, else its linked publication's; zero when it is not on
 	/// GitHub or the number is not recorded.
 	[[nodiscard]] auto draft_pull_request_number(const local_draft& aDraft) noexcept -> std::uint64_t;
 
-	/// \brief [[BPR-NNNN]]. The draft is on GitHub by association alone: no
+	/// \brief [[BPR-2507]]. The draft is on GitHub by association alone: no
 	/// creation of BetterPullReview's linked it. It has no publish steps to
 	/// show and no publication to check.
 	[[nodiscard]] auto draft_associated_only(const local_draft& aDraft) noexcept -> bool;

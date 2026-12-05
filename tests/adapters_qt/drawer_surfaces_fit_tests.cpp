@@ -1129,7 +1129,7 @@ namespace {
 						save(window, QStringLiteral("author-workflow-worktree-set-up-%1-%2").arg(QString::fromLatin1(name)).arg(width));
 					}
 					if (local) {
-						// [[BPR-NNNM]]. The branch row with Push and, the author
+						// [[BPR-2508]]. The branch row with Push and, the author
 						// having declined BetterPullReview's Git, the push to
 						// run by hand opened under Show command.
 						auto changes             = application::local_changes_projection{ };

@@ -136,7 +136,7 @@ def test_a_worktree_is_set_up(parent: Path) -> None:
            and f"worktree add -b {branch} {worktree} refs/remotes/origin/{branch}" in plan and "core.hooksPath=/dev/null" in plan,
            f"the dialog shows the two commands before they run: {plan}")
     expected = f"ATTENDED_AUTHOR_WORKTREE_SET_UP:location={worktree}:branch={branch}:pull-request=github.com/bpr-fixtures/conversations#418:mode=author:publish-steps=on-github:checked=0"
-    # [[BPR-NNNN]]. on-github: no publication area, Not on GitHub or Create
+    # [[BPR-2507]]. on-github: no publication area, Not on GitHub or Create
     # draft pull request; checked=0: no publication check ran.
     expect(line == expected, f"the window shows the new worktree's draft, in Author, on GitHub, unchecked: {line or log[-800:]}")
     expect(git(worktree, "rev-parse", "HEAD") == head and git(worktree, "symbolic-ref", "--short", "HEAD") == branch, "the worktree is on the pull request's branch at its head")

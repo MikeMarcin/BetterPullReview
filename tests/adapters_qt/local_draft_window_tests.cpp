@@ -218,7 +218,7 @@ namespace {
 		return words.join(QLatin1Char{ '\n' });
 	}
 
-	/// [[BPR-NNNN]], [[BPR-NNNM]]. A draft associated with a pull request
+	/// [[BPR-2507]], [[BPR-2508]]. A draft associated with a pull request
 	/// opened from GitHub into its worktree is on GitHub: Author's Workflow
 	/// drawer names it by number and offers nothing that publishes it. The
 	/// Changes tab's corner no longer holds a second publication area (a

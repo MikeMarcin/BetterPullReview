@@ -314,7 +314,7 @@ namespace bpr::qt {
 		auto* const statusLayout = new QVBoxLayout{ statusColumn };
 		statusLayout->setContentsMargins(0, 0, 0, 0);
 		WorkflowArea = new local_draft_workflow_area{ statusColumn };
-		// [[BPR-NNNM]]. The push row's Push is the Changes tab's own push.
+		// [[BPR-2508]]. The push row's Push is the Changes tab's own push.
 		WorkflowArea->set_push_dispatch([this] { LocalChanges->push_button()->click(); });
 		PublicationArea = new local_draft_publication_area{ statusColumn };
 		statusLayout->addWidget(WorkflowArea);
@@ -572,7 +572,7 @@ namespace bpr::qt {
 	{
 		LocalProjection = aProjection;
 		LocalChanges->present(aProjection);
-		// [[BPR-NNNM]]. The push to run by hand reaches the Workflow drawer's
+		// [[BPR-2508]]. The push to run by hand reaches the Workflow drawer's
 		// push row only when the author declined BetterPullReview's Git.
 		WorkflowArea->present_manual_push(aProjection.Active && aProjection.Declined && aProjection.Command ? text_of(aProjection.Command->Text) : QString{ });
 		if (!aProjection.Saved.empty() && aProjection.Saved == EditPath) {
@@ -855,7 +855,7 @@ namespace bpr::qt {
 		// [[BPR-2460]]. The publish steps (Not on GitHub, Create draft pull
 		// request, Check GitHub) are a local draft's. A pull request read
 		// from GitHub with no worktree has no draft: it is on GitHub, and
-		// the checklist's own row says so. [[BPR-NNNN]]: nor has a draft
+		// the checklist's own row says so. [[BPR-2507]]: nor has a draft
 		// associated with a pull request opened from GitHub into its
 		// worktree; the core's Publishable says which is which.
 		PublicationArea->setVisible(aAuthorMode.Checklist.Publishable);

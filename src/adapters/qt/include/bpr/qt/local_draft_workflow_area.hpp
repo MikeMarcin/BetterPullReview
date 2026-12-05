@@ -92,12 +92,12 @@ namespace bpr::qt {
 		void present_worktree(const application::author_worktree_projection& aWorktree);
 		/// \brief RFC-BPR-0133. The Review tour row's Prepare or Open tour.
 		void set_tour_dispatch(std::function<void()> aOpen);
-		/// \brief [[BPR-NNNM]]. The push row's Push and Compare with GitHub:
+		/// \brief [[BPR-2508]]. The push row's Push and Compare with GitHub:
 		/// the Changes tab's one push control, which pushes when commits wait
 		/// and reads GitHub's branch otherwise (the branch menu and Publish
 		/// update press it too).
 		void set_push_dispatch(std::function<void()> aPush);
-		/// \brief [[BPR-NNNM]]. The push to run by hand, when only a manual
+		/// \brief [[BPR-2508]]. The push to run by hand, when only a manual
 		/// push will do (the author declined BetterPullReview's Git); empty
 		/// otherwise. It stays behind Show command until asked for.
 		void present_manual_push(const QString& aCommand);

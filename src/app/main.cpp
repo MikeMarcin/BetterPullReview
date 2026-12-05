@@ -5855,7 +5855,7 @@ namespace {
 			if (!aWindow.showing_local_draft() || !draft || !draft->Association || aWindow.author_worktree_setup() != nullptr) {
 				return false;
 			}
-			// [[BPR-NNNN]]. The publication area under the checklist is judged
+			// [[BPR-2507]]. The publication area under the checklist is judged
 			// too: an associated draft is offered no push, check or creation.
 			const auto* const publication = aWindow.local_draft()->publication();
 			const auto        offered     = publication->isVisibleTo(aWindow.local_draft()->workflow_page()) || workflow->text().contains(QStringLiteral("Not on GitHub"))

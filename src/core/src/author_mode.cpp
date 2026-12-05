@@ -7,7 +7,7 @@
 
 namespace bpr::core {
 	namespace {
-		/// [[BPR-NNNN]]. The rule the publication and Workflow areas read too.
+		/// [[BPR-2507]]. The rule the publication and Workflow areas read too.
 		[[nodiscard]] auto linked(const local_draft& aDraft) noexcept -> bool { return draft_on_github(aDraft); }
 
 		/// The draft's pull request by number: its association, its
@@ -283,7 +283,7 @@ namespace bpr::core {
 		if (aFacts.Case == author_case::local_draft) {
 			add_publication(draft, aFacts.Branch, checklist.RequiredUnmet, checklist.Rows);
 		} else {
-			// [[BPR-NNNM]]. The pull request is on GitHub; what may not be is
+			// [[BPR-2508]]. The pull request is on GitHub; what may not be is
 			// the author's latest commits. One row says so, and offers Push
 			// only while commits wait.
 			if (aFacts.Push) {

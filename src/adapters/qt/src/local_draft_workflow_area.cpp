@@ -256,7 +256,7 @@ namespace bpr::qt {
 		}
 
 		/// A row's short state, in the author's words.
-		/// [[BPR-NNNM]]. The push row's words: where the worktree's branch
+		/// [[BPR-2508]]. The push row's words: where the worktree's branch
 		/// stands against the pull request's on GitHub.
 		[[nodiscard]] auto push_state_words(const std::optional<core::local_push_state> aState) -> QString
 		{
@@ -578,7 +578,7 @@ namespace bpr::qt {
 		const auto& view = Projection.Workflow;
 		// The publication's own link: what its follow-up needs (the core refuses it otherwise).
 		const auto linked = Projection.Draft && Projection.Draft->Publication && Projection.Draft->Publication->Journal.Phase == core::local_publication_phase::linked;
-		// [[BPR-NNNN]]. On GitHub by the checklist's rule: linked, or associated
+		// [[BPR-2507]]. On GitHub by the checklist's rule: linked, or associated
 		// with a pull request opened from GitHub. Nothing offers to publish it.
 		const auto draftOnGitHub = Projection.Draft && core::draft_on_github(*Projection.Draft);
 		const auto external      = Projection.Draft && Projection.Draft->Workflow && Projection.Draft->Workflow->Publisher == core::workflow_publisher::external;
@@ -757,7 +757,7 @@ namespace bpr::qt {
 						->setToolTip(QObject::tr("A folder where this pull request's branch is already checked out."));
 				}
 			}
-			// [[BPR-NNNM]]. Push, on the push row (a pull request's) or the
+			// [[BPR-2508]]. Push, on the push row (a pull request's) or the
 			// branch row (a local draft's), only while commits wait to go;
 			// the command itself only when the push must be run by hand.
 			const auto pushHere = pushRow || (entry.Id == "branch" && entry.Mark != core::checklist_mark::observed);

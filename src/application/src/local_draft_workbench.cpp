@@ -1822,7 +1822,7 @@ namespace bpr::application {
 
 		void check_publication(const bool aTour)
 		{
-			// [[BPR-NNNN]]. A draft on GitHub already is not checked for
+			// [[BPR-2507]]. A draft on GitHub already is not checked for
 			// creation: the pull request exists, so no provider is asked and
 			// no "cannot create pull requests on this host" can come back.
 			if (Projection.Draft && core::draft_on_github(*Projection.Draft)) {

@@ -142,7 +142,7 @@ namespace bpr::qt {
 			}
 			return line;
 		}
-		// [[BPR-NNNN]]. A pull request opened from GitHub into this worktree
+		// [[BPR-2507]]. A pull request opened from GitHub into this worktree
 		// is on GitHub already: nothing here created it or will.
 		if (core::draft_associated_only(draft)) {
 			return QObject::tr("Pull request #%1 is on GitHub, opened here from GitHub.").arg(draft.Association->Number);
@@ -351,7 +351,7 @@ namespace bpr::qt {
 		const auto  busy  = view.Checking || view.Creating || aProjection.Busy;
 		const auto* plan  = draft != nullptr && draft->Publication ? &draft->Publication->Plan : nullptr;
 		const auto  phase = draft != nullptr && draft->Publication ? draft->Publication->Journal.Phase : core::local_publication_phase::prepared;
-		// [[BPR-NNNN]]. The checklist's rule: an associated draft is on GitHub
+		// [[BPR-2507]]. The checklist's rule: an associated draft is on GitHub
 		// too, so it is never offered the push, the check or the creation.
 		const auto  linked = draft != nullptr && core::draft_on_github(*draft);
 		const auto* link   = phase == core::local_publication_phase::linked && draft->Publication->Journal.Link ? &*draft->Publication->Journal.Link : nullptr;
