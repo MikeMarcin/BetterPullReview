@@ -556,16 +556,18 @@ try {
 		expect(!phase(*window).has_value() && window->showing_home(), "the click only selects");
 		expect(queueSelected() && recent->selectedItems().isEmpty(),
 			   "the queue's row is Home's one selection; Recently viewed selects nothing");
-		const auto highlight       = recent->palette().color(QPalette::Active, QPalette::Highlight);
-		const auto queuedHighlight = queued().View->palette().color(QPalette::Active, QPalette::Highlight);
+		// [[BPR-2515]]. The selection is the row delegate's own ground, on
+		// which the row keeps its state colours.
+		const auto queuedView      = queued().View;
+		const auto queuedSelection = qt::home_selection_ground(queuedView->palette(), QPalette::Active, queuedView->hasFocus(),
+															   dynamic_cast<qt::home_row_delegate*>(queuedView->itemDelegate())->state_colours());
 		const auto selectedGround  = ground(*window, queued);
-		if (!near_colour(selectedGround, queuedHighlight, 24)) {
+		if (!near_colour(selectedGround, queuedSelection, 6)) {
 			std::cerr << "HOME_SELECTION_COLOUR actual=" << selectedGround.name().toStdString()
-					  << " expected=" << queuedHighlight.name().toStdString() << " tolerance=24 selected=" << queueSelected() << '\n';
+					  << " expected=" << queuedSelection.name().toStdString() << " tolerance=6 selected=" << queueSelected() << '\n';
 		}
-		expect(near_colour(selectedGround, queuedHighlight, 24),
-			   "the selected row keeps the native selection colour");
-		expect(!near_colour(ground(*window, recentEntry), highlight, 24), "the open review is not painted in the selection colour");
+		expect(near_colour(selectedGround, queuedSelection, 6), "the selected row is the selection's ground");
+		expect(!near_colour(ground(*window, recentEntry), queuedSelection, 6), "the open review is not painted in the selection's ground");
 		expect(near_colour(ground(*window, recentEntry), recent->palette().color(QPalette::Active, QPalette::Base), 6),
 			   "the open review's Recently viewed row keeps the list's ground");
 		renders(aName);
@@ -574,7 +576,9 @@ try {
 		window_system_click(recentEntry);
 		expect(!phase(*window).has_value() && recent->item(recentRow())->isSelected() && !queued().View->selectionModel()->hasSelection(),
 			   "a click on Recently viewed moves the one selection there");
-		expect(near_colour(ground(*window, recentEntry), highlight, 24), "selected, the open review is the native selection");
+		const auto recentSelection = qt::home_selection_ground(recent->palette(), QPalette::Active, recent->hasFocus(),
+															   dynamic_cast<qt::home_row_delegate*>(recent->itemDelegate())->state_colours());
+		expect(near_colour(ground(*window, recentEntry), recentSelection, 6), "selected, the open review is the selection's ground");
 		renders(aName + QStringLiteral("-recent-selected"));
 		window_system_click(queued);
 		expect(queueSelected() && recent->selectedItems().isEmpty(), "and back to the queue");

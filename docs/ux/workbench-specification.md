@@ -1241,7 +1241,14 @@ a narrow column, and RFC-BPR-0032 gives it one job per row.
   and defect inks). Otherwise colour means state and nothing else: the reason word, and
   either a 3-point mark at the row's left or the rail of the panel holding
   it. The rail and header of My pull requests are the one section colour. Row text wraps rather than eliding, and the style paints its own
-  selection, hover and focus.
+  hover. A selected row keeps every ink it has at rest ([[BPR-2515]], the
+  owner, 2026-12-05: "I dont like that we lose all color when we select a
+  PR."): its ground is the theme's selection colour over Base at the most
+  strength on which text keeps 4.5:1 and the quiet ink and state colours
+  3:1, so a theme's code-selection colour stays nearly whole and a saturated
+  system accent becomes a wash, and lighter without the keyboard. The row
+  with the keyboard carries a 2-point ring of the selection colour, deepened
+  toward the text until it holds 3:1 on the selection.
 - **One selection, and the open review** ([[BPR-1365]], the owner,
   2026-10-09: "Separate problem: the color of recent is the same as the
   color of selected."). Home shows one selection, in the list that last took
@@ -1250,13 +1257,12 @@ a narrow column, and RFC-BPR-0032 gives it one job per row.
   others keep their current row, so they still know which row Return and the
   row menu mean, but select nothing, and a publication of Recently viewed or
   Review Cycles never selects a row in a list that does not have the
-  keyboard. The selection is the style's own, in the theme's selection
-  colour. The queue row of the review this window has open is drawn
+  keyboard. The selection is the theme's selection colour, as above. The queue row of the review this window has open is drawn
   quietly, never with the selection's fill. Unselected, its ground
   is the theme's current-line tint (AlternateBase) and it carries a
   **Reviewing** tag in neutral ink in a thin outline beside the time.
-  Selected, it is the style's selection like any other row, and the tag
-  takes the selected ink. Its accessible description begins "Reviewing in
+  Selected, it takes the selection like any other row, and the tag
+  keeps its neutral ink. Its accessible description begins "Reviewing in
   this window". [[BPR-1843]]: a Recently viewed row carries no tag and no
   tint (the owner, 2026-11-03, found it confusing); the Active review card
   above the lists says what is open. With a review cycle
@@ -3968,7 +3974,7 @@ it always was. The UI does not infer support from host name or version.
 
 ## Draft status on Home
 
-[RFC-BPR-0067](../rfcs/RFC-BPR-0067-home-draft-pull-requests.md) adds a neutral outlined **Draft** chip immediately before a draft PR’s identity/title in every queue section and Recently viewed. It uses the row’s native font and selection ink, remains complete while the identity/title wrap, and adds no action or keyboard stop. Accessible row text says draft pull request before its identity. Only last accepted exact-authority metadata establishes it: ready removes it, unknown (including older stored entries) has no chip, and cached rows retain it under existing freshness reporting. Account chips, Reviewing, attention, actions, opening and authored section placement retain their behavior.
+[RFC-BPR-0067](../rfcs/RFC-BPR-0067-home-draft-pull-requests.md) adds a neutral outlined **Draft** chip immediately before a draft PR’s identity/title in every queue section and Recently viewed. It uses the row’s native font and ink, selected or not, remains complete while the identity/title wrap, and adds no action or keyboard stop. Accessible row text says draft pull request before its identity. Only last accepted exact-authority metadata establishes it: ready removes it, unknown (including older stored entries) has no chip, and cached rows retain it under existing freshness reporting. Account chips, Reviewing, attention, actions, opening and authored section placement retain their behavior.
 
 ## My review on Home rows
 
@@ -3989,8 +3995,8 @@ chip's small radius. Its mark and word are:
 
 The word says the verdict without colour. The mark's colour is a second,
 narrow exception to colour meaning state on Home, in the same accepted and
-defect inks as lines added and removed. A selected row keeps the style's
-selected ink. The chip is complete and never elided. The second line's text
+defect inks as lines added and removed. A selected row keeps the mark's
+colour ([[BPR-2515]]). The chip is complete and never elided. The second line's text
 begins beside it and wraps back under it to the row's left edge, so a narrow
 row keeps its whole width for the text. A row with room for fewer than twelve
 characters beside the chip gives the chip a line of its own, with the text
