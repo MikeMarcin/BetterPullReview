@@ -1095,21 +1095,19 @@ namespace bpr::qt {
 		};
 		if (Modality != nullptr) {
 			// [[BPR-2197]]. The switcher folds as the drawer tabs do, through
-			// the shared fold: the widest face beside which the whole name
-			// fits. When none does, the open mode keeps its name while a title
-			// of the row's minimum still fits beside it; the last face is the
-			// glyphs alone. So the other modes' names yield before the title
-			// is cut, and the open mode's name before the title is lost. Each
+			// the shared fold, widest face first; the last is the glyphs
+			// alone. [[BPR-NNNN]]. Every mode keeps its name while the title
+			// keeps its share (or shows whole): a long title elides rather
+			// than fold the modes on a wide window. Then the open mode keeps
+			// its name while a title of the row's minimum still fits. Each
 			// face is measured with the toolbar remeasured, from the widest,
 			// and the room only shrinks as the window narrows, so no face
 			// returns at a narrower width and a resize never alternates.
-			const auto whole  = strip_identity_whole_width();
-			const auto titled = strip_identity_titled_width();
-			const auto fits   = [this, whole, titled, &remeasure](const fold_face aFace) {
+			const auto name = strip_identity_name_widths();
+			const auto fits = [this, &name, &remeasure](const fold_face aFace) {
 				Modality->set_face(aFace);
 				remeasure();
-				const auto room = strip_identity_budget();
-				return room >= whole || (aFace == fold_face::open_named && room >= titled);
+				return switcher_face_fits(aFace, strip_identity_budget(), name);
 			};
 			Modality->set_face(choose_fold_face({ fold_face::names_keyed, fold_face::names, fold_face::open_named, fold_face::glyphs }, fits));
 			remeasure();

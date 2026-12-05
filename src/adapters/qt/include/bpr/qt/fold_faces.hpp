@@ -60,6 +60,46 @@ namespace bpr::qt {
 		return aShown.isEmpty() ? QStringLiteral("%1\n%2").arg(aName, aAbout) : aAbout;
 	}
 
+	/// \brief [[BPR-NNNN]]. The widths the title row's pull request name asks
+	/// for in its three title forms; each is 0 while the name is hidden.
+	struct switcher_name_widths
+	{
+		/// The whole name, every word of the title.
+		int Whole = 0;
+		/// Repository and number with a title of the row's share
+		/// (`identity_title_share`): room enough to read what the pull
+		/// request is about.
+		int Shared = 0;
+		/// Repository and number with a title of the row's minimum
+		/// (`identity_title_minimum`).
+		int Titled = 0;
+	};
+
+	/// \brief [[BPR-NNNN]]. Whether the mode switcher may show `aFace` when
+	/// the name has `aRoom` pixels beside it.
+	///
+	/// \details Every mode's name, with or without its key, shows while the
+	/// name keeps the title's share or the whole title, whichever is less;
+	/// past that the title elides, and a long title no longer takes the
+	/// modes' names. The open mode alone keeps its name while a title of the
+	/// row's minimum still fits; the glyphs always do.
+	[[nodiscard]] constexpr auto switcher_face_fits(const fold_face aFace, const int aRoom, const switcher_name_widths& aName) noexcept -> bool
+	{
+		const auto least = [aRoom, &aName](const int aTitled) {
+			return aRoom >= aName.Whole || aRoom >= aTitled;
+		};
+		switch (aFace) {
+		case fold_face::names_keyed:
+		case fold_face::names:
+			return least(aName.Shared);
+		case fold_face::open_named:
+			return least(aName.Titled);
+		case fold_face::glyphs:
+			return true;
+		}
+		return true;
+	}
+
 	/// \brief The first of `aFaces`, widest first, for which `aFits` holds;
 	/// the last when none does.
 	///

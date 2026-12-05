@@ -1,6 +1,6 @@
 {
   "schema": "bpr.workbench-cases.v1",
-  "source_sha256": "d4c75de4e03e1b8a1ce77df459ef7fc8909366d2416324cd01e9800df1652684",
+  "source_sha256": "c1ac0f9ea30aba60a303454ecb111f39bcecbe9b168b386683e7fa04a6be1f6e",
   "baseline_source_sha256": "494549614119eb58a6236503e29b5a64b0e6649b4f1dfed6a7106d1a27510b91",
   "preconditions": "Each row retains its own QApplication lifetime, original case order, fresh widgets and its original scale. NDEBUG and MSVC iterator diagnostics are configuration preconditions, never interchangeable evidence. The default has no NDEBUG branch and no asserted latency budget; 100ms is exclusive --conversation-reveal only.",
   "selector_cases": {
@@ -107,6 +107,7 @@
       "test_open_on_github_beside_the_title",
       "test_strip_identity_stays_at_every_width",
       "test_the_switcher_folds_to_glyphs",
+      "test_a_long_title_leaves_the_modes_their_names",
       "test_review_bar_geometry_is_stable_while_working",
       "test_the_review_bar_yields_dates_then_words",
       "test_the_floor_follows_the_review_bar",
@@ -216,6 +217,7 @@
       "test_title_row_settles_on_content_publication",
       "test_strip_identity_stays_at_every_width",
       "test_the_switcher_folds_to_glyphs",
+      "test_a_long_title_leaves_the_modes_their_names",
       "test_render_the_switcher_fold",
       "test_navigation_label_spacing",
       "test_review_bar_geometry_is_stable_while_working",

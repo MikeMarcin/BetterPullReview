@@ -2571,8 +2571,10 @@ namespace {
 			expect(!(titleGone && title), "the title yields once and does not return at a narrower width");
 			expect(!(ownerGone && owner), "the owner yields once and does not return at a narrower width");
 			expect(owner || !title, "the title yields before the owner");
-			expect(!(face == qt::fold_face::names_keyed || face == qt::fold_face::names) || window.identity_label()->text() == window.identity_label()->toolTip(),
-				   "while the other modes keep their names, the whole name shows: the title is cut only after they have gone");
+			// [[BPR-NNNN]]. The modes keep their names while the title keeps
+			// its share: it elides, and is never dropped, beside them.
+			expect(!(face == qt::fold_face::names_keyed || face == qt::fold_face::names) || title,
+				   "while the other modes keep their names, the name keeps its title, whole or elided");
 			titleGone = titleGone || !title;
 			ownerGone = ownerGone || !owner;
 			if (face == qt::fold_face::names_keyed) {
@@ -2688,8 +2690,10 @@ namespace {
 				seen[static_cast<std::size_t>(face)] = true;
 				expect(face >= previous, "no face returns at a narrower width");
 				previous = face;
-				expect(face == qt::fold_face::open_named || face == qt::fold_face::glyphs || text == window.identity_label()->toolTip(),
-					   "the other modes' names show only beside the whole name");
+				// [[BPR-NNNN]]. A long title elides beside every mode's name
+				// rather than fold them; it is never dropped beside them.
+				expect(face == qt::fold_face::open_named || face == qt::fold_face::glyphs || text.contains(title.left(6)),
+					   "the other modes' names show only beside the title, whole or elided");
 				for (std::size_t index = 0U; index < qt::review_modality_count; ++index) {
 					const auto  which  = static_cast<qt::review_modality>(index);
 					auto* const button = modality->button(which);
@@ -2724,7 +2728,8 @@ namespace {
 			if (longTitle) {
 				window.resize(1'600, 820);
 				process_events();
-				expect(window.identity_label()->text() == window.identity_label()->toolTip(), "at 1600 the long title shows whole");
+				expect(modality->face() == qt::fold_face::names_keyed && window.identity_label()->toolTip().contains(title),
+					   "at 1600 every mode keeps its name and key beside the long title, whole in the tooltip");
 				window.resize(960, 820);
 				process_events();
 				expect(modality->face() >= qt::fold_face::open_named, "at 960 a long name has the open mode named or the glyphs alone");
@@ -2768,6 +2773,70 @@ namespace {
 			window.hide();
 		}
 		expect(std::ranges::all_of(seen, [](const bool aSeen) { return aSeen; }), "the design's widths reach every face");
+	}
+
+	/// [[BPR-NNNN]]. A long title takes what the modes leave, not the modes'
+	/// names: on a full-screen MacBook Pro window (1512 and 1728 points) every
+	/// mode keeps its name and key and the title elides, whole in its
+	/// tooltip. Only a window too narrow for the names beside
+	/// a readable title folds the switcher.
+	void test_a_long_title_leaves_the_modes_their_names()
+	{
+		const auto title = QStringLiteral(
+			"Cancel outstanding repository searches promptly whenever the query text changes, keep every result that already arrived, "
+			"and report the partial count in the status line so reviewers can tell a slow index from an empty one");
+		for (const auto author : { false, true }) {
+			qt::workbench_window window;
+			window.resize(1'920, 820);
+			window.show();
+			process_events();
+			window.set_pull_request_page_dispatch([](const application::pull_request_page_intent&) { return core::markdown_link_result::opened; });
+			window.publish(application::github_presentation_update{
+				.PullRequest = application::github_pull_request_projection{
+					.Owner           = "bpr-fixtures",
+					.RepositoryName  = "engine",
+					.Number          = core::pull_request_number{ 214U },
+					.Title           = title.toStdString(),
+					.MarkdownContext = page_context(1U),
+				},
+			});
+			window.publish(every_primary_command_offered());
+			window.set_pull_request_author_case(author ? std::optional{ core::author_case::open_pull_request } : std::nullopt);
+			process_events();
+			auto* const modality = window.modality();
+			for (const auto width : { 1'728, 1'512 }) {
+				window.resize(width, 820);
+				process_events();
+				const auto text = window.identity_label()->text();
+				std::cout << "LONG_TITLE_ROW:" << (author ? "five" : "four") << ':' << width << ':' << static_cast<int>(modality->face()) << ':' << modality->width() << ':'
+						  << window.identity_label()->width() << ':' << text.toStdString() << '\n';
+				expect(modality->face() == qt::fold_face::names_keyed, "at a full-screen MacBook Pro width every mode keeps its name and key beside a long title");
+				for (std::size_t index = 0U; index < qt::review_modality_count; ++index) {
+					const auto which = static_cast<qt::review_modality>(index);
+					if (which == qt::review_modality::author && !author) {
+						continue;
+					}
+					expect(modality->button(which)->text().startsWith(qt::review_modality_title(which)) && modality->button(which)->icon().isNull(),
+						   "each mode shows its whole name, not its glyph");
+				}
+				const auto shownTitle = text.mid(text.indexOf(QStringLiteral("Cancel outstanding")));
+				expect(window.identity_label()->isVisible() && text.contains(QStringLiteral("#214")) && text.contains(QStringLiteral("Cancel outstanding"))
+						   && text.endsWith(QChar{ 0x2026 }) && !text.contains(title),
+					   "the long title elides at its end in what the modes leave");
+				expect(window.identity_label()->toolTip().contains(title), "the whole title stays in the name's tooltip");
+				expect(window.identity_label()->fontMetrics().horizontalAdvance(shownTitle) >= 240, "the elided title keeps a readable share of the row");
+			}
+			// Too narrow for every name beside a readable title: the switcher
+			// folds, open mode named or glyphs, and the number stays.
+			window.resize(1'000, 820);
+			process_events();
+			std::cout << "LONG_TITLE_ROW:" << (author ? "five" : "four") << ":1000:" << static_cast<int>(modality->face()) << ':' << modality->width() << ':'
+					  << window.identity_label()->text().toStdString() << '\n';
+			expect(modality->face() == qt::fold_face::open_named || modality->face() == qt::fold_face::glyphs,
+				   "at 1000 a long title folds the switcher to the open mode's name or the glyphs");
+			expect(window.identity_label()->text().contains(QStringLiteral("#214")), "the name keeps its number when the switcher folds");
+			window.hide();
+		}
 	}
 
 	/// [[BPR-2197]]. The title row at the widths `BPR_TITLE_FOLD_RENDER_WIDTHS`
@@ -27258,6 +27327,8 @@ auto main(int argc, char** argv) -> int
 		runCase("test_open_on_github_beside_the_title", &test_open_on_github_beside_the_title);
 		runCase("test_strip_identity_stays_at_every_width", &test_strip_identity_stays_at_every_width);
 		runCase("test_the_switcher_folds_to_glyphs", &test_the_switcher_folds_to_glyphs);
+
+		runCase("test_a_long_title_leaves_the_modes_their_names", &test_a_long_title_leaves_the_modes_their_names);
 		runCase("test_review_bar_geometry_is_stable_while_working", &test_review_bar_geometry_is_stable_while_working);
 		runCase("test_the_review_bar_yields_dates_then_words", &test_the_review_bar_yields_dates_then_words);
 		runCase("test_the_floor_follows_the_review_bar", &test_the_floor_follows_the_review_bar);
@@ -27407,6 +27478,8 @@ auto main(int argc, char** argv) -> int
 	runCase("test_title_row_settles_on_content_publication", &test_title_row_settles_on_content_publication);
 	runCase("test_strip_identity_stays_at_every_width", &test_strip_identity_stays_at_every_width);
 	runCase("test_the_switcher_folds_to_glyphs", &test_the_switcher_folds_to_glyphs);
+
+	runCase("test_a_long_title_leaves_the_modes_their_names", &test_a_long_title_leaves_the_modes_their_names);
 	runCase("test_render_the_switcher_fold", &test_render_the_switcher_fold);
 	runCase("test_navigation_label_spacing", &test_navigation_label_spacing);
 	runCase("test_review_bar_geometry_is_stable_while_working", &test_review_bar_geometry_is_stable_while_working);
