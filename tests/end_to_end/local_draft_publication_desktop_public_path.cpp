@@ -277,10 +277,16 @@ try {
 	for (const auto& row : steps) {
 		std::cout << "STEP " << row.toStdString() << '\n';
 	}
-	expect(area->headline()->text() == QStringLiteral("Not on GitHub") && area->state()->text().contains(QStringLiteral("is not on GitHub")) && area->push_command()->isVisibleTo(page->workflow_page())
-			   && area->push_command()->text().startsWith(QStringLiteral("git -C ")) && area->push_command()->text().contains(QStringLiteral("https://github.com/acme/engine.git"))
-			   && !area->create_button()->isVisibleTo(page->workflow_page()),
-		   "AC01: the push is named and Create Draft PR is not offered");
+	expect(area->headline()->text() == QStringLiteral("Not on GitHub") && area->state()->text().contains(QStringLiteral("is not on GitHub")) && !area->create_button()->isVisibleTo(page->workflow_page()),
+		   "AC01: the branch is not on GitHub and Create Draft PR is not offered");
+	// [[BPR-NNNN]]. The push to run by hand is behind Show command, with Copy.
+	expect(!area->push_command()->isVisibleTo(page->workflow_page()) && !area->copy_button()->isVisibleTo(page->workflow_page()) && area->show_push_button()->isVisibleTo(page->workflow_page())
+			   && area->show_push_button()->text() == QStringLiteral("Show command"),
+		   "the push is behind Show command");
+	area->show_push_button()->click();
+	expect(area->push_command()->isVisibleTo(page->workflow_page()) && area->copy_button()->isVisibleTo(page->workflow_page()) && area->show_push_button()->text() == QStringLiteral("Hide command")
+			   && area->push_command()->text().startsWith(QStringLiteral("git -C ")) && area->push_command()->text().contains(QStringLiteral("https://github.com/acme/engine.git")),
+		   "AC01: Show command names the push, with Copy");
 	expect(steps.size() == 3U && steps[0] == QStringLiteral("Waiting: Push feature/cancel") && steps[1] == QStringLiteral("Waiting: Create the draft pull request")
 			   && steps[2] == QStringLiteral("Waiting: Publish the tour"),
 		   "the three steps, in the accepted step list");

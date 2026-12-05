@@ -37,6 +37,8 @@ namespace bpr::qt {
 	/// draft pull request, publish the tour) in RFC-BPR-0099's step list, the
 	/// push to run when the pushed branch is not the candidate, Create Draft
 	/// PR once it is, a failure in the error role (X18), and what is sent.
+	/// [[BPR-NNNN]]. The push to run stays behind Show command, with Copy,
+	/// and is offered only when the author must run it by hand.
 	/// \details It decides nothing and performs no effect; BPR pushes nothing.
 	/// The tour goes with the pull request when the draft has stops; it is
 	/// published from the pull request's Tour (X20).
@@ -47,6 +49,11 @@ namespace bpr::qt {
 
 		void set_dispatch(local_draft_publication_dispatch aDispatch);
 		void present(const application::local_draft_workbench_projection& aProjection);
+		/// \brief Whether the author must run the push by hand: the window
+		/// offers no Push of its own (no worktree read, BetterPullReview's
+		/// Git declined, or nothing it may push). Only then is Show command
+		/// offered.
+		void set_push_by_hand(bool aByHand);
 
 		[[nodiscard]] auto headline() const noexcept -> QLabel* { return Headline; }
 		[[nodiscard]] auto state() const noexcept -> QLabel* { return State; }
@@ -54,6 +61,7 @@ namespace bpr::qt {
 		[[nodiscard]] auto create_button() const noexcept -> QPushButton* { return Create; }
 		[[nodiscard]] auto push_command() const noexcept -> QLineEdit* { return Push; }
 		[[nodiscard]] auto copy_button() const noexcept -> QPushButton* { return Copy; }
+		[[nodiscard]] auto show_push_button() const noexcept -> QPushButton* { return ShowPush; }
 		[[nodiscard]] auto associate_button() const noexcept -> QPushButton* { return Associate; }
 		[[nodiscard]] auto steps() const noexcept -> tour_step_list* { return Steps; }
 		[[nodiscard]] auto banner() const noexcept -> tour_publication_banner_view* { return Banner; }
@@ -63,14 +71,19 @@ namespace bpr::qt {
 
 	private:
 		[[nodiscard]] auto                            follows_tour() const -> bool;
+		void                                          present_push();
 		local_draft_publication_dispatch              Dispatch;
 		application::local_draft_workbench_projection Projection;
-		QLabel*                                       Headline     = nullptr;
-		QLabel*                                       State        = nullptr;
-		QPushButton*                                  Check        = nullptr;
-		QPushButton*                                  Create       = nullptr;
-		QLineEdit*                                    Push         = nullptr;
-		QPushButton*                                  Copy         = nullptr;
+		QLabel*                                       Headline   = nullptr;
+		QLabel*                                       State      = nullptr;
+		QPushButton*                                  Check      = nullptr;
+		QPushButton*                                  Create     = nullptr;
+		QLineEdit*                                    Push       = nullptr;
+		QPushButton*                                  Copy       = nullptr;
+		QPushButton*                                  ShowPush   = nullptr;
+		bool                                          PushByHand = true;
+		bool                                          PushShown  = false;
+		std::string                                   PushDraft;
 		QWidget*                                      Existing     = nullptr;
 		QLabel*                                       ExistingText = nullptr;
 		QPushButton*                                  Associate    = nullptr;

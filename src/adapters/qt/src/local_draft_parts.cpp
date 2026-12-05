@@ -575,6 +575,10 @@ namespace bpr::qt {
 		// [[BPR-2508]]. The push to run by hand reaches the Workflow drawer's
 		// push row only when the author declined BetterPullReview's Git.
 		WorkflowArea->present_manual_push(aProjection.Active && aProjection.Declined && aProjection.Command ? text_of(aProjection.Command->Text) : QString{ });
+		// [[BPR-NNNN]]. The publish steps' push is the author's to run only
+		// when the window offers no Push of its own: no worktree read, its
+		// Git declined, or nothing it may push.
+		PublicationArea->set_push_by_hand(!(aProjection.Active && !aProjection.Declined && aProjection.Push.Offered));
 		if (!aProjection.Saved.empty() && aProjection.Saved == EditPath) {
 			// The disk now holds what was saved: that is what the next Save checks against.
 			const auto text = Editor->text();
