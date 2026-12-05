@@ -1426,6 +1426,11 @@ namespace bpr::app {
 		}
 		TourRun        = *run;
 		TourRunStarted = std::chrono::steady_clock::now();
+		// [[BPR-NNNN]]. Another request of the tour puts Draft Tour's last
+		// outcome away.
+		if (aKind != core::tour_agent_request::draft_tour) {
+			advance_tour_draft(core::draft_tour_event::put_away);
+		}
 		TourInvocation.reset();
 		TourWorkspacePath.clear();
 		TourWorkspaceHead.reset();
@@ -1618,9 +1623,9 @@ namespace bpr::app {
 		}
 		if (TourDraftPending) {
 			TourDraftPending = false;
-			Window->tour_editor()->show_tour_draft_failure(aReason == "agent_context_too_large"
-															   ? QStringLiteral("This pull request is too large to describe to the agent in one request.")
-															   : QStringLiteral("The selected agent can't draft with read-only tools. Choose Claude or Codex with the agent picker in the window's footer."));
+			advance_tour_draft(core::draft_tour_event::failed, 0U,
+							   aReason == "agent_context_too_large" ? "This pull request is too large to describe to the agent in one request."
+																	: "The selected agent can't draft with read-only tools. Choose Claude or Codex with the agent picker in the window's footer.");
 		}
 		present_tour_session();
 		if (!PendingWriting) {
@@ -1880,6 +1885,7 @@ namespace bpr::app {
 			TourAgent = core::tour_agent_session{ .LastRun = TourAgent.LastRun };
 			TourProposal.reset();
 			TourAnchorFiles.clear();
+			TourDraftProgress = core::draft_tour_progress{ };
 		}
 		TourConversationDraft = draft->Id;
 	}
@@ -2408,6 +2414,7 @@ namespace bpr::app {
 		TourAgent     = core::tour_agent_session{ .LastRun = TourAgent.LastRun };
 		TourProposal.reset();
 		TourAnchorFiles.clear();
+		TourDraftProgress = core::draft_tour_progress{ };
 		Window->tour_editor()->show_writing_notice({ });
 		if (const auto thread = Window->tour_editor()->side_chat()->current()) {
 			observe_tour_native_history(*thread);
@@ -2603,18 +2610,22 @@ namespace bpr::app {
 		if (!dispatch_tour_run(*agent, core::tour_agent_request::draft_tour, "Draft Tour", parts.Message, std::nullopt)) {
 			TourDraftPending = false;
 			Window->tour_editor()->show_tour_draft_failure(QStringLiteral("The tour session could not start this request."));
+			return;
 		}
+		// [[BPR-NNNN]]. The click says at once, under it, that it drafts.
+		advance_tour_draft(core::draft_tour_event::started);
 	}
 
 	void github_application::implementation::finish_tour_draft(const std::optional<core::tour_agent_run_id> aRun, const application::agent_run_result& aResult, const QString& aWords)
 	{
 		if (aResult.Outcome == application::agent_run_outcome::cancelled) {
 			Window->tour_editor()->show_writing_notice(QStringLiteral("Drafting stopped. Nothing in the tour changed."));
+			advance_tour_draft(core::draft_tour_event::stopped);
 			return;
 		}
 		if (aResult.Outcome != application::agent_run_outcome::success) {
 			Window->tour_editor()->show_writing_notice({ });
-			Window->tour_editor()->show_tour_draft_failure(aWords);
+			advance_tour_draft(core::draft_tour_event::failed, 0U, aWords.toStdString());
 			return;
 		}
 		const auto  answer = aResult.AssistantItems.empty() ? std::nullopt : application::decode_tour_draft_answer(aResult.AssistantItems.back());
@@ -2622,7 +2633,7 @@ namespace bpr::app {
 		const auto* snap   = WindowRead->accepted_snapshot() ? &*WindowRead->accepted_snapshot() : nullptr;
 		if (!answer || !draft || snap == nullptr || !aRun) {
 			Window->tour_editor()->show_writing_notice({ });
-			Window->tour_editor()->show_tour_draft_failure(QStringLiteral("The agent's answer wasn't a tour this app can read. Nothing in the tour changed."));
+			advance_tour_draft(core::draft_tour_event::failed, 0U, "The agent's answer wasn't a tour this app can read. Nothing in the tour changed.");
 			return;
 		}
 		// [[BPR-1900]], owner 2026-11-06: stops strongly prefer the change;
@@ -2647,6 +2658,17 @@ namespace bpr::app {
 		static_cast<void>(core::note_finished_tour_run(TourAgent, *aRun, core::left_out_entries(*TourProposal)));
 		Window->tour_editor()->show_writing_notice(TourProposal->Items.empty() ? QStringLiteral("The agent proposed nothing for this tour.")
 																			   : QStringLiteral("A proposed tour is ready to review. Nothing changes until you apply it."));
+		advance_tour_draft(core::draft_tour_event::answered, TourProposal->Items.size());
+	}
+
+	void github_application::implementation::advance_tour_draft(const core::draft_tour_event aEvent, const std::size_t aProposed, const std::string_view aFailure)
+	{
+		if (auto next = core::advance_draft_tour(TourDraftProgress, aEvent, aProposed, aFailure)) {
+			TourDraftProgress = std::move(*next);
+		}
+		if (Window != nullptr && !local_tour_shown()) {
+			Window->tour_editor()->present_draft_tour(TourDraftProgress);
+		}
 	}
 
 	/// [[BPR-1900]]. The author accepts (with their edit) or discards one
@@ -2800,8 +2822,17 @@ namespace bpr::app {
 					return aRun.ConversationScope != key || (selected != TourSelectedConversations.end() && aRun.Conversation != selected->second);
 				});
 			}
+			// [[BPR-NNNN]]. A proposal decided to its last part puts Draft
+			// Tour's line away.
+			if (TourDraftProgress.Phase == core::draft_tour_phase::proposed
+				&& (!TourProposal || std::ranges::none_of(TourProposal->Items, [](const core::tour_proposal_item& aItem) { return aItem.Decision == core::tour_proposal_decision::pending; }))) {
+				if (auto next = core::advance_draft_tour(TourDraftProgress, core::draft_tour_event::put_away)) {
+					TourDraftProgress = std::move(*next);
+				}
+			}
 			if (!local_tour_shown()) {
 				Window->tour_editor()->present_tour_session(shown, TourProposal);
+				Window->tour_editor()->present_draft_tour(TourDraftProgress);
 			}
 			refresh_tour_host_idle();
 			present_tour_continuation();
@@ -2818,6 +2849,10 @@ namespace bpr::app {
 			return;
 		}
 		if (TourSession && TourRun) {
+			// [[BPR-NNNN]]. Stop says Stopping… until the run has ended.
+			if (TourDraftPending) {
+				advance_tour_draft(core::draft_tour_event::stop_asked);
+			}
 			TourSession->cancel();
 		}
 	}

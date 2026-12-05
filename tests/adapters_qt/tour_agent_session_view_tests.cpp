@@ -495,6 +495,57 @@ auto main(int argc, char** argv) -> int
 	expect(stopped == 1 && drafted == 1, "pressing it again stops it, from its own control");
 	editor.set_tour_running(std::nullopt, false);
 
+	// [[BPR-NNNN]], owner 2026-12-04: "when we click draft tour there is
+	// currently no feedback". Where Draft Tour stands, said under its
+	// control as the core decided it, and announced once for each change.
+	{
+		auto* const row  = editor.draft_progress_row();
+		auto* const lead = row->findChild<QLabel*>(QStringLiteral("tourDraftLead"));
+		expect(!row->isVisible() && row->parentWidget() == panel, "nothing is said under the control before it is pressed, and its row is the control's own");
+		auto progress = *core::advance_draft_tour({ }, core::draft_tour_event::started);
+		editor.set_tour_running(std::nullopt, true);
+		editor.present_draft_tour(progress);
+		expect(row->isVisible() && lead->text() == QStringLiteral("Drafting the tour…") && editor.draft_status_line()->isVisible() && editor.draft_status_line()->live(), "drafting: the lead and the live line");
+		expect(editor.draft_conversation_button()->isVisible() && editor.draft_conversation_button()->text() == QStringLiteral("Open the conversation"), "the way to the whole tour's conversation");
+		expect(editor.draft_announcement() == QStringLiteral("Drafting the tour. Stop drafting stops it."), "the start is announced");
+		render(editor, prefix, "draft-progress");
+		progress = *core::advance_draft_tour(progress, core::draft_tour_event::stop_asked);
+		editor.present_draft_tour(progress);
+		expect(draftTour->text() == QStringLiteral("Stopping…") && !draftTour->isEnabled() && lead->text() == QStringLiteral("Stopping the draft…"), "Stop pressed: Stopping…, and no second press");
+		progress = *core::advance_draft_tour(progress, core::draft_tour_event::stopped);
+		editor.set_tour_running(std::nullopt, false);
+		editor.present_draft_tour(progress);
+		expect(draftTour->text() == QStringLiteral("Draft Tour") && draftTour->isEnabled() && lead->text() == QStringLiteral("Drafting stopped. Nothing in the tour changed."), "stopped: Draft Tour is back and the line says nothing changed");
+		expect(editor.draft_announcement() == lead->text(), "the stop is announced");
+
+		progress = *core::advance_draft_tour(progress, core::draft_tour_event::started);
+		editor.set_tour_running(std::nullopt, true);
+		editor.present_draft_tour(progress);
+		progress = *core::advance_draft_tour(progress, core::draft_tour_event::failed, 0U, "The agent did not answer.");
+		editor.set_tour_running(std::nullopt, false);
+		editor.present_draft_tour(progress);
+		auto* const failure = editor.draft_failure_notice();
+		expect(failure->isVisible() && !row->isVisible() && editor.draft_retry_button()->isVisible(), "failed: the notice with Try again, and no progress line");
+		expect(failure->accessibleDescription() == QStringLiteral("Draft Tour failed. The agent did not answer.") && editor.draft_announcement() == failure->accessibleDescription(), "it says and announces what failed and why");
+		render(editor, prefix, "draft-failed");
+		const auto asked = drafted;
+		editor.draft_retry_button()->click();
+		expect(drafted == asked + 1, "Try again asks again, as Draft Tour does");
+
+		progress = *core::advance_draft_tour(progress, core::draft_tour_event::started);
+		editor.set_tour_running(std::nullopt, true);
+		editor.present_draft_tour(progress);
+		expect(!failure->isVisible(), "a new draft takes the failure away");
+		progress = *core::advance_draft_tour(progress, core::draft_tour_event::answered, 3U);
+		editor.set_tour_running(std::nullopt, false);
+		editor.present_draft_tour(progress);
+		expect(lead->text() == QStringLiteral("3 proposed parts wait in the tour. Accept, edit or discard each.") && editor.draft_status_line()->text().contains(QStringLiteral("answered")),
+			   "proposed: what waits, and how long it took: " + editor.draft_status_line()->text().toStdString());
+		progress = *core::advance_draft_tour(progress, core::draft_tour_event::put_away);
+		editor.present_draft_tour(progress);
+		expect(!row->isVisible() && !failure->isVisible(), "put away: nothing is left under the control");
+	}
+
 	// AC4. The transcript opens from the Tour tab, and says what it read.
 	static_cast<void>(core::record_tour_activity(session, *run, { { core::tour_transcript_kind::searched, "rg -n draw_scene src" }, { core::tour_transcript_kind::read, "src/renderer.cpp" } }));
 	static_cast<void>(core::finish_tour_run(session, *run, core::tour_agent_run_state::answered, "Proposed 3 stops."));

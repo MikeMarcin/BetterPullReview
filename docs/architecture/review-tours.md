@@ -262,7 +262,18 @@ the agent, in the background, to read the pull request in the review's
 workspace with read-only tools and propose the Problem, the Solution and the
 stops (files, lines, order and explanations). While it runs the button says
 **Stop drafting** and stops it; the author keeps writing, and leaving the
-window does not stop it. **Draft from PR context** and **Suggest an outline**
+window does not stop it. Since [[BPR-NNNN]] (owner, 2026-12-04: "when we click
+draft tour there is currently no feedback") the row under the button says
+where it stands, from `core::draft_tour_progress` and its typed transitions
+(`advance_draft_tour`), the same for a pull request's tour and a local
+draft's: "Drafting the tour…" with the Agent tab's live line and **Open the
+conversation** (the whole tour's chat, where the request is) from the click;
+**Stopping…** on the button until a stopped run ends; then how many proposed
+parts wait in the tour, that it proposed nothing, or that it stopped and
+nothing changed. A failure is the failure notice under the button with **Try
+again**. Each change of phase is announced once. A local draft's Draft Tour is
+a question of the whole tour's conversation, which is why its chat counts on
+the drawer's Tour tab; before this its control only went disabled. **Draft from PR context** and **Suggest an outline**
 read the repository the same way and say **Stop drafting** on their own
 control while they run; Enhance and Generate comment stay tool-free. Without
 a clone the tab says drafting reads only the pull request's files. The answer

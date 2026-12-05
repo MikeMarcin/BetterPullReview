@@ -486,6 +486,77 @@ namespace bpr::core {
 		aProposal.BudgetNote = tour_stop_budget_note(stops, aChange);
 	}
 
+	auto draft_tour_phase_name(const draft_tour_phase aPhase) noexcept -> std::string_view
+	{
+		switch (aPhase) {
+		case draft_tour_phase::idle:             return "idle";
+		case draft_tour_phase::drafting:         return "drafting";
+		case draft_tour_phase::stopping:         return "stopping";
+		case draft_tour_phase::proposed:         return "proposed";
+		case draft_tour_phase::nothing_proposed: return "nothing_proposed";
+		case draft_tour_phase::stopped:          return "stopped";
+		case draft_tour_phase::failed:           return "failed";
+		}
+		return "idle";
+	}
+
+	auto draft_tour_running(const draft_tour_progress& aState) noexcept -> bool
+	{
+		return aState.Phase == draft_tour_phase::drafting || aState.Phase == draft_tour_phase::stopping;
+	}
+
+	auto draft_tour_stoppable(const draft_tour_progress& aState) noexcept -> bool { return aState.Phase == draft_tour_phase::drafting; }
+
+	auto advance_draft_tour(const draft_tour_progress& aState, const draft_tour_event aEvent, const std::size_t aProposed, const std::string_view aFailure)
+		-> std::optional<draft_tour_progress>
+	{
+		const auto running = draft_tour_running(aState);
+		switch (aEvent) {
+		case draft_tour_event::started:
+			if (running) {
+				return std::nullopt;
+			}
+			return draft_tour_progress{ .Phase = draft_tour_phase::drafting };
+		case draft_tour_event::stop_asked:
+			if (!draft_tour_stoppable(aState)) {
+				return std::nullopt;
+			}
+			return draft_tour_progress{ .Phase = draft_tour_phase::stopping };
+		case draft_tour_event::answered:
+			if (!running) {
+				return std::nullopt;
+			}
+			return draft_tour_progress{ .Phase = aProposed == 0U ? draft_tour_phase::nothing_proposed : draft_tour_phase::proposed, .Proposed = aProposed };
+		case draft_tour_event::failed: {
+			if (!running) {
+				return std::nullopt;
+			}
+			if (aState.Phase == draft_tour_phase::stopping) {
+				return draft_tour_progress{ .Phase = draft_tour_phase::stopped };
+			}
+			auto kept = aFailure.substr(0U, std::min(aFailure.size(), maximum_draft_tour_failure_bytes));
+			// Cut at a character, never inside a UTF-8 sequence.
+			if (kept.size() < aFailure.size()) {
+				while (!kept.empty() && (static_cast<unsigned char>(aFailure[kept.size()]) & 0xC0U) == 0x80U) {
+					kept.remove_suffix(1U);
+				}
+			}
+			return draft_tour_progress{ .Phase = draft_tour_phase::failed, .Failure = std::string{ kept } };
+		}
+		case draft_tour_event::stopped:
+			if (!running) {
+				return std::nullopt;
+			}
+			return draft_tour_progress{ .Phase = draft_tour_phase::stopped };
+		case draft_tour_event::put_away:
+			if (running || aState.Phase == draft_tour_phase::idle) {
+				return std::nullopt;
+			}
+			return draft_tour_progress{ };
+		}
+		return std::nullopt;
+	}
+
 	auto acceptable(const tour_proposal_item& aItem) noexcept -> bool
 	{
 		return aItem.Decision == tour_proposal_decision::pending && (aItem.Part != tour_proposal_part::stop || aItem.Verdict == tour_anchor_verdict::anchored);

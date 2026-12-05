@@ -422,6 +422,71 @@ namespace bpr::core {
 	[[nodiscard]] auto running_tour_run(const tour_agent_session& aSession) noexcept -> std::optional<tour_agent_run_id>;
 	[[nodiscard]] auto find_tour_run(const tour_agent_session& aSession, tour_agent_run_id aRun) noexcept -> const tour_agent_run*;
 
+	/// \brief [[BPR-NNNN]]. Where Draft Tour stands, as the tour's tab says it
+	/// beside the control that asked. The owner, 2026-12-04: "when we click
+	/// draft tour there is currently no feedback". One state for a pull
+	/// request's tour and for a local draft's, whose request is a question of
+	/// the whole tour's conversation.
+	enum class draft_tour_phase : std::uint8_t {
+		/// Nothing asked, or the last outcome was put away.
+		idle,
+		/// The request is with the agent.
+		drafting,
+		/// Stop was pressed; the request has not ended yet.
+		stopping,
+		/// It ended with parts proposed in the tour.
+		proposed,
+		/// It ended and proposed nothing.
+		nothing_proposed,
+		/// Stop ended it; nothing in the tour changed.
+		stopped,
+		/// It ended without an answer the tour could use.
+		failed,
+	};
+	[[nodiscard]] auto draft_tour_phase_name(draft_tour_phase aPhase) noexcept -> std::string_view;
+
+	/// \brief [[BPR-NNNN]]. What happened to Draft Tour's request.
+	enum class draft_tour_event : std::uint8_t {
+		/// It went to the agent.
+		started,
+		/// The author pressed Stop.
+		stop_asked,
+		/// The agent answered; `aProposed` parts wait in the tour.
+		answered,
+		/// It ended without a usable answer, for `aFailure`.
+		failed,
+		/// Stop ended it.
+		stopped,
+		/// The outcome was read: its proposal was decided, or another request
+		/// of the tour started.
+		put_away,
+	};
+
+	/// \brief [[BPR-NNNN]]. Draft Tour's state: its phase, how many parts its
+	/// answer proposed, and why it failed, in the author's words.
+	struct draft_tour_progress
+	{
+		draft_tour_phase Phase    = draft_tour_phase::idle;
+		std::size_t      Proposed = 0U;
+		std::string      Failure;
+		auto             operator==(const draft_tour_progress&) const -> bool = default;
+	};
+	/// \brief The most of a failure's words the state keeps.
+	inline constexpr std::size_t maximum_draft_tour_failure_bytes = 1024U;
+
+	/// \brief [[BPR-NNNN]]. The state after `aEvent`, or nullopt when the
+	/// event does not apply in `aState` (a second start while one runs, an
+	/// answer after it ended, a stop with nothing running): the caller keeps
+	/// the state it had. A failure after Stop is the stop. A failure's words
+	/// are kept to `maximum_draft_tour_failure_bytes`, cut at a character.
+	[[nodiscard]] auto advance_draft_tour(const draft_tour_progress& aState, draft_tour_event aEvent, std::size_t aProposed = 0U, std::string_view aFailure = { })
+		-> std::optional<draft_tour_progress>;
+	/// \brief Its request is with the agent (drafting or stopping): the
+	/// control is Stop drafting and the live line shows.
+	[[nodiscard]] auto draft_tour_running(const draft_tour_progress& aState) noexcept -> bool;
+	/// \brief The control stops the request: drafting, not already stopping.
+	[[nodiscard]] auto draft_tour_stoppable(const draft_tour_progress& aState) noexcept -> bool;
+
 	/// \brief One stop as the agent proposed it: a head path and one-based
 	/// head lines, its title and its explanation.
 	struct proposed_tour_stop

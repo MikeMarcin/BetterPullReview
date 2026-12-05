@@ -369,7 +369,42 @@ namespace bpr::app {
 		});
 		editor->present(shown);
 		editor->present_tour_session(view.Session, view.Proposal);
-		editor->set_tour_running(std::nullopt, false, projection.Asking);
+		// [[BPR-NNNN]], owner 2026-12-04: "when we click draft tour there is
+		// currently no feedback". Draft Tour's question started, ended (how
+		// it ended), or another question put its outcome away.
+		// Another draft shown: its own Draft Tour, never this one's line.
+		if (DraftProgressOf != projection.Draft->Id.Value) {
+			DraftProgressOf = projection.Draft->Id.Value;
+			DraftProgress   = core::draft_tour_progress{ };
+		}
+		const auto pending     = !view.Proposal ? std::size_t{ 0U }
+												: static_cast<std::size_t>(std::ranges::count(view.Proposal->Items, core::tour_proposal_decision::pending, &core::tour_proposal_item::Decision));
+		const auto wasDrafting = core::draft_tour_running(DraftProgress);
+		if (DraftAsking && projection.Asking) {
+			advance_draft(core::draft_tour_event::started);
+		} else if (core::draft_tour_running(DraftProgress) && !projection.Asking) {
+			if (StopAsked) {
+				advance_draft(core::draft_tour_event::stopped);
+			} else if (!projection.AskFailure.empty()) {
+				advance_draft(core::draft_tour_event::failed, 0U, projection.AskFailure);
+			} else {
+				advance_draft(core::draft_tour_event::answered, pending);
+			}
+		} else if (!DraftAsking && projection.Asking && !core::draft_tour_running(DraftProgress)) {
+			advance_draft(core::draft_tour_event::put_away);
+		}
+		if (DraftProgress.Phase == core::draft_tour_phase::proposed && pending == 0U) {
+			advance_draft(core::draft_tour_event::put_away);
+		}
+		const auto drafting = core::draft_tour_running(DraftProgress);
+		editor->set_tour_running(std::nullopt, drafting, projection.Asking, true);
+		// Its live line names the agent the question went to.
+		if (drafting && !wasDrafting) {
+			editor->present_run_status(qt::agent_run_status{ .Agent = QString::fromStdString(agent_name()), .Stage = qt::agent_run_stage::thinking });
+		} else if (wasDrafting && !drafting) {
+			editor->present_run_status(std::nullopt);
+		}
+		editor->present_draft_tour(DraftProgress);
 		// A local draft's runs are its own lane's: the chat may send whenever none runs.
 		editor->set_tour_host_idle(!projection.Asking);
 		if (!projection.AskFailure.empty()) {
@@ -756,6 +791,35 @@ namespace bpr::app {
 		AskingForWriting = self && Host->projection().Asking;
 	}
 
+	void local_draft_desktop::tour_draft()
+	{
+		if (!tour_shown()) {
+			return;
+		}
+		if (auto* const editor = Window.tour_editor(); editor != nullptr) {
+			editor->clear_tour_draft_failure();
+		}
+		DraftAsking = true;
+		tour_ask({ .Thread = core::tour_thread{ }, .Question = QStringLiteral("Draft the tour: propose stops on this candidate's lines.") });
+		DraftAsking = false;
+		if (core::draft_tour_running(DraftProgress)) {
+			return;
+		}
+		// Nothing went to the agent: say why where it was asked.
+		if (auto* const editor = Window.tour_editor(); editor != nullptr && tour_shown()) {
+			editor->show_tour_draft_failure(!agent_ready()                  ? QStringLiteral("Choose an agent in the status bar to draft the tour.")
+												: Host->projection().Asking ? QStringLiteral("A question is with the agent. Draft again once it has ended, or stop it.")
+																			: QStringLiteral("This draft has no candidate to draft the tour from yet."));
+		}
+	}
+
+	void local_draft_desktop::advance_draft(const core::draft_tour_event aEvent, const std::size_t aProposed, const std::string_view aFailure)
+	{
+		if (auto next = core::advance_draft_tour(DraftProgress, aEvent, aProposed, aFailure)) {
+			DraftProgress = std::move(*next);
+		}
+	}
+
 	void local_draft_desktop::tour_writing(const core::writing_hook /*aHook*/)
 	{
 		if (!tour_shown()) {
@@ -786,6 +850,13 @@ namespace bpr::app {
 	{
 		if (tour_shown()) {
 			StopAsked = Host->projection().Asking;
+			// [[BPR-NNNN]]. Stopping… until the question has ended.
+			if (StopAsked && core::draft_tour_stoppable(DraftProgress)) {
+				advance_draft(core::draft_tour_event::stop_asked);
+				if (auto* const editor = Window.tour_editor(); editor != nullptr) {
+					editor->present_draft_tour(DraftProgress);
+				}
+			}
 			Host->stop_asking();
 		}
 	}

@@ -163,6 +163,10 @@ auto main(int argc, char** argv) -> int
 		auto* const tour = editor.tour_agent();
 		wait([&] { return tour->draft_button()->isVisible() && tour->draft_button()->isEnabled(); }, "Draft Tour is offered");
 		tour->draft_button()->click();
+		// [[BPR-NNNN]]. The click alone says, under it in the tour's tab,
+		// that the tour is being drafted, before the agent has answered.
+		expect(editor.draft_tour_progress().Phase == core::draft_tour_phase::drafting && tour->draft_button()->text() == QStringLiteral("Stop drafting"), "the click turns Draft Tour into Stop drafting at once");
+		expect(editor.draft_progress_row()->isVisible() && editor.draft_status_line()->isVisible() && editor.draft_conversation_button()->isVisible(), "the tab says it drafts, with the live line and Open the conversation");
 		wait([&] {
 			const auto& runs = tour->session().Runs;
 			return !runs.empty() && runs.back().Request == core::tour_agent_request::draft_tour && runs.back().State != core::tour_agent_run_state::running;
@@ -170,8 +174,11 @@ auto main(int argc, char** argv) -> int
 			 "the draft ends", std::chrono::milliseconds{ 120000 });
 		expect(tour->session().Runs.back().State == core::tour_agent_run_state::answered, "the fixture agent drafts the tour: " + tour->transcript_text().toStdString());
 		wait([&] { return tour->accept_all_button() != nullptr && tour->accept_all_button()->isVisible() && tour->accept_all_button()->isEnabled(); }, "the draft's stops are proposed under Apply all");
+		expect(editor.draft_tour_progress().Phase == core::draft_tour_phase::proposed && editor.draft_tour_progress().Proposed == 2U && editor.draft_progress_row()->isVisible(),
+			   "the line under Draft Tour says its two proposed parts wait in the tour");
 		tour->accept_all_button()->click();
 		wait([&] { return editor.shown().Draft && editor.shown().Draft->Stops.size() == 2U; }, "Apply all puts the two drafted stops in the tour");
+		wait([&] { return editor.draft_tour_progress().Phase == core::draft_tour_phase::idle && !editor.draft_progress_row()->isVisible(); }, "the proposal decided puts the line away");
 		saved(editor);
 		// The stops as Draft Tour makes them: head lines and no blob, the
 		// stops the owner's tour was refused for.

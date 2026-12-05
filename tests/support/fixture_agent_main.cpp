@@ -815,6 +815,21 @@ namespace {
 			}
 			return answer;
 		}
+		// [[BPR-NNNN]]. A local draft's Draft Tour: a new stop on the first
+		// lines of the first file the request carries, as a `bpr-proposals`
+		// block, so a course and a look see a proposal wait in the tour.
+		if (holds(aRequest, "Draft the tour: propose stops on this candidate's lines.")) {
+			// The request may reach it as escaped JSON: a file's heading is
+			// found by its marks, not by the line break before it.
+			const auto heading = aRequest.find("### ");
+			const auto opened  = heading == std::string::npos ? std::string::npos : aRequest.find(" (", heading);
+			if (opened == std::string::npos) {
+				return "The fixture agent found no changed file to put a stop on.";
+			}
+			const auto path = aRequest.substr(heading + 4U, opened - heading - 4U);
+			return "One stop for this change.\n\n```bpr-proposals\n[{\"target\":\"new_stop\",\"path\":\"" + path
+				+ "\",\"first\":1,\"last\":2,\"title\":\"Where the change starts\",\"text\":\"These lines open the change.\"}]\n```";
+		}
 		if (holds(aRequest, "bpr-check-report")) {
 			return check_run_answer(aRequest, check_run_steps(aRequest));
 		}
