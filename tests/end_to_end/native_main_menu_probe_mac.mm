@@ -39,7 +39,12 @@ namespace bpr::tests::native_menu {
 		{
 			return text([NSString stringWithFormat:@"%p", (__bridge const void*)aMenu]);
 		}
-		auto describe(NSMenu* aMenu) -> std::string
+		auto snapshot_item_is_visible(NSMenuItem* aItem, const bool aOmitFullScreen) -> bool
+		{
+			return ![aItem isSeparatorItem] && ![aItem isHidden]
+				&& (!aOmitFullScreen || [aItem action] != @selector(toggleFullScreen:));
+		}
+		auto describe(NSMenu* aMenu, const full_screen_item aFullScreen = full_screen_item::include) -> std::string
 		{
 			if (aMenu == nil) {
 				return { };
@@ -52,15 +57,17 @@ namespace bpr::tests::native_menu {
 				if ([item isHidden]) {
 					line += '~';
 				}
-				line += text([item title]);
+				const auto title = text([item title]);
+				line += title;
 				line += '[';
 				NSMenu* submenu = [item submenu];
 				if (submenu == nil) {
 					line += '-';
 				} else {
-					auto first = true;
+					const auto omitFullScreen = aFullScreen == full_screen_item::omit && title == "View";
+					auto       first          = true;
 					for (NSMenuItem* entry in [submenu itemArray]) {
-						if ([entry isSeparatorItem] || [entry isHidden]) {
+						if (!snapshot_item_is_visible(entry, omitFullScreen)) {
 							continue;
 						}
 						if (!first) {
@@ -123,7 +130,7 @@ namespace bpr::tests::native_menu {
 		}
 	}
 
-	auto describe_main_menu() -> std::string { return describe([NSApp mainMenu]); }
+	auto describe_main_menu(const full_screen_item aFullScreen) -> std::string { return describe([NSApp mainMenu], aFullScreen); }
 
 	auto main_menu_is(const void* aNsMenu) -> bool
 	{
@@ -151,7 +158,7 @@ namespace bpr::tests::native_menu {
 		return titles;
 	}
 
-	auto main_menu_items(const std::string_view aMenuTitle) -> std::vector<std::string>
+	auto main_menu_items(const std::string_view aMenuTitle, const full_screen_item aFullScreen) -> std::vector<std::string>
 	{
 		std::vector<std::string> items;
 		if (aMenuTitle.empty()) {
@@ -161,8 +168,9 @@ namespace bpr::tests::native_menu {
 		if (menu == nil) {
 			return items;
 		}
+		const auto omitFullScreen = aFullScreen == full_screen_item::omit && aMenuTitle == "View";
 		for (NSMenuItem* entry in [menu itemArray]) {
-			if ([entry isSeparatorItem] || [entry isHidden]) {
+			if (!snapshot_item_is_visible(entry, omitFullScreen)) {
 				continue;
 			}
 			items.push_back(text([entry title]));

@@ -227,8 +227,11 @@ namespace {
 		for (auto& item : pullRequest) {
 			item = commands_only(item);
 		}
-		return { native::main_menu_visible_titles(), native::main_menu_items("Apple"), native::main_menu_items("View"),
-				 std::move(pullRequest), commands_only(native::describe_main_menu()) };
+		// AppKit can add its Full Screen command after the initial snapshot.
+		// Compare the declared View commands and keep the raw item in traces.
+		constexpr auto fullScreen = native::full_screen_item::omit;
+		return { native::main_menu_visible_titles(), native::main_menu_items("Apple"), native::main_menu_items("View", fullScreen),
+				 std::move(pullRequest), commands_only(native::describe_main_menu(fullScreen)) };
 	}
 	void check_update_menu()
 	{

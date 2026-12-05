@@ -15,13 +15,20 @@
 /// than the `QMenuBar` the composition holds. Every entry point is process-scoped
 /// and performs no effect outside the test process.
 namespace bpr::tests::native_menu {
+	/// \brief Keep AppKit's Full Screen action in raw snapshots. Omit it from
+	/// View only when comparing that menu with the declared Qt commands.
+	enum class full_screen_item {
+		include,
+		omit,
+	};
+
 	/// \brief One line for `[NSApp mainMenu]`: `Title[item;item]|Title[...]`.
 	///
 	/// \details A top-level item without a submenu prints `Title[-]`; a hidden
 	/// top-level item prints `~Title[...]`. The application menu AppKit owns is
 	/// printed under its own title so a course can tell it from the menus Qt
 	/// installs. An empty string means the application has no main menu.
-	[[nodiscard]] auto describe_main_menu() -> std::string;
+	[[nodiscard]] auto describe_main_menu(full_screen_item aFullScreen = full_screen_item::include) -> std::string;
 	/// \brief Whether `[NSApp mainMenu]` is exactly the given `NSMenu`.
 	[[nodiscard]] auto main_menu_is(const void* aNsMenu) -> bool;
 	/// \brief Whether the main menu carries a visible top-level menu with the
@@ -43,7 +50,7 @@ namespace bpr::tests::native_menu {
 	/// \details Comparing this list before and after a close says whether a
 	/// command left the bar, without the course having to spell out a title Qt
 	/// or AppKit owns, such as the merged `Preferences` item.
-	[[nodiscard]] auto main_menu_items(std::string_view aMenuTitle) -> std::vector<std::string>;
+	[[nodiscard]] auto main_menu_items(std::string_view aMenuTitle, full_screen_item aFullScreen = full_screen_item::include) -> std::vector<std::string>;
 	/// \brief Whether the named item of the named top-level menu is actionable.
 	[[nodiscard]] auto main_menu_item_is_enabled(std::string_view aMenuTitle, std::string_view aItemTitle) -> bool;
 	/// \brief Whether the process is the active application.
