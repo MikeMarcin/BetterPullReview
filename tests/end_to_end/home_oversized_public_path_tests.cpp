@@ -247,10 +247,21 @@ try {
 		if (renderAt >= 0) {
 			window->grab().save(arguments.value(renderAt + 1) + QStringLiteral("/review-seen-early.png"));
 		}
-		const auto reads = discovery().Statistics.Submitted;
+		// Seen is local: it writes nothing to GitHub. Home's own reads are
+		// counted while the press waits; once Seen closes the review, coming
+		// back to Home reads #17's row again ([[BPR-1848]]), which is Home's
+		// read, not Seen's.
+		const auto writes = [&] {
+			const auto evidence = access::review_mutation_evidence(*owner);
+			return evidence.Submissions + evidence.StoredComments + evidence.NativePosts + evidence.FilePosts + evidence.Replies + evidence.Resolutions + evidence.Reactions
+				+ evidence.DescriptionWrites + evidence.CommentEditWrites;
+		};
+		const auto written = writes();
+		const auto reads   = discovery().Statistics.Submitted;
 		barSeen->click();
 		QApplication::processEvents();
 		expect(loading(), "#17 is still loading when Seen is pressed");
+		expect(discovery().Statistics.Submitted == reads, "a waiting Seen asks GitHub for nothing");
 		expect(window->review_seen_held() && barSeen->isVisible() && !window->review_seen_action()->isEnabled(), "a press before the review is read waits, and Seen cannot be pressed twice");
 		expect(window->statusBar()->currentMessage() == QStringLiteral("Seen: marking the new commits on octo-org/review-repository#17 seen once its comments are read."),
 			   "and says it waits: " + window->statusBar()->currentMessage().toStdString());
@@ -269,7 +280,8 @@ try {
 		wait_for([&] { return unread() == 0U && row_of(*window, 17).Group == qt::home_group::following; }, "Seen read every comment, and Home has it in Following", 10'000,
 				 [&] { return "Home: " + homeWhy().toStdString() + "; unread: " + std::to_string(unread()); });
 		expect(!homeWhy().contains(QStringLiteral("new comment")), "and counts no comment from before Seen as new: " + homeWhy().toStdString());
-		expect(discovery().Statistics.Submitted == reads, "Seen asks GitHub for nothing");
+		std::cerr << "home-oversized: seen-early discovery reads " << reads << " -> " << discovery().Statistics.Submitted << ", GitHub writes " << written << " -> " << writes() << '\n';
+		expect(writes() == written, "Seen writes nothing to GitHub");
 	} else if (seenCourse || approveAgain) {
 		// ---- BPR-2217: the review offers Seen, or reads Approve again -------
 		const auto row = row_of(*window, 17);

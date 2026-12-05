@@ -8,7 +8,7 @@ depends_on: []
 priority: "P1"
 platforms: ["mac", "win", "linux"]
 metadata: {"kind":"change","origin":"owner report, 2026-12-05","related":["BPR-2216","BPR-2249","BPR-2476","BPR-2503"],"acceptance":["BPR-2513:early","BPR-2513:press-waits","BPR-2513:decided-in-core","BPR-2513:unchanged"],"reservation":"docs/issues/_reservations/BPR-2513--BPR-2513--39ee31c9c81d.json"}
-acceptance: [{"criterion":"BPR-2513:early","outcome":"pending","revision":"af01aa232","evidence":{"kind":"freeform","detail":"Course written, compiled -fsyntax-only -Werror, not yet run: the shared disk was full (under 600 MiB free) so no dev build could be made. Run: ctest --preset dev -R application_review_seen_early_public_path."}},{"criterion":"BPR-2513:press-waits","outcome":"pending","revision":"af01aa232","evidence":{"kind":"freeform","detail":"Same course, same reason; not yet run."}},{"criterion":"BPR-2513:decided-in-core","outcome":"pass","revision":"af01aa232","evidence":{"kind":"command","detail":"tests/core/review_submission_tests.cpp (with test_review_seen_bar) compiled with its core sources outside the build tree and run: exit 0. -fsyntax-only -Werror clean on every changed core and Qt file."}},{"criterion":"BPR-2513:unchanged","outcome":"pending","revision":"af01aa232","evidence":{"kind":"freeform","detail":"Not yet run, same reason: ctest --preset dev -R 'application_review_seen|application_home_approve_again|application_home_oversized|application_home_open_responsive'."}}]
+acceptance: [{"criterion":"BPR-2513:early","outcome":"pass","revision":"e711bc5d9","evidence":{"kind":"command","detail":"ctest --test-dir build/dev -R \"application_review_seen|application_home_approve_again|core_review_submission\" on main's dev tree: 6/6 passed. application_review_seen_early_public_path (--seen-early): #17's read held 4 s; the bar's Seen is visible and enabled, in the core's words, while the status is still loading_pull_request."}},{"criterion":"BPR-2513:press-waits","outcome":"pass","revision":"e711bc5d9","evidence":{"kind":"command","detail":"application_review_seen_early_public_path: a press while loading waits (Seen disabled, status line and tip say so, no read asked, nothing recorded or closed); once read, Seen records, reads every comment, closes to Home with BPR-2249's sentence, #17 in Following; GitHub writes 0 -> 0 (discovery reads 5 -> 6: Home's BPR-1848 row read on return)."}},{"criterion":"BPR-2513:decided-in-core","outcome":"pass","revision":"e711bc5d9","evidence":{"kind":"command","detail":"core_review_submission passed (test_review_seen_bar covers decide_review_seen_bar without QApplication)."}},{"criterion":"BPR-2513:unchanged","outcome":"pass","revision":"e711bc5d9","evidence":{"kind":"command","detail":"application_review_seen_public_path, application_review_seen_stays_public_path, application_review_seen_fails_public_path, application_home_approve_again_public_path, application_home_oversized_public_path, application_home_open_responsive_public_path passed on main's dev tree."}}]
 ---
 
 # BPR-2513: Seen shows from Home's row while the pull request loads
@@ -84,16 +84,21 @@ comments new and the row in Needs me.
 - Every changed C++ file (core, `workbench_window*`, the course) compiles
   `-fsyntax-only` under the project's `-Werror` warning set; clang-format 22
   applied.
-- Not yet run, because the shared disk was full: the new
+- On main's dev tree at `e711bc5d9`: `core_review_submission`, the new
   `application_review_seen_early_public_path` (`--seen-early`: #17's read
-  held; Seen shows while loading, a press waits, and after the read Seen
-  closes the review to Home, #17 in Following, no comment counted new, no
-  GitHub request) and the unchanged-behaviour courses
+  held; Seen shows while loading, a press waits and asks nothing, and after
+  the read Seen closes the review to Home, #17 in Following, no comment
+  counted new, no GitHub write) and the unchanged-behaviour courses
   `application_review_seen_public_path`, `_stays_`, `_fails_`,
   `application_home_approve_again_public_path`,
   `application_home_oversized_public_path`,
-  `application_home_open_responsive_public_path`. Their criteria stay
-  pending until they pass on the dev preset.
+  `application_home_open_responsive_public_path`: all passed.
+- The course first failed on main with "Seen asks GitHub for nothing": it
+  compared personal discovery's read count across the whole held Seen, and
+  coming back to Home after Seen closes the review reads #17's row again
+  ([[BPR-1848]]), Home's read rather than Seen's (measured: reads 5 -> 6,
+  GitHub writes 0 -> 0). `e711bc5d9` checks instead that a waiting press
+  asks for no read and that Seen writes nothing to GitHub.
 
 No owner look: the change is when an existing button appears, and the owner
 waived [[BPR-2503]]'s look of the button itself.
