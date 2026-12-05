@@ -21,7 +21,8 @@ namespace bpr::core {
 			return found == aOptions.end() ? nullptr : &*found;
 		}
 
-		[[nodiscard]] auto quoted(const std::string_view aText) -> std::string { return "\u201C" + std::string{ aText } + "\u201D"; }
+		// The presentation boundary reads UTF-8 on every platform.
+		[[nodiscard]] auto quoted(const std::string_view aText) -> std::string { return "\xE2\x80\x9C" + std::string{ aText } + "\xE2\x80\x9D"; }
 
 		// Built member by member: GCC 15 at -O3 misreads a moved designated
 		// temporary's defaulted strings (tests/AGENTS.md).

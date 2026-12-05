@@ -198,10 +198,15 @@ namespace {
 		const auto level = core::plan_agent_session_options(fixture_options("gemini-flash", "minimal"), { .Model = "gemini-flash", .Effort = "low" }, set);
 		expect(level.Kind == core::agent_session_option_step_kind::set && level.Option == "thought_level" && level.Value == "low", "then the effort, against the options the model change answered with");
 		const auto stale = core::plan_agent_session_options(fixture_options("gemini-flash", "minimal"), { .Model = "gemini-flash", .Effort = "high" }, set);
-		expect(stale.Kind == core::agent_session_option_step_kind::refused && stale.Refusal.find("\u201Chigh\u201D is not a thinking level") != std::string::npos,
+		expect(stale.Kind == core::agent_session_option_step_kind::refused && stale.Refusal.starts_with("\xE2\x80\x9C"
+																										"high"
+																										"\xE2\x80\x9D is not a thinking level"),
 			   "an effort the model change made unavailable is refused by name: " + stale.Refusal);
 		const auto unknown = core::plan_agent_session_options(fixture_options("gemini-pro", "high"), { .Model = "gemini-ultra" }, none);
-		expect(unknown.Kind == core::agent_session_option_step_kind::refused && unknown.Refusal.find("\u201Cgemini-ultra\u201D is not a model") != std::string::npos, "a model the session does not offer is refused by name");
+		expect(unknown.Kind == core::agent_session_option_step_kind::refused && unknown.Refusal.starts_with("\xE2\x80\x9C"
+																											"gemini-ultra"
+																											"\xE2\x80\x9D is not a model"),
+			   "a model the session does not offer is refused by name");
 		const auto absent = core::plan_agent_session_options({ }, { .Effort = "high" }, none);
 		expect(absent.Kind == core::agent_session_option_step_kind::refused && absent.Refusal.find("offers no thinking level") != std::string::npos, "a choice with no option to carry it is refused");
 		const auto ignored = core::plan_agent_session_options(fixture_options("gemini-pro", "low"), { .Effort = "high" }, std::vector<std::string>{ "thought_level" });
