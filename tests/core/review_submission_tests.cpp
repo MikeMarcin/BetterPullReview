@@ -597,7 +597,7 @@ namespace {
 		expect(decide_seen_finish(stay, true) == transition::return_to_pull_request, "with Approve unticked Seen returns to the pull request");
 		expect(decide_seen_finish(other, true) == transition::close_review_and_go_home, "Comment's and Request changes' choices are not Seen's");
 	}
-	/// [[BPR-NNNN]]. The review bar's Seen shows from the opening request on;
+	/// [[BPR-2513]]. The review bar's Seen shows from the opening request on;
 	/// a press before the review is read waits for it.
 	void test_review_seen_bar()
 	{

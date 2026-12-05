@@ -1274,10 +1274,10 @@ namespace bpr::qt {
 		/// shown while the core offers Seen on the open pull request and no
 		/// review of it is being submitted. One press marks the new commits
 		/// seen and, once the queue has recorded it, closes the review as a
-		/// confirmed Approve does ([[BPR-2249]]). [[BPR-NNNN]]. Shown from the
+		/// confirmed Approve does ([[BPR-2249]]). [[BPR-2513]]. Shown from the
 		/// opening request on; a press before the review is read waits for it.
 		[[nodiscard]] auto review_seen_action() const noexcept -> QAction*;
-		/// \brief [[BPR-NNNN]]. Whether a Seen press waits for the review.
+		/// \brief [[BPR-2513]]. Whether a Seen press waits for the review.
 		[[nodiscard]] auto review_seen_held() const noexcept -> bool;
 		[[nodiscard]] auto review_seen_button() const noexcept -> QToolButton*;
 		/// \brief [[BPR-1345]]. The review bar's "Review · N pending" chip
@@ -2610,14 +2610,14 @@ namespace bpr::qt {
 		/// core offers Seen on the open pull request, a Seen dispatch is
 		/// wired, no review of it is being submitted, and the reviewer's own
 		/// controls show (not Author, not a local draft); its words and tip
-		/// are the core's. [[BPR-NNNN]]. From the opening request on, by the
+		/// are the core's. [[BPR-2513]]. From the opening request on, by the
 		/// Home row's facts (`reviewing_queue_ref`); a press before the
 		/// review is read waits for it (`core::decide_review_seen_bar`).
 		void present_review_seen();
-		/// \brief [[BPR-NNNN]]. Presses the review bar's Seen: records it, or
+		/// \brief [[BPR-2513]]. Presses the review bar's Seen: records it, or
 		/// keeps the press until the review is read.
 		void press_review_seen();
-		/// \brief [[BPR-NNNN]]. Records a waiting press once the core says so,
+		/// \brief [[BPR-2513]]. Records a waiting press once the core says so,
 		/// on the next turn, if it still waits on the same pull request.
 		void release_held_review_seen(const core::pull_request_ref& aRef);
 		/// \brief Compose review is a toggle: it opens the review sheet while
@@ -3234,7 +3234,7 @@ namespace bpr::qt {
 		QAction*            ComposeReviewAction = nullptr;
 		/// [[BPR-2503]]. Seen, beside Compose review.
 		QAction* ReviewSeenAction = nullptr;
-		/// [[BPR-NNNN]]. The pull request a Seen pressed before its review
+		/// [[BPR-2513]]. The pull request a Seen pressed before its review
 		/// was read waits on, and whether its release is already scheduled.
 		std::optional<core::pull_request_ref> HeldReviewSeen;
 		bool                                  HeldReviewSeenReleasing = false;

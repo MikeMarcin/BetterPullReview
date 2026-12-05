@@ -2102,7 +2102,7 @@ namespace bpr::qt {
 			// what was named decide the page again.
 			if (!wasAnswered && ReadProgress->PagesReceived >= minimum_answered_pages) {
 				update_home_landing();
-				// [[BPR-NNNN]]. A typed name's opening is the window's own from
+				// [[BPR-2513]]. A typed name's opening is the window's own from
 				// here: its row's reviewing mark and the bar's Seen follow.
 				update_pull_request_queue_actions();
 			}

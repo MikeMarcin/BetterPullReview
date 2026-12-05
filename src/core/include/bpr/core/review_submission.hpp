@@ -327,7 +327,7 @@ namespace bpr::core {
 	/// refused or not kept keeps the review, as an unpublished Approve does.
 	[[nodiscard]] auto decide_seen_finish(const review_finish_settings& aSettings, bool aRecorded) noexcept -> review_finish_transition;
 
-	/// \brief [[BPR-NNNN]]. What the review bar's Seen does now.
+	/// \brief [[BPR-2513]]. What the review bar's Seen does now.
 	enum class review_seen_step : std::uint8_t {
 		/// Nothing: not offered, or a press already waits.
 		none,
@@ -338,7 +338,7 @@ namespace bpr::core {
 		/// Give a waiting press up: Seen is no longer offered here.
 		drop,
 	};
-	/// \brief [[BPR-NNNN]]. What the window knows when it presents the
+	/// \brief [[BPR-2513]]. What the window knows when it presents the
 	/// review bar's Seen.
 	struct review_seen_bar_facts
 	{
@@ -358,7 +358,7 @@ namespace bpr::core {
 
 		auto operator<=>(const review_seen_bar_facts&) const = default;
 	};
-	/// \brief [[BPR-NNNN]]. The review bar's Seen.
+	/// \brief [[BPR-2513]]. The review bar's Seen.
 	struct review_seen_bar
 	{
 		bool Shown   = false;
@@ -373,7 +373,7 @@ namespace bpr::core {
 
 		auto operator<=>(const review_seen_bar&) const = default;
 	};
-	/// \brief [[BPR-NNNN]]. The owner, 2026-12-05: "Seen shows up very late in
+	/// \brief [[BPR-2513]]. The owner, 2026-12-05: "Seen shows up very late in
 	/// PR loading, seems to me like we should know it early since we already
 	/// have the approved tag on it even in the home screen." Seen shows from
 	/// the opening request on, from what Home's row already knows. A press

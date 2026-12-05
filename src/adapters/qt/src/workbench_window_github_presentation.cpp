@@ -1878,7 +1878,7 @@ namespace bpr::qt {
 		// says; the bar shows it while the reviewer's controls show. A review
 		// GitHub may hold (submitting or submitted) is not the place to say
 		// the commits are seen, as the review page's Seen was not.
-		// [[BPR-NNNN]]. The owner, 2026-12-05: "Seen shows up very late in PR
+		// [[BPR-2513]]. The owner, 2026-12-05: "Seen shows up very late in PR
 		// loading". The pull request being read is the Home row's from the
 		// opening request on (reviewing_queue_ref, [[BPR-2216]]), and the row
 		// already knows my review and the commits since it: Seen shows then,
@@ -1940,7 +1940,7 @@ namespace bpr::qt {
 		if (HasGithubPullRequest && open_queue_ref() == ref) {
 			see_new_commits_from_review(*item);
 		} else {
-			// [[BPR-NNNN]]. Pressed before the review is read: the press waits,
+			// [[BPR-2513]]. Pressed before the review is read: the press waits,
 			// so Seen still reads every comment it is pressed over.
 			HeldReviewSeen  = ref;
 			const auto said = tr("Seen: marking the new commits on %1#%2 seen once its comments are read.").arg(QString::fromStdString(ref->Repository)).arg(ref->Number);

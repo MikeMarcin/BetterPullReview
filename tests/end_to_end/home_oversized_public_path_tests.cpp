@@ -21,7 +21,7 @@
 // Seen the store does not keep stays open and says so (`--seen-fails`).
 // `--approve-again` opens #17 with its approval dismissed: its review's
 // Approve reads Approve again and the bar offers no Seen.
-// [[BPR-NNNN]] `--seen-early` holds #17's read: the bar's Seen shows while it
+// [[BPR-2513]] `--seen-early` holds #17's read: the bar's Seen shows while it
 // is still loading, from what Home's row knows; a press then waits for the
 // review, and once it is read Seen reads its comments and closes it to Home.
 // With `--attended` the window stays open for the owner's look.
@@ -155,7 +155,7 @@ try {
 	const auto seenFails  = arguments.contains(QStringLiteral("--seen-fails"));
 	const auto seenStays  = arguments.contains(QStringLiteral("--seen-stays"));
 	const auto seenCourse = arguments.contains(QStringLiteral("--seen")) || seenFails || seenStays;
-	// [[BPR-NNNN]]. `--seen-early`: the same pull requests, #17's read held.
+	// [[BPR-2513]]. `--seen-early`: the same pull requests, #17's read held.
 	const auto seenEarly = arguments.contains(QStringLiteral("--seen-early"));
 	auto       delay     = std::make_shared<app::detail::github_read_delay_fixture>();
 	if (seenEarly) {
@@ -230,7 +230,7 @@ try {
 	wait_for([&] { return discovery().Status.State != application::queue_discovery_state::refreshing && discovery().Quiescent; }, "the refresh settles");
 
 	if (seenEarly) {
-		// ---- BPR-NNNN: Seen from Home's row, before the review is read ------
+		// ---- BPR-2513: Seen from Home's row, before the review is read ------
 		const auto row = row_of(*window, 17);
 		expect(row.Group == qt::home_group::needs_you && !row.Index.data(qt::home_row_role::verdict).toString().isEmpty(),
 			   "my approved pull request back for new commits is in Needs me with its verdict chip");

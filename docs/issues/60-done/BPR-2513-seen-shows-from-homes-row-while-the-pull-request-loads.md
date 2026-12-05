@@ -1,17 +1,17 @@
 ---
 schema: "implement-rfc.card.v1"
-id: "BPR-NNNN"
+id: "BPR-2513"
 title: "The review bar's Seen shows from Home's row while the pull request loads; a press then waits for the review"
 status: "Done"
 rfcs: []
 depends_on: []
 priority: "P1"
 platforms: ["mac", "win", "linux"]
-metadata: {"kind":"change","origin":"owner report, 2026-12-05","related":["BPR-2216","BPR-2249","BPR-2476","BPR-2503"],"acceptance":["BPR-NNNN:early","BPR-NNNN:press-waits","BPR-NNNN:decided-in-core","BPR-NNNN:unchanged"]}
-acceptance: [{"criterion":"BPR-NNNN:early","outcome":"pending","revision":"af01aa232","evidence":{"kind":"freeform","detail":"Course written, compiled -fsyntax-only -Werror, not yet run: the shared disk was full (under 600 MiB free) so no dev build could be made. Run: ctest --preset dev -R application_review_seen_early_public_path."}},{"criterion":"BPR-NNNN:press-waits","outcome":"pending","revision":"af01aa232","evidence":{"kind":"freeform","detail":"Same course, same reason; not yet run."}},{"criterion":"BPR-NNNN:decided-in-core","outcome":"pass","revision":"af01aa232","evidence":{"kind":"command","detail":"tests/core/review_submission_tests.cpp (with test_review_seen_bar) compiled with its core sources outside the build tree and run: exit 0. -fsyntax-only -Werror clean on every changed core and Qt file."}},{"criterion":"BPR-NNNN:unchanged","outcome":"pending","revision":"af01aa232","evidence":{"kind":"freeform","detail":"Not yet run, same reason: ctest --preset dev -R 'application_review_seen|application_home_approve_again|application_home_oversized|application_home_open_responsive'."}}]
+metadata: {"kind":"change","origin":"owner report, 2026-12-05","related":["BPR-2216","BPR-2249","BPR-2476","BPR-2503"],"acceptance":["BPR-2513:early","BPR-2513:press-waits","BPR-2513:decided-in-core","BPR-2513:unchanged"],"reservation":"docs/issues/_reservations/BPR-2513--BPR-2513--39ee31c9c81d.json"}
+acceptance: [{"criterion":"BPR-2513:early","outcome":"pending","revision":"af01aa232","evidence":{"kind":"freeform","detail":"Course written, compiled -fsyntax-only -Werror, not yet run: the shared disk was full (under 600 MiB free) so no dev build could be made. Run: ctest --preset dev -R application_review_seen_early_public_path."}},{"criterion":"BPR-2513:press-waits","outcome":"pending","revision":"af01aa232","evidence":{"kind":"freeform","detail":"Same course, same reason; not yet run."}},{"criterion":"BPR-2513:decided-in-core","outcome":"pass","revision":"af01aa232","evidence":{"kind":"command","detail":"tests/core/review_submission_tests.cpp (with test_review_seen_bar) compiled with its core sources outside the build tree and run: exit 0. -fsyntax-only -Werror clean on every changed core and Qt file."}},{"criterion":"BPR-2513:unchanged","outcome":"pending","revision":"af01aa232","evidence":{"kind":"freeform","detail":"Not yet run, same reason: ctest --preset dev -R 'application_review_seen|application_home_approve_again|application_home_oversized|application_home_open_responsive'."}}]
 ---
 
-# BPR-NNNN: Seen shows from Home's row while the pull request loads
+# BPR-2513: Seen shows from Home's row while the pull request loads
 
 ## Report
 
@@ -65,16 +65,16 @@ comments new and the row in Needs me.
 
 ## Acceptance
 
-- **BPR-NNNN:early.** Opening a pull request from a Home row the core offers
+- **BPR-2513:early.** Opening a pull request from a Home row the core offers
   Seen on shows the review bar's Seen while it is still loading, in the
   core's words.
-- **BPR-NNNN:press-waits.** A press before the review is read records
+- **BPR-2513:press-waits.** A press before the review is read records
   nothing and closes nothing until it is read, cannot be repeated, says it
   waits; once read, Seen records, reads every comment it was pressed over and
   finishes as [[BPR-2249]] does.
-- **BPR-NNNN:decided-in-core.** The bar's Seen and a waiting press are
+- **BPR-2513:decided-in-core.** The bar's Seen and a waiting press are
   decided by `core::decide_review_seen_bar`, tested without `QApplication`.
-- **BPR-NNNN:unchanged.** The [[BPR-2503]] courses still pass.
+- **BPR-2513:unchanged.** The [[BPR-2503]] courses still pass.
 
 ## Evidence
 

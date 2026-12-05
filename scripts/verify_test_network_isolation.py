@@ -407,7 +407,7 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # only off Windows.
     "application_review_seen_stays_public_path": "private-desktop-root-refused",
     "application_review_seen_fails_public_path": "private-desktop-root-refused",
-    # [[BPR-NNNN]]. The same course and root, its read held; not yet measured
+    # [[BPR-2513]]. The same course and root, its read held; not yet measured
     # in the AppContainer, expected to refuse the root like its siblings.
     "application_review_seen_early_public_path": "private-desktop-root-refused",
     "application_commit_asks_public_path": "unmeasured (registered on macOS)",
