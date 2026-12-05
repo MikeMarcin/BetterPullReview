@@ -1993,7 +1993,14 @@ namespace bpr::qt {
 			words->setObjectName(QStringLiteral("workbenchTourInvitationText"));
 			words->setWordWrap(true);
 			words->setTextFormat(Qt::PlainText);
-			words->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+			words->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+			// [[BPR-NNNN]]. Its height follows its width. A policy set after
+			// word wrap drops that, and the label kept the height of its size
+			// hint: on the owner's display two lines for three, centred, the
+			// first and last cut in half.
+			auto policy = QSizePolicy{ QSizePolicy::Ignored, QSizePolicy::Preferred };
+			policy.setHeightForWidth(true);
+			words->setSizePolicy(policy);
 			column->addWidget(words);
 			auto* const prepare = new QPushButton{ tr("Prepare review tour"), TourInvitation };
 			prepare->setObjectName(QStringLiteral("workbenchTourInvitationPrepare"));
