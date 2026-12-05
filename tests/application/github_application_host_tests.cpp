@@ -649,8 +649,12 @@ namespace {
 				}
 				return;
 			}
-			release(aContext);
 			RefreshRetrieves.push_back(aContext);
+			if (HoldRefreshRetrieve) {
+				HeldRefreshRetrieve = releasing(aContext, std::move(aCompletion));
+				return;
+			}
+			release(aContext);
 			switch (RefreshAnswer) {
 			case refresh_answer::present: {
 				const auto bytes    = std::array{ std::byte{ 'r' }, std::byte{ 't' } };
@@ -760,6 +764,8 @@ namespace {
 		std::vector<application::github_credential_operation_context> RefreshDeletes;
 		std::set<application::github_credential_authority_key>        RefreshSlots;
 		bool                                                          AcceptRefreshStores = false;
+		application::github_credential_retrieve_completion_handler    HeldRefreshRetrieve;
+		bool                                                          HoldRefreshRetrieve = false;
 		application::github_credential_delete_completion_handler      HeldRefreshDelete;
 		application::github_credential_operation_context              HeldRefreshDeleteContext;
 		bool                                                          HoldRefreshDelete = false;
@@ -5440,6 +5446,38 @@ namespace {
 			   "failure");
 	}
 
+	void test_shutdown_waits_for_a_queued_refresh_probe_before_deleting_credentials()
+	{
+		host_fixture fixture{ application::github_credential_shutdown_policy::delete_retained_on_shutdown };
+		fixture.Vault.HoldRefreshRetrieve = true;
+		static_cast<void>(establish_native_session(
+			fixture,
+			core::host_profile_id{ 11U },
+			core::github_account_id{ 51U },
+			std::nullopt,
+			application::github_credential_provenance::device_grant));
+		expect(fixture.Vault.RefreshRetrieves.size() == 1U && fixture.Vault.HeldRefreshRetrieve,
+			   "an accepted device session has a refresh probe queued under its credential context");
+		const auto probe = fixture.Vault.RefreshRetrieves.front();
+
+		fixture.Host.shutdown();
+		fixture.Lane.drain();
+		expect(fixture.Vault.Deletes.empty() && !fixture.Host.shutdown_cleanup_failed() && !fixture.Host.is_quiescent(),
+			   "shutdown waits without submitting a duplicate vault operation while the probe owns the context");
+
+		auto completeProbe = std::exchange(fixture.Vault.HeldRefreshRetrieve, { });
+		completeProbe(application::github_credential_retrieve_absent{ .Context = probe });
+		fixture.Lane.drain();
+		expect(fixture.Vault.Deletes.size() == 1U && fixture.Vault.Deletes.front().Context == probe,
+			   "the probe's absent terminal allows the exact credential cleanup to begin");
+		fixture.Vault.Deletes.front().Completion(application::github_credential_delete_success{
+			.Context = probe, .Disposition = application::github_credential_delete_disposition::deleted });
+		fixture.Lane.drain();
+		expect(fixture.Host.is_quiescent() && !fixture.Host.shutdown_cleanup_failed() && fixture.Bindings.size() == 0U
+				   && fixture.Vault.RefreshDeletes == std::vector{ probe },
+			   "shutdown reports success after deleting both slots under the original authority");
+	}
+
 	void test_refresh_material_shares_the_credential_erasure_path()
 	{
 		constexpr auto policy = application::github_credential_shutdown_policy::
@@ -7857,6 +7895,7 @@ auto main() -> int
 	bpr::tests::run_qualification_case("test_accepted_credential_renewability_is_answered_by_the_vault", &test_accepted_credential_renewability_is_answered_by_the_vault);
 	bpr::tests::run_qualification_case("test_refresh_material_shares_the_credential_erasure_path", &test_refresh_material_shares_the_credential_erasure_path);
 	bpr::tests::run_qualification_case("test_an_occasion_never_has_two_operations_pending_under_one_context", &test_an_occasion_never_has_two_operations_pending_under_one_context);
+	bpr::tests::run_qualification_case("test_shutdown_waits_for_a_queued_refresh_probe_before_deleting_credentials", &test_shutdown_waits_for_a_queued_refresh_probe_before_deleting_credentials);
 	bpr::tests::run_qualification_case("test_a_rotation_keeps_the_material_it_just_stored", &test_a_rotation_keeps_the_material_it_just_stored);
 	bpr::tests::run_qualification_case("test_a_retained_slot_leaves_when_another_account_arrives", &test_a_retained_slot_leaves_when_another_account_arrives);
 	bpr::tests::run_qualification_case("test_a_retained_slot_stays_when_the_same_account_arrives", &test_a_retained_slot_stays_when_the_same_account_arrives);

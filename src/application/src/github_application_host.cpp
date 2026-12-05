@@ -648,6 +648,7 @@ namespace bpr::application {
 			&& OutstandingBindings == 0U
 			&& OutstandingRestoreCompletions == 0U
 			&& !BindingErasePending
+			&& (!Closing || !RefreshProbe)
 			&& std::holds_alternative<std::monostate>(PendingProvider)
 			&& ActiveVaultOperation == vault_operation::none
 			// [[BPR-0540]]. The refresh slot's erasure is part of the exact

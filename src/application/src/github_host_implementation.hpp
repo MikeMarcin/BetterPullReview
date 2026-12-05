@@ -758,8 +758,16 @@ namespace bpr::application {
 		// already been accepted, so it can neither advance nor abandon one,
 		// and giving it its own token keeps the single-operation invariant the
 		// establishment path depends on exactly as it was.
-		std::optional<github_credential_operation_context> RefreshProbeContext;
-		std::uint64_t                                      RefreshProbeToken = 0U;
+		enum class refresh_probe_phase : std::uint8_t { pending,
+														awaiting_erasure,
+														finished };
+		struct refresh_probe
+		{
+			github_credential_operation_context               Context;
+			std::shared_ptr<std::atomic<refresh_probe_phase>> Phase;
+		};
+		std::optional<refresh_probe> RefreshProbe;
+		std::uint64_t                RefreshProbeToken = 0U;
 		// The refresh slot's erasure runs beside the credential delete rather
 		// than inside it, for the same reason the probe does: the
 		// single-operation invariant the establishment path depends on is
