@@ -1465,6 +1465,13 @@ namespace {
 				text.remove(QStringLiteral("Conversation"));
 				text.remove(QStringLiteral("Opens the tour conversation in its own window: ask about the tour, and read what each run read and answered. It never opens by itself."));
 			}
+			// [[BPR-2509]]. Draft Tour opens the whole tour's agent chat.
+			const auto draftTourLabel = word.Where == QStringLiteral("QPushButton tourDraftConversation (text)") || word.Where == QStringLiteral("QPushButton tourDraftConversation (accessible tree name)");
+			const auto draftTourHelp  = word.Where == QStringLiteral("QPushButton tourDraftConversation (tooltip)") || word.Where == QStringLiteral("QPushButton tourDraftConversation (accessible tree description)");
+			if ((draftTourLabel && word.Text == QStringLiteral("Open the conversation"))
+				|| (draftTourHelp && word.Text == QStringLiteral("Opens the whole tour's conversation, where Draft Tour's request and its answer are."))) {
+				continue;
+			}
 			if (word.Where.startsWith(QStringLiteral("QTextBrowser tourSessionRun (")) || word.Where.startsWith(QStringLiteral("QTextEdit tourSessionRun ("))) {
 				text.remove(QStringLiteral("Conversation"));
 			}
@@ -1544,11 +1551,16 @@ namespace {
 	/// and in Settings: no window string calls a thread a conversation.
 	void run_thread_words_course()
 	{
-		// Negative controls: Agent's exact exemption cannot hide review-thread
-		// wording elsewhere, or an extra offending sentence in its tooltip.
+		// Check review-thread wording on other controls and additional wording
+		// on the controls whose agent chat wording is accepted.
 		const auto bad = std::vector<window_word>{
 			{ QStringLiteral("QLabel reviewThread (text)"), QStringLiteral("Back to the conversation") },
 			{ QStringLiteral("QPushButton tourSessionTranscriptOpen (tooltip)"), QStringLiteral("Conversation. Resolve this conversation.") },
+			{ QStringLiteral("QPushButton reviewThread (text)"), QStringLiteral("Open the conversation") },
+			{ QStringLiteral("QPushButton reviewThread (tooltip)"), QStringLiteral("Opens the whole tour's conversation, where Draft Tour's request and its answer are.") },
+			{ QStringLiteral("QPushButton tourDraftConversation (status tip)"), QStringLiteral("Open the conversation") },
+			{ QStringLiteral("QPushButton tourDraftConversation (text)"), QStringLiteral("Open the conversation. Resolve this conversation.") },
+			{ QStringLiteral("QPushButton tourDraftConversation (accessible tree description)"), QStringLiteral("Opens the whole tour's conversation, where Draft Tour's request and its answer are. Resolve this conversation.") },
 			{ QStringLiteral("QWidget tourSessionTranscript (window title)"), QStringLiteral("Tour conversation. Resolve this conversation.") },
 			{ QStringLiteral("QPushButton agentHistoryBack (text)"), QStringLiteral("Back to the conversation; resolve this conversation") },
 			{ QStringLiteral("QAction showWorkbenchAiToolsAction (tooltip)"), QStringLiteral("Agent conversations, findings and private history. Nothing here is published; promote an item to a draft in Comments to publish it. Resolve the conversation.") },
@@ -1573,6 +1585,10 @@ namespace {
 													{ QStringLiteral("QAbstractButton pullRequestCommentsChip (text)"), QStringLiteral("Pull request conversation") },
 													{ QStringLiteral("QWidget tourSessionTranscript (window title)"), QStringLiteral("Tour conversation") },
 													{ QStringLiteral("QPushButton tourSessionTranscriptOpen (text)"), QStringLiteral("Conversation") },
+													{ QStringLiteral("QPushButton tourDraftConversation (text)"), QStringLiteral("Open the conversation") },
+													{ QStringLiteral("QPushButton tourDraftConversation (accessible tree name)"), QStringLiteral("Open the conversation") },
+													{ QStringLiteral("QPushButton tourDraftConversation (tooltip)"), QStringLiteral("Opens the whole tour's conversation, where Draft Tour's request and its answer are.") },
+													{ QStringLiteral("QPushButton tourDraftConversation (accessible tree description)"), QStringLiteral("Opens the whole tour's conversation, where Draft Tour's request and its answer are.") },
 													{ QStringLiteral("QAbstractButton pullRequestCommentsChip (accessible tree name)"), QStringLiteral("Pull request conversation: 39 comments, 38 new") },
 													{ QStringLiteral("QTabBar overviewStatusTabs (tab tooltip)"), QStringLiteral("Comments\nThe pull request's conversation: its comments and reviews, newest last, and a new comment") },
 													{ QStringLiteral("QTabBar overviewStatusTabs (tab tooltip)"), QStringLiteral("Agent\nAgent conversations about this pull request. Nothing here is published.") },
@@ -1586,7 +1602,7 @@ namespace {
 													{ QStringLiteral("QLabel  (text)"), QStringLiteral("Native conversations retain their exact-head workspace and earlier agent context outside the Git cache."), QStringLiteral("Agent request scope") },
 												})
 				   .empty(),
-			   "the exact accepted pull-request and Agent conversation surfaces keep their words");
+			   "the accepted pull request and agent chat wording passes");
 		auto temporary = QTemporaryDir{ };
 		expect(temporary.isValid(), "isolated thread-words course root");
 		auto options                = app::detail::github_public_path_fixture_options{ };
