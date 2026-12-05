@@ -12,6 +12,7 @@
 /// (`bpr/core/author_mode.hpp`); this file presents them.
 
 #include "bpr/core/author_mode.hpp"
+#include "bpr/core/local_draft_publication.hpp"
 #include "bpr/core/tour_authoring.hpp"
 #include "bpr/qt/author_description_editor.hpp"
 #include "bpr/qt/drawer_parts.hpp"
@@ -70,7 +71,7 @@ namespace bpr::qt {
 		[[nodiscard]] auto local_linked(const local_draft_parts& aParts) -> bool
 		{
 			const auto& draft = aParts.projection().Draft;
-			return draft && (draft->Association.has_value() || (draft->Publication && draft->Publication->Journal.Phase == core::local_publication_phase::linked));
+			return draft && core::draft_on_github(*draft);
 		}
 	} // namespace
 
@@ -173,15 +174,20 @@ namespace bpr::qt {
 		const auto& offer = WorktreeShown.Offer;
 		AuthorAskState->setText(author_worktree_state_text(WorktreeShown));
 		AuthorAskSetUp->setVisible(offer.SetUp && static_cast<bool>(WorktreeDispatch.Plan) && static_cast<bool>(WorktreeDispatch.SetUp));
+		AuthorAskUseFound->setVisible(offer.UseFound && static_cast<bool>(WorktreeDispatch.Plan) && static_cast<bool>(WorktreeDispatch.ChooseExisting));
 		AuthorAskChoose->setVisible(offer.ChooseExisting && static_cast<bool>(WorktreeDispatch.ChooseExisting));
 		AuthorAskOpen->setVisible(offer.Open && static_cast<bool>(WorktreeDispatch.Open));
-		const auto refused = WorktreeShown.PullRequest && WorktreeShown.Outcome && WorktreeShown.Outcome->Refusal != core::worktree_refusal::none
-			&& WorktreeShown.Activity == core::worktree_activity::idle;
-		AuthorAskReason->setText(refused ? author_worktree_wrappable(author_worktree_refusal_text(*WorktreeShown.Outcome, *WorktreeShown.PullRequest)) : QString{ });
-		auto reasonPalette = AuthorAskReason->palette();
-		reasonPalette.setColor(QPalette::WindowText, palette().color(QPalette::Window).lightness() < 128 ? QColor{ 248, 81, 73 } : QColor{ 207, 34, 46 });
+		// [[BPR-2510]]. A refusal in the danger ink; a remembered worktree
+		// that no longer serves in the ordinary one.
+		const auto notice  = author_worktree_notice_text(WorktreeShown);
+		const auto refused = WorktreeShown.Outcome && WorktreeShown.Outcome->Refusal != core::worktree_refusal::none;
+		AuthorAskReason->setText(notice);
+		auto reasonPalette = palette();
+		if (refused) {
+			reasonPalette.setColor(QPalette::WindowText, palette().color(QPalette::Window).lightness() < 128 ? QColor{ 248, 81, 73 } : QColor{ 207, 34, 46 });
+		}
 		AuthorAskReason->setPalette(reasonPalette);
-		AuthorAskReason->setVisible(refused);
+		AuthorAskReason->setVisible(!notice.isEmpty());
 	}
 
 	void workbench_window::choose_existing_worktree()
@@ -394,12 +400,14 @@ namespace bpr::qt {
 				choices->addWidget(control);
 				return control;
 			};
-			AuthorAskOpen   = choice(tr("Open Worktree"), QStringLiteral("workbenchAuthorOpenWorktree"), tr("Open the worktree set up for this pull request, to work on it."),
-									 &workbench_window::open_author_worktree);
-			AuthorAskSetUp  = choice(tr("Set Up a Worktree…"), QStringLiteral("workbenchAuthorSetUpWorktree"),
-									 tr("Fetch this pull request's branch into a clone you have, and add a worktree on it."), &workbench_window::begin_worktree_setup);
-			AuthorAskChoose = choice(tr("Choose Existing…"), QStringLiteral("workbenchAuthorChooseWorktree"), tr("A folder where this pull request's branch is already checked out."),
-									 &workbench_window::choose_existing_worktree);
+			AuthorAskOpen     = choice(tr("Open Worktree"), QStringLiteral("workbenchAuthorOpenWorktree"), tr("Open the worktree set up for this pull request, to work on it."),
+									   &workbench_window::open_author_worktree);
+			AuthorAskUseFound = choice(tr("Use Found Worktree…"), QStringLiteral("workbenchAuthorUseFoundWorktree"),
+									   tr("A worktree of your clone is already on this pull request's branch: use it."), &workbench_window::begin_worktree_setup);
+			AuthorAskSetUp    = choice(tr("Set Up a Worktree…"), QStringLiteral("workbenchAuthorSetUpWorktree"),
+									   tr("Fetch this pull request's branch into a clone you have, and add a worktree on it."), &workbench_window::begin_worktree_setup);
+			AuthorAskChoose   = choice(tr("Choose Existing…"), QStringLiteral("workbenchAuthorChooseWorktree"), tr("A folder where this pull request's branch is already checked out."),
+									   &workbench_window::choose_existing_worktree);
 			ask->addLayout(choices);
 			AuthorAskReason = new QLabel{ AuthorAskPage };
 			AuthorAskReason->setObjectName(QStringLiteral("workbenchAuthorAskReason"));
@@ -601,7 +609,8 @@ namespace bpr::qt {
 																 .Draft         = local ? &*view.Draft : nullptr,
 																 .Branch        = view.Publishing.Branch,
 																 .PullRequest   = pullRequest,
-																 .WorktreeSetUp = !local && WorktreeShown.Associated.has_value() });
+																 .WorktreeSetUp = !local && WorktreeShown.Associated.has_value(),
+																 .Push          = local && LocalDraft->local_projection().Active ? std::optional{ LocalDraft->local_projection().Push } : std::nullopt });
 		// RFC-BPR-0133 ([[BPR-2449]]). The Review tour row, under Prepare:
 		// Author always shows one way to the tour's tab.
 		if (TourEditor != nullptr) {

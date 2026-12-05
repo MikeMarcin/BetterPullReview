@@ -23,6 +23,13 @@ Two runs of the tests-on application, offscreen, each on its own data root:
    GitHub. The course reads the folder afterwards: the pull request's branch
    at the pull request's head, the clone still on its own branch, and no hook
    of the clone run.
+3. [[BPR-2510]]. The same pack-backed clone, which the author already has a
+   worktree of on the pull request, on a local branch of their own name that
+   tracks the pull request's branch. The application is given only the folder
+   the clone is in, as Settings' clone folders, the way agent setup finds a
+   clone. Author's row finds that worktree and offers it in place of a
+   set-up; the dialog opens on the clone, says how it was found, and its Use
+   This Worktree shows the worktree's draft. No second worktree is added.
 
 Usage: author_worktree_public_path.py APPLICATION GIT
 Prints `AUTHOR_WORKTREE_PUBLIC_PATH_OK`.
@@ -135,12 +142,44 @@ def test_a_worktree_is_set_up(parent: Path) -> None:
     expect(f"fetch --no-tags --no-recurse-submodules origin +refs/heads/{branch}:refs/remotes/origin/{branch}" in plan
            and f"worktree add -b {branch} {worktree} refs/remotes/origin/{branch}" in plan and "core.hooksPath=/dev/null" in plan,
            f"the dialog shows the two commands before they run: {plan}")
-    expected = f"ATTENDED_AUTHOR_WORKTREE_SET_UP:location={worktree}:branch={branch}:pull-request=github.com/bpr-fixtures/conversations#418:mode=author:publish-steps=on-github"
-    expect(line == expected, f"the window shows the new worktree's draft, in Author, on GitHub: {line or log[-800:]}")
+    expected = f"ATTENDED_AUTHOR_WORKTREE_SET_UP:location={worktree}:branch={branch}:pull-request=github.com/bpr-fixtures/conversations#418:mode=author:publish-steps=on-github:checked=0"
+    # [[BPR-2507]]. on-github: no publication area, Not on GitHub or Create
+    # draft pull request; checked=0: no publication check ran.
+    expect(line == expected, f"the window shows the new worktree's draft, in Author, on GitHub, unchecked: {line or log[-800:]}")
     expect(git(worktree, "rev-parse", "HEAD") == head and git(worktree, "symbolic-ref", "--short", "HEAD") == branch, "the worktree is on the pull request's branch at its head")
     expect(git(clone, "symbolic-ref", "--short", "HEAD") == base, "the clone stays on its own branch")
     expect(git(clone, "rev-parse", f"refs/remotes/origin/{branch}") == head, "origin's tracking ref is the fetched head")
     expect(not (clone / ".git" / "hook-ran").exists(), "no hook of the clone ran")
+
+
+def test_a_worktree_is_found(parent: Path) -> None:
+    local = parent / "found"
+    made = subprocess.run([sys.executable, str(MAKE_CLONE), "--fixture", "conversations-v1", "--root", str(local), "--git", GIT], capture_output=True, text=True, check=False)
+    facts = dict(line.split(":", 1) for line in made.stdout.splitlines() if ":" in line)
+    expect(made.returncode == 0 and "CLONE" in facts, f"the clone to find is made: {made.stdout.strip()} {made.stderr.strip()[:300]}")
+    if "CLONE" not in facts:
+        return
+    clone = Path(facts["CLONE"])
+    branch, head = facts["HEAD"].split(" ")
+    # The author's own worktree, on a branch named their way that tracks the pull request's.
+    worktree = parent / "trees" / "review-418"
+    worktree.parent.mkdir()
+    git(clone, "fetch", "--quiet", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
+    added = git(clone, "worktree", "add", "--quiet", "--track", "-b", "my-review", str(worktree), f"origin/{branch}")
+    expect(not added.startswith("<git failed"), f"the author's worktree is added: {added}")
+    before = git(clone, "worktree", "list", "--porcelain").count("worktree ")
+
+    line, log = run_until(["--github-fixture", "conversations-v1", "--author-clone-folder", str(local)], parent / "find", "ATTENDED_AUTHOR_WORKTREE_SET_UP")
+    found = next((entry for entry in log.splitlines() if entry.startswith("ATTENDED_AUTHOR_WORKTREE_FOUND:")), "")
+    expect(found == f"ATTENDED_AUTHOR_WORKTREE_FOUND:clone={clone}:linked=0:selection=found:basis=tracking_branch:worktree={worktree}:set-up=0:set-up-button=0",
+           f"the row finds the worktree in the clone folder and offers no set-up: {found or log[-800:]}")
+    dialog = next((entry for entry in log.splitlines() if entry.startswith("ATTENDED_AUTHOR_WORKTREE_DIALOG:")), "")
+    expect(dialog.startswith(f"ATTENDED_AUTHOR_WORKTREE_DIALOG:clone={clone}:found=Found in your clone folders") and dialog.endswith(":set-up-shown=0"),
+           f"the dialog opens on the clone, says how it was found, and offers Use, not a set-up: {dialog}")
+    expected = f"ATTENDED_AUTHOR_WORKTREE_SET_UP:location={worktree}:branch=my-review:pull-request=github.com/bpr-fixtures/conversations#418:mode=author:publish-steps=on-github:checked=0"
+    expect(line == expected, f"the window shows the found worktree's draft, in Author, on GitHub: {line or log[-800:]}")
+    expect(git(clone, "worktree", "list", "--porcelain").count("worktree ") == before and not (local / "conversations-pr-418").exists(), "no second worktree is added")
+    expect(git(worktree, "rev-parse", "HEAD") == head and git(worktree, "symbolic-ref", "--short", "HEAD") == "my-review", "the found worktree is left as it was")
 
 
 def main() -> int:
@@ -152,6 +191,7 @@ def main() -> int:
         make_root_private(parent)
         test_a_pull_request_read_from_each_host(parent)
         test_a_worktree_is_set_up(parent)
+        test_a_worktree_is_found(parent)
     for failure in FAILURES:
         print(f"FAILED: {failure}", file=sys.stderr)
     if FAILURES:

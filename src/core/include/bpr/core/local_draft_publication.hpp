@@ -32,6 +32,26 @@ namespace bpr::core {
 	struct local_draft_candidate;
 	struct local_draft_id;
 
+	// --- On GitHub ----------------------------------------------------------------
+
+	/// \brief [[BPR-2507]]. The draft is on GitHub: it is associated with a
+	/// pull request (one opened from GitHub into this worktree, or one the
+	/// author chose), or BetterPullReview's own creation linked it.
+	/// \details The one rule the checklist, the publication area and the
+	/// Workflow area read; a draft on GitHub is never offered Create draft
+	/// pull request.
+	[[nodiscard]] auto draft_on_github(const local_draft& aDraft) noexcept -> bool;
+
+	/// \brief [[BPR-2507]]. The draft's pull request by number: its
+	/// association's, else its linked publication's; zero when it is not on
+	/// GitHub or the number is not recorded.
+	[[nodiscard]] auto draft_pull_request_number(const local_draft& aDraft) noexcept -> std::uint64_t;
+
+	/// \brief [[BPR-2507]]. The draft is on GitHub by association alone: no
+	/// creation of BetterPullReview's linked it. It has no publish steps to
+	/// show and no publication to check.
+	[[nodiscard]] auto draft_associated_only(const local_draft& aDraft) noexcept -> bool;
+
 	// --- The hosted branch ------------------------------------------------------
 
 	/// \brief How the hosted branch relates to the candidate.

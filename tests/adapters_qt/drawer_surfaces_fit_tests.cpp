@@ -48,6 +48,7 @@
 #include "../support/review_tour_fixture.hpp"
 
 #include "bpr/application/document_tabs_projection.hpp"
+#include "bpr/application/local_changes_host.hpp"
 #include "bpr/application/local_draft_workbench.hpp"
 #include "bpr/application/review_tour_projection.hpp"
 #include "bpr/application/workbench_runtime_ports.hpp"
@@ -56,6 +57,7 @@
 #include "bpr/core/appearance_model.hpp"
 #include "bpr/core/author_mode.hpp"
 #include "bpr/core/epoch_model.hpp"
+#include "bpr/core/local_changes.hpp"
 #include "bpr/core/local_draft.hpp"
 #include "bpr/core/review_preflight.hpp"
 #include "bpr/core/review_submission.hpp"
@@ -89,6 +91,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
@@ -219,6 +222,19 @@ namespace {
 				&& label->width() < label->minimumSizeHint().width()) {
 				found.push_back(QStringLiteral("%1 is %2 wide, needs %3").arg(describe(*label)).arg(label->width()).arg(label->minimumSizeHint().width()));
 			}
+			// [[BPR-2506]]. A wrapped label is as tall as its words at its
+			// width: shorter, Qt centres them and cuts the first and last
+			// lines. A label that bounds its own lines says so with a maximum.
+			if (const auto* const label = qobject_cast<const QLabel*>(child);
+				label != nullptr && label->wordWrap() && !label->text().isEmpty() && label->pixmap().isNull() && label->maximumHeight() == QWIDGETSIZE_MAX
+				&& (label->height() < label->heightForWidth(label->width()) || !label->hasHeightForWidth())) {
+				found.push_back(QStringLiteral("%1 is %2 tall at %3 wide, its words need %4%5")
+									.arg(describe(*label))
+									.arg(label->height())
+									.arg(label->width())
+									.arg(label->heightForWidth(label->width()))
+									.arg(label->hasHeightForWidth() ? QString{ } : QStringLiteral(" (its height does not follow its width)")));
+			}
 			if (const auto* const bar = qobject_cast<const QTabBar*>(child); bar != nullptr) {
 				for (int index = 0; index < bar->count(); ++index) {
 					if (bar->isTabVisible(index) && bar->tabRect(index).right() >= bar->width()) {
@@ -336,6 +352,16 @@ namespace {
 		settle();
 		expect(!clipped(surface).isEmpty(), "negative control: an unwrapped label narrower than its words is caught");
 		delete label;
+		auto* const wrapped = new QLabel{ QStringLiteral("A wrapped label given two lines' height for words that need four lines at this width"), &surface };
+		wrapped->setWordWrap(true);
+		wrapped->setGeometry(10, 10, 90, 2 * wrapped->fontMetrics().lineSpacing());
+		wrapped->show();
+		settle();
+		expect(!clipped(surface).isEmpty(), "negative control: a wrapped label shorter than its words is caught");
+		wrapped->setGeometry(10, 10, 90, wrapped->heightForWidth(90));
+		settle();
+		expect(clipped(surface).isEmpty(), "and a wrapped label as tall as its words is whole");
+		delete wrapped;
 		auto* const bar = new QTabBar{ &surface };
 		bar->setUsesScrollButtons(true);
 		for (const auto* name : { "Comments", "Tour", "Agent", "Another tab" }) {
@@ -960,11 +986,18 @@ namespace {
 		projected.Source         = core::source_state::branch;
 		projected.Draft          = draft;
 		projected.AgentAvailable = true;
-		auto& workflow           = projected.Workflow;
-		auto  option             = application::local_draft_workflow_option{ };
-		option.Id                = "synthetic-organization-platform";
-		option.Name              = long_workflow().Name;
-		option.Origin            = long_workflow().Origin;
+		// [[BPR-2511]]. The publish steps' push, behind Show command.
+		projected.Publishing.Checked = true;
+		projected.Publishing.Branch  = core::hosted_branch_state::missing;
+		projected.Publishing.Push    = core::named_push{ .Directory  = "/work/engine",
+														 .Repository = "https://github.com/synthetic-owner/synthetic-repository.git",
+														 .Command    = "git -C /work/engine push https://github.com/synthetic-owner/synthetic-repository.git " + std::string(40U, 'a')
+															 + ":refs/heads/feature/renderer-resize-budget-with-a-long-branch-name" };
+		auto& workflow               = projected.Workflow;
+		auto  option                 = application::local_draft_workflow_option{ };
+		option.Id                    = "synthetic-organization-platform";
+		option.Name                  = long_workflow().Name;
+		option.Origin                = long_workflow().Origin;
 		workflow.Available.push_back(std::move(option));
 		workflow.UpdateAvailable = true;
 		for (const auto& action : draft.Workflow->Workflow.Actions) {
@@ -1103,6 +1136,37 @@ namespace {
 						save(window, QStringLiteral("author-workflow-worktree-set-up-%1-%2").arg(QString::fromLatin1(name)).arg(width));
 					}
 					if (local) {
+						// [[BPR-2508]]. The branch row with Push and, the author
+						// having declined BetterPullReview's Git, the push to
+						// run by hand opened under Show command.
+						auto changes             = application::local_changes_projection{ };
+						changes.Active           = true;
+						changes.Observed         = true;
+						changes.Subject.Worktree = "/work/engine";
+						changes.Subject.Branch   = "feature/renderer-resize-budget-with-a-long-branch-name";
+						changes.Push.State       = core::local_push_state::missing;
+						changes.Push.Offered     = true;
+						changes.Declined         = true;
+						changes.Command          = core::local_push_command{ .Text = "git push https://github.com/synthetic-owner/synthetic-repository.git "
+																					 "feature/renderer-resize-budget-with-a-long-branch-name:refs/heads/feature/renderer-resize-budget-with-a-long-branch-name" };
+						window.present_local_changes(changes);
+						tabs->setCurrentIndex(0);
+						settle();
+						auto* const workflow = window.local_draft()->workflow();
+						auto* const show     = workflow->findChild<QPushButton*>(QStringLiteral("localDraftWorkflowShowPush"));
+						expect(show != nullptr && workflow->findChild<QPushButton*>(QStringLiteral("localDraftWorkflowPush")) != nullptr, "the branch row offers Push and Show command" + at);
+						show->click();
+						settle();
+						expect(workflow->findChild<QLineEdit*>(QStringLiteral("localDraftWorkflowPushCommand")) != nullptr, "Show command shows the push" + at);
+						require_drawer(*drawer, "Author's Workflow with the push to run by hand" + at);
+						// [[BPR-2511]]. And the publish steps' push opened too.
+						auto* const area = window.local_draft()->publication();
+						expect(area->isVisibleTo(drawer) && area->show_push_button()->isVisibleTo(drawer) && !area->push_command()->isVisibleTo(drawer), "the publish steps' push is behind Show command" + at);
+						area->show_push_button()->click();
+						settle();
+						expect(area->push_command()->isVisibleTo(drawer) && area->copy_button()->isVisibleTo(drawer), "Show command shows the publish steps' push with Copy" + at);
+						require_drawer(*drawer, "Author's Workflow with the publish steps' push shown" + at);
+						save(window, QStringLiteral("author-workflow-publication-push-%1-%2").arg(QString::fromLatin1(name)).arg(width));
 						// The local draft in Review: Comments (its notes), Tour and Agent.
 						window.choose_modality(qt::review_modality::review);
 						settle();
@@ -1130,6 +1194,87 @@ namespace {
 					}
 					window.hide();
 				}
+			}
+		}
+	}
+
+	/// \brief [[BPR-2506]]. A wrapped sentence that opens a drawer tab is as
+	/// tall as its words at the drawer's width, sits below the tab bar and
+	/// ends above what follows it. The owner's Author Tour tab with no tour
+	/// cut the invitation's first and last lines in half: its label had two
+	/// lines' height for three.
+	void require_sentence_whole(const QWidget& aTabs, const QLabel* aSentence, const QWidget* aBelow, const std::string& aWhere)
+	{
+		if (aSentence == nullptr || !aSentence->isVisible()) {
+			failures.push_back(aWhere + ": the sentence is not shown");
+			return;
+		}
+		const auto* const window = aSentence->window();
+		const auto        top    = aSentence->mapTo(window, QPoint{ 0, 0 }).y();
+		const auto        under  = aTabs.mapTo(window, QPoint{ 0, aTabs.height() }).y();
+		const auto        needs  = aSentence->heightForWidth(aSentence->width());
+		if (!aSentence->hasHeightForWidth() || aSentence->height() < needs) {
+			failures.push_back(aWhere + ": the sentence is " + std::to_string(aSentence->height()) + " px tall at " + std::to_string(aSentence->width()) + " wide, its words need " + std::to_string(needs)
+							   + (aSentence->hasHeightForWidth() ? "" : " (its height does not follow its width)"));
+		}
+		if (top < under) {
+			failures.push_back(aWhere + ": the sentence starts at " + std::to_string(top) + ", under the tab bar ending at " + std::to_string(under));
+		}
+		if (aBelow != nullptr && aBelow->isVisible()) {
+			const auto next = aBelow->mapTo(window, QPoint{ 0, 0 }).y();
+			if (top + aSentence->height() > next) {
+				failures.push_back(aWhere + ": the sentence ends at " + std::to_string(top + aSentence->height()) + ", over " + describe(*aBelow).toStdString() + " at " + std::to_string(next));
+			}
+		}
+	}
+
+	/// \brief [[BPR-2506]]. Author's Tour tab with no tour yet, and its Agent
+	/// tab: each opening sentence whole at the narrowest drawer and wider.
+	void test_the_author_opening_sentences_are_whole()
+	{
+		for (const auto& [mode, name] : themes) {
+			auto profile = profile_for(mode);
+			for (const auto width : { 280U, 340U, 760U }) {
+				qt::workbench_window window;
+				open_review(window, profile, width == 760U ? 1'920 : 1'280, width);
+				window.set_pull_request_author_case(core::author_case::open_pull_request);
+				author_with_tour_tab(window);
+				window.tour_editor()->set_dispatch([](core::tour_command) { }, [](qt::tour_editor_action) { });
+				{
+					application::tour_presentation none;
+					none.Draft = std::make_shared<const core::review_tour>(core::review_tour{ .Id = core::tour_draft_id{ 1 } });
+					window.tour_editor()->present(none);
+				}
+				window.choose_modality(qt::review_modality::author);
+				settle();
+				const auto  at     = std::string{ " " } + name + " at " + std::to_string(width);
+				auto* const tabs   = window.author_tabs();
+				auto* const drawer = window.conversations_drawer();
+				expect(tabs != nullptr && tabs->isVisible() && tabs->count() == 3, "Author's tabs show" + at);
+				tabs->setCurrentIndex(1);
+				settle();
+				expect(window.tour_drawer_content() == core::tour_drawer_content::invitation && window.tour_invitation()->isVisibleTo(drawer), "Author's Tour tab invites the author with no tour to prepare one" + at);
+				require_sentence_whole(*tabs, window.tour_invitation()->findChild<QLabel*>(QStringLiteral("workbenchTourInvitationText")),
+									   window.tour_invitation()->findChild<QPushButton*>(QStringLiteral("workbenchTourInvitationPrepare")), "Author's Tour invitation" + at);
+				require_drawer(*drawer, "Author's Tour invitation" + at);
+				save(window, QStringLiteral("author-tour-invitation-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+				// Its siblings: every wrapped sentence the Workflow, Tour and
+				// Agent tabs show is whole and below the tabs.
+				for (int index = 0; index < tabs->count(); ++index) {
+					tabs->setCurrentIndex(index);
+					settle();
+					const auto where   = "Author's " + tabs->tabText(index).toStdString() + at;
+					auto       wrapped = 0;
+					for (const auto* const label : drawer->findChildren<QLabel*>()) {
+						if (label->isVisible() && label->wordWrap() && !label->text().isEmpty() && label->maximumHeight() == QWIDGETSIZE_MAX) {
+							++wrapped;
+							require_sentence_whole(*tabs, label, nullptr, where + " " + describe(*label).toStdString());
+						}
+					}
+					expect(wrapped > 0, where + " shows a wrapped sentence to judge");
+					require_drawer(*drawer, where);
+				}
+				window.hide();
 			}
 		}
 	}
@@ -1618,6 +1763,7 @@ auto main(int argc, char** argv) -> int
 	test_the_pinned_revision_card_fits();
 	test_the_overview_conversation_tabs_fit();
 	test_the_author_drawer_fits();
+	test_the_author_opening_sentences_are_whole();
 	test_the_sheet_and_pages_fit();
 	for (const auto& failure : failures) {
 		std::cerr << "CLIPPED: " << failure << '\n';

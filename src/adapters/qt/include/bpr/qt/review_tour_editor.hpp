@@ -259,7 +259,10 @@ namespace bpr::qt {
 		/// control of `aHook` (Draft from PR context, Suggest an outline), or
 		/// by Draft the tour. Its control says Stop drafting and stops it;
 		/// nothing else waits on it, and leaving the window does not stop it.
-		void set_tour_running(std::optional<core::writing_hook> aHook, bool aDraftTour, bool aAsking = false);
+		/// [[BPR-2509]]. `aDraftInChat`: the draft is itself a turn of the
+		/// whole tour's chat (a local draft's), which says it runs there, so
+		/// the chat draws no Draft Tour run of its own.
+		void set_tour_running(std::optional<core::writing_hook> aHook, bool aDraftTour, bool aAsking = false, bool aDraftInChat = false);
 		/// \brief [[BPR-2040]]. Whether the composed invocation host retired.
 		void set_tour_host_idle(bool aIdle);
 		/// \brief [[BPR-1941]]. What the tour session's running request is
@@ -268,6 +271,22 @@ namespace bpr::qt {
 		/// notice, with the Agent tab's live line.
 		void               present_run_status(std::optional<agent_run_status> aStatus);
 		[[nodiscard]] auto draft_status_line() const noexcept -> agent_run_status_line* { return DraftStatus; }
+		/// \brief [[BPR-2509]], owner 2026-12-04: "when we click draft tour
+		/// there is currently no feedback". Where Draft Tour stands, as the
+		/// core decided it, said under its control in the tab: drafting with
+		/// the live line and Open the conversation; Stopping…; what it
+		/// proposed; stopped; or failed, in the failure notice with Try
+		/// again. Each change of phase is announced once.
+		void               present_draft_tour(const core::draft_tour_progress& aProgress);
+		[[nodiscard]] auto draft_tour_progress() const noexcept -> const core::draft_tour_progress& { return DraftProgress; }
+		/// \brief The row under Draft Tour: the line and Open the conversation.
+		[[nodiscard]] auto draft_progress_row() const noexcept -> QWidget* { return DraftProgressRow; }
+		[[nodiscard]] auto draft_conversation_button() const noexcept -> QPushButton* { return DraftConversation; }
+		/// \brief Draft Tour's failure notice and its Try again.
+		[[nodiscard]] auto draft_failure_notice() const noexcept -> QWidget* { return DraftFailure; }
+		[[nodiscard]] auto draft_retry_button() const noexcept -> QPushButton* { return DraftRetry; }
+		/// \brief What the last change of Draft Tour's phase announced.
+		[[nodiscard]] auto draft_announcement() const noexcept -> const QString& { return DraftAnnounced; }
 		/// \brief [[BPR-1914]] v003. Every side chat's composer and Update send
 		/// here: the one entry point a reviewer's `/skill` references
 		/// ([[BPR-1916]]) are resolved through.
@@ -701,17 +720,29 @@ namespace bpr::qt {
 		std::function<void(const QString&)>          NoticeDispatch;
 		void                                         settle_notices();
 		agent_run_status_line*                       DraftStatus = nullptr;
-		void                                         show_draft_status();
-		std::optional<agent_run_status>              DraftLive;
-		QElapsedTimer                                DraftClock;
-		QLabel*                                      Status            = nullptr;
-		QPushButton*                                 Retry             = nullptr;
-		QPushButton*                                 UseSaved          = nullptr;
-		QPushButton*                                 KeepLocalConflict = nullptr;
-		QPushButton*                                 UseRemoteConflict = nullptr;
-		std::set<const QObject*>                     Composing;
-		bool                                         SelectionChanged = false;
-		bool                                         Applying         = false;
+		/// [[BPR-2509]]. Draft Tour's row under its control, its link to the
+		/// whole tour's conversation, its Try again, its state and what was
+		/// last announced.
+		QWidget*                        DraftProgressRow  = nullptr;
+		QLabel*                         DraftLead         = nullptr;
+		QPushButton*                    DraftConversation = nullptr;
+		QPushButton*                    DraftRetry        = nullptr;
+		core::draft_tour_progress       DraftProgress;
+		QString                         DraftAnnounced;
+		std::optional<qint64>           DraftSeconds;
+		QString                         DraftAgent;
+		void                            announce_draft(const QString& aWords);
+		void                            show_draft_status();
+		std::optional<agent_run_status> DraftLive;
+		QElapsedTimer                   DraftClock;
+		QLabel*                         Status            = nullptr;
+		QPushButton*                    Retry             = nullptr;
+		QPushButton*                    UseSaved          = nullptr;
+		QPushButton*                    KeepLocalConflict = nullptr;
+		QPushButton*                    UseRemoteConflict = nullptr;
+		std::set<const QObject*>        Composing;
+		bool                            SelectionChanged = false;
+		bool                            Applying         = false;
 	};
 }
 #endif

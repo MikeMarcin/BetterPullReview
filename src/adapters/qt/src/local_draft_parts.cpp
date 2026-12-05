@@ -313,7 +313,9 @@ namespace bpr::qt {
 		auto* const statusColumn = new QWidget{ status };
 		auto* const statusLayout = new QVBoxLayout{ statusColumn };
 		statusLayout->setContentsMargins(0, 0, 0, 0);
-		WorkflowArea    = new local_draft_workflow_area{ statusColumn };
+		WorkflowArea = new local_draft_workflow_area{ statusColumn };
+		// [[BPR-2508]]. The push row's Push is the Changes tab's own push.
+		WorkflowArea->set_push_dispatch([this] { LocalChanges->push_button()->click(); });
 		PublicationArea = new local_draft_publication_area{ statusColumn };
 		statusLayout->addWidget(WorkflowArea);
 		statusLayout->addWidget(PublicationArea);
@@ -570,6 +572,13 @@ namespace bpr::qt {
 	{
 		LocalProjection = aProjection;
 		LocalChanges->present(aProjection);
+		// [[BPR-2508]]. The push to run by hand reaches the Workflow drawer's
+		// push row only when the author declined BetterPullReview's Git.
+		WorkflowArea->present_manual_push(aProjection.Active && aProjection.Declined && aProjection.Command ? text_of(aProjection.Command->Text) : QString{ });
+		// [[BPR-2511]]. The publish steps' push is the author's to run only
+		// when the window offers no Push of its own: no worktree read, its
+		// Git declined, or nothing it may push.
+		PublicationArea->set_push_by_hand(!(aProjection.Active && !aProjection.Declined && aProjection.Push.Offered));
 		if (!aProjection.Saved.empty() && aProjection.Saved == EditPath) {
 			// The disk now holds what was saved: that is what the next Save checks against.
 			const auto text = Editor->text();
@@ -850,8 +859,10 @@ namespace bpr::qt {
 		// [[BPR-2460]]. The publish steps (Not on GitHub, Create draft pull
 		// request, Check GitHub) are a local draft's. A pull request read
 		// from GitHub with no worktree has no draft: it is on GitHub, and
-		// the checklist's own row says so.
-		PublicationArea->setVisible(aAuthorMode.Checklist.Drafted);
+		// the checklist's own row says so. [[BPR-2507]]: nor has a draft
+		// associated with a pull request opened from GitHub into its
+		// worktree; the core's Publishable says which is which.
+		PublicationArea->setVisible(aAuthorMode.Checklist.Publishable);
 		present_handoff();
 	}
 

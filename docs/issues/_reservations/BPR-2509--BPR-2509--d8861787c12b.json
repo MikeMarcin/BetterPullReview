@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2509"
+  ],
+  "reserve_for": "draft-tour-feedback",
+  "purpose": "",
+  "created": "2026-12-05T06:01:50.962097+00:00",
+  "base": "1cc7e99ba8d6959774fb133ed7e869e0acfe351d"
+}

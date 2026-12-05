@@ -4346,8 +4346,25 @@ function(bpr_verify_app_source_tree app_source_root)
 	# bf45ba66: the UIforETW capture includes Seen after Compose review
 	# in its exact review-bar order. Tests-only observation, with the
 	# source inventory and both other digests unchanged.
+	# [[BPR-2507]] reseal: local_draft_desktop.cpp starts no publication
+	# check for a draft already on GitHub (associated or linked), and
+	# main.cpp's tests-on worktree set-up probe also reports the
+	# publication area and whether a check started. No grant, provider,
+	# transport, mutation or publication path is added.
+	# [[BPR-2510]]: Author finds the pull request's clone through agent
+	# setup's lookup (window_construction.cpp hands the draft desktop the
+	# clone links and folders, window_agent_setup.cpp tells it when they
+	# change, window_composition.hpp holds what it last told) and main.cpp
+	# gains the tests-on `--author-clone-folder` look. Reads of local clones
+	# and the author's own Git only: no grant, provider, transport, mutation
+	# or publication path changes.
+	# [[BPR-2511]] reseal: local_draft_publication_area.cpp puts an
+	# unpublished draft's push to run behind Show command, with Copy, and
+	# local_draft_parts.cpp tells it when the author must push by hand.
+	# Presentation only: no grant, provider, transport, mutation or
+	# publication path changes.
 	set(bpr_expected_production_app_manifest_digest
-        "58e5979667c2f8bc98beb17bcdba4bad6296c0e787188e17e7e18bb019d2bc17"
+        "c249366f390fdd23a0374a6b1e79404568739d9de31cde3db58d167829d3e27b"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

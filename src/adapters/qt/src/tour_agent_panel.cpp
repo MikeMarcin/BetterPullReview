@@ -784,11 +784,16 @@ namespace bpr::qt {
 	{
 		RunningDraft = aDraftTour;
 		RunningAny   = aAny;
-		Draft->setText(aDraftTour ? tr("Stop drafting") : tr("Draft Tour"));
+		// [[BPR-2509]]. Stop pressed: it says so until the run ends.
+		const auto stopping = aDraftTour && Stopping;
+		Draft->setText(stopping ? tr("Stopping…") : aDraftTour ? tr("Stop drafting")
+															   : tr("Draft Tour"));
 		fit_head();
-		Draft->setToolTip(aDraftTour ? tr("Drafting the tour in the background. Stop it; nothing in the tour changes.") : Ready ? tr("Asks the drafting agent, in the background, to read this pull request's code and propose the stops. You accept, edit or discard each one.")
-																																: Why);
-		Draft->setEnabled(Ready && (aDraftTour || !aAny));
+		Draft->setToolTip(stopping ? tr("Stopping the draft. Nothing in the tour changes.") : aDraftTour ? tr("Drafting the tour in the background. Stop it; nothing in the tour changes.")
+							  : Ready                                                                    ? tr("Asks the drafting agent, in the background, to read this pull request's code and propose the stops. You accept, edit or discard each one.")
+																										 : Why);
+		Draft->setAccessibleDescription(Draft->toolTip());
+		Draft->setEnabled(Ready && !stopping && (aDraftTour || !aAny));
 		ChatTour->setEnabled(true);
 		// What it reads and where the proposal lands is the tab's notice
 		// line, under this panel; the control itself says it is running.
@@ -811,6 +816,21 @@ namespace bpr::qt {
 	{
 		aNotice->setParent(this);
 		FailureSlot->addWidget(aNotice);
+	}
+
+	void tour_agent_panel::set_progress_row(QWidget* aRow)
+	{
+		aRow->setParent(this);
+		FailureSlot->insertWidget(0, aRow);
+	}
+
+	void tour_agent_panel::set_stopping(const bool aStopping)
+	{
+		if (Stopping == aStopping) {
+			return;
+		}
+		Stopping = aStopping;
+		set_running(RunningDraft, RunningAny);
 	}
 
 	void tour_agent_panel::open_transcript(const std::optional<core::tour_agent_run_id> aRun, const std::optional<std::size_t> aEntry)

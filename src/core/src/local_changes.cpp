@@ -463,19 +463,22 @@ namespace bpr::core {
 		return "unobserved";
 	}
 
-	auto make_push_command(const std::string_view aDirectory, const std::string_view aUrl, const std::string_view aBranch) -> std::optional<local_push_command>
+	auto make_push_command(const std::string_view aDirectory, const std::string_view aUrl, const std::string_view aBranch, const std::string_view aDestination)
+		-> std::optional<local_push_command>
 	{
-		if (aDirectory.empty() || aUrl.empty() || aUrl.front() == '-' || !plain_branch(aBranch) || !utf8::valid(aUrl)
+		const auto destination = aDestination.empty() ? aBranch : aDestination;
+		if (aDirectory.empty() || aUrl.empty() || aUrl.front() == '-' || !plain_branch(aBranch) || !plain_branch(destination) || !utf8::valid(aUrl)
 			|| std::ranges::any_of(aUrl, [](const char aByte) { return static_cast<unsigned char>(aByte) <= 0x20U; })) {
 			return std::nullopt;
 		}
-		const auto refspec = "refs/heads/" + std::string{ aBranch } + ":refs/heads/" + std::string{ aBranch };
+		const auto refspec = "refs/heads/" + std::string{ aBranch } + ":refs/heads/" + std::string{ destination };
 		auto       command = local_push_command{
-			.Directory = std::string{ aDirectory },
-			.Url       = std::string{ aUrl },
-			.Branch    = std::string{ aBranch },
-			.Arguments = { "push", "--no-follow-tags", std::string{ aUrl }, refspec },
-			.Text      = { },
+			.Directory   = std::string{ aDirectory },
+			.Url         = std::string{ aUrl },
+			.Branch      = std::string{ aBranch },
+			.Destination = std::string{ destination },
+			.Arguments   = { "push", "--no-follow-tags", std::string{ aUrl }, refspec },
+			.Text        = { },
 		};
 		command.Text = "git push --no-follow-tags " + shell_word(aUrl) + " " + shell_word(refspec);
 		return command;

@@ -26,6 +26,7 @@
 #include <QAbstractButton>
 #include <QAbstractScrollArea>
 #include <QAbstractTextDocumentLayout>
+#include <QAccessible>
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
@@ -182,9 +183,26 @@ namespace bpr::qt {
 				Open = new quiet_push_button{ tr("Show the run"), this };
 				Open->setObjectName(QStringLiteral("tourAgentFailureOpen"));
 				Open->setToolTip(tr("Opens the tour session's transcript at this run: what it read and how it ended."));
-				column->addWidget(Open, 0, Qt::AlignLeft);
+				Open->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+				// [[BPR-2509]]. Its actions wrap in a narrow drawer: Try
+				// again, where the request offers it, and Show the run.
+				auto* const actions = new QWidget{ this };
+				Actions             = new detail::wrapping_row{ actions };
+				Actions->setContentsMargins(0, 0, 0, 0);
+				Actions->addWidget(Open);
+				column->addWidget(actions);
 				connect(Dismiss, &QToolButton::clicked, this, &QWidget::hide);
 				hide();
+			}
+			/// \brief [[BPR-2509]]. Offers `aButton` first among its actions.
+			void offer(QPushButton* aButton)
+			{
+				aButton->setParent(Open->parentWidget());
+				aButton->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+				// The layout keeps its order of adding: the offer first.
+				Actions->removeWidget(Open);
+				Actions->addWidget(aButton);
+				Actions->addWidget(Open);
 			}
 			void say(const QString& aRequest, const QString& aWhy)
 			{
@@ -195,10 +213,11 @@ namespace bpr::qt {
 				show();
 				update();
 			}
-			[[nodiscard]] auto text() const -> const QString& { return Text; }
-			QLabel*            Line    = nullptr;
-			QPushButton*       Open    = nullptr;
-			QToolButton*       Dismiss = nullptr;
+			[[nodiscard]] auto    text() const -> const QString& { return Text; }
+			QLabel*               Line    = nullptr;
+			QPushButton*          Open    = nullptr;
+			QToolButton*          Dismiss = nullptr;
+			detail::wrapping_row* Actions = nullptr;
 
 		protected:
 			void paintEvent(QPaintEvent* /*aEvent*/) override
@@ -1664,6 +1683,51 @@ namespace bpr::qt {
 		TourAgentPanel->set_proposal_placer([this] { begin_proposals(); }, [this](const std::size_t aIndex, const core::tour_proposal_item& aItem, QWidget* aBox) { return place_proposal(aIndex, aItem, aBox); });
 		DraftFailure = new failure_notice_card{ TourAgentPanel };
 		connect(static_cast<failure_notice_card*>(DraftFailure)->Open, &QPushButton::clicked, this, [this] { open_failed_run(); });
+		// [[BPR-2509]]. Draft Tour's failure is asked again from where it
+		// is read: Try again is the draft's own control, pressed.
+		DraftRetry = new quiet_push_button{ tr("Try again"), DraftFailure };
+		DraftRetry->setObjectName(QStringLiteral("tourDraftRetry"));
+		DraftRetry->setToolTip(tr("Asks the drafting agent to draft the tour again."));
+		static_cast<failure_notice_card*>(DraftFailure)->offer(DraftRetry);
+		connect(DraftRetry, &QPushButton::clicked, this, [this] {
+			if (auto* const draft = TourAgentPanel->draft_button(); draft->isEnabled() && !RunningDraft) {
+				draft->click();
+			}
+		});
+		// [[BPR-2509]], owner 2026-12-04: "when we click draft tour there is
+		// currently no feedback". Under the control that asked: what the
+		// agent is doing and for how long while it drafts (the Agent tab's
+		// live line), then how it ended; and the way to the whole tour's
+		// conversation, where the request and its answer are.
+		DraftProgressRow = new QWidget{ TourAgentPanel };
+		DraftProgressRow->setObjectName(QStringLiteral("tourDraftProgress"));
+		DraftProgressRow->setAccessibleName(tr("Draft Tour progress"));
+		{
+			auto* const column = new QVBoxLayout{ DraftProgressRow };
+			column->setContentsMargins(0, 2, 0, 2);
+			column->setSpacing(2);
+			DraftLead = paragraph({ }, DraftProgressRow);
+			DraftLead->setObjectName(QStringLiteral("tourDraftLead"));
+			auto lead = DraftLead->font();
+			lead.setWeight(QFont::DemiBold);
+			DraftLead->setFont(lead);
+			column->addWidget(DraftLead);
+			DraftStatus = new agent_run_status_line{ DraftProgressRow };
+			DraftStatus->setObjectName(QStringLiteral("tourDraftLiveStatus"));
+			auto policy = QSizePolicy{ QSizePolicy::Ignored, QSizePolicy::Preferred };
+			policy.setHeightForWidth(true);
+			DraftStatus->setSizePolicy(policy);
+			column->addWidget(DraftStatus);
+			DraftConversation = new quiet_push_button{ tr("Open the conversation"), DraftProgressRow };
+			DraftConversation->setObjectName(QStringLiteral("tourDraftConversation"));
+			DraftConversation->setFlat(true);
+			DraftConversation->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+			DraftConversation->setToolTip(tr("Opens the whole tour's conversation, where Draft Tour's request and its answer are."));
+			column->addWidget(DraftConversation, 0, Qt::AlignLeft);
+			connect(DraftConversation, &QPushButton::clicked, this, [this] { open_side_chat(core::tour_thread{ }); });
+		}
+		DraftProgressRow->hide();
+		TourAgentPanel->set_progress_row(DraftProgressRow);
 		TourAgentPanel->set_failure_notice(DraftFailure);
 		// RFC-BPR-0133 ([[BPR-2446]]). The tour's tab: over the stops, the
 		// document's title and one line of state, then the head card, which
@@ -1765,11 +1829,8 @@ namespace bpr::qt {
 		notes->addWidget(WritingStatus);
 		WritingStatus->hide();
 		// [[BPR-1941]]. A running Draft Tour says what the agent is doing and
-		// for how long, with the Agent tab's live line.
-		DraftStatus = new agent_run_status_line{ Notices };
-		DraftStatus->setObjectName(QStringLiteral("tourDraftLiveStatus"));
-		DraftStatus->hide();
-		notes->addWidget(DraftStatus);
+		// for how long, with the Agent tab's live line: since [[BPR-2509]]
+		// in its own row under the control (`DraftProgressRow`).
 		layout->addWidget(Notices);
 
 		// The section stack: the brief's fields, the stop, the local preview.
@@ -3476,21 +3537,68 @@ namespace bpr::qt {
 			accept_stop(aStop);
 		}
 	}
-	void review_tour_editor::set_tour_running(const std::optional<core::writing_hook> aHook, const bool aDraftTour, const bool aAsking)
+	void review_tour_editor::set_tour_running(const std::optional<core::writing_hook> aHook, const bool aDraftTour, const bool aAsking, const bool aDraftInChat)
 	{
 		const auto wasDrafting = RunningDraft;
 		RunningHook            = aHook;
 		RunningDraft           = aDraftTour;
 		TourAgentPanel->set_running(aDraftTour, aHook.has_value() || aDraftTour || aAsking);
-		SideChat->set_running(aHook.has_value() || aDraftTour || aAsking, aDraftTour);
+		SideChat->set_running(aHook.has_value() || aDraftTour || aAsking, aDraftTour && !aDraftInChat);
 		if (aDraftTour && !wasDrafting) {
 			DraftClock.start();
+			DraftSeconds.reset();
+			DraftAgent.clear();
 		} else if (!aDraftTour) {
+			// [[BPR-2509]]. How long it ran and who ran it, for the line
+			// that says how it ended.
+			if (wasDrafting && DraftClock.isValid()) {
+				DraftSeconds = DraftClock.elapsed() / 1000;
+				DraftAgent   = DraftLive ? DraftLive->Agent : QString{ };
+			}
 			DraftClock.invalidate();
 			DraftLive.reset();
 		}
 		show_draft_status();
 		refresh_agent_features();
+	}
+
+	void review_tour_editor::present_draft_tour(const core::draft_tour_progress& aProgress)
+	{
+		const auto before = DraftProgress.Phase;
+		DraftProgress     = aProgress;
+		TourAgentPanel->set_stopping(aProgress.Phase == core::draft_tour_phase::stopping);
+		// The failure is read in the notice, with Try again; a new request
+		// takes it away.
+		if (aProgress.Phase == core::draft_tour_phase::failed) {
+			show_tour_draft_failure(QString::fromStdString(aProgress.Failure));
+		} else if (aProgress.Phase != core::draft_tour_phase::idle) {
+			clear_tour_draft_failure();
+		}
+		show_draft_status();
+		if (before == aProgress.Phase) {
+			return;
+		}
+		// One announcement for each change of phase, never for the tick.
+		switch (aProgress.Phase) {
+		case core::draft_tour_phase::idle:             return;
+		case core::draft_tour_phase::drafting:         announce_draft(tr("Drafting the tour. Stop drafting stops it.")); return;
+		case core::draft_tour_phase::stopping:         announce_draft(tr("Stopping the draft.")); return;
+		case core::draft_tour_phase::failed:           announce_draft(static_cast<failure_notice_card*>(DraftFailure)->text()); return;
+		case core::draft_tour_phase::proposed:
+		case core::draft_tour_phase::nothing_proposed:
+		case core::draft_tour_phase::stopped:          announce_draft(DraftLead->text()); return;
+		}
+	}
+
+	void review_tour_editor::announce_draft(const QString& aWords)
+	{
+		if (aWords.isEmpty()) {
+			return;
+		}
+		DraftAnnounced                      = aWords;
+		auto* const                  target = DraftProgressRow->isVisible() ? DraftProgressRow : TourAgentPanel->draft_button();
+		QAccessibleAnnouncementEvent event{ target, aWords };
+		QAccessible::updateAccessibility(&event);
 	}
 
 	void review_tour_editor::set_tour_host_idle(const bool aIdle)
@@ -3509,20 +3617,38 @@ namespace bpr::qt {
 
 	void review_tour_editor::show_draft_status()
 	{
-		// A running Draft Tour says so where it was asked: the tour's tab.
-		if (!RunningDraft || !writer()) {
+		// A running Draft Tour says so where it was asked: the tour's tab,
+		// under its control ([[BPR-2509]]), and then how it ended.
+		using phase       = core::draft_tour_phase;
+		const auto ended  = DraftProgress.Phase == phase::proposed || DraftProgress.Phase == phase::nothing_proposed || DraftProgress.Phase == phase::stopped;
+		const auto agent  = agent_short_name(DraftAgent.isEmpty() ? tr("The agent") : DraftAgent);
+		const auto ending = !DraftSeconds ? QString{ } : DraftProgress.Phase == phase::stopped ? agent_run_stopped_words(*DraftSeconds)
+																							   : agent_run_answered_words(agent, *DraftSeconds);
+		if (!writer() || (!RunningDraft && !ended)) {
 			DraftStatus->settle({ }, true);
-			DraftStatus->hide();
-			settle_notices();
+			DraftLead->clear();
+			DraftProgressRow->hide();
 			return;
 		}
-		auto shown = DraftLive.value_or(agent_run_status{ });
-		if (shown.Agent.isEmpty()) {
-			shown.Agent = tr("The tour agent");
+		DraftConversation->setVisible(RunningDraft || DraftProgress.Phase != phase::stopped);
+		if (RunningDraft) {
+			DraftLead->setText(DraftProgress.Phase == phase::stopping ? tr("Stopping the draft…") : tr("Drafting the tour…"));
+			auto shown = DraftLive.value_or(agent_run_status{ });
+			if (shown.Agent.isEmpty()) {
+				shown.Agent = tr("The tour agent");
+			}
+			DraftStatus->present(shown, DraftClock);
+			DraftStatus->show();
+		} else {
+			DraftLead->setText(DraftProgress.Phase == phase::proposed               ? (DraftProgress.Proposed == 1U ? tr("One proposed part waits in the tour. Accept, edit or discard it.")
+																													: tr("%1 proposed parts wait in the tour. Accept, edit or discard each.").arg(DraftProgress.Proposed))
+								   : DraftProgress.Phase == phase::nothing_proposed ? tr("The agent proposed nothing for this tour.")
+																					: tr("Drafting stopped. Nothing in the tour changed."));
+			DraftStatus->settle(ending, DraftProgress.Phase != phase::stopped);
+			DraftStatus->setVisible(!ending.isEmpty() && DraftProgress.Phase != phase::stopped);
 		}
-		DraftStatus->present(shown, DraftClock);
-		DraftStatus->show();
-		settle_notices();
+		DraftLead->setAccessibleName(DraftLead->text());
+		DraftProgressRow->show();
 	}
 	void review_tour_editor::show_tour_draft_failure(const QString& aWhy)
 	{

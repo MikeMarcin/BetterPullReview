@@ -95,6 +95,12 @@ namespace bpr::app {
 		/// branches and head); none otherwise. Author's worktree row is
 		/// offered from it.
 		void set_pull_request_checkout(std::optional<core::pull_request_checkout> aPullRequest);
+		/// \brief [[BPR-2510]]. Where agent setup's clone links and folders are
+		/// read, so Author's worktree row finds the clone the same way.
+		void set_clone_lookup(std::function<std::optional<application::clone_lookup>()> aClones);
+		/// \brief [[BPR-2510]]. The clone links or folders changed: the pull
+		/// request's worktree is looked for again.
+		void clone_links_changed();
 		/// \brief [[BPR-2460]]. The worktree host, for a course.
 		[[nodiscard]] auto worktrees() noexcept -> application::author_worktree_host&;
 
@@ -180,6 +186,13 @@ namespace bpr::app {
 		/// `tour_shown`); a pull request's publication actions do nothing.
 		void tour_action(qt::tour_editor_action aAction);
 		void tour_ask(const qt::tour_ask& aAsk);
+		/// \brief [[BPR-2509]]. Draft Tour, for this draft: a question of the
+		/// whole tour's conversation whose proposals wait in the tour. Its
+		/// control and the line under it say it drafts from the click until
+		/// it ends, as a pull request's Draft Tour does.
+		void tour_draft();
+		/// \brief [[BPR-2509]]. Draft Tour's state for the shown draft.
+		[[nodiscard]] auto draft_progress() const noexcept -> const core::draft_tour_progress& { return DraftProgress; }
 		/// \brief RFC-BPR-0126 Q2 ([[BPR-2154]]). The draft whose tour the
 		/// window shows; empty when none shows.
 		[[nodiscard]] auto shown_draft() const -> std::string;
@@ -237,10 +250,16 @@ namespace bpr::app {
 		bool                  StopAsked  = false;
 		/// The question with the agent is a one-shot writing request's
 		/// (`tour_writing`), which `writing_stop` lets go.
-		bool                WritingAsk       = false;
-		bool                AskingForWriting = false;
-		bool                TourEditInFlight = false;
-		pull_request_opener OpenPullRequest;
+		bool WritingAsk       = false;
+		bool AskingForWriting = false;
+		/// [[BPR-2509]]. Draft Tour's question is being asked now, and its
+		/// state as the core advances it.
+		bool                      DraftAsking = false;
+		core::draft_tour_progress DraftProgress;
+		std::string               DraftProgressOf;
+		void                      advance_draft(core::draft_tour_event aEvent, std::size_t aProposed = 0U, std::string_view aFailure = { });
+		bool                      TourEditInFlight = false;
+		pull_request_opener       OpenPullRequest;
 		/// Whether each draft seen was linked when last published.
 		std::map<std::string, bool> LinkedSeen;
 		void                        queue_tour_edit(std::string aKey, std::function<void()> aApply);

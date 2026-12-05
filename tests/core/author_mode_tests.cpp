@@ -4,7 +4,9 @@
 /// for each case, the handoff, and the checklist's marks.
 
 #include "bpr/core/author_mode.hpp"
+#include "bpr/core/local_changes.hpp"
 #include "bpr/core/local_draft.hpp"
+#include "bpr/core/local_draft_publication.hpp"
 #include "bpr/core/workflow_action.hpp"
 #include "bpr/core/workflow_configuration.hpp"
 
@@ -202,6 +204,62 @@ namespace {
 		const auto opening = core::decide_author_checklist({ .Case = author_case::local_draft });
 		expect(opening.Rows.size() == 1U && opening.PullRequest == 0U, "a local draft is not said to be on GitHub");
 	}
+
+	/// [[BPR-2507]]. One rule for "this draft is on GitHub": an association
+	/// (a pull request opened from GitHub into this worktree) or a linked
+	/// publication. Only the association alone hides the publish steps.
+	void test_a_draft_on_github()
+	{
+		auto plain = make_draft();
+		expect(!core::draft_on_github(plain) && core::draft_pull_request_number(plain) == 0U && !core::draft_associated_only(plain), "a plain local draft is not on GitHub");
+		auto list = core::decide_author_checklist({ .Case = author_case::local_draft, .Draft = &plain });
+		expect(list.Publishable && list.PullRequest == 0U, "an unpublished local draft keeps its publish steps");
+
+		auto associated        = plain;
+		associated.Association = core::local_draft_association{ .Host = "ghe.example.com", .Owner = "acme", .Name = "engine", .Number = 41U, .HeadRef = "feature/search" };
+		expect(core::draft_on_github(associated) && core::draft_pull_request_number(associated) == 41U && core::draft_associated_only(associated), "an associated draft is on GitHub by number");
+		for (const auto shown : { author_case::draft_pull_request, author_case::open_pull_request }) {
+			list = core::decide_author_checklist({ .Case = shown, .Draft = &associated, .PullRequest = 41U });
+			expect(list.Drafted && !list.Publishable && list.PullRequest == 41U, "an associated draft is drafted, on GitHub by number, and offered no publish steps");
+			expect(row(list, core::pull_request_checklist_row_id).Mark == checklist_mark::observed, "its pull request row is seen on GitHub");
+			expect(std::ranges::none_of(list.Rows, [](const core::checklist_row& aRow) { return aRow.Id == "create" || aRow.Id == "branch"; }), "nothing offers to create it");
+		}
+
+		auto linked                       = plain;
+		linked.Publication                = core::local_draft_publication{ };
+		linked.Publication->Journal.Phase = core::local_publication_phase::linked;
+		linked.Publication->Journal.Link  = core::local_publication_link{ .Number = 52U, .Draft = true };
+		expect(core::draft_on_github(linked) && core::draft_pull_request_number(linked) == 52U && !core::draft_associated_only(linked), "a linked publication is on GitHub by number");
+		list = core::decide_author_checklist({ .Case = author_case::draft_pull_request, .Draft = &linked });
+		expect(list.Publishable && list.PullRequest == 52U, "a draft BetterPullReview published keeps its linked view");
+
+		linked.Association = associated.Association;
+		expect(!core::draft_associated_only(linked) && core::draft_pull_request_number(linked) == 41U, "linked and associated: the linked view stays");
+	}
+
+	/// [[BPR-2508]]. The worktree's push state is one Workflow row on a pull
+	/// request, offering Push only while commits wait; no row without the
+	/// author's own worktree.
+	void test_the_push_row()
+	{
+		auto draft        = make_draft();
+		draft.Association = core::local_draft_association{ .Host = "github.com", .Owner = "acme", .Name = "engine", .Number = 7U, .HeadRef = "feature/search" };
+		auto list         = core::decide_author_checklist({ .Case = author_case::draft_pull_request, .Draft = &draft });
+		expect(std::ranges::none_of(list.Rows, [](const core::checklist_row& aRow) { return aRow.Id == core::push_checklist_row_id; }) && !list.Push && !list.PushOffered,
+			   "no worktree read: no push row");
+		list = core::decide_author_checklist({ .Case = author_case::draft_pull_request, .Draft = &draft, .Push = core::local_push_decision{ .State = core::local_push_state::up_to_date } });
+		expect(row(list, core::push_checklist_row_id).Mark == checklist_mark::observed && !list.PushOffered && list.Push == core::local_push_state::up_to_date, "up to date: seen, nothing to push");
+		list = core::decide_author_checklist(
+			{ .Case = author_case::open_pull_request, .Draft = &draft, .Push = core::local_push_decision{ .State = core::local_push_state::ahead, .Offered = true } });
+		expect(row(list, core::push_checklist_row_id).Mark == checklist_mark::not_yet && list.PushOffered, "commits ahead: Push is offered");
+		expect(list.Rows.size() >= 2U && list.Rows[list.Rows.size() - 2U].Id == core::push_checklist_row_id && list.Rows.back().Id == core::pull_request_checklist_row_id,
+			   "the push row sits before the pull request's");
+		list = core::decide_author_checklist({ .Case = author_case::draft_pull_request, .Draft = &draft, .Push = core::local_push_decision{ .State = core::local_push_state::behind } });
+		expect(!list.PushOffered && row(list, core::push_checklist_row_id).Mark == checklist_mark::not_yet, "behind: nothing is forced");
+		list = core::decide_author_checklist({ .Case = author_case::local_draft, .Draft = &draft, .Push = core::local_push_decision{ .State = core::local_push_state::missing, .Offered = true } });
+		expect(list.PushOffered && std::ranges::none_of(list.Rows, [](const core::checklist_row& aRow) { return aRow.Id == core::push_checklist_row_id; }),
+			   "a local draft's branch row carries Push; it has no second push row");
+	}
 } // namespace
 
 auto main() -> int
@@ -211,6 +269,8 @@ auto main() -> int
 	test_the_handoff();
 	test_the_checklist_marks();
 	test_a_pull_request_without_a_worktree();
+	test_a_draft_on_github();
+	test_the_push_row();
 	std::cout << "author-mode-tests:pass\n";
 	return EXIT_SUCCESS;
 }

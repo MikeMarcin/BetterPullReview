@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2511"
+  ],
+  "reserve_for": "push-behind-show-command",
+  "purpose": "",
+  "created": "2026-12-05T06:34:10.805176+00:00",
+  "base": "1b5eb2191ada8492dcc6cb94067ccb6bb3be3dda"
+}

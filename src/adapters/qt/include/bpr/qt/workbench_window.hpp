@@ -3461,11 +3461,13 @@ namespace bpr::qt {
 		void                             present_author_description_offer();
 		QWidget*                         AuthorAskPage = nullptr;
 		/// [[BPR-2460]]. The left drawer's ask, drawn from the same offer as the row.
-		QLabel*                                 AuthorAskState  = nullptr;
-		QLabel*                                 AuthorAskReason = nullptr;
-		QPushButton*                            AuthorAskSetUp  = nullptr;
-		QPushButton*                            AuthorAskChoose = nullptr;
-		QPushButton*                            AuthorAskOpen   = nullptr;
+		QLabel*      AuthorAskState  = nullptr;
+		QLabel*      AuthorAskReason = nullptr;
+		QPushButton* AuthorAskSetUp  = nullptr;
+		/// [[BPR-2510]]. Use Found Worktree…: the same dialog, on the found one.
+		QPushButton*                            AuthorAskUseFound = nullptr;
+		QPushButton*                            AuthorAskChoose   = nullptr;
+		QPushButton*                            AuthorAskOpen     = nullptr;
 		author_worktree_dispatch                WorktreeDispatch;
 		author_folder_chooser                   WorktreeFolderChooser;
 		application::author_worktree_projection WorktreeShown;

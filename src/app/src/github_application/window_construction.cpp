@@ -1585,13 +1585,15 @@ namespace bpr::app {
 		AgentSetup->load();
 		// [[BPR-1750]], RFC-BPR-0092 D2. The profile's clone folders
 		// and each repository's remembered clone, read by metadata alone.
-		CloneLinkStore = adapters::sqlite::make_clone_link_store(ApplicationDataRoot);
+		CloneLinkStore  = adapters::sqlite::make_clone_link_store(ApplicationDataRoot);
+		auto cloneReads = application::clone_reads{ };
 		{
 			auto dependencies           = application::clone_link_dependencies{ };
 			dependencies.Store          = CloneLinkStore.get();
 			dependencies.Reads.Scan     = [](const std::span<const std::string> aFolders, std::stop_token aStop) { return adapters::workspace::scan_clone_folders(aFolders, std::move(aStop)); };
 			dependencies.Reads.Read     = [](const std::string& aPath) { return adapters::workspace::read_clone(aPath); };
 			dependencies.Reads.Existing = [](const std::span<const std::string> aFolders) { return adapters::workspace::existing_folders(aFolders); };
+			cloneReads                  = dependencies.Reads;
 			dependencies.Home           = QDir::toNativeSeparators(QDir::homePath()).toStdString();
 			dependencies.Log            = DiagnosticLog; // [[BPR-1831]]
 	#if defined(Q_OS_WIN)
@@ -1619,6 +1621,18 @@ namespace bpr::app {
 		}
 		CloneLinks->load();
 		observe_clone_repository();
+		// [[BPR-2510]]. Author's worktree row finds the pull request's clone
+		// the way agent setup does: the same links and folders, the same
+		// metadata reads, through the one application lookup.
+		if (DraftDesktop) {
+			DraftDesktop->set_clone_lookup([this, reads = std::move(cloneReads)]() -> std::optional<application::clone_lookup> {
+				if (Closing || !CloneLinks) {
+					return std::nullopt;
+				}
+				auto view = CloneLinks->projection();
+				return application::clone_lookup{ .Links = std::move(view.Links), .Folders = std::move(view.Folders), .Reads = reads };
+			});
+		}
 		// [[BPR-1752]], RFC-BPR-0092 D1. The review skill: the
 		// built-in default until the profile edits it.
 		ReviewSkillStore = adapters::sqlite::make_review_skill_store(ApplicationDataRoot);
@@ -1900,8 +1914,9 @@ namespace bpr::app {
 			[this] {
 				if (local_tour_shown()) {
 					// Draft the tour, for a local draft: a whole-change question
-					// whose proposals wait in the tour.
-					DraftDesktop->tour_ask({ .Question = QStringLiteral("Draft the tour: propose stops on this candidate's lines.") });
+					// whose proposals wait in the tour ([[BPR-2509]]: and says
+					// so under its control while it drafts).
+					DraftDesktop->tour_draft();
 					return;
 				}
 				request_tour_draft();

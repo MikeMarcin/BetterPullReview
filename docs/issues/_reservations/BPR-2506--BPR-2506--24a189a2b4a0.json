@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2506"
+  ],
+  "reserve_for": "drawer-wrapped-sentence-height",
+  "purpose": "",
+  "created": "2026-12-05T04:35:13.819015+00:00",
+  "base": "46de7f67e5b05ef2b7a713a2d67e7403abb35ae3"
+}

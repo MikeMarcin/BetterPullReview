@@ -767,6 +767,55 @@ namespace {
 		expect(!note_tour_steered(full, *busy, { .Text = "one too many" }), "no more than one run may take");
 	}
 
+	/// [[BPR-2509]], owner 2026-12-04: "when we click draft tour there is
+	/// currently no feedback". Draft Tour's state, as its control and the line
+	/// beside it say it.
+	void draft_tour_progress_transitions()
+	{
+		using phase     = draft_tour_phase;
+		using event     = draft_tour_event;
+		const auto idle = draft_tour_progress{ };
+		expect(!draft_tour_running(idle) && !draft_tour_stoppable(idle), "idle: nothing runs, nothing to stop");
+		expect(!advance_draft_tour(idle, event::answered, 3U), "an answer with nothing asked is stale");
+		expect(!advance_draft_tour(idle, event::stop_asked), "Stop with nothing running does nothing");
+		expect(!advance_draft_tour(idle, event::put_away), "nothing to put away");
+
+		const auto drafting = advance_draft_tour(idle, event::started);
+		expect(drafting && drafting->Phase == phase::drafting && draft_tour_running(*drafting) && draft_tour_stoppable(*drafting), "the click starts drafting at once");
+		expect(!advance_draft_tour(*drafting, event::started), "a second start while one runs is refused");
+		expect(!advance_draft_tour(*drafting, event::put_away), "a running draft is not put away");
+
+		const auto proposed = advance_draft_tour(*drafting, event::answered, 4U);
+		expect(proposed && proposed->Phase == phase::proposed && proposed->Proposed == 4U && !draft_tour_running(*proposed), "an answer with parts is proposed");
+		expect(!advance_draft_tour(*proposed, event::answered, 2U), "a duplicate answer is stale");
+		const auto none = advance_draft_tour(*drafting, event::answered, 0U);
+		expect(none && none->Phase == phase::nothing_proposed, "an answer with nothing is said so");
+		const auto putAway = advance_draft_tour(*proposed, event::put_away);
+		expect(putAway && *putAway == idle, "a decided proposal puts the line away");
+
+		const auto failed = advance_draft_tour(*drafting, event::failed, 0U, "The agent did not answer.");
+		expect(failed && failed->Phase == phase::failed && failed->Failure == "The agent did not answer." && !draft_tour_running(*failed), "a failure keeps its words, and Draft Tour is back");
+		const auto again = advance_draft_tour(*failed, event::started);
+		expect(again && again->Phase == phase::drafting && again->Failure.empty(), "Try again starts afresh");
+
+		const auto stopping = advance_draft_tour(*drafting, event::stop_asked);
+		expect(stopping && stopping->Phase == phase::stopping && draft_tour_running(*stopping) && !draft_tour_stoppable(*stopping), "Stop is pressed once; it runs until it ends");
+		expect(!advance_draft_tour(*stopping, event::stop_asked), "a second Stop does nothing");
+		const auto stopped = advance_draft_tour(*stopping, event::stopped);
+		expect(stopped && stopped->Phase == phase::stopped && !draft_tour_running(*stopped) && stopped->Failure.empty(), "stopped: Draft Tour is back, with no failure");
+		const auto stoppedByFailure = advance_draft_tour(*stopping, event::failed, 0U, "killed");
+		expect(stoppedByFailure && stoppedByFailure->Phase == phase::stopped && stoppedByFailure->Failure.empty(), "a failure after Stop is the stop");
+		const auto late = advance_draft_tour(*stopping, event::answered, 2U);
+		expect(late && late->Phase == phase::proposed, "an answer that beat the stop is kept");
+
+		// Bounded, cut at a character: "é" is two bytes across the limit.
+		auto       longWords = std::string(maximum_draft_tour_failure_bytes - 1U, 'a') + "\xC3\xA9";
+		const auto cut       = advance_draft_tour(*drafting, event::failed, 0U, longWords);
+		expect(cut && cut->Failure.size() == maximum_draft_tour_failure_bytes - 1U, "a long failure is cut before a split character");
+		expect(advance_draft_tour(*drafting, event::failed, 0U, "x") == advance_draft_tour(*drafting, event::failed, 0U, "x"), "equal inputs give equal states");
+		expect(draft_tour_phase_name(phase::nothing_proposed) == "nothing_proposed" && draft_tour_phase_name(phase::stopping) == "stopping", "phases have stable names");
+	}
+
 	/// [[BPR-2461]], owner 2026-12-01: "11 stops on 4 changed files with
 	/// basic changes to each is just too much." The stop budget scales with
 	/// the change, sublinearly, and an answer past its cap keeps every stop
@@ -826,6 +875,7 @@ namespace {
 
 int main()
 {
+	draft_tour_progress_transitions();
 	stop_budget();
 	steered();
 	captured_targets_and_decisions();

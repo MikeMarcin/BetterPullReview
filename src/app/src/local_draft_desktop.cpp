@@ -10,6 +10,7 @@
 #include "bpr/core/diff_line_matcher.hpp"
 #include "bpr/core/git_objects.hpp"
 #include "bpr/core/hex.hpp"
+#include "bpr/core/local_draft_publication.hpp"
 #include "bpr/qt/agent_report_view.hpp"
 #include "bpr/qt/agent_run_status.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
@@ -368,7 +369,42 @@ namespace bpr::app {
 		});
 		editor->present(shown);
 		editor->present_tour_session(view.Session, view.Proposal);
-		editor->set_tour_running(std::nullopt, false, projection.Asking);
+		// [[BPR-2509]], owner 2026-12-04: "when we click draft tour there is
+		// currently no feedback". Draft Tour's question started, ended (how
+		// it ended), or another question put its outcome away.
+		// Another draft shown: its own Draft Tour, never this one's line.
+		if (DraftProgressOf != projection.Draft->Id.Value) {
+			DraftProgressOf = projection.Draft->Id.Value;
+			DraftProgress   = core::draft_tour_progress{ };
+		}
+		const auto pending     = !view.Proposal ? std::size_t{ 0U }
+												: static_cast<std::size_t>(std::ranges::count(view.Proposal->Items, core::tour_proposal_decision::pending, &core::tour_proposal_item::Decision));
+		const auto wasDrafting = core::draft_tour_running(DraftProgress);
+		if (DraftAsking && projection.Asking) {
+			advance_draft(core::draft_tour_event::started);
+		} else if (core::draft_tour_running(DraftProgress) && !projection.Asking) {
+			if (StopAsked) {
+				advance_draft(core::draft_tour_event::stopped);
+			} else if (!projection.AskFailure.empty()) {
+				advance_draft(core::draft_tour_event::failed, 0U, projection.AskFailure);
+			} else {
+				advance_draft(core::draft_tour_event::answered, pending);
+			}
+		} else if (!DraftAsking && projection.Asking && !core::draft_tour_running(DraftProgress)) {
+			advance_draft(core::draft_tour_event::put_away);
+		}
+		if (DraftProgress.Phase == core::draft_tour_phase::proposed && pending == 0U) {
+			advance_draft(core::draft_tour_event::put_away);
+		}
+		const auto drafting = core::draft_tour_running(DraftProgress);
+		editor->set_tour_running(std::nullopt, drafting, projection.Asking, true);
+		// Its live line names the agent the question went to.
+		if (drafting && !wasDrafting) {
+			editor->present_run_status(qt::agent_run_status{ .Agent = QString::fromStdString(agent_name()), .Stage = qt::agent_run_stage::thinking });
+		} else if (wasDrafting && !drafting) {
+			editor->present_run_status(std::nullopt);
+		}
+		editor->present_draft_tour(DraftProgress);
 		// A local draft's runs are its own lane's: the chat may send whenever none runs.
 		editor->set_tour_host_idle(!projection.Asking);
 		if (!projection.AskFailure.empty()) {
@@ -755,6 +791,35 @@ namespace bpr::app {
 		AskingForWriting = self && Host->projection().Asking;
 	}
 
+	void local_draft_desktop::tour_draft()
+	{
+		if (!tour_shown()) {
+			return;
+		}
+		if (auto* const editor = Window.tour_editor(); editor != nullptr) {
+			editor->clear_tour_draft_failure();
+		}
+		DraftAsking = true;
+		tour_ask({ .Thread = core::tour_thread{ }, .Question = QStringLiteral("Draft the tour: propose stops on this candidate's lines.") });
+		DraftAsking = false;
+		if (core::draft_tour_running(DraftProgress)) {
+			return;
+		}
+		// Nothing went to the agent: say why where it was asked.
+		if (auto* const editor = Window.tour_editor(); editor != nullptr && tour_shown()) {
+			editor->show_tour_draft_failure(!agent_ready()                  ? QStringLiteral("Choose an agent in the status bar to draft the tour.")
+												: Host->projection().Asking ? QStringLiteral("A question is with the agent. Draft again once it has ended, or stop it.")
+																			: QStringLiteral("This draft has no candidate to draft the tour from yet."));
+		}
+	}
+
+	void local_draft_desktop::advance_draft(const core::draft_tour_event aEvent, const std::size_t aProposed, const std::string_view aFailure)
+	{
+		if (auto next = core::advance_draft_tour(DraftProgress, aEvent, aProposed, aFailure)) {
+			DraftProgress = std::move(*next);
+		}
+	}
+
 	void local_draft_desktop::tour_writing(const core::writing_hook /*aHook*/)
 	{
 		if (!tour_shown()) {
@@ -785,6 +850,13 @@ namespace bpr::app {
 	{
 		if (tour_shown()) {
 			StopAsked = Host->projection().Asking;
+			// [[BPR-2509]]. Stopping… until the question has ended.
+			if (StopAsked && core::draft_tour_stoppable(DraftProgress)) {
+				advance_draft(core::draft_tour_event::stop_asked);
+				if (auto* const editor = Window.tour_editor(); editor != nullptr) {
+					editor->present_draft_tour(DraftProgress);
+				}
+			}
 			Host->stop_asking();
 		}
 	}
@@ -827,7 +899,10 @@ namespace bpr::app {
 		}
 		Window.show_local_publication();
 		const auto& view = View->projection().Publishing;
-		if (!view.Checking && !view.Creating) {
+		// [[BPR-2507]]. A draft on GitHub already (associated with a pull
+		// request opened from GitHub, or linked) has nothing to check.
+		const auto& draft = View->projection().Draft;
+		if (!view.Checking && !view.Creating && draft && !core::draft_on_github(*draft)) {
 			Host->check_publication(!View->projection().Draft->Preparation.Tour.Stops.empty());
 		}
 	}
@@ -847,15 +922,18 @@ namespace bpr::app {
 		const auto* const latest     = core::latest_candidate(*draft);
 		const auto&       repository = draft->Target.Target.Repository;
 		auto              subject    = application::local_changes_subject{
-			.Worktree    = draft->Worktree.Location,
-			.Branch      = draft->Branch,
-			.Clone       = draft->Chain.empty() ? draft->Worktree.Location : draft->Chain.back().Location,
-			.Remote      = draft->Target.Target.Remote,
-			.FallbackUrl = "https://" + repository.Host + "/" + repository.Owner + "/" + repository.Name + ".git",
-			.Target      = draft->Target.Target.Branch,
-			.Base        = latest != nullptr ? std::optional{ latest->Base } : std::nullopt,
-			.PullRequest = draft->Association ? std::optional{ draft->Association->Number } : std::nullopt,
-			.ConsentKey  = draft->Id.Value,
+			.Worktree = draft->Worktree.Location,
+			.Branch   = draft->Branch,
+			// [[BPR-2510]]. A pull request's head checked out under another
+			// local name is compared with, and pushed to, the head's own name.
+			.HostedBranch = draft->Association && draft->Association->HeadRef != draft->Branch ? draft->Association->HeadRef : std::string{ },
+			.Clone        = draft->Chain.empty() ? draft->Worktree.Location : draft->Chain.back().Location,
+			.Remote       = draft->Target.Target.Remote,
+			.FallbackUrl  = "https://" + repository.Host + "/" + repository.Owner + "/" + repository.Name + ".git",
+			.Target       = draft->Target.Target.Branch,
+			.Base         = latest != nullptr ? std::optional{ latest->Base } : std::nullopt,
+			.PullRequest  = draft->Association ? std::optional{ draft->Association->Number } : std::nullopt,
+			.ConsentKey   = draft->Id.Value,
 		};
 		if (!Changes->projection().Active || Changes->projection().Subject != subject) {
 			Changes->open(std::move(subject));
@@ -954,7 +1032,9 @@ namespace bpr::app {
 		}
 		// A draft already associated with the shown pull request, on its own
 		// host: the row opens it instead of offering to set one up again.
-		auto        associated  = std::optional<core::local_draft_id>{ };
+		// [[BPR-2510]]. Every such draft, in Home's order: the host checks
+		// each is still there, on its branch, before it is offered.
+		auto        associated  = std::vector<application::associated_worktree>{ };
 		const auto& pullRequest = Worktrees->projection().PullRequest;
 		if (pullRequest) {
 			for (const auto& mark : HomeSeen.Marks) {
@@ -963,12 +1043,25 @@ namespace bpr::app {
 				repository.Owner = mark.Owner;
 				repository.Name  = mark.Name;
 				if (mark.Number == pullRequest->Number && core::same_hosted_repository(repository, pullRequest->Repository)) {
-					associated = mark.Id;
-					break;
+					associated.push_back({ .Draft = mark.Id, .Location = mark.Location, .Branch = mark.Branch });
 				}
 			}
 		}
 		Worktrees->set_associated(std::move(associated));
+	}
+
+	void local_draft_desktop::set_clone_lookup(std::function<std::optional<application::clone_lookup>()> aClones)
+	{
+		if (!Closing && Worktrees) {
+			Worktrees->set_clone_lookup(std::move(aClones));
+		}
+	}
+
+	void local_draft_desktop::clone_links_changed()
+	{
+		if (!Closing && Worktrees) {
+			Worktrees->look_again();
+		}
 	}
 
 	auto local_draft_desktop::worktrees() noexcept -> application::author_worktree_host&

@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2510"
+  ],
+  "reserve_for": "author-finds-worktree",
+  "purpose": "",
+  "created": "2026-12-05T06:18:31.685676+00:00",
+  "base": "e06fdf335fb45366023ec4751165c20478373f87"
+}

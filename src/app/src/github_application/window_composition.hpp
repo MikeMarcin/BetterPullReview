@@ -3005,6 +3005,11 @@ namespace bpr::app {
 		/// [[BPR-1750]]. Clone folders and links: store, then host.
 		std::unique_ptr<application::clone_link_store_port> CloneLinkStore;
 		std::unique_ptr<application::clone_link_host>       CloneLinks;
+		/// [[BPR-2510]]. The clone links and folders Author's worktree row
+		/// last looked with.
+		bool                                      WorktreeClonesLoaded = false;
+		std::vector<application::repository_link> WorktreeCloneLinks;
+		std::vector<std::string>                  WorktreeCloneFolders;
 		/// [[BPR-1752]]. The review skill: store, then host.
 		std::unique_ptr<application::review_skill_store_port> ReviewSkillStore;
 		std::unique_ptr<application::review_skill_host>       ReviewSkill;
@@ -3225,6 +3230,10 @@ namespace bpr::app {
 		std::optional<core::review_tour>    TourSubmittedDraft;
 		[[nodiscard]] auto                  capture_tour_agent_context(const core::tour_thread& aThread = { }) const -> application::tour_agent_context;
 		bool                                TourDraftPending = false;
+		/// [[BPR-2509]]. Draft Tour's state, as the core advances it, and
+		/// the tab's control and line it is presented to.
+		core::draft_tour_progress TourDraftProgress;
+		void                      advance_tour_draft(core::draft_tour_event aEvent, std::size_t aProposed = 0U, std::string_view aFailure = { });
 		/// [[BPR-2461]]. The change Draft Tour was asked about, for its stop
 		/// budget's note on the answer.
 		core::tour_change_size TourDraftChange;

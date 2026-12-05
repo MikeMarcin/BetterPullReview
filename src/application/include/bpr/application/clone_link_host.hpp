@@ -181,6 +181,47 @@ namespace bpr::application {
 		std::function<std::vector<std::string>(std::span<const std::string>)>                            Existing;
 	};
 
+	/// \brief [[BPR-2510]]. The link that belongs to a repository: the same
+	/// host, then the same identity when both know one, else the same owner
+	/// and name.
+	[[nodiscard]] auto link_for_repository(std::span<const repository_link> aLinks, const clone_repository& aRepository) -> std::optional<repository_link>;
+
+	/// \brief [[BPR-2510]]. A remembered link checked again against what was
+	/// read of its folder now: the link with the remote that names the
+	/// repository (or the name it was linked under, for a renamed one), or
+	/// why it no longer serves.
+	[[nodiscard]] auto recheck_link(const repository_link& aLink, const std::optional<core::clone_candidate>& aRead, const clone_repository& aRepository,
+									std::span<const std::string> aFolders) -> std::expected<repository_link, clone_link_problem>;
+
+	/// \brief [[BPR-2510]]. One clone found for a repository, as the agent
+	/// setup's Repository step finds it.
+	struct located_clone
+	{
+		/// Its path and remotes, as read.
+		core::clone_candidate Clone;
+		/// The repository's remembered link, checked again; otherwise found
+		/// in the listed clone folders.
+		bool Linked = false;
+
+		auto operator<=>(const located_clone&) const = default;
+	};
+
+	/// \brief [[BPR-2510]]. What `locate_repository_clones` needs, taken on
+	/// the decision lane from the clone link host's loaded state.
+	struct clone_lookup
+	{
+		std::vector<repository_link> Links;
+		std::vector<std::string>     Folders;
+		clone_reads                  Reads;
+	};
+
+	/// \brief [[BPR-2510]]. The clones of a repository the way agent setup
+	/// finds them: its remembered link when it still serves, first, then the
+	/// listed folders' clones that name it in `core::match_clones`'s order.
+	/// Blocking; an effect lane's. Reads metadata only and never runs Git.
+	/// The private copy is no clone and is never returned.
+	[[nodiscard]] auto locate_repository_clones(const clone_repository& aRepository, const clone_lookup& aLookup, std::stop_token aStop) -> std::vector<located_clone>;
+
 	struct clone_link_dependencies
 	{
 		clone_link_store_port* Store = nullptr;

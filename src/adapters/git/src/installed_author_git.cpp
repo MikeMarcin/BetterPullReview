@@ -332,7 +332,7 @@ namespace bpr::adapters::git {
 				// branch: never forced, no tags, no delete, one plain branch.
 				// Words inside the URL or branch ("salesforce", "enforce")
 				// are not options and do not refuse it.
-				if (const auto rebuilt = core::make_push_command(aCommand.Directory, aCommand.Url, aCommand.Branch); !rebuilt || *rebuilt != aCommand) {
+				if (const auto rebuilt = core::make_push_command(aCommand.Directory, aCommand.Url, aCommand.Branch, aCommand.Destination); !rebuilt || *rebuilt != aCommand) {
 					return std::unexpected{ failure(author_git_failure::malformed) };
 				}
 				return expect_success(launch(aCommand.Directory, aCommand.Arguments, { }, 1024U * 1024U, Deadlines.Hooks, aStop, true));
@@ -363,7 +363,7 @@ namespace bpr::adapters::git {
 				// when it is exactly what the core builds for its clone, remote
 				// and branches: the clone's hooks off, no tags, no submodules,
 				// and only that remote's own tracking refs written.
-				if (const auto rebuilt = core::make_worktree_fetch_command(aCommand.Directory, aCommand.Remote, aCommand.Branches); !rebuilt || *rebuilt != aCommand) {
+				if (const auto rebuilt = core::make_worktree_fetch_command(aCommand.Directory, aCommand.Remote, aCommand.Branches, aCommand.PullRequest); !rebuilt || *rebuilt != aCommand) {
 					return std::unexpected{ failure(author_git_failure::malformed) };
 				}
 				return expect_success(launch(aCommand.Directory, aCommand.Arguments, { }, 1024U * 1024U, Deadlines.Transfer, aStop, true));
@@ -374,10 +374,44 @@ namespace bpr::adapters::git {
 				// Likewise the one `worktree add`: a new folder on the pull
 				// request's branch, the clone's hooks off, nothing forced and
 				// no existing branch reset.
-				if (const auto rebuilt = core::make_worktree_add_command(aCommand.Directory, aCommand.Path, aCommand.Branch, aCommand.Remote, aCommand.Create); !rebuilt || *rebuilt != aCommand) {
+				if (const auto rebuilt = core::make_worktree_add_command(aCommand.Directory, aCommand.Path, aCommand.Branch, aCommand.Remote, aCommand.Create, aCommand.Start);
+					!rebuilt || *rebuilt != aCommand) {
 					return std::unexpected{ failure(author_git_failure::malformed) };
 				}
 				return expect_success(launch(aCommand.Directory, aCommand.Arguments, { }, 1024U * 1024U, Deadlines.Transfer, aStop, true));
+			}
+
+			/// [[BPR-2510]]. Reads only: no lock, no fsmonitor, no hook.
+			auto list_worktrees(const std::string& aClone, std::stop_token aStop) -> author_git_result<std::vector<core::listed_worktree>> override
+			{
+				auto run = launch(aClone, read_flags(core::worktree_list_arguments()), { }, 1024U * 1024U, Deadlines.Read, aStop);
+				if (!run) {
+					return std::unexpected{ run.error() };
+				}
+				if (run->ExitCode != 0) {
+					return std::unexpected{ failure(author_git_failure::failed, *run) };
+				}
+				auto parsed = core::parse_worktree_list(std::string_view{ run->Output.constData(), static_cast<std::size_t>(run->Output.size()) });
+				if (!parsed) {
+					return std::unexpected{ failure(author_git_failure::malformed, *run) };
+				}
+				return std::move(*parsed);
+			}
+
+			auto branch_upstreams(const std::string& aClone, std::stop_token aStop) -> author_git_result<std::vector<core::local_branch_upstream>> override
+			{
+				auto run = launch(aClone, read_flags({ "for-each-ref", "--format=" + std::string{ core::branch_upstream_format }, "refs/heads" }), { }, 4U * 1024U * 1024U, Deadlines.Read, aStop);
+				if (!run) {
+					return std::unexpected{ run.error() };
+				}
+				if (run->ExitCode != 0) {
+					return std::unexpected{ failure(author_git_failure::failed, *run) };
+				}
+				auto parsed = core::parse_branch_upstreams(std::string_view{ run->Output.constData(), static_cast<std::size_t>(run->Output.size()) });
+				if (!parsed) {
+					return std::unexpected{ failure(author_git_failure::malformed, *run) };
+				}
+				return std::move(*parsed);
 			}
 
 		private:
