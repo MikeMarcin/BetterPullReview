@@ -21,6 +21,9 @@
 // Seen the store does not keep stays open and says so (`--seen-fails`).
 // `--approve-again` opens #17 with its approval dismissed: its review's
 // Approve reads Approve again and the bar offers no Seen.
+// [[BPR-2513]] `--seen-early` holds #17's read: the bar's Seen shows while it
+// is still loading, from what Home's row knows; a press then waits for the
+// review, and once it is read Seen reads its comments and closes it to Home.
 // With `--attended` the window stays open for the owner's look.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
@@ -152,12 +155,18 @@ try {
 	const auto seenFails  = arguments.contains(QStringLiteral("--seen-fails"));
 	const auto seenStays  = arguments.contains(QStringLiteral("--seen-stays"));
 	const auto seenCourse = arguments.contains(QStringLiteral("--seen")) || seenFails || seenStays;
+	// [[BPR-2513]]. `--seen-early`: the same pull requests, #17's read held.
+	const auto seenEarly = arguments.contains(QStringLiteral("--seen-early"));
+	auto       delay     = std::make_shared<app::detail::github_read_delay_fixture>();
+	if (seenEarly) {
+		options.ReadDelay = delay;
+	}
 	// `--attended`: the owner's look. Every check of the rows as listed runs;
 	// the gestures (Seen, opening a review, opening #17) are left to the person.
 	const auto attended    = arguments.contains(QStringLiteral("--attended"));
 	auto       discovered  = app::detail::github_personal_discovery_fixture{ };
 	const auto seenRequest = std::make_shared<std::atomic<bool>>(true);
-	if (seenCourse) {
+	if (seenCourse || seenEarly) {
 		discovered.OpenPullRequests = {
 			{ .Number = 17U, .Author = "contributor-a", .RequestedUsers = { "octo-reviewer" }, .ViewerVerdictBefore = "APPROVED" },
 			{ .Number = 18U, .Author = "contributor-b", .RequestedUsers = { "octo-reviewer" }, .ViewerVerdictBefore = "DISMISSED" },
@@ -220,7 +229,48 @@ try {
 	wait_for([&] { return discovery().Status.State == application::queue_discovery_state::refreshing; }, "Refresh starts", 10'000);
 	wait_for([&] { return discovery().Status.State != application::queue_discovery_state::refreshing && discovery().Quiescent; }, "the refresh settles");
 
-	if (seenCourse || approveAgain) {
+	if (seenEarly) {
+		// ---- BPR-2513: Seen from Home's row, before the review is read ------
+		const auto row = row_of(*window, 17);
+		expect(row.Group == qt::home_group::needs_you && !row.Index.data(qt::home_row_role::verdict).toString().isEmpty(),
+			   "my approved pull request back for new commits is in Needs me with its verdict chip");
+		auto* const barSeen = window->review_seen_button();
+		expect(barSeen != nullptr && !barSeen->isVisible(), "on Home the review bar offers no Seen");
+		delay->Milliseconds     = 4000U;
+		delay->PageMilliseconds = 250U;
+		double_click(row);
+		const auto loading = [&] { return window->session_panel()->status() == core::github_status::loading_pull_request; };
+		wait_for([&] { return !window->showing_home() && barSeen->isVisible(); }, "the bar's Seen shows while #17 loads", 3'000);
+		expect(loading(), "#17 is still loading when Seen shows");
+		expect(window->review_seen_action()->isEnabled() && barSeen->text() == QStringLiteral("Seen") && barSeen->toolTip().contains(QStringLiteral("Nothing is submitted to GitHub")),
+			   "Seen is offered in the core's words before the review is read: " + barSeen->toolTip().toStdString());
+		if (renderAt >= 0) {
+			window->grab().save(arguments.value(renderAt + 1) + QStringLiteral("/review-seen-early.png"));
+		}
+		const auto reads = discovery().Statistics.Submitted;
+		barSeen->click();
+		QApplication::processEvents();
+		expect(loading(), "#17 is still loading when Seen is pressed");
+		expect(window->review_seen_held() && barSeen->isVisible() && !window->review_seen_action()->isEnabled(), "a press before the review is read waits, and Seen cannot be pressed twice");
+		expect(window->statusBar()->currentMessage() == QStringLiteral("Seen: marking the new commits on octo-org/review-repository#17 seen once its comments are read."),
+			   "and says it waits: " + window->statusBar()->currentMessage().toStdString());
+		expect(barSeen->toolTip().contains(QStringLiteral("once the pull request's comments are read")), "its tip says it waits: " + barSeen->toolTip().toStdString());
+		expect(window->open_pull_request_seen_head().empty() && !window->showing_home(), "nothing is recorded or closed before the review is read");
+		delay->Milliseconds     = 0U;
+		delay->PageMilliseconds = 0U;
+		const auto said         = QStringLiteral("Marked the new commits and comments on octo-org/review-repository#17 seen; your approval stands. Nothing changed on GitHub.");
+		wait_for([&] { return window->showing_home() && !window->finishing_at_home(); }, "once read, the waiting Seen leaves the review as Approve does", 30'000,
+				 [&] { return window->statusBar()->currentMessage().toStdString(); });
+		expect(!window->review_seen_held(), "the press no longer waits");
+		expect(window->statusBar()->currentMessage() == said + QStringLiteral(". Closed the review of octo-org/review-repository#17."),
+			   "Seen closes the review and shows Home, and says both: " + window->statusBar()->currentMessage().toStdString());
+		const auto homeWhy = [&] { return row_of(*window, 17).Index.data(qt::home_row_role::why).toString(); };
+		const auto unread  = [&] { return window->conversation_panel()->cards()->unread_post_count(); };
+		wait_for([&] { return unread() == 0U && row_of(*window, 17).Group == qt::home_group::following; }, "Seen read every comment, and Home has it in Following", 10'000,
+				 [&] { return "Home: " + homeWhy().toStdString() + "; unread: " + std::to_string(unread()); });
+		expect(!homeWhy().contains(QStringLiteral("new comment")), "and counts no comment from before Seen as new: " + homeWhy().toStdString());
+		expect(discovery().Statistics.Submitted == reads, "Seen asks GitHub for nothing");
+	} else if (seenCourse || approveAgain) {
 		// ---- BPR-2217: the review offers Seen, or reads Approve again -------
 		const auto row = row_of(*window, 17);
 		expect(row.Group == qt::home_group::needs_you && !row.Index.data(qt::home_row_role::verdict).toString().isEmpty(),

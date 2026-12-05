@@ -872,14 +872,7 @@ namespace bpr::qt {
 		ReviewSeenAction = new QAction{ tr("Seen"), this };
 		ReviewSeenAction->setObjectName(QStringLiteral("reviewSeenAction"));
 		ReviewSeenAction->setVisible(false);
-		connect(ReviewSeenAction, &QAction::triggered, this, [this] {
-			const auto ref  = open_queue_ref();
-			const auto item = ref && QueueLanding != nullptr ? QueueLanding->item_for(*ref) : std::nullopt;
-			if (item) {
-				see_new_commits_from_review(*item);
-			}
-			update_pull_request_queue_actions();
-		});
+		connect(ReviewSeenAction, &QAction::triggered, this, [this] { press_review_seen(); });
 		ReviewBar->addAction(ReviewSeenAction);
 		if (auto* const button = qobject_cast<QToolButton*>(ReviewBar->widgetForAction(ReviewSeenAction)); button != nullptr) {
 			button->setObjectName(QStringLiteral("reviewBarSeenButton"));

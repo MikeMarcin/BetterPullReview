@@ -418,6 +418,24 @@ namespace bpr::core {
 												   .Origin      = review_finish_origin::submit,
 											   });
 	}
+
+	auto decide_review_seen_bar(const review_seen_bar_facts& aFacts) noexcept -> review_seen_bar
+	{
+		auto bar    = review_seen_bar{ };
+		bar.Shown   = aFacts.Offered && aFacts.Reviewer && aFacts.Drafting;
+		bar.Enabled = bar.Shown && !aFacts.Held;
+		if (bar.Enabled) {
+			bar.Press = aFacts.Read ? review_seen_step::record : review_seen_step::hold;
+		}
+		if (aFacts.Held) {
+			bar.Waiting = !bar.Shown ? review_seen_step::drop : aFacts.Read ? review_seen_step::record
+																			: review_seen_step::none;
+			if (bar.Shown) {
+				bar.HeldTip = "Seen is pressed: the new commits are marked seen once the pull request's comments are read. Nothing is submitted to GitHub.";
+			}
+		}
+		return bar;
+	}
 	auto review_submission_content_refusal(const std::string_view aSummary, const review_disposition aDisposition, const std::span<const review_submission_comment> aComments) noexcept
 		-> review_submission_refusal
 	{

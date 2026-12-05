@@ -597,6 +597,38 @@ namespace {
 		expect(decide_seen_finish(stay, true) == transition::return_to_pull_request, "with Approve unticked Seen returns to the pull request");
 		expect(decide_seen_finish(other, true) == transition::close_review_and_go_home, "Comment's and Request changes' choices are not Seen's");
 	}
+	/// [[BPR-2513]]. The review bar's Seen shows from the opening request on;
+	/// a press before the review is read waits for it.
+	void test_review_seen_bar()
+	{
+		using step       = review_seen_step;
+		const auto early = review_seen_bar_facts{ .Offered = true, .Reviewer = true };
+		auto       bar   = decide_review_seen_bar(early);
+		expect(bar.Shown && bar.Enabled && bar.Press == step::hold && bar.Waiting == step::none && bar.HeldTip.empty(),
+			   "offered before the review is read: shown, and a press waits for the read");
+		auto read = early;
+		read.Read = true;
+		bar       = decide_review_seen_bar(read);
+		expect(bar.Shown && bar.Enabled && bar.Press == step::record && bar.Waiting == step::none, "once read, a press records at once");
+		auto held = early;
+		held.Held = true;
+		bar       = decide_review_seen_bar(held);
+		expect(bar.Shown && !bar.Enabled && bar.Press == step::none && bar.Waiting == step::none && !bar.HeldTip.empty(),
+			   "a waiting press keeps Seen shown, not pressable again, and says it waits");
+		held.Read = true;
+		bar       = decide_review_seen_bar(held);
+		expect(bar.Waiting == step::record && bar.Press == step::none, "the waiting press records once the review is read");
+		for (auto gone : { review_seen_bar_facts{ .Offered = false, .Reviewer = true, .Held = true }, review_seen_bar_facts{ .Offered = true, .Reviewer = false, .Held = true },
+						   review_seen_bar_facts{ .Offered = true, .Reviewer = true, .Drafting = false, .Read = true, .Held = true } }) {
+			bar = decide_review_seen_bar(gone);
+			expect(!bar.Shown && !bar.Enabled && bar.Waiting == step::drop && bar.Press == step::none && bar.HeldTip.empty(), "a waiting press is given up once Seen is not offered");
+		}
+		for (auto hidden : { review_seen_bar_facts{ .Offered = false, .Reviewer = true, .Read = true }, review_seen_bar_facts{ .Offered = true, .Reviewer = false, .Read = true },
+							 review_seen_bar_facts{ .Offered = true, .Reviewer = true, .Drafting = false, .Read = true } }) {
+			bar = decide_review_seen_bar(hidden);
+			expect(bar == review_seen_bar{ }, "not offered, not the reviewer's, or a review being submitted: no Seen");
+		}
+	}
 }
 
 int main()
@@ -627,6 +659,7 @@ int main()
 	expect(answer_draft_place_for(false, false) == answer_draft_place::pull_request_comment, "an answer with no anchor is a new pull request comment, never no draft");
 	test_finish_transition();
 	test_seen_finish_transition();
+	test_review_seen_bar();
 	test_unknown_reasons();
 	test_unknown_notices();
 	test_ending_lines();

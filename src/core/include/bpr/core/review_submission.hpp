@@ -326,6 +326,61 @@ namespace bpr::core {
 	/// Approve's choice is Home, otherwise back to the pull request. A Seen
 	/// refused or not kept keeps the review, as an unpublished Approve does.
 	[[nodiscard]] auto decide_seen_finish(const review_finish_settings& aSettings, bool aRecorded) noexcept -> review_finish_transition;
+
+	/// \brief [[BPR-2513]]. What the review bar's Seen does now.
+	enum class review_seen_step : std::uint8_t {
+		/// Nothing: not offered, or a press already waits.
+		none,
+		/// Record Seen now ([[BPR-2249]]'s path).
+		record,
+		/// Keep the press until the review's comments are read.
+		hold,
+		/// Give a waiting press up: Seen is no longer offered here.
+		drop,
+	};
+	/// \brief [[BPR-2513]]. What the window knows when it presents the
+	/// review bar's Seen.
+	struct review_seen_bar_facts
+	{
+		/// The core offers Seen on the queue row of the pull request being
+		/// read (`seen_offered`), from the request that opened it on, and a
+		/// Seen dispatch is wired.
+		bool Offered = false;
+		/// The reviewer's own controls show: not Author, not a local draft.
+		bool Reviewer = false;
+		/// No review of it is being submitted.
+		bool Drafting = true;
+		/// The review itself has been read, so Seen can read the comments
+		/// it is pressed over ([[BPR-2476]]).
+		bool Read = false;
+		/// A press made before the review was read waits.
+		bool Held = false;
+
+		auto operator<=>(const review_seen_bar_facts&) const = default;
+	};
+	/// \brief [[BPR-2513]]. The review bar's Seen.
+	struct review_seen_bar
+	{
+		bool Shown   = false;
+		bool Enabled = false;
+		/// What a press does now.
+		review_seen_step Press = review_seen_step::none;
+		/// What a waiting press does now: `record` once the review is read,
+		/// `drop` once Seen is no longer offered, otherwise `none` (it waits).
+		review_seen_step Waiting = review_seen_step::none;
+		/// What the bar's Seen says while a press waits; empty otherwise.
+		std::string_view HeldTip;
+
+		auto operator<=>(const review_seen_bar&) const = default;
+	};
+	/// \brief [[BPR-2513]]. The owner, 2026-12-05: "Seen shows up very late in
+	/// PR loading, seems to me like we should know it early since we already
+	/// have the approved tag on it even in the home screen." Seen shows from
+	/// the opening request on, from what Home's row already knows. A press
+	/// before the review is read waits for it, so Seen still reads every
+	/// comment it was pressed over, then records and finishes as
+	/// [[BPR-2249]] does.
+	[[nodiscard]] auto decide_review_seen_bar(const review_seen_bar_facts& aFacts) noexcept -> review_seen_bar;
 } // namespace bpr::core
 
 #endif // BPR_SRC_CORE_INCLUDE_BPR_CORE_REVIEW_SUBMISSION_HPP

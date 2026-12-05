@@ -1634,6 +1634,11 @@ namespace bpr::qt {
 		return ReviewSeenAction;
 	}
 
+	auto workbench_window::review_seen_held() const noexcept -> bool
+	{
+		return HeldReviewSeen.has_value();
+	}
+
 	auto workbench_window::review_seen_button() const noexcept -> QToolButton*
 	{
 		return ReviewBar != nullptr && ReviewSeenAction != nullptr ? qobject_cast<QToolButton*>(ReviewBar->widgetForAction(ReviewSeenAction)) : nullptr;
