@@ -151,7 +151,7 @@ namespace {
 		expect(chosen == qt::fold_face::glyphs && asked.size() == 3U, "when nothing wider fits, the last face shows without being asked");
 	}
 
-	/// [[BPR-NNNN]]. The switcher keeps every mode's name while the title
+	/// [[BPR-2512]]. The switcher keeps every mode's name while the title
 	/// keeps its share, however long the whole title is.
 	void test_a_long_title_leaves_the_modes_their_names()
 	{

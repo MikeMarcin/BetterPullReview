@@ -60,7 +60,7 @@ namespace bpr::qt {
 		return aShown.isEmpty() ? QStringLiteral("%1\n%2").arg(aName, aAbout) : aAbout;
 	}
 
-	/// \brief [[BPR-NNNN]]. The widths the title row's pull request name asks
+	/// \brief [[BPR-2512]]. The widths the title row's pull request name asks
 	/// for in its three title forms; each is 0 while the name is hidden.
 	struct switcher_name_widths
 	{
@@ -75,7 +75,7 @@ namespace bpr::qt {
 		int Titled = 0;
 	};
 
-	/// \brief [[BPR-NNNN]]. Whether the mode switcher may show `aFace` when
+	/// \brief [[BPR-2512]]. Whether the mode switcher may show `aFace` when
 	/// the name has `aRoom` pixels beside it.
 	///
 	/// \details Every mode's name, with or without its key, shows while the

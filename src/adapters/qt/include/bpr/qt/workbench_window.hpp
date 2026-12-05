@@ -2670,7 +2670,7 @@ namespace bpr::qt {
 		[[nodiscard]] auto strip_identity_budget() const -> int;
 		/// [[BPR-0722]]. Least width the identity's number-and-fragment form needs.
 		[[nodiscard]] auto strip_identity_minimum() const -> int;
-		/// [[BPR-2197]], [[BPR-NNNN]]. Widths the identity needs for the whole
+		/// [[BPR-2197]], [[BPR-2512]]. Widths the identity needs for the whole
 		/// name, for the name with the title's share and with the row's
 		/// minimum title; none while it is hidden.
 		[[nodiscard]] auto strip_identity_name_widths() const -> switcher_name_widths;

@@ -129,7 +129,7 @@ namespace bpr::qt {
 		/// sliver of it.
 		constexpr int identity_title_minimum = 80;
 
-		/// \brief [[BPR-NNNN]]. The title the name keeps before the mode
+		/// \brief [[BPR-2512]]. The title the name keeps before the mode
 		/// switcher gives up its modes' names: enough to read what the pull
 		/// request is about. A longer title elides past it, so a long title
 		/// does not fold the switcher on a wide window.

@@ -1096,7 +1096,7 @@ namespace bpr::qt {
 		if (Modality != nullptr) {
 			// [[BPR-2197]]. The switcher folds as the drawer tabs do, through
 			// the shared fold, widest face first; the last is the glyphs
-			// alone. [[BPR-NNNN]]. Every mode keeps its name while the title
+			// alone. [[BPR-2512]]. Every mode keeps its name while the title
 			// keeps its share (or shows whole): a long title elides rather
 			// than fold the modes on a wide window. Then the open mode keeps
 			// its name while a title of the row's minimum still fits. Each

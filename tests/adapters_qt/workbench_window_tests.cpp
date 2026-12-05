@@ -2571,7 +2571,7 @@ namespace {
 			expect(!(titleGone && title), "the title yields once and does not return at a narrower width");
 			expect(!(ownerGone && owner), "the owner yields once and does not return at a narrower width");
 			expect(owner || !title, "the title yields before the owner");
-			// [[BPR-NNNN]]. The modes keep their names while the title keeps
+			// [[BPR-2512]]. The modes keep their names while the title keeps
 			// its share: it elides, and is never dropped, beside them.
 			expect(!(face == qt::fold_face::names_keyed || face == qt::fold_face::names) || title,
 				   "while the other modes keep their names, the name keeps its title, whole or elided");
@@ -2690,7 +2690,7 @@ namespace {
 				seen[static_cast<std::size_t>(face)] = true;
 				expect(face >= previous, "no face returns at a narrower width");
 				previous = face;
-				// [[BPR-NNNN]]. A long title elides beside every mode's name
+				// [[BPR-2512]]. A long title elides beside every mode's name
 				// rather than fold them; it is never dropped beside them.
 				expect(face == qt::fold_face::open_named || face == qt::fold_face::glyphs || text.contains(title.left(6)),
 					   "the other modes' names show only beside the title, whole or elided");
@@ -2775,7 +2775,7 @@ namespace {
 		expect(std::ranges::all_of(seen, [](const bool aSeen) { return aSeen; }), "the design's widths reach every face");
 	}
 
-	/// [[BPR-NNNN]]. A long title takes what the modes leave, not the modes'
+	/// [[BPR-2512]]. A long title takes what the modes leave, not the modes'
 	/// names: on a full-screen MacBook Pro window (1512 and 1728 points) every
 	/// mode keeps its name and key and the title elides, whole in its
 	/// tooltip. Only a window too narrow for the names beside
