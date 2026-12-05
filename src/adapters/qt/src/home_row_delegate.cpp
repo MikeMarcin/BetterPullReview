@@ -71,7 +71,7 @@ namespace bpr::qt {
 		constexpr auto mark_selected_strength = 0.22F;
 		constexpr auto mark_radius            = 3.0;
 		constexpr auto mark_pad_x             = 1.0;
-		/// [[BPR-NNNN]]. The keyboard's ring on the current row: its pen, how
+		/// [[BPR-2515]]. The keyboard's ring on the current row: its pen, how
 		/// far inside the row it is drawn, and its corner.
 		constexpr auto focus_ring_width  = 2.0;
 		constexpr auto focus_ring_inset  = 1.0;
@@ -953,7 +953,7 @@ namespace bpr::qt {
 		const auto& colours  = option.palette;
 		const auto  tone     = state_colour(aIndex);
 		const auto  focused  = option.state.testFlag(QStyle::State_HasFocus);
-		// [[BPR-NNNN]]. A selected row keeps every ink it has at rest: the
+		// [[BPR-2515]]. A selected row keeps every ink it has at rest: the
 		// state's word, the verdict's mark, the size's green and red. The
 		// selection is a wash of the palette's selection colour under them,
 		// not the style's solid fill, whose one selected-text ink would

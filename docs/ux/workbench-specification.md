@@ -1177,7 +1177,7 @@ a narrow column, and RFC-BPR-0032 gives it one job per row.
   and defect inks). Otherwise colour means state and nothing else: the reason word, and
   either a 3-point mark at the row's left or the rail of the panel holding
   it. The rail and header of My pull requests are the one section colour. Row text wraps rather than eliding, and the style paints its own
-  hover. A selected row keeps every ink it has at rest ([[BPR-NNNN]], the
+  hover. A selected row keeps every ink it has at rest ([[BPR-2515]], the
   owner, 2026-12-05: "I dont like that we lose all color when we select a
   PR."): its ground is the theme's selection colour over Base at the most
   strength on which text keeps 4.5:1 and the quiet ink and state colours
@@ -3924,7 +3924,7 @@ chip's small radius. Its mark and word are:
 The word says the verdict without colour. The mark's colour is a second,
 narrow exception to colour meaning state on Home, in the same accepted and
 defect inks as lines added and removed. A selected row keeps the mark's
-colour ([[BPR-NNNN]]). The chip is complete and never elided. The second line's text
+colour ([[BPR-2515]]). The chip is complete and never elided. The second line's text
 begins beside it and wraps back under it to the row's left edge, so a narrow
 row keeps its whole width for the text. A row with room for fewer than twelve
 characters beside the chip gives the chip a line of its own, with the text

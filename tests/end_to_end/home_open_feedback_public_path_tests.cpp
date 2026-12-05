@@ -546,7 +546,7 @@ try {
 		expect(!phase(*window).has_value() && window->showing_home(), "the click only selects");
 		expect(queueSelected() && recent->selectedItems().isEmpty(),
 			   "the queue's row is Home's one selection; Recently viewed selects nothing");
-		// [[BPR-NNNN]]. The selection is the row delegate's own ground, on
+		// [[BPR-2515]]. The selection is the row delegate's own ground, on
 		// which the row keeps its state colours.
 		const auto queuedView      = queued().View;
 		const auto queuedSelection = qt::home_selection_ground(queuedView->palette(), QPalette::Active, queuedView->hasFocus(),

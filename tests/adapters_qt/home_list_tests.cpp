@@ -422,7 +422,7 @@ namespace {
 		expect(inWord > 0, "the reason word is drawn in its state's colour");
 		expect(stray == 0, "no identity, title, sentence, hairline or ground carries colour");
 
-		// [[BPR-NNNN]]. Selected, the row is a wash of the selection colour and
+		// [[BPR-2515]]. Selected, the row is a wash of the selection colour and
 		// its reason word keeps its state's colour.
 		home.List.activateWindow();
 		view->setFocus(Qt::OtherFocusReason);
@@ -1842,7 +1842,7 @@ namespace {
 		return (std::max(one, other) + 0.05) / (std::min(one, other) + 0.05);
 	}
 
-	/// [[BPR-NNNN]]. The owner: "On the home screen I dont like that we lose
+	/// [[BPR-2515]]. The owner: "On the home screen I dont like that we lose
 	/// all color when we select a PR." A selected row keeps its state word's
 	/// colour, the green and red of its size, its verdict's mark and its ink;
 	/// the selection is a wash of the selection colour under them, stronger

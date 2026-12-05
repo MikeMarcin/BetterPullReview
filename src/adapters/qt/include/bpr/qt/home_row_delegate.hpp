@@ -165,7 +165,7 @@ namespace bpr::qt {
 		inline constexpr qreal rail = 0.6;
 		/// A neutral header: Mid over Base.
 		inline constexpr qreal neutral_header = 0.35;
-		/// [[BPR-NNNN]]. A selected row: the palette's selection colour over
+		/// [[BPR-2515]]. A selected row: the palette's selection colour over
 		/// Base at the most strength its inks stay legible on, never under
 		/// `selection_least`, lowered by `selection_step` at a time; without
 		/// the keyboard, `selection_unfocused` of that.
@@ -178,7 +178,7 @@ namespace bpr::qt {
 	[[nodiscard]] auto mix_colour(const QColor& aTone, const QColor& aGround, qreal aStrength)
 		-> QColor;
 
-	/// \brief [[BPR-NNNN]]. A selected Home row's ground, on which the row
+	/// \brief [[BPR-2515]]. A selected Home row's ground, on which the row
 	/// keeps the inks it has at rest.
 	///
 	/// \details The palette's selection colour over Base at the greatest
@@ -194,7 +194,7 @@ namespace bpr::qt {
 		bool                      aFocused,
 		const home_state_colours& aColours) -> QColor;
 
-	/// \brief [[BPR-NNNN]]. The ring on the row that has the keyboard: the
+	/// \brief [[BPR-2515]]. The ring on the row that has the keyboard: the
 	/// selection colour, moved toward Text by `home_strength::selection_step`
 	/// at a time until it holds 3:1 against `aGround`, so focus shows where the
 	/// selection colour is the ground itself.

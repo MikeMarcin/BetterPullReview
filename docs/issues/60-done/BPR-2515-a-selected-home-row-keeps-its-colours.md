@@ -1,17 +1,17 @@
 ---
 schema: "implement-rfc.card.v1"
-id: "BPR-NNNN"
+id: "BPR-2515"
 title: "A selected Home row keeps its colours"
 status: "Done"
 rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["mac", "win", "linux"]
-metadata: {"kind":"defect","origin":"owner, 2026-12-05: \"On the home screen I dont like that we lose all color when we select a PR.\"","revision":"5042a524c","related":["BPR-0783","BPR-1365","BPR-1407","BPR-1718","BPR-1843"],"acceptance":["AC1","AC2","AC3","AC4"]}
+metadata: {"kind":"defect","origin":"owner, 2026-12-05: \"On the home screen I dont like that we lose all color when we select a PR.\"","revision":"5042a524c","related":["BPR-0783","BPR-1365","BPR-1407","BPR-1718","BPR-1843"],"acceptance":["AC1","AC2","AC3","AC4"],"reservation":"docs/issues/_reservations/BPR-2515--BPR-2515--ac2a5bc7e7cc.json"}
 acceptance: [{"criterion": "AC1", "outcome": "pass", "revision": "5042a524c", "evidence": {"kind": "command", "detail": "qt_home_list_scale_100/125/200 > test_a_selected_row_keeps_its_colours: in Light, Dark, High Contrast Light and High Contrast Dark, with the row selected and its list holding the keyboard, the reason word's rect holds pixels of the Needs me colour and the facts rect holds the accepted green and the defect red; test_colour_is_only_the_reason_word_and_the_rail: selected, the reason word keeps its colour and nothing else takes colour."}}, {"criterion": "AC2", "outcome": "pass", "revision": "5042a524c", "evidence": {"kind": "command", "detail": "test_a_selected_row_keeps_its_colours: the ground at the row's left is home_selection_ground within 6, apart from Base, Text on it at 4.5:1 and the state colour at 3:1 in every theme; test_the_open_review_is_quiet_and_never_the_selection: the selected open review is that ground and it is not the AlternateBase tint; qt_composed_github_scale_100 and application_home_open_feedback_public_path (and _cli) sample the same ground in the composed window."}}, {"criterion": "AC3", "outcome": "pass", "revision": "5042a524c", "evidence": {"kind": "command", "detail": "test_a_selected_row_keeps_its_colours: with the keyboard, the row's top edge is home_focus_ring within 24 and that ring holds 3:1 on the selection; after clearFocus the row stays selected on the unfocused ground (distinct from the focused one), with no ring and the state colour kept."}}, {"criterion": "AC4", "outcome": "pass", "revision": "5042a524c", "evidence": {"kind": "command", "detail": "ctest qt_home_list_scale_100/125/200, qt_composed_github_scale_100, application_home_open_feedback_public_path, application_home_open_feedback_cli_public_path: 6 of 6 pass; coding-format-check passes (clang-format 22.1.8); _coding-standard/scripts/tidy.py --warnings-as-errors on the four changed units passes; verify_documentation.py reports only the placeholder card id and the base's NEXT_ID rewind, both outside this change."}}]
 ---
 
-# BPR-NNNN: A selected Home row keeps its colours
+# BPR-2515: A selected Home row keeps its colours
 
 The owner, 2026-12-05: "On the home screen I dont like that we lose all color
 when we select a PR."

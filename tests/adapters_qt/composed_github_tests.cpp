@@ -5690,7 +5690,7 @@ namespace {
 			   "a click on a queue row is Home's one selection");
 		const auto selectedGround = row_ground(window, *queue, queue->visualRect(row));
 		const auto openGround     = row_ground(window, *recent, recent->visualItemRect(recent->item(0)));
-		// [[BPR-NNNN]]. The selection is a wash of the selection colour, so the
+		// [[BPR-2515]]. The selection is a wash of the selection colour, so the
 		// row keeps its state colours on it.
 		const auto selection = qt::home_selection_ground(palette, QPalette::Active, queue->hasFocus(), window.home_list()->row_delegate()->state_colours());
 		expect(near_colour(selectedGround, selection), "the selected row is the selection's wash");
