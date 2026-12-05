@@ -283,21 +283,29 @@ namespace bpr::qt {
 		Banner->setTextInteractionFlags(Qt::TextSelectableByMouse);
 		Banner->hide();
 		boxColumn->addWidget(Banner);
-		auto* const rule = new QFrame{ box };
-		rule->setFrameShape(QFrame::HLine);
-		rule->setFrameShadow(QFrame::Plain);
-		boxColumn->addWidget(rule);
+		// [[BPR-NNNM]]. Where the branch stands against GitHub's, and Push,
+		// are the Workflow drawer's push row now: this corner once held a
+		// second status line, Check Again and the raw push command, which
+		// read as a second publication area. The controls stay, unshown, as
+		// the one push the row, the branch menu and Publish update run.
+		auto* const pushBox    = new QWidget{ box };
+		auto* const pushColumn = new QVBoxLayout{ pushBox };
+		pushColumn->setContentsMargins(0, 0, 0, 0);
+		pushColumn->setSpacing(4);
+		pushBox->setObjectName(QStringLiteral("localChangesPushBox"));
+		pushBox->hide();
+		boxColumn->addWidget(pushBox);
 		auto* const pushRow = new QHBoxLayout{ };
-		PushDot             = new QLabel{ QStringLiteral("●"), box };
-		PushState           = new QLabel{ box };
+		PushDot             = new QLabel{ QStringLiteral("●"), pushBox };
+		PushState           = new QLabel{ pushBox };
 		PushState->setObjectName(QStringLiteral("localChangesPushState"));
 		pushRow->addWidget(PushDot);
 		pushRow->addWidget(PushState, 1);
-		Push = new QPushButton{ QStringLiteral("Push"), box };
+		Push = new QPushButton{ QStringLiteral("Push"), pushBox };
 		Push->setObjectName(QStringLiteral("localChangesPush"));
 		pushRow->addWidget(Push);
-		boxColumn->addLayout(pushRow);
-		Command = new QLabel{ box };
+		pushColumn->addLayout(pushRow);
+		Command = new QLabel{ pushBox };
 		Command->setObjectName(QStringLiteral("localChangesCommand"));
 		Command->setAccessibleName(QStringLiteral("Push command"));
 		Command->setToolTip(QStringLiteral("The push as it will run, never forced."));
@@ -306,7 +314,7 @@ namespace bpr::qt {
 		Command->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
 		Command->setFrameShape(QFrame::StyledPanel);
 		Command->setMargin(6);
-		boxColumn->addWidget(Command);
+		pushColumn->addWidget(Command);
 		column->addWidget(box);
 
 		// Buttons whose words change keep one width.

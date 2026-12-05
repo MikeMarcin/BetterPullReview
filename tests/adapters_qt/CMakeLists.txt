@@ -3360,6 +3360,9 @@ endforeach()
 # commit-message nib beside Commit in the agent accent (an accent inventory of
 # Local Changes), short tooltips on the draft's additions, the additions in the
 # pull request window's own slots, and Home's one selection with Escape.
+# [[BPR-NNNN]], [[BPR-NNNM]]: a draft associated with a pull request opened
+# from GitHub is offered no publication, and the push state is one Workflow
+# row with its command behind Show command.
 bpr_add_executable(test_local_draft_window local_draft_window_tests.cpp)
 target_link_libraries(test_local_draft_window PRIVATE BetterPullReview::AdapterQt)
 bpr_enable_hardening(test_local_draft_window)

@@ -1,5 +1,6 @@
 #include "bpr/qt/local_draft_workflow_area.hpp"
 
+#include "bpr/core/local_draft_publication.hpp"
 #include "bpr/core/tour_authoring.hpp"
 
 #include "bpr/qt/agent_feature.hpp"
@@ -255,6 +256,22 @@ namespace bpr::qt {
 		}
 
 		/// A row's short state, in the author's words.
+		/// [[BPR-NNNM]]. The push row's words: where the worktree's branch
+		/// stands against the pull request's on GitHub.
+		[[nodiscard]] auto push_state_words(const std::optional<core::local_push_state> aState) -> QString
+		{
+			switch (aState.value_or(core::local_push_state::unobserved)) {
+			case core::local_push_state::unobserved:  return QObject::tr("Not read from GitHub yet");
+			case core::local_push_state::missing:     return QObject::tr("The branch is not on GitHub yet");
+			case core::local_push_state::ahead:       return QObject::tr("Commits here to push");
+			case core::local_push_state::up_to_date:  return QObject::tr("Seen on GitHub");
+			case core::local_push_state::behind:
+			case core::local_push_state::diverged:
+			case core::local_push_state::unknown_tip: return QObject::tr("GitHub has commits this branch does not");
+			}
+			return { };
+		}
+
 		[[nodiscard]] auto short_state(const core::checklist_row& aRow, const application::local_draft_workflow_action_view* aAction) -> QString
 		{
 			switch (aRow.Wait) {
@@ -408,6 +425,24 @@ namespace bpr::qt {
 
 	void local_draft_workflow_area::set_dispatch(local_draft_workflow_dispatch aDispatch) { Dispatch = std::move(aDispatch); }
 
+	void local_draft_workflow_area::set_push_dispatch(std::function<void()> aPush)
+	{
+		PushDispatch = std::move(aPush);
+		rebuild();
+	}
+
+	void local_draft_workflow_area::present_manual_push(const QString& aCommand)
+	{
+		if (ManualPush == aCommand) {
+			return;
+		}
+		ManualPush = aCommand;
+		if (aCommand.isEmpty()) {
+			ManualPushShown = false;
+		}
+		rebuild();
+	}
+
 	void local_draft_workflow_area::set_worktree_dispatch(local_draft_worktree_dispatch aDispatch)
 	{
 		Worktree = std::move(aDispatch);
@@ -540,17 +575,21 @@ namespace bpr::qt {
 			}
 			delete item;
 		}
-		const auto& view     = Projection.Workflow;
-		const auto  linked   = Projection.Draft && Projection.Draft->Publication && Projection.Draft->Publication->Journal.Phase == core::local_publication_phase::linked;
-		const auto  external = Projection.Draft && Projection.Draft->Workflow && Projection.Draft->Workflow->Publisher == core::workflow_publisher::external;
-		const auto  digest   = Projection.Publishing.Digest;
+		const auto& view = Projection.Workflow;
+		// The publication's own link: what its follow-up needs (the core refuses it otherwise).
+		const auto linked = Projection.Draft && Projection.Draft->Publication && Projection.Draft->Publication->Journal.Phase == core::local_publication_phase::linked;
+		// [[BPR-NNNN]]. On GitHub by the checklist's rule: linked, or associated
+		// with a pull request opened from GitHub. Nothing offers to publish it.
+		const auto draftOnGitHub = Projection.Draft && core::draft_on_github(*Projection.Draft);
+		const auto external      = Projection.Draft && Projection.Draft->Workflow && Projection.Draft->Workflow->Publisher == core::workflow_publisher::external;
+		const auto digest        = Projection.Publishing.Digest;
 
 		// The headline.
 		const auto onGithub = std::ranges::any_of(Checklist.Rows, [](const core::checklist_row& aRow) {
 			return (aRow.Id == "create" || aRow.Id == "pull-request") && aRow.Mark == core::checklist_mark::observed;
 		});
 		switch (Case) {
-		case core::author_case::local_draft: Headline->setText(onGithub || linked ? QObject::tr("On GitHub") : QObject::tr("Not on GitHub")); break;
+		case core::author_case::local_draft: Headline->setText(onGithub || draftOnGitHub ? QObject::tr("On GitHub") : QObject::tr("Not on GitHub")); break;
 		case core::author_case::draft_pull_request:
 			Headline->setText(Checklist.PullRequest != 0U ? QObject::tr("Draft pull request #%1").arg(Checklist.PullRequest) : QObject::tr("Draft pull request"));
 			break;
@@ -565,8 +604,8 @@ namespace bpr::qt {
 		asidePalette.setColor(QPalette::WindowText, Checklist.RequiredUnmet > 0U ? danger_ink(palette()) : palette().color(QPalette::PlaceholderText));
 		HeadlineAside->setPalette(asidePalette);
 		auto* const headMark = static_cast<checklist_mark_view*>(HeadlineMark->findChild<QWidget*>(QStringLiteral("localDraftChecklistMark"), Qt::FindDirectChildrenOnly));
-		const auto  headKind = onGithub || linked ? core::checklist_mark::observed : Checklist.RequiredUnmet > 0U ? core::checklist_mark::reported_unmet
-																												  : core::checklist_mark::not_yet;
+		const auto  headKind = onGithub || draftOnGitHub ? core::checklist_mark::observed : Checklist.RequiredUnmet > 0U ? core::checklist_mark::reported_unmet
+																														 : core::checklist_mark::not_yet;
 		if (headMark == nullptr) {
 			new checklist_mark_view{ headKind, HeadlineMark };
 		} else {
@@ -649,7 +688,9 @@ namespace bpr::qt {
 			// RFC-BPR-0133. The Review tour row says where the tour stands.
 			const auto  tour     = entry.Id == core::tour_checklist_row_id;
 			const auto  worktree = entry.Id == core::worktree_checklist_row_id;
+			const auto  pushRow  = entry.Id == core::push_checklist_row_id;
 			auto* const state    = label(tour ? tour_state_words(TourRow) : worktree ? author_worktree_state_text(WorktreeShown)
+											 : pushRow                               ? push_state_words(Checklist.Push)
 																					 : short_state(entry, action),
 										 group, QStringLiteral("localDraftWorkflowState"));
 			if (entry.Mark == core::checklist_mark::reported_unmet) {
@@ -673,6 +714,9 @@ namespace bpr::qt {
 							   .arg(action->Record->PlanDigest.empty() ? QString{ } : QObject::tr(", and the plan %1").arg(text_of(action->Record->PlanDigest.substr(0U, 12U))))
 							   .arg(text_of(action->RequestPath));
 				}
+			}
+			if (pushRow) {
+				tip << QObject::tr("Your worktree's branch against the pull request's branch on GitHub. Push sends the commits you made here; it never forces.");
 			}
 			if (worktree) {
 				tip << QObject::tr("Author works in a folder where this pull request's branch is checked out. Set one up from a clone you have, or choose one you already made.");
@@ -713,6 +757,26 @@ namespace bpr::qt {
 						->setToolTip(QObject::tr("A folder where this pull request's branch is already checked out."));
 				}
 			}
+			// [[BPR-NNNM]]. Push, on the push row (a pull request's) or the
+			// branch row (a local draft's), only while commits wait to go;
+			// the command itself only when the push must be run by hand.
+			const auto pushHere = pushRow || (entry.Id == "branch" && entry.Mark != core::checklist_mark::observed);
+			if (pushHere && Checklist.PushOffered && PushDispatch) {
+				button(QObject::tr("Push"), QStringLiteral("localDraftWorkflowPush"), [this] { PushDispatch(); })->setToolTip(QObject::tr("Push your commits to the pull request's branch on GitHub."));
+			}
+			// Opening reads the worktree only: GitHub's branch is read when
+			// the author asks, by a button that says what it does.
+			if (pushHere && Checklist.Push == core::local_push_state::unobserved && PushDispatch) {
+				button(QObject::tr("Compare with GitHub"), QStringLiteral("localDraftWorkflowComparePush"), [this] { PushDispatch(); })
+					->setToolTip(QObject::tr("Read the pull request's branch on GitHub and compare it with your worktree's. Nothing is sent."));
+			}
+			if (pushHere && !ManualPush.isEmpty()) {
+				auto* const show = button(ManualPushShown ? QObject::tr("Hide command") : QObject::tr("Show command"), QStringLiteral("localDraftWorkflowShowPush"), [this] {
+					ManualPushShown = !ManualPushShown;
+					rebuild();
+				});
+				show->setToolTip(QObject::tr("The push to run in your terminal."));
+			}
 			const auto recordState = action != nullptr && action->Record ? action->Record->State : core::workflow_action_state::idle;
 			const auto ready       = action != nullptr && action->Prerequisite == core::workflow_prerequisite::ready;
 			if (action != nullptr) {
@@ -741,14 +805,14 @@ namespace bpr::qt {
 					}
 					break;
 				case core::workflow_slot::publish_draft:
-					if (!linked && recordState != core::workflow_action_state::handed_off) {
+					if (!draftOnGitHub && recordState != core::workflow_action_state::handed_off) {
 						button(QObject::tr("Hand Off Plan"), QStringLiteral("localDraftWorkflowPublish"), [this, id, digest] {
 							if (Dispatch.Publish) {
 								Dispatch.Publish(id, digest);
 							}
 						})->setEnabled(ready && external && !digest.empty());
 					}
-					if (recordState != core::workflow_action_state::idle && action->Record && !action->Record->Reconciled && !linked) {
+					if (recordState != core::workflow_action_state::idle && action->Record && !action->Record->Reconciled && !draftOnGitHub) {
 						button(QObject::tr("Check GitHub"), QStringLiteral("localDraftWorkflowReconcile"), [this, id] {
 							if (Dispatch.Reconcile) {
 								Dispatch.Reconcile(id);
@@ -803,6 +867,27 @@ namespace bpr::qt {
 					detail->setContentsMargins(row_indent, 0, 0, 0);
 					rows->addWidget(detail);
 				}
+			}
+			if (pushHere && !ManualPush.isEmpty() && ManualPushShown) {
+				auto* const commandRow = new detail::wrapping_row{ nullptr, 6, 4 };
+				commandRow->setContentsMargins(row_indent, 0, 0, 0);
+				auto* const command = new QLineEdit{ ManualPush, group };
+				command->setObjectName(QStringLiteral("localDraftWorkflowPushCommand"));
+				command->setAccessibleName(QObject::tr("Push command to run in your terminal"));
+				command->setReadOnly(true);
+				command->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+				command->setCursorPosition(0);
+				command->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+				commandRow->addWidget(command);
+				auto* const copy = new QPushButton{ QObject::tr("Copy"), group };
+				copy->setObjectName(QStringLiteral("localDraftWorkflowPushCopy"));
+				commandRow->addWidget(copy);
+				connect(copy, &QPushButton::clicked, this, [this, line = ManualPush.toStdString()] {
+					if (Dispatch.Copy) {
+						Dispatch.Copy(line);
+					}
+				});
+				rows->addLayout(commandRow);
 			}
 			// A handed-off command: the exact line to paste, and Copy.
 			if (action != nullptr && !action->CommandLine.empty() && (recordState == core::workflow_action_state::handed_off || recordState == core::workflow_action_state::uncertain)) {

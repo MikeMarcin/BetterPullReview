@@ -288,6 +288,8 @@ namespace bpr::qt {
 		}
 		apply_local_comparison();
 		apply_local_draft_surface();
+		// [[BPR-NNNM]]. The Workflow drawer's push row follows the branch.
+		present_author_mode();
 		if (AuthorShown) {
 			pick_author_file();
 		}

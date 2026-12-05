@@ -7,6 +7,7 @@
 /// window offers it, which mode a window opens in, the one handoff at the end
 /// of Author's bar, and the author's checklist in its Workflow tab.
 
+#include "bpr/core/local_changes.hpp"
 #include "bpr/core/local_draft.hpp"
 #include "bpr/core/local_draft_publication.hpp"
 #include "bpr/core/workflow_action.hpp"
@@ -156,6 +157,10 @@ namespace bpr::core {
 	inline constexpr std::string_view worktree_checklist_row_id = "worktree";
 	/// \brief The row that says the pull request is on GitHub.
 	inline constexpr std::string_view pull_request_checklist_row_id = "pull-request";
+	/// \brief [[BPR-NNNM]]. The row that says the worktree's commits are on
+	/// the pull request's branch: the push state Author's Changes tab once
+	/// showed in its own corner, now one row of the Workflow drawer.
+	inline constexpr std::string_view push_checklist_row_id = "push";
 
 	/// \brief One row of the author's checklist.
 	struct checklist_row
@@ -185,6 +190,16 @@ namespace bpr::core {
 		/// workflow and its publish steps (Create draft pull request) shown.
 		/// A pull request read from GitHub with no worktree has neither.
 		bool Drafted = false;
+		/// [[BPR-NNNN]]. The draft's publish area is shown: a draft backs the
+		/// checklist and is not on GitHub by association alone. A pull
+		/// request opened from GitHub into a worktree is on GitHub already,
+		/// so nothing offers to push, check or create it.
+		bool Publishable = false;
+		/// [[BPR-NNNM]]. Where the worktree's branch stands against GitHub's,
+		/// when the author's own worktree was read; the push row's words.
+		std::optional<local_push_state> Push;
+		/// [[BPR-NNNM]]. Commits wait to go: the row offers Push.
+		bool PushOffered = false;
 		/// The pull request's number once it is on GitHub, for the headline;
 		/// zero for a local draft that has none yet.
 		std::uint64_t PullRequest = 0U;
@@ -205,6 +220,9 @@ namespace bpr::core {
 		std::uint64_t PullRequest = 0U;
 		/// Without a draft: a worktree is already set up for this pull request.
 		bool WorktreeSetUp = false;
+		/// [[BPR-NNNM]]. With the author's own worktree: where its branch
+		/// stands against GitHub's, and whether Push can run.
+		std::optional<local_push_decision> Push;
 	};
 
 	/// \brief The author's checklist, in order: the workflow's preparation,

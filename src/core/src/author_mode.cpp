@@ -7,20 +7,15 @@
 
 namespace bpr::core {
 	namespace {
-		[[nodiscard]] auto linked(const local_draft& aDraft) -> bool
-		{
-			return aDraft.Association.has_value() || (aDraft.Publication && aDraft.Publication->Journal.Phase == local_publication_phase::linked);
-		}
+		/// [[BPR-NNNN]]. The rule the publication and Workflow areas read too.
+		[[nodiscard]] auto linked(const local_draft& aDraft) noexcept -> bool { return draft_on_github(aDraft); }
 
 		/// The draft's pull request by number: its association, its
 		/// publication's link, or the one the window read.
 		[[nodiscard]] auto number_of_pull_request(const local_draft& aDraft, const std::uint64_t aRead) -> std::uint64_t
 		{
-			if (aDraft.Association) {
-				return aDraft.Association->Number;
-			}
-			if (aDraft.Publication && aDraft.Publication->Journal.Phase == local_publication_phase::linked && aDraft.Publication->Journal.Link) {
-				return aDraft.Publication->Journal.Link->Number;
+			if (const auto own = draft_pull_request_number(aDraft); own != 0U) {
+				return own;
 			}
 			return linked(aDraft) ? aRead : 0U;
 		}
@@ -272,8 +267,13 @@ namespace bpr::core {
 			}
 			return checklist;
 		}
-		const auto& draft       = *aFacts.Draft;
-		checklist.Drafted       = true;
+		const auto& draft     = *aFacts.Draft;
+		checklist.Drafted     = true;
+		checklist.Publishable = !draft_associated_only(draft);
+		if (aFacts.Push) {
+			checklist.Push        = aFacts.Push->State;
+			checklist.PushOffered = aFacts.Push->Offered && (aFacts.Push->State == local_push_state::ahead || aFacts.Push->State == local_push_state::missing);
+		}
 		checklist.PullRequest   = number_of_pull_request(draft, aFacts.PullRequest);
 		const auto checks       = draft.Workflow ? required_checks(draft) : std::vector<check_status>{ };
 		checklist.RequiredUnmet = static_cast<std::size_t>(std::ranges::count_if(checks, [](const check_status& aCheck) { return aCheck.Gap.has_value(); }));
@@ -283,6 +283,18 @@ namespace bpr::core {
 		if (aFacts.Case == author_case::local_draft) {
 			add_publication(draft, aFacts.Branch, checklist.RequiredUnmet, checklist.Rows);
 		} else {
+			// [[BPR-NNNM]]. The pull request is on GitHub; what may not be is
+			// the author's latest commits. One row says so, and offers Push
+			// only while commits wait.
+			if (aFacts.Push) {
+				checklist.Rows.push_back({
+					.Id      = std::string{ push_checklist_row_id },
+					.Task    = "Your commits are on GitHub",
+					.Section = checklist_section::publish,
+					.Runner  = checklist_runner::betterpullreview,
+					.Mark    = aFacts.Push->State == local_push_state::up_to_date ? checklist_mark::observed : checklist_mark::not_yet,
+				});
+			}
 			checklist.Rows.push_back({
 				.Id      = std::string{ pull_request_checklist_row_id },
 				.Task    = aFacts.Case == author_case::draft_pull_request ? "The draft pull request is on GitHub" : "The pull request is on GitHub",

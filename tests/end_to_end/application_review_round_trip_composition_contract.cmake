@@ -4346,8 +4346,13 @@ function(bpr_verify_app_source_tree app_source_root)
 	# bf45ba66: the UIforETW capture includes Seen after Compose review
 	# in its exact review-bar order. Tests-only observation, with the
 	# source inventory and both other digests unchanged.
+	# [[BPR-NNNN]] reseal: local_draft_desktop.cpp starts no publication
+	# check for a draft already on GitHub (associated or linked), and
+	# main.cpp's tests-on worktree set-up probe also reports the
+	# publication area and whether a check started. No grant, provider,
+	# transport, mutation or publication path is added.
 	set(bpr_expected_production_app_manifest_digest
-        "58e5979667c2f8bc98beb17bcdba4bad6296c0e787188e17e7e18bb019d2bc17"
+        "0a293c0130cab5e577a6c0567e0595483cc98955ef0f68747abe46fb4761f2e7"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

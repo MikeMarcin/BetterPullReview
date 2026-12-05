@@ -5,6 +5,7 @@
 #include "wrapping_row.hpp"
 
 #include "bpr/core/git_objects.hpp"
+#include "bpr/core/local_draft_publication.hpp"
 #include "bpr/core/local_draft_tour.hpp"
 
 #include <QFontDatabase>
@@ -140,6 +141,11 @@ namespace bpr::qt {
 				line += QObject::tr(" Its head is not candidate %1: the stops stay with the candidate.").arg(draft.Publication->Plan.Candidate);
 			}
 			return line;
+		}
+		// [[BPR-NNNN]]. A pull request opened from GitHub into this worktree
+		// is on GitHub already: nothing here created it or will.
+		if (core::draft_associated_only(draft)) {
+			return QObject::tr("Pull request #%1 is on GitHub, opened here from GitHub.").arg(draft.Association->Number);
 		}
 		if (view.Creating) {
 			return QObject::tr("Creating the draft pull request…");
@@ -339,15 +345,22 @@ namespace bpr::qt {
 
 	void local_draft_publication_area::present(const application::local_draft_workbench_projection& aProjection)
 	{
-		Projection         = aProjection;
-		const auto& view   = aProjection.Publishing;
-		const auto* draft  = aProjection.Draft ? &*aProjection.Draft : nullptr;
-		const auto  busy   = view.Checking || view.Creating || aProjection.Busy;
-		const auto* plan   = draft != nullptr && draft->Publication ? &draft->Publication->Plan : nullptr;
-		const auto  phase  = draft != nullptr && draft->Publication ? draft->Publication->Journal.Phase : core::local_publication_phase::prepared;
-		const auto  linked = phase == core::local_publication_phase::linked;
-		const auto* link   = linked && draft->Publication->Journal.Link ? &*draft->Publication->Journal.Link : nullptr;
-		Headline->setText(link != nullptr ? tr("Draft pull request #%1").arg(link->Number) : tr("Not on GitHub"));
+		Projection        = aProjection;
+		const auto& view  = aProjection.Publishing;
+		const auto* draft = aProjection.Draft ? &*aProjection.Draft : nullptr;
+		const auto  busy  = view.Checking || view.Creating || aProjection.Busy;
+		const auto* plan  = draft != nullptr && draft->Publication ? &draft->Publication->Plan : nullptr;
+		const auto  phase = draft != nullptr && draft->Publication ? draft->Publication->Journal.Phase : core::local_publication_phase::prepared;
+		// [[BPR-NNNN]]. The checklist's rule: an associated draft is on GitHub
+		// too, so it is never offered the push, the check or the creation.
+		const auto  linked = draft != nullptr && core::draft_on_github(*draft);
+		const auto* link   = phase == core::local_publication_phase::linked && draft->Publication->Journal.Link ? &*draft->Publication->Journal.Link : nullptr;
+		const auto  number = draft != nullptr ? core::draft_pull_request_number(*draft) : std::uint64_t{ 0U };
+		Headline->setText(!linked                               ? tr("Not on GitHub")
+							  : number == 0U                    ? tr("On GitHub")
+							  : link != nullptr && !link->Draft ? tr("Pull request #%1").arg(number)
+							  : link != nullptr                 ? tr("Draft pull request #%1").arg(number)
+																: tr("Pull request #%1").arg(number));
 		State->setText(local_publication_state_text(aProjection));
 		const auto pushNeeded = view.Push.has_value() && !linked;
 		Push->setVisible(pushNeeded);
