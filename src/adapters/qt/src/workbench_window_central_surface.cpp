@@ -1994,7 +1994,7 @@ namespace bpr::qt {
 			words->setWordWrap(true);
 			words->setTextFormat(Qt::PlainText);
 			words->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-			// [[BPR-NNNN]]. Its height follows its width. A policy set after
+			// [[BPR-2506]]. Its height follows its width. A policy set after
 			// word wrap drops that, and the label kept the height of its size
 			// hint: on the owner's display two lines for three, centred, the
 			// first and last cut in half.

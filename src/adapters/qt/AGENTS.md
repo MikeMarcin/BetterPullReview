@@ -74,7 +74,7 @@ themes, rendering mechanics, and event translation.
   width; build it with `setHeightForWidth(true)`. A `QFormLayout` of wrapped
   values is `AllNonFixedFieldsGrow`: the macOS style's default keeps fields
   at their size hint, and their heights follow the wrong width. The drawer
-  course refuses a wrapped label shorter than `heightForWidth` ([[BPR-NNNN]]).
+  course refuses a wrapped label shorter than `heightForWidth` ([[BPR-2506]]).
 - The right drawer is also held to that rule in the application's own
   window (owner, 2026-11-25, of a card that passed the Qt course and still
   panned: "This made the drawer have a horizontal scroll which should have

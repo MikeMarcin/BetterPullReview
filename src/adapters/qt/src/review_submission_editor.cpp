@@ -62,7 +62,7 @@ namespace bpr::qt {
 		constexpr int  pending_placeholder_rows = 3;
 		constexpr auto decision_order           = std::array{ core::review_disposition::comment, core::review_disposition::approve, core::review_disposition::request_changes };
 
-		/// [[BPR-NNNN]]. A wrapped line that takes no width of its own and is
+		/// [[BPR-2506]]. A wrapped line that takes no width of its own and is
 		/// as tall as its words at the width it is given. A policy set after
 		/// word wrap without this drops the label's height for width, and the
 		/// label keeps its size hint's height however it wraps.

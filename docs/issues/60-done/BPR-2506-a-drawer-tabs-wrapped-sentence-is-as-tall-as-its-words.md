@@ -1,17 +1,17 @@
 ---
 schema: "implement-rfc.card.v1"
-id: "BPR-NNNN"
+id: "BPR-2506"
 title: "Author's Tour tab with no tour shows its invitation whole: a drawer tab's wrapped sentence is as tall as its words at every width and scale"
 status: "Done"
 rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["mac", "windows", "linux"]
-metadata: {"kind":"defect","found_by":"owner, 2026-12-04: photo of Author's Tour tab with no tour (macOS dark, high DPI). The invitation's first line was cut in half under the tab bar and its last line showed only its top half: three lines in two lines' height, with room to spare below Prepare review tour.","look":"waived by the owner for small fixes","related_cards":["BPR-2448","BPR-1595"],"related_rfcs":["RFC-BPR-0133","RFC-BPR-0085"],"acceptance":["AC1","AC2","AC3","AC4"]}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2506--BPR-2506--24a189a2b4a0.json","kind":"defect","found_by":"owner, 2026-12-04: photo of Author's Tour tab with no tour (macOS dark, high DPI). The invitation's first line was cut in half under the tab bar and its last line showed only its top half: three lines in two lines' height, with room to spare below Prepare review tour.","look":"waived by the owner for small fixes","related_cards":["BPR-2448","BPR-1595"],"related_rfcs":["RFC-BPR-0133","RFC-BPR-0085"],"acceptance":["AC1","AC2","AC3","AC4"]}
 acceptance: []
 ---
 
-# BPR-NNNN: A drawer tab's wrapped sentence is as tall as its words
+# BPR-2506: A drawer tab's wrapped sentence is as tall as its words
 
 ## Why
 

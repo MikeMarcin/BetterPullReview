@@ -219,7 +219,7 @@ namespace {
 				&& label->width() < label->minimumSizeHint().width()) {
 				found.push_back(QStringLiteral("%1 is %2 wide, needs %3").arg(describe(*label)).arg(label->width()).arg(label->minimumSizeHint().width()));
 			}
-			// [[BPR-NNNN]]. A wrapped label is as tall as its words at its
+			// [[BPR-2506]]. A wrapped label is as tall as its words at its
 			// width: shorter, Qt centres them and cuts the first and last
 			// lines. A label that bounds its own lines says so with a maximum.
 			if (const auto* const label = qobject_cast<const QLabel*>(child);
@@ -1157,7 +1157,7 @@ namespace {
 		}
 	}
 
-	/// \brief [[BPR-NNNN]]. A wrapped sentence that opens a drawer tab is as
+	/// \brief [[BPR-2506]]. A wrapped sentence that opens a drawer tab is as
 	/// tall as its words at the drawer's width, sits below the tab bar and
 	/// ends above what follows it. The owner's Author Tour tab with no tour
 	/// cut the invitation's first and last lines in half: its label had two
@@ -1187,7 +1187,7 @@ namespace {
 		}
 	}
 
-	/// \brief [[BPR-NNNN]]. Author's Tour tab with no tour yet, and its Agent
+	/// \brief [[BPR-2506]]. Author's Tour tab with no tour yet, and its Agent
 	/// tab: each opening sentence whole at the narrowest drawer and wider.
 	void test_the_author_opening_sentences_are_whole()
 	{
