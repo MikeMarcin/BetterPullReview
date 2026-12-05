@@ -224,10 +224,11 @@ class RuntimeSurfaceContractTests(unittest.TestCase):
     def private_root_run(self, outcome):
         seen: dict[str, object] = {}
 
-        def inspect(command: list[str], *, native_platform: bool = False) -> int:
+        def inspect(command: list[str], *, native_platform: bool = False,
+                    data_root: Path | None = None) -> int:
             self.assertFalse(native_platform)
             self.assertEqual(command[1], "--test-application-data-root")
-            data_root = Path(command[2])
+            self.assertEqual(data_root, Path(command[2]))
             parent = data_root.parent
             seen["parent"] = parent
             seen["leaf_existed"] = data_root.exists()
@@ -291,6 +292,47 @@ class RuntimeSurfaceContractTests(unittest.TestCase):
         result, seen = self.private_root_run(raises)
         self.assertIsNone(result)
         self.assertFalse(Path(seen["parent"]).exists())
+
+    def test_private_root_readiness_precedes_inspection_and_has_a_deadline(self) -> None:
+        for ready_at in (0.85, None):
+            with self.subTest(ready_at=ready_at):
+                elapsed = 0.0
+
+                def sleep(seconds: float) -> None:
+                    nonlocal elapsed
+                    elapsed += seconds
+
+                def sockets(pid: int) -> list[str]:
+                    self.assertEqual(pid, 4815)
+                    self.assertGreaterEqual(elapsed, 1.35)
+                    return []
+
+                root = mock.Mock(spec=Path)
+                root.is_dir.side_effect = lambda: ready_at is not None and elapsed >= ready_at
+                process = mock.Mock(pid=4815)
+                process.poll.return_value = None
+                process.communicate.return_value = ("", "")
+                errors = io.StringIO()
+                with (mock.patch.object(runtime_surface.subprocess, "Popen", return_value=process),
+                      mock.patch.object(runtime_surface.time, "monotonic", side_effect=lambda: elapsed),
+                      mock.patch.object(runtime_surface.time, "sleep", side_effect=sleep),
+                      mock.patch.object(runtime_surface, "network_sockets", side_effect=sockets) as network,
+                      mock.patch.object(runtime_surface, "child_processes", return_value=[]) as children,
+                      contextlib.redirect_stderr(errors)):
+                    result = runtime_surface.inspect_application(["app"], data_root=root)
+
+                process.terminate.assert_called_once()
+                process.communicate.assert_called_once()
+                if ready_at is None:
+                    self.assertEqual(result, 1)
+                    self.assertEqual(elapsed, runtime_surface.PRIVATE_DATA_ROOT_WAIT_SECONDS)
+                    self.assertIn("private data root was not composed", errors.getvalue())
+                    network.assert_not_called()
+                    children.assert_not_called()
+                else:
+                    self.assertEqual(result, 0)
+                    network.assert_called_once_with(4815)
+                    children.assert_called_once_with(4815)
 
     def test_native_environment_selects_only_the_declared_shipped_platform(self) -> None:
         original = {"QT_QPA_PLATFORM": "offscreen", "QT_PLUGIN_PATH": "/hostile"}
