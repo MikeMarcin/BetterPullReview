@@ -74,7 +74,7 @@ namespace {
 			return application::adopt_pull_request_worktree(*Store, *Source, *Reader, aLocation.string(), aPullRequest, new_id(), 1'000, { });
 		}
 
-		/// [[BPR-NNNN]]. Adopted as the host does: the author's Git reads the
+		/// [[BPR-2510]]. Adopted as the host does: the author's Git reads the
 		/// branch's upstream.
 		[[nodiscard]] auto adopt_tracked(const std::filesystem::path& aLocation, const core::pull_request_checkout& aPullRequest) -> application::author_worktree_outcome
 		{
@@ -256,7 +256,7 @@ namespace {
 			   "a clone that has the branch at GitHub's gets a worktree on it: " + made.Message);
 	}
 
-	/// [[BPR-NNNN]]. A clone's worktrees, listed by the author's Git and
+	/// [[BPR-2510]]. A clone's worktrees, listed by the author's Git and
 	/// picked by the core: on the head branch by name, under another name
 	/// tracking it, at its head, and more than one.
 	void test_finding_a_worktree(fixture& aFixture, const core::pull_request_checkout& aPullRequest)
@@ -305,7 +305,7 @@ namespace {
 		aFixture.Git(finder, { "worktree", "prune" });
 	}
 
-	/// [[BPR-NNNN]]. A fork's pull request in a clone with only the base
+	/// [[BPR-2510]]. A fork's pull request in a clone with only the base
 	/// remote: refs/pull/N/head is fetched from the base and the worktree
 	/// starts there, tracking it.
 	void test_a_fork_from_its_base(fixture& aFixture, const core::pull_request_checkout& aPullRequest)
@@ -422,7 +422,7 @@ namespace {
 		host.shutdown();
 	}
 
-	/// [[BPR-NNNN]]. The host looks for the pull request's worktree the way
+	/// [[BPR-2510]]. The host looks for the pull request's worktree the way
 	/// agent setup looks for its clone (the linked clone, then the clone
 	/// folders), offers the one found instead of a set-up, and checks a
 	/// remembered worktree before offering it again.

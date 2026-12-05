@@ -24,7 +24,7 @@
 /// Changes, staging and unstaging paths or one change, a commit (with or
 /// without amend), a push of the draft's branch and, for a pull request's
 /// new worktree ([[BPR-2460]]), a fetch of its branches and one `worktree
-/// add`, both with the clone's hooks off, and ([[BPR-NNNN]]) the read-only
+/// add`, both with the clone's hooks off, and ([[BPR-2510]]) the read-only
 /// listing of a clone's worktrees and branches. There is no force, delete, tag,
 /// reset of the worktree, stash or checkout of an existing worktree.
 namespace bpr::application {
@@ -143,7 +143,7 @@ namespace bpr::application {
 		/// command's clone, folder, branch and remote; nothing is forced.
 		virtual auto add_worktree(const core::worktree_add_command& aCommand, std::stop_token aStop) -> author_git_result<void> = 0;
 
-		// [[BPR-NNNN]]. Finding the worktree a clone already has: reads only.
+		// [[BPR-2510]]. Finding the worktree a clone already has: reads only.
 		/// \brief `git worktree list --porcelain`, read by the core.
 		virtual auto list_worktrees(const std::string& aClone, std::stop_token aStop) -> author_git_result<std::vector<core::listed_worktree>> = 0;
 		/// \brief Every local branch, its tip and its upstream, read by the core.

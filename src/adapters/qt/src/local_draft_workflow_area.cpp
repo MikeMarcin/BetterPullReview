@@ -748,7 +748,7 @@ namespace bpr::qt {
 					button(QObject::tr("Open Worktree"), QStringLiteral("authorOpenWorktree"), [this] { Worktree.Open(); })
 						->setToolTip(QObject::tr("Open the worktree set up for this pull request, to work on it."));
 				}
-				// [[BPR-NNNN]]. One found in a clone is used; Set Up is not
+				// [[BPR-2510]]. One found in a clone is used; Set Up is not
 				// offered beside it. Both open the same dialog.
 				if (offer.UseFound && Worktree.SetUp) {
 					button(QObject::tr("Use Found Worktree…"), QStringLiteral("authorUseFoundWorktree"), [this] { Worktree.SetUp(); })
@@ -855,7 +855,7 @@ namespace bpr::qt {
 
 			// Why the folder last chosen is not this pull request's, or why a
 			// set-up stopped: one sentence that says what to do.
-			// [[BPR-NNNN]]. Or that the worktree remembered for it no longer serves.
+			// [[BPR-2510]]. Or that the worktree remembered for it no longer serves.
 			if (const auto notice = worktree ? author_worktree_notice_text(WorktreeShown) : QString{ }; !notice.isEmpty()) {
 				const auto  refused = WorktreeShown.Outcome && WorktreeShown.Outcome->Refusal != core::worktree_refusal::none;
 				auto* const reason  = label(notice, group, QStringLiteral("authorWorktreeReason"));

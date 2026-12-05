@@ -379,7 +379,7 @@ window shows it in Author. Opening the pull request again offers **Open
 Worktree** instead. Setting a worktree up is available where the author's
 own Git runs (macOS and Linux).
 
-Author finds the clone the way agent setup does ([[BPR-NNNN]]): the clone
+Author finds the clone the way agent setup does ([[BPR-2510]]): the clone
 linked for the agent's review of the repository, otherwise the clones in
 Settings' clone folders whose remotes name it. In those clones it looks for a
 worktree already on the pull request: one on its head branch, or on a branch

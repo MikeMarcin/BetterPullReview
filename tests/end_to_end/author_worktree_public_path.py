@@ -23,7 +23,7 @@ Two runs of the tests-on application, offscreen, each on its own data root:
    GitHub. The course reads the folder afterwards: the pull request's branch
    at the pull request's head, the clone still on its own branch, and no hook
    of the clone run.
-3. [[BPR-NNNN]]. The same pack-backed clone, which the author already has a
+3. [[BPR-2510]]. The same pack-backed clone, which the author already has a
    worktree of on the pull request, on a local branch of their own name that
    tracks the pull request's branch. The application is given only the folder
    the clone is in, as Settings' clone folders, the way agent setup finds a

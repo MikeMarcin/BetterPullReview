@@ -381,7 +381,7 @@ namespace bpr::adapters::git {
 				return expect_success(launch(aCommand.Directory, aCommand.Arguments, { }, 1024U * 1024U, Deadlines.Transfer, aStop, true));
 			}
 
-			/// [[BPR-NNNN]]. Reads only: no lock, no fsmonitor, no hook.
+			/// [[BPR-2510]]. Reads only: no lock, no fsmonitor, no hook.
 			auto list_worktrees(const std::string& aClone, std::stop_token aStop) -> author_git_result<std::vector<core::listed_worktree>> override
 			{
 				auto run = launch(aClone, read_flags(core::worktree_list_arguments()), { }, 1024U * 1024U, Deadlines.Read, aStop);

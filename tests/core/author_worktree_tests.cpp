@@ -226,7 +226,7 @@ namespace {
 		expect(core::plan_worktree_setup(fork, "/work/engine", std::vector{ both.front() }, "/work").error() == worktree_refusal::base_repository_missing, "a fork's clone with no upstream");
 	}
 
-	/// [[BPR-NNNN]]. What `git worktree list --porcelain` and the branch
+	/// [[BPR-2510]]. What `git worktree list --porcelain` and the branch
 	/// listing say, read as data.
 	void test_the_listings_are_read()
 	{
@@ -257,7 +257,7 @@ namespace {
 		expect(!core::parse_branch_upstreams(line("refs/tags/v1", head, "", "")), "only branches are read");
 	}
 
-	/// [[BPR-NNNN]]. The worktree a clone already has for the pull request.
+	/// [[BPR-2510]]. The worktree a clone already has for the pull request.
 	void test_the_worktree_is_selected()
 	{
 		const auto request = pull_request();
@@ -357,7 +357,7 @@ namespace {
 		expect(core::select_pull_request_worktree(fork, std::vector{ forked }).State == core::worktree_selection_state::none, "another pull request's ref is not it");
 	}
 
-	/// [[BPR-NNNN]]. The verdict follows the same branch rule, and a fork
+	/// [[BPR-2510]]. The verdict follows the same branch rule, and a fork
 	/// needs only its base remote.
 	void test_the_verdict_on_found_worktrees()
 	{
@@ -416,7 +416,7 @@ namespace {
 		expect(offer == core::worktree_offer{ }, "nothing is offered while it is busy");
 		offer = core::decide_worktree_offer({ .PullRequest = false, .GitAvailable = true });
 		expect(offer == core::worktree_offer{ }, "nothing is offered before the pull request is read");
-		// [[BPR-NNNN]]. A worktree found in a clone is used, never duplicated.
+		// [[BPR-2510]]. A worktree found in a clone is used, never duplicated.
 		offer = core::decide_worktree_offer({ .PullRequest = true, .GitAvailable = true, .Found = true });
 		expect(offer.UseFound && !offer.SetUp && offer.ChooseExisting && !offer.Open, "one found: Use Found and Choose Existing, and no Set Up");
 		offer = core::decide_worktree_offer({ .PullRequest = true, .Associated = true, .GitAvailable = true, .Found = true });

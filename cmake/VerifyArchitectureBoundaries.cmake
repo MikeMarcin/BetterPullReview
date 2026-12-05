@@ -1898,7 +1898,7 @@ if(EXISTS "${BPR_ROOT}/${author_git_runner_relative}")
     # one `worktree add`. The runner names neither: it runs only the argument
     # vector the core rebuilds from the command's own clone, remote, branches
     # and folder, so it cannot be handed a clone, a pull or an added option.
-    # [[BPR-NNNN]]. Listing a clone's worktrees is the core's read too.
+    # [[BPR-2510]]. Listing a clone's worktrees is the core's read too.
     if(author_git_contents MATCHES "\"(fetch|worktree|clone|pull|-b|-B|--detach)\"")
         message(FATAL_ERROR "The author-Git runner may not name a fetch, worktree, clone or pull itself; it runs the core's commands")
     endif()

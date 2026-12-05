@@ -177,7 +177,7 @@ namespace bpr::qt {
 		AuthorAskUseFound->setVisible(offer.UseFound && static_cast<bool>(WorktreeDispatch.Plan) && static_cast<bool>(WorktreeDispatch.ChooseExisting));
 		AuthorAskChoose->setVisible(offer.ChooseExisting && static_cast<bool>(WorktreeDispatch.ChooseExisting));
 		AuthorAskOpen->setVisible(offer.Open && static_cast<bool>(WorktreeDispatch.Open));
-		// [[BPR-NNNN]]. A refusal in the danger ink; a remembered worktree
+		// [[BPR-2510]]. A refusal in the danger ink; a remembered worktree
 		// that no longer serves in the ordinary one.
 		const auto notice  = author_worktree_notice_text(WorktreeShown);
 		const auto refused = WorktreeShown.Outcome && WorktreeShown.Outcome->Refusal != core::worktree_refusal::none;

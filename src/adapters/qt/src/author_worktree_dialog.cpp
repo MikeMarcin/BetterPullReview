@@ -86,7 +86,7 @@ namespace bpr::qt {
 		if (aProjection.Associated) {
 			return QObject::tr("Set up on %1").arg(this_computer());
 		}
-		// [[BPR-NNNN]]. What looking in the author's clones found.
+		// [[BPR-2510]]. What looking in the author's clones found.
 		if (aProjection.Discovery) {
 			const auto& discovery = *aProjection.Discovery;
 			if (discovery.State == application::worktree_discovery_state::looking) {
@@ -147,7 +147,7 @@ namespace bpr::qt {
 			return aOutcome.Branch.empty() ? author_worktree_refusal_text(aOutcome.Refusal, aPullRequest)
 										   : QObject::tr("That checkout is on %1. This pull request's branch is %2: check it out there, or set up a worktree for it.").arg(text_of(aOutcome.Branch), branch);
 		case core::worktree_refusal::behind:
-			// [[BPR-NNNN]]. Which worktree, and that nothing moves it but the author.
+			// [[BPR-2510]]. Which worktree, and that nothing moves it but the author.
 			return QObject::tr("The worktree at %1 is at %2, behind the pull request's %3. BetterPullReview does not move a branch for you: pull there, then use it again.")
 				.arg(text_of(aOutcome.Location), mine, theirs);
 		case core::worktree_refusal::diverged:
@@ -263,7 +263,7 @@ namespace bpr::qt {
 			return choose;
 		};
 		auto* const chooseClone = folderRow(CloneLabel, Clone, QStringLiteral("authorWorktreeClone"), QObject::tr("Your clone's folder"));
-		// [[BPR-NNNN]]. How the clone was found, when the host found it.
+		// [[BPR-2510]]. How the clone was found, when the host found it.
 		Found = wrapped(QStringLiteral("authorWorktreeFound"), this);
 		Found->hide();
 		column->addWidget(Found);
@@ -399,7 +399,7 @@ namespace bpr::qt {
 		RunningPath.clear();
 		Result->hide();
 		Projection = aProjection;
-		// [[BPR-NNNN]]. The clone the host found, as agent setup finds it,
+		// [[BPR-2510]]. The clone the host found, as agent setup finds it,
 		// is filled in and planned at once; the author can name another.
 		if (aProjection.Discovery && !aProjection.Discovery->Clone.empty()) {
 			Clone->setText(text_of(aProjection.Discovery->Clone));
@@ -470,7 +470,7 @@ namespace bpr::qt {
 		const auto* const planning = Projection.Planning && !AskedClone.isEmpty() && text_of(Projection.Planning->Clone) == AskedClone && text_of(Projection.Planning->Parent) == AskedParent ? &*Projection.Planning : nullptr;
 		const auto* const plan     = planning != nullptr && planning->Plan ? &*planning->Plan : nullptr;
 		const auto        busy     = Projection.Activity != core::worktree_activity::idle;
-		// [[BPR-NNNN]]. How the clone in the field was found, while it is that one.
+		// [[BPR-2510]]. How the clone in the field was found, while it is that one.
 		const auto* const discovery = Projection.Discovery && !Projection.Discovery->Clone.empty() && text_of(Projection.Discovery->Clone) == Clone->text().trimmed() ? &*Projection.Discovery : nullptr;
 		Found->setText(discovery != nullptr ? author_worktree_found_text(*discovery) : QString{ });
 		Found->setVisible(discovery != nullptr);
@@ -537,7 +537,7 @@ namespace bpr::qt {
 		Clone->setEnabled(!busy);
 		Parent->setEnabled(!busy);
 		SetUp->setText(busy ? QObject::tr("Setting Up…") : QObject::tr("Set Up Worktree"));
-		// [[BPR-NNNN]]. The row offers no Set Up while a worktree was found;
+		// [[BPR-2510]]. The row offers no Set Up while a worktree was found;
 		// a clone the author names here instead is theirs to set up from.
 		SetUp->setEnabled(plan != nullptr && !busy && Projection.GitAvailable);
 		Use->setEnabled(existing && !busy && Choices->checkedId() >= 0);

@@ -1621,7 +1621,7 @@ namespace bpr::app {
 		}
 		CloneLinks->load();
 		observe_clone_repository();
-		// [[BPR-NNNN]]. Author's worktree row finds the pull request's clone
+		// [[BPR-2510]]. Author's worktree row finds the pull request's clone
 		// the way agent setup does: the same links and folders, the same
 		// metadata reads, through the one application lookup.
 		if (DraftDesktop) {

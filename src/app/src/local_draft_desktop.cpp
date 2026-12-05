@@ -924,7 +924,7 @@ namespace bpr::app {
 		auto              subject    = application::local_changes_subject{
 			.Worktree = draft->Worktree.Location,
 			.Branch   = draft->Branch,
-			// [[BPR-NNNN]]. A pull request's head checked out under another
+			// [[BPR-2510]]. A pull request's head checked out under another
 			// local name is compared with, and pushed to, the head's own name.
 			.HostedBranch = draft->Association && draft->Association->HeadRef != draft->Branch ? draft->Association->HeadRef : std::string{ },
 			.Clone        = draft->Chain.empty() ? draft->Worktree.Location : draft->Chain.back().Location,
@@ -1032,7 +1032,7 @@ namespace bpr::app {
 		}
 		// A draft already associated with the shown pull request, on its own
 		// host: the row opens it instead of offering to set one up again.
-		// [[BPR-NNNN]]. Every such draft, in Home's order: the host checks
+		// [[BPR-2510]]. Every such draft, in Home's order: the host checks
 		// each is still there, on its branch, before it is offered.
 		auto        associated  = std::vector<application::associated_worktree>{ };
 		const auto& pullRequest = Worktrees->projection().PullRequest;

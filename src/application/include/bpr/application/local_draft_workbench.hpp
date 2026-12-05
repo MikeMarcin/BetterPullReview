@@ -115,7 +115,7 @@ namespace bpr::application {
 		std::string          Owner;
 		std::string          Name;
 		std::uint64_t        Number = 0;
-		/// [[BPR-NNNN]]. The draft's worktree and branch, so the pull
+		/// [[BPR-2510]]. The draft's worktree and branch, so the pull
 		/// request's row can check it is still there before offering it.
 		std::string Location;
 		std::string Branch;

@@ -5751,7 +5751,7 @@ namespace {
 	/// for the fixture's pull request: the look's stage then sets a worktree
 	/// up from it through the window's own row and dialog.
 	std::string AttendedAuthorWorktreeClone;
-	/// [[BPR-NNNN]]. With `--author-clone-folder`, a folder a course made
+	/// [[BPR-2510]]. With `--author-clone-folder`, a folder a course made
 	/// whose clone already has a worktree on the pull request: the look adds
 	/// it to Settings' clone folders, as the author would, and uses the
 	/// worktree the row then finds.
@@ -5802,7 +5802,7 @@ namespace {
 								   .arg(workflow->headline()->text());
 			QTextStream{ stdout } << shown << '\n';
 			if (!AttendedAuthorCloneFolder.empty()) {
-				// [[BPR-NNNN]]. Settings' clone folders, as the author lists one.
+				// [[BPR-2510]]. Settings' clone folders, as the author lists one.
 				auto* const panel = aWindow.clone_folders();
 				if (panel == nullptr) {
 					return false;
@@ -5857,7 +5857,7 @@ namespace {
 			return false;
 		}
 		case 10: {
-			// [[BPR-NNNN]]. The row finds the worktree and offers it, not a set-up.
+			// [[BPR-2510]]. The row finds the worktree and offers it, not a set-up.
 			const auto* const discovery = worktree.Discovery ? &*worktree.Discovery : nullptr;
 			if (discovery == nullptr || discovery->State != bpr::application::worktree_discovery_state::done) {
 				return false;

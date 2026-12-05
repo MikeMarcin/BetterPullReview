@@ -246,7 +246,7 @@ namespace bpr::core {
 		std::string Directory;
 		std::string Url;
 		std::string Branch;
-		/// [[BPR-NNNN]]. The branch it updates on the host: `Branch` unless the
+		/// [[BPR-2510]]. The branch it updates on the host: `Branch` unless the
 		/// local branch tracks a pull request's head under another name.
 		std::string Destination;
 		/// Git's arguments after `git`, in order.

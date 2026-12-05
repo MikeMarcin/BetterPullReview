@@ -10,7 +10,7 @@ namespace bpr::application {
 	namespace {
 		/// The most of Git's own words an outcome carries to the window.
 		constexpr std::size_t maximum_outcome_message_bytes = 2000U;
-		/// [[BPR-NNNN]]. The most clones found for a repository whose
+		/// [[BPR-2510]]. The most clones found for a repository whose
 		/// worktrees are listed: the linked one and the first few scanned.
 		constexpr std::size_t maximum_listed_clones = 4U;
 		/// The most bytes of a worktree's `HEAD` read to check it.
@@ -98,7 +98,7 @@ namespace bpr::application {
 			return core::same_hosted_repository(repository, aPullRequest.Repository);
 		}
 
-		/// [[BPR-NNNN]]. What the checked-out branch's upstream is to the pull
+		/// [[BPR-2510]]. What the checked-out branch's upstream is to the pull
 		/// request, read with the author's own Git; none when it cannot be read.
 		[[nodiscard]] auto tracking_of(author_git_port* const aAuthorGit, const local_draft_discovery& aDiscovery, const core::pull_request_checkout& aPullRequest, const std::stop_token aStop)
 			-> core::branch_tracking
@@ -417,7 +417,7 @@ namespace bpr::application {
 		std::uint64_t Generation = 0U;
 		/// The newest plan asked for; an older answer is dropped.
 		std::uint64_t PlanGeneration = 0U;
-		/// [[BPR-NNNN]]. The newest look for the worktree, and the newest
+		/// [[BPR-2510]]. The newest look for the worktree, and the newest
 		/// check of the associated drafts; an older answer is dropped.
 		std::uint64_t                    DiscoveryGeneration   = 0U;
 		std::uint64_t                    AssociationGeneration = 0U;
@@ -487,7 +487,7 @@ namespace bpr::application {
 			return adopt_pull_request_worktree(*Store, *Services.Source, *Reader, aLocation, aPullRequest, std::move(aNewId), aNow, aStop, Services.AuthorGit);
 		}
 
-		/// [[BPR-NNNN]]. Looks for the shown pull request's worktree: the
+		/// [[BPR-2510]]. Looks for the shown pull request's worktree: the
 		/// clones agent setup finds for its repository (effect lane), then
 		/// their worktrees through the author's Git (its lane), then the
 		/// core's pick. The caller publishes the start.
@@ -620,7 +620,7 @@ namespace bpr::application {
 			self.Projection.Planning.reset();
 			self.Projection.Outcome.reset();
 		}
-		// [[BPR-NNNN]]. A new pull request, or a new head (a commit match may
+		// [[BPR-2510]]. A new pull request, or a new head (a commit match may
 		// change), is looked for again.
 		self.discover();
 		self.publish();
@@ -640,7 +640,7 @@ namespace bpr::application {
 			self.publish();
 			return;
 		}
-		// [[BPR-NNNN]]. Each is checked before it is offered: still there, on
+		// [[BPR-2510]]. Each is checked before it is offered: still there, on
 		// its branch. The first that serves is the one opened.
 		self.run(
 			self.Effects,
@@ -732,7 +732,7 @@ namespace bpr::application {
 					aSelf.publish();
 					return;
 				}
-				// [[BPR-NNNN]]. A clone that already has a worktree on the pull
+				// [[BPR-2510]]. A clone that already has a worktree on the pull
 				// request offers that one, and no plan for a second.
 				aSelf.run(
 					aSelf.AuthorGitLane,

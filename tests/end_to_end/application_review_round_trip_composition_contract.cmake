@@ -4351,7 +4351,7 @@ function(bpr_verify_app_source_tree app_source_root)
 	# main.cpp's tests-on worktree set-up probe also reports the
 	# publication area and whether a check started. No grant, provider,
 	# transport, mutation or publication path is added.
-	# [[BPR-NNNN]]: Author finds the pull request's clone through agent
+	# [[BPR-2510]]: Author finds the pull request's clone through agent
 	# setup's lookup (window_construction.cpp hands the draft desktop the
 	# clone links and folders, window_agent_setup.cpp tells it when they
 	# change, window_composition.hpp holds what it last told) and main.cpp

@@ -216,7 +216,7 @@ namespace bpr::core {
 			verdict.HeadRemote = std::move(*head);
 			return refuse(worktree_refusal::base_repository_missing);
 		}
-		// [[BPR-NNNN]]. A fork's pull request needs no remote for the fork:
+		// [[BPR-2510]]. A fork's pull request needs no remote for the fork:
 		// the base has its head as `refs/pull/N/head`.
 		verdict.HeadRemote = head ? std::move(*head) : std::string{ };
 		verdict.BaseRemote = std::move(*base);
@@ -269,7 +269,7 @@ namespace bpr::core {
 			.Text        = { },
 		};
 		if (aPullRequest != 0U) {
-			// [[BPR-NNNN]]. A fork's head, as its base repository keeps it.
+			// [[BPR-2510]]. A fork's head, as its base repository keeps it.
 			command.Arguments.push_back("+refs/pull/" + std::to_string(aPullRequest) + "/head:" + pull_request_tracking_ref(aRemote, aPullRequest));
 		}
 		for (const auto& branch : aBranches) {
@@ -306,7 +306,7 @@ namespace bpr::core {
 		};
 		if (aCreate) {
 			if (!command.Start.empty()) {
-				// [[BPR-NNNN]]. A pull request's ref is no branch of the remote:
+				// [[BPR-2510]]. A pull request's ref is no branch of the remote:
 				// Git would guess an upstream that does not exist. The branch
 				// keeps the head's own name instead, which is how it is known.
 				command.Arguments.emplace_back("--no-track");
@@ -359,7 +359,7 @@ namespace bpr::core {
 		if (!base) {
 			return std::unexpected{ worktree_refusal::base_repository_missing };
 		}
-		// [[BPR-NNNN]]. A fork's pull request in a clone with no remote for the
+		// [[BPR-2510]]. A fork's pull request in a clone with no remote for the
 		// fork: its head comes from the base, as `refs/pull/N/head`.
 		const auto fromPullRef = !head.has_value();
 		if (fromPullRef) {
@@ -413,7 +413,7 @@ namespace bpr::core {
 			return offer;
 		}
 		offer.ChooseExisting = aFacts.PullRequest;
-		// [[BPR-NNNN]]. A worktree already on the pull request is used; a
+		// [[BPR-2510]]. A worktree already on the pull request is used; a
 		// second one is never set up beside it.
 		offer.UseFound = aFacts.PullRequest && aFacts.Found;
 		offer.SetUp    = aFacts.PullRequest && aFacts.GitAvailable && !aFacts.Found;

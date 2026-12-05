@@ -181,19 +181,19 @@ namespace bpr::application {
 		std::function<std::vector<std::string>(std::span<const std::string>)>                            Existing;
 	};
 
-	/// \brief [[BPR-NNNN]]. The link that belongs to a repository: the same
+	/// \brief [[BPR-2510]]. The link that belongs to a repository: the same
 	/// host, then the same identity when both know one, else the same owner
 	/// and name.
 	[[nodiscard]] auto link_for_repository(std::span<const repository_link> aLinks, const clone_repository& aRepository) -> std::optional<repository_link>;
 
-	/// \brief [[BPR-NNNN]]. A remembered link checked again against what was
+	/// \brief [[BPR-2510]]. A remembered link checked again against what was
 	/// read of its folder now: the link with the remote that names the
 	/// repository (or the name it was linked under, for a renamed one), or
 	/// why it no longer serves.
 	[[nodiscard]] auto recheck_link(const repository_link& aLink, const std::optional<core::clone_candidate>& aRead, const clone_repository& aRepository,
 									std::span<const std::string> aFolders) -> std::expected<repository_link, clone_link_problem>;
 
-	/// \brief [[BPR-NNNN]]. One clone found for a repository, as the agent
+	/// \brief [[BPR-2510]]. One clone found for a repository, as the agent
 	/// setup's Repository step finds it.
 	struct located_clone
 	{
@@ -206,7 +206,7 @@ namespace bpr::application {
 		auto operator<=>(const located_clone&) const = default;
 	};
 
-	/// \brief [[BPR-NNNN]]. What `locate_repository_clones` needs, taken on
+	/// \brief [[BPR-2510]]. What `locate_repository_clones` needs, taken on
 	/// the decision lane from the clone link host's loaded state.
 	struct clone_lookup
 	{
@@ -215,7 +215,7 @@ namespace bpr::application {
 		clone_reads                  Reads;
 	};
 
-	/// \brief [[BPR-NNNN]]. The clones of a repository the way agent setup
+	/// \brief [[BPR-2510]]. The clones of a repository the way agent setup
 	/// finds them: its remembered link when it still serves, first, then the
 	/// listed folders' clones that name it in `core::match_clones`'s order.
 	/// Blocking; an effect lane's. Reads metadata only and never runs Git.

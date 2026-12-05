@@ -3464,7 +3464,7 @@ namespace bpr::qt {
 		QLabel*      AuthorAskState  = nullptr;
 		QLabel*      AuthorAskReason = nullptr;
 		QPushButton* AuthorAskSetUp  = nullptr;
-		/// [[BPR-NNNN]]. Use Found Worktree…: the same dialog, on the found one.
+		/// [[BPR-2510]]. Use Found Worktree…: the same dialog, on the found one.
 		QPushButton*                            AuthorAskUseFound = nullptr;
 		QPushButton*                            AuthorAskChoose   = nullptr;
 		QPushButton*                            AuthorAskOpen     = nullptr;

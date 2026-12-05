@@ -224,7 +224,7 @@ namespace bpr::application {
 																		 .DurationMilliseconds = watch.milliseconds() });
 					};
 					self->Projection.Verifying = false;
-					// [[BPR-NNNN]]. The same check Author's worktree lookup makes.
+					// [[BPR-2510]]. The same check Author's worktree lookup makes.
 					if (auto checked = recheck_link(link, aRead, *self->Projection.Repository, self->Projection.Folders)) {
 						self->Projection.Linked = std::move(*checked);
 					} else {

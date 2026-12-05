@@ -2077,7 +2077,7 @@ namespace {
 		process_events();
 		expect(aWindow.author_worktree_setup() == nullptr && dismissed == 1, "Cancel closes it and tells the host");
 
-		// [[BPR-NNNN]]. Found the way agent setup finds the clone: the row
+		// [[BPR-2510]]. Found the way agent setup finds the clone: the row
 		// offers the found worktree in place of a set-up, and the dialog opens
 		// on that clone, says how it was found and lists the worktree.
 		const auto found   = core::worktree_candidate{ .Path   = "/work/engine-ranking",
