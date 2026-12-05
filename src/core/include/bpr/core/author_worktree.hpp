@@ -20,6 +20,7 @@
 #include "bpr/core/git_objects.hpp"
 #include "bpr/core/local_draft.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -115,6 +116,22 @@ namespace bpr::core {
 	};
 	[[nodiscard]] auto stable_name(worktree_refusal aRefusal) noexcept -> std::string_view;
 
+	/// \brief [[BPR-2510]]. What a local branch's upstream is to the pull request.
+	enum class branch_tracking : std::uint8_t {
+		/// It tracks nothing, or it was not read.
+		none,
+		/// The pull request's head (`branch_tracks_pull_request`).
+		pull_request,
+		/// Something else.
+		other,
+	};
+
+	/// \brief [[BPR-2510]]. Whether a branch is the pull request's: its head
+	/// branch by name unless that tracks something else; any branch whose
+	/// upstream is the head; or, with `aAtHead`, a branch that tracks nothing,
+	/// is not the base branch's name and stands exactly at the head.
+	[[nodiscard]] auto pull_request_branch(const pull_request_checkout& aPullRequest, std::string_view aBranch, branch_tracking aTracking, bool aAtHead) -> bool;
+
 	/// \brief What the host observed of a chosen checkout, as data.
 	struct checkout_facts
 	{
@@ -124,6 +141,8 @@ namespace bpr::core {
 		/// The hosted remotes its remote chain reached.
 		std::vector<hosted_destination> Remotes;
 		head_relation                   Relation = head_relation::unknown;
+		/// [[BPR-2510]]. What the branch's upstream is, when the host read it.
+		branch_tracking Tracking = branch_tracking::none;
 
 		auto operator<=>(const checkout_facts&) const = default;
 	};
@@ -143,11 +162,15 @@ namespace bpr::core {
 
 	/// \brief The verdict on a chosen checkout.
 	///
-	/// \details Accepted only when a remote names the pull request's head
-	/// repository (and one its base), the checked-out branch is its head
-	/// branch, and the checkout's head is the pull request's or ahead of it.
-	/// A head that is behind, has diverged or lacks the pull request's commit
-	/// is refused by name: nothing is fetched or moved to make them agree.
+	/// \details Accepted only when a remote names the pull request's base
+	/// repository, the checked-out branch is the pull request's (its head
+	/// branch by name, a branch whose upstream is the head under any name, or
+	/// any branch exactly at the pull request's head), and the checkout's head
+	/// is the pull request's or ahead of it. A remote for a fork's head
+	/// repository is not needed: its pull request can be fetched from the base
+	/// as `refs/pull/N/head` ([[BPR-2510]]), and `HeadRemote` is then empty. A
+	/// head that is behind, has diverged or lacks the pull request's commit is
+	/// refused by name: nothing is fetched or moved to make them agree.
 	[[nodiscard]] auto decide_worktree_choice(const pull_request_checkout& aPullRequest, const checkout_facts& aFacts) -> worktree_verdict;
 
 	/// \brief The fetch that brings branches of one remote into a clone,
@@ -159,6 +182,9 @@ namespace bpr::core {
 		std::string              Directory;
 		std::string              Remote;
 		std::vector<std::string> Branches;
+		/// [[BPR-2510]]. A fork's pull request fetched from its base: the
+		/// number whose `refs/pull/N/head` is fetched first, or zero.
+		std::uint64_t PullRequest = 0U;
 		/// Git's arguments after `git`, in order.
 		std::vector<std::string> Arguments;
 		/// The command as the dialog shows it.
@@ -166,7 +192,14 @@ namespace bpr::core {
 
 		auto operator<=>(const worktree_fetch_command&) const = default;
 	};
-	[[nodiscard]] auto make_worktree_fetch_command(std::string_view aDirectory, std::string_view aRemote, std::span<const std::string> aBranches) -> std::optional<worktree_fetch_command>;
+	/// \brief The fetch of `aBranches` (at most two) from `aRemote` and, with
+	/// `aPullRequest` not zero, of that pull request's head first, into
+	/// `pull_request_tracking_ref`.
+	[[nodiscard]] auto make_worktree_fetch_command(std::string_view aDirectory, std::string_view aRemote, std::span<const std::string> aBranches, std::uint64_t aPullRequest = 0U)
+		-> std::optional<worktree_fetch_command>;
+	/// \brief [[BPR-2510]]. Where a pull request's head fetched from the base
+	/// remote is kept: `refs/remotes/REMOTE/pull/N/head`.
+	[[nodiscard]] auto pull_request_tracking_ref(std::string_view aRemote, std::uint64_t aNumber) -> std::string;
 
 	/// \brief The `git worktree add` that makes the worktree, exactly as it
 	/// runs: with `Create`, a new local branch tracking the remote's; without,
@@ -175,17 +208,20 @@ namespace bpr::core {
 	{
 		std::string Directory;
 		/// The new worktree's folder: absolute.
-		std::string              Path;
-		std::string              Branch;
-		std::string              Remote;
-		bool                     Create = true;
+		std::string Path;
+		std::string Branch;
+		std::string Remote;
+		bool        Create = true;
+		/// [[BPR-2510]]. The ref a new branch starts from and tracks; empty
+		/// is `refs/remotes/REMOTE/BRANCH`.
+		std::string              Start;
 		std::vector<std::string> Arguments;
 		std::string              Text;
 
 		auto operator<=>(const worktree_add_command&) const = default;
 	};
-	[[nodiscard]] auto make_worktree_add_command(std::string_view aDirectory, std::string_view aPath, std::string_view aBranch, std::string_view aRemote, bool aCreate)
-		-> std::optional<worktree_add_command>;
+	[[nodiscard]] auto make_worktree_add_command(std::string_view aDirectory, std::string_view aPath, std::string_view aBranch, std::string_view aRemote, bool aCreate,
+												 std::string_view aStart = { }) -> std::optional<worktree_add_command>;
 
 	/// \brief A worktree to set up: where, on which branch, and what runs.
 	struct worktree_setup_plan
@@ -193,8 +229,14 @@ namespace bpr::core {
 		std::string Clone;
 		std::string Path;
 		std::string Branch;
+		/// The remote the head is fetched from: the head repository's, or, for
+		/// a fork's pull request in a clone with no remote for the fork, the base's.
 		std::string HeadRemote;
 		std::string BaseRemote;
+		/// [[BPR-2510]]. The remote-tracking ref the worktree starts from once
+		/// fetched, and whether it is the base remote's `refs/pull/N/head`.
+		std::string HeadTracking;
+		bool        FromPullRef = false;
 		/// One fetch per remote: the head branch, and the base branch so the
 		/// pull request's comparison can be read afterwards.
 		std::vector<worktree_fetch_command> Fetches;
@@ -214,9 +256,11 @@ namespace bpr::core {
 	/// \brief Plans a worktree in `aParent` from a clone whose remotes are
 	/// `aRemotes` (its configuration, read as data).
 	///
-	/// \details Refused unless a remote names the head repository and one the
-	/// base, and unless `aClone` and `aParent` are absolute POSIX paths Git can
-	/// be given as one argument. The plan clones nothing: it needs a clone.
+	/// \details Refused unless a remote names the base repository, and unless
+	/// `aClone` and `aParent` are absolute POSIX paths Git can be given as one
+	/// argument. With no remote for a fork's head repository, the head is
+	/// fetched from the base as `refs/pull/N/head` ([[BPR-2510]]). The plan
+	/// clones nothing: it needs a clone.
 	[[nodiscard]] auto plan_worktree_setup(const pull_request_checkout& aPullRequest, std::string_view aClone, std::span<const git_remote> aRemotes, std::string_view aParent)
 		-> std::expected<worktree_setup_plan, worktree_refusal>;
 
@@ -238,6 +282,9 @@ namespace bpr::core {
 		/// The author's own Git can run here (macOS and Linux).
 		bool              GitAvailable = false;
 		worktree_activity Activity     = worktree_activity::idle;
+		/// [[BPR-2510]]. A worktree of a clone found for this pull request is
+		/// already on it: that one is used, and no other is set up.
+		bool Found = false;
 	};
 
 	/// \brief The row's buttons. None while it is busy.
@@ -249,10 +296,137 @@ namespace bpr::core {
 		bool SetUp = false;
 		/// Choose Existing…: a folder where the branch is checked out.
 		bool ChooseExisting = false;
+		/// [[BPR-2510]]. Use Found Worktree…: the worktree a clone already has.
+		bool UseFound = false;
 
 		auto operator<=>(const worktree_offer&) const = default;
 	};
+	/// \brief The row's buttons: Open once a worktree is set up; otherwise
+	/// Use Found in place of Set Up while one was found, and Choose Existing.
 	[[nodiscard]] auto decide_worktree_offer(const worktree_row_facts& aFacts) noexcept -> worktree_offer;
+
+	// [[BPR-2510]]. The worktree a clone already has for the pull request,
+	// found the way agent setup finds the clone: the host lists the clone's
+	// worktrees and branches with Git, as data, and the core picks.
+
+	/// \brief The most worktrees or branches one clone's listing is read for.
+	inline constexpr std::size_t maximum_listed_worktrees = 256U;
+	inline constexpr std::size_t maximum_listed_branches  = 4096U;
+
+	/// \brief One record of `git worktree list --porcelain`.
+	struct listed_worktree
+	{
+		/// Absolute, as Git prints it.
+		std::string                   Path;
+		std::optional<git_commit_oid> Head;
+		/// Without `refs/heads/`; empty when detached or bare.
+		std::string Branch;
+		bool        Bare     = false;
+		bool        Detached = false;
+		/// Its folder is gone (`prunable`): it cannot be used.
+		bool Prunable = false;
+
+		auto operator<=>(const listed_worktree&) const = default;
+	};
+	/// \brief The read that lists a clone's worktrees, `worktree list
+	/// --porcelain`. The author-Git runner names no worktree command itself.
+	[[nodiscard]] auto worktree_list_arguments() -> std::vector<std::string>;
+	/// \brief Reads `git worktree list --porcelain`. None when a record is
+	/// malformed or the listing is past `maximum_listed_worktrees`.
+	[[nodiscard]] auto parse_worktree_list(std::string_view aOutput) -> std::optional<std::vector<listed_worktree>>;
+
+	/// \brief One local branch and its upstream, as `git for-each-ref` reads it.
+	struct local_branch_upstream
+	{
+		/// Without `refs/heads/`.
+		std::string                   Name;
+		std::optional<git_commit_oid> Tip;
+		/// The upstream's remote (a remote's name, or a URL) and its ref on
+		/// that remote; both empty when the branch tracks nothing.
+		std::string Remote;
+		std::string Merge;
+
+		auto operator<=>(const local_branch_upstream&) const = default;
+	};
+	/// \brief The format `parse_branch_upstreams` reads, one branch a line.
+	inline constexpr std::string_view branch_upstream_format = "%(refname)%00%(objectname)%00%(upstream:remotename)%00%(upstream:remoteref)";
+	/// \brief Reads `git for-each-ref --format=<branch_upstream_format> refs/heads`.
+	[[nodiscard]] auto parse_branch_upstreams(std::string_view aOutput) -> std::optional<std::vector<local_branch_upstream>>;
+
+	/// \brief The remotes of a clone's configuration that name a hosted repository.
+	[[nodiscard]] auto hosted_remotes(std::span<const git_remote> aRemotes) -> std::vector<hosted_destination>;
+
+	/// \brief What a branch's upstream is to the pull request: its head when
+	/// its remote names the head repository and its ref is the head branch, or
+	/// its remote names the base and its ref is `refs/pull/N/head`. A remote
+	/// is looked up by name in `aRemotes`, else read as a URL.
+	[[nodiscard]] auto branch_tracking_of(const pull_request_checkout& aPullRequest, std::span<const hosted_destination> aRemotes, const local_branch_upstream& aBranch) -> branch_tracking;
+
+	/// \brief What the host read of one clone found for the pull request.
+	struct clone_worktree_facts
+	{
+		std::string                        Clone;
+		std::vector<git_remote>            Remotes;
+		std::vector<listed_worktree>       Worktrees;
+		std::vector<local_branch_upstream> Branches;
+
+		auto operator<=>(const clone_worktree_facts&) const = default;
+	};
+
+	/// \brief Why a worktree is taken to be the pull request's.
+	enum class worktree_match_basis : std::uint8_t {
+		/// On the pull request's head branch, by name.
+		head_branch,
+		/// On a branch whose upstream is the pull request's head.
+		tracking_branch,
+		/// On a branch exactly at the pull request's head commit.
+		head_commit,
+	};
+	[[nodiscard]] auto stable_name(worktree_match_basis aBasis) noexcept -> std::string_view;
+
+	struct worktree_candidate
+	{
+		std::string Path;
+		/// The clone whose listing named it.
+		std::string                   Clone;
+		std::string                   Branch;
+		std::optional<git_commit_oid> Head;
+		worktree_match_basis          Basis = worktree_match_basis::head_branch;
+
+		auto operator<=>(const worktree_candidate&) const = default;
+	};
+
+	enum class worktree_selection_state : std::uint8_t {
+		/// No worktree of these clones is the pull request's: one may be set up.
+		none,
+		/// Exactly one is.
+		found,
+		/// More than one is, equally: the author chooses.
+		ambiguous,
+	};
+	[[nodiscard]] auto stable_name(worktree_selection_state aState) noexcept -> std::string_view;
+
+	struct worktree_selection
+	{
+		worktree_selection_state State = worktree_selection_state::none;
+		/// The one found, or each the author chooses among, in order.
+		std::vector<worktree_candidate> Candidates;
+
+		auto operator<=>(const worktree_selection&) const = default;
+	};
+
+	/// \brief Picks the pull request's worktree among the clones' worktrees.
+	///
+	/// \details Deterministic. First tier: a worktree on a branch of the pull
+	/// request, that is its head branch by name (unless that branch tracks
+	/// something else) or any branch whose upstream is the head. Second tier,
+	/// only when the first has none: a worktree on a branch exactly at the
+	/// pull request's head. A bare, detached or prunable worktree is never
+	/// one. In the tier that has any, one is `found` and more are
+	/// `ambiguous`: never guessed between. Order: the clones as given (the
+	/// linked clone first), then Git's listing; a worktree two clones both
+	/// list counts once.
+	[[nodiscard]] auto select_pull_request_worktree(const pull_request_checkout& aPullRequest, std::span<const clone_worktree_facts> aClones) -> worktree_selection;
 } // namespace bpr::core
 
 #endif // BPR_SRC_CORE_INCLUDE_BPR_CORE_AUTHOR_WORKTREE_HPP

@@ -3,6 +3,8 @@
 #include "bpr/core/hex.hpp"
 #include "wrapped_text_field.hpp"
 
+#include <QAbstractButton>
+#include <QButtonGroup>
 #include <QFileDialog>
 #include <QFontDatabase>
 #include <QFontMetrics>
@@ -11,6 +13,7 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QStringList>
 #include <QVBoxLayout>
 
@@ -83,7 +86,55 @@ namespace bpr::qt {
 		if (aProjection.Associated) {
 			return QObject::tr("Set up on %1").arg(this_computer());
 		}
+		// [[BPR-2510]]. What looking in the author's clones found.
+		if (aProjection.Discovery) {
+			const auto& discovery = *aProjection.Discovery;
+			if (discovery.State == application::worktree_discovery_state::looking) {
+				return QObject::tr("Looking in your clones…");
+			}
+			switch (discovery.Selection.State) {
+			case core::worktree_selection_state::found:
+				return author_worktree_wrappable(QObject::tr("Checked out at %1").arg(text_of(discovery.Selection.Candidates.front().Path)));
+			case core::worktree_selection_state::ambiguous:
+				return QObject::tr("Checked out in %1 worktrees of your clone").arg(discovery.Selection.Candidates.size());
+			case core::worktree_selection_state::none: break;
+			}
+		}
 		return QObject::tr("Not checked out on %1").arg(this_computer());
+	}
+
+	auto author_worktree_notice_text(const application::author_worktree_projection& aProjection) -> QString
+	{
+		if (!aProjection.PullRequest || aProjection.Activity != core::worktree_activity::idle) {
+			return { };
+		}
+		if (aProjection.Outcome && aProjection.Outcome->Refusal != core::worktree_refusal::none) {
+			return author_worktree_wrappable(author_worktree_refusal_text(*aProjection.Outcome, *aProjection.PullRequest));
+		}
+		if (!aProjection.Stale) {
+			return { };
+		}
+		const auto& stale    = *aProjection.Stale;
+		const auto  location = text_of(stale.Worktree.Location);
+		switch (stale.Reason) {
+		case application::stale_worktree_reason::missing:
+			return author_worktree_wrappable(QObject::tr("The worktree set up for this pull request, %1, is no longer there, so your clones were looked in again.").arg(location));
+		case application::stale_worktree_reason::other_branch:
+			return author_worktree_wrappable(stale.Found.empty() ? QObject::tr("The worktree set up for this pull request, %1, is no longer on %2, so your clones were looked in again.")
+																	   .arg(location, text_of(stale.Worktree.Branch))
+																 : QObject::tr("The worktree set up for this pull request, %1, is on %2 now, not %3, so your clones were looked in again.")
+																	   .arg(location, text_of(stale.Found), text_of(stale.Worktree.Branch)));
+		}
+		return { };
+	}
+
+	auto author_worktree_found_text(const application::author_worktree_discovery& aDiscovery) -> QString
+	{
+		if (aDiscovery.Clone.empty()) {
+			return { };
+		}
+		return aDiscovery.Linked ? QObject::tr("Found: the clone you linked for the agent's review of this repository.")
+								 : QObject::tr("Found in your clone folders (Settings, Agent).");
 	}
 
 	auto author_worktree_refusal_text(const application::author_worktree_outcome& aOutcome, const core::pull_request_checkout& aPullRequest) -> QString
@@ -96,9 +147,13 @@ namespace bpr::qt {
 			return aOutcome.Branch.empty() ? author_worktree_refusal_text(aOutcome.Refusal, aPullRequest)
 										   : QObject::tr("That checkout is on %1. This pull request's branch is %2: check it out there, or set up a worktree for it.").arg(text_of(aOutcome.Branch), branch);
 		case core::worktree_refusal::behind:
-			return QObject::tr("That checkout's %1 is at %2, behind the pull request's %3. Pull, then choose it again.").arg(branch, mine, theirs);
+			// [[BPR-2510]]. Which worktree, and that nothing moves it but the author.
+			return QObject::tr("The worktree at %1 is at %2, behind the pull request's %3. BetterPullReview does not move a branch for you: pull there, then use it again.")
+				.arg(text_of(aOutcome.Location), mine, theirs);
 		case core::worktree_refusal::diverged:
-			return QObject::tr("That checkout's %1 (%2) and the pull request's (%3) each have commits the other lacks. Bring them together, then choose it again.").arg(branch, mine, theirs);
+			return QObject::tr("The worktree at %1 (%2) and the pull request (%3) each have commits the other lacks. BetterPullReview does not move a branch for you: bring them "
+							   "together there, then use it again.")
+				.arg(text_of(aOutcome.Location), mine, theirs);
 		case core::worktree_refusal::head_missing:
 			return QObject::tr("That checkout does not have the pull request's latest commit, %1. Pull %2, then choose it again.").arg(theirs, branch);
 		case core::worktree_refusal::local_branch_behind:
@@ -129,7 +184,8 @@ namespace bpr::qt {
 		case core::worktree_refusal::other_repository:
 			return QObject::tr("That is not a clone of %1: none of its remotes names it.").arg(repository_words(aPullRequest.HeadRepository));
 		case core::worktree_refusal::base_repository_missing:
-			return QObject::tr("That clone has no remote for %1, which this pull request merges into. Add one, then try again.").arg(repository_words(aPullRequest.Repository));
+			return QObject::tr("That clone has no remote for %1, which this pull request merges into, so its branch cannot be fetched from there. Add one, then try again.")
+				.arg(repository_words(aPullRequest.Repository));
 		case core::worktree_refusal::other_branch:
 			return QObject::tr("That checkout is on another branch. This pull request's branch is %1: check it out there, or set up a worktree for it.").arg(branch);
 		case core::worktree_refusal::behind:       return QObject::tr("That checkout's %1 is behind the pull request's. Pull, then choose it again.").arg(branch);
@@ -189,7 +245,7 @@ namespace bpr::qt {
 		column->addWidget(Intro);
 		column->addSpacing(8);
 
-		const auto folderRow = [this, column](QLabel*& aLabel, QLineEdit*& aField, const QString& aName, const QString& aAccessible) {
+		const auto folderRow = [this, column](QLabel*& aLabel, QLineEdit*& aField, const QString& aName, const QString& aAccessible) -> QPushButton* {
 			aLabel = new QLabel{ this };
 			column->addWidget(aLabel);
 			auto* const row = new QHBoxLayout{ };
@@ -207,13 +263,27 @@ namespace bpr::qt {
 			return choose;
 		};
 		auto* const chooseClone = folderRow(CloneLabel, Clone, QStringLiteral("authorWorktreeClone"), QObject::tr("Your clone's folder"));
-		CloneState              = wrapped(QStringLiteral("authorWorktreeCloneState"), this);
+		// [[BPR-2510]]. How the clone was found, when the host found it.
+		Found = wrapped(QStringLiteral("authorWorktreeFound"), this);
+		Found->hide();
+		column->addWidget(Found);
+		CloneState = wrapped(QStringLiteral("authorWorktreeCloneState"), this);
 		column->addWidget(CloneState);
+		// The clone's worktrees already on the pull request: one choice each.
+		Candidates = new QWidget{ this };
+		Candidates->setObjectName(QStringLiteral("authorWorktreeCandidates"));
+		Candidates->setAccessibleName(QObject::tr("Worktrees already on this pull request"));
+		auto* const candidateColumn = new QVBoxLayout{ Candidates };
+		candidateColumn->setContentsMargins(0, 0, 0, 0);
+		candidateColumn->setSpacing(4);
+		Choices = new QButtonGroup{ this };
+		Choices->setExclusive(true);
+		Candidates->hide();
+		column->addWidget(Candidates);
 		column->addSpacing(8);
 
-		auto*       parentLabel  = static_cast<QLabel*>(nullptr);
-		auto* const chooseParent = folderRow(parentLabel, Parent, QStringLiteral("authorWorktreeParent"), QObject::tr("The folder the worktree goes in"));
-		parentLabel->setText(QObject::tr("Put the worktree &in"));
+		ParentPick = folderRow(ParentLabel, Parent, QStringLiteral("authorWorktreeParent"), QObject::tr("The folder the worktree goes in"));
+		ParentLabel->setText(QObject::tr("Put the worktree &in"));
 		Parent->setPlaceholderText(QObject::tr("Beside the clone"));
 		Destination = wrapped(QStringLiteral("authorWorktreeDestination"), this);
 		column->addWidget(Destination);
@@ -252,12 +322,19 @@ namespace bpr::qt {
 		SetUp->setObjectName(QStringLiteral("authorWorktreeSetUp"));
 		SetUp->setDefault(true);
 		SetUp->setEnabled(false);
+		Use = new QPushButton{ QObject::tr("Use This Worktree"), this };
+		Use->setObjectName(QStringLiteral("authorWorktreeUse"));
+		Use->setEnabled(false);
+		Use->hide();
 		buttons->addWidget(Cancel);
 		buttons->addWidget(SetUp);
+		buttons->addWidget(Use);
 		column->addLayout(buttons);
 
 		connect(chooseClone, &QPushButton::clicked, this, [this] { choose(*Clone, QObject::tr("Choose Your Clone")); });
-		connect(chooseParent, &QPushButton::clicked, this, [this] { choose(*Parent, QObject::tr("Choose Where the Worktree Goes")); });
+		connect(ParentPick, &QPushButton::clicked, this, [this] { choose(*Parent, QObject::tr("Choose Where the Worktree Goes")); });
+		connect(Use, &QPushButton::clicked, this, [this] { use_chosen(); });
+		connect(Choices, &QButtonGroup::idClicked, this, [this](int) { present(Projection); });
 		connect(Clone, &QLineEdit::editingFinished, this, [this] { ask_plan(); });
 		connect(Parent, &QLineEdit::editingFinished, this, [this] { ask_plan(); });
 		connect(SetUp, &QPushButton::clicked, this, [this] {
@@ -270,7 +347,7 @@ namespace bpr::qt {
 			}
 		});
 		connect(Cancel, &QPushButton::clicked, this, [this] {
-			if (Projection.Activity == core::worktree_activity::setting_up) {
+			if (Projection.Activity != core::worktree_activity::idle) {
 				if (Dispatch.Stop) {
 					Dispatch.Stop();
 				}
@@ -321,8 +398,58 @@ namespace bpr::qt {
 		AskedParent.clear();
 		RunningPath.clear();
 		Result->hide();
+		Projection = aProjection;
+		// [[BPR-2510]]. The clone the host found, as agent setup finds it,
+		// is filled in and planned at once; the author can name another.
+		if (aProjection.Discovery && !aProjection.Discovery->Clone.empty()) {
+			Clone->setText(text_of(aProjection.Discovery->Clone));
+			ask_plan();
+		}
 		present(aProjection);
 		Clone->setFocus();
+	}
+
+	void author_worktree_dialog::present_existing(const core::worktree_selection& aExisting)
+	{
+		auto shown = std::vector<std::string>{ };
+		for (const auto& candidate : aExisting.Candidates) {
+			shown.push_back(candidate.Path);
+		}
+		if (shown == Listed) {
+			return;
+		}
+		for (auto* const button : Choices->buttons()) {
+			Choices->removeButton(button);
+			delete button;
+		}
+		Listed             = std::move(shown);
+		auto* const column = static_cast<QVBoxLayout*>(Candidates->layout());
+		for (std::size_t index = 0U; index < aExisting.Candidates.size(); ++index) {
+			const auto& candidate = aExisting.Candidates[index];
+			const auto  why       = candidate.Basis == core::worktree_match_basis::head_commit ? QObject::tr("on %1, at the pull request's latest commit")
+				: candidate.Basis == core::worktree_match_basis::tracking_branch               ? QObject::tr("on %1, which tracks the pull request's branch")
+																							   : QObject::tr("on %1");
+			auto* const choice    = new QRadioButton{ author_worktree_wrappable(QObject::tr("%1, %2").arg(text_of(candidate.Path), why.arg(text_of(candidate.Branch)))), Candidates };
+			choice->setObjectName(QStringLiteral("authorWorktreeCandidate"));
+			choice->setToolTip(text_of(candidate.Path));
+			Choices->addButton(choice, static_cast<int>(index));
+			column->addWidget(choice);
+		}
+		// A list that changed is chosen from afresh: the only one is chosen,
+		// and of several none is chosen for the author.
+		if (aExisting.State == core::worktree_selection_state::found && !Choices->buttons().isEmpty()) {
+			Choices->button(0)->setChecked(true);
+		}
+	}
+
+	void author_worktree_dialog::use_chosen()
+	{
+		const auto chosen = Choices->checkedId();
+		if (!Dispatch.ChooseExisting || chosen < 0 || chosen >= static_cast<int>(Listed.size())) {
+			return;
+		}
+		RunningPath = text_of(Listed[static_cast<std::size_t>(chosen)]);
+		Dispatch.ChooseExisting(Listed[static_cast<std::size_t>(chosen)]);
 	}
 
 	void author_worktree_dialog::present(const application::author_worktree_projection& aProjection)
@@ -342,9 +469,34 @@ namespace bpr::qt {
 		// The plan shown is the one for the folders in the fields, or none.
 		const auto* const planning = Projection.Planning && !AskedClone.isEmpty() && text_of(Projection.Planning->Clone) == AskedClone && text_of(Projection.Planning->Parent) == AskedParent ? &*Projection.Planning : nullptr;
 		const auto* const plan     = planning != nullptr && planning->Plan ? &*planning->Plan : nullptr;
-		const auto        busy     = Projection.Activity == core::worktree_activity::setting_up;
-		if (plan != nullptr) {
-			CloneState->setText(QObject::tr("Its remote %1 is %2.").arg(text_of(plan->HeadRemote), repository));
+		const auto        busy     = Projection.Activity != core::worktree_activity::idle;
+		// [[BPR-2510]]. How the clone in the field was found, while it is that one.
+		const auto* const discovery = Projection.Discovery && !Projection.Discovery->Clone.empty() && text_of(Projection.Discovery->Clone) == Clone->text().trimmed() ? &*Projection.Discovery : nullptr;
+		Found->setText(discovery != nullptr ? author_worktree_found_text(*discovery) : QString{ });
+		Found->setVisible(discovery != nullptr);
+		wear(*Found, false);
+		// The clone already has a worktree on the pull request: that one is
+		// used, and nothing is set up beside it.
+		const auto existing = planning != nullptr && planning->Existing.State != core::worktree_selection_state::none;
+		present_existing(existing ? planning->Existing : core::worktree_selection{ });
+		Candidates->setVisible(existing);
+		for (auto* const part : std::initializer_list<QWidget*>{ ParentLabel, Parent, ParentPick, Destination, RunsCaption, Commands, RunsNote, SetUp }) {
+			part->setVisible(!existing);
+		}
+		Use->setVisible(existing);
+		Use->setDefault(existing);
+		SetUp->setDefault(!existing);
+		if (existing) {
+			CloneState->setText(planning->Existing.State == core::worktree_selection_state::found
+									? QObject::tr("This clone already has a worktree on this pull request. Use it: no second one is set up.")
+									: QObject::tr("This clone has %1 worktrees on this pull request. Choose the one to use.").arg(planning->Existing.Candidates.size()));
+			wear(*CloneState, false);
+			Commands->clear();
+		} else if (plan != nullptr) {
+			CloneState->setText(plan->FromPullRef ? QObject::tr("Its remote %1 is %2. The pull request's branch is fetched from there, as pull request #%3.")
+														.arg(text_of(plan->HeadRemote), repository_words(pullRequest.Repository))
+														.arg(pullRequest.Number)
+												  : QObject::tr("Its remote %1 is %2.").arg(text_of(plan->HeadRemote), repository));
 			wear(*CloneState, false);
 			Destination->setText(author_worktree_wrappable(QObject::tr("New folder: %1").arg(text_of(plan->Path))));
 			auto lines = QStringList{ };
@@ -376,7 +528,7 @@ namespace bpr::qt {
 			wear(*Result, true);
 			Result->show();
 		} else if (busy) {
-			Result->setText(QObject::tr("Setting up the worktree…"));
+			Result->setText(Projection.Activity == core::worktree_activity::reading ? QObject::tr("Reading the worktree…") : QObject::tr("Setting up the worktree…"));
 			wear(*Result, false);
 			Result->show();
 		} else {
@@ -385,7 +537,10 @@ namespace bpr::qt {
 		Clone->setEnabled(!busy);
 		Parent->setEnabled(!busy);
 		SetUp->setText(busy ? QObject::tr("Setting Up…") : QObject::tr("Set Up Worktree"));
-		SetUp->setEnabled(plan != nullptr && !busy && Projection.Offer.SetUp);
+		// [[BPR-2510]]. The row offers no Set Up while a worktree was found;
+		// a clone the author names here instead is theirs to set up from.
+		SetUp->setEnabled(plan != nullptr && !busy && Projection.GitAvailable);
+		Use->setEnabled(existing && !busy && Choices->checkedId() >= 0);
 		Cancel->setText(busy ? QObject::tr("Stop") : QObject::tr("Cancel"));
 		if (Began && isVisible() && outcome != nullptr && outcome->accepted()) {
 			// Set up and accepted: the window shows the worktree now.
@@ -405,7 +560,15 @@ namespace bpr::qt {
 
 	auto author_worktree_dialog::text() const -> QString
 	{
-		auto lines = QStringList{ Intro->text(), CloneLabel->text(), Clone->text(), CloneState->text(), Parent->text(), Destination->text(), Commands->toPlainText(), RunsNote->text() };
+		auto lines = QStringList{ Intro->text(), CloneLabel->text(), Clone->text() };
+		if (!Found->isHidden()) {
+			lines << Found->text();
+		}
+		lines << CloneState->text();
+		for (auto* const choice : Choices->buttons()) {
+			lines << choice->text();
+		}
+		lines << Parent->text() << Destination->text() << Commands->toPlainText() << RunsNote->text();
 		if (!Result->isHidden()) {
 			lines << Result->text();
 		}

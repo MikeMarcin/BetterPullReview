@@ -32,6 +32,10 @@ namespace bpr::application {
 	{
 		std::string Worktree;
 		std::string Branch;
+		/// [[BPR-2510]]. The branch on the host it is compared with and pushed
+		/// to, when that is not `Branch`: a pull request's head checked out
+		/// under another local name.
+		std::string HostedBranch;
 		/// The clone whose remote names the hosted repository, and that remote.
 		std::string Clone;
 		std::string Remote;

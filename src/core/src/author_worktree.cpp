@@ -208,19 +208,22 @@ namespace bpr::core {
 			return refuse(worktree_refusal::unreadable);
 		}
 		auto head = destination_naming(aFacts.Remotes, aPullRequest.HeadRepository);
-		if (!head) {
+		auto base = destination_naming(aFacts.Remotes, aPullRequest.Repository);
+		if (!head && !base) {
 			return refuse(worktree_refusal::other_repository);
 		}
-		verdict.HeadRemote = std::move(*head);
-		auto base          = destination_naming(aFacts.Remotes, aPullRequest.Repository);
 		if (!base) {
+			verdict.HeadRemote = std::move(*head);
 			return refuse(worktree_refusal::base_repository_missing);
 		}
+		// [[BPR-2510]]. A fork's pull request needs no remote for the fork:
+		// the base has its head as `refs/pull/N/head`.
+		verdict.HeadRemote = head ? std::move(*head) : std::string{ };
 		verdict.BaseRemote = std::move(*base);
 		if (aFacts.Source != source_state::branch || !aFacts.Head) {
 			return refuse(worktree_refusal::no_branch);
 		}
-		if (aFacts.Branch != aPullRequest.HeadRef) {
+		if (!pull_request_branch(aPullRequest, aFacts.Branch, aFacts.Tracking, aFacts.Relation == head_relation::same)) {
 			return refuse(worktree_refusal::other_branch);
 		}
 		switch (aFacts.Relation) {
@@ -233,18 +236,42 @@ namespace bpr::core {
 		return refuse(worktree_refusal::head_missing);
 	}
 
-	auto make_worktree_fetch_command(const std::string_view aDirectory, const std::string_view aRemote, const std::span<const std::string> aBranches) -> std::optional<worktree_fetch_command>
+	auto pull_request_tracking_ref(const std::string_view aRemote, const std::uint64_t aNumber) -> std::string
 	{
-		if (!plain_absolute_path(aDirectory) || !plain_remote(aRemote) || aBranches.empty() || aBranches.size() > 2U || !std::ranges::all_of(aBranches, plain_branch)) {
+		return "refs/remotes/" + std::string{ aRemote } + "/pull/" + std::to_string(aNumber) + "/head";
+	}
+
+	auto pull_request_branch(const pull_request_checkout& aPullRequest, const std::string_view aBranch, const branch_tracking aTracking, const bool aAtHead) -> bool
+	{
+		switch (aTracking) {
+		case branch_tracking::pull_request: return true;
+		case branch_tracking::other:        return false;
+		case branch_tracking::none:         break;
+		}
+		// The base branch's name at the head is a pull request with no
+		// commits of its own yet, never its branch.
+		return aBranch == aPullRequest.HeadRef || (aAtHead && !aBranch.empty() && aBranch != aPullRequest.BaseRef);
+	}
+
+	auto make_worktree_fetch_command(const std::string_view aDirectory, const std::string_view aRemote, const std::span<const std::string> aBranches, const std::uint64_t aPullRequest)
+		-> std::optional<worktree_fetch_command>
+	{
+		if (!plain_absolute_path(aDirectory) || !plain_remote(aRemote) || (aBranches.empty() && aPullRequest == 0U) || aBranches.size() > 2U
+			|| !std::ranges::all_of(aBranches, plain_branch)) {
 			return std::nullopt;
 		}
 		auto command = worktree_fetch_command{
-			.Directory = std::string{ aDirectory },
-			.Remote    = std::string{ aRemote },
-			.Branches  = { aBranches.begin(), aBranches.end() },
-			.Arguments = { "-c", std::string{ no_hooks }, "fetch", "--no-tags", "--no-recurse-submodules", std::string{ aRemote } },
-			.Text      = { },
+			.Directory   = std::string{ aDirectory },
+			.Remote      = std::string{ aRemote },
+			.Branches    = { aBranches.begin(), aBranches.end() },
+			.PullRequest = aPullRequest,
+			.Arguments   = { "-c", std::string{ no_hooks }, "fetch", "--no-tags", "--no-recurse-submodules", std::string{ aRemote } },
+			.Text        = { },
 		};
+		if (aPullRequest != 0U) {
+			// [[BPR-2510]]. A fork's head, as its base repository keeps it.
+			command.Arguments.push_back("+refs/pull/" + std::to_string(aPullRequest) + "/head:" + pull_request_tracking_ref(aRemote, aPullRequest));
+		}
 		for (const auto& branch : aBranches) {
 			// The remote's own tracking ref, as an ordinary fetch writes it;
 			// the + follows a branch its author rewrote.
@@ -260,10 +287,11 @@ namespace bpr::core {
 		return command;
 	}
 
-	auto make_worktree_add_command(const std::string_view aDirectory, const std::string_view aPath, const std::string_view aBranch, const std::string_view aRemote, const bool aCreate)
-		-> std::optional<worktree_add_command>
+	auto make_worktree_add_command(const std::string_view aDirectory, const std::string_view aPath, const std::string_view aBranch, const std::string_view aRemote, const bool aCreate,
+								   const std::string_view aStart) -> std::optional<worktree_add_command>
 	{
-		if (!plain_absolute_path(aDirectory) || !plain_absolute_path(aPath) || aPath.back() == '/' || !plain_branch(aBranch) || !plain_remote(aRemote)) {
+		if (!plain_absolute_path(aDirectory) || !plain_absolute_path(aPath) || aPath.back() == '/' || !plain_branch(aBranch) || !plain_remote(aRemote)
+			|| (!aStart.empty() && (!aStart.starts_with("refs/remotes/") || !plain_branch(aStart)))) {
 			return std::nullopt;
 		}
 		auto command = worktree_add_command{
@@ -272,11 +300,19 @@ namespace bpr::core {
 			.Branch    = std::string{ aBranch },
 			.Remote    = std::string{ aRemote },
 			.Create    = aCreate,
+			.Start     = aCreate ? std::string{ aStart } : std::string{ },
 			.Arguments = { "-c", std::string{ no_hooks }, "worktree", "add" },
 			.Text      = { },
 		};
 		if (aCreate) {
-			command.Arguments.insert(command.Arguments.end(), { "-b", std::string{ aBranch }, std::string{ aPath }, "refs/remotes/" + std::string{ aRemote } + "/" + std::string{ aBranch } });
+			if (!command.Start.empty()) {
+				// [[BPR-2510]]. A pull request's ref is no branch of the remote:
+				// Git would guess an upstream that does not exist. The branch
+				// keeps the head's own name instead, which is how it is known.
+				command.Arguments.emplace_back("--no-track");
+			}
+			auto start = command.Start.empty() ? "refs/remotes/" + std::string{ aRemote } + "/" + std::string{ aBranch } : command.Start;
+			command.Arguments.insert(command.Arguments.end(), { "-b", std::string{ aBranch }, std::string{ aPath }, std::move(start) });
 		} else {
 			command.Arguments.insert(command.Arguments.end(), { std::string{ aPath }, std::string{ aBranch } });
 		}
@@ -316,32 +352,40 @@ namespace bpr::core {
 			return std::unexpected{ worktree_refusal::not_a_checkout };
 		}
 		auto head = remote_naming(aRemotes, aPullRequest.HeadRepository);
-		if (!head) {
+		auto base = remote_naming(aRemotes, aPullRequest.Repository);
+		if (!head && !base) {
 			return std::unexpected{ worktree_refusal::other_repository };
 		}
-		auto base = remote_naming(aRemotes, aPullRequest.Repository);
 		if (!base) {
 			return std::unexpected{ worktree_refusal::base_repository_missing };
+		}
+		// [[BPR-2510]]. A fork's pull request in a clone with no remote for the
+		// fork: its head comes from the base, as `refs/pull/N/head`.
+		const auto fromPullRef = !head.has_value();
+		if (fromPullRef) {
+			head = base;
 		}
 		const auto parent = without_trailing_slashes(aParent);
 		if (parent != "/" && !plain_absolute_path(parent)) {
 			return std::unexpected{ worktree_refusal::invalid_destination };
 		}
 		auto plan = worktree_setup_plan{
-			.Clone      = std::string{ clone },
-			.Path       = (parent == "/" ? std::string{ } : std::string{ parent }) + "/" + worktree_folder_name(clone, aPullRequest.Number),
-			.Branch     = aPullRequest.HeadRef,
-			.HeadRemote = *head,
-			.BaseRemote = *base,
-			.Fetches    = { },
-			.Add        = { },
+			.Clone        = std::string{ clone },
+			.Path         = (parent == "/" ? std::string{ } : std::string{ parent }) + "/" + worktree_folder_name(clone, aPullRequest.Number),
+			.Branch       = aPullRequest.HeadRef,
+			.HeadRemote   = *head,
+			.BaseRemote   = *base,
+			.HeadTracking = fromPullRef ? pull_request_tracking_ref(*base, aPullRequest.Number) : "refs/remotes/" + *head + "/" + aPullRequest.HeadRef,
+			.FromPullRef  = fromPullRef,
+			.Fetches      = { },
+			.Add          = { },
 		};
-		auto fetched = std::vector<std::string>{ aPullRequest.HeadRef };
-		if (*head == *base && aPullRequest.BaseRef != aPullRequest.HeadRef) {
+		auto fetched = fromPullRef ? std::vector<std::string>{ } : std::vector<std::string>{ aPullRequest.HeadRef };
+		if (*head == *base && (fromPullRef || aPullRequest.BaseRef != aPullRequest.HeadRef)) {
 			fetched.push_back(aPullRequest.BaseRef);
 		}
-		auto first = make_worktree_fetch_command(plan.Clone, *head, fetched);
-		auto add   = make_worktree_add_command(plan.Clone, plan.Path, plan.Branch, *head, true);
+		auto first = make_worktree_fetch_command(plan.Clone, *head, fetched, fromPullRef ? aPullRequest.Number : 0U);
+		auto add   = make_worktree_add_command(plan.Clone, plan.Path, plan.Branch, *head, true, fromPullRef ? std::string_view{ plan.HeadTracking } : std::string_view{ });
 		if (!first || !add) {
 			return std::unexpected{ worktree_refusal::invalid_destination };
 		}
@@ -369,7 +413,215 @@ namespace bpr::core {
 			return offer;
 		}
 		offer.ChooseExisting = aFacts.PullRequest;
-		offer.SetUp          = aFacts.PullRequest && aFacts.GitAvailable;
+		// [[BPR-2510]]. A worktree already on the pull request is used; a
+		// second one is never set up beside it.
+		offer.UseFound = aFacts.PullRequest && aFacts.Found;
+		offer.SetUp    = aFacts.PullRequest && aFacts.GitAvailable && !aFacts.Found;
 		return offer;
+	}
+
+	namespace {
+		[[nodiscard]] auto lines_of(std::string_view aText) -> std::vector<std::string_view>
+		{
+			auto lines = std::vector<std::string_view>{ };
+			while (!aText.empty()) {
+				const auto end = aText.find('\n');
+				lines.push_back(aText.substr(0U, end));
+				if (end == std::string_view::npos) {
+					break;
+				}
+				aText.remove_prefix(end + 1U);
+			}
+			return lines;
+		}
+
+		/// One attribute line of a `worktree` record, into the record.
+		[[nodiscard]] auto read_worktree_attribute(const std::string_view aLine, listed_worktree& aWorktree) -> bool
+		{
+			if (aLine.starts_with("HEAD ")) {
+				aWorktree.Head = parse_git_commit_oid(aLine.substr(5U));
+				return aWorktree.Head.has_value();
+			}
+			if (aLine.starts_with("branch ")) {
+				const auto ref = aLine.substr(7U);
+				if (!ref.starts_with("refs/heads/") || ref.size() == 11U) {
+					return false;
+				}
+				aWorktree.Branch = std::string{ ref.substr(11U) };
+				return true;
+			}
+			if (aLine == "bare") {
+				aWorktree.Bare = true;
+			} else if (aLine == "detached") {
+				aWorktree.Detached = true;
+			} else if (aLine == "prunable" || aLine.starts_with("prunable ")) {
+				aWorktree.Prunable = true;
+			}
+			// `locked` and any attribute a later Git adds are read past.
+			return true;
+		}
+
+		[[nodiscard]] auto remote_location_of(const std::span<const hosted_destination> aRemotes, const std::string_view aRemote) -> std::optional<remote_location>
+		{
+			const auto named = std::ranges::find(aRemotes, aRemote, &hosted_destination::Remote);
+			if (named != aRemotes.end()) {
+				return named->Repository;
+			}
+			return normalize_remote_url(aRemote);
+		}
+
+		/// Why a worktree is the pull request's, or none: its branch by name
+		/// or by upstream first, its head commit only for a branch that
+		/// tracks nothing.
+		[[nodiscard]] auto basis_of(const pull_request_checkout& aPullRequest, const std::span<const hosted_destination> aRemotes, const std::span<const local_branch_upstream> aBranches,
+									const listed_worktree& aWorktree) -> std::optional<worktree_match_basis>
+		{
+			const auto branch   = std::ranges::find(aBranches, aWorktree.Branch, &local_branch_upstream::Name);
+			const auto tracking = branch == aBranches.end() ? branch_tracking::none : branch_tracking_of(aPullRequest, aRemotes, *branch);
+			if (pull_request_branch(aPullRequest, aWorktree.Branch, tracking, false)) {
+				return aWorktree.Branch == aPullRequest.HeadRef ? worktree_match_basis::head_branch : worktree_match_basis::tracking_branch;
+			}
+			if (pull_request_branch(aPullRequest, aWorktree.Branch, tracking, aWorktree.Head == aPullRequest.Head)) {
+				return worktree_match_basis::head_commit;
+			}
+			return std::nullopt;
+		}
+
+		[[nodiscard]] auto usable(const listed_worktree& aWorktree) noexcept -> bool
+		{
+			return !aWorktree.Bare && !aWorktree.Detached && !aWorktree.Prunable && !aWorktree.Branch.empty() && aWorktree.Head.has_value();
+		}
+
+		[[nodiscard]] auto settle(std::vector<worktree_candidate> aCandidates) -> worktree_selection
+		{
+			auto selection       = worktree_selection{ };
+			selection.State      = aCandidates.size() == 1U ? worktree_selection_state::found : worktree_selection_state::ambiguous;
+			selection.Candidates = std::move(aCandidates);
+			return selection;
+		}
+	} // namespace
+
+	auto worktree_list_arguments() -> std::vector<std::string> { return { "worktree", "list", "--porcelain" }; }
+
+	auto parse_worktree_list(const std::string_view aOutput) -> std::optional<std::vector<listed_worktree>>
+	{
+		auto worktrees = std::vector<listed_worktree>{ };
+		auto open      = false;
+		for (const auto line : lines_of(aOutput)) {
+			if (line.empty()) {
+				open = false;
+				continue;
+			}
+			if (line.starts_with("worktree ")) {
+				if (worktrees.size() >= maximum_listed_worktrees || line.size() == 9U || line[9] != '/' || !utf8::valid(line)) {
+					return std::nullopt;
+				}
+				worktrees.push_back({ .Path = std::string{ line.substr(9U) } });
+				open = true;
+				continue;
+			}
+			if (!open || !read_worktree_attribute(line, worktrees.back())) {
+				return std::nullopt;
+			}
+		}
+		return worktrees;
+	}
+
+	auto parse_branch_upstreams(const std::string_view aOutput) -> std::optional<std::vector<local_branch_upstream>>
+	{
+		auto branches = std::vector<local_branch_upstream>{ };
+		for (const auto line : lines_of(aOutput)) {
+			if (line.empty()) {
+				continue;
+			}
+			auto fields = std::vector<std::string_view>{ };
+			for (const auto field : std::views::split(line, '\0')) {
+				fields.emplace_back(field.begin(), field.end());
+			}
+			if (fields.size() != 4U || !fields[0].starts_with("refs/heads/") || fields[0].size() == 11U || branches.size() >= maximum_listed_branches || !utf8::valid(line)) {
+				return std::nullopt;
+			}
+			branches.push_back({ .Name = std::string{ fields[0].substr(11U) }, .Tip = parse_git_commit_oid(fields[1]), .Remote = std::string{ fields[2] }, .Merge = std::string{ fields[3] } });
+		}
+		return branches;
+	}
+
+	auto hosted_remotes(const std::span<const git_remote> aRemotes) -> std::vector<hosted_destination>
+	{
+		auto hosted = std::vector<hosted_destination>{ };
+		for (const auto& remote : aRemotes) {
+			if (auto location = normalize_remote_url(remote.Url)) {
+				hosted.push_back({ .Remote = remote.Name, .Repository = std::move(*location) });
+			}
+		}
+		return hosted;
+	}
+
+	auto branch_tracking_of(const pull_request_checkout& aPullRequest, const std::span<const hosted_destination> aRemotes, const local_branch_upstream& aBranch) -> branch_tracking
+	{
+		if (aBranch.Remote.empty() || aBranch.Merge.empty()) {
+			return branch_tracking::none;
+		}
+		const auto repository = remote_location_of(aRemotes, aBranch.Remote);
+		if (!repository) {
+			return branch_tracking::other;
+		}
+		if (same_hosted_repository(*repository, aPullRequest.HeadRepository) && aBranch.Merge == "refs/heads/" + aPullRequest.HeadRef) {
+			return branch_tracking::pull_request;
+		}
+		const auto pullRef = aPullRequest.Number != 0U && same_hosted_repository(*repository, aPullRequest.Repository) && aBranch.Merge == "refs/pull/" + std::to_string(aPullRequest.Number) + "/head";
+		return pullRef ? branch_tracking::pull_request : branch_tracking::other;
+	}
+
+	auto stable_name(const worktree_match_basis aBasis) noexcept -> std::string_view
+	{
+		switch (aBasis) {
+		case worktree_match_basis::head_branch:     return "head_branch";
+		case worktree_match_basis::tracking_branch: return "tracking_branch";
+		case worktree_match_basis::head_commit:     return "head_commit";
+		}
+		return "head_branch";
+	}
+
+	auto stable_name(const worktree_selection_state aState) noexcept -> std::string_view
+	{
+		switch (aState) {
+		case worktree_selection_state::none:      return "none";
+		case worktree_selection_state::found:     return "found";
+		case worktree_selection_state::ambiguous: return "ambiguous";
+		}
+		return "none";
+	}
+
+	auto select_pull_request_worktree(const pull_request_checkout& aPullRequest, const std::span<const clone_worktree_facts> aClones) -> worktree_selection
+	{
+		if (!valid(aPullRequest)) {
+			return { };
+		}
+		auto onBranch = std::vector<worktree_candidate>{ };
+		auto atHead   = std::vector<worktree_candidate>{ };
+		auto seen     = std::vector<std::string>{ };
+		for (const auto& clone : aClones) {
+			const auto remotes = hosted_remotes(clone.Remotes);
+			for (const auto& worktree : clone.Worktrees) {
+				if (!usable(worktree) || std::ranges::contains(seen, worktree.Path)) {
+					continue;
+				}
+				seen.push_back(worktree.Path);
+				const auto basis = basis_of(aPullRequest, remotes, clone.Branches, worktree);
+				if (!basis) {
+					continue;
+				}
+				auto candidate = worktree_candidate{ .Path = worktree.Path, .Clone = clone.Clone, .Branch = worktree.Branch, .Head = worktree.Head, .Basis = *basis };
+				(*basis == worktree_match_basis::head_commit ? atHead : onBranch).push_back(std::move(candidate));
+			}
+		}
+		if (!onBranch.empty()) {
+			return settle(std::move(onBranch));
+		}
+		if (!atHead.empty()) {
+			return settle(std::move(atHead));
+		}
+		return { };
 	}
 } // namespace bpr::core

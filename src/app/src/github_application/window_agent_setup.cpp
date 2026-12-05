@@ -2000,6 +2000,14 @@ namespace bpr::app {
 		if (!Closing && CloneLinks && EpochHost && AgentReview) {
 			EpochHost->set_history_clone(AgentReview->Repository, linked_history_clone(false));
 		}
+		// [[BPR-2510]]. Author's worktree row looks with the same links and
+		// folders: when they are read or change, it looks again.
+		if (!Closing && DraftDesktop && (aProjection.Loaded != WorktreeClonesLoaded || aProjection.Links != WorktreeCloneLinks || aProjection.Folders != WorktreeCloneFolders)) {
+			WorktreeClonesLoaded = aProjection.Loaded;
+			WorktreeCloneLinks   = aProjection.Links;
+			WorktreeCloneFolders = aProjection.Folders;
+			DraftDesktop->clone_links_changed();
+		}
 		if (Closing || !CloneLinks || !AgentSetup) {
 			return;
 		}

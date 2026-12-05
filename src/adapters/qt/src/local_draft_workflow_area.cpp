@@ -748,6 +748,12 @@ namespace bpr::qt {
 					button(QObject::tr("Open Worktree"), QStringLiteral("authorOpenWorktree"), [this] { Worktree.Open(); })
 						->setToolTip(QObject::tr("Open the worktree set up for this pull request, to work on it."));
 				}
+				// [[BPR-2510]]. One found in a clone is used; Set Up is not
+				// offered beside it. Both open the same dialog.
+				if (offer.UseFound && Worktree.SetUp) {
+					button(QObject::tr("Use Found Worktree…"), QStringLiteral("authorUseFoundWorktree"), [this] { Worktree.SetUp(); })
+						->setToolTip(QObject::tr("A worktree of your clone is already on this pull request's branch: use it."));
+				}
 				if (offer.SetUp && Worktree.SetUp) {
 					button(QObject::tr("Set Up a Worktree…"), QStringLiteral("authorSetUpWorktree"), [this] { Worktree.SetUp(); })
 						->setToolTip(QObject::tr("Fetch this pull request's branch into a clone you have, and add a worktree on it."));
@@ -849,15 +855,18 @@ namespace bpr::qt {
 
 			// Why the folder last chosen is not this pull request's, or why a
 			// set-up stopped: one sentence that says what to do.
-			if (worktree && WorktreeShown.PullRequest && WorktreeShown.Outcome && WorktreeShown.Outcome->Refusal != core::worktree_refusal::none
-				&& WorktreeShown.Activity == core::worktree_activity::idle) {
-				auto* const reason = label(author_worktree_wrappable(author_worktree_refusal_text(*WorktreeShown.Outcome, *WorktreeShown.PullRequest)), group, QStringLiteral("authorWorktreeReason"));
+			// [[BPR-2510]]. Or that the worktree remembered for it no longer serves.
+			if (const auto notice = worktree ? author_worktree_notice_text(WorktreeShown) : QString{ }; !notice.isEmpty()) {
+				const auto  refused = WorktreeShown.Outcome && WorktreeShown.Outcome->Refusal != core::worktree_refusal::none;
+				auto* const reason  = label(notice, group, QStringLiteral("authorWorktreeReason"));
 				reason->setContentsMargins(row_indent, 0, 0, 0);
-				auto reasonPalette = reason->palette();
-				reasonPalette.setColor(QPalette::WindowText, danger_ink(palette()));
-				reason->setPalette(reasonPalette);
+				if (refused) {
+					auto reasonPalette = reason->palette();
+					reasonPalette.setColor(QPalette::WindowText, danger_ink(palette()));
+					reason->setPalette(reasonPalette);
+				}
 				reason->setTextFormat(Qt::PlainText);
-				reason->setToolTip(text_of(WorktreeShown.Outcome->Location));
+				reason->setToolTip(text_of(refused ? WorktreeShown.Outcome->Location : WorktreeShown.Stale->Worktree.Location));
 				rows->addWidget(reason);
 			}
 

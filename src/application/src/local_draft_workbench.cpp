@@ -415,7 +415,7 @@ namespace bpr::application {
 						}
 						for (const auto& draft : *drafts) {
 							if (draft.Association) {
-								home.Marks.push_back({ .Id = draft.Id, .Host = draft.Association->Host, .Owner = draft.Association->Owner, .Name = draft.Association->Name, .Number = draft.Association->Number });
+								home.Marks.push_back({ .Id = draft.Id, .Host = draft.Association->Host, .Owner = draft.Association->Owner, .Name = draft.Association->Name, .Number = draft.Association->Number, .Location = draft.Worktree.Location, .Branch = draft.Branch });
 							}
 						}
 					}

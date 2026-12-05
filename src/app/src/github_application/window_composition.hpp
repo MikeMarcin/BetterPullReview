@@ -3005,6 +3005,11 @@ namespace bpr::app {
 		/// [[BPR-1750]]. Clone folders and links: store, then host.
 		std::unique_ptr<application::clone_link_store_port> CloneLinkStore;
 		std::unique_ptr<application::clone_link_host>       CloneLinks;
+		/// [[BPR-2510]]. The clone links and folders Author's worktree row
+		/// last looked with.
+		bool                                      WorktreeClonesLoaded = false;
+		std::vector<application::repository_link> WorktreeCloneLinks;
+		std::vector<std::string>                  WorktreeCloneFolders;
 		/// [[BPR-1752]]. The review skill: store, then host.
 		std::unique_ptr<application::review_skill_store_port> ReviewSkillStore;
 		std::unique_ptr<application::review_skill_host>       ReviewSkill;

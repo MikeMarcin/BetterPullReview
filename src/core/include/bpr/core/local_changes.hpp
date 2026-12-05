@@ -246,13 +246,19 @@ namespace bpr::core {
 		std::string Directory;
 		std::string Url;
 		std::string Branch;
+		/// [[BPR-2510]]. The branch it updates on the host: `Branch` unless the
+		/// local branch tracks a pull request's head under another name.
+		std::string Destination;
 		/// Git's arguments after `git`, in order.
 		std::vector<std::string> Arguments;
 		/// The command as the push line shows it.
 		std::string Text;
 		auto        operator<=>(const local_push_command&) const = default;
 	};
-	[[nodiscard]] auto make_push_command(std::string_view aDirectory, std::string_view aUrl, std::string_view aBranch) -> std::optional<local_push_command>;
+	/// \brief The push of local `aBranch` to `aDestination` on the host
+	/// (`aBranch` when empty): never forced, no tags.
+	[[nodiscard]] auto make_push_command(std::string_view aDirectory, std::string_view aUrl, std::string_view aBranch, std::string_view aDestination = { })
+		-> std::optional<local_push_command>;
 
 	struct local_push_decision
 	{
