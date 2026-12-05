@@ -323,7 +323,7 @@ namespace {
 		std::cout << "associated-draft-on-github:pass\n";
 	}
 
-	/// [[BPR-NNNN]]. An unpublished local draft's publish steps print no git
+	/// [[BPR-2511]]. An unpublished local draft's publish steps print no git
 	/// command by default. When the window pushes for the author (its Git
 	/// allowed and commits to push) the area offers no command at all; when
 	/// the author must push by hand it is behind Show command, as the

@@ -986,7 +986,7 @@ namespace {
 		projected.Source         = core::source_state::branch;
 		projected.Draft          = draft;
 		projected.AgentAvailable = true;
-		// [[BPR-NNNN]]. The publish steps' push, behind Show command.
+		// [[BPR-2511]]. The publish steps' push, behind Show command.
 		projected.Publishing.Checked = true;
 		projected.Publishing.Branch  = core::hosted_branch_state::missing;
 		projected.Publishing.Push    = core::named_push{ .Directory  = "/work/engine",
@@ -1159,7 +1159,7 @@ namespace {
 						settle();
 						expect(workflow->findChild<QLineEdit*>(QStringLiteral("localDraftWorkflowPushCommand")) != nullptr, "Show command shows the push" + at);
 						require_drawer(*drawer, "Author's Workflow with the push to run by hand" + at);
-						// [[BPR-NNNN]]. And the publish steps' push opened too.
+						// [[BPR-2511]]. And the publish steps' push opened too.
 						auto* const area = window.local_draft()->publication();
 						expect(area->isVisibleTo(drawer) && area->show_push_button()->isVisibleTo(drawer) && !area->push_command()->isVisibleTo(drawer), "the publish steps' push is behind Show command" + at);
 						area->show_push_button()->click();

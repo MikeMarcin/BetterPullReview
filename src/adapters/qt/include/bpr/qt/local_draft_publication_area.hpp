@@ -37,7 +37,7 @@ namespace bpr::qt {
 	/// draft pull request, publish the tour) in RFC-BPR-0099's step list, the
 	/// push to run when the pushed branch is not the candidate, Create Draft
 	/// PR once it is, a failure in the error role (X18), and what is sent.
-	/// [[BPR-NNNN]]. The push to run stays behind Show command, with Copy,
+	/// [[BPR-2511]]. The push to run stays behind Show command, with Copy,
 	/// and is offered only when the author must run it by hand.
 	/// \details It decides nothing and performs no effect; BPR pushes nothing.
 	/// The tour goes with the pull request when the draft has stops; it is

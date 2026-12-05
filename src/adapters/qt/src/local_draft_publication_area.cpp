@@ -225,7 +225,7 @@ namespace bpr::qt {
 		column->addWidget(Steps);
 
 		// The buttons wrap inside the drawer rather than widen it.
-		// [[BPR-NNNN]]. The push to run is drawn as the Workflow row's
+		// [[BPR-2511]]. The push to run is drawn as the Workflow row's
 		// ([[BPR-2508]]): no git command shows until Show command is pressed,
 		// and Show command is offered only when the author must push by hand.
 		auto* const actions = new detail::wrapping_row{ nullptr, 6, 4 };

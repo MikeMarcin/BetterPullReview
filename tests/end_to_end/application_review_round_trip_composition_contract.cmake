@@ -4358,7 +4358,7 @@ function(bpr_verify_app_source_tree app_source_root)
 	# gains the tests-on `--author-clone-folder` look. Reads of local clones
 	# and the author's own Git only: no grant, provider, transport, mutation
 	# or publication path changes.
-	# [[BPR-NNNN]] reseal: local_draft_publication_area.cpp puts an
+	# [[BPR-2511]] reseal: local_draft_publication_area.cpp puts an
 	# unpublished draft's push to run behind Show command, with Copy, and
 	# local_draft_parts.cpp tells it when the author must push by hand.
 	# Presentation only: no grant, provider, transport, mutation or

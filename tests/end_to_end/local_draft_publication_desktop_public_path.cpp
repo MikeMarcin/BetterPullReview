@@ -279,7 +279,7 @@ try {
 	}
 	expect(area->headline()->text() == QStringLiteral("Not on GitHub") && area->state()->text().contains(QStringLiteral("is not on GitHub")) && !area->create_button()->isVisibleTo(page->workflow_page()),
 		   "AC01: the branch is not on GitHub and Create Draft PR is not offered");
-	// [[BPR-NNNN]]. The push to run by hand is behind Show command, with Copy.
+	// [[BPR-2511]]. The push to run by hand is behind Show command, with Copy.
 	expect(!area->push_command()->isVisibleTo(page->workflow_page()) && !area->copy_button()->isVisibleTo(page->workflow_page()) && area->show_push_button()->isVisibleTo(page->workflow_page())
 			   && area->show_push_button()->text() == QStringLiteral("Show command"),
 		   "the push is behind Show command");
