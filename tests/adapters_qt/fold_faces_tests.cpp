@@ -150,12 +150,44 @@ namespace {
 		});
 		expect(chosen == qt::fold_face::glyphs && asked.size() == 3U, "when nothing wider fits, the last face shows without being asked");
 	}
+
+	/// [[BPR-2512]]. The switcher keeps every mode's name while the title
+	/// keeps its share, however long the whole title is.
+	void test_a_long_title_leaves_the_modes_their_names()
+	{
+		const auto faces  = { qt::fold_face::names_keyed, qt::fold_face::names, qt::fold_face::open_named, qt::fold_face::glyphs };
+		const auto choose = [&faces](const int aRoom, const qt::switcher_name_widths& aName) {
+			return qt::choose_fold_face(faces, [aRoom, &aName](const qt::fold_face aFace) { return qt::switcher_face_fits(aFace, aRoom, aName); });
+		};
+		// A long title: 1,400 pixels whole, 420 with its share, 260 with the
+		// row's minimum.
+		const auto longName = qt::switcher_name_widths{ .Whole = 1'400, .Shared = 420, .Titled = 260 };
+		expect(choose(1'000, longName) == qt::fold_face::names_keyed && choose(420, longName) == qt::fold_face::names_keyed,
+			   "a long title elides beside every name while it keeps its share");
+		expect(choose(419, longName) == qt::fold_face::open_named && choose(260, longName) == qt::fold_face::open_named,
+			   "below the share, the open mode keeps its name while the row's minimum title fits");
+		expect(choose(259, longName) == qt::fold_face::glyphs, "then the glyphs alone");
+		// A short title asks no more than its whole width.
+		const auto shortName = qt::switcher_name_widths{ .Whole = 300, .Shared = 420, .Titled = 260 };
+		expect(choose(300, shortName) == qt::fold_face::names_keyed && choose(299, shortName) == qt::fold_face::open_named,
+			   "a title shorter than its share keeps the names while it shows whole");
+		// A hidden name asks for nothing.
+		expect(choose(0, qt::switcher_name_widths{ }) == qt::fold_face::names_keyed, "with no name shown every mode keeps its name");
+		// Monotone: no face returns at a narrower room.
+		auto previous = qt::fold_face::names_keyed;
+		for (auto room = 1'600; room >= -10; --room) {
+			const auto face = choose(room, longName);
+			expect(face >= previous, "no face returns at a narrower room");
+			previous = face;
+		}
+	}
 } // namespace
 
 auto main() -> int
 {
 	test_the_tray_tabs_fold_as_they_did();
 	test_the_switchers_faces();
+	test_a_long_title_leaves_the_modes_their_names();
 	std::cout << "fold-faces-tests:pass\n";
 	return EXIT_SUCCESS;
 }
