@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2515"
+  ],
+  "reserve_for": "selected-home-row-keeps-colours",
+  "purpose": "",
+  "created": "2026-12-05T23:27:35.888053+00:00",
+  "base": "9e2ff7369d138fe7d956b4e50e4e587a4157b59a"
+}
