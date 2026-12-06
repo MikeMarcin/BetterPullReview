@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2520"
 title: "Move the Python floor to 3.13"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0135"]
 depends_on: ["BPR-2516"]
 priority: "P2"
