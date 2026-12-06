@@ -31,6 +31,7 @@
     },
     "manual": [
       "agentskills/attended-review",
+      "agentskills/cpp-architecture-rules",
       "agentskills/implement-rfc",
       "agentskills/pr-tour",
       "agentskills/sprite-sheet-animation-updater",
@@ -53,6 +54,10 @@
       "introduced_by": [
         "bundle:agentskills/rfc"
       ],
+      "source": "agentskills"
+    },
+    {
+      "id": "cpp-architecture-rules",
       "source": "agentskills"
     },
     {

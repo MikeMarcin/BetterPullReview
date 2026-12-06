@@ -2,12 +2,14 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2516"
 title: "The cpp-architecture-rules engine in AgentSkills, consumed by BPR through a dev-link"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0135"]
 depends_on: []
+external_depends_on: ["AgentSkills:ASK-0151"]
 priority: "P2"
 platforms: ["mac","win","linux"]
-metadata: {"reservation":"docs/issues/_reservations/BPR-2516--BPR-2524--d2662f2da8f4.json","milestone_plan":{"id":"architecture-gates-python-checker-v1","path":"docs/rfcs/plans/architecture-gates-python-checker-v1/milestone-plan.json"},"milestone":"engine-skeleton-and-dev-link","origin":"imported 2026-12-06 from RFC-DRAFT-0001-architecture-gates-python-checker.md","criteria":["AC04","AC05","AC09"],"agentskills":{"package":"skills/cpp-architecture-rules","card":"pending: allocated by the AgentSkills integrator on its main"}}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2516--BPR-2524--d2662f2da8f4.json","milestone_plan":{"id":"architecture-gates-python-checker-v1","path":"docs/rfcs/plans/architecture-gates-python-checker-v1/milestone-plan.json"},"milestone":"engine-skeleton-and-dev-link","origin":"imported 2026-12-06 from RFC-DRAFT-0001-architecture-gates-python-checker.md","criteria":["AC04","AC05","AC09"],"agentskills":{"package":"skills/cpp-architecture-rules","card":"ASK-0151","commit":"9c0b7c12a5c09cecb1de9a8e5f21f84221c3ec4b"}}
+acceptance: [{"criterion":"AC04","outcome":"pass","revision":"8c58144b6","evidence":{"kind":"command","detail":"macOS part only (Windows/Linux are BPR-2523): engine HostileInputTests with ASK-0151 at AgentSkills 9c0b7c1 - 400,000-character comment, 1 MB one-line literal, unterminated comment, raw strings with delimiters, lone CR, NUL, invalid UTF-8 (plus digit separators and quote/slash runs) each finish in <=0.30 s against a 5 s per-input limit across all six views; 35 engine tests OK on Python 3.13/3.14/3.15, none skipped."}},{"criterion":"AC05","outcome":"pass","revision":"8c58144b6","evidence":{"kind":"command","detail":"Engine part (contract negative control belongs to BPR-2521): FailClosedTests - unreadable file, exception inside a rule, empty required scope and unevaluated rule each exit 2 naming the cause."}},{"criterion":"AC09","outcome":"pass","revision":"8c58144b6","evidence":{"kind":"command","detail":"Dev-link part (pinned-only lock, version-mismatch check and host records belong to BPR-2521/BPR-2523): package privacy check forbids betterpullreview/bpr/mikemarcin in skills/cpp-architecture-rules (0 findings; negative control exit 1); AgentSkills run_tests.py exit 0; engine on AgentSkills main 9c0b7c1 (ASK-0151); mask install + mask skill dev-link in this checkout; scripts/verify_architecture_boundaries.py runs through .agents/skills/cpp-architecture-rules and exits 2 naming the skill and mask repair when it is missing (tests/scripts/verify_architecture_boundaries_tests.py OK)."}}]
 ---
 
 # BPR-2516: The cpp-architecture-rules engine in AgentSkills, consumed by BPR through a dev-link
@@ -71,6 +73,6 @@ This card carries the parts of these RFC criteria that its scope delivers; the c
 
 ## Progress
 
-- Engine: AgentSkills branch `claude/cpp-architecture-rules-engine`, commit `10f70e9` (local, unpublished; base AgentSkills `main` `0651593`). No ASK card yet: AgentSkills allocates on its own `main`, which this lane was not authorized to commit.
-- BPR: `scripts/verify_architecture_boundaries.py` and `scripts/architecture_boundaries/` (tracer rule `core.link-targets`), `tests/scripts/verify_architecture_boundaries_tests.py`. Evidence and open exits: [verification](../../verification/RFC-BPR-0135.md#milestone-engine-skeleton-and-dev-link-bpr-2516).
-- Open: the MASK dev-link (refused until the skill is on AgentSkills `main`), AgentSkills card and integration, Windows/Linux runs of the engine tests.
+- Engine: AgentSkills [ASK-0151](https://github.com/MikeMarcin/AgentSkills/blob/main/docs/issues/60-done/ASK-0151-cpp-architecture-rules-engine.md), commits `81bc287` (reservation), `7bfb806` (engine), `9c0b7c1` (card) on AgentSkills `main`, pushed 2026-12-06 on the owner's "Yes, merge and push".
+- BPR: `mask install cpp-architecture-rules` pinned `9c0b7c1` in `.mask.lock.json`; `mask skill dev-link` points `.agents/skills/cpp-architecture-rules` at the AgentSkills authoring checkout. `scripts/verify_architecture_boundaries.py` runs through it. Evidence: [verification](../../verification/RFC-BPR-0135.md#milestone-engine-skeleton-and-dev-link-bpr-2516).
+- Windows and Linux runs of the engine's hostile-input tests are BPR-2523's, as the plan's exit says.

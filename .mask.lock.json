@@ -27,6 +27,19 @@
       "source": "agentskills"
     },
     {
+      "commit": "9c0b7c12a5c09cecb1de9a8e5f21f84221c3ec4b",
+      "git_object_format": "sha1",
+      "id": "cpp-architecture-rules",
+      "metadata_digest": "sha256:74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "path": "skills/cpp-architecture-rules",
+      "payload_digest": "sha256:97f880ca224122fc117db1994847cb1f4ebbffbc203ca43419762673d159d76f",
+      "repository": "https://github.com/MikeMarcin/AgentSkills.git",
+      "selector": {
+        "ref": "refs/heads/main"
+      },
+      "source": "agentskills"
+    },
+    {
       "commit": "cc19b194f134e4c42fc07ecb470d0bbac242ccf7",
       "git_object_format": "sha1",
       "id": "grill-me",
@@ -133,5 +146,5 @@
   ],
   "resolver": "mask-lock-v1",
   "schema_version": 1,
-  "selection_digest": "sha256:6b2d41b2375ae2411866ac8f8ddf35a821905241531fc6d228056a15a55e5212"
+  "selection_digest": "sha256:9380fc1f9795c9f8a236bc762bd62371a07f19ba1f75452735d264e9ff52dc62"
 }

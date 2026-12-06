@@ -23,7 +23,7 @@ Implementer: `rfc-implementer` (Claude Opus 5.5, coordinator-implementer),
 2026-12-06. Engine candidate: AgentSkills branch
 `claude/cpp-architecture-rules-engine` at `10f70e9` (worktree
 `AgentSkills/.claude/worktrees/cpp-architecture-rules-engine`, base AgentSkills
-`main` `0651593`; local only, not pushed).
+`main` `0651593`), integrated on AgentSkills `main` as `7bfb806` (below).
 
 What was built:
 
@@ -71,45 +71,62 @@ Verification (Mac, 2026-12-06):
 | Tracer against `cmake -P cmake/VerifyCoreBoundary.cmake` on a copy of `src/core` with `Qt6::Core` and `$<$<BOOL:ON>:fmt>` linked | Python reports both, exit 1; CMake reports `Qt6::Core` and stops (exit 1). See open items |
 | BPR `scripts/verify_documentation.py --root .` | `DOCUMENTATION_OK` |
 
-Exit status:
+Integration (owner, 2026-12-06: "Yes, merge and push"):
 
-- Layout, lexer and views, rule kinds, fail-closed engine, Python refusal,
-  no-BPR-identifier test: met on macOS.
-- Hostile inputs: met on macOS; Windows and Linux belong to
-  `multi-host-evidence-and-closeout` (BPR-2523).
-- BPR entry and missing-engine exit: met. **MASK dev-link: not met.**
-  `mask skill dev-link agentskills/cpp-architecture-rules --project .
-  --authoring-root …` answers `skill.unknown: Development binding is outside
-  the selected lock`, and `mask install cpp-architecture-rules` answers `No
-  approved source offers this skill`: MASK dev-links only an installed skill,
-  and installs only what AgentSkills `main` on GitHub offers.
+- AgentSkills `main`: `81bc287` reserves ASK-0151 (allocated on `main` with
+  explicit paths), `7bfb806` is the engine (the branch commit `10f70e9`
+  rebased), `9c0b7c1` finishes [ASK-0151](https://github.com/MikeMarcin/AgentSkills/blob/main/docs/issues/60-done/ASK-0151-cpp-architecture-rules-engine.md).
+  The main checkout was fast-forwarded; its uncommitted `clang-split-refactor`
+  files were left exactly as they were (status compared before and after).
+  `git push origin main` moved `681a01c..9c0b7c1`, which also published four
+  earlier unpushed `main` commits (`ba40c97`..`0651593`, RFC-ASK-0024/ASK-0150).
+- BPR: `mask update`, then `mask install cpp-architecture-rules` (pinned
+  `9c0b7c1`, payload `sha256:97f880ca…` in `.mask.lock.json`, declared in
+  `.mask.json`), then `mask skill dev-link agentskills/cpp-architecture-rules
+  --project . --authoring-root <AgentSkills checkout>`. MASK accepts only the
+  configured authoring checkout (`source.identity_mismatch` for the worktree),
+  so `.agents/skills/cpp-architecture-rules` now resolves to
+  `AgentSkills/skills/cpp-architecture-rules`. The dev-link is MASK project
+  state, not a `.mask.json` entry. Both link paths are gitignored like the
+  other MASK skills.
+- Through the dev-link: `--gate core` refuses as unported (exit 2);
+  `--gate core --allow-partial-port` passes the tree in 0.05 s; the tracer
+  copy reports both bad link targets (exit 1); the engine's 35 tests pass
+  from `.agents/skills/cpp-architecture-rules/tests`; the missing-engine test
+  passes; `DOCUMENTATION_OK`.
 
-Open items:
+Exit status (milestone accepted on macOS):
 
-1. Owner: authorize integrating `claude/cpp-architecture-rules-engine` into
-   AgentSkills `main` and pushing it (or another MASK route to a dev-link of
-   an unpublished skill); then `mask install cpp-architecture-rules` and
-   `mask skill dev-link` in this checkout close the last exit.
-2. AgentSkills integrator: allocate the engine's ASK card on AgentSkills
-   `main`; BPR-2516 then names it in `external_depends_on`.
-3. Windows and Ubuntu 26.04 runs of the engine tests (BPR-2523).
-4. For `equality-proof`: `VerifyCoreBoundary.cmake` stops at its first
+- Layout, test runner and privacy check; lexer and views; rule kinds,
+  scopes, prefilter; fail-closed engine; Python refusal and the
+  no-BPR-identifier test: met.
+- Hostile inputs: met on macOS; Windows and Linux are recorded by
+  `multi-host-evidence-and-closeout` (BPR-2523), as the exit states.
+- BPR entry through a scoped MASK dev-link, missing-engine exit 2: met.
+
+Open items carried forward:
+
+1. Windows and Ubuntu 26.04 runs of the engine tests (BPR-2523).
+2. For `equality-proof`: `VerifyCoreBoundary.cmake` stops at its first
    violation (plain `message(FATAL_ERROR)`, unlike the architecture gate's
    BPR-2207 override), and its `target_link_libraries\([^)]*\)` stops at the
    first `)` inside a generator expression. Neither is among D1-D3; the port
    must reproduce them or the owner must add a declared difference.
-5. `milestone_checkpoint.py bind` refuses the whole board because
+3. `milestone_checkpoint.py bind` refuses the whole board because
    `agent-assistance-v1/MILESTONES.md` has drifted and four older plans carry
    fields the current schema rejects (protected paths, not this RFC's);
    continuation is recorded here instead.
+4. Engine changes now happen in the AgentSkills authoring checkout (another
+   session has uncommitted `clang-split-refactor` work there); commit them
+   with explicit paths.
 
-Commands: the MASK registration of this worktree (`mask register`, 20 links)
-remains; no process started by this milestone is running.
+Commands: the MASK registration of this worktree remains (cleanup: `mask
+skill dev-link … --to-pinned` or `mask unregister` before removing the
+worktree). No process started by this milestone is running.
 
 ## Checkpoint
 
-Milestone `engine-skeleton-and-dev-link` is partial: every exit except the
-MASK dev-link is met on macOS. Next: open items 1 and 2 (owner/AgentSkills
-integrator), then `mask install` + `mask skill dev-link` and rerun the entry
-through MASK. `faithful-port` ([[BPR-2517]], [[BPR-2518]]) can start against
-the branch engine meanwhile, but its plan prerequisite is this milestone.
+Milestone `engine-skeleton-and-dev-link` is accepted on macOS ([[BPR-2516]]
+Done). Next eligible: `faithful-port` ([[BPR-2517]], then [[BPR-2518]]);
+`python-3-13-floor` ([[BPR-2520]]) is also eligible but needs the Windows and
+WSL2 interpreter versions first.
