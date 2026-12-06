@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2518"
 title: "Port both gates' rules to scripts/architecture_boundaries with stable IDs and in-process contracts"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0135"]
 depends_on: ["BPR-2517"]
 priority: "P2"
 platforms: ["mac","win","linux"]
 metadata: {"reservation":"docs/issues/_reservations/BPR-2516--BPR-2524--d2662f2da8f4.json","milestone_plan":{"id":"architecture-gates-python-checker-v1","path":"docs/rfcs/plans/architecture-gates-python-checker-v1/milestone-plan.json"},"milestone":"faithful-port","origin":"imported 2026-12-06 from RFC-DRAFT-0001-architecture-gates-python-checker.md","criteria":["AC02","AC05"]}
+acceptance: [{"criterion":"AC02","outcome":"pass","revision":"a60aef2226e7cdaa4089f490187b63d02a4d2ca1","evidence":{"kind":"command","detail":"Port part of AC02 only (the equality record is BPR-2519). Both gates ported (core 7 rules, architecture 173), messages the scripts'. BPR_BOUNDARY_CHECKER=python python3 tests/scripts/architecture_boundary_tests.py: Ran 170 of 170 tests, OK; default (cmake): Ran 170 of 170, OK. Core contract 15 OK in both modes. verify_architecture_boundaries.py --root . --gate architecture: 0 violations with and without --no-prefilter; --gate core: 0 violations. macOS only; Windows/Linux in BPR-2523."}},{"criterion":"AC05","outcome":"pass","revision":"a60aef2226e7cdaa4089f490187b63d02a4d2ca1","evidence":{"kind":"command","detail":"Contract part of AC05: with the architecture checker replaced by an empty rule set, three architecture contract cases report 17 failures (the contract fails). The fail-closed exits (unreadable file, rule exception, empty required scope, unevaluated rule) are the engine's, verified in BPR-2516; the port raises unreadable files to the engine (gate.UnreadableFile) rather than passing."}}]
 ---
 
 # BPR-2518: Port both gates' rules to scripts/architecture_boundaries with stable IDs and in-process contracts
