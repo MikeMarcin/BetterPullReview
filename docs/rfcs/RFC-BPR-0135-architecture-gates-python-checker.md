@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0135"
 title: "The architecture gates are one Python checker over a declared rule table"
-status: "In Progress"
+status: "Auto-Verified"
 metadata: {"origin":"owner, 2026-12-06 (verbatim below)","inspected_revision":"79aa8a652","plan":"Fable 5.2 planning pass, 2026-12-06, folded in below","decided":"owner, 2026-12-06: Python 3.13 is the floor; the reusable engine lives in AgentSkills and follows the clang-split-refactor precedent; BPR consumes it through a MASK link, a dev-link while building; the six remaining recommendations accepted (\"Accept all six\")","open_questions":0,"milestone_plan":{"id":"architecture-gates-python-checker-v1","path":"docs/rfcs/plans/architecture-gates-python-checker-v1/milestone-plan.json"},"baseline":"13fabe22fda47869879f23f5af84528ee9479996","mandate":"owner, 2026-12-06: \"Implement the RFC at .../docs/rfcs/drafts/RFC-DRAFT-0001-architecture-gates-python-checker.md.\"","amendments":["owner, 2026-12-06: \"Yes, add D4\" (Declared differences, D4)"],"imported":"2026-12-06 from docs/rfcs/drafts/RFC-DRAFT-0001-architecture-gates-python-checker.md; cards BPR-2516 to BPR-2524"}
 depends_on: ["RFC-BPR-0001"]
 ---

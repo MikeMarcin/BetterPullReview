@@ -909,6 +909,6 @@ Drafted 2026-12-02 from the owner's mandate after [[BPR-2467]]: argument order a
 
 | RFC | Title | Status | Depends on |
 |---|---|---|---|
-| [RFC-BPR-0135](RFC-BPR-0135-architecture-gates-python-checker.md) | The architecture gates are one Python checker over a declared rule table | In Progress | RFC-BPR-0001 |
+| [RFC-BPR-0135](RFC-BPR-0135-architecture-gates-python-checker.md) | The architecture gates are one Python checker over a declared rule table | Auto-Verified | RFC-BPR-0001 |
 
 Imported 2026-12-06 from the owner's draft after the CMake gates cost release time and CMake's regex engine overflowed the stack (`82db87257`). Both `cmake -P` boundary gates become one Python checker over a declared rule table, with a lexer that cannot crash on its input, each file read once, a required-literal prefilter and a fail-closed engine. The generic engine is the AgentSkills skill `cpp-architecture-rules`, consumed through a MASK dev-link while building and a pinned install before closeout; BPR's rules live under `scripts/architecture_boundaries/`. A faithful port is proved equal on both contracts and 40 history commits before the rows switch and the scripts are deleted; the comment and literal fix follows as its own change, and Python 3.13 becomes the floor. Every owner question was decided on 2026-12-06. Milestone plan: [architecture-gates-python-checker-v1](plans/architecture-gates-python-checker-v1/MILESTONES.md); cards [[BPR-2516]] to [[BPR-2524]].

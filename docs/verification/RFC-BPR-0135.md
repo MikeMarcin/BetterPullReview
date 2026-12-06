@@ -903,23 +903,23 @@ outside the RFC. Every criterion is met on the lane. The RFC becomes
 Auto-Verified on `main` only when the lane merges, which the owner has not
 authorized: [[BPR-2524]] stays In Progress until then.
 
+### Owner decisions and merge
+
+Owner, 2026-12-06, answering three questions: "Merge and push main"; "Yes,
+fix both" (update the MASK installs on JaegAW, Windows and WSL2, repair their
+`~/.mask` state and run `mask repair` in their BPR checkouts); "Accept" (AC09's
+Windows and Ubuntu evidence made with a scratch copy of MASK `origin/main`
+rather than each host's own install). The lane merged as `main` `b3f55b5f2`;
+the one conflict, this file, took the lane's version and the merged tree
+equals the lane's `797766b35`. `mask repair` in the main checkout deployed the
+pinned skill (payload `97f880ca…`); both gates then passed there (architecture
+6.1 s, core 0.43 s, 0 violations). RFC-BPR-0135 is Auto-Verified and
+[[BPR-2524]] Done.
+
 ## Checkpoint
 
-Milestones `engine-skeleton-and-dev-link` to `comment-literal-fix` are
-accepted on macOS ([[BPR-2516]] to [[BPR-2522]] Done), and
-`multi-host-evidence-and-closeout` has its host evidence ([[BPR-2523]] Done).
-Every AC01-AC10 criterion is met on the lane at `d817071a7` (table above).
-The lane is pushed to `origin` as `claude/architecture-gates-python-checker-825901`
-(no pull request). Remaining, in order:
-
-1. The owner authorizes merging the lane to `main`.
-2. After the merge: RFC-BPR-0135 to Auto-Verified on `main`, [[BPR-2524]] to
-   Done, the documentation gate on `main`.
-3. On JaegAW, outside this RFC: bring the Windows and WSL2 MASK installs to
-   MASK `origin/main` and repair their `~/.mask` state, then `mask repair`
-   in each BPR checkout; until then the boundary rows there exit 2.
-
-No engine change is pending; BPR stays pinned at AgentSkills `9c0b7c1`. No
-scratch checkout, MASK home or process from this milestone remains on either
-host. This worktree is pinned (no dev-link); before removing it, `mask
-unregister` it.
+RFC-BPR-0135 is Auto-Verified on `main` (merge `b3f55b5f2`); every card
+[[BPR-2516]] to [[BPR-2524]] is Done. Outside the RFC, the JaegAW MASK
+repair the owner authorized is recorded in the closeout report of that
+round. BPR stays pinned at AgentSkills `9c0b7c1`. The lane worktree is
+pinned (no dev-link); before removing it, `mask unregister` it.
