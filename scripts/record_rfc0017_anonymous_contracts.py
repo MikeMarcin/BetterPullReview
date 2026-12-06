@@ -41,7 +41,7 @@ from urllib.parse import urlsplit
 
 # Mirrors scripts/verify_documentation.py. Keep this block free of syntax newer
 # than the version it refuses, or it cannot report anything.
-MINIMUM_PYTHON = (3, 10)
+MINIMUM_PYTHON = (3, 13)
 if sys.version_info < MINIMUM_PYTHON:
     sys.stderr.write(
         "record_rfc0017_anonymous_contracts.py requires Python {}.{} or newer; "

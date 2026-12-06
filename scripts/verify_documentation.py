@@ -10,13 +10,15 @@ import sys
 from pathlib import Path
 
 
-# This module uses 3.10 syntax and library behaviour, most visibly
-# ``zip(..., strict=True)`` in ``closeout_table``. Without this guard an older
-# interpreter fails deep inside a table parser with ``TypeError: zip() takes no
-# keyword arguments``, which reads like a malformed closeout card rather than
-# the wrong ``python3`` on PATH. Keep this block free of syntax newer than the
-# version it refuses, or it cannot report anything.
-MINIMUM_PYTHON = (3, 10)
+# The tree's Python floor, ``BPR_PYTHON_MINIMUM_VERSION`` in
+# ``cmake/BprDependencies.cmake`` (3.13 since RFC-BPR-0135). This module also
+# needs 3.10 library behaviour itself, most visibly ``zip(..., strict=True)``
+# in ``closeout_table``: without this guard an older interpreter fails deep
+# inside a table parser with ``TypeError: zip() takes no keyword arguments``,
+# which reads like a malformed closeout card rather than the wrong ``python3``
+# on PATH. Keep this block free of syntax newer than the version it refuses, or
+# it cannot report anything.
+MINIMUM_PYTHON = (3, 13)
 
 if sys.version_info < MINIMUM_PYTHON:
     sys.stderr.write(

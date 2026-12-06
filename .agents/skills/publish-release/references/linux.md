@@ -37,7 +37,7 @@ needed for these checks. The current
 [readiness record](../../../../docs/verification/ubuntu-release-readiness-20261016.md)
 binds the observed producer and remaining release requirements.
 
-Require the package guide's native C++23 toolchain, Python 3.10+, Qt producer
+Require the package guide's native C++23 toolchain, Python 3.13+, Qt producer
 SPDX, `patchelf`, `readelf`, `ldd`, libsecret/libxcb development files and
 native packaging tools. Run the normal native test gate, then:
 

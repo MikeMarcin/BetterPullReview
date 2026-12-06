@@ -35,8 +35,8 @@ import sys
 import time
 from pathlib import Path
 
-if sys.version_info < (3, 10):
-    sys.exit(f"Python 3.10 or newer is required; found {sys.version.split()[0]} at {sys.executable}")
+if sys.version_info < (3, 13):
+    sys.exit(f"Python 3.13 or newer is required; found {sys.version.split()[0]} at {sys.executable}")
 
 OWNER = "MikeMarcin"
 REPOSITORY = "BPR-Test"

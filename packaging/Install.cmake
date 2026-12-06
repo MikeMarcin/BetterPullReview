@@ -2,7 +2,7 @@
 if(NOT CMAKE_BUILD_TYPE STREQUAL "Release" OR BUILD_TESTING)
     message(FATAL_ERROR "Packages require a Release, BUILD_TESTING=OFF graph")
 endif()
-find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+find_package(Python3 ${BPR_PYTHON_MINIMUM_VERSION} REQUIRED COMPONENTS Interpreter)
 get_filename_component(bpr_package_qt_root "${Qt6_DIR}/../../.." ABSOLUTE)
 set(bpr_package_qt_version "${BPR_PRODUCT_QT_VERSION}")
 # [[BPR-1179]]. The helpers a package ships follow its component families: the

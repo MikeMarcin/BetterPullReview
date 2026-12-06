@@ -591,6 +591,17 @@ bpr_add_network_isolated_test(
         "${PROJECT_SOURCE_DIR}/tests/scripts/contained_temporary_support_tests.py"
 )
 
+# RFC-BPR-0135, AC08 ([[BPR-2520]]). One Python floor, BPR_PYTHON_MINIMUM_VERSION:
+# every interpreter guard names it, the documentation gate, the boundary checker
+# and the RFC's new entry points refuse 3.12 with exit 2, and no live document
+# states an older requirement. Reads the tree and starts the interpreter only.
+bpr_add_network_isolated_test(
+    NAME python_floor_contract
+    COMMAND
+        Python3::Interpreter
+        "${PROJECT_SOURCE_DIR}/tests/scripts/python_floor_tests.py"
+)
+
 # [[BPR-0871]]. A passing unittest row that skipped a case showed only an "s"
 # and a count. skip_report.py names each skipped case and its reason in the
 # row's output; this row pins that, and fails when a unittest script under

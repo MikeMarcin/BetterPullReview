@@ -40,6 +40,26 @@ Needs Python 3.13, cmake and the deployed cpp-architecture-rules skill.
 
 from __future__ import annotations
 
+import sys
+
+# The tree's Python floor (BPR_PYTHON_MINIMUM_VERSION, RFC-BPR-0135). Keep this
+# block free of syntax newer than the version it refuses, so an older
+# interpreter reports the floor instead of failing partway through.
+MINIMUM_PYTHON = (3, 13)
+
+if sys.version_info < MINIMUM_PYTHON:
+    sys.stderr.write(
+        "boundary_equality.py requires Python {}.{} or newer; this is {}.{}.{} at {}.\n".format(
+            MINIMUM_PYTHON[0],
+            MINIMUM_PYTHON[1],
+            sys.version_info[0],
+            sys.version_info[1],
+            sys.version_info[2],
+            sys.executable,
+        )
+    )
+    raise SystemExit(2)
+
 import argparse
 import concurrent.futures
 import json
@@ -47,7 +67,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tarfile
 import time
 from collections import Counter

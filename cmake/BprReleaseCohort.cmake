@@ -98,7 +98,7 @@ if(BPR_RELEASE_COHORT)
     if(NOT IS_ABSOLUTE "${BPR_RELEASE_COHORT}" OR NOT BPR_RELEASE_PRODUCER)
         message(FATAL_ERROR "Release producers require an absolute BPR_RELEASE_COHORT and BPR_RELEASE_PRODUCER")
     endif()
-    find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+    find_package(Python3 ${BPR_PYTHON_MINIMUM_VERSION} REQUIRED COMPONENTS Interpreter)
     execute_process(COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/packaging/release_build.py" configure
         --root "${PROJECT_SOURCE_DIR}" --cohort "${BPR_RELEASE_COHORT}" --producer "${BPR_RELEASE_PRODUCER}"
         --observed "${BPR_RELEASE_OBSERVED}" --output "${CMAKE_BINARY_DIR}/_bpr/release-binding.json"

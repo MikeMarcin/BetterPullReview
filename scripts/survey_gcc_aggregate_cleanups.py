@@ -68,8 +68,8 @@ import sys
 import tempfile
 from typing import Any
 
-if sys.version_info < (3, 10):
-    sys.exit("survey_gcc_aggregate_cleanups.py requires Python 3.10 or newer")
+if sys.version_info < (3, 13):
+    sys.exit("survey_gcc_aggregate_cleanups.py requires Python 3.13 or newer")
 
 ANNOTATION = re.compile(r"\[[^\]\s]+:\d+:\d+\] ?")
 LOCATION = re.compile(r"\[([^\]\s]+:\d+:\d+)\]")

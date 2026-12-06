@@ -21,9 +21,11 @@ Install these before configuring:
 - Ninja; 1.13 or newer for a `dev` build to join the
   [build jobserver](#build-jobserver)
 - A C++23 compiler
-- Python 3.10 or newer, for the verification scripts. On macOS,
-  `/usr/bin/python3` is too old; make sure `python3` resolves to a newer
-  interpreter (for example Homebrew's)
+- Python 3.13 or newer, for configure and the verification scripts. On
+  macOS, `/usr/bin/python3` is too old; make sure `python3` resolves to a
+  newer interpreter (for example Homebrew's). Debian 12 ships 3.11 and
+  Ubuntu 24.04 ships 3.12, both too old; see
+  [Python 3.13 on Debian 12 and Ubuntu 24.04](#python-313-on-debian-12-and-ubuntu-2404)
 - Git 2.39 or newer, for the installed-Git contract tests
 - clang-format and clang-tidy 22.1.8, for the coding checks. The format gate
   accepts clang-format 22 and no other major release (`brew install llvm@22`
@@ -33,6 +35,26 @@ Install these before configuring:
   4.8 or newer (`brew install ccache` on macOS, `apt install ccache` on Debian
   12 and Ubuntu 24.04 or newer). Configure finds it on `PATH`; see
   [Shared compiler cache](#shared-compiler-cache)
+
+### Python 3.13 on Debian 12 and Ubuntu 24.04
+
+Leave the system `python3` alone; the distribution's own tools depend on it.
+Install 3.13 beside it and put it first on `PATH`, so that both `python3` and
+configure's `find_package(Python3)` find it:
+
+- **Either release:** install [uv](https://docs.astral.sh/uv/getting-started/installation/),
+  then `uv python install 3.13` and
+  `uv venv --python 3.13 ~/.venvs/bpr`, and add
+  `export PATH="$HOME/.venvs/bpr/bin:$PATH"` to your shell profile.
+- **Ubuntu 24.04 only:** the [deadsnakes PPA](https://launchpad.net/~deadsnakes/+archive/ubuntu/ppa)
+  packages it: `sudo add-apt-repository ppa:deadsnakes/ppa`, then
+  `sudo apt install python3.13 python3.13-venv`. Configure finds
+  `python3.13` by name; run the documentation commands as `python3.13 …`,
+  or make a virtual environment from it and put its `bin` first on `PATH`
+  as above.
+
+Check with `python3 -V` in a new shell. Ubuntu 26.04 already ships a new
+enough Python.
 
 **Qt.** You do not need to install Qt yourself. Configure acquires a pinned
 Qt 6.12.1 into the shared dependency cache. To use a Qt you already have, pass
@@ -577,9 +599,10 @@ $env:PATH = "$env:PATH;${env:ProgramFiles}\Microsoft Visual Studio\18\Community\
 **`coding_format_check` shows as skipped.** Configure found no clang-format 22,
 so there is no verdict. Install it and reconfigure.
 
-**A documentation script refuses to run.** It needs Python 3.10 or newer and
-names the version and interpreter it found. Point `python3` at a newer
-interpreter.
+**A documentation script refuses to run.** It needs Python 3.13 or newer and
+names the version and interpreter it found (exit 2). Point `python3` at a
+newer interpreter; see
+[Python 3.13 on Debian 12 and Ubuntu 24.04](#python-313-on-debian-12-and-ubuntu-2404).
 
 **Linux Secret Service rows fail with
 `linux-secret-service-private-session:unavailable:<tool>-missing`.**

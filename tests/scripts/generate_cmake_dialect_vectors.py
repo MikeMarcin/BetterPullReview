@@ -13,11 +13,30 @@ compares a fresh run with the committed file instead of writing it.
 
 from __future__ import annotations
 
+import sys
+
+# The tree's Python floor (BPR_PYTHON_MINIMUM_VERSION, RFC-BPR-0135). Keep this
+# block free of syntax newer than the version it refuses, so an older
+# interpreter reports the floor instead of failing partway through.
+MINIMUM_PYTHON = (3, 13)
+
+if sys.version_info < MINIMUM_PYTHON:
+    sys.stderr.write(
+        "generate_cmake_dialect_vectors.py requires Python {}.{} or newer; this is {}.{}.{} at {}.\n".format(
+            MINIMUM_PYTHON[0],
+            MINIMUM_PYTHON[1],
+            sys.version_info[0],
+            sys.version_info[1],
+            sys.version_info[2],
+            sys.executable,
+        )
+    )
+    raise SystemExit(2)
+
 import argparse
 import json
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]

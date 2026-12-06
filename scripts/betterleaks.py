@@ -433,8 +433,8 @@ def manage_hook(repo, action):
 
 
 def main():
-    if sys.version_info < (3, 10):
-        raise ToolError("Python 3.10+ is required. Run this command with a newer python3.")
+    if sys.version_info < (3, 13):
+        raise ToolError("Python 3.13+ is required. Run this command with a newer python3.")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[1],
                         help="checkout to scan/manage (default: this script's checkout)")

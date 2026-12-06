@@ -222,10 +222,13 @@ configure find either one ahead of `PATH`'s `clang-format`. Reformat with
 `coding-format` or `_coding-standard/scripts/format.py`, never a bare
 `clang-format -i` from `PATH`.
 
-Both documentation commands require **Python 3.10 or newer** and refuse to run
-otherwise, naming the version they found and the interpreter they found it at.
-On macOS `/usr/bin/python3` is older than that, so `python3` must resolve to a
-newer interpreter. Run a gate without a pipe: `| tail` reports the pipe's exit
+Both documentation commands require **Python 3.13 or newer**, the tree's
+floor (`BPR_PYTHON_MINIMUM_VERSION`), and refuse to run otherwise (exit 2),
+naming the version they found and the interpreter they found it at. On macOS
+`/usr/bin/python3` is older than that, so `python3` must resolve to a newer
+interpreter; Debian 12 and Ubuntu 24.04 contributors follow
+`docs/development/build-and-test.md` ("Python 3.13 on Debian 12 and Ubuntu
+24.04"). Run a gate without a pipe: `| tail` reports the pipe's exit
 status, not the gate's.
 
 ### Build jobserver

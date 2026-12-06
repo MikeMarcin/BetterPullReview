@@ -8,7 +8,7 @@ is the synthetic initial pack from `profile-window-restoration-v1`; it contains
 two small source files at the base and head. No network or credentials are used
 by the fake CLI. Unrecognized operations fail closed, including writes.
 
-Run with Python 3.10 or newer. Prepare requires a new absolute directory:
+Run with Python 3.13 or newer. Prepare requires a new absolute directory:
 
 ```sh
 python3 /Users/jaeger/Documents/GitHub/BetterPullReview/tests/end_to_end/rfc0015_cli_read_fixture.py prepare --directory /Users/Shared/bpr-cli-read-new

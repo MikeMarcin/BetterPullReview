@@ -44,9 +44,11 @@ already gone is not a failure and is not reported.
 
 `shutil.rmtree`'s error callback changed in Python 3.12: `onexc` replaced
 `onerror`, and the two do not take the same arguments. This module selects
-between the two shapes so that it keeps working at the declared 3.10 floor
-rather than quietly requiring a newer interpreter than the tree asks for.
-`tests/scripts/contained_temporary_support_tests.py` fails if that drifts.
+between the two shapes so that it never quietly requires a newer interpreter
+than the tree asks for. The declared floor is 3.13 (RFC-BPR-0135), so only the
+`onexc` branch is reached today; the `onerror` adapter stays tested until it is
+removed. `tests/scripts/contained_temporary_support_tests.py` fails if the
+module's floor and the tree's drift apart.
 
 See `docs/issues/*/BPR-0350-owner-private-temp-roots-inside-appcontainer.md`,
 `docs/issues/*/BPR-0867-the-contained-temporary-helper-needs-python-3-12-*.md`
@@ -82,7 +84,7 @@ _NAME_BYTES = 8
 # The interpreter this module is written to run on, stated as the tree states
 # it in `cmake/BprDependencies.cmake`. The gate reads both and fails if they
 # stop agreeing, which is the drift BPR-0867 is about.
-MINIMUM_PYTHON_VERSION = (3, 10)
+MINIMUM_PYTHON_VERSION = (3, 13)
 
 # `shutil.rmtree` grew `onexc` here. Below this the keyword is `onerror`, and
 # its callback is handed `sys.exc_info()`'s triple rather than the exception, so

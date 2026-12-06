@@ -18,7 +18,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/BprCodeFontProvider.cmake")
 
 set(BPR_QT_MINIMUM_VERSION "6.8")
 set(BPR_LIBSECRET_MINIMUM_VERSION "0.20")
-set(BPR_PYTHON_MINIMUM_VERSION "3.10")
+set(BPR_PYTHON_MINIMUM_VERSION "3.13")
 set(BPR_GIT_MINIMUM_VERSION "2.39")
 
 function(bpr_require_dependency_target target dependency)

@@ -22,8 +22,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scripts.contained_temporary_support import contained_temporary_directory  # noqa: E402
 
-if sys.version_info < (3, 10):
-    sys.exit(f"Python 3.10 or newer is required; found {sys.version.split()[0]} at {sys.executable}")
+if sys.version_info < (3, 13):
+    sys.exit(f"Python 3.13 or newer is required; found {sys.version.split()[0]} at {sys.executable}")
 
 
 def main() -> int:

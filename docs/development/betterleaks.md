@@ -7,7 +7,7 @@ hosted CI usage. The commands also refuse `GITHUB_ACTIONS` environments.
 
 ## Setup
 
-From this checkout, with Git and Python 3.10 or newer on `PATH`:
+From this checkout, with Git and Python 3.13 or newer on `PATH`:
 
 ```sh
 python3 scripts/betterleaks.py setup
@@ -174,7 +174,10 @@ python3 /absolute/path/to/BetterPullReview/scripts/betterleaks.py staged || exit
 Keep `GIT_INDEX_FILE` inherited. The managed hook records its checkout's
 absolute script path; after moving the checkout, remove/reinstall it at the
 old location first or remove the stale managed hook manually. The hook needs
-`python3` 3.10+ on the Git process's `PATH`, including GUI Git clients.
+`python3` 3.13+ on the Git process's `PATH`, including GUI Git clients. (When
+it finds no `python3` at all, the managed hook's message still says 3.10+:
+its text is compared byte for byte with hooks already installed, so it changes
+only with a new hook version.)
 
 ```sh
 python3 scripts/betterleaks.py hook-remove

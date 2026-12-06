@@ -494,7 +494,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # tmpfs (the cache contract's /dev/shm control) names its directory itself.
     # Empty, as everywhere /tmp answers, changes nothing.
     if(NOT DEFINED BPR_TEST_TEMPORARY_DIRECTORY)
-        find_package(Python3 3.10 COMPONENTS Interpreter QUIET)
+        find_package(Python3 ${BPR_PYTHON_MINIMUM_VERSION} COMPONENTS Interpreter QUIET)
         set(bpr_temporary_directory "")
         if(Python3_EXECUTABLE)
             execute_process(

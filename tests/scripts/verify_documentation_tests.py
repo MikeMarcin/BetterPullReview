@@ -14,7 +14,7 @@ from pathlib import Path
 # Mirrors the guard in scripts/verify_documentation.py, which this imports.
 # Without it the failure surfaces as an import-time TypeError from inside that
 # module rather than as a wrong-interpreter message.
-MINIMUM_PYTHON = (3, 10)
+MINIMUM_PYTHON = (3, 13)
 
 if sys.version_info < MINIMUM_PYTHON:
     sys.stderr.write(
