@@ -8,7 +8,7 @@ import unittest
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from boundary_checker_support import run_gate  # noqa: E402
+from boundary_checker_support import checker, coverage_problems, run_gate  # noqa: E402
 
 
 class CoreBoundaryTests(unittest.TestCase):
@@ -246,6 +246,11 @@ class CoreBoundaryTests(unittest.TestCase):
             with self.subTest(source=source):
                 self.assert_rejected(source)
 
+    def test_a_core_without_sources_is_refused(self) -> None:
+        result = run_gate("core", {"src/core/CMakeLists.txt": "add_library(better_pull_review_core)\n"})
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("No functional-core sources were found", result.stdout + result.stderr)
+
     def test_inert_thread_and_stream_objects_are_allowed(self) -> None:
         result = self.run_check(
             "std::thread worker; std::jthread pending{};\n"
@@ -264,5 +269,21 @@ class CoreBoundaryTests(unittest.TestCase):
                 self.assertIn("Functional-core boundary violation", result.stderr)
 
 
+def main() -> int:
+    # A selection (a case name, -k) runs alone; the full run also checks that,
+    # with the Python checker, every registered rule is fired by a case or
+    # exempted in boundary_rule_coverage.py (RFC-BPR-0135 AC03).
+    program = unittest.main(exit=False)
+    if not program.result.wasSuccessful():
+        return 1
+    if len(sys.argv) == 1 and checker() != "cmake":
+        uncovered = coverage_problems("core")
+        for problem in uncovered:
+            print(f"RULE COVERAGE: {problem}", file=sys.stderr)
+        if uncovered:
+            return 1
+    return 0
+
+
 if __name__ == "__main__":
-    unittest.main()
+    sys.exit(main())

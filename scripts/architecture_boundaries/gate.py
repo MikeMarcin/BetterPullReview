@@ -44,7 +44,9 @@ class UnreadableFile(Exception):
 
 class ScriptStop(Exception):
     """A CMake command error, such as ``string(SUBSTRING)`` out of range, that
-    stopped the script; the rule stops there, keeping what it already said."""
+    stopped the script. The rule stops there, keeping what it already said;
+    a rule that had said nothing yet fails the run (exit 2), as the script's
+    error failed it."""
 
 
 def say(*parts: str) -> str:
@@ -177,13 +179,22 @@ class Registry:
         def register(body: Body) -> Body:
             def function(context: Context, _rule: Procedure) -> Iterator[str]:
                 state = gate(context)
+                said = 0
                 try:
-                    yield from body(state)
+                    for message in body(state):
+                        said += 1
+                        yield message
                 except MissingFile as missing:
                     if missing.path not in state.reported_missing:
                         state.reported_missing.add(missing.path)
                         yield context.ruleset.missing_message.format(path=missing.path)
-                except (UnreadableFile, ScriptStop):
+                except UnreadableFile:
+                    return
+                except ScriptStop:
+                    if not said:
+                        # CMake's run failed here; a rule that has said
+                        # nothing must not pass, so the check is incomplete.
+                        raise
                     return
 
             function.__name__ = body.__name__

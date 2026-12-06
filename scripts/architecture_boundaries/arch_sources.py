@@ -93,17 +93,14 @@ MARKDOWN_DENIAL = (
 )
 
 
-def without_markdown_denial(g: Gate, path: str, contents: str) -> str:
-    """``strip_markdown_resource_denial``: the text the projection rules read."""
+def without_markdown_denial(g: Gate, path: str, contents: str) -> tuple[str, list[str]]:
+    """``strip_markdown_resource_denial``: the text the projection rules read,
+    and what the script said there. Each of its three loops called it, so a
+    Markdown document without the denial is reported once by each of them."""
     if path != MARKDOWN_DOCUMENT:
-        return contents
-    return g.replace(contents, MARKDOWN_DENIAL, "")
-
-
-@rule("arch.markdown-resource-denial")
-def markdown_resource_denial(g: Gate) -> Iterator[str]:
-    if MARKDOWN_DOCUMENT in qt_files(g) and not g.m(g.read(MARKDOWN_DOCUMENT), MARKDOWN_DENIAL):
-        yield say("Markdown document resource denial must remain unconditional")
+        return contents, []
+    said = [] if g.m(contents, MARKDOWN_DENIAL) else [say("Markdown document resource denial must remain unconditional")]
+    return g.replace(contents, MARKDOWN_DENIAL, ""), said
 
 
 @rule("arch.provider-free-projection")
@@ -112,7 +109,8 @@ def provider_free_projection(g: Gate) -> Iterator[str]:
     Qt's URL-free projection contract is narrower."""
     qt = set(qt_files(g))
     for path in provider_free_projection_files(g):
-        contents = without_markdown_denial(g, path, g.read(path))
+        contents, said = without_markdown_denial(g, path, g.read(path))
+        yield from said
         patterns = [
             "QUrl",
             "Authorization[ \t]*:",
@@ -138,7 +136,8 @@ def credential_free_projection(g: Gate) -> Iterator[str]:
 @rule("arch.qt-effect-boundary")
 def qt_effect_boundary(g: Gate) -> Iterator[str]:
     for path in qt_files(g):
-        contents = without_markdown_denial(g, path, g.read(path))
+        contents, said = without_markdown_denial(g, path, g.read(path))
+        yield from said
         for pattern in (
             "QNetwork",
             "QProcess",
@@ -360,7 +359,8 @@ def designated_live_runner_target(g: Gate) -> Iterator[str]:
 @rule("arch.qt-github-projection")
 def qt_github_projection(g: Gate) -> Iterator[str]:
     for path in qt_files(g):
-        contents = without_markdown_denial(g, path, g.read(path))
+        contents, said = without_markdown_denial(g, path, g.read(path))
+        yield from said
         for include in g.matchall_items(
             contents, "#[ \t]*include[ \t]*[<\"]bpr/application/github_[A-Za-z0-9_]+\\.hpp[>\"]"
         ):

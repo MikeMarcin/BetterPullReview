@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scripts.contained_temporary_support import contained_temporary_directory  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from boundary_checker_support import run_gate  # noqa: E402
+from boundary_checker_support import checker, coverage_problems, run_gate  # noqa: E402
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 VERIFY_SCRIPT = REPOSITORY_ROOT / "cmake" / "VerifyArchitectureBoundaries.cmake"
@@ -7024,6 +7024,144 @@ class ArchitectureBoundaryTests(unittest.TestCase):
         )
 
 
+    # RFC-BPR-0135 AC03: each rule below was fired by no other case.
+
+    def assert_reported(
+        self,
+        expected_message: str,
+        sources: dict[str, str] | None = None,
+        **kwargs: object,
+    ) -> None:
+        """assert_failure for a whole message: CMake rewraps what it says, so
+        runs of whitespace compare as one space."""
+        result = self.run_check(sources, **kwargs)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn(" ".join(expected_message.split()), " ".join((result.stdout + result.stderr).split()))
+
+    def test_dependency_resolver_must_exist_and_own_its_dependencies(self) -> None:
+        self.assert_reported(
+            "The root dependency resolver is required",
+            omit_paths=("cmake/BprDependencies.cmake",),
+        )
+        self.assert_reported(
+            "Root dependency ownership is incomplete: Git::Git",
+            {"cmake/BprDependencies.cmake": DEPENDENCIES_TARGET.replace("Git::Git", "Git")},
+        )
+
+    def test_selected_agent_sources_are_required(self) -> None:
+        self.assert_reported(
+            "The selected agent process source is required: "
+            "src/adapters/agent/src/unix_agent_supervisor.cpp",
+            omit_paths=("src/adapters/agent/src/unix_agent_supervisor.cpp",),
+        )
+        self.assert_reported(
+            "The designated native Windows agent process source is required: "
+            "src/adapters/agent/src/windows_agent_process.cpp",
+            omit_paths=("src/adapters/agent/src/windows_agent_process.cpp",),
+        )
+
+    def test_installed_git_factory_header_is_required_and_standard(self) -> None:
+        factory = "src/adapters/git/include/bpr/adapters/git/installed_git_process.hpp"
+        self.assert_reported(
+            f"Required installed-Git boundary file is missing: {factory}",
+            omit_paths=(factory,),
+        )
+        self.assert_reported(
+            "Installed-Git factory header must remain standard C++ and production-only",
+            {factory: GIT_PROCESS_FACTORY + "#include <QString>\n"},
+        )
+
+    def test_core_writes_the_ghes_avatar_api_address_once(self) -> None:
+        literal = '"/api/v3/enterprise/avatars/";'
+        self.assert_reported(
+            "The core writes the GHES avatars API address exactly once, in identity_avatar_api_prefix",
+            {"src/core/src/identity_avatar_picture.cpp": f"auto a = {literal}\nauto b = {literal}\n"},
+        )
+
+    def test_markdown_document_denies_resources_unconditionally(self) -> None:
+        self.assert_reported(
+            "Markdown document resource denial must remain unconditional",
+            {"src/adapters/qt/src/markdown_document.hpp": "class markdown_document {};\n"},
+        )
+
+    def test_qt_sources_place_tooltips_and_notifications_and_touch_no_files(self) -> None:
+        for source, expected in (
+            (
+                "QToolTip::showText(position, text);\n",
+                "Tooltip placement violation in src/adapters/qt/src/coverage_case.cpp: QToolTip::showText ",
+            ),
+            (
+                "tray->showMessage(title, body);\n",
+                "Desktop notification submitted outside show_desktop_notification: "
+                "src/adapters/qt/src/coverage_case.cpp calls showMessage.",
+            ),
+            ("QTextBrowser browser;\n", "QTextBrowser loads what its document names"),
+            # The gate's message() drops the ";" it was given.
+            ("QFile file{ path };\n", "the Qt adapter performs a filesystem effect the host owns files"),
+        ):
+            with self.subTest(source=source):
+                self.assert_reported(expected, {"src/adapters/qt/src/coverage_case.cpp": source})
+
+    def test_author_git_runner_and_worktree_commands_stay_bounded(self) -> None:
+        self.assert_reported(
+            "The author-Git runner may not name a force, stash, checkout, reset, rebase, merge, tag, branch or clean operation",
+            {"src/adapters/git/src/installed_author_git.cpp": 'auto command = "stash";\n'},
+        )
+        self.assert_reported(
+            "The author's worktree commands may not force, reset a branch, detach, prune, mirror, clone or pull",
+            {"src/core/src/author_worktree.cpp": 'auto command = "clone";\n'},
+        )
+
+    def test_gh_avatar_helper_keeps_its_boundary_and_target(self) -> None:
+        helper = {"src/adapters/github/src/gh_avatar_helper.cpp": "int main() {}\n"}
+        self.assert_reported(
+            "GitHub CLI avatar helper lost its windows_standard_handles::launch_restriction boundary",
+            helper,
+        )
+        self.assert_reported(
+            "Designated effect source gh_avatar_helper.cpp is not owned by better_pull_review_adapter_github",
+            helper,
+        )
+
+    def test_application_entry_and_supervisor_provenance(self) -> None:
+        self.assert_reported(
+            "The application must authenticate its bound supervisor before accepting attended authority",
+            {"src/app/main.cpp": "int main(int argc, char** argv) {}\n"},
+        )
+        provenance = {"src/app/src/designated_live_macos_provenance.cpp": "auto pid = getppid();\n"}
+        self.assert_reported(
+            "Supervisor provenance must not fall back to the environment, a parent pid, or Qt",
+            provenance,
+        )
+        self.assert_reported(
+            "Designated effect source designated_live_macos_provenance.cpp is not owned by app_better_pull_review",
+            provenance,
+        )
+
+    def test_designated_effect_sources_belong_to_their_targets(self) -> None:
+        for source, target in (
+            ("src/core/src/sha1_collision_detecting.cpp", "better_pull_review_core"),
+            ("src/core/src/sha256_hacl.cpp", "better_pull_review_core"),
+            ("src/core/src/diff_compute.cpp", "better_pull_review_core"),
+            ("src/core/src/xdiff_line_matcher.cpp", "better_pull_review_core"),
+            ("src/core/src/sha256_commoncrypto.cpp", "better_pull_review_core"),
+            ("src/core/src/sha256_cng.cpp", "better_pull_review_core"),
+            ("src/adapters/git/src/installed_git_cache.cpp", "better_pull_review_adapter_git"),
+            (
+                "src/adapters/github/src/designated_live_public_observer.cpp",
+                "better_pull_review_designated_live_public_observer",
+            ),
+        ):
+            name = source.rpartition("/")[2]
+            sources = {source: "\n"}
+            git_target = GIT_TARGET.replace(name, "unowned.cpp")
+            with self.subTest(source=source):
+                self.assert_reported(
+                    f"Designated effect source {name} is not owned by {target}",
+                    sources,
+                    git_target=git_target,
+                )
+
 def _flatten(suite: unittest.TestSuite) -> list[unittest.TestCase]:
     cases: list[unittest.TestCase] = []
     for item in suite:
@@ -7081,8 +7219,13 @@ def run_concurrently(jobs: int) -> int:
         f"Ran {ran} of {len(cases)} tests in {elapsed:.3f}s, {jobs} at a time",
         file=sys.stderr,
     )
-    if problems or ran != len(cases) or not cases:
-        print(f"FAILED (problems={len(problems)})", file=sys.stderr)
+    # RFC-BPR-0135 AC03: with the Python checker, every registered rule is
+    # fired by a case above or exempted in boundary_rule_coverage.py.
+    uncovered = coverage_problems("architecture") if checker() != "cmake" else []
+    for problem in uncovered:
+        print(f"RULE COVERAGE: {problem}", file=sys.stderr)
+    if problems or uncovered or ran != len(cases) or not cases:
+        print(f"FAILED (problems={len(problems) + len(uncovered)})", file=sys.stderr)
         return 1
     print("OK", file=sys.stderr)
     return 0
