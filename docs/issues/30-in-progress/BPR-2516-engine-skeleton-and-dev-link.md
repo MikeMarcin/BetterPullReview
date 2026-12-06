@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2516"
 title: "The cpp-architecture-rules engine in AgentSkills, consumed by BPR through a dev-link"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0135"]
 depends_on: []
 priority: "P2"
