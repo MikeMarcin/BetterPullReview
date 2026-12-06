@@ -636,12 +636,138 @@ Exit status:
   names either script, release documentation names MASK, `tests/AGENTS.md`
   states the rule: met.
 
+## Milestone `comment-literal-fix` ([[BPR-2522]])
+
+Implementer: `rfc-implementer` (Claude Opus 5.5, coordinator-implementer),
+2026-12-06. Candidate: lane commit `b48485e34`. No engine change: the
+engine's lexer and its `code`, `code_compact` and `bare` views already did
+what the fix needs, so AgentSkills is untouched and BPR stays pinned at
+`9c0b7c1` (the entry's payload check passed on every run below).
+
+### What changed
+
+- **The rules.** Every rule the RFC names now reads a lexer view through a new
+  `Gate.view(path, name)` (`g.read` is `g.view(path, "raw")`):
+
+  | Former CMake lines | Rule | Before | Now |
+  |---|---|---|---|
+  | 4316-4333 | `arch.github-process-runner-worker`, `-surface`, `-environment` (the runner's `code_compact`) | `bpr_strip_block_comments`, `//[^\r\n]*` to a space, compacted | `code_compact` |
+  | 4659-4661 | `arch.github-kept-runner` | the same | `code_compact` |
+  | 6472-6476 | `arch.qt-shadowed-members` | the same, then one-character and one-line string literals to a space | `bare` (literals emptied to `""` and `''`) |
+  | 6516 | `arch.desktop-notification` | `//[^\n]*` to a space | `code` |
+  | 6669 | `arch.sqlite-add-column` | `//[^\r\n]*` removed | `code` |
+
+  The two line-comment rules now also skip block comments. Every other rule
+  still reads raw text (RFC: raw-text rules stay raw).
+- **Removed from the gate**: `cmake_dialect.strip_block_comments` and
+  `arch_common.code_compact`, the only legacy stripped views BPR had (the
+  engine never had one). The script's derivations now live only in
+  `tests/scripts/boundary_legacy_views.py`, as a control; the `BLOCKS`
+  dialect vectors still hold its `strip_block_comments` to the CMake function.
+- **Kept**: the CMake regular-expression dialect (`cmake_dialect.py`). Every
+  rule still matches and replaces with it (`g.m`, `g.replace`, `g.matchall`),
+  so it is still needed; moving a rule family off it is a later change for
+  that family, as the RFC says of code-only views.
+- **Control** `BPR_BOUNDARY_CHECKER=legacy-views`
+  (`boundary_checker_support.py`): every case runs in process with
+  `Gate.view`'s `code`, `code_compact` and `bare` replaced by the script's
+  derivations (the SQLite rule's removal without a space is written as a
+  space there; no case depends on it).
+- **Contract cases** (`CommentAndLiteralViewTests` in
+  `architecture_boundary_tests.py`, five tests, 17 checks):
+  - a `/*` inside a string: the kept-runner and Qt rules see the code before
+    a later `*/`;
+  - an unterminated comment: what follows it is a comment for the
+    kept-runner, Qt, notification and SQLite rules;
+  - `//` inside a string: all four rules see the rest of the line;
+  - raw strings: a multi-line raw string hides a declaration-like line from
+    the Qt rule; a raw string's `"`, `/*` and `//` open nothing;
+  - digit separators: a `'` in a number opens no character literal, so the
+    rest of the line stays visible to the Qt rule and a block comment after
+    it still counts as one for the notification rule.
+- **Required failure**: `verify_architecture_boundaries_tests.py` (row
+  `architecture_boundary_entry_contract`) runs those tests under
+  `legacy-views` and requires all five to fail with 16 failing subcases (the
+  one remaining check, separators beside a `'"'` literal, is a plain pass
+  both views get right).
+- Documents: `tests/AGENTS.md` (a rule that ignores comments or literals
+  reads a lexer view, never a stripping pattern), the engine skill's
+  `.mask/skill-config/cpp-architecture-rules/project.md`, the dialect and
+  gate docstrings, the vector generator's `BLOCKS` note.
+
+### What it changes on the current tree
+
+Recorded at `b48485e34` against the port as it stood at `935fe8d49`
+([record file](RFC-BPR-0135-comment-literal/tree.json), every file with its
+causes):
+
+- **Verdicts**: none. Both gates report 0 violations before and after. A trace
+  of every pattern check the architecture gate makes (`g.m` and `g.matchall`,
+  keyed by rule, file and pattern: 98,692 keys) is identical before and
+  after, so no check on any file changed its answer, hidden or not.
+- **Texts the rules read** (whitespace runs made one space on both sides):
+
+  | Rule (view) | Files in scope | Text differs | Causes (files) |
+  |---|---|---|---|
+  | runner rules (`code_compact`) | 1 | 0 | |
+  | `arch.github-kept-runner` (`code_compact`) | 1,758 | 66 | `//` in a string 63, `//` in a raw string 3, `/*` in a string 2, `*/` in a string 3 |
+  | `arch.qt-shadowed-members` (`bare`, literals written as one space as the script did) | 458 | 13 | encoding prefix (`u'x'`, `U'x'`) left behind 7, raw string 4, `//` in a string 3, `/*` in a string 1 |
+  | `arch.desktop-notification` (`code`) | 1,758 | 143 | block comment now skipped 80, `//` in a string 63, `//` in a raw string 3, `/*` in a string 2, `*/` in a string 1 |
+  | `arch.sqlite-add-column` (`code`) | 55 | 0 | |
+
+  Every differing file has an identified cause; in each the script's text
+  had lost code after a `//` or `/*` inside a literal, or kept a comment.
+- **The RFC's recorded difference**, recounted over the 1,758 `src` sources:
+  the script's stripping stops at an unterminated `/*` in the same six
+  sources the RFC names (five hold it in a literal; `review_cycle_ignore.cpp`
+  holds it in a `//` comment), and 64 files hold `//` inside a literal, as
+  the RFC says. The lexer finds no real unterminated comment. Resolved: the
+  rules no longer read the script's text for any of them.
+- **Triage**: nothing was uncovered. With the hidden text visible no rule
+  reports a violation and no check changes, so there is no finding in `src`
+  to fix or report.
+
+### What it changes in the contract
+
+Under `legacy-views` the whole architecture contract fails exactly the 16
+new subcases (`Ran 185 tests`, `FAILED (failures=16)`); the 180 earlier cases
+give the same verdict either way. Against a scratch copy of the engine lexer
+with the digit-separator branch removed (a `'` after a digit always opens a
+character literal; not committed), the five tests fail only in the two
+digit-separator subcases meant to catch it.
+
+### Verification (Mac, 2026-12-06, Python 3.15.0, cmake 4.4.4, `b48485e34`)
+
+| Check | Result |
+|---|---|
+| `verify_architecture_boundaries.py --root . --gate architecture` / `--gate core` | 0 violations each, exit 0; architecture 5.8 s |
+| `architecture_boundary_tests.py` (serial, one process) | `Ran 185 tests in 145.716s`, OK, no rule-coverage finding |
+| Same with `BPR_BOUNDARY_CHECKER=legacy-views` | `FAILED (failures=16)`, all in `CommentAndLiteralViewTests` |
+| `core_boundary_tests.py` | 16 OK |
+| `verify_architecture_boundaries_tests.py` (with the new legacy-views test) | 5 OK |
+| `cmake_dialect_tests.py`; `generate_cmake_dialect_vectors.py --check` | 8 OK; `vectors match cmake version 4.4.4` |
+| `python_floor_tests.py` | OK (1 skipped: no `python3.12` on `PATH`) |
+| CTest on `core-only` (sandboxed): `core_dependency_boundary`, `core_boundary_contract`, `architecture_boundaries`, `architecture_boundary_contract`, `architecture_boundary_entry_contract`, `cmake_dialect_contract`, `documentation_structure`, `python_floor_contract`, `test_network_isolation_structure_contract`, `test_network_isolation_manifest` | 10 of 10 passed, 158.8 s |
+| `scripts/verify_documentation.py --root .` | `DOCUMENTATION_OK` |
+
+Exit status (milestone accepted on macOS):
+
+- What the change does to the current tree and the contract is recorded, and
+  what it uncovered is triaged (nothing): met.
+- The five contract cases pass on the lexer views and fail against the legacy
+  views, enforced by a CTest row: met.
+- Legacy stripped views removed from the gate; the CMake dialect kept because
+  every rule still uses it; raw-text rules raw: met.
+
+Open items carried forward: Windows, Ubuntu 26.04 and WSL2 runs of these
+contracts are [[BPR-2523]]'s; nothing here is certified off macOS.
+
 ## Checkpoint
 
 Milestones `engine-skeleton-and-dev-link`, `faithful-port`, `equality-proof`,
-`python-3-13-floor` and `pinned-install-and-switch` are accepted on macOS
-([[BPR-2516]] to [[BPR-2521]] Done). The off-Mac install and gate runs that
-`pinned-install-and-switch` named are carried by [[BPR-2523]]. Next
-eligible: `comment-literal-fix` ([[BPR-2522]]) and
-`multi-host-evidence-and-closeout` ([[BPR-2523]]), both now unblocked. This
+`python-3-13-floor`, `pinned-install-and-switch` and `comment-literal-fix`
+are accepted on macOS ([[BPR-2516]] to [[BPR-2522]] Done). The off-Mac
+install and gate runs are carried by [[BPR-2523]]. Next eligible:
+`multi-host-evidence-and-closeout` ([[BPR-2523]], then [[BPR-2524]]). No
+engine change is pending; BPR stays pinned at AgentSkills `9c0b7c1`. This
 worktree is pinned (no dev-link); before removing it, `mask unregister` it.

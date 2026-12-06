@@ -1,0 +1,1416 @@
+{
+ "revision": "b48485e34",
+ "compared": "the former CMake gate's derivation (as ported at 935fe8d49) against the lexer view, each with every whitespace run made one space; for bare, an emptied literal written as one space as the script wrote it",
+ "pattern_checks": {
+  "traced": 98692,
+  "differing": 0,
+  "violations_before": 0,
+  "violations_after": 0
+ },
+ "rules": [
+  {
+   "rule": "arch.github-process-runner-worker, arch.github-process-runner-surface and arch.github-process-runner-environment",
+   "view": "code_compact",
+   "files_in_scope": 1,
+   "files_whose_text_differs": 0,
+   "files": [],
+   "cause_counts": {}
+  },
+  {
+   "rule": "arch.github-kept-runner",
+   "view": "code_compact",
+   "files_in_scope": 1758,
+   "files_whose_text_differs": 66,
+   "files": [
+    {
+     "path": "src/adapters/git/src/installed_git_process.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/designated_live_public_observer.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/gh_cli_transport.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/github_capability_probe.cpp",
+     "causes": [
+      "// in raw_string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/github_device_authorization_contract.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/github_host_profile.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/github_mutation_contract_edit_requests.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/github_mutation_contract_pending_review.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/github_mutation_contract_responses_and_observation.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/github_mutation_contract_support.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/github_paged_read_page_wire.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/github_paged_read_pull_request.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/github_publication_contract.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/github_release_update.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/github_release_update_contract.hpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/native_https_transport.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/review_comment_permalink.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/mcp/src/mcp_context_helper.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/agent_reference_links.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/code_sample_painter.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/markdown_github.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/source_search_panel.cpp",
+     "causes": [
+      "*/ in string",
+      "/* in string"
+     ]
+    },
+    {
+     "path": "src/adapters/syntax/src/packaged_syntax_classifier.cpp",
+     "causes": [
+      "*/ in string",
+      "/* in string",
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/workspace/src/local_workspace_source.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/main.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/discuss_busy_fixture.hpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/github_application/fixture_effect_holds_and_agent_evidence.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/github_application/fixture_label_authoring_course.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/github_application/profile_hosts.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/github_application/window_agent_chat.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/github_application/window_agent_setup.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/github_application/window_navigation.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/github_application/window_quick_ask.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/github_public_path_fixture.cpp",
+     "causes": [
+      "// in raw_string",
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/large_review_fixture.hpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/local_draft_desktop.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/private_review_fixture_course.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/review_submission_fixture.cpp",
+     "causes": [
+      "// in raw_string",
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/tour_cli.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/tour_remote.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/application/include/bpr/application/agent_launch.hpp",
+     "causes": [
+      "*/ in string"
+     ]
+    },
+    {
+     "path": "src/application/src/device_authorization_application_host.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/application/src/feedback_sources.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/application/src/github_window_read_host.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/application/src/launch_options.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/application/src/mcp_context_helper_supervisor.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/application/src/reference_page.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/application/src/review_tour_import.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/application/src/setup_destination.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/application/src/staged_review_publication.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/agent_reference.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/author_worktree.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/clone_discovery.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/feedback_partition.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/identity_avatar_picture.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/local_draft.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/local_draft_publication.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/local_draft_tour.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/markdown_blob_snippet.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/markdown_code.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/markdown_image.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/markdown_navigation.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/prompt_macro_shipped.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/review_cycle_material.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/review_cycle_publication.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/theme_exchange.cpp",
+     "causes": [
+      "// in string"
+     ]
+    }
+   ],
+   "cause_counts": {
+    "*/ in string": 3,
+    "/* in string": 2,
+    "// in raw_string": 3,
+    "// in string": 63
+   }
+  },
+  {
+   "rule": "arch.qt-shadowed-members",
+   "view": "bare",
+   "files_in_scope": 458,
+   "files_whose_text_differs": 13,
+   "files": [
+    {
+     "path": "src/adapters/qt/src/agent_reference_links.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/agent_report_view.cpp",
+     "causes": [
+      "raw string"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/appearance_settings_panel.cpp",
+     "causes": [
+      "encoding prefix"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/code_sample_painter.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/conversation_cards_view.cpp",
+     "causes": [
+      "encoding prefix"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/conversation_preview.cpp",
+     "causes": [
+      "encoding prefix"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/markdown_github.cpp",
+     "causes": [
+      "// in string",
+      "raw string"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/markdown_github_html.cpp",
+     "causes": [
+      "encoding prefix"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/measured_alignment_axis.cpp",
+     "causes": [
+      "encoding prefix"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/prompts_page.cpp",
+     "causes": [
+      "/* in string",
+      "raw string"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/report_page.cpp",
+     "causes": [
+      "raw string"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/resident_filter.cpp",
+     "causes": [
+      "encoding prefix"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/source_display_text.hpp",
+     "causes": [
+      "encoding prefix"
+     ]
+    }
+   ],
+   "cause_counts": {
+    "/* in string": 1,
+    "// in string": 3,
+    "encoding prefix": 7,
+    "raw string": 4
+   }
+  },
+  {
+   "rule": "arch.desktop-notification",
+   "view": "code",
+   "files_in_scope": 1758,
+   "files_whose_text_differs": 143,
+   "files": [
+    {
+     "path": "src/adapters/agent/src/agent_protocol_loop.hpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/git/src/installed_git_process.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/designated_live_public_observer.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/gh_cli_transport.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/github_capability_probe.cpp",
+     "causes": [
+      "// in raw_string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/github_device_authorization_contract.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/github_host_profile.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/github_mutation_contract_edit_requests.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/github_mutation_contract_pending_review.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/github_mutation_contract_responses_and_observation.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/github_mutation_contract_support.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/github_paged_read_page_wire.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/github_paged_read_pull_request.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/github_provider.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/github_publication_contract.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/github_release_update.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/github_release_update_contract.hpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/native_https_transport.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/review_comment_permalink.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/review_submission_session.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/github/src/staged_review_session.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/mcp/src/mcp_context_helper.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/account_setup_view.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/agent_card_frame.hpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/agent_configuration_dialogs.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/agent_reference_links.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/agent_report_view.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/agent_run_settings_picker.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/agent_setup_settings.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/agent_tab_view.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/argument_list_editor.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/chat_composer.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/chat_notice_view.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/code_sample_painter.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/composer_parts.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/conversation_cards_view.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/conversation_finder.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/conversation_open_card.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/conversation_reactions.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/destructive_question.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/diff_workbench_support.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/diff_workbench_support.hpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/discuss_header.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/draft_state_chip.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/enhance_control.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/folder_list_editor.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/item_side_chat.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/line_bounded_label.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/list_row_handles.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/markdown_code.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/markdown_github.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/menu_row.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/overview_tour_summary.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/painted_glyph_icon.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/profile_data_reset_views.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/profile_settings_parts.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/pull_request_overview_support.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/pull_request_overview_support.hpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/report_chats_drawer.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/report_tally_view.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/review_submission_editor.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/review_tour_editor.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/setup_step_parts.hpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/side_chat_parts.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/suggest_change_control.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/suggestion_mark.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/tour_agent_panel.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/tour_publication_surfaces.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/tour_side_chat.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/unattachable_notice_view.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/waiting_panel.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/window_file_drop.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/workbench_landing.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/workbench_window_support.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/workbench_window_support.hpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/qt/src/workshop_candidate_line.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/adapters/syntax/src/packaged_syntax_classifier.cpp",
+     "causes": [
+      "*/ in string",
+      "/* in string",
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/adapters/workspace/src/local_workspace_source.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/main.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/discuss_busy_fixture.hpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/github_application/blob_sources.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/app/src/github_application/blob_sources.hpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/app/src/github_application/fixture_effect_holds_and_agent_evidence.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/github_application/fixture_label_authoring_course.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/github_application/profile_hosts.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/github_application/profile_runtime_construction.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/app/src/github_application/startup_failures.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/app/src/github_application/window_agent_chat.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/github_application/window_agent_setup.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/github_application/window_navigation.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/github_application/window_quick_ask.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/github_public_path_fixture.cpp",
+     "causes": [
+      "// in raw_string",
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/large_review_fixture.hpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/local_draft_desktop.cpp",
+     "causes": [
+      "// in string",
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/app/src/local_draft_search.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/app/src/private_review_fixture_course.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/review_submission_fixture.cpp",
+     "causes": [
+      "// in raw_string",
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/syntax_text_sources.hpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/app/src/tour_cli.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/tour_remote.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/app/src/xcb_activation_host.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/application/include/bpr/application/diff_line_matcher.hpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/application/include/bpr/application/diff_runtime_ports.hpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/application/include/bpr/application/github_read_model.hpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/application/src/agent_conversation_host.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/application/src/agent_finding_card_host.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/application/src/agent_launch.cpp",
+     "causes": [
+      "/* in string",
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/application/src/device_authorization_application_host.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/application/src/epoch_host_review_reads.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/application/src/feedback_sources.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/application/src/finding_edit_host.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/application/src/github_window_read_host.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/application/src/launch_options.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/application/src/markdown_code_syntax.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/application/src/mcp_context_helper_supervisor.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/application/src/operation_diagnostics.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/application/src/prompt_turn_name_host.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/application/src/reference_page.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/application/src/review_tour_host.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/application/src/review_tour_import.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/application/src/setup_destination.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/application/src/staged_review_publication.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/agent_reference.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/author_worktree.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/clone_discovery.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/diff_compute.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/core/src/diff_step_meter.hpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/core/src/document_tabs.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/core/src/feedback_partition.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/identity_avatar_picture.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/local_draft.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/local_draft_publication.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/local_draft_tour.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/markdown_blob_snippet.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/markdown_code.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/markdown_image.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/markdown_navigation.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/prompt_macro_shipped.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/review_cycle_material.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/review_cycle_publication.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/review_tour_import.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    },
+    {
+     "path": "src/core/src/theme_exchange.cpp",
+     "causes": [
+      "// in string"
+     ]
+    },
+    {
+     "path": "src/core/src/tour_agent_session.cpp",
+     "causes": [
+      "block comment (line-comment rule)"
+     ]
+    }
+   ],
+   "cause_counts": {
+    "*/ in string": 1,
+    "/* in string": 2,
+    "// in raw_string": 3,
+    "// in string": 63,
+    "block comment (line-comment rule)": 80
+   }
+  },
+  {
+   "rule": "arch.sqlite-add-column",
+   "view": "code",
+   "files_in_scope": 55,
+   "files_whose_text_differs": 0,
+   "files": [],
+   "cause_counts": {}
+  }
+ ]
+}
