@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2517"
 title: "Translate CMake-dialect patterns to Python re against vectors from the real cmake"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0135"]
 depends_on: ["BPR-2516"]
 priority: "P2"
