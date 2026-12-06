@@ -53,7 +53,8 @@ namespace {
 			auto* const use    = new QPushButton{ QStringLiteral("Use suggestion") };
 			auto* const drop   = new QPushButton{ QStringLiteral("Discard") };
 			Panel->set_buttons(use, drop);
-			column->addWidget(Editor);
+			// The editor takes extra host height so the suggestion can keep its measured height.
+			column->addWidget(Editor, 1);
 			column->addWidget(Button);
 			column->addWidget(Panel);
 			Binding = new qt::enhance_binding{ *Editor, aSurface, *Button, *Panel, &Host };
