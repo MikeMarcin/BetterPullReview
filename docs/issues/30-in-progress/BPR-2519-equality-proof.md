@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2519"
 title: "Prove equality with the CMake gates on every contract case and 40 history commits"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0135"]
 depends_on: ["BPR-2518"]
 priority: "P2"
