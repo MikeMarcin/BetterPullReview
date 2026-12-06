@@ -38,6 +38,7 @@
 #include <charconv>
 #include <chrono>
 #include <limits>
+#include <span>
 #include <utility>
 
 #if defined(BPR_AGENT_INTEGRATIONS)
@@ -2933,6 +2934,12 @@ namespace bpr::app {
 		}
 		// [[BPR-1753]], owner amendment 2026-10-23. The launches use
 		// the list as published, and the picker offers it.
+		const auto conversationAgent = [this](const std::span<const core::agent_entry> aEntries) {
+			const auto  profile = Window->agent_panel()->selected_profile();
+			const auto* entry   = profile ? core::entry_of_profile(aEntries, *profile) : nullptr;
+			return std::pair{ profile, entry != nullptr ? entry->Identity : std::string{ } };
+		};
+		const auto previousAgent = conversationAgent(AgentEntries->current());
 		AgentEntries->set(aProjection.Preferences.Agents);
 		if (aProjection.Preferences.AgentsMoved) {
 			// Canonical entries name their program. A legacy fallback must
@@ -2954,7 +2961,12 @@ namespace bpr::app {
 		Window->agent_panel()->offer_profiles(offered_agent_profiles());
 		present_run_settings();
 		present_setup_view();
-		observe_conversation_agent();
+		// A catalog or preference update for the same agent leaves the
+		// live turns in place. Explicit History and review changes still
+		// read the saved conversation.
+		if (conversationAgent(aProjection.Preferences.Agents) != previousAgent) {
+			observe_conversation_agent();
+		}
 		// [[BPR-2463]]. The prompt preview follows the agent and its setting.
 		present_skill_agent();
 	#if defined(BPR_BUILD_TESTING)
