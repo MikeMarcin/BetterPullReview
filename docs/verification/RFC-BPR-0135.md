@@ -916,10 +916,39 @@ pinned skill (payload `97f880ca…`); both gates then passed there (architecture
 6.1 s, core 0.43 s, 0 violations). RFC-BPR-0135 is Auto-Verified and
 [[BPR-2524]] Done.
 
+### JaegAW after the merge
+
+Owner, 2026-12-06, "Yes, fix both". Both MASK installs were source checkouts
+behind MASK `origin/main` with four local "upgrade skills" commits each,
+touching only that repository's own `.mask.json` and `.mask.lock.json`. On
+each, a branch `backup/pre-origin-main-20261206` keeps the old head, and a
+merge of `origin/main` (`f44b9d5`) whose tree equals `origin/main` was
+committed (Windows `0439657`, WSL2 `c9af1e6`; nothing pushed). The `~/.mask`
+JSON files were copied to `~/mask-home-backup-20261206` first. With the
+current program both homes read as they are: the `state.invalid` came from
+the old program, and no home state needed changing. The ManageAgentSkills
+project was then repaired to its new lock (its generated role files backed
+up and replaced); `mask tap fetch agentskills` brought each tap to `9c0b7c1`.
+
+`mask repair` in the BPR checkouts (Windows `C:/code/git/BetterPullReview`,
+WSL2 `~/BetterPullReview`): "nothing to change". Neither checkout was moved
+to the new `main`: each has local "chore(mask): upgrade skills" commits
+(Windows `c58228232`, WSL2 `1141d164bc`), so it is no fast-forward. A fresh
+clone of `main` `12d7a32ab` on each host, registered with the host's own MASK
+and default home, then unregistered and removed, deployed the pinned skill
+and passed both gates: Windows architecture 18.0 s, core 0.78 s; WSL2 8.98 s
+and 0.57 s; 0 violations each.
+
+Left as found: the release-source projects `D:/BetterPullReview-release-v053/source`
+(Windows) and `~/bpr-v053-release` (WSL2) report implement-rfc role files
+needing setup, as before this round.
+
 ## Checkpoint
 
 RFC-BPR-0135 is Auto-Verified on `main` (merge `b3f55b5f2`); every card
-[[BPR-2516]] to [[BPR-2524]] is Done. Outside the RFC, the JaegAW MASK
-repair the owner authorized is recorded in the closeout report of that
-round. BPR stays pinned at AgentSkills `9c0b7c1`. The lane worktree is
-pinned (no dev-link); before removing it, `mask unregister` it.
+[[BPR-2516]] to [[BPR-2524]] is Done. JaegAW's MASK runs the gate through its
+own install. Remaining outside the RFC: the Windows and WSL2 BPR checkouts
+carry local MASK-upgrade commits and need a merge with `main`, then `mask
+repair`, before their boundary rows run the Python checker. BPR stays pinned
+at AgentSkills `9c0b7c1`. The lane worktree is pinned (no dev-link); before
+removing it, `mask unregister` it.
