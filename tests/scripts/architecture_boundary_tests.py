@@ -1529,6 +1529,28 @@ class ArchitectureBoundaryTests(unittest.TestCase):
                 changed = dict(sources, **{path: source.replace(boundary, "removed_boundary")})
                 self.assert_failure("Tour editor lost its " + boundary + " boundary", changed)
 
+    def test_long_block_comment_spans_are_stripped_without_native_recursion(self) -> None:
+        # Release 0.5.5: the comment pattern recursed once per character, so
+        # a `/*` in a string literal followed by a long file overflowed the
+        # native stack on Windows and Ubuntu. 400,000 characters exceeds the
+        # span that crashed CMake even on macOS's 8 MiB stack.
+        filler = ("x" * 63 + "\n") * 6250
+        qt_path = "src/adapters/qt/src/long_comment_widget.cpp"
+        runner_path = "src/adapters/github/src/github_cli_process_runner.cpp"
+        open_span = 'const char* glob = "/*";\n' + filler
+        for sources in (
+            {qt_path: open_span},
+            {qt_path: "/*\nauto* d_ptr = nullptr;\n" + filler + "*/\n"},
+            {runner_path: GITHUB_CLI_PROCESS_RUNNER_SOURCE + open_span},
+        ):
+            with self.subTest(path=next(iter(sources))):
+                result = self.run_check(sources)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assert_failure(
+            "Qt adapter declaration hides a Qt base class data member",
+            {qt_path: "/*" + filler + "*/\nauto* d_ptr = nullptr;\n"},
+        )
+
     def test_qt_adapter_local_hiding_a_qwidget_data_member_is_rejected(self) -> None:
         # [[BPR-1343]]. Each declaration form that hides QWidget::data or
         # QObject::d_ptr breaks the MSVC build.

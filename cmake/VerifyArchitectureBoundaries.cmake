@@ -15,6 +15,38 @@ function(message mode)
     endif()
 endfunction()
 
+# Replace each C block comment in `input` with one space: the leftmost `/*`
+# through the first `*/` after it; an unterminated `/*` stays. This is what
+# string(REGEX REPLACE "/\\*([^*]|\\*+[^*/])*\\*+/" " " ...) produced, found
+# with string(FIND) instead. CMake's regex engine recurses on every repetition
+# of a parenthesised group, so that pattern's native stack grew with the
+# comment it matched, and a
+# `/*` inside a string literal matches up to the next `*/` or the file's end:
+# src/application/src/agent_launch.cpp's 126,519-character span overflowed the
+# 1 MiB Windows stack (0xC00000FD) and segfaulted CMake on Ubuntu.
+function(bpr_strip_block_comments output_variable input)
+    set(remaining "${input}")
+    set(stripped "")
+    while(TRUE)
+        string(FIND "${remaining}" "/*" comment_start)
+        if(comment_start EQUAL -1)
+            break()
+        endif()
+        math(EXPR body_start "${comment_start} + 2")
+        string(SUBSTRING "${remaining}" ${body_start} -1 body)
+        string(FIND "${body}" "*/" body_end)
+        if(body_end EQUAL -1)
+            break()
+        endif()
+        string(SUBSTRING "${remaining}" 0 ${comment_start} code)
+        string(APPEND stripped "${code} ")
+        math(EXPR after_comment "${body_end} + 2")
+        string(SUBSTRING "${body}" ${after_comment} -1 remaining)
+    endwhile()
+    string(APPEND stripped "${remaining}")
+    set(${output_variable} "${stripped}" PARENT_SCOPE)
+endfunction()
+
 if(NOT DEFINED BPR_ROOT)
     message(FATAL_ERROR "BPR_ROOT is required")
 endif()
@@ -4281,10 +4313,7 @@ list(LENGTH github_process_worker_threads github_process_worker_thread_count)
 # construction helper is declared once and called only by the three factories.
 # Factory and spool guards are matched over code alone: comments are removed
 # first, so a guard or call that exists only in a comment counts for nothing.
-string(
-    REGEX REPLACE
-    "/\\*([^*]|\\*+[^*/])*\\*+/"
-    " "
+bpr_strip_block_comments(
     github_process_runner_code
     "${github_process_runner_contents}"
 )
@@ -4627,7 +4656,7 @@ foreach(kept_runner_source IN LISTS kept_runner_sources)
         continue()
     endif()
     file(READ "${kept_runner_source}" kept_runner_contents)
-    string(REGEX REPLACE "/\\*([^*]|\\*+[^*/])*\\*+/" " " kept_runner_code "${kept_runner_contents}")
+    bpr_strip_block_comments(kept_runner_code "${kept_runner_contents}")
     string(REGEX REPLACE "//[^\r\n]*" " " kept_runner_code "${kept_runner_code}")
     string(REGEX REPLACE "[ \t\r\n]+" " " kept_runner_code "${kept_runner_code}")
     if(kept_runner_code MATCHES "WithoutFileLimit")
@@ -6440,7 +6469,7 @@ set(qt_shadowed_members data d_ptr)
 file(GLOB_RECURSE qt_shadow_sources "${BPR_ROOT}/src/adapters/qt/*.cpp" "${BPR_ROOT}/src/adapters/qt/*.hpp")
 foreach(source IN LISTS qt_shadow_sources)
     file(READ "${source}" qt_shadow_code)
-    string(REGEX REPLACE "/\\*([^*]|\\*+[^*/])*\\*+/" " " qt_shadow_code "${qt_shadow_code}")
+    bpr_strip_block_comments(qt_shadow_code "${qt_shadow_code}")
     string(REGEX REPLACE "//[^\n]*" " " qt_shadow_code "${qt_shadow_code}")
     string(REGEX REPLACE "'([^'\\\\\n]|\\\\.)'" " " qt_shadow_code "${qt_shadow_code}")
     string(REGEX REPLACE "\"([^\"\\\\\n]|\\\\.)*\"" " " qt_shadow_code "${qt_shadow_code}")
