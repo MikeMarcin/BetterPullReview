@@ -5,7 +5,8 @@
 
 Each case's pattern, input and replacement are written to files and read by
 one ``cmake -P`` script, so no CMake quoting stands between a case and what
-CMake's own commands see. The results are what
+CMake's own commands see. Each result comes back through ``string(HEX)``:
+``file(WRITE)`` on Windows writes a newline as CRLF. The results are what
 ``tests/scripts/cmake_dialect_tests.py`` holds the Python translator
 (``scripts/architecture_boundaries/cmake_dialect.py``) to. ``--check``
 compares a fresh run with the committed file instead of writing it.
@@ -259,7 +260,8 @@ foreach(i RANGE 0 ${last})
     elseif(op STREQUAL "BLOCKS")
         bpr_strip_block_comments(out "${input}")
     endif()
-    file(WRITE "${DIR}/${i}.out" "${out}")
+    string(HEX "${out}" out_hex)
+    file(WRITE "${DIR}/${i}.out" "${out_hex}")
 endforeach()
 """
 
@@ -279,7 +281,9 @@ def run_cmake(cmake: str) -> dict:
             raise SystemExit(f"cmake failed:\n{completed.stdout}{completed.stderr}")
         vectors = []
         for index, (operation, pattern, text, replacement) in enumerate(CASES):
-            output = (base / f"{index}.out").read_bytes().decode("utf-8", errors="surrogateescape")
+            output = bytes.fromhex((base / f"{index}.out").read_text(encoding="ascii")).decode(
+                "utf-8", errors="surrogateescape"
+            )
             vectors.append(
                 {"operation": operation, "pattern": pattern, "input": text, "replacement": replacement, "output": output}
             )
