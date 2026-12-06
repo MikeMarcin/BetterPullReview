@@ -1225,6 +1225,13 @@ try {
 
 	// A second SQLite connection holds the real fixture store's write lock.
 	// A failed durable add leaves the input and collection intact; it cannot say saved.
+	// The Reviewer and Any filters above each store Home's preferences in
+	// this same file. Take the lock only once the queue has stored them:
+	// while a store is in flight BEGIN IMMEDIATE is refused (SQLITE_BUSY;
+	// Ubuntu's FULL-synchronous commit lost that race), and a store queued
+	// behind the blocker would itself be refused.
+	wait_for([&] { return app::detail::github_application_fixture_access::queue_notification_evidence(*owner).QueueQuiescent && discovery().Quiescent; },
+			 "Home's preference stores finish before the fixture takes the queue store's write lock", diagnose);
 	sqlite3* raw           = nullptr;
 	auto     queueDatabase = std::filesystem::path{ };
 	for (const auto& entry : std::filesystem::recursive_directory_iterator(root)) {
@@ -1235,6 +1242,9 @@ try {
 	}
 	expect(!queueDatabase.empty() && sqlite3_open_v2(queueDatabase.string().c_str(), &raw, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK, "fixture opens its own queue store");
 	auto blocker = std::unique_ptr<sqlite3, decltype(&sqlite3_close)>{ raw, sqlite3_close };
+	// Bounded, like the application's own connections: a transient lock
+	// (a checkpoint) waits rather than failing the course.
+	static_cast<void>(sqlite3_busy_timeout(raw, 5'000));
 	expect(sqlite3_exec(raw, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr) == SQLITE_OK, "fixture blocks durable queue writes");
 	openAddition();
 	addDraft(QStringLiteral("octo-org/offline-repository"));
