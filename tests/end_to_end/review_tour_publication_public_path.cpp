@@ -420,9 +420,38 @@ auto main(int argc, char** argv) -> int
 				expect(server->StagedWrites == 2 && server->FileComments.size() == 1 && server->StagedComments.size() == 1, "standalone file is retained separately from pending membership");
 			}
 			accept_every_stop(resumed);
-			rb("tourPreparePublication")->click();
-			expect(rb("tourResume")->isEnabled(), "file recovery needs explicit Resume");
-			rb("tourResume")->click();
+			auto* const preview        = rb("tourPreparePublication");
+			auto* const resume         = rb("tourResume");
+			const auto  reportRecovery = [&] {
+				std::cerr << "file recovery: panel-visible=" << resumed.publication_panel()->isVisible()
+						  << " preview-visible=" << preview->isVisible() << " preview-enabled=" << preview->isEnabled()
+						  << " resume-visible=" << resume->isVisible() << " resume-enabled=" << resume->isEnabled()
+						  << " publication-state=" << resumed.publication_shown().Status << '\n';
+			};
+			if (!resumed.publication_panel()->isVisible()) {
+				auto* const details = resumed.head_bar()->button(core::tour_head_action::details);
+				if (details == nullptr || !details->isVisible() || !details->isEnabled()) {
+					reportRecovery();
+					throw std::runtime_error{ "file recovery Details opens the publication panel" };
+				}
+				details->click();
+			}
+			if (!preview->isVisible() || !preview->isEnabled()) {
+				reportRecovery();
+				throw std::runtime_error{ "file recovery offers Preview" };
+			}
+			expect(!resume->isEnabled(), "file recovery requires previewing the captured plan");
+			preview->click();
+			// Preview can read the pinned comparisons before enabling Resume.
+			if (!e2e::wait_until_plain([&] { return resume->isVisible() && resume->isEnabled(); }, e2e::default_queue_budget)) {
+				reportRecovery();
+				throw std::runtime_error{ "file recovery needs explicit Resume" };
+			}
+			{
+				const auto lock = std::scoped_lock{ server->Mutex };
+				expect(server->StagedWrites == 2 && server->FileComments.size() == 1 && server->StagedComments.size() == 1, "recovery Preview sends no new writes");
+			}
+			resume->click();
 			wait([&] { return resumed.findChild<QLabel*>(QStringLiteral("tourPublicationStatus"))->text().startsWith("Published:"); }, "file mixed Resume completes");
 			saved(resumed);
 			expect(resumed.shown().Draft->Stops[1].Remote->Kind == core::tour_remote_kind::file_comment, "file binding keeps its remote kind");
