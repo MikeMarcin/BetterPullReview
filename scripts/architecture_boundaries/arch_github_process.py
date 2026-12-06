@@ -12,7 +12,6 @@ from .arch_common import (
     GITHUB_PROCESS_RUNNER_INTERFACE,
     Gate,
     cmake_list,
-    code_compact,
     compact,
     count,
     find,
@@ -52,7 +51,9 @@ class Runner:
         self.interface = g.read(GITHUB_PROCESS_RUNNER_INTERFACE)
         self.contents = g.read(RUNNER)
         self.compact = compact(g, self.contents)
-        self.code_compact = code_compact(g, self.contents)
+        # The script's comment stripping took a `/*` or `//` inside a literal
+        # for a comment; the engine's lexer view does not.
+        self.code_compact = g.view(RUNNER, "code_compact")
 
 
 def runner(g: Gate) -> Runner:
@@ -570,7 +571,7 @@ def github_kept_runner(g: Gate) -> Iterator[str]:
         where = g.absolute(source)
         if g.m(where, "/src/adapters/github/src/github_cli_process_runner\\.(cpp|hpp)$"):
             continue
-        code = code_compact(g, g.read(source))
+        code = g.view(source, "code_compact")
         if g.m(code, "WithoutFileLimit"):
             yield say(
                 "A workspace delta always keeps the per-file limit: the reviewer's ",

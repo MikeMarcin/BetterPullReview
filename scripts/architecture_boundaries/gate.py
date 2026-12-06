@@ -5,7 +5,10 @@ The architecture and core gates were CMake scripts. Their faithful port
 reads like the block it came from: ``g.read(path)`` is ``file(READ)``,
 ``g.glob(...)`` is ``file(GLOB_RECURSE)``, ``g.m(text, pattern)`` is
 ``if(text MATCHES pattern)`` and ``say(...)`` is the gate's
-``message(FATAL_ERROR ...)`` override. Every read goes through the engine's
+``message(FATAL_ERROR ...)`` override. A rule that reads code without its
+comments or literals takes the engine's lexer views through ``g.view``; the
+script's own comment stripping is gone (RFC-BPR-0135, the comment and literal
+fix). Every read goes through the engine's
 context, so each file is read once per run and an unreadable file fails the
 run closed.
 
@@ -74,7 +77,15 @@ class Gate:
 
     def read(self, path: str) -> str:
         """``file(READ "${BPR_ROOT}/path" contents)``."""
-        text = self.context.read_view(path, "raw")
+        return self.view(path, "raw")
+
+    def view(self, path: str, name: str) -> str:
+        """One file through an engine view: ``raw``, ``compact``, ``code``
+        (comments removed), ``code_compact``, ``bare`` (comments removed,
+        literals emptied) or ``bare_compact``. The non-raw views come from the
+        engine's C++ lexer, so a ``/*`` or ``//`` inside a literal is not a
+        comment and an unterminated comment runs to the end of the file."""
+        text = self.context.read_view(path, name)
         if text is None:
             if self.context.exists(path):
                 raise UnreadableFile(path)

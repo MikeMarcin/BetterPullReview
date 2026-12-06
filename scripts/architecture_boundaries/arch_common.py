@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 
-from .cmake_dialect import expand_list, strip, strip_block_comments
+from .cmake_dialect import expand_list, strip
 from .gate import Gate, Registry, ScriptStop, say
 
 REGISTRY = Registry()
@@ -148,13 +148,6 @@ def find(text: str, needle: str, *, reverse: bool = False) -> int:
     data = text.encode("utf-8", errors="surrogateescape")
     wanted = needle.encode("utf-8", errors="surrogateescape")
     return data.rfind(wanted) if reverse else data.find(wanted)
-
-
-def code_compact(g: Gate, text: str) -> str:
-    """``bpr_strip_block_comments``, then ``//`` comments to a space, then
-    every whitespace run to one space."""
-    code = g.replace(strip_block_comments(text), "//[^\r\n]*", " ")
-    return compact(g, code)
 
 
 def cmake_list(*items: str) -> list[str]:

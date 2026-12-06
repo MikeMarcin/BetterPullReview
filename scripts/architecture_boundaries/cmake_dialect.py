@@ -22,9 +22,9 @@ patterns verbatim. ``tests/scripts/cmake_dialect_tests.py`` checks all of this
 against vectors the real ``cmake`` produced.
 
 The patterns are run by Python's backtracking engine, not CMake's, so a pattern
-that crashes CMake's recursion on a long input does not crash here; the
-lexer-based views are the long-term fix (RFC-BPR-0135, the comment and literal
-fix).
+that crashes CMake's recursion on a long input does not crash here. Comments
+and literals are not removed with patterns at all: rules that read code alone
+take the engine's lexer views (RFC-BPR-0135, the comment and literal fix).
 """
 
 from __future__ import annotations
@@ -630,24 +630,3 @@ _SPACE = " \t\n\v\f\r"
 def strip(text: str) -> str:
     """``string(STRIP)``: leading and trailing ASCII whitespace."""
     return text.strip(_SPACE)
-
-
-def strip_block_comments(text: str) -> str:
-    """The gate's legacy ``bpr_strip_block_comments``: each ``/*`` through the
-    first ``*/`` after it becomes one space, searching from the left; an
-    unterminated ``/*`` and everything after it stay. It cannot tell a comment
-    from a string literal (RFC-BPR-0135, the comment and literal fix)."""
-    pieces: list[str] = []
-    position = 0
-    while True:
-        start = text.find("/*", position)
-        if start == -1:
-            break
-        end = text.find("*/", start + 2)
-        if end == -1:
-            break
-        pieces.append(text[position:start])
-        pieces.append(" ")
-        position = end + 2
-    pieces.append(text[position:])
-    return "".join(pieces)

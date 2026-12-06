@@ -57,7 +57,8 @@ SEPARATOR = "\x1f"
 # STRINGS   file(STRINGS) of the input's bytes, then foreach IN LISTS
 # STRIP     string(STRIP)
 # TOUPPER   string(TOUPPER)
-# BLOCKS    the gate's bpr_strip_block_comments (copied below verbatim)
+# BLOCKS    the former gate's bpr_strip_block_comments (copied below verbatim),
+#           now only the legacy-views control (boundary_legacy_views.py)
 CASES: list[tuple[str, str, str, str]] = [
     # ^ matches again where the previous non-empty match ended.
     ("MATCHALL", "(^|[^a-z])fork[(]", "fork(fork(", ""),

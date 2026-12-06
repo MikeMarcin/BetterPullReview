@@ -7,7 +7,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 from .arch_common import Gate, app_cmake, count, find, rule, say, substring
-from .cmake_dialect import strip_block_comments, to_upper
+from .cmake_dialect import to_upper
 
 QT_SHADOWED_MEMBERS = ("data", "d_ptr")
 
@@ -17,10 +17,8 @@ def qt_shadowed_members(g: Gate) -> Iterator[str]:
     """[[BPR-1343]] A Qt adapter local, parameter or capture named after a Qt
     base class data member hides it, which MSVC refuses as C4458."""
     for source in g.glob("src/adapters/qt/*.cpp", "src/adapters/qt/*.hpp"):
-        code = strip_block_comments(g.read(source))
-        code = g.replace(code, "//[^\n]*", " ")
-        code = g.replace(code, "'([^'\\\\\n]|\\\\.)'", " ")
-        code = g.replace(code, "\"([^\"\\\\\n]|\\\\.)*\"", " ")
+        # Comments removed and literals emptied by the engine's lexer.
+        code = g.view(source, "bare")
         code = g.replace(code, "(^|[^A-Za-z0-9_])(return|throw|co_return|co_yield|case|else|delete)[ \t]+", "\\1; ")
         for member in QT_SHADOWED_MEMBERS:
             probe = code.replace(f"{member}::", "qualified_name::")
@@ -50,8 +48,7 @@ def desktop_notification(g: Gate) -> Iterator[str]:
     for source in g.glob("src/*.cpp", "src/*.hpp", "src/*.mm"):
         if g.m(g.absolute(source), "/src/adapters/qt/src/system_tray_notification_sink\\.cpp$"):
             continue
-        contents = g.read(source).replace("statusBar()->showMessage", "status_bar_message")
-        contents = g.replace(contents, "//[^\n]*", " ")
+        contents = g.view(source, "code").replace("statusBar()->showMessage", "status_bar_message")
         if g.m(contents, "[.>]showMessage[ \t]*\\("):
             yield say(
                 "Desktop notification submitted outside show_desktop_notification: ",
@@ -179,7 +176,7 @@ def sqlite_add_column(g: Gate) -> Iterator[str]:
     for source in g.glob("src/adapters/sqlite/src/*.cpp", "src/adapters/sqlite/src/*.hpp"):
         if source in SQLITE_ADD_COLUMN_EXEMPT_SOURCES:
             continue
-        contents = to_upper(g.replace(g.read(source), "//[^\r\n]*", ""))
+        contents = to_upper(g.view(source, "code"))
         if g.m(contents, "(^|[^A-Z0-9_])ADD[ \t\r\n\"]+COLUMN([^A-Z0-9_]|$)") or g.m(
             contents, "(^|[^A-Z0-9_])ALTER[ \t\r\n\"]+TABLE[^;]*[^A-Z0-9_]ADD[^A-Z0-9_]"
         ):

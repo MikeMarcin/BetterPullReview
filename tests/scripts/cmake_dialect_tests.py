@@ -45,6 +45,9 @@ cmake_dialect = importlib.util.module_from_spec(_SPEC)
 sys.modules["cmake_dialect"] = cmake_dialect
 _SPEC.loader.exec_module(cmake_dialect)
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from boundary_legacy_views import strip_block_comments  # noqa: E402
+
 VECTORS = json.loads((REPOSITORY_ROOT / "tests" / "scripts" / "cmake_dialect_vectors.json").read_text(encoding="utf-8"))
 SEPARATOR = VECTORS["separator"]
 
@@ -82,7 +85,9 @@ def evaluate(vector: dict, *, prefilter: bool) -> str:
     if operation == "TOUPPER":
         return cmake_dialect.to_upper(text)
     if operation == "BLOCKS":
-        return cmake_dialect.strip_block_comments(text)
+        # The gate's former comment stripping, now only the legacy-views
+        # control (boundary_legacy_views.py).
+        return strip_block_comments(text)
     raise AssertionError(f"unknown operation {operation}")
 
 

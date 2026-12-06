@@ -149,5 +149,37 @@ class AlwaysPassControlTests(unittest.TestCase):
                 self.assertGreater(int(failed.group(1)), 5, outcome.stderr[-2000:])
 
 
+    def test_comment_and_literal_cases_fail_against_the_legacy_views(self):
+        # RFC-BPR-0135 AC06: with the lexer views replaced by the former CMake
+        # gate's comment stripping, every subcase of the comment and literal
+        # cases fails, and each of the five hazards is among the failures.
+        outcome = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(REPOSITORY_ROOT / "tests" / "scripts" / "architecture_boundary_tests.py"),
+                "CommentAndLiteralViewTests",
+            ],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "BPR_BOUNDARY_CHECKER": "legacy-views"},
+        )
+        self.assertNotEqual(outcome.returncode, 0, outcome.stderr[-2000:])
+        failed = re.findall(r"^FAIL: (test_[a-z_]+) ", outcome.stderr, flags=re.MULTILINE)
+        self.assertEqual(
+            sorted(set(failed)),
+            [
+                "test_block_comment_opener_inside_a_string",
+                "test_digit_separators_open_no_character_literal",
+                "test_line_comment_opener_inside_a_string",
+                "test_raw_strings_end_only_at_their_delimiter",
+                "test_unterminated_block_comment_runs_to_the_end_of_the_file",
+            ],
+            outcome.stderr[-2000:],
+        )
+        self.assertEqual(len(failed), 16, outcome.stderr[-2000:])
+        self.assertNotIn("ERROR:", outcome.stderr, outcome.stderr[-2000:])
+
+
 if __name__ == "__main__":
     unittest.main()

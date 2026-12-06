@@ -7158,6 +7158,96 @@ class ArchitectureBoundaryTests(unittest.TestCase):
                     git_target=git_target,
                 )
 
+class CommentAndLiteralViewTests(unittest.TestCase):
+    """RFC-BPR-0135 AC06, the comment and literal fix. The runner, kept-runner,
+    Qt shadowed-member, desktop notification and SQLite rules read the
+    engine's lexer views, which tell a comment from a literal. Each case
+    fails under BPR_BOUNDARY_CHECKER=legacy-views, the CMake script's comment
+    stripping (boundary_legacy_views.py); verify_architecture_boundaries_tests.py
+    requires that."""
+
+    KEPT = "src/app/src/lexer_case.cpp"
+    QT = "src/adapters/qt/src/lexer_case.cpp"
+    SQLITE = "src/adapters/sqlite/src/lexer_store.cpp"
+    UNLIMITED = "A workspace delta always keeps the per-file limit"
+    SHADOW = "Qt adapter declaration hides a Qt base class data member"
+    NOTIFICATION = "Desktop notification submitted outside show_desktop_notification"
+    ADD_COLUMN = "lexer_store.cpp: ALTER TABLE"
+
+    run_check = ArchitectureBoundaryTests.run_check
+    assert_failure = ArchitectureBoundaryTests.assert_failure
+
+    def assert_passes(self, sources: dict[str, str]) -> None:
+        result = self.run_check(sources)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_block_comment_opener_inside_a_string(self) -> None:
+        # The script stripped from the `/*` in the literal to the next `*/`,
+        # hiding the code between.
+        for message, sources in (
+            (self.UNLIMITED, {self.KEPT: 'auto glob = "src/*.cpp";\nrequest.WithoutFileLimit = true;\nauto end = "*/";\n'}),
+            (self.SHADOW, {self.QT: 'auto filter = QStringLiteral("image/*");\nauto* d_ptr = nullptr;\nauto end = "*/";\n'}),
+        ):
+            with self.subTest(sources=sources):
+                self.assert_failure(message, sources)
+
+    def test_unterminated_block_comment_runs_to_the_end_of_the_file(self) -> None:
+        # The script kept an unterminated `/*` and everything after it, and
+        # its line-comment rules kept every block comment.
+        for sources in (
+            {self.KEPT: "int x = 0;\n/* request.WithoutFileLimit = true;\n"},
+            {self.QT: "int x = 0;\n/* auto* d_ptr = nullptr;\n"},
+            {self.QT: "int x = 0;\n/* tray->showMessage(title, body);\n"},
+            {self.SQLITE: 'int x = 0;\n/* detail::execute(db, "ALTER TABLE t ADD COLUMN b");\n'},
+        ):
+            with self.subTest(sources=sources):
+                self.assert_passes(sources)
+
+    def test_line_comment_opener_inside_a_string(self) -> None:
+        # The script removed from the `//` in the literal to the end of the
+        # line, hiding the rest of it.
+        url = 'auto url = QStringLiteral("https://example.com"); '
+        for message, sources in (
+            (self.UNLIMITED, {self.KEPT: url + "request.WithoutFileLimit = true;\n"}),
+            (self.SHADOW, {self.QT: url + "auto* d_ptr = nullptr;\n"}),
+            (self.NOTIFICATION, {self.QT: url + "tray->showMessage(title, url);\n"}),
+            (self.ADD_COLUMN, {self.SQLITE: url + 'detail::execute(db, "ALTER TABLE t ADD COLUMN b");\n'}),
+        ):
+            with self.subTest(sources=sources):
+                self.assert_failure(message, sources)
+
+    def test_raw_strings_end_only_at_their_delimiter(self) -> None:
+        # A raw string's quotes, `/*` and `//` are text, and it may span
+        # lines; the script read it as ordinary quotes on one line.
+        multiline = {self.QT: 'auto help = QStringLiteral(R"(\nint data = 0;\n)");\n'}
+        with self.subTest(sources=multiline):
+            self.assert_passes(multiline)
+        for message, sources in (
+            (self.UNLIMITED, {self.KEPT: 'auto a = R"x(say "/*" )" here)x";\nrequest.WithoutFileLimit = true;\nauto b = R"(*/)";\n'}),
+            (self.NOTIFICATION, {self.QT: 'auto a = R"(a//b)"; tray->showMessage(title, body);\n'}),
+        ):
+            with self.subTest(sources=sources):
+                self.assert_failure(message, sources)
+
+    def test_digit_separators_open_no_character_literal(self) -> None:
+        # A `'` inside a number is a digit separator. Read as a character
+        # literal it would run to the end of the line, emptying the rest of a
+        # line in the Qt rule's view and hiding a comment opener from the
+        # others; the script, which never reads `'`, hid code from the `//`
+        # in a URL on and kept every block comment.
+        url = '"https://example.com"; '
+        for message, sources in (
+            (self.UNLIMITED, {self.KEPT: "auto bytes = 32'768; auto url = " + url + "request.WithoutFileLimit = true;\n"}),
+            (self.SHADOW, {self.QT: "auto limit = 1'000; auto url = " + url + "auto* d_ptr = nullptr;\n"}),
+        ):
+            with self.subTest(sources=sources):
+                self.assert_failure(message, sources)
+        commented = {self.QT: "auto mask = 0b1010'0101; /* tray->showMessage(title, body); */\n"}
+        with self.subTest(sources=commented):
+            self.assert_passes(commented)
+        self.assert_passes({self.QT: "auto n = 0x1'2'3; auto quote = '\"'; auto text = \"data = 1;\";\n"})
+
+
 def main() -> int:
     # The cases run serially in this process: each builds its tree in memory
     # and calls the checker directly (RFC-BPR-0135). A selection (a case

@@ -12,7 +12,11 @@ Every registered rule must be fired by some case or exempted with a reason in
 
 ``BPR_BOUNDARY_CHECKER=always-pass`` is the negative control (AC05): the
 checker is replaced by one that passes every tree, in process and on disk,
-and each contract must then fail.
+and each contract must then fail. ``BPR_BOUNDARY_CHECKER=legacy-views`` is the
+comment and literal fix's control (AC06): every case runs in process with the
+lexer views the gate reads replaced by the CMake script's own comment
+stripping (``boundary_legacy_views.py``), and the contract's comment and
+literal cases must then fail.
 
 The checker needs Python 3.13 and the pinned cpp-architecture-rules skill
 deployed under ``.agents/skills`` (``mask repair``).
@@ -23,7 +27,8 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
 
@@ -34,13 +39,48 @@ from scripts.contained_temporary_support import contained_temporary_directory  #
 ENTRY = REPOSITORY_ROOT / "scripts" / "verify_architecture_boundaries.py"
 ENGINE_SCRIPTS = REPOSITORY_ROOT / ".agents" / "skills" / "cpp-architecture-rules" / "scripts"
 ALWAYS_PASS = "always-pass"
+LEGACY_VIEWS = "legacy-views"
+
+
+def _selected() -> str:
+    selected = os.environ.get("BPR_BOUNDARY_CHECKER") or ""
+    if selected not in ("", ALWAYS_PASS, LEGACY_VIEWS):
+        raise ValueError(
+            f"BPR_BOUNDARY_CHECKER may only be {ALWAYS_PASS!r} or {LEGACY_VIEWS!r}, not {selected!r}"
+        )
+    return selected
 
 
 def always_pass() -> bool:
-    selected = os.environ.get("BPR_BOUNDARY_CHECKER")
-    if selected not in (None, "", ALWAYS_PASS):
-        raise ValueError(f"BPR_BOUNDARY_CHECKER may only be {ALWAYS_PASS!r}, not {selected!r}")
-    return selected == ALWAYS_PASS
+    return _selected() == ALWAYS_PASS
+
+
+def legacy_views() -> bool:
+    return _selected() == LEGACY_VIEWS
+
+
+@contextmanager
+def _views_for_this_run() -> Iterator[None]:
+    """Under ``legacy-views``, the gate's lexer views become the CMake
+    script's comment stripping for the run; otherwise nothing changes."""
+    if not legacy_views():
+        yield
+        return
+    from architecture_boundaries.gate import Gate
+    from boundary_legacy_views import LEGACY_VIEWS as DERIVED, legacy_view
+
+    lexer_view = Gate.view
+
+    def view(self, path: str, name: str) -> str:
+        if name not in DERIVED:
+            return lexer_view(self, path, name)
+        return legacy_view(lexer_view(self, path, "raw"), name)
+
+    Gate.view = view
+    try:
+        yield
+    finally:
+        Gate.view = lexer_view
 
 
 @cache
@@ -83,9 +123,10 @@ def run_gate(
     if always_pass():
         return subprocess.CompletedProcess(["<always pass>", gate], 0, f"{gate}: 0 violations\n", "")
     gates, harness = _rule_sets()
-    outcome = harness.run_check(gates[gate], dict(files), prefilter=prefilter)
+    with _views_for_this_run():
+        outcome = harness.run_check(gates[gate], dict(files), prefilter=prefilter)
     record_fired(gate, outcome.result)
-    if not on_disk:
+    if not on_disk or legacy_views():
         return subprocess.CompletedProcess(["<in process>", gate], outcome.returncode, outcome.stdout, outcome.stderr)
     with contained_temporary_directory() as temporary_directory:
         root = Path(temporary_directory)
