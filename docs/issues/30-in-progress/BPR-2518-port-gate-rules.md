@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2518"
 title: "Port both gates' rules to scripts/architecture_boundaries with stable IDs and in-process contracts"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0135"]
 depends_on: ["BPR-2517"]
 priority: "P2"
