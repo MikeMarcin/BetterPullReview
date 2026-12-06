@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2521"
 title: "Pin the engine, switch the CTest rows and delete the CMake gate scripts"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0135"]
 depends_on: ["BPR-2519","BPR-2520"]
 priority: "P2"
