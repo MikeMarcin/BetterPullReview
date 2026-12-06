@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2523"
 title: "Record the checker's hostile-input, timing and pinned-install evidence on Windows and Ubuntu 26.04"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0135"]
 depends_on: ["BPR-2521"]
 priority: "P2"
