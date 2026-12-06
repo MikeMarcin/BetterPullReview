@@ -184,15 +184,18 @@ namespace {
 				std::cout << "chose " << aName.toStdString() << " scope shown=" << scoped << ": " << tab->review_scope_notice()->text().toStdString() << '\n';
 			};
 			const auto ask = [&](const QString& aQuestion, const std::string& aWhat) -> std::size_t {
-				const auto aTurn = tab->turn_count();
-				// Typed into the Agent tab's question field and sent. A send
-				// before the window lent the session its authority is refused
-				// and said, and is sent again, as the fixture guard course does.
-				auto asking = QElapsedTimer{ };
+				// Selecting an agent can load its conversation. Wait for the
+				// public control to offer Send before trying the question.
+				tab->question_editor()->setPlainText(aQuestion);
+				wait([&] { return tab->ready_to_send() && tab->ask_button()->isEnabled(); }, aWhat + ": the Agent tab can send");
+				// Retry if the window has yet to lend the session its authority.
+				const auto aTurn  = tab->turn_count();
+				auto       asking = QElapsedTimer{ };
 				asking.start();
-				while (tab->turn_count() == aTurn && tab->state() != qt::agent_tab_state::working && asking.elapsed() < 30000) {
-					tab->question_editor()->setPlainText(aQuestion);
-					QApplication::processEvents();
+				while (tab->turn_count() == aTurn && tab->state() != qt::agent_tab_state::working && asking.elapsed() < e2e::default_agent_budget.count()) {
+					if (tab->question_editor()->toPlainText() != aQuestion) {
+						tab->question_editor()->setPlainText(aQuestion);
+					}
 					tab->ask_button()->click();
 					static_cast<void>(e2e::wait_until_plain([&] { return tab->state() == qt::agent_tab_state::working || tab->turn_count() > aTurn; }, std::chrono::milliseconds{ 1500 }));
 				}
