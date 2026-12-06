@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""The CMake-dialect translator reproduces what the real cmake produced.
+
+``tests/scripts/cmake_dialect_vectors.json`` was written by
+``tests/scripts/generate_cmake_dialect_vectors.py`` from ``cmake -P`` (its
+version is recorded in the file); this test holds
+``scripts/architecture_boundaries/cmake_dialect.py`` to every vector, so the
+faithful port of the boundary gates (RFC-BPR-0135) reads patterns, lists and
+``file(STRINGS)`` as CMake does. It needs no cmake to run.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+import unittest
+from pathlib import Path
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+# Loaded by path: the translator needs neither cmake nor the rules engine.
+_SPEC = importlib.util.spec_from_file_location(
+    "cmake_dialect", REPOSITORY_ROOT / "scripts" / "architecture_boundaries" / "cmake_dialect.py"
+)
+cmake_dialect = importlib.util.module_from_spec(_SPEC)
+sys.modules["cmake_dialect"] = cmake_dialect
+_SPEC.loader.exec_module(cmake_dialect)
+
+VECTORS = json.loads((REPOSITORY_ROOT / "tests" / "scripts" / "cmake_dialect_vectors.json").read_text(encoding="utf-8"))
+SEPARATOR = VECTORS["separator"]
+
+
+def items(values: list[str]) -> str:
+    return "".join(SEPARATOR + value for value in values)
+
+
+def evaluate(vector: dict, *, prefilter: bool) -> str:
+    operation = vector["operation"]
+    pattern = vector["pattern"]
+    text = vector["input"]
+    if operation == "MATCHES":
+        found = cmake_dialect.compile(pattern).search(text, prefilter=prefilter)
+        if found is None:
+            return "0" + SEPARATOR * 10
+        return "1" + "".join(SEPARATOR + found.group(number) for number in range(10))
+    if operation == "MATCH":
+        found = cmake_dialect.compile(pattern).search(text, prefilter=prefilter)
+        return "" if found is None else found.group(0)
+    if operation == "MATCHALL":
+        return cmake_dialect.compile(pattern).matchall(text, prefilter=prefilter)
+    if operation == "REPLACE":
+        return cmake_dialect.compile(pattern).replace(text, vector["replacement"], prefilter=prefilter)
+    if operation == "LIST":
+        return items(cmake_dialect.expand_list(text, keep_empty=True))
+    if operation == "LENGTH":
+        return str(len(cmake_dialect.expand_list(text, keep_empty=True)))
+    if operation == "ARGN":
+        return cmake_dialect.join_message(text)
+    if operation == "STRINGS":
+        return items(cmake_dialect.file_strings(text))
+    if operation == "STRIP":
+        return cmake_dialect.strip(text)
+    if operation == "TOUPPER":
+        return cmake_dialect.to_upper(text)
+    if operation == "BLOCKS":
+        return cmake_dialect.strip_block_comments(text)
+    raise AssertionError(f"unknown operation {operation}")
+
+
+class CMakeDialectVectorTests(unittest.TestCase):
+    def test_every_vector_matches_cmake(self) -> None:
+        self.assertGreater(len(VECTORS["vectors"]), 50)
+        for prefilter in (True, False):
+            for vector in VECTORS["vectors"]:
+                with self.subTest(prefilter=prefilter, **{key: vector[key] for key in ("operation", "pattern", "input")}):
+                    self.assertEqual(evaluate(vector, prefilter=prefilter), vector["output"])
+
+    def test_every_operation_is_covered(self) -> None:
+        operations = {vector["operation"] for vector in VECTORS["vectors"]}
+        self.assertEqual(
+            operations,
+            {"MATCHES", "MATCH", "MATCHALL", "REPLACE", "LIST", "LENGTH", "ARGN", "STRINGS", "STRIP", "TOUPPER", "BLOCKS"},
+        )
+
+
+class CMakeDialectTranslationTests(unittest.TestCase):
+    def test_dialect_traits_translate(self) -> None:
+        self.assertEqual(cmake_dialect.translate("a$"), r"a\Z")
+        self.assertEqual(cmake_dialect.translate("a{2}"), r"a\{2\}")
+        self.assertEqual(cmake_dialect.translate("[\\]"), r"[\\]")
+        self.assertEqual(cmake_dialect.translate("\\d"), "d")
+
+    def test_refused_patterns_raise(self) -> None:
+        for pattern in ("(", "a)", "[a", "*a", "a**", "\\"):
+            with self.subTest(pattern=pattern), self.assertRaises(cmake_dialect.CMakeRegexError):
+                cmake_dialect.compile(pattern)
+
+    def test_required_literal_is_sound(self) -> None:
+        self.assertEqual(cmake_dialect.compile("(^|[^A-Za-z0-9_])QProcess([^A-Za-z0-9_]|$)").literal, "QProcess")
+        self.assertEqual(cmake_dialect.compile("add_subdirectory\\([ \t]*git").literal, "add_subdirectory(")
+        self.assertEqual(cmake_dialect.compile("ab?c").literal, "a")
+        self.assertEqual(cmake_dialect.compile("a|bcd").literal, "")
+        self.assertEqual(cmake_dialect.compile("x(abc)+y").literal, "abc")
+        self.assertEqual(cmake_dialect.compile("(abc)*").literal, "")
+
+    def test_caret_after_consumption_falls_back_to_slicing(self) -> None:
+        regex = cmake_dialect.compile("x(^|y)z")
+        self.assertEqual(regex.matchall("xz"), "")
+        self.assertEqual(regex.matchall("xyzxyz"), "xyz;xyz")
+
+
+if __name__ == "__main__":
+    unittest.main()

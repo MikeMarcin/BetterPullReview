@@ -1,0 +1,631 @@
+{
+ "schema": "bpr.cmake-dialect-vectors.v1",
+ "generator": "tests/scripts/generate_cmake_dialect_vectors.py",
+ "cmake": "cmake version 4.4.4",
+ "separator": "\u001f",
+ "vectors": [
+  {
+   "operation": "MATCHALL",
+   "pattern": "(^|[^a-z])fork[(]",
+   "input": "fork(fork(",
+   "replacement": "",
+   "output": "fork(;fork("
+  },
+  {
+   "operation": "MATCHALL",
+   "pattern": "(^|[^A-Za-z0-9_.>:])(::)?fork[ \t\r\n]*\\(",
+   "input": "fork(fork( fork(",
+   "replacement": "",
+   "output": "fork(;fork(; fork("
+  },
+  {
+   "operation": "MATCHALL",
+   "pattern": "^a",
+   "input": "aab",
+   "replacement": "",
+   "output": "a;a"
+  },
+  {
+   "operation": "MATCHALL",
+   "pattern": "^a",
+   "input": "aba",
+   "replacement": "",
+   "output": "a"
+  },
+  {
+   "operation": "MATCHALL",
+   "pattern": "^",
+   "input": "abc",
+   "replacement": "",
+   "output": ""
+  },
+  {
+   "operation": "MATCHALL",
+   "pattern": "^a*",
+   "input": "aabaa",
+   "replacement": "",
+   "output": "aa;"
+  },
+  {
+   "operation": "MATCHALL",
+   "pattern": "a^b",
+   "input": "ab",
+   "replacement": "",
+   "output": ""
+  },
+  {
+   "operation": "MATCHALL",
+   "pattern": "(x|^)a",
+   "input": "aaxa",
+   "replacement": "",
+   "output": "a;a;xa"
+  },
+  {
+   "operation": "REPLACE",
+   "pattern": "^a",
+   "input": "aaba",
+   "replacement": "X",
+   "output": "XXba"
+  },
+  {
+   "operation": "REPLACE",
+   "pattern": "^",
+   "input": "abc",
+   "replacement": "<\\0>",
+   "output": "<>abc"
+  },
+  {
+   "operation": "REPLACE",
+   "pattern": "^a*",
+   "input": "aab",
+   "replacement": "<\\0>",
+   "output": "<aa><>b"
+  },
+  {
+   "operation": "REPLACE",
+   "pattern": "(^|[^A-Za-z0-9_])fs::",
+   "input": "fs::a fs::b(fs::c",
+   "replacement": "\\1std::filesystem::",
+   "output": "std::filesystem::a std::filesystem::b(std::filesystem::c"
+  },
+  {
+   "operation": "REPLACE",
+   "pattern": "(^|[^A-Za-z0-9_:])thread([^A-Za-z0-9_]|$)",
+   "input": "thread thread\nthread",
+   "replacement": "\\1std::thread\\2",
+   "output": "std::thread std::thread\nstd::thread"
+  },
+  {
+   "operation": "MATCHES",
+   "pattern": "(^|[^a-z])fork[(]",
+   "input": "xfork(",
+   "replacement": "",
+   "output": "0\u001f\u001f\u001f\u001f\u001f\u001f\u001f\u001f\u001f\u001f"
+  },
+  {
+   "operation": "MATCHES",
+   "pattern": "^fork",
+   "input": "xfork",
+   "replacement": "",
+   "output": "0\u001f\u001f\u001f\u001f\u001f\u001f\u001f\u001f\u001f\u001f"
+  },
+  {
+   "operation": "MATCHALL",
+   "pattern": "a*",
+   "input": "baaac",
+   "replacement": "",
+   "output": ";aaa;;"
+  },
+  {
+   "operation": "MATCHALL",
+   "pattern": "a*",
+   "input": "baa",
+   "replacement": "",
+   "output": ";aa;"
+  },
+  {
+   "operation": "MATCHALL",
+   "pattern": "x*",
+   "input": "abc",
+   "replacement": "",
+   "output": ";;;"
+  },
+  {
+   "operation": "MATCHALL",
+   "pattern": "x|",
+   "input": "ab",
+   "replacement": "",
+   "output": ";;"
+  },
+  {
+   "operation": "MATCHALL",
+   "pattern": "b*$",
+   "input": "abb",
+   "replacement": "",
+   "output": "bb;"
+  },
+  {
+   "operation": "REPLACE",
+   "pattern": "a*",
+   "input": "baaac",
+   "replacement": "<\\0>",
+   "output": "<>b<aaa><>c<>"
+  },
+  {
+   "operation": "REPLACE",
+   "pattern": "[ \t]*",
+   "input": "a b  c",
+   "replacement": "-",
+   "output": "-a--b--c-"
+  },
+  {
+   "operation": "REPLACE",
+   "pattern": "$",
+   "input": "ab",
+   "replacement": "<\\0>",
+   "output": "ab<>"
+  },
+  {
+   "operation": "REPLACE",
+   "pattern": "[ \t\r\n]+",
+   "input": "a \t\nb\n",
+   "replacement": " ",
+   "output": "a b "
+  },
+  {
+   "operation": "MATCH",
+   "pattern": "a.b",
+   "input": "a\nb",
+   "replacement": "",
+   "output": "a\nb"
+  },
+  {
+   "operation": "MATCH",
+   "pattern": "a[^x]b",
+   "input": "a\nb",
+   "replacement": "",
+   "output": "a\nb"
+  },
+  {
+   "operation": "MATCH",
+   "pattern": "a$",
+   "input": "a\n",
+   "replacement": "",
+   "output": ""
+  },
+  {
+   "operation": "MATCH",
+   "pattern": "a$",
+   "input": "a\nba",
+   "replacement": "",
+   "output": "a"
+  },
+  {
+   "operation": "MATCHES",
+   "pattern": "x[^;]*;",
+   "input": "x\n\n;",
+   "replacement": "",
+   "output": "1\u001fx\n\n;\u001f\u001f\u001f\u001f\u001f\u001f\u001f\u001f\u001f"
+  },
+  {
+   "operation": "MATCH",
+   "pattern": "a{2}",
+   "input": "aa a{2}",
+   "replacement": "",
+   "output": "a{2}"
+  },
+  {
+   "operation": "MATCH",
+   "pattern": "\\{[^}]*\\}",
+   "input": "QFileInfo{path}.fileName()",
+   "replacement": "",
+   "output": "{path}"
+  },
+  {
+   "operation": "MATCH",
+   "pattern": "[{]",
+   "input": "a{",
+   "replacement": "",
+   "output": "{"
+  },
+  {
+   "operation": "MATCH",
+   "pattern": "[\\]+",
+   "input": "x\\\\y",
+   "replacement": "",
+   "output": "\\\\"
+  },
+  {
+   "operation": "MATCH",
+   "pattern": "[\\.]+",
+   "input": "a\\.\\b",
+   "replacement": "",
+   "output": "\\.\\"
+  },
+  {
+   "operation": "MATCH",
+   "pattern": "\\n",
+   "input": "xny\n",
+   "replacement": "",
+   "output": "n"
+  },
+  {
+   "operation": "MATCH",
+   "pattern": "\\d",
+   "input": "1d",
+   "replacement": "",
+   "output": "d"
+  },
+  {
+   "operation": "MATCH",
+   "pattern": "\\.",
+   "input": "a.b",
+   "replacement": "",
+   "output": "."
+  },
+  {
+   "operation": "MATCH",
+   "pattern": "\\(\\)",
+   "input": "f()",
+   "replacement": "",
+   "output": "()"
+  },
+  {
+   "operation": "MATCH",
+   "pattern": "[]a]+",
+   "input": "x]a]y",
+   "replacement": "",
+   "output": "]a]"
+  },
+  {
+   "operation": "MATCH",
+   "pattern": "[^]a]+",
+   "input": "]xy]",
+   "replacement": "",
+   "output": "xy"
+  },
+  {
+   "operation": "MATCH",
+   "pattern": "[-a]+",
+   "input": "x-a-y",
+   "replacement": "",
+   "output": "-a-"
+  },
+  {
+   "operation": "MATCH",
+   "pattern": "[a-]+",
+   "input": "x-a-y",
+   "replacement": "",
+   "output": "-a-"
+  },
+  {
+   "operation": "MATCH",
+   "pattern": "[a-c-e]+",
+   "input": "xabcde-y",
+   "replacement": "",
+   "output": "abcde"
+  },
+  {
+   "operation": "MATCH",
+   "pattern": "[[]+",
+   "input": "a[[b",
+   "replacement": "",
+   "output": "[["
+  },
+  {
+   "operation": "MATCH",
+   "pattern": "[A-Za-z0-9_]+",
+   "input": "  word_1 ",
+   "replacement": "",
+   "output": "word_1"
+  },
+  {
+   "operation": "MATCH",
+   "pattern": "[&* \t\r\n]+",
+   "input": "a & *\tb",
+   "replacement": "",
+   "output": " & *\t"
+  },
+  {
+   "operation": "MATCH",
+   "pattern": "a|ab",
+   "input": "ab",
+   "replacement": "",
+   "output": "a"
+  },
+  {
+   "operation": "MATCH",
+   "pattern": "(a|ab)(c|bcd)",
+   "input": "abcd",
+   "replacement": "",
+   "output": "abcd"
+  },
+  {
+   "operation": "MATCHES",
+   "pattern": "(QFile|QDir)([^A-Za-z0-9_]|$)",
+   "input": "QDirIterator QDir",
+   "replacement": "",
+   "output": "1\u001fQDir\u001fQDir\u001f\u001f\u001f\u001f\u001f\u001f\u001f\u001f"
+  },
+  {
+   "operation": "MATCHES",
+   "pattern": "^using[ \t\r\n]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t\r\n]*(.*)[ \t]*$",
+   "input": "using clock_alias = std::chrono::system_clock;",
+   "replacement": "",
+   "output": "1\u001fusing clock_alias = std::chrono::system_clock;\u001fclock_alias\u001fstd::chrono::system_clock;\u001f\u001f\u001f\u001f\u001f\u001f\u001f"
+  },
+  {
+   "operation": "MATCHES",
+   "pattern": "(a)|(b)",
+   "input": "b",
+   "replacement": "",
+   "output": "1\u001fb\u001f\u001fb\u001f\u001f\u001f\u001f\u001f\u001f\u001f"
+  },
+  {
+   "operation": "MATCHES",
+   "pattern": "(a(b)?)+",
+   "input": "aab",
+   "replacement": "",
+   "output": "1\u001faab\u001fab\u001fb\u001f\u001f\u001f\u001f\u001f\u001f\u001f"
+  },
+  {
+   "operation": "REPLACE",
+   "pattern": "namespace[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*=.*",
+   "input": "namespace fs = std::filesystem;",
+   "replacement": "\\1",
+   "output": "fs"
+  },
+  {
+   "operation": "REPLACE",
+   "pattern": ".*=[ \t\r\n]*(::)?(std(::[A-Za-z_]+)?)[ \t]*$",
+   "input": "namespace ch = ::std::chrono",
+   "replacement": "\\2",
+   "output": "std::chrono"
+  },
+  {
+   "operation": "REPLACE",
+   "pattern": "(a)",
+   "input": "xay",
+   "replacement": "\\1\\n\\\\",
+   "output": "xa\n\\y"
+  },
+  {
+   "operation": "REPLACE",
+   "pattern": ".*::",
+   "input": "std::this_thread::sleep_for",
+   "replacement": "",
+   "output": "sleep_for"
+  },
+  {
+   "operation": "REPLACE",
+   "pattern": ".*[^A-Za-z0-9_]([A-Za-z_][A-Za-z0-9_]*)$",
+   "input": "std::ifstream& input",
+   "replacement": "\\1",
+   "output": "input"
+  },
+  {
+   "operation": "MATCH",
+   "pattern": "target_link_libraries[ \t]*\\([^)]*\\)",
+   "input": "target_link_libraries(a $<$<BOOL:ON>:fmt>) x)",
+   "replacement": "",
+   "output": "target_link_libraries(a $<$<BOOL:ON>:fmt>)"
+  },
+  {
+   "operation": "MATCHALL",
+   "pattern": "target_link_libraries[ \t]*\\([^)]*\\)",
+   "input": "target_link_libraries(a b)\ntarget_link_libraries( c\n d )",
+   "replacement": "",
+   "output": "target_link_libraries(a b);target_link_libraries( c\n d )"
+  },
+  {
+   "operation": "MATCH",
+   "pattern": "\"([^\"\\\n]|\\.)*\"",
+   "input": "x \"a\\\"b\" y",
+   "replacement": "",
+   "output": "\"b\""
+  },
+  {
+   "operation": "MATCHALL",
+   "pattern": "\"([^\"\\\n]|\\.)*\"",
+   "input": "\"a\" \"b;c\" \"d",
+   "replacement": "",
+   "output": "\"a\";\"b;c\""
+  },
+  {
+   "operation": "LIST",
+   "pattern": "",
+   "input": "a;b;;c",
+   "replacement": "",
+   "output": "\u001fa\u001fb\u001f\u001fc"
+  },
+  {
+   "operation": "LIST",
+   "pattern": "",
+   "input": "a\\;b;c",
+   "replacement": "",
+   "output": "\u001fa;b\u001fc"
+  },
+  {
+   "operation": "LIST",
+   "pattern": "",
+   "input": "[a;b];c",
+   "replacement": "",
+   "output": "\u001f[a;b]\u001fc"
+  },
+  {
+   "operation": "LIST",
+   "pattern": "",
+   "input": "a]b;c;d",
+   "replacement": "",
+   "output": "\u001fa]b;c;d"
+  },
+  {
+   "operation": "LIST",
+   "pattern": "",
+   "input": "[[a];b];c",
+   "replacement": "",
+   "output": "\u001f[[a];b]\u001fc"
+  },
+  {
+   "operation": "LIST",
+   "pattern": "",
+   "input": ";a;",
+   "replacement": "",
+   "output": "\u001f\u001fa\u001f"
+  },
+  {
+   "operation": "LIST",
+   "pattern": "",
+   "input": "",
+   "replacement": "",
+   "output": ""
+  },
+  {
+   "operation": "LIST",
+   "pattern": "",
+   "input": "x\\y;z",
+   "replacement": "",
+   "output": "\u001fx\\y\u001fz"
+  },
+  {
+   "operation": "LENGTH",
+   "pattern": "",
+   "input": "a;b;;c",
+   "replacement": "",
+   "output": "4"
+  },
+  {
+   "operation": "LENGTH",
+   "pattern": "",
+   "input": "[x;y];z",
+   "replacement": "",
+   "output": "2"
+  },
+  {
+   "operation": "LENGTH",
+   "pattern": "",
+   "input": "",
+   "replacement": "",
+   "output": "0"
+  },
+  {
+   "operation": "LENGTH",
+   "pattern": "",
+   "input": ";",
+   "replacement": "",
+   "output": "2"
+  },
+  {
+   "operation": "ARGN",
+   "pattern": "",
+   "input": "pattern [^;{}]+ in;file",
+   "replacement": "",
+   "output": "pattern [^;{}]+ infile"
+  },
+  {
+   "operation": "ARGN",
+   "pattern": "",
+   "input": "a;b;;c",
+   "replacement": "",
+   "output": "abc"
+  },
+  {
+   "operation": "ARGN",
+   "pattern": "",
+   "input": "unbalanced [ ; x",
+   "replacement": "",
+   "output": "unbalanced [ ; x"
+  },
+  {
+   "operation": "STRINGS",
+   "pattern": "",
+   "input": "a;b\r\n\n  [x\ny]\n\tz\u0001w\n\u00e9t\nlast",
+   "replacement": "",
+   "output": "\u001fa;b\u001f\u001f  [x;y]\u001f\tz\u001fw\u001ft\u001flast"
+  },
+  {
+   "operation": "STRINGS",
+   "pattern": "",
+   "input": "if(APPLE)\n  x()\nendif()\n",
+   "replacement": "",
+   "output": "\u001fif(APPLE)\u001f  x()\u001fendif()"
+  },
+  {
+   "operation": "STRINGS",
+   "pattern": "",
+   "input": "one\n\n\ntwo",
+   "replacement": "",
+   "output": "\u001fone\u001f\u001f\u001ftwo"
+  },
+  {
+   "operation": "STRINGS",
+   "pattern": "",
+   "input": "lone\rcr\n",
+   "replacement": "",
+   "output": "\u001flonecr"
+  },
+  {
+   "operation": "STRIP",
+   "pattern": "",
+   "input": " \t\n a b \r\n\u000b\f",
+   "replacement": "",
+   "output": "a b"
+  },
+  {
+   "operation": "STRIP",
+   "pattern": "",
+   "input": "\u0001x\u0001",
+   "replacement": "",
+   "output": "\u0001x\u0001"
+  },
+  {
+   "operation": "TOUPPER",
+   "pattern": "",
+   "input": "abc_\u00e9z",
+   "replacement": "",
+   "output": "ABC_\u00e9Z"
+  },
+  {
+   "operation": "BLOCKS",
+   "pattern": "",
+   "input": "a /* b */ c /* d */e",
+   "replacement": "",
+   "output": "a   c  e"
+  },
+  {
+   "operation": "BLOCKS",
+   "pattern": "",
+   "input": "a /* b /* c */ d */ e",
+   "replacement": "",
+   "output": "a   d */ e"
+  },
+  {
+   "operation": "BLOCKS",
+   "pattern": "",
+   "input": "x \"/*\" y */ z",
+   "replacement": "",
+   "output": "x \"  z"
+  },
+  {
+   "operation": "BLOCKS",
+   "pattern": "",
+   "input": "a /* unterminated",
+   "replacement": "",
+   "output": "a /* unterminated"
+  },
+  {
+   "operation": "BLOCKS",
+   "pattern": "",
+   "input": "a /* b */ c /* unterminated */ ok /* open",
+   "replacement": "",
+   "output": "a   c   ok /* open"
+  },
+  {
+   "operation": "BLOCKS",
+   "pattern": "",
+   "input": "/**/x/*/y*/",
+   "replacement": "",
+   "output": " x "
+  }
+ ]
+}
