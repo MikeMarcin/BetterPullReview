@@ -3,40 +3,24 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-import shutil
 import subprocess
 import unittest
 
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from scripts.contained_temporary_support import contained_temporary_directory  # noqa: E402
-
-REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
-VERIFY_SCRIPT = REPOSITORY_ROOT / "cmake" / "VerifyCoreBoundary.cmake"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from boundary_checker_support import run_gate  # noqa: E402
 
 
 class CoreBoundaryTests(unittest.TestCase):
+    # BPR_BOUNDARY_CHECKER picks the CMake script or the Python checker
+    # (RFC-BPR-0135); see boundary_checker_support.py.
     def run_check(self, source: str, cmake: str | None = None,
-                  source_path: str = "src/core/policy.cpp") -> subprocess.CompletedProcess[str]:
-        with contained_temporary_directory() as temporary_directory:
-            root = Path(temporary_directory)
-            core_source = root / source_path
-            core_source.parent.mkdir(parents=True)
-            core_source.write_text(source, encoding="utf-8")
-            if cmake is not None:
-                (root / "src/core/CMakeLists.txt").write_text(cmake, encoding="utf-8")
-
-            return subprocess.run(
-                [
-                    shutil.which("cmake") or "cmake",
-                    f"-DBPR_ROOT={root}",
-                    "-P",
-                    str(VERIFY_SCRIPT),
-                ],
-                check=False,
-                capture_output=True,
-                text=True,
-            )
+                  source_path: str = "src/core/policy.cpp",
+                  *, on_disk: bool = False) -> subprocess.CompletedProcess[str]:
+        files = {source_path: source}
+        if cmake is not None:
+            files["src/core/CMakeLists.txt"] = cmake
+        return run_gate("core", files, on_disk=on_disk)
 
     def assert_rejected(self, source: str) -> None:
         result = self.run_check(source)
@@ -47,10 +31,12 @@ class CoreBoundaryTests(unittest.TestCase):
         )
 
     def test_standard_domain_code_is_allowed(self) -> None:
+        # Through the command on a staged tree: exit 0 is the command's.
         result = self.run_check(
             "#include <cstdint>\n"
             "#include <string>\n"
-            "struct identity { std::uint64_t Value; std::string Label; };\n"
+            "struct identity { std::uint64_t Value; std::string Label; };\n",
+            on_disk=True,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 

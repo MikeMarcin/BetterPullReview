@@ -13,7 +13,4 @@ GATES = {
     "core": build_core,
 }
 
-UNPORTED = {
-    "architecture": "no rule of cmake/VerifyArchitectureBoundaries.cmake is ported yet",
-    "core": "only core.link-targets of cmake/VerifyCoreBoundary.cmake is ported",
-}
+UNPORTED: dict[str, str] = {}

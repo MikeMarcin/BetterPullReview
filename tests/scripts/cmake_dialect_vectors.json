@@ -369,6 +369,34 @@
    "output": "1\u001faab\u001fab\u001fb\u001f\u001f\u001f\u001f\u001f\u001f\u001f"
   },
   {
+   "operation": "MATCHES",
+   "pattern": "(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)(l)",
+   "input": "abcdefghijkl",
+   "replacement": "",
+   "output": "1\u001fabcdefghijkl\u001fa\u001fb\u001fc\u001fd\u001fe\u001ff\u001fg\u001fh\u001fi"
+  },
+  {
+   "operation": "REPLACE",
+   "pattern": "(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)(l)",
+   "input": "abcdefghijkl",
+   "replacement": "\\9-\\1",
+   "output": "i-a"
+  },
+  {
+   "operation": "MATCHES",
+   "pattern": "",
+   "input": "abc",
+   "replacement": "",
+   "output": "1\u001f\u001f\u001f\u001f\u001f\u001f\u001f\u001f\u001f\u001f"
+  },
+  {
+   "operation": "MATCHALL",
+   "pattern": "",
+   "input": "ab",
+   "replacement": "",
+   "output": ";;"
+  },
+  {
    "operation": "REPLACE",
    "pattern": "namespace[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*=.*",
    "input": "namespace fs = std::filesystem;",

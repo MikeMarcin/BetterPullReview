@@ -128,9 +128,8 @@ class _Parser:
         character = self.peek()
         self.position += 1
         if character == "(":
+            # CMake compiles any number of groups; only 1-9 are reported.
             self.groups += 1
-            if self.groups > 9:
-                raise self.fail("too many ()")
             branches = self.alternation()
             if self.peek() != ")":
                 raise self.fail("unmatched parentheses")
@@ -315,7 +314,7 @@ class Match:
     groups: tuple[str, ...]
 
     def group(self, number: int = 0) -> str:
-        return self.groups[number] if number < len(self.groups) else ""
+        return self.groups[number] if number < len(self.groups) and number <= 9 else ""
 
 
 def _match(found: re.Match[str], offset: int = 0) -> Match:

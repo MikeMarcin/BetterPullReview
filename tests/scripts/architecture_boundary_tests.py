@@ -15,6 +15,9 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scripts.contained_temporary_support import contained_temporary_directory  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from boundary_checker_support import run_gate  # noqa: E402
+
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 VERIFY_SCRIPT = REPOSITORY_ROOT / "cmake" / "VerifyArchitectureBoundaries.cmake"
 DESIGNATED_LIVE_TEST_NETWORK_RUNNER = (
@@ -1364,108 +1367,86 @@ class ArchitectureBoundaryTests(unittest.TestCase):
         omit_process_runner: bool = False,
         omit_cli_transport: bool = False,
         omit_paths: tuple[str, ...] = (),
+        on_disk: bool = False,
     ) -> subprocess.CompletedProcess[str]:
-        with contained_temporary_directory() as temporary_directory:
-            root = Path(temporary_directory)
-            files = {
-                "CMakeLists.txt": "",
-                "cmake/BprDependencies.cmake": DEPENDENCIES_TARGET,
-                "src/core/CMakeLists.txt":
-                    "add_library(better_pull_review_core "
-                    "src/agent_profile.cpp)\n",
-                "src/application/CMakeLists.txt": "",
-                "src/app/CMakeLists.txt": APP_FIXTURE_AGENT_TARGET,
-                "src/adapters/CMakeLists.txt": adapter_root,
-                "src/adapters/github/CMakeLists.txt": github_target,
-                "src/adapters/git/CMakeLists.txt": git_target,
-                "src/adapters/agent/CMakeLists.txt": agent_target,
-                "src/adapters/qt/CMakeLists.txt": "",
-                "src/adapters/git/src/installed_git_process.cpp":
-                    GIT_PROCESS_RUNNER_SOURCE,
-                PROCESS_SUPPORT_CMAKE_RELATIVE: PROCESS_SUPPORT_CMAKE,
-                PROCESS_SUPPORT_SOURCE_RELATIVE: PROCESS_SUPPORT_SOURCE,
-                PROCESS_SUPPORT_HEADER_RELATIVE: PROCESS_SUPPORT_HEADER,
-                "src/application/include/bpr/application/"
-                "git_process_port.hpp": GIT_PROCESS_PORT,
-                "src/adapters/git/include/bpr/adapters/git/"
-                "installed_git_process.hpp": GIT_PROCESS_FACTORY,
-                "src/adapters/agent/src/agent_process_launcher.cpp":
-                    AGENT_PROCESS_RUNNER_SOURCE,
-                "src/adapters/agent/src/agent_protocol_loop.cpp":
-                    AGENT_PROTOCOL_LOOP_SOURCE,
-                "src/adapters/agent/src/windows_agent_process.cpp":
-                    AGENT_WINDOWS_PROCESS_SOURCE,
-                "src/adapters/agent/src/unix_agent_supervisor.cpp":
-                    (REPOSITORY_ROOT / "src/adapters/agent/src/unix_agent_supervisor.cpp").read_text(),
-                "src/adapters/agent/src/windows_agent_supervisor.cpp":
-                    AGENT_WINDOWS_SUPERVISOR_SOURCE,
-            }
-            if not omit_process_interface:
-                files[
-                    "src/adapters/github/src/github_cli_process.hpp"
-                ] = GITHUB_CLI_PROCESS_INTERFACE
-            if not omit_process_runner_interface:
-                files[
-                    "src/adapters/github/src/github_cli_process_runner.hpp"
-                ] = GITHUB_CLI_PROCESS_RUNNER_INTERFACE
-            if not omit_process_runner:
-                files[
-                    "src/adapters/github/src/github_cli_process_runner.cpp"
-                ] = GITHUB_CLI_PROCESS_RUNNER_SOURCE
-            if not omit_cli_transport:
-                files[
-                    "src/adapters/github/src/gh_cli_transport.cpp"
-                ] = GH_CLI_TRANSPORT_SOURCE
+        files = {
+            "CMakeLists.txt": "",
+            "cmake/BprDependencies.cmake": DEPENDENCIES_TARGET,
+            "src/core/CMakeLists.txt":
+                "add_library(better_pull_review_core "
+                "src/agent_profile.cpp)\n",
+            "src/application/CMakeLists.txt": "",
+            "src/app/CMakeLists.txt": APP_FIXTURE_AGENT_TARGET,
+            "src/adapters/CMakeLists.txt": adapter_root,
+            "src/adapters/github/CMakeLists.txt": github_target,
+            "src/adapters/git/CMakeLists.txt": git_target,
+            "src/adapters/agent/CMakeLists.txt": agent_target,
+            "src/adapters/qt/CMakeLists.txt": "",
+            "src/adapters/git/src/installed_git_process.cpp":
+                GIT_PROCESS_RUNNER_SOURCE,
+            PROCESS_SUPPORT_CMAKE_RELATIVE: PROCESS_SUPPORT_CMAKE,
+            PROCESS_SUPPORT_SOURCE_RELATIVE: PROCESS_SUPPORT_SOURCE,
+            PROCESS_SUPPORT_HEADER_RELATIVE: PROCESS_SUPPORT_HEADER,
+            "src/application/include/bpr/application/"
+            "git_process_port.hpp": GIT_PROCESS_PORT,
+            "src/adapters/git/include/bpr/adapters/git/"
+            "installed_git_process.hpp": GIT_PROCESS_FACTORY,
+            "src/adapters/agent/src/agent_process_launcher.cpp":
+                AGENT_PROCESS_RUNNER_SOURCE,
+            "src/adapters/agent/src/agent_protocol_loop.cpp":
+                AGENT_PROTOCOL_LOOP_SOURCE,
+            "src/adapters/agent/src/windows_agent_process.cpp":
+                AGENT_WINDOWS_PROCESS_SOURCE,
+            "src/adapters/agent/src/unix_agent_supervisor.cpp":
+                (REPOSITORY_ROOT / "src/adapters/agent/src/unix_agent_supervisor.cpp").read_text(),
+            "src/adapters/agent/src/windows_agent_supervisor.cpp":
+                AGENT_WINDOWS_SUPERVISOR_SOURCE,
+        }
+        if not omit_process_interface:
             files[
-                "src/adapters/github/src/native_https_transport.hpp"
-            ] = NATIVE_HTTPS_TRANSPORT_INTERFACE
+                "src/adapters/github/src/github_cli_process.hpp"
+            ] = GITHUB_CLI_PROCESS_INTERFACE
+        if not omit_process_runner_interface:
             files[
-                "src/adapters/github/src/native_https_transport.cpp"
-            ] = NATIVE_HTTPS_TRANSPORT_SOURCE
+                "src/adapters/github/src/github_cli_process_runner.hpp"
+            ] = GITHUB_CLI_PROCESS_RUNNER_INTERFACE
+        if not omit_process_runner:
             files[
-                "src/adapters/github/src/github_wire_request_validation.hpp"
-            ] = GITHUB_WIRE_VALIDATION_INTERFACE
+                "src/adapters/github/src/github_cli_process_runner.cpp"
+            ] = GITHUB_CLI_PROCESS_RUNNER_SOURCE
+        if not omit_cli_transport:
             files[
-                "src/adapters/github/src/github_wire_request_validation.cpp"
-            ] = GITHUB_WIRE_VALIDATION_SOURCE
-            if not omit_macos_source:
-                files["src/adapters/github/src/macos_keychain.cpp"] = (
-                    MACOS_KEYCHAIN_SOURCE
-                )
-            if not omit_windows_source:
-                files[
-                    "src/adapters/github/src/windows_credential_manager.cpp"
-                ] = WINDOWS_CREDENTIAL_MANAGER_SOURCE
-            if not omit_linux_source:
-                files[
-                    "src/adapters/github/src/linux_secret_service.cpp"
-                ] = LINUX_SECRET_SERVICE_SOURCE
-            files.update(sources or {})
-            for omitted in omit_paths:
-                files.pop(omitted)
-
-            for relative_path, contents in files.items():
-                path = root / relative_path
-                path.parent.mkdir(parents=True, exist_ok=True)
-                # `newline=""` writes the literal bytes. Without it Python
-                # translates every `\n` to `\r\n` on Windows, and the checker
-                # this stages for compares the designated-live canary surface
-                # against a SHA-256 taken over the LF form — so the fixture
-                # failed as "not exact" for a reason that had nothing to do with
-                # what the case was testing.
-                path.write_text(contents, encoding="utf-8", newline="")
-
-            return subprocess.run(
-                [
-                    shutil.which("cmake") or "cmake",
-                    f"-DBPR_ROOT={root}",
-                    "-P",
-                    str(VERIFY_SCRIPT),
-                ],
-                check=False,
-                capture_output=True,
-                text=True,
+                "src/adapters/github/src/gh_cli_transport.cpp"
+            ] = GH_CLI_TRANSPORT_SOURCE
+        files[
+            "src/adapters/github/src/native_https_transport.hpp"
+        ] = NATIVE_HTTPS_TRANSPORT_INTERFACE
+        files[
+            "src/adapters/github/src/native_https_transport.cpp"
+        ] = NATIVE_HTTPS_TRANSPORT_SOURCE
+        files[
+            "src/adapters/github/src/github_wire_request_validation.hpp"
+        ] = GITHUB_WIRE_VALIDATION_INTERFACE
+        files[
+            "src/adapters/github/src/github_wire_request_validation.cpp"
+        ] = GITHUB_WIRE_VALIDATION_SOURCE
+        if not omit_macos_source:
+            files["src/adapters/github/src/macos_keychain.cpp"] = (
+                MACOS_KEYCHAIN_SOURCE
             )
+        if not omit_windows_source:
+            files[
+                "src/adapters/github/src/windows_credential_manager.cpp"
+            ] = WINDOWS_CREDENTIAL_MANAGER_SOURCE
+        if not omit_linux_source:
+            files[
+                "src/adapters/github/src/linux_secret_service.cpp"
+            ] = LINUX_SECRET_SERVICE_SOURCE
+        files.update(sources or {})
+        for omitted in omit_paths:
+            files.pop(omitted)
+
+        return run_gate("architecture", files, on_disk=on_disk)
 
     def assert_failure(
         self,
@@ -1486,7 +1467,9 @@ class ArchitectureBoundaryTests(unittest.TestCase):
                     GH_CLI_TRANSPORT_SOURCE,
                 "src/adapters/github/src/native_https_transport.cpp":
                     NATIVE_HTTPS_TRANSPORT_SOURCE,
-            }
+            },
+            # The command over a staged tree: a pass exits 0.
+            on_disk=True,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -1494,6 +1477,8 @@ class ArchitectureBoundaryTests(unittest.TestCase):
         self.assert_failure(
             "src/app/CMakeLists.txt must define the fixture agent (bpr_fixture_agent)",
             omit_paths=("src/app/CMakeLists.txt",),
+            # The command over a staged tree: a violation exits non-zero.
+            on_disk=True,
         )
         self.assert_failure(
             "src/app/CMakeLists.txt must define the fixture agent (bpr_fixture_agent)",
@@ -3244,7 +3229,8 @@ class ArchitectureBoundaryTests(unittest.TestCase):
                 DESIGNATED_LIVE_TEST_CHILD_HEADER,
             "tests/CMakeLists.txt": DESIGNATED_LIVE_TEST_CMAKE,
         }
-        result = self.run_check(exact_sources)
+        # The canary hashes are over the exact bytes written to disk.
+        result = self.run_check(exact_sources, on_disk=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
         for hostile in (
