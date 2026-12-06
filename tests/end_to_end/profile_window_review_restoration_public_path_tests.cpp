@@ -220,7 +220,40 @@ namespace {
 				 key.File,
 				 surface->selection() };
 	}
-	void select_reading(app::github_application& aOwner, core::bpr_window_context aContext, int aRow, bool aCrossUpload = false, bool aEarlyGesture = false)
+	auto click_visible_file(qt::workbench_window& aWindow, const QModelIndex& aIndex) -> QPoint
+	{
+		auto* const files = aWindow.files_tree();
+		files->scrollTo(aIndex);
+		wait_for([&] { return !files->visualRect(aIndex).isEmpty() && files->viewport()->rect().contains(files->visualRect(aIndex).center()) && files->indexAt(files->visualRect(aIndex).center()) == aIndex; }, "requested file has a visible click target");
+		const auto  point      = files->visualRect(aIndex).center();
+		const auto  global     = files->viewport()->mapToGlobal(point);
+		const auto  selections = aWindow.statistics().FileSelections;
+		const auto  opens      = aWindow.statistics().PendingOpensOpened;
+		const auto  requested  = aIndex.data(Qt::DisplayRole).toString();
+		const auto  treeBefore = files->currentIndex().data(Qt::DisplayRole).toString();
+		auto* const list       = aWindow.files_drawer()->contents_view();
+		const auto  listBefore = list->currentIndex().data(Qt::DisplayRole).toString();
+		auto        press      = QMouseEvent{ QEvent::MouseButtonPress, QPointF{ point }, QPointF{ global }, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier };
+		QApplication::sendEvent(files->viewport(), &press);
+		const auto afterPress = aWindow.statistics().FileSelections;
+		auto       release    = QMouseEvent{ QEvent::MouseButtonRelease, QPointF{ point }, QPointF{ global }, Qt::LeftButton, Qt::NoButton, Qt::NoModifier };
+		QApplication::sendEvent(files->viewport(), &release);
+		const auto afterRelease = aWindow.statistics().FileSelections;
+		if (afterRelease != selections + 1U) {
+			const auto waiting = aWindow.comparison_surface()->held_waiting();
+			QApplication::processEvents();
+			std::cerr << "files-click path=" << requested.toStdString() << " dispatches-before=" << selections << " after-press=" << afterPress << " after-release=" << afterRelease
+					  << " pending-opens-before=" << opens << " pending-opens-after=" << aWindow.statistics().PendingOpensOpened
+					  << " held-after-click=" << waiting.toStdString() << " held-after-events=" << aWindow.comparison_surface()->held_waiting().toStdString()
+					  << " tree-before=" << treeBefore.toStdString() << " tree-after=" << files->currentIndex().data(Qt::DisplayRole).toString().toStdString()
+					  << " list-before=" << listBefore.toStdString() << " list-after=" << list->currentIndex().data(Qt::DisplayRole).toString().toStdString() << '\n';
+		}
+		expect(afterRelease == selections + 1U, "visible Files-tree click dispatches one file selection");
+		return point;
+	}
+	enum class reading_file_gesture { move_cursor,
+									  click };
+	void select_reading(app::github_application& aOwner, core::bpr_window_context aContext, int aRow, bool aCrossUpload = false, bool aEarlyGesture = false, reading_file_gesture aGesture = reading_file_gesture::move_cursor)
 	{
 		auto&                                           window = *aOwner.window(aContext);
 		std::optional<core::comparison_anchor_identity> expectedLeft;
@@ -269,13 +302,45 @@ namespace {
 			controls.right_selector()->setCurrentIndex(right);
 			wait_for([&] { return controls.left_selector()->currentIndex() == left && controls.right_selector()->currentIndex() == right; }, "exact retained pair accepted");
 		}
-		auto*       files = window.files_drawer()->contents_view();
-		const auto  path  = aRow == 0 ? QStringLiteral("review.cpp") : QStringLiteral("secondary.cpp");
+		const auto  path = aRow == 0 ? QStringLiteral("review.cpp") : QStringLiteral("secondary.cpp");
+		const auto  file = core::file_identity_of(path.toStdString());
+		auto* const tree = aGesture == reading_file_gesture::click ? window.files_tree() : nullptr;
+		expect(aGesture != reading_file_gesture::click || tree != nullptr, "replacement uses the Files tree");
+		auto* const list = window.files_drawer()->contents_view();
 		QModelIndex selected;
-		wait_for([&] { for (int row = 0; row < files->model()->rowCount(); ++row) {
-			const auto index = files->model()->index(row, 0);
-			if (index.data(Qt::DisplayRole).toString() == path) { selected = index; return true; }
-		} return false; }, "exact independent file path available");
+		if (tree != nullptr) {
+			if (!tree->isVisible()) {
+				window.files_drawer_toggle_action()->trigger();
+			}
+			// A reported file can be in both models before the workbench has
+			// its catalogue. Let the replacement and its remembered tab
+			// settle before making this new reading gesture.
+			const auto* const drawerModel = window.files_drawer()->contents();
+			wait_for([&] {
+				selected = tree->tree_model()->index_for_file(file);
+				const auto work = github_application_fixture_access::diff_work_evidence(aOwner, aContext);
+				const auto tabs = github_application_fixture_access::epoch_refresh_identity(aOwner, aContext);
+				const auto readyTab = !tabs.ActiveTab || (tabs.ActiveTab->State == core::document_tab_view_state::ready
+					&& tabs.PublicationDisplayed && tabs.ActiveTab->View.File == tabs.PublishedFile
+					&& tabs.ActiveTab->View.Comparison == tabs.PublishedComparison);
+				return tabs.TabModality && work.NavigationReady && !work.TabPresentationPending && !tabs.TabPending && readyTab
+					&& tree->isVisible() && tree->isEnabled() && selected.isValid() && drawerModel->index_for_file(file).isValid(); },
+					 "replacement navigation and restored tabs settle with the exact file visible", [&] {
+					const auto work = github_application_fixture_access::diff_work_evidence(aOwner, aContext);
+					const auto tabs = github_application_fixture_access::epoch_refresh_identity(aOwner, aContext);
+					std::cerr << "replacement-file path=" << path.toStdString() << " tree-visible=" << tree->isVisible() << " tree-enabled=" << tree->isEnabled()
+							  << " tree-has-file=" << selected.isValid() << " list-has-file=" << drawerModel->index_for_file(file).isValid()
+							  << " navigation-ready=" << work.NavigationReady << " tab-presentation-pending=" << work.TabPresentationPending
+							  << " tab-modality=" << tabs.TabModality << " tab-pending=" << tabs.TabPending
+							  << " active-state=" << (tabs.ActiveTab ? static_cast<int>(tabs.ActiveTab->State) : -1)
+							  << " publication-displayed=" << tabs.PublicationDisplayed
+							  << " status=" << window.status_text().toStdString() << '\n'; });
+		} else {
+			wait_for([&] { for (int row = 0; row < list->model()->rowCount(); ++row) {
+				const auto index = list->model()->index(row, 0);
+				if (index.data(Qt::DisplayRole).toString() == path) { selected = index; return true; }
+			} return false; }, "exact independent file path available");
+		}
 		auto*                                       surface     = window.comparison_surface();
 		bool                                        earlyQueued = false;
 		std::optional<core::window_review_position> earlyReading;
@@ -283,7 +348,7 @@ namespace {
 		if (aEarlyGesture) {
 			earlyConnection = QObject::connect(surface->right_pane()->document(), &QTextDocument::contentsChanged, &window, [&] {
 				if (!aEarlyGesture || earlyQueued || !surface->current_result() || !surface->current_semantic_index() || !surface->current_context()
-					|| surface->current_context()->Key.File != core::file_identity_of(path.toStdString())) {
+					|| surface->current_context()->Key.File != file) {
 					return;
 				}
 				earlyQueued = true;
@@ -294,9 +359,15 @@ namespace {
                 earlyReading = reading(window); }, Qt::QueuedConnection);
 			});
 		}
-		files->selectionModel()->setCurrentIndex(selected, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+		if (tree != nullptr) {
+			// A replacement can restore a file tab while the list's current
+			// row already names the next file. A click still dispatches it.
+			static_cast<void>(click_visible_file(window, selected));
+		} else {
+			list->selectionModel()->setCurrentIndex(selected, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+		}
 		wait_for([&] { return surface->current_result() && surface->current_semantic_index() && surface->current_context()
-						   && surface->current_context()->Key.File == core::file_identity_of(path.toStdString())
+						   && surface->current_context()->Key.File == file
 						   && (!expectedLeft || surface->current_context()->Key.LeftAnchor == expectedLeft)
 						   && (!expectedRight || surface->current_context()->Key.RightAnchor == expectedRight)
 						   && !surface->geometry_pending(); }, "installed Git produces exact semantic file comparison", [&] {
@@ -306,7 +377,7 @@ namespace {
 				<< " status=" << window.status_text().toStdString() << '\n';
 			if (surface->current_context()) {
 				const auto& key = surface->current_context()->Key;
-				std::cerr << "file-match=" << (key.File == core::file_identity_of(path.toStdString()))
+				std::cerr << "file-match=" << (key.File == file)
 					<< " left-match=" << (!expectedLeft || key.LeftAnchor == expectedLeft)
 					<< " right-match=" << (!expectedRight || key.RightAnchor == expectedRight) << '\n';
 			}
@@ -768,13 +839,7 @@ auto main(int aArgc, char** aArgv) -> int
 			wait_for([&] { return files->isVisible(); }, "Files drawer is visible for the reopen click");
 			const auto index = files->tree_model()->index_for_file(*saved.Tabs[0].File);
 			expect(index.isValid() && files->currentIndex() == index, "file cursor remains after last tab closes");
-			files->scrollTo(index);
-			wait_for([&] { return !files->visualRect(index).isEmpty() && files->viewport()->rect().contains(files->visualRect(index).center()) && files->indexAt(files->visualRect(index).center()) == index; }, "retained file has a visible click target");
-			const auto point = files->visualRect(index).center();
-			auto       press = QMouseEvent{ QEvent::MouseButtonPress, QPointF{ point }, QPointF{ files->viewport()->mapToGlobal(point) }, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier };
-			QApplication::sendEvent(files->viewport(), &press);
-			auto release = QMouseEvent{ QEvent::MouseButtonRelease, QPointF{ point }, QPointF{ files->viewport()->mapToGlobal(point) }, Qt::LeftButton, Qt::NoButton, Qt::NoModifier };
-			QApplication::sendEvent(files->viewport(), &release);
+			const auto point = click_visible_file(*first, index);
 			settle(100);
 			std::cerr << "tabs-reopen count=" << strip->tabs().size() << " result=" << bool(first->comparison_surface()->current_result()) << " click=" << point.x() << "," << point.y() << " target=" << (files->indexAt(point) == index) << '\n';
 			wait_for([&] { return strip->tabs().size() == 1U && first->comparison_surface()->current_result(); }, "clicking the retained file opens a new first tab");
@@ -949,7 +1014,7 @@ auto main(int aArgc, char** aArgv) -> int
 				capture(*owner->window(second), "restored-auth-pr18");
 				submit(*first, 18);
 				accepted(*owner, firstContext, 18);
-				select_reading(*owner, firstContext, 0);
+				select_reading(*owner, firstContext, 0, false, false, reading_file_gesture::click);
 				replacementReading = reading(*first);
 				submit(*first, 99);
 				wait_for([&] { return first->session_panel()->status() == core::github_status::pull_request_failed; }, "failed attempted navigation terminates");
