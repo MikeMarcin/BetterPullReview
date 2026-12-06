@@ -23,6 +23,33 @@
  "not_plainly_identical": [
   {
    "call": 1,
+   "case": "__main__.CoreBoundaryTests.test_qt_provider_and_effect_headers_are_rejected (header='QNetworkAccessManager')",
+   "gate": "core",
+   "prefilter": {
+    "off": {
+     "cmake_violations": 1,
+     "declared": [
+      "D4: the script stopped at its first violation; the new list starts with it and holds 1 more"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    },
+    "on": {
+     "cmake_violations": 1,
+     "declared": [
+      "D4: the script stopped at its first violation; the new list starts with it and holds 1 more"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    }
+   }
+  },
+  {
+   "call": 1,
    "case": "__main__.ArchitectureBoundaryTests.test_dependency_resolver_must_exist_and_own_its_dependencies",
    "gate": "architecture",
    "prefilter": {
@@ -77,33 +104,6 @@
   },
   {
    "call": 1,
-   "case": "__main__.ArchitectureBoundaryTests.test_designated_effect_sources_belong_to_their_targets (source='src/adapters/github/src/designated_live_public_observer.cpp')",
-   "gate": "architecture",
-   "prefilter": {
-    "off": {
-     "cmake_violations": 4,
-     "declared": [
-      "D2: the script stopped reading missing src/adapters/github/src/designated_live_public_observer.hpp; the new set holds 'required file is missing: src/adapters/github/src/designated_live_public_observer.hpp' and every message the script said (1 more)"
-     ],
-     "equal": false,
-     "notes": [],
-     "problems": [],
-     "python_violations": 5
-    },
-    "on": {
-     "cmake_violations": 4,
-     "declared": [
-      "D2: the script stopped reading missing src/adapters/github/src/designated_live_public_observer.hpp; the new set holds 'required file is missing: src/adapters/github/src/designated_live_public_observer.hpp' and every message the script said (1 more)"
-     ],
-     "equal": false,
-     "notes": [],
-     "problems": [],
-     "python_violations": 5
-    }
-   }
-  },
-  {
-   "call": 1,
    "case": "__main__.ArchitectureBoundaryTests.test_designated_live_canary_headers_are_transitively_locked (header='designated_live_mutation_child.hpp', hostile='inline QNetworkAccessManager hostile_network;')",
    "gate": "architecture",
    "prefilter": {
@@ -121,6 +121,33 @@
      "cmake_violations": 1,
      "declared": [
       "D2: the script stopped reading missing tests/network_isolation/designated_live_mutation_runner.cpp; the new set holds 'required file is missing: tests/network_isolation/designated_live_mutation_runner.cpp' and every message the script said (4 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 5
+    }
+   }
+  },
+  {
+   "call": 1,
+   "case": "__main__.ArchitectureBoundaryTests.test_designated_effect_sources_belong_to_their_targets (source='src/adapters/github/src/designated_live_public_observer.cpp')",
+   "gate": "architecture",
+   "prefilter": {
+    "off": {
+     "cmake_violations": 4,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/github/src/designated_live_public_observer.hpp; the new set holds 'required file is missing: src/adapters/github/src/designated_live_public_observer.hpp' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 5
+    },
+    "on": {
+     "cmake_violations": 4,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/github/src/designated_live_public_observer.hpp; the new set holds 'required file is missing: src/adapters/github/src/designated_live_public_observer.hpp' and every message the script said (1 more)"
      ],
      "equal": false,
      "notes": [],
@@ -553,33 +580,6 @@
      "cmake_violations": 1,
      "declared": [
       "D2: the script stopped reading missing src/adapters/github/src/windows_credential_manager.cpp; the new set holds 'required file is missing: src/adapters/github/src/windows_credential_manager.cpp' and every message the script said (1 more)"
-     ],
-     "equal": false,
-     "notes": [],
-     "problems": [],
-     "python_violations": 2
-    }
-   }
-  },
-  {
-   "call": 1,
-   "case": "__main__.CoreBoundaryTests.test_qt_provider_and_effect_headers_are_rejected (header='QNetworkAccessManager')",
-   "gate": "core",
-   "prefilter": {
-    "off": {
-     "cmake_violations": 1,
-     "declared": [
-      "D4: the script stopped at its first violation; the new list starts with it and holds 1 more"
-     ],
-     "equal": false,
-     "notes": [],
-     "problems": [],
-     "python_violations": 2
-    },
-    "on": {
-     "cmake_violations": 1,
-     "declared": [
-      "D4: the script stopped at its first violation; the new list starts with it and holds 1 more"
      ],
      "equal": false,
      "notes": [],

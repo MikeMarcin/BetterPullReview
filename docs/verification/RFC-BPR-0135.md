@@ -487,9 +487,161 @@ Open items carried forward:
    moving the BetterLeaks hook to a version 2 whose message says 3.13, are
    follow-ups nobody has filed; neither blocks this RFC.
 
+## Milestone `pinned-install-and-switch` ([[BPR-2521]])
+
+Implementer: `rfc-implementer` (Claude Opus 5.5, coordinator-implementer),
+2026-12-06. No engine change: AgentSkills is untouched by this milestone and
+BPR stays pinned to the engine already on AgentSkills `main` (`9c0b7c1`,
+payload `sha256:97f880ca…`). Port commits `01e0bd67a` and `e08eb308e`, then
+the switch, `e602546e1`; the checks below ran on that tree.
+
+### Speed, then the equality record again
+
+The equality-proof milestone found the in-process contract slow, mostly in
+`cmake_dialect.replace` under `compact()` and `code_compact()`. Two port
+changes, each followed by a full rerun of the comparison:
+
+- `01e0bd67a`: a CMake pattern with no `^` that cannot match empty steps
+  exactly as Python's own iteration, so `MATCHALL` and `REPLACE` run it
+  through `finditer` and `sub` in C; the gate keeps each `REGEX REPLACE`
+  result for the run, so rules that compact the same file do it once.
+  `test_cli_runner_requires_explicit_bounded_process_lifecycle` went from
+  35 s to 18.5 s.
+- `e08eb308e`: each pattern also knows a set of literals one of which every
+  match contains; with the prefilter on, a text holding none of them is not
+  searched, and the effect-owner rules get the same check. The architecture
+  gate on the tree went from 9.6 s to 5.7 s.
+
+`cmake_dialect_tests.py` holds the fast path to CMake's stepping on every
+plain pattern and replacement form it tries, every match to the literal set,
+and the prefilter on and off to the same results.
+
+The comparison was rerun after each change, with the CMake scripts still
+present; the [record files](RFC-BPR-0135-equality/) now hold the run at
+`e08eb308e` (Mac, Python 3.15, cmake 4.4.4). Both runs gave exactly the
+numbers of the equality-proof record:
+
+| Trees | Comparisons (each prefilter on and off) | Identical sets | Declared | Undeclared |
+|---|---|---|---|---|
+| Architecture contract, 180 tests (1,049 case and subtest identities) | 1,145 | 1,127 (2 after a CMake command error) | D2: 18 | 0 |
+| Core contract, 16 tests (187 identities) | 189 | 188 | D4: 1 | 0 |
+| History: 40 commits `82db87257`..`004910e4b`, both gates | 80 | 160 of 160 runs identical | none | 0 |
+
+Rule coverage reported nothing in either compare run. The CMake scripts were
+deleted only after the run at `e08eb308e`.
+
+### The switch
+
+- **Rows and target.** `architecture_boundaries`, `core_dependency_boundary`
+  and `check_boundaries` run `scripts/verify_architecture_boundaries.py
+  --root <source> --gate architecture|core` with `Python3::Interpreter`. Two
+  new rows: `architecture_boundary_entry_contract`
+  (`verify_architecture_boundaries_tests.py`) and `cmake_dialect_contract`
+  (`cmake_dialect_tests.py`).
+- **Binding.** `scripts/verify_test_network_isolation.py` binds
+  `architecture_boundaries` to the exact Python command (sandbox prefix, the
+  interpreter, the entry, `--root`, `--gate architecture`). Its `--cmake`
+  argument fed only the old binding and is gone, with the one CMake caller.
+- **Contracts.** `boundary_checker_support.py` runs the Python checker only:
+  in process, or the command over a staged tree for the `on_disk` cases. The
+  `cmake` and `compare` modes went with the scripts, and so did
+  `boundary_equality.py`, its capture script and its tests (the record above
+  stays). The architecture contract runs serially under `unittest`; the
+  thread pool, `BPR_CONTRACT_JOBS` and `PROCESSORS 4` are gone, so the row
+  declares no `PROCESSORS`. Both contracts' full runs end with the
+  rule-coverage check.
+- **Negative control (AC05).** `BPR_BOUNDARY_CHECKER=always-pass` replaces the
+  checker with one that passes every tree, in process and on disk.
+  `verify_architecture_boundaries_tests.py` runs both contracts that way and
+  requires each to fail: the architecture contract fails 837 checks, the core
+  contract 181.
+- **Pinned engine (AC09).** `mask skill dev-link agentskills/cpp-architecture-rules
+  --to-pinned` returned this worktree's `.agents/skills/cpp-architecture-rules`
+  (and the `.claude` copy) to the store payload `97f880ca…` that
+  `.mask.lock.json` pins at `9c0b7c1`; `mask list` shows it `linked` at
+  `9c0b7c1`, `mask status` "ready". `.mask.json` holds no dev-link (it never
+  did: a dev-link is MASK project state). The entry now hashes the deployed
+  files as MASK hashes a payload (path, mode, size and SHA-256 per file,
+  canonical JSON; `__pycache__` excluded; every file 100644 on Windows) and
+  exits 2 naming the skill and `mask repair` when the skill is missing, when
+  the lock pins no payload for it, or when the files are not the pinned
+  payload (a dev-link to edited sources included). The entry tests cover
+  each, on a copied checkout, with neither a pass nor a violation reported.
+- **Removed and rewritten.** `cmake/VerifyArchitectureBoundaries.cmake` and
+  `cmake/VerifyCoreBoundary.cmake` are deleted. The live documents the RFC
+  lists (`.gitattributes`, `ai-agent-boundary.md`,
+  `github-host-implementation.md`, `security-threat-model.md`,
+  `system-architecture.md`, `build-and-test-reference.md`,
+  `src/adapters/qt/AGENTS.md`, the comments in `linux_secret_service.cpp`,
+  `linux_secret_service.hpp` and `system_browser_opener.hpp`) name the gate
+  or its rules instead; `build-and-test.md` says what `check_boundaries` runs
+  and that the engine is a MASK pin. The rule modules' docstrings cite "the
+  former CMake gate" with its line numbers at `79aa8a652`, and `core.py`
+  now carries the dependency-approval comments the core script held. The
+  architecture rules' skip of the script's own path went with the script.
+  Links to the scripts in RFC-BPR-0080, 0082 and 0083 and two of their
+  imported drafts became plain names, as BPR-2309 did for removed sources.
+  `release-packaging-maintainers.md` names MASK beside Python 3.13 and says
+  why. `tests/AGENTS.md` states the new-rule rule (a rule ID, a contract case
+  that fires it, no unbounded pattern). `.mask/skill-config/cpp-architecture-rules/project.md`
+  tells the engine skill where BPR's entry, rules and contracts are.
+
+### Verification (Mac, 2026-12-06, Python 3.15.0, cmake 4.4.4)
+
+The machine was shared: load average about 8.9 from other work during the
+timings.
+
+| Check | Result |
+|---|---|
+| AC07 gate, cold (`python3 -B`, three runs each) | architecture 5.7-6.1 s; core 0.44 s. `--no-prefilter`: 12.7 s and 1.8 s. The deleted CMake scripts at the same time: 25.7 s and 2.2 s |
+| AC07 contracts, serial, one process | `architecture_boundary_tests.py` 138.6 s, 180 tests OK, no rule-coverage finding; `core_boundary_tests.py` 0.20 s, 16 OK. (Before: 425 s serial and 113 s at 4 jobs with CMake; 241 s at 4 jobs in process before the speed work) |
+| `architecture_boundary_contract` row properties | no `PROCESSORS` (CTest JSON) |
+| Entry tests (missing engine, changed or extra file, lock without the engine, always-pass control) | 4 tests OK |
+| `cmake_dialect_tests.py` | 8 tests OK |
+| CTest on `core-only` (sandboxed), 14 rows | all passed: `core_dependency_boundary` 0.50 s, `core_boundary_contract` 0.23 s, `architecture_boundaries` 5.82 s, `architecture_boundary_contract` 138.63 s, `architecture_boundary_entry_contract` 0.65 s, `cmake_dialect_contract`, `git_protocol_boundary`, `documentation_structure`, `documentation_issue_graph_contract`, `contained_temporary_support_contract`, `python_floor_contract`, `skip_report_contract`, `test_network_isolation_structure_contract`, `test_network_isolation_manifest` |
+| `tests/scripts/verify_documentation_tests.py`, `verify_test_network_isolation_tests.py`, `python_floor_tests.py` | 88, 74, 8 OK (1 skipped: no `python3.12` on `PATH`) |
+| Live-document search for either script name outside `docs/verification`, `docs/issues`, `docs/rfcs` | no match |
+| `scripts/verify_documentation.py --root .` | `DOCUMENTATION_OK` |
+| C++ comment edits, `_coding-standard/scripts/format_check.py` (clang-format 22.1.8) | passed |
+| Engine tests from the pinned deployment; AgentSkills `check_package_privacy.py` | 35 OK; `2 package(s), 0 finding(s)` |
+
+### Other hosts (read-only, 2026-12-06)
+
+Read-only queries over `ssh aito-main-win`: MASK is installed on the Windows
+host (`C:\Users\mikem\AppData\Local\Programs\MASK\mask`) and in the WSL2
+guest (`~/.local/bin/mask`, MASK 0.3.0). The WSL2 checkout
+`~/BetterPullReview` is at `1141d164bc` and its lock does not pin
+`cpp-architecture-rules`. Nothing was installed or run there: installing the
+pinned skill and running the gate through it on the Windows host, the Ubuntu
+26.04 host and the WSL2 guest is [[BPR-2523]]'s, as its AC09 scope states.
+Until a host runs `mask repair` on a checkout carrying this lock, its
+`architecture_boundaries` and `core_dependency_boundary` rows exit 2 naming
+the skill; they never pass silently.
+
+Exit status:
+
+- Pinned install, no dev-link, exit 2 when the skill is missing or at
+  another version: met on macOS.
+- The Windows host, the Ubuntu 26.04 host and the WSL2 guest recording the
+  pinned skill installed and running "before the rows switch": not met. The
+  coordinator's mandate kept this milestone to the Mac and SSH to read-only;
+  the rows switched on this lane first, and the evidence moves to
+  [[BPR-2523]] (AC09 there). Nothing of the switch is on `main` yet.
+- Rows and binding on the Python checker, no `cmake -P` gate, manifest
+  passing: met on macOS.
+- No thread pool or `PROCESSORS 4`, the always-pass control fails both
+  contracts, the Mac's cold gate time and serial contract times recorded:
+  met.
+- Neither script exists, the documentation gate passes, no live document
+  names either script, release documentation names MASK, `tests/AGENTS.md`
+  states the rule: met.
+
 ## Checkpoint
 
-Milestones `engine-skeleton-and-dev-link`, `faithful-port`, `equality-proof`
-and `python-3-13-floor` are accepted on macOS ([[BPR-2516]] to [[BPR-2520]]
-Done). Next eligible: `pinned-install-and-switch` ([[BPR-2521]]), whose
-prerequisites `equality-proof` and `python-3-13-floor` are both met.
+Milestones `engine-skeleton-and-dev-link`, `faithful-port`, `equality-proof`,
+`python-3-13-floor` and `pinned-install-and-switch` are accepted on macOS
+([[BPR-2516]] to [[BPR-2521]] Done). The off-Mac install and gate runs that
+`pinned-install-and-switch` named are carried by [[BPR-2523]]. Next
+eligible: `comment-literal-fix` ([[BPR-2522]]) and
+`multi-host-evidence-and-closeout` ([[BPR-2523]]), both now unblocked. This
+worktree is pinned (no dev-link); before removing it, `mask unregister` it.

@@ -1,5 +1,5 @@
 {
- "checkers_at": "66c05a7b5b5667f98894fb718ea450dda2dc225d",
+ "checkers_at": "e08eb308eafd0732bd754f648c31979a1f8a1bbd",
  "commits": [
   {
    "commit": "82db87257dec948b86be0ab6654677b7c4628300",
@@ -41,7 +41,7 @@
      }
     }
    },
-   "seconds": 61.1,
+   "seconds": 51.1,
    "subject": "Strip block comments in the boundary gate without regex recursion"
   },
   {
@@ -84,7 +84,7 @@
      }
     }
    },
-   "seconds": 61.2,
+   "seconds": 51.0,
    "subject": "Number the Author worktree card BPR-2510"
   },
   {
@@ -127,7 +127,7 @@
      }
     }
    },
-   "seconds": 61.2,
+   "seconds": 51.1,
    "subject": "Author finds the worktree the way agent setup finds the clone (BPR-NNNN)"
   },
   {
@@ -170,7 +170,7 @@
      }
     }
    },
-   "seconds": 60.7,
+   "seconds": 50.9,
    "subject": "Number the linked-clone fetch card BPR-2499"
   },
   {
@@ -213,7 +213,7 @@
      }
     }
    },
-   "seconds": 58.5,
+   "seconds": 49.9,
    "subject": "Fetch the full head into the linked clone's object store (BPR-NNNN)"
   },
   {
@@ -256,7 +256,7 @@
      }
     }
    },
-   "seconds": 58.9,
+   "seconds": 50.0,
    "subject": "BPR-2498: replace the card placeholder ID"
   },
   {
@@ -299,7 +299,7 @@
      }
     }
    },
-   "seconds": 59.0,
+   "seconds": 50.0,
    "subject": "Fetch the full head without the per-file limit to repair an agent delta (BPR-NNNN)"
   },
   {
@@ -342,7 +342,7 @@
      }
     }
    },
-   "seconds": 57.1,
+   "seconds": 48.6,
    "subject": "WIP BPR-2460: core, host and author-Git for a pull request's worktree"
   },
   {
@@ -385,7 +385,7 @@
      }
     }
    },
-   "seconds": 55.7,
+   "seconds": 46.8,
    "subject": "Isolate BetterPullReview's Git in a retained agent workspace from the agent's configuration"
   },
   {
@@ -428,7 +428,7 @@
      }
     }
    },
-   "seconds": 55.7,
+   "seconds": 46.5,
    "subject": "Allow the workspace move's checkout and diff only through workspace_git"
   },
   {
@@ -471,7 +471,7 @@
      }
     }
    },
-   "seconds": 56.1,
+   "seconds": 46.8,
    "subject": "Rebuild the agent store's tables instead of adding columns (BPR-2254)"
   },
   {
@@ -514,7 +514,7 @@
      }
     }
    },
-   "seconds": 55.1,
+   "seconds": 46.0,
    "subject": "BPR-2207: the architecture gate says each violation when it finds it, and reads src/app/CMakeLists.txt only where the tree has one"
   },
   {
@@ -557,7 +557,7 @@
      }
     }
    },
-   "seconds": 52.6,
+   "seconds": 45.0,
    "subject": "BPR-2184 (RFC-BPR-0128 review fixes): B1 a wide Was this addressed? names exactly the threads it sends (capped in core, Omitted counted; the press sends those or nothing); N1/N8 report actions are per-render minted tokens, a hostile href drafts nothing; N10 Tab and Return walk and follow the page's links; N2 the architecture gate gathers every violation, forbids QTextBrowser, rich text outside the denying document and Qt filesystem effects, and pins the fixture agent to BUILD_TESTING (the tour transcript reads over the denying document); N3 merge counts are asked on demand through count_merges when What changed is listed, never inside a pull request read; N4 Q6 baseline in core; N6 report shades derived and held to the contrast floor in core; N7 the listing takes the whole commit set apart from the slice"
   },
   {
@@ -600,7 +600,7 @@
      }
     }
    },
-   "seconds": 52.5,
+   "seconds": 44.9,
    "subject": "BPR-2182: the architecture boundary requires the author-Git push to equal the core's rebuilt command"
   },
   {
@@ -643,7 +643,7 @@
      }
     }
    },
-   "seconds": 49.7,
+   "seconds": 42.5,
    "subject": "Local-draft redesign: author-Git runner held by architecture_boundaries, network isolation entries, attended author-state look flags, clang-format 22, app source pin resealed"
   },
   {
@@ -686,7 +686,7 @@
      }
     }
    },
-   "seconds": 43.2,
+   "seconds": 37.0,
    "subject": "BPR-1879: the kept clone's download has no limit; Cancel and progress are the controls"
   },
   {
@@ -729,7 +729,7 @@
      }
     }
    },
-   "seconds": 42.9,
+   "seconds": 36.8,
    "subject": "BPR-1879: BetterPullReview can keep its own clone for agent questions"
   },
   {
@@ -772,7 +772,7 @@
      }
     }
    },
-   "seconds": 42.9,
+   "seconds": 36.7,
    "subject": "BPR-1873: fetch only what the linked clone lacks; remove the head snapshot download"
   },
   {
@@ -815,7 +815,7 @@
      }
     }
    },
-   "seconds": 43.0,
+   "seconds": 36.8,
    "subject": "BPR-1854: reconcile v0.4.2 with owner-selected authoritative main"
   },
   {
@@ -858,7 +858,7 @@
      }
     }
    },
-   "seconds": 42.5,
+   "seconds": 36.3,
    "subject": "BPR-1857: bind Windows CLI Git launch prerequisites to acquisition"
   },
   {
@@ -901,7 +901,7 @@
      }
     }
    },
-   "seconds": 42.7,
+   "seconds": 36.6,
    "subject": "BPR-1850: keep a posted notification in macOS Notification Center"
   },
   {
@@ -944,7 +944,7 @@
      }
     }
    },
-   "seconds": 41.7,
+   "seconds": 35.9,
    "subject": "fix(BPR-1846): GHES gh CLI avatars through a token-holding helper"
   },
   {
@@ -987,7 +987,7 @@
      }
     }
    },
-   "seconds": 36.4,
+   "seconds": 31.1,
    "subject": "BPR-1670 share fresh source bytes across architecture effect rules"
   },
   {
@@ -1030,7 +1030,7 @@
      }
     }
    },
-   "seconds": 36.2,
+   "seconds": 31.1,
    "subject": "Integrate completed main through BPR-1621 and reconcile Insights composition"
   },
   {
@@ -1073,7 +1073,7 @@
      }
     }
    },
-   "seconds": 35.9,
+   "seconds": 30.9,
    "subject": "Keep ambient timezone reads outside core (BPR-1621)"
   },
   {
@@ -1116,7 +1116,7 @@
      }
     }
    },
-   "seconds": 35.8,
+   "seconds": 30.7,
    "subject": "Align architecture guards with external determinism (BPR-1621)"
   },
   {
@@ -1159,7 +1159,7 @@
      }
     }
    },
-   "seconds": 35.9,
+   "seconds": 31.0,
    "subject": "docs: make external determinism the general core rule"
   },
   {
@@ -1202,7 +1202,7 @@
      }
     }
    },
-   "seconds": 36.0,
+   "seconds": 30.7,
    "subject": "Move pure xdiff and identifier computation into core"
   },
   {
@@ -1245,7 +1245,7 @@
      }
     }
    },
-   "seconds": 35.9,
+   "seconds": 30.9,
    "subject": "Integrate completed core RE2 work before Insights review"
   },
   {
@@ -1288,7 +1288,7 @@
      }
     }
    },
-   "seconds": 35.8,
+   "seconds": 30.7,
    "subject": "Move pinned RE2 source matching into core (BPR-1618)"
   },
   {
@@ -1331,7 +1331,7 @@
      }
     }
    },
-   "seconds": 35.8,
+   "seconds": 30.9,
    "subject": "Merge completed platform crypto work into Insights candidate"
   },
   {
@@ -1374,7 +1374,7 @@
      }
     }
    },
-   "seconds": 35.6,
+   "seconds": 30.7,
    "subject": "Use deterministic platform SHA-256 in core and admit pure chrono/random utilities"
   },
   {
@@ -1417,7 +1417,7 @@
      }
     }
    },
-   "seconds": 36.0,
+   "seconds": 30.7,
    "subject": "fix(insights): retain observation channels across profile request paths"
   },
   {
@@ -1460,7 +1460,7 @@
      }
     }
    },
-   "seconds": 34.0,
+   "seconds": 29.0,
    "subject": "BPR-1562: the shell guard admits the exact Linguist alias rows that name shells as languages"
   },
   {
@@ -1503,7 +1503,7 @@
      }
     }
    },
-   "seconds": 32.4,
+   "seconds": 27.6,
    "subject": "BPR-1498: compute Review Cycle suggestion hunks with dtl"
   },
   {
@@ -1546,7 +1546,7 @@
      }
     }
    },
-   "seconds": 32.2,
+   "seconds": 27.6,
    "subject": "WIP BPR-1481: dtl packaging, notices, boundary rule and report"
   },
   {
@@ -1589,7 +1589,7 @@
      }
     }
    },
-   "seconds": 32.1,
+   "seconds": 27.8,
    "subject": "WIP BPR-1485: xdiff boundary rules, macOS bundle carries libbpr_xdiff"
   },
   {
@@ -1632,7 +1632,7 @@
      }
     }
    },
-   "seconds": 32.2,
+   "seconds": 27.6,
    "subject": "WIP BPR-1480: score line pairs with rapidfuzz-cpp's Indel distance"
   },
   {
@@ -1675,7 +1675,7 @@
      }
     }
    },
-   "seconds": 32.2,
+   "seconds": 27.6,
    "subject": "Record RFC-BPR-0082 owner answers to Q1 and Q2; add BPR-1480 and BPR-1481"
   },
   {
@@ -1718,11 +1718,11 @@
      }
     }
    },
-   "seconds": 32.7,
+   "seconds": 27.5,
    "subject": "Supply feedback body digests from platform crypto off the window thread (BPR-1447)"
   }
  ],
- "seconds": 447.9,
+ "seconds": 380.9,
  "summary": {
   "commits": 40,
   "declared": {},
