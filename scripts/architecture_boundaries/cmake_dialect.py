@@ -329,7 +329,7 @@ class Regex:
     and the text lacks it, the pattern is not run, with the same result.
     """
 
-    __slots__ = ("pattern", "native", "_at_base", "_never", "_caret", "_caret_simple", "literal")
+    __slots__ = ("pattern", "native", "_at_base", "_never", "_caret", "_caret_simple", "_plain", "literal")
 
     def __init__(self, pattern: str):
         branches = _Parser(pattern).parse()
@@ -340,6 +340,12 @@ class Regex:
         self._at_base = re.compile(_emit(branches, AT_BASE), re.DOTALL)
         self._never = re.compile(_emit(branches, NEVER), re.DOTALL)
         self.literal = _required_literal(branches)
+        # With no ``^`` and no empty match, CMake's stepping from each match's
+        # end is exactly Python's own iteration, so ``finditer`` and ``sub``
+        # run it in C. (No other CMake atom looks at its context, and ``$`` is
+        # true only at the end, so a pattern that cannot match "" cannot match
+        # empty anywhere.)
+        self._plain = not self._caret and self.native.fullmatch("") is None
 
     def __repr__(self) -> str:
         return f"Regex({self.pattern!r})"
@@ -377,6 +383,10 @@ class Regex:
         """The matches ``MATCHALL`` and ``REPLACE`` find, in CMake's order."""
         if self.absent(text, prefilter):
             return
+        if self._plain:
+            for found in self.native.finditer(text):
+                yield _match(found)
+            return
         base = 0
         bol = True
         length = len(text)
@@ -400,6 +410,10 @@ class Regex:
         """``string(REGEX REPLACE ...)``; ``replacement`` is CMake's, after
         CMake's own string unescaping (``\\1``, ``\\n``, ``\\\\``)."""
         pieces = _replacement(replacement)
+        if self._plain:
+            if self.absent(text, prefilter):
+                return text
+            return self.native.sub(_template(pieces, self.native.groups), text)
         output: list[str] = []
         position = 0
         length = len(text)
@@ -447,6 +461,20 @@ def _replacement(replacement: str) -> tuple[str | int, ...]:
     if literal:
         pieces.append("".join(literal))
     return tuple(pieces)
+
+
+@lru_cache(maxsize=None)
+def _template(pieces: tuple[str | int, ...], groups: int) -> str:
+    """``pieces`` as an ``re.sub`` template. A reference past the pattern's
+    groups is CMake's empty ``CMAKE_MATCH_n``; an unset group is empty in both."""
+    parts = []
+    for piece in pieces:
+        if isinstance(piece, int):
+            if piece <= groups:
+                parts.append(f"\\g<{piece}>")
+        else:
+            parts.append(piece.replace("\\", "\\\\"))
+    return "".join(parts)
 
 
 @lru_cache(maxsize=None)

@@ -61,6 +61,7 @@ class Gate:
         self.context = context
         self.prefilter = context.prefilter
         self._cache: dict[str, Any] = {}
+        self._replaced: dict[tuple[str, str, str], str] = {}
         self.reported_missing: set[str] = set()
         root = getattr(context.tree, "root", None)
         self.root = context.tree.describe() if root is None else Path(root).as_posix()
@@ -148,8 +149,14 @@ class Gate:
         return len(expand_list(value, keep_empty=True))
 
     def replace(self, text: str, pattern: str, replacement: str) -> str:
-        """``string(REGEX REPLACE pattern replacement out text)``."""
-        return cmake_dialect.compile(pattern).replace(text, replacement, prefilter=self.prefilter)
+        """``string(REGEX REPLACE pattern replacement out text)``. Many rules
+        compact the same file the same way, so each result is kept for the run."""
+        key = (pattern, replacement, text)
+        replaced = self._replaced.get(key)
+        if replaced is None:
+            replaced = cmake_dialect.compile(pattern).replace(text, replacement, prefilter=self.prefilter)
+            self._replaced[key] = replaced
+        return replaced
 
 
 def gate(context: Context) -> Gate:

@@ -122,6 +122,35 @@ class CMakeDialectTranslationTests(unittest.TestCase):
         self.assertEqual(cmake_dialect.compile("x(abc)+y").literal, "abc")
         self.assertEqual(cmake_dialect.compile("(abc)*").literal, "")
 
+    def test_plain_patterns_iterate_as_cmake_steps(self) -> None:
+        """A pattern with no ``^`` that cannot match empty runs through
+        ``finditer`` and ``sub``; each must agree with CMake's own stepping."""
+        patterns = {vector["pattern"] for vector in VECTORS["vectors"] if vector["operation"] in ("MATCHALL", "REPLACE")}
+        patterns |= {"[ \t\r\n]+", "//[^\r\n]*", '"([^"\\\\\n]|\\\\.)*"', "(a)(b)?c", "x$", "[^;]+;", "(ab|a)(c|bcd)"}
+        inputs = [vector["input"] for vector in VECTORS["vectors"]]
+        inputs += ["", "abc ac\tabcd  x\r\n// y\n\"q\\\"r\"z", "a;b;;c;x", "abcd abc x"]
+        replacements = ("", " ", "<\\0>", "[\\1|\\2]", "\\\\n\\n", "\\9")
+        plain = 0
+        for pattern in sorted(patterns):
+            fast = cmake_dialect.Regex(pattern)
+            if not fast._plain:
+                continue
+            plain += 1
+            stepping = cmake_dialect.Regex(pattern)
+            stepping._plain = False
+            for text in inputs:
+                with self.subTest(pattern=pattern, text=text):
+                    self.assertEqual(fast.matchall(text, prefilter=False), stepping.matchall(text, prefilter=False))
+                    for replacement in replacements:
+                        self.assertEqual(
+                            fast.replace(text, replacement, prefilter=False),
+                            stepping.replace(text, replacement, prefilter=False),
+                        )
+        self.assertGreater(plain, 5)
+        for pattern in ("a*", "x|", "(^|y)z", "$"):
+            with self.subTest(not_plain=pattern):
+                self.assertFalse(cmake_dialect.Regex(pattern)._plain)
+
     def test_caret_after_consumption_falls_back_to_slicing(self) -> None:
         regex = cmake_dialect.compile("x(^|y)z")
         self.assertEqual(regex.matchall("xz"), "")
