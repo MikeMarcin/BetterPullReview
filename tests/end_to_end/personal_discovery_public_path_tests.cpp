@@ -1451,11 +1451,15 @@ try {
 	windowA->home_action()->trigger();
 	wait_for([&] { return windowA->home_repository_onboarding()->isVisible(); }, "with nothing saved again, Home shows the call to action again", diagnose);
 	expect(app::detail::github_application_fixture_access::review_mutation_evidence(*owner).Submissions == 0U, "removal asks GitHub to change nothing");
-	owner->begin_shutdown();
-	wait_for([&] { return owner->status().ShutdownComplete; }, "restarted profile drains");
+	// Recent removal updates Home before its SQLite save finishes. Public
+	// Quit drains that save, as it does before the first restart above.
+	auto* const quitAfterRemoval = windowA->findChild<QAction*>(QStringLiteral("quitProfilesAction"));
+	expect(quitAfterRemoval && quitAfterRemoval->isEnabled(), "public Quit is available after recent removal");
+	quitAfterRemoval->trigger();
+	wait_for([&] { return desktop->is_quiescent(); }, "public Quit drains the recent removal before teardown");
 	retiredDesktop = desktop->profiles_settings();
 	desktop.reset();
-	wait_for([&] { return retiredDesktop.isNull(); }, "removed recents are durable before another startup");
+	wait_for([&] { return retiredDesktop.isNull(); }, "the retired desktop releases its profile lease before another startup");
 	owner    = nullptr;
 	terminal = false;
 	desktop  = app::detail::github_application_fixture_access::start_desktop(
@@ -1467,6 +1471,7 @@ try {
 		connect();
 	}
 	wait_for([&] { return windowA->session_panel()->status() == core::github_status::session_ready && savedCount() == 0; }, "same account returns after recent removal");
+	wait_for([&] { return app::detail::github_application_fixture_access::restoration_durable(*owner); }, "restarted restoration loads the post-removal SQLite snapshot");
 	expect(windowA->home_recent_list()->count() == 0, "SQLite restart does not resurrect removed recent entries");
 	owner->begin_shutdown();
 	wait_for([&] { return owner->status().ShutdownComplete; }, "final removal verification drains");
