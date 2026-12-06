@@ -117,7 +117,7 @@ namespace {
 			Entries->set({ aEntry });
 		}
 
-		[[nodiscard]] auto build(const course_run& aRun) const -> application::agent_launch_request
+		[[nodiscard]] auto build(const course_run& aRun) -> application::agent_launch_request
 		{
 			const auto profile    = core::entry_profile(Entry);
 			auto       supplement = tests::plain_prompt_supplement(profile.Id);
@@ -147,7 +147,7 @@ namespace {
 			// BetterPullReview's own settings folder written for this start,
 			// as the review host puts it.
 			if (Entry.Protocol == core::agent_protocol::antigravity_acp && Record) {
-				expect(application::prepare_antigravity_settings_folder(settings()), "the settings folder is written");
+				prepare_fixture_settings();
 				expect(application::apply_antigravity_qualification(*built, *Record, settings().string()), "the launch goes under its record");
 			}
 			if (!options.WritingOnly) {
@@ -220,17 +220,17 @@ namespace {
 #else
 			const auto scratch = tests::make_scratch_directory("bpr-launch-test");
 #endif
-			const auto owned   = tests::scratch_guard{ scratch };
+			const auto owned = tests::scratch_guard{ scratch };
+			// [[BPR-2495]]. An Antigravity test starts under its record, in
+			// the settings BetterPullReview wrote for this start.
+			if (Record) {
+				prepare_fixture_settings();
+			}
 			const auto folders = application::launch_test_folders{ .Workspace           = workspace(),
 																   .Scratch             = scratch.string(),
 																   .AntigravitySettings = settings().string() };
-			// [[BPR-2495]]. An Antigravity test starts under its record, in
-			// the settings BetterPullReview wrote for this start.
 			const auto records = Record ? std::vector{ *Record } : std::vector<core::antigravity_qualification>{ };
-			if (Record) {
-				expect(application::prepare_antigravity_settings_folder(settings()), "the settings folder is written for the test");
-			}
-			auto launch = application::build_launch_test(aEntry, aEntry.Program, folders, "MARIGOLD", "LANTERN", no_parent, records, platform);
+			auto       launch  = application::build_launch_test(aEntry, aEntry.Program, folders, "MARIGOLD", "LANTERN", no_parent, records, platform);
 			expect(launch.has_value(), "the test launch is built");
 			launch->Request.Environment.emplace_back("BPR_FIXTURE_AGENT_STEERABLE", "0");
 			launch->Request.Environment.emplace_back("BPR_FIXTURE_AGENT_PAUSE_MS", "1");
@@ -242,7 +242,7 @@ namespace {
 
 		/// [[BPR-2488]]. The record an Antigravity launch runs under.
 		std::optional<core::antigravity_qualification> Record;
-		[[nodiscard]] auto                             settings() const -> std::filesystem::path { return Workspace / ".bpr-antigravity-v1"; }
+		[[nodiscard]] auto                             settings() const -> const std::filesystem::path& { return AntigravitySettings; }
 
 		/// The agent as the course made it: on its Standard.
 		[[nodiscard]] auto entry() const -> const core::agent_entry& { return Base; }
@@ -251,8 +251,17 @@ namespace {
 		[[nodiscard]] auto seen() const -> const std::vector<application::agent_stream_event>& { return Seen; }
 
 	private:
+		void prepare_fixture_settings()
+		{
+			// Consecutive starts can share a filesystem timestamp. Keep their
+			// intentional log failures separate inside the owned course root.
+			AntigravitySettings = tests::make_scratch_directory(Workspace / ".bpr-antigravity-v1");
+			expect(application::prepare_antigravity_settings_folder(AntigravitySettings), "the settings folder is written for this start");
+		}
+
 		const std::filesystem::path                      Workspace = tests::make_scratch_directory("bpr-launch-quirks");
 		const tests::scratch_guard                       Owned{ Workspace };
+		std::filesystem::path                            AntigravitySettings = Workspace / ".bpr-antigravity-v1";
 		adapters::agent::agent_process_launcher          Launcher;
 		std::shared_ptr<application::agent_entry_source> Entries;
 		application::agent_entry_process                 Process;
@@ -749,9 +758,11 @@ namespace {
 
 		const auto refused = [&](const std::string_view aQuirk, const core::antigravity_start_refusal aExpected) {
 			std::filesystem::remove(launcher.parent_path() / "acp-received.log");
-			auto entry        = custom;
-			entry.Arguments   = quirk(aQuirk);
-			const auto result = here.run(entry, { });
+			const auto previousSettings = here.settings();
+			auto       entry            = custom;
+			entry.Arguments             = quirk(aQuirk);
+			const auto result           = here.run(entry, { });
+			expect(here.settings() != previousSettings, "each negative start uses its own settings tree");
 			expect(result.Outcome == application::agent_run_outcome::protocol_failure && result.ProtocolFailure == application::agent_protocol_failure::start_refused
 					   && result.RefusalReason.starts_with(core::antigravity_start_refusal_words(aExpected).substr(0U, 40U)),
 				   std::string{ aQuirk } + ": refused with the fact named: " + said(result) + " refusal=" + result.RefusalReason);
