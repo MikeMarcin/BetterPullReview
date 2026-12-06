@@ -1,0 +1,592 @@
+{
+ "failing": [],
+ "gates": {
+  "architecture": {
+   "D2 (prefilter off)": 18,
+   "D2 (prefilter on)": 18,
+   "cases": 1049,
+   "comparisons": 1145,
+   "identical (prefilter off)": 1127,
+   "identical (prefilter on)": 1127,
+   "identical after a CMake command error (prefilter off)": 2,
+   "identical after a CMake command error (prefilter on)": 2
+  },
+  "core": {
+   "D4 (prefilter off)": 1,
+   "D4 (prefilter on)": 1,
+   "cases": 187,
+   "comparisons": 189,
+   "identical (prefilter off)": 188,
+   "identical (prefilter on)": 188
+  }
+ },
+ "not_plainly_identical": [
+  {
+   "call": 1,
+   "case": "__main__.ArchitectureBoundaryTests.test_dependency_resolver_must_exist_and_own_its_dependencies",
+   "gate": "architecture",
+   "prefilter": {
+    "off": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing cmake/BprDependencies.cmake; the new set holds 'required file is missing: cmake/BprDependencies.cmake' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    },
+    "on": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing cmake/BprDependencies.cmake; the new set holds 'required file is missing: cmake/BprDependencies.cmake' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    }
+   }
+  },
+  {
+   "call": 1,
+   "case": "__main__.ArchitectureBoundaryTests.test_designated_live_canary_headers_are_transitively_locked (header='designated_live_mutation_canary.hpp', hostile='inline QNetworkAccessManager hostile_network;')",
+   "gate": "architecture",
+   "prefilter": {
+    "off": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing tests/network_isolation/designated_live_mutation_runner.cpp; the new set holds 'required file is missing: tests/network_isolation/designated_live_mutation_runner.cpp' and every message the script said (4 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 5
+    },
+    "on": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing tests/network_isolation/designated_live_mutation_runner.cpp; the new set holds 'required file is missing: tests/network_isolation/designated_live_mutation_runner.cpp' and every message the script said (4 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 5
+    }
+   }
+  },
+  {
+   "call": 1,
+   "case": "__main__.ArchitectureBoundaryTests.test_designated_effect_sources_belong_to_their_targets (source='src/adapters/github/src/designated_live_public_observer.cpp')",
+   "gate": "architecture",
+   "prefilter": {
+    "off": {
+     "cmake_violations": 4,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/github/src/designated_live_public_observer.hpp; the new set holds 'required file is missing: src/adapters/github/src/designated_live_public_observer.hpp' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 5
+    },
+    "on": {
+     "cmake_violations": 4,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/github/src/designated_live_public_observer.hpp; the new set holds 'required file is missing: src/adapters/github/src/designated_live_public_observer.hpp' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 5
+    }
+   }
+  },
+  {
+   "call": 1,
+   "case": "__main__.ArchitectureBoundaryTests.test_designated_live_canary_headers_are_transitively_locked (header='designated_live_mutation_child.hpp', hostile='inline QNetworkAccessManager hostile_network;')",
+   "gate": "architecture",
+   "prefilter": {
+    "off": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing tests/network_isolation/designated_live_mutation_runner.cpp; the new set holds 'required file is missing: tests/network_isolation/designated_live_mutation_runner.cpp' and every message the script said (4 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 5
+    },
+    "on": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing tests/network_isolation/designated_live_mutation_runner.cpp; the new set holds 'required file is missing: tests/network_isolation/designated_live_mutation_runner.cpp' and every message the script said (4 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 5
+    }
+   }
+  },
+  {
+   "call": 1,
+   "case": "__main__.ArchitectureBoundaryTests.test_github_host_designated_files_are_required (omission={'omit_process_interface': True})",
+   "gate": "architecture",
+   "prefilter": {
+    "off": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/github/src/github_cli_process.hpp; the new set holds 'required file is missing: src/adapters/github/src/github_cli_process.hpp' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    },
+    "on": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/github/src/github_cli_process.hpp; the new set holds 'required file is missing: src/adapters/github/src/github_cli_process.hpp' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    }
+   }
+  },
+  {
+   "call": 1,
+   "case": "__main__.ArchitectureBoundaryTests.test_github_host_designated_files_are_required (omission={'omit_process_runner_interface': True})",
+   "gate": "architecture",
+   "prefilter": {
+    "off": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/github/src/github_cli_process_runner.hpp; the new set holds 'required file is missing: src/adapters/github/src/github_cli_process_runner.hpp' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    },
+    "on": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/github/src/github_cli_process_runner.hpp; the new set holds 'required file is missing: src/adapters/github/src/github_cli_process_runner.hpp' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    }
+   }
+  },
+  {
+   "call": 1,
+   "case": "__main__.ArchitectureBoundaryTests.test_github_host_designated_files_are_required (omission={'omit_process_runner': True})",
+   "gate": "architecture",
+   "prefilter": {
+    "off": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/github/src/github_cli_process_runner.cpp; the new set holds 'required file is missing: src/adapters/github/src/github_cli_process_runner.cpp' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    },
+    "on": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/github/src/github_cli_process_runner.cpp; the new set holds 'required file is missing: src/adapters/github/src/github_cli_process_runner.cpp' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    }
+   }
+  },
+  {
+   "call": 1,
+   "case": "__main__.ArchitectureBoundaryTests.test_github_host_designated_files_are_required (omission={'omit_cli_transport': True})",
+   "gate": "architecture",
+   "prefilter": {
+    "off": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/github/src/gh_cli_transport.cpp; the new set holds 'required file is missing: src/adapters/github/src/gh_cli_transport.cpp' and every message the script said (2 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 3
+    },
+    "on": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/github/src/gh_cli_transport.cpp; the new set holds 'required file is missing: src/adapters/github/src/gh_cli_transport.cpp' and every message the script said (2 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 3
+    }
+   }
+  },
+  {
+   "call": 1,
+   "case": "__main__.ArchitectureBoundaryTests.test_installed_git_factory_header_is_required_and_standard",
+   "gate": "architecture",
+   "prefilter": {
+    "off": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/git/include/bpr/adapters/git/installed_git_process.hpp; the new set holds 'required file is missing: src/adapters/git/include/bpr/adapters/git/installed_git_process.hpp' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    },
+    "on": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/git/include/bpr/adapters/git/installed_git_process.hpp; the new set holds 'required file is missing: src/adapters/git/include/bpr/adapters/git/installed_git_process.hpp' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    }
+   }
+  },
+  {
+   "call": 1,
+   "case": "__main__.ArchitectureBoundaryTests.test_linux_secret_service_source_is_required",
+   "gate": "architecture",
+   "prefilter": {
+    "off": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/github/src/linux_secret_service.cpp; the new set holds 'required file is missing: src/adapters/github/src/linux_secret_service.cpp' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    },
+    "on": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/github/src/linux_secret_service.cpp; the new set holds 'required file is missing: src/adapters/github/src/linux_secret_service.cpp' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    }
+   }
+  },
+  {
+   "call": 1,
+   "case": "__main__.ArchitectureBoundaryTests.test_linux_vault_requires_exact_service_and_session (fragment='secret_service_open_sync')",
+   "gate": "architecture",
+   "prefilter": {
+    "off": {
+     "cmake_violations": 2,
+     "declared": [],
+     "equal": true,
+     "notes": [
+      "the CMake script stopped on a string error (string begin index: -1 is out of range 0 - 6174 Call Stack (most recent call first):); the sets are identical"
+     ],
+     "problems": [],
+     "python_violations": 2
+    },
+    "on": {
+     "cmake_violations": 2,
+     "declared": [],
+     "equal": true,
+     "notes": [
+      "the CMake script stopped on a string error (string begin index: -1 is out of range 0 - 6174 Call Stack (most recent call first):); the sets are identical"
+     ],
+     "problems": [],
+     "python_violations": 2
+    }
+   }
+  },
+  {
+   "call": 1,
+   "case": "__main__.ArchitectureBoundaryTests.test_linux_vault_requires_exact_service_and_session (fragment='secret_collection_for_alias_sync')",
+   "gate": "architecture",
+   "prefilter": {
+    "off": {
+     "cmake_violations": 2,
+     "declared": [],
+     "equal": true,
+     "notes": [
+      "the CMake script stopped on a string error (string end index: -3855 should be -1 or greater Call Stack (most recent call first):); the sets are identical"
+     ],
+     "problems": [],
+     "python_violations": 2
+    },
+    "on": {
+     "cmake_violations": 2,
+     "declared": [],
+     "equal": true,
+     "notes": [
+      "the CMake script stopped on a string error (string end index: -3855 should be -1 or greater Call Stack (most recent call first):); the sets are identical"
+     ],
+     "problems": [],
+     "python_violations": 2
+    }
+   }
+  },
+  {
+   "call": 1,
+   "case": "__main__.ArchitectureBoundaryTests.test_macos_keychain_source_is_required",
+   "gate": "architecture",
+   "prefilter": {
+    "off": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/github/src/macos_keychain.cpp; the new set holds 'required file is missing: src/adapters/github/src/macos_keychain.cpp' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    },
+    "on": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/github/src/macos_keychain.cpp; the new set holds 'required file is missing: src/adapters/github/src/macos_keychain.cpp' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    }
+   }
+  },
+  {
+   "call": 2,
+   "case": "__main__.ArchitectureBoundaryTests.test_selected_agent_sources_are_required",
+   "gate": "architecture",
+   "prefilter": {
+    "off": {
+     "cmake_violations": 2,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/agent/src/windows_agent_process.cpp; the new set holds 'required file is missing: src/adapters/agent/src/windows_agent_process.cpp' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 3
+    },
+    "on": {
+     "cmake_violations": 2,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/agent/src/windows_agent_process.cpp; the new set holds 'required file is missing: src/adapters/agent/src/windows_agent_process.cpp' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 3
+    }
+   }
+  },
+  {
+   "call": 1,
+   "case": "__main__.ArchitectureBoundaryTests.test_shared_process_supervision_contract (missing='src/adapters/process_support/CMakeLists.txt')",
+   "gate": "architecture",
+   "prefilter": {
+    "off": {
+     "cmake_violations": 3,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/process_support/CMakeLists.txt; the new set holds 'required file is missing: src/adapters/process_support/CMakeLists.txt' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 4
+    },
+    "on": {
+     "cmake_violations": 3,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/process_support/CMakeLists.txt; the new set holds 'required file is missing: src/adapters/process_support/CMakeLists.txt' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 4
+    }
+   }
+  },
+  {
+   "call": 1,
+   "case": "__main__.ArchitectureBoundaryTests.test_shared_process_supervision_contract (missing='src/adapters/process_support/src/process_supervision.cpp')",
+   "gate": "architecture",
+   "prefilter": {
+    "off": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/process_support/src/process_supervision.cpp; the new set holds 'required file is missing: src/adapters/process_support/src/process_supervision.cpp' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    },
+    "on": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/process_support/src/process_supervision.cpp; the new set holds 'required file is missing: src/adapters/process_support/src/process_supervision.cpp' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    }
+   }
+  },
+  {
+   "call": 1,
+   "case": "__main__.ArchitectureBoundaryTests.test_shared_process_supervision_contract (missing='src/adapters/process_support/include/bpr/adapters/process_support/process_supervision.hpp')",
+   "gate": "architecture",
+   "prefilter": {
+    "off": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/process_support/include/bpr/adapters/process_support/process_supervision.hpp; the new set holds 'required file is missing: src/adapters/process_support/include/bpr/adapters/process_support/process_supervision.hpp' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    },
+    "on": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/process_support/include/bpr/adapters/process_support/process_supervision.hpp; the new set holds 'required file is missing: src/adapters/process_support/include/bpr/adapters/process_support/process_supervision.hpp' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    }
+   }
+  },
+  {
+   "call": 1,
+   "case": "__main__.ArchitectureBoundaryTests.test_terminal_cancellation_owners_cannot_acquire_containment (path='src/adapters/mcp/src/mcp_terminal_diagnostic.hpp', primitive='AssignProcessToJobObject')",
+   "gate": "architecture",
+   "prefilter": {
+    "off": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/mcp/CMakeLists.txt; the new set holds 'required file is missing: src/adapters/mcp/CMakeLists.txt' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    },
+    "on": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/mcp/CMakeLists.txt; the new set holds 'required file is missing: src/adapters/mcp/CMakeLists.txt' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    }
+   }
+  },
+  {
+   "call": 1,
+   "case": "__main__.ArchitectureBoundaryTests.test_terminal_cancellation_owners_cannot_acquire_containment (path='src/adapters/mcp/src/mcp_terminal_diagnostic.hpp', primitive='PROC_THREAD_ATTRIBUTE_HANDLE_LIST')",
+   "gate": "architecture",
+   "prefilter": {
+    "off": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/mcp/CMakeLists.txt; the new set holds 'required file is missing: src/adapters/mcp/CMakeLists.txt' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    },
+    "on": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/mcp/CMakeLists.txt; the new set holds 'required file is missing: src/adapters/mcp/CMakeLists.txt' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    }
+   }
+  },
+  {
+   "call": 1,
+   "case": "__main__.ArchitectureBoundaryTests.test_windows_credential_manager_source_is_required",
+   "gate": "architecture",
+   "prefilter": {
+    "off": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/github/src/windows_credential_manager.cpp; the new set holds 'required file is missing: src/adapters/github/src/windows_credential_manager.cpp' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    },
+    "on": {
+     "cmake_violations": 1,
+     "declared": [
+      "D2: the script stopped reading missing src/adapters/github/src/windows_credential_manager.cpp; the new set holds 'required file is missing: src/adapters/github/src/windows_credential_manager.cpp' and every message the script said (1 more)"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    }
+   }
+  },
+  {
+   "call": 1,
+   "case": "__main__.CoreBoundaryTests.test_qt_provider_and_effect_headers_are_rejected (header='QNetworkAccessManager')",
+   "gate": "core",
+   "prefilter": {
+    "off": {
+     "cmake_violations": 1,
+     "declared": [
+      "D4: the script stopped at its first violation; the new list starts with it and holds 1 more"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    },
+    "on": {
+     "cmake_violations": 1,
+     "declared": [
+      "D4: the script stopped at its first violation; the new list starts with it and holds 1 more"
+     ],
+     "equal": false,
+     "notes": [],
+     "problems": [],
+     "python_violations": 2
+    }
+   }
+  }
+ ]
+}

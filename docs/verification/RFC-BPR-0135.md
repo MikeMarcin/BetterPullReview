@@ -214,9 +214,169 @@ Open items carried forward:
 5. `milestone_checkpoint.py bind` still refuses the board (older protected
    plans); continuation stays in this file.
 
+## Milestone `equality-proof` ([[BPR-2519]])
+
+Implementer: `rfc-implementer` (Claude Opus 5.5, coordinator-implementer),
+2026-12-06. Candidate: lane commit `66c05a7b5`. No engine change;
+AgentSkills is untouched by this milestone.
+
+What was built:
+
+- **Comparison tooling** (`tests/scripts/boundary_equality.py`,
+  `tests/scripts/boundary_equality_capture.cmake`). CMake rewraps what a
+  script says, so the gates run unmodified through `include()` under a
+  `message()` that logs each message's exact bytes; a `file(READ)` or other
+  command error is read from standard error. The Python checker runs over the
+  same tree with the prefilter on and off. Messages are compared as sets,
+  with each run's root replaced by `<root>`. The only accepted differences
+  are D1-D4, each recognised by its own check (the module's docstring names
+  them); anything else, a Python exit code that disagrees with CMake's, or an
+  incomplete Python check fails the comparison.
+  `tests/scripts/boundary_equality_tests.py` (21 tests) proves each
+  recogniser accepts its difference and refuses near misses, and runs the
+  real core script on a `target_link_libraries` call whose generator
+  expression holds `)` (D4, both parts).
+- **`BPR_BOUNDARY_CHECKER=compare`** in `tests/scripts/boundary_checker_support.py`:
+  every `run_check` of either contract stages its tree, runs both checkers
+  and fails the case on any undeclared difference (the drift check while both
+  coexist); `BPR_BOUNDARY_EQUALITY_LOG` keeps one JSON line per comparison.
+  `boundary_equality.py history` exports the scan roots plus the three files
+  the gates read by name (`CMakeLists.txt`, `tests/CMakeLists.txt`,
+  `scripts/designated_live_macos_capsule.py`) of each of the 40 most recent
+  commits that changed either gate with `git archive`, and runs both current
+  checkers over each, the architecture script from inside the tree as in a
+  checkout.
+- **Rule coverage (AC03)**: when the Python checker runs a contract
+  (`python` or `compare`), its full run ends by listing every registered rule
+  that no case fired with one of its own messages (a D2 missing-file message
+  does not count) and that `tests/scripts/boundary_rule_coverage.py` does not
+  exempt with a reason; any such rule, or an exemption naming no rule, fails
+  the contract. The first run found 29 architecture rules and one core rule
+  fired by no case; ten new architecture cases and one core case fire them
+  all, so the exemption lists are empty.
+- **Port fixes found by the comparison**:
+  - `strip_markdown_resource_denial` said its message from each of the
+    script's three loops; the port said it once from a rule of its own
+    (`arch.markdown-resource-denial`, removed). The three rules now say it
+    where the script did, so the counts agree (172 architecture rules).
+  - A CMake command error in a rule (`string(SUBSTRING)` out of range) stops
+    that rule; if the rule has said nothing yet the run now fails (exit 2)
+    instead of passing silently. Every current call site says a violation
+    before it can reach the error.
+
+### Equality record
+
+Record files: [contracts](RFC-BPR-0135-equality/contracts.json) (counts and
+every comparison that was not plainly identical) and
+[history](RFC-BPR-0135-equality/history.json) (every commit, gate and prefilter
+setting). Mac, Python 3.15, cmake 4.4.4, both at `66c05a7b5`.
+
+| Trees | Comparisons (each prefilter on and off) | Identical sets | Declared | Undeclared |
+|---|---|---|---|---|
+| Architecture contract, 180 tests (1,049 case and subtest identities) | 1,145 | 1,127 (2 of them after a CMake command error) | D2: 18 | 0 |
+| Core contract, 16 tests (187 identities) | 189 | 188 | D4: 1 | 0 |
+| History: 40 commits `82db87257`..`004910e4b`, architecture and core | 80 | 80 (old trees break current rules: 0-24 architecture violations each, 315 in all, the same in both) | none | 0 |
+
+Each declared difference with the check that recognised it:
+
+- **D2** (18 contract comparisons, the same with the prefilter off): the script
+  stopped on `file(READ)` of a file that is absent from the tree; the new set
+  holds `required file is missing: <path>` and every message the script said.
+- **D4** (`test_qt_provider_and_effect_headers_are_rejected`, the
+  `QNetworkAccessManager` header): the core script stopped at its first
+  `message(FATAL_ERROR)`; the new list starts with that message and holds one
+  more. The generator-expression part is recognised in
+  `boundary_equality_tests.py` (no contract case or history tree holds one).
+- **D1** and **D3** did not occur: no compared tree counted a `;`-split
+  message, and no difference arose from CRLF. Their recognisers are tested.
+
+Negative controls: a changed core message makes the core contract fail in
+`compare` mode (4 failures naming both messages); an extra core rule no case
+fires makes the core contract fail in `python` mode (`RULE COVERAGE: rule
+core.negative-control-unfired ...`, exit 1). An extra architecture rule no
+case fires makes the architecture contract fail in `python` mode (`Ran 180 of
+180 tests in 240.688s`, then `RULE COVERAGE: rule
+arch.negative-control-unfired ...`, `FAILED (problems=1)`). Both rules were
+removed afterwards.
+
+### The faithful-port uncertainties, classified
+
+1. **A CMake command error stops the script; the port stops only the rule.**
+   It occurs in two contract subcases
+   (`test_linux_vault_requires_exact_service_and_session`, fragments
+   `secret_service_open_sync` and `secret_collection_for_alias_sync`): the
+   script stops at `string(SUBSTRING)` after saying the ordering violation,
+   and the sets are identical because no later rule fires on those trees. It
+   would differ only on a tree that also violates a rule after the stop; no
+   compared tree does. Not a bug in the record; the silent-pass hole it hid is
+   fixed (above). It is not a declared difference, so a tree that hits it
+   fails the comparison and goes to the owner. Recommendation: no D5.
+2. **Message order** (the kept-runner sweep split into its own rule): AC02
+   compares sets; order never produced a difference. No action.
+3. **`CMakeLists.txt` scope** (the script's recursive glob from the root, the
+   port's scan roots): no compared tree differs, and across HEAD and the 40
+   history commits no tracked `CMakeLists.txt` outside the root and the scan
+   roots (20-25 per tree) matches a runtime or telemetry pattern. The
+   narrower scope is the RFC's own rule ("no scan starts at the root"), so it
+   is not a port bug. Recommendation: no D5; on a full checkout it only stops
+   build trees and nested worktrees from being scanned.
+4. **A missing file stops fewer checks**: D2, recognised in all 18 comparisons.
+5. **Contract speed**: in `compare` mode the architecture contract took 11 min
+   19 s at 4 jobs (two Python runs and a CMake run per case); its slowest
+   cases were `test_designated_live_supervisor_observes_before_app_launch`
+   (265 s) and `test_cli_runner_requires_explicit_bounded_process_lifecycle`
+   (254 s). Not an equality question: the serial time is recorded by
+   [[BPR-2521]] (AC07). In `python` mode the contract took 241 s at 4 jobs; its
+   slowest case, `test_designated_live_supervisor_observes_before_app_launch`,
+   103 s. A profile of `test_cli_runner_requires_explicit_bounded_process_lifecycle`
+   run alone (35 s, 107 checks) puts 14 s in `cmake_dialect.replace`'s
+   match-by-match loop under `compact()` and `code_compact()` (5.5 million
+   pattern searches), mostly from `github_kept_runner`. A fast path for
+   anchor-free patterns that cannot match empty, and caching each file's
+   compacted text across rules, are the obvious remedies; either changes the
+   port, so the comparison above must be rerun after it.
+
+### Verification (Mac, 2026-12-06, `66c05a7b5`)
+
+| Check | Result |
+|---|---|
+| `BPR_BOUNDARY_CHECKER=compare` architecture contract | `Ran 180 of 180 tests in 678.761s, 4 at a time`, OK, no rule-coverage finding |
+| `BPR_BOUNDARY_CHECKER=compare` core contract | 16 tests OK, no rule-coverage finding |
+| `boundary_equality.py history` (40 commits, `--jobs 4`) | 160 of 160 identical, exit 0, 7 min 28 s |
+| Default (cmake) architecture contract, the CTest row's mode | `Ran 180 of 180 tests in 140.492s, 4 at a time`, OK |
+| Core contract in `cmake` and `python` modes | 16 OK each |
+| `tests/scripts/boundary_equality_tests.py` | 21 tests OK |
+| `tests/scripts/cmake_dialect_tests.py`, `verify_architecture_boundaries_tests.py` | OK, OK |
+| `verify_architecture_boundaries.py --root . --gate architecture` / `--gate core` | 0 violations each |
+| `scripts/verify_documentation.py --root .` | `DOCUMENTATION_OK` |
+
+Exit status (milestone accepted on macOS):
+
+- Every contract case reports the identical violation set from both
+  checkers, except D2 and D4, each named with its recognising check: met.
+- Both checkers agree on the scan roots of the 40 most recent gate-changing
+  commits, prefilter on and off: met.
+- Each registered rule is fired by a contract case or exempted with a reason,
+  and adding a rule without either fails the contract: met whenever the
+  Python checker runs the contract. The CTest row
+  `architecture_boundary_contract` still runs the CMake script until
+  [[BPR-2521]] switches it, and the check is live in the row from then on.
+
+Open items carried forward:
+
+1. [[BPR-2521]]: the switch makes `python` the contracts' default, which
+   turns the rule-coverage check on in both CTest rows; keep `compare` until
+   the CMake scripts are removed, and drop it with them.
+2. Windows, Ubuntu 26.04 and WSL2 ([[BPR-2523]], [[BPR-2520]]): not run;
+   nothing here is certified off macOS.
+3. `milestone_checkpoint.py bind` still refuses the board (older protected
+   plans); continuation stays in this file.
+
 ## Checkpoint
 
-Milestone `faithful-port` is accepted on macOS ([[BPR-2517]] and
-[[BPR-2518]] Done). Next eligible: `equality-proof` ([[BPR-2519]]).
-`python-3-13-floor` ([[BPR-2520]]) remains eligible once the Windows and WSL2
-interpreter versions are known.
+Milestones `engine-skeleton-and-dev-link`, `faithful-port` and
+`equality-proof` are accepted on macOS ([[BPR-2516]] to [[BPR-2519]] Done).
+`pinned-install-and-switch` ([[BPR-2521]]) also needs `python-3-13-floor`
+([[BPR-2520]], Ready), whose first exit is recording the Windows release
+host's and the WSL2 guest's interpreter versions. Next eligible:
+`python-3-13-floor`.
