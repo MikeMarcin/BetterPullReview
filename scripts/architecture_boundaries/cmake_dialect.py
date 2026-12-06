@@ -278,6 +278,48 @@ def _consumes_nothing(branch: tuple[_Piece, ...]) -> bool:
     return all(isinstance(piece.atom, (_Bol, _Eol)) for piece in branch)
 
 
+def _any_literals(branches: tuple[tuple[_Piece, ...], ...]) -> tuple[str, ...]:
+    """Literals of which every match contains at least one, or () when no
+    such set is known."""
+    found: list[str] = []
+    for branch in branches:
+        options = _branch_any_literals(branch)
+        if not options:
+            return ()
+        found.extend(options)
+    return tuple(dict.fromkeys(found))
+
+
+def _branch_any_literals(branch: tuple[_Piece, ...]) -> tuple[str, ...]:
+    """The most selective set of literals one of which every match of
+    ``branch`` contains: a run of literal characters, or the alternatives of
+    a group the branch must match at least once."""
+    candidates: list[tuple[str, ...]] = []
+    run = ""
+    for piece in branch:
+        atom = piece.atom
+        if isinstance(atom, _Literal) and piece.quantifier in ("", "+"):
+            run += atom.char
+            if piece.quantifier == "+":
+                candidates.append((run,))
+                run = ""
+            continue
+        if isinstance(atom, (_Bol, _Eol)) and not piece.quantifier:
+            continue
+        if run:
+            candidates.append((run,))
+            run = ""
+        if isinstance(atom, _Group) and piece.quantifier in ("", "+"):
+            inner = _any_literals(atom.branches)
+            if inner:
+                candidates.append(inner)
+    if run:
+        candidates.append((run,))
+    if not candidates:
+        return ()
+    return max(candidates, key=lambda option: (min(len(literal) for literal in option), -len(option)))
+
+
 def _required_literal(branches: tuple[tuple[_Piece, ...], ...]) -> str:
     """The longest run of characters every match must contain, or ''."""
     if len(branches) != 1:
@@ -329,7 +371,7 @@ class Regex:
     and the text lacks it, the pattern is not run, with the same result.
     """
 
-    __slots__ = ("pattern", "native", "_at_base", "_never", "_caret", "_caret_simple", "_plain", "literal")
+    __slots__ = ("pattern", "native", "_at_base", "_never", "_caret", "_caret_simple", "_plain", "literal", "any_of")
 
     def __init__(self, pattern: str):
         branches = _Parser(pattern).parse()
@@ -340,6 +382,7 @@ class Regex:
         self._at_base = re.compile(_emit(branches, AT_BASE), re.DOTALL)
         self._never = re.compile(_emit(branches, NEVER), re.DOTALL)
         self.literal = _required_literal(branches)
+        self.any_of = _any_literals(branches)
         # With no ``^`` and no empty match, CMake's stepping from each match's
         # end is exactly Python's own iteration, so ``finditer`` and ``sub``
         # run it in C. (No other CMake atom looks at its context, and ``$`` is
@@ -351,7 +394,14 @@ class Regex:
         return f"Regex({self.pattern!r})"
 
     def absent(self, text: str, prefilter: bool) -> bool:
-        return prefilter and bool(self.literal) and self.literal not in text
+        """True when the prefilter shows no match is possible: the required
+        literal is missing, or none of the literals one of which every match
+        contains is present."""
+        if not prefilter:
+            return False
+        if self.literal and self.literal not in text:
+            return True
+        return bool(self.any_of) and not any(literal in text for literal in self.any_of)
 
     def search(self, text: str, *, prefilter: bool = True) -> Match | None:
         """``if(text MATCHES pattern)`` and ``string(REGEX MATCH ...)``."""

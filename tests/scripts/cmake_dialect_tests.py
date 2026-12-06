@@ -122,6 +122,28 @@ class CMakeDialectTranslationTests(unittest.TestCase):
         self.assertEqual(cmake_dialect.compile("x(abc)+y").literal, "abc")
         self.assertEqual(cmake_dialect.compile("(abc)*").literal, "")
 
+    def test_any_of_literals_are_sound(self) -> None:
+        self.assertEqual(cmake_dialect.compile("(abc|de)f?").any_of, ("abc", "de"))
+        self.assertEqual(cmake_dialect.compile("(^|[^a-z])(fork|exec)[(]").any_of, ("fork", "exec"))
+        self.assertEqual(cmake_dialect.compile("x(ab|c*)").any_of, ("x",))
+        self.assertEqual(cmake_dialect.compile("(ab|c*)").any_of, ())
+        self.assertEqual(cmake_dialect.compile("(ab)?cd|e+").any_of, ("cd", "e"))
+        patterns = {vector["pattern"] for vector in VECTORS["vectors"] if vector["pattern"]}
+        patterns |= {"(NSTask|(^|[^A-Za-z0-9_])(_?w?system|fork)[ \t]*\\()", "a(b|cd)+e", "(x|y)(zz|w)"}
+        texts = [vector["input"] for vector in VECTORS["vectors"]]
+        texts += ["fork (", " _wsystem(", "NSTask", "abcdcde", "xzz yw", "e", "cd"]
+        for pattern in sorted(patterns):
+            try:
+                regex = cmake_dialect.compile(pattern)
+            except cmake_dialect.CMakeRegexError:
+                continue
+            for text in texts:
+                with self.subTest(pattern=pattern, text=text):
+                    for found in regex.iterate(text, prefilter=False):
+                        if regex.any_of:
+                            self.assertTrue(any(literal in found.group(0) for literal in regex.any_of))
+                    self.assertEqual(regex.search(text, prefilter=True), regex.search(text, prefilter=False))
+
     def test_plain_patterns_iterate_as_cmake_steps(self) -> None:
         """A pattern with no ``^`` that cannot match empty runs through
         ``finditer`` and ``sub``; each must agree with CMake's own stepping."""

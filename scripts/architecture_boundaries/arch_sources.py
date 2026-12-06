@@ -1,10 +1,11 @@
 """Architecture gate, part 2: projections, the Qt adapter, the network
-isolation sources and the effect owners (``VerifyArchitectureBoundaries.cmake``
+isolation sources and the effect owners (the former CMake gate,
 lines 1108-2240)."""
 
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import dataclass
 
 from cpp_architecture_rules.rules import EffectOwner
 
@@ -430,6 +431,39 @@ def _owner_cmake(g: Gate, allowed: str, allowed_name: str) -> tuple[str, str]:
     return github_cmake(g), "better_pull_review_adapter_github"
 
 
+class _Prefiltered:
+    """A CMake pattern's native form behind its literal prefilter, for an
+    engine rule: the engine's own ``requires`` holds every literal a match
+    must contain, this also skips a file holding none of the literals one of
+    which every match contains."""
+
+    def __init__(self, regex: cmake_dialect.Regex):
+        self.regex = regex
+        self.pattern = regex.native.pattern
+        self.enabled = True
+
+    def search(self, text: str):
+        if self.enabled and self.regex.absent(text, True):
+            return None
+        return self.regex.native.search(text)
+
+
+@dataclass(kw_only=True)
+class _EffectOwner(EffectOwner):
+    """``EffectOwner`` over a CMake pattern, prefiltered as above when the
+    run's prefilter is on."""
+
+    def __post_init__(self) -> None:
+        regex = self.pattern
+        self.pattern = regex.native
+        super().__post_init__()
+        self.pattern = _Prefiltered(regex)
+
+    def evaluate(self, context):
+        self.pattern.enabled = context.prefilter
+        return super().evaluate(context)
+
+
 def effect_owner(slug: str, pattern: str, name: str, *allowed: str) -> None:
     """``verify_effect_owner(pattern name allowed...)``: two rules, the
     ownership scan over every source and the owners' build ownership."""
@@ -439,12 +473,12 @@ def effect_owner(slug: str, pattern: str, name: str, *allowed: str) -> None:
         return say(f"{effect} ownership violation in {path}; ", f"only {owners} may use it")
 
     REGISTRY.add(
-        EffectOwner(
+        _EffectOwner(
             id=f"effect.{slug}",
             effect=name,
             owners=allowed,
             owner_separator=";",
-            pattern=regex.native,
+            pattern=regex,
             requires=(regex.literal,) if regex.literal else (),
             scope=SOURCE_GLOBS,
             require_files=False,
