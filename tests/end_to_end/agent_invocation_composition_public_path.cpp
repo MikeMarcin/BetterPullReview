@@ -1586,11 +1586,31 @@ auto main(int argc, char** argv) -> int
 			if (rebased.empty() || !writeFile(rebased / "course-rebase.txt", "carried over\n", false) || !send(QStringLiteral("verify-move-note rebase")) || !refusedWithAll(true)) {
 				return failLogged("pinned-rebase-block", status());
 			}
+			// A setup publication for the same agent must not reload the
+			// conversation. Changing this preference publishes immediately,
+			// like a catalog result, without changing the agent or session.
+			const auto toggleSuggestions = [&] {
+				const auto shown    = tab->suggestions_shown();
+				const auto selected = tab->session_menu()->selected();
+				const auto turns    = tab->turn_count();
+				const auto answer   = latestAnswer();
+				const auto notice   = latestNotice();
+				const auto state    = tab->state();
+				tab->suggestions_toggle()->click();
+				return tab->suggestions_shown() != shown && historyIn() && tab->session_menu()->selected() == selected
+					&& tab->turn_count() == turns && latestAnswer() == answer && latestNotice() == notice && tab->state() == state;
+			};
+			if (!toggleSuggestions()) {
+				return failLogged("pinned-rebase-settings-keep-refusal", status());
+			}
 			before = starts();
 			if (!click(tab->banner_reconcile_buttons()[0]) || !latestIs(core::agent_turn_outcome::answered) || starts() != before + 1U
 				|| !latestAnswer().contains(moveNote(currentHead) + QStringLiteral(" reconcile-prompt=none saved-branch=none")) || !latestNotice().contains(QStringLiteral("rebased"))
 				|| !std::filesystem::exists(rebased / "course-rebase.txt")) {
 				return failLogged("pinned-rebase", status());
+			}
+			if (!toggleSuggestions()) {
+				return failLogged("pinned-rebase-settings-keep-answer", status());
 			}
 			// Ask the agent to reconcile: the built-in prompt follows the note.
 			const auto asked = continueReplay(replays[2]);
