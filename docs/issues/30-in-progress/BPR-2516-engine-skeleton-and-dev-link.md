@@ -68,3 +68,9 @@ This card carries the parts of these RFC criteria that its scope delivers; the c
     It neither passes nor reports violations.
   - The Mac, the Windows release host and the Ubuntu 26.04 host each record
     the pinned skill installed and the gate passing through it.
+
+## Progress
+
+- Engine: AgentSkills branch `claude/cpp-architecture-rules-engine`, commit `10f70e9` (local, unpublished; base AgentSkills `main` `0651593`). No ASK card yet: AgentSkills allocates on its own `main`, which this lane was not authorized to commit.
+- BPR: `scripts/verify_architecture_boundaries.py` and `scripts/architecture_boundaries/` (tracer rule `core.link-targets`), `tests/scripts/verify_architecture_boundaries_tests.py`. Evidence and open exits: [verification](../../verification/RFC-BPR-0135.md#milestone-engine-skeleton-and-dev-link-bpr-2516).
+- Open: the MASK dev-link (refused until the skill is on AgentSkills `main`), AgentSkills card and integration, Windows/Linux runs of the engine tests.
