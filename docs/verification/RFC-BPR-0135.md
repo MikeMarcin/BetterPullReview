@@ -762,12 +762,164 @@ Exit status (milestone accepted on macOS):
 Open items carried forward: Windows, Ubuntu 26.04 and WSL2 runs of these
 contracts are [[BPR-2523]]'s; nothing here is certified off macOS.
 
+## Milestone `multi-host-evidence-and-closeout` ([[BPR-2523]], [[BPR-2524]])
+
+Implementer: `rfc-implementer` (Claude Opus 5.5, coordinator-implementer),
+2026-12-06. Candidate: lane commit `4aa8749db`, pushed to `origin` as branch
+`claude/architecture-gates-python-checker-825901` (owner, 2026-12-06: "Push
+the lane instead", answering whether to carry the commits by bundle; that
+branch only, no pull request). No engine change; BPR stays pinned at
+AgentSkills `9c0b7c1` (payload `sha256:97f880ca…`).
+
+### Which hosts
+
+Both off-Mac hosts are JaegAW, reached as `ssh aito-main-win`: Windows 11
+(`10.0.26300`, Git Bash `MINGW64_NT-10.0-26300`, Python 3.14.7 through
+`py -3`, cmake 4.4.2) and its WSL2 guest `Ubuntu` (Ubuntu 26.04 LTS, kernel
+`6.18.33.2-microsoft-standard-WSL2`, glibc 2.43, Python 3.13.15 from the
+login `PATH`, cmake 4.4.2; 20 logical processors, 62 GB). The release
+documents make the WSL2 guest the Ubuntu 26.04 host:
+`release-packaging-maintainers.md` ("The tested Linux environment is Ubuntu
+26.04 under WSL2/WSLg"), the `publish-release` skill ("the signing PC's native
+Windows station and Ubuntu 26.04 WSL2 producer") and RFC-BPR-0038 (a native
+Ubuntu desktop left the matrix). An independent native Ubuntu 26.04 producer
+is preferred "when one is actually available"; none is configured (no SSH
+alias, no station). So the RFC's "Ubuntu 26.04 host" and "WSL2 guest" are one
+machine here, and no separate host is pending.
+
+### How it ran
+
+On each host a new clone of the pushed branch (`git clone --single-branch`,
+at `4aa8749db`, clean), with every helper in a new scratch directory beside
+it. The existing checkouts (WSL2 `~/BetterPullReview` at `1141d164bc`) and
+the hosts' MASK state were not touched.
+
+`mask repair` could not run through either host's own MASK:
+
+- Both installed MASKs fail every command, `mask status --user` included,
+  with `state.invalid` ("Unexpected or missing fields") on their default
+  home (`~/.mask`). Both run from source checkouts behind MASK `origin/main`:
+  Windows `C:/code/git/ManageAgentSkills` at `c0d508c` (its `origin/main`
+  `165ca56`, 2026-11-10), WSL2 `~/ManageAgentSkills` at `c5291a5`. The Mac
+  runs `70182b5`, which is `origin/main` `f44b9d5` plus two lock-only commits.
+- With a scratch home (`--home`) the Windows MASK gets further, then refuses
+  BPR's lock: `workflow.invalid`, "Native roles require a supported agent"
+  (`agent: gemini`), from a pinned package's workflow descriptor.
+
+So each host ran MASK `origin/main` `f44b9d5` from a scratch clone with a
+scratch home: `tap agentskills`, `tap fetch` (the first `register` hit
+MASK's own `git.timeout` while the tap's first fetch ran), `register` with
+its reviewed plan (22 skill links and `implement-rfc`'s role setup in the
+scratch checkout), then `mask repair` ("Repair: nothing to change"). `mask
+list` shows `agentskills/cpp-architecture-rules 9c0b7c1 linked`, and the
+deployed directory resolves to the store payload `97f880ca…`. Afterwards each
+checkout was unregistered with the same MASK and home, and the clone, the
+MASK clone, the homes and the helpers were deleted.
+
+### Results
+
+| Check | Windows 11 (JaegAW) | Ubuntu 26.04, WSL2 guest |
+|---|---|---|
+| Gate before the engine is deployed, `--gate architecture` and `--gate core` | exit 2 each: "the cpp-architecture-rules skill is not deployed at .agents/skills/cpp-architecture-rules …; run `mask repair` …", no pass, no violation | the same |
+| Gate with the lock's payload digest for the skill changed in place (then restored) | exit 2: "… is not the version .mask.lock.json pins (payload sha256:97f880ca…, pinned sha256:000…); run `mask repair` …" | the same |
+| Pinned skill installed (`mask repair` after `register`) | `9c0b7c1`, payload `97f880ca…`, status ready | the same |
+| AC07 gate, cold, through the pinned skill, three runs | architecture 20.4 s (first run, cold file cache), 9.5 s, 10.5 s, 0 violations; core 0.83, 0.80, 0.80 s, 0 violations. `--no-prefilter`: 21.5 s | architecture 8.5, 8.6, 8.6 s, 0 violations; core 0.59, 0.56, 0.56 s, 0 violations. `--no-prefilter`: 19.3 s |
+| AC07 contracts, serial, one process | `architecture_boundary_tests.py` `Ran 185 tests in 226.360s`, OK, no rule-coverage finding; `core_boundary_tests.py` 16 OK, 0.36 s | 185 OK in 205.195 s, no rule-coverage finding; 16 OK, 0.21 s |
+| Former CMake gate on the same host (79aa8a652's scan roots, `cmake -P`), for scale | 68.4 s, passes | 50.8 s, passes |
+| Engine tests (`unittest discover` in the deployed skill, AC04's `HostileInputTests` included) | 35 OK, 17.7 s | 35 OK, 12.5 s |
+| AC04 inputs, each timed through `run_check` and all six views, valid and invalid UTF-8 (limit 5 s) | 400,000-character comment 0.003/0.011 s; 1 MB one-line literal 1.45/1.32 s; 1 MB unterminated literal 1.68/2.00 s; unterminated comment 0.008/0.032 s; raw strings with delimiters 0.016/0.078 s; lone CR 0.026/0.106 s; NUL 0.017/0.055 s; digit separators 1.69/1.45 s; quote/slash run 2.83/2.85 s. Worst 2.85 s | 0.005/0.029; 0.95/1.15; 1.12/1.28; 0.010/0.035; 0.021/0.206; 0.023/0.254; 0.012/0.160; 0.97/1.13; 2.17/2.33 s. Worst 2.33 s |
+| The current gate with a 1 MB one-line literal added to `src/adapters/qt/` | 0 violations, exit 0, 9.4 s | 0 violations, exit 0, 8.6 s |
+| AC04 control: `VerifyArchitectureBoundaries.cmake` at `79aa8a652` with that file added to its scan roots | crashes after 56 s with `0xC00000FD` (stack overflow), no output; lines 6472-6475 alone on the file crash at line 6475 with `0xC00000FD` after printing the line before it | crashes after 48 s with SIGSEGV (exit 139); lines 6472-6475 alone: SIGSEGV at line 6475 |
+| `verify_architecture_boundaries_tests.py` (missing engine, other version, lock without the engine, always-pass control, legacy-views control) | 5 OK, 5.4 s | 5 OK, 3.8 s |
+| `cmake_dialect_tests.py` | 8 OK | 8 OK |
+| `generate_cmake_dialect_vectors.py --check` against cmake 4.4.2 | failed at `4aa8749db` (below); `vectors match cmake version 4.4.2` with `d817071a7` | `vectors match cmake version 4.4.2` (also with `d817071a7`) |
+| `python_floor_tests.py` | 8 OK, 1 skipped (no `python3.12` on `PATH`) | the same |
+| `scripts/verify_documentation.py --root .` | `DOCUMENTATION_OK` | `DOCUMENTATION_OK` |
+
+The Mac's own times, from the `pinned-install-and-switch` and
+`comment-literal-fix` records: architecture gate 5.7-6.1 s cold, core 0.44 s;
+contracts 145.7 s (185 tests) and 0.20 s. The timing helper above gives
+1.12 s worst on the Mac today (Python 3.15.0).
+
+### Found on Windows and fixed
+
+`generate_cmake_dialect_vectors.py --check` failed on Windows: six vectors
+whose results hold a newline came back with CRLF. Every difference was only
+that (checked across all 93 vectors), and WSL2's cmake 4.4.2 matched the
+committed vectors exactly: `file(WRITE)` on Windows writes a newline as CRLF,
+so the generator, not CMake's matching, differed. `d817071a7` has the script
+return each result through `string(HEX)`; `--check` then passes on the Mac
+(4.4.4), Windows and WSL2 (4.4.2). The vectors file is unchanged.
+
+### Exit status
+
+- The AC04 inputs finish under the fixed 5 s limit on Windows and Linux, and
+  the record states what `VerifyArchitectureBoundaries.cmake` at `79aa8a652`
+  does on Windows with a 1 MB one-line literal in a Qt adapter source (stack
+  overflow `0xC00000FD` at line 6475): met.
+- Cold gate time and each contract's serial time on the Windows host and the
+  Ubuntu 26.04 host: met.
+- The Windows release host and the Ubuntu 26.04 host each record the pinned
+  skill installed and the gate passing through it: met, through MASK
+  `origin/main` from a scratch clone. The hosts' own MASK installs cannot do
+  it today (above): until they are brought to MASK `origin/main` and their
+  `~/.mask` state is repaired, `architecture_boundaries` and
+  `core_dependency_boundary` on those hosts exit 2 naming the skill, once
+  this lane is on `main`. That is the gate's designed refusal, not a silent
+  pass, and it is an operational step on JaegAW for the owner, not a gap in
+  the criterion.
+
+### Closeout reconciliation ([[BPR-2524]])
+
+Integration pass on the Mac at `d817071a7` (Python 3.15.0, cmake 4.4.4),
+CTest on the lane's `core-only` tree, sandboxed: `core_dependency_boundary`
+0.55 s, `core_boundary_contract` 0.21 s, `architecture_boundaries` 5.89 s,
+`architecture_boundary_contract` 135.56 s, `architecture_boundary_entry_contract`
+2.68 s, `cmake_dialect_contract`, `git_protocol_boundary`,
+`documentation_structure`, `documentation_issue_graph_contract`,
+`python_floor_contract`, `test_network_isolation_structure_contract`,
+`test_network_isolation_manifest`: 12 of 12 passed, 151.5 s. Neither
+`cmake/VerifyArchitectureBoundaries.cmake` nor `cmake/VerifyCoreBoundary.cmake`
+exists; `git grep` for either name outside `docs/verification`, `docs/issues`
+and `docs/rfcs` finds nothing; `tests/CMakeLists.txt` holds no `-P` boundary
+row and `architecture_boundary_contract` no `PROCESSORS`.
+
+| Criterion | Result | Revision | Evidence |
+|---|---|---|---|
+| AC01 | Met | `d817071a7` (Mac); `4aa8749db` (Windows, WSL2) | Both gates pass through the Python checker on the Mac's CTest rows and on fresh clones on both off-Mac hosts; no `cmake -P` boundary script in `tests/CMakeLists.txt` or the `required_commands` binding (switch `e602546e1`); `test_network_isolation_manifest` passes |
+| AC02 | Met | `e08eb308e` | [Equality record](#equality-record), rerun after the speed changes: 1,145 architecture and 189 core contract comparisons and 160 history runs (40 commits, both gates), prefilter on and off; undeclared 0; declared D2 (18) and D4 (1), each by its recognising check; D1 and D3 recognisers tested, never occurring |
+| AC03 | Met | `d817071a7` | Both contracts end with the rule-coverage check (no finding on any host); an unfired added rule fails each contract (negative controls, `equality-proof`) |
+| AC04 | Met | `4aa8749db` | Each input under the 5 s limit on macOS (`engine-skeleton-and-dev-link`), Windows (worst 2.85 s) and Linux (worst 2.33 s); control: the former gate at `79aa8a652` overflows the stack (`0xC00000FD`) at line 6475 on Windows with a 1 MB one-line literal in a Qt adapter source |
+| AC05 | Met | `9c0b7c1` engine; `4aa8749db` | Engine tests: unreadable file, rule exception, empty required scope and an unevaluated rule each exit 2 naming the cause; the always-pass checker fails both contracts (`architecture_boundary_entry_contract`, all three hosts) |
+| AC06 | Met | `b48485e34` | [The comment and literal fix](#milestone-comment-literal-fix-bpr-2522): recorded difference resolved; five contract cases pass on the views and fail under `legacy-views` (16 subcases), enforced by a CTest row; passing on all three hosts |
+| AC07 | Met | `4aa8749db`, `d817071a7` | Cold gate and serial contract times on the Mac, Windows and the Ubuntu 26.04 WSL2 host (tables above); `architecture_boundary_contract` declares no `PROCESSORS` |
+| AC08 | Met | `1a751616a`; `4aa8749db` | Floor 3.13 in `BPR_PYTHON_MINIMUM_VERSION` and `MINIMUM_PYTHON`; a real 3.12 refused by the documentation gate and the checker with exit 2, the version and the path; Windows (3.14.7) and WSL2 (3.13.15) versions recorded; `python_floor_contract` passes on all three hosts and finds no live 3.10 requirement (the managed BetterLeaks hook's built-in message is kept, with its reason, in `python-3-13-floor`) |
+| AC09 | Met | `9c0b7c1` engine; `4aa8749db` | No BPR identifier (AgentSkills `check_package_privacy.py`, 0 findings, and its negative control); AgentSkills runner passes; `.mask.lock.json` pins the skill, `.mask.json` holds no dev-link; missing or mismatched engine exits 2 naming the skill and `mask repair` (entry tests on all hosts, and live on Windows and WSL2); pinned skill installed and the gate passing through it on the Mac, Windows and the Ubuntu 26.04 WSL2 host |
+| AC10 | Met | `d817071a7` | Neither script exists; `DOCUMENTATION_OK`; no live document names either script |
+
+The RFC's scoped diff from `13fabe22f` to `d817071a7` holds the eight
+delivered cards' work and this milestone's generator fix; nothing in it is
+outside the RFC. Every criterion is met on the lane. The RFC becomes
+Auto-Verified on `main` only when the lane merges, which the owner has not
+authorized: [[BPR-2524]] stays In Progress until then.
+
 ## Checkpoint
 
-Milestones `engine-skeleton-and-dev-link`, `faithful-port`, `equality-proof`,
-`python-3-13-floor`, `pinned-install-and-switch` and `comment-literal-fix`
-are accepted on macOS ([[BPR-2516]] to [[BPR-2522]] Done). The off-Mac
-install and gate runs are carried by [[BPR-2523]]. Next eligible:
-`multi-host-evidence-and-closeout` ([[BPR-2523]], then [[BPR-2524]]). No
-engine change is pending; BPR stays pinned at AgentSkills `9c0b7c1`. This
-worktree is pinned (no dev-link); before removing it, `mask unregister` it.
+Milestones `engine-skeleton-and-dev-link` to `comment-literal-fix` are
+accepted on macOS ([[BPR-2516]] to [[BPR-2522]] Done), and
+`multi-host-evidence-and-closeout` has its host evidence ([[BPR-2523]] Done).
+Every AC01-AC10 criterion is met on the lane at `d817071a7` (table above).
+The lane is pushed to `origin` as `claude/architecture-gates-python-checker-825901`
+(no pull request). Remaining, in order:
+
+1. The owner authorizes merging the lane to `main`.
+2. After the merge: RFC-BPR-0135 to Auto-Verified on `main`, [[BPR-2524]] to
+   Done, the documentation gate on `main`.
+3. On JaegAW, outside this RFC: bring the Windows and WSL2 MASK installs to
+   MASK `origin/main` and repair their `~/.mask` state, then `mask repair`
+   in each BPR checkout; until then the boundary rows there exit 2.
+
+No engine change is pending; BPR stays pinned at AgentSkills `9c0b7c1`. No
+scratch checkout, MASK home or process from this milestone remains on either
+host. This worktree is pinned (no dev-link); before removing it, `mask
+unregister` it.
