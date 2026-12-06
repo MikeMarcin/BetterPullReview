@@ -16,7 +16,7 @@ Part of [RFC-BPR-0135](../../rfcs/RFC-BPR-0135-architecture-gates-python-checker
 
 ## Scope
 
-Equality record: every case of both contracts through both checkers with identical violation sets; both checkers over the scan roots of the 40 most recent commits that changed either gate (exported with `git archive`); the same comparison with the prefilter off; D1-D3 each named with the check that recognises it. Rule coverage: each registered rule fired by a contract case or exempted with a reason, and adding a rule without either fails `architecture_boundary_contract`. While both checkers coexist a rule change lands in both and the comparison fails on drift.
+Equality record: every case of both contracts through both checkers with identical violation sets; both checkers over the scan roots of the 40 most recent commits that changed either gate (exported with `git archive`); the same comparison with the prefilter off; D1-D4 each named with the check that recognises it. Rule coverage: each registered rule fired by a contract case or exempted with a reason, and adding a rule without either fails `architecture_boundary_contract`. While both checkers coexist a rule change lands in both and the comparison fails on drift.
 
 ## Acceptance
 
@@ -24,7 +24,7 @@ This card carries the parts of these RFC criteria that its scope delivers; the c
 
 - **AC02:** The equality record shows identical violation sets from both
   checkers for every case of both contracts and for each of the 40 history
-  commits. The only exceptions are D1–D3, each named with its recognising
+  commits. The only exceptions are D1–D4, each named with its recognising
   check. The same comparison with the prefilter off is also identical.
 
 - **AC03:** The rule-coverage check lists every registered rule as fired by a

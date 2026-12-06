@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2518"
 title: "Port both gates' rules to scripts/architecture_boundaries with stable IDs and in-process contracts"
-status: "Backlog"
+status: "In Progress"
 rfcs: ["RFC-BPR-0135"]
 depends_on: ["BPR-2517"]
 priority: "P2"
@@ -24,7 +24,7 @@ This card carries the parts of these RFC criteria that its scope delivers; the c
 
 - **AC02:** The equality record shows identical violation sets from both
   checkers for every case of both contracts and for each of the 40 history
-  commits. The only exceptions are D1–D3, each named with its recognising
+  commits. The only exceptions are D1–D4, each named with its recognising
   check. The same comparison with the prefilter off is also identical.
 
 - **AC05:** These each make the gate exit non-zero and name the cause:
