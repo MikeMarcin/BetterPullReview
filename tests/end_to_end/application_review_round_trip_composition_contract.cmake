@@ -4368,8 +4368,15 @@ function(bpr_verify_app_source_tree app_source_root)
 	# shared shell's last shown page and a named page still presents itself.
 	# Presentation only: no grant, provider, transport, mutation or
 	# publication change; the mutation-branch digests are unchanged.
+	# Release 0.5.5 reseal for 1de57b6d5 on main (113981edb on the release
+	# lane), no card: window_agent_setup.cpp re-reads the saved conversation
+	# after a setup publication only when the selected agent profile or its
+	# entry's identity changed, so an unchanged publication keeps the live
+	# turns. One read made conditional: no grant, provider, transport,
+	# mutation or publication change; the mutation-branch digests are
+	# unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "1411bb287d8ef77ffbff6fc7c79a1cdcae4db2263d5a93f925e37c6da440fd39"
+        "5f70f8ac647fd477d304640bd6d199c7c5d1bf35086c3c3a62546a230e49c734"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
