@@ -2,7 +2,7 @@
 id: "RFC-BPR-0135"
 title: "The architecture gates are one Python checker over a declared rule table"
 status: "In Progress"
-metadata: {"origin":"owner, 2026-12-06 (verbatim below)","inspected_revision":"79aa8a652","plan":"Fable 5.2 planning pass, 2026-12-06, folded in below","decided":"owner, 2026-12-06: Python 3.13 is the floor; the reusable engine lives in AgentSkills and follows the clang-split-refactor precedent; BPR consumes it through a MASK link, a dev-link while building; the six remaining recommendations accepted (\"Accept all six\")","open_questions":0,"milestone_plan":{"id":"architecture-gates-python-checker-v1","path":"docs/rfcs/plans/architecture-gates-python-checker-v1/milestone-plan.json"},"baseline":"13fabe22fda47869879f23f5af84528ee9479996","mandate":"owner, 2026-12-06: \"Implement the RFC at .../docs/rfcs/drafts/RFC-DRAFT-0001-architecture-gates-python-checker.md.\"; no amendments","imported":"2026-12-06 from docs/rfcs/drafts/RFC-DRAFT-0001-architecture-gates-python-checker.md; cards BPR-2516 to BPR-2524"}
+metadata: {"origin":"owner, 2026-12-06 (verbatim below)","inspected_revision":"79aa8a652","plan":"Fable 5.2 planning pass, 2026-12-06, folded in below","decided":"owner, 2026-12-06: Python 3.13 is the floor; the reusable engine lives in AgentSkills and follows the clang-split-refactor precedent; BPR consumes it through a MASK link, a dev-link while building; the six remaining recommendations accepted (\"Accept all six\")","open_questions":0,"milestone_plan":{"id":"architecture-gates-python-checker-v1","path":"docs/rfcs/plans/architecture-gates-python-checker-v1/milestone-plan.json"},"baseline":"13fabe22fda47869879f23f5af84528ee9479996","mandate":"owner, 2026-12-06: \"Implement the RFC at .../docs/rfcs/drafts/RFC-DRAFT-0001-architecture-gates-python-checker.md.\"","amendments":["owner, 2026-12-06: \"Yes, add D4\" (Declared differences, D4)"],"imported":"2026-12-06 from docs/rfcs/drafts/RFC-DRAFT-0001-architecture-gates-python-checker.md; cards BPR-2516 to BPR-2524"}
 depends_on: ["RFC-BPR-0001"]
 ---
 
@@ -246,6 +246,31 @@ recognises it:
   that depend on it are skipped. Today the script stops at the first missing
   file it reads. New output is a superset of old up to that point.
 - **D3:** CRLF is normalized on POSIX as well as Windows.
+- **D4** (owner amendment, below): the core gate reports every violation,
+  and reads each `target_link_libraries` call whole. Recognised by its
+  comparison check: on a case where `VerifyCoreBoundary.cmake` stops at its
+  first `message(FATAL_ERROR)`, the new checker's violations are a superset
+  whose first member is the old one; where a core link item holds a
+  generator expression with `)` inside it, the new checker's list of link
+  items for that call is the whole call, and the old one ends at that `)`.
+
+#### Owner amendment D4 (2026-12-06)
+
+The faithful port found two behaviours of `cmake/VerifyCoreBoundary.cmake`
+that D1–D3 do not cover. Asked "Do you approve adding D4 to the RFC for those
+two core-gate differences instead of reproducing them in the port?", the
+owner answered, verbatim: "Yes, add D4". The port does not reproduce them:
+
+- `VerifyCoreBoundary.cmake` uses plain `message(FATAL_ERROR)`, without the
+  architecture gate's BPR-2207 override, so it stops at its first violation.
+  The new checker reports them all.
+- Its link-target pattern `target_link_libraries[ \t]*\([^)]*\)` stops at the
+  first `)`, including one inside a generator expression such as
+  `$<$<BOOL:ON>:fmt>`, so the items after it are never checked. The new
+  checker reads each call to its own closing parenthesis.
+
+This is an amendment, not an observation: the observations above are
+unchanged.
 
 ### The comment and literal fix
 
@@ -421,7 +446,7 @@ The owner answered every question on 2026-12-06, so none is open.
   `required_commands` binding, and `test_network_isolation_manifest` passes.
 - **AC02:** The equality record shows identical violation sets from both
   checkers for every case of both contracts and for each of the 40 history
-  commits. The only exceptions are D1–D3, each named with its recognising
+  commits. The only exceptions are D1–D4, each named with its recognising
   check. The same comparison with the prefilter off is also identical.
 - **AC03:** The rule-coverage check lists every registered rule as fired by a
   contract case or exempted with a reason. Adding a rule without either fails

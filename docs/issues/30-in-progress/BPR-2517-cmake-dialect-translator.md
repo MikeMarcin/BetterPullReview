@@ -24,5 +24,5 @@ This card carries the parts of these RFC criteria that its scope delivers; the c
 
 - **AC02:** The equality record shows identical violation sets from both
   checkers for every case of both contracts and for each of the 40 history
-  commits. The only exceptions are D1–D3, each named with its recognising
+  commits. The only exceptions are D1–D4, each named with its recognising
   check. The same comparison with the prefilter off is also identical.
