@@ -3252,6 +3252,14 @@ foreach(bpr_tour_chat_width_scale IN ITEMS 100 125 200)
         PASS_REGULAR_EXPRESSION "tour-side-chat-width:pass"
         TIMEOUT 60)
 endforeach()
+# RFC-BPR-0126 AC04. A queued message edited in place keeps what was typed
+# when another window's publication presents the list again.
+bpr_add_executable(test_agent_pending_list_edit agent_pending_list_edit_tests.cpp)
+target_link_libraries(test_agent_pending_list_edit PRIVATE BetterPullReview::AdapterQt)
+bpr_enable_hardening(test_agent_pending_list_edit)
+bpr_enable_warnings(test_agent_pending_list_edit)
+bpr_add_network_isolated_test(NAME qt_agent_pending_list_edit COMMAND test_agent_pending_list_edit)
+set_tests_properties(qt_agent_pending_list_edit PROPERTIES ENVIRONMENT "${bpr_qt_github_common_environment}" PASS_REGULAR_EXPRESSION "agent-pending-list-edit:pass" TIMEOUT 30)
 # [[BPR-1914]] v004. A click in the Tour tab keeps its scroll position.
 bpr_add_executable(test_tour_click_scroll tour_click_scroll_tests.cpp)
 target_link_libraries(test_tour_click_scroll PRIVATE BetterPullReview::AdapterQt)

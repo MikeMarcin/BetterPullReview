@@ -269,6 +269,14 @@ namespace bpr::qt {
 	{
 		Rows               = aRows.size();
 		auto* const column = static_cast<QVBoxLayout*>(layout());
+		// A message edited in place keeps what was typed when the cards are
+		// presented again: another window's publication rebuilds them, and
+		// the editor must not fall back to the stored text.
+		auto typed = std::optional<std::pair<QString, int>>{ };
+		if (auto* const open = findChild<QLineEdit*>(QStringLiteral("agentQueueEditField")); open != nullptr && Editing.has_value() && open->parentWidget() != nullptr
+			&& open->parentWidget()->property("agentQueueId").toULongLong() == *Editing) {
+			typed = std::pair{ open->text(), open->cursorPosition() };
+		}
 		while (auto* const item = column->takeAt(0)) {
 			// Out of the list at once (a control pressed may be inside it),
 			// deleted when the press is done.
@@ -373,7 +381,10 @@ namespace bpr::qt {
 			if (Editing == entry.Id && entry.Held) {
 				// Edited in place, held: never sent, and nothing passes it.
 				line->setContentsMargins(8, 3, 4, 3);
-				auto* const field = new QLineEdit{ entry.Text, row };
+				auto* const field = new QLineEdit{ typed.has_value() ? typed->first : entry.Text, row };
+				if (typed.has_value()) {
+					field->setCursorPosition(typed->second);
+				}
 				field->setObjectName(QStringLiteral("agentQueueEditField"));
 				field->setMinimumWidth(40);
 				field->setAccessibleName(tr("Queued message"));
