@@ -1,5 +1,5 @@
 """Architecture gate, part 6: native HTTPS and the platform credential
-stores (``VerifyArchitectureBoundaries.cmake`` lines 4986-5826)."""
+stores (the former CMake gate, lines 4986-5826)."""
 
 from __future__ import annotations
 

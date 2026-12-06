@@ -13,7 +13,7 @@
 #include <utility>
 
 // This file's identifier spellings are pinned, not merely conventional.
-// cmake/VerifyArchitectureBoundaries.cmake requires the Linux Secret Service
+// The architecture gate (architecture_boundaries) requires the Linux Secret Service
 // adapter to retain an exact, binary, noninteractive credential lifecycle, and
 // it enforces that by matching source text -- including parameter names such
 // as `prompt`, `actual_name` and `canonical_service_bus_name`. Renaming them to

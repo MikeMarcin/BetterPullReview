@@ -57,8 +57,6 @@ REFUSING_ENTRY_POINTS = (
     "tests/scripts/verify_documentation_tests.py",
     "scripts/verify_architecture_boundaries.py",
     "tests/scripts/verify_architecture_boundaries_tests.py",
-    "tests/scripts/boundary_equality.py",
-    "tests/scripts/boundary_equality_tests.py",
     "tests/scripts/cmake_dialect_tests.py",
     "tests/scripts/generate_cmake_dialect_vectors.py",
     "tests/scripts/python_floor_tests.py",

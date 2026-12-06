@@ -1,6 +1,6 @@
 """Architecture gate, part 8: the Qt adapter, logging, notifications, the
 workspace snapshot, the fixture agent and SQLite schema changes
-(``VerifyArchitectureBoundaries.cmake`` lines 6458-6682)."""
+(the former CMake gate, lines 6458-6682)."""
 
 from __future__ import annotations
 

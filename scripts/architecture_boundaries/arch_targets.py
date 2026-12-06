@@ -1,5 +1,5 @@
 """Architecture gate, part 1: adapter targets, credential branches and the
-first source regions (``VerifyArchitectureBoundaries.cmake`` lines 217-1106)."""
+first source regions (the former CMake gate, lines 217-1106)."""
 
 from __future__ import annotations
 

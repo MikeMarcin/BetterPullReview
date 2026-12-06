@@ -130,3 +130,11 @@ Tests are direct evidence, not naming evidence.
   accepts that marker off Windows and fails without an entry on every platform;
   Windows keeps failing until the station measures the row contained and
   records its refusal.
+- A new boundary rule (`scripts/architecture_boundaries/`, RFC-BPR-0135)
+  needs a stable rule ID, a case in `architecture_boundary_contract` or
+  `core_boundary_contract` that fires it with its own message, and no pattern
+  whose time is unbounded: no nested repetition that can backtrack without
+  limit, and a hostile input written first when the pattern is new. A rule no
+  case fires fails the contract unless `tests/scripts/boundary_rule_coverage.py`
+  exempts it with a reason. The engine's `timing_sweep` and the
+  `cpp-architecture-rules` skill's guide say how to check a pattern.

@@ -8,12 +8,12 @@ import unittest
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from boundary_checker_support import checker, coverage_problems, run_gate  # noqa: E402
+from boundary_checker_support import coverage_problems, run_gate  # noqa: E402
 
 
 class CoreBoundaryTests(unittest.TestCase):
-    # BPR_BOUNDARY_CHECKER picks the CMake script or the Python checker
-    # (RFC-BPR-0135); see boundary_checker_support.py.
+    # The Python checker runs in process (RFC-BPR-0135); see
+    # boundary_checker_support.py.
     def run_check(self, source: str, cmake: str | None = None,
                   source_path: str = "src/core/policy.cpp",
                   *, on_disk: bool = False) -> subprocess.CompletedProcess[str]:
@@ -270,13 +270,13 @@ class CoreBoundaryTests(unittest.TestCase):
 
 
 def main() -> int:
-    # A selection (a case name, -k) runs alone; the full run also checks that,
-    # with the Python checker, every registered rule is fired by a case or
-    # exempted in boundary_rule_coverage.py (RFC-BPR-0135 AC03).
+    # A selection (a case name, -k) runs alone; the full run also checks that
+    # every registered rule is fired by a case or exempted in
+    # boundary_rule_coverage.py (RFC-BPR-0135 AC03).
     program = unittest.main(exit=False)
     if not program.result.wasSuccessful():
         return 1
-    if len(sys.argv) == 1 and checker() != "cmake":
+    if len(sys.argv) == 1:
         uncovered = coverage_problems("core")
         for problem in uncovered:
             print(f"RULE COVERAGE: {problem}", file=sys.stderr)

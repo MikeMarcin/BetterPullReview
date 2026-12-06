@@ -791,7 +791,7 @@ skipped for local validation; this is RFC acceptance, not release approval.
 
 These are current adoption and encapsulation constraints, separate from the
 [general semantic rule](deterministic-functional-core-imperative-host-qt-presentation-adapter.md#21-external-determinism).
-`cmake/VerifyCoreBoundary.cmake` enforces approved links and private include
+`core_dependency_boundary` (`scripts/architecture_boundaries/core.py`) enforces approved links and private include
 owners; `architecture_boundaries` enforces additional source ownership. These
 source/build guards do not prove semantic determinism or every absence of effects.
 New dependencies still need owner approval, reproducible acquisition and licensing
@@ -1989,7 +1989,7 @@ what is on screen, because neither moves the flow ([[BPR-0280]],
 `qt_device_authorization_scale_125`, `qt_device_authorization_scale_200`).
 
 **The browser capability is composition's, not Qt's.**
-`VerifyArchitectureBoundaries.cmake` refuses `QUrl`, `QDesktopServices`, and a
+`architecture_boundaries` refuses `QUrl`, `QDesktopServices`, and a
 literal scheme anywhere under `src/adapters/qt/`, so the presentation adapter
 cannot construct an address or acquire an opener. RFC-BPR-0036 adds one guarded,
 inert exception: the unnamed address parameter required by the private Markdown

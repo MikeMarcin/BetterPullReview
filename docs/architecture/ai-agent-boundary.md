@@ -1062,8 +1062,8 @@ is now in a tool they meant to ask about a diff.
 
 ### Process ownership is enumerated
 
-`QProcess` and `QProcessEnvironment` have an ownership allowlist in
-`cmake/VerifyArchitectureBoundaries.cmake`. It named two files; RFC-BPR-0011
+`QProcess` and `QProcessEnvironment` have an ownership allowlist in the
+architecture gate (`scripts/architecture_boundaries/`). It named two files; RFC-BPR-0011
 adds `src/adapters/agent/src/agent_process_launcher.cpp` as the third, and the
 scan checks that the adapter's own CMake target owns it.
 

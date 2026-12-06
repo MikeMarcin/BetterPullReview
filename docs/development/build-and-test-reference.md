@@ -3654,7 +3654,7 @@ sources with `Z_PREFIX` (so its symbols are `z_*`). Since [[BPR-1725]] it
 also compiles the raw-deflate sources `deflate.c` and `trees.c` from the same
 archive, which compress the diagnostics export's `.zip`. Like Glaze and RE2 it
 is part of the Qt-free core graph, which now needs SQLite and zlib. zlib is on
-the owner's core allow-list, which `cmake/VerifyCoreBoundary.cmake` enforces.
+the owner's core allow-list, which `core_dependency_boundary` enforces.
 License and provenance are under `third_party/zlib/`.
 
 ## Core utf8proc

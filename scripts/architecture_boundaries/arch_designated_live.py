@@ -1,5 +1,5 @@
 """Architecture gate, part 3: the designated live observer, supervisor,
-capsule and entry point (``VerifyArchitectureBoundaries.cmake`` lines
+capsule and entry point (the former CMake gate, lines
 2242-3277)."""
 
 from __future__ import annotations

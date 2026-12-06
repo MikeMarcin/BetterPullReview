@@ -1,7 +1,7 @@
 """Shared names for the architecture gate's rule modules.
 
-The paths are the variables ``cmake/VerifyArchitectureBoundaries.cmake`` set
-at its top, relative to the root; the comments that justified each are kept
+The paths are the variables the former CMake architecture gate set at its
+top, relative to the root; the comments that justified each are kept
 in that script's history and in ``docs/architecture``.
 """
 

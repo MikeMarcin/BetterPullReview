@@ -1,5 +1,5 @@
 """Architecture gate, part 5: the GitHub CLI process runner and its callers
-(``VerifyArchitectureBoundaries.cmake`` lines 3842-4955)."""
+(the former CMake gate, lines 3842-4955)."""
 
 from __future__ import annotations
 

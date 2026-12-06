@@ -14,7 +14,7 @@ themes, rendering mechanics, and event translation.
   stage, a user code, an already twice-validated verification address, a
   remaining validity, and the fate of the last browser handoff. Qt never
   constructs, parses, or opens an address — `QUrl` and a literal scheme are
-  both refused here by `VerifyArchitectureBoundaries.cmake`, so the
+  both refused here by `architecture_boundaries`, so the
   system-browser capability is host-owned and lives outside this adapter.
   The sole inert exception is the unnamed `const QUrl&` parameter required by
   `markdown_document::loadResource`: its exact guarded implementation returns

@@ -1,6 +1,7 @@
 """The functional-core dependency gate (``core_dependency_boundary``).
 
-Ported from ``cmake/VerifyCoreBoundary.cmake``: each source's text is
+Ported from the core gate's former CMake script (RFC-BPR-0135; Git history
+keeps it): each source's text is
 normalized by the same steps, every pattern is the script's own, and each
 message is the script's, byte for byte. Under the owner's amendment D4
 (RFC-BPR-0135, 2026-12-06: "Yes, add D4") the port reports every violation,
@@ -71,9 +72,19 @@ FORBIDDEN_PATTERNS = (
 )
 
 # Approved dependency inventory, not a definition of semantic determinism.
-# VerifyCoreBoundary.cmake records each approval beside its
-# core_allowed_link_targets (RFC-BPR-0080 Q1 and Q2, RFC-BPR-0082 Q2,
-# BPR-1618, BPR-1619).
+# External determinism governs computation; adoption still needs owner approval.
+# Source checks preserve effect ownership and private wrappers, not a full
+# semantic/effect audit of upstream implementations.
+# sha1collisiondetection and HACL*'s generated SHA-2 were approved 2026-10-13
+# (RFC-BPR-0080 Q1 and Q2), and rapidfuzz-cpp and dtl through RFC-BPR-0082 Q2
+# (dtl only for per-line intraline comparison and the Review Cycle suggestion
+# hunks' line edit bounded at 512 changes; architecture_boundaries keeps it to
+# those two sources).
+# Owner, 2026-10-18: Git xdiff may be privately called from core, but it
+# stays its own dynamically linked shared library (BPR-1619).
+# Owner, 2026-10-18: pinned RE2/Abseil may implement source matching with
+# externally deterministic results and no worker creation (BPR-1618). Only
+# the private production wrapper includes RE2; Abseil is transitive only.
 CORE_ALLOWED_LINK_TARGETS = (
     "glaze::glaze",
     "BetterPullReview::ZLib",

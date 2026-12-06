@@ -503,7 +503,14 @@ build/dev/src/app/better_pull_review.app/Contents/MacOS/better_pull_review \
   --render-evidence build/dev/foundation-window.png
 ```
 
-`check_boundaries` enforces the architecture's dependency and ownership rules.
+`check_boundaries` enforces the architecture's dependency and ownership rules
+with `scripts/verify_architecture_boundaries.py --gate core` and `--gate
+architecture`, the same checker as the `core_dependency_boundary` and
+`architecture_boundaries` rows. Its engine is the MASK-pinned
+`cpp-architecture-rules` skill under `.agents/skills`; when it is missing or
+not the version `.mask.lock.json` pins, the gate exits 2 and says to run
+`mask repair`. A rule's table lives in `scripts/architecture_boundaries/`;
+[`tests/AGENTS.md`](../../tests/AGENTS.md) says what a new rule needs.
 The documentation gate checks required files and that every relative link
 resolves; run it without a pipe, because `| tail` reports the pipe's exit
 status, not the gate's. On Linux, substitute the flat application path

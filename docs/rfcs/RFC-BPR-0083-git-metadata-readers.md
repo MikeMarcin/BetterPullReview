@@ -110,8 +110,8 @@ The workspace adapter "never runs Git"
 Cycles; [threat model](../architecture/security-threat-model.md)). Core is
 "standard/domain C++ only"
 ([dependency rules](../architecture/system-architecture.md#build-target-and-dependency-direction)),
-which [VerifyCoreBoundary.cmake](../../cmake/VerifyCoreBoundary.cmake) and
-[VerifyArchitectureBoundaries.cmake](../../cmake/VerifyArchitectureBoundaries.cmake)
+which VerifyCoreBoundary.cmake and
+VerifyArchitectureBoundaries.cmake
 enforce.
 
 The ignore matcher matters for confidentiality, because the store holds "untracked

@@ -1,5 +1,5 @@
 """Architecture gate, part 7: alternate processes, environment construction
-and runtime surfaces (``VerifyArchitectureBoundaries.cmake`` lines 6008-6455)."""
+and runtime surfaces (the former CMake gate, lines 6008-6455)."""
 
 from __future__ import annotations
 
@@ -270,8 +270,6 @@ RUNTIME_GLOBS = (
     "src/*.m",
     "src/*.mm",
 )
-# CMAKE_CURRENT_LIST_FILE: the script skipped itself.
-SCRIPT = "cmake/VerifyArchitectureBoundaries.cmake"
 
 RUNTIME_FORBIDDEN_PATTERNS = (
     "WebEngine",
@@ -297,8 +295,6 @@ def runtime_files(g: Gate) -> list[str]:
 @rule("arch.runtime-surface")
 def runtime_surface(g: Gate) -> Iterator[str]:
     for path in runtime_files(g):
-        if path == SCRIPT:
-            continue
         contents = g.read(path)
         if path == "src/adapters/sqlite/src/profile_activation.cpp":
             # RFC-0024 admits one lease-bound local activation listener.
@@ -316,8 +312,6 @@ TELEMETRY = "[Tt][Ee][Ll][Ee][Mm][Ee][Tt][Rr][Yy]"
 @rule("arch.telemetry")
 def telemetry(g: Gate) -> Iterator[str]:
     for path in runtime_files(g):
-        if path == SCRIPT:
-            continue
         contents = g.read(path)
         if not g.m(contents, TELEMETRY):
             continue

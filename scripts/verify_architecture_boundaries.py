@@ -3,15 +3,17 @@
 
     python3 scripts/verify_architecture_boundaries.py --root . --gate architecture|core
 
-The engine is the AgentSkills skill ``cpp-architecture-rules``, deployed by
-MASK under ``.agents/skills``; BetterPullReview's rules live in
-``scripts/architecture_boundaries``. Exit 0 pass, 1 violations, 2 usage, a
-missing engine or an incomplete check.
+The engine is the AgentSkills skill ``cpp-architecture-rules``, a pinned
+MASK install deployed under ``.agents/skills``; BetterPullReview's rules live
+in ``scripts/architecture_boundaries``. Exit 0 pass, 1 violations, 2 usage,
+an incomplete check, or an engine that is missing or not the version
+``.mask.lock.json`` pins. The deployed files are hashed as MASK hashes a
+payload and compared with the lock's ``payload_digest``, so a stale install,
+a dev-link to edited sources or a copy all refuse the same way.
 
-Until RFC-BPR-0135 switches the CTest rows, ``cmake/VerifyArchitectureBoundaries.cmake``
-and ``cmake/VerifyCoreBoundary.cmake`` remain the gates. A gate whose port is
-unfinished refuses to run (exit 2) unless ``--allow-partial-port`` is given,
-so a partial table can never stand in for the gate.
+A gate whose port is unfinished refuses to run (exit 2) unless
+``--allow-partial-port`` is given, so a partial table can never stand in for
+the gate.
 """
 
 import sys
@@ -35,18 +37,83 @@ if sys.version_info < MINIMUM_PYTHON:
     )
     raise SystemExit(2)
 
+import hashlib
+import json
+import os
+
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 ENGINE_SKILL = "cpp-architecture-rules"
-ENGINE_SCRIPTS = REPOSITORY_ROOT / ".agents" / "skills" / ENGINE_SKILL / "scripts"
+ENGINE_ROOT = REPOSITORY_ROOT / ".agents" / "skills" / ENGINE_SKILL
+ENGINE_SCRIPTS = ENGINE_ROOT / "scripts"
+LOCK = REPOSITORY_ROOT / ".mask.lock.json"
 PARTIAL_PORT_FLAG = "--allow-partial-port"
 
 
+def payload_digest(root: Path) -> str:
+    """MASK's payload identity for the files under ``root``: SHA-256 over the
+    canonical JSON of each file's path, mode, size and SHA-256, sorted by path.
+    Interpreter caches are not payload. Windows has no executable bit, so
+    every file counts as 100644 there, as MASK reads it."""
+    entries = []
+    for directory, directories, names in os.walk(root):
+        directories[:] = [name for name in directories if name != "__pycache__"]
+        for name in names:
+            if name.endswith((".pyc", ".pyo")):
+                continue
+            path = Path(directory) / name
+            data = path.read_bytes()
+            executable = os.name != "nt" and bool(path.stat().st_mode & 0o111)
+            entries.append(
+                {
+                    "path": path.relative_to(root).as_posix(),
+                    "mode": "100755" if executable else "100644",
+                    "size": len(data),
+                    "sha256": hashlib.sha256(data).hexdigest(),
+                }
+            )
+    entries.sort(key=lambda entry: entry["path"])
+    canonical = json.dumps(entries, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def locked_digest(lock: Path) -> str | None:
+    try:
+        packages = json.loads(lock.read_text(encoding="utf-8"))["packages"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    for package in packages if isinstance(packages, list) else ():
+        if isinstance(package, dict) and package.get("id") == ENGINE_SKILL:
+            digest = package.get("payload_digest")
+            return digest if isinstance(digest, str) else None
+    return None
+
+
+def engine_problem(engine_root: Path = ENGINE_ROOT, lock: Path = LOCK) -> str | None:
+    """Why the deployed engine cannot run this gate, or None."""
+    where = f".agents/skills/{ENGINE_SKILL} in {engine_root.parents[2]}"
+    if not (engine_root / "scripts" / "cpp_architecture_rules" / "__init__.py").is_file():
+        return f"the {ENGINE_SKILL} skill is not deployed at {where}"
+    expected = locked_digest(lock)
+    if expected is None:
+        return f"{lock.name} pins no {ENGINE_SKILL} payload"
+    try:
+        found = payload_digest(engine_root)
+    except OSError as error:
+        return f"the {ENGINE_SKILL} skill at {where} cannot be read ({error})"
+    if found != expected:
+        return (
+            f"the {ENGINE_SKILL} skill at {where} is not the version {lock.name} pins "
+            f"(payload {found}, pinned {expected})"
+        )
+    return None
+
+
 def main(argv: list[str]) -> int:
-    if not (ENGINE_SCRIPTS / "cpp_architecture_rules" / "__init__.py").is_file():
+    problem = engine_problem()
+    if problem is not None:
         sys.stderr.write(
-            f"verify_architecture_boundaries.py: the {ENGINE_SKILL} skill is not deployed at "
-            f".agents/skills/{ENGINE_SKILL} in {REPOSITORY_ROOT}; run `mask repair` there. "
-            "The gate cannot run without it.\n"
+            f"verify_architecture_boundaries.py: {problem}; run `mask repair` in "
+            f"{REPOSITORY_ROOT}. The gate cannot run without it.\n"
         )
         return 2
     sys.path.insert(0, str(ENGINE_SCRIPTS))
@@ -60,7 +127,7 @@ def main(argv: list[str]) -> int:
     if gate in UNPORTED and not allow_partial and "--list-rules" not in arguments:
         sys.stderr.write(
             f"verify_architecture_boundaries.py: the {gate} gate is not fully ported "
-            f"({UNPORTED[gate]}); its CMake script remains the gate. "
+            f"({UNPORTED[gate]}). "
             f"Pass {PARTIAL_PORT_FLAG} to run the ported rules alone.\n"
         )
         return 2

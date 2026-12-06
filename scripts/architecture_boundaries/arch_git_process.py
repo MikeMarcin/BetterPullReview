@@ -1,5 +1,5 @@
 """Architecture gate, part 4: the shared process supervision and the
-installed-Git runner (``VerifyArchitectureBoundaries.cmake`` lines 3320-3804)."""
+installed-Git runner (the former CMake gate, lines 3320-3804)."""
 
 from __future__ import annotations
 
