@@ -54,7 +54,7 @@ namespace bpr::app {
 	/// \details The production implementation of
 	/// `device_authorization_browser_port`, and the reason it lives in
 	/// composition rather than in the Qt adapter: [[BPR-0280]] declared the
-	/// port because `VerifyArchitectureBoundaries.cmake` refuses `QUrl`,
+	/// port because `architecture_boundaries` refuses `QUrl`,
 	/// `QDesktopServices`, and a literal scheme anywhere under
 	/// `src/adapters/qt/`, so the presentation adapter cannot hold an address
 	/// and cannot acquire an opener. Composition can, and this is the one

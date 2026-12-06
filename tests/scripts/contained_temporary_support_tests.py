@@ -4,7 +4,8 @@
 Two defects in one small module, settled together.
 
 [[BPR-0867]]. `shutil.rmtree` was called with `onexc=`, which arrived in Python
-3.12, while `cmake/BprDependencies.cmake` declares a 3.10 floor. Nothing was red,
+3.12, while `cmake/BprDependencies.cmake` then declared a 3.10 floor (3.13 since
+RFC-BPR-0135). Nothing was red,
 because every machine in the run happened to be newer; the gap would have
 surfaced on whichever machine was oldest, as a `TypeError` from inside the
 cleanup rather than as "your Python is too old". Two checks here exist so that a
@@ -72,8 +73,10 @@ DECLARED_FLOOR = re.compile(
     r'set\(\s*BPR_PYTHON_MINIMUM_VERSION\s+"(?P<version>[0-9]+(?:\.[0-9]+)*)"'
 )
 
-# The two branches the module chooses between, named once.
-FLOOR_BRANCH = (3, 10)
+# The two branches the module chooses between, named once. The `onerror` branch
+# was the floor's until RFC-BPR-0135 moved the floor to 3.13; it stays tested
+# while the module keeps it.
+ONERROR_BRANCH = (3, 10)
 ONEXC_BRANCH = (3, 12)
 
 
@@ -200,7 +203,7 @@ class both_callback_branches_work(unittest.TestCase):
             handler,
         )
         self.assertIsNot(
-            support.rmtree_callback_arguments(handler, version=FLOOR_BRANCH)["onerror"],
+            support.rmtree_callback_arguments(handler, version=ONERROR_BRANCH)["onerror"],
             handler,
         )
 
@@ -212,7 +215,7 @@ class both_callback_branches_work(unittest.TestCase):
         would misread every argument, which no keyword check would notice.
         """
         ran = 0
-        for version in (FLOOR_BRANCH, ONEXC_BRANCH):
+        for version in (ONERROR_BRANCH, ONEXC_BRANCH):
             with self.subTest(version=version):
                 if not branch_is_runnable(version):
                     self.skipTest(
@@ -253,7 +256,7 @@ class both_callback_branches_work(unittest.TestCase):
         def raising(function, path, error) -> None:
             raise deliberate(path)
 
-        for version in (FLOOR_BRANCH, ONEXC_BRANCH):
+        for version in (ONERROR_BRANCH, ONEXC_BRANCH):
             with self.subTest(version=version):
                 if not branch_is_runnable(version):
                     self.skipTest("branch keyword unavailable on this interpreter")

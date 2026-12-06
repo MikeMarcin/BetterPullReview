@@ -347,8 +347,8 @@ What forbidding it cost was concrete: a pack-write failure three layers down
 surfaced to the operator as "agent failed to start", and diagnosing it needed an
 instrumented build to recover text the process had already printed.
 
-The narrowing is bounded in four ways, and `cmake/VerifyArchitectureBoundaries.cmake`
-enforces the first three mechanically:
+The narrowing is bounded in four ways, and the architecture gate
+(`scripts/architecture_boundaries/`) enforces the first three mechanically:
 
 - exactly one text member on the port, so a second cannot arrive unnoticed;
 - collections stay forbidden — an argument or environment list is authority, not

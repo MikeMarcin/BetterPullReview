@@ -41,6 +41,8 @@ __pycache__/
 /.claude/skills/remote-station
 /.agents/skills/writing-for-agents
 /.claude/skills/writing-for-agents
+/.agents/skills/cpp-architecture-rules
+/.claude/skills/cpp-architecture-rules
 /.claude/agents/rfc-*.md
 /.codex/agents/rfc-*.toml
 /.mask/bootstrap-retired/

@@ -190,13 +190,19 @@ endif()
 
 bpr_add_designated_live_mutation_test()
 
+# RFC-BPR-0135. Both boundary gates are one Python checker over a declared rule
+# table (scripts/architecture_boundaries) on the MASK-pinned engine
+# cpp-architecture-rules. Without that engine, or at a version other than
+# .mask.lock.json pins, the gate exits 2 and names `mask repair`.
 bpr_add_network_isolated_test(
     NAME core_dependency_boundary
     COMMAND
-        "${CMAKE_COMMAND}"
-        "-DBPR_ROOT=${PROJECT_SOURCE_DIR}"
-        -P
-        "${PROJECT_SOURCE_DIR}/cmake/VerifyCoreBoundary.cmake"
+        Python3::Interpreter
+        "${PROJECT_SOURCE_DIR}/scripts/verify_architecture_boundaries.py"
+        --root
+        "${PROJECT_SOURCE_DIR}"
+        --gate
+        core
 )
 
 bpr_add_network_isolated_test(
@@ -209,22 +215,39 @@ bpr_add_network_isolated_test(
 bpr_add_network_isolated_test(
     NAME architecture_boundaries
     COMMAND
-        "${CMAKE_COMMAND}"
-        "-DBPR_ROOT=${PROJECT_SOURCE_DIR}"
-        -P
-        "${PROJECT_SOURCE_DIR}/cmake/VerifyArchitectureBoundaries.cmake"
+        Python3::Interpreter
+        "${PROJECT_SOURCE_DIR}/scripts/verify_architecture_boundaries.py"
+        --root
+        "${PROJECT_SOURCE_DIR}"
+        --gate
+        architecture
 )
 
+# The contract runs serially in one process: each case builds its tree in
+# memory and calls the checker directly; a few run the command on disk.
 bpr_add_network_isolated_test(
     NAME architecture_boundary_contract
     COMMAND
         Python3::Interpreter
         "${PROJECT_SOURCE_DIR}/tests/scripts/architecture_boundary_tests.py"
 )
-# The contract runs its cases four at a time (BPR_CONTRACT_JOBS, at most 8),
-# each one a `cmake -P` child over its own staged tree. Tell CTest so the row
-# is counted as four of the suite's slots rather than one.
-set_tests_properties(architecture_boundary_contract PROPERTIES PROCESSORS 4)
+
+# The gate's entry: a missing engine, one at another version than the lock,
+# and a lock without it each exit 2 naming the skill and `mask repair`.
+bpr_add_network_isolated_test(
+    NAME architecture_boundary_entry_contract
+    COMMAND
+        Python3::Interpreter
+        "${PROJECT_SOURCE_DIR}/tests/scripts/verify_architecture_boundaries_tests.py"
+)
+
+# The rules' CMake regex dialect against vectors the real cmake produced.
+bpr_add_network_isolated_test(
+    NAME cmake_dialect_contract
+    COMMAND
+        Python3::Interpreter
+        "${PROJECT_SOURCE_DIR}/tests/scripts/cmake_dialect_tests.py"
+)
 
 bpr_add_network_isolated_test(
     NAME git_protocol_boundary
@@ -589,6 +612,17 @@ bpr_add_network_isolated_test(
     COMMAND
         Python3::Interpreter
         "${PROJECT_SOURCE_DIR}/tests/scripts/contained_temporary_support_tests.py"
+)
+
+# RFC-BPR-0135, AC08 ([[BPR-2520]]). One Python floor, BPR_PYTHON_MINIMUM_VERSION:
+# every interpreter guard names it, the documentation gate, the boundary checker
+# and the RFC's new entry points refuse 3.12 with exit 2, and no live document
+# states an older requirement. Reads the tree and starts the interpreter only.
+bpr_add_network_isolated_test(
+    NAME python_floor_contract
+    COMMAND
+        Python3::Interpreter
+        "${PROJECT_SOURCE_DIR}/tests/scripts/python_floor_tests.py"
 )
 
 # [[BPR-0871]]. A passing unittest row that skipped a case showed only an "s"
@@ -1063,8 +1097,6 @@ set(bpr_network_isolation_verifier_command
     "${CMAKE_BINARY_DIR}"
     --ctest
     "${CMAKE_CTEST_COMMAND}"
-    --cmake
-    "${CMAKE_COMMAND}"
     --python
     "$<TARGET_FILE:Python3::Interpreter>"
     --backend
@@ -1298,15 +1330,19 @@ endif()
 add_custom_target(
     check_boundaries
     COMMAND
-        "${CMAKE_COMMAND}"
-        "-DBPR_ROOT=${PROJECT_SOURCE_DIR}"
-        -P
-        "${PROJECT_SOURCE_DIR}/cmake/VerifyCoreBoundary.cmake"
+        Python3::Interpreter
+        "${PROJECT_SOURCE_DIR}/scripts/verify_architecture_boundaries.py"
+        --root
+        "${PROJECT_SOURCE_DIR}"
+        --gate
+        core
     COMMAND
-        "${CMAKE_COMMAND}"
-        "-DBPR_ROOT=${PROJECT_SOURCE_DIR}"
-        -P
-        "${PROJECT_SOURCE_DIR}/cmake/VerifyArchitectureBoundaries.cmake"
+        Python3::Interpreter
+        "${PROJECT_SOURCE_DIR}/scripts/verify_architecture_boundaries.py"
+        --root
+        "${PROJECT_SOURCE_DIR}"
+        --gate
+        architecture
     VERBATIM
 )
 

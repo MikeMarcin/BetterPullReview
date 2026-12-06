@@ -56,7 +56,7 @@ rows, and `application_private_review_native`, `_file`, and `_retry` public
 paths through CTest after building the dev preset. The public-path courses use
 local safe fixtures and canary inputs; do not put credentials or private PR
 contents in fixture logs. Run `python3 scripts/verify_documentation.py --root .`
-and `python3 tests/scripts/verify_documentation_tests.py` with Python 3.10+
+and `python3 tests/scripts/verify_documentation_tests.py` with Python 3.13+
 before closeout. [The verification ledger](../verification/RFC-BPR-0023.md)
 contains the exact selectors, measured bounds, render digest manifest and
 remaining designated live-server readback requirement.
@@ -3654,7 +3654,7 @@ sources with `Z_PREFIX` (so its symbols are `z_*`). Since [[BPR-1725]] it
 also compiles the raw-deflate sources `deflate.c` and `trees.c` from the same
 archive, which compress the diagnostics export's `.zip`. Like Glaze and RE2 it
 is part of the Qt-free core graph, which now needs SQLite and zlib. zlib is on
-the owner's core allow-list, which `cmake/VerifyCoreBoundary.cmake` enforces.
+the owner's core allow-list, which `core_dependency_boundary` enforces.
 License and provenance are under `third_party/zlib/`.
 
 ## Core utf8proc

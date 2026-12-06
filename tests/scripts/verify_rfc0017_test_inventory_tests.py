@@ -20,7 +20,7 @@ import sys
 import unittest
 from unittest import mock
 
-MINIMUM_PYTHON = (3, 10)
+MINIMUM_PYTHON = (3, 13)
 if sys.version_info < MINIMUM_PYTHON:
     sys.stderr.write(
         "verify_rfc0017_test_inventory_tests.py requires Python {}.{} or "

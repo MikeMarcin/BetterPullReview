@@ -1,22 +1,21 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
-import concurrent.futures
-import os
 import sys
 import re
 from pathlib import Path
 import shutil
 import subprocess
-import time
 import unittest
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scripts.contained_temporary_support import contained_temporary_directory  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from boundary_checker_support import coverage_problems, run_gate  # noqa: E402
+
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
-VERIFY_SCRIPT = REPOSITORY_ROOT / "cmake" / "VerifyArchitectureBoundaries.cmake"
 DESIGNATED_LIVE_TEST_NETWORK_RUNNER = (
     REPOSITORY_ROOT
     / "tests"
@@ -1364,108 +1363,86 @@ class ArchitectureBoundaryTests(unittest.TestCase):
         omit_process_runner: bool = False,
         omit_cli_transport: bool = False,
         omit_paths: tuple[str, ...] = (),
+        on_disk: bool = False,
     ) -> subprocess.CompletedProcess[str]:
-        with contained_temporary_directory() as temporary_directory:
-            root = Path(temporary_directory)
-            files = {
-                "CMakeLists.txt": "",
-                "cmake/BprDependencies.cmake": DEPENDENCIES_TARGET,
-                "src/core/CMakeLists.txt":
-                    "add_library(better_pull_review_core "
-                    "src/agent_profile.cpp)\n",
-                "src/application/CMakeLists.txt": "",
-                "src/app/CMakeLists.txt": APP_FIXTURE_AGENT_TARGET,
-                "src/adapters/CMakeLists.txt": adapter_root,
-                "src/adapters/github/CMakeLists.txt": github_target,
-                "src/adapters/git/CMakeLists.txt": git_target,
-                "src/adapters/agent/CMakeLists.txt": agent_target,
-                "src/adapters/qt/CMakeLists.txt": "",
-                "src/adapters/git/src/installed_git_process.cpp":
-                    GIT_PROCESS_RUNNER_SOURCE,
-                PROCESS_SUPPORT_CMAKE_RELATIVE: PROCESS_SUPPORT_CMAKE,
-                PROCESS_SUPPORT_SOURCE_RELATIVE: PROCESS_SUPPORT_SOURCE,
-                PROCESS_SUPPORT_HEADER_RELATIVE: PROCESS_SUPPORT_HEADER,
-                "src/application/include/bpr/application/"
-                "git_process_port.hpp": GIT_PROCESS_PORT,
-                "src/adapters/git/include/bpr/adapters/git/"
-                "installed_git_process.hpp": GIT_PROCESS_FACTORY,
-                "src/adapters/agent/src/agent_process_launcher.cpp":
-                    AGENT_PROCESS_RUNNER_SOURCE,
-                "src/adapters/agent/src/agent_protocol_loop.cpp":
-                    AGENT_PROTOCOL_LOOP_SOURCE,
-                "src/adapters/agent/src/windows_agent_process.cpp":
-                    AGENT_WINDOWS_PROCESS_SOURCE,
-                "src/adapters/agent/src/unix_agent_supervisor.cpp":
-                    (REPOSITORY_ROOT / "src/adapters/agent/src/unix_agent_supervisor.cpp").read_text(),
-                "src/adapters/agent/src/windows_agent_supervisor.cpp":
-                    AGENT_WINDOWS_SUPERVISOR_SOURCE,
-            }
-            if not omit_process_interface:
-                files[
-                    "src/adapters/github/src/github_cli_process.hpp"
-                ] = GITHUB_CLI_PROCESS_INTERFACE
-            if not omit_process_runner_interface:
-                files[
-                    "src/adapters/github/src/github_cli_process_runner.hpp"
-                ] = GITHUB_CLI_PROCESS_RUNNER_INTERFACE
-            if not omit_process_runner:
-                files[
-                    "src/adapters/github/src/github_cli_process_runner.cpp"
-                ] = GITHUB_CLI_PROCESS_RUNNER_SOURCE
-            if not omit_cli_transport:
-                files[
-                    "src/adapters/github/src/gh_cli_transport.cpp"
-                ] = GH_CLI_TRANSPORT_SOURCE
+        files = {
+            "CMakeLists.txt": "",
+            "cmake/BprDependencies.cmake": DEPENDENCIES_TARGET,
+            "src/core/CMakeLists.txt":
+                "add_library(better_pull_review_core "
+                "src/agent_profile.cpp)\n",
+            "src/application/CMakeLists.txt": "",
+            "src/app/CMakeLists.txt": APP_FIXTURE_AGENT_TARGET,
+            "src/adapters/CMakeLists.txt": adapter_root,
+            "src/adapters/github/CMakeLists.txt": github_target,
+            "src/adapters/git/CMakeLists.txt": git_target,
+            "src/adapters/agent/CMakeLists.txt": agent_target,
+            "src/adapters/qt/CMakeLists.txt": "",
+            "src/adapters/git/src/installed_git_process.cpp":
+                GIT_PROCESS_RUNNER_SOURCE,
+            PROCESS_SUPPORT_CMAKE_RELATIVE: PROCESS_SUPPORT_CMAKE,
+            PROCESS_SUPPORT_SOURCE_RELATIVE: PROCESS_SUPPORT_SOURCE,
+            PROCESS_SUPPORT_HEADER_RELATIVE: PROCESS_SUPPORT_HEADER,
+            "src/application/include/bpr/application/"
+            "git_process_port.hpp": GIT_PROCESS_PORT,
+            "src/adapters/git/include/bpr/adapters/git/"
+            "installed_git_process.hpp": GIT_PROCESS_FACTORY,
+            "src/adapters/agent/src/agent_process_launcher.cpp":
+                AGENT_PROCESS_RUNNER_SOURCE,
+            "src/adapters/agent/src/agent_protocol_loop.cpp":
+                AGENT_PROTOCOL_LOOP_SOURCE,
+            "src/adapters/agent/src/windows_agent_process.cpp":
+                AGENT_WINDOWS_PROCESS_SOURCE,
+            "src/adapters/agent/src/unix_agent_supervisor.cpp":
+                (REPOSITORY_ROOT / "src/adapters/agent/src/unix_agent_supervisor.cpp").read_text(),
+            "src/adapters/agent/src/windows_agent_supervisor.cpp":
+                AGENT_WINDOWS_SUPERVISOR_SOURCE,
+        }
+        if not omit_process_interface:
             files[
-                "src/adapters/github/src/native_https_transport.hpp"
-            ] = NATIVE_HTTPS_TRANSPORT_INTERFACE
+                "src/adapters/github/src/github_cli_process.hpp"
+            ] = GITHUB_CLI_PROCESS_INTERFACE
+        if not omit_process_runner_interface:
             files[
-                "src/adapters/github/src/native_https_transport.cpp"
-            ] = NATIVE_HTTPS_TRANSPORT_SOURCE
+                "src/adapters/github/src/github_cli_process_runner.hpp"
+            ] = GITHUB_CLI_PROCESS_RUNNER_INTERFACE
+        if not omit_process_runner:
             files[
-                "src/adapters/github/src/github_wire_request_validation.hpp"
-            ] = GITHUB_WIRE_VALIDATION_INTERFACE
+                "src/adapters/github/src/github_cli_process_runner.cpp"
+            ] = GITHUB_CLI_PROCESS_RUNNER_SOURCE
+        if not omit_cli_transport:
             files[
-                "src/adapters/github/src/github_wire_request_validation.cpp"
-            ] = GITHUB_WIRE_VALIDATION_SOURCE
-            if not omit_macos_source:
-                files["src/adapters/github/src/macos_keychain.cpp"] = (
-                    MACOS_KEYCHAIN_SOURCE
-                )
-            if not omit_windows_source:
-                files[
-                    "src/adapters/github/src/windows_credential_manager.cpp"
-                ] = WINDOWS_CREDENTIAL_MANAGER_SOURCE
-            if not omit_linux_source:
-                files[
-                    "src/adapters/github/src/linux_secret_service.cpp"
-                ] = LINUX_SECRET_SERVICE_SOURCE
-            files.update(sources or {})
-            for omitted in omit_paths:
-                files.pop(omitted)
-
-            for relative_path, contents in files.items():
-                path = root / relative_path
-                path.parent.mkdir(parents=True, exist_ok=True)
-                # `newline=""` writes the literal bytes. Without it Python
-                # translates every `\n` to `\r\n` on Windows, and the checker
-                # this stages for compares the designated-live canary surface
-                # against a SHA-256 taken over the LF form — so the fixture
-                # failed as "not exact" for a reason that had nothing to do with
-                # what the case was testing.
-                path.write_text(contents, encoding="utf-8", newline="")
-
-            return subprocess.run(
-                [
-                    shutil.which("cmake") or "cmake",
-                    f"-DBPR_ROOT={root}",
-                    "-P",
-                    str(VERIFY_SCRIPT),
-                ],
-                check=False,
-                capture_output=True,
-                text=True,
+                "src/adapters/github/src/gh_cli_transport.cpp"
+            ] = GH_CLI_TRANSPORT_SOURCE
+        files[
+            "src/adapters/github/src/native_https_transport.hpp"
+        ] = NATIVE_HTTPS_TRANSPORT_INTERFACE
+        files[
+            "src/adapters/github/src/native_https_transport.cpp"
+        ] = NATIVE_HTTPS_TRANSPORT_SOURCE
+        files[
+            "src/adapters/github/src/github_wire_request_validation.hpp"
+        ] = GITHUB_WIRE_VALIDATION_INTERFACE
+        files[
+            "src/adapters/github/src/github_wire_request_validation.cpp"
+        ] = GITHUB_WIRE_VALIDATION_SOURCE
+        if not omit_macos_source:
+            files["src/adapters/github/src/macos_keychain.cpp"] = (
+                MACOS_KEYCHAIN_SOURCE
             )
+        if not omit_windows_source:
+            files[
+                "src/adapters/github/src/windows_credential_manager.cpp"
+            ] = WINDOWS_CREDENTIAL_MANAGER_SOURCE
+        if not omit_linux_source:
+            files[
+                "src/adapters/github/src/linux_secret_service.cpp"
+            ] = LINUX_SECRET_SERVICE_SOURCE
+        files.update(sources or {})
+        for omitted in omit_paths:
+            files.pop(omitted)
+
+        return run_gate("architecture", files, on_disk=on_disk)
 
     def assert_failure(
         self,
@@ -1486,7 +1463,9 @@ class ArchitectureBoundaryTests(unittest.TestCase):
                     GH_CLI_TRANSPORT_SOURCE,
                 "src/adapters/github/src/native_https_transport.cpp":
                     NATIVE_HTTPS_TRANSPORT_SOURCE,
-            }
+            },
+            # The command over a staged tree: a pass exits 0.
+            on_disk=True,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -1494,6 +1473,8 @@ class ArchitectureBoundaryTests(unittest.TestCase):
         self.assert_failure(
             "src/app/CMakeLists.txt must define the fixture agent (bpr_fixture_agent)",
             omit_paths=("src/app/CMakeLists.txt",),
+            # The command over a staged tree: a violation exits non-zero.
+            on_disk=True,
         )
         self.assert_failure(
             "src/app/CMakeLists.txt must define the fixture agent (bpr_fixture_agent)",
@@ -3244,7 +3225,8 @@ class ArchitectureBoundaryTests(unittest.TestCase):
                 DESIGNATED_LIVE_TEST_CHILD_HEADER,
             "tests/CMakeLists.txt": DESIGNATED_LIVE_TEST_CMAKE,
         }
-        result = self.run_check(exact_sources)
+        # The canary hashes are over the exact bytes written to disk.
+        result = self.run_check(exact_sources, on_disk=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
         for hostile in (
@@ -7038,79 +7020,250 @@ class ArchitectureBoundaryTests(unittest.TestCase):
         )
 
 
-def _flatten(suite: unittest.TestSuite) -> list[unittest.TestCase]:
-    cases: list[unittest.TestCase] = []
-    for item in suite:
-        if isinstance(item, unittest.TestSuite):
-            cases.extend(_flatten(item))
-        else:
-            cases.append(item)
-    return cases
+    # RFC-BPR-0135 AC03: each rule below was fired by no other case.
 
+    def assert_reported(
+        self,
+        expected_message: str,
+        sources: dict[str, str] | None = None,
+        **kwargs: object,
+    ) -> None:
+        """assert_failure for a whole message: CMake rewraps what it says, so
+        runs of whitespace compare as one space."""
+        result = self.run_check(sources, **kwargs)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn(" ".join(expected_message.split()), " ".join((result.stdout + result.stderr).split()))
 
-def run_concurrently(jobs: int) -> int:
-    """Run every case, `jobs` at a time, and report them all.
+    def test_dependency_resolver_must_exist_and_own_its_dependencies(self) -> None:
+        self.assert_reported(
+            "The root dependency resolver is required",
+            omit_paths=("cmake/BprDependencies.cmake",),
+        )
+        self.assert_reported(
+            "Root dependency ownership is incomplete: Git::Git",
+            {"cmake/BprDependencies.cmake": DEPENDENCIES_TARGET.replace("Git::Git", "Git")},
+        )
 
-    Each case stages its own contained temporary tree and spends its time in a
-    `cmake -P` child, so the cases share nothing and the interpreter lock is
-    not held while they wait. A case keeps its own `TestResult`; nothing is
-    skipped or stopped early, and the count that ran must equal the count the
-    loader found.
-    """
-    cases = _flatten(
-        unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
-    )
+    def test_selected_agent_sources_are_required(self) -> None:
+        self.assert_reported(
+            "The selected agent process source is required: "
+            "src/adapters/agent/src/unix_agent_supervisor.cpp",
+            omit_paths=("src/adapters/agent/src/unix_agent_supervisor.cpp",),
+        )
+        self.assert_reported(
+            "The designated native Windows agent process source is required: "
+            "src/adapters/agent/src/windows_agent_process.cpp",
+            omit_paths=("src/adapters/agent/src/windows_agent_process.cpp",),
+        )
 
-    def run_one(case: unittest.TestCase) -> tuple[unittest.TestResult, float]:
-        result = unittest.TestResult()
-        started = time.monotonic()
-        case.run(result)
-        return result, time.monotonic() - started
+    def test_installed_git_factory_header_is_required_and_standard(self) -> None:
+        factory = "src/adapters/git/include/bpr/adapters/git/installed_git_process.hpp"
+        self.assert_reported(
+            f"Required installed-Git boundary file is missing: {factory}",
+            omit_paths=(factory,),
+        )
+        self.assert_reported(
+            "Installed-Git factory header must remain standard C++ and production-only",
+            {factory: GIT_PROCESS_FACTORY + "#include <QString>\n"},
+        )
 
-    started = time.monotonic()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-        outcomes = list(pool.map(run_one, cases))
-    elapsed = time.monotonic() - started
+    def test_core_writes_the_ghes_avatar_api_address_once(self) -> None:
+        literal = '"/api/v3/enterprise/avatars/";'
+        self.assert_reported(
+            "The core writes the GHES avatars API address exactly once, in identity_avatar_api_prefix",
+            {"src/core/src/identity_avatar_picture.cpp": f"auto a = {literal}\nauto b = {literal}\n"},
+        )
 
-    ran = 0
-    problems: list[tuple[str, str, str]] = []
-    for case, (result, _) in zip(cases, outcomes):
-        ran += result.testsRun
-        for kind, entries in (
-            ("ERROR", result.errors),
-            ("FAIL", result.failures),
-            ("UNEXPECTED SUCCESS", [(t, "") for t in result.unexpectedSuccesses]),
-            ("SKIPPED", result.skipped),
+    def test_markdown_document_denies_resources_unconditionally(self) -> None:
+        self.assert_reported(
+            "Markdown document resource denial must remain unconditional",
+            {"src/adapters/qt/src/markdown_document.hpp": "class markdown_document {};\n"},
+        )
+
+    def test_qt_sources_place_tooltips_and_notifications_and_touch_no_files(self) -> None:
+        for source, expected in (
+            (
+                "QToolTip::showText(position, text);\n",
+                "Tooltip placement violation in src/adapters/qt/src/coverage_case.cpp: QToolTip::showText ",
+            ),
+            (
+                "tray->showMessage(title, body);\n",
+                "Desktop notification submitted outside show_desktop_notification: "
+                "src/adapters/qt/src/coverage_case.cpp calls showMessage.",
+            ),
+            ("QTextBrowser browser;\n", "QTextBrowser loads what its document names"),
+            # The gate's message() drops the ";" it was given.
+            ("QFile file{ path };\n", "the Qt adapter performs a filesystem effect the host owns files"),
         ):
-            for failed, detail in entries:
-                problems.append((kind, str(failed), detail))
-    for kind, name, detail in problems:
-        print(f"{'=' * 70}\n{kind}: {name}\n{'-' * 70}\n{detail}", file=sys.stderr)
-    slowest = sorted(
-        zip(cases, outcomes), key=lambda item: item[1][1], reverse=True
-    )[:5]
-    for case, (_, seconds) in slowest:
-        print(f"{seconds:8.2f}s {case.id()}", file=sys.stderr)
-    print(
-        f"Ran {ran} of {len(cases)} tests in {elapsed:.3f}s, {jobs} at a time",
-        file=sys.stderr,
-    )
-    if problems or ran != len(cases) or not cases:
-        print(f"FAILED (problems={len(problems)})", file=sys.stderr)
+            with self.subTest(source=source):
+                self.assert_reported(expected, {"src/adapters/qt/src/coverage_case.cpp": source})
+
+    def test_author_git_runner_and_worktree_commands_stay_bounded(self) -> None:
+        self.assert_reported(
+            "The author-Git runner may not name a force, stash, checkout, reset, rebase, merge, tag, branch or clean operation",
+            {"src/adapters/git/src/installed_author_git.cpp": 'auto command = "stash";\n'},
+        )
+        self.assert_reported(
+            "The author's worktree commands may not force, reset a branch, detach, prune, mirror, clone or pull",
+            {"src/core/src/author_worktree.cpp": 'auto command = "clone";\n'},
+        )
+
+    def test_gh_avatar_helper_keeps_its_boundary_and_target(self) -> None:
+        helper = {"src/adapters/github/src/gh_avatar_helper.cpp": "int main() {}\n"}
+        self.assert_reported(
+            "GitHub CLI avatar helper lost its windows_standard_handles::launch_restriction boundary",
+            helper,
+        )
+        self.assert_reported(
+            "Designated effect source gh_avatar_helper.cpp is not owned by better_pull_review_adapter_github",
+            helper,
+        )
+
+    def test_application_entry_and_supervisor_provenance(self) -> None:
+        self.assert_reported(
+            "The application must authenticate its bound supervisor before accepting attended authority",
+            {"src/app/main.cpp": "int main(int argc, char** argv) {}\n"},
+        )
+        provenance = {"src/app/src/designated_live_macos_provenance.cpp": "auto pid = getppid();\n"}
+        self.assert_reported(
+            "Supervisor provenance must not fall back to the environment, a parent pid, or Qt",
+            provenance,
+        )
+        self.assert_reported(
+            "Designated effect source designated_live_macos_provenance.cpp is not owned by app_better_pull_review",
+            provenance,
+        )
+
+    def test_designated_effect_sources_belong_to_their_targets(self) -> None:
+        for source, target in (
+            ("src/core/src/sha1_collision_detecting.cpp", "better_pull_review_core"),
+            ("src/core/src/sha256_hacl.cpp", "better_pull_review_core"),
+            ("src/core/src/diff_compute.cpp", "better_pull_review_core"),
+            ("src/core/src/xdiff_line_matcher.cpp", "better_pull_review_core"),
+            ("src/core/src/sha256_commoncrypto.cpp", "better_pull_review_core"),
+            ("src/core/src/sha256_cng.cpp", "better_pull_review_core"),
+            ("src/adapters/git/src/installed_git_cache.cpp", "better_pull_review_adapter_git"),
+            (
+                "src/adapters/github/src/designated_live_public_observer.cpp",
+                "better_pull_review_designated_live_public_observer",
+            ),
+        ):
+            name = source.rpartition("/")[2]
+            sources = {source: "\n"}
+            git_target = GIT_TARGET.replace(name, "unowned.cpp")
+            with self.subTest(source=source):
+                self.assert_reported(
+                    f"Designated effect source {name} is not owned by {target}",
+                    sources,
+                    git_target=git_target,
+                )
+
+class CommentAndLiteralViewTests(unittest.TestCase):
+    """RFC-BPR-0135 AC06, the comment and literal fix. The runner, kept-runner,
+    Qt shadowed-member, desktop notification and SQLite rules read the
+    engine's lexer views, which tell a comment from a literal. Each case
+    fails under BPR_BOUNDARY_CHECKER=legacy-views, the CMake script's comment
+    stripping (boundary_legacy_views.py); verify_architecture_boundaries_tests.py
+    requires that."""
+
+    KEPT = "src/app/src/lexer_case.cpp"
+    QT = "src/adapters/qt/src/lexer_case.cpp"
+    SQLITE = "src/adapters/sqlite/src/lexer_store.cpp"
+    UNLIMITED = "A workspace delta always keeps the per-file limit"
+    SHADOW = "Qt adapter declaration hides a Qt base class data member"
+    NOTIFICATION = "Desktop notification submitted outside show_desktop_notification"
+    ADD_COLUMN = "lexer_store.cpp: ALTER TABLE"
+
+    run_check = ArchitectureBoundaryTests.run_check
+    assert_failure = ArchitectureBoundaryTests.assert_failure
+
+    def assert_passes(self, sources: dict[str, str]) -> None:
+        result = self.run_check(sources)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_block_comment_opener_inside_a_string(self) -> None:
+        # The script stripped from the `/*` in the literal to the next `*/`,
+        # hiding the code between.
+        for message, sources in (
+            (self.UNLIMITED, {self.KEPT: 'auto glob = "src/*.cpp";\nrequest.WithoutFileLimit = true;\nauto end = "*/";\n'}),
+            (self.SHADOW, {self.QT: 'auto filter = QStringLiteral("image/*");\nauto* d_ptr = nullptr;\nauto end = "*/";\n'}),
+        ):
+            with self.subTest(sources=sources):
+                self.assert_failure(message, sources)
+
+    def test_unterminated_block_comment_runs_to_the_end_of_the_file(self) -> None:
+        # The script kept an unterminated `/*` and everything after it, and
+        # its line-comment rules kept every block comment.
+        for sources in (
+            {self.KEPT: "int x = 0;\n/* request.WithoutFileLimit = true;\n"},
+            {self.QT: "int x = 0;\n/* auto* d_ptr = nullptr;\n"},
+            {self.QT: "int x = 0;\n/* tray->showMessage(title, body);\n"},
+            {self.SQLITE: 'int x = 0;\n/* detail::execute(db, "ALTER TABLE t ADD COLUMN b");\n'},
+        ):
+            with self.subTest(sources=sources):
+                self.assert_passes(sources)
+
+    def test_line_comment_opener_inside_a_string(self) -> None:
+        # The script removed from the `//` in the literal to the end of the
+        # line, hiding the rest of it.
+        url = 'auto url = QStringLiteral("https://example.com"); '
+        for message, sources in (
+            (self.UNLIMITED, {self.KEPT: url + "request.WithoutFileLimit = true;\n"}),
+            (self.SHADOW, {self.QT: url + "auto* d_ptr = nullptr;\n"}),
+            (self.NOTIFICATION, {self.QT: url + "tray->showMessage(title, url);\n"}),
+            (self.ADD_COLUMN, {self.SQLITE: url + 'detail::execute(db, "ALTER TABLE t ADD COLUMN b");\n'}),
+        ):
+            with self.subTest(sources=sources):
+                self.assert_failure(message, sources)
+
+    def test_raw_strings_end_only_at_their_delimiter(self) -> None:
+        # A raw string's quotes, `/*` and `//` are text, and it may span
+        # lines; the script read it as ordinary quotes on one line.
+        multiline = {self.QT: 'auto help = QStringLiteral(R"(\nint data = 0;\n)");\n'}
+        with self.subTest(sources=multiline):
+            self.assert_passes(multiline)
+        for message, sources in (
+            (self.UNLIMITED, {self.KEPT: 'auto a = R"x(say "/*" )" here)x";\nrequest.WithoutFileLimit = true;\nauto b = R"(*/)";\n'}),
+            (self.NOTIFICATION, {self.QT: 'auto a = R"(a//b)"; tray->showMessage(title, body);\n'}),
+        ):
+            with self.subTest(sources=sources):
+                self.assert_failure(message, sources)
+
+    def test_digit_separators_open_no_character_literal(self) -> None:
+        # A `'` inside a number is a digit separator. Read as a character
+        # literal it would run to the end of the line, emptying the rest of a
+        # line in the Qt rule's view and hiding a comment opener from the
+        # others; the script, which never reads `'`, hid code from the `//`
+        # in a URL on and kept every block comment.
+        url = '"https://example.com"; '
+        for message, sources in (
+            (self.UNLIMITED, {self.KEPT: "auto bytes = 32'768; auto url = " + url + "request.WithoutFileLimit = true;\n"}),
+            (self.SHADOW, {self.QT: "auto limit = 1'000; auto url = " + url + "auto* d_ptr = nullptr;\n"}),
+        ):
+            with self.subTest(sources=sources):
+                self.assert_failure(message, sources)
+        commented = {self.QT: "auto mask = 0b1010'0101; /* tray->showMessage(title, body); */\n"}
+        with self.subTest(sources=commented):
+            self.assert_passes(commented)
+        self.assert_passes({self.QT: "auto n = 0x1'2'3; auto quote = '\"'; auto text = \"data = 1;\";\n"})
+
+
+def main() -> int:
+    # The cases run serially in this process: each builds its tree in memory
+    # and calls the checker directly (RFC-BPR-0135). A selection (a case
+    # name, -k) runs alone; the full run also checks that every registered
+    # rule is fired by a case or exempted in boundary_rule_coverage.py (AC03).
+    program = unittest.main(exit=False)
+    if not program.result.wasSuccessful():
         return 1
-    print("OK", file=sys.stderr)
+    if len(sys.argv) == 1:
+        uncovered = coverage_problems("architecture")
+        for problem in uncovered:
+            print(f"RULE COVERAGE: {problem}", file=sys.stderr)
+        if uncovered:
+            return 1
     return 0
 
 
-def contract_jobs() -> int:
-    configured = os.environ.get("BPR_CONTRACT_JOBS") or "4"
-    if not re.fullmatch(r"[1-9][0-9]*", configured):
-        raise ValueError("BPR_CONTRACT_JOBS must be a positive integer")
-    return min(int(configured), 8)
-
-
 if __name__ == "__main__":
-    # Any argument (a case name, -v, -k) keeps unittest's own serial runner.
-    if len(sys.argv) > 1 or contract_jobs() == 1:
-        unittest.main()
-    sys.exit(run_concurrently(contract_jobs()))
+    sys.exit(main())

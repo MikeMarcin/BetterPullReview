@@ -2357,7 +2357,6 @@ def main() -> int:
     parser.add_argument("--root", required=True, type=pathlib.Path)
     parser.add_argument("--build-dir", required=True, type=pathlib.Path)
     parser.add_argument("--ctest", required=True, type=pathlib.Path)
-    parser.add_argument("--cmake", required=True, type=pathlib.Path)
     parser.add_argument("--backend", required=True)
     # A multi-configuration generator registers its tests per configuration,
     # and `ctest --show-only` lists nothing for such a tree until told which
@@ -2479,16 +2478,18 @@ def main() -> int:
             required_commands = {
                 "architecture_boundaries": [
                     *protected_prefix,
-                    str(arguments.cmake.resolve()),
-                    f"-DBPR_ROOT={arguments.root.resolve()}",
-                    "-P",
+                    str(arguments.python.absolute()),
                     str(
                         (
                             arguments.root
-                            / "cmake"
-                            / "VerifyArchitectureBoundaries.cmake"
+                            / "scripts"
+                            / "verify_architecture_boundaries.py"
                         ).resolve()
                     ),
+                    "--root",
+                    str(arguments.root.resolve()),
+                    "--gate",
+                    "architecture",
                 ],
                 "architecture_boundary_contract": [
                     *protected_prefix,

@@ -3,40 +3,24 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-import shutil
 import subprocess
 import unittest
 
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from scripts.contained_temporary_support import contained_temporary_directory  # noqa: E402
-
-REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
-VERIFY_SCRIPT = REPOSITORY_ROOT / "cmake" / "VerifyCoreBoundary.cmake"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from boundary_checker_support import coverage_problems, run_gate  # noqa: E402
 
 
 class CoreBoundaryTests(unittest.TestCase):
+    # The Python checker runs in process (RFC-BPR-0135); see
+    # boundary_checker_support.py.
     def run_check(self, source: str, cmake: str | None = None,
-                  source_path: str = "src/core/policy.cpp") -> subprocess.CompletedProcess[str]:
-        with contained_temporary_directory() as temporary_directory:
-            root = Path(temporary_directory)
-            core_source = root / source_path
-            core_source.parent.mkdir(parents=True)
-            core_source.write_text(source, encoding="utf-8")
-            if cmake is not None:
-                (root / "src/core/CMakeLists.txt").write_text(cmake, encoding="utf-8")
-
-            return subprocess.run(
-                [
-                    shutil.which("cmake") or "cmake",
-                    f"-DBPR_ROOT={root}",
-                    "-P",
-                    str(VERIFY_SCRIPT),
-                ],
-                check=False,
-                capture_output=True,
-                text=True,
-            )
+                  source_path: str = "src/core/policy.cpp",
+                  *, on_disk: bool = False) -> subprocess.CompletedProcess[str]:
+        files = {source_path: source}
+        if cmake is not None:
+            files["src/core/CMakeLists.txt"] = cmake
+        return run_gate("core", files, on_disk=on_disk)
 
     def assert_rejected(self, source: str) -> None:
         result = self.run_check(source)
@@ -47,10 +31,12 @@ class CoreBoundaryTests(unittest.TestCase):
         )
 
     def test_standard_domain_code_is_allowed(self) -> None:
+        # Through the command on a staged tree: exit 0 is the command's.
         result = self.run_check(
             "#include <cstdint>\n"
             "#include <string>\n"
-            "struct identity { std::uint64_t Value; std::string Label; };\n"
+            "struct identity { std::uint64_t Value; std::string Label; };\n",
+            on_disk=True,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -260,6 +246,11 @@ class CoreBoundaryTests(unittest.TestCase):
             with self.subTest(source=source):
                 self.assert_rejected(source)
 
+    def test_a_core_without_sources_is_refused(self) -> None:
+        result = run_gate("core", {"src/core/CMakeLists.txt": "add_library(better_pull_review_core)\n"})
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("No functional-core sources were found", result.stdout + result.stderr)
+
     def test_inert_thread_and_stream_objects_are_allowed(self) -> None:
         result = self.run_check(
             "std::thread worker; std::jthread pending{};\n"
@@ -278,5 +269,21 @@ class CoreBoundaryTests(unittest.TestCase):
                 self.assertIn("Functional-core boundary violation", result.stderr)
 
 
+def main() -> int:
+    # A selection (a case name, -k) runs alone; the full run also checks that
+    # every registered rule is fired by a case or exempted in
+    # boundary_rule_coverage.py (RFC-BPR-0135 AC03).
+    program = unittest.main(exit=False)
+    if not program.result.wasSuccessful():
+        return 1
+    if len(sys.argv) == 1:
+        uncovered = coverage_problems("core")
+        for problem in uncovered:
+            print(f"RULE COVERAGE: {problem}", file=sys.stderr)
+        if uncovered:
+            return 1
+    return 0
+
+
 if __name__ == "__main__":
-    unittest.main()
+    sys.exit(main())

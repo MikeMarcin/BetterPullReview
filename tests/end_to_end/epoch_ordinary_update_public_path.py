@@ -94,8 +94,8 @@ def main():
         first = course(args.application, root, args.budget_ms, args.logs, "first")
         # [[BPR-0834]]. Git writes its pack files read-only, which Windows
         # refuses to unlink until the attribute is cleared.
-        # [[BPR-0867]]. `onexc` is 3.12 and the tree's floor is 3.10, so the
-        # keyword comes from the helper that already adapts between the two.
+        # [[BPR-0867]]. `onexc` is 3.12; the keyword comes from the helper that
+        # owns that version decision, whatever the tree's floor is.
         shutil.rmtree(root, **rmtree_callback_arguments(clear_read_only_and_retry))
         require(not root.exists(), "catalogue recreation must physically remove the old root")
         recreated = course(args.application, root, args.budget_ms, args.logs, "recreated")

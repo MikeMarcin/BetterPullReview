@@ -133,7 +133,7 @@ class DependencyModernizationTests(unittest.TestCase):
         self.assertRegex(provider, r"find_package\(\s*Qt6\b")
         for package in ("Threads", "Python3", "PkgConfig", "Git"):
             self.assertIn(f"bpr_include_builtin_find_module({package})", provider)
-        for version in ('"6.8"', '"0.20"', '"3.10"', '"2.39"'):
+        for version in ('"6.8"', '"0.20"', '"3.13"', '"2.39"'):
             self.assertIn(version, provider)
         for target in (
             "Python3::Interpreter",

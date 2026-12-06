@@ -29,7 +29,7 @@ import sys
 import unittest
 from pathlib import Path
 
-MINIMUM_PYTHON = (3, 10)
+MINIMUM_PYTHON = (3, 13)
 if sys.version_info < MINIMUM_PYTHON:
     sys.stderr.write(
         "validate_rfc0017_public_preview_decision_tests.py requires Python "

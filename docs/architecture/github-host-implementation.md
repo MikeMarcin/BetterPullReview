@@ -1343,7 +1343,7 @@ at run time — fails to compile at the call site instead of reading past its
 end inside a call that carries a credential. The item label is selected by a
 function that is total over the two schema scopes, so there is no empty view
 whose `data()` is a null pointer to hand to `secret_item_create_sync`.
-`cmake/VerifyArchitectureBoundaries.cmake` pins the guard itself as well as
+The architecture gate (`scripts/architecture_boundaries/`) pins the guard itself as well as
 the call sites, so replacing it with an unchecked `data()` fails
 `architecture_boundaries`.
 

@@ -72,7 +72,7 @@ collision inputs.
 
 **Boundaries.** The [architecture](../../../architecture/system-architecture.md#build-target-and-dependency-direction)
 still describes the core as "standard/domain C++ only".
-[`VerifyCoreBoundary.cmake`](../../../../cmake/VerifyCoreBoundary.cmake)
+`VerifyCoreBoundary.cmake`
 forbids OS, clock, thread and I/O APIs, and
 [the core target](../../../../src/core/CMakeLists.txt) links nothing. That
 text predates the owner's approved-library list and needs reconciling.

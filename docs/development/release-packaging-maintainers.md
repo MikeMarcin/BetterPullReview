@@ -44,11 +44,14 @@ Build from committed, clean source.
 | Native build host | Preset and output | Required operator inputs |
 |---|---|---|
 | macOS | `macos-release`: universal x86_64/arm64, minimum macOS 14.4; app and ZIP, plus DMG for a full release | The existing Qt/macOS toolchain. Local prepare mode needs no Apple credential. |
-| Windows x64 (tested on Windows 11) | `windows-app-release`: WiX dual-context MSI, Just me or Everyone (CPack's WiX v4+ .NET-tool mode, `CPACK_WIX_VERSION 4`; pinned WiX 5.0.2) | Native MSVC x64 developer environment, Ninja, WiX 5.0.2 with matching `WixToolset.UI.wixext`, Python 3.10+, the Qt provider SBOM, `VCToolsRedistDir`, and `BPR_MSVC_REDISTRIBUTION_NOTICE` pointing to the licensed toolchain's applicable redistribution notice |
+| Windows x64 (tested on Windows 11) | `windows-app-release`: WiX dual-context MSI, Just me or Everyone (CPack's WiX v4+ .NET-tool mode, `CPACK_WIX_VERSION 4`; pinned WiX 5.0.2) | Native MSVC x64 developer environment, Ninja, WiX 5.0.2 with matching `WixToolset.UI.wixext`, Python 3.13+, MASK, the Qt provider SBOM, `VCToolsRedistDir`, and `BPR_MSVC_REDISTRIBUTION_NOTICE` pointing to the licensed toolchain's applicable redistribution notice |
 | Ubuntu 26.04 LTS x86_64 (WSL2 can produce it) | `linux-package`: DEB and per-user archive | A C++23 compiler and library that pass the build's checks, the Qt provider SBOM, `patchelf`, `readelf`, `ldd`, Debian packaging tools, and libsecret and libxcb development files |
 
-All hosts also need CMake 4.4.2, Ninja, Python 3.10+ and a C++23 compiler and
-library accepted by the root feature checks.
+All hosts also need CMake 4.4.2, Ninja, Python 3.13+, MASK and a C++23
+compiler and library accepted by the root feature checks. MASK deploys the
+pinned `cpp-architecture-rules` skill (`mask repair` in the checkout) that
+`architecture_boundaries` and `core_dependency_boundary` run on; without it, or
+at a version other than `.mask.lock.json` pins, both rows fail with exit 2.
 
 macOS 14.4 is the minimum for Qt 6.12 builds
 ([upgrade evidence](../verification/RFC-BPR-0088.md)). The published v0.3.0

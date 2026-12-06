@@ -1,0 +1,1732 @@
+{
+ "checkers_at": "e08eb308eafd0732bd754f648c31979a1f8a1bbd",
+ "commits": [
+  {
+   "commit": "82db87257dec948b86be0ab6654677b7c4628300",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 51.1,
+   "subject": "Strip block comments in the boundary gate without regex recursion"
+  },
+  {
+   "commit": "754733f9afabde98412631a9dd032b34db5da921",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 51.0,
+   "subject": "Number the Author worktree card BPR-2510"
+  },
+  {
+   "commit": "38b4f0c74af1d0d8de8cdf78fdbc5785e93678aa",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 51.1,
+   "subject": "Author finds the worktree the way agent setup finds the clone (BPR-NNNN)"
+  },
+  {
+   "commit": "109e4fa37e9cbced276bb87e3115792f7da8f4c1",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 4,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 4
+     },
+     "on": {
+      "cmake_violations": 4,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 4
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 50.9,
+   "subject": "Number the linked-clone fetch card BPR-2499"
+  },
+  {
+   "commit": "779c43a0cfafca07be41d957814d4d7f1caf9a0a",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 4,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 4
+     },
+     "on": {
+      "cmake_violations": 4,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 4
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 49.9,
+   "subject": "Fetch the full head into the linked clone's object store (BPR-NNNN)"
+  },
+  {
+   "commit": "5f824f75097e9b11f1f98d8a1bbbf416f3400775",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 8,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 8
+     },
+     "on": {
+      "cmake_violations": 8,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 8
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 50.0,
+   "subject": "BPR-2498: replace the card placeholder ID"
+  },
+  {
+   "commit": "7e4c72ecc137fea0526f75ce0189806224434754",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 8,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 8
+     },
+     "on": {
+      "cmake_violations": 8,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 8
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 50.0,
+   "subject": "Fetch the full head without the per-file limit to repair an agent delta (BPR-NNNN)"
+  },
+  {
+   "commit": "9b123cf692a956f63a2be8472eff3f513819c5bc",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 4,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 4
+     },
+     "on": {
+      "cmake_violations": 4,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 4
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 48.6,
+   "subject": "WIP BPR-2460: core, host and author-Git for a pull request's worktree"
+  },
+  {
+   "commit": "642f08dec1df9d31d58cbac9b5ca986d30fec36c",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 4,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 4
+     },
+     "on": {
+      "cmake_violations": 4,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 4
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 46.8,
+   "subject": "Isolate BetterPullReview's Git in a retained agent workspace from the agent's configuration"
+  },
+  {
+   "commit": "2f153e7cbbff5470c5586bd9517cbe9ee82cafc5",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 5,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 5
+     },
+     "on": {
+      "cmake_violations": 5,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 5
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 46.5,
+   "subject": "Allow the workspace move's checkout and diff only through workspace_git"
+  },
+  {
+   "commit": "83bcfe9f4b08ebd71344e0c43d2a99e9cae89f68",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 5,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 5
+     },
+     "on": {
+      "cmake_violations": 5,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 5
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 46.8,
+   "subject": "Rebuild the agent store's tables instead of adding columns (BPR-2254)"
+  },
+  {
+   "commit": "b59d7c61d1c6fb02f28307eae03fb2fab90fc840",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 6,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 6
+     },
+     "on": {
+      "cmake_violations": 6,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 6
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 46.0,
+   "subject": "BPR-2207: the architecture gate says each violation when it finds it, and reads src/app/CMakeLists.txt only where the tree has one"
+  },
+  {
+   "commit": "3a224ad64a0246aa48634376da4cf941744fc55d",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 5,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 5
+     },
+     "on": {
+      "cmake_violations": 5,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 5
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 45.0,
+   "subject": "BPR-2184 (RFC-BPR-0128 review fixes): B1 a wide Was this addressed? names exactly the threads it sends (capped in core, Omitted counted; the press sends those or nothing); N1/N8 report actions are per-render minted tokens, a hostile href drafts nothing; N10 Tab and Return walk and follow the page's links; N2 the architecture gate gathers every violation, forbids QTextBrowser, rich text outside the denying document and Qt filesystem effects, and pins the fixture agent to BUILD_TESTING (the tour transcript reads over the denying document); N3 merge counts are asked on demand through count_merges when What changed is listed, never inside a pull request read; N4 Q6 baseline in core; N6 report shades derived and held to the contrast floor in core; N7 the listing takes the whole commit set apart from the slice"
+  },
+  {
+   "commit": "3c6c9d59c9036f25d4249e725cbf4fc42684d053",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 10,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 10
+     },
+     "on": {
+      "cmake_violations": 10,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 10
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 44.9,
+   "subject": "BPR-2182: the architecture boundary requires the author-Git push to equal the core's rebuilt command"
+  },
+  {
+   "commit": "7550a3ee99d29adca83c51bd3beacffc98ae8b97",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 12,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 12
+     },
+     "on": {
+      "cmake_violations": 12,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 12
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 42.5,
+   "subject": "Local-draft redesign: author-Git runner held by architecture_boundaries, network isolation entries, attended author-state look flags, clang-format 22, app source pin resealed"
+  },
+  {
+   "commit": "85c26f66075372508424cde3f979b7b374bd27d7",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 3,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 3
+     },
+     "on": {
+      "cmake_violations": 3,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 3
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 37.0,
+   "subject": "BPR-1879: the kept clone's download has no limit; Cancel and progress are the controls"
+  },
+  {
+   "commit": "5d16e81cae26b876e069a879f81c53a614601918",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 4,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 4
+     },
+     "on": {
+      "cmake_violations": 4,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 4
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 36.8,
+   "subject": "BPR-1879: BetterPullReview can keep its own clone for agent questions"
+  },
+  {
+   "commit": "ef5cc054bb4dcfcd7dd1bd2f05a9a17f300c5146",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 5,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 5
+     },
+     "on": {
+      "cmake_violations": 5,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 5
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 36.7,
+   "subject": "BPR-1873: fetch only what the linked clone lacks; remove the head snapshot download"
+  },
+  {
+   "commit": "7b8c349e4bc68db586774e7e3ed92e20a57249d7",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 24,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 24
+     },
+     "on": {
+      "cmake_violations": 24,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 24
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 36.8,
+   "subject": "BPR-1854: reconcile v0.4.2 with owner-selected authoritative main"
+  },
+  {
+   "commit": "9a44388c7f8c58091a9cd97b374d073061a1d6fc",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 24,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 24
+     },
+     "on": {
+      "cmake_violations": 24,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 24
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 36.3,
+   "subject": "BPR-1857: bind Windows CLI Git launch prerequisites to acquisition"
+  },
+  {
+   "commit": "9bb261584a1756bc9be61736537ad335e0319f53",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 23,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 23
+     },
+     "on": {
+      "cmake_violations": 23,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 23
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 36.6,
+   "subject": "BPR-1850: keep a posted notification in macOS Notification Center"
+  },
+  {
+   "commit": "b44a0ad4b00e2eb534693ad4098e65e92565dc50",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 23,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 23
+     },
+     "on": {
+      "cmake_violations": 23,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 23
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 35.9,
+   "subject": "fix(BPR-1846): GHES gh CLI avatars through a token-holding helper"
+  },
+  {
+   "commit": "cb495caadd201ea462701b9b27759b031ef89e1d",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 5,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 5
+     },
+     "on": {
+      "cmake_violations": 5,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 5
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 31.1,
+   "subject": "BPR-1670 share fresh source bytes across architecture effect rules"
+  },
+  {
+   "commit": "23c1340309c905987294b6dc8cad3f51f0b44f24",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 5,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 5
+     },
+     "on": {
+      "cmake_violations": 5,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 5
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 31.1,
+   "subject": "Integrate completed main through BPR-1621 and reconcile Insights composition"
+  },
+  {
+   "commit": "6830cbc97f7343586a2d8347cb15d0011947789b",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 7,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 7
+     },
+     "on": {
+      "cmake_violations": 7,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 7
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 30.9,
+   "subject": "Keep ambient timezone reads outside core (BPR-1621)"
+  },
+  {
+   "commit": "72d63af1e19848214ac6f1c94b16aead36a55dc6",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 7,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 7
+     },
+     "on": {
+      "cmake_violations": 7,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 7
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 30.7,
+   "subject": "Align architecture guards with external determinism (BPR-1621)"
+  },
+  {
+   "commit": "4773277f981d429c29862e297c0e31c3d5e90335",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 7,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 7
+     },
+     "on": {
+      "cmake_violations": 7,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 7
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 31.0,
+   "subject": "docs: make external determinism the general core rule"
+  },
+  {
+   "commit": "381ec842b468583fb0fe463e6d98e91fb74f3f9a",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 7,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 7
+     },
+     "on": {
+      "cmake_violations": 7,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 7
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 30.7,
+   "subject": "Move pure xdiff and identifier computation into core"
+  },
+  {
+   "commit": "318c3f5aae9e36f5111c0fcce18b07362645d17a",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 7,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 7
+     },
+     "on": {
+      "cmake_violations": 7,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 7
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 30.9,
+   "subject": "Integrate completed core RE2 work before Insights review"
+  },
+  {
+   "commit": "507d89d0fc2acfa7ee1468f972b2577114ef36d7",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 9,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 9
+     },
+     "on": {
+      "cmake_violations": 9,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 9
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 30.7,
+   "subject": "Move pinned RE2 source matching into core (BPR-1618)"
+  },
+  {
+   "commit": "5fd9c69d5e06bb7edb6c6e38c41b9884da97310c",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 7,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 7
+     },
+     "on": {
+      "cmake_violations": 7,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 7
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 30.9,
+   "subject": "Merge completed platform crypto work into Insights candidate"
+  },
+  {
+   "commit": "45b0d3528fdf159ad9050debe3bd0f9f28d59bcf",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 9,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 9
+     },
+     "on": {
+      "cmake_violations": 9,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 9
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 30.7,
+   "subject": "Use deterministic platform SHA-256 in core and admit pure chrono/random utilities"
+  },
+  {
+   "commit": "7fdcc9cd1b2e3c08e84c19d244116bd058ebb756",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 7,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 7
+     },
+     "on": {
+      "cmake_violations": 7,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 7
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 30.7,
+   "subject": "fix(insights): retain observation channels across profile request paths"
+  },
+  {
+   "commit": "dec10502078ffbe166d89b9b332f46bec959d585",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 9,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 9
+     },
+     "on": {
+      "cmake_violations": 9,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 9
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 29.0,
+   "subject": "BPR-1562: the shell guard admits the exact Linguist alias rows that name shells as languages"
+  },
+  {
+   "commit": "a4103526836162de0d26c316eb4e140eb0f371f5",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 9,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 9
+     },
+     "on": {
+      "cmake_violations": 9,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 9
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 27.6,
+   "subject": "BPR-1498: compute Review Cycle suggestion hunks with dtl"
+  },
+  {
+   "commit": "4427d5947bbcadaf19bca54c01dd405a929096c2",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 9,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 9
+     },
+     "on": {
+      "cmake_violations": 9,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 9
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 27.6,
+   "subject": "WIP BPR-1481: dtl packaging, notices, boundary rule and report"
+  },
+  {
+   "commit": "edfc73f7d81048b8b2132499cac8e397f38f375e",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 9,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 9
+     },
+     "on": {
+      "cmake_violations": 9,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 9
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 27.8,
+   "subject": "WIP BPR-1485: xdiff boundary rules, macOS bundle carries libbpr_xdiff"
+  },
+  {
+   "commit": "303f01c2f77d85ed504068c3e7f56b6741a2c308",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 7,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 7
+     },
+     "on": {
+      "cmake_violations": 7,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 7
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 27.6,
+   "subject": "WIP BPR-1480: score line pairs with rapidfuzz-cpp's Indel distance"
+  },
+  {
+   "commit": "cfd4c9f2cae3235bc1e30ef49ef24e075652330a",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 7,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 7
+     },
+     "on": {
+      "cmake_violations": 7,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 7
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 27.6,
+   "subject": "Record RFC-BPR-0082 owner answers to Q1 and Q2; add BPR-1480 and BPR-1481"
+  },
+  {
+   "commit": "004910e4bd21465363c0b7c97139291a68772b4d",
+   "gates": {
+    "architecture": {
+     "off": {
+      "cmake_violations": 7,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 7
+     },
+     "on": {
+      "cmake_violations": 7,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 7
+     }
+    },
+    "core": {
+     "off": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     },
+     "on": {
+      "cmake_violations": 0,
+      "declared": [],
+      "equal": true,
+      "notes": [],
+      "problems": [],
+      "python_violations": 0
+     }
+    }
+   },
+   "seconds": 27.5,
+   "subject": "Supply feedback body digests from platform crypto off the window thread (BPR-1447)"
+  }
+ ],
+ "seconds": 380.9,
+ "summary": {
+  "commits": 40,
+  "declared": {},
+  "failing": [],
+  "identical": 160
+ }
+}

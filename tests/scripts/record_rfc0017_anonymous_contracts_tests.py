@@ -19,7 +19,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-MINIMUM_PYTHON = (3, 10)
+MINIMUM_PYTHON = (3, 13)
 if sys.version_info < MINIMUM_PYTHON:
     sys.stderr.write(
         "record_rfc0017_anonymous_contracts_tests.py requires Python {}.{} or "

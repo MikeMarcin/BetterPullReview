@@ -77,7 +77,7 @@ equal-content checks. The comparison key carries an algorithm revision
 
 **Boundaries.** The core is standard/domain C++ only
 ([dependency direction](../../../architecture/system-architecture.md#build-target-and-dependency-direction),
-[`VerifyArchitectureBoundaries.cmake`](../../../../cmake/VerifyArchitectureBoundaries.cmake)),
+`VerifyArchitectureBoundaries.cmake`),
 and [its target](../../../../src/core/CMakeLists.txt) links no library.
 Third-party code lives under [`third_party/`](../../../../third_party/) with a
 `PROVENANCE.md`, and is inventoried in

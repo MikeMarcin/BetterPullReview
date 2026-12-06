@@ -116,7 +116,7 @@ def live_command() -> list[str]:
 
 def protected_commands() -> dict[str, list[str]]:
     return {
-        "architecture_boundaries": ["/sandbox", "/cmake", "-P", "/verify.cmake"],
+        "architecture_boundaries": ["/sandbox", "/python", "/verify.py", "--gate", "architecture"],
         "architecture_boundary_contract": ["/sandbox", "/python", "/contract.py"],
     }
 
