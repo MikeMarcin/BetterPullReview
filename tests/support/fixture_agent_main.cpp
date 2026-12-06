@@ -2138,7 +2138,10 @@ namespace {
 #else
 			name += std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
 #endif
-			auto out = std::ofstream{ root / "antigravity-cli" / "log" / (name + ".log"), std::ios::app };
+			const auto log       = root / "antigravity-cli" / "log" / (name + ".log");
+			const auto measuring = present(beside("acp-measure-start-log"));
+			const auto mode      = measuring ? std::ios::out | std::ios::noreplace : std::ios::app;
+			auto       out       = std::ofstream{ log, mode };
 			out << "I acp-server starting, signed in as fixture-account@example.invalid (authenticated via keyring)\n";
 			// [[BPR-2495]]. A launcher that reads the folder only directly
 			// after `acp`.
@@ -2159,6 +2162,15 @@ namespace {
 					out << "I Loaded custom agent " << agent << " agentScript=true\n";
 				} else {
 					out << "W Custom agent " << agent << " not found, falling back to default\n";
+				}
+			}
+			if (measuring) {
+				out.close();
+				if (out) {
+					// The measurement compares file time to a userspace
+					// clock. Timestamp this new file after the write so a
+					// filesystem's cached clock cannot predate its launch.
+					std::filesystem::last_write_time(log, std::filesystem::file_time_type::clock::now(), error);
 				}
 			}
 		}

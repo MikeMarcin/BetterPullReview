@@ -193,6 +193,7 @@ def check_start_log(fixture: Path, scratch: Path) -> None:
     agy = folder / "agy"
     shutil.copy2(fixture, agy)
     (folder / "acp-record").write_text("", encoding="utf-8")
+    (folder / "acp-measure-start-log").touch()
     root = scratch / "start-log" / "course"
     expect(run("prepare", "--root", str(root)).returncode == 0, "prepare for the start log")
     settings = scratch / "start-log" / "settings"
@@ -204,6 +205,9 @@ def check_start_log(fixture: Path, scratch: Path) -> None:
     expect(found["summary"] == {"sessions_opened": True, "complete_at_session_new": True, "gates_pass_at_session_new": True, "gates_pass_settled": True},
            f"the fixture's log is complete at session/new and passes under the separate spellings: {found['summary']}")
     expect(len(found["starts"]) == 2 and "agent_loaded" in found["starts"][0]["gates_at_session_new"], "each start is measured, the agent among the gates")
+    logs = list((settings / "antigravity-cli" / "log").glob("acp-server-*.log"))
+    expect(len(logs) == 2 and all(start["log_at_session_new"]["logs"] == start["log_settled"]["logs"] == 1 for start in found["starts"]),
+           "each start creates its own log and the measurement only reads that start's log")
     received = (folder / "acp-received.log").read_text(encoding="utf-8")
     expect("session/new" in received and "session/prompt" not in received, "no prompt is sent: no model turn is spent")
     argv = (folder / "acp-argv.log").read_text(encoding="utf-8")
