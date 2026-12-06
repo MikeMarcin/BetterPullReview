@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2522"
 title: "Move the comment-stripping and line-comment rules to the lexer's true views"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0135"]
 depends_on: ["BPR-2521"]
 priority: "P2"
