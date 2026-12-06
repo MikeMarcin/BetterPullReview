@@ -407,9 +407,9 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # only off Windows.
     "application_review_seen_stays_public_path": "private-desktop-root-refused",
     "application_review_seen_fails_public_path": "private-desktop-root-refused",
-    # [[BPR-2513]]. The early Seen course awaits its Windows AppContainer
-    # measurement.
-    "application_review_seen_early_public_path": "unmeasured (registered on macOS)",
+    # [[BPR-2513]]. Build 146 Windows Release passed directly and reported
+    # "private desktop root under the canonical storage policy" in the AppContainer.
+    "application_review_seen_early_public_path": "private-desktop-root-refused",
     "application_commit_asks_public_path": "unmeasured (registered on macOS)",
     # [[BPR-2149]]. The prompt-pack store's course, measured contained at
     # fb60e393e: "FAILED: the sender's prompts are stored".
