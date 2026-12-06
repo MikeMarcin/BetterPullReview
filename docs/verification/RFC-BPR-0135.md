@@ -372,11 +372,124 @@ Open items carried forward:
 3. `milestone_checkpoint.py bind` still refuses the board (older protected
    plans); continuation stays in this file.
 
+## Milestone `python-3-13-floor` ([[BPR-2520]])
+
+Implementer: `rfc-implementer` (Claude Opus 5.5, coordinator-implementer),
+2026-12-06. Candidate: lane commit `1a751616a`. No engine change; AgentSkills is untouched by this milestone.
+
+### Interpreter versions, recorded before the floor moved
+
+Read-only queries over SSH from the Mac (`ssh aito-main-win`, the configured
+alias for JaegAW, the signing PC that hosts the `bpr-main-win` and
+`bpr-main-linux` stations), 2026-12-06. Nothing else was run on either host.
+
+| Host | Interpreter | Version |
+|---|---|---|
+| JaegAW, Windows (`hostname` JaegAW; Git Bash `MINGW64_NT-10.0-26300`) | `py -3` -> `C:\Users\mikem\AppData\Local\Python\pythoncore-3.14-64\python.exe` | 3.14.7 |
+| | `python3` on the SSH `PATH` (WindowsApps alias, same install) | 3.14.7 |
+| | `python` on the SSH `PATH`, `C:\Program Files\Python314\python.exe` | 3.14.6 |
+| | `py -0p`: only one registered runtime, `-V:3.14` | 3.14.7 |
+| WSL2 guest `Ubuntu` (state Running, version 2; Ubuntu 26.04 LTS, kernel `6.18.33.2-microsoft-standard-WSL2`), `wsl.exe -d Ubuntu --exec bash -lc` | `python3` on the login `PATH` -> `/home/mmarcin/.local/bin/python3` -> `/home/mmarcin/.local/bpr-toolchain/python/bin/python3` | 3.13.15 |
+| | `/usr/bin/python3` and `/usr/bin/python3.14` (system) | 3.14.4 |
+
+Every interpreter either host would pick is 3.13 or newer, so the floor
+moved. The WSL2 login shell picks the 3.13.15 toolchain interpreter, exactly
+at the floor; the system interpreter is 3.14.4.
+
+### What was built
+
+- **One floor.** `BPR_PYTHON_MINIMUM_VERSION` is `3.13`. The three CMake
+  files that named their own `3.10` (`cmake/BprReleaseCohort.cmake`,
+  `cmake/BprTestIsolation.cmake`, `packaging/Install.cmake`) now use
+  `${BPR_PYTHON_MINIMUM_VERSION}`. `MINIMUM_PYTHON` in
+  `scripts/verify_documentation.py` and its tests is `(3, 13)`, and so is
+  every other interpreter guard under `scripts/` and `tests/` (the RFC-0017
+  scripts and tests, the live courses and canaries, `betterleaks.py`,
+  `contained_temporary_support.py`, the hash evaluation, the GCC survey).
+- **New entry points refuse by name**: `boundary_equality.py`,
+  `boundary_equality_tests.py`, `cmake_dialect_tests.py`,
+  `generate_cmake_dialect_vectors.py` and
+  `verify_architecture_boundaries_tests.py` gained the guard
+  `verify_architecture_boundaries.py` already had.
+- **`python_floor_contract`** (`tests/scripts/python_floor_tests.py`, a new
+  CTest row): the declared floor is 3.13; every `MINIMUM_PYTHON...` tuple and
+  `sys.version_info < (x, y)` guard under `scripts/`, `tests/` and
+  `packaging/` names it; no CMake file names a literal Python version; the
+  documentation gate, its tests, the boundary checker, the five entry points
+  above and the contract itself refuse 3.12 with exit 2, `requires Python
+  3.13 or newer`, the version found and the interpreter's path, with nothing
+  on standard output and no traceback; the floor itself gets through; with a
+  real `python3.12` on `PATH` the same refusals are checked on it; no live
+  Markdown (all tracked `*.md` except issues, verification, RFCs, vendored
+  and coding-standard trees) states a 3.10, 3.11 or 3.12 requirement.
+- **Documents**: `AGENTS.md`, `docs/development/build-and-test.md` (with a new
+  section, "Python 3.13 on Debian 12 and Ubuntu 24.04": uv for either release,
+  the deadsnakes PPA on Ubuntu 24.04, the system `python3` left alone),
+  `build-and-test-reference.md`, `betterleaks.md`,
+  `release-packaging-maintainers.md`, the `publish-release` Linux and Windows
+  references and the `cli-read-v1` fixture README say 3.13.
+- `contained_temporary_support.py` keeps its `onerror` adapter, now below the
+  floor; its test names that branch `ONERROR_BRANCH` instead of
+  `FLOOR_BRANCH` and still runs it.
+
+Kept as it was, deliberately: the managed BetterLeaks hook's own message
+("Python 3.10+ is required", printed only when no `python3` exists at all) and
+`scripts/betterleaks/check_local.py`'s check of it. `betterleaks.py` compares
+an installed hook byte for byte with `hook_text()` and refuses to manage one
+that differs, so changing the text would strand every hook already installed
+(BPR's own checkouts have one). `betterleaks.py` itself now refuses below
+3.13, and `betterleaks.md` says 3.13+ and explains the old message. Changing
+the message needs a hook-version migration. `third_party/icu/rebuild/README.md`
+("Python3.12 or newer") is the ICU data rebuild's own tool requirement, run on
+Ubuntu 26.04, and was left alone.
+
+### Verification (Mac, 2026-12-06, Python 3.15.0, cmake 4.4.4)
+
+| Check | Result |
+|---|---|
+| `tests/scripts/python_floor_tests.py` | 8 tests OK, 1 skipped (no `python3.12` on `PATH`) |
+| Same with uv's CPython 3.12.15 on `PATH` as `python3.12` | 8 tests OK, none skipped |
+| uv's 3.12.15 running `scripts/verify_documentation.py --root .` / `scripts/verify_architecture_boundaries.py --root . --gate core` | exit 2 each: `... requires Python 3.13 or newer; this is 3.12.15 at <path>.` |
+| Negative controls, one each (then restored): a live course's guard set to `(3, 12)`; `BprTestIsolation.cmake` given `find_package(Python3 3.12 ...)`; `CONTRIBUTING.md` given "Needs Python 3.11 or newer." | 3 failures, each naming its file and line |
+| `cmake --preset core-only` (fresh tree in the lane) | configured; `Found Python3: .../python3.15 (found version "3.15.0")` |
+| CTest on `core-only`: `python_floor_contract`, `contained_temporary_support_contract`, `documentation_structure`, `documentation_issue_graph_contract`, `skip_report_contract`, `core_dependency_boundary`, `core_boundary_contract`, `test_network_isolation_manifest`, `test_network_isolation_structure_contract` | 9 passed |
+| `dependency_modernization_contract` (its floor literal now `"3.13"`) | Passed, 115.40 s (after the cache repair below) |
+| `verify_documentation_tests.py`, `contained_temporary_support_tests.py`, `verify_architecture_boundaries_tests.py`, `cmake_dialect_tests.py`, `boundary_equality_tests.py`, `skip_report_tests.py`, `record_rfc0017_anonymous_contracts_tests.py`, `validate_rfc0017_public_preview_decision_tests.py`, `verify_rfc0017_test_inventory_tests.py` | 88, 11, 1, 6, 21, 9, 166, 44, 20 tests OK |
+| `scripts/verify_documentation.py --root .` | `DOCUMENTATION_OK` |
+
+`dependency_modernization_contract` first failed two cases in the fresh
+`core-only` tree: a `core-only` configure never fetches mimalloc, so the
+row's sandboxed scratch configure tried to download it, got no network and
+left a zero-byte `build/.cpm-cache/mimalloc-3.5.3.tar.gz`, which every later
+configure then refused ("does not match pinned 3.5.3"). With that file removed
+and the archive fetched once outside the sandbox (1,455,942 bytes, the pinned
+size), the row was run again (above). Not a floor question; a fresh lane tree
+needs the archive before the row can run offline.
+
+Exit status (milestone accepted on macOS):
+
+- The Windows release host's and the WSL2 guest's interpreter versions are
+  recorded before the floor moves: met (above).
+- `BPR_PYTHON_MINIMUM_VERSION` and `MINIMUM_PYTHON` say 3.13; a 3.12
+  interpreter is refused by the documentation gate and by the checker with
+  the required version, the version found, its path and exit 2: met, on a
+  simulated and a real 3.12.
+- No live document states a 3.10 requirement, and Debian 12 and Ubuntu 24.04
+  contributors are told how to install a newer Python: met, except the managed
+  BetterLeaks hook's built-in message, kept for the reason above.
+
+Open items carried forward:
+
+1. Windows and Ubuntu 26.04 runs of `python_floor_contract` happen with the
+   rest of the off-Mac evidence ([[BPR-2523]]); the queries above only read
+   versions.
+2. Removing the `onerror` adapter from `contained_temporary_support.py`, and
+   moving the BetterLeaks hook to a version 2 whose message says 3.13, are
+   follow-ups nobody has filed; neither blocks this RFC.
+
 ## Checkpoint
 
-Milestones `engine-skeleton-and-dev-link`, `faithful-port` and
-`equality-proof` are accepted on macOS ([[BPR-2516]] to [[BPR-2519]] Done).
-`pinned-install-and-switch` ([[BPR-2521]]) also needs `python-3-13-floor`
-([[BPR-2520]], Ready), whose first exit is recording the Windows release
-host's and the WSL2 guest's interpreter versions. Next eligible:
-`python-3-13-floor`.
+Milestones `engine-skeleton-and-dev-link`, `faithful-port`, `equality-proof`
+and `python-3-13-floor` are accepted on macOS ([[BPR-2516]] to [[BPR-2520]]
+Done). Next eligible: `pinned-install-and-switch` ([[BPR-2521]]), whose
+prerequisites `equality-proof` and `python-3-13-floor` are both met.
