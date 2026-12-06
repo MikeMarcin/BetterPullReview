@@ -358,11 +358,21 @@ auto main(int argc, char** argv) -> int
 			propose(*followUp, QStringLiteral("Update draft"));
 			followUp->use_button()->click();
 			expect(field->toPlainText() == proposed && followUp->status_text().startsWith(QStringLiteral("Draft updated.")), "Use puts the proposal in the field: " + field->toPlainText().toStdString());
-			wait([&] { return editor->shown_draft() && editor->shown_draft()->Body == proposed.toStdString(); }, "the draft holds it");
+			const auto proposedBody = proposed.toStdString();
+			wait([&] { return editor->shown_draft() && editor->shown_draft()->Body == proposedBody; }, "the draft holds it");
+			const auto draftId     = editor->shown_draft()->Id;
+			const auto draftAnchor = editor->shown_draft()->Anchor;
 			field->undo();
 			expect(field->toPlainText() == QStringLiteral("this seems wrong!"), "Undo takes it back in one step: " + field->toPlainText().toStdString());
 			field->redo();
 			expect(field->toPlainText() == proposed, "Redo puts it back");
+			// Leave the comment only after its own edit has settled in storage.
+			wait([&] {
+				const auto& shown = editor->shown_draft();
+				return shown && shown->Id == draftId && shown->Anchor == draftAnchor
+					&& shown->Body == proposedBody && !editor->rejected_candidate();
+			},
+				 "Redo is acknowledged on the original comment");
 			expect(unpublished(), "nothing is published from the draft composer");
 		}
 
@@ -401,6 +411,9 @@ auto main(int argc, char** argv) -> int
 			followUp->use_button()->click();
 			wait([&] { return cards->reply_editor() != nullptr && cards->reply_editor()->toPlainText().contains(reply); }, "the reply is in the thread's reply composer");
 			wait([&] { return followUp->status_text().startsWith(QStringLiteral("The reply is in the conversation's reply composer.")); }, "it says where it went: " + followUp->status_text().toStdString());
+			const auto& held = window.review_editor()->shown_draft();
+			expect(cards->open_thread_id() == identity && held && held->ReplyToThread && "review-thread:" + *held->ReplyToThread == identity,
+				   "the reply draft belongs to the selected thread");
 			expect(unpublished(), "nothing is published from the thread");
 		}
 
