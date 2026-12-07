@@ -23,6 +23,10 @@ extern "C" {
 
 #if defined(__APPLE__)
 	#include <CommonCrypto/CommonDigest.h>
+#elif defined(BPR_HASH_EVALUATION_LIBCRYPTO)
+	#include <openssl/evp.h>
+
+	#include <cstdlib>
 #endif
 
 #if defined(BPR_HASH_EVALUATION_QT)
@@ -358,6 +362,62 @@ namespace bpr::hash_evaluation {
 		};
 #endif
 
+#if !defined(__APPLE__) && defined(BPR_HASH_EVALUATION_LIBCRYPTO)
+		/// [[BPR-1449]] The system libcrypto's EVP digest, the Linux backend the
+		/// RFC proposes behind the host port. OpenSSL picks its SHA-NI, AVX2,
+		/// AVX or SSSE3 code from the CPU at run time. A failed EVP call stops
+		/// the harness: a digest of a partly hashed input must never count.
+		class libcrypto_hash final : public hash_arm
+		{
+		public:
+			explicit libcrypto_hash(hash_algorithm aAlgorithm)
+				: Algorithm(aAlgorithm)
+				, Digest(aAlgorithm == hash_algorithm::sha1 ? EVP_sha1() : EVP_sha256())
+				, Context(EVP_MD_CTX_new())
+			{
+				if (Context == nullptr) {
+					std::abort();
+				}
+				libcrypto_hash::reset();
+			}
+			libcrypto_hash(const libcrypto_hash&)                    = delete;
+			libcrypto_hash(libcrypto_hash&&)                         = delete;
+			auto operator=(const libcrypto_hash&) -> libcrypto_hash& = delete;
+			auto operator=(libcrypto_hash&&) -> libcrypto_hash&      = delete;
+			~libcrypto_hash() override { EVP_MD_CTX_free(Context); }
+
+			[[nodiscard]] auto name() const noexcept -> std::string_view override { return "libcrypto"; }
+			[[nodiscard]] auto algorithm() const noexcept -> hash_algorithm override { return Algorithm; }
+			void               reset() override
+			{
+				if (EVP_DigestInit_ex(Context, Digest, nullptr) != 1) {
+					std::abort();
+				}
+			}
+			void update(std::span<const std::uint8_t> aBytes) override
+			{
+				if (!aBytes.empty() && EVP_DigestUpdate(Context, aBytes.data(), aBytes.size()) != 1) {
+					std::abort();
+				}
+			}
+			[[nodiscard]] auto finish() -> digest override
+			{
+				digest       result;
+				unsigned int size = 0U;
+				if (EVP_DigestFinal_ex(Context, result.Bytes.data(), &size) != 1 || size != digest_size(Algorithm)) {
+					std::abort();
+				}
+				result.Size = size;
+				return result;
+			}
+
+		private:
+			hash_algorithm Algorithm;
+			const EVP_MD*  Digest;
+			EVP_MD_CTX*    Context;
+		};
+#endif
+
 #if defined(BPR_HASH_EVALUATION_QT)
 		/// QCryptographicHash in the pinned Qt, the product's other hash.
 		class qt_hash final : public hash_arm
@@ -432,6 +492,8 @@ namespace bpr::hash_evaluation {
 			return std::make_unique<common_crypto_sha1>();
 		}
 		return std::make_unique<common_crypto_sha256>();
+#elif defined(BPR_HASH_EVALUATION_LIBCRYPTO)
+		return std::make_unique<libcrypto_hash>(aAlgorithm);
 #else
 		static_cast<void>(aAlgorithm);
 		return nullptr;

@@ -71,8 +71,8 @@ namespace bpr::hash_evaluation {
 	/// first-party block arm), the plain-SHA-1 control for collision inputs.
 	[[nodiscard]] auto make_plain_sha1() -> std::unique_ptr<hash_arm>;
 
-	/// \brief A platform reference of \p aAlgorithm (CommonCrypto on macOS), if
-	/// this build has one.
+	/// \brief A platform reference of \p aAlgorithm (CommonCrypto on macOS, the
+	/// system libcrypto on Linux), if this build has one.
 	[[nodiscard]] auto make_platform_reference(hash_algorithm aAlgorithm) -> std::unique_ptr<hash_arm>;
 }
 

@@ -74,6 +74,13 @@ def machine() -> dict:
         flags = next((line.split(":", 1)[1].split() for line in cpuinfo.splitlines() if line.startswith(("flags", "Features"))), [])
         facts["cpu"] = model
         facts["sha_extensions"] = {flag: flag in flags for flag in ("sha_ni", "sha1", "sha2")}
+        # [[BPR-1449]] The OpenSSL x86_64 SHA paths choose among these at run time.
+        facts["simd"] = {flag: flag in flags for flag in ("avx2", "avx", "ssse3", "bmi1", "bmi2")}
+        facts["logical_cpus"] = str(os.cpu_count())
+        release = Path("/etc/os-release")
+        pretty = next((line.split("=", 1)[1].strip('"') for line in release.read_text().splitlines() if line.startswith("PRETTY_NAME=")), "") if release.exists() else ""
+        facts["os"] = f"{pretty} (kernel {platform.release()})".strip()
+        facts["libcrypto"] = text(["openssl", "version"])
     return facts
 
 
@@ -230,6 +237,7 @@ def main() -> int:
     parser.add_argument("--phases", default=",".join(ALL_PHASES))
     parser.add_argument("--runs", type=int, default=7)
     parser.add_argument("--no-large", action="store_true", help="skip the 256 MiB inputs")
+    parser.add_argument("--card", default="BPR-1446", help="the station card the run is evidence for")
     options = parser.parse_args()
     phases = options.phases.split(",")
     unknown = sorted(set(phases) - set(ALL_PHASES))
@@ -251,7 +259,7 @@ def main() -> int:
     document: dict = {
         "schema": "bpr.hash-evaluation.v1",
         "rfc": "RFC-BPR-0080",
-        "card": "BPR-1446",
+        "card": options.card,
         "revision": text(["git", "-C", str(Path(__file__).resolve().parent), "rev-parse", "HEAD"]),
         "dirty": bool(text(["git", "-C", str(Path(__file__).resolve().parent), "status", "--porcelain", "--untracked-files=no"])),
         "seed": SEED,
