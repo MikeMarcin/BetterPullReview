@@ -1748,7 +1748,11 @@ namespace {
 		// AC03: the list is the one each kind of run starts with.
 		const auto review = dialog.shown_for()->findData(static_cast<int>(application::launch_run_kind::review));
 		dialog.shown_for()->setCurrentIndex(review);
-		const auto shown = [&dialog](const application::launch_run_kind aKind) { return application::preview_entry_launch(dialog.entry(), aKind).Arguments; };
+		// The dialog renders for this computer: a Windows review run is
+		// read-only rather than granted a scratch folder (RFC-BPR-0104).
+		const auto shown = [&dialog](const application::launch_run_kind aKind) {
+			return application::preview_entry_launch(dialog.entry(), aKind, { }, application::launch_preview_platform()).Arguments;
+		};
 		expect(listed(dialog) == shown(application::launch_run_kind::review) && listed(dialog).front() == "--team", "AC03: the review's list is the run's, the entry's own first");
 
 		// AC02: spelling, list form and delivery.

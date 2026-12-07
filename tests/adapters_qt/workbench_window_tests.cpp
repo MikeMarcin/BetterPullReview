@@ -2827,11 +2827,22 @@ namespace {
 					}
 				}
 			}
-			if (longTitle) {
+			if (longTitle && std::string_view{ repository } == "engine") {
 				window.resize(1'600, 820);
 				process_events();
 				expect(modality->face() == qt::fold_face::names_keyed && window.identity_label()->toolTip().contains(title),
 					   "at 1600 every mode keeps its name and key beside the long title, whole in the tooltip");
+				window.resize(960, 820);
+				process_events();
+				expect(modality->face() >= qt::fold_face::open_named, "at 960 a long name has the open mode named or the glyphs alone");
+			} else if (longTitle) {
+				// The long repository's name and the title's share leave the
+				// keys room on macOS but not beside Windows' wider Ctrl+N
+				// keys; every mode keeps its name either way.
+				window.resize(1'600, 820);
+				process_events();
+				expect(modality->face() <= qt::fold_face::names && window.identity_label()->toolTip().contains(title),
+					   "at 1600 every mode keeps its name beside the long repository and title, whole in the tooltip");
 				window.resize(960, 820);
 				process_events();
 				expect(modality->face() >= qt::fold_face::open_named, "at 960 a long name has the open mode named or the glyphs alone");

@@ -601,12 +601,17 @@ int main(int aArgc, char** aArgv)
 	static_cast<void>(mutations);
 	// The cards present the local comments again after the last send's
 	// projection; the course reads them once they are back, whatever the
-	// event loop's order.
+	// event loop's order. The wait is on the clock: an idle event loop
+	// returns at once, and on Windows the projection that brings them back
+	// can land after a few hundred turns of an idle loop.
 	const auto still    = [&cards](const char* aBody) { return std::ranges::any_of(cards->local_comments(), [aBody](const qt::local_comment_card& aCard) { return aCard.Body == QString::fromUtf8(aBody); }); };
 	const auto allStill = [&] { return still("LOCAL-ONLY: a reply kept here.") && still("LOCAL-ONLY: on the whole file.") && still("LOCAL-ONLY: on the pull request.") && still("LOCAL-ONLY: a second thought."); };
 	const auto settled  = [&] {
-		for (auto turn = 0; turn < 500 && !allStill(); ++turn) {
-			QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+		auto elapsed = QElapsedTimer{ };
+		elapsed.start();
+		while (!allStill() && elapsed.elapsed() < 30000) {
+			QApplication::processEvents();
+			QThread::msleep(1);
 		}
 		return allStill();
 	}();
