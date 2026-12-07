@@ -3779,7 +3779,11 @@ set_tests_properties(
     application_setup_destination_public_path
     PROPERTIES
         ENVIRONMENT "${bpr_public_path_fixture_environment}"
-        TIMEOUT 60
+        # [[BPR-2527]]. Windows Debug (build 151) reached 60 s, solo included,
+        # before its semantic checks finished. Under the standing Debug timing
+        # policy a bounded Debug-only watchdog lets them finish; every other
+        # configuration keeps 60 s.
+        TIMEOUT "$<IF:$<CONFIG:Debug>,600,60>"
         PASS_REGULAR_EXPRESSION "setup-destination-public-path:pass"
 )
 if(APPLE)

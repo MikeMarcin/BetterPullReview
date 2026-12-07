@@ -1709,7 +1709,11 @@ bpr_add_network_isolated_test(
 set_tests_properties(qt_workbench_line_draft PROPERTIES
     ENVIRONMENT "${bpr_qt_github_common_environment};QT_SCALE_FACTOR=1.0;BPR_EXPECTED_QT_SCALE=1.0"
     PASS_REGULAR_EXPRESSION "workbench-line-draft:pass"
-    TIMEOUT 60
+    # [[BPR-2527]]. Windows Debug (build 151) reached 60 s, solo included,
+    # before its semantic checks finished. Under the standing Debug timing
+    # policy a bounded Debug-only watchdog lets them finish; every other
+    # configuration keeps 60 s.
+    TIMEOUT "$<IF:$<CONFIG:Debug>,600,60>"
 )
 
 # [[BPR-0934]]. The window's Overview courses, reached directly past the
@@ -1760,7 +1764,11 @@ foreach(bpr_workbench_window_scale IN ITEMS 100 125 200)
             # bound with 15% of headroom reports load as a defect. macOS runs
             # it in about 18 s and Linux in about 24-30 s, so 300 s is far
             # above every platform's real cost while still catching a hang.
-            TIMEOUT 300
+            # [[BPR-2527]]. Windows Debug (build 151) reached 300 s at every
+            # scale, solo included, before its semantic checks finished. Under
+            # the standing Debug timing policy a bounded Debug-only watchdog
+            # lets them finish; every other configuration keeps 300 s.
+            TIMEOUT "$<IF:$<CONFIG:Debug>,1200,300>"
     )
 endforeach()
 

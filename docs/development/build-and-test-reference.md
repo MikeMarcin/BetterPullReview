@@ -146,6 +146,13 @@ their application budgets stay at 8000 ms. The old Windows Debug cutoffs at
 measured completion or passing coverage. The larger watchdog permits semantic
 verification; it does not establish native completion margin, waive an actual
 hang or functional failure, or change optimized timing requirements.
+[[BPR-2527]] applies the same rule to five Qt and application rows outside
+that helper, with a `$<IF:$<CONFIG:Debug>,…>` timeout: the
+`qt_workbench_window_scale_*` rows take 1200 seconds in Debug (300
+otherwise), and `qt_workbench_line_draft` and
+`application_setup_destination_public_path` take 600 (60 otherwise). The
+build 151 Windows Debug cutoffs at 300 and 60 seconds are the same kind of
+lower-bound evidence.
 
 Every automated terminal prints `PUBLIC_PATH_BUDGET:expired=… budget_ms=…
 elapsed_ms=… stage_ticks=…`, including successful runs. Elapsed time includes
