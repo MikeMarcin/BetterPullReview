@@ -1,0 +1,18 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2516",
+    "BPR-2517",
+    "BPR-2518",
+    "BPR-2519",
+    "BPR-2520",
+    "BPR-2521",
+    "BPR-2522",
+    "BPR-2523",
+    "BPR-2524"
+  ],
+  "reserve_for": "architecture-gates-python-checker-825901",
+  "purpose": "RFC-BPR-0135 architecture gates Python checker import",
+  "created": "2026-12-06T08:47:14.835929+00:00",
+  "base": "6aa4520a9b8064181652f7e29ee5a2af4861e0eb"
+}
