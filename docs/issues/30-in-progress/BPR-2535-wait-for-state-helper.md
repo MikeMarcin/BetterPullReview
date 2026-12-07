@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2535"
 title: "One state-wait helper and named conditions; the end-to-end courses migrate to it"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0136"]
 depends_on: []
 priority: "P2"
