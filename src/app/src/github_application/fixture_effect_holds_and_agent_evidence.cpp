@@ -1096,6 +1096,7 @@ namespace bpr::app {
 			summed.ProcessStarts += own.ProcessStarts;
 			summed.WorkspaceCleanups += own.WorkspaceCleanups;
 			summed.WorkspaceCleanupFailures += own.WorkspaceCleanupFailures;
+			summed.WorkspacesSetAside += own.WorkspacesSetAside;
 			summed.SessionAdmissions += own.SessionAdmissions;
 			summed.SessionAdmissionFailures += own.SessionAdmissionFailures;
 		}

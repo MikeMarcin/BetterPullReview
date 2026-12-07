@@ -1587,62 +1587,148 @@ namespace {
 			"finish projection may destroy its host without self-wait or post-destroy effects");
 	}
 
-	void test_cleanup_refusal_retains_exact_authority_and_nonquiescence()
+	/// The host under test with its spies, for the BPR-2534 courses.
+	struct cleanup_refusal_fixture final
 	{
-		auto effects    = queued_executor{ };
-		auto decisions  = queued_executor{ };
-		auto workspaces = workspace_spy{ };
-		auto processes  = process_spy{ };
-		auto projection = projection_spy{ };
-		auto sessions   = session_catalog_spy{ };
-		auto host       = std::make_unique<application::agent_invocation_host>(
-			core::built_in_agent_profiles(),
-			std::vector{
-				core::built_in_agent_policy(
-					core::git_host_id{ 1U },
-					core::built_in_agent_host_kind::github_com),
-			},
-			owned_root(),
-			sessions,
-			workspaces,
-			processes,
-			[](const std::string&) -> std::optional<std::string> {
-				return std::nullopt;
-			},
-			effects,
-			decisions,
-			projection);
-		workspaces.FailNextCleanup = true;
-		host->observe(
-			core::application_session_id{ 1U },
-			authority(core::git_host_id{ 1U }),
-			binding(core::git_host_id{ 1U }));
-		host->dispatch(request(
+		queued_executor                                     Effects;
+		queued_executor                                     Decisions;
+		workspace_spy                                       Workspaces;
+		process_spy                                         Processes;
+		projection_spy                                      Projection;
+		session_catalog_spy                                 Sessions;
+		std::unique_ptr<application::agent_invocation_host> Host;
+
+		cleanup_refusal_fixture()
+			: Host{ std::make_unique<application::agent_invocation_host>(
+				  core::built_in_agent_profiles(),
+				  std::vector{
+					  core::built_in_agent_policy(
+						  core::git_host_id{ 1U },
+						  core::built_in_agent_host_kind::github_com),
+				  },
+				  owned_root(),
+				  Sessions,
+				  Workspaces,
+				  Processes,
+				  [](const std::string&) -> std::optional<std::string> {
+					  return std::nullopt;
+				  },
+				  Effects,
+				  Decisions,
+				  Projection) }
+		{
+			Host->observe(
+				core::application_session_id{ 1U },
+				authority(core::git_host_id{ 1U }),
+				binding(core::git_host_id{ 1U }));
+		}
+
+		/// Dispatches one turn and runs it to its cleanup.
+		void run_turn()
+		{
+			Host->dispatch(request(
+				core::git_host_id{ 1U }, core::external_terminal_profile_id));
+			Decisions.drain();
+			Effects.drain();
+			Decisions.drain();
+			Effects.drain();
+		}
+	};
+
+	void test_cleanup_refusal_sets_aside_exact_authority_and_releases_host()
+	{
+		auto test                       = cleanup_refusal_fixture{ };
+		test.Workspaces.FailNextCleanup = true;
+		test.Host->dispatch(request(
 			core::git_host_id{ 1U }, core::external_terminal_profile_id));
-		decisions.drain();
-		host->retry_cleanup();
-		host->retry_cleanup();
-		effects.drain();
-		decisions.drain();
-		effects.drain();
+		test.Decisions.drain();
+		test.Host->retry_cleanup();
+		test.Host->retry_cleanup();
+		test.Effects.drain();
+		test.Decisions.drain();
+		test.Effects.drain();
 		expect(
-			!host->is_quiescent()
-				&& host->statistics().WorkspaceCleanupFailures == 1U
-				&& workspaces.CleanupAttempts.size() == 1U,
+			test.Host->statistics().WorkspaceCleanupFailures == 1U
+				&& test.Workspaces.CleanupAttempts.size() == 1U,
 			"pre-terminal retry requests cannot clean while the process phase is pending");
-		const auto authorityCapability = workspaces.CleanupAttempts.front();
-		host->retry_cleanup();
-		host->retry_cleanup();
+		// [[BPR-2534]]. The refusal no longer holds the host until shutdown.
 		expect(
-			workspaces.CleanupAttempts.size() == 1U,
+			test.Host->is_quiescent()
+				&& test.Host->statistics().WorkspacesSetAside == 1U
+				&& test.Host->statistics().WorkspaceCleanups == 0U,
+			"a refused cleanup sets the workspace aside and releases the host");
+		const auto authorityCapability = test.Workspaces.CleanupAttempts.front();
+		test.Host->retry_cleanup();
+		test.Host->retry_cleanup();
+		expect(
+			test.Workspaces.CleanupAttempts.size() == 1U,
 			"multiple retry requests enqueue no concurrent cleanup effect");
-		effects.drain();
+		test.Effects.drain();
 		expect(
-			host->is_quiescent() && workspaces.CleanupAttempts.size() == 2U
-				&& workspaces.CleanupAttempts.back() == authorityCapability
-				&& host->statistics().WorkspaceCleanups == 1U,
+			test.Host->is_quiescent() && test.Workspaces.CleanupAttempts.size() == 2U
+				&& test.Workspaces.CleanupAttempts.back() == authorityCapability
+				&& test.Host->statistics().WorkspaceCleanups == 1U
+				&& test.Host->statistics().WorkspacesSetAside == 0U,
 			"one actor-confined retry exact-cleans with the retained capability");
 	}
+
+	/// [[BPR-2534]]. A turn after a refused cleanup runs, and its own end is
+	/// the later point the set-aside workspace is retried at.
+	void test_a_turn_after_a_refused_cleanup_runs_and_retries_it()
+	{
+		auto test                       = cleanup_refusal_fixture{ };
+		test.Workspaces.FailNextCleanup = true;
+		test.run_turn();
+		const auto refused = test.Workspaces.CleanupAttempts;
+		expect(
+			refused.size() == 1U && test.Host->is_quiescent()
+				&& test.Host->statistics().WorkspacesSetAside == 1U
+				&& test.Host->statistics().ProcessStarts == 1U,
+			"the first turn's cleanup is refused and its workspace set aside");
+		test.run_turn();
+		const auto statistics = test.Host->statistics();
+		expect(
+			statistics.ProcessStarts == 2U && statistics.WorkspaceStarts == 2U
+				&& test.Projection.Finished.size() == 2U,
+			"the next agent request runs after a refused cleanup");
+		expect(
+			test.Workspaces.CleanupAttempts.size() == 3U
+				&& test.Workspaces.CleanupAttempts.back() == refused.front()
+				&& statistics.WorkspaceCleanups == 2U
+				&& statistics.WorkspaceCleanupFailures == 1U
+				&& statistics.WorkspacesSetAside == 0U
+				&& test.Host->is_quiescent(),
+			"the next turn's end retries the set-aside workspace with its exact capability");
+	}
+
+	/// [[BPR-2534]]. Shutdown remains the last retry, and waits for it.
+	void test_shutdown_waits_for_a_set_aside_workspace()
+	{
+		auto test                       = cleanup_refusal_fixture{ };
+		test.Workspaces.FailNextCleanup = true;
+		test.run_turn();
+		expect(
+			test.Host->is_quiescent()
+				&& test.Host->statistics().WorkspacesSetAside == 1U,
+			"before shutdown a set-aside workspace keeps no turn out");
+		test.Host->shutdown();
+		test.Decisions.drain();
+		test.Effects.drain();
+		expect(
+			!test.Host->is_quiescent()
+				&& test.Workspaces.CleanupAttempts.size() == 1U,
+			"once shut down the host is not quiescent until the set-aside workspace is removed");
+		test.Host->retry_cleanup();
+		test.Effects.drain();
+		test.Decisions.drain();
+		expect(
+			test.Host->is_quiescent()
+				&& test.Workspaces.CleanupAttempts.size() == 2U
+				&& test.Host->statistics().WorkspaceCleanups == 1U
+				&& test.Host->statistics().WorkspacesSetAside == 0U,
+			"the shutdown retry removes the set-aside workspace");
+	}
+
 	[[nodiscard]] auto snapshot_files()
 		-> std::vector<core::agent_finding_snapshot_file>
 	{
@@ -3489,7 +3575,9 @@ auto main(const int aCount, char** aArguments) -> int
 	test_projection_identity_and_queued_destruction_are_safe();
 	test_destruction_cancels_running_work_before_ports_can_die();
 	test_reentrant_projection_destruction_never_waits_on_itself();
-	test_cleanup_refusal_retains_exact_authority_and_nonquiescence();
+	test_cleanup_refusal_sets_aside_exact_authority_and_releases_host();
+	test_a_turn_after_a_refused_cleanup_runs_and_retries_it();
+	test_shutdown_waits_for_a_set_aside_workspace();
 	test_findings_reenter_once_with_the_sessions_own_binding();
 	test_an_invalid_anchor_reenters_unanchored_rather_than_dropped();
 	test_a_payload_after_an_accepted_head_move_arrives_stale();

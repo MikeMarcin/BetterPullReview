@@ -3430,7 +3430,12 @@ auto main(int argc, char** argv) -> int
 						&& aTerms.require(
 							"cleanups-is-zero",
 							current.Statistics.WorkspaceCleanups == 0U)
-						&& aTerms.require("not-quiescent", !current.Quiescent);
+						// [[BPR-2534]]. The refused workspace is set
+						// aside and the host is free for the next turn.
+						&& aTerms.require(
+							"one-set-aside",
+							current.Statistics.WorkspacesSetAside == 1U)
+						&& aTerms.require("quiescent", current.Quiescent);
 				},
 				extended_agent_budget)) {
 			report("cleanup-retry-first-refusal", firstRefusal.render());
@@ -3464,6 +3469,7 @@ auto main(int argc, char** argv) -> int
 		const auto passed = finalEvidence.Quiescent
 			&& finalEvidence.Statistics.WorkspaceCleanupFailures == 1U
 			&& finalEvidence.Statistics.WorkspaceCleanups == 1U
+			&& finalEvidence.Statistics.WorkspacesSetAside == 0U
 			&& !std::filesystem::exists(workspacePath)
 			&& !std::filesystem::exists(evidence.WorkspaceRoot)
 			&& substitutePreserved

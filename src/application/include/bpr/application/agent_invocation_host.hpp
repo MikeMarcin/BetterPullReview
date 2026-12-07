@@ -252,6 +252,9 @@ namespace bpr::application {
 		std::uint64_t ProcessStarts            = 0U;
 		std::uint64_t WorkspaceCleanups        = 0U;
 		std::uint64_t WorkspaceCleanupFailures = 0U;
+		/// [[BPR-2534]]. Workspaces whose removal failed after their turn
+		/// ended, set aside for a later retry rather than holding the host.
+		std::uint64_t WorkspacesSetAside       = 0U;
 		std::uint64_t SessionAdmissions        = 0U;
 		std::uint64_t SessionAdmissionFailures = 0U;
 

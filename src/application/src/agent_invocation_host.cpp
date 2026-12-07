@@ -2003,10 +2003,95 @@ namespace bpr::application {
 					});
 			} catch (...) {
 				aInvocation->TerminalComplete.store(true, std::memory_order_release);
-				if (cleanup_workspace(aInvocation)) {
-					retire(aInvocation);
+				auto cleaned = false;
+				try {
+					cleaned = cleanup_workspace(aInvocation);
+				} catch (...) {
+					++WorkspaceCleanupFailures;
+				}
+				release(aInvocation, cleaned);
+			}
+		}
+
+		/// \brief [[BPR-2534]]. Ends an ended turn's hold on the host.
+		///
+		/// \details A workspace whose removal failed is set aside, kept with
+		/// the exact capability that removes it, and the turn retires anyway:
+		/// holding the turn until shutdown kept every later turn out. The
+		/// failure stays counted (`WorkspaceCleanupFailures`) and its
+		/// `workspace_cleanup` operation stays logged by the port.
+		void release(const std::shared_ptr<invocation>& aInvocation, const bool aCleaned)
+		{
+			if (!aCleaned) {
+				set_aside(aInvocation);
+			}
+			retire(aInvocation);
+		}
+
+		void set_aside(const std::shared_ptr<invocation>& aInvocation)
+		{
+			auto workspace = std::optional<owned_agent_workspace>{ };
+			{
+				std::scoped_lock lock{ aInvocation->WorkspaceMutex };
+				workspace = std::exchange(aInvocation->OwnedWorkspace, std::nullopt);
+			}
+			if (!workspace.has_value()) {
+				return;
+			}
+			std::scoped_lock lock{ SetAsideMutex };
+			SetAside.push_back({ .Workspace = std::move(*workspace), .Generation = aInvocation->Identity.InvocationGeneration });
+			SetAsideCount.fetch_add(1U, std::memory_order_acq_rel);
+		}
+
+		/// \brief [[BPR-2534]]. Retries removing the set-aside workspaces of
+		/// turns before \p aBefore (every one when it is empty), on the
+		/// calling effect worker. One pass at a time: a pass already queued or
+		/// running covers this call.
+		void retry_set_aside(const std::optional<std::uint64_t> aBefore)
+		{
+			if (SetAsideCount.load(std::memory_order_acquire) == 0U) {
+				return;
+			}
+			auto expected = false;
+			if (!SetAsideRetrying.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
+				return;
+			}
+			clean_set_aside(aBefore);
+			SetAsideRetrying.store(false, std::memory_order_release);
+		}
+
+		void clean_set_aside(const std::optional<std::uint64_t> aBefore)
+		{
+			auto taken = std::vector<set_aside_workspace>{ };
+			{
+				std::scoped_lock lock{ SetAsideMutex };
+				const auto       kept = std::ranges::stable_partition(SetAside, [aBefore](const set_aside_workspace& aEntry) { return aBefore.has_value() && aEntry.Generation >= *aBefore; });
+				taken.assign(std::make_move_iterator(kept.begin()), std::make_move_iterator(kept.end()));
+				SetAside.erase(kept.begin(), kept.end());
+			}
+			auto failed = std::vector<set_aside_workspace>{ };
+			for (auto& entry : taken) {
+				auto cleaned = false;
+				try {
+					// Not cancellable, as `cleanup_workspace` says: the bound
+					// ends the wait. BPR-0397.
+					cleaned = Workspaces.cleanup_agent_workspace(entry.Workspace, { }).has_value();
+				} catch (...) {
+					cleaned = false;
+				}
+				if (cleaned) {
+					++WorkspaceCleanups;
+					SetAsideCount.fetch_sub(1U, std::memory_order_acq_rel);
+				} else {
+					++WorkspaceCleanupFailures;
+					failed.push_back(std::move(entry));
 				}
 			}
+			if (!failed.empty()) {
+				std::scoped_lock lock{ SetAsideMutex };
+				SetAside.insert(SetAside.end(), std::make_move_iterator(failed.begin()), std::make_move_iterator(failed.end()));
+			}
+			announce_retirement();
 		}
 
 		void post_cleanup(const std::shared_ptr<invocation>& aInvocation)
@@ -2033,12 +2118,11 @@ namespace bpr::application {
 					} catch (...) {
 						++self->WorkspaceCleanupFailures;
 					}
-					if (cleaned) {
-						self->retire(aInvocation);
-					} else {
-						aInvocation->CleanupScheduled.store(
-							false, std::memory_order_release);
-					}
+					self->release(aInvocation, cleaned);
+					// [[BPR-2534]]. The later point an earlier turn's
+					// set-aside workspace is retried at, once this turn no
+					// longer holds the host.
+					self->retry_set_aside(aInvocation->Identity.InvocationGeneration);
 				});
 			} catch (...) {
 				aInvocation->CleanupScheduled.store(false, std::memory_order_release);
@@ -2054,6 +2138,26 @@ namespace bpr::application {
 			}
 			if (active) {
 				post_cleanup(active);
+			}
+			if (SetAsideCount.load(std::memory_order_acquire) == 0U) {
+				return;
+			}
+			auto expected = false;
+			if (!SetAsideRetryPosted.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
+				return;
+			}
+			try {
+				Effects.post([weak = weak_from_this()] {
+					auto self = weak.lock();
+					if (!self || !self->enter_callback()) {
+						return;
+					}
+					auto guard = callback_guard{ self };
+					self->SetAsideRetryPosted.store(false, std::memory_order_release);
+					self->retry_set_aside(std::nullopt);
+				});
+			} catch (...) {
+				SetAsideRetryPosted.store(false, std::memory_order_release);
 			}
 		}
 
@@ -2240,6 +2344,9 @@ namespace bpr::application {
 					retire(active);
 				}
 			}
+			// No callback runs now, so no other pass can: the last chance
+			// for the workspaces set aside earlier.
+			clean_set_aside(std::nullopt);
 		}
 
 		std::vector<core::agent_profile>                Profiles;
@@ -2415,8 +2522,11 @@ namespace bpr::application {
 
 		[[nodiscard]] auto quiescent() const noexcept -> bool
 		{
+			// [[BPR-2534]]. A set-aside workspace never keeps a turn out; once
+			// shut down, the host waits for its removal (`retry_cleanup`).
 			return ActiveJobs.load(std::memory_order_acquire) == 0U && Probes.load(std::memory_order_acquire) == 0U
-				&& (!NativeDrainRequested || Processes.native_connections_quiescent());
+				&& (!NativeDrainRequested || Processes.native_connections_quiescent())
+				&& (!Closing.load(std::memory_order_acquire) || SetAsideCount.load(std::memory_order_acquire) == 0U);
 		}
 
 		void announce_retirement() noexcept
@@ -2552,6 +2662,19 @@ namespace bpr::application {
 		std::atomic_uint64_t WorkspaceCleanupFailures = 0U;
 		std::atomic_uint64_t SessionAdmissions        = 0U;
 		std::atomic_uint64_t SessionAdmissionFailures = 0U;
+		/// [[BPR-2534]]. A workspace whose removal failed after its turn
+		/// ended, with the turn's generation.
+		struct set_aside_workspace final
+		{
+			owned_agent_workspace Workspace;
+			std::uint64_t         Generation = 0U;
+		};
+		std::mutex                       SetAsideMutex;
+		std::vector<set_aside_workspace> SetAside;
+		/// Set aside and not yet removed, including those a pass holds.
+		std::atomic_size_t SetAsideCount       = 0U;
+		std::atomic_bool   SetAsideRetrying    = false;
+		std::atomic_bool   SetAsideRetryPosted = false;
 	};
 
 	agent_invocation_host::agent_invocation_host(
@@ -2845,6 +2968,7 @@ namespace bpr::application {
 			.WorkspaceCleanups = implementation->WorkspaceCleanups.load(),
 			.WorkspaceCleanupFailures
 			= implementation->WorkspaceCleanupFailures.load(),
+			.WorkspacesSetAside       = implementation->SetAsideCount.load(),
 			.SessionAdmissions        = implementation->SessionAdmissions.load(),
 			.SessionAdmissionFailures = implementation->SessionAdmissionFailures.load(),
 		};

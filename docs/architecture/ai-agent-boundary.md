@@ -880,7 +880,13 @@ the parent is removed non-recursively only when that exact directory is empty.
 If terminal cleanup refuses a changed workspace identity, the host retains the
 original capability and shutdown polling may request one de-duplicated retry
 on the effects actor after terminal completion; polling never performs Git or
-filesystem work itself.
+filesystem work itself. The refused workspace is set aside with that
+capability and the turn retires, so the host takes the next turn
+([[BPR-2534]]). The end of a later turn retries every workspace set aside
+before it; once shut down, the host is not quiescent until each is removed,
+and destruction makes one last attempt. Refusals stay counted
+(`WorkspaceCleanupFailures`, `WorkspacesSetAside`) and logged as
+`workspace_cleanup` operations.
 BPR-0622 adds an optional exact guard-file reference to the launch request.
 The Unix launcher validates its canonical path, private regular-file identity
 and single link, then takes a nonblocking shared lock through a read-only
