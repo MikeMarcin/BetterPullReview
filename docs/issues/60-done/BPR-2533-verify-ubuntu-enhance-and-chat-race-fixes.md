@@ -8,7 +8,7 @@ depends_on: []
 priority: "P3"
 platforms: ["linux"]
 metadata: {"kind":"verification","reservation":"docs/issues/_reservations/BPR-2525--BPR-2534--48d5c1b516e8.json","origin":"0.5.5 build 151 (19acbfd0c, release/0.5.5) qualification, accepted by the owner on condition each failure is carded (2026-12-07)","related_cards":["BPR-2534"],"needs":"an Ubuntu Release qualification at or after 3c297603f"}
-acceptance: [{"criterion":"AC1","outcome":"pass","revision":"d8c5c72ac","evidence":{"kind":"command","detail":"Ubuntu 26.04 WSL2 guest (i9-10900KF), qualification-release (Release, tests on), beside five yes burners: 20 iterations of ctest -R '^(application_enhance_comment_note_public_path|application_agent_chat_continued_contract)$' -j2, 20 of 20 each (enhance mean 4.8 s, continued mean 3.8 s; one-minute load 2.2 to 8.1). No workspace_cleanup failure. Logs: ~/bpr-lq-a9e6/runs/bpr2533c on the station."}}]
+acceptance: [{"criterion":"AC1","outcome":"pass","revision":"7ee90ae47","evidence":{"kind":"command","detail":"Ubuntu 26.04 WSL2 guest (i9-10900KF), qualification-release (Release, tests on), beside five yes burners: 20 iterations of ctest -R '^(application_enhance_comment_note_public_path|application_agent_chat_continued_contract|application_agent_chat_subject_contract)$' -j3, 20 of 20 each (enhance mean 7.8 s, continued 7.1 s, subject 7.3 s; one-minute load 6.4 to 10.0). No workspace_cleanup failure. One pass of every application_agent_chat_* row, enhance, application_review_round_trip_composition_contract and the three architecture_boundar* rows: 20 of 20. Logs: ~/bpr-lq-a9e6/runs/bpr2533d and head-once on the station."}}]
 ---
 
 # BPR-2533: Verify the enhance-note and continued-chat race fixes in the next Ubuntu qualification
@@ -89,7 +89,8 @@ beside five `yes` burners. Logs are in `~/bpr-lq-a9e6/runs/` on the station.
 |---|---|---|---|
 | `0ab3df682` (`bpr2533`, stopped) | 5 | 4 of 4 | 0 of 5 |
 | `d136cb19d` (`bpr2533b`, stopped) | 9 | 9 of 9 | 4 of 8 |
-| `d8c5c72ac` (`bpr2533c`) | 20 | **20 of 20** | **20 of 20** |
+| `d8c5c72ac` (`bpr2533c`, before the rebase) | 20 | 20 of 20 | 20 of 20 |
+| `7ee90ae47` (`bpr2533d`, with subject) | 20 | **20 of 20** | **20 of 20** |
 
 Enhance never failed, and no run logged a [[BPR-2534]] `workspace_cleanup`
 failure.
@@ -123,7 +124,8 @@ So a file a reviewer clicked while the pull request was still loading opened
 with no tab, and a push then lost it. macOS behaves the same whenever the
 click lands that early.
 
-Fix, `d8c5c72ac` (product):
+Fix, `40086b438` (product; built and run as `d8c5c72ac` before this branch's
+last rebase onto `main`):
 
 - When the workbench publishes a pending open as opened, the app posts
   `open_first_tab`. That is the listed click's step, factored out of
@@ -135,4 +137,15 @@ Fix, `d8c5c72ac` (product):
 
 One pass at `d8c5c72ac` covered `application_review_round_trip_composition_contract`,
 the three `architecture_boundar*` rows and every `application_agent_chat_*`
-row (`~/bpr-lq-a9e6/runs/fix-once`).
+row (`~/bpr-lq-a9e6/runs/fix-once`). All passed but
+`application_agent_chat_subject_contract`, whose first send was refused with
+"Saved conversation is still loading. No question was sent." The course had
+waited for Send to be enabled, not for the saved conversation. `7ee90ae47`
+makes it also wait for the Ask button's `conversationLoading` to clear, as
+the invocation courses do.
+
+At `7ee90ae47` one pass of every `application_agent_chat_*` row, enhance,
+the composition contract and the three boundary rows passed 20 of 20
+(`head-once`). Twenty loaded iterations of enhance, continued and subject
+together (`-j3`, five burners, load 6.4 to 10.0) passed 20 of 20 each
+(`bpr2533d`).
