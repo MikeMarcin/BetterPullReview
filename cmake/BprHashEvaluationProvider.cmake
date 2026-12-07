@@ -66,3 +66,11 @@ function(bpr_acquire_hash_evaluation aVectors aCollisions)
     set(${aVectors} "${cavp_stage}/shabytetestvectors" PARENT_SCOPE)
     set(${aCollisions} "${BPR_SHA1DC_TEST_DIRECTORY}" PARENT_SCOPE)
 endfunction()
+
+# [[BPR-1449]]. The system libcrypto, the Linux platform arm and host-port
+# candidate. Only the evaluation links it: RFC-BPR-0080 Q3 asks before the
+# product may. Sets aTarget to its imported target.
+function(bpr_find_hash_evaluation_libcrypto aTarget)
+    find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+    set(${aTarget} OpenSSL::Crypto PARENT_SCOPE)
+endfunction()

@@ -20,8 +20,8 @@ endif()
 # reference and the host-port candidate. Only this evaluation links it; the
 # product does not (RFC-BPR-0080 Q3).
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    find_package(OpenSSL REQUIRED COMPONENTS Crypto)
-    target_link_libraries(bench_hash_evaluation PRIVATE OpenSSL::Crypto)
+    bpr_find_hash_evaluation_libcrypto(bpr_hash_evaluation_libcrypto)
+    target_link_libraries(bench_hash_evaluation PRIVATE ${bpr_hash_evaluation_libcrypto})
     target_compile_definitions(bench_hash_evaluation PRIVATE BPR_HASH_EVALUATION_LIBCRYPTO)
 endif()
 bpr_enable_hardening(bench_hash_evaluation)
