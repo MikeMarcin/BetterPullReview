@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2539"
 title: "Presentation preserves what the user is holding: a Qt rule and a present-while-editing pattern"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0136"]
 depends_on: []
 priority: "P2"
