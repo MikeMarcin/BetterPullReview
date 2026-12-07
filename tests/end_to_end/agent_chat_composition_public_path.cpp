@@ -1942,6 +1942,22 @@ auto main(int argc, char** argv) -> int
 		}
 	}
 	if (continuing) {
+		// [[BPR-2533]]. The file the reviewer chose holds its document tab
+		// before the head moves. A head move clears the workbench's selection,
+		// and only that tab brings the file back when Review is chosen; the
+		// comparison is shown before the tab is recorded, so a push inside
+		// that gap left the late Review with no file (Ubuntu Release, every
+		// run in which the tab was not yet recorded).
+		auto chosenTab = wait_terms{ };
+		if (!wait_until_reporting(chosenTab, [&](wait_terms& aTerms) {
+				QApplication::processEvents();
+				const auto identity = app::detail::github_application_fixture_access::epoch_refresh_identity(*application);
+				aTerms.note("file-selected", identity.SelectedFile.has_value());
+				aTerms.note("tab-pending", identity.TabPending);
+				return aTerms.require("tab-recorded", identity.ActiveTab.has_value() && identity.SelectedFile.has_value() && identity.ActiveTab->View.File == identity.SelectedFile)
+					&& aTerms.require("tab-settled", !identity.TabPending); }, extended_agent_budget)) {
+			return fail(*application, "continued-tab", chosenTab.render());
+		}
 		window.github_refresh_action()->trigger();
 	} else if (!app::detail::github_application_fixture_access::
 				   reaccept_fixture_revision(*application, true)) {
