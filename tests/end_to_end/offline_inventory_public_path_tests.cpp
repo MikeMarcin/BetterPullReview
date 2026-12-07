@@ -26,6 +26,8 @@
 #include <cstdlib>
 #include <functional>
 #include <iostream>
+#include <string>
+#include <utility>
 
 namespace {
 	using namespace bpr;
@@ -286,7 +288,33 @@ try {
 	window.resize(1500, 950);
 	const auto locator = QStringLiteral("https://github.com/octo-org/review-repository/pull/17");
 	if (phase == "restart-offline") {
-		wait_for([&] { return offline->WireRefusals.load() > 0U && window.session_panel()->status() == core::github_status::session_failed; }, "offline restart cannot revalidate account");
+		// [[BPR-2349]]. Once on Windows this wait ran out. Each change of the
+		// session's status or the wire refusal count is printed with its
+		// time, so a timeout shows what the revalidation reached and where it
+		// stopped (still validating, failed without a refusal, or refused
+		// without failing).
+		QElapsedTimer revalidation;
+		revalidation.start();
+		auto lastStatus   = -1;
+		auto lastRefusals = ~0U;
+		auto lastText     = std::string{ };
+		wait_for(
+			[&] {
+				const auto status   = static_cast<int>(window.session_panel()->status());
+				const auto refusals = offline->WireRefusals.load();
+				auto       text     = window.session_panel()->diagnostic_text();
+				if (status != lastStatus || refusals != lastRefusals || text != lastText) {
+					const auto evidence = access::evidence(*owner);
+					std::cerr << "offline-revalidation: at_ms=" << revalidation.elapsed() << " status=" << status << " wire_refusals=" << refusals
+							  << " home=" << window.showing_home() << " operation=" << evidence.LastReadOperation << " recording=" << evidence.RecordingFailure
+							  << " diagnostic=" << text << '\n';
+					lastStatus   = status;
+					lastRefusals = refusals;
+					lastText     = std::move(text);
+				}
+				return refusals > 0U && status == static_cast<int>(core::github_status::session_failed);
+			},
+			"offline restart cannot revalidate account");
 		expect_unavailable(*owner, window);
 		expect(window.showing_home() && window.home_recent_list()->count() == 0, "unvalidated account cannot expose authenticated Recent entries");
 		report(*owner, window, "restart-offline");

@@ -191,9 +191,24 @@ try {
 		return server->Submissions;
 	};
 	const auto drafting = [&] { return editor->shown_draft() && editor->shown_draft()->State == core::review_submission_state::drafting; };
-	const auto ready    = [&](const QString& aIdentity, const char* aWhat) {
+	// [[BPR-2347]]. A wait for Approve that runs out prints the page and the
+	// window around it first: once on Windows #18's Approve was not offered
+	// while a push held the author's Git lane, and the log said only that.
+	const auto ready = [&](const QString& aIdentity, const char* aWhat) {
 		open(aIdentity);
-		wait_for([&] { return approve_button(*window) != nullptr && approve_button(*window)->isEnabled(); }, aWhat);
+		QElapsedTimer waited;
+		waited.start();
+		const auto offered = [&] { return approve_button(*window) != nullptr && approve_button(*window)->isEnabled(); };
+		pump_until(offered, 60000);
+		if (!offered()) {
+			const auto projection = overview->projection();
+			std::cout << "dependable-session:not-offered what=\"" << aWhat << "\" waited_ms=" << waited.elapsed()
+					  << " home=" << window->showing_home() << " finishing_at_home=" << window->finishing_at_home()
+					  << " shown=" << (projection ? static_cast<unsigned long long>(projection->Number.value()) : 0ULL)
+					  << " confirmed=" << editor->confirmed_submissions() << " sent=" << submitted() << '\n';
+			observe(*window, "not-offered", waited.elapsed());
+		}
+		expect(offered(), aWhat);
 	};
 	// The fixture records the send before the window receives its receipt.
 	// The confirmation's queued return to Home must settle before another open.
