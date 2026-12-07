@@ -1,0 +1,137 @@
+---
+schema: "implement-rfc.card.v1"
+id: "BPR-1809"
+title: "Reviewer request follow-ups: remove a request, team reviewers, re-request from People"
+status: "Parked"
+rfcs: []
+depends_on: ["BPR-1804"]
+priority: "P3"
+platforms: ["mac", "windows", "linux"]
+metadata: {"reservation":"docs/issues/_reservations/BPR-1809--BPR-1809--e7083e444896.json","kind":"feature","found_by":"BPR-1804 Not done, 2026-10-28","related_cards":["BPR-1804","BPR-1405","BPR-1589"],"frontend_design":"frontend-design:frontend-design loaded before the Qt surface"}
+acceptance: [{"criterion": "RF01 core removal", "outcome": "pass", "revision": "643fbaa9b", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^core_reviewer_request$'", "detail": "test_removing_withdraws_an_open_request_once: remove_reviewer takes the login People or the picker shows as requested, refuses busy and not_requested, names one removal effect; finish says removed, not_requested (GitHub had none) or not_removed (GitHub still lists them); decide_reviewer_removal writes only while the observation lists the person. test_the_overlay_hides_a_removed_request_until_a_read_drops_it: a pending removal is shown marked (also for a request only the overlay showed), hidden once confirmed until a read agrees, and a refused or failed removal shows the confirmed request again. No Qt."}}, {"criterion": "RF02 REST removal, both connections and servers", "outcome": "pass", "revision": "643fbaa9b", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^(github_mutation_contract|gh_cli_transport|native_https_transport_contract|native_https_transport_fixture)$'", "detail": "test_reviewer_removal_goes_by_rest_exactly: DELETE /repos/{o}/{r}/pulls/{n}/requested_reviewers (github.com) and /api/v3/... (GHES 3.18) with exactly {\"reviewers\":[login]}, revalidated canonically; the 200 answer is held to the designated pull request (id, node, number, base repository) and malformed or foreign answers are refused. gh: gh api --method DELETE --input - with the body on stdin, never in the arguments; a tampered body never launches. Native: a DELETE that carries the body (sendCustomRequest), checked byte for byte with its JSON content type by the loopback origin in the mutation-review-submission course."}}, {"criterion": "RF03 written exactly once, never when no request is open", "outcome": "pass", "revision": "643fbaa9b", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^(live_review_mutation_provider|application_review_mutation_application_host|live_review_submission_provider)$'", "detail": "test_a_review_request_removal_is_observed_then_written_once: observed then one DELETE; no open request sends nothing; a 4xx on either connection is refused_by_server and not read back; an answer naming another pull request is refused; a lost answer is read back once (confirmed when the person is gone, not_confirmed when still listed), never sent twice; the coordinator confirms the target first. Host: the removal needs its own one-shot grant (subject remove:<login>), a login and no user or query."}}, {"criterion": "RF04 Qt Remove, keyboard, accessible names, no effects", "outcome": "pass", "revision": "643fbaa9b", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^qt_pull_request_overview_page$'", "detail": "test_a_review_request_is_removed_from_people: nothing offered until reviewer requests are offered; a person's request offers Remove (StrongFocus, named 'Remove the review request for <login>'), a team's none; Space on it only dispatches a remove gesture, no file-model signal; a request being removed is named 'asking GitHub to remove the review request' and offers nothing; a withdrawn offer withdraws Remove. Picker: Delete removes the highlighted requested person and nobody else; the waiting, removed and still-listed lines. frontend-design:frontend-design loaded before the Qt work."}}, {"criterion": "RF05 composition course on the public-path fixture", "outcome": "pass", "revision": "643fbaa9b", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^(application_reviewer_request_contract|application_review_round_trip_composition_contract|application_threaded_reply_contract|architecture_boundaries)$'", "detail": "--threaded-reply-probe --reviewer-request-probe on github-com and ghes-3.18: REVIEWER_REMOVAL_OK and REVIEWER_REMOVAL_EVIDENCE:1111 (Remove offered on the confirmed request, keyboard-reachable and named; pressing it marks the row removing at once; the removal is written once and GitHub's answer takes the row away with 'Removed the review request for octo-maintainer.'; removing again asks nothing). Full and manifest application digests resealed over BPR-2105 and BPR-1502; the mutation-branch pin is unchanged."}}, {"criterion": "RF06 live removal on BPR-Test", "outcome": "pass", "revision": "643fbaa9b", "evidence": {"kind": "command", "command": "python3 tests/scripts/reviewer_live_course.py --tool BUILD/tests/github_contract/reaction_live_course --work DIR", "detail": "2026-12-07, MikeMarcin/BPR-Test, through the shipped review_mutation_session over gh api. #195 (owner's pull request) repeats BPR-1804's course. #196, opened by MikeMarcinTest from its fork (branch bpr-reviewer-removal-20261207-140112, deleted; pull request closed): the owner asked for their own review and GitHub added it (writes=1, requested=1, notice requested); the REST removal withdrew it (writes=1, requested=0, notice removed); removing again wrote nothing. gh then showed no request. X-RateLimit-Remaining stayed above 4989. Card item 4 (a successful added request shown live) is shown here. The native HTTPS connection was not run live (loopback evidence only)."}}, {"criterion": "RF07 owner look", "outcome": "pending", "revision": "643fbaa9b", "evidence": {"kind": "observation", "detail": "Frozen build /Users/jaeger/bpr-1809-remove-request-v001.g1m8qinc (Frozen from 643fbaa9b4f4 “BPR-1809: wrap the reseal notes” (2026-12-07T14:05:36-08:00), HEAD of worktree-agent-a5fd310b1a7549081 at freeze.); no attended-review session opened. Two Accept/Reject questions: People's Remove control, and the picker's Remove word and Delete key."}}, {"criterion": "Team reviewers (RF01, RF02 and RF04 team parts)", "outcome": "pending", "revision": "643fbaa9b", "evidence": {"kind": "observation", "detail": "Not started: needs an organization repository and the read:org scope; BPR-Test is a user repository. To be split to its own card (an ID is allocated on main)."}}]
+parked_on: "human-review"
+---
+
+# BPR-1809: Reviewer request follow-ups: remove a request, team reviewers, re-request from People
+
+## Request
+
+[[BPR-1804]] put Request review in Overview's People section. Its card
+lists four things it left out. This card holds them so they are not lost.
+Each one can ship as its own slice.
+
+## Before this card
+
+- People requests one person through the core's reviewer picker
+  (`bpr/core/reviewer_request.hpp`). The write is the GraphQL
+  `RequestReviews` mutation, which observes first and is sent at most once. A
+  re-request is the picker's Ask again on a person whose review is in.
+- Nothing removes a request. GraphQL has no mutation that removes a review
+  request. REST `DELETE /repos/{owner}/{repo}/pulls/{n}/requested_reviewers`
+  takes its reviewers in a JSON body. The native HTTPS connection sends a
+  delete through `QNetworkAccessManager::deleteResource`
+  (`native_https_transport.cpp`), which sends no body.
+- The picker lists users only. `ObserveReviewers` reads `suggestedReviewers`
+  and `assignableUsers`. A team in `reviewRequests` is not shown as a person.
+- People's roster rows are read-only.
+- The live course (`tests/scripts/reviewer_live_course.py`, BPR-Test #141)
+  never showed a request that GitHub actually added. The owner is
+  BPR-Test's only collaborator and authors every pull request, and
+  `MikeMarcinTest` is not a collaborator, so GitHub dropped them.
+
+## Scope
+
+1. **Remove a requested reviewer.** An open request in People, or in the
+   picker, can be withdrawn. Use REST `DELETE requested_reviewers` with a
+   `{"reviewers":[login]}` body on both connections. The native connection
+   needs a delete that carries a body (`sendCustomRequest("DELETE", body)`
+   or something equivalent). The GitHub CLI connection needs
+   `gh api --method DELETE --input -`. The write follows the request's rules:
+   observe first, a one-shot grant bound to the exact person, at most one
+   send, and a lost answer settled by a single read back. The core decides
+   whether a removal is needed, which means a request must be open.
+2. **Team reviewers.** The picker lists the teams that can be asked
+   (`organization.teams(query:)`) and requests them through `requestReviews`
+   `teamIds`. This needs the `read:org` scope and an organization
+   repository. Without that scope, the picker says teams are unavailable
+   and lists no teams. People shows open team requests as teams.
+3. **Re-request from a People roster row (optional).** A reviewer row whose
+   review is in offers Ask again, with the same transition and write as the
+   picker's. Leave it out if the owner finds the picker enough.
+4. **Live successful request (optional).** Run the live course on a
+   repository that has a second collaborator, and show a request that GitHub
+   adds, then removes (item 1). BPR-Test cannot show this unless the owner
+   adds `MikeMarcinTest` as a collaborator. Agents must not change
+   collaborators, so this waits on the owner.
+
+## Acceptance
+
+- RF01 core: removal decision and transitions, and team rows and standing,
+  without Qt.
+- RF02 GitHub adapter: the exact REST removal request with its body on both
+  connections and both servers (github.com, GHES 3.18), held to the
+  designated pull request. The fixed GraphQL documents for teams.
+- RF03 a removal is written exactly once and never when no request is open.
+  A lost answer is read back once.
+- RF04 Qt: Remove on an open request, team rows, keyboard and accessible
+  names. No effects.
+- RF05 composition course over the public-path fixture
+  (`--reviewer-request-probe` or a sibling probe).
+- RF06 live course on MikeMarcin/BPR-Test for removal. Teams and the
+  successful added request need an organization repository and a second
+  collaborator. Until those exist, these items stay pending and the reason
+  is recorded.
+- RF07 owner look at the changed People and picker surfaces.
+
+## Removal slice (2026-12-07)
+
+Items 1 and 4 are done; item 4 needed no new collaborator. On a pull request
+`MikeMarcinTest` opens from its fork, the owner (a collaborator, not the
+author) can ask for their own review and GitHub adds it. The live course now
+shows a request GitHub adds and then removes.
+
+- People: a person's open request offers **Remove** at the row's end, a quiet
+  link-coloured word, keyboard-reachable and named for the person. Pressing it
+  marks the row "removing…" at once. GitHub's answer takes the row away, or
+  puts it back if GitHub still lists them.
+- Picker: a requested row shows Remove on hover. Delete removes the
+  highlighted requested person (from the search field only with the cursor
+  at its end).
+- Write: REST `DELETE requested_reviewers` with `{"reviewers":[login]}` on
+  both connections. It follows the request's rules: observe first, a one-shot
+  grant for `remove:<login>`, at most one send, one read back after a lost
+  answer, and no read back after a 4xx.
+
+### Remaining
+
+- **Team reviewers (item 2).** Not started. It needs an organization
+  repository and `read:org`, and BPR-Test is a user repository. It should
+  split to its own card. The worker lane could not allocate the ID
+  (`allocate` refuses outside the main integrator), so the coordinator
+  allocates it on main.
+- **Re-request from a People row (item 3, optional).** Not started. The
+  picker's Ask again covers it until the owner asks for more.
+- **RF07 owner look.** Frozen build `/Users/jaeger/bpr-1809-remove-request-v001.g1m8qinc`
+  (`Frozen from 643fbaa9b4f4 “BPR-1809: wrap the reseal notes” (2026-12-07T14:05:36-08:00), HEAD of worktree-agent-a5fd310b1a7549081 at freeze.`), opened on the github-com fixture pull request's
+  Overview. The fixture holds no open request, so the owner first uses
+  Request review in People to ask `octo-maintainer`; Remove then shows on
+  that row and in the picker. Questions, one each, Accept or Reject:
+  1. People's Remove: is the quiet Remove word at the end of a requested
+     person's row, and the row saying "removing…" until GitHub answers, right
+     to keep?
+  2. Picker: is Remove on hover over a requested row, and Delete removing the
+     highlighted requested person, right to keep?
+- A removal from People that fails while the picker is closed says nothing.
+  The row just returns. Raise this at the look.
+
+## Notes
+
+- Load `frontend-design:frontend-design` before the Qt work.
+- Reseal `application_review_round_trip_composition_contract`'s application
+  digests when `github_application.cpp` changes. The mutation-branch pin
+  moves only if the review mutation composition changes.
+
+## Hygiene audit 2026-11-15
+
+Verdict: **STILL-VALID**. Nothing removes a review request yet (no REST DELETE of requested_reviewers in src), and team reviewers are not shown.
+This is a read-only tracker audit: it changes no status, folder or metadata.
