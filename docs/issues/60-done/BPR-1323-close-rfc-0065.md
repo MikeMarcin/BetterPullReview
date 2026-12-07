@@ -2,11 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1323"
 title: "Verify and close RFC-BPR-0065"
-status: "Backlog"
+status: "Done"
 rfcs: ["RFC-BPR-0065"]
 depends_on: ["BPR-1322"]
 priority: "P1"
-metadata: {"milestone_plan": {"id": "bpr-four-drafts-v1", "path": "docs/rfcs/plans/bpr-four-drafts-v1/milestone-plan.json"}, "mandate_revision": "four-drafts-r1"}
+metadata: {"milestone_plan":{"id":"bpr-four-drafts-v1","path":"docs/rfcs/plans/bpr-four-drafts-v1/milestone-plan.json"},"mandate_revision":"four-drafts-r1","triage_20261207":{"date":"2026-12-07","disposition":"closed-by-owner-amendment","reason":"GHES qualification dropped by the owner; RFC-BPR-0065 closes Auto-Verified on what it built."}}
 closeout_for: ["RFC-BPR-0065"]
 ---
 
@@ -42,3 +42,25 @@ Git-157/private GHES/native acceptance. See the current [ledger](../../verificat
 
 Verdict: **STILL-VALID**. Closeout; waits on BPR-1322.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Closeout under the owner's amendment (2026-12-07)
+
+The owner, 2026-12-07: "GHES runs are never going to be qualified on this public repo so there's no point in waiting for them. We just fix bugs as they are reported."
+
+RFC-BPR-0065 closes Auto-Verified on what it built. No new run was made: each
+row rests on the evidence already recorded at `980c08873`, and what needed the
+affected GHES installation is dropped, not passed.
+
+| Criterion | Result |
+|---|---|
+| AC01 | Pass on the composed synthetic reproducer; the affected installation's tool facts are dropped |
+| AC02 | Pass |
+| AC03 | Pass on the fixture courses; the native affected run is dropped |
+| AC04 | Pass on the local installed-tool proof; the owner's Git-157 qualification is dropped |
+| AC05 | Dropped, not passed |
+| AC06 | Pass on the synthetic reproduction, closed origin diagnostics and still-rejecting conflicts; the legitimate-representation repair is dropped |
+
+[[BPR-1320]], [[BPR-1321]] and [[BPR-1322]] close in Done as not qualified. The
+[RFC](../../rfcs/RFC-BPR-0065-ghes-exact-file-comparison.md#status-auto-verified-owner-amendment-2026-12-07),
+its index row and the [ledger](../../verification/RFC-BPR-0062-0065.md#owner-amendment-ghes-qualification-dropped-2026-12-07)
+carry the same record. The documentation gate passes on this change.

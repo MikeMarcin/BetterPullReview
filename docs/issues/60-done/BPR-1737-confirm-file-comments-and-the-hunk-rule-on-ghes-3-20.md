@@ -2,12 +2,12 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1737"
 title: "Confirm on GitHub Enterprise Server 3.20 that a file comment is taken and the three-line rule holds"
-status: "Backlog"
+status: "Done"
 rfcs: ["RFC-BPR-0022"]
 depends_on: ["BPR-1735"]
 priority: "P2"
 platforms: ["mac","win","linux"]
-metadata: {"reservation":"docs/issues/_reservations/BPR-1737--BPR-1737--b0d2bd329c00.json","kind":"verification","origin":"BPR-1735 (owner decision 2026-10-22): the remaining GHES assumptions of RFC-BPR-0022 amendment r5","related_cards":["BPR-1735","BPR-1716","BPR-1715","BPR-1706"],"needs":"the owner's GitHub Enterprise Server 3.20.8 host; no designated target serves GHES"}
+metadata: {"reservation":"docs/issues/_reservations/BPR-1737--BPR-1737--b0d2bd329c00.json","kind":"verification","origin":"BPR-1735 (owner decision 2026-10-22): the remaining GHES assumptions of RFC-BPR-0022 amendment r5","related_cards":["BPR-1735","BPR-1716","BPR-1715","BPR-1706"],"needs":"the owner's GitHub Enterprise Server 3.20.8 host; no designated target serves GHES","triage_20261207":{"date":"2026-12-07","disposition":"wont-qualify","reason":"Owner decision: GHES qualification is dropped; GHES product support and code stay.","owner_quote":"GHES runs are never going to be qualified on this public repo so there's no point in waiting for them. We just fix bugs as they are reported."}}
 ---
 
 # BPR-1737: Confirm on GitHub Enterprise Server 3.20 that a file comment is taken and the three-line rule holds
@@ -61,3 +61,15 @@ or application-build acceptance is inferred.
 
 Verdict: **STILL-VALID**. AC1 (a file comment on GHES 3.20) has not been probed and needs the owner's GHES.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Closed: GHES qualification dropped by the owner (2026-12-07)
+
+The owner, 2026-12-07: "GHES runs are never going to be qualified on this public repo so there's no point in waiting for them. We just fix bugs as they are reported."
+
+This card closes in Done without being delivered: its remaining work is a
+GHES qualification run that will not happen, and nothing here passed. No
+criterion is marked passing and no evidence is inferred. GHES product support
+and its code stay as they are; a GHES defect reported later gets its own
+card and is fixed like any other bug.
+
+AC2 stays answered by the owner's 2026-11-09 probe (above). AC1, a file comment on GHES 3.20, is dropped unprobed. [RFC-BPR-0022](../../rfcs/RFC-BPR-0022-semantic-source-line-comments-off-hunk-publication.md#owner-amendment-r5-measured-placement-evidence-2026-10-22) records the drop under amendment r5.

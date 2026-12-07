@@ -2,11 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1322"
 title: "Verify the affected enterprise PR read-only on an exact candidate"
-status: "Backlog"
+status: "Done"
 rfcs: ["RFC-BPR-0065"]
 depends_on: ["BPR-1320", "BPR-1321"]
 priority: "P1"
-metadata: {"milestone_plan": {"id": "bpr-four-drafts-v1", "path": "docs/rfcs/plans/bpr-four-drafts-v1/milestone-plan.json"}, "mandate_revision": "four-drafts-r1"}
+metadata: {"milestone_plan":{"id":"bpr-four-drafts-v1","path":"docs/rfcs/plans/bpr-four-drafts-v1/milestone-plan.json"},"mandate_revision":"four-drafts-r1","triage_20261207":{"date":"2026-12-07","disposition":"wont-qualify","reason":"Owner decision: GHES qualification is dropped; GHES product support and code stay.","owner_quote":"GHES runs are never going to be qualified on this public repo so there's no point in waiting for them. We just fix bugs as they are reported."}}
 ---
 
 # Verify the affected enterprise PR read-only on an exact candidate
@@ -41,3 +41,15 @@ substitutes for them, and the incident is not claimed fixed.
 
 Verdict: **STILL-VALID**. Deferred to pre-release feedback from the affected GHES installation; waits on BPR-1320 and BPR-1321.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Closed: GHES qualification dropped by the owner (2026-12-07)
+
+The owner, 2026-12-07: "GHES runs are never going to be qualified on this public repo so there's no point in waiting for them. We just fix bugs as they are reported."
+
+This card closes in Done without being delivered: its remaining work is a
+GHES qualification run that will not happen, and nothing here passed. No
+criterion is marked passing and no evidence is inferred. GHES product support
+and its code stay as they are; a GHES defect reported later gets its own
+card and is fixed like any other bug.
+
+C1 and C2, the owner's read-only look at the affected enterprise pull request, are dropped. The incident is not claimed fixed.

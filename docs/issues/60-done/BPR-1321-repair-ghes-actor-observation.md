@@ -2,12 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1321"
 title: "Repair evidence-backed GHES actor observation admission"
-status: "Blocked"
+status: "Done"
 rfcs: ["RFC-BPR-0065"]
 depends_on: ["BPR-1319"]
 priority: "P1"
-metadata: {"milestone_plan": {"id": "bpr-four-drafts-v1", "path": "docs/rfcs/plans/bpr-four-drafts-v1/milestone-plan.json"}, "mandate_revision": "four-drafts-r4"}
-blocked_by: "ghes-actor-provenance"
+metadata: {"milestone_plan":{"id":"bpr-four-drafts-v1","path":"docs/rfcs/plans/bpr-four-drafts-v1/milestone-plan.json"},"mandate_revision":"four-drafts-r4","triage_20261207":{"date":"2026-12-07","disposition":"wont-qualify","reason":"Owner decision: GHES qualification is dropped; GHES product support and code stay.","owner_quote":"GHES runs are never going to be qualified on this public repo so there's no point in waiting for them. We just fix bugs as they are reported."}}
 ---
 
 # Repair evidence-backed GHES actor observation admission
@@ -120,3 +119,15 @@ pre-release feedback or equivalent provenance exists.
 
 Verdict: **STILL-VALID**. Waiting for feedback from the affected GHES installation (C1, C2); hardening has landed.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Closed: GHES qualification dropped by the owner (2026-12-07)
+
+The owner, 2026-12-07: "GHES runs are never going to be qualified on this public repo so there's no point in waiting for them. We just fix bugs as they are reported."
+
+This card closes in Done without being delivered: its remaining work is a
+GHES qualification run that will not happen, and nothing here passed. No
+criterion is marked passing and no evidence is inferred. GHES product support
+and its code stay as they are; a GHES defect reported later gets its own
+card and is fixed like any other bug.
+
+C1 and C2 stay unmet: no legitimate GHES actor representation was ever observed. The typed bot-login hardening recorded above shipped and stays; every other actor-login conflict still rejects with its typed diagnostic. If an installation reports the rejection again, its diagnostic export (which now names the conflicting origins) starts a new bug card.

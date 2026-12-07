@@ -2,11 +2,10 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1223"
 title: "Qualify live GHES review tours"
-status: "Blocked"
+status: "Done"
 rfcs: []
 depends_on: ["BPR-1013"]
-blocked_by: "safe-ghes-tour-target"
-metadata: {"standalone_follow_up":true,"owner_amendment":"r2-20260927-close-implemented-scope","originating_pack":"bpr-review-tour-v1","originating_rfcs":["RFC-BPR-0039","RFC-BPR-0040","RFC-BPR-0041","RFC-BPR-0042","RFC-BPR-0043"],"original_criteria":["AC40-07","AC41-04","AC41-06","AC42-08"],"source_card":"BPR-1013","excluded_from_terminal_scope":true}
+metadata: {"standalone_follow_up":true,"owner_amendment":"r2-20260927-close-implemented-scope","originating_pack":"bpr-review-tour-v1","originating_rfcs":["RFC-BPR-0039","RFC-BPR-0040","RFC-BPR-0041","RFC-BPR-0042","RFC-BPR-0043"],"original_criteria":["AC40-07","AC41-04","AC41-06","AC42-08"],"source_card":"BPR-1013","excluded_from_terminal_scope":true,"triage_20261207":{"date":"2026-12-07","disposition":"wont-qualify","reason":"Owner decision: GHES qualification is dropped; GHES product support and code stay.","owner_quote":"GHES runs are never going to be qualified on this public repo so there's no point in waiting for them. We just fix bugs as they are reported."}}
 ---
 
 # BPR-1223: Qualify live GHES review tours
@@ -38,3 +37,15 @@ Record exact candidate, environment/host/provider identities, command or observe
 
 Verdict: **STILL-VALID**. Needs a live GHES host; nothing run.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Closed: GHES qualification dropped by the owner (2026-12-07)
+
+The owner, 2026-12-07: "GHES runs are never going to be qualified on this public repo so there's no point in waiting for them. We just fix bugs as they are reported."
+
+This card closes in Done without being delivered: its remaining work is a
+GHES qualification run that will not happen, and nothing here passed. No
+criterion is marked passing and no evidence is inferred. GHES product support
+and its code stay as they are; a GHES defect reported later gets its own
+card and is fixed like any other bug.
+
+The four criteria above stay unqualified on GHES. The GitHub.com slice ([[BPR-1222]]) and the other stations ([[BPR-1224]], [[BPR-1225]]) are unchanged.

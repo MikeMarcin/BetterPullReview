@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0065"
 title: "Restore Exact File Comparisons in the Real GHE Environment"
-status: "Proposed"
+status: "Auto-Verified"
 area: "BPR"
 milestone: "Owner four-draft mandate"
 depends_on: ["RFC-BPR-0015"]
@@ -10,6 +10,31 @@ metadata: {"milestone_plan": {"id": "bpr-four-drafts-v1", "path": "docs/rfcs/pla
 ---
 
 # RFC-BPR-0065: Restore Exact File Comparisons in the Real GHE Environment
+
+## Status: Auto-Verified (owner amendment, 2026-12-07)
+
+The owner, 2026-12-07: "GHES runs are never going to be qualified on this public repo so there's no point in waiting for them. We just fix bugs as they are reported."
+
+This amendment drops every criterion part that needs the affected GHES
+installation or a GHES run, and the RFC closes on what it built and verified.
+The criterion text below is unchanged; this table is what each now requires
+and what it rests on. Nothing dropped is passed, and the incident is not
+claimed fixed. GHES product support and code are unchanged; a GHES defect
+reported later is fixed as a bug on its own card.
+
+| Criterion | Kept and passed (evidence at `980c08873`, [[BPR-1319]], [[BPR-1320]], [[BPR-1321]]) | Dropped by this amendment |
+|---|---|---|
+| AC01 | The composed synthetic reproducer of the `git_qualification` failure, kept separate from the actor-login failure | The affected installation's selected-tool and version-probe facts |
+| AC02 | Multi-file exact contents through the public application on the GHES fixture; typed actionable refusals for an unsupported tool and a failed probe | None |
+| AC03 | Fixture retry, reopen, persisted failed state, stale and cancel controls | The native run on the affected installation |
+| AC04 | Local installed-tool acquisition, confinement, bounds, credential isolation and exact-object proof (Git 2.50.1 Apple Git-155, `gh` 2.101) | Qualification of the owner's Git 2.54.0 (Apple Git-157) |
+| AC05 | None | All of it: the owner's read-only look at the affected enterprise pull request |
+| AC06 | Synthetic attributable reproduction of the actor-login rejection and its closed origin diagnostics; true conflicts still reject; the typed bot-login canonicalization (hardening, not attributed to the incident) | The repair of a legitimate GHES actor representation, which was never observed |
+
+Cards: [[BPR-1320]], [[BPR-1321]] and [[BPR-1322]] close in Done as not
+qualified under this amendment; [[BPR-1323]] records the closeout. The
+[ledger](../verification/RFC-BPR-0062-0065.md#owner-amendment-ghes-qualification-dropped-2026-12-07)
+holds the same record.
 
 ## Adoption and current obligations
 

@@ -119,6 +119,11 @@ and no designated target serves: that it accepts `subject_type: file` on
 three-line rule. If it refuses a file comment, that refusal is a fully
 received 4xx: the file child is rejected and the draft kept.
 
+GHES qualification dropped (owner, 2026-12-07): "GHES runs are never going to be qualified on this public repo so there's no point in waiting for them. We just fix bugs as they are reported." The owner's
+2026-11-09 probe confirmed the three-line rule on GHES 3.20.8; whether GHES
+takes `subject_type: file` stays unverified, and [[BPR-1737]], which owned it,
+closes in Done as not qualified. The rules above are unchanged.
+
 ## Owner amendment r6: the learned comment-anywhere fact (2026-10-22)
 
 The owner accepted [[BPR-1736]]'s four recommendations ("I accept all 4 of
