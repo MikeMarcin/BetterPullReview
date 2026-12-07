@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2540"
 title: "Wide-font layout rows, and the six Windows title-row failures classified"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0136"]
 depends_on: []
 priority: "P2"
