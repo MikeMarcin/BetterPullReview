@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2212"
 title: "The main-window render shows fragments at the Tour drawer's right edge"
-status: "Backlog"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P3"

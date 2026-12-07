@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2210"
 title: "A local check report card's Passed and Failed words are not drawn in their outcome colours on native macOS"
-status: "Backlog"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P3"

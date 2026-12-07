@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2174"
 title: "My draft reply in a thread reads clearly and keeps normal undo"
-status: "Backlog"
+status: "In Progress"
 rfcs: ["RFC-BPR-0127"]
 depends_on: []
 priority: "P2"
