@@ -18,10 +18,11 @@
 // `PATH`, the temporary folder), so none of these reaches an agent the
 // application starts: a course scripts that one by its question, or holds its
 // turn open with a file. While a file named `hold-turns` stands beside the
-// agent's own executable, every pause waits for it to go (two minutes at
-// most), so a course that has to look at a window while a turn runs ends the
-// turn itself, not on a guess at how long the look takes. As `claude` it keeps
-// its connection and can be steered ([[BPR-2153]]);
+// agent's own executable, every pause and every step of a slow turn waits
+// for it to go (two minutes at most each), so a course that has to look at a
+// window while a turn runs ends the turn itself, not on a guess at how long
+// the look takes. As `claude` it keeps its connection and can be steered
+// ([[BPR-2153]]);
 // `BPR_FIXTURE_AGENT_STEERABLE=0` makes it the one-shot agent with no version,
 // and `FIXTURE_UNVERSIONED` in a question makes that turn name no version
 // (an agent BPR can't steer, reachable through the app). `FIXTURE_HELPER` in a
@@ -352,6 +353,18 @@ namespace {
 		return file;
 	}
 
+	/// Held by a course: the turn goes on when the file is gone. Bounded, so
+	/// nothing waits on a course that has itself gone.
+	void wait_while_held()
+	{
+		if (const auto& held = hold_file(); !held.empty()) {
+			auto error = std::error_code{ };
+			for (int waited = 0; waited < 2400 && std::filesystem::exists(held, error); ++waited) {
+				std::this_thread::sleep_for(std::chrono::milliseconds{ 50 });
+			}
+		}
+	}
+
 	void pause()
 	{
 		const auto configured = environment("BPR_FIXTURE_AGENT_PAUSE_MS");
@@ -360,14 +373,7 @@ namespace {
 		if (millis > 0) {
 			std::this_thread::sleep_for(std::chrono::milliseconds{ millis });
 		}
-		// Held by a course: the turn goes on when the file is gone. Bounded,
-		// so nothing waits on a course that has itself gone.
-		if (const auto& held = hold_file(); !held.empty()) {
-			auto error = std::error_code{ };
-			for (int waited = 0; waited < 2400 && std::filesystem::exists(held, error); ++waited) {
-				std::this_thread::sleep_for(std::chrono::milliseconds{ 50 });
-			}
-		}
+		wait_while_held();
 	}
 
 	auto holds(const std::string& aText, const std::string_view aWord) -> bool { return aText.find(aWord) != std::string::npos; }
@@ -388,6 +394,9 @@ namespace {
 		return holds(asked, "Take your time") || holds(asked, "take your time");
 	}
 
+	/// A slow step is a pause too: a course holding a slow turn holds it
+	/// however long its look takes, rather than for the twenty seconds the
+	/// steps add up to ([[BPR-2528]]: Windows Debug looks outlast them).
 	void slow_step()
 	{
 		const auto configured = environment("BPR_FIXTURE_AGENT_SLOW_STEP_MS");
@@ -396,6 +405,7 @@ namespace {
 		if (millis > 0) {
 			std::this_thread::sleep_for(std::chrono::milliseconds{ millis });
 		}
+		wait_while_held();
 	}
 
 	/// The text after `aMarker` up to the end of its line, in a request

@@ -49,3 +49,52 @@ read from this Mac.
 - Otherwise fix the course or product; if it is only Debug time, give it a
   bounded Debug watchdog.
 - Both courses print `composed-drawer-fit:pass` in Windows Debug.
+
+## Diagnosis (2026-12-07, from source on a Mac)
+
+The Windows logs are on the qualification station and were not reachable
+from this Mac, so the failing message was not read; the cause below is the
+one Debug-only path the source shows.
+
+- The choices row is not it. The course asks "move it to line 13": a move
+  changes `Place`, which `finding_edit_changes::finding()` and `comment()`
+  both count, so `finding_edit_scopes` always offers `finding_and_comment`
+  and the row is shown. The proposal is the fixture's and the same in Debug
+  and Release, and Release passes.
+- What differs in Debug is how long a look takes. Two states are judged
+  while a "Take your time" turn runs: `agent-queue` (then "the slow turn
+  still ran while the drawer was dragged") and `tour-stop-chat-queue`
+  (then "the stop's slow turn still ran while the column was dragged").
+  That turn is twenty one-second steps; each state's sweep drags the drawer
+  through 280, 300, 340 and 420 px and the narrowest window and judges each.
+  Inferred, not read from the log: in Windows Debug the sweep outlasts
+  twenty seconds, the turn ends and the `expect` throws: no `composed-drawer-fit:pass`, about 228 s in, well under
+  the 420 s CTest timeout. Release sweeps inside the twenty seconds.
+- The course's `hold-turns` file, made for exactly this ("a state that only
+  shows while a turn runs is judged at every width however long that
+  takes"), did not hold these turns: the fixture agent waited on it only in
+  `pause()`, and the kept `claude` connection the application runs makes a
+  slow turn of `slow_step()`s with no pause between them.
+
+## Fix
+
+- `tests/support/fixture_agent_main.cpp`: `slow_step()` waits on
+  `hold-turns` as `pause()` does (`wait_while_held()`, two minutes at most),
+  so a held slow turn is held on every path (kept connection, one-shot,
+  Codex, ACP).
+- `tests/end_to_end/composed_drawer_fit_public_path.cpp`: both slow turns
+  are held (`hold_turns()`) before they are asked and released once their
+  running states are judged, before the queued follow-ups are awaited, as
+  the draft and New session states already were.
+- `tests/scripts/fixture_agent_tests.py` (`fixture_agent_answers`): a slow
+  turn on the kept connection gives no result while `hold-turns` stands and
+  answers once it is gone.
+
+## Remaining (Windows)
+
+The last acceptance line needs the Windows qualification station: run
+`application_composed_drawer_fit_scale_100` and `_scale_200` in Windows Debug
+(and Release, unchanged expectation) on this branch's commit and see
+`composed-drawer-fit:pass`. If either still fails, read its
+`composed-drawer-fit:` message and `FAULT:` lines from that log; this card's
+diagnosis then did not find the cause. The card stays In Progress until then.

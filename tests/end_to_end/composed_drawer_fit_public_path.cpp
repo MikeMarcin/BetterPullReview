@@ -1754,6 +1754,10 @@ auto main(int argc, char** argv) -> int
 			wait([&] { return !item->isVisible(); }, "the item's chat closes from its header");
 			leave_no_keyboard_behind();
 		}
+		// [[BPR-2528]]. The slow turn is held while its states are judged:
+		// its twenty seconds are shorter than a Windows Debug drag through
+		// the drawer's widths.
+		run.hold_turns();
 		ask(QStringLiteral("Take your time and read the renderer."));
 		wait([&] { return tab->state() == qt::agent_tab_state::working; }, "the slow turn runs");
 		const auto longWords = QStringLiteral("Explain why the renderer clamps the resize before the next frame and whether the shaders under src/engine/shaders/post still compile");
@@ -1772,6 +1776,7 @@ auto main(int argc, char** argv) -> int
 		settle();
 		expect(!tab->queue_list()->isVisible() || tab->state() != qt::agent_tab_state::working || stops_in_place(*tab->ask_button(), QStringLiteral("agentStop")),
 			   "with nothing typed while the turn runs, the Agent tab's Send is Stop");
+		run.release_turns();
 		wait([&] { return quiet() && !tab->queue_list()->isVisible(); }, "the queued follow-ups go and are answered");
 		// A run that stops for a reason of its own: the agent's process ends
 		// before it answers. Its report stands on the question field, under
@@ -1896,6 +1901,8 @@ auto main(int argc, char** argv) -> int
 		run.sweep_chat("tour-stop-chat-answered-text-200");
 		run.zoom_text(chat->composer(), core::actual_text_zoom_percent);
 		leave_no_keyboard_behind();
+		// [[BPR-2528]]. Held while the column is dragged, as the Agent tab's.
+		run.hold_turns();
 		sends(QStringLiteral("Take your time: what does this stop show?"));
 		wait([&] { return tour_running(*panel) && asked(stop) == 2; }, "the stop's slow question runs");
 		press_return(*chat->composer(), longWords);
@@ -1906,6 +1913,7 @@ auto main(int argc, char** argv) -> int
 		expect(composes_the_one_way(*chat->send_button(), QStringLiteral("tourSideChatStop")), "the tour chat's Send queues or steers words typed while its turn runs, with Stop beside it");
 		run.sweep_chat("tour-stop-chat-queue");
 		expect(tour_running(*panel), "the stop's slow turn still ran while the column was dragged");
+		run.release_turns();
 		chat->composer()->clear();
 		wait([&] { return asked(stop) == 4 && !tour_running(*panel); }, "the stop's queued follow-ups go and are answered");
 		// Update this stop from this chat: the stop's explanation rewritten,

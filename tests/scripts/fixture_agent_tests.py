@@ -295,6 +295,36 @@ def check_held_turn(claude: Path) -> None:
             watchdog.cancel()
             if process.poll() is None:
                 process.kill()
+        # [[BPR-2528]]. A slow turn on the kept connection, as the
+        # application runs it, is held too: its steps add up to well under a
+        # second here, and it answers only once the file is gone.
+        hold.write_text("")
+        slow_env = dict(os.environ)
+        slow_env.update({"BPR_FIXTURE_AGENT_STEERABLE": "1", "BPR_FIXTURE_AGENT_SLOW_STEP_MS": "1", "BPR_FIXTURE_AGENT_PAUSE_MS": "1"})
+        slow = subprocess.Popen([str(own), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=slow_env)
+        slow_frames: list[dict] = []
+        reader = threading.Thread(target=lambda: slow_frames.extend(json.loads(line) for line in slow.stdout), daemon=True)
+        slow_watchdog = threading.Timer(60, slow.kill)
+        slow_watchdog.start()
+        try:
+            reader.start()
+            slow.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "Take your time"}]}, "uuid": "dddddddd-0000-4000-8000-000000000004"}) + "\n")
+            slow.stdin.flush()
+            time.sleep(1.0)
+            expect(not any(frame.get("type") == "result" for frame in list(slow_frames)), "a slow turn waits while hold-turns stands beside the agent")
+            hold.unlink()
+            deadline = time.monotonic() + 30.0
+            while time.monotonic() < deadline and not any(frame.get("type") == "result" for frame in list(slow_frames)):
+                time.sleep(0.05)
+            results = [frame for frame in list(slow_frames) if frame.get("type") == "result"]
+            expect(len(results) == 1 and "Took my time" in results[0]["result"], f"and the slow turn answers once the file is gone: {results}")
+            slow.stdin.close()
+            expect(slow.wait(timeout=30) == 0, "it ends when its input does")
+        finally:
+            slow_watchdog.cancel()
+            if slow.poll() is None:
+                slow.kill()
         # The built agent, with no such file beside it, is not held.
         started = time.monotonic()
         free = subprocess.run([str(claude), "-p"], input=message, capture_output=True, text=True, timeout=30, env=env, check=False)
