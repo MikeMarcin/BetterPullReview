@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2222"
 title: "Results and Features: the Result catalog, the immutable Features' contracts, family contracts, assembly, block trust and migration"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0129"]
 depends_on: ["BPR-2219", "BPR-2264", "BPR-2270"]
 priority: "P2"
