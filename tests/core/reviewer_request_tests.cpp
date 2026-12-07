@@ -1,9 +1,10 @@
 // [[BPR-1804]]. The reviewer picker's transitions and decisions, without Qt
-// or a provider.
+// or a provider. [[BPR-1809]]: and withdrawing an open request.
 #include "bpr/core/reviewer_request.hpp"
 
 #include <cstdlib>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -208,6 +209,94 @@ namespace {
 		core::abandon_reviewer_request_change(overlay, 3U);
 		expect(overlay.Changes.size() == 1U, "the earlier request's failure leaves the later one");
 	}
+	// [[BPR-1809]]. Remove withdraws one open request, from People's roster
+	// or the picker; the provider writes only while GitHub lists it.
+	void test_removing_withdraws_an_open_request_once()
+	{
+		auto closed = core::reviewer_picker_state{ };
+		auto none   = core::remove_reviewer(closed, "ana", { "rui" });
+		expect(none.Refusal == reviewer_choice_refusal::not_requested && std::holds_alternative<std::monostate>(none.Effect), "no open request: nothing is asked");
+
+		auto              fromPeople = core::remove_reviewer(closed, "RUI", { "rui" });
+		const auto* const removal    = std::get_if<core::reviewer_removal_effect>(&fromPeople.Effect);
+		expect(removal != nullptr && removal->Request == 1U && removal->Login == "rui", "People's request is withdrawn under its own spelling, picker closed");
+		expect(fromPeople.State.Pending == std::optional<std::string>{ "rui" } && fromPeople.State.PendingRemoval, "and waited on as a removal");
+		auto busy = core::remove_reviewer(fromPeople.State, "rui", { "rui" });
+		expect(busy.Refusal == reviewer_choice_refusal::busy && busy.State.Notice == reviewer_notice::busy, "one write at a time");
+		expect(core::choose_reviewer(core::accept_reviewer_search(core::open_reviewer_picker(fromPeople.State).State, 1U, answer()), "ana").Refusal == reviewer_choice_refusal::busy,
+			   "a request waits for the removal too");
+
+		auto removed = core::finish_reviewer_request(fromPeople.State, 1U, { .Requested = { }, .Written = true });
+		expect(!removed.Pending && !removed.PendingRemoval && removed.Notice == reviewer_notice::removed && removed.NoticeLogin == "rui", "GitHub no longer lists them: removed");
+		auto kept = core::finish_reviewer_request(fromPeople.State, 1U, { .Requested = { "rui" }, .Written = true });
+		expect(kept.Notice == reviewer_notice::not_removed, "GitHub still lists them: not removed");
+		auto gone = core::finish_reviewer_request(fromPeople.State, 1U, { .Requested = { }, .Written = false });
+		expect(gone.Notice == reviewer_notice::not_requested, "nothing sent and not listed: GitHub had none");
+		auto failed = core::fail_reviewer_request(fromPeople.State, 1U, core::reviewer_request_failure::connection);
+		expect(failed.Notice == reviewer_notice::failed && !failed.PendingRemoval, "a failure is said");
+
+		auto              opened     = core::accept_reviewer_search(core::open_reviewer_picker({ }).State, 1U, answer());
+		auto              fromPicker = core::remove_reviewer(opened, "rui", { });
+		const auto* const both       = std::get_if<core::reviewer_removal_effect>(&fromPicker.Effect);
+		expect(both != nullptr && both->Login == "rui", "a requested row of the picker is withdrawn too");
+		expect(core::remove_reviewer(opened, "ana", { }).Refusal == reviewer_choice_refusal::not_requested, "an available row is not");
+		auto answered = core::finish_reviewer_request(fromPicker.State, both->Request, { .Requested = { }, .Written = true });
+		expect(answered.Rows[2].Standing == reviewer_standing::available, "the picker's row is available again at once");
+
+		auto request = core::choose_reviewer(answered, "ana");
+		expect(!request.State.PendingRemoval, "a request after a removal is a request");
+
+		const auto observed = answer();
+		expect(core::decide_reviewer_removal(observed, "RUI") == core::reviewer_removal_decision::write, "an open request is withdrawn");
+		expect(core::decide_reviewer_removal(observed, "ana") == core::reviewer_removal_decision::not_requested, "no request: nothing is written");
+		expect(core::name(reviewer_notice::not_removed) == "not_removed" && core::name(reviewer_choice_refusal::not_requested) == "not_requested", "names are stable");
+	}
+
+	void test_the_overlay_hides_a_removed_request_until_a_read_drops_it()
+	{
+		auto overlay = core::reviewer_request_overlay{ };
+		core::begin_reviewer_removal_change(overlay, { .Request = 1U, .Login = "rui" });
+		auto shown = core::project_reviewer_requests({ "Rui", "bea" }, overlay);
+		expect(shown == std::vector<core::projected_reviewer_request>{ { .Login = "rui", .Pending = true, .Removed = true } }, "a removal is shown at once, pending");
+		core::observe_reviewer_requests(overlay, { "rui" });
+		expect(overlay.Changes.size() == 1U, "a pending removal survives a read");
+
+		core::settle_reviewer_request_change(overlay, 1U, { .Requested = { "bea" }, .Written = true });
+		shown = core::project_reviewer_requests({ "rui", "bea" }, overlay);
+		expect(shown == std::vector<core::projected_reviewer_request>{ { .Login = "rui", .Pending = false, .Removed = true } }, "GitHub's answer confirms it");
+		expect(core::project_reviewer_requests({ "bea" }, overlay).empty(), "a read without them needs nothing hidden");
+		core::observe_reviewer_requests(overlay, { "rui" });
+		expect(overlay.Changes.size() == 1U && overlay.Changes.front().Disagreements == 1U, "one read still listing them is not believed");
+		core::observe_reviewer_requests(overlay, { "bea" });
+		expect(overlay.Changes.empty(), "a read that agrees ends the change");
+
+		core::begin_reviewer_removal_change(overlay, { .Request = 2U, .Login = "rui" });
+		core::settle_reviewer_request_change(overlay, 2U, { .Requested = { "rui" }, .Written = true });
+		expect(overlay.Changes.empty(), "GitHub still listing them puts the row back");
+
+		core::begin_reviewer_request_change(overlay, { .Request = 3U, .Login = "ana" });
+		core::begin_reviewer_removal_change(overlay, { .Request = 4U, .Login = "ANA" });
+		expect(overlay.Changes.size() == 1U && overlay.Changes.front().Removal, "removing what was just asked replaces the request");
+		core::abandon_reviewer_request_change(overlay, 4U);
+		expect(overlay.Changes.empty(), "a failed removal puts the read back");
+
+		// A request GitHub confirmed before any read listed it.
+		core::begin_reviewer_request_change(overlay, { .Request = 5U, .Login = "sam" });
+		core::settle_reviewer_request_change(overlay, 5U, { .Requested = { "sam" }, .Written = true });
+		core::begin_reviewer_removal_change(overlay, { .Request = 6U, .Login = "sam" });
+		shown = core::project_reviewer_requests({ "bea" }, overlay);
+		expect(shown == std::vector<core::projected_reviewer_request>{ { .Login = "sam", .Pending = true, .Removed = true } },
+			   "removing a request only the overlay showed keeps it, marked, until GitHub answers");
+		core::settle_reviewer_request_change(overlay, 6U, { .Requested = { "sam" }, .Written = true });
+		shown = core::project_reviewer_requests({ "bea" }, overlay);
+		expect(shown == std::vector<core::projected_reviewer_request>{ { .Login = "sam", .Pending = false } }, "a removal GitHub refused shows the confirmed request again");
+		core::begin_reviewer_removal_change(overlay, { .Request = 7U, .Login = "sam" });
+		core::abandon_reviewer_request_change(overlay, 7U);
+		expect(core::project_reviewer_requests({ "bea" }, overlay) == shown, "and so does a removal that failed");
+		core::begin_reviewer_removal_change(overlay, { .Request = 8U, .Login = "sam" });
+		core::settle_reviewer_request_change(overlay, 8U, { .Requested = { }, .Written = true });
+		expect(core::project_reviewer_requests({ "bea" }, overlay).empty(), "a removal GitHub took shows nothing");
+	}
 } // namespace
 
 auto main() -> int
@@ -219,6 +308,8 @@ auto main() -> int
 	test_the_provider_decides_before_writing();
 	test_the_overlay_shows_a_request_until_a_read_lists_it();
 	test_the_overlay_rolls_back_a_request_that_did_not_take();
+	test_removing_withdraws_an_open_request_once();
+	test_the_overlay_hides_a_removed_request_until_a_read_drops_it();
 	std::cout << "reviewer request core tests passed\n";
 	return EXIT_SUCCESS;
 }

@@ -103,6 +103,8 @@ namespace bpr::core {
 		unknown,
 		/// A review request is already open for them.
 		already_requested,
+		/// [[BPR-1809]]. A removal named someone with no open request.
+		not_requested,
 	};
 
 	[[nodiscard]] auto name(reviewer_choice_refusal aRefusal) noexcept -> std::string_view;
@@ -137,6 +139,12 @@ namespace bpr::core {
 		failed,
 		/// A request is still waiting for GitHub.
 		busy,
+		/// [[BPR-1809]]. GitHub has withdrawn the request.
+		removed,
+		/// [[BPR-1809]]. GitHub had no request open; nothing was sent.
+		not_requested,
+		/// [[BPR-1809]]. GitHub answered but still lists the request.
+		not_removed,
 	};
 
 	[[nodiscard]] auto name(reviewer_notice aNotice) noexcept -> std::string_view;
@@ -159,10 +167,14 @@ namespace bpr::core {
 		/// The identity of the latest request asked; 0 before any.
 		std::uint64_t Request = 0U;
 		/// The login a request is waiting on.
-		std::optional<std::string>              Pending;
-		reviewer_notice                         Notice = reviewer_notice::none;
+		std::optional<std::string> Pending;
+		/// [[BPR-1809]]. What is waiting is a removal, not a request.
+		bool                                    PendingRemoval = false;
+		reviewer_notice                         Notice         = reviewer_notice::none;
 		std::string                             NoticeLogin;
 		std::optional<reviewer_request_failure> NoticeFailure;
+		/// [[BPR-1809]]. The notice is about a removal, not a request.
+		bool NoticeRemoval = false;
 
 		auto operator==(const reviewer_picker_state&) const -> bool = default;
 	};
@@ -188,7 +200,16 @@ namespace bpr::core {
 		auto operator<=>(const reviewer_request_effect&) const = default;
 	};
 
-	using reviewer_picker_effect = std::variant<std::monostate, reviewer_search_effect, reviewer_request_effect>;
+	/// \brief [[BPR-1809]]. Ask GitHub to withdraw one open review request.
+	struct reviewer_removal_effect
+	{
+		std::uint64_t Request = 0U;
+		std::string   Login;
+
+		auto operator<=>(const reviewer_removal_effect&) const = default;
+	};
+
+	using reviewer_picker_effect = std::variant<std::monostate, reviewer_search_effect, reviewer_request_effect, reviewer_removal_effect>;
 
 	struct reviewer_picker_transition
 	{
@@ -216,6 +237,14 @@ namespace bpr::core {
 	/// refusal in order closed, busy, unknown, already requested.
 	[[nodiscard]] auto choose_reviewer(reviewer_picker_state aState, std::string_view aLogin) -> reviewer_picker_transition;
 
+	/// \brief [[BPR-1809]]. Remove was pressed on `aLogin`, in People's
+	/// roster or on a requested row of the picker; the picker need not be
+	/// open. One removal when People (`aShown`, the open requests it shows)
+	/// or the picker lists an open request for them, or a refusal in order
+	/// busy, not requested. It shares the request identity, so one write is
+	/// in flight at a time.
+	[[nodiscard]] auto remove_reviewer(reviewer_picker_state aState, std::string_view aLogin, const std::vector<std::string>& aShown) -> reviewer_picker_transition;
+
 	/// \brief What a request's provider answered: the logins GitHub now has
 	/// a request open for, and whether a write was sent.
 	struct reviewer_request_answer
@@ -229,6 +258,9 @@ namespace bpr::core {
 	/// \brief A request answered. Only the latest request's answer is kept:
 	/// requested (or re-requested) when GitHub lists the login, already
 	/// requested when nothing was sent and it does, not added otherwise.
+	/// [[BPR-1809]]. A removal's answer: removed when GitHub no longer lists
+	/// the login, not requested when nothing was sent and it does not, not
+	/// removed otherwise.
 	[[nodiscard]] auto finish_reviewer_request(reviewer_picker_state aState, std::uint64_t aRequest, const reviewer_request_answer& aAnswer) -> reviewer_picker_state;
 
 	/// \brief A request failed.
@@ -249,6 +281,15 @@ namespace bpr::core {
 
 	[[nodiscard]] auto decide_reviewer_write(const reviewer_search_answer& aObserved, std::string_view aLogin) noexcept -> reviewer_write_decision;
 
+	/// \brief [[BPR-1809]]. The provider's decision just before a removal:
+	/// a removal is sent only while GitHub, asked first, lists the request.
+	enum class reviewer_removal_decision : std::uint8_t {
+		write,
+		not_requested,
+	};
+
+	[[nodiscard]] auto decide_reviewer_removal(const reviewer_search_answer& aObserved, std::string_view aLogin) noexcept -> reviewer_removal_decision;
+
 	/// \brief [[BPR-1849]]. One review request the viewer asked for: shown
 	/// pending until GitHub answers, then kept until a read lists it.
 	///
@@ -262,7 +303,13 @@ namespace bpr::core {
 		/// The picker's request identity (`reviewer_request_effect::Request`).
 		std::uint64_t Request = 0U;
 		std::string   Login;
-		/// GitHub answered that the request is open.
+		/// [[BPR-1809]]. The viewer withdrew the request: People hides it.
+		bool Removal = false;
+		/// A removal of a request only this overlay showed (one GitHub
+		/// confirmed before any read listed it): if the removal does not
+		/// happen, that confirmed request is shown again.
+		bool Restores = false;
+		/// GitHub answered that the request is open (withdrawn, for a removal).
 		bool Confirmed = false;
 		/// How many reads since GitHub's answer did not list the person. A
 		/// read begun before the request can arrive after it; the second one
@@ -284,9 +331,15 @@ namespace bpr::core {
 	/// already in the overlay is asked again under the new identity.
 	void begin_reviewer_request_change(reviewer_request_overlay& aOverlay, const reviewer_request_effect& aEffect);
 
+	/// \brief [[BPR-1809]]. Records the removal a Remove asked for, pending.
+	/// A change already held for the person is replaced.
+	void begin_reviewer_removal_change(reviewer_request_overlay& aOverlay, const reviewer_removal_effect& aEffect);
+
 	/// \brief GitHub answered request `aRequest`: confirmed when the answer
 	/// lists the person, withdrawn otherwise (GitHub did not add them). An
 	/// answer to a request the overlay does not hold changes nothing.
+	/// [[BPR-1809]]. A removal is confirmed when the answer does not list
+	/// the person, and withdrawn when it still does.
 	void settle_reviewer_request_change(reviewer_request_overlay& aOverlay, std::uint64_t aRequest, const reviewer_request_answer& aAnswer);
 
 	/// \brief The request failed or went unanswered: People shows the read again.
@@ -295,6 +348,8 @@ namespace bpr::core {
 	/// \brief A new read arrived listing `aRequested`, the logins with an
 	/// open review request. A confirmed change it lists is done; one it does
 	/// not list a second time is given up. Pending changes stay.
+	/// [[BPR-1809]]. For a removal the other way round: done when the read
+	/// does not list the person, given up the second time it does.
 	void observe_reviewer_requests(reviewer_request_overlay& aOverlay, const std::vector<std::string>& aRequested);
 
 	/// \brief One person People shows as requested that the read does not list.
@@ -303,12 +358,18 @@ namespace bpr::core {
 		std::string Login;
 		/// GitHub has not answered yet.
 		bool Pending = false;
+		/// [[BPR-1809]]. The viewer withdrew this request, which the read
+		/// still lists: People marks it removing while `Pending`, and leaves
+		/// it out once GitHub has answered.
+		bool Removed = false;
 
 		auto operator<=>(const projected_reviewer_request&) const = default;
 	};
 
 	/// \brief The requests People adds to the read's `aRequested`: each
 	/// change whose person the read does not list, in the order asked.
+	/// [[BPR-1809]]. Then each removal whose person the read still lists,
+	/// `Removed`, in the order asked.
 	[[nodiscard]] auto project_reviewer_requests(const std::vector<std::string>& aRequested, const reviewer_request_overlay& aOverlay)
 		-> std::vector<projected_reviewer_request>;
 } // namespace bpr::core

@@ -70,6 +70,7 @@ namespace bpr::core {
 		case reviewer_choice_refusal::busy:              return "busy";
 		case reviewer_choice_refusal::unknown:           return "unknown";
 		case reviewer_choice_refusal::already_requested: return "already_requested";
+		case reviewer_choice_refusal::not_requested:     return "not_requested";
 		}
 		return "unknown";
 	}
@@ -95,6 +96,9 @@ namespace bpr::core {
 		case reviewer_notice::not_added:         return "not_added";
 		case reviewer_notice::failed:            return "failed";
 		case reviewer_notice::busy:              return "busy";
+		case reviewer_notice::removed:           return "removed";
+		case reviewer_notice::not_requested:     return "not_requested";
+		case reviewer_notice::not_removed:       return "not_removed";
 		}
 		return "unknown";
 	}
@@ -234,9 +238,11 @@ namespace bpr::core {
 			return refuse(reviewer_choice_refusal::already_requested);
 		}
 		++aState.Request;
-		aState.Pending     = row->Candidate.Login;
-		aState.Notice      = reviewer_notice::none;
-		aState.NoticeLogin = row->Candidate.Login;
+		aState.Pending        = row->Candidate.Login;
+		aState.PendingRemoval = false;
+		aState.NoticeRemoval  = false;
+		aState.Notice         = reviewer_notice::none;
+		aState.NoticeLogin    = row->Candidate.Login;
 		aState.NoticeFailure.reset();
 		auto effect = reviewer_request_effect{
 			.Request   = aState.Request,
@@ -247,22 +253,65 @@ namespace bpr::core {
 		return { .State = std::move(aState), .Effect = std::move(effect) };
 	}
 
+	auto remove_reviewer(reviewer_picker_state aState, const std::string_view aLogin, const std::vector<std::string>& aShown) -> reviewer_picker_transition
+	{
+		const auto refuse = [&](const reviewer_choice_refusal aRefusal) {
+			return reviewer_picker_transition{ .State = std::move(aState), .Effect = std::monostate{ }, .Refusal = aRefusal };
+		};
+		if (aState.Pending) {
+			aState.Notice = reviewer_notice::busy;
+			return refuse(reviewer_choice_refusal::busy);
+		}
+		// The login as People or the picker spells it, so the write names it so.
+		auto       login = std::string{ };
+		const auto shown = std::ranges::find_if(aShown, [aLogin](const std::string& aShownLogin) { return same_login(aShownLogin, aLogin); });
+		if (shown != aShown.end()) {
+			login = *shown;
+		} else if (aState.Open) {
+			const auto row = std::ranges::find_if(aState.Rows, [aLogin](const reviewer_row& aRow) {
+				return aRow.Standing == reviewer_standing::requested && same_login(aRow.Candidate.Login, aLogin);
+			});
+			if (row != aState.Rows.end()) {
+				login = row->Candidate.Login;
+			}
+		}
+		if (login.empty()) {
+			return refuse(reviewer_choice_refusal::not_requested);
+		}
+		++aState.Request;
+		aState.Pending        = login;
+		aState.PendingRemoval = true;
+		aState.NoticeRemoval  = true;
+		aState.Notice         = reviewer_notice::none;
+		aState.NoticeLogin    = login;
+		aState.NoticeFailure.reset();
+		auto effect = reviewer_removal_effect{ .Request = aState.Request, .Login = std::move(login) };
+		return { .State = std::move(aState), .Effect = std::move(effect) };
+	}
+
 	auto finish_reviewer_request(reviewer_picker_state aState, const std::uint64_t aRequest, const reviewer_request_answer& aAnswer) -> reviewer_picker_state
 	{
 		if (aRequest != aState.Request || !aState.Pending) {
 			return aState;
 		}
-		const auto login = *aState.Pending;
+		const auto login   = *aState.Pending;
+		const auto removal = std::exchange(aState.PendingRemoval, false);
 		aState.Pending.reset();
 		aState.NoticeLogin = login;
 		aState.NoticeFailure.reset();
 		const auto row     = std::ranges::find_if(aState.Rows, [&](const reviewer_row& aRow) { return same_login(aRow.Candidate.Login, login); });
 		const auto asked   = row != aState.Rows.end() && row->Standing == reviewer_standing::reviewed;
 		const auto granted = listed(aAnswer.Requested, login);
-		aState.Notice      = !granted ? reviewer_notice::not_added
-			: !aAnswer.Written        ? reviewer_notice::already_requested
-			: asked                   ? reviewer_notice::rerequested
-									  : reviewer_notice::requested;
+		if (removal) {
+			aState.Notice = granted ? reviewer_notice::not_removed
+				: aAnswer.Written   ? reviewer_notice::removed
+									: reviewer_notice::not_requested;
+		} else {
+			aState.Notice = !granted ? reviewer_notice::not_added
+				: !aAnswer.Written   ? reviewer_notice::already_requested
+				: asked              ? reviewer_notice::rerequested
+									 : reviewer_notice::requested;
+		}
 		if (aState.Answer) {
 			aState.Answer->Requested = aAnswer.Requested;
 			present_rows(aState);
@@ -277,8 +326,9 @@ namespace bpr::core {
 		}
 		aState.NoticeLogin = *aState.Pending;
 		aState.Pending.reset();
-		aState.Notice        = reviewer_notice::failed;
-		aState.NoticeFailure = aFailure;
+		aState.PendingRemoval = false;
+		aState.Notice         = reviewer_notice::failed;
+		aState.NoticeFailure  = aFailure;
 		return aState;
 	}
 
@@ -301,6 +351,20 @@ namespace bpr::core {
 		return listed(aObserved.Requested, aLogin) ? reviewer_write_decision::already_requested : reviewer_write_decision::write;
 	}
 
+	auto decide_reviewer_removal(const reviewer_search_answer& aObserved, const std::string_view aLogin) noexcept -> reviewer_removal_decision
+	{
+		return listed(aObserved.Requested, aLogin) ? reviewer_removal_decision::write : reviewer_removal_decision::not_requested;
+	}
+
+	void begin_reviewer_removal_change(reviewer_request_overlay& aOverlay, const reviewer_removal_effect& aEffect)
+	{
+		const auto restores = std::ranges::any_of(aOverlay.Changes, [&](const reviewer_request_change& aChange) {
+			return same_login(aChange.Login, aEffect.Login) && !aChange.Removal && aChange.Confirmed;
+		});
+		std::erase_if(aOverlay.Changes, [&](const reviewer_request_change& aChange) { return same_login(aChange.Login, aEffect.Login); });
+		aOverlay.Changes.push_back({ .Request = aEffect.Request, .Login = aEffect.Login, .Removal = true, .Restores = restores });
+	}
+
 	void begin_reviewer_request_change(reviewer_request_overlay& aOverlay, const reviewer_request_effect& aEffect)
 	{
 		std::erase_if(aOverlay.Changes, [&](const reviewer_request_change& aChange) { return same_login(aChange.Login, aEffect.Login); });
@@ -313,8 +377,10 @@ namespace bpr::core {
 		if (change == aOverlay.Changes.end()) {
 			return;
 		}
-		if (!listed(aAnswer.Requested, change->Login)) {
-			aOverlay.Changes.erase(change);
+		// A request GitHub does not list, or a removal it still lists, did
+		// not happen: People shows the read again.
+		if (listed(aAnswer.Requested, change->Login) == change->Removal) {
+			abandon_reviewer_request_change(aOverlay, aRequest);
 			return;
 		}
 		change->Confirmed     = true;
@@ -323,7 +389,18 @@ namespace bpr::core {
 
 	void abandon_reviewer_request_change(reviewer_request_overlay& aOverlay, const std::uint64_t aRequest)
 	{
-		std::erase_if(aOverlay.Changes, [aRequest](const reviewer_request_change& aChange) { return aChange.Request == aRequest; });
+		std::erase_if(aOverlay.Changes, [aRequest](reviewer_request_change& aChange) {
+			if (aChange.Request != aRequest) {
+				return false;
+			}
+			if (!aChange.Restores) {
+				return true;
+			}
+			// [[BPR-1809]]. A removal that did not happen shows again the
+			// confirmed request it hid, until a read lists it.
+			aChange = { .Request = aChange.Request, .Login = std::move(aChange.Login), .Confirmed = true };
+			return false;
+		});
 	}
 
 	void observe_reviewer_requests(reviewer_request_overlay& aOverlay, const std::vector<std::string>& aRequested)
@@ -332,7 +409,7 @@ namespace bpr::core {
 			if (!aChange.Confirmed) {
 				return false;
 			}
-			if (listed(aRequested, aChange.Login)) {
+			if (listed(aRequested, aChange.Login) != aChange.Removal) {
 				return true;
 			}
 			++aChange.Disagreements;
@@ -345,8 +422,15 @@ namespace bpr::core {
 	{
 		auto shown = std::vector<projected_reviewer_request>{ };
 		for (const auto& change : aOverlay.Changes) {
-			if (!listed(aRequested, change.Login)) {
+			if (!change.Removal && !listed(aRequested, change.Login)) {
 				shown.push_back({ .Login = change.Login, .Pending = !change.Confirmed });
+			}
+		}
+		// A pending removal is shown even when only the overlay listed the
+		// request: People keeps the row, marked, until GitHub answers.
+		for (const auto& change : aOverlay.Changes) {
+			if (change.Removal && (!change.Confirmed || listed(aRequested, change.Login))) {
+				shown.push_back({ .Login = change.Login, .Pending = !change.Confirmed, .Removed = true });
 			}
 		}
 		return shown;
