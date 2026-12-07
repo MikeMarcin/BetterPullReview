@@ -2,11 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1502"
 title: "A gh reconnect gives the restarted window's tour draft a new owner"
-status: "Backlog"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P2"
-platforms: ["mac"]
+platforms: ["mac", "win", "linux"]
 metadata: {"kind":"defect","reservation":"docs/issues/_reservations/BPR-1502--BPR-1502--a864d86e31d2.json","origin":"observed while diagnosing BPR-1501 for the 0.2.0 release, 2026-10-14","related_cards":["BPR-1501","BPR-1494","BPR-1409"],"related_rfcs":["RFC-BPR-0071"],"triage_20261026":{"date":"2026-10-26","disposition":"updated","reason":"BPR-1494 fixed the native sign-in half of this family; the gh path is still open."}}
 ---
 
