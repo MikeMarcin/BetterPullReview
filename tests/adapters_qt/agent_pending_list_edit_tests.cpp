@@ -1,3 +1,4 @@
+#include "../support/present_while_editing.hpp"
 #include "bpr/qt/agent_pending_list.hpp"
 
 #include <QApplication>
@@ -100,6 +101,38 @@ auto main(int aCount, char** aArguments) -> int
 	QApplication::processEvents();
 	field = qobject_cast<QLineEdit*>(shown(list, QStringLiteral("agentQueueEditField")));
 	expect(field != nullptr && field->text() == QStringLiteral("First follow-up"), "a new edit starts from the stored text");
+
+	// RFC-BPR-0136 ([[BPR-2539]]). The present-while-editing pattern: text,
+	// cursor and selection survive an unrelated presentation, and Save sends
+	// what was typed.
+	{
+		auto patternList  = qt::agent_pending_list{ };
+		auto patternSaved = std::optional<QString>{ };
+		patternList.set_dispatch(qt::agent_pending_dispatch{
+			.Save = [&patternSaved](const std::uint64_t /*aId*/, const QString& aText) { patternSaved = aText; },
+		});
+		patternList.present(rows(false), QString{ }, true);
+		patternList.show();
+		QApplication::processEvents();
+		if (auto* const start = patternList.findChildren<QPushButton*>(QStringLiteral("agentQueueEdit")).value(0); start != nullptr) {
+			start->click();
+		}
+		patternList.present(rows(true), QString{ }, true);
+		QApplication::processEvents();
+		auto pattern         = bpr::tests::present_while_editing_case{ };
+		pattern.View         = "agent_pending_list";
+		pattern.Editor       = [&patternList] { return shown(patternList, QStringLiteral("agentQueueEditField")); };
+		pattern.PresentAgain = [&patternList] { patternList.present(rows(true), QStringLiteral("paused"), true); };
+		pattern.Commit       = [&patternList] {
+			if (auto* const press = qobject_cast<QPushButton*>(shown(patternList, QStringLiteral("agentQueueSave"))); press != nullptr) {
+				press->click();
+			}
+		};
+		pattern.Committed = [&patternSaved] { return patternSaved; };
+		for (const auto& failure : bpr::tests::check_present_while_editing(pattern)) {
+			expect(false, failure);
+		}
+	}
 
 	if (Failures != 0) {
 		return EXIT_FAILURE;

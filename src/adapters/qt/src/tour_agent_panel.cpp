@@ -1,6 +1,7 @@
 #include "bpr/qt/tour_agent_panel.hpp"
 
 #include "conversation_glyphs.hpp"
+#include "held_editor.hpp"
 #include "markdown_code.hpp"
 #include "markdown_code_block.hpp"
 #include "markdown_document.hpp"
@@ -758,9 +759,14 @@ namespace bpr::qt {
 		// What the author typed into a pending item survives a presentation
 		// of the same proposal.
 		const auto same = Proposal && aProposal && Proposal->Run == aProposal->Run;
+		// RFC-BPR-0136 ([[BPR-2539]]): with its cursor, selection and scroll.
+		auto held = std::map<std::size_t, detail::held_text>{ };
 		if (same) {
 			for (const auto& [index, editor] : Editors) {
 				Edited[index] = editor->toPlainText();
+				if (auto state = detail::hold_text(editor); state.has_value() && editor->document()->isModified()) {
+					held.emplace(index, std::move(*state));
+				}
 			}
 		} else {
 			Edited.clear();
@@ -773,6 +779,12 @@ namespace bpr::qt {
 		Session  = aSession;
 		Proposal = aProposal;
 		rebuild_proposal();
+		for (const auto& [index, state] : held) {
+			if (const auto editor = Editors.find(index); editor != Editors.end()) {
+				detail::restore_text(*editor->second, state);
+				editor->second->document()->setModified(true);
+			}
+		}
 		if (TranscriptWindow->isVisible()) {
 			rebuild_transcript();
 		}

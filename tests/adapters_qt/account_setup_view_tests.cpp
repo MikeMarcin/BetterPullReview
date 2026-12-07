@@ -7,6 +7,7 @@
 /// intent and no window opens. With `BPR_ACCOUNT_SETUP_RENDER_DIR` set, each
 /// state is written there as a light and a dark PNG.
 
+#include "../support/present_while_editing.hpp"
 #include "bpr/application/account_setup_host.hpp"
 #include "bpr/application/manual_executor.hpp"
 #include "bpr/qt/account_setup_view.hpp"
@@ -411,6 +412,51 @@ namespace {
 		expect(noCli.View.picked_way() == account_setup_way::browser && shows(noCli.View, QStringLiteral("Not available in this build")),
 			   "an unavailable way cannot be picked, and says why");
 	}
+	/// RFC-BPR-0136 ([[BPR-2539]]). The host and the token keep what is
+	/// being typed when the same step is presented again.
+	void test_present_while_editing()
+	{
+		auto setup = harness{ };
+		setup.Host.dispatch(begin());
+		QApplication::processEvents();
+		click(*find<QWidget>(setup.View, QStringLiteral("accountSetupServerEnterprise")));
+		auto host         = bpr::tests::present_while_editing_case{ };
+		host.View         = "account_setup_view host";
+		host.Typed        = QStringLiteral("ghe.example.com");
+		host.Editor       = [&setup] { return find<QLineEdit>(setup.View, QStringLiteral("accountSetupHostname")); };
+		host.PresentAgain = [&setup] { setup.View.present(setup.Host.projection()); };
+		host.Commit       = [&setup] { press(setup.View, QStringLiteral("accountSetupServerContinue")); };
+		host.Committed    = [&setup] { return setup.Effects.Servers.empty() ? std::optional<QString>{ } : std::optional{ QString::fromStdString(setup.Effects.Servers.back().second) }; };
+		for (const auto& failure : bpr::tests::check_present_while_editing(host)) {
+			expect(false, failure);
+		}
+		answer_server(setup, 21U);
+		press(setup.View, QStringLiteral("accountSetupContinue"));
+		auto sent           = std::optional<QString>{ };
+		auto intents        = qt::account_setup_intents{ };
+		intents.Dispatch    = [&setup](core::account_setup_event aEvent) { setup.Host.dispatch(std::move(aEvent)); };
+		intents.SubmitToken = [&sent](qt::sensitive_bytes aBytes) {
+			const auto bytes = aBytes.bytes();
+			sent             = QString::fromUtf8(reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(bytes.size()));
+		};
+		intents.MaximumTokenBytes = 1024U;
+		setup.View.set_intents(std::move(intents));
+		// The token's text is never copied: the field itself is what stays.
+		auto* const first = find<QLineEdit>(setup.View, QStringLiteral("accountSetupToken"));
+		setup.View.present(setup.Host.projection());
+		QApplication::processEvents();
+		expect(first != nullptr && find<QLineEdit>(setup.View, QStringLiteral("accountSetupToken")) == first, "the same token field stays through a presentation");
+		auto token         = bpr::tests::present_while_editing_case{ };
+		token.View         = "account_setup_view token";
+		token.Typed        = QStringLiteral("ghp_synthetic_fixture_token");
+		token.Editor       = [&setup] { return find<QLineEdit>(setup.View, QStringLiteral("accountSetupToken")); };
+		token.PresentAgain = [&setup] { setup.View.present(setup.Host.projection()); };
+		token.Commit       = [&setup] { press(setup.View, QStringLiteral("accountSetupSubmitToken")); };
+		token.Committed    = [&sent] { return sent; };
+		for (const auto& failure : bpr::tests::check_present_while_editing(token)) {
+			expect(false, failure);
+		}
+	}
 } // namespace
 
 auto main(int argc, char** argv) -> int
@@ -421,6 +467,7 @@ auto main(int argc, char** argv) -> int
 	test_github_cli();
 	test_enterprise_token();
 	test_settings_add_account();
+	test_present_while_editing();
 	std::cout << "account-setup-view-tests:pass\n";
 	return EXIT_SUCCESS;
 }

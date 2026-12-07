@@ -5,6 +5,7 @@
 #include "bpr/qt/github_cli_consent.hpp"
 #include "bpr/qt/sensitive_text_input.hpp"
 
+#include "held_editor.hpp"
 #include "setup_step_parts.hpp"
 #include "this_machine_text.hpp"
 
@@ -296,6 +297,15 @@ namespace bpr::qt {
 
 	void account_setup_view::rebuild()
 	{
+		// RFC-BPR-0136 ([[BPR-2539]]). A presentation of the same step keeps
+		// what is being typed: the token field itself (its text is never
+		// copied) and the host field, with their cursor and focus.
+		if (Projection.State.Phase == account_setup_phase::entering_token) {
+			detail::keep_line(KeptToken, findChild<QLineEdit*>(QStringLiteral("accountSetupToken")), *this);
+		}
+		if (Projection.Step == account_setup_step::server && PickedServer == core::account_setup_server::enterprise) {
+			detail::keep_line(KeptHost, findChild<QLineEdit*>(QStringLiteral("accountSetupHostname")), *this);
+		}
 		while (auto* const item = Steps->takeAt(0)) {
 			if (auto* const widget = item->widget()) {
 				// Out of the view at once; deleted once any press inside it returned.
@@ -414,6 +424,9 @@ namespace bpr::qt {
 			// setup shows is what it was last given.
 			block->show();
 		}
+		// A kept editor the new step has no place for goes, emptied.
+		detail::drop_line(KeptToken);
+		detail::drop_line(KeptHost);
 		setAccessibleDescription(step_text().simplified());
 	}
 
@@ -530,14 +543,19 @@ namespace bpr::qt {
 			text->addWidget(muted(item.Detail, card));
 			// The host is typed where the choice is made.
 			if (item.Server == core::account_setup_server::enterprise && card->Chosen) {
-				host = new QLineEdit{ card };
-				host->setObjectName(QStringLiteral("accountSetupHostname"));
-				host->setAccessibleName(tr("Server hostname"));
-				host->setPlaceholderText(tr("github.example.com"));
-				host->setText(EnterpriseHost);
+				if (KeptHost && KeptHost->text() == EnterpriseHost) {
+					host = detail::adopt_line(KeptHost, *card, *this);
+				} else {
+					host = new QLineEdit{ card };
+					host->setObjectName(QStringLiteral("accountSetupHostname"));
+					host->setAccessibleName(tr("Server hostname"));
+					host->setPlaceholderText(tr("github.example.com"));
+					host->setText(EnterpriseHost);
+				}
 				host->setEnabled(!preparing);
 				connect(host, &QLineEdit::textEdited, this, [this](const QString& aText) { EnterpriseHost = aText; });
 				text->addWidget(host);
+				detail::show_kept(*host);
 			}
 			row->addLayout(text, 1);
 			const auto server = item.Server;
@@ -588,15 +606,21 @@ namespace bpr::qt {
 		const auto& state  = Projection.State;
 		const auto  host   = text_of(state.Hostname);
 		aBody.addWidget(words(tr("Create a personal access token on %1 (Settings, Developer settings, Personal access tokens) with the repo and read:org scopes, then paste it here.").arg(host), parent));
-		auto* const field = new QLineEdit{ parent };
-		field->setObjectName(QStringLiteral("accountSetupToken"));
-		field->setAccessibleName(tr("Personal access token"));
-		field->setEchoMode(QLineEdit::Password);
-		field->setInputMethodHints(Qt::ImhHiddenText | Qt::ImhNoPredictiveText | Qt::ImhSensitiveData);
-		if (Intents.MaximumTokenBytes != 0U) {
-			field->setMaxLength(static_cast<int>(std::min<std::size_t>(Intents.MaximumTokenBytes, 65536U)));
+		// RFC-BPR-0136 ([[BPR-2539]]). The field kept from the last rebuild,
+		// so a presentation while a token is typed loses none of it.
+		auto* field = detail::adopt_line(KeptToken, *parent, *this);
+		if (field == nullptr) {
+			field = new QLineEdit{ parent };
+			field->setObjectName(QStringLiteral("accountSetupToken"));
+			field->setAccessibleName(tr("Personal access token"));
+			field->setEchoMode(QLineEdit::Password);
+			field->setInputMethodHints(Qt::ImhHiddenText | Qt::ImhNoPredictiveText | Qt::ImhSensitiveData);
+			if (Intents.MaximumTokenBytes != 0U) {
+				field->setMaxLength(static_cast<int>(std::min<std::size_t>(Intents.MaximumTokenBytes, 65536U)));
+			}
 		}
 		aBody.addWidget(field);
+		detail::show_kept(*field);
 		aBody.addWidget(muted(tr("It is kept in the system's secure storage, never in settings or logs."), parent));
 		if (state.Problem == account_setup_problem::connection_failed) {
 			aBody.addWidget(check_row(core::setup_check_state::failed, problem_words(state.Problem), parent, QStringLiteral("accountSetupProblem")));

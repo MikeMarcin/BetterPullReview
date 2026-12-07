@@ -2,6 +2,7 @@
 // background and is stopped from its own control while the author keeps
 // writing (AC3); the transcript opens only when asked (AC4); the whole-tour
 // proposal is decided part by part, with the author's edit (AC8).
+#include "../support/present_while_editing.hpp"
 #include "../support/review_tour_fixture.hpp"
 #include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
@@ -587,6 +588,18 @@ auto main(int argc, char** argv) -> int
 	// A presentation of the same proposal keeps what the author typed.
 	editor.present_tour_session(session, proposal);
 	expect(panel->proposal_editor(0)->toPlainText() == QStringLiteral("Edited by the author."), "an edit in a pending part survives");
+	// RFC-BPR-0136 ([[BPR-2539]]): its cursor, selection and scroll too.
+	{
+		auto pattern         = bpr::tests::present_while_editing_case{ };
+		pattern.View         = "tour_agent_panel proposal";
+		pattern.Typed        = QStringLiteral("Edited by the author.\nA second line.\nA third line.");
+		pattern.Editor       = [panel] { return panel->proposal_editor(0); };
+		pattern.PresentAgain = [&editor, &session, &proposal] { editor.present_tour_session(session, proposal); };
+		for (const auto& failure : bpr::tests::check_present_while_editing(pattern)) {
+			expect(false, failure);
+		}
+		panel->proposal_editor(0)->setPlainText(QStringLiteral("Edited by the author."));
+	}
 	// Owner, 2026-11-25, of Ask more on a part Draft Tour proposed: it "just
 	// opens the whole tour chat, so that shouldn't even be on the draft
 	// stops". A proposed part offers no Ask more; the tour's own chat toggle

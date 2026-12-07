@@ -6,11 +6,14 @@
 #include "bpr/core/author_mode.hpp"
 #include "bpr/core/tour_authoring.hpp"
 
+#include <QLineEdit>
+#include <QPointer>
 #include <QWidget>
 
 #include <functional>
 #include <optional>
 #include <string>
+#include <vector>
 
 class QButtonGroup;
 class QComboBox;
@@ -118,13 +121,16 @@ namespace bpr::qt {
 		void rebuild();
 		void present_footer();
 
-		local_draft_workflow_dispatch                 Dispatch;
-		local_draft_worktree_dispatch                 Worktree;
-		application::author_worktree_projection       WorktreeShown;
-		std::function<void()>                         OpenTour;
-		std::function<void()>                         PushDispatch;
-		QString                                       ManualPush;
-		bool                                          ManualPushShown = false;
+		local_draft_workflow_dispatch           Dispatch;
+		local_draft_worktree_dispatch           Worktree;
+		application::author_worktree_projection WorktreeShown;
+		std::function<void()>                   OpenTour;
+		std::function<void()>                   PushDispatch;
+		QString                                 ManualPush;
+		bool                                    ManualPushShown = false;
+		/// RFC-BPR-0136 ([[BPR-2539]]). Answers typed into an action that
+		/// waits for one, kept by a rebuild for the same action.
+		std::vector<QPointer<QLineEdit>>              KeptAnswers;
 		application::local_draft_workbench_projection Projection;
 		core::author_checklist                        Checklist;
 		core::tour_workflow_row                       TourRow;

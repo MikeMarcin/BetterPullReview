@@ -13,6 +13,7 @@
 ///
 /// With `BPR_PROMPT_RENDER_ROOT` set, the page is saved there as PNGs.
 
+#include "../support/present_while_editing.hpp"
 #include "bpr/core/prompt_surfaces.hpp"
 #include "bpr/qt/agent_setup_settings.hpp"
 #include "bpr/qt/prompt_words.hpp"
@@ -609,6 +610,85 @@ namespace {
 		page.reset_to_default("conversation.summarize");
 	}
 
+	/// RFC-BPR-0136 ([[BPR-2539]]). Patterns being typed stay when another
+	/// window's save is presented and the conditions are drawn again.
+	void test_patterns_present_while_editing(harness& aHarness)
+	{
+		auto& page = *aHarness.Page;
+		page.select("conversation.summarize");
+		page.edit_selected([](core::prompt_macro& aMacro) {
+			aMacro.Body.Conditions = { { .Fact = core::prompt_fact::repository, .Patterns = { "octo/*" } } };
+			aMacro.Body.Groups.clear();
+			aMacro.Body.Match = core::prompt_match::all;
+		});
+		settle();
+		if (auto* const row = page.findChild<QWidget*>(QStringLiteral("promptsCondition-0")); row != nullptr) {
+			if (auto* const disclosure = row->findChildren<QToolButton*>().value(0); disclosure != nullptr) {
+				disclosure->click();
+			}
+		}
+		settle();
+		auto pattern   = bpr::tests::present_while_editing_case{ };
+		pattern.View   = "prompts_page patterns";
+		pattern.Typed  = QStringLiteral("octo/*, src/**");
+		pattern.Editor = [&page]() -> QWidget* {
+			for (auto* const field : page.findChildren<QLineEdit*>(QStringLiteral("promptsConditionPatterns"))) {
+				if (field->isVisible()) {
+					return field;
+				}
+			}
+			return nullptr;
+		};
+		// Another window turns a different built-in off and saves.
+		auto other = std::string{ };
+		for (const auto& builtin : core::shipped_prompt_macros()) {
+			if (builtin.Macro.Id != "conversation.summarize" && std::ranges::none_of(aHarness.Stored.Changes, [&builtin](const core::prompt_builtin_change& aChange) { return aChange.Id == builtin.Macro.Id; })) {
+				other = builtin.Macro.Id;
+				break;
+			}
+		}
+		pattern.PresentAgain = [&aHarness, &page, &other] {
+			auto change = core::prompt_builtin_change{ };
+			change.Id   = other;
+			change.On   = false;
+			aHarness.Stored.Changes.push_back(std::move(change));
+			++aHarness.Revision;
+			page.present(aHarness.projection());
+			settle();
+		};
+		pattern.Commit = [&pattern] {
+			if (auto* const field = pattern.Editor(); field != nullptr) {
+				auto press   = QKeyEvent{ QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier };
+				auto release = QKeyEvent{ QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier };
+				QApplication::sendEvent(field, &press);
+				QApplication::sendEvent(field, &release);
+			}
+			settle();
+		};
+		pattern.Committed = [&page]() -> std::optional<QString> {
+			const auto library = page.library();
+			const auto macro   = std::ranges::find(library, std::string{ "conversation.summarize" }, &core::prompt_macro::Id);
+			if (macro == library.end() || macro->Body.Conditions.empty()) {
+				return std::nullopt;
+			}
+			auto joined = QStringList{ };
+			for (const auto& one : macro->Body.Conditions.front().Patterns) {
+				joined << QString::fromStdString(one);
+			}
+			return joined.join(QStringLiteral(", "));
+		};
+		for (const auto& failure : bpr::tests::check_present_while_editing(pattern)) {
+			expect(false, failure);
+		}
+		// The other window turns it back on.
+		std::erase_if(aHarness.Stored.Changes, [&other](const core::prompt_builtin_change& aChange) { return aChange.Id == other; });
+		++aHarness.Revision;
+		page.present(aHarness.projection());
+		settle();
+		page.reset_to_default("conversation.summarize");
+		settle();
+	}
+
 	// Slice 7: a repository's layer (spec section 11).
 	void test_repository(harness& aHarness)
 	{
@@ -728,6 +808,7 @@ auto main(int aArgc, char** aArgv) -> int
 	test_library_actions(harnessed);
 	test_add_to_headings(harnessed);
 	test_conditions(harnessed);
+	test_patterns_present_while_editing(harnessed);
 	test_repository(harnessed);
 	test_saving(harnessed);
 	test_system_prompts(harnessed);

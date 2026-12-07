@@ -7,6 +7,7 @@
 /// `BPR_SETUP_RENDER_DIR` set, each state is also written there as a light and
 /// a dark PNG for review.
 
+#include "../support/present_while_editing.hpp"
 #include "bpr/adapters/workspace/app_bundle_read.hpp"
 #include "bpr/application/launch_options.hpp"
 #include "bpr/qt/agent_entry_dialog.hpp"
@@ -601,6 +602,36 @@ namespace {
 		test.button(QStringLiteral("agentSetupUseClone"))->click();
 		expect(test.Intents.back() == "clone:/Users/me/src/engine-old", "choosing another clone found and Link this clone links that one");
 		render(test.View, QStringLiteral("repo"));
+	}
+
+	/// RFC-BPR-0136 ([[BPR-2539]]). A folder being typed into the link card
+	/// stays when the setup is presented again.
+	void test_folder_line_present_while_editing()
+	{
+		auto test               = fixture{ };
+		test.Setup.State.Rows   = { row(core::setup_agent::claude_code, "/opt/homebrew/bin/claude", core::agent_found_how::on_path) };
+		test.Setup.State.Chosen = core::setup_agent::claude_code;
+		test.Clones.Suggestions = { "/Users/me/Documents/GitHub" };
+		test.show();
+		auto pattern         = bpr::tests::present_while_editing_case{ };
+		pattern.View         = "agent_setup_view folder";
+		pattern.Typed        = QDir::toNativeSeparators(QDir::homePath() + QStringLiteral("/clones"));
+		pattern.Editor       = [&test] { return test.View.findChild<QLineEdit*>(QStringLiteral("agentSetupFolderPath")); };
+		pattern.PresentAgain = [&test] { test.show(); };
+		pattern.Commit       = [&test] {
+			if (auto* const add = test.View.findChild<QPushButton*>(QStringLiteral("agentSetupFolderAdd")); add != nullptr) {
+				add->click();
+			}
+		};
+		pattern.Committed = [&test]() -> std::optional<QString> {
+			if (test.Intents.empty() || !test.Intents.back().starts_with("folder:")) {
+				return std::nullopt;
+			}
+			return QString::fromStdString(test.Intents.back().substr(7U));
+		};
+		for (const auto& failure : bpr::tests::check_present_while_editing(pattern)) {
+			expect(false, failure);
+		}
 	}
 
 	void test_check_and_ready()
@@ -1925,6 +1956,7 @@ auto main(int argc, char** argv) -> int
 	test_change_keeps_the_current_agent();
 	test_the_list_follows_settings();
 	test_repository_states();
+	test_folder_line_present_while_editing();
 	test_check_and_ready();
 	test_settings_rows();
 	test_settings_rows_select_open_remove_reorder();

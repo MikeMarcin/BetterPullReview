@@ -9,7 +9,9 @@
 #include "bpr/qt/agent_entry_dialog.hpp"
 #include "bpr/qt/elapsed_words_label.hpp"
 #include <QColor>
+#include <QLineEdit>
 #include <QPalette>
+#include <QPointer>
 #include <QString>
 
 #include <QWidget>
@@ -143,6 +145,9 @@ namespace bpr::qt {
 		/// The entry of the card picked with `Picked`; 0 for a found agent.
 		std::uint32_t              PickedEntry = 0U;
 		std::optional<std::string> PickedClone;
+		/// RFC-BPR-0136 ([[BPR-2539]]). The folder line typed into, kept by a
+		/// rebuild for the same card.
+		QPointer<QLineEdit> KeptFolder;
 		/// [[BPR-1879]]. Which no-clone card the reviewer chose; none chosen
 		/// is the first offered (Use my clone when it is).
 		enum class no_clone_pick : std::uint8_t { link,

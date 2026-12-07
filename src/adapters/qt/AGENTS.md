@@ -59,6 +59,20 @@ themes, rendering mechanics, and event translation.
   `qt_button_faces_cocoa` measure every such button against its painted face.
 - Preserve local expansion and selection across incremental accepted
   refreshes whenever the semantic identity still exists.
+- Presentation preserves what the user is holding (RFC-BPR-0136). A view
+  that rebuilds widgets for a new presentation carries the user-owned
+  transient state of the same stable identity into the rebuilt widget: editor
+  text, cursor and selection, scroll position, and whether it is being
+  edited. Stored state replaces it only when the identity changed or the user
+  committed or cancelled. Every view that both rebuilds on `present()` and
+  hosts an editor has a present-while-editing case
+  (`tests/support/present_while_editing.hpp`): type, move the cursor, deliver
+  an unrelated presentation, and check that all of it survived and that
+  commit sends the typed text. `src/held_editor.hpp` does the carrying:
+  `hold_line`/`restore_line` and `hold_text`/`restore_text` copy the state,
+  and `keep_line`/`adopt_line`/`show_kept`/`drop_line` keep the editor itself
+  across the rebuild. A secret (a token) is always kept, never copied into
+  another `QString`.
 - No drawer ever pans sideways (owner, look workflow-v002: "This should be a
   rule by now"). Every drawer tab fits the drawer's narrowest width: labels
   wrap, a row of controls that may not fit is a `detail::wrapping_row`

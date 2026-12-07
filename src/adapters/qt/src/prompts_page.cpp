@@ -8,6 +8,7 @@
 #include "bpr/qt/quiet_tool_button.hpp"
 #include "bpr/qt/writing_hooks_panel.hpp"
 #include "conversation_glyphs.hpp"
+#include "held_editor.hpp"
 #include "pull_request_overview_support.hpp"
 
 #include <QAbstractItemView>
@@ -2183,18 +2184,30 @@ namespace bpr::qt {
 
 	void prompts_page::rebuild_conditions()
 	{
+		// RFC-BPR-0136 ([[BPR-2539]]). Patterns being typed stay, cursor and
+		// focus too, when the conditions are drawn again for another reason.
+		if (auto* const holder = Conditions->parentWidget(); holder != nullptr) {
+			for (auto* const patterns : holder->findChildren<QLineEdit*>(QStringLiteral("promptsConditionPatterns"))) {
+				if (patterns->isModified()) {
+					detail::keep_line(KeptPatterns.emplace_back(), patterns, *this);
+				}
+			}
+		}
 		while (auto* const item = Conditions->takeAt(0)) {
 			retire(item);
 		}
 		const auto* const macro = Selected ? find(*Selected) : nullptr;
-		if (macro == nullptr) {
-			return;
+		if (macro != nullptr) {
+			if (!core::prompt_has_conditions(macro->Body)) {
+				Conditions->addWidget(secondary(tr("None: it is offered wherever it is placed."), Conditions->parentWidget()));
+			}
+			const auto body = macro->Body;
+			add_group_rows(*Conditions, body, { });
 		}
-		if (!core::prompt_has_conditions(macro->Body)) {
-			Conditions->addWidget(secondary(tr("None: it is offered wherever it is placed."), Conditions->parentWidget()));
+		for (auto& kept : KeptPatterns) {
+			detail::drop_line(kept);
 		}
-		const auto body = macro->Body;
-		add_group_rows(*Conditions, body, { });
+		KeptPatterns.clear();
 	}
 
 	void prompts_page::add_group_rows(QVBoxLayout& aColumn, const core::prompt_macro_body& aBody, const core::prompt_condition_path& aPath)
@@ -2261,14 +2274,27 @@ namespace bpr::qt {
 					connect(polarity, &QComboBox::activated, this, [edit](const int aIndex) { edit([aIndex](core::prompt_condition& aCondition) { aCondition.Negated = aIndex == 1; }); });
 				}
 				if (patterned) {
-					auto* const patterns = new QLineEdit{ row };
-					auto        joined   = QStringList{ };
-					for (const auto& pattern : condition.Patterns) {
-						joined << QString::fromStdString(pattern);
+					const auto patternKey = QString::fromStdString(id) + QLatin1Char('/') + key;
+					auto*      patterns   = static_cast<QLineEdit*>(nullptr);
+					for (auto& kept : KeptPatterns) {
+						if (kept && kept->property("promptsPatternKey").toString() == patternKey) {
+							patterns = detail::adopt_line(kept, *row, *this);
+							break;
+						}
 					}
-					patterns->setText(joined.join(QStringLiteral(", ")));
-					patterns->setPlaceholderText(tr("src/**, *.cpp"));
+					if (patterns == nullptr) {
+						patterns = new QLineEdit{ row };
+						patterns->setObjectName(QStringLiteral("promptsConditionPatterns"));
+						patterns->setProperty("promptsPatternKey", patternKey);
+						auto joined = QStringList{ };
+						for (const auto& pattern : condition.Patterns) {
+							joined << QString::fromStdString(pattern);
+						}
+						patterns->setText(joined.join(QStringLiteral(", ")));
+						patterns->setPlaceholderText(tr("src/**, *.cpp"));
+					}
 					settings->addWidget(patterns, 1);
+					detail::show_kept(*patterns);
 					connect(patterns, &QLineEdit::editingFinished, this, [edit, patterns] {
 						const auto parsed = core::parse_prompt_patterns(patterns->text().toStdString());
 						edit([&parsed](core::prompt_condition& aCondition) { aCondition.Patterns = parsed; });

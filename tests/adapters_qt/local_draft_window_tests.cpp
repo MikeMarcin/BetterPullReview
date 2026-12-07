@@ -7,6 +7,7 @@
 /// and Escape in a list clears it; the draft's additions stand in the pull
 /// request window's own slots (Local Changes a tab beside Files and Search).
 
+#include "../support/present_while_editing.hpp"
 #include "bpr/application/local_changes_host.hpp"
 #include "bpr/application/local_draft_workbench.hpp"
 #include "bpr/application/window_review_restoration_ports.hpp"
@@ -415,6 +416,55 @@ namespace {
 		expect(window.home_selected_rows() == 0 && drafts->selectedItems().isEmpty() && recents->selectedItems().isEmpty(), "Escape clears Home's selection");
 		std::cout << "home-selects-one-row:pass\n";
 	}
+
+	/// RFC-BPR-0136 ([[BPR-2539]]). An answer being typed into an action
+	/// that asked a question stays when the draft is presented again.
+	void a_workflow_answer_stays_while_presented()
+	{
+		auto area        = qt::local_draft_workflow_area{ };
+		auto handedOff   = std::optional<QString>{ };
+		auto dispatch    = qt::local_draft_workflow_dispatch{ };
+		dispatch.HandOff = [&handedOff](const std::string& /*aId*/, const std::string& aAnswer) { handedOff = QString::fromStdString(aAnswer); };
+		area.set_dispatch(std::move(dispatch));
+		auto checklist = core::author_checklist{ };
+		auto row       = core::checklist_row{ };
+		row.Id         = "context";
+		row.Task       = "Gather context";
+		row.Mark       = core::checklist_mark::in_hand;
+		checklist.Rows.push_back(row);
+		checklist.Drafted = true;
+		area.present_checklist(checklist, core::author_case::local_draft);
+		auto projection    = application::local_draft_workbench_projection{ };
+		auto action        = application::local_draft_workflow_action_view{ };
+		action.Action.Id   = "context";
+		action.Action.Task = "Gather context";
+		auto record        = core::workflow_action_record{ };
+		record.Action      = "context";
+		record.State       = core::workflow_action_state::awaiting_input;
+		action.Record      = record;
+		projection.Workflow.Actions.push_back(action);
+		area.present(projection);
+		area.resize(520, 600);
+		area.show();
+		QApplication::processEvents();
+		auto pattern         = bpr::tests::present_while_editing_case{ };
+		pattern.View         = "local_draft_workflow_area answer";
+		pattern.Editor       = [&area] { return area.findChild<QLineEdit*>(QStringLiteral("localDraftWorkflowAnswer")); };
+		pattern.PresentAgain = [&area, &projection] {
+			projection.Busy = !projection.Busy;
+			area.present(projection);
+		};
+		pattern.Commit = [&area] {
+			if (auto* const proceed = area.findChild<QPushButton*>(QStringLiteral("localDraftWorkflowContinue")); proceed != nullptr) {
+				proceed->click();
+			}
+		};
+		pattern.Committed = [&handedOff] { return handedOff; };
+		for (const auto& failure : bpr::tests::check_present_while_editing(pattern)) {
+			expect(false, failure);
+		}
+		std::cout << "workflow-answer-present-while-editing:pass\n";
+	}
 }
 
 auto main(int argc, char** argv) -> int
@@ -425,6 +475,7 @@ auto main(int argc, char** argv) -> int
 	home_selects_one_row();
 	an_associated_draft_is_on_github();
 	an_unpublished_drafts_push_is_behind_show_command();
+	a_workflow_answer_stays_while_presented();
 	std::cout << "local-draft-window:pass\n";
 	return EXIT_SUCCESS;
 }

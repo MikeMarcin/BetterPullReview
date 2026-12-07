@@ -6,6 +6,7 @@
 #include "bpr/qt/elapsed_words_label.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
 
+#include "held_editor.hpp"
 #include "setup_step_parts.hpp"
 
 #include <QApplication>
@@ -607,6 +608,11 @@ namespace bpr::qt {
 
 	void agent_setup_view::rebuild()
 	{
+		// RFC-BPR-0136 ([[BPR-2539]]). A folder typed into the link card
+		// stays, cursor and focus too, when the setup is presented again.
+		if (auto* const folder = findChild<QLineEdit*>(QStringLiteral("agentSetupFolderPath")); folder != nullptr && folder->isModified()) {
+			detail::keep_line(KeptFolder, folder, *this);
+		}
 		while (auto* const item = Steps->takeAt(0)) {
 			if (auto* const widget = item->widget()) {
 				// Out of the view at once, so nothing finds a step that is
@@ -627,6 +633,7 @@ namespace bpr::qt {
 		Footer->setVisible(!loading);
 		setAccessibleName(loading ? Loading->accessibleName() : tr("Set up an agent"));
 		if (loading) {
+			detail::drop_line(KeptFolder);
 			return;
 		}
 		struct step
@@ -750,6 +757,8 @@ namespace bpr::qt {
 			}
 			Steps->addWidget(block);
 		}
+		// A kept folder line the new steps have no place for goes.
+		detail::drop_line(KeptFolder);
 	}
 
 	void agent_setup_view::build_agent(QVBoxLayout& aBody)
@@ -1034,15 +1043,21 @@ namespace bpr::qt {
 				// browsed, the likeliest found already in the line.
 				auto* const line = new QHBoxLayout{ };
 				line->setSpacing(6);
-				folderLine = new QLineEdit{ box };
-				folderLine->setObjectName(QStringLiteral("agentSetupFolderPath"));
-				folderLine->setPlaceholderText(QDir::toNativeSeparators(QStringLiteral("~/Documents/GitHub")));
-				folderLine->setAccessibleName(tr("The folder your clones are in"));
+				folderLine = detail::adopt_line(KeptFolder, *box, *this);
+				if (folderLine == nullptr) {
+					folderLine = new QLineEdit{ box };
+					folderLine->setObjectName(QStringLiteral("agentSetupFolderPath"));
+					folderLine->setPlaceholderText(QDir::toNativeSeparators(QStringLiteral("~/Documents/GitHub")));
+					folderLine->setAccessibleName(tr("The folder your clones are in"));
+					if (!Clones.Suggestions.empty()) {
+						folderLine->setText(shown_path(Clones.Suggestions.front()));
+					}
+				}
 				if (!Clones.Suggestions.empty()) {
-					folderLine->setText(shown_path(Clones.Suggestions.front()));
 					folderLine->setToolTip(tr("Found on this computer: %1").arg(text_of(Clones.Suggestions.front())));
 				}
 				line->addWidget(folderLine, 1);
+				detail::show_kept(*folderLine);
 				auto* const browse = new quiet_push_button{ tr("Browse…"), box };
 				browse->setObjectName(QStringLiteral("agentSetupFolderBrowse"));
 				connect(browse, &QPushButton::clicked, this, [this, edit = folderLine] {

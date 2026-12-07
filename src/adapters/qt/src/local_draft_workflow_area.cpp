@@ -5,6 +5,7 @@
 
 #include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/author_worktree_dialog.hpp"
+#include "held_editor.hpp"
 #include "wrapping_row.hpp"
 
 #include <QButtonGroup>
@@ -562,6 +563,13 @@ namespace bpr::qt {
 
 	void local_draft_workflow_area::rebuild()
 	{
+		// RFC-BPR-0136 ([[BPR-2539]]). An answer being typed stays, cursor
+		// and focus too, when the draft is presented again.
+		for (auto* const answer : findChildren<QLineEdit*>(QStringLiteral("localDraftWorkflowAnswer"))) {
+			if (answer->isModified()) {
+				detail::keep_line(KeptAnswers.emplace_back(), answer, *this);
+			}
+		}
 		while (auto* const item = Rows->takeAt(0)) {
 			if (auto* const widget = item->widget(); widget == PublisherRow) {
 				// The publisher choice is the tab's own; it only visits the rows.
@@ -932,12 +940,23 @@ namespace bpr::qt {
 			if (recordState == core::workflow_action_state::awaiting_input) {
 				auto* const answerRow = new detail::wrapping_row{ nullptr, 6, 4 };
 				answerRow->setContentsMargins(row_indent, 0, 0, 0);
-				auto* const answer = new QLineEdit{ group };
-				answer->setObjectName(QStringLiteral("localDraftWorkflowAnswer"));
-				answer->setAccessibleName(QObject::tr("Your answer"));
-				answer->setPlaceholderText(QObject::tr("Your answer"));
-				answer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+				auto* answer = static_cast<QLineEdit*>(nullptr);
+				for (auto& kept : KeptAnswers) {
+					if (kept && kept->property("localDraftWorkflowActionId").toString() == text_of(id)) {
+						answer = detail::adopt_line(kept, *group, *this);
+						break;
+					}
+				}
+				if (answer == nullptr) {
+					answer = new QLineEdit{ group };
+					answer->setObjectName(QStringLiteral("localDraftWorkflowAnswer"));
+					answer->setProperty("localDraftWorkflowActionId", text_of(id));
+					answer->setAccessibleName(QObject::tr("Your answer"));
+					answer->setPlaceholderText(QObject::tr("Your answer"));
+					answer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+				}
 				answerRow->addWidget(answer);
+				detail::show_kept(*answer);
 				auto* const proceed = new QPushButton{ QObject::tr("Continue"), group };
 				proceed->setObjectName(QStringLiteral("localDraftWorkflowContinue"));
 				answerRow->addWidget(proceed);
@@ -950,6 +969,10 @@ namespace bpr::qt {
 			}
 			Rows->addWidget(group);
 		}
+		for (auto& kept : KeptAnswers) {
+			detail::drop_line(kept);
+		}
+		KeptAnswers.clear();
 		Actions->setVisible(!Checklist.Rows.empty());
 	}
 

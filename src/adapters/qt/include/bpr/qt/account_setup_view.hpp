@@ -5,6 +5,8 @@
 #include "bpr/core/account_setup.hpp"
 #include "bpr/qt/sensitive_text_input.hpp"
 
+#include <QLineEdit>
+#include <QPointer>
 #include <QString>
 #include <QWidget>
 
@@ -87,12 +89,16 @@ namespace bpr::qt {
 		core::account_setup_server            PickedServer = core::account_setup_server::github_com;
 		QString                               EnterpriseHost;
 		QString                               TokenNotice;
-		QPushButton*                          Close = nullptr;
-		QLabel*                               Title = nullptr;
-		QString                               LastAnnouncement;
-		std::uint64_t                         Announcements = 0U;
-		QVBoxLayout*                          Steps         = nullptr;
-		QLabel*                               Intro         = nullptr;
+		/// RFC-BPR-0136 ([[BPR-2539]]). The token and host editors a rebuild
+		/// keeps for the same step: the token itself, never a copy of it.
+		QPointer<QLineEdit> KeptToken;
+		QPointer<QLineEdit> KeptHost;
+		QPushButton*        Close = nullptr;
+		QLabel*             Title = nullptr;
+		QString             LastAnnouncement;
+		std::uint64_t       Announcements = 0U;
+		QVBoxLayout*        Steps         = nullptr;
+		QLabel*             Intro         = nullptr;
 	};
 } // namespace bpr::qt
 

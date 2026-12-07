@@ -5,6 +5,8 @@
 #include "bpr/core/prompt_editor.hpp"
 #include "bpr/core/prompt_surfaces.hpp"
 
+#include <QLineEdit>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -246,54 +248,57 @@ namespace bpr::qt {
 		QString                                                     Refusal;
 		std::array<QListWidget*, core::prompt_surface_count>        Lists{ };
 		/// Which condition rows are open, by their place in the tree.
-		QSet<QString>   OpenConditions;
-		QToolButton*    UndoButton    = nullptr;
-		QToolButton*    RedoButton    = nullptr;
-		QWidget*        WhenUnmetRow  = nullptr;
-		QToolButton*    UnmetHide     = nullptr;
-		QToolButton*    UnmetDisable  = nullptr;
-		QComboBox*      PromptsFor    = nullptr;
-		QLabel*         Caption       = nullptr;
-		QLineEdit*      Search        = nullptr;
-		QButtonGroup*   Filters       = nullptr;
-		QListWidget*    LibraryList   = nullptr;
-		QStackedWidget* EditorPages   = nullptr;
-		QLineEdit*      Name          = nullptr;
-		QLabel*         BuiltInTag    = nullptr;
-		QToolButton*    AsQuestion    = nullptr;
-		QToolButton*    AsFindings    = nullptr;
-		QPlainTextEdit* Text          = nullptr;
-		QWidget*        ResultBox     = nullptr;
-		QToolButton*    ResultToggle  = nullptr;
-		QWidget*        ResultBody    = nullptr;
-		QPlainTextEdit* ResultText    = nullptr;
-		QLabel*         ActionNote    = nullptr;
-		QWidget*        InsertRow     = nullptr;
-		QLabel*         Bytes         = nullptr;
-		QToolButton*    MatchAll      = nullptr;
-		QToolButton*    MatchAny      = nullptr;
-		QToolButton*    MatchNone     = nullptr;
-		QPushButton*    AddCondition  = nullptr;
-		QVBoxLayout*    Conditions    = nullptr;
-		QLabel*         Problems      = nullptr;
-		QPushButton*    AddTo         = nullptr;
-		QPushButton*    Duplicate     = nullptr;
-		QPushButton*    Reset         = nullptr;
-		QLabel*         OnSurfaces    = nullptr;
-		QLabel*         SavedLabel    = nullptr;
-		QLabel*         Status        = nullptr;
-		QTimer*         Typing        = nullptr;
-		QBoxLayout*     ToolsRow      = nullptr;
-		QBoxLayout*     FilterLine    = nullptr;
-		QBoxLayout*     SegmentsLine  = nullptr;
-		QWidget*        Segments      = nullptr;
-		QLabel*         LibraryTitle  = nullptr;
-		QPushButton*    NewPrompt     = nullptr;
-		QPushButton*    Restore       = nullptr;
-		QWidget*        EditorFrame   = nullptr;
-		QBoxLayout*     Body          = nullptr;
-		QBoxLayout*     EditorColumns = nullptr;
-		QWidget*        RightBox      = nullptr;
+		QSet<QString> OpenConditions;
+		/// RFC-BPR-0136 ([[BPR-2539]]). Patterns being typed, kept by a
+		/// rebuild of the conditions for the same condition.
+		std::vector<QPointer<QLineEdit>> KeptPatterns;
+		QToolButton*                     UndoButton    = nullptr;
+		QToolButton*                     RedoButton    = nullptr;
+		QWidget*                         WhenUnmetRow  = nullptr;
+		QToolButton*                     UnmetHide     = nullptr;
+		QToolButton*                     UnmetDisable  = nullptr;
+		QComboBox*                       PromptsFor    = nullptr;
+		QLabel*                          Caption       = nullptr;
+		QLineEdit*                       Search        = nullptr;
+		QButtonGroup*                    Filters       = nullptr;
+		QListWidget*                     LibraryList   = nullptr;
+		QStackedWidget*                  EditorPages   = nullptr;
+		QLineEdit*                       Name          = nullptr;
+		QLabel*                          BuiltInTag    = nullptr;
+		QToolButton*                     AsQuestion    = nullptr;
+		QToolButton*                     AsFindings    = nullptr;
+		QPlainTextEdit*                  Text          = nullptr;
+		QWidget*                         ResultBox     = nullptr;
+		QToolButton*                     ResultToggle  = nullptr;
+		QWidget*                         ResultBody    = nullptr;
+		QPlainTextEdit*                  ResultText    = nullptr;
+		QLabel*                          ActionNote    = nullptr;
+		QWidget*                         InsertRow     = nullptr;
+		QLabel*                          Bytes         = nullptr;
+		QToolButton*                     MatchAll      = nullptr;
+		QToolButton*                     MatchAny      = nullptr;
+		QToolButton*                     MatchNone     = nullptr;
+		QPushButton*                     AddCondition  = nullptr;
+		QVBoxLayout*                     Conditions    = nullptr;
+		QLabel*                          Problems      = nullptr;
+		QPushButton*                     AddTo         = nullptr;
+		QPushButton*                     Duplicate     = nullptr;
+		QPushButton*                     Reset         = nullptr;
+		QLabel*                          OnSurfaces    = nullptr;
+		QLabel*                          SavedLabel    = nullptr;
+		QLabel*                          Status        = nullptr;
+		QTimer*                          Typing        = nullptr;
+		QBoxLayout*                      ToolsRow      = nullptr;
+		QBoxLayout*                      FilterLine    = nullptr;
+		QBoxLayout*                      SegmentsLine  = nullptr;
+		QWidget*                         Segments      = nullptr;
+		QLabel*                          LibraryTitle  = nullptr;
+		QPushButton*                     NewPrompt     = nullptr;
+		QPushButton*                     Restore       = nullptr;
+		QWidget*                         EditorFrame   = nullptr;
+		QBoxLayout*                      Body          = nullptr;
+		QBoxLayout*                      EditorColumns = nullptr;
+		QWidget*                         RightBox      = nullptr;
 	};
 } // namespace bpr::qt
 
