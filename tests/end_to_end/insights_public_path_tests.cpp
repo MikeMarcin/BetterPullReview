@@ -485,9 +485,24 @@ try {
 	until([&] { return shell->findChild<QLabel*>(QStringLiteral("insightsWork1"))->text() == QStringLiteral("7"); }, "Work fixture snapshot is ready");
 	const auto debugWork = adapters::sqlite::make_insights_storage(root, [] { return std::vector<application::insights_storage_row>{ }; })->work(QDateTime::currentSecsSinceEpoch()).Ranges[0];
 	std::cout << "work-latency:count=" << debugWork.Latencies << " stalls=" << debugWork.Stalls << " longest=" << debugWork.LongestMicroseconds << "\n";
+#if defined(NDEBUG)
 	until([&] { return shell->findChild<QLabel*>(QStringLiteral("insightsWork0"))->text() == QStringLiteral("1"); }, "real250ms main-thread block becomes exactly one stall through the public snapshot path");
 	const auto observedWork = adapters::sqlite::make_insights_storage(root, [] { return std::vector<application::insights_storage_row>{ }; })->work(QDateTime::currentSecsSinceEpoch()).Ranges[0];
 	expect(observedWork.Stalls == 1 && observedWork.LongestMicroseconds >= 240000 && observedWork.LongestMicroseconds < 330000, "stall reports the actual250ms busy turn and excludes idle wait");
+#else
+	// [[BPR-2531]]. The detector ends a turn only at the dispatcher's awake
+	// and aboutToBlock signals, which never fire inside the sleeping handler,
+	// and Windows Debug's 258 ms longest stall covers the whole 250 ms block:
+	// its second stall is another turn over 100 ms, a real Debug stall, not a
+	// piece of the block. The exact count and the upper bound are timing, which
+	// Debug does not gate (owner, 2026-10-26); Debug still needs the block.
+	until([&] { return shell->findChild<QLabel*>(QStringLiteral("insightsWork0"))->text().toULongLong() >= 1; }, "real250ms main-thread block becomes at least one stall through the public snapshot path");
+	const auto observedWork = adapters::sqlite::make_insights_storage(root, [] { return std::vector<application::insights_storage_row>{ }; })->work(QDateTime::currentSecsSinceEpoch()).Ranges[0];
+	expect(observedWork.Stalls >= 1 && observedWork.LongestMicroseconds >= 240000, "Debug: the actual250ms busy turn is reported as a stall");
+	until([&] { return shell->findChild<QLabel*>(QStringLiteral("insightsWork0"))->text() == QString::number(observedWork.Stalls); }, "Debug: the public snapshot shows the stored stall count");
+	std::cout << "insights-stall-timing:nongating-debug exact_one=" << (observedWork.Stalls == 1) << " stalls=" << observedWork.Stalls << " longest=" << observedWork.LongestMicroseconds
+			  << " under_330ms=" << (observedWork.LongestMicroseconds < 330000) << '\n';
+#endif
 	auto* workFacts = shell->findChild<QTableWidget*>(QStringLiteral("insightsWorkFacts"));
 	auto* slowFiles = shell->findChild<QTableWidget*>(QStringLiteral("insightsSlowFiles"));
 	expect(workFacts->item(2, 1)->text() == QStringLiteral("1") && workFacts->item(3, 1)->text() == QStringLiteral("1") && workFacts->item(4, 1)->text() == QStringLiteral("1"), "three diff limits appear under their own rows");
