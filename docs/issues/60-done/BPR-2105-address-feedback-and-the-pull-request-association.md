@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2105"
 title: "Address feedback and the pull request association"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0122"]
 depends_on: ["BPR-2021", "BPR-2030"]
 metadata: {"criteria":["AC01","AC02","AC03"],"milestone_plan":{"id":"address-review-feedback-v1","path":"docs/rfcs/plans/address-review-feedback-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2105--BPR-2114--75fe99c5f481.json","imported_from":"docs/rfcs/assets/address-review-feedback-v1/cards/DRAFT-0001-address-feedback-and-the-pull-request-association.md"}
+acceptance: [{"criterion":"AC01","outcome":"pass","revision":"e29365457","evidence":{"kind":"command","detail":"core_address_feedback (a Returned row and an authored header with the same facts offer it; another author's pull request, an ignored row and a local-only draft offer none); qt_review_landing_model, qt_home_list_scale_100/125/200, qt_workbench_window_scale_100; application_address_feedback_public_path prints ATTENDED_ADDRESS_FEEDBACK_OFFERED header=1 menu=1. The press dispatches only open-draft or choose-worktree; no agent effect is reachable from it"}},{"criterion":"AC02","outcome":"pass","revision":"e29365457","evidence":{"kind":"command","detail":"application_address_feedback_public_path: matching and ahead create the associated draft and open Author on Feedback, and a second press reopens it without a folder; wrong branch and wrong repository are refused with no draft; the worktree's branch, head, status and refs are equal before and after in all six cases"}},{"criterion":"AC03","outcome":"pass","revision":"e29365457","evidence":{"kind":"command","detail":"core_address_feedback head states; the public path labels same and ahead with the commits, and refuses behind and diverged as a recovery naming both short commits and saying it moves no branch and fetches nothing; qt_drawer_surfaces_fit_scale_100/125/200 shows an associated diverged draft's recovery on Feedback"}}]
 ---
 
 # Address feedback and the pull request association
