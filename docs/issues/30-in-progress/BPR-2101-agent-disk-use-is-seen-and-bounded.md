@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2101"
 title: "Agent workspaces and scratch folders: disk use in Insights, cleanup in Settings and by pull request state"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0096", "RFC-BPR-0104"]
 metadata: {"reservation":"docs/issues/_reservations/BPR-2101--BPR-2101--44805dfe5f1b.json","origin":"owner look e97c6a3d (RFC-BPR-0104-AC03-bound, Reject), 2026-11-11","related_cards":["BPR-2007"]}
 depends_on: []
