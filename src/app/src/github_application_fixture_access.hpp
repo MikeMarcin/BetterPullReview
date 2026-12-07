@@ -2319,6 +2319,10 @@ namespace bpr::app::detail {
 		/// ending with `course_modality_facts`: `COURSE_MODALITY_WITHHOLDS` when
 		/// the modality has settled but withholds a surface the step needs, and
 		/// `COURSE_MODALITY_STALLED` when the window and the host never agreed.
+		/// [[BPR-2532]]: when they agree and only host work already in flight
+		/// is outstanding (a load or diff read the press overlapped), it waits
+		/// up to thirty seconds from the press before `COURSE_MODALITY_STALLED`
+		/// with `waiting_for=host_work`.
 		[[nodiscard]] static auto enter_course_modality(
 			github_application&   aApplication,
 			course_modality_step& aStep) -> course_modality_result;

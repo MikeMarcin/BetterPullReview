@@ -10,6 +10,7 @@
 /// writes no line twice. The fixture GitHub records what it received.
 
 #include "../../src/app/src/github_application_fixture_access.hpp"
+#include "agent_setup_ready.hpp"
 #include "bpr/core/agent_suggestion_range.hpp"
 #include "bpr/core/suggestion_draft.hpp"
 #include "bpr/qt/agent_launch_panel.hpp"
@@ -67,23 +68,11 @@ namespace {
 	}
 
 	/// The Agent tab's setup finds the fixture `codex` and its Check passes,
-	/// as a person's does.
+	/// as a person's does ([[BPR-2532]]: a failed check is pressed again).
 	void agent_ready(qt::workbench_window& aWindow)
 	{
-		aWindow.open_agent_question();
-		auto*      tab   = aWindow.agent_tab();
-		const auto ready = [tab] { return tab->setup_readiness() == qt::agent_setup_readiness::ready; };
-		wait([tab] { return tab->setup_readiness() != qt::agent_setup_readiness::checking; }, "the agent setup looks for agents");
-		if (!ready()) {
-			aWindow.open_agent_setup();
-			const auto check = [&aWindow] {
-				auto* const button = aWindow.agent_setup()->findChild<QPushButton*>(QStringLiteral("agentSetupCheck"));
-				return button != nullptr && button->isVisible() && button->isEnabled() ? button : nullptr;
-			};
-			wait([&] { return check() != nullptr; }, "the setup offers Check it works on the fixture codex");
-			check()->click();
-			wait(ready, "Check it works passes on the fixture codex");
-			aWindow.open_agent_question();
+		if (const auto failure = e2e::finish_agent_setup(aWindow, e2e::agent_setup_first_check::course, "fixture codex")) {
+			throw std::runtime_error{ *failure };
 		}
 		auto* const selector = aWindow.agent_panel()->profile_selector();
 		wait([selector] { return selector->findData(QVariant::fromValue<qulonglong>(core::codex_jsonl_profile_id.value())) >= 0; }, "the fixture codex is offered");

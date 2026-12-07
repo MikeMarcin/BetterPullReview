@@ -4375,8 +4375,13 @@ function(bpr_verify_app_source_tree app_source_root)
 	# turns. One read made conditional: no grant, provider, transport,
 	# mutation or publication change; the mutation-branch digests are
 	# unchanged.
+	# [[BPR-2532]] reseal: fixture_course_modality.cpp (tests-only) waits up
+	# to thirty seconds for host work already in flight once the window and
+	# host agree on a course's modality, and names it waiting_for=host_work.
+	# No grant, provider, transport, mutation or publication change; the
+	# other two digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "5f70f8ac647fd477d304640bd6d199c7c5d1bf35086c3c3a62546a230e49c734"
+        "ae9c7580cc92d7836158a306bfcd9a2efb5429377293dfba6b493f1f1c33375d"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

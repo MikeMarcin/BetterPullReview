@@ -77,6 +77,21 @@ namespace bpr::app {
 		/// budget. The floor of calls keeps one long tick from reading as a stall.
 		inline constexpr auto course_modality_wait = std::chrono::milliseconds{ 5'000 };
 
+		/// \brief [[BPR-2532]]. How long host work may stay outstanding once
+		/// the window and the host agree on the modality and its drawers.
+		///
+		/// \details What is then outstanding is host work already in flight
+		/// when the strip was pressed, not the modality's: a course that
+		/// presses while the pull request loads (the private-review course)
+		/// waits here for that load or the first diff read as well as the
+		/// drawer store. In the 0.5.5 build 151 Windows Release suite the
+		/// window and host agreed on Review with every needed surface shown
+		/// and one request still outstanding at five seconds; it passed alone.
+		/// The five-second bound still names a window and host that never
+		/// agree. This one is measured from the same press, so it cannot
+		/// restart, and stays well inside every course's run budget.
+		inline constexpr auto course_modality_host_work_wait = std::chrono::milliseconds{ 30'000 };
+
 		inline constexpr std::size_t course_modality_wait_floor = 16U;
 
 		[[nodiscard]] auto course_core_modality(const qt::review_modality aModality) noexcept
@@ -283,13 +298,13 @@ namespace bpr::app {
 								const core::workbench_drawer_state      aHost) {
 			return aPanel != nullptr && aPanel->state() == aHost;
 		};
-		const auto settled = !window.showing_home()
+		const auto agreed = !window.showing_home()
 			&& window.current_modality() == aStep.Modality
 			&& state.Modality == course_core_modality(aStep.Modality)
 			&& agrees(window.files_drawer(), state.FilesDrawer)
 			&& agrees(window.conversations_drawer(), state.ConversationsDrawer)
-			&& agrees(window.repositories_drawer(), state.RepositoriesDrawer)
-			&& host.outstanding_requests() == 0U;
+			&& agrees(window.repositories_drawer(), state.RepositoriesDrawer);
+		const auto settled = agreed && host.outstanding_requests() == 0U;
 		// Once settled, the modality is the one the course stated and what it
 		// withholds is the product's decision. A needed surface may still be a
 		// layout pass behind the drawers, so it is waited for like the rest; at
@@ -302,13 +317,17 @@ namespace bpr::app {
 			return aStep.Result;
 		}
 		const auto waited = std::chrono::duration_cast<std::chrono::milliseconds>(now - *aStep.ChosenAt);
-		if (waited < course_modality_wait || aStep.Waits < course_modality_wait_floor) {
+		// Agreed but for host work in flight: the longer host-work bound.
+		const auto hostWork = agreed && !settled;
+		const auto cap      = hostWork ? course_modality_host_work_wait : course_modality_wait;
+		if (waited < cap || aStep.Waits < course_modality_wait_floor) {
 			return course_modality_result::pending;
 		}
-		const auto bound = QStringLiteral("waited_ms=%1 wait_cap_ms=%2 waits=%3")
+		const auto bound = QStringLiteral("waited_ms=%1 wait_cap_ms=%2 waits=%3%4")
 							   .arg(static_cast<qlonglong>(waited.count()))
-							   .arg(static_cast<qlonglong>(course_modality_wait.count()))
-							   .arg(static_cast<qulonglong>(aStep.Waits));
+							   .arg(static_cast<qlonglong>(cap.count()))
+							   .arg(static_cast<qulonglong>(aStep.Waits))
+							   .arg(hostWork ? QStringLiteral(" waiting_for=host_work") : QString{ });
 		if (settled) {
 			return report(
 				"COURSE_MODALITY_WITHHOLDS",

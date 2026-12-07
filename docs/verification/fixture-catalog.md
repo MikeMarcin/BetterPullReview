@@ -1562,7 +1562,12 @@ The step presses the strip's public modality action once, as a reviewer does.
 It answers `entered` when the window and the host agree on the modality and
 on all three drawers, with no host request outstanding, so the drawer store
 the modality causes has landed, and every needed surface is shown. Otherwise
-it fails by name after five seconds. The bound is time, not ticks, because
+it fails by name after five seconds. When the window and the host already
+agree and only host work is outstanding, work the press overlapped such as
+the pull request's load or first diff read, it waits up to thirty seconds
+from the same press and then fails as `STALLED` with `waiting_for=host_work`
+([[BPR-2532]]: a loaded Windows suite held one such request past five
+seconds). The bound is time, not ticks, because
 the automated run advances the step every 10 ms and the large-review
 benchmark every millisecond. These lines are from the negative controls
 recorded on BPR-0863:

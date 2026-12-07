@@ -15,6 +15,7 @@
 
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../../src/app/src/review_submission_fixture.hpp"
+#include "agent_setup_ready.hpp"
 #include "bpr/core/review_tour_destination.hpp"
 #include "bpr/core/tour_stop_acceptance.hpp"
 #include "bpr/qt/agent_launch_panel.hpp"
@@ -75,23 +76,12 @@ namespace {
 			saved(aEditor);
 		}
 	}
+	/// The session's Fixture agent checks by itself; Check again only after a
+	/// failed one ([[BPR-2532]]).
 	void agent_ready(qt::workbench_window& aWindow)
 	{
-		aWindow.open_agent_question();
-		auto*      tab   = aWindow.agent_tab();
-		const auto ready = [tab] { return tab->setup_readiness() == qt::agent_setup_readiness::ready; };
-		wait([tab] { return tab->setup_readiness() != qt::agent_setup_readiness::checking; }, "the agent setup looks for agents");
-		static_cast<void>(e2e::wait_until_plain(ready, std::chrono::milliseconds{ 15000 }));
-		if (!ready()) {
-			aWindow.open_agent_setup();
-			const auto check = [&aWindow] {
-				auto* const button = aWindow.agent_setup()->findChild<QPushButton*>(QStringLiteral("agentSetupCheck"));
-				return button != nullptr && button->isVisible() && button->isEnabled() ? button : nullptr;
-			};
-			wait([&] { return check() != nullptr; }, "the setup offers Check it works on the fixture agent");
-			check()->click();
-			wait(ready, "Check it works passes on the fixture agent");
-			aWindow.open_agent_question();
+		if (const auto failure = e2e::finish_agent_setup(aWindow, e2e::agent_setup_first_check::session, "fixture agent")) {
+			throw std::runtime_error{ *failure };
 		}
 		auto* const selector = aWindow.agent_panel()->profile_selector();
 		if (const auto index = selector->findText(QStringLiteral("Fixture agent"), Qt::MatchStartsWith); index >= 0) {
