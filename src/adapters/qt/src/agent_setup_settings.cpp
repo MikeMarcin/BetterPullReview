@@ -32,6 +32,7 @@
 #include <QMenu>
 #include <QPainter>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -671,8 +672,11 @@ namespace bpr::qt {
 		}
 		auto start = aPreset ? core::preset_agent_entry(*aPreset, core::codex_protocol_choice::app_server, { }) : core::agent_entry{ };
 		if (auto chosen = Editor(start, this)) {
-			Dispatch.Add(std::move(*chosen), [this](const std::optional<core::agent_entry_refusal> aRefusal) {
-				say(aRefusal ? text_of(core::describe(*aRefusal)) : tr("Added."));
+			// The answer can come later, once the saved agents are read.
+			Dispatch.Add(std::move(*chosen), [panel = QPointer{ this }](const std::optional<core::agent_entry_refusal> aRefusal) {
+				if (panel) {
+					panel->say(aRefusal ? text_of(core::describe(*aRefusal)) : tr("Added."));
+				}
 			});
 		}
 	}
