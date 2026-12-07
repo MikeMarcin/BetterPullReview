@@ -469,14 +469,25 @@ namespace {
 			core::dressed_count{ .Word = "suggestion", .Count = 2U, .Tone = core::report_tone::neutral, .First = 5U },
 			core::dressed_count{ .Word = "praise", .Count = 1U, .Tone = core::report_tone::done, .First = 9U },
 		});
-		const auto least = tally.minimumSizeHint().width();
-		const auto full  = least + qt::report_tally_pie::diameter - qt::report_tally_pie::compact_diameter;
+		// [[BPR-2335]]. Its least width is the least donut's: a larger font
+		// at the narrowest drawer once left the compact donut and its legend
+		// 1 px more than the drawer gave.
+		const auto least   = tally.minimumSizeHint().width();
+		const auto compact = least + qt::report_tally_pie::compact_diameter - qt::report_tally_pie::least_diameter;
+		const auto full    = least + qt::report_tally_pie::diameter - qt::report_tally_pie::least_diameter;
 		tally.resize(least, tally.sizeHint().height());
 		tally.show();
 		settle();
 		auto* const pie = tally.pie();
+		expect(pie->ring_diameter() == qt::report_tally_pie::least_diameter && pie->width() == qt::report_tally_pie::least_diameter + (2 * qt::report_tally_pie::lift),
+			   "at its least width the summary draws the least donut");
+		tally.resize(compact - 4, tally.height());
+		settle();
+		expect(pie->ring_diameter() == qt::report_tally_pie::compact_diameter - 4, "short of the smaller donut's room, the donut takes the room there is");
+		tally.resize(compact, tally.height());
+		settle();
 		expect(pie->ring_diameter() == qt::report_tally_pie::compact_diameter && pie->width() == qt::report_tally_pie::compact_diameter + (2 * qt::report_tally_pie::lift),
-			   "at its least width the summary draws the smaller donut");
+			   "with the smaller donut's room the summary draws the smaller donut");
 		const auto rows = tally.rows();
 		for (auto* const row : rows) {
 			const auto placed = QRect{ row->mapTo(&tally, QPoint{ }), row->size() };
@@ -652,7 +663,7 @@ namespace {
 			// against the drawer's edge it once passed only because finding
 			// cards whose rows could not wrap made the conversation 69 px
 			// wider than the drawer, and the summary with it.
-			const auto full = tally->minimumSizeHint().width() + qt::report_tally_pie::diameter - qt::report_tally_pie::compact_diameter;
+			const auto full = tally->minimumSizeHint().width() + qt::report_tally_pie::diameter - qt::report_tally_pie::least_diameter;
 			std::cout << "BPR-2344 narrowest drawer, larger font: the donut is " << tally->pie()->ring_diameter() << " px; the full one needs " << full << " of the summary's " << tally->width() << " in a " << scroll->viewport()->width()
 					  << " px drawer\n";
 			expect(fullRing() || full > tally->width(), "narrowest drawer, larger font: the donut is smaller only where the full one would not fit");

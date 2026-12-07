@@ -80,6 +80,7 @@
 #include "bpr/qt/pull_request_overview_page.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/report_chats_drawer.hpp"
+#include "bpr/qt/report_tally_view.hpp"
 #include "bpr/qt/review_submission_editor.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
 #include "bpr/qt/side_chat_panel.hpp"
@@ -89,8 +90,11 @@
 #include <QAbstractButton>
 #include <QAbstractScrollArea>
 #include <QApplication>
+#include <QComboBox>
+#include <QDateTime>
 #include <QDir>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -274,8 +278,18 @@ namespace {
 				// says what to wrap or elide: a visible part whose own minimum,
 				// where it stands, reaches past the viewport.
 				const auto* const content = scroll->widget();
-				const auto        reach   = [content](const QWidget& aPart) {
-					return aPart.mapTo(content, QPoint{ 0, 0 }).x() + std::max(aPart.minimumWidth(), aPart.minimumSizeHint().width());
+				// With the right margins of the layouts that hold it, which the
+				// content's own minimum adds ([[BPR-2335]]: a part 1 px short
+				// of the edge by itself still made the content 1 px too wide).
+				const auto reach = [content](const QWidget& aPart) {
+					auto margins = 0;
+					for (const auto* holder = aPart.parentWidget(); holder != nullptr; holder = holder->parentWidget()) {
+						margins += holder->layout() != nullptr ? holder->layout()->contentsMargins().right() : 0;
+						if (holder == content) {
+							break;
+						}
+					}
+					return aPart.mapTo(content, QPoint{ 0, 0 }).x() + std::max(aPart.minimumWidth(), aPart.minimumSizeHint().width()) + margins;
 				};
 				const auto limit = scroll->viewport()->width();
 				auto       past  = QStringList{ };
@@ -568,6 +582,15 @@ namespace {
 			splitter->move_handle(3, splitter->width() - static_cast<int>(aDrawerWidth) - splitter->handleWidth());
 			settle();
 		}
+	}
+
+	/// \brief Drags the conversations drawer, the splitter's last widget, to
+	/// \p aWidth, as a person does.
+	void drag_conversations_drawer(qt::workbench_window& aWindow, const std::uint32_t aWidth)
+	{
+		auto* const splitter = aWindow.central_splitter();
+		splitter->move_handle(3, splitter->width() - static_cast<int>(aWidth) - splitter->handleWidth());
+		settle();
 	}
 
 	void present_tour(qt::workbench_window& aWindow)
@@ -1783,6 +1806,106 @@ namespace {
 			std::cout << "pinned-card-look: " << folder.toStdString() << ", device pixel ratio " << qApp->devicePixelRatio() << '\n';
 		}
 	}
+	/// \brief A finding card the Agent tab restores with a turn, at a place.
+	[[nodiscard]] auto finding_card_at(const std::string& aPath, const std::uint32_t aLine, const std::size_t aOrdinal) -> qt::agent_restored_finding_card
+	{
+		auto card                     = qt::agent_restored_finding_card{ };
+		card.Session                  = (std::uint64_t{ 1U } << 63U) | 5U;
+		card.Ordinal                  = aOrdinal;
+		card.Finding.Path             = aPath;
+		card.Finding.Lines.Begin      = aLine - 1U;
+		card.Finding.Lines.End        = aLine;
+		card.Finding.Claim            = "The snapshot reader hashes files in the order the file system lists them.";
+		card.Finding.SuggestedComment = "issue: sort the paths before hashing so two reads of one head agree.";
+		return card;
+	}
+
+	/// \brief [[BPR-2335]]. The Agent tab holding answered turns never pans
+	/// sideways: a typed question's answer, a review report from a suggested
+	/// prompt with its summary and the cards it holds, and a turn with a
+	/// finding card the report does not hold, each with its question, times
+	/// and foot. The drawer is dragged to its narrowest width and a wide one,
+	/// in each theme, with the application font as it is and 1.6 times as
+	/// large, as a person may choose (rows wrap, as `detail::wrapping_row`
+	/// does). At 1.6 times the report's summary, its compact ring beside the
+	/// legend, made the conversation 1 px wider than the narrowest drawer.
+	void test_the_agent_tab_with_answered_turns_fits()
+	{
+		const auto report   = QStringLiteral("# Review of #17\n\n**Verdict:** Needs changes\n\nThe snapshot reader sorts most of what it hashes.\n\n"
+											 "## Must fix\n\n### issue: Submodules hash in listing order\n\n`src/snapshot_reader.cpp:12-13`\n\nTwo reads of one head can disagree.\n\n"
+											 "## Questions\n\n### question: Is the cache key stable?\n\n`src/snapshot_cache.cpp:4`\n\nIt is the digest itself?\n\n"
+											 "## Small things\n\n### nitpick: Name the sort key\n\n`src/snapshot_reader.cpp:9`\n\nA name says why.\n\n"
+											 "### suggestion: Share the path order\n\n`src/snapshot_order.cpp:2`\n\nOne helper for both readers.\n\n"
+											 "## Good\n\n### praise: Both orders are tested\n\n`tests/snapshot_reader_tests.cpp:1`\n\nThe tests read one head twice.\n");
+		const auto asked    = QDateTime{ QDate{ 2026, 11, 20 }, QTime{ 9, 41 } };
+		const auto answered = asked.addSecs(95);
+		auto       profile  = core::agent_profile{ };
+		profile.Id          = core::claude_stream_json_profile_id;
+		profile.DisplayName = "Claude Code";
+		profile.Executable  = "/usr/bin/true";
+		profile.Protocol    = core::agent_protocol::claude_stream_json;
+		const auto original = QApplication::font();
+		const auto larger   = [&original] {
+			auto font = original;
+			font.setPointSizeF(original.pointSizeF() * 1.6);
+			return font;
+		}();
+		for (const auto& [mode, name] : themes) {
+			auto                 appearance = profile_for(mode);
+			qt::workbench_window window;
+			open_review(window, appearance, 1'920, 760U);
+			window.tray_tabs()->setCurrentIndex(2);
+			window.agent_panel()->offer_profiles(std::vector{ profile });
+			settle();
+			auto* const selector = window.agent_panel()->profile_selector();
+			selector->setCurrentIndex(selector->findData(QVariant::fromValue<qulonglong>(profile.Id.value())));
+			auto* const tab = window.agent_tab();
+			tab->refresh();
+			tab->set_draft_all_dispatch([](const qt::agent_draft_all_request&, const qt::agent_draft_all_done&) { }, [](std::uint64_t, const qt::agent_draft_all_undo_done&) { });
+			tab->set_session_title(QStringLiteral("#17 Keep review snapshots deterministic"));
+			tab->present_thread({ qt::agent_thread_turn{ .Question   = QStringLiteral("What does this change do, and which files does it touch?"),
+														 .Answer     = QStringLiteral("It sorts the snapshot's files before hashing them, so two reads of one head give the same digest. It touches `src/snapshot_reader.cpp` and its tests."),
+														 .AskedAt    = asked,
+														 .AnsweredAt = answered,
+														 .Outcome    = core::agent_turn_outcome::answered },
+								  qt::agent_thread_turn{ .Question   = QStringLiteral("Review this pull request for correctness and determinism."),
+														 .Name       = QStringLiteral("Review"),
+														 .Answer     = report,
+														 .AskedAt    = asked.addSecs(300),
+														 .AnsweredAt = answered.addSecs(300),
+														 .Outcome    = core::agent_turn_outcome::answered,
+														 .Cards      = { finding_card_at("src/snapshot_reader.cpp", 12U, 0U), finding_card_at("src/snapshot_cache.cpp", 4U, 1U), finding_card_at("src/elsewhere.cpp", 50U, 2U) } },
+								  qt::agent_thread_turn{ .Question   = QStringLiteral("Is anything left unsorted?"),
+														 .Answer     = QStringLiteral("The submodule list keeps the order Git gives it, which is stable for one head."),
+														 .AskedAt    = asked.addSecs(600),
+														 .AnsweredAt = answered.addSecs(600),
+														 .Outcome    = core::agent_turn_outcome::answered,
+														 .Cards      = { finding_card_at("src/submodules.cpp", 7U, 0U) } } });
+			settle();
+			expect(tab->isVisible() && tab->turn_count() == 3U, std::string{ "the Agent tab shows its three answered turns in " } + name);
+			expect(tab->turn_report_tally(1U) != nullptr && tab->turn_report_tally(1U)->isVisible(), std::string{ "the report turn shows its summary in " } + name);
+			expect(std::ranges::any_of(tab->finding_cards(), [](const QWidget* aCard) { return aCard->isVisible(); }), std::string{ "a finding card the report does not hold is shown in " } + name);
+			// As a person does it: the drawer dragged narrow and wide again,
+			// and the font made larger and back, with the turns already shown.
+			// A layout that fits only when it is built at its width fails here.
+			struct state
+			{
+				std::uint32_t Width;
+				bool          Larger;
+			};
+			for (const auto& [width, enlarged] : { state{ 280U, false }, state{ 760U, false }, state{ 760U, true }, state{ 280U, true }, state{ 280U, false } }) {
+				QApplication::setFont(enlarged ? larger : original);
+				settle();
+				drag_conversations_drawer(window, width);
+				const auto at = std::string{ " " } + name + " at " + std::to_string(width) + (enlarged ? ", larger font" : "");
+				expect(window.conversations_drawer()->width() == static_cast<int>(width), "the drawer is dragged to its width" + at);
+				save(window, QStringLiteral("agent-answered-turns-%1-%2%3").arg(QString::fromLatin1(name)).arg(width).arg(enlarged ? QStringLiteral("-larger") : QString{ }));
+				require_drawer(*window.conversations_drawer(), "the Agent tab with answered turns" + at);
+			}
+			QApplication::setFont(original);
+			settle();
+		}
+	}
 } // namespace
 
 auto main(int argc, char** argv) -> int
@@ -1808,6 +1931,7 @@ auto main(int argc, char** argv) -> int
 	test_the_status_drawer_fits();
 	test_the_drawer_tabs_fit();
 	test_the_pinned_revision_card_fits();
+	test_the_agent_tab_with_answered_turns_fits();
 	test_the_overview_conversation_tabs_fit();
 	test_the_author_drawer_fits();
 	test_the_author_opening_sentences_are_whole();

@@ -512,7 +512,7 @@ namespace bpr::qt {
 	auto report_tally_view::minimumSizeHint() const -> QSize
 	{
 		auto least = QWidget::minimumSizeHint();
-		least.setWidth(width_for(report_tally_pie::compact_diameter));
+		least.setWidth(width_for(report_tally_pie::least_diameter));
 		return least;
 	}
 
@@ -522,7 +522,19 @@ namespace bpr::qt {
 		fit_ring();
 	}
 
-	void report_tally_view::fit_ring() { Pie->set_ring_diameter(width() >= width_for(report_tally_pie::diameter) ? report_tally_pie::diameter : report_tally_pie::compact_diameter); }
+	void report_tally_view::fit_ring()
+	{
+		if (width() >= width_for(report_tally_pie::diameter)) {
+			Pie->set_ring_diameter(report_tally_pie::diameter);
+		} else if (width() >= width_for(report_tally_pie::compact_diameter)) {
+			Pie->set_ring_diameter(report_tally_pie::compact_diameter);
+		} else {
+			// [[BPR-2335]]. Narrower than the compact ring beside its legend
+			// (a larger font at the narrowest drawer): the ring takes the room
+			// the legend leaves, never less than the least diameter.
+			Pie->set_ring_diameter(std::max(report_tally_pie::least_diameter, width() - width_for(0)));
+		}
+	}
 
 	void report_tally_view::changeEvent(QEvent* aEvent)
 	{

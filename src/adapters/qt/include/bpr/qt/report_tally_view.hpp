@@ -66,8 +66,12 @@ namespace bpr::qt {
 		static constexpr int diameter = 72;
 		/// The diameter where the drawer is too narrow for the ring at
 		/// `diameter` beside its legend.
-		static constexpr int    compact_diameter = 56;
-		static constexpr double hole             = 0.56;
+		static constexpr int compact_diameter = 56;
+		/// [[BPR-2335]]. The least diameter: where a larger font leaves even
+		/// the compact ring and its legend more than the drawer gives, the
+		/// ring takes what is left, down to this, so the drawer never pans.
+		static constexpr int    least_diameter = 36;
+		static constexpr double hole           = 0.56;
 		/// How far a highlighted slice stands out of the ring.
 		static constexpr int lift = 3;
 
