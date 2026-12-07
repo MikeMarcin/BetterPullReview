@@ -2,12 +2,12 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2245"
 title: "A review asked before the agent's setup finished answers, but shows as stopped and leaves Stop all up"
-status: "In Progress"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P1"
 platforms: ["mac", "win", "linux"]
-metadata: {"kind":"bug","mandate_revision":"v0-5-0-prerelease-targets-r1","origin":"owner report, 2026-11-17","reservation":"docs/issues/_reservations/BPR-2245--BPR-2245--6c262208afb6.json","related":["BPR-2243","BPR-2181","BPR-1876"],"acceptance":["BPR-2245:answered","BPR-2245:once","BPR-2245:stop-all","BPR-2245:cancelled"]}
+metadata: {"kind":"bug","mandate_revision":"v0-5-0-prerelease-targets-r1","origin":"owner report, 2026-11-17","reservation":"docs/issues/_reservations/BPR-2245--BPR-2245--6c262208afb6.json","related":["BPR-2243","BPR-2181","BPR-1876"],"acceptance":["BPR-2245:answered","BPR-2245:once","BPR-2245:stop-all","BPR-2245:cancelled"],"closed":"2026-12-07","unreproduced":["BPR-2245:answered","BPR-2245:once"]}
 ---
 
 # BPR-2245: A review asked before the agent's setup finished answers, but shows as stopped and leaves Stop all up
@@ -120,3 +120,18 @@ no agent stuff is running."
 ## Owner report (2026-11-17)
 
 The owner confirmed the review was started from the review bar's Ask menu. They don't think a queue was showing but can't be sure; the run is gone now. The red "Canceled" stays unreproduced. If it recurs, record what the queue showed and keep the session log.
+
+## Done, with the red ending unreproduced (2026-12-07)
+
+- `BPR-2245:stop-all`: pass (Evidence above), including the second report's
+  other-pull-request queue.
+- `BPR-2245:cancelled`: pass (`application_review_agent_runtime`).
+- `BPR-2245:answered` and `BPR-2245:once`: the owner's sequence passes through
+  the window (`application_ask_setup_review_public_path`, also slow, closed
+  at Check and already set up), but the owner's red "Canceled" ending was
+  never reproduced, and the owner could not reproduce it either (the run is
+  gone). These two are recorded as **not reproduced**, not as fixed.
+
+The board has no recurrence-only lane and Done is terminal, so a recurrence
+is a new card: record what the queue showed and keep the session log, as the
+owner's note above says, and link this card.

@@ -2,12 +2,12 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2215"
 title: "Publish 0.5.0 prerelease and full release"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0038"]
 depends_on: []
 priority: "P1"
 platforms: ["mac", "win", "linux"]
-metadata: {"external_state":"/Users/jaeger/.codex/release-runs/v0.5.0-20261116","baseline":"ce94dbe8d","authority":"Owner requested a minimally smoke-tested Mac-only prerelease, then full all-platform qualification and the 0.5.0 release, on 2026-11-16"}
+metadata: {"external_state":"/Users/jaeger/.codex/release-runs/v0.5.0-20261116","baseline":"ce94dbe8d","authority":"Owner requested a minimally smoke-tested Mac-only prerelease, then full all-platform qualification and the 0.5.0 release, on 2026-11-16","closed":"2026-12-07"}
 acceptance: []
 ---
 
@@ -901,3 +901,11 @@ match the producers' bytes and sizes; the DMG and app pass `spctl`,
 downloaded MSI on the PC; the downloaded Ubuntu signatures verify. 0.5.0 is
 Latest, not a draft or prerelease; the tag peels to `84208973a`; 0.4.2 is no
 longer Latest.
+
+## Done (2026-12-07)
+
+Stable 0.5.0 was published as Latest on 2026-11-22 UTC (section above;
+`gh release view 0.5.0` reports `isPrerelease: false`, published
+2026-11-22T00:00:24Z). It has since been followed by 0.5.1 to 0.5.5, and 0.5.5
+is Latest today. Every step of this card's scope is done; the known
+intermittents it carded ([[BPR-2349]], [[BPR-2350]]) are their own cards.

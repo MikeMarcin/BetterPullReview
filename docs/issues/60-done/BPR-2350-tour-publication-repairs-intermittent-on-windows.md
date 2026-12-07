@@ -2,12 +2,12 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2350"
 title: "The tour publication repairs course failed once under suite load on Windows"
-status: "Backlog"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P3"
 platforms: ["win"]
-metadata: {"kind":"defect","reservation":"docs/issues/_reservations/BPR-2349--BPR-2350--4e2da0ee5392.json","origin":"BPR-2215 known 0.5.0 intermittent, waived by the owner's standing rule (2026-11-21)","related_cards":["BPR-2215"]}
+metadata: {"kind":"defect","reservation":"docs/issues/_reservations/BPR-2349--BPR-2350--4e2da0ee5392.json","origin":"BPR-2215 known 0.5.0 intermittent, waived by the owner's standing rule (2026-11-21)","related_cards":["BPR-2215"],"closed":"2026-12-07"}
 ---
 
 # BPR-2350: The tour publication repairs course failed once under suite load on Windows
@@ -41,3 +41,14 @@ runs with the full publication and repair checks and both screenshots.
 Continue to run the course in the Windows
 Release suite and retain a native stack if the failure recurs. The
 0.5.1 exception applies to that release.
+
+## Done (2026-12-07)
+
+Cause and fix are recorded above: the fixture clicked the next relocation
+control through an unchecked lookup that can return null while the repair
+projection rebuilds the controls; it now waits for the control to be visible
+and enabled. In five serial Windows Release pairs the original fixture
+reproduced the access violation once and the fixed one passed all five with
+the full publication and repair checks. The course keeps running in the
+Windows Release suite. Done is terminal, so a recurrence is a new card that
+links this one and keeps the native stack.

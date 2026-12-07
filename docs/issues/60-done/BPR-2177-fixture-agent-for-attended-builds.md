@@ -2,12 +2,12 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2177"
 title: "A fixture agent for every tests-on attended build: looks never spend the owner's agent usage"
-status: "In Progress"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P0"
 platforms: ["mac","linux","win"]
-metadata: {"reservation": "docs/issues/_reservations/BPR-2177--BPR-2177--3d53b996aaf5.json", "origin": "owner, 2026-11-14, after the ask-v001 look ran the installed Claude Code on every Ask"}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2177--BPR-2177--3d53b996aaf5.json","origin":"owner, 2026-11-14, after the ask-v001 look ran the installed Claude Code on every Ask","closed":"2026-12-07"}
 ---
 
 # BPR-2177: A fixture agent for every tests-on attended build
@@ -113,3 +113,12 @@ fails (`FIXTURE_AGENT_SILENT`) unless the Fixture agent answers it as a report
 
 Verdict: **STILL-VALID**. Actively worked (progress 2026-11-15 for BPR-2153), but its metadata names no mandate. The coordinator may want it in its own queue.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Done (2026-12-07)
+
+AC01 to AC03 pass on the named tests recorded above, and the looks that
+followed (ask-v002 to ask-v004) were fixed and are guarded by
+`application_fixture_agent_every_ask` and `freeze --check`. Every tests-on
+freeze since runs the fixture agent, and AGENTS.md carries the rule. No rerun
+is needed: the evidence on the card names each criterion's test, and those
+tests stay in the suite.

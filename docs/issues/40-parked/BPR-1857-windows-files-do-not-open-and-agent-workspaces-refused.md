@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1857"
 title: "On Windows no file opens, and agent workspaces are refused, without saying why"
-status: "In Progress"
+status: "Parked"
 rfcs: []
 depends_on: []
+parked_on: "human-review"
 priority: "P1"
 platforms: ["windows", "linux", "macos"]
-metadata: {"reservation": "docs/issues/_reservations/BPR-1857--BPR-1857--58190ccb501f.json", "kind": "defect", "found_by": "owner photos, 2026-11-04 (corporate Windows machine, release 0.4.x)", "related": ["BPR-1791", "BPR-1790", "BPR-1789"], "related_rfcs": ["RFC-BPR-0015", "RFC-BPR-0033"]}
+metadata: {"reservation":"docs/issues/_reservations/BPR-1857--BPR-1857--58190ccb501f.json","kind":"defect","found_by":"owner photos, 2026-11-04 (corporate Windows machine, release 0.4.x)","related":["BPR-1791","BPR-1790","BPR-1789"],"related_rfcs":["RFC-BPR-0015","RFC-BPR-0033"],"folded_in":["BPR-1790"]}
 acceptance: [{"criterion": "AC1", "outcome": "pass", "revision": "c5e77a2b55a6cad87b35ac7a12824e9ffb655617", "evidence": {"kind": "command", "detail": "Native affected-path evidence across Mac, Windows11 and Ubuntu26: original new-reason/Qt/ownership selection passes on Mac83b14/14 andWindows83b12/12; Git request boundary/clone correction tests pass on Mac,Windows9cb andUbuntu9cb(12/13 with retained composition failure). Fixture-only correction C5E passes round-trip composition on Mac4.14s, Windowsquietrerun15.48s andUbuntu26.70s, with unchanged semantics/40souterbudget. Current source gates pass on all3. Explicit unchanged-production bridge and all raw attempts live in external v0.4.2 run candidate12. Final frozen comprehensive qualification and corporateWindowsAC3 remain separate."}}, {"criterion": "AC2", "outcome": "pass", "revision": "2a8b6b1f514c8f867410b2edbe528488bce78bc5", "evidence": {"kind": "command", "detail": "Fresh Windows11 LimitedInteractive production-composition GitHub CLI parity on updated main: read-only MikeMarcin/BPR-Test#40 passes3/3 whole-PR files with exact left/right blob IDs and7actual changed lines; native exit0, same MikeMarcin account before/after, quota headers4994/4993/4915. External release run main-feedback/bpr1857-live-cli-r5 retains receipt, actual parity and comparison-evidence-review. Fresh history cannot offer previous-upload interdiff, which is not claimed passed. Corporate Windows AC3 and final frozen comprehensive release qualification remain separate."}}, {"criterion": "AC3", "outcome": "pending", "revision": "784f97eeaef843eb3a76e93bb51295ea5f159e86", "evidence": {"kind": "command", "detail": "Pending: the owner's machine shows the named refusal (check, folder, account) or recovers."}}]
 ---
 
@@ -396,3 +397,24 @@ APFS volume UUID instead, upgrades Version 1 records in place, and splits
 
 Verdict: **STILL-VALID**. AC1 and AC2 met (release course at 2a8b6b1f5). Only AC3 is left, the owner's corporate machine, which is a human-only device, so Parked on human-review would fit better than In Progress.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Folded in: BPR-1790 (2026-12-07)
+
+[[BPR-1790]] (the same `repair-required` refusal on the owner's other Windows
+machine, 2026-10-27) closes as superseded by this card. Before the owner is
+asked, an agent can read the named check from the app's own diagnostics on
+any machine it reaches: the owner, 2026-12-07, "Windows, WSL Ubuntu, Intel
+Mac should all be reachable from ssh" (`aito-main-win`, its WSL `Ubuntu`,
+`intel-mbp`). If BPR-1790's machine is one of those, record its named check
+here. The corporate work machine of AC3 is not reachable that way.
+
+## Parked on human-review (2026-12-07)
+
+AC1 and AC2 pass (recorded above). AC3 needs the owner's corporate Windows
+work machine, which only the owner can use. One question, asked as a wizard
+(another machine) on the current release:
+
+> On your work machine, with the current release, open a pull request, select
+> a file, and look at Home. Accept if the file opens and agent workspaces are
+> available, or if Home's refusal names the check, the folder and the
+> account. Reject otherwise, and paste Home's sentence in the note.

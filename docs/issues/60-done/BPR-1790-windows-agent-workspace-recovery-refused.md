@@ -2,12 +2,12 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1790"
 title: "On the owner's Windows machine, agent workspace recovery is refused as repair-required"
-status: "Backlog"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["windows"]
-metadata: {"reservation": "docs/issues/_reservations/BPR-1789--BPR-1790--55a3d3d1a1c6.json", "kind": "defect", "found_by": "owner chat, 2026-10-27", "related_rfcs": ["RFC-BPR-0033"]}
+metadata: {"reservation":"docs/issues/_reservations/BPR-1789--BPR-1790--55a3d3d1a1c6.json","kind":"defect","found_by":"owner chat, 2026-10-27","related_rfcs":["RFC-BPR-0033"],"superseded_by":"BPR-1857","triage_20261207":{"date":"2026-12-07","disposition":"superseded","reason":"Folded into BPR-1857, whose root cause 2 and AC3 own the same refusal."}}
 acceptance: []
 ---
 
@@ -58,3 +58,13 @@ record count when a record is the cause.
 
 Verdict: **STILL-VALID**. Not confirmed on the owner's Windows machine. It overlaps BPR-1857's root cause 2, and that card's AC3 owns the corporate-machine check. Lane `codex/bpr-native-handoff-20261028` holds three unmerged notes for this card (d47c32c1f, 813d65aea, e36e2d050).
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Closed: folded into BPR-1857 (2026-12-07)
+
+This card's refusal is [[BPR-1857]]'s root cause 2, and BPR-1857's AC3 owns
+the owner-machine check that would name the failing condition. Since
+2026-11-04 the refusal names its check, folder and (on Windows) account, and
+[[BPR-2118]] split the record failures. Nothing here is fixed by this
+closure; the open work continues on BPR-1857, which links back here. The
+three unmerged notes on lane `codex/bpr-native-handoff-20261028`
+(d47c32c1f, 813d65aea, e36e2d050) stay where they are.
