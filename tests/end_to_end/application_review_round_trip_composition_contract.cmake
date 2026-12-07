@@ -4380,8 +4380,17 @@ function(bpr_verify_app_source_tree app_source_root)
 	# host agree on a course's modality, and names it waiting_for=host_work.
 	# No grant, provider, transport, mutation or publication change; the
 	# other two digests are unchanged.
+	# [[BPR-2530]] and [[BPR-2534]] main integration reseal over
+	# b18714f69..436a66cd9 (e59f3d4a4, 518d2e0b3, 7bb004ea9): BPR-2532's
+	# value above was sealed on its own branch. BPR-2530's
+	# github_application_fixture_access.hpp and github_public_path_fixture.cpp
+	# record the X-RateLimit-Reset the tests-only rate-limit fixture served;
+	# BPR-2534's fixture_effect_holds_and_agent_evidence.cpp sums the agent
+	# host's WorkspacesSetAside statistic. Tests-only fixture changes and
+	# agent host statistics: no grant, provider, transport, mutation or
+	# publication change; the other two digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "ae9c7580cc92d7836158a306bfcd9a2efb5429377293dfba6b493f1f1c33375d"
+        "bb9101ebfd0f59381399bab3b5827ae0d37818629a722dc1417eb5293138d1a3"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
