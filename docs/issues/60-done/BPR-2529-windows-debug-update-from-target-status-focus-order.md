@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2529"
 title: "Update from target's Status action is not after the conflict row in Windows Debug"
-status: "In Progress"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["win"]
 metadata: {"kind":"defect","reservation":"docs/issues/_reservations/BPR-2525--BPR-2534--48d5c1b516e8.json","origin":"0.5.5 build 151 (19acbfd0c, release/0.5.5) qualification, accepted by the owner on condition each failure is carded (2026-12-07)"}
+acceptance: [{"criterion":"Course passes in Windows Debug and Release and on macOS","outcome":"pass","revision":"001daaa52","evidence":{"kind":"command","command":"ctest --preset windows-dev / windows-qualification-release -R '^(application_update_from_target_public_path|qt_pull_request_overview_page)$' -j 1 on JaegAW","detail":"Debug 66.55 s and 56.96 s, Release 32.28 s and 5.05 s, update-from-target:pass; no split condition failed. macOS passed earlier on the lane. C:\\bpr-winev\\evidence\\dbgrows\\ctest-1.log, relrows\\ctest-1.log"}}]
 ---
 
 # BPR-2529: Update from target's Status action is not after the conflict row in Windows Debug
@@ -87,3 +88,26 @@ split messages record it on the next Windows Debug and Release run.
 - If it is a settle race only, wait for the settled projection before the
   check.
 - The course passes in Windows Debug and Release and on macOS.
+
+## Windows evidence (2026-12-07)
+
+Windows station JaegAW, `windows-dev` tree (Visual Studio 18 2026, MSVC
+14.51) built from `001daaa52` (`main` `0604cdd84` plus test-only logging in
+two unrelated courses), run in the owner's interactive session through a
+scheduled task, one row at a time
+(`ctest --preset <preset> -R "^(…|application_update_from_target_public_path|qt_pull_request_overview_page|…)$" -j 1`):
+
+| Row | Debug | Release |
+|---|---|---|
+| `application_update_from_target_public_path` | Passed, `update-from-target:pass`, 66.55 s | Passed, 32.28 s |
+| `qt_pull_request_overview_page` | Passed, 56.96 s | Passed, 5.05 s |
+
+No condition of the split check failed in either configuration, so none is
+recorded as failing: with the rows no longer made again for an unchanged
+projection, the course's wait on the settled drawer and its focus-chain
+check both hold on Windows. Logs:
+`C:\bpr-winev\evidence\dbgrows\ctest-1.log` and
+`C:\bpr-winev\evidence\dbgrows\lasttest-1.log` (Debug),
+`C:\bpr-winev\evidence\relrows\ctest-1.log` and
+`C:\bpr-winev\evidence\lasttest-before-dbgrows.log` (Release, the Release
+run's full output). macOS passed earlier (above). Acceptance is met.

@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2530"
 title: "Windows Debug rate-limit render recovery sees a retry after deadline or window cancellation"
-status: "In Progress"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P3"
 platforms: ["win"]
 metadata: {"kind":"defect","reservation":"docs/issues/_reservations/BPR-2525--BPR-2534--48d5c1b516e8.json","origin":"0.5.5 build 151 (19acbfd0c, release/0.5.5) qualification, accepted by the owner on condition each failure is carded (2026-12-07)"}
+acceptance: [{"criterion":"Course passes in Windows Debug and Release","outcome":"pass","revision":"001daaa52","evidence":{"kind":"command","command":"ctest --preset windows-dev / windows-qualification-release -R '^application_rate_limit_render_recovery$' -j 1 on JaegAW","detail":"Debug 52.93 s (scenario 3 gate 2137 ms after refusal, headroom 3259 ms; cancellation check responses=1 requests=1 account_reads=0), Release 26.20 s (headroom 4551 ms, auto_retries=0). C:\\bpr-winev\\evidence\\dbgrows\\lasttest-1.log"}}]
 ---
 
 # BPR-2530: Windows Debug rate-limit render recovery sees a retry after deadline or window cancellation
@@ -98,3 +99,27 @@ Windows Debug and Release runs of `application_rate_limit_render_recovery`
 on the qualification station. This Mac cannot run them. The card stays In
 Progress until both pass there; their `scenario=3` log lines show the
 headroom and the counts at the failing check.
+
+## Windows evidence (2026-12-07)
+
+Windows station JaegAW, `windows-dev` tree (Visual Studio 18 2026, MSVC
+14.51) built from `001daaa52` (`main` `0604cdd84` plus test-only logging in
+two unrelated courses), run in the owner's interactive session through a
+scheduled task, one row at a time
+(`ctest --preset <preset> -R "^(…|application_rate_limit_render_recovery|…)$" -j 1`):
+
+- Debug (`windows-dev`): Passed, 52.93 s. Scenario 3:
+  `gate_check_since_refusal_ms=2137 reset_headroom_ms=3259`;
+  `cancellation_check_since_refusal_ms=6598 past_reset_ms=1202 responses=1 requests=1 account_reads=0`.
+- Release (`windows-qualification-release`): Passed, 26.20 s. Scenario 3:
+  `gate_check_since_refusal_ms=1126 reset_headroom_ms=4551`;
+  `cancellation_check_since_refusal_ms=6878 past_reset_ms=1202 responses=1 requests=1 account_reads=0`;
+  `auto_retries=0`.
+
+The Debug gate check came about 2.1 s after the refusal, the slow-host case
+the diagnosis named, and still had over 3 s before the served reset; no
+request reached the wire after cancellation. Logs:
+`C:\bpr-winev\evidence\dbgrows\lasttest-1.log` (Debug),
+`C:\bpr-winev\evidence\lasttest-before-dbgrows.log` (Release), with the
+summaries in `dbgrows\ctest-1.log` and `relrows\ctest-1.log` beside them.
+Acceptance is met.
