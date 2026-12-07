@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2530"
 title: "Windows Debug rate-limit render recovery sees a retry after deadline or window cancellation"
-status: "Backlog"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P3"
