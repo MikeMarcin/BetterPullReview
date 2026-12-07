@@ -37,6 +37,46 @@ the press, or rebuilds it while the workspace check runs, the focus chain can
 put another widget between them. Three builds, both configurations, make a
 real keyboard-order defect plausible rather than a slow-host race.
 
+## Diagnosis and fix (2026-12-07, macOS)
+
+`pull_request_overview_page::present_attention` deleted and made every
+Needs attention row again on each call, and the overview calls it for every
+projection it presents (`present` and `present_review_requests` through
+`present_status`) as well as for replies to me and the Checks header. While
+the held workspace check runs, projections keep arriving, so the conflict
+row was replaced under the course. A row made again is hidden until the
+layout's queued show runs and keeps a default geometry until the layout
+activates, so the course's single `expect` could read a new row that was
+not yet visible or placed, after the wait on the press (which is never made
+again) had already passed. The slower the host, the likelier a rebuild
+lands in that gap, which fits Windows Debug failing every time and Release
+only sometimes. The focus chain itself is set by `setTabOrder` on every
+rebuild and holds on macOS before and after one. A person met the same
+defect: the keyboard on the conflict row was lost at each projection.
+
+The fix keeps what the rows say (`attention_row`: kind, resting and hovered
+text, status text, accessible name) and makes them again only when that
+changes. A rebuild shows each new row at once rather than at the layout's
+queued show, and keeps the keyboard on the conflict row as it already meant
+to on the replies row (`setFocus` on a row not yet shown gave it nothing;
+the Qt course caught that). The course now waits for the drawer to settle (the
+press fits, the conflict row is shown, the press lies under it) and splits
+the remaining checks so a Windows failure names its condition: same list,
+and `nextInFocusChain() == press`. `qt_pull_request_overview_page` checks
+the order, that an unchanged projection leaves the row (shown, focused,
+before the press), and that a rebuild from a changed replies tally keeps
+the keyboard and the order before and after the layout runs.
+
+macOS evidence (dev preset, arm64 Debug): `ctest --preset dev -R
+"^(qt_pull_request_overview_page|application_update_from_target_public_path|application_status_attention_public_path|application_setup_destination_public_path|application_replies_to_me_public_path|application_overview_summary_1|architecture_boundaries)$"`
+passed; the new Qt checks failed before the immediate show was added.
+clang-format 22 and clang-tidy 22 (`--warnings-as-errors`) pass on the
+touched files.
+
+Remaining: no Windows run of the changed course yet. Which of the four
+conditions failed on build 151 is inferred from source, not observed; the
+split messages record it on the next Windows Debug and Release run.
+
 ## Acceptance
 
 - Record which of the four conditions fails on Windows (split the

@@ -10,6 +10,7 @@
 #include "bpr/core/draft_state.hpp"
 #include "bpr/core/github_window_read.hpp"
 #include "bpr/core/replies_to_me.hpp"
+#include "bpr/core/review_role.hpp"
 #include "bpr/core/reviewer_request.hpp"
 #include "bpr/qt/feedback_label_marks.hpp"
 #include "bpr/qt/keyboard_shortcuts.hpp"
@@ -1067,6 +1068,20 @@ namespace bpr::qt {
 		QVBoxLayout*         AttentionList = nullptr;
 		drawer_meter*        ReadMeter     = nullptr;
 		drawer_meter*        ChecksMeter   = nullptr;
+		/// [[BPR-2529]]. What one Needs attention row says.
+		struct attention_row
+		{
+			core::status_attention_kind Kind = core::status_attention_kind::conflicts;
+			QString                     Resting;
+			QString                     Hovered;
+			QString                     StatusText;
+			QString                     Name;
+
+			[[nodiscard]] auto operator==(const attention_row&) const -> bool = default;
+		};
+		/// The rows as drawn: a projection that changes none of them leaves the
+		/// rows, the keyboard on them and their keyboard order be.
+		std::vector<attention_row> AttentionShown;
 		/// [[BPR-2314]]. Conflicts with the base, which opens Needs attention.
 		drawer_link_row* ConflictsRow = nullptr;
 		/// The replies to me that wait, their row and where its press goes.

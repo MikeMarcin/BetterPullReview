@@ -4252,6 +4252,26 @@ namespace {
 		expect(overview && overview->isVisible() && suggestion && suggestion->isVisible(), "the conflict suggestion is visible without opening Merge details");
 		expect(suggestion->visibleRegion().contains(suggestion->rect()), "the update action fits at the narrowest Status width");
 		expect(page.attention_rows().size() == 4, "the adjacent button adds no extra attention item");
+		// [[BPR-2529]]. The suggestion follows the conflict in the drawer and
+		// in keyboard order, and a projection that changes no row leaves the
+		// rows be: made again, a row is hidden and unplaced until the layout
+		// runs.
+		auto* const conflict = page.conflicts_row();
+		expect(conflict && conflict->isVisible() && conflict->parentWidget() == suggestion->parentWidget(), "the conflict row stands beside the suggestion");
+		expect(conflict->geometry().bottom() < suggestion->geometry().top(), "the suggestion lies under the conflict");
+		expect(conflict->nextInFocusChain() == suggestion, "the suggestion follows the conflict in keyboard order");
+		conflict->setFocus(Qt::TabFocusReason);
+		page.present(projected);
+		expect(page.conflicts_row() == conflict && conflict->isVisible() && conflict->hasFocus() && conflict->nextInFocusChain() == suggestion,
+			   "an unchanged projection leaves the conflict row shown, with the keyboard, before the suggestion");
+		page.set_replies_to_me({ .Replies = 2U, .Conversations = 1U, .From = { "jiayin" } });
+		auto* const rebuilt = page.conflicts_row();
+		expect(rebuilt != nullptr && page.replies_to_me_row()->property("statusText").toString().startsWith(QStringLiteral("2 new replies to you")), "a changed tally makes the rows again");
+		expect(rebuilt->isVisible() && rebuilt->hasFocus(), "rows made again are shown at once and keep the keyboard on the conflict");
+		expect(rebuilt->nextInFocusChain() == suggestion, "rows made again keep the suggestion after the conflict");
+		settle();
+		expect(rebuilt->isVisible() && rebuilt->geometry().bottom() < suggestion->geometry().top() && rebuilt->nextInFocusChain() == suggestion,
+			   "laid out again, the suggestion is still under the conflict and after it");
 		suggestion->setFocus(Qt::TabFocusReason);
 		press_key(*suggestion, Qt::Key_Space);
 		expect(pressed == std::vector{ *projected.UpdateFromTarget }, "the Status press sends the displayed snapshot");

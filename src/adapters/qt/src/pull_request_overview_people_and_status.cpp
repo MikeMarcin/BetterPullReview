@@ -613,16 +613,6 @@ namespace bpr::qt {
 		}
 		const auto& shown  = *Projection;
 		auto* const header = Sections[static_cast<std::size_t>(overview_status_section::attention)].Header;
-		// The rows are made again; the keyboard stays on the replies' row.
-		const auto heldReplies = RepliesRow != nullptr && RepliesRow->hasFocus();
-		ConflictsRow           = nullptr;
-		RepliesRow             = nullptr;
-		AttentionList->removeWidget(SuggestUpdateFromTarget);
-		while (AttentionList->count() != 0) {
-			auto* const item = AttentionList->takeAt(0);
-			delete item->widget();
-			delete item;
-		}
 		// The accepted read decides the list; which replies to me still wait is
 		// the conversation's to say, and the core lays that over it.
 		const auto items = core::attend_replies_to_me(shown.Status.Attention, RepliesToMe);
@@ -631,17 +621,19 @@ namespace bpr::qt {
 			header->setText(QStringLiteral("Merge"));
 			header->set_count(text(shown.MergeState));
 			header->setAccessibleName(QStringLiteral("Merge: %1").arg(text(shown.MergeState)));
-			return;
+		} else {
+			header->setText(QStringLiteral("Needs attention"));
+			header->set_count(count_text(items.size()));
+			header->setAccessibleName(QStringLiteral("Needs attention: %1").arg(plural(items.size(), QStringLiteral("1 item"), QStringLiteral("%1 items"))));
 		}
-		header->setText(QStringLiteral("Needs attention"));
-		header->set_count(count_text(items.size()));
-		header->setAccessibleName(QStringLiteral("Needs attention: %1").arg(plural(items.size(), QStringLiteral("1 item"), QStringLiteral("%1 items"))));
 		// Each failed check is named once: here, unless Checks is open and
 		// lists them.
 		const auto checksOpen = Sections[static_cast<std::size_t>(overview_status_section::checks)].Header->isChecked()
 			&& !Sections[static_cast<std::size_t>(overview_status_section::checks)].Frame->isHidden();
-		auto* const parent = AttentionList->parentWidget();
-		const auto  faint  = palette().color(QPalette::Active, QPalette::PlaceholderText);
+		const auto faint = palette().color(QPalette::Active, QPalette::PlaceholderText);
+		const auto ink   = palette().color(QPalette::Active, QPalette::WindowText);
+		auto       rows  = std::vector<attention_row>{ };
+		rows.reserve(items.size());
 		for (const auto& item : items) {
 			auto title  = QString{ };
 			auto detail = QString{ };
@@ -679,7 +671,6 @@ namespace bpr::qt {
 			}
 			// One wrapping label: the tone's dot hangs beside the title and its
 			// second line, so a long line wraps under its own text.
-			const auto ink  = palette().color(QPalette::Active, QPalette::WindowText);
 			const auto html = [&](const bool aUnderlined) {
 				const auto words = aUnderlined ? QStringLiteral("<u>%1</u>").arg(title.toHtmlEscaped()) : title.toHtmlEscaped();
 				auto       said  = QStringLiteral("<table cellspacing=\"0\" cellpadding=\"0\"><tr><td width=\"16\" valign=\"top\"><span style=\"color:%1\">&#9679;</span></td>"
@@ -690,23 +681,51 @@ namespace bpr::qt {
 				}
 				return said + QStringLiteral("</td></tr></table>");
 			};
+			rows.push_back({ .Kind       = item.Kind,
+							 .Resting    = html(false),
+							 .Hovered    = html(true),
+							 .StatusText = detail.isEmpty() ? title : title + QLatin1Char{ '\n' } + detail,
+							 .Name       = detail.isEmpty() ? title : title + QStringLiteral(": ") + detail });
+		}
+		// [[BPR-2529]]. A projection that changes none of the rows leaves them
+		// be. The overview presents every projection it is given, and the rows
+		// were made again while the workspace check ran: a row made again is
+		// hidden and unplaced until the layout runs, and the keyboard on it is
+		// lost.
+		if (rows == AttentionShown) {
+			return;
+		}
+		// The rows are made again; the keyboard stays on the row it was on.
+		const auto heldConflicts = ConflictsRow != nullptr && ConflictsRow->hasFocus();
+		const auto heldReplies   = RepliesRow != nullptr && RepliesRow->hasFocus();
+		ConflictsRow             = nullptr;
+		RepliesRow               = nullptr;
+		AttentionList->removeWidget(SuggestUpdateFromTarget);
+		while (AttentionList->count() != 0) {
+			auto* const item = AttentionList->takeAt(0);
+			delete item->widget();
+			delete item;
+		}
+		AttentionShown     = std::move(rows);
+		auto* const parent = AttentionList->parentWidget();
+		for (const auto& drawn : AttentionShown) {
 			auto* row = static_cast<QWidget*>(nullptr);
-			if (item.Kind == core::status_attention_kind::conflicts) {
+			if (drawn.Kind == core::status_attention_kind::conflicts) {
 				// [[BPR-2314]]. The conflict opens Needs attention to Merge's
 				// conditions, as the header does.
 				auto* const link = new drawer_link_row{ parent };
-				link->present(html(false), html(true));
+				link->present(drawn.Resting, drawn.Hovered);
 				link->setAccessibleDescription(header->accessibleDescription());
 				link->setToolTip(QStringLiteral("Show what GitHub needs before it can merge"));
 				connect(link, &QAbstractButton::clicked, header, &QAbstractButton::click);
 				ConflictsRow = link;
 				row          = link;
-			} else if (item.Kind == core::status_attention_kind::replies_to_me) {
+			} else if (drawn.Kind == core::status_attention_kind::replies_to_me) {
 				// The owner, 2026-12-01: "I should be able to click on '1
 				// reply to you' in the overview to see the replies to me in
 				// discuss?" The row is the way to them, as the conflicts' is.
 				auto* const link = new drawer_link_row{ parent };
-				link->present(html(false), html(true));
+				link->present(drawn.Resting, drawn.Hovered);
 				link->setToolTip(QStringLiteral("Show these threads in Discuss. A reply waits here until you read it, answer it, or its thread is resolved."));
 				link->setAccessibleDescription(QStringLiteral("Opens Discuss with Replies to you on"));
 				// Queued: what the press sets off may make these rows again.
@@ -723,20 +742,26 @@ namespace bpr::qt {
 			} else {
 				auto* const label = new QLabel{ parent };
 				label->setTextFormat(Qt::RichText);
-				label->setText(html(false));
+				label->setText(drawn.Resting);
 				label->setWordWrap(true);
 				label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 				label->setContentsMargins(0, 2, 0, 2);
 				row = label;
 			}
 			row->setObjectName(QStringLiteral("overviewAttentionRow"));
-			row->setProperty("statusText", detail.isEmpty() ? title : title + QLatin1Char{ '\n' } + detail);
-			row->setAccessibleName(detail.isEmpty() ? title : title + QStringLiteral(": ") + detail);
+			row->setProperty("statusText", drawn.StatusText);
+			row->setAccessibleName(drawn.Name);
 			AttentionList->addWidget(row);
+			// Shown now, not at the layout's queued show: the keyboard can
+			// return to it, and no reader finds it hidden in between.
+			row->show();
 			if (row == ConflictsRow) {
 				AttentionList->addWidget(SuggestUpdateFromTarget, 0, Qt::AlignLeft);
 				QWidget::setTabOrder(ConflictsRow, SuggestUpdateFromTarget);
 			}
+		}
+		if (heldConflicts && ConflictsRow != nullptr) {
+			ConflictsRow->setFocus(Qt::OtherFocusReason);
 		}
 		if (heldReplies && RepliesRow != nullptr) {
 			RepliesRow->setFocus(Qt::OtherFocusReason);

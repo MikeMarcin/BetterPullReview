@@ -104,16 +104,29 @@ namespace {
 		},
 			 "the authored update action is visible while only the workspace check is running");
 		if (statusPress) {
+			// [[BPR-2529]]. The drawer is settled once the conflict row it shows
+			// is laid out: a row the drawer has just made is hidden and unplaced
+			// until the layout runs. Keyboard order and the shared list are set
+			// as a row is made, so they are judged, not waited for.
 			wait([&] { return press->visibleRegion().contains(press->rect()); }, "the Status action fits in the visible drawer");
+			wait([&] {
+				const auto* const conflict = page->conflicts_row();
+				return conflict && conflict->isVisible();
+			},
+				 "the drawer shows the conflict row");
+			wait([&] {
+				const auto* const conflict = page->conflicts_row();
+				return conflict && conflict->geometry().bottom() < press->geometry().top();
+			},
+				 "the Status action lies under the conflict in the drawer");
 			const auto&       projection = *page->projection();
 			const auto* const conflict   = page->conflicts_row();
 			expect(projection.MergeConflict && projection.MergeConflict->Base == "main"
 					   && page->status_drawer()->current_tab() == qt::overview_drawer_tab::status
 					   && !page->status_section_header(qt::overview_status_section::attention)->isChecked(),
 				   "the authored inline fixture opens Status with an accepted conflict on main and collapsed Merge details");
-			expect(conflict && conflict->isVisible() && conflict->parentWidget() == press->parentWidget()
-					   && conflict->geometry().bottom() < press->geometry().top() && conflict->nextInFocusChain() == press,
-				   "the Status action follows the conflict in the drawer and in keyboard order");
+			expect(conflict->parentWidget() == press->parentWidget(), "the Status action stands in the conflict's list");
+			expect(conflict->nextInFocusChain() == press, "the Status action follows the conflict in keyboard order");
 			expect(qt::agent_run_control(*press) && press->palette().color(QPalette::Active, QPalette::ButtonText) == qt::agent_accent(page->palette()),
 				   "the Status action wears the Agent accent");
 		}
