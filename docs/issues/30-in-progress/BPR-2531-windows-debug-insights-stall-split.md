@@ -79,3 +79,11 @@ and the 330 ms upper bound as nongating timing on an
   Mac.
 - Windows Release: unchanged path; the next qualification run confirms it
   still passes.
+
+## Mac evidence (c96fd9c43)
+
+`ctest --test-dir build/dev -R '^application_insights_public_path$' -V`
+(macOS Debug) passes through the Debug branch:
+`insights-stall-timing:nongating-debug exact_one=1 stalls=1 longest=255803
+under_330ms=1`. clang-format 22 and clang-tidy 22 (`--warnings-as-errors`)
+pass on the test file; the documentation gate passes.
