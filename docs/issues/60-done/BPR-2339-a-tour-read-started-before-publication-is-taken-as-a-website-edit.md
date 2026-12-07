@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2339"
 title: "A pull request read that started before the app's own tour publication lands after it and is taken as a website edit"
-status: "In Progress"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["mac", "win", "linux"]
 metadata: {"kind":"defect","reservation":"docs/issues/_reservations/BPR-2339--BPR-2342--60dd1b567452.json","origin":"BPR-2215 known 0.5.0 intermittent, waived by the owner's standing rule (2026-11-21)","related_cards":["BPR-2215"]}
+acceptance: [{"criterion":"AC1","outcome":"pass","revision":"5f8dc8c17","evidence":{"kind":"command","detail":"core_review_tour_update covers the publication fence (none, at, after, another owner, monotonic, replacement); application_review_tour_publication_held-read failed before the fix and passes with it: observed=pushed=2de36395, verdict changed/unchecked."}},{"criterion":"AC2","outcome":"pass","revision":"5f8dc8c17","evidence":{"kind":"command","detail":"application_review_tour_publication_held-read holds a Refresh's review-thread answer across the publication and an injected push and shows neither the head revert nor the website edit; with decide_tour_read forced to current it fails again."}},{"criterion":"AC3","outcome":"pass","revision":"0ab3df682","evidence":{"kind":"command","detail":"Ubuntu 26.04 WSL2 guest (i9-10900KF), qualification-release (Release), beside five yes burners: 20 iterations of ctest -R '^application_review_tour_publication_(reconciliation|held-read)$' -j1, 20 of 20 each (reconciliation mean 9.9 s, max 18.8 s; held-read mean 10.2 s, max 22.8 s; one-minute load 2.6 to 9.1). Logs: ~/bpr-lq-a9e6/runs/bpr2339 on the station."}}]
 ---
 
 # BPR-2339: A pull request read that started before the app's own tour publication lands after it and is taken as a website edit
@@ -103,3 +104,18 @@ AC1 and AC2 pass at `5f8dc8c17`. AC3 is still open. On the Intel Mac's
 Ubuntu 26.04 Lima guest, at `5f8dc8c17` or later, run
 `ctest -R '^application_review_tour_publication_(reconciliation|held-read)$' --repeat until-fail:20`
 beside five CPU burners. Then finish the card to Done.
+
+## AC3 on Ubuntu (2026-12-07, at `0ab3df682`)
+
+The Ubuntu guest is the Windows 11 PC's Ubuntu 26.04 LTS WSL2 distro
+(owner, 2026-12-07: "Windows, WSL Ubuntu, Intel Mac should all be reachable
+from ssh"; the Intel Mac's Lima guest was not used). Intel i9-10900KF, 20
+logical CPUs, GCC 15.2.0, `cmake --preset qualification-release` (Release,
+tests on). `5f8dc8c17` is an ancestor of the tested revision.
+
+Twenty iterations of
+`ctest -R '^application_review_tour_publication_(reconciliation|held-read)$' -j1`
+beside five `yes` burners the runner started and stopped by PID (one-minute
+load 2.6 rising to 9.1): **20 of 20** for each course. `reconciliation` took
+9.9 s on average (most 18.8 s), `held-read` 10.2 s (most 22.8 s). Per-iteration
+logs and JUnit files: `~/bpr-lq-a9e6/runs/bpr2339/` on the station.
