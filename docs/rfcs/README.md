@@ -912,3 +912,11 @@ Drafted 2026-12-02 from the owner's mandate after [[BPR-2467]]: argument order a
 | [RFC-BPR-0135](RFC-BPR-0135-architecture-gates-python-checker.md) | The architecture gates are one Python checker over a declared rule table | Auto-Verified | RFC-BPR-0001 |
 
 Imported 2026-12-06 from the owner's draft after the CMake gates cost release time and CMake's regex engine overflowed the stack (`82db87257`). Both `cmake -P` boundary gates become one Python checker over a declared rule table, with a lexer that cannot crash on its input, each file read once, a required-literal prefilter and a fail-closed engine. The generic engine is the AgentSkills skill `cpp-architecture-rules`, consumed through a MASK dev-link while building and a pinned install before closeout; BPR's rules live under `scripts/architecture_boundaries/`. A faithful port is proved equal on both contracts and 40 history commits before the rows switch and the scripts are deleted; the comment and literal fix follows as its own change, and Python 3.13 becomes the floor. Every owner question was decided on 2026-12-06. Milestone plan: [architecture-gates-python-checker-v1](plans/architecture-gates-python-checker-v1/MILESTONES.md); cards [[BPR-2516]] to [[BPR-2524]].
+
+## macOS test runs are deliberately hostile
+
+| RFC | Title | Status | Depends on |
+|---|---|---|---|
+| [RFC-BPR-0136](RFC-BPR-0136-hostile-macos-test-runs.md) | macOS test runs are deliberately hostile, so cross-platform defects fail on the Mac first | Proposed | RFC-BPR-0001 |
+
+Drafted 2026-12-06 from the owner's approval after 0.5.5 qualification (builds 145–148) caught on Ubuntu and Windows what macOS runs had passed: a fixture racing a background SQLite store, an editor losing typed text on a rebuild, layout budgets fit to macOS fonts, and fixed waits on a slow disk. Proposes seeded test-only jitter in the host's effect and completion lanes and SQLite writes, one shared state-wait helper with a mechanical check, a Qt rule and test pattern for preserving user-held state across rebuilds, wide-font layout rows, a slow-host time scale, and a `hostile` macOS profile each feature's public-path course runs before merge. Four open questions.
