@@ -21,6 +21,15 @@ What it does:
    request's number, draft state, head, author, title and base.
 4. With `--cleanup`, closes that pull request and deletes the branch.
 
+With `--mode push` (RFC-BPR-0114 AC03 and AC07, BPR-2066) the branch is
+`bpr-0114-live-<time>` and the course is `--course live-draft-push`: the
+window's own Check Again and Push send the branch with the author's own Git
+and credential helper, and Create Draft PR... follows without leaving the
+application. At `at-commit` this script commits again in the worktree (and
+pushes nothing); at `at-before-push` it reads the pull request's head, which
+must still be the first commit; after the course's Push the head must be the
+later commit. Evidence goes to DIR/evidence.json as before.
+
 It reads `X-RateLimit-Remaining` from every response and stops below
 `--minimum-rate` (default 500). Nothing outside MikeMarcin/BPR-Test is touched.
 """
@@ -71,6 +80,7 @@ def main() -> int:
     parser.add_argument("--root", required=True, type=Path, help="an empty directory for this run")
     parser.add_argument("--cleanup", action="store_true")
     parser.add_argument("--minimum-rate", type=int, default=500)
+    parser.add_argument("--mode", choices=("named", "push"), default="named")
     arguments = parser.parse_args()
     MINIMUM[0] = arguments.minimum_rate
     root = arguments.root.resolve()
@@ -80,7 +90,8 @@ def main() -> int:
 
     work = root / "work"
     subprocess.run(["git", "clone", "--quiet", f"https://github.com/{REPOSITORY}.git", str(work)], check=True)
-    branch = f"bpr-0111-live-{int(time.time())}"
+    pushing = arguments.mode == "push"
+    branch = f"bpr-{'0114' if pushing else '0111'}-live-{int(time.time())}"
     git(work, "checkout", "--quiet", "-b", branch)
     (work / "bpr-0111").mkdir(exist_ok=True)
     (work / "bpr-0111" / f"{branch}.md").write_text(f"Disposable change for the RFC-BPR-0111 live course ({branch}).\n")
@@ -89,14 +100,33 @@ def main() -> int:
     head = git(work, "rev-parse", "HEAD")
     print(f"branch {branch} at {head}", flush=True)
 
-    command = [str(arguments.course), "--course", "live-draft", "--root", str(root), "--pull", "1", "--path", str(work)]
+    command = [str(arguments.course), "--course", "live-draft-push" if pushing else "live-draft", "--root", str(root), "--pull", "1", "--path", str(work)]
     environment = dict(os.environ, QT_QPA_PLATFORM="offscreen")
     log = (root / "course.log").open("w")
     process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, env=environment)
     print(f"course pid {process.pid}", flush=True)
     pushed = None
+    later = None
+    unmoved: list[str] = []
     while process.poll() is None:
-        if pushed is None and (root / "at-push").exists():
+        if pushing and later is None and (root / "at-commit").exists():
+            number = json.loads((root / "at-commit").read_text())["number"]
+            _, pull = api("GET", f"repos/{REPOSITORY}/pulls/{number}")
+            unmoved.append(pull["head"]["sha"])
+            (work / "bpr-0114").mkdir(exist_ok=True)
+            (work / "bpr-0114" / f"{branch}-later.md").write_text(f"A later commit for the RFC-BPR-0114 live course ({branch}).\n")
+            git(work, "add", "-A")
+            git(work, "-c", "user.name=BPR live course", "-c", "user.email=noreply@example.invalid", "commit", "--quiet", "-m", f"RFC-BPR-0114 later commit {branch}")
+            later = git(work, "rev-parse", "HEAD")
+            print(f"later commit {later}", flush=True)
+            (root / "go-commit").write_text(later + "\n")
+        if pushing and later is not None and not (root / "go-before-push").exists() and (root / "at-before-push").exists():
+            number = json.loads((root / "at-before-push").read_text())["number"]
+            _, pull = api("GET", f"repos/{REPOSITORY}/pulls/{number}")
+            unmoved.append(pull["head"]["sha"])
+            print(f"before Push the pull request's head is {pull['head']['sha']}", flush=True)
+            (root / "go-before-push").write_text(pull["head"]["sha"] + "\n")
+        if not pushing and pushed is None and (root / "at-push").exists():
             named = json.loads((root / "at-push").read_text())["command"]
             expected = f"git -C {work} push https://github.com/{REPOSITORY}.git {head}:refs/heads/{branch}"
             if named != expected:
@@ -110,11 +140,15 @@ def main() -> int:
     log.close()
     print(f"course exit {process.returncode}", flush=True)
 
-    evidence: dict = {"course_exit": process.returncode, "branch": branch, "head": head, "pushed": pushed is not None and pushed.returncode == 0}
+    evidence: dict = {"course_exit": process.returncode, "mode": arguments.mode, "branch": branch, "head": head,
+                      "pushed": (pushed is not None and pushed.returncode == 0) or (pushing and process.returncode == 0)}
+    if pushing:
+        evidence["later"] = later
+        evidence["head_before_push"] = unmoved
     _, pulls = api("GET", f"repos/{REPOSITORY}/pulls?state=all&head=MikeMarcin:{branch}")
     evidence["pull_requests"] = [{"number": p["number"], "draft": p["draft"], "state": p["state"], "head": p["head"]["sha"], "head_ref": p["head"]["ref"],
                                   "base": p["base"]["ref"], "author": p["user"]["login"], "title": p["title"], "body": p["body"], "url": p["html_url"]} for p in pulls]
-    course = root / "live-draft.json"
+    course = root / ("live-draft-push.json" if pushing else "live-draft.json")
     evidence["course"] = json.loads(course.read_text()) if course.exists() else None
     if arguments.cleanup:
         for pull in pulls:
@@ -126,7 +160,11 @@ def main() -> int:
     evidence["rate_remaining_after"] = REMAINING[-1] if REMAINING else None
     (root / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n")
     print(json.dumps(evidence, indent=2), flush=True)
-    ok = process.returncode == 0 and len(pulls) == 1 and pulls[0]["draft"] and pulls[0]["head"]["sha"] == head and pulls[0]["user"]["login"] == "MikeMarcin"
+    final = later if pushing else head
+    ok = process.returncode == 0 and len(pulls) == 1 and pulls[0]["draft"] and pulls[0]["head"]["sha"] == final and pulls[0]["user"]["login"] == "MikeMarcin"
+    if pushing:
+        # The later commit reached the pull request only on the author's Push.
+        ok = ok and later is not None and len(unmoved) == 2 and all(sha == head for sha in unmoved)
     print("live-draft-course:" + ("pass" if ok else "fail"), flush=True)
     return 0 if ok else 1
 

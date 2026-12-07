@@ -9,6 +9,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <csignal>
 #include <cstdlib>
 #include <deque>
 #include <filesystem>
@@ -19,6 +20,10 @@
 #include <string_view>
 #include <thread>
 #include <vector>
+
+#if !defined(_WIN32)
+	#include <sys/resource.h>
+#endif
 
 /// \file
 /// \brief RFC-BPR-0113 and RFC-BPR-0114 as amended 2026-11-12 ([[BPR-2062]],
@@ -429,6 +434,118 @@ namespace {
 		std::cout << "force-words-push:pass\n";
 	}
 
+	/// RFC-BPR-0114 AC03. A draft in an isolated local clone whose `origin` is
+	/// the primary clone pushes to the hosted repository the primary clone's
+	/// remote names, not to the primary clone: the URL reaches the hosted side
+	/// through the author's own `insteadOf`, the pre-push hook runs from the
+	/// isolated worktree, and the clone's configuration and branches are as
+	/// they were.
+	void isolated_clone_push(const git_runner& aGit, const std::filesystem::path& aRoot, const std::filesystem::path& aGitExecutable)
+	{
+		const auto hosted   = aRoot / "isolated-hosted.git";
+		const auto primary  = aRoot / "isolated-primary";
+		const auto isolated = aRoot / "isolated-draft";
+		const auto url      = std::string{ "https://github.invalid/owner/isolated.git" };
+		const auto out      = [&](const std::filesystem::path& aDirectory, std::initializer_list<std::string_view> aArguments) { return aGit.output(aDirectory, aArguments, aRoot / "isolated-out.txt"); };
+		aGit(aRoot, { "init", "--quiet", "--bare", "-b", "main", hosted.string() });
+		std::filesystem::create_directories(primary);
+		aGit(primary, { "init", "--quiet", "-b", "main" });
+		aGit(primary, { "config", "user.name", "Author" });
+		aGit(primary, { "config", "user.email", "author@example.invalid" });
+		commit_file(aGit, primary, "a.txt", "a\n", "Initial");
+		aGit(primary, { "push", "--quiet", hosted.string(), "main" });
+		aGit(primary, { "remote", "add", "origin", url });
+		aGit(aRoot, { "clone", "--quiet", "--local", primary.string(), isolated.string() });
+		aGit(isolated, { "config", "user.name", "Author" });
+		aGit(isolated, { "config", "user.email", "author@example.invalid" });
+		// The author's configuration: GitHub's URL reaches the local hosted side.
+		aGit(isolated, { "config", "url." + hosted.string() + ".insteadOf", url });
+		aGit(isolated, { "checkout", "--quiet", "-b", "fix/isolated" });
+		commit_file(aGit, isolated, "b.txt", "b\n", "Isolated");
+		const auto hook = isolated / ".git" / "hooks" / "pre-push";
+		write_file(hook, "#!/bin/sh\npwd -P > .git/pre-push-ran\n");
+		std::filesystem::permissions(hook, std::filesystem::perms::owner_all);
+		expect(out(isolated, { "remote", "get-url", "origin" }) == primary.string(), "the isolated clone's origin is the primary clone");
+		const auto head          = out(isolated, { "rev-parse", "HEAD" });
+		const auto configBefore  = out(isolated, { "config", "--list", "--local" });
+		const auto refsBefore    = out(isolated, { "for-each-ref", "--format=%(refname) %(objectname)" });
+		const auto primaryBefore = out(primary, { "for-each-ref", "--format=%(refname) %(objectname)" });
+
+		auto       author    = adapters::git::make_installed_author_git(aGitExecutable);
+		auto       files     = adapters::git::make_worktree_files();
+		auto       matcher   = std::shared_ptr<application::diff_line_matcher_port>{ core::make_xdiff_line_matcher() };
+		auto       effects   = queue{ };
+		auto       decisions = queue{ };
+		auto       port      = recorder{ };
+		auto       host      = application::local_changes_host{ *author, *files, matcher, effects, decisions, port, { .Allowed = [](const std::string&) { return true; } } };
+		const auto drain     = [&] {
+			while (!effects.Tasks.empty() || !decisions.Tasks.empty()) {
+				for (auto* lane : { &effects, &decisions }) {
+					while (!lane->Tasks.empty()) {
+						auto task = std::move(lane->Tasks.front());
+						lane->Tasks.pop_front();
+						task();
+					}
+				}
+			}
+		};
+		// As the composition opens it: the clone chain's last entry is the
+		// primary clone, whose remote names the hosted repository.
+		host.open({ .Worktree = isolated.string(), .Branch = "fix/isolated", .Clone = primary.string(), .Remote = "origin", .FallbackUrl = "https://github.invalid/owner/fallback.git", .Target = "main", .ConsentKey = "isolated" });
+		host.check_again();
+		drain();
+		expect(port.Last.Push.Offered && port.Last.Push.State == core::local_push_state::missing, "the hosted side lacks the branch: Push is offered");
+		host.push();
+		drain();
+		expect(!port.Last.Failure, "the push from the isolated clone ran");
+		expect(out(hosted, { "rev-parse", "refs/heads/fix/isolated" }) == head, "the hosted repository has the isolated clone's head");
+		expect(out(primary, { "for-each-ref", "--format=%(refname) %(objectname)" }) == primaryBefore, "nothing was pushed to the primary clone");
+		expect(std::filesystem::exists(isolated / ".git" / "pre-push-ran") && read_file(isolated / ".git" / "pre-push-ran") == isolated.string() + "\n", "the pre-push hook ran from the isolated worktree");
+		expect(port.Last.Push.State == core::local_push_state::up_to_date, "up to date with the hosted head after the push");
+		expect(out(isolated, { "config", "--list", "--local" }) == configBefore, "the isolated clone's configuration is unchanged");
+		expect(out(isolated, { "for-each-ref", "--format=%(refname) %(objectname)" }) == refsBefore, "the isolated clone's branches and remote-tracking refs are unchanged");
+		host.shutdown();
+		std::cout << "isolated-clone-push:pass\n";
+	}
+
+	/// RFC-BPR-0114 AC01. The author's signing configuration applies: with
+	/// `commit.gpgsign` and an SSH signing program set in the repository's
+	/// configuration, Commit runs that program and the commit carries its
+	/// signature, recorded under the author's configured identity. The program
+	/// stands in for `ssh-keygen -Y sign`, so no key is made or read.
+	void signed_commit(const git_runner& aGit, const std::filesystem::path& aRoot, const std::filesystem::path& aGitExecutable)
+	{
+		const auto work   = aRoot / "signed-work";
+		const auto signer = aRoot / "signer.sh";
+		const auto ran    = aRoot / "signer-ran";
+		std::filesystem::create_directories(work);
+		aGit(work, { "init", "--quiet", "-b", "main" });
+		commit_file(aGit, work, "readme.txt", "first\n", "First");
+		write_file(signer, "#!/bin/sh\n# ssh-keygen -Y sign -n git -f KEY FILE: the signature goes to FILE.sig.\nfor last; do :; done\n"
+						   "printf -- '-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHLWZpeHR1cmU=\\n-----END SSH SIGNATURE-----\\n' > \"$last.sig\"\n"
+						   "echo ran >> \""
+					   + ran.string() + "\"\n");
+		std::filesystem::permissions(signer, std::filesystem::perms::owner_all);
+		write_file(aRoot / "signing-key.pub", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureFixtureFixtureFixtureFixtureFixtureFi fixture\n");
+		aGit(work, { "config", "user.name", "Signing Author" });
+		aGit(work, { "config", "user.email", "signing@example.invalid" });
+		aGit(work, { "config", "gpg.format", "ssh" });
+		aGit(work, { "config", "gpg.ssh.program", signer.string() });
+		aGit(work, { "config", "user.signingkey", (aRoot / "signing-key.pub").string() });
+		aGit(work, { "config", "commit.gpgsign", "true" });
+		write_file(work / "readme.txt", "second\n");
+		aGit(work, { "add", "readme.txt" });
+		auto       author    = adapters::git::make_installed_author_git(aGitExecutable);
+		const auto committed = author->commit(work.string(), { .Message = "Sign with the author's configuration\n", .Files = 1U }, { });
+		expect(committed.has_value(), "the commit ran with the signing configuration");
+		expect(std::filesystem::exists(ran), "the author's signing program ran");
+		const auto object = aGit.output(work, { "cat-file", "commit", "HEAD" }, aRoot / "signed-commit.txt");
+		expect(object.find("gpgsig -----BEGIN SSH SIGNATURE-----") != std::string::npos, "the commit carries the signature");
+		expect(aGit.output(work, { "log", "-1", "--format=%an <%ae>|%s" }, aRoot / "signed-log.txt") == "Signing Author <signing@example.invalid>|Sign with the author's configuration",
+			   "recorded with the author's configured identity and the exact message");
+		std::cout << "signed-commit:pass\n";
+	}
+
 	/// [[BPR-2182]]. Stage and Unstage take a path as itself: brackets, `*`,
 	/// `?` and a leading `:` are never a pattern or pathspec magic, on a
 	/// branch with commits and on an unborn one.
@@ -473,10 +590,12 @@ namespace {
 		aCourse.Host->save("src/crlf.txt", read, edited);
 		aCourse.drain();
 		expect(read_file(file) == "a\r\nB\r\nc" && aCourse.view().Saved == "src/crlf.txt", "Save writes the exact bytes, CRLF and no final newline");
+		expect(aCourse.view().Saves == 1U, "a save that wrote is counted");
 		write_file(file, "changed elsewhere\n");
 		aCourse.Host->save("src/crlf.txt", edited, read);
 		aCourse.drain();
 		expect(read_file(file) == "changed elsewhere\n" && aCourse.view().ChangedOnDisk == "src/crlf.txt", "a file changed on disk is not overwritten");
+		expect(aCourse.view().Saves == 1U && aCourse.view().Saved.empty(), "a refused save is not counted and names no saved file");
 		expect(!aCourse.Files->write(aCourse.Work.string(), "../outside.txt", { }, { 'x' }), "a path outside the worktree is refused");
 
 		aCourse.Host->stage({ "src/crlf.txt" });
@@ -497,6 +616,46 @@ namespace {
 			   "the prompt has the staged diff and recent subjects; [[BPR-2140]] the purpose's instructions travel apart");
 		expect(aCourse.out(aCourse.Work, { "diff", "--cached", "--name-only" }) == "src/crlf.txt", "a suggestion commits nothing");
 	}
+
+#if !defined(_WIN32)
+	/// RFC-BPR-0113 AC02. A save interrupted part way through its write (the
+	/// file size limit stops the new bytes after 64) leaves the old file
+	/// complete, its mode unchanged and no partial file beside it; the next
+	/// save, unbounded, writes the whole new file.
+	void interrupted_save(course& aCourse)
+	{
+		const auto file = aCourse.Work / "src" / "interrupted.txt";
+		write_file(file, "old\n");
+		std::filesystem::permissions(file, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write | std::filesystem::perms::owner_exec | std::filesystem::perms::group_read,
+									 std::filesystem::perm_options::replace);
+		const auto modeBefore = std::filesystem::status(file).permissions();
+		const auto old        = std::vector<std::uint8_t>{ 'o', 'l', 'd', '\n' };
+		auto       big        = std::vector<std::uint8_t>(4096U, std::uint8_t{ 'n' });
+		big.back()            = '\n';
+		auto limit            = rlimit{ };
+		expect(::getrlimit(RLIMIT_FSIZE, &limit) == 0, "the file size limit is read");
+		const auto previous = std::signal(SIGXFSZ, SIG_IGN);
+		auto       bounded  = limit;
+		bounded.rlim_cur    = 64U;
+		expect(::setrlimit(RLIMIT_FSIZE, &bounded) == 0, "the file size limit is lowered");
+		const auto written = aCourse.Files->write(aCourse.Work.string(), "src/interrupted.txt", old, big);
+		expect(::setrlimit(RLIMIT_FSIZE, &limit) == 0, "the file size limit is restored");
+		std::signal(SIGXFSZ, previous);
+		expect(!written, "the interrupted save reports a failure");
+		expect(read_file(file) == "old\n" && std::filesystem::status(file).permissions() == modeBefore, "the old file is complete and its mode unchanged");
+		auto strays = std::vector<std::string>{ };
+		for (const auto& entry : std::filesystem::directory_iterator{ file.parent_path() }) {
+			if (entry.path().filename().string().find(".bpr-save") != std::string::npos) {
+				strays.push_back(entry.path().filename().string());
+			}
+		}
+		expect(strays.empty(), "no partial file is left beside it");
+		expect(aCourse.Files->write(aCourse.Work.string(), "src/interrupted.txt", old, big).has_value(), "an uninterrupted save writes");
+		expect(read_file(file) == std::string(big.begin(), big.end()) && std::filesystem::status(file).permissions() == modeBefore, "the whole new file, its mode unchanged");
+		std::filesystem::remove(file);
+		std::cout << "interrupted-save:pass\n";
+	}
+#endif
 
 	void declined(course& aCourse)
 	{
@@ -613,11 +772,14 @@ auto main(int argc, char** argv) -> int
 	commit_with_hooks(c);
 	push_and_refusal(c);
 	save_and_agent(c);
+	interrupted_save(c);
 	declined(c);
 	c.Host->shutdown();
 	stopped_and_timed_out_pushes(*git, root, std::filesystem::path{ argv[2] });
 	force_words_push(*git, root, std::filesystem::path{ argv[2] });
 	literal_paths(*git, root, std::filesystem::path{ argv[2] });
+	signed_commit(*git, root, std::filesystem::path{ argv[2] });
+	isolated_clone_push(*git, root, std::filesystem::path{ argv[2] });
 	std::cout << "local-changes:pass\n";
 #endif
 	return EXIT_SUCCESS;

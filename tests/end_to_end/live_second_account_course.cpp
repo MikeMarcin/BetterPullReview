@@ -281,11 +281,11 @@ namespace {
 			}
 		}
 		if ((result.Course != "observer" && result.Course != "reader" && result.Course != "epoch" && result.Course != "parity" && result.Course != "commit-filter"
-			 && result.Course != "generated" && result.Course != "force-push" && result.Course != "filtered-comment" && result.Course != "whole-pr-comment" && result.Course != "agent-helpers" && result.Course != "agent-scratch" && result.Course != "agent-review" && result.Course != "live-session" && result.Course != "live-draft")
+			 && result.Course != "generated" && result.Course != "force-push" && result.Course != "filtered-comment" && result.Course != "whole-pr-comment" && result.Course != "agent-helpers" && result.Course != "agent-scratch" && result.Course != "agent-review" && result.Course != "live-session" && result.Course != "live-draft" && result.Course != "live-draft-push")
 			|| result.Root.empty() || result.Pull <= 0
 			|| (result.Course == "observer" && (result.Author.empty() || result.Path.empty()))
 			|| ((result.Course == "force-push" || result.Course == "filtered-comment" || result.Course == "whole-pr-comment" || result.Course == "agent-helpers" || result.Course == "agent-scratch" || result.Course == "agent-review") && result.Path.empty())
-			|| (result.Course == "live-session" && (result.Path.empty() || result.Second.empty() || result.Reads.empty()))) {
+			|| (result.Course == "live-session" && (result.Path.empty() || result.Second.empty() || result.Reads.empty())) || (result.Course == "live-draft-push" && result.Path.empty())) {
 			fail("usage: --course observer|reader|epoch|parity|commit-filter|generated|force-push|filtered-comment|whole-pr-comment --root DIR --pull N [--author LOGIN --path PREFIX]");
 		}
 		return result;
@@ -2090,6 +2090,93 @@ namespace {
 			<< ",\"carried_stops\":" << carried.Stops.size() << ",\"carried_anchored\":" << (anchored ? "true" : "false") << "}\n";
 		say("live-draft:linked #" + std::to_string(journal.Link->Number));
 	}
+
+	/// RFC-BPR-0114 AC03 and AC07 ([[BPR-2066]]). `--path` is a clone of
+	/// BPR-Test on a new branch with one commit, not pushed. Through the
+	/// window's own controls: Check Again reads GitHub with the author's own
+	/// Git (the branch is missing), Push sends it with the author's own Git
+	/// and credential helper, and Create Draft PR… creates the pull request
+	/// from the observed head without leaving the application. Then the
+	/// course waits at `at-commit` while the driver commits again in the
+	/// worktree; it resumes the draft, now associated with the pull request,
+	/// and waits at `at-before-push` while the driver checks the pull
+	/// request's head did not move; then Push sends the later commit, and the
+	/// course writes DIR/live-draft-push.json.
+	void live_draft_push_course(const options& aOptions, app::github_application& aOwner, qt::workbench_window& aWindow)
+	{
+		aOwner.open_local_draft(aOptions.Path);
+		auto* const view = aWindow.local_draft();
+		require([&] { return view != nullptr && view->projection().Draft.has_value() && !view->projection().Busy; }, "the local draft opens");
+		auto* const changes = view->local_changes();
+		auto* const area    = view->publication();
+		const auto  idle    = [&] { return view->local_projection().Observed && view->local_projection().Running == application::local_changes_operation::none; };
+		const auto  state   = [&] { return static_cast<int>(view->local_projection().Push.State); };
+		const auto  press   = [&](const std::string& aWhy) {
+			require(idle, "the worktree is read");
+			const auto before = view->local_projection().Revision;
+			changes->push_button()->click();
+			require([&] { return idle() && view->local_projection().Hosted.Observed && view->local_projection().Revision != before; }, aWhy, std::chrono::seconds{ 180 });
+			say("live-draft-push:state " + std::to_string(state()) + " " + text(changes->push_state()->text()));
+		};
+		press("Check Again reads GitHub");
+		if (view->local_projection().Push.State != core::local_push_state::missing || !view->local_projection().Push.Offered || !view->local_projection().Command) {
+			fail("the unpushed branch must be missing on GitHub with Push offered: " + text(changes->push_state()->text()));
+		}
+		say("live-draft-push:command " + view->local_projection().Command->Text);
+		press("Push sends the branch");
+		if (view->local_projection().Push.State != core::local_push_state::up_to_date || view->local_projection().Failure) {
+			fail("the push did not leave the branch up to date: " + text(changes->push_state()->text()) + " " + text(changes->banner()->text()));
+		}
+		const auto first = std::string{ core::canonical_hex(*view->projection().Head).view() };
+
+		// Create Draft PR… from the observed head, in the same window.
+		view->create_button()->click();
+		require([&] { return !view->projection().Publishing.Checking && view->projection().Publishing.Checked; }, "GitHub is read for the creation", std::chrono::seconds{ 120 });
+		if (view->projection().Publishing.Branch != core::hosted_branch_state::matches || !area->create_button()->isEnabled()) {
+			fail("the pushed branch must be the candidate: " + text(area->state()->text()));
+		}
+		say("live-draft-push:sent " + text(area->sent_text()));
+		area->create_button()->click();
+		require(
+			[&] {
+				const auto& draft = view->projection().Draft;
+				return !view->projection().Publishing.Creating && draft && draft->Publication && draft->Publication->Journal.Phase != core::local_publication_phase::prepared
+					&& draft->Publication->Journal.Phase != core::local_publication_phase::authorized;
+			},
+			"Create draft PR answers", std::chrono::seconds{ 180 });
+		const auto  created = *view->projection().Draft;
+		const auto& journal = created.Publication->Journal;
+		if (journal.Phase != core::local_publication_phase::linked || !journal.Link || !created.Association) {
+			fail("the draft pull request was not created and linked: " + journal.Reason);
+		}
+		const auto number = journal.Link->Number;
+		const auto head   = std::string{ core::canonical_hex(journal.Link->Head).view() };
+		say("live-draft-push:linked #" + std::to_string(number) + " head " + head);
+		if (head != first) {
+			fail("the pull request's head is not the pushed head");
+		}
+		static_cast<void>(wait_for([&] { return !aWindow.showing_local_draft(); }, "the window opens the pull request", std::chrono::seconds{ 180 }));
+
+		// A later commit, made in the worktree by the author.
+		checkpoint(aOptions.Root, "commit", "{\"number\":" + std::to_string(number) + ",\"head\":" + json_text(head) + "}");
+		aOwner.open_local_draft(aOptions.Path);
+		require([&] { return aWindow.showing_local_draft() && view->projection().Draft && view->projection().Draft->Association && !view->projection().Busy && idle(); },
+				"the associated draft resumes");
+		press("Check Again reads the pull request's branch");
+		const auto second = std::string{ core::canonical_hex(*view->projection().Head).view() };
+		if (view->local_projection().Push.State != core::local_push_state::ahead || !view->local_projection().Push.Offered || second == first) {
+			fail("the later commit must be ahead of the pull request with Push offered: " + text(changes->push_state()->text()));
+		}
+		checkpoint(aOptions.Root, "before-push", "{\"number\":" + std::to_string(number) + ",\"local_head\":" + json_text(second) + "}");
+		press("Push sends the later commit");
+		if (view->local_projection().Push.State != core::local_push_state::up_to_date || view->local_projection().Failure) {
+			fail("the later push did not leave the branch up to date: " + text(changes->push_state()->text()));
+		}
+		std::ofstream out{ aOptions.Root / "live-draft-push.json" };
+		out << "{\"number\":" << number << ",\"first_head\":" << json_text(first) << ",\"second_head\":" << json_text(second) << ",\"draft\":" << (journal.Link->Draft ? "true" : "false")
+			<< ",\"author\":" << json_text(journal.Link->Author) << "}\n";
+		say("live-draft-push:pushed-later " + second);
+	}
 }
 
 auto main(int argc, char** argv) -> int
@@ -2134,7 +2221,7 @@ try {
 
 	app::github_application* owner    = nullptr;
 	auto                     terminal = false;
-	auto                     desktop  = app::profile_desktop::start(app::github_application_config{ .ApplicationDataRoot = chosen.Root / "data", .DesignatedLivePublication = chosen.Course == "live-session" || chosen.Course == "live-draft" }, [&](app::profile_desktop_startup_result aResult) {
+	auto                     desktop  = app::profile_desktop::start(app::github_application_config{ .ApplicationDataRoot = chosen.Root / "data", .DesignatedLivePublication = chosen.Course == "live-session" || chosen.Course == "live-draft" || chosen.Course == "live-draft-push" }, [&](app::profile_desktop_startup_result aResult) {
 		terminal = true;
 		if (aResult) {
 			owner = *aResult;
@@ -2177,6 +2264,8 @@ try {
 		live_session_course(chosen, *window);
 	} else if (chosen.Course == "live-draft") {
 		live_draft_course(chosen, *owner, *window);
+	} else if (chosen.Course == "live-draft-push") {
+		live_draft_push_course(chosen, *owner, *window);
 	} else {
 		reader_course(chosen, *window);
 	}

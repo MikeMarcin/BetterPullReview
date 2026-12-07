@@ -1722,6 +1722,13 @@ namespace bpr::qt {
 		/// \brief Told when a local draft starts or stops being shown, so the
 		/// Search tab's results go to the draft's search or the pull request's.
 		void set_local_draft_observer(std::function<void(bool)> aObserver);
+		/// \brief RFC-BPR-0113 AC05. What closing the window or quitting asks
+		/// first (the Edit view's unsaved edits): true leaves now; false
+		/// stays, and the continuation runs once a chosen Save has written.
+		void set_leave_guard(std::function<bool(std::function<void()>)> aGuard);
+		/// \brief Asks the leave guard, when there is one: whether the window
+		/// may be left now; `aThen` leaves later, after a chosen Save.
+		[[nodiscard]] auto may_leave(std::function<void()> aThen = { }) -> bool;
 		/// \brief The tab index of Local Changes, or -1 when it is not in the tabs.
 		[[nodiscard]] auto local_changes_tab() const -> int;
 		/// \brief Home's author entry: Prepare pull request… and In
@@ -3453,6 +3460,7 @@ namespace bpr::qt {
 		std::function<void(const std::string&, const std::string&)>            LocalSyntaxDispatch;
 		std::function<void(const std::string&, core::local_change_hunk, bool)> LocalChangeDispatch;
 		std::function<void(bool)>                                              LocalDraftObserver;
+		std::function<bool(std::function<void()>)>                             LeaveGuard;
 		/// What a pull request open behind the draft had, restored on leaving.
 		std::optional<application::pull_request_overview_projection> OverviewBehindDraft;
 		bool                                                         DescriptionEditableBehindDraft = false;

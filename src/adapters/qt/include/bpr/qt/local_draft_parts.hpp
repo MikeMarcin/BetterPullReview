@@ -37,6 +37,16 @@ namespace bpr::qt {
 	class local_draft_workflow_area;
 	class suggestion_editor;
 
+	/// \brief RFC-BPR-0113 AC05. The answer to the unsaved-edits question.
+	enum class unsaved_edits_answer : std::uint8_t {
+		/// Save, then leave once the save has written.
+		save,
+		/// Leave; nothing is written.
+		discard,
+		/// Stay with the edits.
+		cancel,
+	};
+
 	/// \brief The gestures a local draft's additions send to their host.
 	struct local_draft_dispatch
 	{
@@ -186,6 +196,17 @@ namespace bpr::qt {
 		void open_file(const std::string& aPath, bool aEditing);
 		/// \brief Replaces the discard question, for a course that cannot answer one.
 		void set_discard_question(std::function<bool()> aQuestion);
+		/// \brief RFC-BPR-0113 AC05. The Edit view holds edits not yet saved.
+		[[nodiscard]] auto unsaved_edits() const noexcept -> bool;
+		/// \brief RFC-BPR-0113 AC05. Before the Edit view's file is replaced
+		/// (by `aNext`, or by nothing when the draft, window or application is
+		/// left): asks first when edits are unsaved, Save, Discard or Cancel.
+		/// True: leave now (nothing unsaved, or Discard, which writes nothing).
+		/// False: stay; after Save, `aThen` runs once the save has written,
+		/// and not at all when the file changed on disk meanwhile.
+		[[nodiscard]] auto settle_unsaved_edits(const std::string& aNext = { }, std::function<void()> aThen = { }) -> bool;
+		/// \brief Replaces the unsaved-edits question, for a course.
+		void set_unsaved_question(std::function<unsaved_edits_answer(const QString&)> aQuestion);
 		/// \brief Replaces Rename…'s question, for a course: the title chosen, or none.
 		void set_rename_question(std::function<std::optional<QString>(const QString&)> aQuestion);
 		/// \brief Rename… in the candidate pop-up: the pull request's title.
@@ -233,11 +254,19 @@ namespace bpr::qt {
 		void ask_discard();
 		void changed();
 
-		QWidget*                                              Owner = nullptr;
-		local_draft_dispatch                                  Dispatch;
-		application::local_draft_workbench_projection         Projection;
-		application::local_changes_projection                 LocalProjection;
-		std::function<bool()>                                 DiscardQuestion;
+		QWidget*                                            Owner = nullptr;
+		local_draft_dispatch                                Dispatch;
+		application::local_draft_workbench_projection       Projection;
+		application::local_changes_projection               LocalProjection;
+		std::function<bool()>                               DiscardQuestion;
+		std::function<unsaved_edits_answer(const QString&)> UnsavedQuestion;
+		/// After Save in the unsaved-edits question: what leaving does once
+		/// the save of `PendingPath` has written (a save count above `PendingSaves`).
+		std::function<void()> PendingLeave;
+		std::string           PendingPath;
+		std::uint64_t         PendingSaves = 0U;
+		/// The local changes' save count last presented.
+		std::uint64_t                                         SavesPresented = 0U;
 		std::function<std::optional<QString>(const QString&)> RenameQuestion;
 		bool                                                  Presenting = false;
 

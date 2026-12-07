@@ -207,6 +207,23 @@ namespace bpr::app {
 			}
 			return result;
 		}
+		/// \brief Whether every open window may be left (RFC-BPR-0113 AC05).
+		auto may_leave_windows(const std::function<void()>& aThen) -> bool
+		{
+			for (auto& [profile, entry] : Runtimes) {
+				static_cast<void>(profile);
+				if (!entry.Runtime) {
+					continue;
+				}
+				for (const auto& [id, selected] : entry.Windows) {
+					static_cast<void>(id);
+					if (auto* const shown = selected.Opened ? window(selected.Context) : nullptr; shown != nullptr && !shown->may_leave(aThen)) {
+						return false;
+					}
+				}
+			}
+			return true;
+		}
 		auto window(core::bpr_window_context aContext) const noexcept -> qt::workbench_window*
 		{
 			const auto found = Runtimes.find(aContext.Profile);
@@ -244,6 +261,16 @@ namespace bpr::app {
 			}
 			if (!Host) {
 				force_shutdown(aExitCode);
+				return;
+			}
+			// RFC-BPR-0113 AC05. A person's Quit asks each window first about
+			// unsaved edits; Cancel keeps the application running and Save quits once it wrote. A
+			// failure quit reports a verdict and asks nothing.
+			if (aExitCode == 0 && !may_leave_windows([weak = weak_from_this()] {
+					if (const auto self = weak.lock()) {
+						self->quit(0);
+					}
+				})) {
 				return;
 			}
 			// [[BPR-1045]]. A failure quit reports a verdict, so leaving the windows
@@ -544,6 +571,16 @@ namespace bpr::app {
 					const auto context = selected.Context;
 					if (aEvent->type() == QEvent::Close) {
 						static_cast<QCloseEvent*>(aEvent)->ignore();
+						// RFC-BPR-0113 AC05. The window asks first about unsaved
+						// edits; Cancel leaves it open; Save closes it once it wrote.
+						if (auto* const shown = entry.Runtime->window(context);
+							shown != nullptr && !Quitting && !UpdatePreparing && !shown->may_leave([closing = QPointer<QWidget>{ shown }] {
+								if (closing != nullptr) {
+									closing->close();
+								}
+							})) {
+							return true;
+						}
 						if (Host && !Quitting && !UpdatePreparing) {
 							static_cast<void>(Host->begin_close(context));
 						}

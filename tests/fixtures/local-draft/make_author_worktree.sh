@@ -7,7 +7,12 @@
 # untracked file. origin names GitHub; the worktree's own configuration
 # rewrites that URL to a local bare repository, so Check Again and Push reach
 # it without a network and no real repository is touched.
-# Usage: make_author_worktree.sh ROOT.
+# RFC-BPR-0113 AC03/AC07: the branch also commits docs/diagram.bin, which
+# holds a NUL byte, so Edit refuses it with that reason.
+# RFC-BPR-0114 AC08: with a second argument `refused`, another author has
+# pushed a commit to the branch on "GitHub" that the worktree lacks, so
+# Check Again turns the push line red and Push is refused before anything runs.
+# Usage: make_author_worktree.sh ROOT [refused].
 set -eu
 mkdir -p "$1"
 # Git for Windows' sh names the folder /c/...; its native Git needs C:/... in
@@ -122,6 +127,7 @@ TEST_CASE("parse_port accepts the whole valid range")
 CPP
 g add -A && g commit -qm "Test the valid port range"
 printf '# Addresses\n\nAn address is a host and a port.\n\nA port is 1 to 65535.\n' > docs/addresses.md
+printf 'DIAGRAM\000v1\n' > docs/diagram.bin
 g add -A && g commit -qm "Document the port range"
 # Staged: the ports page.
 printf '# Ports\n\nPorts are parsed strictly: the whole text, 1 to 65535.\n' > docs/ports.md
@@ -160,3 +166,13 @@ TEST_CASE("parse_port rejects what atoi accepted")
 CPP
 printf '# Addresses\n\nAn address is a host and a port.\n\nA port is 1 to 65535; anything else fails the whole address.\n' > docs/addresses.md
 printf 'Ask about IPv6 literals.\n' > NOTES.txt
+if [ "${2:-}" = refused ]; then
+    cd "$root"
+    g clone -q -b fix/port-parsing hosted.git other
+    cd other
+    printf 'int other;\n' > src/other.cpp
+    g add -A && g commit -qm "Another author"
+    g push -q origin fix/port-parsing
+    cd "$root"
+    rm -rf other
+fi

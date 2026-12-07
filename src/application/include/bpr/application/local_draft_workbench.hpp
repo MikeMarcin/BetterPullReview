@@ -504,6 +504,11 @@ namespace bpr::application {
 		void choose_target(core::local_draft_target aTarget);
 		/// \brief Includes or leaves out one working file in the next capture.
 		void include(std::string aPath, bool aIncluded);
+		/// \brief RFC-BPR-0113 AC04. A file of the worktree was saved: reads
+		/// the worktree again and selects that file for the next capture, so
+		/// Refresh offers a successor holding the saved bytes. The current
+		/// candidate, its notes, evidence and tour are untouched.
+		void observe_saved(std::string aPath);
 		/// \brief Observes the worktree again and records a successor
 		/// candidate with the included files when anything differs.
 		void refresh();

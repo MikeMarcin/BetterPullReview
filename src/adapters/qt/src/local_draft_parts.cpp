@@ -24,6 +24,7 @@
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QStyle>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -334,7 +335,7 @@ namespace bpr::qt {
 		});
 		connect(Discard, &QPushButton::clicked, this, [this] { ask_discard(); });
 		connect(Close, &QPushButton::clicked, this, [this] {
-			if (Dispatch.Close) {
+			if (Dispatch.Close && settle_unsaved_edits({ }, [this] { Close->click(); })) {
 				Dispatch.Close();
 			}
 		});
@@ -465,6 +466,12 @@ namespace bpr::qt {
 		if (Presenting) {
 			return;
 		}
+		// RFC-BPR-0113 AC05. Another file in the Edit view replaces its text:
+		// unsaved edits are asked about first, and kept unless discarded.
+		if (aEditing && LocalProjection.Active && Dispatch.OpenLocalFile && (!LocalProjection.File || LocalProjection.File->Path != aPath)
+			&& !settle_unsaved_edits(aPath, [this, aPath, aEditing] { open_file(aPath, aEditing); })) {
+			return;
+		}
 		if (Dispatch.OpenFile && (!Projection.File || Projection.File->Path != aPath)) {
 			Dispatch.OpenFile(aPath);
 		}
@@ -500,6 +507,60 @@ namespace bpr::qt {
 		DiscardQuestion = std::move(aQuestion);
 	}
 
+	auto local_draft_parts::unsaved_edits() const noexcept -> bool
+	{
+		return EditDirty && !EditPath.empty();
+	}
+
+	auto local_draft_parts::settle_unsaved_edits(const std::string& aNext, std::function<void()> aThen) -> bool
+	{
+		if (!unsaved_edits() || (!aNext.empty() && aNext == EditPath)) {
+			return true;
+		}
+		const auto name   = text_of(EditPath);
+		auto       answer = unsaved_edits_answer::cancel;
+		if (UnsavedQuestion) {
+			answer = UnsavedQuestion(name);
+		} else {
+			auto box = QMessageBox{ QMessageBox::Warning, QStringLiteral("Unsaved Edits"), QStringLiteral("Save your edits to “%1”?").arg(name), QMessageBox::NoButton, Owner };
+			box.setInformativeText(QStringLiteral("Discard drops them and writes nothing. Edits not saved are lost if BetterPullReview quits unexpectedly."));
+			auto* const save    = box.addButton(QStringLiteral("Save"), QMessageBox::AcceptRole);
+			auto* const discard = box.addButton(QStringLiteral("Discard"), QMessageBox::DestructiveRole);
+			auto* const cancel  = box.addButton(QMessageBox::Cancel);
+			box.setDefaultButton(save);
+			box.setEscapeButton(cancel);
+			box.exec();
+			answer = box.clickedButton() == save ? unsaved_edits_answer::save : box.clickedButton() == discard ? unsaved_edits_answer::discard
+																											   : unsaved_edits_answer::cancel;
+		}
+		if (answer == unsaved_edits_answer::cancel) {
+			return false;
+		}
+		if (answer == unsaved_edits_answer::save) {
+			// The leave waits for the write: a file changed on disk meanwhile
+			// keeps the author here with their text and Reload.
+			PendingLeave = std::move(aThen);
+			PendingPath  = EditPath;
+			PendingSaves = LocalProjection.Saves;
+			if (Dispatch.Save) {
+				const auto text = Editor->text();
+				Dispatch.Save(EditPath, EditRead, std::vector<std::uint8_t>(text.begin(), text.end()));
+			}
+			return false;
+		}
+		// Discard: the editor goes back to what it read; nothing is written.
+		EditDirty = false;
+		Editor->set_text(std::string_view{ reinterpret_cast<const char*>(EditRead.data()), EditRead.size() });
+		present_edit();
+		changed();
+		return true;
+	}
+
+	void local_draft_parts::set_unsaved_question(std::function<unsaved_edits_answer(const QString&)> aQuestion)
+	{
+		UnsavedQuestion = std::move(aQuestion);
+	}
+
 	void local_draft_parts::set_rename_question(std::function<std::optional<QString>(const QString&)> aQuestion)
 	{
 		RenameQuestion = std::move(aQuestion);
@@ -528,7 +589,7 @@ namespace bpr::qt {
 
 	void local_draft_parts::ask_discard()
 	{
-		if (!Projection.Draft || !Dispatch.Discard) {
+		if (!Projection.Draft || !Dispatch.Discard || !settle_unsaved_edits({ }, [this] { ask_discard(); })) {
 			return;
 		}
 		auto discard = false;
@@ -579,8 +640,14 @@ namespace bpr::qt {
 		// when the window offers no Push of its own: no worktree read, its
 		// Git declined, or nothing it may push.
 		PublicationArea->set_push_by_hand(!(aProjection.Active && !aProjection.Declined && aProjection.Push.Offered));
-		if (!aProjection.Saved.empty() && aProjection.Saved == EditPath) {
-			// The disk now holds what was saved: that is what the next Save checks against.
+		// A save completed now (not an earlier one this projection still
+		// names): the disk holds what was saved, which the next Save checks
+		// against. RFC-BPR-0113 AC02: before, any later projection naming
+		// an earlier save of the same file marked the edits saved, and a
+		// changed-on-disk refusal then replaced the author's text.
+		const auto savedNow = aProjection.Saves != SavesPresented;
+		SavesPresented      = aProjection.Saves;
+		if (savedNow && !aProjection.Saved.empty() && aProjection.Saved == EditPath) {
 			const auto text = Editor->text();
 			EditRead.assign(text.begin(), text.end());
 			EditDirty = false;
@@ -588,6 +655,19 @@ namespace bpr::qt {
 		present_bar();
 		present_edit();
 		changed();
+		// RFC-BPR-0113 AC05. Save in the unsaved-edits question: leave once
+		// it wrote; a file changed on disk meanwhile keeps the author here.
+		if (!PendingPath.empty() && aProjection.Running == application::local_changes_operation::none) {
+			if (aProjection.Saves > PendingSaves && aProjection.Saved == PendingPath) {
+				PendingPath.clear();
+				if (auto then = std::exchange(PendingLeave, { })) {
+					QTimer::singleShot(0, this, std::move(then));
+				}
+			} else if (aProjection.ChangedOnDisk == PendingPath) {
+				PendingPath.clear();
+				PendingLeave = { };
+			}
+		}
 	}
 
 	void local_draft_parts::changed()

@@ -156,8 +156,18 @@ namespace bpr::app {
 					},
 			});
 		View->local_changes()->set_dispatch({
-			.Choose     = [this](const core::local_comparison aComparison) { Changes->choose(aComparison); },
-			.OpenFile   = [this](const std::string& aPath) { Changes->open_file(aPath); },
+			.Choose = [this](const core::local_comparison aComparison) { Changes->choose(aComparison); },
+			// RFC-BPR-0113 AC05. The file chosen replaces the Edit view's: unsaved edits are asked about first.
+			.OpenFile =
+				[this](const std::string& aPath) {
+					if (View->settle_unsaved_edits(aPath, [this, aPath] {
+							if (!Closing) {
+								Changes->open_file(aPath);
+							}
+						})) {
+						Changes->open_file(aPath);
+					}
+				},
 			.Stage      = [this](std::vector<std::string> aPaths) { Changes->stage(std::move(aPaths)); },
 			.Unstage    = [this](std::vector<std::string> aPaths) { Changes->unstage(std::move(aPaths)); },
 			.Commit     = [this](core::local_commit_request aRequest) { Changes->commit(std::move(aRequest)); },
@@ -218,6 +228,9 @@ namespace bpr::app {
 			.Save              = [this](const std::string& aPath, std::vector<std::uint8_t> aRead, std::vector<std::uint8_t> aEdited) { Changes->save(aPath, std::move(aRead), std::move(aEdited)); },
 			.CreatePullRequest = [this] { open_publication(); },
 		});
+		// RFC-BPR-0113 AC05. Closing the window or quitting asks first about
+		// the Edit view's unsaved edits.
+		Window.set_leave_guard([this](std::function<void()> aThen) { return Closing || View == nullptr || View->settle_unsaved_edits({ }, std::move(aThen)); });
 		// [[BPR-2460]]. Author's worktree for a pull request read from GitHub.
 		// Choose Worktree… stood in the Workflow tab wired to nothing: the
 		// window's chooser was never set by any composition. Its gestures go
@@ -944,6 +957,15 @@ namespace bpr::app {
 	{
 		if (!Closing && View != nullptr) {
 			Window.present_local_changes(aProjection);
+			// RFC-BPR-0113 AC04. A save is a worktree change: the draft reads
+			// the worktree again with the saved file selected, so Refresh
+			// offers a successor holding the saved bytes.
+			if (aProjection.Saves != SavesSeen) {
+				SavesSeen = aProjection.Saves;
+				if (!aProjection.Saved.empty()) {
+					Host->observe_saved(aProjection.Saved);
+				}
+			}
 		}
 	}
 
@@ -1253,6 +1275,7 @@ namespace bpr::app {
 			View->local_changes()->set_dispatch({ });
 			Window.set_local_draft_entry_dispatch({ }, { });
 			Window.set_author_worktree_dispatch({ });
+			Window.set_leave_guard({ });
 		}
 		if (Worktrees) {
 			Worktrees->shutdown();

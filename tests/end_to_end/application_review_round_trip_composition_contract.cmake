@@ -4438,8 +4438,20 @@ function(bpr_verify_app_source_tree app_source_root)
 	# one-shot reviewer grant as a request; window_composition.hpp adds its
 	# two counters. No provider, transport, admission or mutation-branch
 	# change.
+	# RFC-BPR-0113 AC04/AC05 ([[BPR-2063]]) reseal over BPR-2105, BPR-1502 and
+	# BPR-1809, reviewed on that card:
+	# profile_desktop.cpp asks each window's leave guard
+	# (workbench_window::may_leave) before a window's Close and before a
+	# person's Quit (a failure quit asks nothing), and closes or quits again
+	# once a chosen Save wrote; local_draft_desktop installs that guard,
+	# asks before Changes replaces the Edit view's file and has the draft
+	# read the worktree again after a save (observe_saved);
+	# window_construction.cpp asks before the created pull request replaces
+	# the draft. main.cpp (tests-on looks only) adds
+	# BPR_ATTENDED_LOCAL_DRAFT_CHANGE_ON_DISK. No grant, provider, transport,
+	# mutation or publication change; the other two digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "55c07bf95b7ccff5f6d3eb8fe4da57a03e1f5162df8a50a264dd0be50aebb669"
+        "2aecee44ad102541f86c4c7c213ba41dd797e927f3ec36ffdf0e189ab6342fce"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

@@ -247,7 +247,9 @@ namespace bpr::app {
 		asking_observer       AskingObserver;
 		std::function<void()> TourObserver;
 		bool                  AskingSeen = false;
-		bool                  StopAsked  = false;
+		/// RFC-BPR-0113 AC04. The local changes' saves already followed.
+		std::uint64_t SavesSeen = 0U;
+		bool          StopAsked = false;
 		/// The question with the agent is a one-shot writing request's
 		/// (`tour_writing`), which `writing_stop` lets go.
 		bool WritingAsk       = false;

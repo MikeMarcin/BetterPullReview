@@ -170,6 +170,16 @@ namespace bpr::qt {
 		LocalDraftObserver = std::move(aObserver);
 	}
 
+	void workbench_window::set_leave_guard(std::function<bool(std::function<void()>)> aGuard)
+	{
+		LeaveGuard = std::move(aGuard);
+	}
+
+	auto workbench_window::may_leave(std::function<void()> aThen) -> bool
+	{
+		return !LeaveGuard || LeaveGuard(std::move(aThen));
+	}
+
 	void workbench_window::leave_local_draft()
 	{
 		if (!LocalDraftShown) {

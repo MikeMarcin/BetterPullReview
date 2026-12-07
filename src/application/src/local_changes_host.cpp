@@ -664,6 +664,7 @@ namespace bpr::application {
 			[](implementation& aSelf, std::pair<std::string, core::local_save_decision> aOutcome) {
 				aSelf.Projection.ChangedOnDisk = aOutcome.second == core::local_save_decision::changed_on_disk ? aOutcome.first : std::string{ };
 				aSelf.Projection.Saved         = aOutcome.second == core::local_save_decision::changed_on_disk ? std::string{ } : aOutcome.first;
+				aSelf.Projection.Saves += aOutcome.second == core::local_save_decision::changed_on_disk ? 0U : 1U;
 				aSelf.observe_again(false);
 			});
 	}

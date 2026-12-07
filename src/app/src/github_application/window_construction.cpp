@@ -196,6 +196,10 @@ namespace bpr::app {
 			if (Closing || session == nullptr || !*session || aNumber == 0U || aNumber > std::numeric_limits<std::uint32_t>::max()) {
 				return;
 			}
+			// RFC-BPR-0113 AC05. Leaving the draft asks first about unsaved edits.
+			if (!Window->may_leave()) {
+				return;
+			}
 			Window->leave_local_draft();
 			open_review_destination({ .Mode       = core::github_access_mode::authenticated,
 									  .Hostname   = aHost,

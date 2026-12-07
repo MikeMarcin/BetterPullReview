@@ -7274,6 +7274,35 @@ namespace {
 					if (local.Running != bpr::application::local_changes_operation::none || (!local.Hosted.Observed && !local.Failure)) {
 						return;
 					}
+					// RFC-BPR-0113 AC07. The changed-on-disk look: the file
+					// opens in the Edit view, then changes on disk behind it,
+					// as another editor's save would. The owner's edit and
+					// Save then meet Changed on disk and Reload.
+					if (const auto changing = qEnvironmentVariable("BPR_ATTENDED_LOCAL_DRAFT_CHANGE_ON_DISK"); !changing.isEmpty()) {
+						if (stage == 2) {
+							stage = 3;
+							static_cast<void>(window.open_local_file(changing));
+							if (auto* const edit = window.review_view_picker() != nullptr ? window.review_view_picker()->segment(bpr::qt::review_view::edit) : nullptr; edit != nullptr) {
+								edit->click();
+							}
+							return;
+						}
+						if (stage == 3) {
+							if (page->edit_path() != changing.toStdString()) {
+								return;
+							}
+							stage     = 4;
+							auto file = QFile{ QDir{ QString::fromStdString(AttendedLocalDraftPath) }.filePath(changing) };
+							if (!file.open(QIODevice::Append)) {
+								finish(QStringLiteral("ATTENDED_LOCAL_DRAFT_FAILED:change-on-disk"));
+								return;
+							}
+							file.write("\nChanged on disk by another editor.\n");
+							file.close();
+							finish(QStringLiteral("ATTENDED_LOCAL_DRAFT_CHANGED_ON_DISK:%1:%2").arg(QString::fromStdString(AttendedLocalDraftPath), changing));
+							return;
+						}
+					}
 					finish(QStringLiteral("ATTENDED_LOCAL_DRAFT_AUTHOR_SHOWN:%1:%2").arg(QString::fromStdString(AttendedLocalDraftPath), page->local_changes()->push_state()->text()));
 					return;
 				}

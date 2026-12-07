@@ -41,6 +41,7 @@
 #include <QToolButton>
 #include <QTreeWidget>
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -381,6 +382,15 @@ try {
 	expect(page->editor()->isVisible() && page->edit_path() == "src/endpoint.cpp" && QString::fromStdString(page->editor()->text()).contains(QStringLiteral("parse_port")),
 		   "a file chosen in Files opens in the Edit pane");
 	capture(window, QStringLiteral("edit-follows-files"));
+	// RFC-BPR-0113 AC03 through the window: a file holding a NUL byte is
+	// refused with that reason, and nothing of it is opened.
+	expect(window.open_local_file(QStringLiteral("docs/diagram.bin")), "the binary file of the candidate opens");
+	settle(s.Lanes);
+	expect(page->edit_path() == "docs/diagram.bin" && page->edit_refusal() == QStringLiteral("it holds a NUL byte") && page->editor()->text().empty()
+			   && !window.review_view_picker()->segment(qt::review_view::edit)->isEnabled()
+			   && window.review_view_picker()->segment(qt::review_view::edit)->toolTip() == QStringLiteral("Not editable: it holds a NUL byte."),
+		   "Edit refuses a NUL-bearing file with its reason: the icon dims and says why");
+	capture(window, QStringLiteral("edit-not-editable"));
 	tabs->setCurrentIndex(window.local_changes_tab());
 	changes->unstaged()->setCurrentItem(item_of(*changes->unstaged(), QStringLiteral("docs/addresses.md")));
 	settle(s.Lanes);
@@ -392,10 +402,107 @@ try {
 	settle(s.Lanes);
 	expect(page->save_button()->isEnabled(), "an edit enables Save");
 	capture(window, QStringLiteral("edit-not-saved"));
+	settle_until(s.Lanes, [&] { return !page->projection().Busy; });
+	const auto beforeSave = *page->projection().Draft;
 	page->save_button()->click();
 	settle(s.Lanes);
 	expect(read_file(worktree / "docs/addresses.md").find("IPv6 needs brackets.") != std::string::npos && !page->save_button()->isEnabled(), "Save wrote the file");
 	capture(window, QStringLiteral("edit-saved"));
+
+	// RFC-BPR-0113 AC04. The save offers one refresh with the saved file
+	// selected; until it is accepted the draft (its candidates, notes,
+	// evidence and tour) is exactly as it was.
+	settle_until(s.Lanes, [&] { return !page->projection().Busy && std::ranges::find(page->projection().Included, std::string{ "docs/addresses.md" }) != page->projection().Included.end(); });
+	expect(std::ranges::find(page->projection().Included, std::string{ "docs/addresses.md" }) != page->projection().Included.end() && page->projection().RefreshOffered,
+		   "after a save Refresh is offered with the saved file selected");
+	expect(*page->projection().Draft == beforeSave, "before Refresh the draft, its candidates, notes, evidence and tour are unchanged");
+	auto* refreshAction = static_cast<QAction*>(nullptr);
+	for (auto* const action : page->candidates()->menu()->actions()) {
+		if (action->objectName() == QStringLiteral("localDraftRefreshAction")) {
+			refreshAction = action;
+		}
+	}
+	expect(refreshAction != nullptr && refreshAction->isEnabled(), "the candidate menu's Refresh is enabled");
+	refreshAction->trigger();
+	settle_until(s.Lanes, [&] { return !page->projection().Busy && page->projection().Draft->Candidates.size() == beforeSave.Candidates.size() + 1U; });
+	const auto& refreshed = *page->projection().Draft;
+	expect(refreshed.Candidates.size() == beforeSave.Candidates.size() + 1U && std::equal(beforeSave.Candidates.begin(), beforeSave.Candidates.end(), refreshed.Candidates.begin()),
+		   "Refresh records one successor and keeps the previous candidates");
+	const auto& successor = refreshed.Candidates.back();
+	const auto  saved     = std::ranges::find(successor.Changes, std::string{ "docs/addresses.md" }, &core::draft_path_change::Path);
+	expect(saved != successor.Changes.end() && saved->Right && saved->Right->Origin == core::draft_material_origin::working
+			   && std::string{ core::canonical_hex(saved->Right->Object).view() } == git->output(worktree, { "hash-object", "--", "docs/addresses.md" }, scratch / "saved-object.txt"),
+		   "the successor holds the saved bytes");
+	std::cout << "SAVE_THEN_REFRESH candidates " << beforeSave.Candidates.size() << " -> " << refreshed.Candidates.size() << '\n';
+
+	// RFC-BPR-0113 AC05. Leaving the editor, the draft or the window with
+	// unsaved edits asks first; Cancel stays, Discard writes nothing, Save writes and then leaves.
+	auto asked  = std::make_shared<QStringList>();
+	auto answer = std::make_shared<qt::unsaved_edits_answer>(qt::unsaved_edits_answer::cancel);
+	page->set_unsaved_question([asked, answer](const QString& aName) {
+		asked->push_back(aName);
+		return *answer;
+	});
+	const auto onDisk = read_file(worktree / "docs/addresses.md");
+	const auto edit   = [&] {
+		page->editor()->set_text(onDisk + "Unsaved line.\n");
+		if (page->editor()->Changed) {
+			page->editor()->Changed();
+		}
+		settle(s.Lanes);
+	};
+	tabs->setCurrentIndex(window.local_changes_tab());
+	settle(s.Lanes);
+	edit();
+	expect(page->unsaved_edits() && page->edit_path() == "docs/addresses.md", "an unsaved edit");
+	changes->unstaged()->setCurrentItem(item_of(*changes->unstaged(), QStringLiteral("tests/net/endpoint_test.cpp")));
+	settle(s.Lanes);
+	expect(asked->size() == 1 && asked->back() == QStringLiteral("docs/addresses.md") && page->edit_path() == "docs/addresses.md" && page->unsaved_edits()
+			   && page->editor()->text().ends_with("Unsaved line.\n"),
+		   "another file asks first; Cancel keeps the file and its edits");
+	expect(!window.may_leave() && asked->size() == 2 && page->unsaved_edits(), "closing the window or quitting asks first; Cancel keeps it open");
+	page->close_button()->click();
+	settle(s.Lanes);
+	expect(asked->size() == 3 && window.showing_local_draft() && page->unsaved_edits(), "closing the draft asks first; Cancel stays in it");
+	*answer = qt::unsaved_edits_answer::discard;
+	changes->unstaged()->setCurrentItem(item_of(*changes->unstaged(), QStringLiteral("NOTES.txt")));
+	settle(s.Lanes);
+	expect(asked->size() == 4 && page->edit_path() == "NOTES.txt" && !page->unsaved_edits() && read_file(worktree / "docs/addresses.md") == onDisk,
+		   "Discard opens the other file and writes nothing");
+	expect(window.may_leave() && asked->size() == 4, "with nothing unsaved, leaving asks nothing");
+	changes->unstaged()->setCurrentItem(item_of(*changes->unstaged(), QStringLiteral("docs/addresses.md")));
+	settle(s.Lanes);
+	edit();
+	expect(window.may_leave() && asked->size() == 5 && !page->unsaved_edits() && read_file(worktree / "docs/addresses.md") == onDisk, "Discard on leaving the window writes nothing");
+	// Save: the edit is written, then the other file opens.
+	*answer = qt::unsaved_edits_answer::save;
+	edit();
+	changes->unstaged()->setCurrentItem(item_of(*changes->unstaged(), QStringLiteral("NOTES.txt")));
+	settle(s.Lanes);
+	settle_until(s.Lanes, [&] { return page->edit_path() == "NOTES.txt"; });
+	expect(asked->size() == 6 && read_file(worktree / "docs/addresses.md") == onDisk + "Unsaved line.\n" && page->edit_path() == "NOTES.txt" && !page->unsaved_edits(),
+		   "Save writes the edits, then the other file opens");
+	write_file(worktree / "docs/addresses.md", onDisk);
+	*answer = qt::unsaved_edits_answer::discard;
+	changes->unstaged()->setCurrentItem(item_of(*changes->unstaged(), QStringLiteral("docs/addresses.md")));
+	settle(s.Lanes);
+	settle_until(s.Lanes, [&] { return page->edit_path() == "docs/addresses.md" && page->editor()->text() == onDisk; });
+
+	// RFC-BPR-0113 AC02 through the window: a file changed on disk since it
+	// was read is not overwritten; the author's text stays and Reload is offered.
+	edit();
+	write_file(worktree / "docs/addresses.md", onDisk + "Changed by another editor.\n");
+	page->save_button()->click();
+	settle(s.Lanes);
+	expect(read_file(worktree / "docs/addresses.md") == onDisk + "Changed by another editor.\n" && page->editor()->text() == onDisk + "Unsaved line.\n"
+			   && page->save_button()->accessibleName() == QStringLiteral("Reload") && page->save_button()->isEnabled() && page->unsaved_edits(),
+		   "changed on disk: nothing written, the author's text kept, Reload offered");
+	capture(window, QStringLiteral("edit-changed-on-disk"));
+	page->save_button()->click();
+	settle(s.Lanes);
+	expect(page->editor()->text() == onDisk + "Changed by another editor.\n" && !page->unsaved_edits() && page->save_button()->accessibleName() == QStringLiteral("Save"),
+		   "Reload reads the disk's text");
+	write_file(worktree / "docs/addresses.md", onDisk);
 
 	// Home: one line per draft, beside Prepare Pull Request… in the Open row.
 	window.home_action()->trigger();

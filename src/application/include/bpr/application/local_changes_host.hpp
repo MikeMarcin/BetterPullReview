@@ -129,7 +129,11 @@ namespace bpr::application {
 		/// The last Save found the file changed on disk: Reload, nothing written.
 		std::string ChangedOnDisk;
 		/// A Save completed for this path.
-		std::string   Saved;
+		std::string Saved;
+		/// RFC-BPR-0113 AC04, AC05. Counts the saves that completed (wrote,
+		/// or found the disk already holding the text), so a second save of
+		/// the same path is told apart from the first.
+		std::uint64_t Saves                                             = 0U;
 		std::uint64_t Revision                                          = 0U;
 		bool          operator==(const local_changes_projection&) const = default;
 	};

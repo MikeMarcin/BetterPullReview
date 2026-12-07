@@ -896,6 +896,41 @@ namespace bpr::application {
 			publish();
 		}
 
+		void observe_saved(std::string aPath)
+		{
+			if (!Projection.Draft) {
+				return;
+			}
+			run(
+				[location = Projection.Draft->Worktree.Location, target = Projection.Draft->Target](implementation& aSelf, const std::stop_token aStop) -> std::optional<local_draft_discovery> {
+					auto reader = aSelf.git(aStop);
+					if (!reader) {
+						return std::nullopt;
+					}
+					auto discovered = discover_local_draft(aSelf.Source, **reader, location, target, aStop);
+					if (!discovered) {
+						return std::nullopt;
+					}
+					return std::move(*discovered);
+				},
+				[path = std::move(aPath)](implementation& aSelf, std::optional<local_draft_discovery> aDiscovery) {
+					auto& view = aSelf.Projection;
+					if (aDiscovery && view.Draft) {
+						// Only the observation and the selection move: the
+						// candidates, notes, evidence and tour stay as they are.
+						aSelf.observe(std::move(*aDiscovery));
+						view.Included    = still_listed(view.Included, view.Working);
+						const auto found = std::ranges::find(view.Working, path, &core::working_file::Path);
+						if (found != view.Working.end() && found->Qualification == core::working_qualification::none && std::ranges::find(view.Included, path) == view.Included.end()) {
+							view.Included.push_back(path);
+							std::ranges::sort(view.Included);
+						}
+						aSelf.update_refresh();
+					}
+					aSelf.publish();
+				});
+		}
+
 		void refresh()
 		{
 			if (!Projection.Draft) {
@@ -1999,6 +2034,11 @@ namespace bpr::application {
 	void local_draft_workbench::include(std::string aPath, const bool aIncluded)
 	{
 		Implementation->include(std::move(aPath), aIncluded);
+	}
+
+	void local_draft_workbench::observe_saved(std::string aPath)
+	{
+		Implementation->observe_saved(std::move(aPath));
 	}
 
 	void local_draft_workbench::refresh()

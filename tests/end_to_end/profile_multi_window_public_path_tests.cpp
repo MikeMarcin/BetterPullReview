@@ -638,7 +638,27 @@ try {
 	app::detail::github_application_fixture_access::hold_window_read_terminal(*owner, second, true);
 	windowB->github_refresh_action()->trigger();
 	wait_for_state([&] { return app::detail::github_application_fixture_access::held_window_read_terminals(*owner, second) > 0U; }, "surviving window has a real read completion pending");
+	// RFC-BPR-0113 AC05. A window holding unsaved edits asks before it is
+	// closed or the application quits: Cancel keeps both, and Save's
+	// continuation closes the window once the save wrote.
+	auto leaveAsked = 0;
+	auto closeLater = std::function<void()>{ };
+	windowA->set_leave_guard([&](std::function<void()> aThen) {
+		if (++leaveAsked == 1) {
+			closeLater = std::move(aThen);
+		}
+		return false;
+	});
 	windowA->close();
+	QApplication::processEvents();
+	expect(leaveAsked == 1 && owner->window(first) == windowA && windowA->isVisible() && owner->windows().size() == 2U, "Close asks first; Cancel keeps the window open");
+	desktop->quit(0);
+	QApplication::processEvents();
+	expect(leaveAsked == 2 && owner->window(first) == windowA && owner->windows().size() == 2U && desktop->runtime(first.Profile) == owner,
+		   "Quit asks first; Cancel keeps the application running");
+	windowA->set_leave_guard({ });
+	expect(static_cast<bool>(closeLater), "Close handed its continuation to the question");
+	closeLater();
 	wait_for_state([&] { return owner->window(first) == nullptr && owner->windows().size() == 1U; }, "closing first window retires only its session");
 	expect(desktop->runtime(first.Profile) == owner && owner->window(second) == windowB, "profile services survive first window close");
 	expect(!windowA->isVisible(), "accepted close hides initial retained shell while sibling survives");
