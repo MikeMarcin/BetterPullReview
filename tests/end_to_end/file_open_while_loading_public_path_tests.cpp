@@ -19,6 +19,7 @@
 // when it fails.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/github_session_panel.hpp"
@@ -57,16 +58,7 @@ namespace {
 	using bpr::tests::expect;
 	using access = app::detail::github_application_fixture_access;
 
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage, const int aTimeoutMs = 60000)
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < aTimeoutMs) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	struct found_row
 	{
@@ -163,23 +155,23 @@ try {
 				owner = *aResult;
 			}
 		});
-	wait_for([&] { return terminal; }, "profile owner startup completes");
+	wait_for_state([&] { return terminal; }, "profile owner startup completes");
 	expect(owner != nullptr, "profile owner admitted");
 	owner->show();
-	wait_for([&] { return owner->windows().size() == 1U; }, "the window is admitted");
+	wait_for_state([&] { return owner->windows().size() == 1U; }, "the window is admitted");
 	auto* const window = owner->window(owner->windows().front());
 	window->resize(1280, 800);
 
 	window->home_landing()->primary_button()->click();
-	wait_for([&] { return window->session_panel()->status() == core::github_status::session_ready; }, "Home sign-in reaches an account session");
+	wait_for_state([&] { return window->session_panel()->status() == core::github_status::session_ready; }, "Home sign-in reaches an account session");
 	window->open_repository_addition();
-	wait_for([&] { return window->repository_addition_draft()->isVisible() && window->saved_repository_name()->isEnabled(); }, "Settings opens the new-repository card");
+	wait_for_state([&] { return window->repository_addition_draft()->isVisible() && window->saved_repository_name()->isEnabled(); }, "Settings opens the new-repository card");
 	window->saved_repository_name()->setText(QStringLiteral("octo-org/review-repository"));
 	window->repository_addition_draft()->findChild<QPushButton*>(QStringLiteral("repositoryAdditionAdd"))->click();
 	window->settings()->hide();
 	window->choose_home(true);
 	const auto identity = QStringLiteral("octo-org/review-repository#17");
-	wait_for([&] { return row_of(*window, identity).View != nullptr; }, "the pull request is listed");
+	wait_for_state([&] { return row_of(*window, identity).View != nullptr; }, "the pull request is listed");
 
 	// The clone is held; GitHub's own reads are not.
 	delay->GitFetchMilliseconds = hold;
@@ -187,13 +179,13 @@ try {
 	const auto opened           = now_ms();
 	double_click(row_of(*window, identity));
 	auto* const overview = window->overview_page();
-	wait_for([&] { return overview->projection().has_value(); }, "the review is accepted while the clone is held");
+	wait_for_state([&] { return overview->projection().has_value(); }, "the review is accepted while the clone is held");
 	auto step  = app::detail::course_modality_step{ };
 	step.Needs = app::detail::course_surfaces{ .Comparison = true, .FilesDrawer = true };
-	wait_for([&] { return access::enter_course_modality(*owner, step) != app::detail::course_modality_result::pending; }, "the course enters Review");
+	wait_for_state([&] { return access::enter_course_modality(*owner, step) != app::detail::course_modality_result::pending; }, "the course enters Review");
 	expect(step.Result == app::detail::course_modality_result::entered, "Review shows the comparison and the Files drawer");
 	auto* const drawer = window->files_drawer()->contents_view();
-	wait_for([&] { return drawer->model() != nullptr && drawer->model()->rowCount() > 0; }, "the Files drawer lists the files");
+	wait_for_state([&] { return drawer->model() != nullptr && drawer->model()->rowCount() > 0; }, "the Files drawer lists the files");
 	auto files = std::vector<QModelIndex>{ };
 	collect_files(*drawer->model(), { }, files);
 	expect(files.size() >= 2U, "the drawer lists two files to choose between");
@@ -246,7 +238,7 @@ try {
 
 	if (cloneFails) {
 		// The clone fails: the chosen file says why in its place.
-		wait_for([&] { return veil->look() == core::pending_look::failed || surface->idle(); }, "the chosen file stops loading once the clone fails", 60000);
+		wait_for_state([&] { return veil->look() == core::pending_look::failed || surface->idle(); }, "the chosen file stops loading once the clone fails", 60000);
 		const auto failure = veil->words().Failure;
 		render(QStringLiteral("failure.png"), 0);
 		std::cout << "file-open-while-loading:failure idle=" << surface->idle() << " sentence=\"" << failure.toStdString() << "\"\n";
@@ -255,7 +247,7 @@ try {
 			   "the failure names its reason");
 		expect(surface->waiting_path().endsWith(nameOf(files[1])), "the failure stands in the chosen file's place");
 		owner->begin_shutdown();
-		wait_for([&] { return owner->status().ShutdownComplete; }, "the course drains");
+		wait_for_state([&] { return owner->status().ShutdownComplete; }, "the course drains");
 		desktop.reset();
 		expect(e2e::remove_course_root(temporary), "the course removes its private root");
 		std::cout << "file-open-while-loading-public-path:pass\n";
@@ -266,7 +258,7 @@ try {
 	auto neverIdle = true;
 	auto ready     = std::optional<qint64>{ };
 	auto requested = std::optional<qint64>{ };
-	wait_for([&] {
+	wait_for_state([&] {
 		neverIdle = neverIdle && !surface->idle();
 		if (!ready && owner->status().EpochStatus == core::epoch_status::ready) {
 			ready = now_ms();
@@ -276,7 +268,7 @@ try {
 		}
 		return surface->current_result() != nullptr && surface->current_context().has_value() && !surface->geometry_pending();
 	},
-			 "the chosen file shows once the clone has landed", 60000);
+				   "the chosen file shows once the clone has landed", 60000);
 	const auto shown    = now_ms();
 	const auto released = delay->GitFetchReleasedAt.load() == 0 ? shown : steady_ms(delay->GitFetchReleasedAt.load());
 	const auto evidence = access::epoch_refresh_identity(*owner);
@@ -297,7 +289,7 @@ try {
 	delay->GitFetchMilliseconds = 0U;
 
 	owner->begin_shutdown();
-	wait_for([&] { return owner->status().ShutdownComplete; }, "the course drains");
+	wait_for_state([&] { return owner->status().ShutdownComplete; }, "the course drains");
 	desktop.reset();
 	expect(e2e::remove_course_root(temporary), "the course removes its private root");
 	std::cout << (measureOnly ? "file-open-while-loading-public-path:measured\n" : "file-open-while-loading-public-path:pass\n");

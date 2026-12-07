@@ -8,6 +8,7 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../../src/app/src/review_submission_fixture.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/core/draft_roster.hpp"
 #include "bpr/core/private_thread_lineage.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
@@ -56,19 +57,7 @@ namespace {
 	using tests::expect;
 	using access = app::detail::github_application_fixture_access;
 
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage)
-	{
-		auto elapsed = QElapsedTimer{ };
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 30000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		if (!aCondition()) {
-			std::cerr << "local-comments-composition: waited for: " << aMessage << '\n';
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	/// AC13's counters, as the reviewer reads them: Status's new count, the
 	/// Comments tab's name and count, Next new's words, Threads' rows and
@@ -147,22 +136,22 @@ int main(int aArgc, char** aArgv)
 				application = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return terminal && startup->is_quiescent(); }, "composition starts");
+		wait_for_state([&] { return terminal && startup->is_quiescent(); }, "composition starts");
 		expect(application != nullptr, "startup succeeds");
 	}
 	application->show();
 	auto& window = application->window();
 	window.resize(1400, 900);
 	window.github_connect_action()->trigger();
-	wait_for([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
+	wait_for_state([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
 	window.home_open_bar()->setText(QStringLiteral("bpr-fixtures/conversations#418"));
 	window.home_open_action()->trigger();
-	wait_for([&] { return window.overview_page()->projection().has_value(); }, "ordinary pull request opens");
+	wait_for_state([&] { return window.overview_page()->projection().has_value(); }, "ordinary pull request opens");
 	auto* const cards = window.conversation_panel()->cards();
 
 	// A published thread on a file, as Discuss lists it, opened in Review.
 	window.overview_page()->new_conversation_button()->click();
-	wait_for([&] { return cards->feed() && !cards->unread_threads_in_file_order().empty(); }, "Discuss lists the file threads");
+	wait_for_state([&] { return cards->feed() && !cards->unread_threads_in_file_order().empty(); }, "Discuss lists the file threads");
 	const auto threadId = cards->unread_threads_in_file_order().front();
 	const auto listed   = card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Id == threadId; });
 	expect(listed.has_value() && !listed->Path.isEmpty() && listed->Line.has_value() && listed->Side.has_value(), "the thread has a file, a side and a line");
@@ -170,39 +159,39 @@ int main(int aArgc, char** aArgv)
 	const auto side = *listed->Side;
 	const auto line = *listed->Line;
 	window.choose_modality(qt::review_modality::review);
-	wait_for([&] { return access::reveal_fixture_file(*application, path) == app::detail::fixture_file_reveal_result::shown; }, "the thread's file is shown in Review");
+	wait_for_state([&] { return access::reveal_fixture_file(*application, path) == app::detail::fixture_file_reveal_result::shown; }, "the thread's file is shown in Review");
 	if (window.conversations_drawer()->state() != core::workbench_drawer_state::expanded) {
 		window.conversations_drawer_toggle_action()->trigger();
 	}
 	window.tray_tabs()->setCurrentIndex(0);
-	wait_for([&] { return card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Id == threadId && aCard.Line == std::optional{ line }; }).has_value(); }, "the thread hangs at its line in Comments");
+	wait_for_state([&] { return card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Id == threadId && aCard.Line == std::optional{ line }; }).has_value(); }, "the thread hangs at its line in Comments");
 	const auto before    = read_counters(window);
 	const auto evidence  = [&] { return access::review_mutation_evidence(*application); };
 	const auto mutations = evidence();
 
 	// N and Save: a Local comment on the thread's line.
-	wait_for([&] { return window.comparison_surface()->select_conversation_line(side, line - 1U); }, "the thread's line is selected");
+	wait_for_state([&] { return window.comparison_surface()->select_conversation_line(side, line - 1U); }, "the thread's line is selected");
 	window.local_comment_action()->trigger();
-	wait_for([&] {
+	wait_for_state([&] {
 		const auto& draft = window.review_editor()->shown_draft();
 		return cards->writing_draft() && window.composing_local() && cards->draft_editor() != nullptr && draft && draft->Id.value() > core::maximum_private_identity;
 	},
-			 "N opens the composer on Local with an unstored draft");
+				   "N opens the composer on Local with an unstored draft");
 	// The ordinary Save can land while the first automatic Draft write is
 	// still queued. Hold that effect, leaving the Local ledger free to answer.
 	const auto releaseDraftSave = access::hold_private_review_effects(*application);
 	cards->draft_editor()->setPlainText(QStringLiteral("LOCAL-ONLY: on the line, never sent."));
-	wait_for([&] { auto* const save = open_button(*cards, "threadSaveLocal"); return save != nullptr && save->isVisible() && save->isEnabled(); }, "Save is offered for Local");
+	wait_for_state([&] { auto* const save = open_button(*cards, "threadSaveLocal"); return save != nullptr && save->isVisible() && save->isEnabled(); }, "Save is offered for Local");
 	expect(window.review_editor()->rejected_candidate().has_value(), "the first draft edit is still waiting on storage");
 	open_button(*cards, "threadSaveLocal")->click();
 	open_button(*cards, "threadSaveLocal")->click();
-	wait_for([&] { return access::review_ledger_settled(*application); }, "the Local ledger settles while draft storage is held");
+	wait_for_state([&] { return access::review_ledger_settled(*application); }, "the Local ledger settles while draft storage is held");
 	releaseDraftSave();
-	wait_for([&] { return !window.review_editor()->rejected_candidate(); }, "the held draft edit settles");
-	wait_for([&] { return card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Local && aCard.Line == std::optional{ line } && !aCard.Posts.empty() && aCard.Posts.front().Body.startsWith(QStringLiteral("LOCAL-ONLY: on the line")); }).has_value(); },
-			 "the Local comment is a card at the thread's line");
+	wait_for_state([&] { return !window.review_editor()->rejected_candidate(); }, "the held draft edit settles");
+	wait_for_state([&] { return card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Local && aCard.Line == std::optional{ line } && !aCard.Posts.empty() && aCard.Posts.front().Body.startsWith(QStringLiteral("LOCAL-ONLY: on the line")); }).has_value(); },
+				   "the Local comment is a card at the thread's line");
 
-	wait_for([&] { return !cards->writing_draft(); }, "the composer has closed");
+	wait_for_state([&] { return !cards->writing_draft(); }, "the composer has closed");
 	const auto& closedDraft = window.review_editor()->shown_draft();
 	expect(!closedDraft || closedDraft->Body.empty(), "Save Local leaves no accepted draft body");
 	expect(std::ranges::count_if(cards->local_comments(), [](const qt::local_comment_card& aCard) { return aCard.Body == QStringLiteral("LOCAL-ONLY: on the line, never sent."); }) == 1,
@@ -211,49 +200,49 @@ int main(int aArgc, char** aArgv)
 	const auto pendingLine = line + 2U;
 	// Changing lines before an admitted Save settles retains that Save's
 	// own anchor without selecting its old draft again.
-	wait_for([&] { return window.comparison_surface()->select_conversation_line(side, line - 1U); }, "the first Local comment's line is selected again");
+	wait_for_state([&] { return window.comparison_surface()->select_conversation_line(side, line - 1U); }, "the first Local comment's line is selected again");
 	window.local_comment_action()->trigger();
-	wait_for([&] {
+	wait_for_state([&] {
 		const auto& draft = window.review_editor()->shown_draft();
 		return cards->writing_draft() && window.composing_local() && cards->draft_editor() != nullptr && draft && draft->Id.value() > core::maximum_private_identity;
 	},
-			 "another Local composer has an unstored draft");
+				   "another Local composer has an unstored draft");
 	const auto releaseEarlierSave = access::hold_private_review_effects(*application);
 	const auto earlierWords       = QStringLiteral("LOCAL-ONLY: saved at the earlier line.");
 	cards->draft_editor()->setPlainText(earlierWords);
-	wait_for([&] { auto* const save = open_button(*cards, "threadSaveLocal"); return save != nullptr && save->isVisible() && save->isEnabled(); }, "Save is offered on the earlier line");
+	wait_for_state([&] { auto* const save = open_button(*cards, "threadSaveLocal"); return save != nullptr && save->isVisible() && save->isEnabled(); }, "Save is offered on the earlier line");
 	expect(window.review_editor()->rejected_candidate().has_value(), "the earlier edit is waiting on storage");
 	open_button(*cards, "threadSaveLocal")->click();
-	wait_for([&] { return window.comparison_surface()->select_conversation_line(side, pendingLine - 1U); }, "another line is selected before Save settles");
+	wait_for_state([&] { return window.comparison_surface()->select_conversation_line(side, pendingLine - 1U); }, "another line is selected before Save settles");
 	releaseEarlierSave();
-	wait_for([&] {
+	wait_for_state([&] {
 		return std::ranges::any_of(cards->local_comments(), [&](const qt::local_comment_card& aCard) { return aCard.Body == earlierWords && aCard.Line == line && aCard.Side == side; });
 	},
-			 "the late Save keeps the Local comment at its original line");
+				   "the late Save keeps the Local comment at its original line");
 	const auto& laterSelection = window.comparison_surface()->selection();
 	expect(laterSelection && laterSelection->PreferredLine.Line == pendingLine - 1U, "the late Save cannot reselect its original line");
 	expect(std::ranges::none_of(window.draft_roster().Entries, [&](const core::draft_roster_entry& aEntry) { return aEntry.Body == earlierWords.toStdString(); }),
 		   "the late Save leaves no publishable draft on the earlier line");
-	wait_for([&] { return window.comparison_surface()->select_conversation_line(side, line - 1U); }, "the thread line is selected for the Local reply");
+	wait_for_state([&] { return window.comparison_surface()->select_conversation_line(side, line - 1U); }, "the thread line is selected for the Local reply");
 
 	// A Local reply from the thread's reply field: Local, then Save.
-	wait_for([&] {
+	wait_for_state([&] {
 		if (cards->open_thread_id() != threadId) {
 			cards->open_thread(threadId);
 		}
 		return open_button(*cards, "threadReplyField") != nullptr && open_button(*cards, "threadReplyField")->isVisible();
 	},
-			 "the thread offers Reply");
+				   "the thread offers Reply");
 	open_button(*cards, "threadReplyField")->click();
-	wait_for([&] { return cards->reply_editor() != nullptr && open_button(*cards, "threadReplyStateLocal") != nullptr; }, "the reply field opens with its state control");
-	wait_for([&] { const auto& draft = window.review_editor()->shown_draft(); return draft && draft->ReplyToThread && cards->reply_editor() != nullptr && !cards->reply_editor()->isReadOnly(); }, "the reply's draft is ready");
+	wait_for_state([&] { return cards->reply_editor() != nullptr && open_button(*cards, "threadReplyStateLocal") != nullptr; }, "the reply field opens with its state control");
+	wait_for_state([&] { const auto& draft = window.review_editor()->shown_draft(); return draft && draft->ReplyToThread && cards->reply_editor() != nullptr && !cards->reply_editor()->isReadOnly(); }, "the reply's draft is ready");
 	open_button(*cards, "threadReplyStateLocal")->click();
 	cards->reply_editor()->setPlainText(QStringLiteral("LOCAL-ONLY: a reply kept here."));
-	wait_for([&] { const auto& draft = window.review_editor()->shown_draft(); return draft && draft->ReplyToThread && draft->Body == "LOCAL-ONLY: a reply kept here."; }, "the reply's words reach its draft");
-	wait_for([&] { auto* const save = open_button(*cards, "threadReplySaveLocal"); return save != nullptr && save->isVisible() && save->isEnabled(); }, "Save stands in Send's place");
+	wait_for_state([&] { const auto& draft = window.review_editor()->shown_draft(); return draft && draft->ReplyToThread && draft->Body == "LOCAL-ONLY: a reply kept here."; }, "the reply's words reach its draft");
+	wait_for_state([&] { auto* const save = open_button(*cards, "threadReplySaveLocal"); return save != nullptr && save->isVisible() && save->isEnabled(); }, "Save stands in Send's place");
 	open_button(*cards, "threadReplySaveLocal")->click();
-	wait_for([&] { const auto thread = card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Id == threadId; }); return thread && thread->LocalReplies == 1U && !thread->UnsentReply.has_value(); },
-			 "the Local reply is inside the thread's card, and no draft reply stands");
+	wait_for_state([&] { const auto thread = card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Id == threadId; }); return thread && thread->LocalReplies == 1U && !thread->UnsentReply.has_value(); },
+				   "the Local reply is inside the thread's card, and no draft reply stands");
 
 	// Owner look v003 ("I didnt see any other comments on there [that]
 	// were drafts ... and it still couldnt post"): the look's own sequence.
@@ -269,21 +258,21 @@ int main(int aArgc, char** aArgv)
 		const auto first = local(QStringLiteral("LOCAL-ONLY: a reply kept here."));
 		expect(first.has_value(), "the first Local reply is listed");
 		// A second Local reply through the thread's Reply field, as the first.
-		wait_for([&] {
+		wait_for_state([&] {
 			if (cards->open_thread_id() != threadId) {
 				cards->open_thread(threadId);
 			}
 			return open_button(*cards, "threadReplyField") != nullptr && open_button(*cards, "threadReplyField")->isVisible();
 		},
-				 "the thread offers Reply again");
+					   "the thread offers Reply again");
 		open_button(*cards, "threadReplyField")->click();
-		wait_for([&] { const auto& draft = window.review_editor()->shown_draft(); return draft && draft->ReplyToThread && cards->reply_editor() != nullptr && !cards->reply_editor()->isReadOnly() && open_button(*cards, "threadReplyStateLocal") != nullptr; },
-				 "the reply field opens");
+		wait_for_state([&] { const auto& draft = window.review_editor()->shown_draft(); return draft && draft->ReplyToThread && cards->reply_editor() != nullptr && !cards->reply_editor()->isReadOnly() && open_button(*cards, "threadReplyStateLocal") != nullptr; },
+					   "the reply field opens");
 		open_button(*cards, "threadReplyStateLocal")->click();
 		cards->reply_editor()->setPlainText(QStringLiteral("LOCAL-ONLY: a second reply, to be a draft."));
-		wait_for([&] { auto* const save = open_button(*cards, "threadReplySaveLocal"); return save != nullptr && save->isVisible() && save->isEnabled(); }, "Save is offered");
+		wait_for_state([&] { auto* const save = open_button(*cards, "threadReplySaveLocal"); return save != nullptr && save->isVisible() && save->isEnabled(); }, "Save is offered");
 		open_button(*cards, "threadReplySaveLocal")->click();
-		wait_for([&] { return local(QStringLiteral("LOCAL-ONLY: a second reply, to be a draft.")).has_value(); }, "the second Local reply is listed");
+		wait_for_state([&] { return local(QStringLiteral("LOCAL-ONLY: a second reply, to be a draft.")).has_value(); }, "the second Local reply is listed");
 		const auto second  = *local(QStringLiteral("LOCAL-ONLY: a second reply, to be a draft."));
 		const auto stateOf = [&](const std::uint64_t aId) -> QAbstractButton* {
 			auto* const card = cards->open_card();
@@ -297,24 +286,24 @@ int main(int aArgc, char** aArgv)
 			}
 			return nullptr;
 		};
-		wait_for([&] {
+		wait_for_state([&] {
 			if (cards->open_thread_id() != threadId) {
 				cards->open_thread(threadId);
 			}
 			auto* const make = stateOf(second);
 			return make != nullptr && make->isEnabled();
 		},
-				 "the second Local reply offers Draft");
+					   "the second Local reply offers Draft");
 		stateOf(second)->click();
-		wait_for([&] { const auto thread = card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Id == threadId; }); return thread && thread->UnsentReply.has_value() && thread->LocalReplies == 1U; },
-				 "it is my draft reply in the thread");
+		wait_for_state([&] { const auto thread = card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Id == threadId; }); return thread && thread->UnsentReply.has_value() && thread->LocalReplies == 1U; },
+					   "it is my draft reply in the thread");
 		// Make draft opens it in the reply field; folded, the thread shows it
 		// as the look left it.
 		if (auto* const cancel = open_button(*cards, "threadReplyCancel"); cancel != nullptr && cancel->isVisible()) {
 			cancel->click();
 		}
-		wait_for([&] { return cards->reply_editor() == nullptr; }, "the reply field folds");
-		wait_for([&] {
+		wait_for_state([&] { return cards->reply_editor() == nullptr; }, "the reply field folds");
+		wait_for_state([&] {
 			if (cards->open_thread_id() != threadId) {
 				cards->open_thread(threadId);
 			}
@@ -324,7 +313,7 @@ int main(int aArgc, char** aArgv)
 			return make != nullptr && !make->isEnabled() && field != nullptr && field->accessibleName().startsWith(QStringLiteral("Draft reply, not sent: LOCAL-ONLY: a second reply")) && keep != nullptr
 				&& keep->isVisibleTo(cards->open_card());
 		},
-				 "the first Local reply's Draft is refused while the draft reply shows as a draft in the thread");
+					   "the first Local reply's Draft is refused while the draft reply shows as a draft in the thread");
 		auto* const refused = stateOf(*first);
 		std::cout << "LOCAL_COMMENTS_REPLY_REFUSAL " << refused->toolTip().toStdString() << '\n';
 		expect(refused->toolTip() == QStringLiteral("Your draft reply in this thread already stands") && refused->toolTip().size() <= 60
@@ -334,7 +323,7 @@ int main(int aArgc, char** aArgv)
 		// What frees it: the draft reply kept local again. Then the first
 		// Local reply's Draft is offered.
 		open_button(*cards, "threadDraftReplyKeepLocal")->click();
-		wait_for([&] {
+		wait_for_state([&] {
 			if (cards->open_thread_id() != threadId) {
 				cards->open_thread(threadId);
 			}
@@ -342,36 +331,36 @@ int main(int aArgc, char** aArgv)
 			auto* const make   = stateOf(*first);
 			return thread && !thread->UnsentReply.has_value() && thread->LocalReplies == 2U && make != nullptr && make->isEnabled();
 		},
-				 "once the draft reply is local again, the first Local reply's Draft is offered");
+					   "once the draft reply is local again, the first Local reply's Draft is offered");
 		// Back to one Local reply for what follows.
 		const auto again = local(QStringLiteral("LOCAL-ONLY: a second reply, to be a draft."));
 		expect(again.has_value(), "the draft reply is a Local reply again, with its words");
-		wait_for([&] {
+		wait_for_state([&] {
 			if (cards->open_thread_id() != threadId) {
 				cards->open_thread(threadId);
 			}
 			return cards->open_card() != nullptr;
 		},
-				 "the thread is open");
+					   "the thread is open");
 		for (auto* const remove : cards->open_card()->findChildren<QAbstractButton*>(QStringLiteral("threadLocalReplyDelete"))) {
 			if (remove->property("postIdentity").toString() == QString::fromStdString(qt::conversation_cards_view::local_comment_identity(*again))) {
 				remove->click();
 				break;
 			}
 		}
-		wait_for([&] { return dynamic_cast<qt::destructive_question*>(window.findChild<QDialog*>(QStringLiteral("deleteLocalConfirmation"))) != nullptr; }, "Delete asks first");
+		wait_for_state([&] { return dynamic_cast<qt::destructive_question*>(window.findChild<QDialog*>(QStringLiteral("deleteLocalConfirmation"))) != nullptr; }, "Delete asks first");
 		dynamic_cast<qt::destructive_question*>(window.findChild<QDialog*>(QStringLiteral("deleteLocalConfirmation")))->accept();
-		wait_for([&] { const auto thread = card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Id == threadId; }); return thread && thread->LocalReplies == 1U && !thread->UnsentReply.has_value(); },
-				 "one Local reply again");
+		wait_for_state([&] { const auto thread = card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Id == threadId; }); return thread && thread->LocalReplies == 1U && !thread->UnsentReply.has_value(); },
+					   "one Local reply again");
 	}
 
 	// A Local comment on the whole file and one on the pull request, as a
 	// migrated note leaves them.
 	expect(access::seed_local_comment(*application, "LOCAL-ONLY: on the whole file.", true), "the whole file's comment is stored");
-	wait_for([&] { return cards->local_file_chip()->isVisible(); }, "AC06: the file's chip counts it");
+	wait_for_state([&] { return cards->local_file_chip()->isVisible(); }, "AC06: the file's chip counts it");
 	expect(access::seed_local_comment(*application, "LOCAL-ONLY: on the pull request.", false), "the pull request's comment is stored");
-	wait_for([&] { return cards->local_file_chip()->isVisible() && cards->pull_request_comments_chip()->accessibleName().endsWith(QStringLiteral(", 1 local comment")); },
-			 "AC06: the file's chip and the pull request link count them");
+	wait_for_state([&] { return cards->local_file_chip()->isVisible() && cards->pull_request_comments_chip()->accessibleName().endsWith(QStringLiteral(", 1 local comment")); },
+				   "AC06: the file's chip and the pull request link count them");
 	expect(!card_of(*cards, [](const qt::thread_card& aCard) { return aCard.Local && aCard.Posts.front().Body.contains(QStringLiteral("pull request")); }).has_value(),
 		   "AC06: the pull request's Local comment is not drawn beside the code");
 	std::cout << "LOCAL_COMMENTS_CHIPS " << cards->local_file_chip()->accessibleName().toStdString() << " | " << cards->pull_request_comments_chip()->accessibleName().toStdString() << '\n';
@@ -387,20 +376,20 @@ int main(int aArgc, char** aArgv)
 	// Edited in place, then the line's Local comment deleted once asked.
 	const auto lineLocal = card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Local && aCard.Line == std::optional{ line }; });
 	expect(lineLocal.has_value() && cards->begin_comment_edit(lineLocal->Id), "the Local comment opens for editing in place");
-	wait_for([&] { return cards->comment_editor() != nullptr; }, "its editor is shown");
+	wait_for_state([&] { return cards->comment_editor() != nullptr; }, "its editor is shown");
 	cards->comment_editor()->setPlainText(QStringLiteral("LOCAL-ONLY: on the line, edited."));
 	QApplication::processEvents();
 	cards->comment_edit_save_button()->click();
-	wait_for([&] { return !cards->comment_editing().has_value() && card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Id == lineLocal->Id && aCard.Posts.front().Body == QStringLiteral("LOCAL-ONLY: on the line, edited."); }).has_value(); },
-			 "Save stores the edit only on this computer and ends it");
+	wait_for_state([&] { return !cards->comment_editing().has_value() && card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Id == lineLocal->Id && aCard.Posts.front().Body == QStringLiteral("LOCAL-ONLY: on the line, edited."); }).has_value(); },
+				   "Save stores the edit only on this computer and ends it");
 	cards->open_thread(lineLocal->Id);
-	wait_for([&] { return open_button(*cards, "threadDeleteLocal") != nullptr; }, "the Local card offers Delete");
+	wait_for_state([&] { return open_button(*cards, "threadDeleteLocal") != nullptr; }, "the Local card offers Delete");
 	open_button(*cards, "threadDeleteLocal")->click();
-	wait_for([&] { return dynamic_cast<qt::destructive_question*>(window.findChild<QDialog*>(QStringLiteral("deleteLocalConfirmation"))) != nullptr; }, "Delete asks first");
+	wait_for_state([&] { return dynamic_cast<qt::destructive_question*>(window.findChild<QDialog*>(QStringLiteral("deleteLocalConfirmation"))) != nullptr; }, "Delete asks first");
 	auto* const question = dynamic_cast<qt::destructive_question*>(window.findChild<QDialog*>(QStringLiteral("deleteLocalConfirmation")));
 	expect(question->question() == QStringLiteral("Delete this local comment?"), "the question names a local comment");
 	question->accept();
-	wait_for([&] { return !card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Id == lineLocal->Id; }).has_value(); }, "once confirmed it is gone");
+	wait_for_state([&] { return !card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Id == lineLocal->Id; }).has_value(); }, "once confirmed it is gone");
 	expect(read_counters(window) == before, "AC13: deleting a Local comment moved no counter");
 
 	// AC05: a published comment offers no state change.
@@ -410,18 +399,18 @@ int main(int aArgc, char** aArgv)
 		   "AC05: the published thread offers Keep local and Make draft on nothing but my Local reply");
 
 	// AC03: a Send in the thread holding my Local reply sends none of it.
-	wait_for([&] {
+	wait_for_state([&] {
 		if (cards->open_thread_id() != threadId) {
 			cards->open_thread(threadId);
 		}
 		return open_button(*cards, "threadReplyField") != nullptr && open_button(*cards, "threadReplyField")->isVisible();
 	},
-			 "the thread offers Reply");
+				   "the thread offers Reply");
 	open_button(*cards, "threadReplyField")->click();
-	wait_for([&] { const auto& draft = window.review_editor()->shown_draft(); return draft && draft->ReplyToThread && cards->reply_editor() != nullptr && !cards->reply_editor()->isReadOnly(); }, "the reply field opens on Reply");
+	wait_for_state([&] { const auto& draft = window.review_editor()->shown_draft(); return draft && draft->ReplyToThread && cards->reply_editor() != nullptr && !cards->reply_editor()->isReadOnly(); }, "the reply field opens on Reply");
 	const auto replies = evidence().Replies;
 	cards->reply_editor()->setPlainText(QStringLiteral("Sent: thanks, will do."));
-	wait_for([&] { auto* const send = open_button(*cards, "threadReplyPublish"); return send != nullptr && send->isVisible() && send->isEnabled(); }, "Send is offered");
+	wait_for_state([&] { auto* const send = open_button(*cards, "threadReplyPublish"); return send != nullptr && send->isVisible() && send->isEnabled(); }, "Send is offered");
 	open_button(*cards, "threadReplyPublish")->click();
 	for (auto spin = 0; spin < 2000 && evidence().Replies == replies; ++spin) {
 		QApplication::processEvents();
@@ -444,75 +433,75 @@ int main(int aArgc, char** aArgv)
 	if (window.review_editor()->discard_action()->isEnabled()) {
 		window.review_editor()->discard_action()->trigger();
 	}
-	wait_for([&] { return window.draft_roster().Entries.empty(); }, "no draft of mine stands");
-	wait_for([&] { const auto thread = card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Id == threadId; }); return thread && thread->LocalReplies == 1U; }, "AC03: the Local reply is still in its thread after the Send");
+	wait_for_state([&] { return window.draft_roster().Entries.empty(); }, "no draft of mine stands");
+	wait_for_state([&] { const auto thread = card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Id == threadId; }); return thread && thread->LocalReplies == 1U; }, "AC03: the Local reply is still in its thread after the Send");
 	window.close_drawer_composer(false);
 
 	// AC04: a draft in the review, kept local, then made a draft again.
-	wait_for([&] { return window.comparison_surface()->select_conversation_line(side, pendingLine - 1U); }, "another line is selected");
-	wait_for([&] { return window.comment_action()->isEnabled(); }, "Comment is offered there");
+	wait_for_state([&] { return window.comparison_surface()->select_conversation_line(side, pendingLine - 1U); }, "another line is selected");
+	wait_for_state([&] { return window.comment_action()->isEnabled(); }, "Comment is offered there");
 	window.comment_action()->trigger();
-	wait_for([&] { return cards->writing_draft() && !window.composing_local() && cards->draft_editor() != nullptr && !cards->draft_editor()->isReadOnly(); }, "Comment opens the composer on Draft");
+	wait_for_state([&] { return cards->writing_draft() && !window.composing_local() && cards->draft_editor() != nullptr && !cards->draft_editor()->isReadOnly(); }, "Comment opens the composer on Draft");
 	cards->draft_editor()->setPlainText(QStringLiteral("DRAFT: kept local, then a draft again."));
-	wait_for([&] { const auto& draft = window.review_editor()->shown_draft(); return draft && draft->Body == "DRAFT: kept local, then a draft again."; }, "the draft has its words");
-	wait_for([&] { auto* const start = open_button(*cards, "threadReviewDraft"); return start != nullptr && start->isEnabled(); }, "Start a review is offered");
+	wait_for_state([&] { const auto& draft = window.review_editor()->shown_draft(); return draft && draft->Body == "DRAFT: kept local, then a draft again."; }, "the draft has its words");
+	wait_for_state([&] { auto* const start = open_button(*cards, "threadReviewDraft"); return start != nullptr && start->isEnabled(); }, "Start a review is offered");
 	open_button(*cards, "threadReviewDraft")->click();
-	wait_for([&] { return window.draft_roster().InReview == 1U; }, "the draft is pending in the review");
+	wait_for_state([&] { return window.draft_roster().InReview == 1U; }, "the draft is pending in the review");
 	const auto inReview = window.draft_roster();
 	window.close_drawer_composer(false);
 	const auto pendingCard = [&] { return card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Draft && !aCard.Local && aCard.Line == std::optional{ pendingLine }; }); };
-	wait_for([&] { return pendingCard().has_value(); }, "the pending draft is a card at its line");
+	wait_for_state([&] { return pendingCard().has_value(); }, "the pending draft is a card at its line");
 	cards->open_thread(pendingCard()->Id);
-	wait_for([&] { return open_button(*cards, "threadKeepLocal") != nullptr || (cards->writing_draft() && open_button(*cards, "threadStateLocal") != nullptr); }, "the pending draft offers Keep local");
+	wait_for_state([&] { return open_button(*cards, "threadKeepLocal") != nullptr || (cards->writing_draft() && open_button(*cards, "threadStateLocal") != nullptr); }, "the pending draft offers Keep local");
 	std::cout << "LOCAL_COMMENTS_KEEP_FROM " << (open_button(*cards, "threadKeepLocal") != nullptr ? "card" : "composer") << '\n';
 	if (auto* const keep = open_button(*cards, "threadKeepLocal"); keep != nullptr) {
 		keep->click();
 	} else {
 		// In the composer, choosing Local on a saved comment and Save is Keep local.
 		open_button(*cards, "threadStateLocal")->click();
-		wait_for([&] { auto* const save = open_button(*cards, "threadSaveLocal"); return save != nullptr && save->isVisible() && save->isEnabled(); }, "Save is offered for Local");
+		wait_for_state([&] { auto* const save = open_button(*cards, "threadSaveLocal"); return save != nullptr && save->isVisible() && save->isEnabled(); }, "Save is offered for Local");
 		open_button(*cards, "threadSaveLocal")->click();
 	}
-	wait_for([&] { return window.draft_roster().InReview == inReview.InReview - 1U; }, "AC04: Keep local lowers the review's pending count by one");
+	wait_for_state([&] { return window.draft_roster().InReview == inReview.InReview - 1U; }, "AC04: Keep local lowers the review's pending count by one");
 	expect(std::ranges::none_of(window.draft_roster().Entries, [](const core::draft_roster_entry& aEntry) { return aEntry.Body == "DRAFT: kept local, then a draft again."; })
 			   && core::drafts_outside_review(window.draft_roster()).empty(),
 		   "AC04: it is in no draft list, and no \"not in this review\" list holds it");
-	wait_for([&] { return card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Local && aCard.Line == std::optional{ pendingLine } && aCard.Posts.front().Body == QStringLiteral("DRAFT: kept local, then a draft again."); }).has_value(); },
-			 "AC04: it is a Local comment with its words, at its line");
+	wait_for_state([&] { return card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Local && aCard.Line == std::optional{ pendingLine } && aCard.Posts.front().Body == QStringLiteral("DRAFT: kept local, then a draft again."); }).has_value(); },
+				   "AC04: it is a Local comment with its words, at its line");
 	const auto kept = card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Local && aCard.Line == std::optional{ pendingLine }; });
 	// A second Local comment on the same line, while no draft stands there.
 	window.close_drawer_composer(false);
-	wait_for([&] { return window.comparison_surface()->select_conversation_line(side, pendingLine - 1U); }, "the line is selected again");
+	wait_for_state([&] { return window.comparison_surface()->select_conversation_line(side, pendingLine - 1U); }, "the line is selected again");
 	window.local_comment_action()->trigger();
-	wait_for([&] { return cards->writing_draft() && window.composing_local() && cards->draft_editor() != nullptr; }, "N opens the composer on Local");
+	wait_for_state([&] { return cards->writing_draft() && window.composing_local() && cards->draft_editor() != nullptr; }, "N opens the composer on Local");
 	cards->draft_editor()->setPlainText(QStringLiteral("LOCAL-ONLY: a second thought."));
-	wait_for([&] { auto* const save = open_button(*cards, "threadSaveLocal"); return save != nullptr && save->isVisible() && save->isEnabled(); }, "Save is offered");
+	wait_for_state([&] { auto* const save = open_button(*cards, "threadSaveLocal"); return save != nullptr && save->isVisible() && save->isEnabled(); }, "Save is offered");
 	open_button(*cards, "threadSaveLocal")->click();
-	wait_for([&] { return std::ranges::count_if(cards->cards(), [&](const qt::thread_card& aCard) { return aCard.Local && aCard.Line == std::optional{ pendingLine }; }) == 2; }, "two Local comments share the line");
+	wait_for_state([&] { return std::ranges::count_if(cards->cards(), [&](const qt::thread_card& aCard) { return aCard.Local && aCard.Line == std::optional{ pendingLine }; }) == 2; }, "two Local comments share the line");
 	cards->open_thread(kept->Id);
 	for (const auto& entry : window.draft_roster().Entries) {
 		std::cout << "  roster " << entry.Id.value() << " line=" << entry.Line << " standing=" << static_cast<int>(entry.Standing) << " body=" << entry.Body << '\n';
 	}
-	wait_for([&] { auto* const make = open_button(*cards, "threadMakeDraft"); return make != nullptr && make->isEnabled() && make->text() == QStringLiteral("Make draft"); }, "Make draft is offered at its own line");
+	wait_for_state([&] { auto* const make = open_button(*cards, "threadMakeDraft"); return make != nullptr && make->isEnabled() && make->text() == QStringLiteral("Make draft"); }, "Make draft is offered at its own line");
 	open_button(*cards, "threadMakeDraft")->click();
-	wait_for([&] {
+	wait_for_state([&] {
 		const auto& roster = window.draft_roster();
 		return roster.InReview == 0U && roster.NotInReview == 1U && roster.Entries.size() == 1U && roster.Entries.front().Line == pendingLine - 1U && roster.Entries.front().Side == side
 			&& roster.Entries.front().Body == "DRAFT: kept local, then a draft again." && roster.Entries.front().Standing == core::draft_standing::not_in_review;
 	},
-			 "AC04: Make draft returns a draft of the same kind at the same place, not in the review");
-	wait_for([&] { return !card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Id == kept->Id; }).has_value(); }, "the Local comment became the draft");
+				   "AC04: Make draft returns a draft of the same kind at the same place, not in the review");
+	wait_for_state([&] { return !card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Id == kept->Id; }).has_value(); }, "the Local comment became the draft");
 
 	// AC05: Make draft where my draft already stands is refused, with why.
 	const auto second = card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Local && aCard.Posts.front().Body == QStringLiteral("LOCAL-ONLY: a second thought."); });
 	cards->open_thread(second->Id);
 	const auto rosterBefore = window.draft_roster();
-	wait_for([&] { return open_button(*cards, "threadMakeDraft") != nullptr; }, "its card is open");
+	wait_for_state([&] { return open_button(*cards, "threadMakeDraft") != nullptr; }, "its card is open");
 	auto* const refused = open_button(*cards, "threadMakeDraft");
 	std::cout << "LOCAL_COMMENTS_MAKE_DRAFT " << refused->isEnabled() << ' ' << refused->toolTip().toStdString() << '\n';
 	if (refused->isEnabled()) {
 		refused->click();
-		wait_for([&] { return window.statusBar()->currentMessage().contains(QStringLiteral("already stands")); }, "AC05: Make draft where my draft stands is refused, and says why");
+		wait_for_state([&] { return window.statusBar()->currentMessage().contains(QStringLiteral("already stands")); }, "AC05: Make draft where my draft stands is refused, and says why");
 	} else {
 		expect(refused->toolTip() == QStringLiteral("Your draft on this line already stands") && refused->property("draftRefused").toBool()
 				   && cards->open_card()->findChild<QLabel*>(QStringLiteral("threadMakeDraftWhy")) == nullptr,
@@ -523,12 +512,12 @@ int main(int aArgc, char** aArgv)
 
 	// AC05: Keep local on a draft a submitted review holds is refused.
 	window.close_drawer_composer(false);
-	wait_for([&] { return window.comparison_surface()->select_conversation_line(side, pendingLine - 1U); }, "the draft's line is selected");
-	wait_for([&] { return window.comment_action()->isEnabled(); }, "Comment is offered on the draft's line");
+	wait_for_state([&] { return window.comparison_surface()->select_conversation_line(side, pendingLine - 1U); }, "the draft's line is selected");
+	wait_for_state([&] { return window.comment_action()->isEnabled(); }, "Comment is offered on the draft's line");
 	window.comment_action()->trigger();
-	wait_for([&] { auto* const start = open_button(*cards, "threadReviewDraft"); const auto& draft = window.review_editor()->shown_draft(); return cards->writing_draft() && !window.composing_local() && start != nullptr && start->isEnabled() && draft && draft->Body == "DRAFT: kept local, then a draft again."; }, "Comment opens my draft in the composer, on Draft");
+	wait_for_state([&] { auto* const start = open_button(*cards, "threadReviewDraft"); const auto& draft = window.review_editor()->shown_draft(); return cards->writing_draft() && !window.composing_local() && start != nullptr && start->isEnabled() && draft && draft->Body == "DRAFT: kept local, then a draft again."; }, "Comment opens my draft in the composer, on Draft");
 	open_button(*cards, "threadReviewDraft")->click();
-	wait_for([&] { return window.draft_roster().InReview == 1U; }, "the draft is in the review again");
+	wait_for_state([&] { return window.draft_roster().InReview == 1U; }, "the draft is in the review again");
 	window.close_drawer_composer(false);
 	// Settings › Review › Finishing a review: every verdict stays on the
 	// pull request, so the course goes on where it is.
@@ -539,14 +528,14 @@ int main(int aArgc, char** aArgv)
 			box->click();
 		}
 	}
-	wait_for([&] { const auto& finish = window.behaviour().FinishReview; return finish.Comment == core::review_finish_return::pull_request && finish.Approve == core::review_finish_return::pull_request && finish.RequestChanges == core::review_finish_return::pull_request; },
-			 "finishing a review stays on the pull request");
+	wait_for_state([&] { const auto& finish = window.behaviour().FinishReview; return finish.Comment == core::review_finish_return::pull_request && finish.Approve == core::review_finish_return::pull_request && finish.RequestChanges == core::review_finish_return::pull_request; },
+				   "finishing a review stays on the pull request");
 	access::hold_review_submission_terminals(*application, true);
 	window.open_review_composition();
 	auto* const editor = window.review_submission_editor_view();
-	wait_for([&] { return !editor->shown_projection().Controls.CommentsUnknown && editor->submit_action()->isEnabled(); }, "the review can be submitted");
+	wait_for_state([&] { return !editor->shown_projection().Controls.CommentsUnknown && editor->submit_action()->isEnabled(); }, "the review can be submitted");
 	editor->submit_action()->trigger();
-	wait_for([&] { return window.draft_roster().Held == 1U; }, "the submitted review holds the draft");
+	wait_for_state([&] { return window.draft_roster().Held == 1U; }, "the submitted review holds the draft");
 	window.close_review_sheet();
 	const auto held = card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Draft && !aCard.Local && aCard.Line == std::optional{ pendingLine }; });
 	expect(held.has_value(), "the held draft is a card at its line");
@@ -554,9 +543,9 @@ int main(int aArgc, char** aArgv)
 	QApplication::processEvents();
 	// The held draft opens in the composer, where Local is not offered: the
 	// segment is disabled and says why, and pressing it changes nothing.
-	wait_for([&] { return cards->writing_draft() && open_button(*cards, "threadStateLocal") != nullptr; }, "the held draft is open in the composer");
-	wait_for([&] { auto* const local = open_button(*cards, "threadStateLocal"); return local != nullptr && !local->isEnabled() && local->toolTip().contains(QStringLiteral("holds this draft")); },
-			 "AC05: Local is disabled on a draft the submitted review holds, and says why");
+	wait_for_state([&] { return cards->writing_draft() && open_button(*cards, "threadStateLocal") != nullptr; }, "the held draft is open in the composer");
+	wait_for_state([&] { auto* const local = open_button(*cards, "threadStateLocal"); return local != nullptr && !local->isEnabled() && local->toolTip().contains(QStringLiteral("holds this draft")); },
+				   "AC05: Local is disabled on a draft the submitted review holds, and says why");
 	std::cout << "LOCAL_COMMENTS_HELD_REFUSAL " << open_button(*cards, "threadStateLocal")->toolTip().toStdString() << '\n';
 	open_button(*cards, "threadStateLocal")->click();
 	QApplication::processEvents();
@@ -564,7 +553,7 @@ int main(int aArgc, char** aArgv)
 	QApplication::processEvents();
 	expect(window.draft_roster().Held == 1U, "AC05: the held draft is unchanged");
 	access::hold_review_submission_terminals(*application, false);
-	wait_for([&] { return window.draft_roster().Held == 0U && window.draft_roster().InReview == 0U; }, "the review's answer releases it");
+	wait_for_state([&] { return window.draft_roster().Held == 0U && window.draft_roster().InReview == 0U; }, "the review's answer releases it");
 
 	// AC03: after the Send in the thread and the submitted review, nothing
 	// the server received carries a Local comment's words.
@@ -621,7 +610,7 @@ int main(int aArgc, char** aArgv)
 	expect(settled, "AC03: the Local reply, the file's, the pull request's and the line's Local comments are all still Local after every send");
 
 	application->begin_shutdown();
-	wait_for([&] { return application->status().ShutdownComplete; }, "shutdown completes");
+	wait_for_state([&] { return application->status().ShutdownComplete; }, "shutdown completes");
 	application.reset();
 	std::cout << "LOCAL_COMMENTS_COMPOSITION_OK\n";
 	return EXIT_SUCCESS;

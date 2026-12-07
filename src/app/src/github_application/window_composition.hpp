@@ -241,6 +241,10 @@ namespace bpr::app {
 		decltype(github_profile_runtime::DesktopQuit)&    DesktopQuit    = Profile->DesktopQuit;
 
 	public:
+#if defined(BPR_BUILD_TESTING)
+		/// \brief RFC-BPR-0136. The profile whose lanes a course waits on.
+		[[nodiscard]] auto profile_runtime() const noexcept -> const github_profile_runtime* { return Profile.get(); }
+#endif
 		std::function<void()>      OnClosed;
 		std::shared_ptr<const int> WindowLifetime = std::make_shared<const int>(0);
 

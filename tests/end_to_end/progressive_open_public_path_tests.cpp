@@ -8,6 +8,7 @@
 // prints what each surface waited and how many reads the load made.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/drawer_parts.hpp"
@@ -81,16 +82,7 @@ namespace {
 	}
 	using access = app::detail::github_application_fixture_access;
 
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage, const int aTimeoutMs = 60000)
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < aTimeoutMs) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	struct found_row
 	{
@@ -194,31 +186,31 @@ try {
 				owner = *aResult;
 			}
 		});
-	wait_for([&] { return terminal; }, "profile owner startup completes");
+	wait_for_state([&] { return terminal; }, "profile owner startup completes");
 	expect(owner != nullptr, "profile owner admitted");
 	owner->show();
-	wait_for([&] { return owner->windows().size() == 1U; }, "the window is admitted");
+	wait_for_state([&] { return owner->windows().size() == 1U; }, "the window is admitted");
 	auto* const window = owner->window(owner->windows().front());
 	window->resize(1280, 800);
 
 	window->home_landing()->primary_button()->click();
-	wait_for([&] { return window->session_panel()->status() == core::github_status::session_ready; }, "Home sign-in reaches an account session");
+	wait_for_state([&] { return window->session_panel()->status() == core::github_status::session_ready; }, "Home sign-in reaches an account session");
 	window->open_repository_addition();
-	wait_for([&] { return window->repository_addition_draft()->isVisible() && window->saved_repository_name()->isEnabled(); }, "Settings opens the new-repository card");
+	wait_for_state([&] { return window->repository_addition_draft()->isVisible() && window->saved_repository_name()->isEnabled(); }, "Settings opens the new-repository card");
 	window->saved_repository_name()->setText(QStringLiteral("octo-org/review-repository"));
 	window->repository_addition_draft()->findChild<QPushButton*>(QStringLiteral("repositoryAdditionAdd"))->click();
 	window->settings()->hide();
 	window->choose_home(true);
 	const auto first  = QStringLiteral("octo-org/review-repository#17");
 	const auto second = QStringLiteral("octo-org/review-repository#18");
-	wait_for([&] { return row_of(*window, first).View != nullptr && row_of(*window, second).View != nullptr; }, "the pull requests are listed");
+	wait_for_state([&] { return row_of(*window, first).View != nullptr && row_of(*window, second).View != nullptr; }, "the pull requests are listed");
 
 	auto* const overview = window->overview_page();
 	auto* const identity = window->identity_label();
 	auto* const drawer   = window->files_drawer()->contents_view();
 	const auto  opens    = [&](const QString& aIdentity, const QString& aNumber, const QString& aOther) {
 		window->choose_home(true);
-		wait_for([&] { return window->showing_home(); }, "Home is shown before the opening");
+		wait_for_state([&] { return window->showing_home(); }, "Home is shown before the opening");
 		{
 			const std::scoped_lock lock{ delay->ReadLogMutex };
 			delay->ReadLog.clear();
@@ -336,7 +328,7 @@ try {
 		if (releaseLedger) {
 			using readiness    = application::overview_readiness;
 			const auto context = owner->windows().front();
-			wait_for([&] { return access::hold_review_ledger_terminals(*owner, context, true); }, "the accepted review owns its local store");
+			wait_for_state([&] { return access::hold_review_ledger_terminals(*owner, context, true); }, "the accepted review owns its local store");
 			const auto releaseAnswers = qScopeGuard([&] { static_cast<void>(access::hold_review_ledger_terminals(*owner, context, false)); });
 			expect(overview->projection()->Progress.FilesReadiness == readiness::loading && overview->projection()->Progress.NotesReadiness == readiness::loading
 					   && overview->value_label(qt::overview_value::files_read)->text() == QStringLiteral("Loading…")
@@ -357,7 +349,7 @@ try {
 			// Deliver the opening and receipt answers individually; later
 			// private-record completions stay held on the same decision gate.
 			for (auto step = 0; overview->projection()->Progress.FilesReadiness != readiness::ready && step < 16; ++step) {
-				wait_for([&] { return access::held_review_ledger_terminals(*owner, context) != 0U; }, "one local completion is available");
+				wait_for_state([&] { return access::held_review_ledger_terminals(*owner, context) != 0U; }, "one local completion is available");
 				expect(access::release_review_ledger_terminal(*owner, context), "release one local completion");
 				QApplication::processEvents();
 			}
@@ -371,7 +363,7 @@ try {
 				expect(window->grab().save(renderDirectory + QStringLiteral("/status-files-before-notes.png")), "file progress renders before notes complete");
 			}
 			expect(access::hold_review_ledger_terminals(*owner, context, false), "release remaining local completions");
-			wait_for([&] { return overview->projection()->Progress.NotesReadiness == readiness::ready; }, "private records complete independently");
+			wait_for_state([&] { return overview->projection()->Progress.NotesReadiness == readiness::ready; }, "private records complete independently");
 			const auto ledger = access::scaling_evidence(*owner, context).Ledger;
 			expect(ledger.ReceiptLoads == 2U && ledger.PrivateLoads == 1U, "independent completion reads each file and private records once");
 			expect(overview->projection()->Progress.PrivateNotes == 0U && reviewHeader->isChecked()
@@ -387,9 +379,9 @@ try {
 		// open it, in Review, which shows the comparison and the drawer.
 		auto step  = app::detail::course_modality_step{ };
 		step.Needs = app::detail::course_surfaces{ .Comparison = true, .FilesDrawer = true };
-		wait_for([&] { return access::enter_course_modality(*owner, step) != app::detail::course_modality_result::pending; }, "the course enters Review");
+		wait_for_state([&] { return access::enter_course_modality(*owner, step) != app::detail::course_modality_result::pending; }, "the course enters Review");
 		expect(step.Result == app::detail::course_modality_result::entered, "Review shows the comparison and the Files drawer");
-		wait_for([&] { return drawer->model() != nullptr && drawer->model()->rowCount() > 0; }, "the Files drawer lists the files");
+		wait_for_state([&] { return drawer->model() != nullptr && drawer->model()->rowCount() > 0; }, "the Files drawer lists the files");
 		mark(times.DrawerFiles, true, clock);
 		auto* const surface = window->comparison_surface();
 		auto        file    = QModelIndex{ };
@@ -401,12 +393,12 @@ try {
 		}
 		expect(file.isValid(), "the drawer names a file");
 		drawer->selectionModel()->setCurrentIndex(file, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-		wait_for([&] { return surface->current_result() != nullptr && surface->current_context().has_value() && !surface->geometry_pending(); }, "the first file's comparison shows");
+		wait_for_state([&] { return surface->current_result() != nullptr && surface->current_context().has_value() && !surface->geometry_pending(); }, "the first file's comparison shows");
 		mark(times.Diff, true, clock);
 		if (releaseLedger && aIdentity == first) {
-			wait_for([&] { return window->read_action()->isEnabled(); }, "the first file offers its durable read gesture");
+			wait_for_state([&] { return window->read_action()->isEnabled(); }, "the first file offers its durable read gesture");
 			window->read_action()->trigger();
-			wait_for([&] { return overview->projection()->Progress.FilesRead == 1U; }, "a nonzero durable receipt is recorded for the first PR");
+			wait_for_state([&] { return overview->projection()->Progress.FilesRead == 1U; }, "a nonzero durable receipt is recorded for the first PR");
 		}
 		{
 			const std::scoped_lock lock{ delay->ReadLogMutex };
@@ -435,7 +427,7 @@ try {
 	if (roundTrip == 0U || measureOnly) {
 		static_cast<void>(opens(second, QStringLiteral("#18"), QStringLiteral("#17")));
 		owner->begin_shutdown();
-		wait_for([&] { return owner->status().ShutdownComplete; }, "the course drains");
+		wait_for_state([&] { return owner->status().ShutdownComplete; }, "the course drains");
 		desktop.reset();
 		expect(e2e::remove_course_root(temporary), "the course removes its private root");
 		std::cout << "progressive-open-public-path:measured\n";
@@ -453,10 +445,10 @@ try {
 	// A file opened from the Overview's list while the review still loads
 	// opens by itself once the review is accepted; the plate says so meanwhile.
 	window->choose_home(true);
-	wait_for([&] { return window->showing_home(); }, "Home is shown before the third opening");
+	wait_for_state([&] { return window->showing_home(); }, "Home is shown before the third opening");
 	delay->EveryReadMilliseconds = roundTrip;
 	double_click(row_of(*window, first));
-	wait_for([&] { return overview->file_model()->rowCount() > 0 && !overview->projection().has_value(); }, "the Overview lists the files while the review loads");
+	wait_for_state([&] { return overview->file_model()->rowCount() > 0 && !overview->projection().has_value(); }, "the Overview lists the files while the review loads");
 	auto* const table  = overview->files_view();
 	auto        listed = QModelIndex{ };
 	// The first file in the tree, under whatever folders hold it.
@@ -494,9 +486,9 @@ try {
 	}
 	expect(window->repositories_drawer()->isVisibleTo(window) == repositoriesShown, "no drawer opens by itself when the load ends");
 	delay->EveryReadMilliseconds = 0U;
-	wait_for([&] { return !window->showing_overview() && surface->current_result() != nullptr && surface->current_context().has_value(); }, "the waiting file opens once the review is accepted");
+	wait_for_state([&] { return !window->showing_overview() && surface->current_result() != nullptr && surface->current_context().has_value(); }, "the waiting file opens once the review is accepted");
 	expect(window->statistics().PendingOpensOpened == openedBefore + 1U, "the host opened it, once");
-	wait_for([&] { return overview->projection()->Progress.FilesReadiness == application::overview_readiness::ready; }, "reopened progress finishes loading");
+	wait_for_state([&] { return overview->projection()->Progress.FilesReadiness == application::overview_readiness::ready; }, "reopened progress finishes loading");
 	expect(overview->projection()->Progress.FilesRead == 1U, "the first PR retains its own durable progress across replacement");
 
 	{
@@ -505,20 +497,20 @@ try {
 		using readiness    = application::overview_readiness;
 		const auto context = owner->windows().front();
 		window->choose_home(true);
-		wait_for([&] { return window->showing_home(); }, "Home precedes the local failure opening");
+		wait_for_state([&] { return window->showing_home(); }, "Home precedes the local failure opening");
 		const auto releaseOpening = access::hold_review_ledger_effects(*owner);
 		const auto openingGuard   = qScopeGuard(releaseOpening);
 		double_click(row_of(*window, second));
-		wait_for([&] { return overview->projection().has_value(); }, "network Status completes before the failed local read");
+		wait_for_state([&] { return overview->projection().has_value(); }, "network Status completes before the failed local read");
 		expect(access::hold_review_ledger_terminals(*owner, context, true), "hold this review's store completion");
 		const auto answerGuard = qScopeGuard([&] { static_cast<void>(access::hold_review_ledger_terminals(*owner, context, false)); });
 		expect(overview->projection()->Progress.FilesReadiness == readiness::loading, "replacement awaits its own local progress");
 		releaseOpening();
-		wait_for([&] { return access::held_review_ledger_terminals(*owner, context) != 0U; }, "the store has opened on its effect lane");
+		wait_for_state([&] { return access::held_review_ledger_terminals(*owner, context) != 0U; }, "the store has opened on its effect lane");
 		const auto releaseReads = access::hold_review_ledger_effects(*owner);
 		const auto readsGuard   = qScopeGuard(releaseReads);
 		expect(access::release_review_ledger_terminal(*owner, context), "deliver the store opening before faulting reads");
-		wait_for([&] { return access::review_ledger_available(*owner) == true; }, "the scoped store opened successfully");
+		wait_for_state([&] { return access::review_ledger_available(*owner) == true; }, "the scoped store opened successfully");
 		sqlite3* ledgerRaw = nullptr;
 		expect(sqlite3_open_v2((root / "state/v1/review-ledger.sqlite3").string().c_str(), &ledgerRaw, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK,
 			   "fixture opens only its own ledger for a bounded read fault");
@@ -536,8 +528,8 @@ try {
 		}
 		releaseReads();
 		expect(access::hold_review_ledger_terminals(*owner, context, false), "deliver the failed receipt read and independent private records");
-		wait_for([&] { return overview->projection()->Progress.FilesReadiness == readiness::unavailable && overview->projection()->Progress.NotesReadiness == readiness::ready; },
-				 "failed receipts and successful private records reach separate terminal states");
+		wait_for_state([&] { return overview->projection()->Progress.FilesReadiness == readiness::unavailable && overview->projection()->Progress.NotesReadiness == readiness::ready; },
+					   "failed receipts and successful private records reach separate terminal states");
 		expect(access::scaling_evidence(*owner, context).Ledger.StoreFailures > 0U
 				   && overview->value_label(qt::overview_value::files_read)->text() == QStringLiteral("Unavailable")
 				   && !overview->pending_veils().Side->busy() && reviewHeader->isChecked()
@@ -551,7 +543,7 @@ try {
 	}
 
 	owner->begin_shutdown();
-	wait_for([&] { return owner->status().ShutdownComplete; }, "the course drains");
+	wait_for_state([&] { return owner->status().ShutdownComplete; }, "the course drains");
 	desktop.reset();
 	expect(e2e::remove_course_root(temporary), "the course removes its private root");
 	std::cout << "progressive-open-public-path:pass\n";

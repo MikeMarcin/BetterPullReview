@@ -1,6 +1,7 @@
 // BPR-0968: wire-level refusals traverse the real provider, read host and window.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/github_session_panel.hpp"
@@ -36,22 +37,7 @@ namespace {
 	using namespace bpr;
 	using tests::expect;
 
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage, const std::function<void()>& aDiagnostic = { })
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (elapsed.elapsed() < 30000) {
-			if (aCondition()) {
-				return;
-			}
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		if (aDiagnostic) {
-			aDiagnostic();
-		}
-		expect(false, aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	void settle(const int aMilliseconds)
 	{
@@ -137,28 +123,28 @@ try {
 				owner = *aResult;
 			}
 		});
-	wait_for([&] { return terminal; }, "profile startup terminal");
+	wait_for_state([&] { return terminal; }, "profile startup terminal");
 	expect(owner != nullptr, "rate-limit profile admitted");
 	owner->show();
-	wait_for([&] { return owner->windows().size() == 1U; }, "one public window");
+	wait_for_state([&] { return owner->windows().size() == 1U; }, "one public window");
 	auto* window = owner->window(owner->windows().front());
 	expect(window != nullptr, "window exists");
 	window->resize(1500, 950);
 	window->home_landing()->primary_button()->click();
-	wait_for([&] { return window->session_panel()->status() == core::github_status::session_ready; }, "safe fixture sign-in");
+	wait_for_state([&] { return window->session_panel()->status() == core::github_status::session_ready; }, "safe fixture sign-in");
 	window->home_open_bar()->setText(QStringLiteral("https://github.com/bpr-fixtures/large-review/pull/17"));
 	window->home_open_action()->trigger();
-	wait_for([&] { return window->session_panel()->status() == core::github_status::pull_request_ready; }, "large review ready");
+	wait_for_state([&] { return window->session_panel()->status() == core::github_status::pull_request_ready; }, "large review ready");
 	const auto snapshot = app::detail::github_application_fixture_access::large_review_snapshot(*owner);
 	expect(snapshot.has_value() && snapshot->Files.size() == 515U && snapshot->ReviewThreads.size() == 1000U, "exact large review input");
-	wait_for([&] { return owner->status().EpochStatus == core::epoch_status::ready; }, "real Git epoch ready");
+	wait_for_state([&] { return owner->status().EpochStatus == core::epoch_status::ready; }, "real Git epoch ready");
 	window->modality()->action(qt::review_modality::review)->trigger();
 	const auto file  = core::file_identity_of("large/comparison.cpp");
 	auto*      files = window->files_drawer();
-	wait_for([&] { return files->contents()->index_for_file(file).isValid(); }, "large file appears in actual drawer");
+	wait_for_state([&] { return files->contents()->index_for_file(file).isValid(); }, "large file appears in actual drawer");
 	files->contents_view()->selectionModel()->setCurrentIndex(files->contents()->index_for_file(file), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
 	auto* surface = window->comparison_surface();
-	wait_for([&] { return surface->current_result() && surface->current_result()->Alignment.Key.File == file && surface->current_semantic_index() && !surface->geometry_pending() && surface->isVisible(); }, "20,000-line comparison renders through installed Git");
+	wait_for_state([&] { return surface->current_result() && surface->current_result()->Alignment.Key.File == file && surface->current_semantic_index() && !surface->geometry_pending() && surface->isVisible(); }, "20,000-line comparison renders through installed Git");
 	expect(surface->select_conversation_line(core::diff_side::right, 100U), "exact line is selectable");
 	expect(surface->shared_scrollbar()->maximum() > 0, "course has real scroll extent");
 	surface->shared_scrollbar()->setValue(surface->shared_scrollbar()->maximum() / 3);
@@ -193,7 +179,7 @@ try {
 		auto* newWindow            = window->findChild<QAction*>(QStringLiteral("newBprWindowAction"));
 		expect(newWindow && newWindow->isEnabled(), "public New Window action");
 		newWindow->trigger();
-		wait_for([&] { return owner->windows().size() == 2U; }, "sibling window shares profile runtime");
+		wait_for_state([&] { return owner->windows().size() == 2U; }, "sibling window shares profile runtime");
 		const auto contexts       = owner->windows();
 		const auto siblingContext = contexts.front() == firstContext ? contexts.back() : contexts.front();
 		auto*      sibling        = owner->window(siblingContext);
@@ -203,7 +189,7 @@ try {
 		const auto before         = limited->Responses.load();
 		const auto requestsBefore = limited->Requests.load();
 		window->github_refresh_action()->trigger();
-		wait_for([&] { return limited->Responses.load() == before + 1U && window->session_panel()->status() == core::github_status::pull_request_failed; }, "wire refusal reaches failed read");
+		wait_for_state([&] { return limited->Responses.load() == before + 1U && window->session_panel()->status() == core::github_status::pull_request_failed; }, "wire refusal reaches failed read");
 		const auto firstResponseAt = limited->LastResponseNanoseconds.load();
 		const auto failedSeenAt    = steady_nanoseconds();
 		const auto servedReset     = limited->LastResetUnixSeconds.load();
@@ -229,7 +215,7 @@ try {
 		if (!card->details_button()->isChecked()) {
 			card->details_button()->click();
 		}
-		wait_for([&] { return card->last_problem_label()->isVisible(); }, "account details displays the refusal");
+		wait_for_state([&] { return card->last_problem_label()->isVisible(); }, "account details displays the refusal");
 		expect(card->last_problem_label()->text().contains(QString::fromStdString(diagnostic)), "details renders the exact diagnostic");
 		const auto image = window->settings()->grab();
 		expect(!image.isNull(), "full window rendered");
@@ -267,17 +253,17 @@ try {
 		// Closing a window is the public cancellation gesture for its read lane.
 		// No request or retry may survive to run at the deadline.
 		sibling->close();
-		wait_for([&] { return owner->windows().size() == 1U; }, "closed waiting window retires its read authority");
+		wait_for_state([&] { return owner->windows().size() == 1U; }, "closed waiting window retires its read authority");
 		limited->Mode = 0U;
 		settle_until(gatePassedAt());
 		std::cout << "scenario=" << scenario << " mode=" << mode << " cancellation_check_since_refusal_ms=" << (steady_nanoseconds() - firstResponseAt) / 1000000 << " past_reset_ms=" << unix_milliseconds() - servedReset * 1000
 				  << " responses=" << limited->Responses.load() - before << " requests=" << limited->Requests.load() - requestsBefore << " account_reads=" << app::detail::github_application_fixture_access::evidence(*owner).AccountReadCount - ordinaryBefore << '\n';
 		expect(limited->Responses.load() == before + 1U && app::detail::github_application_fixture_access::evidence(*owner).AccountReadCount == ordinaryBefore, "zero automatic retries after deadline or window cancellation");
 		window->github_refresh_action()->trigger();
-		wait_for([&] { return window->session_panel()->status() == core::github_status::pull_request_ready; }, "explicit retry recovers", [&] {
+		wait_for_state([&] { return window->session_panel()->status() == core::github_status::pull_request_ready; }, "explicit retry recovers", [&] {
             const auto evidence = app::detail::github_application_fixture_access::evidence(*owner);
             std::cerr << "status=" << window->session_panel()->status_text() << " diagnostic=" << window->session_panel()->diagnostic_text() << " recording_failure=" << evidence.RecordingFailure << " last_operation=" << evidence.LastReadOperation << '\n'; });
-		wait_for([&] { return owner->status().EpochStatus == core::epoch_status::ready && !surface->geometry_pending() && readingQuiet(); }, "recovered comparison settles", [&] {
+		wait_for_state([&] { return owner->status().EpochStatus == core::epoch_status::ready && !surface->geometry_pending() && readingQuiet(); }, "recovered comparison settles", [&] {
             const auto evidence = app::detail::github_application_fixture_access::evidence(*owner);
             const auto work = app::detail::github_application_fixture_access::diff_work_evidence(*owner);
             std::cerr << "recovery: recording=" << evidence.RecordingFailure << " operation=" << evidence.LastReadOperation
@@ -298,16 +284,16 @@ try {
 	}
 	auto* newWindow = window->findChild<QAction*>(QStringLiteral("newBprWindowAction"));
 	newWindow->trigger();
-	wait_for([&] { return owner->windows().size() == 2U; }, "cancellation sibling created");
+	wait_for_state([&] { return owner->windows().size() == 2U; }, "cancellation sibling created");
 	const auto contexts         = owner->windows();
 	const auto cancelledContext = contexts.front() == firstContext ? contexts.back() : contexts.front();
 	auto*      cancelledWindow  = owner->window(cancelledContext);
 	holdRead                    = true;
 	cancelledWindow->home_open_bar()->setText(QStringLiteral("https://github.com/bpr-fixtures/large-review/pull/17"));
 	cancelledWindow->home_open_action()->trigger();
-	wait_for([&] { return readEntered.load(); }, "actual provider blocks at files page");
+	wait_for_state([&] { return readEntered.load(); }, "actual provider blocks at files page");
 	cancelledWindow->close();
-	wait_for([&] { return readCancelled.load() && owner->windows().size() == 1U; }, "public close cancels real transport and retires window");
+	wait_for_state([&] { return readCancelled.load() && owner->windows().size() == 1U; }, "public close cancels real transport and retires window");
 	holdRead = false;
 	settle(50);
 	expect(exactReading(), "cancelled sibling cannot replace surviving window's selection or scroll");
@@ -317,7 +303,7 @@ try {
 	expect(app::detail::github_application_fixture_access::review_mutation_evidence(*owner).Submissions == 0U, "read recovery publishes no mutation");
 	std::cout << "normal_account_requests=" << finalEvidence.AccountReadCount << " repository_requests=" << limited->Requests.load() << " limited_requests=" << limited->Responses.load() << " elapsed_ms=" << total.elapsed() << '\n';
 	owner->begin_shutdown();
-	wait_for([&] { return owner->status().ShutdownComplete; }, "rate-limit course drains");
+	wait_for_state([&] { return owner->status().ShutdownComplete; }, "rate-limit course drains");
 	std::cout << "rate-limit-public-path:full-recovery-pass backoff=" << backoffHeld << '\n';
 	expect(backoffHeld, "Retry-After prevents an immediate second transport request");
 	return EXIT_SUCCESS;

@@ -20,6 +20,7 @@
 // renewal's rotated grant. They also use a data root and a vault of their own.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/qt/device_authorization_panel.hpp"
 #include "bpr/qt/github_session_panel.hpp"
 #include "bpr/qt/server_card.hpp"
@@ -53,16 +54,7 @@ namespace {
 	constexpr std::int64_t refresh_lifetime_seconds = 15'897'600;
 
 	using bpr::tests::expect;
-	void wait_for(const std::function<bool()>& aCondition, std::string_view aMessage, const qint64 aTimeoutMs = 15000)
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < aTimeoutMs) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 	void settle(int aMilliseconds)
 	{
 		QElapsedTimer elapsed;
@@ -82,7 +74,7 @@ namespace {
 				application = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return terminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
+		wait_for_state([&] { return terminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
 		// [[BPR-0877]]. A refusal here used to say only that startup failed. The
 		// profile refusal that actually fired is named beside it, so a seed that
 		// cannot start says why in its own output.
@@ -98,14 +90,14 @@ namespace {
 	void shutdown(app::github_application& aApp)
 	{
 		aApp.begin_shutdown();
-		wait_for([&aApp] { return aApp.status().ShutdownComplete; }, "all composed hosts quiesce");
+		wait_for_state([&aApp] { return aApp.status().ShutdownComplete; }, "all composed hosts quiesce");
 	}
 	auto seed(app::detail::github_public_path_fixture_options aOptions) -> app::detail::github_public_path_fixture_evidence
 	{
 		aOptions.DeviceWallOffsetSeconds = 0;
 		auto first                       = launch(aOptions);
 		first->select_device_authorization();
-		wait_for([&first] { return github_application_fixture_access::device_binding_durable(*first); }, "the seeding lifetime persists a settled grant");
+		wait_for_state([&first] { return github_application_fixture_access::device_binding_durable(*first); }, "the seeding lifetime persists a settled grant");
 		shutdown(*first);
 		const auto evidence = github_application_fixture_access::evidence(*first);
 		expect(evidence.SecretRetained && evidence.RefreshRetained, "orderly shutdown retains the accepted device pair");
@@ -169,11 +161,11 @@ namespace {
 		auto running                     = launch(aOptions);
 		aBefore                          = github_application_fixture_access::evidence(*running);
 		running->select_device_authorization();
-		wait_for([&running] { return running->status().DeviceAuthorizationStage == core::device_authorization_stage::authorized; }, "the device sign-in in this lifetime is authorized");
+		wait_for_state([&running] { return running->status().DeviceAuthorizationStage == core::device_authorization_stage::authorized; }, "the device sign-in in this lifetime is authorized");
 		// The device host retries a network failure three times, five seconds
 		// apart, before it gives up; a refusal ends it at once.
-		wait_for([&running] { return running->window().session_panel()->status() == core::github_status::session_failed; }, "the renewal gives up and the session ends visibly", 45000);
-		wait_for([&running] { return github_application_fixture_access::device_binding_store_idle(*running); }, "the ended session completes its metadata work");
+		wait_for_state([&running] { return running->window().session_panel()->status() == core::github_status::session_failed; }, "the renewal gives up and the session ends visibly", 45000);
+		wait_for_state([&running] { return github_application_fixture_access::device_binding_store_idle(*running); }, "the ended session completes its metadata work");
 		settle(500);
 		expect(running->status().DeviceAuthorizationRefreshRotations == 0U, "the renewal that gave up rotated nothing");
 		return running;
@@ -202,8 +194,8 @@ namespace {
 					   "an orderly quit after the in-process renewal gave up keeps the grant");
 			}
 			auto next = launch(aOptions);
-			wait_for([&next] { return next->window().session_panel()->status() == core::github_status::session_ready; }, "the next launch restores the kept grant");
-			wait_for([&next] { return next->status().DeviceAuthorizationRefreshResumes == 1U; }, "and arms its renewal from the kept refresh slot");
+			wait_for_state([&next] { return next->window().session_panel()->status() == core::github_status::session_ready; }, "the next launch restores the kept grant");
+			wait_for_state([&next] { return next->status().DeviceAuthorizationRefreshResumes == 1U; }, "and arms its renewal from the kept refresh slot");
 			const auto evidence = github_application_fixture_access::evidence(*next);
 			expect(evidence.DeviceTransportSubmissions == 0U && evidence.LastEnrollmentDigest.empty() && next->status().DeviceAuthorizationStage == core::device_authorization_stage::idle,
 				   "the restore took no code, no pasted token and nothing from the token endpoint");
@@ -224,13 +216,13 @@ namespace {
 				auto running = sign_in_until_the_renewal_gives_up(refused, before);
 				expect_grant_kept(*running, before, qt::kept_grant::needs_sign_in, "a refused in-process renewal keeps the grant, asks for signing in again, and offers Begin and Sign out");
 				github_card(*running)->sign_out_button()->click();
-				wait_for([&running] { const auto evidence = github_application_fixture_access::evidence(*running); return !evidence.SecretRetained && !evidence.RefreshRetained; },
-						 "Sign out on the card erases both slots of the kept grant");
-				wait_for([&running] { return github_application_fixture_access::device_binding_store_idle(*running); }, "the sign-out completes its metadata work");
+				wait_for_state([&running] { const auto evidence = github_application_fixture_access::evidence(*running); return !evidence.SecretRetained && !evidence.RefreshRetained; },
+							   "Sign out on the card erases both slots of the kept grant");
+				wait_for_state([&running] { return github_application_fixture_access::device_binding_store_idle(*running); }, "the sign-out completes its metadata work");
 				shutdown(*running);
 			}
 			auto removed = launch(aOptions);
-			wait_for([&removed] { return github_application_fixture_access::device_binding_store_idle(*removed); }, "the launch after Sign out completes its metadata work");
+			wait_for_state([&removed] { return github_application_fixture_access::device_binding_store_idle(*removed); }, "the launch after Sign out completes its metadata work");
 			settle(500);
 			expect(removed->window().session_panel()->status() == core::github_status::no_profile, "after Sign out the grant is gone and the launch is signed out");
 			expect_device_sign_in_offered(*removed, "and offers the device sign-in with Begin enabled");
@@ -273,8 +265,8 @@ namespace {
 			aOptions.ViewerNamesAnotherAccount = true;
 			{
 				auto other = launch(aOptions);
-				wait_for([&other] { return other->window().session_panel()->status() == core::github_status::session_failed; }, "a restored grant whose /user answers another account fails its session visibly");
-				wait_for([&other] { return github_application_fixture_access::device_binding_store_idle(*other); }, "the mismatched launch completes its metadata work");
+				wait_for_state([&other] { return other->window().session_panel()->status() == core::github_status::session_failed; }, "a restored grant whose /user answers another account fails its session visibly");
+				wait_for_state([&other] { return github_application_fixture_access::device_binding_store_idle(*other); }, "the mismatched launch completes its metadata work");
 				settle(500);
 				expect(github_application_fixture_access::evidence(*other).DeviceTransportSubmissions == 0U, "a fresh restored grant spends nothing at the token endpoint");
 				expect_another_account(*other, ledger, "a restored grant that signs in as another account is kept and shown as an error", QStringLiteral("kept-grant-another-account-restored"));
@@ -284,15 +276,15 @@ namespace {
 			}
 			{
 				auto again = launch(aOptions);
-				wait_for([&again] { return again->window().session_panel()->status() == core::github_status::session_failed; }, "the next launch meets the other account again");
-				wait_for([&again] { return github_application_fixture_access::device_binding_store_idle(*again); }, "that launch completes its metadata work");
+				wait_for_state([&again] { return again->window().session_panel()->status() == core::github_status::session_failed; }, "the next launch meets the other account again");
+				wait_for_state([&again] { return github_application_fixture_access::device_binding_store_idle(*again); }, "that launch completes its metadata work");
 				settle(500);
 				expect_another_account(*again, ledger, "and keeps it, and says so again", QStringLiteral("kept-grant-another-account-again"));
 				// Repairing it is signing in again: Begin reaches a fresh device
 				// grant that replaces the mismatched one.
 				again->window().device_authorization()->begin_button()->click();
-				wait_for([&again] { return github_application_fixture_access::device_binding_durable(*again); }, "Begin reaches a fresh device grant that replaces the mismatched one");
-				wait_for([&again] { return again->window().session_panel()->status() == core::github_status::session_ready; }, "and signs in");
+				wait_for_state([&again] { return github_application_fixture_access::device_binding_durable(*again); }, "Begin reaches a fresh device grant that replaces the mismatched one");
+				wait_for_state([&again] { return again->window().session_panel()->status() == core::github_status::session_ready; }, "and signs in");
 				expect(github_application_fixture_access::evidence(*again).LastEnrollmentDigest.empty(), "Begin took no pasted credential");
 				expect(github_card(*again)->presentation().KeptGrant == qt::kept_grant::none, "and the card no longer shows the error");
 				shutdown(*again);
@@ -312,20 +304,20 @@ namespace {
 			aOptions.ViewerNamesAnotherAccount = true;
 			{
 				auto renewed = launch(aOptions);
-				wait_for([&renewed] { return github_application_fixture_access::evidence(*renewed).DeviceTransportSubmissions == 1U; }, "the launch renews the expired grant once");
-				wait_for([&renewed] { return renewed->window().session_panel()->status() == core::github_status::session_failed; }, "the rotated grant's /user answers another account and the session fails visibly");
-				wait_for([&renewed] { return github_application_fixture_access::device_binding_store_idle(*renewed); }, "the renewed mismatch completes its metadata work");
+				wait_for_state([&renewed] { return github_application_fixture_access::evidence(*renewed).DeviceTransportSubmissions == 1U; }, "the launch renews the expired grant once");
+				wait_for_state([&renewed] { return renewed->window().session_panel()->status() == core::github_status::session_failed; }, "the rotated grant's /user answers another account and the session fails visibly");
+				wait_for_state([&renewed] { return github_application_fixture_access::device_binding_store_idle(*renewed); }, "the renewed mismatch completes its metadata work");
 				settle(500);
 				expect(github_application_fixture_access::evidence(*renewed).VaultStores == ledger.VaultStores, "the other account's access token never reaches the vault");
 				expect_another_account(*renewed, ledger, "a renewed grant that signs in as another account is kept and shown as an error", QStringLiteral("kept-grant-another-account-renewed"));
 				github_card(*renewed)->sign_out_button()->click();
-				wait_for([&renewed] { const auto evidence = github_application_fixture_access::evidence(*renewed); return !evidence.SecretRetained && !evidence.RefreshRetained; },
-						 "Sign out on the card erases both slots of the mismatched grant");
-				wait_for([&renewed] { return github_application_fixture_access::device_binding_store_idle(*renewed); }, "the sign-out completes its metadata work");
+				wait_for_state([&renewed] { const auto evidence = github_application_fixture_access::evidence(*renewed); return !evidence.SecretRetained && !evidence.RefreshRetained; },
+							   "Sign out on the card erases both slots of the mismatched grant");
+				wait_for_state([&renewed] { return github_application_fixture_access::device_binding_store_idle(*renewed); }, "the sign-out completes its metadata work");
 				shutdown(*renewed);
 			}
 			auto removed = launch(aOptions);
-			wait_for([&removed] { return github_application_fixture_access::device_binding_store_idle(*removed); }, "the launch after Sign out completes its metadata work");
+			wait_for_state([&removed] { return github_application_fixture_access::device_binding_store_idle(*removed); }, "the launch after Sign out completes its metadata work");
 			settle(500);
 			expect(removed->window().session_panel()->status() == core::github_status::no_profile, "after Sign out the mismatched grant is gone and the launch is signed out");
 			shutdown(*removed);
@@ -354,10 +346,10 @@ try {
 	options.DeviceWallOffsetSeconds = access_lifetime_seconds + 600;
 	{
 		auto renewed = launch(options);
-		wait_for([&renewed] { return renewed->status().DeviceAuthorizationRefreshRotations == 1U && github_application_fixture_access::device_binding_durable(*renewed); },
-				 "an access-expired grant rotates at launch and its binding is durable again");
-		wait_for([&renewed] { return renewed->window().session_panel()->status() == core::github_status::session_ready; }, "the rotated grant establishes the session");
-		wait_for([&renewed] { return renewed->status().DeviceAuthorizationRefreshResumes == 1U; }, "renewal is armed for the rotated grant");
+		wait_for_state([&renewed] { return renewed->status().DeviceAuthorizationRefreshRotations == 1U && github_application_fixture_access::device_binding_durable(*renewed); },
+					   "an access-expired grant rotates at launch and its binding is durable again");
+		wait_for_state([&renewed] { return renewed->window().session_panel()->status() == core::github_status::session_ready; }, "the rotated grant establishes the session");
+		wait_for_state([&renewed] { return renewed->status().DeviceAuthorizationRefreshResumes == 1U; }, "renewal is armed for the rotated grant");
 		const auto evidence = github_application_fixture_access::evidence(*renewed);
 		expect(evidence.DeviceTransportSubmissions == 1U, "exactly one token-endpoint submission: the renewal, never a device code");
 		expect(evidence.VaultStores == seeded.VaultStores + 1U && evidence.VaultStoredDigest != seeded.VaultStoredDigest, "the rotated access token is stored through the vault");
@@ -375,7 +367,7 @@ try {
 	// found the old access expired now finds eight fresh hours.
 	{
 		auto resumed = launch(options);
-		wait_for([&resumed] { return resumed->status().DeviceAuthorizationRefreshResumes == 1U; }, "the rotated binding resumes on the next launch");
+		wait_for_state([&resumed] { return resumed->status().DeviceAuthorizationRefreshResumes == 1U; }, "the rotated binding resumes on the next launch");
 		expect(resumed->status().DeviceAuthorizationRefreshRotations == 0U, "a fresh rotated grant is not rotated again");
 		expect(github_application_fixture_access::evidence(*resumed).DeviceTransportSubmissions == 0U, "the resume sends nothing to the token endpoint");
 		shutdown(*resumed);
@@ -393,8 +385,8 @@ try {
 		auto offline = launch(options);
 		// The device host retries a network failure three times, five seconds
 		// apart, before it gives up.
-		wait_for([&offline] { return offline->window().session_panel()->status() == core::github_status::session_failed; }, "an offline launch renewal fails the held session visibly", 30000);
-		wait_for([&offline] { return github_application_fixture_access::device_binding_store_idle(*offline); }, "the offline launch completes its metadata work");
+		wait_for_state([&offline] { return offline->window().session_panel()->status() == core::github_status::session_failed; }, "an offline launch renewal fails the held session visibly", 30000);
+		wait_for_state([&offline] { return github_application_fixture_access::device_binding_store_idle(*offline); }, "the offline launch completes its metadata work");
 		settle(500);
 		expect(github_application_fixture_access::evidence(*offline).DeviceTransportSubmissions >= 1U && offline->status().DeviceAuthorizationRefreshRotations == 0U, "the offline launch tried the renewal and rotated nothing");
 		expect_grant_kept(*offline, ledger, qt::kept_grant::retried_next_launch, "an offline launch keeps the grant and says the next launch tries again");
@@ -405,9 +397,9 @@ try {
 	options.OfflineDeviceRefresh = false;
 	{
 		auto online = launch(options);
-		wait_for([&online] { return online->status().DeviceAuthorizationRefreshRotations == 1U && github_application_fixture_access::device_binding_durable(*online); },
-				 "the next launch, online, renews the kept grant");
-		wait_for([&online] { return online->window().session_panel()->status() == core::github_status::session_ready; }, "and resumes the session");
+		wait_for_state([&online] { return online->status().DeviceAuthorizationRefreshRotations == 1U && github_application_fixture_access::device_binding_durable(*online); },
+					   "the next launch, online, renews the kept grant");
+		wait_for_state([&online] { return online->window().session_panel()->status() == core::github_status::session_ready; }, "and resumes the session");
 		expect(github_application_fixture_access::evidence(*online).LastEnrollmentDigest.empty(), "no pasted credential was taken");
 		shutdown(*online);
 		ledger = github_application_fixture_access::evidence(*online);
@@ -419,8 +411,8 @@ try {
 	options.DeviceWallOffsetSeconds = (3 * access_lifetime_seconds) + 1800 + refresh_lifetime_seconds;
 	{
 		auto expired = launch(options);
-		wait_for([&expired] { return expired->window().session_panel()->status() == core::github_status::session_failed; }, "a refresh-expired grant fails its held session visibly");
-		wait_for([&expired] { return github_application_fixture_access::device_binding_store_idle(*expired); }, "the refresh-expired launch completes its metadata work");
+		wait_for_state([&expired] { return expired->window().session_panel()->status() == core::github_status::session_failed; }, "a refresh-expired grant fails its held session visibly");
+		wait_for_state([&expired] { return github_application_fixture_access::device_binding_store_idle(*expired); }, "the refresh-expired launch completes its metadata work");
 		settle(500);
 		expect(github_application_fixture_access::evidence(*expired).DeviceTransportSubmissions == 0U, "refresh-expired material is never sent");
 		expect(expired->status().DeviceAuthorizationRefreshResumes == 0U, "a refresh-expired grant does not resume");
@@ -432,18 +424,18 @@ try {
 		// Still there at the next launch, still saying so; Sign out is the
 		// person's way to remove it.
 		auto after = launch(options);
-		wait_for([&after] { return after->window().session_panel()->status() == core::github_status::session_failed; }, "the kept refresh-expired grant is met again at the next launch");
+		wait_for_state([&after] { return after->window().session_panel()->status() == core::github_status::session_failed; }, "the kept refresh-expired grant is met again at the next launch");
 		settle(500);
 		expect_grant_kept(*after, ledger, qt::kept_grant::needs_sign_in, "the next launch keeps it too");
 		github_card(*after)->sign_out_button()->click();
-		wait_for([&after] { const auto evidence = github_application_fixture_access::evidence(*after); return !evidence.SecretRetained && !evidence.RefreshRetained; },
-				 "Sign out on the failed card erases both slots");
-		wait_for([&after] { return github_application_fixture_access::device_binding_store_idle(*after); }, "the sign-out completes its metadata work");
+		wait_for_state([&after] { const auto evidence = github_application_fixture_access::evidence(*after); return !evidence.SecretRetained && !evidence.RefreshRetained; },
+					   "Sign out on the failed card erases both slots");
+		wait_for_state([&after] { return github_application_fixture_access::device_binding_store_idle(*after); }, "the sign-out completes its metadata work");
 		shutdown(*after);
 	}
 	{
 		auto removed = launch(options);
-		wait_for([&removed] { return github_application_fixture_access::device_binding_store_idle(*removed); }, "the launch after Sign out completes its metadata work");
+		wait_for_state([&removed] { return github_application_fixture_access::device_binding_store_idle(*removed); }, "the launch after Sign out completes its metadata work");
 		settle(500);
 		expect(removed->window().session_panel()->status() == core::github_status::no_profile, "after Sign out the grant is gone and the launch is signed out");
 		expect_device_sign_in_offered(*removed, "and offers the device sign-in with Begin enabled");
@@ -461,9 +453,9 @@ try {
 	options.RejectDeviceRefresh     = true;
 	{
 		auto rejected = launch(options);
-		wait_for([&rejected] { return github_application_fixture_access::evidence(*rejected).DeviceTransportSubmissions == 1U; }, "the launch spends the refresh material once");
-		wait_for([&rejected] { return rejected->window().session_panel()->status() == core::github_status::session_failed; }, "a rejected renewal fails the held session instead of establishing it");
-		wait_for([&rejected] { return github_application_fixture_access::device_binding_store_idle(*rejected); }, "the rejected launch completes its metadata work");
+		wait_for_state([&rejected] { return github_application_fixture_access::evidence(*rejected).DeviceTransportSubmissions == 1U; }, "the launch spends the refresh material once");
+		wait_for_state([&rejected] { return rejected->window().session_panel()->status() == core::github_status::session_failed; }, "a rejected renewal fails the held session instead of establishing it");
+		wait_for_state([&rejected] { return github_application_fixture_access::device_binding_store_idle(*rejected); }, "the rejected launch completes its metadata work");
 		settle(500);
 		expect(rejected->status().DeviceAuthorizationRefreshRotations == 0U, "a rejected renewal rotates nothing");
 		expect_grant_kept(*rejected, ledger, qt::kept_grant::needs_sign_in, "a rejected launch keeps the grant, asks for signing in again, and offers Begin");
@@ -472,13 +464,13 @@ try {
 	}
 	{
 		auto after = launch(options);
-		wait_for([&after] { return after->window().session_panel()->status() == core::github_status::session_failed; }, "the kept refused grant is met again at the next launch");
-		wait_for([&after] { return github_application_fixture_access::device_binding_store_idle(*after); }, "the launch after a rejected renewal completes its metadata work");
+		wait_for_state([&after] { return after->window().session_panel()->status() == core::github_status::session_failed; }, "the kept refused grant is met again at the next launch");
+		wait_for_state([&after] { return github_application_fixture_access::device_binding_store_idle(*after); }, "the launch after a rejected renewal completes its metadata work");
 		settle(500);
 		expect_grant_kept(*after, ledger, qt::kept_grant::needs_sign_in, "the next launch keeps it and says so again");
 		// Begin, not a pasted token: a new sign-in replaces the kept grant.
 		after->window().device_authorization()->begin_button()->click();
-		wait_for([&after] { return github_application_fixture_access::device_binding_durable(*after); }, "Begin reaches a fresh device grant that replaces the kept one");
+		wait_for_state([&after] { return github_application_fixture_access::device_binding_durable(*after); }, "Begin reaches a fresh device grant that replaces the kept one");
 		expect(github_application_fixture_access::evidence(*after).LastEnrollmentDigest.empty(), "Begin took no pasted credential");
 		shutdown(*after);
 	}

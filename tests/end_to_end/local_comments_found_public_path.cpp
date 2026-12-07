@@ -6,6 +6,7 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../../src/app/src/review_submission_fixture.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/core/draft_roster.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/conversation_finder.hpp"
@@ -50,19 +51,7 @@ namespace {
 	using tests::expect;
 	using access = app::detail::github_application_fixture_access;
 
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage)
-	{
-		auto elapsed = QElapsedTimer{ };
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 30000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		if (!aCondition()) {
-			std::cerr << "local-comments-found: waited for: " << aMessage << '\n';
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	auto open_button(qt::conversation_cards_view& aCards, const char* aName) -> QAbstractButton*
 	{
@@ -115,29 +104,29 @@ int main(int aArgc, char** aArgv)
 				application = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return terminal && startup->is_quiescent(); }, "composition starts");
+		wait_for_state([&] { return terminal && startup->is_quiescent(); }, "composition starts");
 		expect(application != nullptr, "startup succeeds");
 	}
 	application->show();
 	auto& window = application->window();
 	window.resize(1400, 900);
 	window.github_connect_action()->trigger();
-	wait_for([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
+	wait_for_state([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
 	window.home_open_bar()->setText(QStringLiteral("bpr-fixtures/conversations#418"));
 	window.home_open_action()->trigger();
-	wait_for([&] { return window.overview_page()->projection().has_value(); }, "ordinary pull request opens");
+	wait_for_state([&] { return window.overview_page()->projection().has_value(); }, "ordinary pull request opens");
 	auto* const cards  = window.conversation_panel()->cards();
 	auto* const finder = window.finder();
 
 	// AC09: with no Local comment, Finish your review has no Local line.
 	window.open_review_composition();
-	wait_for([&] { return window.review_submission_editor_view() != nullptr && window.review_submission_editor_view()->isVisible(); }, "Finish your review opens");
+	wait_for_state([&] { return window.review_submission_editor_view() != nullptr && window.review_submission_editor_view()->isVisible(); }, "Finish your review opens");
 	expect(!window.review_submission_editor_view()->local_line()->isVisible(), "AC09: the Local line is absent at zero");
 	window.close_review_sheet();
 
 	// A published thread's file in Review.
 	window.overview_page()->new_conversation_button()->click();
-	wait_for([&] { return cards->feed() && !cards->unread_threads_in_file_order().empty(); }, "Discuss lists the file threads");
+	wait_for_state([&] { return cards->feed() && !cards->unread_threads_in_file_order().empty(); }, "Discuss lists the file threads");
 	const auto threadId = cards->unread_threads_in_file_order().front();
 	const auto listed   = std::ranges::find_if(cards->cards(), [&](const qt::thread_card& aCard) { return aCard.Id == threadId; });
 	expect(listed != cards->cards().end() && !listed->Path.isEmpty() && listed->Line.has_value() && listed->Side.has_value(), "the thread has a file, a side and a line");
@@ -145,7 +134,7 @@ int main(int aArgc, char** aArgv)
 	const auto side = *listed->Side;
 	const auto line = *listed->Line;
 	window.choose_modality(qt::review_modality::review);
-	wait_for([&] { return access::reveal_fixture_file(*application, path.toStdString()) == app::detail::fixture_file_reveal_result::shown; }, "the thread's file is shown in Review");
+	wait_for_state([&] { return access::reveal_fixture_file(*application, path.toStdString()) == app::detail::fixture_file_reveal_result::shown; }, "the thread's file is shown in Review");
 	if (window.conversations_drawer()->state() != core::workbench_drawer_state::expanded) {
 		window.conversations_drawer_toggle_action()->trigger();
 	}
@@ -154,25 +143,25 @@ int main(int aArgc, char** aArgv)
 	// Mine: a Local comment on the thread's line (N, Save), one on the whole
 	// file, one on the pull request, and a draft on another line that is not
 	// in the review.
-	wait_for([&] { return window.comparison_surface()->select_conversation_line(side, line - 1U); }, "the thread's line is selected");
+	wait_for_state([&] { return window.comparison_surface()->select_conversation_line(side, line - 1U); }, "the thread's line is selected");
 	window.local_comment_action()->trigger();
-	wait_for([&] { return cards->writing_draft() && window.composing_local() && cards->draft_editor() != nullptr; }, "N opens the composer on Local");
+	wait_for_state([&] { return cards->writing_draft() && window.composing_local() && cards->draft_editor() != nullptr; }, "N opens the composer on Local");
 	cards->draft_editor()->setPlainText(QStringLiteral("LOCAL: ask at standup whether this can shrink."));
-	wait_for([&] { auto* const save = open_button(*cards, "threadSaveLocal"); return save != nullptr && save->isVisible() && save->isEnabled(); }, "Save is offered for Local");
+	wait_for_state([&] { auto* const save = open_button(*cards, "threadSaveLocal"); return save != nullptr && save->isVisible() && save->isEnabled(); }, "Save is offered for Local");
 	open_button(*cards, "threadSaveLocal")->click();
-	wait_for([&] { return cards->local_comments().size() == 1U; }, "the line's Local comment is stored");
+	wait_for_state([&] { return cards->local_comments().size() == 1U; }, "the line's Local comment is stored");
 	expect(access::seed_local_comment(*application, "LOCAL: the whole file needs a second look.", true), "the whole file's Local comment is stored");
-	wait_for([&] { return cards->local_comments().size() == 2U; }, "two Local comments");
+	wait_for_state([&] { return cards->local_comments().size() == 2U; }, "two Local comments");
 	expect(access::seed_local_comment(*application, "LOCAL: overall fine once sorted.", false), "the pull request's Local comment is stored");
-	wait_for([&] { return cards->local_comments().size() == 3U; }, "three Local comments");
+	wait_for_state([&] { return cards->local_comments().size() == 3U; }, "three Local comments");
 	window.close_drawer_composer(false);
 	const auto draftLine = line + 2U;
-	wait_for([&] { return window.comparison_surface()->select_conversation_line(side, draftLine - 1U); }, "another line is selected");
-	wait_for([&] { return window.comment_action()->isEnabled(); }, "Comment is offered there");
+	wait_for_state([&] { return window.comparison_surface()->select_conversation_line(side, draftLine - 1U); }, "another line is selected");
+	wait_for_state([&] { return window.comment_action()->isEnabled(); }, "Comment is offered there");
 	window.comment_action()->trigger();
-	wait_for([&] { return cards->writing_draft() && !window.composing_local() && cards->draft_editor() != nullptr && !cards->draft_editor()->isReadOnly(); }, "Comment opens the composer on Draft");
+	wait_for_state([&] { return cards->writing_draft() && !window.composing_local() && cards->draft_editor() != nullptr && !cards->draft_editor()->isReadOnly(); }, "Comment opens the composer on Draft");
 	cards->draft_editor()->setPlainText(QStringLiteral("DRAFT: not in the review yet."));
-	wait_for([&] { return window.draft_roster().NotInReview == 1U; }, "the draft is saved, not in the review");
+	wait_for_state([&] { return window.draft_roster().NotInReview == 1U; }, "the draft is saved, not in the review");
 	window.close_drawer_composer(false);
 	const auto lineLocal = std::ranges::find_if(cards->local_comments(), [](const qt::local_comment_card& aCard) { return aCard.Body.startsWith(QStringLiteral("LOCAL: ask")); });
 	const auto fileLocal = std::ranges::find_if(cards->local_comments(), [](const qt::local_comment_card& aCard) { return aCard.Body.startsWith(QStringLiteral("LOCAL: the whole")); });
@@ -184,7 +173,7 @@ int main(int aArgc, char** aArgv)
 	// exactly its rows, with matching counts; under Local, Hide resolved and
 	// Only new hide none.
 	window.choose_modality(qt::review_modality::threads);
-	wait_for([&] { return finder->isVisible() && finder->local_comments().size() == 2U; }, "Threads holds the two file Local comments");
+	wait_for_state([&] { return finder->isVisible() && finder->local_comments().size() == 2U; }, "Threads holds the two file Local comments");
 	finder->refresh();
 	const auto all = shown_rows(*finder);
 	expect(std::ranges::find(all, local_row(lineId)) != all.end() && std::ranges::find(all, local_row(fileId)) != all.end(), "AC07: Threads lists Local comments under All");
@@ -222,8 +211,8 @@ int main(int aArgc, char** aArgv)
 	expect(finder->move_action() != nullptr && finder->move_action()->text() == QStringLiteral("Keep Local"), "a draft row's menu offers Keep Local");
 	finder->move_action()->trigger();
 	finder->row_menu()->close();
-	wait_for([&] { return window.draft_roster().Entries.empty() && cards->local_comments().size() == 4U; }, "Keep Local from Threads makes the draft Local");
-	wait_for([&] { finder->refresh(); return finder->state_count(qt::finder_state::local) == 3U && finder->state_count(qt::finder_state::draft) == 0U; }, "Threads counts it Local now");
+	wait_for_state([&] { return window.draft_roster().Entries.empty() && cards->local_comments().size() == 4U; }, "Keep Local from Threads makes the draft Local");
+	wait_for_state([&] { finder->refresh(); return finder->state_count(qt::finder_state::local) == 3U && finder->state_count(qt::finder_state::draft) == 0U; }, "Threads counts it Local now");
 	// And Make Draft on it from its Local row: it opens at its line and is a draft again.
 	const auto keptLocal = std::ranges::find_if(cards->local_comments(), [](const qt::local_comment_card& aCard) { return aCard.Body.startsWith(QStringLiteral("DRAFT: not in")); });
 	expect(keptLocal != cards->local_comments().end(), "the kept draft is a Local comment with its words");
@@ -235,15 +224,15 @@ int main(int aArgc, char** aArgv)
 	expect(finder->move_action() != nullptr && finder->move_action()->text() == QStringLiteral("Make Draft"), "a Local row's menu offers Make Draft");
 	finder->move_action()->trigger();
 	finder->row_menu()->close();
-	wait_for([&] { return window.draft_roster().NotInReview == 1U && window.draft_roster().Entries.size() == 1U && window.draft_roster().Entries.front().Line == draftLine - 1U && cards->local_comments().size() == 3U; },
-			 "Make Draft from Threads returns it to a draft at its line, not in the review");
+	wait_for_state([&] { return window.draft_roster().NotInReview == 1U && window.draft_roster().Entries.size() == 1U && window.draft_roster().Entries.front().Line == draftLine - 1U && cards->local_comments().size() == 3U; },
+				   "Make Draft from Threads returns it to a draft at its line, not in the review");
 	expect(window.current_modality() == qt::review_modality::review, "Make Draft from Threads goes to the comment in Review");
 
 	// AC08: Overview's Local chip, its folder's sum, its activation; no Note
 	// column; My review by state.
 	window.open_overview_tab(qt::overview_drawer_tab::status);
 	auto* const overview = window.overview_page();
-	wait_for([&] { return overview->isVisible(); }, "Overview shows");
+	wait_for_state([&] { return overview->isVisible(); }, "Overview shows");
 	auto* const view  = overview->files_view();
 	auto* const model = overview->file_model();
 	const auto  cell  = model->index_for_path(path).siblingAtColumn(qt::overview_file_model::comments_column);
@@ -254,7 +243,7 @@ int main(int aArgc, char** aArgv)
 		const auto found = std::ranges::find(shown, aKind, &qt::overview_comment_chip::Kind);
 		return found == shown.end() ? std::optional<qt::overview_comment_chip>{ } : std::optional{ *found };
 	};
-	wait_for([&] { const auto chip = chipOf(cell, qt::overview_comment_chip::kind::local); return chip && chip->Count == 2U; }, "AC08: the file's Comments cell shows a Local chip with its count");
+	wait_for_state([&] { const auto chip = chipOf(cell, qt::overview_comment_chip::kind::local); return chip && chip->Count == 2U; }, "AC08: the file's Comments cell shows a Local chip with its count");
 	const auto drafted = chipOf(cell, qt::overview_comment_chip::kind::drafts);
 	const auto local   = chipOf(cell, qt::overview_comment_chip::kind::local);
 	expect(drafted && drafted->Count == 1U && local->Box.right() <= drafted->Box.left(), "AC08: beside the drafts chip");
@@ -273,16 +262,16 @@ int main(int aArgc, char** aArgv)
 				   && std::ranges::any_of(labels, [](const QLabel* aLabel) { return aLabel->text() == QStringLiteral("Local comments"); }),
 			   "AC08: My review has no Private notes row; it counts Local comments");
 	}
-	wait_for([&] {
+	wait_for_state([&] {
 		return overview->value_label(qt::overview_value::local_comments)->text() == QStringLiteral("3") && overview->value_label(qt::overview_value::not_in_review)->text() == QStringLiteral("1");
 	},
-			 "My review counts my comments by state");
+				   "My review counts my comments by state");
 	std::cout << "LOCAL_FOUND_OVERVIEW " << qt::overview_local_text(*local).toStdString() << '\n';
 	view->scrollTo(cell);
 	QApplication::processEvents();
 	const auto box = chipOf(cell, qt::overview_comment_chip::kind::local)->Box;
 	click_at(*view->viewport(), box.center());
-	wait_for([&] { return window.current_modality() == qt::review_modality::threads && finder->filters().State == qt::finder_state::local; }, "AC08: the Local chip opens Threads on Local");
+	wait_for_state([&] { return window.current_modality() == qt::review_modality::threads && finder->filters().State == qt::finder_state::local; }, "AC08: the Local chip opens Threads on Local");
 	const auto first = std::ranges::min_element(finder->local_comments(), [&](const qt::finder_local_comment& aLeft, const qt::finder_local_comment& aRight) { return aLeft.Line < aRight.Line; });
 	expect(finder->cursor_key() == local_row(first->Id), "AC08: at that file's first");
 
@@ -291,7 +280,7 @@ int main(int aArgc, char** aArgv)
 	// line counts them and Show lists them.
 	window.open_review_composition();
 	auto* const editor = window.review_submission_editor_view();
-	wait_for([&] { return editor->isVisible() && editor->outside_rows().size() == 1 && editor->local_line()->isVisible(); }, "Finish your review lists the draft outside the review and the Local line");
+	wait_for_state([&] { return editor->isVisible() && editor->outside_rows().size() == 1 && editor->local_line()->isVisible(); }, "Finish your review lists the draft outside the review and the Local line");
 	expect(std::ranges::none_of(editor->outside_rows(), [](const QString& aRow) { return aRow.contains(QStringLiteral("LOCAL:")); }) && std::ranges::none_of(editor->pending_rows(), [](const QString& aRow) { return aRow.contains(QStringLiteral("LOCAL:")); }),
 		   "AC09: no Local comment is pending or not in the review");
 	expect(editor->local_line_label()->text() == QStringLiteral("3 local comments stay on this computer"), "AC09: the Local line shows the count");
@@ -305,17 +294,17 @@ int main(int aArgc, char** aArgv)
 		keep->trigger();
 		menu->close();
 	}
-	wait_for([&] { return editor->outside_rows().empty() && editor->local_line_label()->text() == QStringLiteral("4 local comments stay on this computer"); },
-			 "AC09: Keep Local removes the row and the Local line counts it");
+	wait_for_state([&] { return editor->outside_rows().empty() && editor->local_line_label()->text() == QStringLiteral("4 local comments stay on this computer"); },
+				   "AC09: Keep Local removes the row and the Local line counts it");
 	expect(window.draft_roster().Entries.empty(), "AC09: no draft stands");
 	editor->local_show_button()->click();
-	wait_for([&] { return window.current_modality() == qt::review_modality::threads && finder->filters().State == qt::finder_state::local && shown_rows(*finder).size() == 3U; }, "AC09: Show lists them in Threads");
+	wait_for_state([&] { return window.current_modality() == qt::review_modality::threads && finder->filters().State == qt::finder_state::local && shown_rows(*finder).size() == 3U; }, "AC09: Show lists them in Threads");
 	{
 		const std::scoped_lock lock{ server->Mutex };
 		expect(server->StagedComments.empty() && server->ReviewPosts.empty() && server->Reviews.empty(), "nothing was sent");
 	}
 	application->begin_shutdown();
-	wait_for([&] { return application->status().ShutdownComplete; }, "shutdown completes");
+	wait_for_state([&] { return application->status().ShutdownComplete; }, "shutdown completes");
 	application.reset();
 	std::cout << "LOCAL_COMMENTS_FOUND_OK\n";
 	return EXIT_SUCCESS;

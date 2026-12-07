@@ -22,6 +22,7 @@
 
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "private_data_root.hpp"
@@ -47,16 +48,7 @@ namespace {
 
 	using bpr::tests::expect;
 
-	void wait_for(const std::function<bool()>& aCondition, const char* const aMessage, const int aTimeoutMs = 30'000)
-	{
-		auto elapsed = QElapsedTimer{ };
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < aTimeoutMs) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	void run_interval(const int aMilliseconds)
 	{
@@ -72,7 +64,7 @@ namespace {
 	{
 		auto* const result = aWindow.findChild<QAction*>(QString::fromUtf8(aName));
 		expect(result != nullptr, "the window has the profile action");
-		wait_for([result] { return result->isEnabled(); }, "the profile action becomes enabled");
+		wait_for_state([result] { return result->isEnabled(); }, "the profile action becomes enabled");
 		return result;
 	}
 	/// Walks every accessible interface under aInterface, as a UI Automation
@@ -185,10 +177,10 @@ try {
 		? app::profile_desktop::start(app::github_application_config{ .ApplicationDataRoot = root }, completion)
 		: app::detail::github_application_fixture_access::start_desktop(
 			  app::detail::github_public_path_fixture::profile_window_restoration_v1, options, completion);
-	wait_for([&] { return terminal; }, "the profile owner starts");
+	wait_for_state([&] { return terminal; }, "the profile owner starts");
 	expect(owner != nullptr, "the profile owner is admitted");
 	owner->show();
-	wait_for([&] { return owner->windows().size() == 1U; }, "the first window is admitted");
+	wait_for_state([&] { return owner->windows().size() == 1U; }, "the first window is admitted");
 	const auto first  = owner->windows().front();
 	auto*      window = owner->window(first);
 	expect(window != nullptr && window->isVisible(), "the first window shows");
@@ -209,7 +201,7 @@ try {
 		} else {
 			action(*window, "newBprWindowAction")->trigger();
 		}
-		wait_for([&] { return owner->windows().size() == 2U; }, "New Window opens a second window");
+		wait_for_state([&] { return owner->windows().size() == 2U; }, "New Window opens a second window");
 		const auto contexts = owner->windows();
 		const auto second   = contexts.front() == first ? contexts.back() : contexts.front();
 		auto*      sibling  = owner->window(second);
@@ -219,14 +211,14 @@ try {
 			std::cout << "profile-second-window-close:accessible:" << walk_every_window() << '\n';
 		}
 		sibling->close();
-		wait_for([&] { return owner->window(second) == nullptr && owner->windows().size() == 1U; }, "closing the second window retires only its session");
-		wait_for([&] { return !owner->status(second).has_value(); }, "the closed window's session finishes its shutdown");
+		wait_for_state([&] { return owner->window(second) == nullptr && owner->windows().size() == 1U; }, "closing the second window retires only its session");
+		wait_for_state([&] { return !owner->status(second).has_value(); }, "the closed window's session finishes its shutdown");
 		expect(owner->window(first) == window && window->isVisible(), "the first window stays open");
 		std::cout << "profile-second-window-close:round:" << round + 1 << '\n';
 	}
 
 	action(*window, "quitProfilesAction")->trigger();
-	wait_for([&] { return desktop->is_quiescent(); }, "Quit drains the last session and the profile's services");
+	wait_for_state([&] { return desktop->is_quiescent(); }, "Quit drains the last session and the profile's services");
 	desktop.reset();
 	std::cout << "profile-second-window-close:pass\n";
 	return EXIT_SUCCESS;

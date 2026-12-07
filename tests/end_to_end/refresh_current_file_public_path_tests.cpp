@@ -11,6 +11,7 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../../src/app/src/review_submission_fixture.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/diff_workbench.hpp"
@@ -60,16 +61,7 @@ namespace {
 	using access  = app::detail::github_application_fixture_access;
 	using outcome = app::detail::github_read_delay_fixture::refresh_outcome;
 
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage, const int aTimeoutMs = 60000)
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < aTimeoutMs) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	struct found_row
 	{
@@ -155,7 +147,7 @@ namespace {
 			QApplication::sendEvent(aCards.viewport(), &press);
 			QApplication::sendEvent(aCards.viewport(), &release);
 		}
-		wait_for([&] {
+		wait_for_state([&] {
 			if (aCards.open_thread_id() != thread || aCards.open_card() == nullptr) {
 				return false;
 			}
@@ -167,7 +159,7 @@ namespace {
 			}
 			return false;
 		},
-				 "the new reply's text can be read while the catalogue is held", 5'000);
+					   "the new reply's text can be read while the catalogue is held", 5'000);
 	}
 } // namespace
 
@@ -224,34 +216,34 @@ try {
 				owner = *aResult;
 			}
 		});
-	wait_for([&] { return terminal; }, "profile owner startup completes");
+	wait_for_state([&] { return terminal; }, "profile owner startup completes");
 	expect(owner != nullptr, "profile owner admitted");
 	owner->show();
-	wait_for([&] { return owner->windows().size() == 1U; }, "the window is admitted");
+	wait_for_state([&] { return owner->windows().size() == 1U; }, "the window is admitted");
 	auto* const window = owner->window(owner->windows().front());
 	window->resize(1280, 800);
 
 	window->home_landing()->primary_button()->click();
-	wait_for([&] { return window->session_panel()->status() == core::github_status::session_ready; }, "Home sign-in reaches an account session");
+	wait_for_state([&] { return window->session_panel()->status() == core::github_status::session_ready; }, "Home sign-in reaches an account session");
 	window->open_repository_addition();
-	wait_for([&] { return window->repository_addition_draft()->isVisible() && window->saved_repository_name()->isEnabled(); }, "Settings opens the new-repository card");
+	wait_for_state([&] { return window->repository_addition_draft()->isVisible() && window->saved_repository_name()->isEnabled(); }, "Settings opens the new-repository card");
 	window->saved_repository_name()->setText(QStringLiteral("octo-org/review-repository"));
 	window->repository_addition_draft()->findChild<QPushButton*>(QStringLiteral("repositoryAdditionAdd"))->click();
 	window->settings()->hide();
 	window->choose_home(true);
 	const auto served = QStringLiteral("octo-org/review-repository#17");
-	wait_for([&] { return row_of(*window, served).View != nullptr; }, "the pull request is listed");
+	wait_for_state([&] { return row_of(*window, served).View != nullptr; }, "the pull request is listed");
 	double_click(row_of(*window, served));
-	wait_for([&] { return !window->showing_home() && window->github_refresh_action()->isEnabled() && window->pull_request_refresh().UpdatedAt.has_value(); },
-			 "the pull request opens, up to date");
+	wait_for_state([&] { return !window->showing_home() && window->github_refresh_action()->isEnabled() && window->pull_request_refresh().UpdatedAt.has_value(); },
+				   "the pull request opens, up to date");
 
 	// The reviewer reads the first file in Review.
 	auto step  = app::detail::course_modality_step{ };
 	step.Needs = app::detail::course_surfaces{ .Comparison = true, .FilesDrawer = true };
-	wait_for([&] { return access::enter_course_modality(*owner, step) != app::detail::course_modality_result::pending; }, "the course enters Review");
+	wait_for_state([&] { return access::enter_course_modality(*owner, step) != app::detail::course_modality_result::pending; }, "the course enters Review");
 	expect(step.Result == app::detail::course_modality_result::entered, "Review shows the comparison and the Files drawer");
 	auto* const drawer = window->files_drawer()->contents_view();
-	wait_for([&] { return drawer->model() != nullptr && drawer->model()->rowCount() > 0; }, "the Files drawer lists the files");
+	wait_for_state([&] { return drawer->model() != nullptr && drawer->model()->rowCount() > 0; }, "the Files drawer lists the files");
 	auto file = QModelIndex{ };
 	for (auto row = 0; row < drawer->model()->rowCount() && !file.isValid(); ++row) {
 		const auto index = drawer->model()->index(row, 0);
@@ -263,7 +255,7 @@ try {
 	drawer->selectionModel()->setCurrentIndex(file, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
 	auto* const surface = window->comparison_surface();
 	const auto  shown   = [&] { return surface->current_result() != nullptr && surface->current_context().has_value(); };
-	wait_for([&] { return shown() && !surface->geometry_pending(); }, "the file's comparison shows");
+	wait_for_state([&] { return shown() && !surface->geometry_pending(); }, "the file's comparison shows");
 	auto* const conversation = window->conversation_panel()->model();
 	expect(conversation != nullptr && conversation->rowCount() > 0, "the file's conversation is listed");
 	// [[BPR-1887]]. Navigation must not be painted over a line-aligned note.
@@ -279,7 +271,7 @@ try {
 
 	auto*      refresh = window->github_refresh_action();
 	const auto settle  = [&](const char* aMessage) {
-		wait_for([&] { return window->pull_request_refresh().Phase != core::refresh_phase::refreshing && refresh->isEnabled(); }, aMessage);
+		wait_for_state([&] { return window->pull_request_refresh().Phase != core::refresh_phase::refreshing && refresh->isEnabled(); }, aMessage);
 	};
 	for (auto round = 1; round <= rounds; ++round) {
 		{
@@ -356,8 +348,8 @@ try {
 					   "early conversation preserves the exact comparison and reading position");
 				if (discussion) {
 					window->conversation_panel()->cards()->pull_request_comments_chip()->click();
-					wait_for([&] { return window->showing_overview() && window->conversation_panel()->cards()->pull_request_comments_shown(); },
-							 "the updated PR discussion opens through the Review link while the catalogue is held");
+					wait_for_state([&] { return window->showing_overview() && window->conversation_panel()->cards()->pull_request_comments_shown(); },
+								   "the updated PR discussion opens through the Review link while the catalogue is held");
 				}
 				open_reply(*window->conversation_panel()->cards(), reply);
 				expect(window->pending_veils().Content->look() == core::pending_look::partial,
@@ -367,7 +359,7 @@ try {
 				}
 				if (discussion) {
 					window->choose_modality(qt::review_modality::review);
-					wait_for([&] { return surface->isVisible() && shown() && !surface->geometry_pending(); }, "Review remains readable while the catalogue is held");
+					wait_for_state([&] { return surface->isVisible() && shown() && !surface->geometry_pending(); }, "Review remains readable while the catalogue is held");
 					expect(surface->current_context() == heldContext && surface->shared_scrollbar()->value() == heldScroll,
 						   "reading the early PR comment retains the comparison and reading position");
 				}
@@ -431,12 +423,12 @@ try {
 	auto release = QKeyEvent{ QEvent::KeyRelease, Qt::Key_Space, Qt::NoModifier };
 	QApplication::sendEvent(link, &press);
 	QApplication::sendEvent(link, &release);
-	wait_for([&] { return window->current_modality() == qt::review_modality::overview && cards->pull_request_comments_shown(); },
-			 "Space on the conversation link opens Overview's Comments");
+	wait_for_state([&] { return window->current_modality() == qt::review_modality::overview && cards->pull_request_comments_shown(); },
+				   "Space on the conversation link opens Overview's Comments");
 	expect(!link->isVisible(), "Overview does not show navigation back to itself");
 
 	owner->begin_shutdown();
-	wait_for([&] { return owner->status().ShutdownComplete; }, "the course drains");
+	wait_for_state([&] { return owner->status().ShutdownComplete; }, "the course drains");
 	desktop.reset();
 	expect(e2e::remove_course_root(temporary), "the course removes its private root");
 	std::cout << (measureOnly ? "refresh-current-file-public-path:measured\n" : "refresh-current-file-public-path:pass\n");

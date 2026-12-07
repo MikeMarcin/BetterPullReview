@@ -1,6 +1,7 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/diagnostic_files.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/adapters/sqlite/appearance_settings_store.hpp"
 #include "bpr/adapters/sqlite/storage_root.hpp"
 #include "bpr/app/profile_desktop.hpp"
@@ -38,16 +39,7 @@
 namespace {
 	using namespace bpr;
 	using bpr::tests::expect;
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage)
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 15000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 	/// A retired desktop releases the owner lease its startup scratch holds when its
 	/// implementation is destroyed, which is the poll tick after it first reports
 	/// quiescence. Only a course starts another desktop in the same process, so it is
@@ -80,7 +72,7 @@ namespace {
 		aManagement.create_button()->click();
 		aManagement.name_editor()->setText(aLabel);
 		aManagement.save_button()->click();
-		wait_for([&] { return item(aManagement, aLabel) != nullptr; }, "created profile is durably projected");
+		wait_for_state([&] { return item(aManagement, aLabel) != nullptr; }, "created profile is durably projected");
 		auto* created = item(aManagement, aLabel);
 		aManagement.profiles()->setCurrentItem(created);
 		return core::bpr_profile_id{ created->data(Qt::UserRole).toULongLong() };
@@ -89,7 +81,7 @@ namespace {
 	{
 		expect(aManagement.open_button()->isEnabled(), "Open Profile is reachable");
 		aManagement.open_button()->click();
-		wait_for([&] { return aDesktop.runtime(aProfile) != nullptr; }, "selected profile runtime opens");
+		wait_for_state([&] { return aDesktop.runtime(aProfile) != nullptr; }, "selected profile runtime opens");
 		return aDesktop.runtime(aProfile);
 	}
 	void capture(qt::profiles_settings_panel& aManagement)
@@ -138,32 +130,32 @@ try {
 			}
 		});
 	expect(!terminal, "desktop startup remains queued");
-	wait_for([&] { return terminal; }, "desktop initial startup");
+	wait_for_state([&] { return terminal; }, "desktop initial startup");
 	expect(initial != nullptr, "initial runtime admitted");
 	initial->show();
-	wait_for([&] { return initial->status().ProfileMode == core::appearance_mode::dark; }, "Default preserves tuned preferences");
+	wait_for_state([&] { return initial->status().ProfileMode == core::appearance_mode::dark; }, "Default preserves tuned preferences");
 	// [[BPR-2206]]. Signed out, the account setup stands in the sign-in card's
 	// place, and Dif rests in the window's corner.
-	wait_for([&] { return initial->window().dif() != nullptr && initial->window().dif()->parentWidget() == &initial->window(); }, "Dif rests in the corner beside the account setup");
+	wait_for_state([&] { return initial->window().dif() != nullptr && initial->window().dif()->parentWidget() == &initial->window(); }, "Dif rests in the corner beside the account setup");
 	expect(initial->window().dif() != nullptr
 			   && initial->status().DifCatalogLoadAttempts == 1U
 			   && initial->status().DifCatalogDecodedClips == 10U,
 		   "the desktop composes one complete accepted Dif catalog");
 	auto* manage = initial->window().findChild<QAction*>(QStringLiteral("manageProfilesAction"));
 	expect(manage != nullptr, "profile menu exposes management");
-	wait_for([&] { return manage->isEnabled(); }, "profile menu becomes available");
+	wait_for_state([&] { return manage->isEnabled(); }, "profile menu becomes available");
 	manage->trigger();
 	// [[BPR-2198]]. Manage Profiles… opens the window's own Settings on Profiles.
-	wait_for([&] { return initial->window().settings()->isVisible() && initial->window().settings()->current_page() == qt::settings_page::profiles; },
-			 "Manage Profiles… opens Settings on Profiles from the real menu");
+	wait_for_state([&] { return initial->window().settings()->isVisible() && initial->window().settings()->current_page() == qt::settings_page::profiles; },
+				   "Manage Profiles… opens Settings on Profiles from the real menu");
 	expect(desktop->profiles_settings() == nullptr || !desktop->profiles_settings()->isVisible(), "and not the desktop's chooser while a window is open");
 	auto* managed = initial->window().profiles_settings();
-	wait_for([&] { return managed->create_button()->isEnabled(); }, "registry is ready for management");
+	wait_for_state([&] { return managed->create_button()->isEnabled(); }, "registry is ready for management");
 	const auto workId = create(*managed, QStringLiteral("Work"));
 	expect(workId != core::default_bpr_profile_id, "new profile has distinct durable identity");
 	auto* work = open(*desktop, *managed, workId);
-	wait_for([&] { return work->status().AppearancePersistenceAvailable; }, "Work profile settings composed");
-	wait_for([&] { return work->window().dif() != nullptr; }, "the Work window shows the Dif");
+	wait_for_state([&] { return work->status().AppearancePersistenceAvailable; }, "Work profile settings composed");
+	wait_for_state([&] { return work->window().dif() != nullptr; }, "the Work window shows the Dif");
 	expect(work->window().dif() != nullptr
 			   && work->window().dif()->cache_identity() == initial->window().dif()->cache_identity()
 			   && work->status().DifCatalogLoadAttempts == 1U
@@ -175,7 +167,7 @@ try {
 	managed->rename_button()->click();
 	managed->name_editor()->setText(QStringLiteral("Work renamed"));
 	managed->save_button()->click();
-	wait_for([&] { return work->window().windowTitle().contains(QStringLiteral("Work renamed")); }, "accepted rename reaches open chrome");
+	wait_for_state([&] { return work->window().windowTitle().contains(QStringLiteral("Work renamed")); }, "accepted rename reaches open chrome");
 	expect(stableRow.isValid() && stableRow.data().toString() == QStringLiteral("Work renamed"), "rename preserves semantic model index");
 	// [[BPR-0778]]. Return on the row activates an open profile; the footer's filled
 	// action says New window for one, because that is what that gesture does.
@@ -195,24 +187,24 @@ try {
 		core::appearance_mode::high_contrast_dark);
 	auto* motion = work->window().appearance_settings()->motion_selector();
 	motion->setCurrentIndex(motion->findData(static_cast<int>(core::motion_mode::full)));
-	wait_for([&] {
+	wait_for_state([&] {
 		return work->status().AppearanceDurableWrites > writes
 			&& work->status().DifResolution.Preferences.Motion == core::motion_mode::full;
 	},
-			 "Work preferences persist through real Settings");
+				   "Work preferences persist through real Settings");
 	expect(initial->status().DifResolution.Preferences.Motion == core::motion_mode::system,
 		   "a Work motion gesture does not change Default");
 	initial->window().close();
-	wait_for([&] { return desktop->runtime(core::default_bpr_profile_id) == nullptr; }, "closed initial profile drains and retires");
+	wait_for_state([&] { return desktop->runtime(core::default_bpr_profile_id) == nullptr; }, "closed initial profile drains and retires");
 	expect(!work->status().Closing, "closing initial profile leaves Work usable");
 	// The initial window and its Settings are gone; Work's Settings carries Profiles now.
 	work->window().present_profiles_settings();
 	managed = work->window().profiles_settings();
-	wait_for([&] { return managed->create_button()->isEnabled(); }, "Work's Settings › Profiles is ready");
+	wait_for_state([&] { return managed->create_button()->isEnabled(); }, "Work's Settings › Profiles is ready");
 	const auto personalId = create(*managed, QStringLiteral("Personal"));
 	auto*      personal   = open(*desktop, *managed, personalId);
 	expect(personal != work, "desktop owner remains usable after initial profile closes");
-	wait_for([&] { return personal->window().dif() != nullptr; }, "the Personal window shows the Dif");
+	wait_for_state([&] { return personal->window().dif() != nullptr; }, "the Personal window shows the Dif");
 	expect(personal->window().dif() != nullptr
 			   && personal->window().dif()->cache_identity() == work->window().dif()->cache_identity()
 			   && personal->status().DifCatalogLoadAttempts == 1U
@@ -221,25 +213,25 @@ try {
 			   && work->status().DifResolution.Preferences.Motion == core::motion_mode::full,
 		   "a third profile shares decoded pixels while keeping its own motion preference");
 	work->window().close();
-	wait_for([&] { return desktop->runtime(workId) == nullptr; }, "Work closes before owner reuse");
+	wait_for_state([&] { return desktop->runtime(workId) == nullptr; }, "Work closes before owner reuse");
 	// Work's window took its Settings with it; Personal's lists every profile too.
 	personal->window().present_profiles_settings();
 	managed = personal->window().profiles_settings();
-	wait_for([&] { return item(*managed, QStringLiteral("Work renamed")) != nullptr && managed->create_button()->isEnabled(); }, "Personal's Settings › Profiles lists Work");
+	wait_for_state([&] { return item(*managed, QStringLiteral("Work renamed")) != nullptr && managed->create_button()->isEnabled(); }, "Personal's Settings › Profiles lists Work");
 	managed->profiles()->setCurrentItem(item(*managed, QStringLiteral("Work renamed")));
 	work = open(*desktop, *managed, workId);
-	wait_for([&] {
+	wait_for_state([&] {
 		return work->status().ProfileMode == core::appearance_mode::high_contrast_dark
 			&& work->status().DifResolution.Preferences.Motion == core::motion_mode::full;
 	},
-			 "renamed Work restores its private appearance and motion preferences");
+				   "renamed Work restores its private appearance and motion preferences");
 	expect(work->window().dif()->cache_identity() == personal->window().dif()->cache_identity()
 			   && work->status().DifCatalogLoadAttempts == 1U,
 		   "profile restart reuses the process catalog without a second load");
 	auto* quit = work->window().findChild<QAction*>(QStringLiteral("quitProfilesAction"));
 	expect(quit != nullptr, "native Quit action is composed");
 	quit->trigger();
-	wait_for([&] { return desktop->is_quiescent(); }, "desktop Quit drains every profile and startup");
+	wait_for_state([&] { return desktop->is_quiescent(); }, "desktop Quit drains every profile and startup");
 	desktop.reset();
 	// M4 supplies the same owner-private sink on every shipped platform.
 	const auto sinkStatus = [&] {
@@ -288,24 +280,24 @@ try {
 				initial = *aResult;
 			}
 		});
-	wait_for([&] { return terminal; }, "resident desktop startup");
+	wait_for_state([&] { return terminal; }, "resident desktop startup");
 	expect(initial != nullptr, "the resident desktop admits Default");
 	initial->show();
-	wait_for([&] { return desktop->profiles_panel() != nullptr; }, "desktop management composed");
+	wait_for_state([&] { return desktop->profiles_panel() != nullptr; }, "desktop management composed");
 	// [[BPR-2198]]. RFC-BPR-0033's chooser: the desktop's Settings, on Profiles alone.
 	auto& resident = *desktop->profiles_panel();
 	auto& chooser  = *desktop->profiles_settings();
-	wait_for([&] { return resident.rename_button()->isEnabled(); }, "the registry is ready for management");
+	wait_for_state([&] { return resident.rename_button()->isEnabled(); }, "the registry is ready for management");
 	const auto closedTheLastWindow = [&] {
-		wait_for([&] { return desktop->runtime(core::default_bpr_profile_id) == nullptr; },
-				 "the last window closes and its profile retires");
+		wait_for_state([&] { return desktop->runtime(core::default_bpr_profile_id) == nullptr; },
+					   "the last window closes and its profile retires");
 		expect(!chooser.isVisible(), "closing the last window presents no chooser");
 		expect(desktop->last_empty_desktop_outcome() == app::empty_desktop_outcome::stay_resident,
 			   "the injected policy decided to stay resident");
 		expect(!desktop->is_quiescent(), "so the application is still running with no window");
 	};
 	const auto reopenedExactlyOnce = [&](const char* aMessage) {
-		wait_for([&] { return desktop->runtime(core::default_bpr_profile_id) != nullptr; }, aMessage);
+		wait_for_state([&] { return desktop->runtime(core::default_bpr_profile_id) != nullptr; }, aMessage);
 		auto* const runtime = desktop->runtime(core::default_bpr_profile_id);
 		QApplication::processEvents();
 		expect(desktop->windows(core::default_bpr_profile_id).size() == 1U,
@@ -316,8 +308,8 @@ try {
 		// window. Qt hands a parentless menu bar to any focused window that carries
 		// none of its own, so one left alive here would take the menu bar from the
 		// reopened window the moment its Settings window was focused.
-		wait_for([&] { return desktop->desktop_menu() == nullptr; },
-				 "and the desktop's own menu bar steps aside once that window is active");
+		wait_for_state([&] { return desktop->desktop_menu() == nullptr; },
+					   "and the desktop's own menu bar steps aside once that window is active");
 		return runtime;
 	};
 	// Fetched again after each close rather than held, because the desktop builds it
@@ -355,10 +347,10 @@ try {
 	resident.rename_button()->click();
 	resident.name_editor()->setText(QString{ });
 	resident.save_button()->click();
-	wait_for([&] { return chooser.isVisible() && chooser.current_page() == qt::settings_page::profiles && !chooser.sidebar()->isVisible(); }, "a refusal with no window presents the chooser");
+	wait_for_state([&] { return chooser.isVisible() && chooser.current_page() == qt::settings_page::profiles && !chooser.sidebar()->isVisible(); }, "a refusal with no window presents the chooser");
 	expect(resident.status_text().contains(QStringLiteral("nonblank profile name")), "and says what was refused");
 	desktopMenu->manage_profiles_action()->trigger();
-	wait_for([&] { return resident.rename_button()->isEnabled(); }, "management from the menu bar reloads profiles");
+	wait_for_state([&] { return resident.rename_button()->isEnabled(); }, "management from the menu bar reloads profiles");
 	chooser.hide();
 
 	desktopMenu->new_window_action()->trigger();
@@ -368,15 +360,15 @@ try {
 	resident.rename_button()->click();
 	resident.name_editor()->setText(QString{ });
 	resident.save_button()->click();
-	wait_for([&] { return byMenuBar->window().status_text().contains(QStringLiteral("nonblank profile name")); },
-			 "a refusal with a live window is reported in that window");
+	wait_for_state([&] { return byMenuBar->window().status_text().contains(QStringLiteral("nonblank profile name")); },
+				   "a refusal with a live window is reported in that window");
 	expect(!chooser.isVisible(), "and the chooser is not presented to carry it");
 	auto* const windowStatus = byMenuBar->window().findChild<QAction*>(QStringLiteral("profileManagementStatusAction"));
 	expect(windowStatus != nullptr && windowStatus->isVisible(), "the window's own Profiles menu carries it too");
 	byMenuBar->window().findChild<QAction*>(QStringLiteral("manageProfilesAction"))->trigger();
-	wait_for([&] { return byMenuBar->window().settings()->isVisible() && byMenuBar->window().settings()->current_page() == qt::settings_page::profiles
-					   && byMenuBar->window().profiles_settings()->rename_button()->isEnabled(); },
-			 "management from the window opens its Settings on Profiles, reloaded");
+	wait_for_state([&] { return byMenuBar->window().settings()->isVisible() && byMenuBar->window().settings()->current_page() == qt::settings_page::profiles
+							 && byMenuBar->window().profiles_settings()->rename_button()->isEnabled(); },
+				   "management from the window opens its Settings on Profiles, reloaded");
 	expect(!chooser.isVisible(), "the desktop's chooser stays away while a window is open");
 	byMenuBar->window().settings()->hide();
 
@@ -396,7 +388,7 @@ try {
 	defaultRow->trigger();
 	static_cast<void>(reopenedExactlyOnce("choosing the profile from the Profiles menu reopens it"));
 	desktop->quit(0);
-	wait_for([&] { return desktop->is_quiescent(); }, "the resident desktop still quits when asked");
+	wait_for_state([&] { return desktop->is_quiescent(); }, "the resident desktop still quits when asked");
 	desktop.reset();
 	settle(300);
 
@@ -413,13 +405,13 @@ try {
 				initial = *aResult;
 			}
 		});
-	wait_for([&] { return terminal; }, "quitting-policy desktop startup");
+	wait_for_state([&] { return terminal; }, "quitting-policy desktop startup");
 	expect(initial != nullptr, "it admits Default");
 	initial->show();
-	wait_for([&] { return desktop->profiles_settings() != nullptr; }, "its management is composed");
+	wait_for_state([&] { return desktop->profiles_settings() != nullptr; }, "its management is composed");
 	const auto quitWindow = desktop->windows(core::default_bpr_profile_id).front().Window;
 	initial->window().close();
-	wait_for([&] { return desktop->is_quiescent(); }, "closing the last window quits the application");
+	wait_for_state([&] { return desktop->is_quiescent(); }, "closing the last window quits the application");
 	expect(desktop->last_empty_desktop_outcome() == app::empty_desktop_outcome::quit,
 		   "through the injected policy rather than a platform test in the desktop");
 	expect(!desktop->profiles_settings()->isVisible(), "with no chooser presented on the way out");
@@ -438,7 +430,7 @@ try {
 				initial = *aResult;
 			}
 		});
-	wait_for([&] { return terminal; }, "relaunch after the quitting close");
+	wait_for_state([&] { return terminal; }, "relaunch after the quitting close");
 	expect(initial != nullptr, "the relaunch admits Default");
 	initial->show();
 	QApplication::processEvents();
@@ -447,7 +439,7 @@ try {
 	expect(relaunched.front().Window != quitWindow,
 		   "and it is a new window rather than the explicitly closed one restored");
 	desktop->quit(0);
-	wait_for([&] { return desktop->is_quiescent(); }, "the relaunched desktop quits");
+	wait_for_state([&] { return desktop->is_quiescent(); }, "the relaunched desktop quits");
 	desktop.reset();
 
 	// [[BPR-1045]]. The entry point refuses a start the desktop already accepted when
@@ -466,9 +458,9 @@ try {
 				desktop->quit(EXIT_FAILURE);
 			}
 		});
-	wait_for([&] { return terminal; }, "a start the composition goes on to refuse");
+	wait_for_state([&] { return terminal; }, "a start the composition goes on to refuse");
 	expect(initial != nullptr, "the desktop accepted it first");
-	wait_for([&] { return desktop->is_quiescent(); }, "a failure quit made in the startup completion ends the desktop");
+	wait_for_state([&] { return desktop->is_quiescent(); }, "a failure quit made in the startup completion ends the desktop");
 	expect(desktop->exit_code() == EXIT_FAILURE, "with the failure's exit code");
 	desktop.reset();
 #if !defined(_WIN32)
@@ -499,31 +491,31 @@ try {
 					initial = *aResult;
 				}
 			});
-		wait_for([&] { return terminal; }, "a desktop on the group-writable parent starts");
+		wait_for_state([&] { return terminal; }, "a desktop on the group-writable parent starts");
 		expect(initial != nullptr, "and admits Default, because only the agent workspaces are refused");
 		initial->show();
-		wait_for([&] { return initial->window().showing_home()
-						   && initial->window().status_text().contains(QStringLiteral("Disposable agent workspaces are unavailable")); },
-				 "the window's status bar says at Home that agent workspaces are unavailable");
+		wait_for_state([&] { return initial->window().showing_home()
+								 && initial->window().status_text().contains(QStringLiteral("Disposable agent workspaces are unavailable")); },
+					   "the window's status bar says at Home that agent workspaces are unavailable");
 		expect(!std::filesystem::exists(neighbourhood), "no workspace neighbourhood is created under the shared parent");
 		// A window opened after the refusal says it too, and closing it leaves the
 		// first window, so the course still ends on a last-window close.
 		const auto first     = desktop->windows(core::default_bpr_profile_id).front();
 		auto*      newWindow = initial->window().findChild<QAction*>(QStringLiteral("newBprWindowAction"));
 		expect(newWindow != nullptr, "New Window is composed");
-		wait_for([&] { return newWindow->isEnabled(); }, "New Window becomes available");
+		wait_for_state([&] { return newWindow->isEnabled(); }, "New Window becomes available");
 		newWindow->trigger();
-		wait_for([&] { return desktop->windows(core::default_bpr_profile_id).size() == 2U; }, "New Window opens a second window of the profile");
+		wait_for_state([&] { return desktop->windows(core::default_bpr_profile_id).size() == 2U; }, "New Window opens a second window of the profile");
 		const auto contexts = desktop->windows(core::default_bpr_profile_id);
 		auto*      later    = desktop->window(contexts.front() == first ? contexts.back() : contexts.front());
 		expect(later != nullptr && later != &initial->window(), "the second window is a distinct window");
-		wait_for([&] { return later->showing_home()
-						   && later->status_text().contains(QStringLiteral("Disposable agent workspaces are unavailable")); },
-				 "a window opened after the refusal says it at Home too");
+		wait_for_state([&] { return later->showing_home()
+								 && later->status_text().contains(QStringLiteral("Disposable agent workspaces are unavailable")); },
+					   "a window opened after the refusal says it at Home too");
 		later->close();
-		wait_for([&] { return desktop->windows(core::default_bpr_profile_id).size() == 1U; }, "closing the second window leaves the first");
+		wait_for_state([&] { return desktop->windows(core::default_bpr_profile_id).size() == 1U; }, "closing the second window leaves the first");
 		initial->window().close();
-		wait_for([&] { return desktop->is_quiescent(); }, "closing its last window quits the application");
+		wait_for_state([&] { return desktop->is_quiescent(); }, "closing its last window quits the application");
 		expect(desktop->last_empty_desktop_outcome() == app::empty_desktop_outcome::quit, "through the quit policy");
 		expect(desktop->exit_code() == 0, "and the refused recovery does not make the orderly quit exit 1");
 		expect(std::filesystem::status(sharedParent).permissions() == groupWritable, "nothing repairs a folder the application did not create");

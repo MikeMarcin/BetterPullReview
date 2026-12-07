@@ -1,6 +1,7 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/source_find_event_turns.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "../support/window_system_keys.hpp"
 #include "../support/window_system_mouse.hpp"
 #include "bpr/qt/appearance_settings_panel.hpp"
@@ -50,16 +51,7 @@ namespace {
 	using namespace bpr;
 	using tests::expect;
 	using access = app::detail::github_application_fixture_access;
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage)
-	{
-		auto timer = QElapsedTimer{ };
-		timer.start();
-		while (!aCondition() && timer.elapsed() < 20000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 	void settle()
 	{
 		auto timer = QElapsedTimer{ };
@@ -82,7 +74,7 @@ namespace {
 	{
 		aFind.query_editor()->setPlainText(aQuery);
 		aFind.flush();
-		wait_for([&] { return aFind.projection().Status != core::source_search_status::searching; }, "pane query terminal");
+		wait_for_state([&] { return aFind.projection().Status != core::source_search_status::searching; }, "pane query terminal");
 		settle();
 	}
 	void click_tab(QTabBar& aTabs, const int aIndex)
@@ -100,7 +92,7 @@ namespace {
 		const auto index  = window.files_drawer()->contents()->index_for_file(core::file_identity_of(aPath));
 		expect(index.isValid(), "fixture path in accepted catalogue");
 		window.files_drawer()->contents_view()->setCurrentIndex(index);
-		wait_for([&] {auto* surface=window.comparison_surface();return surface->current_result() && surface->current_context()->Key.File==core::file_identity_of(aPath) && !surface->geometry_pending(); }, "actual installed-Git file comparison");
+		wait_for_state([&] {auto* surface=window.comparison_surface();return surface->current_result() && surface->current_context()->Key.File==core::file_identity_of(aPath) && !surface->geometry_pending(); }, "actual installed-Git file comparison");
 	}
 }
 int main(int aArgc, char** aArgv)
@@ -114,7 +106,7 @@ int main(int aArgc, char** aArgv)
 	bool                                     ready   = false;
 	auto                                     startup = access::start(app::detail::github_public_path_fixture::source_find_v1, options, [&](auto aResult) {ready=true;if(aResult){application=std::move(*aResult);
 } });
-	wait_for([&] { return ready && startup->is_quiescent(); }, "shipped composition startup");
+	wait_for_state([&] { return ready && startup->is_quiescent(); }, "shipped composition startup");
 	expect(application != nullptr, "startup succeeds");
 	application->show();
 	auto& window = application->window();
@@ -136,17 +128,17 @@ int main(int aArgc, char** aArgv)
 	}
 
 	window.github_connect_action()->trigger();
-	wait_for([&] { return window.github_open_action()->isEnabled(); }, "connect fixture");
+	wait_for_state([&] { return window.github_open_action()->isEnabled(); }, "connect fixture");
 	window.home_open_bar()->setText(QStringLiteral("bpr-fixtures/source-find#77"));
 	window.home_open_action()->trigger();
-	wait_for([&] { return window.showing_overview() && window.overview_page()->projection().has_value(); }, "PR overview");
+	wait_for_state([&] { return window.showing_overview() && window.overview_page()->projection().has_value(); }, "PR overview");
 	expect(searchAction->isEnabled(), "Search available from Overview");
 	auto entry  = app::detail::course_modality_step{ };
 	entry.Needs = app::detail::course_surfaces{ .Comparison = true, .FilesDrawer = true };
-	wait_for([&] { return access::enter_course_modality(*application, entry) != app::detail::course_modality_result::pending; }, "Review entry");
+	wait_for_state([&] { return access::enter_course_modality(*application, entry) != app::detail::course_modality_result::pending; }, "Review entry");
 	window.choose_modality(qt::review_modality::review);
 	settle();
-	wait_for([&] { return window.files_drawer()->contents()->rowCount() > 0; }, "accepted files");
+	wait_for_state([&] { return window.files_drawer()->contents()->rowCount() > 0; }, "accepted files");
 	open(*application, "src/other.cpp");
 	auto*      surface = window.comparison_surface();
 	const auto first   = surface->current_context()->Key;
@@ -156,7 +148,7 @@ int main(int aArgc, char** aArgv)
 	auto* panel = window.pr_search();
 	expect(panel && panel->isVisible(), "Search tab composed beside Files");
 	query(*panel->bar(), QStringLiteral("offscreen needle"));
-	wait_for([&] { return panel->projection().Status == core::source_search_status::complete; }, "full corpus terminal");
+	wait_for_state([&] { return panel->projection().Status == core::source_search_status::complete; }, "full corpus terminal");
 	expect(panel->projection().Summary.Matches == 2U, "unopened filtered file searched on both distinct blobs");
 	expect(surface->current_context()->Key == first, "query never autoopens result");
 	expect(filter->text() == QStringLiteral("other"), "Files filter retained independently");
@@ -171,14 +163,14 @@ int main(int aArgc, char** aArgv)
 	QMouseEvent markerRelease{ QEvent::MouseButtonRelease, marker, globalMarker, Qt::LeftButton, Qt::NoButton, Qt::NoModifier };
 	QApplication::sendEvent(panel->tree()->viewport(), &markerPress);
 	QApplication::sendEvent(panel->tree()->viewport(), &markerRelease);
-	wait_for([&] { return surface->current_result() && surface->selection() && surface->current_context()->Key.File == core::file_identity_of("src/find.cpp") && surface->left_pane()->textCursor().selectedText() == QStringLiteral("offscreen needle"); }, "left marker click opens the exact file and left occurrence");
+	wait_for_state([&] { return surface->current_result() && surface->selection() && surface->current_context()->Key.File == core::file_identity_of("src/find.cpp") && surface->left_pane()->textCursor().selectedText() == QStringLiteral("offscreen needle"); }, "left marker click opens the exact file and left occurrence");
 	panel->tree()->setCurrentIndex(panel->tree()->model()->index(0, 0, panel->tree()->model()->index(0, 0)));
 	QKeyEvent enter{ QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier };
 	QApplication::sendEvent(panel->tree(), &enter);
-	wait_for([&] { return surface->current_result() && surface->selection() && surface->current_context()->Key.File == core::file_identity_of("src/find.cpp") && surface->left_pane()->textCursor().selectedText() == QStringLiteral("offscreen needle"); }, "exact result ordinary file load and left span reveal");
+	wait_for_state([&] { return surface->current_result() && surface->selection() && surface->current_context()->Key.File == core::file_identity_of("src/find.cpp") && surface->left_pane()->textCursor().selectedText() == QStringLiteral("offscreen needle"); }, "exact result ordinary file load and left span reveal");
 	expect(surface->selection()->PreferredLine.Side == core::diff_side::left && surface->left_pane()->hasFocus(), "semantic Comment side and keyboard focus follow left result");
 	tests::window_system_key(window, Qt::Key_F4);
-	wait_for([&] { return surface->selection() && surface->selection()->PreferredLine.Side == core::diff_side::right && surface->right_pane()->textCursor().selectedText() == QStringLiteral("offscreen needle"); }, "physical F4 exact right result");
+	wait_for_state([&] { return surface->selection() && surface->selection()->PreferredLine.Side == core::diff_side::right && surface->right_pane()->textCursor().selectedText() == QStringLiteral("offscreen needle"); }, "physical F4 exact right result");
 	expect(surface->right_pane()->hasFocus(), "F4 focuses the exact right occurrence reader");
 
 	const auto  beforeTraversal = panel->projection().Statistics;
@@ -245,7 +237,7 @@ int main(int aArgc, char** aArgv)
 	expect(panel->tree()->model()->rowCount(panel->tree()->model()->index(0, 0)) == 1 && panel->summary_text() == QStringLiteral("1 match in 1 file"), "Right only lists and counts the right occurrence");
 	for (int step = 0; step < 3; ++step) {
 		tests::window_system_key(window, Qt::Key_F4);
-		wait_for([&] { return surface->selection() && surface->selection()->PreferredLine.Side == core::diff_side::right && surface->right_pane()->textCursor().selectedText() == QStringLiteral("offscreen needle"); }, "F4 under Right only stays on the right occurrence");
+		wait_for_state([&] { return surface->selection() && surface->selection()->PreferredLine.Side == core::diff_side::right && surface->right_pane()->textCursor().selectedText() == QStringLiteral("offscreen needle"); }, "F4 under Right only stays on the right occurrence");
 		expect(panel->projection().CurrentMatch && panel->projection().Matches->at(*panel->projection().CurrentMatch).Match.Locations[1], "current match is a shown right record");
 	}
 	window.resize(900, 760);
@@ -265,15 +257,15 @@ int main(int aArgc, char** aArgv)
 	settle();
 
 	filter->clear();
-	wait_for([&] { return window.exclude_action()->isEnabled(); }, "private receipt action enabled on exact result");
+	wait_for_state([&] { return window.exclude_action()->isEnabled(); }, "private receipt action enabled on exact result");
 	window.exclude_action()->trigger();
-	wait_for([&] { return !window.files_drawer()->contents()->index_for_file(core::file_identity_of("src/find.cpp")).isValid(); }, "private excluded file withheld from ordinary Files order");
+	wait_for_state([&] { return !window.files_drawer()->contents()->index_for_file(core::file_identity_of("src/find.cpp")).isValid(); }, "private excluded file withheld from ordinary Files order");
 	expect(panel->projection().Summary.Matches == 2U, "private receipt cannot shrink full PR search corpus");
 	nextAction->trigger();
 	settle();
 	expect(surface->current_context()->Key.File == core::file_identity_of("src/find.cpp") && !window.files_drawer()->contents()->index_for_file(core::file_identity_of("src/find.cpp")).isValid(), "result reveal retains excluded receipt");
 	window.exclude_action()->trigger();
-	wait_for([&] { return window.files_drawer()->contents()->index_for_file(core::file_identity_of("src/find.cpp")).isValid(); }, "explicit receipt restoration");
+	wait_for_state([&] { return window.files_drawer()->contents()->index_for_file(core::file_identity_of("src/find.cpp")).isValid(); }, "explicit receipt restoration");
 
 	surface->right_pane()->setFocus();
 	window.findChild<QAction*>(QStringLiteral("sourceFindAction"))->trigger();
@@ -282,7 +274,7 @@ int main(int aArgc, char** aArgv)
 	const auto paneQuery = surface->source_find()->query();
 	panel->tree()->setCurrentIndex(panel->tree()->model()->index(0, 0, panel->tree()->model()->index(0, 0)));
 	QApplication::sendEvent(panel->tree(), &enter);
-	wait_for([&] { return surface->left_pane()->textCursor().selectedText() == QStringLiteral("offscreen needle"); }, "PR exact span selected while pane decorations own source");
+	wait_for_state([&] { return surface->left_pane()->textCursor().selectedText() == QStringLiteral("offscreen needle"); }, "PR exact span selected while pane decorations own source");
 	settle();
 	expect(surface->source_find()->isVisible() && surface->source_find()->query() == paneQuery && panel->bar()->query() == "offscreen needle" && surface->left_pane()->textCursor().selectedText() == QStringLiteral("offscreen needle"), "pane publication never overwrites external occurrence or independent queries");
 	surface->source_find()->findChild<QToolButton*>(QStringLiteral("sourceFindClose"))->click();
@@ -302,7 +294,7 @@ int main(int aArgc, char** aArgv)
 	const auto other = window.files_drawer()->contents()->index_for_file(core::file_identity_of("src/other.cpp"));
 	files->setCurrentIndex({ });
 	files->setCurrentIndex(other);
-	wait_for([&] { return surface->current_result() && surface->current_context()->Key.File == core::file_identity_of("src/other.cpp") && !surface->geometry_pending(); }, "later ordinary file navigation defeats queued reveal");
+	wait_for_state([&] { return surface->current_result() && surface->current_context()->Key.File == core::file_identity_of("src/other.cpp") && !surface->geometry_pending(); }, "later ordinary file navigation defeats queued reveal");
 	open(*application, "src/find.cpp");
 	settle();
 	std::cout << "REVEAL_RACE before=" << (ordinaryReading ? static_cast<int>(ordinaryReading->PreferredLine.Side) : -1) << ":" << (ordinaryReading ? ordinaryReading->PreferredLine.Line : 0) << " after=" << (surface->selection() ? static_cast<int>(surface->selection()->PreferredLine.Side) : -1) << ":" << (surface->selection() ? surface->selection()->PreferredLine.Line : 0) << '\n'
@@ -318,7 +310,7 @@ int main(int aArgc, char** aArgv)
 		const auto  active = [&]() -> std::optional<qt::document_tab_presentation> {
             const auto found=std::ranges::find_if(strip->tabs(),&qt::document_tab_presentation::Active);
             return found==strip->tabs().end()?std::nullopt:std::optional{*found}; };
-		wait_for([&] { return active() && active()->Path == QStringLiteral("src/other.cpp"); }, "the active tab shows src/other.cpp");
+		wait_for_state([&] { return active() && active()->Path == QStringLiteral("src/other.cpp"); }, "the active tab shows src/other.cpp");
 		const auto before  = strip->tabs().size();
 		const auto origin  = active()->Id;
 		const auto results = panel->projection().Matches;
@@ -339,7 +331,7 @@ int main(int aArgc, char** aArgv)
 		expect(newTab != nullptr && newTab->isEnabled() && newTab->text() == QStringLiteral("Open in New Tab"), "the composed menu offers Open in New Tab");
 		// Chosen with a click, as a hand does: the menu closes, then the item acts.
 		tests::window_system_clicks(*menu, QPointF{ menu->actionGeometry(newTab).center() }, 1);
-		wait_for([&] { return strip->tabs().size() == before + 1U && active() && active()->Id != origin && surface->current_result() && surface->current_context()->Key.File == core::file_identity_of("src/find.cpp") && !surface->geometry_pending() && surface->right_pane()->textCursor().selectedText() == QStringLiteral("offscreen needle"); }, "Open in New Tab opens the result's file in a new active tab with the match selected");
+		wait_for_state([&] { return strip->tabs().size() == before + 1U && active() && active()->Id != origin && surface->current_result() && surface->current_context()->Key.File == core::file_identity_of("src/find.cpp") && !surface->geometry_pending() && surface->right_pane()->textCursor().selectedText() == QStringLiteral("offscreen needle"); }, "Open in New Tab opens the result's file in a new active tab with the match selected");
 		settle();
 		const auto originIndex = strip->index_of(origin);
 		const auto addedIndex  = strip->index_of(active()->Id);
@@ -365,7 +357,7 @@ int main(int aArgc, char** aArgv)
 	const auto composedFrom = window.current_modality();
 	window.compose_review_action()->trigger();
 	auto* draft = window.review_submission_editor_view()->body_editor();
-	wait_for([&] { return draft->isVisible() && !draft->isReadOnly(); }, "real PR composer");
+	wait_for_state([&] { return draft->isVisible() && !draft->isReadOnly(); }, "real PR composer");
 	draft->setPlainText(QStringLiteral("unsent search course text"));
 	draft->setFocus();
 	settle();
@@ -373,7 +365,7 @@ int main(int aArgc, char** aArgv)
 	tests::window_system_key(window, Qt::Key_F4);
 	expect(window.current_modality() == composedFrom && draft->toPlainText() == QStringLiteral("unsent search course text") && panel->projection().CurrentMatch == beforeEditor, "F4 cannot hijack unrelated composer");
 	tests::window_system_key(window, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
-	wait_for([&] { return window.current_modality() == qt::review_modality::review && panel->bar()->query_editor()->hasFocus(); }, "physical Find Files enters Review from composer");
+	wait_for_state([&] { return window.current_modality() == qt::review_modality::review && panel->bar()->query_editor()->hasFocus(); }, "physical Find Files enters Review from composer");
 	expect(draft->toPlainText() == QStringLiteral("unsent search course text"), "Find Files retains unsent review body");
 	QDialog modal{ &window };
 	modal.setWindowModality(Qt::ApplicationModal);
@@ -410,14 +402,14 @@ int main(int aArgc, char** aArgv)
 	panel->bar()->query_editor()->setFocus();
 	panel->bar()->query_editor()->setPlainText(QStringLiteral("needle"));
 	tests::window_system_key(window, Qt::Key_Escape);
-	wait_for([&] { return panel->projection().Query == "needle" && panel->projection().Status == core::source_search_status::complete; }, "Escape leaves pending typing search alive");
+	wait_for_state([&] { return panel->projection().Query == "needle" && panel->projection().Status == core::source_search_status::complete; }, "Escape leaves pending typing search alive");
 	panel->bar()->query_editor()->setPlainText(QStringLiteral("pending close query"));
 	panel->bar()->findChild<QToolButton*>(QStringLiteral("sourceFindClose"))->click();
-	wait_for([&] { return application->status().SourceSearchQuiescent; }, "explicit Close cancels pending debounce and work");
+	wait_for_state([&] { return application->status().SourceSearchQuiescent; }, "explicit Close cancels pending debounce and work");
 	settle();
 	expect(!panel->projection().Open && !panel->isVisible() && filter->text().isEmpty(), "Close restores Files tab and retains its independent filters");
 
 	application->begin_shutdown();
-	wait_for([&] { return application->status().ShutdownComplete; }, "Search shutdown quiescent");
+	wait_for_state([&] { return application->status().ShutdownComplete; }, "Search shutdown quiescent");
 	std::cout << "SOURCE_PR_FIND_PUBLIC_PATH_OK\n";
 }

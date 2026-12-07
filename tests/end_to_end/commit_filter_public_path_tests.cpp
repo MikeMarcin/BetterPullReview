@@ -65,6 +65,7 @@
 // request no longer has is named by the chip as after a force push.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/adapters/sqlite/window_review_restoration_store.hpp"
 #include "bpr/app/native_filesystem_path.hpp"
 #include "bpr/app/profile_desktop.hpp"
@@ -130,16 +131,7 @@ namespace {
 	constexpr auto c3         = std::string_view{ "47d702322daae5b72c9927d6b49c415285aa87d8" };
 	constexpr auto whole      = std::size_t{ 98U };
 
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage)
-	{
-		auto elapsed = QElapsedTimer{ };
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 30000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	[[nodiscard]] auto commit(const std::string_view aHex) -> core::git_commit_oid
 	{
@@ -222,13 +214,13 @@ namespace {
 				aCourse.Application = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return terminal && startup->is_quiescent(); }, "composed startup terminal");
+		wait_for_state([&] { return terminal && startup->is_quiescent(); }, "composed startup terminal");
 		expect(aCourse.Application != nullptr, "composition starts");
 		aCourse.Application->show();
 		auto& window = aCourse.Application->window();
 		window.resize(1280, 860);
 		window.github_connect_action()->trigger();
-		wait_for([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
+		wait_for_state([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
 		window.home_open_bar()->setText(aOpening.Address);
 		window.home_open_action()->trigger();
 		auto opened = QElapsedTimer{ };
@@ -241,7 +233,7 @@ namespace {
 			std::cout << "commit-filter opening overview=" << window.showing_overview() << " files=" << overview_files(window)
 					  << " status=" << window.github_status_text() << '\n';
 		}
-		wait_for([&] { return window.showing_overview() && overview_files(window) == aOpening.Files; }, "the pull request opens on Overview with its expected files");
+		wait_for_state([&] { return window.showing_overview() && overview_files(window) == aOpening.Files; }, "the pull request opens on Overview with its expected files");
 		return window;
 	}
 
@@ -249,14 +241,14 @@ namespace {
 	void restart(course& aCourse)
 	{
 		aCourse.Application->begin_shutdown();
-		wait_for([&] { return aCourse.Application->status().ShutdownComplete; }, "course shutdown drains before the restart");
+		wait_for_state([&] { return aCourse.Application->status().ShutdownComplete; }, "course shutdown drains before the restart");
 		aCourse.Application.reset();
 	}
 
 	void finish(course& aCourse)
 	{
 		aCourse.Application->begin_shutdown();
-		wait_for([&] { return aCourse.Application->status().ShutdownComplete; }, "course shutdown drains");
+		wait_for_state([&] { return aCourse.Application->status().ShutdownComplete; }, "course shutdown drains");
 		aCourse.Application.reset();
 		expect(e2e::remove_course_root(aCourse.Temporary), "private course root removed");
 	}
@@ -265,7 +257,7 @@ namespace {
 	{
 		auto step  = app::detail::course_modality_step{ };
 		step.Needs = app::detail::course_surfaces{ .Comparison = true, .FilesDrawer = true };
-		wait_for([&] { return access::enter_course_modality(*aCourse.Application, step) != app::detail::course_modality_result::pending; }, "enters Review");
+		wait_for_state([&] { return access::enter_course_modality(*aCourse.Application, step) != app::detail::course_modality_result::pending; }, "enters Review");
 	}
 
 	/// The reviewer selects these commits in the Commits tab and chooses the
@@ -327,11 +319,11 @@ namespace {
 		// [[BPR-1781]]: then the conversation tabs.
 		expect(drawer->tabs()->count() == 5 && drawer->tabs()->accessibleTabName(1) == QStringLiteral("Commits"), "Commits sits beside Status");
 		drawer->tabs()->setCurrentIndex(1);
-		wait_for([&] {
+		wait_for_state([&] {
 			const auto* rows = tab(window)->model();
 			return rows->rowCount() == 3 && rows->row_at(1)->Files == std::optional<std::size_t>{ 96U };
 		},
-				 "the Commits tab lists three commits and, once their trees are read, their files");
+					   "the Commits tab lists three commits and, once their trees are read, their files");
 		const auto* rows = tab(window)->model();
 		expect(rows->row_at(0)->Headline == "Change the generator input" && rows->row_at(0)->Commit == c1 && rows->row_at(0)->ShortCommit == "14b75d4"
 				   && rows->row_at(0)->Author == "fixture-author" && rows->row_at(0)->Files == std::optional<std::size_t>{ 2U }
@@ -346,7 +338,7 @@ namespace {
 
 		// AC01: Show only C1 covers exactly C1's paths.
 		gesture(window, { c1 }, QStringLiteral("commitFilterShowOnly"));
-		wait_for([&] { return overview_files(window) == 2U && drawer_files(window) == 2; }, "Show only C1 leaves exactly C1's two files");
+		wait_for_state([&] { return overview_files(window) == 2U && drawer_files(window) == 2; }, "Show only C1 leaves exactly C1's two files");
 		expect(window.overview_page()->commit_chip()->isVisible() && window.overview_page()->commit_chip()->summary()->text() == QStringLiteral("1 of 3 commits shown")
 				   && window.overview_page()->commit_chip()->detail()->text() == QStringLiteral("2 of 98 files, filtered by commits"),
 			   "the Overview's chip names the filter and the filtered count");
@@ -371,20 +363,20 @@ namespace {
 				   "a file only C1 changed keeps the comparison's own diff, which is C1's change");
 		}
 		window.next_file_action()->trigger();
-		wait_for([&] { return shown(window, "src/app.cpp") || shown(window, "src/generator.in"); }, "Next file stays in the filtered set");
+		wait_for_state([&] { return shown(window, "src/app.cpp") || shown(window, "src/generator.in"); }, "Next file stays in the filtered set");
 
 		// The chip in Review opens the Commits tab.
 		window.files_commit_chip()->commits_button()->click();
-		wait_for([&] { return window.showing_overview() && drawer->tabs()->currentIndex() == 1 && tab(window)->isVisible(); }, "the chip opens the Commits tab");
+		wait_for_state([&] { return window.showing_overview() && drawer->tabs()->currentIndex() == 1 && tab(window)->isVisible(); }, "the chip opens the Commits tab");
 
 		// AC01: Clear all filters restores Whole PR exactly.
 		window.overview_page()->commit_chip()->clear_button()->click();
-		wait_for([&] { return overview_files(window) == whole && drawer_files(window) == static_cast<int>(whole); }, "Clear all filters restores the 98 files");
+		wait_for_state([&] { return overview_files(window) == whole && drawer_files(window) == static_cast<int>(whole); }, "Clear all filters restores the 98 files");
 		expect(!window.overview_page()->commit_chip()->isVisible(), "and the chip goes");
 
 		// AC02: Hide C2 keeps every file C2 never touched exactly as Whole PR has it.
 		gesture(window, { c2 }, QStringLiteral("commitFilterHide"));
-		wait_for([&] { return overview_files(window) == 4U && drawer_files(window) == 4; }, "Hide C2 leaves the source and the two hand-edited files");
+		wait_for_state([&] { return overview_files(window) == 4U && drawer_files(window) == 4; }, "Hide C2 leaves the source and the two hand-edited files");
 		expect(window.overview_page()->commit_chip()->summary()->text() == QStringLiteral("2 of 3 commits shown"), "the chip reads 2 of 3 commits shown");
 		enter_review(run);
 		expect(walk(window) == std::vector<std::string>{ "gen/item_007.txt", "gen/item_008.txt", "src/app.cpp", "src/generator.in" },
@@ -409,17 +401,17 @@ namespace {
 		// AC02: combining gestures yields the stated shown set at each step.
 		window.show_commits();
 		gesture(window, { c1, c3 }, QStringLiteral("commitFilterShowOnly"));
-		wait_for([&] { return window.overview_page()->commit_chip()->summary()->text() == QStringLiteral("2 of 3 commits shown") && overview_files(window) == 4U; },
-				 "Show only {C1, C3}");
+		wait_for_state([&] { return window.overview_page()->commit_chip()->summary()->text() == QStringLiteral("2 of 3 commits shown") && overview_files(window) == 4U; },
+					   "Show only {C1, C3}");
 		gesture(window, { c3 }, QStringLiteral("commitFilterHide"));
-		wait_for([&] { return window.overview_page()->commit_chip()->summary()->text() == QStringLiteral("1 of 3 commits shown") && overview_files(window) == 2U; },
-				 "then Hide C3");
+		wait_for_state([&] { return window.overview_page()->commit_chip()->summary()->text() == QStringLiteral("1 of 3 commits shown") && overview_files(window) == 2U; },
+					   "then Hide C3");
 		gesture(window, { c3 }, QStringLiteral("commitFilterShow"));
-		wait_for([&] { return window.overview_page()->commit_chip()->summary()->text() == QStringLiteral("2 of 3 commits shown") && overview_files(window) == 4U; },
-				 "then Show selected C3");
+		wait_for_state([&] { return window.overview_page()->commit_chip()->summary()->text() == QStringLiteral("2 of 3 commits shown") && overview_files(window) == 4U; },
+					   "then Show selected C3");
 		expect(access::held_review_mutation_terminals(*run.Application) == 0U, "no filter gesture asks GitHub for anything (AC05)");
 		window.overview_page()->commit_chip()->clear_button()->click();
-		wait_for([&] { return overview_files(window) == whole; }, "Clear all filters again");
+		wait_for_state([&] { return overview_files(window) == whole; }, "Clear all filters again");
 		std::cout << "commit-filter course files=" << overview_files(window) << '\n';
 		finish(run);
 	}
@@ -431,7 +423,7 @@ namespace {
 		auto        menu   = std::unique_ptr<QMenu>{ };
 		auto*       chosen = static_cast<QAction*>(nullptr);
 		// The file's menu follows the review's marks once the ledger has read them.
-		wait_for([&] {
+		wait_for_state([&] {
 			const auto index = page->file_model()->index_for_path(QString::fromUtf8(aPath.data(), static_cast<qsizetype>(aPath.size())));
 			menu.reset(index.isValid() ? page->make_file_menu(index) : nullptr);
 			chosen = nullptr;
@@ -440,7 +432,7 @@ namespace {
 			}
 			return chosen != nullptr;
 		},
-				 "the file's Overview menu offers the gesture");
+					   "the file's Overview menu offers the gesture");
 		chosen->trigger();
 	}
 
@@ -465,11 +457,11 @@ namespace {
 	{
 		auto* const drawer = aWindow.overview_page()->status_drawer();
 		drawer->tabs()->setCurrentIndex(1);
-		wait_for([&] {
+		wait_for_state([&] {
 			const auto* rows = tab(aWindow)->model();
 			return rows->rowCount() == 3 && rows->row_at(1)->Files == std::optional<std::size_t>{ aRegenerated };
 		},
-				 "the Commits tab reads the chain's trees");
+					   "the Commits tab reads the chain's trees");
 	}
 
 	void generated_files_and_file_filters()
@@ -486,7 +478,7 @@ namespace {
 
 		// AC04: Hide files these commits changed on C2 hides C2's paths in C3 as well.
 		gesture(*window, { c2 }, QStringLiteral("commitFilterHideFiles"));
-		wait_for([&] { return overview_files(*window) == 2U && drawer_files(*window) == 2; }, "Hide files C2 changed leaves the two source files");
+		wait_for_state([&] { return overview_files(*window) == 2U && drawer_files(*window) == 2; }, "Hide files C2 changed leaves the two source files");
 		expect(window->overview_page()->commit_chip()->isVisible() && window->overview_page()->commit_chip()->summary()->text() == QStringLiteral("File filter on")
 				   && window->overview_page()->commit_chip()->detail()->text() == QStringLiteral("2 of 98 files, 96 hidden by file filters"),
 			   "the chip names the file filter and how many files it hides");
@@ -495,13 +487,13 @@ namespace {
 		expect(walk(*window) == std::vector<std::string>{ "src/app.cpp", "src/generator.in" },
 			   "Next file walks neither the regenerated files nor the two C3 edited by hand");
 		window->overview_page()->commit_chip()->clear_button()->click();
-		wait_for([&] { return overview_files(*window) == whole && drawer_files(*window) == static_cast<int>(whole); }, "Clear all filters removes the file filter");
+		wait_for_state([&] { return overview_files(*window) == whole && drawer_files(*window) == static_cast<int>(whole); }, "Clear all filters removes the file filter");
 
 		// AC04: Treat as generated sets a file aside behind its row, in the Overview and the Files drawer.
 		window->show_commits();
 		overview_gesture(*window, "src/generator.in", QStringLiteral("Treat as generated"));
-		wait_for([&] { return overview_files(*window) == whole - 1U && drawer_files(*window) == static_cast<int>(whole) - 1; },
-				 "Treat as generated takes the file out of the trees, the walk and the counts");
+		wait_for_state([&] { return overview_files(*window) == whole - 1U && drawer_files(*window) == static_cast<int>(whole) - 1; },
+					   "Treat as generated takes the file out of the trees, the walk and the counts");
 		expect(!overviewRow->isHidden() && overviewRow->toggle()->text() == QStringLiteral("1 generated file hidden"), "the Overview's tree ends with the generated row");
 		expect(window->overview_page()->files_heading()->text().contains(QStringLiteral("1 generated set aside")), "the Overview's count says it is set aside");
 		expect(!window->overview_page()->commit_chip()->isVisible(), "a generated file is not a filter: no chip");
@@ -514,37 +506,37 @@ namespace {
 
 		// AC04: Clear all filters leaves generated files behind their row (owner, Q3).
 		gesture(*window, { c3 }, QStringLiteral("commitFilterHide"));
-		wait_for([&] { return !window->overview_page()->commit_chip()->isHidden(); }, "a commit filter");
+		wait_for_state([&] { return !window->overview_page()->commit_chip()->isHidden(); }, "a commit filter");
 		window->overview_page()->commit_chip()->clear_button()->click();
-		wait_for([&] { return window->overview_page()->commit_chip()->isHidden() && overview_files(*window) == whole - 1U; },
-				 "Clear all filters keeps the generated file aside");
+		wait_for_state([&] { return window->overview_page()->commit_chip()->isHidden() && overview_files(*window) == whole - 1U; },
+					   "Clear all filters keeps the generated file aside");
 
 		// AC04: the mark persists through the review ledger.
 		restart(run);
 		window = &start(run);
-		wait_for([&] { return overview_files(*window) == whole - 1U; }, "after a restart the file is still treated as generated");
+		wait_for_state([&] { return overview_files(*window) == whole - 1U; }, "after a restart the file is still treated as generated");
 		overviewRow = window->overview_page()->generated_row();
 		expect(!overviewRow->isHidden() && overviewRow->rows().size() == 1U && overviewRow->rows().front().Reason == core::generated_reason::marked_generated,
 			   "and the generated row says why");
 
 		// AC04: Review anyway returns it, still generated, and persists too.
 		generated_row_gesture(*overviewRow, "src/generator.in", QStringLiteral("Review anyway"));
-		wait_for([&] { return overview_files(*window) == whole && overviewRow->isHidden(); }, "Review anyway returns the file to the review");
+		wait_for_state([&] { return overview_files(*window) == whole && overviewRow->isHidden(); }, "Review anyway returns the file to the review");
 		restart(run);
 		window = &start(run);
-		wait_for([&] { return overview_files(*window) == whole && window->overview_page()->generated_row()->isHidden(); }, "after a restart it is still reviewed");
+		wait_for_state([&] { return overview_files(*window) == whole && window->overview_page()->generated_row()->isHidden(); }, "after a restart it is still reviewed");
 		overview_gesture(*window, "src/generator.in", QStringLiteral("Set aside again"));
-		wait_for([&] { return overview_files(*window) == whole - 1U; }, "Set aside again puts it back behind the row");
+		wait_for_state([&] { return overview_files(*window) == whole - 1U; }, "Set aside again puts it back behind the row");
 
 		// AC04: Follow .gitattributes forgets the mark: with none here, the file is ordinary.
 		generated_row_gesture(*window->overview_page()->generated_row(), "src/generator.in", QStringLiteral("Follow .gitattributes"));
-		wait_for([&] { return overview_files(*window) == whole && window->overview_page()->generated_row()->isHidden(); }, "Follow .gitattributes returns it");
+		wait_for_state([&] { return overview_files(*window) == whole && window->overview_page()->generated_row()->isHidden(); }, "Follow .gitattributes returns it");
 
 		// Show as normal is offered for a file that is generated.
 		overview_gesture(*window, "src/app.cpp", QStringLiteral("Treat as generated"));
-		wait_for([&] { return overview_files(*window) == whole - 1U; }, "Treat as generated again");
+		wait_for_state([&] { return overview_files(*window) == whole - 1U; }, "Treat as generated again");
 		generated_row_gesture(*window->overview_page()->generated_row(), "src/app.cpp", QStringLiteral("Show as normal"));
-		wait_for([&] { return overview_files(*window) == whole; }, "Show as normal returns it");
+		wait_for_state([&] { return overview_files(*window) == whole; }, "Show as normal returns it");
 
 		expect(access::held_review_mutation_terminals(*run.Application) == 0U, "no generated or file-filter gesture asks GitHub for anything (AC05)");
 		std::cout << "generated-files course files=" << overview_files(*window) << '\n';
@@ -596,11 +588,11 @@ namespace {
 		// Opening a file starts a preparation round over the files around it.
 		const auto rounds = access::diff_work_evidence(*run.Application).PreparationRounds;
 		select(*window, "gen/item_007.txt");
-		wait_for([&] {
+		wait_for_state([&] {
 			const auto work = access::diff_work_evidence(*run.Application);
 			return work.PreparationRounds > rounds && work.Preparing == 0U && work.PreparationsInFlight == 0U && work.EpochOutstandingJobs == 0U;
 		},
-				 "the preparation round settles");
+					   "the preparation round settles");
 		expect(access::diff_blob_reads(*run.Application, blob("85ff5e81d7a1adb4de252446bfabeaa1211d2718")) != 0U,
 			   "an ordinary file is prepared: src/generator.in's head blob is read");
 		expect(access::diff_blob_reads(*run.Application, blob("cbaab37374a1a5502c81ac45aaad3cc68f4a75ec")) == 0U
@@ -622,7 +614,7 @@ namespace {
 			chosen->trigger();
 		};
 		openDiff(*drawerRow, "gen/item_000.txt");
-		wait_for([&] { return shown(*window, "gen/item_000.txt"); }, "Open diff shows the set-aside file's diff");
+		wait_for_state([&] { return shown(*window, "gen/item_000.txt"); }, "Open diff shows the set-aside file's diff");
 		{
 			const auto& result  = *window->comparison_surface()->current_result();
 			const auto& context = *window->comparison_surface()->current_context();
@@ -641,12 +633,12 @@ namespace {
 			   "no mark is written: it is still set aside because .gitattributes marks it");
 		// AC2: leaving it returns the review to its set.
 		window->next_file_action()->trigger();
-		wait_for([&] { return std::ranges::any_of(walkedBefore, [&](const std::string& aPath) { return shown(*window, aPath); }); },
-				 "Next file from it walks the review's own files");
+		wait_for_state([&] { return std::ranges::any_of(walkedBefore, [&](const std::string& aPath) { return shown(*window, aPath); }); },
+					   "Next file from it walks the review's own files");
 		expect(stillAside("gen/item_000.txt") && walk(*window) == walkedBefore, "and the file is still set aside");
 		// AC1 from the Overview: activating a listed file enters Review on its diff.
 		window->show_commits();
-		wait_for([&] { return window->showing_overview(); }, "back on the Overview");
+		wait_for_state([&] { return window->showing_overview(); }, "back on the Overview");
 		auto* const overviewList = window->overview_page()->generated_row()->list();
 		auto*       item         = static_cast<QTreeWidgetItem*>(nullptr);
 		for (auto index = 0; index < overviewList->topLevelItemCount(); ++index) {
@@ -654,27 +646,27 @@ namespace {
 		}
 		expect(item != nullptr, "the Overview's generated row lists gen/item_001.txt");
 		emit overviewList->itemActivated(item, 0);
-		wait_for([&] { return !window->showing_overview() && shown(*window, "gen/item_001.txt"); }, "activating it in the Overview enters Review on its diff");
+		wait_for_state([&] { return !window->showing_overview() && shown(*window, "gen/item_001.txt"); }, "activating it in the Overview enters Review on its diff");
 		expect(stillAside("gen/item_001.txt") && walk(*window) == walkedBefore && overview_files(*window) == ordinary, "and it stays set aside");
 
 		// Every filter: Hide C1 leaves C2 and C3, and still sets the 95 aside.
 		window->show_commits();
 		read_commit_trees(*window);
 		gesture(*window, { attributesC1 }, QStringLiteral("commitFilterHide"));
-		wait_for([&] { return overview_files(*window) == 2U && drawer_files(*window) == 2; }, "Hide C1 leaves gen/item_007.txt and src/app.cpp");
+		wait_for_state([&] { return overview_files(*window) == 2U && drawer_files(*window) == 2; }, "Hide C1 leaves gen/item_007.txt and src/app.cpp");
 		expect(window->overview_page()->generated_row()->rows().size() == marked, "under a commit filter generated files stay behind their row");
 		gesture(*window, { attributesC3 }, QStringLiteral("commitFilterShowOnly"));
-		wait_for([&] { return overview_files(*window) == 2U && in_overview_tree(*window, "gen/item_007.txt") && !in_overview_tree(*window, "gen/item_008.txt"); },
-				 "Show only C3 lists its two ordinary files; its hand edit of a generated file stays aside");
+		wait_for_state([&] { return overview_files(*window) == 2U && in_overview_tree(*window, "gen/item_007.txt") && !in_overview_tree(*window, "gen/item_008.txt"); },
+					   "Show only C3 lists its two ordinary files; its hand edit of a generated file stays aside");
 		window->overview_page()->commit_chip()->clear_button()->click();
-		wait_for([&] { return window->overview_page()->commit_chip()->isHidden() && overview_files(*window) == ordinary; }, "Clear all filters");
+		wait_for_state([&] { return window->overview_page()->commit_chip()->isHidden() && overview_files(*window) == ordinary; }, "Clear all filters");
 		expect(window->overview_page()->generated_row()->rows().size() == marked, "Clear all filters leaves generated files behind their row (owner, Q3)");
 
 		// A mark still outranks the attributes.
 		generated_row_gesture(*window->overview_page()->generated_row(), "gen/item_000.txt", QStringLiteral("Show as normal"));
-		wait_for([&] { return overview_files(*window) == ordinary + 1U && in_overview_tree(*window, "gen/item_000.txt"); }, "Show as normal outranks linguist-generated");
+		wait_for_state([&] { return overview_files(*window) == ordinary + 1U && in_overview_tree(*window, "gen/item_000.txt"); }, "Show as normal outranks linguist-generated");
 		overview_gesture(*window, "gen/item_007.txt", QStringLiteral("Treat as generated"));
-		wait_for([&] { return overview_files(*window) == ordinary && !in_overview_tree(*window, "gen/item_007.txt"); }, "Treat as generated outranks -linguist-generated");
+		wait_for_state([&] { return overview_files(*window) == ordinary && !in_overview_tree(*window, "gen/item_007.txt"); }, "Treat as generated outranks -linguist-generated");
 
 		expect(access::held_review_mutation_terminals(*run.Application) == 0U, "reading .gitattributes asks GitHub for nothing (AC05)");
 		std::cout << "linguist-generated course files=" << overview_files(*window) << " set-aside=" << window->overview_page()->generated_row()->rows().size() << '\n';
@@ -724,7 +716,7 @@ namespace {
 
 		// Hide C2: the source, the two hand-edited files and src/version.txt.
 		gesture(window, { split_c2 }, QStringLiteral("commitFilterHide"));
-		wait_for([&] { return overview_files(window) == 5U; }, "Hide C2 leaves five files");
+		wait_for_state([&] { return overview_files(window) == 5U; }, "Hide C2 leaves five files");
 		expect(tab(window)->status()->text().contains(QStringLiteral("1 file has a hidden commit between two shown ones.")), "the Commits tab says one file is split");
 		enter_review(run);
 		const auto walked = walk(window);
@@ -740,7 +732,7 @@ namespace {
 		const auto inChain    = [&](const std::optional<core::git_blob_oid>& aBlob) { return aBlob && std::ranges::find(chainBlobs, *aBlob) != chainBlobs.end(); };
 		select(window, split_version);
 		auto* const strip = window.split_strip();
-		wait_for([&] { return strip->isVisibleTo(&window) && strip->parts().size() == 2U && strip->parts()[0]->isChecked(); }, "a strip names the file's two diffs, the first on screen");
+		wait_for_state([&] { return strip->isVisibleTo(&window) && strip->parts().size() == 2U && strip->parts()[0]->isChecked(); }, "a strip names the file's two diffs, the first on screen");
 		expect(strip->parts()[0]->accessibleName().startsWith(QStringLiteral("Diff 1 of 2: commit 91bd0b2, Change the generator input"))
 				   && strip->parts()[1]->accessibleName().startsWith(QStringLiteral("Diff 2 of 2: commit 968f892, Follow-ups")) && strip->parts()[0]->text().startsWith(QStringLiteral("91bd0b2"))
 				   && strip->hidden().size() == 1U && strip->hidden().front()->accessibleName() == QStringLiteral("798cde7 Regenerate also changed this file; hidden")
@@ -758,16 +750,16 @@ namespace {
 			expect(inChain(context.Key.LeftBlob) && inChain(context.Key.RightBlob), "both shown blobs are the file at a commit of the chain");
 		}
 		// Seen is this diff's own: the second is not seen yet.
-		wait_for([&] { return strip->parts()[0]->text().endsWith(QStringLiteral("(seen)")) && !strip->parts()[1]->text().endsWith(QStringLiteral(")")); },
-				 "presenting the first diff marks it seen, and only it");
+		wait_for_state([&] { return strip->parts()[0]->text().endsWith(QStringLiteral("(seen)")) && !strip->parts()[1]->text().endsWith(QStringLiteral(")")); },
+					   "presenting the first diff marks it seen, and only it");
 
 		// The second diff is C3's own change, from C2.
 		strip->parts()[1]->click();
-		wait_for([&] {
+		wait_for_state([&] {
 			const auto& context = window.comparison_surface()->current_context();
 			return shown(window, split_version) && context->Key.Filter == std::optional{ core::filtered_diff_endpoints{ .Left = commit(split_c2), .Right = commit(split_c3) } };
 		},
-				 "choosing the second diff reads C2..C3");
+					   "choosing the second diff reads C2..C3");
 		{
 			const auto& result  = *window.comparison_surface()->current_result();
 			const auto& context = *window.comparison_surface()->current_context();
@@ -780,7 +772,7 @@ namespace {
 			expect(!inChain(synthesized) && context.Key.RightBlob != std::optional{ synthesized } && context.Key.LeftBlob != std::optional{ synthesized },
 				   "a synthesized tree's blob is in no commit and would fail the check");
 		}
-		wait_for([&] { return strip->parts()[1]->isChecked() && !strip->parts()[0]->isChecked(); }, "the strip follows the diff on screen");
+		wait_for_state([&] { return strip->parts()[1]->isChecked() && !strip->parts()[0]->isChecked(); }, "the strip follows the diff on screen");
 		if (const auto directory = qEnvironmentVariable("BPR_RFC0089_RENDER_DIR"); !directory.isEmpty()) {
 			// The full window with the strip over the split file's second diff.
 			window.grab().save(directory + QStringLiteral("/split-window.png"));
@@ -788,18 +780,18 @@ namespace {
 
 		// Read is each diff's own; the row is read once both are.
 		window.read_action()->trigger();
-		wait_for([&] { return strip->parts()[1]->text().endsWith(QStringLiteral("(read)")) && strip->parts()[0]->text().endsWith(QStringLiteral("(seen)")); },
-				 "Mark read on the second diff reads only it");
+		wait_for_state([&] { return strip->parts()[1]->text().endsWith(QStringLiteral("(read)")) && strip->parts()[0]->text().endsWith(QStringLiteral("(seen)")); },
+					   "Mark read on the second diff reads only it");
 		expect(overview_read(window, split_version) != std::optional{ core::file_read_state::read }, "the file's row is not read while one diff is only seen");
 		strip->parts()[0]->click();
-		wait_for([&] { return shown(window, split_version) && strip->parts()[0]->isChecked(); }, "back on the first diff");
+		wait_for_state([&] { return shown(window, split_version) && strip->parts()[0]->isChecked(); }, "back on the first diff");
 		window.read_action()->trigger();
-		wait_for([&] { return strip->parts()[0]->text().endsWith(QStringLiteral("(read)")) && overview_read(window, split_version) == std::optional{ core::file_read_state::read }; },
-				 "once both diffs are read the file's row is read");
+		wait_for_state([&] { return strip->parts()[0]->text().endsWith(QStringLiteral("(read)")) && overview_read(window, split_version) == std::optional{ core::file_read_state::read }; },
+					   "once both diffs are read the file's row is read");
 
 		// Next file leaves it; Clear all filters gives it back its Whole PR diff, with no strip.
 		window.overview_page()->commit_chip()->clear_button()->click();
-		wait_for([&] { return overview_files(window) == split_whole; }, "Clear all filters restores the 99 files");
+		wait_for_state([&] { return overview_files(window) == split_whole; }, "Clear all filters restores the 99 files");
 		enter_review(run);
 		select(window, split_version);
 		expect(!window.comparison_surface()->current_context()->Key.Filter && strip->isHidden(), "Whole PR reads the file's own diff, with no strip");
@@ -829,16 +821,16 @@ namespace {
 	{
 		auto* const editor = aWindow.review_editor();
 		expect(aWindow.comparison_surface()->select_conversation_line(aSide, aLine), "the line can be selected");
-		wait_for([&] {
+		wait_for_state([&] {
 			const auto& draft = editor->shown_draft();
 			return draft && draft->Anchor.Line == aLine && draft->Anchor.Side == aSide && draft->State == core::review_draft_state::drafting;
 		},
-				 "a draft is offered on the selected line");
-		wait_for([&] { return !editor->target_notice_text().startsWith(QStringLiteral("Working out")); }, "the host says where a comment on the line goes");
+					   "a draft is offered on the selected line");
+		wait_for_state([&] { return !editor->target_notice_text().startsWith(QStringLiteral("Working out")); }, "the host says where a comment on the line goes");
 		if (aWindow.comment_action()->isEnabled()) {
 			aWindow.comment_action()->trigger();
 			editor->body_editor()->setPlainText(QString::fromStdString(aBody));
-			wait_for([&] { return editor->shown_draft() && editor->shown_draft()->Body == aBody && !editor->rejected_candidate(); }, "the comment's text is accepted");
+			wait_for_state([&] { return editor->shown_draft() && editor->shown_draft()->Body == aBody && !editor->rejected_candidate(); }, "the comment's text is accepted");
 		}
 		return *editor;
 	}
@@ -888,18 +880,18 @@ namespace {
 					  << "\" submissions=" << evidence.Submissions << " observations=" << evidence.TargetObservations << " posts=" << evidence.NativePosts
 					  << " state=" << (aEditor.shown_draft() ? static_cast<int>(aEditor.shown_draft()->State) : -1) << '\n';
 		}
-		wait_for([&] { return posts(aRun) == aPosts; }, "the comment is written once");
-		wait_for([&] { return aEditor.publication_status().startsWith(QStringLiteral("Published")) || !aEditor.shown_draft() || aEditor.shown_draft()->shared(); },
-				 "the publication reconciles as published");
+		wait_for_state([&] { return posts(aRun) == aPosts; }, "the comment is written once");
+		wait_for_state([&] { return aEditor.publication_status().startsWith(QStringLiteral("Published")) || !aEditor.shown_draft() || aEditor.shown_draft()->shared(); },
+					   "the publication reconciles as published");
 		// The window then reads the pull request again, as GitHub has it now.
-		wait_for([&] {
+		wait_for_state([&] {
 			const auto progress = access::window_read_progress(*aRun.Application);
 			return progress.Snapshot != before && !progress.Reading;
 		},
-				 "the pull request is read again after the publication");
+					   "the pull request is read again after the publication");
 		auto& window = aRun.Application->window();
-		wait_for([&] { return window.files_drawer()->contents()->index_for_file(core::file_identity_of("src/notes.txt")).isValid(); },
-				 "the reread review lists src/notes.txt again");
+		wait_for_state([&] { return window.files_drawer()->contents()->index_for_file(core::file_identity_of("src/notes.txt")).isValid(); },
+					   "the reread review lists src/notes.txt again");
 		enter_review(aRun);
 		// [[BPR-1707]] AC1. The file the reviewer had chosen is still chosen
 		// after the reread, with no second choice: the workbench has it
@@ -911,13 +903,13 @@ namespace {
 		// chosen during it stays chosen ([[BPR-1713]],
 		// publish_and_select_during_revalidation).
 		const auto chosen = core::file_identity_of("src/notes.txt");
-		wait_for([&] {
+		wait_for_state([&] {
 			const auto identity = access::epoch_refresh_identity(*aRun.Application);
 			const auto current  = window.files_drawer()->contents()->file_at(window.files_drawer()->contents_view()->currentIndex());
 			return identity.SelectedFile == std::optional{ chosen } && identity.PublishedFile == std::optional{ chosen } && identity.PublicationDisplayed
 				&& current == std::optional{ chosen } && shown(window, "src/notes.txt") && !access::diff_work_evidence(*aRun.Application).TabPresentationPending;
 		},
-				 "after the reread the file the reviewer chose is still chosen");
+					   "after the reread the file the reviewer chose is still chosen");
 	}
 
 	/// [[BPR-1713]]. As publish_and_wait, with the reviewer selecting a line
@@ -930,7 +922,7 @@ namespace {
 			return aButton->isVisible() && aButton->isEnabled() && aButton->toolTip().contains(QStringLiteral("links to %1.").arg(aLine));
 		};
 		QPushButton* button = nullptr;
-		wait_for([&] {
+		wait_for_state([&] {
 			for (auto* candidate : aWindow.findChildren<QPushButton*>(QStringLiteral("threadDraftUnattachablePost"))) {
 				if (matches(candidate)) {
 					button = candidate;
@@ -939,7 +931,7 @@ namespace {
 			}
 			return false;
 		},
-				 "the draft offers Post on file with the exact line");
+					   "the draft offers Post on file with the exact line");
 		expect(aEditor.target_notice_blocks() && !aEditor.publish_action()->isEnabled(), "regular Publish waits for the explicit file placement choice");
 		return button;
 	}
@@ -975,16 +967,16 @@ namespace {
 				&& identity.SelectedFile == std::optional{ chosen } && identity.PublishedFile == std::optional{ chosen } && identity.PublicationDisplayed
 				&& current == std::optional{ chosen } && shown(window, "src/notes.txt") && !evidence.TabPresentationPending;
 		};
-		wait_for(settled, "the publication's reread revalidates the kept tab and lands");
+		wait_for_state(settled, "the publication's reread revalidates the kept tab and lands");
 		if (aDuring) {
 			expect(selected_line(window) == std::optional{ std::pair{ aDuring->Side, aDuring->Line } },
 				   "the line selected while the kept tab revalidated is the line selected once it lands (BPR-1713 AC1)");
 			auto* const editor = window.review_editor();
-			wait_for([&] {
+			wait_for_state([&] {
 				const auto& draft = editor->shown_draft();
 				return draft && draft->Anchor.Line == aDuring->Line && draft->Anchor.Side == aDuring->Side && draft->State == core::review_draft_state::drafting;
 			},
-					 "a draft is offered on the line selected during the revalidation");
+						   "a draft is offered on the line selected during the revalidation");
 		} else {
 			expect(selected_line(window) == remembered, "with nothing selected meanwhile the kept tab's remembered line is restored (BPR-1713 AC2)");
 		}
@@ -1008,7 +1000,7 @@ namespace {
 		expect(beforeHandoff.SnapshotHeld && !beforeHandoff.ReadingDestination, "Commits can be opened before the first epoch handoff");
 		read_commit_trees(window);
 		gesture(window, { comment_c3 }, QStringLiteral("commitFilterHide"));
-		wait_for([&] { return window.overview_page()->commit_chip()->summary()->text() == QStringLiteral("2 of 3 commits shown"); }, "Hide C3");
+		wait_for_state([&] { return window.overview_page()->commit_chip()->summary()->text() == QStringLiteral("2 of 3 commits shown"); }, "Hide C3");
 		enter_review(run);
 		select(window, "src/notes.txt");
 		expect(window.comparison_surface()->current_context()->Key.Filter == std::optional{ core::filtered_diff_endpoints{ .Left = commit(comment_merge_base), .Right = commit(comment_c1) } },
@@ -1016,7 +1008,7 @@ namespace {
 
 		// Thread markers under the filter: the thread written on C1 at line 25
 		// (outdated on GitHub) is marked on C1's diff; the head's is not.
-		wait_for([&] { return marked(window, core::diff_side::right, 24U); }, "the thread written on C1 is marked on C1's diff at its line 25");
+		wait_for_state([&] { return marked(window, core::diff_side::right, 24U); }, "the thread written on C1 is marked on C1's diff at its line 25");
 		expect(!marked(window, core::diff_side::right, 16U), "the head's thread at line 17 stays in the drawer on C1's diff");
 		{
 			const auto& cards = window.conversation_panel()->cards()->cards();
@@ -1064,10 +1056,10 @@ namespace {
 		expect(converted.target_notice_text().startsWith(QStringLiteral("Goes on commit 4613350")), "as a line comment it would go on C1, outdated");
 		const auto convertedBody = std::string{ "BPR-1732 course: converted on C1.\n\nSuggested change to line 5:\n\n```diff\n-five\n+five!\n```" };
 		expect(converted.convert_to_file_comment(QString::fromStdString(convertedBody)), "the shown draft is converted");
-		wait_for([&] { return converted.shown_draft() && converted.shown_draft()->FileSubject && converted.shown_draft()->Body == convertedBody && !converted.rejected_candidate(); },
-				 "the core accepts it as a file comment with its new words");
-		wait_for([&] { return converted.target_notice_text() == QStringLiteral("This is a file comment now. Publish adds it on the file, linking to line 5 of commit 4613350."); },
-				 "before Publish the editor says it goes on the file, linking to C1's line 5");
+		wait_for_state([&] { return converted.shown_draft() && converted.shown_draft()->FileSubject && converted.shown_draft()->Body == convertedBody && !converted.rejected_candidate(); },
+					   "the core accepts it as a file comment with its new words");
+		wait_for_state([&] { return converted.target_notice_text() == QStringLiteral("This is a file comment now. Publish adds it on the file, linking to line 5 of commit 4613350."); },
+					   "before Publish the editor says it goes on the file, linking to C1's line 5");
 		expect(!converted.target_notice_blocks(), "and Publish stays offered");
 		publish_and_wait(run, converted, 3U);
 		const auto fileForC1 = access::review_mutation_evidence(*run.Application);
@@ -1090,12 +1082,12 @@ namespace {
 			   "it is published with commit_id = C1 at line 5, and each comment was written once");
 		// The window reads the pull request again: the comment GitHub keeps on
 		// C1, outdated, is marked on C1's diff where it was written.
-		wait_for([&] { return marked(window, core::diff_side::right, 4U); }, "the comment published on C1 is marked on C1's diff at line 5 after the reread");
+		wait_for_state([&] { return marked(window, core::diff_side::right, 4U); }, "the comment published on C1 is marked on C1's diff at line 5 after the reread");
 		expect(window.github_status_text() != "Refresh failed. Showing the last accepted pull request.", "the reread after publishing succeeds");
 
 		// Only C3 shown: the left side is C2, not the merge base.
 		gesture(window, { comment_c3 }, QStringLiteral("commitFilterShowOnly"));
-		wait_for([&] { return window.overview_page()->commit_chip()->summary()->text() == QStringLiteral("1 of 3 commits shown"); }, "Show only C3");
+		wait_for_state([&] { return window.overview_page()->commit_chip()->summary()->text() == QStringLiteral("1 of 3 commits shown"); }, "Show only C3");
 		enter_review(run);
 		select(window, "src/notes.txt");
 		expect(window.comparison_surface()->current_context()->Key.Filter == std::optional{ core::filtered_diff_endpoints{ .Left = commit(comment_c2), .Right = commit(comment_c3) } },
@@ -1123,10 +1115,10 @@ namespace {
 
 		// Whole PR: the head's thread at line 17, C1's outdated thread unmarked.
 		window.overview_page()->commit_chip()->clear_button()->click();
-		wait_for([&] { return !window.overview_page()->commit_chip()->isVisible(); }, "Clear all filters");
+		wait_for_state([&] { return !window.overview_page()->commit_chip()->isVisible(); }, "Clear all filters");
 		enter_review(run);
 		select(window, "src/notes.txt");
-		wait_for([&] { return marked(window, core::diff_side::right, 16U); }, "Whole PR marks the head's thread at line 17");
+		wait_for_state([&] { return marked(window, core::diff_side::right, 16U); }, "Whole PR marks the head's thread at line 17");
 		expect(!marked(window, core::diff_side::right, 24U) && !marked(window, core::diff_side::right, 26U), "and not the thread GitHub shows outdated on C1");
 
 		// [[BPR-1707]] AC1 on Whole PR: the reread after a publication keeps
@@ -1144,18 +1136,18 @@ namespace {
 		const auto before = access::window_read_progress(*run.Application).Snapshot;
 		expect(window.github_refresh_action()->isEnabled(), "Refresh is available");
 		window.github_refresh_action()->trigger();
-		wait_for([&] { return access::epoch_refresh_identity(*run.Application).ComparisonPending && access::window_read_progress(*run.Application).Snapshot != before; },
-				 "the refresh is accepted and resolves the comparison again");
+		wait_for_state([&] { return access::epoch_refresh_identity(*run.Application).ComparisonPending && access::window_read_progress(*run.Application).Snapshot != before; },
+					   "the refresh is accepted and resolves the comparison again");
 		gesture(window, { comment_c3 }, QStringLiteral("commitFilterHide"));
 		expect(window.overview_page()->commit_chip()->summary()->text() == QStringLiteral("2 of 3 commits shown") && !tab(window)->status()->text().contains(QStringLiteral("paused")),
 			   "Hide C3 made while the comparison is being resolved again applies at once and is not refused as paused");
-		wait_for([&] {
+		wait_for_state([&] {
 			const auto progress = access::window_read_progress(*run.Application);
 			return !progress.Reading && !access::epoch_refresh_identity(*run.Application).ComparisonPending;
 		},
-				 "the refresh lands");
-		wait_for([&] { return window.overview_page()->commit_chip()->summary()->text() == QStringLiteral("2 of 3 commits shown"); },
-				 "after the refresh lands the gesture made during it still applies");
+					   "the refresh lands");
+		wait_for_state([&] { return window.overview_page()->commit_chip()->summary()->text() == QStringLiteral("2 of 3 commits shown"); },
+					   "after the refresh lands the gesture made during it still applies");
 		enter_review(run);
 		select(window, "src/notes.txt");
 		expect(window.comparison_surface()->current_context()->Key.Filter == std::optional{ core::filtered_diff_endpoints{ .Left = commit(comment_merge_base), .Right = commit(comment_c1) } },
@@ -1171,8 +1163,8 @@ namespace {
 	{
 		aPanel.bar()->query_editor()->setPlainText(aQuery);
 		aPanel.bar()->flush();
-		wait_for([&] { return aPanel.projection().Query == aQuery.toStdString() && aPanel.projection().Status != core::source_search_status::searching; },
-				 "the query runs to its end");
+		wait_for_state([&] { return aPanel.projection().Query == aQuery.toStdString() && aPanel.projection().Status != core::source_search_status::searching; },
+					   "the query runs to its end");
 	}
 
 	/// \brief The files the last query matched, by path, of those named.
@@ -1218,13 +1210,13 @@ namespace {
 				std::cout << "desktop-startup:failure=" << static_cast<int>(aResult.error()) << " source=" << app::startup_failure_source() << '\n';
 			}
 		});
-		wait_for([&] { return terminal; }, "desktop startup finishes");
+		wait_for_state([&] { return terminal; }, "desktop startup finishes");
 		expect(aCourse.Owner != nullptr, "desktop admitted");
-		wait_for([&] { return aCourse.Owner->windows().size() == 1U; }, "the desktop has its one window");
+		wait_for_state([&] { return aCourse.Owner->windows().size() == 1U; }, "the desktop has its one window");
 		auto& window = *aCourse.Owner->window(aCourse.Owner->windows().front());
 		window.resize(1280, 860);
 		window.github_connect_action()->trigger();
-		wait_for([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
+		wait_for_state([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
 		return window;
 	}
 
@@ -1233,7 +1225,7 @@ namespace {
 		auto* const action = aWindow.findChild<QAction*>(QStringLiteral("quitProfilesAction"));
 		expect(action != nullptr, "Quit is composed");
 		action->trigger();
-		wait_for([&] { return aCourse.Desktop->is_quiescent(); }, "Quit flushes the window's review and drains");
+		wait_for_state([&] { return aCourse.Desktop->is_quiescent(); }, "Quit flushes the window's review and drains");
 		aCourse.Desktop.reset();
 		aCourse.Owner = nullptr;
 	}
@@ -1262,9 +1254,9 @@ namespace {
 		}
 		expect(list->isVisible() && row() >= 0, "Home lists the review as recently viewed");
 		list->setCurrentRow(row());
-		wait_for([&] { return aWindow.home_recent_resume_action()->isEnabled(); }, "the recently viewed review offers its saved reading");
+		wait_for_state([&] { return aWindow.home_recent_resume_action()->isEnabled(); }, "the recently viewed review offers its saved reading");
 		aWindow.home_recent_resume_action()->trigger();
-		wait_for([&] { return !aWindow.showing_home() && aWindow.overview_page()->projection().has_value() && overview_files(aWindow) > 0U; }, "the recently viewed review resumes");
+		wait_for_state([&] { return !aWindow.showing_home() && aWindow.overview_page()->projection().has_value() && overview_files(aWindow) > 0U; }, "the recently viewed review resumes");
 	}
 
 	/// \brief The restoration store of a quit desktop, as the profile has it.
@@ -1287,10 +1279,10 @@ namespace {
 		enter_review(run);
 		auto* const search = window->findChild<QAction*>(QStringLiteral("sourceFilesAction"));
 		expect(search != nullptr, "Find in files is composed");
-		wait_for([&] { return search->isEnabled(); }, "Find in files is offered");
+		wait_for_state([&] { return search->isEnabled(); }, "Find in files is offered");
 		search->trigger();
 		auto* const panel = window->pr_search();
-		wait_for([&] { return panel->isVisible() && panel->projection().Scope.has_value(); }, "Find in files opens on the review");
+		wait_for_state([&] { return panel->isVisible() && panel->projection().Scope.has_value(); }, "Find in files opens on the review");
 		const auto paths = std::vector<std::string_view>{ "src/notes.txt", "src/app.cpp" };
 
 		// Whole PR: the head's src/notes.txt has C3's inserted line, and only
@@ -1305,11 +1297,11 @@ namespace {
 		// C3 hidden: every file at its filtered diff's commits, here C1.
 		window->show_commits();
 		gesture(*window, { comment_c3 }, QStringLiteral("commitFilterHide"));
-		wait_for([&] { return window->overview_page()->commit_chip()->summary()->text() == QStringLiteral("2 of 3 commits shown"); }, "Hide C3");
+		wait_for_state([&] { return window->overview_page()->commit_chip()->summary()->text() == QStringLiteral("2 of 3 commits shown"); }, "Hide C3");
 		const auto filtered = overview_files(*window);
 		enter_review(run);
-		wait_for([&] { return panel->projection().Scope && panel->projection().Scope->FilteredFiles == std::optional{ static_cast<std::uint32_t>(filtered) }; },
-				 "Find in files is bound to the filtered set's files");
+		wait_for_state([&] { return panel->projection().Scope && panel->projection().Scope->FilteredFiles == std::optional{ static_cast<std::uint32_t>(filtered) }; },
+					   "Find in files is bound to the filtered set's files");
 		find(*panel, QStringLiteral("inserted 1 C3"));
 		expect(found(*panel, paths).empty() && panel->projection().Summary.Matches == 0U, "with C3 hidden C3's line is not found");
 		find(*panel, QStringLiteral("line 5 C1"));
@@ -1331,27 +1323,27 @@ namespace {
 		auto*      window  = &launch(run);
 		window->home_open_bar()->setText(address);
 		window->home_open_action()->trigger();
-		wait_for([&] { return window->showing_overview() && overview_files(*window) == 99U; }, "the pull request opens on Overview");
+		wait_for_state([&] { return window->showing_overview() && overview_files(*window) == 99U; }, "the pull request opens on Overview");
 		read_commit_trees(*window);
 		gesture(*window, { comment_c3 }, QStringLiteral("commitFilterHide"));
-		wait_for([&] { return window->overview_page()->commit_chip()->summary()->text() == QStringLiteral("2 of 3 commits shown"); }, "Hide C3");
+		wait_for_state([&] { return window->overview_page()->commit_chip()->summary()->text() == QStringLiteral("2 of 3 commits shown"); }, "Hide C3");
 		gesture(*window, { comment_c1 }, QStringLiteral("commitFilterHideFiles"));
-		wait_for([&] { return window->overview_page()->commit_chip()->detail()->text().contains(QStringLiteral("hidden by file filters")); }, "a file filter on C1's files");
+		wait_for_state([&] { return window->overview_page()->commit_chip()->detail()->text().contains(QStringLiteral("hidden by file filters")); }, "a file filter on C1's files");
 		const auto both = overview_files(*window);
 		expect(both < 99U, "the file filter hides files");
 		// A reading to resume: a file the filters leave, in Review.
 		auto step  = app::detail::course_modality_step{ };
 		step.Needs = app::detail::course_surfaces{ .Comparison = true, .FilesDrawer = true };
-		wait_for([&] { return access::enter_course_modality(*run.Owner, step) != app::detail::course_modality_result::pending; }, "enters Review");
+		wait_for_state([&] { return access::enter_course_modality(*run.Owner, step) != app::detail::course_modality_result::pending; }, "enters Review");
 		select(*window, "gen/item_000.txt");
 		quit(run, *window);
 		// Launched again, the review resumed from Home has both filters.
 		window = &launch(run);
 		resume_recent(*window, address);
 		read_commit_trees(*window);
-		wait_for([&] { return window->overview_page()->commit_chip()->summary()->text() == QStringLiteral("2 of 3 commits shown"); }, "the window restores the commit filter");
-		wait_for([&] { return window->overview_page()->commit_chip()->detail()->text().contains(QStringLiteral("hidden by file filters")) && overview_files(*window) == both; },
-				 "and the file filter, with the same files");
+		wait_for_state([&] { return window->overview_page()->commit_chip()->summary()->text() == QStringLiteral("2 of 3 commits shown"); }, "the window restores the commit filter");
+		wait_for_state([&] { return window->overview_page()->commit_chip()->detail()->text().contains(QStringLiteral("hidden by file filters")) && overview_files(*window) == both; },
+					   "and the file filter, with the same files");
 		quit(run, *window);
 
 		// A kept filter that names a commit the pull request no longer has.
@@ -1385,8 +1377,8 @@ namespace {
 		window = &launch(run);
 		resume_recent(*window, address);
 		read_commit_trees(*window);
-		wait_for([&] { return window->overview_page()->commit_chip()->detail()->text().contains(QStringLiteral("Hidden commit 0000000 (Rewritten away) is no longer in the pull request")); },
-				 "a restored filter's gone commit is named as after a force push");
+		wait_for_state([&] { return window->overview_page()->commit_chip()->detail()->text().contains(QStringLiteral("Hidden commit 0000000 (Rewritten away) is no longer in the pull request")); },
+					   "a restored filter's gone commit is named as after a force push");
 		auto applies = QElapsedTimer{ };
 		applies.start();
 		while (window->overview_page()->commit_chip()->summary()->text() != QStringLiteral("2 of 3 commits shown") && applies.elapsed() < 30000) {
@@ -1410,17 +1402,17 @@ namespace {
 		// A Whole PR receipt, before anything moves: gen/item_000.txt read.
 		enter_review(run);
 		select(window, "gen/item_000.txt");
-		wait_for([&] { return window.read_action()->isEnabled(); }, "Mark read is offered for gen/item_000.txt");
+		wait_for_state([&] { return window.read_action()->isEnabled(); }, "Mark read is offered for gen/item_000.txt");
 		const auto read = [&] { return window.read_action()->text() == QStringLiteral("Mark &unread"); };
 		expect(!read(), "gen/item_000.txt is not read yet");
 		window.read_action()->trigger();
-		wait_for(read, "gen/item_000.txt is read");
+		wait_for_state(read, "gen/item_000.txt is read");
 		window.show_commits();
 		gesture(window, { split_c3 }, QStringLiteral("commitFilterHide"));
-		wait_for([&] { return window.overview_page()->commit_chip()->summary()->text() == QStringLiteral("2 of 3 commits shown"); }, "Hide C3");
+		wait_for_state([&] { return window.overview_page()->commit_chip()->summary()->text() == QStringLiteral("2 of 3 commits shown"); }, "Hide C3");
 		// A file filter, which a force push leaves as it is.
 		gesture(window, { split_c1 }, QStringLiteral("commitFilterHideFiles"));
-		wait_for([&] { return window.overview_page()->commit_chip()->detail()->text().contains(QStringLiteral("hidden by file filters")); }, "a file filter on C1's files");
+		wait_for_state([&] { return window.overview_page()->commit_chip()->detail()->text().contains(QStringLiteral("hidden by file filters")); }, "a file filter on C1's files");
 
 		// The force push: the next refresh serves C3 reworded.
 		expect(window.github_refresh_action()->isEnabled(), "Refresh is available");
@@ -1428,11 +1420,11 @@ namespace {
 		auto* const chip = window.overview_page()->commit_chip();
 		// Until the new head's trees are read only the headline and author can
 		// match, which is offered as a guess; then the same change is known.
-		wait_for([&] {
+		wait_for_state([&] {
 			return tab(window)->model()->row_of(std::string{ split_c3r }) >= 0 && !chip->rematch_button()->isHidden()
 				&& tab(window)->projection()->Trees == application::commit_filter_trees::ready && chip->detail()->text().contains(QStringLiteral("makes the same change"));
 		},
-				 "after the push the chip offers a commit in place of the gone one");
+					   "after the push the chip offers a commit in place of the gone one");
 		expect(chip->detail()->text().contains(QStringLiteral("Hidden commit 968f892 (Follow-ups) is no longer in the pull request")),
 			   "the chip names the missing commit");
 		expect(chip->detail()->text().contains(QStringLiteral("cfaecb6 (Follow-ups) makes the same change as 968f892.")) && chip->rematch_button()->text() == QStringLiteral("Hide cfaecb6"),
@@ -1445,13 +1437,13 @@ namespace {
 		expect(chip->detail()->text().contains(QStringLiteral("hidden by file filters")), "the file filter persists");
 		enter_review(run);
 		select(window, "gen/item_000.txt");
-		wait_for(read, "the identical-material receipt persists: gen/item_000.txt is still read under the new head");
+		wait_for_state(read, "the identical-material receipt persists: gen/item_000.txt is still read under the new head");
 		window.show_commits();
 
 		// The reviewer chooses it.
 		chip->rematch_button()->click();
-		wait_for([&] { return chip->summary()->text() == QStringLiteral("2 of 3 commits shown") && chip->rematch_button()->isHidden(); },
-				 "choosing it hides the new commit in the gone one's place");
+		wait_for_state([&] { return chip->summary()->text() == QStringLiteral("2 of 3 commits shown") && chip->rematch_button()->isHidden(); },
+					   "choosing it hides the new commit in the gone one's place");
 		expect(!chip->detail()->text().contains(QStringLiteral("no longer in the pull request"))
 				   && tab(window)->model()->row_at(tab(window)->model()->row_of(std::string{ split_c3r }))->State == core::filter_commit_state::hidden,
 			   "the gone commit is forgotten and the new one is hidden");
@@ -1481,17 +1473,17 @@ namespace {
 		const auto line   = segment->Right.Begin;
 		auto*      editor = window.review_editor();
 		expect(window.comparison_surface()->select_conversation_line(core::diff_side::right, line), "the line can be selected");
-		wait_for([&] { return editor->shown_draft() && editor->shown_draft()->Anchor.Line == line && editor->shown_draft()->Anchor.Side == core::diff_side::right; }, "a draft is offered on the line");
+		wait_for_state([&] { return editor->shown_draft() && editor->shown_draft()->Anchor.Line == line && editor->shown_draft()->Anchor.Side == core::diff_side::right; }, "a draft is offered on the line");
 		expect(window.suggest_change_action()->isEnabled(), "Suggest change is offered on it");
 		window.suggest_change_action()->trigger();
-		wait_for([&] { return window.comparison_surface()->head_editor() != nullptr; }, "Suggest change opens the head pane's edit");
+		wait_for_state([&] { return window.comparison_surface()->head_editor() != nullptr; }, "Suggest change opens the head pane's edit");
 		auto* const head = window.comparison_surface()->head_editor();
 		expect(head->apply(core::insert_text{ .Text = " // carried" }), "the change is typed in the code");
-		wait_for([&] {
+		wait_for_state([&] {
 			const auto& draft = editor->shown_draft();
 			return draft && draft->Anchor.Line == line && core::split_suggestion_body(draft->Body).has_value() && !editor->rejected_candidate();
 		},
-				 "the suggestion is kept as the draft's body");
+					   "the suggestion is kept as the draft's body");
 		const auto kept  = *editor->shown_draft();
 		auto       press = QKeyEvent{ QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier };
 		QCoreApplication::sendEvent(head, &press);
@@ -1500,7 +1492,7 @@ namespace {
 		// The force push: the next refresh serves C3r, which carries C3's tree.
 		expect(window.github_refresh_action()->isEnabled(), "Refresh is available");
 		window.github_refresh_action()->trigger();
-		wait_for([&] { return tab(window)->model()->row_of(std::string{ split_c3r }) >= 0; }, "the refresh serves C3r");
+		wait_for_state([&] { return tab(window)->model()->row_of(std::string{ split_c3r }) >= 0; }, "the refresh serves C3r");
 		enter_review(run);
 		select(window, split_version);
 		const auto movedId = qt::conversation_cards_view::moved_suggestion_identity(kept.Id);
@@ -1509,7 +1501,7 @@ namespace {
 			const auto  card  = std::ranges::find(cards, movedId, &qt::thread_card::Id);
 			return card != cards.end() ? std::optional{ *card } : std::nullopt;
 		};
-		wait_for([&] { return moved().has_value(); }, "the suggestion kept on C3 is a note of its own at C3r");
+		wait_for_state([&] { return moved().has_value(); }, "the suggestion kept on C3 is a note of its own at C3r");
 		const auto note = *moved();
 		std::cout << "carry-course: line=" << line + 1U << " notice=\"" << note.Notice.toStdString() << "\"\n";
 		expect(note.Carryable && note.Line == std::optional<std::uint32_t>{ line + 1U } && note.Notice.startsWith(QStringLiteral("Written on 968f892 at line"))
@@ -1522,12 +1514,12 @@ namespace {
 			: nullptr;
 		expect(carry != nullptr, "the note offers Carry to the new head");
 		carry->click();
-		wait_for([&] {
+		wait_for_state([&] {
 			const auto& draft = editor->shown_draft();
 			return draft && draft->Id != kept.Id && draft->Anchor.Line == line && draft->Body == kept.Body && !editor->rejected_candidate();
 		},
-				 "Carry writes the same body on the line at C3r");
-		wait_for([&] { return !moved().has_value(); }, "once the carried draft is saved the draft on C3 is deleted and its note goes");
+					   "Carry writes the same body on the line at C3r");
+		wait_for_state([&] { return !moved().has_value(); }, "once the carried draft is saved the draft on C3 is deleted and its note goes");
 		expect(window.comparison_surface()->head_editor() != nullptr && window.comparison_surface()->head_editor()->model().state().Lines[line].Content.ends_with(" // carried"),
 			   "the head pane edits the line with the carried change");
 		expect(access::held_review_mutation_terminals(*run.Application) == 0U && posts(run) == 0U, "nothing is published");

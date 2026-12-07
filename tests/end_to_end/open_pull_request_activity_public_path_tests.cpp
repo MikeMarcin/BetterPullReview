@@ -22,6 +22,7 @@
 // It prints the reads each reread made.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/diff_workbench.hpp"
@@ -65,16 +66,7 @@ namespace {
 	using access  = app::detail::github_application_fixture_access;
 	using outcome = app::detail::github_read_delay_fixture::refresh_outcome;
 
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage, const int aTimeoutMs = 60000)
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < aTimeoutMs) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	/// Runs the event loop this long, whatever happens.
 	void pump(const int aMs)
@@ -221,37 +213,37 @@ try {
 				owner = *aResult;
 			}
 		});
-	wait_for([&] { return terminal; }, "profile owner startup completes");
+	wait_for_state([&] { return terminal; }, "profile owner startup completes");
 	expect(owner != nullptr, "profile owner admitted");
 	owner->show();
-	wait_for([&] { return owner->windows().size() == 1U; }, "the window is admitted");
+	wait_for_state([&] { return owner->windows().size() == 1U; }, "the window is admitted");
 	auto* const window = owner->window(owner->windows().front());
 	window->resize(1280, 800);
 	window->activateWindow();
 
 	window->home_landing()->primary_button()->click();
-	wait_for([&] { return window->session_panel()->status() == core::github_status::session_ready; }, "Home sign-in reaches an account session");
+	wait_for_state([&] { return window->session_panel()->status() == core::github_status::session_ready; }, "Home sign-in reaches an account session");
 	window->open_repository_addition();
-	wait_for([&] { return window->repository_addition_draft()->isVisible() && window->saved_repository_name()->isEnabled(); }, "Settings opens the new-repository card");
+	wait_for_state([&] { return window->repository_addition_draft()->isVisible() && window->saved_repository_name()->isEnabled(); }, "Settings opens the new-repository card");
 	window->saved_repository_name()->setText(QStringLiteral("octo-org/review-repository"));
 	window->repository_addition_draft()->findChild<QPushButton*>(QStringLiteral("repositoryAdditionAdd"))->click();
 	window->settings()->hide();
 	window->choose_home(true);
 	const auto served = QStringLiteral("octo-org/review-repository#17");
-	wait_for([&] { return row_of(*window, served).View != nullptr; }, "the pull request is listed");
+	wait_for_state([&] { return row_of(*window, served).View != nullptr; }, "the pull request is listed");
 	double_click(row_of(*window, served));
-	wait_for([&] { return !window->showing_home() && window->github_refresh_action()->isEnabled() && window->pull_request_refresh().UpdatedAt.has_value(); },
-			 "the pull request opens, up to date");
+	wait_for_state([&] { return !window->showing_home() && window->github_refresh_action()->isEnabled() && window->pull_request_refresh().UpdatedAt.has_value(); },
+				   "the pull request opens, up to date");
 	const auto shown = window->shown_pull_request();
 	expect(shown.has_value() && shown->Repository == "octo-org/review-repository" && shown->Number == 17, "the window names the pull request it shows");
 
 	// The reviewer reads the first file in Review, scrolled into it.
 	auto step  = app::detail::course_modality_step{ };
 	step.Needs = app::detail::course_surfaces{ .Comparison = true, .FilesDrawer = true };
-	wait_for([&] { return access::enter_course_modality(*owner, step) != app::detail::course_modality_result::pending; }, "the course enters Review");
+	wait_for_state([&] { return access::enter_course_modality(*owner, step) != app::detail::course_modality_result::pending; }, "the course enters Review");
 	expect(step.Result == app::detail::course_modality_result::entered, "Review shows the comparison and the Files drawer");
 	auto* const drawer = window->files_drawer()->contents_view();
-	wait_for([&] { return drawer->model() != nullptr && drawer->model()->rowCount() > 0; }, "the Files drawer lists the files");
+	wait_for_state([&] { return drawer->model() != nullptr && drawer->model()->rowCount() > 0; }, "the Files drawer lists the files");
 	auto file = QModelIndex{ };
 	for (auto row = 0; row < drawer->model()->rowCount() && !file.isValid(); ++row) {
 		const auto index = drawer->model()->index(row, 0);
@@ -263,7 +255,7 @@ try {
 	drawer->selectionModel()->setCurrentIndex(file, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
 	auto* const surface = window->comparison_surface();
 	const auto  showing = [&] { return surface->current_result() != nullptr && surface->current_context().has_value(); };
-	wait_for([&] { return showing() && !surface->geometry_pending(); }, "the file's comparison shows");
+	wait_for_state([&] { return showing() && !surface->geometry_pending(); }, "the file's comparison shows");
 	auto* const conversation = window->conversation_panel()->model();
 	expect(conversation != nullptr && conversation->rowCount() > 0, "the file's conversation is listed");
 	auto* bar = static_cast<QScrollBar*>(nullptr);
@@ -329,7 +321,7 @@ try {
 	expect(blanks == 0 && showing(), "the comparison never leaves the screen");
 	expect(veiled == 0, "nor is it dimmed or disabled while the reread runs ([[BPR-2315]])");
 	// The refreshed review chooses the same file again once its files are read.
-	wait_for([&] { return selected() == chosen && !surface->geometry_pending(); }, "the same file is chosen again and its comparison settles", 20'000);
+	wait_for_state([&] { return selected() == chosen && !surface->geometry_pending(); }, "the same file is chosen again and its comparison settles", 20'000);
 	if (bar != nullptr) {
 		std::cout << "open-pull-request-activity:scroll before=" << scrolled << " after=" << bar->value() << '\n';
 		expect(bar->value() == scrolled, "and scrolled where it was");
@@ -337,14 +329,14 @@ try {
 
 	// While the reviewer writes, the reread waits; it runs once they stop.
 	const auto draftBody = std::string{ "BPR-1867: a new comment, being written." };
-	wait_for([&] {
+	wait_for_state([&] {
 		const auto seeded = access::seed_attended_comment_draft(*owner, core::diff_side::right, draftBody);
 		expect(seeded != app::detail::fixture_file_reveal_result::failed, "a new comment can be written on a head line");
 		return seeded == app::detail::fixture_file_reveal_result::shown;
 	},
-			 "a new inline draft holds its text");
+				   "a new inline draft holds its text");
 	auto* const cards = window->conversation_panel()->cards();
-	wait_for([&] { return cards->writing_draft(); }, "the new comment is written in the drawer");
+	wait_for_state([&] { return cards->writing_draft(); }, "the new comment is written in the drawer");
 	auto* const editor = writable_editor(*window);
 	if (editor == nullptr) {
 		std::cout << "open-pull-request-activity:writing skipped: no visible multi-line editor in Review\n";
@@ -352,7 +344,7 @@ try {
 		std::cout << "open-pull-request-activity:writing in " << editor->metaObject()->className() << ' ' << editor->objectName().toStdString() << '\n';
 		window->activateWindow();
 		editor->setFocus(Qt::OtherFocusReason);
-		wait_for([&] { return window->composing(); }, "the window says the reviewer is writing");
+		wait_for_state([&] { return window->composing(); }, "the window says the reviewer is writing");
 		const auto words = QStringLiteral("Half a thought, typed while someone else commented.");
 		insert_text(editor, words);
 		{
@@ -373,13 +365,13 @@ try {
 		if (window->composing()) {
 			editor->clearFocus();
 		}
-		wait_for([&] { return !window->composing(); }, "the reviewer stops writing");
-		wait_for([&] { return delay->RefreshesSeen.load() == writingAt + 1U && !access::reread_owed(*owner) && window->pull_request_refresh().Phase == core::refresh_phase::updated; },
-				 "the reread runs once the reviewer stops", 20'000);
-		wait_for([&] { return holds_post(*conversation, reply); }, "and brings the next reply");
+		wait_for_state([&] { return !window->composing(); }, "the reviewer stops writing");
+		wait_for_state([&] { return delay->RefreshesSeen.load() == writingAt + 1U && !access::reread_owed(*owner) && window->pull_request_refresh().Phase == core::refresh_phase::updated; },
+					   "the reread runs once the reviewer stops", 20'000);
+		wait_for_state([&] { return holds_post(*conversation, reply); }, "and brings the next reply");
 		const auto later = take_reads(*delay);
 		std::cout << "open-pull-request-activity:writing-reread reads=" << later.Count << later.Words << '\n';
-		wait_for([&] { return cards->writing_draft(); }, "the comment is still being written in the drawer");
+		wait_for_state([&] { return cards->writing_draft(); }, "the comment is still being written in the drawer");
 		auto* const after = writable_editor(*window);
 		expect(after != nullptr && editor_text(after).contains(words), "the text written is still there");
 	}
@@ -390,9 +382,9 @@ try {
 	elsewhere.show();
 	const auto comeBack = [&] {
 		elsewhere.activateWindow();
-		wait_for([&] { return !window->isActiveWindow(); }, "another window comes in front");
+		wait_for_state([&] { return !window->isActiveWindow(); }, "another window comes in front");
 		window->activateWindow();
-		wait_for([&] { return window->isActiveWindow(); }, "the review window comes back in front");
+		wait_for_state([&] { return window->isActiveWindow(); }, "the review window comes back in front");
 		pump(300);
 	};
 	// Not writing: a return's reread would wait for that too.
@@ -408,11 +400,11 @@ try {
 	// Five minutes later by discovery's clock, it reads it again by itself.
 	clockOffset->store(static_cast<std::int64_t>(core::refresh_return_seconds) + 1);
 	comeBack();
-	wait_for([&] { return delay->RefreshesSeen.load() == beforeReturn + 1U && !access::reread_owed(*owner) && window->pull_request_refresh().Phase == core::refresh_phase::updated; },
-			 "coming back to an aged pull request reads it again", 20'000);
+	wait_for_state([&] { return delay->RefreshesSeen.load() == beforeReturn + 1U && !access::reread_owed(*owner) && window->pull_request_refresh().Phase == core::refresh_phase::updated; },
+				   "coming back to an aged pull request reads it again", 20'000);
 	expect(window->pull_request_refresh().Trigger == core::refresh_trigger::automatic, "as the application's own update");
 	expect(showing(), "keeping the file on screen");
-	wait_for([&] { return selected() == chosen; }, "and the same file chosen", 20'000);
+	wait_for_state([&] { return selected() == chosen; }, "and the same file chosen", 20'000);
 	const auto returned = take_reads(*delay);
 	std::cout << "open-pull-request-activity:return-reread reads=" << returned.Count << returned.Words << '\n';
 	comeBack();
@@ -420,7 +412,7 @@ try {
 	elsewhere.hide();
 
 	owner->begin_shutdown();
-	wait_for([&] { return owner->status().ShutdownComplete; }, "the course drains");
+	wait_for_state([&] { return owner->status().ShutdownComplete; }, "the course drains");
 	desktop.reset();
 	expect(e2e::remove_course_root(temporary), "the course removes its private root");
 	std::cout << "open-pull-request-activity-public-path:pass\n";

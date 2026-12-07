@@ -1,5 +1,6 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/adapters/sqlite/appearance_settings_store.hpp"
 #include "bpr/adapters/sqlite/profile_registry_store.hpp"
 #include "bpr/adapters/sqlite/profile_storage_root.hpp"
@@ -38,16 +39,7 @@ namespace {
 	using namespace bpr;
 	using app::detail::github_application_fixture_access;
 	using bpr::tests::expect;
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage)
-	{
-		auto elapsed = QElapsedTimer{ };
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 15000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 	void seed_appearance(const std::filesystem::path& aRoot, const core::appearance_mode aMode)
 	{
 		auto store = adapters::sqlite::make_appearance_settings_store({ .StorageRoot = aRoot });
@@ -68,7 +60,7 @@ namespace {
 								 core::appearance_mode::high_contrast_dark, core::appearance_mode::high_contrast_light,
 								 core::appearance_mode::system, core::appearance_mode::high_contrast_system }) {
 			panel->choose_mode(mode);
-			wait_for([&] { return aRuntime.status().ProfileMode == mode; }, "Appearance tile reaches the profile host");
+			wait_for_state([&] { return aRuntime.status().ProfileMode == mode; }, "Appearance tile reaches the profile host");
 			QApplication::processEvents();
 			const auto surface  = settings->palette().color(QPalette::Window);
 			const auto ink      = settings->palette().color(QPalette::WindowText);
@@ -102,7 +94,7 @@ namespace {
 			}
 		}
 		panel->choose_mode(core::appearance_mode::light);
-		wait_for([&] { return aRuntime.status().ProfileMode == core::appearance_mode::light; }, "restore Work's light appearance");
+		wait_for_state([&] { return aRuntime.status().ProfileMode == core::appearance_mode::light; }, "restore Work's light appearance");
 	}
 	struct running_profile
 	{
@@ -127,7 +119,7 @@ namespace {
 																	  }
 																			   });
 		expect(!terminal && !result.Runtime, "startup never returns an inline runtime");
-		wait_for([&] { return terminal && result.Startup->is_quiescent(); }, "profile admission terminal");
+		wait_for_state([&] { return terminal && result.Startup->is_quiescent(); }, "profile admission terminal");
 		expect(!failed && result.Runtime != nullptr, "exact profile is admitted");
 		result.Runtime->show();
 		return result;
@@ -135,7 +127,7 @@ namespace {
 	void stop(running_profile& aProfile)
 	{
 		aProfile.Runtime->begin_shutdown();
-		wait_for([&] { return aProfile.Runtime->status().ShutdownComplete; }, "profile shutdown");
+		wait_for_state([&] { return aProfile.Runtime->status().ShutdownComplete; }, "profile shutdown");
 		aProfile.Runtime.reset();
 		aProfile.Startup.reset();
 	}
@@ -157,7 +149,7 @@ namespace {
 		if (aCancel) {
 			startup->cancel();
 		}
-		wait_for([&] { return terminal && startup->is_quiescent(); }, "refused startup settles");
+		wait_for_state([&] { return terminal && startup->is_quiescent(); }, "refused startup settles");
 		QApplication::processEvents();
 		expect(failed && calls == 1U, "one failure terminal, no fallback runtime");
 		expect(!aExpected || reason == aExpected, "exact admission failure");
@@ -186,13 +178,13 @@ namespace {
 		expect(mode_of(installParent) == 0700, "the outermost folder a fresh install creates is exactly 0700 under umask 0002");
 		expect(mode_of(dataParent) == 0700, "the data root's created parent is exactly 0700 under umask 0002");
 		expect(mode_of(dataRoot) == 0700, "the created data root is exactly 0700 under umask 0002");
-		wait_for([&] { return mode_of(neighbourhood) != 0; }, "startup recovery creates the agent workspace neighbourhood beside a fresh root");
+		wait_for_state([&] { return mode_of(neighbourhood) != 0; }, "startup recovery creates the agent workspace neighbourhood beside a fresh root");
 		struct stat neighbourhoodStatus{ };
 		expect(::lstat(neighbourhood.c_str(), &neighbourhoodStatus) == 0 && S_ISDIR(neighbourhoodStatus.st_mode)
 				   && (neighbourhoodStatus.st_mode & static_cast<mode_t>(07777)) == 0700,
 			   "the agent workspace neighbourhood is an exactly 0700 directory");
 		fresh.Runtime->begin_shutdown();
-		wait_for([&] { return fresh.Runtime->status().ShutdownComplete; }, "fresh install profile shutdown");
+		wait_for_state([&] { return fresh.Runtime->status().ShutdownComplete; }, "fresh install profile shutdown");
 		const auto closed = fresh.Runtime->status();
 		expect(!closed.AgentWorkspaceRecoveryRefused, "agent workspace recovery succeeds for a fresh install");
 		expect(!closed.AgentWorkspaceCleanupFailed, "and its workspace cleanup succeeds at the close");
@@ -247,7 +239,7 @@ try {
 	expect_refusal(root, core::bpr_profile_id{ 2U }, true);
 	expect(!std::filesystem::exists(root / "state/v1/review-queue.sqlite3"), "refused startup did not construct Default queue");
 	auto work = await_profile(root, core::bpr_profile_id{ 2U });
-	wait_for([&] { return work.Runtime->status().ProfileMode == core::appearance_mode::light; }, "Work restores its own appearance");
+	wait_for_state([&] { return work.Runtime->status().ProfileMode == core::appearance_mode::light; }, "Work restores its own appearance");
 	expect(!std::filesystem::exists(root / "state/v1/review-queue.sqlite3"), "Work private services do not use registry root");
 	expect(work.Runtime->window().windowTitle().contains(QStringLiteral("Work")), "workbench identifies admitted profile");
 	work.Runtime->window().open_settings(qt::settings_page::appearance);
@@ -255,12 +247,12 @@ try {
 	test_appearance_banners(*work.Runtime);
 
 	auto original = await_profile(root, core::default_bpr_profile_id);
-	wait_for([&] { return original.Runtime->status().ProfileMode == core::appearance_mode::dark; }, "Default retains original settings");
+	wait_for_state([&] { return original.Runtime->status().ProfileMode == core::appearance_mode::dark; }, "Default retains original settings");
 	const auto workWrites = work.Runtime->status().AppearanceDurableWrites;
 	// [[BPR-0790]]. The theme tiles are the control; choosing one is this gesture.
 	work.Runtime->window().appearance_settings()->choose_mode(
 		core::appearance_mode::high_contrast_light);
-	wait_for([&] { return work.Runtime->status().AppearanceDurableWrites > workWrites; }, "Work setting persists through owning host");
+	wait_for_state([&] { return work.Runtime->status().AppearanceDurableWrites > workWrites; }, "Work setting persists through owning host");
 	expect(original.Runtime->status().ProfileMode == core::appearance_mode::dark, "Work edit leaves Default appearance unchanged");
 	// [[BPR-1336]]. View > Zoom In, twice, zooms Work's comparison through its
 	// own appearance host and store; Settings shows the same zoom, Code size is
@@ -270,20 +262,20 @@ try {
 		const auto  size  = panel->code_size_editor()->value() / 100.0;
 		return std::abs(aRuntime.window().comparison_surface()->right_pane()->font().pointSizeF() - size * aFactor) < 0.01;
 	};
-	wait_for([&] { return zoomedBy(*work.Runtime, 1.0) && work.Runtime->window().zoom_in_action()->isEnabled(); }, "Work's comparison starts at its code size with Zoom In offered");
+	wait_for_state([&] { return zoomedBy(*work.Runtime, 1.0) && work.Runtime->window().zoom_in_action()->isEnabled(); }, "Work's comparison starts at its code size with Zoom In offered");
 	const auto zoomWrites = work.Runtime->status().AppearanceDurableWrites;
 	const auto workSize   = work.Runtime->window().appearance_settings()->code_size_editor()->value();
 	work.Runtime->window().zoom_in_action()->trigger();
 	work.Runtime->window().zoom_in_action()->trigger();
-	wait_for([&] { return zoomedBy(*work.Runtime, 1.25) && work.Runtime->status().AppearanceDurableWrites > zoomWrites
-					   && work.Runtime->window().appearance_settings()->code_zoom_selector()->currentData().toUInt() == 125U; },
-			 "two Zoom Ins show Work's comparison at 125%, persisted and shown in Settings");
+	wait_for_state([&] { return zoomedBy(*work.Runtime, 1.25) && work.Runtime->status().AppearanceDurableWrites > zoomWrites
+							 && work.Runtime->window().appearance_settings()->code_zoom_selector()->currentData().toUInt() == 125U; },
+				   "two Zoom Ins show Work's comparison at 125%, persisted and shown in Settings");
 	expect(work.Runtime->window().appearance_settings()->code_size_editor()->value() == workSize && work.Runtime->window().actual_size_action()->isEnabled(),
 		   "Code size is unchanged and Actual Size is offered");
 	expect(zoomedBy(*original.Runtime, 1.0), "Default's comparison keeps its own code size");
 	expect_refusal(root, core::bpr_profile_id{ 2U }, false, app::github_application_startup_failure::owner_busy);
 	work.Runtime->begin_shutdown();
-	wait_for([&] { return work.Runtime->status().ShutdownComplete; }, "Work drains before retained-lease test");
+	wait_for_state([&] { return work.Runtime->status().ShutdownComplete; }, "Work drains before retained-lease test");
 	expect_refusal(root, core::bpr_profile_id{ 2U }, false, app::github_application_startup_failure::owner_busy);
 	stop(work);
 	expect(!original.Runtime->status().Closing, "closing Work leaves Default usable");
@@ -296,20 +288,20 @@ try {
 	snapshot->Profiles.at(1).Profile.Label = "Work / renamed";
 	expect(registry->save(*snapshot, renameRevision, { }).has_value(), "rename keeps stable root identity");
 	work = await_profile(root, core::bpr_profile_id{ 2U });
-	wait_for([&] { return work.Runtime->status().ProfileMode == core::appearance_mode::high_contrast_light; }, "renamed Work restores its same private store");
-	wait_for([&] { return zoomedBy(*work.Runtime, 1.25); }, "Work reopens with its comparison zoomed to 125%");
+	wait_for_state([&] { return work.Runtime->status().ProfileMode == core::appearance_mode::high_contrast_light; }, "renamed Work restores its same private store");
+	wait_for_state([&] { return zoomedBy(*work.Runtime, 1.25); }, "Work reopens with its comparison zoomed to 125%");
 	expect(work.Runtime->window().windowTitle().contains(QStringLiteral("Work / renamed")), "accepted rename is visible");
 	stop(work);
 	original = await_profile(root, core::default_bpr_profile_id);
-	wait_for([&] { return original.Runtime->status().ProfileMode == core::appearance_mode::dark; }, "Default remains unchanged after both reopen");
+	wait_for_state([&] { return original.Runtime->status().ProfileMode == core::appearance_mode::dark; }, "Default remains unchanged after both reopen");
 	stop(original);
 	{
 		std::ofstream damaged{ *workRoot / "state/v1/review-queue.sqlite3", std::ios::binary | std::ios::trunc };
 		damaged << "invalid isolated queue database";
 	}
 	work = await_profile(root, core::bpr_profile_id{ 2U });
-	wait_for([&] { return work.Runtime->window().queue_status_label()->text().contains(QStringLiteral("unavailable")); }, "damaged optional queue is reported at its own scope");
-	wait_for([&] { return work.Runtime->status().ProfileMode == core::appearance_mode::high_contrast_light; }, "optional queue refusal preserves independent appearance capability");
+	wait_for_state([&] { return work.Runtime->window().queue_status_label()->text().contains(QStringLiteral("unavailable")); }, "damaged optional queue is reported at its own scope");
+	wait_for_state([&] { return work.Runtime->status().ProfileMode == core::appearance_mode::high_contrast_light; }, "optional queue refusal preserves independent appearance capability");
 	stop(work);
 	std::cout << "profile-startup-public-path:pass\n";
 	return EXIT_SUCCESS;

@@ -1,5 +1,6 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/qt/github_session_panel.hpp"
 #include "bpr/qt/settings_window.hpp"
 #include "bpr/qt/workbench_window.hpp"
@@ -23,20 +24,11 @@ namespace {
 	using namespace bpr;
 	using app::detail::github_application_fixture_access;
 	using bpr::tests::expect;
-	void wait_for(const std::function<bool()>& aCondition, std::string_view aMessage)
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 15000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 	void shutdown(app::github_application& aApp)
 	{
 		aApp.begin_shutdown();
-		wait_for([&aApp] { return aApp.status().ShutdownComplete; }, "all composed hosts quiesce");
+		wait_for_state([&aApp] { return aApp.status().ShutdownComplete; }, "all composed hosts quiesce");
 	}
 }
 int main(int aArgc, char** aArgv)
@@ -59,10 +51,10 @@ try {
 				first = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
+		wait_for_state([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
 		expect(first != nullptr, "application startup succeeds");
 		first->select_device_authorization();
-		wait_for([&first] { return github_application_fixture_access::device_binding_durable(*first); }, "first lifetime persists a settled grant");
+		wait_for_state([&first] { return github_application_fixture_access::device_binding_durable(*first); }, "first lifetime persists a settled grant");
 		expect(first->status().DeviceAuthorizationRefreshRotations == 0U, "first lifetime does not rotate early");
 		shutdown(*first);
 		const auto evidence = github_application_fixture_access::evidence(*first);
@@ -80,12 +72,12 @@ try {
 				second = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
+		wait_for_state([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
 		expect(second != nullptr, "application startup succeeds");
-		wait_for([&second] { return second->status().DeviceAuthorizationRefreshResumes == 1U; }, "fresh hosts resume durable exact binding");
+		wait_for_state([&second] { return second->status().DeviceAuthorizationRefreshResumes == 1U; }, "fresh hosts resume durable exact binding");
 		expect(second->status().DeviceAuthorizationRefreshRotations == 0U, "first refresh remains deferred after resume");
 		expect(github_application_fixture_access::evidence(*second).DeviceTransportSubmissions == 0U, "resume sends no immediate token exchange");
-		wait_for([&second] { return second->status().DeviceAuthorizationRefreshRotations == 1U && github_application_fixture_access::device_binding_durable(*second); }, "one deferred rotation settles and persists");
+		wait_for_state([&second] { return second->status().DeviceAuthorizationRefreshRotations == 1U && github_application_fixture_access::device_binding_durable(*second); }, "one deferred rotation settles and persists");
 		expect(second->status().DeviceAuthorizationRefreshResumes == 1U, "rotation does not count as another startup resume");
 		second->window().show();
 		QApplication::processEvents();
@@ -109,7 +101,7 @@ try {
 		expect(settings->findChild<QWidget*>(QStringLiteral("signOutGithubButton")) == nullptr,
 			   "the retired session strip's Sign out is not on the page");
 		cardSignOut->click();
-		wait_for([&second] {const auto evidence=github_application_fixture_access::evidence(*second);return !evidence.SecretRetained && !evidence.RefreshRetained; }, "Sign out exact-deletes both slots");
+		wait_for_state([&second] {const auto evidence=github_application_fixture_access::evidence(*second);return !evidence.SecretRetained && !evidence.RefreshRetained; }, "Sign out exact-deletes both slots");
 		shutdown(*second);
 	}
 	{
@@ -121,9 +113,9 @@ try {
 				third = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
+		wait_for_state([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
 		expect(third != nullptr, "application startup succeeds");
-		wait_for([&third] { return github_application_fixture_access::device_binding_store_idle(*third); }, "third lifetime completes startup metadata load");
+		wait_for_state([&third] { return github_application_fixture_access::device_binding_store_idle(*third); }, "third lifetime completes startup metadata load");
 		expect(third->window().session_panel()->status() == core::github_status::no_profile, "completed startup load leaves signed-out identity inactive");
 		shutdown(*third);
 		expect(third->status().DeviceAuthorizationRefreshResumes == 0U, "third lifetime cannot resume signed-out binding");
@@ -138,14 +130,14 @@ try {
 				manual = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
+		wait_for_state([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
 		expect(manual != nullptr, "application startup succeeds");
 		manual->select_device_authorization();
-		wait_for([&manual] { return github_application_fixture_access::device_binding_durable(*manual); }, "replacement course earns a durable device grant");
+		wait_for_state([&manual] { return github_application_fixture_access::device_binding_durable(*manual); }, "replacement course earns a durable device grant");
 		// [[BPR-0771]]. The picker row's Connect is retired; the window's Connect
 		// action is the same manual-token enrollment for the chosen host.
 		manual->window().github_connect_action()->trigger();
-		wait_for([&manual] {const auto evidence=github_application_fixture_access::evidence(*manual);return evidence.SecretRetained && !evidence.RefreshRetained && evidence.VaultStoredDigest==evidence.LastEnrollmentDigest; }, "manual replacement removes device refresh and stores only pasted access");
+		wait_for_state([&manual] {const auto evidence=github_application_fixture_access::evidence(*manual);return evidence.SecretRetained && !evidence.RefreshRetained && evidence.VaultStoredDigest==evidence.LastEnrollmentDigest; }, "manual replacement removes device refresh and stores only pasted access");
 		expect(!github_application_fixture_access::device_binding_durable(*manual), "manual replacement is session-only");
 		shutdown(*manual);
 		expect(!github_application_fixture_access::evidence(*manual).SecretRetained, "manual access is deleted on shutdown");
@@ -159,9 +151,9 @@ try {
 				last = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
+		wait_for_state([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
 		expect(last != nullptr, "application startup succeeds");
-		wait_for([&last] { return github_application_fixture_access::device_binding_store_idle(*last); }, "post-manual startup load completes");
+		wait_for_state([&last] { return github_application_fixture_access::device_binding_store_idle(*last); }, "post-manual startup load completes");
 		expect(last->window().session_panel()->status() == core::github_status::no_profile && last->status().DeviceAuthorizationRefreshResumes == 0U, "manual replacement cannot resume after restart");
 		shutdown(*last);
 	}
@@ -175,10 +167,10 @@ try {
 				seed = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
+		wait_for_state([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
 		expect(seed != nullptr, "application startup succeeds");
 		seed->select_device_authorization();
-		wait_for([&seed] { return github_application_fixture_access::device_binding_durable(*seed); }, "preview regression seeds a remembered grant");
+		wait_for_state([&seed] { return github_application_fixture_access::device_binding_durable(*seed); }, "preview regression seeds a remembered grant");
 		shutdown(*seed);
 	}
 	options.DeviceWallOffsetSeconds = 28790;
@@ -197,14 +189,14 @@ try {
 				preview = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
+		wait_for_state([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
 		expect(preview != nullptr, "application startup succeeds");
-		wait_for([&preview] { return preview->status().DeviceAuthorizationRefreshResumes == 1U; }, "preview regression resumes near-expiry device grant");
+		wait_for_state([&preview] { return preview->status().DeviceAuthorizationRefreshResumes == 1U; }, "preview regression resumes near-expiry device grant");
 		preview->activate_public_preview();
-		wait_for([&preview] { return preview->window().session_panel()->public_preview_signed_out(); }, "ordinary Public preview selection becomes active");
+		wait_for_state([&preview] { return preview->window().session_panel()->public_preview_signed_out(); }, "ordinary Public preview selection becomes active");
 		QElapsedTimer retiredRenewal;
 		retiredRenewal.start();
-		wait_for([&retiredRenewal] { return retiredRenewal.elapsed() >= 6000; }, "retired near-expiry renewal deadline passes");
+		wait_for_state([&retiredRenewal] { return retiredRenewal.elapsed() >= 6000; }, "retired near-expiry renewal deadline passes");
 		expect(preview->window().session_panel()->public_preview_signed_out(), "retired device renewal must not deactivate the newly selected Public preview");
 		shutdown(*preview);
 	}

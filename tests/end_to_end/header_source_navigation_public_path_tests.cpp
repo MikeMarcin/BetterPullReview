@@ -1,5 +1,6 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "../support/window_system_keys.hpp"
 #include "bpr/qt/desktop_menu_bar.hpp"
 #include "bpr/qt/diff_workbench.hpp"
@@ -38,16 +39,7 @@ namespace {
 	using tests::expect;
 	using access = app::detail::github_application_fixture_access;
 
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage)
-	{
-		auto elapsed = QElapsedTimer{ };
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 20000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	void settle()
 	{
@@ -74,7 +66,7 @@ namespace {
 		expect(index.isValid(), "requested path belongs to accepted actionable catalogue");
 		window.files_drawer()->contents_view()->setCurrentIndex(index);
 		const auto message = "Git/cache comparison displays " + std::string{ aPath };
-		wait_for([&] { return shown(window, aPath); }, message.c_str());
+		wait_for_state([&] { return shown(window, aPath); }, message.c_str());
 	}
 
 	void focus_source(qt::workbench_window& aWindow)
@@ -121,7 +113,7 @@ int main(int aArgc, char** aArgv)
 			application = std::move(*aResult);
 		}
 	});
-	wait_for([&] { return terminal && startup->is_quiescent(); }, "composed startup terminal");
+	wait_for_state([&] { return terminal && startup->is_quiescent(); }, "composed startup terminal");
 	expect(application != nullptr, "composition starts");
 	application->show();
 	auto& window = application->window();
@@ -135,21 +127,21 @@ int main(int aArgc, char** aArgv)
 	});
 	expect(keys == 1, "assembled window has one Alt+O shortcut owner");
 	window.github_connect_action()->trigger();
-	wait_for([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
+	wait_for_state([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
 	window.home_open_bar()->setText(large ? QStringLiteral("bpr-fixtures/large-review#17") : QStringLiteral("bpr-fixtures/header-source#74"));
 	window.home_open_action()->trigger();
-	wait_for([&] { return window.showing_overview() && window.overview_page()->projection().has_value(); }, "PR opens on Overview");
+	wait_for_state([&] { return window.showing_overview() && window.overview_page()->projection().has_value(); }, "PR opens on Overview");
 	expect(!action->isEnabled(), "Overview does not navigate hidden source");
 	auto step  = app::detail::course_modality_step{ };
 	step.Needs = app::detail::course_surfaces{ .Comparison = true, .FilesDrawer = true };
-	wait_for([&] { return access::enter_course_modality(*application, step) != app::detail::course_modality_result::pending; }, "enters Review");
+	wait_for_state([&] { return access::enter_course_modality(*application, step) != app::detail::course_modality_result::pending; }, "enters Review");
 
 	expect(!action->isEnabled() && action->statusTip().contains(QStringLiteral("Select")), "accepted Review with no selected file disables command with reason");
 	if (large) {
 		open(*application, "src/file_0000.cpp");
 		focus_source(window);
 		const auto context = application->windows().front();
-		wait_for([&] { const auto work = access::diff_work_evidence(*application, context); return work.OutstandingJobs == 0 && !work.Pending && work.Preparing == 0 && work.PreparationsInFlight == 0 && !work.PreparationPending; }, "ordinary comparison and preparation settle");
+		wait_for_state([&] { const auto work = access::diff_work_evidence(*application, context); return work.OutstandingJobs == 0 && !work.Pending && work.Preparing == 0 && work.PreparationsInFlight == 0 && !work.PreparationPending; }, "ordinary comparison and preparation settle");
 		const auto  before     = access::scaling_evidence(*application).Workbench;
 		const auto  diffBefore = access::diff_work_evidence(*application, context);
 		const auto* result     = window.comparison_surface()->current_result().get();
@@ -165,7 +157,7 @@ int main(int aArgc, char** aArgv)
 			   "100 real commands in 515-file review perform indexed empty opposite-family lookup with no candidate reads, file projection or model reset");
 		render(window, QStringLiteral("04-large-no-match"));
 		application->begin_shutdown();
-		wait_for([&] { return application->status().ShutdownComplete; }, "large course shutdown drains");
+		wait_for_state([&] { return application->status().ShutdownComplete; }, "large course shutdown drains");
 		application.reset();
 		expect(e2e::remove_course_root(temporary), "large private root removed");
 		std::cout << "HEADER_SOURCE_LARGE_OK files=" << before.AcceptedObservationRows << " queries=100 directory_lookups=100 additional_blob_helpers=0 model_resets=0 qt=" << qVersion() << '\n';
@@ -177,38 +169,38 @@ int main(int aArgc, char** aArgv)
 	const auto originalText = window.comparison_surface()->right_pane()->toPlainText();
 	expect(action->isEnabled() && action->statusTip().contains(QStringLiteral("matching")), "supported source offers command and purpose");
 	key(window);
-	wait_for([&] { return shown(window, "inc/widget.h"); }, "physical Option+O opens cross-folder header");
+	wait_for_state([&] { return shown(window, "inc/widget.h"); }, "physical Option+O opens cross-folder header");
 	expect(QApplication::focusWidget() == window.comparison_surface()->right_pane(), "jump keeps source focus");
 	expect(window.comparison_surface()->right_pane()->toPlainText().contains(QStringLiteral("inc/widget.h")), "header's actual Git blob is rendered");
 	expect(access::epoch_refresh_identity(*application).AcceptedComparison == original.AcceptedComparison, "exact comparison retained");
 	render(window, QStringLiteral("01-split-header"));
 	action->trigger();
-	wait_for([&] { return shown(window, "src/widget.cpp"); }, "QAction returns to source through ordinary selection");
+	wait_for_state([&] { return shown(window, "src/widget.cpp"); }, "QAction returns to source through ordinary selection");
 	expect(window.comparison_surface()->right_pane()->toPlainText() == originalText, "Option key inserted no character into source");
 	window.one_pane_action()->trigger();
-	wait_for([&] { return window.comparison_surface()->one_pane_enabled(); }, "unified presentation selected");
+	wait_for_state([&] { return window.comparison_surface()->one_pane_enabled(); }, "unified presentation selected");
 	focus_source(window);
 	key(window);
-	wait_for([&] { return shown(window, "inc/widget.h"); }, "physical key opens header in unified presentation");
+	wait_for_state([&] { return shown(window, "inc/widget.h"); }, "physical key opens header in unified presentation");
 	render(window, QStringLiteral("02-unified-header"));
 	action->trigger();
-	wait_for([&] { return shown(window, "src/widget.cpp"); }, "unified returns to source");
+	wait_for_state([&] { return shown(window, "src/widget.cpp"); }, "unified returns to source");
 
 	// A counterpart already open in a sibling stays there; the active view is replaced.
 	window.document_tabs()->new_tab_button()->click();
-	wait_for([&] { return window.document_tabs()->tabs().size() == 2; }, "duplicate tab opens");
+	wait_for_state([&] { return window.document_tabs()->tabs().size() == 2; }, "duplicate tab opens");
 	const auto sibling = window.document_tabs()->tabs().front();
 	focus_source(window);
 	action->trigger();
-	wait_for([&] { return shown(window, "inc/widget.h"); }, "active duplicate opens header");
+	wait_for_state([&] { return shown(window, "inc/widget.h"); }, "active duplicate opens header");
 	const auto headerSibling = window.document_tabs()->tabs().back();
 	window.document_tabs()->tab_bar()->setCurrentIndex(0);
-	wait_for([&] { return shown(window, "src/widget.cpp"); }, "first tab restores source");
+	wait_for_state([&] { return shown(window, "src/widget.cpp"); }, "first tab restores source");
 	window.document_tabs()->tab_bar()->setFocus();
 	QApplication::processEvents();
 	expect(action->isEnabled(), "tab strip focus offers counterpart shortcut");
 	key(window);
-	wait_for([&] { return shown(window, "inc/widget.h"); }, "counterpart replaces first tab although already open in second");
+	wait_for_state([&] { return shown(window, "inc/widget.h"); }, "counterpart replaces first tab although already open in second");
 	expect(window.document_tabs()->tabs().size() == 2 && window.document_tabs()->tabs().front().Id == sibling.Id
 			   && window.document_tabs()->tabs().front().Active && window.document_tabs()->tabs().back().Id == headerSibling.Id
 			   && window.document_tabs()->tabs().back().Path == headerSibling.Path && window.document_tabs()->tabs().back().Pair == headerSibling.Pair,
@@ -229,7 +221,7 @@ int main(int aArgc, char** aArgv)
 	}
 	expect(baseRow >= 0, "retained base anchor is selectable");
 	controls->right_selector()->setCurrentIndex(baseRow);
-	wait_for([&] { const auto identity = access::epoch_refresh_identity(*application); return shown(window, "src/widget.cpp") && identity.AcceptedComparison && identity.AcceptedComparison->Left.Commit == identity.AcceptedComparison->Right.Commit && !identity.TabPending; }, "active tab opens earlier base/base comparison");
+	wait_for_state([&] { const auto identity = access::epoch_refresh_identity(*application); return shown(window, "src/widget.cpp") && identity.AcceptedComparison && identity.AcceptedComparison->Left.Commit == identity.AcceptedComparison->Right.Commit && !identity.TabPending; }, "active tab opens earlier base/base comparison");
 	const auto older       = access::epoch_refresh_identity(*application).AcceptedComparison;
 	const auto siblingPair = window.document_tabs()->tabs().back().Pair;
 	auto       siblingMenu = std::unique_ptr<QMenu>{ window.document_tabs()->make_tab_menu(headerSibling.Id, &window) };
@@ -237,11 +229,11 @@ int main(int aArgc, char** aArgv)
 	expect(makeWindow && makeWindow->isEnabled(), "sibling's newer comparison can become window default");
 	makeWindow->trigger();
 	siblingMenu.reset();
-	wait_for([&] { return access::tab_comparison_evidence(*application).Window != older; }, "new tabs use newer sibling pair while active tab retains older pair");
+	wait_for_state([&] { return access::tab_comparison_evidence(*application).Window != older; }, "new tabs use newer sibling pair while active tab retains older pair");
 
 	focus_source(window);
 	action->trigger();
-	wait_for([&] { return shown(window, "inc/widget.h"); }, "counterpart opens in active older comparison");
+	wait_for_state([&] { return shown(window, "inc/widget.h"); }, "counterpart opens in active older comparison");
 	expect(access::epoch_refresh_identity(*application).AcceptedComparison == older && access::tab_comparison_evidence(*application).Window != older
 			   && window.document_tabs()->tabs().back().Pair == siblingPair,
 		   "jump retains older active pair, distinct window default and sibling pair");
@@ -249,19 +241,19 @@ int main(int aArgc, char** aArgv)
 	open(*application, "src/missing.cpp");
 	focus_source(window);
 	action->trigger();
-	wait_for([&] { const auto identity = access::epoch_refresh_identity(*application); return identity.SelectedFile == core::file_identity_of("inc/missing.h") && !window.comparison_surface()->current_result() && window.comparison_surface()->status_text() == QStringLiteral("The selected file is absent from both revisions."); }, "target absent at older pair reports ordinary unavailable diff");
+	wait_for_state([&] { const auto identity = access::epoch_refresh_identity(*application); return identity.SelectedFile == core::file_identity_of("inc/missing.h") && !window.comparison_surface()->current_result() && window.comparison_surface()->status_text() == QStringLiteral("The selected file is absent from both revisions."); }, "target absent at older pair reports ordinary unavailable diff");
 	expect(access::epoch_refresh_identity(*application).AcceptedComparison == older, "missing target never substitutes newer pair");
 	controls->whole_pr_action()->trigger();
-	wait_for([&] { return controls->comparison_available() && access::epoch_refresh_identity(*application).AcceptedComparison != older; }, "restores whole PR pair");
+	wait_for_state([&] { return controls->comparison_available() && access::epoch_refresh_identity(*application).AcceptedComparison != older; }, "restores whole PR pair");
 
 	open(*application, "src/a/b/c/closest.cpp");
 	focus_source(window);
 	action->trigger();
-	wait_for([&] { return shown(window, "inc/project/a/b/c/closest.h"); }, "closest trailing directories win");
+	wait_for_state([&] { return shown(window, "inc/project/a/b/c/closest.h"); }, "closest trailing directories win");
 	open(*application, "src/local/pair.cc");
 	focus_source(window);
 	action->trigger();
-	wait_for([&] { return shown(window, "src/local/pair.HPP"); }, "same-directory wins and uppercase extension is supported");
+	wait_for_state([&] { return shown(window, "src/local/pair.HPP"); }, "same-directory wins and uppercase extension is supported");
 
 	const auto noOp = [&](const std::string_view aPath, const QString& aMessage) {
 		open(*application, aPath);
@@ -289,27 +281,27 @@ int main(int aArgc, char** aArgv)
 	expect(!action->isEnabled() && action->statusTip().contains(QStringLiteral("extension")), "unsupported file disabled with reason");
 
 	open(*application, "inc/widget.h");
-	wait_for([&] { return window.exclude_action()->isEnabled(); }, "private receipt action ready");
+	wait_for_state([&] { return window.exclude_action()->isEnabled(); }, "private receipt action ready");
 	window.exclude_action()->trigger();
-	wait_for([&] { return !window.files_drawer()->contents()->index_for_file(core::file_identity_of("inc/widget.h")).isValid(); }, "excluded header withheld from actionable order");
+	wait_for_state([&] { return !window.files_drawer()->contents()->index_for_file(core::file_identity_of("inc/widget.h")).isValid(); }, "excluded header withheld from actionable order");
 	const auto withheldRows = window.files_drawer()->contents()->rowCount();
 	open(*application, "src/widget.cpp");
 	// [[BPR-1702]]. Only the shown file's receipt withholds it: the
 	// header left behind is unselected material, conservatively actionable.
-	wait_for([&] { return window.files_drawer()->contents()->rowCount() == withheldRows + 1
-					   && window.files_drawer()->contents()->index_for_file(core::file_identity_of("inc/widget.h")).isValid(); },
-			 "the excluded header returns to the order once another file is shown");
+	wait_for_state([&] { return window.files_drawer()->contents()->rowCount() == withheldRows + 1
+							 && window.files_drawer()->contents()->index_for_file(core::file_identity_of("inc/widget.h")).isValid(); },
+				   "the excluded header returns to the order once another file is shown");
 	window.files_tree()->setFocus();
 	QApplication::processEvents();
 	expect(action->isEnabled(), "Files drawer focus offers shortcut");
 	key(window);
-	wait_for([&] { return shown(window, "inc/widget.h"); }, "excluded counterpart still opens");
-	wait_for([&] { return window.exclude_action()->isChecked() && window.files_drawer()->contents()->rowCount() == withheldRows
-					   && !window.files_drawer()->contents()->index_for_file(core::file_identity_of("inc/widget.h")).isValid(); },
-			 "jump keeps the receipt, and its exclusion withholds the shown header again");
+	wait_for_state([&] { return shown(window, "inc/widget.h"); }, "excluded counterpart still opens");
+	wait_for_state([&] { return window.exclude_action()->isChecked() && window.files_drawer()->contents()->rowCount() == withheldRows
+							 && !window.files_drawer()->contents()->index_for_file(core::file_identity_of("inc/widget.h")).isValid(); },
+				   "jump keeps the receipt, and its exclusion withholds the shown header again");
 	expect(window.comparison_surface()->isAncestorOf(QApplication::focusWidget()), "jump from Files returns focus to visible source");
 	window.exclude_action()->trigger();
-	wait_for([&] { return window.files_drawer()->contents()->index_for_file(core::file_identity_of("inc/widget.h")).isValid(); }, "private receipt restored for remaining course");
+	wait_for_state([&] { return window.files_drawer()->contents()->index_for_file(core::file_identity_of("inc/widget.h")).isValid(); }, "private receipt restored for remaining course");
 	open(*application, "src/widget.cpp");
 	window.files_filter()->setText(QStringLiteral("src/widget.cpp"));
 	focus_source(window);
@@ -323,7 +315,7 @@ int main(int aArgc, char** aArgv)
 	};
 	const auto rows = fileOrder();
 	key(window);
-	wait_for([&] { return shown(window, "inc/widget.h"); }, "filtered-out counterpart still opens");
+	wait_for_state([&] { return shown(window, "inc/widget.h"); }, "filtered-out counterpart still opens");
 	expect(window.files_filter()->text() == QStringLiteral("src/widget.cpp") && fileOrder() == rows,
 		   "jump preserves filter and actionable catalogue order");
 	// Native text input remains the editor's, including the macOS Option character.
@@ -336,10 +328,10 @@ int main(int aArgc, char** aArgv)
 	window.files_filter()->clear();
 	focus_source(window);
 
-	wait_for([&] { return window.compose_review_action()->isEnabled(); }, "real review composer available");
+	wait_for_state([&] { return window.compose_review_action()->isEnabled(); }, "real review composer available");
 	window.compose_review_action()->trigger();
 	auto* editor = window.review_submission_editor_view()->body_editor();
-	wait_for([&] { return editor->isVisible() && !editor->isReadOnly(); }, "real review composer opens");
+	wait_for_state([&] { return editor->isVisible() && !editor->isReadOnly(); }, "real review composer opens");
 	editor->setFocus();
 	QApplication::processEvents();
 	expect(!action->isEnabled(), "composer keeps Option text input");
@@ -355,17 +347,17 @@ int main(int aArgc, char** aArgv)
 	focus_source(window);
 	action->trigger();
 	window.document_tabs()->tab_bar()->setCurrentIndex(1);
-	wait_for([&] { return window.document_tabs()->tabs().back().Active && !access::epoch_refresh_identity(*application).TabPending; }, "intervening tab gesture commits");
+	wait_for_state([&] { return window.document_tabs()->tabs().back().Active && !access::epoch_refresh_identity(*application).TabPending; }, "intervening tab gesture commits");
 	expect(window.document_tabs()->tabs().front().Path == QStringLiteral("src/widget.cpp"), "tab switch rejects pending counterpart before changing originating tab");
 	window.document_tabs()->tab_bar()->setCurrentIndex(0);
-	wait_for([&] { return shown(window, "src/widget.cpp"); }, "returns to original source tab");
+	wait_for_state([&] { return shown(window, "src/widget.cpp"); }, "returns to original source tab");
 	focus_source(window);
 	action->trigger();
 	controls->right_selector()->setCurrentIndex(baseRow);
-	wait_for([&] { const auto identity = access::epoch_refresh_identity(*application); return shown(window, "src/widget.cpp") && identity.AcceptedComparison && identity.AcceptedComparison->Left.Commit == identity.AcceptedComparison->Right.Commit && !identity.TabPending; }, "comparison gesture rejects pending counterpart");
+	wait_for_state([&] { const auto identity = access::epoch_refresh_identity(*application); return shown(window, "src/widget.cpp") && identity.AcceptedComparison && identity.AcceptedComparison->Left.Commit == identity.AcceptedComparison->Right.Commit && !identity.TabPending; }, "comparison gesture rejects pending counterpart");
 	expect(shown(window, "src/widget.cpp"), "old counterpart cannot change source after comparison replacement");
 	controls->whole_pr_action()->trigger();
-	wait_for([&] { const auto identity = access::epoch_refresh_identity(*application); return shown(window, "src/widget.cpp") && identity.AcceptedComparison && identity.AcceptedComparison->Left.Commit != identity.AcceptedComparison->Right.Commit && !identity.TabPending; }, "whole PR comparison restored");
+	wait_for_state([&] { const auto identity = access::epoch_refresh_identity(*application); return shown(window, "src/widget.cpp") && identity.AcceptedComparison && identity.AcceptedComparison->Left.Commit != identity.AcceptedComparison->Right.Commit && !identity.TabPending; }, "whole PR comparison restored");
 
 	// Resolution was captured before another public file gesture in the same event turn.
 	action->trigger();
@@ -379,7 +371,7 @@ int main(int aArgc, char** aArgv)
 	settle();
 	expect(window.showing_home() && access::epoch_refresh_identity(*application).SelectedFile == core::file_identity_of("src/widget.cpp"), "Home entry rejects queued counterpart without changing retained source");
 	window.home_action()->trigger();
-	wait_for([&] { return shown(window, "src/widget.cpp") && !window.showing_home(); }, "returns to retained review source");
+	wait_for_state([&] { return shown(window, "src/widget.cpp") && !window.showing_home(); }, "returns to retained review source");
 	for (const auto modality : { qt::review_modality::overview, qt::review_modality::discuss, qt::review_modality::threads }) {
 		window.choose_modality(modality);
 		settle();
@@ -390,11 +382,11 @@ int main(int aArgc, char** aArgv)
 		expect(access::epoch_refresh_identity(*application).SelectedFile == selected, "inactive modality key cannot navigate retained source");
 	}
 	window.choose_modality(qt::review_modality::review);
-	wait_for([&] { return shown(window, "src/widget.cpp") && !access::epoch_refresh_identity(*application).TabPending; }, "Review restores exact source after inactive modalities");
+	wait_for_state([&] { return shown(window, "src/widget.cpp") && !access::epoch_refresh_identity(*application).TabPending; }, "Review restores exact source after inactive modalities");
 	focus_source(window);
 	action->trigger();
 	expect(access::reaccept_fixture_revision(*application, false), "accepted catalogue generation replacement is admitted");
-	wait_for([&] { return !action->isEnabled() && action->statusTip().contains(QStringLiteral("catalogue")); }, "refused replacement catalogue has distinct disabled explanation");
+	wait_for_state([&] { return !action->isEnabled() && action->statusTip().contains(QStringLiteral("catalogue")); }, "refused replacement catalogue has distinct disabled explanation");
 	expect(access::epoch_refresh_identity(*application).SelectedFile != core::file_identity_of("inc/widget.h"), "catalogue generation replacement rejects pending counterpart");
 	window.home_action()->trigger();
 	settle();
@@ -405,7 +397,7 @@ int main(int aArgc, char** aArgv)
 	expect(access::epoch_refresh_identity(*application).SelectedFile == beforeHome, "Home key cannot navigate hidden source");
 
 	application->begin_shutdown();
-	wait_for([&] { return application->status().ShutdownComplete; }, "shutdown drains");
+	wait_for_state([&] { return application->status().ShutdownComplete; }, "shutdown drains");
 	application.reset();
 	expect(e2e::remove_course_root(temporary), "private root removed");
 	std::cout << "HEADER_SOURCE_PUBLIC_PATH_OK qt=" << qVersion() << " platform=" << QApplication::platformName().toStdString() << " files=16 input=window-system-key\n";

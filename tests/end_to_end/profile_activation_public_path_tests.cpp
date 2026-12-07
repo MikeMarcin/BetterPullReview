@@ -1,6 +1,7 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../../src/app/src/tour_owner_service.hpp"
 #include "../support/review_tour_fixture.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/adapters/sqlite/profile_registry_store.hpp"
 #include "bpr/adapters/sqlite/profile_storage_root.hpp"
 #include "bpr/adapters/sqlite/review_tour_store.hpp"
@@ -31,16 +32,7 @@ namespace {
 			std::exit(EXIT_FAILURE);
 		}
 	}
-	void wait_for(const std::function<bool()>& aCondition)
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 30000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), "bounded activation course condition");
-	}
+	using bpr::tests::wait_for_state;
 	class closing_pause final : public QObject
 	{
 	public:
@@ -58,7 +50,7 @@ namespace {
 				Observed = true;
 				std::cout << "CLOSING_READY\n"
 						  << std::flush;
-				wait_for([&] { return std::filesystem::exists(Release); });
+				wait_for_state([&] { return std::filesystem::exists(Release); });
 			}
 			return false;
 		}
@@ -102,12 +94,12 @@ auto main(int aArgc, char** aArgv) -> int
 			failure = aResult.error();
 		}
 	});
-	wait_for([&] { return terminal; });
+	wait_for_state([&] { return terminal; });
 	if (mode == "activate" || mode == "new" || mode == "unavailable" || mode == "refused") {
 		const auto expectedFailure = mode == "unavailable" ? app::github_application_startup_failure::owner_busy : mode == "refused" ? app::github_application_startup_failure::activation_refused
 																																	 : app::github_application_startup_failure::activation_queued;
 		expect(failure == expectedFailure, "sender routes or reports absent endpoint");
-		wait_for([&] { return desktop->is_quiescent(); });
+		wait_for_state([&] { return desktop->is_quiescent(); });
 		expect(completions == 1 && desktop->exit_code() == (mode == "unavailable" || mode == "refused" ? 1 : 0), "one classified sender terminal");
 		expect(desktop->runtime(profile) == nullptr && desktop->windows(profile).empty(), "sender owns no runtime or window");
 		std::cout << (mode == "unavailable" ? "ACTIVATION_UNAVAILABLE\n" : mode == "refused" ? "ACTIVATION_REFUSED\n"
@@ -115,16 +107,16 @@ auto main(int aArgc, char** aArgv) -> int
 		return EXIT_SUCCESS;
 	}
 	expect(!failure, "owner startup succeeds");
-	wait_for([&] { return !desktop->windows(profile).empty(); });
+	wait_for_state([&] { return !desktop->windows(profile).empty(); });
 	if (mode == "closing") {
 		expect(desktop->windows(profile).size() == 1, "closing course has sole window");
 		auto*         window = desktop->window(desktop->windows(profile).front());
 		closing_pause pause{ signal };
 		window->installEventFilter(&pause);
 		window->close();
-		wait_for([&] { return desktop->runtime(profile) == nullptr; });
+		wait_for_state([&] { return desktop->runtime(profile) == nullptr; });
 		desktop->quit();
-		wait_for([&] { return desktop->is_quiescent(); });
+		wait_for_state([&] { return desktop->is_quiescent(); });
 		std::cout << "OWNER_RELEASED\n";
 		return EXIT_SUCCESS;
 	}
@@ -149,7 +141,7 @@ auto main(int aArgc, char** aArgv) -> int
 	std::cout << "OWNER_READY\n"
 			  << std::flush;
 	int focusStage = 0;
-	wait_for([&] {
+	wait_for_state([&] {
 		if (focusStage == 0 && std::filesystem::exists(signal.string() + ".focus")) {
 			const auto context = desktop->windows(profile).front();
 			auto*      window  = desktop->window(context);
@@ -181,14 +173,14 @@ auto main(int aArgc, char** aArgv) -> int
 	// and Create's enablement is the same registry-idle fact the button carried.
 	auto* idle = desktop->profiles_panel()->create_button();
 	expect(idle != nullptr, "the chooser's registry-idle indicator");
-	wait_for([&] { return idle->isEnabled(); });
+	wait_for_state([&] { return idle->isEnabled(); });
 	auto* manage = desktop->window(desktop->windows(profile).front())
 					   ->findChild<QAction*>(QStringLiteral("manageProfilesAction"));
 	expect(manage != nullptr, "registry reload reaches the host through Manage Profiles");
 	manage->trigger();
-	wait_for([&] { return idle->isEnabled(); });
+	wait_for_state([&] { return idle->isEnabled(); });
 	desktop->quit();
-	wait_for([&] { return desktop->is_quiescent(); });
+	wait_for_state([&] { return desktop->is_quiescent(); });
 	expect(desktop->exit_code() == 0, "owner orderly drain");
 	std::cout << "OWNER_RELEASED\n";
 	return EXIT_SUCCESS;

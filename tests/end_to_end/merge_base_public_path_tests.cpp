@@ -10,6 +10,7 @@
 // with the pull request's text on both sides, which is what the owner saw.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/core/diff_compute.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/epoch_comparison_control.hpp"
@@ -43,16 +44,7 @@ namespace {
 	using access = app::detail::github_application_fixture_access;
 	using lines  = std::vector<std::pair<std::uint32_t, std::string>>;
 
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage)
-	{
-		auto elapsed = QElapsedTimer{ };
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 30000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	auto shown(const qt::workbench_window& aWindow, const std::string_view aPath) -> bool
 	{
@@ -107,30 +99,30 @@ namespace {
 				aCourse.Application = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return terminal && startup->is_quiescent(); }, "composed startup terminal");
+		wait_for_state([&] { return terminal && startup->is_quiescent(); }, "composed startup terminal");
 		expect(aCourse.Application != nullptr, "composition starts");
 		aCourse.Application->show();
 		auto& window = aCourse.Application->window();
 		window.resize(1280, 860);
 		window.github_connect_action()->trigger();
-		wait_for([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
+		wait_for_state([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
 		window.home_open_bar()->setText(aFixture == app::detail::github_public_path_fixture::merge_base_v1 ? QStringLiteral("bpr-fixtures/merge-base#1560")
 																										   : QStringLiteral("bpr-fixtures/stacked-merge-base#1572"));
 		window.home_open_action()->trigger();
 		if (aUnauthorized) {
 			return window;
 		}
-		wait_for([&] { return window.showing_overview() && window.overview_page()->projection().has_value(); }, "the pull request opens on Overview");
+		wait_for_state([&] { return window.showing_overview() && window.overview_page()->projection().has_value(); }, "the pull request opens on Overview");
 		auto step  = app::detail::course_modality_step{ };
 		step.Needs = app::detail::course_surfaces{ .Comparison = true, .FilesDrawer = true };
-		wait_for([&] { return access::enter_course_modality(*aCourse.Application, step) != app::detail::course_modality_result::pending; }, "enters Review");
+		wait_for_state([&] { return access::enter_course_modality(*aCourse.Application, step) != app::detail::course_modality_result::pending; }, "enters Review");
 		return window;
 	}
 
 	void finish(course& aCourse)
 	{
 		aCourse.Application->begin_shutdown();
-		wait_for([&] { return aCourse.Application->status().ShutdownComplete; }, "course shutdown drains");
+		wait_for_state([&] { return aCourse.Application->status().ShutdownComplete; }, "course shutdown drains");
 		aCourse.Application.reset();
 		expect(e2e::remove_course_root(aCourse.Temporary), "private course root removed");
 	}
@@ -181,7 +173,7 @@ namespace {
 				std::cout << "merge-base waiting file=" << path << " epoch=" << window.epoch_selectors()->status_text().toStdString()
 						  << " surface=" << window.comparison_surface()->status_text().toStdString() << '\n';
 			}
-			wait_for([&] { return shown(window, path); }, "the file's comparison is shown");
+			wait_for_state([&] { return shown(window, path); }, "the file's comparison is shown");
 			const auto& result  = *window.comparison_surface()->current_result();
 			const auto& context = *window.comparison_surface()->current_context();
 			const auto  removed = changed(result, core::diff_side::left);
@@ -210,8 +202,8 @@ namespace {
 	{
 		auto  run    = course{ };
 		auto& window = start(run, false, false, false, app::detail::github_public_path_fixture::stacked_merge_base_v1, !aReset, aReset);
-		wait_for([&] { return window.epoch_selectors()->status_text().contains(QStringLiteral("GitHub's answers about where this pull request branched disagree")); },
-				 "Whole PR says GitHub's answers disagree");
+		wait_for_state([&] { return window.epoch_selectors()->status_text().contains(QStringLiteral("GitHub's answers about where this pull request branched disagree")); },
+					   "Whole PR says GitHub's answers disagree");
 		select(window, "x.txt");
 		auto elapsed = QElapsedTimer{ };
 		elapsed.start();
@@ -239,7 +231,7 @@ namespace {
 		// [[BPR-1572]]. The race is GitHub's answers disagreeing, said as such.
 		const auto reason = aRace ? QStringLiteral("GitHub's answers about where this pull request branched disagree")
 								  : QStringLiteral("GitHub did not say where this pull request branched");
-		wait_for([&] { return window.epoch_selectors()->status_text().contains(reason); }, "Whole PR says why it has no merge base");
+		wait_for_state([&] { return window.epoch_selectors()->status_text().contains(reason); }, "Whole PR says why it has no merge base");
 		select(window, "b.txt");
 		auto elapsed = QElapsedTimer{ };
 		elapsed.start();
@@ -262,8 +254,8 @@ namespace {
 	{
 		auto  run    = course{ };
 		auto& window = start(run, false, false, true);
-		wait_for([&] { return access::evidence(*run.Application).MergeBaseReads >= 1U && window.github_status_text().find("Loading") == std::string::npos; },
-				 "the compare read answers");
+		wait_for_state([&] { return access::evidence(*run.Application).MergeBaseReads >= 1U && window.github_status_text().find("Loading") == std::string::npos; },
+					   "the compare read answers");
 		auto elapsed = QElapsedTimer{ };
 		elapsed.start();
 		while (elapsed.elapsed() < 2000) {

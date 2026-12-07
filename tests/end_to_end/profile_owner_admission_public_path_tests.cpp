@@ -1,4 +1,5 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/adapters/sqlite/profile_registry_store.hpp"
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/qt/profiles_settings_panel.hpp"
@@ -28,16 +29,7 @@ namespace {
 			std::exit(EXIT_FAILURE);
 		}
 	}
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage = "bounded public course condition")
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 30000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 }
 
 auto main(int aArgc, char** aArgv) -> int
@@ -78,7 +70,7 @@ auto main(int aArgc, char** aArgv) -> int
 			failure = aResult.error();
 		}
 	});
-	wait_for([&] { return terminal; }, "startup reaches a terminal");
+	wait_for_state([&] { return terminal; }, "startup reaches a terminal");
 	if (mode == "contender") {
 		// [[BPR-0907]]. Every platform hands a second launch to the owner since
 		// [[BPR-0979]] gave Windows the activation POSIX had. The Windows-only
@@ -89,25 +81,25 @@ auto main(int aArgc, char** aArgv) -> int
 			std::cerr << "unexpected startup result " << (failure ? static_cast<int>(*failure) : -1) << '\n';
 		}
 		expect(failure == expectedFailure, "same-profile startup routes or reports unavailable transport");
-		wait_for([&] { return desktop->is_quiescent(); }, "desktop goes quiescent");
+		wait_for_state([&] { return desktop->is_quiescent(); }, "desktop goes quiescent");
 		expect(completions == 1, "refusal delivers one startup terminal through shutdown");
 		expect(desktop->windows(profile).empty(), "contender never publishes a window");
 		std::cout << "OWNER_HANDOFF_OR_BUSY\n";
 		return EXIT_SUCCESS;
 	}
 	expect(!failure, "owner startup succeeds");
-	wait_for([&] { return desktop->windows(profile).size() == 1; }, "the profile has exactly one window");
+	wait_for_state([&] { return desktop->windows(profile).size() == 1; }, "the profile has exactly one window");
 	if (mode == "other") {
 		auto* management = desktop->profiles_panel();
 		expect(management != nullptr, "management composed");
-		wait_for([&] { return management->open_button()->isEnabled(); }, "the management window offers open");
+		wait_for_state([&] { return management->open_button()->isEnabled(); }, "the management window offers open");
 		management->profiles()->setCurrentRow(0);
 		management->open_button()->click();
 		// [[BPR-0777]]. Create's enablement is the registry-settled fact the retired
 		// Reload Profiles button carried.
 		auto* settled = management->create_button();
 		expect(settled != nullptr, "registry settlement indicator");
-		wait_for([&] { return settled->isEnabled(); }, "the settled control is enabled");
+		wait_for_state([&] { return settled->isEnabled(); }, "the settled control is enabled");
 		expect(desktop->windows(core::default_bpr_profile_id).empty(), "Open Profile contention creates no foreign window");
 		expect(desktop->windows(profile).size() == 1, "other profile remains usable after refusal");
 		std::cout << "OTHER_REFUSED_DEFAULT\n"
@@ -115,22 +107,22 @@ auto main(int aArgc, char** aArgv) -> int
 	}
 	std::cout << "OWNER_READY\n"
 			  << std::flush;
-	wait_for([&] { return std::filesystem::exists(signal); }, "owner waits for orderly quit signal");
+	wait_for_state([&] { return std::filesystem::exists(signal); }, "owner waits for orderly quit signal");
 	// Another profile can advance the global allocator while this process is open.
 	// Reload before Quit exercises the existing explicit CAS recovery course.
 	auto* management = desktop->profiles_panel();
 	auto* idle       = management->create_button();
 	expect(idle != nullptr, "the chooser's registry-idle indicator");
-	wait_for([&] { return idle->isEnabled(); }, "registry idle before reload");
+	wait_for_state([&] { return idle->isEnabled(); }, "registry idle before reload");
 	// [[BPR-0777]]. Manage Profiles is the reload gesture now that the desktop appends
 	// no Reload Profiles button; the explicit CAS recovery it exercises is unchanged.
 	auto* manage = desktop->window(desktop->windows(profile).front())
 					   ->findChild<QAction*>(QStringLiteral("manageProfilesAction"));
 	expect(manage != nullptr, "registry reload reaches the host through Manage Profiles");
 	manage->trigger();
-	wait_for([&] { return idle->isEnabled(); }, "registry reload completes");
+	wait_for_state([&] { return idle->isEnabled(); }, "registry reload completes");
 	desktop->quit();
-	wait_for([&] { return desktop->is_quiescent(); }, "owner and all services drain after quit");
+	wait_for_state([&] { return desktop->is_quiescent(); }, "owner and all services drain after quit");
 	expect(desktop->exit_code() == 0, "orderly owner quit");
 	std::cout << "OWNER_RELEASED\n";
 	return EXIT_SUCCESS;

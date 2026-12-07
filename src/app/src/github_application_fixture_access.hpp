@@ -2201,6 +2201,13 @@ namespace bpr::app::detail {
 		/// question, the window's left side left placed.
 		static void               stale_base_numbering_question(github_application& aApplication);
 		[[nodiscard]] static auto device_binding_store_idle(const github_application& aApplication) noexcept -> bool;
+		/// \brief RFC-BPR-0136 ([[BPR-2535]]). The first of the profile's
+		/// effect lanes that has a task queued or running, or "completion lane"
+		/// while a completion is posted and not yet run; empty when the
+		/// application hosts are idle. Generalises `QueueQuiescent` and
+		/// discovery's `Quiescent` to every lane the profile owns; a course
+		/// waits on it before it touches a store file or lock the hosts write.
+		[[nodiscard]] static auto busy_host_lane(const github_application& aApplication) -> std::string;
 		[[nodiscard]] static auto device_binding_durable(const github_application& aApplication) noexcept -> bool;
 		/// \brief [[BPR-1858]]. The startup reset's report, for a course started without the desktop.
 		[[nodiscard]] static auto take_profile_data_reset_report(github_application& aApplication) -> std::optional<profile_data_reset_report>

@@ -2,6 +2,7 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../../src/app/src/review_submission_fixture.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/github_session_panel.hpp"
@@ -60,16 +61,7 @@ namespace {
 	using namespace bpr;
 	using tests::expect;
 	using access = app::detail::github_application_fixture_access;
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage)
-	{
-		auto elapsed = QElapsedTimer{ };
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 20000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 	void settle()
 	{
 		for (int turn = 0; turn < 12; ++turn) {
@@ -201,17 +193,17 @@ int main(int aArgc, char** aArgv)
 			application = std::move(*aResult);
 		}
 	});
-	wait_for([&] { return terminal && startup->is_quiescent(); }, "composed startup terminal");
+	wait_for_state([&] { return terminal && startup->is_quiescent(); }, "composed startup terminal");
 	expect(application != nullptr, "composed startup succeeds");
 	application->show();
 	auto& window = application->window();
 	window.resize(1280, 900);
 	window.github_connect_action()->trigger();
-	wait_for([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
+	wait_for_state([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
 	window.home_open_bar()->setText(QStringLiteral("bpr-fixtures/nested-folders#21"));
 	window.home_open_action()->trigger();
 	auto* page = window.overview_page();
-	wait_for([&] { return window.showing_overview() && page->projection() && page->body_view()->original_body() == body; }, "accepted long body appears on normal Overview");
+	wait_for_state([&] { return window.showing_overview() && page->projection() && page->body_view()->original_body() == body; }, "accepted long body appears on normal Overview");
 	auto* split  = page->findChild<QSplitter*>(QStringLiteral("overviewSummarySplitter"));
 	auto* grip   = split->handle(1);
 	auto* reader = page->body_view();
@@ -312,7 +304,7 @@ int main(int aArgc, char** aArgv)
 	auto* selectedCheck = checkList->currentItem();
 	checkDisclosure->click();
 	window.github_refresh_action()->trigger();
-	wait_for([&] { return window.github_refresh_action()->isEnabled() && page->projection()->ChecksComplete; }, "check detail public refresh settles");
+	wait_for_state([&] { return window.github_refresh_action()->isEnabled() && page->projection()->ChecksComplete; }, "check detail public refresh settles");
 	expect(!checkDisclosure->isChecked() && checkList->currentItem() == selectedCheck && checkExplanation->textCursor().anchor() == 8 && checkExplanation->textCursor().position() == 20, "accepted refresh preserves collapse, exact selected check and reading selection");
 
 	{
@@ -328,7 +320,7 @@ int main(int aArgc, char** aArgv)
 		server->ReviewHistory = history;
 	}
 	window.github_refresh_action()->trigger();
-	wait_for([&] { return window.github_refresh_action()->isEnabled() && roster().join(QLatin1Char{ ';' }).contains(QStringLiteral("replacement-reviewer")); }, "accepted ordinary refresh replaces request identities");
+	wait_for_state([&] { return window.github_refresh_action()->isEnabled() && roster().join(QLatin1Char{ ';' }).contains(QStringLiteral("replacement-reviewer")); }, "accepted ordinary refresh replaces request identities");
 	expect(!roster().join(QLatin1Char{ ';' }).contains(QStringLiteral("first-time-reviewer")) && !roster().join(QLatin1Char{ ';' }).contains(QStringLiteral("approved-and-requested-again")) && std::ranges::any_of(page->projection()->Participants, [](const auto& aPerson) { return aPerson.Login == "approved-and-requested-again" && aPerson.Signoff == application::overview_signoff::dismissed; }), "removed requests vanish and dismissed review history remains separate after composed refresh");
 	checkDisclosure->setFocus();
 	QKeyEvent showChecks{ QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier };
@@ -377,7 +369,7 @@ int main(int aArgc, char** aArgv)
 				  << std::flush;
 		const auto result = QApplication::exec();
 		application->begin_shutdown();
-		wait_for([&] { return application->status().ShutdownComplete; }, "attended shutdown drains");
+		wait_for_state([&] { return application->status().ShutdownComplete; }, "attended shutdown drains");
 		application.reset();
 		expect(e2e::remove_course_root(temporary), "attended private root cleaned");
 		return result;
@@ -426,7 +418,7 @@ int main(int aArgc, char** aArgv)
 	QObject::connect(page->file_model(), &QAbstractItemModel::modelReset, page, [&] { ++resets; });
 	window.github_refresh_action()->trigger();
 	expect(!window.github_refresh_action()->isEnabled(), "Refresh admits a live read before checking completion");
-	wait_for([&] { return window.session_panel()->status() == core::github_status::pull_request_ready && window.github_refresh_action()->isEnabled(); }, "ordinary public Refresh settles");
+	wait_for_state([&] { return window.session_panel()->status() == core::github_status::pull_request_ready && window.github_refresh_action()->isEnabled(); }, "ordinary public Refresh settles");
 	settle();
 	expect(page->summary_fraction() == fraction && text->document() == document && document->revision() == revision && resets == 0, "same-body public Refresh retains fraction, reader revision and Files model");
 	text->customContextMenuRequested(QPoint{ 12, 12 });
@@ -481,7 +473,7 @@ int main(int aArgc, char** aArgv)
 		server->StagedDescription = "A short summary with no empty reading well.";
 	}
 	window.github_refresh_action()->trigger();
-	wait_for([&] { return reader->original_body() == "A short summary with no empty reading well."; }, "edited short body arrives through public Refresh");
+	wait_for_state([&] { return reader->original_body() == "A short summary with no empty reading well."; }, "edited short body arrives through public Refresh");
 	settle();
 	expect(split->sizes()[0] < split->sizes()[1] && grip->isVisible() && text->textCursor().position() == 0, "short body fits naturally, keeps grip and clears old reading endpoints");
 	render(*application, QStringLiteral("short"));
@@ -490,7 +482,7 @@ int main(int aArgc, char** aArgv)
 		server->StagedDescription = std::string{ };
 	}
 	window.github_refresh_action()->trigger();
-	wait_for([&] { return reader->original_body().empty(); }, "empty body arrives through public Refresh");
+	wait_for_state([&] { return reader->original_body().empty(); }, "empty body arrives through public Refresh");
 	settle();
 	auto* empty = page->findChild<QLabel*>(QStringLiteral("overviewNoDescription"));
 	expect(!grip->isVisible() && empty->isVisible() && empty->mapTo(page, empty->rect().bottomLeft()).y() < page->files_view()->mapTo(page, QPoint{ 0, 0 }).y(), "empty composed summary stays compact above Files, with no unused pane or grip");
@@ -500,34 +492,34 @@ int main(int aArgc, char** aArgv)
 		server->StagedDescription = body;
 	}
 	window.github_refresh_action()->trigger();
-	wait_for([&] { return reader->original_body() == body; }, "long body reappears through accepted refresh");
+	wait_for_state([&] { return reader->original_body() == body; }, "long body reappears through accepted refresh");
 	window.choose_modality(qt::review_modality::review, core::workbench_modality_entry::choose);
-	wait_for([&] { return window.current_modality() == qt::review_modality::review; }, "Command-2 from the Overview enters Review");
+	wait_for_state([&] { return window.current_modality() == qt::review_modality::review; }, "Command-2 from the Overview enters Review");
 	// The owner, 2026-11-13: "the other mode's drawers aren't being closed
 	// when going to overview." On a pull request the core closes them with
 	// the choice: Review's Files drawer and its tray, with the Tour tab
 	// open. RFC-BPR-0133: the account opened this pull request and it has no
 	// tour yet, so the Tour tab holds the author's invitation.
 	window.tray_tabs()->setCurrentIndex(1);
-	wait_for([&] {
+	wait_for_state([&] {
 		return window.files_drawer()->state() == core::workbench_drawer_state::expanded && window.conversations_drawer()->state() == core::workbench_drawer_state::expanded && window.tour_drawer_content() == core::tour_drawer_content::invitation
 			&& window.tour_invitation()->isVisible();
 	},
-			 "Review shows its Files drawer and its tray on the Tour tab, which invites the author to prepare a tour");
+				   "Review shows its Files drawer and its tray on the Tour tab, which invites the author to prepare a tour");
 	window.modality()->action(qt::review_modality::overview)->trigger();
 	settle();
-	wait_for([&] { return window.files_drawer()->state() == core::workbench_drawer_state::collapsed && window.conversations_drawer()->state() == core::workbench_drawer_state::collapsed && !window.tour_invitation()->isVisible(); },
-			 "Overview closes Review's drawers and its Tour tab");
+	wait_for_state([&] { return window.files_drawer()->state() == core::workbench_drawer_state::collapsed && window.conversations_drawer()->state() == core::workbench_drawer_state::collapsed && !window.tour_invitation()->isVisible(); },
+				   "Overview closes Review's drawers and its Tour tab");
 	const auto actualFile = page->file_model()->index_for_path(QString::fromStdString(page->projection()->Files.front().Path));
 	expect(actualFile.isValid(), "accepted file model exposes a file under its folder");
 	page->files_view()->setCurrentIndex(actualFile);
 	QKeyEvent enter{ QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier };
 	QApplication::sendEvent(page->files_view(), &enter);
-	wait_for([&] { return !window.showing_overview() && window.comparison_surface()->current_result() != nullptr; }, "file activation reaches a real composed source comparison");
+	wait_for_state([&] { return !window.showing_overview() && window.comparison_surface()->current_result() != nullptr; }, "file activation reaches a real composed source comparison");
 	const auto mutation = access::review_mutation_evidence(*application);
 	expect(mutation.Submissions == 0 && server->StagedWrites == 0 && server->Submissions == 0, "summary course performs no provider writes");
 	application->begin_shutdown();
-	wait_for([&] { return application->status().ShutdownComplete; }, "composed course shuts down and drains");
+	wait_for_state([&] { return application->status().ShutdownComplete; }, "composed course shuts down and drains");
 	application.reset();
 	expect(e2e::remove_course_root(temporary), "composed private course root cleaned");
 	std::cout << "OVERVIEW_SUMMARY_PUBLIC_PATH_OK qt=" << qVersion() << " platform=" << QApplication::platformName().toStdString() << " dpr=" << qtApplication.devicePixelRatio() << " bytes=" << body.size() << " resets=" << resets << " writes=0\n";

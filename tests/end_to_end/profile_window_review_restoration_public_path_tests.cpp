@@ -1,4 +1,5 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
+#include "../support/wait_for_state.hpp"
 #include "account_setup_course.hpp"
 #include "bpr/adapters/sqlite/window_review_restoration_store.hpp"
 #include "bpr/app/profile_desktop.hpp"
@@ -53,24 +54,12 @@ namespace {
 			std::exit(EXIT_FAILURE);
 		}
 	}
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage, const std::function<void()>& aDiagnostic = { }, int aTimeoutMs = 15000)
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < aTimeoutMs) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		if (!aCondition() && aDiagnostic) {
-			aDiagnostic();
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 	void trigger(qt::workbench_window& aWindow, const char* aName)
 	{
 		auto* action = aWindow.findChild<QAction*>(QString::fromUtf8(aName));
 		expect(action != nullptr, "public action exists");
-		wait_for([&] { return action->isEnabled(); }, "public action enabled");
+		wait_for_state([&] { return action->isEnabled(); }, "public action enabled");
 		action->trigger();
 	}
 	void submit(qt::workbench_window& aWindow, int aNumber)
@@ -141,7 +130,7 @@ namespace {
 		auto& window = *aOwner.window(aContext);
 		auto* list   = window.home_recent_list();
 		expect(list != nullptr, "Home composes a recently viewed list");
-		wait_for([&] { return list->isVisible() && recent_numbers(*list) == aNumbers; }, "restart lists the retained reviews on Home, most recent first", [&] { report_recent(aOwner, aContext, "listed"); }, 30000);
+		wait_for_state([&] { return list->isVisible() && recent_numbers(*list) == aNumbers; }, "restart lists the retained reviews on Home, most recent first", [&] { report_recent(aOwner, aContext, "listed"); }, 30000);
 		const auto reads   = github_application_fixture_access::evidence(aOwner).AccountReadCount;
 		const auto preview = aOwner.status().PublicPreviewRequests;
 		settle(400);
@@ -161,7 +150,7 @@ namespace {
 		auto* list   = window.home_recent_list();
 		auto* resume = window.home_recent_resume_action();
 		expect(list != nullptr && resume != nullptr, "Home composes a recently viewed list and its resume action");
-		wait_for([&] { const auto row = list->isVisible() ? recent_row(*list, aNumber) : -1;
+		wait_for_state([&] { const auto row = list->isVisible() ? recent_row(*list, aNumber) : -1;
 			if (row < 0) { return false; }
 			list->setCurrentRow(row);
 			return list->currentRow() == row && (!aResume || resume->isEnabled()); }, aResume ? "recently viewed row offers its saved reading" : "recently viewed row is selectable", [&] { report_recent(aOwner, aContext, "select"); });
@@ -184,7 +173,7 @@ namespace {
 	}
 	void accepted(app::github_application& aOwner, core::bpr_window_context aContext, unsigned aNumber)
 	{
-		wait_for([&] { const auto snapshot = github_application_fixture_access::large_review_snapshot(aOwner, aContext);
+		wait_for_state([&] { const auto snapshot = github_application_fixture_access::large_review_snapshot(aOwner, aContext);
             return snapshot && snapshot->PullRequest.Number.value() == aNumber; }, "exact window accepts expected PR", [&] {
 			const auto* window = aOwner.window(aContext);
 			const auto evidence = github_application_fixture_access::evidence(aOwner);
@@ -224,7 +213,7 @@ namespace {
 	{
 		auto* const files = aWindow.files_tree();
 		files->scrollTo(aIndex);
-		wait_for([&] { return !files->visualRect(aIndex).isEmpty() && files->viewport()->rect().contains(files->visualRect(aIndex).center()) && files->indexAt(files->visualRect(aIndex).center()) == aIndex; }, "requested file has a visible click target");
+		wait_for_state([&] { return !files->visualRect(aIndex).isEmpty() && files->viewport()->rect().contains(files->visualRect(aIndex).center()) && files->indexAt(files->visualRect(aIndex).center()) == aIndex; }, "requested file has a visible click target");
 		const auto  point      = files->visualRect(aIndex).center();
 		const auto  global     = files->viewport()->mapToGlobal(point);
 		const auto  selections = aWindow.statistics().FileSelections;
@@ -262,7 +251,7 @@ namespace {
 		// the window's. Enter the reading surface before changing its pair.
 		window.modality()->action(qt::review_modality::review)->trigger();
 		QApplication::processEvents();
-		wait_for([&] { const auto status = aOwner.status(aContext); return status && status->EpochStatus == core::epoch_status::ready; }, "reading epoch ready", [&] {
+		wait_for_state([&] { const auto status = aOwner.status(aContext); return status && status->EpochStatus == core::epoch_status::ready; }, "reading epoch ready", [&] {
             const auto status = aOwner.status(aContext);
             std::cerr << "reading-epoch-failure row=" << aRow << " status=" << (status ? static_cast<int>(status->EpochStatus) : -1)
                       << " window-status=" << window.status_text().toStdString() << '\n'; });
@@ -288,11 +277,11 @@ namespace {
 				return left >= 0 && right >= 0;
 			};
 			for (int page = 0; page < 2 && !anchorsAvailable(); ++page) {
-				wait_for([&] { return anchorsAvailable() || controls.return_to_newest_action()->isEnabled() || controls.load_history_action()->isEnabled(); }, "public retained history available or loadable");
+				wait_for_state([&] { return anchorsAvailable() || controls.return_to_newest_action()->isEnabled() || controls.load_history_action()->isEnabled(); }, "public retained history available or loadable");
 				if (!anchorsAvailable()) {
 					auto* load = controls.return_to_newest_action()->isEnabled() ? controls.return_to_newest_action() : controls.load_history_action();
 					load->trigger();
-					wait_for([&] { return anchorsAvailable() || load->isEnabled(); }, "requested history page settles");
+					wait_for_state([&] { return anchorsAvailable() || load->isEnabled(); }, "requested history page settles");
 				}
 			}
 			expect(anchorsAvailable(), "requested retained upload anchors available");
@@ -300,7 +289,7 @@ namespace {
 			expectedRight = model->anchor_at(model->index(right, 0))->Identity;
 			controls.left_selector()->setCurrentIndex(left);
 			controls.right_selector()->setCurrentIndex(right);
-			wait_for([&] { return controls.left_selector()->currentIndex() == left && controls.right_selector()->currentIndex() == right; }, "exact retained pair accepted");
+			wait_for_state([&] { return controls.left_selector()->currentIndex() == left && controls.right_selector()->currentIndex() == right; }, "exact retained pair accepted");
 		}
 		const auto  path = aRow == 0 ? QStringLiteral("review.cpp") : QStringLiteral("secondary.cpp");
 		const auto  file = core::file_identity_of(path.toStdString());
@@ -316,7 +305,7 @@ namespace {
 			// its catalogue. Let the replacement and its remembered tab
 			// settle before making this new reading gesture.
 			const auto* const drawerModel = window.files_drawer()->contents();
-			wait_for([&] {
+			wait_for_state([&] {
 				selected = tree->tree_model()->index_for_file(file);
 				const auto work = github_application_fixture_access::diff_work_evidence(aOwner, aContext);
 				const auto tabs = github_application_fixture_access::epoch_refresh_identity(aOwner, aContext);
@@ -325,7 +314,7 @@ namespace {
 					&& tabs.ActiveTab->View.Comparison == tabs.PublishedComparison);
 				return tabs.TabModality && work.NavigationReady && !work.TabPresentationPending && !tabs.TabPending && readyTab
 					&& tree->isVisible() && tree->isEnabled() && selected.isValid() && drawerModel->index_for_file(file).isValid(); },
-					 "replacement navigation and restored tabs settle with the exact file visible", [&] {
+						   "replacement navigation and restored tabs settle with the exact file visible", [&] {
 					const auto work = github_application_fixture_access::diff_work_evidence(aOwner, aContext);
 					const auto tabs = github_application_fixture_access::epoch_refresh_identity(aOwner, aContext);
 					std::cerr << "replacement-file path=" << path.toStdString() << " tree-visible=" << tree->isVisible() << " tree-enabled=" << tree->isEnabled()
@@ -336,7 +325,7 @@ namespace {
 							  << " publication-displayed=" << tabs.PublicationDisplayed
 							  << " status=" << window.status_text().toStdString() << '\n'; });
 		} else {
-			wait_for([&] { for (int row = 0; row < list->model()->rowCount(); ++row) {
+			wait_for_state([&] { for (int row = 0; row < list->model()->rowCount(); ++row) {
 				const auto index = list->model()->index(row, 0);
 				if (index.data(Qt::DisplayRole).toString() == path) { selected = index; return true; }
 			} return false; }, "exact independent file path available");
@@ -366,11 +355,11 @@ namespace {
 		} else {
 			list->selectionModel()->setCurrentIndex(selected, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
 		}
-		wait_for([&] { return surface->current_result() && surface->current_semantic_index() && surface->current_context()
-						   && surface->current_context()->Key.File == file
-						   && (!expectedLeft || surface->current_context()->Key.LeftAnchor == expectedLeft)
-						   && (!expectedRight || surface->current_context()->Key.RightAnchor == expectedRight)
-						   && !surface->geometry_pending(); }, "installed Git produces exact semantic file comparison", [&] {
+		wait_for_state([&] { return surface->current_result() && surface->current_semantic_index() && surface->current_context()
+								 && surface->current_context()->Key.File == file
+								 && (!expectedLeft || surface->current_context()->Key.LeftAnchor == expectedLeft)
+								 && (!expectedRight || surface->current_context()->Key.RightAnchor == expectedRight)
+								 && !surface->geometry_pending(); }, "installed Git produces exact semantic file comparison", [&] {
 			std::cerr << "reading row=" << aRow << " cross=" << aCrossUpload << " path=" << path.toStdString()
 				<< " result=" << bool(surface->current_result()) << " context=" << bool(surface->current_context())
 				<< " geometry=" << surface->geometry_pending() << " epoch=" << static_cast<int>(aOwner.status(aContext)->EpochStatus)
@@ -386,7 +375,7 @@ namespace {
 					<< " own=" << tab.OwnComparison << " path=" << tab.Path.toStdString() << '\n';
 			} }, 60000);
 		if (aEarlyGesture) {
-			wait_for([&] { return earlyReading.has_value(); }, "queued early gesture delivered");
+			wait_for_state([&] { return earlyReading.has_value(); }, "queued early gesture delivered");
 			QObject::disconnect(earlyConnection);
 			expect(reading(window) == *earlyReading, "deferred tab presentation preserves the newer line gesture");
 		} else {
@@ -397,10 +386,10 @@ namespace {
 	void restored_reading(qt::workbench_window& aWindow, const core::window_review_position& aExpected, const std::function<void()>& aDiagnostic = { })
 	{
 		auto* surface = aWindow.comparison_surface();
-		wait_for([&] { return surface->current_context() && surface->current_result() && surface->selection() && !surface->geometry_pending()
-						   && core::parse_git_commit_oid(aWindow.epoch_selectors()->left_oid_editor()->text().toStdString())
-						   && core::parse_git_commit_oid(aWindow.epoch_selectors()->right_oid_editor()->text().toStdString())
-						   && reading(aWindow) == aExpected; }, "restart restores semantic reading without a file gesture", [&] { std::cerr << "restored-reading context=" << bool(surface->current_context()) << " result=" << bool(surface->current_result())
+		wait_for_state([&] { return surface->current_context() && surface->current_result() && surface->selection() && !surface->geometry_pending()
+								 && core::parse_git_commit_oid(aWindow.epoch_selectors()->left_oid_editor()->text().toStdString())
+								 && core::parse_git_commit_oid(aWindow.epoch_selectors()->right_oid_editor()->text().toStdString())
+								 && reading(aWindow) == aExpected; }, "restart restores semantic reading without a file gesture", [&] { std::cerr << "restored-reading context=" << bool(surface->current_context()) << " result=" << bool(surface->current_result())
 																																																 << " semantic=" << bool(surface->current_semantic_index()) << " selection=" << bool(surface->selection())
 																																																 << " geometry=" << surface->geometry_pending() << " status=" << aWindow.status_text().toStdString()
 				<< " notice=" << aWindow.home_open_notice()->text().toStdString() << '\n';
@@ -477,8 +466,8 @@ namespace {
 		// leaves it with Start reviewing; the queue shows once it is gone.
 		auto ready = e2e::account_setup_driver{ *first, e2e::account_setup_driver::plan{ .Way = core::account_setup_way::browser } };
 		first->home_landing()->primary_button()->click();
-		wait_for([&] { return first->session_panel()->status() == core::github_status::session_ready && !aOwner.status().PublicPreviewSignedOut && !first->account_setup()->isVisible(); },
-				 "Home sign-in reaches an account session");
+		wait_for_state([&] { return first->session_panel()->status() == core::github_status::session_ready && !aOwner.status().PublicPreviewSignedOut && !first->account_setup()->isVisible(); },
+					   "Home sign-in reaches an account session");
 		ready.stop();
 		expect(first->home_list()->queue_shown(), "an account shows the queue");
 		submit(*first, 17);
@@ -487,7 +476,7 @@ namespace {
 		// [[BPR-2215]]. Failed 2 of 5 Ubuntu suites. On a miss: where the
 		// binding chain stands, and whether it settles later (slow) or never
 		// (stuck); the course still fails.
-		wait_for([&] { return github_application_fixture_access::device_binding_durable(aOwner); }, "remembered grant settles before Quit", [&] {
+		wait_for_state([&] { return github_application_fixture_access::device_binding_durable(aOwner); }, "remembered grant settles before Quit", [&] {
 			const auto evidence = github_application_fixture_access::evidence(aOwner);
 			std::cerr << "remembered-grant status=" << first->session_panel()->status_text() << " reason=" << first->session_panel()->diagnostic_text()
 					  << " refresh=" << static_cast<int>(aOwner.status().DeviceAuthorizationRefreshState) << " store-idle=" << github_application_fixture_access::device_binding_store_idle(aOwner)
@@ -503,7 +492,7 @@ namespace {
 		select_reading(aOwner, aFirst, 0, false, aEarlyGesture);
 		const auto firstReading = reading(*first);
 		trigger(*first, "newBprWindowAction");
-		wait_for([&] { return aOwner.windows().size() == 2U; }, "second stable window created");
+		wait_for_state([&] { return aOwner.windows().size() == 2U; }, "second stable window created");
 		const auto windows = aOwner.windows();
 		const auto second  = windows.front() == aFirst ? windows.back() : windows.front();
 		expect(aOwner.window(second)->showing_home() && aOwner.window(second)->home_open_notice()->text().isEmpty(), "fresh sibling has no fabricated destination");
@@ -606,7 +595,7 @@ auto main(int aArgc, char** aArgv) -> int
 																																												: app::detail::github_public_path_fixture::profile_window_restoration_v1,
 																						 options,
 																						 [&](auto aResult) { terminal = true; if(aResult) { owner = *aResult; } });
-	wait_for([&] { return terminal; }, "desktop startup finishes");
+	wait_for_state([&] { return terminal; }, "desktop startup finishes");
 	expect(owner != nullptr, "desktop admitted");
 	std::function<void()> releaseRestoration;
 	std::function<void()> releaseCloseCallbacks;
@@ -622,7 +611,7 @@ auto main(int aArgc, char** aArgv) -> int
 		github_application_fixture_access::hold_window_read_terminal(*owner, { core::default_bpr_profile_id, core::bpr_window_id{ 1U }, core::bpr_window_generation{ generation } }, true);
 	}
 	const auto expectedCount = anonymous || phase == "auth-verify" || seed ? 1U : 2U;
-	wait_for([&] { return owner->windows().size() == expectedCount; }, "exact retained window count");
+	wait_for_state([&] { return owner->windows().size() == expectedCount; }, "exact retained window count");
 	check_contexts(*owner, generation);
 	const auto firstContext = core::bpr_window_context{ core::default_bpr_profile_id, core::bpr_window_id{ phase == "auth-verify" ? 2U : 1U }, core::bpr_window_generation{ generation } };
 	auto*      first        = owner->window(firstContext);
@@ -676,8 +665,8 @@ auto main(int aArgc, char** aArgv) -> int
 		expect(first->showing_home() && first->home_open_notice()->text().isEmpty(), "fresh window is Home without resume target");
 		if (anonymous) {
 			owner->activate_public_preview();
-			wait_for([&] { return owner->status().PublicPreviewSignedOut; }, "anonymous authority accepted");
-			wait_for([&] { return first->github_open_action()->isEnabled(); }, "anonymous open enabled");
+			wait_for_state([&] { return owner->status().PublicPreviewSignedOut; }, "anonymous authority accepted");
+			wait_for_state([&] { return first->github_open_action()->isEnabled(); }, "anonymous open enabled");
 			// [[BPR-0771]]. A pull request is named in the Home bar; the locator is retired.
 			first->home_open_bar()->setText(QStringLiteral("octo-org/review-repository#17"));
 			first->home_open_action()->trigger();
@@ -696,11 +685,11 @@ auto main(int aArgc, char** aArgv) -> int
 		accepted(*owner, second, 18);
 		auto* sibling = owner->window(second);
 		restored_reading(*sibling, *expectedReadings->Records[1].Position);
-		wait_for([&] { return github_application_fixture_access::restoration_durable(*owner); }, "the close-race baseline is durable");
+		wait_for_state([&] { return github_application_fixture_access::restoration_durable(*owner); }, "the close-race baseline is durable");
 		releaseRestoration    = github_application_fixture_access::hold_restoration_terminals(*owner);
 		releaseCloseCallbacks = github_application_fixture_access::hold_window_close_callbacks(*owner);
 		expect(sibling->comparison_surface()->select_conversation_line(core::diff_side::right, 0U), "older public reading starts a save");
-		wait_for([&] { return github_application_fixture_access::held_restoration_and_close_callbacks(*owner)[0] == 1U; }, "the older restoration save completed behind its decision gate");
+		wait_for_state([&] { return github_application_fixture_access::held_restoration_and_close_callbacks(*owner)[0] == 1U; }, "the older restoration save completed behind its decision gate");
 		const auto older = restoration_store(root)->load({ });
 		expect(older && older->Records.size() == 2U && older->Records[1].Position && older->Records[1].Position->Selection
 				   && older->Records[1].Position->Selection->PreferredLine.Line == 0U,
@@ -757,15 +746,15 @@ auto main(int aArgc, char** aArgv) -> int
 		accepted(*owner, firstContext, 17);
 		restored_reading(*first, *expectedReadings->Records[0].Position);
 		auto* strip = first->document_tabs();
-		wait_for([&] { return !strip->tabs().empty(); }, "Resume publishes document tabs");
+		wait_for_state([&] { return !strip->tabs().empty(); }, "Resume publishes document tabs");
 		const auto activate = [&](int aIndex, const core::window_review_position& aView) {
 			std::cerr << "tabs-course:activate " << aIndex << '\n';
 			strip->tab_bar()->setCurrentIndex(aIndex);
-			wait_for([&] { return first->comparison_surface()->current_result() && first->comparison_surface()->selection()
-							   && !first->comparison_surface()->geometry_pending()
-							   && core::parse_git_commit_oid(first->epoch_selectors()->left_oid_editor()->text().toStdString())
-							   && core::parse_git_commit_oid(first->epoch_selectors()->right_oid_editor()->text().toStdString())
-							   && reading(*first) == aView; }, "tab switch presents exact pair, file and semantic reading", [&] {
+			wait_for_state([&] { return first->comparison_surface()->current_result() && first->comparison_surface()->selection()
+									 && !first->comparison_surface()->geometry_pending()
+									 && core::parse_git_commit_oid(first->epoch_selectors()->left_oid_editor()->text().toStdString())
+									 && core::parse_git_commit_oid(first->epoch_selectors()->right_oid_editor()->text().toStdString())
+									 && reading(*first) == aView; }, "tab switch presents exact pair, file and semantic reading", [&] {
 				const auto* surface = first->comparison_surface();
 				std::cerr << "tab-switch result=" << bool(surface->current_result()) << " selection=" << bool(surface->selection())
 					<< " left=" << first->epoch_selectors()->left_oid_editor()->text().toStdString()
@@ -789,26 +778,26 @@ auto main(int aArgc, char** aArgv) -> int
 			expect(openInNewTab != nullptr && openInNewTab->text() == QStringLiteral("Open in New Tab") && openInNewTab->isEnabled(), "file menu offers enabled Open in New Tab");
 			expect(menu->actions().front() == openInNewTab, "Open in New Tab is first");
 			openInNewTab->trigger();
-			wait_for([&] { return strip->tabs().size() == 2U; }, "Open in New Tab adds one background view");
+			wait_for_state([&] { return strip->tabs().size() == 2U; }, "Open in New Tab adds one background view");
 			expect(strip->tabs()[0].Active && reading(*first) == original, "background open preserves active reading");
 			first->next_tab_action()->trigger();
-			wait_for([&] { return strip->tabs()[1].Active; }, "next tab activates new file view");
+			wait_for_state([&] { return strip->tabs()[1].Active; }, "next tab activates new file view");
 			std::cerr << "tabs-course:select-distinct-pair\n";
 			select_reading(*owner, firstContext, 1);
 			select_reading(*owner, firstContext, 0);
 			const auto changed = reading(*first);
 			expect(changed.File == original.File && changed.Comparison != original.Comparison, "two tabs compare distinct exact pairs of one file");
-			wait_for([&] { return strip->tabs()[0].OwnComparison; }, "older tab label identifies its own pair");
+			wait_for_state([&] { return strip->tabs()[0].OwnComparison; }, "older tab label identifies its own pair");
 			std::cerr << "tabs-course:modality-round-trip\n";
 			activate(0, original);
 			first->modality()->action(qt::review_modality::discuss)->trigger();
-			wait_for([&] { return core::parse_git_commit_oid(first->epoch_selectors()->right_oid_editor()->text().toStdString()) == changed.Comparison.Right.Commit; }, "Discuss presents window comparison");
+			wait_for_state([&] { return core::parse_git_commit_oid(first->epoch_selectors()->right_oid_editor()->text().toStdString()) == changed.Comparison.Right.Commit; }, "Discuss presents window comparison");
 			first->modality()->action(qt::review_modality::review)->trigger();
 			activate(0, original);
 			activate(1, changed);
 			std::cerr << "tabs-course:duplicate-reading\n";
 			strip->new_tab_button()->click();
-			wait_for([&] { return strip->tabs().size() == 3U && strip->tabs()[2].Active; }, "plus duplicates exact active view");
+			wait_for_state([&] { return strip->tabs().size() == 3U && strip->tabs()[2].Active; }, "plus duplicates exact active view");
 			expect(reading(*first) == changed, "duplicate preserves exact semantic reading");
 			expect(first->comparison_surface()->select_conversation_line(core::diff_side::right, 1U), "duplicate takes a distinct reading position");
 			const auto duplicateReading = reading(*first);
@@ -817,7 +806,7 @@ auto main(int aArgc, char** aArgv) -> int
 			activate(1, changed);
 			activate(2, duplicateReading);
 			first->close_tab_action()->trigger();
-			wait_for([&] { return strip->tabs().size() == 2U && strip->tabs()[1].Active; }, "close chooses left neighbour at end");
+			wait_for_state([&] { return strip->tabs().size() == 2U && strip->tabs()[1].Active; }, "close chooses left neighbour at end");
 			activate(0, original);
 		} else {
 			const auto& saved = *expectedReadings->Records[0].Tabs;
@@ -827,27 +816,27 @@ auto main(int aArgc, char** aArgv) -> int
 			activate(1, saved.Tabs[1]);
 			activate(0, saved.Tabs[0]);
 			first->close_tab_action()->trigger();
-			wait_for([&] { return strip->tabs().size() == 1U; }, "closing first tab leaves its right neighbour");
+			wait_for_state([&] { return strip->tabs().size() == 1U; }, "closing first tab leaves its right neighbour");
 			first->close_tab_action()->trigger();
-			wait_for([&] { return strip->tabs().empty() && !first->comparison_surface()->current_result(); }, "closing final tab clears its comparison");
+			wait_for_state([&] { return strip->tabs().empty() && !first->comparison_surface()->current_result(); }, "closing final tab clears its comparison");
 			settle(100);
 			expect(strip->tabs().empty(), "late projection does not recreate a closed final tab");
 			auto* files = first->files_tree();
 			if (!files->isVisible()) {
 				first->files_drawer_toggle_action()->trigger();
 			}
-			wait_for([&] { return files->isVisible(); }, "Files drawer is visible for the reopen click");
+			wait_for_state([&] { return files->isVisible(); }, "Files drawer is visible for the reopen click");
 			const auto index = files->tree_model()->index_for_file(*saved.Tabs[0].File);
 			expect(index.isValid() && files->currentIndex() == index, "file cursor remains after last tab closes");
 			const auto point = click_visible_file(*first, index);
 			settle(100);
 			std::cerr << "tabs-reopen count=" << strip->tabs().size() << " result=" << bool(first->comparison_surface()->current_result()) << " click=" << point.x() << "," << point.y() << " target=" << (files->indexAt(point) == index) << '\n';
-			wait_for([&] { return strip->tabs().size() == 1U && first->comparison_surface()->current_result(); }, "clicking the retained file opens a new first tab");
+			wait_for_state([&] { return strip->tabs().size() == 1U && first->comparison_surface()->current_result(); }, "clicking the retained file opens a new first tab");
 		}
 	} else if (readingRace) {
 		home_lists_recent(*owner, firstContext, { 18, 17 });
 		resume_recent(*owner, firstContext, 17);
-		wait_for([&] { return readingGestureDelivered; }, "queued gesture and restoration continuation cross decision barrier", [&] {
+		wait_for_state([&] { return readingGestureDelivered; }, "queued gesture and restoration continuation cross decision barrier", [&] {
 			const auto* surface = first->comparison_surface();
 			const auto status = owner->status(firstContext);
 			const auto work = github_application_fixture_access::diff_work_evidence(*owner, firstContext);
@@ -867,7 +856,7 @@ auto main(int aArgc, char** aArgv) -> int
 		home_lists_recent(*owner, firstContext, { 18, 17 });
 		home_lists_recent(*owner, second, { 18, 17 });
 		resume_recent(*owner, firstContext, 17);
-		wait_for([&] { const auto text = first->home_open_notice()->text(); return !text.isEmpty() && !text.startsWith(QStringLiteral("Resuming")) && text != QString::fromStdString(first->session_panel()->status_text()); }, "unavailable reading reports explicit failure", [&] {
+		wait_for_state([&] { const auto text = first->home_open_notice()->text(); return !text.isEmpty() && !text.startsWith(QStringLiteral("Resuming")) && text != QString::fromStdString(first->session_panel()->status_text()); }, "unavailable reading reports explicit failure", [&] {
 			const auto work = github_application_fixture_access::diff_work_evidence(*owner, firstContext);
 			std::cerr << "unavailable-reading navigation=" << work.NavigationReady << " outstanding=" << work.OutstandingJobs
 				<< " workbench-outstanding=" << work.WorkbenchOutstandingRequests << " result=" << bool(first->comparison_surface()->current_result())
@@ -892,7 +881,7 @@ auto main(int aArgc, char** aArgv) -> int
 		// entry names a pull request the server does not have.
 		home_lists_recent(*owner, firstContext, { 99, 17 });
 		resume_recent(*owner, firstContext, 99);
-		wait_for([&] { const auto text = first->home_open_notice()->text(); return !text.isEmpty() && !text.startsWith(QStringLiteral("Resuming")) && text != QString::fromStdString(first->session_panel()->status_text()); }, "resumed read failure explicitly visible");
+		wait_for_state([&] { const auto text = first->home_open_notice()->text(); return !text.isEmpty() && !text.startsWith(QStringLiteral("Resuming")) && text != QString::fromStdString(first->session_panel()->status_text()); }, "resumed read failure explicitly visible");
 		std::cerr << "resumed-read-error=" << first->home_open_notice()->text().toStdString() << '\n';
 		expect(first->showing_home() && first->home_open_bar()->isEnabled(), "failed resume leaves usable Home");
 		expect(!github_application_fixture_access::large_review_snapshot(*owner, firstContext), "failed resume fabricates no content");
@@ -907,12 +896,12 @@ auto main(int aArgc, char** aArgv) -> int
 		// a failure of anything the reviewer asked for.
 		const auto refused = phase == "missing-server" || phase == "corrupt" || phase == "future";
 		if (refused) {
-			wait_for([&] { const auto text = first->home_open_notice()->text(); return !text.isEmpty() && !text.startsWith(QStringLiteral("Resuming")) && text != QString::fromStdString(first->session_panel()->status_text()); }, "unreadable saved reviews are explicitly visible");
+			wait_for_state([&] { const auto text = first->home_open_notice()->text(); return !text.isEmpty() && !text.startsWith(QStringLiteral("Resuming")) && text != QString::fromStdString(first->session_panel()->status_text()); }, "unreadable saved reviews are explicitly visible");
 			std::cerr << "restoration-error=" << first->home_open_notice()->text().toStdString() << '\n';
 		}
 		settle(600);
 		auto* listed = first->home_recent_list();
-		wait_for([&] { return listed->count() == (phase == "capability" ? 1 : 0); }, "a refused restart lists only what its session admits", [&] { report_recent(*owner, firstContext, "refused"); });
+		wait_for_state([&] { return listed->count() == (phase == "capability" ? 1 : 0); }, "a refused restart lists only what its session admits", [&] { report_recent(*owner, firstContext, "refused"); });
 		std::cerr << "restoration-refusal=" << phase << " notice=" << first->home_open_notice()->text().toStdString() << '\n';
 		expect(refused || first->home_open_notice()->text().isEmpty(), "an unrevalidated grant reports no failed restore");
 		expect(first->showing_home() && first->home_open_bar()->isEnabled(), "refused restart leaves usable Home");
@@ -921,7 +910,7 @@ auto main(int aArgc, char** aArgv) -> int
 	} else if (phase == "auth-stale" || phase == "auth-home") {
 		home_lists_recent(*owner, firstContext, { 18, 17 });
 		resume_recent(*owner, firstContext, 17);
-		wait_for([&] { return github_application_fixture_access::held_window_read_terminals(*owner, firstContext) > 0U; }, "resumed read terminal is held before acceptance");
+		wait_for_state([&] { return github_application_fixture_access::held_window_read_terminals(*owner, firstContext) > 0U; }, "resumed read terminal is held before acceptance");
 		// [[BPR-0795]]. The owner rejected an opening read that stayed on Home
 		// for the whole long read: a read enters Overview's loading state with
 		// its first answers. [[BPR-1200]]: until GitHub has answered for the
@@ -946,7 +935,7 @@ auto main(int aArgc, char** aArgv) -> int
 			// thread. A later queued barrier observes their actual delivery.
 			bool delivered = false;
 			QMetaObject::invokeMethod(&application, [&] { delivered = true; }, Qt::QueuedConnection);
-			wait_for([&] { return delivered; }, "released read terminal reaches decision lane after Home gesture");
+			wait_for_state([&] { return delivered; }, "released read terminal reaches decision lane after Home gesture");
 			const auto snapshot = github_application_fixture_access::large_review_snapshot(*owner, firstContext);
 			std::cerr << "home-after-terminal=" << first->showing_home() << " accepted-snapshot=" << bool(snapshot) << '\n';
 			// [[BPR-2216]]. Home over a reading opened from its row shows Home
@@ -970,7 +959,7 @@ auto main(int aArgc, char** aArgv) -> int
 		// [[BPR-1475]]. The row of the pull request the window already shows
 		// reads it fresh (owner, 2026-10-13; BPR-0987 read nothing again) and
 		// lands on Overview, as a row does.
-		wait_for([&] { return first->session_panel()->status() == core::github_status::pull_request_ready && !first->showing_home(); }, "the opened row settles on its review");
+		wait_for_state([&] { return first->session_panel()->status() == core::github_status::pull_request_ready && !first->showing_home(); }, "the opened row settles on its review");
 		const auto shownReads   = github_application_fixture_access::evidence(*owner).AccountReadCount;
 		const auto shownPreview = owner->status().PublicPreviewRequests;
 		// Review first, so landing on Overview is the row's doing and not a view
@@ -978,12 +967,12 @@ auto main(int aArgc, char** aArgv) -> int
 		first->choose_modality(qt::review_modality::review);
 		expect(first->current_modality() == qt::review_modality::review, "the shown review is in Review before Home");
 		first->home_action()->trigger();
-		wait_for([&] { return first->showing_home(); }, "Home shows over the open review");
+		wait_for_state([&] { return first->showing_home(); }, "Home shows over the open review");
 		open_recent(*owner, firstContext, 17);
-		wait_for([&] { return !first->showing_home() && first->current_modality() == qt::review_modality::overview
-						   && first->session_panel()->status() == core::github_status::pull_request_ready
-						   && (github_application_fixture_access::evidence(*owner).AccountReadCount > shownReads || owner->status().PublicPreviewRequests > shownPreview); },
-				 "a row of the shown pull request reads it fresh and returns to it on Overview");
+		wait_for_state([&] { return !first->showing_home() && first->current_modality() == qt::review_modality::overview
+								 && first->session_panel()->status() == core::github_status::pull_request_ready
+								 && (github_application_fixture_access::evidence(*owner).AccountReadCount > shownReads || owner->status().PublicPreviewRequests > shownPreview); },
+					   "a row of the shown pull request reads it fresh and returns to it on Overview");
 	} else {
 		const auto second = core::bpr_window_context{ firstContext.Profile, core::bpr_window_id{ 2U }, firstContext.Generation };
 		home_lists_recent(*owner, firstContext, { 18, 17 });
@@ -1017,22 +1006,22 @@ auto main(int aArgc, char** aArgv) -> int
 				select_reading(*owner, firstContext, 0, false, false, reading_file_gesture::click);
 				replacementReading = reading(*first);
 				submit(*first, 99);
-				wait_for([&] { return first->session_panel()->status() == core::github_status::pull_request_failed; }, "failed attempted navigation terminates");
+				wait_for_state([&] { return first->session_panel()->status() == core::github_status::pull_request_failed; }, "failed attempted navigation terminates");
 			} else {
 				first->close();
-				wait_for([&] { return owner->windows().size() == 1U; }, "Close retires exact first window");
+				wait_for_state([&] { return owner->windows().size() == 1U; }, "Close retires exact first window");
 				expect(owner->window(firstContext) == nullptr, "closed context retired");
 				first = owner->window(second);
 			}
 		} else {
 			trigger(*first, "newBprWindowAction");
-			wait_for([&] { return owner->windows().size() == 2U; }, "fresh window after restart");
+			wait_for_state([&] { return owner->windows().size() == 2U; }, "fresh window after restart");
 			const auto fresh = core::bpr_window_context{ firstContext.Profile, core::bpr_window_id{ 3U }, core::bpr_window_generation{ 1U } };
 			expect(owner->window(fresh) && owner->window(fresh)->showing_home() && owner->window(fresh)->home_open_notice()->text().isEmpty(), "monotonic new identity stays Home without destination");
 			// [[BPR-0733]]. The list is the profile's, so a fresh window reads
 			// the same entries without acquiring a destination of its own.
 			auto* freshList = owner->window(fresh)->home_recent_list();
-			wait_for([&] { return freshList->isVisible() && recent_numbers(*freshList) == std::vector<int>{ 18, 17 }; }, "fresh window lists the profile's recent reviews", [&] { report_recent(*owner, fresh, "fresh"); });
+			wait_for_state([&] { return freshList->isVisible() && recent_numbers(*freshList) == std::vector<int>{ 18, 17 }; }, "fresh window lists the profile's recent reviews", [&] { report_recent(*owner, fresh, "fresh"); });
 		}
 	}
 	if (anonymous) {
@@ -1050,7 +1039,7 @@ auto main(int aArgc, char** aArgv) -> int
 				// nothing on screen waits for it: a refused restart shows the
 				// same empty Home before and after. Under disk load on Ubuntu
 				// the lookup had not run when this was read once.
-				wait_for([&] { return github_application_fixture_access::evidence(*owner).VaultRetrieveAttempts > 0U; }, "the empty vault is asked at startup");
+				wait_for_state([&] { return github_application_fixture_access::evidence(*owner).VaultRetrieveAttempts > 0U; }, "the empty vault is asked at startup");
 				expect(!github_application_fixture_access::evidence(*owner).CredentialRetrieved, "negative control: empty-vault failed lookup increments raw admission attempts");
 			}
 		}
@@ -1061,7 +1050,7 @@ auto main(int aArgc, char** aArgv) -> int
 	capture(*first, phase);
 	trigger(*first, "quitProfilesAction");
 	if (phase == "auth-orderly-close-race") {
-		wait_for([&] { return github_application_fixture_access::held_restoration_and_close_callbacks(*owner)[1] == 2U; }, "both window services finish while close callbacks remain held");
+		wait_for_state([&] { return github_application_fixture_access::held_restoration_and_close_callbacks(*owner)[1] == 2U; }, "both window services finish while close callbacks remain held");
 		github_application_fixture_access::poll_desktop(*desktop);
 		std::cerr << "ORDERLY_CLOSE_CONTROL held_closes=2 desktop_poll_driven=1\n";
 		releaseRestoration();
@@ -1069,7 +1058,7 @@ auto main(int aArgc, char** aArgv) -> int
 		releaseRestoration    = { };
 		releaseCloseCallbacks = { };
 	}
-	wait_for([&] { return desktop->is_quiescent(); }, "Quit flushes latest destinations and drains services");
+	wait_for_state([&] { return desktop->is_quiescent(); }, "Quit flushes latest destinations and drains services");
 	desktop.reset();
 	if (replacementReading || readingRace) {
 		const auto retained = restoration_store(root)->load({ });

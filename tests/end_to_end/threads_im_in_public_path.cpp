@@ -16,6 +16,7 @@
 // the renders are native.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
 #include "bpr/qt/workbench_window.hpp"
@@ -45,16 +46,7 @@ namespace {
 	using tests::expect;
 	using access = app::detail::github_application_fixture_access;
 
-	void wait_for(const std::function<bool()>& aCondition, const std::string& aMessage)
-	{
-		auto elapsed = QElapsedTimer{ };
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 30000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	void settle()
 	{
@@ -125,18 +117,18 @@ try {
 			application = std::move(*aResult);
 		}
 	});
-	wait_for([&] { return terminal && startup->is_quiescent(); }, "composition starts");
+	wait_for_state([&] { return terminal && startup->is_quiescent(); }, "composition starts");
 	expect(application != nullptr, "startup succeeds");
 	application->show();
 	auto& window = application->window();
 	window.resize(1440, 900);
 	make_active(window);
 	window.github_connect_action()->trigger();
-	wait_for([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
+	wait_for_state([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
 	window.home_open_bar()->setText(QStringLiteral("bpr-fixtures/conversations#418"));
 	window.home_open_action()->trigger();
-	wait_for([&] { return window.overview_page()->projection().has_value(); }, "the pull request opens");
-	wait_for([&] { return access::reveal_fixture_file(*application, "src/adapters/qt/src/conversation_cards_view.cpp") == app::detail::fixture_file_reveal_result::shown; }, "a file is shown in Review");
+	wait_for_state([&] { return window.overview_page()->projection().has_value(); }, "the pull request opens");
+	wait_for_state([&] { return access::reveal_fixture_file(*application, "src/adapters/qt/src/conversation_cards_view.cpp") == app::detail::fixture_file_reveal_result::shown; }, "a file is shown in Review");
 	const auto marked = access::apply_fixture_read_state(*application, "threads-im-in-v1");
 	expect(marked.has_value() && *marked > 0U, "the fixture's read state is recorded through the ledger");
 	settle();
@@ -165,7 +157,7 @@ try {
 
 	// ---- Discuss: the chip, off -------------------------------------------
 	window.choose_modality(qt::review_modality::discuss);
-	wait_for([&] { return cards->feed() && listed().size() > mine.size(); }, "Discuss lists the pull request");
+	wait_for_state([&] { return cards->feed() && listed().size() > mine.size(); }, "Discuss lists the pull request");
 	expect(chip->isVisible() && !chip->isChecked() && chip->text() == QStringLiteral("Threads you're in"), "Threads you're in is in Discuss's band, off");
 	expect(cards->posted_in_count() == 13U && cards->posted_in_unresolved_count() == 11U, "the viewer is in thirteen threads, eleven of them open");
 	expect(chip->accessibleDescription() == QStringLiteral("You have commented in 13 threads, 11 not resolved. Shows only those threads, outdated and resolved ones included"),
@@ -174,7 +166,7 @@ try {
 
 	// ---- On, by pointer: exactly the viewer's threads ----------------------
 	expect(press(window, *chip) == chip, "the press reaches the chip");
-	wait_for([&] { return chip->isChecked() && listed() == mine; }, "on, Discuss lists exactly the thirteen, outdated and resolved ones included");
+	wait_for_state([&] { return chip->isChecked() && listed() == mine; }, "on, Discuss lists exactly the thirteen, outdated and resolved ones included");
 	for (const auto& id : outdated) {
 		expect(listed().contains(id), "an outdated thread of mine is listed: " + id);
 	}
@@ -189,13 +181,13 @@ try {
 
 	// ---- With Hide resolved: what I am in that is still open ---------------
 	expect(press(window, *unresolved) == unresolved, "the press reaches Hide resolved");
-	wait_for([&] { return unresolved->isChecked() && listed() == open; }, "with Hide resolved the two resolved ones leave; the eleven open ones stay");
+	wait_for_state([&] { return unresolved->isChecked() && listed() == open; }, "with Hide resolved the two resolved ones leave; the eleven open ones stay");
 	expect(chip->isChecked(), "the two are separate controls, both on");
 	render(QStringLiteral("after-threads-youre-in-hide-resolved"));
 
 	// ---- Next new comment walks the new ones among them, filters kept -------
 	window.next_new_comment_action()->trigger();
-	wait_for([&] { return !cards->open_thread_id().empty(); }, "next new opens a thread");
+	wait_for_state([&] { return !cards->open_thread_id().empty(); }, "next new opens a thread");
 	expect(open.contains(cards->open_thread_id()) && chip->isChecked() && unresolved->isChecked(), "next new opened one of mine and turned no filter off: " + cards->open_thread_id());
 	render(QStringLiteral("after-threads-youre-in-next-new"));
 	cards->close_thread();
@@ -203,7 +195,7 @@ try {
 
 	// ---- A stranger's thread asked for from Review -------------------------
 	window.choose_modality(qt::review_modality::review);
-	wait_for([&] { return !cards->feed() && listed().contains(t430); }, "Review's Comments shows the file's threads, a stranger's among them");
+	wait_for_state([&] { return !cards->feed() && listed().contains(t430); }, "Review's Comments shows the file's threads, a stranger's among them");
 	{
 		auto* const menu = cards->thread_menu(t430);
 		auto* const show = menu != nullptr ? menu->findChild<QAction*>(QStringLiteral("threadShowInDiscussAction")) : nullptr;
@@ -211,7 +203,7 @@ try {
 		show->trigger();
 		delete menu;
 	}
-	wait_for([&] { return window.current_modality() == qt::review_modality::discuss && cards->open_thread_id() == t430; }, "the thread opens in Discuss");
+	wait_for_state([&] { return window.current_modality() == qt::review_modality::discuss && cards->open_thread_id() == t430; }, "the thread opens in Discuss");
 	expect(!chip->isChecked() && unresolved->isChecked() && panel->notice_label()->text() == QStringLiteral("To show this thread, Discuss turned off Threads you're in."),
 		   "Threads you're in would have hidden it, so Discuss turned it off and says so; Hide resolved stays: " + panel->notice_label()->text().toStdString());
 	render(QStringLiteral("after-threads-youre-in-cleared"));

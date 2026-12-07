@@ -2,6 +2,7 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../../src/app/src/review_submission_fixture.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "account_setup_course.hpp"
 #include "bpr/core/identity_avatar_picture.hpp"
 #include "bpr/core/pull_request_location.hpp"
@@ -97,19 +98,7 @@ namespace {
 	using namespace bpr;
 	using app::detail::github_application_fixture_access;
 	using bpr::tests::expect;
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage, const std::function<void()>& aDiagnostic = { })
-	{
-		auto elapsed = QElapsedTimer{ };
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 15000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		if (!aCondition() && aDiagnostic) {
-			aDiagnostic();
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 	void submit(qt::workbench_window& aWindow, const QString& aText)
 	{
 		if (!aWindow.showing_home()) {
@@ -320,25 +309,25 @@ namespace {
 				owner = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return terminal && startup && startup->is_quiescent(); }, "folder course startup");
+		wait_for_state([&] { return terminal && startup && startup->is_quiescent(); }, "folder course startup");
 		expect(owner != nullptr, "folder course application");
 		auto& window = owner->window();
 		window.show();
 		window.github_connect_action()->trigger();
-		wait_for([&] { return window.github_open_action()->isEnabled(); }, "folder course connection");
+		wait_for_state([&] { return window.github_open_action()->isEnabled(); }, "folder course connection");
 		submit(window, QStringLiteral("https://github.com/bpr-fixtures/large-review/pull/17"));
-		wait_for([&] { return owner->status().EpochStatus == core::epoch_status::ready && window.files_tree()->tree_model()->file_count() == 515U; }, "folder course exact comparison");
+		wait_for_state([&] { return owner->status().EpochStatus == core::epoch_status::ready && window.files_tree()->tree_model()->file_count() == 515U; }, "folder course exact comparison");
 		window.modality()->action(qt::review_modality::review)->trigger();
 		if (!window.files_drawer_toggle_action()->isChecked()) {
 			window.files_drawer_toggle_action()->trigger();
 		}
 		auto* const tree = window.files_tree();
-		wait_for([&] { return tree->isVisible(); }, "folder course uses the visible file drawer");
+		wait_for_state([&] { return tree->isVisible(); }, "folder course uses the visible file drawer");
 		auto* const model   = tree->tree_model();
 		auto* const surface = window.comparison_surface();
 		const auto  file    = core::file_identity_of("src/file_0000.cpp");
 		tree->setCurrentIndex(model->index_for_file(file));
-		wait_for([&] { return surface->current_result() && surface->current_context() && surface->current_context()->Key.File == file && !surface->geometry_pending(); }, "folder course selected source");
+		wait_for_state([&] { return surface->current_result() && surface->current_context() && surface->current_context()->Key.File == file && !surface->geometry_pending(); }, "folder course selected source");
 		const auto context    = surface->current_context();
 		const auto result     = surface->current_result();
 		const auto left       = surface->left_pane()->toPlainText();
@@ -376,7 +365,7 @@ namespace {
 		}
 		capture(window, QStringLiteral("folder-retains-exact-diff.png"));
 		owner->begin_shutdown();
-		wait_for([&] { return owner->status().ShutdownComplete; }, "folder course quiescence");
+		wait_for_state([&] { return owner->status().ShutdownComplete; }, "folder course quiescence");
 	}
 
 	/// [[BPR-1213]]. The constructed nested-folders pull request in the
@@ -398,18 +387,18 @@ namespace {
 				owner = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return terminal && startup && startup->is_quiescent(); }, "nested-folders course startup");
+		wait_for_state([&] { return terminal && startup && startup->is_quiescent(); }, "nested-folders course startup");
 		expect(owner != nullptr, "nested-folders course application");
 		auto& window = owner->window();
 		window.resize(1100, 900);
 		window.show();
 		window.github_connect_action()->trigger();
-		wait_for([&] { return window.github_open_action()->isEnabled(); }, "nested-folders course connection");
+		wait_for_state([&] { return window.github_open_action()->isEnabled(); }, "nested-folders course connection");
 		submit(window, QStringLiteral("https://github.com/bpr-fixtures/nested-folders/pull/21"));
 		auto* const page  = window.overview_page();
 		auto* const view  = page->files_view();
 		auto* const model = page->file_model();
-		wait_for([&] { return page->isVisible() && page->presented() && model->file_count() == 17U; }, "nested-folders pull request opens on Overview with all 17 files");
+		wait_for_state([&] { return page->isVisible() && page->presented() && model->file_count() == 17U; }, "nested-folders pull request opens on Overview with all 17 files");
 		expect(window.current_modality() == qt::review_modality::overview, "the named pull request opens on Overview");
 		const auto folders = QStringList{ QStringLiteral("/"), QStringLiteral("docs"), QStringLiteral("docs/api"), QStringLiteral("docs/api/v2"),
 										  QStringLiteral("src"), QStringLiteral("src/engine"), QStringLiteral("src/engine/shaders"),
@@ -522,7 +511,7 @@ namespace {
 			   "each folder keeps its files in order");
 		unchanged();
 		owner->begin_shutdown();
-		wait_for([&] { return owner->status().ShutdownComplete; }, "nested-folders course quiescence");
+		wait_for_state([&] { return owner->status().ShutdownComplete; }, "nested-folders course quiescence");
 	}
 
 	/// [[BPR-1089]]. The Conventional Comments pull request on the Overview it
@@ -547,14 +536,14 @@ namespace {
 				owner = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return terminal && startup && startup->is_quiescent(); }, "overview-feedback course startup");
+		wait_for_state([&] { return terminal && startup && startup->is_quiescent(); }, "overview-feedback course startup");
 		expect(owner != nullptr, "overview-feedback course application");
 		auto& window = owner->window();
 		window.resize(1400, 900);
 		window.show();
 		window.github_connect_action()->trigger();
-		wait_for([&] { return window.github_status_text() == "GitHub account connected." && window.github_open_action()->isEnabled(); },
-				 "overview-feedback course connection, signed in, so the pull request is read as the fixture account");
+		wait_for_state([&] { return window.github_status_text() == "GitHub account connected." && window.github_open_action()->isEnabled(); },
+					   "overview-feedback course connection, signed in, so the pull request is read as the fixture account");
 		submit(window, QStringLiteral("https://github.com/bpr-fixtures/nested-folders/pull/21"));
 		auto* const page  = window.overview_page();
 		auto* const view  = page->files_view();
@@ -565,8 +554,8 @@ namespace {
 		const auto counted = [&](const std::uint8_t aColumns, const core::feedback_resolution_mode aMode) {
 			return model->feedback().has_value() && model->feedback()->Request.Columns.Count == aColumns && model->feedback()->Request.Mode == aMode;
 		};
-		wait_for([&] { return page->isVisible() && page->presented() && model->file_count() == 17U && counted(0U, core::feedback_resolution_mode::unresolved); },
-				 "the pull request opens on Overview and the composition counts its conversations");
+		wait_for_state([&] { return page->isVisible() && page->presented() && model->file_count() == 17U && counted(0U, core::feedback_resolution_mode::unresolved); },
+					   "the pull request opens on Overview and the composition counts its conversations");
 		// No chips: the bubble counts every open conversation; six threads, all
 		// native and labelled, so nothing is uncertain.
 		expect(cell("src/engine/renderer.cpp").data().toString() == QStringLiteral("Comments 2") && cell("src/main.cpp").data().toString() == QStringLiteral("Comments 1")
@@ -599,9 +588,9 @@ namespace {
 		auto* const editor = window.label_columns_editor();
 		expect(editor != nullptr, "Comments offers the Overview chips");
 		editor->item_of(core::feedback_label::issue)->setCheckState(Qt::Checked);
-		wait_for([&] { return counted(1U, core::feedback_resolution_mode::unresolved); }, "a chip ticked in Settings reaches the Overview through the profile's setting");
+		wait_for_state([&] { return counted(1U, core::feedback_resolution_mode::unresolved); }, "a chip ticked in Settings reaches the Overview through the profile's setting");
 		editor->item_of(core::feedback_label::nitpick)->setCheckState(Qt::Checked);
-		wait_for([&] { return counted(2U, core::feedback_resolution_mode::unresolved); }, "a second chip reaches the Overview");
+		wait_for_state([&] { return counted(2U, core::feedback_resolution_mode::unresolved); }, "a second chip reaches the Overview");
 		expect(cell("src/engine/renderer.cpp").data().toString() == QStringLiteral("issue 1 · Other 1") && cell("src/main.cpp").data().toString() == QStringLiteral("nitpick 1")
 				   && cell("src/ui/widgets/button.cpp").data().toString() == QStringLiteral("Other 1"),
 			   "renderer.cpp: issue 1 and Other 1 (the suggestion); main.cpp: nitpick 1; button.cpp: Other 1 (the chore)");
@@ -629,8 +618,8 @@ namespace {
 			}
 			return ids;
 		};
-		wait_for([&] { return window.current_modality() == qt::review_modality::discuss && panel->listing().has_value() && listed() == std::set<std::string>{ "review-thread:PRRT_cc_1" }; },
-				 "Discuss lists exactly renderer.cpp's open issue");
+		wait_for_state([&] { return window.current_modality() == qt::review_modality::discuss && panel->listing().has_value() && listed() == std::set<std::string>{ "review-thread:PRRT_cc_1" }; },
+					   "Discuss lists exactly renderer.cpp's open issue");
 		expect(panel->listing_caption()->text() == QStringLiteral("issue · open · src/engine/renderer.cpp — 1 thread") && panel->cards()->hasFocus(),
 			   "under a caption naming the count, with focus on the list");
 		capture(window, QStringLiteral("overview-feedback-drill-down.png"));
@@ -651,8 +640,8 @@ namespace {
 		pressKey(Qt::Key_Tab);
 		expect(page->focused_chip() && page->focused_chip()->Kind == qt::overview_comment_chip::kind::other && view->hasFocus(), "and on to Other, in the files");
 		pressKey(Qt::Key_Return);
-		wait_for([&] { return window.current_modality() == qt::review_modality::discuss && listed() == std::set<std::string>{ "review-thread:PRRT_cc_2" }; },
-				 "Enter on Other lists exactly the suggestion thread");
+		wait_for_state([&] { return window.current_modality() == qt::review_modality::discuss && listed() == std::set<std::string>{ "review-thread:PRRT_cc_2" }; },
+					   "Enter on Other lists exactly the suggestion thread");
 		local("Settings' chips, the pointer and keyboard drill-downs");
 		// A read receipt on the open issue changes no count and no resolution.
 		expect(github_application_fixture_access::mark_fixture_read_through(*owner, "review-thread:PRRT_cc_1", "review-comment:PRRC_cc_1_4"), "the issue's conversation is marked read through its last post");
@@ -669,14 +658,14 @@ namespace {
 		QApplication::processEvents();
 		QApplication::sendEvent(view->viewport(), &press);
 		QApplication::sendEvent(view->viewport(), &release);
-		wait_for([&] { return listed() == std::set<std::string>{ "review-thread:PRRT_cc_1" }; }, "the issue is listed again");
+		wait_for_state([&] { return listed() == std::set<std::string>{ "review-thread:PRRT_cc_1" }; }, "the issue is listed again");
 		local("listing the issue again");
 		// The thread is resolved on the website; a public Refresh reads it.
 		const auto beforeResolve = feedback();
 		github_application_fixture_access::stage_server_root(*owner, "PRRT_cc_1", std::nullopt, true);
 		window.github_refresh_action()->trigger();
-		wait_for([&] { return listed().empty() && panel->listing_caption()->text().endsWith(QStringLiteral("— 0 threads")); },
-				 "after the resolve, the open issue count lists nothing, and says so", [&] { std::cerr << "caption=" << panel->listing_caption()->text().toStdString() << " included=" << model->feedback()->PullRequest.Counts.Included << " status=" << window.github_status_text() << " refresh=" << window.github_refresh_action()->isEnabled() << '\n'; });
+		wait_for_state([&] { return listed().empty() && panel->listing_caption()->text().endsWith(QStringLiteral("— 0 threads")); },
+					   "after the resolve, the open issue count lists nothing, and says so", [&] { std::cerr << "caption=" << panel->listing_caption()->text().toStdString() << " included=" << model->feedback()->PullRequest.Counts.Included << " status=" << window.github_status_text() << " refresh=" << window.github_refresh_action()->isEnabled() << '\n'; });
 		expect(panel->cards()->hasFocus() && window.current_modality() == qt::review_modality::discuss, "the refresh moved no focus");
 		// [[BPR-1094]]. The resolve reads no body again and tallies again only
 		// the pull request, renderer.cpp and its two folders.
@@ -692,7 +681,7 @@ namespace {
 			   "the Overview counts the resolved issue nowhere in Open, and the current cell is kept");
 		// All: the resolved issue is back, with its breakdown.
 		page->all_counts_button()->click();
-		wait_for([&] { return counted(2U, core::feedback_resolution_mode::all); }, "All is counted from the kept buckets");
+		wait_for_state([&] { return counted(2U, core::feedback_resolution_mode::all); }, "All is counted from the kept buckets");
 		expect(cell("src/engine/renderer.cpp").data(Qt::AccessibleTextRole).toString() == QStringLiteral("issue 1 (1 resolved), Other 1 (1 open) threads"),
 			   "All counts the resolved issue and says its state");
 		capture(window, QStringLiteral("overview-feedback-all.png"));
@@ -701,8 +690,8 @@ namespace {
 		const auto beforeEdit = feedback();
 		github_application_fixture_access::stage_server_root(*owner, "PRRT_cc_2", std::string{ "issue (non-blocking): Clamp the width to at least one pixel." }, std::nullopt);
 		window.github_refresh_action()->trigger();
-		wait_for([&] { return cell("src/engine/renderer.cpp").data(Qt::AccessibleTextRole).toString() == QStringLiteral("issue 2 (1 open, 1 resolved) threads"); },
-				 "a website label edit moves the conversation from Other to issue", [&] { std::cerr << "cell=" << cell("src/engine/renderer.cpp").data(Qt::AccessibleTextRole).toString().toStdString() << '\n'; });
+		wait_for_state([&] { return cell("src/engine/renderer.cpp").data(Qt::AccessibleTextRole).toString() == QStringLiteral("issue 2 (1 open, 1 resolved) threads"); },
+					   "a website label edit moves the conversation from Other to issue", [&] { std::cerr << "cell=" << cell("src/engine/renderer.cpp").data(Qt::AccessibleTextRole).toString().toStdString() << '\n'; });
 		// [[BPR-1094]]. A root edit parses that one body and tallies again
 		// only the scopes it reaches; every other body is reused.
 		const auto afterEdit = feedback();
@@ -713,7 +702,7 @@ namespace {
 				   && afterEdit.ScopesRetallied == beforeEdit.ScopesRetallied + 4U,
 			   "a website root edit parses one body and tallies again exactly the pull request, the file and its two folders");
 		owner->begin_shutdown();
-		wait_for([&] { return owner->status().ShutdownComplete; }, "overview-feedback course quiescence");
+		wait_for_state([&] { return owner->status().ShutdownComplete; }, "overview-feedback course quiescence");
 	}
 
 	// RFC-BPR-0084. markdown-images-v1 through the real composition: the
@@ -736,13 +725,13 @@ namespace {
 				owner = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return terminal && startup && startup->is_quiescent(); }, "markdown-images course startup");
+		wait_for_state([&] { return terminal && startup && startup->is_quiescent(); }, "markdown-images course startup");
 		expect(owner != nullptr, "markdown-images course application");
 		auto& window = owner->window();
 		window.resize(1400, 1000);
 		window.show();
 		window.github_connect_action()->trigger();
-		wait_for([&] { return window.github_status_text() == "GitHub account connected." && window.github_open_action()->isEnabled(); }, "markdown-images course connection");
+		wait_for_state([&] { return window.github_status_text() == "GitHub account connected." && window.github_open_action()->isEnabled(); }, "markdown-images course connection");
 		submit(window, QStringLiteral("https://github.com/bpr-fixtures/nested-folders/pull/21"));
 		auto* const body  = window.overview_page()->body_view();
 		const auto  state = [](const qt::markdown_body_view& aView, const std::size_t aIndex) {
@@ -752,7 +741,7 @@ namespace {
 			const auto& images = aView.image_store()->images();
 			return !images.empty() && std::ranges::none_of(images, [](const auto& aImage) { return aImage.State == core::markdown_image_state::loading; });
 		};
-		wait_for([&] { return body->isVisible() && settled(*body); }, "every description image has an answer", [&] {
+		wait_for_state([&] { return body->isVisible() && settled(*body); }, "every description image has an answer", [&] {
 			for (const auto& image : body->image_store()->images()) {
 				std::cerr << "image " << image.Ordinal << " " << image.Source.toStdString() << " state=" << static_cast<int>(image.State) << '\n';
 			} });
@@ -793,11 +782,11 @@ namespace {
 			return nullptr;
 		};
 		cards->open_thread("issue-comment:IC_mi_1");
-		wait_for([&] { return post("Narrow layout") != nullptr && settled(*post("Narrow layout")); }, "the first comment's image has an answer");
+		wait_for_state([&] { return post("Narrow layout") != nullptr && settled(*post("Narrow layout")); }, "the first comment's image has an answer");
 		expect(state(*post("Narrow layout"), 0U) == core::markdown_image_state::loaded, "a comment's attachment loads");
 		capture(window, QStringLiteral("markdown-images-comment-1.png"));
 		cards->open_thread("issue-comment:IC_mi_2");
-		wait_for([&] { return post("Spinner while it loads") != nullptr && settled(*post("Spinner while it loads")); }, "the second comment's images have answers");
+		wait_for_state([&] { return post("Spinner while it loads") != nullptr && settled(*post("Spinner while it loads")); }, "the second comment's images have answers");
 		expect(state(*post("Spinner while it loads"), 0U) == core::markdown_image_state::loaded && state(*post("Spinner while it loads"), 1U) == core::markdown_image_state::failed,
 			   "a comment's GIF loads and the gone image fails to its placeholder");
 		expect(post("Spinner while it loads")->rendered_view()->toPlainText().contains(QStringLiteral("[Image: Missing image — open image link]")), "the gone image keeps the original placeholder");
@@ -805,7 +794,7 @@ namespace {
 
 		// Reopening a comment answers from the cache within the same turns.
 		cards->open_thread("issue-comment:IC_mi_1");
-		wait_for([&] { return post("Narrow layout") != nullptr && settled(*post("Narrow layout")); }, "the reopened comment's image is answered from the cache");
+		wait_for_state([&] { return post("Narrow layout") != nullptr && settled(*post("Narrow layout")); }, "the reopened comment's image is answered from the cache");
 		expect(state(*post("Narrow layout"), 0U) == core::markdown_image_state::loaded, "the reopened comment's attachment shows again");
 		// [[BPR-1807]], [[BPR-1818]]. The shared performer also serves avatars.
 		// Admit only this fixture's generated avatar references, account for
@@ -840,7 +829,7 @@ namespace {
 		expect(first.MarkdownImageResolutions >= 1U && first.MarkdownImageFetches >= 12U, "the first run resolved and fetched its images");
 		expect(first.AvatarImageFetches > 0U, "avatar traffic is observed separately from body images");
 		owner->begin_shutdown();
-		wait_for([&] { return owner->status().ShutdownComplete; }, "markdown-images course quiescence");
+		wait_for_state([&] { return owner->status().ShutdownComplete; }, "markdown-images course quiescence");
 		owner.reset();
 
 		// RFC-BPR-0084 AC06. A restart on the same profile shows what decoded
@@ -852,16 +841,16 @@ namespace {
 				owner = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return terminal && restart && restart->is_quiescent(); }, "markdown-images restart");
+		wait_for_state([&] { return terminal && restart && restart->is_quiescent(); }, "markdown-images restart");
 		expect(owner != nullptr, "markdown-images restarted application");
 		auto& again = owner->window();
 		again.resize(1400, 1000);
 		again.show();
 		again.github_connect_action()->trigger();
-		wait_for([&] { return again.github_status_text() == "GitHub account connected." && again.github_open_action()->isEnabled(); }, "markdown-images restart connection");
+		wait_for_state([&] { return again.github_status_text() == "GitHub account connected." && again.github_open_action()->isEnabled(); }, "markdown-images restart connection");
 		submit(again, QStringLiteral("https://github.com/bpr-fixtures/nested-folders/pull/21"));
 		auto* const reread = again.overview_page()->body_view();
-		wait_for([&] { return reread->isVisible() && settled(*reread); }, "every description image has an answer after the restart");
+		wait_for_state([&] { return reread->isVisible() && settled(*reread); }, "every description image has an answer after the restart");
 		for (const auto index : { 0U, 1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U, 9U }) {
 			expect(state(*reread, index) == core::markdown_image_state::loaded, "a cached image shows after the restart");
 		}
@@ -869,13 +858,13 @@ namespace {
 		// independent lanes. Observe the fixture's uncached avatar request
 		// before snapshotting its evidence; neither lane may hide body work
 		// or an unattributed fetch while the other is still answering.
-		wait_for([&] {
+		wait_for_state([&] {
 			const auto observed = github_application_fixture_access::evidence(*owner);
 			expect(accounted(observed), "every fetch remains attributed while the avatar probe answers");
 			expect(observed.MarkdownImageFetches == 0U && observed.MarkdownImageResolutions == 0U, "the avatar wait performs no cached-body work");
 			return observed.AvatarImageFetches > 0U;
 		},
-				 "the restart's independent avatar request is observed");
+					   "the restart's independent avatar request is observed");
 		const auto second = github_application_fixture_access::evidence(*owner);
 		expect(accounted(second), "every restart fetch is attributed without ignoring unknown activity");
 		if (second.MarkdownImageFetches != 0U || second.MarkdownImageResolutions != 0U) {
@@ -898,12 +887,12 @@ namespace {
 			return found;
 		};
 		option("markdownImagesOff")->click();
-		wait_for([&] { return !reread->images_shown(); }, "Don't load reaches the description");
+		wait_for_state([&] { return !reread->images_shown(); }, "Don't load reaches the description");
 		expect(reread->rendered_view()->toPlainText().contains(QStringLiteral("[Image: The summary before the change — open image link]")), "the description's images are placeholders");
 		again.choose_modality(qt::review_modality::discuss);
 		auto* const againCards = again.conversation_panel()->cards();
 		againCards->open_thread("issue-comment:IC_mi_2");
-		wait_for([&] {
+		wait_for_state([&] {
 			auto* const open = againCards->open_card();
 			if (open == nullptr) {
 				return false;
@@ -916,14 +905,14 @@ namespace {
 			}
 			return false;
 		},
-				 "a comment opened with Don't load shows placeholders");
+					   "a comment opened with Don't load shows placeholders");
 		const auto off = github_application_fixture_access::evidence(*owner);
 		expect(off.MarkdownImageFetches == 0U && off.MarkdownImageResolutions == 0U, "Don't load asks GitHub for nothing, even for a comment never seen since the restart");
 		option("markdownImagesLoad")->click();
 		again.choose_modality(qt::review_modality::overview);
-		wait_for([&] { return reread->images_shown() && settled(*reread) && state(*reread, 0U) == core::markdown_image_state::loaded; }, "Load shows the images again");
+		wait_for_state([&] { return reread->images_shown() && settled(*reread) && state(*reread, 0U) == core::markdown_image_state::loaded; }, "Load shows the images again");
 		owner->begin_shutdown();
-		wait_for([&] { return owner->status().ShutdownComplete; }, "markdown-images restart quiescence");
+		wait_for_state([&] { return owner->status().ShutdownComplete; }, "markdown-images restart quiescence");
 	}
 
 	// [[BPR-1589]]. status-attention-v1 read by tbutler: the Status drawer
@@ -946,21 +935,21 @@ namespace {
 				owner = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return terminal && startup && startup->is_quiescent(); }, "status-attention course startup");
+		wait_for_state([&] { return terminal && startup && startup->is_quiescent(); }, "status-attention course startup");
 		expect(owner != nullptr, "status-attention course application");
 		auto& window = owner->window();
 		window.resize(1400, 900);
 		window.show();
 		window.github_connect_action()->trigger();
-		wait_for([&] { return window.github_status_text() == "GitHub account connected." && window.github_open_action()->isEnabled(); }, "status-attention course connection");
+		wait_for_state([&] { return window.github_status_text() == "GitHub account connected." && window.github_open_action()->isEnabled(); }, "status-attention course connection");
 		submit(window, QStringLiteral("https://github.com/bpr-fixtures/nested-folders/pull/21"));
 		auto* const page = window.overview_page();
-		wait_for([&] { return page->isVisible() && page->presented() && page->new_threads() != 0U; }, "the pull request opens on Overview with its threads' read state");
+		wait_for_state([&] { return page->isVisible() && page->presented() && page->new_threads() != 0U; }, "the pull request opens on Overview with its threads' read state");
 		expect(page->role_line()->primary() == QStringLiteral("Reviewer · changes requested") && page->role_line()->chips() == QStringList{ QStringLiteral("Mentioned") },
 			   "my role is decided from the snapshot: my latest review leads, the description's mention follows as a chip");
 		// [[BPR-2456]]. The ledger supplies the waiting replies after the
 		// snapshot. Only one of the fixture's two replies is unresolved.
-		wait_for([&] { return page->attention_rows().size() >= 2; }, "Needs attention shows its check and reply rows");
+		wait_for_state([&] { return page->attention_rows().size() >= 2; }, "Needs attention shows its check and reply rows");
 		const auto rows = page->attention_rows();
 		expect(rows.size() == 2 && rows[0] == QStringLiteral("2 checks failed\nbuild-linux, lint") && rows[1] == QStringLiteral("1 new reply to you\nFrom fixture-author"),
 			   "Needs attention names the two failed checks and the author's unresolved reply: " + rows.join(QStringLiteral(" | ")).toStdString());
@@ -976,7 +965,7 @@ namespace {
 		QApplication::processEvents();
 		expect(window.current_modality() == qt::review_modality::threads && window.finder()->filters().OnlyNew, "Go to them opens Threads with Only new on");
 		owner->begin_shutdown();
-		wait_for([&] { return owner->status().ShutdownComplete; }, "status-attention quiescence");
+		wait_for_state([&] { return owner->status().ShutdownComplete; }, "status-attention quiescence");
 	}
 
 	// [[BPR-1089]]. The owner's Overview look opens overview-labels-v1: 34
@@ -998,13 +987,13 @@ namespace {
 				owner = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return terminal && startup && startup->is_quiescent(); }, "overview-labels course startup");
+		wait_for_state([&] { return terminal && startup && startup->is_quiescent(); }, "overview-labels course startup");
 		expect(owner != nullptr, "overview-labels course application");
 		auto& window = owner->window();
 		window.resize(1400, 900);
 		window.show();
 		window.github_connect_action()->trigger();
-		wait_for([&] { return window.github_status_text() == "GitHub account connected." && window.github_open_action()->isEnabled(); }, "overview-labels course connection");
+		wait_for_state([&] { return window.github_status_text() == "GitHub account connected." && window.github_open_action()->isEnabled(); }, "overview-labels course connection");
 		submit(window, QStringLiteral("https://github.com/bpr-fixtures/nested-folders/pull/21"));
 		auto* const page  = window.overview_page();
 		auto* const model = page->file_model();
@@ -1014,8 +1003,8 @@ namespace {
 		const auto counted = [&](const std::uint8_t aColumns, const core::feedback_resolution_mode aMode) {
 			return model->feedback().has_value() && model->feedback()->Request.Columns.Count == aColumns && model->feedback()->Request.Mode == aMode;
 		};
-		wait_for([&] { return page->isVisible() && page->presented() && model->file_count() == 17U && counted(0U, core::feedback_resolution_mode::unresolved); },
-				 "the pull request opens on Overview with its conversations counted");
+		wait_for_state([&] { return page->isVisible() && page->presented() && model->file_count() == 17U && counted(0U, core::feedback_resolution_mode::unresolved); },
+					   "the pull request opens on Overview with its conversations counted");
 		// No chips: 27 open threads (34, seven resolved); ? holds the three pull
 		// request comments and two review summaries (no resolution) and the
 		// link-first file comment (label unreadable).
@@ -1032,7 +1021,7 @@ namespace {
 		for (const auto label : { core::feedback_label::issue, core::feedback_label::question, core::feedback_label::suggestion }) {
 			editor->item_of(label)->setCheckState(Qt::Checked);
 			++ticked;
-			wait_for([&] { return counted(ticked, core::feedback_resolution_mode::unresolved); }, "each chip ticked in Settings reaches the Overview");
+			wait_for_state([&] { return counted(ticked, core::feedback_resolution_mode::unresolved); }, "each chip ticked in Settings reaches the Overview");
 		}
 		const auto folder = model->index_for_path(QStringLiteral("src/engine/renderer.cpp")).parent().siblingAtColumn(qt::overview_file_model::comments_column);
 		expect(cell("src/engine/renderer.cpp").data().toString() == QStringLiteral("issue 2 · question 1 · Other 2")
@@ -1074,7 +1063,7 @@ namespace {
 			}
 		}
 		page->all_counts_button()->click();
-		wait_for([&] { return counted(3U, core::feedback_resolution_mode::all); }, "All is counted");
+		wait_for_state([&] { return counted(3U, core::feedback_resolution_mode::all); }, "All is counted");
 		expect(cell("src/engine/renderer.cpp").data(Qt::AccessibleTextRole).toString()
 					   == QStringLiteral("issue 2 (2 open), question 1 (1 open), suggestion 1 (1 resolved), Other 3 (2 open, 1 resolved) threads")
 				   && remainder(Qt::AccessibleTextRole) == QStringLiteral("issue 3 (1 open, 2 not resolvable), question 1 (1 not resolvable), Other 2 (2 not resolvable) threads"),
@@ -1106,12 +1095,12 @@ namespace {
 		(*issueEntry)->trigger();
 		menu->close();
 		window.activateWindow();
-		wait_for([&] { return QApplication::activeWindow() == &window; }, "the window is active again once the menu closes");
+		wait_for_state([&] { return QApplication::activeWindow() == &window; }, "the window is active again once the menu closes");
 		// Discuss's caption leads with the count's own mark and its × follows
 		// the words, not the far edge.
 		auto* const panel = window.conversation_panel();
-		wait_for([&] { return window.current_modality() == qt::review_modality::discuss && panel->listing().has_value() && panel->listing()->size() == 2U; },
-				 "renderer.cpp's two open issues are listed");
+		wait_for_state([&] { return window.current_modality() == qt::review_modality::discuss && panel->listing().has_value() && panel->listing()->size() == 2U; },
+					   "renderer.cpp's two open issues are listed");
 		const auto* const mark  = panel->findChild<QLabel*>(QStringLiteral("conversationListingMark"));
 		const auto* const clear = panel->findChild<QToolButton*>(QStringLiteral("conversationClearListing"));
 		expect(mark != nullptr && mark->isVisible() && !mark->pixmap().isNull() && mark->geometry().right() < panel->listing_caption()->geometry().left(),
@@ -1121,7 +1110,7 @@ namespace {
 			// The Label key, the drill-down's caption and the Settings section,
 			// each in every theme, for the look.
 			page->open_counts_button()->click();
-			wait_for([&] { return counted(3U, core::feedback_resolution_mode::unresolved); }, "Open again for the look");
+			wait_for_state([&] { return counted(3U, core::feedback_resolution_mode::unresolved); }, "Open again for the look");
 			for (const auto& [mode, theme] : themes) {
 				expect(github_application_fixture_access::apply_appearance_gesture(*owner, mode, 4U), "Settings applies each theme");
 				window.choose_modality(qt::review_modality::overview);
@@ -1138,7 +1127,7 @@ namespace {
 				QMouseEvent release{ QEvent::MouseButtonRelease, point, page->files_view()->viewport()->mapToGlobal(point), Qt::LeftButton, Qt::NoButton, Qt::NoModifier };
 				QApplication::sendEvent(page->files_view()->viewport(), &press);
 				QApplication::sendEvent(page->files_view()->viewport(), &release);
-				wait_for([&] { return window.current_modality() == qt::review_modality::discuss && window.conversation_panel()->listing().has_value(); }, "the issue chip lists in Discuss");
+				wait_for_state([&] { return window.current_modality() == qt::review_modality::discuss && window.conversation_panel()->listing().has_value(); }, "the issue chip lists in Discuss");
 				capture(window, QStringLiteral("overview-labels-discuss-%1.png").arg(QString::fromLatin1(theme)));
 				auto* const settings = window.settings();
 				expect(settings != nullptr && editor->window() == settings, "the Overview chips live in Settings");
@@ -1157,7 +1146,7 @@ namespace {
 			}
 		}
 		owner->begin_shutdown();
-		wait_for([&] { return owner->status().ShutdownComplete; }, "overview-labels course quiescence");
+		wait_for_state([&] { return owner->status().ShutdownComplete; }, "overview-labels course quiescence");
 	}
 
 	// [[BPR-1337]]. Discuss's top section on overview-labels-v1 at 1440x900:
@@ -1179,34 +1168,34 @@ namespace {
 				owner = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return terminal && startup && startup->is_quiescent(); }, "discuss-top course startup");
+		wait_for_state([&] { return terminal && startup && startup->is_quiescent(); }, "discuss-top course startup");
 		expect(owner != nullptr, "discuss-top course application");
 		auto& window = owner->window();
 		window.resize(1440, 900);
 		window.show();
 		window.github_connect_action()->trigger();
-		wait_for([&] { return window.github_status_text() == "GitHub account connected." && window.github_open_action()->isEnabled(); }, "discuss-top course connection");
+		wait_for_state([&] { return window.github_status_text() == "GitHub account connected." && window.github_open_action()->isEnabled(); }, "discuss-top course connection");
 		submit(window, QStringLiteral("https://github.com/bpr-fixtures/nested-folders/pull/21"));
 		auto* const page  = window.overview_page();
 		auto* const model = page->file_model();
-		wait_for([&] { return page->isVisible() && page->presented() && model->file_count() == 17U && model->feedback().has_value(); },
-				 "the pull request opens on Overview with its conversations counted");
+		wait_for_state([&] { return page->isVisible() && page->presented() && model->file_count() == 17U && model->feedback().has_value(); },
+					   "the pull request opens on Overview with its conversations counted");
 		auto* const panel = window.conversation_panel();
 		window.choose_modality(qt::review_modality::discuss);
-		wait_for([&] { return window.current_modality() == qt::review_modality::discuss && panel->discuss() && panel->cards()->thread_count() == 39U; },
-				 "Discuss lists every conversation of the pull request",
-				 [&] { std::cerr << "threads=" << panel->cards()->thread_count() << '\n'; });
+		wait_for_state([&] { return window.current_modality() == qt::review_modality::discuss && panel->discuss() && panel->cards()->thread_count() == 39U; },
+					   "Discuss lists every conversation of the pull request",
+					   [&] { std::cerr << "threads=" << panel->cards()->thread_count() << '\n'; });
 		auto* const band  = panel->discuss_controls();
 		auto* const clear = panel->findChild<QToolButton*>(QStringLiteral("conversationClearFilters"));
 		const auto  box   = [&](const QWidget* aControl) { return QRect{ aControl->mapTo(band, QPoint{ 0, 0 }), aControl->size() }; };
 		// [[BPR-1337]]. The band is the page's top: one row, the counts and
 		// Clear at its right end, and the ordinary availability count said by
 		// the counts rather than on a line of its own.
-		wait_for([&] { return band->isVisible() && band->height() <= 50 && box(panel->scope_whole_pull_request_button()).left() == 12
-						   && band->width() - box(clear).right() - 1 == 16 && box(panel->discuss_summary()).right() < box(clear).left(); },
-				 "Discuss's top is one band with the counts and Clear at its right end",
-				 [&] { std::cerr << "band=" << band->width() << 'x' << band->height() << " whole=" << box(panel->scope_whole_pull_request_button()).left()
-								 << " clear=" << box(clear).left() << '-' << box(clear).right() << " summary=" << box(panel->discuss_summary()).right() << '\n'; });
+		wait_for_state([&] { return band->isVisible() && band->height() <= 50 && box(panel->scope_whole_pull_request_button()).left() == 12
+								 && band->width() - box(clear).right() - 1 == 16 && box(panel->discuss_summary()).right() < box(clear).left(); },
+					   "Discuss's top is one band with the counts and Clear at its right end",
+					   [&] { std::cerr << "band=" << band->width() << 'x' << band->height() << " whole=" << box(panel->scope_whole_pull_request_button()).left()
+									   << " clear=" << box(clear).left() << '-' << box(clear).right() << " summary=" << box(panel->discuss_summary()).right() << '\n'; });
 		expect(!panel->availability_label()->isVisible() && panel->discuss_summary()->toolTip().contains(QStringLiteral("34 review threads available.")),
 			   "the availability count is the counts' tooltip");
 		expect(panel->discuss_summary()->text() == QStringLiteral("39 threads, 27 unresolved, 0 new")
@@ -1234,14 +1223,14 @@ namespace {
 		auto* const fileChoice = panel->findChild<QComboBox*>(QStringLiteral("conversationFileScope"));
 		expect(fileChoice != nullptr && fileChoice->findText(QStringLiteral("src/engine/renderer.cpp")) >= 0, "renderer.cpp can be chosen");
 		fileChoice->setCurrentIndex(fileChoice->findText(QStringLiteral("src/engine/renderer.cpp")));
-		wait_for([&] { return panel->cards()->scope() == qt::cards_scope::this_file && panel->cards()->thread_count() == 7U; }, "one file's seven conversations",
-				 [&] {
-					 std::cerr << "threads=" << panel->cards()->thread_count() << " folded=" << panel->cards()->folded_count() << '\n';
-					 for (const auto& card : panel->cards()->cards()) {
-						 std::cerr << "card: id=" << card.Id << " draft=" << card.Draft << " resolved=" << card.Resolved << " unread=" << card.UnreadCount << " kind=" << card.Kind.toStdString()
-								   << " path=" << card.Path.toStdString() << '\n';
-					 }
-				 });
+		wait_for_state([&] { return panel->cards()->scope() == qt::cards_scope::this_file && panel->cards()->thread_count() == 7U; }, "one file's seven conversations",
+					   [&] {
+						   std::cerr << "threads=" << panel->cards()->thread_count() << " folded=" << panel->cards()->folded_count() << '\n';
+						   for (const auto& card : panel->cards()->cards()) {
+							   std::cerr << "card: id=" << card.Id << " draft=" << card.Draft << " resolved=" << card.Resolved << " unread=" << card.UnreadCount << " kind=" << card.Kind.toStdString()
+										 << " path=" << card.Path.toStdString() << '\n';
+						   }
+					   });
 		look("file");
 		panel->filter_unresolved_button()->click();
 		QApplication::processEvents();
@@ -1252,7 +1241,7 @@ namespace {
 		const auto issue  = model->index_for_path(QStringLiteral("src/engine/renderer.cpp")).siblingAtColumn(qt::overview_file_model::comments_column);
 		auto*      editor = window.label_columns_editor();
 		editor->item_of(core::feedback_label::issue)->setCheckState(Qt::Checked);
-		wait_for([&] { return model->feedback().has_value() && model->feedback()->Request.Columns.Count == 1U; }, "the issue chip reaches the Overview");
+		wait_for_state([&] { return model->feedback().has_value() && model->feedback()->Request.Columns.Count == 1U; }, "the issue chip reaches the Overview");
 		QApplication::processEvents();
 		const auto  chips = qt::overview_comment_chips(*model->feedback_at(issue), page->files_view()->visualRect(issue), page->files_view()->font());
 		const auto  point = chips.front().Box.center();
@@ -1260,8 +1249,8 @@ namespace {
 		QMouseEvent release{ QEvent::MouseButtonRelease, point, page->files_view()->viewport()->mapToGlobal(point), Qt::LeftButton, Qt::NoButton, Qt::NoModifier };
 		QApplication::sendEvent(page->files_view()->viewport(), &press);
 		QApplication::sendEvent(page->files_view()->viewport(), &release);
-		wait_for([&] { return window.current_modality() == qt::review_modality::discuss && panel->listing().has_value() && panel->listing()->size() == 2U; },
-				 "renderer.cpp's two open issues are listed in Discuss");
+		wait_for_state([&] { return window.current_modality() == qt::review_modality::discuss && panel->listing().has_value() && panel->listing()->size() == 2U; },
+					   "renderer.cpp's two open issues are listed in Discuss");
 		const auto* const pill = panel->findChild<QWidget*>(QStringLiteral("conversationListingRow"));
 		if (pill != nullptr) {
 			const auto rect = [](const QRect& aBox) { return std::to_string(aBox.left()) + ".." + std::to_string(aBox.right()) + "@" + std::to_string(aBox.center().y()); };
@@ -1280,7 +1269,7 @@ namespace {
 		expect(window.compose_review_action() != nullptr && window.compose_review_action()->isEnabled(), "Compose review is offered");
 		const auto listWidth = panel->width();
 		window.compose_review_action()->trigger();
-		wait_for([&] { return window.review_sheet_open() && window.review_sheet()->isVisible(); }, "Compose review opens as a sheet over Discuss");
+		wait_for_state([&] { return window.review_sheet_open() && window.review_sheet()->isVisible(); }, "Compose review opens as a sheet over Discuss");
 		expect(window.current_modality() == qt::review_modality::discuss && panel->width() == listWidth && !window.findChild<QWidget*>(QStringLiteral("discussComposer"))->isVisible(),
 			   "the conversations are not narrowed to a list beside a composer");
 		for (auto* const control : std::vector<QWidget*>{ panel->scope_whole_pull_request_button(), panel->scope_this_file_button(), panel->filter_unread_button(),
@@ -1289,7 +1278,7 @@ namespace {
 		}
 		look("composer");
 		owner->begin_shutdown();
-		wait_for([&] { return owner->status().ShutdownComplete; }, "discuss-top course quiescence");
+		wait_for_state([&] { return owner->status().ShutdownComplete; }, "discuss-top course quiescence");
 	}
 
 	/// \brief One string the window says, and where it says it.
@@ -1616,20 +1605,20 @@ namespace {
 				owner = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return terminal && startup && startup->is_quiescent(); }, "thread-words course startup");
+		wait_for_state([&] { return terminal && startup && startup->is_quiescent(); }, "thread-words course startup");
 		expect(owner != nullptr, "thread-words course application");
 		auto& window = owner->window();
 		window.resize(1440, 900);
 		window.show();
 		window.github_connect_action()->trigger();
-		wait_for([&] { return window.github_status_text() == "GitHub account connected." && window.github_open_action()->isEnabled(); }, "thread-words course connection");
+		wait_for_state([&] { return window.github_status_text() == "GitHub account connected." && window.github_open_action()->isEnabled(); }, "thread-words course connection");
 		submit(window, QStringLiteral("https://github.com/bpr-fixtures/nested-folders/pull/21"));
 		auto* const page  = window.overview_page();
 		auto* const model = page->file_model();
-		wait_for([&] { return page->isVisible() && page->presented() && model->file_count() == 17U && model->feedback().has_value(); },
-				 "the pull request opens on Overview with its threads counted");
+		wait_for_state([&] { return page->isVisible() && page->presented() && model->file_count() == 17U && model->feedback().has_value(); },
+					   "the pull request opens on Overview with its threads counted");
 		window.label_columns_editor()->item_of(core::feedback_label::issue)->setCheckState(Qt::Checked);
-		wait_for([&] { return model->feedback().has_value() && model->feedback()->Request.Columns.Count == 1U; }, "the issue chip reaches the Overview");
+		wait_for_state([&] { return model->feedback().has_value() && model->feedback()->Request.Columns.Count == 1U; }, "the issue chip reaches the Overview");
 		expect_no_conversation_words("overview");
 
 		window.choose_modality(qt::review_modality::review);
@@ -1641,16 +1630,16 @@ namespace {
 		}
 		auto* const tree = window.files_tree();
 		const auto  file = core::file_identity_of("src/engine/renderer.cpp");
-		wait_for([&] { return tree->isVisible() && tree->tree_model()->index_for_file(file).isValid(); }, "Review shows the files drawer");
+		wait_for_state([&] { return tree->isVisible() && tree->tree_model()->index_for_file(file).isValid(); }, "Review shows the files drawer");
 		tree->setCurrentIndex(tree->tree_model()->index_for_file(file));
 		auto* const panel = window.conversation_panel();
-		wait_for([&] { return panel->isVisible() && panel->cards()->thread_count() == 7U; }, "the Comments drawer shows renderer.cpp's seven threads",
-				 [&] { std::cerr << "threads=" << panel->cards()->thread_count() << '\n'; });
+		wait_for_state([&] { return panel->isVisible() && panel->cards()->thread_count() == 7U; }, "the Comments drawer shows renderer.cpp's seven threads",
+					   [&] { std::cerr << "threads=" << panel->cards()->thread_count() << '\n'; });
 		expect_no_conversation_words("review");
 
 		window.choose_modality(qt::review_modality::discuss);
-		wait_for([&] { return window.current_modality() == qt::review_modality::discuss && panel->discuss() && panel->cards()->thread_count() == 39U; },
-				 "Discuss lists every thread of the pull request");
+		wait_for_state([&] { return window.current_modality() == qt::review_modality::discuss && panel->discuss() && panel->cards()->thread_count() == 39U; },
+					   "Discuss lists every thread of the pull request");
 		auto       words = window_words();
 		const auto says  = [&words](const QString& aText) { return std::ranges::any_of(words, [&aText](const window_word& aWord) { return aWord.Text == aText; }); };
 		for (const auto& expected : { QStringLiteral("Threads"), QStringLiteral("Thread file scope"), panel->discuss_summary()->text() }) {
@@ -1664,17 +1653,17 @@ namespace {
 		expect_no_conversation_words("discuss");
 
 		window.choose_modality(qt::review_modality::threads);
-		wait_for([&] { return window.current_modality() == qt::review_modality::threads && window.finder()->isVisible(); }, "Threads shows the finder");
+		wait_for_state([&] { return window.current_modality() == qt::review_modality::threads && window.finder()->isVisible(); }, "Threads shows the finder");
 		expect_no_conversation_words("threads");
 
 		window.open_settings(qt::settings_page::general);
-		wait_for([&] { return window.settings() != nullptr && window.settings()->isVisible(); }, "Settings opens");
+		wait_for_state([&] { return window.settings() != nullptr && window.settings()->isVisible(); }, "Settings opens");
 		words = window_words();
 		expect(std::ranges::any_of(words, [](const window_word& aWord) { return aWord.Text.startsWith(QStringLiteral("Where the Overview's comment counts start. Open counts unresolved threads")); }),
 			   "the scan reads Settings' Overview counts help");
 		expect_no_conversation_words("settings");
 		owner->begin_shutdown();
-		wait_for([&] { return owner->status().ShutdownComplete; }, "thread-words course quiescence");
+		wait_for_state([&] { return owner->status().ShutdownComplete; }, "thread-words course quiescence");
 	}
 
 	void run_modified_missing_endpoint_course()
@@ -1693,14 +1682,14 @@ namespace {
 				owner = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return terminal && startup && startup->is_quiescent(); }, "missing endpoint startup");
+		wait_for_state([&] { return terminal && startup && startup->is_quiescent(); }, "missing endpoint startup");
 		expect(owner != nullptr, "missing endpoint application");
 		auto& window = owner->window();
 		window.show();
 		window.github_connect_action()->trigger();
-		wait_for([&] { return window.github_open_action()->isEnabled(); }, "missing endpoint connection");
+		wait_for_state([&] { return window.github_open_action()->isEnabled(); }, "missing endpoint connection");
 		submit(window, QStringLiteral("https://github.com/octo-org/review-repository/pull/17"));
-		wait_for([&] { return owner->status().EpochStatus == core::epoch_status::ready && window.files_tree()->tree_model()->file_count() == 2U; }, "missing endpoint exact comparison");
+		wait_for_state([&] { return owner->status().EpochStatus == core::epoch_status::ready && window.files_tree()->tree_model()->file_count() == 2U; }, "missing endpoint exact comparison");
 		window.modality()->action(qt::review_modality::review)->trigger();
 		if (!window.files_drawer_toggle_action()->isChecked()) {
 			window.files_drawer_toggle_action()->trigger();
@@ -1711,8 +1700,8 @@ namespace {
 		const auto  missing      = core::file_identity_of("review.cpp");
 		const auto  selectIntact = [&] {
 			tree->setCurrentIndex(tree->tree_model()->index_for_file(intact));
-			wait_for([&] { return surface->current_result() && surface->current_context()
-							   && surface->current_context()->Key.File == intact && !surface->geometry_pending(); }, "intact file recovers exact source");
+			wait_for_state([&] { return surface->current_result() && surface->current_context()
+									 && surface->current_context()->Key.File == intact && !surface->geometry_pending(); }, "intact file recovers exact source");
 			expect(!surface->left_pane()->toPlainText().isEmpty() && !surface->right_pane()->toPlainText().isEmpty(), "intact source remains available at both selected revisions");
 			expect(!window.status_text().contains(QStringLiteral("Comparison unavailable")), "recovery clears the previous selected-file failure");
 		};
@@ -1729,7 +1718,7 @@ namespace {
 		capture(window, QStringLiteral("stable-review-bar-source-ready.png"));
 		const auto failures = window.statistics().Failures;
 		tree->setCurrentIndex(tree->tree_model()->index_for_file(missing));
-		wait_for([&] { return window.statistics().Failures > failures || (surface->current_result() && surface->current_context()->Key.File == missing); }, "missing endpoint reaches terminal instead of indefinite loading");
+		wait_for_state([&] { return window.statistics().Failures > failures || (surface->current_result() && surface->current_context()->Key.File == missing); }, "missing endpoint reaches terminal instead of indefinite loading");
 		capture(window, QStringLiteral("modified-missing-endpoint.png"));
 		expect(barGeometry() == stableBar, "the composed file failure preserves the comparison and navigation hit targets");
 		expect(window.statistics().Failures == failures + 1 && surface->current_result() == nullptr
@@ -1749,8 +1738,8 @@ namespace {
 		expect(status != nullptr && status->isVisible() && status->text() == explanation
 				   && status->wordWrap() && status->accessibleDescription() == explanation,
 			   "missing-material explanation wraps and remains fully accessible");
-		wait_for([&] { return status->height() >= status->heightForWidth(status->width()); },
-				 "missing-material layout settles with enough room for the complete explanation");
+		wait_for_state([&] { return status->height() >= status->heightForWidth(status->width()); },
+					   "missing-material layout settles with enough room for the complete explanation");
 		auto* const accessible = QAccessible::queryAccessibleInterface(status);
 		expect(accessible != nullptr && accessible->text(QAccessible::Description) == explanation
 				   && !accessible->state().invisible,
@@ -1771,7 +1760,7 @@ namespace {
 		expect(barGeometry() == stableBar, "the composed Git/cache recovery restores source without moving the review bar controls");
 		capture(window, QStringLiteral("stable-review-bar-source-recovered.png"));
 		owner->begin_shutdown();
-		wait_for([&] { return owner->status().ShutdownComplete; }, "missing endpoint course quiescence");
+		wait_for_state([&] { return owner->status().ShutdownComplete; }, "missing endpoint course quiescence");
 	}
 
 	/// [[BPR-0987]]. Pasted pull request links with locations, in the
@@ -1796,12 +1785,12 @@ namespace {
 				owner = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return terminal && startup && startup->is_quiescent(); }, "link-location course startup");
+		wait_for_state([&] { return terminal && startup && startup->is_quiescent(); }, "link-location course startup");
 		expect(owner != nullptr, "link-location course application");
 		auto& window = owner->window();
 		window.show();
 		window.github_connect_action()->trigger();
-		wait_for([&] { return window.github_open_action()->isEnabled(); }, "link-location course connection");
+		wait_for_state([&] { return window.github_open_action()->isEnabled(); }, "link-location course connection");
 		const auto  base      = QStringLiteral("https://github.com/octo-org/review-repository/pull/17");
 		const auto  digest    = [](const char* aPath) { return QString::fromStdString(core::pull_request_file_digest(aPath)); };
 		auto* const surface   = window.comparison_surface();
@@ -1814,13 +1803,13 @@ namespace {
 
 		// A file and its head-side line, opened from Home by a whole link.
 		submit(window, base + QStringLiteral("/files#diff-") + digest("secondary.cpp") + QStringLiteral("R2"));
-		wait_for([&] { return owner->status().EpochStatus == core::epoch_status::ready && window.files_tree()->tree_model()->file_count() == 2U; }, "link-location exact comparison");
-		wait_for([&] {
+		wait_for_state([&] { return owner->status().EpochStatus == core::epoch_status::ready && window.files_tree()->tree_model()->file_count() == 2U; }, "link-location exact comparison");
+		wait_for_state([&] {
 			const auto selection = surface->selection();
 			return surface->current_context() && surface->current_context()->Key.File == secondary && selection.has_value()
 				&& selection->PreferredLine.Side == core::diff_side::right && selection->PreferredLine.Line == 1U;
 		},
-				 "a file link with a head-side line selects exactly that file and line");
+					   "a file link with a head-side line selects exactly that file and line");
 		expect(!window.showing_home() && window.current_modality() == qt::review_modality::review, "a file location is shown in Review");
 		expect(!window.statusBar()->currentMessage().contains(QStringLiteral("unavailable")), "an exact location says nothing");
 		auto opened = reads();
@@ -1828,33 +1817,33 @@ namespace {
 		// [[BPR-1475]]. The same pull request again, another file: read fresh
 		// (owner, 2026-10-13), then moved to that file.
 		submit(window, base + QStringLiteral("#diff-") + digest("review.cpp"));
-		wait_for([&] { return surface->current_context() && surface->current_context()->Key.File == review && reads() > opened
-						   && window.session_panel()->status() == core::github_status::pull_request_ready; },
-				 "a link to the pull request the window shows reads it fresh and moves to its file");
+		wait_for_state([&] { return surface->current_context() && surface->current_context()->Key.File == review && reads() > opened
+								 && window.session_panel()->status() == core::github_status::pull_request_ready; },
+					   "a link to the pull request the window shows reads it fresh and moves to its file");
 		opened = reads();
 
 		// A review the read identified is revealed in Discuss, after a fresh read.
 		submit(window, base + QStringLiteral("#pullrequestreview-4001"));
-		wait_for([&] { return window.current_modality() == qt::review_modality::discuss && reads() > opened
-						   && window.conversation_view()->currentIndex().data(qt::github_conversation_model::identity_role).toString().startsWith(QStringLiteral("review:")); },
-				 "a review link reads the pull request fresh and reveals that review");
+		wait_for_state([&] { return window.current_modality() == qt::review_modality::discuss && reads() > opened
+								 && window.conversation_view()->currentIndex().data(qt::github_conversation_model::identity_role).toString().startsWith(QStringLiteral("review:")); },
+					   "a review link reads the pull request fresh and reveals that review");
 
 		// Locations that cannot be placed open the pull request and say why.
 		submit(window, base + QStringLiteral("#discussion_r123456"));
-		wait_for([&] { return said(QStringLiteral("That comment is not identified")) && said(QStringLiteral("#discussion_r123456")); },
-				 "a comment the authenticated read names by node identity alone is explained");
+		wait_for_state([&] { return said(QStringLiteral("That comment is not identified")) && said(QStringLiteral("#discussion_r123456")); },
+					   "a comment the authenticated read names by node identity alone is explained");
 		submit(window, base + QStringLiteral("/files#diff-") + digest("secondary.cpp") + QStringLiteral("L2"));
-		wait_for([&] { return surface->current_context() && surface->current_context()->Key.File == secondary && said(QStringLiteral("requested line is unavailable"))
-						   && said(QStringLiteral("base side")); },
-				 "a base-side line opens its file and explains the line");
+		wait_for_state([&] { return surface->current_context() && surface->current_context()->Key.File == secondary && said(QStringLiteral("requested line is unavailable"))
+								 && said(QStringLiteral("base side")); },
+					   "a base-side line opens its file and explains the line");
 		submit(window, base + QStringLiteral("/commits/0123456789abcdef"));
-		wait_for([&] { return said(QStringLiteral("A single commit is not shown")); }, "a commit page is explained, not mapped to another revision");
+		wait_for_state([&] { return said(QStringLiteral("A single commit is not shown")); }, "a commit page is explained, not mapped to another revision");
 		submit(window, base + QStringLiteral("/files#diff-") + digest("absent.cpp"));
-		wait_for([&] { return said(QStringLiteral("No changed file")); }, "a digest naming no changed file substitutes nothing");
+		wait_for_state([&] { return said(QStringLiteral("No changed file")); }, "a digest naming no changed file substitutes nothing");
 		opened = reads();
 		submit(window, base + QStringLiteral("#issuecomment-99"));
-		wait_for([&] { return said(QStringLiteral("discussion comment")) && reads() > opened && window.session_panel()->status() == core::github_status::pull_request_ready; },
-				 "a discussion comment link reads the pull request fresh and is explained");
+		wait_for_state([&] { return said(QStringLiteral("discussion comment")) && reads() > opened && window.session_panel()->status() == core::github_status::pull_request_ready; },
+					   "a discussion comment link reads the pull request fresh and is explained");
 		opened = reads();
 
 		// A repository commit link names no pull request: nothing is guessed.
@@ -1864,7 +1853,7 @@ namespace {
 			   "a non-PR link opens nothing and keeps the review");
 		capture(window, QStringLiteral("link-location-refusal.png"));
 		owner->begin_shutdown();
-		wait_for([&] { return owner->status().ShutdownComplete; }, "link-location course quiescence");
+		wait_for_state([&] { return owner->status().ShutdownComplete; }, "link-location course quiescence");
 	}
 
 	void run_course(const bool aEnterprise)
@@ -1903,7 +1892,7 @@ namespace {
 				application = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
+		wait_for_state([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
 		expect(application != nullptr, "application startup succeeds");
 		auto& window = application->window();
 		window.show();
@@ -1917,8 +1906,8 @@ namespace {
 			const auto context = application->windows().front();
 			github_application_fixture_access::hold_window_read_terminal(*application, context, true);
 			submit(window, url);
-			wait_for([&] { return github_application_fixture_access::held_window_read_terminals(*application, context) != 0U; },
-					 "the real provider read reaches its held decision lane");
+			wait_for_state([&] { return github_application_fixture_access::held_window_read_terminals(*application, context) != 0U; },
+						   "the real provider read reaches its held decision lane");
 			// [[BPR-1200]]. The held lane withholds every answer, so nothing yet
 			// shows that this connection can read the pull request: the opening
 			// is said under the Home bar rather than on an empty Overview.
@@ -1935,13 +1924,13 @@ namespace {
 			// [[BPR-0795]]. Its first answers take it to Overview's loading
 			// state while the rest of the read continues.
 			auto* readiness = window.epoch_selectors()->comparing_button();
-			wait_for([&] { return !window.showing_home() || window.session_panel()->status() == core::github_status::pull_request_ready; },
-					 "the answered opening leaves Home");
+			wait_for_state([&] { return !window.showing_home() || window.session_panel()->status() == core::github_status::pull_request_ready; },
+						   "the answered opening leaves Home");
 			expect(!window.showing_home() && window.overview_page()->isVisible()
 					   && window.overview_page()->width() > window.width() * 3 / 4 && readiness != nullptr && readiness->isVisible(),
 				   "the answered opening shows Overview");
 			expect(button(window, "homeSetupContinue")->isHidden(), "a public host with no account offers no sign-in stop");
-			wait_for([&] { return window.session_panel()->status() == core::github_status::pull_request_ready; }, "a pasted public link opens signed out with no sign-in step");
+			wait_for_state([&] { return window.session_panel()->status() == core::github_status::pull_request_ready; }, "a pasted public link opens signed out with no sign-in step");
 			auto evidence = github_application_fixture_access::evidence(*application);
 			expect(evidence.VaultStores == 0U && evidence.VaultRetrieveAttempts == 0U && !evidence.AccountTransportSelected && !evidence.CredentialStored && !evidence.CredentialRetrieved, "the signed-out open sends no credential and consults no vault");
 			expect(application->status().PublicPreviewSignedOut, "the accepted session is public preview");
@@ -1951,7 +1940,7 @@ namespace {
 			cancel_setup(window);
 			expect(window.session_panel()->status() == core::github_status::pull_request_ready && github_application_fixture_access::evidence(*application).VaultStores == 0U, "cancelled unknown target preserves current review");
 			application->begin_shutdown();
-			wait_for([&] { return application->status().ShutdownComplete; }, "setup and review work quiesce");
+			wait_for_state([&] { return application->status().ShutdownComplete; }, "setup and review work quiesce");
 			return;
 		}
 		// [[BPR-0772]]. RFC-BPR-0032 A1: one card per configured server. The
@@ -1981,7 +1970,7 @@ namespace {
 		submit(window, url);
 		if (aEnterprise) {
 			press_setup(window, QStringLiteral("accountSetupServerContinue"));
-			wait_for([&] { return window.server_cards().size() == 2U; }, "the setup's Continue adds the server durably, without restart");
+			wait_for_state([&] { return window.server_cards().size() == 2U; }, "the setup's Continue adds the server durably, without restart");
 			evidence = github_application_fixture_access::evidence(*application);
 			expect(evidence.VaultStores == 0U && !evidence.BootstrapTransportSelected, "configuration alone never signs in");
 			// [[BPR-0772]]. The added server is a second card; it joins no other.
@@ -1993,9 +1982,9 @@ namespace {
 
 		if (aEnterprise) {
 			connect_native(window);
-			wait_for([&] { return bootstrapStarted->load(); }, "first Enterprise sign-in reaches the recorded viewer");
+			wait_for_state([&] { return bootstrapStarted->load(); }, "first Enterprise sign-in reaches the recorded viewer");
 			cancel_setup(window);
-			wait_for([&] { return bootstrapCancelled->load(); }, "Cancel reaches the first Enterprise viewer");
+			wait_for_state([&] { return bootstrapCancelled->load(); }, "Cancel reaches the first Enterprise viewer");
 			expect(github_application_fixture_access::evidence(*application).VaultStores == 0U, "the cancelled viewer never stores credentials");
 			submit(window, url);
 			connect_native(window);
@@ -2014,7 +2003,7 @@ namespace {
 					  << " bootstrap-attempts=" << opened.BootstrapFactoryAttempts << " account-factory=" << opened.AccountFactoryCalls
 					  << " vault-stores=" << opened.VaultStores << '\n';
 		};
-		wait_for([&] { return window.session_panel()->status() == core::github_status::pull_request_ready; }, "accepted exact setup opens the recorded pull request", describeOpen);
+		wait_for_state([&] { return window.session_panel()->status() == core::github_status::pull_request_ready; }, "accepted exact setup opens the recorded pull request", describeOpen);
 		evidence = github_application_fixture_access::evidence(*application);
 		expect(evidence.BootstrapFactoryCalls >= 2U, "the cancelled attempt and the accepted attempt each select a recorded bootstrap transport");
 		expect(evidence.VaultStores == 1U && evidence.AccountTransportSelected && evidence.RecordingConsumed, "only accepted setup stores credentials and consumes the exact authenticated read recording");
@@ -2028,9 +2017,9 @@ namespace {
 			// [[BPR-0987]]. The receiving window decides once it has accepted
 			// the pull request; `#diff-abcd` names no file digest, so the
 			// location is explained, never guessed.
-			wait_for([&] { return window.home_open_notice()->text().contains(QStringLiteral("location is unavailable")) && window.statusBar()->currentMessage().contains(QStringLiteral("location is unavailable"))
-							   && window.statusBar()->currentMessage().contains(QStringLiteral("/files#diff-abcd")); },
-					 "unmapped exact fragment has an explanation on the accepted review");
+			wait_for_state([&] { return window.home_open_notice()->text().contains(QStringLiteral("location is unavailable")) && window.statusBar()->currentMessage().contains(QStringLiteral("location is unavailable"))
+									 && window.statusBar()->currentMessage().contains(QStringLiteral("/files#diff-abcd")); },
+						   "unmapped exact fragment has an explanation on the accepted review");
 		}
 		submit(window, QStringLiteral("https://other.example.invalid/o/r/pull/99"));
 		cancel_setup(window);
@@ -2039,11 +2028,11 @@ namespace {
 		if (aEnterprise) {
 			submit(window, QStringLiteral("https://other.example.invalid/o/r/pull/99"));
 			press_setup(window, QStringLiteral("accountSetupServerContinue"));
-			wait_for([&] { return window.server_cards().size() == 3U; }, "second explicit server configured");
+			wait_for_state([&] { return window.server_cards().size() == 3U; }, "second explicit server configured");
 			expect(window.server_cards().size() == 3U && window.server_cards().back()->hostname() == "other.example.invalid",
 				   "a second explicit server is a third card");
 			connect_native(window, "other.example.invalid");
-			wait_for([&] { return window.home_open_notice()->text().contains(QStringLiteral("Sign-in did not complete")); }, "recorded transport refuses unsupported authority before commitment");
+			wait_for_state([&] { return window.home_open_notice()->text().contains(QStringLiteral("Sign-in did not complete")); }, "recorded transport refuses unsupported authority before commitment");
 			expect(window.session_panel()->status() == core::github_status::pull_request_ready && github_application_fixture_access::evidence(*application).VaultStores == 1U, "failed staged setup preserves accepted review and existing vault material");
 			// [[BPR-0774]]. RFC-BPR-0032 A3 through the shipped composition. The
 			// enterprise server added above is kept, so its card remembers that
@@ -2058,7 +2047,7 @@ namespace {
 				}
 			}
 			expect(kept != nullptr && kept->enterprise(), "the added enterprise server has a card");
-			wait_for([&] { return kept->remember_switch()->isVisibleTo(kept) && kept->remember_switch()->isChecked() && kept->forget_button()->isVisibleTo(kept); }, "the kept enterprise server's card remembers it and offers Forget server");
+			wait_for_state([&] { return kept->remember_switch()->isVisibleTo(kept) && kept->remember_switch()->isChecked() && kept->forget_button()->isVisibleTo(kept); }, "the kept enterprise server's card remembers it and offers Forget server");
 			const auto record = kept->presentation().Remembered;
 			expect(record.has_value() && record->Hostname == "ghe.example.invalid" && std::ranges::find(window.kept_servers(), *record) != window.kept_servers().end(), "the card remembers exactly the record the queue keeps");
 			const auto vaultStores = github_application_fixture_access::evidence(*application).VaultStores;
@@ -2075,14 +2064,14 @@ namespace {
 			confirmation = window.forget_server_confirmation();
 			expect(confirmation != nullptr && confirmation->isVisible(), "Forget server confirms again");
 			confirmation->findChild<QPushButton*>(QStringLiteral("forgetServerConfirm"))->click();
-			wait_for([&] { return std::ranges::find(window.kept_servers(), *record) == window.kept_servers().end() && !kept->remember_switch()->isChecked() && !kept->forget_button()->isVisibleTo(kept); }, "Forget server removes exactly the kept record through the queue host");
+			wait_for_state([&] { return std::ranges::find(window.kept_servers(), *record) == window.kept_servers().end() && !kept->remember_switch()->isChecked() && !kept->forget_button()->isVisibleTo(kept); }, "Forget server removes exactly the kept record through the queue host");
 			kept->remember_switch()->click();
-			wait_for([&] { return kept->remember_switch()->isChecked() && std::ranges::any_of(window.kept_servers(), [](const application::saved_server& aServer) { return aServer.Hostname == "ghe.example.invalid"; }); }, "Remember this server keeps it again through the queue host");
+			wait_for_state([&] { return kept->remember_switch()->isChecked() && std::ranges::any_of(window.kept_servers(), [](const application::saved_server& aServer) { return aServer.Hostname == "ghe.example.invalid"; }); }, "Remember this server keeps it again through the queue host");
 			expect(github_application_fixture_access::evidence(*application).VaultStores == vaultStores, "keeping and forgetting a server enrols no credential");
 			window.settings()->hide();
 		}
 		application->begin_shutdown();
-		wait_for([&] { return application->status().ShutdownComplete; }, "setup and review work quiesce");
+		wait_for_state([&] { return application->status().ShutdownComplete; }, "setup and review work quiesce");
 	}
 
 	// [[BPR-1791]]. The GitHub CLI courses below run wherever the CLI way in
@@ -2135,9 +2124,9 @@ namespace {
 		}
 		const central_passage passage{ window };
 		submit(window, QStringLiteral("https://github.com/octo-org/inaccessible-repository/pull/17"));
-		wait_for([&] { return window.session_panel()->status() == core::github_status::pull_request_failed; },
-				 "the signed-out read of the inaccessible repository is refused",
-				 [&] { std::cerr << "pages: " << passage.pages().join(QLatin1Char{ ',' }).toStdString() << " status: " << window.session_panel()->status_text() << '\n'; });
+		wait_for_state([&] { return window.session_panel()->status() == core::github_status::pull_request_failed; },
+					   "the signed-out read of the inaccessible repository is refused",
+					   [&] { std::cerr << "pages: " << passage.pages().join(QLatin1Char{ ',' }).toStdString() << " status: " << window.session_panel()->status_text() << '\n'; });
 		QApplication::processEvents();
 		expect(passage.stayed_home(), "signed out, the refused read never passes through the workbench");
 		expect(aApplication.status().PublicPreviewSignedOut, "the refused read was read signed out");
@@ -2170,7 +2159,7 @@ namespace {
 		}
 		auto passage = std::make_unique<central_passage>(window);
 		submit(window, QStringLiteral("https://%1/octo-org/inaccessible-repository/pull/17").arg(aHostname));
-		wait_for([&] { return window.session_panel()->status() == core::github_status::pull_request_failed; }, "the inaccessible repository reaches a read refusal");
+		wait_for_state([&] { return window.session_panel()->status() == core::github_status::pull_request_failed; }, "the inaccessible repository reaches a read refusal");
 		QApplication::processEvents();
 		// [[BPR-1200]]. The composed refusal is a permission denial on this
 		// account, said in Home's card, and the window never left Home.
@@ -2202,7 +2191,7 @@ namespace {
 		// would have failed a read that passed through Overview.
 		passage = std::make_unique<central_passage>(window);
 		submit(window, QStringLiteral("https://%1/octo-org/review-repository/pull/17").arg(aHostname));
-		wait_for([&] { return window.session_panel()->status() == core::github_status::pull_request_ready; }, "the same session opens an accessible review after the refusal");
+		wait_for_state([&] { return window.session_panel()->status() == core::github_status::pull_request_ready; }, "the same session opens an accessible review after the refusal");
 		QApplication::processEvents();
 		expect(!passage->stayed_home() && passage->pages().contains(QStringLiteral("workbenchReviewSurface")) && !refusal->isVisible(),
 			   "control: a readable pull request presents the workbench, which the same watch records");
@@ -2230,7 +2219,7 @@ namespace {
 				application = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return terminal && startup && startup->is_quiescent(); }, "native refusal startup completes");
+		wait_for_state([&] { return terminal && startup && startup->is_quiescent(); }, "native refusal startup completes");
 		expect(application != nullptr, "native refusal startup succeeds");
 		auto& window = application->window();
 		window.show();
@@ -2243,12 +2232,12 @@ namespace {
 			plan.Way    = core::account_setup_way::browser;
 			auto driver = e2e::account_setup_driver{ window, std::move(plan) };
 			driver.begin();
-			wait_for([&] { return window.session_panel()->status() == core::github_status::session_ready && !window.account_setup()->isVisible(); },
-					 "synthetic device account is accepted before any PR read");
+			wait_for_state([&] { return window.session_panel()->status() == core::github_status::session_ready && !window.account_setup()->isVisible(); },
+						   "synthetic device account is accepted before any PR read");
 		}
 		check_denied_read_retains_session(*application, QStringLiteral("github.com"));
 		application->begin_shutdown();
-		wait_for([&] { return application->status().ShutdownComplete; }, "native refusal course quiesces");
+		wait_for_state([&] { return application->status().ShutdownComplete; }, "native refusal course quiesces");
 	}
 #endif
 
@@ -2274,7 +2263,7 @@ namespace {
 				application = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return terminal && startup && startup->is_quiescent(); }, "connected CLI startup completes");
+		wait_for_state([&] { return terminal && startup && startup->is_quiescent(); }, "connected CLI startup completes");
 		expect(application != nullptr, "connected CLI startup succeeds");
 		auto& window = application->window();
 		window.show();
@@ -2284,7 +2273,7 @@ namespace {
 		const auto server = aGithubCom ? core::account_setup_server::github_com : core::account_setup_server::enterprise;
 		// A cancelled inventory must not present choices or connect on late completion.
 		window.begin_account_setup(server, hostname, core::account_setup_way::github_cli);
-		wait_for([&] { return window.account_setup()->projection().State.Phase == core::account_setup_phase::inspecting_cli; }, "the GitHub CLI check begins");
+		wait_for_state([&] { return window.account_setup()->projection().State.Phase == core::account_setup_phase::inspecting_cli; }, "the GitHub CLI check begins");
 		press_setup(window, QStringLiteral("accountSetupBack"));
 		QTimer consent;
 		QObject::connect(&consent, &QTimer::timeout, [&] {
@@ -2304,12 +2293,12 @@ namespace {
 			driver.begin();
 		} else {
 			driver.begin();
-			wait_for([&] { return window.session_panel()->status() == core::github_status::session_ready; }, "the account setup's GitHub CLI way connects with one Connect");
+			wait_for_state([&] { return window.session_panel()->status() == core::github_status::session_ready; }, "the account setup's GitHub CLI way connects with one Connect");
 			submit(window, url);
 		}
 
 		expect(button(window, "homeSetupContinue")->isHidden(), "connected CLI paste does not offer native sign-in");
-		wait_for([&] { return window.session_panel()->status() == core::github_status::pull_request_ready; }, "pasted Enterprise link reaches the PR through the accepted CLI session");
+		wait_for_state([&] { return window.session_panel()->status() == core::github_status::pull_request_ready; }, "pasted Enterprise link reaches the PR through the accepted CLI session");
 		const auto cards = window.server_cards();
 		auto*      card  = *std::ranges::find_if(cards, [&](const auto* aCard) { return aCard->hostname() == hostname; });
 		expect(card->cli_option() != nullptr, "discovered CLI profile is installed");
@@ -2328,7 +2317,7 @@ namespace {
 		expect(button(window, "homeSetupContinue")->text() == QStringLiteral("Add server and continue"), "another host cannot reuse CLI authentication");
 		cancel_setup(window);
 		application->begin_shutdown();
-		wait_for([&] { return application->status().ShutdownComplete; }, "connected CLI work quiesces");
+		wait_for_state([&] { return application->status().ShutdownComplete; }, "connected CLI work quiesces");
 	}
 
 	/// \brief Reads the recorded PR-wide discussion without selecting code.
@@ -2337,8 +2326,8 @@ namespace {
 		aWindow.resize(1440, 900);
 		aWindow.modality()->action(qt::review_modality::discuss)->trigger();
 		auto* const panel = aWindow.conversation_panel();
-		wait_for([&] { return panel->isVisible() && panel->discuss(); },
-				 "Discuss opens independently of a comparison");
+		wait_for_state([&] { return panel->isVisible() && panel->discuss(); },
+					   "Discuss opens independently of a comparison");
 		expect(panel->scope_whole_pull_request_button()->isChecked(),
 			   "Discuss defaults to the whole PR");
 		const auto expectConversation = [&](const std::string_view                      aId,
@@ -2419,7 +2408,7 @@ namespace {
 					application = std::move(*aResult);
 				}
 			});
-		wait_for(
+		wait_for_state(
 			[&] { return terminal && startup && startup->is_quiescent(); },
 			"CLI source/update startup completes");
 		expect(application != nullptr, "CLI source/update startup succeeds");
@@ -2487,12 +2476,12 @@ namespace {
 		// [[BPR-2228]]. Since [[BPR-2216]] round 4 (e5e50701f) the summary
 		// says no loading sentence: the provisional metadata is the commit
 		// count and state, painted while the first file page is held.
-		wait_for([&] {
+		wait_for_state([&] {
 			const auto* summary = window.findChild<QLabel*>(QStringLiteral("overviewSummary"));
 			return gate->Reached && summary != nullptr && summary->text().contains(QStringLiteral(" commit"))
 				&& !summary->text().contains(QStringLiteral("loading"), Qt::CaseInsensitive);
 		},
-				 "composed CLI course paints useful metadata while the first file page is still held");
+					   "composed CLI course paints useful metadata while the first file page is still held");
 		capture(window, QStringLiteral("setup-cli-progressive-overview.png"));
 		const auto firstUsefulMs = loadElapsed.elapsed();
 		expect(!window.overview_page()->presented() && !window.overview_page()->entry_path()
@@ -2505,7 +2494,7 @@ namespace {
 			gate->Released = true;
 		}
 		gate->Changed.notify_all();
-		wait_for(
+		wait_for_state(
 			[&] {
 				return window.session_panel()->status()
 					== core::github_status::pull_request_ready;
@@ -2527,7 +2516,7 @@ namespace {
 		expect(
 			window.session_panel()->selected_profile() == cliProfile,
 			"CLI source/update PR belongs to the discovered CLI profile");
-		wait_for(
+		wait_for_state(
 			[&] {
 				const auto status = application->status().EpochStatus;
 				return status == core::epoch_status::unavailable
@@ -2550,7 +2539,7 @@ namespace {
 		files->selectionModel()->setCurrentIndex(
 			review,
 			QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-		wait_for(
+		wait_for_state(
 			[&] {
 				return window.status_text().contains(
 					QStringLiteral("No exact comparison is ready"));
@@ -2579,7 +2568,7 @@ namespace {
 			window.github_refresh_action()->isEnabled(),
 			"unavailable update offers explicit recovery");
 		application->begin_shutdown();
-		wait_for(
+		wait_for_state(
 			[&] { return application->status().ShutdownComplete; },
 			"refused CLI source/update work quiesces");
 		application.reset();
@@ -2629,7 +2618,7 @@ namespace {
 					application = std::move(*aResult);
 				}
 			});
-		wait_for(
+		wait_for_state(
 			[&] { return terminal && startup && startup->is_quiescent(); },
 			"CLI source/update recovery startup completes");
 		expect(application != nullptr, "CLI source/update recovery startup succeeds");
@@ -2647,14 +2636,14 @@ namespace {
 			}
 		});
 		recoveredConsent.start(1);
-		wait_for(
+		wait_for_state(
 			[&] {
 				return recoveredWindow.session_panel()->status()
 					== core::github_status::session_ready;
 			},
 			"CLI source/update recovery profile connects");
 		submit(recoveredWindow, pullRequestUrl);
-		wait_for(
+		wait_for_state(
 			[&] {
 				return recoveredWindow.session_panel()->status()
 					== core::github_status::pull_request_ready;
@@ -2664,7 +2653,7 @@ namespace {
 		expect(
 			recoveredConfirmations == 0U,
 			"CLI source/update recovery reuses read consent without a confirmation");
-		wait_for(
+		wait_for_state(
 			[&] {
 				return application->status().EpochStatus == core::epoch_status::ready
 					&& recoveredWindow.epoch_selectors()
@@ -2681,7 +2670,7 @@ namespace {
 				&& seedEvidence.SmartFetchCount == 1,
 			"supported CLI source course acquires its initial exact comparison");
 		application->begin_shutdown();
-		wait_for(
+		wait_for_state(
 			[&] { return application->status().ShutdownComplete; },
 			"supported CLI source seed work quiesces");
 		application.reset();
@@ -2698,7 +2687,7 @@ namespace {
 					application = std::move(*aResult);
 				}
 			});
-		wait_for(
+		wait_for_state(
 			[&] { return terminal && startup && startup->is_quiescent(); },
 			"CLI source/update retained-history startup completes");
 		expect(
@@ -2717,14 +2706,14 @@ namespace {
 			}
 		});
 		updatedConsent.start(1);
-		wait_for(
+		wait_for_state(
 			[&] {
 				return updatedWindow.session_panel()->status()
 					== core::github_status::session_ready;
 			},
 			"CLI source/update retained-history profile connects");
 		submit(updatedWindow, pullRequestUrl);
-		wait_for(
+		wait_for_state(
 			[&] {
 				return updatedWindow.session_panel()->status()
 					== core::github_status::pull_request_ready;
@@ -2734,7 +2723,7 @@ namespace {
 		expect(
 			updatedConfirmations == 0U,
 			"CLI source/update retained-history reuses read consent without a confirmation");
-		wait_for(
+		wait_for_state(
 			[&] {
 				return application->status().EpochStatus == core::epoch_status::ready
 					&& updatedWindow.epoch_selectors()
@@ -2781,13 +2770,13 @@ namespace {
 			recoveredReview.isValid() && recoveredSecondary.isValid(),
 			"recovered history presents both exact recorded file identities");
 		auto* const recoveredSurface = updatedWindow.comparison_surface();
-		wait_for([&] {
+		wait_for_state([&] {
 			return recoveredSurface->current_context().has_value()
 				&& recoveredSurface->current_context()->Key.File == core::file_identity_of("review.cpp")
 				&& recoveredSurface->left_pane()->document()->firstBlock().text() == QStringLiteral("int review_line_1 = 11;")
 				&& recoveredSurface->right_pane()->document()->firstBlock().text() == QStringLiteral("int review_line_1 = 31;");
 		},
-				 "Overview entry loads the exact recorded review source without a file-row gesture");
+					   "Overview entry loads the exact recorded review source without a file-row gesture");
 
 		const auto selectExact = [&](const QModelIndex&     aIndex,
 									 const std::string_view aPath,
@@ -2796,7 +2785,7 @@ namespace {
 			recoveredFiles->selectionModel()->setCurrentIndex(
 				aIndex,
 				QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-			wait_for(
+			wait_for_state(
 				[&] {
 					return recoveredSurface->current_result() != nullptr
 						&& recoveredSurface->current_context().has_value()
@@ -2831,8 +2820,8 @@ namespace {
 		expect(compose && compose->isEnabled(), "dedicated Compose review action is reachable");
 		compose->trigger();
 		auto* const editor = updatedWindow.review_submission_editor_view();
-		wait_for([&] { return editor->isVisible() && editor->shown_draft().has_value(); },
-				 "Compose review presents a local draft");
+		wait_for_state([&] { return editor->isVisible() && editor->shown_draft().has_value(); },
+					   "Compose review presents a local draft");
 		const auto draftBody = QStringLiteral("Combined GHES course local review draft.");
 		editor->body_editor()->setPlainText(draftBody);
 		const auto draftId = editor->shown_draft()->Id;
@@ -2858,7 +2847,7 @@ namespace {
 			"both files reuse the one recovered exact comparison without another fetch");
 
 		application->begin_shutdown();
-		wait_for(
+		wait_for_state(
 			[&] { return application->status().ShutdownComplete; },
 			"CLI source/update work quiesces");
 		const auto mutation = github_application_fixture_access::review_mutation_evidence(*application);
@@ -2893,7 +2882,7 @@ namespace {
 					application = std::move(*aResult);
 				}
 			});
-		wait_for(
+		wait_for_state(
 			[&] { return startupTerminal && startup && startup->is_quiescent(); },
 			"CLI discovery application startup reaches a terminal");
 		expect(application != nullptr, "CLI discovery application startup succeeds");
@@ -2903,7 +2892,7 @@ namespace {
 		expect(window.account_setup()->isVisible() && window.account_setup()->projection().GithubCliOffered,
 			   "the shipped composition offers the GitHub CLI way in the signed-out account setup");
 		window.begin_account_setup(core::account_setup_server::enterprise, "ghe.discovered.example", core::account_setup_way::github_cli);
-		wait_for(
+		wait_for_state(
 			[&] {
 				return window.github_cli_discovery_status()->text().contains(
 					QStringLiteral("Found 2"));
@@ -2937,8 +2926,8 @@ namespace {
 			   "the CLI-only GHES card reaches the existing exact-host connection path");
 
 		application->begin_shutdown();
-		wait_for([&] { return application->status().ShutdownComplete; },
-				 "CLI discovery work quiesces");
+		wait_for_state([&] { return application->status().ShutdownComplete; },
+					   "CLI discovery work quiesces");
 	}
 }
 int main(int aArgc, char** aArgv)

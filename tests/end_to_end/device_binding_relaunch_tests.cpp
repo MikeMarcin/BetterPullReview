@@ -4,6 +4,7 @@
 // standard output pipes; the metadata store is the real SQLite store under the
 // root the driver owns.
 #include "../../src/app/src/github_application_fixture_access.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/adapters/sqlite/storage_root.hpp"
 #include "bpr/app/native_filesystem_path.hpp"
 #include "bpr/qt/github_session_panel.hpp"
@@ -38,16 +39,7 @@ namespace {
 			std::exit(EXIT_FAILURE);
 		}
 	}
-	void wait_for(const std::function<bool()>& aCondition, std::string_view aMessage, int aTimeoutMs = 15000)
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < aTimeoutMs) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 	auto read_vault() -> std::string
 	{
 		std::array<char, 2049U> bytes{ };
@@ -66,7 +58,7 @@ namespace {
 	void shutdown(app::github_application& aApp)
 	{
 		aApp.begin_shutdown();
-		wait_for([&aApp] { return aApp.status().ShutdownComplete; }, "all composed hosts quiesce");
+		wait_for_state([&aApp] { return aApp.status().ShutdownComplete; }, "all composed hosts quiesce");
 	}
 }
 
@@ -97,7 +89,7 @@ auto main(int aArgc, char** aArgv) -> int
 			application = std::move(*aResult);
 		}
 	});
-	wait_for([&] { return terminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
+	wait_for_state([&] { return terminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
 	// [[BPR-0877]]. A refusal here used to say only that startup failed. The
 	// profile refusal that actually fired is named beside it, so a seed that
 	// cannot start says why in its own output.
@@ -111,15 +103,15 @@ auto main(int aArgc, char** aArgv) -> int
 
 	if (seed) {
 		application->select_device_authorization();
-		wait_for([&application] { return github_application_fixture_access::device_binding_durable(*application); }, "the seeding lifetime persists a settled grant");
+		wait_for_state([&application] { return github_application_fixture_access::device_binding_durable(*application); }, "the seeding lifetime persists a settled grant");
 	} else if (locked) {
 		// [[BPR-0644]]. The owner's rule of 2026-09-24 replaces BPR-0541's
 		// fail-closed erasure here: a restored grant whose keychain will not
 		// answer fails the session visibly and keeps both slots and its live
 		// row, so the next launch tries it again. Only Sign out removes it.
-		wait_for([&application] { return application->window().session_panel()->status() == core::github_status::session_failed; },
-				 "a locked vault fails the restored session visibly");
-		wait_for([&application] { return github_application_fixture_access::device_binding_store_idle(*application); }, "the locked launch completes its metadata work");
+		wait_for_state([&application] { return application->window().session_panel()->status() == core::github_status::session_failed; },
+					   "a locked vault fails the restored session visibly");
+		wait_for_state([&application] { return github_application_fixture_access::device_binding_store_idle(*application); }, "the locked launch completes its metadata work");
 		const auto evidence = github_application_fixture_access::evidence(*application);
 		expect(evidence.VaultDeleteAttempts == 0U && evidence.RefreshDeleteAttempts == 0U && evidence.SecretRetained && evidence.RefreshRetained,
 			   "a locked vault erases neither slot of the restored grant");
@@ -127,10 +119,10 @@ auto main(int aArgc, char** aArgv) -> int
 		expect(application->window().session_panel()->kept_grant_reason() == std::optional{ core::github_reason_code::vault_unavailable },
 			   "the failure says the credential store did not answer and that the grant was kept");
 	} else {
-		wait_for([&application] { return application->window().session_panel()->status() == core::github_status::session_ready; },
-				 "the remembered grant restores the session with hours of access left");
-		wait_for([&application] { return application->status().DeviceAuthorizationRefreshResumes == 1U && github_application_fixture_access::device_binding_durable(*application); },
-				 "renewal is re-armed and the binding stays durable");
+		wait_for_state([&application] { return application->window().session_panel()->status() == core::github_status::session_ready; },
+					   "the remembered grant restores the session with hours of access left");
+		wait_for_state([&application] { return application->status().DeviceAuthorizationRefreshResumes == 1U && github_application_fixture_access::device_binding_durable(*application); },
+					   "renewal is re-armed and the binding stays durable");
 		const auto evidence = github_application_fixture_access::evidence(*application);
 		expect(evidence.DeviceTransportSubmissions == 0U && application->status().DeviceAuthorizationRefreshRotations == 0U, "a grant with hours left is resumed, not rotated");
 		expect(evidence.LastEnrollmentDigest.empty(), "no pasted credential was taken");
@@ -143,7 +135,7 @@ auto main(int aArgc, char** aArgv) -> int
 		write_vault(options);
 		std::cout << "device-binding-relaunch:terminate:ready" << '\n'
 				  << std::flush;
-		wait_for([] { return false; }, "the driver terminates this process", 120000);
+		wait_for_state([] { return false; }, "the driver terminates this process", 120000);
 		return EXIT_FAILURE;
 	}
 

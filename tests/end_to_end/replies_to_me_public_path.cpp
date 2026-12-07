@@ -13,6 +13,7 @@
 // BPR_NATIVE_LOOK_SCHEME) the renders are native, as the owner sees them.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/core/replies_to_me.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/drawer_parts.hpp"
@@ -52,16 +53,7 @@ namespace {
 	using tests::expect;
 	using access = app::detail::github_application_fixture_access;
 
-	void wait_for(const std::function<bool()>& aCondition, const std::string& aMessage)
-	{
-		auto elapsed = QElapsedTimer{ };
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 30000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	void settle()
 	{
@@ -141,18 +133,18 @@ try {
 			application = std::move(*aResult);
 		}
 	});
-	wait_for([&] { return terminal && startup->is_quiescent(); }, "composition starts");
+	wait_for_state([&] { return terminal && startup->is_quiescent(); }, "composition starts");
 	expect(application != nullptr, "startup succeeds");
 	application->show();
 	auto& window = application->window();
 	window.resize(1440, 900);
 	make_active(window);
 	window.github_connect_action()->trigger();
-	wait_for([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
+	wait_for_state([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
 	window.home_open_bar()->setText(QStringLiteral("bpr-fixtures/conversations#418"));
 	window.home_open_action()->trigger();
-	wait_for([&] { return window.overview_page()->projection().has_value(); }, "the pull request opens");
-	wait_for([&] { return access::reveal_fixture_file(*application, "src/adapters/qt/src/conversation_cards_view.cpp") == app::detail::fixture_file_reveal_result::shown; }, "a file is shown in Review");
+	wait_for_state([&] { return window.overview_page()->projection().has_value(); }, "the pull request opens");
+	wait_for_state([&] { return access::reveal_fixture_file(*application, "src/adapters/qt/src/conversation_cards_view.cpp") == app::detail::fixture_file_reveal_result::shown; }, "a file is shown in Review");
 	const auto marked = access::apply_fixture_read_state(*application, "conversations-v1");
 	expect(marked.has_value() && *marked > 0U, "the fixture's read state is recorded through the ledger");
 	settle();
@@ -191,7 +183,7 @@ try {
 
 	// ---- Overview: the count is what waits, and says who -------------------
 	window.choose_modality(qt::review_modality::overview);
-	wait_for([&] { return waiting().Replies == 9U && !row().isEmpty(); }, "the Overview counts the replies to me that wait");
+	wait_for_state([&] { return waiting().Replies == 9U && !row().isEmpty(); }, "the Overview counts the replies to me that wait");
 	expect(waiting() == core::replies_to_me_tally{ .Replies = 9U, .Conversations = 5U, .From = { "jiayin", "tbutler", "observer-three", "reviewer-four", "reviewer-one" } },
 		   "nine unread replies after my last post, in five unresolved threads, from five people");
 	expect(cards->replies_to_me_in(t656) == 2U && cards->replies_to_me_in(t667) == 4U && cards->replies_to_me_in(t927) == 1U && cards->replies_to_me_in(t1080) == 1U
@@ -218,7 +210,7 @@ try {
 	// ---- The press: Discuss, on exactly those threads -----------------------
 	expect(!chip->isChecked(), "Replies to you is off until asked");
 	expect(press(window, *static_cast<qt::drawer_link_row*>(page->replies_to_me_row())->words()) == page->replies_to_me_row(), "the press reaches the row");
-	wait_for([&] { return window.current_modality() == qt::review_modality::discuss && cards->feed() && chip->isChecked() && listed().size() == 5U; }, "the press opens Discuss with Replies to you on");
+	wait_for_state([&] { return window.current_modality() == qt::review_modality::discuss && cards->feed() && chip->isChecked() && listed().size() == 5U; }, "the press opens Discuss with Replies to you on");
 	expect(listed() == std::set<std::string>{ t656, t667, t927, t1080, s438 }, "Discuss lists exactly the five threads the Overview counted");
 	expect(chip->isVisible() && chip->text() == QStringLiteral("Replies to you") && chip->accessibleDescription() == QStringLiteral("9 new replies to you are waiting in 5 threads. Shows only those threads")
 			   && chip->toolTip().endsWith(QStringLiteral(": on")),
@@ -250,30 +242,30 @@ try {
 		resolve->trigger();
 		delete menu;
 	}
-	wait_for([&] { return waiting().Replies == 8U && listed() == std::set<std::string>{ t656, t667, t927, s438 }; }, "a resolved thread leaves the list and the count");
-	wait_for([&] { return access::thread_resolution_evidence(*application).Completions == 1U; }, "the resolution reaches the provider");
+	wait_for_state([&] { return waiting().Replies == 8U && listed() == std::set<std::string>{ t656, t667, t927, s438 }; }, "a resolved thread leaves the list and the count");
+	wait_for_state([&] { return access::thread_resolution_evidence(*application).Completions == 1U; }, "the resolution reaches the provider");
 	expect(chip->isChecked() && chip->accessibleDescription() == QStringLiteral("8 new replies to you are waiting in 4 threads. Shows only those threads"), "the chip follows");
 	render(QStringLiteral("after-discuss-one-resolved"));
 
 	// ---- Read: next new comment walks the waiting threads, filter on --------
 	window.next_new_comment_action()->trigger();
-	wait_for([&] { return cards->open_thread_id() == t656; }, "next new opens the first waiting thread in file order");
-	wait_for([&] { return waiting().Replies == 6U; }, "opening it reads its two replies, durably");
+	wait_for_state([&] { return cards->open_thread_id() == t656; }, "next new opens the first waiting thread in file order");
+	wait_for_state([&] { return waiting().Replies == 6U; }, "opening it reads its two replies, durably");
 	expect(chip->isChecked() && listed() == std::set<std::string>{ t656, t667, t927, s438 }, "the filter stays on, and the open thread stays listed while it is read");
 	render(QStringLiteral("after-discuss-reading-one"), true);
 	window.next_new_comment_action()->trigger();
-	wait_for([&] { return cards->open_thread_id() == t667; }, "next new goes on to the next waiting thread, not to any other new thread");
-	wait_for([&] { return waiting().Replies == 2U && listed() == std::set<std::string>{ t667, t927, s438 }; }, "the thread read before has left the list; the one open now is kept");
+	wait_for_state([&] { return cards->open_thread_id() == t667; }, "next new goes on to the next waiting thread, not to any other new thread");
+	wait_for_state([&] { return waiting().Replies == 2U && listed() == std::set<std::string>{ t667, t927, s438 }; }, "the thread read before has left the list; the one open now is kept");
 	expect(chip->isChecked() && !panel->notice_label()->text().contains(QStringLiteral("turned off")), "next new turned no filter off: " + panel->notice_label()->text().toStdString());
 
 	// ---- Overview again: the row counted down -------------------------------
 	window.choose_modality(qt::review_modality::overview);
-	wait_for([&] { return row() == QStringLiteral("2 new replies to you\nFrom tbutler and jiayin"); }, "the Overview's row follows what was read and resolved: " + row().toStdString());
+	wait_for_state([&] { return row() == QStringLiteral("2 new replies to you\nFrom tbutler and jiayin"); }, "the Overview's row follows what was read and resolved: " + row().toStdString());
 	render(QStringLiteral("after-overview-row-two-left"));
 
 	// ---- A thread the filter would hide, asked for from Review --------------
 	window.choose_modality(qt::review_modality::review);
-	wait_for([&] { return !cards->feed() && listed().contains(t430); }, "Review's Comments shows the file's threads, a stranger's among them");
+	wait_for_state([&] { return !cards->feed() && listed().contains(t430); }, "Review's Comments shows the file's threads, a stranger's among them");
 	{
 		auto* const menu = cards->thread_menu(t430);
 		auto* const show = menu != nullptr ? menu->findChild<QAction*>(QStringLiteral("threadShowInDiscussAction")) : nullptr;
@@ -281,7 +273,7 @@ try {
 		show->trigger();
 		delete menu;
 	}
-	wait_for([&] { return window.current_modality() == qt::review_modality::discuss && cards->open_thread_id() == t430; }, "the thread opens in Discuss");
+	wait_for_state([&] { return window.current_modality() == qt::review_modality::discuss && cards->open_thread_id() == t430; }, "the thread opens in Discuss");
 	expect(!chip->isChecked() && panel->notice_label()->text() == QStringLiteral("To show this thread, Discuss turned off Replies to you."),
 		   "Replies to you would have hidden it, so Discuss turned it off and says so: " + panel->notice_label()->text().toStdString());
 	render(QStringLiteral("after-discuss-filter-cleared-for-a-thread"), true);
@@ -291,24 +283,24 @@ try {
 	// ---- By hand: the chip on and off ---------------------------------------
 	const auto everything = listed().size();
 	chip->click();
-	wait_for([&] { return chip->isChecked() && listed() == std::set<std::string>{ t927, s438 }; }, "on by hand, the two threads still waiting are listed");
+	wait_for_state([&] { return chip->isChecked() && listed() == std::set<std::string>{ t927, s438 }; }, "on by hand, the two threads still waiting are listed");
 	expect(panel->notice_label()->text().isEmpty(), "the reviewer's own change takes the notice away");
 	chip->click();
-	wait_for([&] { return !chip->isChecked() && listed().size() == everything; }, "off, every thread is listed again");
+	wait_for_state([&] { return !chip->isChecked() && listed().size() == everything; }, "off, every thread is listed again");
 	render(QStringLiteral("after-discuss-chip-off"));
 
 	// ---- The last two read: nothing waits, nothing is said ------------------
 	chip->click();
 	for (const auto& thread : { t927, s438 }) {
 		cards->open_thread(thread);
-		wait_for([&] { return cards->replies_to_me_in(thread) == 0U; }, "reading " + thread + " clears its reply");
+		wait_for_state([&] { return cards->replies_to_me_in(thread) == 0U; }, "reading " + thread + " clears its reply");
 	}
 	cards->close_thread();
-	wait_for([&] { return waiting() == core::replies_to_me_tally{ } && listed().empty(); }, "nothing waits and Discuss lists nothing");
+	wait_for_state([&] { return waiting() == core::replies_to_me_tally{ } && listed().empty(); }, "nothing waits and Discuss lists nothing");
 	expect(chip->isChecked() && chip->accessibleDescription().startsWith(QStringLiteral("No new reply to you is waiting.")), "the chip stays on until turned off, and says nothing waits");
 	render(QStringLiteral("after-discuss-none-left"));
 	window.choose_modality(qt::review_modality::overview);
-	wait_for([&] { return page->replies_to_me_row() == nullptr; }, "the Overview's row is gone");
+	wait_for_state([&] { return page->replies_to_me_row() == nullptr; }, "the Overview's row is gone");
 	expect(page->status_section_header(qt::overview_status_section::attention)->text() == QStringLiteral("Merge"), "with nothing else needing me, the section is Merge again");
 	render(QStringLiteral("after-overview-none-left"));
 

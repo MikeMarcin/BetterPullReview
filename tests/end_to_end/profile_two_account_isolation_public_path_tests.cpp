@@ -6,6 +6,7 @@
 // read completion in one profile that must leave the other profile untouched.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/adapters/sqlite/appearance_settings_store.hpp"
 #include "bpr/adapters/sqlite/profile_registry_store.hpp"
 #include "bpr/adapters/sqlite/profile_storage_root.hpp"
@@ -45,19 +46,7 @@ namespace {
 	constexpr auto work_login    = "other-profile-reviewer";
 
 	using bpr::tests::expect;
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage, const std::function<void()>& aDiagnostic = { }, const int aTimeoutMs = 15000)
-	{
-		auto elapsed = QElapsedTimer{ };
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < aTimeoutMs) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		if (!aCondition() && aDiagnostic) {
-			aDiagnostic();
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 	void run_interval(const int aMilliseconds)
 	{
 		auto elapsed = QElapsedTimer{ };
@@ -121,16 +110,16 @@ namespace {
 																			  std::cerr << "startup failure: " << static_cast<int>(aResult.error()) << '\n';
 																		  } });
 		expect(!terminal && !result.Runtime, "startup never returns an inline runtime");
-		wait_for([&] { return terminal && result.Startup->is_quiescent(); }, "profile admission terminal");
+		wait_for_state([&] { return terminal && result.Startup->is_quiescent(); }, "profile admission terminal");
 		expect(!failed && result.Runtime != nullptr, "exact profile is admitted");
 		result.Runtime->show();
-		wait_for([&] { return result.Runtime->windows().size() == 1U; }, "one authoritative window admitted");
+		wait_for_state([&] { return result.Runtime->windows().size() == 1U; }, "one authoritative window admitted");
 		return result;
 	}
 	void stop(running_profile& aProfile)
 	{
 		aProfile.Runtime->begin_shutdown();
-		wait_for([&] { return aProfile.Runtime->status().ShutdownComplete; }, "profile shutdown");
+		wait_for_state([&] { return aProfile.Runtime->status().ShutdownComplete; }, "profile shutdown");
 		aProfile.Runtime.reset();
 		aProfile.Startup.reset();
 	}
@@ -139,9 +128,9 @@ namespace {
 		auto& window = aProfile.window();
 		expect(window.home_landing()->state() == qt::landing_state::sign_in && !window.home_list()->queue_shown(), "profile lands signed out with no queue");
 		window.home_landing()->primary_button()->click();
-		wait_for([&] { return aProfile.session() == core::github_status::session_ready && !aProfile.Runtime->status().PublicPreviewSignedOut; },
-				 "Home sign-in reaches an account session", [&] { diagnose(aName, aProfile); });
-		wait_for([&] { return window.home_landing()->state() != qt::landing_state::sign_in; }, "an account leaves the sign-in landing", [&] { diagnose(aName, aProfile); });
+		wait_for_state([&] { return aProfile.session() == core::github_status::session_ready && !aProfile.Runtime->status().PublicPreviewSignedOut; },
+					   "Home sign-in reaches an account session", [&] { diagnose(aName, aProfile); });
+		wait_for_state([&] { return window.home_landing()->state() != qt::landing_state::sign_in; }, "an account leaves the sign-in landing", [&] { diagnose(aName, aProfile); });
 		expect(aProfile.account_text().find(aLogin) != std::string::npos, "the strip names the exact account this profile signed in as");
 	}
 	void open_review(const char* aName, running_profile& aProfile)
@@ -152,11 +141,11 @@ namespace {
 		}
 		window.home_open_bar()->setText(QStringLiteral("https://github.com/octo-org/review-repository/pull/17"));
 		window.home_open_action()->trigger();
-		wait_for([&] { return aProfile.session() == core::github_status::pull_request_ready; },
-				 "the review opens under the profile's own account", [&] { diagnose(aName, aProfile); }, 60000);
+		wait_for_state([&] { return aProfile.session() == core::github_status::pull_request_ready; },
+					   "the review opens under the profile's own account", [&] { diagnose(aName, aProfile); }, 60000);
 		// [[BPR-1211]]. The review's ledger opens off the decision lane.
-		wait_for([&] { return github_application_fixture_access::review_ledger_settled(*aProfile.Runtime); },
-				 "the review's ledger has opened", [&] { diagnose(aName, aProfile); }, 60000);
+		wait_for_state([&] { return github_application_fixture_access::review_ledger_settled(*aProfile.Runtime); },
+					   "the review's ledger has opened", [&] { diagnose(aName, aProfile); }, 60000);
 	}
 	auto signed_in_sign_out(running_profile& aProfile) -> QPushButton*
 	{
@@ -224,8 +213,8 @@ try {
 	// one registry root, two accounts on the same server.
 	auto original = await_profile(root, core::default_bpr_profile_id);
 	auto work     = await_profile(root, work_profile);
-	wait_for([&] { return original.Runtime->status().ProfileMode == core::appearance_mode::dark && work.Runtime->status().ProfileMode == core::appearance_mode::light; },
-			 "each profile restores its own appearance beside the other");
+	wait_for_state([&] { return original.Runtime->status().ProfileMode == core::appearance_mode::dark && work.Runtime->status().ProfileMode == core::appearance_mode::light; },
+				   "each profile restores its own appearance beside the other");
 	expect(original.window().windowTitle() != work.window().windowTitle() && work.window().windowTitle().contains(QStringLiteral("Work")), "window chrome identifies each profile");
 
 	sign_in("default", original, default_login);
@@ -269,8 +258,8 @@ try {
 	work.window().open_settings(qt::settings_page::appearance);
 	expect(work.window().settings()->windowTitle().contains(QStringLiteral("Work")), "Settings identifies the profile it edits");
 	work.window().appearance_settings()->choose_mode(core::appearance_mode::high_contrast_light);
-	wait_for([&] { return work.Runtime->status().AppearanceDurableWrites > workWrites && work.Runtime->status().ProfileMode == core::appearance_mode::high_contrast_light; },
-			 "Work setting persists through its owning host");
+	wait_for_state([&] { return work.Runtime->status().AppearanceDurableWrites > workWrites && work.Runtime->status().ProfileMode == core::appearance_mode::high_contrast_light; },
+				   "Work setting persists through its owning host");
 	expect(original.Runtime->status().ProfileMode == core::appearance_mode::dark, "Work edit leaves Default appearance unchanged");
 
 	// Sign-out with a held late completion: Work's refresh is held on its read
@@ -279,13 +268,13 @@ try {
 	const auto workContext = work.context();
 	github_application_fixture_access::hold_window_read_terminal(*work.Runtime, workContext, true);
 	work.window().github_refresh_action()->trigger();
-	wait_for([&] { return github_application_fixture_access::held_window_read_terminals(*work.Runtime, workContext) > 0U; }, "Work refresh terminal is held");
+	wait_for_state([&] { return github_application_fixture_access::held_window_read_terminals(*work.Runtime, workContext) > 0U; }, "Work refresh terminal is held");
 	auto* const signOut = signed_in_sign_out(work);
 	expect(signOut != nullptr, "Work's signed-in server card exposes the ordinary sign-out control");
 	const auto defaultReads = original.evidence().AccountReadCount;
 	signOut->click();
-	wait_for([&] { return work.evidence().CredentialDeleted && work.session() != core::github_status::pull_request_ready && work.session() != core::github_status::session_ready; },
-			 "Work sign-out retires its session and erases only its own credential", [&] { diagnose("work", work); });
+	wait_for_state([&] { return work.evidence().CredentialDeleted && work.session() != core::github_status::pull_request_ready && work.session() != core::github_status::session_ready; },
+				   "Work sign-out retires its session and erases only its own credential", [&] { diagnose("work", work); });
 	github_application_fixture_access::hold_window_read_terminal(*work.Runtime, workContext, false);
 	run_interval(750);
 	expect(work.session() != core::github_status::pull_request_ready && work.session() != core::github_status::session_ready, "the released late completion cannot revive Work's retired session");
@@ -298,8 +287,8 @@ try {
 			   "Default's review and account remain accepted");
 	}
 	original.window().github_refresh_action()->trigger();
-	wait_for([&] { return original.evidence().AccountReadCount > defaultReads && original.session() == core::github_status::pull_request_ready; },
-			 "Default still refreshes under its own authority after Work signed out", [&] { diagnose("default", original); }, 60000);
+	wait_for_state([&] { return original.evidence().AccountReadCount > defaultReads && original.session() == core::github_status::pull_request_ready; },
+				   "Default still refreshes under its own authority after Work signed out", [&] { diagnose("default", original); }, 60000);
 	expect(original.Runtime->status().ProfileMode == core::appearance_mode::dark, "Default preferences survive Work's sign-out");
 
 	stop(work);

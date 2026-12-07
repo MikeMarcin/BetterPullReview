@@ -3,6 +3,7 @@
 #include "../support/diagnostic_files.hpp"
 #include "../support/diagnostic_json.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/logging/quill_log.hpp"
 #include "bpr/qt/github_session_panel.hpp"
 #include "private_data_root.hpp"
@@ -52,16 +53,7 @@ namespace {
 		expect(count != 0U, "the composed cache refusal emits epoch diagnostics");
 	}
 
-	void wait_for(const std::function<bool()>& aCondition)
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 15000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), "composed logging course timed out");
-	}
+	using bpr::tests::wait_for_state;
 }
 int main(int aArgc, char** aArgv)
 try {
@@ -106,7 +98,7 @@ try {
 		if (scenario == "--cancel-startup") {
 			startup->cancel();
 		}
-		wait_for([&] { return startupTerminal && startup && startup->is_quiescent(); });
+		wait_for_state([&] { return startupTerminal && startup && startup->is_quiescent(); });
 		if (scenario == "--cancel-startup") {
 			expect(!app, "cancelled startup cannot publish an application");
 			std::cout << "application-logging-cancel:pass\n";
@@ -115,14 +107,14 @@ try {
 		expect(app != nullptr, "application startup succeeds");
 		app->select_device_authorization();
 		if (options.CapabilityDiagnosticFailure) {
-			wait_for([&app] { return app->window().session_panel()->status() == bpr::core::github_status::session_failed; });
+			wait_for_state([&app] { return app->window().session_panel()->status() == bpr::core::github_status::session_failed; });
 			const auto* panel = app->window().session_panel();
 			expect(!panel->session() && panel->connect_enabled(), "capability rejection grants no session and retains explicit retry");
 			expect(panel->diagnostic_text().find("__type") == std::string::npos && panel->diagnostic_text().find("NEVER_SEEN_CODE") == std::string::npos, "public wording does not copy remote error prose");
 			app->begin_shutdown();
-			wait_for([&app] { return app->status().ShutdownComplete; });
+			wait_for_state([&app] { return app->status().ShutdownComplete; });
 		} else {
-			wait_for([&app] { return app->window().session_panel()->status() == bpr::core::github_status::session_ready; });
+			wait_for_state([&app] { return app->window().session_panel()->status() == bpr::core::github_status::session_ready; });
 
 			expect(!std::filesystem::exists(root / "locks"), "isolated cache lock directory not opened before PR");
 			{
@@ -132,10 +124,10 @@ try {
 			// [[BPR-0771]]. A pull request is named in the Home bar; the locator is retired.
 			app->window().home_open_bar()->setText(QStringLiteral("octo-org/review-repository#17"));
 			app->window().home_open_action()->trigger();
-			wait_for([&app] { return app->status().EpochStatus == bpr::core::epoch_status::failed || app->status().EpochStatus == bpr::core::epoch_status::unavailable; });
+			wait_for_state([&app] { return app->status().EpochStatus == bpr::core::epoch_status::failed || app->status().EpochStatus == bpr::core::epoch_status::unavailable; });
 			expect(!app->status().DisplayedComparison, "failed cache preparation cannot display a comparison");
 			app->begin_shutdown();
-			wait_for([&app] { return app->status().ShutdownComplete; });
+			wait_for_state([&app] { return app->status().ShutdownComplete; });
 		}
 	}
 	if (options.CapabilityDiagnosticFailure) {

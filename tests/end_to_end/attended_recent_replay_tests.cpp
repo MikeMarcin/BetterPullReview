@@ -1,6 +1,7 @@
 #include "../../src/app/src/github_public_path_fixture.hpp"
 #include "../../src/app/src/system_browser_opener.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "account_setup_course.hpp"
 #include "bpr/qt/conversation_finder.hpp"
 #include "bpr/qt/diff_workbench.hpp"
@@ -44,16 +45,7 @@ namespace {
 
 	using bpr::tests::expect;
 
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage)
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 30000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	class unused_effect_executor final : public application::effect_executor
 	{
@@ -175,22 +167,22 @@ namespace {
 				owner = *aResult;
 			}
 		});
-		wait_for([&] { return terminal; }, "attended desktop starts");
+		wait_for_state([&] { return terminal; }, "attended desktop starts");
 		expect(owner != nullptr, "attended desktop admitted");
 		owner->show();
-		wait_for([&] { return owner->windows().size() == 1U; }, "one attended window exists");
+		wait_for_state([&] { return owner->windows().size() == 1U; }, "one attended window exists");
 		const auto context = owner->windows().front();
 		auto&      window  = *owner->window(context);
 		if (!aAnonymous) {
 			auto ready = e2e::account_setup_driver{ window, e2e::account_setup_driver::plan{ .Way = core::account_setup_way::browser } };
 			window.home_landing()->primary_button()->click();
-			wait_for([&] { return window.session_panel()->status() == core::github_status::session_ready && !window.account_setup()->isVisible(); }, "synthetic account signs in");
+			wait_for_state([&] { return window.session_panel()->status() == core::github_status::session_ready && !window.account_setup()->isVisible(); }, "synthetic account signs in");
 			ready.stop();
 		}
 		window.home_open_bar()->setText(QStringLiteral("https://github.com/google/UIforETW/pull/74"));
 		window.home_open_action()->trigger();
-		wait_for([&] { return window.session_panel()->status() == core::github_status::pull_request_ready; }, "UIforETW opens through Home");
-		wait_for([&] { return owner->status(context)->EpochStatus == core::epoch_status::ready; }, "UIforETW retained comparison ready");
+		wait_for_state([&] { return window.session_panel()->status() == core::github_status::pull_request_ready; }, "UIforETW opens through Home");
+		wait_for_state([&] { return owner->status(context)->EpochStatus == core::epoch_status::ready; }, "UIforETW retained comparison ready");
 		window.modality()->action(qt::review_modality::review)->trigger();
 		// [[BPR-1295]]. In the assembled window no two window- or
 		// application-wide commands share a key, and Ctrl+B is Hide Drawers.
@@ -230,7 +222,7 @@ namespace {
 		}
 		auto*       files = window.files_drawer()->contents_view();
 		QModelIndex selected;
-		wait_for([&] {
+		wait_for_state([&] {
 			for (int row = 0; row < files->model()->rowCount(); ++row) {
 				const auto index = files->model()->index(row, 0);
 				if (index.data(Qt::DisplayRole).toString() == QStringLiteral("UIforETW/Resource.h")) {
@@ -240,31 +232,31 @@ namespace {
 			}
 			return false;
 		},
-				 "recorded resource file available");
+					   "recorded resource file available");
 		files->selectionModel()->setCurrentIndex(selected, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
 		auto* surface = window.comparison_surface();
-		wait_for([&] { return surface->current_result() && surface->current_context() && surface->selection() && !surface->geometry_pending(); }, "real drawer selection renders exact comparison");
+		wait_for_state([&] { return surface->current_result() && surface->current_context() && surface->selection() && !surface->geometry_pending(); }, "real drawer selection renders exact comparison");
 		// [[BPR-1510]]. The assembled workbench keeps both remaining entries
 		// to Threads after the redundant Comments-header button is removed.
 		expect(window.findChild<QToolButton*>(QStringLiteral("workbenchThreadsFinderButton")) == nullptr,
 			   "the composed Comments header has no redundant Threads finder button");
 		window.activateWindow();
 		surface->right_pane()->setFocus(Qt::OtherFocusReason);
-		wait_for([&] { return surface->right_pane()->hasFocus(); }, "the composed course starts with code focus");
+		wait_for_state([&] { return surface->right_pane()->hasFocus(); }, "the composed course starts with code focus");
 		auto* const threads = window.show_threads_action();
 		expect(threads != nullptr && threads->isEnabled() && threads->shortcut() == QKeySequence{ QStringLiteral("Ctrl+J") },
 			   "the composed window retains its enabled Command-J action");
 		threads->trigger();
-		wait_for([&] { return window.current_modality() == qt::review_modality::threads && window.finder()->search_field()->hasFocus(); },
-				 "Command-J's action enters Threads with search focused through the real host");
+		wait_for_state([&] { return window.current_modality() == qt::review_modality::threads && window.finder()->search_field()->hasFocus(); },
+					   "Command-J's action enters Threads with search focused through the real host");
 		threads->trigger();
-		wait_for([&] { return window.current_modality() == qt::review_modality::review && surface->right_pane()->hasFocus(); },
-				 "Command-J's action returns to Review with code focus restored");
+		wait_for_state([&] { return window.current_modality() == qt::review_modality::review && surface->right_pane()->hasFocus(); },
+					   "Command-J's action returns to Review with code focus restored");
 		window.modality()->action(qt::review_modality::threads)->trigger();
-		wait_for([&] { return window.current_modality() == qt::review_modality::threads && window.finder()->search_field()->hasFocus(); },
-				 "the composed Threads tab still enters the finder with search focused");
+		wait_for_state([&] { return window.current_modality() == qt::review_modality::threads && window.finder()->search_field()->hasFocus(); },
+					   "the composed Threads tab still enters the finder with search focused");
 		threads->trigger();
-		wait_for([&] { return window.current_modality() == qt::review_modality::review; }, "Threads returns to the composed comparison");
+		wait_for_state([&] { return window.current_modality() == qt::review_modality::review; }, "Threads returns to the composed comparison");
 		expect(surface->select_conversation_line(core::diff_side::right, 3U), "save an exact semantic reading line");
 		const auto savedKey       = surface->current_context()->Key;
 		const auto savedSelection = surface->selection();
@@ -278,7 +270,7 @@ namespace {
 		auto previousSnapshot = snapshot->Snapshot;
 		for (int repeat = 0; repeat < 2; ++repeat) {
 			window.home_action()->trigger();
-			wait_for([&] {
+			wait_for_state([&] {
 				auto* recent = window.home_recent_list();
 				if (!recent->isVisible() || recent->count() != 1 || !recent->item(0)->text().contains(QStringLiteral("google/UIforETW#74"))) {
 					return false;
@@ -286,10 +278,10 @@ namespace {
 				recent->setCurrentRow(0);
 				return window.home_recent_resume_action()->isEnabled();
 			},
-					 "Recently viewed offers exact saved reading");
+						   "Recently viewed offers exact saved reading");
 			window.home_recent_resume_action()->trigger();
-			wait_for([&] { return !window.showing_home() && window.session_panel()->status() == core::github_status::pull_request_ready && window.home_open_notice()->text().isEmpty()
-							   && surface->current_context() && surface->current_context()->Key == savedKey && surface->selection() == savedSelection && !surface->geometry_pending(); }, "Resume replays strict recording and restores exact reading");
+			wait_for_state([&] { return !window.showing_home() && window.session_panel()->status() == core::github_status::pull_request_ready && window.home_open_notice()->text().isEmpty()
+									 && surface->current_context() && surface->current_context()->Key == savedKey && surface->selection() == savedSelection && !surface->geometry_pending(); }, "Resume replays strict recording and restores exact reading");
 			const auto resumed = github_application_fixture_access::large_review_snapshot(*owner, context);
 			expect(resumed && resumed->Profile == snapshot->Profile && resumed->Host == snapshot->Host
 					   && resumed->Account == snapshot->Account && resumed->Mode == snapshot->Mode
@@ -305,7 +297,7 @@ namespace {
 				   "repeated public preview never borrows account authority or credentials");
 		}
 		owner->begin_shutdown();
-		wait_for([&] { return owner->status().ShutdownComplete; }, "attended work drains before teardown");
+		wait_for_state([&] { return owner->status().ShutdownComplete; }, "attended work drains before teardown");
 		// [[BPR-1103]]. The stores close only once the desktop's runtimes are
 		// deleted from the event loop; on Windows the directory cannot go before.
 		desktop.reset();
@@ -356,27 +348,27 @@ namespace {
 				owner = *aResult;
 			}
 		});
-		wait_for([&] { return terminal; }, "attended desktop starts");
+		wait_for_state([&] { return terminal; }, "attended desktop starts");
 		expect(owner != nullptr, "attended desktop admitted");
 		owner->show();
-		wait_for([&] { return owner->windows().size() == 1U; }, "one attended window exists");
+		wait_for_state([&] { return owner->windows().size() == 1U; }, "one attended window exists");
 		auto& window = *owner->window(owner->windows().front());
 		// RFC-BPR-0032 amendment r1: Start reviewing leaves the setup's Ready.
 		auto ready = e2e::account_setup_driver{ window, e2e::account_setup_driver::plan{ .Way = core::account_setup_way::browser } };
 		window.home_landing()->primary_button()->click();
-		wait_for([&] { return window.session_panel()->status() == core::github_status::session_ready && !window.account_setup()->isVisible(); }, "synthetic account signs in");
+		wait_for_state([&] { return window.session_panel()->status() == core::github_status::session_ready && !window.account_setup()->isVisible(); }, "synthetic account signs in");
 		ready.stop();
 		expect(platform_launches().empty(), "device sign-in in a fixture run never reaches the platform launch");
 		const auto recorded = [&] { return github_application_fixture_access::browser_opens(*owner); };
 		const auto before   = recorded();
 		window.home_open_bar()->setText(QStringLiteral("https://github.com/google/UIforETW/pull/74"));
 		window.home_open_action()->trigger();
-		wait_for([&] { return window.session_panel()->status() == core::github_status::pull_request_ready; }, "UIforETW opens through Home");
+		wait_for_state([&] { return window.session_panel()->status() == core::github_status::pull_request_ready; }, "UIforETW opens through Home");
 		// The launcher's own size; the title row lays the name out on a resize.
 		window.resize(1'300, 820);
 		QApplication::processEvents();
-		wait_for([&] { return !window.showing_home() && window.open_on_github_action()->isEnabled() && window.open_on_github_button()->isVisible(); },
-				 "the open pull request offers Open on GitHub beside its name");
+		wait_for_state([&] { return !window.showing_home() && window.open_on_github_action()->isEnabled() && window.open_on_github_button()->isVisible(); },
+					   "the open pull request offers Open on GitHub beside its name");
 		if (!window.open_on_github_button()->isVisible()) {
 			std::cerr << "home=" << window.showing_home() << " enabled=" << window.open_on_github_action()->isEnabled() << " width=" << window.width()
 					  << " identity=" << window.identity_label()->isVisible() << '\n';
@@ -403,11 +395,11 @@ namespace {
 		check("the title row's button");
 
 		window.follow_pull_request_action()->trigger();
-		wait_for([&] { return window.follow_pull_request_action()->isChecked(); }, "Follow keeps the pull request");
+		wait_for_state([&] { return window.follow_pull_request_action()->isChecked(); }, "Follow keeps the pull request");
 		window.home_action()->trigger();
 		auto* const authored = window.home_list()->state_view(qt::home_group::my_pull_requests);
 		auto        row      = QModelIndex{ };
-		wait_for([&] {
+		wait_for_state([&] {
 			for (auto index = 0; authored != nullptr && index < authored->model()->rowCount(); ++index) {
 				if (authored->model()->index(index, 0).data(qt::home_row_role::identity).toString() == QStringLiteral("google/UIforETW#74")) {
 					row = authored->model()->index(index, 0);
@@ -416,7 +408,7 @@ namespace {
 			}
 			return false;
 		},
-				 "Home lists the viewer-authored pull request under My pull requests");
+					   "Home lists the viewer-authored pull request under My pull requests");
 		window.activateWindow();
 		QApplication::processEvents();
 		authored->setFocus(Qt::OtherFocusReason);
@@ -426,7 +418,7 @@ namespace {
 		check("an authored row");
 
 		auto* const recent = window.home_recent_list();
-		wait_for([&] { return recent->count() >= 1 && recent->item(0)->text().contains(QStringLiteral("google/UIforETW#74")); }, "Recently viewed lists the pull request");
+		wait_for_state([&] { return recent->count() >= 1 && recent->item(0)->text().contains(QStringLiteral("google/UIforETW#74")); }, "Recently viewed lists the pull request");
 		recent->setFocus(Qt::OtherFocusReason);
 		recent->setCurrentRow(0);
 		QApplication::processEvents();
@@ -434,7 +426,7 @@ namespace {
 		check("a Recently viewed row");
 
 		owner->begin_shutdown();
-		wait_for([&] { return owner->status().ShutdownComplete; }, "attended work drains before teardown");
+		wait_for_state([&] { return owner->status().ShutdownComplete; }, "attended work drains before teardown");
 		desktop.reset();
 		expect(app::detail::substitute_browser_launch(replaced) == &record_platform_launch, "the platform launch is restored");
 		expect(e2e::remove_course_root(temporary), "the attended store's temporary root is removed");

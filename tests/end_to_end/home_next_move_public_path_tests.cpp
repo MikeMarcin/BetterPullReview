@@ -9,6 +9,7 @@
 // conversations ride the one batched query Home already makes (AC05).
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "account_setup_course.hpp"
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/qt/github_session_panel.hpp"
@@ -39,16 +40,7 @@ namespace {
 	using bpr::tests::expect;
 	using access = app::detail::github_application_fixture_access;
 
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage, const int aTimeoutMs = 60000)
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < aTimeoutMs) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	struct shown_row
 	{
@@ -123,10 +115,10 @@ try {
 			owner = *aResult;
 		}
 	});
-	wait_for([&] { return terminal; }, "profile owner startup completes");
+	wait_for_state([&] { return terminal; }, "profile owner startup completes");
 	expect(owner != nullptr, "profile owner admitted");
 	owner->show();
-	wait_for([&] { return owner->windows().size() == 1U; }, "the window is admitted");
+	wait_for_state([&] { return owner->windows().size() == 1U; }, "the window is admitted");
 	auto* const window = owner->window(owner->windows().front());
 	window->resize(1280, 1000);
 
@@ -135,11 +127,11 @@ try {
 	// with Start reviewing. Left on it, Home's lists never show.
 	auto ready = e2e::account_setup_driver{ *window, e2e::account_setup_driver::plan{ .Way = core::account_setup_way::browser } };
 	window->home_landing()->primary_button()->click();
-	wait_for([&] { return window->session_panel()->status() == core::github_status::session_ready && !window->account_setup()->isVisible(); },
-			 "Home sign-in reaches an account session");
+	wait_for_state([&] { return window->session_panel()->status() == core::github_status::session_ready && !window->account_setup()->isVisible(); },
+				   "Home sign-in reaches an account session");
 	ready.stop();
 	window->open_repository_addition();
-	wait_for([&] { return window->repository_addition_draft()->isVisible() && window->saved_repository_name()->isEnabled(); }, "Settings opens the new-repository card");
+	wait_for_state([&] { return window->repository_addition_draft()->isVisible() && window->saved_repository_name()->isEnabled(); }, "Settings opens the new-repository card");
 	window->saved_repository_name()->setText(QStringLiteral("octo-org/review-repository"));
 	window->repository_addition_draft()->findChild<QPushButton*>(QStringLiteral("repositoryAdditionAdd"))->click();
 	window->settings()->hide();
@@ -164,8 +156,8 @@ try {
 					  << " quiescent=" << discovery().Quiescent << " elapsed_ms=" << elapsed.elapsed() << '\n';
 		}
 	}
-	wait_for([&] { return shown() == listed; }, "Home lists every discovered pull request");
-	wait_for([&] { return discovery().Status.State != application::queue_discovery_state::refreshing && discovery().Quiescent; }, "Home's first refresh settles");
+	wait_for_state([&] { return shown() == listed; }, "Home lists every discovered pull request");
+	wait_for_state([&] { return discovery().Status.State != application::queue_discovery_state::refreshing && discovery().Quiescent; }, "Home's first refresh settles");
 
 	// The search that found them read titles and requests, not reviews,
 	// decisions or checks: nothing is claimed Quiet before they are read.
@@ -182,8 +174,8 @@ try {
 	}
 	delay->EveryReadEverywhere = true;
 	window->queue_refresh_action()->trigger();
-	wait_for([&] { return discovery().Status.State == application::queue_discovery_state::refreshing; }, "Refresh starts", 10'000);
-	wait_for([&] { return discovery().Status.State != application::queue_discovery_state::refreshing && discovery().Quiescent; }, "the refresh settles");
+	wait_for_state([&] { return discovery().Status.State == application::queue_discovery_state::refreshing; }, "Refresh starts", 10'000);
+	wait_for_state([&] { return discovery().Status.State != application::queue_discovery_state::refreshing && discovery().Quiescent; }, "the refresh settles");
 	delay->EveryReadEverywhere = false;
 	auto operations            = std::vector<std::string>{ };
 	{
@@ -259,7 +251,7 @@ try {
 		QApplication::exec();
 	}
 	owner->begin_shutdown();
-	wait_for([&] { return owner->status().ShutdownComplete; }, "the course drains");
+	wait_for_state([&] { return owner->status().ShutdownComplete; }, "the course drains");
 	desktop.reset();
 	expect(e2e::remove_course_root(temporary), "the course removes its private root");
 	std::cout << "home-next-move-public-path:pass\n";

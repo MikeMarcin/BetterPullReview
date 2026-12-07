@@ -2,6 +2,7 @@
 // classification and the diff arrive in, through the shipped composition.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/files_tree.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
@@ -33,16 +34,7 @@ namespace {
 	using tests::expect;
 	using access = app::detail::github_application_fixture_access;
 
-	void wait_for(const std::function<bool()>& aCondition, const std::string& aMessage)
-	{
-		auto elapsed = QElapsedTimer{ };
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 20'000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	auto shown(const qt::workbench_window& aWindow, const std::string_view aPath) -> bool
 	{
@@ -57,7 +49,7 @@ namespace {
 		const auto index  = window.files_drawer()->contents()->index_for_file(core::file_identity_of(aPath));
 		expect(index.isValid(), "requested path belongs to the accepted catalogue");
 		window.files_drawer()->contents_view()->setCurrentIndex(index);
-		wait_for([&] { return shown(window, aPath); }, "Git/cache comparison displays " + std::string{ aPath });
+		wait_for_state([&] { return shown(window, aPath); }, "Git/cache comparison displays " + std::string{ aPath });
 	}
 
 	/// Every classification the host was asked for has answered.
@@ -84,7 +76,7 @@ namespace {
 	void expect_both_classified(app::github_application& aApplication, const std::string_view aPath, const std::string_view aCourse, const bool aColoured)
 	{
 		auto& window = aApplication.window();
-		wait_for([&] { return classification_settled(aApplication); }, std::string{ aCourse } + ": every classification answered");
+		wait_for_state([&] { return classification_settled(aApplication); }, std::string{ aCourse } + ": every classification answered");
 		QApplication::processEvents();
 		const auto  status  = aApplication.status();
 		auto* const surface = window.comparison_surface();
@@ -118,19 +110,19 @@ int main(int aArgc, char** aArgv)
 			application = std::move(*aResult);
 		}
 	});
-	wait_for([&] { return terminal && startup->is_quiescent(); }, "composed startup terminal");
+	wait_for_state([&] { return terminal && startup->is_quiescent(); }, "composed startup terminal");
 	expect(application != nullptr, "composition starts");
 	application->show();
 	auto& window = application->window();
 	window.resize(1280, 860);
 	window.github_connect_action()->trigger();
-	wait_for([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
+	wait_for_state([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
 	window.home_open_bar()->setText(QStringLiteral("bpr-fixtures/source-pr-search#78"));
 	window.home_open_action()->trigger();
-	wait_for([&] { return window.showing_overview() && window.overview_page()->projection().has_value(); }, "pull request opens on Overview");
+	wait_for_state([&] { return window.showing_overview() && window.overview_page()->projection().has_value(); }, "pull request opens on Overview");
 	auto step  = app::detail::course_modality_step{ };
 	step.Needs = app::detail::course_surfaces{ .Comparison = true, .FilesDrawer = true };
-	wait_for([&] { return access::enter_course_modality(*application, step) != app::detail::course_modality_result::pending; }, "enters Review");
+	wait_for_state([&] { return access::enter_course_modality(*application, step) != app::detail::course_modality_result::pending; }, "enters Review");
 
 	// A pure rename: both sides are the same blob, classified once. The
 	// classification answers after the diff is on screen, so it reaches the
@@ -138,7 +130,7 @@ int main(int aArgc, char** aArgv)
 	// read, and that one publication colours both panes.
 	access::hold_syntax_blob_reads(*application, true);
 	open(*application, "src/renamed.cpp");
-	wait_for([&] { return access::held_syntax_blob_reads(*application) == 1U; }, "identical sides: the one classification is reading");
+	wait_for_state([&] { return access::held_syntax_blob_reads(*application) == 1U; }, "identical sides: the one classification is reading");
 	{
 		const auto& key = window.comparison_surface()->current_context()->Key;
 		expect(key.LeftBlob.has_value() && key.LeftBlob == key.RightBlob, "the pure rename compares one blob with itself");
@@ -154,14 +146,14 @@ int main(int aArgc, char** aArgv)
 	// the read that was ended.
 	access::hold_syntax_blob_reads(*application, true);
 	open(*application, "bulk/000.cpp");
-	wait_for([&] { return access::held_syntax_blob_reads(*application) == 1U; }, "departure: the first file's classification is reading");
+	wait_for_state([&] { return access::held_syntax_blob_reads(*application) == 1U; }, "departure: the first file's classification is reading");
 	open(*application, "bulk/001.cpp");
 	open(*application, "bulk/000.cpp");
 	access::hold_syntax_blob_reads(*application, false);
 	expect_both_classified(*application, "bulk/000.cpp", "return-after-departure", true);
 
 	application->begin_shutdown();
-	wait_for([&] { return application->status().ShutdownComplete; }, "shutdown drains");
+	wait_for_state([&] { return application->status().ShutdownComplete; }, "shutdown drains");
 	application.reset();
 	expect(e2e::remove_course_root(temporary), "private root removed");
 	std::cout << "SYNTAX_DELIVERY_PUBLIC_PATH_OK qt=" << qVersion() << '\n';

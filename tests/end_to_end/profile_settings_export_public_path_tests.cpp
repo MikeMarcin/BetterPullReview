@@ -8,6 +8,7 @@
 
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/core/agent_configuration.hpp"
 #include "bpr/qt/account_setup_view.hpp"
 #include "bpr/qt/agent_configuration_dialogs.hpp"
@@ -41,16 +42,7 @@ namespace {
 	using app::detail::github_application_fixture_access;
 	using bpr::tests::expect;
 
-	void wait_for(const std::function<bool()>& aCondition, const std::string_view aMessage, const qint64 aTimeoutMs = 30000)
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < aTimeoutMs) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	void press(const QWidget& aView, const QString& aName)
 	{
@@ -89,19 +81,19 @@ namespace {
 				application = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return terminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
+		wait_for_state([&] { return terminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
 		expect(application != nullptr, "application startup succeeds");
 		auto& window = application->window();
 		window.show();
 
 		// Signed in through the browser way: the composed device flow.
 		auto* const setup = window.account_setup();
-		wait_for([&] { return setup != nullptr && setup->isVisible(); }, "Home shows the account setup");
+		wait_for_state([&] { return setup != nullptr && setup->isVisible(); }, "Home shows the account setup");
 		press(*setup, QStringLiteral("accountSetupServerContinue"));
 		press(*setup, QStringLiteral("accountSetupContinue"));
-		wait_for([&] { return setup->projection().State.Phase == core::account_setup_phase::awaiting_browser; }, "the device flow's code is shown");
+		wait_for_state([&] { return setup->projection().State.Phase == core::account_setup_phase::awaiting_browser; }, "the device flow's code is shown");
 		pending->store(false);
-		wait_for([&] { return setup->projection().State.Phase == core::account_setup_phase::connected; }, "the browser finishing signs in");
+		wait_for_state([&] { return setup->projection().State.Phase == core::account_setup_phase::connected; }, "the browser finishing signs in");
 		const auto login = setup->projection().State.Login;
 		expect(window.session_panel()->status() == core::github_status::session_ready && !login.empty(), "the session is live under a login");
 		press(*setup, QStringLiteral("accountSetupFinish"));
@@ -115,7 +107,7 @@ namespace {
 		expect(share->export_button()->isVisible() && share->export_button()->text() == QStringLiteral("Export Profile Settings…"), "Export Profile Settings… is on the page");
 		share->export_button()->click();
 		auto* exporter = static_cast<qt::agent_configuration_export_dialog*>(nullptr);
-		wait_for([&] {
+		wait_for_state([&] {
 			for (auto* const widget : QApplication::topLevelWidgets()) {
 				if (auto* const found = dynamic_cast<qt::agent_configuration_export_dialog*>(widget); found != nullptr && found->isVisible()) {
 					exporter = found;
@@ -123,7 +115,7 @@ namespace {
 			}
 			return exporter != nullptr;
 		},
-				 "the export dialog opens");
+					   "the export dialog opens");
 		// Every section ticked but Prompts, which keeps its own start (edited
 		// prompts only): a shipped prompt's text is ours, not the profile's,
 		// and may say anything, "token" included.
@@ -141,7 +133,7 @@ namespace {
 		// [[BPR-2301]]. And the profile's Settings › Review.
 		expect(exporter->review_chosen(), "the Review settings are ticked for this export");
 		exporter->export_button()->click();
-		wait_for([&] { return share->exchange_note()->text().startsWith(QStringLiteral("Exported")); }, "the page says the file was written");
+		wait_for_state([&] { return share->exchange_note()->text().startsWith(QStringLiteral("Exported")); }, "the page says the file was written");
 
 		auto read = QFile{ file };
 		expect(read.open(QIODevice::ReadOnly), "the exported file reads back");
@@ -167,7 +159,7 @@ namespace {
 		expect(decoded->Review && decoded->Review->Review.ReadingWidth == core::reading_width::wide && decoded->Review->Ignored.empty(), "the profile's Review settings are in it, the Reading width at its default");
 
 		application->begin_shutdown();
-		wait_for([&] { return application->status().ShutdownComplete; }, "the hosts quiesce");
+		wait_for_state([&] { return application->status().ShutdownComplete; }, "the hosts quiesce");
 	}
 } // namespace
 

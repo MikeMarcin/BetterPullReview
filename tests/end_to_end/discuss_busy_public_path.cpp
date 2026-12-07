@@ -8,6 +8,7 @@
 #include "../../src/app/src/discuss_busy_fixture.hpp"
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/core/workbench_interaction.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
@@ -39,16 +40,7 @@ namespace {
 	using tests::expect;
 	using access = app::detail::github_application_fixture_access;
 
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage)
-	{
-		auto elapsed = QElapsedTimer{ };
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 30000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	void settle()
 	{
@@ -79,26 +71,26 @@ try {
 			application = std::move(*aResult);
 		}
 	});
-	wait_for([&] { return terminal && startup->is_quiescent(); }, "composition starts");
+	wait_for_state([&] { return terminal && startup->is_quiescent(); }, "composition starts");
 	expect(application != nullptr, "startup succeeds");
 	application->show();
 	auto& window = application->window();
 	window.resize(1280, 800);
 	window.github_connect_action()->trigger();
-	wait_for([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
+	wait_for_state([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
 	window.home_open_bar()->setText(QStringLiteral("bpr-fixtures/conversations#418"));
 	window.home_open_action()->trigger();
-	wait_for([&] { return window.overview_page()->projection().has_value(); }, "the busy pull request opens");
+	wait_for_state([&] { return window.overview_page()->projection().has_value(); }, "the busy pull request opens");
 	// The fixture's read state, as its attended look records it: most posts
 	// read, a few new.
-	wait_for([&] { return access::reveal_fixture_file(*application, "src/adapters/qt/src/conversation_cards_view.cpp") == app::detail::fixture_file_reveal_result::shown; }, "a file is shown in Review");
+	wait_for_state([&] { return access::reveal_fixture_file(*application, "src/adapters/qt/src/conversation_cards_view.cpp") == app::detail::fixture_file_reveal_result::shown; }, "a file is shown in Review");
 	const auto marked = access::apply_fixture_read_state(*application, "conversations-v1");
 	expect(marked.has_value() && *marked > 0U, "the fixture's read state is recorded through the ledger");
 	settle();
 	window.choose_modality(qt::review_modality::discuss);
 	auto* const panel = window.conversation_panel();
 	auto* const cards = panel->cards();
-	wait_for([&] { return cards->feed() && cards->cards().size() > 10U && !cards->timeline_lines().empty(); }, "Discuss lists the conversation in time order");
+	wait_for_state([&] { return cards->feed() && cards->cards().size() > 10U && !cards->timeline_lines().empty(); }, "Discuss lists the conversation in time order");
 	settle();
 
 	const auto& lines = cards->timeline_lines();
@@ -194,7 +186,7 @@ try {
 	window.resize(1728, 1117);
 	settle();
 	cards->open_thread("review:busy-review-jiayin");
-	wait_for(
+	wait_for_state(
 		[&] {
 			const auto found = std::ranges::find(cards->cards(), std::string{ "review:busy-review-jiayin" }, &qt::thread_card::Id);
 			return found != cards->cards().end() && found->Rect.width() > cards->column().second;
@@ -221,7 +213,7 @@ try {
 		const auto wholeAt     = onlyFile->mapTo(&window, QPoint{ 0, 0 }).x();
 		onlyFile->click();
 		settle();
-		wait_for([&] { return onlyFile->isChecked() && cards->feed(); }, "Only this file is on");
+		wait_for_state([&] { return onlyFile->isChecked() && cards->feed(); }, "Only this file is on");
 		const auto fileColumn = cards->column();
 		const auto fileAt     = onlyFile->mapTo(&window, QPoint{ 0, 0 }).x();
 		const auto edge       = cards->viewport()->mapTo(&window, QPoint{ 0, 0 }).x() + fileColumn.first;
@@ -249,7 +241,7 @@ try {
 	};
 	press(qt::review_modality::review);
 	std::string carried;
-	wait_for([&] {
+	wait_for_state([&] {
 		const auto& shown = cards->cards();
 		const auto  found = std::ranges::find_if(shown, [](const qt::thread_card& aCard) { return aCard.Id.starts_with("review-thread:") && aCard.Line.has_value() && !aCard.Resolved; });
 		if (found == shown.end()) {
@@ -259,9 +251,9 @@ try {
 		cards->open_thread(carried);
 		return cards->open_thread_id() == carried;
 	},
-			 "a thread is open beside the code in Review");
+				   "a thread is open beside the code in Review");
 	press(qt::review_modality::discuss);
-	wait_for([&] { return cards->feed() && cards->open_thread_id() == carried; }, "Command-3 opens that thread in Discuss");
+	wait_for_state([&] { return cards->feed() && cards->open_thread_id() == carried; }, "Command-3 opens that thread in Discuss");
 	{
 		const auto found = std::ranges::find(cards->cards(), carried, &qt::thread_card::Id);
 		const auto top   = cards->verticalScrollBar()->value();
@@ -270,9 +262,9 @@ try {
 	}
 	render(QStringLiteral("discuss-carried-from-review-1280x800"), 1280, 800);
 	press(qt::review_modality::review);
-	wait_for([&] { return !cards->feed() && cards->open_thread_id() == carried; }, "Command-2 returns to Review with the thread still open");
+	wait_for_state([&] { return !cards->feed() && cards->open_thread_id() == carried; }, "Command-2 returns to Review with the thread still open");
 	press(qt::review_modality::discuss);
-	wait_for([&] { return cards->feed() && cards->open_thread_id() == carried; }, "and Command-3 again opens it in Discuss");
+	wait_for_state([&] { return cards->feed() && cards->open_thread_id() == carried; }, "and Command-3 again opens it in Discuss");
 
 	// The owner, 2026-12-02: "When I'm opening a PR and going into discuss
 	// (i happened to do it by clicking on the new replies from overview
@@ -288,7 +280,7 @@ try {
 	expect(bots->isChecked() && botRowCount() == 3, "Fold bots is on again: three bot rows");
 	press(qt::review_modality::overview);
 	press(qt::review_modality::discuss);
-	wait_for([&] { return cards->feed() && !cards->timeline_lines().empty(); }, "Discuss again from Overview");
+	wait_for_state([&] { return cards->feed() && !cards->timeline_lines().empty(); }, "Discuss again from Overview");
 	std::cout << "FOLD_BOTS_FROM_OVERVIEW checked=" << bots->isChecked() << " rows=" << botRowCount() << '\n';
 	expect(bots->isChecked() && botRowCount() == 3, "from Overview, Discuss folds the bots its chip says it folds");
 	press(qt::review_modality::overview);

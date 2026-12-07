@@ -19,6 +19,7 @@
 // drawer, so Enter on its Overview row opens it again.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "../support/window_system_keys.hpp"
 #include "bpr/core/file_progress_mark.hpp"
 #include "bpr/qt/diff_workbench.hpp"
@@ -52,16 +53,7 @@ namespace {
 	using tests::expect;
 	using access = app::detail::github_application_fixture_access;
 
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage)
-	{
-		auto elapsed = QElapsedTimer{ };
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 20000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	/// \brief The Overview row of a file, at its first column.
 	[[nodiscard]] auto overview_row(const qt::overview_file_model& aModel, const QString& aPath, const QModelIndex& aParent = { })
@@ -175,16 +167,16 @@ try {
 			application = std::move(*aResult);
 		}
 	});
-	wait_for([&] { return terminal && startup->is_quiescent(); }, "composed startup terminal");
+	wait_for_state([&] { return terminal && startup->is_quiescent(); }, "composed startup terminal");
 	expect(application != nullptr, "composed startup succeeds");
 	application->show();
 	auto& window = application->window();
 	window.resize(1280, 860);
 	window.github_connect_action()->trigger();
-	wait_for([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
+	wait_for_state([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
 	window.home_open_bar()->setText(QStringLiteral("bpr-fixtures/nested-folders#21"));
 	window.home_open_action()->trigger();
-	wait_for([&] { return window.showing_overview() && window.overview_page()->projection().has_value() && window.overview_page()->projection()->Progress.FilesReadiness == application::overview_readiness::ready; }, "the pull request opens on Overview with file read progress loaded");
+	wait_for_state([&] { return window.showing_overview() && window.overview_page()->projection().has_value() && window.overview_page()->projection()->Progress.FilesReadiness == application::overview_readiness::ready; }, "the pull request opens on Overview with file read progress loaded");
 	auto* const page  = window.overview_page();
 	const auto  total = page->projection()->Progress.FilesTotal;
 	expect(total >= 3U, "the pull request has at least three files");
@@ -195,22 +187,22 @@ try {
 
 	auto step  = app::detail::course_modality_step{ };
 	step.Needs = app::detail::course_surfaces{ .Comparison = true, .FilesDrawer = true };
-	wait_for([&] { return access::enter_course_modality(*application, step) != app::detail::course_modality_result::pending; }, "the course enters Review");
+	wait_for_state([&] { return access::enter_course_modality(*application, step) != app::detail::course_modality_result::pending; }, "the course enters Review");
 	expect(step.Result == app::detail::course_modality_result::entered, "Review shows the comparison and the Files drawer");
 	auto* const accept = window.accept_action();
 	auto* const read   = window.read_action();
 
 	// File one: Accept through the control's menu, by pointer.
 	window.next_file_action()->trigger();
-	wait_for([&] { return !current_path(window).isEmpty() && accept->isEnabled() && !accept->isChecked(); }, "the first file opens and offers Accept");
+	wait_for_state([&] { return !current_path(window).isEmpty() && accept->isEnabled() && !accept->isChecked(); }, "the first file opens and offers Accept");
 	const auto first = current_path(window);
 	// [[BPR-1506]]. Opening the file is enough for Seen, without claiming Read.
-	wait_for([&] { return access::review_ledger_settled(*application) && window.review_controls_button()->accessibleName() == QStringLiteral("Private progress: seen"); },
-			 "opening the first file automatically persists and presents Seen");
+	wait_for_state([&] { return access::review_ledger_settled(*application) && window.review_controls_button()->accessibleName() == QStringLiteral("Private progress: seen"); },
+				   "opening the first file automatically persists and presents Seen");
 	render(window, QStringLiteral("review-automatic-seen"));
 	expect(!read->isChecked(), "the first file is not read");
 	read->trigger();
-	wait_for([&] { return read->isChecked() && access::review_ledger_settled(*application); }, "the reader explicitly marks the file Read");
+	wait_for_state([&] { return read->isChecked() && access::review_ledger_settled(*application); }, "the reader explicitly marks the file Read");
 	// [[BPR-1701]]. The track's checked Read and Seen steps uncheck, as
 	// its Accepted step does: Read off leaves the file seen, Seen off leaves
 	// it unread.
@@ -219,13 +211,13 @@ try {
 	expect(readStep != nullptr && seenStep != nullptr && readStep->isChecked() && seenStep->isChecked() && readStep->isEnabled(),
 		   "the read file's Read and Seen steps are checked and clickable");
 	readStep->click();
-	wait_for([&] { return access::review_ledger_settled(*application) && !readStep->isChecked() && seenStep->isChecked()
-					   && window.review_controls_button()->accessibleName() == QStringLiteral("Private progress: seen"); },
-			 "clicking the checked Read step leaves the file seen");
+	wait_for_state([&] { return access::review_ledger_settled(*application) && !readStep->isChecked() && seenStep->isChecked()
+							 && window.review_controls_button()->accessibleName() == QStringLiteral("Private progress: seen"); },
+				   "clicking the checked Read step leaves the file seen");
 	seenStep->click();
-	wait_for([&] { return access::review_ledger_settled(*application) && !seenStep->isChecked()
-					   && window.review_controls_button()->accessibleName() == QStringLiteral("Private progress: unread"); },
-			 "clicking the checked Seen step marks the file unseen");
+	wait_for_state([&] { return access::review_ledger_settled(*application) && !seenStep->isChecked()
+							 && window.review_controls_button()->accessibleName() == QStringLiteral("Private progress: unread"); },
+				   "clicking the checked Seen step marks the file unseen");
 	for (auto turns = 0; turns < 50; ++turns) {
 		QApplication::processEvents();
 		QThread::msleep(2);
@@ -233,21 +225,21 @@ try {
 	expect(access::review_ledger_settled(*application) && !seenStep->isChecked() && window.review_controls_button()->accessibleName() == QStringLiteral("Private progress: unread"),
 		   "explicit Mark unseen is retained while the file stays open");
 	window.choose_modality(qt::review_modality::overview);
-	wait_for([&] { return window.showing_overview(); }, "the reader leaves the comparison");
+	wait_for_state([&] { return window.showing_overview(); }, "the reader leaves the comparison");
 	window.choose_modality(qt::review_modality::review);
-	wait_for([&] { return current_path(window) == first && access::review_ledger_settled(*application) && window.review_controls_button()->accessibleName() == QStringLiteral("Private progress: seen"); },
-			 "opening the comparison again automatically records Seen");
+	wait_for_state([&] { return current_path(window) == first && access::review_ledger_settled(*application) && window.review_controls_button()->accessibleName() == QStringLiteral("Private progress: seen"); },
+				   "opening the comparison again automatically records Seen");
 	with_progress_menu(window, [&] { window.review_controls_button()->showMenu(); }, [&](QMenu& aMenu) { click_action(aMenu, accept); }, "the private progress control opens its menu");
-	wait_for([&] { return accept->isChecked() && accept->text() == QStringLiteral("Revoke &acceptance"); }, "the control's Accept accepts the first file");
+	wait_for_state([&] { return accept->isChecked() && accept->text() == QStringLiteral("Revoke &acceptance"); }, "the control's Accept accepts the first file");
 	expect(!read->isChecked(), "accepting the first file does not mark it read");
 
 	// File two: Accept through the control's key and the menu's keys.
 	window.next_file_action()->trigger();
-	wait_for([&] { return current_path(window) != first && !current_path(window).isEmpty() && accept->isEnabled() && !accept->isChecked(); }, "the second file opens and offers Accept");
+	wait_for_state([&] { return current_path(window) != first && !current_path(window).isEmpty() && accept->isEnabled() && !accept->isChecked(); }, "the second file opens and offers Accept");
 	const auto second = current_path(window);
 	// A shortcut reaches only the active window, as a reviewer's key does.
 	window.activateWindow();
-	wait_for([&] { return QGuiApplication::focusWindow() == window.windowHandle(); }, "the window is active for the key");
+	wait_for_state([&] { return QGuiApplication::focusWindow() == window.windowHandle(); }, "the window is active for the key");
 	with_progress_menu(window, [&] { tests::window_system_key(window, Qt::Key_4, Qt::AltModifier | Qt::ShiftModifier); }, [&](QMenu& aMenu) {
 						   // Down to Accept and Return: the menu's keys on every
 						   // platform (macOS has no menu mnemonics).
@@ -259,19 +251,19 @@ try {
 						   } else {
 							   aMenu.close();
 						   } }, "the private progress key opens the menu");
-	wait_for([&] { return accept->isChecked(); }, "the key, Down and Return accept the second file");
+	wait_for_state([&] { return accept->isChecked(); }, "the key, Down and Return accept the second file");
 
 	// File three: Read, the control the owner's rule compares with.
 	window.next_file_action()->trigger();
-	wait_for([&] { return current_path(window) != second && !current_path(window).isEmpty() && read->isEnabled() && !read->isChecked(); }, "the third file opens and offers Read");
+	wait_for_state([&] { return current_path(window) != second && !current_path(window).isEmpty() && read->isEnabled() && !read->isChecked(); }, "the third file opens and offers Read");
 	const auto third = current_path(window);
 	read->trigger();
-	wait_for([&] { return read->isChecked(); }, "Read marks the third file read");
+	wait_for_state([&] { return read->isChecked(); }, "Read marks the third file read");
 
 	window.choose_modality(qt::review_modality::overview);
-	wait_for([&] { return window.showing_overview(); }, "Overview shows again");
-	wait_for([&] { return overview_says(window, first) == QStringLiteral("accepted") && overview_says(window, second) == QStringLiteral("accepted"); },
-			 "Overview says accepted for each accepted file");
+	wait_for_state([&] { return window.showing_overview(); }, "Overview shows again");
+	wait_for_state([&] { return overview_says(window, first) == QStringLiteral("accepted") && overview_says(window, second) == QStringLiteral("accepted"); },
+				   "Overview says accepted for each accepted file");
 	expect(overview_says(window, third) == QStringLiteral("read"), "Overview says read for the file marked read");
 	expect(overview_mark(window, first) == static_cast<int>(core::file_progress_mark::accepted)
 			   && overview_mark(window, second) == static_cast<int>(core::file_progress_mark::accepted)
@@ -299,12 +291,12 @@ try {
 	page->files_view()->setCurrentIndex(secondRow);
 	page->files_view()->setFocus(Qt::OtherFocusReason);
 	tests::window_system_key(*page->files_view(), Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
-	wait_for([&] { return !window.showing_overview() && current_path(window) == second && accept->isEnabled() && accept->isChecked(); },
-			 "Enter on the second file's row opens it in Review, accepted");
+	wait_for_state([&] { return !window.showing_overview() && current_path(window) == second && accept->isEnabled() && accept->isChecked(); },
+				   "Enter on the second file's row opens it in Review, accepted");
 	accept->trigger();
-	wait_for([&] { return !accept->isChecked(); }, "Revoke acceptance revokes it");
+	wait_for_state([&] { return !accept->isChecked(); }, "Revoke acceptance revokes it");
 	window.choose_modality(qt::review_modality::overview);
-	wait_for([&] { return window.showing_overview() && overview_says(window, second) != QStringLiteral("accepted"); }, "Overview follows the revocation");
+	wait_for_state([&] { return window.showing_overview() && overview_says(window, second) != QStringLiteral("accepted"); }, "Overview follows the revocation");
 	expect(overview_says(window, second) == QStringLiteral("unread") || overview_says(window, second) == QStringLiteral("seen"),
 		   "the revoked file shows its read state again");
 	expect(filesRead() == doneOf(2U) && page->files_heading()->text().endsWith(notRead(2U)), "the summary counts one fewer done");
@@ -320,7 +312,7 @@ try {
 			&& flat->index_for_file(core::file_identity_of(third.toStdString())).isValid()
 			&& files->index_for_file(core::file_identity_of(third.toStdString())).isValid();
 	};
-	wait_for(listed, "the Files drawer lists the read third file once another file is open");
+	wait_for_state(listed, "the Files drawer lists the read third file once another file is open");
 	// [[BPR-1701]]. Enter on a file's Overview row opens it in Review. The
 	// track's checked Read step leaves the read third file seen and its Read
 	// step checks it read again; Overview counts each.
@@ -335,42 +327,42 @@ try {
 		return !window.showing_overview() && current_path(window) == aPath && access::review_ledger_settled(*application) && readStep->isEnabled();
 	};
 	openFile(third);
-	wait_for([&] { return reviewSettled(third) && readStep->isChecked() && seenStep->isChecked(); }, "Enter on the read third file's row opens it in Review");
+	wait_for_state([&] { return reviewSettled(third) && readStep->isChecked() && seenStep->isChecked(); }, "Enter on the read third file's row opens it in Review");
 	readStep->click();
-	wait_for([&] { return access::review_ledger_settled(*application) && !readStep->isChecked() && seenStep->isChecked()
-					   && window.review_controls_button()->accessibleName() == QStringLiteral("Private progress: seen"); },
-			 "the checked Read step unchecks the third file and leaves it seen");
+	wait_for_state([&] { return access::review_ledger_settled(*application) && !readStep->isChecked() && seenStep->isChecked()
+							 && window.review_controls_button()->accessibleName() == QStringLiteral("Private progress: seen"); },
+				   "the checked Read step unchecks the third file and leaves it seen");
 	window.choose_modality(qt::review_modality::overview);
-	wait_for([&] { return window.showing_overview() && overview_says(window, third) == QStringLiteral("seen"); }, "Overview says seen for the file taken back from read");
+	wait_for_state([&] { return window.showing_overview() && overview_says(window, third) == QStringLiteral("seen"); }, "Overview says seen for the file taken back from read");
 	expect(overview_mark(window, third) == static_cast<int>(core::file_progress_mark::seen) && filesRead() == doneOf(1U)
 			   && page->files_heading()->text().endsWith(notRead(1U)),
 		   "the summary counts the unchecked file as not read");
 	window.choose_modality(qt::review_modality::review);
-	wait_for([&] { return reviewSettled(third) && !readStep->isChecked(); }, "Review returns to the seen third file");
+	wait_for_state([&] { return reviewSettled(third) && !readStep->isChecked(); }, "Review returns to the seen third file");
 	readStep->click();
-	wait_for([&] { return access::review_ledger_settled(*application) && readStep->isChecked() && seenStep->isChecked(); }, "the Read step checks the third file read");
+	wait_for_state([&] { return access::review_ledger_settled(*application) && readStep->isChecked() && seenStep->isChecked(); }, "the Read step checks the third file read");
 	window.choose_modality(qt::review_modality::overview);
-	wait_for([&] { return window.showing_overview() && overview_says(window, third) == QStringLiteral("read"); }, "Overview says read for the file the step checked");
+	wait_for_state([&] { return window.showing_overview() && overview_says(window, third) == QStringLiteral("read"); }, "Overview says read for the file the step checked");
 	expect(filesRead() == doneOf(2U) && page->files_heading()->text().endsWith(notRead(2U)), "the summary counts the checked file as done");
 
 	// Unchecking the accepted first file's Seen step keeps it accepted and done.
 	openFile(first);
-	wait_for([&] { return reviewSettled(first) && accept->isChecked() && seenStep->isChecked(); },
-			 "the accepted first file opens in Review, seen");
+	wait_for_state([&] { return reviewSettled(first) && accept->isChecked() && seenStep->isChecked(); },
+				   "the accepted first file opens in Review, seen");
 	seenStep->click();
-	wait_for([&] { return access::review_ledger_settled(*application) && !seenStep->isChecked() && accept->isChecked()
-					   && window.review_controls_button()->accessibleName() == QStringLiteral("Private progress: accepted"); },
-			 "the Seen step unchecks the accepted file and it stays accepted");
+	wait_for_state([&] { return access::review_ledger_settled(*application) && !seenStep->isChecked() && accept->isChecked()
+							 && window.review_controls_button()->accessibleName() == QStringLiteral("Private progress: accepted"); },
+				   "the Seen step unchecks the accepted file and it stays accepted");
 	window.choose_modality(qt::review_modality::overview);
-	wait_for([&] { return window.showing_overview(); }, "Overview shows after Seen is unchecked");
+	wait_for_state([&] { return window.showing_overview(); }, "Overview shows after Seen is unchecked");
 	expect(overview_says(window, first) == QStringLiteral("accepted") && drawn(first) == static_cast<int>(core::file_progress_mark::accepted)
 			   && filesRead() == doneOf(2U) && page->files_heading()->text().endsWith(notRead(2U)),
 		   "an accepted file unchecked from Seen still shows accepted and counts as done");
-	wait_for(listed, "the Files drawer lists the read third file again once the first file is open");
+	wait_for_state(listed, "the Files drawer lists the read third file again once the first file is open");
 	render(window, QStringLiteral("overview-unchecked"));
 
 	application->begin_shutdown();
-	wait_for([&] { return application->status().ShutdownComplete; }, "composed course shuts down and drains");
+	wait_for_state([&] { return application->status().ShutdownComplete; }, "composed course shuts down and drains");
 	application.reset();
 	expect(e2e::remove_course_root(temporary), "composed private course root cleaned");
 	std::cout << "ACCEPTED_OVERVIEW_PUBLIC_PATH_OK qt=" << qVersion() << " platform=" << QApplication::platformName().toStdString() << " files=" << total << '\n';

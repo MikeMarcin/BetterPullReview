@@ -1,4 +1,5 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/application/home_view_state.hpp"
 #include "bpr/qt/diff_workbench.hpp"
@@ -46,25 +47,12 @@ namespace {
 			std::exit(EXIT_FAILURE);
 		}
 	}
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage,
-				  const std::function<void()>& aOnFailure = { })
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 30000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		if (!aCondition() && aOnFailure) {
-			aOnFailure();
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 	void trigger(qt::workbench_window& aWindow, const char* aName)
 	{
 		auto* action = aWindow.findChild<QAction*>(QString::fromUtf8(aName));
 		expect(action != nullptr, "public action exists");
-		wait_for([&] { return action->isEnabled(); }, "public action enabled");
+		wait_for_state([&] { return action->isEnabled(); }, "public action enabled");
 		action->trigger();
 	}
 	void open_review(app::github_application& aOwner, qt::workbench_window& aWindow, int aNumber, bool aSignIn)
@@ -92,30 +80,30 @@ namespace {
 		expect(!aSignIn || aWindow.home_landing()->state() == qt::landing_state::sign_in, "first window of a phase lands signed out");
 		if (aSignIn) {
 			aWindow.home_landing()->primary_button()->click();
-			wait_for([&] {
+			wait_for_state([&] {
 				return aWindow.session_panel()->status() == core::github_status::session_ready
 					&& !aOwner.status().PublicPreviewSignedOut;
 			},
-					 "Home sign-in reaches an account session");
+						   "Home sign-in reaches an account session");
 		}
 		aWindow.home_open_bar()->setText(QStringLiteral("https://github.com/octo-org/review-repository/pull/%1").arg(aNumber));
 		aWindow.home_open_action()->trigger();
-		wait_for([&] { return aWindow.session_panel()->status() == core::github_status::pull_request_ready; },
-				 "exact public review opens", [&] { std::cerr << "status=" << aWindow.session_panel()->status_text()
-															  << " diagnostic=" << aWindow.session_panel()->diagnostic_text()
-															  << " notice=" << aWindow.home_open_notice()->text().toStdString()
-															  << " home=" << aWindow.showing_home() << '\n'; });
+		wait_for_state([&] { return aWindow.session_panel()->status() == core::github_status::pull_request_ready; },
+					   "exact public review opens", [&] { std::cerr << "status=" << aWindow.session_panel()->status_text()
+																	<< " diagnostic=" << aWindow.session_panel()->diagnostic_text()
+																	<< " notice=" << aWindow.home_open_notice()->text().toStdString()
+																	<< " home=" << aWindow.showing_home() << '\n'; });
 		aWindow.modality()->action(qt::review_modality::review)->trigger();
-		wait_for([&] { return aWindow.central_splitter()->isVisible() && aWindow.line_numbers_action()->isEnabled(); }, "review drawer actions available");
+		wait_for_state([&] { return aWindow.central_splitter()->isVisible() && aWindow.line_numbers_action()->isEnabled(); }, "review drawer actions available");
 		QApplication::processEvents();
 	}
 	auto resize_summary(qt::workbench_window& aWindow, const int aDirection) -> std::uint32_t
 	{
 		aWindow.modality()->action(qt::review_modality::overview)->trigger();
-		wait_for([&] { return aWindow.showing_overview(); }, "composed Overview appears");
+		wait_for_state([&] { return aWindow.showing_overview(); }, "composed Overview appears");
 		auto* page  = aWindow.overview_page();
 		auto* split = page->findChild<QSplitter*>(QStringLiteral("overviewSummarySplitter"));
-		wait_for([&] { return split && split->handle(1)->isVisible(); }, "summary seam visible on the accepted description");
+		wait_for_state([&] { return split && split->handle(1)->isVisible(); }, "summary seam visible on the accepted description");
 		auto* grip = split->handle(1);
 		grip->setFocus();
 		for (int line = 0; line < 8; ++line) {
@@ -123,7 +111,7 @@ namespace {
 			QApplication::sendEvent(grip, &key);
 			QApplication::processEvents();
 		}
-		wait_for([&] { return page->summary_fraction().has_value(); }, "explicit summary choice is retained");
+		wait_for_state([&] { return page->summary_fraction().has_value(); }, "explicit summary choice is retained");
 		const auto choice = *page->summary_fraction();
 		// [[BPR-1333]]. Since 1f81ec5b4 one top-right control in the reader's
 		// corner enters and leaves the full reader; the two named push buttons
@@ -135,12 +123,12 @@ namespace {
 		expect(fullView != nullptr && fullView->isVisible() && fullView->accessibleName() == QStringLiteral("Enter full view"),
 			   "composed Overview offers its full-view control");
 		fullView->click();
-		wait_for([&] { return fullView->accessibleName() == QStringLiteral("Exit full view") && !page->files_view()->isVisible(); },
-				 "composed full description opens");
+		wait_for_state([&] { return fullView->accessibleName() == QStringLiteral("Exit full view") && !page->files_view()->isVisible(); },
+					   "composed full description opens");
 		auto* document = page->body_view()->rendered_view()->document();
 		fullView->click();
-		wait_for([&] { return fullView->accessibleName() == QStringLiteral("Enter full view") && page->files_view()->isVisible(); },
-				 "full reader returns to composed Files");
+		wait_for_state([&] { return fullView->accessibleName() == QStringLiteral("Enter full view") && page->files_view()->isVisible(); },
+					   "full reader returns to composed Files");
 		expect(page->summary_fraction() == choice && page->body_view()->rendered_view()->document() == document, "full reader keeps the split preference and reader document");
 		aWindow.modality()->action(qt::review_modality::review)->trigger();
 		return choice;
@@ -151,7 +139,7 @@ namespace {
 		auto*      splitter = aWindow.central_splitter();
 		const auto before   = aWindow.files_drawer()->width();
 		splitter->move_handle(2, aWindow.files_drawer()->x() + aWidth);
-		wait_for([&] { return aWindow.files_drawer()->width() != before; }, "real splitter drag changes file width");
+		wait_for_state([&] { return aWindow.files_drawer()->width() != before; }, "real splitter drag changes file width");
 		return aWindow.files_drawer()->width();
 	}
 	/// \brief [[BPR-1334]]. Makes A's Line details taller with two presses of
@@ -160,8 +148,8 @@ namespace {
 	auto grow_line_details(qt::workbench_window& aWindow) -> std::uint32_t
 	{
 		auto* const surface = aWindow.comparison_surface();
-		wait_for([&] { return surface->line_details_visible() && surface->line_details()->isVisible() && surface->line_details_handle() != nullptr; },
-				 "Line details shows under the comparison by default");
+		wait_for_state([&] { return surface->line_details_visible() && surface->line_details()->isVisible() && surface->line_details_handle() != nullptr; },
+					   "Line details shows under the comparison by default");
 		auto* const seam = surface->line_details_handle();
 		seam->setFocus();
 		for (auto press = 0; press < 2; ++press) {
@@ -170,7 +158,7 @@ namespace {
 			QApplication::sendEvent(seam, &up);
 			QApplication::sendEvent(seam, &release);
 		}
-		wait_for([&] { return surface->line_details_height().has_value(); }, "the seam reports an explicit height");
+		wait_for_state([&] { return surface->line_details_height().has_value(); }, "the seam reports an explicit height");
 		return *surface->line_details_height();
 	}
 	auto select_window(app::profile_desktop& aDesktop, std::uint64_t aId) -> qt::workbench_window*
@@ -222,11 +210,11 @@ auto main(int aArgc, char** aArgv) -> int
 				owner = *aResult;
 			}
 		});
-	wait_for([&] { return terminal; }, "profile startup terminal");
+	wait_for_state([&] { return terminal; }, "profile startup terminal");
 	expect(owner != nullptr, "optional layout permits desktop startup");
 	qt::workbench_window* quitWindow = nullptr;
 	if (phase == "broken") {
-		wait_for([&] { return desktop->windows(core::default_bpr_profile_id).size() == 2; }, "optional layout failure retains admitted identities");
+		wait_for_state([&] { return desktop->windows(core::default_bpr_profile_id).size() == 2; }, "optional layout failure retains admitted identities");
 		auto* b = select_window(*desktop, saved[1]);
 		expect(b != nullptr && b->showing_home(), "broken optional layout leaves usable Home");
 		// [[BPR-0742]]. The fallback is not silent. Every restarted window says
@@ -235,11 +223,11 @@ auto main(int aArgc, char** aArgv) -> int
 		for (const auto context : desktop->windows(core::default_bpr_profile_id)) {
 			auto* restarted = desktop->window(context);
 			expect(restarted != nullptr, "restarted window available");
-			wait_for([&] { return restarted->statistics().Publications > 0U && restarted->status_text().contains(layoutUnavailable); },
-					 "a restarted window tells the user the saved layout is unavailable",
-					 [&] { std::cerr << "window=" << context.Window.value() << " publications=" << restarted->statistics().Publications
-									 << " failures=" << restarted->statistics().Failures
-									 << " status=" << restarted->status_text().toStdString() << '\n'; });
+			wait_for_state([&] { return restarted->statistics().Publications > 0U && restarted->status_text().contains(layoutUnavailable); },
+						   "a restarted window tells the user the saved layout is unavailable",
+						   [&] { std::cerr << "window=" << context.Window.value() << " publications=" << restarted->statistics().Publications
+										   << " failures=" << restarted->statistics().Failures
+										   << " status=" << restarted->status_text().toStdString() << '\n'; });
 		}
 		const auto homePublications = b->statistics().Publications;
 		// [[BPR-0740]]. Since BPR-0718 a store that cannot open at composition
@@ -253,13 +241,13 @@ auto main(int aArgc, char** aArgv) -> int
 			   "the unavailable layout sentence survives the review's workbench projections");
 		quitWindow = b;
 	} else if (phase == "seed") {
-		wait_for([&] { return desktop->windows(core::default_bpr_profile_id).size() == 1; }, "first window admitted");
+		wait_for_state([&] { return desktop->windows(core::default_bpr_profile_id).size() == 1; }, "first window admitted");
 		saved[0] = desktop->windows(core::default_bpr_profile_id).front().Window.value();
 		auto* a  = select_window(*desktop, saved[0]);
 		expect(a != nullptr, "first window visible");
 		open_review(*owner, *a, 17, true);
 		trigger(*a, "newBprWindowAction");
-		wait_for([&] { return desktop->windows(core::default_bpr_profile_id).size() == 2; }, "second window admitted");
+		wait_for_state([&] { return desktop->windows(core::default_bpr_profile_id).size() == 2; }, "second window admitted");
 		for (const auto context : desktop->windows(core::default_bpr_profile_id)) {
 			if (context.Window.value() != saved[0]) {
 				saved[1] = context.Window.value();
@@ -274,17 +262,17 @@ auto main(int aArgc, char** aArgv) -> int
 		// [[BPR-1588]]. B hides its Status drawer from the drawer's own Hide;
 		// A keeps its open.
 		b->modality()->action(qt::review_modality::overview)->trigger();
-		wait_for([&] { return b->showing_overview() && b->overview_page()->status_drawer()->hide_button()->isVisible(); }, "B's Status drawer shows on the Overview");
+		wait_for_state([&] { return b->showing_overview() && b->overview_page()->status_drawer()->hide_button()->isVisible(); }, "B's Status drawer shows on the Overview");
 		b->overview_page()->status_drawer()->hide_button()->click();
-		wait_for([&] { return b->overview_page()->status_drawer()->rail()->isVisible(); }, "Hide leaves B's Status rail");
+		wait_for_state([&] { return b->overview_page()->status_drawer()->rail()->isVisible(); }, "Hide leaves B's Status rail");
 		b->modality()->action(qt::review_modality::review)->trigger();
 		// [[BPR-1334]]. A chooses a Line details height; then B hides Line
 		// details, which is the profile's choice and so hides it in A too.
 		saved[6] = grow_line_details(*a);
 		b->line_details_action()->trigger();
-		wait_for([&] { return !a->line_details_action()->isChecked() && !b->line_details_action()->isChecked()
-						   && !a->comparison_surface()->line_details_visible() && !b->comparison_surface()->line_details_visible(); },
-				 "View > Line Details hides the strip in every window of the profile");
+		wait_for_state([&] { return !a->line_details_action()->isChecked() && !b->line_details_action()->isChecked()
+								 && !a->comparison_surface()->line_details_visible() && !b->comparison_surface()->line_details_visible(); },
+					   "View > Line Details hides the strip in every window of the profile");
 		expect(a->comparison_surface()->line_details_height() == std::optional{ static_cast<std::uint32_t>(saved[6]) }
 				   && !b->comparison_surface()->line_details_height().has_value(),
 			   "the height stays A's own");
@@ -299,7 +287,7 @@ auto main(int aArgc, char** aArgv) -> int
 			if (!window->repositories_drawer_toggle_action()->isChecked()) {
 				window->repositories_drawer_toggle_action()->trigger();
 			}
-			wait_for([window] { return window->repositories_drawer_toggle_action()->isChecked() && window->conversations_drawer_toggle_action()->isChecked(); }, "the window shows Repositories and Comments");
+			wait_for_state([window] { return window->repositories_drawer_toggle_action()->isChecked() && window->conversations_drawer_toggle_action()->isChecked(); }, "the window shows Repositories and Comments");
 		}
 		a->conversations_drawer_toggle_action()->trigger();
 		b->repositories_drawer_toggle_action()->trigger();
@@ -315,13 +303,13 @@ auto main(int aArgc, char** aArgv) -> int
 		a->line_numbers_action()->trigger(); // Quit immediately, without waiting for persistence.
 		// The toggle is the host's decision projected back; the quit waits for
 		// the projection, not for the store.
-		wait_for([&] { return !a->line_numbers_action()->isChecked() && b->line_numbers_action()->isChecked() && a->one_pane_action()->isChecked() && !b->one_pane_action()->isChecked(); },
-				 "last accepted layout change belongs only to A", [&] { std::cerr << "line numbers a=" << a->line_numbers_action()->isChecked()
-																				  << " b=" << b->line_numbers_action()->isChecked()
-																				  << " a enabled=" << a->line_numbers_action()->isEnabled()
-																				  << " a home=" << a->showing_home()
-																				  << " a status=" << a->status_text().toStdString()
-																				  << " a session=" << a->session_panel()->status_text() << '\n'; });
+		wait_for_state([&] { return !a->line_numbers_action()->isChecked() && b->line_numbers_action()->isChecked() && a->one_pane_action()->isChecked() && !b->one_pane_action()->isChecked(); },
+					   "last accepted layout change belongs only to A", [&] { std::cerr << "line numbers a=" << a->line_numbers_action()->isChecked()
+																						<< " b=" << b->line_numbers_action()->isChecked()
+																						<< " a enabled=" << a->line_numbers_action()->isEnabled()
+																						<< " a home=" << a->showing_home()
+																						<< " a status=" << a->status_text().toStdString()
+																						<< " a session=" << a->session_panel()->status_text() << '\n'; });
 		// [[BPR-0783]]. Home's arrangement belongs to the window, so it takes
 		// the same durable path as the drawers: A groups by organization with
 		// the state headers off; B keeps the default arrangement, collapses
@@ -331,7 +319,7 @@ auto main(int aArgc, char** aArgv) -> int
 			if (!window->showing_home()) {
 				window->home_action()->trigger();
 			}
-			wait_for([window] { return window->showing_home(); }, "Home is shown for its own arrangement");
+			wait_for_state([window] { return window->showing_home(); }, "Home is shown for its own arrangement");
 		}
 		a->home_group_action(application::home_grouping::organization)->trigger();
 		a->home_state_headers_action()->trigger();
@@ -341,14 +329,14 @@ auto main(int aArgc, char** aArgv) -> int
 		expect(requested != nullptr, "the View menu names its Requested item");
 		// A Filter gesture is refused until the queue is ready to be filtered,
 		// so it is offered again rather than assumed to have been taken.
-		wait_for([&] {
+		wait_for_state([&] {
 			if (!b->home_view().FilterOwned) {
 				requested->trigger();
 			}
 			return b->home_view().FilterOwned; },
-				 "B's Filter gesture is taken",
-				 [&] { std::cerr << "b owned=" << b->home_view().FilterOwned
-								 << " home=" << b->showing_home() << '\n'; });
+					   "B's Filter gesture is taken",
+					   [&] { std::cerr << "b owned=" << b->home_view().FilterOwned
+									   << " home=" << b->showing_home() << '\n'; });
 		expect(a->home_view().Grouping == application::home_grouping::organization && !a->home_view().StateHeaders
 				   && a->home_view().Collapsed == 0U && !a->home_view().FilterOwned,
 			   "A holds only its own Home arrangement");
@@ -371,31 +359,31 @@ auto main(int aArgc, char** aArgv) -> int
 		quitWindow = a;
 	} else {
 		const auto expected = phase == "restore" ? 2U : 1U;
-		wait_for([&] { return desktop->windows(core::default_bpr_profile_id).size() == expected; }, "retained window count");
+		wait_for_state([&] { return desktop->windows(core::default_bpr_profile_id).size() == expected; }, "retained window count");
 		auto* b = select_window(*desktop, saved[1]);
 		expect(b != nullptr, "surviving stable window");
-		wait_for([&] { return b->normalGeometry() == geometry[1]; }, "B restores its own native position and size before any review opens");
+		wait_for_state([&] { return b->normalGeometry() == geometry[1]; }, "B restores its own native position and size before any review opens");
 		if (phase == "restore") {
 			auto* a = select_window(*desktop, saved[0]);
 			expect(a != nullptr, "A exists for native placement restoration");
-			wait_for([&] { return a->normalGeometry() == geometry[0]; }, "A restores its distinct native position and size");
+			wait_for_state([&] { return a->normalGeometry() == geometry[0]; }, "A restores its distinct native position and size");
 		}
 		open_review(*owner, *b, 18, true);
-		wait_for([&] { return b->overview_page()->summary_fraction() == saved[5]; }, "B restores only its own summary fraction");
-		wait_for([&] { return b->overview_page()->status_drawer()->drawer().State == core::workbench_drawer_state::collapsed; },
-				 "B restores its collapsed Status drawer");
+		wait_for_state([&] { return b->overview_page()->summary_fraction() == saved[5]; }, "B restores only its own summary fraction");
+		wait_for_state([&] { return b->overview_page()->status_drawer()->drawer().State == core::workbench_drawer_state::collapsed; },
+					   "B restores its collapsed Status drawer");
 		expect(!b->status_text().contains(layoutUnavailable), "a readable layout store reports no unavailable layout");
-		wait_for([&] { return !b->repositories_drawer_toggle_action()->isChecked(); }, "B opens on Review's preset, Repositories as they were");
+		wait_for_state([&] { return !b->repositories_drawer_toggle_action()->isChecked(); }, "B opens on Review's preset, Repositories as they were");
 		expect(b->conversations_drawer_toggle_action()->isChecked() && b->line_numbers_action()->isChecked(), "B preserves independent source and conversation state");
 		// [[BPR-1334]]. The profile's Line details choice survives the restart.
-		wait_for([&] { return !b->line_details_action()->isChecked() && !b->comparison_surface()->line_details_visible(); },
-				 "Line details stays hidden after a restart");
+		wait_for_state([&] { return !b->line_details_action()->isChecked() && !b->comparison_surface()->line_details_visible(); },
+					   "Line details stays hidden after a restart");
 		expect(static_cast<std::uint64_t>(b->files_drawer()->width()) == saved[3], "B restores chosen files width");
 		// [[BPR-0783]]. The window's Home view came back from its own row.
-		wait_for([&] { return b->home_view().Collapsed == (application::home_collapsed_panel::recently_viewed | application::home_collapsed_panel::my_pull_requests); },
-				 "B restores the Recently viewed panel it collapsed",
-				 [&] { std::cerr << "b collapsed=" << static_cast<unsigned>(b->home_view().Collapsed)
-								 << " owned=" << b->home_view().FilterOwned << '\n'; });
+		wait_for_state([&] { return b->home_view().Collapsed == (application::home_collapsed_panel::recently_viewed | application::home_collapsed_panel::my_pull_requests); },
+					   "B restores the Recently viewed panel it collapsed",
+					   [&] { std::cerr << "b collapsed=" << static_cast<unsigned>(b->home_view().Collapsed)
+									   << " owned=" << b->home_view().FilterOwned << '\n'; });
 		expect(b->home_view().FilterOwned && b->home_view().Filter.Role == core::github_role::requested_reviewer
 				   && b->home_view().Grouping == application::home_grouping::none && b->home_view().StateHeaders,
 			   "B restores its own Filter and its own arrangement");
@@ -403,20 +391,20 @@ auto main(int aArgc, char** aArgv) -> int
 			auto* a = select_window(*desktop, saved[0]);
 			expect(a != nullptr, "A stable window restored");
 			open_review(*owner, *a, 17, false);
-			wait_for([&] { return a->overview_page()->summary_fraction() == saved[4]; }, "A restores its distinct summary fraction");
+			wait_for_state([&] { return a->overview_page()->summary_fraction() == saved[4]; }, "A restores its distinct summary fraction");
 			expect(a->overview_page()->status_drawer()->drawer().State == core::workbench_drawer_state::expanded, "A's Status drawer stays open");
-			wait_for([&] { return a->comparison_surface()->line_details_height() == std::optional{ static_cast<std::uint32_t>(saved[6]) }; },
-					 "A restores its own Line details height");
+			wait_for_state([&] { return a->comparison_surface()->line_details_height() == std::optional{ static_cast<std::uint32_t>(saved[6]) }; },
+						   "A restores its own Line details height");
 			expect(!b->comparison_surface()->line_details_height().has_value(), "B never had A's Line details height");
 			// [[BPR-2180]] v004. Which drawers are open is Review's preset on
 			// the review's first entry (Files and Comments open, Repositories
 			// as they were): a restore that arrives after it opens none, and
 			// Overview, where a review opens, refuses to open any. The
 			// window's own choices that are not drawers come back.
-			wait_for([&] { return !a->line_numbers_action()->isChecked() && a->one_pane_action()->isChecked() && a->conversations_drawer_toggle_action()->isChecked(); }, "immediate-Quit final layout restored");
-			wait_for([&] { return a->home_view().Grouping == application::home_grouping::organization; },
-					 "A restores the grouping it chose",
-					 [&] { std::cerr << "a grouping=" << static_cast<unsigned>(a->home_view().Grouping) << '\n'; });
+			wait_for_state([&] { return !a->line_numbers_action()->isChecked() && a->one_pane_action()->isChecked() && a->conversations_drawer_toggle_action()->isChecked(); }, "immediate-Quit final layout restored");
+			wait_for_state([&] { return a->home_view().Grouping == application::home_grouping::organization; },
+						   "A restores the grouping it chose",
+						   [&] { std::cerr << "a grouping=" << static_cast<unsigned>(a->home_view().Grouping) << '\n'; });
 			expect(!a->home_view().StateHeaders && a->home_view().Collapsed == 0U && !a->home_view().FilterOwned,
 				   "A copied neither B's collapse nor B's filter");
 			expect(!a->repositories_drawer_toggle_action()->isChecked(), "A opens on Review's preset, Repositories as they were");
@@ -427,10 +415,10 @@ auto main(int aArgc, char** aArgv) -> int
 				expect(a->grab().save(artifact + QStringLiteral("/restored-window-a.png")) && b->grab().save(artifact + QStringLiteral("/restored-window-b.png")), "restored layout rasters saved");
 			}
 			a->close();
-			wait_for([&] { return desktop->windows(core::default_bpr_profile_id).size() == 1; }, "explicit close retires only A");
+			wait_for_state([&] { return desktop->windows(core::default_bpr_profile_id).size() == 1; }, "explicit close retires only A");
 		} else {
 			trigger(*b, "newBprWindowAction");
-			wait_for([&] { return desktop->windows(core::default_bpr_profile_id).size() == 2; }, "fresh window after closed-row cleanup");
+			wait_for_state([&] { return desktop->windows(core::default_bpr_profile_id).size() == 2; }, "fresh window after closed-row cleanup");
 			for (const auto context : desktop->windows(core::default_bpr_profile_id)) {
 				if (context.Window.value() != saved[1]) {
 					auto* fresh = desktop->window(context);
@@ -440,7 +428,7 @@ auto main(int aArgc, char** aArgv) -> int
 								  << " status=" << fresh->session_panel()->status_text()
 								  << " notice=" << fresh->home_open_notice()->text().toStdString() << '\n';
 					}
-					wait_for([&] { return fresh->showing_home(); }, "fresh window starts Home");
+					wait_for_state([&] { return fresh->showing_home(); }, "fresh window starts Home");
 					open_review(*owner, *fresh, 17, false);
 					// [[BPR-2180]] v004. Review's preset: Files and Comments
 					// open, Repositories as they were (closed), not A's open one.
@@ -462,7 +450,7 @@ auto main(int aArgc, char** aArgv) -> int
 	}
 	expect(quitWindow != nullptr, "Quit exact window available");
 	trigger(*quitWindow, "quitProfilesAction");
-	wait_for([&] { return desktop->is_quiescent(); }, "orderly Quit drains latest layout writes");
+	wait_for_state([&] { return desktop->is_quiescent(); }, "orderly Quit drains latest layout writes");
 	expect(desktop->exit_code() == 0, "drained layout writes do not report a cleanup failure");
 	desktop.reset();
 	std::cout << "profile-window-layout:" << phase << ":pass\n";

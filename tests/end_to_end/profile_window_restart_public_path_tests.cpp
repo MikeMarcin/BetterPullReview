@@ -1,4 +1,5 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/qt/profiles_settings_panel.hpp"
 #include "bpr/qt/settings_window.hpp"
@@ -35,21 +36,12 @@ namespace {
 			std::exit(EXIT_FAILURE);
 		}
 	}
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage)
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 15000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 	void trigger(qt::workbench_window& aWindow, const char* aName)
 	{
 		auto* selected = aWindow.findChild<QAction*>(QString::fromUtf8(aName));
 		expect(selected != nullptr, "profile action exists");
-		wait_for([&] { return selected->isEnabled(); }, "profile action enabled");
+		wait_for_state([&] { return selected->isEnabled(); }, "profile action enabled");
 		selected->trigger();
 	}
 	void reject_locked_lifecycle(app::profile_desktop& aDesktop, qt::workbench_window& aWindow,
@@ -67,7 +59,7 @@ namespace {
 		auto* failure = aWindow.findChild<QAction*>(QStringLiteral("profileManagementStatusAction"));
 		auto* idle    = management->create_button();
 		expect(failure != nullptr && idle != nullptr, "the window's refusal item and the chooser's idle indicator exist");
-		wait_for([&] { return idle->isEnabled(); }, "registry idle before fault");
+		wait_for_state([&] { return idle->isEnabled(); }, "registry idle before fault");
 		sqlite3* raw = nullptr;
 		expect(sqlite3_open_v2((aRoot / "state/v1/profile-registry.sqlite3").string().c_str(), &raw,
 							   SQLITE_OPEN_READWRITE, nullptr)
@@ -80,12 +72,12 @@ namespace {
 		} else {
 			aWindow.close();
 		}
-		wait_for([&] { return failure->isVisible(); }, "the failed save is reported in the window that stays usable");
+		wait_for_state([&] { return failure->isVisible(); }, "the failed save is reported in the window that stays usable");
 		expect(aWindow.isVisible() && aDesktop.windows(core::default_bpr_profile_id).size() == 2U && !aDesktop.is_quiescent(),
 			   "failed lifecycle save keeps both real windows usable");
 		expect(sqlite3_exec(raw, "ROLLBACK", nullptr, nullptr, nullptr) == SQLITE_OK, "fixture releases write lock");
 		trigger(aWindow, "manageProfilesAction");
-		wait_for([&] { return !failure->isVisible() && idle->isEnabled(); }, "an explicit reload recovers the accepted registry");
+		wait_for_state([&] { return !failure->isVisible() && idle->isEnabled(); }, "an explicit reload recovers the accepted registry");
 		expect(aWindow.isVisible() && aDesktop.windows(core::default_bpr_profile_id).size() == 2U,
 			   "reload never retries a destructive action automatically");
 	}
@@ -121,13 +113,13 @@ namespace {
 		auto* row = profile_item(*management, aProfile);
 		expect(row != nullptr, "durable profile remains listed");
 		management->profiles()->setCurrentItem(row);
-		wait_for([&] { return management->open_button()->isEnabled(); }, "the sheet's filled action is enabled");
+		wait_for_state([&] { return management->open_button()->isEnabled(); }, "the sheet's filled action is enabled");
 		// [[BPR-0778]]. Return on the row opens a closed profile and activates an open one.
 		// The footer's filled action offers an open profile a new window instead, which is
 		// not what this helper means.
 		auto open = QKeyEvent{ QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier };
 		QApplication::sendEvent(management->profiles(), &open);
-		wait_for([&] { return !aDesktop.windows(aProfile).empty(); }, "profile windows open");
+		wait_for_state([&] { return !aDesktop.windows(aProfile).empty(); }, "profile windows open");
 	}
 }
 
@@ -157,17 +149,17 @@ auto main(int aArgc, char** aArgv) -> int
 				owner = *aResult;
 			}
 		});
-	wait_for([&] { return terminal; }, "desktop startup completes");
+	wait_for_state([&] { return terminal; }, "desktop startup completes");
 	expect(owner != nullptr, "desktop admitted after durable window allocation");
 	const auto            defaultId  = core::default_bpr_profile_id;
 	qt::workbench_window* quitWindow = nullptr;
 	if (phase == "seed") {
-		wait_for([&] { return desktop->windows(defaultId).size() == 1U; }, "fresh Default has one window");
+		wait_for_state([&] { return desktop->windows(defaultId).size() == 1U; }, "fresh Default has one window");
 		const auto first = desktop->windows(defaultId).front();
 		auto*      a     = desktop->window(first);
 		expect(a != nullptr && a->showing_home() && a->home_open_notice()->text().isEmpty(), "fresh window has no restoration warning");
 		trigger(*a, "newBprWindowAction");
-		wait_for([&] { return desktop->windows(defaultId).size() == 2U; }, "second window opens");
+		wait_for_state([&] { return desktop->windows(defaultId).size() == 2U; }, "second window opens");
 		const auto windows = desktop->windows(defaultId);
 		const auto second  = windows.front() == first ? windows.back() : windows.front();
 		saved[0]           = first.Window.value();
@@ -176,14 +168,14 @@ auto main(int aArgc, char** aArgv) -> int
 		reject_locked_lifecycle(*desktop, *a, root, true);
 		trigger(*a, "manageProfilesAction");
 		auto* management = desktop->profiles_panel();
-		wait_for([&] { return management && management->create_button()->isEnabled(); }, "profile creation available");
+		wait_for_state([&] { return management && management->create_button()->isEnabled(); }, "profile creation available");
 		// [[BPR-0778]]. New profile appends a row already in its editor, so the name is
 		// typed there and saved; the sheet has no permanent name field to fill first. The
 		// wait is for the edit to close, because the row being named is already counted.
 		management->create_button()->click();
 		management->name_editor()->setText(QStringLiteral("Work"));
 		management->save_button()->click();
-		wait_for([&] { return management->profiles()->count() == 2 && !management->editing(); }, "Work profile saved");
+		wait_for_state([&] { return management->profiles()->count() == 2 && !management->editing(); }, "Work profile saved");
 		for (auto index = 0; index < management->profiles()->count(); ++index) {
 			const auto id = management->profiles()->item(index)->data(Qt::UserRole).toULongLong();
 			if (id != defaultId.value()) {
@@ -195,7 +187,7 @@ auto main(int aArgc, char** aArgv) -> int
 		expect(saved[3] > saved[1] && saved[1] > saved[0], "global allocation crosses profiles monotonically");
 		a->raise();
 		a->activateWindow();
-		wait_for([&] { return QApplication::activeWindow() == a; }, "native focus returns to first window");
+		wait_for_state([&] { return QApplication::activeWindow() == a; }, "native focus returns to first window");
 		std::ofstream output{ root / "restart-expectations.txt" };
 		for (const auto value : saved) {
 			output << value << '\n';
@@ -205,7 +197,7 @@ auto main(int aArgc, char** aArgv) -> int
 		quitWindow = a;
 	} else {
 		const auto expectedCount = phase == "verify" ? 1U : 2U;
-		wait_for([&] { return desktop->windows(defaultId).size() == expectedCount; }, "retained Default window set restored");
+		wait_for_state([&] { return desktop->windows(defaultId).size() == expectedCount; }, "retained Default window set restored");
 		const auto generation = phase == "restore" ? 2U : phase == "close" ? 3U
 																		   : 4U;
 		auto*      b          = selected_window(*desktop, defaultId, core::bpr_window_id{ saved[1] }, generation);
@@ -214,10 +206,10 @@ auto main(int aArgc, char** aArgv) -> int
 			auto* a = selected_window(*desktop, defaultId, core::bpr_window_id{ saved[0] }, generation);
 			if (phase == "close") {
 				a->close();
-				wait_for([&] { return desktop->windows(defaultId).size() == 1U; }, "explicit close removes only one window");
+				wait_for_state([&] { return desktop->windows(defaultId).size() == 1U; }, "explicit close removes only one window");
 				expect(desktop->window({ defaultId, core::bpr_window_id{ saved[0] }, core::bpr_window_generation{ generation } }) == nullptr, "closed context retired");
 			} else {
-				wait_for([&] { return QApplication::activeWindow() == a; }, "last-focused retained window reactivates");
+				wait_for_state([&] { return QApplication::activeWindow() == a; }, "last-focused retained window reactivates");
 				const auto artifactRoot = qEnvironmentVariable("BPR_PROFILE_RESTART_ARTIFACT_ROOT");
 				if (!artifactRoot.isEmpty()) {
 					expect(QDir{ }.mkpath(artifactRoot), "restart artifact directory");
@@ -229,7 +221,7 @@ auto main(int aArgc, char** aArgv) -> int
 				expect(context.Window.value() != saved[0], "explicitly closed ID not restored");
 			}
 			trigger(*b, "newBprWindowAction");
-			wait_for([&] { return desktop->windows(defaultId).size() == 2U; }, "new window after restart");
+			wait_for_state([&] { return desktop->windows(defaultId).size() == 2U; }, "new window after restart");
 			for (const auto context : desktop->windows(defaultId)) {
 				if (context.Window.value() != saved[1]) {
 					expect(context.Window.value() > saved[3] && context.Generation.value() == 1U, "new identity exceeds durable global high-water");
@@ -249,7 +241,7 @@ auto main(int aArgc, char** aArgv) -> int
 	}
 	expect(quitWindow != nullptr, "Quit has an exact live context");
 	trigger(*quitWindow, "quitProfilesAction");
-	wait_for([&] { return desktop->is_quiescent(); }, "durable Quit drains every profile");
+	wait_for_state([&] { return desktop->is_quiescent(); }, "durable Quit drains every profile");
 	desktop.reset();
 	std::cout << "profile-window-restart:" << phase << ":pass\n";
 	return EXIT_SUCCESS;

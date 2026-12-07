@@ -9,6 +9,7 @@
 // after.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "account_setup_course.hpp"
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/qt/github_session_panel.hpp"
@@ -41,16 +42,7 @@ namespace {
 	using bpr::tests::expect;
 	using access = app::detail::github_application_fixture_access;
 
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage, const int aTimeoutMs = 60000)
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < aTimeoutMs) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	void settle(const int aMilliseconds)
 	{
@@ -132,10 +124,10 @@ try {
 			owner = *aResult;
 		}
 	});
-	wait_for([&] { return terminal; }, "profile owner startup completes");
+	wait_for_state([&] { return terminal; }, "profile owner startup completes");
 	expect(owner != nullptr, "profile owner admitted");
 	owner->show();
-	wait_for([&] { return owner->windows().size() == 1U; }, "the window is admitted");
+	wait_for_state([&] { return owner->windows().size() == 1U; }, "the window is admitted");
 	auto* const window = owner->window(owner->windows().front());
 	window->resize(1280, 900);
 	window->activateWindow();
@@ -144,18 +136,18 @@ try {
 	// reviewer leaves its Ready step with Start reviewing.
 	auto ready = e2e::account_setup_driver{ *window, e2e::account_setup_driver::plan{ .Way = core::account_setup_way::browser } };
 	window->home_landing()->primary_button()->click();
-	wait_for([&] { return window->session_panel()->status() == core::github_status::session_ready && !window->account_setup()->isVisible(); },
-			 "Home sign-in reaches an account session");
+	wait_for_state([&] { return window->session_panel()->status() == core::github_status::session_ready && !window->account_setup()->isVisible(); },
+				   "Home sign-in reaches an account session");
 	ready.stop();
 	window->open_repository_addition();
-	wait_for([&] { return window->repository_addition_draft()->isVisible() && window->saved_repository_name()->isEnabled(); }, "Settings opens the new-repository card");
+	wait_for_state([&] { return window->repository_addition_draft()->isVisible() && window->saved_repository_name()->isEnabled(); }, "Settings opens the new-repository card");
 	window->saved_repository_name()->setText(QStringLiteral("octo-org/review-repository"));
 	window->repository_addition_draft()->findChild<QPushButton*>(QStringLiteral("repositoryAdditionAdd"))->click();
 	window->settings()->hide();
 	window->choose_home(true);
-	wait_for([&] { return shown_rows(*window).size() == listed; }, "Home lists every discovered pull request");
+	wait_for_state([&] { return shown_rows(*window).size() == listed; }, "Home lists every discovered pull request");
 	const auto discovery = [&] { return access::personal_discovery_evidence(*owner); };
-	wait_for([&] { return discovery().Status.State != application::queue_discovery_state::refreshing && discovery().Quiescent; }, "Home's first refresh settles");
+	wait_for_state([&] { return discovery().Status.State != application::queue_discovery_state::refreshing && discovery().Quiescent; }, "Home's first refresh settles");
 
 	auto* const filter = window->home_filter_box();
 	auto* const field  = filter->line_edit();
@@ -172,10 +164,10 @@ try {
 	render(*window, QStringLiteral("home-rest"));
 	// Command-F: the window's Find key is the filter's on Home.
 	window->activateWindow();
-	wait_for([&] { return QApplication::activeWindow() == window; }, "the window is active again once Settings is closed");
+	wait_for_state([&] { return QApplication::activeWindow() == window; }, "the window is active again once Settings is closed");
 	expect(window->home_filter_action()->shortcuts() == QList{ QKeySequence{ QKeySequence::Find } }, "on Home the Find key is the filter's");
 	window->home_filter_action()->trigger();
-	wait_for([&] { return field->hasFocus(); }, "Command-F takes the keyboard to the filter", 5'000);
+	wait_for_state([&] { return field->hasFocus(); }, "Command-F takes the keyboard to the filter", 5'000);
 
 	field->setText(QStringLiteral("18"));
 	settle(30);
@@ -222,14 +214,14 @@ try {
 
 	auto* const overview = window->overview_page();
 	send_key(*field, Qt::Key_Return);
-	wait_for([&] { return !window->showing_home() && overview->projection().has_value(); }, "Return opens the current result", 120'000);
+	wait_for_state([&] { return !window->showing_home() && overview->projection().has_value(); }, "Return opens the current result", 120'000);
 	expect(window->identity_label()->text().contains(QStringLiteral("18")), "the pull request opened is #18: " + window->identity_label()->text().toStdString());
 	window->choose_home(true);
 	settle(50);
 	expect(field->text().isEmpty() && shown_rows(*window).size() == listed, "coming back, Home is whole again");
 
 	owner->begin_shutdown();
-	wait_for([&] { return owner->status().ShutdownComplete; }, "the course drains");
+	wait_for_state([&] { return owner->status().ShutdownComplete; }, "the course drains");
 	desktop.reset();
 	expect(e2e::remove_course_root(temporary), "the course removes its private root");
 	std::cout << "home-filter-public-path:pass\n";

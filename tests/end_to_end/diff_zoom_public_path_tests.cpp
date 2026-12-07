@@ -8,6 +8,7 @@
 // owner to try the zoom.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "../support/window_system_keys.hpp"
 #include "bpr/qt/appearance_settings_panel.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
@@ -54,16 +55,7 @@ namespace {
 	using tests::expect;
 	using access = app::detail::github_application_fixture_access;
 
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage)
-	{
-		auto elapsed = QElapsedTimer{ };
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 20000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	[[nodiscard]] auto open_path(const qt::workbench_window& aWindow) -> QString
 	{
@@ -93,25 +85,25 @@ int main(int aArgc, char** aArgv)
 			application = std::move(*aResult);
 		}
 	});
-	wait_for([&] { return terminal && startup->is_quiescent(); }, "composed startup terminal");
+	wait_for_state([&] { return terminal && startup->is_quiescent(); }, "composed startup terminal");
 	expect(application != nullptr, "composed startup succeeds");
 	application->show();
 	auto& window = application->window();
 	window.resize(1280, 860);
 	window.github_connect_action()->trigger();
-	wait_for([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
+	wait_for_state([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
 	window.home_open_bar()->setText(QStringLiteral("bpr-fixtures/inline-drawer#22"));
 	window.home_open_action()->trigger();
-	wait_for([&] { return window.showing_overview() && window.overview_page()->projection().has_value(); }, "the pull request opens on Overview");
+	wait_for_state([&] { return window.showing_overview() && window.overview_page()->projection().has_value(); }, "the pull request opens on Overview");
 	auto step  = app::detail::course_modality_step{ };
 	step.Needs = app::detail::course_surfaces{ .Comparison = true, .FilesDrawer = true, .ConversationsDrawer = true };
-	wait_for([&] { return access::enter_course_modality(*application, step) != app::detail::course_modality_result::pending; }, "the course enters Review");
+	wait_for_state([&] { return access::enter_course_modality(*application, step) != app::detail::course_modality_result::pending; }, "the course enters Review");
 	expect(step.Result == app::detail::course_modality_result::entered, "Review shows the comparison and the Files drawer");
 
 	// The long file, on its first change.
 	auto* const surface = window.comparison_surface();
 	auto* const files   = window.files_drawer()->contents();
-	wait_for([&] { return files->rowCount() > 2; }, "the pull request's files are listed");
+	wait_for_state([&] { return files->rowCount() > 2; }, "the pull request's files are listed");
 	auto* const view = window.files_drawer()->contents_view();
 	for (int row = 0; row < view->model()->rowCount(); ++row) {
 		const auto index = view->model()->index(row, 0);
@@ -120,16 +112,16 @@ int main(int aArgc, char** aArgv)
 			break;
 		}
 	}
-	wait_for([&] { return open_path(window).endsWith(QStringLiteral("conversation_cards_view.cpp")); }, "choosing the long file in Files opens it");
+	wait_for_state([&] { return open_path(window).endsWith(QStringLiteral("conversation_cards_view.cpp")); }, "choosing the long file in Files opens it");
 	expect(open_path(window).endsWith(QStringLiteral("conversation_cards_view.cpp")), "the 1557-line file is open");
-	wait_for([&] { return surface->current_result() && !surface->geometry_pending(); }, "its comparison is measured");
+	wait_for_state([&] { return surface->current_result() && !surface->geometry_pending(); }, "its comparison is measured");
 
 	if (attended) {
 		std::cout << "DIFF_ZOOM_ATTENDED_READY source=synthetic fixture=inline-drawer-v1 file=" << open_path(window).toStdString() << '\n'
 				  << std::flush;
 		const auto result = QApplication::exec();
 		application->begin_shutdown();
-		wait_for([&] { return application->status().ShutdownComplete; }, "attended shutdown drains");
+		wait_for_state([&] { return application->status().ShutdownComplete; }, "attended shutdown drains");
 		application.reset();
 		expect(e2e::remove_course_root(temporary), "attended private root cleaned");
 		return result;
@@ -139,7 +131,7 @@ int main(int aArgc, char** aArgv)
 	// [[BPR-1383]]. A Discuss comment opens inline in Review through the
 	// selected Git/cache comparison, with Comments closed and Tour selected.
 	window.conversations_drawer_toggle_action()->trigger();
-	wait_for([&] { return window.conversations_drawer()->state() == core::workbench_drawer_state::collapsed; }, "Comments closes before the Discuss pick");
+	wait_for_state([&] { return window.conversations_drawer()->state() == core::workbench_drawer_state::collapsed; }, "Comments closes before the Discuss pick");
 	window.tray_tabs()->setCurrentIndex(1);
 	window.choose_modality(qt::review_modality::discuss);
 	QApplication::processEvents();
@@ -185,11 +177,11 @@ int main(int aArgc, char** aArgv)
 	const auto heldCursor   = heldBody->textCursor();
 	const auto heldPosition = heldBody->mapTo(notes->viewport(), QPoint{ });
 	releaseRead();
-	wait_for([&] {
+	wait_for_state([&] {
 		const auto card = std::ranges::find(notes->cards(), thread.Id, &qt::thread_card::Id);
 		return card != notes->cards().end() && card->UnreadCount == 0U;
 	},
-			 "the opened thread becomes durably read while its immediate menu is active");
+				   "the opened thread becomes durably read while its immediate menu is active");
 	QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 	expect(heldCard && heldCard == notes->open_card() && heldBody && heldMenu && heldMenu->isVisible(),
 		   "durable read completion preserves the current reader and its active reply menu");
@@ -208,12 +200,12 @@ int main(int aArgc, char** aArgv)
 	QApplication::processEvents();
 	expect(window.current_modality() == qt::review_modality::review && window.conversations_drawer()->isVisible() && window.tray_tabs()->currentIndex() == 0,
 		   "Discuss Open in Review opens the Comments drawer and its Comments tab");
-	wait_for([&] {
+	wait_for_state([&] {
 		return surface->current_context() && surface->current_context()->Key.File == core::file_identity_of(thread.Path.toStdString())
 			&& surface->current_result() && !surface->geometry_pending() && notes->open_thread_id() == thread.Id
 			&& notes->picked_post() == thread.Posts[1U].Id && surface->conversation_anchor();
 	},
-			 "Discuss opens the exact inline reply after its comparison is ready");
+				   "Discuss opens the exact inline reply after its comparison is ready");
 	expect(surface->conversation_anchor()->Side == *thread.Side && surface->conversation_anchor()->Line + 1U == *thread.Line,
 		   "the inline conversation is on the thread's exact source line");
 	if (!artifactRoot.isEmpty()) {
@@ -252,11 +244,11 @@ int main(int aArgc, char** aArgv)
 			|| (surface->code_zoom_indicator()->isVisible()
 				&& surface->code_zoom_indicator()->accessibleName().startsWith(QStringLiteral("Code zoom 125%")));
 	};
-	wait_for([&] {
+	wait_for_state([&] {
 		watchIndicator();
 		return zoomedTo(1.25) && application->status().AppearanceDurableWrites > writes && !surface->geometry_pending();
 	},
-			 "two Zoom Ins show both panes at 125% of Code size, persisted and remeasured");
+				   "two Zoom Ins show both panes at 125% of Code size, persisted and remeasured");
 	const auto height = surface->line_rect(line.Side, line.Line).height();
 	expect(std::abs(lineTop() - before) <= height, "the reader's line stays where it was: " + std::to_string(before) + " to " + std::to_string(lineTop()));
 	expect(indicated, "the indicator says 125%");
@@ -268,8 +260,8 @@ int main(int aArgc, char** aArgv)
 	writes     = application->status().AppearanceDurableWrites;
 	auto wheel = QWheelEvent{ QPointF{ 40.0, 40.0 }, right->viewport()->mapToGlobal(QPointF{ 40.0, 40.0 }), QPoint{ }, QPoint{ 0, -120 }, Qt::NoButton, Qt::ControlModifier, Qt::NoScrollPhase, false };
 	QCoreApplication::sendEvent(right->viewport(), &wheel);
-	wait_for([&] { return zoomedTo(1.1) && application->status().AppearanceDurableWrites > writes && !surface->geometry_pending(); },
-			 "⌘-scroll one notch toward the reader zooms out one step");
+	wait_for_state([&] { return zoomedTo(1.1) && application->status().AppearanceDurableWrites > writes && !surface->geometry_pending(); },
+				   "⌘-scroll one notch toward the reader zooms out one step");
 	expect(std::abs(lineTop() - before) <= surface->line_rect(line.Side, line.Line).height(), "and the reader's line still stays where it was");
 
 	// Actual Size, by its key as the window system delivers it. [[BPR-1535]]:
@@ -278,8 +270,8 @@ int main(int aArgc, char** aArgv)
 	// reply selected in Comments, so put the keyboard in the code pane.
 	window.activateWindow();
 	right->setFocus(Qt::OtherFocusReason);
-	wait_for([&] { return window.isActiveWindow() && right->hasFocus() && window.actual_size_action()->isEnabled(); },
-			 "the code pane is focused and Actual Size can reset its zoom");
+	wait_for_state([&] { return window.isActiveWindow() && right->hasFocus() && window.actual_size_action()->isEnabled(); },
+				   "the code pane is focused and Actual Size can reset its zoom");
 	auto actualSizes = 0;
 	QObject::connect(window.actual_size_action(), &QAction::triggered, &window, [&actualSizes] { ++actualSizes; });
 	writes = application->status().AppearanceDurableWrites;
@@ -287,15 +279,15 @@ int main(int aArgc, char** aArgv)
 	expect(actualSizes == 0 && zoomedTo(1.1) && !window.showing_home(), "⌘⌥0 is no longer Actual Size, nor Home");
 	tests::window_system_key(window, Qt::Key_0, Qt::ControlModifier);
 	expect(actualSizes == 1, "⌘0 is Actual Size, once");
-	wait_for([&] { return zoomedTo(1.0) && application->status().AppearanceDurableWrites > writes && !surface->geometry_pending(); },
-			 "⌘0 (Actual Size) returns both panes to Code size");
+	wait_for_state([&] { return zoomedTo(1.0) && application->status().AppearanceDurableWrites > writes && !surface->geometry_pending(); },
+				   "⌘0 (Actual Size) returns both panes to Code size");
 	expect(std::abs(lineTop() - before) <= surface->line_rect(line.Side, line.Line).height() && !window.actual_size_action()->isEnabled() && !window.showing_home(),
 		   "the line is back where it started, Actual Size has nothing left to do, and ⌘0 did not show Home");
 	tests::window_system_key(window, Qt::Key_H, Qt::ControlModifier | Qt::ShiftModifier);
-	wait_for([&] { return window.showing_home(); }, "⌘⇧H (Ctrl+Shift+H) shows Home over the open review");
+	wait_for_state([&] { return window.showing_home(); }, "⌘⇧H (Ctrl+Shift+H) shows Home over the open review");
 
 	application->begin_shutdown();
-	wait_for([&] { return application->status().ShutdownComplete; }, "shutdown drains");
+	wait_for_state([&] { return application->status().ShutdownComplete; }, "shutdown drains");
 	application.reset();
 	expect(e2e::remove_course_root(temporary), "private root cleaned");
 	std::cout << "DIFF_ZOOM_PUBLIC_PATH_OK\n";

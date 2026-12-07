@@ -1,5 +1,6 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "../support/window_system_keys.hpp"
 #include "bpr/qt/document_tab_strip.hpp"
 #include "bpr/qt/workbench_landing.hpp"
@@ -30,16 +31,7 @@ namespace {
 
 	constexpr auto draft_body = "Kept when the review is closed.";
 
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage)
-	{
-		auto elapsed = QElapsedTimer{ };
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 20000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	void settle()
 	{
@@ -92,26 +84,26 @@ namespace {
 				application = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return terminal && startup->is_quiescent(); }, "close review course startup terminal");
+		wait_for_state([&] { return terminal && startup->is_quiescent(); }, "close review course startup terminal");
 		expect(application != nullptr, "close review course composition starts");
 		application->show();
 		auto& window = application->window();
 		window.resize(1280, 860);
 		window.activateWindow();
 		window.github_connect_action()->trigger();
-		wait_for([&] { return window.github_open_action()->isEnabled(); }, "close review course account connects");
+		wait_for_state([&] { return window.github_open_action()->isEnabled(); }, "close review course account connects");
 		const auto open = [&] {
 			window.home_open_bar()->setText(QStringLiteral("octo-org/review-repository#17"));
 			window.home_open_action()->trigger();
-			wait_for([&] { return !window.showing_home() && window.next_file_action()->isEnabled() && access::close_review(*application).LedgerComposed; }, "the pull request opens with its drafts ledger");
+			wait_for_state([&] { return !window.showing_home() && window.next_file_action()->isEnabled() && access::close_review(*application).LedgerComposed; }, "the pull request opens with its drafts ledger");
 		};
 		open();
-		wait_for([&] { return access::reveal_fixture_file(*application, "review.cpp") == app::detail::fixture_file_reveal_result::shown; }, "review.cpp is shown in Review");
-		wait_for([&] { return window.current_modality() == qt::review_modality::review && !window.document_tabs()->tabs().empty(); }, "the review reads a file in a Review tab");
+		wait_for_state([&] { return access::reveal_fixture_file(*application, "review.cpp") == app::detail::fixture_file_reveal_result::shown; }, "review.cpp is shown in Review");
+		wait_for_state([&] { return window.current_modality() == qt::review_modality::review && !window.document_tabs()->tabs().empty(); }, "the review reads a file in a Review tab");
 		auto seeded = app::detail::fixture_file_reveal_result::pending;
-		wait_for([&] { seeded = access::seed_attended_comment_draft(*application, core::diff_side::right, draft_body); return seeded != app::detail::fixture_file_reveal_result::pending; }, "a new comment is written");
+		wait_for_state([&] { seeded = access::seed_attended_comment_draft(*application, core::diff_side::right, draft_body); return seeded != app::detail::fixture_file_reveal_result::pending; }, "a new comment is written");
 		expect(seeded == app::detail::fixture_file_reveal_result::shown, "the comment being written holds its body");
-		wait_for([&] { return holds(access::close_review(*application).SavedDraftBodies); }, "the comment being written is saved");
+		wait_for_state([&] { return holds(access::close_review(*application).SavedDraftBodies); }, "the comment being written is saved");
 
 		// Home over the review: Back to the review, with its key in its
 		// tooltip, then Close review.
@@ -154,7 +146,7 @@ namespace {
 
 		// Space on the focused button, as a keyboard gives it.
 		tests::window_system_key(*close, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
-		wait_for([&] { return landing->state() != qt::landing_state::back_to_review; }, "Close review closes the review");
+		wait_for_state([&] { return landing->state() != qt::landing_state::back_to_review; }, "Close review closes the review");
 		settle();
 		const auto after = access::close_review(*application);
 		expect(!after.ReadHoldsPullRequest && !after.SnapshotHeld, "the window's read lane holds no pull request");
@@ -175,10 +167,10 @@ namespace {
 
 		// The same pull request again: the comment being written is still there.
 		open();
-		wait_for([&] { return holds(access::close_review(*application).SavedDraftBodies); }, "the comment written before Close review is there when the pull request opens again");
+		wait_for_state([&] { return holds(access::close_review(*application).SavedDraftBodies); }, "the comment written before Close review is there when the pull request opens again");
 		expect(window.document_tabs()->tabs().empty(), "the reopened review starts without the closed review's tabs");
 		application->begin_shutdown();
-		wait_for([&] { return application->status().ShutdownComplete; }, "close review course drains all commands");
+		wait_for_state([&] { return application->status().ShutdownComplete; }, "close review course drains all commands");
 		application.reset();
 		expect(e2e::remove_course_root(temporary), "close review course root removed");
 		std::cout << "close review course passed\n"

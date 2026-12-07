@@ -36,6 +36,7 @@
 	#include "github_read_contract.hpp"
 	#include "github_wire_transport.hpp"
 	#include "native_https_transport.hpp"
+	#include <array>
 	#include <atomic>
 	#include <cstddef>
 	#include <expected>
@@ -189,6 +190,55 @@ namespace bpr::app {
 	auto detail::github_application_fixture_access::device_binding_store_idle(const github_application& aApplication) noexcept -> bool
 	{
 		return aApplication.Implementation->DevicePersistence && aApplication.Implementation->DevicePersistence->is_quiescent();
+	}
+
+	auto detail::github_application_fixture_access::busy_host_lane(const github_application& aApplication) -> std::string
+	{
+		const auto* const implementation = aApplication.Implementation.get();
+		const auto* const runtime        = implementation != nullptr ? implementation->profile_runtime() : nullptr;
+		if (runtime == nullptr) {
+			return { };
+		}
+		const auto& profile = *runtime;
+		const auto  lanes   = std::to_array<std::pair<const char*, const worker_executor*>>({
+			{ "provider", &profile.ProviderEffects },
+			{ "vault", &profile.VaultEffects },
+			{ "device binding", &profile.DeviceBindingEffects },
+			{ "device transport", &profile.DeviceTransportEffects },
+			{ "epoch", &profile.EpochEffects },
+			{ "epoch history", &profile.EpochHistoryEffects },
+			{ "diff", &profile.DiffEffects },
+			{ "search", &profile.SearchEffects },
+			{ "prepare", &profile.PrepareEffects },
+			{ "connection", &profile.ConnectionEffects },
+			{ "workbench", &profile.WorkbenchEffects },
+			{ "insights", &profile.InsightsEffects },
+			{ "appearance", &profile.AppearanceEffects },
+			{ "queue", &profile.QueueEffects },
+			{ "review mutation", &profile.ReviewMutationEffects },
+			{ "image decode", &profile.ImageDecodeEffects },
+			{ "review ledger", &profile.ReviewLedgerEffects },
+			{ "review submission", &profile.ReviewSubmissionEffects },
+		});
+		for (const auto& [name, lane] : lanes) {
+			if (!lane->idle()) {
+				return name;
+			}
+		}
+		for (const auto& lane : profile.ImageFetchEffects) {
+			if (!lane.idle()) {
+				return "image fetch";
+			}
+		}
+		for (const auto& lane : profile.DiscoveryEffects) {
+			if (!lane.idle()) {
+				return "discovery";
+			}
+		}
+		if (profile.DecisionLane.outstanding() != 0U) {
+			return "completion lane";
+		}
+		return { };
 	}
 
 	auto detail::github_application_fixture_access::device_binding_durable(const github_application& aApplication) noexcept -> bool

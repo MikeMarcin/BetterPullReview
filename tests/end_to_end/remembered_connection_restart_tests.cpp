@@ -1,6 +1,7 @@
 // BPR-1410: every phase below is a new OS process using the public composition.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "account_setup_course.hpp"
 #include "bpr/adapters/sqlite/remembered_connection_store.hpp"
 #include "bpr/qt/github_session_panel.hpp"
@@ -38,20 +39,8 @@ namespace {
 	using namespace bpr;
 	using app::detail::github_application_fixture_access;
 	using options = app::detail::github_public_path_fixture_options;
+	using bpr::tests::wait_for_state;
 	using tests::expect;
-	void wait_for(const std::function<bool()>& aCondition, const std::string_view aMessage, const std::function<void()>& aDiagnose = { })
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 20000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		if (!aCondition() && aDiagnose) {
-			aDiagnose();
-		}
-		expect(aCondition(), aMessage);
-	}
 	auto load(const std::filesystem::path& aRoot, core::bpr_profile_id aProfile = core::default_bpr_profile_id) -> core::remembered_connection_state
 	{
 		auto store = adapters::sqlite::make_remembered_connection_store(aRoot, aProfile);
@@ -83,18 +72,18 @@ namespace {
 	/// are the read consents given.
 	auto connect_cli(qt::workbench_window& aWindow, const std::string_view aHostname, const std::string_view aLogin) -> std::size_t
 	{
-		wait_for([&] { return aWindow.session_panel()->status() != core::github_status::establishing_session; }, "remembered startup settles before explicit account replacement");
+		wait_for_state([&] { return aWindow.session_panel()->status() != core::github_status::establishing_session; }, "remembered startup settles before explicit account replacement");
 		auto plan     = e2e::account_setup_driver::plan{ };
 		plan.Server   = aHostname == "github.com" ? core::account_setup_server::github_com : core::account_setup_server::enterprise;
 		plan.Hostname = std::string{ aHostname };
 		plan.Login    = std::string{ aLogin };
 		auto driver   = e2e::account_setup_driver{ aWindow, std::move(plan) };
 		driver.begin();
-		wait_for([&] {
+		wait_for_state([&] {
 			const auto session = aWindow.session_panel()->session();
 			return aWindow.session_panel()->status() == core::github_status::session_ready && session.has_value() && session->Login.find(aLogin) != std::string::npos
 				&& !aWindow.account_setup()->isVisible(); },
-				 "explicit named CLI account connects through the account setup", [&] {
+					   "explicit named CLI account connects through the account setup", [&] {
 					const auto& state = aWindow.account_setup()->projection().State;
 					std::cerr << "account-setup:phase=" << core::stable_name(state.Phase) << ":problem=" << core::stable_name(state.Problem)
 							  << ":accounts=" << state.Accounts.size() << ":status=" << aWindow.session_panel()->status_text() << '\n'; });
@@ -138,7 +127,7 @@ namespace {
 		aWindow.home_action()->trigger();
 		aWindow.home_open_bar()->setText(QStringLiteral("https://%1/octo-org/review-repository/pull/17").arg(QString::fromUtf8(aHostname.data(), static_cast<qsizetype>(aHostname.size()))));
 		aWindow.home_open_action()->trigger();
-		wait_for([&] { return aWindow.session_panel()->status() == core::github_status::pull_request_ready; }, "exact-host link reaches the fixture PR", [&] { std::cerr << "open:status=" << aWindow.session_panel()->status_text() << ":diagnostic=" << aWindow.session_panel()->diagnostic_text() << ":notice=" << aWindow.home_open_notice()->text().toStdString() << '\n'; });
+		wait_for_state([&] { return aWindow.session_panel()->status() == core::github_status::pull_request_ready; }, "exact-host link reaches the fixture PR", [&] { std::cerr << "open:status=" << aWindow.session_panel()->status_text() << ":diagnostic=" << aWindow.session_panel()->diagnostic_text() << ":notice=" << aWindow.home_open_notice()->text().toStdString() << '\n'; });
 	}
 	void no_private_content(app::github_application& aOwner, qt::workbench_window& aWindow)
 	{
@@ -155,9 +144,9 @@ namespace {
 		while (!aDesktop.windows(core::default_bpr_profile_id).empty()) {
 			const auto windows = aDesktop.windows(core::default_bpr_profile_id);
 			static_cast<void>(aDesktop.window(windows.back())->close());
-			wait_for([&] { return aDesktop.windows(core::default_bpr_profile_id).size() < windows.size(); }, "explicit Close removes this window");
+			wait_for_state([&] { return aDesktop.windows(core::default_bpr_profile_id).size() < windows.size(); }, "explicit Close removes this window");
 		}
-		wait_for([&] { return aDesktop.runtime(core::default_bpr_profile_id) == nullptr; }, "last-window closure drains the profile");
+		wait_for_state([&] { return aDesktop.runtime(core::default_bpr_profile_id) == nullptr; }, "last-window closure drains the profile");
 	}
 	void child(const std::string& aPhase, const std::filesystem::path& aRoot)
 	{
@@ -198,7 +187,7 @@ namespace {
 		bool                     terminal = false;
 		auto                     desktop  = github_application_fixture_access::start_desktop(enterprise ? app::detail::github_public_path_fixture::ghes_3_18 : app::detail::github_public_path_fixture::github_com, fixtureOptions,
 																							 [&](auto aResult) { terminal = true; if (aResult) { owner = *aResult; } });
-		wait_for([&] { return terminal; }, "new-process desktop starts");
+		wait_for_state([&] { return terminal; }, "new-process desktop starts");
 		expect(owner != nullptr, "profile runtime admitted");
 		auto& window = owner->window();
 		window.show();
@@ -209,7 +198,7 @@ namespace {
 				// without Connect: no consent, no connection.
 				window.begin_account_setup(host == std::string_view{ "github.com" } ? core::account_setup_server::github_com : core::account_setup_server::enterprise, std::string{ host },
 										   core::account_setup_way::github_cli);
-				wait_for([&] { return window.account_setup()->projection().State.Phase == core::account_setup_phase::choosing_account; }, "first explicit inventory completes");
+				wait_for_state([&] { return window.account_setup()->projection().State.Phase == core::account_setup_phase::choosing_account; }, "first explicit inventory completes");
 				for (auto* const back : window.account_setup()->findChildren<QPushButton*>(QStringLiteral("accountSetupBack"))) {
 					if (back->isVisibleTo(window.account_setup())) {
 						back->click();
@@ -223,11 +212,11 @@ namespace {
 			const auto evidence = github_application_fixture_access::evidence(*owner);
 			expect(evidence.AccountFactoryCalls == 0U && evidence.BootstrapFactoryCalls == 0U, "no implicit CLI or native authenticated launch");
 			if (aPhase == "corrupt") {
-				wait_for([&] { return !window.home_open_notice()->text().isEmpty(); }, "refused metadata has a visible storage reason");
+				wait_for_state([&] { return !window.home_open_notice()->text().isEmpty(); }, "refused metadata has a visible storage reason");
 			}
 		} else if (aPhase == "mismatch" || aPhase == "unavailable") {
 			const auto before = selected(aRoot, host);
-			wait_for([&] { return window.session_panel()->status() == core::github_status::session_failed; }, "saved account or unavailable CLI is visibly refused");
+			wait_for_state([&] { return window.session_panel()->status() == core::github_status::session_failed; }, "saved account or unavailable CLI is visibly refused");
 			no_private_content(*owner, window);
 			expect(!window.session_panel()->diagnostic_text().empty(), "failure has a presented diagnostic reason");
 			expect(selected(aRoot, host) == before, "failed restore preserves the complete exact choice");
@@ -238,34 +227,34 @@ namespace {
 			}
 			if (seed) {
 				if (core::select_remembered_connection(load(aRoot))) {
-					wait_for([&] {
+					wait_for_state([&] {
 						const auto status = window.session_panel()->status();
 						return status == core::github_status::session_ready || status == core::github_status::session_failed || status == core::github_status::session_cancelled;
 					},
-							 "remembered startup reaches a terminal before adding another server");
+								   "remembered startup reaches a terminal before adding another server");
 				}
 				readAsks += connect_cli(window, host, "recent-reviewer-77");
 				expect(readAsks == 1U, "only the explicitly selected account receives read consent");
 			} else if (aPhase == "exact-host" || aPhase == "enterprise-forget" || aPhase == "after-forget") {
-				wait_for([&] { return window.session_panel()->status() == (aPhase == "after-forget" ? core::github_status::no_profile : core::github_status::session_failed); }, "unavailable or forgotten startup host grants no authority");
+				wait_for_state([&] { return window.session_panel()->status() == (aPhase == "after-forget" ? core::github_status::no_profile : core::github_status::session_failed); }, "unavailable or forgotten startup host grants no authority");
 				no_private_content(*owner, window);
 				open(window, host);
 				expect(readAsks == 0U, "exact-host navigation reuses remembered trust without inventory");
 			} else {
-				wait_for([&] { return window.session_panel()->status() == core::github_status::session_ready; }, "new process revalidates exact remembered account");
+				wait_for_state([&] { return window.session_panel()->status() == core::github_status::session_ready; }, "new process revalidates exact remembered account");
 				expect(readAsks == 0U && !window.account_setup()->isVisible(), "restoration performs no selection and opens no setup");
 			}
 			if (aPhase == "save-refused") {
-				wait_for([&] { return window.home_open_notice()->text().contains(QStringLiteral("session-only")); }, "failed selection save is visibly session-only");
+				wait_for_state([&] { return window.home_open_notice()->text().contains(QStringLiteral("session-only")); }, "failed selection save is visibly session-only");
 				expect(window.session_panel()->status() == core::github_status::session_ready && !core::select_remembered_connection(load(aRoot)), "refused save keeps current connection usable without durable consent");
 				rival.reset();
 				desktop->quit();
-				wait_for([&] { return desktop->is_quiescent(); }, "Quit drains the refused save terminal");
+				wait_for_state([&] { return desktop->is_quiescent(); }, "Quit drains the refused save terminal");
 				desktop.reset();
 				std::cout << "remembered-restart:" << aPhase << ":pass\n";
 				return;
 			}
-			wait_for([&] { return core::select_remembered_connection(load(aRoot), host).has_value(); }, "selection persists before layout or Quit");
+			wait_for_state([&] { return core::select_remembered_connection(load(aRoot), host).has_value(); }, "selection persists before layout or Quit");
 			const auto row     = selected(aRoot, host);
 			const auto account = aPhase.ends_with("-78") ? 78U : 77U;
 			expect(row.Profile == window.session_panel()->active_profile() && row.Account == core::github_account_id{ account } && row.Login == "recent-reviewer-" + std::to_string(account), "stable host/login/numeric authority matches accepted session");
@@ -274,7 +263,7 @@ namespace {
 			if (aPhase == "replace-account") {
 				fixtureOptions.RecentAccount->store(78U);
 				readAsks += connect_cli(window, host, "recent-reviewer-78");
-				wait_for([&] { return selected(aRoot, host).Account == core::github_account_id{ 78U }; }, "explicit second account atomically replaces remembered selection");
+				wait_for_state([&] { return selected(aRoot, host).Account == core::github_account_id{ 78U }; }, "explicit second account atomically replaces remembered selection");
 				const auto replacement = selected(aRoot, host);
 				expect(readAsks == 1U && replacement.Profile != row.Profile && replacement.Host == row.Host && replacement.Login == "recent-reviewer-78", "second account receives distinct stable authority and explicit trust");
 			} else if (aPhase == "close") {
@@ -288,25 +277,25 @@ namespace {
 				}
 				card(window, host).sign_out_button()->click();
 				if (rival) {
-					wait_for([&] { return window.home_open_notice()->text().contains(QStringLiteral("Automatic sign-in may return")); }, "failed disable reports that restart may reconnect", [&] { std::cerr << "disable:status=" << window.session_panel()->status_text() << ":notice=" << window.home_open_notice()->text().toStdString() << ":enabled=" << bool(core::select_remembered_connection(load(aRoot), host)) << '\n'; });
+					wait_for_state([&] { return window.home_open_notice()->text().contains(QStringLiteral("Automatic sign-in may return")); }, "failed disable reports that restart may reconnect", [&] { std::cerr << "disable:status=" << window.session_panel()->status_text() << ":notice=" << window.home_open_notice()->text().toStdString() << ":enabled=" << bool(core::select_remembered_connection(load(aRoot), host)) << '\n'; });
 					expect(window.session_panel()->status() == core::github_status::no_profile && core::select_remembered_connection(load(aRoot), host).has_value(), "failed disable signs this session out without lying about durable state");
 					rival.reset();
 				} else {
-					wait_for([&] { return !core::select_remembered_connection(load(aRoot), host); }, "Sign out durably disables reuse");
+					wait_for_state([&] { return !core::select_remembered_connection(load(aRoot), host); }, "Sign out durably disables reuse");
 				}
 			} else if (aPhase == "enterprise-forget") {
 				window.open_settings(qt::settings_page::accounts_and_hosts);
 				if (!card(window, host).remember_switch()->isChecked()) {
 					card(window, host).remember_switch()->click();
 				}
-				wait_for([&] { return card(window, host).forget_button()->isVisibleTo(&card(window, host)); }, "retained server offers Forget");
+				wait_for_state([&] { return card(window, host).forget_button()->isVisibleTo(&card(window, host)); }, "retained server offers Forget");
 				// Start another validation, then retire it before its terminal.
 				window.connect_github_profile(row.Profile);
 				card(window, host).forget_button()->click();
 				auto* confirmation = window.forget_server_confirmation();
 				expect(confirmation && confirmation->isVisible(), "Forget uses the public confirmation");
 				confirmation->findChild<QPushButton*>(QStringLiteral("forgetServerConfirm"))->click();
-				wait_for([&] { return !core::select_remembered_connection(load(aRoot), host); }, "Forget removes metadata after a pending validation");
+				wait_for_state([&] { return !core::select_remembered_connection(load(aRoot), host); }, "Forget removes metadata after a pending validation");
 				for (const auto context : owner->windows()) {
 					expect(owner->window(context)->session_panel()->status() == core::github_status::no_profile, "Forget retires authority in every sibling");
 				}
@@ -314,7 +303,7 @@ namespace {
 				open(window, host);
 				const auto count = owner->windows().size();
 				action(window, "newBprWindowAction");
-				wait_for([&] { return owner->windows().size() == count + 1U; }, "sibling window opens");
+				wait_for_state([&] { return owner->windows().size() == count + 1U; }, "sibling window opens");
 				auto* sibling = owner->window(owner->windows().back());
 				expect(sibling && sibling->session_panel()->active_profile() == row.Profile, "sibling shares the exact accepted authority");
 				expect(github_application_fixture_access::evidence(*owner).AccountFactoryCalls == 1U && readAsks == 0U, "sibling does not repeat connection work or consent");
@@ -322,7 +311,7 @@ namespace {
 		}
 		consent.stop();
 		desktop->quit();
-		wait_for([&] { return desktop->is_quiescent(); }, "orderly Quit drains all profile effects");
+		wait_for_state([&] { return desktop->is_quiescent(); }, "orderly Quit drains all profile effects");
 		desktop.reset();
 		std::cout << "remembered-restart:" << aPhase << ":pass\n";
 	}

@@ -15,6 +15,7 @@
 // the browser finish. No live GitHub, credential or device-flow request.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "account_setup_course.hpp"
 #include "bpr/qt/account_setup_view.hpp"
 #include "bpr/qt/device_authorization_panel.hpp"
@@ -43,16 +44,7 @@ namespace {
 	using app::detail::github_application_fixture_access;
 
 	using bpr::tests::expect;
-	void wait_for(const std::function<bool()>& aCondition, const std::string_view aMessage, const qint64 aTimeoutMs = 15000)
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < aTimeoutMs) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 	void settle(const qint64 aMilliseconds)
 	{
 		QElapsedTimer elapsed;
@@ -113,20 +105,20 @@ namespace {
 				application = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return terminal && startup && startup->is_quiescent(); }, "ineligible-inventory application starts");
+		wait_for_state([&] { return terminal && startup && startup->is_quiescent(); }, "ineligible-inventory application starts");
 		expect(application != nullptr, "ineligible-inventory composition is available");
 		auto& window = application->window();
 		window.show();
 		window.begin_account_setup(core::account_setup_server::github_com, "github.com", core::account_setup_way::github_cli);
 		auto* const setup = window.account_setup();
-		wait_for([&] { return setup->projection().State.Problem == core::account_setup_problem::gh_no_usable_account; },
-				 "completed but ineligible inventory reaches its own actionable problem in the setup");
+		wait_for_state([&] { return setup->projection().State.Problem == core::account_setup_problem::gh_no_usable_account; },
+					   "completed but ineligible inventory reaches its own actionable problem in the setup");
 		expect(setup->projection().State.Accounts.empty() && window.session_panel()->status() == core::github_status::no_profile,
 			   "inaccessible account is not promoted to an authenticated session");
 		press(*setup, QStringLiteral("accountSetupRetry"));
-		wait_for([&] { return setup->projection().State.Phase == core::account_setup_phase::choosing_account; }, "Check again can be retried after environment recovery");
+		wait_for_state([&] { return setup->projection().State.Phase == core::account_setup_phase::choosing_account; }, "Check again can be retried after environment recovery");
 		application->begin_shutdown();
-		wait_for([&] { return application->status().ShutdownComplete; }, "ineligible-inventory hosts quiesce");
+		wait_for_state([&] { return application->status().ShutdownComplete; }, "ineligible-inventory hosts quiesce");
 	}
 
 	enum class ending : std::uint8_t {
@@ -161,7 +153,7 @@ namespace {
 				application = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return terminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
+		wait_for_state([&] { return terminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
 		expect(application != nullptr, "application startup succeeds");
 		auto& window = application->window();
 		window.show();
@@ -171,13 +163,13 @@ namespace {
 		auto* const panel = window.device_authorization();
 
 		window.begin_account_setup(core::account_setup_server::github_com, "github.com", core::account_setup_way::browser);
-		wait_for([&] { return setup->projection().State.Phase == core::account_setup_phase::awaiting_browser && panel->signing_in(); },
-				 "the browser way begins the device flow and shows its code in the setup");
+		wait_for_state([&] { return setup->projection().State.Phase == core::account_setup_phase::awaiting_browser && panel->signing_in(); },
+					   "the browser way begins the device flow and shows its code in the setup");
 
 		if (aEnding == ending::device_first) {
 			pending->store(false);
-			wait_for([&] { return window.session_panel()->status() == core::github_status::session_ready; }, "the browser finishing the device flow signs in", 20000);
-			wait_for([&] { return setup->projection().State.Phase == core::account_setup_phase::connected; }, "the setup reaches Ready");
+			wait_for_state([&] { return window.session_panel()->status() == core::github_status::session_ready; }, "the browser finishing the device flow signs in", 20000);
+			wait_for_state([&] { return setup->projection().State.Phase == core::account_setup_phase::connected; }, "the setup reaches Ready");
 			settle(500);
 			const auto        evidence = github_application_fixture_access::evidence(*application);
 			const auto* const active   = window.session_panel()->active_profile() ? window.session_panel()->profile_option(*window.session_panel()->active_profile()) : nullptr;
@@ -188,9 +180,9 @@ namespace {
 			// Change the way: Back ends the code, then the GitHub CLI connects
 			// gh's active account with Connect.
 			press(*setup, QStringLiteral("accountSetupChange"));
-			wait_for([&] { return !panel->signing_in(); }, "changing the way ends the waiting device flow visibly");
+			wait_for_state([&] { return !panel->signing_in(); }, "changing the way ends the waiting device flow visibly");
 			auto driver = e2e::account_setup_driver{ window, e2e::account_setup_driver::plan{ } };
-			wait_for([&] { return window.session_panel()->status() == core::github_status::session_ready && !setup->isVisible(); }, "the GitHub CLI way in signs in");
+			wait_for_state([&] { return window.session_panel()->status() == core::github_status::session_ready && !setup->isVisible(); }, "the GitHub CLI way in signs in");
 			expect(driver.connects() == 1U, "Connect, the consent, is pressed once");
 			// Long enough for the device flow to have polled again had it kept
 			// running; letting the browser finish now must sign nothing in.
@@ -204,7 +196,7 @@ namespace {
 		}
 		questions.stop();
 		application->begin_shutdown();
-		wait_for([&] { return application->status().ShutdownComplete; }, "all composed hosts quiesce");
+		wait_for_state([&] { return application->status().ShutdownComplete; }, "all composed hosts quiesce");
 	}
 }
 

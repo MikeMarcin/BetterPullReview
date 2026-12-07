@@ -13,6 +13,7 @@
 //   a new code, once the browser finishes, signs in and reaches Ready.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/qt/account_setup_view.hpp"
 #include "bpr/qt/device_authorization_panel.hpp"
 #include "bpr/qt/github_session_panel.hpp"
@@ -47,16 +48,7 @@ namespace {
 	using app::detail::github_application_fixture_access;
 	using bpr::tests::expect;
 
-	void wait_for(const std::function<bool()>& aCondition, const std::string_view aMessage, const qint64 aTimeoutMs = 20000)
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < aTimeoutMs) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	[[nodiscard]] auto button(const QWidget& aView, const QString& aName) -> QPushButton*
 	{
@@ -132,14 +124,14 @@ namespace {
 					Application = std::move(*aResult);
 				}
 			});
-			wait_for([&] { return terminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
+			wait_for_state([&] { return terminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
 			expect(Application != nullptr, "application startup succeeds");
 		}
 
 		void stop()
 		{
 			Application->begin_shutdown();
-			wait_for([&] { return Application->status().ShutdownComplete; }, "the hosts quiesce");
+			wait_for_state([&] { return Application->status().ShutdownComplete; }, "the hosts quiesce");
 		}
 	};
 
@@ -149,8 +141,8 @@ namespace {
 		auto& window = app.Application->window();
 		window.show();
 		auto* const setup = window.account_setup();
-		wait_for([&] { return setup != nullptr && setup->isVisible() && setup->projection().State.Phase == core::account_setup_phase::choosing_server; },
-				 "signed out, Home shows the account setup at its first step, the server");
+		wait_for_state([&] { return setup != nullptr && setup->isVisible() && setup->projection().State.Phase == core::account_setup_phase::choosing_server; },
+					   "signed out, Home shows the account setup at its first step, the server");
 		expect(!window.home_landing()->isVisible(), "the first-launch card gives way to the setup");
 		auto watch = window_watch{ window };
 
@@ -162,7 +154,7 @@ namespace {
 		QApplication::sendEvent(cliCard, &event);
 		QApplication::processEvents();
 		press(*setup, QStringLiteral("accountSetupContinue"));
-		wait_for([&] { return setup->projection().State.Phase == core::account_setup_phase::choosing_account; }, "gh's accounts are read through the composed discovery");
+		wait_for_state([&] { return setup->projection().State.Phase == core::account_setup_phase::choosing_account; }, "gh's accounts are read through the composed discovery");
 		const auto& accounts = setup->projection().State.Accounts;
 		expect(accounts.size() == 2U, "both stubbed accounts are offered");
 		const auto active = std::ranges::find_if(accounts, &core::account_setup_account::ActiveInGh);
@@ -171,12 +163,12 @@ namespace {
 		expect(button(*setup, QStringLiteral("accountSetupConnect")) != nullptr && button(*setup, QStringLiteral("accountSetupConnect"))->text() == QStringLiteral("Connect as octo-reviewer"),
 			   "Connect names the chosen account");
 		press(*setup, QStringLiteral("accountSetupConnect"));
-		wait_for([&] { return setup->projection().State.Phase == core::account_setup_phase::connected; }, "Connect signs in through the composed activation", 30000);
+		wait_for_state([&] { return setup->projection().State.Phase == core::account_setup_phase::connected; }, "Connect signs in through the composed activation", 30000);
 		expect(window.session_panel()->status() == core::github_status::session_ready, "the window's session is ready");
 		expect(setup->projection().State.Login == "octo-reviewer", "the Ready step names the connected account");
 		std::cout << "ACCOUNT_SETUP:cli:login=" << setup->projection().State.Login << '\n';
 		press(*setup, QStringLiteral("accountSetupFinish"));
-		wait_for([&] { return !setup->isVisible(); }, "Start reviewing leaves the setup for a signed-in Home");
+		wait_for_state([&] { return !setup->isVisible(); }, "Start reviewing leaves the setup for a signed-in Home");
 
 		// Settings' Add account is the same setup, on Home, and can be closed.
 		window.open_settings(qt::settings_page::accounts_and_hosts);
@@ -184,12 +176,12 @@ namespace {
 		auto* const add = window.add_account_button();
 		expect(add != nullptr && add->isVisibleTo(window.settings()), "Settings' Accounts and hosts offers Add account");
 		add->click();
-		wait_for([&] { return setup->isVisible() && setup->projection().State.Phase == core::account_setup_phase::choosing_server; },
-				 "Add account opens the same setup at the server step");
+		wait_for_state([&] { return setup->isVisible() && setup->projection().State.Phase == core::account_setup_phase::choosing_server; },
+					   "Add account opens the same setup at the server step");
 		expect(!window.settings()->isVisible() && window.showing_home(), "Settings gives way to Home, where the setup is");
 		expect(setup->projection().SignedIn && button(*setup, QStringLiteral("accountSetupClose")) != nullptr, "with an account already, the setup can be closed");
 		press(*setup, QStringLiteral("accountSetupClose"));
-		wait_for([&] { return !setup->isVisible(); }, "Close leaves the setup");
+		wait_for_state([&] { return !setup->isVisible(); }, "Close leaves the setup");
 		expect(window.session_panel()->status() == core::github_status::session_ready, "and the account stays connected");
 
 		// Use another account: an enterprise server is added from the setup.
@@ -198,7 +190,7 @@ namespace {
 		expect(setup->projection().State.Phase == core::account_setup_phase::choosing_server && setup->projection().State.Hostname == "ghe.example.invalid",
 			   "a named Enterprise host is filled in and waits for Continue");
 		press(*setup, QStringLiteral("accountSetupServerContinue"));
-		wait_for([&] { return setup->projection().State.Phase == core::account_setup_phase::choosing_way; }, "Continue adds the Enterprise host, then its ways are offered", 30000);
+		wait_for_state([&] { return setup->projection().State.Phase == core::account_setup_phase::choosing_way; }, "Continue adds the Enterprise host, then its ways are offered", 30000);
 		expect(setup->findChild<QWidget*>(QStringLiteral("accountSetupWayBrowser")) == nullptr && setup->findChild<QWidget*>(QStringLiteral("accountSetupWayToken")) != nullptr,
 			   "an Enterprise server offers a token, not the browser");
 		press(*setup, QStringLiteral("accountSetupContinue"));
@@ -218,25 +210,25 @@ namespace {
 		auto& window = app.Application->window();
 		window.show();
 		auto* const setup = window.account_setup();
-		wait_for([&] { return setup != nullptr && setup->isVisible(); }, "Home shows the account setup");
+		wait_for_state([&] { return setup != nullptr && setup->isVisible(); }, "Home shows the account setup");
 		auto watch = window_watch{ window };
 
 		press(*setup, QStringLiteral("accountSetupServerContinue"));
 		press(*setup, QStringLiteral("accountSetupContinue"));
-		wait_for([&] { return setup->projection().State.Phase == core::account_setup_phase::awaiting_browser && !setup->projection().Device.UserCode.empty(); },
-				 "the composed device flow's code is shown in the setup");
+		wait_for_state([&] { return setup->projection().State.Phase == core::account_setup_phase::awaiting_browser && !setup->projection().Device.UserCode.empty(); },
+					   "the composed device flow's code is shown in the setup");
 		auto* const code = setup->findChild<QLabel*>(QStringLiteral("accountSetupCode"));
 		expect(code != nullptr && code->text().toStdString() == setup->projection().Device.UserCode, "the code label is the device host's code");
 
 		press(*setup, QStringLiteral("accountSetupBack"));
-		wait_for([&] { return !window.device_authorization()->signing_in(); }, "Cancel ends the device flow");
+		wait_for_state([&] { return !window.device_authorization()->signing_in(); }, "Cancel ends the device flow");
 		expect(setup->projection().State.Phase == core::account_setup_phase::choosing_way, "and returns to the way choice");
 
 		press(*setup, QStringLiteral("accountSetupContinue"));
-		wait_for([&] { return setup->projection().State.Phase == core::account_setup_phase::awaiting_browser && !setup->projection().Device.UserCode.empty(); },
-				 "a new code is shown");
+		wait_for_state([&] { return setup->projection().State.Phase == core::account_setup_phase::awaiting_browser && !setup->projection().Device.UserCode.empty(); },
+					   "a new code is shown");
 		app.Pending->store(false);
-		wait_for([&] { return setup->projection().State.Phase == core::account_setup_phase::connected; }, "the browser finishing signs in", 30000);
+		wait_for_state([&] { return setup->projection().State.Phase == core::account_setup_phase::connected; }, "the browser finishing signs in", 30000);
 		expect(window.session_panel()->status() == core::github_status::session_ready && !setup->projection().State.Login.empty(), "the Ready step names the account");
 		expect(watch.Popups == 0, "no dialog or modal question opened at any step");
 		std::cout << "ACCOUNT_SETUP:browser:login=" << setup->projection().State.Login << '\n';

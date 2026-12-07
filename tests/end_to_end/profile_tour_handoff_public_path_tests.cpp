@@ -1,5 +1,6 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../../src/app/src/tour_owner_service.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
@@ -41,16 +42,7 @@ namespace {
 			std::exit(EXIT_FAILURE);
 		}
 	}
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage)
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 30000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 	auto read_command(const std::filesystem::path& aFile) -> std::string
 	{
 		std::ifstream     in{ aFile };
@@ -65,7 +57,7 @@ namespace {
 	{
 		auto*       files = aWindow.files_drawer()->contents_view();
 		QModelIndex selected;
-		wait_for([&] {
+		wait_for_state([&] {
 			for (int row = 0; row < files->model()->rowCount(); ++row) {
 				const auto index = files->model()->index(row, 0);
 				if (index.data(Qt::DisplayRole).toString().toStdString() == aPath) {
@@ -75,13 +67,13 @@ namespace {
 			}
 			return false;
 		},
-				 "the fixture file is listed");
+					   "the fixture file is listed");
 		files->selectionModel()->setCurrentIndex(selected, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-		wait_for([&] {
+		wait_for_state([&] {
 			auto* surface = aWindow.comparison_surface();
 			return surface->current_result() && surface->current_context() && surface->current_context()->Key.File == core::file_identity_of(aPath) && surface->current_semantic_index() && !surface->geometry_pending();
 		},
-				 "the comparison shows the selected file");
+					   "the comparison shows the selected file");
 	}
 	void select_range(qt::workbench_window& aWindow, int aFirst, int aLast)
 	{
@@ -124,18 +116,18 @@ auto main(int aArgc, char** aArgv) -> int
 		terminal = true;
 		expect(static_cast<bool>(aResult), "owner startup succeeds");
 	});
-	wait_for([&] { return terminal; }, "startup terminal");
-	wait_for([&] { return !desktop->windows(profile).empty(); }, "owner window");
+	wait_for_state([&] { return terminal; }, "startup terminal");
+	wait_for_state([&] { return !desktop->windows(profile).empty(); }, "owner window");
 	auto& window = *desktop->window(desktop->windows(profile).front());
 	window.github_connect_action()->trigger();
-	wait_for([&] { return window.github_status_text() == "GitHub account connected." && window.github_open_action()->isEnabled(); }, "connected controls");
+	wait_for_state([&] { return window.github_status_text() == "GitHub account connected." && window.github_open_action()->isEnabled(); }, "connected controls");
 	window.home_open_bar()->setText(QStringLiteral("octo-org/review-repository#17"));
 	window.home_open_action()->trigger();
-	wait_for([&] { return window.prepare_tour_action()->isEnabled() && !window.tour_editor()->shown().Loading; }, "the opened pull request composes its tour host");
+	wait_for_state([&] { return window.prepare_tour_action()->isEnabled() && !window.tour_editor()->shown().Loading; }, "the opened pull request composes its tour host");
 	window.prepare_tour_action()->trigger();
 	QApplication::processEvents();
 	auto& editor = *window.tour_editor();
-	wait_for([&] { return editor.shown().Draft != nullptr; }, "a live draft");
+	wait_for_state([&] { return editor.shown().Draft != nullptr; }, "a live draft");
 	application::tour_saved_target target;
 	target.Owner = editor.shown().Draft->Owner;
 	target.Draft = editor.shown().Draft->Id;
@@ -149,7 +141,7 @@ auto main(int aArgc, char** aArgv) -> int
 	select_range(window, 2, 4);
 	window.add_tour_stop_action()->trigger();
 	QApplication::processEvents();
-	wait_for([&] { return editor.shown().Draft->Stops.size() == 1U && editor.shown().SavedRevision == editor.shown().Draft->Revision; }, "the course's stop is saved");
+	wait_for_state([&] { return editor.shown().Draft->Stops.size() == 1U && editor.shown().SavedRevision == editor.shown().Draft->Revision; }, "the course's stop is saved");
 	auto*      problem  = editor.stop_body();
 	const auto writable = [&] {
 		if (editor.stop_view().Mode == core::tour_stop_view_mode::read) {
@@ -159,7 +151,7 @@ auto main(int aArgc, char** aArgv) -> int
 	};
 	writable();
 	problem->setFocus();
-	wait_for([&] { return problem->hasFocus(); }, "the author's caret is in the stop's text");
+	wait_for_state([&] { return problem->hasFocus(); }, "the author's caret is in the stop's text");
 	say("OWNER_READY");
 	QElapsedTimer course;
 	course.start();
@@ -281,7 +273,7 @@ auto main(int aArgc, char** aArgv) -> int
 	}
 	expect(std::filesystem::exists(signal), "the handoff course ends");
 	desktop->quit();
-	wait_for([&] { return desktop->is_quiescent(); }, "orderly drain");
+	wait_for_state([&] { return desktop->is_quiescent(); }, "orderly drain");
 	expect(desktop->exit_code() == 0, "owner orderly drain");
 	say("OWNER_RELEASED");
 	return EXIT_SUCCESS;

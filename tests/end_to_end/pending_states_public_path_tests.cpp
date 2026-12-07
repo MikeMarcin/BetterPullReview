@@ -8,6 +8,7 @@
 // reaches a live provider.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/qt/appearance_settings_panel.hpp"
 #include "bpr/qt/diff_workbench.hpp"
@@ -47,16 +48,7 @@ namespace {
 	using namespace bpr;
 	using bpr::tests::expect;
 
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage, const int aTimeoutMs = 30000)
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < aTimeoutMs) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	/// Lets the event loop run for a while, as a person waiting would.
 	void pause(const int aMilliseconds)
@@ -160,12 +152,12 @@ namespace {
 				owner = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return started && startup && startup->is_quiescent(); }, "large review fixture starts");
+		wait_for_state([&] { return started && startup && startup->is_quiescent(); }, "large review fixture starts");
 		expect(owner != nullptr, "the large review admits a window");
 		auto& window = owner->window();
 		owner->show();
 		window.github_connect_action()->trigger();
-		wait_for([&] { return window.github_open_action()->isEnabled(); }, "the large review account connects");
+		wait_for_state([&] { return window.github_open_action()->isEnabled(); }, "the large review account connects");
 		window.home_open_bar()->setText(QStringLiteral("bpr-fixtures/large-review#17"));
 		window.home_open_action()->trigger();
 		auto* const overview = window.overview_page();
@@ -197,14 +189,14 @@ namespace {
 		window.home_action()->trigger();
 		expect(window.home_landing()->close_button()->isVisible(), "the large review exposes Close");
 		window.home_landing()->close_button()->click();
-		wait_for([&] {
+		wait_for_state([&] {
 			const auto closed = access::close_review(*owner);
 			return !closed.SnapshotHeld && !closed.ReadHoldsPullRequest && !closed.TabDestination
 				&& access::diff_work_evidence(*owner).EpochOutstandingJobs == 0U;
 		},
-				 "closing the large review retires its work and reading scope");
+					   "closing the large review retires its work and reading scope");
 		owner->begin_shutdown();
-		wait_for([&] { return owner->status().ShutdownComplete; }, "the large review fixture drains");
+		wait_for_state([&] { return owner->status().ShutdownComplete; }, "the large review fixture drains");
 	}
 
 	std::vector<QString>* Announcements = nullptr;
@@ -260,10 +252,10 @@ try {
 				owner = *aResult;
 			}
 		});
-	wait_for([&] { return terminal; }, "profile owner startup completes");
+	wait_for_state([&] { return terminal; }, "profile owner startup completes");
 	expect(owner != nullptr, "profile owner admitted");
 	owner->show();
-	wait_for([&] { return owner->windows().size() == 1U; }, "the window is admitted");
+	wait_for_state([&] { return owner->windows().size() == 1U; }, "the window is admitted");
 	auto* const window = owner->window(owner->windows().front());
 	window->resize(1280, 800);
 	const auto renders = [&](const QString& aName) {
@@ -280,17 +272,17 @@ try {
 
 	// ---- Home's list while discovery first finds my pull requests -------------
 	window->home_landing()->primary_button()->click();
-	wait_for([&] { return window->session_panel()->status() == core::github_status::session_ready; }, "Home sign-in reaches an account session");
+	wait_for_state([&] { return window->session_panel()->status() == core::github_status::session_ready; }, "Home sign-in reaches an account session");
 	delay->DiscoveryMilliseconds = 2'500U;
 	window->open_repository_addition();
-	wait_for([&] { return window->repository_addition_draft()->isVisible() && window->saved_repository_name()->isEnabled(); }, "Settings opens the new-repository card");
+	wait_for_state([&] { return window->repository_addition_draft()->isVisible() && window->saved_repository_name()->isEnabled(); }, "Settings opens the new-repository card");
 	window->saved_repository_name()->setText(QStringLiteral("octo-org/review-repository"));
 	window->repository_addition_draft()->findChild<QPushButton*>(QStringLiteral("repositoryAdditionAdd"))->click();
 	window->settings()->hide();
 	window->choose_home(true);
 	auto* const homeVeil = window->pending_veils().HomeList;
-	wait_for([&] { return homeVeil->look() == core::pending_look::loading || homeVeil->look() == core::pending_look::loading_slow; },
-			 "with nothing listed yet, Home's list says it is finding my pull requests");
+	wait_for_state([&] { return homeVeil->look() == core::pending_look::loading || homeVeil->look() == core::pending_look::loading_slow; },
+				   "with nothing listed yet, Home's list says it is finding my pull requests");
 	// [[BPR-2216]]. In the shape of its rows, with no words: the status bar
 	// says Home is refreshing.
 	expect(homeVeil->shown_text().isEmpty() && (window->refresh_freshness_label()->text().startsWith(QStringLiteral("Updating")) || window->refresh_freshness_label()->text().startsWith(QStringLiteral("Refreshing"))),
@@ -299,8 +291,8 @@ try {
 	renders(QStringLiteral("home-first-find"));
 	const auto first  = QStringLiteral("octo-org/review-repository#17");
 	const auto second = QStringLiteral("octo-org/review-repository#18");
-	wait_for([&] { return row_of(*window, first).View != nullptr && row_of(*window, second).View != nullptr; }, "the pull requests are listed");
-	wait_for([&] { return homeVeil->look() == core::pending_look::ready; }, "and the list is ready");
+	wait_for_state([&] { return row_of(*window, first).View != nullptr && row_of(*window, second).View != nullptr; }, "the pull requests are listed");
+	wait_for_state([&] { return homeVeil->look() == core::pending_look::ready; }, "and the list is ready");
 	delay->DiscoveryMilliseconds = 0U;
 
 	// ---- the Overview opening a pull request, section by section --------------
@@ -311,9 +303,9 @@ try {
 		delay->Milliseconds     = 1'500U;
 		delay->PageMilliseconds = 1'200U;
 		double_click(row_of(*window, aIdentity));
-		wait_for([&] { return !window->showing_home(); }, "the pull request leaves Home once GitHub names it");
+		wait_for_state([&] { return !window->showing_home(); }, "the pull request leaves Home once GitHub names it");
 		window->choose_modality(qt::review_modality::overview);
-		wait_for([&] { return window->showing_overview() && window->overview_page()->isVisible(); }, "the course reads the pending sections in Overview");
+		wait_for_state([&] { return window->showing_overview() && window->overview_page()->isVisible(); }, "the course reads the pending sections in Overview");
 		const auto veils = window->overview_page()->pending_veils();
 		if (aAssert) {
 			expect(veils.Files->busy() && veils.Side->busy(), "the file table and the side column wait in their own places");
@@ -326,22 +318,22 @@ try {
 			expect(panes.Status != nullptr && panes.Status->turning(), "the status line turns the mark while it says the read");
 		}
 		renders(aName + QStringLiteral("-first-answer"));
-		wait_for([&] { return !veils.Header->busy() && !veils.Description->busy(); }, "the title and description show as soon as GitHub names them");
+		wait_for_state([&] { return !veils.Header->busy() && !veils.Description->busy(); }, "the title and description show as soon as GitHub names them");
 		if (aAssert) {
 			// [[BPR-2216]]. The file table waits without a sentence.
 			expect(veils.Files->busy() && veils.Files->shown_text().isEmpty(), "the file table waits without saying what loads");
 		}
-		wait_for([&] { return veils.Files->look() == core::pending_look::loading_slow || !veils.Files->busy(); }, "the files wait on", 30'000);
+		wait_for_state([&] { return veils.Files->look() == core::pending_look::loading_slow || !veils.Files->busy(); }, "the files wait on", 30'000);
 		if (aAssert && veils.Files->busy()) {
 			// [[BPR-2216]]. The status bar says what the read is on; the
 			// section does not say it again.
 			expect(!veils.Files->shown_text().contains(QStringLiteral("Still waiting for GitHub")), "a slow wait leaves the read's step to the status bar");
 			renders(aName + QStringLiteral("-slow"));
 		}
-		wait_for([&] { return window->overview_page()->projection().has_value() && window->overview_page()->projection()->Number.value() == aIdentity.section(QLatin1Char('#'), -1).toULongLong() && !veils.Files->busy() && !veils.Side->busy(); }, "the accepted review makes every section ready", 60'000);
+		wait_for_state([&] { return window->overview_page()->projection().has_value() && window->overview_page()->projection()->Number.value() == aIdentity.section(QLatin1Char('#'), -1).toULongLong() && !veils.Files->busy() && !veils.Side->busy(); }, "the accepted review makes every section ready", 60'000);
 		renders(aName + QStringLiteral("-ready"));
 		if (aAssert) {
-			wait_for([&] { return std::ranges::count(heard, QStringLiteral("Overview ready: files, reviewers and checks are shown.")) == 1; }, "the accepted review announces its readiness");
+			wait_for_state([&] { return std::ranges::count(heard, QStringLiteral("Overview ready: files, reviewers and checks are shown.")) == 1; }, "the accepted review announces its readiness");
 			expect(std::ranges::count(heard, QStringLiteral("Overview ready: files, reviewers and checks are shown.")) == 1, "the Overview says once that it is ready");
 		}
 		delay->Milliseconds     = 0U;
@@ -350,7 +342,7 @@ try {
 	auto asserted = false;
 	for (const auto mode : { core::appearance_mode::light, core::appearance_mode::dark }) {
 		window->appearance_settings()->choose_mode(mode);
-		wait_for([&] { return owner->status().ProfileMode == mode; }, "the rendered appearance is accepted");
+		wait_for_state([&] { return owner->status().ProfileMode == mode; }, "the rendered appearance is accepted");
 		window->settings()->hide();
 		opens(first, QStringLiteral("overview-open"), !asserted);
 		// Another pull request in the same window: nothing of the first shows
@@ -378,7 +370,7 @@ try {
 			window->choose_home(true);
 			pause(100);
 			double_click(row_of(*window, aIdentity));
-			wait_for([&] { return !window->showing_home(); }, "the pull request leaves Home once GitHub names it");
+			wait_for_state([&] { return !window->showing_home(); }, "the pull request leaves Home once GitHub names it");
 			window->choose_modality(qt::review_modality::overview);
 		};
 		delay->Milliseconds     = 1'500U;
@@ -386,9 +378,9 @@ try {
 		open(first);
 		const auto veils = window->overview_page()->pending_veils();
 		// The side column waits section by section, each in its own place.
-		wait_for([&] { return window->overview_page()->isVisible() && veils.MyReview->busy(); }, "the Overview shows its sections waiting");
+		wait_for_state([&] { return window->overview_page()->isVisible() && veils.MyReview->busy(); }, "the Overview shows its sections waiting");
 		expect(veils.MyReview->isVisible() && veils.Merge->busy() && veils.Checks->busy() && veils.People->busy(), "each side section waits in its own place");
-		wait_for(reported, "the Overview lists the files GitHub reported", 60'000);
+		wait_for_state(reported, "the Overview lists the files GitHub reported", 60'000);
 		window->choose_modality(qt::review_modality::review);
 		pause(200);
 		auto* const files = window->pending_veils().Files;
@@ -430,18 +422,18 @@ try {
 		delay->Milliseconds     = 0U;
 		delay->PageMilliseconds = 0U;
 		open(second);
-		wait_for([&] { return window->overview_page()->projection().has_value() && window->overview_page()->projection()->Number.value() == 18U && drawer->contents()->rowCount() > 0; }, "the second pull request opens");
+		wait_for_state([&] { return window->overview_page()->projection().has_value() && window->overview_page()->projection()->Number.value() == 18U && drawer->contents()->rowCount() > 0; }, "the second pull request opens");
 		const auto shown        = paths();
 		delay->Milliseconds     = 1'500U;
 		delay->PageMilliseconds = 1'200U;
 		open(first);
 		// [[BPR-2216]]. The drawer lists them again, waiting without a sentence.
-		wait_for([&] { return window->pending_veils().Files->busy() && window->pending_veils().Files->look() == core::pending_look::partial && window->pending_veils().Files->shown_text().isEmpty(); }, "the first pull request's files are reported again", 60'000);
+		wait_for_state([&] { return window->pending_veils().Files->busy() && window->pending_veils().Files->look() == core::pending_look::partial && window->pending_veils().Files->shown_text().isEmpty(); }, "the first pull request's files are reported again", 60'000);
 		const auto provisional = paths();
 		std::cerr << "shown " << shown.join(QLatin1Char{ ',' }).toStdString() << " provisional " << provisional.join(QLatin1Char{ ',' }).toStdString() << '\n';
 		delay->FailNumber = 18U;
 		open(second);
-		wait_for([&] { return window->session_panel()->status() != core::github_status::loading_pull_request; }, "the superseding read fails", 60'000);
+		wait_for_state([&] { return window->session_panel()->status() != core::github_status::loading_pull_request; }, "the superseding read fails", 60'000);
 		pause(300);
 		expect(window->pending_veils().Files->words().Coming.isEmpty() || !window->pending_veils().Files->busy(), "nothing reported stays said");
 		expect(paths() == shown, "a read that opened no review leaves none of its reported files behind");
@@ -464,10 +456,10 @@ try {
 		delay->Milliseconds     = 1'500U;
 		delay->PageMilliseconds = 1'200U;
 		double_click(row_of(*window, first));
-		wait_for([&] { return !window->showing_home(); }, "the pull request leaves Home once GitHub names it");
+		wait_for_state([&] { return !window->showing_home(); }, "the pull request leaves Home once GitHub names it");
 		window->choose_modality(qt::review_modality::overview);
 		auto* const overview = window->overview_page();
-		wait_for([&] { return overview->file_model()->rowCount() > 0 && !overview->projection().has_value(); }, "the Overview lists the reported files", 60'000);
+		wait_for_state([&] { return overview->file_model()->rowCount() > 0 && !overview->projection().has_value(); }, "the Overview lists the reported files", 60'000);
 		auto* const table  = overview->files_view();
 		auto        listed = QModelIndex{ };
 		for (auto parent = QModelIndex{ }; !listed.isValid() && table->model()->rowCount(parent) > 0;) {
@@ -501,7 +493,7 @@ try {
 	static_cast<void>(QAccessible::installUpdateHandler(previous));
 	Announcements = nullptr;
 	owner->begin_shutdown();
-	wait_for([&] { return owner->status().ShutdownComplete; }, "the course drains");
+	wait_for_state([&] { return owner->status().ShutdownComplete; }, "the course drains");
 	desktop.reset();
 	expect(e2e::remove_course_root(temporary), "the course removes its private root");
 	std::cout << "pending-states-public-path:pass\n";

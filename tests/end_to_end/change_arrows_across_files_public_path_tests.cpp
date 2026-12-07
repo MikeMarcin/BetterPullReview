@@ -20,6 +20,7 @@
 // an editor to write in.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/qt/comparison_scroll_controller.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/epoch_comparison_control.hpp"
@@ -60,16 +61,7 @@ namespace {
 	using tests::expect;
 	using access = app::detail::github_application_fixture_access;
 
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage)
-	{
-		auto elapsed = QElapsedTimer{ };
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 20000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	/// \brief Where the comparison stands: the Files row of its file and the
 	/// 1-based ordinal of its selected change (zero with none selected).
@@ -281,35 +273,35 @@ int main(int aArgc, char** aArgv)
 			application = std::move(*aResult);
 		}
 	});
-	wait_for([&] { return terminal && startup->is_quiescent(); }, "composed startup terminal");
+	wait_for_state([&] { return terminal && startup->is_quiescent(); }, "composed startup terminal");
 	expect(application != nullptr, "composed startup succeeds");
 	application->show();
 	auto& window = application->window();
 	window.resize(1280, 860);
 	window.github_connect_action()->trigger();
-	wait_for([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
+	wait_for_state([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
 	window.home_open_bar()->setText(keys ? QStringLiteral("bpr-fixtures/inline-drawer#22") : QStringLiteral("bpr-fixtures/nested-folders#21"));
 	window.home_open_action()->trigger();
 	// The accepted pull request applies the opening modality when it lands, so
 	// the course states Review only after that.
-	wait_for([&] { return window.showing_overview() && window.overview_page()->projection().has_value(); }, "the pull request opens on Overview");
+	wait_for_state([&] { return window.showing_overview() && window.overview_page()->projection().has_value(); }, "the pull request opens on Overview");
 
 	auto step  = app::detail::course_modality_step{ };
 	step.Needs = app::detail::course_surfaces{ .Comparison = true, .FilesDrawer = true };
-	wait_for([&] { return access::enter_course_modality(*application, step) != app::detail::course_modality_result::pending; }, "the course enters Review");
+	wait_for_state([&] { return access::enter_course_modality(*application, step) != app::detail::course_modality_result::pending; }, "the course enters Review");
 	expect(step.Result == app::detail::course_modality_result::entered, "Review shows the comparison and the Files drawer");
 	auto* const files = window.files_drawer()->contents();
-	wait_for([&] { return files->rowCount() > 2; }, "the pull request's files are listed");
+	wait_for_state([&] { return files->rowCount() > 2; }, "the pull request's files are listed");
 	const auto rows = files->rowCount();
 
 	auto* const next     = window.next_change_action();
 	auto* const previous = window.previous_change_action();
 	window.next_file_action()->trigger();
-	wait_for([&] {
+	wait_for_state([&] {
 		const auto now = where(window);
 		return now && now->Row == 0 && now->Change == 1U;
 	},
-			 "Next file opens the first file on its first change");
+				   "Next file opens the first file on its first change");
 	expect(window.current_modality() == qt::review_modality::review && !window.showing_overview(),
 		   "the comparison is shown in Review");
 	const auto keyOf = [](const char* const aKey) { return QKeySequence{ QString::fromLatin1(aKey) }.toString(QKeySequence::NativeText); };
@@ -355,13 +347,13 @@ int main(int aArgc, char** aArgv)
 			}
 			expect(here.Row + 1 < rows, ("the walk finds " + (keys ? wanted : QStringLiteral("a one-change file between two others")).toStdString()).c_str());
 			nextFile->trigger();
-			wait_for([&] { return where(window) && where(window)->Row == here.Row + 1; }, "the attended walk moves");
+			wait_for_state([&] { return where(window) && where(window)->Row == here.Row + 1; }, "the attended walk moves");
 		}
 		std::cout << "CHANGE_ARROWS_ATTENDED_READY source=synthetic fixture=" << (keys ? "inline-drawer-v1" : "nested-folders-v1") << " file=" << path_at(window, where(window)->Row).toStdString() << '\n'
 				  << std::flush;
 		const auto result = QApplication::exec();
 		application->begin_shutdown();
-		wait_for([&] { return application->status().ShutdownComplete; }, "attended shutdown drains");
+		wait_for_state([&] { return application->status().ShutdownComplete; }, "attended shutdown drains");
 		application.reset();
 		expect(e2e::remove_course_root(temporary), "attended private root cleaned");
 		return result;
@@ -378,13 +370,13 @@ int main(int aArgc, char** aArgv)
 		if (row > 0) {
 			const auto from = where(window)->Row;
 			nextFile->trigger();
-			wait_for([&] { return where(window) && where(window)->Row == from + 1; }, "Next file opens the next file");
+			wait_for_state([&] { return where(window) && where(window)->Row == from + 1; }, "Next file opens the next file");
 		}
-		wait_for([&] {
+		wait_for_state([&] {
 			const auto now = where(window);
 			return now && now->Row == row && now->Change == (now->Changes == 0U ? 0U : 1U);
 		},
-				 "each file opens on its first change");
+					   "each file opens on its first change");
 		if (row > 0 && previousSelection) {
 			expect(!window.comparison_surface()->restore_selection(*previousSelection), "replacement comparison refuses the previous file's source origin");
 		}
@@ -404,8 +396,8 @@ int main(int aArgc, char** aArgv)
 			const auto here = *where(window);
 			expect(says(next, QStringLiteral("Next change"), QString{ }), "Next change with a change after it names no bound");
 			next->trigger();
-			wait_for([&] { return where(window) && *where(window) == place{ .Row = here.Row, .Change = here.Change + 1U, .Changes = here.Changes }; },
-					 "Next change steps inside the comparison");
+			wait_for_state([&] { return where(window) && *where(window) == place{ .Row = here.Row, .Change = here.Change + 1U, .Changes = here.Changes }; },
+						   "Next change steps inside the comparison");
 			++steps;
 		}
 		expect(says(next, QStringLiteral("Next change"), QStringLiteral("Last change in this file.")), "the last change names its bound");
@@ -413,8 +405,8 @@ int main(int aArgc, char** aArgv)
 		while (where(window)->Change > 1U) {
 			const auto here = *where(window);
 			previous->trigger();
-			wait_for([&] { return where(window) && *where(window) == place{ .Row = here.Row, .Change = here.Change - 1U, .Changes = here.Changes }; },
-					 "Previous change steps inside the comparison");
+			wait_for_state([&] { return where(window) && *where(window) == place{ .Row = here.Row, .Change = here.Change - 1U, .Changes = here.Changes }; },
+						   "Previous change steps inside the comparison");
 			++steps;
 		}
 		pressAtBound(previous, QStringLiteral("First change in this file."), "Previous change at a file's first change stays on it");
@@ -443,9 +435,9 @@ int main(int aArgc, char** aArgv)
 	}
 	expect(baseRow >= 0, "same-file replacement has a retained base endpoint");
 	epochs->right_selector()->setCurrentIndex(baseRow);
-	wait_for([&] { return surface.current_result() && !surface.geometry_pending()
-					   && surface.current_result()->Alignment.Digest != staleSelection.Comparison
-					   && !access::epoch_refresh_identity(*application).TabPending; }, "same-file base/base comparison replaces old material");
+	wait_for_state([&] { return surface.current_result() && !surface.geometry_pending()
+							 && surface.current_result()->Alignment.Digest != staleSelection.Comparison
+							 && !access::epoch_refresh_identity(*application).TabPending; }, "same-file base/base comparison replaces old material");
 	expect(surface.current_context()->Key.File == staleKey.File && !surface.restore_selection(staleSelection), "the same file's newer comparison refuses the old exact source selection");
 	click_line(surface, core::diff_side::right, 0U);
 	const auto replacementSelection = surface.selection();
@@ -456,7 +448,7 @@ int main(int aArgc, char** aArgv)
 	}
 
 	application->begin_shutdown();
-	wait_for([&] { return application->status().ShutdownComplete; }, "composed course shuts down and drains");
+	wait_for_state([&] { return application->status().ShutdownComplete; }, "composed course shuts down and drains");
 	application.reset();
 	expect(e2e::remove_course_root(temporary), "composed private course root cleaned");
 	std::cout << "CHANGE_ARROWS_PUBLIC_PATH_OK qt=" << qVersion() << " platform=" << QApplication::platformName().toStdString()

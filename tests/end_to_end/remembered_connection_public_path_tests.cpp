@@ -1,6 +1,7 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../sqlite_contract/platform_test_support.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "account_setup_course.hpp"
 #include "bpr/adapters/sqlite/remembered_connection_store.hpp"
 #include "bpr/qt/device_authorization_panel.hpp"
@@ -61,25 +62,13 @@ namespace {
 		aTimer.start(1);
 	}
 
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage, const std::function<void()>& aDiagnose = { })
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 20000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		if (!aCondition() && aDiagnose) {
-			aDiagnose();
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 	auto start(app::detail::github_public_path_fixture_options aOptions, app::detail::github_public_path_fixture aFixture = app::detail::github_public_path_fixture::github_com) -> std::unique_ptr<app::github_application>
 	{
 		std::unique_ptr<app::github_application> result;
 		bool                                     terminal = false;
 		auto                                     startup  = github_application_fixture_access::start(aFixture, std::move(aOptions), [&](auto aResult) { terminal=true; if (aResult) { result=std::move(*aResult); } });
-		wait_for([&] { return terminal && startup->is_quiescent(); }, "startup terminates");
+		wait_for_state([&] { return terminal && startup->is_quiescent(); }, "startup terminates");
 		expect(result != nullptr, "application starts");
 		return result;
 	}
@@ -90,7 +79,7 @@ namespace {
 	void stop(std::unique_ptr<app::github_application>& aApplication)
 	{
 		aApplication->begin_shutdown();
-		wait_for([&] { return aApplication->status().ShutdownComplete; }, "orderly Quit drains metadata and all hosts");
+		wait_for_state([&] { return aApplication->status().ShutdownComplete; }, "orderly Quit drains metadata and all hosts");
 		aApplication.reset();
 	}
 	void run()
@@ -115,14 +104,14 @@ namespace {
 			expect(window.account_setup()->isVisible() && window.account_setup()->projection().GithubCliOffered, "Home's account setup offers the GitHub CLI way");
 			auto driver = e2e::account_setup_driver{ window, e2e::account_setup_driver::plan{ } };
 			driver.begin();
-			wait_for([&] { return window.session_panel()->status() == core::github_status::session_ready && !window.account_setup()->isVisible(); },
-					 "explicit CLI selection in the account setup accepts the authenticated viewer");
+			wait_for_state([&] { return window.session_panel()->status() == core::github_status::session_ready && !window.account_setup()->isVisible(); },
+						   "explicit CLI selection in the account setup accepts the authenticated viewer");
 			prompts = driver.connects();
 		}
 		expect(prompts == 1U, "the first CLI selection consents once, with Connect");
 		const auto profile = window.session_panel()->active_profile();
 		auto       store   = adapters::sqlite::make_remembered_connection_store(*options.ApplicationDataRoot, core::default_bpr_profile_id);
-		wait_for([&] { auto saved=store->load({}); return saved && core::select_remembered_connection(*saved).has_value(); }, "successful selection persists before layout or Quit");
+		wait_for_state([&] { auto saved=store->load({}); return saved && core::select_remembered_connection(*saved).has_value(); }, "successful selection persists before layout or Quit");
 		auto       saved = store->load({ });
 		const auto row   = *core::select_remembered_connection(*saved);
 		expect(row.Profile == profile && row.Login == "octo-reviewer" && row.Account.value() != 0, "saved selection binds accepted stable profile and numeric account");
@@ -141,7 +130,7 @@ namespace {
 			}
 		};
 		application = start(options);
-		wait_for([&] { return started->load() != 0U; }, "remembered CLI startup reaches the controlled viewer delay");
+		wait_for_state([&] { return started->load() != 0U; }, "remembered CLI startup reaches the controlled viewer delay");
 		auto& loadingWindow = application->window();
 		loadingWindow.resize(1280, 820);
 		loadingWindow.show();
@@ -182,7 +171,7 @@ namespace {
 			expect(loadingWindow.grab().save(capture, "PNG"), "offscreen loading capture is written");
 		}
 		released->store(true);
-		wait_for([&] { return loadingWindow.session_panel()->status() == core::github_status::session_ready; }, "reopen revalidates exact remembered CLI connection");
+		wait_for_state([&] { return loadingWindow.session_panel()->status() == core::github_status::session_ready; }, "reopen revalidates exact remembered CLI connection");
 		expect(loadingWindow.session_panel()->active_profile() == profile && prompts == 1
 				   && loadingWindow.home_landing()->state() == qt::landing_state::choose_pull_request,
 			   "successful loading preserves identity and reaches signed-in Home");
@@ -194,21 +183,21 @@ namespace {
 		released->store(false);
 		started->store(0U);
 		application = start(options);
-		wait_for([&] { return started->load() != 0U; }, "failure course reaches delayed CLI validation");
+		wait_for_state([&] { return started->load() != 0U; }, "failure course reaches delayed CLI validation");
 		options.Offline->Offline.store(true);
 		released->store(true);
-		wait_for([&] { return application->window().session_panel()->status() == core::github_status::session_failed; }, "delayed network refusal reaches its terminal");
+		wait_for_state([&] { return application->window().session_panel()->status() == core::github_status::session_failed; }, "delayed network refusal reaches its terminal");
 		// [[BPR-2502]]. A remembered account the network refused is still the
 		// window's: Home says it is unreachable, never the first run.
-		wait_for([&] { return application->window().home_account().Cause == core::account_unreachable_cause::network; }, "the refusal's reason reaches Home");
-		wait_for([&] { return application->window().account_setup()->projection().State.Phase == core::account_setup_phase::idle; }, "no first-run setup stands over the account");
+		wait_for_state([&] { return application->window().home_account().Cause == core::account_unreachable_cause::network; }, "the refusal's reason reaches Home");
+		wait_for_state([&] { return application->window().account_setup()->projection().State.Phase == core::account_setup_phase::idle; }, "no first-run setup stands over the account");
 		expect(application->window().home_landing()->state() == qt::landing_state::account_unreachable && application->window().github_connect_action()->isEnabled(),
 			   "failed validation shows the unreachable account with its recovery controls, not the first run");
 		const auto refused = core::select_remembered_connection(*store->load({ }));
 		expect(refused && refused->Profile == row.Profile && refused->Account == row.Account, "failed load keeps the exact remembered choice");
 		options.Offline->Offline.store(false);
 		application->window().connect_github_profile(*profile);
-		wait_for([&] { return application->window().session_panel()->status() == core::github_status::session_ready; }, "retry after delayed failure accepts the same connection");
+		wait_for_state([&] { return application->window().session_panel()->status() == core::github_status::session_ready; }, "retry after delayed failure accepts the same connection");
 		expect(application->window().session_panel()->active_profile() == profile && prompts == 1, "retry preserves account and trust");
 		stop(application);
 		options.Offline.reset();
@@ -217,7 +206,7 @@ namespace {
 		released->store(false);
 		started->store(0U);
 		application = start(options);
-		wait_for([&] { return started->load() != 0U; }, "cancellation course reaches delayed validation");
+		wait_for_state([&] { return started->load() != 0U; }, "cancellation course reaches delayed validation");
 		stop(application);
 		expect(cancelled->load() != 0U, "Quit cancels and drains the pending viewer read");
 		const auto afterCancel = core::select_remembered_connection(*store->load({ }));
@@ -225,13 +214,13 @@ namespace {
 		options.BeforeViewerIdentity = { };
 		options.GithubCliDiscoveryAccounts->clear();
 		application = start(options);
-		wait_for([&] { return application->window().session_panel()->status() == core::github_status::session_ready; }, "reopening after cancellation retries the exact connection without inventory");
+		wait_for_state([&] { return application->window().session_panel()->status() == core::github_status::session_ready; }, "reopening after cancellation retries the exact connection without inventory");
 		expect(application->window().session_panel()->active_profile() == profile && prompts == 1, "cancelled startup cannot retire saved consent or identity");
 		stop(application);
 		const auto checksBeforeFailure    = options.GithubCliInventoryChecks->load();
 		options.ViewerNamesAnotherAccount = true;
 		application                       = start(options);
-		wait_for([&] { return application->window().session_panel()->status() == core::github_status::session_failed; }, "changed authenticated viewer refuses the remembered authority");
+		wait_for_state([&] { return application->window().session_panel()->status() == core::github_status::session_failed; }, "changed authenticated viewer refuses the remembered authority");
 		stop(application);
 		expect(options.GithubCliInventoryChecks->load() == checksBeforeFailure, "failed remembered startup drains without ambient account inventory network checks");
 		saved               = store->load({ });
@@ -239,7 +228,7 @@ namespace {
 		expect(retained && retained->Profile == row.Profile && retained->Account == row.Account, "validation refusal preserves the exact durable choice");
 		options.ViewerNamesAnotherAccount = false;
 		application                       = start(options);
-		wait_for([&] { return application->window().session_panel()->status() == core::github_status::session_ready; }, "later launch retries the retained exact authority successfully");
+		wait_for_state([&] { return application->window().session_panel()->status() == core::github_status::session_ready; }, "later launch retries the retained exact authority successfully");
 		expect(application->window().session_panel()->active_profile() == profile && prompts == 1, "retry keeps stable identity and read consent");
 		stop(application);
 		// Keep the login unchanged while changing only the persisted numeric binding.
@@ -251,7 +240,7 @@ namespace {
 		auto changed       = core::remember_connection(*saved, saved->Revision, mismatched);
 		expect(changed && store->save(*changed, saved->Revision, { }).has_value(), "fixture writes an exact same-login mismatched numeric binding");
 		application = start(options);
-		wait_for([&] { return application->window().session_panel()->status() == core::github_status::session_failed; }, "numeric account mismatch refuses restored session");
+		wait_for_state([&] { return application->window().session_panel()->status() == core::github_status::session_failed; }, "numeric account mismatch refuses restored session");
 		expect(!application->window().session_panel()->active_profile().has_value() || application->window().session_panel()->status() != core::github_status::session_ready, "mismatch exposes no accepted session");
 		stop(application);
 		saved            = store->load({ });
@@ -260,15 +249,15 @@ namespace {
 		changed          = core::remember_connection(*saved, saved->Revision, repaired);
 		expect(changed && store->save(*changed, saved->Revision, { }).has_value(), "fixture restores the authenticated account binding for retry");
 		application = start(options);
-		wait_for([&] { return application->window().session_panel()->status() == core::github_status::session_ready; }, "a corrected numeric binding accepts the matching authenticated viewer");
+		wait_for_state([&] { return application->window().session_panel()->status() == core::github_status::session_ready; }, "a corrected numeric binding accepts the matching authenticated viewer");
 		application->window().open_settings(qt::settings_page::accounts_and_hosts);
 		QApplication::processEvents();
 		const auto cards = application->window().server_cards();
 		auto*      card  = *std::ranges::find_if(cards, [](const auto* aCard) { return aCard->hostname() == "github.com"; });
 		expect(card->sign_out_button()->isEnabled(), "restored CLI session offers the public Sign out action");
 		card->sign_out_button()->click();
-		wait_for([&] { return application->window().session_panel()->status() == core::github_status::no_profile; }, "Sign out retires the shared accepted identity");
-		wait_for([&] { auto disabled=store->load({}); return disabled && !core::select_remembered_connection(*disabled); }, "Sign out saves disabled reuse before Quit");
+		wait_for_state([&] { return application->window().session_panel()->status() == core::github_status::no_profile; }, "Sign out retires the shared accepted identity");
+		wait_for_state([&] { auto disabled=store->load({}); return disabled && !core::select_remembered_connection(*disabled); }, "Sign out saves disabled reuse before Quit");
 		stop(application);
 		application = start(options);
 		expect(application->window().session_panel()->status() == core::github_status::no_profile && prompts == 1, "restart after Sign out stays signed out without discovery or trust");
@@ -292,8 +281,8 @@ namespace {
 		window.home_action()->trigger();
 		auto driver = e2e::account_setup_driver{ window, e2e::account_setup_driver::plan{ } };
 		driver.begin();
-		wait_for([&] { return window.session_panel()->status() == core::github_status::session_failed; }, "failed Connect reaches its refusal through the account setup");
-		wait_for([&] { return window.account_setup()->projection().State.Problem == core::account_setup_problem::connection_failed; }, "and the setup says the account was refused");
+		wait_for_state([&] { return window.session_panel()->status() == core::github_status::session_failed; }, "failed Connect reaches its refusal through the account setup");
+		wait_for_state([&] { return window.account_setup()->projection().State.Problem == core::account_setup_problem::connection_failed; }, "and the setup says the account was refused");
 		stop(application);
 		expect(options.GithubCliInventoryChecks->load() == 1U, "failed Connect drains with only the explicitly requested discovery and no automatic inventory network check");
 		consent.stop();
@@ -318,7 +307,7 @@ namespace {
 		plan.Hostname = "ghe.example.invalid";
 		auto driver   = e2e::account_setup_driver{ window, std::move(plan) };
 		driver.begin();
-		wait_for([&] { return window.session_panel()->status() == core::github_status::session_ready && !window.account_setup()->isVisible(); }, "enterprise CLI connection accepts before Forget");
+		wait_for_state([&] { return window.session_panel()->status() == core::github_status::session_ready && !window.account_setup()->isVisible(); }, "enterprise CLI connection accepts before Forget");
 		consent.stop();
 		window.open_settings(qt::settings_page::accounts_and_hosts);
 		QApplication::processEvents();
@@ -327,13 +316,13 @@ namespace {
 		if (!card->remember_switch()->isChecked()) {
 			card->remember_switch()->click();
 		}
-		wait_for([&] { return card->forget_button()->isVisibleTo(card); }, "the retained enterprise server offers Forget");
+		wait_for_state([&] { return card->forget_button()->isVisibleTo(card); }, "the retained enterprise server offers Forget");
 		card->forget_button()->click();
 		QApplication::processEvents();
 		auto* confirmation = window.forget_server_confirmation();
 		expect(confirmation != nullptr && confirmation->isVisible(), "Forget asks the existing server confirmation");
 		confirmation->findChild<QPushButton*>(QStringLiteral("forgetServerConfirm"))->click();
-		wait_for([&] { return window.session_panel()->status() == core::github_status::no_profile; }, "Forget retires accepted enterprise authority");
+		wait_for_state([&] { return window.session_panel()->status() == core::github_status::no_profile; }, "Forget retires accepted enterprise authority");
 		stop(application);
 		auto       store = adapters::sqlite::make_remembered_connection_store(*options.ApplicationDataRoot, core::default_bpr_profile_id);
 		const auto saved = store->load({ });
@@ -370,7 +359,7 @@ namespace {
 		plan.Hostname = "ghe.example.invalid";
 		auto driver   = e2e::account_setup_driver{ window, std::move(plan) };
 		driver.begin();
-		wait_for([&] { return window.session_panel()->status() == core::github_status::session_ready && !window.account_setup()->isVisible(); }, "the enterprise gh account connects");
+		wait_for_state([&] { return window.session_panel()->status() == core::github_status::session_ready && !window.account_setup()->isVisible(); }, "the enterprise gh account connects");
 		window.open_settings(qt::settings_page::accounts_and_hosts);
 		QApplication::processEvents();
 		{
@@ -379,10 +368,10 @@ namespace {
 			if (!card->remember_switch()->isChecked()) {
 				card->remember_switch()->click();
 			}
-			wait_for([&] { return card->forget_button()->isVisibleTo(card); }, "the enterprise server is kept");
+			wait_for_state([&] { return card->forget_button()->isVisibleTo(card); }, "the enterprise server is kept");
 		}
 		auto store = adapters::sqlite::make_remembered_connection_store(*options.ApplicationDataRoot, core::default_bpr_profile_id);
-		wait_for([&] { auto saved=store->load({}); return saved && core::select_remembered_connection(*saved).has_value(); }, "the gh account is remembered");
+		wait_for_state([&] { auto saved=store->load({}); return saved && core::select_remembered_connection(*saved).has_value(); }, "the gh account is remembered");
 		stop(application);
 		const auto before = *store->load({ });
 		const auto row    = *core::select_remembered_connection(before);
@@ -397,9 +386,9 @@ namespace {
 		if (!offline.showing_home()) {
 			offline.home_action()->trigger();
 		}
-		wait_for([&] { return offline.session_panel()->status() == core::github_status::session_failed; }, "the remembered account's check fails on the network");
-		wait_for([&] { return offline.home_account().Cause == core::account_unreachable_cause::network; }, "Home is told the network was the cause");
-		wait_for([&] { return offline.account_setup()->projection().State.Phase == core::account_setup_phase::idle; }, "no first-run setup stands over the account");
+		wait_for_state([&] { return offline.session_panel()->status() == core::github_status::session_failed; }, "the remembered account's check fails on the network");
+		wait_for_state([&] { return offline.home_account().Cause == core::account_unreachable_cause::network; }, "Home is told the network was the cause");
+		wait_for_state([&] { return offline.account_setup()->projection().State.Phase == core::account_setup_phase::idle; }, "no first-run setup stands over the account");
 		if (!offline.showing_home()) {
 			offline.home_action()->trigger();
 		}
@@ -425,17 +414,17 @@ namespace {
 		// Try again while the server is still down fails the same way.
 		const auto refusals = options.Offline->WireRefusals.load();
 		landing->primary_button()->click();
-		wait_for([&] { return options.Offline->WireRefusals.load() > refusals && offline.session_panel()->status() == core::github_status::session_failed && offline.home_account().Cause == core::account_unreachable_cause::network; },
-				 "Try again checks the server again");
+		wait_for_state([&] { return options.Offline->WireRefusals.load() > refusals && offline.session_panel()->status() == core::github_status::session_failed && offline.home_account().Cause == core::account_unreachable_cause::network; },
+					   "Try again checks the server again");
 		expect(landing->state() == qt::landing_state::account_unreachable, "a second failure stays unreachable");
 		const auto kept = store->load({ });
 		expect(kept && *kept == before, "a failed connection changes nothing saved");
 
 		// The server answers again; Home's own recheck reconnects it.
 		options.Offline->Offline.store(false);
-		wait_for([&] { return offline.account_recheck_timer()->isActive(); }, "the recheck is waiting");
+		wait_for_state([&] { return offline.account_recheck_timer()->isActive(); }, "the recheck is waiting");
 		offline.account_recheck_timer()->start(1);
-		wait_for([&] { return offline.session_panel()->status() == core::github_status::session_ready; }, "Home's recheck reconnects the account once the server answers");
+		wait_for_state([&] { return offline.session_panel()->status() == core::github_status::session_ready; }, "Home's recheck reconnects the account once the server answers");
 		QApplication::processEvents();
 		expect(offline.session_panel()->active_profile() == row.Profile && landing->state() == qt::landing_state::choose_pull_request && !offline.account_recheck_timer()->isActive(),
 			   "the same account is back, signed in, and the recheck stops");
@@ -476,20 +465,20 @@ namespace {
 		};
 		static_cast<void>(showCard());
 		begin_setup(application->window(), core::account_setup_way::browser);
-		wait_for([&] { return application->window().session_panel()->status() == core::github_status::session_ready; }, "initial device grant is accepted");
-		wait_for([&] { return github_application_fixture_access::device_binding_durable(*application); }, "older native grant is durably resumable before replacement");
-		wait_for([&] { auto saved=store->load({}); const auto row=saved ? core::select_remembered_connection(*saved) : std::nullopt; return row && row->Transport == core::remembered_connection_transport::native_device; }, "initial device choice is durable");
+		wait_for_state([&] { return application->window().session_panel()->status() == core::github_status::session_ready; }, "initial device grant is accepted");
+		wait_for_state([&] { return github_application_fixture_access::device_binding_durable(*application); }, "older native grant is durably resumable before replacement");
+		wait_for_state([&] { auto saved=store->load({}); const auto row=saved ? core::select_remembered_connection(*saved) : std::nullopt; return row && row->Transport == core::remembered_connection_transport::native_device; }, "initial device choice is durable");
 		const auto native = *core::select_remembered_connection(*store->load({ }));
 		// Begin another native attempt, then explicitly choose CLI beside it.
 		options.DeviceAuthorizationPending->store(true);
 		begin_setup(application->window(), core::account_setup_way::browser);
-		wait_for([&] { return application->window().device_authorization()->signing_in(); }, "replacement device flow waits");
+		wait_for_state([&] { return application->window().device_authorization()->signing_in(); }, "replacement device flow waits");
 		QTimer consent;
 		refuse_questions(consent);
 		std::size_t asks      = 0U;
 		auto        cliDriver = std::make_unique<e2e::account_setup_driver>(application->window(), e2e::account_setup_driver::plan{ });
 		cliDriver->begin();
-		wait_for([&] { auto saved=store->load({}); const auto row=saved ? core::select_remembered_connection(*saved) : std::nullopt; return row && row->Transport == core::remembered_connection_transport::github_cli; }, "explicit CLI replacement is durable", [&] { const auto evidence=github_application_fixture_access::evidence(*application); std::cerr << "native-cli:status=" << application->window().session_panel()->status_text() << ":diagnostic=" << application->window().session_panel()->diagnostic_text() << ":asks=" << asks << ":factories=" << evidence.AccountFactoryCalls << ":wire=" << evidence.RecordingFailure << '\n'; });
+		wait_for_state([&] { auto saved=store->load({}); const auto row=saved ? core::select_remembered_connection(*saved) : std::nullopt; return row && row->Transport == core::remembered_connection_transport::github_cli; }, "explicit CLI replacement is durable", [&] { const auto evidence=github_application_fixture_access::evidence(*application); std::cerr << "native-cli:status=" << application->window().session_panel()->status_text() << ":diagnostic=" << application->window().session_panel()->diagnostic_text() << ":asks=" << asks << ":factories=" << evidence.AccountFactoryCalls << ":wire=" << evidence.RecordingFailure << '\n'; });
 		const auto cli = *core::select_remembered_connection(*store->load({ }));
 		asks += cliDriver->connects();
 		expect(asks == 1U && cli.Profile != native.Profile && cli.Host == native.Host, "CLI replacement has a distinct stable connection on the same server");
@@ -499,15 +488,15 @@ namespace {
 		stop(application);
 		options.GithubCliDiscoveryAccounts->clear();
 		application = start(options);
-		wait_for([&] { return application->window().session_panel()->status() == core::github_status::session_ready; }, "CLI restores while the older device grant remains");
+		wait_for_state([&] { return application->window().session_panel()->status() == core::github_status::session_ready; }, "CLI restores while the older device grant remains");
 		expect(application->window().session_panel()->active_profile() == cli.Profile && github_application_fixture_access::evidence(*application).VaultRetrieveAttempts == priorVaultAttempts, "older device material cannot replace the saved CLI connection");
 		options.DeviceAuthorizationPending->store(true);
 		begin_setup(application->window(), core::account_setup_way::browser);
-		wait_for([&] { return application->window().device_authorization()->signing_in() && !application->window().device_authorization()->user_code_field()->text().isEmpty(); }, "native attempt is pending beside the restored CLI authority");
+		wait_for_state([&] { return application->window().device_authorization()->signing_in() && !application->window().device_authorization()->user_code_field()->text().isEmpty(); }, "native attempt is pending beside the restored CLI authority");
 		const auto storesBeforeSignOut = github_application_fixture_access::evidence(*application).VaultStores;
 		const auto cardsBeforeSignOut  = application->window().server_cards();
 		(*std::ranges::find_if(cardsBeforeSignOut, [](const auto* aCard) { return aCard->hostname() == "github.com"; }))->sign_out_button()->click();
-		wait_for([&] { return !core::select_remembered_connection(*store->load({ })); }, "CLI Sign out disables reuse beside the older device grant");
+		wait_for_state([&] { return !core::select_remembered_connection(*store->load({ })); }, "CLI Sign out disables reuse beside the older device grant");
 		options.DeviceAuthorizationPending->store(false);
 		QElapsedTimer late;
 		late.start();
@@ -526,34 +515,34 @@ namespace {
 		application->window().home_action()->trigger();
 		cliDriver = std::make_unique<e2e::account_setup_driver>(application->window(), e2e::account_setup_driver::plan{ });
 		cliDriver->begin();
-		wait_for([&] { return application->window().session_panel()->status() == core::github_status::session_ready && !application->window().account_setup()->isVisible(); }, "explicit CLI selection reconnects after disabled reuse");
+		wait_for_state([&] { return application->window().session_panel()->status() == core::github_status::session_ready && !application->window().account_setup()->isVisible(); }, "explicit CLI selection reconnects after disabled reuse");
 		asks += cliDriver->connects();
 		cliDriver.reset();
-		wait_for([&] { auto saved=store->load({}); return saved && core::select_remembered_connection(*saved).has_value(); }, "explicit retry has durable metadata");
+		wait_for_state([&] { auto saved=store->load({}); return saved && core::select_remembered_connection(*saved).has_value(); }, "explicit retry has durable metadata");
 		const auto retriedCli = *core::select_remembered_connection(*store->load({ }));
 		options.DeviceAuthorizationPending->store(true);
 		begin_setup(application->window(), core::account_setup_way::browser);
-		wait_for([&] { return application->window().device_authorization()->signing_in() && !application->window().device_authorization()->user_code_field()->text().isEmpty(); }, "native replacement offers its code", [&] { std::cerr << "native-begin:status=" << application->window().session_panel()->status_text() << ":stage=" << static_cast<int>(application->status().DeviceAuthorizationStage) << ":submissions=" << github_application_fixture_access::evidence(*application).DeviceTransportSubmissions << '\n'; });
+		wait_for_state([&] { return application->window().device_authorization()->signing_in() && !application->window().device_authorization()->user_code_field()->text().isEmpty(); }, "native replacement offers its code", [&] { std::cerr << "native-begin:status=" << application->window().session_panel()->status_text() << ":stage=" << static_cast<int>(application->status().DeviceAuthorizationStage) << ":submissions=" << github_application_fixture_access::evidence(*application).DeviceTransportSubmissions << '\n'; });
 		setup_back(application->window());
-		wait_for([&] { return !application->window().device_authorization()->signing_in(); }, "native replacement cancels");
+		wait_for_state([&] { return !application->window().device_authorization()->signing_in(); }, "native replacement cancels");
 		expect(*core::select_remembered_connection(*store->load({ })) == retriedCli, "cancelled replacement preserves the complete durable CLI choice");
 		options.DeviceAuthorizationPending->store(false);
 		options.Offline->Offline.store(true);
 		begin_setup(application->window(), core::account_setup_way::browser);
-		wait_for([&] { return application->window().session_panel()->status() == core::github_status::session_failed; }, "offline native replacement fails validation visibly");
+		wait_for_state([&] { return application->window().session_panel()->status() == core::github_status::session_failed; }, "offline native replacement fails validation visibly");
 		expect(*core::select_remembered_connection(*store->load({ })) == retriedCli, "unsuccessful native replacement preserves durable CLI authority");
 		options.Offline->Offline.store(false);
 		begin_setup(application->window(), core::account_setup_way::browser);
-		wait_for([&] { auto saved=store->load({}); const auto row=saved ? core::select_remembered_connection(*saved) : std::nullopt; return row && row->Transport == core::remembered_connection_transport::native_device; }, "successful native sign-in atomically replaces CLI");
+		wait_for_state([&] { auto saved=store->load({}); const auto row=saved ? core::select_remembered_connection(*saved) : std::nullopt; return row && row->Transport == core::remembered_connection_transport::native_device; }, "successful native sign-in atomically replaces CLI");
 		const auto replacement = *core::select_remembered_connection(*store->load({ }));
 		expect(replacement.Profile != cli.Profile && replacement.Profile.value() > cli.Profile.value(), "successful native replacement receives fresh identity");
-		wait_for([&] { return github_application_fixture_access::device_binding_durable(*application); }, "native replacement retains established device-grant durability", [&] { const auto evidence=github_application_fixture_access::evidence(*application); std::cerr << "native-durable:status=" << application->window().session_panel()->status_text() << ":reason=" << application->window().session_panel()->diagnostic_text() << ":refresh=" << static_cast<int>(application->status().DeviceAuthorizationRefreshState) << ":stores=" << evidence.VaultStores << ":attempts=" << evidence.VaultStoreAttempts << '\n'; });
+		wait_for_state([&] { return github_application_fixture_access::device_binding_durable(*application); }, "native replacement retains established device-grant durability", [&] { const auto evidence=github_application_fixture_access::evidence(*application); std::cerr << "native-durable:status=" << application->window().session_panel()->status_text() << ":reason=" << application->window().session_panel()->diagnostic_text() << ":refresh=" << static_cast<int>(application->status().DeviceAuthorizationRefreshState) << ":stores=" << evidence.VaultStores << ":attempts=" << evidence.VaultStoreAttempts << '\n'; });
 		stop(application);
 		application = start(options);
-		wait_for([&] { return application->window().session_panel()->status() == core::github_status::session_ready; }, "native replacement is the next launch's choice", [&] { const auto evidence=github_application_fixture_access::evidence(*application); std::cerr << "native-restore:status=" << application->window().session_panel()->status_text() << ":reason=" << application->window().session_panel()->diagnostic_text() << ":vault=" << evidence.VaultRetrieveAttempts << ":wire=" << evidence.RecordingFailure << '\n'; });
+		wait_for_state([&] { return application->window().session_panel()->status() == core::github_status::session_ready; }, "native replacement is the next launch's choice", [&] { const auto evidence=github_application_fixture_access::evidence(*application); std::cerr << "native-restore:status=" << application->window().session_panel()->status_text() << ":reason=" << application->window().session_panel()->diagnostic_text() << ":vault=" << evidence.VaultRetrieveAttempts << ":wire=" << evidence.RecordingFailure << '\n'; });
 		expect(application->window().session_panel()->active_profile() == replacement.Profile && asks == 2, "restart retains native identity without CLI trust");
 		showCard().sign_out_button()->click();
-		wait_for([&] { return !core::select_remembered_connection(*store->load({ })); }, "native sign-out durably disables reuse");
+		wait_for_state([&] { return !core::select_remembered_connection(*store->load({ })); }, "native sign-out durably disables reuse");
 		const auto signedOutVaultAttempts = github_application_fixture_access::evidence(*application).VaultRetrieveAttempts;
 		stop(application);
 		application = start(options);
@@ -594,11 +583,11 @@ namespace {
 		};
 		auto application = start(options);
 		chooseCli(*application);
-		wait_for([&] { return application->window().session_panel()->status() == core::github_status::session_ready; }, "explicit CLI selection accepts authenticated viewer");
+		wait_for_state([&] { return application->window().session_panel()->status() == core::github_status::session_ready; }, "explicit CLI selection accepts authenticated viewer");
 		prompts += driver->connects();
 		expect(prompts == 1U, "the first CLI selection consents once, with Connect");
 		auto store = adapters::sqlite::make_remembered_connection_store(*options.ApplicationDataRoot, core::default_bpr_profile_id);
-		wait_for([&] { auto saved=store->load({}); return saved && holds_cli(*saved); }, "the CLI selection is remembered");
+		wait_for_state([&] { auto saved=store->load({}); return saved && holds_cli(*saved); }, "the CLI selection is remembered");
 		const auto before = *store->load({ });
 		stop(application);
 
@@ -630,7 +619,7 @@ namespace {
 		// Forget's fresh host identity is outside this fixture's one recorded
 		// host, so the course stops at the trust question the choice asks again.
 		chooseCli(*application);
-		wait_for([&] { return driver->connects() == 1U; }, "choosing the GitHub CLI way again asks for Connect again");
+		wait_for_state([&] { return driver->connects() == 1U; }, "choosing the GitHub CLI way again asks for Connect again");
 		stop(application);
 		consent.stop();
 	}
@@ -659,14 +648,14 @@ namespace {
 		auto       application = start(options);
 		application->window().show();
 		begin_setup(application->window(), core::account_setup_way::browser);
-		wait_for([&] { return application->window().session_panel()->status() == core::github_status::session_ready; }, "the device sign-in is accepted");
-		wait_for([&] { return github_application_fixture_access::device_binding_durable(*application); }, "the device sign-in is durably resumable");
-		wait_for([&] { auto saved=store->load({}); const auto row=saved ? core::select_remembered_connection(*saved) : std::nullopt; return row && row->Transport == core::remembered_connection_transport::native_device; }, "the device choice is remembered");
+		wait_for_state([&] { return application->window().session_panel()->status() == core::github_status::session_ready; }, "the device sign-in is accepted");
+		wait_for_state([&] { return github_application_fixture_access::device_binding_durable(*application); }, "the device sign-in is durably resumable");
+		wait_for_state([&] { auto saved=store->load({}); const auto row=saved ? core::select_remembered_connection(*saved) : std::nullopt; return row && row->Transport == core::remembered_connection_transport::native_device; }, "the device choice is remembered");
 		stop(application);
 		expect(app::detail::github_fixture_vault_holds_entry(options.SharedDeviceVault), "the vault holds the sign-in before the reset");
 		expect(std::filesystem::exists(state / "device-bindings.sqlite3"), "the device binding exists before the reset");
 		application = start(options);
-		wait_for([&] { return application->window().session_panel()->status() == core::github_status::session_ready; }, "without a reset the sign-in is restored at launch");
+		wait_for_state([&] { return application->window().session_panel()->status() == core::github_status::session_ready; }, "without a reset the sign-in is restored at launch");
 		stop(application);
 
 		// The stores Reset connections keeps, by native file identity.

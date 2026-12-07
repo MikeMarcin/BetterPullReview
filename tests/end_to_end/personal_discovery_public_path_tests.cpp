@@ -9,6 +9,7 @@
 #include "../../src/app/src/review_submission_fixture.hpp"
 #include "../support/diagnostic_files.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "account_setup_course.hpp"
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/core/discovery_diagnosis.hpp"
@@ -74,19 +75,7 @@ namespace {
 
 	using bpr::tests::expect;
 
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage, const std::function<void()>& aDiagnostic = { }, const int aTimeoutMs = 20000)
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < aTimeoutMs) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		if (!aCondition() && aDiagnostic) {
-			aDiagnostic();
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	/// The viewer the recorded session signs in as.
 	constexpr auto viewer = "octo-reviewer";
@@ -297,10 +286,10 @@ try {
 				owner = *aResult;
 			}
 		});
-	wait_for([&] { return terminal; }, "profile owner startup completes");
+	wait_for_state([&] { return terminal; }, "profile owner startup completes");
 	expect(owner != nullptr, "profile owner admitted");
 	owner->show();
-	wait_for([&] { return owner->windows().size() == 1U; }, "first window admitted");
+	wait_for_state([&] { return owner->windows().size() == 1U; }, "first window admitted");
 	const auto first   = owner->windows().front();
 	auto*      windowA = owner->window(first);
 	expect(windowA != nullptr && windowA->isVisible(), "first window visible");
@@ -327,25 +316,25 @@ try {
 	const auto siblingWithoutAccount = [&](const char* aVariant) {
 		const auto before = evidence().AccountReadOperations.size();
 		windowA->findChild<QAction*>(QStringLiteral("newBprWindowAction"))->trigger();
-		wait_for([&] { return owner->windows().size() == 2U; }, "New Window admits a window without an account");
+		wait_for_state([&] { return owner->windows().size() == 2U; }, "New Window admits a window without an account");
 		const auto contexts = owner->windows();
 		auto*      sibling  = owner->window(contexts.front() == first ? contexts.back() : contexts.front());
 		// Window admission precedes its asynchronous Home projection. Keep the
 		// no-account-read invariant while awaiting that public completion;
 		// one processEvents() call cannot establish that it was published.
-		wait_for([&] { return evidence().AccountReadOperations.size() != before
-						   || (sibling->showing_home() && sibling->session_panel()->status() == core::github_status::no_profile
-							   && sibling->home_landing()->state() == qt::landing_state::sign_in && !sibling->home_list()->queue_shown()
-							   && sibling->account_action()->text() == QStringLiteral("Sign in")); },
-				 "the new window publishes its signed-out Home without reading an account", [&] { std::cerr << aVariant << " sibling publication: status=" << static_cast<int>(sibling->session_panel()->status())
-																											<< " landing=" << static_cast<int>(sibling->home_landing()->state()) << " queue shown=" << sibling->home_list()->queue_shown()
-																											<< " new account reads=" << evidence().AccountReadOperations.size() - before << '\n'; });
+		wait_for_state([&] { return evidence().AccountReadOperations.size() != before
+								 || (sibling->showing_home() && sibling->session_panel()->status() == core::github_status::no_profile
+									 && sibling->home_landing()->state() == qt::landing_state::sign_in && !sibling->home_list()->queue_shown()
+									 && sibling->account_action()->text() == QStringLiteral("Sign in")); },
+					   "the new window publishes its signed-out Home without reading an account", [&] { std::cerr << aVariant << " sibling publication: status=" << static_cast<int>(sibling->session_panel()->status())
+																												  << " landing=" << static_cast<int>(sibling->home_landing()->state()) << " queue shown=" << sibling->home_list()->queue_shown()
+																												  << " new account reads=" << evidence().AccountReadOperations.size() - before << '\n'; });
 		const auto observed = std::tuple{ sibling->session_panel()->status(), sibling->home_landing()->state(), sibling->home_list()->queue_shown(), sibling->account_action()->text() };
 		std::cerr << aVariant << " sibling: status=" << static_cast<int>(std::get<0>(observed)) << " landing=" << static_cast<int>(std::get<1>(observed))
 				  << " queue shown=" << std::get<2>(observed) << " account=" << std::get<3>(observed).toStdString() << '\n';
 		expect(sibling->showing_home() && evidence().AccountReadOperations.size() == before, "a window without an account reads nothing");
 		sibling->close();
-		wait_for([&] { return owner->windows().size() == 1U && owner->windows().front() == first; }, "the sibling closes and the first window stays");
+		wait_for_state([&] { return owner->windows().size() == 1U && owner->windows().front() == first; }, "the sibling closes and the first window stays");
 		return observed;
 	};
 	expect(!owner->status().PublicPreviewSignedOut && windowA->home_landing()->state() == qt::landing_state::sign_in, "the profile opens signed out");
@@ -356,8 +345,8 @@ try {
 	// BPR-1017 covers a window attached after the session is accepted: a
 	// window attached during activation receives that activation's broadcast.
 	// Wait on the first window's delivered terminal, not the eager mode bit.
-	wait_for([&] { return owner->status().PublicPreviewSignedOut && windowA->session_panel()->status() == core::github_status::session_ready; },
-			 "the first window accepts the public-preview session before a new window is opened", diagnose);
+	wait_for_state([&] { return owner->status().PublicPreviewSignedOut && windowA->session_panel()->status() == core::github_status::session_ready; },
+				   "the first window accepts the public-preview session before a new window is opened", diagnose);
 	expect(siblingWithoutAccount("public-preview") == std::tuple{ core::github_status::no_profile, qt::landing_state::sign_in, false, QStringLiteral("Sign in") },
 		   "in public preview, a new window lands on the sign-in card with no queue");
 
@@ -369,17 +358,17 @@ try {
 		plan.Way    = cliCourse ? core::account_setup_way::github_cli : core::account_setup_way::browser;
 		auto driver = e2e::account_setup_driver{ *windowA, std::move(plan) };
 		driver.begin();
-		wait_for([&] { return windowA->session_panel()->status() == core::github_status::session_ready && !owner->status().PublicPreviewSignedOut && !windowA->account_setup()->isVisible(); },
-				 "Home accepts the account and leaves the setup");
+		wait_for_state([&] { return windowA->session_panel()->status() == core::github_status::session_ready && !owner->status().PublicPreviewSignedOut && !windowA->account_setup()->isVisible(); },
+					   "Home accepts the account and leaves the setup");
 	};
 	connect();
-	wait_for([&] { return windowA->session_panel()->status() == core::github_status::session_ready && !owner->status().PublicPreviewSignedOut; }, "Home sign-in reaches an account session");
+	wait_for_state([&] { return windowA->session_panel()->status() == core::github_status::session_ready && !owner->status().PublicPreviewSignedOut; }, "Home sign-in reaches an account session");
 	// RFC-BPR-0062, owner verdicts of 2026-10-07 and 2026-10-08: one button,
 	// not the ordinary row, and no Needs me lane that could hold nothing.
-	wait_for([&] { return windowA->home_repository_onboarding()->isVisible() && windowA->home_repository_onboarding_button()->isVisible()
-					   && windowA->home_repository_onboarding_button()->text() == QStringLiteral("Add a repository") && !windowA->home_discovery_status()->isVisible()
-					   && !windowA->home_list()->state_panel(qt::home_group::needs_you)->isVisible(); },
-			 "with nothing saved Home shows only the first-repository button and no empty lane", diagnose);
+	wait_for_state([&] { return windowA->home_repository_onboarding()->isVisible() && windowA->home_repository_onboarding_button()->isVisible()
+							 && windowA->home_repository_onboarding_button()->text() == QStringLiteral("Add a repository") && !windowA->home_discovery_status()->isVisible()
+							 && !windowA->home_list()->state_panel(qt::home_group::needs_you)->isVisible(); },
+				   "with nothing saved Home shows only the first-repository button and no empty lane", diagnose);
 	expect(discovery().Composed && discovery().Status.Account == viewer && evidence().DiscoverySearches == 0U && discovery().Statistics.Submitted == 0U,
 		   "the account session is adopted and nothing is searched");
 	expect(windowA->queue_refresh_action()->isVisible() && windowA->queue_refresh_action()->isEnabled(), "Home's refresh glyph can run for the account");
@@ -392,7 +381,7 @@ try {
 				  << std::flush;
 		QApplication::exec();
 		owner->begin_shutdown();
-		wait_for([&] { return owner->status().ShutdownComplete; }, "attended fixture drains");
+		wait_for_state([&] { return owner->status().ShutdownComplete; }, "attended fixture drains");
 		desktop.reset();
 		expect(e2e::remove_course_root(temporary), "attended fixture removes its private root");
 		return EXIT_SUCCESS;
@@ -413,11 +402,11 @@ try {
 	};
 	if (ownActivity) {
 		windowA->home_repository_onboarding_button()->click();
-		wait_for(draftReady, "own-activity course opens repository setup");
+		wait_for_state(draftReady, "own-activity course opens repository setup");
 		addDraft(QStringLiteral("octo-org/review-repository"));
 		const auto mine = std::array{ std::int64_t{ 4001 }, std::int64_t{ 4005 }, std::int64_t{ 4006 } };
-		wait_for([&] { return !draft->isVisible() && discovery().Quiescent && std::ranges::all_of(mine, [&](const std::int64_t aNumber) { const auto item = queue_item(*windowA, aNumber); return item && item->Membership.authored() && item->Facts.Waiting.Requests.value_or(0) > 0; }); },
-				 "discovery reads my three pull requests and who they ask", [&] {
+		wait_for_state([&] { return !draft->isVisible() && discovery().Quiescent && std::ranges::all_of(mine, [&](const std::int64_t aNumber) { const auto item = queue_item(*windowA, aNumber); return item && item->Membership.authored() && item->Facts.Waiting.Requests.value_or(0) > 0; }); },
+					   "discovery reads my three pull requests and who they ask", [&] {
 					 diagnose();
 					 for (const auto number : mine) {
 						 const auto item = queue_item(*windowA, number);
@@ -467,7 +456,7 @@ try {
 		const auto refreshHome = [&](const char* aMessage) {
 			const auto before = discovery().Statistics.Refreshes;
 			windowA->queue_refresh_action()->trigger();
-			wait_for([&] { return discovery().Quiescent && discovery().Statistics.Refreshes > before; }, aMessage, diagnose);
+			wait_for_state([&] { return discovery().Quiescent && discovery().Statistics.Refreshes > before; }, aMessage, diagnose);
 			QApplication::processEvents();
 		};
 		refreshHome("Home Refresh reads my replies");
@@ -484,14 +473,14 @@ try {
 			expect(windowA->home_list()->select(queue_item(*windowA, 4001)->Ref, true), "my pull request selected on Home");
 			auto open = QKeyEvent{ QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier };
 			QApplication::sendEvent(windowA->home_list()->current_view(), &open);
-			wait_for([&] { return windowA->showing_overview() && windowA->session_panel()->status() == core::github_status::pull_request_ready; }, "Home opens my pull request", diagnose);
+			wait_for_state([&] { return windowA->showing_overview() && windowA->session_panel()->status() == core::github_status::pull_request_ready; }, "Home opens my pull request", diagnose);
 			if (aWhileOpen) {
 				aWhileOpen();
 			}
 			windowA->home_action()->trigger();
-			wait_for([&] { return windowA->showing_home() && windowA->home_landing()->state() == qt::landing_state::back_to_review; }, "Home over the open review", diagnose);
+			wait_for_state([&] { return windowA->showing_home() && windowA->home_landing()->state() == qt::landing_state::back_to_review; }, "Home over the open review", diagnose);
 			windowA->home_landing()->close_button()->click();
-			wait_for([&] { return windowA->showing_home() && windowA->home_landing()->state() != qt::landing_state::back_to_review; }, "Close review returns to Home", diagnose);
+			wait_for_state([&] { return windowA->showing_home() && windowA->home_landing()->state() != qt::landing_state::back_to_review; }, "Close review returns to Home", diagnose);
 			QApplication::processEvents();
 		};
 		openAndClose({ });
@@ -511,8 +500,8 @@ try {
 				}
 				const auto added = options.ReadDelay->RepliesAdded.load();
 				windowA->github_refresh_action()->trigger();
-				wait_for([&] { return windowA->pull_request_refresh().Phase == core::refresh_phase::updated && options.ReadDelay->RepliesAdded.load() == added + 1U; },
-						 "a refresh of my open pull request brings one new reply", diagnose);
+				wait_for_state([&] { return windowA->pull_request_refresh().Phase == core::refresh_phase::updated && options.ReadDelay->RepliesAdded.load() == added + 1U; },
+							   "a refresh of my open pull request brings one new reply", diagnose);
 				{
 					const std::scoped_lock script{ options.ReadDelay->ScriptMutex };
 					options.ReadDelay->RefreshScript.clear();
@@ -532,9 +521,9 @@ try {
 		openAndClose([&] {
 			replyWhileOpen(true)();
 			auto* const markAll = windowA->mark_all_comments_read_action();
-			wait_for([&] { return markAll->isEnabled(); }, "someone else's reply is unread", diagnose);
+			wait_for_state([&] { return markAll->isEnabled(); }, "someone else's reply is unread", diagnose);
 			markAll->trigger();
-			wait_for([&] { return !markAll->isEnabled(); }, "every comment read", diagnose);
+			wait_for_state([&] { return !markAll->isEnabled(); }, "every comment read", diagnose);
 			settle();
 			waitsOnOthers(4001, "read");
 			replyWhileOpen(false)();
@@ -542,13 +531,13 @@ try {
 			waitsOnOthers(4001, "my own new comment");
 			expect(!markAll->isEnabled(), "my own comment is not unread to me");
 			replyWhileOpen(true)();
-			wait_for([&] { const auto item = queue_item(*windowA, 4001); return item && item->Facts.UnseenComments == 1U; }, "Home hears of someone else's new reply while it is open", diagnose);
+			wait_for_state([&] { const auto item = queue_item(*windowA, 4001); return item && item->Facts.UnseenComments == 1U; }, "Home hears of someone else's new reply while it is open", diagnose);
 			settle();
 			expect(queue_item(*windowA, 4001)->Facts.UnseenComments == 1U && markAll->isEnabled(), "and it stays the one unread comment");
 		});
 		// Opening and closing it again does not unsay it: it is still unread.
 		openAndClose({ });
-		wait_for([&] { const auto item = queue_item(*windowA, 4001); return item && item->Facts.UnseenComments == 1U; }, "opened and closed again, it is still unread", diagnose, 5000);
+		wait_for_state([&] { const auto item = queue_item(*windowA, 4001); return item && item->Facts.UnseenComments == 1U; }, "opened and closed again, it is still unread", diagnose, 5000);
 		const auto replied = queue_item(*windowA, 4001);
 		std::cerr << "someone replied: bucket=" << (replied ? core::name(replied->Bucket) : "none") << " unseen=" << (replied ? replied->Facts.UnseenComments : 0U) << " chip='" << verdictOf(4001).toStdString() << "'\n";
 		expect(replied && replied->Bucket == core::attention_bucket::new_comments_or_author_replies && replied->Facts.UnseenComments >= 1U
@@ -565,7 +554,7 @@ try {
 		}
 		expect(options.ReviewSubmissionServer->Submissions == 0 && options.ReviewSubmissionServer->StagedWrites == 0, "the own-activity course is read-only");
 		owner->begin_shutdown();
-		wait_for([&] { return owner->status().ShutdownComplete; }, "own-activity course drains every host");
+		wait_for_state([&] { return owner->status().ShutdownComplete; }, "own-activity course drains every host");
 		desktop.reset();
 		expect(e2e::remove_course_root(temporary), "own-activity course removes its private root");
 		std::cout << "home-own-activity-public-path:pass\n";
@@ -573,9 +562,9 @@ try {
 	}
 	if (homeWaiting) {
 		windowA->home_repository_onboarding_button()->click();
-		wait_for(draftReady, "waiting course opens repository setup");
+		wait_for_state(draftReady, "waiting course opens repository setup");
 		addDraft(QStringLiteral("octo-org/review-repository"));
-		wait_for([&] { const auto item=queue_item(*windowA,4001); return !draft->isVisible() && discovery().Quiescent && item && item->Facts.Waiting.CodeOwners.size()==3; }, "unopened discovery publishes all three named code-owner teams", diagnose);
+		wait_for_state([&] { const auto item=queue_item(*windowA,4001); return !draft->isVisible() && discovery().Quiescent && item && item->Facts.Waiting.CodeOwners.size()==3; }, "unopened discovery publishes all three named code-owner teams", diagnose);
 		windowA->settings()->hide();
 		windowA->home_action()->trigger();
 		auto       item     = queue_item(*windowA, 4001);
@@ -592,7 +581,7 @@ try {
 			expect(QDir{ }.mkpath(renderDirectory), "Home waiting render directory exists");
 			for (const auto mode : { core::appearance_mode::light, core::appearance_mode::dark, core::appearance_mode::high_contrast_light, core::appearance_mode::high_contrast_dark }) {
 				windowA->appearance_settings()->choose_mode(mode);
-				wait_for([&] { return owner->status().ProfileMode == mode; }, "Home appearance accepted");
+				wait_for_state([&] { return owner->status().ProfileMode == mode; }, "Home appearance accepted");
 				for (const auto width : { 1100, 520 }) {
 					windowA->resize(width, 760);
 					QApplication::processEvents();
@@ -610,7 +599,7 @@ try {
 					  << std::flush;
 			QApplication::exec();
 			owner->begin_shutdown();
-			wait_for([&] { return owner->status().ShutdownComplete; }, "attended waiting fixture drains");
+			wait_for_state([&] { return owner->status().ShutdownComplete; }, "attended waiting fixture drains");
 			desktop.reset();
 			expect(e2e::remove_course_root(temporary), "attended waiting fixture removes its private root");
 			return EXIT_SUCCESS;
@@ -618,23 +607,23 @@ try {
 		expect(windowA->home_list()->select(identity, true), "exact waiting identity selected");
 		auto open = QKeyEvent{ QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier };
 		QApplication::sendEvent(windowA->home_list()->current_view(), &open);
-		wait_for([&] { return windowA->showing_overview() && windowA->session_panel()->status() == core::github_status::pull_request_ready; }, "Home opens the exact accepted Overview", [&] {
+		wait_for_state([&] { return windowA->showing_overview() && windowA->session_panel()->status() == core::github_status::pull_request_ready; }, "Home opens the exact accepted Overview", [&] {
 			std::cerr << "home-open: home=" << windowA->showing_home() << " overview=" << windowA->showing_overview() << " status=" << static_cast<int>(windowA->session_panel()->status()) << " modality=" << static_cast<int>(windowA->current_modality()) << '\n';
 			diagnose(); });
 		const auto rows  = windowA->overview_page()->request_rows();
 		const auto teams = std::ranges::count_if(rows, [](const auto* aRow) { return aRow->request().Team && aRow->request().Name.starts_with("octo-org/team-"); });
 		expect(teams == 3, "Overview preserves the same three accepted code-owner teams");
 		windowA->home_action()->trigger();
-		wait_for([&] {const auto row=queue_item(*windowA,4001);return windowA->showing_home() && row && row->Facts.Waiting.CodeOwners.size()==3; }, "returning Home preserves requests", diagnose);
+		wait_for_state([&] {const auto row=queue_item(*windowA,4001);return windowA->showing_home() && row && row->Facts.Waiting.CodeOwners.size()==3; }, "returning Home preserves requests", diagnose);
 		item = queue_item(*windowA, 4001);
 		expect(core::home_section_for(item->Membership, item->Bucket) == (item->Facts.UnseenComments ? core::home_queue_section::my_pull_requests : core::home_queue_section::waiting_on_others), "accepted unread activity retains existing authored precedence");
 		awaiting->store(false);
 		windowA->queue_refresh_action()->trigger();
-		wait_for([&] {const auto row=queue_item(*windowA,4001);return discovery().Quiescent && row && row->Facts.Waiting.Requests==0; }, "complete newer request removal updates Home", diagnose);
+		wait_for_state([&] {const auto row=queue_item(*windowA,4001);return discovery().Quiescent && row && row->Facts.Waiting.Requests==0; }, "complete newer request removal updates Home", diagnose);
 		expect(queue_item(*windowA, 4001)->Facts.Waiting.RequiredReview == true && queue_item(*windowA, 4001)->Facts.Waiting.FailedChecks == std::vector<std::string>{ "Branch Freshness" }, "removal preserves aggregate review requirement and check failure");
 		expect(options.ReviewSubmissionServer->Submissions == 0 && options.ReviewSubmissionServer->StagedWrites == 0, "Home waiting course is read-only");
 		owner->begin_shutdown();
-		wait_for([&] { return owner->status().ShutdownComplete; }, "Home waiting course drains every host");
+		wait_for_state([&] { return owner->status().ShutdownComplete; }, "Home waiting course drains every host");
 		desktop.reset();
 		expect(e2e::remove_course_root(temporary), "Home waiting course removes its private root");
 		std::cout << "home-waiting-public-path:pass\n";
@@ -650,7 +639,7 @@ try {
 		const auto each  = [&](const std::function<void(const QString&, int)>& aRender) {
 			for (const auto mode : modes) {
 				windowA->appearance_settings()->choose_mode(mode);
-				wait_for([&] { return owner->status().ProfileMode == mode; }, "rendered composed appearance is accepted");
+				wait_for_state([&] { return owner->status().ProfileMode == mode; }, "rendered composed appearance is accepted");
 				for (const auto width : { 1100, 520 }) {
 					aRender(renderDirectory + QStringLiteral("/%1-%2").arg(QString::fromUtf8(core::stable_name(mode))).arg(width), width);
 				}
@@ -661,7 +650,7 @@ try {
 			windowA->home_action()->trigger();
 			windowA->resize(aWidth, 760);
 			QApplication::processEvents();
-			wait_for([&] {
+			wait_for_state([&] {
 				for (auto* const view : windowA->home_list()->findChildren<QListView*>()) {
 					if (!view->isVisible()) {
 						continue;
@@ -680,7 +669,7 @@ try {
 				}
 				return true;
 			},
-					 "resized Home fits every wrapped row before rendering");
+						   "resized Home fits every wrapped row before rendering");
 			expect(windowA->grab().save(aPath), "real Home render saved");
 		};
 		const auto page = [&](const QString& aPath, const int aWidth) {
@@ -695,23 +684,23 @@ try {
 			page(aPrefix + QStringLiteral("-repositories-empty.png"), aWidth);
 			expect(windowA->saved_repositories_empty()->isVisible(), "the page's card says it holds none");
 			windowA->home_repository_onboarding_button()->click();
-			wait_for(draftReady, "the button opens the page with the new-repository card");
+			wait_for_state(draftReady, "the button opens the page with the new-repository card");
 			windowA->saved_repository_name()->setText(QStringLiteral("organization-with-a-long-name/repository-with-a-long-name"));
 			page(aPrefix + QStringLiteral("-repositories-adding.png"), aWidth);
 			addDraft(QStringLiteral("https://github.com/organization-with-a-long-name/repository-with-a-long-name/pull/17"));
-			wait_for([&] { return notice().contains(QStringLiteral("without a pull-request path")); }, "render refusal is shown beside the field");
+			wait_for_state([&] { return notice().contains(QStringLiteral("without a pull-request path")); }, "render refusal is shown beside the field");
 			page(aPrefix + QStringLiteral("-repositories-refusal.png"), aWidth);
 			cancelDraft();
 		});
 		windowA->home_action()->trigger();
 		for (const auto* const name : { "octo-org/review-repository", "organization-with-a-long-name/repository-with-a-long-name" }) {
 			windowA->open_repository_addition();
-			wait_for(draftReady, "render fixture opens the card");
+			wait_for_state(draftReady, "render fixture opens the card");
 			addDraft(QString::fromUtf8(name));
-			wait_for([&] { return !draft->isVisible() && discovery().Quiescent; }, "render fixture saves through the page", diagnose);
+			wait_for_state([&] { return !draft->isVisible() && discovery().Quiescent; }, "render fixture saves through the page", diagnose);
 		}
-		wait_for([&] { return windowA->saved_repository_list()->count() == 2 && contains(state_rows(*windowA, qt::home_group::needs_you), "octo-org/review-repository#4003"); },
-				 "render fixture shows populated Home", diagnose);
+		wait_for_state([&] { return windowA->saved_repository_list()->count() == 2 && contains(state_rows(*windowA, qt::home_group::needs_you), "octo-org/review-repository#4003"); },
+					   "render fixture shows populated Home", diagnose);
 		each([&](const QString& aPrefix, const int aWidth) {
 			home(aPrefix + QStringLiteral("-home-populated.png"), aWidth);
 			expect(!windowA->home_repository_onboarding()->isVisible(), "populated Home shows the ordinary row");
@@ -722,7 +711,7 @@ try {
 			const auto remaining = windowA->saved_repository_list()->count();
 			windowA->saved_repository_list()->setCurrentRow(0);
 			windowA->remove_saved_repository_action()->trigger();
-			wait_for([&] { return windowA->saved_repository_list()->count() == remaining - 1 && discovery().Quiescent; }, "render fixture removes a repository", diagnose);
+			wait_for_state([&] { return windowA->saved_repository_list()->count() == remaining - 1 && discovery().Quiescent; }, "render fixture removes a repository", diagnose);
 		}
 		each([&](const QString& aPrefix, const int aWidth) {
 			home(aPrefix + QStringLiteral("-home-no-repositories.png"), aWidth);
@@ -732,7 +721,7 @@ try {
 		windowA->settings()->hide();
 		windowA->resize(1100, 760);
 		owner->begin_shutdown();
-		wait_for([&] { return owner->status().ShutdownComplete; }, "rendered fixture drains");
+		wait_for_state([&] { return owner->status().ShutdownComplete; }, "rendered fixture drains");
 		desktop.reset();
 		expect(e2e::remove_course_root(temporary), "rendered fixture removes its private root");
 		std::cout << "repository-home-render:pass\n";
@@ -745,29 +734,29 @@ try {
 		} else {
 			windowA->findChild<QToolButton*>(QStringLiteral("homeAddRepositoryButton"))->click();
 		}
-		wait_for([&] { return draftReady() && windowA->settings()->focusWidget() == windowA->saved_repository_name(); }, "Home opens Settings › Repositories with the field focused", [&] { std::cerr << "settings visible=" << windowA->settings()->isVisible() << " page=" << static_cast<int>(windowA->settings()->current_page()) << " draft=" << draft->isVisible()
-																																																	  << " enabled=" << windowA->saved_repository_name()->isEnabled() << " focus=" << (windowA->settings()->focusWidget() ? windowA->settings()->focusWidget()->objectName().toStdString() : std::string{ "none" }) << '\n'; });
+		wait_for_state([&] { return draftReady() && windowA->settings()->focusWidget() == windowA->saved_repository_name(); }, "Home opens Settings › Repositories with the field focused", [&] { std::cerr << "settings visible=" << windowA->settings()->isVisible() << " page=" << static_cast<int>(windowA->settings()->current_page()) << " draft=" << draft->isVisible()
+																																																			<< " enabled=" << windowA->saved_repository_name()->isEnabled() << " focus=" << (windowA->settings()->focusWidget() ? windowA->settings()->focusWidget()->objectName().toStdString() : std::string{ "none" }) << '\n'; });
 	};
 	const auto savedCount = [&] { return windowA->saved_repository_list()->count(); };
 	openAddition();
 	addDraft(QStringLiteral("https://github.com/octo-org/empty-repository/pull/17"));
-	wait_for([&] { return notice().contains(QStringLiteral("without a pull-request path")); }, "PR-shaped repository input is refused");
+	wait_for_state([&] { return notice().contains(QStringLiteral("without a pull-request path")); }, "PR-shaped repository input is refused");
 	expect(savedCount() == 0 && evidence().DiscoverySearches == 0U, "invalid input saves and searches nothing");
 	addDraft(QStringLiteral("https://unknown.example/octo-org/empty-repository"));
-	wait_for([&] { return draft->findChild<QPushButton*>(QStringLiteral("repositoryAdditionPrepare"))->isVisible(); }, "foreign host requires explicit preparation");
+	wait_for_state([&] { return draft->findChild<QPushButton*>(QStringLiteral("repositoryAdditionPrepare"))->isVisible(); }, "foreign host requires explicit preparation");
 	draft->findChild<QPushButton*>(QStringLiteral("repositoryAdditionPrepare"))->click();
-	wait_for([&] {
+	wait_for_state([&] {
 		const auto& state = windowA->account_setup()->projection().State;
 		return windowA->account_setup()->isVisible() && state.Server == core::account_setup_server::enterprise && state.Hostname == "unknown.example";
 	},
-			 "explicit preparation opens the account setup for that server");
+				   "explicit preparation opens the account setup for that server");
 	// Closing the setup without an account is the reviewer's Cancel.
 	for (auto* const close : windowA->account_setup()->findChildren<QPushButton*>(QStringLiteral("accountSetupClose"))) {
 		if (close->isVisibleTo(windowA->account_setup())) {
 			close->click();
 		}
 	}
-	wait_for([&] { return draftReady() && notice().contains(QStringLiteral("not been saved")); }, "cancelled setup returns to the draft on Repositories");
+	wait_for_state([&] { return draftReady() && notice().contains(QStringLiteral("not been saved")); }, "cancelled setup returns to the draft on Repositories");
 	expect(savedCount() == 0 && windowA->saved_repository_name()->text().contains(QStringLiteral("unknown.example")) && evidence().DiscoverySearches == 0U,
 		   "cancelled setup keeps draft without saving or discovering under another host");
 	cancelDraft();
@@ -777,16 +766,16 @@ try {
 	// viewer, so it costs the two searches and no detail read.
 	expect(windowA->home_repository_onboarding_button()->isVisible() && windowA->home_repository_onboarding_button()->isEnabled(), "Home offers its first-repository Add after sign-in with no PR");
 	windowA->home_repository_onboarding_button()->click();
-	wait_for(draftReady, "Home's button opens the page's new-repository card");
+	wait_for_state(draftReady, "Home's button opens the page's new-repository card");
 	windowA->saved_repository_name()->setText(QStringLiteral("octo-org/empty-repository"));
-	wait_for([&] { return windowA->add_saved_repository_action()->isEnabled(); }, "an account session can save a repository before any pull request is opened");
+	wait_for_state([&] { return windowA->add_saved_repository_action()->isEnabled(); }, "an account session can save a repository before any pull request is opened");
 	const auto signedIn = evidence().AccountReadOperations.size();
 	auto       enter    = QKeyEvent{ QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier };
 	QApplication::sendEvent(windowA->saved_repository_name(), &enter);
-	wait_for([&] { return !draft->isVisible() && windowA->settings()->findChild<QLabel*>(QStringLiteral("repositoriesConfirmation"))->text() == QStringLiteral("Added octo-org/empty-repository."); },
-			 "Return saves; the durable save closes the card into the list and confirms on the page");
+	wait_for_state([&] { return !draft->isVisible() && windowA->settings()->findChild<QLabel*>(QStringLiteral("repositoriesConfirmation"))->text() == QStringLiteral("Added octo-org/empty-repository."); },
+				   "Return saves; the durable save closes the card into the list and confirms on the page");
 	windowA->settings()->hide();
-	wait_for([&] { return discovery().Status.State == application::queue_discovery_state::current && discovery().Quiescent; }, "a saved repository is searched with no pull request opened", diagnose);
+	wait_for_state([&] { return discovery().Status.State == application::queue_discovery_state::current && discovery().Quiescent; }, "a saved repository is searched with no pull request opened", diagnose);
 	if (reads_since(evidence(), signedIn, cliCourse) != std::vector<std::string>{ "SearchPersonalPullRequests", "SearchPersonalPullRequests" }) {
 		diagnose();
 		std::cerr << "first repository reads:";
@@ -808,14 +797,14 @@ try {
 
 	openAddition();
 	addDraft(QStringLiteral("https://github.com/octo-org/empty-repository/"));
-	wait_for([&] { return notice() == QStringLiteral("This repository is already added."); }, "canonical duplicate is shown through real store state");
+	wait_for_state([&] { return notice() == QStringLiteral("This repository is already added."); }, "canonical duplicate is shown through real store state");
 	expect(savedCount() == 1 && evidence().DiscoverySearches == 2U, "duplicate saves and searches nothing again");
 	cancelDraft();
 
 	// A pull request opened by link is recently viewed, and nothing else.
 	submit(*windowA, 17);
-	wait_for([&] { return windowA->session_panel()->status() == core::github_status::pull_request_ready; }, "the pull request opens by link", diagnose);
-	wait_for([&] { return windowA->home_recent_list()->count() >= 1; }, "the opened pull request is under Recently viewed");
+	wait_for_state([&] { return windowA->session_panel()->status() == core::github_status::pull_request_ready; }, "the pull request opens by link", diagnose);
+	wait_for_state([&] { return windowA->home_recent_list()->count() >= 1; }, "the opened pull request is under Recently viewed");
 	expect(windowA->home_recent_list()->item(0)->data(qt::home_row_role::draft).toBool() && windowA->home_recent_list()->item(0)->data(Qt::AccessibleTextRole).toString().startsWith(QStringLiteral("Draft pull request;")), "recent-only accepted draft is annotated before it is enrolled");
 	auto* const follow = windowA->follow_pull_request_action();
 	auto* const save   = windowA->save_pull_request_repository_action();
@@ -829,8 +818,8 @@ try {
 	// [[BPR-1680]]. One search per reason names both saved repositories.
 	const auto before = evidence().AccountReadOperations.size();
 	save->trigger();
-	wait_for([&] { return discovery().Statistics.Refreshes == 2U && discovery().Status.State == application::queue_discovery_state::current && discovery().Quiescent; },
-			 "saving the repository runs one discovery refresh", diagnose);
+	wait_for_state([&] { return discovery().Statistics.Refreshes == 2U && discovery().Status.State == application::queue_discovery_state::current && discovery().Quiescent; },
+				   "saving the repository runs one discovery refresh", diagnose);
 	const auto served = evidence();
 	const auto reads  = reads_since(served, before, cliCourse);
 	if (served.DiscoverySearches != 4U || reads.size() != 6U) {
@@ -850,7 +839,7 @@ try {
 	expect(terms == std::vector<std::string>{ "author:octo-reviewer", "user-review-requested:@me" }, "the searches name the viewer and nothing broader");
 	expect(discovery().Statistics.MaximumInFlight <= application::maximum_personal_discovery_in_flight && discovery().Statistics.Refreshes == 2U,
 		   "never more than two reads at once, one refresh per saved-repository change");
-	wait_for([&] { return contains(state_rows(*windowA, qt::home_group::needs_you), "octo-org/review-repository#4003"); }, "the pull request that asks the viewer is in Needs me");
+	wait_for_state([&] { return contains(state_rows(*windowA, qt::home_group::needs_you), "octo-org/review-repository#4003"); }, "the pull request that asks the viewer is in Needs me");
 	const auto needs   = state_rows(*windowA, qt::home_group::needs_you);
 	const auto waiting = state_rows(*windowA, qt::home_group::waiting_on_others);
 	expect(contains(waiting, "octo-org/review-repository#4001") && !contains(needs, "octo-org/review-repository#4001"),
@@ -873,7 +862,7 @@ try {
 
 	// Follow keeps the opened pull request, locally.
 	follow->trigger();
-	wait_for([&] { return queue_numbers(*windowA).contains(17) && follow->isChecked(); }, "Follow keeps the opened pull request in the queue");
+	wait_for_state([&] { return queue_numbers(*windowA).contains(17) && follow->isChecked(); }, "Follow keeps the opened pull request in the queue");
 	expect(queue_item(*windowA, 17)->Membership.Followed && !queue_item(*windowA, 17)->Membership.discovered(), "it is there because it is followed");
 
 	// [[BPR-1338]]. Open on GitHub through the real composition and the
@@ -891,8 +880,8 @@ try {
 		windowA->choose_modality(qt::review_modality::overview);
 		QApplication::processEvents();
 		const auto pageBefore = pageOpens();
-		wait_for([&] { return !windowA->showing_home() && windowA->open_on_github_button()->isVisible(); }, "the open pull request offers Open on GitHub beside its name",
-				 [&] { std::cerr << "width=" << windowA->width() << " identity=" << windowA->identity_label()->isVisible() << " enabled=" << windowA->open_on_github_action()->isEnabled() << '\n'; });
+		wait_for_state([&] { return !windowA->showing_home() && windowA->open_on_github_button()->isVisible(); }, "the open pull request offers Open on GitHub beside its name",
+					   [&] { std::cerr << "width=" << windowA->width() << " identity=" << windowA->identity_label()->isVisible() << " enabled=" << windowA->open_on_github_action()->isEnabled() << '\n'; });
 		windowA->open_on_github_button()->click();
 		expect(pageOpens() == pageBefore + 1U && lastPage() == "https://github.com/octo-org/review-repository/pull/17",
 			   "the title row's button opens the open pull request's page on the accepted host");
@@ -957,17 +946,17 @@ try {
 		const auto shown  = windowA->identity_label()->text();
 		const auto status = windowA->session_panel()->status();
 		const auto opened = [&](const char* aStep) {
-			wait_for([&] { return owner->windows().size() == 2U; }, aStep);
+			wait_for_state([&] { return owner->windows().size() == 2U; }, aStep);
 			const auto contexts = owner->windows();
 			const auto other    = contexts.front() == first ? contexts.back() : contexts.front();
 			auto*      sibling  = owner->window(other);
 			expect(sibling != nullptr && other.Profile == first.Profile && other.Window != first.Window, "the new window is the same profile's, under the same owner");
-			wait_for([&] { return !sibling->showing_home() && sibling->session_panel()->status() == core::github_status::pull_request_ready
-							   && sibling->identity_label()->toolTip().startsWith(QStringLiteral("octo-org/review-repository  #17 ")); },
-					 "the new window opens the row's pull request on its own",
-					 [&] { std::cerr << "sibling home=" << sibling->showing_home() << " status=" << static_cast<int>(sibling->session_panel()->status())
-									 << " identity=" << sibling->identity_label()->text().toStdString() << " first=" << shown.toStdString()
-									 << " notice=" << sibling->home_open_notice()->text().toStdString() << '\n'; });
+			wait_for_state([&] { return !sibling->showing_home() && sibling->session_panel()->status() == core::github_status::pull_request_ready
+									 && sibling->identity_label()->toolTip().startsWith(QStringLiteral("octo-org/review-repository  #17 ")); },
+						   "the new window opens the row's pull request on its own",
+						   [&] { std::cerr << "sibling home=" << sibling->showing_home() << " status=" << static_cast<int>(sibling->session_panel()->status())
+										   << " identity=" << sibling->identity_label()->text().toStdString() << " first=" << shown.toStdString()
+										   << " notice=" << sibling->home_open_notice()->text().toStdString() << '\n'; });
 			expect(sibling->current_modality() == qt::review_modality::overview, "it arrives on Overview, as a row opened here does");
 			expect(windowA->showing_home() && windowA->identity_label()->text() == shown && windowA->session_panel()->status() == status,
 				   "the first window keeps its own view of the same pull request");
@@ -977,7 +966,7 @@ try {
 			// assertion that opening an empty Home window reads no account.
 			// A preparation can be scheduled, or resolving its inputs, while
 			// the active job counters are zero. Those reads must finish too.
-			wait_for([&] {
+			wait_for_state([&] {
 				const auto state = owner->status(other);
 				const auto work  = app::detail::github_application_fixture_access::diff_work_evidence(*owner, other);
 				return state && state->EpochStatus == core::epoch_status::ready
@@ -985,9 +974,9 @@ try {
 					&& work.OutstandingJobs == 0U && !work.Pending && !work.PreparationPending
 					&& work.Preparing == 0U && work.PreparationsInFlight == 0U;
 			},
-					 "the opened pull request's reads settle before the Home-only window course");
+						   "the opened pull request's reads settle before the Home-only window course");
 			sibling->close();
-			wait_for([&] { return owner->windows().size() == 1U && owner->windows().front() == first; }, "the second view closes and the first window stays");
+			wait_for_state([&] { return owner->windows().size() == 1U && owner->windows().front() == first; }, "the second view closes and the first window stays");
 		};
 		// The label's text elides at the window's width (on Windows it drops
 		// the title here); its tooltip names the whole pull request.
@@ -1038,7 +1027,7 @@ try {
 	// vault operation to get there.
 	const auto beforeWindow = evidence();
 	windowA->findChild<QAction*>(QStringLiteral("newBprWindowAction"))->trigger();
-	wait_for([&] { return owner->windows().size() == 2U; }, "New Window admits a second window");
+	wait_for_state([&] { return owner->windows().size() == 2U; }, "New Window admits a second window");
 	const auto contexts = owner->windows();
 	const auto second   = contexts.front() == first ? contexts.back() : contexts.front();
 	auto*      windowB  = owner->window(second);
@@ -1049,9 +1038,9 @@ try {
 				  << " A rows=" << queue_numbers(*windowA).size() << " B rows=" << queue_numbers(*windowB).size() << " A text=" << windowA->home_discovery_status()->text().toStdString()
 				  << " B text=" << windowB->home_discovery_status()->text().toStdString() << '\n';
 	};
-	wait_for([&] { return windowB->showing_home() && queue_numbers(*windowB) == queue_numbers(*windowA) && windowB->home_discovery_status()->text() == windowA->home_discovery_status()->text()
-					   && contains(state_rows(*windowB, qt::home_group::needs_you), "octo-org/review-repository#4003"); },
-			 "the second window's Home shows the same queue and the same discovery sentence", diagnoseB);
+	wait_for_state([&] { return windowB->showing_home() && queue_numbers(*windowB) == queue_numbers(*windowA) && windowB->home_discovery_status()->text() == windowA->home_discovery_status()->text()
+							 && contains(state_rows(*windowB, qt::home_group::needs_you), "octo-org/review-repository#4003"); },
+				   "the second window's Home shows the same queue and the same discovery sentence", diagnoseB);
 	QApplication::processEvents();
 	if (windowB->session_panel()->status() != core::github_status::session_ready || windowB->home_landing()->state() != qt::landing_state::choose_pull_request) {
 		diagnoseB();
@@ -1137,8 +1126,8 @@ try {
 	auto refreshTimer                        = QElapsedTimer{ };
 	refreshTimer.start();
 	windowB->queue_refresh_action()->trigger();
-	wait_for([&] { return discovery().Statistics.Refreshes == 3U && discovery().Status.State == application::queue_discovery_state::current && discovery().Quiescent; },
-			 "Refresh runs one more refresh", diagnose);
+	wait_for_state([&] { return discovery().Statistics.Refreshes == 3U && discovery().Status.State == application::queue_discovery_state::current && discovery().Quiescent; },
+				   "Refresh runs one more refresh", diagnose);
 	options.ReadDelay->DiscoveryMilliseconds = 0U;
 	// [[BPR-1680]]. A CLI account's two searches run at once, on its
 	// background lanes; a native account's one after the other.
@@ -1163,12 +1152,15 @@ try {
 	expect(refreshed.DiscoverySearches == 6U && std::ranges::is_permutation(refreshReads, expectedRefreshReads),
 		   "the refresh reads one retained batch, the paged-out PR's summaries and the two personal searches");
 	expect(discovery().Statistics.Reused == 2U, "the searches reuse the two matching retained rows");
-	wait_for([&] { const auto item = queue_item(*windowA, 4001); return item && item->Bucket == core::attention_bucket::quiet
+	wait_for_state([&] { const auto item = queue_item(*windowA, 4001); return item && item->Bucket == core::attention_bucket::quiet
 		&& contains(state_rows(*windowA, qt::home_group::my_pull_requests), "octo-org/review-repository#4001"); }, "accepted authored refresh moves waiting-only into My pull requests", diagnose);
 	expect(windowA->selected_queue_item() && windowA->selected_queue_item()->Ref == authoredRef
 			   && windowA->home_list()->current_view() == windowA->home_list()->state_view(qt::home_group::my_pull_requests),
 		   "exact authored selection survives its section change without retargeting");
-	expect(queue_item(*windowA, 4001)->Facts.Draft == true && queue_item(*windowB, 4001)->Facts.Draft == true, "accepted draft status updates both Homes with the same provider budget");
+	// RFC-BPR-0136: the second window hears of it on its own turn, so wait on
+	// its state rather than read it at once (jitter seed 1 caught the race).
+	wait_for_state([&] { const auto a = queue_item(*windowA, 4001); const auto b = queue_item(*windowB, 4001); return a && b && a->Facts.Draft && b->Facts.Draft; },
+				   "accepted draft status updates both Homes with the same provider budget", diagnose);
 	expect(!contains(state_rows(*windowA, qt::home_group::waiting_on_others), "octo-org/review-repository#4001")
 			   && !contains(state_rows(*windowA, qt::home_group::needs_you), "octo-org/review-repository#4001"),
 		   "accepted refresh leaves one active authored row and no Needs me contribution");
@@ -1216,11 +1208,11 @@ try {
 		const auto siblingIdentity = windowB->identity_label()->toolTip();
 		auto       openAuthored    = QKeyEvent{ QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier };
 		QApplication::sendEvent(windowA->home_list()->current_view(), &openAuthored);
-		wait_for([&] { return !windowA->showing_home() && windowA->session_panel()->status() == core::github_status::pull_request_ready
-						   && windowA->identity_label()->toolTip().startsWith(QStringLiteral("octo-org/review-repository  #4001 ")); }, "ordinary authored row action opens the exact PR in its intended window", diagnose);
+		wait_for_state([&] { return !windowA->showing_home() && windowA->session_panel()->status() == core::github_status::pull_request_ready
+								 && windowA->identity_label()->toolTip().startsWith(QStringLiteral("octo-org/review-repository  #4001 ")); }, "ordinary authored row action opens the exact PR in its intended window", diagnose);
 		expect(windowB->showing_home() && windowB->identity_label()->toolTip() == siblingIdentity, "opening the authored row preserves the sibling's destination");
 		windowA->home_action()->trigger();
-		wait_for([&] { return windowA->showing_home(); }, "return Home after the ordinary authored open");
+		wait_for_state([&] { return windowA->showing_home(); }, "return Home after the ordinary authored open");
 	}
 
 	// A second SQLite connection holds the real fixture store's write lock.
@@ -1229,9 +1221,13 @@ try {
 	// this same file. Take the lock only once the queue has stored them:
 	// while a store is in flight BEGIN IMMEDIATE is refused (SQLITE_BUSY;
 	// Ubuntu's FULL-synchronous commit lost that race), and a store queued
-	// behind the blocker would itself be refused.
-	wait_for([&] { return app::detail::github_application_fixture_access::queue_notification_evidence(*owner).QueueQuiescent && discovery().Quiescent; },
-			 "Home's preference stores finish before the fixture takes the queue store's write lock", diagnose);
+	// behind the blocker would itself be refused. RFC-BPR-0136: every host
+	// lane idle and no completion waiting, not only the queue's.
+	wait_for_state([&] { return app::detail::github_application_fixture_access::queue_notification_evidence(*owner).QueueQuiescent && discovery().Quiescent
+							 && app::detail::github_application_fixture_access::busy_host_lane(*owner).empty(); },
+				   "Home's preference stores finish before the fixture takes the queue store's write lock", [&] {
+					   std::cerr << "busy host lane: " << app::detail::github_application_fixture_access::busy_host_lane(*owner) << '\n';
+					   diagnose(); });
 	sqlite3* raw           = nullptr;
 	auto     queueDatabase = std::filesystem::path{ };
 	for (const auto& entry : std::filesystem::recursive_directory_iterator(root)) {
@@ -1248,7 +1244,7 @@ try {
 	expect(sqlite3_exec(raw, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr) == SQLITE_OK, "fixture blocks durable queue writes");
 	openAddition();
 	addDraft(QStringLiteral("octo-org/offline-repository"));
-	wait_for([&] { return notice().contains(QStringLiteral("could not be saved locally")); }, "real storage refusal is visible", diagnose);
+	wait_for_state([&] { return notice().contains(QStringLiteral("could not be saved locally")); }, "real storage refusal is visible", diagnose);
 	expect(savedCount() == 2 && windowA->saved_repository_name()->text() == QStringLiteral("octo-org/offline-repository") && evidence().DiscoverySearches == 6U,
 		   "storage refusal retains the draft, no record or discovery or review is created");
 	expect(sqlite3_exec(raw, "ROLLBACK", nullptr, nullptr, nullptr) == SQLITE_OK, "fixture releases durable queue lock");
@@ -1258,13 +1254,13 @@ try {
 	windowA->home_action()->trigger();
 	options.Offline->Offline = true;
 	addDraft(QStringLiteral("octo-org/offline-repository"));
-	wait_for([&] { return !draft->isVisible() && discovery().Quiescent && discovery().Status.Problem == application::queue_discovery_problem::offline; }, "offline save remains durable with accurate discovery", diagnose);
+	wait_for_state([&] { return !draft->isVisible() && discovery().Quiescent && discovery().Status.Problem == application::queue_discovery_problem::offline; }, "offline save remains durable with accurate discovery", diagnose);
 	expect(savedCount() == 3 && windowA->home_discovery_status()->text().contains(QStringLiteral("could not be reached")), "offline discovery keeps saved records and prior rows");
 	options.Offline->Offline = false;
 	options.RateLimit->Mode  = 2U;
 	openAddition();
 	addDraft(QStringLiteral("octo-org/limited-repository"));
-	wait_for([&] { return !draft->isVisible() && discovery().Quiescent && discovery().Status.Problem == application::queue_discovery_problem::secondary_rate_limited; }, "limited save remains durable with accurate discovery", diagnose);
+	wait_for_state([&] { return !draft->isVisible() && discovery().Quiescent && discovery().Status.Problem == application::queue_discovery_problem::secondary_rate_limited; }, "limited save remains durable with accurate discovery", diagnose);
 	expect(savedCount() == 4 && options.RateLimit->Responses > 0U && windowA->home_discovery_status()->text().contains(QStringLiteral("slow down")), "secondary limit keeps four saved records and communicates delay");
 	options.RateLimit->Mode = 0U;
 
@@ -1287,11 +1283,11 @@ try {
 	auto* const quit = windowA->findChild<QAction*>(QStringLiteral("quitProfilesAction"));
 	expect(quit && quit->isEnabled(), "public Quit is available before the persistence restart");
 	quit->trigger();
-	wait_for([&] { return desktop->is_quiescent(); }, "public Quit drains the profile before teardown");
+	wait_for_state([&] { return desktop->is_quiescent(); }, "public Quit drains the profile before teardown");
 	auto retiredDesktop = QPointer<qt::settings_window>{ desktop->profiles_settings() };
 	expect(retiredDesktop, "desktop retirement has a lifetime witness");
 	desktop.reset();
-	wait_for([&] { return retiredDesktop.isNull(); }, "old desktop releases its runtime and profile lease before restart");
+	wait_for_state([&] { return retiredDesktop.isNull(); }, "old desktop releases its runtime and profile lease before restart");
 	// [[BPR-1680]]. The profile's diagnostics file holds each refresh's
 	// start and end and each read's end, with counts and timings only.
 	{
@@ -1312,12 +1308,12 @@ try {
 	terminal = false;
 	desktop  = app::detail::github_application_fixture_access::start_desktop(
 		app::detail::github_public_path_fixture::profile_window_restoration_v1, options, [&](auto aResult) { terminal = true; if (aResult) { owner = *aResult; } else {std::cerr << "restart refusal=" << static_cast<int>(aResult.error()) << '\n';} });
-	wait_for([&] { return terminal && owner != nullptr; }, "same private profile restarts");
+	wait_for_state([&] { return terminal && owner != nullptr; }, "same private profile restarts");
 	owner->show();
-	wait_for([&] { return !owner->windows().empty(); }, "restored window is admitted");
+	wait_for_state([&] { return !owner->windows().empty(); }, "restored window is admitted");
 	windowA = owner->window(owner->windows().front());
-	wait_for([&] { return savedCount() == 4; }, "all successful records survive profile restart", [&] { std::cerr << "restart: status=" << static_cast<int>(windowA->session_panel()->status()) << " list=" << savedCount()
-																												  << " destination=" << windowA->settings()->findChild<QLabel*>(QStringLiteral("repositoriesDestination"))->text().toStdString() << '\n'; });
+	wait_for_state([&] { return savedCount() == 4; }, "all successful records survive profile restart", [&] { std::cerr << "restart: status=" << static_cast<int>(windowA->session_panel()->status()) << " list=" << savedCount()
+																														<< " destination=" << windowA->settings()->findChild<QLabel*>(QStringLiteral("repositoriesDestination"))->text().toStdString() << '\n'; });
 	// Native fixture sign-in is explicit. CLI consent is remembered, so its
 	// restart revalidates the account without another Home sign-in action.
 	const auto beforeReconnect = evidence().AccountReadOperations.size();
@@ -1326,20 +1322,22 @@ try {
 			   "signed out, kept records name their account and host and cannot be removed");
 		connect();
 	}
-	wait_for([&] { return windowA->session_panel()->status() == core::github_status::session_ready && savedCount() == 4
-					   && !windowA->saved_repository_list()->item(0)->text().contains(QLatin1Char('@')); },
-			 "signing in again lists the account's own records", diagnose);
+	wait_for_state([&] { return windowA->session_panel()->status() == core::github_status::session_ready && savedCount() == 4
+							 && !windowA->saved_repository_list()->item(0)->text().contains(QLatin1Char('@')); },
+				   "signing in again lists the account's own records", diagnose);
 	if (cliCourse) {
 		const auto transport = evidence();
 		expect(transport.AccountTransportSelected && transport.VaultStoreAttempts == 0U && transport.VaultRetrieveAttempts == 0U,
 			   "restored Home metadata uses the CLI account lease without a native credential");
 	}
 
-	wait_for([&] { const auto item = queue_item(*windowA, 4003); const auto followed = queue_item(*windowA, 17); return discovery().Quiescent && item && followed && followed->Facts.Title == followedTitle && item->Facts.Title == "Discovered pull request 4003" && item->Bucket == core::attention_bucket::quiet; },
-			 "restarted Home fills retained titles and approval state before opening a review", diagnose);
-	expect(windowA->home_view().Grouping == application::home_grouping::repository && windowA->home_list()->grouping() == application::home_grouping::repository
-			   && windowA->home_list()->group_panel(QStringLiteral("octo-org/review-repository")) != nullptr,
-		   "repository grouping survives restart and rebuilt queue rows");
+	wait_for_state([&] { const auto item = queue_item(*windowA, 4003); const auto followed = queue_item(*windowA, 17); return discovery().Quiescent && item && followed && followed->Facts.Title == followedTitle && item->Facts.Title == "Discovered pull request 4003" && item->Bucket == core::attention_bucket::quiet; },
+				   "restarted Home fills retained titles and approval state before opening a review", diagnose);
+	// RFC-BPR-0136: the restored grouping lands on its own turn, which can
+	// follow the titles (jitter seeds 1-5 caught the course reading it at once).
+	wait_for_state([&] { return windowA->home_view().Grouping == application::home_grouping::repository && windowA->home_list()->grouping() == application::home_grouping::repository
+							 && windowA->home_list()->group_panel(QStringLiteral("octo-org/review-repository")) != nullptr; },
+				   "repository grouping survives restart and rebuilt queue rows", diagnose);
 	// [[BPR-1681]]. The diagnostic export's dialog takes the window's
 	// activation and closing it gives it back. A refresh that has just ended,
 	// though with unreadable repositories, is not run again for that.
@@ -1348,18 +1346,18 @@ try {
 			return discovery().Quiescent && discovery().Status.State == application::queue_discovery_state::stale
 				&& discovery().Status.Problem == application::queue_discovery_problem::repository_unavailable;
 		};
-		wait_for(ended, "the restarted refresh ends with the refused repositories unreadable", diagnose);
+		wait_for_state(ended, "the restarted refresh ends with the refused repositories unreadable", diagnose);
 		windowA->choose_home(true);
 		windowA->activateWindow();
-		wait_for([&] { return windowA->isActiveWindow() && windowA->showing_home(); }, "the window shows Home and is active");
-		wait_for(ended, "Home is settled before the export");
+		wait_for_state([&] { return windowA->isActiveWindow() && windowA->showing_home(); }, "the window shows Home and is active");
+		wait_for_state(ended, "Home is settled before the export");
 		const auto  refreshes    = discovery().Statistics.Refreshes;
 		const auto  submitted    = discovery().Statistics.Submitted;
 		auto* const exportAction = windowA->findChild<QAction*>(QStringLiteral("exportAnonymizedDiagnosticsAction"));
 		expect(exportAction != nullptr, "the window offers the anonymized diagnostic export");
 		exportAction->trigger();
 		auto exportDialog = QPointer<QDialog>{ };
-		wait_for([&] {
+		wait_for_state([&] {
 			for (auto* const widget : QApplication::topLevelWidgets()) {
 				if (widget->objectName() == QStringLiteral("diagnosticExportDialog") && widget->isVisible()) {
 					exportDialog = qobject_cast<QDialog*>(widget);
@@ -1367,10 +1365,10 @@ try {
 			}
 			return exportDialog && !windowA->isActiveWindow();
 		},
-				 "the export dialog opens and takes the window's activation");
+					   "the export dialog opens and takes the window's activation");
 		exportDialog->reject();
 		windowA->activateWindow();
-		wait_for([&] { return windowA->isActiveWindow(); }, "closing the export dialog gives the window its activation back");
+		wait_for_state([&] { return windowA->isActiveWindow(); }, "closing the export dialog gives the window its activation back");
 		QApplication::processEvents();
 		if (discovery().Statistics.Refreshes != refreshes) {
 			std::cerr << "export refreshes=" << refreshes << ':' << discovery().Statistics.Refreshes << " submitted=" << submitted << ':' << discovery().Statistics.Submitted << '\n';
@@ -1378,7 +1376,7 @@ try {
 		expect(discovery().Statistics.Refreshes == refreshes && discovery().Statistics.Submitted == submitted,
 			   "returning from the diagnostic export runs no second refresh");
 		otherRepositoriesRefused->store(false);
-		wait_for([&] { return discovery().Quiescent; }, "discovery is quiet after the export", diagnose);
+		wait_for_state([&] { return discovery().Quiescent; }, "discovery is quiet after the export", diagnose);
 	}
 	auto retainedRecentDraft = false;
 	for (auto index = 0; index < windowA->home_recent_list()->count(); ++index) {
@@ -1415,7 +1413,7 @@ try {
 		recentRows->setCurrentRow(0);
 		QApplication::processEvents();
 		windowA->home_recent_remove_action()->trigger();
-		wait_for([&] {
+		wait_for_state([&] {
 			for (auto index = 0; index < recentRows->count(); ++index) {
 				if (recentRows->item(index)->data(qt::home_row_role::identity).toString() == removed) {
 					return false;
@@ -1423,7 +1421,7 @@ try {
 			}
 			return recentRows->count() == listed - 1;
 		},
-				 "Remove from Recently Viewed takes the row off the list", diagnose);
+					   "Remove from Recently Viewed takes the row off the list", diagnose);
 		for (const auto context : owner->windows()) {
 			expect(owner->window(context)->home_recent_list()->count() == listed - 1, "every profile window observes recent removal");
 		}
@@ -1433,7 +1431,7 @@ try {
 			recentRows->setCurrentRow(0);
 			auto deleteKey = QKeyEvent{ QEvent::KeyPress, Qt::Key_Delete, Qt::NoModifier };
 			QApplication::sendEvent(recentRows, &deleteKey);
-			wait_for([&] { return recentRows->count() == remaining - 1; }, "Delete takes the current Recently viewed row off", diagnose);
+			wait_for_state([&] { return recentRows->count() == remaining - 1; }, "Delete takes the current Recently viewed row off", diagnose);
 		}
 		expect(!windowA->home_recent_panel()->isVisible(), "an emptied Recently viewed is not shown");
 		expect(evidence().AccountReadOperations.size() == readsBeforeRemoval, "recent removal makes no GitHub read");
@@ -1447,44 +1445,44 @@ try {
 	expect(windowA->settings()->page_widget(qt::settings_page::repositories)->isAncestorOf(savedList) && savedList->isVisible(), "the restored profile lists its records on Repositories");
 	savedList->setCurrentRow(0);
 	windowA->settings()->findChild<QPushButton*>(QStringLiteral("removeSavedRepositoryButton"))->click();
-	wait_for([&] { return savedCount() == 3; }, "Remove deletes one durable record", diagnose);
+	wait_for_state([&] { return savedCount() == 3; }, "Remove deletes one durable record", diagnose);
 	while (savedCount() > 0) {
 		const auto remaining = savedCount();
 		savedList->setFocus(Qt::OtherFocusReason);
 		savedList->setCurrentRow(0);
 		auto deleteKey = QKeyEvent{ QEvent::KeyPress, Qt::Key_Delete, Qt::NoModifier };
 		QApplication::sendEvent(savedList, &deleteKey);
-		wait_for([&] { return savedCount() == remaining - 1; }, "Delete removes the selected durable record", diagnose);
+		wait_for_state([&] { return savedCount() == remaining - 1; }, "Delete removes the selected durable record", diagnose);
 	}
-	wait_for([&] { return windowA->saved_repositories_empty()->isVisible() && discovery().Quiescent; }, "an emptied page shows its empty state", diagnose);
+	wait_for_state([&] { return windowA->saved_repositories_empty()->isVisible() && discovery().Quiescent; }, "an emptied page shows its empty state", diagnose);
 	windowA->settings()->hide();
 	windowA->home_action()->trigger();
-	wait_for([&] { return windowA->home_repository_onboarding()->isVisible(); }, "with nothing saved again, Home shows the call to action again", diagnose);
+	wait_for_state([&] { return windowA->home_repository_onboarding()->isVisible(); }, "with nothing saved again, Home shows the call to action again", diagnose);
 	expect(app::detail::github_application_fixture_access::review_mutation_evidence(*owner).Submissions == 0U, "removal asks GitHub to change nothing");
 	// Recent removal updates Home before its SQLite save finishes. Public
 	// Quit drains that save, as it does before the first restart above.
 	auto* const quitAfterRemoval = windowA->findChild<QAction*>(QStringLiteral("quitProfilesAction"));
 	expect(quitAfterRemoval && quitAfterRemoval->isEnabled(), "public Quit is available after recent removal");
 	quitAfterRemoval->trigger();
-	wait_for([&] { return desktop->is_quiescent(); }, "public Quit drains the recent removal before teardown");
+	wait_for_state([&] { return desktop->is_quiescent(); }, "public Quit drains the recent removal before teardown");
 	retiredDesktop = desktop->profiles_settings();
 	desktop.reset();
-	wait_for([&] { return retiredDesktop.isNull(); }, "the retired desktop releases its profile lease before another startup");
+	wait_for_state([&] { return retiredDesktop.isNull(); }, "the retired desktop releases its profile lease before another startup");
 	owner    = nullptr;
 	terminal = false;
 	desktop  = app::detail::github_application_fixture_access::start_desktop(
 		app::detail::github_public_path_fixture::profile_window_restoration_v1, options, [&](auto aResult) { terminal = true; if (aResult) { owner = *aResult; } });
-	wait_for([&] { return terminal && owner != nullptr && !owner->windows().empty(); }, "profile restarts after recent removal");
+	wait_for_state([&] { return terminal && owner != nullptr && !owner->windows().empty(); }, "profile restarts after recent removal");
 	owner->show();
 	windowA = owner->window(owner->windows().front());
 	if (!cliCourse) {
 		connect();
 	}
-	wait_for([&] { return windowA->session_panel()->status() == core::github_status::session_ready && savedCount() == 0; }, "same account returns after recent removal");
-	wait_for([&] { return app::detail::github_application_fixture_access::restoration_durable(*owner); }, "restarted restoration loads the post-removal SQLite snapshot");
+	wait_for_state([&] { return windowA->session_panel()->status() == core::github_status::session_ready && savedCount() == 0; }, "same account returns after recent removal");
+	wait_for_state([&] { return app::detail::github_application_fixture_access::restoration_durable(*owner); }, "restarted restoration loads the post-removal SQLite snapshot");
 	expect(windowA->home_recent_list()->count() == 0, "SQLite restart does not resurrect removed recent entries");
 	owner->begin_shutdown();
-	wait_for([&] { return owner->status().ShutdownComplete; }, "final removal verification drains");
+	wait_for_state([&] { return owner->status().ShutdownComplete; }, "final removal verification drains");
 	desktop.reset();
 	static_cast<void>(discovery_refreshes(root, cliCourse ? "course-cli" : "course"));
 	expect(e2e::remove_course_root(temporary), "the course's temporary root is removed");

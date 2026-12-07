@@ -7,6 +7,7 @@
 // is announced once. Nothing reaches a live provider.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/qt/appearance_settings_panel.hpp"
 #include "bpr/qt/github_session_panel.hpp"
@@ -50,16 +51,7 @@ namespace {
 	using bpr::tests::expect;
 	using outcome = app::detail::github_read_delay_fixture::refresh_outcome;
 
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage, const int aTimeoutMs = 30000)
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < aTimeoutMs) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	/// Lets the event loop run for a while, as a person waiting would.
 	void pause(const int aMilliseconds)
@@ -165,25 +157,25 @@ try {
 				owner = *aResult;
 			}
 		});
-	wait_for([&] { return terminal; }, "profile owner startup completes");
+	wait_for_state([&] { return terminal; }, "profile owner startup completes");
 	expect(owner != nullptr, "profile owner admitted");
 	owner->show();
-	wait_for([&] { return owner->windows().size() == 1U; }, "the window is admitted");
+	wait_for_state([&] { return owner->windows().size() == 1U; }, "the window is admitted");
 	auto* const window = owner->window(owner->windows().front());
 	window->resize(1280, 800);
 	window->home_landing()->primary_button()->click();
-	wait_for([&] { return window->session_panel()->status() == core::github_status::session_ready; }, "Home sign-in reaches an account session");
+	wait_for_state([&] { return window->session_panel()->status() == core::github_status::session_ready; }, "Home sign-in reaches an account session");
 	window->open_repository_addition();
-	wait_for([&] { return window->repository_addition_draft()->isVisible() && window->saved_repository_name()->isEnabled(); }, "Settings opens the new-repository card");
+	wait_for_state([&] { return window->repository_addition_draft()->isVisible() && window->saved_repository_name()->isEnabled(); }, "Settings opens the new-repository card");
 	window->saved_repository_name()->setText(QStringLiteral("octo-org/review-repository"));
 	window->repository_addition_draft()->findChild<QPushButton*>(QStringLiteral("repositoryAdditionAdd"))->click();
 	const auto served = QStringLiteral("octo-org/review-repository#17");
-	wait_for([&] { return row_of(*window, served).View != nullptr; }, "the saved repository's pull request is on Home");
+	wait_for_state([&] { return row_of(*window, served).View != nullptr; }, "the saved repository's pull request is on Home");
 	window->settings()->hide();
 	window->choose_home(true);
 	double_click(row_of(*window, served));
-	wait_for([&] { return !window->showing_home() && window->github_refresh_action()->isEnabled() && window->pull_request_refresh().UpdatedAt.has_value(); },
-			 "the pull request opens, up to date");
+	wait_for_state([&] { return !window->showing_home() && window->github_refresh_action()->isEnabled() && window->pull_request_refresh().UpdatedAt.has_value(); },
+				   "the pull request opens, up to date");
 
 	std::vector<QString> heard;
 	Announcements       = &heard;
@@ -200,12 +192,12 @@ try {
 	auto*      refresh   = window->github_refresh_action();
 	auto*      note      = window->refresh_note_widget();
 	const auto settlePr  = [&](const char* aMessage) {
-		wait_for([&] { return window->pull_request_refresh().Phase != core::refresh_phase::refreshing && refresh->isEnabled(); }, aMessage);
+		wait_for_state([&] { return window->pull_request_refresh().Phase != core::refresh_phase::refreshing && refresh->isEnabled(); }, aMessage);
 	};
 
 	for (const auto mode : { core::appearance_mode::light, core::appearance_mode::dark }) {
 		window->appearance_settings()->choose_mode(mode);
-		wait_for([&] { return owner->status().ProfileMode == mode; }, "the rendered appearance is accepted");
+		wait_for_state([&] { return owner->status().ProfileMode == mode; }, "the rendered appearance is accepted");
 		window->settings()->hide();
 		window->choose_home(false);
 		pause(100);
@@ -273,9 +265,9 @@ try {
 		window->choose_home(true);
 		pause(100);
 		delay->DiscoveryMilliseconds = 2'500U;
-		wait_for([&] { return window->queue_refresh_action()->isEnabled(); }, "Home's refresh is available");
+		wait_for_state([&] { return window->queue_refresh_action()->isEnabled(); }, "Home's refresh is available");
 		window->queue_refresh_action()->trigger();
-		wait_for([&] { return window->home_refresh().Phase == core::refresh_phase::refreshing; }, "Home's refresh starts");
+		wait_for_state([&] { return window->home_refresh().Phase == core::refresh_phase::refreshing; }, "Home's refresh starts");
 		expect(window->home_refresh().Trigger == core::refresh_trigger::reviewer, "it is the reviewer's");
 		expect(!note->isVisible(), "Home's note leaves saying it to the status bar ([[BPR-2216]])");
 		renders(QStringLiteral("home-refresh-started"));
@@ -285,7 +277,7 @@ try {
 		expect(!window->pending_veils().HomeList->busy() && window->refresh_freshness_label()->text().startsWith(QStringLiteral("Refreshing")),
 			   "Home's rows stay readable and only the status bar says it refreshes");
 		renders(QStringLiteral("home-refresh-under-way"));
-		wait_for([&] { return window->home_refresh().Phase != core::refresh_phase::refreshing; }, "Home's refresh settles");
+		wait_for_state([&] { return window->home_refresh().Phase != core::refresh_phase::refreshing; }, "Home's refresh settles");
 		expect(note->text() == QStringLiteral("Up to date: no new pull requests."), "Home's note says what it found");
 		renders(QStringLiteral("home-refresh-updated"));
 		delay->DiscoveryMilliseconds = 0U;
@@ -304,9 +296,9 @@ try {
 	window->choose_home(true);
 	pause(100);
 	limits->Mode = 1U;
-	wait_for([&] { return window->queue_refresh_action()->isEnabled(); }, "Home's refresh is available again");
+	wait_for_state([&] { return window->queue_refresh_action()->isEnabled(); }, "Home's refresh is available again");
 	window->queue_refresh_action()->trigger();
-	wait_for([&] { return window->home_refresh().Phase == core::refresh_phase::failed; }, "Home's refresh meets the rate limit");
+	wait_for_state([&] { return window->home_refresh().Phase == core::refresh_phase::failed; }, "Home's refresh meets the rate limit");
 	expect(window->home_refresh().Failure == core::refresh_failure::rate_limited, "Home's discovery fails as rate limited");
 	expect(note->tone() == qt::refresh_note_tone::failed, "and says so under its button");
 	renders(QStringLiteral("home-refresh-rate-limited"));
@@ -316,7 +308,7 @@ try {
 	Announcements = nullptr;
 	script(*delay, { });
 	owner->begin_shutdown();
-	wait_for([&] { return owner->status().ShutdownComplete; }, "the course drains");
+	wait_for_state([&] { return owner->status().ShutdownComplete; }, "the course drains");
 	desktop.reset();
 	expect(e2e::remove_course_root(temporary), "the course removes its private root");
 	std::cout << "refresh-feedback-public-path:pass\n";

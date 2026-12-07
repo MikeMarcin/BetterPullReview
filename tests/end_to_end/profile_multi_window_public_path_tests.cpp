@@ -1,6 +1,7 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/diagnostic_files.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "account_setup_course.hpp"
 #include "bpr/adapters/sqlite/review_ledger_store.hpp"
 #include "bpr/adapters/sqlite/storage_root.hpp"
@@ -70,24 +71,12 @@
 namespace {
 	using namespace bpr;
 	using bpr::tests::expect;
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage, const std::function<void()>& aDiagnostic = { }, const int aTimeoutMs = 15000)
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < aTimeoutMs) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		if (!aCondition() && aDiagnostic) {
-			aDiagnostic();
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 	auto action(qt::workbench_window& aWindow, const char* aName) -> QAction*
 	{
 		auto* result = aWindow.findChild<QAction*>(QString::fromUtf8(aName));
 		expect(result != nullptr, "public profile action exists");
-		wait_for([&] { return result->isEnabled(); }, "public profile action becomes enabled");
+		wait_for_state([&] { return result->isEnabled(); }, "public profile action becomes enabled");
 		return result;
 	}
 	auto visible_settings() -> std::size_t
@@ -165,7 +154,7 @@ namespace {
 		}
 		aWindow.raise();
 		aWindow.activateWindow();
-		wait_for([&] { return aWindow.dif()->current_frame().NextMs.has_value(); }, "ordinary Full motion activates Home playback");
+		wait_for_state([&] { return aWindow.dif()->current_frame().NextMs.has_value(); }, "ordinary Full motion activates Home playback");
 		run_interval(200);
 		const auto* cache = aWindow.dif()->cache_identity();
 		expect(cache != nullptr && cache == aSibling.dif()->cache_identity(), "measurement retains shared production cache");
@@ -209,7 +198,7 @@ namespace {
 			}
 		}
 		aWindow.activateWindow();
-		wait_for([&] { return !aWindow.dif()->current_frame().NextMs.has_value(); }, "ordinary Reduced motion removes frame deadline");
+		wait_for_state([&] { return !aWindow.dif()->current_frame().NextMs.has_value(); }, "ordinary Reduced motion removes frame deadline");
 		run_interval(250);
 		captureFrame(QStringLiteral("reduced-before"));
 		const auto reducedBefore        = dif_sample(*aWindow.dif());
@@ -251,7 +240,7 @@ namespace {
 	}
 	void select_file(app::github_application& aOwner, qt::workbench_window& aWindow)
 	{
-		wait_for([&] {
+		wait_for_state([&] {
 			for (const auto context : aOwner.windows()) {
 				if (aOwner.window(context) == &aWindow) {
 					const auto status = aOwner.status(context);
@@ -259,7 +248,7 @@ namespace {
 				}
 			}
 			return false; },
-				 "exact window comparison epoch becomes ready", [&] {
+					   "exact window comparison epoch becomes ready", [&] {
             for (const auto context : aOwner.windows()) {
                 if (aOwner.window(context) != &aWindow){ continue;
 }
@@ -274,13 +263,13 @@ namespace {
 		aWindow.modality()->action(qt::review_modality::review)->trigger();
 		auto* files = aWindow.files_drawer()->contents_view();
 		auto* model = aWindow.files_drawer()->contents();
-		wait_for([&] { return model->index_for_file(core::file_identity_of("review.cpp")).isValid(); }, "accepted review lists the exact requested file");
+		wait_for_state([&] { return model->index_for_file(core::file_identity_of("review.cpp")).isValid(); }, "accepted review lists the exact requested file");
 		files->selectionModel()->clearCurrentIndex();
 		files->selectionModel()->setCurrentIndex(model->index_for_file(core::file_identity_of("review.cpp")), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-		wait_for([&] {
+		wait_for_state([&] {
 			auto* surface = aWindow.comparison_surface();
 			return surface->current_result() && surface->current_result()->Alignment.Key.File == core::file_identity_of("review.cpp") && surface->current_semantic_index() && !surface->geometry_pending() && surface->isVisible(); },
-				 "selected file produces an actual comparison", [&] {
+					   "selected file produces an actual comparison", [&] {
                 auto* surface = aWindow.comparison_surface();
                 std::cerr << "comparison status=" << aWindow.status_text().toStdString()
                           << " result=" << bool(surface->current_result())
@@ -338,10 +327,10 @@ try {
 				std::cerr << "startup failure: " << static_cast<int>(aResult.error()) << '\n';
 			}
 		});
-	wait_for([&] { return terminal; }, "profile owner startup completes");
+	wait_for_state([&] { return terminal; }, "profile owner startup completes");
 	expect(owner != nullptr, "profile owner admitted");
 	owner->show();
-	wait_for([&] { return owner->windows().size() == 1U; }, "first authoritative window admitted");
+	wait_for_state([&] { return owner->windows().size() == 1U; }, "first authoritative window admitted");
 	const auto first   = owner->windows().front();
 	auto*      windowA = owner->window(first);
 	expect(windowA != nullptr && windowA->isVisible(), "first public window visible");
@@ -360,7 +349,7 @@ try {
 	// RFC-BPR-0032 amendment r1: Start reviewing leaves the setup's Ready.
 	auto setupReady = e2e::account_setup_driver{ *windowA, e2e::account_setup_driver::plan{ .Way = core::account_setup_way::browser } };
 	windowA->home_landing()->primary_button()->click();
-	wait_for([&] { return windowA->session_panel()->status() == core::github_status::session_ready && !owner->status().PublicPreviewSignedOut && !windowA->account_setup()->isVisible(); }, "Home sign-in reaches an account session", [&] {
+	wait_for_state([&] { return windowA->session_panel()->status() == core::github_status::session_ready && !owner->status().PublicPreviewSignedOut && !windowA->account_setup()->isVisible(); }, "Home sign-in reaches an account session", [&] {
 		const auto evidence = app::detail::github_application_fixture_access::evidence(*owner);
 		std::cerr << "sign-in status=" << windowA->session_panel()->status_text()
 			<< " diagnostic=" << windowA->session_panel()->diagnostic_text()
@@ -372,7 +361,7 @@ try {
 	submit(*windowA, 17);
 	auto* signIn = windowA->findChild<QPushButton*>(QStringLiteral("homeSetupContinue"));
 	expect(signIn != nullptr && signIn->isHidden(), "an account opens the first review without a sign-in stop");
-	wait_for([&] { return windowA->session_panel()->status() == core::github_status::pull_request_ready; }, "first review opens through public setup", [&] {
+	wait_for_state([&] { return windowA->session_panel()->status() == core::github_status::pull_request_ready; }, "first review opens through public setup", [&] {
 		const auto evidence = app::detail::github_application_fixture_access::evidence(*owner);
 		std::cerr << "status=" << windowA->session_panel()->status_text()
 			<< " diagnostic=" << windowA->session_panel()->diagnostic_text()
@@ -382,7 +371,7 @@ try {
 			<< " last-read=" << evidence.LastReadOperation << " wire-error=" << evidence.RecordingFailure << '\n'; });
 
 	action(*windowA, "newBprWindowAction")->trigger();
-	wait_for([&] { return owner->windows().size() == 2U; }, "New Window admits a second session");
+	wait_for_state([&] { return owner->windows().size() == 2U; }, "New Window admits a second session");
 	const auto contexts = owner->windows();
 	const auto second   = contexts.front() == first ? contexts.back() : contexts.front();
 	expect(second != first && second.Profile == first.Profile, "distinct windows share exact profile identity");
@@ -415,7 +404,7 @@ try {
 		core::appearance_mode::high_contrast_dark);
 	auto* motion = windowB->appearance_settings()->motion_selector();
 	motion->setCurrentIndex(motion->findData(static_cast<int>(core::motion_mode::full)));
-	wait_for([&] {
+	wait_for_state([&] {
 		const auto statusA = owner->status(first);
 		const auto statusB = owner->status(second);
 		return statusA && statusB && statusA->ProfileMode == core::appearance_mode::high_contrast_dark
@@ -423,7 +412,7 @@ try {
 			&& statusA->DifResolution.Preferences.Motion == core::motion_mode::full
 			&& statusB->DifResolution == statusA->DifResolution;
 	},
-			 "accepted appearance and motion preferences reach both windows");
+				   "accepted appearance and motion preferences reach both windows");
 	windowB->activateWindow();
 	QApplication::processEvents();
 	const auto inactiveWakeups = windowA->dif()->statistics().TimerWakeups;
@@ -433,7 +422,7 @@ try {
 		   "the inactive sibling schedules no decorative timer wakeups");
 	expect(windowA->size() == sizeA && windowB->size() == sizeB, "shared preferences preserve independent geometry");
 	submit(*windowB, 18);
-	wait_for([&] { return windowB->session_panel()->status() == core::github_status::pull_request_ready; }, "second window opens distinct recorded PR using shared authentication");
+	wait_for_state([&] { return windowB->session_panel()->status() == core::github_status::pull_request_ready; }, "second window opens distinct recorded PR using shared authentication");
 	expect(windowA->session_panel()->status() == core::github_status::pull_request_ready, "second read preserves first review");
 
 	expect(app::detail::github_application_fixture_access::evidence(*owner).VaultStores == 1U, "second window reuses accepted authentication without enrolling again");
@@ -446,7 +435,7 @@ try {
 	select_file(*owner, *windowB);
 	// A displayed comparison precedes its asynchronous material/Seen answer.
 	// Bind the unrelated-review baseline to that exact accepted receipt.
-	wait_for([&] {
+	wait_for_state([&] {
 		const auto  comparison = windowB->comparison_surface()->current_result();
 		const auto& receipt    = windowB->review_editor()->shown_receipt();
 		const auto  identity   = app::detail::github_application_fixture_access::epoch_refresh_identity(*owner, second);
@@ -455,7 +444,7 @@ try {
 			&& receipt->Read == core::file_read_state::seen && !identity.TabPending
 			&& app::detail::github_application_fixture_access::review_ledger_settled(*owner, second);
 	},
-			 "second review accepts its own exact material and Seen receipt before the isolation baseline");
+				   "second review accepts its own exact material and Seen receipt before the isolation baseline");
 	const auto comparisonA = windowA->comparison_surface()->current_result();
 	const auto comparisonB = windowB->comparison_surface()->current_result();
 	expect(comparisonA->Alignment.Key.PullRequest == snapshotA->PullRequest.PullRequest && comparisonB->Alignment.Key.PullRequest == snapshotB->PullRequest.PullRequest, "each displayed comparison names its accepted PR");
@@ -499,12 +488,12 @@ try {
 	expect(app::detail::github_application_fixture_access::hold_review_ledger_terminals(*owner, second, true), "the control holds only the exact second window's ledger answers");
 	auto releaseB = qScopeGuard([&] { static_cast<void>(app::detail::github_application_fixture_access::hold_review_ledger_terminals(*owner, second, false)); });
 	action(*windowB, "markSelectedFileSeenAction")->trigger();
-	wait_for([&] {
+	wait_for_state([&] {
 		const auto ledger = app::detail::github_application_fixture_access::scaling_evidence(*owner, second).Ledger;
 		return app::detail::github_application_fixture_access::held_review_ledger_terminals(*owner, second) != 0U
 			&& ledger.PersistenceRequests == ownLedgerB.PersistenceRequests + 1U;
 	},
-			 "second review's own changed Seen receipt reaches the held completion");
+				   "second review's own changed Seen receipt reaches the held completion");
 	const auto storedReceipt = [&](const std::int64_t aNumber, const core::file_identity aFile) {
 		auto store = adapters::sqlite::make_review_ledger_store({ root, "github.com", std::to_string(snapshotB->Account.value()), "octo-org/review-repository", aNumber });
 		expect(store.has_value(), "independent storage reader opens the exact fixture PR scope");
@@ -521,8 +510,8 @@ try {
 	const auto unrelatedPublicationsB = windowB->comparison_surface()->statistics().Publications;
 	const auto unrelatedLedgerB       = app::detail::github_application_fixture_access::scaling_evidence(*owner, second).Ledger;
 	action(*windowA, "toggleSelectedFileReadAction")->trigger();
-	wait_for([&] { return windowA->review_editor()->shown_receipt() && windowA->review_editor()->shown_receipt()->Read == core::file_read_state::read
-					   && app::detail::github_application_fixture_access::review_ledger_settled(*owner, first); }, "first review accepts the public receipt action");
+	wait_for_state([&] { return windowA->review_editor()->shown_receipt() && windowA->review_editor()->shown_receipt()->Read == core::file_read_state::read
+							 && app::detail::github_application_fixture_access::review_ledger_settled(*owner, first); }, "first review accepts the public receipt action");
 	QApplication::processEvents();
 	if (windowB->review_editor()->shown_receipt() != unrelatedReceiptB
 		|| windowB->comparison_surface()->current_result() != comparisonB
@@ -559,8 +548,8 @@ try {
 	expect(storedReceipt(17, acceptedReceiptA->File) == *acceptedReceiptA, "the public read receipt is durable only in PR17's exact storage scope");
 	expect(app::detail::github_application_fixture_access::hold_review_ledger_terminals(*owner, second, false), "the control releases the second window's own ledger answer");
 	releaseB.dismiss();
-	wait_for([&] { return windowB->review_editor()->shown_receipt() == std::optional{ committedOwnReceiptB }
-				   && app::detail::github_application_fixture_access::review_ledger_settled(*owner, second); }, "only the second review's own late receipt becomes accepted after release");
+	wait_for_state([&] { return windowB->review_editor()->shown_receipt() == std::optional{ committedOwnReceiptB }
+						 && app::detail::github_application_fixture_access::review_ledger_settled(*owner, second); }, "only the second review's own late receipt becomes accepted after release");
 	expect(windowB->review_editor()->shown_receipt() != unrelatedReceiptB
 			   && windowB->comparison_surface()->current_result() == comparisonB && windowB->comparison_surface()->selection() == selectionB
 			   && windowA->review_editor()->shown_receipt() == acceptedReceiptA && windowA->comparison_surface()->current_result() == comparisonA,
@@ -569,19 +558,19 @@ try {
 	// The existing private-note seed writes through A's composed ledger host.
 	// Observe the resulting public overview in another session of the same PR.
 	submit(*windowB, 17);
-	wait_for([&] { return windowB->session_panel()->status() == core::github_status::pull_request_ready; }, "second window temporarily opens first review for note fanout");
+	wait_for_state([&] { return windowB->session_panel()->status() == core::github_status::pull_request_ready; }, "second window temporarily opens first review for note fanout");
 	select_file(*owner, *windowB);
 	const auto noteComparisonB = windowB->comparison_surface()->current_result();
 	const auto noteSelectionB  = windowB->comparison_surface()->selection();
 	const auto noteSelectionA  = windowA->comparison_surface()->selection();
 	const auto noteScrollB     = windowB->comparison_surface()->shared_scrollbar()->value();
 	expect(app::detail::github_application_fixture_access::seed_agent_private_context_canary(*owner, "First shared private fixture note", "Second shared private fixture note"), "private notes persist through the composed ledger");
-	wait_for([&] {
+	wait_for_state([&] {
 		return windowA->overview_page()->projection() && windowB->overview_page()->projection()
 			&& windowA->overview_page()->projection()->Progress.PrivateNotes == 2U
 			&& windowB->overview_page()->projection()->Progress.PrivateNotes == 2U;
 	},
-			 "accepted private notes refresh both exact-review overviews");
+				   "accepted private notes refresh both exact-review overviews");
 	expect(windowA->overview_page()->value_label(qt::overview_value::local_comments)->text() == QStringLiteral("2")
 			   && windowB->overview_page()->value_label(qt::overview_value::local_comments)->text() == QStringLiteral("2"),
 		   "both overview labels render the accepted private-note count");
@@ -613,7 +602,7 @@ try {
 		}
 		app::detail::github_application_fixture_access::stage_server_conversation(*owner, serverThread, addedAndResolved);
 		windowB->github_refresh_action()->trigger();
-		wait_for([&] {
+		wait_for_state([&] {
 			const auto* model       = windowA->conversation_model();
 			const auto  rootIndex   = model->index_for_id(serverRoot);
 			const auto  threadIndex = model->index_for_id(serverThreadIdentity);
@@ -623,7 +612,7 @@ try {
 				== (addedAndResolved ? QStringLiteral("Edited server root") : QStringLiteral("Reopened server root"))
 				&& model->data(threadIndex, qt::github_conversation_model::resolved_role).toBool() == addedAndResolved
 				&& model->index_for_id("review-comment:PRRC_shared_server_reply").isValid() == addedAndResolved; },
-				 "public Refresh fans out added/edited/deleted posts and resolved/reopened state to rendered sibling", [&] {
+					   "public Refresh fans out added/edited/deleted posts and resolved/reopened state to rendered sibling", [&] {
 			const auto source = app::detail::github_application_fixture_access::large_review_snapshot(*owner, second);
 			const auto target = app::detail::github_application_fixture_access::large_review_snapshot(*owner, first);
 			std::cerr << "fanout phase=" << addedAndResolved << " source status=" << windowB->session_panel()->status_text()
@@ -643,18 +632,18 @@ try {
 			   "shared server observations retain the sibling's explicit Home or Discuss destination");
 	}
 	submit(*windowB, 18);
-	wait_for([&] { return windowB->session_panel()->status() == core::github_status::pull_request_ready; }, "second window returns to its independent review");
+	wait_for_state([&] { return windowB->session_panel()->status() == core::github_status::pull_request_ready; }, "second window returns to its independent review");
 	select_file(*owner, *windowB);
 	expect(windowB->overview_page()->projection() && windowB->overview_page()->projection()->Progress.PrivateNotes == 0U, "replacement review does not inherit another PR's private notes");
 	app::detail::github_application_fixture_access::hold_window_read_terminal(*owner, second, true);
 	windowB->github_refresh_action()->trigger();
-	wait_for([&] { return app::detail::github_application_fixture_access::held_window_read_terminals(*owner, second) > 0U; }, "surviving window has a real read completion pending");
+	wait_for_state([&] { return app::detail::github_application_fixture_access::held_window_read_terminals(*owner, second) > 0U; }, "surviving window has a real read completion pending");
 	windowA->close();
-	wait_for([&] { return owner->window(first) == nullptr && owner->windows().size() == 1U; }, "closing first window retires only its session");
+	wait_for_state([&] { return owner->window(first) == nullptr && owner->windows().size() == 1U; }, "closing first window retires only its session");
 	expect(desktop->runtime(first.Profile) == owner && owner->window(second) == windowB, "profile services survive first window close");
 	expect(!windowA->isVisible(), "accepted close hides initial retained shell while sibling survives");
 	app::detail::github_application_fixture_access::hold_window_read_terminal(*owner, second, false);
-	wait_for([&] { return windowB->session_panel()->status() == core::github_status::pull_request_ready; }, "surviving read completes after first window closes");
+	wait_for_state([&] { return windowB->session_panel()->status() == core::github_status::pull_request_ready; }, "surviving read completes after first window closes");
 	const auto resumed = app::detail::github_application_fixture_access::large_review_snapshot(*owner, second);
 	expect(resumed && resumed->PullRequest.Number.value() == 18U, "surviving completion retains exact PR identity");
 	select_file(*owner, *windowB);
@@ -662,15 +651,15 @@ try {
 	expect(visible_settings() == 1U, "profile Settings remains usable after first window retirement");
 	// Closing hides the shell before durable retirement and its queued
 	// session removal complete. Observe that public completion boundary.
-	wait_for([&] { return !owner->status(first); }, "retired exact context completes durable shutdown");
+	wait_for_state([&] { return !owner->status(first); }, "retired exact context completes durable shutdown");
 	expect(!owner->status(first).has_value(), "retired exact context has no status");
 	auto stale       = second;
 	stale.Generation = core::bpr_window_generation{ second.Generation.value() + 1U };
 	expect(owner->window(stale) == nullptr && !owner->status(stale), "foreign generation cannot address surviving window");
 	action(*windowB, "manageProfilesAction")->trigger();
-	wait_for([&] { return desktop->profiles_panel() != nullptr; }, "management remains reachable from survivor");
+	wait_for_state([&] { return desktop->profiles_panel() != nullptr; }, "management remains reachable from survivor");
 	auto& management = *desktop->profiles_panel();
-	wait_for([&] { return management.open_button()->isEnabled(); }, "the chooser's filled action is available for the current profile");
+	wait_for_state([&] { return management.open_button()->isEnabled(); }, "the chooser's filled action is available for the current profile");
 	// [[BPR-0778]]. Return on the row activates an open profile; the footer's filled
 	// action now offers that profile a new window instead, so activation is the row's.
 	expect(management.open_button()->text() == QStringLiteral("New window"),
@@ -680,7 +669,7 @@ try {
 	QApplication::processEvents();
 	expect(owner->windows().size() == 1U && owner->window(second) == windowB, "activating the survivor adds no duplicate owner or session");
 	action(*windowB, "newBprWindowAction")->trigger();
-	wait_for([&] { return owner->windows().size() == 2U; }, "New Window remains usable after initial retirement");
+	wait_for_state([&] { return owner->windows().size() == 2U; }, "New Window remains usable after initial retirement");
 	qt::workbench_window* windowC = nullptr;
 	for (const auto context : owner->windows()) {
 		expect(context != first, "retired context is never reused");
@@ -691,9 +680,9 @@ try {
 	}
 	expect(windowC != nullptr, "replacement window is reachable by its context");
 	submit(*windowC, 18);
-	wait_for([&] { return windowC->session_panel()->status() == core::github_status::pull_request_ready; }, "replacement opens sibling PR without another sign-in");
+	wait_for_state([&] { return windowC->session_panel()->status() == core::github_status::pull_request_ready; }, "replacement opens sibling PR without another sign-in");
 	select_file(*owner, *windowC);
-	wait_for([&] { return windowB->review_editor()->shown_receipt() && windowC->review_editor()->shown_receipt(); }, "same-review windows receive selected-file receipts");
+	wait_for_state([&] { return windowB->review_editor()->shown_receipt() && windowC->review_editor()->shown_receipt(); }, "same-review windows receive selected-file receipts");
 	expect(windowB->comparison_surface()->select_conversation_line(core::diff_side::right, 1U)
 			   && windowC->comparison_surface()->select_conversation_line(core::diff_side::right, 3U),
 		   "same-review windows choose distinct recorded source lines before receipt fanout");
@@ -720,12 +709,12 @@ try {
 	const auto receiptWorkB = app::detail::github_application_fixture_access::scaling_evidence(*owner, second);
 	const auto receiptWorkC = app::detail::github_application_fixture_access::scaling_evidence(*owner, receiptContextC);
 	action(*windowB, "toggleSelectedFileReadAction")->trigger();
-	wait_for([&] {
+	wait_for_state([&] {
 		return windowB->review_editor()->shown_receipt() && windowC->review_editor()->shown_receipt()
 			&& windowB->review_editor()->shown_receipt()->Read == core::file_read_state::read
 			&& windowC->review_editor()->shown_receipt() == windowB->review_editor()->shown_receipt();
 	},
-			 "public read action refreshes the sibling's accepted receipt");
+				   "public read action refreshes the sibling's accepted receipt");
 	const auto receiptAfterB = app::detail::github_application_fixture_access::scaling_evidence(*owner, second);
 	const auto receiptAfterC = app::detail::github_application_fixture_access::scaling_evidence(*owner, receiptContextC);
 	expect(receiptAfterB.Workbench.ActionabilityObservations == receiptWorkB.Workbench.ActionabilityObservations
@@ -768,15 +757,15 @@ try {
 		// is injected between the two as it was when the commit was inline.
 		action(*windowB, "toggleSelectedFileReadAction")->trigger();
 		const auto release = app::detail::github_application_fixture_access::hold_review_ledger_effects(*owner);
-		wait_for([&] {
+		wait_for_state([&] {
 			return windowB->review_editor()->shown_receipt()->Read == core::file_read_state::seen
 				&& app::detail::github_application_fixture_access::scaling_evidence(*owner, receiptContextC).Ledger.ReceiptLoads > beforeFailedReload.Ledger.ReceiptLoads;
 		},
-				 "writer commits and the sibling's reload is queued behind the held ledger lane");
+					   "writer commits and the sibling's reload is queued behind the held ledger lane");
 		expect(windowB->review_editor()->shown_receipt()->Read == core::file_read_state::seen, "writer commits before the sibling read fault");
 		expect(sqlite3_exec(ledgerRaw, "ALTER TABLE file_receipt RENAME TO fixture_hidden_receipt", nullptr, nullptr, nullptr) == SQLITE_OK, "fixture hides only its own receipt table");
 		release();
-		wait_for([&] { return app::detail::github_application_fixture_access::scaling_evidence(*owner, receiptContextC).Ledger.StoreFailures > beforeFailedReload.Ledger.StoreFailures; }, "queued sibling refresh observes the actual SQLite read failure");
+		wait_for_state([&] { return app::detail::github_application_fixture_access::scaling_evidence(*owner, receiptContextC).Ledger.StoreFailures > beforeFailedReload.Ledger.StoreFailures; }, "queued sibling refresh observes the actual SQLite read failure");
 		const auto afterFailedReload = app::detail::github_application_fixture_access::scaling_evidence(*owner, receiptContextC);
 		expect(windowC->review_editor()->shown_receipt() == retainedReceiptC
 				   && afterFailedReload.Workbench.TargetedActionabilityUpdates == beforeFailedReload.Workbench.TargetedActionabilityUpdates
@@ -785,7 +774,7 @@ try {
 		const auto restoreReceipt = "BEGIN IMMEDIATE; " + receiptSchema + "; INSERT INTO file_receipt SELECT * FROM fixture_hidden_receipt; DROP TABLE fixture_hidden_receipt; COMMIT;";
 		expect(sqlite3_exec(ledgerRaw, restoreReceipt.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK, "fixture restores exact receipt schema and rows before retry");
 		action(*windowB, "toggleSelectedFileReadAction")->trigger();
-		wait_for([&] { return app::detail::github_application_fixture_access::scaling_evidence(*owner, receiptContextC).Ledger.Publications > afterFailedReload.Ledger.Publications; }, "next public commit successfully refreshes the sibling after recovery");
+		wait_for_state([&] { return app::detail::github_application_fixture_access::scaling_evidence(*owner, receiptContextC).Ledger.Publications > afterFailedReload.Ledger.Publications; }, "next public commit successfully refreshes the sibling after recovery");
 		const auto afterRecoveredReload = app::detail::github_application_fixture_access::scaling_evidence(*owner, receiptContextC);
 		expect(windowC->review_editor()->shown_receipt() == retainedReceiptC
 				   && afterRecoveredReload.Workbench.TargetedActionabilityUpdates == beforeFailedReload.Workbench.TargetedActionabilityUpdates,
@@ -802,7 +791,7 @@ try {
 	std::cerr << "conversation unread B=" << cardsB->unread_post_count() << " C=" << unreadBefore << " cards B=" << cardsB->thread_count() << " C=" << cardsC->thread_count() << '\n';
 	expect(unreadBefore > 0U && cardsB->unread_post_count() == unreadBefore, "same-review conversation course begins with accepted unread posts");
 	mark_conversation_read(*cardsB, threadIdentity);
-	wait_for([&] { return cardsC->unread_post_count() < unreadBefore && cardsC->unread_post_count() == cardsB->unread_post_count(); }, "conversation read receipt refreshes sibling unread presentation");
+	wait_for_state([&] { return cardsC->unread_post_count() < unreadBefore && cardsC->unread_post_count() == cardsB->unread_post_count(); }, "conversation read receipt refreshes sibling unread presentation");
 	// [[BPR-1582]]. Threads' row menu, through the composition and the
 	// ledger: Mark as Unread makes the thread new again in both windows, and
 	// Mark as Read reads it again. Window B counts in Discuss, as C does.
@@ -826,10 +815,10 @@ try {
 			QApplication::processEvents();
 		};
 		rowMenu(QStringLiteral("Mark as Unread"));
-		wait_for([&] { return cardsC->unread_post_count() > readCount && cardsB->unread_post_count() == cardsC->unread_post_count(); },
-				 "Mark as Unread's receipt makes the conversation new again in both windows");
+		wait_for_state([&] { return cardsC->unread_post_count() > readCount && cardsB->unread_post_count() == cardsC->unread_post_count(); },
+					   "Mark as Unread's receipt makes the conversation new again in both windows");
 		rowMenu(QStringLiteral("Mark as Read"));
-		wait_for([&] { return cardsC->unread_post_count() == readCount && cardsB->unread_post_count() == readCount; }, "Mark as Read reads it again in both windows");
+		wait_for_state([&] { return cardsC->unread_post_count() == readCount && cardsB->unread_post_count() == readCount; }, "Mark as Read reads it again in both windows");
 	}
 	expect(windowB->comparison_surface()->current_result() == receiptComparisonB
 			   && windowC->comparison_surface()->current_result() == receiptComparisonC
@@ -843,46 +832,46 @@ try {
 	// Returning from Discuss restores the active tab on the next decision
 	// turn. Finish that public transition before choosing a new reading line.
 	QApplication::processEvents();
-	wait_for([&] {
+	wait_for_state([&] {
 		const auto ready = [](const qt::workbench_window& aWindow) {
 			return std::ranges::any_of(aWindow.document_tabs()->tabs(), [](const auto& aTab) { return aTab.Active && aTab.State == core::document_tab_view_state::ready; })
 				&& !aWindow.comparison_surface()->geometry_pending();
 		};
 		return ready(*windowB) && ready(*windowC);
 	},
-			 "returning Review tabs finish restoring before choosing the draft line");
+				   "returning Review tabs finish restoring before choosing the draft line");
 	expect(windowB->comparison_surface()->select_conversation_line(core::diff_side::right, 2U)
 			   && windowC->comparison_surface()->select_conversation_line(core::diff_side::right, 2U),
 		   "both windows select the same review anchor");
-	wait_for([&] { return draft_at_selection(*windowB) && draft_at_selection(*windowC); }, "both actual editors receive the selected local draft");
+	wait_for_state([&] { return draft_at_selection(*windowB) && draft_at_selection(*windowC); }, "both actual editors receive the selected local draft");
 	expect(windowB->review_editor()->shown_draft()->Anchor == windowC->review_editor()->shown_draft()->Anchor, "shared draft course uses identical comparison and line");
 	expect(windowB->review_editor()->shown_draft()->Id != windowC->review_editor()->shown_draft()->Id
 			   && windowB->review_editor()->shown_draft()->Id.value() > core::maximum_private_identity
 			   && windowC->review_editor()->shown_draft()->Id.value() > core::maximum_private_identity,
 		   "untouched same-anchor selections have distinct runtime-only identities");
 	windowB->review_editor()->body_editor()->setPlainText(QStringLiteral("Shared profile draft from surviving window"));
-	wait_for([&] { return windowC->review_editor()->body_editor()->toPlainText() == QStringLiteral("Shared profile draft from surviving window"); }, "accepted draft edit reaches sibling editor");
+	wait_for_state([&] { return windowC->review_editor()->body_editor()->toPlainText() == QStringLiteral("Shared profile draft from surviving window"); }, "accepted draft edit reaches sibling editor");
 	expect(windowB->review_editor()->shown_draft()->Id == windowC->review_editor()->shown_draft()->Id
 			   && windowB->review_editor()->shown_draft()->Id.value() <= core::maximum_private_identity
 			   && windowB->review_editor()->shown_draft() == windowC->review_editor()->shown_draft(),
 		   "untouched sibling adopts the exact durable draft after first save");
 	windowC->review_editor()->body_editor()->setPlainText(QStringLiteral("Shared profile draft edited in replacement"));
-	wait_for([&] { return windowB->review_editor()->body_editor()->toPlainText() == QStringLiteral("Shared profile draft edited in replacement")
-					   && !windowB->review_editor()->rejected_candidate() && !windowC->review_editor()->rejected_candidate(); }, "replacement edit returns through shared owner");
+	wait_for_state([&] { return windowB->review_editor()->body_editor()->toPlainText() == QStringLiteral("Shared profile draft edited in replacement")
+							 && !windowB->review_editor()->rejected_candidate() && !windowC->review_editor()->rejected_candidate(); }, "replacement edit returns through shared owner");
 	const auto sharedDraft = *windowB->review_editor()->shown_draft();
 	// [[BPR-1521]]. An unrelated untouched anchor must stay untouched.
 	expect(windowB->comparison_surface()->select_conversation_line(core::diff_side::right, 1U)
 			   && windowC->comparison_surface()->select_conversation_line(core::diff_side::right, 3U),
 		   "first-save isolation course selects different anchors");
-	wait_for([&] { return draft_at_selection(*windowB) && draft_at_selection(*windowC); }, "different-anchor editors finish selecting before typing");
+	wait_for_state([&] { return draft_at_selection(*windowB) && draft_at_selection(*windowC); }, "different-anchor editors finish selecting before typing");
 	const auto untouchedSibling = *windowC->review_editor()->shown_draft();
 	windowB->review_editor()->body_editor()->setPlainText(QStringLiteral("Comment at a different anchor"));
-	wait_for([&] { return windowB->review_editor()->shown_draft()->Body == "Comment at a different anchor" && !windowB->review_editor()->rejected_candidate(); }, "different-anchor comment commits");
+	wait_for_state([&] { return windowB->review_editor()->shown_draft()->Body == "Comment at a different anchor" && !windowB->review_editor()->rejected_candidate(); }, "different-anchor comment commits");
 	expect(windowC->review_editor()->shown_draft() == untouchedSibling && windowC->review_editor()->body_editor()->toPlainText().isEmpty(), "different-anchor publication leaves sibling placeholder unchanged");
 	// Both first saves wait on the real persistence lane. Delivering either
 	// durable record must leave the other's candidate and acknowledgement alone.
 	expect(windowB->comparison_surface()->select_conversation_line(core::diff_side::right, 3U), "both authors select the same previously untouched anchor");
-	wait_for([&] { return draft_at_selection(*windowB) && draft_at_selection(*windowC); }, "concurrent authors finish selecting before their first saves");
+	wait_for_state([&] { return draft_at_selection(*windowB) && draft_at_selection(*windowC); }, "concurrent authors finish selecting before their first saves");
 	const auto releaseDraftSaves = app::detail::github_application_fixture_access::hold_private_review_effects(*owner);
 	windowB->review_editor()->body_editor()->setPlainText(QStringLiteral("Independent first-save body B\nexact later line"));
 	windowC->review_editor()->body_editor()->setPlainText(QStringLiteral("Independent first-save body C\nother exact line"));
@@ -891,24 +880,24 @@ try {
 			   && windowB->review_editor()->rejected_candidate()->Command.Id != windowC->review_editor()->rejected_candidate()->Command.Id,
 		   "same-authority concurrent authors retain separate pending placeholder commands");
 	releaseDraftSaves();
-	wait_for([&] {
+	wait_for_state([&] {
 		return windowB->review_editor()->shown_draft()->Id.value() <= core::maximum_private_identity
 			&& windowC->review_editor()->shown_draft()->Id.value() <= core::maximum_private_identity
 			&& windowB->review_editor()->shown_draft()->Body == "Independent first-save body B\nexact later line"
 			&& windowC->review_editor()->shown_draft()->Body == "Independent first-save body C\nother exact line"
 			&& !windowB->review_editor()->rejected_candidate() && !windowC->review_editor()->rejected_candidate();
 	},
-			 "both concurrent first saves acknowledge their own exact durable content");
+				   "both concurrent first saves acknowledge their own exact durable content");
 	const auto independentB = *windowB->review_editor()->shown_draft();
 	const auto independentC = *windowC->review_editor()->shown_draft();
 	expect(independentB.Id != independentC.Id && independentB.Anchor == independentC.Anchor, "authored siblings keep distinct durable identities at the same anchor");
 	windowB->review_editor()->body_editor()->setPlainText(QStringLiteral("Independent B edited again"));
-	wait_for([&] { return windowB->review_editor()->shown_draft()->Body == "Independent B edited again" && !windowB->review_editor()->rejected_candidate(); }, "independent author can edit after the first-save race");
+	wait_for_state([&] { return windowB->review_editor()->shown_draft()->Body == "Independent B edited again" && !windowB->review_editor()->rejected_candidate(); }, "independent author can edit after the first-save race");
 	expect(windowC->review_editor()->shown_draft() == independentC && windowC->review_editor()->body_editor()->toPlainText() == QStringLiteral("Independent first-save body C\nother exact line"), "later sibling edit cannot replace independently authored text");
 	expect(windowB->comparison_surface()->select_conversation_line(core::diff_side::right, 2U)
 			   && windowC->comparison_surface()->select_conversation_line(core::diff_side::right, 2U),
 		   "both authors return to the original shared comment");
-	wait_for([&] { return windowB->review_editor()->shown_draft() == sharedDraft && windowC->review_editor()->shown_draft() == sharedDraft; }, "original shared identity and content remain selectable after the race");
+	wait_for_state([&] { return windowB->review_editor()->shown_draft() == sharedDraft && windowC->review_editor()->shown_draft() == sharedDraft; }, "original shared identity and content remain selectable after the race");
 	// Queue the sibling write before starting a different-file request. Observe
 	// action transitions throughout delivery, including before Git completes.
 	auto*      pendingReceiptAction            = action(*windowC, "toggleSelectedFileReadAction");
@@ -932,12 +921,12 @@ try {
 	// Arm after synchronous presentation has finished changing labels and
 	// disabling the actions; no queued ledger or Git terminal has run yet.
 	observingPendingReceipt = true;
-	wait_for([&] {
+	wait_for_state([&] {
 		const auto result = windowC->comparison_surface()->current_result();
 		return result && result->Alignment.Key.File == core::file_identity_of("secondary.cpp")
 			&& windowC->review_editor()->shown_receipt() && !windowC->comparison_surface()->geometry_pending();
 	},
-			 "second recorded file completes after sibling receipt delivery");
+				   "second recorded file completes after sibling receipt delivery");
 	QObject::disconnect(pendingReceiptConnection);
 	expect(!receiptEnabledWithoutComparison, "sibling fanout never enables a receipt against an unresolved comparison");
 	expect(windowC->review_editor()->shown_receipt()->File == windowC->comparison_surface()->current_result()->Alignment.Key.File
@@ -962,10 +951,10 @@ try {
 	const auto defectScrollC     = windowC->comparison_surface()->shared_scrollbar()->value();
 	windowB->classify_defect_action()->trigger();
 	// [[BPR-1211]]. The classification is shown once its write is durable.
-	wait_for([&] { return windowB->defect_count() == 1U; }, "the writer's classification is durable");
+	wait_for_state([&] { return windowB->defect_count() == 1U; }, "the writer's classification is durable");
 	const auto defectContext = windowB->defect_card()->context_label()->text();
 	expect(defectContext == QStringLiteral("Shared context available at the retained semantic anchor."), "writer classification starts with available retained context");
-	wait_for([&] { return windowB->defect_count() == 1U && windowC->defect_count() == 1U; }, "accepted classification reaches the sibling on a different file");
+	wait_for_state([&] { return windowB->defect_count() == 1U && windowC->defect_count() == 1U; }, "accepted classification reaches the sibling on a different file");
 	expect(windowB->defect_card()->shown_defect() && windowC->defect_card()->shown_defect() == windowB->defect_card()->shown_defect(), "sibling displays the exact accepted defect record");
 	expect(windowB->defect_card()->context_label()->text() == defectContext
 			   && windowC->defect_card()->context_label()->text() == defectContext,
@@ -973,7 +962,7 @@ try {
 	expect(windowB->defect_card()->reclassify_action()->isEnabled(), "classified defect offers the public reclassify command");
 	windowB->defect_card()->severity_selector()->setCurrentIndex(windowB->defect_card()->severity_selector()->findData(static_cast<int>(core::defect_severity::critical)));
 	windowB->defect_card()->reclassify_action()->trigger();
-	wait_for([&] { return windowB->defect_card()->shown_defect()->Severity == core::defect_severity::critical && windowC->defect_card()->shown_defect() == windowB->defect_card()->shown_defect(); }, "accepted defect command refreshes the sibling card");
+	wait_for_state([&] { return windowB->defect_card()->shown_defect()->Severity == core::defect_severity::critical && windowC->defect_card()->shown_defect() == windowB->defect_card()->shown_defect(); }, "accepted defect command refreshes the sibling card");
 	expect(windowB->defect_card()->context_label()->text() == defectContext
 			   && windowC->defect_card()->context_label()->text() == defectContext,
 		   "different-file command delivery does not correlate accepted context into unavailable history");
@@ -987,19 +976,19 @@ try {
 	capture(*windowB, QStringLiteral("defect-writer.png"));
 	capture(*windowC, QStringLiteral("defect-sibling-different-file.png"));
 	select_file(*owner, *windowC);
-	wait_for([&] { return windowC->review_editor()->shown_receipt() && windowC->review_editor()->shown_receipt()->Read == core::file_read_state::seen; }, "returning to the first file loads its accepted shared receipt");
+	wait_for_state([&] { return windowC->review_editor()->shown_receipt() && windowC->review_editor()->shown_receipt()->Read == core::file_read_state::seen; }, "returning to the first file loads its accepted shared receipt");
 	action(*windowB, "toggleSelectedFileReadAction")->trigger();
-	wait_for([&] { return windowB->review_editor()->shown_receipt() && windowC->review_editor()->shown_receipt()
-					   && windowB->review_editor()->shown_receipt()->Read == core::file_read_state::read
-					   && windowC->review_editor()->shown_receipt() == windowB->review_editor()->shown_receipt(); }, "same-file receipt state is restored before PR replacement");
+	wait_for_state([&] { return windowB->review_editor()->shown_receipt() && windowC->review_editor()->shown_receipt()
+							 && windowB->review_editor()->shown_receipt()->Read == core::file_read_state::read
+							 && windowC->review_editor()->shown_receipt() == windowB->review_editor()->shown_receipt(); }, "same-file receipt state is restored before PR replacement");
 	// Replace C's review before queued receipt notifications can be delivered.
 	expect(windowB->defect_card()->withdraw_action()->isEnabled(), "open defect can be withdrawn before sibling replacement");
 	windowB->defect_card()->withdraw_action()->trigger();
 	action(*windowB, "toggleSelectedFileReadAction")->trigger();
 	submit(*windowC, 17);
-	wait_for([&] { return windowC->session_panel()->status() == core::github_status::pull_request_ready; }, "replacement review opens with a sibling receipt notification pending");
+	wait_for_state([&] { return windowC->session_panel()->status() == core::github_status::pull_request_ready; }, "replacement review opens with a sibling receipt notification pending");
 	select_file(*owner, *windowC);
-	wait_for([&] { return windowB->review_editor()->shown_receipt() && windowB->review_editor()->shown_receipt()->Read == core::file_read_state::seen; }, "surviving PR18 accepts its receipt toggle");
+	wait_for_state([&] { return windowB->review_editor()->shown_receipt() && windowB->review_editor()->shown_receipt()->Read == core::file_read_state::seen; }, "surviving PR18 accepts its receipt toggle");
 	// The comparison precedes its own asynchronous receipt and private records.
 	const auto replacementReady = [&](const auto& aComparison, const auto& aReceipt, const auto& aOverview) {
 		return aComparison && aComparison->Alignment.Key.PullRequest == snapshotA->PullRequest.PullRequest
@@ -1009,10 +998,10 @@ try {
 			&& aOverview && aOverview->Number == snapshotA->PullRequest.Number
 			&& aOverview->Progress.PrivateNotes == 2U;
 	};
-	wait_for([&] {
+	wait_for_state([&] {
 		return replacementReady(windowC->comparison_surface()->current_result(), windowC->review_editor()->shown_receipt(), windowC->overview_page()->projection());
 	},
-			 "replacement PR17 accepts its own exact receipt and private notes");
+				   "replacement PR17 accepts its own exact receipt and private notes");
 	// Controls use the actual accepted PR17 projection and retained PR18 material.
 	const auto acceptedReplacement = windowC->comparison_surface()->current_result();
 	const auto acceptedReceipt     = windowC->review_editor()->shown_receipt();
@@ -1038,7 +1027,7 @@ try {
 			   && windowB->defect_card()->shown_defect()->State == core::defect_state::withdrawn,
 		   "queued PR18 defect delivery cannot expose old defects in replacement PR17");
 	action(*windowB, "quitProfilesAction")->trigger();
-	wait_for([&] { return desktop->is_quiescent(); }, "Quit drains all sessions and shared profile services");
+	wait_for_state([&] { return desktop->is_quiescent(); }, "Quit drains all sessions and shared profile services");
 	desktop.reset();
 	// M4 supplies the same owner-private sink on every shipped platform.
 	const auto sinkStatus = [&] {

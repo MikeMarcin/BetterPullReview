@@ -1,5 +1,6 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/qt/document_tab_strip.hpp"
 #include "bpr/qt/github_session_panel.hpp"
@@ -32,19 +33,7 @@ namespace {
 	using tests::expect;
 	using access = app::detail::github_application_fixture_access;
 
-	void wait_for(const std::function<bool()>& aCondition, const std::string& aMessage, const std::function<void()>& aReport = { })
-	{
-		auto elapsed = QElapsedTimer{ };
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 30000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		if (!aCondition() && aReport) {
-			aReport();
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	void settle()
 	{
@@ -106,14 +95,14 @@ namespace {
 				result.Owner = *aResult;
 			}
 		});
-		wait_for([&] { return terminal; }, "reopened tabs course startup completes");
+		wait_for_state([&] { return terminal; }, "reopened tabs course startup completes");
 		expect(result.Owner != nullptr, "reopened tabs course profile admitted");
 		result.Owner->show();
-		wait_for([&] { return result.Owner->windows().size() == 1U; }, "the window is admitted");
+		wait_for_state([&] { return result.Owner->windows().size() == 1U; }, "the window is admitted");
 		result.Window = result.Owner->window(result.Owner->windows().front());
 		result.Window->resize(1280, 860);
 		result.Window->home_landing()->primary_button()->click();
-		wait_for([&] { return result.Window->session_panel()->status() == core::github_status::session_ready; }, "Home sign-in reaches an account session");
+		wait_for_state([&] { return result.Window->session_panel()->status() == core::github_status::session_ready; }, "Home sign-in reaches an account session");
 		return result;
 	}
 
@@ -123,19 +112,19 @@ namespace {
 		aWindow.choose_home(true);
 		aWindow.home_open_bar()->setText(QStringLiteral("octo-org/review-repository#17"));
 		aWindow.home_open_action()->trigger();
-		wait_for([&] { return !aWindow.showing_home() && aWindow.next_file_action()->isEnabled(); }, "the pull request opens");
+		wait_for_state([&] { return !aWindow.showing_home() && aWindow.next_file_action()->isEnabled(); }, "the pull request opens");
 	}
 
 	void stop(session& aSession)
 	{
 		aSession.Owner->begin_shutdown();
-		wait_for([&] { return aSession.Owner->status().ShutdownComplete; }, "reopened tabs course drains all commands");
+		wait_for_state([&] { return aSession.Owner->status().ShutdownComplete; }, "reopened tabs course drains all commands");
 		// [[BPR-2215]]. The desktop is quit and drained before it goes, as an
 		// application quits it: destroyed at once, it released the profile
 		// after the next start asked for it, which refused the restart (2 of
 		// 10 on macOS).
 		aSession.Desktop->quit();
-		wait_for([&] { return aSession.Desktop->is_quiescent(); }, "the reopened tabs course's desktop drains");
+		wait_for_state([&] { return aSession.Desktop->is_quiescent(); }, "the reopened tabs course's desktop drains");
 		aSession.Desktop.reset();
 		aSession.Owner  = nullptr;
 		aSession.Window = nullptr;
@@ -146,9 +135,9 @@ namespace {
 	void expect_returned(app::github_application& aApplication, qt::workbench_window& aWindow, const std::vector<std::string>& aStrip, const char* aShown, const char* aWhen)
 	{
 		aWindow.choose_modality(qt::review_modality::review);
-		wait_for([&] { return strip_names(aWindow) == aStrip && access::reopened_tabs(aApplication).ShownPath == aShown; },
-				 std::string{ "in Review the tabs are back in order with the same tab active, and its file is shown: " } + aWhen,
-				 [&] { report(aApplication, aWindow, aWhen); });
+		wait_for_state([&] { return strip_names(aWindow) == aStrip && access::reopened_tabs(aApplication).ShownPath == aShown; },
+					   std::string{ "in Review the tabs are back in order with the same tab active, and its file is shown: " } + aWhen,
+					   [&] { report(aApplication, aWindow, aWhen); });
 	}
 
 	/// [[BPR-2324]]. A pull request opened again, by the bar, brings back the
@@ -169,18 +158,18 @@ namespace {
 
 		// Three tabs: review.cpp, then secondary.cpp, then a second view of
 		// secondary.cpp; the middle one is active when the review closes.
-		wait_for([&] { return access::reveal_fixture_file(*application, "review.cpp") == app::detail::fixture_file_reveal_result::shown; }, "review.cpp is shown in Review");
+		wait_for_state([&] { return access::reveal_fixture_file(*application, "review.cpp") == app::detail::fixture_file_reveal_result::shown; }, "review.cpp is shown in Review");
 		auto* strip = window->document_tabs();
-		wait_for([&] { return strip->tabs().size() == 1U; }, "review.cpp has the first tab");
+		wait_for_state([&] { return strip->tabs().size() == 1U; }, "review.cpp has the first tab");
 		strip->new_tab_button()->click();
-		wait_for([&] { return strip->tabs().size() == 2U && strip->tabs()[1].Active; }, "the plus opens a second tab");
-		wait_for([&] { return access::reveal_fixture_file(*application, "secondary.cpp") == app::detail::fixture_file_reveal_result::shown; }, "secondary.cpp is shown in the second tab");
+		wait_for_state([&] { return strip->tabs().size() == 2U && strip->tabs()[1].Active; }, "the plus opens a second tab");
+		wait_for_state([&] { return access::reveal_fixture_file(*application, "secondary.cpp") == app::detail::fixture_file_reveal_result::shown; }, "secondary.cpp is shown in the second tab");
 		strip->new_tab_button()->click();
-		wait_for([&] { return strip->tabs().size() == 3U && strip->tabs()[2].Active; }, "the plus opens a third tab");
+		wait_for_state([&] { return strip->tabs().size() == 3U && strip->tabs()[2].Active; }, "the plus opens a third tab");
 		strip->tab_bar()->setCurrentIndex(1);
 		const auto before = std::vector<std::string>{ "review.cpp", "secondary.cpp*", "secondary.cpp" };
-		wait_for([&] { return strip_names(*window) == before && access::reopened_tabs(*application).ShownPath == "secondary.cpp"; }, "the middle tab is active",
-				 [&] { report(*application, *window, "before"); });
+		wait_for_state([&] { return strip_names(*window) == before && access::reopened_tabs(*application).ShownPath == "secondary.cpp"; }, "the middle tab is active",
+					   [&] { report(*application, *window, "before"); });
 		settle();
 		expect(access::remember_missing_tab(*application, "gone-since.cpp"), "a fourth tab is remembered on a file the pull request does not have");
 
@@ -190,10 +179,10 @@ namespace {
 		auto* const landing = window->home_landing();
 		expect(landing != nullptr && landing->state() == qt::landing_state::back_to_review, "Home over the review offers Close review");
 		landing->close_button()->click();
-		wait_for([&] { return landing->state() != qt::landing_state::back_to_review && strip->tabs().empty(); }, "Close review releases the tabs");
+		wait_for_state([&] { return landing->state() != qt::landing_state::back_to_review && strip->tabs().empty(); }, "Close review releases the tabs");
 		open(*window);
-		wait_for([&] { const auto e = access::reopened_tabs(*application); return e.Last.has_value() && !e.Held; }, "the reopened pull request brings its tabs back once its files are known",
-				 [&] { report(*application, *window, "reopen"); });
+		wait_for_state([&] { const auto e = access::reopened_tabs(*application); return e.Last.has_value() && !e.Held; }, "the reopened pull request brings its tabs back once its files are known",
+					   [&] { report(*application, *window, "reopen"); });
 		const auto reopened = *access::reopened_tabs(*application).Last;
 		expect(reopened.Restored == 3U && reopened.Dropped == 1U, "three tabs come back and the one whose file is gone is dropped");
 		expect(window->current_modality() != qt::review_modality::review && strip->tabs().size() == 3U && strip->tabs()[1].Active,
@@ -207,8 +196,8 @@ namespace {
 		application = running.Owner;
 		window      = running.Window;
 		open(*window);
-		wait_for([&] { const auto e = access::reopened_tabs(*application); return e.Last.has_value() && !e.Held; }, "after a restart the pull request brings its tabs back",
-				 [&] { report(*application, *window, "restart"); });
+		wait_for_state([&] { const auto e = access::reopened_tabs(*application); return e.Last.has_value() && !e.Held; }, "after a restart the pull request brings its tabs back",
+					   [&] { report(*application, *window, "restart"); });
 		const auto restarted = *access::reopened_tabs(*application).Last;
 		expect(restarted.Restored == 3U && restarted.Dropped == 0U, "the dropped tab stayed dropped, and the other three come back after a restart");
 		expect_returned(*application, *window, before, "secondary.cpp", "after a restart");

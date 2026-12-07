@@ -9,6 +9,7 @@
 // it asserts that the list is never reset or emptied on the way.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/core/pending_presentation.hpp"
 #include "bpr/qt/github_session_panel.hpp"
@@ -46,16 +47,7 @@ namespace {
 	using bpr::tests::expect;
 	using access = app::detail::github_application_fixture_access;
 
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage, const int aTimeoutMs = 60000)
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < aTimeoutMs) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	struct found_row
 	{
@@ -162,27 +154,27 @@ try {
 				owner = *aResult;
 			}
 		});
-	wait_for([&] { return terminal; }, "profile owner startup completes");
+	wait_for_state([&] { return terminal; }, "profile owner startup completes");
 	expect(owner != nullptr, "profile owner admitted");
 	owner->show();
-	wait_for([&] { return owner->windows().size() == 1U; }, "the window is admitted");
+	wait_for_state([&] { return owner->windows().size() == 1U; }, "the window is admitted");
 	auto* const window = owner->window(owner->windows().front());
 	window->resize(1280, 800);
 
 	window->home_landing()->primary_button()->click();
-	wait_for([&] { return window->session_panel()->status() == core::github_status::session_ready; }, "Home sign-in reaches an account session");
+	wait_for_state([&] { return window->session_panel()->status() == core::github_status::session_ready; }, "Home sign-in reaches an account session");
 	window->open_repository_addition();
-	wait_for([&] { return window->repository_addition_draft()->isVisible() && window->saved_repository_name()->isEnabled(); }, "Settings opens the new-repository card");
+	wait_for_state([&] { return window->repository_addition_draft()->isVisible() && window->saved_repository_name()->isEnabled(); }, "Settings opens the new-repository card");
 	window->saved_repository_name()->setText(QStringLiteral("octo-org/review-repository"));
 	window->repository_addition_draft()->findChild<QPushButton*>(QStringLiteral("repositoryAdditionAdd"))->click();
 	window->settings()->hide();
 	window->choose_home(true);
 	const auto first  = QStringLiteral("octo-org/review-repository#17");
 	const auto second = QStringLiteral("octo-org/review-repository#18");
-	wait_for([&] { return row_of(*window, first).View != nullptr && row_of(*window, second).View != nullptr; }, "the pull requests are listed");
+	wait_for_state([&] { return row_of(*window, first).View != nullptr && row_of(*window, second).View != nullptr; }, "the pull requests are listed");
 	const auto discovery = [&] { return access::personal_discovery_evidence(*owner); };
 	const auto settled   = [&] { return discovery().Status.State != application::queue_discovery_state::refreshing && discovery().Quiescent; };
-	wait_for(settled, "Home's first refresh settles");
+	wait_for_state(settled, "Home's first refresh settles");
 
 	auto* const veil  = window->pending_veils().HomeList;
 	auto* const model = window->queue_landing();
@@ -206,12 +198,12 @@ try {
 	delay->EveryReadEverywhere   = true;
 	delay->EveryReadMilliseconds = roundTrip;
 	const auto openReview        = [&](const QString& aIdentity, std::atomic<bool>& aReviewed) {
-		wait_for([&] { return window->showing_home() && row_of(*window, aIdentity).View != nullptr; }, "Home lists the pull request before it is opened");
+		wait_for_state([&] { return window->showing_home() && row_of(*window, aIdentity).View != nullptr; }, "Home lists the pull request before it is opened");
 		double_click(row_of(*window, aIdentity));
-		wait_for([&] { return !window->showing_home() && overview->projection().has_value(); }, "the review is accepted", 120'000);
+		wait_for_state([&] { return !window->showing_home() && overview->projection().has_value(); }, "the review is accepted", 120'000);
 		// The review's own reads, its tail included, are done before the
 		// reviewer goes back: what is measured is what Home does.
-		wait_for([&] { return !access::window_read_progress(*owner).Reading; }, "the review's reads end", 120'000);
+		wait_for_state([&] { return !access::window_read_progress(*owner).Reading; }, "the review's reads end", 120'000);
 		aReviewed = true;
 	};
 	const auto bucketOf = [&](const QString& aIdentity) -> std::optional<core::attention_bucket> {
@@ -362,7 +354,7 @@ try {
 	}
 
 	owner->begin_shutdown();
-	wait_for([&] { return owner->status().ShutdownComplete; }, "the course drains");
+	wait_for_state([&] { return owner->status().ShutdownComplete; }, "the course drains");
 	desktop.reset();
 	expect(e2e::remove_course_root(temporary), "the course removes its private root");
 	std::cout << (measureOnly ? "home-return-public-path:measured\n" : "home-return-public-path:pass\n");

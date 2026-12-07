@@ -10,6 +10,7 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/diagnostic_files.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "../support/window_system_mouse.hpp"
 #include "account_setup_course.hpp"
 #include "bpr/app/profile_desktop.hpp"
@@ -60,19 +61,7 @@ namespace {
 	using namespace bpr;
 	using bpr::tests::expect;
 
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage, const std::function<void()>& aDiagnostic = { }, const int aTimeoutMs = 20000)
-	{
-		QElapsedTimer elapsed;
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < aTimeoutMs) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		if (!aCondition() && aDiagnostic) {
-			aDiagnostic();
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	/// Lets the event loop run for a while, as a person waiting would.
 	void pause(const int aMilliseconds)
@@ -238,7 +227,7 @@ namespace {
 		// The capture can settle layout or a refreshed proxy mapping. Locate
 		// the row on both sides of it, retaining values rather than an index.
 		// A changed position or selection needs a new frame at that position.
-		wait_for([&] {
+		wait_for_state([&] {
 			// wait_for rechecks a successful predicate; the captured result
 			// is already a value, so keep the first verified frame.
 			if (ready) {
@@ -263,7 +252,7 @@ namespace {
 			ready  = true;
 			return true;
 		},
-				 "the Home row has the same layout and selection across its captured frame");
+					   "the Home row has the same layout and selection across its captured frame");
 		if (frames > 1U) {
 			std::cerr << "HOME_FRAME_RETAKEN frames=" << frames << '\n';
 		}
@@ -278,7 +267,7 @@ namespace {
 		auto elapsed = QElapsedTimer{ };
 		elapsed.start();
 		auto initialHeight = -1;
-		wait_for([&] {
+		wait_for_state([&] {
 			const auto row = aRow();
 			if (row.View == nullptr || !row.Index.isValid()) {
 				return false;
@@ -289,7 +278,7 @@ namespace {
 			const auto at = row.View->visualRect(row.Index).center();
 			return row.View->viewport()->visibleRegion().contains(at);
 		},
-				 "the Home mouse target settles inside the visible viewport");
+					   "the Home mouse target settles inside the visible viewport");
 		if (initialHeight == 0) {
 			const auto row = aRow();
 			std::cerr << "HOME_LAYOUT_READY waited_ms=" << elapsed.elapsed() << " initial_viewport_height=" << initialHeight
@@ -359,10 +348,10 @@ try {
 				owner = *aResult;
 			}
 		});
-	wait_for([&] { return terminal; }, "profile owner startup completes");
+	wait_for_state([&] { return terminal; }, "profile owner startup completes");
 	expect(owner != nullptr, "profile owner admitted");
 	owner->show();
-	wait_for([&] { return owner->windows().size() == 1U; }, "the window is admitted");
+	wait_for_state([&] { return owner->windows().size() == 1U; }, "the window is admitted");
 	auto* const window = owner->window(owner->windows().front());
 	window->resize(1100, 760);
 
@@ -373,15 +362,15 @@ try {
 		plan.Way    = cliCourse ? core::account_setup_way::github_cli : core::account_setup_way::browser;
 		auto driver = e2e::account_setup_driver{ *window, std::move(plan) };
 		driver.begin();
-		wait_for([&] { return window->session_panel()->status() == core::github_status::session_ready && !window->account_setup()->isVisible(); },
-				 "Home sign-in reaches an account session and leaves the setup");
+		wait_for_state([&] { return window->session_panel()->status() == core::github_status::session_ready && !window->account_setup()->isVisible(); },
+					   "Home sign-in reaches an account session and leaves the setup");
 	}
 	window->open_repository_addition();
-	wait_for([&] { return window->repository_addition_draft()->isVisible() && window->saved_repository_name()->isEnabled(); }, "Settings opens the new-repository card");
+	wait_for_state([&] { return window->repository_addition_draft()->isVisible() && window->saved_repository_name()->isEnabled(); }, "Settings opens the new-repository card");
 	window->saved_repository_name()->setText(QStringLiteral("octo-org/review-repository"));
 	window->repository_addition_draft()->findChild<QPushButton*>(QStringLiteral("repositoryAdditionAdd"))->click();
-	wait_for([&] { return !window->repository_addition_draft()->isVisible() && row_of(*window, served_name).View != nullptr && row_of(*window, failing_name).View != nullptr; },
-			 "the saved repository's two pull requests are on Home");
+	wait_for_state([&] { return !window->repository_addition_draft()->isVisible() && row_of(*window, served_name).View != nullptr && row_of(*window, failing_name).View != nullptr; },
+				   "the saved repository's two pull requests are on Home");
 	window->settings()->hide();
 	window->home_action()->trigger();
 	QApplication::processEvents();
@@ -407,8 +396,8 @@ try {
 		const auto discovery = [&] { return app::detail::github_application_fixture_access::personal_discovery_evidence(*owner); };
 		window->choose_home(true);
 		QApplication::processEvents();
-		wait_for([&] { return window->queue_refresh_action()->isEnabled() && discovery().Status.State == application::queue_discovery_state::current && discovery().Quiescent; },
-				 "Home is current before the open");
+		wait_for_state([&] { return window->queue_refresh_action()->isEnabled() && discovery().Status.State == application::queue_discovery_state::current && discovery().Quiescent; },
+					   "Home is current before the open");
 		const auto before           = discovery().Statistics;
 		const auto cancelledBefore  = delay->Cancelled.load();
 		delay->RetainedMilliseconds = retained_hold_ms;
@@ -421,11 +410,11 @@ try {
 			}
 			expect(window->queue_refresh_action()->isEnabled(), "Home can refresh");
 			window->queue_refresh_action()->trigger();
-			wait_for([&] { return discovery().Status.State == application::queue_discovery_state::refreshing; }, "the refresh begins");
+			wait_for_state([&] { return discovery().Status.State == application::queue_discovery_state::refreshing; }, "the refresh begins");
 		};
 		if (aRefreshFirst) {
 			refresh();
-			wait_for([&] { return discovery().Statistics.Submitted > before.Submitted; }, "the refresh's retained read is on the wire");
+			wait_for_state([&] { return discovery().Statistics.Submitted > before.Submitted; }, "the refresh's retained read is on the wire");
 			pause(2000);
 		}
 		delay->Milliseconds         = delay_ms;
@@ -440,11 +429,11 @@ try {
 		}
 		// [[BPR-2216]]. Home chosen to refresh while it opened: the review
 		// arrives behind Home, with Return.
-		wait_for([&] {
+		wait_for_state([&] {
 			cancelledSeen = cancelledSeen || window->session_panel()->status() == core::github_status::pull_request_cancelled;
 			return window->session_panel()->status() == core::github_status::pull_request_ready && (!window->showing_home() || window->home_action_returns()); },
-				 "the pull request opens", [&] { std::cerr << "status=" << static_cast<int>(window->session_panel()->status()) << " cancelled=" << delay->Cancelled.load() - cancelledBefore << '\n'; },
-				 static_cast<int>(2U * retained_hold_ms));
+					   "the pull request opens", [&] { std::cerr << "status=" << static_cast<int>(window->session_panel()->status()) << " cancelled=" << delay->Cancelled.load() - cancelledBefore << '\n'; },
+					   static_cast<int>(2U * retained_hold_ms));
 		std::cerr << "opened " << aName << (aRefreshFirst ? " after" : " before") << " a refresh in " << opening.elapsed() << " ms; refreshing="
 				  << (discovery().Status.State == application::queue_discovery_state::refreshing) << " submitted=" << discovery().Statistics.Submitted - before.Submitted
 				  << " answered=" << discovery().Statistics.Answered - before.Answered << " preempted=" << discovery().Statistics.Preempted - before.Preempted << '\n';
@@ -453,7 +442,7 @@ try {
 		expect(opening.elapsed() < static_cast<qint64>(openBound), "without waiting for the refresh's retained read");
 		delay->Milliseconds         = 0U;
 		delay->RetainedMilliseconds = 0U;
-		wait_for([&] { return discovery().Status.State == application::queue_discovery_state::current && discovery().Quiescent; }, "Home's refresh finishes", { }, 30000);
+		wait_for_state([&] { return discovery().Status.State == application::queue_discovery_state::current && discovery().Quiescent; }, "Home's refresh finishes", { }, 30000);
 	};
 	const auto refreshAfterOpen = [&] {
 		refreshBesideOpen(served_name, false);
@@ -463,7 +452,7 @@ try {
 		// [[BPR-1875]]. A CLI account's discovery reads on lanes of its own.
 		refreshAfterOpen();
 		owner->begin_shutdown();
-		wait_for([&] { return owner->status().ShutdownComplete; }, "the course drains");
+		wait_for_state([&] { return owner->status().ShutdownComplete; }, "the course drains");
 		{
 			const std::scoped_lock lock{ delay->ReadLogMutex };
 			const auto&            reads = delay->ReadLog;
@@ -512,7 +501,7 @@ try {
 		// [[BPR-1843]]. The open review is Home's Active review card, above
 		// the lists; its Recently viewed row is an ordinary row, with no
 		// Reviewing tag and no Resume chip.
-		wait_for([&] { return recentRow() >= 0; }, "Recently viewed lists the open review");
+		wait_for_state([&] { return recentRow() >= 0; }, "Recently viewed lists the open review");
 		for (auto row = 0; row < recent->count(); ++row) {
 			expect(!recent->item(row)->data(qt::home_row_role::reviewing).toBool() && recent->item(row)->data(qt::home_row_role::row_action).toString().isEmpty()
 					   && recent->item(row)->data(qt::home_row_role::icon_action).toString() == QStringLiteral("Open on GitHub"),
@@ -529,7 +518,7 @@ try {
 		// click is made in the active window, as a hand's is, on the rows Home
 		// shows once it has settled.
 		window->activateWindow();
-		wait_for([&] { return window->isActiveWindow(); }, "the window is active");
+		wait_for_state([&] { return window->isActiveWindow(); }, "the window is active");
 		for (auto turn = 0; turn < 20; ++turn) {
 			QApplication::processEvents();
 		}
@@ -588,7 +577,7 @@ try {
 	delay->FailNumber   = failing;
 	for (const auto mode : modes) {
 		window->appearance_settings()->choose_mode(mode);
-		wait_for([&] { return owner->status().ProfileMode == mode; }, "the rendered appearance is accepted");
+		wait_for_state([&] { return owner->status().ProfileMode == mode; }, "the rendered appearance is accepted");
 		window->settings()->hide();
 		// Home is a toggle: with a review open behind it, triggering it while
 		// Home shows would leave Home. The course asks for Home itself.
@@ -648,7 +637,7 @@ try {
 		expect(row_lines(*window, servedRow()).contains(QStringLiteral("Opening #17…")), "Home over the opening, the row says Opening #17…");
 		expect(window->home_list()->open_view() == servedRow().View, "the double-clicked row's own list carries it");
 		expect(window->showing_home() && window->home_status_line()->isHidden(), "the row says it, so the band adds nothing");
-		wait_for([&] { return delay->Delayed.load() > delayedFirst; }, "the read reaches the slow transport");
+		wait_for_state([&] { return delay->Delayed.load() > delayedFirst; }, "the read reaches the slow transport");
 		QApplication::processEvents();
 		// [[BPR-1843]] [[BPR-2216]]. The opening is the Active review, the card
 		// under the bar, and the list follows it.
@@ -667,7 +656,7 @@ try {
 		expect(window->home_open()->State->Request == request, "a second double-click on the row being opened asks for nothing");
 
 		// ---- after the wait: the step, and Cancel --------------------------
-		wait_for([&] { return phase(*window) == core::home_open_phase::waiting; }, "after the core's wait the opening is waiting", { }, 3000);
+		wait_for_state([&] { return phase(*window) == core::home_open_phase::waiting; }, "after the core's wait the opening is waiting", { }, 3000);
 		QApplication::processEvents();
 		auto* const action = window->home_list()->open_action();
 		expect(action->isVisible() && action->text() == QStringLiteral("Cancel") && action->accessibleName() == QStringLiteral("Cancel opening %1").arg(QString::fromUtf8(served_name)),
@@ -682,7 +671,7 @@ try {
 		// ---- Cancel ---------------------------------------------------------
 		const auto cancelledBefore = delay->Cancelled.load();
 		action->click();
-		wait_for([&] { return !window->home_open().has_value() && delay->Cancelled.load() > cancelledBefore; }, "Cancel stops the read on the wire and Home is quiet again");
+		wait_for_state([&] { return !window->home_open().has_value() && delay->Cancelled.load() > cancelledBefore; }, "Cancel stops the read on the wire and Home is quiet again");
 		expect(window->showing_home() && window->session_panel()->status() == core::github_status::pull_request_cancelled, "a cancelled opening stays on Home");
 		expect(!action->isVisible() && window->home_list()->row_delegate()->open().Phase == qt::home_row_open_phase::none, "the row is itself again");
 		expect(factsAligned(), "cancelling keeps the Home row's facts aligned");
@@ -692,7 +681,7 @@ try {
 		const auto failingFacts = rowFacts(failing_name);
 		double_click(row_of(*window, failing_name));
 		expect(phase(*window) == core::home_open_phase::opening && window->home_list()->row_delegate()->open().Identity == QString::fromUtf8(failing_name), "the failing row is opening at once");
-		wait_for([&] { return phase(*window) == core::home_open_phase::failed; }, "the failing read fails after its wait", { }, 15000);
+		wait_for_state([&] { return phase(*window) == core::home_open_phase::failed; }, "the failing read fails after its wait", { }, 15000);
 		QApplication::processEvents();
 		expect(window->showing_home() && action->isVisible() && action->text() == QStringLiteral("Retry"), "the failed row offers Retry");
 		const auto retryFacts = rowFacts(failing_name);
@@ -707,7 +696,7 @@ try {
 		action->click();
 		expect(phase(*window) == core::home_open_phase::opening && window->home_open()->State->Request != failedRequest,
 			   "Retry asks for the same pull request again, in the same turn");
-		wait_for([&] { return phase(*window) == core::home_open_phase::failed; }, "the retried read fails again", { }, 15000);
+		wait_for_state([&] { return phase(*window) == core::home_open_phase::failed; }, "the retried read fails again", { }, 15000);
 
 		// ---- the Home bar: said in the status band --------------------------
 		// [[BPR-2216]]. Measured from where Home stands now: a review let go
@@ -725,13 +714,13 @@ try {
 		expect(activity != nullptr && activity->isVisible(), "the bar says in the bar that what it was given is opening");
 		expect(listTop() == bandList && barTop() == quietBar, "the band docked at Home's foot moves neither the bar nor the list; list " + std::to_string(bandList) + " -> " + std::to_string(listTop()) + " bar " + std::to_string(quietBar) + " -> " + std::to_string(barTop()) + " landing " + std::to_string(static_cast<int>(window->home_landing()->state())) + " visible " + std::to_string(window->home_landing()->isVisible()));
 		expect(window->home_status_line()->mapTo(window->home_page(), QPoint{ }).y() > listTop(), "the band stands under the list");
-		wait_for([&] { return phase(*window) == core::home_open_phase::waiting; }, "the bar's opening waits", { }, 3000);
+		wait_for_state([&] { return phase(*window) == core::home_open_phase::waiting; }, "the bar's opening waits", { }, 3000);
 		QApplication::processEvents();
 		expect(window->home_open_cancel_button()->isVisible() && window->home_open_notice()->text().startsWith(QStringLiteral("Opening octo-org/review-repository#18: ")),
 			   "the band names the step and offers Cancel");
 		renders(QStringLiteral("bar-waiting"));
 		window->home_open_cancel_button()->click();
-		wait_for([&] { return !window->home_open().has_value(); }, "the band's Cancel stops the bar's opening");
+		wait_for_state([&] { return !window->home_open().has_value(); }, "the band's Cancel stops the bar's opening");
 		QApplication::processEvents();
 		expect(window->home_status_line()->isHidden(), "a cancelled opening leaves the band quiet");
 		expect(activity->isHidden(), "and the bar quiet");
@@ -778,7 +767,7 @@ try {
 		expect(phase(*window) == core::home_open_phase::opening && window->home_list()->row_delegate()->open().Identity == QString::fromUtf8(served_name)
 				   && window->home_list()->row_delegate()->open().Phase == qt::home_row_open_phase::opening && !window->showing_home(),
 			   "in the same turn as Return, the row is opening and its page is shown ([[BPR-2216]])");
-		wait_for([&] { return !window->showing_home() && window->session_panel()->status() == core::github_status::pull_request_ready; }, "the slow read opens the pull request", { }, 20000);
+		wait_for_state([&] { return !window->showing_home() && window->session_panel()->status() == core::github_status::pull_request_ready; }, "the slow read opens the pull request", { }, 20000);
 		expect(!window->home_open().has_value(), "a loaded read leaves nothing for Home to say");
 		window->home_action()->trigger();
 		QApplication::processEvents();
@@ -799,7 +788,7 @@ try {
 	delay->Milliseconds = 0U;
 	for (const auto mode : { core::appearance_mode::high_contrast_light, core::appearance_mode::high_contrast_dark }) {
 		window->appearance_settings()->choose_mode(mode);
-		wait_for([&] { return owner->status().ProfileMode == mode; }, "the rendered appearance is accepted");
+		wait_for_state([&] { return owner->status().ProfileMode == mode; }, "the rendered appearance is accepted");
 		window->settings()->hide();
 		window->choose_home(true);
 		QApplication::processEvents();
@@ -821,34 +810,34 @@ try {
 		QApplication::processEvents();
 		// [[BPR-1848]]. Coming back to Home reads the row left first; the
 		// course starts once that read has ended.
-		wait_for([&] { return window->queue_refresh_action()->isEnabled() && discovery().Status.State == application::queue_discovery_state::current && discovery().Quiescent; },
-				 "Home's refresh is available and Home is current");
+		wait_for_state([&] { return window->queue_refresh_action()->isEnabled() && discovery().Status.State == application::queue_discovery_state::current && discovery().Quiescent; },
+					   "Home's refresh is available and Home is current");
 		const auto before            = discovery().Statistics;
 		delay->DiscoveryMilliseconds = discovery_hold_ms;
 		window->queue_refresh_action()->trigger();
 		// Two retained pull requests are read first, in one batched read
 		// ([[BPR-1680]]), then the repository's two searches, which the slow
 		// network holds.
-		wait_for([&] { return discovery().Statistics.Submitted >= before.Submitted + 3U; }, "Home's refresh reaches its searches");
+		wait_for_state([&] { return discovery().Statistics.Submitted >= before.Submitted + 3U; }, "Home's refresh reaches its searches");
 		pause(300);
 		expect(discovery().Status.State == application::queue_discovery_state::refreshing && discovery().Statistics.Answered == before.Answered + 1U,
 			   "Home is still loading, its searches held on the wire");
 		// [[BPR-1848]]. Its rows are no longer greyed while it loads.
 		// [[BPR-2216]]: the status bar alone says Home refreshes.
-		wait_for([&] { return !window->pending_veils().HomeList->busy() && (window->refresh_freshness_label()->text().startsWith(QStringLiteral("Refreshing")) || window->refresh_freshness_label()->text().startsWith(QStringLiteral("Updating"))); }, "and only the status bar says it is refreshing", { }, 3000);
+		wait_for_state([&] { return !window->pending_veils().HomeList->busy() && (window->refresh_freshness_label()->text().startsWith(QStringLiteral("Refreshing")) || window->refresh_freshness_label()->text().startsWith(QStringLiteral("Updating"))); }, "and only the status bar says it is refreshing", { }, 3000);
 		QElapsedTimer opening;
 		opening.start();
 		double_click(row_of(*window, failing_name));
 		expect(phase(*window) == core::home_open_phase::opening, "a row opens at once while Home loads");
 		expect(app::detail::github_application_fixture_access::personal_discovery_evidence(*owner).Statistics.Preempted == before.Preempted + 2U,
 			   "in the same turn, Home's two reads in flight give way");
-		wait_for([&] { return !window->showing_home() && window->session_panel()->status() == core::github_status::pull_request_ready; },
-				 "the pull request opens", { }, static_cast<int>(2U * discovery_hold_ms));
+		wait_for_state([&] { return !window->showing_home() && window->session_panel()->status() == core::github_status::pull_request_ready; },
+					   "the pull request opens", { }, static_cast<int>(2U * discovery_hold_ms));
 		std::cerr << "opened while Home loaded in " << opening.elapsed() << " ms\n";
 		expect(opening.elapsed() < static_cast<qint64>(discovery_hold_ms / 2U), "without waiting behind Home's searches");
 		expect(discovery().Status.State == application::queue_discovery_state::refreshing, "Home's refresh is still running");
 		delay->DiscoveryMilliseconds = 0U;
-		wait_for([&] { return discovery().Status.State == application::queue_discovery_state::current; }, "Home's refresh resumes and finishes", { }, 30000);
+		wait_for_state([&] { return discovery().Status.State == application::queue_discovery_state::current; }, "Home's refresh resumes and finishes", { }, 30000);
 		const auto after = discovery().Statistics;
 		expect(after.Resubmitted == before.Resubmitted + 2U && after.Failed == before.Failed && after.CancelledRequests == before.CancelledRequests,
 			   "the searches that gave way were asked again, and nothing failed");
@@ -861,7 +850,7 @@ try {
 	Announcements       = nullptr;
 	delay->Milliseconds = 0U;
 	owner->begin_shutdown();
-	wait_for([&] { return owner->status().ShutdownComplete; }, "the course drains");
+	wait_for_state([&] { return owner->status().ShutdownComplete; }, "the course drains");
 	desktop.reset();
 	// [[BPR-1875]]. The reads this course cancelled were the ones Cancel
 	// stopped, and the file says so.

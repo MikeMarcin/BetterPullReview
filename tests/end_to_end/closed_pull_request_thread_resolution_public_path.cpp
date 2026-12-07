@@ -7,6 +7,7 @@
 
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/scratch_directory.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/github_conversation_model.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
@@ -35,16 +36,7 @@ namespace {
 
 	constexpr auto thread_identity = std::string_view{ "review-thread:PRRT_fixture_1" };
 
-	void wait_for(const std::function<bool()>& aCondition, const char* aMessage)
-	{
-		auto elapsed = QElapsedTimer{ };
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 20000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	void run(const app::detail::github_public_path_fixture aFixture, const application::github_pull_request_state aState)
 	{
@@ -72,25 +64,25 @@ namespace {
 		const auto stop           = [&] {
 			if (owner) {
 				owner->begin_shutdown();
-				wait_for([&] { return owner->status().ShutdownComplete; }, "shutdown drains all owned effects and terminals");
+				wait_for_state([&] { return owner->status().ShutdownComplete; }, "shutdown drains all owned effects and terminals");
 				owner.reset();
 				QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 				QCoreApplication::processEvents();
 			}
 		};
 		try {
-			wait_for([&] { return ready && startup->is_quiescent(); }, "fixture startup completes");
+			wait_for_state([&] { return ready && startup->is_quiescent(); }, "fixture startup completes");
 			expect(owner != nullptr, "fixture application starts");
 			owner->show();
 			auto& window = owner->window();
 			window.resize(1280, 860);
 			window.github_connect_action()->trigger();
-			wait_for([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
+			wait_for_state([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
 			window.home_open_bar()->setText(QStringLiteral("octo-org/review-repository#17"));
 			window.home_open_action()->trigger();
-			wait_for([&] { return window.session_panel()->status() == core::github_status::pull_request_ready && window.github_refresh_action()->isEnabled(); },
-					 "the closed pull request's read completes");
-			wait_for([&] { return fixture_access::thread_resolution_evidence(*owner).HostComposed; }, "a write connection is composed for the closed pull request");
+			wait_for_state([&] { return window.session_panel()->status() == core::github_status::pull_request_ready && window.github_refresh_action()->isEnabled(); },
+						   "the closed pull request's read completes");
+			wait_for_state([&] { return fixture_access::thread_resolution_evidence(*owner).HostComposed; }, "a write connection is composed for the closed pull request");
 			const auto composed = fixture_access::thread_resolution_evidence(*owner);
 			expect(!composed.BindingOpen, "its binding says the pull request is not open");
 			expect(composed.ResolvesThreads, "it resolves threads");
@@ -103,8 +95,8 @@ namespace {
 			expect(!cards->comment_edit_offered(), "Edit is not offered on a comment of the closed pull request");
 			window.choose_modality(qt::review_modality::discuss);
 			QCoreApplication::processEvents();
-			wait_for([&] { return model->index_for_id(thread_identity).isValid() && cards->resolution_refusal() == core::thread_resolution_refusal::none; },
-					 "the thread is listed and nothing refuses its resolution");
+			wait_for_state([&] { return model->index_for_id(thread_identity).isValid() && cards->resolution_refusal() == core::thread_resolution_refusal::none; },
+						   "the thread is listed and nothing refuses its resolution");
 			const auto press = [&](const QString& aText) {
 				cards->open_thread(std::string{ thread_identity });
 				QCoreApplication::processEvents();
@@ -122,12 +114,12 @@ namespace {
 			};
 			expect(!resolved(), "the thread is read open");
 			expect(press(QStringLiteral("Resolve conversation")), "the open card offers Resolve conversation on the closed pull request");
-			wait_for([&] { return fixture_access::thread_resolution_evidence(*owner).Completions == 1U && resolved(); }, "the thread resolves through the port");
+			wait_for_state([&] { return fixture_access::thread_resolution_evidence(*owner).Completions == 1U && resolved(); }, "the thread resolves through the port");
 			expect(fixture_access::review_mutation_evidence(*owner).Resolutions == 1U, "exactly one resolution was asked of the provider");
 			// Pressed once: the condition is asked again after the wait.
 			auto reopenPressed = false;
-			wait_for([&] { return reopenPressed = reopenPressed || press(QStringLiteral("Unresolve conversation")); }, "the open card offers Unresolve conversation");
-			wait_for([&] { return fixture_access::thread_resolution_evidence(*owner).Completions == 2U && !resolved(); }, "the thread reopens through the port");
+			wait_for_state([&] { return reopenPressed = reopenPressed || press(QStringLiteral("Unresolve conversation")); }, "the open card offers Unresolve conversation");
+			wait_for_state([&] { return fixture_access::thread_resolution_evidence(*owner).Completions == 2U && !resolved(); }, "the thread reopens through the port");
 			const auto settled = fixture_access::thread_resolution_evidence(*owner);
 			expect(settled.Refusals == 0U && settled.Failures == 0U && settled.Gestures == 2U, "neither gesture was refused or failed");
 			const auto mutations = fixture_access::review_mutation_evidence(*owner);

@@ -2,6 +2,7 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/qt_ink_raster.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/adapters/sqlite/appearance_settings_store.hpp"
 #include "bpr/core/agent_configuration.hpp"
 #include "bpr/core/appearance_contrast.hpp"
@@ -61,16 +62,7 @@ namespace {
 		return static_cast<std::size_t>(aRole);
 	}
 
-	void wait_for(const std::function<bool()>& aCondition, const std::string_view aMessage)
-	{
-		auto elapsed = QElapsedTimer{ };
-		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < 20'000) {
-			QApplication::processEvents();
-			QThread::msleep(1);
-		}
-		expect(aCondition(), aMessage);
-	}
+	using bpr::tests::wait_for_state;
 
 	auto legacy_palette(const core::appearance_variant aVariant) -> core::appearance_palette
 	{
@@ -232,26 +224,26 @@ namespace {
 		auto& window = aApplication.window();
 		window.resize(1440, 1100);
 		window.github_connect_action()->trigger();
-		wait_for([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
+		wait_for_state([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
 		window.home_open_bar()->setText(QStringLiteral("bpr-fixtures/cpp-identifiers#72"));
 		window.home_open_action()->trigger();
-		wait_for([&] { return window.showing_overview() && window.overview_page()->projection().has_value(); }, "synthetic pull request opens on Overview");
+		wait_for_state([&] { return window.showing_overview() && window.overview_page()->projection().has_value(); }, "synthetic pull request opens on Overview");
 		auto step  = app::detail::course_modality_step{ };
 		step.Needs = app::detail::course_surfaces{ .Comparison = true, .FilesDrawer = true };
-		wait_for([&] { return access::enter_course_modality(aApplication, step) != app::detail::course_modality_result::pending; }, "course enters visible Review comparison");
+		wait_for_state([&] { return access::enter_course_modality(aApplication, step) != app::detail::course_modality_result::pending; }, "course enters visible Review comparison");
 		window.next_file_action()->trigger();
-		wait_for([&] {
+		wait_for_state([&] {
 			const auto* surface = window.comparison_surface();
 			return surface->current_result() && !surface->geometry_pending() && surface->token_spans(core::diff_side::left) && surface->token_spans(core::diff_side::right);
 		},
-				 "installed Git/cache actor supplies both blobs, classification and measured comparison");
+					   "installed Git/cache actor supplies both blobs, classification and measured comparison");
 		expect(window.comparison_surface()->right_pane()->toPlainText().contains(QStringLiteral("changed = 2")) && window.comparison_surface()->left_pane()->toPlainText().contains(QStringLiteral("changed = 1")), "both actual Git endpoints are displayed");
 		for (auto* action : { window.repositories_drawer_toggle_action(), window.files_drawer_toggle_action(), window.conversations_drawer_toggle_action(), window.line_details_action() }) {
 			if (action->isChecked()) {
 				action->trigger();
 			}
 		}
-		wait_for([&] { return !window.comparison_surface()->geometry_pending() && window.comparison_surface()->left_pane()->viewport()->width() > 500; }, "public drawer controls give both panes room for qualified names");
+		wait_for_state([&] { return !window.comparison_surface()->geometry_pending() && window.comparison_surface()->left_pane()->viewport()->width() > 500; }, "public drawer controls give both panes room for qualified names");
 	}
 
 	struct ink_reading
@@ -384,7 +376,7 @@ namespace {
 	{
 		auto* panel = aApplication.window().appearance_settings();
 		try {
-			wait_for([&] { return panel->preview_palette() && *panel->preview_palette() == aPalette && panel->keep_changes_button(); }, "real host validates and previews exact palette");
+			wait_for_state([&] { return panel->preview_palette() && *panel->preview_palette() == aPalette && panel->keep_changes_button(); }, "real host validates and previews exact palette");
 		} catch (...) {
 			std::cerr << "preview-status:" << panel->status_text().toStdString() << ":variant=" << static_cast<int>(*panel->resolved_variant()) << ":has-preview=" << panel->preview_palette().has_value() << '\n';
 			if (panel->preview_palette()) {
@@ -398,7 +390,7 @@ namespace {
 		}
 
 		panel->keep_changes_button()->click();
-		wait_for([&] { return !panel->preview_palette() && panel->adopted().Palettes[static_cast<std::size_t>(*panel->resolved_variant())].Palette == aPalette; }, "Keep changes commits exact palette through host");
+		wait_for_state([&] { return !panel->preview_palette() && panel->adopted().Palettes[static_cast<std::size_t>(*panel->resolved_variant())].Palette == aPalette; }, "Keep changes commits exact palette through host");
 	}
 
 	/// [[BPR-2283]]. A theme file dropped onto the window opens Import
@@ -418,7 +410,7 @@ namespace {
 		QApplication::sendEvent(&window, &drop);
 		expect(enter.isAccepted() && drop.isAccepted(), "the window takes the dropped theme file");
 		auto* dialog = static_cast<qt::agent_configuration_import_dialog*>(nullptr);
-		wait_for([&] {
+		wait_for_state([&] {
 			for (auto* const widget : QApplication::topLevelWidgets()) {
 				if (auto* const found = dynamic_cast<qt::agent_configuration_import_dialog*>(widget); found != nullptr && found->isVisible()) {
 					dialog = found;
@@ -426,13 +418,13 @@ namespace {
 			}
 			return dialog != nullptr;
 		},
-				 "the import dialog opens with the dropped theme");
+					   "the import dialog opens with the dropped theme");
 		const auto variant = static_cast<std::size_t>(*panel->resolved_variant());
 		if (dialog->theme_plan() && dialog->theme_plan()->Standing == core::import_standing::unchanged) {
 			// Already these colours: Same as yours, nothing to choose.
 			expect(panel->adopted().Palettes[variant].Palette == aPalette, "an unchanged theme is the palette already kept");
 			dialog->reject();
-			wait_for([&] { return !dialog->isVisible(); }, "Cancel closes the import");
+			wait_for_state([&] { return !dialog->isVisible(); }, "Cancel closes the import");
 			return;
 		}
 		if (dialog->theme_choice() != std::optional{ aPalette }) {
@@ -441,7 +433,7 @@ namespace {
 		expect(dialog->theme_choice() == std::optional{ aPalette }, "the real host fills and checks the exact palette before Import");
 		expect(!panel->preview_palette(), "nothing is previewed or kept before Import");
 		dialog->apply_button()->click();
-		wait_for([&] { return panel->adopted().Palettes[variant].Palette == aPalette; }, "Import keeps the exact palette through the host");
+		wait_for_state([&] { return panel->adopted().Palettes[variant].Palette == aPalette; }, "Import keeps the exact palette through the host");
 	}
 
 	void edit_role(app::github_application& aApplication, const role aRole, const core::appearance_palette& aExpected)
@@ -466,7 +458,7 @@ namespace {
 		auto* panel = aApplication.window().appearance_settings();
 		for (std::size_t index = 0U; index < variants.size(); ++index) {
 			panel->choose_mode(modes[index]);
-			wait_for([&] { return panel->resolved_variant() == variants[index]; }, "selected theme owns colors and exchange");
+			wait_for_state([&] { return panel->resolved_variant() == variants[index]; }, "selected theme owns colors and exchange");
 			const auto beforeImport = panel->adopted();
 			const auto stem         = std::string{ core::stable_name(variants[index]) };
 			import_theme(aApplication, aRoot / (stem + (aImportNew ? "-new.bprsettings" : "-old.bprsettings")), aImportNew ? customized_palette(variants[index]) : imported_palette(variants[index]));
@@ -483,7 +475,7 @@ namespace {
 				edit_role(aApplication, role::syntax_enum_member, customized_palette(variants[index]));
 				const auto path = aRoot / (stem + "-new.bprsettings");
 				panel->request_theme_export(QString::fromStdString(path.string()));
-				wait_for([&] { return std::filesystem::exists(path); }, "real host atomically exports selected committed palette");
+				wait_for_state([&] { return std::filesystem::exists(path); }, "real host atomically exports selected committed palette");
 				const auto document = read_document(path);
 				expect(document.find("\"syntax_namespace\"") != std::string::npos && document.find("\"syntax_enum_member\"") != std::string::npos, "new export includes both stable identities");
 				const auto exported = core::decode_agent_configuration(document, { });
@@ -499,7 +491,7 @@ namespace {
 		std::unique_ptr<app::github_application> application;
 		bool                                     terminal = false;
 		auto                                     startup  = access::start(app::detail::github_public_path_fixture::cpp_identifiers_v1, options, [&](auto aResult) { terminal = true; if (aResult) { application = std::move(*aResult); } });
-		wait_for([&] { return terminal && startup->is_quiescent(); }, "public composition startup completes");
+		wait_for_state([&] { return terminal && startup->is_quiescent(); }, "public composition startup completes");
 		expect(application && application->status().AppearancePersistenceAvailable && application->status().AppearanceDurableWrites == 0U, "new OS process reads durable preferences without rewriting them");
 		application->show();
 		auto* panel = application->window().appearance_settings();
@@ -511,18 +503,18 @@ namespace {
 			const auto  right   = application->window().comparison_surface()->token_spans(core::diff_side::right);
 			for (std::size_t index = 0; index < 2U; ++index) {
 				panel->choose_mode(modes[index]);
-				wait_for([&] { return panel->resolved_variant() == variants[index]; }, "composed theme changes to exact Light or Dark variant");
+				wait_for_state([&] { return panel->resolved_variant() == variants[index]; }, "composed theme changes to exact Light or Dark variant");
 				QApplication::processEvents();
 				check_render(*application, variants[index]);
 			}
 			expect(application->status().ClassificationSubmissions == initial && application->window().comparison_surface()->current_result().get() == result && application->window().comparison_surface()->token_spans(core::diff_side::left) == left && application->window().comparison_surface()->token_spans(core::diff_side::right) == right, "theme changes repaint both panes without reclassification or comparison replacement");
 		} else {
-			wait_for([&] { return panel->adopted().Typography.Code.TabWidth == 8U; }, "asynchronous appearance restore publishes the durable record before it is judged");
+			wait_for_state([&] { return panel->adopted().Typography.Code.TabWidth == 8U; }, "asynchronous appearance restore publishes the durable record before it is judged");
 			check_stored(panel->adopted(), aPhase != "legacy");
 			if (aPhase == "legacy") {
 				for (std::size_t index = 0; index < variants.size(); ++index) {
 					panel->choose_mode(modes[index]);
-					wait_for([&] { return panel->resolved_variant() == variants[index]; }, "old palette resolves its own variant");
+					wait_for_state([&] { return panel->resolved_variant() == variants[index]; }, "old palette resolves its own variant");
 					expect(panel->colours()->value_text(role::syntax_namespace).contains(qt::to_presentation_color(qt::builtin_appearance_palette(variants[index])[at(role::syntax_namespace)]).name(), Qt::CaseInsensitive) && panel->colours()->value_text(role::syntax_enum_member).contains(qt::to_presentation_color(qt::builtin_appearance_palette(variants[index])[at(role::syntax_enum_member)]).name(), Qt::CaseInsensitive), "old stored/unstored palette displays each new built-in default without resetting old values");
 				}
 				check_stored(panel->adopted(), false);
@@ -532,7 +524,7 @@ namespace {
 			}
 		}
 		application->begin_shutdown();
-		wait_for([&] { return application->status().ShutdownComplete; }, "all host effects and durable writes drain before process exit");
+		wait_for_state([&] { return application->status().ShutdownComplete; }, "all host effects and durable writes drain before process exit");
 		application.reset();
 		std::cout << "cpp-identifier-phase:" << aPhase << ":pass\n";
 	}
