@@ -2,9 +2,10 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2348"
 title: "A custom agent's Check runs the program BetterPullReview found for that kind of agent, not the entry's own Program: a shim on the search path doubles the entry's arguments, and with nothing found the check says a program that exists is not found"
-status: "In Progress"
+status: "Parked"
 rfcs: []
 depends_on: []
+parked_on: "human-review"
 priority: "P1"
 platforms: ["mac", "win", "linux"]
 metadata: {"kind":"defect","reservation":"docs/issues/_reservations/BPR-2348--BPR-2348--17d67a588ab5.json","found_by":"owner, 2026-11-21, build 74 on macOS: a custom Codex (JSONL) agent whose Program is a corporate sandbox launcher's command-line binary (arguments `--no-extra-output`, `--codex`) failed Check with the launcher's 'must be the first argument' error. The same probe command passed twelve times from a terminal, with the app's environment, descriptors and process group reproduced. The check had run a shim found on the search path instead. Started from a terminal, the app then found no Codex program and the check said 'Not found'","related_cards":["BPR-1753","BPR-1769","BPR-1859","BPR-2051","BPR-2305","BPR-2320"],"related_rfcs":["RFC-BPR-0092"]}
@@ -251,3 +252,12 @@ on an entry with its own Program.
   scripts/verify_documentation.py --root .`.
 - Owner step: pending. It needs the corporate Mac and its launcher.
 
+## Parked on human-review (2026-12-07)
+
+AC1 to AC5 pass at `1260584c9` (merged by `495c65d89`). The owner step needs
+the corporate Mac and its launcher, which only the owner has. One question:
+
+> On the corporate Mac, with a build holding `1260584c9`, start the app from
+> the Dock and then from a terminal. Each time, does Check all pass for both
+> launcher agents in either order, with the Codex agent's details naming the
+> launcher's own path? Accept or Reject.

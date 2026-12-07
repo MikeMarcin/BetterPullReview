@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2133"
 title: "Bound the common initial review-load GUI latency"
-status: "In Progress"
+status: "Parked"
 rfcs: ["RFC-BPR-0038"]
 depends_on: []
+parked_on: "human-review"
 priority: "P1"
 platforms: ["linux", "win", "mac"]
-metadata: {"reservation":"docs/issues/_reservations/BPR-2133--BPR-2134--55002d8d830d.json","mandate_revision":"linux-release-blockers-r1","source_baseline":"6efba00e1afbf874c88c7e5de2623a33528ff36f","milestone_plan":{"id":"linux-release-blockers-r1","path":"docs/rfcs/plans/linux-release-blockers-r1/milestone-plan.json"}}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2133--BPR-2134--55002d8d830d.json","mandate_revision":"linux-release-blockers-r1","source_baseline":"6efba00e1afbf874c88c7e5de2623a33528ff36f","milestone_plan":{"id":"linux-release-blockers-r1","path":"docs/rfcs/plans/linux-release-blockers-r1/milestone-plan.json"},"related_cards":["BPR-2526"]}
 acceptance: []
 ---
 
@@ -41,3 +42,16 @@ for release on that basis.
 
 Verdict: **STILL-VALID**. The owner conditionally waived the latency misses on 2026-11-12, and the diagnosis is 'held'. In Progress with no active work contradicts that; Backlog or Parked would fit.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Parked on human-review (2026-12-07)
+
+The owner, 2026-11-12: "Are the only remaining blockers latency? If so waive
+them." The six optimized Linux initial-load input misses are conditionally
+waived, and the diagnosis is held, so nothing is being worked here. The
+newer Windows Release large-review timing misses are carded separately as
+[[BPR-2526]]; any later diagnosis should look at both together. One
+question, for when the owner wants this taken up again:
+
+> Should the held initial-load latency diagnosis (AC1 to AC4, the six Linux
+> `paged_review_and_git_load` misses of 113 to 188 ms against 100 ms) be
+> resumed now? Accept to resume it, Reject to keep it held.

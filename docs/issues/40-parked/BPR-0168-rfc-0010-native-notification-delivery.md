@@ -2,9 +2,10 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-0168"
 title: "Confirm a native notification is delivered and its link opens the review"
-status: "Ready"
+status: "Parked"
 rfcs: []
 depends_on: ["BPR-0164","BPR-0169","BPR-0193","BPR-0223","BPR-0251"]
+parked_on: "human-review"
 metadata: {"origin_rfc":"RFC-BPR-0010","mandate_revision":"r4","deferral":"Standalone terminal-candidate native replay; accepted v006 evidence retained, not an RFC-0010 terminal gate.","triage_20261026":{"date":"2026-10-26","disposition":"updated","reason":"All five dependencies, including BPR-0169, are Done; the successor native review can be prepared."}}
 ---
 
@@ -305,3 +306,17 @@ the review. The card moves to Ready.
 
 Verdict: **STILL-VALID**. Ready since its 2026-10-26 triage; no commit since. Next step: bind a current build and ask one short Accept/Reject.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Parked on human-review (2026-12-07)
+
+All five dependencies are Done; what is left is the owner seeing the banner
+on a current build, because the accepted v006 executable predates many
+relinks. The agent's part, done when the look is batched: bind a current
+tests-on build, confirm its executable differs from v006
+(`sha256:10899f24…1b28`), and freeze it with the v006 operator procedure as
+a wizard. One question:
+
+> On the frozen build, after allowing notifications and triggering the queue
+> item, did a macOS banner appear that names the review and shows no source
+> line or comment text, and did clicking it select that review? Accept or
+> Reject.

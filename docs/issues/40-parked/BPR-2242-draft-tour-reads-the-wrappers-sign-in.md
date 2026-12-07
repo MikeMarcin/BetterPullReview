@@ -2,9 +2,10 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2242"
 title: "Draft Tour signs in through a wrapper as Ask in the Agent tab does"
-status: "In Progress"
+status: "Parked"
 rfcs: []
 depends_on: []
+parked_on: "human-review"
 priority: "P1"
 platforms: ["mac", "win", "linux"]
 metadata: {"kind":"defect","origin":"owner report, 2026-11-16, on the shipped 0.5.0 prerelease (v0.5.0-build.61, ee0ea7c9c)","reservation":"docs/issues/_reservations/BPR-2242--BPR-2242--9e4b933a1bf9.json","related":["BPR-1375","BPR-2142","BPR-2178"],"acceptance":["BPR-2242:parity","BPR-2242:words","BPR-2242:owner-retry"]}
@@ -110,3 +111,13 @@ open until the owner retries Draft Tour on a build that holds `73a2a7420`.
 - **BPR-2242:owner-retry** The owner, on a build with this fix, with their
   wrapper agent chosen in the footer picker and a pull request open, clicks
   Draft Tour on the Tour tab and gets a draft. Pending.
+
+## Parked on human-review (2026-12-07)
+
+`BPR-2242:parity` and `BPR-2242:words` pass; the owner kept the
+user-settings decision on 2026-11-17. Only `BPR-2242:owner-retry` remains,
+through the owner's own wrapper. One question:
+
+> On a build holding `73a2a7420`, with your wrapper agent chosen in the footer
+> picker and a pull request open, does Draft Tour on the Tour tab produce a
+> draft? Accept or Reject.

@@ -1,11 +1,12 @@
 ---
 schema: "implement-rfc.card.v1"
 id: "BPR-2115"
-title: "Name a tour chat session instead of showing its number"
-status: "Backlog"
+title: "Ask the owner whether an unnamed chat session should take the agent's own title"
+status: "Parked"
 rfcs: ["RFC-BPR-0100"]
 metadata: {"reservation":"docs/issues/_reservations/BPR-2115--BPR-2115--595cd4a2b09f.json","origin":"owner feedback note on RFC-BPR-0100-chat-lower-edge, session c46887c9, 2026-11-11","related_cards":["BPR-1995"]}
 depends_on: []
+parked_on: "human-review"
 ---
 
 # Name a tour chat session instead of showing its number
@@ -19,11 +20,13 @@ session number can we get the name/title of the session from the agent?
 Maybe that title wouldn't be good I dunno. Being able to name it like vscode
 let's you would be cool."
 
-## Today
+## Today (2026-12-07)
 
-The tour side chat's Session menu shows the session's ordinal ("Session 3",
-[[BPR-1995]], `tour_side_chat.cpp`), counted from the stored sessions newest
-first. History lists the same sessions.
+"Session %1" is gone. `f2f8ba711` (RFC-BPR-0130) gave the Agent tab and the
+tour side chat one History menu whose session rows can be renamed. A row's
+title is the name the reviewer gave, otherwise the session's first question,
+otherwise "New session" (`core::agent_session_title`). The rename half of
+this card's scope, and its reach to Agent tab sessions, shipped there.
 
 ## Scope
 
@@ -53,3 +56,15 @@ amendment is written for it.
 
 Verdict: **STILL-VALID**. tour_side_chat.cpp:700 still shows 'Session %1'. The card holds its own open owner question (the agent's title or not).
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Parked on human-review (2026-12-07)
+
+Only the owner's open question is left, the one this card held since
+2026-11-11 ("Maybe that title wouldn't be good"). One question:
+
+> For a chat session you haven't renamed, should History show the agent's
+> own title for the session (where the agent reports one) instead of its
+> first question? Accept to build it, Reject to keep the first question.
+
+On Accept, this card returns to Backlog for the agent-title work and an
+RFC-BPR-0100 amendment; on Reject it closes.

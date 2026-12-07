@@ -386,7 +386,7 @@ request counts. Ubuntu's complete r5 build passes all original warnings as
 errors. Mac Option typing passes in 1.14 seconds and the actual GitHub provider
 course passes in 3.36 seconds; both changed test units pass focused tidy22.
 
-[BPR-1633](../issues/20-ready/BPR-1633-keep-one-native-insights-application-menu-item.md)
+[BPR-1633](../issues/40-parked/BPR-1633-keep-one-native-insights-application-menu-item.md)
 loads the canonical frontend-design skill and preserves the approved native
 Insights label, location, shortcut and profile action. One application-owned
 Cocoa item selects the existing QAction belonging to the actual current menu

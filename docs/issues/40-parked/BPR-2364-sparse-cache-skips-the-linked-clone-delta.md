@@ -207,3 +207,13 @@ hand, and the log shows `sparse=1` and a delta.
   [[BPR-1884]] covers the managed one).
 - The 36 s spent before the copy failed: the sibling seed card covers
   workspace speed.
+
+## Parked on human-review (2026-12-07)
+
+Already Parked on human-review. The owner deferred the check to a live
+release build on 2026-11-23. One question:
+
+> On the large repository, with a current release build, open a pull request
+> pushed after the linked clone's last fetch and ask a question. Is the
+> workspace made without a manual fetch, with the log showing `sparse=1` and
+> a delta? Accept or Reject.

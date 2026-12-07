@@ -32,3 +32,15 @@ implementation revision or passing result has been assigned. Follow the
 
 Verdict: **STILL-VALID**. Built (right-click entry; RFC-BPR-0118 ledger). AC06's look waited only for the Ask model, and RFC-BPR-0128 (Auto-Verified) keeps the entry as it is, so the look can be filed now.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Parked on human-review (2026-12-07)
+
+AC01 to AC05 pass. AC06 waited only for the Ask model, and RFC-BPR-0128
+(Auto-Verified) kept the entry as it is, so the look can be filed: a frozen
+tests-on build with the fixture agent, opened on a fixture whose draft
+comment sits on lines that take a suggestion. One question:
+
+> In the frozen build, right-click a draft comment and choose Suggest the
+> change. Do the control, an applied suggestion (Keep change, then Undo) and a
+> refused one with its reason all look and behave right? Accept, or Reject
+> with what to change.

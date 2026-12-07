@@ -147,3 +147,13 @@ or "Asking…" is, within a few seconds, before any question.
   not a visible defect.
 - Why the workspace was preparing: the sibling card on a sparse cache taken
   as complete.
+
+## Parked on human-review (2026-12-07)
+
+Already Parked on human-review. The owner deferred the check to a live
+release build on 2026-11-23. One question:
+
+> On the Mac, with a current release build and the launcher's Codex agent,
+> open a pull request whose workspace is still preparing and open the Model
+> menu before asking anything. Within a few seconds, does it list the models
+> or say "Asking…"? Accept or Reject.

@@ -2,9 +2,10 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1633"
 title: "Keep one native Insights application-menu item"
-status: "Ready"
+status: "Parked"
 rfcs: ["RFC-BPR-0038", "RFC-BPR-0086"]
 depends_on: []
+parked_on: "human-review"
 priority: "P1"
 platforms: ["mac"]
 metadata: {"assigned_implementer":"/root/release_repairs","mandate":"release-v030-coordinated-r1","baseline":"f6ba8f43e4477f60941dd24cdac4450ca68de911","milestone_plan":{"id":"release-v030-repairs","path":"docs/rfcs/plans/release-v030-repairs/milestone-plan.json"},"triage_20261026":{"date":"2026-10-26","disposition":"updated","reason":"The offscreen and native-unit courses pass on current source; only the isolated or attended foreground course remains."}}
@@ -112,3 +113,15 @@ leaving the card In Progress.
 
 Verdict: **STILL-VALID**. Only the foreground activation course is left, and it needs an isolated macOS session or a frozen build with a wizard.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Parked on human-review (2026-12-07)
+
+The offscreen and native-unit courses pass on current source (triage
+above). The remaining foreground application-menu course cannot run on the
+owner's desktop unattended, so it goes to the owner as a wizard on a frozen
+macOS build. One question:
+
+> In the frozen build, open two review windows, close them one at a time and
+> open one again. At every step, does the BetterPullReview menu hold exactly
+> one Insights item that opens Insights for the front window, greyed when no
+> window is open? Accept or Reject.

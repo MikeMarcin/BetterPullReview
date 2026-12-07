@@ -2,9 +2,10 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1676"
 title: "A promo fixture and repeatable promotional captures of the real window"
-status: "In Progress"
+status: "Parked"
 rfcs: []
 depends_on: []
+parked_on: "human-review"
 priority: "P2"
 platforms: ["mac"]
 metadata: {"kind":"tooling","origin":"Owner chat, 2026-10-20, redesigning betterpullreview.com","reservation":"docs/issues/_reservations/BPR-1676--BPR-1676--27572c2d2d15.json","owner_decision":{"date":"2026-10-20","fixture":"Build a promo fixture","desktop":"Desktop, only when asked"},"acceptance":["BPR-1676:fixture","BPR-1676:served","BPR-1676:capture","BPR-1676:skill","BPR-1676:owner-look"]}
@@ -56,3 +57,15 @@ in tests-enabled builds. The capture never records a screen region.
 
 Verdict: **STILL-VALID**. Built 2026-10-20 (9b9a4acc6); only BPR-1676:owner-look is left, with no activity since. In Progress contradicts that; Parked on human-review would fit.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Parked on human-review (2026-12-07)
+
+Built 2026-10-20 (`9b9a4acc6`); every criterion but `BPR-1676:owner-look`
+is met. That one is the owner's judgement, and the captures are taken only
+when the owner asks for them (the AGENTS.md desktop exception), so the
+capture and the question go together. One question:
+
+> Looking at the promotional stills (Review, Overview, Discuss, Threads) and
+> the demo recording that `scripts/capture_promo_assets.py --confirm-desktop`
+> made from the real window on the `promo-v1` fixture: are they good enough
+> to use? Accept, or Reject with what to change in the note.

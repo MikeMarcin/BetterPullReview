@@ -199,3 +199,13 @@ snapshot workspace: it answers too.
   (`agent_invocation_host.cpp`); no snapshot run's launch arguments were
   captured, since that needs the owner's wrapper. The fix does not depend
   on it, and the owner step covers both kinds.
+
+## Parked on human-review (2026-12-07)
+
+Already Parked on human-review. The run goes through the owner's own Claude
+launcher, which only the owner has. One question:
+
+> With the Claude entry that failed, the scratch grant on and a review skill
+> set for the repository, on a current release build: does Review this pull
+> request answer on a pull request whose workspace is a clone, and again on
+> one whose workspace is a snapshot? Accept or Reject.

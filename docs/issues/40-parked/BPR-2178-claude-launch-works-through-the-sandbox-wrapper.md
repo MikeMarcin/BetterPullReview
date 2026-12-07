@@ -2,9 +2,10 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2178"
 title: "Claude runs and Check work through the sandbox wrapper"
-status: "In Progress"
+status: "Parked"
 rfcs: ["RFC-BPR-0104"]
 depends_on: []
+parked_on: "human-review"
 priority: "P1"
 platforms: ["mac","linux","win"]
 metadata: {"reservation": "docs/issues/_reservations/BPR-2178--BPR-2178--ee5048d7ae4a.json", "origin": "owner's sandbox-wrapper harness audit, 2026-11-13 (claude-stream-json catalog v2, Claude Code 2.1.314); owner: \"Yes, file it\" (2026-11-14)"}
@@ -149,3 +150,13 @@ course and the owner's rerun remain open here.
   the real sandbox launcher on a build holding `7b9adf78a`: a chat answers,
   and Check passes with a version (or none) instead of failing. Only the real
   launcher and the owner's account can answer this.
+
+## Parked on human-review (2026-12-07)
+
+Delivered at `7b9adf78a` with its evidence above. Only the owner's rerun
+through the real sandbox launcher remains, and only the owner's launcher
+and account can answer it. One question:
+
+> On a build holding `7b9adf78a`, through the real sandbox launcher, does a
+> Claude chat answer and does Check pass (with a version or none) instead of
+> failing? Accept or Reject.
