@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2328"
 title: "List a conflicting pull request's files from a local merge check when the cache holds both sides"
-status: "Backlog"
+status: "In Progress"
 rfcs: []
 depends_on: ["BPR-2327"]
 priority: "P3"
