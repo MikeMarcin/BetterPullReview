@@ -548,6 +548,8 @@ namespace bpr::application {
 		search,
 		/// Request a review from `User` (`Login`), once.
 		request,
+		/// [[BPR-1809]]. Withdraw the open review request of `Login`, once.
+		remove,
 	};
 
 	/// \brief [[BPR-1804]]. Asks the provider about reviewers of the
@@ -562,6 +564,7 @@ namespace bpr::application {
 		/// The normalized query of a search (`core::normalize_reviewer_query`).
 		std::string Query;
 		/// The person a request names: GitHub's node identity and the login.
+		/// A removal names the login alone; REST withdraws by login.
 		std::string                                 User;
 		std::string                                 Login;
 		std::optional<review_mutation_live_binding> LiveBinding;

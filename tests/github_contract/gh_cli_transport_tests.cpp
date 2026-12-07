@@ -2604,6 +2604,27 @@ namespace {
 					const auto refused = transport.perform_review_mutation({ .Context = request.Context, .Wire = changed }, { }, { });
 					expect(std::holds_alternative<github_mutation_wire_error>(refused) && process.Calls == before, "a reviewer body naming another pull request never launches");
 				}
+				// [[BPR-1809]]. A removal is REST: `gh api --method DELETE` at
+				// the pull request's requested reviewers, the login in the JSON
+				// body on stdin, no witness, and a lost answer possibly sent.
+				auto remove      = ask;
+				remove.Operation = application::review_reviewer_operation::remove;
+				remove.User.clear();
+				const auto rest = compile_reviewer_request(remove, profile->server_contract());
+				expect(rest.has_value() && rest->Path.ends_with("/requested_reviewers") && rest->Method == http_method::delete_, "a removal compiles at the REST requested reviewers");
+				const auto launches = process.Calls;
+				const auto answered = transport.perform_review_mutation({ .Context = request.Context, .Wire = *rest }, { }, { });
+				const auto args     = gh_arguments(*process.LastRequest);
+				expect(std::holds_alternative<github_mutation_wire_success>(answered) && process.Calls == launches + 1U && args[0] == "api"
+						   && args[1] == rest->Path.substr(rest->Path.find("repos/")) && args[6] == "DELETE" && args.back() == "-"
+						   && process.LastRequest->StandardInput == R"({"reviewers":["sam"]})"
+						   && std::ranges::none_of(args, [](const std::string& aArgument) { return aArgument.find("\"sam\"") != std::string::npos; }),
+					   "a removal goes by gh api --method DELETE with the exact body on stdin, never in the arguments");
+				auto other         = *rest;
+				other.Body         = R"({"reviewers":["zed"]})";
+				const auto before  = process.Calls;
+				const auto refused = transport.perform_review_mutation({ .Context = request.Context, .Wire = other }, { }, { });
+				expect(std::holds_alternative<github_mutation_wire_error>(refused) && process.Calls == before, "a removal body naming another person never launches");
 			}
 			// [[BPR-1852]]. The draft-state read and both writes go the same
 			// way: fixed documents, exact bodies on stdin, no witness.

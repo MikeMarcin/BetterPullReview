@@ -261,6 +261,9 @@ RESOLVE_THREAD = "POST /graphql mutation ResolveThread"
 UNRESOLVE_THREAD = "POST /graphql mutation UnresolveThread"
 COMMENT_WRITE = f"POST {REVIEW_PULL_REQUEST_PATH}/comments"
 REVIEW_WRITE = f"POST {REVIEW_PULL_REQUEST_PATH}/reviews"
+REVIEWER_REMOVAL = f"DELETE {REVIEW_PULL_REQUEST_PATH}/requested_reviewers"
+# [[BPR-1809]]. The one DELETE that carries a body, and its exact length.
+REVIEWER_REMOVAL_BODY = b'{"reviewers":["octo-reviewer"]}'
 
 # Each course, request by request. GraphQL answers every document 200 and
 # accounts it to `graphql`; the REST reads answer 200 and the new review
@@ -288,6 +291,8 @@ REVIEW_COURSES: dict[str, tuple[ReviewExchange, ...]] = {
         ReviewExchange("PATCH /repos/octo-org/review-repository/pulls/comments/44", 200, b"{}", "core"),
         ReviewExchange(f"POST {REVIEW_PULL_REQUEST_PATH}/reviews/80/events", 200, b"{}", "core"),
         ReviewExchange(f"DELETE {REVIEW_PULL_REQUEST_PATH}/reviews/80", 200, b"{}", "core"),
+        # [[BPR-1809]]. A review request's removal: a DELETE with a body.
+        ReviewExchange(REVIEWER_REMOVAL, 200, b"{}", "core"),
     ),
     "mutation-graphql-witness-failure": (
         ReviewExchange(REPLY_TO_THREAD, 200, reply_answer(), "graphql"),
@@ -1097,7 +1102,14 @@ class LoopbackConnectTlsFixture:
         if self.scenario in REVIEW_COURSES:
             with self.observation.lock:
                 self.observation.exchange_keys.append(request.exchange_key())
-            if request.method in {"POST", "PUT", "PATCH"}:
+            if request.exchange_key() == REVIEWER_REMOVAL:
+                if (
+                    request.body_size != len(REVIEWER_REMOVAL_BODY)
+                    or one_header(request.headers, "content-type")
+                    != b"application/json"
+                ):
+                    self.observation.violate("review-exchange-delete-body")
+            elif request.method in {"POST", "PUT", "PATCH"}:
                 if (
                     request.body_size == 0
                     or one_header(request.headers, "content-type")

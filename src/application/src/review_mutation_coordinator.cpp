@@ -282,7 +282,8 @@ namespace bpr::application {
 		}
 		// [[BPR-1804]]. A review request belongs to the pull request, not to a
 		// commit: a moved head is acknowledged as for a description.
-		if (aOperation == review_reviewer_operation::request) {
+		// [[BPR-1809]]. So is a removal.
+		if (aOperation != review_reviewer_operation::search) {
 			if (auto confirmed = confirm_target(true, aStop); !confirmed) {
 				++Statistics.RefusedBeforeSubmit;
 				return std::unexpected(confirmed.error());

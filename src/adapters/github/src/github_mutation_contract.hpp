@@ -132,6 +132,10 @@ namespace bpr::adapters::github::detail {
 		/// [[BPR-1804]]. GraphQL: one review requested (`requestReviews`,
 		/// one user, `union:true`).
 		request_reviews,
+		/// [[BPR-1809]]. REST: one open review request withdrawn,
+		/// `DELETE /pulls/{n}/requested_reviewers` with the login in a JSON
+		/// body. GraphQL has no mutation that removes a request.
+		remove_requested_reviewers,
 		edit_review_body,
 		/// [[BPR-1852]]. GraphQL: the pull request's `isDraft`, `state` and
 		/// `viewerCanUpdate`, asked before its draft state is changed and once
@@ -624,7 +628,9 @@ namespace bpr::adapters::github::detail {
 	inline constexpr std::size_t maximum_reviewer_list_items = 100U;
 	/// \brief [[BPR-1804]]. Compiles `ObserveReviewers` for a search's
 	/// query, or `RequestReviews` for a request; refused for an unbound or
-	/// malformed request.
+	/// malformed request. [[BPR-1809]]. A removal compiles the REST
+	/// `DELETE .../pulls/{n}/requested_reviewers` with
+	/// `{"reviewers":[login]}`.
 	[[nodiscard]] auto compile_reviewer_request(
 		const application::review_reviewer_request& aRequest,
 		application::github_server_contract         aServer
@@ -632,7 +638,8 @@ namespace bpr::adapters::github::detail {
 		-> review_mutation_request_result;
 	/// \brief [[BPR-1804]]. The read a request is bound by before it is
 	/// written, and settled by after an ambiguous write: `ObserveReviewers`
-	/// for the person's login, with every guard the write has.
+	/// for the person's login, with every guard the write has. [[BPR-1809]].
+	/// A removal is bound and settled by the same read.
 	[[nodiscard]] auto compile_reviewer_observation_request(
 		const application::review_reviewer_request& aRequest,
 		application::github_server_contract         aServer
@@ -649,6 +656,13 @@ namespace bpr::adapters::github::detail {
 	/// A GraphQL refusal (no payload) is `target_unavailable`'s sibling,
 	/// `unexpected_body`: definitely not written.
 	[[nodiscard]] auto parse_reviewer_response(
+		const review_mutation_wire_response&        aResponse,
+		const application::review_reviewer_request& aExpected)
+		-> review_mutation_parse_result<core::reviewer_search_answer>;
+	/// \brief [[BPR-1809]]. A removal's REST answer, the pull request as
+	/// GitHub has it after: only the designated pull request, its author and
+	/// its open user requests (REST names no reviews, so `Reviewed` is empty).
+	[[nodiscard]] auto parse_reviewer_removal_response(
 		const review_mutation_wire_response&        aResponse,
 		const application::review_reviewer_request& aExpected)
 		-> review_mutation_parse_result<core::reviewer_search_answer>;
@@ -1193,6 +1207,16 @@ namespace bpr::adapters::github::detail {
 			-> std::expected<application::review_auto_merge_receipt, application::review_mutation_failure>;
 
 	private:
+		/// \brief [[BPR-1809]]. A removal after its read: nothing sent when
+		/// GitHub has no open request for the person, the REST removal sent
+		/// once, a refusal not retried, and an ambiguous outcome settled by
+		/// one read back (`aObserve`) that no longer lists them.
+		[[nodiscard]] auto remove_reviewer(
+			const application::review_reviewer_request&                                                               aRequest,
+			const core::reviewer_search_answer&                                                                       aBefore,
+			const std::function<std::expected<core::reviewer_search_answer, application::review_mutation_failure>()>& aObserve,
+			std::stop_token                                                                                           aStop)
+			-> std::expected<application::review_reviewer_receipt, application::review_mutation_failure>;
 		[[nodiscard]] auto observe_auto_merge(
 			const application::review_auto_merge_request& aRequest,
 			std::stop_token                               aStop)

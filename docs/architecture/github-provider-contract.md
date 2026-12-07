@@ -179,7 +179,11 @@ pull request and says its `isDraft`, `state` and `viewerCanUpdate`
 (`ObserveDraftState`) ([[BPR-1852]]). Those are the only
 GraphQL writes it admits; each
 body must equal its compiled form byte for byte, and one that differs is never
-launched.
+launched. GraphQL has no mutation that removes a review request, so a removal
+goes by REST: `gh api --method DELETE` at the pull request's
+`requested_reviewers` with `{"reviewers":[login]}` on standard input, after the
+same `ObserveReviewers` read, held to the same byte-for-byte rule
+([[BPR-1809]]).
 
 The reply widens what the CLI connection may write: until this card a user
 signed in through `gh` could not publish a reply. It goes exactly the native
@@ -962,8 +966,24 @@ BPR-Test #140, 2026-10-28), so the answer's `reviewRequests` is what the core
 believes: a person it does not list is said to be not added. A GraphQL
 refusal (`requestReviews: null`) is refused by the server; a lost or
 unreadable answer is settled by one read back, never a second write. No
-recovery record is kept: GitHub's list is the record. Removing a request and
-teams as reviewers are not offered yet.
+recovery record is kept: GitHub's list is the record.
+
+[[BPR-1809]]. An open request of a person is removed from People's roster or
+the picker. GraphQL has no mutation for it, so the write is REST
+`DELETE /repos/{owner}/{repo}/pulls/{n}/requested_reviewers` (under
+`/api/v3` on GHES 3.18) with the body `{"reviewers":[login]}` and
+`Content-Type: application/json`. The native connection sends it with
+`sendCustomRequest("DELETE", body)`, since `deleteResource` sends no body;
+the GitHub CLI connection with `gh api --method DELETE --input -`. It is a
+one-shot grant bound to that login; the coordinator confirms the target, the
+session reads `ObserveReviewers` for the login, and the core decides
+(`decide_reviewer_removal`: no open request, nothing is sent). One DELETE
+follows, answered 200 with the pull request, which must be the designated one;
+its `requested_reviewers` is what the core believes. A 4xx refusal is refused
+by the server and not read back; a lost or unreadable answer is settled by one
+read back that no longer lists the person, never a second write. No recovery
+record is kept. Teams as reviewers are not offered: they need an organization
+repository and `read:org`, and are split to their own card.
 
 [[BPR-1852]]. The pull request's author marks a draft ready for review, or
 converts an open pull request back to a draft, from Overview or the Pull

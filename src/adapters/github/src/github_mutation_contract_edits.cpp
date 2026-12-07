@@ -236,13 +236,13 @@ namespace bpr::adapters::github::detail {
 			const auto server  = Configuration.CredentialContext.Authority.ServerContract;
 			const auto observe = [&]() -> std::expected<core::reviewer_search_answer, application::review_mutation_failure> {
 				auto search = aRequest;
-				if (aRequest.Operation == application::review_reviewer_operation::request) {
+				if (aRequest.Operation != application::review_reviewer_operation::search) {
 					search.Operation = application::review_reviewer_operation::search;
 					search.Query     = aRequest.Login;
 					search.User.clear();
 					search.Login.clear();
 				}
-				const auto wire = aRequest.Operation == application::review_reviewer_operation::request
+				const auto wire = aRequest.Operation != application::review_reviewer_operation::search
 					? compile_reviewer_observation_request(aRequest, server)
 					: compile_reviewer_request(aRequest, server);
 				if (!wire.has_value()) {
@@ -271,6 +271,9 @@ namespace bpr::adapters::github::detail {
 			const auto before = observe();
 			if (!before.has_value()) {
 				return std::unexpected(before.error());
+			}
+			if (aRequest.Operation == application::review_reviewer_operation::remove) {
+				return remove_reviewer(aRequest, *before, observe, aStop);
 			}
 			switch (core::decide_reviewer_write(*before, aRequest.Login)) {
 			case core::reviewer_write_decision::already_requested:
@@ -316,6 +319,61 @@ namespace bpr::adapters::github::detail {
 		} catch (const std::bad_alloc&) {
 			return std::unexpected(application::review_mutation_failure::unavailable);
 		}
+	}
+
+	auto review_mutation_session::remove_reviewer(
+		const application::review_reviewer_request&                                                               aRequest,
+		const core::reviewer_search_answer&                                                                       aBefore,
+		const std::function<std::expected<core::reviewer_search_answer, application::review_mutation_failure>()>& aObserve,
+		const std::stop_token                                                                                     aStop)
+		-> std::expected<application::review_reviewer_receipt, application::review_mutation_failure>
+	{
+		// [[BPR-1809]]. The core decides on what GitHub has now: a request
+		// that is not open is not withdrawn, and nothing is sent.
+		if (core::decide_reviewer_removal(aBefore, aRequest.Login) == core::reviewer_removal_decision::not_requested) {
+			return application::review_reviewer_receipt{ .Answer = aBefore };
+		}
+		const auto wire = compile_reviewer_request(aRequest, Configuration.CredentialContext.Authority.ServerContract);
+		if (!wire.has_value()) {
+			return std::unexpected(map_contract_failure(wire.error()));
+		}
+		const auto listed = [&aRequest](const core::reviewer_search_answer& aAnswer) {
+			return std::ranges::any_of(aAnswer.Requested, [&](const std::string& aLogin) { return core::same_login(aLogin, aRequest.Login); });
+		};
+		auto       failure  = application::review_mutation_failure::unavailable;
+		const auto response = perform(*wire, aStop, { });
+		if (response.has_value()) {
+			auto observed = parse_reviewer_removal_response(*response, aRequest);
+			if (observed.has_value()) {
+				// REST names no reviews; the read before still knows them.
+				observed->Reviewed = aBefore.Reviewed;
+				return application::review_reviewer_receipt{ .Answer = std::move(*observed), .Written = true };
+			}
+			// A refusal (403, 404, 422) or an answer naming another pull
+			// request is not ambiguous: nothing GitHub kept was changed.
+			if (observed.error() == review_mutation_contract_failure::invalid_status && response->Status >= 400 && response->Status < 500) {
+				return std::unexpected(application::review_mutation_failure::refused_by_server);
+			}
+			if (observed.error() == review_mutation_contract_failure::identity_mismatch) {
+				return std::unexpected(map_contract_failure(observed.error()));
+			}
+			failure = map_contract_failure(observed.error());
+		} else if (LastErrorStatus >= 400U && LastErrorStatus < 500U) {
+			// The native connection carries a refusal as an error.
+			return std::unexpected(application::review_mutation_failure::refused_by_server);
+		} else {
+			failure = response.error();
+		}
+		if (failure == application::review_mutation_failure::cancelled || aStop.stop_requested()) {
+			return std::unexpected(application::review_mutation_failure::cancelled);
+		}
+		// The outcome is ambiguous: ask once what GitHub has. Success only
+		// when it no longer lists the person; the write is never sent again.
+		const auto after = aObserve();
+		if (after.has_value() && !listed(*after)) {
+			return application::review_reviewer_receipt{ .Answer = *after, .Written = true, .ConfirmedByReadBack = true };
+		}
+		return std::unexpected(after.has_value() ? application::review_mutation_failure::not_confirmed : failure);
 	}
 
 	auto review_mutation_session::observe_draft_state(

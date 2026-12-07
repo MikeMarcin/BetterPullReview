@@ -54,6 +54,19 @@ namespace bpr::application {
 			};
 		}
 
+		/// \brief [[BPR-1809]]. What a reviewer write's one-shot grant is
+		/// bound to: a request's person node, or a removal's login under a
+		/// prefix neither a login nor a node can carry. Empty for a search,
+		/// which is no write.
+		[[nodiscard]] auto reviewer_grant_subject(const review_reviewer_publication_request& aRequest) -> std::string
+		{
+			switch (aRequest.Operation) {
+			case review_reviewer_operation::search:  return { };
+			case review_reviewer_operation::request: return aRequest.User;
+			case review_reviewer_operation::remove:  return aRequest.Login.empty() ? std::string{ } : "remove:" + aRequest.Login;
+			}
+			return { };
+		}
 	} // namespace
 
 	review_mutation_execution_authority::review_mutation_execution_authority(
@@ -401,11 +414,12 @@ namespace bpr::application {
 		const review_reviewer_publication_request& aRequest) noexcept -> bool
 	{
 		// [[BPR-1804]]. The scope's `Thread` is the person's own node: only a
-		// request is a write, so only a request is granted.
+		// request is a write, so only a request is granted. [[BPR-1809]]. A
+		// removal is a write too, bound to the login it withdraws.
 		if (aScope.ApplicationSession.value() == 0U || aScope.WorkbenchGeneration.value() == 0U
 			|| !valid(aScope.Target) || !valid(aScope.ActingIdentity)
-			|| aRequest.Operation != review_reviewer_operation::request
-			|| aScope.Thread.empty() || aScope.Thread != aRequest.User
+			|| aRequest.Operation == review_reviewer_operation::search
+			|| aScope.Thread.empty() || aScope.Thread != reviewer_grant_subject(aRequest)
 			|| Revoked.load(std::memory_order_acquire)) {
 			return false;
 		}
@@ -708,12 +722,11 @@ namespace bpr::application {
 		static_cast<void>(aRequest);
 		return { };
 #else
+		auto node = reviewer_grant_subject(aRequest);
 		if (aSession.value() == 0U || aGeneration.value() == 0U
-			|| !valid(aTarget) || !valid(aActor) || aRequest.User.empty()
-			|| aRequest.Operation != review_reviewer_operation::request) {
+			|| !valid(aTarget) || !valid(aActor) || node.empty()) {
 			return { };
 		}
-		auto node = aRequest.User;
 		return review_mutation_execution_grant{ new review_mutation_execution_authority{
 			review_mutation_thread_scope{ .ApplicationSession  = aSession,
 										  .WorkbenchGeneration = aGeneration,
@@ -2018,9 +2031,11 @@ namespace bpr::application {
 				}
 				grant = aRequestGrant ? std::move(aRequestGrant) : Grant;
 			}
-			const auto search = record->Request.Operation == review_reviewer_operation::search;
+			const auto search  = record->Request.Operation == review_reviewer_operation::search;
+			const auto removal = record->Request.Operation == review_reviewer_operation::remove;
 			if ((search && (record->Request.Query.size() > core::maximum_reviewer_query_bytes || !record->Request.User.empty()))
-				|| (!search && (record->Request.User.empty() || record->Request.Login.empty()))) {
+				|| (removal && (!record->Request.User.empty() || !record->Request.Query.empty() || record->Request.Login.empty()))
+				|| (!search && !removal && (record->Request.User.empty() || record->Request.Login.empty()))) {
 				refuse_reviewers(record, review_mutation_failure::incompatible_body);
 				return record->Context;
 			}
@@ -2037,7 +2052,7 @@ namespace bpr::application {
 				.WorkbenchGeneration = Generation,
 				.Target              = TargetBinding,
 				.ActingIdentity      = ActingIdentityBinding,
-				.Thread              = search ? TargetBinding.PullRequestNodeId : record->Request.User,
+				.Thread              = search ? TargetBinding.PullRequestNodeId : reviewer_grant_subject(record->Request),
 			};
 			{
 				std::scoped_lock lock{ Mutex };
@@ -2123,7 +2138,11 @@ namespace bpr::application {
 				if (publish) {
 					++Statistics.TerminalsPublished;
 					if (aResult.has_value()) {
-						++(aRecord->Request.Operation == review_reviewer_operation::search ? Statistics.ReviewerSearches : Statistics.ReviewerRequests);
+						switch (aRecord->Request.Operation) {
+						case review_reviewer_operation::search:  ++Statistics.ReviewerSearches; break;
+						case review_reviewer_operation::request: ++Statistics.ReviewerRequests; break;
+						case review_reviewer_operation::remove:  ++Statistics.ReviewerRemovals; break;
+						}
 					}
 				}
 			}

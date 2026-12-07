@@ -2263,6 +2263,19 @@ namespace {
 				const auto* answered = std::get_if<github_mutation_wire_success>(&sent.Completion);
 				expect(answered && answered->Response.Status == 200 && sent.Consulted == 1, "staged-exact-verb-one-witness");
 			}
+			// [[BPR-1809]]. A review request's removal: a REST DELETE that
+			// carries its JSON body, which `deleteResource` would drop, and
+			// keeps no witness. The fixture checks the body's length and type.
+			const auto removal = application::review_reviewer_request{
+				.Target         = mutation_target_for(aProfile).Semantic,
+				.ActingIdentity = mutation_identity_for(aProfile).Account,
+				.Operation      = application::review_reviewer_operation::remove,
+				.Login          = "octo-reviewer",
+				.LiveBinding    = application::review_mutation_live_binding{ .Target = mutation_target_for(aProfile), .ActingIdentity = mutation_identity_for(aProfile) },
+			};
+			const auto  removed  = perform(wire(compile_reviewer_request(removal, server)), true);
+			const auto* answered = std::get_if<github_mutation_wire_success>(&removed.Completion);
+			expect(answered && answered->Response.Status == 200 && removed.Consulted == 0U, "reviewer-removal-delete-carries-its-body-unwitnessed");
 			return;
 		}
 		if (aScenario == fixture_scenario::mutation_graphql_witness_failure) {

@@ -555,7 +555,8 @@ namespace {
 
 	[[nodiscard]] auto method_name(const http_method aMethod) -> std::string_view
 	{
-		return aMethod == http_method::post ? "POST" : "GET";
+		return aMethod == http_method::post ? "POST" : aMethod == http_method::delete_ ? "DELETE"
+																					   : "GET";
 	}
 
 	[[nodiscard]] auto operation_name(const review_mutation_operation aOperation)
@@ -592,6 +593,7 @@ namespace {
 		case review_mutation_operation::edit_review_body:                   return "edit_review_body";
 		case review_mutation_operation::observe_reviewers:                  return "observe_reviewers";
 		case review_mutation_operation::request_reviews:                    return "request_reviews";
+		case review_mutation_operation::remove_requested_reviewers:         return "remove_requested_reviewers";
 		case review_mutation_operation::observe_pull_request_draft_state:   return "observe_pull_request_draft_state";
 		case review_mutation_operation::mark_pull_request_ready_for_review: return "mark_pull_request_ready_for_review";
 		case review_mutation_operation::convert_pull_request_to_draft:      return "convert_pull_request_to_draft";
@@ -799,8 +801,9 @@ namespace {
 		for (auto index = std::size_t{ }; index < aExpected.size(); ++index) {
 			const auto& wire     = aRequests[index].Wire;
 			const auto& expected = aExpected[index];
-			const auto  document = expected.Document.empty()
-				? wire.Body.empty()
+			// A REST removal carries its JSON body; the test checks it itself.
+			const auto document = expected.Document.empty()
+				? wire.Body.empty() || wire.Method == http_method::delete_
 				: wire.Body.starts_with("{\"query\":\"" + std::string{ expected.Document });
 			expect(wire.Method == expected.Method && wire.Path == expected.Path
 					   && wire.Operation == expected.Operation && document,
@@ -2607,6 +2610,113 @@ namespace {
 			   "a search confirms no target first: typing costs one read a query");
 	}
 
+	/// [[BPR-1809]]. The REST removal, and the pull request as it answers.
+	[[nodiscard]] auto requested_reviewers_delete() -> scripted_request
+	{
+		return { .Method = http_method::delete_, .Path = "/repos/MikeMarcin/BPR-Test/pulls/1/requested_reviewers" };
+	}
+
+	[[nodiscard]] auto reviewer_removal_response(const std::vector<std::string>& aRequested, const std::uint64_t aPullRequest = 4'246'446'933U) -> github_mutation_wire_completion
+	{
+		auto users = std::string{ };
+		for (const auto& login : aRequested) {
+			// NOLINTNEXTLINE(performance-inefficient-string-concatenation): a fixture body, built once per reviewer.
+			users += std::string{ users.empty() ? "" : "," } + R"({"login":")" + login + R"("})";
+		}
+		return github_mutation_wire_success{ .Response = { .Status = 200, .Body = R"({"id":)" + std::to_string(aPullRequest) + R"(,"node_id":"PR_kwDOTyvof879G6NV","number":1,"user":{"login":"octo-author"},"requested_reviewers":[)" + users + R"(],"base":{"repo":{"id":1328277631,"node_id":"R_kgDOTyvofw","full_name":"MikeMarcin/BPR-Test"}}})" } };
+	}
+
+	[[nodiscard]] auto reviewer_removal(std::string aLogin = "sam") -> application::review_reviewer_request
+	{
+		auto result      = reviewer_request(application::review_reviewer_operation::request, std::move(aLogin));
+		result.Operation = application::review_reviewer_operation::remove;
+		result.User.clear();
+		return result;
+	}
+
+	// [[BPR-1809]]. A removal is observed first and sent once, by REST with
+	// its body; nothing is sent when no request is open, a refusal is not
+	// read back, and an ambiguous removal is read back once and never sent
+	// again.
+	void test_a_review_request_removal_is_observed_then_written_once()
+	{
+		auto transport = fake_transport{ };
+		transport.answer(graphql("ObserveReviewers"), reviewer_observation_response({ "sam", "rui" }));
+		transport.answer(requested_reviewers_delete(), reviewer_removal_response({ "rui" }));
+		auto       session = review_mutation_session{ transport, configuration(), mutation_lease(), make_recovery() };
+		const auto receipt = session.reviewers(reviewer_removal());
+		expect(receipt.has_value() && receipt->Written && !receipt->ConfirmedByReadBack && receipt->Answer.Requested == std::vector<std::string>{ "rui" }
+				   && receipt->Answer.Reviewed == std::vector<std::string>{ "bea" },
+			   "the removal's answer is GitHub's requests after it, the reviews kept from the read before");
+		expect_wires(transport.Requests,
+					 {
+						 { http_method::post, "/graphql", review_mutation_operation::observe_reviewers, "query ObserveReviewers" },
+						 { http_method::delete_, "/repos/MikeMarcin/BPR-Test/pulls/1/requested_reviewers", review_mutation_operation::remove_requested_reviewers, "" },
+					 },
+					 "a removal");
+		expect(transport.Requests[0].Wire.Body.find(R"("query":"sam")") != std::string::npos && transport.Requests[1].Wire.Body == R"({"reviewers":["sam"]})",
+			   "the person is observed, then withdrawn by login in the body");
+
+		auto closed = fake_transport{ };
+		closed.answer(graphql("ObserveReviewers"), reviewer_observation_response({ "rui" }));
+		auto       closedSession = review_mutation_session{ closed, configuration(), mutation_lease(), make_recovery() };
+		const auto none          = closedSession.reviewers(reviewer_removal());
+		expect(none.has_value() && !none->Written && closed.Requests.size() == 1U && count_operation(closed, review_mutation_operation::remove_requested_reviewers) == 0U,
+			   "no open request: nothing is sent");
+
+		for (const auto native : { true, false }) {
+			auto refused = fake_transport{ };
+			refused.answer(graphql("ObserveReviewers"), reviewer_observation_response({ "sam" }));
+			if (native) {
+				refused.answer(requested_reviewers_delete(), github_mutation_wire_error{ .Failure = application::review_mutation_failure::refused_by_server, .Transmission = github_mutation_transmission::indeterminate, .HttpStatus = 422U });
+			} else {
+				refused.answer(requested_reviewers_delete(), github_mutation_wire_success{ .Response = { .Status = 422, .Body = R"({"message":"Validation Failed"})" } });
+			}
+			auto       refusedSession = review_mutation_session{ refused, configuration(), mutation_lease(), make_recovery() };
+			const auto forbidden      = refusedSession.reviewers(reviewer_removal());
+			expect(!forbidden && forbidden.error() == application::review_mutation_failure::refused_by_server && refused.Requests.size() == 2U,
+				   "a REST refusal, as either connection carries it, is refused by the server, not read back");
+		}
+
+		auto foreign = fake_transport{ };
+		foreign.answer(graphql("ObserveReviewers"), reviewer_observation_response({ "sam" }));
+		foreign.answer(requested_reviewers_delete(), reviewer_removal_response({ }, 99U));
+		auto       foreignSession = review_mutation_session{ foreign, configuration(), mutation_lease(), make_recovery() };
+		const auto elsewhere      = foreignSession.reviewers(reviewer_removal());
+		expect(!elsewhere && elsewhere.error() == application::review_mutation_failure::undesignated_target && foreign.Requests.size() == 2U,
+			   "an answer naming another pull request is refused, not read back");
+
+		for (const auto took : { true, false }) {
+			const auto lost = github_mutation_wire_error{
+				.Failure      = application::review_mutation_failure::unavailable,
+				.Transmission = github_mutation_transmission::indeterminate,
+			};
+			auto ambiguous = fake_transport{ };
+			ambiguous.answer(graphql("ObserveReviewers"), reviewer_observation_response({ "sam" }));
+			ambiguous.answer(requested_reviewers_delete(), lost);
+			ambiguous.answer(graphql("ObserveReviewers"), reviewer_observation_response(took ? std::vector<std::string>{ } : std::vector<std::string>{ "sam" }));
+			auto       ambiguousSession = review_mutation_session{ ambiguous, configuration(), mutation_lease(), make_recovery() };
+			const auto result           = ambiguousSession.reviewers(reviewer_removal());
+			expect(ambiguous.Requests.size() == 3U && count_operation(ambiguous, review_mutation_operation::remove_requested_reviewers) == 1U,
+				   "an ambiguous removal is observed once more and never sent twice");
+			expect(took ? (result.has_value() && result->Written && result->ConfirmedByReadBack)
+						: (!result && result.error() == application::review_mutation_failure::not_confirmed),
+				   took ? "a read back without the person confirms the removal" : "a request GitHub still shows is named not_confirmed");
+		}
+
+		auto coordinated = fake_transport{ };
+		coordinated.answer(pull_request_get(), target_response());
+		coordinated.answer(viewer_get(), viewer_response());
+		coordinated.answer(graphql("ObserveReviewers"), reviewer_observation_response({ "sam" }));
+		coordinated.answer(requested_reviewers_delete(), reviewer_removal_response({ }));
+		auto       coordinatedSession = review_mutation_session{ coordinated, configuration(), mutation_lease(), make_recovery() };
+		auto       port               = session_port{ coordinatedSession };
+		auto       coordinator        = application::review_mutation_coordinator{ port, target(), identity() };
+		const auto viaCoordinator     = coordinator.reviewers(application::review_reviewer_operation::remove, "", "", "sam");
+		expect(viaCoordinator.has_value() && viaCoordinator->Written && coordinator.statistics().TargetObservations == 1U && coordinated.Requests.size() == 4U,
+			   "the coordinator confirms the target before a removal");
+	}
+
 	/// [[BPR-1852]]. The pull request as a draft-state answer gives it.
 	[[nodiscard]] auto draft_state_pull(const bool aDraft, const std::string_view aState = "OPEN", const bool aCan = true, const bool aDesignated = true) -> std::string
 	{
@@ -3241,6 +3351,7 @@ namespace {
 		row{ "a_description_is_observed_then_written_once", &test_a_description_is_observed_then_written_once },
 		row{ "a_published_comment_is_observed_then_written_once", &test_a_published_comment_is_observed_then_written_once },
 		row{ "a_review_request_is_observed_then_written_once", &test_a_review_request_is_observed_then_written_once },
+		row{ "a_review_request_removal_is_observed_then_written_once", &test_a_review_request_removal_is_observed_then_written_once },
 		row{ "the_draft_state_is_observed_then_written_once", &test_the_draft_state_is_observed_then_written_once },
 		row{ "auto_merge_is_observed_then_written_once", &test_auto_merge_is_observed_then_written_once },
 

@@ -2424,8 +2424,11 @@ namespace bpr::adapters::github::detail {
 			return github_mutation_wire_error{ };
 		}
 		// A state write keeps no witness, but once launched it may have been
-		// sent like any other write.
-		const auto sent = writes || stateWrite ? transmission::indeterminate : transmission::definitely_not_sent;
+		// sent like any other write. [[BPR-1809]]. So may a review request's
+		// removal, a REST state write (`DELETE requested_reviewers` with the
+		// login on standard input).
+		const auto restStateWrite = aRequest.Wire.Operation == review_mutation_operation::remove_requested_reviewers;
+		const auto sent           = writes || stateWrite || restStateWrite ? transmission::indeterminate : transmission::definitely_not_sent;
 
 		invocation.Insights         = insights_channel();
 		invocation.InsightsResource = exchange->Graphql ? core::insights_resource::graphql : core::insights_resource::core;

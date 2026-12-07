@@ -218,6 +218,7 @@ namespace bpr::application {
 
 	/// \brief [[BPR-1804]]. Asks the host to search reviewers (`Query`) or
 	/// to request one review (`User`, the person's GitHub node, and `Login`).
+	/// [[BPR-1809]]. Or to withdraw one open request (`Login` alone).
 	struct review_reviewer_publication_request
 	{
 		review_reviewer_operation Operation = review_reviewer_operation::search;
@@ -411,6 +412,8 @@ namespace bpr::application {
 		/// [[BPR-1804]]. Reviewer searches and requests GitHub answered.
 		std::uint64_t ReviewerSearches = 0U;
 		std::uint64_t ReviewerRequests = 0U;
+		/// [[BPR-1809]]. Removals GitHub answered.
+		std::uint64_t ReviewerRemovals = 0U;
 		/// [[BPR-1852]]. Draft-state changes GitHub answered.
 		std::uint64_t DraftStateChanges = 0U;
 		/// [[BPR-2329]]. Auto-merge changes GitHub answered.

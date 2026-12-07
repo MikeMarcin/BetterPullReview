@@ -260,6 +260,7 @@ namespace {
 		case review_mutation_operation::edit_review_body:                   return "edit_review_body";
 		case review_mutation_operation::observe_reviewers:                  return "observe_reviewers";
 		case review_mutation_operation::request_reviews:                    return "request_reviews";
+		case review_mutation_operation::remove_requested_reviewers:         return "remove_requested_reviewers";
 		case review_mutation_operation::observe_pull_request_draft_state:   return "observe_pull_request_draft_state";
 		case review_mutation_operation::mark_pull_request_ready_for_review: return "mark_pull_request_ready_for_review";
 		case review_mutation_operation::convert_pull_request_to_draft:      return "convert_pull_request_to_draft";

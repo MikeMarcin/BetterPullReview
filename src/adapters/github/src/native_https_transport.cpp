@@ -3710,12 +3710,16 @@ namespace bpr::adapters::github::detail {
 				}
 			}
 			switch (aOperation->Request.Method) {
-			case http_method::get:     state.Reply = Manager->get(*request); break;
-			case http_method::post:    state.Reply = Manager->post(*request, requestBody); break;
-			case http_method::put:     state.Reply = Manager->put(*request, requestBody); break;
-			case http_method::patch:   state.Reply = Manager->sendCustomRequest(*request, "PATCH", requestBody); break;
-			case http_method::delete_: state.Reply = Manager->deleteResource(*request); break;
-			default:                   return provider_error(application::github_provider_failure::unavailable);
+			case http_method::get:   state.Reply = Manager->get(*request); break;
+			case http_method::post:  state.Reply = Manager->post(*request, requestBody); break;
+			case http_method::put:   state.Reply = Manager->put(*request, requestBody); break;
+			case http_method::patch: state.Reply = Manager->sendCustomRequest(*request, "PATCH", requestBody); break;
+			// [[BPR-1809]]. `deleteResource` sends no body; a delete that
+			// carries one (a review request's removal) is sent as written.
+			case http_method::delete_:
+				state.Reply = requestBody.isEmpty() ? Manager->deleteResource(*request) : Manager->sendCustomRequest(*request, "DELETE", requestBody);
+				break;
+			default: return provider_error(application::github_provider_failure::unavailable);
 			}
 			if (state.Reply == nullptr) {
 				return provider_error(

@@ -589,6 +589,16 @@ namespace bpr::adapters::github::detail {
 			};
 		};
 
+		// [[BPR-1809]]. A removal's REST body: the one login withdrawn.
+		struct reviewer_removal_body_json
+		{
+			std::array<std::string_view, 1U> Reviewers;
+			struct glaze
+			{
+				static constexpr auto value = glz::object("reviewers", &reviewer_removal_body_json::Reviewers);
+			};
+		};
+
 		struct reviewer_write_query_json
 		{
 			std::string_view              Query;
@@ -858,6 +868,38 @@ namespace bpr::adapters::github::detail {
 					"sha", &target_base_json::Sha,
 					"ref", &target_base_json::Ref,
 					"repo", &target_base_json::Repository);
+			};
+		};
+
+		// [[BPR-1809]]. A removal's REST answer: the pull request, its author
+		// and its open user requests. A request's user may be null when the
+		// account is gone; it is no request that can be withdrawn.
+		struct removal_login_json
+		{
+			std::string Login;
+			struct glaze
+			{
+				static constexpr auto value = glz::object("login", &removal_login_json::Login);
+			};
+		};
+
+		struct removal_response_json
+		{
+			std::uint64_t                                  Id = 0U;
+			std::string                                    NodeId;
+			std::uint64_t                                  Number = 0U;
+			std::optional<removal_login_json>              User;
+			std::vector<std::optional<removal_login_json>> RequestedReviewers;
+			recovery_base_json                             Base;
+			struct glaze
+			{
+				static constexpr auto value = glz::object(
+					"id", &removal_response_json::Id,
+					"node_id", &removal_response_json::NodeId,
+					"number", &removal_response_json::Number,
+					"user", &removal_response_json::User,
+					"requested_reviewers", &removal_response_json::RequestedReviewers,
+					"base", &removal_response_json::Base);
 			};
 		};
 
@@ -1190,7 +1232,9 @@ namespace bpr::adapters::github::detail {
 		// [[BPR-1804]]. Bound to the target and the actor as a description
 		// edit is, naming the pull request by the accepted read's node. A
 		// search carries only its query; a request only its person.
-		const auto search = aRequest.Operation == application::review_reviewer_operation::search;
+		// [[BPR-1809]]. A removal only its login.
+		const auto search  = aRequest.Operation == application::review_reviewer_operation::search;
+		const auto removal = aRequest.Operation == application::review_reviewer_operation::remove;
 		if (!valid_server(aServer) || !aRequest.LiveBinding.has_value()
 			|| !application::valid(aRequest.LiveBinding->Target)
 			|| !application::valid(aRequest.LiveBinding->ActingIdentity)
@@ -1199,11 +1243,27 @@ namespace bpr::adapters::github::detail {
 			|| aRequest.ActingIdentity != aRequest.LiveBinding->ActingIdentity.Account
 			|| !graphql_token(aRequest.LiveBinding->Target.PullRequestNodeId)
 			|| (search && (!aRequest.User.empty() || !aRequest.Login.empty() || aRequest.Query.size() > core::maximum_reviewer_query_bytes || core::normalize_reviewer_query(aRequest.Query) != aRequest.Query || !utf8_round_trip(aRequest.Query)))
-			|| (!search && (!aRequest.Query.empty() || !graphql_token(aRequest.User) || !reviewer_login(aRequest.Login)))) {
+			|| (removal && (!aRequest.Query.empty() || !aRequest.User.empty() || !reviewer_login(aRequest.Login)))
+			|| (!search && !removal && (!aRequest.Query.empty() || !graphql_token(aRequest.User) || !reviewer_login(aRequest.Login)))) {
 			return failed(review_mutation_contract_failure::invalid_request);
 		}
 		auto headers = common_headers();
 		headers.push_back({ .Name = "Content-Type", .Value = "application/json" });
+		if (removal) {
+			auto body = glz::write<review_json_options{ }>(reviewer_removal_body_json{ .Reviewers = { aRequest.Login } });
+			if (!body.has_value() || body->empty() || body->size() > maximum_review_mutation_body_bytes) {
+				return failed(review_mutation_contract_failure::invalid_request);
+			}
+			return review_mutation_wire_request{
+				.Semantic  = aRequest,
+				.Server    = aServer,
+				.Operation = review_mutation_operation::remove_requested_reviewers,
+				.Method    = http_method::delete_,
+				.Path      = pull_request_path(aRequest.LiveBinding->Target, aServer) + "/requested_reviewers",
+				.Headers   = std::move(headers),
+				.Body      = std::move(*body),
+			};
+		}
 		auto body = search
 			? glz::write<review_json_options{ }>(reviewer_observation_query_json{
 				  .Query     = observe_reviewers_document,
@@ -1233,7 +1293,7 @@ namespace bpr::adapters::github::detail {
 		-> review_mutation_request_result
 	{
 		// The write's own guards, then the search for the person's login.
-		if (aRequest.Operation != application::review_reviewer_operation::request || !compile_reviewer_request(aRequest, aServer).has_value()) {
+		if (aRequest.Operation == application::review_reviewer_operation::search || !compile_reviewer_request(aRequest, aServer).has_value()) {
 			return failed(review_mutation_contract_failure::invalid_request);
 		}
 		auto observation      = aRequest;
@@ -2075,6 +2135,49 @@ namespace bpr::adapters::github::detail {
 				return failed(review_mutation_contract_failure::malformed_response);
 			}
 			answer->Matches.push_back(std::move(*person));
+		}
+		return answer;
+	}
+
+	auto parse_reviewer_removal_response(
+		const review_mutation_wire_response&        aResponse,
+		const application::review_reviewer_request& aExpected)
+		-> review_mutation_parse_result<core::reviewer_search_answer>
+	{
+		if (!aExpected.LiveBinding.has_value() || aExpected.Operation != application::review_reviewer_operation::remove
+			|| !compile_reviewer_request(aExpected, aExpected.LiveBinding->Target.ServerContract).has_value()) {
+			return failed(review_mutation_contract_failure::invalid_request);
+		}
+		if (has_header(aResponse, "location") || (aResponse.Status >= 300 && aResponse.Status < 400)) {
+			return failed(review_mutation_contract_failure::redirect);
+		}
+		if (aResponse.Status != 200 || !response_headers_valid(aResponse)) {
+			return failed(review_mutation_contract_failure::invalid_status);
+		}
+		const auto response = document<removal_response_json>(aResponse, maximum_review_mutation_response_bytes, json_preflight_limits{ .Values = maximum_review_mutation_list_values });
+		if (!response.has_value() || response->Id == 0U || response->Number == 0U || response->RequestedReviewers.size() > maximum_reviewer_list_items) {
+			return failed(review_mutation_contract_failure::malformed_response);
+		}
+		const auto& repository = response->Base.Repository;
+		if (!reviewer_binds(response->NodeId, response->Id, response->Number,
+							thread_repository_json{ .Id = repository.NodeId, .DatabaseId = repository.Id, .NameWithOwner = repository.FullName }, aExpected)) {
+			return failed(review_mutation_contract_failure::identity_mismatch);
+		}
+		auto answer = core::reviewer_search_answer{ };
+		if (response->User.has_value()) {
+			if (!reviewer_login(response->User->Login)) {
+				return failed(review_mutation_contract_failure::malformed_response);
+			}
+			answer.Author = response->User->Login;
+		}
+		for (const auto& user : response->RequestedReviewers) {
+			if (!user.has_value()) {
+				continue;
+			}
+			if (!reviewer_login(user->Login)) {
+				return failed(review_mutation_contract_failure::malformed_response);
+			}
+			answer.Requested.push_back(user->Login);
 		}
 		return answer;
 	}

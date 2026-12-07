@@ -598,6 +598,9 @@ namespace {
 			return request_shape{ http_method::post, "/graphql", "/api/graphql", "query ObserveReviewers" };
 		case operation::request_reviews:
 			return request_shape{ http_method::post, "/graphql", "/api/graphql", "mutation RequestReviews" };
+		// [[BPR-1809]]. GraphQL has no removal: REST, with a body.
+		case operation::remove_requested_reviewers:
+			return request_shape{ http_method::delete_, "/repos/MikeMarcin/BPR-Test/pulls/1/requested_reviewers", "/api/v3/repos/MikeMarcin/BPR-Test/pulls/1/requested_reviewers", "" };
 		case operation::observe_pull_request_draft_state:
 			return request_shape{ http_method::post, "/graphql", "/api/graphql", "query ObserveDraftState" };
 		case operation::mark_pull_request_ready_for_review:
@@ -757,6 +760,10 @@ namespace {
 		reviewerRequest.Query.clear();
 		reviewerRequest.User  = "U_kgDOsam";
 		reviewerRequest.Login = "sam";
+		// [[BPR-1809]].
+		auto reviewerRemoval      = reviewerRequest;
+		reviewerRemoval.Operation = application::review_reviewer_operation::remove;
+		reviewerRemoval.User.clear();
 		// [[BPR-1852]].
 		const auto draftReady = application::review_draft_state_request{
 			.Target         = serverTarget.Semantic,
@@ -832,6 +839,7 @@ namespace {
 			compile_comment_edit_request(reviewBodyEdit, aServer),
 			compile_reviewer_request(reviewerSearch, aServer),
 			compile_reviewer_request(reviewerRequest, aServer),
+			compile_reviewer_request(reviewerRemoval, aServer),
 			compile_draft_state_observation_request(draftReady, aServer),
 			compile_draft_state_request(draftReady, aServer),
 			compile_draft_state_request(draftConvert, aServer),
@@ -901,6 +909,7 @@ namespace {
 			row{ operation::edit_review_body, http_method::post, true, 200, false },
 			row{ operation::observe_reviewers, http_method::post, true, 200, false },
 			row{ operation::request_reviews, http_method::post, true, 200, false },
+			row{ operation::remove_requested_reviewers, http_method::delete_, false, 200, false },
 			row{ operation::observe_pull_request_draft_state, http_method::post, true, 200, false },
 			row{ operation::mark_pull_request_ready_for_review, http_method::post, true, 200, false },
 			row{ operation::convert_pull_request_to_draft, http_method::post, true, 200, false },
@@ -1204,6 +1213,14 @@ namespace {
 		expect(large.has_value() && large->Body.size() == core::maximum_description_characters, "an answer carrying GitHub's longest body is read");
 	}
 
+	/// [[BPR-1809]]. The request a removal would be, for the same person.
+	[[nodiscard]] auto request_reviewer_for(application::review_reviewer_request aRemoval) -> application::review_reviewer_request
+	{
+		aRemoval.Operation = application::review_reviewer_operation::request;
+		aRemoval.User      = "U_kgDO" + aRemoval.Login;
+		return aRemoval;
+	}
+
 	/// [[BPR-1804]]. The designated pull request's reviewer facts as GitHub
 	/// answers them: the author, open requests (a user and a team) and
 	/// submitted reviews (one by a deleted account).
@@ -1343,6 +1360,82 @@ namespace {
 		const auto refusal = parse_reviewer_response({ .Status = 200, .Body = R"({"data":{"requestReviews":null},"errors":[{"type":"FORBIDDEN"}]})" }, ask);
 		expect(!refusal && refusal.error() == review_mutation_contract_failure::unexpected_body, "a GraphQL refusal is not a success, and is told apart");
 		expect(parse_reviewer_response({ .Status = 502, .Body = "{}" }, ask).error() == review_mutation_contract_failure::invalid_status, "a non-200 answer is an invalid status");
+	}
+
+	// [[BPR-1809]]. A removal goes by REST, since GraphQL has no mutation for
+	// it: `DELETE .../requested_reviewers` with the login in a JSON body,
+	// bound to the designated pull request, revalidated canonically on the
+	// way out, and its answer (the pull request) held to the designated pull
+	// request; its read before and after is the request's own.
+	void test_reviewer_removal_goes_by_rest_exactly()
+	{
+		const auto remove = application::review_reviewer_request{
+			.Target         = target().Semantic,
+			.ActingIdentity = identity().Account,
+			.Operation      = application::review_reviewer_operation::remove,
+			.Login          = "sam",
+			.LiveBinding    = request().LiveBinding,
+		};
+		const auto wire = compile_reviewer_request(remove);
+		expect(wire.has_value() && wire->Operation == review_mutation_operation::remove_requested_reviewers && wire->Method == http_method::delete_
+				   && wire->Path == "/repos/MikeMarcin/BPR-Test/pulls/1/requested_reviewers" && wire->Body == R"({"reviewers":["sam"]})"
+				   && std::ranges::any_of(wire->Headers, [](const http_header& aHeader) { return aHeader.Name == "Content-Type" && aHeader.Value == "application/json"; }),
+			   "a removal is the REST delete with the one login in its JSON body");
+		expect(validate_outbound_review_mutation_request(*wire).has_value(), "and revalidates canonically");
+		auto other = *wire;
+		other.Body = R"({"reviewers":["zed"]})";
+		auto many  = *wire;
+		many.Body  = R"({"reviewers":["sam","zed"]})";
+		auto bare  = *wire;
+		bare.Body.clear();
+		for (const auto& refused : { other, many, bare }) {
+			expect(!validate_outbound_review_mutation_request(refused).has_value(), "another person, more people or no body is refused on the way out");
+		}
+		const auto before = compile_reviewer_observation_request(remove);
+		expect(before.has_value() && before->Operation == review_mutation_operation::observe_reviewers && before->Body.find("\"query\":\"sam\"") != std::string::npos,
+			   "the read before a removal searches for the person's login");
+
+		auto withNode   = remove;
+		withNode.User   = "U_kgDOsam";
+		auto withQuery  = remove;
+		withQuery.Query = "sam";
+		auto badLogin   = remove;
+		badLogin.Login  = "sam\"]";
+		auto unbound    = remove;
+		unbound.LiveBinding.reset();
+		auto foreign               = remove;
+		foreign.Target.PullRequest = core::pull_request_id{ 99U };
+		for (const auto& refused : { withNode, withQuery, badLogin, unbound, foreign }) {
+			expect(!compile_reviewer_request(refused).has_value(), "a removal carrying a node or a query, a malformed login, or no or another binding is refused");
+		}
+		auto enterprise                               = remove;
+		enterprise.LiveBinding->Target.ServerContract = application::github_server_contract::ghes_3_18_2022_11_28;
+		enterprise.LiveBinding->Target.Hostname       = application::github_canonical_hostname{ "ghe.example.com" };
+		const auto ghes                               = compile_reviewer_request(enterprise, application::github_server_contract::ghes_3_18_2022_11_28);
+		expect(ghes.has_value() && ghes->Path == "/api/v3/repos/MikeMarcin/BPR-Test/pulls/1/requested_reviewers" && ghes->Body == wire->Body
+				   && !compile_reviewer_request(remove, application::github_server_contract::ghes_3_18_2022_11_28).has_value(),
+			   "GHES 3.18 removes under its REST root, and a binding for another server is refused");
+
+		// The answer: the pull request as REST spells it after the removal.
+		const auto answer = [](const std::string_view aRequested, const std::uint64_t aId = 4'246'446'933U, const std::string_view aRepository = "MikeMarcin/BPR-Test") {
+			return review_mutation_wire_response{
+				.Status = 200,
+				.Body   = "{\"id\":" + std::to_string(aId) + ",\"node_id\":\"PR_kwDOTyvof879G6NV\",\"number\":1,\"state\":\"open\",\"user\":{\"login\":\"octo-author\",\"id\":7},"
+					+ "\"requested_reviewers\":[" + std::string{ aRequested } + "],\"requested_teams\":[{\"slug\":\"core\"}],"
+					+ "\"base\":{\"ref\":\"main\",\"repo\":{\"id\":1328277631,\"node_id\":\"R_kgDOTyvofw\",\"full_name\":\"" + std::string{ aRepository } + "\",\"private\":false}}}",
+			};
+		};
+		const auto removed = parse_reviewer_removal_response(answer(R"({"login":"rui","id":9})"), remove);
+		expect(removed.has_value() && removed->Author == "octo-author" && removed->Requested == std::vector<std::string>{ "rui" } && removed->Reviewed.empty(),
+			   "the author and the user requests left are read; teams are not people");
+		const auto kept = parse_reviewer_removal_response(answer(R"({"login":"sam","id":8})"), remove);
+		expect(kept.has_value() && kept->Requested == std::vector<std::string>{ "sam" }, "an answer still listing the person is read as such, for the core to say not removed");
+		expect(parse_reviewer_removal_response(answer("", 99U), remove).error() == review_mutation_contract_failure::identity_mismatch, "another pull request is a mismatch");
+		expect(parse_reviewer_removal_response(answer("", 4'246'446'933U, "Other/Repo"), remove).error() == review_mutation_contract_failure::identity_mismatch, "another repository is a mismatch");
+		expect(parse_reviewer_removal_response(answer(R"({"login":"not a login"})"), remove).error() == review_mutation_contract_failure::malformed_response, "a malformed login is malformed");
+		expect(parse_reviewer_removal_response({ .Status = 422, .Body = R"({"message":"Validation Failed"})" }, remove).error() == review_mutation_contract_failure::invalid_status,
+			   "a refusal is an invalid status");
+		expect(!parse_reviewer_removal_response(answer(""), request_reviewer_for(remove)).has_value(), "a request's answer is not read as a removal's");
 	}
 
 	/// [[BPR-1852]]. The pull request as a draft-state answer spells it.
@@ -3191,6 +3284,7 @@ auto main() -> int
 	test_the_description_goes_by_graphql_exactly();
 	test_a_published_comment_goes_by_graphql_exactly();
 	test_reviewers_go_by_graphql_exactly();
+	test_reviewer_removal_goes_by_rest_exactly();
 	test_the_draft_state_goes_by_graphql_exactly();
 	test_auto_merge_goes_by_graphql_exactly();
 	test_recorded_reaction_and_resolution_answers();

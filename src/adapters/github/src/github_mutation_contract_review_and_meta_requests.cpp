@@ -944,6 +944,11 @@ namespace bpr::adapters::github::detail {
 			};
 		case operation::discard_pending_review:
 			return review_mutation_exchange{ .Method = http_method::delete_, .Witnessed = true };
+		// [[BPR-1809]]. A removal keeps no recovery record, as a request
+		// keeps none: GitHub's list of open requests is the record, read back
+		// after an ambiguous write. It is REST, and carries a body.
+		case operation::remove_requested_reviewers:
+			return review_mutation_exchange{ .Method = http_method::delete_ };
 		case operation::add_review_file_thread:
 		case operation::reply_review_thread:
 			return review_mutation_exchange{
