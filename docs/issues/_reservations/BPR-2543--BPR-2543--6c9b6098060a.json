@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2543"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Team reviewers split from BPR-1809",
+  "created": "2026-12-07T22:34:47.443245+00:00",
+  "base": "7976170b1cf0eaa7bbf71158480691b032b0e508"
+}
