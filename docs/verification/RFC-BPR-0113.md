@@ -101,7 +101,7 @@ What was built:
   (it holds a NUL byte); `BPR_ATTENDED_LOCAL_DRAFT_CHANGE_ON_DISK=PATH` makes
   the author look open PATH in Edit and then change it on disk.
 
-| Criterion | Evidence (2026-12-07, dev Debug, macOS, at `1f71b6931`) | Result |
+| Criterion | Evidence (2026-12-07, dev Debug, macOS, at `43d63eb43`) | Result |
 |---|---|---|
 | AC01 | `local_changes`: exact CRLF bytes and no final newline; `interrupted_save` keeps the file's mode across a write; the desktop course writes the edit and stages nothing. The Edit view is `suggestion_editor`, whose several carets, Alt+Shift box selection with virtual space and undo to the exact bytes are held by `qt_suggestion_editor_*` (`virtual_space_only_in_a_box`, the multi-caret course) | Pass |
 | AC02 | `local_changes` `interrupted_save` (the size limit stops the write after 64 bytes: a failure is reported, the old file complete with its mode, no `.bpr-save` left; the next save writes the whole file). Desktop course: the file changed on disk after the author's edit; Save writes nothing, the author's text stays, Reload is offered and reads the disk. Counterfactual: before this round the window lost the author's text here (a later projection naming an earlier save of the same file marked the edits saved), and the course failed at "changed on disk: … the author's text kept" | Pass |

@@ -64,3 +64,17 @@ press, with the named push as the fallback), and decision D13 of the v0.5.0
 pack carries a successor note. [[BPR-2029]] is done and is not rewritten.
 
 Parked on `human-review` for the two AC08 looks.
+
+## Prepared looks (2026-12-07)
+
+Same frozen root as [[BPR-2063]]'s looks,
+`/Users/jaeger/bpr-0113-0114-remaining-looks.6acgrbgd`. Two candidates, one
+question each; the session is opened by the coordinator and recorded here by
+ID only.
+
+- The push line's refused state: `BPR_ATTENDED_LOCAL_DRAFT_PATH=/Users/jaeger/bpr-0113-0114-remaining-looks.6acgrbgd/src/build/look-refused/engine python3 /Users/jaeger/bpr-0113-0114-remaining-looks.6acgrbgd/launch.py`
+  (offscreen it read "GitHub has commits this branch does not"); press Push.
+- The one-time question: `python3 /Users/jaeger/bpr-0113-0114-remaining-looks.6acgrbgd/launch.py`
+  (each launch copies the draft afresh, so it has not been asked); in Local
+  Changes press Push (or stage a file and
+  Commit).
