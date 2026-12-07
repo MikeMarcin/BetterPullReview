@@ -94,6 +94,7 @@
 //       the window's own Publish and Approve. Driven by
 //       `tests/end_to_end/live_session_course.py`, which makes and closes
 //       the disposable pull requests and checks GitHub's answer with `gh`.
+#include "../support/wait_for_state.hpp"
 #include "bpr/app/github_application.hpp"
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/core/agent_entry.hpp"
@@ -742,7 +743,7 @@ namespace {
 					const auto checkout = entry->path().parent_path();
 					auto       process  = QProcess{ };
 					process.start(QStringLiteral("git"), { QStringLiteral("-C"), QString::fromStdString(checkout.string()), QStringLiteral("status"), QStringLiteral("--porcelain"), QStringLiteral("--untracked-files=all") });
-					process.waitForFinished(30'000);
+					process.waitForFinished(bpr::tests::scaled_ms(30'000));
 					const auto out = QString::fromUtf8(process.readAllStandardOutput()).trimmed();
 					states += (states.empty() ? "" : ";") + std::string{ out.isEmpty() ? "clean" : out.toStdString() };
 				}

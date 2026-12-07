@@ -26,6 +26,7 @@
 #include <QThread>
 #include <QtGlobal>
 
+#include <algorithm>
 #include <chrono>
 #include <functional>
 #include <string>
@@ -50,6 +51,14 @@ namespace bpr::tests {
 	[[nodiscard]] inline auto scaled(const std::chrono::milliseconds aCeiling) -> std::chrono::milliseconds
 	{
 		return std::chrono::milliseconds{ static_cast<std::chrono::milliseconds::rep>(static_cast<double>(aCeiling.count()) * time_scale()) };
+	}
+
+	/// \brief A fixture's start-up or process wait (`QProcess::waitForStarted`,
+	/// `waitForFinished`, ...) in milliseconds, multiplied by the time scale
+	/// ([[BPR-2538]]): a slow host raises the scale rather than the constant.
+	[[nodiscard]] inline auto scaled_ms(const int aMilliseconds) -> int
+	{
+		return static_cast<int>(std::min<double>(static_cast<double>(aMilliseconds) * time_scale(), 2'000'000'000.0));
 	}
 
 	/// \brief Spins the event loop until `aCondition` holds; at the scaled

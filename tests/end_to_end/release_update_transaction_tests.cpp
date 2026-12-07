@@ -1,5 +1,6 @@
 #include "../../src/adapters/update/src/release_update_transaction.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/adapters/update/release_update_installation.hpp"
 
 #include <QCoreApplication>
@@ -263,12 +264,12 @@ namespace {
 		expect(!control.empty() && fs::exists(control / "admission.lock"), "first launch left its admission lock");
 		const auto hold = [&](QProcess& aPeer) {
 			aPeer.start(QCoreApplication::applicationFilePath(), { "--hold-admission", QString::fromStdString((control / "admission.lock").string()) });
-			expect(aPeer.waitForStarted(5000) && aPeer.waitForReadyRead(5000) && aPeer.readAllStandardOutput().contains("held"), "separate process holds the admission lock");
+			expect(aPeer.waitForStarted(bpr::tests::scaled_ms(5000)) && aPeer.waitForReadyRead(bpr::tests::scaled_ms(5000)) && aPeer.readAllStandardOutput().contains("held"), "separate process holds the admission lock");
 		};
 		const auto release = [](QProcess& aPeer) {
 			aPeer.write("exit\n");
 			aPeer.closeWriteChannel();
-			expect(aPeer.waitForFinished(5000) && aPeer.exitCode() == 0, "lock holder exits cooperatively");
+			expect(aPeer.waitForFinished(bpr::tests::scaled_ms(5000)) && aPeer.exitCode() == 0, "lock holder exits cooperatively");
 		};
 		{
 			QProcess peer;
@@ -350,12 +351,12 @@ namespace {
 			fixture  course;
 			QProcess peer;
 			peer.start(QCoreApplication::applicationFilePath(), { "--peer", QString::fromStdString(course.Installed.string()) });
-			expect(peer.waitForStarted(5000) && peer.waitForReadyRead(5000) && peer.readAllStandardOutput().contains("joined"), "separate process holds installation lifetime");
+			expect(peer.waitForStarted(bpr::tests::scaled_ms(5000)) && peer.waitForReadyRead(bpr::tests::scaled_ms(5000)) && peer.readAllStandardOutput().contains("joined"), "separate process holds installation lifetime");
 			transaction update{ course.Installed, course.Effects };
 			expect(update.prepare(course.Staged, course.Candidate) == reason::none && update.replace() == reason::busy, "kernel-held peer lease blocks replacement");
 			peer.write(acknowledge ? "ack\n" : "unclean\n");
 			peer.closeWriteChannel();
-			expect(peer.waitForFinished(5000) && peer.exitCode() == 0, "peer exits cooperatively without signals");
+			expect(peer.waitForFinished(bpr::tests::scaled_ms(5000)) && peer.exitCode() == 0, "peer exits cooperatively without signals");
 			expect(update.replace() == (acknowledge ? reason::none : reason::busy), "process exit alone is not durable acknowledgement");
 			expect(update.recover() == reason::none, "disposable peer course restores old bundle");
 			course.old_intact();
@@ -368,15 +369,15 @@ namespace {
 		fixture  lifetime;
 		QProcess peer;
 		peer.start(QCoreApplication::applicationFilePath(), { "--peer", QString::fromStdString(lifetime.Installed.string()) });
-		expect(peer.waitForStarted(5000) && peer.waitForReadyRead(5000) && peer.readAllStandardOutput().contains("joined"), "native-lifetime peer joined");
+		expect(peer.waitForStarted(bpr::tests::scaled_ms(5000)) && peer.waitForReadyRead(bpr::tests::scaled_ms(5000)) && peer.readAllStandardOutput().contains("joined"), "native-lifetime peer joined");
 		transaction held{ lifetime.Installed, lifetime.Effects };
 		expect(held.prepare(lifetime.Staged, lifetime.Candidate) == reason::none, "native-lifetime transaction prepared");
 		peer.write("held-exit\n");
-		expect(peer.waitForReadyRead(5000) && peer.readAllStandardOutput().contains("drained"), "peer destroyed desktop ownership before actual exit");
+		expect(peer.waitForReadyRead(bpr::tests::scaled_ms(5000)) && peer.readAllStandardOutput().contains("drained"), "peer destroyed desktop ownership before actual exit");
 		expect(held.replace() == reason::busy, "native locks survive desktop destruction until kernel process exit");
 		peer.write("exit\n");
 		peer.closeWriteChannel();
-		expect(peer.waitForFinished(5000) && peer.exitCode() == 0, "native-lifetime peer exits cooperatively");
+		expect(peer.waitForFinished(bpr::tests::scaled_ms(5000)) && peer.exitCode() == 0, "native-lifetime peer exits cooperatively");
 		expect(held.replace() == reason::none && held.recover() == reason::none, "replacement is admitted only after actual process exit");
 		lifetime.old_intact();
 	}
@@ -405,7 +406,7 @@ namespace {
 			fs::create_directory(destination);
 			QProcess unpack;
 			unpack.start(QStringLiteral("/usr/bin/ditto"), { "-x", "-k", QString::fromStdString(aArchive.string()), QString::fromStdString(destination.string()) });
-			expect(unpack.waitForStarted(5000) && unpack.waitForFinished(60000) && unpack.exitCode() == 0, "genuine signed archive expands inside disposable root");
+			expect(unpack.waitForStarted(bpr::tests::scaled_ms(5000)) && unpack.waitForFinished(bpr::tests::scaled_ms(60000)) && unpack.exitCode() == 0, "genuine signed archive expands inside disposable root");
 		}
 		struct native_effects final : adapters::update::detail::install_effects
 		{

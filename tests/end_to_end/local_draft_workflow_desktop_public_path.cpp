@@ -1,6 +1,7 @@
 #include "../git_contract/windows_system_root.hpp"
 #include "../sqlite_contract/scratch_root.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "../workspace_contract/workspace_fixture.hpp"
 #include "bpr/adapters/sqlite/agent_setup_store.hpp"
 #include "bpr/adapters/sqlite/local_draft_store.hpp"
@@ -107,7 +108,7 @@ namespace {
 		}
 		auto process = QProcess{ };
 		process.start(QString::fromStdString(aCommand.front()), arguments);
-		expect(process.waitForFinished(30'000) && process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0,
+		expect(process.waitForFinished(bpr::tests::scaled_ms(30'000)) && process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0,
 			   "the companion ran: " + process.readAllStandardError().toStdString());
 	}
 

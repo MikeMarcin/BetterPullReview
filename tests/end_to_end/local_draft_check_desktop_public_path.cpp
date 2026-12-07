@@ -1,6 +1,7 @@
 #include "../git_contract/windows_system_root.hpp"
 #include "../sqlite_contract/scratch_root.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "../workspace_contract/workspace_fixture.hpp"
 #include "bpr/application/document_tabs_projection.hpp"
 #include "bpr/application/local_check_copies.hpp"
@@ -140,7 +141,7 @@ namespace {
 									{ QStringLiteral("message"), QJsonObject{ { QStringLiteral("role"), QStringLiteral("user") }, { QStringLiteral("content"), QString::fromStdString(aRun.Prompt) } } } };
 		process.write(QJsonDocument{ message }.toJson(QJsonDocument::Compact) + '\n');
 		process.closeWriteChannel();
-		expect(process.waitForFinished(30000), "the fixture agent finished");
+		expect(process.waitForFinished(bpr::tests::scaled_ms(30000)), "the fixture agent finished");
 		auto answer = application::local_draft_agent_answer{ };
 		for (const auto& line : process.readAllStandardOutput().split('\n')) {
 			const auto object = QJsonDocument::fromJson(line).object();

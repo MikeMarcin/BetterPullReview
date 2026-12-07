@@ -179,6 +179,73 @@ def validate_schedule(manifest: dict) -> None:
             raise ValueError(f"Interactive/performance test is not serial: {row['name']}")
 
 
+PROFILES = ("normal", "debug-residual", "heavy", "comprehensive", "risk-preflight", "hostile")
+MAXIMUM_CONTENTION_WORKERS = 8
+
+
+def stress_conditions(time_scale: float | None = None, contend: int | None = None, jitter_seed: int | None = None,
+                      font_stretch: int | None = None, defaults: dict | None = None) -> dict:
+    """RFC-BPR-0136. The run's hostile conditions: what is set, never inferred.
+
+    An explicit value wins over the profile's default. The time scale never
+    shortens a wait; no jitter seed means jitter is off.
+    """
+    defaults = defaults or {}
+    scale = float(time_scale if time_scale is not None else defaults.get("time_scale", 1))
+    workers = int(contend if contend is not None else defaults.get("contend", 0))
+    stretch = font_stretch if font_stretch is not None else defaults.get("font_stretch")
+    seed = jitter_seed
+    if seed is None and defaults.get("jitter") == "run-seed":
+        seed = int.from_bytes(os.urandom(4), "big") or 1
+    if scale < 1:
+        raise ValueError("--time-scale never shortens a wait: it must be 1 or more")
+    if not 0 <= workers <= MAXIMUM_CONTENTION_WORKERS:
+        raise ValueError(f"--contend takes 0 to {MAXIMUM_CONTENTION_WORKERS} workers")
+    if seed is not None and not 0 < int(seed) < 2 ** 64:
+        raise ValueError("--jitter-seed must be a positive 64-bit integer")
+    if stretch is not None and not 101 <= int(stretch) <= 200:
+        raise ValueError("--font-stretch takes 101 to 200 (percent of the platform font's width)")
+    environment = {"BPR_TEST_TIME_SCALE": f"{scale:g}"} if scale != 1 else {}
+    if seed is not None:
+        environment["BPR_TEST_JITTER_SEED"] = str(int(seed))
+    if stretch is not None:
+        environment["BPR_TEST_FONT_STRETCH"] = str(int(stretch))
+    return dict(time_scale=scale, contend=workers, jitter_seed=None if seed is None else int(seed),
+                font_stretch=None if stretch is None else int(stretch), environment=environment)
+
+
+@contextmanager
+def stressed(conditions: dict | None, root: Path = ROOT):
+    """Sets the conditions' environment and starts the contention workers for
+    the block; stops only the workers it started, by their own process IDs."""
+    if not conditions:
+        yield []
+        return
+    saved = {name: os.environ.get(name) for name in conditions["environment"]}
+    os.environ.update(conditions["environment"])
+    workers: list[subprocess.Popen] = []
+    try:
+        for _ in range(conditions["contend"]):
+            workers.append(subprocess.Popen([sys.executable, "-I", str(root / "tests/support/contention_worker.py")],
+                                            cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL))
+        yield [worker.pid for worker in workers]
+    finally:
+        for worker in workers:
+            if worker.poll() is None:
+                worker.terminate()
+        for worker in workers:
+            try:
+                worker.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                worker.kill()
+                worker.wait()
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+
 @contextmanager
 def suite_lock(path: Path):
     """Keep two full-gate invocations from sharing persistent fixture roots."""
@@ -204,14 +271,15 @@ def suite_lock(path: Path):
 
 def run_suite(preset: str, jobs: int, output: Path, ctest: str = "ctest", root: Path = ROOT, tests_regex: str | None = None,
               profile: str = "comprehensive", heavy_groups: list[str] | None = None, change_scopes: list[str] | None = None,
-              include_tests_regex: str | None = None, failures_first: Path | None = None) -> int:
+              include_tests_regex: str | None = None, failures_first: Path | None = None, stress: dict | None = None) -> int:
     with suite_lock(root / "build/.test-suite.lock"):
-        return run_locked_suite(preset, jobs, output, ctest, root, tests_regex, profile, heavy_groups, change_scopes, include_tests_regex, failures_first)
+        return run_locked_suite(preset, jobs, output, ctest, root, tests_regex, profile, heavy_groups, change_scopes, include_tests_regex, failures_first,
+                                stress)
 
 
 def select_profile(names: list[str], profile: str, heavy_groups: list[str] | None, change_scopes: list[str] | None, root: Path = ROOT) -> dict:
     """Select declared obligations, never infer acceptance or inherit old verdicts."""
-    if len(names) != len(set(names)) or profile not in {"normal", "debug-residual", "heavy", "comprehensive", "risk-preflight"}:
+    if len(names) != len(set(names)) or profile not in PROFILES:
         raise ValueError("Duplicate manifest rows or unknown test profile")
     requested_groups, scopes = set(heavy_groups or []), set(change_scopes or [])
     result = dict(requested=profile, effective=profile, change_scopes=sorted(scopes), configured_count=len(names),
@@ -223,6 +291,19 @@ def select_profile(names: list[str], profile: str, heavy_groups: list[str] | Non
     definition = json.loads(path.read_text(encoding="utf-8"))
     if definition.get("schema") != "bpr.release-test-profiles.v1":
         raise ValueError("Unknown release test profile schema")
+    if profile == "hostile":
+        # RFC-BPR-0136. A stress run of the public-path and layout rows; it
+        # classifies nothing and substitutes for no qualification.
+        hostile = definition["hostile"]
+        if requested_groups or scopes:
+            raise ValueError("The hostile profile is a stress run, not a qualification scope")
+        chosen = re.compile(hostile["tests_regex"])
+        rows = [name for name in names if chosen.search(name)]
+        if not rows:
+            raise ValueError("The hostile profile selects no rows in this preset")
+        result.update(selected=rows, definition_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                      note=hostile["purpose"], conditions=hostile["conditions"], release_gate_substitution=False)
+        return result
     if profile == "risk-preflight":
         required = definition["risk_preflight"]["tests"]
         if (not required or not all(isinstance(name, str) and name for name in required)
@@ -278,7 +359,7 @@ def validate_request(profile: str, heavy_groups: list[str], change_scopes: list[
                      include_tests_regex: str | None = None, tests_regex: str | None = None,
                      failures_first: Path | None = None, root: Path = ROOT) -> dict:
     """Refuse invalid source-only requests before costly native work, not qualify rows."""
-    if profile not in {"normal", "debug-residual", "heavy", "comprehensive", "risk-preflight"}:
+    if profile not in PROFILES:
         raise ValueError("Unknown test profile")
     for expression in (include_tests_regex, tests_regex):
         if expression is not None:
@@ -302,6 +383,8 @@ def validate_request(profile: str, heavy_groups: list[str], change_scopes: list[
         raise ValueError("Heavy qualification requires explicit --heavy-group")
     if profile == "risk-preflight" and (groups or scopes):
         raise ValueError("Risk preflight does not classify or replace final qualification scope")
+    if profile == "hostile" and (groups or scopes):
+        raise ValueError("The hostile profile is a stress run, not a qualification scope")
     if "routine" in scopes and len(scopes) != 1:
         raise ValueError("Routine cannot hide another declared change scope")
     if "incremental" in scopes and not include_tests_regex:
@@ -536,7 +619,7 @@ def run_failure_first_batches(ctest: str, preset: str, jobs: int, root: Path, ou
 
 def run_locked_suite(preset: str, jobs: int, output: Path, ctest: str, root: Path, tests_regex: str | None = None,
                      profile: str = "comprehensive", heavy_groups: list[str] | None = None, change_scopes: list[str] | None = None,
-                     include_tests_regex: str | None = None, failures_first: Path | None = None) -> int:
+                     include_tests_regex: str | None = None, failures_first: Path | None = None, stress: dict | None = None) -> int:
     if sys.flags.optimize or os.environ.get("PYTHONOPTIMIZE"):
         raise ValueError("Qualification requires Python assertions enabled (no -O/PYTHONOPTIMIZE)")
     if profile == "risk-preflight" and (tests_regex is not None or failures_first is not None):
@@ -573,6 +656,14 @@ def run_locked_suite(preset: str, jobs: int, output: Path, ctest: str, root: Pat
     if priority is not None:
         selection["failure_priority"] = priority
     (output / "manifest.json").write_text(manifest.stdout, encoding="utf-8")
+    # RFC-BPR-0136. The hostile conditions are the profile's unless given;
+    # any run may ask for them, and the reports record them.
+    given = stress or {}
+    conditions = None
+    if profile == "hostile" or any(value is not None for value in given.values()):
+        conditions = stress_conditions(given.get("time_scale"), given.get("contend"), given.get("jitter_seed"), given.get("font_stretch"),
+                                       selection.get("conditions") if profile == "hostile" else None)
+        selection["stress"] = {key: value for key, value in conditions.items() if key != "environment"}
     selection.update(selected=expected, selection_regex=tests_regex, focused_regression_regex=include_tests_regex, focused_regressions=included,
                      omitted=sorted(set(all_names) - set(expected)), manifest_sha256=hashlib.sha256(manifest.stdout.encode()).hexdigest())
     (output / "selection.json").write_text(json.dumps(selection, indent=2) + "\n", encoding="utf-8")
@@ -618,21 +709,24 @@ def run_locked_suite(preset: str, jobs: int, output: Path, ctest: str, root: Pat
                "--no-tests=error", "--output-log", str(output / "ctest.log"),
                "--output-junit", str(output / "junit.xml")]
     started = time.monotonic()
-    if priority is not None and priority["first"]:
-        report, batch_code = run_failure_first_batches(ctest, preset, jobs, root, output, priority, reused)
-        completed = subprocess.CompletedProcess(command, batch_code)
-    elif fresh:
-        if set(expected) != set(all_names):
-            selection_file = output / "selected-tests.txt"
-            write_ctest_selection(selection_file, expected)
-            command.extend(["--tests-from-file", str(selection_file)])
-        if reused:
-            command.extend(["--exclude-regex", "^(" + "|".join(re.escape(name) for name in reused) + ")$"])
-        completed = subprocess.run(command, cwd=root, check=False)
-        report = read_junit(output / "junit.xml", time.monotonic() - started)
-    else:
-        completed = subprocess.CompletedProcess(command, 0)
-        report = summarize([], 0.0)
+    if conditions is not None:
+        print("Hostile conditions: " + json.dumps(selection["stress"]), flush=True)
+    with stressed(conditions, root) as worker_pids:
+        if priority is not None and priority["first"]:
+            report, batch_code = run_failure_first_batches(ctest, preset, jobs, root, output, priority, reused)
+            completed = subprocess.CompletedProcess(command, batch_code)
+        elif fresh:
+            if set(expected) != set(all_names):
+                selection_file = output / "selected-tests.txt"
+                write_ctest_selection(selection_file, expected)
+                command.extend(["--tests-from-file", str(selection_file)])
+            if reused:
+                command.extend(["--exclude-regex", "^(" + "|".join(re.escape(name) for name in reused) + ")$"])
+            completed = subprocess.run(command, cwd=root, check=False)
+            report = read_junit(output / "junit.xml", time.monotonic() - started)
+        else:
+            completed = subprocess.CompletedProcess(command, 0)
+            report = summarize([], 0.0)
     elapsed = time.monotonic() - started
     if reused:
         proof_rows = [row for row in preflight["results"]["tests"] if row["name"] in reused]
@@ -653,6 +747,7 @@ def run_locked_suite(preset: str, jobs: int, output: Path, ctest: str, root: Pat
                       "release_gate_substitution": False, "required_debug": selection.get("debug_policy", "comprehensive affected-native Debug")},
                   complete=complete, full_graph_started=True, full_graph_selected=set(expected) == set(all_names), selection_regex=tests_regex,
                   profile_selection=selection,
+                  stress=None if conditions is None else {**selection["stress"], "worker_pids": worker_pids},
                   preflight_wall_seconds=preflight["wall_seconds"] if preflight else 0.0,
                   total_runner_wall_seconds=time.monotonic() - runner_started,
                   missing=sorted(set(expected) - set(actual)),
@@ -699,8 +794,13 @@ def main() -> int:
     parser.add_argument("--jobs", type=int, default=4, help="Bounded CTest concurrency; exclusive courses stay serial; only audited correctness may overlap")
     parser.add_argument("--output-dir", type=Path, help="New directory for this run's log, JUnit and timing report")
     parser.add_argument("--tests-regex", help="Bounded selection from the validated preset; the existing tooling preflight still runs")
-    parser.add_argument("--profile", choices=["normal", "debug-residual", "heavy", "comprehensive", "risk-preflight"], default="comprehensive",
-                        help="Normal release checks, named heavy obligations, every configured row (default), or early risk discovery only")
+    parser.add_argument("--profile", choices=list(PROFILES), default="comprehensive",
+                        help="Normal release checks, named heavy obligations, every configured row (default), early risk discovery only, "
+                             "or the hostile stress run (RFC-BPR-0136)")
+    parser.add_argument("--time-scale", type=float, help="BPR_TEST_TIME_SCALE for every row: state-wait ceilings and fixture start-up waits, never below 1")
+    parser.add_argument("--contend", type=int, help="Start this many CPU- and fsync-heavy workers for the run, stopped by their own process IDs")
+    parser.add_argument("--jitter-seed", type=int, help="BPR_TEST_JITTER_SEED for every row; the hostile profile draws one when none is given")
+    parser.add_argument("--font-stretch", type=int, help="BPR_TEST_FONT_STRETCH (101-200) for the Qt rows: the platform font made wider")
     parser.add_argument("--heavy-group", action="append", default=[], help="Explicit heavy obligation group; repeat for several groups")
     parser.add_argument("--change-scope", action="append", default=[], help="Declared owning change scope; unknown/broad/toolchain/Qt/platform escalates to comprehensive")
     parser.add_argument("--include-tests-regex", help="Add named patch regressions to a normal profile without dropping its baseline")
@@ -733,9 +833,11 @@ def main() -> int:
     output = args.output_dir or ROOT / "build/test-results" / args.preset / stamp
     if bool(args.phase_ledger) != bool(args.phase_context):
         parser.error("--phase-ledger and --phase-context are required together")
+    stress = dict(time_scale=args.time_scale, contend=args.contend, jitter_seed=args.jitter_seed, font_stretch=args.font_stretch)
     if not args.phase_ledger:
         return run_suite(args.preset, args.jobs, output.resolve(), tests_regex=args.tests_regex,
-                         profile=args.profile, heavy_groups=args.heavy_group, change_scopes=args.change_scope, include_tests_regex=args.include_tests_regex, failures_first=args.failures_first)
+                         profile=args.profile, heavy_groups=args.heavy_group, change_scopes=args.change_scope, include_tests_regex=args.include_tests_regex, failures_first=args.failures_first,
+                         stress=stress)
     import release_phase_ledger as ledger
     context = json.loads(args.phase_context.read_text(encoding="utf-8"))
     context.update(preset=args.preset, jobs=args.jobs, output=str(output.resolve()), selection_regex=args.tests_regex,
@@ -746,7 +848,8 @@ def main() -> int:
     output_existed = output.exists()
     try:
         code = run_suite(args.preset, args.jobs, output.resolve(), tests_regex=args.tests_regex,
-                         profile=args.profile, heavy_groups=args.heavy_group, change_scopes=args.change_scope, include_tests_regex=args.include_tests_regex, failures_first=args.failures_first)
+                         profile=args.profile, heavy_groups=args.heavy_group, change_scopes=args.change_scope, include_tests_regex=args.include_tests_regex, failures_first=args.failures_first,
+                         stress=stress)
     except Exception as error:
         ledger.finish(args.phase_ledger, identity, outcome="refused", seconds=time.monotonic() - started, exit_code=None,
                       detail=str(error), results={"reports": {}, "diagnostic_note": "Output existed before this attempt; not attributed"}

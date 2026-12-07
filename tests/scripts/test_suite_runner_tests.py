@@ -199,6 +199,58 @@ if name == 'cleanup': (root/'fixture').unlink()
             with self.subTest(profile=profile, groups=groups, scopes=scopes), self.assertRaises(ValueError):
                 suite.select_profile(names, profile, groups, scopes)
 
+    def test_hostile_conditions_are_explicit_bounded_and_never_shorten_a_wait(self):
+        # RFC-BPR-0136 ([[BPR-2538]], [[BPR-2541]]).
+        defaults = {"jitter": "run-seed", "time_scale": 3, "contend": 2, "font_stretch": 125}
+        drawn = suite.stress_conditions(defaults=defaults)
+        self.assertEqual((drawn["time_scale"], drawn["contend"], drawn["font_stretch"]), (3.0, 2, 125))
+        self.assertGreater(drawn["jitter_seed"], 0)
+        self.assertEqual(drawn["environment"], {"BPR_TEST_TIME_SCALE": "3", "BPR_TEST_JITTER_SEED": str(drawn["jitter_seed"]),
+                                                "BPR_TEST_FONT_STRETCH": "125"})
+        given = suite.stress_conditions(time_scale=1.5, contend=0, jitter_seed=7, font_stretch=150, defaults=defaults)
+        self.assertEqual((given["time_scale"], given["contend"], given["jitter_seed"], given["font_stretch"]), (1.5, 0, 7, 150))
+        plain = suite.stress_conditions()
+        self.assertEqual(plain["environment"], {})
+        self.assertIsNone(plain["jitter_seed"])
+        for arguments in ({"time_scale": 0.5}, {"contend": -1}, {"contend": suite.MAXIMUM_CONTENTION_WORKERS + 1},
+                          {"jitter_seed": 0}, {"font_stretch": 100}, {"font_stretch": 201}):
+            with self.subTest(arguments=arguments), self.assertRaises(ValueError):
+                suite.stress_conditions(**arguments)
+
+    def test_hostile_profile_selects_public_paths_and_layout_rows_and_classifies_nothing(self):
+        names = ["application_home_filter_public_path", "qt_workbench_window_scale_100", "qt_workbench_window_scale_100_wide",
+                 "core_diff_compute", "application_diff_host"]
+        hostile = suite.select_profile(names, "hostile", [], [])
+        self.assertEqual(hostile["selected"], names[:3])
+        self.assertFalse(hostile["release_gate_substitution"])
+        self.assertEqual(hostile["conditions"], {"jitter": "run-seed", "time_scale": 3, "contend": 2, "font_stretch": 125})
+        for groups, scopes in ((["resource-budget"], []), ([], ["routine"])):
+            with self.subTest(groups=groups, scopes=scopes), self.assertRaises(ValueError):
+                suite.select_profile(names, "hostile", groups, scopes)
+            with self.subTest(request=True, groups=groups, scopes=scopes), self.assertRaises(ValueError):
+                suite.validate_request("hostile", groups, scopes)
+        with self.assertRaises(ValueError):
+            suite.select_profile(["core_diff_compute"], "hostile", [], [])
+        self.assertEqual(suite.validate_request("hostile", [], [])["requested"], "hostile")
+
+    def test_stressed_run_sets_its_environment_and_stops_only_its_own_workers(self):
+        conditions = suite.stress_conditions(time_scale=2, contend=2, jitter_seed=11)
+        before = os.environ.get("BPR_TEST_JITTER_SEED")
+        with suite.stressed(conditions) as pids:
+            self.assertEqual(len(pids), 2)
+            self.assertEqual(os.environ["BPR_TEST_JITTER_SEED"], "11")
+            self.assertEqual(os.environ["BPR_TEST_TIME_SCALE"], "2")
+            if os.name != "nt":  # signal 0 probes on POSIX; Windows would terminate
+                for pid in pids:
+                    os.kill(pid, 0)
+        self.assertEqual(os.environ.get("BPR_TEST_JITTER_SEED"), before)
+        if os.name != "nt":
+            for pid in pids:
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(pid, 0)
+        with suite.stressed(None) as none:
+            self.assertEqual(none, [])
+
     def test_risk_preflight_requires_exact_baseline_and_does_not_classify_qualification(self):
         definition = json.loads((ROOT / "tests/release_test_profiles.json").read_text())
         baseline = definition["risk_preflight"]["tests"]

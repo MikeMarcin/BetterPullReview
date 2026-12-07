@@ -322,11 +322,11 @@ namespace {
 		process.setArguments({ QStringLiteral("--phase"), QString::fromStdString(aPhase), QString::fromStdString(aRoot.string()) });
 		process.setWorkingDirectory(QString::fromStdString(aRoot.parent_path().string()));
 		process.start();
-		expect(process.waitForStarted(5000), "fresh fixture process starts");
-		const auto finished = process.waitForFinished(90000);
+		expect(process.waitForStarted(bpr::tests::scaled_ms(5000)), "fresh fixture process starts");
+		const auto finished = process.waitForFinished(bpr::tests::scaled_ms(90000));
 		if (!finished) {
 			process.kill();
-			process.waitForFinished(5000);
+			process.waitForFinished(bpr::tests::scaled_ms(5000));
 		}
 		const auto output = process.readAllStandardOutput();
 		const auto errors = process.readAllStandardError();

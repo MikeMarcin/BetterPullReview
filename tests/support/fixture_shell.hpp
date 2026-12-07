@@ -11,6 +11,8 @@
 /// the script's `PATH`. Paths go to the script with forward slashes, which
 /// both that shell and the native Git it runs read.
 
+#include "wait_for_state.hpp"
+
 #include <QProcess>
 #include <QString>
 #include <QtGlobal>
@@ -32,7 +34,7 @@ namespace bpr::tests {
 	{
 		auto process = QProcess{ };
 		process.start(fixture_shell(), { QString::fromStdString(aScript.generic_string()), QString::fromStdString(aArgument.generic_string()) });
-		if (!process.waitForFinished(120'000) || process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+		if (!process.waitForFinished(scaled_ms(120'000)) || process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
 			return "shell " + fixture_shell().toStdString() + " exit " + std::to_string(process.exitCode()) + ": " + process.readAllStandardError().toStdString()
 				+ process.errorString().toStdString();
 		}

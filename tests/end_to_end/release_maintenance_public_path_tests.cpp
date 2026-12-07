@@ -1,6 +1,7 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/diagnostic_files.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/adapters/sqlite/insights_storage.hpp"
 #include "bpr/adapters/sqlite/profile_runtime_lease.hpp"
 #include "bpr/adapters/sqlite/release_maintenance_files.hpp"
@@ -92,7 +93,7 @@ namespace {
 		const auto run = [](const QString& aProgram, const QStringList& aArguments) {
 			QProcess process;
 			process.start(aProgram, aArguments);
-			expect(process.waitForFinished(30000) && process.exitStatus() == QProcess::NormalExit, "the archive tool finishes");
+			expect(process.waitForFinished(bpr::tests::scaled_ms(30000)) && process.exitStatus() == QProcess::NormalExit, "the archive tool finishes");
 			return std::pair{ process.exitCode(), process.readAllStandardOutput() };
 		};
 		const auto entry = QFileInfo{ aArchive }.completeBaseName() + QStringLiteral(".txt");
