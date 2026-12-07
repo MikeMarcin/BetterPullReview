@@ -1135,10 +1135,28 @@ auto main(int argc, char** argv) -> int
 				return result;
 			}
 			const auto launched = [&] { return access::agent_invocation_evidence(*application).AgentProcessLauncherInvocations; };
-			const auto ran      = [&](std::size_t aBefore, const char* aWhat) { wait([&] { return launched() > aBefore && access::agent_invocation_evidence(*application).Quiescent; }, aWhat); };
-			auto       before   = launched();
-			cards->enhance_control()->click();
-			ran(before, "the comment's Enhance runs the writing agent once");
+			// Why a press ran nothing: what the field's Enhance shows.
+			const auto unran = [&](qt::conversation_cards_view& aCards, const char* aWhat) {
+				std::cerr << "enhance notice: " << aCards.enhance_panel()->notice_text().toStdString() << " launched=" << launched() << " quiescent=" << access::agent_invocation_evidence(*application).Quiescent
+						  << " running=" << aCards.enhance_control()->running() << " enabled=" << aCards.enhance_control()->isEnabled() << '\n';
+				throw std::runtime_error{ aWhat };
+			};
+			const auto ran = [&](std::size_t aBefore, const char* aWhat, qt::conversation_cards_view& aCards) {
+				if (!e2e::wait_until_plain([&] { return launched() > aBefore && access::agent_invocation_evidence(*application).Quiescent; }, e2e::default_queue_budget)) {
+					unran(aCards, aWhat);
+				}
+			};
+			// Pressed as a person presses it: once it can be. An edit the
+			// draft is still taking (Use, Undo) leaves the field read-only, and
+			// Enhance off, until the accepted draft is shown again; a click
+			// then does nothing.
+			const auto press = [&](qt::conversation_cards_view& aCards) {
+				wait([&] { return aCards.enhance_control() != nullptr && aCards.enhance_control()->isVisible() && aCards.enhance_control()->isEnabled() && !aCards.enhance_control()->running(); }, "Enhance can be pressed");
+				aCards.enhance_control()->click();
+			};
+			auto before = launched();
+			press(*cards);
+			ran(before, "the comment's Enhance runs the writing agent once", *cards);
 			if (!e2e::wait_until_plain([&] { return !cards->enhance_panel()->suggestion_text().isEmpty(); }, e2e::default_queue_budget)) {
 				std::cerr << "enhance notice: " << cards->enhance_panel()->notice_text().toStdString() << '\n';
 				throw std::runtime_error{ "a suggestion comes back" };
@@ -1152,8 +1170,8 @@ auto main(int argc, char** argv) -> int
 			QApplication::processEvents();
 			expect(cards->enhance_panel()->isHidden() && cards->draft_editor()->toPlainText() == original, "Discard keeps the comment as written");
 			before = launched();
-			cards->enhance_control()->click();
-			ran(before, "Enhance again");
+			press(*cards);
+			ran(before, "Enhance again", *cards);
 			wait([&] { return !cards->enhance_panel()->suggestion_text().isEmpty() && cards->enhance_panel()->use_button()->isEnabled(); }, "the second suggestion can be used");
 			cards->enhance_panel()->use_button()->click();
 			wait([&] { return window.review_editor()->shown_draft() && QString::fromStdString(window.review_editor()->shown_draft()->Body) == QStringLiteral("Nit: the loop does the same work twice. Could it run once?"); }, "Use puts the suggestion in the draft, kept locally");
@@ -1166,8 +1184,8 @@ auto main(int argc, char** argv) -> int
 				cursor.setPosition(24, QTextCursor::KeepAnchor);
 				cards->draft_editor()->setTextCursor(cursor);
 				before = launched();
-				cards->enhance_control()->click();
-				ran(before, "Enhance on a selection");
+				press(*cards);
+				ran(before, "Enhance on a selection", *cards);
 				wait([&] { return !cards->enhance_panel()->suggestion_text().isEmpty(); }, "the selection's suggestion");
 				cards->enhance_panel()->use_button()->click();
 				const auto expected = original.left(5) + cards->enhance_panel()->suggestion_text() + original.mid(24);
@@ -1189,11 +1207,13 @@ auto main(int argc, char** argv) -> int
 				save->click();
 				wait([&] { return source->text().contains(QStringLiteral("Changed from built-in")); }, "the Enhance writing prompt is saved");
 				before = launched();
-				cards->enhance_control()->click();
-				wait([&] { return launched() > before; }, "Enhance runs with the saved prompt");
+				press(*cards);
+				if (!e2e::wait_until_plain([&] { return launched() > before; }, e2e::default_queue_budget)) {
+					unran(*cards, "Enhance runs with the saved prompt");
+				}
 				text->setPlainText(QStringLiteral("Changed while it ran."));
 				save->click();
-				ran(before, "the run finishes");
+				ran(before, "the run finishes", *cards);
 				wait([&] { return !cards->enhance_panel()->suggestion_text().isEmpty(); }, "its suggestion arrives");
 				expect(cards->enhance_panel()->suggestion_text() == QStringLiteral("Team voice applied."), "the run used the prompt saved when Enhance was pressed, and a save meanwhile did not discard it");
 				cards->enhance_panel()->discard_button()->click();
@@ -1205,8 +1225,8 @@ auto main(int argc, char** argv) -> int
 			const auto  saved = notes->draft_editor()->toPlainText();
 			auto* const noted = notes->enhance_panel();
 			before            = launched();
-			notes->enhance_control()->click();
-			ran(before, "the Local comment's Enhance runs");
+			press(*notes);
+			ran(before, "the Local comment's Enhance runs", *notes);
 			wait([&] { return !noted->suggestion_text().isEmpty(); }, "the Local comment's suggestion comes back");
 			expect(notes->draft_editor()->toPlainText() == saved, "the Local comment is unchanged by the suggestion");
 			noted->use_button()->click();
@@ -1857,7 +1877,7 @@ auto main(int argc, char** argv) -> int
 		// RFC-BPR-0133. Choosing a stop in the tour's tab moves nothing: its
 		// place opens its file, beside which the drawer follows the tour, and
 		// Edit tour there returns to the tab at that stop.
-		const auto back_to_tab = [&] {
+		const auto backToTab = [&] {
 			expect(editor.mode() == qt::tour_editor_mode::route && editor.edit_tour_button()->isVisible(), "beside the code the author's follower offers Edit tour");
 			editor.edit_tour_button()->click();
 			wait([&] { return window.tour_tab_shown() && editor.mode() == qt::tour_editor_mode::document; }, "Edit tour returns to the tour's tab");
@@ -1867,7 +1887,7 @@ auto main(int argc, char** argv) -> int
 		expect(window.tour_tab_shown(), "choosing a stop leaves the tour's tab in front");
 		editor.trigger(qt::tour_editor_action::navigate_stop);
 		wait([&] { return !window.tour_tab_shown() && window.comparison_surface()->current_context() && window.comparison_surface()->current_context()->Key.File == core::file_identity_of("review.cpp") && window.comparison_surface()->selected_source_range() && window.comparison_surface()->selected_source_range()->first.Line == 2U; }, "the first stop's place returns to its source");
-		back_to_tab();
+		backToTab();
 		expect(editor.selected_stop()->Id == firstId && editor.stop_body()->toPlainText() == QStringLiteral("First thought.\n\nSecond thought."), "stop text and native document survive excursions");
 		const auto beforeSplit = *editor.selected_stop();
 		// [[BPR-2013]], RFC-BPR-0106: the stop's context menu holds the route's
@@ -1928,7 +1948,7 @@ auto main(int argc, char** argv) -> int
 		const auto beforeInsert = editor.shown().Draft->Stops;
 		select_file(window, "secondary.cpp");
 		// The tab's own Insert after takes the lines chosen in the code.
-		back_to_tab();
+		backToTab();
 		editor.findChild<QAction*>(QStringLiteral("tourInsertAfter"))->trigger();
 		expect(editor.shown().Draft->Stops.size() == 4 && editor.shown().Draft->Stops[1].Id == thirdId && editor.selected_stop()->Id == editor.shown().Draft->Stops[2].Id, "Insert after locates and selects the new stop after the current identity");
 		const auto insertedId = editor.selected_stop()->Id;
@@ -2010,7 +2030,7 @@ auto main(int argc, char** argv) -> int
 			editor.setFont(large);
 			render(1100, 900, QStringLiteral("-large-font"));
 			editor.setFont(original);
-			back_to_tab();
+			backToTab();
 		}
 		const auto* row = editor.outline()->item(0);
 		expect(!row->text().contains(QStringLiteral(" — ")) && row->data(Qt::AccessibleTextRole).toString().size() > row->text().size() && row->toolTip() == row->data(Qt::AccessibleTextRole).toString(), "visual title has no status suffix while spoken and hover labels retain it");

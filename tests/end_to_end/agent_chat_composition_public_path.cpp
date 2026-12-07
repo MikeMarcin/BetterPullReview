@@ -2065,16 +2065,34 @@ auto main(int argc, char** argv) -> int
 		// cleared the chat, and a fresh session at the head under review
 		// took the place of the one the reviewer kept, asking nothing.
 		if (!anchored) {
+			// The window's comparison has moved and is settled, with nothing
+			// of its epoch work or tab restoration pending, as a reviewer sees
+			// it before choosing Review (the head-move-send course waits the
+			// same way).
 			auto lateReview = wait_terms{ };
 			if (!wait_until_reporting(lateReview, [&](wait_terms& aTerms) {
 					QApplication::processEvents();
-					const auto now = app::detail::github_application_fixture_access::agent_chat_evidence(*application);
-					return aTerms.require("comparison-moved", now.Observed && (now.Observed->LeftEpoch != keptBinding.LeftEpoch || now.Observed->RightEpoch != keptBinding.RightEpoch)); }, extended_agent_budget)) {
+					const auto now      = app::detail::github_application_fixture_access::agent_chat_evidence(*application);
+					const auto identity = app::detail::github_application_fixture_access::epoch_refresh_identity(*application);
+					return aTerms.require("comparison-moved", now.Observed && (now.Observed->LeftEpoch != keptBinding.LeftEpoch || now.Observed->RightEpoch != keptBinding.RightEpoch))
+						&& aTerms.require("comparison-accepted", identity.AcceptedComparison.has_value()
+													 && now.Observed->LeftEpoch == identity.AcceptedComparison->Left.Identity.Epoch
+													 && now.Observed->RightEpoch == identity.AcceptedComparison->Right.Identity.Epoch)
+						&& aTerms.require("comparison-settled", !identity.ComparisonPending && !identity.TabPending); }, extended_agent_budget)) {
 				return fail(*application, "late-review-comparison", lateReview.render());
 			}
 			window.choose_modality(qt::review_modality::review);
 			if (!wait_until_reporting(lateReview, [&](wait_terms& aTerms) {
 					QApplication::processEvents();
+					// What stands in Review's place when its comparison does not show.
+					const auto identity = app::detail::github_application_fixture_access::epoch_refresh_identity(*application);
+					aTerms.note("modality", static_cast<std::uint64_t>(window.current_modality()));
+					aTerms.note("overview", window.showing_overview());
+					aTerms.note("result", surface->current_result() != nullptr);
+					aTerms.note("comparison-pending", identity.ComparisonPending);
+					aTerms.note("tab-pending", identity.TabPending);
+					aTerms.note("tab-load", identity.TabLoad);
+					aTerms.note("file-selected", identity.SelectedFile.has_value());
 					return aTerms.require("comparison", surface->current_result() != nullptr && !window.showing_overview())
 						&& aTerms.require("quiescent", app::detail::github_application_fixture_access::agent_invocation_evidence(*application).Quiescent); }, extended_agent_budget)) {
 				return fail(*application, "late-review", lateReview.render());
