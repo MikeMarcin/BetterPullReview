@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2534"
 title: "The agent host stays busy until shutdown when workspace cleanup fails"
-status: "Backlog"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P2"
