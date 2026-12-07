@@ -1162,14 +1162,16 @@ namespace bpr::app::detail {
 			return response;
 		}
 
-		[[nodiscard]] auto rate_limit_response(const github_rate_limit_fixture& aFixture, const unsigned aMode, const read_operation aOperation) -> wire_response
+		[[nodiscard]] auto rate_limit_response(github_rate_limit_fixture& aFixture, const unsigned aMode, const read_operation aOperation) -> wire_response
 		{
-			const auto secondary = aMode == 2U;
-			auto       limited   = wire_response{ .Status = 403, .Headers = response_headers(), .Body = secondary ? R"({"message":"You have exceeded a secondary rate limit. Please wait."})" : R"({"message":"API rate limit exceeded."})" };
+			const auto reset              = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count() + aFixture.ResetAfterSeconds;
+			aFixture.LastResetUnixSeconds = reset;
+			const auto secondary          = aMode == 2U;
+			auto       limited            = wire_response{ .Status = 403, .Headers = response_headers(), .Body = secondary ? R"({"message":"You have exceeded a secondary rate limit. Please wait."})" : R"({"message":"API rate limit exceeded."})" };
 			append_rate_limit_headers(limited, aOperation);
 			for (auto& header : limited.Headers) {
 				if (header.Name == "X-RateLimit-Reset") {
-					header.Value = std::to_string(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count() + aFixture.ResetAfterSeconds);
+					header.Value = std::to_string(reset);
 				}
 				if (header.Name == "X-RateLimit-Remaining" && !secondary) {
 					header.Value = "0";

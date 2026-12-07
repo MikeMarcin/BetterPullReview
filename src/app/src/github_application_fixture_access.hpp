@@ -375,6 +375,9 @@ namespace bpr::app::detail {
 		std::atomic<unsigned>     Requests{ 0U };
 		std::atomic<std::int64_t> LastRequestNanoseconds{ 0 };
 		std::atomic<std::int64_t> LastResponseNanoseconds{ 0 };
+		/// [[BPR-2530]]. The `X-RateLimit-Reset` the last refusal served, so a
+		/// course can wait on the reset the host was told rather than wall time.
+		std::atomic<std::int64_t> LastResetUnixSeconds{ 0 };
 		std::uint32_t             RetryAfterSeconds = 2U;
 		std::uint32_t             ResetAfterSeconds = 1U;
 	};

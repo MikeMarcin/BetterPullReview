@@ -23,7 +23,9 @@
 #include <QThread>
 #include <QToolButton>
 
+#include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <functional>
 #include <iostream>
@@ -56,6 +58,27 @@ namespace {
 		QElapsedTimer elapsed;
 		elapsed.start();
 		while (elapsed.elapsed() < aMilliseconds) {
+			QApplication::processEvents();
+			QThread::msleep(1);
+		}
+	}
+
+	auto steady_nanoseconds() -> std::int64_t
+	{
+		return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+	}
+
+	auto unix_milliseconds() -> std::int64_t
+	{
+		return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+	}
+
+	/// [[BPR-2530]]. Pumps events until a steady-clock instant, however late
+	/// the course reaches it: the instant comes from the fixture's own
+	/// refusal, not from a fixed sleep after slower steps.
+	void settle_until(const std::int64_t aSteadyNanoseconds)
+	{
+		while (steady_nanoseconds() < aSteadyNanoseconds) {
 			QApplication::processEvents();
 			QThread::msleep(1);
 		}
@@ -164,7 +187,9 @@ try {
 	for (const auto scenario : { 1U, 2U, 3U }) {
 		const auto mode            = scenario == 3U ? 1U : scenario;
 		limited->RetryAfterSeconds = scenario == 3U ? 1U : 2U;
-		limited->ResetAfterSeconds = scenario == 3U ? 4U : 1U;
+		// [[BPR-2530]]. Scenario 3's reset leaves the course seconds between the
+		// passed Retry-After and the reset, however slow a Debug host renders.
+		limited->ResetAfterSeconds = scenario == 3U ? 6U : 1U;
 		auto* newWindow            = window->findChild<QAction*>(QStringLiteral("newBprWindowAction"));
 		expect(newWindow && newWindow->isEnabled(), "public New Window action");
 		newWindow->trigger();
@@ -180,6 +205,17 @@ try {
 		window->github_refresh_action()->trigger();
 		wait_for([&] { return limited->Responses.load() == before + 1U && window->session_panel()->status() == core::github_status::pull_request_failed; }, "wire refusal reaches failed read");
 		const auto firstResponseAt = limited->LastResponseNanoseconds.load();
+		const auto failedSeenAt    = steady_nanoseconds();
+		const auto servedReset     = limited->LastResetUnixSeconds.load();
+		// The host observes the refusal no later than the course sees it fail,
+		// so its Retry-After deadline ends by failedSeenAt + Retry-After. Its
+		// reset deadline is the served reset plus the part second it observed
+		// it in: under one second past the served reset, whatever the delay.
+		const auto retryPassedAt = failedSeenAt + static_cast<std::int64_t>(limited->RetryAfterSeconds) * 1000000000;
+		const auto gatePassedAt  = [&] {
+			const auto toReset = (servedReset + 1) * 1000 - unix_milliseconds();
+			return std::max(retryPassedAt, steady_nanoseconds() + std::max<std::int64_t>(0, toReset) * 1000000) + 200000000;
+		};
 		expect(exactReading(), "rate refusal preserves selected comparison, line and scroll");
 		const auto diagnostic = window->session_panel()->diagnostic_text();
 		std::cout << "scenario=" << scenario << " mode=" << mode << " diagnostic=" << diagnostic << '\n';
@@ -216,16 +252,26 @@ try {
 		expect(requests == 1U && app::detail::github_application_fixture_access::evidence(*owner).AccountReadCount == ordinaryBefore, "twenty explicit Refresh/Open actions spend no wire request during cooldown");
 		expect(exactReading(), "blocked retries preserve exact reading position");
 		if (scenario == 3U) {
-			settle(1250);
+			// [[BPR-2530]]. Refresh once the shorter Retry-After has passed and
+			// well before the served reset: a fixed 1250 ms after slower Debug
+			// rendering could land past the reset, and its explicit request
+			// then reached the wire during the cancellation wait below.
+			settle_until(retryPassedAt + 100000000);
+			const auto headroomMs = servedReset * 1000 - unix_milliseconds();
+			std::cout << "scenario=" << scenario << " gate_check_since_refusal_ms=" << (steady_nanoseconds() - firstResponseAt) / 1000000 << " reset_headroom_ms=" << headroomMs << '\n';
+			expect(headroomMs >= 1000, "the course reaches the reset gate a second before the served reset");
 			window->github_refresh_action()->trigger();
-			expect(limited->Requests.load() == requestsBefore + 1U, "primary reset still gates after shorter Retry-After has passed");
+			settle(250);
+			expect(limited->Requests.load() == requestsBefore + 1U && servedReset * 1000 > unix_milliseconds(), "primary reset still gates after shorter Retry-After has passed");
 		}
 		// Closing a window is the public cancellation gesture for its read lane.
 		// No request or retry may survive to run at the deadline.
 		sibling->close();
 		wait_for([&] { return owner->windows().size() == 1U; }, "closed waiting window retires its read authority");
 		limited->Mode = 0U;
-		settle(scenario == 3U ? 4100 : 2100);
+		settle_until(gatePassedAt());
+		std::cout << "scenario=" << scenario << " mode=" << mode << " cancellation_check_since_refusal_ms=" << (steady_nanoseconds() - firstResponseAt) / 1000000 << " past_reset_ms=" << unix_milliseconds() - servedReset * 1000
+				  << " responses=" << limited->Responses.load() - before << " requests=" << limited->Requests.load() - requestsBefore << " account_reads=" << app::detail::github_application_fixture_access::evidence(*owner).AccountReadCount - ordinaryBefore << '\n';
 		expect(limited->Responses.load() == before + 1U && app::detail::github_application_fixture_access::evidence(*owner).AccountReadCount == ordinaryBefore, "zero automatic retries after deadline or window cancellation");
 		window->github_refresh_action()->trigger();
 		wait_for([&] { return window->session_panel()->status() == core::github_status::pull_request_ready; }, "explicit retry recovers", [&] {
@@ -241,7 +287,7 @@ try {
 		expect(exactReading(), "successful same-head recovery preserves exact comparison, line selection and scroll");
 		expect(!window->status_text().contains(QStringLiteral("not ready")), "settled recovery status agrees with the available comparison");
 		const auto wireInterval = (limited->LastRequestNanoseconds.load() - firstResponseAt) / 1000;
-		expect(limited->Requests.load() == requestsBefore + 2U && wireInterval >= static_cast<std::int64_t>(scenario == 3U ? 3U : 2U) * 1000000, "one explicit recovery request arrives after the effective minimum");
+		expect(limited->Requests.load() == requestsBefore + 2U && wireInterval >= static_cast<std::int64_t>(std::max(limited->RetryAfterSeconds, limited->ResetAfterSeconds - 1U)) * 1000000, "one explicit recovery request arrives after the effective minimum");
 		std::cout << "scenario=" << scenario << " mode=" << mode << " wire_recovery_interval_us=" << wireInterval << " recovery_since_refusal_us=" << (std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() - firstResponseAt) / 1000 << " blocked_gestures=20 auto_retries=0 selection_line=100 scroll=" << scroll << '\n';
 		const auto recoveredRenderRoot = qEnvironmentVariable("BPR_RATE_LIMIT_RENDER_DIR");
 		if (!recoveredRenderRoot.isEmpty()) {
