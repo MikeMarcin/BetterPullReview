@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2537"
 title: "Seeded test-only jitter on effect start, completion and SQLite commit"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0136"]
 depends_on: []
 priority: "P2"
 platforms: ["mac"]
 metadata: {"reservation": "docs/issues/_reservations/BPR-2535--BPR-2542--1258da8b832a.json", "origin": "split from RFC-BPR-0136 on 2026-12-07 after the owner's \"Accept all four\"", "criteria": ["AC01", "AC03"]}
+acceptance: [{"criterion":"AC01","outcome":"pass","revision":"61b952bf8","evidence":{"kind":"command","detail":"macOS dev tree. With 9e0f8c58d's state wait and busy timeout disabled (a temporary env-guarded edit, since removed): BPR_TEST_JITTER_SEED=N ctest --preset dev -R '^application_personal_discovery_cli_public_path$' -V for N=1..10 -> seeds 3 and 5 exit 8, 'FAILED: fixture blocks durable queue writes', log line 'bpr-test-jitter: seed=3 max_ms=200'; rerunning seeds 3 and 5 fails the same way again; the same reverted build without a seed passes (exit 0, no jitter line). With the wait (and the two further state waits the jitter found, efdb52d3b): seeds 1..10 all exit 0."}},{"criterion":"AC03","outcome":"pass","revision":"61b952bf8","evidence":{"kind":"command","detail":"worker_executor.cpp, sqlite_connection.cpp and profile_runtime_construction.cpp recompiled from compile_commands with BPR_BUILD_TESTING/BPR_SQLITE_TESTING removed: nm and strings show no test_jitter symbol, no 'bpr-test-jitter' / BPR_TEST_JITTER string and no commit-hook observer; the tests-on objects carry them (positive control). test_jitter.cpp is only added under BUILD_TESTING, observed_completion_lane.hpp's body is under BPR_BUILD_TESTING. python3 scripts/verify_architecture_boundaries.py --root . and core_dependency_boundary: 0 violations. A full tests-off application link is left to release qualification."}}]
 ---
 
 # BPR-2537: Seeded test-only jitter on effect start, completion and SQLite commit
