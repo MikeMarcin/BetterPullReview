@@ -49,3 +49,7 @@ was made. See the [M8 ledger](../../verification/RFC-BPR-0014.md#milestone-8-nat
 
 Verdict: **STILL-VALID**. Needs a native Intel Mac. Candidate 0.1.3 is stale.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Current candidate (2026-12-07)
+
+The universal 0.1.3 candidate `6ad71635` is stale. The next run binds to the current release candidate, built from the release then in progress, and records its own source, package and executable identities. The records above stay evidence for their exact 0.1.3 candidate only; none of them transfers to a later build. The owner, 2026-12-07: "Windows, WSL Ubuntu, Intel Mac should all be reachable from ssh". The native Intel Mac is the SSH host `intel-mbp` (MacBookPro15,1, x86_64, macOS 15.8.1; see `docs/development/intel-ubuntu-qualification-host.md`), so the hardware is no longer missing; an ordinary-user disposable account on it is still needed.

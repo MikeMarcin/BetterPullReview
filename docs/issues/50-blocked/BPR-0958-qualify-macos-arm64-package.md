@@ -105,3 +105,7 @@ and the durable M8 handoff for hashes, commands and retained review resources.
 
 Verdict: **STILL-VALID**. Needs a clean macOS account for Keychain and purge evidence. The candidate is from the 0.1.x era, so rebind it to a current release.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Current candidate (2026-12-07)
+
+The 0.1.3 candidate `6ad71635` and its revision `80481e80` are stale. The next run binds to the current release candidate, built from the release then in progress, and records its own source, package and executable identities. The records above stay evidence for their exact 0.1.3 candidate only; none of them transfers to a later build.

@@ -77,25 +77,35 @@ amendment, and this card stays Blocked. See the
 Imported under mandate r1 at RFC base
 `d0a8a6dda005af12b3818234f4878a9f48a44146`; all criteria remain pending.
 M8 r3 reconciled the available bpr-linux station: Ubuntu 26.04 LTS x86_64 under
-WSL, not either declared baseline. No Ubuntu 24.04 or RHEL 10 environment was
-provisioned. Existing unrelated Docker images/containers were not changed.
+WSL, which the later amendments made the target. Existing unrelated Docker images/containers were not changed.
 No DEB/RPM qualification or desktop/vault claim was inferred from WSL or a
 container. The station's existing dirty MASK lock remains protected and its
-writer lease is free. Supply both declared clean desktop baselines (including
-Secret Service and ordinary-user operation) before claiming native acceptance.
+writer lease is free. Native acceptance needs the ordinary-user WSLg desktop
+with Secret Service on that distribution.
 See the [M8 ledger](../../verification/RFC-BPR-0014.md#milestone-8-native-candidates-and-pending-acceptance).
 
-## M2 baseline declaration
+## Target environment (current)
 
-The [M2 baseline rationale](../../architecture/release-readiness.md#package-and-security-work-allocation)
-selects glibc 2.39 with Ubuntu 24.04 LTS x86_64 for DEB and RHEL 10 x86_64 for
-RPM qualification. RHEL 10's x86-64-v3 requirement and the actual package's
-C++ runtime/toolchain/CPU floor must be visible in installation instructions.
-These are engineering targets, not successful builds or supported-native
-observations. Qualify both clean environments and the ordinary-user route;
-retain pending status when hardware/operator/trust inputs are unavailable.
+Ubuntu 26.04 x86_64 under WSL2/WSLg on JaegAW (SSH host `aito-main-win`, WSL
+distribution `Ubuntu`), per the owner's 2026-10-11 and 2026-10-16 amendments
+above, confirmed by [[BPR-1743]]. The packages are the Ubuntu 26.04 DEB and
+the default per-user archive, with the glibc 2.43 ceiling the 2026-10-11 route set.
+Ubuntu 24.04 and RHEL 10/RPM are outside the selected set; the M2 baseline
+declaration that named them (glibc 2.39, the
+[M2 rationale](../../architecture/release-readiness.md#package-and-security-work-allocation))
+is superseded and kept only in this card's history. The next run binds to the
+current release candidate and records its identities; no earlier package is
+qualified. Owner, 2026-12-07: "Windows, WSL Ubuntu, Intel Mac should all be
+reachable from ssh"; SSH reaches the distribution, but the ordinary-user WSLg
+desktop, Secret Service and rendered course still have to be observed there.
 
 ## Hygiene audit 2026-11-15
 
 Verdict: **STILL-VALID**. Needs refreshing: its 'M2 baseline declaration' names Ubuntu 24.04 and RHEL 10, which the board README and the 2026-10-11/10-16 amendments replaced with Ubuntu 26.04 WSL2 on JaegAW.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Refreshed (2026-12-07)
+
+The Ubuntu 24.04 and RHEL 10 baseline text is replaced by the current target
+above, as the 2026-11-15 audit asked. No criterion changes and nothing is
+newly qualified.

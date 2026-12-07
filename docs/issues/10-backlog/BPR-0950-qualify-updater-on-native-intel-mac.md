@@ -57,3 +57,7 @@ assignment; no new unattended hardware work or attended session starts here.
 
 Verdict: **STILL-VALID**. Needs a native Intel Mac; the owner deferred it and it blocks nothing.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Current candidate (2026-12-07)
+
+The criteria above already bind to the actual baseline and the strictly newer candidate, not a version: the next run binds to the current release candidate and a strictly newer one, and records their identities. The Apple Silicon evidence on [[BPR-0948]] stays evidence for its exact packages only. The owner, 2026-12-07: "Windows, WSL Ubuntu, Intel Mac should all be reachable from ssh". The native Intel Mac is the SSH host `intel-mbp` (MacBookPro15,1, x86_64, macOS 15.8.1; see `docs/development/intel-ubuntu-qualification-host.md`), so the hardware is no longer missing; an ordinary-user disposable account on it is still needed.

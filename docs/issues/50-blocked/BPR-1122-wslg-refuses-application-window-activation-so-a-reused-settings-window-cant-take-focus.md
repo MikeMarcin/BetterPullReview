@@ -1,16 +1,16 @@
 ---
 schema: "implement-rfc.card.v1"
 id: "BPR-1122"
-title: "WSLg refuses application window activation, so a reused Settings window can't take focus; recheck when WSLg ships the upstream fix (microsoft/wslg#1022)"
+title: "WSLg refuses application window activation, so a reused Settings window can't take focus; recheck when a WSLg release grants activation"
 status: "Blocked"
 rfcs: []
 depends_on: []
 priority: "P3"
 platforms: ["linux"]
 blocked_by: "upstream-wslg"
-metadata: {"origin":"owner verdict on attended candidate BPR-0975-wslg-choice-v001, session 7083474240820608cdf9ff551ddd298f, decision dce91e77-3dc2-49c4-b29e-fb81ca541b82, 2026-09-25","origin_card":"BPR-0975","related_cards":["BPR-0975","BPR-1024","BPR-0961"],"upstream":{"issue":"microsoft/wslg#1022","observed":"WSLg 1.0.73.2, microsoft/weston-mirror 04d436c7 (weston 9.0.0-213-g04d436c7), rdprail-shell","report":"not filed; the owner declined preparing one (candidate BPR-0975-upstream-report-v001, decision c5d0e284-d3f6-4563-ac30-abccbe01a6d2)"},"change_text_source":"docs/verification/BPR-0975-linux-native-settings.md at 2e6e64d4, section 'The upstream change that would fix it'","reservation":"docs/issues/_reservations/BPR-1122--BPR-1122--c71b4618324f.json"}
+metadata: {"origin":"owner verdict on attended candidate BPR-0975-wslg-choice-v001, session 7083474240820608cdf9ff551ddd298f, decision dce91e77-3dc2-49c4-b29e-fb81ca541b82, 2026-09-25","origin_card":"BPR-0975","related_cards":["BPR-0975","BPR-1024","BPR-0961"],"upstream":{"issue":"none filed","observed":"WSLg 1.0.73.2, microsoft/weston-mirror 04d436c7 (weston 9.0.0-213-g04d436c7), rdprail-shell","report":"not filed; the owner declined preparing one (candidate BPR-0975-upstream-report-v001, decision c5d0e284-d3f6-4563-ac30-abccbe01a6d2)","removed_reference":"microsoft/wslg#1022 (Emacs other-frame), removed 2026-12-07 as unrelated"},"change_text_source":"docs/verification/BPR-0975-linux-native-settings.md at 2e6e64d4, section 'The upstream change that would fix it'","reservation":"docs/issues/_reservations/BPR-1122--BPR-1122--c71b4618324f.json"}
 ---
-# BPR-1122: WSLg refuses application window activation, so a reused Settings window can't take focus; recheck when WSLg ships the upstream fix (microsoft/wslg#1022)
+# BPR-1122: WSLg refuses application window activation, so a reused Settings window can't take focus; recheck when a WSLg release grants activation
 
 ## Why
 
@@ -49,8 +49,7 @@ note verbatim:
 This is that card. BPR-0975 is Done by the owner's amendment. The owner also
 declined to have an upstream report prepared (candidate
 `BPR-0975-upstream-report-v001`, decision `c5d0e284`, "No: do not prepare
-it"), so nothing is filed. microsoft/wslg#1022 (Emacs `other-frame` cannot
-switch frames, open since 2023-03) reports the same defect.
+it"), so nothing is filed, and no upstream issue tracks this defect.
 
 ## The upstream change that would fix it
 
@@ -87,7 +86,7 @@ the same X11 window manager. Nothing has been filed.
 
 A WSLg release whose compositor grants an application's activation request.
 That means the X11 window manager handles `_NET_ACTIVE_WINDOW`, the RAIL shell
-offers `xdg_activation_v1`, or both. Watch microsoft/wslg#1022 and the WSLg
+offers `xdg_activation_v1`, or both. Watch the WSLg
 release notes. The installed version is what `wsl --version` reports as WSLg
 and what the compositor's log names as its weston build. Until such a release
 is installed on the station, the card stays Blocked on `upstream-wslg`. No
@@ -150,3 +149,13 @@ its executable digest.
 
 Verdict: **STILL-VALID**. External wait on microsoft/wslg#1022; the owner chose no workaround. That issue was not checked in this audit.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Upstream reference corrected (2026-12-07)
+
+Earlier text named microsoft/wslg#1022 as this defect's upstream issue and as
+"the upstream fix". It is neither: #1022 is a 2023 user report that Emacs
+`other-frame` cannot switch frames, with no diagnosis and no fix, and it is
+unrelated to the compositor's refusal of `_NET_ACTIVE_WINDOW` and missing
+`xdg_activation_v1` measured here. The reference is removed from the title,
+body and metadata. Nothing is filed upstream; the recheck waits on the WSLg
+release notes. The 2026-11-15 audit line above is kept as written.

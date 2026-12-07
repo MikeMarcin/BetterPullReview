@@ -91,3 +91,7 @@ stripped-PE audit refusal remain unchanged.
 
 Verdict: **STILL-VALID**. Needs a clean Windows desktop, Credential Manager and full stripped-PE audit evidence. Its retained MSI predates several releases.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Current candidate (2026-12-07)
+
+The unsigned 0.1.3 MSI from `6ad71635` is stale. The next run binds to the current release candidate, built from the release then in progress, and records its own source, package and executable identities. The records above stay evidence for their exact 0.1.3 candidate only; none of them transfers to a later build. JaegAW is the SSH host `aito-main-win`, which the owner confirmed reachable on 2026-12-07; SSH runs elevated, so the ordinary-user desktop course still has to start in the interactive session.
