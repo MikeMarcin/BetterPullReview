@@ -10,6 +10,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QScreen>
 #include <QStyledItemDelegate>
@@ -24,6 +25,14 @@ namespace bpr::qt {
 		constexpr auto name_role     = Qt::UserRole + 1;
 		constexpr auto standing_role = Qt::UserRole + 2;
 		constexpr auto heading_role  = Qt::UserRole + 3;
+		/// [[BPR-1809]]. The row's request is open and can be withdrawn.
+		constexpr auto removable_role = Qt::UserRole + 4;
+		/// [[BPR-1809]]. How wide the standing word's place is at the right,
+		/// where a requested row says Remove under the pointer.
+		[[nodiscard]] auto word_slot(const QFontMetrics& aMetrics) -> int
+		{
+			return std::max(aMetrics.horizontalAdvance(QStringLiteral("Requested")), aMetrics.horizontalAdvance(QStringLiteral("Remove"))) + 16;
+		}
 
 		[[nodiscard]] auto text(const std::string& aText) -> QString
 		{
@@ -61,9 +70,13 @@ namespace bpr::qt {
 				} else if ((option.state & QStyle::State_MouseOver) != 0) {
 					aPainter->fillRect(option.rect, colours.color(QPalette::Active, QPalette::AlternateBase));
 				}
-				const auto login  = aIndex.data(login_role).toString();
-				const auto name   = aIndex.data(name_role).toString();
-				const auto word   = aIndex.data(standing_role).toString();
+				const auto login     = aIndex.data(login_role).toString();
+				const auto name      = aIndex.data(name_role).toString();
+				const auto hovered   = (option.state & QStyle::State_MouseOver) != 0;
+				const auto removable = aIndex.data(removable_role).toBool();
+				// [[BPR-1809]]. Under the pointer a requested row offers its
+				// removal where its standing is, in the link's ink.
+				const auto word   = removable && hovered ? QStringLiteral("Remove") : aIndex.data(standing_role).toString();
 				const auto ink    = colours.color(QPalette::Active, selected ? QPalette::HighlightedText : QPalette::Text);
 				const auto faint  = selected ? ink : colours.color(QPalette::Active, QPalette::PlaceholderText);
 				const auto centre = QPointF{ option.rect.left() + 18.0, option.rect.center().y() + 0.5 };
@@ -82,7 +95,7 @@ namespace bpr::qt {
 					aPainter->drawText(area.adjusted(used, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, metrics.elidedText(name, Qt::ElideRight, area.width() - used));
 				}
 				if (!word.isEmpty()) {
-					aPainter->setPen(faint);
+					aPainter->setPen(removable && hovered && !selected ? colours.color(QPalette::Active, QPalette::Link) : faint);
 					aPainter->drawText(option.rect.adjusted(0, 0, -8, 0), Qt::AlignRight | Qt::AlignVCenter, word);
 				}
 				aPainter->restore();
@@ -114,7 +127,7 @@ namespace bpr::qt {
 				return QStringLiteral("asking GitHub now");
 			}
 			switch (aRow.Standing) {
-			case core::reviewer_standing::requested: return QStringLiteral("review requested");
+			case core::reviewer_standing::requested: return QStringLiteral("review requested, press Delete to remove the request");
 			case core::reviewer_standing::reviewed:  return QStringLiteral("reviewed, choose to ask again");
 			case core::reviewer_standing::available: break;
 			}
@@ -150,6 +163,7 @@ namespace bpr::qt {
 		List->setUniformItemSizes(false);
 		List->setItemDelegate(new reviewer_row_delegate{ List });
 		List->installEventFilter(this);
+		List->viewport()->installEventFilter(this);
 		layout->addWidget(List, 1);
 		Status = new QLabel{ this };
 		Status->setObjectName(QStringLiteral("overviewReviewerStatus"));
@@ -182,7 +196,8 @@ namespace bpr::qt {
 	{
 		const auto who = text(aState.NoticeLogin);
 		if (aState.Pending) {
-			return QStringLiteral("Asking GitHub for a review from %1…").arg(text(*aState.Pending));
+			return aState.PendingRemoval ? QStringLiteral("Asking GitHub to remove the review request for %1…").arg(text(*aState.Pending))
+										 : QStringLiteral("Asking GitHub for a review from %1…").arg(text(*aState.Pending));
 		}
 		switch (aState.Notice) {
 		case core::reviewer_notice::requested:         return QStringLiteral("Requested a review from %1.").arg(who);
@@ -190,14 +205,21 @@ namespace bpr::qt {
 		case core::reviewer_notice::already_requested: return QStringLiteral("%1 already has a review request.").arg(who);
 		case core::reviewer_notice::not_added:         return QStringLiteral("GitHub did not add %1. Only people with access to this repository can review it.").arg(who);
 		case core::reviewer_notice::busy:              return QStringLiteral("Waiting for GitHub to answer the last request.");
+		case core::reviewer_notice::removed:           return QStringLiteral("Removed the review request for %1.").arg(who);
+		case core::reviewer_notice::not_requested:     return QStringLiteral("%1 has no review request to remove.").arg(who);
+		case core::reviewer_notice::not_removed:       return QStringLiteral("GitHub still lists a review request for %1.").arg(who);
 		case core::reviewer_notice::failed:
 			switch (aState.NoticeFailure.value_or(core::reviewer_request_failure::connection)) {
-			case core::reviewer_request_failure::refused:        return QStringLiteral("GitHub did not let you request a review from %1.").arg(who);
+			case core::reviewer_request_failure::refused:
+				return aState.NoticeRemoval ? QStringLiteral("GitHub did not let you remove the review request for %1.").arg(who)
+											: QStringLiteral("GitHub did not let you request a review from %1.").arg(who);
 			case core::reviewer_request_failure::target_changed: return QStringLiteral("The pull request changed on GitHub, so nothing was requested. Refresh and try again.");
 			case core::reviewer_request_failure::cancelled:      return QStringLiteral("The request for %1 was stopped.").arg(who);
 			case core::reviewer_request_failure::connection:     break;
 			}
-			return QStringLiteral("The connection could not confirm a review request for %1; it was not sent twice. People shows any request after the next refresh.").arg(who);
+			return aState.NoticeRemoval
+				? QStringLiteral("The connection could not confirm removing the review request for %1; it was not sent twice. People shows the request after the next refresh.").arg(who)
+				: QStringLiteral("The connection could not confirm a review request for %1; it was not sent twice. People shows any request after the next refresh.").arg(who);
 		case core::reviewer_notice::none: break;
 		}
 		if (aState.Searching) {
@@ -248,6 +270,7 @@ namespace bpr::qt {
 			item->setData(login_role, login);
 			item->setData(name_role, name);
 			item->setData(standing_role, standing_word(row, pending));
+			item->setData(removable_role, !aState.Pending && row.Standing == core::reviewer_standing::requested);
 			auto spoken = name.isEmpty() ? login : QStringLiteral("%1, %2").arg(login, name);
 			if (row.Candidate.Suggested) {
 				spoken += QStringLiteral(", suggested");
@@ -358,8 +381,28 @@ namespace bpr::qt {
 		}
 	}
 
+	void reviewer_picker::remove_highlighted()
+	{
+		const auto* const item = List->currentItem();
+		if (item != nullptr && item->data(removable_role).toBool()) {
+			dispatch(reviewer_picker_gesture::kind::remove, item->data(login_role).toString().toStdString());
+		}
+	}
+
 	bool reviewer_picker::eventFilter(QObject* const aObject, QEvent* const aEvent)
 	{
+		// [[BPR-1809]]. A press on a requested row's Remove withdraws the
+		// request instead of choosing the person.
+		if (aObject == List->viewport() && aEvent->type() == QEvent::MouseButtonRelease) {
+			const auto* const mouse = static_cast<QMouseEvent*>(aEvent);
+			auto* const       item  = List->itemAt(mouse->position().toPoint());
+			if (mouse->button() == Qt::LeftButton && item != nullptr && item->data(removable_role).toBool()
+				&& mouse->position().x() >= List->viewport()->width() - word_slot(List->fontMetrics())) {
+				List->setCurrentItem(item);
+				dispatch(reviewer_picker_gesture::kind::remove, item->data(login_role).toString().toStdString());
+				return true;
+			}
+		}
 		if ((aObject == Search || aObject == List) && aEvent->type() == QEvent::KeyPress) {
 			const auto* const key = static_cast<QKeyEvent*>(aEvent);
 			switch (key->key()) {
@@ -379,6 +422,15 @@ namespace bpr::qt {
 			case Qt::Key_Escape:
 				hide();
 				return true;
+			case Qt::Key_Delete:
+				// From the search field only where Delete would erase nothing.
+				if (aObject == List || Search->cursorPosition() == Search->text().size()) {
+					if (List->currentItem() != nullptr && List->currentItem()->data(removable_role).toBool()) {
+						remove_highlighted();
+						return true;
+					}
+				}
+				break;
 			default:
 				break;
 			}

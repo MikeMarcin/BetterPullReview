@@ -331,6 +331,14 @@ ordinary read. Up and Down move through the people from the search field,
 Return chooses and Escape closes. The mutation's contract is in the
 [provider contract](github-provider-contract.md#normalized-provider-surface).
 
+A person's open request in People's roster has Remove at the row's end
+([[BPR-1809]]), reached by Tab and named for the person. Pressing it marks the
+row removing at once and asks GitHub once to withdraw the request; GitHub's
+answer takes the row away, or puts it back if GitHub kept it. In the picker a
+requested person says Remove under the pointer, and Delete withdraws the
+highlighted person's request. Nothing is sent when GitHub has no open request
+for them. A team's request is shown but not removable here.
+
 ## Publishing a draft
 
 A draft pull request says so wherever its name is shown: a grey Draft chip

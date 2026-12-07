@@ -312,6 +312,8 @@ namespace bpr::application {
 
 		/// \brief The roster of open review requests and its note: the read's,
 		/// then [[BPR-1849]] the ones the viewer asked for that it does not list.
+		/// [[BPR-1809]]. A person's request the viewer withdrew is marked
+		/// removing until GitHub answers, then left out until a read agrees.
 		void project_review_requests(const github_pull_request_snapshot&                  aSnapshot,
 									 pull_request_overview_projection&                    aProjection,
 									 const std::vector<core::projected_reviewer_request>& aProjected)
@@ -319,10 +321,28 @@ namespace bpr::application {
 			aProjection.ReviewRequests.clear();
 			aProjection.ReviewRequestsNote.clear();
 			for (const auto& request : aSnapshot.ReviewRequests) {
-				aProjection.ReviewRequests.push_back(requested(request));
+				auto       row     = requested(request);
+				const auto removed = request.Kind == github_requested_actor_kind::user
+					? std::ranges::find_if(aProjected, [&](const core::projected_reviewer_request& aProjectedRequest) { return aProjectedRequest.Removed && core::same_login(aProjectedRequest.Login, request.Login); })
+					: aProjected.end();
+				if (removed != aProjected.end()) {
+					if (!removed->Pending) {
+						continue;
+					}
+					row.Removing = true;
+				}
+				aProjection.ReviewRequests.push_back(std::move(row));
 			}
 			for (const auto& projected : aProjected) {
-				aProjection.ReviewRequests.push_back(overview_review_request{ .Name = projected.Login, .Pending = projected.Pending });
+				if (!projected.Removed) {
+					aProjection.ReviewRequests.push_back(overview_review_request{ .Name = projected.Login, .Pending = projected.Pending });
+				} else if (projected.Pending && !std::ranges::any_of(aSnapshot.ReviewRequests, [&](const github_review_request_record& aRequest) {
+							   return aRequest.Kind == github_requested_actor_kind::user && core::same_login(aRequest.Login, projected.Login);
+						   })) {
+					// [[BPR-1809]]. A request only the overlay showed stays,
+					// marked, while its removal is asked.
+					aProjection.ReviewRequests.push_back(overview_review_request{ .Name = projected.Login, .Removing = true });
+				}
 			}
 			// Code owners first; the provider's order otherwise.
 			std::ranges::stable_partition(aProjection.ReviewRequests, &overview_review_request::CodeOwner);

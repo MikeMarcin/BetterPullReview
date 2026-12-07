@@ -1100,7 +1100,7 @@ namespace {
 		expect(list->item(0)->text() == QStringLiteral("Suggested") && list->item(3)->text() == QStringLiteral("Everyone who can review") && list->count() == 7,
 			   "the two groups have their headings");
 		expect(list->item(2)->data(Qt::AccessibleTextRole).toString() == QStringLiteral("bea, Beatriz Nunes, suggested, reviewed, choose to ask again")
-				   && list->item(5)->data(Qt::AccessibleTextRole).toString() == QStringLiteral("rui, review requested")
+				   && list->item(5)->data(Qt::AccessibleTextRole).toString() == QStringLiteral("rui, review requested, press Delete to remove the request")
 				   && list->item(4)->data(Qt::AccessibleTextRole).toString() == QStringLiteral("ana-lima, Ana Lima, can be asked to review"),
 			   "each row says who they are and where they stand to assistive technology");
 		expect(picker->status()->isHidden() && list->accessibleName() == QStringLiteral("People who can review"), "a full list needs no status line");
@@ -3882,6 +3882,85 @@ namespace {
 		render_reviewer_picker(page, "people-review-request-pending-light.png");
 	}
 
+	/// \brief [[BPR-1809]]. A person's open review request offers Remove in
+	/// People while reviewer requests are offered: a button the keyboard
+	/// reaches, named for the person, that only hands the composition a
+	/// remove gesture. A team's row and a row already moving offer none. In
+	/// the picker Delete removes a requested person and nobody else.
+	void test_a_review_request_is_removed_from_people()
+	{
+		auto page = qt::pull_request_overview_page{ };
+		page.resize(1100, 760);
+		page.show();
+		const auto read = status_projection();
+		page.present(read);
+		page.status_section_header(qt::overview_status_section::people)->setChecked(true);
+		settle();
+		auto fileSignals = 0;
+		QObject::connect(page.file_model(), &QAbstractItemModel::modelReset, &page, [&] { ++fileSignals; });
+		QObject::connect(page.file_model(), &QAbstractItemModel::dataChanged, &page, [&] { ++fileSignals; });
+		const auto row = [&page](const std::string_view aName) -> qt::overview_request_row* {
+			for (auto* const candidate : page.request_rows()) {
+				if (candidate->request().Name == aName) {
+					return candidate;
+				}
+			}
+			return nullptr;
+		};
+		expect(row("tbutler") != nullptr && row("tbutler")->remove_button() == nullptr, "nothing is offered until the composition offers reviewer requests");
+
+		auto gestures = std::vector<qt::reviewer_picker_gesture>{ };
+		page.set_reviewer_picker_dispatch([&gestures](const qt::reviewer_picker_gesture& aGesture) { gestures.push_back(aGesture); });
+		page.set_reviewer_requests_offered(true);
+		settle();
+		auto* const remove = row("tbutler")->remove_button();
+		expect(remove != nullptr && remove->isVisible() && remove->text() == QStringLiteral("Remove") && remove->focusPolicy() == Qt::StrongFocus
+				   && remove->accessibleName() == QStringLiteral("Remove the review request for tbutler"),
+			   "a person's request offers Remove, reachable by keyboard and named for them");
+		expect(row("EpicGames/render")->remove_button() == nullptr, "a team's request offers no Remove");
+		render_reviewer_picker(page, "people-review-request-remove-offered-light.png");
+		remove->setFocus();
+		press(remove, Qt::Key_Space, QStringLiteral(" "));
+		settle();
+		expect(gestures.size() == 1U && gestures.back().Kind == qt::reviewer_picker_gesture::kind::remove && gestures.back().Text == "tbutler" && fileSignals == 0,
+			   "the keyboard presses it, and it only hands the composition the person");
+
+		auto removing                           = read;
+		removing.ReviewRequests.back().Removing = true;
+		expect(page.present_review_requests(removing), "the same pull request takes the change in place");
+		settle();
+		expect(row("tbutler")->remove_button() == nullptr && row("tbutler")->accessibleName() == QStringLiteral("tbutler, asking GitHub to remove the review request"),
+			   "a request being removed says so and offers nothing more");
+		render_reviewer_picker(page, "people-review-request-removing-light.png");
+		expect(page.present_review_requests(read) && row("tbutler")->remove_button() != nullptr, "a request GitHub kept offers Remove again");
+		page.set_reviewer_requests_offered(false);
+		settle();
+		expect(row("tbutler")->remove_button() == nullptr, "a withdrawn offer withdraws Remove");
+
+		page.set_reviewer_requests_offered(true);
+		auto state = core::accept_reviewer_search(core::open_reviewer_picker({ }).State, 1U, reviewer_answer());
+		page.present_reviewer_picker(state);
+		settle();
+		auto* const picker = page.reviewer_picker_popup();
+		auto* const list   = picker->people();
+		gestures.clear();
+		list->setCurrentRow(5);
+		press(picker->search_field(), Qt::Key_Delete);
+		expect(gestures.size() == 1U && gestures.back().Kind == qt::reviewer_picker_gesture::kind::remove && gestures.back().Text == "rui",
+			   "Delete removes the highlighted requested person");
+		list->setCurrentRow(4);
+		press(list, Qt::Key_Delete);
+		expect(gestures.size() == 1U, "Delete on someone not requested sends nothing");
+		const auto asked = core::remove_reviewer(state, "rui", { });
+		page.present_reviewer_picker(asked.State);
+		settle();
+		expect(picker->status()->text() == QStringLiteral("Asking GitHub to remove the review request for rui…"), "a removal waiting on GitHub is said");
+		const auto removed = core::finish_reviewer_request(asked.State, asked.State.Request, { .Requested = { }, .Written = true });
+		expect(qt::reviewer_picker::status_text(removed) == QStringLiteral("Removed the review request for rui."), "GitHub's answer is said");
+		const auto kept = core::finish_reviewer_request(asked.State, asked.State.Request, { .Requested = { "rui" }, .Written = true });
+		expect(qt::reviewer_picker::status_text(kept) == QStringLiteral("GitHub still lists a review request for rui."), "a request GitHub kept is said plainly");
+	}
+
 	/// \brief [[BPR-1852]]. Renders the page for an attended look when
 	/// `BPR_DRAFT_STATE_RENDER_DIR` names a directory; otherwise nothing.
 	void render_draft_state(qt::pull_request_overview_page& aPage, const char* const aName)
@@ -4680,6 +4759,7 @@ auto main(int argc, char** argv) -> int
 	test_merge_offers_auto_merge();
 	test_conversation_count_is_cleared_with_the_pull_request();
 	test_a_requested_reviewer_moves_people_in_place();
+	test_a_review_request_is_removed_from_people();
 	test_a_draft_is_said_and_its_author_can_publish_it();
 	test_role_line_is_one_short_label();
 	test_folder_controls_preserve_identity_and_refresh_state();

@@ -26,6 +26,9 @@ namespace bpr::qt {
 			query,
 			/// The person `Text` (a login) was chosen.
 			choose,
+			/// [[BPR-1809]]. Remove was pressed on the open request of `Text`
+			/// (a login), in the picker or on People's roster.
+			remove,
 			/// The picker was dismissed.
 			close,
 		};
@@ -46,6 +49,9 @@ namespace bpr::qt {
 	/// \details Keyboard: Up and Down move through the people from the search
 	/// field, Return chooses, Escape closes. Each row's accessible text names
 	/// the person and their standing; the line's accessible name follows it.
+	/// [[BPR-1809]]. A requested row says Remove under the pointer, and a
+	/// press there withdraws the request; Delete does the same from the list,
+	/// or from the search field when its cursor is at the end.
 	class reviewer_picker final : public QFrame
 	{
 	public:
@@ -65,6 +71,9 @@ namespace bpr::qt {
 		void move_highlight(int aStep);
 		/// \brief Chooses the highlighted person, as Return does.
 		void choose_highlighted();
+		/// \brief [[BPR-1809]]. Withdraws the highlighted person's open
+		/// request, as Delete does; nothing for anyone else.
+		void remove_highlighted();
 
 		/// \brief The words the status line shows for `aState`.
 		[[nodiscard]] static auto status_text(const core::reviewer_picker_state& aState) -> QString;

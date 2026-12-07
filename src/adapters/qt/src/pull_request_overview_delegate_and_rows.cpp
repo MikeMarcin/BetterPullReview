@@ -14,6 +14,7 @@
 #include <QItemSelectionModel>
 #include <QLatin1Char>
 #include <QLatin1StringView>
+#include <QMetaObject>
 #include <QModelIndex>
 #include <QObject>
 #include <QPaintEvent>
@@ -25,6 +26,7 @@
 #include <QPointF>
 #include <QRect>
 #include <QRectF>
+#include <QResizeEvent>
 #include <QSignalBlocker>
 #include <QSize>
 #include <QSizePolicy>
@@ -34,6 +36,7 @@
 #include <QStyleOption>
 #include <QStyleOptionViewItem>
 #include <QStyledItemDelegate>
+#include <QToolButton>
 #include <QTreeView>
 #include <QVariant>
 #include <QWidget>
@@ -41,6 +44,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <numeric>
 #include <optional>
 #include <string>
@@ -141,6 +145,8 @@ namespace bpr::qt {
 			/// [[BPR-1405]]. Requests keep both ends: teams of one organization
 			/// differ only in their slug.
 			Qt::TextElideMode Elide = Qt::ElideRight;
+			/// [[BPR-1809]]. Room kept at the right for a control the row holds.
+			int Trailing = 0;
 		};
 
 		void paint_roster_line(QWidget& aRow, const roster_line& aLine)
@@ -155,12 +161,13 @@ namespace bpr::qt {
 			// accessible name when space is tight.
 			painter.setFont(aRow.font());
 			const auto metrics     = aRow.fontMetrics();
-			const auto detailWidth = std::min(metrics.horizontalAdvance(aLine.Detail), std::max(0, aRow.width() - 60));
+			const auto right       = aRow.width() - aLine.Trailing;
+			const auto detailWidth = std::min(metrics.horizontalAdvance(aLine.Detail), std::max(0, right - 60));
 			painter.setPen(aLine.DetailInk);
-			painter.drawText(QRect{ aRow.width() - detailWidth - 4, 0, detailWidth, aRow.height() },
+			painter.drawText(QRect{ right - detailWidth - 4, 0, detailWidth, aRow.height() },
 							 Qt::AlignVCenter | Qt::AlignRight, aLine.Detail);
 			painter.setPen(colours.color(QPalette::Active, QPalette::WindowText));
-			const auto nameWidth = std::max(0, aRow.width() - detailWidth - 44);
+			const auto nameWidth = std::max(0, right - detailWidth - 44);
 			painter.drawText(QRect{ 28, 0, nameWidth, aRow.height() }, Qt::AlignVCenter | Qt::AlignLeft,
 							 metrics.elidedText(aLine.Name, aLine.Elide, nameWidth));
 			// The rule beneath.
@@ -723,8 +730,10 @@ namespace bpr::qt {
 			label += QStringLiteral(" (%1)").arg(text(Request.DisplayName));
 		}
 		// [[BPR-1849]]. A request just asked for says so until GitHub answers.
-		setAccessibleName(QStringLiteral("%1, %2").arg(label, Request.Pending ? QStringLiteral("asking GitHub for a review") : Request.CodeOwner ? QStringLiteral("code-owner review requested")
-																																				 : QStringLiteral("review requested")));
+		// [[BPR-1809]]. So does one being removed.
+		setAccessibleName(QStringLiteral("%1, %2").arg(label, Request.Removing ? QStringLiteral("asking GitHub to remove the review request") : Request.Pending ? QStringLiteral("asking GitHub for a review")
+														   : Request.CodeOwner                                                                                  ? QStringLiteral("code-owner review requested")
+																																								: QStringLiteral("review requested")));
 		setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 		setToolTip(accessibleName());
 	}
@@ -762,8 +771,67 @@ namespace bpr::qt {
 		const auto face     = identity_avatar_face{ .Identity     = identity,
 													.InitialsFrom = Request.Team ? identity.mid(identity.indexOf(QLatin1Char{ '/' }) + 1) : QString{ },
 													.Shape        = Request.Team ? identity_avatar_shape::group : identity_avatar_shape::person };
-		const auto detail   = Request.Pending ? QStringLiteral("asking…") : Request.CodeOwner ? QStringLiteral("code owner")
-																							  : QStringLiteral("requested");
-		paint_roster_line(*this, { .Name = name, .Face = face, .Detail = detail, .DetailInk = Request.CodeOwner && !Request.Pending ? Colours.Waiting : faint, .Elide = Qt::ElideMiddle });
+		const auto detail   = Request.Removing ? QStringLiteral("removing…")
+			: Request.Pending                  ? QStringLiteral("asking…")
+			: Request.CodeOwner                ? QStringLiteral("code owner")
+											   : QStringLiteral("requested");
+		const auto busy     = Request.Pending || Request.Removing;
+		paint_roster_line(*this, { .Name = name, .Face = face, .Detail = detail, .DetailInk = Request.CodeOwner && !busy ? Colours.Waiting : faint, .Elide = Qt::ElideMiddle, .Trailing = Remove != nullptr && !Remove->isHidden() ? Remove->width() + 4 : 0 });
+	}
+
+	void overview_request_row::set_remove(std::function<void(const std::string&)> aRemove)
+	{
+		RemoveDispatch     = std::move(aRemove);
+		const auto offered = static_cast<bool>(RemoveDispatch) && !Request.Team && !Request.Pending && !Request.Removing && !Request.Name.empty();
+		if (offered && Remove == nullptr) {
+			// A quiet word at the row's end: faint until the pointer or the
+			// keyboard is on it, and named for the person it withdraws.
+			auto* const button = new QToolButton{ this };
+			button->setObjectName(QStringLiteral("overviewReviewRequestRemove"));
+			button->setText(QStringLiteral("Remove"));
+			button->setAutoRaise(true);
+			button->setFocusPolicy(Qt::StrongFocus);
+			button->setCursor(Qt::PointingHandCursor);
+			button->setAccessibleName(QStringLiteral("Remove the review request for %1").arg(text(Request.Name)));
+			button->setToolTip(QStringLiteral("Ask GitHub to withdraw the review request for %1").arg(text(Request.Name)));
+			auto quiet = button->palette();
+			quiet.setColor(QPalette::ButtonText, quiet.color(QPalette::Active, QPalette::PlaceholderText));
+			button->setPalette(quiet);
+			connect(button, &QAbstractButton::clicked, this, [this] {
+				if (RemoveDispatch && !Request.Name.empty()) {
+					// Queued on the roster, not this row: the press may make
+					// the rows again, and a row is not deleted inside its own
+					// event.
+					auto* const roster = parentWidget() != nullptr ? parentWidget() : this;
+					QMetaObject::invokeMethod(roster, [dispatch = RemoveDispatch, login = Request.Name] { dispatch(login); }, Qt::QueuedConnection);
+				}
+			});
+			Remove = button;
+		}
+		if (Remove != nullptr) {
+			Remove->setVisible(offered);
+			place_remove();
+			update();
+		}
+	}
+
+	auto overview_request_row::remove_button() const noexcept -> QAbstractButton*
+	{
+		return Remove != nullptr && !Remove->isHidden() ? Remove : nullptr;
+	}
+
+	void overview_request_row::place_remove()
+	{
+		if (Remove == nullptr) {
+			return;
+		}
+		const auto size = Remove->sizeHint();
+		Remove->setGeometry(width() - size.width(), (height() - size.height()) / 2, size.width(), size.height());
+	}
+
+	void overview_request_row::resizeEvent(QResizeEvent* const aEvent)
+	{
+		QWidget::resizeEvent(aEvent);
+		place_remove();
 	}
 }

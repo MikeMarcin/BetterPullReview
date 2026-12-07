@@ -435,13 +435,24 @@ namespace bpr::qt {
 		[[nodiscard]] auto sizeHint() const -> QSize override;
 		[[nodiscard]] auto minimumSizeHint() const -> QSize override;
 		[[nodiscard]] auto heightForWidth(int aWidth) const -> int override;
+		/// \brief [[BPR-1809]]. Offers Remove at the row's end, which calls
+		/// `aRemove` with the login; none hides it. Only a person's request
+		/// that is open, not one being asked for or removed, offers it.
+		void set_remove(std::function<void(const std::string&)> aRemove);
+		/// \brief [[BPR-1809]]. The row's Remove, or none when not offered.
+		[[nodiscard]] auto remove_button() const noexcept -> QAbstractButton*;
 
 	protected:
 		void paintEvent(QPaintEvent* aEvent) override;
+		void resizeEvent(QResizeEvent* aEvent) override;
 
 	private:
-		application::overview_review_request Request;
-		const overview_colours&              Colours;
+		void place_remove();
+
+		application::overview_review_request    Request;
+		const overview_colours&                 Colours;
+		QAbstractButton*                        Remove = nullptr;
+		std::function<void(const std::string&)> RemoveDispatch;
 	};
 
 	/// \brief [[BPR-1589]]. One person or team as a face in People's strip.
@@ -941,6 +952,7 @@ namespace bpr::qt {
 		void present_my_review();
 		void present_people();
 		void present_request_rows();
+		void offer_request_removal();
 		void show_value(overview_value aValue, bool aShown);
 		void remember_sections();
 		void hide_status();

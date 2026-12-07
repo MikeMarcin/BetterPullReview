@@ -403,9 +403,27 @@ namespace bpr::qt {
 	{
 		ReviewersOffered = aOffered;
 		RequestReview->setVisible(aOffered);
+		offer_request_removal();
 		if (!aOffered && ReviewerPicker != nullptr && ReviewerPicker->isVisible()) {
 			// Withdrawn while open: the picker closes and says so.
 			ReviewerPicker->hide();
+		}
+	}
+
+	/// \brief [[BPR-1809]]. Each open request of a person offers Remove
+	/// while reviewer requests are offered; the core decides what is sent.
+	void pull_request_overview_page::offer_request_removal()
+	{
+		auto remove = std::function<void(const std::string&)>{ };
+		if (ReviewersOffered && ReviewerDispatch) {
+			remove = [this](const std::string& aLogin) {
+				if (ReviewersOffered && ReviewerDispatch) {
+					ReviewerDispatch({ .Kind = reviewer_picker_gesture::kind::remove, .Text = aLogin });
+				}
+			};
+		}
+		for (auto* const row : request_rows()) {
+			row->set_remove(remove);
 		}
 	}
 
@@ -420,6 +438,7 @@ namespace bpr::qt {
 		if (ReviewerPicker != nullptr) {
 			ReviewerPicker->set_dispatch(ReviewerDispatch);
 		}
+		offer_request_removal();
 	}
 
 	void pull_request_overview_page::present_reviewer_picker(const core::reviewer_picker_state& aState)
@@ -848,6 +867,7 @@ namespace bpr::qt {
 			}
 			++RequestRowBuilds;
 		}
+		offer_request_removal();
 		RequestsNote->setText(text(note));
 		RequestsNote->setAccessibleName(RequestsNote->text());
 		RequestsNote->setVisible(!note.empty());

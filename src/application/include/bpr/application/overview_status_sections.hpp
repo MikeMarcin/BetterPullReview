@@ -58,6 +58,9 @@ namespace bpr::application {
 		/// [[BPR-1849]]. The viewer just asked for it and GitHub has not
 		/// answered; the row is the core's projection, not the read's.
 		bool Pending = false;
+		/// [[BPR-1809]]. The viewer asked GitHub to withdraw it and GitHub
+		/// has not answered; once it has, the row is left out.
+		bool Removing = false;
 
 		auto operator<=>(const overview_review_request&) const = default;
 	};
