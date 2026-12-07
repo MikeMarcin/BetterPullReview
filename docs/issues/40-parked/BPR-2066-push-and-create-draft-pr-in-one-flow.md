@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2066"
 title: "Push, and Create draft PR without leaving the application"
-status: "Backlog"
+status: "Parked"
 rfcs: ["RFC-BPR-0114"]
 metadata: {"criteria":["AC03","AC04","AC07","AC08"],"milestone_plan":{"id":"local-draft-authoring-v1","path":"docs/rfcs/plans/local-draft-authoring-v1/milestone-plan.json"},"reopened_choices":["PUBLISH-01"],"reservation":"docs/issues/_reservations/BPR-2062--BPR-2071--3110069c9cbb.json","imported_from":"docs/rfcs/assets/local-draft-authoring-v1/cards/DRAFT-0005-push-and-create-draft-pr-in-one-flow.md"}
 depends_on: ["BPR-2065", "BPR-2029"]
+parked_on: "human-review"
 ---
 
 # Push, and Create draft PR without leaving the application
@@ -41,3 +42,25 @@ local-draft-authoring milestones must not build this again. Evidence:
 
 Verdict: **STILL-VALID**. Needs refreshing: Push was delivered and run live (RFC-BPR-0114 ledger). Still open: Create draft PR after a push (not rerun), the AC06 stop and timeout courses, and AC07 (push from an associated draft).
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Status 2026-12-07
+
+The audit above is refreshed: Push and Create Draft PR were delivered on the
+v0.5.0 lane and the AC06 stop and timeout courses passed under [[BPR-2065]]
+(2026-11-13). This round finished what was still open; evidence in the
+[RFC-BPR-0114 ledger](../../verification/RFC-BPR-0114.md#remaining-criteria-2026-12-07-bpr-2066).
+
+| Criterion | State |
+|---|---|
+| AC03 | Pass. `isolated_clone_push` in `local_changes` (an isolated clone whose `origin` is the primary clone pushes to the hosted repository, its hook runs from the worktree, its configuration and refs unchanged); live course `live-draft-push` on BPR-Test: Push, then Create Draft PR in the window made draft #194 on the pushed head (closed and branch deleted afterwards) |
+| AC04 | Pass (2026-11-13): another author's push refuses Push before anything runs; no force operation in the catalogue |
+| AC07 | Pass. Same live course: a later commit left `1 ahead of #194` with #194's head unmoved at two checks; Push moved it |
+| AC08 | Pending owner. Accepted 2026-11-13: Local Changes with staging, the commit box and push line, the agent's message. Not yet asked: the push line's refused state and the one-time question (two looks, one question each) |
+
+`PUBLISH-01`: amendment A1 is applied to
+[RFC-BPR-0111](../../rfcs/RFC-BPR-0111-draft-publication-and-continuity.md)
+(the native branch decision and its AC01 now say BPR pushes on the author's
+press, with the named push as the fallback), and decision D13 of the v0.5.0
+pack carries a successor note. [[BPR-2029]] is done and is not rewritten.
+
+Parked on `human-review` for the two AC08 looks.

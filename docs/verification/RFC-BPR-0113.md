@@ -66,3 +66,52 @@ The Edit view, Local Changes, staging, commit and push are now the pull request 
 All five looks accepted, two with notes; verbatim in the
 [RFC-BPR-0108 ledger](RFC-BPR-0108.md#owner-verdicts-attended-session-767b92339e278ea303b3836f21426fd3-handed-back-2026-11-13t064117z).
 The notes are follow-up [[BPR-2156]].
+
+## Remaining criteria (2026-12-07, [[BPR-2063]])
+
+Built on `worktree-agent-a1acca3d3fcd870da` from main at `0604cdd84`.
+Frontend-design was loaded before the Qt work.
+
+What was built:
+
+- **The unsaved-edits question (AC05).** `local_draft_parts::settle_unsaved_edits`
+  asks "Save your edits to “PATH”?" with Save (default), Discard and Cancel;
+  its informative text says Discard writes nothing and that edits not saved
+  are lost if BetterPullReview quits unexpectedly (the RFC's wording
+  obligation). It is asked when the Edit view's file would be replaced (a
+  file chosen in Files, Search or Changes), on the draft's Close and
+  Discard…, when the created pull request replaces the draft in the window,
+  and through `workbench_window::may_leave` when the window closes or the
+  application quits (`profile_desktop`: the window's Close event and a
+  person's Quit; a failure quit asks nothing). Save dispatches the save and
+  leaves only once it wrote (a save count, `local_changes_projection::Saves`);
+  a file changed on disk meanwhile keeps the author with their text and
+  Reload. Discard returns the editor to what it read and writes nothing.
+- **Save then refresh (AC04).** A save that wrote makes the draft read the
+  worktree again with the saved file selected (`local_draft_workbench::observe_saved`),
+  so the candidate menu's Refresh is offered; the draft record is untouched
+  until it is pressed.
+- **Courses.** An interrupted save (`interrupted_save` in `local_changes`: the
+  file-size limit stops the new bytes after 64), the window's not-editable
+  and changed-on-disk states, save-then-refresh and the unsaved-edits
+  question in `application_local_draft_author_desktop_public_path`; Close and
+  Quit through the real profile desktop in
+  `application_profile_multi_window_public_path`.
+- **Look scaffolding (AC07).** The author fixture commits `docs/diagram.bin`
+  (it holds a NUL byte); `BPR_ATTENDED_LOCAL_DRAFT_CHANGE_ON_DISK=PATH` makes
+  the author look open PATH in Edit and then change it on disk.
+
+| Criterion | Evidence (2026-12-07, dev Debug, macOS, at `1f71b6931`) | Result |
+|---|---|---|
+| AC01 | `local_changes`: exact CRLF bytes and no final newline; `interrupted_save` keeps the file's mode across a write; the desktop course writes the edit and stages nothing. The Edit view is `suggestion_editor`, whose several carets, Alt+Shift box selection with virtual space and undo to the exact bytes are held by `qt_suggestion_editor_*` (`virtual_space_only_in_a_box`, the multi-caret course) | Pass |
+| AC02 | `local_changes` `interrupted_save` (the size limit stops the write after 64 bytes: a failure is reported, the old file complete with its mode, no `.bpr-save` left; the next save writes the whole file). Desktop course: the file changed on disk after the author's edit; Save writes nothing, the author's text stays, Reload is offered and reads the disk. Counterfactual: before this round the window lost the author's text here (a later projection naming an earlier save of the same file marked the edits saved), and the course failed at "changed on disk: … the author's text kept" | Pass |
+| AC03 | `core_local_changes` (every reason); desktop course through the window: `docs/diagram.bin` (a NUL byte) dims the Edit icon, tooltip "Not editable: it holds a NUL byte.", nothing of it opened | Pass (the other reasons in core) |
+| AC04 | Desktop course: after Save the draft reads the worktree again, `docs/addresses.md` is selected and Refresh is offered; the draft record equals the one before the save; the candidate menu's Refresh records candidate 2 with the saved file's blob (`git hash-object`), candidate 1 retained (`SAVE_THEN_REFRESH candidates 1 -> 2`) | Pass |
+| AC05 | Desktop course with the question answered by the course: another file chosen in Changes asks first, Cancel keeps the file and its edits; leaving the window asks, Cancel keeps it; the draft's Close asks, Cancel stays; Discard opens the other file and the disk is unchanged; Discard on leaving the window writes nothing; Save writes the edits and then opens the other file. `application_profile_multi_window_public_path`: the real profile desktop's Close and Quit ask first and Cancel keeps the window and the application; Save's continuation closes the window | Pass |
+| AC06 | Unchanged since `af839e73d` | Pass |
+| AC07 | Accepted 2026-11-13: the view picker and the Edit view (`edit-view`, session `767b9233…`). Not yet asked: the not-editable reason and the changed-on-disk state | Pending owner (two looks) |
+
+Runs: `local_changes`, `application_local_draft_author_desktop_public_path`,
+`application_profile_multi_window_public_path`, `architecture_boundaries`,
+`test_waits_contract` (`scripts/verify_test_waits.py`), the documentation gate.
+Not run: the whole suite, Windows and Linux.

@@ -97,3 +97,37 @@ Counterfactual recorded: holding the shared workbench effect lane instead also
 lets #18's Approve publish, so review submissions never depended on the lane
 the push used; the lane of its own keeps a push waiting on hooks or the network
 from holding file loads and other workbench work.
+
+## Remaining criteria (2026-12-07, [[BPR-2066]])
+
+Built on `worktree-agent-a1acca3d3fcd870da` from main at `0604cdd84`.
+
+| Criterion | Course | Result |
+|---|---|---|
+| AC01 | `signed_commit` in `local_changes`: with `commit.gpgsign`, `gpg.format ssh` and an SSH signing program in the repository's configuration, Commit runs that program and the commit carries its `gpgsig` under the configured identity and exact message (the program stands in for `ssh-keygen -Y sign`; no key is made or read) | Pass |
+| AC03 | `isolated_clone_push` in `local_changes`: a draft in an isolated clone whose `origin` is the primary clone, opened as the composition opens it (the chain's primary clone names the remote), pushes to the hosted repository through the author's own `insteadOf`, not to the primary clone; the pre-push hook ran from the isolated worktree; the isolated clone's configuration and refs are unchanged. Live, below: Create Draft PR after the window's own Push | Pass |
+| AC07 | Live, below: a later commit reaches the associated pull request's branch only on Push | Pass |
+
+Live course, 2026-12-07, on `MikeMarcin/BPR-Test` as `MikeMarcin`
+(`python3 tests/end_to_end/live_draft_course.py --mode push --cleanup`, the
+`live-draft-push` course of `live_second_account_course`; it clones BPR-Test,
+makes disposable branch `bpr-0114-live-1796679002` with one commit and opens
+it as a local draft in the composed desktop):
+
+1. Check Again read `Not on GitHub yet`; the exact command shown was
+   `git push --no-follow-tags https://github.com/MikeMarcin/BPR-Test.git refs/heads/bpr-0114-live-1796679002:refs/heads/bpr-0114-live-1796679002`.
+2. Push asked the one-time question ("Commit and Push run this repository's
+   Git hooks and your Git configuration on this computer, with your account's
+   rights. Allow for this local draft?"), answered Yes; the push went through
+   the owner's own credential helper and the line read `Up to date with GitHub`.
+3. Create Draft PR, without leaving the window, made draft #194 (author
+   `MikeMarcin`) whose head was the pushed head `0df513a4d87a`; the draft
+   became associated with #194.
+4. A later commit `8dcedac4c2fc` made the line read `1 ahead of #194`; #194's
+   head was still `0df513a4d87a` at both checkpoints (after the commit and
+   just before Push).
+5. Push: the line read `Up to date with #194` and #194's head became
+   `8dcedac4c2fc`.
+
+Cleanup: #194 closed and the branch deleted by the course (`state: closed`
+confirmed afterwards). `X-RateLimit-Remaining` 4995 before, 4936 after.

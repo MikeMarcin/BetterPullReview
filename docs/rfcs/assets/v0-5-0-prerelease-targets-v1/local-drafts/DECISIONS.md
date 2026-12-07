@@ -44,6 +44,12 @@ implementation, live-board import, ID allocation or external mutation was done.
 | P05: import follows the agent-identity rule | An import that replaces what an entry runs detaches that agent's retained conversations, as the same edit does in Settings; a requested relaxation of run checks applies only when accepted for that entry. | Settled. Told that P05 and P06 were still unconfirmed, the owner answered “go with your suggestions” on 2026-11-10. Follows existing edit behavior | [Inspect, bind and apply](../RFC-DRAFT-0010-agent-and-prompt-sharing.md#inspect-bind-and-apply-an-import). Affects DRAFT-0028 and DRAFT-0029. |
 | P06: one BPR-defined evidence import format | Evidence arrives as one versioned JSON document; third-party report formats are translated outside BPR. | Settled. Told that P05 and P06 were still unconfirmed, the owner answered “go with your suggestions” on 2026-11-10 | [Claims and checks](../RFC-DRAFT-0012-author-evidence.md#claims-and-checks). Avoids a general report parser in core; a later RFC can add formats. |
 
+D13's successor is D02 of the
+[local-draft-authoring pack's record](../../local-draft-authoring-v1/DECISIONS.md#decisions):
+the owner reopened PUBLISH-01 on 2026-11-10, and RFC-BPR-0111's live text
+carries the reopened answer since 2026-12-07 ([[BPR-2066]]). D13's own text is
+history.
+
 The table links authoritative behavior rather than restating every requirement.
 Stable acceptance IDs are defined once in each owning RFC. The
 coverage map (not carried into this pack) derives implementation and closeout

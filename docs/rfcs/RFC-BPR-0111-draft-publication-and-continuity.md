@@ -58,8 +58,10 @@ Only an explicit author action authorizes that finite current plan. A candidate,
 destination, authority or payload change requires reconciliation and a new plan.
 
 The native first implementation creates GitHub draft PRs on the currently
-qualified GitHub.com host path. It does not add merge, force push, automatic
-rebase or automatic ready-for-review operations. Current native host/platform
+qualified GitHub.com host path. BPR itself adds no merge, rebase, force push
+or ready-for-review operation. Merge, squash and rebase exist only as agent
+history runs under the agent-changes RFC, each started by the author. Force
+push exists nowhere. Current native host/platform
 limitations remain explicit; GHES native publishing needs its own scoped
 capability qualification, not an inference from ordinary GHES reading. The
 optional external publisher can serve an admitted supported host independently
@@ -67,16 +69,21 @@ under the extensions contract.
 
 ### Native branch decision
 
-> **Reopened, 2026-11-10.** The owner reopened PUBLISH-01 after this section
-> was written: on the author's press BPR itself commits and pushes through the
-> author's own Git, and naming the push below remains the fallback. See
-> [RFC-BPR-0114](RFC-BPR-0114-commit-and-push-a-local-pr-draft-through-the-authors-own-git.md)
-> and the [proposed amendment](assets/local-draft-authoring-v1/AMENDMENTS.md).
-> This section's text is unchanged until that RFC's milestone reconciles it.
+> **Reopened, 2026-11-10; reconciled 2026-12-07.** The owner reopened
+> PUBLISH-01 after this section was written: on the author's press BPR itself
+> commits and pushes through the author's own Git, and naming the push remains
+> the fallback. The text below carries amendment A1 of
+> [the authoring pack](assets/local-draft-authoring-v1/AMENDMENTS.md), applied
+> by [[BPR-2066]] for
+> [RFC-BPR-0114](RFC-BPR-0114-commit-and-push-a-local-pr-draft-through-the-authors-own-git.md),
+> with that RFC's owner amendment of 2026-11-12 (staging replaces Commit…
+> over selected files). Decision D13 and the closed cards that cite the
+> earlier text are history and are not rewritten.
 
 **PUBLISH-01 is settled.** On 2026-11-10 the owner chose to create native pull
-requests from an already-pushed exact branch. The author pushes with their own
-Git, so their credentials, hooks and remotes apply unchanged. BPR verifies that
+requests from an already-pushed exact branch. On the author's press BPR pushes
+with the author's own Git, so their credentials, hooks and remotes apply
+unchanged. BPR verifies that
 the remote head equals the prepared candidate and then creates the draft PR
 through the existing admitted REST authority. Plain Git is not an enterprise
 dependency, so this satisfies the standalone requirement.
@@ -91,9 +98,10 @@ the repository's pre-push hooks check that tree. The chosen behavior keeps the
 credential-free Git boundary, publishes the author's real commits and runs
 their hooks.
 
-Its cost is one step outside BPR: when the remote branch is missing or differs
-from the candidate, preparation names the exact push to run and observes the
-remote again rather than pushing. That push names the resolved hosted
+When the hosted branch is missing or behind the candidate, preparation offers
+Push. Where the author declines the one-time question, or their own Git cannot
+be run, preparation names the exact push to run and observes the remote again.
+That push names the resolved hosted
 repository, never a bare `origin`: in an isolated local clone `origin` is the
 author's primary clone
 ([local-clone chain](RFC-BPR-0108-local-pr-drafts.md#entry-from-home-or-an-authoring-harness)),
@@ -104,8 +112,12 @@ preparation stops at the named push.
 Two alternatives were not chosen:
 
 - Preserving the branch's history through a native publication path. A
-  credentialed `git push` would cross the credential-free Git adapter boundary
-  and raise whether the checkout's own hooks and configuration run. Replaying
+  credentialed `git push` through the isolated adapter was not chosen. Chosen
+  in part instead: a second runner, separate from the isolated one, runs the
+  author's Git with the checkout's own hooks and configuration, on a local
+  draft only and under a one-time question
+  ([RFC-BPR-0114](RFC-BPR-0114-commit-and-push-a-local-pr-draft-through-the-authors-own-git.md)).
+  The isolated adapter stays credential-free. Replaying
   each commit through the Git-data API runs no pre-push hook, cannot carry LFS
   objects, uploads every changed blob of every commit, and keeps commit
   identities only if tree, parents, author, committer, message and any signature
@@ -114,17 +126,20 @@ Two alternatives were not chosen:
   native publication. It reuses most of the current implementation but changes
   branch identity and runs none of the repository's pre-push hooks.
 
-The existing isolated squash stays a separately selected operation. This answer
-does not authorize exposing credentials, running arbitrary helpers or widening
-the installed-Git ports, and the proposal installs no new general-purpose
+The existing isolated squash stays a separately selected operation. The
+installed-Git ports are not widened. The author-Git runner invokes the helpers
+and hooks the author's Git is configured with; BPR still reads, stores and
+passes no credential, and the proposal installs no new general-purpose
 library.
 
-BPR does not guess which dirty files to stage or commit. Native publication
-requires committed, pushed content, so when a candidate holds selected
-uncommitted files or the selected publisher otherwise requires committed content, preparation hands the specific
-remaining task to the author's editor/harness and recaptures the result. A
-separately chosen isolated squash may include selected captured material only
-through its exact preview. Local PR preparation is not a general Git client.
+BPR still does not guess which dirty files to commit: Commit N Files commits
+exactly what the author staged. Where Commit is declined or unavailable, and
+when a candidate holds selected uncommitted files or the selected publisher
+otherwise requires committed content, preparation hands the specific remaining
+task to the author's editor/harness and recaptures the result. A separately
+chosen isolated squash may include selected captured material only through its
+exact preview. Local PR preparation is not a general Git client: BPR's
+own-Git operations are staging, commit and pushing the draft's branch.
 
 ### Evidence describes the outgoing candidate
 
@@ -192,7 +207,7 @@ The owner accepted [RFC-BPR-0127](RFC-BPR-0127-comments-absorb-notes.md) on 2026
 
 ## Acceptance criteria
 
-- **AC01:** From a branch the author has pushed, the built-in path creates a GitHub draft from a local preparation without enterprise tools, publishing the author's own commits unchanged. When the remote branch is missing or differs from the candidate, BPR names the push to the hosted repository and pushes nothing itself; checkout data is unchanged throughout.
+- **AC01:** From a branch the author has pushed, the built-in path creates a GitHub draft from a local preparation without enterprise tools, publishing the author's own commits unchanged. When the hosted branch is missing or behind the candidate, BPR offers Push under the commit-and-push RFC or, where that is declined or unavailable, names the push to the hosted repository. BPR pushes only on the author's press and never forces. Creating the pull request changes no checkout data. (AC01 as amended by A1 on 2026-12-07; it was verified under the earlier text, "BPR names the push to the hosted repository and pushes nothing itself", which remains the fallback.)
 - **AC02:** Publication previews bind exact candidate, destination, account and selected public content; changed inputs invalidate authorization and private unselected records remain local.
 - **AC03:** Different inspected, outgoing or observed remote material cannot inherit tour anchors without an explicit justified reconciliation; dirty material and base movement are represented honestly. (Amended 2026-11-12; see above.)
 - **AC04:** Lost answers, cancellation, concurrent drift and a pre-existing PR are handled without blind retry, duplicate creation, force update or pretend rollback.
