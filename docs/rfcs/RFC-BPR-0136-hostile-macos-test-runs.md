@@ -1,10 +1,10 @@
 ---
 id: "RFC-BPR-0136"
 title: "macOS test runs are deliberately hostile, so cross-platform defects fail on the Mac first"
-status: "Proposed"
+status: "In Progress"
 area: "BPR"
 depends_on: ["RFC-BPR-0001"]
-metadata: {"origin":"owner, 2026-12-06: \"Yes make the RFC\"","inspected_revision":"9e0f8c58d","open_questions":4}
+metadata: {"origin":"owner, 2026-12-06: \"Yes make the RFC\"","inspected_revision":"9e0f8c58d","open_questions":0,"decided":"owner, 2026-12-07: \"Accept all four\" (each open question as recommended)","baseline":"436a66cd931e6a47d74ffd540931e056ac7113b9","mandate":"owner, 2026-12-07: \"Accept all four\"; implement under the coordinator","adopted":"2026-12-07; cards BPR-2535 to BPR-2542"}
 ---
 
 # macOS test runs are deliberately hostile, so cross-platform defects fail on the Mac first
@@ -12,6 +12,9 @@ metadata: {"origin":"owner, 2026-12-06: \"Yes make the RFC\"","inspected_revisio
 The owner, 2026-12-06, approved drafting this RFC ("Yes make the RFC") after
 the 0.5.5 release (builds 145–148) surfaced defects that macOS development
 runs had passed and only Windows or Ubuntu release qualification caught.
+
+Adopted 2026-12-07 after the owner decided every open question ("Accept all
+four", [Decisions](#decisions)). Cards [[BPR-2535]] to [[BPR-2542]].
 
 Observations below were read at `9e0f8c58d` unless a line says otherwise.
 
@@ -213,18 +216,34 @@ under `BPR_BUILD_TESTING`, lives in the host composition (`src/app/`) or
 - **AC07:** `src/adapters/qt/AGENTS.md`, `tests/AGENTS.md` and
   `CONTRIBUTING.md` carry the rules above, and the documentation gate passes.
 
-## Open questions
+## Decisions
 
-1. **Hostile profile cost.** Is a `hostile` run a per-feature pre-merge
-   requirement (as drafted), or only for features that touch hosts, stores or
-   Qt presentation? Recommendation: every feature with a public-path course.
-2. **Wide font source.** Ship a committed wide test font under
-   `tests/fixtures/` (license to check), or widen the platform font by a
-   stretch factor (`QFont::setStretch`)? Recommendation: stretch, no new
-   binary.
-3. **Ratchet or rewrite.** Migrate all 317 sleep lines and the local
-   `wait_for` copies under this RFC, or ratchet and migrate as files are
-   touched? Recommendation: ratchet, and migrate the end-to-end courses.
-4. **Jitter on in plain dev runs.** Should `ctest --preset dev` turn jitter on
-   by default with a random seed, rather than only under `hostile`?
-   Recommendation: not yet; revisit after a release with the profile.
+The owner, 2026-12-07, verbatim: "Accept all four". Each question that was
+open is decided as its recommendation said:
+
+1. **Hostile profile cost.** Every feature with a public-path course runs it
+   under the `hostile` profile before it merges.
+2. **Wide font source.** The platform font is stretched
+   (`QFont::setStretch`); no font binary is committed.
+3. **Ratchet or rewrite.** The 317 sleep lines and the local `wait_for`
+   copies are ratcheted (the ratchet file may only shrink), and the
+   end-to-end courses migrate to `wait_for_state` under this RFC.
+4. **Jitter in plain dev runs.** Not on by default in `ctest --preset dev`;
+   revisit after a release with the profile.
+
+The wide-font paragraph above ("loaded from `tests/fixtures/` through
+`QFontDatabase::addApplicationFont`") is read with decision 2: the `_wide`
+rows stretch the platform's application font instead.
+
+## Cards
+
+| Card | Slice | Criteria |
+|---|---|---|
+| [[BPR-2535]] | `wait_for_state`, named conditions, end-to-end migration | AC01, AC06 |
+| [[BPR-2536]] | Mechanical test check and ratchet | AC04 |
+| [[BPR-2537]] | Seeded jitter in the test composition | AC01, AC03 |
+| [[BPR-2538]] | Slow-host time scale and contention | AC03, AC06 |
+| [[BPR-2539]] | Present-while-editing pattern and Qt rule | AC02, AC07 |
+| [[BPR-2540]] | Wide-font `_wide` rows; the six Windows title-row failures | AC05 |
+| [[BPR-2541]] | `hostile` profile and merge policy | AC06, AC07 |
+| [[BPR-2542]] | Closeout | AC01 to AC07 |

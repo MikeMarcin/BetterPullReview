@@ -1,0 +1,17 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2535",
+    "BPR-2536",
+    "BPR-2537",
+    "BPR-2538",
+    "BPR-2539",
+    "BPR-2540",
+    "BPR-2541",
+    "BPR-2542"
+  ],
+  "reserve_for": "worktree-agent-a6f90d5daf564b295",
+  "purpose": "RFC-BPR-0136 hostile macOS test runs",
+  "created": "2026-12-07T16:55:40.816126+00:00",
+  "base": "436a66cd931e6a47d74ffd540931e056ac7113b9"
+}
