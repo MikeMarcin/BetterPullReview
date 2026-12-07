@@ -48,3 +48,19 @@ Pending the owner: the remedy for these defects (title row, review bar,
 Settings and Home layout, which is visual work needing looks) or follow-up
 cards; and whether the failing `_wide` rows land now (main's suite would
 fail nine rows) or land disabled with a reason until the remedy.
+
+Wider than the nine rows: the first `--profile hostile` run (seed
+766395317) stretched every row to 125%, and these plain Qt scale rows
+failed with it and pass without it (same seed, time scale 3, two workers):
+`qt_workbench_window_scale_*`, `qt_workbench_title_row_scale_*`,
+`qt_settings_window_scale_*`, `qt_drawer_surfaces_fit_scale_*`,
+`qt_agent_report_summary_scale_*`, `qt_release_maintenance_scale_*`,
+`qt_epoch_comparison_scale_*`, `qt_compose_review_entry_scale_{100,200}`,
+`qt_profile_data_reset_views_scale_{125,200}`, `qt_home_list_scale_*`,
+`qt_review_submission_editor_scale_*`, `qt_drawer_parts_scale_*`,
+`qt_commit_filter_view_scale_{100,200}`, and the public-path courses
+`application_setup_destination`, `application_open_pull_request_activity`,
+`application_home_oversized`, `application_release_maintenance` and
+`application_agent_steer_sent`. They have no `_wide` row and are not yet
+classified one by one; the same rule calls each a layout defect unless its
+check is a test artifact like the negative control.
