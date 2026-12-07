@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0037"
 title: "First-PR Review Workflow: Navigation, Source Loading and Conversations"
-status: "Proposed"
+status: "Auto-Verified"
 area: "BPR"
 milestone: "Post-Pack v2"
 depends_on: ["RFC-BPR-0003", "RFC-BPR-0008", "RFC-BPR-0013", "RFC-BPR-0015", "RFC-BPR-0028", "RFC-BPR-0029"]
@@ -10,6 +10,18 @@ metadata: {"milestone_plan":{"id":"rfc-bpr-0037-first-pr-workflow","path":"docs/
 ---
 
 # RFC-BPR-0037: First-PR Review Workflow
+
+## Status: Auto-Verified (2026-12-07)
+
+Every explicit dependency is Auto-Verified: RFC-BPR-0003, RFC-BPR-0008,
+RFC-BPR-0013, RFC-BPR-0015, RFC-BPR-0028 (closed 2026-11-20 by [[BPR-1021]])
+and RFC-BPR-0029. The RFC closes on [[BPR-0927]]'s closeout evidence at
+`e4096e05` for AC-01 to AC-09 and BPR-0934's acceptance at `a88c0d19` for
+AC-10; no criterion is re-judged here. The limits that closeout recorded
+stand: target-native evidence is macOS only, and Windows, Linux, a live
+GitHub or GHES service, a literal `gh` subprocess and private-repository
+behaviour were not observed. RFC-BPR-0063 still supersedes AC-01's compact
+preview, as the amendment below says. Recorded by [[BPR-2214]].
 
 ## Mandate and status
 

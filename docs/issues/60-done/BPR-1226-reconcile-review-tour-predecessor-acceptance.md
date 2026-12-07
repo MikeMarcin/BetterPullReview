@@ -2,11 +2,10 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1226"
 title: "Reconcile review-tour predecessor acceptance"
-status: "Blocked"
+status: "Done"
 rfcs: []
 depends_on: ["BPR-1013"]
-blocked_by: "predecessor-acceptance"
-metadata: {"standalone_follow_up":true,"owner_amendment":"r2-20260927-close-implemented-scope","originating_pack":"bpr-review-tour-v1","originating_rfcs":["RFC-BPR-0039","RFC-BPR-0040","RFC-BPR-0041","RFC-BPR-0042","RFC-BPR-0043"],"original_criteria":[],"source_card":"BPR-1016","excluded_from_terminal_scope":true}
+metadata: {"standalone_follow_up":true,"owner_amendment":"r2-20260927-close-implemented-scope","originating_pack":"bpr-review-tour-v1","originating_rfcs":["RFC-BPR-0039","RFC-BPR-0040","RFC-BPR-0041","RFC-BPR-0042","RFC-BPR-0043"],"original_criteria":[],"source_card":"BPR-1016","excluded_from_terminal_scope":true,"triage_20261207":{"date":"2026-12-07","disposition":"moot","reason":"Every predecessor is now settled: RFC-BPR-0021 is Rejected; RFC-BPR-0022, 0036 and 0037 are Auto-Verified."}}
 ---
 
 # BPR-1226: Reconcile review-tour predecessor acceptance
@@ -35,3 +34,18 @@ Record exact candidate, environment/host/provider identities, command or observe
 
 Verdict: **STILL-VALID**. Needs refreshing: it says RFC-BPR-0022 'remains Proposed', but RFC-BPR-0022 and RFC-BPR-0036 are Auto-Verified now. Only RFC-BPR-0037 (Proposed) and RFC-BPR-0021 (Deferred) are left.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Closed: nothing left to reconcile (2026-12-07)
+
+The four predecessors this card waited on are settled:
+
+- RFC-BPR-0021 is **Rejected** by the owner, so its acceptance will never
+  come and nothing of it is reconciled into the tour pack.
+- RFC-BPR-0022 and RFC-BPR-0036 are **Auto-Verified**.
+- RFC-BPR-0037 is **Auto-Verified** as of 2026-12-07 ([[BPR-2214]]).
+
+Each closed on its own evidence in the same integrated tree as the tour
+pack, whose courses run in every full suite since; no separate reconciliation
+course remains to run. No tour criterion is newly passed by this closure,
+and the GHES and station follow-ups ([[BPR-1223]], [[BPR-1224]], [[BPR-1225]])
+are unaffected by it.
