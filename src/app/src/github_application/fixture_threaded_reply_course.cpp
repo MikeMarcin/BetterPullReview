@@ -221,6 +221,15 @@ namespace bpr::app {
 		};
 		// [[BPR-1849]]. Whether People's Waiting on lists a login, and if so
 		// whether as pending; and the time since the reviewer choice.
+		// [[BPR-1809]]. People's roster row for one person, if it lists them.
+		const auto requestRow = [window](const std::string_view aLogin) -> qt::overview_request_row* {
+			for (auto* const row : window->overview_page()->request_rows()) {
+				if (row->request().Name == aLogin) {
+					return row;
+				}
+			}
+			return nullptr;
+		};
 		const auto reviewerRow = [window](const std::string_view aLogin) -> std::optional<bool> {
 			for (const auto* const row : window->overview_page()->request_rows()) {
 				if (row->request().Name == aLogin) {
@@ -1158,6 +1167,47 @@ namespace bpr::app {
 				&& evidence.ReviewerShownAtOnce && evidence.ReviewerConfirmed && evidence.ReviewerRolledBack;
 			picker->hide();
 			QCoreApplication::processEvents();
+			// [[BPR-1809]]. The confirmed request offers Remove in People's
+			// roster: a button the keyboard reaches, named for the person.
+			auto* const row                      = requestRow("octo-maintainer");
+			auto* const remove                   = row != nullptr ? row->remove_button() : nullptr;
+			probe.Evidence.ReviewerRemoveOffered = remove != nullptr && remove->focusPolicy() == Qt::StrongFocus
+				&& remove->accessibleName() == QStringLiteral("Remove the review request for octo-maintainer");
+			if (!probe.Evidence.ReviewerRemoveOffered) {
+				return fail("removal-not-offered");
+			}
+			remove->click();
+			// The press is queued on People's roster; only that is delivered,
+			// so GitHub's answer cannot arrive before the row is looked at.
+			QCoreApplication::sendPostedEvents(row->parentWidget(), QEvent::MetaCall);
+			const auto* const marked              = requestRow("octo-maintainer");
+			probe.Evidence.ReviewerRemovingAtOnce = implementation->ReviewerRemovalsAsked == 1U && marked != nullptr && marked->request().Removing
+				&& marked->remove_button() == nullptr;
+			note("removal asked=" + std::to_string(implementation->ReviewerRemovalsAsked) + " marked=" + std::to_string(marked != nullptr && marked->request().Removing ? 1 : 0));
+			probe.Phase = state_type::phase::awaiting_reviewer_removed;
+			return result::pending;
+		}
+		case state_type::phase::awaiting_reviewer_removed: {
+			const auto evidence = implementation->Fixture->review_mutation_evidence();
+			note("completions=" + std::to_string(implementation->ReviewerRequestCompletions) + " removals=" + std::to_string(evidence.ReviewerRemovals)
+				 + " notice=" + std::string{ core::name(implementation->ReviewerPicker.Notice) });
+			if (implementation->ReviewerRequestCompletions < 2U) {
+				return result::pending;
+			}
+			probe.Evidence.ReviewerRemovedOnce = evidence.ReviewerRemovals == 1U && requestRow("octo-maintainer") == nullptr
+				&& implementation->ReviewerPicker.Notice == core::reviewer_notice::removed
+				&& qt::reviewer_picker::status_text(implementation->ReviewerPicker) == QStringLiteral("Removed the review request for octo-maintainer.");
+			if (!probe.Evidence.ReviewerRemovedOnce) {
+				return fail("not-removed-once");
+			}
+			// Removing them again asks nothing: the core finds no request open.
+			implementation->reviewer_gesture({ .Kind = qt::reviewer_picker_gesture::kind::remove, .Text = "octo-maintainer" });
+			QCoreApplication::processEvents();
+			probe.Evidence.ReviewerRemovalNotRepeated = implementation->ReviewerRemovalsAsked == 1U && implementation->ReviewerRemoveGestures == 2U
+				&& implementation->Fixture->review_mutation_evidence().ReviewerRemovals == 1U;
+			if (!probe.Evidence.ReviewerRemovalNotRepeated) {
+				return fail("removal-repeated");
+			}
 			return goOnToDraftState();
 		}
 		// [[BPR-1852]]. The author of a draft sees it said in the title row and

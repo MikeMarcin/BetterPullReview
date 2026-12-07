@@ -6157,6 +6157,17 @@ namespace bpr::app::detail {
 					++Evidence.ReviewerSearches;
 					return application::review_reviewer_receipt{ .Answer = std::move(answer) };
 				}
+				// [[BPR-1809]]. A removal, decided by the core on the requests
+				// kept: nothing is written when none is open.
+				if (aRequest.Operation == application::review_reviewer_operation::remove) {
+					if (core::decide_reviewer_removal(answer, aRequest.Login) == core::reviewer_removal_decision::not_requested) {
+						return application::review_reviewer_receipt{ .Answer = std::move(answer) };
+					}
+					++Evidence.ReviewerRemovals;
+					std::erase_if(State->RequestedReviewers, [&](const std::string& aLogin) { return core::same_login(aLogin, aRequest.Login); });
+					answer.Requested = State->RequestedReviewers;
+					return application::review_reviewer_receipt{ .Answer = std::move(answer), .Written = true };
+				}
 				switch (core::decide_reviewer_write(answer, aRequest.Login)) {
 				case core::reviewer_write_decision::already_requested:
 					return application::review_reviewer_receipt{ .Answer = std::move(answer) };

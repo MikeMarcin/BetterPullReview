@@ -2858,8 +2858,16 @@ function(bpr_verify_full_application_digest source_variable)
 	# main.cpp gains the attended --address-feedback-worktree course. Read-
 	# only: no provider, grant, admission, mutation branch or publication
 	# change.
+	# [[BPR-1809]] reseal over BPR-2105 and BPR-1502: github_application.cpp gains People's Remove
+	# beside the request (core::remove_reviewer over the requests People
+	# shows, a one-shot issue_reviewer grant bound to "remove:" and the
+	# login, ReviewMutationHost->reviewers with the remove operation, the
+	# overlay's begin_reviewer_removal_change); the terminal is the
+	# request's. The fixture provider answers a removal and the reviewer
+	# probe's course presses Remove (tests-on only). The production
+	# compose_review_mutation branch is unchanged.
 	set(bpr_expected_full_application_digest
-        "14dc12acdf3312b72c27699919b86951fbde4281bf8d5a2e97fdca1a982479f9"
+        "a7128a7e71ad7d0a61f4dba9b51dadb034c384dd1deca93ae6da861926710272"
 	)
     if(NOT bpr_full_application_digest STREQUAL
         bpr_expected_full_application_digest
@@ -4425,8 +4433,12 @@ function(bpr_verify_app_source_tree app_source_root)
 	# profile keeps its pinned account, so the provider still refuses a login
 	# that signs in as another account. No grant, provider, transport,
 	# mutation or publication change; the other two digests are unchanged.
+	# [[BPR-1809]] reseal over BPR-2105 and BPR-1502: People's Remove on a person's review request,
+	# composed through the same mutation host and one-shot reviewer grant
+	# as a request; window_composition.hpp adds its two counters. No
+	# provider, transport, admission or mutation-branch change.
 	set(bpr_expected_production_app_manifest_digest
-        "22edcbfe2e1e684cc520fdecb7722eb75073d9dbe3cc07ba64200392def3ceed"
+        "55c07bf95b7ccff5f6d3eb8fe4da57a03e1f5162df8a50a264dd0be50aebb669"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

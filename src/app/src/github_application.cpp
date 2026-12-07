@@ -978,6 +978,15 @@ namespace bpr::app {
 			++ReviewerChoices;
 			transition = core::choose_reviewer(ReviewerPicker, aGesture.Text);
 			break;
+		case qt::reviewer_picker_gesture::kind::remove:
+			// [[BPR-1809]]. From People's roster or the picker; the core
+			// decides on the requests People shows.
+			if (!Window->overview_page()->reviewer_requests_offered()) {
+				return;
+			}
+			++ReviewerRemoveGestures;
+			transition = core::remove_reviewer(ReviewerPicker, aGesture.Text, shown_reviewer_requests());
+			break;
 		case qt::reviewer_picker_gesture::kind::close:
 			ReviewerPicker = core::close_reviewer_picker(std::move(ReviewerPicker));
 			ReviewerSearchDebounce.reset();
@@ -992,8 +1001,66 @@ namespace bpr::app {
 			}
 		} else if (const auto* const request = std::get_if<core::reviewer_request_effect>(&transition.Effect); request != nullptr) {
 			request_reviewer(*request);
+		} else if (const auto* const removal = std::get_if<core::reviewer_removal_effect>(&transition.Effect); removal != nullptr) {
+			remove_reviewer_request(*removal);
 		}
 		present_reviewer_picker();
+	}
+
+	/// \brief [[BPR-1809]]. The people People shows with an open request:
+	/// the read's, and the ones GitHub confirmed since that the read does
+	/// not list yet; none being removed.
+	auto github_application::implementation::shown_reviewer_requests() const -> std::vector<std::string>
+	{
+		if (!WindowRead || !WindowRead->accepted_snapshot()) {
+			return { };
+		}
+		const auto& snapshot = *WindowRead->accepted_snapshot();
+		auto        shown    = application::requested_reviewer_logins(snapshot);
+		for (const auto& projected : projected_overview_review_requests(snapshot)) {
+			if (projected.Removed) {
+				std::erase_if(shown, [&](const std::string& aLogin) { return core::same_login(aLogin, projected.Login); });
+			} else if (!projected.Pending) {
+				shown.push_back(projected.Login);
+			}
+		}
+		return shown;
+	}
+
+	/// \brief [[BPR-1809]]. One removal under a one-shot grant bound to that
+	/// login. People marks the request removing at once; GitHub's answer
+	/// settles it, and the next read reconciles.
+	void github_application::implementation::remove_reviewer_request(const core::reviewer_removal_effect& aRemoval)
+	{
+		if (ReviewMutationHost == nullptr || !ReviewMutationHost->capabilities().RequestsReviewers) {
+			ReviewerPicker = core::fail_reviewer_request(std::move(ReviewerPicker), aRemoval.Request, core::reviewer_request_failure::refused);
+			return;
+		}
+		auto request = application::review_reviewer_publication_request{
+			.Operation = application::review_reviewer_operation::remove,
+			.Login     = aRemoval.Login,
+		};
+		auto grant = review_mutation_gesture_grant(
+			std::nullopt,
+			[&request](const core::application_session_id           aSession,
+					   const core::request_generation               aGeneration,
+					   application::review_mutation_target_binding  aTarget,
+					   application::review_mutation_acting_identity aActor) {
+				return application::detail::review_mutation_user_authority_issuer::issue_reviewer(
+					aSession, aGeneration, std::move(aTarget), std::move(aActor), request);
+			});
+		if (WindowRead && WindowRead->accepted_snapshot()) {
+			const auto key = reviewer_overlay_key(*WindowRead->accepted_snapshot());
+			if (ReviewerOverlayPullRequest != key) {
+				ReviewerOverlay            = { };
+				ReviewerOverlayPullRequest = key;
+			}
+			core::begin_reviewer_removal_change(ReviewerOverlay, aRemoval);
+			present_overview_review_requests();
+		}
+		++ReviewerRemovalsAsked;
+		const auto context                               = ReviewMutationHost->reviewers(std::move(request), std::move(grant));
+		PendingReviewerRequests[context.Request.value()] = aRemoval.Request;
 	}
 
 	void github_application::implementation::debounce_reviewer_search(core::reviewer_search_effect aSearch)

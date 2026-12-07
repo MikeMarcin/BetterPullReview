@@ -10,6 +10,10 @@ cmake_minimum_required(VERSION 4.4.2)
 # the pull request or projects the whole Overview: People lists the person at
 # once, pending, GitHub's answer confirms them, and a refused request is
 # withdrawn with the picker saying why.
+# [[BPR-1809]]. The confirmed request then offers Remove in People's roster,
+# a keyboard-reachable button named for the person: pressing it marks the row
+# removing at once and writes the removal exactly once, GitHub's answer takes
+# the row away, and removing them again sends nothing.
 
 foreach(required IN ITEMS BPR_APPLICATION BPR_RUN_BUDGET_MS)
     if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
@@ -57,6 +61,8 @@ foreach(fixture_spec IN ITEMS "github-com|github.com" "ghes-3.18|ghes-3.18")
         REVIEWER_REQUEST_MINIMAL_OK
         "REVIEWER_REQUEST_COST:reads=0 overviewBuilds=0 "
         "refreshInFlight=0 shownAtOnce=1 confirmed=1 rolledBack=1 "
+        REVIEWER_REMOVAL_OK
+        REVIEWER_REMOVAL_EVIDENCE:1111
     )
         string(FIND "${probe_output}" "${marker}" found)
         if(found EQUAL -1)

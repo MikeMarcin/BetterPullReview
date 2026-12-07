@@ -937,6 +937,8 @@ namespace bpr::app::detail {
 		/// written: an open request is never written again.
 		std::size_t ReviewerSearches = 0U;
 		std::size_t ReviewerWrites   = 0U;
+		/// [[BPR-1809]]. Review request removals written.
+		std::size_t ReviewerRemovals = 0U;
 		/// [[BPR-1852]]. Draft-state changes asked of the provider, and the
 		/// writes it made: a refused change writes none.
 		std::size_t DraftStateChanges = 0U;
@@ -1241,6 +1243,14 @@ namespace bpr::app::detail {
 		std::int64_t ReviewerAnsweredMicros  = -1;
 		bool         ReviewerRolledBack      = false;
 		bool         ReviewerMinimal         = false;
+		/// [[BPR-1809]]. People's confirmed request offered Remove, a
+		/// keyboard-reachable button named for the person; pressing it marked
+		/// the row removing at once and wrote the removal exactly once, GitHub's
+		/// answer took the row away, and removing them again sent nothing.
+		bool ReviewerRemoveOffered      = false;
+		bool ReviewerRemovingAtOnce     = false;
+		bool ReviewerRemovedOnce        = false;
+		bool ReviewerRemovalNotRepeated = false;
 		/// [[BPR-1852]]. With the draft state served: the title row's chip,
 		/// Overview's chip and banner and Ready for review offered to the
 		/// author of a draft; the chips gone at once on Ready for review, and

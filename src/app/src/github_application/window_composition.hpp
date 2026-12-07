@@ -1557,7 +1557,9 @@ namespace bpr::app {
 
 		void search_reviewers(const core::reviewer_search_effect& aSearch);
 
-		void request_reviewer(const core::reviewer_request_effect& aRequest);
+		void               request_reviewer(const core::reviewer_request_effect& aRequest);
+		void               remove_reviewer_request(const core::reviewer_removal_effect& aRemoval);
+		[[nodiscard]] auto shown_reviewer_requests() const -> std::vector<std::string>;
 
 		[[nodiscard]] static auto reviewer_overlay_key(const application::github_pull_request_snapshot& aSnapshot) -> std::string;
 
@@ -2863,6 +2865,9 @@ namespace bpr::app {
 		std::size_t                                 ReviewerRequestsAsked      = 0U;
 		std::size_t                                 ReviewerRequestCompletions = 0U;
 		std::size_t                                 ReviewerRequestFailures    = 0U;
+		/// [[BPR-1809]]. Removes pressed, and removals asked of GitHub.
+		std::size_t ReviewerRemoveGestures = 0U;
+		std::size_t ReviewerRemovalsAsked  = 0U;
 		/// [[BPR-1849]]. The review requests the viewer asked for that reads
 		/// have not caught up with, the pull request they were asked on, what
 		/// the Overview shows of them, and how often People moved in place.

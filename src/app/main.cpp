@@ -5168,6 +5168,12 @@ namespace {
 						   << " rolledBack=" << (evidence.ReviewerRolledBack ? 1 : 0) << " shownMicros=" << evidence.ReviewerShownMicros
 						   << " answeredMicros=" << evidence.ReviewerAnsweredMicros << '\n';
 				}
+				// [[BPR-1809]]. Remove on People's request writes once.
+				if (evidence.ReviewerRemoveOffered) {
+					stream << (evidence.ReviewerRemovalNotRepeated ? "REVIEWER_REMOVAL_OK\n" : "REVIEWER_REMOVAL_FAILED\n")
+						   << "REVIEWER_REMOVAL_EVIDENCE:" << evidence.ReviewerRemoveOffered << evidence.ReviewerRemovingAtOnce << evidence.ReviewerRemovedOnce
+						   << evidence.ReviewerRemovalNotRepeated << '\n';
+				}
 			}
 		}
 		if (aRun.ThreadedReplyProbe && aRun.ThreadedReplyEvidence.DraftOffered) {
