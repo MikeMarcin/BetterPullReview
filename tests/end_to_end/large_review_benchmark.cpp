@@ -670,6 +670,52 @@ namespace bpr::e2e::large_review {
 		return input_target_met(aReport) && std::ranges::all_of(aReport.CompletionBudgets, budget_met);
 	}
 
+	/// [[BPR-2526]]. Each gating input miss, by phase: its longest gap with
+	/// that gap's wall time, GUI-thread processor time and GUI-thread wait,
+	/// and the time the phase's own action took. A gap that is mostly
+	/// processor time is work on the GUI thread; one that is neither is the
+	/// GUI thread blocked. A gate log then says which phase missed and how,
+	/// without the partial report.
+	[[nodiscard]] auto missed_input_phases(const benchmark_report& aReport) -> std::string
+	{
+		std::string named;
+		if (!aReport.Extended.BudgetsEnforced) {
+			return named;
+		}
+		for (const auto& name : aReport.InputBudgetFailures) {
+			const auto phase = std::ranges::find(aReport.Phases, name, &phase_measurement::Name);
+			if (known_input_miss(name) || phase == aReport.Phases.end()) {
+				continue;
+			}
+			named += fmt::format(" {}_input_gap={:.1f}>{:.1f}(wall={:.1f},gui_cpu={:.1f},gui_wait={:.1f},action={:.1f})", name,
+								 phase->MaxPulseIntervalMs, aReport.InputIntervalLimitMs, phase->MaxGapWallMs, phase->MaxGapThreadCpuMs,
+								 phase->MaxGapThreadWaitMs, phase->ActionMs);
+		}
+		return named;
+	}
+
+	/// [[BPR-2526]]. Each gating limit the course missed, by name, as its
+	/// measurement against its limit, then each gating input miss.
+	[[nodiscard]] auto missed_limits(const benchmark_report& aReport) -> std::string
+	{
+		std::string named;
+		for (const auto& budget : aReport.CompletionBudgets) {
+			if (!budget_met(budget)) {
+				named += fmt::format(" {}={:.1f}>{:.1f}", budget.Name, budget.MeasuredMs, budget.LimitMs);
+			}
+		}
+		return named + missed_input_phases(aReport);
+	}
+
+	/// The course's limits, gating as budgets_met says; a miss names each
+	/// limit it missed (missed_limits).
+	void require_budgets(const benchmark_report& aReport, std::string_view aReason)
+	{
+		if (!budgets_met(aReport)) {
+			throw timing_limit_missed{ fmt::format("{}:{}", aReason, missed_limits(aReport)) };
+		}
+	}
+
 	/// [[BPR-1598]]. Works on the calling thread until it has used
 	/// `aMilliseconds` of processor time, however long the scheduler takes to
 	/// give it that.
@@ -1327,13 +1373,20 @@ namespace bpr::e2e::large_review {
 		aReport.DiffCacheBytes   = work.CacheBytes;
 		aReport.AccountRequests  = access::evidence(aApplication).AccountReadCount;
 		require(work.FixtureDiffHelperInvocations == 0U, "many-epoch course used a fixture diff bypass");
+		// [[BPR-2526]]. A miss names its phase, its longest gap and the gap's
+		// processor time and wait, and the phase's time, against both limits.
+		const auto historyLimit = [&](const phase_measurement& aPhase, double aLimitMs, std::string_view aReason) {
+			require_limit(aReport, aPhase.MaxPulseIntervalMs <= aReport.HistoryInputIntervalLimitMs && aPhase.ElapsedMs <= aLimitMs,
+						  fmt::format("{}: {} input_gap={:.1f}/{:.1f}(gui_cpu={:.1f},gui_wait={:.1f}) elapsed={:.1f}/{:.1f}", aReason, aPhase.Name,
+									  aPhase.MaxPulseIntervalMs, aReport.HistoryInputIntervalLimitMs, aPhase.MaxGapThreadCpuMs, aPhase.MaxGapThreadWaitMs,
+									  aPhase.ElapsedMs, aLimitMs),
+						  true);
+		};
 		for (const auto& phase : aReport.Phases) {
 			if (phase.Name.starts_with("epoch_refresh_")) {
-				require_limit(aReport, phase.MaxPulseIntervalMs <= aReport.HistoryInputIntervalLimitMs && phase.ElapsedMs <= aReport.HistoryRefreshLimitMs,
-							  "epoch refresh exceeded its measured platform budget", true);
+				historyLimit(phase, aReport.HistoryRefreshLimitMs, "epoch refresh exceeded its measured platform budget");
 			} else if (phase.Name.starts_with("epoch_source_selection_")) {
-				require_limit(aReport, phase.MaxPulseIntervalMs <= aReport.HistoryInputIntervalLimitMs && phase.ElapsedMs <= aReport.HistorySourceSelectionLimitMs,
-							  "epoch source selection exceeded its measured platform budget", true);
+				historyLimit(phase, aReport.HistorySourceSelectionLimitMs, "epoch source selection exceeded its measured platform budget");
 			}
 		}
 	}
@@ -2005,7 +2058,7 @@ namespace bpr::e2e::large_review {
 		record("next_change_dispatch", std::ranges::max(aReport.ChangeActionMs), aReport.InputIntervalLimitMs);
 		record("wheel_dispatch", aReport.MaxWheelEventMs, aReport.InputIntervalLimitMs);
 		record("measurement_input_gap", aReport.MaxMeasurementInputIntervalMs, aReport.InputIntervalLimitMs);
-		require_timing(budgets_met(aReport), "Mac fixture responsiveness budget exceeded");
+		require_budgets(aReport, "fixture responsiveness budget exceeded");
 	}
 
 	void verify_active_work_budgets(benchmark_report& aReport)
@@ -2040,7 +2093,7 @@ namespace bpr::e2e::large_review {
 		require(aReport.Extended.PreparationTail.ActiveShownMs >= 0, "active-work final file was never shown quiet");
 		record("active_supersession_shown", aReport.Extended.PreparationTail.ActiveShownMs, 1'250.0);
 		record("active_close_quiescence", aReport.ActiveCloseDrainMs, PlatformActiveCloseQuiescenceLimitMs);
-		require_timing(budgets_met(aReport), "Mac active-work input or drain budget exceeded");
+		require_budgets(aReport, "active-work input or drain budget exceeded");
 	}
 
 	void run_responsiveness_interactions(app::github_application& aApplication, const fixture_manifest& aManifest,
@@ -2461,7 +2514,9 @@ namespace bpr::e2e::large_review {
 		}
 		record("provider_cancel_ack", aReport.Extended.ProviderCancelAckMs);
 		record("provider_cancel_exit", aReport.Extended.ProviderExitMs);
-		require_timing(std::ranges::all_of(aReport.CompletionBudgets, budget_met), "held provider input/cancellation budget exceeded");
+		if (!std::ranges::all_of(aReport.CompletionBudgets, budget_met)) {
+			throw timing_limit_missed{ fmt::format("held provider input/cancellation budget exceeded:{}", missed_limits(aReport)) };
+		}
 		aReport.ShutdownComplete = true;
 	}
 
@@ -3376,7 +3431,7 @@ namespace bpr::e2e::large_review {
 					require(found != report.Phases.end(), "pathological fallback phase missing");
 					report.CompletionBudgets.push_back({ name, found->ElapsedMs, 1'500.0, found->ElapsedMs <= 1'500.0, report.Extended.BudgetsEnforced });
 				}
-				require_timing(budgets_met(report), "pathological fallback completion/input budget exceeded");
+				require_budgets(report, "pathological fallback completion/input budget exceeded");
 			}
 			application.reset();
 			const auto diagnostics = bpr::tests::read_diagnostic_logs(dataRoot);
@@ -3393,7 +3448,9 @@ namespace bpr::e2e::large_review {
 			// input target on all its phases, except the four resource courses:
 			// their 1 ms heap sampler perturbs the GUI thread it measures
 			// (Windows load gaps of 208-315 ms with it, 39-60 ms without).
-			require_timing(!OptimizedBuild || observeResources || input_target_met(report), "fixture input target missed outside the platform's named phases");
+			if (OptimizedBuild && !observeResources && !input_target_met(report)) {
+				throw timing_limit_missed{ fmt::format("fixture input target missed outside the platform's named phases:{}", missed_input_phases(report)) };
+			}
 			closeSchedule();
 			auto encoded = glz::write_json(report);
 			require(encoded.has_value(), "measurement serialization");
