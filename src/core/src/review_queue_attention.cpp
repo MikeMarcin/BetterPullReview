@@ -1,5 +1,7 @@
 #include "bpr/core/review_queue_attention.hpp"
 
+#include "bpr/core/address_feedback.hpp"
+
 #include <algorithm>
 #include <utility>
 
@@ -142,7 +144,7 @@ namespace bpr::core {
 		const auto  draft = aItem.Facts.Draft.value_or(false);
 		// Returned outranks Draft: a reviewer's reply on a draft is still
 		// mine to answer. Unread conversations count only when they were read.
-		if (changes_requested(facts) || facts.AwaitingReply.value_or(0U) > 0U) {
+		if (pull_request_returned(facts)) {
 			return authored_next_move::returned;
 		}
 		if (!facts.FailedChecks.empty()) {

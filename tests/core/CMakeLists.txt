@@ -2142,6 +2142,15 @@ bpr_enable_warnings(test_better_pull_review_author_worktree_core_tests)
 bpr_add_network_isolated_test(NAME core_author_worktree COMMAND test_better_pull_review_author_worktree_core_tests)
 set_tests_properties(core_author_worktree PROPERTIES PASS_REGULAR_EXPRESSION "author-worktree-tests:pass")
 
+# RFC-BPR-0122 ([[BPR-2105]]). Address feedback: where it is offered, what a
+# press does, and the worktree's head against the pull request's.
+bpr_add_executable(test_better_pull_review_address_feedback_core_tests address_feedback_tests.cpp)
+target_link_libraries(test_better_pull_review_address_feedback_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_address_feedback_core_tests)
+bpr_enable_warnings(test_better_pull_review_address_feedback_core_tests)
+bpr_add_network_isolated_test(NAME core_address_feedback COMMAND test_better_pull_review_address_feedback_core_tests)
+set_tests_properties(core_address_feedback PROPERTIES PASS_REGULAR_EXPRESSION "address-feedback-tests:pass")
+
 # RFC-BPR-0134 ([[BPR-2479]]). The launch profile renderer, its checks and
 # Antigravity's check and standing.
 bpr_add_executable(test_better_pull_review_launch_profile_core_tests launch_profile_tests.cpp)
