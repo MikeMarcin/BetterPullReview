@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2538"
 title: "Slow-host time scale for fixture start-up waits and a contention option for the suite runner"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0136"]
 depends_on: ["BPR-2535"]
 priority: "P2"

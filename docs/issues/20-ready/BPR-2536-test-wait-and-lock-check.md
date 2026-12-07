@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2536"
 title: "A mechanical test check refuses unbounded locks, fixed-sleep waits and local wait helpers, over a shrinking ratchet"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0136"]
 depends_on: ["BPR-2535"]
 priority: "P2"
