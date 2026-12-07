@@ -22,3 +22,28 @@ Part of [RFC-BPR-0136](../../rfcs/RFC-BPR-0136-hostile-macos-test-runs.md).
 
 - **AC06:** `run_test_suite.py --profile hostile` runs on macOS and passes on the tree, recording seed, time scale and contention.
 - **AC07:** `src/adapters/qt/AGENTS.md`, `tests/AGENTS.md` and `CONTRIBUTING.md` carry the rules; the documentation gate passes.
+
+## Progress (2026-12-07, macOS dev tree, not yet claimed: its dependencies are open)
+
+Profile, runner options, documentation and the pre-merge policy are on the
+lane (`0f804f8a4`, `1c469ca70`). AC07's documentation part is written and
+the documentation gate passes. AC06 does not pass yet:
+
+- `python3 scripts/run_test_suite.py --preset dev --profile hostile --jobs 4`
+  ran 283 rows, seed 766395317, time scale 3, two workers: 64 failed. 50 of
+  them were the wide font, which that run applied to every row; the profile
+  now stretches only the `_wide` rows (`1c469ca70`), and the nine `_wide`
+  rows are BPR-2540's classified layout defects, waiting on the owner.
+- 14 public-path courses fail under jitter alone and pass plain and under
+  contention with time scale 3 alone. Twelve fail under every seed tried
+  (766395317, 1, 3): `profile_window_review_restoration`,
+  `remembered_connection`, `commit_filter`, `follow_up`,
+  `update_lifetime_refusal`, `finding_edit`, `profile_multi_window`,
+  `file_open_while_loading`, `file_open_while_loading_failure`,
+  `discuss_busy`, `prompt_facts`, `markdown_images` (each
+  `application_<name>_public_path`). Two fail only at 766395317:
+  `home_own_activity` ("and it stays the one unread comment") and
+  `conversation_read` ("durable read completion keeps the immediate reply
+  editor, local text and caret"). Several hold ratcheted fixed or local
+  waits (`tests/test_waits_ratchet.json`); each needs a diagnosis as a
+  course wait or a product race before AC06 can pass.
