@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2537"
 title: "Seeded test-only jitter on effect start, completion and SQLite commit"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0136"]
 depends_on: []
 priority: "P2"
