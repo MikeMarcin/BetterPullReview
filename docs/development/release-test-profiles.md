@@ -134,6 +134,42 @@ Rows omitted by the final profile remain separately reported early checks, not
 comprehensive Debug coverage. Prior full-suite failures still use the independent
 `--failures-first` mechanism on the final suite.
 
+## Hostile pre-merge profile
+
+`hostile` (RFC-BPR-0136) is a pre-merge profile, not release qualification:
+it substitutes for no release row. It runs the public-path rows and the Qt
+`_scale_` layout rows on macOS under the conditions Windows and Ubuntu
+release hosts have shown and a Mac does not:
+
+- seeded jitter on effect start, effect completion and SQLite commit
+  (`BPR_TEST_JITTER_SEED`), with a seed drawn for the run unless
+  `--jitter-seed N` names one;
+- `BPR_TEST_TIME_SCALE=3`, which lengthens every `wait_for_state` ceiling and
+  fixture start-up wait and never shortens one;
+- two contention workers (`tests/support/contention_worker.py`, CPU and
+  fsync), started for the ctest run and stopped by their own process IDs;
+- the wide font, `BPR_TEST_FONT_STRETCH=125`: the platform font stretched with
+  `QFont::setStretch`.
+
+```sh
+python3 scripts/run_test_suite.py --preset dev --profile hostile --jobs 4 --output-dir /absolute/new-hostile
+```
+
+The profile refuses groups and scopes. The same conditions apply to any
+selection through `--jitter-seed`, `--time-scale`, `--contend` and
+`--font-stretch`, so one course can run alone:
+
+```sh
+python3 scripts/run_test_suite.py --preset dev --tests-regex '^application_personal_discovery_cli_public_path$' --jitter-seed 3 --time-scale 3 --contend 2 --output-dir /absolute/new-course
+```
+
+`selection.json` and `timings.json` record the conditions under `stress`
+(seed, time scale, workers, stretch, and the workers' process IDs); the
+console prints them as `Hostile conditions:`. A failure names its seed, and a
+rerun with that seed replays the jitter. Debug timings stay nongating; a
+hostile failure is functional. The pre-merge rule is in
+[`tests/AGENTS.md`](../../tests/AGENTS.md).
+
 ## Select the route
 
 Use the tests-enabled Release preset (`qualification-release` on macOS/Linux,

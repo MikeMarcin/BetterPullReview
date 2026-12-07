@@ -33,6 +33,16 @@ Tests are direct evidence, not naming evidence.
   (`sleep_for`, `msleep`, `qWait`), a local `wait_for` and a write lock
   without a busy timeout; `tests/test_waits_ratchet.json` lists what the tree
   held and may only shrink (`--update` lowers it).
+- Hostile before merge (RFC-BPR-0136, owner decision 1, 2026-12-07). Before
+  a feature with a public-path course merges, that course runs once under
+  jitter, and once with the wide font if it lays anything out:
+  `python3 scripts/run_test_suite.py --preset dev --profile hostile`, or for
+  one course `--tests-regex '^NAME$' --jitter-seed N --time-scale 3
+  --contend 2` (add `--font-stretch 125` for a layout course). The card's
+  evidence names the seed the report records (`stress.jitter_seed`); a rerun
+  with that seed replays the same order. A failure there is functional:
+  Debug timings stay nongating. A layout budget that holds at the platform
+  font and fails stretched is a layout defect, not a font to tune around.
 - The one course that writes to live GitHub is
   `tests/end_to_end/live_session_course.py` (RFC-BPR-0099 AC08, RFC-BPR-0105
   AC08). It is run by hand, opt-in, and never registered as a ctest row. Its
