@@ -81,6 +81,6 @@ The owner accepted [RFC-BPR-0127](RFC-BPR-0127-comments-absorb-notes.md) on 2026
 
 ## Proposed delivery
 
-[The Agents section](../issues/10-backlog/BPR-2084-insights-agents-section.md) and
+[The Agents section](../issues/20-ready/BPR-2084-insights-agents-section.md) and
 [closeout](../issues/10-backlog/BPR-2085-close-rfc-0121.md) form the sixth
 [milestone](plans/agent-assistance-v1/milestone-plan.json).
