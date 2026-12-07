@@ -1072,6 +1072,27 @@ namespace bpr::e2e::large_review {
 		return quiet(aApplication) && access::diff_work_evidence(aApplication).EpochReviewerJobs == 0U;
 	}
 
+	/// [[BPR-2342]]. The work still outstanding when a drain wait ends, each
+	/// part of `quiet` and of the preparation tail by name, so a miss tells a
+	/// stuck epoch job, a preparation that never started, a diff or workbench
+	/// request and an unfinished classification apart.
+	[[nodiscard]] auto pending_work(app::github_application& aApplication) -> std::string
+	{
+		const auto         work   = access::diff_work_evidence(aApplication);
+		const auto         status = aApplication.status();
+		std::ostringstream text;
+		text << "epoch_jobs=" << work.EpochOutstandingJobs << " (reviewer=" << work.EpochReviewerJobs
+			 << " preparation=" << work.EpochPreparationJobs << ")"
+			 << " preparation_pending=" << work.PreparationPending << " preparations_in_flight=" << work.PreparationsInFlight
+			 << " preparing=" << work.Preparing << " preparation_rounds=" << work.PreparationRounds
+			 << " epoch_maintenance_pending=" << work.EpochMaintenancePending << " diff_jobs=" << work.OutstandingJobs
+			 << " diff_pending=" << work.Pending << " workbench_requests=" << work.WorkbenchOutstandingRequests
+			 << " geometry_pending=" << aApplication.window().comparison_surface()->geometry_pending()
+			 << " classification=" << status.ClassificationTerminals << "/" << status.ClassificationSubmissions
+			 << " epoch_status=" << static_cast<int>(status.EpochStatus);
+		return text.str();
+	}
+
 	/// [[BPR-1344]]. After a phase settled for the reviewer, waits for
 	/// preparation's epoch jobs too, as its own phase, so the next phase starts
 	/// from the same idle host as before. The tail keeps the 100 ms input target
@@ -1087,7 +1108,9 @@ namespace bpr::e2e::large_review {
 			return quiet(aApplication) && work.EpochOutstandingJobs == 0U && !work.PreparationPending
 				&& work.PreparationsInFlight == 0U && work.Preparing == 0U;
 		};
-		require(measure_wait(aApplication, aBudget, aReport, name.c_str(), [] { }, drained), "preparation's epoch jobs did not drain");
+		if (!measure_wait(aApplication, aBudget, aReport, name.c_str(), [] { }, drained)) {
+			throw std::runtime_error{ "preparation's epoch jobs did not drain after " + aPhase + ": " + pending_work(aApplication) };
+		}
 		const auto& phase = aReport.Phases.back();
 		aReport.Extended.PreparationTail.Tails.push_back({ aPhase, phase.ElapsedMs, phase.PeakEpochJobs });
 	}
