@@ -1,0 +1,19 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2525",
+    "BPR-2526",
+    "BPR-2527",
+    "BPR-2528",
+    "BPR-2529",
+    "BPR-2530",
+    "BPR-2531",
+    "BPR-2532",
+    "BPR-2533",
+    "BPR-2534"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "0.5.5 build 151 accepted test failures",
+  "created": "2026-12-07T13:07:01.504398+00:00",
+  "base": "3c297603f78bb564abbb734f72f248fc431a910f"
+}
