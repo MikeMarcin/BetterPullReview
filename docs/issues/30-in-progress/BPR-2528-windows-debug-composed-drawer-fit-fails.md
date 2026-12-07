@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2528"
 title: "Windows Debug composed drawer fit courses do not reach composed-drawer-fit:pass"
-status: "Backlog"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P2"
