@@ -151,6 +151,14 @@ namespace {
 		aWindow.home_landing()->primary_button()->click();
 		wait_for([&] { return aWindow.session_panel()->status() == core::github_status::session_ready; }, "replacement account accepted");
 		expect(aWindow.account_action()->text().contains(QString::number(aNext)), "account strip binds generated viewer");
+		// [[BPR-2349]]. The session is ready before the vault has stored the
+		// new account's material. A phase that quits in that window hands
+		// the next process an empty vault, which then restarts with no
+		// account at all. Say what the vault held when the session became
+		// ready, then wait until it holds both secrets.
+		const auto ready = access::evidence(*diagnosticOwner);
+		std::cerr << "account-switch: account=" << aNext << " at_session_ready secret_retained=" << ready.SecretRetained << " refresh_retained=" << ready.RefreshRetained << '\n';
+		wait_for([&] { return access::evidence(*diagnosticOwner).SecretRetained && access::evidence(*diagnosticOwner).RefreshRetained; }, "the replacement account's secrets are stored");
 	}
 
 	void expect_recent(qt::workbench_window& aWindow, std::uint64_t aAccount, int aNumber)
@@ -473,6 +481,9 @@ try {
 	desktop.reset();
 	const auto exported = app::detail::export_github_fixture_vault(options.SharedDeviceVault);
 	expect(exported.size() <= 2048U, "synthetic vault output bounded");
+	// [[BPR-2349]]. An empty export means the next phase starts with no
+	// account; the size names that hand-off in the log.
+	std::cerr << "vault-handoff: phase=" << argument << " imported_bytes=" << vaultBytes.size() << " exported_bytes=" << exported.size() << '\n';
 	std::cout.write(exported.data(), static_cast<std::streamsize>(exported.size()));
 	std::cerr << "offline-inventory:" << argument << ":pass\n";
 	return EXIT_SUCCESS;
