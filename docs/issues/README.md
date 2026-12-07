@@ -34,14 +34,14 @@ Closeout runs `python3 scripts/verify_documentation.py --root .` and records dir
 
 RFC-0014 owner amendment r4 accepts only the implemented release foundation.
 RFC-0038/BPR-0973 now owns complete native and release-security qualification;
-unchanged-criteria BPR-0958–0962 remain Blocked as standalone follow-ups.
+unchanged-criteria BPR-0958 and BPR-0960–0962 remain Blocked as standalone follow-ups; BPR-0959 is Parked on human review.
 Historical M8 has partial native candidates, not platform-matrix acceptance.
 BPR-0958's original source/map and maintenance questions are accepted only for
 their exact candidate. A reproduced initial-load failure now returns to Home;
 its exact revised recovery question was accepted at hand-back 460. BPR-0958
 is Blocked on clean-account Keychain/authentication, full purge and residual
 evidence; the three scoped human accepts do not complete native qualification.
-BPR-0959 needs a native Intel Mac; BPR-0960 needs clean ordinary-user Windows
+BPR-0959 has its native Intel Mac (`ssh intel-mbp`, 2026-12-07) and waits on the owner's ordinary-account desktop courses there; BPR-0960 needs clean ordinary-user Windows
 11 desktop/auth/vault evidence on JaegAW; M9 completed exact PE mechanics but not
 those native courses. BPR-0961 now needs Ubuntu 26.04 WSL2/WSLg ordinary-user
 desktop/vault and exact-package evidence on JaegAW under the owner's 2026-10-11

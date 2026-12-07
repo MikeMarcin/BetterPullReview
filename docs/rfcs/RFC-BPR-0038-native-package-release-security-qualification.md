@@ -174,7 +174,7 @@ credential disclosure, real-PR mutation or automatic diagnostic upload.
 | Work | Remaining obligation |
 |---|---|
 | [BPR-0958](../issues/50-blocked/BPR-0958-qualify-macos-arm64-package.md) | Clean Apple Silicon account/authentication/Keychain, complete exact-package rendered course, full purge and documented residuals. Three earlier scoped human accepts remain candidate-specific. |
-| [BPR-0959](../issues/50-blocked/BPR-0959-qualify-macos-intel-package.md) | Complete native Intel installation, authentication, rendering, vault, maintenance, purge and removal. |
+| [BPR-0959](../issues/40-parked/BPR-0959-qualify-macos-intel-package.md) | Complete native Intel installation, authentication, rendering, vault, maintenance, purge and removal. |
 | [BPR-0960](../issues/50-blocked/BPR-0960-qualify-windows-x64-package.md) | JaegAW Windows 11 ordinary-user desktop, auth, high-DPI/accessibility, Credential Manager and purge/removal; completed PE mechanics do not satisfy these. Windows 10 is untested and not refused. |
 | [BPR-0961](../issues/50-blocked/BPR-0961-qualify-linux-x64-packages.md) | Ubuntu 26.04 under WSL2/WSLg on JaegAW: exact signed DEB/per-user archive, fixture/auth/Secret Service/purge/removal and rendered WSLg course. A WSL shell build alone does not supply it; other distributions and native desktops are untested and not refused. |
 | [BPR-0962](../issues/50-blocked/BPR-0962-verify-release-trust-and-security-boundaries.md) | Independent final trust, Windows/Linux licensing, source access/retention, unresolved vulnerabilities, external hardening/PE CFG, active-operation network/vault and foreign-user IPC, full sanitizer/fuzz coverage, resident-material crash/privacy and broader test failures. |
