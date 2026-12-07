@@ -245,6 +245,27 @@ namespace {
 		expect(f.Process.Requests.empty(), "still no process");
 	}
 
+	/// An agent added while the saved list is still being read is added to
+	/// that list once it lands, not dropped by it (the Windows qualification's
+	/// codex-found course added Codex before a slow read finished).
+	void test_add_while_loading_waits_for_the_saved_list()
+	{
+		auto f         = fixture{ };
+		f.Store.Stored = kept_wrapper("/opt/tools/claude-gateway");
+		f.Host->load();
+		auto answer = std::optional<std::optional<core::agent_entry_refusal>>{ };
+		f.Host->add_agent({ .Name = "Launcher Codex", .Protocol = core::agent_protocol::codex_jsonl_exec, .Program = "/opt/work/bin/launcher", .Arguments = { "--codex" } }, false,
+						  [&answer](const std::optional<core::agent_entry_refusal> aRefusal) { answer = aRefusal; });
+		expect(!answer && f.state().Preferences.Agents.empty(), "the add waits for the saved list");
+		f.settle();
+		const auto& agents = f.state().Preferences.Agents;
+		expect(answer == std::optional<std::optional<core::agent_entry_refusal>>{ std::in_place, std::nullopt }, "then it is answered as added");
+		expect(agents.size() == 2U && agents.front().Program == "/opt/tools/claude-gateway" && agents.back().Name == "Launcher Codex", "after the saved agent, which the read kept");
+		expect(f.Store.Stored && f.Store.Stored->Agents.size() == 2U, "and both are saved");
+		f.Host->add_agent({ .Name = "Second Codex", .Protocol = core::agent_protocol::codex_jsonl_exec, .Program = "/opt/work/bin/second", .Arguments = { "--codex" } });
+		expect(f.state().Preferences.Agents.size() == 3U, "once read, an add lands at once");
+	}
+
 	void test_saved_programs_win()
 	{
 		auto f         = fixture{ };
@@ -1673,6 +1694,7 @@ auto main() -> int
 	test_check_catches_working_directory_mismatch();
 	test_policy_pending_until_observed();
 	test_unreadable_settings();
+	test_add_while_loading_waits_for_the_saved_list();
 	test_catalog_at_load_and_add();
 	test_catalog_failures_retry_on_request();
 	test_catalog_programs_pass_the_admission();

@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <initializer_list>
 #include <random>
 #include <stop_token>
@@ -441,12 +442,13 @@ namespace bpr::application {
 
 		/// Runs `aTask` on `aLane`, then `aSettle` with its answer on the
 		/// decision lane, unless the host has shut down. Counted, so the host
-		/// is quiescent only when nothing is waiting to settle.
+		/// is quiescent only when nothing is waiting to settle. False when
+		/// nothing was posted.
 		template <typename Task, typename Settle>
-		void off_lane(effect_executor* const aLane, Task aTask, Settle aSettle)
+		auto off_lane(effect_executor* const aLane, Task aTask, Settle aSettle) -> bool
 		{
 			if (Closing || aLane == nullptr || Dependencies.Decision == nullptr) {
-				return;
+				return false;
 			}
 			++Outstanding;
 			try {
@@ -472,7 +474,9 @@ namespace bpr::application {
 				});
 			} catch (...) {
 				--Outstanding;
+				return false;
 			}
+			return true;
 		}
 
 		/// The rows, choice and step from what was found and saved.
@@ -1063,8 +1067,13 @@ namespace bpr::application {
 		core::operation_action                    CheckAction = core::operation_action::agent_status_check;
 		operation_stopwatch                       CheckWatch;
 		std::map<std::uint32_t, std::stop_source> CatalogStops;
-		std::atomic_bool                          Closing{ false };
-		std::atomic_size_t                        Outstanding{ 0U };
+		/// While the profile's saved settings are being read. An agent added
+		/// meanwhile is added once they land: the read replaces the list, so
+		/// an entry added before it would be dropped.
+		bool                               Loading = false;
+		std::vector<std::function<void()>> AfterLoad;
+		std::atomic_bool                   Closing{ false };
+		std::atomic_size_t                 Outstanding{ 0U };
 	};
 
 	auto agent_check_facts_of(const agent_setup_projection& aProjection, const bool aReviewOpen) -> core::agent_check_facts
@@ -1098,9 +1107,12 @@ namespace bpr::application {
 			host.publish();
 			return;
 		}
-		host.off_lane(
+		// Set first: a lane that settles at once clears it again.
+		host.Loading      = true;
+		const auto posted = host.off_lane(
 			host.Dependencies.Effects, [store = host.Dependencies.Store] { return store->load(); },
 			[self = Implementation](std::optional<agent_setup_preferences> aLoaded) {
+				self->Loading = false;
 				if (aLoaded && valid(*aLoaded)) {
 					for (const auto& previous : self->Projection.Preferences.Agents) {
 						const auto current = std::ranges::find(aLoaded->Agents, previous.Id, &core::agent_entry::Id);
@@ -1130,7 +1142,13 @@ namespace bpr::application {
 				} else {
 					self->publish();
 				}
+				for (auto& added : std::exchange(self->AfterLoad, { })) {
+					added();
+				}
 			});
+		if (!posted) {
+			host.Loading = false;
+		}
 	}
 
 	void agent_setup_host::observe_policy(std::optional<core::agent_host_policy> aPolicy)
@@ -1244,6 +1262,11 @@ namespace bpr::application {
 			if (aAnswered) {
 				aAnswered(core::agent_entry_refusal::launch_breaks_checks);
 			}
+			return;
+		}
+		// Added after the saved list, not into the defaults the read replaces.
+		if (host.Loading) {
+			host.AfterLoad.emplace_back([this, entry = std::move(aEntry), aPrefer, answer = std::move(aAnswered)]() mutable { add_agent(std::move(entry), aPrefer, std::move(answer)); });
 			return;
 		}
 		aEntry.Identity = mint_agent_identity();
@@ -2242,6 +2265,7 @@ namespace bpr::application {
 	{
 		auto& host   = *Implementation;
 		host.Closing = true;
+		host.AfterLoad.clear();
 		host.CheckStop.request_stop();
 		if (host.Dependencies.Process != nullptr) {
 			host.Dependencies.Process->cancel();
