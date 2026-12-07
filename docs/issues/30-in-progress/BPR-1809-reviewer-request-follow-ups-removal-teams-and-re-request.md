@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1809"
 title: "Reviewer request follow-ups: remove a request, team reviewers, re-request from People"
-status: "Backlog"
+status: "In Progress"
 rfcs: []
 depends_on: ["BPR-1804"]
 priority: "P3"
