@@ -2930,6 +2930,7 @@ function(bpr_compute_production_app_manifest_digest app_source_root out_variable
         "src/github_application/github_presentation_projections.hpp"
         "src/github_application/insights_metrics.cpp"
         "src/github_application/insights_metrics.hpp"
+        "src/github_application/observed_completion_lane.hpp"
         "src/github_application/profile_hosts.cpp"
         "src/github_application/profile_hosts.hpp"
         "src/github_application/profile_runtime.cpp"
@@ -3013,6 +3014,8 @@ function(bpr_compute_production_app_manifest_digest app_source_root out_variable
         "src/startup_diagnostic.hpp"
         "src/terminal_diagnostics.cpp"
         "src/terminal_diagnostics.hpp"
+		"src/test_jitter.cpp"
+		"src/test_jitter.hpp"
 		"src/windows_title_row_host.cpp"
 		"src/windows_title_row_host.hpp"
 		"src/worker_executor.cpp"
@@ -3115,6 +3118,7 @@ function(bpr_verify_app_source_tree app_source_root)
         "src/github_application/github_presentation_projections.hpp"
         "src/github_application/insights_metrics.cpp"
         "src/github_application/insights_metrics.hpp"
+        "src/github_application/observed_completion_lane.hpp"
         "src/github_application/profile_hosts.cpp"
         "src/github_application/profile_hosts.hpp"
         "src/github_application/profile_runtime.cpp"
@@ -3227,6 +3231,8 @@ function(bpr_verify_app_source_tree app_source_root)
         "src/terminal_diagnostics.hpp"
         "src/terminal_text.cpp"
         "src/terminal_text.hpp"
+        "src/test_jitter.cpp"
+        "src/test_jitter.hpp"
         "src/tour_assist.cpp"
         "src/tour_assist.hpp"
         "src/tour_cancellation.cpp"
@@ -4389,8 +4395,21 @@ function(bpr_verify_app_source_tree app_source_root)
 	# host's WorkspacesSetAside statistic. Tests-only fixture changes and
 	# agent host statistics: no grant, provider, transport, mutation or
 	# publication change; the other two digests are unchanged.
+	# RFC-BPR-0136 ([[BPR-2535]], [[BPR-2537]]) reseal: tests-on builds only.
+	# worker_executor.cpp takes a seeded jitter lane and may delay an effect's
+	# start (test_jitter.{cpp,hpp}, new, listed above); profile_runtime.hpp's
+	# completion lane is observed_completion_lane.hpp (new: the same Qt lane,
+	# counted for hosts idle and delaying a completion an effect lane posts);
+	# profile_runtime_construction.cpp arms the SQLite adapter's test-only
+	# commit observer when BPR_TEST_JITTER_SEED is set;
+	# window_composition.hpp exposes the profile to the fixture access, whose
+	# busy_host_lane (github_application_fixture_access.hpp,
+	# fixture_start_and_evidence.cpp) names a busy lane. Every addition is
+	# under BPR_BUILD_TESTING; the tests-off lane and completion lane are
+	# unchanged. No grant, provider, transport, mutation or publication
+	# change; the other two digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "bb9101ebfd0f59381399bab3b5827ae0d37818629a722dc1417eb5293138d1a3"
+        "cbc9af0ad8861604125762cac364c3e5a45604ec41bdc3e8e5406204d2a3a2ce"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
