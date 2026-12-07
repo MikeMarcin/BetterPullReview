@@ -19,7 +19,14 @@ measures what this repository allows:
    `--reviewers-second`: its search is answered or refused, and asking for
    its own review is never claimed;
 4. checks through `gh` that the pull request has no review request, closes
-   it and deletes the branch.
+   it and deletes the branch;
+5. [[BPR-1809]] opens a second pull request as the second identity, from its
+   fork MikeMarcinTest/BPR-Test (a commit on a new fork branch), and runs the
+   tool as the owner with `--reviewers-removal`: the owner, a collaborator
+   but not this pull request's author, asks for their own review and GitHub
+   adds it (written once); the REST removal withdraws it (written once), and
+   removing it again sends nothing. `gh` then shows no request left; the pull
+   request is closed and the fork branch deleted.
 
 Every `gh` call reads `X-RateLimit-Remaining` and the course stops below
 `--rate-floor`.
@@ -46,6 +53,8 @@ if sys.version_info < (3, 13):
 OWNER = "MikeMarcin"
 REPOSITORY = "BPR-Test"
 SECOND = "MikeMarcinTest"
+# The second identity is not a collaborator: it opens pull requests from its fork.
+FORK = f"{SECOND}/{REPOSITORY}"
 
 
 class CourseFailure(RuntimeError):
@@ -93,6 +102,52 @@ def run_tool(tool: Path, mode: str, config: Path, output: Path, floor: int, seco
     sys.stdout.write(result.stdout)
     if result.returncode != 0 or "REACTION_LIVE:OK" not in result.stdout:
         raise CourseFailure(f"tool-{mode}-failed:{result.stderr[-400:]}")
+
+
+def removal_course(options: argparse.Namespace, floor: int, repo: str, repository: dict, owner: dict, second: dict, stamp: str) -> None:
+    """[[BPR-1809]]. A request GitHub adds, then removes, on the second identity's pull request."""
+    fork = f"repos/{FORK}"
+    fork_branch = f"bpr-reviewer-removal-{stamp}"
+    fork_main = gh([f"{fork}/git/ref/heads/main"], floor, second=True)["object"]["sha"]
+    base_tree = gh([f"{fork}/git/commits/{fork_main}"], floor, second=True)["tree"]["sha"]
+    tree = gh([f"{fork}/git/trees", "--method", "POST"], floor,
+              {"base_tree": base_tree, "tree": [{"path": f"reviewer-removal-course/{stamp}.txt", "mode": "100644", "type": "blob",
+                                                 "content": "Reviewer removal course.\n"}]}, second=True)
+    commit = gh([f"{fork}/git/commits", "--method", "POST"], floor,
+                {"message": "Reviewer removal course file", "tree": tree["sha"], "parents": [fork_main]}, second=True)
+    gh([f"{fork}/git/refs", "--method", "POST"], floor, {"ref": f"refs/heads/{fork_branch}", "sha": commit["sha"]}, second=True)
+    pull = None
+    try:
+        pull = gh([f"{repo}/pulls", "--method", "POST"], floor,
+                  {"title": f"Reviewer removal course {stamp}", "head": f"{SECOND}:{fork_branch}", "base": "main",
+                   "body": "Made by tests/scripts/reviewer_live_course.py ([[BPR-1809]]); closed and its fork branch deleted when the course ends."},
+                  second=True)
+        number = pull["number"]
+        config = {
+            "owner": OWNER, "name": REPOSITORY, "number": number,
+            "repositoryDatabaseId": repository["id"], "repositoryNode": repository["node_id"],
+            "pullRequestDatabaseId": pull["id"], "pullRequestNode": pull["node_id"],
+            "head": pull["head"]["sha"], "base": pull["base"]["sha"], "baseRef": pull["base"]["ref"], "headRef": pull["head"]["ref"],
+            "author": pull["user"]["login"], "secondNode": second["node_id"], "secondLogin": second["login"],
+            "originalBody": "", "editedBody": "", "reviewComment": "", "issueComment": "", "review": "", "thread": "",
+            "actorId": owner["id"], "actorNode": owner["node_id"], "actorLogin": owner["login"],
+        }
+        if config["author"] != SECOND:
+            raise CourseFailure("removal-pull-not-by-the-second-identity")
+        path = options.work / "removal.json"
+        path.write_text(json.dumps(config))
+        answers = options.work / "answers" / "removal"
+        answers.mkdir(parents=True, exist_ok=True)
+        run_tool(options.tool, "--reviewers-removal", path, answers, floor, False)
+        requested = gh([f"{repo}/pulls/{number}/requested_reviewers"], floor)
+        if requested["users"] or requested["teams"]:
+            raise CourseFailure("a-review-request-was-left-after-removal")
+        print(f"reviewer-live:removal-pull:{number}")
+    finally:
+        if pull is not None:
+            gh([f"{repo}/pulls/{pull['number']}", "--method", "PATCH"], floor, {"state": "closed"}, second=True)
+        gh([f"{fork}/git/refs/heads/{fork_branch}", "--method", "DELETE"], floor, second=True)
+        print(f"reviewer-live:cleaned:{FORK}:{fork_branch}")
 
 
 def main() -> int:
@@ -150,6 +205,7 @@ def main() -> int:
             gh([f"{repo}/pulls/{pull['number']}", "--method", "PATCH"], floor, {"state": "closed"})
         gh([f"{repo}/git/refs/heads/{branch}", "--method", "DELETE"], floor)
         print(f"reviewer-live:cleaned:{branch}")
+    removal_course(options, floor, repo, repository, owner, second, stamp)
     print("reviewer-live:OK")
     return 0
 

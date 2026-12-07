@@ -23,7 +23,8 @@
 //
 // [[BPR-1804]]. tests/scripts/reviewer_live_course.py runs its `--reviewers`
 // (the author) and `--reviewers-second` (another account) modes through the
-// shipped `review_mutation_session::reviewers`.
+// shipped `review_mutation_session::reviewers`. [[BPR-1809]]: and its
+// `--reviewers-removal` mode on a pull request the second account opened.
 // [[BPR-1852]]. tests/scripts/draft_live_course.py runs its `--draft` (the
 // author) and `--draft-second` (another account) modes through the shipped
 // `review_mutation_session::change_draft_state`.
@@ -179,6 +180,7 @@ namespace {
 		case review_mutation_operation::edit_review_body:                   return "edit-review-body";
 		case review_mutation_operation::observe_reviewers:                  return "observe-reviewers";
 		case review_mutation_operation::request_reviews:                    return "request-reviews";
+		case review_mutation_operation::remove_requested_reviewers:         return "remove-requested-reviewers";
 		case review_mutation_operation::observe_pull_request_draft_state:   return "observe-draft-state";
 		case review_mutation_operation::mark_pull_request_ready_for_review: return "mark-ready-for-review";
 		case review_mutation_operation::convert_pull_request_to_draft:      return "convert-to-draft";
@@ -210,8 +212,11 @@ namespace {
 			}
 			Operations.push_back(wire.Operation);
 			const auto endpoint = exchange->Graphql ? std::string{ "graphql" } : wire.Path.substr(1U);
-			const auto method   = wire.Method == http_method::post ? "POST" : wire.Method == http_method::get ? "GET"
-																											  : "PATCH";
+			// [[BPR-1809]]. A review request's removal is a DELETE with a body.
+			const auto method   = wire.Method == http_method::post ? "POST"
+				: wire.Method == http_method::get                  ? "GET"
+				: wire.Method == http_method::delete_              ? "DELETE"
+																   : "PATCH";
 			const auto response = run_gh(endpoint, method, wire.Headers, wire.Body, operation_name(wire.Operation));
 			if (!response) {
 				return github_mutation_wire_error{ .Failure = application::review_mutation_failure::unavailable, .Transmission = github_mutation_transmission::indeterminate };
@@ -675,8 +680,9 @@ namespace {
 		const auto before  = aWire.Operations.size();
 		auto       receipt = aSession.reviewers(application::review_reviewer_request{
 			.Target = target().Semantic, .ActingIdentity = actor().Account, .Operation = aOperation, .Query = aQuery, .User = aUser, .Login = aLogin, .LiveBinding = binding() });
-		const auto writes  = static_cast<std::size_t>(std::ranges::count(aWire.Operations.begin() + static_cast<std::ptrdiff_t>(before), aWire.Operations.end(),
-																		 review_mutation_operation::request_reviews));
+		const auto writes  = static_cast<std::size_t>(std::ranges::count_if(aWire.Operations.begin() + static_cast<std::ptrdiff_t>(before), aWire.Operations.end(), [](const review_mutation_operation aSent) {
+			return aSent == review_mutation_operation::request_reviews || aSent == review_mutation_operation::remove_requested_reviewers;
+		}));
 		auto       facts   = std::string{ };
 		if (receipt) {
 			const auto rows = core::reviewer_rows(receipt->Answer, aQuery);
@@ -722,6 +728,50 @@ namespace {
 		const auto [self, selfWrites] = reviewers(aSession, aWire, "reviewers-request-author", operation::request, "", text("actorNode"), text("author"));
 		if (self || self.error() != application::review_mutation_failure::refused_by_server || selfWrites != 0U) {
 			fail("reviewers-request-author:unexpected");
+		}
+	}
+
+	/// [[BPR-1809]]. On a pull request the second account opened, the owner
+	/// (a collaborator, not its author) asks for their own review: GitHub adds
+	/// it, written once. Removing it writes the REST removal once and GitHub
+	/// no longer lists them; removing it again sends nothing.
+	void reviewers_removal_course(review_mutation_session& aSession, gh_mutation_transport& aWire)
+	{
+		using operation   = application::review_reviewer_operation;
+		const auto login  = text("actorLogin");
+		const auto listed = [&login](const application::review_reviewer_receipt& aReceipt) {
+			return std::ranges::any_of(aReceipt.Answer.Requested, [&login](const std::string& aLogin) { return core::same_login(aLogin, login); });
+		};
+		const auto [found, _f] = reviewers(aSession, aWire, "removal-search-self", operation::search, login);
+		if (!found || found->Answer.Author != text("author") || core::reviewer_rows(found->Answer, login).empty()) {
+			fail("removal-search-self:unexpected");
+		}
+		auto state                = core::accept_reviewer_search(core::open_reviewer_picker({ }).State, 1U, found->Answer);
+		const auto [asked, wrote] = reviewers(aSession, aWire, "removal-request-self", operation::request, "", text("actorNode"), login);
+		if (!asked || wrote != 1U || !asked->Written || !listed(*asked)) {
+			fail("removal-request-self:not-added");
+		}
+		const auto chose = core::choose_reviewer(state, login);
+		state            = core::finish_reviewer_request(chose.State, chose.State.Request, { .Requested = asked->Answer.Requested, .Written = asked->Written });
+		std::cout << "REACTION_LIVE:removal-request-notice:" << core::name(state.Notice) << '\n'
+				  << std::flush;
+		if (state.Notice != core::reviewer_notice::requested) {
+			fail("removal-request:not-said-requested");
+		}
+		const auto [removed, removedWrites] = reviewers(aSession, aWire, "removal-remove-self", operation::remove, "", "", login);
+		if (!removed || removedWrites != 1U || !removed->Written || listed(*removed)) {
+			fail("removal-remove-self:unexpected");
+		}
+		const auto remove = core::remove_reviewer(state, login, { login });
+		state             = core::finish_reviewer_request(remove.State, remove.State.Request, { .Requested = removed->Answer.Requested, .Written = removed->Written });
+		std::cout << "REACTION_LIVE:removal-notice:" << core::name(state.Notice) << '\n'
+				  << std::flush;
+		if (state.Notice != core::reviewer_notice::removed) {
+			fail("removal:not-said-removed");
+		}
+		const auto [again, againWrites] = reviewers(aSession, aWire, "removal-remove-again", operation::remove, "", "", login);
+		if (!again || againWrites != 0U || again->Written || listed(*again)) {
+			fail("removal-remove-again:unexpected");
 		}
 	}
 
@@ -864,7 +914,7 @@ auto main(int aCount, char** aValues) -> int
 	QCoreApplication application{ aCount, aValues };
 	const auto       arguments = QCoreApplication::arguments();
 	if (arguments.size() < 4) {
-		std::cerr << "usage: reaction_live_course (--main|--second-add|--second-remove|--read|--description|--description-second|--comments|--comments-other|--reviewers|--reviewers-second|--draft|--draft-second|--auto-merge-enable|--auto-merge-disable) CONFIG OUTPUT [FLOOR]\n";
+		std::cerr << "usage: reaction_live_course (--main|--second-add|--second-remove|--read|--description|--description-second|--comments|--comments-other|--reviewers|--reviewers-second|--reviewers-removal|--draft|--draft-second|--auto-merge-enable|--auto-merge-disable) CONFIG OUTPUT [FLOOR]\n";
 		return EXIT_FAILURE;
 	}
 	auto file = QFile{ arguments[2] };
@@ -907,6 +957,8 @@ auto main(int aCount, char** aValues) -> int
 		reviewers_course(session, wire);
 	} else if (mode == QStringLiteral("--reviewers-second")) {
 		reviewers_second_course(session, wire);
+	} else if (mode == QStringLiteral("--reviewers-removal")) {
+		reviewers_removal_course(session, wire);
 	} else if (mode == QStringLiteral("--draft")) {
 		draft_course(session, wire);
 	} else if (mode == QStringLiteral("--draft-second")) {
