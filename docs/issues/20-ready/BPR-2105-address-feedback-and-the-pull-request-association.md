@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2105"
 title: "Address feedback and the pull request association"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0122"]
 depends_on: ["BPR-2021", "BPR-2030"]
 metadata: {"criteria":["AC01","AC02","AC03"],"milestone_plan":{"id":"address-review-feedback-v1","path":"docs/rfcs/plans/address-review-feedback-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2105--BPR-2114--75fe99c5f481.json","imported_from":"docs/rfcs/assets/address-review-feedback-v1/cards/DRAFT-0001-address-feedback-and-the-pull-request-association.md"}

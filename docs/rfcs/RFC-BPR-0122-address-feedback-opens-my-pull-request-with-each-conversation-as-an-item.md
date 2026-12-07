@@ -136,7 +136,7 @@ a drawer tab of that window (Evidence is cut from 0.5.0).
 
 ## Proposed delivery
 
-[Address feedback and the association](../issues/10-backlog/BPR-2105-address-feedback-and-the-pull-request-association.md),
+[Address feedback and the association](../issues/20-ready/BPR-2105-address-feedback-and-the-pull-request-association.md),
 [feedback items and their placement](../issues/10-backlog/BPR-2106-feedback-items-placement-and-dispositions.md)
 and [closeout](../issues/10-backlog/BPR-2107-close-rfc-0122.md) form the first
 [milestone](plans/address-review-feedback-v1/milestone-plan.json).
