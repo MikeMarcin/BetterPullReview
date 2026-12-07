@@ -8,6 +8,8 @@
 #include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPainter>
+#include <QStyle>
 #include <QVBoxLayout>
 
 #include <utility>
@@ -36,6 +38,41 @@ namespace bpr::qt {
 		}
 
 		auto from(const std::string& aText) -> QString { return QString::fromStdString(aText); }
+
+		/// \brief [[BPR-2210]]. The report's outcome word, drawn in its
+		/// outcome's colour. A colour set on the label's palette did not
+		/// show: an applied profile hands every widget its palette, which
+		/// replaced it, offscreen and on native macOS alike. The word paints
+		/// its own ink, chosen from the card's ground each time it is drawn,
+		/// so a theme switch under an open card draws it in the new theme's
+		/// colour.
+		class outcome_word final : public QLabel
+		{
+		public:
+			outcome_word(const QString& aText, const core::local_check_outcome aOutcome, QWidget* const aParent)
+				: QLabel{ aText, aParent }
+				, Outcome{ aOutcome }
+			{
+				setTextFormat(Qt::PlainText);
+				setWordWrap(true);
+				setObjectName(QStringLiteral("localCheckOutcome"));
+			}
+
+		protected:
+			void paintEvent(QPaintEvent* const aEvent) override
+			{
+				static_cast<void>(aEvent);
+				auto       painter = QPainter{ this };
+				const auto ground  = parentWidget() != nullptr ? parentWidget()->palette() : palette();
+				auto       colours = palette();
+				colours.setColor(QPalette::WindowText, local_check_card::outcome_colour(Outcome, ground));
+				const auto align = QStyle::visualAlignment(layoutDirection(), alignment()) | Qt::TextWordWrap;
+				style()->drawItemText(&painter, contentsRect(), static_cast<int>(align), colours, isEnabled(), text(), QPalette::WindowText);
+			}
+
+		private:
+			core::local_check_outcome Outcome;
+		};
 	} // namespace
 
 	local_check_card::local_check_card(const core::local_check& aCheck, const QString& aBlocked, const std::uint64_t aLatest, const local_check_toggles& aToggles, local_check_card_dispatch aDispatch,
@@ -166,14 +203,11 @@ namespace bpr::qt {
 	void local_check_card::build_report(const core::local_check_report& aReport, const std::uint64_t aLatest)
 	{
 		auto* const column  = static_cast<QVBoxLayout*>(layout());
-		auto* const outcome = label(from(std::string{ core::outcome_words(aReport.Outcome) }), this, QStringLiteral("localCheckOutcome"));
+		auto* const outcome = new outcome_word{ from(std::string{ core::outcome_words(aReport.Outcome) }), aReport.Outcome, this };
 		auto        face    = outcome->font();
 		face.setBold(true);
 		face.setPointSizeF(face.pointSizeF() * 1.25);
 		outcome->setFont(face);
-		auto colours = outcome->palette();
-		colours.setColor(QPalette::WindowText, outcome_colour(aReport.Outcome, palette()));
-		outcome->setPalette(colours);
 		column->addWidget(outcome);
 		column->addWidget(quieter(label(from(core::check_candidate_words(aReport.Candidate, aLatest)) + QStringLiteral("."), this, QStringLiteral("localCheckCandidate"))));
 		if (!aReport.Summary.empty()) {

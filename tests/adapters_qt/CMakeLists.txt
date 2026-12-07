@@ -3167,6 +3167,28 @@ if(APPLE)
         TIMEOUT 600)
 endif()
 
+# [[BPR-2210]]. A local check report card's outcome word is drawn in its
+# outcome's colour, read from the drawn pixels, in Light and Dark, under the
+# default style and the macOS style in both system appearances.
+bpr_add_executable(test_better_pull_review_qt_local_check_outcome_colour_tests local_check_outcome_colour_tests.cpp)
+target_link_libraries(test_better_pull_review_qt_local_check_outcome_colour_tests PRIVATE BetterPullReview::AdapterQt)
+bpr_enable_hardening(test_better_pull_review_qt_local_check_outcome_colour_tests)
+bpr_enable_warnings(test_better_pull_review_qt_local_check_outcome_colour_tests)
+bpr_add_network_isolated_test(NAME qt_local_check_outcome_colour COMMAND test_better_pull_review_qt_local_check_outcome_colour_tests)
+set_tests_properties(qt_local_check_outcome_colour PROPERTIES
+    ENVIRONMENT "${bpr_qt_github_common_environment}"
+    PASS_REGULAR_EXPRESSION "local-check-outcome-colour:pass"
+    TIMEOUT 120)
+if(APPLE)
+    # The native style draws only under cocoa. Every card is drawn with
+    # WA_DontShowOnScreen; nothing reaches the desktop.
+    bpr_add_network_isolated_test(NAME qt_local_check_outcome_colour_cocoa COMMAND test_better_pull_review_qt_local_check_outcome_colour_tests)
+    set_tests_properties(qt_local_check_outcome_colour_cocoa PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=cocoa;QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM=1"
+        PASS_REGULAR_EXPRESSION "local-check-outcome-colour:pass"
+        TIMEOUT 120)
+endif()
+
 # [[BPR-1855]]. The signed-out Home card's buttons fit their words and its
 # sentence wraps with a wide typeface at 100, 125, 150 and 200% display scale.
 # [[BPR-1865]]. Home's filter: typing filters, marks, keyboard, Escape and
@@ -3433,6 +3455,26 @@ set_tests_properties(qt_document_tab_glyph PROPERTIES
     ENVIRONMENT "${bpr_qt_github_common_environment}"
     PASS_REGULAR_EXPRESSION "DOCUMENT_TAB_GLYPH_OK"
     TIMEOUT 60)
+
+# [[BPR-2211]]. A report's tab has the face and words of the file tabs
+# beside it, read from the drawn pixels in Light and Dark, before and after
+# the profile switches, under the default style and the macOS style.
+bpr_add_executable(test_better_pull_review_qt_document_tab_face_tests document_tab_face_tests.cpp)
+target_link_libraries(test_better_pull_review_qt_document_tab_face_tests PRIVATE BetterPullReview::AdapterQt)
+bpr_enable_hardening(test_better_pull_review_qt_document_tab_face_tests)
+bpr_enable_warnings(test_better_pull_review_qt_document_tab_face_tests)
+bpr_add_network_isolated_test(NAME qt_document_tab_face COMMAND test_better_pull_review_qt_document_tab_face_tests)
+set_tests_properties(qt_document_tab_face PROPERTIES
+    ENVIRONMENT "${bpr_qt_github_common_environment}"
+    PASS_REGULAR_EXPRESSION "document-tab-face:pass"
+    TIMEOUT 120)
+if(APPLE)
+    bpr_add_network_isolated_test(NAME qt_document_tab_face_cocoa COMMAND test_better_pull_review_qt_document_tab_face_tests)
+    set_tests_properties(qt_document_tab_face_cocoa PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=cocoa;QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM=1"
+        PASS_REGULAR_EXPRESSION "document-tab-face:pass"
+        TIMEOUT 120)
+endif()
 
 # [[BPR-2356]]. The Review workbench's Ask and Comparing menus, opened for
 # real, wear the app's chosen appearance on the opposite desktop palette, and

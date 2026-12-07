@@ -2,6 +2,7 @@
 
 #include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/drawer_parts.hpp"
+#include "bpr/qt/keyboard_focus_ring.hpp"
 #include "bpr/qt/quiet_tool_button.hpp"
 #include "copy_relative_path_action.hpp"
 
@@ -40,6 +41,81 @@ namespace bpr::qt {
 				return { std::max(Minimum, Room / total + (aIndex < Room % total ? 1 : 0)), document_tab_strip::height_pixels };
 			}
 			auto minimumTabSizeHint(int aIndex) const -> QSize override { return tabSizeHint(aIndex); }
+			/// The widget whose palette the tabs wear: the strip's.
+			QWidget* Ground = nullptr;
+
+		protected:
+			/// [[BPR-2211]]. The tabs are drawn in the theme's colours. The
+			/// macOS style drew them in the system appearance's instead (a
+			/// light face and dark words under a Dark profile on a light
+			/// system, and the reverse), from a palette of its own that the
+			/// profile does not reach. The tab in front wears the page's
+			/// ground, the code's, and its words; a tab behind sits on the
+			/// strip in the quiet ink, a hairline between tabs. The close
+			/// buttons and a tab's controls are the bar's own children and
+			/// draw themselves.
+			void paintEvent(QPaintEvent* const aEvent) override
+			{
+				const auto& colours = Ground != nullptr ? Ground->palette() : palette();
+				auto        painter = QPainter{ this };
+				painter.fillRect(aEvent->rect(), colours.color(QPalette::Window));
+				auto rule = colours.color(QPalette::WindowText);
+				rule.setAlphaF(0.16F);
+				const auto current = currentIndex();
+				for (auto index = 0; index < count(); ++index) {
+					const auto box = tabRect(index);
+					if (!box.intersects(aEvent->rect())) {
+						continue;
+					}
+					const auto front = index == current;
+					if (front) {
+						painter.fillRect(box, colours.color(QPalette::Base));
+						painter.fillRect(QRect{ box.left(), box.top(), 1, box.height() }, rule);
+						painter.fillRect(QRect{ box.right(), box.top(), 1, box.height() }, rule);
+					} else if (index + 1 != current && index + 1 < count()) {
+						painter.fillRect(QRect{ box.right(), box.top() + 8, 1, std::max(0, box.height() - 16) }, rule);
+					}
+					// The words and glyph stand between the tab's own buttons.
+					auto left  = box.left() + 10;
+					auto right = box.right() - 10;
+					for (const auto side : { QTabBar::LeftSide, QTabBar::RightSide }) {
+						if (const auto* const button = tabButton(index, side); button != nullptr && button->isVisible()) {
+							if (side == QTabBar::LeftSide) {
+								left = std::max(left, button->geometry().right() + 6);
+							} else {
+								right = std::min(right, button->geometry().left() - 6);
+							}
+						}
+					}
+					const auto glyph   = tabIcon(index);
+					const auto room    = std::max(0, right - left + 1 - (glyph.isNull() ? 0 : 22));
+					const auto metrics = fontMetrics();
+					const auto words   = metrics.elidedText(tabText(index), elideMode(), room);
+					const auto wide    = metrics.horizontalAdvance(words) + (glyph.isNull() ? 0 : 22);
+					auto       x       = left + std::max(0, (right - left + 1 - wide) / 2);
+					const auto ink     = colours.color(front ? QPalette::Text : QPalette::PlaceholderText);
+					if (!glyph.isNull()) {
+						// The glyph is a one-colour mark in its words' ink.
+						const auto scale = devicePixelRatioF();
+						auto       mark  = glyph.pixmap(QSize{ 16, 16 }, scale, isEnabled() ? QIcon::Normal : QIcon::Disabled);
+						{
+							auto tint = QPainter{ &mark };
+							tint.setCompositionMode(QPainter::CompositionMode_SourceIn);
+							tint.fillRect(QRect{ QPoint{ 0, 0 }, mark.deviceIndependentSize().toSize() }, ink);
+						}
+						painter.drawPixmap(QPoint{ x, box.top() + (box.height() - 16) / 2 }, mark);
+						x += 22;
+					}
+					painter.setFont(font());
+					painter.setPen(ink);
+					painter.drawText(QRect{ x, box.top(), std::max(0, right - x + 1), box.height() }, Qt::AlignLeft | Qt::AlignVCenter, words);
+					if (front && hasFocus()) {
+						painter.setPen(QPen{ focus_ring_colour(colours, QPalette::Base), focus_ring_width });
+						painter.setBrush(Qt::NoBrush);
+						painter.drawRect(QRectF{ box }.adjusted(1.5, 1.5, -1.5, -1.5));
+					}
+				}
+			}
 		};
 		/// Look ask-v007 (owner: "I think we need a different icon for the tab
 		/// header, because that one reaads as though this report is going to
@@ -207,7 +283,9 @@ namespace bpr::qt {
 		Scroll->setFixedHeight(height_pixels);
 		Scroll->viewport()->installEventFilter(this);
 		connect(Scroll->horizontalScrollBar(), &QScrollBar::rangeChanged, this, [this] { if (Bar) { reveal_active(); } });
-		Bar = new equal_tab_bar{ Scroll };
+		auto* const bar = new equal_tab_bar{ Scroll };
+		bar->Ground     = this;
+		Bar             = bar;
 		Bar->installEventFilter(this);
 		Bar->setObjectName(QStringLiteral("documentTabBar"));
 		Bar->setAccessibleName(QStringLiteral("Document tabs"));
@@ -451,6 +529,8 @@ namespace bpr::qt {
 		if (Bar == nullptr) {
 			return;
 		}
+		// [[BPR-2211]]. The tabs wear this strip's palette: drawn again.
+		Bar->update();
 		const auto glyph = report_glyph(palette());
 		const auto route = drawer_icon(drawer_glyph::tour, palette());
 		for (auto index = 0; index < Bar->count(); ++index) {
