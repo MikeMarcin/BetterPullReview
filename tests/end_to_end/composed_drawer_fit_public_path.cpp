@@ -192,8 +192,10 @@
 #include <QMenu>
 #include <QPixmap>
 #include <QPlainTextEdit>
+#include <QPoint>
 #include <QPointer>
 #include <QPushButton>
+#include <QRect>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSplitter>
@@ -218,6 +220,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -255,6 +258,39 @@ namespace {
 	}
 
 	void settle() { settle_for(60); }
+
+	/// [[BPR-2528]]. Lets the window run until every part \p aRoot shows
+	/// holds still: two settles in a row leave each visible part where it
+	/// was. A width change is laid out over several turns (the layout, then
+	/// each chat's deferred fit of its texts, then the layout again), and a
+	/// slow build may not finish them inside one settle. Bounded at five
+	/// seconds; what still moves then is judged as it stands. Returns how
+	/// long it took.
+	auto settle_until_still(const QWidget& aRoot) -> qint64
+	{
+		const auto shape = [&aRoot] {
+			auto parts = std::vector<QRect>{ };
+			for (const auto* const part : aRoot.findChildren<QWidget*>()) {
+				if (part->isVisibleTo(&aRoot)) {
+					parts.emplace_back(part->mapTo(&aRoot, QPoint{ 0, 0 }), part->size());
+				}
+			}
+			return parts;
+		};
+		auto elapsed = QElapsedTimer{ };
+		elapsed.start();
+		settle();
+		auto before = shape();
+		while (elapsed.elapsed() < 5000) {
+			settle();
+			auto after = shape();
+			if (after == before) {
+				break;
+			}
+			before = std::move(after);
+		}
+		return elapsed.elapsed();
+	}
 
 	[[nodiscard]] auto describe(const QWidget& aWidget) -> QString
 	{
@@ -1014,7 +1050,7 @@ namespace {
 				QApplication::setActiveWindow(Window);
 				QT_WARNING_POP
 			}
-			settle();
+			static_cast<void>(settle_until_still(aSurface));
 			// What the state is about, scrolled to as it is read.
 			if (Shown != nullptr) {
 				for (auto* parent = Shown->parentWidget(); parent != nullptr; parent = parent->parentWidget()) {
@@ -1023,7 +1059,7 @@ namespace {
 						break;
 					}
 				}
-				settle();
+				static_cast<void>(settle_until_still(aSurface));
 			}
 			const auto name = QString::fromStdString(aState) + QLatin1Char{ '-' } + QString::number(aWidth);
 			render(aSurface, name);
@@ -1036,6 +1072,11 @@ namespace {
 			}
 			if (const auto cut = cut_off(aSurface); !cut.isEmpty()) {
 				Faults.push_back(where + ": cut off: " + cut.join(QStringLiteral("; ")).toStdString());
+				// [[BPR-2528]]. Whether the cut is a layout still on its way
+				// (it clears once the window runs longer) or where the
+				// layout rests. The fault stands either way.
+				settle_for(2000);
+				std::cout << "composed-drawer-fit:recheck " << where << ": still cut after a further 2 s: " << !cut_off(aSurface).isEmpty() << '\n';
 			}
 			if (const auto covered = covered_from_above(aSurface, &EdgesDrawn); !covered.isEmpty()) {
 				Faults.push_back(where + ": covered from above: " + covered.join(QStringLiteral("; ")).toStdString());
