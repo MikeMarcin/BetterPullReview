@@ -65,3 +65,44 @@ removal (`WorkspaceWait`) can expire, which reports `cleanup_failed`.
 - AC2 (the next request runs; the retry comes later or at shutdown): pass.
 - AC3 (no regression in the enhance-note course): pass on macOS. Windows
   and Linux were not run here.
+
+## Integration stress evidence (2026-12-07, main 436a66cd9 plus 3594b70df)
+
+The load that reproduced the failure before the fix (BPR-2533's macOS
+evidence: 11 of 128 enhance runs), on integrated `main` with all of
+BPR-2525..2534: `cmake --preset qualification-release` (Release, tests on),
+macOS 26.6.2 arm64, offscreen. Each run is the ctest command line of
+`application_enhance_comment_note_public_path` or
+`application_agent_chat_continued_contract` under
+`scripts/run_network_isolated_test.py`, 16 enhance and 16 continued at once,
+128 runs of each per round.
+
+| Round | Enhance passed | Continued passed | Mean run |
+|---|---|---|---|
+| 1 | 128/128 | 128/128 | 16.8 s |
+| 2 | 128/128 | 128/128 | 18.4 s |
+| 3 | 128/128 | 128/128 | 16.6 s |
+| 4 | 128/128 | 128/128 | 28.2 s |
+
+No run failed, and none showed `action=workspace_cleanup
+failure=cleanup_failed` followed by a host that never turned quiescent.
+
+A passing enhance run prints nothing about workspace cleanup, so rounds 3 and
+4 used a probe kept out of the tree: before shutdown the course printed the
+cleanup statistics. Enhance runs on the tour session's
+`agent_invocation_host` (`TourSession`), whose statistics
+`agent_invocation_evidence` does not sum, so round 3's probe (the summed
+evidence) read 0 cleanups. Round 4 also summed `TourSession`'s statistics,
+under heavier load from other builds on the machine:
+
+- 120 runs: 5 cleanups, 0 failures, 0 set aside.
+- 7 runs: 5 cleanups, 1 failure, 0 set aside. A later turn's end retried the
+  refused workspace and removed it.
+- 1 run: 4 cleanups, 1 failure, 1 set aside at the probe. The removal falls
+  to shutdown.
+
+So 8 of 128 runs hit the refused cleanup that used to wedge the host, and
+every one passed with the next Enhance running. The probe was reverted. The
+fixture evidence still omits `TourSession`'s statistics, so no course can
+assert on a set-aside workspace in the tour session. That is a gap in
+observability; the behaviour is correct.
