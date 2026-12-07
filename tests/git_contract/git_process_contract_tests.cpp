@@ -4599,9 +4599,10 @@ namespace {
 	/// so only the files that differ are written; the clone's dirty and
 	/// untracked files do not reach it, nothing in the clone changes, edits stay
 	/// in the workspace, and it resumes after the clone's gc.
-	/// [[BPR-2294]]. Git in a fixture working tree, with a bound a 20,000-file
-	/// `add` fits under a busy machine; its output, trimmed.
-	[[nodiscard]] auto run_clone_git(const std::filesystem::path& aGitDirectory, const std::vector<std::string>& aArguments) -> std::string
+	/// [[BPR-2294]]. Git in a fixture working tree, given \p aInput on its
+	/// standard input, with a bound a 20,000-file index refresh fits under a
+	/// busy machine; its output, trimmed.
+	[[nodiscard]] auto run_clone_git_with_input(const std::filesystem::path& aGitDirectory, const std::vector<std::string>& aArguments, const std::string& aInput) -> std::string
 	{
 		QProcess process;
 		process.setProgram(QString::fromStdString(BPR_TEST_GIT_EXECUTABLE));
@@ -4622,8 +4623,32 @@ namespace {
 		process.setProcessEnvironment(environment);
 		process.setWorkingDirectory(QString::fromStdString(aGitDirectory.parent_path().string()));
 		process.start();
-		require(process.waitForStarted(5000) && process.waitForFinished(120000) && process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0, "the clone fixture's Git succeeds");
+		require(process.waitForStarted(5000), "the clone fixture's Git starts");
+		if (!aInput.empty()) {
+			require(process.write(aInput.data(), static_cast<qint64>(aInput.size())) == static_cast<qint64>(aInput.size()), "the clone fixture's Git input is queued");
+		}
+		process.closeWriteChannel();
+		require(process.waitForFinished(120000) && process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0, "the clone fixture's Git succeeds");
 		return process.readAllStandardOutput().trimmed().toStdString();
+	}
+
+	/// [[BPR-2294]]. Git in a fixture working tree; its output, trimmed.
+	[[nodiscard]] auto run_clone_git(const std::filesystem::path& aGitDirectory, const std::vector<std::string>& aArguments) -> std::string
+	{
+		return run_clone_git_with_input(aGitDirectory, aArguments, { });
+	}
+
+	/// [[BPR-2525]]. A `git fast-import` stream's `data` command for \p aText.
+	[[nodiscard]] auto fast_import_data(const std::string& aText) -> std::string
+	{
+		return "data " + std::to_string(aText.size()) + "\n" + aText + "\n";
+	}
+
+	/// [[BPR-2525]]. A `git fast-import` stream's `M` command writing
+	/// \p aText at \p aPath.
+	[[nodiscard]] auto fast_import_file(const std::string& aPath, const std::string& aText) -> std::string
+	{
+		return "M 100644 inline " + aPath + "\n" + fast_import_data(aText);
 	}
 
 	#if defined(Q_OS_MACOS)
@@ -4717,32 +4742,41 @@ namespace {
 		auto       adapter = make_adapter(std::filesystem::path{ BPR_TEST_GIT_EXECUTABLE }, cacheIsolation, root.Path / "registry");
 		const auto cache   = repository_path(cacheIsolation, '1');
 		initialize_repository(*adapter, cache, application::git_hash_algorithm::sha1);
-		// The reviewer's clone: 20,000 files in 100 folders and a README.
+		// The reviewer's clone: 20,000 files in 100 folders and a README,
+		// checked out at the base.
 		const auto clone = root.Path / "clone";
 		std::filesystem::create_directories(clone);
 		const auto git = clone / ".git";
 		static_cast<void>(run_clone_git(git, { "init", "--quiet" }));
+		const auto fixtureStarted = std::chrono::steady_clock::now();
+		// [[BPR-2525]]. Both commits are written by one `git fast-import` into
+		// one pack. A 20,000-file `add` writes a loose object per file, which
+		// on Windows ran past the bound. The files on disk are the base's.
+		auto       baseFiles = std::string{ };
+		const auto put       = [&](const std::filesystem::path& aRelative, const std::string& aText) {
+			write_text(clone / aRelative, aText);
+			baseFiles += fast_import_file(aRelative.generic_string(), aText);
+		};
 		for (int folder = 0; folder < 100; ++folder) {
-			const auto directory = clone / ("module" + std::to_string(folder));
-			std::filesystem::create_directories(directory);
+			const auto directory = std::filesystem::path{ "module" + std::to_string(folder) };
+			std::filesystem::create_directories(clone / directory);
 			for (int file = 0; file < 200; ++file) {
-				write_text(directory / ("source" + std::to_string(file) + ".cpp"), "// module " + std::to_string(folder) + " file " + std::to_string(file) + "\nint value() { return " + std::to_string(file) + "; }\n");
+				put(directory / ("source" + std::to_string(file) + ".cpp"), "// module " + std::to_string(folder) + " file " + std::to_string(file) + "\nint value() { return " + std::to_string(file) + "; }\n");
 			}
 		}
-		write_text(clone / "README.md", "base\n");
-		write_text(clone / ".gitignore", "build/\n");
-		static_cast<void>(run_clone_git(git, { "add", "-A" }));
-		static_cast<void>(run_clone_git(git, { "commit", "--quiet", "-m", "base" }));
+		put("README.md", "base\n");
+		put(".gitignore", "build/\n");
+		// The pull request's head changes one file and adds one; the clone's
+		// branch stays at the base.
+		const auto branch    = run_clone_git(git, { "symbolic-ref", "HEAD" });
+		const auto committer = std::string{ "committer BetterPullReview Fixture <fixture@betterpullreview.invalid> 946684800 +0000\n" };
+		const auto stream    = "commit " + branch + "\nmark :1\n" + committer + fast_import_data("base") + baseFiles + "commit refs/heads/pull-request\nmark :2\n" + committer + fast_import_data("head")
+			+ "from :1\n" + fast_import_file("module7/source3.cpp", "// changed by the pull request\n") + fast_import_file("module9/added.cpp", "// added by the pull request\n");
+		static_cast<void>(run_clone_git_with_input(git, { "fast-import", "--quiet" }, stream));
 		const auto base = run_clone_git(git, { "rev-parse", "HEAD" });
-		// The pull request's head changes one file and adds one, then the
-		// clone goes back to the base.
-		write_text(clone / "module7" / "source3.cpp", "// changed by the pull request\n");
-		write_text(clone / "module9" / "added.cpp", "// added by the pull request\n");
-		static_cast<void>(run_clone_git(git, { "add", "-A" }));
-		static_cast<void>(run_clone_git(git, { "commit", "--quiet", "-m", "head" }));
-		const auto head = run_clone_git(git, { "rev-parse", "HEAD" });
-		static_cast<void>(run_clone_git(git, { "branch", "pull-request", head }));
-		static_cast<void>(run_clone_git(git, { "reset", "--quiet", "--hard", base }));
+		const auto head = run_clone_git(git, { "rev-parse", "pull-request" });
+		// The index is the base's; the refresh below stats and hashes the files.
+		static_cast<void>(run_clone_git(git, { "read-tree", base }));
 		// Every file of the clone is old; the clone's index is current.
 		const auto old = std::filesystem::file_time_type::clock::now() - std::chrono::hours{ 24 * 365 };
 		for (const auto& entry : std::filesystem::recursive_directory_iterator{ clone }) {
@@ -4751,6 +4785,8 @@ namespace {
 			}
 		}
 		static_cast<void>(run_clone_git(git, { "update-index", "-q", "--refresh" }));
+		require(run_clone_git(git, { "status", "--porcelain", "--untracked-files=all" }).empty(), "the clone is its base, clean");
+		std::cout << "LINKED_CLONE_FIXTURE:files=20002:ms=" << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - fixtureStarted).count() << '\n';
 		// What the reviewer has in the clone: a dirty tracked file, an
 		// untracked one and an ignored build folder.
 		write_text(clone / "module1" / "source1.cpp", "// the reviewer's unsaved edit\n");
