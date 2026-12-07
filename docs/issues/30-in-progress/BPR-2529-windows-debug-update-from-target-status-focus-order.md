@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2529"
 title: "Update from target's Status action is not after the conflict row in Windows Debug"
-status: "Backlog"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P2"
