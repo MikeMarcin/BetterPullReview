@@ -1657,8 +1657,14 @@ auto main(int argc, char** argv) -> int
 			item->send_button()->click();
 			wait([&] { return item->answers().size() > before + 1U && !item->running() && item->edit_card() != nullptr && item->edit_target_text() != QStringLiteral("Checking the file's lines\u2026"); },
 				 "the finding's chat proposes the move and its place is judged: " + item->edit_target_text().toStdString() + " | " + item->status_text().toStdString());
-			expect(item->edit_apply_button()->isVisibleTo(run.drawer()) && item->edit_discard_button()->isVisibleTo(run.drawer()) && item->edit_finding_choice()->isVisibleTo(run.drawer()) && item->edit_comment_choice()->isVisibleTo(run.drawer()),
-				   "the proposed change shows its choices, Apply and Discard in the drawer");
+			// A card made in a shown chat is shown by a queued event, which
+			// Windows can deliver after the turn that made it.
+			const auto choices = [&] {
+				return item->edit_card() != nullptr && item->edit_apply_button()->isVisibleTo(run.drawer()) && item->edit_discard_button()->isVisibleTo(run.drawer())
+					&& item->edit_finding_choice()->isVisibleTo(run.drawer()) && item->edit_comment_choice()->isVisibleTo(run.drawer());
+			};
+			wait(choices, "the proposed change's card is shown");
+			expect(choices(), "the proposed change shows its choices, Apply and Discard in the drawer");
 			leave_no_keyboard_behind();
 			run.sweep_drawer("report-chat-proposed-change");
 			item->edit_discard_button()->click();
