@@ -1,11 +1,11 @@
 {
   "schema": "bpr.windows-upgrade-floor.v1",
   "product": "BetterPullReview",
-  "marketingVersion": "0.5.4",
-  "msiProductVersion": "0.5.111",
-  "installerName": "BetterPullReview-0.5.4-build.111-windows-x64.msi",
-  "installerSHA256": "09d75ea41e06ea432e3a546f049e60d71cf33538162ad2ccb6a6e8f16f9bbd1a",
-  "releaseTag": "0.5.4",
-  "sourceCommit": "55662715bc3ce1600c561265a90a9a06fe61731f",
-  "releaseId": 460083354
+  "marketingVersion": "0.5.5",
+  "msiProductVersion": "0.5.151",
+  "installerName": "BetterPullReview-0.5.5-build.151-windows-x64.msi",
+  "installerSHA256": "e993051125aa1b9ecc21607e1313e21f00de8ccf4b9b656a3ae08c17f531b1d7",
+  "releaseTag": "0.5.5",
+  "sourceCommit": "19acbfd0cb028cc6494214f7b01b76c60409d54b",
+  "releaseId": 472328725
 }
