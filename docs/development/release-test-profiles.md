@@ -148,8 +148,10 @@ release hosts have shown and a Mac does not:
   fixture start-up wait and never shortens one;
 - two contention workers (`tests/support/contention_worker.py`, CPU and
   fsync), started for the ctest run and stopped by their own process IDs;
-- the wide font, `BPR_TEST_FONT_STRETCH=125`: the platform font stretched with
-  `QFont::setStretch`.
+- the wide font in the `_wide` layout rows only: each sets its own
+  `BPR_TEST_FONT_STRETCH=125`, the platform font stretched with
+  `QFont::setStretch`. The profile does not stretch the other rows;
+  `--font-stretch N` stretches a whole selection when asked.
 
 ```sh
 python3 scripts/run_test_suite.py --preset dev --profile hostile --jobs 4 --output-dir /absolute/new-hostile

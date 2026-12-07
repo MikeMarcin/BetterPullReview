@@ -223,7 +223,7 @@ if name == 'cleanup': (root/'fixture').unlink()
         hostile = suite.select_profile(names, "hostile", [], [])
         self.assertEqual(hostile["selected"], names[:3])
         self.assertFalse(hostile["release_gate_substitution"])
-        self.assertEqual(hostile["conditions"], {"jitter": "run-seed", "time_scale": 3, "contend": 2, "font_stretch": 125})
+        self.assertEqual(hostile["conditions"], {"jitter": "run-seed", "time_scale": 3, "contend": 2})
         for groups, scopes in ((["resource-budget"], []), ([], ["routine"])):
             with self.subTest(groups=groups, scopes=scopes), self.assertRaises(ValueError):
                 suite.select_profile(names, "hostile", groups, scopes)

@@ -499,13 +499,12 @@
     "other_native_platform_acceptance": "Unchanged; no RHEL native acceptance supplied"
   },
   "hostile": {
-    "purpose": "RFC-BPR-0136. The public-path courses and the Qt layout rows on a hostile macOS host: seeded jitter on effect start, completion and SQLite commit, the platform font made wider for layout rows, a slow-host time scale and CPU and fsync contention. A stress run before a feature merges; it qualifies nothing, substitutes for no release profile, and its failures are functional, not timing (Debug timings stay nongating).",
+    "purpose": "RFC-BPR-0136. The public-path courses and the Qt layout rows on a hostile macOS host: seeded jitter on effect start, completion and SQLite commit, the platform font made wider in the _wide layout rows (their own BPR_TEST_FONT_STRETCH; the profile does not stretch other rows), a slow-host time scale and CPU and fsync contention. A stress run before a feature merges; it qualifies nothing, substitutes for no release profile, and its failures are functional, not timing (Debug timings stay nongating).",
     "tests_regex": "public_path|^qt_.*_scale_",
     "conditions": {
       "jitter": "run-seed",
       "time_scale": 3,
-      "contend": 2,
-      "font_stretch": 125
+      "contend": 2
     }
   },
   "risk_preflight": {
