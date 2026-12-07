@@ -1022,6 +1022,18 @@ foreach(bpr_settings_scale IN ITEMS 125 150 200)
             PASS_REGULAR_EXPRESSION "settings-window-tests:pass"
             TIMEOUT 120
     )
+    # RFC-BPR-0136 ([[BPR-2540]]). With the platform font stretched to 125%.
+    bpr_add_network_isolated_test(
+        NAME qt_settings_window_scale_${bpr_settings_scale}_wide
+        COMMAND test_better_pull_review_qt_settings_window_tests
+    )
+    set_tests_properties(
+        qt_settings_window_scale_${bpr_settings_scale}_wide
+        PROPERTIES
+            ENVIRONMENT "${bpr_qt_github_common_environment};QT_SCALE_FACTOR=${bpr_settings_scale_whole}.${bpr_settings_scale_fraction};BPR_TEST_FONT_STRETCH=125"
+            PASS_REGULAR_EXPRESSION "settings-window-tests:pass"
+            TIMEOUT 120
+    )
 endforeach()
 
 bpr_add_executable(
@@ -1597,6 +1609,17 @@ foreach(bpr_title_row_scale IN ITEMS 100 125 200)
         PASS_REGULAR_EXPRESSION "workbench-title-row:pass"
         TIMEOUT 120
     )
+    # RFC-BPR-0136 ([[BPR-2540]]). The same row with the platform font
+    # stretched to 125% (wide_font_startup.cpp): wider than any platform's.
+    bpr_add_network_isolated_test(
+        NAME qt_workbench_title_row_scale_${bpr_title_row_scale}_wide
+        COMMAND test_better_pull_review_qt_workbench_window_tests --title-row
+    )
+    set_tests_properties(qt_workbench_title_row_scale_${bpr_title_row_scale}_wide PROPERTIES
+        ENVIRONMENT "${bpr_qt_github_common_environment};QT_SCALE_FACTOR=${bpr_title_row_whole}.${bpr_title_row_fraction};BPR_EXPECTED_QT_SCALE=${bpr_title_row_whole}.${bpr_title_row_fraction};BPR_TEST_FONT_STRETCH=125"
+        PASS_REGULAR_EXPRESSION "workbench-title-row:pass"
+        TIMEOUT 120
+    )
 endforeach()
 
 # [[BPR-1817]]. A send the agent composer cannot make, or the host refuses,
@@ -1768,6 +1791,19 @@ foreach(bpr_workbench_window_scale IN ITEMS 100 125 200)
             # scale, solo included, before its semantic checks finished. Under
             # the standing Debug timing policy a bounded Debug-only watchdog
             # lets them finish; every other configuration keeps 300 s.
+            TIMEOUT "$<IF:$<CONFIG:Debug>,1200,300>"
+    )
+    # RFC-BPR-0136 ([[BPR-2540]]). With the platform font stretched to 125%.
+    bpr_add_network_isolated_test(
+        NAME qt_workbench_window_scale_${bpr_workbench_window_scale}_wide
+        COMMAND test_better_pull_review_qt_workbench_window_tests
+    )
+    set_tests_properties(
+        qt_workbench_window_scale_${bpr_workbench_window_scale}_wide
+        PROPERTIES
+            ENVIRONMENT
+                "${bpr_qt_github_common_environment};QT_SCALE_FACTOR=${bpr_workbench_window_scale_factor};BPR_EXPECTED_QT_SCALE=${bpr_workbench_window_scale_factor};BPR_TEST_FONT_STRETCH=125;BPR_QT_RENDER_PATH=${CMAKE_CURRENT_BINARY_DIR}/workbench-window-${bpr_workbench_window_scale}-wide.png"
+            PASS_REGULAR_EXPRESSION "workbench-window-tests:pass"
             TIMEOUT "$<IF:$<CONFIG:Debug>,1200,300>"
     )
 endforeach()
@@ -3441,6 +3477,22 @@ if(WIN32)
         # As the native look's: only an executable with a Qt GUI application.
         if(bpr_qt_test_target MATCHES "^test_" AND bpr_qt_test_type STREQUAL "EXECUTABLE" AND "${bpr_qt_test_links}" MATCHES "Qt6::Widgets|Qt6::Gui|AdapterQt")
             target_sources("${bpr_qt_test_target}" PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/windows_fonts_startup.cpp")
+        endif()
+    endforeach()
+endif()
+
+# RFC-BPR-0136 ([[BPR-2540]]). Every Qt test executable of this directory
+# carries wide_font_startup.cpp (off Windows; windows_fonts_startup.cpp does it
+# there): a `_wide` row's BPR_TEST_FONT_STRETCH stretches the platform's own
+# application font, so a layout budget that only fits the platform's metrics
+# fails on the Mac. Last in the file with the Windows fonts, for the same reason.
+if(NOT WIN32)
+    get_property(bpr_qt_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(bpr_qt_test_target IN LISTS bpr_qt_test_targets)
+        get_target_property(bpr_qt_test_type "${bpr_qt_test_target}" TYPE)
+        get_target_property(bpr_qt_test_links "${bpr_qt_test_target}" LINK_LIBRARIES)
+        if(bpr_qt_test_target MATCHES "^test_" AND bpr_qt_test_type STREQUAL "EXECUTABLE" AND "${bpr_qt_test_links}" MATCHES "Qt6::Widgets|Qt6::Gui|AdapterQt")
+            target_sources("${bpr_qt_test_target}" PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/wide_font_startup.cpp")
         endif()
     endforeach()
 endif()

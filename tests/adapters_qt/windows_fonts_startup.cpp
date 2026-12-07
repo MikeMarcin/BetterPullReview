@@ -11,6 +11,8 @@
 // its font is Segoe UI 9 pt, the font a Windows desktop gives. On another
 // platform (windows itself, which has its own fonts) the font is left alone.
 #if defined(_WIN32)
+	#include "../support/test_font_stretch.hpp"
+
 	#include <QCoreApplication>
 	#include <QDir>
 	#include <QFont>
@@ -36,6 +38,8 @@ namespace {
 			return;
 		}
 		QGuiApplication::setFont(QFont{ QStringLiteral("Segoe UI"), 9 });
+		// RFC-BPR-0136 ([[BPR-2540]]). A `_wide` row stretches that font.
+		bpr::tests::apply_test_font_stretch();
 	}
 } // namespace
 
