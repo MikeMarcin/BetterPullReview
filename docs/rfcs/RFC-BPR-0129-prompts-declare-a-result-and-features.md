@@ -2,7 +2,7 @@
 id: "RFC-BPR-0129"
 title: "Prompts declare a Result and Features; nothing the agent is told is hidden"
 status: "Proposed"
-metadata: {"origin":"owner grill-rfc interview, 2026-11-16, after BPR-2219 (the review report lost its format and Draft comment)","inspected_revision":"71dbb4fb3","inspected_lane":"claude/v0-5-0-prerelease-targets-52265d at 671a497ca","mandate":"owner, 2026-11-16: the design confirmed in a grill-rfc interview; Q1, Q3, Q5 and Q6 answered by the owner, Q2 and Q4 defaults accepted by the coordinator; revised the same day for a critical review (B1 to B5, N1 to N10), its product choices O1 to O5 accepted by the owner as proposed; owner decided a self-describing export and import check the same day, then a version bump with no compatibility with older builds; cards BPR-2222 to BPR-2227, BPR-2229 and BPR-2230 in Backlog, none started"}
+metadata: {"origin":"owner grill-rfc interview, 2026-11-16, after BPR-2219 (the review report lost its format and Draft comment)","inspected_revision":"71dbb4fb3","inspected_lane":"claude/v0-5-0-prerelease-targets-52265d at 671a497ca","mandate":"owner, 2026-11-16: the design confirmed in a grill-rfc interview; Q1, Q3, Q5 and Q6 answered by the owner, Q2 and Q4 defaults accepted by the coordinator; revised the same day for a critical review (B1 to B5, N1 to N10), its product choices O1 to O5 accepted by the owner as proposed; owner decided a self-describing export and import check the same day, then a version bump with no compatibility with older builds; cards BPR-2222 to BPR-2227, BPR-2229 and BPR-2230 in Backlog, none started; owner amendments 2026-11-18 shipped the Feature registry ahead (BPR-2264, BPR-2270); reconciled 2026-12-07 against those, BPR-2274, BPR-2357, BPR-2379 and Profile Settings version 5, the cards rewritten to the remaining work, Q7 open"}
 depends_on: ["RFC-BPR-0092", "RFC-BPR-0101", "RFC-BPR-0107", "RFC-BPR-0125", "RFC-BPR-0126", "RFC-BPR-0128"]
 ---
 
@@ -242,8 +242,8 @@ none of the eight can carry:
 | **Report** † | Agent tab | Report shape: title, summary, sections, items with places | Report card and tab | All three |
 | **Thread claims** † | Agent tab | Claim words and `bpr-claims`, for one thread or several | A claim chip on each thread (RFC-BPR-0128) | Suggested comment |
 | **Line suggestion** † | Agent tab | `{first_line,last_line,current,replacement}` | A suggestion block at the comment's lines (RFC-BPR-0118) | None (JSON) |
-| **Tour reply** † | Tour | `bpr.tour-ask.v1` at a stop or part, `bpr.tour-revise.v1` for the whole tour | The tour chat's reply and proposals | None (JSON) |
-| **Tour draft** † | Tour | `bpr.tour-draft.v1` | Draft tour's problem, solution and stops | None (JSON) |
+| **Tour reply** † | Tour | `bpr.tour-ask.v2` at a stop or part, `bpr.tour-revise.v2` for the whole tour (v1 until [[BPR-2274]]) | The tour chat's reply and proposals | None (JSON) |
+| **Tour draft** † | Tour | `bpr.tour-draft.v2` (v1 until [[BPR-2274]]) | Draft tour's stops ([[BPR-2274]] removed the problem and solution) | None (JSON) |
 | **Tour outline** | Writing | The writing result's stops | The tour's outline | None (JSON) |
 | **Tour stop comment** | Writing | The writing result's replacement | One stop's text | None (JSON) |
 | **Rewrite text** | Writing | The writing result's replacement | Replaces the text being written | None (JSON) |
@@ -290,12 +290,13 @@ flow prompt.
 | `agent-tab.what-could-break` | What could this change break? | Report | SCh | Shipped Result replaces a stored `question` kind; its template from `report-templates.md` moves into its text |
 | `agent-tab.explain-line`, `agent-tab.explain-block`, `conversation.summarize`, `conversation.concern-right`, `conversation.explain-note-code` | As today | Answer | None | Kind `question` maps to Answer |
 | `conversation.draft-reply` | Draft a reply… | Answer | SC | As above |
+| `agent-tab.draft-description` ([[BPR-2274]], added after this table was written) | Draft a description | Answer | None | Shipped macro of kind `question`; maps to Answer |
 | `agent-tab.what-changed` | What changed since my review | Report (runs `flow.review.latest-upload`) | None | Action row; nothing stored to map |
 | `agent-tab.explain-file` | Explain this file | Report (runs `flow.review.explain-file`) | None | As above |
 | `conversation.was-addressed` | Was this addressed? | Thread claims (runs `flow.review.was-addressed`) | None | As above |
 | `tour-stop.*`, `tour-part.*`, `tour.*` | As today | Tour reply | None | Kind `question` at a tour place maps to Tour reply, not Answer |
 | `flow.agent-tab.question` (part of `review.skill`, `review.suggested-comment`) | Typed question | Answer, fixed | SC | Shipped; text is the review skill's method and the comment style (owner, O2) |
-| `flow.tour.problem`, `flow.tour.solution` (`tour.problem`, `tour.solution`) | Problem; Solution | Rewrite text, fixed | None | Shipped; override dropped |
+| ~~`flow.tour.problem`, `flow.tour.solution`~~ (`tour.problem`, `tour.solution`) | Retired | None | None | [[BPR-2274]] removed the tour's Problem and Solution and retired both hooks; no flow prompt is made for them |
 | `flow.tour.outline` (`tour.outline`) | Tour outline | Tour outline, fixed | None | As above |
 | `flow.tour.stop-comment` (`tour.stop-comment`) | Stop comment | Tour stop comment, fixed | None | As above |
 | `flow.tour.draft` (none: `tour_agent_drafting.cpp`) | Draft tour | Tour draft, fixed | None | Shipped; tour style moves into its text |
@@ -311,6 +312,9 @@ flow prompt.
 | `flow.review.was-addressed` (`review.proposed-fix`) | Was this addressed? | Thread claims, fixed | None | As above; the old ID's "proposed fix" is not the Feature |
 | `flow.review.explain-file` (`review.explain-file`) | Explain this file | Report, fixed | None | As above |
 | `flow.review.suggest-change` (`review.suggest-change`) | Suggest the change | Line suggestion, fixed | None | As above |
+| `flow.review.update-from-target` (`review.update-from-target`, [[BPR-2357]], added after this table was written) | Update from target with agent | Answer, fixed | None | Shipped; override dropped |
+| `flow.agent.reconcile-move` (`agent.reconcile-move`, RFC-BPR-0096 [[BPR-2379]], added after this table was written) | Reconcile after an update (Ask <agent> to reconcile) | Answer, fixed | None | As above |
+| `feature.writing-style`, `feature.comment-labels` ([[BPR-2264]], [[BPR-2270]]) | Writing style; Comment labels | None: editable Features, not prompts | None | Kept as they are: listed under Features in Settings › Prompts, carried in the exchange under these IDs, their overrides kept |
 | `review.skill` | Retired | None | None | Split: method into `flow.agent-tab.question` and the review prompts' text (BPR-2219), rules into the Agent tab contract. An edited copy is dropped (Q1) |
 
 **The `report-templates.md` file is split.** Its shared rules become the
@@ -384,6 +388,15 @@ is no compatibility with other versions in either direction:
 > We havent even released prompt export properly yet." The `flow.*` IDs stay,
 > for clarity. This follows the owner's standing rule of no backward
 > compatibility for unreleased features.
+
+> Reconciliation (2026-12-07): "version 2" was the next version when this was
+> written. Profile Settings has since shipped in releases and reached version
+> 5 ([[BPR-2149]] version 2, [[BPR-2283]], [[BPR-2301]], [[BPR-2486]]), and
+> version 5 still reads versions 3 and 4. Read "version 2" in this section and
+> in AC12 as the next version after the one current when [[BPR-2224]] lands (6
+> at this writing). Whether that version still refuses every older file, given
+> that the decision's premise (export not yet released) no longer holds, is
+> open as Q7.
 
 - **Export.** Flow prompts are exported as Prompts items under their
   `flow.*` IDs, each with its text.
@@ -582,7 +595,67 @@ override turns it off. The app adds no label of its own: a drafted comment
 is the agent's text, its catalog label read into the label control. This
 narrows O3: the workshop's label helper still chooses its own guidance.
 
+## Progress and reconciliation (2026-12-07)
+
+Two owner amendments (above) shipped part of M1 ahead of this RFC, and later
+cards moved the ground the inventory and the per-ID table describe. The
+cards were rewritten to the work that remains; none of it has started.
+
+**Delivered ahead, and not to be rebuilt:**
+
+- [[BPR-2219]]: the Findings report's read-only report-format contract, which
+  becomes that Result's contract.
+- [[BPR-2264]]: the Feature registry (`core/prompt_features.hpp`:
+  `prompt_feature`, `find_prompt_feature`, `feature_of_hook`,
+  `referenced_features`); `bpr:` as a reserved qualifier
+  (`core/skill_references.hpp`, `find_feature_references`), never a skill and
+  never counted toward the four skills; one reference sent once; the rule
+  that substituted pull request values are never read for references;
+  editable Features listed under Features in Settings › Prompts and carried
+  by the exchange under `feature.<name>`; `writing-style`, attached by
+  audience through `application::writing_style_for` and placed last by
+  `build_agent_launch` on every route. Workbench settings schema 34.
+- [[BPR-2270]]: `comment-labels`, the second editable Feature
+  (`application::prompt_features_for`, blank override turns it off), schema
+  35; `suggested-comment-v3` asks for a label only when it is sent.
+- [[BPR-2149]]: a person's own prompts ride the Profile Settings file as a
+  prompt pack.
+
+**What moved since the inventory at `71dbb4fb3`:**
+
+- [[BPR-2274]] removed the tour's Problem and Solution: the `tour.problem`
+  and `tour.solution` hooks are retired, Draft tour answers
+  `bpr.tour-draft.v2` (stops only), the tour chats answer `bpr.tour-ask.v2`
+  and `bpr.tour-revise.v2`, and a shipped macro, Draft a description
+  (`agent-tab.draft-description`), was added.
+- Two writing hooks were added: `review.update-from-target` ([[BPR-2357]])
+  and `agent.reconcile-move` (RFC-BPR-0096, [[BPR-2379]]). There are 18
+  hooks, edited in Settings › Prompts under the System filter.
+- Profile Settings is at version 5 (see Sharing); workbench settings at
+  schema 40.
+
+The per-ID table above records these rows. Nothing else in the design
+changes.
+
+**Remaining, by card:**
+
+| Card | Remaining work |
+|---|---|
+| [[BPR-2222]] | The Result catalog; the three immutable Features in the registry with contracts; family contracts; block parsing and the declared-block trust rule; request assembly into classes 1 to 7; migration of `prompt_ask` and the queued encoding |
+| [[BPR-2223]] | Features in the `/` picker; the editor's Result field and read-only sections; unknown `/bpr:` names refused on save |
+| [[BPR-2227]] | The three Feature surfaces and flow controls with several prompts |
+| [[BPR-2224]] | Every flow a shipped `flow.*` prompt; the hooks editor and review skill panel removed; dropped edits; the next exchange version (Q7) |
+| [[BPR-2225]] | A newer built-in version, Compare and Use built-in, for flow prompts and editable Features |
+| [[BPR-2229]], [[BPR-2230]] | The guide, the import check and `bpr prompts check` |
+| [[BPR-2226]] | Closeout, after [[BPR-2150]] |
+
 ## Questions
+
+### Open
+
+| # | Question | Card |
+|---|---|---|
+| Q7 | Profile Settings has shipped and version 5 still reads versions 3 and 4. When flow prompts move to `flow.*` IDs in the next version, should the new build **refuse** every older file (the 2026-11-16 decision, made while export was unreleased), or **read** versions 3 to 5, dropping their writing-hook and review skill items with the same save-to-Downloads and notice as other dropped edits (O4) and importing everything else as today? | [[BPR-2224]] |
 
 ### Resolved (2026-11-16)
 
@@ -652,17 +725,21 @@ coordinator.
 
 ## Milestones
 
-- **M1: Results and Features in prompts.**
-  - [[BPR-2222]] (after [[BPR-2219]]): the model, contracts, family
-    contracts, expansion and trust, migration and the queue.
-  - [[BPR-2223]]: the editor and the picker.
+- **M1: Results and Features in prompts.** The Feature registry, `bpr:`,
+  expansion once and the substituted-value rule shipped ahead in
+  [[BPR-2264]] and [[BPR-2270]]; the Findings report contract in
+  [[BPR-2219]].
+  - [[BPR-2222]]: the Result catalog, the immutable Features' contracts,
+    family contracts, assembly, block trust, migration and the queue.
+  - [[BPR-2223]]: Features in the `/` picker, the editor's Result field and
+    read-only sections.
   - [[BPR-2227]]: the Feature surfaces and flow controls with several
     prompts.
 - **M2: Every flow is a shipped prompt.**
   - [[BPR-2224]]: the per-ID table, removal, dropped edits with the notice,
-    and the exchange.
+    and the exchange (Q7 open).
   - [[BPR-2229]]: the self-describing export and the import check (after
-    [[BPR-2224]] and RFC-BPR-0125's [[BPR-2149]]).
+    [[BPR-2224]]; RFC-BPR-0125's [[BPR-2149]] is done).
   - [[BPR-2230]]: `bpr prompts check` (after [[BPR-2229]]).
 - **M3: A newer built-in version.** [[BPR-2225]].
 - **Closeout:** [[BPR-2226]], after RFC-BPR-0125's closeout [[BPR-2150]].

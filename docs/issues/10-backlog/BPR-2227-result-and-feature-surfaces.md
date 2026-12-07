@@ -7,24 +7,31 @@ rfcs: ["RFC-BPR-0129"]
 depends_on: ["BPR-2222"]
 priority: "P2"
 platforms: ["mac","linux","win"]
-metadata: {"reservation":"docs/issues/_reservations/BPR-2227--BPR-2227--f1dcd66966f6.json","milestone":"M1","milestone_acceptance":"AC07, AC09, AC14"}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2227--BPR-2227--f1dcd66966f6.json","milestone":"M1","milestone_acceptance":"AC07, AC09, AC14","reconciled":"2026-12-07: scope unchanged; the editable Features have no output surface and are out of it"}
 ---
 
 # Feature surfaces and flow controls with several prompts
 
 RFC-BPR-0129 milestone M1, the output surfaces ([RFC](../../rfcs/RFC-BPR-0129-prompts-declare-a-result-and-features.md)).
 
+None of this exists yet. The two editable Features ([[BPR-2264]],
+[[BPR-2270]]) shape wording and labels and unlock no block, so they have no
+surface here. Draft comment on a whole answer, a report item and Draft all
+([[BPR-2219]], [[BPR-2258]]) stay as they are; the Suggested comment block
+adds a Draft comment beside them.
+
 ## Scope
 
 - **Suggested comment.** A Draft comment on the block itself, beside the
   answer's own keep action (RFC-BPR-0127). The draft's body is the block's
-  text, at the block's place.
+  text, at the block's place, read through `read_agent_comment_suggestion`
+  like every other draft, so its label is the agent's ([[BPR-2270]]).
 - **Suggested change.** A suggestion block, kept as a draft comment's
-  suggestion.
+  suggestion at its lines.
 - **Proposed fix.** A diff that can be copied, with Apply disabled and
   naming its reason until RFC-BPR-0115 exists (Q4).
 - **Missing blocks.** An omitted or malformed declared block is noted on
-  its item.
+  its item; the rest of the Result presents.
 - **Flow controls.** A control whose flow has several prompts (the Enhance
   menu first) offers each by name, the shipped one first (owner, Q5).
   Placements follow the Result: a person's Rewrite text prompt appears in
@@ -32,8 +39,8 @@ RFC-BPR-0129 milestone M1, the output surfaces ([RFC](../../rfcs/RFC-BPR-0129-pr
 - **Design.** Load `frontend-design:frontend-design` first and say so in
   the report.
 - **The owner's look.** A frozen Fixture-agent build whose fixture answer
-  carries each Feature, plus a person's second Rewrite text prompt, in a
-  fresh short session with one Accept/Reject for each criterion. The look
+  carries each Feature block, plus a person's second Rewrite text prompt, in
+  a fresh short session with one Accept/Reject for each criterion. The look
   is filed, not waited on.
 
 ## Acceptance

@@ -1,30 +1,41 @@
 ---
 schema: "implement-rfc.card.v1"
 id: "BPR-2225"
-title: "A shipped flow prompt says a newer built-in version exists, with Compare and Use built-in"
+title: "A shipped flow prompt or editable Feature says a newer built-in version exists, with Compare and Use built-in"
 status: "Backlog"
 rfcs: ["RFC-BPR-0129"]
 depends_on: ["BPR-2224"]
 priority: "P2"
 platforms: ["mac","linux","win"]
-metadata: {"reservation":"docs/issues/_reservations/BPR-2222--BPR-2226--052c4bca31ba.json","milestone":"M3","milestone_acceptance":"AC13"}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2222--BPR-2226--052c4bca31ba.json","milestone":"M3","milestone_acceptance":"AC13","reconciled":"2026-12-07: the two editable Features (BPR-2264, BPR-2270) added; BPR-2264 left Compare for built-ins to this card"}
 ---
 
-# A shipped flow prompt says a newer built-in version exists, with Compare and Use built-in
+# A shipped flow prompt or editable Feature says a newer built-in version exists, with Compare and Use built-in
 
 RFC-BPR-0129 milestone M3 ([RFC](../../rfcs/RFC-BPR-0129-prompts-declare-a-result-and-features.md)).
 
+## Today
+
+Suggested prompts have RFC-BPR-0125's Outdated flag and Compare
+(`prompt_set_entry::Outdated`). The built-in prompts and the two editable
+Features have versions (`writing_hook_version_of`, e.g. `writing-style-v1`)
+and the import preview names the version an override was written against
+(`record_written_against`), but Settings › Prompts shows no flag and no
+Compare for them ([[BPR-2264]], "Left out").
+
 ## Scope
 
-- **Extend the existing flag.** Extend RFC-BPR-0125's Outdated flag and
-  Compare (`prompt_set_entry::Outdated`) to the shipped flow prompts. It
-  reads A newer built-in version exists, with Use built-in.
-- **Updates.** Untouched prompts update silently. A contract revision
-  raises no flag.
+- **Extend the existing flag.** Extend the Outdated flag and Compare to the
+  `flow.*` prompts of [[BPR-2224]] and to the editable Features
+  (`writing-style`, `comment-labels`). It reads A newer built-in version
+  exists, with Compare and Use built-in. A `comment-labels` override that
+  is blank (turned off) is an edit like any other.
+- **Updates.** Untouched prompts and Features take the new text silently. A
+  contract revision raises no flag.
 - **Amendment.** Record the RFC-BPR-0125 amendment for this part.
 - **Design.** If Compare's presentation is new since [[BPR-2223]]'s look,
   load `frontend-design:frontend-design` and file an owner look.
 
 ## Acceptance
 
-RFC-BPR-0129 AC13.
+RFC-BPR-0129 AC13, for the flow prompts and the editable Features.

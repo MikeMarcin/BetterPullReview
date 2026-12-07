@@ -7,7 +7,7 @@ rfcs: ["RFC-BPR-0129"]
 depends_on: ["BPR-2229"]
 priority: "P3"
 platforms: ["mac","linux","win"]
-metadata: {"reservation":"docs/issues/_reservations/BPR-2229--BPR-2230--95323aae2ed0.json","milestone":"M2","milestone_acceptance":"AC21"}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2229--BPR-2230--95323aae2ed0.json","milestone":"M2","milestone_acceptance":"AC21","reconciled":"2026-12-07: unchanged; reviewed against BPR-2264, BPR-2270 and Profile Settings version 5"}
 ---
 
 # bpr prompts check FILE: validate an exported prompt file before import

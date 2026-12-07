@@ -4,11 +4,11 @@ id: "BPR-2226"
 title: "Verify and close RFC-BPR-0129"
 status: "Backlog"
 rfcs: ["RFC-BPR-0129"]
-depends_on: ["BPR-2222", "BPR-2223", "BPR-2224", "BPR-2225", "BPR-2227", "BPR-2229", "BPR-2230", "BPR-2150"]
+depends_on: ["BPR-2219", "BPR-2264", "BPR-2270", "BPR-2222", "BPR-2223", "BPR-2224", "BPR-2225", "BPR-2227", "BPR-2229", "BPR-2230", "BPR-2150"]
 closeout_for: ["RFC-BPR-0129"]
 priority: "P2"
 platforms: ["mac","linux","win"]
-metadata: {"reservation":"docs/issues/_reservations/BPR-2222--BPR-2226--052c4bca31ba.json"}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2222--BPR-2226--052c4bca31ba.json","reconciled":"2026-12-07: BPR-2219, BPR-2264 and BPR-2270 added as delivered-ahead evidence sources"}
 ---
 
 # BPR-2226: Verify and close RFC-BPR-0129
@@ -18,6 +18,13 @@ RFC base: `51e39545084ece348e80c4af10b7cc086fcb40ad`.
 Evidence for each of AC01 to AC21 against the
 [RFC](../../rfcs/RFC-BPR-0129-prompts-declare-a-result-and-features.md), the owner's accepted looks (AC09), the documentation gate, and
 the RFC's status in its front matter and in the index.
+
+Delivered ahead of the milestones, and evidence to reuse where its inputs
+are unchanged: [[BPR-2219]] (the Findings report contract), [[BPR-2264]]
+(the Feature registry, `bpr:`, sent once, the substituted-value rule; part
+of AC06 and AC15) and [[BPR-2270]] (the second editable Feature). Read AC12's
+"version 2" as the Profile Settings version [[BPR-2224]] introduces, and its
+refusal of older files as the owner's answer to Q7 decides.
 
 ## Closeout checklist
 
