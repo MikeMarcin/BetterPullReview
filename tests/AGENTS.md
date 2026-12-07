@@ -22,6 +22,17 @@ Tests are direct evidence, not naming evidence.
   uses Qt's basic Windows style to avoid the offscreen Fusion cached-painter
   fault; native-style UX remains a separate target-native gate.
 - End-to-end tests use the real composition root.
+- Wait on state, never on time (RFC-BPR-0136). After a UI action a test
+  asserts or touches shared state (a store file, a lock, another window) only
+  behind `bpr::tests::wait_for_state` (`tests/support/wait_for_state.hpp`),
+  whose ceiling bounds a hang and scales with `BPR_TEST_TIME_SCALE`. A fixture
+  that takes a SQLite write lock first waits for the application hosts to be
+  idle (`github_application_fixture_access::busy_host_lane` empty) and sets a
+  bounded `sqlite3_busy_timeout`. `test_waits_contract`
+  (`scripts/verify_test_waits.py`) refuses a new fixed-sleep wait
+  (`sleep_for`, `msleep`, `qWait`), a local `wait_for` and a write lock
+  without a busy timeout; `tests/test_waits_ratchet.json` lists what the tree
+  held and may only shrink (`--update` lowers it).
 - The one course that writes to live GitHub is
   `tests/end_to_end/live_session_course.py` (RFC-BPR-0099 AC08, RFC-BPR-0105
   AC08). It is run by hand, opt-in, and never registered as a ctest row. Its

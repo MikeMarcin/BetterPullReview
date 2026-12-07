@@ -883,6 +883,16 @@ bpr_add_network_isolated_test(
         "${PROJECT_SOURCE_DIR}/tests/scripts/verify_test_network_isolation_tests.py"
 )
 
+# RFC-BPR-0136 ([[BPR-2536]]). Tests wait on state: no new fixed-sleep wait,
+# local wait_for or SQLite write lock without a busy timeout, over a ratchet
+# (tests/test_waits_ratchet.json) that may only shrink.
+bpr_add_network_isolated_test(
+    NAME test_waits_contract
+    COMMAND
+        Python3::Interpreter
+        "${PROJECT_SOURCE_DIR}/tests/scripts/verify_test_waits_tests.py"
+)
+
 if(APPLE)
     bpr_add_network_isolated_test(
         NAME designated_live_macos_capsule_contract

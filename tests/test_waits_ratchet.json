@@ -1,0 +1,390 @@
+{
+ "schema": "bpr.test-waits-ratchet.v1",
+ "rule": "RFC-BPR-0136: these counts may only shrink; scripts/verify_test_waits.py --update lowers them",
+ "files": {
+  "tests/adapters_qt/about_window_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/adapters_qt/agent_antigravity_fixture_tests.cpp": {
+   "fixed_sleep": 5
+  },
+  "tests/adapters_qt/agent_launch_canary_tests.cpp": {
+   "fixed_sleep": 7
+  },
+  "tests/adapters_qt/agent_steering_fixture_tests.cpp": {
+   "fixed_sleep": 2
+  },
+  "tests/adapters_qt/comparison_scroll_controller_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/adapters_qt/conversation_cards_view_tests.cpp": {
+   "fixed_sleep": 7
+  },
+  "tests/adapters_qt/diff_workbench_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/adapters_qt/home_filter_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/adapters_qt/home_list_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/adapters_qt/pending_veil_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/adapters_qt/refresh_feedback_window_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/adapters_qt/release_maintenance_panel_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/adapters_qt/workbench_window_tests.cpp": {
+   "fixed_sleep": 4,
+   "local_wait_for": 1
+  },
+  "tests/application/clone_link_host_tests.cpp": {
+   "fixed_sleep": 3
+  },
+  "tests/application/diff_application_host_tests.cpp": {
+   "fixed_sleep": 3
+  },
+  "tests/application/epoch_application_host_tests.cpp": {
+   "fixed_sleep": 11
+  },
+  "tests/application/review_queue_enrollment_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/application/tour_cli_tests.cpp": {
+   "fixed_sleep": 4
+  },
+  "tests/application/tour_publication_cli_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/accepted_file_in_overview_public_path_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/agent_finding_composition_public_path.cpp": {
+   "fixed_sleep": 5
+  },
+  "tests/end_to_end/agent_invocation_composition_public_path.cpp": {
+   "fixed_sleep": 5
+  },
+  "tests/end_to_end/application_scaling_tests.cpp": {
+   "fixed_sleep": 3,
+   "local_wait_for": 1
+  },
+  "tests/end_to_end/change_arrows_across_files_public_path_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/close_review_public_path_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/commit_filter_public_path_tests.cpp": {
+   "fixed_sleep": 5
+  },
+  "tests/end_to_end/dependable_session_public_path_tests.cpp": {
+   "fixed_sleep": 1,
+   "local_wait_for": 1
+  },
+  "tests/end_to_end/device_binding_launch_renewal_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/device_flow_cli_choice_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/diagnostic_controls_public_path_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/discuss_busy_public_path.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/file_open_while_loading_public_path_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/go_to_line_course.hpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/header_source_navigation_public_path_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/hide_drawers_native_menu_key_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/home_filter_public_path_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/home_next_move_public_path_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/home_open_feedback_public_path_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/home_open_responsive_public_path_tests.cpp": {
+   "fixed_sleep": 1,
+   "local_wait_for": 1
+  },
+  "tests/end_to_end/home_oversized_public_path_tests.cpp": {
+   "fixed_sleep": 1,
+   "local_wait_for": 1
+  },
+  "tests/end_to_end/home_return_public_path_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/inline_publish_cli_consent_tests.cpp": {
+   "fixed_sleep": 2,
+   "local_wait_for": 1
+  },
+  "tests/end_to_end/insights_public_path_tests.cpp": {
+   "fixed_sleep": 2
+  },
+  "tests/end_to_end/label_publication_recovery_tests.cpp": {
+   "fixed_sleep": 2,
+   "local_wait_for": 1
+  },
+  "tests/end_to_end/large_review_benchmark.cpp": {
+   "fixed_sleep": 4
+  },
+  "tests/end_to_end/large_review_native_memory.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/large_review_observers.hpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/line_details_public_path_tests.cpp": {
+   "fixed_sleep": 1,
+   "local_wait_for": 1
+  },
+  "tests/end_to_end/live_agent_checkout_settings_course.cpp": {
+   "fixed_sleep": 2
+  },
+  "tests/end_to_end/live_second_account_course.cpp": {
+   "fixed_sleep": 1,
+   "local_wait_for": 1
+  },
+  "tests/end_to_end/local_comments_composition_public_path.cpp": {
+   "fixed_sleep": 2
+  },
+  "tests/end_to_end/local_draft_author_desktop_public_path.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/local_draft_publication_desktop_public_path.cpp": {
+   "fixed_sleep": 2
+  },
+  "tests/end_to_end/local_draft_workflow_desktop_public_path.cpp": {
+   "fixed_sleep": 2
+  },
+  "tests/end_to_end/merge_base_public_path_tests.cpp": {
+   "fixed_sleep": 4
+  },
+  "tests/end_to_end/offline_inventory_public_path_tests.cpp": {
+   "fixed_sleep": 1,
+   "local_wait_for": 1
+  },
+  "tests/end_to_end/open_pull_request_activity_public_path_tests.cpp": {
+   "fixed_sleep": 2
+  },
+  "tests/end_to_end/overview_double_click_public_path_tests.cpp": {
+   "fixed_sleep": 1,
+   "local_wait_for": 1
+  },
+  "tests/end_to_end/pending_states_public_path_tests.cpp": {
+   "fixed_sleep": 3
+  },
+  "tests/end_to_end/personal_discovery_public_path_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/private_data_root.hpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/profile_data_reset_public_path_tests.cpp": {
+   "fixed_sleep": 2
+  },
+  "tests/end_to_end/profile_empty_desktop_native_menu_bar_tests.cpp": {
+   "fixed_sleep": 2,
+   "local_wait_for": 1
+  },
+  "tests/end_to_end/profile_management_public_path_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/profile_multi_window_public_path_tests.cpp": {
+   "fixed_sleep": 2,
+   "lock_without_timeout": 1
+  },
+  "tests/end_to_end/profile_second_window_close_public_path_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/profile_tour_handoff_public_path_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/profile_two_account_isolation_public_path_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/profile_window_restart_public_path_tests.cpp": {
+   "lock_without_timeout": 1
+  },
+  "tests/end_to_end/profile_window_review_restoration_public_path_tests.cpp": {
+   "fixed_sleep": 2
+  },
+  "tests/end_to_end/progressive_open_public_path_tests.cpp": {
+   "fixed_sleep": 3
+  },
+  "tests/end_to_end/public_path_poll.hpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/rate_limit_public_path_tests.cpp": {
+   "fixed_sleep": 3
+  },
+  "tests/end_to_end/refresh_current_file_public_path_tests.cpp": {
+   "fixed_sleep": 2
+  },
+  "tests/end_to_end/refresh_feedback_public_path_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/release_maintenance_public_path_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/release_update_look.cpp": {
+   "fixed_sleep": 2
+  },
+  "tests/end_to_end/release_update_public_path_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/remembered_connection_public_path_tests.cpp": {
+   "fixed_sleep": 2
+  },
+  "tests/end_to_end/remembered_connection_restart_tests.cpp": {
+   "lock_without_timeout": 1
+  },
+  "tests/end_to_end/reopened_tabs_public_path_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/replies_to_me_public_path.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/review_navigation_entry_public_path_tests.cpp": {
+   "fixed_sleep": 2
+  },
+  "tests/end_to_end/scoped_writing_agent.cpp": {
+   "fixed_sleep": 4
+  },
+  "tests/end_to_end/scripted_claude_helpers_main.cpp": {
+   "fixed_sleep": 2
+  },
+  "tests/end_to_end/setup_destination_public_path_tests.cpp": {
+   "fixed_sleep": 2
+  },
+  "tests/end_to_end/source_find_public_path_tests.cpp": {
+   "fixed_sleep": 2,
+   "local_wait_for": 1
+  },
+  "tests/end_to_end/source_pr_find_public_path_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/source_pr_search_performance_tests.cpp": {
+   "local_wait_for": 1
+  },
+  "tests/end_to_end/source_pr_search_scope_path_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/terminal_diagnostic_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/end_to_end/threads_im_in_public_path.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/evaluation/diff_engine/harness/diff_engine_evaluation.cpp": {
+   "fixed_sleep": 3
+  },
+  "tests/fixtures/agent/agent_canary_main.cpp": {
+   "fixed_sleep": 6
+  },
+  "tests/fixtures/agent/sandbox_wrapper_stub_main.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/fixtures/git/git_diagnostic_wrapper_main.cpp": {
+   "fixed_sleep": 2
+  },
+  "tests/git_contract/git_cache_contract_tests.cpp": {
+   "fixed_sleep": 2
+  },
+  "tests/git_contract/git_process_contract_tests.cpp": {
+   "fixed_sleep": 9
+  },
+  "tests/github_contract/gh_cli_git_smart_transport_tests.cpp": {
+   "fixed_sleep": 12
+  },
+  "tests/github_contract/github_cli_process_runner_tests.cpp": {
+   "fixed_sleep": 16
+  },
+  "tests/github_contract/github_paged_read_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/github_contract/github_provider_tests.cpp": {
+   "fixed_sleep": 2
+  },
+  "tests/github_contract/native_git_smart_transport_tests.cpp": {
+   "fixed_sleep": 3
+  },
+  "tests/github_contract/native_https_device_authorization_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/github_contract/native_https_transport_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/github_contract/review_comment_permalink_tests.cpp": {
+   "lock_without_timeout": 1
+  },
+  "tests/logging/diagnostic_controls_tests.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/logging/session_retention_tests.cpp": {
+   "fixed_sleep": 2
+  },
+  "tests/sqlite_contract/anonymous_epoch_authority_tests.cpp": {
+   "lock_without_timeout": 1
+  },
+  "tests/sqlite_contract/device_binding_storage_tests.cpp": {
+   "lock_without_timeout": 1
+  },
+  "tests/sqlite_contract/epoch_catalog_behavior_tests.cpp": {
+   "lock_without_timeout": 1
+  },
+  "tests/sqlite_contract/epoch_catalog_legacy_fixture.hpp": {
+   "lock_without_timeout": 1
+  },
+  "tests/sqlite_contract/profile_activation_tests.cpp": {
+   "fixed_sleep": 4
+  },
+  "tests/sqlite_contract/remembered_connection_storage_tests.cpp": {
+   "lock_without_timeout": 1
+  },
+  "tests/sqlite_contract/review_ledger_legacy_fixture.hpp": {
+   "lock_without_timeout": 1
+  },
+  "tests/sqlite_contract/review_ledger_storage_tests.cpp": {
+   "fixed_sleep": 2,
+   "lock_without_timeout": 1
+  },
+  "tests/sqlite_contract/tour_owner_channel_tests.cpp": {
+   "fixed_sleep": 5
+  },
+  "tests/sqlite_contract/workbench_settings_storage_tests.cpp": {
+   "lock_without_timeout": 1
+  },
+  "tests/support/fixture_agent_main.cpp": {
+   "fixed_sleep": 5
+  },
+  "tests/support/test_expectation.hpp": {
+   "fixed_sleep": 1
+  },
+  "tests/syntax_evaluation/harness/syntax_evaluation_harness.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/workspace_contract/git_metadata_harness.cpp": {
+   "fixed_sleep": 1
+  },
+  "tests/workspace_contract/local_changes_tests.cpp": {
+   "fixed_sleep": 1
+  }
+ }
+}
