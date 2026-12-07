@@ -20,6 +20,7 @@
 #include "bpr/application/review_queue_enrollment.hpp"
 #include "bpr/application/window_review_restoration_ports.hpp"
 #include "bpr/application/workbench_runtime_ports.hpp"
+#include "bpr/core/address_feedback.hpp"
 #include "bpr/core/appearance_model.hpp"
 #include "bpr/core/author_mode.hpp"
 #include "bpr/core/chat_expansion.hpp"
@@ -1665,7 +1666,26 @@ namespace bpr::qt {
 		[[nodiscard]] auto author_worktree_setup() const noexcept -> author_worktree_dialog*;
 		/// \brief The worktree last presented.
 		[[nodiscard]] auto author_worktree() const noexcept -> const application::author_worktree_projection& { return WorktreeShown; }
-		/// \brief [[BPR-2196]]. Author's drawer tabs: Workflow, Tour and Agent.
+		/// \brief RFC-BPR-0122 ([[BPR-2105]]). The host's word on whether the
+		/// shown pull request's header offers Address feedback (the core's
+		/// `address_feedback_offered`): the Overview's title line and Pull
+		/// Request > Address Feedback follow it.
+		void set_address_feedback_offer(bool aOffered);
+		/// \brief RFC-BPR-0122. Address feedback pressed on the shown pull
+		/// request: its associated draft opens on Feedback, or the worktree is
+		/// asked for and judged (`core::decide_address_feedback`). Starts no
+		/// agent and sends nothing to GitHub.
+		void address_feedback();
+		/// \brief RFC-BPR-0122. Address feedback pressed on a Home row: its
+		/// prepared draft opens on Feedback, or the pull request opens and its
+		/// worktree is asked for once its head is read.
+		void               address_feedback_from_home(const core::queue_item& aItem);
+		[[nodiscard]] auto address_feedback_action() const noexcept -> QAction* { return AddressFeedbackAction; }
+		/// \brief RFC-BPR-0122. Author's Feedback tab's page, and the head state it shows.
+		[[nodiscard]] auto author_feedback_page() const noexcept -> QWidget* { return AuthorFeedbackPage; }
+		[[nodiscard]] auto feedback_head_shown() const noexcept -> const core::feedback_head& { return FeedbackHeadShown; }
+		/// \brief [[BPR-2196]]. Author's drawer tabs: Workflow, Tour, Agent and,
+		/// for a draft associated with a pull request, Feedback (RFC-BPR-0122).
 		[[nodiscard]] auto author_tabs() const noexcept -> QTabBar*;
 		/// \brief [[BPR-2280]]. The pull request's description in Author's
 		/// Workflow tab: read, edited and saved by its author.
@@ -3493,13 +3513,38 @@ namespace bpr::qt {
 		void                                    present_author_ask();
 		void                                    apply_worktree_row_dispatch();
 		std::map<QString, author_memory>        AuthorMemory;
-		std::map<QString, review_modality>      ModeLeftIn;
-		QString                                 AuthorOpenedFor;
-		QString                                 LocalOpenedFor;
-		QString                                 AuthorFilePickedFor;
-		QString                                 AuthorComparisonPickedFor;
-		bool                                    AuthorPicking  = false;
-		bool                                    AuthorApplying = false;
+		/// RFC-BPR-0122 ([[BPR-2105]]). Address feedback: the header's offer,
+		/// the menu's action, a press waiting for the pull request's head (by
+		/// repository and number), and the Feedback tab the next associated
+		/// draft shown opens on.
+		struct address_feedback_wait
+		{
+			std::string  Repository;
+			std::int64_t Number = 0;
+		};
+		bool                                 AddressFeedbackOffered = false;
+		QAction*                             AddressFeedbackAction  = nullptr;
+		std::optional<address_feedback_wait> AddressFeedbackWaiting;
+		bool                                 FeedbackTabWanted  = false;
+		QWidget*                             AuthorFeedbackPage = nullptr;
+		QLabel*                              FeedbackHeading    = nullptr;
+		QLabel*                              FeedbackHeadState  = nullptr;
+		QLabel*                              FeedbackHeadDetail = nullptr;
+		QLabel*                              FeedbackItemsNote  = nullptr;
+		core::feedback_head                  FeedbackHeadShown;
+		void                                 build_author_feedback_page();
+		void                                 present_address_feedback_offer();
+		void                                 present_author_feedback();
+		void                                 open_feedback_tab();
+		void                                 follow_address_feedback();
+		[[nodiscard]] auto                   feedback_tab_offered() const -> bool;
+		std::map<QString, review_modality>   ModeLeftIn;
+		QString                              AuthorOpenedFor;
+		QString                              LocalOpenedFor;
+		QString                              AuthorFilePickedFor;
+		QString                              AuthorComparisonPickedFor;
+		bool                                 AuthorPicking  = false;
+		bool                                 AuthorApplying = false;
 		/// Author's surface is the one applied.
 		bool AuthorShown = false;
 		/// The centre's Edit page holder and the draft's notice row holder.

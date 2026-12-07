@@ -208,6 +208,39 @@ namespace bpr::qt {
 		return { };
 	}
 
+	auto feedback_head_words_of(const core::feedback_head& aHead, const QString& aBranch) -> feedback_head_words
+	{
+		const auto mine   = short_commit(aHead.Local);
+		const auto theirs = short_commit(aHead.PullRequest);
+		const auto branch = aBranch.isEmpty() ? QObject::tr("Your branch") : QObject::tr("Your branch %1").arg(aBranch);
+		switch (aHead.State) {
+		case core::feedback_head_state::unobserved: return { .State = QObject::tr("Reading your branch…"), .Detail = { } };
+		case core::feedback_head_state::same:
+			return { .State  = QObject::tr("At the pull request's head"),
+					 .Detail = QObject::tr("%1 is at %2, the commit the pull request has on GitHub.").arg(branch, theirs) };
+		case core::feedback_head_state::ahead:
+			return { .State  = QObject::tr("Ahead of the pull request"),
+					 .Detail = aHead.Ahead > 0U ? QObject::tr("%1 is at %2, %3 after the pull request's %4. They go to GitHub when you push.")
+													  .arg(branch, mine, aHead.Ahead == 1U ? QObject::tr("one commit") : QObject::tr("%1 commits").arg(aHead.Ahead), theirs)
+												: QObject::tr("%1 is at %2, with commits after the pull request's %3. They go to GitHub when you push.").arg(branch, mine, theirs) };
+		case core::feedback_head_state::behind:
+			return { .State  = QObject::tr("Behind the pull request"),
+					 .Detail = QObject::tr("%1 is at %2; the pull request's %3 has commits it lacks. BetterPullReview does not move a branch or fetch for you: pull in your "
+										   "worktree, then come back.")
+								   .arg(branch, mine, theirs) };
+		case core::feedback_head_state::diverged:
+			return { .State  = QObject::tr("Apart from the pull request"),
+					 .Detail = QObject::tr("%1 (%2) and the pull request (%3) each have commits the other lacks. BetterPullReview does not move a branch or fetch for you: "
+										   "bring them together in your worktree, then come back.")
+								   .arg(branch, mine, theirs) };
+		case core::feedback_head_state::head_missing:
+			return { .State  = QObject::tr("The pull request's head is not here"),
+					 .Detail = QObject::tr("%1 is at %2 and does not have the pull request's %3. BetterPullReview fetches nothing for you: pull in your worktree, then come back.")
+								   .arg(branch, mine, theirs) };
+		}
+		return { };
+	}
+
 	auto author_worktree_wrappable(const QString& aWords) -> QString
 	{
 		constexpr auto longestRun = qsizetype{ 16 };

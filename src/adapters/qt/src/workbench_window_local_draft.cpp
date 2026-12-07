@@ -143,6 +143,7 @@ namespace bpr::qt {
 		update_strip_identity();
 		apply_strip_width();
 		apply_local_draft_surface();
+		present_address_feedback_offer();
 		if (entering && LocalDraftObserver) {
 			LocalDraftObserver(true);
 		}
@@ -196,6 +197,7 @@ namespace bpr::qt {
 		}
 		apply_local_draft_surface();
 		apply_author_offer();
+		present_address_feedback_offer();
 		if (OverviewPage != nullptr) {
 			OverviewPage->close_description_editor();
 			OverviewPage->set_description_editable(DescriptionEditableBehindDraft);
@@ -274,6 +276,9 @@ namespace bpr::qt {
 		apply_local_comparison();
 		apply_local_draft_surface();
 		open_local_draft_mode();
+		// RFC-BPR-0122. Address feedback opened this draft: on Feedback.
+		present_author_feedback();
+		open_feedback_tab();
 	}
 
 	void workbench_window::present_local_changes(const application::local_changes_projection& aProjection)
@@ -290,6 +295,8 @@ namespace bpr::qt {
 		apply_local_draft_surface();
 		// [[BPR-2508]]. The Workflow drawer's push row follows the branch.
 		present_author_mode();
+		// RFC-BPR-0122. And the Feedback tab's head.
+		present_author_feedback();
 		if (AuthorShown) {
 			pick_author_file();
 		}

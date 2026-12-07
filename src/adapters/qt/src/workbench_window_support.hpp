@@ -85,6 +85,9 @@ namespace bpr::qt {
 	constexpr int author_workflow_tab = 0;
 	constexpr int author_tour_tab     = 1;
 	constexpr int author_agent_tab    = 2;
+	/// \brief RFC-BPR-0122 ([[BPR-2105]]). Feedback, last, for a draft
+	/// associated with a pull request only.
+	constexpr int author_feedback_tab = 3;
 
 	/// \brief [[BPR-0775]]. Dif's resting size in the bottom-left corner, in logical pixels.
 	///

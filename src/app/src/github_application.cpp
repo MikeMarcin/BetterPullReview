@@ -1,6 +1,8 @@
 #include "bpr/app/github_application.hpp"
 #include "bpr/application/review_mutation_diagnostics.hpp"
+#include "bpr/application/review_queue_facts.hpp"
 #include "bpr/application/writing_hooks.hpp"
+#include "bpr/core/address_feedback.hpp"
 #include "bpr/core/author_mode.hpp"
 #include "bpr/core/comment_edit.hpp"
 #include "bpr/core/conversation_mutation_lifecycle.hpp"
@@ -54,6 +56,7 @@
 #include <QTextStream>
 #include <QTimer>
 
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <memory>
@@ -1180,6 +1183,29 @@ namespace bpr::app {
 			ownCase = core::author_case_of({ .PullRequest = true, .Author = reading->Author, .Viewer = reading->Viewer, .Open = reading->Open, .Draft = reading->Draft });
 		}
 		Window->set_pull_request_author_case(ownCase);
+		// RFC-BPR-0122 ([[BPR-2105]]). Address feedback in the header of the
+		// viewer's own pull request when its read has the facts that make a
+		// Home row Returned: a standing change request, or an unresolved
+		// conversation whose latest comment is someone else's.
+		{
+			auto returned = false;
+			if (ownCase && WindowRead && WindowRead->accepted_snapshot()) {
+				const auto& snapshot = *WindowRead->accepted_snapshot();
+				auto        facts    = application::queue_waiting_for(snapshot);
+				if (snapshot.ReviewThreadsAvailability == application::github_collection_availability::available) {
+					auto tails = std::vector<core::review_conversation_tail>{ };
+					tails.reserve(snapshot.ReviewThreads.size());
+					for (const auto& thread : snapshot.ReviewThreads) {
+						const auto latest = std::ranges::find_if(thread.Comments.rbegin(), thread.Comments.rend(), [](const auto& aComment) { return !aComment.Deleted; });
+						tails.push_back({ .Resolved     = thread.Resolved,
+										  .LatestAuthor = latest != thread.Comments.rend() && latest->Author ? std::string_view{ latest->Author->Login } : std::string_view{ } });
+					}
+					facts.AwaitingReply = core::conversations_awaiting(tails, reading->Viewer);
+				}
+				returned = core::address_feedback_offered(ownCase, facts);
+			}
+			Window->set_address_feedback_offer(returned);
+		}
 		// [[BPR-2460]]. The viewer's own pull request, as read: Author's
 		// worktree row is judged against its host, repository, branches and
 		// head. The host is the read's own, github.com or a GHES host.

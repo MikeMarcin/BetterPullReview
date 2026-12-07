@@ -835,6 +835,12 @@ namespace bpr::qt {
 		/// under the title; Convert to draft in People.
 		void               set_draft_state_offer(std::optional<core::draft_state_change> aOffered);
 		[[nodiscard]] auto draft_state_offer() const noexcept -> std::optional<core::draft_state_change>;
+		/// \brief RFC-BPR-0122 ([[BPR-2105]]). Address feedback at the title
+		/// line's end, while the window offers it (the core's
+		/// `address_feedback_offered`). It starts no agent and sends nothing.
+		void               set_address_feedback_offered(bool aOffered);
+		void               set_address_feedback_dispatch(std::function<void()> aDispatch);
+		[[nodiscard]] auto address_feedback_button() const noexcept -> QAbstractButton*;
 		/// \brief [[BPR-1852]]. Where Ready for review and Convert to draft go.
 		/// Nothing is sent by the page.
 		void set_draft_state_dispatch(std::function<void(core::draft_state_change)> aDispatch);
@@ -1105,8 +1111,11 @@ namespace bpr::qt {
 		bool                                                ReviewersOffered = false;
 		/// [[BPR-1852]]. The draft chip before the title and, for its author,
 		/// Ready for review at the title line's end; Convert to draft in People.
-		draft_state_chip*                               DraftChip               = nullptr;
-		QPushButton*                                    ReadyForReview          = nullptr;
+		draft_state_chip* DraftChip      = nullptr;
+		QPushButton*      ReadyForReview = nullptr;
+		/// RFC-BPR-0122. Address feedback, after Ready for review.
+		QPushButton*                                    AddressFeedback = nullptr;
+		std::function<void()>                           AddressFeedbackDispatch;
 		QPushButton*                                    UpdateFromTarget        = nullptr;
 		QPushButton*                                    SuggestUpdateFromTarget = nullptr;
 		std::function<void(core::provider_snapshot_id)> UpdateFromTargetDispatch;

@@ -292,6 +292,7 @@ namespace {
 		bpr::app::command_line_option{ .Name = "attended-author-worktree" },
 		bpr::app::command_line_option{ .Name = "author-worktree-clone", .TakesValue = true },
 		bpr::app::command_line_option{ .Name = "author-clone-folder", .TakesValue = true },
+		bpr::app::command_line_option{ .Name = "address-feedback-worktree", .TakesValue = true },
 		bpr::app::command_line_option{ .Name = "attended-open-on-github" },
 		bpr::app::command_line_option{ .Name = "attended-open-settings" },
 		bpr::app::command_line_option{ .Name = "attended-preflight-look", .TakesValue = true },
@@ -5756,6 +5757,11 @@ namespace {
 	/// it to Settings' clone folders, as the author would, and uses the
 	/// worktree the row then finds.
 	std::string AttendedAuthorCloneFolder;
+	/// RFC-BPR-0122 ([[BPR-2105]]). With `--address-feedback-worktree`, a
+	/// folder a course made where the pull request's branch is (or is not)
+	/// checked out: the look presses Address feedback in the pull request's
+	/// header and names that folder when the window asks for it.
+	std::string AttendedAddressFeedbackWorktree;
 
 	/// \brief [[BPR-2460]]. One tick of the author-worktree look: the
 	/// viewer's own pull request, read from the fixture's host, with no
@@ -5812,6 +5818,10 @@ namespace {
 					item->setText(QString::fromStdString(AttendedAuthorCloneFolder));
 				}
 				aStage = 10;
+				return false;
+			}
+			if (!AttendedAddressFeedbackWorktree.empty()) {
+				aStage = 20;
 				return false;
 			}
 			if (AttendedAuthorWorktreeClone.empty()) {
@@ -5888,6 +5898,76 @@ namespace {
 								  << ":set-up-shown=" << (dialog->set_up_button()->isVisible() ? 1 : 0) << '\n';
 			dialog->use_button()->click();
 			aStage = 3;
+			return false;
+		}
+		case 20: {
+			// RFC-BPR-0122 ([[BPR-2105]]). Address feedback in the header: the
+			// Overview's title line and the Pull Request menu offer it.
+			auto* const page    = aWindow.overview_page();
+			auto* const address = page == nullptr ? nullptr : page->address_feedback_button();
+			auto* const action  = aWindow.address_feedback_action();
+			if (address == nullptr || action == nullptr || !address->isVisibleTo(page) || !action->isVisible()) {
+				return false;
+			}
+			QTextStream{ stdout } << "ATTENDED_ADDRESS_FEEDBACK_OFFERED:header=1:menu=1:mode=" << (aWindow.current_modality() == bpr::qt::review_modality::author ? "author" : "other")
+								  << '\n';
+			aWindow.set_author_folder_chooser([](const QString&, const QString&) { return QString::fromStdString(AttendedAddressFeedbackWorktree); });
+			address->click();
+			aStage = 21;
+			return false;
+		}
+		case 21:
+		case 23: {
+			if (worktree.Activity != bpr::core::worktree_activity::idle) {
+				return false;
+			}
+			if (aStage == 21 && worktree.Outcome && worktree.Outcome->Refusal != bpr::core::worktree_refusal::none) {
+				const auto reason = bpr::qt::author_worktree_notice_text(worktree).remove(QChar{ 0x200B });
+				aFinish(QStringLiteral("ATTENDED_ADDRESS_FEEDBACK_REFUSED:refusal=%1:mode=%2:feedback=%3:words=%4")
+							.arg(QString::fromUtf8(bpr::core::stable_name(worktree.Outcome->Refusal).data()))
+							.arg(aWindow.current_modality() == bpr::qt::review_modality::author ? QStringLiteral("author") : QStringLiteral("other"))
+							.arg(aWindow.showing_local_draft() ? 1 : 0)
+							.arg(reason.simplified()));
+				return true;
+			}
+			const auto& draft = aWindow.local_draft()->projection().Draft;
+			const auto  head  = aWindow.feedback_head_shown();
+			auto* const tabs  = aWindow.author_tabs();
+			if (!aWindow.showing_local_draft() || !draft || !draft->Association || tabs == nullptr || head.State == bpr::core::feedback_head_state::unobserved) {
+				return false;
+			}
+			auto* const feedback = aWindow.author_feedback_page();
+			auto* const state    = feedback->findChild<QLabel*>(QStringLiteral("workbenchFeedbackHeadState"));
+			auto* const detail   = feedback->findChild<QLabel*>(QStringLiteral("workbenchFeedbackHeadDetail"));
+			const auto  line     = QStringLiteral("location=%1:pull-request=%2/%3#%4:mode=%5:tab=%6:head=%7:words=%8 | %9")
+									   .arg(text(draft->Worktree.Location), text(draft->Association->Owner), text(draft->Association->Name))
+									   .arg(draft->Association->Number)
+									   .arg(aWindow.current_modality() == bpr::qt::review_modality::author ? QStringLiteral("author") : QStringLiteral("other"))
+									   .arg(tabs->tabText(tabs->currentIndex()))
+									   .arg(QString::fromUtf8(bpr::core::stable_name(head.State).data()))
+									   .arg(state->text(), detail->text().remove(QChar{ 0x200B }).simplified());
+			if (aStage == 23) {
+				aFinish(QStringLiteral("ATTENDED_ADDRESS_FEEDBACK_REOPENED:") + line);
+				return true;
+			}
+			QTextStream{ stdout } << "ATTENDED_ADDRESS_FEEDBACK_OPENED:" << line << '\n';
+			// Again, from the pull request: its draft is associated now, so
+			// it opens on Feedback without asking for a folder.
+			aWindow.set_author_folder_chooser([](const QString&, const QString&) { return QString{ }; });
+			aWindow.leave_local_draft();
+			aStage = 22;
+			return false;
+		}
+		case 22: {
+			if (aWindow.showing_local_draft() || !worktree.Associated) {
+				return false;
+			}
+			if (auto* const tabs = aWindow.author_tabs(); tabs != nullptr) {
+				tabs->setCurrentIndex(0);
+			}
+			aWindow.choose_modality(bpr::qt::review_modality::overview);
+			aWindow.overview_page()->address_feedback_button()->click();
+			aStage = 23;
 			return false;
 		}
 		default: {
@@ -13884,6 +13964,9 @@ auto main(int argc, char** argv) -> int
 		if (const auto folder = launch.value("--author-clone-folder"); folder.has_value()) {
 			AttendedAuthorCloneFolder = std::string{ *folder };
 		}
+		if (const auto folder = launch.value("--address-feedback-worktree"); folder.has_value()) {
+			AttendedAddressFeedbackWorktree = std::string{ *folder };
+		}
 		const auto attendedUpdateRenderRoot      = attendedUpdateConflict ? qEnvironmentVariable("BPR_ATTENDED_UPDATE_RENDER_ROOT") : QString{ };
 		fixtureOptions.InlineDrawerMergeConflict = attendedUpdateConflict;
 		if (!attendedUpdateRenderRoot.isEmpty()) {
@@ -14140,6 +14223,7 @@ auto main(int argc, char** argv) -> int
 			|| (attendedAuthorWorktree && (!attendedOpenPullRequest || attendedOpenOnGithub || attendedUpdateConflict))
 			|| (!AttendedAuthorWorktreeClone.empty() && !attendedAuthorWorktree)
 			|| (!AttendedAuthorCloneFolder.empty() && (!attendedAuthorWorktree || !AttendedAuthorWorktreeClone.empty()))
+			|| (!AttendedAddressFeedbackWorktree.empty() && (!attendedAuthorWorktree || !AttendedAuthorWorktreeClone.empty() || !AttendedAuthorCloneFolder.empty()))
 			|| (attendedUpdateConflict && (!attendedOpenPullRequest || attendedOpenOnGithub || fixtureName != "inline-drawer-v1"))
 			|| (attendedOpenSettings && (!attendedLaunch || attendedOpenFile.has_value() || attendedOpenPullRequest))
 			|| (attendedPreflightLook.has_value()

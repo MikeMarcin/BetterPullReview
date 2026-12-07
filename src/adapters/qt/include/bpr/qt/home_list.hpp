@@ -296,6 +296,9 @@ namespace bpr::qt {
 		/// ignored row to be unignored: Delete or Backspace on it, or an
 		/// ignored row's Unignore. The item says which it is.
 		void set_ignore_dispatch(std::function<void(const core::queue_item&)> aDispatch);
+		/// \brief RFC-BPR-0122 ([[BPR-2105]]). A Returned row's Address
+		/// feedback, its own button on hover and focus.
+		void set_address_feedback_dispatch(std::function<void(const core::queue_item&)> aDispatch);
 		/// \brief [[BPR-1338]]. A queue row's Open on GitHub, from its icon button.
 		void set_page_dispatch(std::function<void(const core::queue_item&)> aDispatch);
 		/// \brief [[BPR-1338]]. The icon and tooltip every queue row's Open on
@@ -568,6 +571,8 @@ namespace bpr::qt {
 		home_row_view*                               IgnoredView   = nullptr;
 		home_row_action*                             IgnoredAction = nullptr;
 		std::function<void(const core::queue_item&)> IgnoreDispatch;
+		/// RFC-BPR-0122. A Returned row's Address feedback.
+		std::function<void(const core::queue_item&)> AddressFeedbackDispatch;
 		QLabel*                                      EmptySentence    = nullptr;
 		QLabel*                                      FilteredSentence = nullptr;
 		/// [[BPR-1865]]. The filter, what it found and what it holds open.

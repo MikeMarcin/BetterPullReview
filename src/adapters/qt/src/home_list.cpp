@@ -893,6 +893,21 @@ namespace bpr::qt {
 				PageDispatch(*item);
 			}
 		});
+		// RFC-BPR-0122 ([[BPR-2105]]). A Returned row of mine says Address
+		// feedback on hover and focus; the row's menu has it too. Ignored's
+		// list has its own labelled action, Unignore.
+		if (&aView != IgnoredView) {
+			auto* const address = new home_row_action{ aView, home_address_feedback_text() };
+			address->setObjectName(QStringLiteral("homeRowAddressFeedbackButton"));
+			address->set_trigger([this, view = &aView](const int aRow) {
+				if (!AddressFeedbackDispatch || view->model() == nullptr) {
+					return;
+				}
+				if (const auto item = item_of(*view, view->model()->index(aRow, 0, view->rootIndex())); item.has_value() && !item->Ignored) {
+					AddressFeedbackDispatch(*item);
+				}
+			});
+		}
 		aView.setContextMenuPolicy(Qt::CustomContextMenu);
 		connect(&aView, &QWidget::customContextMenuRequested, this, [this, view = &aView](const QPoint& aPosition) {
 			const auto index = view->indexAt(aPosition);
@@ -1000,6 +1015,11 @@ namespace bpr::qt {
 	void home_list::set_recent_page_dispatch(std::function<void(int aRow)> aDispatch)
 	{
 		RecentPageDispatch = std::move(aDispatch);
+	}
+
+	void home_list::set_address_feedback_dispatch(std::function<void(const core::queue_item&)> aDispatch)
+	{
+		AddressFeedbackDispatch = std::move(aDispatch);
 	}
 
 	void home_list::set_ignore_dispatch(std::function<void(const core::queue_item&)> aDispatch)

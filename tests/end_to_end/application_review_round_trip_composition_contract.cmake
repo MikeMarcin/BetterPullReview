@@ -2851,8 +2851,15 @@ function(bpr_verify_full_application_digest source_variable)
 	# repository, number, branches and head), for Author's worktree row.
 	# Read-only: no provider, grant, admission, mutation branch, publication
 	# or source-inventory change.
+	# [[BPR-2105]] reseal: present_draft_state_offer also tells the window
+	# whether the viewer's own pull request is Returned
+	# (core::address_feedback_offered over the accepted snapshot's waiting
+	# facts and the read's unresolved conversations), for Address feedback;
+	# main.cpp gains the attended --address-feedback-worktree course. Read-
+	# only: no provider, grant, admission, mutation branch or publication
+	# change.
 	set(bpr_expected_full_application_digest
-        "eebafb647f7fcb07d7bb14cb03c4c808395e62ac3dcdd0634866c3756a5706e7"
+        "14dc12acdf3312b72c27699919b86951fbde4281bf8d5a2e97fdca1a982479f9"
 	)
     if(NOT bpr_full_application_digest STREQUAL
         bpr_expected_full_application_digest
@@ -4408,8 +4415,11 @@ function(bpr_verify_app_source_tree app_source_root)
 	# under BPR_BUILD_TESTING; the tests-off lane and completion lane are
 	# unchanged. No grant, provider, transport, mutation or publication
 	# change; the other two digests are unchanged.
+	# [[BPR-2105]] reseal: github_application.cpp and main.cpp change as the
+	# full application digest above says. No grant, provider, transport,
+	# mutation or publication change; the mutation branch is unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "cbc9af0ad8861604125762cac364c3e5a45604ec41bdc3e8e5406204d2a3a2ce"
+        "9b870f12a3d53158599b49903ed40e702adf2ea9589dd01ce394bc67fce5fde2"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

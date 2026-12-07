@@ -401,6 +401,29 @@ A remembered worktree is checked before it is reopened: if its folder is gone
 or it is on another branch, the row says so in plain words and the clones are
 looked in again.
 
+### Address feedback
+
+A pull request the viewer authored that is **Returned** (a reviewer's change
+request stands, or an unresolved review conversation's latest comment is
+someone else's) offers **Address feedback** on its Home row (on hover and
+focus, and in the row's menu) and at the end of its Overview title line and in
+Pull Request > Address Feedback, decided from the same facts
+(RFC-BPR-0122, [[BPR-2105]]). Nobody else's pull request offers it. It is an
+ordinary control: it starts no agent and sends nothing to GitHub.
+
+With a local draft already associated with the pull request it opens that
+draft in Author on its **Feedback** tab. With none it asks for the folder
+where the branch is checked out, through the same chooser as Choose
+Existing…, and judges it exactly as Choose Existing… does; an accepted folder's
+draft opens on Feedback, and a refused one leaves the reason in Author. The
+Feedback tab, shown only for a draft associated with a pull request, says how
+the worktree's branch stands to the pull request: **At the pull request's
+head** or **Ahead of the pull request**, naming the commits, or, when it is
+behind, apart, or lacks the pull request's head, a recovery task naming both
+commits. Nothing moves a branch or fetches to make them agree, and opening
+changes nothing in the worktree. The Feedback tab's items are RFC-BPR-0122's
+next card ([[BPR-2106]]).
+
 ## Explicit non-goals
 
 - Creating, changing PR metadata other than the explicitly previewed description body, review requests chosen in People and the author's draft state, merging, closing, or rebasing pull requests.

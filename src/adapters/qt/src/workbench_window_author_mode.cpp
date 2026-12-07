@@ -164,6 +164,10 @@ namespace bpr::qt {
 		}
 		// The checklist's worktree row and its headline's number follow it.
 		present_author_mode();
+		// RFC-BPR-0122. A press of Address feedback waiting for this pull
+		// request, and the Feedback tab's head before GitHub's branch is read.
+		follow_address_feedback();
+		present_author_feedback();
 	}
 
 	void workbench_window::present_author_ask()
@@ -432,6 +436,8 @@ namespace bpr::qt {
 				LocalDraft->local_changes()->push_button()->click();
 			}
 		};
+		// RFC-BPR-0122 ([[BPR-2105]]). Feedback and Address feedback.
+		build_author_feedback_page();
 	}
 
 	void workbench_window::set_author_description_editable(const bool aEditable)
@@ -465,6 +471,12 @@ namespace bpr::qt {
 		AuthorApplying = true;
 		if (aIndex == author_workflow_tab) {
 			TrayPages->setCurrentWidget(AuthorWorkflowHolder);
+			if (CommentsTools != nullptr) {
+				CommentsTools->hide();
+			}
+		} else if (aIndex == author_feedback_tab && AuthorFeedbackPage != nullptr) {
+			// RFC-BPR-0122. Feedback, Author's own page as Workflow is.
+			TrayPages->setCurrentWidget(AuthorFeedbackPage);
 			if (CommentsTools != nullptr) {
 				CommentsTools->hide();
 			}
@@ -700,10 +712,13 @@ namespace bpr::qt {
 		apply_drawer_tabs();
 		if (authoring && DrawerTabs.Context == core::drawer_context::code) {
 			show_author_tab(AuthorTabs->currentIndex());
-		} else if (TrayPages != nullptr && TrayTabs != nullptr && TrayPages->currentWidget() == AuthorWorkflowHolder) {
+		} else if (TrayPages != nullptr && TrayTabs != nullptr
+				   && (TrayPages->currentWidget() == AuthorWorkflowHolder || (AuthorFeedbackPage != nullptr && TrayPages->currentWidget() == AuthorFeedbackPage))) {
 			present_tray_tab(TrayTabs->currentIndex());
 		}
 		present_author_description_offer();
+		present_author_feedback();
+		present_address_feedback_offer();
 		// Overview: a local draft has no Status tab until its pull request exists.
 		if (OverviewPage != nullptr && OverviewPage->status_drawer() != nullptr) {
 			const auto unlinked = LocalDraftShown && !local_linked(*LocalDraft);

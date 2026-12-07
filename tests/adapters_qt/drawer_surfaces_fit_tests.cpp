@@ -1110,11 +1110,16 @@ namespace {
 						}
 					}
 					auto* const tabs = window.author_tabs();
-					expect(tabs != nullptr && tabs->isVisible() && tabs->count() == 3, "Author's tabs show" + at);
+					// RFC-BPR-0122. Feedback is the fourth, shown only for a draft
+					// associated with a pull request (judged below).
+					expect(tabs != nullptr && tabs->isVisible() && tabs->count() == 4 && !tabs->isTabVisible(3), "Author's tabs show, without Feedback" + at);
 					if (local) {
 						expect(window.local_draft()->workflow()->external_publisher()->isVisible(), "the publisher choice shows on the local draft" + at);
 					}
 					for (int index = 0; index < tabs->count(); ++index) {
+						if (!tabs->isTabVisible(index)) {
+							continue;
+						}
 						tabs->setCurrentIndex(index);
 						settle();
 						const auto where = "Author's " + tabs->tabText(index).toStdString() + at;
@@ -1167,6 +1172,45 @@ namespace {
 						expect(area->push_command()->isVisibleTo(drawer) && area->copy_button()->isVisibleTo(drawer), "Show command shows the publish steps' push with Copy" + at);
 						require_drawer(*drawer, "Author's Workflow with the publish steps' push shown" + at);
 						save(window, QStringLiteral("author-workflow-publication-push-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+						// RFC-BPR-0122 ([[BPR-2105]]). The draft associated with its
+						// pull request: Feedback, with the longest words it says,
+						// a diverged branch's recovery naming both commits.
+						{
+							auto associated   = workflow_draft();
+							auto draft        = *associated.Draft;
+							draft.Association = core::local_draft_association{ .Host    = "github.com",
+																			   .Owner   = "synthetic-owner",
+																			   .Name    = "synthetic-repository",
+																			   .Number  = 4096U,
+																			   .HeadRef = draft.Branch };
+							associated.Draft  = draft;
+							window.present_local_draft(associated);
+							auto apart            = changes;
+							apart.Status.Head     = oid('d');
+							apart.Status.Branch   = draft.Branch;
+							apart.Hosted.Observed = true;
+							apart.Hosted.Tip      = oid('e');
+							apart.Hosted.TipKnown = true;
+							apart.Hosted.Ahead    = 2U;
+							apart.Hosted.Behind   = 3U;
+							apart.Push.State      = core::local_push_state::diverged;
+							apart.Push.Offered    = false;
+							window.present_local_changes(apart);
+							window.choose_modality(qt::review_modality::author);
+							settle();
+							expect(tabs->isTabVisible(3) && tabs->tabText(3) == QStringLiteral("Feedback"), "an associated draft has Feedback" + at);
+							tabs->setCurrentIndex(3);
+							settle();
+							expect(window.feedback_head_shown().State == core::feedback_head_state::diverged && window.author_feedback_page()->isVisibleTo(drawer),
+								   "Feedback shows the diverged branch's recovery" + at);
+							require_drawer(*drawer, "Author's Feedback with a recovery task" + at);
+							save(window, QStringLiteral("author-feedback-diverged-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+							tabs->setCurrentIndex(0);
+							window.present_local_draft(workflow_draft());
+							window.present_local_changes(changes);
+							settle();
+							expect(!tabs->isTabVisible(3), "a draft not on GitHub has no Feedback" + at);
+						}
 						// The local draft in Review: Comments (its notes), Tour and Agent.
 						window.choose_modality(qt::review_modality::review);
 						settle();
@@ -1250,7 +1294,7 @@ namespace {
 				const auto  at     = std::string{ " " } + name + " at " + std::to_string(width);
 				auto* const tabs   = window.author_tabs();
 				auto* const drawer = window.conversations_drawer();
-				expect(tabs != nullptr && tabs->isVisible() && tabs->count() == 3, "Author's tabs show" + at);
+				expect(tabs != nullptr && tabs->isVisible() && tabs->count() == 4 && !tabs->isTabVisible(3), "Author's tabs show, without Feedback" + at);
 				tabs->setCurrentIndex(1);
 				settle();
 				expect(window.tour_drawer_content() == core::tour_drawer_content::invitation && window.tour_invitation()->isVisibleTo(drawer), "Author's Tour tab invites the author with no tour to prepare one" + at);
@@ -1261,6 +1305,9 @@ namespace {
 				// Its siblings: every wrapped sentence the Workflow, Tour and
 				// Agent tabs show is whole and below the tabs.
 				for (int index = 0; index < tabs->count(); ++index) {
+					if (!tabs->isTabVisible(index)) {
+						continue;
+					}
 					tabs->setCurrentIndex(index);
 					settle();
 					const auto where   = "Author's " + tabs->tabText(index).toStdString() + at;

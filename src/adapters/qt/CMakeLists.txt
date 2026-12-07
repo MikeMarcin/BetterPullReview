@@ -22,6 +22,7 @@ add_library(
         src/report_tally_view.cpp
         src/application_menu_wording.cpp
         src/workbench_window_author_mode.cpp
+        src/workbench_window_address_feedback.cpp
         src/author_description_editor.cpp
         src/local_draft_parts.cpp
         src/anchored_tooltip.cpp

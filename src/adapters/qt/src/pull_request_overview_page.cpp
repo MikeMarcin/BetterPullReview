@@ -249,6 +249,21 @@ namespace bpr::qt {
 		ReadyForReview->setToolTip(QStringLiteral("Mark this pull request ready for review on GitHub"));
 		ReadyForReview->hide();
 		titleRow->addWidget(ReadyForReview, 0, Qt::AlignTop);
+		// RFC-BPR-0122 ([[BPR-2105]]). For its author, when a reviewer is
+		// waiting on them, Address feedback ends the same line: an ordinary
+		// control that opens their worktree on Feedback and starts no agent.
+		AddressFeedback = new QPushButton{ QStringLiteral("Address feedback"), main };
+		AddressFeedback->setObjectName(QStringLiteral("overviewAddressFeedback"));
+		AddressFeedback->setAccessibleName(QStringLiteral("Address feedback"));
+		AddressFeedback->setAccessibleDescription(QStringLiteral("Opens your worktree for this pull request on its Feedback; nothing changes on GitHub and no agent starts"));
+		AddressFeedback->setToolTip(QStringLiteral("Open your worktree for this pull request on Feedback. Nothing changes on GitHub."));
+		AddressFeedback->hide();
+		titleRow->addWidget(AddressFeedback, 0, Qt::AlignTop);
+		connect(AddressFeedback, &QPushButton::clicked, this, [this] {
+			if (AddressFeedbackDispatch) {
+				AddressFeedbackDispatch();
+			}
+		});
 		headerLayout->addLayout(titleRow);
 
 		Summary = new QLabel{ main };
@@ -1191,5 +1206,22 @@ namespace bpr::qt {
 		Veils.Roster->set_announces(false);
 		Veils.Roster->set_words_beside(true);
 		clear();
+	}
+
+	void pull_request_overview_page::set_address_feedback_offered(const bool aOffered)
+	{
+		if (AddressFeedback != nullptr && AddressFeedback->isVisibleTo(this) != aOffered) {
+			AddressFeedback->setVisible(aOffered);
+		}
+	}
+
+	void pull_request_overview_page::set_address_feedback_dispatch(std::function<void()> aDispatch)
+	{
+		AddressFeedbackDispatch = std::move(aDispatch);
+	}
+
+	auto pull_request_overview_page::address_feedback_button() const noexcept -> QAbstractButton*
+	{
+		return AddressFeedback;
 	}
 }

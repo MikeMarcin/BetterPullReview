@@ -29,6 +29,9 @@ namespace bpr::qt {
 	/// shared by the row's menu and the ignored row's own button.
 	[[nodiscard]] auto home_ignore_text() -> QString;
 	[[nodiscard]] auto home_unignore_text() -> QString;
+	/// \brief RFC-BPR-0122 ([[BPR-2105]]). The words of a Returned row's
+	/// Address feedback, its own button's and the row menu's.
+	[[nodiscard]] auto home_address_feedback_text() -> QString;
 
 	/// \brief The attention colour group for a bucket, independent of Home ownership placement.
 	[[nodiscard]] auto home_group_of(core::attention_bucket aBucket) noexcept -> home_group;

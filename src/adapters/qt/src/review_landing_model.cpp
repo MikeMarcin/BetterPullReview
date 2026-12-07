@@ -2,6 +2,8 @@
 
 #include "bpr/qt/home_row_delegate.hpp"
 
+#include "bpr/core/address_feedback.hpp"
+
 #include <QDateTime>
 #include <QList>
 #include <QLocale>
@@ -169,6 +171,11 @@ namespace bpr::qt {
 	auto home_unignore_text() -> QString
 	{
 		return QStringLiteral("Unignore");
+	}
+
+	auto home_address_feedback_text() -> QString
+	{
+		return QStringLiteral("Address feedback");
 	}
 
 	auto home_identity(const core::queue_item& aItem) -> QString
@@ -823,9 +830,17 @@ namespace bpr::qt {
 			// [[BPR-1683]]. An ignored row's own action, on hover and focus.
 			// [[BPR-2217]]. Seen and Approve again are the review's, not the
 			// row's (owner, 2026-11-16).
-			return item->Ignored ? home_unignore_text() : QString{ };
+			// RFC-BPR-0122 ([[BPR-2105]]). A Returned row of mine: Address feedback.
+			if (item->Ignored) {
+				return home_unignore_text();
+			}
+			return core::address_feedback_offered(*item) ? home_address_feedback_text() : QString{ };
 		case home_row_role::row_action_tip:
-			return item->Ignored ? QStringLiteral("Puts this pull request back in its section; nothing changes on GitHub") : QString{ };
+			if (item->Ignored) {
+				return QStringLiteral("Puts this pull request back in its section; nothing changes on GitHub");
+			}
+			return core::address_feedback_offered(*item) ? QStringLiteral("Opens your worktree for this pull request on Feedback; nothing changes on GitHub and no agent starts")
+														 : QString{ };
 		case home_row_role::time:
 		case home_row_role::progress:
 			return QString{ };

@@ -1944,6 +1944,36 @@ namespace {
 		answer = QStringLiteral("/work/engine");
 		row("authorChooseWorktree")->click();
 		expect(titles.size() == 2 && chosen == std::vector<std::string>{ "/work/engine" }, "the folder named goes to the host");
+
+		// RFC-BPR-0122 ([[BPR-2105]]). Address feedback in the header: shown
+		// only while offered; with no draft it asks for the folder with the
+		// same chooser, and with one it opens that draft, asking nothing.
+		{
+			auto* const page   = aWindow.overview_page();
+			auto* const button = page->address_feedback_button();
+			auto* const action = aWindow.address_feedback_action();
+			expect(button != nullptr && !button->isVisibleTo(page) && action != nullptr && !action->isVisible(), "Address feedback is not offered until the host says so");
+			aWindow.set_address_feedback_offer(true);
+			expect(button->isVisibleTo(page) && button->text() == QStringLiteral("Address feedback") && action->isVisible() && action->isEnabled(),
+				   "offered, it ends the Overview's title line and is in the Pull Request menu");
+			answer = QString{ };
+			button->click();
+			expect(titles.size() == 3 && chosen.size() == 1 && opened.empty(), "with no draft it asks for the folder; cancelled, nothing is chosen");
+			answer = QStringLiteral("/work/feedback");
+			action->trigger();
+			expect(titles.size() == 4 && chosen.back() == "/work/feedback" && opened.empty(), "the folder named goes to the host to be judged");
+			auto associated       = worktree;
+			associated.Associated = core::local_draft_id{ std::string(32U, 'f') };
+			aWindow.present_author_worktree(associated);
+			process_events();
+			button->click();
+			expect(titles.size() == 4 && opened == std::vector<std::string>{ std::string(32U, 'f') }, "with a draft associated it opens that draft and asks for no folder");
+			opened.clear();
+			aWindow.set_address_feedback_offer(false);
+			expect(!button->isVisibleTo(page) && !action->isVisible(), "withdrawn, neither shows");
+			aWindow.present_author_worktree(worktree);
+			process_events();
+		}
 		worktree.Activity = core::worktree_activity::reading;
 		worktree.Offer    = { };
 		aWindow.present_author_worktree(worktree);
@@ -2245,8 +2275,11 @@ namespace {
 		expect(window.author_tabs() != nullptr && window.author_tabs()->isVisibleTo(drawer) && window.author_tabs()->currentIndex() == 0 && window.author_tabs()->tabText(0) == QStringLiteral("Workflow")
 				   && !window.tray_tabs()->isVisibleTo(drawer) && window.local_draft()->workflow_page()->isVisibleTo(drawer),
 			   "Author's drawer opens on Workflow, its first tab");
-		expect(window.author_tabs()->count() == 3 && window.author_tabs()->tabText(1) == QStringLiteral("Tour") && window.author_tabs()->tabText(2) == QStringLiteral("Agent"),
-			   "Workflow, Tour and Agent: there is no Notes tab");
+		// RFC-BPR-0122: Feedback is the fourth, hidden unless the draft is
+		// associated with a pull request.
+		expect(window.author_tabs()->count() == 4 && window.author_tabs()->tabText(1) == QStringLiteral("Tour") && window.author_tabs()->tabText(2) == QStringLiteral("Agent")
+				   && window.author_tabs()->tabText(3) == QStringLiteral("Feedback") && !window.author_tabs()->isTabVisible(3),
+			   "Workflow, Tour and Agent, Feedback hidden: there is no Notes tab");
 		auto* const handoff = window.local_draft()->create_button();
 		expect(handoff->isVisibleTo(&window) && handoff->text() == QStringLiteral("Publish update…") && !handoff->isEnabled(), "the handoff is Publish update…, waiting for a worktree");
 		auto* const ask = window.findChild<QWidget*>(QStringLiteral("workbenchAuthorAsk"));

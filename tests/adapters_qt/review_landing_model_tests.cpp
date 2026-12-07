@@ -756,6 +756,37 @@ namespace {
 		expect(row.data(Qt::AccessibleDescriptionRole).toString() == QStringLiteral("Opened by octocat. ") + qt::home_why_sentence(requested) + QStringLiteral(" Requested"),
 			   "a row describes itself as it is drawn");
 	}
+	/// RFC-BPR-0122 ([[BPR-2105]]). A Returned row of mine offers Address
+	/// feedback as its own labelled action; nobody else's row does.
+	void test_a_returned_row_offers_address_feedback()
+	{
+		auto mine                          = item(3, core::attention_bucket::new_comments_or_author_replies, core::queue_membership{ .Role = core::github_role::author, .Authored = true });
+		mine.Facts.Draft                   = false;
+		mine.Facts.Waiting.AwaitingReply   = 2U;
+		auto quiet                         = mine;
+		quiet.Ref                          = ref(4);
+		quiet.Facts.Waiting.AwaitingReply  = 0U;
+		auto theirs                        = item(5, core::attention_bucket::new_comments_or_author_replies, core::queue_membership{ .Role = core::github_role::reviewer });
+		theirs.Facts.Waiting.AwaitingReply = 2U;
+		auto ignored                       = mine;
+		ignored.Ref                        = ref(6);
+		ignored.Ignored                    = true;
+		qt::review_landing_model model;
+		model.apply(std::array{ mine, quiet, theirs, ignored });
+		const auto action = [&model](const std::int64_t aNumber) {
+			for (auto row = 0; row < model.rowCount(); ++row) {
+				if (model.index(row).data(qt::home_row_role::identity).toString().endsWith(QStringLiteral("#%1").arg(aNumber))) {
+					return model.index(row).data(qt::home_row_role::row_action).toString();
+				}
+			}
+			return QStringLiteral("<missing>");
+		};
+		expect(action(3) == qt::home_address_feedback_text() && action(3) == QStringLiteral("Address feedback"), "a Returned row of mine says Address feedback");
+		expect(action(4).isEmpty(), "a row of mine that is not Returned offers nothing");
+		expect(action(5).isEmpty(), "a pull request I did not author offers none");
+		expect(action(6) == qt::home_unignore_text(), "an ignored row keeps Unignore");
+	}
+
 	void test_waiting_blockers_and_quiet_filters()
 	{
 		auto waiting                         = item(31, core::attention_bucket::authored_awaiting_reviewer_action, { .Authored = true });
@@ -961,6 +992,7 @@ auto main(int argc, char** argv) -> int
 	test_a_large_queue_filter_emits_one_bounded_change();
 	test_switching_directly_between_alternate_sorts_reorders();
 	test_home_rows_say_why_in_projected_facts();
+	test_a_returned_row_offers_address_feedback();
 	test_waiting_blockers_and_quiet_filters();
 	test_restored_partial_check_reason_is_last_known();
 	test_change_facts_text();

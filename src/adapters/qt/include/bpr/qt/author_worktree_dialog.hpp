@@ -2,6 +2,7 @@
 #define BPR_SRC_ADAPTERS_QT_INCLUDE_BPR_QT_AUTHOR_WORKTREE_DIALOG_HPP
 
 #include "bpr/application/author_worktree.hpp"
+#include "bpr/core/address_feedback.hpp"
 
 #include <QDialog>
 #include <QString>
@@ -62,6 +63,17 @@ namespace bpr::qt {
 	[[nodiscard]] auto author_worktree_refusal_text(const application::author_worktree_outcome& aOutcome, const core::pull_request_checkout& aPullRequest) -> QString;
 	/// \brief The same for a clone that gives no plan.
 	[[nodiscard]] auto author_worktree_refusal_text(core::worktree_refusal aRefusal, const core::pull_request_checkout& aPullRequest) -> QString;
+
+	/// \brief RFC-BPR-0122 ([[BPR-2105]]). How the worktree stands to the pull
+	/// request it answers, in the author's words: a short state and the
+	/// sentence under it. Equal and ahead are labelled; behind, diverged and a
+	/// missing head are a recovery task naming both commits.
+	struct feedback_head_words
+	{
+		QString State;
+		QString Detail;
+	};
+	[[nodiscard]] auto feedback_head_words_of(const core::feedback_head& aHead, const QString& aBranch) -> feedback_head_words;
 
 	/// \brief The same words for a drawer's label: a zero-width break after
 	/// each path and name separator and inside any long unbroken run, so a

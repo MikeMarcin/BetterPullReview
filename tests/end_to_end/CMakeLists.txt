@@ -3039,6 +3039,27 @@ if(TARGET Git::Git)
             ENVIRONMENT "${bpr_public_path_fixture_environment}"
             PASS_REGULAR_EXPRESSION "AUTHOR_WORKTREE_PUBLIC_PATH_OK"
     )
+
+    # RFC-BPR-0122 ([[BPR-2105]]). Address feedback in a Returned pull
+    # request's header, on real worktrees: matching and ahead open the
+    # associated draft on Feedback with the head labelled (and again without a
+    # folder); behind and diverged are recovery tasks naming both commits; the
+    # wrong branch and repository are refused; no worktree changes.
+    bpr_add_network_isolated_test(
+        NAME application_address_feedback_public_path
+        COMMAND
+            Python3::Interpreter
+            "${CMAKE_CURRENT_SOURCE_DIR}/address_feedback_public_path.py"
+            $<TARGET_FILE:app_better_pull_review>
+            "$<TARGET_FILE:Git::Git>"
+    )
+    set_tests_properties(
+        application_address_feedback_public_path
+        PROPERTIES
+            TIMEOUT 900
+            ENVIRONMENT "${bpr_public_path_fixture_environment}"
+            PASS_REGULAR_EXPRESSION "ADDRESS_FEEDBACK_PUBLIC_PATH_OK"
+    )
 endif()
 
 bpr_add_network_isolated_test(
