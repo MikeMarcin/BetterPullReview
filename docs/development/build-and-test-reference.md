@@ -1495,7 +1495,9 @@ the NIST CAVP SHA vectors as a pinned, verified archive
 (`cmake/BprHashEvaluationProvider.cmake`) and uses the product's own
 sha1collisiondetection ([[BPR-1450]]) and HACL* SHA-2 ([[BPR-1451]]) targets,
 comparing them with the core hashes, the platform hashes and
-`QCryptographicHash`. The product links none of the harness; with the option off,
+`QCryptographicHash`. The platform hash is CommonCrypto on macOS and, on
+Linux, the system libcrypto's EVP digests ([[BPR-1449]]; configure needs its
+development files, `libssl-dev` on Ubuntu). The product links none of the harness; with the option off,
 nothing is acquired. Measure in an optimized tree of its own, one row at a time,
 on a machine that is otherwise idle:
 

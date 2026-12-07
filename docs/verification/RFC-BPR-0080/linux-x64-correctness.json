@@ -1,0 +1,656 @@
+{
+ "schema": "bpr.hash-evaluation.v1",
+ "rfc": "RFC-BPR-0080",
+ "card": "BPR-1449",
+ "revision": "0ab3df6821bdfe7ff18aa832ae47ef2fd274ec10",
+ "dirty": false,
+ "seed": 20261013,
+ "machine": {
+  "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "machine": "x86_64",
+  "python": "3.13.15",
+  "git": "git version 2.53.0",
+  "load_average": "0.82 0.89 2.20 1/420 178009",
+  "cpu": "Intel(R) Core(TM) i9-10900KF CPU @ 3.70GHz",
+  "sha_extensions": {
+   "sha_ni": false,
+   "sha1": false,
+   "sha2": false
+  },
+  "simd": {
+   "avx2": true,
+   "avx": true,
+   "ssse3": true,
+   "bmi1": true,
+   "bmi2": true
+  },
+  "logical_cpus": "20",
+  "os": "Ubuntu 26.04 LTS (kernel 6.18.33.2-microsoft-standard-WSL2)",
+  "libcrypto": "OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)"
+ },
+ "build": {
+  "build_type": "Release",
+  "cxx_compiler": "/usr/bin/c++",
+  "cxx_compiler_version": "c++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+  "cxx_flags": "",
+  "cxx_flags_release": "-O3 -DNDEBUG",
+  "c_flags_release": "-O3 -DNDEBUG",
+  "osx_architectures": ""
+ },
+ "phases": {
+  "correctness": {
+   "kat": {
+    "exit": 0,
+    "seconds": 0.7,
+    "lines": [
+     {
+      "command": "kat",
+      "group": "sha1",
+      "arm": "core",
+      "cases": 233,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "kat",
+      "group": "sha1",
+      "arm": "first-party-block",
+      "cases": 233,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "kat",
+      "group": "sha1",
+      "arm": "sha1dc",
+      "cases": 233,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "kat",
+      "group": "sha1",
+      "arm": "libcrypto",
+      "cases": 233,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "kat",
+      "group": "sha1",
+      "arm": "qt",
+      "cases": 233,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "kat",
+      "group": "sha256",
+      "arm": "core",
+      "cases": 233,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "kat",
+      "group": "sha256",
+      "arm": "hacl",
+      "cases": 233,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "kat",
+      "group": "sha256",
+      "arm": "libcrypto",
+      "cases": 233,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "kat",
+      "group": "sha256",
+      "arm": "qt",
+      "cases": 233,
+      "mismatches": 0,
+      "first_mismatch": ""
+     }
+    ]
+   },
+   "chunking": {
+    "exit": 0,
+    "seconds": 0.1,
+    "lines": [
+     {
+      "command": "chunking",
+      "group": "sha1",
+      "arm": "baseline-vs-platform",
+      "cases": 133,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "chunking",
+      "group": "sha1",
+      "arm": "core",
+      "cases": 335,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "chunking",
+      "group": "sha1",
+      "arm": "first-party-block",
+      "cases": 335,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "chunking",
+      "group": "sha1",
+      "arm": "sha1dc",
+      "cases": 335,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "chunking",
+      "group": "sha1",
+      "arm": "libcrypto",
+      "cases": 335,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "chunking",
+      "group": "sha1",
+      "arm": "qt",
+      "cases": 335,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "chunking",
+      "group": "sha256",
+      "arm": "baseline-vs-platform",
+      "cases": 133,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "chunking",
+      "group": "sha256",
+      "arm": "core",
+      "cases": 335,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "chunking",
+      "group": "sha256",
+      "arm": "hacl",
+      "cases": 335,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "chunking",
+      "group": "sha256",
+      "arm": "libcrypto",
+      "cases": 335,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "chunking",
+      "group": "sha256",
+      "arm": "qt",
+      "cases": 335,
+      "mismatches": 0,
+      "first_mismatch": ""
+     }
+    ]
+   },
+   "collision": {
+    "exit": 0,
+    "seconds": 0.0,
+    "lines": [
+     {
+      "command": "collision",
+      "input": "SHAttered",
+      "bytes": [
+       422435,
+       422435
+      ],
+      "contents_differ": true,
+      "plain_sha1": [
+       "38762cf7f55934b34d179ae6a4c80cadccbb7f0a",
+       "38762cf7f55934b34d179ae6a4c80cadccbb7f0a"
+      ],
+      "plain_collides": true,
+      "sha1dc_detected": [
+       true,
+       true
+      ],
+      "sha1dc_digest_equals_plain": true,
+      "blob_ids": [
+       "ba9aaa145ccd24ef760cf31c74d8f7ca1a2e47b0",
+       "b621eeccd5c7edac9b7dcba35a8d5afd075e24f2"
+      ],
+      "blob_sha1dc_detected": [
+       false,
+       false
+      ],
+      "core_refused": [
+       true,
+       true
+      ]
+     },
+     {
+      "command": "collision",
+      "input": "SHA-mbles",
+      "bytes": [
+       640,
+       640
+      ],
+      "contents_differ": true,
+      "plain_sha1": [
+       "8ac60ba76f1999a1ab70223f225aefdc78d4ddc0",
+       "8ac60ba76f1999a1ab70223f225aefdc78d4ddc0"
+      ],
+      "plain_collides": true,
+      "sha1dc_detected": [
+       true,
+       true
+      ],
+      "sha1dc_digest_equals_plain": true,
+      "blob_ids": [
+       "5a7c30e97646c66422abe0a9793a5fcb9f1cf8d6",
+       "fe39178400a7ebeedca8ccfd0f3a64ceecdb9cda"
+      ],
+      "blob_sha1dc_detected": [
+       false,
+       false
+      ],
+      "core_refused": [
+       true,
+       true
+      ]
+     },
+     {
+      "command": "collision",
+      "input": "sha1_reducedsha_coll.bin",
+      "bytes": 128,
+      "sha1dc_detected": false,
+      "sha1dc_reduced_round_detected": true
+     },
+     {
+      "command": "collision",
+      "satisfied": true
+     }
+    ]
+   },
+   "differential": {
+    "exit": 0,
+    "seconds": 121.8,
+    "lines": [
+     {
+      "command": "differential",
+      "group": "sha1",
+      "seed": 20261013,
+      "inputs": 2304,
+      "bytes": 1420217882
+     },
+     {
+      "command": "differential",
+      "group": "sha1",
+      "arm": "baseline-vs-platform",
+      "cases": 2304,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "differential",
+      "group": "sha1",
+      "arm": "core",
+      "cases": 4608,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "differential",
+      "group": "sha1",
+      "arm": "first-party-block",
+      "cases": 4608,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "differential",
+      "group": "sha1",
+      "arm": "sha1dc",
+      "cases": 4608,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "differential",
+      "group": "sha1",
+      "arm": "libcrypto",
+      "cases": 4608,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "differential",
+      "group": "sha1",
+      "arm": "qt",
+      "cases": 4608,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "differential",
+      "group": "sha256",
+      "seed": 20261013,
+      "inputs": 2304,
+      "bytes": 1416089461
+     },
+     {
+      "command": "differential",
+      "group": "sha256",
+      "arm": "baseline-vs-platform",
+      "cases": 2304,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "differential",
+      "group": "sha256",
+      "arm": "core",
+      "cases": 4608,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "differential",
+      "group": "sha256",
+      "arm": "hacl",
+      "cases": 4608,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "differential",
+      "group": "sha256",
+      "arm": "libcrypto",
+      "cases": 4608,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "differential",
+      "group": "sha256",
+      "arm": "qt",
+      "cases": 4608,
+      "mismatches": 0,
+      "first_mismatch": ""
+     }
+    ]
+   }
+  },
+  "git": {
+   "files": 55,
+   "bytes": 308630319,
+   "formats": {
+    "sha1": {
+     "hash_object_count": 55,
+     "arms": [
+      "core",
+      "first-party-block",
+      "libcrypto",
+      "qt",
+      "sha1dc"
+     ],
+     "blob_mismatches": {},
+     "write_tree": "27b320d900e5a0bbe2019eede60fc3179093f6b2",
+     "mktree_equals_write_tree": true,
+     "commits": [
+      "99ebc4e6a8b13215c4930393031482a50bd6de63",
+      "3c78cdaf3d3108ac38bb4f139203735c047ed480"
+     ],
+     "sweep_exit": 0,
+     "sweep": [
+      {
+       "command": "sweep",
+       "group": "sha1",
+       "objects": 78,
+       "bytes": 308633913,
+       "blobs": 55,
+       "trees": 21,
+       "commits": 2,
+       "tags": 0,
+       "detections": 0
+      },
+      {
+       "command": "sweep",
+       "group": "sha1",
+       "arm": "core",
+       "cases": 78,
+       "mismatches": 0,
+       "first_mismatch": ""
+      },
+      {
+       "command": "sweep",
+       "group": "sha1",
+       "arm": "first-party-block",
+       "cases": 78,
+       "mismatches": 0,
+       "first_mismatch": ""
+      },
+      {
+       "command": "sweep",
+       "group": "sha1",
+       "arm": "sha1dc",
+       "cases": 78,
+       "mismatches": 0,
+       "first_mismatch": ""
+      },
+      {
+       "command": "sweep",
+       "group": "sha1",
+       "arm": "libcrypto",
+       "cases": 78,
+       "mismatches": 0,
+       "first_mismatch": ""
+      },
+      {
+       "command": "sweep",
+       "group": "sha1",
+       "arm": "qt",
+       "cases": 78,
+       "mismatches": 0,
+       "first_mismatch": ""
+      }
+     ]
+    },
+    "sha256": {
+     "hash_object_count": 55,
+     "arms": [
+      "core",
+      "hacl",
+      "libcrypto",
+      "qt"
+     ],
+     "blob_mismatches": {},
+     "write_tree": "04e5f18ec88bb9ede5bbca45c113abc35bf00acbf7315051bd63fd6a088f5405",
+     "mktree_equals_write_tree": true,
+     "commits": [
+      "6e162cd25b61a27b0115a609d0802bcc6e49ca34c6819f4d7f62e99299004969",
+      "abd9896fdf48c22e164d5c2f0402adc3f8abb16b9c59ffe63af306f6fded6211"
+     ],
+     "sweep_exit": 0,
+     "sweep": [
+      {
+       "command": "sweep",
+       "group": "sha256",
+       "objects": 78,
+       "bytes": 308634885,
+       "blobs": 55,
+       "trees": 21,
+       "commits": 2,
+       "tags": 0,
+       "detections": 0
+      },
+      {
+       "command": "sweep",
+       "group": "sha256",
+       "arm": "core",
+       "cases": 78,
+       "mismatches": 0,
+       "first_mismatch": ""
+      },
+      {
+       "command": "sweep",
+       "group": "sha256",
+       "arm": "hacl",
+       "cases": 78,
+       "mismatches": 0,
+       "first_mismatch": ""
+      },
+      {
+       "command": "sweep",
+       "group": "sha256",
+       "arm": "libcrypto",
+       "cases": 78,
+       "mismatches": 0,
+       "first_mismatch": ""
+      },
+      {
+       "command": "sweep",
+       "group": "sha256",
+       "arm": "qt",
+       "cases": 78,
+       "mismatches": 0,
+       "first_mismatch": ""
+      }
+     ]
+    }
+   }
+  },
+  "sweep": {
+   "repository_head": "0ab3df6821bdfe7ff18aa832ae47ef2fd274ec10",
+   "object_format": "sha1",
+   "cat_file_exit": 0,
+   "sweep_exit": 0,
+   "seconds": 92.0,
+   "lines": [
+    {
+     "command": "sweep",
+     "group": "sha1",
+     "objects": 184995,
+     "bytes": 5398126069,
+     "blobs": 65244,
+     "trees": 105155,
+     "commits": 14596,
+     "tags": 0,
+     "detections": 0
+    },
+    {
+     "command": "sweep",
+     "group": "sha1",
+     "arm": "core",
+     "cases": 184995,
+     "mismatches": 0,
+     "first_mismatch": ""
+    },
+    {
+     "command": "sweep",
+     "group": "sha1",
+     "arm": "first-party-block",
+     "cases": 184995,
+     "mismatches": 0,
+     "first_mismatch": ""
+    },
+    {
+     "command": "sweep",
+     "group": "sha1",
+     "arm": "sha1dc",
+     "cases": 184995,
+     "mismatches": 0,
+     "first_mismatch": ""
+    },
+    {
+     "command": "sweep",
+     "group": "sha1",
+     "arm": "libcrypto",
+     "cases": 184995,
+     "mismatches": 0,
+     "first_mismatch": ""
+    },
+    {
+     "command": "sweep",
+     "group": "sha1",
+     "arm": "qt",
+     "cases": 184995,
+     "mismatches": 0,
+     "first_mismatch": ""
+    }
+   ]
+  },
+  "sweep256": {
+   "source_head": "0ab3df6821bdfe7ff18aa832ae47ef2fd274ec10",
+   "converted_head": "84da7a361b18d25022a5e16545142f6ab956d57bdb790fec2ca86321ee7c1218",
+   "fast_export_exit": 0,
+   "fast_import_exit": 0,
+   "sweep_exit": 0,
+   "seconds": 430.2,
+   "lines": [
+    {
+     "command": "sweep",
+     "group": "sha256",
+     "objects": 184993,
+     "bytes": 5493711492,
+     "blobs": 65244,
+     "trees": 105155,
+     "commits": 14594,
+     "tags": 0,
+     "detections": 0
+    },
+    {
+     "command": "sweep",
+     "group": "sha256",
+     "arm": "core",
+     "cases": 184993,
+     "mismatches": 0,
+     "first_mismatch": ""
+    },
+    {
+     "command": "sweep",
+     "group": "sha256",
+     "arm": "hacl",
+     "cases": 184993,
+     "mismatches": 0,
+     "first_mismatch": ""
+    },
+    {
+     "command": "sweep",
+     "group": "sha256",
+     "arm": "libcrypto",
+     "cases": 184993,
+     "mismatches": 0,
+     "first_mismatch": ""
+    },
+    {
+     "command": "sweep",
+     "group": "sha256",
+     "arm": "qt",
+     "cases": 184993,
+     "mismatches": 0,
+     "first_mismatch": ""
+    }
+   ]
+  }
+ },
+ "failures": []
+}

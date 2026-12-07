@@ -5,8 +5,10 @@ AC01 asks for. [[BPR-1446]] produced it on macOS arm64. Immutable
 RFC_BASE_SHA: `5620a9f15a391dde7750112294f7562f2f64a32f`. The harness is
 `tests/hash_evaluation` at the revision each raw file names; how to run it is
 in [Build and Test](../development/build-and-test-reference.md#hash-evaluation).
-Windows ([[BPR-1448]]) and Linux ([[BPR-1449]]) have not run. Nothing below
-claims a result for them.
+Linux x64 ran on 2026-12-07 ([[BPR-1449]]; see
+[Linux x64](#linux-x64-bpr-1449-2026-12-07)). The full Windows station
+evaluation ([[BPR-1448]]) has not run. Nothing below claims a full result for
+it.
 
 ## Owner answers
 
@@ -17,7 +19,7 @@ claims a result for them.
 | Q2: add HACL*'s generated SHA-2 C (MIT) to core's approved libraries? | Accept | 2026-10-13 |
 | Waive the idle-machine condition for the macOS speed measurements | Accept ("the loaded macOS speed measurements are accepted for the adopt rules") | 2026-10-13 |
 | Amendment: the collision requirement is met by detection on raw byte streams plus the same library at every object-ID path, shown by inspection and test | Accept ("A Git-header collision vector is not required") | 2026-10-13 |
-| Q3: may the Linux build link the system libcrypto directly? | Not asked: the Linux backend has not been measured | — |
+| Q3: may the Linux build link the system libcrypto directly? | Pending: the Linux backend passed its throughput rule on 2026-12-07 and the question goes to the owner with that measurement ([[BPR-1449]]) | — |
 
 ## Decisions
 
@@ -32,7 +34,7 @@ candidates meet their adopt rules on macOS; adoption is [[BPR-1450]] and
 | HACL* `Hacl_Hash_SHA2` | Core SHA-256 | **Eligible pending Q2** | Gate: zero mismatches, including `main`'s whole history as SHA-256. W1 to W3: 1.18x to 1.48x the core SHA-256 (rule: at least 0.9x; run 1: 1.32x to 1.71x). The block-level wrapper allocates nothing. |
 | CommonCrypto behind a host port | Bulk SHA-256 the host already holds, on macOS | **Throughput condition passes; site decision pending [[BPR-1447]]** | Inputs of 1 MiB or more: 7.11x to 8.54x core (rule: at least 3x on a SHA-extension target; run 1: 7.35x to 9.56x). The site condition (10 ms less window-thread hashing at 10k, or none on the window thread) can be measured only with the port built. |
 | CNG `BCrypt*` behind the port | The same, on Windows | **Unmeasured** | Station missing ([[BPR-1448]]). |
-| System libcrypto behind the port | The same, on Linux | **Unmeasured** | Station missing ([[BPR-1449]]); Q3 is asked only if this passes. |
+| System libcrypto behind the port | The same, on Linux | **Eligible pending Q3** | Measured on the Linux x64 station (no SHA extensions; see [Linux x64](#linux-x64-bpr-1449-2026-12-07)): gate zero mismatches; inputs of 1 MiB or more 1.74x to 2.21x core SHA-256 (rule: at least 0.9x on a target without them; run 2: 2.02x to 2.07x). The site already moves the body hashing off the window thread. |
 | `QCryptographicHash` | Identity and bulk roles | **Rejected, as before** | SHA-256 at 0.52x to 0.71x core over both runs, as the RFC's grounding table found (247 against 433 MB/s). Its SHA-1 is 2.64x to 4.84x core, also as the grounding found, but detects nothing. Its existing non-identity uses are unchanged. |
 | First-party SHA-1 hashing whole blocks | The RFC's control arm | **Measured, not adopted** | 1.45x to 1.95x core SHA-1 over both runs, below sha1dc on every workload. [[BPR-1452]] takes it up only on a Q1 Reject. |
 
@@ -43,7 +45,7 @@ candidates meet their adopt rules on macOS; adoption is [[BPR-1450]] and
 | macOS arm64 | Apple M4 Pro, 14 logical CPUs, `hw.optional.arm.FEAT_SHA1`, `FEAT_SHA256`, `FEAT_SHA512` and `FEAT_SHA3` all 1; macOS 26.6.2 (25G83); Apple clang 21.0.0 (clang-2100.1.1.101); CMake `Release` (`-O3 -DNDEBUG`), tests on, pinned Qt 6.11.2; Git 2.50.1 (Apple Git-155). Measured. |
 | macOS x86_64 slice | Correctness only, as the RFC asks: the harness built for `x86_64` (`core-only` preset, `Release`, no Qt arm) and run under Rosetta 2 on the same Mac. Known answers, chunking, the seeded differential, the collision inputs and Git identities in both formats: zero mismatches; collision results identical ([raw](RFC-BPR-0080/macos-x86_64-rosetta-correctness.json)). |
 | Windows x64 | Not run: [[BPR-1448]]. |
-| Linux x64 | Not run: [[BPR-1449]]. |
+| Linux x64 | Intel i9-10900KF (Comet Lake), 20 logical CPUs, `/proc/cpuinfo` without `sha_ni` (AVX2, AVX, SSSE3, BMI1/2 present); Ubuntu 26.04 LTS under WSL2 (kernel 6.18.33.2-microsoft-standard-WSL2) on the Windows 11 station; GCC 15.2.0; CMake `Release` (`-O3 -DNDEBUG`), tests on, pinned Qt 6.12.1; system OpenSSL 3.5.5; Git 2.53.0. Measured at `0ab3df682` ([[BPR-1449]]). |
 
 **The machine was not idle.** Other agents were building on the same Mac
 throughout: the one-minute load average stayed between about 45 and 155 on 14
@@ -325,6 +327,111 @@ conditional Q3 and BPR-1453's full acceptance/package closeout remain pending;
 neither the Q1 decision nor this branch disposition supplies missing evidence.
 The authored plan and RFC_BASE_SHA remain unchanged.
 
+## Linux x64 (BPR-1449, 2026-12-07)
+
+[[BPR-1449]] ran the same driver on the Linux station, with a system
+libcrypto arm added to the harness (`EVP_sha1`/`EVP_sha256` through
+`EVP_Digest*`, linked only by `bench_hash_evaluation`; `4ce7d5063`,
+`0ab3df682`). The station and build are in
+[Stations and builds](#stations-and-builds). The tree was
+`qualification-release` reconfigured with `-DBPR_HASH_EVALUATION=ON`.
+
+By then core had adopted both candidates, so on Linux `core` SHA-1 is
+sha1collisiondetection ([[BPR-1450]]) and `core` SHA-256 is HACL*
+([[BPR-1451]]): Linux has no native backend ([[BPR-1617]]). The first-party
+SHA-1 and SHA-256 that the sha1dc and HACL* rules compare against are deleted,
+so their Linux rows confirm the adopted code rather than re-decide it. The
+first-party whole-block SHA-1 (the control arm) is still in the harness.
+
+**Correctness** ([raw](RFC-BPR-0080/linux-x64-correctness.json), all phases
+exit 0, zero mismatches in every row). SHA-1 arms: core, first-party block,
+sha1dc, libcrypto, Qt. SHA-256 arms: core, HACL*, libcrypto, Qt.
+
+| Row | Cases per arm | Mismatches |
+|---|---|---|
+| Known answers (CAVP short, long, Monte, FIPS examples) | 233 per algorithm | 0 |
+| Chunking | 335 per algorithm, plus 133 core against libcrypto | 0 |
+| Seeded differential (seed 20261013, up to 256 MiB) | 4,608 per algorithm, plus 2,304 core against libcrypto | 0 |
+| Git blob identities, trees and commits (`hash-object`, `write-tree`, `mktree`, `commit-tree`) | 55 files (308.6 MB) and 78 objects per format | 0; `mktree` equals `write-tree` in both formats |
+| This repository, SHA-1 (every object of the station's clone at `0ab3df682`) | 184,995 objects, 5.40 GB | 0; sha1dc detections 0 |
+| This repository, SHA-256 (`main` converted by `fast-export`/`fast-import`) | 184,993 objects, 5.49 GB | 0 |
+
+`ctest -R '^hash_evaluation_'`: known answers, chunking and collisions pass.
+The collision inputs give the macOS results: SHAttered and SHA-mbles collide
+under plain SHA-1, sha1dc detects all four files and the core refuses them;
+as Git blobs neither pair collides; the reduced-round vector needs
+reduced-round detection.
+
+**Throughput.** Two runs at `0ab3df682`
+([run 1](RFC-BPR-0080/linux-x64-throughput-run1.json),
+[run 2](RFC-BPR-0080/linux-x64-throughput-run2.json)), each the median of 7
+after a warm-up, arms interleaved, in thread CPU time. WSL's one-minute load
+stayed between 0.2 and 1.0 on 20 logical CPUs, but the Windows host was not
+idle: another agent was compiling natively on it, which WSL's load average
+does not show. Run 1's spreads are wider for that reason. Ratios to core:
+
+| Arm | Rule | Run 2, medians | Run 2, per-run | Run 1, medians | Run 1, per-run |
+|---|---|---|---|---|---|
+| sha1dc against core SHA-1 (the same library since BPR-1450) | — | 0.99x to 1.14x | 1.02x to 1.14x | 0.78x to 1.07x | 0.86x to 1.05x |
+| First-party block SHA-1 (control) | — | 0.51x to 0.58x | 0.52x to 0.57x | 0.52x to 0.66x | 0.51x to 0.66x |
+| HACL* against core SHA-256 (the same code on Linux) | at least 0.9x | 1.00x to 1.03x | 1.00x to 1.06x | 0.99x to 1.35x | 0.96x to 1.20x |
+| libcrypto SHA-256, 1 MiB or more | at least 0.9x without SHA extensions | 2.02x to 2.07x | 2.03x to 2.08x | 1.74x to 2.21x | 1.61x to 2.07x |
+| libcrypto SHA-256, W2 bodies | — | 1.56x | 1.56x | 1.75x | 1.61x |
+| libcrypto SHA-1, all workloads | — | 1.86x to 3.07x | 1.86x to 2.95x | 1.15x to 3.13x | 1.37x to 3.08x |
+| `QCryptographicHash` SHA-256 | — | 0.69x to 0.74x | 0.69x to 0.72x | 0.66x to 0.82x | 0.68x to 0.83x |
+
+Run 2 in full, median MB/s over thread CPU time, ratio to core, and the run
+spread:
+
+| SHA-1 workload | core (sha1dc) | first-party block | sha1dc | libcrypto | QCryptographicHash |
+|---|---|---|---|---|---|
+| W1: 64 MiB, one update | 386 (1.00x; 30%) | 217 (0.56x; 6%) | 436 (1.13x; 54%) | 1,058 (2.74x; 37%) | 700 (1.82x; 34%) |
+| W2: 20,015 bodies of 400 B | 360 (1.00x; 68%, 22.2 ms) | 205 (0.57x; 34%, 39.0 ms) | 400 (1.11x; 58%, 20.0 ms) | 672 (1.86x; 3%, 11.9 ms) | 636 (1.76x; 47%, 12.6 ms) |
+| W3: 1 MiB | 479 (1.00x; 78%) | 245 (0.51x; 23%) | 472 (0.99x; 73%) | 1,300 (2.71x; 68%) | 798 (1.67x; 77%) |
+| W3: 16 MiB | 401 (1.00x; 32%) | 228 (0.57x; 23%) | 456 (1.14x; 53%) | 1,231 (3.07x; 21%) | 750 (1.87x; 29%) |
+| W3: 256 MiB | 397 (1.00x; 21%) | 229 (0.58x; 13%) | 417 (1.05x; 10%) | 1,177 (2.96x; 20%) | 670 (1.69x; 18%) |
+
+| SHA-256 workload | core (HACL*) | HACL* | libcrypto | QCryptographicHash |
+|---|---|---|---|---|
+| W1: 64 MiB, one update | 272 (1.00x; 27%) | 281 (1.03x; 15%) | 563 (2.07x; 22%) | 202 (0.74x; 31%) |
+| W2: 20,015 bodies of 400 B | 262 (1.00x; 2%, 30.6 ms) | 264 (1.01x; 2%, 30.3 ms) | 408 (1.56x; 6%, 19.6 ms) | 185 (0.71x; 4%, 43.2 ms) |
+| W3: 1 MiB | 303 (1.00x; 1%) | 303 (1.00x; 4%) | 612 (2.02x; 10%) | 211 (0.70x; 47%) |
+| W3: 16 MiB | 300 (1.00x; 68%) | 301 (1.00x; 58%) | 610 (2.03x; 45%) | 209 (0.70x; 58%) |
+| W3: 256 MiB | 288 (1.00x; 13%) | 293 (1.02x; 22%) | 584 (2.03x; 20%) | 198 (0.69x; 14%) |
+
+OpenSSL has no SHA-NI to use on this CPU; it runs its AVX2 code. The 2x is
+that code against HACL*'s portable C.
+
+**Window thread.** `application_feedback_counter_costs` in the same tree, the
+port's core backend (the Linux backend today), medians in ms:
+
+| Phase | Workload | Run 2 | Run 1 | Core hashed on the window thread |
+|---|---|---|---|---|
+| `observe_cold`, no digests | 1k | 7.65 | 8.91 | 2,015 bodies, 805 KB |
+| `observe_cold_supplied`, digests from the port | 1k | 6.11 | 5.90 | none |
+| `observe_cold`, no digests | 10k | 79.4 | 131.0 | 20,015 bodies, 8.04 MB |
+| `observe_cold_supplied` | 10k | 47.5 | 95.3 | none |
+| `digest_bodies`, core backend, off the window thread | 10k | 40.2, 40.1 | 54.0, 58.2 | |
+
+**Decisions on Linux.**
+
+- sha1collisiondetection: gate passes, every collision input detected on raw
+  streams, the sweep detected nothing. It is the core SHA-1 and hashes 1.5x
+  to 2.0x the first-party whole-block SHA-1, the faster of the two
+  first-party forms, so the 1.0x rule holds against any first-party SHA-1.
+- HACL*: gate passes; it is the core SHA-256 on Linux (1.00x to 1.03x in
+  run 2). The deleted first-party SHA-256 cannot be re-measured.
+- System libcrypto behind the host port: **eligible pending Q3.** The gate
+  passes, and inputs of 1 MiB or more hash 1.74x to 2.21x faster than core on
+  a target without SHA extensions (rule: at least 0.9x). The site half
+  already passes with the core backend: the port moves the 10k body hashing
+  off the window thread, and `observe_cold_supplied` is 32 ms below
+  `observe_cold` at 10k in run 2. With libcrypto the off-thread digest itself
+  would shrink by about the W2 ratio (1.56x to 1.75x); that is not measured
+  here, because the port's Linux backend is added only after a Q3 Accept
+  ([[BPR-1449]] AC3).
+- `QCryptographicHash`: SHA-256 0.66x to 0.82x core; rejected, as before.
+
 ## Raw results
 
 Each file is the driver's complete output: the machine, the build, every line
@@ -338,6 +445,8 @@ content from outside the repository and its seeded inputs is recorded.
 | [macos-arm64-throughput-run1.json](RFC-BPR-0080/macos-arm64-throughput-run1.json) | `40870b777` | W1 to W3, window-thread row |
 | [macos-arm64-first-tab-comparison.json](RFC-BPR-0080/macos-arm64-first-tab-comparison.json), [macos-arm64-large-review-responsiveness.json](RFC-BPR-0080/macos-arm64-large-review-responsiveness.json) | `6b0c7fb15` | the two end-to-end window-thread rows |
 | [macos-x86_64-rosetta-correctness.json](RFC-BPR-0080/macos-x86_64-rosetta-correctness.json) | `d9bfa436b` harness | known answers, chunking, collisions, differential, Git |
+| [linux-x64-correctness.json](RFC-BPR-0080/linux-x64-correctness.json) | `0ab3df682` | known answers, chunking, collisions, differential, Git, both repository sweeps |
+| [linux-x64-throughput-run1.json](RFC-BPR-0080/linux-x64-throughput-run1.json), [linux-x64-throughput-run2.json](RFC-BPR-0080/linux-x64-throughput-run2.json) | `0ab3df682` | W1 to W3, window-thread row |
 
 `dirty` is true in the throughput and x86_64 files because documentation was being
 edited in the working tree; the harness sources were the committed ones.
