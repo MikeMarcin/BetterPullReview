@@ -19,6 +19,8 @@ if(BPR_BUILD_TOUR_CLI)
         # can drive the real `bpr` through the real provider. Private and
         # BUILD_TESTING-only here as in the adapter.
         target_compile_definitions(better_pull_review_tour_runtime PRIVATE BPR_BUILD_TESTING=1 BPR_NATIVE_HTTPS_TESTING=1)
+        # RFC-BPR-0136 ([[BPR-2537]]). The effect lanes' seeded jitter.
+        target_sources(better_pull_review_tour_runtime PRIVATE src/test_jitter.cpp)
     endif()
     target_link_libraries(better_pull_review_tour_runtime PUBLIC BetterPullReview::Application
         PRIVATE better_pull_review_command_line BetterPullReview::AdapterGitHub BetterPullReview::AdapterGit BetterPullReview::AdapterSQLite BetterPullReview::AdapterWorkspace BetterPullReview::Platform Qt6::Core Qt6::Network)
@@ -253,7 +255,12 @@ if(BPR_BUILD_QT)
                 src/github_public_path_fixture.cpp
                 src/private_review_fixture_course.cpp
                 src/review_submission_fixture.cpp
+                # RFC-BPR-0136 ([[BPR-2537]]). The effect lanes' seeded jitter.
+                src/test_jitter.cpp
         )
+        # [[BPR-2537]]. The profile arms the SQLite adapter's test-only
+        # commit observer with that jitter; the declaration is test-build only.
+        target_compile_definitions(better_pull_review_composition PRIVATE BPR_SQLITE_TESTING=1)
     endif()
     add_library(
         BetterPullReview::Composition

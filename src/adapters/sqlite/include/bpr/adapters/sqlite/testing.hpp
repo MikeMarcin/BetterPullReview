@@ -15,6 +15,18 @@ namespace bpr::adapters::sqlite::detail::testing {
 	/// \brief Observes the complete uncommitted connection snapshot; nullptr disarms.
 	void set_remembered_connection_write_checkpoint(remembered_connection_write_checkpoint aCheckpoint) noexcept;
 
+	// RFC-BPR-0136 ([[BPR-2537]]). Invoked on the committing thread just before
+	// every write transaction commits, on each connection this process opens
+	// after the first call (SQLite's automatic extension installs a commit
+	// hook), while the transaction still holds its write lock. A connection
+	// that installs its own commit hook replaces this one for its life. The
+	// observer decides nothing about the commit; the composition's test
+	// jitter uses it to hold the lock for a while, as a slow disk does.
+	// Passing nullptr disarms it. This API and its storage are test-build only.
+	using write_commit_observer = void (*)();
+	/// \brief Sets the observer of every write transaction's commit.
+	void set_write_commit_observer(write_commit_observer aObserver) noexcept;
+
 	// Arms one test-only interruption after a complete, fsynced bootstrap
 	// database exists and before its no-replace canonical publication.
 	/// \brief Performs the interrupt next bootstrap before publication operation.

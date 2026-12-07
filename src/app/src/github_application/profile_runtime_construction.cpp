@@ -49,6 +49,9 @@
 	#include "review_mutation_execution_authority.hpp"
 #endif
 #if defined(BPR_BUILD_TESTING)
+	#include "bpr/adapters/sqlite/testing.hpp"
+	#include "test_jitter.hpp"
+
 	#include <QSystemTrayIcon>
 
 	#include <atomic>
@@ -130,6 +133,13 @@ namespace bpr::app {
 		, Config{ aConfig }
 		, Admission{ aAdmission }
 	{
+#if defined(BPR_BUILD_TESTING)
+		// RFC-BPR-0136 ([[BPR-2537]]). With jitter on, a SQLite write committed
+		// on one of this profile's effect lanes holds its lock a seeded while.
+		if (test_jitter::configure()) {
+			adapters::sqlite::detail::testing::set_write_commit_observer(&test_jitter::observe_commit);
+		}
+#endif
 		Desktop                     = aDesktop;
 		StartupScratch              = std::move(aScratch);
 		RegistryRoot                = std::move(aRegistryRoot);

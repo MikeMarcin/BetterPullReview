@@ -1,6 +1,12 @@
 #include "sqlite_connection.hpp"
 #include "storage_diagnostics_internal.hpp"
 
+#if defined(BPR_SQLITE_TESTING)
+	#include "bpr/adapters/sqlite/testing.hpp"
+
+	#include <atomic>
+#endif
+
 #include <sqlite3.h>
 
 #include <algorithm>
@@ -443,4 +449,38 @@ namespace bpr::adapters::sqlite::detail {
 		}
 		return result;
 	}
+
+#if defined(BPR_SQLITE_TESTING)
+	namespace {
+		std::atomic<testing::write_commit_observer> WriteCommitObserver{ nullptr };
+
+		auto observe_write_commit(void* /*aContext*/) noexcept -> int
+		{
+			if (const auto observer = WriteCommitObserver.load(); observer != nullptr) {
+				observer();
+			}
+			return 0;
+		}
+
+		// SQLite's automatic extension entry point; the build omits loadable
+		// extensions, so SQLite passes no API routines and this needs none.
+		auto install_write_commit_hook(::sqlite3* aDatabase, const char** /*aError*/, const void* /*aRoutines*/) noexcept -> int
+		{
+			(void)::sqlite3_commit_hook(aDatabase, observe_write_commit, nullptr);
+			return SQLITE_OK;
+		}
+	} // namespace
+
+	void testing::set_write_commit_observer(const write_commit_observer aObserver) noexcept
+	{
+		WriteCommitObserver.store(aObserver);
+		// Once per process; a connection opened afterwards carries the hook.
+		static const auto installed = []() noexcept {
+			// SQLite calls the entry point with the arguments above.
+			// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+			return sqlite_runtime_ready() && ::sqlite3_auto_extension(reinterpret_cast<void (*)()>(&install_write_commit_hook)) == SQLITE_OK;
+		}();
+		(void)installed;
+	}
+#endif
 } // namespace bpr::adapters::sqlite::detail

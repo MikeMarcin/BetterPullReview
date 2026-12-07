@@ -81,6 +81,7 @@
 #include "gh_cli_transport.hpp"
 #include "github_application/device_authorization_composition.hpp"
 #include "github_application/github_presentation_projections.hpp"
+#include "github_application/observed_completion_lane.hpp"
 #include "github_application/public_preview_wire_transport.hpp"
 #include "github_application/queue_notifications.hpp"
 #include "github_application/review_agent_stack.hpp"
@@ -217,7 +218,12 @@ namespace bpr::app {
 		exclusive_file_effect_executor   ReviewLedgerStoreEffects{ ReviewLedgerEffects, ReviewLedgerFile };
 		private_review_recovery_registry PrivateRecovery;
 		worker_executor                  ReviewSubmissionEffects;
-		qt::event_loop_executor          DecisionLane;
+#if defined(BPR_BUILD_TESTING)
+		/// RFC-BPR-0136. The same Qt lane, counted for hosts idle and jittered.
+		observed_completion_lane DecisionLane;
+#else
+		qt::event_loop_executor DecisionLane;
+#endif
 #if defined(BPR_BUILD_TESTING)
 		gated_review_mutation_decision_executor RestorationDecisionGate{ DecisionLane };
 		gated_review_mutation_decision_executor WindowCloseDecisionGate{ DecisionLane };

@@ -1,5 +1,11 @@
 #include "bpr/app/worker_executor.hpp"
 
+#if defined(BPR_BUILD_TESTING)
+	#include "test_jitter.hpp"
+
+	#include <cstdint>
+#endif
+
 #include <condition_variable>
 #include <deque>
 #include <mutex>
@@ -62,6 +68,10 @@ namespace bpr::app {
 	private:
 		void run() noexcept
 		{
+#if defined(BPR_BUILD_TESTING)
+			// RFC-BPR-0136: a tests-on lane may delay each effect's start.
+			test_jitter::enter_lane(JitterLane);
+#endif
 			while (true) {
 				std::function<void()> task;
 				{
@@ -80,6 +90,9 @@ namespace bpr::app {
 				}
 
 				try {
+#if defined(BPR_BUILD_TESTING)
+					test_jitter::delay(test_jitter::point::effect_start);
+#endif
 					task();
 				} catch (...) {
 					// A failed effect must not prevent later accepted work from
@@ -99,7 +112,11 @@ namespace bpr::app {
 		std::deque<std::function<void()>> Tasks;
 		bool                              Accepting = true;
 		bool                              Executing = false;
-		std::thread                       Worker;
+#if defined(BPR_BUILD_TESTING)
+		// Taken in construction order, before the worker starts.
+		std::uint64_t JitterLane = test_jitter::next_lane();
+#endif
+		std::thread Worker;
 	};
 
 	worker_executor::worker_executor()
