@@ -1298,7 +1298,10 @@ auto main(int argc, char** argv) -> int
 		auto ready = wait_terms{ };
 		if (!wait_until_reporting(ready, [&](wait_terms& aTerms) {
 				QApplication::processEvents();
-				return aTerms.require("overview", window.showing_overview()) && aTerms.require("send-enabled", chat->send_action()->isEnabled());
+				// [[BPR-2533]]. The saved conversation has loaded: a send
+				// before that is refused, not asked (Ubuntu Release, once).
+				return aTerms.require("overview", window.showing_overview()) && aTerms.require("send-enabled", chat->send_action()->isEnabled())
+					&& aTerms.require("conversation-loaded", !tab->ask_button()->property("conversationLoading").toBool());
 			})) {
 			return fail(*application, "subject-overview", ready.render());
 		}
