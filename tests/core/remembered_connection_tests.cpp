@@ -116,6 +116,32 @@ namespace {
 		expect(valid(bounded) && bounded.Retired.size() == maximum_retired_connections && bounded.Retired.front().Account == github_account_id{ 910002U },
 			   "the oldest retired identity is dropped at the bound");
 	}
+	// [[BPR-1502]]. gh found again after a restart names the same login on the
+	// same server: it takes the identity its private state was saved under.
+	void returning_cli_account_keeps_its_identity()
+	{
+		auto       cli   = connection(2U, 1U);
+		const auto state = *remember_connection(remembered_connection_state{ }, 1U, cli);
+		const auto again = adopt_cli_connection(state, "github.com", "fixture_user");
+		expect(again && again->Profile == host_profile_id{ 2U } && again->ProfileRevision == 1U && again->Host == git_host_id{ 1U } && again->Account == github_account_id{ 17U },
+			   "the returning gh account takes its remembered profile, revision, host and pinned account");
+		const auto signedOut = *disable_connection_reuse(state, state.Revision, "github.com");
+		expect(adopt_cli_connection(signedOut, "github.com", "fixture_user")->Profile == host_profile_id{ 2U } && !select_remembered_connection(signedOut, "github.com"),
+			   "Sign out keeps the identity for an explicit reconnect without restoring it by itself");
+		expect(!adopt_cli_connection(state, "github.com", "other_user"), "another gh login keeps a fresh identity");
+		expect(!adopt_cli_connection(state, "ghe.example", "fixture_user"), "another server never shares an identity");
+		expect(!adopt_cli_connection(state, "github.com", ""), "no login takes no identity");
+		const auto forgotten = *forget_connection(state, state.Revision, "github.com");
+		expect(!adopt_cli_connection(forgotten, "github.com", "fixture_user"), "Forget leaves no identity to take");
+		const auto native = *remember_connection(state, state.Revision, native_sign_in(3U, 17U));
+		expect(!adopt_cli_connection(native, "github.com", "fixture_user"), "a native selection on the server leaves no CLI identity to take");
+		auto other       = connection(3U, 1U);
+		other.Account    = github_account_id{ 18U };
+		other.Login      = "other_user";
+		const auto moved = *remember_connection(state, state.Revision, other);
+		expect(!adopt_cli_connection(moved, "github.com", "fixture_user") && adopt_cli_connection(moved, "github.com", "other_user")->Profile == host_profile_id{ 3U },
+			   "another gh account selected on the server replaces the identity");
+	}
 	void disabling_and_stale_work()
 	{
 		const auto original = *remember_connection(remembered_connection_state{ }, 1U, connection(2U, 1U));
@@ -197,6 +223,7 @@ int main()
 {
 	selection_and_replacement();
 	returning_native_account_rebinds();
+	returning_cli_account_keeps_its_identity();
 	disabling_and_stale_work();
 	reset_forgets_every_connection();
 	malformed_and_limits();

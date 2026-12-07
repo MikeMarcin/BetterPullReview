@@ -422,6 +422,21 @@ namespace bpr::app {
 		if (existing != Profiles.end()) {
 			return &*existing;
 		}
+		// [[BPR-1502]]. The account a remembered CLI row names takes that row's
+		// identity again, which startup registered with its pinned account: a
+		// fresh profile would give the restarted window's tour draft and other
+		// authority-scoped state a new owner. A login that now signs in as
+		// another account is refused at /user by the pin.
+		if (const auto remembered = core::adopt_cli_connection(Profile->Connections->state(), aAccount.Hostname, aAccount.Login)) {
+			const auto registered = std::ranges::find_if(Profiles, [&](const adapters::github::validated_github_host_profile& aProfile) {
+				return aProfile.profile() == remembered->Profile && aProfile.host() == remembered->Host && aProfile.revision().value() == remembered->ProfileRevision
+					&& aProfile.hostname() == aAccount.Hostname && aProfile.authentication_transport() == application::github_authentication_transport::github_cli
+					&& aProfile.cli_account_login() == aAccount.Login && aProfile.cli_account() == remembered->Account;
+			});
+			if (registered != Profiles.end()) {
+				return &*registered;
+			}
+		}
 		if (!adapters::github::valid_cli_account_login(aAccount.Login)) {
 			return nullptr;
 		}

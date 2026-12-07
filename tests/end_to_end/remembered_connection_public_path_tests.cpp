@@ -264,6 +264,84 @@ namespace {
 		stop(application);
 		consent.stop();
 	}
+	// [[BPR-1502]]. gh asked for its accounts again after a restart names the
+	// account the restored window uses by its remembered identity, not a
+	// freshly minted profile: Accounts & hosts lists it as used here, and the
+	// account setup and the card's Use for this profile both reconnect it with
+	// the same profile, revision and host, so the host authority a tour draft
+	// is owned by does not change. No question opens; Connect is the consent.
+	void returning_cli_account_keeps_its_identity()
+	{
+		QTemporaryDir temporary;
+		auto          options              = app::detail::github_public_path_fixture_options{ };
+		options.ApplicationDataRoot        = e2e::private_data_root(temporary);
+		options.PublicPreviewEnabledCourse = true;
+		options.IndependentWindowReads     = true;
+		options.GithubCliDiscoveryAccounts = std::vector<app::detail::github_public_path_fixture_options::github_cli_discovery_account>{ { .Hostname = "github.com", .Login = "octo-reviewer" } };
+		expect(options.ApplicationDataRoot.has_value(), "private root");
+		auto   store       = adapters::sqlite::make_remembered_connection_store(*options.ApplicationDataRoot, core::default_bpr_profile_id);
+		auto   application = start(options);
+		QTimer consent;
+		refuse_questions(consent);
+		application->window().show();
+		application->window().home_action()->trigger();
+		QApplication::processEvents();
+		{
+			auto driver = e2e::account_setup_driver{ application->window(), e2e::account_setup_driver::plan{ } };
+			driver.begin();
+			wait_for_state([&] { return application->window().session_panel()->status() == core::github_status::session_ready && !application->window().account_setup()->isVisible(); }, "the first CLI selection connects");
+		}
+		wait_for_state([&] { auto saved=store->load({}); return saved && core::select_remembered_connection(*saved).has_value(); }, "the CLI selection is durable");
+		const auto first = *core::select_remembered_connection(*store->load({ }));
+		stop(application);
+
+		application = start(options);
+		application->window().show();
+		wait_for_state([&] { return application->window().session_panel()->status() == core::github_status::session_ready; }, "the restarted application restores the CLI account");
+		expect(application->window().session_panel()->active_profile() == first.Profile, "the restored session is the remembered identity");
+		const auto card = [&]() -> qt::server_card& {
+			application->window().open_settings(qt::settings_page::accounts_and_hosts);
+			QApplication::processEvents();
+			const auto cards = application->window().server_cards();
+			return **std::ranges::find_if(cards, [](const auto* aCard) { return aCard->hostname() == "github.com"; });
+		};
+		const auto row = [&](const char* aName) -> QWidget* {
+			for (auto* const account : card().cli_accounts()->findChildren<QWidget*>(QStringLiteral("serverCardCliAccount"))) {
+				if (!account->isHidden() && account->property("login").toString() == QStringLiteral("octo-reviewer")) {
+					return account->findChild<QWidget*>(QString::fromUtf8(aName));
+				}
+			}
+			return nullptr;
+		};
+		card().sign_out_button()->click();
+		wait_for_state([&] { return application->window().session_panel()->status() == core::github_status::no_profile; }, "Sign out ends the restored session");
+		// Home's account setup asks gh for its accounts again and connects the same one.
+		application->window().home_action()->trigger();
+		QApplication::processEvents();
+		{
+			auto driver = e2e::account_setup_driver{ application->window(), e2e::account_setup_driver::plan{ } };
+			driver.begin();
+			wait_for_state([&] { return application->window().session_panel()->status() == core::github_status::session_ready && !application->window().account_setup()->isVisible(); }, "the account setup reconnects the gh account");
+		}
+		expect(application->window().session_panel()->active_profile() == first.Profile, "the account setup's reconnection takes the remembered identity");
+		wait_for_state([&] { return row("serverCardCliAccountUsedHere") != nullptr || row("serverCardCliAccountUse") != nullptr; }, "Accounts & hosts lists the gh account gh reported");
+		expect(row("serverCardCliAccountUsedHere") != nullptr && row("serverCardCliAccountUse") == nullptr,
+			   "the gh account found again is the one this window uses, not a fresh identity to switch to");
+
+		card().sign_out_button()->click();
+		wait_for_state([&] { return application->window().session_panel()->status() == core::github_status::no_profile; }, "Sign out ends the reconnected session");
+		wait_for_state([&] { return row("serverCardCliAccountUse") != nullptr; }, "the signed-out card offers the gh account again");
+		static_cast<QPushButton*>(row("serverCardCliAccountUse"))->click();
+		wait_for_state([&] { return application->window().session_panel()->status() == core::github_status::session_ready; }, "Use for this profile reconnects through gh");
+		expect(application->window().session_panel()->active_profile() == first.Profile, "the reconnected session takes the remembered identity again");
+		wait_for_state([&] { auto saved=store->load({}); return saved && core::select_remembered_connection(*saved).has_value(); }, "the reconnection is durable");
+		const auto again = *core::select_remembered_connection(*store->load({ }));
+		expect(again.Profile == first.Profile && again.ProfileRevision == first.ProfileRevision && again.Host == first.Host && again.Account == first.Account && again.Login == first.Login,
+			   "the remembered profile, revision, host and account are unchanged, so the host authority is too");
+		stop(application);
+		consent.stop();
+	}
+
 	void failed_cli_connect()
 	{
 		QTemporaryDir temporary;
@@ -705,6 +783,7 @@ int main(int aArgc, char** aArgv)
 try {
 	QApplication qt{ aArgc, aArgv };
 	run();
+	returning_cli_account_keeps_its_identity();
 	failed_cli_connect();
 	forget_server();
 	unreachable_enterprise_cli();

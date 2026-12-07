@@ -12,6 +12,8 @@
 #include "bpr/qt/pull_request_overview_page.hpp"
 #include "bpr/qt/review_submission_editor.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
+#include "bpr/qt/server_card.hpp"
+#include "bpr/qt/settings_window.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "cli_publication_course.hpp"
 #include "private_data_root.hpp"
@@ -332,6 +334,60 @@ auto main(int argc, char** argv) -> int
 															  : QStringLiteral("Connect the explanation to the original decision."));
 		}
 		saved(editor);
+
+		// [[BPR-1502]]. A tour draft written through gh shows again after a
+		// restart whose window reconnects through gh to the same account: the
+		// account setup asks gh for its accounts again, and Accounts & hosts'
+		// Use for this profile connects the account gh reported, each with the
+		// remembered profile, so the draft's host authority owner is unchanged.
+		if (mode == "reconnect") {
+			const auto written = *editor.shown().Draft;
+			expect(cliMode && written.Stops.size() == 2U, "the gh course writes a two-stop draft");
+			shutdown(*application);
+			application.reset();
+			application      = make();
+			auto&      again = application->window();
+			auto*      panel = again.session_panel();
+			const auto card  = [&]() -> qt::server_card& {
+				again.open_settings(qt::settings_page::accounts_and_hosts);
+				QApplication::processEvents();
+				const auto cards = again.server_cards();
+				return **std::ranges::find_if(cards, [](const auto* aCard) { return aCard->hostname() == "github.com"; });
+			};
+			const auto use = [&]() -> QPushButton* {
+				for (auto* const account : card().cli_accounts()->findChildren<QWidget*>(QStringLiteral("serverCardCliAccount"))) {
+					if (!account->isHidden() && account->property("login").toString() == QStringLiteral("octo-reviewer")) {
+						return account->findChild<QPushButton*>(QStringLiteral("serverCardCliAccountUse"));
+					}
+				}
+				return nullptr;
+			};
+			application->show();
+			wait([&] { return panel->status() == core::github_status::session_ready; }, "the restarted application restores the gh account");
+			const auto remembered = panel->active_profile();
+			card().sign_out_button()->click();
+			wait([&] { return panel->status() == core::github_status::no_profile; }, "Sign out ends the restored session");
+			cli.connect(again);
+			wait([&] { return panel->status() == core::github_status::session_ready && !again.account_setup()->isVisible(); }, "the account setup reconnects the gh account");
+			expect(panel->active_profile() == remembered, "the account setup's gh reconnection takes the remembered profile");
+			card().sign_out_button()->click();
+			wait([&] { return panel->status() == core::github_status::no_profile; }, "Sign out ends the reconnected session");
+			wait([&] { return use() != nullptr; }, "Accounts & hosts offers the gh account gh reported");
+			use()->click();
+			wait([&] { return panel->status() == core::github_status::session_ready; }, "Use for this profile reconnects through gh");
+			expect(remembered.has_value() && panel->active_profile() == remembered, "each gh reconnection takes the remembered profile");
+			open(*application, cli);
+			auto& restored = *again.tour_editor();
+			wait([&] { return restored.shown().Draft != nullptr && !restored.shown().Loading; }, "the reconnected window loads its tour draft");
+			const auto shown = *restored.shown().Draft;
+			std::cout << "tour-reconnect: stops=" << shown.Stops.size() << " revision=" << shown.Revision << " written-revision=" << written.Revision << " same-owner=" << (shown.Owner == written.Owner) << '\n';
+			expect(shown.Owner == written.Owner, "the reconnected window's tour owner is the one the draft was written under");
+			expect(shown.Stops.size() == 2U && shown.Revision == written.Revision && shown.Stops.front().Title == written.Stops.front().Title,
+				   "the draft written before the restart shows in the reconnected window");
+			shutdown(*application);
+			std::cout << "review-tour-publication:reconnect:pass\n";
+			return EXIT_SUCCESS;
+		}
 
 		if (mode == "file") {
 			auto       fixtureDraft                    = *editor.shown().Draft;

@@ -228,6 +228,7 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     "application_review_submission_cli_ordinary": "private-test-root-refused",
     "application_review_tour_cli_ordinary_native": "private-test-root-refused",
     "application_review_tour_cli_ordinary_stop": "private-test-root-refused",
+    "application_review_tour_cli_ordinary_reconnect": "unmeasured (registered on macOS)",
     # Plain cmake --version also fails lowbox startup (0xc0000142).
     "mimalloc_provider": "cmake-dll-initialization",
     "mimalloc_tool_better_pull_review_agent_supervisor": "qt-dll-initialization",

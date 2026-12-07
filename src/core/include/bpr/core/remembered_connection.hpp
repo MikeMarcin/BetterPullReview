@@ -98,5 +98,14 @@ namespace bpr::core {
 	/// aSignIn's identity. A different account never matches, and a native sign-in that
 	/// replaces a CLI selection never re-binds, so either receives a fresh identity.
 	[[nodiscard]] auto adopt_native_connection(const remembered_connection_state& aState, const remembered_connection& aSignIn) -> std::optional<remembered_connection>;
+	/// \brief [[BPR-1502]]. The remembered GitHub CLI identity a gh account found again
+	/// on aHostname takes, so its authority-scoped private state (a tour draft, a
+	/// retained reading) is the restarted window's again.
+	/// \details The server's row, enabled or signed out, when it is a CLI row pinned
+	/// to aLogin; nullopt mints a fresh identity. The row's numeric Account stays
+	/// pinned: a login that now names another account is refused at `/user`, never
+	/// given this identity. Forget, or another account or a native sign-in selected
+	/// on the server, leaves no row to take.
+	[[nodiscard]] auto adopt_cli_connection(const remembered_connection_state& aState, std::string_view aHostname, std::string_view aLogin) -> std::optional<remembered_connection>;
 }
 #endif

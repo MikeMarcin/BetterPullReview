@@ -5103,7 +5103,8 @@ if(APPLE OR WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set_tests_properties(application_review_submission_cli_ordinary PROPERTIES
         ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 120
         PASS_REGULAR_EXPRESSION "review-submission-composition:pass")
-    foreach(course IN ITEMS native stop)
+    # [[BPR-1502]]: reconnect writes a draft, restarts and reconnects through gh.
+    foreach(course IN ITEMS native stop reconnect)
         bpr_add_network_isolated_test(NAME application_review_tour_cli_ordinary_${course}
             WINDOWS_UNCONTAINED
             COMMAND test_review_tour_publication_public_path --cli ${course})

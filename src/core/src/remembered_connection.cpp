@@ -267,4 +267,16 @@ namespace bpr::core {
 		const auto retired = std::ranges::find_if(aState.Retired.rbegin(), aState.Retired.rend(), same);
 		return retired != aState.Retired.rend() ? std::optional{ *retired } : std::nullopt;
 	}
+
+	auto adopt_cli_connection(const remembered_connection_state& aState, const std::string_view aHostname, const std::string_view aLogin) -> std::optional<remembered_connection>
+	{
+		if (!valid(aState) || aLogin.empty()) {
+			return std::nullopt;
+		}
+		const auto row = std::ranges::find(aState.Connections, aHostname, &remembered_connection::Hostname);
+		if (row == aState.Connections.end() || row->Profile.value() == 0U || row->Transport != remembered_connection_transport::github_cli || row->Login != aLogin) {
+			return std::nullopt;
+		}
+		return *row;
+	}
 }

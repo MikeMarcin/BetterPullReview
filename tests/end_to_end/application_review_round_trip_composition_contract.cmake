@@ -4418,8 +4418,15 @@ function(bpr_verify_app_source_tree app_source_root)
 	# [[BPR-2105]] reseal: github_application.cpp and main.cpp change as the
 	# full application digest above says. No grant, provider, transport,
 	# mutation or publication change; the mutation branch is unchanged.
+	# [[BPR-1502]] reseal over BPR-2105: window_sign_in.cpp's
+	# register_discovered_cli_account returns the profile startup registered
+	# for a remembered CLI row when gh reports that row's login on its server
+	# again (core's adopt_cli_connection), instead of minting a fresh one. The
+	# profile keeps its pinned account, so the provider still refuses a login
+	# that signs in as another account. No grant, provider, transport,
+	# mutation or publication change; the other two digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "9b870f12a3d53158599b49903ed40e702adf2ea9589dd01ce394bc67fce5fde2"
+        "22edcbfe2e1e684cc520fdecb7722eb75073d9dbe3cc07ba64200392def3ceed"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
