@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2349"
 title: "The recent-account isolation course once could not revalidate the account after an offline restart on Windows"
-status: "In Progress"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P3"
@@ -72,3 +72,23 @@ The owner stopped the round before the rebuild.
 Debug at 8b8f4e596 (before the fix): 5 of 5 passed, 66.2-67.8 s
 (`C:\bpr-winev\evidence\dbgflaky\`). The race did not reproduce in those
 five runs.
+
+## Windows verification (2026-12-08): clean, closed
+
+Station JaegAW over `ssh aito-main-win`, checkout `C:\bpr-winev\source` at
+`428692134` (main `6aed7acd3`, which contains the fix 7a7f22231, plus one
+test-only commit that lets the Insights agents test compile under MSVC),
+fresh `windows-dev` tree (Visual Studio 18 2026), offscreen QPA through an
+interactive scheduled task owned by the run. Logs under
+`C:\bpr-winev\evidence\<tag>\`.
+
+| Run | Configuration | Result | `identity-restart-read` |
+|---|---|---|---|
+| `relflaky5`, `ctest -R "^application_recent_account_isolation$" -j 1`, 20 times | Release | 20/20 passed, 42.91-45.62 s | 20 × `binding-state: durable=1`, 20 × `vault-handoff: imported_bytes=230 exported_bytes=230` |
+| `suite1-9`, comprehensive suite (`scripts/run_test_suite.py --profile comprehensive --jobs 4`) | Release | passed, 43.66 s | (suite output not retained for passing rows) |
+| `suite2-9`, the same, run next | Release | passed, 46.07 s | `durable=1`, 230/230 (`lasttest-before-dbgflaky2.log`) |
+| `dbgflaky2`, the same `ctest -R`, 10 times | Debug | 10/10 passed, 66.30-67.98 s | 10 × `durable=1`, 10 × 230/230 |
+
+No run exported an empty vault (`exported_bytes=0` appears in none of the
+logs), so the hand-off the fix waits for held in all 32 runs, against 5
+failures in 37 runs before it (relflaky, relflaky2, relflaky4).

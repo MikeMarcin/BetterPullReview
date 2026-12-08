@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2525"
 title: "The 20,000-file clone fixture's git add exceeds its 120 s bound on Windows"
-status: "In Progress"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P2"
@@ -91,3 +91,54 @@ Still open:
   preflight (see [[BPR-2532]]), and the owner ended the round before a
   rerun.
 - The row on Ubuntu.
+
+## Suite and Ubuntu evidence (2026-12-08): closed
+
+Station JaegAW over `ssh aito-main-win`, checkout `C:\bpr-winev\source` at
+`428692134` (main `6aed7acd3` plus one test-only commit that lets the
+Insights agents test compile under MSVC), fresh `windows-dev` tree.
+
+| Run | Result | Elapsed | `LINKED_CLONE_FIXTURE` | Log |
+|---|---|---|---|---|
+| Windows Release, comprehensive suite 1 (`--jobs 4`) | Passed | 205.85 s | `files=20002:ms=48577` | `C:\bpr-winev\evidence\suite1-9\suite\junit.xml` |
+| Windows Release, comprehensive suite 2, run next | Passed | 205.68 s | `files=20002:ms=47161` | `C:\bpr-winev\evidence\lasttest-before-dbgflaky2.log` |
+| Windows Debug, solo (`ctest --preset windows-dev -R "^git_process_contract$" -j 1`) | Passed | 221.54 s | `files=20002:ms=49060` | `C:\bpr-winev\evidence\dbgrows9\lasttest-1.log` |
+| WSL Ubuntu 26.04 on the same PC, `dev` (Debug, GCC 15.2), `ctest --preset dev -R "^git_process_contract$"` | Passed | 52.74 s | `files=20002:ms=4746` | `C:\bpr-winev\evidence\wsl2525\` |
+
+Release checkout lines in the suites:
+`LINKED_CLONE_CHECKOUT:files=20003:seeded_ms=10769:...:full_ms=10466` and
+`seeded_ms=10124:...:full_ms=10420`. The fixture uses about 48 s of its
+120 s bound in the suite, as it did solo (51 s). The Ubuntu row ran at
+`2e772e84f` (the same test source) while the Windows tree compiled beside
+it. With the earlier solo Release (213.70 s) and Debug (247.42 s) rows and
+the macOS row, every acceptance row has passed.
+
+### Other rows that failed in these suites (not this card's)
+
+Reported to the coordinator for carding; recorded here so the round's
+suite results are complete. Suite 1 failed 11 of 1121 rows, suite 2 failed
+13 (the comprehensive suite admitted 1133/1133 both times):
+
+- Both suites: `contained_temporary_usage_contract`
+  (`tests/scripts/verify_test_waits_tests.py:24` and
+  `tests/support/contention_worker.py:31` call `tempfile.mkdtemp`; also fails
+  on macOS), `test_waits_contract` (the same `mkdtemp` lands in the
+  AppContainer temp and is refused, WinError 5), `python_floor_contract`
+  (`No module named 'board_model'`; also fails in a macOS worktree),
+  `qualification_case_inventory_contract` ("Workbench case inventory source
+  identity is stale"; also fails on macOS), `test_network_isolation_manifest`
+  (`application_review_tour_cli_ordinary_reconnect` is pinned "unmeasured
+  (registered on macOS)"), `qt_agent_setup_view` ("folder: commit did not
+  send the typed text: C:\clones"), `qt_profiles_settings_panel` ("Pull
+  Request carries the window menu's own commands, on their keys, in the
+  window menu's own order"), `application_agent_invocation_composition_contract`
+  (agent invocation seed failed), `application_large_review_responsiveness`
+  (`composition_startup_render` 1022.6 > 1000.0 ms in suite 2),
+  `application_insights_public_path` ("and one for the scratch folders,
+  measured whole").
+- Suite 1 only: `application_composition_source_contract` (timeout, 180 s).
+- Suite 2 only: `application_agent_finding_dif_context_contract`
+  (`dif-showed-comparison`), `application_review_tour_publication_push`
+  ("the stop opens its file at the pushed head"),
+  `application_large_review_launch` (startup render 1150.5 > 1000.0 ms; also
+  failed in build 151).

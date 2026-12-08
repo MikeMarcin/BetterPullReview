@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2532"
 title: "Three Windows Release courses fail only under suite load"
-status: "In Progress"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P3"
@@ -138,3 +138,35 @@ junction to the pinned payload in `C:\bpr-winev\skills\`. The owner ended
 the round before the suites were run again. Remaining work is unchanged: two
 consecutive full Windows Release suites, with the three rows' results and
 any `agent-setup:` or `waiting_for=host_work` line.
+
+## Windows verification (2026-12-08): two consecutive full Release suites
+
+Station JaegAW over `ssh aito-main-win`, checkout `C:\bpr-winev\source` at
+`428692134` (main `6aed7acd3`, containing this card's changes, plus one
+test-only commit that lets the Insights agents test compile under MSVC),
+fresh `windows-dev` tree, `windows-qualification-release`, run by an
+interactive scheduled task owned by the run: `scripts/run_test_suite.py
+--preset windows-qualification-release --profile comprehensive --jobs 4`,
+twice in a row (`C:\bpr-winev\evidence\suite1-9\`, `suite2-9\`). Each
+admitted 1133/1133 rows; preflight passed 3/3 both times.
+
+| Row | Suite 1 | Suite 2 |
+|---|---|---|
+| `application_private_review_native` | Passed, 21.88 s | Passed, 23.95 s |
+| `application_agent_suggestion_range_public_path` | Passed, 14.29 s | Passed, 11.77 s |
+| `application_drafted_tour_publication_github-com` | Passed, 17.17 s | Passed, 13.00 s |
+
+No `waiting_for=host_work` and no `COURSE_MODALITY_STALLED` line was printed;
+the only `agent-setup:` lines were `agent-setup:already-ready` (three in
+suite 1's junit, six in suite 2's full log, from courses that found the
+setup already checked). So neither new branch was exercised by this load,
+and none of the three rows failed. The acceptance is met.
+
+Not this card's rows: each suite failed other rows (11 and 13 of 1121); they
+are listed in [[BPR-2525]]'s 2026-12-08 section and were reported for
+carding.
+
+Station setup found on the way: the `.agents\skills\cpp-architecture-rules`
+junction made `architecture_boundaries` refuse ("not deployed") because the
+network-isolated test cannot follow it; a plain copy of the pinned payload
+passes (9.48 s). `implement-rfc` was also replaced by a copy.
