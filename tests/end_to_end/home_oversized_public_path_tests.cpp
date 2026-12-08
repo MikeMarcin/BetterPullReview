@@ -504,15 +504,17 @@ try {
 		{
 			// The card's own controls, laid out: in the order the core gave, each
 			// at its own width, Copy details after them and none over another.
-			QElapsedTimer settle;
-			settle.start();
-			while (settle.elapsed() < 300) {
-				QApplication::processEvents();
-			}
+			// [[BPR-2541]]. Waited for as laid out, not for 300 ms: under
+			// RFC-BPR-0136's contention (seed 3201842015) the layout had not
+			// settled by then.
 			auto* const copy = card->copy_details_button();
-			expect(offered[0]->geometry().right() < offered[1]->geometry().left() && offered[1]->geometry().right() < copy->geometry().left()
-					   && offered[1]->width() < card->width() / 3,
-				   "the card's steps sit side by side at their own widths, then Copy details");
+			wait_for([&] { return offered[0]->geometry().right() < offered[1]->geometry().left() && offered[1]->geometry().right() < copy->geometry().left()
+							   && offered[1]->width() < card->width() / 3; },
+					 "the card's steps sit side by side at their own widths, then Copy details", 20'000, [&] {
+						 const auto at = [](const QWidget* aWidget) {
+							 return std::to_string(aWidget->geometry().left()) + ".." + std::to_string(aWidget->geometry().right());
+						 };
+						 return "open " + at(offered[0]) + ", retry " + at(offered[1]) + ", copy " + at(copy) + ", card width " + std::to_string(card->width()); });
 		}
 		if (renderAt >= 0) {
 			window->grab().save(arguments.value(renderAt + 1) + QStringLiteral("/home-oversized-card.png"));
