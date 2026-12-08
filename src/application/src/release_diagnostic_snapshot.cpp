@@ -411,6 +411,10 @@ namespace bpr::application {
 			if (aDetail.starts_with(core::refresh_cause_detail_prefix)) {
 				return core::parse_refresh_cause_detail(aDetail).has_value();
 			}
+			// [[BPR-2316]]. Exactly what a freshness probe answered.
+			if (aDetail.starts_with(core::freshness_detail_prefix)) {
+				return core::parse_freshness_detail(aDetail).has_value();
+			}
 			constexpr std::array<std::string_view, 19> codes{ "FORBIDDEN", "UNAUTHORIZED", "NOT_FOUND", "MAX_NODE_LIMIT_EXCEEDED", "INTERNAL", "SERVICE_UNAVAILABLE", "GRAPHQL_PARSE_FAILED", "GRAPHQL_VALIDATION_FAILED", "undefinedField", "argumentNotAccepted", "undefinedType", "selectionMismatch", "variableMismatch", "variableNotUsed", "variableRequiresValidType", "variableNotDefined", "RATE_LIMITED", "[omitted:unclassified-code]", "[omitted:unclassified-content]" };
 			if (aDetail.size() > 4096U) {
 				return false;

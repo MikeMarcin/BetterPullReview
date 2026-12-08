@@ -402,6 +402,14 @@ reports only that focus is in a multi-line editor). Coming back in front on a
 pull request whose update is `core::refresh_return_seconds` old owes the same
 reread (`core::refresh_due_on_return`, none into a rate limit's wait); it is
 the only news a native profile gets.
+BPR-2316: before that return's reread the window asks GitHub one small
+question (`github_window_read_host::probe_freshness`, the provider's
+`GetPullRequestFreshness`) and the core compares its stamp with the accepted
+snapshot's (`core::compare_freshness`). Unchanged sends no further read,
+changes nothing on screen and starts the update's age again
+(`core::confirm_refresh`), so the next return is five minutes on; changed, a
+failed or refused probe, or a signed-out window reads again as before. Each
+answer is a `github.pull_request` line naming `freshness_probe=ANSWER`.
 BPR-2315: such a reread, like every read the reviewer did not ask for
 (`core::refresh_quiet`), never veils, disables or rewords what the reviewer
 reads: the Review veil, the status line, the Updates line and the Refresh

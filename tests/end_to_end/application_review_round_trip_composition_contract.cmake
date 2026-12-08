@@ -4489,8 +4489,17 @@ function(bpr_verify_app_source_tree app_source_root)
 	# storage the agent workspace and scratch folders to measure. No grant,
 	# provider, transport, mutation or publication change; the other two
 	# digests are unchanged.
+	# [[BPR-2316]] reseal over BPR-2084 and BPR-2101: window_navigation.cpp
+	# sends a return to an aged pull request through
+	# return_to_aged_pull_request (window_github_reads.cpp, declared with its
+	# FreshnessProbing flag in window_composition.hpp), which asks the read
+	# host's read-only freshness probe first and rereads only on an answer
+	# other than unchanged; unchanged confirms the shown read's age. The
+	# public-path fixture (tests-on only) serves the probe. Read-only: no
+	# grant, transport, mutation or publication change; the other two digests
+	# are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "2471c42d60d2d0bf568c741e2a3aeee5fd4e07198f72ebc1b57476217c9e36af"
+        "3333f077ff61bae603d06088ac074fe1a89070db6e428145119209aa875411b8"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

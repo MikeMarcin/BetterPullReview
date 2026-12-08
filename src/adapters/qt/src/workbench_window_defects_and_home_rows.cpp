@@ -1706,6 +1706,15 @@ namespace bpr::qt {
 		return PullRefresh;
 	}
 
+	void workbench_window::confirm_pull_request_current()
+	{
+		const auto confirmed = core::confirm_refresh(PullRefresh, refresh_clock());
+		if (confirmed != PullRefresh) {
+			PullRefresh = confirmed;
+			present_refresh();
+		}
+	}
+
 	auto workbench_window::home_refresh() const noexcept -> const core::refresh_state&
 	{
 		return HomeRefresh;

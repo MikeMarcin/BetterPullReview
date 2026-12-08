@@ -230,7 +230,16 @@ namespace bpr::application {
 		/// on the authority and account of the read that answered the
 		/// accepted snapshot; answers on the decision lane, with nothing when
 		/// there is no such read or the window is signed out.
-		void               count_merges(std::vector<github_merge_to_count> aMerges, github_merge_count_handler aDone);
+		void count_merges(std::vector<github_merge_to_count> aMerges, github_merge_count_handler aDone);
+		/// \brief [[BPR-2316]]. Asks GitHub whether the accepted pull request
+		/// changed since it was shown, on the authority and account of the read
+		/// that answered it, and answers on the decision lane.
+		/// \details The probe's stamp is compared with the stamp of the
+		/// accepted snapshot (`freshness_stamp_of`), never with an earlier
+		/// probe. Signed out, before a snapshot, while a read runs, or when
+		/// the probe fails the answer is `unknown`. Each answer is logged as a
+		/// `github.pull_request` line naming `freshness_probe=ANSWER`.
+		void               probe_freshness(std::function<void(core::freshness_answer)> aDone);
 		[[nodiscard]] auto mutation_transport() const noexcept -> review_mutation_transport;
 		[[nodiscard]] auto rate_limits() const noexcept -> const github_rate_limit_state&;
 		[[nodiscard]] auto is_quiescent() const noexcept -> bool;

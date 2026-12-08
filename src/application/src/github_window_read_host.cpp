@@ -3,6 +3,7 @@
 #include "bpr/application/device_authorization_application_host.hpp"
 #include "bpr/application/feedback_sources.hpp"
 #include "bpr/application/github_read_admission.hpp"
+#include "bpr/application/pull_request_freshness.hpp"
 #include "bpr/application/pull_request_link_location.hpp"
 #include "bpr/application/setup_destination_projection.hpp"
 #include "bpr/core/anonymous_read_policy.hpp"
@@ -338,6 +339,28 @@ namespace bpr::application {
 			if (!cause.empty() && core::refresh_cause_detail_prefix.size() + cause.size() <= event.Summary.Text.size()) {
 				const auto end      = std::ranges::copy(core::refresh_cause_detail_prefix, event.Summary.Text.begin()).out;
 				const auto written  = std::ranges::copy(cause, end).out;
+				event.Summary.Size  = static_cast<std::uint16_t>(written - event.Summary.Text.begin());
+				event.Summary.State = diagnostic_summary_state::sanitized;
+			}
+			static_cast<void>(DiagnosticLog->record(event));
+		}
+		/// \brief [[BPR-2316]]. A freshness probe's line, naming its answer as
+		/// `freshness_probe=ANSWER`, under the request of the read it compared with.
+		void record_freshness(const core::request_id aRequest, const core::freshness_answer aAnswer) const noexcept
+		{
+			if (DiagnosticLog == nullptr) {
+				return;
+			}
+			auto event = diagnostic_event{
+				.Operation     = diagnostic_operation::pull_request,
+				.Outcome       = diagnostic_outcome::response_received,
+				.Request       = aRequest.value(),
+				.WindowSession = DiagnosticWindowSession.value(),
+			};
+			const auto answer = core::name(aAnswer);
+			if (!answer.empty() && core::freshness_detail_prefix.size() + answer.size() <= event.Summary.Text.size()) {
+				const auto end      = std::ranges::copy(core::freshness_detail_prefix, event.Summary.Text.begin()).out;
+				const auto written  = std::ranges::copy(answer, end).out;
 				event.Summary.Size  = static_cast<std::uint16_t>(written - event.Summary.Text.begin());
 				event.Summary.State = diagnostic_summary_state::sanitized;
 			}
@@ -2501,6 +2524,48 @@ namespace bpr::application {
 				}
 			});
 		} catch (...) {
+		}
+	}
+	void github_window_read_host::probe_freshness(std::function<void(core::freshness_answer)> aDone)
+	{
+		auto& host = *Implementation;
+		if (!aDone) {
+			return;
+		}
+		const auto request = host.LastProvider ? host.LastProvider->Context.Request : core::request_id{ };
+		if (!host.LastProvider || !host.AcceptedSnapshot || host.LastProvider->Mode != core::github_access_mode::authenticated || host.State.PendingPullRequest.has_value()) {
+			host.record_freshness(request, core::freshness_answer::unknown);
+			aDone(core::freshness_answer::unknown);
+			return;
+		}
+		auto  asked = github_freshness_request{ .Read = *host.LastProvider, .Repository = host.AcceptedSnapshot->Repository.Repository };
+		auto  weak  = std::weak_ptr<implementation>{ Implementation };
+		auto* lane  = &host.DecisionLane;
+		auto  done  = std::make_shared<std::function<void(core::freshness_answer)>>(std::move(aDone));
+		// What was shown when the answer arrives is what it is compared with:
+		// a read that landed meanwhile is the newer baseline, and one still
+		// running makes the answer unknown.
+		const auto settle = [weak, request, done](std::optional<core::pull_request_stamp> aStamp) {
+			auto locked = weak.lock();
+			if (!locked) {
+				return;
+			}
+			auto answer = core::freshness_answer::unknown;
+			if (locked->AcceptedSnapshot && !locked->State.PendingPullRequest.has_value()) {
+				answer = core::compare_freshness(freshness_stamp_of(*locked->AcceptedSnapshot), aStamp);
+			}
+			locked->record_freshness(request, answer);
+			(*done)(answer);
+		};
+		try {
+			host.pull_request_port_for(asked.Read).probe_freshness(std::move(asked), [lane, settle](std::optional<core::pull_request_stamp> aStamp) mutable {
+				try {
+					lane->post([settle, stamp = std::move(aStamp)]() mutable { settle(std::move(stamp)); });
+				} catch (...) {
+				}
+			});
+		} catch (...) {
+			settle(std::nullopt);
 		}
 	}
 	auto github_window_read_host::mutation_transport() const noexcept -> review_mutation_transport { return Implementation->ReviewMutationTransport; }

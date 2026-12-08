@@ -2143,10 +2143,17 @@ namespace bpr::app {
 		/// publication outranks news.
 		core::refresh_cause RereadCause = core::refresh_cause::publication;
 		/// A wait for the reviewer to stop writing is asked again after this.
-		bool               RereadRetrying = false;
-		void               reread_after_publication();
-		void               hand_on_activity(const std::vector<core::pull_request_ref>& aActive);
-		void               reread_for_news(core::refresh_cause aCause);
+		bool RereadRetrying = false;
+		void reread_after_publication();
+		void hand_on_activity(const std::vector<core::pull_request_ref>& aActive);
+		void reread_for_news(core::refresh_cause aCause);
+		/// [[BPR-2316]]. A freshness probe is under way for a return: a
+		/// second return meanwhile asks nothing more.
+		bool FreshnessProbing = false;
+		/// [[BPR-2316]]. Coming back to an aged pull request first asks GitHub
+		/// whether anything changed. Unchanged: nothing is read and the
+		/// update's age starts again. Changed or unknown: the reread runs as before.
+		void               return_to_aged_pull_request();
 		void               schedule_publication_reread();
 		void               pay_publication_reread();
 		void               schedule_link_location();

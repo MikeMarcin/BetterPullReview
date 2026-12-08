@@ -1554,6 +1554,7 @@ namespace {
 					return review_comments_response(aRequest);
 				case read_operation::list_review_requests:
 				case read_operation::get_merge_assessment:
+				case read_operation::get_pull_request_freshness:
 				case read_operation::list_branch_rules:
 				case read_operation::get_branch_protection:
 				case read_operation::list_pull_request_timeline:
@@ -4596,6 +4597,72 @@ namespace {
 			   "no subjects, no read");
 	}
 
+	/// [[BPR-2316]]. The freshness probe's answer for pull request 17.
+	[[nodiscard]] auto freshness_body(const std::string_view aUpdated, const std::string_view aHead, const std::string_view aLastCommit, const std::string_view aThreads,
+									  const std::string_view aRollup) -> std::string
+	{
+		return std::string{ R"({"data":{"repository":{"id":"R_1","pullRequest":{"id":"PR_17","updatedAt":")" } + std::string{ aUpdated } + R"(","headRefOid":")" + std::string{ aHead }
+		+ R"(","state":"OPEN","isDraft":false,"reviewThreads":)" + std::string{ aThreads } + R"(,"commits":{"nodes":[{"commit":{"oid":")" + std::string{ aLastCommit }
+		+ R"(","statusCheckRollup":)" + std::string{ aRollup } + "}}]}}}}}";
+	}
+
+	/// [[BPR-2316]]. The freshness probe: one GraphQL query whose answer is the
+	/// stamp the core compares; a malformed answer is refused, signed out
+	/// nothing is asked.
+	auto test_freshness_read() -> void
+	{
+		const auto head     = std::string(40U, 'a');
+		const auto threads  = std::string{ R"({"totalCount":101,"nodes":[{"id":"PRRT_1","isResolved":true,"comments":{"totalCount":3}},{"id":"PRRT_2","isResolved":false,"comments":{"totalCount":1}}]})" };
+		const auto rollup   = std::string{ R"({"contexts":{"totalCount":3,"nodes":[{"__typename":"CheckRun","id":"CR_1","status":"COMPLETED","conclusion":"SUCCESS"},)"
+										   R"({"__typename":"CheckRun","id":"CR_2","status":"IN_PROGRESS","conclusion":null},{"__typename":"StatusContext","id":"SC_1"}]}})" };
+		const auto answered = [](std::string aBody, const github_provider_read_authority aAuthority = github_provider_read_authority::authenticated) {
+			auto transport = merge_base_fixture_transport{ };
+			transport.Responses.push_back(graphql_answer(std::move(aBody)));
+			auto result = perform_github_pull_request_freshness_read(transport, profile(), aAuthority == github_provider_read_authority::authenticated ? provider_request() : anonymous_provider_request(),
+																	 core::repository_id{ 101U }, { }, { }, aAuthority);
+			return std::pair{ std::move(result), std::move(transport.Requests) };
+		};
+		const auto [good, asked] = answered(freshness_body("2026-11-20T10:00:00Z", head, head, threads, rollup));
+		expect(asked.size() == 1U, "one request");
+		const auto& wire = asked[0].Wire;
+		expect(wire.Operation == read_operation::get_pull_request_freshness && wire.Method == http_method::post && wire.Path == "/graphql"
+				   && wire.Body.find("query GetPullRequestFreshness(") != std::string::npos && wire.Body.find(R"("name":"review-repository","number":17,"owner":"octo-org")") != std::string::npos
+				   && wire.Body.find("reviewThreads(first:100){totalCount nodes{id isResolved comments{totalCount}}}") != std::string::npos
+				   && wire.Body.find("statusCheckRollup{contexts(first:100)") != std::string::npos,
+			   "one GraphQL query names the pull request and selects the stamp");
+		expect(good.has_value(), "a well-formed answer is read");
+		const auto& stamp = good->Stamp;
+		expect(stamp.UpdatedAt == std::optional<std::string>{ "2026-11-20T10:00:00Z" } && stamp.Head == head && stamp.State == "open", "the update time, head and state");
+		expect(stamp.ThreadTotal == std::optional<std::uint32_t>{ 101U } && stamp.Threads
+				   && *stamp.Threads == std::vector<core::freshness_thread>{ { .Thread = "PRRT_1", .Resolved = true, .Comments = 3U }, { .Thread = "PRRT_2", .Resolved = false, .Comments = 1U } },
+			   "the thread count and each thread read");
+		expect(stamp.CheckRuns && *stamp.CheckRuns == std::vector<core::freshness_check>{ { .Check = "CR_1", .State = "completed/success" }, { .Check = "CR_2", .State = "in_progress/" } }
+				   && stamp.Statuses && *stamp.Statuses == std::vector<core::freshness_check>{ { .Check = "status:SC_1", .State = std::string{ } } },
+			   "the head's check runs in the REST read's words, and its statuses by identity");
+
+		const auto older = answered(freshness_body("2026-11-20T10:00:00Z", head, std::string(40U, 'b'), threads, rollup)).first;
+		expect(older && !older->Stamp.CheckRuns && !older->Stamp.Statuses, "the checks of a last commit that is not the head are left out");
+		const auto none = answered(freshness_body("2026-11-20T10:00:00Z", head, head, threads, "null")).first;
+		expect(none && none->Stamp.CheckRuns && none->Stamp.CheckRuns->empty() && none->Stamp.Statuses && none->Stamp.Statuses->empty(), "a head without checks has none");
+		const auto refused = [&](std::string aBody, const char* aMessage) {
+			const auto result = answered(std::move(aBody)).first;
+			expect(!result && std::holds_alternative<application::github_provider_error>(result.error()), aMessage);
+		};
+		refused(freshness_body("", head, head, threads, rollup), "an answer without an update time is refused");
+		refused(freshness_body("2026-11-20T10:00:00Z", "main", head, threads, rollup), "an answer without a head commit is refused");
+		refused(freshness_body("2026-11-20T10:00:00Z", head, head, R"({"totalCount":1})", rollup), "an answer without thread nodes is refused");
+		refused(freshness_body("2026-11-20T10:00:00Z", head, head, threads, R"({"contexts":{"nodes":[{"__typename":"Commit","id":"C_1"}]}})"), "a check of another type is refused");
+		refused(R"({"data":{"repository":{"id":"R_1","pullRequest":null}}})", "an answer without the pull request is refused");
+		const auto schema = answered(R"({"errors":[{"type":"undefinedField","message":"Field 'statusCheckRollup' doesn't exist on type 'Commit'"}]})").first;
+		expect(!schema && std::get<application::github_provider_error>(schema.error()).Failure == application::github_provider_failure::unsupported_capability,
+			   "a server without the fields is an unsupported capability");
+
+		auto signedOut = merge_base_fixture_transport{ };
+		expect(!perform_github_pull_request_freshness_read(signedOut, profile(), anonymous_provider_request(), core::repository_id{ 101U }, { }, { }, github_provider_read_authority::anonymous_public)
+				   && signedOut.Requests.empty(),
+			   "a signed-out probe sends nothing");
+	}
+
 	// [[BPR-0988]]. Personal discovery over a scripted wire.
 	[[nodiscard]] auto discovery_request(const application::personal_discovery_reason aReason,
 										 const application::github_server_contract    aServer = application::github_server_contract::github_com_2022_11_28)
@@ -6288,6 +6355,7 @@ auto main(int aArgc, char* aArgv[]) -> int
 	test_merge_base_read();
 	test_team_membership_read();
 	test_reaction_read();
+	test_freshness_read();
 
 	test_metadata_and_viewer();
 	test_glaze_viewer_numbers_and_syntax();

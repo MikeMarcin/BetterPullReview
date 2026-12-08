@@ -161,6 +161,7 @@ add_library(
         src/github_host_support.cpp
         src/github_host_viewer_and_capabilities.cpp
         src/github_window_read_host.cpp
+        src/pull_request_freshness.cpp
         src/reference_page.cpp
         src/home_open_host.cpp
         src/github_read_admission.cpp

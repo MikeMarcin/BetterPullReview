@@ -2,6 +2,7 @@
 #include "bpr/application/github_read_admission.hpp"
 #include "bpr/application/github_window_read_host.hpp"
 #include "bpr/application/manual_executor.hpp"
+#include "bpr/application/pull_request_freshness.hpp"
 #include "bpr/application/pull_request_link_location.hpp"
 #include "bpr/application/reference_page.hpp"
 #include <algorithm>
@@ -52,6 +53,12 @@ namespace {
 															   application::github_pull_request_overview_handler aOverview) override
 		{
 			Calls.push_back({ std::move(aRequest), std::move(aComplete), std::move(aOverview) });
+		}
+		/// [[BPR-2316]]. The freshness probes asked, each answered by the course.
+		std::vector<std::pair<application::github_freshness_request, application::github_freshness_handler>> Probes;
+		void                                                                                                 probe_freshness(application::github_freshness_request aRequest, application::github_freshness_handler aDone) override
+		{
+			Probes.emplace_back(std::move(aRequest), std::move(aDone));
 		}
 	};
 	struct epoch_handoffs final : application::github_epoch_handoff_port
@@ -849,6 +856,102 @@ namespace {
 		moved.Complete(application::github_pull_request_cancelled{ moved.Request });
 		lane.drain();
 		expect(host.is_quiescent(), "the refreshed conversation accounts for all queued work");
+	}
+
+	/// [[BPR-2316]]. The freshness probe is asked on the accepted read's
+	/// authority, compared with the stamp of what was shown, and logged with
+	/// its answer; nothing shown, a read under way or no answer is unknown.
+	void test_the_freshness_probe_compares_with_what_was_shown()
+	{
+		reads                        provider;
+		application::manual_executor lane;
+		diagnostics                  log;
+		auto                         host = std::make_unique<application::github_window_read_host>(
+			core::bpr_window_context{ core::default_bpr_profile_id, core::bpr_window_id{ 2 }, core::bpr_window_generation{ 1 } },
+			core::application_session_id{ 2 }, provider, lane, [](const auto&) { }, nullptr, nullptr, nullptr, &log);
+		auto threaded                                          = session();
+		threaded.CapabilityEvidence.ReadShape.ReviewThreads    = true;
+		threaded.CapabilityEvidence.Capabilities.ReviewThreads = core::github_capability_state::supported;
+		threaded.Session.CapabilityEvidence.ReadShape          = threaded.CapabilityEvidence.ReadShape;
+		threaded.Session.CapabilityEvidence.Capabilities       = threaded.CapabilityEvidence.Capabilities;
+		expect(host->adopt(threaded), "freshness fixture adopts authenticated session");
+		auto       answers = std::vector<core::freshness_answer>{ };
+		const auto ask     = [&] {
+			host->probe_freshness([&answers](const core::freshness_answer aAnswer) { answers.push_back(aAnswer); });
+			lane.drain();
+		};
+		const auto logged = [&log]() -> std::string {
+			const auto found = std::ranges::find_if(log.Events.rbegin(), log.Events.rend(), [](const auto& aEvent) {
+				return aEvent.Operation == application::diagnostic_operation::pull_request && aEvent.Outcome == application::diagnostic_outcome::response_received;
+			});
+			return found == log.Events.rend() ? std::string{ "none" } : std::string{ found->Summary.text() };
+		};
+		ask();
+		expect(answers.size() == 1U && answers.back() == core::freshness_answer::unknown && provider.Probes.empty() && logged() == "freshness_probe=unknown",
+			   "nothing shown: unknown, nothing asked, and logged");
+
+		host->dispatch(core::open_pull_request_intent{ { "owner", "repo" }, core::pull_request_number{ 17U } });
+		lane.drain();
+		auto opened                             = provider.Calls.back();
+		auto shownSnapshot                      = snapshot(opened.Request);
+		shownSnapshot.PullRequest.UpdatedAt     = "2026-11-20T10:00:00Z";
+		shownSnapshot.ReviewThreadsAvailability = application::github_collection_availability::available;
+		auto shownThread                        = application::github_review_thread_record{ };
+		shownThread.Thread                      = application::github_thread_id{ "PRRT_1" };
+		shownThread.Path                        = "src/a.cpp";
+		shownThread.Line                        = 1U;
+		shownThread.DiffSide                    = application::github_diff_side::right;
+		auto shownComment                       = application::github_review_comment_record{ };
+		shownComment.Comment                    = application::github_comment_id{ "PRRC_1" };
+		shownComment.Body                       = "Root";
+		shownComment.Path                       = "src/a.cpp";
+		shownComment.Line                       = 1U;
+		shownThread.Comments.push_back(std::move(shownComment));
+		shownSnapshot.ReviewThreads      = { shownThread };
+		shownSnapshot.RateLimits.Graphql = application::github_rate_limit_record{ application::github_rate_limit_resource::graphql, 5000U, 4999U, 100U };
+		opened.Complete(application::github_pull_request_success{ opened.Request, shownSnapshot });
+		lane.drain();
+		expect(host->accepted_snapshot().has_value(), "the pull request is shown");
+		const auto shown = application::freshness_stamp_of(*host->accepted_snapshot());
+		expect(shown.UpdatedAt == std::optional<std::string>{ "2026-11-20T10:00:00Z" } && shown.Head == std::string(40U, '2') && shown.State == "open" && shown.ThreadTotal == std::optional<std::uint32_t>{ 1U }
+				   && shown.CheckRuns && shown.CheckRuns->empty() && !shown.Statuses,
+			   "the shown stamp is the accepted read's: update time, head, state, threads and the checks it read");
+
+		const auto answer = [&](std::optional<core::pull_request_stamp> aStamp) {
+			ask();
+			expect(!provider.Probes.empty(), "a probe is asked");
+			const auto& asked = provider.Probes.back().first;
+			expect(asked.Read.Context.Number == core::pull_request_number{ 17U } && asked.Repository == core::repository_id{ 71U } && asked.Read.Mode == core::github_access_mode::authenticated,
+				   "on the accepted read's authority, for its repository");
+			provider.Probes.back().second(std::move(aStamp));
+			lane.drain();
+			return answers.back();
+		};
+		expect(answer(shown) == core::freshness_answer::unchanged && logged() == "freshness_probe=unchanged", "the same stamp is unchanged, and logged so");
+		auto moved      = shown;
+		moved.UpdatedAt = "2026-11-20T10:05:00Z";
+		expect(answer(moved) == core::freshness_answer::changed && logged() == "freshness_probe=changed", "a moved update time is changed");
+		auto resolved                      = shown;
+		resolved.Threads->front().Resolved = true;
+		expect(answer(resolved) == core::freshness_answer::changed, "a resolved thread is changed");
+		expect(answer(std::nullopt) == core::freshness_answer::unknown && logged() == "freshness_probe=unknown", "no answer is unknown");
+		expect(core::parse_freshness_detail(logged()) == core::freshness_answer::unknown, "the line reads back");
+
+		// An answer that arrives while a read runs is unknown; asked during
+		// one, nothing is asked at all.
+		ask();
+		const auto late = provider.Probes.size();
+		host->dispatch(core::refresh_pull_request_intent{ }, core::refresh_cause::return_to_window);
+		lane.drain();
+		provider.Probes.back().second(shown);
+		lane.drain();
+		expect(answers.back() == core::freshness_answer::unknown, "an answer that lands during a read is unknown");
+		ask();
+		expect(provider.Probes.size() == late && answers.back() == core::freshness_answer::unknown, "a probe asked during a read is unknown without a request");
+		const auto refresh = provider.Calls.back();
+		refresh.Complete(application::github_pull_request_success{ refresh.Request, shownSnapshot });
+		lane.drain();
+		host->shutdown();
 	}
 
 	/// [[BPR-1875]]. Every cancelled read's line names why it ended, and
@@ -2033,6 +2136,7 @@ int main()
 	test_resource_and_account_admission();
 	test_reentrant_read_publication();
 	test_cancelled_read_names_its_cause();
+	test_the_freshness_probe_compares_with_what_was_shown();
 	test_safe_read_presentation_matches_accepted_state();
 	test_two_windows_have_distinct_diagnostic_courses();
 	test_timeline_evidence_reaches_epoch_handoff_without_blocking_live_read();

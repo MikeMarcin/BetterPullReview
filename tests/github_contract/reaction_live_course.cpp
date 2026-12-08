@@ -32,12 +32,18 @@
 // `--auto-merge-enable` and `--auto-merge-disable` modes through the shipped
 // `review_mutation_session::change_auto_merge`, and reads the pull request
 // back through the shipped paged read and Overview projection.
+// [[BPR-2316]]. tests/scripts/freshness_live_course.py runs its read-only
+// `--freshness-baseline` (the shipped full read, then the shipped freshness
+// probe, whose stamps must agree; each one's cost printed) and
+// `--freshness-probe` (the probe after one change, compared with the kept
+// baseline) modes.
 #include "gh_cli_response.hpp"
 #include "github_host_profile.hpp"
 #include "github_mutation_contract.hpp"
 #include "github_paged_read.hpp"
 #include "github_read_contract.hpp"
 
+#include "bpr/application/pull_request_freshness.hpp"
 #include "bpr/application/pull_request_overview.hpp"
 #include "bpr/application/review_mutation_recovery_port.hpp"
 #include "bpr/core/auto_merge.hpp"
@@ -59,6 +65,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -83,6 +90,9 @@ namespace {
 		return configuration;
 	}
 	int Requests = 0;
+	/// [[BPR-2316]]. Requests by `X-RateLimit-Resource`, and the answers' bytes.
+	std::map<std::string, int> ResourceRequests;
+	std::size_t                ResponseBytes = 0U;
 
 	[[noreturn]] void fail(const std::string_view aWhy)
 	{
@@ -144,6 +154,13 @@ namespace {
 			std::cout << "REACTION_LIVE:request:" << aName << ":unparsed" << '\n'
 					  << std::flush;
 			return std::nullopt;
+		}
+		// [[BPR-2316]]. What each request cost, by rate-limit resource.
+		ResponseBytes += response->Body.size();
+		for (const auto& header : response->Headers) {
+			if (QString::fromStdString(header.Name).compare(QStringLiteral("x-ratelimit-resource"), Qt::CaseInsensitive) == 0) {
+				++ResourceRequests[header.Value];
+			}
 		}
 		for (const auto& header : response->Headers) {
 			if (header.Name == "x-ratelimit-remaining" || header.Name == "X-RateLimit-Remaining") {
@@ -893,6 +910,140 @@ namespace {
 		}
 	}
 
+	/// [[BPR-2316]]. What a phase of the course cost: requests by rate-limit
+	/// resource and the answers' bytes, then the tallies start again.
+	void print_cost(const std::string& aPhase)
+	{
+		std::cout << "REACTION_LIVE:cost:" << aPhase << ":requests=" << Requests << " bytes=" << ResponseBytes;
+		for (const auto& [resource, count] : ResourceRequests) {
+			std::cout << ' ' << resource << '=' << count;
+		}
+		std::cout << '\n'
+				  << std::flush;
+		Requests      = 0;
+		ResponseBytes = 0U;
+		ResourceRequests.clear();
+	}
+
+	/// [[BPR-2316]]. A stamp as lines of text, so one run's baseline is the
+	/// next run's to compare with.
+	[[nodiscard]] auto stamp_lines(const core::pull_request_stamp& aStamp) -> std::string
+	{
+		auto lines = std::string{ "updated " } + aStamp.UpdatedAt.value_or("-") + "\nhead " + aStamp.Head + "\nstate " + aStamp.State + '\n';
+		if (aStamp.ThreadTotal) {
+			lines += "threads " + std::to_string(*aStamp.ThreadTotal) + '\n';
+		}
+		for (const auto& thread : aStamp.Threads.value_or(std::vector<core::freshness_thread>{ })) {
+			lines += "thread " + thread.Thread + ' ' + (thread.Resolved ? "1" : "0") + ' ' + std::to_string(thread.Comments) + '\n';
+		}
+		if (aStamp.CheckRuns) {
+			lines += "runs\n";
+			for (const auto& run : *aStamp.CheckRuns) {
+				lines += "run " + run.Check + ' ' + run.State + '\n';
+			}
+		}
+		if (aStamp.Statuses) {
+			lines += "statuses\n";
+			for (const auto& status : *aStamp.Statuses) {
+				lines += "status " + status.Check + '\n';
+			}
+		}
+		return lines;
+	}
+
+	[[nodiscard]] auto stamp_from_lines(const QByteArray& aText) -> core::pull_request_stamp
+	{
+		auto stamp = core::pull_request_stamp{ };
+		for (const auto& line : aText.split('\n')) {
+			const auto words = QString::fromUtf8(line).split(QLatin1Char{ ' ' });
+			const auto key   = words.value(0);
+			const auto word  = [&words](const int aIndex) { return words.value(aIndex).toStdString(); };
+			if (key == QStringLiteral("updated")) {
+				stamp.UpdatedAt = word(1) == "-" ? std::nullopt : std::optional{ word(1) };
+			} else if (key == QStringLiteral("head")) {
+				stamp.Head = word(1);
+			} else if (key == QStringLiteral("state")) {
+				stamp.State = word(1);
+			} else if (key == QStringLiteral("threads")) {
+				stamp.ThreadTotal = words.value(1).toUInt();
+				stamp.Threads.emplace();
+			} else if (key == QStringLiteral("thread")) {
+				stamp.Threads->push_back({ .Thread = word(1), .Resolved = word(2) == "1", .Comments = words.value(3).toUInt() });
+			} else if (key == QStringLiteral("runs")) {
+				stamp.CheckRuns.emplace();
+			} else if (key == QStringLiteral("run")) {
+				stamp.CheckRuns->push_back({ .Check = word(1), .State = word(2) });
+			} else if (key == QStringLiteral("statuses")) {
+				stamp.Statuses.emplace();
+			} else if (key == QStringLiteral("status")) {
+				stamp.Statuses->push_back({ .Check = word(1), .State = std::string{ } });
+			}
+		}
+		return stamp;
+	}
+
+	[[nodiscard]] auto freshness_probe(const std::string& aStep) -> core::pull_request_stamp
+	{
+		auto       transport = gh_paged_read_transport{ };
+		const auto probed    = perform_github_pull_request_freshness_read(transport, read_profile(), read_request(), core::repository_id{ number("repositoryDatabaseId") }, { });
+		if (!probed) {
+			fail(aStep + ":probe-failed");
+		}
+		return probed->Stamp;
+	}
+
+	/// [[BPR-2316]]. The shipped full read and then the shipped probe: the
+	/// stamp of what the read showed must equal the probe's at once, and is
+	/// kept as the baseline for `--freshness-probe`. Prints each one's cost.
+	void freshness_baseline_course()
+	{
+		auto       transport = gh_paged_read_transport{ };
+		const auto read      = perform_paged_github_read(transport, read_profile(), read_request(), core::provider_snapshot_id{ 77U }, { });
+		if (!read) {
+			fail("freshness-baseline:read-failed:requests=" + std::to_string(Requests));
+		}
+		print_cost("full-read");
+		const auto shown  = application::freshness_stamp_of(*read);
+		const auto probed = freshness_probe("freshness-baseline");
+		print_cost("probe");
+		const auto answer = core::compare_freshness(shown, probed);
+		std::cout << "REACTION_LIVE:freshness-baseline:answer=" << core::name(answer) << " threads=" << shown.ThreadTotal.value_or(0U)
+				  << " runs=" << (shown.CheckRuns ? shown.CheckRuns->size() : 0U) << " statuses=" << (shown.Statuses ? shown.Statuses->size() : 0U) << '\n'
+				  << "REACTION_LIVE:freshness-baseline:shown\n"
+				  << stamp_lines(shown) << "REACTION_LIVE:freshness-baseline:probed\n"
+				  << stamp_lines(probed) << std::flush;
+		auto file = QFile{ QString::fromStdString(text("stampFile")) };
+		if (!file.open(QIODevice::WriteOnly) || file.write(QByteArray::fromStdString(stamp_lines(shown))) < 0) {
+			fail("freshness-baseline:stamp-not-kept");
+		}
+		if (answer != core::freshness_answer::unchanged) {
+			fail("freshness-baseline:shown-and-probed-differ");
+		}
+	}
+
+	/// [[BPR-2316]]. The probe after one change the script made, compared with
+	/// the kept baseline: `expect` is `changed`, `unchanged`, or `observe`
+	/// (a gap the card names; the answer is reported, not required).
+	void freshness_probe_course()
+	{
+		auto file = QFile{ QString::fromStdString(text("stampFile")) };
+		if (!file.open(QIODevice::ReadOnly)) {
+			fail("freshness-probe:no-baseline");
+		}
+		const auto shown  = stamp_from_lines(file.readAll());
+		const auto step   = text("step");
+		const auto probed = freshness_probe("freshness-probe");
+		print_cost("probe");
+		const auto answer = core::compare_freshness(shown, probed);
+		std::cout << "REACTION_LIVE:freshness-probe:" << step << ":answer=" << core::name(answer) << " updated-moved=" << (shown.UpdatedAt != probed.UpdatedAt)
+				  << " head-moved=" << (shown.Head != probed.Head) << '\n'
+				  << stamp_lines(probed) << std::flush;
+		const auto expected = text("expect");
+		if (expected != "observe" && expected != core::name(answer)) {
+			fail("freshness-probe:" + step + ":expected-" + expected);
+		}
+	}
+
 	/// [[BPR-2329]]. Disabled (written once), asked again (nothing sent); the
 	/// Overview then shows it off and offers Enable again.
 	void auto_merge_disable_course(review_mutation_session& aSession, gh_mutation_transport& aWire)
@@ -914,7 +1065,7 @@ auto main(int aCount, char** aValues) -> int
 	QCoreApplication application{ aCount, aValues };
 	const auto       arguments = QCoreApplication::arguments();
 	if (arguments.size() < 4) {
-		std::cerr << "usage: reaction_live_course (--main|--second-add|--second-remove|--read|--description|--description-second|--comments|--comments-other|--reviewers|--reviewers-second|--reviewers-removal|--draft|--draft-second|--auto-merge-enable|--auto-merge-disable) CONFIG OUTPUT [FLOOR]\n";
+		std::cerr << "usage: reaction_live_course (--main|--second-add|--second-remove|--read|--description|--description-second|--comments|--comments-other|--reviewers|--reviewers-second|--reviewers-removal|--draft|--draft-second|--auto-merge-enable|--auto-merge-disable|--freshness-baseline|--freshness-probe) CONFIG OUTPUT [FLOOR]\n";
 		return EXIT_FAILURE;
 	}
 	auto file = QFile{ arguments[2] };
@@ -930,6 +1081,17 @@ auto main(int aCount, char** aValues) -> int
 	}
 	auto wire    = gh_mutation_transport{ };
 	auto session = review_mutation_session{ wire, configuration(), std::make_shared<lease>(), std::make_unique<no_recovery>() };
+	if (mode == QStringLiteral("--freshness-baseline") || mode == QStringLiteral("--freshness-probe")) {
+		// [[BPR-2316]]. Reads only: nothing is written.
+		if (mode == QStringLiteral("--freshness-baseline")) {
+			freshness_baseline_course();
+		} else {
+			freshness_probe_course();
+		}
+		std::cout << "REACTION_LIVE:OK" << '\n'
+				  << std::flush;
+		return EXIT_SUCCESS;
+	}
 	if (mode != QStringLiteral("--read")) {
 		// The coordinator's rule before every write: GitHub still describes the
 		// designated pull request.

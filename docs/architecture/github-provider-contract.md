@@ -912,12 +912,39 @@ CreateReview / SubmitReview
 CreateThread / ReplyToThread
 ResolveThread / UnresolveThread
 ListReactions
+GetPullRequestFreshness
 AddReaction / RemoveReaction
 ObserveDescription / UpdateDescription
 ObserveComment / EditReviewComment / EditIssueComment / EditReviewBody
 ObserveReviewers / RequestReviews
 ObserveDraftState / MarkReadyForReview / ConvertToDraft
 ```
+
+[[BPR-2316]]. `GetPullRequestFreshness` is one GraphQL query, asked only when a
+window comes back to an authenticated pull request whose update has aged: its
+`updatedAt`, `headRefOid`, `state` and `isDraft`, the first hundred review
+threads (`isResolved`, `comments{totalCount}`, and the thread `totalCount`),
+and the first hundred `statusCheckRollup` contexts of the last commit (a check
+run's `status` and `conclusion`, a status by identity), kept only when that
+commit is the head. It is outside the recorded manifest catalogue, never part
+of a snapshot read, and has no signed-out form (a signed-out return reads
+again). The core (`compare_freshness`) compares it with the stamp of the
+accepted snapshot (`application::freshness_stamp_of`: the REST `updated_at`,
+head and state, the threads and the checks and statuses it read), never with
+an earlier probe. Unchanged reads nothing; changed, a failure or a refusal
+reads the pull request again. Not covered, so a return after only these
+reads nothing: reactions, an edit of a comment or reply that leaves
+`updatedAt` where it was, threads and checks past the first hundred (the
+thread count still moves), and a check of a last commit that is not the head.
+The live course (`tests/scripts/freshness_live_course.py`, BPR-Test,
+2026-12-08) measured one probe as one GraphQL request of about 450 bytes
+against the full read's 14 requests (10 core, 3 GraphQL, 1 search) of about
+150 KB. A pull request comment and its edit, a push, a resolved thread, a
+thread reply and a commit status (new, then finished) each answered changed;
+a reaction answered unchanged. `updatedAt` did not move for a resolution, a
+thread reply or a status, which the thread and check stamps catch; it can move
+a few seconds after the change that caused it, so a read taken in that window
+may be followed by one more reread.
 
 [[BPR-1774]]. The description edit is offered to the pull request's author
 alone (the accepted read's author login equals the signed-in account; the

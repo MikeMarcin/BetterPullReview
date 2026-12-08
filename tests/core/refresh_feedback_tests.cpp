@@ -2,13 +2,15 @@
 // what changed between the two accepted reads, how old the last update is in
 // words, and what a screen reader is told. Automatic updates stay quiet unless
 // they bring news; the reviewer's own refresh is always answered. [[BPR-2315]]:
-// a read the reviewer did not ask for never shows its wait.
+// a read the reviewer did not ask for never shows its wait. [[BPR-2316]]: the
+// freshness probe's stamp decides whether a return reads the pull request again.
 #include "bpr/core/refresh_feedback.hpp"
 
 #include <cstdlib>
 #include <iostream>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 	using namespace bpr::core;
@@ -238,6 +240,88 @@ namespace {
 				   && !parse_refresh_cause_detail("activity").has_value() && !parse_refresh_cause_detail("refresh_cause=activity ").has_value(),
 			   "nothing else is a cause");
 	}
+	[[nodiscard]] auto shown_stamp() -> pull_request_stamp
+	{
+		return {
+			.UpdatedAt   = std::string{ "2026-11-20T10:00:00Z" },
+			.Head        = "aaaa",
+			.State       = "open",
+			.ThreadTotal = 2U,
+			.Threads     = std::vector<freshness_thread>{ { .Thread = "PRRT_1", .Resolved = false, .Comments = 2U }, { .Thread = "PRRT_2", .Resolved = true, .Comments = 1U } },
+			.CheckRuns   = std::vector<freshness_check>{ { .Check = "CR_1", .State = "completed/success" }, { .Check = "CR_2", .State = "in_progress/" } },
+			.Statuses    = std::vector<freshness_check>{ { .Check = "status:SC_1", .State = std::string{ } }, { .Check = "status:SC_0", .State = std::string{ } } },
+		};
+	}
+
+	/// [[BPR-2316]]. What the probe compares, what it leaves out, and that no
+	/// answer is unknown.
+	void test_the_freshness_probe_compares_what_was_shown()
+	{
+		const auto shown = shown_stamp();
+		expect(compare_freshness(shown, std::nullopt) == freshness_answer::unknown, "no answer is unknown");
+		expect(compare_freshness(shown, shown) == freshness_answer::unchanged, "the same stamp is unchanged");
+		auto probed = shown;
+		probed.Threads->erase(probed.Threads->begin());
+		probed.CheckRuns->pop_back();
+		probed.Statuses->pop_back();
+		expect(compare_freshness(shown, probed) == freshness_answer::unchanged, "a probe that reads only some threads and checks compares those");
+		const auto changed = [&shown](auto aChange) {
+			auto stamp = shown;
+			aChange(stamp);
+			return compare_freshness(shown, stamp) == freshness_answer::changed;
+		};
+		expect(changed([](pull_request_stamp& aStamp) { aStamp.UpdatedAt = "2026-11-20T10:05:00Z"; }), "a comment, a review or an edit moves the update time");
+		expect(changed([](pull_request_stamp& aStamp) { aStamp.UpdatedAt.reset(); }), "an update time either side lacks is a difference");
+		expect(changed([](pull_request_stamp& aStamp) { aStamp.Head = "bbbb"; }), "a push moves the head");
+		expect(changed([](pull_request_stamp& aStamp) { aStamp.State = "merged"; }), "a merge changes the state");
+		expect(changed([](pull_request_stamp& aStamp) { aStamp.State = "draft"; }), "so does a draft");
+		expect(changed([](pull_request_stamp& aStamp) { aStamp.ThreadTotal = 3U; }), "a new thread changes the count");
+		expect(changed([](pull_request_stamp& aStamp) { aStamp.Threads->front().Resolved = true; }), "a resolved thread");
+		expect(changed([](pull_request_stamp& aStamp) { aStamp.Threads->back().Comments = 2U; }), "a reply in a thread");
+		expect(changed([](pull_request_stamp& aStamp) { aStamp.Threads->push_back({ .Thread = "PRRT_3" }); }), "a thread not shown");
+		expect(changed([](pull_request_stamp& aStamp) { aStamp.CheckRuns->back().State = "completed/failure"; }), "a finished check");
+		expect(changed([](pull_request_stamp& aStamp) { aStamp.CheckRuns->push_back({ .Check = "CR_3", .State = "queued/" }); }), "a check run started again");
+		expect(changed([](pull_request_stamp& aStamp) { aStamp.Statuses->push_back({ .Check = "status:SC_2", .State = std::string{ } }); }), "a new commit status");
+		auto unobserved        = shown;
+		unobserved.Threads     = std::nullopt;
+		unobserved.ThreadTotal = std::nullopt;
+		unobserved.CheckRuns   = std::nullopt;
+		unobserved.Statuses    = std::nullopt;
+		expect(!changed([&unobserved](pull_request_stamp& aStamp) { aStamp = unobserved; }), "a probe that observed no threads or checks leaves them out");
+		auto moved                      = shown;
+		moved.Threads->front().Resolved = true;
+		moved.CheckRuns->back().State   = "completed/success";
+		expect(compare_freshness(unobserved, moved) == freshness_answer::unchanged, "and so does a read that did not show them");
+	}
+
+	void test_each_freshness_answer_is_named_for_the_log()
+	{
+		for (const auto answer : { freshness_answer::unchanged, freshness_answer::changed, freshness_answer::unknown }) {
+			const auto detail = std::string{ freshness_detail_prefix } + std::string{ name(answer) };
+			expect(parse_freshness_detail(detail) == answer, "every answer reads back from its detail");
+		}
+		expect(!parse_freshness_detail("freshness_probe=").has_value() && !parse_freshness_detail("freshness_probe=stale").has_value()
+				   && !parse_freshness_detail("unchanged").has_value(),
+			   "nothing else is an answer");
+	}
+
+	/// [[BPR-2316]]. An unchanged probe starts the update's age again and
+	/// nothing else.
+	void test_an_unchanged_probe_resets_the_age_only()
+	{
+		const auto updated = apply_refresh(apply_refresh({ }, refresh_started{ .Trigger = refresh_trigger::automatic }), refresh_succeeded{ .At = 1000 });
+		const auto later   = 1000 + refresh_return_seconds;
+		expect(refresh_due_on_return(updated, later), "an aged update is due on return");
+		const auto confirmed = confirm_refresh(updated, later);
+		expect(confirmed.UpdatedAt == later && !refresh_due_on_return(confirmed, later), "the confirmed update is current again");
+		auto same      = confirmed;
+		same.UpdatedAt = updated.UpdatedAt;
+		expect(same == updated, "and nothing else about the refresh changed");
+		expect(refresh_due_on_return(confirmed, later + refresh_return_seconds), "the next return is five minutes on");
+		expect(confirm_refresh({ }, later) == refresh_state{ }, "nothing read yet is not confirmed");
+		const auto running = apply_refresh(updated, refresh_started{ });
+		expect(confirm_refresh(running, later) == running, "nor is a read under way");
+	}
 } // namespace
 
 auto main() -> int
@@ -256,6 +340,9 @@ auto main() -> int
 	test_an_owed_reread_waits_its_turn();
 	test_a_read_the_reviewer_did_not_ask_for_stays_out_of_the_way();
 	test_each_cause_is_named_for_the_log();
+	test_the_freshness_probe_compares_what_was_shown();
+	test_each_freshness_answer_is_named_for_the_log();
+	test_an_unchanged_probe_resets_the_age_only();
 	std::cout << "refresh feedback tests passed\n";
 	return EXIT_SUCCESS;
 }

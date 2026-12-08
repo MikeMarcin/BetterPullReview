@@ -559,6 +559,15 @@ namespace bpr::adapters::github::detail {
 		const auto number = core::pull_request_number{
 			static_cast<std::uint32_t>(integer(json_member(object, "number")))
 		};
+		// [[BPR-2316]]. GitHub's last update, kept exactly as it spelled it
+		// for the freshness probe; an answer without a usable one has none.
+		auto updatedAt = std::optional<std::string>{ };
+		if (const auto updated = json_member(object, "updated_at"); json_is_string(updated)) {
+			auto value = text(updated);
+			if (!value.empty() && value.size() <= 64U && std::ranges::all_of(value, [](const char aChar) { return aChar > ' ' && aChar < '\x7f'; })) {
+				updatedAt = std::move(value);
+			}
+		}
 		const auto repositoryFullName = aRepository.Owner + "/" + aRepository.Name;
 		if (number != aContext.Number || !base->Repository.has_value()
 			|| *base->Repository != aRepository.Repository
@@ -587,6 +596,7 @@ namespace bpr::adapters::github::detail {
 				.BaseRef             = base->Ref,
 				.HeadRef             = head->Ref,
 				.ReportedCommitCount = static_cast<std::size_t>(commits),
+				.UpdatedAt           = std::move(updatedAt),
 				.HeadRepository      = head->FullName ? read_repository_locator(*head->FullName) : std::nullopt,
 			},
 			.ChangedFiles = static_cast<std::size_t>(changedFiles),

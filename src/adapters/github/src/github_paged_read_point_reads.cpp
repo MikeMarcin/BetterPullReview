@@ -380,6 +380,169 @@ namespace bpr::adapters::github::detail {
 		}
 	}
 
+	namespace {
+		/// [[BPR-2316]]. A GraphQL enum value in the words the REST read keeps,
+		/// lower case: `IN_PROGRESS` is `in_progress`.
+		[[nodiscard]] auto lower_enum(std::string aValue) -> std::string
+		{
+			for (auto& character : aValue) {
+				if (character >= 'A' && character <= 'Z') {
+					character = static_cast<char>(character - 'A' + 'a');
+				}
+			}
+			return aValue;
+		}
+
+		/// A GraphQL node identity the stamp keeps: 1 to 256 visible ASCII.
+		[[nodiscard]] auto stamp_node(const page_json_value& aValue) -> bool
+		{
+			return nonempty_string(aValue) && bounded_text(text(aValue), 256U, true)
+				&& std::ranges::all_of(text(aValue), [](const char aChar) { return aChar > ' ' && aChar < '\x7f'; });
+		}
+
+		/// [[BPR-2316]]. The stamp of one `GetPullRequestFreshness` answer's
+		/// pull request, or nothing for a malformed one.
+		[[nodiscard]] auto freshness_stamp_of(const page_json_object& aPull) -> std::optional<core::pull_request_stamp>
+		{
+			const auto updated = json_member(aPull, "updatedAt");
+			const auto head    = json_member(aPull, "headRefOid");
+			const auto draft   = json_member(aPull, "isDraft");
+			if (!nonempty_string(updated) || text(updated).size() > 64U || !hexadecimal_oid(head) || !json_is_bool(draft)
+				|| !one_of(json_member(aPull, "state"), { "OPEN", "CLOSED", "MERGED" })) {
+				return std::nullopt;
+			}
+			const auto state = text(json_member(aPull, "state"));
+			auto       stamp = core::pull_request_stamp{
+				.UpdatedAt = text(updated),
+				.Head      = text(head),
+				.State     = state == "MERGED" ? "merged" : state == "CLOSED" ? "closed"
+					: json_bool(draft)                                        ? "draft"
+																			  : "open",
+			};
+			const auto threads = json_member(aPull, "reviewThreads");
+			if (!json_is_object(threads)) {
+				return std::nullopt;
+			}
+			const auto threadFields = json_object(threads);
+			const auto threadTotal  = uint32(json_member(threadFields, "totalCount"));
+			const auto threadNodes  = json_member(threadFields, "nodes");
+			if (!threadTotal || !json_is_array(threadNodes) || json_array(threadNodes).size() > 100U) {
+				return std::nullopt;
+			}
+			stamp.ThreadTotal = threadTotal;
+			stamp.Threads.emplace();
+			for (const auto& value : json_array(threadNodes)) {
+				if (!json_is_object(value)) {
+					return std::nullopt;
+				}
+				const auto thread   = json_object(value);
+				const auto resolved = json_member(thread, "isResolved");
+				const auto comments = json_member(thread, "comments");
+				const auto count    = json_is_object(comments) ? uint32(json_member(json_object(comments), "totalCount")) : std::nullopt;
+				if (!stamp_node(json_member(thread, "id")) || !json_is_bool(resolved) || !count) {
+					return std::nullopt;
+				}
+				stamp.Threads->push_back({ .Thread = text(json_member(thread, "id")), .Resolved = json_bool(resolved), .Comments = *count });
+			}
+			const auto commits = json_member(aPull, "commits");
+			const auto nodes   = json_is_object(commits) ? json_member(json_object(commits), "nodes") : page_json_value{ };
+			if (!json_is_array(nodes) || json_array(nodes).size() > 1U) {
+				return std::nullopt;
+			}
+			// The checks of the last commit are the head's only when it is
+			// the head; otherwise they are left out of the comparison.
+			for (const auto& value : json_array(nodes)) {
+				const auto commit = json_is_object(value) ? json_member(json_object(value), "commit") : page_json_value{ };
+				if (!json_is_object(commit) || !hexadecimal_oid(json_member(json_object(commit), "oid"))) {
+					return std::nullopt;
+				}
+				if (text(json_member(json_object(commit), "oid")) != stamp.Head) {
+					continue;
+				}
+				stamp.CheckRuns.emplace();
+				stamp.Statuses.emplace();
+				const auto rollup = json_member(json_object(commit), "statusCheckRollup");
+				if (json_is_null(rollup)) {
+					continue;
+				}
+				const auto contexts = json_is_object(rollup) ? json_member(json_object(rollup), "contexts") : page_json_value{ };
+				const auto checks   = json_is_object(contexts) ? json_member(json_object(contexts), "nodes") : page_json_value{ };
+				if (!json_is_array(checks) || json_array(checks).size() > 100U) {
+					return std::nullopt;
+				}
+				for (const auto& entry : json_array(checks)) {
+					if (!json_is_object(entry)) {
+						return std::nullopt;
+					}
+					const auto check = json_object(entry);
+					const auto kind  = json_member(check, "__typename");
+					if (!stamp_node(json_member(check, "id")) || !one_of(kind, { "CheckRun", "StatusContext" })) {
+						return std::nullopt;
+					}
+					if (text(kind) == "StatusContext") {
+						stamp.Statuses->push_back({ .Check = "status:" + text(json_member(check, "id")), .State = std::string{ } });
+						continue;
+					}
+					const auto status     = json_member(check, "status");
+					const auto conclusion = json_member(check, "conclusion");
+					if (!nonempty_string(status) || text(status).size() > 32U || (!json_is_null(conclusion) && (!nonempty_string(conclusion) || text(conclusion).size() > 32U))) {
+						return std::nullopt;
+					}
+					stamp.CheckRuns->push_back({ .Check = text(json_member(check, "id")), .State = lower_enum(text(status)) + "/" + (json_is_null(conclusion) ? std::string{ } : lower_enum(text(conclusion))) });
+				}
+			}
+			return stamp;
+		}
+	}
+
+	auto perform_github_pull_request_freshness_read(
+		github_wire_transport_port&                              aTransport,
+		const validated_github_host_profile&                     aProfile,
+		const application::github_pull_request_provider_request& aRequest,
+		const core::repository_id                                aRepository,
+		const std::stop_token                                    aStop,
+		const github_paged_read_limits&                          aLimits,
+		const github_provider_read_authority                     aReadAuthority,
+		github_paged_response_observer*                          aObserver) noexcept -> github_freshness_read_result
+	{
+		auto rates = application::github_rate_limit_state{ };
+		try {
+			// GraphQL has no anonymous answer; a signed-out return reads again.
+			if (aReadAuthority == github_provider_read_authority::anonymous_public) {
+				return failed(application::github_provider_failure::unsupported_capability);
+			}
+			if (!provider_request_valid(aProfile, aRequest, core::provider_snapshot_id{ 1U }, aLimits, aReadAuthority)
+				|| aRepository.value() == 0U
+				|| (aRequest.Context.ExpectedRepository && *aRequest.Context.ExpectedRepository != aRepository)) {
+				return failed(application::github_provider_failure::malformed_response);
+			}
+			auto limits              = aLimits;
+			limits.MaximumTotalPages = 1U;
+			production_read_execution execution{ aTransport, aProfile, aRequest.Context, limits, aStop, rates, aRequest.AuthenticationSession, aObserver };
+			if (!execution.bind_repository(aRepository)) {
+				return failed(application::github_provider_failure::malformed_response);
+			}
+			const auto page = execution.fetch(semantic_request_for(*server_contract_for(aProfile), aRequest.Context, read_operation::get_pull_request_freshness));
+			if (!page) {
+				return std::unexpected{ page.error() };
+			}
+			const auto malformed  = [&execution] { return execution.terminal_failure(application::github_provider_failure::malformed_response); };
+			const auto data       = json_is_object(page->Document) ? json_member(json_object(page->Document), "data") : page_json_value{ };
+			const auto repository = json_is_object(data) ? json_member(json_object(data), "repository") : page_json_value{ };
+			const auto pull       = json_is_object(repository) ? json_member(json_object(repository), "pullRequest") : page_json_value{ };
+			if (!json_is_object(pull)) {
+				return malformed();
+			}
+			auto stamp = freshness_stamp_of(json_object(pull));
+			if (!stamp) {
+				return malformed();
+			}
+			return github_freshness_read{ .Stamp = std::move(*stamp), .RateLimits = std::move(rates) };
+		} catch (...) {
+			return failed(application::github_provider_failure::response_limit, std::nullopt, rates);
+		}
+	}
+
 	auto perform_markdown_image_resolution(github_wire_transport_port& aTransport, const validated_github_host_profile& aProfile,
 										   const application::markdown_image_resolution_request& aRequest, const std::stop_token aStop,
 										   const github_paged_read_limits& aLimits) noexcept -> github_markdown_image_resolution_result

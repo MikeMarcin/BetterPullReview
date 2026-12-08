@@ -203,6 +203,7 @@ namespace {
 		case read_operation::list_review_comments:
 		case read_operation::list_review_requests:
 		case read_operation::get_merge_assessment:
+		case read_operation::get_pull_request_freshness:
 			semantic.PullRequestNumber = context.Number.value();
 			break;
 		case read_operation::list_review_threads:
@@ -346,8 +347,8 @@ namespace {
 			}
 		}
 		// Every compiled operation has an explicit anonymous admission verdict.
-		expect(admitted == 12U && refused == 14U
-				   && all_read_operations.size() == 26U
+		expect(admitted == 12U && refused == 15U
+				   && all_read_operations.size() == 27U
 				   && read_operation_catalog.size() == 10U,
 			   "eligible-set-size");
 	}

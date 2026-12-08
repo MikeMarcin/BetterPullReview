@@ -88,6 +88,7 @@ namespace bpr::adapters::github::detail {
 		case read_operation::list_home_pull_requests:
 		// [[BPR-1741]]. Reactions carry the viewer's own state.
 		case read_operation::list_reactions:
+		case read_operation::get_pull_request_freshness:
 		// [[BPR-1850]]. Notifications are the viewer's own.
 		case read_operation::list_notifications:
 			return false;

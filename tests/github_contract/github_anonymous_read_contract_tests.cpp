@@ -373,6 +373,7 @@ namespace {
 				|| operation == read_operation::get_branch_protection
 				|| operation == read_operation::resolve_body_images
 				|| operation == read_operation::list_reactions
+				|| operation == read_operation::get_pull_request_freshness
 				|| operation == read_operation::get_team_membership
 				|| operation == read_operation::list_home_pull_requests || operation == read_operation::list_home_review_membership) {
 				expect(!onGithub.has_value()
@@ -384,8 +385,8 @@ namespace {
 			expect(onGithub.has_value(), "an eligible REST read is admitted");
 			++eligible;
 		}
-		expect(eligible == 12U && all_read_operations.size() == 26U,
-			   "twelve of twenty-six operations admit anonymous REST reads");
+		expect(eligible == 12U && all_read_operations.size() == 27U,
+			   "twelve of twenty-seven operations admit anonymous REST reads");
 		expect(anonymous_read_operations.size() + 3U == eligible
 				   && std::ranges::all_of(anonymous_read_operations,
 										  anonymous_read_eligible),
@@ -465,6 +466,7 @@ namespace {
 				break;
 			case read_operation::list_review_requests:
 			case read_operation::get_merge_assessment:
+			case read_operation::get_pull_request_freshness:
 			case read_operation::list_branch_rules:
 			case read_operation::get_branch_protection:
 			case read_operation::get_viewer_identity:

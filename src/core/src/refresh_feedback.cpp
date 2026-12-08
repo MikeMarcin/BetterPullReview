@@ -230,4 +230,69 @@ namespace bpr::core {
 		}
 		return reread_step::now;
 	}
+
+	auto name(const freshness_answer aAnswer) noexcept -> std::string_view
+	{
+		const auto index = static_cast<std::size_t>(aAnswer);
+		return index < freshness_answer_names.size() ? freshness_answer_names[index] : std::string_view{ };
+	}
+
+	auto parse_freshness_detail(std::string_view aDetail) noexcept -> std::optional<freshness_answer>
+	{
+		if (!aDetail.starts_with(freshness_detail_prefix)) {
+			return std::nullopt;
+		}
+		aDetail.remove_prefix(freshness_detail_prefix.size());
+		for (std::size_t index = 0U; index < freshness_answer_names.size(); ++index) {
+			if (freshness_answer_names[index] == aDetail) {
+				return static_cast<freshness_answer>(index);
+			}
+		}
+		return std::nullopt;
+	}
+
+	auto compare_freshness(const pull_request_stamp& aShown, const std::optional<pull_request_stamp>& aProbed) -> freshness_answer
+	{
+		if (!aProbed.has_value()) {
+			return freshness_answer::unknown;
+		}
+		const auto& probed = *aProbed;
+		if (probed.UpdatedAt != aShown.UpdatedAt || probed.Head != aShown.Head || probed.State != aShown.State) {
+			return freshness_answer::changed;
+		}
+		if (aShown.ThreadTotal && probed.ThreadTotal && *aShown.ThreadTotal != *probed.ThreadTotal) {
+			return freshness_answer::changed;
+		}
+		if (aShown.Threads && probed.Threads) {
+			for (const auto& thread : *probed.Threads) {
+				const auto shown = std::ranges::find(*aShown.Threads, thread.Thread, &freshness_thread::Thread);
+				if (shown == aShown.Threads->end() || *shown != thread) {
+					return freshness_answer::changed;
+				}
+			}
+		}
+		const auto checks = [](const std::optional<std::vector<freshness_check>>& aWas, const std::optional<std::vector<freshness_check>>& aNow) {
+			if (!aWas || !aNow) {
+				return true;
+			}
+			return std::ranges::all_of(*aNow, [&aWas](const freshness_check& aCheck) {
+				const auto shown = std::ranges::find(*aWas, aCheck.Check, &freshness_check::Check);
+				return shown != aWas->end() && *shown == aCheck;
+			});
+		};
+		if (!checks(aShown.CheckRuns, probed.CheckRuns) || !checks(aShown.Statuses, probed.Statuses)) {
+			return freshness_answer::changed;
+		}
+		return freshness_answer::unchanged;
+	}
+
+	auto confirm_refresh(const refresh_state& aState, const std::int64_t aAt) noexcept -> refresh_state
+	{
+		if (aState.Phase == refresh_phase::refreshing || !aState.UpdatedAt) {
+			return aState;
+		}
+		auto confirmed      = aState;
+		confirmed.UpdatedAt = aAt;
+		return confirmed;
+	}
 } // namespace bpr::core

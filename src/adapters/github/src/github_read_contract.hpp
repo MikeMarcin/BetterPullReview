@@ -77,6 +77,11 @@ namespace bpr::adapters::github::detail {
 		/// [[BPR-1850]]. The viewer's participating notification threads
 		/// (REST `GET /notifications`), conditional on `IfModifiedSince`.
 		list_notifications,
+		/// [[BPR-2316]]. The pull request's freshness stamp in one small
+		/// GraphQL query (its update time, head, state, first hundred review
+		/// threads and the head's first hundred checks), asked before a
+		/// return reads the whole pull request again.
+		get_pull_request_freshness,
 	};
 
 	/// \brief How many comments one `list_reactions` page asks about.
@@ -114,8 +119,9 @@ namespace bpr::adapters::github::detail {
 	/// lookups work from this array so a compiled operation cannot be unknown
 	/// to them. The merge-base read ([[BPR-1560]]) is outside the manifest
 	/// like the timeline: it is an independent read after the snapshot, bound
-	/// to the snapshot's own head.
-	inline constexpr std::array<read_operation, 26> all_read_operations{
+	/// to the snapshot's own head. The freshness probe ([[BPR-2316]]) is
+	/// outside it too: it is asked between snapshots, never inside one.
+	inline constexpr std::array<read_operation, 27> all_read_operations{
 		read_operation::get_viewer_identity,
 		read_operation::get_repository,
 		read_operation::get_pull_request,
@@ -142,6 +148,7 @@ namespace bpr::adapters::github::detail {
 		read_operation::list_reactions,
 		read_operation::list_home_review_membership,
 		read_operation::list_notifications,
+		read_operation::get_pull_request_freshness,
 	};
 
 	/// \brief Names the baseline snapshot operations a signed-out public read issues.
@@ -168,7 +175,8 @@ namespace bpr::adapters::github::detail {
 	{
 		return aOperation == read_operation::list_review_threads || aOperation == read_operation::list_review_requests || aOperation == read_operation::get_merge_assessment
 			|| aOperation == read_operation::resolve_body_images || aOperation == read_operation::get_team_membership
-			|| aOperation == read_operation::list_home_review_membership || aOperation == read_operation::list_home_pull_requests || aOperation == read_operation::list_reactions;
+			|| aOperation == read_operation::list_home_review_membership || aOperation == read_operation::list_home_pull_requests || aOperation == read_operation::list_reactions
+			|| aOperation == read_operation::get_pull_request_freshness;
 	}
 
 	enum class http_method : std::uint8_t {

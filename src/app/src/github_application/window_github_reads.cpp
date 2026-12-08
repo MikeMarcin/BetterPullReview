@@ -81,6 +81,36 @@ namespace bpr::app {
 		schedule_publication_reread();
 	}
 
+	/// \brief [[BPR-2316]]. The owner, 2026-11-20: "if something did change
+	/// after the cheap anything new then im fine with dimming". A return asks
+	/// GitHub first; only a change, or no answer, reads the pull request again.
+	void github_application::implementation::return_to_aged_pull_request()
+	{
+		if (Closing || FreshnessProbing || !WindowRead) {
+			return;
+		}
+		// A reread already owed runs as it is.
+		if (RereadOwed) {
+			reread_for_news(core::refresh_cause::return_to_window);
+			return;
+		}
+		FreshnessProbing = true;
+		WindowRead->probe_freshness([this, weak = std::weak_ptr<const int>{ WindowLifetime }](const core::freshness_answer aAnswer) {
+			if (weak.expired()) {
+				return;
+			}
+			FreshnessProbing = false;
+			if (Closing || Window == nullptr) {
+				return;
+			}
+			if (aAnswer == core::freshness_answer::unchanged) {
+				Window->confirm_pull_request_current();
+				return;
+			}
+			reread_for_news(core::refresh_cause::return_to_window);
+		});
+	}
+
 	void github_application::implementation::schedule_publication_reread()
 	{
 		if (Closing || !RereadOwed || RereadQueued || Window == nullptr) {

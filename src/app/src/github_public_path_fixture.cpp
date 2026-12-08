@@ -2572,6 +2572,20 @@ namespace bpr::app::detail {
 			std::string                                   RepositoryNode;
 			std::string                                   PullRequestNode;
 			std::size_t                                   ReactionReads = 0U;
+			// [[BPR-2316]]. What the last read of each pull request was served,
+			// by number, as the freshness probe answers it: the read's request,
+			// the head, state and draft, and the review threads and checks in
+			// the probe's GraphQL shape.
+			struct served_freshness
+			{
+				std::uint64_t Read = 0U;
+				std::string   Head;
+				std::string   State = "OPEN";
+				bool          Draft = false;
+				QJsonArray    Threads;
+				QJsonArray    Contexts;
+			};
+			std::map<std::uint32_t, served_freshness> ServedFreshness;
 			// [[BPR-1774]]. With `--description-edit-probe`, the viewer is
 			// the pull request's author and the description is what the
 			// fixture's provider (or another client) last wrote; unset until
@@ -3546,6 +3560,96 @@ namespace bpr::app::detail {
 			return QJsonDocument{ QJsonObject{ { "data", QJsonObject{ { "repository", repository }, { "nodes", nodes } } } } }.toJson(QJsonDocument::Compact).toStdString();
 		}
 
+		/// [[BPR-2316]]. The fixture server's update time after `aEdits` edits:
+		/// a minute later for each, as GitHub's `updated_at` moves.
+		[[nodiscard]] auto freshness_time(const std::uint32_t aEdits) -> QString
+		{
+			return QStringLiteral("2026-11-20T%1:%2:00Z").arg(10U + ((aEdits / 60U) % 14U), 2, 10, QLatin1Char{ '0' }).arg(aEdits % 60U, 2, 10, QLatin1Char{ '0' });
+		}
+
+		/// [[BPR-2316]]. Keeps what one snapshot read of a pull request was
+		/// served, in the freshness probe's shape: the head and state, each
+		/// review thread's resolution and how many comments the read received
+		/// for it, and the head's check runs and statuses.
+		void observe_served_freshness(fixture_recording_state::served_freshness& aServed, const read_operation aOperation, const std::string& aBody)
+		{
+			const auto document = QJsonDocument::fromJson(QByteArray::fromStdString(aBody));
+			const auto upper    = [](const QJsonValue& aValue) { return aValue.isString() ? QJsonValue{ aValue.toString().toUpper() } : QJsonValue{ QJsonValue::Null }; };
+			switch (aOperation) {
+			case read_operation::get_pull_request: {
+				const auto object = document.object();
+				aServed.Head      = object.value(QStringLiteral("head")).toObject().value(QStringLiteral("sha")).toString().toStdString();
+				aServed.State     = object.value(QStringLiteral("merged")).toBool() ? "MERGED" : object.value(QStringLiteral("state")).toString() == QStringLiteral("closed") ? "CLOSED"
+																																											  : "OPEN";
+				aServed.Draft     = object.value(QStringLiteral("draft")).toBool();
+				break;
+			}
+			case read_operation::list_review_threads: {
+				const auto data = document.object().value(QStringLiteral("data")).toObject();
+				// A comments page adds what it received to its thread.
+				if (const auto node = data.value(QStringLiteral("node")).toObject(); !node.isEmpty()) {
+					const auto id = node.value(QStringLiteral("id")).toString();
+					for (auto index = 0; index < aServed.Threads.size(); ++index) {
+						auto thread = aServed.Threads.at(index).toObject();
+						if (thread.value(QStringLiteral("id")).toString() == id) {
+							const auto more = node.value(QStringLiteral("comments")).toObject().value(QStringLiteral("nodes")).toArray().size();
+							thread.insert(QStringLiteral("comments"), QJsonObject{ { "totalCount", thread.value(QStringLiteral("comments")).toObject().value(QStringLiteral("totalCount")).toInt() + more } });
+							aServed.Threads.replace(index, thread);
+						}
+					}
+					break;
+				}
+				const auto threads = data.value(QStringLiteral("repository")).toObject().value(QStringLiteral("pullRequest")).toObject().value(QStringLiteral("reviewThreads")).toObject();
+				for (const auto& value : threads.value(QStringLiteral("nodes")).toArray()) {
+					const auto thread = value.toObject();
+					aServed.Threads.append(QJsonObject{ { "id", thread.value(QStringLiteral("id")) },
+														{ "isResolved", thread.value(QStringLiteral("isResolved")).toBool() },
+														{ "comments", QJsonObject{ { "totalCount", thread.value(QStringLiteral("comments")).toObject().value(QStringLiteral("nodes")).toArray().size() } } } });
+				}
+				break;
+			}
+			case read_operation::list_checks:
+				for (const auto& value : document.object().value(QStringLiteral("check_runs")).toArray()) {
+					const auto run = value.toObject();
+					aServed.Contexts.append(QJsonObject{ { "__typename", "CheckRun" }, { "id", run.value(QStringLiteral("node_id")) }, { "status", upper(run.value(QStringLiteral("status"))) }, { "conclusion", upper(run.value(QStringLiteral("conclusion"))) } });
+				}
+				break;
+			case read_operation::list_commit_statuses:
+				for (const auto& value : document.array()) {
+					aServed.Contexts.append(QJsonObject{ { "__typename", "StatusContext" }, { "id", value.toObject().value(QStringLiteral("node_id")) } });
+				}
+				break;
+			default: break;
+			}
+		}
+
+		/// [[BPR-2316]]. The fixture server's `GetPullRequestFreshness` answer:
+		/// what the pull request's last read was served, at the server's
+		/// current update time.
+		[[nodiscard]] auto freshness_response(const fixture_recording_state::served_freshness& aServed, const std::uint32_t aEdits) -> std::string
+		{
+			const auto first = [](const QJsonArray& aAll) {
+				auto some = QJsonArray{ };
+				for (auto index = 0; index < aAll.size() && index < 100; ++index) {
+					some.append(aAll.at(index));
+				}
+				return some;
+			};
+			const auto head   = QString::fromStdString(aServed.Head);
+			const auto rollup = aServed.Contexts.isEmpty() ? QJsonValue{ QJsonValue::Null }
+														   : QJsonValue{ QJsonObject{ { "contexts", QJsonObject{ { "totalCount", aServed.Contexts.size() }, { "nodes", first(aServed.Contexts) } } } } };
+			const auto pull   = QJsonObject{
+				{ "id", QStringLiteral("PR_freshness") },
+				{ "updatedAt", freshness_time(aEdits) },
+				{ "headRefOid", head },
+				{ "state", QString::fromStdString(aServed.State) },
+				{ "isDraft", aServed.Draft },
+				{ "reviewThreads", QJsonObject{ { "totalCount", aServed.Threads.size() }, { "nodes", first(aServed.Threads) } } },
+				{ "commits", QJsonObject{ { "nodes", QJsonArray{ QJsonObject{ { "commit", QJsonObject{ { "oid", head }, { "statusCheckRollup", rollup } } } } } } } },
+			};
+			return QJsonDocument{ QJsonObject{ { "data", QJsonObject{ { "repository", QJsonObject{ { "id", QStringLiteral("R_freshness") }, { "pullRequest", pull } } } } } } }.toJson(QJsonDocument::Compact).toStdString();
+		}
+
 		class fixture_recorded_wire_transport final
 			: public github_wire_transport_port,
 			  public application::git_smart_transport_factory_port
@@ -3628,6 +3732,30 @@ namespace bpr::app::detail {
 					}
 				}
 				auto result = perform_impl(aRequest, aStop);
+				// [[BPR-2316]]. The server's update time on the pull request, and
+				// what each snapshot read was served, for the freshness probe.
+				if (const auto* read = std::get_if<core::pull_request_request_context>(&aRequest.Correlation.Parent);
+					SnapshotRead && read != nullptr && Role == fixture_transport_role::account && State->ReadDelay && State->ReadDelay->FreshnessServed.load()) {
+					const auto operation = aRequest.Wire.Operation;
+					if (auto* success = std::get_if<github_wire_success>(&result);
+						success != nullptr && success->Response.Status == 200
+						&& (operation == read_operation::get_pull_request || operation == read_operation::list_review_threads || operation == read_operation::list_checks
+							|| operation == read_operation::list_commit_statuses)) {
+						if (operation == read_operation::get_pull_request) {
+							auto object = QJsonDocument::fromJson(QByteArray::fromStdString(success->Response.Body)).object();
+							object.insert(QStringLiteral("updated_at"), freshness_time(State->ReadDelay->ServerEdits.load()));
+							success->Response.Body = QJsonDocument{ object }.toJson(QJsonDocument::Compact).toStdString();
+						}
+						const std::scoped_lock lock{ State->Mutex };
+						auto&                  served = State->ServedFreshness[read->Number.value()];
+						if (served.Read != read->Request.value()) {
+							auto fresh = fixture_recording_state::served_freshness{ };
+							fresh.Read = read->Request.value();
+							served     = std::move(fresh);
+						}
+						observe_served_freshness(served, operation, success->Response.Body);
+					}
+				}
 				// [[BPR-2339]]. A held read: its review threads are answered as
 				// they are now and the answer waits for its release, so the
 				// read is still under way over what it saw.
@@ -3752,6 +3880,31 @@ namespace bpr::app::detail {
 						const std::scoped_lock lock{ State->Mutex };
 						++State->ReactionReads;
 						body = reactions_response(*State, aRequest.Wire.Semantic.Nodes);
+					}
+					auto response = wire_response{ .Status = 200, .Headers = response_headers(), .Body = std::move(body), .Completeness = page_completeness::complete };
+					append_rate_limit_headers(response, aRequest.Wire.Operation);
+					return github_wire_success{ .Correlation = aRequest.Correlation, .Response = std::move(response) };
+				}
+				// [[BPR-2316]]. The freshness probe is answered only while a course
+				// serves it, from what the pull request's last read was served.
+				if (aRequest.Wire.Operation == read_operation::get_pull_request_freshness) {
+					const auto* read = std::get_if<core::pull_request_request_context>(&aRequest.Correlation.Parent);
+					if (!State->ReadDelay || !State->ReadDelay->FreshnessServed.load() || Role != fixture_transport_role::account || read == nullptr
+						|| !validate_github_wire_request(State->Profile, aRequest)) {
+						return github_wire_error{ .Correlation = aRequest.Correlation, .Error = provider_error(application::github_provider_failure::unsupported_capability) };
+					}
+					++State->ReadDelay->FreshnessReads;
+					if (State->ReadDelay->FreshnessFails.load()) {
+						return github_wire_error{ .Correlation = aRequest.Correlation, .Error = provider_error(application::github_provider_failure::network) };
+					}
+					auto body = std::string{ };
+					{
+						const std::scoped_lock lock{ State->Mutex };
+						const auto             served = State->ServedFreshness.find(read->Number.value());
+						if (served == State->ServedFreshness.end() || served->second.Head.empty()) {
+							return github_wire_error{ .Correlation = aRequest.Correlation, .Error = provider_error(application::github_provider_failure::unavailable) };
+						}
+						body = freshness_response(served->second, State->ReadDelay->ServerEdits.load());
 					}
 					auto response = wire_response{ .Status = 200, .Headers = response_headers(), .Body = std::move(body), .Completeness = page_completeness::complete };
 					append_rate_limit_headers(response, aRequest.Wire.Operation);

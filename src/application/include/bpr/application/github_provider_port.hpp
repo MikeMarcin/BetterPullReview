@@ -7,6 +7,7 @@
 #include "bpr/application/github_credential_vault.hpp"
 #include "bpr/application/github_read_model.hpp"
 #include "bpr/application/github_read_progress.hpp"
+#include "bpr/core/refresh_feedback.hpp"
 
 #include <compare>
 #include <cstdint>
@@ -548,6 +549,17 @@ namespace bpr::application {
 	/// compare failed is left out.
 	using github_merge_count_handler = std::function<void(std::vector<std::pair<std::string, std::uint64_t>>)>;
 
+	/// \brief [[BPR-2316]]. The freshness probe of the accepted pull request,
+	/// on the read that answered it (its authority, account and repository).
+	struct github_freshness_request
+	{
+		github_pull_request_provider_request Read;
+		core::repository_id                  Repository;
+	};
+	/// \brief The stamp GitHub answered, or nothing when the probe failed,
+	/// was refused or the port cannot ask.
+	using github_freshness_handler = std::function<void(std::optional<core::pull_request_stamp>)>;
+
 	/// \brief Provides the github pull request port contract.
 	class github_pull_request_port
 	{
@@ -588,6 +600,16 @@ namespace bpr::application {
 			static_cast<void>(aRequest);
 			if (aDone) {
 				aDone({ });
+			}
+		}
+		/// \brief [[BPR-2316]]. Asks GitHub, in one small read, for the stamp
+		/// that says whether the pull request changed. A port that cannot
+		/// answers with nothing, which reads the pull request again.
+		virtual void probe_freshness(github_freshness_request aRequest, github_freshness_handler aDone)
+		{
+			static_cast<void>(aRequest);
+			if (aDone) {
+				aDone(std::nullopt);
 			}
 		}
 	};

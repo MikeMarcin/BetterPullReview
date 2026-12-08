@@ -621,6 +621,13 @@ item or Retry), `activity` (the notification poll reported activity on it),
 `edit` (a saved description or comment edit). An opening names none. The export
 admits the line only when it is exactly one of those causes.
 
+**Pull request freshness probes.** A `github.pull_request.response_received`
+record names what the freshness probe a return asked ([[BPR-2316]]) answered, as
+the line `freshness_probe=ANSWER`: `unchanged` (nothing was read), `changed` or
+`unknown` (the probe failed, was refused or could not be compared; both read
+the pull request again). The export admits the line only when it is exactly one
+of those answers.
+
 The native output admission and exclusive atomic publication above are unchanged.
 Public tests traverse the actual profile Settings, native logs and save chooser,
 compare preview/output bytes after later appends, confirm/cancel identifying saves,

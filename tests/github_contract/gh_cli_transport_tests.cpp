@@ -351,6 +351,7 @@ namespace {
 		case read_operation::list_pull_request_timeline:
 		case read_operation::list_review_comments:
 		case read_operation::get_merge_assessment:
+		case read_operation::get_pull_request_freshness:
 		case read_operation::list_review_requests:
 		case read_operation::list_requested_reviewers:
 			request.PullRequestNumber = 17U;

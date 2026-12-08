@@ -251,6 +251,31 @@ namespace bpr::adapters::github::detail {
 		github_paged_response_observer*                          aObserver      = nullptr) noexcept
 		-> github_pull_request_confirmation_result;
 
+	/// \brief [[BPR-2316]]. What the freshness probe answered.
+	struct github_freshness_read
+	{
+		core::pull_request_stamp             Stamp;
+		application::github_rate_limit_state RateLimits;
+	};
+
+	using github_freshness_read_result = std::expected<github_freshness_read, github_paged_read_failure>;
+
+	/// \brief [[BPR-2316]]. Asks GitHub for the pull request's freshness stamp
+	/// in one GraphQL query: its update time, head and state, its first
+	/// hundred review threads and the first hundred checks of its last
+	/// commit, which are the head's only when that commit is the head (the
+	/// checks are otherwise left unobserved). Signed out it sends nothing.
+	[[nodiscard]] auto perform_github_pull_request_freshness_read(
+		github_wire_transport_port&                              aTransport,
+		const validated_github_host_profile&                     aProfile,
+		const application::github_pull_request_provider_request& aRequest,
+		core::repository_id                                      aRepository,
+		std::stop_token                                          aStop,
+		const github_paged_read_limits&                          aLimits        = { },
+		github_provider_read_authority                           aReadAuthority = github_provider_read_authority::authenticated,
+		github_paged_response_observer*                          aObserver      = nullptr) noexcept
+		-> github_freshness_read_result;
+
 	/// \brief [[BPR-0988]]. What one personal discovery read found.
 	struct github_personal_discovery_read
 	{

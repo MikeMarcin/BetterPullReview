@@ -829,6 +829,7 @@ namespace bpr::adapters::github::detail {
 		case read_operation::get_merge_assessment:
 		case read_operation::resolve_body_images:
 		case read_operation::list_reactions:
+		case read_operation::get_pull_request_freshness:
 		case read_operation::list_requested_reviewers:
 			result.PullRequestNumber = aContext.Number.value();
 			break;
@@ -954,6 +955,7 @@ namespace bpr::adapters::github::detail {
 		case read_operation::list_home_review_membership:
 		case read_operation::list_home_pull_requests:
 		case read_operation::list_reactions:
+		case read_operation::get_pull_request_freshness:
 		case read_operation::list_notifications:
 			return std::nullopt;
 		}

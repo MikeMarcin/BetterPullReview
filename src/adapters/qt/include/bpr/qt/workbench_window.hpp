@@ -2226,6 +2226,10 @@ namespace bpr::qt {
 		[[nodiscard]] auto automatic_refresh_cause() const noexcept -> std::optional<core::refresh_cause>;
 		/// \brief [[BPR-1575]]. The open pull request's refresh, as presented.
 		[[nodiscard]] auto pull_request_refresh() const noexcept -> const core::refresh_state&;
+		/// \brief [[BPR-2316]]. GitHub said nothing changed since the shown
+		/// update: its age starts again (`core::confirm_refresh`), so the next
+		/// return is five minutes on. Nothing is veiled, noted or announced.
+		void confirm_pull_request_current();
 		/// \brief [[BPR-1575]]. Home's discovery refresh, as presented.
 		[[nodiscard]] auto home_refresh() const noexcept -> const core::refresh_state&;
 		/// \brief [[BPR-1575]]. The note under the refresh button.

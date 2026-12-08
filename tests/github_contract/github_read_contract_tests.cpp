@@ -633,6 +633,7 @@ namespace {
 		case read_operation::list_review_comments:
 		case read_operation::list_review_requests:
 		case read_operation::get_merge_assessment:
+		case read_operation::get_pull_request_freshness:
 		case read_operation::list_requested_reviewers:
 			request.PullRequestNumber = 17;
 			break;
@@ -1059,7 +1060,7 @@ namespace {
 		// deliberately outside the ten-interaction recording so the
 		// authenticated wire shape is unchanged by its arrival.
 		expect(
-			all_read_operations.size() == 26U
+			all_read_operations.size() == 27U
 				&& std::ranges::find(read_operation_catalog,
 									 read_operation::list_review_comments)
 					== read_operation_catalog.end()
@@ -1067,7 +1068,7 @@ namespace {
 									 read_operation::list_review_comments)
 					!= all_read_operations.end()
 				&& std::ranges::find(read_operation_catalog, read_operation::get_merge_base) == read_operation_catalog.end(),
-			"the compiled set holds twenty-six reads and the recording holds ten");
+			"the compiled set holds twenty-seven reads and the recording holds ten");
 		for (const auto operation : all_read_operations) {
 			const auto roundTrip = read_operation_from_name(operation_name(operation));
 			expect(

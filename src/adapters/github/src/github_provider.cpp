@@ -84,6 +84,7 @@ namespace bpr::adapters::github::detail {
 				return application::diagnostic_paged_operation::list_home_pull_requests;
 			case read_operation::get_team_membership:
 			case read_operation::list_reactions:
+			case read_operation::get_pull_request_freshness:
 			// [[BPR-1850]]. Nor are notifications.
 			case read_operation::list_notifications:
 				// [[BPR-0988]]. Discovery is not part of a pull request read.
@@ -2720,6 +2721,67 @@ namespace bpr::adapters::github::detail {
 		} catch (...) {
 			static_cast<void>(stop_after_failed_post(state, job));
 			delivery->deliver(std::vector<std::pair<std::string, std::uint64_t>>{ });
+		}
+	}
+
+	/// [[BPR-2316]]. Whether anything changed, before a return reads the
+	/// whole pull request again: one GraphQL query on the account's own
+	/// transport, on the provider's lane like every read of the window.
+	/// Anything but a stamp (signed out, no account, a failure) answers
+	/// nothing, which reads the pull request again.
+	void github_provider::probe_freshness(application::github_freshness_request aRequest, application::github_freshness_handler aDone)
+	{
+		const auto answer = [&aDone](std::optional<core::pull_request_stamp> aStamp) {
+			if (aDone) {
+				aDone(std::move(aStamp));
+			}
+		};
+		const auto& read  = aRequest.Read;
+		const auto  state = Implementation->State;
+		if (read.Mode != core::github_access_mode::authenticated || state->ReadAuthority != github_provider_read_authority::authenticated || !valid_request(read)
+			|| aRequest.Repository.value() == 0U) {
+			answer(std::nullopt);
+			return;
+		}
+		const auto profile = find_exact_profile(*state, read.ProfileAuthority);
+		const auto account = profile == nullptr ? nullptr
+												: exact_account_transport(read.AccountTransport, read.ProfileAuthority, read.AuthenticationSession.value_or(read.Context.ApplicationSession),
+																		  read.Context.IdentityGeneration, read.Context.Account);
+		if (account == nullptr || account->Transport == nullptr) {
+			answer(std::nullopt);
+			return;
+		}
+		const auto jobResult = make_job(state, provider_phase::pull_request, read.Context, read.Attempt);
+		if (!jobResult.has_value()) {
+			answer(std::nullopt);
+			return;
+		}
+		const auto& job      = *jobResult;
+		auto        delivery = make_delivery(std::move(aDone));
+		try {
+			state->Effects->post([state, job, profile, account, request = std::move(aRequest), delivery]() mutable {
+				auto stamp = std::optional<core::pull_request_stamp>{ };
+				try {
+					auto transport = account->Transport;
+					auto operation = transport->begin_operation(job->Stop.get_token());
+					if (operation && *operation) {
+						transport = std::move(*operation);
+					}
+					if (operation && !job->Stop.stop_requested()) {
+						auto answered = perform_github_pull_request_freshness_read(*transport, *profile, request.Read, request.Repository, job->Stop.get_token(), { }, state->ReadAuthority, nullptr);
+						if (answered) {
+							stamp = std::move(answered->Stamp);
+						}
+					}
+				} catch (...) {
+					stamp.reset();
+				}
+				static_cast<void>(finish_job(state, job));
+				delivery->deliver(std::move(stamp));
+			});
+		} catch (...) {
+			static_cast<void>(stop_after_failed_post(state, job));
+			delivery->deliver(std::optional<core::pull_request_stamp>{ });
 		}
 	}
 

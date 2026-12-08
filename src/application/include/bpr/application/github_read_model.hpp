@@ -225,6 +225,9 @@ namespace bpr::application {
 		// commits endpoint can return only a bounded slice. Synthetic and
 		// older snapshots may leave this absent.
 		std::optional<std::size_t> ReportedCommitCount;
+		/// [[BPR-2316]]. GitHub's `updated_at`, exactly as it spelled it, when
+		/// the read carried it: what the freshness probe compares first.
+		std::optional<std::string> UpdatedAt;
 		/// The REST head repository, absent if deleted or unavailable.
 		std::optional<core::repository_locator> HeadRepository = std::nullopt;
 

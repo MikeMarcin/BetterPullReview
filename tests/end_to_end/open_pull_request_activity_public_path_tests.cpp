@@ -16,8 +16,10 @@
 //   and scrolled where it was, and never leaves the comparison;
 // - while the reviewer writes in a multi-line editor the reread waits, and it
 //   runs once they stop, the text they wrote untouched;
-// - coming back in front reads nothing while the update is current, and reads
-//   again once it is five minutes old (discovery's clock moved on).
+// - coming back in front reads nothing while the update is current; once it
+//   is five minutes old (discovery's clock moved on) it first asks GitHub
+//   whether anything changed ([[BPR-2316]]): unchanged reads nothing and
+//   changes nothing on screen, while a changed or failed probe reads again.
 //
 // It prints the reads each reread made.
 #include "../../src/app/src/github_application_fixture_access.hpp"
@@ -32,6 +34,7 @@
 #include "bpr/qt/home_list.hpp"
 #include "bpr/qt/home_row_delegate.hpp"
 #include "bpr/qt/pending_veil.hpp"
+#include "bpr/qt/refresh_note.hpp"
 #include "bpr/qt/workbench_drawer.hpp"
 #include "bpr/qt/workbench_landing.hpp"
 #include "bpr/qt/workbench_window.hpp"
@@ -201,7 +204,9 @@ try {
 	options.SharedDeviceVault          = app::detail::make_shared_github_fixture_vault();
 	options.ReadDelay                  = delay;
 	options.DiscoveryWallOffsetSeconds = clockOffset;
-	options.PersonalDiscovery          = app::detail::github_personal_discovery_fixture{
+	// [[BPR-2316]]. The server answers the freshness probe.
+	delay->FreshnessServed    = true;
+	options.PersonalDiscovery = app::detail::github_personal_discovery_fixture{
 		.OpenPullRequests = { { .Number = 17U, .Author = "contributor-a", .RequestedUsers = { "octo-reviewer" } } },
 	};
 	app::github_application* owner    = nullptr;
@@ -395,20 +400,74 @@ try {
 	}
 	expect(!window->composing(), "the reviewer is reading, not writing");
 	const auto beforeReturn = delay->RefreshesSeen.load();
+	const auto probesBefore = delay->FreshnessReads.load();
 	comeBack();
-	expect(!access::reread_owed(*owner) && delay->RefreshesSeen.load() == beforeReturn, "coming back to a current pull request reads nothing");
-	// Five minutes later by discovery's clock, it reads it again by itself.
-	clockOffset->store(static_cast<std::int64_t>(core::refresh_return_seconds) + 1);
+	expect(!access::reread_owed(*owner) && delay->RefreshesSeen.load() == beforeReturn && delay->FreshnessReads.load() == probesBefore,
+		   "coming back to a current pull request asks and reads nothing");
+
+	// [[BPR-2316]]. Five minutes later by discovery's clock, coming back asks
+	// GitHub first. Nothing changed: nothing is read, nothing on screen
+	// changes, and the update's age starts again.
+	const auto aged       = [&](const int aReturns) { clockOffset->store(aReturns * (static_cast<std::int64_t>(core::refresh_return_seconds) + 1)); };
+	const auto noteBefore = window->refresh_note_widget() != nullptr && window->refresh_note_widget()->isVisible();
+	const auto updatedAt  = window->pull_request_refresh().UpdatedAt;
+	aged(1);
+	comeBack();
+	auto quietVeiled = 0;
+	wait_for_state([&] {
+		if (core::pending_veiled(window->pending_veils().Content->look()) || !window->centralWidget()->isEnabled() || window->pull_request_refresh().Phase == core::refresh_phase::refreshing) {
+			++quietVeiled;
+		}
+		return delay->FreshnessReads.load() == probesBefore + 1U && window->pull_request_refresh().UpdatedAt != updatedAt;
+	},
+				   "coming back to an aged pull request asks GitHub whether anything changed", 20'000);
+	pump(500);
+	std::cout << "open-pull-request-activity:return-unchanged probes=" << (delay->FreshnessReads.load() - probesBefore) << " refreshes=" << (delay->RefreshesSeen.load() - beforeReturn) << '\n';
+	expect(delay->RefreshesSeen.load() == beforeReturn && !access::reread_owed(*owner), "an unchanged answer reads nothing");
+	expect(quietVeiled == 0 && window->pull_request_refresh().Phase == core::refresh_phase::updated, "and nothing is veiled, disabled or refreshing");
+	expect((window->refresh_note_widget() != nullptr && window->refresh_note_widget()->isVisible()) == noteBefore, "and no note is shown");
+	expect(!core::refresh_due_on_return(window->pull_request_refresh(), *window->pull_request_refresh().UpdatedAt), "the update is current again");
+	comeBack();
+	expect(delay->FreshnessReads.load() == probesBefore + 1U && delay->RefreshesSeen.load() == beforeReturn, "so coming back again at once asks nothing");
+
+	// Something changed on GitHub (a reply, which moves its update time):
+	// the probe says so and the pull request is read again by itself.
+	{
+		const std::scoped_lock lock{ delay->ScriptMutex };
+		delay->RefreshScript = { outcome::new_reply };
+		delay->ScriptNext    = 0U;
+	}
+	reply = QStringLiteral("review-comment:PRRC_refresh_reply_%1").arg(delay->RepliesAdded.load() + 1U);
+	++delay->ServerEdits;
+	aged(2);
 	comeBack();
 	wait_for_state([&] { return delay->RefreshesSeen.load() == beforeReturn + 1U && !access::reread_owed(*owner) && window->pull_request_refresh().Phase == core::refresh_phase::updated; },
-				   "coming back to an aged pull request reads it again", 20'000);
+				   "a changed answer reads the pull request again", 20'000);
+	expect(delay->FreshnessReads.load() == probesBefore + 2U, "after one probe");
 	expect(window->pull_request_refresh().Trigger == core::refresh_trigger::automatic, "as the application's own update");
+	wait_for_state([&] { return holds_post(*conversation, reply); }, "which brings the reply");
 	expect(showing(), "keeping the file on screen");
 	wait_for_state([&] { return selected() == chosen; }, "and the same file chosen", 20'000);
 	const auto returned = take_reads(*delay);
 	std::cout << "open-pull-request-activity:return-reread reads=" << returned.Count << returned.Words << '\n';
 	comeBack();
 	expect(delay->RefreshesSeen.load() == beforeReturn + 1U, "and once read, coming back again reads nothing");
+
+	// A probe that fails reads the pull request again, as before. By here
+	// focus is back in the drawer's comment editor, and a quiet reread waits
+	// while the reviewer writes, so the reviewer goes back to reading first.
+	surface->setFocus(Qt::MouseFocusReason);
+	if (auto* const writing = window->composing() ? QApplication::focusWidget() : nullptr; writing != nullptr) {
+		writing->clearFocus();
+	}
+	expect(!window->composing(), "the reviewer is reading again");
+	delay->FreshnessFails = true;
+	aged(3);
+	comeBack();
+	wait_for_state([&] { return delay->RefreshesSeen.load() == beforeReturn + 2U && !access::reread_owed(*owner) && window->pull_request_refresh().Phase == core::refresh_phase::updated; },
+				   "a failed probe reads the pull request again", 20'000);
+	expect(delay->FreshnessReads.load() == probesBefore + 3U, "after the probe that failed");
+	delay->FreshnessFails = false;
 	elsewhere.hide();
 
 	owner->begin_shutdown();

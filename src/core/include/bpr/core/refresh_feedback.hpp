@@ -326,6 +326,93 @@ namespace bpr::core {
 
 	/// \brief [[BPR-1867]]. Whether the owed reread runs now.
 	[[nodiscard]] auto decide_reread(const reread_facts& aFacts) noexcept -> reread_step;
+
+	/// \brief [[BPR-2316]]. One review thread as the freshness stamp sees it.
+	struct freshness_thread
+	{
+		std::string   Thread{ };
+		bool          Resolved = false;
+		std::uint32_t Comments = 0U;
+
+		auto operator<=>(const freshness_thread&) const = default;
+	};
+
+	/// \brief [[BPR-2316]]. One check run or commit status on the head, as the
+	/// freshness stamp sees it: its identity (a check run's node, or
+	/// `status:` and a status's node) and its state (a check run's status and
+	/// conclusion; a status never changes, so it has none).
+	struct freshness_check
+	{
+		std::string Check{ };
+		std::string State{ };
+
+		auto operator<=>(const freshness_check&) const = default;
+	};
+
+	/// \brief [[BPR-2316]]. What says whether a pull request changed: either
+	/// what the accepted read showed, or what the cheap probe answered.
+	/// \details The owner, 2026-11-20, of the reread on coming back: "if
+	/// something did change after the cheap anything new then im fine with
+	/// dimming". GitHub's `updatedAt` moves with a push, a comment, a review,
+	/// a reply, an edit of the title or description, a label and the state.
+	/// It does not move when a check finishes or a thread is resolved, so the
+	/// head's checks and the threads are compared one by one. A collection
+	/// either side did not observe is left out of the comparison.
+	struct pull_request_stamp
+	{
+		/// GitHub's own last update, exactly as it spelled it.
+		std::optional<std::string> UpdatedAt{ };
+		std::string                Head{ };
+		/// `open`, `draft`, `closed` or `merged`.
+		std::string State{ };
+		/// How many review threads there are, and some or all of them (the
+		/// probe reads the first hundred); absent when not observed.
+		std::optional<std::uint32_t>                 ThreadTotal{ };
+		std::optional<std::vector<freshness_thread>> Threads{ };
+		/// The head's check runs and its commit statuses (the probe reads
+		/// the first hundred of both together); each absent when not observed.
+		std::optional<std::vector<freshness_check>> CheckRuns{ };
+		std::optional<std::vector<freshness_check>> Statuses{ };
+
+		auto operator<=>(const pull_request_stamp&) const = default;
+	};
+
+	/// \brief [[BPR-2316]]. What the freshness probe answered.
+	enum class freshness_answer : std::uint8_t {
+		/// Nothing it covers changed: the pull request is not read again.
+		unchanged,
+		/// Something changed: the pull request is read again, as before.
+		changed,
+		/// The probe failed, was refused or could not be compared: the pull
+		/// request is read again, as before.
+		unknown,
+	};
+
+	/// \brief The logged names of each answer, in order.
+	inline constexpr std::array<std::string_view, 3> freshness_answer_names{ "unchanged", "changed", "unknown" };
+	/// \brief A probe's diagnostic line names its answer as exactly
+	/// `freshness_probe=NAME`.
+	inline constexpr std::string_view freshness_detail_prefix = "freshness_probe=";
+
+	[[nodiscard]] auto name(freshness_answer aAnswer) noexcept -> std::string_view;
+	/// \brief The answer a probe line's detail names, when it is exactly
+	/// `freshness_probe=NAME` for a known answer.
+	[[nodiscard]] auto parse_freshness_detail(std::string_view aDetail) noexcept -> std::optional<freshness_answer>;
+
+	/// \brief [[BPR-2316]]. Whether the pull request changed since it was shown.
+	/// \details No answer is `unknown`. Otherwise `changed` when the update
+	/// time, the head or the state differ; when both sides observed the
+	/// threads and their count differs, or a probed thread is not shown or
+	/// differs in resolution or replies; when both sides observed the check
+	/// runs (or the statuses) and a probed one is not shown or differs in its
+	/// state. Anything else is `unchanged`.
+	[[nodiscard]] auto compare_freshness(const pull_request_stamp& aShown, const std::optional<pull_request_stamp>& aProbed) -> freshness_answer;
+
+	/// \brief [[BPR-2316]]. The shown pull request is current at `aAt`: the
+	/// probe found nothing new, so the update's age starts again and nothing
+	/// else about the refresh changes. Ignored while a read runs or before
+	/// anything was read.
+	[[nodiscard]] auto confirm_refresh(const refresh_state& aState, std::int64_t aAt) noexcept -> refresh_state;
 } // namespace bpr::core
 
 #endif // BPR_SRC_CORE_INCLUDE_BPR_CORE_REFRESH_FEEDBACK_HPP

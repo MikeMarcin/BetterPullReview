@@ -444,6 +444,17 @@ namespace bpr::app::detail {
 		std::atomic<bool>          ForeignReplies{ false };
 		std::atomic<std::uint32_t> RepliesAdded{ 0U };
 		std::atomic<std::uint32_t> RefreshesSeen{ 0U };
+		/// [[BPR-2316]]. While set, the fixture server answers the freshness
+		/// probe from what it served the pull request's last read: its head,
+		/// state, review threads and checks, and an update time (also served
+		/// as the pull request's `updated_at`) that `ServerEdits` moves, as
+		/// GitHub's moves with a comment. Unset, the probe is refused as a
+		/// server without it, and every return reads again.
+		std::atomic<bool>          FreshnessServed{ false };
+		std::atomic<std::uint32_t> ServerEdits{ 0U };
+		/// While set, the probe fails as an unreachable GitHub does.
+		std::atomic<bool>          FreshnessFails{ false };
+		std::atomic<std::uint32_t> FreshnessReads{ 0U };
 		/// [[BPR-2339]]. The next this many pull request reads answer their
 		/// review threads as they stand and then hold that answer, the read
 		/// still under way, until `ThreadAnswersReleased` reaches its place

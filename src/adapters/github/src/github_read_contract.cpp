@@ -356,6 +356,18 @@ namespace bpr::adapters::github::detail {
 														" fragment Reactions on ReactionGroup{content viewerHasReacted reactors(first:5){totalCount"
 														" nodes{__typename ... on User{login} ... on Bot{login} ... on Organization{login} ... on Mannequin{login}}}}";
 
+		/// [[BPR-2316]]. Whether anything the review shows changed, in one
+		/// small query: the update time, head and state; the first hundred
+		/// review threads, each resolved or not and how many comments it
+		/// holds; and the first hundred checks of the last commit (a check run
+		/// with its status and conclusion, a commit status by identity, since a
+		/// new status is a new one). Its variables are the review read's.
+		constexpr std::string_view freshness_document = "query GetPullRequestFreshness($owner:String!,$name:String!,$number:Int!)"
+														"{repository(owner:$owner,name:$name){id pullRequest(number:$number){id updatedAt headRefOid state isDraft"
+														" reviewThreads(first:100){totalCount nodes{id isResolved comments{totalCount}}}"
+														" commits(last:1){nodes{commit{oid statusCheckRollup{contexts(first:100){totalCount"
+														" nodes{__typename ... on CheckRun{id status conclusion} ... on StatusContext{id}}}}}}}}}}";
+
 		[[nodiscard]] auto body_images_query_body(const semantic_read_request& aRequest, const std::string_view aDocument) -> std::expected<std::string, contract_failure>
 		{
 			auto document             = body_images_query_json{ };
@@ -752,6 +764,7 @@ namespace bpr::adapters::github::detail {
 			case read_operation::get_merge_assessment:
 			case read_operation::resolve_body_images:
 			case read_operation::list_reactions:
+			case read_operation::get_pull_request_freshness:
 				return true;
 			// [[BPR-1589]]. Bound to the pull request's repository for its
 			// correlation; the query names only the team and the login.
@@ -803,6 +816,7 @@ namespace bpr::adapters::github::detail {
 			case read_operation::list_home_pull_requests:
 			case read_operation::list_reactions:
 			case read_operation::list_notifications:
+			case read_operation::get_pull_request_freshness:
 				return 1U;
 			case read_operation::list_home_review_membership:
 			case read_operation::list_review_requests:
@@ -1948,6 +1962,8 @@ namespace bpr::adapters::github::detail {
 			case read_operation::list_home_pull_requests:
 			// [[BPR-1850]]. Read and bound by its own production reader.
 			case read_operation::list_notifications:
+			// [[BPR-2316]]. Read and bound by its own production reader.
+			case read_operation::get_pull_request_freshness:
 				return false;
 			case read_operation::get_viewer_identity:
 				return validate_viewer_fixture(aDocument);
@@ -2032,6 +2048,7 @@ namespace bpr::adapters::github::detail {
 		case read_operation::resolve_body_images:         return "ResolveBodyImages";
 		case read_operation::list_reactions:              return "ListReactions";
 		case read_operation::list_notifications:          return "ListNotifications";
+		case read_operation::get_pull_request_freshness:  return "GetPullRequestFreshness";
 		}
 		return { };
 	}
@@ -2298,6 +2315,15 @@ namespace bpr::adapters::github::detail {
 		}
 		case read_operation::list_reactions: {
 			auto body = body_images_query_body(aRequest, reactions_document);
+			if (!body) {
+				return std::unexpected{ body.error() };
+			}
+			result.Path = std::string{ *prefix } + "/graphql";
+			result.Body = std::move(*body);
+			break;
+		}
+		case read_operation::get_pull_request_freshness: {
+			auto body = read_query_body(aRequest, freshness_document);
 			if (!body) {
 				return std::unexpected{ body.error() };
 			}

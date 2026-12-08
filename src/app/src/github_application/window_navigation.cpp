@@ -1594,7 +1594,7 @@ DefectThreadNames.reset();
 #endif
 		Window->set_pull_request_return_dispatch([this, weak](const std::int64_t aNow) {
 			if (!weak.expired() && !Closing && Window && core::refresh_due_on_return(Window->pull_request_refresh(), aNow)) {
-				reread_for_news(core::refresh_cause::return_to_window);
+				return_to_aged_pull_request();
 			}
 		});
 		Window->set_activity_notifications_dispatch([this, weak](const bool aEnabled) {
