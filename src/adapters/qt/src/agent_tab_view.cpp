@@ -3919,6 +3919,13 @@ namespace bpr::qt {
 			}
 			set_answer(current, answer);
 		}
+		// [[BPR-2227]]. The answer may have arrived whole while the turn was
+		// still working, so set_answer had nothing new to show: its blocks
+		// are dressed and its note said now that the turn has ended.
+		if (auto* const reader = reader_of(current)) {
+			reader->redress_code_blocks();
+		}
+		show_feature_note(current);
 		auto ran = agent;
 		if (const auto reported = Run.ReportedModel; succeeded && !reported.isEmpty()) {
 			ran = tr("%1 (%2)").arg(agent, agent_model_display_name(reported));
