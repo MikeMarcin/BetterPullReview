@@ -76,6 +76,9 @@
     "--review-bar-accept-sheet": [
       "render_review_bar_accept_sheet"
     ],
+    "--tour-way-out": [
+      "test_the_tours_tab_has_a_visible_way_out"
+    ],
     "--document-tabs": [
       "test_document_tabs_present_exact_views_and_translate_gestures"
     ],
@@ -316,7 +319,8 @@
       "test_threads_finds_and_picks_into_review",
       "test_threads_opens_a_thread_in_discuss",
       "test_a_large_file_leaves_the_widget_count_bounded",
-      "test_the_duplicate_comment_and_add_stop_buttons_are_gone"
+      "test_the_duplicate_comment_and_add_stop_buttons_are_gone",
+      "test_the_tours_tab_has_a_visible_way_out"
     ]
   }
 }
