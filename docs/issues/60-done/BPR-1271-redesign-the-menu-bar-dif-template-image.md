@@ -2,14 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1271"
 title: "Redesign the menu-bar Dif template image"
-status: "Parked"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["mac"]
 metadata: {"origin":"Owner note on attended item BPR-1250-help-v003, session f18e0aba4e53e518cd4f57a4dbcfc475, event 8, decision a2b6a4dd-6865-4c03-bc4b-c87b3f5c2012, 2026-10-04T04:12:30Z","reservation":"docs/issues/_reservations/BPR-1271--BPR-1271--c1d270d5fab0.json","related_rfcs":["RFC-BPR-0031"],"related_cards":["BPR-1250","BPR-0766","BPR-0767"]}
-parked_on: "human-review"
-acceptance: [{"criterion":"The owner accepts the new glyph as seen in the menu bar of a frozen build","outcome":"pending","revision":"ef655444fa59391bbe2fef6b1a22eb6a92b4ac8c","evidence":{"kind":"artifact","detail":"Frozen root /Users/jaeger/bpr-1271-menubar-dif-v002.h8kynb4r, executable sha256 9245e6a6ee88547306b20f1c0ebec8f53197b43c033778c51be54af9d4b5445c, launcher --check passed; awaiting an Accept/Reject in a new attended session."}},{"criterion":"dif_status_item_template_contract, qt_menu_bar_status_item and qt_menu_bar_status_item_cocoa pass on the new pair","outcome":"pass","revision":"7da4c4c6a6cdfd116d1bb0b3860603fba8ec7bdd","evidence":{"kind":"command","detail":"ctest --preset dev -R the three tests: passed (worktree build/dev, Aqua console session)."}},{"criterion":"application_profile_empty_desktop_native_menu_bar still passes in an Aqua session","outcome":"pending","revision":"7da4c4c6a6cdfd116d1bb0b3860603fba8ec7bdd","evidence":{"kind":"command","detail":"Status-item checks pass; the course fails on 'every declared Pull Request command is offered in order with no window open', identically with main's template pair rebuilt into the same tree, so the failure predates this card and needs its own fix."}}]
+acceptance: [{"criterion":"The owner accepts the new glyph as seen in the menu bar of a frozen build","outcome":"pass","revision":"ef655444fa59391bbe2fef6b1a22eb6a92b4ac8c","evidence":{"kind":"artifact","detail":"Owner in chat, 2026-12-08: \"Menu bar looks good go with the eyes version\" (the shipped glyph with eye dots, not the plain-patch alternative). Frozen root /Users/jaeger/bpr-1271-menubar-dif-v002.h8kynb4r, executable sha256 9245e6a6ee88547306b20f1c0ebec8f53197b43c033778c51be54af9d4b5445c, launcher --check passed; "}},{"criterion":"dif_status_item_template_contract, qt_menu_bar_status_item and qt_menu_bar_status_item_cocoa pass on the new pair","outcome":"pass","revision":"7da4c4c6a6cdfd116d1bb0b3860603fba8ec7bdd","evidence":{"kind":"command","detail":"ctest --preset dev -R the three tests: passed (worktree build/dev, Aqua console session)."}},{"criterion":"application_profile_empty_desktop_native_menu_bar still passes in an Aqua session","outcome":"pending","revision":"7da4c4c6a6cdfd116d1bb0b3860603fba8ec7bdd","evidence":{"kind":"command","detail":"Carried by BPR-2585 (the course fix landed in 90c06039b; its Aqua run is parked there). Status-item checks pass; the course fails on 'every declared Pull Request command is offered in order with no window open', identically with main's template pair rebuilt into the same tree, so the failure predates this card and needs its own fix."}}]
 ---
 
 # BPR-1271: Redesign the menu-bar Dif template image
