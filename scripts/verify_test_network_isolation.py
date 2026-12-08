@@ -438,9 +438,11 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # Git, as its sibling application_local_draft_check_desktop_public_path.
     # [[BPR-2580]] measured it on the Windows station on 2026-12-08 (Release,
     # source 0d6938d27): behind the AppContainer launcher, child exit 3 at
-    # "FAILED: fixture git command", as its siblings. Run directly it fails
-    # natively at "FAILED: AC01: a change run, briefed with the Local
-    # comment", so this pin names no containment-specific refusal.
+    # "FAILED: fixture git command", as its siblings. [[BPR-2586]] found why
+    # it then failed directly at "AC01: a change run, briefed with the Local
+    # comment": the author's Git runs on POSIX only, so on Windows the course
+    # now ends at the Fix's refusal. Re-measured the same day (Release): passes
+    # directly; contained, child exit 3 at "FAILED: fixture git command".
     "application_local_draft_self_review_desktop_public_path": "fixture-git-command-failed",
     # [[BPR-2290]] and [[BPR-2298]] rows main added at bafdd264f, measured
     # contained at 4d26a890d (Release; each passed directly): "QProcess:

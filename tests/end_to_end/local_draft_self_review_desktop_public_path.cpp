@@ -306,6 +306,26 @@ try {
 	capture(window, QStringLiteral("self-review-local-comments"));
 	page->note_fix_button()->click();
 	settle(s.Lanes);
+	const auto& changes = s.Drafts->change_runs().projection();
+	if (s.Runs.size() != 2U) {
+		// [[BPR-2586]]. Says why the change run did not reach the agent.
+		std::cout << "CHANGE_RUN runs=" << s.Runs.size() << " active=" << changes.Active << " stage=" << application::name(changes.Stage) << " failure=" << changes.Failure
+				  << " grant=" << changes.GrantQuestion << " confirm=" << changes.ConfirmQuestion << '\n';
+	}
+#if defined(_WIN32)
+	// [[BPR-2586]]. A change run records the worktree through the author's
+	// Git first, and the author's Git runs on POSIX only
+	// (installed_author_git.cpp refuses `unavailable` elsewhere, as
+	// [[BPR-2215]] found for the author-state course). So on Windows the Fix
+	// reaches no agent and says the worktree could not be read; Check the fix
+	// waits for a Fix and a finding card's Fix is the same change run, so the
+	// rest of the course is POSIX's.
+	expect(s.Runs.size() == 1U && changes.Stage == application::local_change_stage::idle && changes.Failure == "The worktree could not be read, so nothing ran."
+			   && !s.draft().Notes.front().Fix,
+		   "on Windows the Fix runs nothing: the author's Git is unavailable");
+	std::cout << "local-draft-self-review-desktop-public-path:skipped (the author's Git runs on POSIX only; the course ran up to Fix on a Local comment)\n";
+	return EXIT_SUCCESS;
+#else
 	expect(s.Runs.size() == 2U && s.Runs[1].Change && s.Runs[1].Prompt.find("Count the tokens instead of returning a constant.") != std::string::npos,
 		   "AC01: a change run, briefed with the Local comment");
 	auto note = s.draft().Notes.front();
@@ -350,6 +370,7 @@ try {
 		   "AC01: a change run, briefed with the finding verbatim");
 	std::cout << "local-draft-self-review-desktop-public-path:pass\n";
 	return EXIT_SUCCESS;
+#endif
 } catch (const std::exception& aError) {
 	std::cerr << "local-draft-self-review-desktop-public-path:fail " << aError.what() << '\n';
 	return EXIT_FAILURE;

@@ -5574,7 +5574,7 @@ if(TARGET Git::Git)
         COMMAND test_local_draft_self_review_desktop_public_path --git "$<TARGET_FILE:Git::Git>" --agent "$<TARGET_FILE:bpr_fixture_agent>")
     set_tests_properties(application_local_draft_self_review_desktop_public_path PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/local-draft-self-review-desktop"
-        PASS_REGULAR_EXPRESSION "local-draft-self-review-desktop-public-path:pass"
+        PASS_REGULAR_EXPRESSION "local-draft-self-review-desktop-public-path:(pass|skipped)"
         TIMEOUT 180)
     # RFC-BPR-0111 ([[BPR-2029]], [[BPR-2030]]).
     bpr_add_executable(test_local_draft_publication_desktop_public_path local_draft_publication_desktop_public_path.cpp)
