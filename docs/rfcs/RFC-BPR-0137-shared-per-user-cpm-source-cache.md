@@ -1,9 +1,9 @@
 ---
 id: "RFC-BPR-0137"
 title: "Shared per-user CPM_SOURCE_CACHE across BetterPullReview worktrees"
-status: "Proposed"
+status: "In Progress"
 depends_on: ["RFC-BPR-0001"]
-metadata: {"origin":"owner, 2026-12-07: settled D5 in AgentSkills/docs/rfcs/assets/disk-hygiene-draft-v1/DECISIONS.md (\"Implement both but 0003 needs to become a proper BetterPullReview RFC through its issue tracker.\")","provenance":"AgentSkills/docs/rfcs/assets/disk-hygiene-draft-v1/rfcs/RFC-DRAFT-0003-bpr-shared-cpm-source-cache.md","inspected_revision":"cefcdf1bf","open_questions":0,"imported":"2026-12-07; cards BPR-2544 and BPR-2545"}
+metadata: {"origin":"owner, 2026-12-07: settled D5 in AgentSkills/docs/rfcs/assets/disk-hygiene-draft-v1/DECISIONS.md (\"Implement both but 0003 needs to become a proper BetterPullReview RFC through its issue tracker.\")","provenance":"AgentSkills/docs/rfcs/assets/disk-hygiene-draft-v1/rfcs/RFC-DRAFT-0003-bpr-shared-cpm-source-cache.md","inspected_revision":"cefcdf1bf","baseline":"249f1dc04a33d15453f876e6d06773749b0ba60f","open_questions":0,"imported":"2026-12-07; cards BPR-2544 and BPR-2545"}
 ---
 
 # Shared per-user `CPM_SOURCE_CACHE` across `BetterPullReview` worktrees

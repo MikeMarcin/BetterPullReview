@@ -16,7 +16,7 @@ metadata: {"reservation":"docs/issues/_reservations/BPR-2544--BPR-2545--377178b1
 Part of [RFC-BPR-0137](../../rfcs/RFC-BPR-0137-shared-per-user-cpm-source-cache.md).
 Provenance: `AgentSkills/docs/rfcs/assets/disk-hygiene-draft-v1/issues/DRAFT-0008-closeout-bpr-shared-cpm-source-cache.md`.
 
-RFC base: `cefcdf1bf6804a70c50fe1e6a57417afb4fb60d8`.
+RFC base: `249f1dc04a33d15453f876e6d06773749b0ba60f`.
 
 Records direct evidence for every criterion against the closing revision, runs
 the documentation gate, and moves the RFC to `Auto-Verified`.

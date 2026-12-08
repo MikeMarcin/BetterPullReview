@@ -925,6 +925,6 @@ Drafted 2026-12-06 from the owner's approval after 0.5.5 qualification (builds 1
 
 | RFC | Title | Status | Depends on |
 |---|---|---|---|
-| [RFC-BPR-0137](RFC-BPR-0137-shared-per-user-cpm-source-cache.md) | Shared per-user CPM_SOURCE_CACHE across BetterPullReview worktrees | Proposed | RFC-BPR-0001 |
+| [RFC-BPR-0137](RFC-BPR-0137-shared-per-user-cpm-source-cache.md) | Shared per-user CPM_SOURCE_CACHE across BetterPullReview worktrees | In Progress | RFC-BPR-0001 |
 
 Imported 2026-12-07 from `AgentSkills/docs/rfcs/assets/disk-hygiene-draft-v1/rfcs/RFC-DRAFT-0003-bpr-shared-cpm-source-cache.md` under settled decision D5 ("Implement both but 0003 needs to become a proper BetterPullReview RFC through its issue tracker."). Removes the hardcoded `${sourceDir}/build/.cpm-cache` from `CMakePresets.json`, resolves `CPM_SOURCE_CACHE` in `cmake/AitoCpm.cmake` via CLI cache variable > `ENV{CPM_SOURCE_CACHE}` > platform per-user `bpr-cpm-cache` root > `${CMAKE_BINARY_DIR}/_cpm-cache` fallback, audits all `cmake/Bpr*Provider.cmake` providers for lock-guarded shared cache access and build-dir-only staging, and documents sandbox allowlist and offline usage. Cards [[BPR-2544]] and [[BPR-2545]].
