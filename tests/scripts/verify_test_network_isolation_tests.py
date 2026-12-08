@@ -326,15 +326,27 @@ class MacosUnsandboxedExceptionTests(unittest.TestCase):
             [executable, "--extra"],
             ["/usr/bin/env", executable],
             ["/build/src/app/app_better_pull_review"],
-            None,
         ):
             with self.subTest(command=command):
-                row = unsandboxed_row(command=command)
-                if command is None:
+                failures = unsandboxed_failures([unsandboxed_row(command=command)])
+                self.assertEqual(len(failures), 1)
+                self.assertIn("must run only its own executable", failures[0])
+
+    # A partial build: CTest leaves out a raw row's command when its executable
+    # is not on disk. The row is still refused, by a reason that names the
+    # target to build rather than printing the missing command as None.
+    def test_unbuilt_executable_is_reported_by_its_target(self) -> None:
+        for absent in ("missing", "null"):
+            with self.subTest(command=absent):
+                row = unsandboxed_row()
+                if absent == "missing":
+                    del row["command"]
+                else:
                     row["command"] = None
                 failures = unsandboxed_failures([row])
                 self.assertEqual(len(failures), 1)
-                self.assertIn("must run only its own executable", failures[0])
+                self.assertIn("executable is not built", failures[0])
+                self.assertIn(f"build target {UNSANDBOXED.target} first", failures[0])
 
     def test_isolation_label_marker_and_scrubs_are_still_required(self) -> None:
         failures = unsandboxed_failures(

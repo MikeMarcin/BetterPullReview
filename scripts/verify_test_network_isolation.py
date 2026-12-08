@@ -1556,6 +1556,16 @@ def macos_unsandboxed_failures(
             "registered under it; retire it from the pinned set"
         )
         return failures
+    if command is None:
+        # CTest omits a raw row's command when its executable is not on disk:
+        # a partial build. Unlike a runner-prefixed row, whose command is the
+        # runner, this row's symbol table cannot be checked until it is built.
+        failures.append(
+            f"{name} runs outside the macOS sandbox and its executable is not "
+            f"built, so it cannot be inspected for {COMPOSITION_SYMBOL_NAMESPACE} "
+            f"symbols; build target {exception.target} first"
+        )
+        return failures
     if (
         not isinstance(command, list)
         or len(command) != 1
