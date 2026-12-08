@@ -12,8 +12,9 @@ class QAbstractButton;
 
 /// \file
 /// \brief RFC-BPR-0146 ([[BPR-2576]]). Discuss's List | Cards switch, one in
-/// each layout's bar. It shows the layout and tells its owner the one chosen;
-/// the window decides what changes.
+/// each layout's bar, at the bar's right end in both so it does not move when
+/// it is pressed. It shows the layout and tells its owner the one chosen; the
+/// window decides what changes.
 namespace bpr::qt {
 	/// \brief Two segments, List and Cards, with ⌘3's tip.
 	class discuss_layout_switch final : public QWidget

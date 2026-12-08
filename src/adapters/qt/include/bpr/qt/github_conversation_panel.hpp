@@ -16,6 +16,7 @@
 #include <string>
 
 #include <QPixmap>
+#include <QPointer>
 #include <QWidget>
 
 #include <cstdint>
@@ -270,8 +271,8 @@ namespace bpr::qt {
 		/// Replies to you and [[BPR-2471]] Threads you're in off; each only
 		/// when asked.
 		void clear_discuss_filters(bool aScope, bool aOnlyNew, bool aHideResolved, bool aListing, bool aRepliesToMe = false, bool aMine = false);
-		/// \brief RFC-BPR-0146. Puts \p aWidget first in Discuss's bar: the
-		/// window's List | Cards switch.
+		/// \brief RFC-BPR-0146. Puts \p aWidget at the right end of Discuss's
+		/// bar, where List's bar has it: the window's List | Cards switch.
 		void add_discuss_control(QWidget* aWidget);
 		/// \brief [[BPR-2471]]. Threads you're in, Discuss's chip before
 		/// Replies to you: only the threads I posted in, resolved, outdated
@@ -363,9 +364,12 @@ namespace bpr::qt {
 		/// [[BPR-2471]]. Threads you're in, Discuss's.
 		QToolButton*          FilterMine = nullptr;
 		std::function<void()> RepliesObserver;
-		/// [[BPR-2171]]. Lines the band's chips up with the list's column.
-		void    align_band();
-		QLabel* DiscussSummary = nullptr;
+		/// RFC-BPR-0146. Puts the band on the page's bar frame in Discuss
+		/// (`discuss_page`), and on its own margins elsewhere.
+		void align_band();
+		/// RFC-BPR-0146. The window's List | Cards switch, at the bar's right end.
+		QPointer<QWidget> LayoutControl;
+		QLabel*           DiscussSummary = nullptr;
 		/// [[BPR-1089]]. The drill-down's caption and its clear button.
 		QWidget*                             ListingRow     = nullptr;
 		QLabel*                              ListingMark    = nullptr;

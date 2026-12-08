@@ -910,11 +910,13 @@ namespace {
 				   && in_band(*band, *mine).right() < in_band(*band, *replies).left() && in_band(*band, *replies).left() - in_band(*band, *mine).right() <= 8
 				   && in_band(*band, *replies).right() < in_band(*band, *summary).left() && in_band(*band, *summary).right() < in_band(*band, *clear).left(),
 			   "scope, filters, counts and Clear read left to right");
-		const auto [columnLeft, columnWidth] = panel.cards()->column();
-		const auto viewportLeft              = band->mapFrom(&panel, panel.cards()->viewport()->mapTo(&panel, QPoint{ 0, 0 })).x();
-		expect(std::abs(in_band(*band, *file).left() - std::max(12, viewportLeft + columnLeft)) <= 1
-				   && std::abs(in_band(*band, *clear).right() + 1 - std::min(band->width() - 16, viewportLeft + columnLeft + columnWidth)) <= 1,
-			   "[[BPR-2171]]: the band's chips share the list's column edges");
+		// RFC-BPR-0146 ([[BPR-2576]]). The band is the page's bar, on the
+		// frame List's bar has: it spans the page whatever the column is, so
+		// nothing on it moves when the layout or the scope changes
+		// ([[BPR-2171]]'s "should not move").
+		expect(band->width() == panel.width() && in_band(*band, *file).left() == 14 && in_band(*band, *clear).right() + 1 == band->width() - 14
+				   && in_band(*band, *file).top() == 9,
+			   "the band's chips keep the page's frame: 14 beside them, 9 over them");
 		expect(band->height() <= 50 && file->height() == 30 && unread->height() == 30, "one 30-pixel row of chips in a band under 50 pixels");
 		expect(summary->text() == QStringLiteral("4 threads, 2 unresolved, 0 new"), "the counts say the whole sentence");
 

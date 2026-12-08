@@ -1235,7 +1235,9 @@ namespace bpr::qt {
 		/// has moved to its line and the drawer has settled, until it rests
 		/// whole, the reader scrolls, or the settling time is over. For a card
 		/// gone to from elsewhere (Go to comment), whose line the code is
-		/// still moving to when it opens.
+		/// still moving to when it opens. RFC-BPR-0146: in Discuss, where no
+		/// code moves, a card cut at either edge is scrolled to start at the
+		/// page's top, as List shows the thread it opens under a row.
 		void reveal_open_card();
 		/// \brief RFC-BPR-0128. The open thread's identity; empty for none.
 		[[nodiscard]] auto open_identity() const noexcept -> const std::string& { return Open; }

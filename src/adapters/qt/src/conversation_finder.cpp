@@ -14,6 +14,7 @@
 #include "conversation_glyphs.hpp"
 #include "conversation_open_card.hpp"
 #include "conversation_preview.hpp"
+#include "discuss_header.hpp"
 
 #include <QAbstractButton>
 #include <QAbstractListModel>
@@ -63,10 +64,11 @@
 namespace bpr::qt {
 	namespace {
 		/// The prototype's measures (`docs/design/BPR-1290-inline-drawer-v2`).
-		constexpr int row_height     = 30;
-		constexpr int group_gap      = 6;
-		constexpr int list_left      = 6;
-		constexpr int list_right     = 8;
+		constexpr int row_height = 30;
+		constexpr int group_gap  = 6;
+		/// The least a line number's column is: room for the arrow that opens
+		/// a thread and a four-digit line. `conversation_finder::line_column`
+		/// widens it for the font and the longest line number listed.
 		constexpr int line_width     = 46;
 		constexpr int line_gap       = 10;
 		constexpr int level_width    = 18;
@@ -78,7 +80,7 @@ namespace bpr::qt {
 		constexpr int state_width    = 30;
 		constexpr int row_padding    = 12;
 		constexpr int search_maximum = 520;
-		constexpr int chip_height    = 30;
+		constexpr int chip_height    = discuss_page::control_height;
 		constexpr int preview_width  = 340;
 		/// [[BPR-1356]]. The row's Discuss button: its height, the room either
 		/// side of its word, and the gap that keeps the words off it.
@@ -977,12 +979,17 @@ namespace bpr::qt {
 		/// RFC-BPR-0146 AC12. Lays the rows out again after a thread opened
 		/// or closed, scrolling by what moved above \p aKey's row so it keeps
 		/// its place on screen.
-		void relayout_keeping(const std::string& aKey)
+		/// \p aChange, when given, is what moves them: it runs between the two
+		/// measurements, so rows it shows or hides are counted.
+		void relayout_keeping(const std::string& aKey, const std::function<void()>& aChange = { })
 		{
 			const auto before = Owner.item_index(aKey);
 			const auto top    = before.has_value() ? content_top(model()->index(static_cast<int>(*before), 0)) : 0;
 			const auto value  = verticalScrollBar()->value();
 			Anchoring         = true;
+			if (aChange) {
+				aChange();
+			}
 			doItemsLayout();
 			Anchoring        = false;
 			const auto after = Owner.item_index(aKey);
@@ -1218,7 +1225,8 @@ namespace bpr::qt {
 			Key->setObjectName(QStringLiteral("threadFinderKey"));
 			Key->setToolTip(QStringLiteral("Goes to Threads, and back"));
 			row->addWidget(Key);
-			setFixedHeight(32);
+			// As tall as the chips beside it, so List's bar is as tall as Cards'.
+			setFixedHeight(discuss_page::control_height);
 			setMaximumWidth(search_maximum);
 			setMinimumWidth(160);
 			QObject::connect(Field, &QLineEdit::textChanged, Clear, [this](const QString& aText) { Clear->setVisible(!aText.isEmpty()); });
@@ -1386,17 +1394,19 @@ namespace bpr::qt {
 		setAccessibleDescription(QStringLiteral("Every thread in the pull request that is on a file, grouped by file. A click selects a thread; "
 												"a double click or Return reads it in Review, and Shift with either reads it in Discuss."));
 		setAutoFillBackground(true);
-		setBackgroundRole(QPalette::Base);
+		setBackgroundRole(discuss_page::ground);
 		MarkTheme = default_feedback_mark_theme(palette());
 
 		auto* const column = new QVBoxLayout{ this };
 		column->setContentsMargins(0, 0, 0, 0);
 		column->setSpacing(0);
-		Bar = new QWidget{ this };
+		// RFC-BPR-0146 ([[BPR-2576]]). The page's bar: Cards' band, on the
+		// frame both layouts share (`discuss_page`).
+		Bar = new discuss_band{ this };
 		Bar->setObjectName(QStringLiteral("threadFinderBar"));
 		auto* const bar = new QHBoxLayout{ Bar };
-		bar->setContentsMargins(14, 10, 16, 10);
-		bar->setSpacing(6);
+		bar->setContentsMargins(discuss_page::bar_side, discuss_page::bar_edge, discuss_page::bar_side, discuss_page::bar_edge);
+		bar->setSpacing(discuss_page::bar_spacing);
 		auto* const searchBox = new finder_search_box{ Bar };
 		Search                = searchBox->Field;
 		bar->addWidget(searchBox, 1);
@@ -1434,7 +1444,7 @@ namespace bpr::qt {
 		List->setModel(Model);
 		List->setItemDelegate(new finder_delegate{ *this, *Model, List });
 		List->viewport()->setAutoFillBackground(true);
-		List->viewport()->setBackgroundRole(QPalette::Base);
+		List->viewport()->setBackgroundRole(discuss_page::ground);
 		Pages->addWidget(List);
 		List->setAccessibleDescription(QStringLiteral("Return or a double click opens a thread in Review; Space, Shift and Return, or the arrow at the start "
 													  "of its row open it here, under its row; the menu key lists both and Mark as read"));
@@ -1728,6 +1738,7 @@ namespace bpr::qt {
 	void conversation_finder::set_code_font(const QFont& aFont)
 	{
 		CodeFont = aFont;
+		LineColumn.reset();
 		List->viewport()->update();
 	}
 
@@ -1906,6 +1917,12 @@ namespace bpr::qt {
 		}
 		if (!target.has_value()) {
 			return false;
+		}
+		// RFC-BPR-0146. A branch of the thread open under its row is read in
+		// its card: the thread's first row stands for it.
+		if (ExpandCard != nullptr && aThread == Expanded && Items[*target]->Row != 0U) {
+			target = first_row_of(*target);
+			post.reset();
 		}
 		auto cleared = false;
 		if (std::ranges::find(Model->Shown, *target) == Model->Shown.end()) {
@@ -2209,6 +2226,7 @@ namespace bpr::qt {
 	{
 		QWidget::changeEvent(aEvent);
 		if (aEvent->type() == QEvent::PaletteChange || aEvent->type() == QEvent::StyleChange || aEvent->type() == QEvent::FontChange) {
+			LineColumn.reset();
 			refresh_colours();
 		}
 	}
@@ -2245,6 +2263,7 @@ namespace bpr::qt {
 	{
 		Dirty = false;
 		++Rebuilds;
+		LineColumn.reset();
 		Conversations = finder_conversations_of(Forest, ReadState, ReadStateKnown, Viewer);
 		// [[BPR-1841]]. The core's projected resolution over the read's.
 		for (auto& conversation : Conversations) {
@@ -2395,9 +2414,8 @@ namespace bpr::qt {
 			|| (aConversation.Line != 0U && QString::number(aConversation.Line) == search);
 	}
 
-	void conversation_finder::apply_filters(const bool /*aKeepCursor*/)
+	auto conversation_finder::shown_items() const -> std::vector<std::size_t>
 	{
-		reset_space();
 		auto       shown     = std::vector<std::size_t>{ };
 		const auto searching = !Filters.Search.trimmed().isEmpty();
 		auto       matched   = std::vector<char>(Conversations.size(), 0);
@@ -2420,25 +2438,51 @@ namespace bpr::qt {
 				shown.push_back(*header);
 				groupShown = true;
 			}
+			// RFC-BPR-0146 (owner, 2026-12-08, of a thread read under its row:
+			// "certainly not when there are multiple branches"). The thread
+			// open under its row is read in its card, once: its branches'
+			// rows fold into its first row while it is open.
+			if (entry.Row != 0U && ExpandCard != nullptr && Conversations[entry.Conversation].Id == Expanded) {
+				continue;
+			}
 			if (searching || !Folded.contains(entry.Path)) {
 				shown.push_back(at);
 			}
 		}
-		{
-			// Removing rows moves the list's current row to a neighbour; the
-			// cursor is only ever where the reviewer put it, so it stays on
-			// its row or, when its row is filtered out, is on none (as the
-			// prototype's is).
-			const QSignalBlocker blocker{ List->selectionModel() };
-			Model->apply(shown, false);
-			if (const auto at = item_index(Cursor); at.has_value()) {
-				List->selectionModel()->setCurrentIndex(Model->index(static_cast<int>(*at)), QItemSelectionModel::ClearAndSelect);
-			} else {
-				Cursor.clear();
-				Bead = -1;
-				List->selectionModel()->clear();
-			}
+		return shown;
+	}
+
+	void conversation_finder::show_items(const std::vector<std::size_t>& aShown)
+	{
+		// Removing rows moves the list's current row to a neighbour; the
+		// cursor is only ever where the reviewer put it, so it stays on
+		// its row or, when its row is filtered out, is on none (as the
+		// prototype's is).
+		const QSignalBlocker blocker{ List->selectionModel() };
+		Model->apply(aShown, false);
+		if (const auto at = item_index(Cursor); at.has_value()) {
+			List->selectionModel()->setCurrentIndex(Model->index(static_cast<int>(*at)), QItemSelectionModel::ClearAndSelect);
+		} else {
+			Cursor.clear();
+			Bead = -1;
+			List->selectionModel()->clear();
 		}
+	}
+
+	auto conversation_finder::first_row_of(const std::size_t aItem) const -> std::size_t
+	{
+		auto at = aItem;
+		while (at > 0U && !Items[at]->Header && Items[at]->Row != 0U && !Items[at - 1U]->Header && Items[at - 1U]->Conversation == Items[at]->Conversation) {
+			--at;
+		}
+		return at;
+	}
+
+	void conversation_finder::apply_filters(const bool /*aKeepCursor*/)
+	{
+		reset_space();
+		const auto shown = shown_items();
+		show_items(shown);
 		Pages->setCurrentWidget(Conversations.empty() ? NoneOnFile : shown.empty() ? Empty
 																				   : static_cast<QWidget*>(List));
 		refresh_bar();
@@ -2863,6 +2907,35 @@ namespace bpr::qt {
 		return geometry_of(Model->Shown[*at], List->visualRect(Model->index(static_cast<int>(*at)))).Disclosure;
 	}
 
+	auto conversation_finder::column() const -> std::pair<int, int>
+	{
+		return column_of(List->viewport()->rect());
+	}
+
+	auto conversation_finder::bar() const noexcept -> QWidget*
+	{
+		return Bar;
+	}
+
+	auto conversation_finder::line_number_rect(const std::string& aRowKey) const -> QRect
+	{
+		const auto at = item_index(aRowKey);
+		if (!at.has_value() || Items[Model->Shown[*at]]->Header) {
+			return { };
+		}
+		const auto  item         = Model->Shown[*at];
+		const auto& conversation = Conversations[Items[item]->Conversation];
+		if (Items[item]->Row != 0U || conversation.Line == 0U) {
+			return { };
+		}
+		// The widest it is drawn: in the weight the open thread's takes.
+		auto face = code_font_like(CodeFont, font(), 0.92);
+		face.setWeight(QFont::Bold);
+		const auto line  = geometry_of(item, List->visualRect(Model->index(static_cast<int>(*at)))).Line.adjusted(0, 0, -line_gap, 0);
+		const auto width = QFontMetrics{ face }.horizontalAdvance(QString::number(conversation.Line));
+		return QRect{ line.right() + 1 - width, line.top(), width, line.height() };
+	}
+
 	void conversation_finder::set_expand_dispatch(finder_expand_dispatch aDispatch)
 	{
 		ExpandDispatch = std::move(aDispatch);
@@ -2870,8 +2943,9 @@ namespace bpr::qt {
 
 	void conversation_finder::add_bar_widget(QWidget* const aWidget)
 	{
+		// After the stretch: the bar's right end, where Cards' bar has it.
 		aWidget->setParent(Bar);
-		static_cast<QBoxLayout*>(Bar->layout())->insertWidget(0, aWidget);
+		static_cast<QBoxLayout*>(Bar->layout())->addWidget(aWidget);
 	}
 
 	void conversation_finder::toggle_expansion(const std::string& aRowKey)
@@ -2913,20 +2987,43 @@ namespace bpr::qt {
 		if (ExpandCard != nullptr && ExpandCard != aCard && ExpandCard->parentWidget() == List->viewport()) {
 			ExpandCard->hide();
 		}
-		Expanded     = aCard != nullptr ? aThread : std::string{ };
-		ExpandCard   = aCard;
-		ExpandHeight = 0;
-		if (aCard != nullptr) {
-			if (aCard->parentWidget() != List->viewport()) {
-				aCard->setParent(List->viewport());
+		const auto opening = aCard != nullptr ? aThread : std::string{ };
+		// A branch's row of the thread that opens folds into the thread's
+		// first row: the row kept in place, and the cursor, are that one.
+		const auto folded = [this, &opening](const std::string& aKey) -> std::string {
+			if (opening.empty()) {
+				return aKey;
 			}
-			ExpandHeight = std::max(0, aCard->heightForWidth(expansion_width()));
-		}
+			for (std::size_t at = 0U; at < Items.size(); ++at) {
+				const auto& entry = *Items[at];
+				if (!entry.Header && entry.Key == aKey) {
+					return entry.Row != 0U && Conversations[entry.Conversation].Id == opening ? Items[first_row_of(at)]->Key : aKey;
+				}
+			}
+			return aKey;
+		};
 		auto key = AnchorKey;
 		if (key.empty() || !item_index(key).has_value()) {
 			key = Cursor;
 		}
-		List->relayout_keeping(key);
+		key = folded(key);
+		if (const auto cursor = folded(Cursor); cursor != Cursor) {
+			Cursor = cursor;
+			Bead   = -1;
+		}
+		AnchorKey = folded(AnchorKey);
+		List->relayout_keeping(key, [this, &opening, aCard] {
+			Expanded     = opening;
+			ExpandCard   = aCard;
+			ExpandHeight = 0;
+			if (aCard != nullptr) {
+				if (aCard->parentWidget() != List->viewport()) {
+					aCard->setParent(List->viewport());
+				}
+				ExpandHeight = std::max(0, aCard->heightForWidth(expansion_width()));
+			}
+			show_items(shown_items());
+		});
 		if (aCard != nullptr) {
 			aCard->show();
 		}
@@ -2984,9 +3081,35 @@ namespace bpr::qt {
 
 	auto conversation_finder::expansion_width() const -> int
 	{
-		// As a row's box: the page up to the reading width.
-		const auto page = std::max(0, List->viewport()->width() - list_left - list_right);
-		return std::max(1, ReadingLimit.has_value() ? std::min(page, static_cast<int>(*ReadingLimit)) : page);
+		// As a row's box: the page's column.
+		return std::max(1, column_of(List->viewport()->rect()).second);
+	}
+
+	auto conversation_finder::column_of(const QRect& aRect) const -> std::pair<int, int>
+	{
+		// RFC-BPR-0146 ([[BPR-2576]]). The column Cards reads its threads in:
+		// the page up to the reading width, centred ([[BPR-1584]] had kept
+		// the rows at the page's left, where they shared no edge with Cards).
+		const auto limit         = ReadingLimit.has_value() ? std::optional{ static_cast<int>(*ReadingLimit) } : std::nullopt;
+		const auto [left, width] = discuss_page::column(List->width() - 2 * List->frameWidth(), aRect.width(), limit);
+		return { aRect.left() + left, std::max(0, width) };
+	}
+
+	auto conversation_finder::line_column() const -> int
+	{
+		if (!LineColumn.has_value()) {
+			// The arrow that opens a thread, then the line number set right:
+			// the widest listed, in the weight the open thread's takes.
+			auto most = std::uint32_t{ 0U };
+			for (const auto& conversation : Conversations) {
+				most = std::max(most, conversation.Line);
+			}
+			auto face = code_font_like(CodeFont, font(), 0.92);
+			face.setWeight(QFont::Bold);
+			const auto digits = std::max<qsizetype>(2, QString::number(most).size());
+			LineColumn        = std::max(line_width, 2 + disclosure_size + 3 + QFontMetrics{ face }.horizontalAdvance(QString{ digits, QLatin1Char{ '0' } }) + line_gap);
+		}
+		return *LineColumn;
 	}
 
 	auto conversation_finder::expansion_row() const -> std::optional<std::size_t>
@@ -3233,7 +3356,7 @@ namespace bpr::qt {
 			const auto item = Model->Shown[*at];
 			const auto rect = List->visualRect(Model->index(static_cast<int>(*at)));
 			popup_menu(item, Bead >= 0 ? std::optional<std::size_t>{ static_cast<std::size_t>(Bead) } : std::nullopt,
-					   List->viewport()->mapToGlobal(QPoint{ rect.left() + list_left + line_width, rect.bottom() }));
+					   List->viewport()->mapToGlobal(QPoint{ column_of(rect).first + line_column(), rect.bottom() }));
 			return true;
 		}
 		default:
@@ -3348,18 +3471,18 @@ namespace bpr::qt {
 		// RFC-BPR-0146. A row with its thread open under it is drawn in its
 		// top part.
 		const auto rect = row_part(aItem, aRect);
-		// [[BPR-1584]]. The rows fill the page up to the reading width; the
-		// people, counts and state stay at their right end.
-		const auto page  = std::max(0, rect.width() - list_left - list_right);
-		const auto width = ReadingLimit.has_value() ? std::min(page, static_cast<int>(*ReadingLimit)) : page;
-		geometry.Box     = QRect{ rect.left() + list_left, rect.bottom() - row_height + 1, std::max(0, width), row_height };
+		// [[BPR-1584]]. The rows fill the page up to the reading width, in
+		// the page's column; the people, counts and state stay at their right
+		// end.
+		const auto [left, width] = column_of(rect);
+		geometry.Box             = QRect{ left, rect.bottom() - row_height + 1, width, row_height };
 		if (aItem >= Items.size() || Items[aItem]->Header) {
 			return geometry;
 		}
 		const auto& box          = geometry.Box;
 		const auto& conversation = Conversations[Items[aItem]->Conversation];
 		const auto& row          = conversation.Rows[Items[aItem]->Row];
-		geometry.Line            = QRect{ box.left(), box.top(), line_width, row_height };
+		geometry.Line            = QRect{ box.left(), box.top(), line_column(), row_height };
 		geometry.Connectors      = QRect{ geometry.Line.right() + 1, box.top(), static_cast<int>(row.Level) * level_width, row_height };
 		// RFC-BPR-0146. The arrow at the start of a thread's first row, in
 		// the line's column, before its number.
@@ -3477,10 +3600,9 @@ namespace bpr::qt {
 
 	void conversation_finder::paint_header(QPainter& aPainter, const QString& aPath, const QRect& aRect, const bool aHovered, const bool aFocused) const
 	{
-		const auto colours = note_colours_of(palette(), New, Route);
-		const auto page    = std::max(0, aRect.width() - list_left - list_right);
-		const auto width   = ReadingLimit.has_value() ? std::min(page, static_cast<int>(*ReadingLimit)) : page;
-		const auto box     = QRect{ aRect.left() + list_left, aRect.bottom() - row_height + 1, width, row_height };
+		const auto colours       = note_colours_of(palette(), New, Route);
+		const auto [left, width] = column_of(aRect);
+		const auto box           = QRect{ left, aRect.bottom() - row_height + 1, width, row_height };
 		aPainter.save();
 		aPainter.setRenderHint(QPainter::Antialiasing, true);
 		if (aFocused) {
@@ -3497,19 +3619,6 @@ namespace bpr::qt {
 		paint_conversation_glyph(aPainter, QRectF{ -7.0, -7.0, 14.0, 14.0 }, conversation_glyph::down, colours.Faint);
 		aPainter.restore();
 		x += 14 + 7;
-		const auto bold = weighted(font(), QFont::DemiBold);
-		const auto name = aPath.isEmpty() ? QStringLiteral("Not on a file") : base_name(aPath);
-		aPainter.setFont(bold);
-		aPainter.setPen(colours.Ink);
-		const auto nameWidth = std::min(QFontMetrics{ bold }.horizontalAdvance(name), std::max(0, box.right() - row_padding - 30 - x));
-		aPainter.drawText(QRect{ x, box.top(), nameWidth + 1, row_height }, Qt::AlignLeft | Qt::AlignVCenter,
-						  QFontMetrics{ bold }.elidedText(name, Qt::ElideRight, nameWidth + 1));
-		if (aHovered) {
-			aPainter.setPen(QPen{ colours.Rule2, 1.0 });
-			aPainter.drawLine(QPointF{ static_cast<qreal>(x), mid + QFontMetrics{ bold }.ascent() / 2.0 + 3.0 },
-							  QPointF{ static_cast<qreal>(x + nameWidth), mid + QFontMetrics{ bold }.ascent() / 2.0 + 3.0 });
-		}
-		x += nameWidth + 7;
 		const auto here  = !aPath.isEmpty() && Reading.File.has_value() && *Reading.File == core::file_identity_of(aPath.toStdString());
 		auto       fresh = std::size_t{ 0U };
 		for (const auto& conversation : Conversations) {
@@ -3519,15 +3628,10 @@ namespace bpr::qt {
 		}
 		const auto dotsRight = box.right() - row_padding;
 		const auto dirRight  = dotsRight - (fresh ? 7 + 12 : 0) - (here ? 7 + 7 : 0);
-		const auto small     = sized(font(), 0.88);
-		aPainter.setFont(small);
-		aPainter.setPen(colours.Faint);
-		const auto folder = aPath.isEmpty() ? QStringLiteral("%1 new").arg(fresh) : folder_of(aPath);
-		if (dirRight > x) {
-			aPainter.drawText(QRect{ x, box.top(), dirRight - x, row_height }, Qt::AlignLeft | Qt::AlignVCenter,
-							  QFontMetrics{ small }.elidedText(folder, Qt::ElideLeft, dirRight - x));
-			x = std::min(dirRight, x + QFontMetrics{ small }.horizontalAdvance(folder)) + 7;
-		}
+		// The file's name and its folder, as Cards heads a file's threads.
+		x = discuss_page::paint_file_heading(aPainter, QRect{ x, box.top(), std::max(0, dirRight - x), row_height },
+											 aPath.isEmpty() ? QStringLiteral("Not on a file") : base_name(aPath),
+											 aPath.isEmpty() ? QStringLiteral("%1 new").arg(fresh) : folder_of(aPath), colours, font(), aHovered);
 		aPainter.setPen(Qt::NoPen);
 		if (here) {
 			aPainter.setBrush(colours.Route);

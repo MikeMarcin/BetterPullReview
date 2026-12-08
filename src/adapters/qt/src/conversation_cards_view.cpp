@@ -25,6 +25,7 @@
 #include "conversation_glyphs.hpp"
 #include "conversation_open_card.hpp"
 #include "conversation_preview.hpp"
+#include "discuss_header.hpp"
 
 #include <QAbstractButton>
 #include <QApplication>
@@ -1483,6 +1484,10 @@ namespace bpr::qt {
 			NewConversationBoundary.clear();
 		}
 		setVerticalScrollBarPolicy(Feed ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff);
+		// RFC-BPR-0146 ([[BPR-2576]]). In Discuss the cards are a layout of
+		// the page List is the other layout of, on the page's one ground;
+		// beside the code and on Overview they stay on the drawer's.
+		viewport()->setBackgroundRole(Feed ? discuss_page::ground : QPalette::Window);
 		verticalScrollBar()->setValue(0);
 		setAccessibleName(Feed ? QStringLiteral("Threads") : QStringLiteral("Threads in this file"));
 		// The open card is rebuilt, and the old one deleted, on the next layout.
@@ -3281,21 +3286,14 @@ namespace bpr::qt {
 
 	auto conversation_cards_view::column() const -> std::pair<int, int>
 	{
-		const auto whole = std::max(120, viewport()->width()) - 2 * note_margin;
 		// [[BPR-2171]]. Discuss's list is a centred column, the whole pull
 		// request's and Only this file's alike (owner, ac5-only-this-file:
 		// "\"Only this file\" breaks the column formatting"); beside the
 		// code and on Overview the notes keep the whole width.
-		if (!Feed || PullRequestComments || !ColumnLimit.has_value() || *ColumnLimit >= whole) {
-			return { note_margin, whole };
-		}
-		// Centred on the whole list, scrollbar or not: a list short enough
-		// to lose its scrollbar (Only this file) keeps the column where it
-		// was, and the band above with it.
-		const auto width = std::max(120, *ColumnLimit);
-		const auto area  = std::max(120, this->width() - 2 * frameWidth()) - 2 * note_margin;
-		const auto left  = std::min(note_margin + (area - width) / 2, note_margin + whole - width);
-		return { std::max(note_margin, left), width };
+		// RFC-BPR-0146: it is the page's column, the one List's rows are in.
+		static_assert(note_margin == discuss_page::column_margin, "the notes' margin is the page's column margin");
+		const auto limit = !Feed || PullRequestComments ? std::optional<int>{ } : ColumnLimit;
+		return discuss_page::column(this->width() - 2 * frameWidth(), viewport()->width(), limit);
 	}
 
 	auto conversation_cards_view::card_width_for(const thread_card& aCard) const -> std::pair<int, int>
@@ -3418,20 +3416,10 @@ namespace bpr::qt {
 					paint_fold_chevron(aPainter, QPointF{ x + 4.0, rect.center().y() + 0.5 }, line.Open, colours.Faint);
 					box.setRight(x - 12);
 				}
-				const auto slash  = line.Path.lastIndexOf(QLatin1Char{ '/' });
-				const auto name   = slash < 0 ? line.Path : line.Path.mid(slash + 1);
-				const auto folder = slash < 0 ? QString{ } : line.Path.left(slash + 1);
-				const auto bold   = semibold(small);
-				const auto shown  = QFontMetrics{ bold }.elidedText(name, Qt::ElideMiddle, box.width());
-				aPainter.setFont(bold);
-				aPainter.setPen(hovered ? colours.Ink : colours.Ink2);
-				aPainter.drawText(box, Qt::AlignLeft | Qt::AlignVCenter, shown);
-				const auto after = QFontMetrics{ bold }.horizontalAdvance(shown) + 8;
-				if (!folder.isEmpty() && after + 24 < box.width()) {
-					aPainter.setFont(small);
-					aPainter.setPen(colours.Faint);
-					aPainter.drawText(box.adjusted(after, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics{ small }.elidedText(folder, Qt::ElideMiddle, box.width() - after));
-				}
+				// RFC-BPR-0146. The heading List puts over a file's rows.
+				const auto slash = line.Path.lastIndexOf(QLatin1Char{ '/' });
+				discuss_page::paint_file_heading(aPainter, box, slash < 0 ? line.Path : line.Path.mid(slash + 1), slash < 0 ? QString{ } : line.Path.left(slash + 1), colours, font(),
+												 hovered);
 				break;
 			}
 			case timeline_line::kind::bots: {
@@ -4813,6 +4801,10 @@ namespace bpr::qt {
 				*band = new edge_fade{ band == &BandBelow, viewport() };
 			}
 			static_cast<edge_fade*>(*band)->Colours = colours;
+			if (Feed) {
+				// The fade runs to the ground the notes are on.
+				static_cast<edge_fade*>(*band)->Colours.Drawer = colours.Panel;
+			}
 		}
 		BandAbove->setGeometry(0, 0, viewport()->width(), edge_band);
 		BandBelow->setGeometry(0, viewport()->height() - edge_band, viewport()->width(), edge_band);
@@ -4862,8 +4854,13 @@ namespace bpr::qt {
 			aPainter.drawRoundedRect(box, 8.0, 8.0);
 		}
 		if (aFocused || (aHovered && !frame)) {
-			aPainter.setPen(aFocused ? QPen{ colours.Signal, 2.0 } : QPen{ colours.Rule, 1.0 });
-			aPainter.setBrush(frame ? QBrush{ Qt::NoBrush } : QBrush{ colours.Panel });
+			// RFC-BPR-0146. On Discuss's page the ground is the panel's own,
+			// so a note under the pointer is washed as List's row is; on the
+			// drawer's ground it lifts to the panel with a hairline.
+			aPainter.setPen(aFocused ? QPen{ colours.Signal, 2.0 } : Feed ? QPen{ Qt::NoPen }
+																		  : QPen{ colours.Rule, 1.0 });
+			aPainter.setBrush(frame ? QBrush{ Qt::NoBrush } : Feed ? QBrush{ colours.Hover }
+																   : QBrush{ colours.Panel });
 			aPainter.drawRoundedRect(box, 8.0, 8.0);
 		}
 		if (frame) {
@@ -4988,7 +4985,8 @@ namespace bpr::qt {
 				auto       x    = right - span;
 				for (const auto* person : people) {
 					const auto face = QRectF{ static_cast<qreal>(x), top + (nameH - 14) / 2.0, 14.0, 14.0 };
-					aPainter.setPen(QPen{ aHovered || aFocused ? colours.Panel : colours.Drawer, 1.5 });
+					// The ring is the ground under the note: the page's in Discuss.
+					aPainter.setPen(QPen{ aHovered || aFocused || Feed ? colours.Panel : colours.Drawer, 1.5 });
 					aPainter.setBrush(Qt::NoBrush);
 					aPainter.drawEllipse(face.adjusted(-0.75, -0.75, 0.75, 0.75));
 					paint_avatar(aPainter, face, person->Author, false, colours, font());
@@ -5150,13 +5148,21 @@ namespace bpr::qt {
 			const auto rect = to_viewport(card.Rect);
 			if (!aligned() && !timeline() && (card.Path != lastPath || first)) {
 				lastPath = card.Path;
-				painter.setFont(semibold(small));
-				painter.setPen(colours.Faint);
 				// [[BPR-2171]] ac5: the file's name is on the column's edge,
 				// as its threads are (Only this file in Discuss).
 				const auto [columnLeft, columnWidth] = column();
-				painter.drawText(QRect{ columnLeft + 4, rect.top() - path_row_height - (first ? 0 : note_gap) + 2, columnWidth, path_row_height },
-								 Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics{ painter.font() }.elidedText(card.Path.isEmpty() ? QStringLiteral("Pull request") : card.Path, Qt::ElideMiddle, columnWidth));
+				const auto heading                   = QRect{ columnLeft + 4, rect.top() - path_row_height - (first ? 0 : note_gap) + 2, columnWidth - 8, path_row_height };
+				if (Feed && !card.Path.isEmpty()) {
+					// RFC-BPR-0146. The page's file heading, as List and the
+					// whole pull request's cards have it.
+					const auto slash = card.Path.lastIndexOf(QLatin1Char{ '/' });
+					discuss_page::paint_file_heading(painter, heading, slash < 0 ? card.Path : card.Path.mid(slash + 1), slash < 0 ? QString{ } : card.Path.left(slash + 1), colours, font(), false);
+				} else {
+					painter.setFont(semibold(small));
+					painter.setPen(colours.Faint);
+					painter.drawText(heading, Qt::AlignLeft | Qt::AlignVCenter,
+									 QFontMetrics{ painter.font() }.elidedText(card.Path.isEmpty() ? QStringLiteral("Pull request") : card.Path, Qt::ElideMiddle, heading.width()));
+				}
 			}
 			first = false;
 			if (rect.bottom() < 0 || rect.top() > viewport()->height()) {
@@ -5802,7 +5808,22 @@ namespace bpr::qt {
 
 	void conversation_cards_view::reveal_open_card()
 	{
-		if (OpenCard == nullptr || !aligned()) {
+		if (OpenCard == nullptr) {
+			return;
+		}
+		if (Feed) {
+			// RFC-BPR-0146 ([[BPR-2576]]). Discuss, arriving from List with a
+			// thread open under its row: List showed the thread from its
+			// top, so Cards does. A card cut at either edge is moved to
+			// start at the top of the page; one in view whole stays.
+			const auto place = OpenCard->geometry();
+			const auto band  = view_band();
+			if (place.top() < band.Top || place.bottom() + 1 > viewport()->height()) {
+				verticalScrollBar()->setValue(verticalScrollBar()->value() + place.top() - band.Top);
+			}
+			return;
+		}
+		if (!aligned()) {
 			return;
 		}
 		arm_draft_reveal(true);

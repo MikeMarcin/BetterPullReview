@@ -1191,19 +1191,21 @@ namespace {
 		auto* const clear = panel->findChild<QToolButton*>(QStringLiteral("conversationClearFilters"));
 		const auto  box   = [&](const QWidget* aControl) { return QRect{ aControl->mapTo(band, QPoint{ 0, 0 }), aControl->size() }; };
 		// [[BPR-1337]]. The band is the page's top: one row, the counts and
-		// Clear at its right end, and the ordinary availability count said by
-		// the counts rather than on a line of its own. [[BPR-2171]] puts its
-		// ends on the cards' column; RFC-BPR-0146 ([[BPR-2576]]) puts the
-		// List | Cards switch first, the scope after it.
+		// Clear toward its right end, and the ordinary availability count
+		// said by the counts rather than on a line of its own. RFC-BPR-0146
+		// ([[BPR-2576]]) makes it the page's bar, on the frame List's bar
+		// has: it spans the page with 14 beside its controls, the scope
+		// first, and the List | Cards switch at its right end after Clear.
 		auto* const layoutSwitch = window.discuss_layout_switch_in(core::discuss_layout::cards);
 		const auto  margins      = [&] { return band->layout()->contentsMargins(); };
-		wait_for_state([&] { return band->isVisible() && band->height() <= 50 && layoutSwitch != nullptr && box(layoutSwitch).left() == margins().left()
-								 && box(panel->scope_whole_pull_request_button()).left() > box(layoutSwitch).right()
-								 && band->width() - box(clear).right() - 1 == margins().right() && box(panel->discuss_summary()).right() < box(clear).left(); },
-					   "Discuss's top is one band: the layout switch first, the counts and Clear at its right end",
+		wait_for_state([&] { return band->isVisible() && band->height() <= 50 && layoutSwitch != nullptr && margins().left() == 14 && margins().right() == 14
+								 && box(panel->only_this_file_button()).left() == margins().left() && band->width() - box(layoutSwitch).right() - 1 == margins().right()
+								 && box(clear).right() < box(layoutSwitch).left() && box(panel->discuss_summary()).right() < box(clear).left(); },
+					   "Discuss's top is one band: the scope first, the counts, Clear and the layout switch at its right end",
 					   [&] { std::cerr << "band=" << band->width() << 'x' << band->height() << " margins=" << margins().left() << '/' << margins().right()
-									   << " switch=" << (layoutSwitch != nullptr ? box(layoutSwitch).left() : -1) << " whole=" << box(panel->scope_whole_pull_request_button()).left()
-									   << " clear=" << box(clear).left() << '-' << box(clear).right() << " summary=" << box(panel->discuss_summary()).right() << '\n'; });
+									   << " switch=" << (layoutSwitch != nullptr ? box(layoutSwitch).left() : -1) << '-' << (layoutSwitch != nullptr ? box(layoutSwitch).right() : -1)
+									   << " file=" << box(panel->only_this_file_button()).left() << " clear=" << box(clear).left() << '-' << box(clear).right()
+									   << " summary=" << box(panel->discuss_summary()).right() << '\n'; });
 		expect(!panel->availability_label()->isVisible() && panel->discuss_summary()->toolTip().contains(QStringLiteral("34 review threads available.")),
 			   "the availability count is the counts' tooltip");
 		expect(panel->discuss_summary()->text() == QStringLiteral("39 threads, 27 unresolved, 0 new")

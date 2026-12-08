@@ -18,10 +18,14 @@ namespace bpr::qt {
 		row->setContentsMargins(0, 0, 0, 0);
 		row->setSpacing(0);
 		const auto key  = shortcut_keys(shortcut_command::discuss).value(0).toString(QKeySequence::NativeText);
-		const auto make = [this, row, &aName, &key](const QString& aText, const discuss_tool_shape aShape, const core::discuss_layout aLayout, const QString& aTip) {
+		const auto make = [this, row, &aName, &key](const QString& aText, const discuss_tool_shape aShape, const conversation_glyph aGlyph, const core::discuss_layout aLayout,
+													const QString& aTip) {
 			auto* const segment = new discuss_tool{ this };
 			segment->set_shape(aShape);
-			segment->setToolButtonStyle(Qt::ToolButtonTextOnly);
+			// The layout's own mark before its word, as the design draws the
+			// switch (docs/design/discuss-absorbs-threads-v1).
+			segment->set_glyph(aGlyph);
+			segment->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 			segment->setText(aText);
 			segment->setObjectName(aName + aText);
 			segment->setAccessibleName(aText);
@@ -37,8 +41,9 @@ namespace bpr::qt {
 			row->addWidget(segment);
 			return segment;
 		};
-		List  = make(QStringLiteral("List"), discuss_tool_shape::segment_first, core::discuss_layout::list, QStringLiteral("Every thread as one row"));
-		Cards = make(QStringLiteral("Cards"), discuss_tool_shape::segment_last, core::discuss_layout::cards, QStringLiteral("Every thread as a card with its posts"));
+		List  = make(QStringLiteral("List"), discuss_tool_shape::segment_first, conversation_glyph::layout_list, core::discuss_layout::list, QStringLiteral("Every thread as one row"));
+		Cards = make(QStringLiteral("Cards"), discuss_tool_shape::segment_last, conversation_glyph::layout_cards, core::discuss_layout::cards,
+					 QStringLiteral("Every thread as a card with its posts"));
 		Cards->setChecked(true);
 	}
 

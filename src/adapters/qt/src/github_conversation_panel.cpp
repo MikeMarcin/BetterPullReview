@@ -242,8 +242,8 @@ namespace bpr::qt {
 		DiscussControls->setObjectName(QStringLiteral("conversationDiscussControls"));
 		DiscussControls->setAccessibleName(QStringLiteral("Discuss filters"));
 		DiscussFlow = new discuss_flow_layout{ DiscussControls };
-		DiscussFlow->setContentsMargins(12, 9, 16, 9);
-		DiscussFlow->setSpacing(6);
+		DiscussFlow->setContentsMargins(12, discuss_page::bar_edge, 16, discuss_page::bar_edge);
+		DiscussFlow->setSpacing(discuss_page::bar_spacing);
 
 		// The scope: the whole pull request or one file, as one two-way choice,
 		// with the file chosen inside it while File is on.
@@ -291,6 +291,13 @@ namespace bpr::qt {
 		DiscussFileChoice->setMinimumContentsLength(14);
 		DiscussFileChoice->setMaximumWidth(360);
 		DiscussFileChoice->setToolTip(QStringLiteral("The file whose threads are listed"));
+		// RFC-BPR-0146 ([[BPR-2576]]). Laid out by its own rectangle, and no
+		// taller than the band's row. The macOS style draws a combo box past
+		// its layout rectangle, and a box layout makes room for that even
+		// while the combo box is hidden: the band's row was 36 where List's
+		// is 30, and the List | Cards switch stood 3 lower in Cards.
+		DiscussFileChoice->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+		DiscussFileChoice->setMaximumHeight(discuss_page::control_height);
 		scopeLayout->addWidget(ScopeWholePr);
 		scopeLayout->addWidget(ScopeThisFile);
 		scopeLayout->addSpacing(6);
@@ -855,7 +862,9 @@ namespace bpr::qt {
 
 	void github_conversation_panel::add_discuss_control(QWidget* const aWidget)
 	{
-		DiscussFlow->add_leading(aWidget);
+		LayoutControl = aWidget;
+		DiscussFlow->set_corner(aWidget);
+		aWidget->setVisible(Discuss && !Conversation);
 	}
 
 	void github_conversation_panel::clear_discuss_filters(const bool aScope, const bool aOnlyNew, const bool aHideResolved, const bool aListing, const bool aRepliesToMe, const bool aMine)
@@ -947,26 +956,23 @@ namespace bpr::qt {
 
 	void github_conversation_panel::align_band()
 	{
-		// [[BPR-2171]]. In Discuss the band's chips and counts share the
-		// list's column edges; elsewhere the band keeps its own margins.
-		if (DiscussFlow == nullptr || Cards == nullptr) {
+		// RFC-BPR-0146 ([[BPR-2576]]). In Discuss the band is the page's bar,
+		// on the frame List's bar has: it spans the page, so no chip on it
+		// moves when the layout, the column or a filter changes ([[BPR-2171]],
+		// owner, ac5-only-this-file). Elsewhere the band keeps its own margins.
+		if (DiscussFlow == nullptr) {
 			return;
 		}
-		auto left  = 12;
-		auto right = 16;
-		// Only a column narrower than the list moves them: a list not yet
-		// laid out says nothing about where its column will be.
-		const auto [probeLeft, probeWidth] = Cards->column();
-		if (Discuss && !Conversation && Cards->isVisible() && probeWidth + 16 < Cards->viewport()->width()) {
-			const auto columnLeft  = probeLeft;
-			const auto columnWidth = probeWidth;
-			const auto offset      = Cards->viewport()->mapTo(this, QPoint{ 0, 0 }).x();
-			left                   = std::max(12, offset + columnLeft);
-			right                  = std::max(16, width() - (offset + columnLeft + columnWidth));
-		}
+		const auto page    = Discuss && !Conversation;
+		const auto left    = page ? discuss_page::bar_side : 12;
+		const auto right   = page ? discuss_page::bar_side : 16;
 		const auto margins = DiscussFlow->contentsMargins();
 		if (margins.left() != left || margins.right() != right) {
-			DiscussFlow->setContentsMargins(left, 9, right, 9);
+			DiscussFlow->setContentsMargins(left, discuss_page::bar_edge, right, discuss_page::bar_edge);
+		}
+		// The layout switch is the page's: Overview's Comments has no layouts.
+		if (LayoutControl != nullptr) {
+			LayoutControl->setVisible(page);
 		}
 	}
 
@@ -1462,6 +1468,7 @@ namespace bpr::qt {
 		}
 		Conversation = aShown;
 		arrange_filters();
+		align_band();
 		ScopeBox->setVisible(!Conversation);
 		ListingRow->setVisible(!Conversation && Listing.has_value());
 		DiscussControls->setVisible(Discuss || Conversation);
@@ -1641,6 +1648,7 @@ namespace bpr::qt {
 		Discuss     = aDiscuss;
 		PlacedStale = true;
 		arrange_filters();
+		align_band();
 		DiscussControls->setVisible(Discuss || Conversation);
 		ClearFilters->setVisible(true);
 		if (Discuss) {

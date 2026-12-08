@@ -28,6 +28,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 class QAbstractButton;
@@ -373,7 +374,8 @@ namespace bpr::qt {
 		void set_author_read_dispatch(std::function<void(const std::string&)> aDispatch, std::function<std::size_t(const QString&)> aUnreadCount = { });
 		/// \brief [[BPR-1584]], [[BPR-2299]]. How wide the rows grow on a
 		/// wide page: Threads' width as the core resolved it; none for the
-		/// whole page.
+		/// whole page. RFC-BPR-0146: narrower than the page, the rows are a
+		/// centred column, the one Cards reads its threads in.
 		void               set_reading_limit(std::optional<std::uint32_t> aLimit);
 		[[nodiscard]] auto reading_limit() const noexcept -> std::optional<std::uint32_t>;
 		/// \brief Esc on an empty search.
@@ -404,6 +406,15 @@ namespace bpr::qt {
 		/// row that opens it under its row; empty on a file's header, a later
 		/// row and my draft or local comment.
 		[[nodiscard]] auto disclosure_rect(const std::string& aRowKey) const -> QRect;
+		/// \brief RFC-BPR-0146. The page's column in the list's viewport, its
+		/// left edge and its width: the one Cards reads its threads in.
+		[[nodiscard]] auto column() const -> std::pair<int, int>;
+		/// \brief RFC-BPR-0146. The page's bar: the search, the filters and,
+		/// at its right end, the List | Cards switch.
+		[[nodiscard]] auto bar() const noexcept -> QWidget*;
+		/// \brief RFC-BPR-0146. Where a thread's first row draws its line
+		/// number, after the arrow; empty on a row without one.
+		[[nodiscard]] auto line_number_rect(const std::string& aRowKey) const -> QRect;
 		/// \brief [[BPR-1582]]. The row's Review button, on the row under
 		/// the pointer and the cursor's row. Empty otherwise.
 		[[nodiscard]] auto review_button_rect(const std::string& aRowKey) const -> QRect;
@@ -420,8 +431,8 @@ namespace bpr::qt {
 		[[nodiscard]] auto read_here_action() const noexcept -> QAction*;
 		/// \brief RFC-BPR-0146. Where opening a thread under its row goes.
 		void set_expand_dispatch(finder_expand_dispatch aDispatch);
-		/// \brief RFC-BPR-0146. Puts \p aWidget at the start of the bar,
-		/// before the search: the window's List | Cards switch.
+		/// \brief RFC-BPR-0146. Puts \p aWidget at the bar's right end, where
+		/// Cards' bar has it: the window's List | Cards switch.
 		void add_bar_widget(QWidget* aWidget);
 		/// \brief RFC-BPR-0146. Opens or closes the thread on a row under it,
 		/// as its arrow, Space and Shift+Return do; the row stays where it is.
@@ -429,6 +440,8 @@ namespace bpr::qt {
 		/// \brief RFC-BPR-0146. The window's answer: \p aCard (the open card,
 		/// lent) shows under \p aThread's row, or none closes what is open.
 		/// The row acted on keeps its place on screen.
+		/// \details While a thread is open its branches' rows are not listed:
+		/// the card is the one reading of it, under its first row.
 		void present_expansion(const std::string& aThread, QWidget* aCard);
 		/// \brief RFC-BPR-0146. The lent card changed height or was made again.
 		void refresh_expansion(QWidget* aCard);
@@ -496,8 +509,15 @@ namespace bpr::qt {
 
 		void rebuild();
 		/// [[BPR-2504]]. Each conversation's `BotsAlone`, from the marks.
-		void               decide_bots();
-		void               apply_filters(bool aKeepCursor = true);
+		void decide_bots();
+		void apply_filters(bool aKeepCursor = true);
+		/// The items the filters, the folded files and the thread open under
+		/// its row leave shown, in order.
+		[[nodiscard]] auto shown_items() const -> std::vector<std::size_t>;
+		/// Shows exactly those items, with the cursor kept on its row.
+		void show_items(const std::vector<std::size_t>& aShown);
+		/// RFC-BPR-0146. The first row's item of the thread \p aItem is a row of.
+		[[nodiscard]] auto first_row_of(std::size_t aItem) const -> std::size_t;
 		[[nodiscard]] auto matches(const finder_conversation& aConversation) const -> bool;
 		[[nodiscard]] auto label_members() const -> const std::set<std::string>*;
 		void               refresh_bar();
@@ -512,6 +532,12 @@ namespace bpr::qt {
 		[[nodiscard]] auto expansion_row() const -> std::optional<std::size_t>;
 		/// RFC-BPR-0146. The width an open thread takes under its row.
 		[[nodiscard]] auto expansion_width() const -> int;
+		/// RFC-BPR-0146. The page's column in an item's rectangle: its left
+		/// edge and its width (`discuss_page::column`).
+		[[nodiscard]] auto column_of(const QRect& aRect) const -> std::pair<int, int>;
+		/// RFC-BPR-0146. How wide the line numbers' column is: the arrow
+		/// that opens a thread and the longest line number listed.
+		[[nodiscard]] auto line_column() const -> int;
 		/// RFC-BPR-0146. The part of an item's rectangle its row is drawn in.
 		[[nodiscard]] auto row_part(std::size_t aItem, const QRect& aRect) const -> QRect;
 		[[nodiscard]] auto expansion_extra(std::size_t aItem) const -> int;
@@ -599,20 +625,22 @@ namespace bpr::qt {
 		std::optional<std::uint32_t>               ReadingLimit = core::reading_width_limit(core::default_reading_width);
 		std::function<void()>                      LeaveDispatch;
 
-		QWidget*              Bar          = nullptr;
-		QLineEdit*            Search       = nullptr;
-		finder_chip*          OnlyNew      = nullptr;
-		finder_chip*          HideResolved = nullptr;
-		finder_chip*          HideBots     = nullptr;
-		finder_chip*          LabelChip    = nullptr;
-		finder_chip*          DraftsChip   = nullptr;
-		std::optional<QColor> Attention;
-		QStackedWidget*       Pages      = nullptr;
-		finder_list*          List       = nullptr;
-		finder_model*         Model      = nullptr;
-		QWidget*              Empty      = nullptr;
-		QWidget*              NoneOnFile = nullptr;
-		finder_preview*       Preview    = nullptr;
+		QWidget* Bar = nullptr;
+		/// The line numbers' column, measured when first asked for.
+		mutable std::optional<int> LineColumn;
+		QLineEdit*                 Search       = nullptr;
+		finder_chip*               OnlyNew      = nullptr;
+		finder_chip*               HideResolved = nullptr;
+		finder_chip*               HideBots     = nullptr;
+		finder_chip*               LabelChip    = nullptr;
+		finder_chip*               DraftsChip   = nullptr;
+		std::optional<QColor>      Attention;
+		QStackedWidget*            Pages      = nullptr;
+		finder_list*               List       = nullptr;
+		finder_model*              Model      = nullptr;
+		QWidget*                   Empty      = nullptr;
+		QWidget*                   NoneOnFile = nullptr;
+		finder_preview*            Preview    = nullptr;
 
 		/// RFC-BPR-0146 ([[BPR-2576]]). The thread open under its row, its
 		/// card and the card's height; the row a gesture acted on.

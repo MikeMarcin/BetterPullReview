@@ -763,6 +763,12 @@ namespace {
 		double_click(*finder.list(), QPoint{ finder.row_rect(branchC).left() + 140, finder.row_rect(branchC).center().y() }, Qt::ShiftModifier);
 		expect(shown.Picks.size() == picked && !shown.Expands.empty() && shown.Expands.back().second && shown.Expands.back().first.Thread == "review-thread:branching-thread-v1",
 			   "Shift and a double click open the thread under its row (RFC-BPR-0146)");
+		// Open, its branches are read in its card: their rows fold into its
+		// first row until it closes.
+		expect(finder.row_rect(branchC).isEmpty() && finder.cursor_key().starts_with("row:review-thread:branching-thread-v1/") && finder.cursor_key() != branchC,
+			   "the branch's row folds into the thread's first row, which takes the cursor");
+		finder.toggle_expansion(finder.cursor_key());
+		expect(finder.expanded_thread().empty() && !finder.row_rect(branchC).isEmpty(), "closed, the branch has its row again");
 
 		// Reopening starts on the conversation open in Review.
 		finder.set_reading({ .Thread = "review-thread:t656", .Post = "review-comment:t656-3" });
@@ -927,6 +933,62 @@ namespace {
 		expect(std::abs(top(previous) - under) <= 1, "a row above an open thread stays where it was");
 		const auto count = std::ranges::count_if(shown.Expands, [](const auto& aEntry) { return aEntry.second; });
 		expect(count >= 4, "each press opened a thread");
+	}
+
+	/// \brief RFC-BPR-0146 ([[BPR-2576]]). A branched thread open under its
+	/// row is read once, in its card: its branches' rows fold into its first
+	/// row while it is open and are listed again when it closes. The owner,
+	/// of the tree's rows over the card that repeats them (2026-12-08):
+	/// "certainly not when there are multiple branches".
+	void test_branches_fold_into_the_open_thread()
+	{
+		auto       shown  = page{ };
+		auto&      finder = shown.Finder;
+		const auto thread = std::string{ "review-thread:branching-thread-v1" };
+		const auto mine   = [&] { return std::ranges::count_if(shown_rows(finder), [&](const std::string& aRow) { return aRow.starts_with("row:" + thread + "/"); }); };
+		const auto all    = shown_rows(finder);
+		const auto first  = *std::ranges::find_if(all, [&](const std::string& aRow) { return aRow.starts_with("row:" + thread + "/"); });
+		const auto branch = std::string{ "row:review-thread:branching-thread-v1/review-comment:branching-thread-v1-cc01" };
+		const auto t656   = std::string{ "row:review-thread:t656/review-comment:t656-1" };
+		const auto top    = [&finder](const std::string& aKey) { return finder.row_rect(aKey).top(); };
+		expect(mine() == 4 && first != branch, "closed, the thread lists its first comment and three branches");
+
+		// Opened from a branch's row: the cursor and the place kept are the
+		// thread's first row, and the branches are gone from the list.
+		finder.list()->setFocus(Qt::OtherFocusReason);
+		expect(finder.reveal(thread, "review-comment:branching-thread-v1-cc01") && finder.cursor_key() == branch, "the cursor is on a branch's row");
+		const auto firstTop = top(first);
+		const auto under    = top(t656);
+		key(*finder.list(), Qt::Key_Space, QStringLiteral(" "));
+		expect(finder.expanded_thread() == thread && finder.expansion() == shown.Card.get(), "Space on a branch's row opens its thread");
+		expect(mine() == 1 && shown_rows(finder).size() == all.size() - 3U, "open, the thread is one row: its branches are read in its card");
+		expect(finder.cursor_key() == first, "the cursor moves to the thread's first row");
+		expect(std::abs(top(first) - firstTop) <= 1, "which stays where it was");
+		expect(shown.Card->geometry().top() > finder.row_rect(first).bottom() && shown.Card->geometry().top() - finder.row_rect(first).bottom() <= 12, "its card is right under it");
+		expect(finder.row_rect(branch).isEmpty() && finder.disclosure_rect(branch).isEmpty(), "a folded branch has no row");
+		// The rows under it moved by the card less the three rows folded.
+		expect(top(t656) > under, "the rows below make room for the card");
+
+		// A filter change while it is open keeps the fold.
+		finder.search_field()->setText(QStringLiteral("observer-three"));
+		expect(mine() == 1, "searching while it is open keeps its branches folded");
+		finder.search_field()->clear();
+		expect(mine() == 1 && shown_rows(finder).size() == all.size() - 3U, "and clearing the search does too");
+
+		// A branch's post is revealed on the thread's first row.
+		expect(finder.reveal(thread, "review-comment:branching-thread-v1-cc01") && finder.cursor_key() == first, "revealing a folded branch lands on the thread's row");
+
+		// Another thread opening closes this one: its branches come back.
+		press(*finder.list(), finder.disclosure_rect(t656).center());
+		expect(finder.expanded_thread() == "review-thread:t656" && mine() == 4, "opening another thread unfolds the branches of the one that closed");
+		press(*finder.list(), finder.disclosure_rect(t656).center());
+		expect(finder.expanded_thread().empty() && shown_rows(finder) == all, "closed, every row is listed as before");
+
+		// Opened and closed from its first row.
+		press(*finder.list(), finder.disclosure_rect(first).center());
+		expect(finder.expanded_thread() == thread && mine() == 1, "the arrow folds the branches too");
+		press(*finder.list(), finder.disclosure_rect(first).center());
+		expect(finder.expanded_thread().empty() && mine() == 4 && shown_rows(finder) == all, "and its second press lists them again");
 	}
 
 	/// \brief The page as drawn: light and dark, the high-contrast palettes,
@@ -1096,14 +1158,20 @@ namespace {
 			QApplication::processEvents();
 			finder.list()->scrollTo(finder.list()->model()->index(0, 0));
 			QApplication::processEvents();
-			const auto row      = finder.row_rect(t656);
-			const auto column   = static_cast<int>(core::reading_column_width(width, static_cast<std::uint32_t>(page() - 14)));
-			const auto trailing = finder.trailing_rect(t656);
+			const auto row            = finder.row_rect(t656);
+			const auto column         = static_cast<int>(core::reading_column_width(width, static_cast<std::uint32_t>(page() - 16)));
+			const auto trailing       = finder.trailing_rect(t656);
+			const auto [left, across] = finder.column();
 			expect(row.width() == page(), "the row's rectangle is the page's width");
-			expect(trailing.right() == row.left() + 6 + column - 1 && trailing.right() <= row.right(),
+			expect(across == column && trailing.right() == row.left() + left + column - 1 && trailing.right() <= row.right(),
 				   "the people, counts and state end at the reading column's right edge: " + std::to_string(window) + " " + std::to_string(static_cast<int>(width)));
-			if (const auto limit = core::reading_width_limit(width); !limit.has_value() || static_cast<int>(*limit) >= page() - 14) {
-				expect(trailing.right() >= page() - 8 - 1, "rows narrower than the reading width reach the page's right edge");
+			if (const auto limit = core::reading_width_limit(width); !limit.has_value() || static_cast<int>(*limit) >= page() - 16) {
+				expect(left == 8 && trailing.right() >= page() - 8 - 1, "rows narrower than the reading width reach the page's edges");
+			} else {
+				// RFC-BPR-0146 ([[BPR-2576]]). The column Cards reads in:
+				// centred on the list, not kept at the page's left.
+				const auto whole = finder.list()->width() - 2 * finder.list()->frameWidth();
+				expect(left > 8 && std::abs(left - (whole - (left + across))) <= 1, "a page wider than the reading width centres its rows, as Cards centres its cards: " + std::to_string(window) + " " + std::to_string(static_cast<int>(width)));
 			}
 			if (width != core::reading_width::full && window == 3'440) {
 				expect(trailing.right() < page() - 400, "an ultra-wide window's rows stop at the reading width");
@@ -1463,6 +1531,7 @@ int main(int aArgc, char** aArgv)
 	test_keys_and_pick();
 	test_disclosure_space_shift_return_and_menu();
 	test_expansion_keeps_the_row_in_place();
+	test_branches_fold_into_the_open_thread();
 	test_review_button_and_read_menu();
 	test_rows_fill_the_reading_width();
 	test_rows_show_one_clean_line();

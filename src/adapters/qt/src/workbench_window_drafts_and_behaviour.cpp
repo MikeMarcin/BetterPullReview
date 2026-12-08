@@ -1783,19 +1783,21 @@ namespace bpr::qt {
 
 	void workbench_window::apply_reading_width()
 	{
-		// [[BPR-1584]], [[BPR-2299]]. Threads' rows stop at their reading
-		// width at the page's left; Discuss's list and a report's page (the
-		// one open now included) are centred columns that wide. Each is the
-		// Reading width unless Advanced gave it its own; the code comparison
-		// is never touched.
+		// [[BPR-1584]], [[BPR-2299]]. Discuss's List and Cards and a report's
+		// page (the one open now included) are centred columns their reading
+		// width wide (RFC-BPR-0146: List's rows had stopped at the page's
+		// left, sharing no edge with Cards). Each is the Reading width unless
+		// Advanced gave it its own; the code comparison is never touched.
 		const auto limit = [this](const core::reading_surface aSurface) { return core::reading_surface_limit(Behaviour.ReadingWidth, Behaviour.ReadingOverrides, aSurface); };
+		// The column grows with the text zoom, so a line keeps its words: in
+		// List as in Cards, or the two layouts' columns part at any zoom.
+		const auto zoom = static_cast<qreal>(text_zoom_percent(*this)) / 100.0;
 		if (Finder != nullptr) {
-			Finder->set_reading_limit(limit(core::reading_surface::threads));
+			const auto threads = limit(core::reading_surface::threads);
+			Finder->set_reading_limit(threads.has_value() ? std::optional{ static_cast<std::uint32_t>(std::lround(*threads * zoom)) } : std::nullopt);
 		}
 		if (ConversationPanel != nullptr && ConversationPanel->cards() != nullptr) {
-			// The column grows with the text zoom, so a line keeps its words.
 			const auto discuss = limit(core::reading_surface::discuss);
-			const auto zoom    = static_cast<qreal>(text_zoom_percent(*this)) / 100.0;
 			ConversationPanel->cards()->set_column_width(discuss.has_value() ? std::optional{ static_cast<int>(std::lround(*discuss * zoom)) } : std::nullopt);
 		}
 		if (ReportView != nullptr) {

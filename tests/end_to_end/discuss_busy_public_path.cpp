@@ -95,7 +95,8 @@ try {
 
 	const auto& lines = cards->timeline_lines();
 	// The column: centred, the Reading width's default wide ([[BPR-2299]];
-	// it had been 820 of its own), the band's chips on its edges.
+	// it had been 820 of its own). RFC-BPR-0146: the band over it is the
+	// page's bar and spans the page.
 	const auto [left, width] = cards->column();
 	const auto readingWidth  = static_cast<int>(*core::reading_width_limit(core::default_reading_width));
 	std::cout << "DISCUSS_COLUMN " << left << "+" << width << " of " << cards->viewport()->width() << '\n';
@@ -219,7 +220,10 @@ try {
 		const auto edge       = cards->viewport()->mapTo(&window, QPoint{ 0, 0 }).x() + fileColumn.first;
 		std::cout << "ONLY_THIS_FILE " << w << "x" << h << " column=" << fileColumn.first << "+" << fileColumn.second << " whole=" << wholeColumn.first << "+" << wholeColumn.second << " toggle=" << fileAt << " was=" << wholeAt << " edge=" << edge << '\n';
 		expect(fileColumn == wholeColumn && fileColumn.second == readingWidth, "Only this file keeps the centred column");
-		expect(fileAt == wholeAt && std::abs(fileAt - edge) <= 2, "the band keeps the column's edges and its toggle does not move");
+		// RFC-BPR-0146 ([[BPR-2576]]). The band is the page's bar, which List
+		// shares: it spans the page, so its toggle stands 14 from the page's
+		// edge at every size instead of on the column's.
+		expect(fileAt == wholeAt && fileAt == panel->mapTo(&window, QPoint{ 0, 0 }).x() + 14 && edge > 0, "the band keeps the page's edges and its toggle does not move");
 		render(QStringLiteral("discuss-only-this-file-%1x%2").arg(w).arg(h), w, h);
 		onlyFile->click();
 		settle();

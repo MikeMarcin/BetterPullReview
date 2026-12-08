@@ -4,18 +4,59 @@
 #include "conversation_glyphs.hpp"
 
 #include <QColor>
+#include <QFont>
 #include <QLabel>
 #include <QLayout>
 #include <QList>
+#include <QPalette>
+#include <QRect>
 #include <QString>
 #include <QToolButton>
 #include <QWidget>
 
 #include <cstdint>
 #include <optional>
+#include <utility>
 #include <vector>
 
+class QPainter;
+
 namespace bpr::qt {
+	struct note_colours;
+
+	/// \brief RFC-BPR-0146 ([[BPR-2576]]). The one page Discuss's two layouts
+	/// are drawn on: its ground, its bar's frame and the column its threads
+	/// are read in. The owner, rejecting the first look on 2026-12-08: "it
+	/// doesn't feel like a clean unified thing it feels like 2 things smashed
+	/// together"; "Even the colors dont match between modes". List and Cards
+	/// take every one of these from here and keep none of their own.
+	namespace discuss_page {
+		/// The page's ground, under the bar and under the threads alike.
+		inline constexpr QPalette::ColorRole ground = QPalette::Base;
+		/// The bar's frame: it spans the page, whatever the column is, so
+		/// nothing on it moves when the layout or a filter changes.
+		inline constexpr int bar_side       = 14;
+		inline constexpr int bar_edge       = 9;
+		inline constexpr int bar_spacing    = 6;
+		inline constexpr int control_height = 30;
+		/// The least space between the column and the page's edge.
+		inline constexpr int column_margin = 8;
+
+		/// \brief The column a layout's threads are read in: its left edge and
+		/// its width, in the list's viewport.
+		/// \details The page's width up to \p aLimit, centred on the whole list
+		/// (\p aWhole, the list inside its frame, scrollbar or not) so a list
+		/// short enough to lose its scrollbar keeps the column where it was.
+		/// No limit, or one the page is narrower than, is the whole page.
+		[[nodiscard]] auto column(int aWhole, int aViewport, std::optional<int> aLimit) noexcept -> std::pair<int, int>;
+
+		/// \brief A file's name and, quieter, its folder, on one line from
+		/// \p aBox's left: the heading both layouts put over a file's threads.
+		/// \returns The x after what was drawn.
+		auto paint_file_heading(QPainter& aPainter, const QRect& aBox, const QString& aName, const QString& aFolder, const note_colours& aColours, const QFont& aFont,
+								bool aHovered) -> int;
+	} // namespace discuss_page
+
 	/// \brief [[BPR-1337]]. How a Discuss header button is drawn. Beside the
 	/// code the filter buttons are the drawer's two icon toggles (`native`:
 	/// Discuss's chip at the drawer's size, never drawn by the platform
@@ -119,7 +160,8 @@ namespace bpr::qt {
 	};
 
 	/// \brief [[BPR-1337]]. The header's band: the notes' panel colour with a
-	/// hairline under it, as Threads' bar sits over its list.
+	/// hairline under it. RFC-BPR-0146: List's bar and Cards' are both this
+	/// band, on `discuss_page`'s frame.
 	class discuss_band final : public QWidget
 	{
 	public:
@@ -146,8 +188,10 @@ namespace bpr::qt {
 
 		/// \brief Adds \p aWidget as the trailing item.
 		void add_trailing(QWidget* aWidget);
-		/// \brief RFC-BPR-0146. Adds \p aWidget as the first item.
-		void add_leading(QWidget* aWidget);
+		/// \brief RFC-BPR-0146. Puts \p aWidget at the right end of the first
+		/// row, whatever wraps: the List | Cards switch, which stands where
+		/// List's bar has it. The other items flow in what is left of that row.
+		void set_corner(QWidget* aWidget);
 
 		void               addItem(QLayoutItem* aItem) override;
 		[[nodiscard]] auto count() const -> int override;
@@ -166,6 +210,7 @@ namespace bpr::qt {
 
 		QList<QLayoutItem*> Items;
 		QLayoutItem*        Trailing = nullptr;
+		QLayoutItem*        Corner   = nullptr;
 	};
 } // namespace bpr::qt
 
