@@ -9,7 +9,7 @@ priority: "P2"
 platforms: ["mac"]
 metadata: {"origin":"Owner note on attended item BPR-1250-help-v003, session f18e0aba4e53e518cd4f57a4dbcfc475, event 8, decision a2b6a4dd-6865-4c03-bc4b-c87b3f5c2012, 2026-10-04T04:12:30Z","reservation":"docs/issues/_reservations/BPR-1271--BPR-1271--c1d270d5fab0.json","related_rfcs":["RFC-BPR-0031"],"related_cards":["BPR-1250","BPR-0766","BPR-0767"]}
 parked_on: "human-review"
-acceptance: [{"criterion":"The owner accepts the new glyph as seen in the menu bar of a frozen build","outcome":"pending","revision":"7da4c4c6a6cdfd116d1bb0b3860603fba8ec7bdd","evidence":{"kind":"artifact","detail":"Frozen root /Users/jaeger/bpr-1271-menubar-dif-v001._b3jt1ep, executable sha256 8f941b49c41b81205449a7e2c4b6319a56484c27bd3d9d3a8432119f5a1b239a, launcher --check passed; awaiting an Accept/Reject in a new attended session."}},{"criterion":"dif_status_item_template_contract, qt_menu_bar_status_item and qt_menu_bar_status_item_cocoa pass on the new pair","outcome":"pass","revision":"7da4c4c6a6cdfd116d1bb0b3860603fba8ec7bdd","evidence":{"kind":"command","detail":"ctest --preset dev -R the three tests: passed (worktree build/dev, Aqua console session)."}},{"criterion":"application_profile_empty_desktop_native_menu_bar still passes in an Aqua session","outcome":"pending","revision":"7da4c4c6a6cdfd116d1bb0b3860603fba8ec7bdd","evidence":{"kind":"command","detail":"Status-item checks pass; the course fails on 'every declared Pull Request command is offered in order with no window open', identically with main's template pair rebuilt into the same tree, so the failure predates this card and needs its own fix."}}]
+acceptance: [{"criterion":"The owner accepts the new glyph as seen in the menu bar of a frozen build","outcome":"pending","revision":"ef655444fa59391bbe2fef6b1a22eb6a92b4ac8c","evidence":{"kind":"artifact","detail":"Frozen root /Users/jaeger/bpr-1271-menubar-dif-v002.h8kynb4r, executable sha256 9245e6a6ee88547306b20f1c0ebec8f53197b43c033778c51be54af9d4b5445c, launcher --check passed; awaiting an Accept/Reject in a new attended session."}},{"criterion":"dif_status_item_template_contract, qt_menu_bar_status_item and qt_menu_bar_status_item_cocoa pass on the new pair","outcome":"pass","revision":"7da4c4c6a6cdfd116d1bb0b3860603fba8ec7bdd","evidence":{"kind":"command","detail":"ctest --preset dev -R the three tests: passed (worktree build/dev, Aqua console session)."}},{"criterion":"application_profile_empty_desktop_native_menu_bar still passes in an Aqua session","outcome":"pending","revision":"7da4c4c6a6cdfd116d1bb0b3860603fba8ec7bdd","evidence":{"kind":"command","detail":"Status-item checks pass; the course fails on 'every declared Pull Request command is offered in order with no window open', identically with main's template pair rebuilt into the same tree, so the failure predates this card and needs its own fix."}}]
 ---
 
 # BPR-1271: Redesign the menu-bar Dif template image
@@ -120,3 +120,52 @@ Attended candidate (not opened by the implementer): frozen root
 shows main's glyph, the chosen glyph and the plain-patch alternative at 2x and
 1x on the three bars. Question: "Does Dif now read well in your menu bar
 (light, dark and highlighted)? Accept, or Reject with what to change."
+
+## Centring 2026-12-08
+
+The owner said the comparison sheet showed none of the glyphs centred. The
+sheet was at fault: its tiles put each glyph about 35 pixels from the left and
+68 from the right. The committed pair was centred left to right (@2x 1 and 1
+empty columns, 1x 0 and 0) but the @2x sat one pixel high (5 empty rows above,
+6 below; the 1x has 2 and 3). At `ef655444f` the recipe lowers the @2x one
+whole pixel at render time (`LOWERED_PIXELS`), leaving 6 above and 5 below;
+the 1x is unchanged, since lowering a whole point there gives 3 and 2 with a
+fainter top row. The glyph's ink is 25 rows tall at @2x, so no whole-pixel
+placement is exactly centred in the 48-pixel-tall item: one side always has
+the extra pixel. `dif_status_item_template_tests.py` now checks the @2x ink is
+centred within one pixel on both axes, with a control for the measurement.
+
+| Check | Result |
+|---|---|
+| `python3 scripts/dif_status_item_template.py check` | `STATUS_ITEM_TEMPLATE_OK: check` (the 1x bytes unchanged) |
+| `python3 tests/scripts/dif_status_item_template_tests.py` | 9 tests OK |
+
+The Qt checks (`qt_menu_bar_status_item(_cocoa)`) hold size, mask and
+black-with-alpha, which a one-pixel move does not change; they were not re-run.
+
+The comparison sheet was redrawn to place each image as AppKit does: Qt's
+`QSystemTrayIcon` asks for a square status item, 22 points wide, and the
+18-point image sits 2 points from each side and 3 above and below in a
+24-point bar. Every tile, large and small, uses that placement, with red ticks
+at the item's centre lines. It shows main's glyph, the lowered glyph and the
+plain-patch alternative at the new placement, at @2x and 1x, on light, dark
+and highlighted bars.
+
+The old root `/Users/jaeger/bpr-1271-menubar-dif-v001._b3jt1ep` was removed
+with `scripts/freeze_attended_build.py remove`.
+
+Attended candidate (not opened by the implementer): frozen root
+`/Users/jaeger/bpr-1271-menubar-dif-v002.h8kynb4r`, `FROZEN_COMMIT`
+`ef655444fa59391bbe2fef6b1a22eb6a92b4ac8c`, executable sha256
+`9245e6a6…4b5445c`, launch
+`python3 /Users/jaeger/bpr-1271-menubar-dif-v002.h8kynb4r/launch.py` (fixture
+`check-failure-v1`, opened on the pull request, fixture agent only, `--check`
+passed). Session line: `SESSION_LINE:Frozen from ef655444fa59 “BPR-1271: lower
+the @2x menu bar Dif one pixel so it sits centred” (2026-12-08T09:20:39-08:00),
+HEAD of worktree-agent-abe704bba09efb529 at freeze.` Media:
+`/Users/jaeger/bpr-1271-menubar-dif-v002.h8kynb4r/bpr-1271-glyph-comparison.png`
+(sha256 `6eb22288…e67b50de`; its renderer is
+`/Users/jaeger/bpr-1271-menubar-dif-v002.h8kynb4r/bpr-1271-centred-sheet.py`).
+Question: "Does Dif, lowered one pixel (the middle row of the sheet, and the
+menu bar of this build), sit centred and read well in light, dark and
+highlighted bars? Accept, or Reject with what to change."
