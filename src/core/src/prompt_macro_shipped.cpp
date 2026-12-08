@@ -74,11 +74,16 @@ namespace bpr::core {
 		}
 
 		constexpr auto at_thread = prompt_scopes{ .Thread = true };
-		/// The review built-ins' shipped revision ([[BPR-2469]]).
-		constexpr auto review_revision = std::uint32_t{ 2U };
-		constexpr auto at_file         = prompt_scopes{ .File = true };
-		constexpr auto at_pull_request = prompt_scopes{ .PullRequest = true };
-		constexpr auto everywhere      = prompt_scopes{ .Thread = true, .File = true, .PullRequest = true };
+		/// The review built-ins' shipped revision ([[BPR-2469]]); 3 adds their
+		/// Feature references ([[BPR-2227]]).
+		constexpr auto review_revision = std::uint32_t{ 3U };
+		/// [[BPR-2227]], RFC-BPR-0129 ("Every prompt, by ID", AC08). A shipped
+		/// prompt whose row names Features names them in its own text, so its
+		/// answer's blocks are declared: its second revision.
+		constexpr auto feature_revision = std::uint32_t{ 2U };
+		constexpr auto at_file          = prompt_scopes{ .File = true };
+		constexpr auto at_pull_request  = prompt_scopes{ .PullRequest = true };
+		constexpr auto everywhere       = prompt_scopes{ .Thread = true, .File = true, .PullRequest = true };
 
 		auto is(const prompt_fact aFact) -> prompt_condition { return { .Fact = aFact }; }
 		auto is_not(const prompt_fact aFact) -> prompt_condition { return { .Fact = aFact, .Negated = true }; }
@@ -142,7 +147,8 @@ namespace bpr::core {
 						  "An issue, and anything marked (blocking), goes under Must fix. "
 						  "Choose the label that names what the finding is: a defect is an issue however small its fix, a small change to make is a todo, a process step such as a changelog entry is a chore, a spelling or wording mistake is a typo, a small quality improvement is polish, and a larger change of approach to code that works is a suggestion.\n\n"
 						  "Verdict: Needs changes when anything stands under Must fix, Ready with comments when only smaller things do, Ready to merge when nothing does.\n\n"
-						  "Tone: plain and specific, as one engineer writes to another. No hedging.";
+						  "Tone: plain and specific, as one engineer writes to another. No hedging.\n\n"
+						  "Write each finding's comment as /bpr:suggested-comment, and a small exact fix as /bpr:suggested-change.";
 		}
 
 	} // namespace
@@ -166,7 +172,11 @@ namespace bpr::core {
 						  review_revision),
 				  at_file),
 			// [[BPR-2222]]. A Report (RFC-BPR-0129, "Every prompt, by ID").
-			quick(plain("agent-tab.what-could-break", prompt_place::agent_tab, "What could this change break?", pull_request, { }, prompt_result::report), at_pull_request),
+			// [[BPR-2227]]: Suggested change.
+			quick(revised(named(plain("agent-tab.what-could-break", prompt_place::agent_tab, "What could this change break? Show a small exact fix as /bpr:suggested-change.", pull_request, { }, prompt_result::report),
+								"What could this change break?"),
+						  feature_revision),
+				  at_pull_request),
 			// [[BPR-2281]] (owner, 2026-11-19). The pull request's description
 			// is drafted by Draft with agent beside it in Author, from the
 			// Description writing system prompt; it is no prompt here.
@@ -195,7 +205,12 @@ namespace bpr::core {
 			// [[BPR-1773]]: a reply only where one can be written.
 			quick(plain("conversation.summarize", prompt_place::conversation, "Summarize this conversation", prompt_subject::conversation), at_thread),
 			quick(plain("conversation.concern-right", prompt_place::conversation, "Is the concern raised here right?", prompt_subject::conversation), at_thread),
-			quick(plain("conversation.draft-reply", prompt_place::conversation, "Draft a reply to this conversation", prompt_subject::conversation, { is(prompt_fact::takes_replies) }), at_thread),
+			// [[BPR-2227]]: Suggested comment.
+			quick(revised(named(plain("conversation.draft-reply", prompt_place::conversation, "Draft a reply to this conversation as /bpr:suggested-comment.", prompt_subject::conversation,
+									  { is(prompt_fact::takes_replies) }),
+								"Draft a reply to this conversation"),
+						  feature_revision),
+				  at_thread),
 			quick(plain("conversation.explain-note-code", prompt_place::conversation, "Explain the code this comment is on", prompt_subject::conversation, { is_not(prompt_fact::takes_replies) }), at_thread),
 			// RFC-BPR-0128: Was this addressed? on any thread, a file's threads
 			// or every thread.

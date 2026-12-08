@@ -10,6 +10,7 @@
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QMenu>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPlainTextEdit>
@@ -564,9 +565,41 @@ namespace bpr::qt {
 		if (!Dispatch) {
 			return;
 		}
+		// [[BPR-2227]], RFC-BPR-0129 (owner, Q5). With a person's own Rewrite
+		// text prompts, the press offers each by name, the shipped one first.
+		const auto prompts = Prompts ? Prompts() : std::vector<enhance_prompt>{ };
+		if (prompts.size() > 1U) {
+			if (Menu != nullptr) {
+				Menu->deleteLater();
+			}
+			Menu = new QMenu{ Button };
+			Menu->setObjectName(QStringLiteral("enhancePromptMenu"));
+			Menu->setAccessibleName(tr("Enhance with"));
+			for (const auto& prompt : prompts) {
+				auto* const action = Menu->addAction(prompt.Name);
+				action->setObjectName(prompt.Id.empty() ? QStringLiteral("enhancePromptShipped") : QStringLiteral("enhancePromptOwn"));
+				action->setData(QString::fromStdString(prompt.Id));
+				connect(action, &QAction::triggered, this, [this, id = prompt.Id] { run(id); });
+			}
+			Menu->popup(Button->mapToGlobal(QPoint{ 0, Button->height() }));
+			return;
+		}
+		run({ });
+	}
+
+	auto enhance_binding::prompt_menu() const -> QMenu*
+	{
+		return Menu;
+	}
+
+	void enhance_binding::run(const std::string& aPrompt)
+	{
+		if (Editor == nullptr || Button == nullptr || Panel == nullptr || Running || !Dispatch) {
+			return;
+		}
 		AskedText         = Editor->toPlainText();
 		const auto cursor = Editor->textCursor();
-		auto       ask    = enhance_request{ .Id = ++Sequence, .Surface = AskedSurface, .Raw = AskedText.toStdString() };
+		auto       ask    = enhance_request{ .Id = ++Sequence, .Surface = AskedSurface, .Raw = AskedText.toStdString(), .Prompt = aPrompt };
 		if (cursor.hasSelection()) {
 			AskedBegin    = cursor.selectionStart();
 			AskedEnd      = cursor.selectionEnd();

@@ -231,6 +231,25 @@ namespace bpr::application {
 	/// words declare under \p aResult, in first-reference order: the Features
 	/// whose blocks its answer may unlock (`core::read_feature_blocks`).
 	[[nodiscard]] auto declared_block_features(core::prompt_result aResult, std::span<const std::string_view> aOwnTexts) -> std::vector<std::string>;
+	/// \brief [[BPR-2227]]. How an Agent tab turn at \p aEntry declares its
+	/// blocks: the Result it answers with (Line suggestion for Suggest the
+	/// change, Findings report for a review, Answer otherwise), and whether
+	/// its own text or typed words are read for Features at all (a typed
+	/// question, a suggested prompt and a review; never a returning
+	/// question's or Explain this file's built-in text). The launch and the
+	/// tab that presents the answer read it alike.
+	struct agent_tab_turn_declaration
+	{
+		core::prompt_result Result   = core::prompt_result::answer;
+		bool                OwnWords = false;
+
+		auto operator<=>(const agent_tab_turn_declaration&) const = default;
+	};
+	/// \param aAsked The Result of the suggested prompt it was sent from: an
+	/// Answer, Report or Thread claims prompt answers as its Result where a
+	/// question is asked.
+	[[nodiscard]] auto agent_tab_turn_declaration_of(core::agent_entry_point aEntry, std::optional<core::workshop_operation> aOperation, std::optional<core::prompt_result> aAsked = std::nullopt) noexcept
+		-> agent_tab_turn_declaration;
 
 	struct skill_library;
 	/// \brief [[BPR-2223]], RFC-BPR-0129 ("Nothing the agent is told is

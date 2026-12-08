@@ -3145,8 +3145,21 @@ namespace bpr::app {
 			add("field-before", std::string_view{ request.Raw }.substr(0, request.Selection.Begin), 512);
 			add("field-after", std::string_view{ request.Raw }.substr(request.Selection.End), 512);
 		}
-		// The prompt saved now is the one this run uses.
-		const auto prompt = application::build_writing_prompt_parts(prefs->WritingHooks, request, sources);
+		// The prompt saved now is the one this run uses. [[BPR-2227]],
+		// RFC-BPR-0129 (AC14): a reviewer's own Rewrite text prompt chosen
+		// from Enhance's menu is sent in the shipped prompt's place, with the
+		// same contract and sources; its output replaces the text the same way.
+		auto hooks = prefs->WritingHooks;
+		if (!aRequest.Prompt.empty()) {
+			const auto macros = core::prompt_set_for_repository(PromptMacroSet, prompt_repository()).macros();
+			const auto chosen = std::ranges::find(macros, aRequest.Prompt, &core::prompt_macro::Id);
+			if (chosen == macros.end() || core::flow_of_result(chosen->Body.Result) != std::optional{ core::prompt_flow::enhance }) {
+				refuse(QStringLiteral("That prompt is no longer a Rewrite text prompt. Choose another from Enhance. Your text is unchanged."));
+				return;
+			}
+			hooks.Overrides[static_cast<std::size_t>(hook)] = chosen->Body.Template;
+		}
+		const auto prompt = application::build_writing_prompt_parts(hooks, request, sources);
 		if (!prompt) {
 			refuse(QStringLiteral("This text is too long for Enhance. Select a shorter passage, or shorten the Enhance prompt in Settings. Your text is unchanged."));
 			return;

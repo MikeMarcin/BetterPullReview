@@ -12,10 +12,12 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <vector>
 
 class QAbstractButton;
 class QAbstractScrollArea;
 class QLabel;
+class QMenu;
 class QPlainTextEdit;
 class QWheelEvent;
 
@@ -71,11 +73,28 @@ namespace bpr::qt {
 		std::uint64_t   Id      = 0U;
 		enhance_surface Surface = enhance_surface::comment;
 		std::string     Raw;
-		std::size_t     Begin                                            = 0U;
-		std::size_t     End                                              = 0U;
-		bool            Selection                                        = false;
-		auto            operator==(const enhance_request&) const -> bool = default;
+		std::size_t     Begin     = 0U;
+		std::size_t     End       = 0U;
+		bool            Selection = false;
+		/// [[BPR-2227]], RFC-BPR-0129 (AC14). The prompt chosen from the
+		/// control's menu: a person's own with Rewrite text, by its ID; empty
+		/// is the shipped Enhance prompt.
+		std::string Prompt;
+		auto        operator==(const enhance_request&) const -> bool = default;
 	};
+
+	/// \brief [[BPR-2227]]. One prompt Enhance offers, as
+	/// `core::flow_prompt_choices` lists them: the shipped one first.
+	struct enhance_prompt
+	{
+		/// Empty for the shipped prompt.
+		std::string Id;
+		QString     Name;
+		auto        operator==(const enhance_prompt&) const -> bool = default;
+	};
+	/// \brief What Enhance offers now; asked at each press. One prompt (or
+	/// none given) runs at the press; several open a menu of them by name.
+	using enhance_prompts = std::function<std::vector<enhance_prompt>()>;
 
 	/// \brief What one press came to: the replacement for the captured range,
 	/// or why there is none.
@@ -176,6 +195,11 @@ namespace bpr::qt {
 	public:
 		enhance_binding(QPlainTextEdit& aEditor, enhance_surface aSurface, enhance_button& aButton, enhance_suggestion& aPanel, QObject* aParent);
 		void set_dispatch(enhance_dispatch aDispatch, enhance_cancel aCancel, enhance_decided aDecided = { });
+		/// \brief [[BPR-2227]]. The prompts a press offers.
+		void set_prompts(enhance_prompts aPrompts) { Prompts = std::move(aPrompts); }
+		/// \brief The menu of prompts the last press opened; null when a press
+		/// ran the one prompt.
+		[[nodiscard]] auto prompt_menu() const -> QMenu*;
 		/// \brief Takes the answer to this binding's own press; any other is ignored.
 		auto               present(const enhance_outcome& aOutcome) -> bool;
 		[[nodiscard]] auto pending() const noexcept -> std::optional<std::uint64_t> { return Running ? std::optional{ Asked.Id } : std::nullopt; }
@@ -194,6 +218,8 @@ namespace bpr::qt {
 
 	private:
 		void press();
+		/// Runs `aPrompt` (empty: the shipped one) on the editor's text.
+		void run(const std::string& aPrompt);
 		void use();
 		void discard();
 		void drop();
@@ -212,6 +238,8 @@ namespace bpr::qt {
 		int                          AskedEnd   = 0;
 		bool                         Running    = false;
 		std::optional<QString>       Suggestion;
+		enhance_prompts              Prompts;
+		QPointer<QMenu>              Menu;
 	};
 } // namespace bpr::qt
 

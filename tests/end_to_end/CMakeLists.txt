@@ -4786,6 +4786,20 @@ bpr_add_network_isolated_test(NAME application_agent_keep_action_public_path
     COMMAND test_agent_keep_action_public_path keep "$<TARGET_FILE:test_better_pull_review_agent_suggestions_fixture>")
 set_tests_properties(application_agent_keep_action_public_path PROPERTIES
     ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 180 PASS_REGULAR_EXPRESSION "keep-action:pass")
+# [[BPR-2227]], RFC-BPR-0129 (AC03, AC07, AC15). The Agent tab presents each
+# declared Feature block with its action, notes a missing or malformed one,
+# leaves an undeclared one plain, and answers a person's prompt in its Result.
+bpr_add_executable(test_feature_block_surfaces_public_path feature_block_surfaces_public_path.cpp)
+target_link_libraries(test_feature_block_surfaces_public_path PRIVATE BetterPullReview::Composition)
+target_compile_definitions(test_feature_block_surfaces_public_path PRIVATE BPR_BUILD_TESTING=1)
+bpr_enable_hardening(test_feature_block_surfaces_public_path)
+bpr_enable_warnings(test_feature_block_surfaces_public_path)
+add_dependencies(test_feature_block_surfaces_public_path bpr_fixture_agent)
+bpr_add_network_isolated_test(NAME application_feature_block_surfaces_public_path
+    WINDOWS_UNCONTAINED
+    COMMAND test_feature_block_surfaces_public_path "$<TARGET_FILE:bpr_fixture_agent>")
+set_tests_properties(application_feature_block_surfaces_public_path PROPERTIES
+    ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 240 PASS_REGULAR_EXPRESSION "feature-blocks:pass")
 # [[BPR-2298]]. A finding whose suggestion rewrites more lines than it names
 # drafts and publishes on every line the suggestion replaces.
 bpr_add_executable(test_agent_suggestion_range_public_path agent_suggestion_range_public_path.cpp)

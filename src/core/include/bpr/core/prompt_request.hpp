@@ -184,6 +184,13 @@ namespace bpr::core {
 	/// `brief.*` legend, the conversation rule, "always answer in words" and
 	/// no publishing. Every Agent tab turn carries it, whatever its text says.
 	[[nodiscard]] auto agent_tab_contract() noexcept -> std::string_view;
+	/// \brief [[BPR-2227]], RFC-BPR-0129 (AC03). The class 3 contract an
+	/// Agent tab turn carries for its Result, so a prompt whose text says
+	/// nothing of its form still answers in it: a Findings report's verdict,
+	/// findings and findings block, a Report's shape (both in the shape
+	/// brief.report_format gives) and Thread claims' claim words; empty for an
+	/// Answer and every other Result.
+	[[nodiscard]] auto agent_tab_result_contract(prompt_result aResult) noexcept -> std::string_view;
 	/// \brief The family contract's identity.
 	[[nodiscard]] auto family_contract_identity(prompt_family aFamily) noexcept -> std::string_view;
 } // namespace bpr::core

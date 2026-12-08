@@ -172,6 +172,7 @@ namespace bpr::core {
 			case prompt_unmet::off:
 			case prompt_unmet::invalid:
 			case prompt_unmet::condition:
+			case prompt_unmet::in_flow:
 			case prompt_unmet::expansion_too_long:      return true;
 			}
 			return true;
@@ -896,6 +897,7 @@ namespace bpr::core {
 		case prompt_unmet::condition:               return "condition";
 		case prompt_unmet::expansion_too_long:      return "expansion-too-long";
 		case prompt_unmet::needs_commits:           return "needs-commits";
+		case prompt_unmet::in_flow:                 return "in-flow";
 		}
 		return "unknown";
 	}
@@ -1079,6 +1081,9 @@ namespace bpr::core {
 		if (!prompt_macro_valid(aMacro)) {
 			return { .Unmet = prompt_unmet::invalid };
 		}
+		if (flow_of_result(aMacro.Body.Result)) {
+			return { .Unmet = prompt_unmet::in_flow };
+		}
 		const auto name = scan_prompt_template(aMacro.Body.Name, aMacro.Place);
 		const auto body = scan_prompt_template(aMacro.Body.Template, aMacro.Place);
 		for (const auto need : implied_needs(aMacro, name, body)) {
@@ -1221,7 +1226,7 @@ namespace bpr::core {
 		append_refusals(problems, text, false);
 		if (!prompt_subject_allowed(aMacro.Place, body.Subject)) {
 			problems.push_back(problem(prompt_problem::subject_not_for_place));
-		} else if (!prompt_result_allowed(aMacro.Place, body.Subject, body.Result)) {
+		} else if (!prompt_result_authorable(aMacro.Place, body.Subject, body.Result)) {
 			problems.push_back(problem(prompt_problem::result_not_for_place));
 		}
 		if (body.Conditions.size() > maximum_prompt_conditions) {

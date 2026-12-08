@@ -16,6 +16,7 @@
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/overview_status_drawer.hpp"
 #include "bpr/qt/overview_tour_summary.hpp"
+#include "bpr/qt/prompts_page.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
 #include "bpr/qt/review_draft_editor.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
@@ -27,6 +28,7 @@
 #include "public_path_poll.hpp"
 #include "stub_claude_search.hpp"
 
+#include "bpr/core/prompt_macro.hpp"
 #include "bpr/core/review_tour_markdown.hpp"
 #include "bpr/core/review_tour_reconciliation.hpp"
 #include "bpr/core/tour_stop_acceptance.hpp"
@@ -1219,6 +1221,52 @@ auto main(int argc, char** argv) -> int
 				cards->enhance_panel()->discard_button()->click();
 				hooks->findChild<QPushButton*>(QStringLiteral("writingHookReset"))->click();
 				wait([&] { return source->text().startsWith(QStringLiteral("Built-in")); }, "Reset to built-in restores the shipped prompt");
+			}
+			// [[BPR-2227]], RFC-BPR-0129 (AC14). A person's own Rewrite text
+			// prompt: Enhance offers each prompt by name, the shipped one
+			// first; the chosen one runs with its own text; no chat offers it.
+			{
+				access::add_own_prompt(*application, core::prompt_macro{ .Id = "own.formal", .Place = core::prompt_place::agent_tab, .Body = { .Name = "Make it formal", .Template = "TEAM_PROMPT_CANARY Make it formal.", .Result = core::prompt_result::rewrite_text } });
+				wait([&] { return std::ranges::contains(window.prompts()->library(), std::string{ "own.formal" }, &core::prompt_macro::Id); }, "the Rewrite text prompt is saved");
+				const auto menu = [&]() -> QMenu* {
+					auto* const found = cards->enhance_control()->findChild<QMenu*>(QStringLiteral("enhancePromptMenu"));
+					return found != nullptr && found->isVisible() ? found : nullptr;
+				};
+				wait([&] {
+					if (menu() == nullptr && cards->enhance_control()->isEnabled() && !cards->enhance_control()->running()) {
+						cards->enhance_control()->click();
+					}
+					return menu() != nullptr;
+				},
+					 "with a person's Rewrite text prompt, Enhance offers a menu");
+				const auto actions = menu()->actions();
+				expect(actions.size() == 2 && actions[0]->text() == QStringLiteral("Enhance") && actions[1]->text() == QStringLiteral("Make it formal"), "each prompt by name, the shipped one first");
+				// As a click on the row does: the menu closes, then the row runs.
+				auto* const chosen = actions[1];
+				menu()->hide();
+				QApplication::processEvents();
+				before = launched();
+				chosen->trigger();
+				ran(before, "the chosen prompt runs", *cards);
+				wait([&] { return !cards->enhance_panel()->suggestion_text().isEmpty(); }, "its suggestion arrives");
+				expect(cards->enhance_panel()->suggestion_text() == QStringLiteral("Team voice applied."), "the run used the chosen prompt's own text");
+				cards->enhance_panel()->use_button()->click();
+				wait([&] { return cards->draft_editor()->toPlainText() == QStringLiteral("Team voice applied."); }, "its output replaces the comment's text");
+				window.open_agent_question();
+				QApplication::processEvents();
+				for (auto* const chip : window.agent_tab()->suggestion_buttons()) {
+					expect(chip->text() != QStringLiteral("Make it formal"), "no chat offers a Rewrite text prompt");
+				}
+				// Turned off, it is offered nowhere: Enhance runs at once again.
+				window.prompts()->select("own.formal");
+				window.prompts()->edit_selected([](core::prompt_macro& aMacro) { aMacro.On = false; });
+				wait([&] {
+					const auto& library = window.prompts()->library();
+					const auto  found   = std::ranges::find(library, std::string{ "own.formal" }, &core::prompt_macro::Id);
+					return found != library.end() && !found->On;
+				},
+					 "the Rewrite text prompt is turned off");
+				std::cout << "review-tour-enhance: own-prompt=pass\n";
 			}
 			// The note.
 			auto* const notes = writeNote();

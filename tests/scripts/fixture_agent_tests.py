@@ -511,6 +511,29 @@ def main() -> int:
            and "`src/engine/renderer.cpp:12-13`" in said[-1] and "`src/engine/shaders/post/tonemap.frag:5`" in said[-1],
            "the findings block lists the report's own findings at their places")
 
+    # [[BPR-2227]], RFC-BPR-0129. A plain answer carries the blocks its
+    # request's Feature contracts ask for, and only those; the words vary
+    # them; a Report or Thread claims contract is answered in its shape.
+    comment = "info string is bpr-suggested-comment, then a space"
+    change = "info string is suggestion, then a space"
+    fix = "info string is bpr-proposed-fix"
+    ask = lambda text: claude_answer(run(claude, ["-p"], user(text)).stdout)
+    every = ask(f"Where should the resize clamp? src/engine/renderer.cpp\n{comment}\n{change}\n{fix}")
+    expect(every.startswith("Fixture answer") and "````bpr-suggested-comment src/engine/renderer.cpp:12-13\n" in every
+           and "```suggestion src/engine/renderer.cpp:12-13\n" in every and "```bpr-proposed-fix\n--- a/src/engine/renderer.cpp\n" in every,
+           f"each declared block, at its place: {every!r}")
+    only = ask(f"Where? src/engine/renderer.cpp\n{change}")
+    expect("```suggestion " in only and "bpr-suggested-comment" not in only and "bpr-proposed-fix" not in only, f"only the declared ones: {only!r}")
+    expect("```" not in ask(f"Answer briefly and leave out the blocks.\n{comment}"), "left out when asked")
+    bad = ask(f"Answer with malformed blocks.\n{comment}\n{change}\n{fix}")
+    expect(":twelve" in bad and "```suggestion\n" in bad and "```bpr-proposed-fix\nClamp" in bad, f"malformed when asked: {bad!r}")
+    stray = ask("Answer with an undeclared block.")
+    expect("bpr-suggested-comment" in stray and "bpr-proposed-fix" in stray, f"an undeclared block when asked: {stray!r}")
+    expect("bpr-proposed-fix" not in ask(f"What could this change break?\n{fix}"), "a canned report is left as its courses read it")
+    expect(ask("Tell me about it.\nResult: Report (bpr.result.report).").startswith("# What the resize does\n\n"), "a Report's contract gets a report")
+    expect(ask("Was it?\nResult: Thread claims (bpr.result.thread-claims).").startswith("**Partly**"), "Thread claims' contract gets a claim")
+    expect("## Must fix" in ask("Look it over. ```bpr-findings\nResult: Findings report (bpr.result.findings-report)."), "a Findings report's contract gets a review")
+
     # Look ask-v004: a tool-free run (What changed since my review) is told
     # `--tools ""`; its init frame lists no tool and it reads no file.
     free = run(claude, ["--tools", "", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"], user("returning.operation\tlatest_upload"))

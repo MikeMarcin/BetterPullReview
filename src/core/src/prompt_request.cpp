@@ -187,6 +187,34 @@ namespace bpr::core {
 
 	auto agent_tab_contract() noexcept -> std::string_view { return AgentTabContract; }
 
+	auto agent_tab_result_contract(const prompt_result aResult) noexcept -> std::string_view
+	{
+		switch (aResult) {
+		case prompt_result::report:
+			return "Result: Report (bpr.result.report). Answer as a report in the shape brief.report_format gives, whatever the question says of its form: a title as a level-one "
+				   "heading, a short summary, then each section as a level-two heading and each item as a level-three heading with its place, `path:line` or "
+				   "`path:first-last`, alone on the next line.";
+		case prompt_result::thread_claims:
+			return "Result: Thread claims (bpr.result.thread-claims). Open the answer with your claim about the conversation in bold, one of Addressed, Partly, "
+				   "Not addressed or Cannot tell, then say why in a sentence or two.";
+		case prompt_result::findings_report:
+			return "Result: Findings report (bpr.result.findings-report). Answer as a review, whatever the question says of its form: the report "
+				   "brief.report_format gives, its verdict first, each finding under its section with its place, then the bpr-findings block listing those findings.";
+		case prompt_result::answer:
+		case prompt_result::line_suggestion:
+		case prompt_result::tour_reply:
+		case prompt_result::tour_draft:
+		case prompt_result::tour_outline:
+		case prompt_result::tour_stop_comment:
+		case prompt_result::rewrite_text:
+		case prompt_result::description:
+		case prompt_result::commit_message:
+		case prompt_result::draft_proposals:
+		case prompt_result::check_plan_report: return { };
+		}
+		return { };
+	}
+
 	auto family_contract_identity(const prompt_family aFamily) noexcept -> std::string_view
 	{
 		switch (aFamily) {

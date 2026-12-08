@@ -636,7 +636,11 @@ namespace {
 	/// a review is answered with them.
 	auto reviews(const std::string& aRequest) -> bool
 	{
-		return holds(aRequest, "bpr-findings") && (holds(aRequest, "Review this pull request") || holds(aRequest, "Review src/") || holds(aRequest, "Review commits") || holds(aRequest, "run_ai_review"));
+		// [[BPR-2227]] (AC03): or a Findings report prompt whose text says
+		// nothing of its form, whose Result's contract rode the request.
+		return holds(aRequest, "bpr-findings")
+			&& (holds(aRequest, "Review this pull request") || holds(aRequest, "Review src/") || holds(aRequest, "Review commits") || holds(aRequest, "run_ai_review")
+				|| holds(aRequest, "bpr.result.findings-report"));
 	}
 
 	/// [[BPR-2219]]. What a real agent says while it reviews, between its
@@ -734,7 +738,7 @@ namespace {
 		return { };
 	}
 
-	auto answer_for(const std::string& aRequest) -> std::string
+	auto canned_answer_for(const std::string& aRequest) -> std::string
 	{
 		// RFC-BPR-0134 ([[BPR-2482]]). Whether the course's instructions
 		// arrived: the word after their marker, wherever it rode.
@@ -1134,8 +1138,98 @@ namespace {
 				   R"("claim": "The tonemap pass ignores exposure.", "evidence": "It writes the scene colour straight through; uExposure is not read."}]})"
 				   "\n```\n";
 		}
+		// [[BPR-2227]], RFC-BPR-0129 (AC03). A person's own prompt whose
+		// Result is a Report or Thread claims answers in that Result's shape,
+		// whatever its text says: the Result's contract rode the request.
+		if (holds(aRequest, "bpr.result.report")) {
+			return "# What the resize does\n\n"
+				   "The resize clamps the width to one pixel and passes the height through as it arrives.\n\n"
+				   "## The change\n\n### The width clamp\n\n`src/engine/renderer.cpp:12-13`\n\nA minimised window reports a zero width, which the clamp turns into one pixel.\n\n"
+				   "## Worth knowing\n\n### The height is not clamped\n\n`src/engine/renderer.cpp:13`\n\nA zero height reaches `Target.resize` unclamped.\n\n"
+				   "_Fixture agent: a canned answer, nothing was spent._";
+		}
+		if (holds(aRequest, "bpr.result.thread-claims")) {
+			return "**Partly**\n\nThe width is clamped as the thread asked, but the height still reaches the swap chain unclamped.\n\n"
+				   "_Fixture agent: a canned answer, nothing was spent._";
+		}
 		return "Fixture answer: this is a canned reply from the fixture agent, so no real agent ran and nothing was spent.\n\n"
 			   "- The change at `src/engine/renderer.cpp:12` clamps the resize.\n- Nothing else in the question was read.";
+	}
+
+	/// [[BPR-2227]], RFC-BPR-0129. The file and lines a Feature block names:
+	/// the fixture renderer's clamp when the request is about it, else the
+	/// first changed file's first lines.
+	auto feature_block_place(const std::string& aRequest) -> std::string
+	{
+		if (holds(aRequest, "src/engine/renderer.cpp")) {
+			return "src/engine/renderer.cpp:12-13";
+		}
+		constexpr auto marker = std::string_view{ "brief.file.0.path" };
+		const auto     found  = aRequest.find(marker);
+		if (found == std::string::npos) {
+			return "README.md:1";
+		}
+		auto start = found + marker.size();
+		start += aRequest.compare(start, 2U, "\\t") == 0 ? 2U : 1U;
+		const auto end = aRequest.find_first_of("\\\n\"", start);
+		return aRequest.substr(start, end - start) + ":1-2";
+	}
+
+	/// [[BPR-2227]], RFC-BPR-0129 (AC03, AC07, AC15). The blocks the
+	/// request's Feature contracts ask for, after any answer: a Suggested
+	/// comment, a Suggested change and a Proposed fix, each only when its
+	/// contract rode the request. Words in the question vary them: "leave out
+	/// the blocks" gives none, "malformed blocks" gives each one that does
+	/// not read, and "undeclared block" adds a Proposed fix and a Suggested
+	/// comment whatever the request declared.
+	auto feature_blocks_for(const std::string& aRequest) -> std::string
+	{
+		const auto comment   = holds(aRequest, "info string is bpr-suggested-comment");
+		const auto change    = holds(aRequest, "info string is suggestion, then a space");
+		const auto fix       = holds(aRequest, "info string is bpr-proposed-fix");
+		const auto stray     = holds(aRequest, "undeclared block");
+		const auto malformed = holds(aRequest, "malformed blocks");
+		if (holds(aRequest, "leave out the blocks") || (!comment && !change && !fix && !stray)) {
+			return { };
+		}
+		const auto place  = feature_block_place(aRequest);
+		const auto path   = place.substr(0U, place.rfind(':'));
+		auto       blocks = std::string{ };
+		if (malformed) {
+			if (comment) {
+				blocks += "````bpr-suggested-comment " + path + ":twelve\nissue: this place does not read.\n````\n\n";
+			}
+			if (change) {
+				blocks += "```suggestion\nconst auto height = std::max(aSize.Height, 1);\n```\n\n";
+			}
+			if (fix) {
+				blocks += "```bpr-proposed-fix\nClamp the height too.\n```\n\n";
+			}
+			return blocks;
+		}
+		if (comment || stray) {
+			blocks += "````bpr-suggested-comment " + place + "\nissue (blocking): clamp the height as well as the width. A minimised window reports a height of zero.\n\n```cpp\nconst auto height = std::max(aSize.Height, 1);\n```\n````\n\n";
+		}
+		if (change) {
+			blocks += "```suggestion " + place + "\nconst auto width = std::max(aSize.Width, 1);\nconst auto height = std::max(aSize.Height, 1);\n```\n\n";
+		}
+		if (fix || stray) {
+			blocks += "```bpr-proposed-fix\n--- a/" + path + "\n+++ b/" + path + "\n@@ -12,2 +12,3 @@\n const auto width = std::max(aSize.Width, 1);\n-Target.resize(extent{ width, aSize.Height });\n+const auto height = std::max(aSize.Height, 1);\n+Target.resize(extent{ width, height });\n```\n\n";
+		}
+		return blocks;
+	}
+
+	/// The canned answer, with the Feature blocks its request asks for after
+	/// the plain answer. A canned report, review or structured answer is left
+	/// as its courses read it: a look at the blocks asks a plain question.
+	auto answer_for(const std::string& aRequest) -> std::string
+	{
+		auto       answer = canned_answer_for(aRequest);
+		const auto blocks = feature_blocks_for(aRequest);
+		if (blocks.empty() || !answer.starts_with("Fixture answer:")) {
+			return answer;
+		}
+		return answer + "\n\n" + blocks;
 	}
 
 	auto field(const std::string& aLine, std::string_view aName) -> std::string;

@@ -2,6 +2,7 @@
 #define BPR_SRC_CORE_INCLUDE_BPR_CORE_AGENT_QUESTION_HPP
 
 #include "bpr/core/agent_chat_scope.hpp"
+#include "bpr/core/prompt_results.hpp"
 #include "bpr/core/returning_review.hpp"
 
 #include <compare>
@@ -95,6 +96,10 @@ namespace bpr::core {
 		/// RFC-BPR-0118. The comment workshop operation the question is,
 		/// with `workshop_comment`; none for every other question.
 		std::optional<workshop_operation> Operation;
+		/// [[BPR-2227]], RFC-BPR-0129 (AC03). The Result of the suggested
+		/// prompt it was sent from, whose contract rides it; none for a typed
+		/// question, which is an Answer.
+		std::optional<prompt_result> Result;
 
 		auto operator<=>(const agent_question&) const = default;
 	};

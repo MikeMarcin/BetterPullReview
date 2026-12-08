@@ -161,7 +161,8 @@ namespace bpr::core {
 		const auto dash  = lines.find('-');
 		const auto first = number_of(lines.substr(0U, dash));
 		const auto last  = dash == std::string_view::npos ? first : number_of(lines.substr(dash + 1U));
-		if (!first || !last || *last < *first || path.front() == ' ' || path.back() == ' ') {
+		// [[BPR-2227]]. Lines count from one, as the head numbers them.
+		if (!first || !last || *first == 0U || *last < *first || path.front() == ' ' || path.back() == ' ') {
 			return std::nullopt;
 		}
 		return feature_block_place{ .Path = std::string{ path }, .First = *first, .Last = *last };
@@ -265,5 +266,44 @@ namespace bpr::core {
 			return std::nullopt;
 		}
 		return decide_keep(aFacts);
+	}
+
+	auto feature_blocks_by_fence(const feature_blocks& aBlocks, const std::span<const markdown_fenced_code> aFences) -> std::vector<std::optional<std::size_t>>
+	{
+		const auto feature_of_fence = [](const markdown_fenced_code& aFence) {
+			const auto info = trimmed(aFence.Info);
+			return feature_of_block(info.substr(0U, info.find_first_of(" \t")));
+		};
+		auto by = std::vector<std::optional<std::size_t>>{ };
+		for (const auto& fence : aFences) {
+			if (by.size() <= fence.Ordinal) {
+				by.resize(fence.Ordinal + 1U);
+			}
+			const auto* const feature = feature_of_fence(fence);
+			if (feature == nullptr) {
+				continue;
+			}
+			// The fence's place among the fences of its Feature.
+			const auto seen = static_cast<std::size_t>(
+				std::ranges::count_if(aFences, [&fence, &feature_of_fence, feature](const markdown_fenced_code& aOther) { return aOther.Ordinal < fence.Ordinal && feature_of_fence(aOther) == feature; }));
+			auto count = std::size_t{ 0U };
+			for (auto index = std::size_t{ 0U }; index < aBlocks.Blocks.size(); ++index) {
+				if (aBlocks.Blocks[index].Feature != feature->Name || count++ != seen) {
+					continue;
+				}
+				auto text = std::string_view{ aBlocks.Blocks[index].Text };
+				if (text.ends_with('\n')) {
+					text.remove_suffix(1U);
+				}
+				if (text.ends_with('\r')) {
+					text.remove_suffix(1U);
+				}
+				if (text == fence.text()) {
+					by[fence.Ordinal] = index;
+				}
+				break;
+			}
+		}
+		return by;
 	}
 } // namespace bpr::core

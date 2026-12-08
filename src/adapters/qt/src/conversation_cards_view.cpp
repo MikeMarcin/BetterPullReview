@@ -4328,7 +4328,7 @@ namespace bpr::qt {
 				ReplyTextDispatch(id, aText);
 			}
 		};
-		OpenCard->bind_enhance(EnhanceDispatch, EnhanceCancel, EnhanceDecided);
+		OpenCard->bind_enhance(EnhanceDispatch, EnhanceCancel, EnhanceDecided, EnhancePrompts);
 		bind_ask_about();
 		OpenCard->DraftText = [this](const QString& aText) {
 			if (DraftTextDispatch) {
@@ -6303,13 +6303,21 @@ namespace bpr::qt {
 		return QAbstractScrollArea::eventFilter(aWatched, aEvent);
 	}
 
+	void conversation_cards_view::set_enhance_prompts(enhance_prompts aPrompts)
+	{
+		EnhancePrompts = std::move(aPrompts);
+		if (OpenCard != nullptr && EnhanceDispatch) {
+			OpenCard->bind_enhance(EnhanceDispatch, EnhanceCancel, EnhanceDecided, EnhancePrompts);
+		}
+	}
+
 	void conversation_cards_view::set_enhance_dispatch(enhance_dispatch aDispatch, enhance_cancel aCancel, enhance_decided aDecided)
 	{
 		EnhanceDispatch = std::move(aDispatch);
 		EnhanceCancel   = std::move(aCancel);
 		EnhanceDecided  = std::move(aDecided);
 		if (OpenCard != nullptr) {
-			OpenCard->bind_enhance(EnhanceDispatch, EnhanceCancel, EnhanceDecided);
+			OpenCard->bind_enhance(EnhanceDispatch, EnhanceCancel, EnhanceDecided, EnhancePrompts);
 		}
 	}
 

@@ -706,7 +706,7 @@ namespace bpr::qt {
 			answeredTime->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 			answeredTime->hide();
 			if (Owner.Parts.DressCard) {
-				Owner.Parts.DressCard(Turn, card_slots{ .Card = card, .BeforeReply = before, .AfterReply = after, .AskedTime = askedTime, .AnsweredTime = answeredTime });
+				Owner.Parts.DressCard(Turn, card_slots{ .Card = card, .BeforeReply = before, .AfterReply = after, .AskedTime = askedTime, .AnsweredTime = answeredTime, .Reader = Reader });
 			}
 			// What the chat hangs on the turn stands after its own parts over
 			// and under the reply; what it holds already is made here, where

@@ -983,15 +983,11 @@ namespace bpr::app {
 				// a typed question, or a suggested prompt's template text
 				// (`ChatSkillText`), never a value or material. Suggest the
 				// change answers JSON (Line suggestion), which declares none;
-				// a review answers a Findings report.
-				const auto typed = entry == core::agent_entry_point::ask_about_selection || entry == core::agent_entry_point::ask_about_conversation
-					|| entry == core::agent_entry_point::run_ai_review || entry == core::agent_entry_point::open_full_agent_session;
-				const auto result       = entry == core::agent_entry_point::workshop_comment && invocation.Context.WorkshopOperation == std::optional{ core::workshop_operation::suggest_change }
-					? core::prompt_result::line_suggestion
-					: entry == core::agent_entry_point::run_ai_review ? core::prompt_result::findings_report
-																	  : core::prompt_result::answer;
+				// a review answers a Findings report. [[BPR-2227]]: the Agent tab
+				// reads the same declaration to present the answer's blocks.
+				const auto declared     = application::agent_tab_turn_declaration_of(entry, invocation.Context.WorkshopOperation, ChatQuestion ? ChatQuestion->Result : std::nullopt);
 				const auto own          = std::array{ ChatSkillText ? std::string_view{ *ChatSkillText } : std::string_view{ invocation.Context.ChatMessage } };
-				invocation.WritingStyle = application::agent_tab_instructions(hooks, audience, result, typed ? std::span<const std::string_view>{ own } : std::span<const std::string_view>{ });
+				invocation.WritingStyle = application::agent_tab_instructions(hooks, audience, declared.Result, declared.OwnWords ? std::span<const std::string_view>{ own } : std::span<const std::string_view>{ });
 			}
 		}
 		// [[BPR-1900]]. Every tour writing run is the tour session's, never

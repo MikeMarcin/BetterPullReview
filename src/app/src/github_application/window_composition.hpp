@@ -762,6 +762,10 @@ namespace bpr::app {
 		void save_agent_note(std::string aText, std::optional<std::pair<core::diff_side, std::uint32_t>> aLine, std::string aPath, qt::agent_answer_note_done aDone);
 
 		void act_on_agent_card(const qt::agent_finding_card_request& aRequest, card_report aReport = { });
+		/// [[BPR-2227]], RFC-BPR-0129 (AC07). A Feature block's keep action:
+		/// a draft at its place (a finding's way), the answer's own draft
+		/// place when it names none, or a Local comment.
+		void act_on_feature_block(const qt::agent_feature_block_request& aRequest, qt::agent_feature_block_done aDone);
 		/// [[BPR-2258]], owner 2026-11-18: "I'd rather stay on the report". A
 		/// report's keep action is made behind the report: the finding's file
 		/// opens in a tab of its own made active underneath while the window
@@ -2663,6 +2667,7 @@ namespace bpr::app {
 		decltype(github_profile_runtime::ExternalAgentExecutable)&                ExternalAgentExecutable                = Profile->ExternalAgentExecutable;
 		decltype(github_profile_runtime::SparseAgentSetupLook)&                   SparseAgentSetupLook                   = Profile->SparseAgentSetupLook;
 		decltype(github_profile_runtime::PromptExamplesLook)&                     PromptExamplesLook                     = Profile->PromptExamplesLook;
+		decltype(github_profile_runtime::FeatureBlocksLook)&                      FeatureBlocksLook                      = Profile->FeatureBlocksLook;
 		bool                                                                      PromptExamplesSeeded                   = false;
 		decltype(github_profile_runtime::CodexAgentExecutable)&                   CodexAgentExecutable                   = Profile->CodexAgentExecutable;
 		decltype(github_profile_runtime::ClaudeAgentExecutable)&                  ClaudeAgentExecutable                  = Profile->ClaudeAgentExecutable;

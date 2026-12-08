@@ -128,6 +128,52 @@ namespace bpr::qt::detail {
 		update();
 	}
 
+	void markdown_code_block::set_dress(const std::optional<markdown_code_block_dress>& aDress)
+	{
+		for (auto* const action : Actions) {
+			action->hide();
+			action->deleteLater();
+		}
+		Actions.clear();
+		Title = aDress ? aDress->Title : QString{ };
+		Place = aDress ? aDress->Place : QString{ };
+		if (aDress) {
+			for (const auto& each : aDress->Actions) {
+				auto* const button = new quiet_tool_button{ this };
+				button->setObjectName(each.ObjectName.isEmpty() ? QStringLiteral("markdownCodeBlockAction") : each.ObjectName);
+				button->setToolButtonStyle(Qt::ToolButtonTextOnly);
+				button->setText(each.Text);
+				button->setToolTip(each.Tip);
+				button->setAccessibleName(each.Text);
+				button->setAccessibleDescription(each.Tip);
+				button->setFocusPolicy(Qt::TabFocus);
+				button->setFont(header_font());
+				// Disabled, it still says why in its tooltip and description.
+				button->setEnabled(each.Enabled);
+				if (each.Enabled && each.Press) {
+					connect(button, &QToolButton::clicked, this, each.Press);
+				}
+				button->show();
+				Actions.push_back(button);
+			}
+			// Tab reaches the box's actions before its Wrap and Copy.
+			auto* before = Wrap->previousInFocusChain();
+			for (auto* const action : Actions) {
+				QWidget::setTabOrder(before, action);
+				before = action;
+			}
+			QWidget::setTabOrder(before, Wrap);
+			QWidget::setTabOrder(Wrap, Copy);
+		}
+		const auto name = Title.isEmpty() ? tr("%1 code").arg(Language) : Place.isEmpty() ? Title
+																						  : tr("%1 at %2").arg(Title, Place);
+		setAccessibleName(name);
+		Editor->setAccessibleName(name);
+		refresh_tool_surfaces();
+		arrange();
+		update();
+	}
+
 	void markdown_code_block::set_fonts(const QFont& aFont, const QFont& aCode, const qreal aTabStopDistance)
 	{
 		setFont(aFont);
@@ -181,6 +227,9 @@ namespace bpr::qt::detail {
 		const auto ink    = ink_colour();
 		for (auto* const tool : { Wrap, Copy }) {
 			tool->set_surface_colours(header, ink);
+		}
+		for (auto* const action : Actions) {
+			action->set_surface_colours(header, ink);
 		}
 	}
 
@@ -300,6 +349,15 @@ namespace bpr::qt::detail {
 		const auto top    = (header - tool_side) / 2;
 		Copy->move(width() - 6 - tool_side, top);
 		Wrap->move(width() - 6 - 2 * tool_side - 2, top);
+		// [[BPR-2227]]. A Feature block's actions, right to left before Wrap.
+		auto right = Wrap->x() - 4;
+		for (auto action = Actions.rbegin(); action != Actions.rend(); ++action) {
+			(*action)->setFont(header_font());
+			const auto wide = std::max(tool_side, (*action)->sizeHint().width());
+			right -= wide;
+			(*action)->setGeometry(right, top, wide, tool_side);
+			right -= 2;
+		}
 		const auto gutter = gutter_width();
 		Editor->setGeometry(inset + gutter, header + code_top, std::max(1, width() - 2 * inset - gutter), std::max(1, height() - header - code_top - code_foot));
 	}
@@ -359,11 +417,27 @@ namespace bpr::qt::detail {
 		painter.restore();
 		const auto headerFont = header_font();
 		const auto textLeft   = left + glyph_side + 6.0;
-		const auto textRight  = static_cast<qreal>(Wrap->x()) - 6.0;
+		const auto textRight  = static_cast<qreal>(Actions.empty() ? Wrap->x() : Actions.front()->x()) - 6.0;
 		painter.setFont(headerFont);
-		painter.setPen(muted);
-		const auto shown = QFontMetricsF{ headerFont }.elidedText(Language, Qt::ElideRight, std::max(0.0, textRight - textLeft));
-		painter.drawText(QRectF{ textLeft, 0.0, std::max(0.0, textRight - textLeft), header }, Qt::AlignLeft | Qt::AlignVCenter, shown);
+		const auto metrics = QFontMetricsF{ headerFont };
+		if (Title.isEmpty()) {
+			painter.setPen(muted);
+			const auto shown = metrics.elidedText(Language, Qt::ElideRight, std::max(0.0, textRight - textLeft));
+			painter.drawText(QRectF{ textLeft, 0.0, std::max(0.0, textRight - textLeft), header }, Qt::AlignLeft | Qt::AlignVCenter, shown);
+		} else {
+			// [[BPR-2227]]. A Feature block names itself in the code's own ink,
+			// then its place in the header's muted ink; the place gives way
+			// first.
+			const auto room  = std::max(0.0, textRight - textLeft);
+			const auto title = metrics.elidedText(Title, Qt::ElideRight, room);
+			painter.setPen(ink);
+			painter.drawText(QRectF{ textLeft, 0.0, room, header }, Qt::AlignLeft | Qt::AlignVCenter, title);
+			const auto used = metrics.horizontalAdvance(title) + 8.0;
+			if (!Place.isEmpty() && room - used > metrics.averageCharWidth() * 4.0) {
+				painter.setPen(muted);
+				painter.drawText(QRectF{ textLeft + used, 0.0, room - used, header }, Qt::AlignLeft | Qt::AlignVCenter, metrics.elidedText(Place, Qt::ElideMiddle, room - used));
+			}
+		}
 		// The gutter: each line's number at its line's top, right-aligned
 		// against the code, in the header's muted ink.
 		if (FirstLine) {
@@ -458,6 +532,20 @@ namespace bpr::qt::detail {
 			QWidget::setTabOrder(box->wrap_button(), box->copy_button());
 			previous       = box->copy_button();
 			Boxes[ordinal] = box;
+			// [[BPR-2227]]. A Feature block's label, place and actions.
+			if (Dresser) {
+				box->set_dress(Dresser(entry.Fence));
+			}
+		}
+	}
+
+	void markdown_code_block_objects::redress(const markdown_code_store& aCode)
+	{
+		for (const auto& entry : aCode.blocks()) {
+			const auto found = Boxes.find(static_cast<int>(entry.Fence.Ordinal));
+			if (entry.Framed && found != Boxes.end() && !found->second.isNull()) {
+				found->second->set_dress(Dresser ? Dresser(entry.Fence) : std::nullopt);
+			}
 		}
 	}
 

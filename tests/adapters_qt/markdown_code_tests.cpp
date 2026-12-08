@@ -44,6 +44,7 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -1092,6 +1093,51 @@ namespace {
 			   "names the file does not have stay as the block coloured them");
 		aPath.Host.set_context_source({ });
 	}
+
+	/// [[BPR-2227]], RFC-BPR-0129 (AC07). A dressed box: its header names what
+	/// it is and where, its actions come before Wrap and Copy, a disabled one
+	/// still says why, and a box the dresser passes over stays plain.
+	void check_dress(qt::markdown_body_view& aView)
+	{
+		use_theme(aView, themes[0]);
+		// The Agent tab's reader frames its code; so does this one here.
+		aView.set_code_block_tools(true);
+		auto pressed = 0;
+		aView.set_code_block_dresser([&pressed](const core::markdown_fenced_code& aFence) -> std::optional<qt::markdown_code_block_dress> {
+			if (aFence.Info != "bpr-proposed-fix") {
+				return std::nullopt;
+			}
+			return qt::markdown_code_block_dress{ .Title   = QStringLiteral("Proposed fix"),
+												  .Place   = QStringLiteral("src/a.cpp:1–2"),
+												  .Actions = { { .Text = QStringLiteral("Keep"), .Tip = QStringLiteral("Keep it."), .ObjectName = QStringLiteral("dressKeep"), .Press = [&pressed] { ++pressed; } },
+															   { .Text = QStringLiteral("Apply"), .Tip = QStringLiteral("Not yet."), .ObjectName = QStringLiteral("dressApply"), .Enabled = false } } };
+		});
+		show(aView, "```cpp\nint a = 1;\n```\n\n```bpr-proposed-fix\n--- a/src/a.cpp\n+++ b/src/a.cpp\n@@ -1 +1 @@\n-int a = 1;\n+int a = 2;\n```\n", "dress:1");
+		auto* const keep  = aView.findChild<QToolButton*>(QStringLiteral("dressKeep"));
+		auto* const apply = aView.findChild<QToolButton*>(QStringLiteral("dressApply"));
+		expect(keep != nullptr && apply != nullptr, "the dressed box carries its actions");
+		if (keep == nullptr || apply == nullptr) {
+			return;
+		}
+		auto* const box = keep->parentWidget();
+		expect(box->accessibleName() == QStringLiteral("Proposed fix at src/a.cpp:1–2"), "the box is named for what it is and where");
+		expect(!apply->isEnabled() && apply->toolTip() == QStringLiteral("Not yet.") && apply->accessibleDescription() == QStringLiteral("Not yet."), "a disabled action still says why");
+		const auto boxes = aView.findChildren<QWidget*>(QStringLiteral("markdownCodeBlock"));
+		const auto plain = std::ranges::count_if(boxes, [box](QWidget* aBox) { return aBox != box && aBox->findChildren<QToolButton*>(QStringLiteral("dressKeep")).isEmpty(); });
+		expect(boxes.size() == 2 && plain == 1, "the box the dresser passes over has no action");
+		expect(keep->nextInFocusChain() == apply, "Tab reaches the actions in order");
+		auto* const wrap = apply->nextInFocusChain();
+		expect(wrap != nullptr && wrap->parentWidget() == box && wrap != keep, "then the box's own Wrap");
+		keep->click();
+		apply->click();
+		expect(pressed == 1, "an enabled action presses; a disabled one does not");
+
+		aView.set_code_block_dresser({ });
+		aView.redress_code_blocks();
+		settle();
+		expect(aView.findChild<QToolButton*>(QStringLiteral("dressKeep")) == nullptr || !aView.findChild<QToolButton*>(QStringLiteral("dressKeep"))->isVisible(), "undressed, the box is plain again");
+		aView.set_code_block_tools(false);
+	}
 } // namespace
 
 int main(int aArgc, char** aArgv)
@@ -1112,6 +1158,7 @@ try {
 	check_reopened_agent_answer();
 	check_diff(view);
 	check_suggestions(view);
+	check_dress(view);
 	check_bounds(view, path);
 	capture(view, path);
 	path.Host.shutdown();

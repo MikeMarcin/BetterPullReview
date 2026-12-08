@@ -2517,6 +2517,22 @@ does not parse unlocks nothing while the rest of the Result presents and the
 Feature is listed missing. Proposed fix's Apply is disabled with its reason
 (Q4).
 
+[[BPR-2227]] presents them on the Agent tab. A turn's Result and declared
+Features are fixed when it is sent (`application::agent_tab_turn_declaration_of`;
+a suggested prompt's Result rides `core::agent_question::Result`, and a Report
+or Thread claims prompt carries its Result's class 3 contract,
+`core::agent_tab_result_contract`). The answer's own code boxes are dressed
+from `core::read_feature_blocks` through `core::feature_blocks_by_fence`: a
+Suggested comment offers Draft comment at its place (or Keep local, as
+`core::feature_block_keep` decides), a Suggested change drafts a
+suggestion at its lines, a Proposed fix is a diff with Apply disabled. Each
+keep goes through the host's existing keep paths; the reader never writes.
+A missing or malformed declared block is a note under the answer. A flow
+Result (Rewrite text, `core::flow_of_result`) opens in its flow only: a
+person's own such prompt is offered by name in Enhance after the shipped
+one (`core::flow_prompt_choices`) and never as a chip
+(`prompt_unmet::in_flow`).
+
 **The nine classes.** `core::assemble_prompt_request` builds a request's
 classes 1 to 7 as one value, in the order sent: the prompt's text, the
 family contract, the Result's contract, each declared Feature's contract

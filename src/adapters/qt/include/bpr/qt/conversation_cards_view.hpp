@@ -1196,6 +1196,9 @@ namespace bpr::qt {
 		/// \brief [[BPR-2051]]. Where Enhance on the draft or reply written
 		/// here goes, and how a run it started is stopped.
 		void set_enhance_dispatch(enhance_dispatch aDispatch, enhance_cancel aCancel, enhance_decided aDecided = { });
+		/// \brief [[BPR-2227]]. The prompts Enhance offers on a comment being
+		/// written, asked at each press.
+		void set_enhance_prompts(enhance_prompts aPrompts);
 		/// \brief [[BPR-2286]]. Ask about this beside Enhance on the open
 		/// card's field: the card's identity (a thread, or the draft being
 		/// written) and the field's text. Without it the control is hidden.
@@ -1536,6 +1539,7 @@ namespace bpr::qt {
 		std::optional<draft_composer_presentation>              Composer;
 		std::function<void(const QString&)>                     DraftTextDispatch;
 		enhance_dispatch                                        EnhanceDispatch;
+		enhance_prompts                                         EnhancePrompts;
 		std::function<void(const std::string&, const QString&)> AskAboutDispatch;
 		void                                                    bind_ask_about();
 		enhance_cancel                                          EnhanceCancel;

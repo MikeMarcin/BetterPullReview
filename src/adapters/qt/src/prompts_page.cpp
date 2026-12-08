@@ -2070,7 +2070,10 @@ namespace bpr::qt {
 		UnmetDisable->setChecked(macro->Body.WhenUnmet == core::prompt_when_unmet::disable);
 		WhenUnmetRow->setVisible(core::prompt_has_conditions(macro->Body));
 		const auto system = action_system_key(macro->Action);
-		ActionNote->setVisible(system.has_value());
+		// [[BPR-2227]] (AC14). A Rewrite text prompt is offered in Enhance's
+		// menu, and says so where an action row says what it runs.
+		const auto inFlow = !system && core::flow_of_result(macro->Body.Result).has_value();
+		ActionNote->setVisible(system.has_value() || inFlow);
 		Text->setVisible(!system.has_value());
 		InsertRow->setVisible(!system.has_value());
 		{
@@ -2090,6 +2093,9 @@ namespace bpr::qt {
 											: QString::fromUtf8(entry.Description.data(), static_cast<qsizetype>(entry.Description.size())));
 			ResultChoice->setAccessibleName(system ? tr("Result, fixed") : tr("Result"));
 			Completer->set_result(macro->Body.Result);
+		}
+		if (inFlow) {
+			ActionNote->setText(tr("Offered in the Enhance menu of a comment being written, after the built-in Enhance. No chat offers it."));
 		}
 		if (system) {
 			ActionNote->setText(tr("This row runs an action. What it sends is a system prompt: <a href=\"%1\">edit it in the library</a>.").arg(*system));

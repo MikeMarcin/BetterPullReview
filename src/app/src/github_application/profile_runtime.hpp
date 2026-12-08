@@ -614,7 +614,9 @@ namespace bpr::app {
 		/// review's agent setup as a review read sparsely through `gh`.
 		bool SparseAgentSetupLook = false;
 		/// [[BPR-2179]]. Seed a fresh profile's prompts for a look.
-		bool                                 PromptExamplesLook = false;
+		bool PromptExamplesLook = false;
+		/// [[BPR-2227]]. Seed a fresh profile's prompts for the Feature look.
+		bool                                 FeatureBlocksLook = false;
 		std::optional<std::filesystem::path> CodexAgentExecutable;
 		std::optional<std::filesystem::path> ClaudeAgentExecutable;
 		/// [[BPR-2423]]. Antigravity CLI's fixture `agy`.

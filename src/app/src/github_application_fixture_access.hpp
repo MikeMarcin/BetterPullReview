@@ -22,6 +22,8 @@
 #include "bpr/core/agent_profile.hpp"
 #include "bpr/core/agent_queue.hpp"
 #include "bpr/core/document_tabs.hpp"
+#include "bpr/core/prompt_macro.hpp"
+#include "bpr/core/prompt_surfaces.hpp"
 #include "bpr/qt/workbench_strip.hpp"
 
 #include <array>
@@ -693,6 +695,10 @@ namespace bpr::app::detail {
 		/// with two of the reviewer's own that use nested conditions, placed
 		/// on the pull request's and a thread's menu and chips.
 		bool PromptExamplesLook = false;
+		/// [[BPR-2227]]. A fresh profile's prompts start with chips whose
+		/// Fixture-agent answers carry each Feature block (all, none,
+		/// malformed, undeclared) and a second Rewrite text prompt.
+		bool FeatureBlocksLook = false;
 		/// [[BPR-1301]]. Where the shipped bare `claude` is looked for, so a
 		/// course decides what is found and never finds the developer's own.
 		/// Absent, the application's environment is searched, as shipped.
@@ -2307,7 +2313,11 @@ namespace bpr::app::detail {
 		[[nodiscard]] static auto returning_change_reads(const github_application& aApplication) noexcept -> std::size_t;
 		/// [[BPR-2249]]. Makes the profile's queue store refuse (or keep again)
 		/// one-record writes, as a Seen's.
-		static void               refuse_queue_store_writes(github_application& aApplication, bool aRefuse);
+		static void refuse_queue_store_writes(github_application& aApplication, bool aRefuse);
+		/// [[BPR-2227]]. Saves one of the reviewer's own prompts through the
+		/// profile's prompt store, as Settings › Prompts saves a new one, placed
+		/// on each surface named (a surface its Result cannot open on is skipped).
+		static void               add_own_prompt(github_application& aApplication, core::prompt_macro aMacro, const std::vector<core::prompt_surface>& aSurfaces = { });
 		[[nodiscard]] static auto review_mutation_evidence(
 			const github_application& aApplication) noexcept
 			-> review_mutation_fixture_evidence;

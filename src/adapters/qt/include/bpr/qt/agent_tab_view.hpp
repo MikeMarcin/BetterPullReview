@@ -18,6 +18,7 @@
 #include "bpr/core/agent_question.hpp"
 #include "bpr/core/agent_session.hpp"
 #include "bpr/core/agent_turn.hpp"
+#include "bpr/core/feature_blocks.hpp"
 #include "bpr/core/prompt_macro.hpp"
 #include "bpr/core/quick_ask.hpp"
 #include "bpr/core/skill_references.hpp"
@@ -264,6 +265,24 @@ namespace bpr::qt {
 
 	/// \brief Opens a Local comment the tab kept, in Comments.
 	using agent_note_navigation = std::function<void(std::uint64_t aNote)>;
+
+	/// \brief [[BPR-2227]], RFC-BPR-0129 (AC07). A Feature block's press: a
+	/// Suggested comment's or a Suggested change's text, its place (none: the
+	/// place the answer itself would be drafted at, `DraftKey`), and the keep
+	/// action `core::feature_block_keep` chose for it. A Suggested change's
+	/// text is already the draft's body: its `suggestion` block.
+	struct agent_feature_block_request
+	{
+		std::string                              Feature;
+		QString                                  Text;
+		std::optional<core::feature_block_place> Place;
+		core::keep_choice                        Keep;
+		std::string                              DraftKey;
+	};
+	/// \brief How a Feature block's press went: kept (a draft, or a Local
+	/// comment), or not and why.
+	using agent_feature_block_done     = std::function<void(bool aKept, const QString& aWhy)>;
+	using agent_feature_block_dispatch = std::function<void(const agent_feature_block_request& aRequest, agent_feature_block_done aDone)>;
 	/// \brief A change to the model, the effort, or both; empty is the
 	/// agent's own default. Answers whether the host took it.
 
@@ -836,6 +855,15 @@ namespace bpr::qt {
 		[[nodiscard]] auto turn_asked(std::size_t aTurn) const -> QString;
 		/// \brief Keep local on a plain answer (RFC-BPR-0127).
 		void set_answer_note_dispatch(agent_answer_note_dispatch aDispatch);
+		/// \brief [[BPR-2227]]. Where a Feature block's Draft comment, Draft
+		/// suggestion or Keep local goes; without one a block offers none.
+		void set_feature_block_dispatch(agent_feature_block_dispatch aDispatch) { FeatureBlockDispatch = std::move(aDispatch); }
+		/// \brief [[BPR-2227]]. The line under a turn's answer that says a
+		/// declared Feature block is missing or unreadable, or how a block's
+		/// press went; null while it says nothing.
+		[[nodiscard]] auto turn_feature_note(std::size_t aTurn) const -> QLabel*;
+		/// \brief [[BPR-2227]]. The block Features a turn's request declared.
+		[[nodiscard]] auto turn_declared_features(std::size_t aTurn) const -> std::vector<std::string>;
 		/// \brief Owner look v004 ("After save as note it should turn into Go
 		/// to note"): where Go to comment goes, the Local comment kept.
 		void set_note_navigation(agent_note_navigation aNavigate);
@@ -1183,6 +1211,14 @@ namespace bpr::qt {
 			std::optional<agent_answer_draft_target> DraftTarget;
 			QPointer<QPushButton>                    Draft;
 			bool                                     Drafted = false;
+			/// [[BPR-2227]], RFC-BPR-0129. The block Features its request
+			/// declared, its answer's blocks as the core read them, what each
+			/// block's press made, by its place in `Blocks`, and the line under
+			/// the answer that says what is missing or how a press went.
+			std::vector<std::string>                       Declared;
+			core::feature_blocks                           Blocks;
+			std::map<std::size_t, std::pair<int, QString>> BlockStates;
+			QPointer<QLabel>                               FeatureNote;
 			/// RFC-BPR-0127, owner look v006. Whether the answer offers its
 			/// one keep action, Draft.
 			bool KeepOffered = false;
@@ -1403,6 +1439,15 @@ namespace bpr::qt {
 		/// [[BPR-1773]]. The conversation chip shown when it was sent.
 		std::optional<agent_conversation_chip>   PendingAbout;
 		std::optional<agent_answer_draft_target> PendingDraftTarget;
+		/// [[BPR-2227]]. The block Features the question being sent declares.
+		std::vector<std::string>     PendingDeclared;
+		agent_feature_block_dispatch FeatureBlockDispatch;
+		/// [[BPR-2227]]. How the reader of a turn's answer dresses its code
+		/// boxes: each Feature block with its label, place and action.
+		[[nodiscard]] auto dress_feature_block(std::uint64_t aSerial, const core::markdown_fenced_code& aFence) -> std::optional<markdown_code_block_dress>;
+		void               press_feature_block(std::uint64_t aSerial, std::size_t aBlock);
+		[[nodiscard]] auto press_keep(const turn& aTurn, const core::feature_block& aBlock) const -> std::optional<core::keep_choice>;
+		void               show_feature_note(turn& aTurn);
 		/// RFC-BPR-0130 stage 5. The running turn as the core folds what the
 		/// run is seen doing (`core::reduce_agent_live_turn`): its phase as
 		/// last seen when the run reported progress, which says when a turn
@@ -1466,7 +1511,9 @@ namespace bpr::qt {
 			QString                                      Name;
 			std::optional<core::agent_suggested_subject> Subject;
 			bool                                         Review = false;
-			std::optional<std::string>                   SkillText;
+			/// [[BPR-2227]]. The prompt's Result, whose contract rides it.
+			core::prompt_result        Result = core::prompt_result::answer;
+			std::optional<std::string> SkillText;
 			/// [[BPR-2237]]. The text the prompt put in the field.
 			QString Expansion;
 		};

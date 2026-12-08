@@ -732,7 +732,8 @@ namespace bpr::core {
 		if (token.starts_with('.')) {
 			token.erase(0U, 1U);
 		}
-		if (token == "diff" || token == "patch" || token == "udiff") {
+		// [[BPR-2227]]. A Proposed fix block is a unified diff.
+		if (token == "diff" || token == "patch" || token == "udiff" || token == "bpr-proposed-fix") {
 			return { .Kind = markdown_code_kind::diff, .Name = "Diff" };
 		}
 		const auto found = std::ranges::lower_bound(languages, std::string_view{ token }, { }, &language_entry::Alias);

@@ -105,6 +105,8 @@ namespace bpr::qt {
 			/// When it was asked and answered: the chat's to say.
 			QLabel* AskedTime    = nullptr;
 			QLabel* AnsweredTime = nullptr;
+			/// [[BPR-2227]]. The reader the reply is shown in.
+			markdown_body_view* Reader = nullptr;
 		};
 		/// \brief The chat's part in drawing a turn.
 		struct parts

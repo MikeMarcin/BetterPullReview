@@ -1893,6 +1893,14 @@ namespace bpr::qt {
 
 	void markdown_body_view::set_code_first_line(const std::optional<std::uint32_t> aFirst) { Frames->set_first_line(aFirst); }
 
+	void markdown_body_view::set_code_block_dresser(markdown_code_block_dresser aDresser) { Frames->set_dresser(std::move(aDresser)); }
+
+	void markdown_body_view::redress_code_blocks()
+	{
+		Frames->redress(*Code);
+		Frames->place();
+	}
+
 	void markdown_body_view::set_code_block_tools(const bool aShown)
 	{
 		if (CodeTools == aShown) {

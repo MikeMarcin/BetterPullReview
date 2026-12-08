@@ -303,6 +303,42 @@ namespace bpr::core {
 		return false;
 	}
 
+	auto flow_of_result(const prompt_result aResult) noexcept -> std::optional<prompt_flow>
+	{
+		// RFC-BPR-0129 (Q5): "the Enhance menu first". Every other flow
+		// Result stays its shipped prompt's alone until its control offers
+		// more than one.
+		if (aResult == prompt_result::rewrite_text) {
+			return prompt_flow::enhance;
+		}
+		return std::nullopt;
+	}
+
+	auto prompt_result_authorable(const prompt_place aPlace, const prompt_subject aSubject, const prompt_result aResult) noexcept -> bool
+	{
+		return prompt_result_allowed(aPlace, aSubject, aResult) || (prompt_subject_allowed(aPlace, aSubject) && flow_of_result(aResult).has_value());
+	}
+
+	auto shipped_flow_prompt(const prompt_flow aFlow) -> flow_prompt_choice
+	{
+		switch (aFlow) {
+		case prompt_flow::enhance: return { .Id = "flow.enhance.writing", .Name = "Enhance", .Shipped = true };
+		}
+		return { };
+	}
+
+	auto flow_prompt_choices(const prompt_flow aFlow, const std::span<const prompt_macro> aMacros) -> std::vector<flow_prompt_choice>
+	{
+		auto choices = std::vector{ shipped_flow_prompt(aFlow) };
+		for (const auto& macro : aMacros) {
+			if (macro.BuiltIn || !macro.On || flow_of_result(macro.Body.Result) != std::optional{ aFlow } || std::ranges::contains(choices, macro.Id, &flow_prompt_choice::Id)) {
+				continue;
+			}
+			choices.push_back({ .Id = macro.Id, .Name = macro.Body.Name, .Shipped = false });
+		}
+		return choices;
+	}
+
 	auto coerced_prompt_result(const prompt_place aPlace, const prompt_subject aSubject, const prompt_result aResult) noexcept -> prompt_result
 	{
 		if (prompt_result_allowed(aPlace, aSubject, aResult)) {

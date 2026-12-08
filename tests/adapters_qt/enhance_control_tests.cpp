@@ -7,6 +7,7 @@
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QMenu>
 #include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -311,6 +312,45 @@ namespace {
 		drain();
 		expect(bar->maximum() == 0 && bar->value() == 0 && area->height() < 6 * line, "a short suggestion shows whole, with no scroll");
 	}
+
+	/// [[BPR-2227]], RFC-BPR-0129 (AC14). With a person's own Rewrite text
+	/// prompt, a press offers each prompt by name, the shipped one first, and
+	/// the chosen one rides the request; with one prompt a press runs it.
+	void test_several_prompts_are_offered_by_name()
+	{
+		auto f = fixture{ qt::enhance_surface::comment };
+		f.wire();
+		auto prompts = std::vector<qt::enhance_prompt>{ { .Id = { }, .Name = QStringLiteral("Enhance") } };
+		f.Binding->set_prompts([&prompts] { return prompts; });
+		f.Editor->setPlainText(QStringLiteral("nit: maybe simpler"));
+		drain();
+		f.Button->click();
+		drain();
+		expect(f.Asked.size() == 1U && f.Asked.back().Prompt.empty() && f.Binding->prompt_menu() == nullptr, "one prompt: a press runs the shipped one");
+		f.Button->click();
+		drain();
+		static_cast<void>(f.Binding->present(qt::enhance_outcome{ .Id = f.Asked.back().Id, .Replacement = std::string{ "Nit: simpler." } }));
+		f.Panel->discard_button()->click();
+		drain();
+
+		prompts.push_back({ .Id = "mine.formal", .Name = QStringLiteral("Make it formal") });
+		const auto before = f.Asked.size();
+		f.Button->click();
+		drain();
+		auto* const menu = f.Binding->prompt_menu();
+		expect(f.Asked.size() == before && menu != nullptr && menu->objectName() == QStringLiteral("enhancePromptMenu"), "two prompts: the press offers a menu and asks nothing yet");
+		if (menu == nullptr) {
+			return;
+		}
+		const auto actions = menu->actions();
+		expect(actions.size() == 2 && actions[0]->text() == QStringLiteral("Enhance") && actions[0]->objectName() == QStringLiteral("enhancePromptShipped")
+				   && actions[1]->text() == QStringLiteral("Make it formal") && actions[1]->objectName() == QStringLiteral("enhancePromptOwn"),
+			   "each by name, the shipped one first");
+		actions[1]->trigger();
+		drain();
+		expect(f.Asked.size() == before + 1U && f.Asked.back().Prompt == "mine.formal" && f.Asked.back().Raw == "nit: maybe simpler", "the chosen prompt rides the request");
+		menu->close();
+	}
 } // namespace
 
 auto main(int argc, char** argv) -> int
@@ -326,6 +366,7 @@ auto main(int argc, char** argv) -> int
 	test_accent_follows_the_theme();
 	test_tooltip_is_short_and_follows_the_selection();
 	test_a_long_suggestion_scrolls_inside_its_panel();
+	test_several_prompts_are_offered_by_name();
 	std::cout << "enhance-control:pass\n";
 	return EXIT_SUCCESS;
 }

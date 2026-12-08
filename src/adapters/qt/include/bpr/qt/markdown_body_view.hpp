@@ -67,6 +67,32 @@ namespace bpr::qt {
 		auto operator<=>(const markdown_suggestion_presentation&) const = default;
 	};
 
+	/// \brief [[BPR-2227]], RFC-BPR-0129. One action a code box's header
+	/// offers beside Wrap and Copy: a Feature block's Draft comment, or its
+	/// Apply shown disabled with why.
+	struct markdown_code_block_action
+	{
+		QString Text;
+		/// Its tooltip and accessible description: what it does, or why it
+		/// is disabled.
+		QString Tip;
+		QString ObjectName;
+		bool    Enabled = true;
+		/// The press; nothing for a disabled action.
+		std::function<void()> Press;
+	};
+	/// \brief [[BPR-2227]]. What a code box says it is, in place of its
+	/// language: a Feature's label and the block's place, and its actions.
+	struct markdown_code_block_dress
+	{
+		QString                                 Title;
+		QString                                 Place;
+		std::vector<markdown_code_block_action> Actions;
+	};
+	/// \brief Answers, for one fenced block of a body, how its box is
+	/// dressed; none leaves it the plain box of its language.
+	using markdown_code_block_dresser = std::function<std::optional<markdown_code_block_dress>(const core::markdown_fenced_code& aFence)>;
+
 	/// \brief A native, resource-free Markdown reader with original source and copy.
 	/// \details Call only on the GUI lane with an already admitted provider body.
 	/// Identity is supplied by the owning surface; replace it on authority/body
@@ -179,6 +205,13 @@ namespace bpr::qt {
 		/// number their lines from `aFirst` in a gutter; none, the default,
 		/// shows no numbers. Applies to the boxes the next body makes.
 		void set_code_first_line(std::optional<std::uint32_t> aFirst);
+		/// \brief [[BPR-2227]]. Asks `aDresser` how each code box the next
+		/// body makes is dressed (a Feature block's label, place and
+		/// actions); none, the default, dresses none.
+		void set_code_block_dresser(markdown_code_block_dresser aDresser);
+		/// \brief Asks the dresser again for every box the body shows, after
+		/// what it answers changed (an action pressed, a draft made).
+		void redress_code_blocks();
 		/// \brief The current body's fenced code, for tests and accessibility.
 		[[nodiscard]] auto code_store() const noexcept -> const detail::markdown_code_store*;
 		/// \brief Switches modes, retaining independent positions and selections.

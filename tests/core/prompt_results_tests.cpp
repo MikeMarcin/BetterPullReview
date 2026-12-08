@@ -3,6 +3,7 @@
 // the stored kind, a request's instruction classes, and the Feature blocks an
 // answer carries with the declared-block trust rule.
 #include "bpr/core/feature_blocks.hpp"
+#include "bpr/core/prompt_editor.hpp"
 #include "bpr/core/prompt_features.hpp"
 #include "bpr/core/prompt_macro.hpp"
 #include "bpr/core/prompt_request.hpp"
@@ -183,6 +184,99 @@ namespace {
 		expect(placed_on(reviewFile, prompt_surface::thread_menu).Body.Result == answer, "a file review placed in a thread's menu is coerced to an Answer");
 		const auto explain = std::ranges::find_if(shipped, [](const prompt_builtin& aBuiltin) { return aBuiltin.Macro.Id == "agent-tab.explain-line"; })->Macro;
 		expect(placed_on(explain, prompt_surface::tour_stop).Body.Result == tour_reply, "an Answer placed in a tour chat is coerced to a Tour reply");
+		// [[BPR-2227]], AC08's last clause: each shipped prompt names the
+		// Features of its row in its own text, so its answer's blocks are
+		// declared; its shown name is unchanged.
+		const auto features = [&shipped](const std::string_view aId) {
+			const auto found = std::ranges::find_if(shipped, [aId](const prompt_builtin& aBuiltin) { return aBuiltin.Macro.Id == aId; });
+			const auto text  = std::array{ std::string_view{ found->Macro.Body.Template } };
+			return referenced_features(text);
+		};
+		const auto both = std::vector<std::string>{ "suggested-comment", "suggested-change" };
+		expect(features("agent-tab.review-pull-request") == both && features("agent-tab.review-open-file") == both, "the review prompts name Suggested comment and Suggested change");
+		expect(features("agent-tab.what-could-break") == std::vector<std::string>{ "suggested-change" }, "What could this change break? names Suggested change");
+		expect(features("conversation.draft-reply") == std::vector<std::string>{ "suggested-comment" }, "Draft a reply names Suggested comment");
+		for (const auto* const id : { "agent-tab.explain-line", "agent-tab.explain-block", "conversation.summarize", "conversation.concern-right", "conversation.explain-note-code", "agent-tab.what-changed",
+									  "agent-tab.explain-file", "conversation.was-addressed" }) {
+			expect(features(id).empty(), std::string{ id } + " names no Feature");
+		}
+		const auto name = [&shipped](const std::string_view aId) { return std::ranges::find_if(shipped, [aId](const prompt_builtin& aBuiltin) { return aBuiltin.Macro.Id == aId; })->Macro.Body.Name; };
+		expect(name("agent-tab.what-could-break") == "What could this change break?" && name("conversation.draft-reply") == "Draft a reply to this conversation", "their names read as before");
+	}
+
+	/// [[BPR-2227]], AC03 (core). An Agent tab turn's Result carries its own
+	/// contract, so a one-sentence prompt still answers in its shape; an
+	/// Answer carries none.
+	void test_agent_tab_result_contracts()
+	{
+		const auto holds = [](const prompt_result aResult, const std::string_view aPart) { return agent_tab_result_contract(aResult).find(aPart) != std::string_view::npos; };
+		expect(holds(prompt_result::findings_report, "bpr.result.findings-report") && holds(prompt_result::findings_report, "verdict") && holds(prompt_result::findings_report, "bpr-findings"),
+			   "a Findings report asks for a verdict, findings and the findings block");
+		expect(holds(prompt_result::report, "bpr.result.report") && holds(prompt_result::report, "level-two heading"), "a Report asks for the report's shape");
+		expect(holds(prompt_result::thread_claims, "bpr.result.thread-claims") && holds(prompt_result::thread_claims, "Not addressed"), "Thread claims asks for a claim");
+		expect(agent_tab_result_contract(prompt_result::answer).empty() && agent_tab_result_contract(prompt_result::rewrite_text).empty(), "an Answer, and a flow's Result, carry none here");
+		auto input           = prompt_request_input{ };
+		input.Result         = prompt_result::report;
+		input.Text           = "Tell me about the resize in a sentence.";
+		input.ResultContract = std::string{ agent_tab_result_contract(prompt_result::report) };
+		const auto request   = assemble_prompt_request(input);
+		expect(std::ranges::any_of(request.Parts, [](const prompt_request_part& aPart) { return aPart.Class == prompt_request_class::result_contract && aPart.Text.starts_with("Result: Report"); }),
+			   "it is sent as class 3");
+	}
+
+	/// [[BPR-2227]], AC14 (core). A person's own Rewrite text prompt: it may
+	/// be written, Enhance offers it after the shipped prompt, and no chat
+	/// offers it.
+	void test_flow_prompts()
+	{
+		expect(flow_of_result(prompt_result::rewrite_text) == prompt_flow::enhance && !flow_of_result(prompt_result::answer) && !flow_of_result(prompt_result::tour_outline), "Rewrite text is Enhance's");
+		expect(prompt_result_authorable(prompt_place::agent_tab, prompt_subject::pull_request, prompt_result::rewrite_text) && !prompt_result_allowed(prompt_place::agent_tab, prompt_subject::pull_request, prompt_result::rewrite_text)
+				   && !prompt_result_authorable(prompt_place::agent_tab, prompt_subject::pull_request, prompt_result::tour_outline),
+			   "a person may write a Rewrite text prompt, which opens at no chat's place");
+		auto mine = prompt_macro{ .Id = "mine.terse", .Place = prompt_place::agent_tab, .Body = { .Name = "Make it terse", .Template = "Rewrite it in half the words.", .Result = prompt_result::rewrite_text } };
+		expect(prompt_macro_valid(mine), "it validates");
+		const auto choices = prompt_result_choices(mine);
+		expect(std::ranges::find(choices, prompt_result::rewrite_text) != choices.end(), "the Result field offers Rewrite text");
+		auto question       = mine;
+		question.Id         = "mine.question";
+		question.Body       = { .Name = "Ask it", .Template = "What is this?", .Result = prompt_result::answer };
+		auto shippedCopy    = mine;
+		shippedCopy.Id      = "agent-tab.shipped";
+		shippedCopy.BuiltIn = true;
+		auto second         = mine;
+		second.Id           = "mine.warm";
+		second.Body.Name    = "Make it warmer";
+		const auto macros   = std::vector{ question, mine, shippedCopy, second, mine };
+		const auto offered  = flow_prompt_choices(prompt_flow::enhance, macros);
+		expect(offered.size() == 3U && offered[0].Shipped && offered[0].Name == "Enhance" && offered[0].Id == "flow.enhance.writing" && offered[1] == flow_prompt_choice{ .Id = "mine.terse", .Name = "Make it terse" }
+				   && offered[2].Id == "mine.warm",
+			   "Enhance offers the shipped prompt first, then each of the person's own once, in their order");
+		expect(flow_prompt_choices(prompt_flow::enhance, std::vector{ question }).size() == 1U, "with none of the person's own, only the shipped prompt");
+		auto off = second;
+		off.On   = false;
+		expect(flow_prompt_choices(prompt_flow::enhance, std::vector{ mine, off }).size() == 2U, "a prompt turned off is not offered");
+		const auto facts = sample_prompt_facts(prompt_place::agent_tab);
+		expect(evaluate_prompt_macro(mine, facts).Unmet == prompt_unmet::in_flow && !evaluate_prompt_macro(mine, facts).Offer && stable_name(prompt_unmet::in_flow) == "in-flow", "no chat offers it");
+		const auto chips = decide_prompt_offers(std::vector{ question, mine }, facts);
+		expect(std::ranges::none_of(chips.Chips, [](const prompt_offer& aOffer) { return aOffer.Id == "mine.terse"; }) && std::ranges::any_of(chips.Chips, [](const prompt_offer& aOffer) { return aOffer.Id == "mine.question"; }),
+			   "the Agent tab's chips leave it out");
+	}
+
+	/// [[BPR-2227]], AC07, AC15 (core). Which drawn fence is which block,
+	/// and a Proposed fix coloured as a diff.
+	void test_block_fences()
+	{
+		const auto declared = std::vector<std::string>{ "suggested-comment", "proposed-fix" };
+		const auto answer   = std::string{ "Words.\n\n```cpp\nint a;\n```\n\n````bpr-suggested-comment src/a.cpp:3\nFirst.\n````\n\n````bpr-suggested-comment\nSecond.\n````\n\n"
+										   "```suggestion src/a.cpp:4\nint b;\n```\n\n```bpr-proposed-fix\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n```\n" };
+		const auto read     = read_feature_blocks(answer, declared);
+		const auto by       = feature_blocks_by_fence(read, scan_markdown_fenced_code(answer));
+		expect(by.size() == 5U && !by[0] && by[1] == std::optional<std::size_t>{ 0U } && by[2] == std::optional<std::size_t>{ 1U } && by[3] == std::optional<std::size_t>{ 2U } && by[4] == std::optional<std::size_t>{ 3U },
+			   "each Feature fence is its block, in order; other code is none");
+		expect(read.Blocks[2].Action == feature_block_action::none && read.Blocks[2].Problem == feature_block_problem::undeclared, "AC15: the undeclared Suggested change is plain code");
+		const auto other = read_feature_blocks("````bpr-suggested-comment\nNot the same.\n````\n", declared);
+		expect(!feature_blocks_by_fence(other, scan_markdown_fenced_code(answer))[1], "a fence whose text is not its block's is none");
+		expect(markdown_code_language_of("bpr-proposed-fix").Kind == markdown_code_kind::diff, "a Proposed fix is coloured as a diff");
 	}
 
 	/// AC04, AC06, AC15, AC16 (core). A request's classes, in order; Features
@@ -366,6 +460,9 @@ auto main() -> int
 	test_shipped_results();
 	test_assembly();
 	test_blocks();
+	test_agent_tab_result_contracts();
+	test_flow_prompts();
+	test_block_fences();
 	test_picker_and_marks();
 	std::cout << "prompt-results-tests:pass\n";
 	return EXIT_SUCCESS;

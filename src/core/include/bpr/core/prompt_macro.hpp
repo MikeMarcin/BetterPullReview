@@ -174,6 +174,37 @@ namespace bpr::core {
 	/// claims in a conversation; Tour reply in a tour chat. A flow Result
 	/// (Rewrite text, Tour draft, ...) opens only in its flow, at no place.
 	[[nodiscard]] auto prompt_result_allowed(prompt_place aPlace, prompt_subject aSubject, prompt_result aResult) noexcept -> bool;
+
+	/// \brief [[BPR-2227]], RFC-BPR-0129 (Q5, AC14). A flow whose control
+	/// offers several prompts: the shipped one and each of a person's own
+	/// with that flow's Result.
+	enum class prompt_flow : std::uint8_t {
+		/// Enhance on a comment, a reply or a note being written: Rewrite text.
+		enhance,
+	};
+	/// \brief The flow a person's prompt with `aResult` is offered in, or
+	/// none: a Result that opens at a chat's place, or a flow Result whose
+	/// control offers only its shipped prompt.
+	[[nodiscard]] auto flow_of_result(prompt_result aResult) noexcept -> std::optional<prompt_flow>;
+	/// \brief Whether a person may write a prompt with `aResult` about
+	/// `aSubject` in `aPlace`: where it opens (`prompt_result_allowed`), or a
+	/// Result a flow's control offers (`flow_of_result`), which opens there
+	/// and in no chat.
+	[[nodiscard]] auto prompt_result_authorable(prompt_place aPlace, prompt_subject aSubject, prompt_result aResult) noexcept -> bool;
+	/// \brief One prompt a flow's control offers.
+	struct flow_prompt_choice
+	{
+		/// The shipped flow prompt's ID, or the person's prompt's.
+		std::string Id;
+		/// What the control's menu shows.
+		std::string Name;
+		bool        Shipped = false;
+
+		auto operator<=>(const flow_prompt_choice&) const = default;
+	};
+	/// \brief The shipped flow prompt's ID and name: `flow.enhance.writing`,
+	/// Enhance.
+	[[nodiscard]] auto shipped_flow_prompt(prompt_flow aFlow) -> flow_prompt_choice;
 	/// \brief [[BPR-2222]]. The Result a placement the Result cannot open in
 	/// is coerced to, as a review was coerced to a question off the Agent
 	/// tab: `aResult` where it is allowed, else Tour reply at a tour place
@@ -414,6 +445,10 @@ namespace bpr::core {
 
 		auto operator<=>(const prompt_macro&) const = default;
 	};
+	/// \brief [[BPR-2227]]. What `aFlow`'s control offers (owner, Q5): the shipped prompt
+	/// first, then each of `aMacros` turned on with that flow's Result, in their order,
+	/// once each by ID. Only the shipped prompt when no person's prompt has it.
+	[[nodiscard]] auto flow_prompt_choices(prompt_flow aFlow, std::span<const prompt_macro> aMacros) -> std::vector<flow_prompt_choice>;
 
 	/// \brief The closed list of variables.
 	enum class prompt_variable : std::uint8_t {
@@ -637,6 +672,9 @@ namespace bpr::core {
 		expansion_too_long,
 		/// [[BPR-2248]]. Its About or a variable needs selected commits.
 		needs_commits,
+		/// [[BPR-2227]] (AC14). Its Result is offered in a flow's control
+		/// (Rewrite text, in Enhance), never in a chat.
+		in_flow,
 	};
 	[[nodiscard]] auto stable_name(prompt_unmet aUnmet) noexcept -> std::string_view;
 

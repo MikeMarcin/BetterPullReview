@@ -2,6 +2,7 @@
 #define BPR_SRC_ADAPTERS_QT_SRC_MARKDOWN_CODE_BLOCK_HPP
 
 #include "bpr/qt/code_sample_painter.hpp"
+#include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/quiet_tool_button.hpp"
 
 #include <QColor>
@@ -79,6 +80,11 @@ namespace bpr::qt::detail {
 		[[nodiscard]] auto height_for(int aWidth) const -> int;
 		/// \brief Puts exactly the block's text on the clipboard.
 		void copy_code();
+		/// \brief [[BPR-2227]]. Names the box as a Feature block (its label
+		/// and place in place of the language) with its actions before Wrap;
+		/// none shows the plain box again.
+		void               set_dress(const std::optional<markdown_code_block_dress>& aDress);
+		[[nodiscard]] auto action_buttons() const -> const std::vector<quiet_tool_button*>& { return Actions; }
 
 		/// Called when Wrap changes the height the box needs.
 		std::function<void(bool)> WrapChanged;
@@ -117,6 +123,11 @@ namespace bpr::qt::detail {
 		quiet_tool_button*           Wrap      = nullptr;
 		quiet_tool_button*           Copy      = nullptr;
 		QTimer*                      CopiedFor = nullptr;
+		/// [[BPR-2227]]. The Feature block's label and place, and its actions
+		/// in the header, right to left before Wrap.
+		QString                         Title;
+		QString                         Place;
+		std::vector<quiet_tool_button*> Actions;
 	};
 
 	/// \brief Sizes each framed block's place in the reader to its box at the
@@ -135,6 +146,10 @@ namespace bpr::qt::detail {
 		[[nodiscard]] static auto wraps_first(std::string_view aInfo) -> bool;
 		/// \brief The line every box made from now on is numbered from.
 		void set_first_line(std::optional<std::uint32_t> aFirst) { FirstLine = aFirst; }
+		/// \brief [[BPR-2227]]. How each box is dressed when it is made.
+		void set_dresser(markdown_code_block_dresser aDresser) { Dresser = std::move(aDresser); }
+		/// \brief Dresses every box again from the dresser.
+		void redress(const markdown_code_store& aCode);
 		void style(const markdown_code_store& aCode, const code_role_colors& aRoles, const QFont& aFont, const QFont& aCodeFont, qreal aTabStopDistance);
 		void place();
 		/// The containing message may need a new height after Wrap changes.
@@ -159,6 +174,7 @@ namespace bpr::qt::detail {
 		std::set<int>                Toggled;
 		bool                         PlacementQueued = false;
 		std::optional<std::uint32_t> FirstLine;
+		markdown_code_block_dresser  Dresser;
 	};
 } // namespace bpr::qt::detail
 

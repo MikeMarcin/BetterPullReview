@@ -688,6 +688,31 @@ save, naming it (`prompt_problem::unknown_feature`,
 `prompt_edit_notice::unknown_feature`); a repeat and a Feature the Result
 cannot carry are marked as advice. The owner's look is filed under the card.
 
+**[[BPR-2227]] delivered (2026-12-08).** The Agent tab presents each block a
+turn declared in the answer's own code box (`markdown_code_block_dress`,
+set through `markdown_body_view::set_code_block_dresser`; blocks matched to
+fences by `core::feature_blocks_by_fence`): its header names the Feature and
+its place, and its action comes before Wrap and Copy. A Suggested comment
+drafts its text at its lines (or keeps it Local, as RFC-BPR-0127 decides),
+a Suggested change drafts a suggestion there, and a Proposed fix is
+diff-coloured with Apply disabled and `proposed_fix_apply_refusal` as its
+reason. A declared block left out or unreadable is noted under the answer;
+an undeclared one stays plain code. The turn's declaration and Result come
+from `application::agent_tab_turn_declaration_of`; a suggested prompt's
+Result rides the question (`agent_question::Result`), and a Report or Thread
+claims prompt carries its Result's class 3 contract
+(`core::agent_tab_result_contract`). Flows: `core::flow_of_result`,
+`core::flow_prompt_choices` and `prompt_unmet::in_flow`; a person's own
+prompt may take Rewrite text (`core::prompt_result_authorable`), which the
+Enhance control offers by name after the shipped Enhance and no chat offers.
+The shipped review prompts (revision 3), What could this change break? and
+Draft a reply carry their rows' Feature references. The Fixture agent
+answers each declared block, none, malformed ones and an undeclared one, and
+answers a Report or Thread claims prompt in that shape. Not done here: the
+report page's code boxes (a Report's or Findings report's whole page) are
+not dressed, so a block in a report is copyable code there; the turn reader
+dresses it when it shows.
+
 ## Questions
 
 ### Open

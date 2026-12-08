@@ -21,6 +21,8 @@
 	#include "bpr/core/github_model.hpp"
 	#include "bpr/core/model.hpp"
 	#include "bpr/core/profile_window.hpp"
+	#include "bpr/core/prompt_editor.hpp"
+	#include "bpr/core/prompt_surfaces.hpp"
 	#include "bpr/core/review_queue.hpp"
 	#include "bpr/core/window_review_restoration.hpp"
 	#include "bpr/core/workbench_interaction.hpp"
@@ -173,6 +175,26 @@ namespace bpr::app {
 	void detail::github_application_fixture_access::refuse_queue_store_writes(github_application& aApplication, const bool aRefuse)
 	{
 		aApplication.Implementation->QueueStoreRefusesForTesting->store(aRefuse);
+	}
+
+	void detail::github_application_fixture_access::add_own_prompt(github_application& aApplication, core::prompt_macro aMacro, const std::vector<core::prompt_surface>& aSurfaces)
+	{
+		auto& implementation = *aApplication.Implementation;
+		if (implementation.PromptMacros == nullptr) {
+			return;
+		}
+		const auto& projection = implementation.PromptMacros->projection();
+		auto        macros     = projection.Set.macros();
+		auto        surfaces   = projection.Set.Surfaces;
+		const auto  id         = aMacro.Id;
+		macros.push_back(std::move(aMacro));
+		for (const auto surface : aSurfaces) {
+			static_cast<void>(core::place(surfaces, macros, id, surface));
+		}
+		auto document     = core::prompt_edit_document_of(projection.Set);
+		document.Library  = std::move(macros);
+		document.Surfaces = std::move(surfaces);
+		implementation.PromptMacros->save(core::prompt_macro_differences_of(core::shipped_prompt_macros(), document), projection.Revision);
 	}
 
 	auto detail::github_application_fixture_access::reread_owed(const github_application& aApplication) noexcept -> bool

@@ -510,6 +510,41 @@ namespace bpr::app {
 		}
 	}
 
+	void github_application::implementation::act_on_feature_block(const qt::agent_feature_block_request& aRequest, qt::agent_feature_block_done aDone)
+	{
+		if (Closing || Window == nullptr || aRequest.Text.trimmed().isEmpty()) {
+			aDone(false, QStringLiteral("there is nothing to keep"));
+			return;
+		}
+		const auto text = aRequest.Text.toStdString();
+		if (aRequest.Keep.Kind == core::keep_kind::local) {
+			save_agent_note(text, std::nullopt, aRequest.Keep.Local == core::keep_local_place::file && aRequest.Place ? aRequest.Place->Path : std::string{ },
+							[aDone](const bool aSaved, const QString& aWhy, std::uint64_t) { aDone(aSaved, aWhy); });
+			return;
+		}
+		if (!aRequest.Place) {
+			// No place of its own: where the answer itself would be drafted.
+			draft_agent_answer(aRequest.DraftKey, aRequest.Text, [aDone](const bool aDrafted, const QString& aWhy) { aDone(aDrafted, aWhy); });
+			return;
+		}
+		// At its place, as a finding's Draft comment drafts: its file opened
+		// in Review, the draft at its lines, its label read.
+		auto finding             = core::agent_finding{ };
+		finding.Path             = aRequest.Place->Path;
+		finding.Lines            = core::line_span{ .Begin = aRequest.Place->First - 1U, .End = aRequest.Place->Last };
+		finding.Anchor.Line      = core::source_line_ref{ .Comparison = { }, .Side = core::diff_side::right, .Line = aRequest.Place->First - 1U };
+		finding.Claim            = text;
+		finding.SuggestedComment = text;
+		act_on_agent_card({ .Session = 0U, .Ordinal = 0U, .Finding = std::move(finding), .Action = qt::agent_finding_card_action::draft_comment },
+						  [aDone](const qt::agent_finding_card_state aState, const QString& aWhy, std::uint64_t) {
+							  if (aState == qt::agent_finding_card_state::drafted || aState == qt::agent_finding_card_state::noted) {
+								  aDone(true, { });
+							  } else if (aState == qt::agent_finding_card_state::refused) {
+								  aDone(false, aWhy);
+							  }
+						  });
+	}
+
 	/// [[BPR-2258]]. A tab gesture made now, as the window's own tab
 	/// dispatch makes it on the decision lane.
 	void github_application::implementation::apply_tab_now(const core::document_tab_intent& aIntent)
@@ -2082,6 +2117,7 @@ namespace bpr::app {
 		tab->set_finding_placeability([this](const core::agent_finding& aFinding) { return agent_finding_placeable(aFinding); });
 		tab->set_finding_card_observer([this](const qt::agent_finding_card_change& aChange) { remember_finding_card(aChange); });
 		tab->set_answer_note_dispatch([this](const QString& aText, qt::agent_answer_note_done aDone) { save_agent_note(aText.toStdString(), std::nullopt, { }, std::move(aDone)); });
+		tab->set_feature_block_dispatch([this](const qt::agent_feature_block_request& aRequest, qt::agent_feature_block_done aDone) { act_on_feature_block(aRequest, std::move(aDone)); });
 		// [[BPR-1773]]. Ask agent on a thread attaches it; the chip's
 		// close removes it. Owner look 2026-10-27: every answer's Draft
 		// comment writes it as a private draft where core places it when

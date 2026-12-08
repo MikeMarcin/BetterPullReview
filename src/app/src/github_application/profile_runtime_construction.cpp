@@ -304,6 +304,7 @@ namespace bpr::app {
 			CodexAgentExecutable       = aFixtureOptions.CodexAgentExecutable;
 			SparseAgentSetupLook       = aFixtureOptions.SparseAgentSetupLook;
 			PromptExamplesLook         = aFixtureOptions.PromptExamplesLook;
+			FeatureBlocksLook          = aFixtureOptions.FeatureBlocksLook;
 			ClaudeAgentExecutable      = aFixtureOptions.ClaudeAgentExecutable;
 			AntigravityAgentExecutable = aFixtureOptions.AntigravityAgentExecutable;
 			PersonalSkillHome          = aFixtureOptions.PersonalSkillHome;

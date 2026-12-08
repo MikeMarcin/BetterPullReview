@@ -185,6 +185,9 @@ namespace bpr::application {
 		{
 			auto input           = core::prompt_request_input{ .Result = aResult };
 			input.FamilyContract = std::string{ core::agent_tab_contract() };
+			// [[BPR-2227]] (AC03). Class 3: the Result's own contract, so a
+			// prompt whose text says nothing of its form still answers in it.
+			input.ResultContract = std::string{ core::agent_tab_result_contract(aResult) };
 			for (const auto text : aOwnTexts) {
 				input.Typed += input.Typed.empty() ? std::string{ text } : "\n" + std::string{ text };
 			}
@@ -213,11 +216,29 @@ namespace bpr::application {
 		return agent_tab_request(core::writing_hook_settings{ }, { }, aResult, aOwnTexts).Features;
 	}
 
+	auto agent_tab_turn_declaration_of(const core::agent_entry_point aEntry, const std::optional<core::workshop_operation> aOperation, const std::optional<core::prompt_result> aAsked) noexcept
+		-> agent_tab_turn_declaration
+	{
+		const auto suggest = aEntry == core::agent_entry_point::workshop_comment && aOperation == std::optional{ core::workshop_operation::suggest_change };
+		const auto asked   = aEntry == core::agent_entry_point::ask_about_selection || aEntry == core::agent_entry_point::ask_about_conversation || aEntry == core::agent_entry_point::open_full_agent_session;
+		// A question's own Result where it is one a question answers with.
+		const auto own = asked && aAsked && (*aAsked == core::prompt_result::report || *aAsked == core::prompt_result::thread_claims) ? aAsked : std::nullopt;
+		return {
+			.Result   = suggest                                    ? core::prompt_result::line_suggestion
+				: aEntry == core::agent_entry_point::run_ai_review ? core::prompt_result::findings_report
+				: own                                              ? *own
+																   : core::prompt_result::answer,
+			.OwnWords = aEntry == core::agent_entry_point::ask_about_selection || aEntry == core::agent_entry_point::ask_about_conversation
+				|| aEntry == core::agent_entry_point::run_ai_review || aEntry == core::agent_entry_point::open_full_agent_session,
+		};
+	}
+
 	auto preview_prompt_request(const core::writing_hook_settings& aSettings, const prompt_request_preview_input& aInput, const skill_library& aLibrary) -> core::prompt_request
 	{
-		const auto& entry    = core::result_entry(aInput.Result);
-		auto        input    = core::prompt_request_input{ .Result = aInput.Result, .Text = aInput.Text };
-		input.ResultContract = aInput.ResultContract;
+		const auto& entry = core::result_entry(aInput.Result);
+		auto        input = core::prompt_request_input{ .Result = aInput.Result, .Text = aInput.Text };
+		// [[BPR-2227]]. As a turn carries it: a Report's or Thread claims' own.
+		input.ResultContract = aInput.ResultContract.empty() ? std::string{ core::agent_tab_result_contract(aInput.Result) } : aInput.ResultContract;
 		const auto own       = std::array{ std::string_view{ aInput.Text } };
 		if (entry.Family == core::prompt_family::tour) {
 			input.FamilyContract = std::string{ tour_agent_guide() };

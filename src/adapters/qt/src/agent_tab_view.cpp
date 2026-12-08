@@ -2,6 +2,7 @@
 
 #include "agent_card_frame.hpp"
 
+#include "bpr/application/writing_hooks.hpp"
 #include "bpr/core/agent_entry.hpp"
 #include "bpr/core/agent_report.hpp"
 #include "bpr/qt/agent_pending_list.hpp"
@@ -22,6 +23,7 @@
 #include "bpr/core/feedback_convention.hpp"
 #include "bpr/core/hex.hpp"
 #include "bpr/core/local_comment.hpp"
+#include "bpr/core/prompt_features.hpp"
 #include "bpr/core/prompt_surfaces.hpp"
 #include "bpr/core/review_preparation.hpp"
 #include "bpr/qt/agent_setup_view.hpp"
@@ -1216,6 +1218,16 @@ namespace bpr::qt {
 		if (Intents.Send) {
 			Intents.Send({ .Text = aText, .Question = LastQuestion, .SkillText = SendingMacro ? SendingMacro->SkillText : std::nullopt });
 		}
+		// [[BPR-2227]], RFC-BPR-0129. The block Features this question
+		// declares, read as the launch reads them: a suggested prompt's own
+		// text or the typed words, never a value filled into them.
+		{
+			const auto declaration = application::agent_tab_turn_declaration_of(LastQuestion ? LastQuestion->EntryPoint : core::agent_entry_point::ask_about_selection,
+																				LastQuestion ? LastQuestion->Operation : std::nullopt, LastQuestion ? LastQuestion->Result : std::nullopt);
+			const auto own         = SendingMacro && SendingMacro->SkillText ? *SendingMacro->SkillText : aText.toStdString();
+			const auto texts       = std::array{ std::string_view{ own } };
+			PendingDeclared        = declaration.OwnWords ? application::declared_block_features(declaration.Result, texts) : std::vector<std::string>{ };
+		}
 		// What was asked is read once it is sent, by Send or by the keyboard.
 		PendingQuestion   = aText.trimmed();
 		PendingName       = SendingMacro && SendingMacro->Name != *PendingQuestion ? SendingMacro->Name : QString{ };
@@ -1475,6 +1487,7 @@ namespace bpr::qt {
 			}
 			next.SuggestChange = PendingSuggest;
 			next.PlaceComment  = std::exchange(PendingPlace, false);
+			next.Declared      = std::move(PendingDeclared);
 			if (!next.SuggestChange.isEmpty()) {
 				next.ContextFile = next.SuggestChange;
 			}
@@ -1485,6 +1498,7 @@ namespace bpr::qt {
 			}
 		}
 		PendingKeepsField = false;
+		PendingDeclared.clear();
 		PendingQuestion.reset();
 		PendingAbout.reset();
 		PendingName.clear();
@@ -1725,7 +1739,207 @@ namespace bpr::qt {
 		aSlots.AfterReply->addWidget(fix);
 		aTurn.FixBox = fix;
 		show_fix(aTurn);
+		// [[BPR-2227]], RFC-BPR-0129. Each Feature block of the answer is
+		// its own box, named and with its action; under the answer, what a
+		// declared block lacks.
+		if (aSlots.Reader != nullptr) {
+			aSlots.Reader->set_code_block_dresser([this, serial = aTurn.Serial](const core::markdown_fenced_code& aFence) { return dress_feature_block(serial, aFence); });
+		}
+		auto* const featureNote = new QLabel{ reply };
+		featureNote->setObjectName(QStringLiteral("agentTurnFeatureNote"));
+		featureNote->setTextFormat(Qt::PlainText);
+		featureNote->setForegroundRole(QPalette::PlaceholderText);
+		featureNote->setWordWrap(true);
+		featureNote->hide();
+		aSlots.AfterReply->addWidget(featureNote);
+		aTurn.FeatureNote = featureNote;
+		show_feature_note(aTurn);
 	}
+
+	namespace {
+		/// [[BPR-2227]]. Why a declared block unlocks nothing, as the line
+		/// under the answer says it.
+		[[nodiscard]] auto feature_block_problem_words(const core::feature_block_problem aProblem) -> QString
+		{
+			switch (aProblem) {
+			case core::feature_block_problem::none:
+			case core::feature_block_problem::undeclared:  return { };
+			case core::feature_block_problem::unclosed:    return agent_tab_view::tr("its block is never closed");
+			case core::feature_block_problem::empty:       return agent_tab_view::tr("its block is empty");
+			case core::feature_block_problem::bad_place:   return agent_tab_view::tr("its place does not read as a file and lines");
+			case core::feature_block_problem::no_place:    return agent_tab_view::tr("its block names no lines");
+			case core::feature_block_problem::not_a_patch: return agent_tab_view::tr("its block is not a unified diff");
+			}
+			return { };
+		}
+
+		[[nodiscard]] auto feature_label(const std::string_view aFeature) -> QString
+		{
+			const auto* const feature = core::find_prompt_feature(aFeature);
+			return feature != nullptr ? QString::fromUtf8(feature->Label.data(), static_cast<qsizetype>(feature->Label.size())) : QString::fromUtf8(aFeature.data(), static_cast<qsizetype>(aFeature.size()));
+		}
+
+		[[nodiscard]] auto place_words(const core::feature_block_place& aPlace) -> QString
+		{
+			return aPlace.First == aPlace.Last ? QStringLiteral("%1:%2").arg(QString::fromStdString(aPlace.Path)).arg(aPlace.First)
+											   : QStringLiteral("%1:%2\u2013%3").arg(QString::fromStdString(aPlace.Path)).arg(aPlace.First).arg(aPlace.Last);
+		}
+
+		/// What a block's press has made: 0 offered, 1 under way, 2 kept,
+		/// 3 refused.
+		constexpr auto block_offered = 0;
+		constexpr auto block_working = 1;
+		constexpr auto block_kept    = 2;
+		constexpr auto block_refused = 3;
+	} // namespace
+
+	void agent_tab_view::show_feature_note(turn& aTurn)
+	{
+		if (aTurn.FeatureNote == nullptr) {
+			return;
+		}
+		auto lines = QStringList{ };
+		// Only once the answer has ended: a block still arriving is not missing.
+		if (aTurn.Done && aTurn.Outcome == core::agent_turn_outcome::answered) {
+			for (const auto& missing : aTurn.Blocks.Missing) {
+				const auto unread = std::ranges::find_if(aTurn.Blocks.Blocks, [&missing](const core::feature_block& aBlock) { return aBlock.Feature == missing && aBlock.Declared; });
+				lines << (unread != aTurn.Blocks.Blocks.end() ? tr("The agent's %1 could not be used: %2.").arg(feature_label(missing), feature_block_problem_words(unread->Problem))
+															  : tr("The agent gave no %1.").arg(feature_label(missing)));
+			}
+		}
+		for (const auto& [index, state] : aTurn.BlockStates) {
+			if (state.first == block_refused && index < aTurn.Blocks.Blocks.size()) {
+				const auto& block = aTurn.Blocks.Blocks[index];
+				lines << (block.Place ? tr("%1 at %2 not kept: %3").arg(feature_label(block.Feature), place_words(*block.Place), state.second) : tr("%1 not kept: %2").arg(feature_label(block.Feature), state.second));
+			}
+		}
+		aTurn.FeatureNote->setText(lines.join(QLatin1Char{ '\n' }));
+		aTurn.FeatureNote->setAccessibleName(aTurn.FeatureNote->text());
+		aTurn.FeatureNote->setVisible(!lines.isEmpty());
+	}
+
+	auto agent_tab_view::dress_feature_block(const std::uint64_t aSerial, const core::markdown_fenced_code& aFence) -> std::optional<markdown_code_block_dress>
+	{
+		const auto found = std::ranges::find(Turns, aSerial, &turn::Serial);
+		if (found == Turns.end() || !found->Done || found->Blocks.Blocks.empty()) {
+			return std::nullopt;
+		}
+		const auto body  = found->Body.toStdString();
+		const auto by    = core::feature_blocks_by_fence(found->Blocks, core::scan_markdown_fenced_code(body));
+		const auto index = aFence.Ordinal < by.size() ? by[aFence.Ordinal] : std::nullopt;
+		if (!index) {
+			return std::nullopt;
+		}
+		const auto& block = found->Blocks.Blocks[*index];
+		// AC15: a block its request did not declare, or one that does not
+		// read, is plain code with no action.
+		if (block.Action == core::feature_block_action::none) {
+			return std::nullopt;
+		}
+		auto       dress = markdown_code_block_dress{ .Title = feature_label(block.Feature), .Place = block.Place ? place_words(*block.Place) : QString{ } };
+		const auto state = found->BlockStates.contains(*index) ? found->BlockStates.at(*index) : std::pair{ block_offered, QString{ } };
+		if (block.Action == core::feature_block_action::copy_patch) {
+			// Q4: Apply waits for a folder the app may write to; the box's
+			// Copy copies the patch.
+			const auto why = QString::fromUtf8(core::proposed_fix_apply_refusal().data(), static_cast<qsizetype>(core::proposed_fix_apply_refusal().size()));
+			dress.Actions.push_back({ .Text = tr("Apply"), .Tip = why, .ObjectName = QStringLiteral("agentFeatureBlockApply"), .Enabled = false });
+			return dress;
+		}
+		if (!FeatureBlockDispatch) {
+			return dress;
+		}
+		const auto keep   = press_keep(*found, block);
+		const auto local  = keep && keep->Kind == core::keep_kind::local;
+		auto       text   = local ? tr("Keep local") : block.Action == core::feature_block_action::draft_suggestion ? tr("Draft suggestion")
+																													: tr("Draft comment");
+		auto       tip    = local ? tr("Keeps it as a Local comment on this computer. Nothing is sent.")
+			: block.Place         ? tr("Drafts it at %1. Nothing is posted until you publish.").arg(place_words(*block.Place))
+								  : tr("Drafts it where this answer would be drafted. Nothing is posted until you publish.");
+		auto       usable = keep.has_value();
+		if (!keep) {
+			// Nothing here takes it: offered, struck, saying why.
+			tip = tr("Nothing here takes a draft of it. Copy it instead.");
+		} else if (state.first == block_working) {
+			text   = local ? tr("Keeping\u2026") : tr("Drafting\u2026");
+			usable = false;
+		} else if (state.first == block_kept) {
+			text   = local ? tr("Kept") : tr("Drafted");
+			tip    = local ? tr("Kept as a Local comment.") : tr("Drafted. Find it in Comments.");
+			usable = false;
+		}
+		dress.Actions.push_back({ .Text       = text,
+								  .Tip        = tip,
+								  .ObjectName = QStringLiteral("agentFeatureBlockKeep"),
+								  .Enabled    = usable,
+								  .Press      = [this, aSerial, at = *index] { press_feature_block(aSerial, at); } });
+		return dress;
+	}
+
+	auto agent_tab_view::press_keep(const turn& aTurn, const core::feature_block& aBlock) const -> std::optional<core::keep_choice>
+	{
+		// RFC-BPR-0127's rule over what the host says of the block's place:
+		// a line of the pull request takes a draft; with no place, the
+		// answer's own draft place does.
+		auto facts = core::keep_facts{ };
+		if (aBlock.Place) {
+			auto finding            = core::agent_finding{ };
+			finding.Path            = aBlock.Place->Path;
+			finding.Lines           = core::line_span{ .Begin = aBlock.Place->First - 1U, .End = aBlock.Place->Last };
+			facts.LineTakesDraft    = FindingPlaceable ? FindingPlaceable(finding) : true;
+			facts.FileInPullRequest = facts.LineTakesDraft;
+		} else {
+			facts.ThreadReply = !(aTurn.DraftTarget && aTurn.DraftTarget->Local);
+		}
+		return core::feature_block_keep(aBlock, facts);
+	}
+
+	void agent_tab_view::press_feature_block(const std::uint64_t aSerial, const std::size_t aBlock)
+	{
+		const auto found = std::ranges::find(Turns, aSerial, &turn::Serial);
+		if (found == Turns.end() || aBlock >= found->Blocks.Blocks.size() || !FeatureBlockDispatch) {
+			return;
+		}
+		const auto& block = found->Blocks.Blocks[aBlock];
+		const auto  keep  = press_keep(*found, block);
+		if (!keep || (found->BlockStates.contains(aBlock) && found->BlockStates.at(aBlock).first != block_refused)) {
+			return;
+		}
+		auto request = agent_feature_block_request{ .Feature = block.Feature, .Text = QString::fromStdString(block.Text), .Place = block.Place, .Keep = *keep };
+		if (block.Action == core::feature_block_action::draft_suggestion) {
+			// A Suggested change is a draft comment's suggestion at its lines.
+			auto body = block.Text;
+			if (!body.ends_with('\n')) {
+				body += '\n';
+			}
+			request.Text = QString::fromStdString("```suggestion\n" + body + "```");
+		}
+		request.DraftKey           = found->DraftTarget ? found->DraftTarget->Key : std::string{ };
+		found->BlockStates[aBlock] = { block_working, QString{ } };
+		if (auto* const reader = reader_of(*found)) {
+			reader->redress_code_blocks();
+		}
+		FeatureBlockDispatch(request, [this, aSerial, aBlock, alive = QPointer<agent_tab_view>{ this }](const bool aKept, const QString& aWhy) {
+			if (alive == nullptr) {
+				return;
+			}
+			const auto again = std::ranges::find(Turns, aSerial, &turn::Serial);
+			if (again == Turns.end()) {
+				return;
+			}
+			again->BlockStates[aBlock] = { aKept ? block_kept : block_refused, aWhy };
+			if (auto* const reader = reader_of(*again)) {
+				reader->redress_code_blocks();
+			}
+			show_feature_note(*again);
+		});
+	}
+
+	auto agent_tab_view::turn_feature_note(const std::size_t aTurn) const -> QLabel*
+	{
+		return aTurn < Turns.size() && Turns[aTurn].FeatureNote != nullptr && !Turns[aTurn].FeatureNote->isHidden() ? Turns[aTurn].FeatureNote.data() : nullptr;
+	}
+
+	auto agent_tab_view::turn_declared_features(const std::size_t aTurn) const -> std::vector<std::string> { return aTurn < Turns.size() ? Turns[aTurn].Declared : std::vector<std::string>{ }; }
 
 	void agent_tab_view::show_fix(turn& aTurn)
 	{
@@ -2350,14 +2564,21 @@ namespace bpr::qt {
 		const auto body = report ? summary : aTurn.AnswerText;
 		// RFC-BPR-0130 stage 5. The transcript's reader shows it, under the
 		// turn's identity, as tall as it reads.
-		aTurn.Body        = LineNavigate && LineResolve ? agent_markdown_with_reference_links(body, LineResolve(), aTurn.ContextFile) : body;
-		aTurn.BodyKey     = "agent-turn-" + std::to_string(aTurn.Serial) + (report ? "-summary" : "");
-		aTurn.BodyEmpty   = body.isEmpty();
+		aTurn.Body      = LineNavigate && LineResolve ? agent_markdown_with_reference_links(body, LineResolve(), aTurn.ContextFile) : body;
+		aTurn.BodyKey   = "agent-turn-" + std::to_string(aTurn.Serial) + (report ? "-summary" : "");
+		aTurn.BodyEmpty = body.isEmpty();
+		// [[BPR-2227]]. The answer's Feature blocks, as its request declared
+		// them; the reader dresses each from these.
+		aTurn.Blocks      = core::read_feature_blocks(answer, aTurn.Declared);
 		const auto serial = aTurn.Serial;
 		present_transcript();
 		if (const auto at = turn_of(serial)) {
 			Transcript->refresh_reply(*at);
 			place_report_findings(*at);
+			if (auto* const reader = reader_of(Turns[*at])) {
+				reader->redress_code_blocks();
+			}
+			show_feature_note(Turns[*at]);
 		}
 	}
 
@@ -2965,6 +3186,7 @@ namespace bpr::qt {
 			.Name      = QString::fromStdString(offer.Label),
 			.Subject   = core::suggested_subject_of(offer.Subject),
 			.Review    = offer.Result == core::prompt_result::findings_report,
+			.Result    = offer.Result,
 			.Expansion = text,
 		};
 		const auto toEnd = [composer] {
@@ -5552,6 +5774,11 @@ namespace bpr::qt {
 			// request rather than refused after the press.
 			LastQuestion = core::decide_agent_question(core::agent_question_facts{ .ConversationAttached = facts.ConversationAttached });
 		}
+		// [[BPR-2227]], RFC-BPR-0129 (AC03). A suggested prompt's Result goes
+		// with it, so its contract rides the turn.
+		if (LastQuestion && SendingMacro) {
+			LastQuestion->Result = SendingMacro->Result;
+		}
 		Released = release_outcome::sent;
 		send_question(Composer->toPlainText());
 		if (drafted) {
@@ -5743,6 +5970,7 @@ namespace bpr::qt {
 		const auto placing = SendingPlace || PendingPlace;
 		PendingPlace       = false;
 		// Refused: the question stays in the field, and no turn waits for it.
+		PendingDeclared.clear();
 		PendingQuestion.reset();
 		PendingAbout.reset();
 		PendingDraftTarget.reset();

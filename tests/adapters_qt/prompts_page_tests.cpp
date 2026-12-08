@@ -258,7 +258,11 @@ namespace {
 			static_cast<void>(title);
 			page.select("agent-tab.what-could-break");
 			settle();
-			expect(box->isVisibleTo(&page) && page.findChild<QPlainTextEdit*>(QStringLiteral("promptsResultText")) == nullptr, "a Report has no report format of its own to show");
+			// [[BPR-2227]] (AC03). A Report's own contract is sent with it, so a
+			// prompt whose text says nothing of its form still answers in it.
+			const auto* const reportContract = page.findChild<QPlainTextEdit*>(QStringLiteral("promptsResultText"));
+			expect(box->isVisibleTo(&page) && reportContract != nullptr && reportContract->toPlainText().startsWith(QStringLiteral("Result: Report (bpr.result.report).")) && reportContract->isReadOnly(),
+				   "a Report shows its Result's own contract, read-only");
 			toggle->setChecked(false);
 			settle();
 		}
@@ -884,12 +888,14 @@ namespace {
 		expect(has(core::prompt_request_class::feature_contract, core::suggested_comment_feature)
 				   && std::ranges::count(page.sent_request().Parts, std::string{ core::suggested_comment_feature }, &core::prompt_request_part::Name) == 1,
 			   "a named Feature's contract is added once");
-		expect(page.feature_note()->isVisibleTo(&page) && page.feature_note()->text().contains(QStringLiteral("/bpr:suggested-comment is named again")) && text->extraSelections().size() == 1,
+		// [[BPR-2227]]: the review prompt's own text names the Suggested
+		// comment already, so both added names are repeats.
+		expect(page.feature_note()->isVisibleTo(&page) && page.feature_note()->text().contains(QStringLiteral("/bpr:suggested-comment is named again")) && text->extraSelections().size() == 2,
 			   "the repeat is marked in the text and said under it");
 		const auto before = aHarness.Saves.size();
 		page.edit_selected([](core::prompt_macro& aMacro) { aMacro.Body.Template += " /bpr:nope"; });
 		settle();
-		expect(page.feature_note()->text().contains(QStringLiteral("/bpr:nope isn't a Feature")) && text->extraSelections().size() == 2, "an unknown name is marked");
+		expect(page.feature_note()->text().contains(QStringLiteral("/bpr:nope isn't a Feature")) && text->extraSelections().size() == 3, "an unknown name is marked");
 		// A run of typing saves when it pauses: wait for the pause to end.
 		tests::wait_for_state([&page] { return page.editor().Notice == core::prompt_edit_notice::unknown_feature; }, "the save after the pause is refused");
 		expect(aHarness.Saves.size() == before && status->text().contains(QStringLiteral("/bpr:nope")) && page.saved_text() == QStringLiteral("Not saved"), "saving is refused, naming it");

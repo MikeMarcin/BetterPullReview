@@ -63,14 +63,15 @@ namespace {
 	auto agent_tab_today(const std::optional<std::string>& aFile, const std::optional<prompt_line_range>& aLines) -> std::vector<today_offer>
 	{
 		auto       result = std::vector<today_offer>{ };
-		const auto offer  = [&result](const std::string& aText, const prompt_subject aSubject, const bool aReview) {
-			result.emplace_back(aText, aText, aSubject, aReview ? prompt_ask::review : prompt_ask::question, false);
+		const auto offer  = [&result](const std::string& aText, const prompt_subject aSubject, const bool aReview, const std::string& aSent = { }) {
+			result.emplace_back(aText, aSent.empty() ? aText : aSent, aSubject, aReview ? prompt_ask::review : prompt_ask::question, false);
 		};
 		offer("Review this pull request", prompt_subject::pull_request, true);
 		if (aFile) {
 			offer("Review " + *aFile, prompt_subject::open_file, true);
 		}
-		offer("What could this change break?", prompt_subject::pull_request, false);
+		// [[BPR-2227]]: its text names the Suggested change it may write.
+		offer("What could this change break?", prompt_subject::pull_request, false, "What could this change break? Show a small exact fix as /bpr:suggested-change.");
 		if (aLines && aFile) {
 			const auto [first, last] = *aLines;
 			offer(first == last ? "Explain " + *aFile + " line " + std::to_string(first)
@@ -84,7 +85,8 @@ namespace {
 	{
 		auto result = std::vector<today_offer>{ };
 		for (const std::string text : { "Summarize this conversation", "Is the concern raised here right?", aReplies ? "Draft a reply to this conversation" : "Explain the code this comment is on" }) {
-			result.emplace_back(text, text, prompt_subject::conversation, prompt_ask::question, false);
+			// [[BPR-2227]]: Draft a reply names the Suggested comment it writes.
+			result.emplace_back(text, text == "Draft a reply to this conversation" ? text + " as /bpr:suggested-comment." : text, prompt_subject::conversation, prompt_ask::question, false);
 		}
 		return result;
 	}
@@ -532,10 +534,11 @@ namespace {
 		// routine good work in the summary; a flag-off path that matches the
 		// base goes unmentioned; an unpinned flag in a test is no finding.
 		// The text moved, so an edited copy of revision 1 is Outdated.
+		// [[BPR-2227]] (AC08). Each names the Features it writes, so revision 3.
 		const auto shipped = shipped_prompt_macros();
 		for (const auto* const id : { "agent-tab.review-pull-request", "agent-tab.review-open-file", "commits.review" }) {
 			const auto found = std::ranges::find_if(shipped, [id](const prompt_builtin& aBuiltin) { return aBuiltin.Macro.Id == id; });
-			expect(found != shipped.end() && found->Revision == 2U, std::string{ id } + " is at shipped revision 2");
+			expect(found != shipped.end() && found->Revision == 3U, std::string{ id } + " is at shipped revision 3");
 			if (found == shipped.end()) {
 				continue;
 			}

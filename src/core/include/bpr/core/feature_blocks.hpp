@@ -2,6 +2,7 @@
 #define BPR_SRC_CORE_INCLUDE_BPR_CORE_FEATURE_BLOCKS_HPP
 
 #include "bpr/core/local_comment.hpp"
+#include "bpr/core/markdown_code.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -126,6 +127,13 @@ namespace bpr::core {
 	/// block (`decide_keep`'s rule over the host's facts about its place),
 	/// or none for a block that unlocks no draft.
 	[[nodiscard]] auto feature_block_keep(const feature_block& aBlock, const keep_facts& aFacts) noexcept -> std::optional<keep_choice>;
+
+	/// \brief [[BPR-2227]]. Which of `aBlocks` each fenced block a reader
+	/// drew of `aFences` is, by the fence's ordinal: the k-th fence whose
+	/// info string names a Feature's block is that Feature's k-th block when
+	/// its text is the block's. A fence that is no Feature block, or whose
+	/// text differs, is none, and shows as plain code.
+	[[nodiscard]] auto feature_blocks_by_fence(const feature_blocks& aBlocks, std::span<const markdown_fenced_code> aFences) -> std::vector<std::optional<std::size_t>>;
 } // namespace bpr::core
 
 #endif // BPR_SRC_CORE_INCLUDE_BPR_CORE_FEATURE_BLOCKS_HPP

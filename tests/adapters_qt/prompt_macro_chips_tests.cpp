@@ -266,9 +266,24 @@ namespace {
 			const auto  was  = today(label, subject, review, context, tab.lines_attached());
 			// [[BPR-2219]]. A review chip is shown by its name and sends its
 			// body: its instructions, which open with the name.
-			const auto text = review ? send.Text.starts_with(label.toStdString() + " as a careful colleague would") && send.Text.find("Sections, in this order") != std::string::npos : send.Text == was.first;
-			expect(text && send.Question == was.second && send.Action.entry_point() == was.second->EntryPoint, "AC05 the request equals today's, byte for byte: " + label.toStdString());
-			expect(send.SkillText == std::optional<std::string>{ "" }, "AC05 a built-in's own text names no skill, as today");
+			// [[BPR-2227]]. What could this change break? names the Suggested
+			// change it may write, and every prompt's Result rides its question.
+			const auto breaks = label == QStringLiteral("What could this change break?");
+			const auto words  = breaks ? was.first + " Show a small exact fix as /bpr:suggested-change." : was.first;
+			const auto text   = review ? send.Text.starts_with(label.toStdString() + " as a careful colleague would") && send.Text.find("Sections, in this order") != std::string::npos : send.Text == words;
+			auto       asked  = send.Question;
+			if (asked) {
+				asked->Result.reset();
+			}
+			expect(text && asked == was.second && send.Action.entry_point() == was.second->EntryPoint, "AC05 the request equals today's, byte for byte: " + label.toStdString());
+			const auto result = review ? core::prompt_result::findings_report : breaks ? core::prompt_result::report
+																					   : core::prompt_result::answer;
+			expect(send.Question && send.Question->Result == std::optional{ result }, "the prompt's Result rides its question: " + label.toStdString());
+			// [[BPR-2227]]: no skill, as today; the Features its row names ride
+			// with its own text's references.
+			const auto references = review ? std::string{ "/bpr:suggested-comment /bpr:suggested-change" } : breaks ? std::string{ "/bpr:suggested-change" }
+																													: std::string{ };
+			expect(send.SkillText == std::optional{ references }, "AC05 a built-in's own text names no skill, only its Features: " + label.toStdString() + " skill text=" + send.SkillText.value_or("<none>"));
 		}
 
 		// A conversation: today's four, the reply only where one can be written.
@@ -282,7 +297,7 @@ namespace {
 		expect(tab.suggestions() == QStringList{ QStringLiteral("Summarize this conversation"), QStringLiteral("Is the concern raised here right?"), QStringLiteral("Draft a reply to this conversation") }, "AC05 a thread's chips");
 		aHarness.field().clear();
 		click(*aHarness.chip(QStringLiteral("Draft a reply to this conversation")), Qt::NoModifier);
-		expect(aHarness.Sends.back().Text == "Draft a reply to this conversation" && aHarness.Sends.back().Question && aHarness.Sends.back().Question->Subject == core::agent_question_subject::conversation
+		expect(aHarness.Sends.back().Text == "Draft a reply to this conversation as /bpr:suggested-comment." && aHarness.Sends.back().Question && aHarness.Sends.back().Question->Subject == core::agent_question_subject::conversation
 				   && aHarness.Sends.back().Question->EntryPoint == core::agent_entry_point::ask_about_conversation,
 			   "AC05 a conversation chip asks about the conversation, as today");
 		chip.Replies = false;

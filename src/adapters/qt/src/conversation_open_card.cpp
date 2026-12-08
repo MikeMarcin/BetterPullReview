@@ -4227,9 +4227,10 @@ namespace bpr::qt {
 		}
 	}
 
-	void open_thread_card::bind_enhance(enhance_dispatch aDispatch, enhance_cancel aCancel, enhance_decided aDecided)
+	void open_thread_card::bind_enhance(enhance_dispatch aDispatch, enhance_cancel aCancel, enhance_decided aDecided, enhance_prompts aPrompts)
 	{
 		if (Enhance != nullptr) {
+			Enhance->set_prompts(std::move(aPrompts));
 			Enhance->set_dispatch(std::move(aDispatch), std::move(aCancel), std::move(aDecided));
 		}
 	}

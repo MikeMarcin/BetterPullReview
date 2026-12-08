@@ -848,7 +848,10 @@ namespace bpr::core {
 	{
 		auto choices = std::vector<prompt_result>{ };
 		for (const auto& entry : prompt_results()) {
-			if (entry.Result == aMacro.Body.Result || prompt_result_allowed(aMacro.Place, aMacro.Body.Subject, entry.Result)) {
+			// [[BPR-2227]]. A flow's Result (Rewrite text) is a person's own
+			// prompt's to choose; a shipped prompt keeps to those its place opens.
+			const auto authorable = aMacro.BuiltIn ? prompt_result_allowed(aMacro.Place, aMacro.Body.Subject, entry.Result) : prompt_result_authorable(aMacro.Place, aMacro.Body.Subject, entry.Result);
+			if (entry.Result == aMacro.Body.Result || authorable) {
 				choices.push_back(entry.Result);
 			}
 		}

@@ -400,6 +400,16 @@ namespace bpr::app {
 		Window->set_enhance_dispatch([this](qt::enhance_request aRequest) { request_enhancement(std::move(aRequest)); },
 									 [this](const std::uint64_t aRequest) { cancel_enhancement(aRequest); },
 									 [this](const std::uint64_t aRequest, const bool aKept) { count_enhancement(aRequest, aKept); });
+		// [[BPR-2227]], RFC-BPR-0129 (AC14). Enhance offers the shipped prompt
+		// and then each of the reviewer's own with Rewrite text, as core lists
+		// them, read at each press.
+		Window->set_enhance_prompts([this] {
+			auto offered = std::vector<qt::enhance_prompt>{ };
+			for (const auto& choice : core::flow_prompt_choices(core::prompt_flow::enhance, core::prompt_set_for_repository(PromptMacroSet, prompt_repository()).macros())) {
+				offered.push_back({ .Id = choice.Shipped ? std::string{ } : choice.Id, .Name = QString::fromStdString(choice.Name) });
+			}
+			return offered;
+		});
 		if (Window->review_editor() != nullptr) {
 			Window->review_editor()->set_workshop_dispatch(
 				[this](qt::comment_workshop_request aRequest) {
@@ -1751,6 +1761,34 @@ namespace bpr::app {
 	#if defined(BPR_BUILD_TESTING)
 				// [[BPR-2179]] look prompts-v002: a fresh profile starts with
 				// two prompts of the reviewer's own whose conditions nest.
+				// [[BPR-2227]] look feature-blocks: chips whose Fixture-agent
+				// answers carry each Feature block, and a second Rewrite text
+				// prompt, which Enhance offers and no chat does.
+				if (!Closing && FeatureBlocksLook && !PromptExamplesSeeded && aProjection.Loaded && aProjection.Readable && aProjection.Revision == 0U) {
+					PromptExamplesSeeded = true;
+					auto       macros    = aProjection.Set.macros();
+					auto       surfaces  = aProjection.Set.Surfaces;
+					const auto chip      = [&macros, &surfaces](std::string aId, std::string aName, std::string aTemplate) {
+						auto macro          = core::prompt_macro{ .Id = std::move(aId), .Place = core::prompt_place::agent_tab };
+						macro.Body.Name     = std::move(aName);
+						macro.Body.Template = std::move(aTemplate);
+						macros.push_back(macro);
+						static_cast<void>(core::place(surfaces, macros, macro.Id, core::prompt_surface::pull_request_chips));
+					};
+					chip("own.look-every-block", "Every Feature block", "Where should the resize clamp the height? /bpr:suggested-comment /bpr:suggested-change /bpr:proposed-fix");
+					chip("own.look-left-out", "A block left out", "Answer briefly and leave out the blocks. /bpr:suggested-comment");
+					chip("own.look-malformed", "Malformed blocks", "Answer with malformed blocks. /bpr:suggested-comment /bpr:suggested-change /bpr:proposed-fix");
+					chip("own.look-undeclared", "An undeclared block", "Answer with an undeclared block.");
+					auto formal          = core::prompt_macro{ .Id = "own.look-make-formal", .Place = core::prompt_place::agent_tab };
+					formal.Body.Name     = "Make it formal";
+					formal.Body.Template = "Rewrite the text in a formal register. Keep its meaning and its label.";
+					formal.Body.Result   = core::prompt_result::rewrite_text;
+					macros.push_back(formal);
+					auto document     = core::prompt_edit_document_of(aProjection.Set);
+					document.Library  = std::move(macros);
+					document.Surfaces = std::move(surfaces);
+					PromptMacros->save(core::prompt_macro_differences_of(core::shipped_prompt_macros(), document), aProjection.Revision);
+				}
 				if (!Closing && PromptExamplesLook && !PromptExamplesSeeded && aProjection.Loaded && aProjection.Readable && aProjection.Revision == 0U) {
 					PromptExamplesSeeded = true;
 					using core::prompt_fact;
