@@ -134,6 +134,11 @@ namespace bpr::app {
 				// of this pull request's threads, composed a moment ago.
 				if (const auto observed = observe_read_state(); observed.has_value()) {
 					activity.UnseenComments = observed->UnreadPosts;
+				} else if (sameBaseline && QueueActivity.has_value() && QueueActivity->Ref == observation.Ref) {
+					// [[BPR-2541]]. A refresh whose read state is not composed
+					// yet keeps the count Home shows rather than zero it; the
+					// read state's own load updates it (refresh_queue_unseen).
+					activity.UnseenComments = QueueActivity->Activity.UnseenComments;
 				}
 				QueueActivity = queue_activity_fact{
 					.Session     = session,

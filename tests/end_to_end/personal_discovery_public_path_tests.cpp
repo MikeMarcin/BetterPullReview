@@ -532,8 +532,33 @@ try {
 			expect(!markAll->isEnabled(), "my own comment is not unread to me");
 			replyWhileOpen(true)();
 			wait_for_state([&] { const auto item = queue_item(*windowA, 4001); return item && item->Facts.UnseenComments == 1U; }, "Home hears of someone else's new reply while it is open", diagnose);
+			// RFC-BPR-0136 ([[BPR-2541]]). The window learns the reply is unread
+			// from its own read of the conversation, which a slow host answers
+			// after Home hears of it: wait for Mark all read to be offered.
+			wait_for_state([&] { return markAll->isEnabled(); }, "the window shows someone else's new reply as unread", diagnose);
 			settle();
 			expect(queue_item(*windowA, 4001)->Facts.UnseenComments == 1U && markAll->isEnabled(), "and it stays the one unread comment");
+			// [[BPR-2541]]. Product race, found under the hostile profile's
+			// jitter: a refresh accepted while the conversation's read state
+			// was being read again told Home the pull request had nothing
+			// unseen, and Home dropped the unread reply. Held here, the read
+			// state cannot be read again until the refresh has been told to
+			// Home; Home keeps the count it had.
+			auto releaseLedger = app::detail::github_application_fixture_access::hold_review_ledger_effects(*owner);
+			expect(static_cast<bool>(releaseLedger), "the read state's lane can be held across a refresh");
+			const auto before = app::detail::github_application_fixture_access::window_read_progress(*owner).Snapshot;
+			windowA->github_refresh_action()->trigger();
+			wait_for_state([&] {
+				const auto progress = app::detail::github_application_fixture_access::window_read_progress(*owner);
+				return progress.Snapshot != before && !progress.Reading && app::detail::github_application_fixture_access::queue_notification_evidence(*owner).QueueQuiescent;
+			},
+						   "a refresh with nothing new is accepted and told to Home while the read state is held", diagnose);
+			settle();
+			expect(queue_item(*windowA, 4001)->Facts.UnseenComments == 1U, "a refresh that cannot read the read state keeps Home's unread count");
+			releaseLedger();
+			wait_for_state([&] { return app::detail::github_application_fixture_access::review_ledger_settled(*owner); }, "the read state is read again", diagnose);
+			settle();
+			expect(queue_item(*windowA, 4001)->Facts.UnseenComments == 1U && markAll->isEnabled(), "and once it is, the count is still the one unread comment");
 		});
 		// Opening and closing it again does not unsay it: it is still unread.
 		openAndClose({ });
