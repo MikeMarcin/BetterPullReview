@@ -36,3 +36,14 @@ Remaining:
 
 - In the composed application, Edit on a draft reply made with Make draft opens an empty Reply field: `begin_thread_bound_reply` (src/app/src/github_application/window_review_drafts.cpp) returns early on the editor's still-held thread reply draft, so the draft reply's words never load. A composed undo/redo check (typing, Undo, Redo, saves) was written and failed there at "Edit opens the draft reply's words in the Reply field" (editor empty, no shown draft); it was withdrawn rather than committed failing. Fix the held-draft early return (src/app: reseal the digests in tests/end_to_end/application_review_round_trip_composition_contract.cmake), then restore the check.
 - Then the owner look: a frozen build on a fixture with a draft reply in a thread, one candidate for "reads as my comment" and one for undo/redo.
+
+## Coordinator note (2026-12-07)
+
+The drawn-as-my-post change (`2e78b3f89` on the lane branch
+`worktree-agent-a7e9e4062672f3e08`, kept as tag `keep/bpr-2174-draft-reply`)
+was **not landed on main**: in the full app its Edit opened an empty Reply
+field (`begin_thread_bound_reply` returns early while the editor holds the
+earlier thread reply draft). Main still shows the folded "Draft reply"
+field. Next round: re-apply that change together with the Edit fix and the
+end-to-end undo/redo check. Revisions named above for this card refer to
+the lane branch, not main.
