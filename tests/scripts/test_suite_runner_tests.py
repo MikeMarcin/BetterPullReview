@@ -233,6 +233,14 @@ if name == 'cleanup': (root/'fixture').unlink()
             suite.select_profile(["core_diff_compute"], "hostile", [], [])
         self.assertEqual(suite.validate_request("hostile", [], [])["requested"], "hostile")
 
+    def test_hostile_profile_leaves_out_disabled_classified_rows(self):
+        manifest = {"tests": [
+            {"name": "qt_a_scale_100", "properties": [{"name": "TIMEOUT", "value": 120}]},
+            {"name": "qt_a_scale_100_wide", "properties": [{"name": "DISABLED", "value": True}]},
+            {"name": "application_b_public_path"},
+        ]}
+        self.assertEqual(suite.disabled_rows(manifest), {"qt_a_scale_100_wide"})
+
     def test_stressed_run_sets_its_environment_and_stops_only_its_own_workers(self):
         conditions = suite.stress_conditions(time_scale=2, contend=2, jitter_seed=11)
         before = os.environ.get("BPR_TEST_JITTER_SEED")

@@ -131,6 +131,12 @@ def validate_command_owned_row(row: dict, props: dict, root: Path = ROOT) -> Non
 EXCLUSIVE_ROW_BUILD_JOBS = 8
 
 
+def disabled_rows(manifest: dict) -> set[str]:
+    """The manifest's rows carrying CTest's DISABLED property."""
+    return {row["name"] for row in manifest["tests"]
+            if any(prop["name"] == "DISABLED" and prop["value"] for prop in row.get("properties", []))}
+
+
 def validate_schedule(manifest: dict) -> None:
     """Keep exclusive courses alone; admit only declared isolated correctness."""
     for row in manifest["tests"]:
@@ -650,6 +656,12 @@ def run_locked_suite(preset: str, jobs: int, output: Path, ctest: str, root: Pat
         group["tests"] = [name for name in group["tests"] if name not in included]
     selection["omitted_heavy"] = [group for group in selection["omitted_heavy"] if group["tests"]]
     expected = [name for name in selection["selected"] if tests_regex is None or re.search(tests_regex, name)]
+    if profile == "hostile":
+        # RFC-BPR-0136. A row DISABLED as a classified defect (each names its
+        # remedy card in tests/) is left out and listed, not run as a skip.
+        disabled = disabled_rows(selected)
+        selection["excluded_disabled"] = [name for name in expected if name in disabled]
+        expected = [name for name in expected if name not in disabled]
     if not expected:
         raise ValueError("The selected CTest preset contains no tests")
     priority = failure_priority(selected, expected, preset, failures_first) if failures_first is not None else None

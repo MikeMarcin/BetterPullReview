@@ -35,7 +35,7 @@ which each budget breaks:
 | 105% | Settings sideways scrolling: Review page cards (Finish review, Opening, Reading behaviour; 4 px over) and the Appearance theme preview strip (10 px) | Layout defect: fixed card and strip minimums sized to macOS text |
 | 110% | Review-bar and title-row word budgets at 1280, 1366 and 1460; the strip's file position; folded review bar naming the comparison; compact Home art (2 checks) | Layout defect: the review bar and title row hold word budgets that only macOS metrics meet |
 | 115% | Mode names beside a long repository at 1600; "Approve or comment…" and its narrowing to "Approve…"; drawer splitter drag and reopened width | Layout defect, except the negative control below |
-| 115% | "negative control: left-aligned text in the reserved counter slot fails the spacing bound" | Test artifact, not a layout defect: the control's 12 px gap assumes macOS text width, so wider text makes the deliberately bad layout pass the bound it must fail |
+| 115% | "negative control: left-aligned text in the reserved counter slot fails the spacing bound" | Test artifact over a layout defect: with the wider font the review bar drops its positions at 1280, so each label is sized to its bare name and the control had no reserved slot to measure. The control now first checks "at 1280 the review bar reserves each position's four-digit slot, the negative control's precondition", which names the real defect (BPR-2546) |
 | 125% | "at 1600 every mode keeps its name and key beside the long title"; the full-screen MacBook Pro width; Settings overflow on Home & queue (queue filter row, minimum 418 against 566), Comments, Agents & context | Layout defect |
 
 The six Windows 0.5.5 failures (`qt_workbench_title_row_scale_*` /
@@ -44,10 +44,7 @@ long title") reproduce on macOS at 125% at every scale: a layout defect,
 the title row's mode-name budget sized to macOS font metrics, not a Windows
 font fault.
 
-Pending the owner: the remedy for these defects (title row, review bar,
-Settings and Home layout, which is visual work needing looks) or follow-up
-cards; and whether the failing `_wide` rows land now (main's suite would
-fail nine rows) or land disabled with a reason until the remedy.
+Remedies (coordinator, 2026-12-07, reserving BPR-2546..2549): [[BPR-2546]] the title row and review bar (with the six Windows failures and the negative control's precondition), [[BPR-2547]] the Settings pages and theme strip, [[BPR-2548]] compact Home, [[BPR-2549]] Compose review's words and the drawer. Each ends in an owner look. The nine `_wide` rows land `DISABLED`, each loop's comment naming its remedy card, and `--profile hostile` leaves disabled rows out (`excluded_disabled` in `selection.json`).
 
 Wider than the nine rows: the first `--profile hostile` run (seed
 766395317) stretched every row to 125%, and these plain Qt scale rows
@@ -63,4 +60,4 @@ failed with it and pass without it (same seed, time scale 3, two workers):
 `application_home_oversized`, `application_release_maintenance` and
 `application_agent_steer_sent`. They have no `_wide` row and are not yet
 classified one by one; the same rule calls each a layout defect unless its
-check is a test artifact like the negative control.
+check is a test artifact. The Home, Compose review and drawer rows are carried by [[BPR-2548]] and [[BPR-2549]]; `qt_agent_report_summary_scale_*`, `qt_release_maintenance_scale_*`, `qt_epoch_comparison_scale_*`, `qt_profile_data_reset_views_scale_{125,200}`, `qt_commit_filter_view_scale_{100,200}`, `application_setup_destination_public_path`, `application_open_pull_request_activity_public_path`, `application_release_maintenance_public_path` and `application_agent_steer_sent_public_path` have no remedy card yet and are outside AC05's nine rows.

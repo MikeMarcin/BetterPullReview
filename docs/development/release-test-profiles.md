@@ -157,7 +157,10 @@ release hosts have shown and a Mac does not:
 python3 scripts/run_test_suite.py --preset dev --profile hostile --jobs 4 --output-dir /absolute/new-hostile
 ```
 
-The profile refuses groups and scopes. The same conditions apply to any
+The profile refuses groups and scopes. A row CTest marks `DISABLED` is a
+classified defect waiting on the remedy card its `tests/` comment names (the
+`_wide` rows until BPR-2546 to BPR-2549 land); the profile leaves it out and
+lists it in `selection.json` as `excluded_disabled`. The same conditions apply to any
 selection through `--jitter-seed`, `--time-scale`, `--contend` and
 `--font-stretch`, so one course can run alone:
 

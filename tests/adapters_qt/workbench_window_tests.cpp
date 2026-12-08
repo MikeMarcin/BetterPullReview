@@ -6955,6 +6955,15 @@ namespace {
 		for (auto index = std::size_t{ 0 }; index < emptyLabels.size(); ++index) {
 			auto* const label   = emptyLabels[index];
 			const auto  aligned = label->alignment();
+			// RFC-BPR-0136 ([[BPR-2540]]). The control measures a reserved slot, so
+			// first the slot must be reserved: a bar that has dropped its positions
+			// sizes each label to its bare name, and the control would then report
+			// that layout defect as its own failure. With a wider font it does, at
+			// 1280 (BPR-2546).
+			const auto fourDigits = QFontMetricsF{ label->font() }.horizontalAdvance(
+				index == 0 ? QStringLiteral("File 1111 of 1111") : QStringLiteral("Changes 1111 of 1111"));
+			expect(label->contentsRect().width() + 1.0 >= fourDigits,
+				   "at 1280 the review bar reserves each position's four-digit slot, the negative control's precondition");
 			label->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
 			const auto oldGap = window.review_bar()->widgetForAction(arrows[index * 2])->x() - label->x() - navigation_label_ink_right(*label);
 			expect(oldGap > 12.0, "negative control: left-aligned text in the reserved counter slot fails the spacing bound");
