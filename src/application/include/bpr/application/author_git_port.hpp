@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <span>
 #include <stop_token>
 #include <string>
 #include <vector>
@@ -100,6 +101,29 @@ namespace bpr::application {
 		/// not in that commit or the index. Refused as bounds past `aMaximum`.
 		virtual auto read_blob(const std::string& aWorktree, const author_git_blob& aBlob, std::uint64_t aMaximum, std::stop_token aStop)
 			-> author_git_result<std::optional<std::vector<std::uint8_t>>> = 0;
+		/// \brief Several blobs, in order, in one or two runs of Git rather
+		/// than two each (owner, 2026-12-08: "slow to load"). Each is none
+		/// when `read_blob` would give none or refuse it. The answer may stop
+		/// short: it ends with the blob whose bytes take the total past
+		/// `aMaximumTotal`, and holds at least one when any is asked for.
+		virtual auto read_blobs(const std::string& aWorktree, std::span<const author_git_blob> aBlobs, const std::uint64_t aMaximum, const std::uint64_t aMaximumTotal, std::stop_token aStop)
+			-> author_git_result<std::vector<std::optional<std::vector<std::uint8_t>>>>
+		{
+			auto read  = std::vector<std::optional<std::vector<std::uint8_t>>>{ };
+			auto total = std::uint64_t{ 0U };
+			for (const auto& blob : aBlobs) {
+				if (total > aMaximumTotal) {
+					break;
+				}
+				auto one = read_blob(aWorktree, blob, aMaximum, aStop);
+				if (!one && one.error().Failure == author_git_failure::cancelled) {
+					return std::unexpected{ one.error() };
+				}
+				read.push_back(one ? std::move(*one) : std::nullopt);
+				total += read.back() ? read.back()->size() : 0U;
+			}
+			return read;
+		}
 		/// \brief The paths that differ between a commit and the worktree.
 		virtual auto changed_since(const std::string& aWorktree, const core::git_commit_oid& aCommit, std::stop_token aStop) -> author_git_result<std::vector<author_git_changed_path>> = 0;
 		/// \brief The commit is among the worktree's objects.

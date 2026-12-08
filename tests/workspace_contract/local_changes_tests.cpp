@@ -581,6 +581,54 @@ namespace {
 		std::cout << "literal-paths:pass\n";
 	}
 
+	/// Owner, 2026-12-08: "slow to load". Several blobs read in one batch are
+	/// exactly what reading each alone gives: a commit's file, the index's, a
+	/// path with a space or a colon, one past the bound, one not there and a
+	/// directory; and a total bound ends the answer early, never empty.
+	void batched_blobs(const git_runner& aGit, const std::filesystem::path& aRoot, const std::filesystem::path& aGitExecutable)
+	{
+		auto       author = adapters::git::make_installed_author_git(aGitExecutable);
+		const auto work   = aRoot / "batched";
+		std::filesystem::create_directories(work);
+		aGit(work, { "init", "--quiet", "-b", "main" });
+		aGit(work, { "config", "user.name", "Author" });
+		aGit(work, { "config", "user.email", "author@example.invalid" });
+		commit_file(aGit, work, "src/a.cpp", "int a;\n", "A");
+		commit_file(aGit, work, "with space.txt", "spaced\n", "Space");
+		commit_file(aGit, work, "a:colon.txt", "colon\n", "Colon");
+		commit_file(aGit, work, "big.bin", std::string(4096U, 'x'), "Big");
+		commit_file(aGit, work, "empty.txt", "", "Empty");
+		const auto head = core::parse_git_commit_oid(aGit.output(work, { "rev-parse", "HEAD" }, aRoot / "batched-head.txt"));
+		expect(head.has_value(), "the batch course has a head");
+		write_file(work / "src" / "a.cpp", "int a = 1;\n");
+		aGit(work, { "add", "src/a.cpp" });
+		auto asked = std::vector<application::author_git_blob>{
+			{ .Commit = head, .Path = "src/a.cpp" },
+			{ .Commit = std::nullopt, .Path = "src/a.cpp" },
+			{ .Commit = head, .Path = "with space.txt" },
+			{ .Commit = head, .Path = "a:colon.txt" },
+			{ .Commit = head, .Path = "big.bin" },
+			{ .Commit = head, .Path = "missing.txt" },
+			{ .Commit = head, .Path = "src" },
+			{ .Commit = head, .Path = "empty.txt" },
+			{ .Commit = std::nullopt, .Path = "-dash" },
+			{ .Commit = std::nullopt, .Path = "gone.txt" },
+		};
+		auto alone = std::vector<std::optional<std::vector<std::uint8_t>>>{ };
+		for (const auto& blob : asked) {
+			auto one = author->read_blob(work.string(), blob, 1024U, { });
+			alone.push_back(one ? std::move(*one) : std::nullopt);
+		}
+		const auto batched = author->read_blobs(work.string(), asked, 1024U, 1024U * 1024U, { });
+		expect(batched.has_value() && *batched == alone, "a batch reads each blob as reading it alone does");
+		expect(alone[0] && std::string(alone[0]->begin(), alone[0]->end()) == "int a;\n" && alone[1] && std::string(alone[1]->begin(), alone[1]->end()) == "int a = 1;\n" && alone[2] && alone[3]
+				   && !alone[4] && !alone[5] && !alone[6] && alone[7] && alone[7]->empty() && !alone[8] && !alone[9],
+			   "the commit's, the index's, the spaced and the colon path are read; past the bound, missing, a tree and a refused name are none; an empty file is empty");
+		const auto early = author->read_blobs(work.string(), asked, 1024U, 1U, { });
+		expect(early.has_value() && early->size() == 1U && (*early)[0] == alone[0], "a total bound ends the answer after the blob that passes it");
+		std::cout << "batched-blobs:pass\n";
+	}
+
 	void save_and_agent(course& aCourse)
 	{
 		const auto file = aCourse.Work / "src" / "crlf.txt";
@@ -778,6 +826,7 @@ auto main(int argc, char** argv) -> int
 	stopped_and_timed_out_pushes(*git, root, std::filesystem::path{ argv[2] });
 	force_words_push(*git, root, std::filesystem::path{ argv[2] });
 	literal_paths(*git, root, std::filesystem::path{ argv[2] });
+	batched_blobs(*git, root, std::filesystem::path{ argv[2] });
 	signed_commit(*git, root, std::filesystem::path{ argv[2] });
 	isolated_clone_push(*git, root, std::filesystem::path{ argv[2] });
 	std::cout << "local-changes:pass\n";

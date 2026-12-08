@@ -4,6 +4,7 @@
 #include "bpr/application/publication_candidate_port.hpp"
 
 #include <cstdint>
+#include <span>
 #include <stop_token>
 #include <string>
 #include <vector>
@@ -44,6 +45,28 @@ namespace bpr::application {
 		/// \brief One blob's exact bytes, refused as bounds past `aMaximumBytes`.
 		virtual auto read_blob(const local_draft_repository& aRepository, const core::git_entry_oid& aBlob, std::uint64_t aMaximumBytes, std::stop_token aStop)
 			-> publication_git_result<std::vector<std::uint8_t>> = 0;
+		/// \brief Several blobs, in order, each as `read_blob` reads it, in a
+		/// fixed number of runs of Git rather than three each (owner,
+		/// 2026-12-08: "slow to load"). The answer may stop short: it ends
+		/// with the blob whose bytes take the total past `aMaximumTotal`,
+		/// and holds at least one when any is asked for.
+		virtual auto read_blobs(const local_draft_repository& aRepository, std::span<const core::git_entry_oid> aBlobs, const std::uint64_t aMaximumBytes, const std::uint64_t aMaximumTotal,
+								std::stop_token aStop) -> publication_git_result<std::vector<publication_git_result<std::vector<std::uint8_t>>>>
+		{
+			auto read  = std::vector<publication_git_result<std::vector<std::uint8_t>>>{ };
+			auto total = std::uint64_t{ 0U };
+			for (const auto& blob : aBlobs) {
+				if (total > aMaximumTotal) {
+					break;
+				}
+				read.push_back(read_blob(aRepository, blob, aMaximumBytes, aStop));
+				if (!read.back() && read.back().error().Failure == publication_git_failure::cancelled) {
+					return std::unexpected{ read.back().error() };
+				}
+				total += read.back() ? read.back()->size() : 0U;
+			}
+			return read;
+		}
 	};
 }
 

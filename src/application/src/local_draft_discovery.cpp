@@ -505,6 +505,27 @@ namespace bpr::application {
 		auto       capture    = local_draft_capture{ };
 		auto       total      = std::uint64_t{ 0U };
 		auto       kept       = std::set<core::git_entry_oid>{ };
+		// Owner, 2026-12-08: "slow to load". The blobs Git holds are read
+		// together, in the order the loop below takes them, as far as the
+		// candidate's bound; one the batch did not reach is read alone.
+		auto prefetched = std::map<core::git_entry_oid, publication_git_result<std::vector<std::uint8_t>>>{ };
+		// How often each is still to be taken: the last takes its bytes, the others copy them.
+		auto uses = std::map<core::git_entry_oid, std::size_t>{ };
+		{
+			auto wanted = std::vector<core::git_entry_oid>{ };
+			for (const auto& change : *changes) {
+				for (const auto* side : { &change.Left, &change.Right }) {
+					if (*side && (**side).Mode != 0160000U && (**side).Origin != core::draft_material_origin::working && ++uses[(**side).Object] == 1U) {
+						wanted.push_back((**side).Object);
+					}
+				}
+			}
+			if (auto batch = aGit.read_blobs(repository, wanted, core::maximum_local_draft_file_bytes, core::maximum_local_draft_candidate_bytes, aStop)) {
+				for (std::size_t index = 0U; index < batch->size(); ++index) {
+					prefetched.emplace(wanted[index], std::move((*batch)[index]));
+				}
+			}
+		}
 		for (auto& change : *changes) {
 			for (auto* side : { &change.Left, &change.Right }) {
 				if (!*side) {
@@ -537,7 +558,16 @@ namespace bpr::application {
 						return std::unexpected{ local_draft_capture_error{ .Failure = local_draft_capture_failure::changed, .Path = change.Path } };
 					}
 				} else {
-					auto read = aGit.read_blob(repository, material.Object, core::maximum_local_draft_file_bytes, aStop);
+					auto       read   = publication_git_result<std::vector<std::uint8_t>>{ };
+					const auto loaded = prefetched.find(material.Object);
+					if (loaded != prefetched.end() && --uses[material.Object] > 0U) {
+						read = loaded->second;
+					} else if (loaded != prefetched.end()) {
+						read = std::move(loaded->second);
+						prefetched.erase(loaded);
+					} else {
+						read = aGit.read_blob(repository, material.Object, core::maximum_local_draft_file_bytes, aStop);
+					}
 					if (!read) {
 						if (read.error().Failure == publication_git_failure::bounds) {
 							// Larger than a candidate keeps of one file: the side

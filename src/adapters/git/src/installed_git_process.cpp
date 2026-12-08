@@ -9500,6 +9500,110 @@ namespace bpr::adapters::git {
 				return std::vector<std::uint8_t>(content->begin(), content->end());
 			}
 
+			/// Owner, 2026-12-08: "slow to load". One `cat-file --batch-check`
+			/// and one `cat-file --batch` in the same private store, in place
+			/// of three runs per blob; each answer is the one `read_blob` gives.
+			[[nodiscard]] auto read_blobs(
+				const application::local_draft_repository& aRepository,
+				const std::span<const core::git_entry_oid> aBlobs,
+				const std::uint64_t                        aMaximumBytes,
+				const std::uint64_t                        aMaximumTotal,
+				const std::stop_token                      aStop)
+				-> application::publication_git_result<std::vector<application::publication_git_result<std::vector<std::uint8_t>>>> override
+			{
+				using one_read = application::publication_git_result<std::vector<std::uint8_t>>;
+				auto read      = std::vector<one_read>{ };
+				if (aBlobs.empty()) {
+					return read;
+				}
+				auto asked = std::string{ };
+				for (const auto& blob : aBlobs) {
+					if (!blob.valid() || blob.algorithm() != aRepository.Algorithm) {
+						return failure(application::publication_git_failure::invalid_repository);
+					}
+					asked += std::string{ core::canonical_hex(blob).view() } + '\n';
+				}
+				const auto context = prepare(aRepository, aStop);
+				if (!context) {
+					return std::unexpected{ context.error() };
+				}
+				auto checked = run(*context, { "cat-file", "--batch-check" }, aBlobs.size() * 128U + 1024U, aStop, std::move(asked));
+				if (!checked) {
+					return std::unexpected{ checked.error() };
+				}
+				// One line per blob: "<oid> <type> <size>", or "<oid> missing".
+				auto lines = std::vector<std::string_view>{ };
+				for (auto rest = std::string_view{ *checked }; !rest.empty();) {
+					const auto end = rest.find('\n');
+					if (end == std::string_view::npos) {
+						return failure(application::publication_git_failure::malformed);
+					}
+					lines.push_back(rest.substr(0U, end));
+					rest.remove_prefix(end + 1U);
+				}
+				if (lines.size() != aBlobs.size()) {
+					return failure(application::publication_git_failure::malformed);
+				}
+				auto sizes = std::vector<std::uint64_t>{ };
+				auto batch = std::string{ };
+				auto total = std::uint64_t{ 0U };
+				auto bound = std::size_t{ 0U };
+				for (std::size_t index = 0U; index < aBlobs.size() && total <= aMaximumTotal; ++index) {
+					const auto hex  = std::string{ core::canonical_hex(aBlobs[index]).view() };
+					const auto line = lines[index];
+					if (line == hex + " missing") {
+						read.emplace_back(std::unexpected{ application::publication_git_error{ .Failure = application::publication_git_failure::object_unavailable } });
+						continue;
+					}
+					const auto blob = hex + " blob ";
+					auto       size = std::uint64_t{ 0U };
+					if (!line.starts_with(hex + " ")) {
+						return failure(application::publication_git_failure::malformed);
+					}
+					if (!line.starts_with(blob)) {
+						read.emplace_back(std::unexpected{ application::publication_git_error{ .Failure = application::publication_git_failure::object_unavailable } });
+						continue;
+					}
+					const auto digits = line.substr(blob.size());
+					if (const auto parsed = std::from_chars(digits.data(), digits.data() + digits.size(), size); parsed.ec != std::errc{ } || parsed.ptr != digits.data() + digits.size()) {
+						return failure(application::publication_git_failure::malformed);
+					}
+					if (size > aMaximumBytes) {
+						read.emplace_back(std::unexpected{ application::publication_git_error{ .Failure = application::publication_git_failure::bounds } });
+						continue;
+					}
+					// Its place, filled from the batch below.
+					read.emplace_back(std::vector<std::uint8_t>{ });
+					sizes.push_back(size);
+					batch += hex + '\n';
+					total += size;
+					bound += static_cast<std::size_t>(size) + blob.size() + 32U;
+				}
+				if (sizes.empty()) {
+					return read;
+				}
+				auto content = run(*context, { "cat-file", "--batch" }, bound + 1024U, aStop, std::move(batch));
+				if (!content) {
+					return std::unexpected{ content.error() };
+				}
+				auto rest = std::string_view{ *content };
+				auto next = std::size_t{ 0U };
+				for (auto& entry : read) {
+					if (!entry || next >= sizes.size()) {
+						continue;
+					}
+					const auto size = sizes[next++];
+					const auto end  = rest.find('\n');
+					if (end == std::string_view::npos || !rest.substr(0U, end).ends_with(" blob " + std::to_string(size)) || rest.size() < end + 1U + size + 1U || rest[end + 1U + size] != '\n') {
+						return failure(application::publication_git_failure::malformed);
+					}
+					const auto bytes = rest.substr(end + 1U, static_cast<std::size_t>(size));
+					entry            = std::vector<std::uint8_t>(bytes.begin(), bytes.end());
+					rest.remove_prefix(end + 1U + size + 1U);
+				}
+				return read;
+			}
+
 			/// [[BPR-1916]]. The commit's skills, read in the private store
 			/// with the checkout's objects as an alternate: nothing of what the
 			/// checkout has checked out is read.

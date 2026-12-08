@@ -2,15 +2,19 @@
 
 #include <algorithm>
 #include <atomic>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <set>
+#include <span>
 #include <utility>
 
 namespace bpr::application {
 	namespace {
 		/// The largest side Local Changes compares or Edit opens past the editing bound.
 		constexpr auto maximum_side_bytes = std::uint64_t{ 16U } * 1024U * 1024U;
+		/// The most bytes of sides one batched read of Git holds at once.
+		constexpr auto maximum_batched_side_bytes = std::uint64_t{ 64U } * 1024U * 1024U;
 		/// Lists longer than this keep their files and skip their line counts.
 		constexpr auto maximum_counted_files = std::size_t{ 400U };
 
@@ -185,12 +189,45 @@ namespace bpr::application {
 			if (aEntries.size() > maximum_counted_files || !Matcher) {
 				return;
 			}
-			for (auto& entry : aEntries) {
+			// Owner, 2026-12-08: "slow to load". The sides Git holds are read
+			// a batch at a time, in order, rather than two runs of Git each;
+			// a side the batch could not give is read alone.
+			auto asked = std::vector<author_git_blob>{ };
+			auto place = std::vector<std::pair<std::optional<std::size_t>, std::optional<std::size_t>>>{ };
+			for (const auto& entry : aEntries) {
+				auto& at = place.emplace_back();
+				if (entry.Status != core::local_file_status::untracked) {
+					at.first = asked.size();
+					asked.push_back({ .Commit = aLeft, .Path = entry.Original.empty() ? entry.Path : entry.Original });
+				}
+				if (aRightIsIndex) {
+					at.second = asked.size();
+					asked.push_back({ .Commit = std::nullopt, .Path = entry.Path });
+				}
+			}
+			auto       read    = std::vector<std::optional<bytes>>{ };
+			auto       batched = true;
+			const auto take    = [&](const std::size_t aIndex, const author_git_blob& aBlob) -> std::optional<bytes> {
+				while (batched && read.size() <= aIndex) {
+					auto more = Git.read_blobs(aWorktree, std::span{ asked }.subspan(read.size()), maximum_side_bytes, maximum_batched_side_bytes, aStop);
+					if (!more || more->empty()) {
+						batched = false;
+						break;
+					}
+					std::ranges::move(*more, std::back_inserter(read));
+				}
+				if (aIndex < read.size()) {
+					return std::exchange(read[aIndex], std::nullopt);
+				}
+				return side(aWorktree, aBlob.Commit, aBlob.Path, aStop);
+			};
+			for (std::size_t index = 0U; index < aEntries.size(); ++index) {
+				auto& entry = aEntries[index];
 				if (aStop.stop_requested()) {
 					return;
 				}
-				const auto left  = entry.Status == core::local_file_status::untracked ? std::nullopt : side(aWorktree, aLeft, entry.Original.empty() ? entry.Path : entry.Original, aStop);
-				const auto right = aRightIsIndex ? side(aWorktree, std::nullopt, entry.Path, aStop) : disk(aWorktree, entry.Path);
+				const auto left  = place[index].first ? take(*place[index].first, asked[*place[index].first]) : std::nullopt;
+				const auto right = place[index].second ? take(*place[index].second, asked[*place[index].second]) : disk(aWorktree, entry.Path);
 				if (!left && !right) {
 					continue;
 				}

@@ -426,6 +426,37 @@ namespace {
 	/// agent setup looks for its clone (the linked clone, then the clone
 	/// folders), offers the one found instead of a set-up, and checks a
 	/// remembered worktree before offering it again.
+	/// Owner, 2026-12-08: "slow to load". The isolated reader's batch gives
+	/// each blob as reading it alone does (its bytes, or the same failure: a
+	/// tree, a missing object, one past the bound) and a total bound ends it
+	/// early, never empty.
+	void test_batched_blobs(fixture& aFixture, const std::filesystem::path& aClone)
+	{
+		const auto oid        = [&](const std::string& aName) { return *core::parse_git_entry_oid(aFixture.out(aClone, { "rev-parse", aName })); };
+		const auto repository = application::local_draft_repository{ .Checkout = aClone.string(), .Algorithm = core::git_hash_algorithm::sha1 };
+		const auto asked      = std::vector<core::git_entry_oid>{ oid("HEAD:src/search.cpp"), oid("HEAD^{tree}"), *core::parse_git_entry_oid(std::string(40U, 'e')), oid("HEAD:src/search.cpp") };
+		auto       alone      = std::vector<application::publication_git_result<std::vector<std::uint8_t>>>{ };
+		for (const auto& blob : asked) {
+			alone.push_back(aFixture.Reader->read_blob(repository, blob, 1024U, { }));
+		}
+		// The bytes, or a refusal; a capture tells only a refusal as bounds
+		// from any other, and the batch names a missing object for what it is.
+		const auto bounds = [](const auto& aRead) { return !aRead && aRead.error().Failure == application::publication_git_failure::bounds; };
+		const auto same   = [&bounds](const auto& aLeft, const auto& aRight) {
+			return aLeft.has_value() == aRight.has_value() && (aLeft ? *aLeft == *aRight : bounds(aLeft) == bounds(aRight));
+		};
+		const auto batched = aFixture.Reader->read_blobs(repository, asked, 1024U, 1024U * 1024U, { });
+		expect(batched.has_value() && batched->size() == asked.size() && std::ranges::equal(*batched, alone, same), "the reader's batch reads each blob as reading it alone does");
+		expect(alone[0] && std::string(alone[0]->begin(), alone[0]->end()) == "int search;\n" && !alone[1] && alone[1].error().Failure == application::publication_git_failure::object_unavailable
+				   && !alone[2] && batched && !(*batched)[2] && (*batched)[2].error().Failure == application::publication_git_failure::object_unavailable && alone[3],
+			   "a blob is read; a tree and a missing object are refused, the missing one as unavailable in the batch");
+		const auto bounded = aFixture.Reader->read_blobs(repository, asked, 4U, 1024U * 1024U, { });
+		expect(bounded.has_value() && !(*bounded)[0] && (*bounded)[0].error().Failure == application::publication_git_failure::bounds, "a blob past the bound is refused as bounds");
+		const auto early = aFixture.Reader->read_blobs(repository, asked, 1024U, 1U, { });
+		expect(early.has_value() && early->size() == 1U && same((*early)[0], alone[0]), "a total bound ends the answer after the blob that passes it");
+		std::cout << "batched-blobs:pass\n";
+	}
+
 	void test_the_host_finds_and_rechecks(fixture& aFixture, const std::filesystem::path& aProfile, const std::filesystem::path& aGit)
 	{
 		const auto head        = aFixture.agent_commit("agent/fourth", "src/fourth.cpp", "int fourth;\n");
@@ -598,6 +629,7 @@ try {
 	test_finding_a_worktree(f, pullRequest);
 	test_a_fork_from_its_base(f, pullRequest);
 	test_the_host_finds_and_rechecks(f, profile, executable);
+	test_batched_blobs(f, engine);
 	std::cout << "author-worktree:pass\n";
 #endif
 	return EXIT_SUCCESS;

@@ -119,6 +119,103 @@ namespace bpr::adapters::git {
 				return std::optional{ std::vector<std::uint8_t>(run->Output.begin(), run->Output.end()) };
 			}
 
+			/// Owner, 2026-12-08: "slow to load". One `cat-file --batch-check`
+			/// for every name, then one `cat-file --batch` for those that are
+			/// blobs within the bound, in place of two runs per blob.
+			auto read_blobs(const std::string& aWorktree, const std::span<const application::author_git_blob> aBlobs, const std::uint64_t aMaximum, const std::uint64_t aMaximumTotal,
+							std::stop_token aStop) -> author_git_result<std::vector<std::optional<std::vector<std::uint8_t>>>> override
+			{
+				auto read = std::vector<std::optional<std::vector<std::uint8_t>>>(aBlobs.size());
+				if (aBlobs.empty()) {
+					return read;
+				}
+				// A name `read_blob` refuses is none here, and is never sent.
+				auto names = std::vector<std::optional<std::string>>(aBlobs.size());
+				auto asked = QByteArray{ };
+				for (std::size_t index = 0U; index < aBlobs.size(); ++index) {
+					const auto& blob = aBlobs[index];
+					if (blob.Path.empty() || blob.Path.front() == '-' || blob.Path.find('\n') != std::string::npos || blob.Path.find('\0') != std::string::npos) {
+						continue;
+					}
+					names[index] = (blob.Commit ? std::string{ core::canonical_hex(*blob.Commit).view() } : std::string{ }) + ":" + blob.Path;
+					asked += QByteArray::fromStdString(*names[index]) + '\n';
+				}
+				if (asked.isEmpty()) {
+					return read;
+				}
+				auto checked = launch(aWorktree, read_flags({ "cat-file", "--batch-check" }), asked, 64U * 1024U * 1024U, Deadlines.Read, aStop);
+				if (!checked) {
+					return std::unexpected{ checked.error() };
+				}
+				if (checked->ExitCode != 0) {
+					return std::unexpected{ failure(author_git_failure::failed, *checked) };
+				}
+				// One line per name sent: "<oid> <type> <size>", or the name and
+				// why it is not there.
+				const auto lines = checked->Output.split('\n');
+				auto       line  = qsizetype{ 0 };
+				auto       count = aBlobs.size();
+				auto       wants = std::vector<std::size_t>{ };
+				auto       batch = QByteArray{ };
+				auto       total = std::uint64_t{ 0U };
+				auto       bound = std::uint64_t{ 0U };
+				for (std::size_t index = 0U; index < aBlobs.size(); ++index) {
+					if (!names[index]) {
+						continue;
+					}
+					if (total > aMaximumTotal) {
+						count = index;
+						break;
+					}
+					if (line >= lines.size()) {
+						return std::unexpected{ failure(author_git_failure::malformed, *checked) };
+					}
+					const auto fields = lines[line++].split(' ');
+					auto       known  = false;
+					const auto size   = fields.size() == 3 ? fields[2].toULongLong(&known) : 0ULL;
+					if (!known || fields[1] != "blob" || size > aMaximum) {
+						continue;
+					}
+					wants.push_back(index);
+					batch += QByteArray::fromStdString(*names[index]) + '\n';
+					total += size;
+					bound += size + 128U;
+				}
+				read.resize(count);
+				if (wants.empty()) {
+					return read;
+				}
+				auto run = launch(aWorktree, read_flags({ "cat-file", "--batch" }), batch, bound + 4096U, Deadlines.Read, aStop);
+				if (!run) {
+					return std::unexpected{ run.error() };
+				}
+				if (run->ExitCode != 0) {
+					return std::unexpected{ failure(author_git_failure::failed, *run) };
+				}
+				// Each: its header line, its bytes, a newline. A blob gone since
+				// the check says so on its header line, and is none.
+				auto at = qsizetype{ 0 };
+				for (const auto index : wants) {
+					const auto end = run->Output.indexOf('\n', at);
+					if (end < 0) {
+						return std::unexpected{ failure(author_git_failure::malformed, *run) };
+					}
+					const auto fields = run->Output.mid(at, end - at).split(' ');
+					at                = end + 1;
+					auto       known  = false;
+					const auto size   = fields.size() == 3 && fields[1] == "blob" ? fields[2].toLongLong(&known) : -1LL;
+					if (!known) {
+						continue;
+					}
+					if (size < 0 || static_cast<std::uint64_t>(size) > aMaximum || at + size >= run->Output.size() || run->Output[at + size] != '\n') {
+						return std::unexpected{ failure(author_git_failure::malformed, *run) };
+					}
+					read[index] = std::vector<std::uint8_t>(run->Output.begin() + at, run->Output.begin() + at + size);
+					at += size + 1;
+				}
+				return read;
+			}
+
 			auto changed_since(const std::string& aWorktree, const core::git_commit_oid& aCommit, std::stop_token aStop)
 				-> author_git_result<std::vector<application::author_git_changed_path>> override
 			{
