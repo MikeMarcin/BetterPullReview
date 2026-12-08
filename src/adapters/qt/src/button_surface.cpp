@@ -157,6 +157,25 @@ namespace bpr::qt {
 		aPainter.restore();
 	}
 
+	void paint_accented_button_surface(QPainter& aPainter, const QAbstractButton& aButton, const button_colours& aAround, const QColor& aFill, const QColor& aFillInk, const bool aKeyboardFocus)
+	{
+		aPainter.save();
+		aPainter.setRenderHint(QPainter::Antialiasing, true);
+		const auto box     = QRectF{ aButton.rect() }.adjusted(0.5, 0.5, -0.5, -0.5);
+		const auto pressed = aButton.isEnabled() && aButton.isDown();
+		const auto hovered = aButton.isEnabled() && aButton.underMouse();
+		aPainter.setPen(QPen{ blend(aFill, aAround.Ink, 1.0 / 3.0), 1.0 });
+		aPainter.setBrush(pressed ? blend(aFill, aFillInk, 0.18) : (hovered ? blend(aFill, aFillInk, 0.08) : aFill));
+		aPainter.drawRoundedRect(box, chip_radius, chip_radius);
+		if (aButton.isEnabled() && aButton.hasFocus() && aKeyboardFocus) {
+			const auto inset = focus_ring_width / 2.0;
+			aPainter.setPen(QPen{ aAround.Focus, focus_ring_width });
+			aPainter.setBrush(Qt::NoBrush);
+			aPainter.drawRoundedRect(box.adjusted(inset, inset, -inset, -inset), chip_radius, chip_radius);
+		}
+		aPainter.restore();
+	}
+
 	auto chip_content_size(const QAbstractButton& aButton, const QSize aIconSize, const bool aShowIcon) -> QSize
 	{
 		const auto words = words_size(aButton);

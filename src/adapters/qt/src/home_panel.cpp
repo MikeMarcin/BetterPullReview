@@ -105,7 +105,7 @@ namespace bpr::qt {
 			// [[BPR-2553]]. A header's control may use the line's padding, so
 			// carrying one leaves the header as tall as its neighbours.
 			const auto* const action     = aPanel.header_action();
-			const auto        held       = action != nullptr && !action->isHidden() ? action->sizeHint() : QSize{ };
+			const auto        held       = action != nullptr && !action->isHidden() ? action->sizeHint().boundedTo(action->maximumSize()) : QSize{ };
 			const auto        room       = held.isEmpty() ? 0 : held.height() - (2 * top);
 			const auto        lineHeight = std::max({ titleMetrics.height(), chevron_extent, tile, chip, room });
 			const auto        rail       = aPanel.tone().isValid() ? home_panel::rail_width : 0;

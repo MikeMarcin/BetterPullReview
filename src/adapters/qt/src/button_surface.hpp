@@ -43,6 +43,12 @@ namespace bpr::qt {
 	/// ink; a raised (selected) face has a border at 3:1 against the ground.
 	void paint_button_surface(QPainter& aPainter, const QAbstractButton& aButton, const button_colours& aColours, bool aRaised, bool aKeyboardFocus);
 
+	/// \brief Draws a face filled with `aFill`, for a button whose fill says
+	/// its state (the Babysitting header's Resume): a border a third of the
+	/// way from the fill toward `aAround`'s ink, so it is edged on any ground,
+	/// a press a shade toward `aFillInk`, and the focus ring held to `aAround`.
+	void paint_accented_button_surface(QPainter& aPainter, const QAbstractButton& aButton, const button_colours& aAround, const QColor& aFill, const QColor& aFillInk, bool aKeyboardFocus);
+
 	/// \brief Draws the accepted Overview chip, hover/press and keyboard focus surface.
 	/// \details Content and interaction remain with the button. All colours are read
 	/// from its current palette; no native bezel or cached theme colour is involved.

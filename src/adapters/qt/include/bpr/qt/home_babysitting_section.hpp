@@ -14,6 +14,7 @@
 #include <vector>
 
 class QCheckBox;
+class QEvent;
 class QGridLayout;
 class QLabel;
 class QTableWidget;
@@ -33,6 +34,8 @@ class QToolButton;
 /// the window builds its lines from the core's babysitting state and Home's
 /// queue, and it reports a line opened and a log asked for.
 namespace bpr::qt {
+	class quiet_tool_button;
+
 	/// \brief One line of the Babysitting section, as the window built it.
 	///
 	/// \details The line's form is the section's; what it says is here, so
@@ -81,11 +84,14 @@ namespace bpr::qt {
 		/// row of its own ("Make it a button on the section header to save
 		/// space"), the button reads Pause or Resume on the section's header
 		/// line; its accessible name and tooltip say Pause Babysitting or Resume
-		/// Babysitting. `aShown` while anything is babysat or paused.
+		/// Babysitting. Rejecting a separate Paused word there ("a single
+		/// button, can use fill color and label to denote pause resume"), it is
+		/// one bordered button, filled with the accent while paused. `aShown`
+		/// while anything is babysat or paused.
 		void set_paused(bool aPaused, bool aShown, bool aEnabled);
 		/// \brief Told `true` to pause, `false` to resume.
 		void               set_pause_dispatch(std::function<void(bool)> aDispatch);
-		[[nodiscard]] auto pause_button() const noexcept -> QToolButton*;
+		[[nodiscard]] auto pause_button() const noexcept -> quiet_tool_button*;
 		void               set_open_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch);
 		void               set_log_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch);
 
@@ -98,6 +104,9 @@ namespace bpr::qt {
 		/// \brief The keyboard stops of the lines, in reading order; Pause is the
 		/// header's and comes before them.
 		[[nodiscard]] auto focus_chain() const -> std::vector<QWidget*>;
+
+	protected:
+		void changeEvent(QEvent* aEvent) override;
 
 	private:
 		void rebuild();
@@ -115,7 +124,7 @@ namespace bpr::qt {
 		std::vector<home_babysat_line>                     Lines;
 		std::vector<line_widgets>                          Widgets;
 		QLabel*                                            Status = nullptr;
-		QToolButton*                                       Pause  = nullptr;
+		quiet_tool_button*                                 Pause  = nullptr;
 		bool                                               Paused = false;
 		std::function<void(bool)>                          PauseDispatch;
 		QGridLayout*                                       Grid = nullptr;

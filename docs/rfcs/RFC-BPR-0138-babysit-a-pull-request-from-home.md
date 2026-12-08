@@ -77,7 +77,11 @@ controls. Starting changes nothing on GitHub and starts no agent.
   control and in no row or pull request menu, where "it reads the same as
   stop"; D17. At the re-look, the same day: "Make it a button on the
   section header to save space." Pause or Resume stands on the section's
-  header line, and Paused is a word there, not a sentence of its own; D19.)*
+  header line, and Paused is a word there, not a sentence of its own; D19.
+  In chat, of that look: "I think it can be a single button, can use fill
+  color and label to denote pause resume. Give it an actual button border."
+  One bordered button reads Pause, or Resume filled with the accent while
+  paused, and no Paused word stands beside it; D20.)*
 
 "Babysit" is the working word, from the owner's request. The owner judges
 the label with the rest of the surface.

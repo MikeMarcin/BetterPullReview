@@ -93,7 +93,8 @@ namespace bpr::qt {
 		/// Account grouping. A group's name never carries a host itself.
 		void set_trailing(const QString& aText, bool aChip);
 		/// \brief [[BPR-2553]]. A control on the header's own line at its right
-		/// edge, before any trailing text: the Babysitting section's Pause.
+		/// edge, before any trailing text: the Babysitting section's Pause or
+		/// Resume.
 		///
 		/// \details The header takes the widget as its child, so it moves with a
 		/// header that sticks. A press on it is the control's and does not

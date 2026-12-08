@@ -59,6 +59,7 @@
 	#include "bpr/qt/home_babysitting_section.hpp"
 	#include "bpr/qt/home_panel.hpp"
 	#include "bpr/qt/overview_status_drawer.hpp"
+	#include "bpr/qt/quiet_tool_button.hpp"
 	#include "bpr/qt/side_chat_panel.hpp"
 	#include "bpr/qt/workshop_candidate_line.hpp"
 	#include "bpr/qt/writing_hooks_panel.hpp"

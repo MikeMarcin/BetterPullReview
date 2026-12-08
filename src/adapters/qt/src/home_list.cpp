@@ -1109,11 +1109,10 @@ namespace bpr::qt {
 		BabysittingFocus = std::move(aFocusChain);
 	}
 
-	void home_list::set_babysitting(const int aCount, const QString& aSummary, const bool aShown, const bool aPaused)
+	void home_list::set_babysitting(const int aCount, const QString& aSummary, const bool aShown)
 	{
 		BabysittingPanel->set_count(aCount);
 		BabysittingPanel->set_summary(aSummary);
-		BabysittingPanel->set_trailing(aPaused ? QStringLiteral("Paused") : QString{ }, false);
 		BabysittingShown = aShown;
 		BabysittingPanel->setVisible(BabysittingShown && QueueReady && QueueAccount);
 	}

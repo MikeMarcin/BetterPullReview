@@ -79,6 +79,19 @@ namespace bpr::qt {
 		return (!icon().isNull() || shows_arrow()) && toolButtonStyle() == Qt::ToolButtonTextBesideIcon;
 	}
 
+	void quiet_tool_button::set_accented(const bool aAccented)
+	{
+		if (Accented != aAccented) {
+			Accented = aAccented;
+			update();
+		}
+	}
+
+	auto quiet_tool_button::accented() const noexcept -> bool
+	{
+		return Accented;
+	}
+
 	auto quiet_tool_button::sizeHint() const -> QSize
 	{
 		if (!uses_chip()) {
@@ -122,12 +135,20 @@ namespace bpr::qt {
 			QToolButton::paintEvent(aEvent);
 			return;
 		}
-		const auto colours = Ground.isValid() ? button_colours_on(palette(), Ground, Ink) : button_colours_on(palette(), Surface);
+		const auto around = Ground.isValid() ? button_colours_on(palette(), Ground, Ink) : button_colours_on(palette(), Surface);
+		const auto fill   = palette().color(QPalette::Active, QPalette::Highlight);
+		const auto filled = Accented && isEnabled();
+		// The words of an accented face are read on its fill.
+		const auto colours = filled ? button_colours_on(palette(), fill, palette().color(QPalette::Active, QPalette::HighlightedText)) : around;
 		const auto ink     = isEnabled() ? colours.Ink : colours.DisabledInk;
 		const auto raised  = isChecked() || (!isCheckable() && !autoRaise());
 		const auto menu    = shows_menu();
 		auto       painter = QPainter{ this };
-		paint_button_surface(painter, *this, colours, raised, KeyboardFocus);
+		if (filled) {
+			paint_accented_button_surface(painter, *this, around, fill, colours.Ink, KeyboardFocus);
+		} else {
+			paint_button_surface(painter, *this, colours, raised, KeyboardFocus);
+		}
 		if (glyph) {
 			// An icon tool keeps the style's size; only its face is ours.
 			if (shows_arrow()) {

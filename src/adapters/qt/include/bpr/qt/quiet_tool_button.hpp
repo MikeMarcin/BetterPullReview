@@ -46,6 +46,13 @@ namespace bpr::qt {
 		/// whatever palette the icon was made from.
 		void set_tinted(bool aTinted);
 
+		/// \brief Fills the face with the palette's `Highlight`, its words in
+		/// `HighlightedText`, edged by a border: a button whose fill says its
+		/// state (the Babysitting header's Resume, while paused). Read from the
+		/// palette as it paints, so a theme or appearance change follows.
+		void               set_accented(bool aAccented);
+		[[nodiscard]] auto accented() const noexcept -> bool;
+
 	protected:
 		void paintEvent(QPaintEvent* aEvent) override;
 		void focusInEvent(QFocusEvent* aEvent) override;
@@ -61,6 +68,7 @@ namespace bpr::qt {
 		QColor              Ground;
 		QColor              Ink;
 		bool                Tinted        = false;
+		bool                Accented      = false;
 		bool                KeyboardFocus = false;
 	};
 } // namespace bpr::qt

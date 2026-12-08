@@ -8,6 +8,7 @@
 #include "bpr/qt/home_babysitting_section.hpp"
 #include "bpr/qt/home_list.hpp"
 #include "bpr/qt/home_row_delegate.hpp"
+#include "bpr/qt/quiet_tool_button.hpp"
 #include "bpr/qt/review_landing_model.hpp"
 #include "bpr/qt/workbench_window.hpp"
 
@@ -221,14 +222,14 @@ namespace bpr::qt {
 		}
 		HomeList->set_babysat(std::move(chips));
 		auto status = QString{ };
-		// Paused is the header's word beside its Resume, not a sentence here.
+		// Paused is the header button's fill and its Resume, not a sentence here.
 		if (!state.Paused && Babysitting.RateFloorUntil) {
 			const auto reset = QDateTime::fromSecsSinceEpoch(*Babysitting.RateFloorUntil);
 			status           = QStringLiteral("GitHub's rate limit is low, so babysitting reads again at %1.").arg(QLocale{ }.toString(reset.time(), QLocale::ShortFormat));
 		}
 		BabysittingSection->set_status(status);
 		const auto count = static_cast<int>(core::babysat_count(state));
-		HomeList->set_babysitting(count, home_babysitting_summary(state), !BabysittingSection->lines().empty() || state.Paused, state.Paused);
+		HomeList->set_babysitting(count, home_babysitting_summary(state), !BabysittingSection->lines().empty() || state.Paused);
 	}
 
 	auto workbench_window::babysitting() const noexcept -> const application::babysitting_projection&

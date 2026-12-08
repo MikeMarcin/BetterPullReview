@@ -21,6 +21,7 @@
 #include "bpr/qt/home_list.hpp"
 #include "bpr/qt/home_panel.hpp"
 #include "bpr/qt/home_row_delegate.hpp"
+#include "bpr/qt/quiet_tool_button.hpp"
 #include "bpr/qt/workbench_landing.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "private_data_root.hpp"
@@ -30,6 +31,7 @@
 #include <QDateTime>
 #include <QDialogButtonBox>
 #include <QHeaderView>
+#include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
@@ -45,6 +47,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -308,11 +311,32 @@ try {
 	auto* const babysittingPanel = window->home_list()->babysitting_panel();
 	wait_for_state([&] { return host->state().Paused && pause->text() == QStringLiteral("Resume") && pause->accessibleName() == QStringLiteral("Resume Babysitting"); },
 				   "the section's Pause Babysitting pauses");
-	expect(babysittingPanel->trailing() == QStringLiteral("Paused") && babysittingPanel->header()->accessibleName().contains(QStringLiteral("Paused"))
-			   && section->status_label()->isHidden(),
-		   "the header says Paused beside Resume, and no sentence takes a row: " + section->status_label()->text().toStdString());
+	// The owner, 2026-12-08: "a single button, can use fill color and label
+	// to denote pause resume. Give it an actual button border."
+	expect(babysittingPanel->trailing().isEmpty() && pause->accented() && !pause->autoRaise() && section->status_label()->isHidden()
+			   && pause->accessibleDescription().startsWith(QStringLiteral("Babysitting is paused.")),
+		   "paused is the one button's Resume and its fill; no other word or sentence: " + section->status_label()->text().toStdString());
+	{
+		const auto face = pause->grab().toImage();
+		const auto fill = pause->palette().color(QPalette::Active, QPalette::Highlight);
+		const auto mid  = face.pixelColor(face.width() / 2, 3);
+		expect(std::abs(mid.red() - fill.red()) + std::abs(mid.green() - fill.green()) + std::abs(mid.blue() - fill.blue()) < 24,
+			   "the paused button is filled with the accent: " + mid.name().toStdString() + " against " + fill.name().toStdString());
+	}
 	pause->click();
-	wait_for_state([&] { return !host->state().Paused && pause->text() == QStringLiteral("Pause") && babysittingPanel->trailing().isEmpty(); }, "Resume Babysitting resumes");
+	wait_for_state([&] { return !host->state().Paused && pause->text() == QStringLiteral("Pause") && !pause->accented(); }, "Resume Babysitting resumes");
+	{
+		const auto face   = pause->grab().toImage();
+		const auto ground = face.pixelColor(face.width() / 2, 3);
+		const auto edge   = face.pixelColor(face.width() / 2, 0);
+		expect(edge != ground, "running, Pause has a border of its own: " + edge.name().toStdString() + " against " + ground.name().toStdString());
+	}
+	for (std::size_t line = 0; section->log_button(line) != nullptr; ++line) {
+		expect(dynamic_cast<qt::quiet_tool_button*>(section->log_button(line)) != nullptr, "each Log is a quiet tool button, never the platform's bezel");
+	}
+	expect(!section->findChildren<QWidget*>().empty()
+			   && std::ranges::none_of(section->findChildren<QWidget*>(), [](const QWidget* aWidget) { return !aWidget->styleSheet().isEmpty(); }),
+		   "no part of the section is coloured by a style sheet");
 
 	// A click opens that pull request.
 	expect(window->shown_pull_request() != std::optional<core::pull_request_ref>{ ref }, "the pull request is not open yet");

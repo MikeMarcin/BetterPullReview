@@ -9,6 +9,7 @@
 #include <QCheckBox>
 #include <QDateTime>
 #include <QDialogButtonBox>
+#include <QEvent>
 #include <QFont>
 #include <QFormLayout>
 #include <QGridLayout>
@@ -107,6 +108,24 @@ namespace bpr::qt {
 		return words;
 	}
 
+	namespace {
+		/// \brief A label's ink from the palette, never a style sheet: a tone is
+		/// set on the label's own palette; `ink_role` follows the theme itself.
+		void ink_colour(QLabel& aLabel, const QColor& aColour)
+		{
+			auto colours = aLabel.palette();
+			colours.setColor(QPalette::WindowText, aColour);
+			aLabel.setPalette(colours);
+		}
+
+		/// \brief A section button's height: its words and 6 pixels, the line
+		/// the accepted Lines form keeps, where the chip's own would be taller.
+		[[nodiscard]] auto compact_button_height(const QWidget& aButton) -> int
+		{
+			return aButton.fontMetrics().height() + 6;
+		}
+	} // namespace
+
 	home_babysitting_section::home_babysitting_section(QWidget* const aParent)
 		: QWidget{ aParent }
 	{
@@ -122,9 +141,14 @@ namespace bpr::qt {
 		Status->hide();
 		// The section's own control: Pause or Resume every babysat read. It
 		// stands on the panel's header line, which takes it as its child.
-		auto* const pause = new quiet_tool_button{ this };
-		pause->setAutoRaise(true);
-		Pause = pause;
+		// The owner, 2026-12-08: "a single button, can use fill color and
+		// label to denote pause resume. Give it an actual button border." It
+		// is raised with a border at rest, and filled with the accent paused.
+		Pause = new quiet_tool_button{ this };
+		Pause->setAutoRaise(false);
+		// As tall as a line's words and a little more, so the header keeps
+		// its height and the lines their rhythm.
+		Pause->setMaximumHeight(compact_button_height(*Pause));
 		Pause->setObjectName(QStringLiteral("homeBabysittingPause"));
 		Pause->setFocusPolicy(Qt::StrongFocus);
 		Pause->hide();
@@ -169,7 +193,8 @@ namespace bpr::qt {
 		const auto name = aPaused ? QStringLiteral("Resume Babysitting") : QStringLiteral("Pause Babysitting");
 		Pause->setToolTip(name + QStringLiteral(": ") + tip);
 		Pause->setAccessibleName(name);
-		Pause->setAccessibleDescription(tip);
+		Pause->setAccessibleDescription(aPaused ? QStringLiteral("Babysitting is paused. ") + tip : tip);
+		Pause->set_accented(aPaused);
 		Pause->setVisible(aShown);
 		Pause->setEnabled(aEnabled);
 	}
@@ -179,7 +204,18 @@ namespace bpr::qt {
 		PauseDispatch = std::move(aDispatch);
 	}
 
-	auto home_babysitting_section::pause_button() const noexcept -> QToolButton*
+	void home_babysitting_section::changeEvent(QEvent* const aEvent)
+	{
+		QWidget::changeEvent(aEvent);
+		if (aEvent->type() == QEvent::FontChange) {
+			Pause->setMaximumHeight(compact_button_height(*Pause));
+			for (const auto& widgets : Widgets) {
+				widgets.Log->setMaximumHeight(compact_button_height(*widgets.Log));
+			}
+		}
+	}
+
+	auto home_babysitting_section::pause_button() const noexcept -> quiet_tool_button*
 	{
 		return Pause;
 	}
@@ -246,8 +282,11 @@ namespace bpr::qt {
 			widgets.Dot->setObjectName(QStringLiteral("homeBabysatDot"));
 			widgets.Dot->setText(line.Unseen ? QStringLiteral("●") : QString{ });
 			widgets.Dot->setFixedWidth(10);
-			const auto dot = line.Raised && line.Tone.isValid() ? line.Tone : palette().color(QPalette::Highlight);
-			widgets.Dot->setStyleSheet(QStringLiteral("color: %1;").arg(dot.name()));
+			if (line.Raised && line.Tone.isValid()) {
+				ink_colour(*widgets.Dot, line.Tone);
+			} else {
+				widgets.Dot->setForegroundRole(QPalette::Highlight);
+			}
 			widgets.Dot->setAccessibleName(line.Unseen ? QStringLiteral("New") : QString{ });
 
 			const auto title = line.Title.isEmpty() ? line.Repository : line.Title;
@@ -273,7 +312,11 @@ namespace bpr::qt {
 			auto bold = widgets.Move->font();
 			bold.setWeight(QFont::DemiBold);
 			widgets.Move->setFont(bold);
-			widgets.Move->setStyleSheet(QStringLiteral("color: %1;").arg((line.Tone.isValid() && !line.Ended ? line.Tone : muted).name()));
+			if (line.Tone.isValid() && !line.Ended) {
+				ink_colour(*widgets.Move, line.Tone);
+			} else {
+				widgets.Move->setForegroundRole(QPalette::PlaceholderText);
+			}
 
 			widgets.Note = new QLabel{ this };
 			widgets.Note->setObjectName(QStringLiteral("homeBabysatNote"));
@@ -287,18 +330,22 @@ namespace bpr::qt {
 				unseen.setWeight(QFont::Medium);
 				widgets.Note->setFont(unseen);
 			} else {
-				widgets.Note->setStyleSheet(QStringLiteral("color: %1;").arg(muted.name()));
+				widgets.Note->setForegroundRole(QPalette::PlaceholderText);
 			}
 
 			widgets.When = new QLabel{ line.When, this };
 			widgets.When->setObjectName(QStringLiteral("homeBabysatWhen"));
-			widgets.When->setStyleSheet(QStringLiteral("color: %1;").arg(muted.name()));
+			widgets.When->setForegroundRole(QPalette::PlaceholderText);
 			widgets.When->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
 
-			widgets.Log = new QToolButton{ this };
+			auto* const log = new quiet_tool_button{ this };
+			// The section's lines sit on the panel's card.
+			log->set_surface(QPalette::Base);
+			widgets.Log = log;
 			widgets.Log->setObjectName(QStringLiteral("homeBabysatLog"));
 			widgets.Log->setText(QStringLiteral("Log"));
 			widgets.Log->setAutoRaise(true);
+			widgets.Log->setMaximumHeight(compact_button_height(*widgets.Log));
 			widgets.Log->setToolTip(QStringLiteral("Show what babysitting saw, kept quiet and raised for %1").arg(line.Number));
 			widgets.Log->setAccessibleName(QStringLiteral("Activity log of %1").arg(line.Number));
 			widgets.Log->setFocusPolicy(Qt::StrongFocus);
@@ -499,7 +546,7 @@ namespace bpr::qt {
 		column->addWidget(Heading);
 		auto* const always = new QLabel{ QStringLiteral("A failed required check, a conflict, a review that asks for changes and a pull request that cannot be read are always told."), this };
 		always->setWordWrap(true);
-		always->setStyleSheet(QStringLiteral("color: palette(placeholder-text);"));
+		always->setForegroundRole(QPalette::PlaceholderText);
 		column->addWidget(always);
 		Form = new babysitting_options_form{ this };
 		column->addWidget(Form);
