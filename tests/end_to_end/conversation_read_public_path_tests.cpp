@@ -168,8 +168,15 @@ int main(int aArgc, char** aArgv)
 		};
 		std::cout << "conversation-read:reply-typed-while " << replyStatus().toStdString() << '\n';
 		releaseReplies();
-		wait_for_state([&] { return replyStatus().startsWith(QStringLiteral("Saved locally.")); }, "the reply typed before the saved replies were read is saved",
-					   [&] { std::cerr << "reply status: " << replyStatus().toStdString() << " text: " << (pendingReply ? pendingReply->toPlainText().toStdString() : std::string{ }) << '\n'; });
+		// Send is offered only once the saved replies are read, and only for
+		// text the reply holds: the typed text, not the empty reply it opened
+		// with.
+		const auto sendable = [&] {
+			auto* const send = firstCards->open_card()->findChild<QAbstractButton*>(QStringLiteral("threadReplyPublish"));
+			return send != nullptr && send->isEnabled();
+		};
+		wait_for_state([&] { return sendable() && replyStatus().startsWith(QStringLiteral("Saved locally.")); }, "the reply typed before the saved replies were read is saved and can be sent",
+					   [&] { std::cerr << "reply status: " << replyStatus().toStdString() << " sendable: " << sendable() << " text: " << (pendingReply ? pendingReply->toPlainText().toStdString() : std::string{ }) << '\n'; });
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 		expect(pendingReply && pendingReply == firstCards->reply_editor() && pendingReply->isVisible()
 				   && pendingReply->toPlainText() == QStringLiteral("Local reply while the read result is pending.") && pendingReply->textCursor().position() == 6,
