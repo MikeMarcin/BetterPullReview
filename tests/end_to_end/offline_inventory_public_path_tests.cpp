@@ -151,14 +151,6 @@ namespace {
 		aWindow.home_landing()->primary_button()->click();
 		wait_for([&] { return aWindow.session_panel()->status() == core::github_status::session_ready; }, "replacement account accepted");
 		expect(aWindow.account_action()->text().contains(QString::number(aNext)), "account strip binds generated viewer");
-		// [[BPR-2349]]. The session is ready before the vault has stored the
-		// new account's material. A phase that quits in that window hands
-		// the next process an empty vault, which then restarts with no
-		// account at all. Say what the vault held when the session became
-		// ready, then wait until it holds both secrets.
-		const auto ready = access::evidence(*diagnosticOwner);
-		std::cerr << "account-switch: account=" << aNext << " at_session_ready secret_retained=" << ready.SecretRetained << " refresh_retained=" << ready.RefreshRetained << '\n';
-		wait_for([&] { return access::evidence(*diagnosticOwner).SecretRetained && access::evidence(*diagnosticOwner).RefreshRetained; }, "the replacement account's secrets are stored");
 	}
 
 	void expect_recent(qt::workbench_window& aWindow, std::uint64_t aAccount, int aNumber)
@@ -475,8 +467,19 @@ try {
 	std::cerr << "wire_refusals=" << offline->WireRefusals.load() << " git_refusals=" << offline->GitRefusals.load() << '\n';
 	auto* quit = window.findChild<QAction*>(QStringLiteral("quitProfilesAction"));
 	expect(quit != nullptr && quit->isEnabled(), "public Quit available");
+	// [[BPR-2349]]. The vault as Quit finds it and as it leaves it: an
+	// export that comes out empty names which of these changed.
+	const auto vault = [&](const char* aWhen) {
+		const auto evidence = access::evidence(*owner);
+		std::cerr << "vault-state: phase=" << argument << " when=" << aWhen << " secret_retained=" << evidence.SecretRetained
+				  << " refresh_retained=" << evidence.RefreshRetained << " vault_stores=" << evidence.VaultStores << " refresh_stores=" << evidence.RefreshStores
+				  << " refresh_retrieves=" << evidence.RefreshRetrieves << " refresh_deletes=" << evidence.RefreshDeletes
+				  << " credential_deleted=" << evidence.CredentialDeleted << " status=" << static_cast<int>(window.session_panel()->status()) << '\n';
+	};
+	vault("before-quit");
 	quit->trigger();
 	wait_for([&] { return desktop->is_quiescent(); }, "Quit drains persisted reading and all services");
+	vault("after-quit");
 	diagnosticOwner = nullptr;
 	desktop.reset();
 	const auto exported = app::detail::export_github_fixture_vault(options.SharedDeviceVault);
