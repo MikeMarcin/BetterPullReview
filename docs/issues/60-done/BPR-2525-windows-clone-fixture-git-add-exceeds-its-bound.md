@@ -142,3 +142,31 @@ suite results are complete. Suite 1 failed 11 of 1121 rows, suite 2 failed
   ("the stop opens its file at the pushed head"),
   `application_large_review_launch` (startup render 1150.5 > 1000.0 ms; also
   failed in build 151).
+
+### Rerun of the fixed rows (2026-12-08)
+
+The rows fixed in `d61d84d2d..0e7dfd3d3` after these suites, rerun on the same
+station (JaegAW, `ssh aito-main-win`) in a fresh `windows-dev` tree built as
+`windows-qualification-release` (Release), from an Interactive Limited
+scheduled task, at main `41a34fe0b` plus test-only commits for
+[[BPR-1448]] and [[BPR-1462]] (which the source-scanning contracts read too):
+`ctest --preset windows-qualification-release -R "^(contained_temporary_usage_contract|test_waits_contract|python_floor_contract|qualification_case_inventory_contract|qt_profiles_settings_panel|qt_agent_setup_view|application_agent_invocation_composition_contract|application_insights_public_path)$" -j 1`.
+
+| Row | Result |
+|---|---|
+| `contained_temporary_usage_contract` | Passed, 10.01 s |
+| `test_waits_contract` | Passed, 7.38 s |
+| `python_floor_contract` | Passed, 2.56 s |
+| `qualification_case_inventory_contract` | Passed, 0.24 s |
+| `qt_agent_setup_view` | Passed, 2.34 s |
+| `qt_profiles_settings_panel` | Passed, 1.00 s |
+| `application_agent_invocation_composition_contract` | Passed, 18.42 s |
+| `application_insights_public_path` | Passed, 2.73 s |
+
+8 of 8 pass (`C:\bpr-winev\a49\evidence\rows2525\ctest-1.log`).
+`test_network_isolation_manifest` is [[BPR-2580]]'s and is recorded there. The
+timing rows (`application_large_review_responsiveness`,
+`application_large_review_launch`) and the suite-only failures
+(`application_composition_source_contract`,
+`application_agent_finding_dif_context_contract`,
+`application_review_tour_publication_push`) were not in this rerun.
