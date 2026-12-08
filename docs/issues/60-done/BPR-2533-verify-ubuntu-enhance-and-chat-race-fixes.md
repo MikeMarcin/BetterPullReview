@@ -124,7 +124,7 @@ So a file a reviewer clicked while the pull request was still loading opened
 with no tab, and a push then lost it. macOS behaves the same whenever the
 click lands that early.
 
-Fix, `40086b438` (product; built and run as `d8c5c72ac` before this branch's
+Fix, `b8f62d2cf` (product; built and run as `d8c5c72ac` before this branch's
 last rebase onto `main`):
 
 - When the workbench publishes a pending open as opened, the app posts
@@ -140,10 +140,11 @@ the three `architecture_boundar*` rows and every `application_agent_chat_*`
 row (`~/bpr-lq-a9e6/runs/fix-once`). All passed but
 `application_agent_chat_subject_contract`, whose first send was refused with
 "Saved conversation is still loading. No question was sent." The course had
-waited for Send to be enabled, not for the saved conversation. `7ee90ae47`
+waited for Send to be enabled, not for the saved conversation. `5b95fa5ec`
 makes it also wait for the Ask button's `conversationLoading` to clear, as
 the invocation courses do.
 
+`7ee90ae47` is `5b95fa5ec` before this branch was rebased onto `f561690aa`.
 At `7ee90ae47` one pass of every `application_agent_chat_*` row, enhance,
 the composition contract and the three boundary rows passed 20 of 20
 (`head-once`). Twenty loaded iterations of enhance, continued and subject

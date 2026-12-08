@@ -8,7 +8,7 @@ depends_on: []
 priority: "P3"
 platforms: ["linux"]
 metadata: {"kind":"defect","reservation":"docs/issues/_reservations/BPR-2339--BPR-2342--60dd1b567452.json","origin":"BPR-2215 known 0.5.0 intermittent, waived by the owner's standing rule (2026-11-21)","related_cards":["BPR-2215"],"recurrence":"a new card, quoting the drain miss's pending-work line"}
-acceptance: [{"criterion":"AC1","outcome":"pass","revision":"7ad80c7e2","evidence":{"kind":"command","detail":"wait_preparation_tail's miss now throws \"preparation's epoch jobs did not drain after <phase>: \" with pending_work(): epoch jobs (reviewer, preparation), preparation pending, in flight, preparing and rounds, epoch maintenance, diff jobs and pending, workbench requests, geometry pending, classification terminals and submissions, and the epoch status. Built and run on WSL Ubuntu Release (20 runs below); no miss occurred, so the line has not yet printed."}},{"criterion":"AC2","outcome":"pass","revision":"d8c5c72ac","evidence":{"kind":"command","detail":"Decided slow guest, not a stuck drain: 20 serial runs of ctest -R '^application_large_review_history$' on the WSL2 i9 (the owner's judge for this timing course, 2026-11-18), Ubuntu 26.04, qualification-release: 20 of 20, mean 73.9 s, most 83.3 s, no drain miss. The one stall was on the Lima guest. Logs: ~/bpr-lq-a9e6/runs/bpr2342 on the station."}}]
+acceptance: [{"criterion":"AC1","outcome":"pass","revision":"c1b3c1398","evidence":{"kind":"command","detail":"wait_preparation_tail's miss now throws \"preparation's epoch jobs did not drain after <phase>: \" with pending_work(): epoch jobs (reviewer, preparation), preparation pending, in flight, preparing and rounds, epoch maintenance, diff jobs and pending, workbench requests, geometry pending, classification terminals and submissions, and the epoch status. Built and run on WSL Ubuntu Release (20 runs below); no miss occurred, so the line has not yet printed."}},{"criterion":"AC2","outcome":"pass","revision":"d8c5c72ac","evidence":{"kind":"command","detail":"Decided slow guest, not a stuck drain: 20 serial runs of ctest -R '^application_large_review_history$' on the WSL2 i9 (the owner's judge for this timing course, 2026-11-18), Ubuntu 26.04, qualification-release: 20 of 20, mean 73.9 s, most 83.3 s, no drain miss. The one stall was on the Lima guest. Logs: ~/bpr-lq-a9e6/runs/bpr2342 on the station."}}]
 ---
 
 # BPR-2342: The large-review history course's epoch drain stalled once on the Ubuntu guest
@@ -29,7 +29,7 @@ not reproduced.
 
 ## Diagnostic and Ubuntu runs (2026-12-07)
 
-- AC1, `7ad80c7e2`: `wait_preparation_tail` now names the epoch work still
+- AC1, `c1b3c1398`: `wait_preparation_tail` now names the epoch work still
   pending when its drain wait ends (`tests/end_to_end/large_review_benchmark.cpp`,
   `pending_work`). It prints each epoch job lane (reviewer and preparation),
   the preparation state (pending, in flight, preparing, rounds), epoch
