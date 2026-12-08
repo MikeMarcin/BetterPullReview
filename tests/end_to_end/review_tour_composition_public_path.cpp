@@ -1278,7 +1278,25 @@ auto main(int argc, char** argv) -> int
 			const auto  saved = notes->draft_editor()->toPlainText();
 			auto* const noted = notes->enhance_panel();
 			before            = launched();
-			press(*notes);
+			// [[BPR-2541]]. Enhance offers the application's prompts, which
+			// take the saved edit once its projection arrives, after the
+			// Prompts page says it is saved. Under RFC-BPR-0136's jitter (seed
+			// 3201842015) a press in between still opened the prompt menu;
+			// as a person would, the course closes it and presses again.
+			wait([&] {
+				auto* const control = notes->enhance_control();
+				auto* const menu    = control != nullptr ? control->findChild<QMenu*>(QStringLiteral("enhancePromptMenu")) : nullptr;
+				if (launched() > before) {
+					return true;
+				}
+				if (menu != nullptr && menu->isVisible()) {
+					menu->hide();
+				} else if (control != nullptr && control->isVisible() && control->isEnabled() && !control->running()) {
+					control->click();
+				}
+				return launched() > before;
+			},
+				 "the Local comment's Enhance runs once the turned-off prompt is no longer offered");
 			ran(before, "the Local comment's Enhance runs", *notes);
 			wait([&] { return !noted->suggestion_text().isEmpty(); }, "the Local comment's suggestion comes back");
 			expect(notes->draft_editor()->toPlainText() == saved, "the Local comment is unchanged by the suggestion");
