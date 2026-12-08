@@ -1,0 +1,11 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2587",
+    "BPR-2588"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "BPR-2586 follow-ups: agent_send_refusal accent row; change-run buttons on Windows",
+  "created": "2026-12-08T20:44:10.994159+00:00",
+  "base": "4b505daecb268e77f2cebc80a62dfaa8127d5c03"
+}
