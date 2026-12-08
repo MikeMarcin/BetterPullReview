@@ -91,11 +91,19 @@ def tracked(*patterns: str) -> list[str]:
     return [name for name in result.stdout.decode("utf-8").split("\0") if name]
 
 
-def run_as_python(version: tuple[int, int, int], script: str, *arguments: str):
-    """Run `script` as `__main__` with the guard seeing `version`."""
+def run_as_python(version: tuple[int, int, int], script: str, *arguments: str, stub_modules: tuple[str, ...] = ()):
+    """Run `script` as `__main__` with the guard seeing `version`.
+
+    Each name in `stub_modules` is bound to an empty module first, so a script
+    whose imports past its guard live outside the checkout still reaches its
+    argument parser. The documentation gate imports `board_model` and
+    `project_config` from the gitignored, MASK-deployed implement-rfc skill: a
+    fresh worktree has no copy, and on Windows the contained row is denied the
+    symlink into the MASK store ([[BPR-0873]])."""
     path = str(REPOSITORY_ROOT / script)
     bootstrap = (
-        "import runpy, sys\n"
+        "import runpy, sys, types\n"
+        f"for name in {list(stub_modules)!r}: sys.modules[name] = types.ModuleType(name)\n"
         f"sys.version_info = {version + ('final', 0)!r}\n"
         f"sys.argv = {[path, *arguments]!r}\n"
         f"runpy.run_path({path!r}, run_name='__main__')\n"
@@ -152,7 +160,12 @@ class older_interpreters_are_refused_by_name(unittest.TestCase):
 
     def test_the_floor_itself_is_accepted(self) -> None:
         # The guard lets the floor through to the gate's own argument parser.
-        outcome = run_as_python((3, 13, 0), "scripts/verify_documentation.py", "--help")
+        outcome = run_as_python(
+            (3, 13, 0),
+            "scripts/verify_documentation.py",
+            "--help",
+            stub_modules=("board_model", "project_config"),
+        )
         self.assertEqual(outcome.returncode, 0, outcome.stderr)
         self.assertNotIn("requires Python", outcome.stderr)
         self.assertIn("--root", outcome.stdout)
