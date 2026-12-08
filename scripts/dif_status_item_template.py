@@ -10,7 +10,8 @@ it, the eyes are solid ink dots inside the patches, and a thin seam parts each
 ear from the face. On a dark bar the bar's light colour fills the face and the
 bar shows through the patches, which is how Dif looks; the earlier hollow head
 with inked patches read as his negative there ([[BPR-1271]]). The coverage is
-box-averaged into an 18 x 18 image and its 36 x 36 @2x partner.
+box-averaged into an 18 x 18 image and its 36 x 36 @2x partner, the @2x
+lowered one pixel so its ink sits centred in the square AppKit centres.
 
 It uses the standard library and ``scripts/dif_assets.py``'s PNG codec, never
 an image tool, so ``check`` reproduces the committed bytes exactly on any
@@ -64,6 +65,14 @@ EAR_SEAM_THIRDS = 3 * POINT_SOURCE_PIXELS * 3 // 4
 CHIN_TOP = 420
 CHIN_HALF_WIDTH = 300
 CHIN_DEPTH = 150
+# Whole output pixels each size's glyph is lowered at render time. The canvas
+# head sits 106 source pixels from the top and 114 from the bottom, so at 36
+# the faint ear tips start in row 5 and the chin ends six rows from the bottom:
+# one pixel high in a status item AppKit centres. Lowering the @2x one pixel
+# leaves 6 rows above and 5 below; the 18 is left alone, where a pixel is a
+# whole point and lowering it would trade 2 above and 3 below for 3 and 2
+# with a fainter top row ([[BPR-1271]]).
+LOWERED_PIXELS = {18: 0, 36: 1}
 
 
 class TemplateError(RuntimeError):
@@ -248,9 +257,13 @@ def render(size: int, source: dif_assets.RgbaImage | None = None, ink: list[byte
         ink = _ink(source if source is not None else _load_source())
     run = CANVAS_SIDE // size
     area = run * run
+    lowered = LOWERED_PIXELS.get(size, 0)
+    if any(any(row) for row in ink[CANVAS_SIDE - lowered * run :]):
+        raise TemplateError(f"lowering the {size} glyph {lowered} pixels would cut its chin")
     out = bytearray()
     for oy in range(size):
-        rows = ink[oy * run : (oy + 1) * run]
+        source_row = oy - lowered
+        rows = ink[source_row * run : (source_row + 1) * run] if source_row >= 0 else []
         for ox in range(size):
             covered = sum(sum(row[ox * run : (ox + 1) * run]) for row in rows)
             out += bytes((0, 0, 0, (255 * covered + area // 2) // area))
