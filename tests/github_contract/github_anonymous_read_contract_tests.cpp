@@ -375,7 +375,8 @@ namespace {
 				|| operation == read_operation::list_reactions
 				|| operation == read_operation::get_pull_request_freshness
 				|| operation == read_operation::get_team_membership
-				|| operation == read_operation::list_home_pull_requests || operation == read_operation::list_home_review_membership) {
+				|| operation == read_operation::list_home_pull_requests || operation == read_operation::list_home_review_membership
+				|| operation == read_operation::list_babysat_pull_requests) {
 				expect(!onGithub.has_value()
 						   && onGithub.error()
 							   == anonymous_read_refusal::graphql_surface_unavailable,
@@ -385,8 +386,8 @@ namespace {
 			expect(onGithub.has_value(), "an eligible REST read is admitted");
 			++eligible;
 		}
-		expect(eligible == 12U && all_read_operations.size() == 27U,
-			   "twelve of twenty-seven operations admit anonymous REST reads");
+		expect(eligible == 12U && all_read_operations.size() == 28U,
+			   "twelve of twenty-eight operations admit anonymous REST reads");
 		expect(anonymous_read_operations.size() + 3U == eligible
 				   && std::ranges::all_of(anonymous_read_operations,
 										  anonymous_read_eligible),
@@ -476,6 +477,11 @@ namespace {
 			case read_operation::list_notifications:
 				semantic.Owner      = { };
 				semantic.Repository = { };
+				break;
+			case read_operation::list_babysat_pull_requests:
+				semantic.Owner               = { };
+				semantic.Repository          = { };
+				semantic.BabysatPullRequests = { { "octo-org/review-repository", 17U } };
 				break;
 			}
 			if (operation == read_operation::list_review_comments) {

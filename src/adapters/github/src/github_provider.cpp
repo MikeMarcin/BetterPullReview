@@ -2,6 +2,7 @@
 #include "bpr/core/home_discovery_plan.hpp"
 #include "gh_cli_transport.hpp"
 #include "github_anonymous_read_admission.hpp"
+#include "github_babysat_read.hpp"
 #include "github_notifications_read.hpp"
 #include "github_paged_read.hpp"
 #include "github_publication_contract.hpp"
@@ -87,6 +88,8 @@ namespace bpr::adapters::github::detail {
 			case read_operation::get_pull_request_freshness:
 			// [[BPR-1850]]. Nor are notifications.
 			case read_operation::list_notifications:
+			// RFC-BPR-0138. Nor is babysitting.
+			case read_operation::list_babysat_pull_requests:
 				// [[BPR-0988]]. Discovery is not part of a pull request read.
 				return application::diagnostic_paged_operation::none;
 			}
@@ -3602,6 +3605,111 @@ namespace bpr::adapters::github::detail {
 		} catch (...) {
 			static_cast<void>(finish_job(state, job));
 			(*completion)(answer(outcome::failed));
+		}
+	}
+
+	void github_provider::read_babysat(application::babysat_read_request aRequest, application::babysat_read_completion aCompletion)
+	{
+		const auto failed = [](const core::babysat_read_failure aFailure = core::babysat_read_failure::unreachable) {
+			auto result    = application::babysat_read_answer{ };
+			result.Failure = aFailure;
+			return result;
+		};
+		if (Implementation == nullptr || Implementation->State->ReadAuthority != github_provider_read_authority::authenticated) {
+			aCompletion(failed());
+			return;
+		}
+		const auto& session = aRequest.Session;
+		const auto  state   = Implementation->State;
+		const auto  profile = find_exact_profile(*state, session.ProfileAuthority);
+		if (profile == nullptr) {
+			aCompletion(failed());
+			return;
+		}
+		const auto accountTransport = exact_account_transport(session.AccountTransport, session.ProfileAuthority,
+															  session.AuthenticationSession.value_or(session.Context.ApplicationSession),
+															  session.Context.IdentityGeneration, session.Context.Account);
+		if (accountTransport == nullptr) {
+			aCompletion(failed());
+			return;
+		}
+		const auto server   = profile->server_contract() == application::github_server_contract::github_com_2022_11_28 ? server_contract::github_com : server_contract::ghes_3_18;
+		auto       semantic = semantic_read_request{ .Server = server, .Operation = read_operation::list_babysat_pull_requests, .Page = 1U };
+		for (const auto& ref : aRequest.PullRequests) {
+			semantic.BabysatPullRequests.emplace_back(ref.Repository, static_cast<std::uint32_t>(ref.Number));
+		}
+		// Sorted refs of one host and account are sorted by repository and number.
+		const auto wireFor = [&](const bool aPlain) -> std::optional<github_wire_request> {
+			auto request         = semantic;
+			request.BabysatPlain = aPlain;
+			auto wire            = compile_read_request(request);
+			if (!wire) {
+				return std::nullopt;
+			}
+			return github_wire_request{
+				.Correlation = github_wire_correlation{ .Parent = aRequest.Context, .ProfileRevision = profile->revision(), .Host = profile->host(), .Operation = read_operation::list_babysat_pull_requests, .Page = 1U, .AuthenticationSession = session.AuthenticationSession },
+				.Wire        = std::move(*wire),
+			};
+		};
+		auto extended = wireFor(false);
+		auto plain    = wireFor(true);
+		if (!extended || !plain) {
+			aCompletion(failed());
+			return;
+		}
+		const auto jobResult = make_job(state, provider_phase::discovery, aRequest.Context, application::github_provider_attempt{ 1U });
+		if (!jobResult.has_value()) {
+			aCompletion(failed());
+			return;
+		}
+		const auto& job        = *jobResult;
+		auto        completion = std::make_shared<application::babysat_read_completion>(std::move(aCompletion));
+		try {
+			state->Effects->post([state, job, accountTransport, extendedWire = std::move(*extended), plainWire = std::move(*plain), refs = aRequest.PullRequests,
+								  viewer = session.Queue.Account, completion, failed]() mutable {
+				auto delivered = failed();
+				try {
+					auto operation = job->Stop.stop_requested() ? github_wire_operation{ std::unexpected{ application::github_provider_error{ .Failure = application::github_provider_failure::unavailable } } }
+																: accountTransport->Transport->begin_operation(job->Stop.get_token());
+					if (operation) {
+						const auto checked   = *operation ? std::dynamic_pointer_cast<cli_observed_account_transport>(*operation) : nullptr;
+						const auto transport = *operation ? *operation : accountTransport->Transport;
+						auto       requests  = std::uint32_t{ 0U };
+						const auto perform   = [&](const github_wire_request& aWire) {
+							++requests;
+							auto performed = checked ? checked->perform_in_checked_operation(aWire, job->Stop.get_token())
+													 : transport->perform(aWire, job->Stop.get_token());
+							if (auto* success = std::get_if<github_wire_success>(&performed)) {
+								return read_babysat_response(success->Response, refs, viewer);
+							}
+							auto read = babysat_wire_read{ };
+							if (auto* error = std::get_if<github_wire_error>(&performed)) {
+								const auto limited     = error->Error.Failure == application::github_provider_failure::rate_limit;
+								const auto lost        = error->Error.Failure == application::github_provider_failure::permission;
+								read.Answer.Failure    = limited ? core::babysat_read_failure::rate_limited : lost ? core::babysat_read_failure::no_access
+																												   : core::babysat_read_failure::unreachable;
+								read.Answer.RetryAfter = error->Error.RetryAfterSeconds;
+							} else {
+								read.Answer.Failure = core::babysat_read_failure::unreachable;
+							}
+							return read;
+						};
+						auto read = perform(extendedWire);
+						if (read.Refused && !job->Stop.stop_requested()) {
+							read = perform(plainWire);
+						}
+						delivered          = std::move(read.Answer);
+						delivered.Requests = requests;
+					}
+				} catch (...) {
+					delivered = failed();
+				}
+				static_cast<void>(finish_job(state, job));
+				(*completion)(std::move(delivered));
+			});
+		} catch (...) {
+			static_cast<void>(finish_job(state, job));
+			(*completion)(failed());
 		}
 	}
 

@@ -1,0 +1,1 @@
+{"errors":[{"path":["query ListBabysatPullRequests","b0","pullRequest","commits","nodes","commit","statusCheckRollup","contexts","nodes","... on CheckRun","isRequired"],"extensions":{"code":"undefinedField","typeName":"CheckRun","fieldName":"isRequired"},"locations":[{"line":1,"column":300}],"message":"Field 'isRequired' doesn't exist on type 'CheckRun'"}]}

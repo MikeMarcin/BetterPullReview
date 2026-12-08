@@ -91,6 +91,8 @@ namespace bpr::adapters::github::detail {
 		case read_operation::get_pull_request_freshness:
 		// [[BPR-1850]]. Notifications are the viewer's own.
 		case read_operation::list_notifications:
+		// RFC-BPR-0138. Babysitting reads my own pull requests.
+		case read_operation::list_babysat_pull_requests:
 			return false;
 		}
 		return false;

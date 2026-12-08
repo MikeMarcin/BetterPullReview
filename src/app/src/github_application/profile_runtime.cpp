@@ -252,6 +252,41 @@ namespace bpr::app {
 		const auto session = Host->access_mode() == core::github_access_mode::authenticated ? Host->accepted_profile_session() : std::nullopt;
 		Discovery->adopt(session ? application::personal_discovery_session_of(*session) : std::nullopt);
 		adopt_activity();
+		adopt_babysitting();
+	}
+
+	void github_profile_runtime::adopt_babysitting()
+	{
+		if (Closing || Babysitting == nullptr || Host == nullptr) {
+			return;
+		}
+		const auto session = Host->access_mode() == core::github_access_mode::authenticated ? Host->accepted_profile_session() : std::nullopt;
+		Babysitting->adopt(session ? application::personal_discovery_session_of(*session) : std::nullopt);
+	}
+
+	void github_profile_runtime::activate_babysitting()
+	{
+		if (Closing || Babysitting == nullptr) {
+			return;
+		}
+		// RFC-BPR-0138: activating a raise opens that pull request, in the
+		// focused window first, then any.
+		const auto target = Babysitting->activate();
+		if (!target) {
+			return;
+		}
+		auto       opened = false;
+		const auto open   = [&](const window_observer& aObserver) {
+			if (!opened && aObserver.OpenNotified) {
+				opened = aObserver.OpenNotified(target);
+			}
+		};
+		if (Focused) {
+			if (const auto found = Observers.find(*Focused); found != Observers.end() && !found->second.Lifetime.expired()) {
+				open(found->second);
+			}
+		}
+		for_each_window(open);
 	}
 
 	void github_profile_runtime::adopt_activity()

@@ -6,6 +6,7 @@
 #include "github_wire_transport.hpp"
 #include "native_https_transport.hpp"
 
+#include "bpr/application/babysitting_host.hpp"
 #include "bpr/application/github_provider_port.hpp"
 #include "bpr/application/markdown_image_ports.hpp"
 #include "bpr/application/personal_discovery_port.hpp"
@@ -171,7 +172,8 @@ namespace bpr::adapters::github::detail {
 								  public application::personal_discovery_port,
 								  public application::markdown_image_resolution_port,
 								  public application::markdown_image_fetch_port,
-								  public application::pull_request_activity_port
+								  public application::pull_request_activity_port,
+								  public application::babysat_read_port
 	{
 	public:
 		class implementation;
@@ -233,6 +235,12 @@ namespace bpr::adapters::github::detail {
 		/// user tokens, which native sign-in holds, its notification list, so
 		/// such a profile is answered `unsupported` without a request.
 		void poll_activity(application::pull_request_activity_request aRequest, application::pull_request_activity_completion aCompletion) override;
+		/// \brief RFC-BPR-0138 ([[BPR-2552]]). One batched GraphQL read of the
+		/// account's babysat pull requests, on the exact account transport.
+		/// \details A server that refuses whether a check is required or the
+		/// base head's checks is asked once more without them: they are then
+		/// unknown, never guessed.
+		void read_babysat(application::babysat_read_request aRequest, application::babysat_read_completion aCompletion) override;
 		/// \brief RFC-BPR-0084. Reads GitHub's rendering of the accepted bodies
 		/// through the request's exact account transport; authenticated only.
 		void resolve(application::markdown_image_resolution_request                         aRequest,

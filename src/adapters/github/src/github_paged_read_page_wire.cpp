@@ -846,6 +846,7 @@ namespace bpr::adapters::github::detail {
 		case read_operation::list_home_review_membership:
 		case read_operation::list_home_pull_requests:
 		case read_operation::list_notifications:
+		case read_operation::list_babysat_pull_requests:
 			break;
 		}
 		return result;
@@ -957,6 +958,7 @@ namespace bpr::adapters::github::detail {
 		case read_operation::list_reactions:
 		case read_operation::get_pull_request_freshness:
 		case read_operation::list_notifications:
+		case read_operation::list_babysat_pull_requests:
 			return std::nullopt;
 		}
 		const auto namedRepository = std::string{ "/repos/" }

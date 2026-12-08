@@ -1,0 +1,356 @@
+#include "bpr/adapters/sqlite/babysitting_store.hpp"
+
+#include "sqlite_connection.hpp"
+#include "storage_internal.hpp"
+
+#include <algorithm>
+#include <memory>
+#include <optional>
+#include <sqlite3.h>
+#include <string>
+#include <utility>
+
+namespace bpr::adapters::sqlite {
+	namespace {
+		/// 'BPBS'.
+		constexpr std::int64_t ApplicationId = 0x42504253;
+		constexpr std::int64_t Version       = 1;
+
+		// The largest stored value of each enumeration this build knows.
+		constexpr std::int64_t last_conclusion = static_cast<std::int64_t>(core::babysat_check_conclusion::did_not_finish);
+		constexpr std::int64_t last_reason     = static_cast<std::int64_t>(core::babysat_reason::lost_access);
+		constexpr std::int64_t last_end        = static_cast<std::int64_t>(core::babysat_end::lost_access);
+		constexpr std::int64_t last_log_kind   = static_cast<std::int64_t>(core::babysat_log_kind::withdrawn);
+
+		struct connection
+		{
+			detail::state_directory                               Directory;
+			std::unique_ptr<sqlite3, decltype(&sqlite3_close_v2)> Database{ nullptr, sqlite3_close_v2 };
+		};
+
+		auto open(const std::filesystem::path& aRoot) -> std::unique_ptr<connection>
+		{
+			if (!detail::sqlite_runtime_ready()) {
+				return { };
+			}
+			auto directory = detail::open_state_directory(aRoot);
+			if (!directory) {
+				return { };
+			}
+			auto handle = detail::open_private_store_database(*directory, "babysitting.sqlite3",
+															  SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOMUTEX | SQLITE_OPEN_EXRESCODE | SQLITE_OPEN_NOFOLLOW);
+			if (!handle) {
+				return { };
+			}
+			auto  result = std::make_unique<connection>(connection{ std::move(*directory), { *handle, sqlite3_close_v2 } });
+			auto* db     = result->Database.get();
+			if (!detail::configure_connection(db)) {
+				return { };
+			}
+			const auto identity = detail::scalar_integer(db, "PRAGMA application_id");
+			if (!identity || (*identity != 0 && *identity != ApplicationId)) {
+				return { };
+			}
+			if (!detail::execute(db, "PRAGMA application_id=1112556115")
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS babysitting(singleton INTEGER PRIMARY KEY CHECK(singleton=1), version INTEGER NOT NULL, paused INTEGER NOT NULL, raise_ready INTEGER NOT NULL, raise_still_waiting INTEGER NOT NULL, wait_seconds INTEGER NOT NULL) STRICT")
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS babysat(id INTEGER PRIMARY KEY, host TEXT NOT NULL, account TEXT NOT NULL, repository TEXT NOT NULL, number INTEGER NOT NULL,"
+										" raise_ready INTEGER NOT NULL, raise_still_waiting INTEGER NOT NULL, wait_seconds INTEGER NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER, end_kind INTEGER,"
+										" last_looked_at INTEGER, base TEXT NOT NULL, baseline INTEGER NOT NULL, head TEXT NOT NULL, round_last_at INTEGER, round_raised INTEGER NOT NULL,"
+										" last_movement_at INTEGER, wait_decided_for INTEGER, last_read_at INTEGER, unreadable_since INTEGER, not_watched_raised INTEGER NOT NULL) STRICT")
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS babysat_check(babysat INTEGER NOT NULL, ordinal INTEGER NOT NULL, name TEXT NOT NULL, required INTEGER, conclusion INTEGER NOT NULL, on_base INTEGER, PRIMARY KEY(babysat, ordinal)) STRICT, WITHOUT ROWID")
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS babysat_condition(babysat INTEGER NOT NULL, ordinal INTEGER NOT NULL, reason INTEGER NOT NULL, subject TEXT NOT NULL, PRIMARY KEY(babysat, ordinal)) STRICT, WITHOUT ROWID")
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS babysat_seen(babysat INTEGER NOT NULL, id TEXT NOT NULL, PRIMARY KEY(babysat, id)) STRICT, WITHOUT ROWID")
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS babysat_log(babysat INTEGER NOT NULL, ordinal INTEGER NOT NULL, at INTEGER NOT NULL, kind INTEGER NOT NULL, reason INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY(babysat, ordinal)) STRICT, WITHOUT ROWID")) {
+				return { };
+			}
+			return result;
+		}
+
+		auto optional_integer(sqlite3_stmt* aRow, const int aColumn) -> std::optional<std::int64_t>
+		{
+			return sqlite3_column_type(aRow, aColumn) == SQLITE_INTEGER ? std::optional<std::int64_t>{ sqlite3_column_int64(aRow, aColumn) } : std::nullopt;
+		}
+
+		auto integer(sqlite3_stmt* aRow, const int aColumn) -> std::int64_t
+		{
+			return optional_integer(aRow, aColumn).value_or(0);
+		}
+
+		auto text(sqlite3_stmt* aRow, const int aColumn) -> std::string
+		{
+			if (sqlite3_column_type(aRow, aColumn) != SQLITE_TEXT) {
+				return { };
+			}
+			const auto* bytes = reinterpret_cast<const char*>(sqlite3_column_text(aRow, aColumn));
+			return bytes == nullptr ? std::string{ } : std::string{ bytes, static_cast<std::size_t>(sqlite3_column_bytes(aRow, aColumn)) };
+		}
+
+		void bind_text(sqlite3_stmt* aRow, const int aIndex, const std::string& aValue)
+		{
+			sqlite3_bind_text(aRow, aIndex, aValue.data(), static_cast<int>(aValue.size()), SQLITE_TRANSIENT);
+		}
+
+		void bind_optional(sqlite3_stmt* aRow, const int aIndex, const std::optional<std::int64_t>& aValue)
+		{
+			if (aValue) {
+				sqlite3_bind_int64(aRow, aIndex, *aValue);
+			} else {
+				sqlite3_bind_null(aRow, aIndex);
+			}
+		}
+
+		auto in_range(const std::int64_t aValue, const std::int64_t aLast) -> bool
+		{
+			return aValue >= 0 && aValue <= aLast;
+		}
+
+		/// Reads every row of one child table for one babysat pull request.
+		template <class Read>
+		auto each(sqlite3* aDb, const char* aSql, const std::int64_t aId, Read aRead) -> bool
+		{
+			auto row = detail::prepare(aDb, aSql);
+			if (!row) {
+				return false;
+			}
+			sqlite3_bind_int64(row->Value, 1, aId);
+			while (sqlite3_step(row->Value) == SQLITE_ROW) {
+				aRead(row->Value);
+			}
+			return true;
+		}
+	} // namespace
+
+	auto load_babysitting(const std::filesystem::path& aRoot) noexcept -> core::babysitting_state
+	{
+		try {
+			auto connection = open(aRoot);
+			if (!connection) {
+				return { };
+			}
+			auto* const db    = connection->Database.get();
+			auto        state = core::babysitting_state{ };
+			auto        head  = detail::prepare(db, "SELECT version,paused,raise_ready,raise_still_waiting,wait_seconds FROM babysitting WHERE singleton=1");
+			if (!head) {
+				return { };
+			}
+			if (sqlite3_step(head->Value) == SQLITE_ROW) {
+				if (integer(head->Value, 0) > Version) {
+					return { };
+				}
+				state.Paused                     = integer(head->Value, 1) != 0;
+				state.Defaults.RaiseReady        = integer(head->Value, 2) != 0;
+				state.Defaults.RaiseStillWaiting = integer(head->Value, 3) != 0;
+				state.Defaults.WaitSeconds       = integer(head->Value, 4);
+			}
+			auto rows = detail::prepare(db, "SELECT id,host,account,repository,number,raise_ready,raise_still_waiting,wait_seconds,started_at,ended_at,end_kind,last_looked_at,base,baseline,head,"
+											"round_last_at,round_raised,last_movement_at,wait_decided_for,last_read_at,unreadable_since,not_watched_raised FROM babysat ORDER BY id");
+			if (!rows) {
+				return { };
+			}
+			while (sqlite3_step(rows->Value) == SQLITE_ROW) {
+				auto* const row         = rows->Value;
+				const auto  id          = integer(row, 0);
+				auto        pullRequest = core::babysat_pull_request{ };
+				pullRequest.Ref         = { .Host = text(row, 1), .Account = text(row, 2), .Repository = text(row, 3), .Number = integer(row, 4) };
+				pullRequest.Options     = { .RaiseReady = integer(row, 5) != 0, .RaiseStillWaiting = integer(row, 6) != 0, .WaitSeconds = integer(row, 7) };
+				pullRequest.StartedAt   = integer(row, 8);
+				pullRequest.EndedAt     = optional_integer(row, 9);
+				if (const auto end = optional_integer(row, 10)) {
+					if (!in_range(*end, last_end)) {
+						continue;
+					}
+					pullRequest.End = static_cast<core::babysat_end>(*end);
+				}
+				pullRequest.LastLookedAt = optional_integer(row, 11);
+				pullRequest.Base         = text(row, 12);
+				auto& memory             = pullRequest.Memory;
+				memory.Baseline          = integer(row, 13) != 0;
+				memory.Head              = text(row, 14);
+				memory.RoundLastAt       = optional_integer(row, 15);
+				memory.RoundRaised       = integer(row, 16) != 0;
+				memory.LastMovementAt    = optional_integer(row, 17);
+				memory.WaitDecidedFor    = optional_integer(row, 18);
+				memory.LastReadAt        = optional_integer(row, 19);
+				memory.UnreadableSince   = optional_integer(row, 20);
+				memory.NotWatchedRaised  = integer(row, 21) != 0;
+				auto       known         = true;
+				const auto checks        = each(db, "SELECT name,required,conclusion,on_base FROM babysat_check WHERE babysat=?1 ORDER BY ordinal", id, [&](sqlite3_stmt* aRow) {
+					const auto conclusion = integer(aRow, 2);
+					const auto onBase     = optional_integer(aRow, 3);
+					if (!in_range(conclusion, last_conclusion) || (onBase && !in_range(*onBase, last_conclusion))) {
+						known = false;
+						return;
+					}
+					const auto required = optional_integer(aRow, 1);
+					memory.Checks.push_back({
+						.Name       = text(aRow, 0),
+						.Required   = required ? std::optional<bool>{ *required != 0 } : std::nullopt,
+						.Conclusion = static_cast<core::babysat_check_conclusion>(conclusion),
+						.OnBase     = onBase ? std::optional{ static_cast<core::babysat_check_conclusion>(*onBase) } : std::nullopt,
+					});
+				});
+				const auto conditions    = each(db, "SELECT reason,subject FROM babysat_condition WHERE babysat=?1 ORDER BY ordinal", id, [&](sqlite3_stmt* aRow) {
+					const auto reason = integer(aRow, 0);
+					if (!in_range(reason, last_reason)) {
+						known = false;
+						return;
+					}
+					memory.Conditions.push_back({ .Reason = static_cast<core::babysat_reason>(reason), .Subject = text(aRow, 1) });
+				});
+				const auto seen          = each(db, "SELECT id FROM babysat_seen WHERE babysat=?1 ORDER BY id", id, [&](sqlite3_stmt* aRow) {
+					memory.SeenActivity.push_back(text(aRow, 0));
+				});
+				const auto log           = each(db, "SELECT at,kind,reason,text FROM babysat_log WHERE babysat=?1 ORDER BY ordinal", id, [&](sqlite3_stmt* aRow) {
+					const auto kind   = integer(aRow, 1);
+					const auto reason = integer(aRow, 2);
+					if (!in_range(kind, last_log_kind) || !in_range(reason, last_reason)) {
+						return;
+					}
+					pullRequest.Log.push_back({ .At = integer(aRow, 0), .Kind = static_cast<core::babysat_log_kind>(kind), .Reason = static_cast<core::babysat_reason>(reason), .Text = text(aRow, 3) });
+				});
+				if (!checks || !conditions || !seen || !log || !known) {
+					continue;
+				}
+				if (pullRequest.Log.size() > core::maximum_babysat_log_entries) {
+					pullRequest.Log.erase(pullRequest.Log.begin(), pullRequest.Log.end() - static_cast<std::ptrdiff_t>(core::maximum_babysat_log_entries));
+				}
+				state.PullRequests.push_back(std::move(pullRequest));
+			}
+			std::ranges::sort(state.PullRequests, { }, &core::babysat_pull_request::Ref);
+			return state;
+		} catch (...) {
+			return { };
+		}
+	}
+
+	auto store_babysitting(const std::filesystem::path& aRoot, const core::babysitting_state& aState) noexcept -> bool
+	{
+		try {
+			auto connection = open(aRoot);
+			if (!connection) {
+				return false;
+			}
+			auto* const db = connection->Database.get();
+			if (!detail::execute(db, "BEGIN IMMEDIATE")) {
+				return false;
+			}
+			const auto rollback = [db] {
+				static_cast<void>(detail::execute(db, "ROLLBACK"));
+				return false;
+			};
+			auto head = detail::prepare(db,
+										"INSERT INTO babysitting VALUES(1,?1,?2,?3,?4,?5) ON CONFLICT(singleton) DO UPDATE SET "
+										"version=excluded.version,paused=excluded.paused,raise_ready=excluded.raise_ready,raise_still_waiting=excluded.raise_still_waiting,wait_seconds=excluded.wait_seconds "
+										"WHERE babysitting.version<=excluded.version");
+			if (!head) {
+				return rollback();
+			}
+			sqlite3_bind_int64(head->Value, 1, Version);
+			sqlite3_bind_int64(head->Value, 2, aState.Paused ? 1 : 0);
+			sqlite3_bind_int64(head->Value, 3, aState.Defaults.RaiseReady ? 1 : 0);
+			sqlite3_bind_int64(head->Value, 4, aState.Defaults.RaiseStillWaiting ? 1 : 0);
+			sqlite3_bind_int64(head->Value, 5, aState.Defaults.WaitSeconds);
+			// A newer build's rows are left as they were.
+			if (sqlite3_step(head->Value) != SQLITE_DONE || sqlite3_changes(db) != 1) {
+				return rollback();
+			}
+			for (const auto* table : { "DELETE FROM babysat", "DELETE FROM babysat_check", "DELETE FROM babysat_condition", "DELETE FROM babysat_seen", "DELETE FROM babysat_log" }) {
+				if (!detail::execute(db, table)) {
+					return rollback();
+				}
+			}
+			auto row       = detail::prepare(db, "INSERT INTO babysat VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22)");
+			auto check     = detail::prepare(db, "INSERT INTO babysat_check VALUES(?1,?2,?3,?4,?5,?6)");
+			auto condition = detail::prepare(db, "INSERT INTO babysat_condition VALUES(?1,?2,?3,?4)");
+			auto seen      = detail::prepare(db, "INSERT OR IGNORE INTO babysat_seen VALUES(?1,?2)");
+			auto log       = detail::prepare(db, "INSERT INTO babysat_log VALUES(?1,?2,?3,?4,?5,?6)");
+			if (!row || !check || !condition || !seen || !log) {
+				return rollback();
+			}
+			auto id = std::int64_t{ 0 };
+			for (const auto& pullRequest : aState.PullRequests) {
+				++id;
+				const auto& memory = pullRequest.Memory;
+				auto* const insert = row->Value;
+				sqlite3_reset(insert);
+				sqlite3_bind_int64(insert, 1, id);
+				bind_text(insert, 2, pullRequest.Ref.Host);
+				bind_text(insert, 3, pullRequest.Ref.Account);
+				bind_text(insert, 4, pullRequest.Ref.Repository);
+				sqlite3_bind_int64(insert, 5, pullRequest.Ref.Number);
+				sqlite3_bind_int64(insert, 6, pullRequest.Options.RaiseReady ? 1 : 0);
+				sqlite3_bind_int64(insert, 7, pullRequest.Options.RaiseStillWaiting ? 1 : 0);
+				sqlite3_bind_int64(insert, 8, pullRequest.Options.WaitSeconds);
+				sqlite3_bind_int64(insert, 9, pullRequest.StartedAt);
+				bind_optional(insert, 10, pullRequest.EndedAt);
+				bind_optional(insert, 11, pullRequest.End ? std::optional<std::int64_t>{ static_cast<std::int64_t>(*pullRequest.End) } : std::nullopt);
+				bind_optional(insert, 12, pullRequest.LastLookedAt);
+				bind_text(insert, 13, pullRequest.Base);
+				sqlite3_bind_int64(insert, 14, memory.Baseline ? 1 : 0);
+				bind_text(insert, 15, memory.Head);
+				bind_optional(insert, 16, memory.RoundLastAt);
+				sqlite3_bind_int64(insert, 17, memory.RoundRaised ? 1 : 0);
+				bind_optional(insert, 18, memory.LastMovementAt);
+				bind_optional(insert, 19, memory.WaitDecidedFor);
+				bind_optional(insert, 20, memory.LastReadAt);
+				bind_optional(insert, 21, memory.UnreadableSince);
+				sqlite3_bind_int64(insert, 22, memory.NotWatchedRaised ? 1 : 0);
+				if (sqlite3_step(insert) != SQLITE_DONE) {
+					return rollback();
+				}
+				auto ordinal = std::int64_t{ 0 };
+				for (const auto& item : memory.Checks) {
+					auto* const value = check->Value;
+					sqlite3_reset(value);
+					sqlite3_bind_int64(value, 1, id);
+					sqlite3_bind_int64(value, 2, ordinal++);
+					bind_text(value, 3, item.Name);
+					bind_optional(value, 4, item.Required ? std::optional<std::int64_t>{ *item.Required ? 1 : 0 } : std::nullopt);
+					sqlite3_bind_int64(value, 5, static_cast<std::int64_t>(item.Conclusion));
+					bind_optional(value, 6, item.OnBase ? std::optional<std::int64_t>{ static_cast<std::int64_t>(*item.OnBase) } : std::nullopt);
+					if (sqlite3_step(value) != SQLITE_DONE) {
+						return rollback();
+					}
+				}
+				ordinal = 0;
+				for (const auto& item : memory.Conditions) {
+					auto* const value = condition->Value;
+					sqlite3_reset(value);
+					sqlite3_bind_int64(value, 1, id);
+					sqlite3_bind_int64(value, 2, ordinal++);
+					sqlite3_bind_int64(value, 3, static_cast<std::int64_t>(item.Reason));
+					bind_text(value, 4, item.Subject);
+					if (sqlite3_step(value) != SQLITE_DONE) {
+						return rollback();
+					}
+				}
+				for (const auto& item : memory.SeenActivity) {
+					auto* const value = seen->Value;
+					sqlite3_reset(value);
+					sqlite3_bind_int64(value, 1, id);
+					bind_text(value, 2, item);
+					if (sqlite3_step(value) != SQLITE_DONE) {
+						return rollback();
+					}
+				}
+				ordinal = 0;
+				for (const auto& item : pullRequest.Log) {
+					auto* const value = log->Value;
+					sqlite3_reset(value);
+					sqlite3_bind_int64(value, 1, id);
+					sqlite3_bind_int64(value, 2, ordinal++);
+					sqlite3_bind_int64(value, 3, item.At);
+					sqlite3_bind_int64(value, 4, static_cast<std::int64_t>(item.Kind));
+					sqlite3_bind_int64(value, 5, static_cast<std::int64_t>(item.Reason));
+					bind_text(value, 6, item.Text);
+					if (sqlite3_step(value) != SQLITE_DONE) {
+						return rollback();
+					}
+				}
+			}
+			return detail::execute(db, "COMMIT").has_value() || rollback();
+		} catch (...) {
+			return false;
+		}
+	}
+}

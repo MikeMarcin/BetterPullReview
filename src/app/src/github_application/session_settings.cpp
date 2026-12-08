@@ -1,5 +1,6 @@
 #include "github_application/session_settings.hpp"
 
+#include "bpr/adapters/sqlite/babysitting_store.hpp"
 #include "bpr/adapters/sqlite/discuss_preferences_store.hpp"
 #include "bpr/adapters/sqlite/pull_request_activity_store.hpp"
 #include "bpr/adapters/sqlite/view_filter_memory_store.hpp"
@@ -12,6 +13,14 @@ namespace bpr::app {
 	auto pull_request_activity_store::load() const -> core::activity_memory_read { return adapters::sqlite::load_pull_request_activity(Root); }
 
 	auto pull_request_activity_store::store(const core::activity_memory& aMemory) -> bool { return adapters::sqlite::store_pull_request_activity(Root, aMemory); }
+
+	babysitting_store::babysitting_store(std::filesystem::path aRoot)
+		: Root{ std::move(aRoot) }
+	{ }
+
+	auto babysitting_store::load() const -> core::babysitting_state { return adapters::sqlite::load_babysitting(Root); }
+
+	auto babysitting_store::store(const core::babysitting_state& aState) -> bool { return adapters::sqlite::store_babysitting(Root, aState); }
 
 	discuss_preferences_store::discuss_preferences_store(std::filesystem::path aRoot)
 		: Root{ std::move(aRoot) }

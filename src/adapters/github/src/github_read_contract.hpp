@@ -82,6 +82,11 @@ namespace bpr::adapters::github::detail {
 		/// threads and the head's first hundred checks), asked before a
 		/// return reads the whole pull request again.
 		get_pull_request_freshness,
+		/// RFC-BPR-0138 ([[BPR-2552]]). The babysat pull requests of one
+		/// account, across repositories, in one GraphQL query: each an alias
+		/// with its checks, whether each is required, the base branch head's
+		/// checks, its reviews, comments and conversations.
+		list_babysat_pull_requests,
 	};
 
 	/// \brief How many comments one `list_reactions` page asks about.
@@ -121,7 +126,7 @@ namespace bpr::adapters::github::detail {
 	/// like the timeline: it is an independent read after the snapshot, bound
 	/// to the snapshot's own head. The freshness probe ([[BPR-2316]]) is
 	/// outside it too: it is asked between snapshots, never inside one.
-	inline constexpr std::array<read_operation, 27> all_read_operations{
+	inline constexpr std::array<read_operation, 28> all_read_operations{
 		read_operation::get_viewer_identity,
 		read_operation::get_repository,
 		read_operation::get_pull_request,
@@ -149,6 +154,7 @@ namespace bpr::adapters::github::detail {
 		read_operation::list_home_review_membership,
 		read_operation::list_notifications,
 		read_operation::get_pull_request_freshness,
+		read_operation::list_babysat_pull_requests,
 	};
 
 	/// \brief Names the baseline snapshot operations a signed-out public read issues.
@@ -176,7 +182,8 @@ namespace bpr::adapters::github::detail {
 		return aOperation == read_operation::list_review_threads || aOperation == read_operation::list_review_requests || aOperation == read_operation::get_merge_assessment
 			|| aOperation == read_operation::resolve_body_images || aOperation == read_operation::get_team_membership
 			|| aOperation == read_operation::list_home_review_membership || aOperation == read_operation::list_home_pull_requests || aOperation == read_operation::list_reactions
-			|| aOperation == read_operation::get_pull_request_freshness;
+			|| aOperation == read_operation::get_pull_request_freshness
+			|| aOperation == read_operation::list_babysat_pull_requests;
 	}
 
 	enum class http_method : std::uint8_t {
@@ -263,6 +270,15 @@ namespace bpr::adapters::github::detail {
 		/// previous answer, sent as `If-Modified-Since`; empty for none and for
 		/// every other operation.
 		std::string IfModifiedSince;
+		/// RFC-BPR-0138. `list_babysat_pull_requests` only: the pull requests
+		/// one query reads, `owner/name` and number each, sorted and unique,
+		/// at most `core::maximum_babysat_pull_requests`; empty for every
+		/// other operation.
+		std::vector<std::pair<std::string, std::uint32_t>> BabysatPullRequests;
+		/// RFC-BPR-0138. `list_babysat_pull_requests` only: leave out what an
+		/// older server refuses (whether a check is required, and the base
+		/// branch head's checks), which are then unknown.
+		bool BabysatPlain = false;
 
 		auto operator==(const semantic_read_request&) const -> bool = default;
 	};

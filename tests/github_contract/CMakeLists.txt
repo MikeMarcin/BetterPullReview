@@ -1619,6 +1619,33 @@ bpr_add_network_isolated_test(
     COMMAND test_better_pull_review_github_notifications_read_tests
 )
 
+# RFC-BPR-0138 ([[BPR-2552]]). The babysat read's request and recorded answers.
+bpr_add_executable(
+    test_better_pull_review_github_babysat_read_tests
+    github_babysat_read_tests.cpp
+)
+target_link_libraries(
+    test_better_pull_review_github_babysat_read_tests
+    PRIVATE
+        BetterPullReview::AdapterGitHub
+)
+target_include_directories(
+    test_better_pull_review_github_babysat_read_tests
+    PRIVATE
+        "${PROJECT_SOURCE_DIR}/src/adapters/github/src"
+)
+target_compile_definitions(
+    test_better_pull_review_github_babysat_read_tests
+    PRIVATE
+        "BPR_BABYSAT_FIXTURE_DIR=\"${PROJECT_SOURCE_DIR}/tests/fixtures/github/babysat-v1\""
+)
+bpr_enable_hardening(test_better_pull_review_github_babysat_read_tests)
+bpr_enable_warnings(test_better_pull_review_github_babysat_read_tests)
+bpr_add_network_isolated_test(
+    NAME github_babysat_read
+    COMMAND test_better_pull_review_github_babysat_read_tests
+)
+
 # [[BPR-1850]]. The live activity-notification course: never a CTest row;
 # tests/scripts/activity_live_course.py runs it by hand on MikeMarcin/BPR-Test.
 option(BPR_BUILD_LIVE_ACTIVITY_COURSE "Build the live activity-notification course (reaches github.com/MikeMarcin/BPR-Test through gh)" OFF)

@@ -70,6 +70,9 @@ namespace bpr::app {
 		if (Activity) {
 			Activity->shutdown();
 		}
+		if (Babysitting) {
+			Babysitting->shutdown();
+		}
 		if (Discovery) {
 			Discovery->shutdown();
 		}

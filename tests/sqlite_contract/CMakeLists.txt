@@ -771,6 +771,17 @@ bpr_enable_warnings(test_pull_request_activity_store)
 bpr_add_network_isolated_test(NAME sqlite_pull_request_activity_store WINDOWS_UNCONTAINED COMMAND test_pull_request_activity_store)
 set_tests_properties(sqlite_pull_request_activity_store PROPERTIES PASS_REGULAR_EXPRESSION "pull-request-activity-store:pass" TIMEOUT 120)
 
+# RFC-BPR-0138 ([[BPR-2552]]). Babysitting's own store.
+bpr_add_executable(test_babysitting_store babysitting_store_tests.cpp)
+target_link_libraries(test_babysitting_store PRIVATE BetterPullReview::AdapterSQLite BetterPullReview::SQLite3)
+bpr_enable_hardening(test_babysitting_store)
+if(WIN32)
+    target_link_libraries(test_babysitting_store PRIVATE advapi32 BetterPullReview::Platform)
+endif()
+bpr_enable_warnings(test_babysitting_store)
+bpr_add_network_isolated_test(NAME sqlite_babysitting_store WINDOWS_UNCONTAINED COMMAND test_babysitting_store)
+set_tests_properties(sqlite_babysitting_store PROPERTIES PASS_REGULAR_EXPRESSION "babysitting-store:pass" TIMEOUT 120)
+
 # [[BPR-2016]], RFC-BPR-0107. Agents and prompts shared between two profiles
 # through the real stores.
 if(BPR_BUILD_AGENT_INTEGRATIONS)

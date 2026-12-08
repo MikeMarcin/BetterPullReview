@@ -618,7 +618,7 @@ namespace {
 			.Page              = 1,
 			.GraphqlPage       = std::nullopt,
 		};
-		if (aOperation != read_operation::get_viewer_identity && aOperation != read_operation::list_notifications) {
+		if (aOperation != read_operation::get_viewer_identity && aOperation != read_operation::list_notifications && aOperation != read_operation::list_babysat_pull_requests) {
 			request.Owner      = "octo-org";
 			request.Repository = "review-repository";
 		}
@@ -636,6 +636,9 @@ namespace {
 		case read_operation::get_pull_request_freshness:
 		case read_operation::list_requested_reviewers:
 			request.PullRequestNumber = 17;
+			break;
+		case read_operation::list_babysat_pull_requests:
+			request.BabysatPullRequests = { { "octo-org/review-repository", 17U } };
 			break;
 		case read_operation::get_viewer_identity:
 		case read_operation::list_notifications:
@@ -1060,7 +1063,7 @@ namespace {
 		// deliberately outside the ten-interaction recording so the
 		// authenticated wire shape is unchanged by its arrival.
 		expect(
-			all_read_operations.size() == 27U
+			all_read_operations.size() == 28U
 				&& std::ranges::find(read_operation_catalog,
 									 read_operation::list_review_comments)
 					== read_operation_catalog.end()
@@ -1068,7 +1071,7 @@ namespace {
 									 read_operation::list_review_comments)
 					!= all_read_operations.end()
 				&& std::ranges::find(read_operation_catalog, read_operation::get_merge_base) == read_operation_catalog.end(),
-			"the compiled set holds twenty-seven reads and the recording holds ten");
+			"the compiled set holds twenty-eight reads and the recording holds ten");
 		for (const auto operation : all_read_operations) {
 			const auto roundTrip = read_operation_from_name(operation_name(operation));
 			expect(

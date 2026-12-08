@@ -1568,6 +1568,7 @@ namespace {
 				case read_operation::list_home_review_membership:
 				case read_operation::list_home_pull_requests:
 				case read_operation::list_notifications:
+				case read_operation::list_babysat_pull_requests:
 					break;
 				}
 				return success_response(fixture_json(fixture_object{ }));

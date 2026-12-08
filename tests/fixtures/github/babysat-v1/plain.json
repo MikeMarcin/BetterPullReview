@@ -1,0 +1,5 @@
+{"data":{"b0":{"pullRequest":{"number":12,"state":"OPEN","headRefOid":"aaaaaaa1111111111111111111111111111111111","baseRefName":"main","mergeStateStatus":"UNSTABLE","reviewDecision":null,"autoMergeRequest":{"enabledAt":"2027-01-15T09:30:00Z"},
+"reviews":{"nodes":[]},"comments":{"nodes":[]},"reviewThreads":{"nodes":[]},"reviewRequests":{"nodes":[]},
+"commits":{"nodes":[{"commit":{"oid":"aaaaaaa1111111111111111111111111111111111","committedDate":"2027-01-15T09:00:00Z","statusCheckRollup":{"contexts":{"nodes":[
+{"__typename":"CheckRun","name":"build-linux","status":"COMPLETED","conclusion":"FAILURE"},
+{"__typename":"CheckRun","name":"docs","status":"QUEUED","conclusion":null}]}}}}]}}}}}

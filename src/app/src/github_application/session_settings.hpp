@@ -2,6 +2,7 @@
 #define BPR_APP_GITHUB_APPLICATION_SESSION_SETTINGS_HPP
 #include "bpr/adapters/sqlite/workbench_settings_store.hpp"
 #include "bpr/application/appearance_runtime_ports.hpp"
+#include "bpr/application/babysitting_host.hpp"
 #include "bpr/application/discuss_preferences_host.hpp"
 #include "bpr/application/pull_request_activity_host.hpp"
 #include "bpr/application/view_filter_memory_host.hpp"
@@ -29,6 +30,18 @@ namespace bpr::app {
 		explicit pull_request_activity_store(std::filesystem::path aRoot);
 		[[nodiscard]] auto load() const -> core::activity_memory_read;
 		[[nodiscard]] auto store(const core::activity_memory& aMemory) -> bool override;
+
+	private:
+		std::filesystem::path Root;
+	};
+
+	/// \brief RFC-BPR-0138 ([[BPR-2552]]). Babysitting's state under the profile root.
+	class babysitting_store final : public application::babysitting_store_port
+	{
+	public:
+		explicit babysitting_store(std::filesystem::path aRoot);
+		[[nodiscard]] auto load() const -> core::babysitting_state;
+		[[nodiscard]] auto store(const core::babysitting_state& aState) -> bool override;
 
 	private:
 		std::filesystem::path Root;

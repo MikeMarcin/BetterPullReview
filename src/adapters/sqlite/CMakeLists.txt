@@ -30,6 +30,7 @@ add_library(
         src/discuss_preferences_store.cpp
         src/local_draft_store.cpp
         src/pull_request_activity_store.cpp
+        src/babysitting_store.cpp
         src/agent_setup_store.cpp
         src/workbench_settings_database.cpp
         src/workbench_settings_store.cpp

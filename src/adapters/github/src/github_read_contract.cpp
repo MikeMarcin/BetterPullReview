@@ -1,4 +1,5 @@
 #include "github_read_contract.hpp"
+#include "bpr/core/babysitting.hpp"
 #include "bpr/core/home_discovery_plan.hpp"
 #include "bpr/core/json_preflight.hpp"
 #include "bpr/core/markdown_image.hpp"
@@ -517,6 +518,75 @@ namespace bpr::adapters::github::detail {
 			return std::move(*bytes);
 		}
 
+		/// RFC-BPR-0138 ([[BPR-2552]]). What every babysat pull request's alias
+		/// asks: its state, head, base, merge state, review decision and
+		/// auto-merge, and the identity, author and time of its latest reviews,
+		/// comments and conversations' last comments, never their text.
+		constexpr std::string_view babysat_pull_request_fragment = "fragment BabysatPullRequest on PullRequest{number state headRefOid baseRefName mergeStateStatus reviewDecision autoMergeRequest{enabledAt}"
+																   " reviews(last:50){nodes{id state submittedAt author{__typename login}}}"
+																   " comments(last:50){nodes{id createdAt author{__typename login}}}"
+																   " reviewThreads(last:50){nodes{isResolved comments(last:5){nodes{id createdAt author{__typename login}}}}}"
+																   " reviewRequests(first:50){nodes{requestedReviewer{__typename ... on User{login} ... on Team{slug}}}}}";
+		static_assert(core::maximum_babysat_read_items == 50U, "the fragment's pages are the core's bound");
+
+		struct babysat_query_json
+		{
+			std::string_view                   Query;
+			std::map<std::string, std::string> Variables;
+			struct glaze
+			{
+				static constexpr auto value = glz::object("query", &babysat_query_json::Query, "variables", &babysat_query_json::Variables);
+			};
+		};
+
+		/// RFC-BPR-0138. One alias per babysat pull request, `b0` upward in
+		/// the request's order; each repository is two variables, each number
+		/// a literal, as whether a check is required is asked of that number.
+		[[nodiscard]] auto babysat_pull_requests_body(const semantic_read_request& aRequest) -> std::expected<std::string, contract_failure>
+		{
+			auto query     = std::string{ "query ListBabysatPullRequests(" };
+			auto selection = std::string{ };
+			auto document  = babysat_query_json{ };
+			for (std::size_t index = 0U; index < aRequest.BabysatPullRequests.size(); ++index) {
+				const auto& [repository, number] = aRequest.BabysatPullRequests[index];
+				const auto slash                 = repository.find('/');
+				const auto at                    = std::to_string(index);
+				const auto literal               = std::to_string(number);
+				document.Variables.emplace("o" + at, repository.substr(0U, slash));
+				document.Variables.emplace("n" + at, repository.substr(slash + 1U));
+				query += (index == 0U ? "$o" : ",$o") + at + ":String!,$n" + at + ":String!";
+				const auto required = aRequest.BabysatPlain ? std::string{ } : " isRequired(pullRequestNumber:" + literal + ")";
+				selection += " b" + at + ":repository(owner:$o" + at + ",name:$n" + at + "){pullRequest(number:" + literal + "){...BabysatPullRequest"
+					+ " commits(last:1){nodes{commit{oid committedDate statusCheckRollup{contexts(first:50){nodes{__typename ... on CheckRun{name status conclusion" + required
+					+ "} ... on StatusContext{context state" + required + "}}}}}}}";
+				if (!aRequest.BabysatPlain) {
+					selection += " baseRef{target{... on Commit{statusCheckRollup{contexts(first:50){nodes{__typename ... on CheckRun{name status conclusion} ... on StatusContext{context state}}}}}}}";
+				}
+				selection += "}}";
+			}
+			query += "){" + selection + "} ";
+			query += babysat_pull_request_fragment;
+			document.Query = query;
+			auto bytes     = glz::write<read_request_json_options{ }>(document);
+			if (!bytes) {
+				return failure(contract_failure_code::unexpected_body);
+			}
+			return std::move(*bytes);
+		}
+
+		/// RFC-BPR-0138. Sorted and unique `owner/name` and number pairs, each a
+		/// safe repository and a pull request number, at most the core's bound.
+		[[nodiscard]] auto valid_babysat_pull_requests(const std::vector<std::pair<std::string, std::uint32_t>>& aPullRequests) noexcept -> bool
+		{
+			return !aPullRequests.empty() && aPullRequests.size() <= core::maximum_babysat_pull_requests
+				&& std::ranges::adjacent_find(aPullRequests, std::greater_equal<>{ }) == aPullRequests.end()
+				&& std::ranges::all_of(aPullRequests, [](const std::pair<std::string, std::uint32_t>& aPullRequest) {
+					   const auto slash = aPullRequest.first.find('/');
+					   return slash != std::string::npos && safe_path_component(aPullRequest.first.substr(0U, slash)) && safe_path_component(aPullRequest.first.substr(slash + 1U))
+						   && aPullRequest.second != 0U && aPullRequest.second <= core::maximum_pull_request_number;
+				   });
+		}
+
 		[[nodiscard]] auto home_review_membership_body(const semantic_read_request& aRequest) -> std::expected<std::string, contract_failure>
 		{
 			auto query = std::string{ "query ListHomeReviewMembership($owner:String!,$name:String!)" };
@@ -744,7 +814,7 @@ namespace bpr::adapters::github::detail {
 		[[nodiscard]] auto needs_repository(const read_operation aOperation) noexcept
 			-> bool
 		{
-			return aOperation != read_operation::get_viewer_identity && aOperation != read_operation::list_notifications;
+			return aOperation != read_operation::get_viewer_identity && aOperation != read_operation::list_notifications && aOperation != read_operation::list_babysat_pull_requests;
 		}
 
 		[[nodiscard]] auto needs_pull_request_number(
@@ -774,6 +844,8 @@ namespace bpr::adapters::github::detail {
 			case read_operation::list_home_pull_requests:
 			case read_operation::get_viewer_identity:
 			case read_operation::list_notifications:
+			// RFC-BPR-0138. Its pull requests are `BabysatPullRequests`.
+			case read_operation::list_babysat_pull_requests:
 			case read_operation::get_repository:
 			case read_operation::list_commit_statuses:
 			case read_operation::list_checks:
@@ -817,6 +889,7 @@ namespace bpr::adapters::github::detail {
 			case read_operation::list_reactions:
 			case read_operation::list_notifications:
 			case read_operation::get_pull_request_freshness:
+			case read_operation::list_babysat_pull_requests:
 				return 1U;
 			case read_operation::list_home_review_membership:
 			case read_operation::list_review_requests:
@@ -890,9 +963,10 @@ namespace bpr::adapters::github::detail {
 		[[nodiscard]] auto validate_graphql_body(
 			const std::string_view aBody,
 			const bool             aPaged,
-			const bool             aNodes = false,
-			const bool             aTeam  = false,
-			const bool             aHome  = false) -> std::expected<void, contract_failure>
+			const bool             aNodes   = false,
+			const bool             aTeam    = false,
+			const bool             aHome    = false,
+			const bool             aBabysat = false) -> std::expected<void, contract_failure>
 		{
 			if (aBody.size() > maximum_fixture_body_bytes) {
 				return failure(contract_failure_code::response_limit);
@@ -922,6 +996,24 @@ namespace bpr::adapters::github::detail {
 			}
 
 			const auto& variables = document.Variables;
+			// RFC-BPR-0138. The babysat read names an owner and a name per pull
+			// request and nothing else; its numbers are literals of the document.
+			if (aBabysat) {
+				if (aPaged || variables.empty() || variables.size() % 2U != 0U || variables.size() > 2U * core::maximum_babysat_pull_requests) {
+					return failure(contract_failure_code::unexpected_body);
+				}
+				for (std::size_t index = 0U; index < variables.size() / 2U; ++index) {
+					std::string owner;
+					std::string name;
+					const auto  at = std::to_string(index);
+					if (!variables.contains("o" + at) || !variables.contains("n" + at)
+						|| glz::read<read_request_json_options{ }>(owner, variables.find("o" + at)->second.str)
+						|| glz::read<read_request_json_options{ }>(name, variables.find("n" + at)->second.str)) {
+						return failure(contract_failure_code::unexpected_body);
+					}
+				}
+				return { };
+			}
 			// [[BPR-1680]]. Home's batched read names its repository and
 			// nothing else; its pull requests are literals of the document.
 			if (aHome) {
@@ -1978,6 +2070,8 @@ namespace bpr::adapters::github::detail {
 			case read_operation::list_notifications:
 			// [[BPR-2316]]. Read and bound by its own production reader.
 			case read_operation::get_pull_request_freshness:
+			// RFC-BPR-0138. Read and bound by its own production reader.
+			case read_operation::list_babysat_pull_requests:
 				return false;
 			case read_operation::get_viewer_identity:
 				return validate_viewer_fixture(aDocument);
@@ -2063,6 +2157,7 @@ namespace bpr::adapters::github::detail {
 		case read_operation::list_reactions:              return "ListReactions";
 		case read_operation::list_notifications:          return "ListNotifications";
 		case read_operation::get_pull_request_freshness:  return "GetPullRequestFreshness";
+		case read_operation::list_babysat_pull_requests:  return "ListBabysatPullRequests";
 		}
 		return { };
 	}
@@ -2204,6 +2299,12 @@ namespace bpr::adapters::github::detail {
 				|| !std::ranges::all_of(authored, [&aRequest](const std::uint32_t aNumber) { return std::ranges::binary_search(aRequest.PullRequestNumbers, aNumber); }))) {
 			return failure(contract_failure_code::invalid_pull_request_number);
 		}
+		// RFC-BPR-0138. Only the babysat read names pull requests of several
+		// repositories, and only it may leave out what an older server refuses.
+		const auto babysat = aRequest.Operation == read_operation::list_babysat_pull_requests;
+		if ((babysat && !valid_babysat_pull_requests(aRequest.BabysatPullRequests)) || (!babysat && (!aRequest.BabysatPullRequests.empty() || aRequest.BabysatPlain))) {
+			return failure(contract_failure_code::invalid_pull_request_number);
+		}
 		const auto images    = aRequest.Operation == read_operation::resolve_body_images;
 		const auto reactions = aRequest.Operation == read_operation::list_reactions;
 		if ((images && !valid_body_nodes(aRequest.Nodes, core::markdown_image_bodies_per_resolution))
@@ -2311,6 +2412,15 @@ namespace bpr::adapters::github::detail {
 		case read_operation::list_home_review_membership:
 		case read_operation::list_home_pull_requests:     {
 			auto body = aRequest.Operation == read_operation::list_home_review_membership ? home_review_membership_body(aRequest) : home_pull_requests_body(aRequest);
+			if (!body) {
+				return std::unexpected{ body.error() };
+			}
+			result.Path = std::string{ *prefix } + "/graphql";
+			result.Body = std::move(*body);
+			break;
+		}
+		case read_operation::list_babysat_pull_requests: {
+			auto body = babysat_pull_requests_body(aRequest);
 			if (!body) {
 				return std::unexpected{ body.error() };
 			}
@@ -2455,7 +2565,8 @@ namespace bpr::adapters::github::detail {
 					aRequest.Semantic.GraphqlPage.has_value() || (!aRequest.Semantic.ReviewCursor.empty() && aRequest.Operation != read_operation::list_home_review_membership),
 					aRequest.Operation == read_operation::resolve_body_images || aRequest.Operation == read_operation::list_reactions,
 					aRequest.Operation == read_operation::get_team_membership,
-					(aRequest.Operation == read_operation::list_home_pull_requests || aRequest.Operation == read_operation::list_home_review_membership));
+					(aRequest.Operation == read_operation::list_home_pull_requests || aRequest.Operation == read_operation::list_home_review_membership),
+					aRequest.Operation == read_operation::list_babysat_pull_requests);
 				!validation.has_value()) {
 				return validation;
 			}

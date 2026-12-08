@@ -944,6 +944,22 @@ namespace bpr::app {
 				Activity->shutdown();
 			}
 #endif
+			// RFC-BPR-0138 ([[BPR-2552]]). Babysitting's own sink on the same
+			// tray (a click reaches the sink that posted last), its own timer
+			// and its own store.
+			BabysittingSink  = ActivitySink->tray_icon() != nullptr ? std::make_unique<qt::pull_request_activity_notification_sink>(*ActivitySink->tray_icon(), nullptr)
+																	: std::make_unique<qt::pull_request_activity_notification_sink>(nullptr);
+			BabysittingTimer = std::make_unique<qt::pull_request_activity_timer>([this] {
+				if (!Closing && Babysitting) {
+					Babysitting->tick();
+				}
+			});
+			BabysittingStore = std::make_unique<babysitting_store>(applicationDataRoot);
+			Babysitting      = std::make_unique<application::babysitting_host>(
+				*Provider, *BabysittingStore, WorkbenchEffects, DecisionLane, *BabysittingTimer, *BabysittingSink,
+				[] { return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(); },
+				BabysittingStore->load(), DiagnosticLog);
+			BabysittingSink->set_activation([this] { activate_babysitting(); });
 		}
 #if defined(Q_OS_UNIX) || defined(Q_OS_WIN)
 		// Persistent private neighbourhood on the cache filesystem, outside

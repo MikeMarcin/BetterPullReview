@@ -35,11 +35,12 @@ namespace bpr::adapters::github::detail {
 							parent_type,
 							core::github_session_request_context>) {
 						// [[BPR-1850]]. The account's own reads: who I am, and
-						// my notification threads.
+						// my notification threads; RFC-BPR-0138, my babysat pull requests.
 						return application::detail::valid_context(aParent)
 							&& aParent.Profile == aProfile.profile()
 							&& (aRequest.Correlation.Operation == read_operation::get_viewer_identity
-								|| aRequest.Correlation.Operation == read_operation::list_notifications);
+								|| aRequest.Correlation.Operation == read_operation::list_notifications
+								|| aRequest.Correlation.Operation == read_operation::list_babysat_pull_requests);
 					} else if constexpr (
 						std::same_as<
 							parent_type,
@@ -67,6 +68,7 @@ namespace bpr::adapters::github::detail {
 								== read_operation::list_home_pull_requests
 							|| aRequest.Correlation.Operation == read_operation::list_home_review_membership
 							|| aRequest.Correlation.Operation == read_operation::list_notifications
+							|| aRequest.Correlation.Operation == read_operation::list_babysat_pull_requests
 							|| !application::detail::valid_context(aParent)
 							|| aParent.Profile != aProfile.profile()
 							|| aParent.Host != aProfile.host()) {

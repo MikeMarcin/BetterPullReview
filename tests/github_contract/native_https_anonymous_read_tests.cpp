@@ -194,6 +194,11 @@ namespace {
 			semantic.Owner      = { };
 			semantic.Repository = { };
 			break;
+		case read_operation::list_babysat_pull_requests:
+			semantic.Owner               = { };
+			semantic.Repository          = { };
+			semantic.BabysatPullRequests = { { "octo-org/review-repository", 17U } };
+			break;
 		case read_operation::get_pull_request:
 		case read_operation::list_pull_request_files:
 		case read_operation::list_pull_request_commits:
@@ -347,8 +352,8 @@ namespace {
 			}
 		}
 		// Every compiled operation has an explicit anonymous admission verdict.
-		expect(admitted == 12U && refused == 15U
-				   && all_read_operations.size() == 27U
+		expect(admitted == 12U && refused == 16U
+				   && all_read_operations.size() == 28U
 				   && read_operation_catalog.size() == 10U,
 			   "eligible-set-size");
 	}

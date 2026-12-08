@@ -925,7 +925,7 @@ namespace bpr::adapters::github::detail {
 				.Page              = 1U,
 				.GraphqlPage       = std::nullopt,
 			};
-			if (aOperation != read_operation::get_viewer_identity && aOperation != read_operation::list_notifications) {
+			if (aOperation != read_operation::get_viewer_identity && aOperation != read_operation::list_notifications && aOperation != read_operation::list_babysat_pull_requests) {
 				request.Owner      = aContext.PullRequestRequest.Repository.Owner;
 				request.Repository = aContext.PullRequestRequest.Repository.Name;
 			}
@@ -959,6 +959,7 @@ namespace bpr::adapters::github::detail {
 			case read_operation::list_home_review_membership:
 			case read_operation::list_home_pull_requests:
 			case read_operation::list_notifications:
+			case read_operation::list_babysat_pull_requests:
 				break;
 			}
 			if (aOperation == read_operation::list_checks || aOperation == read_operation::list_commit_statuses) {
@@ -1080,6 +1081,7 @@ namespace bpr::adapters::github::detail {
 				case read_operation::get_pull_request_freshness:
 				case read_operation::list_home_review_membership:
 				case read_operation::list_notifications:
+				case read_operation::list_babysat_pull_requests:
 				case read_operation::list_home_pull_requests:       return failed(contract_failure_code::unexpected_operation);
 				case read_operation::get_viewer_identity:           decoded = decode_record(documents.Viewer, response.Response); break;
 				case read_operation::get_repository:                decoded = decode_record(documents.Repository, response.Response); break;

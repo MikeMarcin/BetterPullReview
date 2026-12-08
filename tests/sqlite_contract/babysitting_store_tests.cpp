@@ -1,0 +1,99 @@
+// RFC-BPR-0138 ([[BPR-2552]]). `babysitting.sqlite3`: babysat pull requests,
+// what is remembered about each, their logs, Pause and the defaults
+// round-trip through a relaunch; a row this build cannot read is left out,
+// and a newer build's rows are left for it.
+#include "../support/test_expectation.hpp"
+#include "bpr/adapters/sqlite/babysitting_store.hpp"
+#include "scratch_root.hpp"
+
+#include <sqlite3.h>
+
+#include <cstdlib>
+#include <filesystem>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <string_view>
+
+namespace {
+	using namespace bpr;
+	using tests::expect;
+
+	void tamper(const std::filesystem::path& aRoot, const std::string_view aSql)
+	{
+		sqlite3*   raw    = nullptr;
+		const auto path   = (aRoot / "state/v1/babysitting.sqlite3").string();
+		const auto opened = sqlite3_open_v2(path.c_str(), &raw, SQLITE_OPEN_READWRITE, nullptr);
+		auto       db     = std::unique_ptr<sqlite3, decltype(&sqlite3_close_v2)>{ raw, sqlite3_close_v2 };
+		expect(opened == SQLITE_OK, "the store file opens for tampering");
+		expect(sqlite3_exec(db.get(), std::string{ aSql }.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK, "the tampering statement runs");
+	}
+
+	auto state() -> core::babysitting_state
+	{
+		auto value              = core::babysitting_state{ };
+		value.Paused            = true;
+		value.Defaults          = { .RaiseReady = false, .RaiseStillWaiting = true, .WaitSeconds = 86'400 };
+		auto first              = core::babysat_pull_request{ };
+		first.Ref               = { .Host = "github.com", .Account = "me", .Repository = "octo/gears", .Number = 7 };
+		first.Options           = { .RaiseReady = true, .RaiseStillWaiting = false, .WaitSeconds = 3'600 };
+		first.StartedAt         = 1'800'000'000;
+		first.LastLookedAt      = 1'800'000'500;
+		first.Base              = "main";
+		auto& memory            = first.Memory;
+		memory.Baseline         = true;
+		memory.Head             = "aaaaaaa1111111111111111111111111111111111";
+		memory.Checks           = { { .Name = "build-linux", .Required = true, .Conclusion = core::babysat_check_conclusion::failed, .OnBase = core::babysat_check_conclusion::failed },
+									{ .Name = "lint", .Required = std::nullopt, .Conclusion = core::babysat_check_conclusion::passed, .OnBase = std::nullopt } };
+		memory.Conditions       = { { .Reason = core::babysat_reason::failing, .Subject = "build-linux" }, { .Reason = core::babysat_reason::returned, .Subject = { } } };
+		memory.SeenActivity     = { "PRR_1", "RC_2" };
+		memory.RoundLastAt      = 1'800'000'100;
+		memory.RoundRaised      = true;
+		memory.LastMovementAt   = 1'800'000'050;
+		memory.WaitDecidedFor   = 1'800'000'050;
+		memory.LastReadAt       = 1'800'000'600;
+		memory.UnreadableSince  = std::nullopt;
+		memory.NotWatchedRaised = false;
+		first.Log               = { { .At = 1'800'000'000, .Kind = core::babysat_log_kind::lifecycle, .Reason = core::babysat_reason::started, .Text = "Babysitting started" },
+									{ .At = 1'800'000'600, .Kind = core::babysat_log_kind::raise, .Reason = core::babysat_reason::failing, .Text = "Failing: build-linux" } };
+		auto ended              = core::babysat_pull_request{ };
+		ended.Ref               = { .Host = "github.com", .Account = "me", .Repository = "octo/widgets", .Number = 12 };
+		ended.StartedAt         = 1'799'000'000;
+		ended.EndedAt           = 1'799'500'000;
+		ended.End               = core::babysat_end::merged;
+		ended.Log               = { { .At = 1'799'500'000, .Kind = core::babysat_log_kind::lifecycle, .Reason = core::babysat_reason::merged, .Text = "Merged; babysitting ended" } };
+		value.PullRequests      = { first, ended };
+		return value;
+	}
+} // namespace
+
+int main()
+try {
+	tests::sqlite_contract::scratch_root scratch{ "babysitting" };
+	const auto&                          root = scratch.path();
+
+	expect(adapters::sqlite::load_babysitting(root) == core::babysitting_state{ }, "a profile with no store babysits nothing");
+	const auto value = state();
+	expect(adapters::sqlite::store_babysitting(root, value), "the state is written");
+	expect(std::filesystem::exists(root / "state/v1/babysitting.sqlite3"), "into its own file under state/v1");
+	expect(adapters::sqlite::load_babysitting(root) == value, "a relaunch reads it back whole: refs, options, memory, log, Pause and defaults");
+
+	auto fewer = value;
+	fewer.PullRequests.pop_back();
+	fewer.Paused = false;
+	expect(adapters::sqlite::store_babysitting(root, fewer) && adapters::sqlite::load_babysitting(root) == fewer, "a write replaces the whole state");
+
+	tamper(root, "UPDATE babysat_check SET conclusion=99 WHERE name='lint'");
+	expect(adapters::sqlite::load_babysitting(root).PullRequests.empty(), "a pull request whose memory holds a value this build does not know is left out");
+
+	expect(adapters::sqlite::store_babysitting(root, value), "it is written again");
+	tamper(root, "UPDATE babysitting SET version=2");
+	expect(adapters::sqlite::load_babysitting(root) == core::babysitting_state{ }, "a newer build's store reads as none babysat");
+	expect(!adapters::sqlite::store_babysitting(root, value), "and is not overwritten");
+
+	std::cout << "babysitting-store:pass\n";
+	return EXIT_SUCCESS;
+} catch (...) {
+	std::cerr << "FAILED: unexpected exception\n";
+	return EXIT_FAILURE;
+}

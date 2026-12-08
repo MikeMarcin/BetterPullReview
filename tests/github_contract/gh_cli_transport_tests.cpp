@@ -337,7 +337,7 @@ namespace {
 			.Page              = 1U,
 			.GraphqlPage       = std::nullopt,
 		};
-		if (aOperation != read_operation::get_viewer_identity && aOperation != read_operation::list_notifications) {
+		if (aOperation != read_operation::get_viewer_identity && aOperation != read_operation::list_notifications && aOperation != read_operation::list_babysat_pull_requests) {
 			request.Owner      = "octo-org";
 			request.Repository = "review-repository";
 		}
@@ -355,6 +355,9 @@ namespace {
 		case read_operation::list_review_requests:
 		case read_operation::list_requested_reviewers:
 			request.PullRequestNumber = 17U;
+			break;
+		case read_operation::list_babysat_pull_requests:
+			request.BabysatPullRequests = { { "octo-org/review-repository", 17U } };
 			break;
 		case read_operation::get_viewer_identity:
 		case read_operation::list_notifications:

@@ -290,6 +290,10 @@ namespace bpr::app {
 		void               set_activity_enabled(bool aEnabled);
 		void               activate_activity();
 		[[nodiscard]] auto activity_focus() -> std::vector<core::pull_request_ref>;
+		/// \brief RFC-BPR-0138 ([[BPR-2552]]). Babysitting: the account session
+		/// it reads under, and a click on a Babysat pull requests notification.
+		void adopt_babysitting();
+		void activate_babysitting();
 		/// \brief [[BPR-1867]]. Hands a poll's active pull requests to every window.
 		void activity_arrived(const std::vector<core::pull_request_ref>& aActive);
 		/// \brief Home's discovery gives way while a window waits on a read, and
@@ -773,6 +777,11 @@ namespace bpr::app {
 		std::unique_ptr<qt::pull_request_activity_notification_sink> ActivitySink;
 		std::unique_ptr<qt::pull_request_activity_timer>             ActivityTimer;
 		std::unique_ptr<application::pull_request_activity_host>     Activity;
+		// RFC-BPR-0138 ([[BPR-2552]]). The store, sink and timer outlive the host.
+		std::unique_ptr<babysitting_store>                           BabysittingStore;
+		std::unique_ptr<qt::pull_request_activity_notification_sink> BabysittingSink;
+		std::unique_ptr<qt::pull_request_activity_timer>             BabysittingTimer;
+		std::unique_ptr<application::babysitting_host>               Babysitting;
 #if defined(BPR_AGENT_INTEGRATIONS)
 		/// [[BPR-2181]], RFC-BPR-0126 AC01. The review agent runtimes the
 		/// queue host starts the Agent tab's turns on: one per review session,
