@@ -1,0 +1,14 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2580",
+    "BPR-2581",
+    "BPR-2582",
+    "BPR-2583",
+    "BPR-2584"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Windows suite follow-ups from BPR-2525",
+  "created": "2026-12-08T12:20:30.748258+00:00",
+  "base": "0e7dfd3d3112a09afbd2dcb5a0c6a435d0773e0e"
+}
