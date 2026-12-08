@@ -228,7 +228,10 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     "application_review_submission_cli_ordinary": "private-test-root-refused",
     "application_review_tour_cli_ordinary_native": "private-test-root-refused",
     "application_review_tour_cli_ordinary_stop": "private-test-root-refused",
-    "application_review_tour_cli_ordinary_reconnect": "unmeasured (registered on macOS)",
+    # [[BPR-2580]]. Measured on the Windows station on 2026-12-08 (Release,
+    # Interactive Limited session 1, source 0d6938d27): passes directly; behind
+    # the AppContainer launcher, child exit 1 at "private data root refused".
+    "application_review_tour_cli_ordinary_reconnect": "private-data-root-refused",
     # Plain cmake --version also fails lowbox startup (0xc0000142).
     "mimalloc_provider": "cmake-dll-initialization",
     "mimalloc_tool_better_pull_review_agent_supervisor": "qt-dll-initialization",
@@ -426,14 +429,19 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # and Save in Author. Registered only off Windows (`if(APPLE OR UNIX)`).
     "application_draft_description_public_path": "unmeasured (registered on macOS)",
     # RFC-BPR-0119 ([[BPR-2080]]). Ask why a check failed with the fixture
-    # agent. Registered only off Windows (`if(APPLE OR UNIX)`); [[BPR-2580]]
-    # measures it contained on the Windows station.
+    # agent. Registered only off Windows (`if(APPLE OR UNIX)`): [[BPR-2580]]
+    # found no such row in the Windows station's CTest manifest on
+    # 2026-12-08, so there is nothing to measure until Windows registers it.
     "application_check_failure_public_path": "unmeasured (registered on macOS)",
     # RFC-BPR-0115 ([[BPR-2069]]). Review my change, Keep local, Fix and
     # Check the fix on a local draft with the fixture agent and the build's
-    # Git, as its sibling application_local_draft_check_desktop_public_path;
-    # [[BPR-2580]] measures it on the Windows station.
-    "application_local_draft_self_review_desktop_public_path": "unmeasured (registered on macOS)",
+    # Git, as its sibling application_local_draft_check_desktop_public_path.
+    # [[BPR-2580]] measured it on the Windows station on 2026-12-08 (Release,
+    # source 0d6938d27): behind the AppContainer launcher, child exit 3 at
+    # "FAILED: fixture git command", as its siblings. Run directly it fails
+    # natively at "FAILED: AC01: a change run, briefed with the Local
+    # comment", so this pin names no containment-specific refusal.
+    "application_local_draft_self_review_desktop_public_path": "fixture-git-command-failed",
     # [[BPR-2290]] and [[BPR-2298]] rows main added at bafdd264f, measured
     # contained at 4d26a890d (Release; each passed directly): "QProcess:
     # CreateNamedPipe failed. (Access is denied.)" then "FAILED: start fixture
