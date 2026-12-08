@@ -613,9 +613,11 @@ namespace {
 		test.Setup.State.Chosen = core::setup_agent::claude_code;
 		test.Clones.Suggestions = { "/Users/me/Documents/GitHub" };
 		test.show();
+		// QDir joins the name: a home of "C:/", as the Windows suite has, would
+		// otherwise give "C:\\clones", which Add cleans to "C:\clones".
 		auto pattern         = bpr::tests::present_while_editing_case{ };
 		pattern.View         = "agent_setup_view folder";
-		pattern.Typed        = QDir::toNativeSeparators(QDir::homePath() + QStringLiteral("/clones"));
+		pattern.Typed        = QDir::toNativeSeparators(QDir{ QDir::homePath() }.filePath(QStringLiteral("clones")));
 		pattern.Editor       = [&test] { return test.View.findChild<QLineEdit*>(QStringLiteral("agentSetupFolderPath")); };
 		pattern.PresentAgain = [&test] { test.show(); };
 		pattern.Commit       = [&test] {
