@@ -206,6 +206,18 @@ namespace {
 			return Tasks.empty();
 		}
 
+		/// Runs the oldest task, if any; false when there was none.
+		auto run_one() -> bool
+		{
+			if (Tasks.empty()) {
+				return false;
+			}
+			auto task = std::move(Tasks.front());
+			Tasks.pop_front();
+			task();
+			return true;
+		}
+
 	private:
 		std::deque<std::function<void()>> Tasks;
 	};
@@ -2292,6 +2304,37 @@ namespace {
 				   && test.Host.is_quiescent(),
 			   "a workspace that cannot be made answers with its reason and leaves nothing to clean");
 	}
+
+	/// [[BPR-2541]]. Product race found under the hostile profile's jitter: a
+	/// run retired while a probe (here a workspace check; in the side chat,
+	/// the history read its finished round asked for) still held the host,
+	/// so the retirement found it busy and was never told again. A round
+	/// waiting on it never started. The probe's answer tells it now.
+	void test_a_retirement_held_by_a_probe_is_told_when_the_probe_answers()
+	{
+		auto       test    = harness{ };
+		const auto hostId  = core::git_host_id{ 1U };
+		auto       retired = 0U;
+		test.Host.set_retired_observer([&retired] { ++retired; });
+		test.Host.observe(core::application_session_id{ 1U }, authority(hostId), binding(hostId));
+		test.Host.dispatch(request(hostId, core::external_terminal_profile_id));
+		// Run the turn task by task up to its retirement, whose announcement
+		// is then waiting on the decision lane.
+		while (!test.Host.is_quiescent()) {
+			expect(test.Effects.run_one() || test.Decisions.run_one(), "the turn runs to its retirement");
+		}
+		expect(retired == 0U && test.Projection.Finished.size() == 1U, "the turn retired and its announcement is still to come");
+		auto answer = std::optional<std::expected<application::prepared_workspace, application::agent_workspace_error>>{ };
+		test.Host.probe_workspace(core::application_session_id{ 1U }, authority(hostId), binding(hostId), std::nullopt, false, [&answer](auto aProbed) { answer = std::move(aProbed); });
+		test.Decisions.drain();
+		expect(retired == 0U && !test.Host.is_quiescent(), "the announcement finds the probe holding the host and tells nobody yet");
+		test.settle();
+		expect(answer.has_value() && test.Host.is_quiescent(), "the probe answers and the host is quiescent");
+		expect(retired == 1U, "the probe's answer tells the retirement it held back, once");
+		test.Host.probe_workspace(core::application_session_id{ 1U }, authority(hostId), binding(hostId), std::nullopt, false, [](auto) { });
+		test.settle();
+		expect(retired == 1U, "a probe with no retirement held back tells nothing");
+	}
 }
 
 namespace {
@@ -3625,6 +3668,7 @@ auto main(const int aCount, char** aArguments) -> int
 	test_a_fresh_turn_under_the_same_binding_change_is_superseded();
 	test_a_promoted_finding_reaches_only_the_note_authority();
 	test_workspace_probe_makes_and_removes_a_workspace_without_a_session();
+	test_a_retirement_held_by_a_probe_is_told_when_the_probe_answers();
 	test_workspace_probe_checks_a_retained_workspace_without_cloning();
 	test_workspace_probe_keeps_the_workspace_for_the_first_turn();
 	test_a_turn_is_kept_as_it_ended();

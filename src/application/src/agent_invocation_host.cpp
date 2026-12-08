@@ -2331,7 +2331,7 @@ namespace bpr::application {
 				try {
 					self->DecisionLane.post([weak, answer, aReceipt] {
 						if (auto lane = weak.lock()) {
-							--lane->Probes;
+							lane->probe_answered();
 							if (!lane->Closing) {
 								answer(aReceipt);
 							}
@@ -2504,7 +2504,7 @@ namespace bpr::application {
 					} catch (...) { }
 					try {
 						self->DecisionLane.post([self, outcome = std::move(loaded), savedHistory = std::move(history), aScope, aProfile, generation, nativeSupported] {
-							--self->Probes;
+							self->probe_answered();
 							if (self->Closing || generation != self->NativeRestoreGeneration || !self->Binding || self->ActiveInvocation) {
 								return;
 							}
@@ -2597,16 +2597,36 @@ namespace bpr::application {
 				&& (!Closing.load(std::memory_order_acquire) || SetAsideCount.load(std::memory_order_acquire) == 0U);
 		}
 
+		/// [[BPR-2541]]. A retirement told while a probe still held the host
+		/// (its history read, a workspace check, a session edit): the probe's
+		/// answer tells it again, so a round waiting on the retirement starts.
+		/// Decision lane only.
+		bool RetirementOwed = false;
+
 		void announce_retirement() noexcept
 		{
 			try {
 				DecisionLane.post([weak = weak_from_this()] {
 					const auto self = weak.lock();
-					if (self && !self->Closing.load(std::memory_order_acquire) && self->RetiredObserver && self->quiescent()) {
+					if (!self || self->Closing.load(std::memory_order_acquire) || !self->RetiredObserver) {
+						return;
+					}
+					self->RetirementOwed = !self->quiescent();
+					if (!self->RetirementOwed) {
 						self->RetiredObserver();
 					}
 				});
 			} catch (...) { }
+		}
+
+		/// [[BPR-2541]]. A probe answered on the decision lane: it no longer
+		/// holds the host, and a retirement it held back is told now.
+		void probe_answered() noexcept
+		{
+			--Probes;
+			if (RetirementOwed) {
+				announce_retirement();
+			}
 		}
 
 		/// [[BPR-2377]]. Renames (\p aName set) or deletes one session of this
@@ -2668,7 +2688,7 @@ namespace bpr::application {
 					}
 					try {
 						self->DecisionLane.post([self, receipt, aProfile, edited = std::move(agent), edits = std::move(thread), told = std::move(done)]() mutable {
-							--self->Probes;
+							self->probe_answered();
 							if (receipt.Result == agent_session_edit_result::done && !self->Closing) {
 								self->NativeRestoreKey.clear();
 								self->restore_native(aProfile, std::move(edited), std::move(edits), std::nullopt);
@@ -3020,7 +3040,7 @@ namespace bpr::application {
 				} catch (...) { }
 				try {
 					self->DecisionLane.post([self, reply = std::move(answer), outcome = std::move(result)]() mutable {
-						--self->Probes;
+						self->probe_answered();
 						if (!self->Closing.load(std::memory_order_acquire) && reply) {
 							reply(std::move(outcome));
 						}
