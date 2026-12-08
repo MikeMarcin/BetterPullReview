@@ -691,18 +691,26 @@ namespace bpr::qt {
 				FileSearchTabs->setTabText(changes, tr("This update"));
 				FileSearchTabs->setTabToolTip(changes, tr("The files that would go: stage, commit and push."));
 			}
-			for (auto index = 0; index < FileSearchTabs->count(); ++index) {
-				const auto own   = index == changes || index == ask;
-				const auto shown = authoring ? (index == changes && author) || (index == ask && asking) || (index == 0 && files) : !own;
-				FileSearchTabs->setTabVisible(index, shown);
-			}
+			const auto shown = [&](const int aIndex) {
+				const auto own = aIndex == changes || aIndex == ask;
+				return authoring ? (aIndex == changes && author) || (aIndex == ask && asking) || (aIndex == 0 && files) : !own;
+			};
 			const auto wanted  = authoring ? (author ? changes : asking ? ask
 																		: 0)
 										   : 0;
 			const auto current = FileSearchTabs->currentIndex();
 			const auto stray   = authoring ? current != wanted : current == changes || current == ask;
+			// Owner, 2026-12-08: "the left drawer defaults to search for some
+			// reason". Hiding the tab in front makes Qt bring its neighbour
+			// forward, which is Search, and that is a search's gesture too.
+			// The wanted tab is shown and brought forward first; only then
+			// are the others hidden.
 			if (wanted >= 0 && stray) {
+				FileSearchTabs->setTabVisible(wanted, true);
 				FileSearchTabs->setCurrentIndex(wanted);
+			}
+			for (auto index = 0; index < FileSearchTabs->count(); ++index) {
+				FileSearchTabs->setTabVisible(index, shown(index));
 			}
 		}
 		AuthorApplying = false;

@@ -2304,6 +2304,11 @@ namespace {
 		expect(window.tray_tabs()->isVisibleTo(drawer) && !window.author_tabs()->isVisibleTo(drawer) && !window.file_search_tabs()->isTabVisible(window.file_search_tabs()->indexOf(ask))
 				   && window.file_search_tabs()->isTabVisible(0),
 			   "Review has its own tabs back");
+		// Owner, 2026-12-08: "the left drawer defaults to search for some
+		// reason". Hiding Author's own tab must not leave Qt's neighbour,
+		// Search, in front: the left drawer comes back on Files.
+		expect(window.file_search_tabs()->currentIndex() == 0,
+			   "leaving Author, the left drawer is on Files, not Search: " + window.file_search_tabs()->tabText(window.file_search_tabs()->currentIndex()).toStdString());
 		window.choose_modality(qt::review_modality::author);
 		process_events();
 		expect(window.author_tabs()->currentIndex() == 1, "Author remembers its drawer tab for the pull request");
