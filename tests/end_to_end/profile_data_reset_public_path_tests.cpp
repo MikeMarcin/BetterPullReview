@@ -8,6 +8,7 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../sqlite_contract/platform_test_support.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/adapters/sqlite/agent_setup_store.hpp"
 #include "bpr/adapters/sqlite/review_tour_store.hpp"
 #include "bpr/app/profile_desktop.hpp"
@@ -426,8 +427,18 @@ try {
 		const auto agentIdentity = identity(agentStore);
 		const auto other         = identities(root, [] { auto all = review_stores(); all.merge(cache_stores()); all.merge(kept_stores()); return all; }());
 		run.reset_from_settings(reset::agent_sessions, QStringLiteral("Cleared: Agent sessions, Agent workspaces."));
-		const auto history = adapters::sqlite::make_native_agent_session_store(root)->history(scope, "claude");
-		expect(history && history->Entries.empty() && history->Turns.empty(), "the agent session and its transcript are gone");
+		// [[BPR-2541]]. The profile the clear restarted opens its stores
+		// meanwhile; this course's own read of the file waits its turn.
+		auto history = adapters::sqlite::make_native_agent_session_store(root)->history(scope, "claude");
+		bpr::tests::wait_for_state([&] {
+			history = adapters::sqlite::make_native_agent_session_store(root)->history(scope, "claude");
+			return history.has_value();
+		},
+								   "the agent sessions can be read after the clear");
+		expect(history && history->Entries.empty() && history->Turns.empty(),
+			   "the agent session and its transcript are gone: "
+				   + (history ? std::to_string(history->Entries.size()) + " sessions, " + std::to_string(history->Turns.size()) + " turns"
+							  : "the history read failed (" + std::to_string(static_cast<int>(history.error())) + ")"));
 		expect(agentIdentity && identity(agentStore) == agentIdentity, "the agent setup store stays the same file");
 		for (const auto& [store, before] : other) {
 			expect(!before || identity(root / "state/v1" / (store + ".sqlite3")) == before, "clearing agent sessions keeps every other store as the same file");

@@ -1140,7 +1140,9 @@ auto main(int argc, char** argv) -> int
 			// Why a press ran nothing: what the field's Enhance shows.
 			const auto unran = [&](qt::conversation_cards_view& aCards, const char* aWhat) {
 				std::cerr << "enhance notice: " << aCards.enhance_panel()->notice_text().toStdString() << " launched=" << launched() << " quiescent=" << access::agent_invocation_evidence(*application).Quiescent
-						  << " running=" << aCards.enhance_control()->running() << " enabled=" << aCards.enhance_control()->isEnabled() << '\n';
+						  << " running=" << aCards.enhance_control()->running() << " enabled=" << aCards.enhance_control()->isEnabled()
+						  << " menu=" << (aCards.enhance_control()->findChild<QMenu*>(QStringLiteral("enhancePromptMenu")) != nullptr && aCards.enhance_control()->findChild<QMenu*>(QStringLiteral("enhancePromptMenu"))->isVisible())
+						  << " read_only=" << (aCards.draft_editor() != nullptr && aCards.draft_editor()->isReadOnly()) << " writing=" << aCards.writing_draft() << '\n';
 				throw std::runtime_error{ aWhat };
 			};
 			const auto ran = [&](std::size_t aBefore, const char* aWhat, qt::conversation_cards_view& aCards) {
@@ -1260,12 +1262,15 @@ auto main(int argc, char** argv) -> int
 				// Turned off, it is offered nowhere: Enhance runs at once again.
 				window.prompts()->select("own.formal");
 				window.prompts()->edit_selected([](core::prompt_macro& aMacro) { aMacro.On = false; });
+				// [[BPR-2541]]. Enhance offers the saved prompts: the page shows
+				// the edit at once, and Enhance runs at once only after it is saved.
 				wait([&] {
 					const auto& library = window.prompts()->library();
 					const auto  found   = std::ranges::find(library, std::string{ "own.formal" }, &core::prompt_macro::Id);
-					return found != library.end() && !found->On;
+					const auto& saving  = window.prompts()->editor();
+					return found != library.end() && !found->On && !saving.Pending && !saving.Writing.has_value();
 				},
-					 "the Rewrite text prompt is turned off");
+					 "the Rewrite text prompt is turned off and saved");
 				std::cout << "review-tour-enhance: own-prompt=pass\n";
 			}
 			// The note.
