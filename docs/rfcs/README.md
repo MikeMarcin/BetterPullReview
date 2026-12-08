@@ -602,9 +602,9 @@ Mandate `cpp-identifier-parser-evaluation-r1` adopts RFC-DRAFT-0021. [Import and
 
 | RFC | Title | Status | Depends on |
 |---|---|---|---|
-| [RFC-BPR-0082](RFC-BPR-0082-diff-engine-evaluation.md) | Evaluate replacing the hand-written diff engine | Proposed | RFC-BPR-0004 |
+| [RFC-BPR-0082](RFC-BPR-0082-diff-engine-evaluation.md) | Evaluate replacing the hand-written diff engine | Auto-Verified | RFC-BPR-0004 |
 
-Mandate `diff-engine-evaluation-r1` adopts RFC-DRAFT-0018. [Import and provenance](assets/diff-engine-evaluation-v1.LIVE_IMPORT.md). Q1 (LGPL xdiff linking) and Q3 (results that depend on the installed Git version) are open owner questions. Q2 was answered Accept on 2026-10-13 for rapidfuzz-cpp and dtl (dtl for per-line intraline comparison only); [[BPR-1480]] adopts rapidfuzz-cpp's line-pair similarity, and dtl's intraline adoption ([[BPR-1481]]) waits on the owner's render review (AC06).
+Mandate `diff-engine-evaluation-r1` adopts RFC-DRAFT-0018. [Import and provenance](assets/diff-engine-evaluation-v1.LIVE_IMPORT.md). Q1 (LGPL xdiff as its own shared library) and Q2 (rapidfuzz-cpp, and dtl for per-line intraline comparison) were answered Accept on 2026-10-13; linked xdiff ([[BPR-1485]]), rapidfuzz-cpp ([[BPR-1480]]) and dtl ([[BPR-1481]], render set accepted, AC06) are adopted. Closed 2026-12-08 by [BPR-1470](../issues/60-done/BPR-1470-close-rfc-0082.md): AC01–AC07 pass, macOS measured and Linux ([[BPR-1468]]) and Windows ([[BPR-1469]]) qualified with byte-identical equivalence output. Q3 (results that depend on the installed Git) stays unanswered and blocks only the rejected P shapes.
 
 ## Git metadata readers
 

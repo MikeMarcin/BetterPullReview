@@ -1,12 +1,21 @@
 ---
 id: "RFC-BPR-0082"
 title: "Evaluate replacing the hand-written diff engine"
-status: "Proposed"
+status: "Auto-Verified"
 depends_on: ["RFC-BPR-0004"]
 metadata: {"rfc_base_sha":"cc9e9376e1fc02e2cdf3154fa56dfcc14991a8d5","mandate_revision":"diff-engine-evaluation-r5"}
 ---
 
 # Evaluate replacing the hand-written diff engine
+
+## Closeout — 2026-12-08
+
+[[BPR-1470]] closes this RFC: AC01–AC07 pass on the recorded evidence of
+[[BPR-1465]]–[[BPR-1469]] that the [report](../verification/RFC-BPR-0082.md)
+names, with macOS measured and Linux and Windows qualifying the adopted stack
+under the owner's 2026-10-13 delegation (byte-identical equivalence output on
+all three, GitHub agreement 78 of 78). Q3 stays unanswered; it blocks only the
+rejected P shapes.
 
 ## Current core policy — 2026-10-18
 
