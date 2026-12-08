@@ -94,3 +94,41 @@ move, local drafts, publication, prompts).
 
 No credentials, logs, screenshots or build output were imported. Adoption is
 not implementation acceptance.
+
+## Amendment A8 (2026-12-07)
+
+The [babysit-pr-v1 import](babysit-pr-v1.LIVE_IMPORT.md#amendment-a8)
+published amendment A8 of that pack's
+[proposed amendments](babysit-pr-v1/AMENDMENTS.md#a8-address-feedback-becomes-a-workflow-of-three-decisions)
+to RFC-BPR-0122, 0123 and 0124 and to this plan, after the owner accepted
+P21, P22 and P24 to P27 on 2026-12-07, one question each. Addressing
+feedback becomes a workflow of three decisions defined by
+[RFC-BPR-0145](../RFC-BPR-0145-addressing-feedback-is-three-decisions.md);
+the operations this plan builds stay as tools inside its stages.
+
+The plan amendment changes requirements, so it is explicit, not a
+compatible refinement. `milestone_plan.py check-amendment` (reason
+"Amendment A8 (RFC-BPR-0145): Address feedback is a workflow of three
+decisions; changes exits of all three milestones") reported
+`amendment-checked`, fingerprint
+`sha256:fa5e7b314cf46d4633ab7d3b1b9e9c510051fc3083a40ac9ef8b253af4103db7` to
+`sha256:79d2b4af8b739b3a1147ee16c07829a03fb4bbfca5fda7caace603f623dd2eb7`,
+affected milestones `feedback-items`, `agent-feedback-work` and
+`publish-response`. Every earlier exit and obligation is kept; added:
+
+- `feedback-items`: a failed required check on the head is an item with Fix
+  and Not from this change and no reply, and Address feedback opens the
+  workflow at its stage, starting Evaluate feedback only when none is
+  current and an agent is set up.
+- `agent-feedback-work`: evaluation can take a further read-only turn from
+  the author's words, and replies are drafted before any commit exists.
+- `publish-response`: the one press commits exactly the files the
+  workflow's runs changed and the author did not revert, through the
+  author's own Git, before the push; Re-request review is ticked by
+  default for reviewers who requested changes and a held-back reply is not
+  posted; the three RFCs carry A8. Its boundary no longer says "No commit".
+
+No card of this plan was claimed or in progress when it was published:
+BPR-2105 is Done and stands, BPR-2106 to BPR-2114 are Backlog. BPR-2107 now
+also waits on BPR-2571 and BPR-2114 on BPR-2574, where their amended
+criteria are built.

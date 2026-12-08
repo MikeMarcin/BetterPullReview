@@ -8,6 +8,37 @@ depends_on: ["RFC-BPR-0069", "RFC-BPR-0091", "RFC-BPR-0098", "RFC-BPR-0099", "RF
 
 # One press publishes the response: push, then replies
 
+## Owner amendment A8: addressing feedback is three decisions (2026-12-07)
+
+Amendment A8 of the [babysit-pr-v1 pack](assets/babysit-pr-v1/AMENDMENTS.md#a8-address-feedback-becomes-a-workflow-of-three-decisions),
+proposed by [RFC-BPR-0145](RFC-BPR-0145-addressing-feedback-is-three-decisions.md)
+and published at its import. The owner settled the three decisions, the
+implement-or-iterate loop, replies read together as draft comments and the
+workflow as a feature of its own (D09 to D11), and on 2026-12-07 accepted
+P21, P22 and P24 to P27 as worded, each asked as its own question
+([import record](assets/babysit-pr-v1.LIVE_IMPORT.md#owner-answers)).
+RFC-BPR-0145 defines the workflow; this RFC keeps every rule below except
+where this section changes it, and each operation here stays a tool inside
+the workflow's stage.
+
+| Rule | Before | After |
+|---|---|---|
+| Publish response (AC01, AC09) | "Publish response…" opens a preview that is then pressed. | The result page is the preview, and **Push and post replies** is the one press; with nothing to push it reads **Post replies** (P26). |
+| Order (AC03) | "Kept changes that are not committed block the plan with that reason; Publish response makes no commit." | The press first makes one commit through the author's own Git, of the files the workflow's runs changed and the author did not revert, with the message shown on the page. Other changes in the worktree are left and named. Push, observe, post, resolve and request follow in the order below (P26). |
+| Re-request review (AC05) | "**Re-request review**, unticked" | Ticked for each reviewer whose review requested changes. Still requested only when ticked (P26). |
+| Post the replies | Every kept draft reply is posted. | Every draft reply not held back is posted; a reply to a fixed item ends with the commit this press made, added by the core (P25, P26). |
+
+Earlier wording of the amended criteria:
+
+- AC01 was: "Publish response… previews the exact commits, replies, ticked resolutions and review requests, and a change to any of them after the preview needs a new press."
+- AC03 was: "Uncommitted kept changes block the plan with that reason, and Publish response makes no commit."
+- AC05 was: "No conversation is resolved unless the author ticked it, review is requested only when ticked, and no agent run changes either."
+- AC09 was: "On a frozen build, the owner accepts the Publish response preview, a completed response and a failed push."
+
+Preserved: push before replies, observing the hosted head, the rules for
+failure, resumption and never posting twice, no force push, no resolution the
+author did not tick, and the Waiting rule on Home.
+
 ## Problem and grounded current behavior
 
 Answering a review ends in two publications that must happen in order: the
@@ -108,15 +139,15 @@ to P09 in the [decision record](assets/address-review-feedback-v1/DECISIONS.md#d
 
 ## Acceptance criteria
 
-- **AC01:** Publish response… previews the exact commits, replies, ticked resolutions and review requests, and a change to any of them after the preview needs a new press.
+- **AC01:** The result page of RFC-BPR-0145 is the preview: it shows the exact commit with its editable message and files, the commits to push, each reply as it will be posted, the ticked resolutions and review requests; Push and post replies is the one press, and a change to any of them after the press needs a new press.
 - **AC02:** With unpushed commits the push runs first and the replies are posted only after the hosted head is observed equal to the local head; a failed or refused push posts no reply.
-- **AC03:** Uncommitted kept changes block the plan with that reason, and Publish response makes no commit.
+- **AC03:** The press makes one commit through the author's own Git, with their identity, signing and hooks, of exactly the files the workflow's runs changed and the author did not revert, with the message shown on the page; other changes in the worktree are left and named as not included; a refused commit or hook posts nothing.
 - **AC04:** A reply that fails leaves earlier replies posted and later ones unsent; resuming sends only the remainder; and after a lost answer nothing is sent again before GitHub is read, so no reply is posted twice.
-- **AC05:** No conversation is resolved unless the author ticked it, review is requested only when ticked, and no agent run changes either.
+- **AC05:** No conversation is resolved unless the author ticked it; Re-request review is ticked by default for each reviewer whose review requested changes and review is requested only when ticked; no agent run changes either; and a held-back draft reply is not posted.
 - **AC06:** An item whose reply was posted is Done and returns only when the reviewer comments again.
 - **AC07:** A changes-requested pull request whose requesting reviewers have all been asked again since their reviews, with no conversation awaiting the author, reads Waiting on Home with a sentence naming who was asked; with one of those conditions missing it still reads Returned.
 - **AC08:** A review submission for another pull request completes while a response is being published, and each step shows as waiting, running, done, failed or not run.
-- **AC09:** On a frozen build, the owner accepts the Publish response preview, a completed response and a failed push.
+- **AC09:** On a frozen build, the owner accepts the result page as the preview, a completed response and a failed push.
 
 ## Proposed delivery
 

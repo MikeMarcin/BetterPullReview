@@ -8,6 +8,28 @@ depends_on: ["RFC-BPR-0101", "RFC-BPR-0103", "RFC-BPR-0107", "RFC-BPR-0110", "RF
 
 # The agent evaluates feedback, fixes what I accept and drafts the replies
 
+## Owner amendment A8: addressing feedback is three decisions (2026-12-07)
+
+Amendment A8 of the [babysit-pr-v1 pack](assets/babysit-pr-v1/AMENDMENTS.md#a8-address-feedback-becomes-a-workflow-of-three-decisions),
+proposed by [RFC-BPR-0145](RFC-BPR-0145-addressing-feedback-is-three-decisions.md)
+and published at its import. The owner settled the three decisions, the
+implement-or-iterate loop, replies read together as draft comments and the
+workflow as a feature of its own (D09 to D11), and on 2026-12-07 accepted
+P21, P22 and P24 to P27 as worded, each asked as its own question
+([import record](assets/babysit-pr-v1.LIVE_IMPORT.md#owner-answers)).
+RFC-BPR-0145 defines the workflow; this RFC keeps every rule below except
+where this section changes it, and each operation here stays a tool inside
+the workflow's stage.
+
+| Rule | Before | After |
+|---|---|---|
+| Evaluate feedback | "The author accepts it or chooses another disposition, item by item or for all proposals at once. Nothing is accepted automatically." | Unchanged as a tool. **Implement** is the press that accepts the proposals as shown (P21). **Iterate…** revises the proposal from the author's words as a further read-only turn of the evaluation, keeping dispositions set by hand (P24). |
+| Fix accepted items and Draft replies | Two operations, each with its own press. | Both stay as tools. Implement runs the change run and then the reply drafting on one press, with nothing asked between them (P21). Iterate… on the result is a further turn of the Changes session and a redraft of the replies it affected (P24). |
+| Draft replies and the commit | "A reply drafted after the fix is committed may name that commit." | Replies are drafted before the commit exists and name none. The core adds the commit to replies to fixed items at posting (P26). The check that a named commit is on the branch stands. |
+
+The acceptance criteria below are unchanged: Implement is a press, and
+nothing is accepted without one.
+
 ## Problem and grounded current behavior
 
 What the owner asks an outside agent to do is three things in one breath:

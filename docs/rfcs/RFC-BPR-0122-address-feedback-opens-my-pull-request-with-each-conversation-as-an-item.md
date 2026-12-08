@@ -8,6 +8,34 @@ depends_on: ["RFC-BPR-0098", "RFC-BPR-0108", "RFC-BPR-0111"]
 
 # Address feedback opens my pull request as a local draft, with each conversation as an item
 
+## Owner amendment A8: addressing feedback is three decisions (2026-12-07)
+
+Amendment A8 of the [babysit-pr-v1 pack](assets/babysit-pr-v1/AMENDMENTS.md#a8-address-feedback-becomes-a-workflow-of-three-decisions),
+proposed by [RFC-BPR-0145](RFC-BPR-0145-addressing-feedback-is-three-decisions.md)
+and published at its import. The owner settled the three decisions, the
+implement-or-iterate loop, replies read together as draft comments and the
+workflow as a feature of its own (D09 to D11), and on 2026-12-07 accepted
+P21, P22 and P24 to P27 as worded, each asked as its own question
+([import record](assets/babysit-pr-v1.LIVE_IMPORT.md#owner-answers)).
+RFC-BPR-0145 defines the workflow; this RFC keeps every rule below except
+where this section changes it, and each operation here stays a tool inside
+the workflow's stage.
+
+| Rule | Before | After |
+|---|---|---|
+| Address feedback (AC01) | "It is an ordinary control: it starts no agent." | It opens the workflow at its current stage. With no current evaluation and an agent set up it starts Evaluate feedback and is drawn as an agent control (P22); **Without an agent** starts nothing. |
+| Feedback items (AC04) | Unresolved conversations and reviews with summary text. | Also one item for each required check that failed on the head, with Fix and Not from this change and no reply (P27). Alone it offers the workflow as **Fix the failure**. |
+| The Feedback area | A list of items beside the draft's other areas. | The same items, in a workflow whose stage the core decides: the feedback, the proposal, changes and replies, published (P21). |
+
+Earlier wording of the amended criteria:
+
+- AC01 was: "A Returned row and the header of an authored pull request with the same facts offer Address feedback; a pull request the account did not author offers none; and pressing it starts no agent."
+- AC04 was: "Feedback lists one item per unresolved conversation whose latest comment is not the author's and one per changes-requested or commenting review with summary text; conversations awaiting the reviewer are listed apart; resolved ones are only counted."
+
+[BPR-2105](../issues/60-done/BPR-2105-address-feedback-and-the-pull-request-association.md)
+is Done and stands; its control gains the behaviour of the first row through
+[BPR-2571](../issues/10-backlog/BPR-2571-the-stages-address-feedback-and-the-proposal.md).
+
 ## Problem and grounded current behavior
 
 The owner leaves BetterPullReview to answer a review: "I often leave BPR go
@@ -126,10 +154,10 @@ a drawer tab of that window (Evidence is cut from 0.5.0).
 
 ## Acceptance criteria
 
-- **AC01:** A Returned row and the header of an authored pull request with the same facts offer Address feedback; a pull request the account did not author offers none; and pressing it starts no agent.
+- **AC01:** A Returned row and the header of an authored pull request with the same facts offer Address feedback, and a pull request the account did not author offers none. Pressing it opens the workflow of RFC-BPR-0145 at the stage the core decides; with no current evaluation and an agent set up it starts Evaluate feedback and is drawn as an agent control; Without an agent, or no agent set up, opens the items and starts nothing.
 - **AC02:** With an associated local draft, Address feedback opens it on Feedback. With none, it creates one only when the chosen worktree resolves to the pull request's head repository and has its head branch checked out, and nothing in the worktree changes.
 - **AC03:** A local head equal to or ahead of the pull request's head is accepted and labelled; a head behind or diverged is a recovery task naming both commits, and BPR moves no branch and fetches nothing.
-- **AC04:** Feedback lists one item per unresolved conversation whose latest comment is not the author's and one per changes-requested or commenting review with summary text; conversations awaiting the reviewer are listed apart; resolved ones are only counted.
+- **AC04:** Feedback lists one item per unresolved conversation whose latest comment is not the author's, one per changes-requested or commenting review with summary text, and one per required check that failed on the head, with Fix and Not from this change and no reply; conversations awaiting the reviewer are listed apart; resolved ones are only counted.
 - **AC05:** An item is placed on candidate lines only when the line mapping carries its lines there unchanged; otherwise it says the lines changed and shows the reviewer's lines, and no place is guessed.
 - **AC06:** A new comment on a dealt-with item returns it to the list marked as having a new reply; a conversation resolved on GitHub leaves the list; and choosing a disposition writes nothing to GitHub.
 - **AC07:** On a frozen build serving an authored pull request with review conversations and a matching worktree, the owner accepts Address feedback and the Feedback area.

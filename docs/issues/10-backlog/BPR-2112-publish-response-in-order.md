@@ -30,3 +30,7 @@ implementation revision or passing result has been assigned. Follow the
 
 Verdict: **STILL-VALID**. The address-review-feedback-v1 pack (RFC-BPR-0122 to 0124) is not built; no Address feedback control in src. These RFCs do not depend on the Rejected RFC-BPR-0109.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Amendment A8 (owner-confirmed 2026-12-07)
+
+Changed most: the result page is the preview, and the one press makes the commit of the files the workflow's runs changed and the author did not revert, through the author's own Git, before the push; Re-request review is ticked for reviewers who requested changes; held-back replies are not posted (RFC-BPR-0124 AC01, AC03, AC05 and AC09 as amended, P26). Published with the import of [babysit-pr-v1](../../rfcs/assets/babysit-pr-v1.LIVE_IMPORT.md#amendment-a8) and the [plan amendment](../../rfcs/assets/address-review-feedback-v1.LIVE_IMPORT.md#amendment-a8-2026-12-07); the workflow on top of it is [RFC-BPR-0145](../../rfcs/RFC-BPR-0145-addressing-feedback-is-three-decisions.md).
