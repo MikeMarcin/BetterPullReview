@@ -5005,6 +5005,45 @@ namespace bpr::adapters::git {
 				};
 			}
 
+			/// [[BPR-2328]]. See `git_cache_session::check_merge`.
+			[[nodiscard]] auto check_merge(
+				const application::git_cache_merge_check_request& aRequest,
+				const std::stop_token                             aStop)
+				-> application::git_cache_result<core::merge_check_result> override
+			{
+				std::lock_guard operationGuard{ State->OperationMutex };
+				if (aStop.stop_requested()) {
+					return std::unexpected{ application::git_cache_failure::cancelled };
+				}
+				const auto base = process_commit(aRequest.Base);
+				const auto head = process_commit(aRequest.Head);
+				if (!base || !head || aRequest.Base.algorithm() != State->Request.ObjectFormat
+					|| aRequest.Head.algorithm() != State->Request.ObjectFormat) {
+					return std::unexpected{ application::git_cache_failure::invalid_request };
+				}
+				const auto inventory = State->validated_inventory(aStop, false);
+				if (!inventory) {
+					return std::unexpected{ inventory.error() };
+				}
+				if (!State->active_boundary_still_owned()) {
+					return std::unexpected{ application::git_cache_failure::invalid_repository };
+				}
+				const auto checked = State->Process->check_merge(
+					{ .Repository = State->Repository, .Base = *base, .Head = *head }, aStop);
+				if (!State->active_boundary_still_owned()) {
+					if (!checked && checked.error() == application::git_process_failure::reap_failure) {
+						static_cast<void>(State->process_failure(checked.error()));
+					}
+					return std::unexpected{ application::git_cache_failure::repair_required };
+				}
+				if (!checked) {
+					return std::unexpected{ checked.error() == application::git_process_failure::object_unavailable
+												? application::git_cache_error{ application::git_cache_failure::object_mismatch }
+												: State->process_failure(checked.error()) };
+				}
+				return *checked;
+			}
+
 			[[nodiscard]] auto read_committer_time_seconds(
 				const core::git_commit_oid aCommit,
 				const std::stop_token      aStop)

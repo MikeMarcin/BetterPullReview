@@ -1238,6 +1238,18 @@ A new window cancels the previous preparation; invalidation of the pull
 request or account cancels it and discards its queue and cache entries; window
 close stops it, and shutdown waits for it.
 
+[[BPR-2328]] While GitHub reports a conflict, the Overview asks the epoch host
+once per base tip and accepted head which files conflict
+(`resolve_merge_conflicts`). On the review's cache actor, behind the
+reviewer's reads, the Git adapter verifies both commits' whole history in the
+cache and runs `git merge-tree --write-tree --name-only --no-messages -z` with
+`GIT_OBJECT_DIRECTORY` set to a fresh private directory under its isolation
+root and the cache's objects as an alternate, then removes that directory:
+the cache is byte-identical before and after. The core reads the answer
+(`core::parse_merge_check_output`, at most 1000 paths). A sparse review, a
+missing base tip, Git before 2.38, a cancelled or a failed check supply
+nothing, start no fetch, and the Overview keeps its not-reported line.
+
 [[BPR-1360]] A cold open reads its two sides at once. When both blobs of the
 opened comparison belong to the reviewer's selected grant, the diff worker asks
 for them together (`diff_blob_port::materialize_both`), and the epoch host does

@@ -304,6 +304,13 @@ namespace bpr::application {
 		return Implementation->resolve_changed_paths(std::move(aRequest), std::move(aCompletion));
 	}
 
+	auto epoch_application_host::resolve_merge_conflicts(
+		merge_conflicts_request    aRequest,
+		merge_conflicts_completion aCompletion) -> bool
+	{
+		return Implementation->resolve_merge_conflicts(std::move(aRequest), std::move(aCompletion));
+	}
+
 	auto epoch_application_host::resolve_returning_change(
 		returning_change_request    aRequest,
 		returning_change_completion aCompletion) -> bool

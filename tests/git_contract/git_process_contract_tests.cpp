@@ -1920,6 +1920,96 @@ namespace {
 		exercise(application::git_hash_algorithm::sha256, '2');
 	}
 
+	/// [[BPR-2328]]. A local merge check names the conflicting files of a
+	/// clean merge, a content conflict, a rename/delete conflict and a binary
+	/// conflict, refuses a repository without both sides' history and a
+	/// cancelled check, and leaves the repository byte-identical: its merge
+	/// objects go to a private directory that is gone afterwards.
+	auto run_merge_check_contract() -> void
+	{
+		temporary_root root{ "git-merge-check" };
+		auto           adapter  = make_adapter(std::filesystem::path{ BPR_TEST_GIT_EXECUTABLE }, root.Path);
+		const auto     checks   = std::filesystem::canonical(root.Path) / "merge-checks";
+		const auto     exercise = [&](const application::git_hash_algorithm aAlgorithm, const char aDigit) {
+			const auto repository = repository_path(root.Path, aDigit);
+			initialize_repository(*adapter, repository, aAlgorithm);
+			const auto blob = [&](const std::string_view aBytes) { return run_fixture_git(repository, { "hash-object", "-w", "--stdin" }, aBytes); };
+			const auto tree = [&](const std::vector<std::pair<std::string, std::string>>& aFiles) {
+				auto listing = std::string{ };
+				for (const auto& [name, object] : aFiles) {
+					listing += "100644 blob " + object + "\t" + name + "\n";
+				}
+				return run_fixture_git(repository, { "mktree" }, listing);
+			};
+			const auto commit = [&](const std::string& aTree, const std::optional<std::string>& aParent, const std::string& aMessage) {
+				auto arguments = std::vector<std::string>{ "commit-tree", aTree };
+				if (aParent) {
+					arguments.insert(arguments.end(), { "-p", *aParent });
+				}
+				return run_fixture_git(repository, arguments, aMessage + "\n");
+			};
+			const auto text      = blob("a\nb\nc\n");
+			const auto kept      = blob("keep this file\nas it is\n");
+			const auto binary    = blob(std::string_view{ "\0\1binary\0", 10U });
+			const auto untouched = blob("x\n");
+			const auto origin    = commit(tree({ { "b.bin", binary }, { "clean.txt", untouched }, { "f.txt", text }, { "r.txt", kept } }), std::nullopt, "root");
+			// The base tip: edits f.txt, deletes r.txt, edits b.bin and clean.txt.
+			const auto baseTip = commit(tree({ { "b.bin", blob(std::string_view{ "\0\3binary\0", 10U }) }, { "clean.txt", blob("y\n") }, { "f.txt", blob("a\nBASE\nc\n") } }), origin, "base tip");
+			// Four heads from the root, one per outcome.
+			const auto cleanHead   = commit(tree({ { "b.bin", binary }, { "clean.txt", untouched }, { "f.txt", text }, { "new.txt", blob("new\n") }, { "r.txt", kept } }), origin, "adds a file");
+			const auto contentHead = commit(tree({ { "b.bin", binary }, { "clean.txt", untouched }, { "f.txt", blob("a\nHEAD\nc\n") }, { "r.txt", kept } }), origin, "edits the same line");
+			const auto renameHead  = commit(tree({ { "b.bin", binary }, { "clean.txt", untouched }, { "f.txt", text }, { "r2.txt", kept } }), origin, "renames the deleted file");
+			const auto binaryHead  = commit(tree({ { "b.bin", blob(std::string_view{ "\0\2binary\0", 10U }) }, { "clean.txt", untouched }, { "f.txt", text }, { "r.txt", kept } }), origin, "edits the binary file");
+			const auto id          = [aAlgorithm](const std::string& aHex) { return object<application::git_commit_id>(aHex, aAlgorithm); };
+			const auto check       = [&](const std::string& aHead, const std::stop_token aStop = { }) {
+				return adapter->check_merge({ .Repository = repository, .Base = id(baseTip), .Head = id(aHead) }, aStop);
+			};
+			const auto files = [&repository] {
+				auto held = std::map<std::string, std::string>{ };
+				for (const auto& entry : std::filesystem::recursive_directory_iterator{ repository }) {
+					held.emplace(entry.path().generic_string(), entry.is_regular_file() ? read_text(entry.path()) : std::string{ "<directory>" });
+				}
+				return held;
+			};
+			const auto before = files();
+
+			const auto clean = check(cleanHead);
+			require(clean && !clean->Conflicted && clean->Paths.empty(), "a clean merge names no file");
+			const auto content = check(contentHead);
+			require(content && content->Conflicted && content->Paths == std::vector<std::string>{ "f.txt" }, "a content conflict names its file");
+			const auto renamed = check(renameHead);
+			require(renamed && renamed->Conflicted && renamed->Paths == std::vector<std::string>{ "r2.txt" },
+					"a rename on one side and a delete on the other names the renamed file");
+			const auto binaryConflict = check(binaryHead);
+			require(binaryConflict && binaryConflict->Conflicted && binaryConflict->Paths == std::vector<std::string>{ "b.bin" }, "a binary conflict names its file");
+			require(files() == before, "the repository is byte-identical after four merges, three of them conflicting");
+
+			// A sparse cache: the head's commit and tree without its parent.
+			const auto missingParent = std::string(aAlgorithm == application::git_hash_algorithm::sha1 ? 40U : 64U, 'e');
+			const auto sparseHead    = run_fixture_git(repository, { "hash-object", "-t", "commit", "-w", "--stdin" },
+													   "tree " + run_fixture_git(repository, { "rev-parse", contentHead + "^{tree}" }) + "\nparent " + missingParent
+														   + "\nauthor Fixture <fixture@example.invalid> 946684800 +0000\ncommitter Fixture <fixture@example.invalid> 946684800 +0000\n\nsparse head\n");
+			const auto sparseBefore  = files();
+			const auto sparse        = check(sparseHead);
+			require(!sparse && sparse.error() == application::git_process_failure::object_unavailable,
+					"a head without its history is unavailable, not merged");
+			auto stop = std::stop_source{ };
+			stop.request_stop();
+			const auto cancelled = check(contentHead, stop.get_token());
+			require(!cancelled && cancelled.error() == application::git_process_failure::cancelled, "a cancelled check answers cancelled");
+			const auto other = aAlgorithm == application::git_hash_algorithm::sha1 ? application::git_hash_algorithm::sha256 : application::git_hash_algorithm::sha1;
+			const auto mixed = adapter->check_merge(
+				{ .Repository = repository, .Base = id(baseTip), .Head = object<application::git_commit_id>(std::string(other == application::git_hash_algorithm::sha1 ? 40U : 64U, 'a'), other) }, { });
+			require(!mixed && mixed.error() == application::git_process_failure::invalid_request, "two object formats are refused");
+			require(files() == sparseBefore, "refused and cancelled checks leave the repository byte-identical too");
+			auto residue = std::error_code{ };
+			require(std::filesystem::is_directory(checks) && std::filesystem::is_empty(checks, residue) && !residue,
+					"no private object directory is left behind");
+		};
+		exercise(application::git_hash_algorithm::sha1, '1');
+		exercise(application::git_hash_algorithm::sha256, '2');
+	}
+
 	[[nodiscard]] auto raw_change(std::string_view aModes, std::string_view aLeft, std::string_view aRight, std::string_view aStatus, std::initializer_list<std::string_view> aPaths) -> std::string
 	{
 		auto raw = std::string{ ":" };
@@ -6559,6 +6649,7 @@ try {
 
 	run_real_git_contract();
 	run_comparison_base_contract();
+	run_merge_check_contract();
 	run_commit_inspection_batch_contract();
 	run_comparison_parser_contract();
 	run_connectivity_contract();

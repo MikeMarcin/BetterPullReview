@@ -2,6 +2,7 @@
 #define BPR_SRC_APPLICATION_INCLUDE_BPR_APPLICATION_GIT_PROCESS_PORT_HPP
 
 #include "bpr/application/agent_workspace.hpp"
+#include "bpr/core/merge_conflict_check.hpp"
 #include "bpr/core/operation_diagnosis.hpp"
 
 #include <array>
@@ -363,6 +364,15 @@ namespace bpr::application {
 		std::optional<git_commit_id> Base;
 	};
 
+	/// \brief [[BPR-2328]]. A local merge check of a pull request's base tip
+	/// and head in an owned bare repository.
+	struct git_merge_check_request
+	{
+		std::filesystem::path Repository;
+		git_commit_id         Base;
+		git_commit_id         Head;
+	};
+
 	/// \brief Describes the git connectivity request record.
 	struct git_connectivity_request
 	{
@@ -625,6 +635,23 @@ namespace bpr::application {
 		[[nodiscard]] virtual auto read_committer_time_seconds(
 			const git_commit_request& aRequest,
 			std::stop_token           aStop) -> git_process_result<std::optional<std::int64_t>>
+		{
+			static_cast<void>(aRequest);
+			static_cast<void>(aStop);
+			return std::unexpected{ git_process_failure::invalid_request };
+		}
+		/// \brief [[BPR-2328]]. Merges `Base` and `Head` without a working
+		/// tree and names the conflicting paths; never fetches.
+		/// \details Both commits need complete reachable closure, which is
+		/// verified first: a sparse or incomplete repository answers
+		/// `object_unavailable` without merging. The merge writes its result
+		/// objects into a private object directory that borrows the
+		/// repository's as an alternate and is removed afterwards, so the
+		/// repository's objects, refs and configuration are byte-identical
+		/// before and after. Requires Git 2.38 (`unsupported_git` before).
+		[[nodiscard]] virtual auto check_merge(
+			const git_merge_check_request& aRequest,
+			std::stop_token                aStop) -> git_process_result<core::merge_check_result>
 		{
 			static_cast<void>(aRequest);
 			static_cast<void>(aStop);

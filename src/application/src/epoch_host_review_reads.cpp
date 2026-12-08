@@ -108,6 +108,67 @@ namespace bpr::application {
 		return true;
 	}
 
+	// [[BPR-2328]]. See `epoch_application_host::resolve_merge_conflicts`.
+	auto epoch_application_host::implementation::resolve_merge_conflicts(
+		merge_conflicts_request    aRequest,
+		merge_conflicts_completion aCompletion) -> bool
+	{
+		if (!aCompletion || !aRequest.Base.valid() || !aRequest.Head.valid() || aRequest.Base == aRequest.Head
+			|| aRequest.Base.algorithm() != aRequest.Head.algorithm()) {
+			return false;
+		}
+		auto reviewActor = review_cache_actor(aRequest.WorkbenchAuthority, aRequest.Head);
+		if (!reviewActor) {
+			return false;
+		}
+		auto       actor    = std::move(reviewActor->first);
+		const auto expected = std::move(reviewActor->second);
+		auto       admitted = admit_job(std::nullopt, std::nullopt, std::nullopt, std::nullopt, false);
+		if (!admitted.has_value()) {
+			return false;
+		}
+		auto        control      = std::move(*admitted);
+		const auto  gate         = std::weak_ptr<completion_gate>{ CompletionGate };
+		auto* const decisionLane = &DecisionLane;
+		try {
+			enqueue_actor_work(
+				actor,
+				[this, actor, expected, gate, decisionLane, control, request = std::move(aRequest), completion = std::move(aCompletion)]() mutable {
+					using status           = merge_conflicts_status;
+					auto       observation = merge_conflicts_observation{ .Request = request, .Status = status::failure, .Paths = { } };
+					const auto stop        = control->Stop.get_token();
+					if (stop.stop_requested() || !Consumer->active() || BlobIngressClosing.load(std::memory_order_acquire)) {
+						observation.Status = status::cancelled;
+					} else if (!open_actor_cache(*actor, Caches, expected, stop)) {
+						observation.Status = status::stale;
+					} else {
+						auto checked = git_cache_result<core::merge_check_result>{ std::unexpected{ git_cache_failure::invalid_request } };
+						try {
+							checked = actor->Cache->check_merge({ .Base = request.Base, .Head = request.Head }, stop);
+						} catch (...) {
+							checked = std::unexpected{ git_cache_failure::process_failure };
+						}
+						if (checked) {
+							observation.Status = checked->Conflicted ? status::conflicted : status::clean;
+							observation.Paths  = std::move(checked->Paths);
+						} else if (checked.error() == git_cache_failure::cancelled || stop.stop_requested()) {
+							observation.Status = status::cancelled;
+						} else if (checked.error() == git_cache_failure::object_mismatch) {
+							observation.Status = status::unavailable;
+						}
+					}
+					enqueue_completion(gate, decisionLane, std::move(control), [answer = std::move(observation), deliver = std::move(completion)](implementation&) {
+						deliver(answer);
+					});
+				},
+				profile_epoch_actor_priority::preparation);
+		} catch (...) {
+			finish_job(control);
+			return false;
+		}
+		return true;
+	}
+
 	/// \brief RFC-BPR-0089. See `epoch_application_host::resolve_commit_filter_touches`.
 	auto epoch_application_host::implementation::resolve_commit_filter_touches(
 		commit_filter_touches_request    aRequest,

@@ -3804,6 +3804,18 @@ namespace {
 		require(!invalidDerived && invalidDerived.error() == application::git_cache_failure::invalid_request
 					&& !invalidTime && invalidTime.error() == application::git_cache_failure::invalid_request,
 				"cache history queries cannot cross object-format authority");
+		// [[BPR-2328]]. The local merge check runs under the same session:
+		// a commit with its closure merges, one without is unavailable, and
+		// cancellation and a foreign object format are refused before Git.
+		const auto merged           = (*primary)->check_merge({ .Base = *commit, .Head = *commit }, { });
+		const auto missingMerge     = (*primary)->check_merge({ .Base = *commit, .Head = *unavailableCommit }, { });
+		const auto cancelledMerge   = (*primary)->check_merge({ .Base = *commit, .Head = *commit }, recoveryCancel.get_token());
+		const auto crossFormatMerge = (*primary)->check_merge({ .Base = *commit, .Head = *wrongAlgorithm }, { });
+		require(merged && !merged->Conflicted && merged->Paths.empty()
+					&& !missingMerge && missingMerge.error() == application::git_cache_failure::object_mismatch
+					&& !cancelledMerge && cancelledMerge.error() == application::git_cache_failure::cancelled
+					&& !crossFormatMerge && crossFormatMerge.error() == application::git_cache_failure::invalid_request,
+				"the cache's merge check merges retained closure and refuses what it lacks");
 
 		const auto gitDir        = "--git-dir=" + QString::fromStdString(primaryRepository.string());
 		const auto stagingPrefix = "refs/betterpullreview/v1/stage/"

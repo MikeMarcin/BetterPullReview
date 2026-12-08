@@ -2043,6 +2043,11 @@ namespace bpr::app {
 			std::vector<std::string>    aPaths)
 			-> std::optional<std::vector<std::string>>;
 
+		[[nodiscard]] auto merge_conflicts(
+			const application::github_pull_request_snapshot& aSnapshot,
+			const core::git_commit_oid&                      aHead)
+			-> std::optional<std::vector<std::string>>;
+
 		void publish(const application::receipt_projection& aProjection) override;
 
 		void publish(const application::queue_landing_projection& aProjection) override;
@@ -2744,6 +2749,16 @@ namespace bpr::app {
 			std::optional<std::vector<std::string>> Changed;
 		};
 		std::optional<changed_since_review_state> ChangedSinceReview;
+		// [[BPR-2328]]. The overview's conflicting files: asked of the epoch
+		// host once per (base tip, accepted head) while GitHub reports a
+		// conflict, and kept until either moves. `Paths` is empty while the
+		// host is answering and after it could not answer.
+		struct merge_conflicts_state final
+		{
+			application::merge_conflicts_request    Request;
+			std::optional<std::vector<std::string>> Paths;
+		};
+		std::optional<merge_conflicts_state> MergeConflicts;
 #if defined(BPR_BUILD_TESTING)
 		/// Testing only ([[BPR-2250]]): the mark's reads asked of the host.
 		std::size_t ChangedSinceReviewReadsForTesting = 0U;

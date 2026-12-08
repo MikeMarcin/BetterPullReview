@@ -7628,6 +7628,94 @@ namespace bpr::adapters::git {
 				return parse_comparison_bases(*result, aRequest.Head.Algorithm);
 			}
 
+			/// [[BPR-2328]]. See `git_process_port::check_merge`. The merge's
+			/// own objects (its trees and conflict-marked blobs) go to a fresh
+			/// private directory named by `GIT_OBJECT_DIRECTORY`; the
+			/// repository's objects are read through
+			/// `GIT_ALTERNATE_OBJECT_DIRECTORIES` and nothing is written there.
+			[[nodiscard]] auto check_merge(
+				const application::git_merge_check_request& aRequest,
+				const std::stop_token                       aStop)
+				-> git_process_result<core::merge_check_result> override
+			{
+				if (!application::valid(aRequest.Base) || !application::valid(aRequest.Head)
+					|| aRequest.Base.Algorithm != aRequest.Head.Algorithm) {
+					return std::unexpected{ git_process_failure::invalid_request };
+				}
+				if (Installation.VersionMajor < 2U || (Installation.VersionMajor == 2U && Installation.VersionMinor < 38U)) {
+					return std::unexpected{ git_process_failure::unsupported_git };
+				}
+				// Both sides' whole history, or no merge: a sparse review's
+				// cache has trees and no blobs, and a merge base walk could stop
+				// short of a missing ancestor.
+				const auto connected = verify_connectivity(
+					{ .Repository = aRequest.Repository, .Base = aRequest.Base, .Head = aRequest.Head }, aStop);
+				if (!connected) {
+					return std::unexpected{ connected.error() == git_process_failure::nonzero_exit ? git_process_error{ git_process_failure::object_unavailable }
+																								   : connected.error() };
+				}
+				const auto checks = IsolationRoot / "merge-checks";
+				if (!make_private_directory(checks)) {
+					return std::unexpected{ git_process_failure::invalid_configuration };
+				}
+				auto objects = std::filesystem::path{ };
+				try {
+					std::random_device random;
+					for (std::size_t attempt = 0U; attempt < 8U && objects.empty(); ++attempt) {
+						auto nonce = std::array<std::uint8_t, 16U>{ };
+						for (auto& byte : nonce) {
+							byte = static_cast<std::uint8_t>(random());
+						}
+						const auto candidate = checks / lower_hex(nonce);
+						auto       present   = std::error_code{ };
+						if (!std::filesystem::exists(candidate, present) && !present && make_private_directory(candidate)) {
+							objects = candidate;
+						}
+					}
+				} catch (...) {
+					objects.clear();
+				}
+				if (objects.empty()) {
+					return std::unexpected{ git_process_failure::invalid_configuration };
+				}
+				const auto removeObjects = [&objects] {
+					auto ignored = std::error_code{ };
+					static_cast<void>(std::filesystem::remove_all(objects, ignored));
+				};
+				auto arguments = common_git_arguments(aRequest.Repository, HooksRoot);
+				append_arguments(arguments, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z",
+								 object_text(aRequest.Base), object_text(aRequest.Head));
+				auto result = process_result{ std::unexpected{ git_process_failure::process_start } };
+				try {
+					result = submit(
+						process_request{
+							.Arguments           = std::move(arguments),
+							.StandardOutputLimit = core::maximum_merge_check_output_bytes,
+							.AllowExitOne        = true,
+							.Environment         = {
+								{ "GIT_OBJECT_DIRECTORY", path_text(objects) },
+								{ "GIT_ALTERNATE_OBJECT_DIRECTORIES", quoted_object_alternate(aRequest.Repository / "objects") },
+							},
+						},
+						aStop);
+				} catch (...) {
+					removeObjects();
+					throw;
+				}
+				removeObjects();
+				if (!result) {
+					return std::unexpected{ result.error() };
+				}
+				const auto parsed = core::parse_merge_check_output(
+					result->StandardOutput,
+					aRequest.Head.Algorithm == git_hash_algorithm::sha1 ? core::git_hash_algorithm::sha1 : core::git_hash_algorithm::sha256,
+					result->ExitCode == 1);
+				if (!parsed) {
+					return std::unexpected{ git_process_failure::malformed_output };
+				}
+				return *parsed;
+			}
+
 			[[nodiscard]] auto read_committer_time_seconds(
 				const application::git_commit_request& aRequest,
 				const std::stop_token                  aStop)

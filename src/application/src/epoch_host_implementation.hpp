@@ -909,6 +909,10 @@ namespace bpr::application {
 			changed_paths_request    aRequest,
 			changed_paths_completion aCompletion) -> bool;
 
+		[[nodiscard]] auto resolve_merge_conflicts(
+			merge_conflicts_request    aRequest,
+			merge_conflicts_completion aCompletion) -> bool;
+
 		[[nodiscard]] auto resolve_commit_filter_touches(
 			commit_filter_touches_request    aRequest,
 			commit_filter_touches_completion aCompletion) -> bool;

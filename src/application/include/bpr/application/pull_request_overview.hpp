@@ -287,7 +287,9 @@ namespace bpr::application {
 		/// Paths changed between my last review and the head, when resolved.
 		std::optional<std::vector<std::string>> ChangedSinceReviewPaths;
 		/// [[BPR-2327]]. The paths a local merge check found conflicting, when
-		/// one ran; nothing supplies them yet ([[BPR-2328]]).
+		/// one ran. [[BPR-2328]]: the composition supplies them from
+		/// `epoch_application_host::resolve_merge_conflicts` while GitHub
+		/// reports a conflict and the cache holds both sides.
 		std::optional<std::vector<std::string>> ConflictingPaths;
 		std::optional<std::size_t>              DraftedComments;
 		/// [[BPR-1841]]. Threads whose resolution the viewer changed since the

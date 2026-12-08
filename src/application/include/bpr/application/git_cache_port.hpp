@@ -6,6 +6,7 @@
 #include "bpr/application/git_process_port.hpp"
 #include "bpr/core/epoch_model.hpp"
 #include "bpr/core/epoch_transition.hpp"
+#include "bpr/core/merge_conflict_check.hpp"
 
 #include <array>
 #include <compare>
@@ -150,6 +151,13 @@ namespace bpr::application {
 	{
 		git_comparison_base_status          Status = git_comparison_base_status::objects_unavailable;
 		std::optional<core::git_commit_oid> Base;
+	};
+
+	/// \brief [[BPR-2328]]. A local merge check of two exact cached commits.
+	struct git_cache_merge_check_request
+	{
+		core::git_commit_oid Base;
+		core::git_commit_oid Head;
 	};
 
 	/// \brief Describes the git pack inventory entry record.
@@ -870,6 +878,21 @@ namespace bpr::application {
 		[[nodiscard]] virtual auto derive_comparison_base(
 			const git_cache_comparison_base_request& aRequest,
 			std::stop_token                          aStop) -> git_cache_result<git_cache_comparison_base_observation>
+		{
+			static_cast<void>(aRequest);
+			static_cast<void>(aStop);
+			return std::unexpected{ git_cache_failure::invalid_request };
+		}
+
+		/// \brief [[BPR-2328]]. Merges two exact cached commits and names the
+		/// conflicting paths, under this session's operation lock.
+		/// \details No fetch and no write into the cache: the merge's objects
+		/// go to a private directory the process adapter removes. A commit
+		/// without complete reachable closure here, as in a sparse review,
+		/// answers `object_mismatch`.
+		[[nodiscard]] virtual auto check_merge(
+			const git_cache_merge_check_request& aRequest,
+			std::stop_token                      aStop) -> git_cache_result<core::merge_check_result>
 		{
 			static_cast<void>(aRequest);
 			static_cast<void>(aStop);

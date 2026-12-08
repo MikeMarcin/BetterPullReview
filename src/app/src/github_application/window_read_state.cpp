@@ -671,6 +671,12 @@ namespace bpr::app {
 			context.ChangedSinceReviewPaths = changed_since_review(
 				*context.Private->LastReviewedHead, *context.Head, std::move(paths));
 		}
+		// [[BPR-2328]]. GitHub names no conflicting file; a local merge
+		// check of the base tip and the head can, when the cache holds both.
+		if (accepted.has_value() && context.Head.has_value()
+			&& accepted->Merge.Assessment == application::github_merge_assessment::conflicts) {
+			context.ConflictingPaths = merge_conflicts(*accepted, *context.Head);
+		}
 		context.ProjectedResolutions    = projected_overview_resolutions(*snapshot);
 		context.ProjectedReviewRequests = projected_overview_review_requests(*snapshot);
 		// [[BPR-1852]]. The viewer's draft-state change counts until a read agrees.
@@ -967,6 +973,56 @@ namespace bpr::app {
 			});
 		if (!admitted) {
 			ChangedSinceReview.reset();
+			OverviewChangedPathsPending = true;
+		}
+		return std::nullopt;
+	}
+
+	// [[BPR-2328]]. Answers from the kept check when it is of this base tip
+	// and head; otherwise asks the epoch host once and answers "not yet",
+	// which the Overview shows as not reported. The host checks only a cache
+	// that holds both sides' history, writes nothing into it and fetches
+	// nothing. A refusal before admission and a stale answer are asked again
+	// on the next publish; an unavailable, clean, cancelled or failed check
+	// is not, until the base tip or head moves.
+	auto github_application::implementation::merge_conflicts(
+		const application::github_pull_request_snapshot& aSnapshot,
+		const core::git_commit_oid&                      aHead)
+		-> std::optional<std::vector<std::string>>
+	{
+		auto authority = std::optional<application::workbench_pull_request_authority>{ };
+		{
+			const auto lock = std::scoped_lock{ ReviewLedgerStateMutex };
+			authority       = ReviewLedgerAuthority;
+		}
+		const auto base = core::parse_git_commit_oid(aSnapshot.PullRequest.BaseOid.value());
+		if (EpochHost == nullptr || !authority.has_value() || !base.has_value()) {
+			return std::nullopt;
+		}
+		auto request = application::merge_conflicts_request{ .WorkbenchAuthority = *authority, .Base = *base, .Head = aHead };
+		if (MergeConflicts.has_value() && MergeConflicts->Request == request) {
+			return MergeConflicts->Paths;
+		}
+		MergeConflicts      = merge_conflicts_state{ .Request = request, .Paths = std::nullopt };
+		const auto admitted = EpochHost->resolve_merge_conflicts(
+			std::move(request),
+			[this](const application::merge_conflicts_observation& aObservation) {
+				if (Closing || !MergeConflicts.has_value() || MergeConflicts->Request != aObservation.Request) {
+					return;
+				}
+				if (aObservation.Status == application::merge_conflicts_status::stale) {
+					MergeConflicts.reset();
+					OverviewChangedPathsPending = true;
+					return;
+				}
+				if (aObservation.Status != application::merge_conflicts_status::conflicted) {
+					return;
+				}
+				MergeConflicts->Paths = aObservation.Paths;
+				publish_overview();
+			});
+		if (!admitted) {
+			MergeConflicts.reset();
 			OverviewChangedPathsPending = true;
 		}
 		return std::nullopt;

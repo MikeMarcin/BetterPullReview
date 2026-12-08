@@ -211,6 +211,7 @@ add_library(
         src/reviewer_request.cpp
         src/draft_state.cpp
         src/merge_blockers.cpp
+        src/merge_conflict_check.cpp
         src/auto_merge.cpp
     src/review_publication_policy.cpp
         src/revisioned_review_draft.cpp

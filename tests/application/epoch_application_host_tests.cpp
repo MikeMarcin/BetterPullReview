@@ -425,7 +425,10 @@ namespace {
 		// [[BPR-1212]]. The merge bases a fake cache answers, in order.
 		std::vector<application::git_cache_comparison_base_request>    ComparisonBaseRequests;
 		std::deque<application::git_cache_comparison_base_observation> ComparisonBaseResults;
-		std::vector<application::git_cache_rename_pair_request>        RenamePairRequests;
+		// [[BPR-2328]]. The local merge checks a fake cache answers, in order.
+		std::vector<application::git_cache_merge_check_request>             MergeCheckRequests;
+		std::deque<application::git_cache_result<core::merge_check_result>> MergeCheckResults;
+		std::vector<application::git_cache_rename_pair_request>             RenamePairRequests;
 		std::deque<application::git_cache_result<
 			application::git_rename_pair_observation>>
 																 RenamePairResults;
@@ -1994,6 +1997,24 @@ namespace {
 			return std::optional{ oid<core::git_blob_oid>(
 				static_cast<std::uint8_t>(
 					aRequest.Commit.bytes().front() + 1U)) };
+		}
+
+		[[nodiscard]] auto check_merge(
+			const application::git_cache_merge_check_request& aRequest,
+			const std::stop_token                             aStop)
+			-> application::git_cache_result<core::merge_check_result> override
+		{
+			State.Calls.emplace_back("cache.check-merge");
+			State.MergeCheckRequests.push_back(aRequest);
+			if (aStop.stop_requested()) {
+				return std::unexpected{ application::git_cache_failure::cancelled };
+			}
+			if (State.MergeCheckResults.empty()) {
+				return core::merge_check_result{ };
+			}
+			auto result = std::move(State.MergeCheckResults.front());
+			State.MergeCheckResults.pop_front();
+			return result;
 		}
 
 		[[nodiscard]] auto derive_comparison_base(
@@ -7766,6 +7787,78 @@ namespace {
 			   "a closing host admits nothing and answers nothing more");
 	}
 
+	// [[BPR-2328]]. The overview's conflicting files: a local merge check of
+	// the base tip and the accepted head through the retained cache session,
+	// delivered on the decision lane. A cache with both sides names the
+	// files; one without both sides' history (a sparse review) is
+	// unavailable; a cancelled check is cancelled. None of them fetches, and
+	// a request for another head is refused before admission.
+	void merge_conflicts_come_from_a_local_merge_check()
+	{
+		using status = application::merge_conflicts_status;
+		fixture value;
+		establish_ready_comparison(value);
+		const auto authority    = workbench_authority_for(value.Host->state());
+		const auto head         = value.Host->state().AcceptedRevision->Head;
+		const auto baseTip      = oid<core::git_commit_oid>(0x5AU);
+		auto       observations = std::vector<application::merge_conflicts_observation>{ };
+		const auto record       = [&observations](const application::merge_conflicts_observation& aObservation) {
+			observations.push_back(aObservation);
+		};
+		const auto request       = application::merge_conflicts_request{ .WorkbenchAuthority = authority, .Base = baseTip, .Head = head };
+		const auto fetchesBefore = value.State.Calls.size();
+		const auto ask           = [&](const application::git_cache_result<core::merge_check_result>& aAnswer) {
+			value.State.MergeCheckResults.push_back(aAnswer);
+			observations.clear();
+			expect(value.Host->resolve_merge_conflicts(request, record) && observations.empty(),
+				   "a check of the accepted head is admitted and answers later");
+			drain(value);
+			expect(observations.size() == 1U && observations.front().Request == request, "one answer to the exact request");
+			return observations.front();
+		};
+
+		const auto both = ask(core::merge_check_result{ .Conflicted = true, .Paths = { "docs/beta.md", "src/alpha.cpp" } });
+		expect(both.Status == status::conflicted && both.Paths == std::vector<std::string>{ "docs/beta.md", "src/alpha.cpp" },
+			   "a cache with both sides names the conflicting files");
+		expect(value.State.MergeCheckRequests.size() == 1U && value.State.MergeCheckRequests.back().Base == baseTip
+				   && value.State.MergeCheckRequests.back().Head == head && value.State.CacheOpenRequests.size() == 1U
+				   && value.Host->outstanding_jobs() == 0U,
+			   "the check runs once, on the base tip and head, through the one retained session");
+		const auto clean = ask(core::merge_check_result{ .Conflicted = false, .Paths = { } });
+		expect(clean.Status == status::clean && clean.Paths.empty(), "a clean local merge names nothing");
+		const auto sparse = ask(std::unexpected{ application::git_cache_failure::object_mismatch });
+		expect(sparse.Status == status::unavailable && sparse.Paths.empty(), "a sparse cache, without both sides' history, supplies nothing");
+		const auto cancelled = ask(std::unexpected{ application::git_cache_failure::cancelled });
+		expect(cancelled.Status == status::cancelled && cancelled.Paths.empty(), "a cancelled check supplies nothing");
+		const auto failed = ask(std::unexpected{ application::git_cache_failure::process_failure });
+		expect(failed.Status == status::failure && failed.Paths.empty(), "a failed check supplies nothing");
+		expect(std::ranges::none_of(std::span{ value.State.Calls }.subspan(fetchesBefore),
+									[](const std::string& aCall) { return aCall.find("fetch") != std::string::npos || aCall.find("acquire") != std::string::npos; }),
+			   "no check starts a fetch");
+
+		auto moved = request;
+		moved.Head = baseTip;
+		expect(!value.Host->resolve_merge_conflicts(moved, record), "a head other than the accepted head is refused before admission");
+		auto same = request;
+		same.Base = head;
+		expect(!value.Host->resolve_merge_conflicts(same, record), "a base tip equal to the head is refused");
+		auto other                        = request;
+		other.WorkbenchAuthority.Snapshot = core::provider_snapshot_id{ 2U };
+		expect(!value.Host->resolve_merge_conflicts(other, record), "another snapshot's authority is refused before admission");
+
+		// Cancelled by the host: admitted, then the host stops before the
+		// check runs, so no merge runs at all.
+		const auto checksBefore = value.State.MergeCheckRequests.size();
+		observations.clear();
+		expect(value.Host->resolve_merge_conflicts(request, record), "admitted before the host stops");
+		value.Host->shutdown();
+		drain(value);
+		expect(value.State.MergeCheckRequests.size() == checksBefore
+				   && std::ranges::all_of(observations, [](const auto& aAnswer) { return aAnswer.Status == status::cancelled && aAnswer.Paths.empty(); }),
+			   "a check the host cancelled runs no merge and supplies nothing");
+		expect(!value.Host->resolve_merge_conflicts(request, record), "a closing host admits nothing more");
+	}
+
 	// RFC-BPR-0089. The chain's tree diffs: one diff per step from its parent
 	// through the retained session, paths sorted with exact renames naming
 	// their old path, delivered on the decision lane. A resolved answer
@@ -11476,6 +11569,7 @@ int main(int argc, char** argv)
 	a_cancelled_commit_cache_open_is_reported_as_cancelled();
 	shutdown_waits_for_worker_and_decision_quiescence();
 	changed_paths_resolve_beside_the_selected_comparison();
+	merge_conflicts_come_from_a_local_merge_check();
 	commit_filter_touches_authorize_filtered_diffs();
 	head_move_lines_compare_an_earlier_head_with_the_head();
 	sparse_review_acquires_the_chain_trees();

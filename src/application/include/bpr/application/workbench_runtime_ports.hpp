@@ -803,6 +803,49 @@ namespace bpr::application {
 
 	using changed_paths_completion = std::function<void(const changed_paths_observation&)>;
 
+	/// \brief [[BPR-2328]]. Asks which files a merge of the pull request's
+	/// base tip into its head would leave conflicting.
+	///
+	/// \details GitHub reports that a pull request conflicts, never which
+	/// files. `Head` is the accepted head and `Base` the base branch tip the
+	/// read recorded (not the comparison's merge base). The review's cache
+	/// answers only when it holds both with their whole history; nothing is
+	/// fetched for it and nothing is written into the cache.
+	struct merge_conflicts_request
+	{
+		workbench_pull_request_authority WorkbenchAuthority;
+		core::git_commit_oid             Base;
+		core::git_commit_oid             Head;
+
+		auto operator<=>(const merge_conflicts_request&) const = default;
+	};
+
+	enum class merge_conflicts_status : std::uint8_t {
+		/// `Paths` names every conflicting file, in byte order.
+		conflicted,
+		/// The two merge cleanly here; GitHub's assessment may be older.
+		clean,
+		/// The cache does not hold both sides with their history, as for a
+		/// sparse review. Nothing was fetched.
+		unavailable,
+		/// The retained cache no longer serves the accepted review.
+		stale,
+		cancelled,
+		failure,
+	};
+
+	/// \brief One exact answer to a `merge_conflicts_request`.
+	struct merge_conflicts_observation
+	{
+		merge_conflicts_request  Request;
+		merge_conflicts_status   Status = merge_conflicts_status::failure;
+		std::vector<std::string> Paths;
+
+		auto operator<=>(const merge_conflicts_observation&) const = default;
+	};
+
+	using merge_conflicts_completion = std::function<void(const merge_conflicts_observation&)>;
+
 	/// \brief [[BPR-2247]]. Asks for the change since a review: each step's
 	/// changed files, with both sides' bytes.
 	///

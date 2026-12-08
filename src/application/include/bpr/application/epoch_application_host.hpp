@@ -223,6 +223,18 @@ namespace bpr::application {
 		[[nodiscard]] auto resolve_changed_paths(
 			changed_paths_request    aRequest,
 			changed_paths_completion aCompletion) -> bool;
+		/// \brief [[BPR-2328]]. Runs a local merge check of the accepted
+		/// head against a base tip and names the conflicting files.
+		/// \details Admitted like `resolve_changed_paths`, for the accepted
+		/// review with `Head` its accepted head. Runs on the review's cache
+		/// actor behind the reviewer's own reads, as a cancellable bounded
+		/// effect that writes nothing into the cache and starts no fetch. A
+		/// cache that lacks either side's history answers `unavailable`.
+		/// Returns false when refused before admission; an admitted request
+		/// always completes on the decision lane.
+		[[nodiscard]] auto resolve_merge_conflicts(
+			merge_conflicts_request    aRequest,
+			merge_conflicts_completion aCompletion) -> bool;
 		/// \brief [[BPR-2247]]. Reads the change since a review: each step's
 		/// changed files, with both sides' bytes.
 		/// \details Admitted like `resolve_changed_paths`. A step's commit the

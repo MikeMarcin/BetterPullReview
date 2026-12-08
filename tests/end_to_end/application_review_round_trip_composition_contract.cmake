@@ -4463,8 +4463,15 @@ function(bpr_verify_app_source_tree app_source_root)
 	# decide whether a marked pull request's tour is published) and refreshes
 	# the marks on arriving at Home. No grant, provider, transport, mutation
 	# or publication change; the other two digests are unchanged.
+	# [[BPR-2328]] reseal over BPR-2533 and BPR-2550: window_read_state.cpp's publish_overview asks the
+	# epoch host for a local merge check (resolve_merge_conflicts) once per
+	# base tip and accepted head while GitHub reports a conflict, and supplies
+	# the conflicting paths it names; window_composition.hpp keeps the
+	# request and answer. Read-only on the review's cache: no fetch, grant,
+	# provider, transport, mutation or publication change; the other two
+	# digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "a9998d96c41a14287ccf522386888457099c35017879fa078a9dc9e72407a3a0"
+        "0683ed87e800c86c4be1e0b05bd21510028485cd84c1e86908dcce08f30c6664"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
