@@ -102,14 +102,35 @@ Two full runs of `--profile hostile --contend 1 --jobs 4`, at time scale 3, have
 
 AC06 is not met yet.
 
-## Remaining work (2026-12-08)
+## Progress (2026-12-08, second round)
 
-| Course (`application_<name>_public_path`) | Seed | Failure | First read |
-|---|---|---|---|
-| `review_seen` (`home_oversized --seen`) | 3198691808 (3 of 3), 1818949721 | "Seen reads every comment, and Home has it in Following: Home: The code moved since my last review.; unread in Discuss: 0". It still fails with a 30 s ceiling. | Likely a product race. After a recorded Seen, the row stays in `changed_since_my_review`: `head_seen` is false, so `SeenHead` and `Waiting.Head` (or the verdict) differ once a later queue refresh lands. |
-| `remembered_connection` | 1818949721 | "explicit CLI replacement is durable" (wait expired after 180 s) | Not diagnosed |
-| `open_pull_request_activity` | 1818949721 | "the comment is still being written in the drawer" (wait expired after 180 s) | Not diagnosed |
-| `enhance_comment_note` | 1818949721 | "the Local comment's Enhance runs"; the agent text reads "No agent invocation" | Not diagnosed |
-| `profile_data_reset` | 3198691808 (1 of 2) | "the agent session and its transcript are gone" | Intermittent; not diagnosed |
+The five courses of the earlier remaining-work table are fixed, and two
+full hostile runs found four more, also fixed. Three of the nine were
+product races; each has a regression test that fails with its fix
+reverted.
 
-Each new seed finds new courses, so AC06 needs more rounds like this one before BPR-2542.
+| Course (`application_<name>_public_path`) | Diagnosis | Commit |
+|---|---|---|
+| `review_seen` | **Fixture inconsistency**, not a product race. Personal discovery served head `aaaa…` for the recorded pull request, which opens at `HeadOneOid`, so the recorded Seen head never matched. Discovery now serves the head the pull request opens to. | `a1fd5447a` |
+| `enhance_comment_note`, `profile_data_reset` | Course waits. Enhance reads the saved prompts, not the page's edit. The course's own store read needs the restarted profile's stores. | `44f3bdf14` |
+| `remembered_connection` | **Two product races.** (a) A GitHub CLI setup's gh check was dropped or failed when a session was being established. (b) The same account established again was taken as the setup's success, from a stale baseline. Regression: the course holds the window's own `/user` read. Reverted, it fails "once it settles, gh's accounts are listed for Connect" (both fixes) and "the CLI setup still lists gh's accounts for Connect, phase 11" (the baseline fix alone). | `ce69cb5d5` |
+| `conversation_read` (last round's regression) | The regression waited on "Saved locally.", which opening the reply already shows, so it passed with `8ad453112`'s fix reverted. It now waits for Send. Reverted, it fails: Send never offered and the editor emptied. `home_own_activity`'s regression fails reverted, as required ("a refresh that cannot read the read state keeps Home's unread count"). | `48c3dcae2` |
+| `open_pull_request_activity` | **Product race.** The reread composed the review again while the drawer draft's last typed edit was unanswered, then presented the same draft at the same revision. `review_draft_editor` read that as "changed in another window", the body went read-only, and the resume opened the draft in Discuss. The editor now keeps the text writable and sends the edit again (its existing Flush). Regression: `qt_review_draft_editor` (`test_a_recomposition_at_the_same_revision_keeps_an_unanswered_edit`); reverted, it fails "presented again at the revision it was typed on, the text stays writable". The course failed 10 of 15 contended runs under seed 3141874376 and passed 4 of 4 after. | `554d1ca32` |
+| `check_failure` | Course wait. It asked before the Agent tab's saved conversation was loaded, and the window refused, as designed ("Saved conversation is still loading"). Failed 3 of 3 contended runs, passed 3 of 3 after. | `27d833a61` |
+| `home_oversized` | Course wait. A fixed, unscaled 300 ms before a layout check is now a wait on the layout. Passed 3 of 3 contended runs. | `c1e4b7595` |
+| `enhance_comment_note` (again) | Course wait. Enhance's prompt list takes a saved edit only when the projection arrives, after the page says it is saved. A press in between opens the stale menu, so the course closes it and presses again. Failed 2 of 2 contended runs, passed 3 of 3 after. | `ba28d839d` |
+
+The composition manifest digest is resealed over main at `3da81d0f0` (`a01cfa40c`).
+
+The full runs were `python3 scripts/run_test_suite.py --preset dev --profile hostile --contend 1 --jobs 4` at time scale 3:
+
+- **Seed 3141874376: 276/278 pass.** The failures were `open_pull_request_activity` and `check_failure`.
+- **Seed 3201842015: 276/278 pass.** The failures were `enhance_comment_note` and `home_oversized`. Both were fixed, then rerun alone under that seed with two contention workers.
+
+AC06 is not met: no full hostile run has passed yet. The coordinator stopped the rounds here, at a committed boundary.
+
+## Remaining work (2026-12-08, second round)
+
+The four full runs so far failed 4, 4, 2 and 2 courses, each a different course. None of the fixes above failed again in a later run. One more full run with a new seed is the next step. If it passes, it is AC06's evidence and BPR-2542 follows. If it fails, diagnose the same way: rerun the course alone under its seed with `--contend 2`, then fix the product race with a regression, or the course wait.
+
+Nothing is left flaky from this round's table. No course failed twice under the same fix.
