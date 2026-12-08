@@ -1,0 +1,116 @@
+---
+schema: "implement-rfc.card.v1"
+id: "BPR-0944"
+title: "Keep the available later file when the earlier side is missing, and explain it in the left pane"
+status: "Parked"
+rfcs: []
+depends_on: []
+priority: P1
+metadata: {"source":"BPR-0943 exact selected endpoint diagnosis","decision_required":"product comparison contract","owner_deferral":"2026-09-20 RFC-0013 closeout amendment; investigate later, do not implement in the selected-diff closeout","origin_rfc":"RFC-BPR-0013","mandate_revision":"r4","disposition":"owner-deferred follow-up; not an RFC0013 closeout dependency","trimmed_20261207":"AC1-AC3 moved to BPR-1560 (Done); AC4 and AC5 remain"}
+parked_on: "human-review"
+---
+
+# Keep the available later file when the earlier side is missing, and explain it in the left pane
+
+## Trimmed to AC4 and AC5 (2026-12-07)
+
+[[BPR-1560]] (Done) took this card's AC1 to AC3: Whole PR now compares from
+the merge base GitHub names for the head and the base branch tip, as GitHub's
+Files changed does, with its acquisition, unavailable behaviour and the
+diverged, rename and force-push courses. What is left here is the
+presentation of a comparison whose earlier side is missing, which no code
+does yet (hygiene audit, 2026-11-15). The original AC1 to AC3 text is in this
+card's history before this change.
+
+## The request
+
+The owner's 2026-09-20 screenshot (inspected outside the checkout; no
+private paths, OIDs, bytes or pixels are kept) showed the missing-earlier
+refusal clearing both panes and placing its explanation above them. The owner
+wants the available right-side file to stay useful and the missing-earlier
+explanation to occupy the left pane. [[BPR-0943]] made the missing selected
+endpoint explicit; it must stay explicit, never silently substituting another
+commit or rewriting a retained anchor.
+
+## Owner-deferred follow-up — 2026-09-21
+
+Owner amendment r4 transferred this work out of RFC-BPR-0013's terminal
+acceptance; the
+[amended RFC](../../rfcs/RFC-BPR-0013-performance-resilience-resource-limits.md#owner-amendment-r4--2026-09-21)
+and [ledger](../../verification/RFC-BPR-0013.md#owner-amended-closeout-r4--2026-09-21)
+retain its origin. It is no RFC's closeout dependency.
+
+## Acceptance
+
+- AC4: When the earlier selected material is unavailable but the later file is
+  verified and readable, preserve/render the available right-side file rather
+  than clearing both panes. Keep the partial/unavailable comparison explicit;
+  do not fabricate a two-sided diff, correspondence or publication anchor.
+- AC5: Put the missing-earlier explanation in the left pane, with accessible
+  text and appropriate dark/light/high-contrast presentation. Prove loading,
+  cancellation, file/epoch changes and recovery cannot retain stale source or
+  stale explanations through the production composition and safe native renders.
+
+Load `frontend-design:frontend-design` before the Qt work. An owner look on a
+frozen build with a fixture that holds a missing-earlier file closes AC5's
+presentation.
+
+## Parked on the owner's decision (2026-12-08)
+
+An agent read the card against main at `db4f478c0` before building anything.
+AC4 and AC5 are buildable, but they leave the product contract open (the
+card's own `decision_required`), and the case they serve has changed since
+the owner asked.
+
+### Where main is
+
+- The owner's 2026-09-20 screenshot was a modified file whose *base branch
+  tip* lacked the path, while GitHub's M was against the merge base
+  ([[BPR-0943]]'s diagnosis). [[BPR-1560]] now compares Whole PR from the
+  merge base GitHub names, as Files changed does, so that case no longer
+  reaches the refusal: the path is in the merge base.
+- The refusal is still reachable where the earlier selected material cannot
+  be read: an earlier pushed head GitHub no longer serves (a force-push whose
+  old head is gone), a merge base that cannot be fetched, or a Git cache
+  object that does not match. `run_modified_missing_endpoint_course` in
+  `tests/end_to_end/setup_destination_public_path_tests.cpp`
+  (`ModifiedMissingEndpointCourse`) drives it today: both panes clear, and the
+  status line says "Comparison unavailable … earlier selected revision".
+- Nothing presents a one-sided comparison yet. The diff result, its line
+  correspondence and every publication anchor assume two documents, so AC4
+  needs a new result kind through the epoch host, the diff workbench and the
+  drawer, not a presentation tweak.
+
+### The question
+
+What should a file whose earlier side cannot be read show, and what may the
+reviewer do there?
+
+- **A. The later file, read-only, explanation in the left pane** (AC4 and
+  AC5 as written). The right pane shows the head's file, the left pane says
+  why the earlier side is missing and how to recover (Refresh, or choose
+  another comparison). No change marks, no next or previous change, no line
+  comments, suggestions, tour stops or agent asks on it: with no earlier side
+  there is no diff to anchor them to. Cost: a one-sided result kind through
+  core, the epoch host, the workbench and the composed course; one owner look.
+- **B. As A, and line comments allowed on the later file.** A comment is
+  anchored to the head line and goes through the existing placement and
+  [[BPR-2454]] warning (GitHub decides whether it attaches; Post on file
+  otherwise). More useful, but it is the first place a comment is written
+  without a diff the reviewer can see, and the placement can only be checked
+  once GitHub's own diff of the file is read.
+- **C. Keep today's refusal, and move its explanation into the left pane**
+  (AC5 alone). Both panes stay empty of code; the left pane carries the
+  explanation instead of the status line. Smallest change; the later file is
+  not shown.
+- **D. Close the card as superseded by [[BPR-1560]].** The reported case is
+  fixed; the remaining cases are rare and already explicit.
+
+**Recommendation: A.** It is what the owner asked for on 2026-09-20 (keep the
+available file useful), it keeps [[BPR-0943]]'s rule that a missing side is
+never fabricated, and it adds no new way to write a comment. B can follow if
+the read-only file proves too limiting.
+
+When answered: A or B moves the card to Ready with the chosen anchoring rule
+written into AC4; C trims AC4; D closes it in Done with
+`metadata.resolution: "superseded"` naming [[BPR-1560]].
