@@ -943,3 +943,11 @@ Imported 2026-12-07 from `AgentSkills/docs/rfcs/assets/disk-hygiene-draft-v1/rfc
 | [RFC-BPR-0145](RFC-BPR-0145-addressing-feedback-is-three-decisions.md) | Addressing feedback is three decisions: take it up, implement or iterate, then push and post | Proposed | RFC-BPR-0114, RFC-BPR-0115, RFC-BPR-0122, RFC-BPR-0123, RFC-BPR-0124 |
 
 Imported 2026-12-07 from the babysit-pr-v1 pack at the owner's request ("Import the pack ... Start with watch-and-raise or address-feedback"). BPR turns babysitting on per authored pull request from Home, decides quiet or raise in the core, may rerun a check or merge the base in only where allowed, marks uninteresting updates seen, prepares agent answers under a budget, and gives each raise one button. RFC-BPR-0142 (tiers) is Deferred by the owner, with no cards and in no milestone. RFC-BPR-0145 is not babysitting: it makes Address feedback a workflow of three decisions and published amendment A8 on RFC-BPR-0122 to 0124 and their plan. The owner accepted P19, P21, P22 and P24 to P27 on 2026-12-07, one question each; the other proposals remain unconfirmed. [Import](assets/babysit-pr-v1.LIVE_IMPORT.md); [plan](plans/babysit-pr-v1/MILESTONES.md), eight milestones; cards [[BPR-2551]] to [[BPR-2575]].
+
+## Threads becomes a layout of Discuss
+
+| RFC | Title | Status | Depends on |
+|---|---|---|---|
+| [RFC-BPR-0146](RFC-BPR-0146-threads-becomes-a-layout-of-discuss.md) | Threads becomes a layout of Discuss: one page, one bar, two layouts | Proposed | RFC-BPR-0028, RFC-BPR-0052, RFC-BPR-0085, RFC-BPR-0127 |
+
+Imported 2026-12-08 at the owner's request ("Implement the RFC"), from RFC-DRAFT-0031 r9. The Threads modality is removed; Discuss gets a List layout and a Cards layout under one bar of quick filters, in three stages that each end in the owner's look. It amends RFC-BPR-0028, RFC-BPR-0052 and the workbench specification as it is built. [Import](assets/discuss-absorbs-threads-v1.LIVE_IMPORT.md); [plan](plans/discuss-absorbs-threads-v1/MILESTONES.md), three milestones; cards [[BPR-2576]] to [[BPR-2579]].
