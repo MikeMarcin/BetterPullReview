@@ -1,0 +1,32 @@
+<!doctype html><html data-theme="light"><head><meta charset="utf-8">
+<link rel="stylesheet" href="../frames.css"></head><body><div class="win">
+<div class="tb1"><span class="lights"><i></i><i></i><i></i></span>
+<span class="loc">BPR-Test</span><span class="ttl"><b>#212</b> Cache the parsed config per worktree</span>
+<span class="seg"><span class="">Files<i>14</i></span><span class="">Discuss<i>11</i></span><span class="on">Feedback<i>12</i></span></span></div>
+<div class="strip"><span class="st done"><span class="dot">✓</span>The feedback</span><span class="link done"></span><span class="st done"><span class="dot">✓</span>The proposal</span><span class="link done"></span><span class="st here"><span class="dot"></span>Changes and replies</span><span class="link "></span><span class="st "><span class="dot"></span>Published</span><span class="sp"></span><span class="btn quiet">Iterate…</span><span class="btn primary">Push and post replies</span></div><div class="body"><div class="main"><div class="col">
+<p class="h">What the run did</p><p class="sub">This page is what one press sends. Round 1.</p>
+<div class="sec">The changes<span class="n">3 files · keep or revert any; none needs a press</span></div>
+<div class="item" style="grid-template-columns:minmax(0,1fr) auto"><div><div class="file"><span class="p mono">src/core/config_cache.cpp</span><span class="plus">+18</span><span class="minus">−7</span></div>
+<div class="att" style="padding-left:0">For: the vague name, the early dereference, include order, the failed check</div>
+<div class="file"><span class="p mono">tests/core/config_cache_tests.cpp</span><span class="plus">+41</span></div><div class="att" style="padding-left:0">For: the shared-worktree test, the missing-worktree test</div>
+<div class="file"><span class="p mono">docs/config.md</span><span class="plus">+1</span><span class="minus">−1</span></div><div class="att" style="padding-left:0">For: the typo</div></div></div><div class="sec">The replies<span class="n">12 drafts · read them together</span><span class="sp"></span><span class="btn" style="height:22px;font-weight:400">Open all replies</span></div><div class="rep"><div class="rq"><span class="av" style="background:#b4572e">DO</span><div><div class="ihead"><span class="who">Dana Okafor</span><span class="where">src/core/config_cache.cpp:58</span></div>
+<div class="quote">This dereferences <code>entry</code> before the lookup can fail.</div></div><span class="disp d-fix">Fix</span></div>
+<div class="draft agentmade"><div class="dmeta"><span class="by">Drafted by the agent</span><span class="sp"></span><a>Hold back</a><a>Discard</a></div><div class="dtext">Good catch. It now returns the empty result before touching <code>entry</code>, and there is a test for a missing worktree. <span class="commitref">Fixed in the commit this push makes.</span></div></div></div><div class="rep"><div class="rq"><span class="av" style="background:#b4572e">DO</span><div><div class="ihead"><span class="who">Dana Okafor</span><span class="where">src/core/config_cache.cpp:73</span></div>
+<div class="quote">How does this invalidate when the config file changes on disk?</div></div><span class="disp d-ans">Answer</span></div>
+<div class="draft agentmade"><div class="dmeta"><span class="by">Drafted by the agent</span><span class="sp"></span><a>Hold back</a><a>Discard</a></div><div class="dtext clamp">On every read the cache compares the file's modification stamp and size with the ones it parsed. A change to either drops the entry and parses again; the stamp is read with the same <code>stat</code> as the existence check, so there is no window where a stale entry is served after the file was replaced. Renaming a file over the config counts as a change because the inode differs, which is the case the editor-save path hits. There is a test for each of the three.</div></div></div><div class="sec">What was not done<span class="n">1</span></div>
+<div class="item" style="grid-template-columns:22px minmax(0,1fr)"><span class="av" style="background:#b4572e">DO</span><div><b>Keep entries across a branch switch?</b> <span class="muted">Waiting for your answer; left open, no reply drafted.</span></div></div></div></div><div class="side"><p class="h" style="font-size:13px">Push and post replies will</p>
+<div class="sec" style="margin-top:8px">Commit<span class="n">from 3 files</span></div>
+<div class="box"><b>Fix config cache review feedback</b><div class="muted" style="margin-top:3px">Rename cfg, guard the missing-worktree lookup, key on the canonical path, add the shared test.</div></div>
+<div class="file" style="margin-top:6px"><span class="p">src/core/config_cache.cpp</span><span class="plus">+18</span><span class="minus">−7</span></div>
+<div class="file"><span class="p">tests/core/config_cache_tests.cpp</span><span class="plus">+41</span></div>
+<div class="file"><span class="p">docs/config.md</span><span class="plus">+1</span><span class="minus">−1</span></div>
+<div class="muted" style="font-size:12px">Not included: notes.txt, changed by you</div>
+<div class="sec">Push<span class="n">2 commits to claude/config-cache</span></div>
+<div class="sec">Post<span class="n">11 replies, 1 held back</span></div>
+<div class="sec">Resolve</div>
+<div class="tick"><span class="cb"></span>6 fixed conversations</div>
+<div class="sec">Ask again</div>
+<div class="tick"><span class="cb on">✓</span>Dana Okafor, who requested changes</div>
+<div class="tick"><span class="cb"></span>Priya Raman</div></div></div>
+<div class="status"><span>claude/config-cache · worktree ~/src/bpr-test-212</span><span>Agent: Fixture agent</span></div>
+</div></body></html>

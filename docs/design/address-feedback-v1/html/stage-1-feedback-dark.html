@@ -1,0 +1,20 @@
+<!doctype html><html data-theme="dark"><head><meta charset="utf-8">
+<link rel="stylesheet" href="../frames.css"></head><body><div class="win">
+<div class="tb1"><span class="lights"><i></i><i></i><i></i></span>
+<span class="loc">BPR-Test</span><span class="ttl"><b>#212</b> Cache the parsed config per worktree</span>
+<span class="seg"><span class="">Files<i>14</i></span><span class="">Discuss<i>11</i></span><span class="on">Feedback<i>12</i></span></span></div>
+<div class="strip"><span class="st here"><span class="dot"></span>The feedback</span><span class="link "></span><span class="st "><span class="dot"></span>The proposal</span><span class="link "></span><span class="st "><span class="dot"></span>Changes and replies</span><span class="link "></span><span class="st "><span class="dot"></span>Published</span><span class="sp"></span><span class="btn agent split"><span class="spark"></span>Address feedback<span class="caret">▼</span></span></div><div class="body"><div class="main"><div class="col">
+<p class="h">12 items from 2 reviewers, a bot and a failed check</p>
+<p class="sub">Since your push on Monday. Nothing has been proposed yet.</p>
+<div class="item"><span class="av" style="background:#b4572e">DO</span><div><div class="ihead"><span class="who">Dana Okafor</span><span class="where">src/core/config_cache.cpp:41</span></div>
+<div class="said"><code>cfg</code> is a vague name now that there are two caches.</div></div></div><div class="item"><span class="av" style="background:#b4572e">DO</span><div><div class="ihead"><span class="who">Dana Okafor</span><span class="where">src/core/config_cache.cpp:58</span></div>
+<div class="said">This dereferences <code>entry</code> before the lookup can fail.</div></div></div><div class="item"><span class="av" style="background:#2f6db5">PR</span><div><div class="ihead"><span class="who">Priya Raman</span><span class="where">src/core/config_cache.cpp:22</span></div>
+<div class="said">Why a mutex here? Isn't the cache only touched from the completion lane?</div></div></div><div class="item"><span class="av" style="background:#b4572e">DO</span><div><div class="ihead"><span class="who">Dana Okafor</span><span class="where">src/core/config_cache.cpp:73</span></div>
+<div class="said">How does this invalidate when the config file changes on disk?</div></div></div><div class="item"><span class="av" style="background:#b4572e">DO</span><div><div class="ihead"><span class="who">Dana Okafor</span><span class="where">Review summary</span></div>
+<div class="said">Looks close. Two real issues inline, the rest are nits.</div></div></div><div class="item"><span class="av" style="background:#2f6db5">PR</span><div><div class="ihead"><span class="who">Priya Raman</span><span class="where">src/core/config_cache.hpp</span></div>
+<div class="said">Could we split this into its own library while we're here?</div></div><span class="disp d-none">Not yet evaluated</span></div><div class="item"><span class="av bot">lb</span><div><div class="ihead"><span class="who">lint-bot</span><span class="where">src/core/config_cache.cpp:12</span></div>
+<div class="said">include order: <mutex> should precede <string></div></div></div><div class="item"><span class="av" style="background:#2f6db5">PR</span><div><div class="ihead"><span class="who">Priya Raman</span><span class="where">tests/core/config_cache_tests.cpp</span></div>
+<div class="said">A test for two worktrees sharing one config would be nice.</div></div></div><div class="item"><span class="av check">!</span><div><div class="ihead"><span class="who">macos-release</span><span class="where">Check · macos-release</span></div>
+<div class="said">ConfigCacheTests.SharedWorktree failed: expected 1 parse, got 2</div></div></div><div class="notyet">and 3 more</div></div></div></div>
+<div class="status"><span>claude/config-cache · worktree ~/src/bpr-test-212</span><span>Agent: Fixture agent</span></div>
+</div></body></html>
