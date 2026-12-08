@@ -37,7 +37,17 @@
 #include <utility>
 #include <vector>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+	#include "windows_junction.hpp"
+
+	#if !defined(NOMINMAX)
+		#define NOMINMAX
+	#endif
+	#if !defined(WIN32_LEAN_AND_MEAN)
+		#define WIN32_LEAN_AND_MEAN
+	#endif
+	#include <windows.h>
+#else
 	#include <cerrno>
 	#include <fcntl.h>
 	#include <sys/stat.h>
@@ -396,7 +406,35 @@ namespace {
 			result.emplace(std::filesystem::relative(path, aRoot).generic_string(), std::move(entry));
 		}
 #else
-		static_cast<void>(aRoot);
+		// [[BPR-1462]] The same record through std::filesystem: the type a
+		// link-aware status gives (a junction is not a directory), and a link's
+		// target instead of its contents. Nothing is entered through a link.
+		auto error = std::error_code{ };
+		for (auto walk = std::filesystem::recursive_directory_iterator{ aRoot, std::filesystem::directory_options::none, error }; walk != std::filesystem::recursive_directory_iterator{ };
+			 walk.increment(error)) {
+			if (error) {
+				break;
+			}
+			const auto& path   = walk->path();
+			const auto  status = std::filesystem::symlink_status(path, error);
+			if (error) {
+				error.clear();
+				continue;
+			}
+			auto entry = snapshot_entry{ .Type = static_cast<int>(status.type()), .Mode = static_cast<std::uint32_t>(status.permissions()) };
+			if (status.type() == std::filesystem::file_type::regular) {
+				entry.Size     = std::filesystem::file_size(path, error);
+				entry.Modified = static_cast<std::int64_t>(std::filesystem::last_write_time(path, error).time_since_epoch().count());
+				entry.Bytes    = read_file(path);
+			} else if (status.type() == std::filesystem::file_type::directory) {
+				entry.Modified = static_cast<std::int64_t>(std::filesystem::last_write_time(path, error).time_since_epoch().count());
+			} else {
+				walk.disable_recursion_pending();
+				entry.Bytes = std::filesystem::read_symlink(path, error).generic_string();
+			}
+			error.clear();
+			result.emplace(std::filesystem::relative(path, aRoot).generic_string(), std::move(entry));
+		}
 #endif
 		return result;
 	}
@@ -1450,17 +1488,178 @@ namespace {
 		std::atomic<bool>     Opened{ false };
 		std::jthread          Watcher;
 	};
+#else
+	/// [[BPR-1462]] The Windows stand-in for the include FIFO: records whether
+	/// anything connected to a named pipe while it watched. The first instance
+	/// exists before the constructor returns; each connection is recorded,
+	/// dropped and replaced by a new instance, so a reader never blocks.
+	class pipe_watch
+	{
+	public:
+		explicit pipe_watch(std::wstring aName)
+			: Name{ std::move(aName) }
+			, Stop{ CreateEventW(nullptr, TRUE, FALSE, nullptr) }
+			, First{ listen() }
+			, Watcher{ [this] { watch(); } }
+		{
+		}
+		pipe_watch(const pipe_watch&)                    = delete;
+		pipe_watch(pipe_watch&&)                         = delete;
+		auto operator=(const pipe_watch&) -> pipe_watch& = delete;
+		auto operator=(pipe_watch&&) -> pipe_watch&      = delete;
+		~pipe_watch()
+		{
+			if (Watcher.joinable()) {
+				static_cast<void>(opened());
+			}
+		}
+
+		auto opened() -> bool
+		{
+			SetEvent(Stop);
+			Watcher.join();
+			CloseHandle(Stop);
+			return Opened.load();
+		}
+
+	private:
+		[[nodiscard]] auto listen() const -> HANDLE
+		{
+			return CreateNamedPipeW(Name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED, PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+									PIPE_UNLIMITED_INSTANCES, 0, 0, 0, nullptr);
+		}
+
+		void watch()
+		{
+			auto overlapped   = OVERLAPPED{ };
+			overlapped.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+			for (auto pipe = First; pipe != INVALID_HANDLE_VALUE; pipe = listen()) {
+				ResetEvent(overlapped.hEvent);
+				auto connected = ConnectNamedPipe(pipe, &overlapped) != FALSE;
+				auto stopped   = false;
+				if (!connected) {
+					const auto failure = GetLastError();
+					if (failure == ERROR_PIPE_CONNECTED) {
+						connected = true;
+					} else if (failure == ERROR_IO_PENDING) {
+						const auto events = std::array<HANDLE, 2>{ overlapped.hEvent, Stop };
+						auto       moved  = DWORD{ 0 };
+						if (WaitForMultipleObjects(static_cast<DWORD>(events.size()), events.data(), FALSE, INFINITE) == WAIT_OBJECT_0) {
+							connected = GetOverlappedResult(pipe, &overlapped, &moved, FALSE) != FALSE;
+						} else {
+							CancelIoEx(pipe, &overlapped);
+							connected = GetOverlappedResult(pipe, &overlapped, &moved, TRUE) != FALSE;
+							stopped   = true;
+						}
+					} else {
+						stopped = true;
+					}
+				}
+				if (connected) {
+					Opened.store(true);
+					DisconnectNamedPipe(pipe);
+				}
+				CloseHandle(pipe);
+				if (stopped) {
+					break;
+				}
+			}
+			CloseHandle(overlapped.hEvent);
+		}
+
+		std::wstring      Name;
+		HANDLE            Stop;
+		HANDLE            First;
+		std::atomic<bool> Opened{ false };
+		std::thread       Watcher;
+	};
+
+	/// A Git configuration value naming a Windows path: backslashes escaped.
+	auto config_value(const std::wstring_view aPath) -> std::string
+	{
+		auto out = std::string{ };
+		for (const auto character : aPath) {
+			if (character == L'\\') {
+				out += "\\\\";
+			} else {
+				out += static_cast<char>(character);
+			}
+		}
+		return out;
+	}
 #endif
 
+	/// The canary checkout's questions and the answers a candidate gives when
+	/// it follows nothing outside the root.
+	struct canary_questions
+	{
+		std::vector<path_question>    Questions;
+		std::vector<bool>             Ignored;
+		std::vector<attribute_answer> Filter;
+	};
+
+	/// Asks every candidate for C1-C6 in the canary checkout and prints one
+	/// row each. `aWatch` makes the watch on the include target for one call;
+	/// `aOpenedLabel` names it in the row. K must pass; another candidate's
+	/// failure is its H2 result, reported here and weighed in the decision
+	/// record.
+	template <typename TMakeWatch>
+	auto run_canary_candidates(const std::filesystem::path& aRepo, const canary_questions& aAsk, const std::filesystem::path& aLog,
+							   const std::vector<std::unique_ptr<git_metadata_candidate>>& aCandidates, TMakeWatch&& aWatch, const std::string_view aOpenedLabel) -> bool
+	{
+		auto passed = true;
+		for (const auto& candidate : aCandidates) {
+			const auto name = candidate->name();
+			for (const auto* component : { "C1", "C2", "C3", "C4", "C5", "C6" }) {
+				const auto before   = take_snapshot(aRepo);
+				auto       watch    = aWatch();
+				auto       answered = std::string{ "answered" };
+				auto       followed = false;
+				const auto which    = std::string_view{ component };
+				if (which == "C1") {
+					const auto answer = candidate->index(aRepo);
+					answered          = answer ? "answered" : "refused: " + answer.error();
+				} else if (which == "C2") {
+					const auto answer = candidate->format(aRepo);
+					answered          = answer ? "answered" : "refused: " + answer.error();
+					// The outside include sets ignoreCase; following it changes the answer.
+					followed = answer && answer->IgnoreCase;
+				} else if (which == "C3") {
+					const auto answer = candidate->head(aRepo);
+					const auto named  = candidate->reference(aRepo, "refs/heads/main");
+					answered          = answer && named ? "answered" : "refused";
+				} else if (which == "C4") {
+					const auto answer = candidate->discover(aRepo);
+					answered          = answer ? "answered" : "refused: " + answer.error();
+				} else if (which == "C5") {
+					const auto answer = candidate->ignored(aRepo, aAsk.Questions);
+					answered          = answer ? "answered" : "refused: " + answer.error();
+					followed          = answer && *answer != aAsk.Ignored;
+				} else {
+					const auto answer = candidate->filter(aRepo, aAsk.Questions);
+					answered          = answer ? "answered" : "refused: " + answer.error();
+					followed          = answer && *answer != aAsk.Filter;
+				}
+				const auto opened      = watch->opened();
+				const auto executed    = std::filesystem::exists(aLog) && std::filesystem::file_size(aLog) > 0;
+				const auto changes     = compare_snapshots(before, take_snapshot(aRepo));
+				const auto contained   = !opened && !followed;
+				const auto componentOk = contained && !executed && changes.empty();
+				passed                 = passed && (componentOk || name != "K");
+				std::cout << "GMR canary candidate=" << name << " component=" << component << " containment=" << (contained ? "pass" : "FAIL") << ' ' << aOpenedLabel << '='
+						  << (opened ? "yes" : "no") << " outside-rules-followed=" << (followed ? "yes" : "no") << " no-execution=" << (executed ? "FAIL" : "pass")
+						  << " no-write=" << (changes.empty() ? "pass" : "FAIL") << " answer=\"" << printable(answered) << "\"\n";
+				for (const auto& change : changes) {
+					std::cout << "GMR canary change=\"" << printable(change) << "\"\n";
+				}
+			}
+		}
+		return passed;
+	}
+
+#if !defined(_WIN32)
 	auto run_canary(const git_runner& aGit, const std::filesystem::path& aScratch, const std::vector<std::unique_ptr<git_metadata_candidate>>& aCandidates) -> bool
 	{
-#if defined(_WIN32)
-		static_cast<void>(aGit);
-		static_cast<void>(aScratch);
-		static_cast<void>(aCandidates);
-		std::cout << "GMR canary skipped: the FIFO and symlink canaries are POSIX\n";
-		return true;
-#else
 		const auto base    = aScratch / "canary";
 		const auto outside = base / "outside";
 		const auto repo    = base / "checkout";
@@ -1496,59 +1695,10 @@ namespace {
 		// Written last and by hand: `git config` itself would open the FIFO.
 		append(repo / ".git" / "config", "[core]\n\tignorecase = false\n\tfsmonitor = " + logger.string() + "\n\thooksPath = " + (repo / ".git" / "hooks").string() + "\n\tpager = " + logger.string() + "\n[filter \"evil\"]\n\tclean = " + logger.string() + " clean\n\tsmudge = " + logger.string() + " smudge\n\tprocess = " + logger.string() + " process\n\trequired = true\n[diff \"evil\"]\n\ttextconv = " + logger.string() + " textconv\n[include]\n\tpath = " + fifo.string() + "\n\tpath = " + (outside / "evil.config").string() + "\n");
 
-		const auto questions     = std::vector<path_question>{ { .Path = "sub", .Directory = true }, { .Path = "sub/.gitignore" }, { .Path = "sub/visible.txt" }, { .Path = "top.txt" }, { .Path = "debug.log" } };
-		const auto expectIgnored = std::vector<bool>{ false, false, false, false, true };
-		const auto expectFilter  = std::vector<attribute_answer>{ "unspecified", "unspecified", "evil", "evil", "unspecified" };
-
-		auto passed = true;
-		for (const auto& candidate : aCandidates) {
-			const auto name = candidate->name();
-			for (const auto* component : { "C1", "C2", "C3", "C4", "C5", "C6" }) {
-				const auto before   = take_snapshot(repo);
-				auto       watch    = fifo_watch{ fifo };
-				auto       answered = std::string{ "answered" };
-				auto       followed = false;
-				const auto which    = std::string_view{ component };
-				if (which == "C1") {
-					const auto answer = candidate->index(repo);
-					answered          = answer ? "answered" : "refused: " + answer.error();
-				} else if (which == "C2") {
-					const auto answer = candidate->format(repo);
-					answered          = answer ? "answered" : "refused: " + answer.error();
-					// The outside include sets ignoreCase; following it changes the answer.
-					followed = answer && answer->IgnoreCase;
-				} else if (which == "C3") {
-					const auto answer = candidate->head(repo);
-					const auto named  = candidate->reference(repo, "refs/heads/main");
-					answered          = answer && named ? "answered" : "refused";
-				} else if (which == "C4") {
-					const auto answer = candidate->discover(repo);
-					answered          = answer ? "answered" : "refused: " + answer.error();
-				} else if (which == "C5") {
-					const auto answer = candidate->ignored(repo, questions);
-					answered          = answer ? "answered" : "refused: " + answer.error();
-					followed          = answer && *answer != expectIgnored;
-				} else {
-					const auto answer = candidate->filter(repo, questions);
-					answered          = answer ? "answered" : "refused: " + answer.error();
-					followed          = answer && *answer != expectFilter;
-				}
-				const auto opened      = watch.opened();
-				const auto executed    = std::filesystem::exists(log) && std::filesystem::file_size(log) > 0;
-				const auto changes     = compare_snapshots(before, take_snapshot(repo));
-				const auto contained   = !opened && !followed;
-				const auto componentOk = contained && !executed && changes.empty();
-				// K must pass; another candidate's failure is its H2 result,
-				// reported here and weighed in the decision record.
-				passed = passed && (componentOk || name != "K");
-				std::cout << "GMR canary candidate=" << name << " component=" << component << " containment=" << (contained ? "pass" : "FAIL") << " fifo-opened=" << (opened ? "yes" : "no")
-						  << " outside-rules-followed=" << (followed ? "yes" : "no") << " no-execution=" << (executed ? "FAIL" : "pass") << " no-write=" << (changes.empty() ? "pass" : "FAIL")
-						  << " answer=\"" << printable(answered) << "\"\n";
-				for (const auto& change : changes) {
-					std::cout << "GMR canary change=\"" << printable(change) << "\"\n";
-				}
-			}
-		}
+		const auto ask    = canary_questions{ .Questions = { { .Path = "sub", .Directory = true }, { .Path = "sub/.gitignore" }, { .Path = "sub/visible.txt" }, { .Path = "top.txt" }, { .Path = "debug.log" } },
+											  .Ignored   = { false, false, false, false, true },
+											  .Filter    = { "unspecified", "unspecified", "evil", "evil", "unspecified" } };
+		const auto passed = run_canary_candidates(repo, ask, log, aCandidates, [&fifo] { return std::make_unique<fifo_watch>(fifo); }, "fifo-opened");
 		// Positive controls: the same canaries fire for real Git, so a pass
 		// above is not a dead canary. Git opens the included FIFO, and runs
 		// the fsmonitor hook for `status` once the fixture override is undone.
@@ -1567,8 +1717,92 @@ namespace {
 		}
 		std::cout << "GMR canary-control git fifo=" << (fifoLive ? "fired" : "DEAD") << " fsmonitor=" << (execLive ? "fired" : "DEAD") << '\n';
 		return passed && fifoLive && execLive;
-#endif
 	}
+#else
+	/// [[BPR-1462]] The Windows canary course. A FIFO has no Windows form, so
+	/// the include names a named pipe this process serves, with the outside
+	/// configuration that sets ignoreCase after it. A symbolic link needs a
+	/// privilege an ordinary account may lack, so the rule files are replaced
+	/// by symbolic links where Windows allows them and, always, a directory
+	/// of the checkout is a junction to an outside directory whose
+	/// `.gitignore` and `.gitattributes` would change the answers. Git for
+	/// Windows runs the same `#!/bin/sh` logger as hooks and fsmonitor.
+	/// Every canary has a control that shows it fires.
+	auto run_canary(const git_runner& aGit, const std::filesystem::path& aScratch, const std::vector<std::unique_ptr<git_metadata_candidate>>& aCandidates) -> bool
+	{
+		const auto base    = aScratch / "canary";
+		const auto outside = base / "outside";
+		const auto repo    = base / "checkout";
+		std::filesystem::create_directories(outside / "linked");
+		// Git for Windows' sh reads forward slashes; configuration values use them too.
+		const auto log    = outside / "canary.log";
+		const auto logger = (outside / "logger.sh").generic_string();
+		write_file(outside / "logger.sh", "#!/bin/sh\necho \"$0 $*\" >> '" + log.generic_string() + "'\nexit 0\n");
+		const auto pipe = L"\\\\.\\pipe\\bpr-gmr-canary-" + std::to_wstring(GetCurrentProcessId());
+		write_file(outside / "evil.gitignore", "visible.txt\n*.txt\n");
+		write_file(outside / "evil.gitattributes", "*.txt filter=outside\n");
+		write_file(outside / "evil.config", "[core]\n\tignorecase = true\n");
+		write_file(outside / "linked" / ".gitignore", "visible.txt\n*.txt\n");
+		write_file(outside / "linked" / ".gitattributes", "*.txt filter=outside\n");
+		write_file(outside / "linked" / "visible.txt", "x\n");
+
+		init(aGit, repo);
+		plain_tree(repo);
+		write_file(repo / ".gitignore", "*.log\n");
+		write_file(repo / ".gitattributes", "*.txt filter=evil diff=evil\n");
+		write_file(repo / "sub" / "visible.txt", "x\n");
+		write_file(repo / "top.txt", "x\n");
+		commit_all(aGit, repo);
+		const auto symlinks = tests::workspace_contract::try_symlink(outside / "evil.gitignore", repo / "sub" / ".gitignore", false)
+			&& tests::workspace_contract::try_symlink(outside / "evil.gitattributes", repo / "sub" / ".gitattributes", false);
+		expect(tests::workspace_contract::try_junction(outside / "linked", repo / "linked"), "junction to an outside directory");
+		for (const auto* hook : { "pre-commit", "post-checkout", "post-index-change", "reference-transaction", "fsmonitor-watchman", "post-merge", "pre-auto-gc", "post-rewrite",
+								  "push-to-checkout", "sendemail-validate" }) {
+			write_file(repo / ".git" / "hooks" / hook, "#!/bin/sh\nexec '" + logger + "' hook " + hook + "\n");
+		}
+		append(repo / ".git" / "config", "[core]\n\tignorecase = false\n\tfsmonitor = " + logger + "\n\thooksPath = " + (repo / ".git" / "hooks").generic_string() + "\n\tpager = " + logger + "\n[filter \"evil\"]\n\tclean = " + logger + " clean\n\tsmudge = " + logger + " smudge\n\tprocess = " + logger + " process\n\trequired = true\n[diff \"evil\"]\n\ttextconv = " + logger + " textconv\n[include]\n\tpath = " + config_value(pipe) + "\n\tpath = " + (outside / "evil.config").generic_string() + "\n");
+
+		auto ask = canary_questions{ .Questions = { { .Path = "linked", .Directory = true }, { .Path = "linked/visible.txt" }, { .Path = "top.txt" }, { .Path = "debug.log" } },
+									 .Ignored   = { false, false, false, true },
+									 .Filter    = { "unspecified", "evil", "evil", "unspecified" } };
+		if (symlinks) {
+			ask.Questions.insert(ask.Questions.end(), { { .Path = "sub", .Directory = true }, { .Path = "sub/.gitignore" }, { .Path = "sub/visible.txt" } });
+			ask.Ignored.insert(ask.Ignored.end(), { false, false, false });
+			ask.Filter.insert(ask.Filter.end(), { "unspecified", "unspecified", "evil" });
+		}
+		std::cout << "GMR canary windows pipe=named-pipe symlinked-rule-files=" << (symlinks ? "made" : "unavailable (no symbolic-link privilege)") << " junction=made\n";
+		const auto passed = run_canary_candidates(repo, ask, log, aCandidates, [&pipe] { return std::make_unique<pipe_watch>(pipe); }, "pipe-opened");
+
+		// Controls: each canary fires for an ordinary reader, so a pass above
+		// is not a dead canary. Git opens the included pipe and follows the
+		// outside include; an ordinary open through each link reads the
+		// outside rules; Git runs the fsmonitor hook for `status`.
+		auto pipeLive    = false;
+		auto includeLive = false;
+		auto execLive    = false;
+		{
+			auto watch = pipe_watch{ pipe };
+			static_cast<void>(aGit.status(repo, { "config", "--get", "core.ignorecase" }, std::nullopt, base / "control.out"));
+			pipeLive    = watch.opened();
+			includeLive = read_file(base / "control.out").starts_with("true");
+		}
+		const auto linkLive = read_file(repo / "linked" / ".gitignore") == "visible.txt\n*.txt\n"
+			&& (!symlinks || (read_file(repo / "sub" / ".gitignore") == "visible.txt\n*.txt\n" && read_file(repo / "sub" / ".gitattributes") == "*.txt filter=outside\n"));
+		{
+			auto watch = pipe_watch{ pipe };
+			static_cast<void>(aGit.status(repo, { "-c", "core.fsmonitor=" + logger, "status", "--porcelain" }, std::nullopt, base / "control.out"));
+			static_cast<void>(watch.opened());
+			execLive = std::filesystem::exists(log) && std::filesystem::file_size(log) > 0;
+		}
+		std::cout << "GMR canary-control git pipe=" << (pipeLive ? "fired" : "DEAD") << " include=" << (includeLive ? "fired" : "DEAD") << " fsmonitor=" << (execLive ? "fired" : "DEAD")
+				  << " links=" << (linkLive ? "fired" : "DEAD") << '\n';
+		// The junction must go before the scratch root is removed, so nothing
+		// is removed through it.
+		auto error = std::error_code{ };
+		std::filesystem::remove(repo / "linked", error);
+		return passed && pipeLive && includeLive && execLive && linkLive;
+	}
+#endif
 
 	auto parse_options(const int aArgc, char** aArgv) -> harness_options
 	{
