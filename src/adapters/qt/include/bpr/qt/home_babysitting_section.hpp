@@ -63,20 +63,25 @@ namespace bpr::qt {
 		auto operator==(const home_babysat_line&) const -> bool = default;
 	};
 
-	/// \brief The Babysitting section's content: a sentence for Pause or the
-	/// rate floor, then a line per babysat pull request.
+	/// \brief The Babysitting section's content: a sentence for the rate
+	/// floor, then a line per babysat pull request. Its Pause is the panel
+	/// header's (`pause_button`, which the window hands to the header).
 	class home_babysitting_section final : public QWidget
 	{
 	public:
 		explicit home_babysitting_section(QWidget* aParent = nullptr);
 
 		void set_lines(std::vector<home_babysat_line> aLines);
-		/// \brief Paused, or reads held back by the rate floor; empty for none.
+		/// \brief Reads held back by the rate floor; empty for none. Paused is
+		/// the header's word, not a sentence here.
 		void set_status(const QString& aStatus);
 		/// \brief The owner, rejecting Pause in a row's menu ("it reads the
 		/// same as stop"): Pause Babysitting and Resume Babysitting are the
-		/// section's, for every babysat pull request at once. `aShown` while
-		/// anything is babysat or paused.
+		/// section's, for every babysat pull request at once. Rejecting it on a
+		/// row of its own ("Make it a button on the section header to save
+		/// space"), the button reads Pause or Resume on the section's header
+		/// line; its accessible name and tooltip say Pause Babysitting or Resume
+		/// Babysitting. `aShown` while anything is babysat or paused.
 		void set_paused(bool aPaused, bool aShown, bool aEnabled);
 		/// \brief Told `true` to pause, `false` to resume.
 		void               set_pause_dispatch(std::function<void(bool)> aDispatch);
@@ -90,7 +95,8 @@ namespace bpr::qt {
 		[[nodiscard]] auto open_label(std::size_t aLine) const -> QLabel*;
 		/// \brief The line's Log button.
 		[[nodiscard]] auto log_button(std::size_t aLine) const -> QToolButton*;
-		/// \brief The keyboard stops, in reading order.
+		/// \brief The keyboard stops of the lines, in reading order; Pause is the
+		/// header's and comes before them.
 		[[nodiscard]] auto focus_chain() const -> std::vector<QWidget*>;
 
 	private:
@@ -118,7 +124,7 @@ namespace bpr::qt {
 	};
 
 	/// \brief The Babysitting section's collapsed summary: "3 babysat; 1 new
-	/// raise", "Paused; 2 babysat".
+	/// raise". Paused is said by the header itself.
 	[[nodiscard]] auto home_babysitting_summary(const core::babysitting_state& aState) -> QString;
 
 	/// \brief A log entry as the section's line says it, beside the move's

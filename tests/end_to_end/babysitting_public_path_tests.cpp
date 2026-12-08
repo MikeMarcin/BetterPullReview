@@ -158,8 +158,29 @@ try {
 	babysit->trigger();
 	expect(core::babysat(host->state(), ref), "Babysit starts babysitting it");
 	expect(babysit->text() == QStringLiteral("Stop Babysitting") && !window->babysitting_section()->pause_button()->isHidden()
-			   && window->babysitting_section()->pause_button()->text() == QStringLiteral("Pause Babysitting"),
+			   && window->babysitting_section()->pause_button()->text() == QStringLiteral("Pause")
+			   && window->babysitting_section()->pause_button()->accessibleName() == QStringLiteral("Pause Babysitting"),
 		   "the row now offers Stop Babysitting, and the section offers Pause Babysitting");
+	{
+		// The owner, 2026-12-08: "Make it a button on the section header to
+		// save space." Pause is on the header's line, not a row of its own.
+		auto* const panel  = window->home_list()->babysitting_panel();
+		auto* const header = panel->header();
+		auto* const button = window->babysitting_section()->pause_button();
+		const auto  place  = button->geometry();
+		expect(button->parentWidget() == header && header->rect().contains(place) && place.right() > header->width() / 2,
+			   "Pause stands at the right of the Babysitting header's own line");
+		// The same header measured without Pause: carrying it adds no height.
+		const auto carrying = header->heightForWidth(header->width());
+		button->hide();
+		const auto bare = header->heightForWidth(header->width());
+		button->show();
+		expect(carrying == bare && header->height() == carrying,
+			   "carrying Pause leaves the header as tall as one without it: " + std::to_string(carrying) + " against " + std::to_string(bare));
+		const auto chain = window->home_list()->focus_chain();
+		const auto at    = std::ranges::find(chain, static_cast<QWidget*>(header));
+		expect(at != chain.end() && std::next(at) != chain.end() && *std::next(at) == button, "the keyboard reaches Pause straight after the header");
+	}
 	expect(core::babysat(window->babysitting().State, ref), "the window shows what the profile holds");
 
 	// Another author's pull request is not offered Babysit.
@@ -284,10 +305,14 @@ try {
 	// Pause and Resume are the section's, for every babysat read.
 	auto* const pause = section->pause_button();
 	pause->click();
-	wait_for_state([&] { return host->state().Paused && pause->text() == QStringLiteral("Resume Babysitting"); }, "the section's Pause Babysitting pauses");
-	expect(section->status_label()->text().contains(QStringLiteral("Resume Babysitting")), "the section says how to resume: " + section->status_label()->text().toStdString());
+	auto* const babysittingPanel = window->home_list()->babysitting_panel();
+	wait_for_state([&] { return host->state().Paused && pause->text() == QStringLiteral("Resume") && pause->accessibleName() == QStringLiteral("Resume Babysitting"); },
+				   "the section's Pause Babysitting pauses");
+	expect(babysittingPanel->trailing() == QStringLiteral("Paused") && babysittingPanel->header()->accessibleName().contains(QStringLiteral("Paused"))
+			   && section->status_label()->isHidden(),
+		   "the header says Paused beside Resume, and no sentence takes a row: " + section->status_label()->text().toStdString());
 	pause->click();
-	wait_for_state([&] { return !host->state().Paused && pause->text() == QStringLiteral("Pause Babysitting"); }, "Resume Babysitting resumes");
+	wait_for_state([&] { return !host->state().Paused && pause->text() == QStringLiteral("Pause") && babysittingPanel->trailing().isEmpty(); }, "Resume Babysitting resumes");
 
 	// A click opens that pull request.
 	expect(window->shown_pull_request() != std::optional<core::pull_request_ref>{ ref }, "the pull request is not open yet");

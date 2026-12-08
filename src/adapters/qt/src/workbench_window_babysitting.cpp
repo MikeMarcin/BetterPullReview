@@ -133,7 +133,7 @@ namespace bpr::qt {
 			}
 			update_babysitting_actions();
 		});
-		HomeList->adopt_babysitting(*BabysittingSection, [this] { return BabysittingSection->focus_chain(); });
+		HomeList->adopt_babysitting(*BabysittingSection, BabysittingSection->pause_button(), [this] { return BabysittingSection->focus_chain(); });
 		BabysittingLog     = new babysitting_log_dialog{ this };
 		BabysittingOptions = new babysitting_options_dialog{ this };
 		connect(BabysittingOptions, &QDialog::accepted, this, [this] {
@@ -221,15 +221,14 @@ namespace bpr::qt {
 		}
 		HomeList->set_babysat(std::move(chips));
 		auto status = QString{ };
-		if (state.Paused) {
-			status = QStringLiteral("Paused. Nothing is read until you press Resume Babysitting.");
-		} else if (Babysitting.RateFloorUntil) {
+		// Paused is the header's word beside its Resume, not a sentence here.
+		if (!state.Paused && Babysitting.RateFloorUntil) {
 			const auto reset = QDateTime::fromSecsSinceEpoch(*Babysitting.RateFloorUntil);
 			status           = QStringLiteral("GitHub's rate limit is low, so babysitting reads again at %1.").arg(QLocale{ }.toString(reset.time(), QLocale::ShortFormat));
 		}
 		BabysittingSection->set_status(status);
 		const auto count = static_cast<int>(core::babysat_count(state));
-		HomeList->set_babysitting(count, home_babysitting_summary(state), !BabysittingSection->lines().empty() || state.Paused);
+		HomeList->set_babysitting(count, home_babysitting_summary(state), !BabysittingSection->lines().empty() || state.Paused, state.Paused);
 	}
 
 	auto workbench_window::babysitting() const noexcept -> const application::babysitting_projection&

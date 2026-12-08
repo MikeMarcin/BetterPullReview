@@ -4,13 +4,14 @@
 // babysitting state and Home's queue.
 #include "bpr/qt/home_babysitting_section.hpp"
 
+#include "bpr/qt/quiet_tool_button.hpp"
+
 #include <QCheckBox>
 #include <QDateTime>
 #include <QDialogButtonBox>
 #include <QFont>
 #include <QFormLayout>
 #include <QGridLayout>
-#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLocale>
@@ -103,7 +104,7 @@ namespace bpr::qt {
 		if (raised > 0) {
 			words += raised == 1 ? QStringLiteral("; 1 new raise") : QStringLiteral("; %1 new raises").arg(raised);
 		}
-		return aState.Paused ? QStringLiteral("Paused; ") + words : words;
+		return words;
 	}
 
 	home_babysitting_section::home_babysitting_section(QWidget* const aParent)
@@ -119,10 +120,12 @@ namespace bpr::qt {
 		Status->setTextFormat(Qt::PlainText);
 		Status->setContentsMargins(line_inset, 2, line_inset, 4);
 		Status->hide();
-		// The section's own control: Pause or Resume every babysat read.
-		Pause = new QToolButton{ this };
+		// The section's own control: Pause or Resume every babysat read. It
+		// stands on the panel's header line, which takes it as its child.
+		auto* const pause = new quiet_tool_button{ this };
+		pause->setAutoRaise(true);
+		Pause = pause;
 		Pause->setObjectName(QStringLiteral("homeBabysittingPause"));
-		Pause->setAutoRaise(true);
 		Pause->setFocusPolicy(Qt::StrongFocus);
 		Pause->hide();
 		connect(Pause, &QToolButton::clicked, this, [this] {
@@ -130,12 +133,7 @@ namespace bpr::qt {
 				PauseDispatch(!Paused);
 			}
 		});
-		auto* const top = new QHBoxLayout{ };
-		top->setContentsMargins(0, 0, line_inset - 6, 0);
-		top->setSpacing(6);
-		top->addWidget(Status, 1);
-		top->addWidget(Pause, 0, Qt::AlignRight | Qt::AlignTop);
-		column->addLayout(top);
+		column->addWidget(Status);
 		Grid = new QGridLayout{ };
 		Grid->setContentsMargins(line_inset, 0, line_inset - 6, 0);
 		Grid->setHorizontalSpacing(10);
@@ -165,11 +163,12 @@ namespace bpr::qt {
 	void home_babysitting_section::set_paused(const bool aPaused, const bool aShown, const bool aEnabled)
 	{
 		Paused = aPaused;
-		Pause->setText(aPaused ? QStringLiteral("Resume Babysitting") : QStringLiteral("Pause Babysitting"));
-		const auto tip = aPaused ? QStringLiteral("Read every babysat pull request again. Nothing changes on GitHub.")
-								 : QStringLiteral("Stop every babysat read until I resume; each stays babysat. Nothing changes on GitHub.");
-		Pause->setToolTip(tip);
-		Pause->setAccessibleName(Pause->text());
+		Pause->setText(aPaused ? QStringLiteral("Resume") : QStringLiteral("Pause"));
+		const auto tip  = aPaused ? QStringLiteral("Read every babysat pull request again. Nothing changes on GitHub.")
+								  : QStringLiteral("Stop every babysat read until I resume; each stays babysat. Nothing changes on GitHub.");
+		const auto name = aPaused ? QStringLiteral("Resume Babysitting") : QStringLiteral("Pause Babysitting");
+		Pause->setToolTip(name + QStringLiteral(": ") + tip);
+		Pause->setAccessibleName(name);
 		Pause->setAccessibleDescription(tip);
 		Pause->setVisible(aShown);
 		Pause->setEnabled(aEnabled);
@@ -218,9 +217,6 @@ namespace bpr::qt {
 	auto home_babysitting_section::focus_chain() const -> std::vector<QWidget*>
 	{
 		auto chain = std::vector<QWidget*>{ };
-		if (Pause->isVisible()) {
-			chain.push_back(Pause);
-		}
 		for (const auto& widgets : Widgets) {
 			chain.push_back(widgets.Open);
 			chain.push_back(widgets.Log);
@@ -234,6 +230,9 @@ namespace bpr::qt {
 			for (QWidget* const widget : { static_cast<QWidget*>(widgets.Dot), static_cast<QWidget*>(widgets.Open), static_cast<QWidget*>(widgets.Move),
 										   static_cast<QWidget*>(widgets.Note), static_cast<QWidget*>(widgets.When), static_cast<QWidget*>(widgets.Log) }) {
 				Grid->removeWidget(widget);
+				// Hidden at once: a line drawn before the deferred delete would
+				// lie under its replacement ("alice approved" over its old word).
+				widget->hide();
 				widget->deleteLater();
 			}
 		}

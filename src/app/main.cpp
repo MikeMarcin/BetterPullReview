@@ -57,6 +57,7 @@
 	#include "bpr/qt/agent_tab_view.hpp"
 	#include "bpr/qt/finding_queue_view.hpp"
 	#include "bpr/qt/home_babysitting_section.hpp"
+	#include "bpr/qt/home_panel.hpp"
 	#include "bpr/qt/overview_status_drawer.hpp"
 	#include "bpr/qt/side_chat_panel.hpp"
 	#include "bpr/qt/workshop_candidate_line.hpp"
@@ -6464,7 +6465,19 @@ namespace {
 						QCoreApplication::processEvents();
 						static_cast<void>(window.babysitting_options()->grab().save(render + QStringLiteral("/babysitting-options.png"), "PNG"));
 						window.babysitting_options()->reject();
-						QTextStream{ stdout } << "ATTENDED_HOME_RENDERED\n";
+						// The header's own Pause, pressed: Paused beside Resume.
+						static_cast<void>(window.home_list()->babysitting_panel()->grab().save(render + QStringLiteral("/babysitting-panel.png"), "PNG"));
+						window.babysitting_section()->pause_button()->click();
+						QTimer::singleShot(1000, &window, [&window, render, alive] {
+							if (alive.expired()) {
+								return;
+							}
+							QCoreApplication::processEvents();
+							static_cast<void>(window.grab().save(render + QStringLiteral("/babysitting-paused.png"), "PNG"));
+							static_cast<void>(window.home_list()->babysitting_panel()->grab().save(render + QStringLiteral("/babysitting-panel-paused.png"), "PNG"));
+							window.babysitting_section()->pause_button()->click();
+							QTextStream{ stdout } << "ATTENDED_HOME_RENDERED\n";
+						});
 					});
 				}
 				finish(QStringLiteral("ATTENDED_HOME_SHOWN:rows=%1:delay=%2ms:babysat=3").arg(rows()).arg(aMilliseconds));

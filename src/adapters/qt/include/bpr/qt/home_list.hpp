@@ -290,11 +290,13 @@ namespace bpr::qt {
 		/// \brief Takes Recently viewed as the last panel.
 		void adopt_recent(home_recent_view& aRecent);
 		/// \brief RFC-BPR-0138 as amended 2026-12-08 ([[BPR-2553]]). Takes the
-		/// Babysitting section as the first panel, above every arrangement.
-		void adopt_babysitting(QWidget& aSection, std::function<std::vector<QWidget*>()> aFocusChain);
+		/// Babysitting section as the first panel, above every arrangement, and
+		/// `aHeaderAction` (its Pause) on the panel's header line.
+		void adopt_babysitting(QWidget& aSection, QWidget* aHeaderAction, std::function<std::vector<QWidget*>()> aFocusChain);
 		/// \brief Its count of babysat pull requests and collapsed summary; the
-		/// panel shows while it has a line or babysitting is paused.
-		void               set_babysitting(int aCount, const QString& aSummary, bool aShown);
+		/// panel shows while it has a line or babysitting is paused. Paused,
+		/// the header says so in a word beside its Resume.
+		void               set_babysitting(int aCount, const QString& aSummary, bool aShown, bool aPaused);
 		[[nodiscard]] auto babysitting_panel() const noexcept -> home_panel*;
 		/// \brief RFC-BPR-0108 (X02) as amended 2026-12-07 ([[BPR-2550]]).
 		/// Marks the rows of these pull requests ("owner/name#123") Unpublished,

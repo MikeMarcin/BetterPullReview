@@ -1,5 +1,7 @@
 #include "bpr/qt/home_panel.hpp"
 
+#include "bpr/qt/quiet_tool_button.hpp"
+
 #include <QAccessible>
 #include <QAccessibleWidget>
 #include <QApplication>
@@ -62,6 +64,15 @@ namespace bpr::qt {
 			return font;
 		}
 
+		/// \brief The header's ground: its state's tint, or the neutral one.
+		[[nodiscard]] auto header_ground(const home_panel& aPanel, const QPalette& aColours) -> QColor
+		{
+			const auto base = aColours.color(QPalette::Active, QPalette::Base);
+			const auto mid  = aColours.color(QPalette::Active, QPalette::Mid);
+			const auto tone = aPanel.tone();
+			return tone.isValid() ? mix_colour(tone, base, home_strength::header) : mix_colour(mid, base, home_strength::neutral_header);
+		}
+
 		/// \brief Where each part of a header goes at one width.
 		struct header_geometry
 		{
@@ -70,6 +81,7 @@ namespace bpr::qt {
 			QRect Title;
 			QRect Count;
 			QRect Trailing;
+			QRect Action;
 			QRect Summary;
 			bool  SummaryBelow = false;
 			int   Height       = 0;
@@ -85,16 +97,21 @@ namespace bpr::qt {
 			const auto plainMetrics = QFontMetrics{ aFont };
 			// [[BPR-0783]]. A group's avatar tile and its trailing chip each set
 			// the header's line, so neither is clipped by a shorter one.
-			const auto tile       = aPanel.avatar_name().isEmpty() ? 0 : home_tile_extent(aFont);
-			const auto chip       = !aPanel.trailing().isEmpty() && aPanel.trailing_is_chip()
+			const auto tile = aPanel.avatar_name().isEmpty() ? 0 : home_tile_extent(aFont);
+			const auto chip = !aPanel.trailing().isEmpty() && aPanel.trailing_is_chip()
 				? home_chip_size(summary_font(aFont), aPanel.trailing()).height()
 				: 0;
-			const auto lineHeight = std::max({ titleMetrics.height(), chevron_extent, tile, chip });
-			const auto top        = vertical_padding(style);
-			const auto rail       = aPanel.tone().isValid() ? home_panel::rail_width : 0;
-			auto       geometry   = header_geometry{ };
-			auto       x          = rail + leading_inset(style);
-			geometry.Chevron      = QRect{ x, top + ((lineHeight - chevron_extent) / 2), chevron_extent, chevron_extent };
+			const auto top  = vertical_padding(style);
+			// [[BPR-2553]]. A header's control may use the line's padding, so
+			// carrying one leaves the header as tall as its neighbours.
+			const auto* const action     = aPanel.header_action();
+			const auto        held       = action != nullptr && !action->isHidden() ? action->sizeHint() : QSize{ };
+			const auto        room       = held.isEmpty() ? 0 : held.height() - (2 * top);
+			const auto        lineHeight = std::max({ titleMetrics.height(), chevron_extent, tile, chip, room });
+			const auto        rail       = aPanel.tone().isValid() ? home_panel::rail_width : 0;
+			auto              geometry   = header_geometry{ };
+			auto              x          = rail + leading_inset(style);
+			geometry.Chevron             = QRect{ x, top + ((lineHeight - chevron_extent) / 2), chevron_extent, chevron_extent };
 			x += chevron_extent + chevron_gap;
 			if (tile > 0) {
 				geometry.Avatar = QRect{ x, top + ((lineHeight - tile) / 2), tile, tile };
@@ -107,6 +124,10 @@ namespace bpr::qt {
 			geometry.Count       = QRect{ x, top, plainMetrics.horizontalAdvance(countText), lineHeight };
 			auto right           = aWidth - trailing_inset(style);
 			geometry.Height      = (top * 2) + lineHeight;
+			if (!held.isEmpty()) {
+				geometry.Action = QRect{ right - held.width(), top + ((lineHeight - held.height()) / 2), held.width(), held.height() };
+				right           = geometry.Action.left() - header_gap;
+			}
 			if (!aPanel.trailing().isEmpty()) {
 				const auto trailingFont = summary_font(aFont);
 				const auto extent       = aPanel.trailing_is_chip()
@@ -251,8 +272,7 @@ namespace bpr::qt {
 		const auto  base     = colours.color(QPalette::Active, QPalette::Base);
 		const auto  mid      = colours.color(QPalette::Active, QPalette::Mid);
 		const auto  tone     = Panel.tone();
-		const auto  tint     = tone.isValid() ? mix_colour(tone, base, home_strength::header)
-											  : mix_colour(mid, base, home_strength::neutral_header);
+		const auto  tint     = header_ground(Panel, colours);
 		const auto  rule     = tone.isValid() ? mix_colour(tone, mid, home_strength::header_rule) : mid;
 		const auto  panelled = Panel.style_kind() == home_panel_style::panel;
 		painter.setRenderHint(QPainter::Antialiasing, true);
@@ -400,6 +420,16 @@ namespace bpr::qt {
 		}
 	}
 
+	auto home_panel_header::event(QEvent* const aEvent) -> bool
+	{
+		// The header lays nothing out, so a control's new size (Pause becoming
+		// Resume) arrives here and the header is measured again.
+		if (aEvent->type() == QEvent::LayoutRequest) {
+			Panel.refresh_header();
+		}
+		return QWidget::event(aEvent);
+	}
+
 	// ---- home_panel ---------------------------------------------------------
 
 	home_panel::home_panel(
@@ -463,6 +493,44 @@ namespace bpr::qt {
 		Trailing     = aText;
 		TrailingChip = aChip;
 		refresh_header();
+	}
+
+	void home_panel::set_header_action(QWidget* const aAction)
+	{
+		if (HeaderAction == aAction) {
+			return;
+		}
+		if (HeaderAction != nullptr) {
+			HeaderAction->removeEventFilter(this);
+		}
+		HeaderAction = aAction;
+		if (HeaderAction != nullptr) {
+			HeaderAction->setParent(Header);
+			HeaderAction->installEventFilter(this);
+			refresh_action_surface();
+		}
+		refresh_header();
+	}
+
+	auto home_panel::header_action() const noexcept -> QWidget*
+	{
+		return HeaderAction;
+	}
+
+	auto home_panel::eventFilter(QObject* const aWatched, QEvent* const aEvent) -> bool
+	{
+		if (aWatched == HeaderAction && HeaderAction != nullptr
+			&& (aEvent->type() == QEvent::ShowToParent || aEvent->type() == QEvent::HideToParent)) {
+			refresh_header();
+		}
+		return QWidget::eventFilter(aWatched, aEvent);
+	}
+
+	void home_panel::refresh_action_surface()
+	{
+		if (auto* const quiet = dynamic_cast<quiet_tool_button*>(HeaderAction); quiet != nullptr) {
+			quiet->set_surface_colours(header_ground(*this, palette()), palette().color(QPalette::Active, QPalette::Text));
+		}
 	}
 
 	void home_panel::set_header_shown(const bool aShown)
@@ -533,6 +601,7 @@ namespace bpr::qt {
 	void home_panel::set_state_colours(const home_state_colours& aColours)
 	{
 		Colours = aColours;
+		refresh_action_surface();
 		update();
 		Header->update();
 	}
@@ -675,6 +744,7 @@ namespace bpr::qt {
 			refresh_header();
 			break;
 		case QEvent::PaletteChange:
+			refresh_action_surface();
 			update();
 			break;
 		default:
@@ -720,6 +790,9 @@ namespace bpr::qt {
 		const auto limit = std::max(0, height() - HeaderHeight);
 		HeaderOffset     = Collapsed ? 0 : std::clamp(HeaderOffset, 0, limit);
 		Header->setGeometry(0, HeaderOffset, width(), HeaderHeight);
+		if (HeaderAction != nullptr) {
+			HeaderAction->setGeometry(measure_header(*this, Header->font(), width()).Action);
+		}
 		Header->raise();
 	}
 

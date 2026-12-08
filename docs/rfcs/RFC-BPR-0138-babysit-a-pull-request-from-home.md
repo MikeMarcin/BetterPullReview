@@ -75,7 +75,9 @@ controls. Starting changes nothing on GitHub and starts no agent.
   says it is paused for as long as it is. *(Owner, 2026-12-08, at the AC10
   look: Pause and Resume Babysitting are the Babysitting section's own
   control and in no row or pull request menu, where "it reads the same as
-  stop"; D17.)*
+  stop"; D17. At the re-look, the same day: "Make it a button on the
+  section header to save space." Pause or Resume stands on the section's
+  header line, and Paused is a word there, not a sentence of its own; D19.)*
 
 "Babysit" is the working word, from the owner's request. The owner judges
 the label with the rest of the surface.

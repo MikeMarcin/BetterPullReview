@@ -1102,16 +1102,18 @@ namespace bpr::qt {
 		refresh();
 	}
 
-	void home_list::adopt_babysitting(QWidget& aSection, std::function<std::vector<QWidget*>()> aFocusChain)
+	void home_list::adopt_babysitting(QWidget& aSection, QWidget* const aHeaderAction, std::function<std::vector<QWidget*>()> aFocusChain)
 	{
 		BabysittingPanel->set_content(&aSection);
+		BabysittingPanel->set_header_action(aHeaderAction);
 		BabysittingFocus = std::move(aFocusChain);
 	}
 
-	void home_list::set_babysitting(const int aCount, const QString& aSummary, const bool aShown)
+	void home_list::set_babysitting(const int aCount, const QString& aSummary, const bool aShown, const bool aPaused)
 	{
 		BabysittingPanel->set_count(aCount);
 		BabysittingPanel->set_summary(aSummary);
+		BabysittingPanel->set_trailing(aPaused ? QStringLiteral("Paused") : QString{ }, false);
 		BabysittingShown = aShown;
 		BabysittingPanel->setVisible(BabysittingShown && QueueReady && QueueAccount);
 	}
@@ -2115,6 +2117,10 @@ namespace bpr::qt {
 		// RFC-BPR-0138 ([[BPR-2553]]). Babysitting is first on the page.
 		if (BabysittingPanel != nullptr && !BabysittingPanel->isHidden()) {
 			chain.push_back(BabysittingPanel->header());
+			// Its Pause is on the header line, so it is reached collapsed too.
+			if (auto* const action = BabysittingPanel->header_action(); action != nullptr && !action->isHidden()) {
+				chain.push_back(action);
+			}
 			if (!BabysittingPanel->collapsed() && BabysittingFocus) {
 				std::ranges::copy(BabysittingFocus(), std::back_inserter(chain));
 			}

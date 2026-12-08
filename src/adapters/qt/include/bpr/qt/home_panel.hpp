@@ -57,6 +57,7 @@ namespace bpr::qt {
 		void mousePressEvent(QMouseEvent* aEvent) override;
 		void mouseReleaseEvent(QMouseEvent* aEvent) override;
 		void changeEvent(QEvent* aEvent) override;
+		auto event(QEvent* aEvent) -> bool override;
 
 	private:
 		home_panel& Panel;
@@ -91,6 +92,14 @@ namespace bpr::qt {
 		/// chip when the whole group is one account, or the plain host under
 		/// Account grouping. A group's name never carries a host itself.
 		void set_trailing(const QString& aText, bool aChip);
+		/// \brief [[BPR-2553]]. A control on the header's own line at its right
+		/// edge, before any trailing text: the Babysitting section's Pause.
+		///
+		/// \details The header takes the widget as its child, so it moves with a
+		/// header that sticks. A press on it is the control's and does not
+		/// toggle the panel. Hidden, it takes no room. A `quiet_tool_button` is
+		/// given the header's ground and ink.
+		void set_header_action(QWidget* aAction);
 		/// \brief [[BPR-0783]]. Whether a header is shown at all.
 		///
 		/// \details Group None with State headers off is one neutral card of rows
@@ -117,6 +126,7 @@ namespace bpr::qt {
 		[[nodiscard]] auto trailing() const -> QString;
 		[[nodiscard]] auto trailing_is_chip() const noexcept -> bool;
 		[[nodiscard]] auto header_shown() const noexcept -> bool;
+		[[nodiscard]] auto header_action() const noexcept -> QWidget*;
 		[[nodiscard]] auto collapsed() const noexcept -> bool;
 		[[nodiscard]] auto header() const noexcept -> home_panel_header*;
 		[[nodiscard]] auto header_offset() const noexcept -> int;
@@ -133,16 +143,21 @@ namespace bpr::qt {
 		void paintEvent(QPaintEvent* aEvent) override;
 		void resizeEvent(QResizeEvent* aEvent) override;
 		void changeEvent(QEvent* aEvent) override;
+		auto eventFilter(QObject* aWatched, QEvent* aEvent) -> bool override;
 
 	private:
+		friend class home_panel_header;
+
 		void refresh_header();
 		void place_header();
+		void refresh_action_surface();
 
 		std::optional<home_group>     State;
-		home_panel_style              Style   = home_panel_style::panel;
-		home_panel_header*            Header  = nullptr;
-		QVBoxLayout*                  Column  = nullptr;
-		QWidget*                      Content = nullptr;
+		home_panel_style              Style        = home_panel_style::panel;
+		home_panel_header*            Header       = nullptr;
+		QVBoxLayout*                  Column       = nullptr;
+		QWidget*                      Content      = nullptr;
+		QWidget*                      HeaderAction = nullptr;
 		QString                       Title;
 		QString                       Summary;
 		QString                       Avatar;
